@@ -8,64 +8,15 @@ import { circle, fill, line, pen, polygon, polyline, pt, rect, strokes, text, te
 import { registerStudy } from "../engine.ts";
 import type { BuildContext, StudyKind, Values } from "@rodeo.build/site/kind";
 import { finish } from "@rodeo.build/site/kit";
-import { layersOr, layersText, material, materialColors, PRESETS, type GroundLayer } from "@rodeo.build/site/ground";
+import { layersOr, layersText, material, materialColors, PRESETS } from "@rodeo.build/site/ground";
 import { ground, mix, tone } from "@rodeo.build/site/style";
-import { decimalsOf, depthStep, labelCentres, layerOf, layerOutline, unit } from "./soilProfile.ts";
+import { decimalsOf, depthStep, labelCentres, layerOf, layerOutline } from "./soilProfile.ts";
+import { boundaryMetres, surfaceAt, type Geo } from "@rodeo.build/site/groundSection";
+import { startSiteWasm } from "../../../app/siteWasm.ts";
+
+export { boundaryMetres, type Geo };
 
 type Seg = readonly [Pt, Pt];
-
-const TWO_PI = 2 * Math.PI;
-
-/** A ground section's shape: its layers, its width in metres, the surface's rise and fall, the strata's dip, the unevenness and the variation. */
-export interface Geo {
-  readonly layers: readonly GroundLayer[];
-  readonly width: number;
-  readonly relief: number;
-  readonly dip: number;
-  readonly wavy: number;
-  readonly seed: number;
-}
-
-/** The ground surface in metres above the section's base reference, at x metres from the left edge. */
-function surfaceAt(g: Geo, x: number): number {
-  const u = x / g.width;
-  const p1 = unit(g.seed, 11);
-  const p2 = unit(g.seed, 12);
-  const f = 0.6 * Math.sin(TWO_PI * (u + p1)) + 0.4 * Math.sin(TWO_PI * (2.2 * u + p2));
-  return g.relief * (0.5 + 0.5 * f);
-}
-
-/**
- * The boundaries of the strata in metres at each x: row 0 is the surface, the rows between are the
- * boundaries under each layer (lowered by the layers' thickness, tilted by the dip and undulating),
- * pinched so that each stays at least 12% of the layer above below the one above it, and the last
- * row is a flat base under the lowest point of the last boundary.
- */
-export function boundaryMetres(g: Geo, xs: readonly number[]): number[][] {
-  const n = g.layers.length;
-  const t = g.layers.map((l) => l.thickness);
-  const cum = [0];
-  for (const v of t) cum.push(cum[cum.length - 1] + v);
-  const rows: number[][] = [xs.map((x) => surfaceAt(g, x))];
-  const tilt = Math.tan((g.dip * Math.PI) / 180);
-  for (let k = 1; k < n; k++) {
-    const p1 = unit(g.seed, 30 + k);
-    const p2 = unit(g.seed, 60 + k);
-    const amp = g.wavy * 0.25 * Math.min(t[k - 1], t[k]);
-    const prev = rows[k - 1];
-    rows.push(
-      xs.map((x, i) => {
-        const u = x / g.width;
-        const wob = 0.6 * Math.sin(TWO_PI * (1.3 * u + p1)) + 0.4 * Math.sin(TWO_PI * (2.7 * u + p2));
-        const natural = surfaceAt(g, x) - cum[k] + tilt * (x - g.width / 2) + amp * wob;
-        return Math.min(natural, prev[i] - 0.12 * t[k - 1]);
-      }),
-    );
-  }
-  const base = Math.min(...rows[n - 1]) - t[n - 1];
-  rows.push(xs.map(() => base));
-  return rows;
-}
 
 /** The sampled boundaries on paper in mm (`k` mm a metre), `samples` points each from the left edge to the right; row 0 is the surface and the last the flat base. */
 export function boundaryPoints(g: Geo, k: number, samples = 60): Pt[][] {
@@ -89,6 +40,7 @@ function barLength(width: number): number {
 }
 
 function build(v: Values, ctx: BuildContext): Item[] {
+  startSiteWasm();
   const st = ctx.style;
   const layers = layersOr(v.str("Layers"));
   const n = layers.length;
