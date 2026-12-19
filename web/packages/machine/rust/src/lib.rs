@@ -5,6 +5,7 @@
 //! machine_shapes.rs): drilledHole 1, tappedHole 2, holeReach 3, slotOutline 4, holePattern 5, screwThread 6, keyway 7.
 
 pub mod machine_shapes;
+pub mod rivet_shapes;
 
 use rodeo_format::Value;
 
@@ -13,6 +14,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
         0 => machine_shapes::call(own, &input),
+        10 => rivet_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

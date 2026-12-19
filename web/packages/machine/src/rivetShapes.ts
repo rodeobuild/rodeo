@@ -7,6 +7,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import type { HoleDrawing } from "./machineShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A fastener drawing with its hidden (dashed) lines. */
 export type FastenerDrawing = HoleDrawing & { readonly hidden: Pt[][] };
@@ -311,7 +313,7 @@ export function rivetProblem(r: Rivet): string | null {
 }
 
 /** A solid rivet from the front, head up, or from the top, looking down on its head. */
-export function rivet(r: Rivet, view: RivetView, beyond: number | null): FastenerDrawing {
+export function rivetTs(r: Rivet, view: RivetView, beyond: number | null): FastenerDrawing {
   const d = empty();
   const O = { x: 0, y: 0 };
   if (view === "top") {
@@ -403,7 +405,7 @@ export function tubularProblem(t: TubularRivet): string | null {
 }
 
 /** A tubular rivet set, from the side (its head at the left, the tube's unset length dashed past the set end) or from the top. */
-export function tubularRivet(t: TubularRivet, view: TubularView, beyond: number | null): FastenerDrawing {
+export function tubularRivetTs(t: TubularRivet, view: TubularView, beyond: number | null): FastenerDrawing {
   const d = empty();
   const s = t.size;
   const R = s.flange / 2;
@@ -436,4 +438,64 @@ export function tubularRivet(t: TubularRivet, view: TubularView, beyond: number 
   }
   if (beyond !== null) d.lines.push([{ x: -k - beyond, y: 0 }, { x: Math.max(end, t.uncompressed ? t.length : end) + beyond, y: 0 }]);
   return d;
+}
+
+// The routed exports (module 10 in machine.wasm, rust/src/rivet_shapes.rs): each builds its whole drawing in one call,
+// the points back as flat lists, and falls back on its TypeScript body (rivetTs, tubularRivetTs) when the module is not
+// in or hands its input over.
+
+/** A head's arguments for machine.wasm: its type, across, height, then radius, top, small and rise (null when absent). */
+function headArgs(h: Head | null): unknown[] {
+  if (h === null) return ["", 0, 0, null, null, null, null];
+  return [h.type, h.across, h.height, h.radius ?? null, h.top ?? null, h.small ?? null, h.rise ?? null];
+}
+
+/** A drawing as machine.wasm returns it: each run's points flat with its count, the circles flat, the hidden runs likewise. */
+interface FlatFastener {
+  readonly outlines: Float64Array;
+  readonly outlineLens: readonly number[];
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly circles: Float64Array;
+  readonly hidden: Float64Array;
+  readonly hiddenLens: readonly number[];
+}
+
+/** The runs of a flat point list, cut by each run's count of points. */
+function flatRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
+  const out: Pt[][] = [];
+  let i = 0;
+  for (const n of lens) {
+    const run: Pt[] = [];
+    for (let k = 0; k < n; k++, i += 2) run.push({ x: flat[i]!, y: flat[i + 1]! });
+    out.push(run);
+  }
+  return out;
+}
+
+/** A FastenerDrawing from the module's answer (its keys in the TypeScript's order). */
+function fastenerOf(v: unknown): FastenerDrawing {
+  const f = v as FlatFastener;
+  const circles: HoleDrawing["circles"] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return {
+    outlines: flatRuns(f.outlines, f.outlineLens),
+    lines: flatRuns(f.lines, f.lineLens),
+    circles,
+    arcs: [],
+    hidden: flatRuns(f.hidden, f.hiddenLens),
+  };
+}
+
+/** A solid rivet from the front, head up, or from the top, looking down on its head. */
+export function rivet(r: Rivet, view: RivetView, beyond: number | null): FastenerDrawing {
+  const out = wasm.call(1001, [r.diameter, r.length, view, beyond, r.second ? 1 : 0, ...headArgs(r.head), ...headArgs(r.second)]);
+  return out !== NO_WASM ? fastenerOf(out) : rivetTs(r, view, beyond);
+}
+
+/** A tubular rivet set, from the side (its head at the left, the tube's unset length dashed past the set end) or from the top. */
+export function tubularRivet(t: TubularRivet, view: TubularView, beyond: number | null): FastenerDrawing {
+  const s = t.size;
+  const out = wasm.call(1002, [s.outside, s.flange, s.wall, s.height, t.length, t.form, t.uncompressed ? 1 : 0, view, beyond]);
+  return out !== NO_WASM ? fastenerOf(out) : tubularRivetTs(t, view, beyond);
 }
