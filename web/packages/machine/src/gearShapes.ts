@@ -389,7 +389,7 @@ export function spurRackTs(r: SpurRack, view: RackView, beyond: number): HoleDra
 // the module's own keyway). The builders always return a drawing, so the drawing back is never null.
 
 /** A wheel's parts as machine.wasm reads them: [faceWidth, recess, hub, bore, holes], each part null when absent. */
-function wheelArgs(g: Wheel): unknown[] {
+export function wheelArgs(g: Wheel): unknown[] {
   return [
     g.faceWidth,
     g.recess ? [g.recess.web, g.recess.diameter] : null,

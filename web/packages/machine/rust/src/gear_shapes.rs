@@ -55,7 +55,7 @@ fn involute_angle(rb: f64, r: f64) -> f64 {
 
 /// A number argument as a wheel's part reads it; a missing or non-finite one is handed to the TypeScript.
 /// (A part of plain numbers crosses packed, as Nums, so it is read through nums(), not at().)
-fn finite(v: &Value, i: usize) -> Result<f64, String> {
+pub(crate) fn finite(v: &Value, i: usize) -> Result<f64, String> {
     let x = v.nums().and_then(|xs| xs.get(i).copied()).unwrap_or(f64::NAN);
     if x.is_finite() {
         Ok(x)
@@ -66,7 +66,7 @@ fn finite(v: &Value, i: usize) -> Result<f64, String> {
 
 /// A wheel's parts (gearShapes' Wheel): the face, recess (web, diameter), hub (diameter, left, right), bore (diameter,
 /// keyway (width, depth)) and holes (count, centre distance, diameter).
-struct WheelArg {
+pub(crate) struct WheelArg {
     face_width: f64,
     recess: Option<(f64, f64)>,
     hub: Option<(f64, f64, f64)>,
@@ -74,7 +74,23 @@ struct WheelArg {
     holes: Option<(f64, f64, f64)>,
 }
 
-fn wheel_arg(input: &Value, i: usize) -> Result<WheelArg, String> {
+impl WheelArg {
+    pub(crate) fn face_width(&self) -> f64 {
+        self.face_width
+    }
+
+    /// the hub's diameter, when there is a hub
+    pub(crate) fn hub_diameter(&self) -> Option<f64> {
+        self.hub.map(|h| h.0)
+    }
+
+    /// the recess's diameter, when there is a recess
+    pub(crate) fn recess_diameter(&self) -> Option<f64> {
+        self.recess.map(|r| r.1)
+    }
+}
+
+pub(crate) fn wheel_arg(input: &Value, i: usize) -> Result<WheelArg, String> {
     let w = input.at(i);
     let recess = match w.at(1) {
         Value::Null => None,
@@ -180,14 +196,14 @@ fn involute_outline(g: &SpurGear) -> Vec<P> {
 }
 
 /// circlePoints: a plain circle's points, centred on the origin.
-fn circle_points(r: f64) -> Vec<P> {
+pub(crate) fn circle_points(r: f64) -> Vec<P> {
     (0..CIRCLE_STEPS).map(|i| polar(r, (2.0 * PI * i as f64) / CIRCLE_STEPS as f64)).collect()
 }
 
 /// wheelFront: a wheel seen down its axis. `outline` is its teeth (or circle); the bore with its keyway at the top as an
 /// outline over it, the hub, recess and web holes as circles; the pitch circle when `pitch` or with `beyond`; with `beyond`
 /// the centre lines reaching that far past the `outside` diameter.
-fn wheel_front(g: &WheelArg, outline: Vec<P>, pitch_diameter: Option<f64>, outside: f64, beyond: Option<f64>, pitch: bool) -> Drawing {
+pub(crate) fn wheel_front(g: &WheelArg, outline: Vec<P>, pitch_diameter: Option<f64>, outside: f64, beyond: Option<f64>, pitch: bool) -> Drawing {
     let mut d = Drawing::default();
     d.outlines.push(outline);
     if let Some((bore_d, key)) = g.bore {
@@ -268,7 +284,7 @@ fn half_section(bands: &[Band], sign: f64, edge: &[P]) -> Vec<P> {
 /// wheelSide: a wheel cut through its axis, which runs left to right: above and below the axis, the hub, the web and the rim
 /// out to `rim`, its outer edge through `edge` (points above the axis, right to left); the bore between them; with `beyond`,
 /// the axis and the pitch lines (if it has a pitch circle) reaching that far past it.
-fn wheel_side(g: &WheelArg, rim: f64, pitch_diameter: Option<f64>, beyond: Option<f64>, edge: &[P]) -> Drawing {
+pub(crate) fn wheel_side(g: &WheelArg, rim: f64, pitch_diameter: Option<f64>, beyond: Option<f64>, edge: &[P]) -> Drawing {
     let mut d = Drawing::default();
     let bore = g.bore.map_or(0.0, |(bd, _)| bd / 2.0);
     let half = g.face_width / 2.0;

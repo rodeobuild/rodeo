@@ -5,8 +5,10 @@
 // width. The web may be spoked instead of solid. Pure geometry in mm, centred on the origin.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { HoleDrawing } from "./machineShapes.ts";
-import { circlePoints, wheelFront, wheelProblem, wheelSide, type Wheel } from "./gearShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { drawingOf, type HoleDrawing } from "./machineShapes.ts";
+import { circlePoints, wheelArgs, wheelFrontTs, wheelProblem, wheelSideTs, type Wheel } from "./gearShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export const MAX_GROOVES = 10;
 export const MAX_SPOKES = 36;
@@ -105,7 +107,8 @@ function grooveEdge(p: Pulley): Pt[] {
 }
 
 /** The openings between spokes, each bounded by the hub, two spokes' edges and the recess; the first spoke points up. */
-export function spokeOpenings(p: Pick<Pulley, "spokes" | "hub" | "recess">): Pt[][] {
+/** spokeOpenings' TypeScript body (the one that runs without machine.wasm). */
+export function spokeOpeningsTs(p: Pick<Pulley, "spokes" | "hub" | "recess">): Pt[][] {
   if (!p.spokes || !p.hub || !p.recess) return [];
   const { count, share } = p.spokes;
   const rh = p.hub.diameter / 2;
@@ -127,14 +130,43 @@ export function spokeOpenings(p: Pick<Pulley, "spokes" | "hub" | "recess">): Pt[
 }
 
 /** A pulley seen down its axis: its outside, and the hub, bore, recess and holes as a gear's, or the openings between its spokes; the root circle with `root`, centre lines with `beyond`. */
-export function pulleyFront(p: Pulley, beyond: number | null, root: boolean): HoleDrawing {
-  const d = wheelFront(p, circlePoints(p.outside / 2), null, p.outside, beyond, false);
-  d.outlines.push(...spokeOpenings(p));
+export function pulleyFrontTs(p: Pulley, beyond: number | null, root: boolean): HoleDrawing {
+  const d = wheelFrontTs(p, circlePoints(p.outside / 2), null, p.outside, beyond, false);
+  d.outlines.push(...spokeOpeningsTs(p));
   if (root) d.circles.push({ center: { x: 0, y: 0 }, radius: pulleyRoot(p) / 2 });
   return d;
 }
 
-/** A pulley cut through its axis: the body as a gear's out to the outside diameter, its grooves cut into the rim; the axis with `beyond`. */
+/** A pulley cut through its axis' TypeScript body (the one that runs without machine.wasm). */
+export function pulleySideTs(p: Pulley, beyond: number | null): HoleDrawing {
+  return wheelSideTs(p, p.outside, null, beyond, grooveEdge(p));
+}
+
+// The routed exports: each builds its whole drawing in machine.wasm (module 2: one call) and falls back on its TypeScript
+// body (the *Ts functions above) when the module is not in or hands its input over. A pulley crosses as its outside, its
+// groove, grooves, first and between, its spokes (or null), and its wheel as a gear's (gearShapes' wheelArgs).
+
+/** A pulley's arguments as machine.wasm reads them. */
+function pulleyArgs(p: Pulley): unknown[] {
+  return [p.outside, [p.groove.depth, p.groove.width, p.groove.angle, p.groove.radius], p.grooves, p.first, p.between, p.spokes ? [p.spokes.count, p.spokes.share] : null, wheelArgs(p)];
+}
+
+/** A pulley seen down its axis: see pulleyFrontTs. */
+export function pulleyFront(p: Pulley, beyond: number | null, root: boolean): HoleDrawing {
+  const out = wasm.call(201, [...pulleyArgs(p), beyond, root ? 1 : 0]);
+  return out !== NO_WASM ? drawingOf(out)! : pulleyFrontTs(p, beyond, root);
+}
+
+/** A pulley cut through its axis: see pulleySideTs. */
 export function pulleySide(p: Pulley, beyond: number | null): HoleDrawing {
-  return wheelSide(p, p.outside, null, beyond, grooveEdge(p));
+  const out = wasm.call(202, [...pulleyArgs(p), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : pulleySideTs(p, beyond);
+}
+
+/**
+ * The openings between a spoked web's spokes: see spokeOpeningsTs. The module returns them as the outlines of a drawing.
+ */
+export function spokeOpenings(p: Pick<Pulley, "spokes" | "hub" | "recess">): Pt[][] {
+  const out = wasm.call(203, [p.spokes ? [p.spokes.count, p.spokes.share] : null, p.hub ? [p.hub.diameter, p.hub.left, p.hub.right] : null, p.recess ? [p.recess.web, p.recess.diameter] : null]);
+  return out !== NO_WASM ? drawingOf(out)!.outlines : spokeOpeningsTs(p);
 }
