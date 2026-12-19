@@ -842,7 +842,186 @@ fn tapered_front(t: &Tapered, beyond: Option<f64>) -> Drawing {
     d
 }
 
-/// The module's operations of this file so far (ops 601 to 606, own 1 to 6).
+// ---- thrust bearings (thrustSide 607, thrustFront 608) ----
+
+/// A thrust bearing's sizes and kind, as thrustSide and thrustFront take it. The type and raceway are words; the TypeScript's
+/// comparisons are made on them the same way (a type that is none of the three takes the double-ball layout).
+struct Thrust {
+    ty: String,
+    raceway: String,
+    inside: f64,
+    outside: f64,
+    thickness: f64,
+    retainers: bool,
+    detail: bool,
+}
+
+fn thrust_arg(input: &Value) -> Result<Thrust, String> {
+    Ok(Thrust {
+        ty: word(input, 0).to_string(),
+        raceway: word(input, 1).to_string(),
+        inside: num(input, 2)?,
+        outside: num(input, 3)?,
+        thickness: num(input, 4)?,
+        retainers: num(input, 5)? != 0.0,
+        detail: num(input, 6)? != 0.0,
+    })
+}
+
+struct ThrustLayout {
+    ro: f64,
+    ri: f64,
+    half: f64,
+    clear: f64,
+    chamfer: f64,
+    rp: f64,
+    rb: f64,
+    len: f64,
+    face: f64,
+    xs: Vec<f64>,
+}
+
+fn thrust_layout(t: &Thrust) -> ThrustLayout {
+    let ro = t.outside / 2.0;
+    let ri = t.inside / 2.0;
+    let h = ro - ri;
+    let tt = t.thickness;
+    let grooved = t.raceway == "grooved";
+    let half = tt / 2.0;
+    let clear = 0.04 * h;
+    let rp = (ro + ri) / 2.0;
+    if t.ty == "roller" {
+        let rb = js::min(0.22 * tt, 0.4 * h);
+        return ThrustLayout { ro, ri, half, clear, chamfer: js::min(0.05 * h, 0.1 * (tt / 2.0 - rb)), rp, rb, len: 0.6 * h, face: rb, xs: vec![0.0] };
+    }
+    if t.ty == "single-ball" {
+        let rb = js::min(0.28 * h, (if grooved { 0.3 } else { 0.22 }) * tt);
+        let face = if grooved { 0.6 * rb } else { rb };
+        return ThrustLayout { ro, ri, half, clear, chamfer: js::min(0.05 * h, 0.1 * (tt / 2.0 - face)), rp, rb, len: 2.0 * rb, face, xs: vec![0.0] };
+    }
+    // two rows either side of a central shaft washer, the housing washers outside them
+    let rb = js::min(0.28 * h, (if grooved { 0.17 } else { 0.13 }) * tt);
+    let face = if grooved { 0.6 * rb } else { rb };
+    let centre = 0.36 * (tt - 4.0 * face);
+    let x = centre / 2.0 + face;
+    ThrustLayout { ro, ri, half, clear, chamfer: js::min(0.05 * h, 0.1 * centre), rp, rb, len: 2.0 * rb, face, xs: vec![-x, x] }
+}
+
+/// washerFace: a washer's face from the top (r1) down to r0, facing +x towards the element at `bx` (see bearingShapes.ts).
+fn washer_face(l: &ThrustLayout, t: &Thrust, bx: f64, toward: f64, r0: f64, r1: f64) -> Vec<P> {
+    let cx = toward * bx;
+    let fx = cx - l.face;
+    let pts: Vec<P> = if t.ty == "roller" {
+        let reach = l.len / 2.0 + 0.03 * (l.ro - l.ri);
+        let lip = if t.raceway == "grooved" { cx - 0.7 * l.rb } else { fx };
+        vec![
+            p(lip, r1),
+            p(lip, l.rp + reach),
+            p(fx, l.rp + reach),
+            p(fx, l.rp - reach),
+            p(lip, l.rp - reach),
+            p(lip, r0),
+        ]
+    } else if t.raceway == "flat" {
+        vec![p(fx, r1), p(fx, r0)]
+    } else {
+        let a0 = js::acos(-l.face / l.rb);
+        let mut pts = vec![p(fx, r1)];
+        for k in 0..=ARC_STEPS {
+            let a = a0 + ((2.0 * PI - 2.0 * a0) * k as f64) / ARC_STEPS as f64;
+            pts.push(p(cx + l.rb * js::cos(a), l.rp + l.rb * js::sin(a)));
+        }
+        pts.push(p(fx, r0));
+        pts
+    };
+    if toward > 0.0 {
+        pts
+    } else {
+        pts.iter().map(|q| p(-q.x, q.y)).collect()
+    }
+}
+
+/// thrustSection: the washers, balls or rollers and retainers above the axis: outlines and circles.
+fn thrust_section(t: &Thrust, l: &ThrustLayout) -> (Vec<Vec<P>>, Vec<(P, f64)>) {
+    let mut outlines: Vec<Vec<P>> = Vec::new();
+    let mut circles: Vec<(P, f64)> = Vec::new();
+    let c = l.chamfer;
+    let shaft = (l.ri, l.ro - l.clear);
+    let housing = (l.ri + l.clear, l.ro);
+    // an outer washer: its back at the bearing's side, its face towards the nearest row
+    let outer = |side: f64, (r0, r1): (f64, f64), bx: f64| -> Vec<P> {
+        let back = side * l.half;
+        let face = washer_face(l, t, bx, if side > 0.0 { -1.0 } else { 1.0 }, r0, r1);
+        let mut pts = vec![p(back, r0 + c), p(back, r1 - c), p(back - side * c, r1)];
+        pts.extend(face);
+        pts.push(p(back - side * c, r0));
+        pts
+    };
+    if t.ty == "double-ball" {
+        let left = l.xs[0];
+        let right = l.xs[1];
+        outlines.push(outer(-1.0, housing, left));
+        outlines.push(outer(1.0, housing, right));
+        // the central shaft washer, between the rows: its right face down, its left face back up
+        let mut back_up = washer_face(l, t, left, -1.0, shaft.0, shaft.1);
+        back_up.reverse();
+        let mut centre = washer_face(l, t, right, 1.0, shaft.0, shaft.1);
+        centre.extend(back_up);
+        outlines.push(centre);
+    } else {
+        outlines.push(outer(-1.0, shaft, 0.0));
+        outlines.push(outer(1.0, housing, 0.0));
+    }
+    for &bx in &l.xs {
+        if t.ty == "roller" {
+            let cyl = cylinder(l.rp, bx, l.len, l.rb);
+            outlines.push(cyl.iter().map(|q| p(q.y, q.x)).collect());
+        } else {
+            circles.push((p(bx, l.rp), l.rb));
+        }
+        if t.retainers {
+            let w = 0.3 * l.rb;
+            let out = l.len / 2.0 + 0.08 * l.rb;
+            let deep = 0.22 * l.rb;
+            outlines.push(rect(bx - w, bx + w, l.rp + out, l.rp + out + deep));
+            outlines.push(rect(bx - w, bx + w, l.rp - out - deep, l.rp - out));
+        }
+    }
+    (outlines, circles)
+}
+
+/// thrustSide: the bearing cut through its axis (see bearingShapes.ts).
+fn thrust_side(t: &Thrust, beyond: Option<f64>) -> Drawing {
+    let mut d = Drawing::default();
+    let l = thrust_layout(t);
+    if !t.detail {
+        simplified_side(&mut d, -l.half, l.half, l.ri, l.ro);
+    } else {
+        let (outlines, circles) = thrust_section(t, &l);
+        both_halves(&mut d, &outlines, &[], &circles);
+    }
+    if let Some(bd) = beyond {
+        d.lines.push(vec![p(-l.half - bd, 0.0), p(l.half + bd, 0.0)]);
+    }
+    d
+}
+
+/// thrustFront: the bearing seen down its axis from the housing washer (see bearingShapes.ts).
+fn thrust_front(t: &Thrust, beyond: Option<f64>) -> Drawing {
+    let mut d = Drawing::default();
+    let l = thrust_layout(t);
+    let centre = p(0.0, 0.0);
+    d.circles.push((centre, l.ro));
+    d.circles.push((centre, l.ri));
+    if t.detail {
+        d.circles.push((centre, l.ro - l.chamfer));
+        d.circles.push((centre, l.ri + l.clear));
+    }
+    front_centre(&mut d, l.ro, beyond);
+    d
+}
+
+/// The module's operations of this file so far (ops 601 to 608, own 1 to 8).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // lockNutFront(nut, washer, beyond): the nut's eight sizes, the washer flag (0 or 1), beyond (or null)
@@ -875,6 +1054,16 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         6 => {
             let t = tapered_arg(input)?;
             Ok(drawing_value(&tapered_front(&t, opt_num(input, 9)?)))
+        }
+        // thrustSide(bearing, beyond): the bearing's seven values, then beyond (or null)
+        7 => {
+            let t = thrust_arg(input)?;
+            Ok(drawing_value(&thrust_side(&t, opt_num(input, 7)?)))
+        }
+        // thrustFront(bearing, beyond)
+        8 => {
+            let t = thrust_arg(input)?;
+            Ok(drawing_value(&thrust_front(&t, opt_num(input, 7)?)))
         }
         _ => Err(format!("no operation {own} in bearing_shapes")),
     }

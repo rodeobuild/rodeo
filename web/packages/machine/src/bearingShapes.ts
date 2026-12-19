@@ -788,7 +788,7 @@ function thrustSection(t: ThrustBearing, l: ThrustLayout): { outlines: Pt[][]; c
  * balls or rollers (the shaft washer on the left, or between a double bearing's rows), above and
  * below the axis, or simplified (ISO 8826-1). With `beyond`, the axis reaching that far past it.
  */
-export function thrustSide(t: ThrustBearing, beyond: number | null): HoleDrawing {
+export function thrustSideTs(t: ThrustBearing, beyond: number | null): HoleDrawing {
   const d = empty();
   const l = thrustLayout(t);
   if (!t.detail) simplifiedSide(d, -l.half, l.half, l.ri, l.ro);
@@ -801,7 +801,7 @@ export function thrustSide(t: ThrustBearing, beyond: number | null): HoleDrawing
 }
 
 /** A thrust bearing seen down its axis from the housing washer: the outside and bore, with detail the housing washer's chamfer and bore, the shaft washer's bore inside it. */
-export function thrustFront(t: ThrustBearing, beyond: number | null): HoleDrawing {
+export function thrustFrontTs(t: ThrustBearing, beyond: number | null): HoleDrawing {
   const d = empty();
   const l = thrustLayout(t);
   const centre = { x: 0, y: 0 };
@@ -976,6 +976,23 @@ export function lockNutSide(n: LockNutSize, beyond: number | null): HoleDrawing 
 /** A radial bearing as machine.wasm reads it: [kind, type, inside, outside, width, detail, rows, innerRing]. */
 export function radialArgs(b: BallBearing | RollerBearing | NeedleBearing): (string | number)[] {
   return [b.kind, b.type, b.inside, b.outside, b.width, b.detail ? 1 : 0, b.kind === "needle" ? b.rows : 0, b.kind === "needle" && b.innerRing ? 1 : 0];
+}
+
+/** A thrust bearing as machine.wasm reads it: [type, raceway, inside, outside, thickness, retainers, detail]. */
+export function thrustArgs(t: ThrustBearing): (string | number)[] {
+  return [t.type, t.raceway, t.inside, t.outside, t.thickness, t.retainers ? 1 : 0, t.detail ? 1 : 0];
+}
+
+/** A thrust bearing cut through its axis: see thrustSideTs. */
+export function thrustSide(t: ThrustBearing, beyond: number | null): HoleDrawing {
+  const out = wasm.call(607, [...thrustArgs(t), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : thrustSideTs(t, beyond);
+}
+
+/** A thrust bearing seen down its axis from the housing washer: see thrustFrontTs. */
+export function thrustFront(t: ThrustBearing, beyond: number | null): HoleDrawing {
+  const out = wasm.call(608, [...thrustArgs(t), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : thrustFrontTs(t, beyond);
 }
 
 /** A tapered roller bearing as machine.wasm reads it: [type, inside, outside, innerWidth, outerWidth, space, projection, retainers, detail]. */

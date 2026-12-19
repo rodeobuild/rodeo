@@ -27,6 +27,12 @@ import {
   taperedFrontTs,
   taperedArgs,
   type TaperedBearing,
+  thrustSide,
+  thrustSideTs,
+  thrustFront,
+  thrustFrontTs,
+  thrustArgs,
+  type ThrustBearing,
   type BallBearing,
   type RollerBearing,
   type NeedleBearing,
@@ -313,6 +319,71 @@ const TAPERED_GRID: [number, number, number, number, number, number][] = [
   }
 }
 
+// ---- thrust bearings: 607 thrustSide, 608 thrustFront ----
+
+const THRUST_TYPES = ["single-ball", "double-ball", "roller"] as const;
+const RACEWAYS = ["grooved", "flat"] as const;
+
+/** A seeded thrust bearing: a made-up one half the time (sized as one), else any sizes; every type and raceway. */
+function thrustOf(r: () => number): ThrustBearing {
+  const sized = r() < 0.5;
+  const inside = sized ? 15 + r() * 150 : size(r);
+  const outside = sized ? inside + 10 + r() * 120 : size(r);
+  return {
+    type: pick(r, THRUST_TYPES),
+    raceway: pick(r, RACEWAYS),
+    inside,
+    outside,
+    thickness: sized ? 4 + r() * 40 : size(r),
+    retainers: r() < 0.5,
+    detail: r() < 0.6,
+  };
+}
+
+const THRUST_GRID: [number, number, number][] = [
+  [40, 80, 18],
+  [0, 0, 0],
+  [1e-7, 2e-7, 1e-7],
+  [1e5, 1.2e5, 1e4],
+  [20, -30, 5],
+  [30, 20, -5],
+  [NaN, 80, 18],
+];
+
+// 607 and 608: every type and raceway, detail or not, retainers or not, beyond or not, on the made-up series and the grid
+{
+  const rng = prng(607);
+  const r7 = row("thrustSide");
+  const r8 = row("thrustFront");
+  const cases: { t: ThrustBearing; beyond: number | null; tag: string }[] = [];
+  for (let i = 0; i < CASES; i++) cases.push({ t: thrustOf(rng), beyond: nullableSize(rng, 0.4), tag: `case ${i}` });
+  for (const type of THRUST_TYPES) {
+    for (const raceway of RACEWAYS) {
+      for (const detail of [true, false]) {
+        for (const retainers of [true, false]) {
+          for (const [inside, outside, thickness] of THRUST_GRID) {
+            for (const beyond of [null, 3]) {
+              cases.push({ t: { type, raceway, inside, outside, thickness, retainers, detail }, beyond, tag: `grid ${type} ${raceway}` });
+            }
+          }
+        }
+      }
+    }
+  }
+  for (const { t, beyond, tag } of cases) {
+    r7.cases++;
+    r8.cases++;
+    if (handedOver(607, [...thrustArgs(t), beyond])) r7.handed++;
+    if (handedOver(608, [...thrustArgs(t), beyond])) r8.handed++;
+    const want7 = thrustSideTs(t, beyond);
+    check(same(thrustSide(t, beyond), want7), `thrustSide ${tag}`);
+    if (drawingFull(want7)) r7.nonEmpty++;
+    const want8 = thrustFrontTs(t, beyond);
+    check(same(thrustFront(t, beyond), want8), `thrustFront ${tag}`);
+    if (drawingFull(want8)) r8.nonEmpty++;
+  }
+}
+
 // Timing: a typical nut, the TypeScript body against the routed export (module in use).
 function time(label: string, n: number, ts: () => unknown, mod: () => unknown): void {
   for (let i = 0; i < 50; i++) {
@@ -339,6 +410,9 @@ function time(label: string, n: number, ts: () => unknown, mod: () => unknown): 
   const tapered: TaperedBearing = { type: "double", inside: 40, outside: 80, innerWidth: 18, outerWidth: 16, space: 2, projection: 3, retainers: true, detail: true };
   time("taperedSide (double, detail)", 2000, () => taperedSideTs(tapered, 5), () => taperedSide(tapered, 5));
   time("taperedFront (double, detail)", 2000, () => taperedFrontTs(tapered, 5), () => taperedFront(tapered, 5));
+  const thrust: ThrustBearing = { type: "double-ball", raceway: "grooved", inside: 40, outside: 80, thickness: 20, retainers: true, detail: true };
+  time("thrustSide (double ball, detail)", 2000, () => thrustSideTs(thrust, 5), () => thrustSide(thrust, 5));
+  time("thrustFront (double ball, detail)", 2000, () => thrustFrontTs(thrust, 5), () => thrustFront(thrust, 5));
 }
 
 for (const [name, r] of tally) {
