@@ -11,6 +11,8 @@ import { placed } from "./detailShapes.ts";
 import { offsetPolyline } from "@rodeo.build/geom/geom";
 import { prism, type Solid } from "@rodeo.build/geom/solids3d";
 import type { StagePlan, StageStructure } from "./stageShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** decks and plugs a stage may hold */
 export const MAX_PIECES = 2000;
@@ -48,6 +50,12 @@ function tidy(ring: readonly Pt[]): Pt[] {
 
 /** The direction of the outline's longest side, as an angle. */
 export function longestSide(outline: readonly Pt[]): number {
+  const out = wasm.call(201, [outline.map((p) => [p.x, p.y])]);
+  return out !== NO_WASM ? (out as number) : longestSideTs(outline);
+}
+
+/** longestSide's TypeScript body (the one that runs without stage.wasm). */
+export function longestSideTs(outline: readonly Pt[]): number {
   let best = -1;
   let angle = 0;
   outline.forEach((a, i) => {
@@ -71,6 +79,12 @@ export function longestSide(outline: readonly Pt[]): number {
  * cuts it in pieces). A message when it can't.
  */
 export function stageLayout(outline: readonly Pt[], width: number, depth: number): StagePiece[] | string {
+  const out = wasm.call(202, [outline.map((p) => [p.x, p.y]), width, depth]);
+  return out !== NO_WASM ? (out as StagePiece[] | string) : stageLayoutTs(outline, width, depth);
+}
+
+/** stageLayout's TypeScript body (the one that runs without stage.wasm). */
+export function stageLayoutTs(outline: readonly Pt[], width: number, depth: number): StagePiece[] | string {
   if (!(width > 0 && depth > 0)) return "Set the Standard Stage Deck Width and Depth over 0.";
   const ring = tidy(outline);
   if (ring.length < 3 || Math.abs(area2(ring)) / 2 < MIN_AREA) return "Select a closed shape with an area for the stage.";
@@ -124,6 +138,22 @@ const middle = (pts: readonly Pt[]): Pt => ({ x: pts.reduce((a, p) => a + p.x, 0
  * piece's legs are kept. Braces (two-point lines) stay.
  */
 export function minimizeLegs(plans: readonly StagePlan[], diameter: number): StagePlan[] {
+  const out = wasm.call(203, [plans.map((pl) => [pl.hidden.map((pts) => pts.map((p) => [p.x, p.y])), pl.loci.map((p) => [p.x, p.y])]), diameter]);
+  return out !== NO_WASM ? keptPlans(plans, out as [boolean[], boolean[]][]) : minimizeLegsTs(plans, diameter);
+}
+
+/** The plans with the legs stage.wasm kept: flags[i] is plan i's [hidden outlines kept, loci kept], as minimizeLegsTs drops them. */
+export function keptPlans(plans: readonly StagePlan[], flags: readonly [boolean[], boolean[]][]): StagePlan[] {
+  return plans.map((plan, i) => {
+    const [hk, lk] = flags[i]!;
+    const hidden = plan.hidden.filter((_, k) => hk[k]);
+    const loci = plan.loci.filter((_, k) => lk[k]);
+    return { ...plan, hidden, loci, count: hidden.filter((pts) => pts.length > 2).length + loci.length };
+  });
+}
+
+/** minimizeLegs' TypeScript body (the one that runs without stage.wasm). */
+export function minimizeLegsTs(plans: readonly StagePlan[], diameter: number): StagePlan[] {
   const kept: { at: Pt; piece: number }[] = [];
   const near = (p: Pt, piece: number): boolean => kept.some((k) => k.piece !== piece && Math.hypot(k.at.x - p.x, k.at.y - p.y) < diameter * 1.5 - EPS);
   return plans.map((plan, piece) => {

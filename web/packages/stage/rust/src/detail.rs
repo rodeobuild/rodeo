@@ -31,16 +31,16 @@ pub struct P {
     pub y: f64,
 }
 
-fn pt_value(p: P) -> Value {
+pub fn pt_value(p: P) -> Value {
     Value::from(Obj::new().set("x", p.x).set("y", p.y))
 }
 
-fn pts_value(ps: &[P]) -> Value {
+pub fn pts_value(ps: &[P]) -> Value {
     Value::Arr(ps.iter().map(|&p| pt_value(p)).collect())
 }
 
 /// The point from its [x, y] (both finite, or handed to the TypeScript).
-fn pt_arg(v: &Value) -> Result<P, String> {
+pub fn pt_arg(v: &Value) -> Result<P, String> {
     let n = v.nums().ok_or("a point is two numbers")?;
     if n.len() != 2 {
         return Err("a point is two numbers".into());
@@ -50,21 +50,21 @@ fn pt_arg(v: &Value) -> Result<P, String> {
 }
 
 /// A list of points, each an [x, y].
-fn pts_arg(v: &Value) -> Result<Vec<P>, String> {
+pub fn pts_arg(v: &Value) -> Result<Vec<P>, String> {
     match v {
         Value::Arr(items) => items.iter().map(pt_arg).collect(),
         _ => Err("the points are a list".into()),
     }
 }
 
-fn num_arg(v: &Value, what: &str) -> Result<f64, String> {
+pub fn num_arg(v: &Value, what: &str) -> Result<f64, String> {
     let x = v.as_f64().ok_or_else(|| format!("{what} is a number"))?;
     finite(&[x])?;
     Ok(x)
 }
 
 /// Hands a number that is not finite to the TypeScript.
-fn finite(xs: &[f64]) -> Result<(), String> {
+pub fn finite(xs: &[f64]) -> Result<(), String> {
     if xs.iter().all(|x| x.is_finite()) {
         Ok(())
     } else {
@@ -73,7 +73,7 @@ fn finite(xs: &[f64]) -> Result<(), String> {
 }
 
 /// Math.hypot(a.x - b.x, a.y - b.y): the engine's own hypot.
-fn dist(a: P, b: P) -> f64 {
+pub fn dist(a: P, b: P) -> f64 {
     js::hypot2(a.x - b.x, a.y - b.y)
 }
 

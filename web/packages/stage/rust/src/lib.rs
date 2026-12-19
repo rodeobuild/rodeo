@@ -2,9 +2,11 @@
 //! the TypeScript's values exactly. Built to WebAssembly as ../stage.wasm.
 //!
 //! Operations: op / 100 names the module, op % 100 its own operation. Module 0 is detailShapes (ops 1 to 99).
-//! Modules 1 to 4 (stage shapes, stage layout, wash plan and photometry, lighting devices) are added as they are ported.
+//! Module 2 is stageLayout (ops 201 to 299). Modules 1 and 3 to 5 (stage shapes, wash plan and photometry, lighting devices)
+//! are added as they are ported.
 
 pub mod detail;
+pub mod stage_layout;
 
 use rodeo_format::Value;
 
@@ -13,6 +15,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
         0 => detail::call(own, &input),
+        2 => stage_layout::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
