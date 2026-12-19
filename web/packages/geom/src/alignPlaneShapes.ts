@@ -3,7 +3,9 @@
 // rotateObjects3D takes it (counter-clockwise seen from the axis's positive end), and the move
 // follows it.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { Vec3 } from "@rodeo.build/vwx";
+import { wasm } from "./wasm.ts";
 
 /** A plane with axes on it: x and y unit and square, x × y up from it. */
 export interface Frame {
@@ -38,6 +40,15 @@ export const upOf = (f: Frame): Vec3 => cross(f.x, f.y);
  * square to that toward the third. Null when they lie in a line or two meet.
  */
 export function frameOfPoints(a: Vec3, b: Vec3, c: Vec3): Frame | null {
+  const out = wasm.call(1305, [Float64Array.of(...a, ...b, ...c)]);
+  if (out === NO_WASM) return frameOfPointsTs(a, b, c);
+  const f = out as ArrayLike<number>;
+  if (f.length === 0) return null;
+  return { origin: [f[0], f[1], f[2]], x: [f[3], f[4], f[5]], y: [f[6], f[7], f[8]] };
+}
+
+/** frameOfPoints' TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function frameOfPointsTs(a: Vec3, b: Vec3, c: Vec3): Frame | null {
   const ab = sub(b, a);
   const span = Math.max(Math.hypot(...ab), Math.hypot(...sub(c, a)));
   if (!(span > 0)) return null;
@@ -70,8 +81,27 @@ function cleaned(axis: Vec3): Vec3 {
   return Math.hypot(axis[0], axis[1]) < 1e-9 ? [0, 0, Math.sign(axis[2]) || 1] : axis;
 }
 
+/** The alignment's eleven numbers as the module gives them: a flag for the axis, then axis, degrees, centre, move. */
+function alignmentOf(o: ArrayLike<number>): Alignment {
+  return {
+    axis: o[0] === 1 ? [o[1], o[2], o[3]] : null,
+    deg: o[4],
+    centre: [o[5], o[6], o[7]],
+    move: [o[8], o[9], o[10]],
+  };
+}
+
+const flatOfFrame = (f: Frame): number[] => [...f.origin, ...f.x, ...f.y];
+
 /** The turn about `from`'s origin and the move that put frame `from` on frame `to`, axis for axis. */
 export function alignFrames(from: Frame, to: Frame): Alignment {
+  const out = wasm.call(1303, [Float64Array.from(flatOfFrame(from)), Float64Array.from(flatOfFrame(to))]);
+  if (out === NO_WASM) return alignFramesTs(from, to);
+  return alignmentOf(out as ArrayLike<number>);
+}
+
+/** alignFrames' TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function alignFramesTs(from: Frame, to: Frame): Alignment {
   const [fz, tz] = [upOf(from), upOf(to)];
   // to's axes as columns times from's as rows
   const r = [0, 1, 2].map((i) => [0, 1, 2].map((j) => to.x[i] * from.x[j] + to.y[i] * from.y[j] + tz[i] * fz[j]));
@@ -85,6 +115,13 @@ export function alignFrames(from: Frame, to: Frame): Alignment {
  * the plane that brings it there, `point` keeping its place along the plane.
  */
 export function faceOnPlane(point: Vec3, normal: Vec3, to: Frame): Alignment {
+  const out = wasm.call(1304, [Float64Array.of(...point, ...normal), Float64Array.from(flatOfFrame(to))]);
+  if (out === NO_WASM) return faceOnPlaneTs(point, normal, to);
+  return alignmentOf(out as ArrayLike<number>);
+}
+
+/** faceOnPlane's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function faceOnPlaneTs(point: Vec3, normal: Vec3, to: Frame): Alignment {
   const n = unit(normal);
   const up = upOf(to);
   const down = scale(up, -1);
