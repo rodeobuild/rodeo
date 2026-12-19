@@ -22,6 +22,7 @@ import { addPieces, layerScale, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";
 import { startStageWasm } from "../stageWasm.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 
 /** a countertop's fillet radius and backsplash, until Preferences change them, mm */
 const FILLET = 50;
@@ -165,6 +166,7 @@ export class FocusPointTool extends BaseTool {
       return;
     }
     const octagon = this.shape === "hybrid" || this.shape === "2d";
+    startBuildingWasm();
     const drawing = placedDrawing(focusPoint(FOCUS_MM * scale, octagon, this.showName ? name : "", FOCUS_TEXT_MM * scale), at, 0);
     addPieces("Focus Point", [[...(octagon ? [] : [{ kind: "locus", at } as const]), ...markerParts(drawing)]]);
     this.name = nextName(name);

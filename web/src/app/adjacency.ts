@@ -17,6 +17,7 @@ import { F, frameOf, measured, nameOf, signedArea, spaceOf as spaceObjectOf } fr
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { formatArea, parseLength } from "@rodeo.build/vwx/units";
+import { startBuildingWasm } from "./buildingWasm.ts";
 
 export const SPACE_LINK = "Space Link";
 export const ADJACENCY_MATRIX = "Adjacency Matrix";
@@ -310,6 +311,7 @@ function drawLink(s: EditSession, d: Diagram, plan: Plan): void {
 function drawMatrix(s: EditSession, d: Diagram, plan: Plan): void {
   const { names, cells } = matrixOf(plan);
   const height = textHeightOf(d);
+  startBuildingWasm();
   const m = matrixDrawing(names, cells, height, scaleOf(d, FIELD.height), scaleOf(d, FIELD.width));
   drawInto(s, d, (add) => {
     for (const box of m.boxes) add({ kind: "polygon", points: [...box], closed: true }, pen(THIN_MILS));
@@ -326,6 +328,7 @@ function drawScore(s: EditSession, d: Diagram, plan: Plan): void {
 function drawStack(s: EditSession, d: Diagram, plan: Plan): void {
   const rows = stackRowsOf(s.doc, plan);
   const o = stackOptions(s, d);
+  startBuildingWasm();
   const drawing = stackDrawing(rows, o);
   drawInto(s, d, (add) => {
     for (const seg of drawing.segments) add({ kind: "polygon", points: [...seg.points], closed: true }, { ...store.drawAttrs, ...seg.fill, lineStyle: 0 });

@@ -54,6 +54,7 @@ import { PlaceTool, TwoPointTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";
 import { addHybrid } from "./solidTool.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 
 const SHAPES: readonly { readonly value: DuctShape; readonly label: string }[] = [
   { value: "rect", label: "Rectangular" },
@@ -138,6 +139,7 @@ function notes(d: Duct, along: number, half: number, scale: number, at: Pt, angl
 
 /** A drawing's parts at a place. */
 function drawingParts(d: HvacDrawing, at: Pt, angle: number): Part[] {
+  startBuildingWasm();
   return markerParts({
     outlines: d.outlines.map((o) => placed(o, at, angle)),
     lines: d.lines.map((l) => placed(l, at, angle)),

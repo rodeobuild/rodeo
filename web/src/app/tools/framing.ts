@@ -10,6 +10,7 @@ import { framingMember, MAX_MITER, type FramingMember } from "@rodeo.build/build
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { TwoPointTool, type Part } from "./detailing.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 
 type Display = "solid" | "centre" | "width" | "both";
 
@@ -79,6 +80,7 @@ export class FramingMemberTool extends TwoPointTool {
       return null;
     }
     const textSize = LABEL_MM * scale;
+    startBuildingWasm();
     const plan = framingMember(a, b, this.m, textSize);
     if (typeof plan === "string") {
       this.problem = plan;
