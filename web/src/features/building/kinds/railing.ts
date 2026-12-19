@@ -2,19 +2,19 @@
 // clicked along that edge (the Path, in the object's own frame); each straight run is divided evenly
 // into bays no wider than Post Spacing, with a post at every corner and at both ends. Rails run from
 // post face to post face; the infill (balusters, glass panels, bars, cables or pickets) fills each bay.
+// The geometry is built by @rodeo.build/building/railingBuildShapes (building.wasm's op 2701 when in use).
 
 import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, hidden, info, length, material, text, type BuildingKind, type BuildContext, type Gesture, type Values } from "../kind.ts";
-import { add, circleRing, cylinder, dist, left, lerp, planLine, planPoly, planText, prism, pt, rectRing, roundBar, scale, sub, unit, type Built, type Face, type P3, type PlanItem, type SolidPart } from "../kit.ts";
+import { dist, pt, type Built, type SolidPart } from "../kit.ts";
 import { materialOf } from "../materials.ts";
+import { BALUSTERS, BARS, CABLES, GLASS, PICKETS, railingBuildGeometry } from "@rodeo.build/building/railingBuildShapes";
+import { startBuildingWasm } from "../../../app/buildingWasm.ts";
+
+export { infillFit } from "@rodeo.build/building/railingBuildShapes";
 
 const STYLES = ["Timber Balustrade", "Glass Balustrade", "Steel Bars", "Cable Rail", "Picket Fence", "Custom"];
-const BALUSTERS = "Balusters";
-const GLASS = "Glass Panels";
-const BARS = "Horizontal Bars";
-const CABLES = "Cables";
-const PICKETS = "Pickets";
 const INFILLS = [BALUSTERS, GLASS, BARS, CABLES, PICKETS, "None"];
 
 /** What each style writes (Custom writes nothing). */
@@ -40,59 +40,6 @@ function cornersOf(v: Values): Pt[] {
   }
   return out;
 }
-
-/**
- * How many pieces of `size` fit a clear run of `clear` with no clear gap more than `gap`, and the
- * even gap they leave (the whole run when there are none). Pure: a check tests it directly.
- */
-export function infillFit(clear: number, size: number, gap: number): { count: number; gap: number } {
-  if (clear <= 0) return { count: 0, gap: 0 };
-  // never more pieces than physically fit (a piece wider than the run's share is then a wider gap)
-  const count = Math.min(Math.max(0, Math.ceil((clear - gap) / (size + gap) - 1e-9)), Math.floor(clear / size));
-  return { count, gap: count ? (clear - count * size) / (count + 1) : clear };
-}
-
-interface Run {
-  readonly a: Pt;
-  readonly b: Pt;
-  /** along the run, and to its left */
-  readonly u: Pt;
-  readonly n: Pt;
-  readonly length: number;
-  readonly bays: number;
-  /** a bay's length, centre of post to centre of post */
-  readonly bay: number;
-}
-
-/** The straight runs between the corners (and back to the first when closed). */
-function runsOf(pts: readonly Pt[], closed: boolean, spacing: number): Run[] {
-  const ends: [Pt, Pt][] = [];
-  for (let i = 0; i + 1 < pts.length; i++) ends.push([pts[i], pts[i + 1]]);
-  if (closed) ends.push([pts[pts.length - 1], pts[0]]);
-  return ends.map(([a, b]) => {
-    const len = dist(a, b);
-    const u = unit(a, b);
-    const bays = Math.max(1, Math.ceil(len / spacing - 1e-9));
-    return { a, b, u, n: left(u), length: len, bays, bay: len / bays };
-  });
-}
-
-/** The centre of every post: at each bay's start, and at the last corner of an open path. */
-function postSpots(runs: readonly Run[], closed: boolean): Pt[] {
-  const out: Pt[] = [];
-  for (const r of runs) for (let k = 0; k < r.bays; k++) out.push(add(r.a, scale(r.u, k * r.bay)));
-  if (!closed && runs.length) out.push(runs[runs.length - 1].b);
-  return out;
-}
-
-/** A rectangle centred on `c`, `along` either side of it along `u` and `across` to either side of it. */
-function slab(c: Pt, u: Pt, along: number, across: number): Pt[] {
-  const n = left(u);
-  const corner = (s: number, t: number): Pt => pt(c.x + u.x * s + n.x * t, c.y + u.y * s + n.y * t);
-  return [corner(-along, -across), corner(along, -across), corner(along, across), corner(-along, across)];
-}
-
-const p3 = (p: Pt, z: number): P3 => [p.x, p.y, z];
 
 export const railing: BuildingKind = {
   name: "Rodeo Railing",
@@ -154,164 +101,49 @@ export const railing: BuildingKind = {
     return null;
   },
   build(v: Values, ctx: BuildContext): Built {
+    startBuildingWasm();
     const pts = cornersOf(v);
-    const closed = v.bool("Closed") && pts.length > 2;
-    const b = v.num("Bottom");
-    const H = v.num("Height");
-    const infill = v.text("Infill");
-    const picket = infill === PICKETS;
-    const hasPosts = v.bool("Posts");
-    const hasTop = v.bool("TopRail");
-    const hasBot = v.bool("BottomRail");
-    const roundRail = v.text("RailShape") === "Round";
-    const rw = v.num("RailSize");
-    const rd = roundRail ? rw : v.num("RailDepth");
-    const postW = v.num("PostSize");
-    const roundPost = v.text("PostShape") === "Round";
-    const half = hasPosts ? postW / 2 : 0;
-    const size = v.num("InfillSize");
-    const thk = v.num("GlassThk");
-    const runs = runsOf(pts, closed, Math.max(300, v.num("PostSpacing")));
-    const spots = postSpots(runs, closed);
-
-    // the levels, up from Bottom
-    const botBot = b + v.num("BottomGap");
-    const botTop = botBot + rd;
-    const topTop = b + H - (picket && hasTop ? 150 : 0);
-    const topBot = topTop - rd;
-    const postTop = hasTop && !picket ? topBot : b + H;
-    const infLo = hasBot ? botTop : b;
-    const infHi = hasTop ? topBot : b + H;
-    const glassHi = hasTop ? topBot - 20 : b + H;
-    const pickLo = hasBot ? botBot : b;
-    const pickHi = b + H - 100;
-
-    // the infill's gap: widened, when there would be more than 600 parts in all, until there are not
-    const countAt = (gap: number): number =>
-      runs.reduce((sum, r) => {
-        if (infill === BALUSTERS || picket) return sum + r.bays * infillFit(r.bay - 2 * half, size, gap).count;
-        if (infill === BARS || infill === CABLES) return sum + r.bays * infillFit(infHi - infLo, size, gap).count;
-        if (infill === GLASS) return sum + r.bays;
-        return sum;
-      }, 0);
-    const budget = Math.max(0, 600 - (hasPosts ? spots.length : 0));
-    let gap = Math.max(1, v.num("InfillGap"));
-    for (let i = 0; i < 300 && countAt(gap) > budget; i++) gap *= 1.1;
-
-    const posts: Face[] = [];
-    if (hasPosts)
-      for (const p of spots)
-        posts.push(
-          ...(roundPost
-            ? cylinder(p, postW / 2, b, postTop, 16)
-            : prism(rectRing(p.x - postW / 2, p.y - postW / 2, p.x + postW / 2, p.y + postW / 2), b, postTop)),
-        );
-
-    // the rails, each run from post face to post face
-    const rail = (z0: number, z1: number, out: Face[]): void => {
-      for (const r of runs) {
-        const from = add(r.a, scale(r.u, half));
-        const to = sub(r.b, scale(r.u, half));
-        const len = dist(from, to);
-        if (len < 1) continue;
-        if (roundRail) out.push(...roundBar([p3(from, (z0 + z1) / 2), p3(to, (z0 + z1) / 2)], rw / 2, 12));
-        else out.push(...prism(slab(lerp(from, to, 0.5), r.u, len / 2, rw / 2), z0, z1));
-      }
-    };
-    const topFaces: Face[] = [];
-    const botFaces: Face[] = [];
-    if (hasTop) rail(topBot, topTop, topFaces);
-    if (hasBot) rail(botBot, botTop, botFaces);
-
-    // the infill, bay by bay
-    const balusters: Face[] = [];
-    const pickets: Face[] = [];
-    const bars: Face[] = [];
-    const cables: Face[] = [];
-    const glass: Face[] = [];
-    const plan: PlanItem[] = [];
-    let infillCount = 0;
-    if (infHi > infLo + 1 || picket) {
-      for (const r of runs) {
-        const at = (d: number): Pt => add(r.a, scale(r.u, d));
-        for (let k = 0; k < r.bays; k++) {
-          const clearStart = k * r.bay + half;
-          const clear = r.bay - 2 * half;
-          if (clear <= 0) continue;
-          if (infill === BALUSTERS || picket) {
-            const f = infillFit(clear, size, gap);
-            for (let j = 0; j < f.count; j++) {
-              const c0 = at(clearStart + f.gap + size / 2 + j * (size + f.gap));
-              if (picket) {
-                // a board fixed to the outside (right of travel) of the two rails, 20 thick
-                const c = add(c0, scale(r.n, -(rw / 2 + 10)));
-                pickets.push(...prism(slab(c, r.u, size / 2, 10), pickLo, pickHi));
-                plan.push(planPoly(slab(c, r.u, size / 2, 10), true, { weight: 0.18 }));
-              } else {
-                balusters.push(...prism(slab(c0, r.u, size / 2, size / 2), infLo, infHi));
-                plan.push(planPoly(slab(c0, r.u, size / 2, size / 2), true, { weight: 0.18 }));
-              }
-              infillCount++;
-            }
-          } else if (infill === BARS || infill === CABLES) {
-            const fv = infillFit(infHi - infLo, size, gap);
-            for (let j = 0; j < fv.count; j++) {
-              const z = infLo + fv.gap * (j + 1) + size * j + size / 2;
-              const run3: P3[] = [p3(at(clearStart), z), p3(at(clearStart + clear), z)];
-              (infill === BARS ? bars : cables).push(...roundBar(run3, size / 2, infill === BARS ? 10 : 6));
-              infillCount++;
-            }
-          } else if (infill === GLASS && glassHi > infLo + 1) {
-            // one panel per bay, 20 clear of the posts each side
-            const d0 = clearStart + 20;
-            const d1 = clearStart + clear - 20;
-            if (d1 - d0 > 1) {
-              const c = at((d0 + d1) / 2);
-              glass.push(...prism(slab(c, r.u, (d1 - d0) / 2, thk / 2), infLo, glassHi));
-              plan.push(planLine(at(d0), at(d1), { weight: 0.18 }));
-              infillCount++;
-            }
-          }
-        }
-      }
-    }
-
-    // the plan: the rail band, each post's section, and the infill's sections
-    if (hasTop || hasBot)
-      for (const r of runs) {
-        const from = add(r.a, scale(r.u, half));
-        const to = sub(r.b, scale(r.u, half));
-        for (const sideOf of [1, -1]) plan.push(planLine(add(from, scale(r.n, (sideOf * rw) / 2)), add(to, scale(r.n, (sideOf * rw) / 2)), { weight: 0.18 }));
-      }
-    if (hasPosts) {
-      const fill = materialOf(v.text("PostMat")).color;
-      for (const p of spots)
-        plan.push(planPoly(roundPost ? circleRing(p, postW / 2, 16) : rectRing(p.x - postW / 2, p.y - postW / 2, p.x + postW / 2, p.y + postW / 2), true, { weight: 0.25, fill, opacity: 0.25 }));
-    }
-    const mark = v.text("Mark").trim();
-    if (mark && runs.length) {
-      const longest = runs.reduce((m, r) => (r.length > m.length ? r : m), runs[0]);
-      plan.push(planText(add(lerp(longest.a, longest.b, 0.5), scale(longest.n, rw / 2 + 2.5 * ctx.scale)), mark, 2.5 * ctx.scale));
-    }
+    const g = railingBuildGeometry({
+      path: pts,
+      closed: v.bool("Closed") && pts.length > 2,
+      bottom: v.num("Bottom"),
+      height: v.num("Height"),
+      infill: v.text("Infill"),
+      posts: v.bool("Posts"),
+      topRail: v.bool("TopRail"),
+      bottomRail: v.bool("BottomRail"),
+      roundRail: v.text("RailShape") === "Round",
+      railSize: v.num("RailSize"),
+      railDepth: v.num("RailDepth"),
+      postSize: v.num("PostSize"),
+      roundPost: v.text("PostShape") === "Round",
+      infillSize: v.num("InfillSize"),
+      glassThk: v.num("GlassThk"),
+      infillGap: v.num("InfillGap"),
+      postSpacing: v.num("PostSpacing"),
+      bottomGap: v.num("BottomGap"),
+      scale: ctx.scale,
+      postFill: materialOf(v.text("PostMat")).color,
+      mark: v.text("Mark"),
+    });
 
     const solids: SolidPart[] = [];
-    const part = (role: string, material: string, faces: Face[]): void => {
+    const part = (role: string, material: string, faces: SolidPart["faces"]): void => {
       if (faces.length) solids.push({ role, material, faces });
     };
-    part("Post", v.text("PostMat"), posts);
-    part("Top Rail", v.text("RailMat"), topFaces);
-    part("Bottom Rail", v.text("RailMat"), botFaces);
-    part("Baluster", v.text("InfillMat"), balusters);
-    part("Picket", v.text("InfillMat"), pickets);
-    part("Bar", v.text("InfillMat"), bars);
-    part("Cable", v.text("InfillMat"), cables);
-    part("Glass Panel", "Glass", glass);
+    part("Post", v.text("PostMat"), g.faces.posts);
+    part("Top Rail", v.text("RailMat"), g.faces.topRail);
+    part("Bottom Rail", v.text("RailMat"), g.faces.bottomRail);
+    part("Baluster", v.text("InfillMat"), g.faces.balusters);
+    part("Picket", v.text("InfillMat"), g.faces.pickets);
+    part("Bar", v.text("InfillMat"), g.faces.bars);
+    part("Cable", v.text("InfillMat"), g.faces.cables);
+    part("Glass Panel", "Glass", g.faces.glass);
 
-    const total = runs.reduce((sum, r) => sum + r.length, 0);
     return {
-      plan,
+      plan: g.plan,
       solids,
-      data: { Length: ctx.len(total), PostCount: String(hasPosts ? spots.length : 0), InfillCount: String(infillCount) },
+      data: { Length: ctx.len(g.length), PostCount: String(g.postCount), InfillCount: String(g.infillCount) },
     };
   },
 };
