@@ -775,7 +775,7 @@ function maskOf(cond: Condition, snap: Snapshot): Uint8Array {
   }
   if (NUMERIC_FIELDS.has(cond.field)) {
     if (cond.value.num === null) return new Uint8Array(n);
-    return numericMask(snap, cond.field, cond.op, cond.value.num);
+    return numMatchAll(cond.op, numberColumn(snap, cond.field), cond.value.num);
   }
   if (TEXT_FIELDS.has(cond.field)) return textMask(cond, snap);
   return recordMask(cond, snap.objs, snap.env);
@@ -881,8 +881,10 @@ interface Snapshot {
   readonly env: Env;
   readonly nums: Map<Field, Float64Array>;
   readonly texts: Map<Field, Texts>;
-  /** the key its numeric columns are held under in search.wasm (ops 102 to 104): dropped with the snapshot */
+  /** the key its columns, codes, blobs and programs are held under in search.wasm (ops 102 to 108): dropped with the snapshot */
   readonly heldKey: number;
+  /** the program state kept with it (blobs, programs, kind masks) */
+  readonly held: Kept;
 }
 
 let nextSnapshotKey = 1;
@@ -930,34 +932,241 @@ function snapshotOf(doc: VwxDocument, layerIds: readonly string[]): Snapshot {
     }
   });
   const heldKey = nextSnapshotKey++;
-  const snap: Snapshot = { revision, layerOf, objs, env: makeEnv(doc, layerIds), nums: new Map(), texts: new Map(), heldKey };
+  const kept: Kept = {
+    blobIds: new Map(),
+    blobs: new Map(),
+    programs: new Map(),
+    kinds: new Map(),
+    ones: new Uint8Array(objs.length).fill(1),
+    nextBlob: 2,
+    nextProgram: 1,
+    visNow: null,
+  };
+  const snap: Snapshot = { revision, layerOf, objs, env: makeEnv(doc, layerIds), nums: new Map(), texts: new Map(), heldKey, held: kept };
   snapshotRegistry.register(snap, heldKey);
   per.set(key, snap);
   snapshotStats.built++;
   return snap;
 }
 
-/** The column index of each numeric field in search.wasm's held columns (query.rs's FIELDS order). */
+/** The column index of each numeric field in search.wasm's held columns (query.rs's column order). */
 const COLUMN_INDEX: Partial<Record<Field, number>> = { width: 0, height: 1, x: 2, y: 3, area: 4, length: 5, lineweight: 6 };
+/** The text field index in search.wasm's held codes (query.rs's TEXT_FIELDS order). */
+const TEXT_INDEX: Partial<Record<Field, number>> = { kind: 0, class: 1, layer: 2, name: 3, text: 4, symbol: 5, linetype: 6, fill: 7, pen: 8 };
+/** The comparison op's code in query.rs's OPS order. */
+const OP_CODE: Partial<Record<Op, number>> = { "=": 0, "!=": 1, ">": 2, "<": 3, ">=": 4, "<=": 5 };
+/** The blob of every object's visibility (all 1s until a run passes a visible test). */
+const VISIBLE_BLOB = 1;
+
+/** A where clause compiled for one snapshot: the program's node list, and the pieces it needs held. */
+interface Program {
+  readonly id: number;
+  readonly nodes: number[];
+  readonly cols: readonly Field[];
+  readonly texts: readonly Field[];
+  readonly blobs: readonly number[];
+}
+
+/** A kind word's verdicts over a snapshot and their count (before visibility and the where clause). */
+interface KindMask {
+  readonly mask: Uint8Array;
+  readonly count: number;
+}
 
 /**
- * A numeric comparison over a snapshot's column (1 or 0 each): the module's held copy of the column answers it (op 103),
- * copied in once (op 102) and again when the module does not hold it (never, or renewed); the TypeScript otherwise.
+ * Per snapshot, the program state: blobs (each a per-object or per-string verdict array, by id) and programs by query
+ * text. The module holds the copies under the snapshot's key; a renewed module asks again (holdProgram).
  */
-function numericMask(snap: Snapshot, field: Field, op: Op, b: number): Uint8Array {
-  const column = numberColumn(snap, field);
-  const index = COLUMN_INDEX[field]!;
-  let out = wasm.call(103, [snap.heldKey, index, op, b]);
-  if (typeof out === "number") {
-    wasm.call(102, [snap.heldKey, index, column]);
-    out = wasm.call(103, [snap.heldKey, index, op, b]);
+interface Kept {
+  readonly blobIds: Map<string, number>;
+  readonly blobs: Map<number, Uint8Array>;
+  readonly programs: Map<string, Program>;
+  readonly kinds: Map<string, KindMask>;
+  /** all 1s, the visibility of a run that passes no visible test */
+  readonly ones: Uint8Array;
+  nextBlob: number;
+  nextProgram: number;
+  /** the visibility blob the module holds now (null: none held yet) */
+  visNow: Uint8Array | null;
+}
+
+/** The parsed query text, kept for the repeats (parseQuery is pure). */
+const parsedCache = new Map<string, Parsed>();
+function parseCached(src: string): Parsed {
+  let p = parsedCache.get(src);
+  if (!p) {
+    p = parseQuery(src);
+    if (parsedCache.size >= 256) parsedCache.clear();
+    parsedCache.set(src, p);
   }
-  return out !== NO_WASM && typeof out !== "number" ? (out as Uint8Array) : numMatchAll(op, column, b);
+  return p;
+}
+
+/** A kind word's verdicts over a snapshot, made once per snapshot. */
+function kindOf(snap: Snapshot, word: string): KindMask {
+  let k = snap.held.kinds.get(word);
+  if (!k) {
+    const test = kindTest(word);
+    const n = snap.objs.length;
+    const mask = new Uint8Array(n);
+    let count = 0;
+    for (let i = 0; i < n; i++) {
+      const o = snap.objs[i]!;
+      if (!isDerivedId(o.id) && test.match(o, (x) => snap.env.records(x))) {
+        mask[i] = 1;
+        count++;
+      }
+    }
+    k = { mask, count };
+    snap.held.kinds.set(word, k);
+  }
+  return k;
+}
+
+/** The blob for a key, made once per snapshot (make runs only when it is not kept yet); records the id in used. */
+function blobOf(snap: Snapshot, key: string, make: () => Uint8Array, used: Pieces): number {
+  let id = snap.held.blobIds.get(key);
+  if (id === undefined) {
+    id = snap.held.nextBlob++;
+    snap.held.blobIds.set(key, id);
+    snap.held.blobs.set(id, make());
+  }
+  used.blobs.add(id);
+  return id;
+}
+
+interface Pieces {
+  readonly cols: Set<Field>;
+  readonly texts: Set<Field>;
+  readonly blobs: Set<number>;
+}
+
+/** A text comparison's table over the snapshot's distinct strings: 1 where the string passes the test. */
+function textTable(c: Comparison, snap: Snapshot): Uint8Array {
+  const { strings } = textColumn(snap, c.field);
+  const test = textTest(c.op, c.value.text);
+  const table = new Uint8Array(strings.length);
+  for (let k = 0; k < strings.length; k++) table[k] = test(strings[k]!) ? 1 : 0;
+  return table;
+}
+
+/** A where condition as program nodes (postfix), or null when a part of it has no node (the TypeScript path runs it). */
+function compileCond(cond: Condition, snap: Snapshot, used: Pieces): number[] | null {
+  if (cond.type !== "cmp") {
+    if (cond.items.length === 0) return [5, cond.type === "and" ? 1 : 0];
+    const out: number[] = [];
+    for (const item of cond.items) {
+      const part = compileCond(item, snap, used);
+      if (!part) return null;
+      out.push(...part);
+    }
+    out.push(cond.type === "and" ? 3 : 4, cond.items.length);
+    return out;
+  }
+  if (NUMERIC_FIELDS.has(cond.field)) {
+    if (cond.value.num === null) return [5, 0];
+    const index = COLUMN_INDEX[cond.field];
+    const op = OP_CODE[cond.op];
+    if (index === undefined || op === undefined) return null;
+    used.cols.add(cond.field);
+    return [1, index, op, cond.value.num];
+  }
+  if (TEXT_FIELDS.has(cond.field)) {
+    const index = TEXT_INDEX[cond.field];
+    if (index === undefined) return null;
+    used.texts.add(cond.field);
+    const blob = blobOf(snap, `t|${cond.field}|${cond.op}|${cond.value.text}`, () => textTable(cond, snap), used);
+    return [2, index, blob, cond.op === "!=" ? 1 : 0];
+  }
+  const blob = blobOf(
+    snap,
+    `r|${cond.format ?? ""}|${cond.sub}|${cond.op}|${cond.value.text}|${cond.value.num}`,
+    () => recordMask(cond, snap.objs, snap.env),
+    used,
+  );
+  return [6, blob];
+}
+
+/** The program for a query text over a snapshot, made once per snapshot; null when the TypeScript path has to run it. */
+function programOf(snap: Snapshot, src: string, q: Query): Program | null {
+  const have = snap.held.programs.get(src);
+  if (have) return have;
+  const used: Pieces = { cols: new Set(), texts: new Set(), blobs: new Set() };
+  const parts: number[][] = [];
+  const kindId = blobOf(snap, `k|${q.kind}`, () => kindOf(snap, q.kind).mask, used);
+  parts.push([6, kindId]);
+  if (q.where) {
+    const where = compileCond(q.where, snap, used);
+    if (!where) return null;
+    parts.push(where);
+  }
+  used.blobs.add(VISIBLE_BLOB);
+  parts.push([6, VISIBLE_BLOB]);
+  const nodes = parts.flat();
+  nodes.push(3, parts.length);
+  const prog: Program = {
+    id: snap.held.nextProgram++,
+    nodes,
+    cols: [...used.cols],
+    texts: [...used.texts],
+    blobs: [...used.blobs],
+  };
+  snap.held.programs.set(src, prog);
+  return prog;
+}
+
+/** Holds everything a program needs under the snapshot's key (each piece again when the module lost it). */
+function holdProgram(snap: Snapshot, prog: Program): void {
+  const key = snap.heldKey;
+  for (const field of prog.cols) wasm.call(102, [key, COLUMN_INDEX[field]!, numberColumn(snap, field)]);
+  for (const field of prog.texts) {
+    const t = textColumn(snap, field);
+    wasm.call(105, [key, TEXT_INDEX[field]!, t.offsets, t.codes]);
+  }
+  for (const id of prog.blobs) wasm.call(106, [key, id, snap.held.blobs.get(id)!]);
+  wasm.call(107, [key, prog.id, Float64Array.of(snap.objs.length, ...prog.nodes)]);
+}
+
+/** The visibility verdicts a run uses: all 1s, or the caller's test per object; the module holds them as blob 1. */
+function visibilityOf(snap: Snapshot, options: RunOptions): Uint8Array {
+  let vis = snap.held.ones;
+  if (options.visible) {
+    const n = snap.objs.length;
+    vis = new Uint8Array(n);
+    for (let i = 0; i < n; i++) vis[i] = options.visible(snap.objs[i]!) ? 1 : 0;
+  }
+  snap.held.blobs.set(VISIBLE_BLOB, vis);
+  return vis;
+}
+
+/** Runs a program in the module: its verdicts as bytes, or null when the module is not in use or cannot answer. */
+function runProgram(snap: Snapshot, prog: Program, vis: Uint8Array): Uint8Array | null {
+  if (snap.held.visNow !== vis) {
+    if (wasm.call(106, [snap.heldKey, VISIBLE_BLOB, vis]) === NO_WASM) return null;
+    snap.held.visNow = vis;
+  }
+  let out = wasm.call(108, [snap.heldKey, prog.id]);
+  if (out === NO_WASM) return null;
+  if (typeof out === "number") {
+    holdProgram(snap, prog);
+    out = wasm.call(108, [snap.heldKey, prog.id]);
+    if (typeof out === "number") return null;
+  }
+  return out as Uint8Array;
+}
+
+/** A where condition's verdicts over a snapshot in TypeScript (the path with no module): one object at a time. */
+function fallbackPass(q: Query, snap: Snapshot, kind: Uint8Array, vis: Uint8Array): Uint8Array {
+  const n = snap.objs.length;
+  const where = q.where ? maskOf(q.where, snap) : null;
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) out[i] = kind[i]! & vis[i]! & (where ? where[i]! : 1);
+  return out;
 }
 
 /** Runs a query over the drawing: the hits in layer order, then object order. */
 export function runQuery(doc: VwxDocument, src: string, options: RunOptions = {}): Outcome {
-  const parsed = parseQuery(src);
+  const parsed = parseCached(src);
   if (!parsed.ok) return { ok: false, error: parsed.error, pos: parsed.pos };
   const q = parsed.query;
   const layers = doc.layers();
@@ -967,29 +1176,36 @@ export function runQuery(doc: VwxDocument, src: string, options: RunOptions = {}
     doc,
     scope.map((l) => l.id),
   );
-  // the where test over every object at once (its verdicts do not depend on the others), then the walk in order, which
-  // keeps the same kind count and cap as runQueryTs
-  const pass = q.where ? maskOf(q.where, snap) : null;
-  const kind = kindTest(q.kind);
+  const kind = kindOf(snap, q.kind);
+  const vis = visibilityOf(snap, options);
+  // the verdicts of the kind, the visibility and the where clause over every object: one call to the module when it is in
+  // use (a program compiled once per query text and snapshot), the TypeScript otherwise
+  let pass: Uint8Array | null = null;
+  if (wasm.inUse()) {
+    const prog = programOf(snap, src, q);
+    if (prog) pass = runProgram(snap, prog, vis);
+  }
+  if (!pass) pass = fallbackPass(q, snap, kind.mask, vis);
+  // the walk in order keeps the same kind count and cap as runQueryTs
   const limit = options.limit ?? 5000;
   const hits: QueryHit[] = [];
   let kindCount = 0;
   let capped = false;
   const { objs, env } = snap;
   for (let i = 0; i < objs.length; i++) {
-    const o = objs[i]!;
-    if (isDerivedId(o.id) || !kind.match(o, (x) => env.records(x))) continue;
+    if (!kind.mask[i]) continue;
     kindCount++;
-    if (options.visible && !options.visible(o)) continue;
-    if (pass && !pass[i]) continue;
+    if (!pass[i]) continue;
     if (hits.length >= limit) {
       capped = true;
       break;
     }
+    const o = objs[i]!;
     hits.push({ id: o.id, layerId: snap.layerOf[i]!, bbox: env.bounds(o) });
   }
   return { ok: true, run: { hits, kind: q.kind, kindCount, capped } };
 }
+
 
 /**
  * runQuery's TypeScript body: the objects one at a time, each through evalConditionTs. runQuery gives the same answer;

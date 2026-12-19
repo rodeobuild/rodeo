@@ -257,21 +257,21 @@ console.log(`timing (best of 3, warm): runQuery on 18,000 objects: TypeScript ${
   const expected = idsOf(runQueryTs, numeric);
   const base = wasm.held();
   check(same(idsOf(runQuery, numeric), expected), "held: the numeric query agrees with runQueryTs");
-  check(wasm.held() === base + 2, `held: the two numeric columns are held (${wasm.held() - base} more)`);
+  check(wasm.held() === base + 5, `held: the snapshot holds its two columns, its kind and visibility blobs, and its program (5) (${wasm.held() - base} more)`);
   check(same(idsOf(runQuery, numeric), expected), "held: a repeat numeric query agrees");
-  check(wasm.held() === base + 2, `held: a repeat query holds nothing more (${wasm.held() - base} more)`);
+  check(wasm.held() === base + 5, `held: a repeat query holds nothing more (${wasm.held() - base} more)`);
 
   // an edit replaces the snapshot: its columns are dropped, and the new one's are held
   s.setObjectName(ids[0]!, "held rename");
   check(same(idsOf(runQuery, numeric), expected), "held: after an edit the numeric query agrees");
-  check(wasm.held() === base + 2, `held: the replaced snapshot's columns were dropped (${wasm.held() - base} more)`);
+  check(wasm.held() === base + 5, `held: the replaced snapshot's columns were dropped (${wasm.held() - base} more)`);
 
   // a renewed module holds nothing: the columns are copied in again, and the answer is the same
   await wasm.use(null);
   await wasm.use(bytes);
   check(wasm.held() === 0, `held: a renewed module holds nothing (${wasm.held()})`);
   check(same(idsOf(runQuery, numeric), expected), "held: after a renew the numeric query agrees");
-  check(wasm.held() === 2, `held: after a renew the columns are held again (${wasm.held()})`);
+  check(wasm.held() === 5, `held: after a renew the snapshot is held again (${wasm.held()})`);
 }
 
 console.log(`queryWasm.check: ${cases} cases, ${nonEmpty} with a non-empty answer, ${failures} failures`);
