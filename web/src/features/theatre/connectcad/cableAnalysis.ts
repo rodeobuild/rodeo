@@ -37,7 +37,9 @@ const MAX_DROPS = 60;
 /** Every circuit's way through the drawing as it is, by circuit, the network they take, and how many run along each cable path. */
 export function analyzeRoutes(s: EditSession): { ways: Map<string, CircuitWay>; net: Network; counts: Map<string, number>; router: CircuitRouter } {
   const router = circuitRouter(s);
-  const ways = new Map(circuitsIn(s).map((c) => [c.id, router.way(c, lengthOptions())]));
+  const circuits = circuitsIn(s);
+  router.prime(circuits, lengthOptions());
+  const ways = new Map(circuits.map((c) => [c.id, router.way(c, lengthOptions())]));
   const net = router.net();
   const counts = new Map<string, number>();
   for (const w of ways.values()) {

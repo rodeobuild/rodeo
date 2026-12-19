@@ -4,7 +4,9 @@
 // the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { insideRing } from "./layoutShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** how near racks' outlines come to count as side by side, mm */
 export const SIDE_BY_SIDE = 100;
@@ -94,4 +96,34 @@ export function cableLength(a: CableEnd, b: CableEnd, along: number | null, o: L
   if (a.rack === b.rack) return Math.abs(a.height - b.height) + ends;
   if (along === null) return null;
   return a.height + b.height + 2 * o.floor + along + ends;
+}
+
+/** A cable with both its ends racked, for cableLengths: its two ends (each names its rack). */
+export interface CableRun {
+  readonly a: CableEnd;
+  readonly b: CableEnd;
+}
+
+/**
+ * Every cable's length in racks, in the runs' order, in one call to stage.wasm (op 3301): each run's along (alongRacks, or
+ * 0 in one rack) through cableLength. Null where the racks aren't side by side. Racks sharing one id go to the TypeScript
+ * body, and so does any non-finite number. The TypeScript body runs without stage.wasm.
+ */
+export function cableLengths(racks: readonly RackFoot[], runs: readonly CableRun[], o: LengthOptions, near = SIDE_BY_SIDE): (number | null)[] {
+  const index = new Map<string, number>();
+  racks.forEach((r, i) => index.set(r.id, i));
+  if (index.size !== racks.length) return cableLengthsTs(racks, runs, o, near);
+  const rackFlat: number[] = [];
+  for (const r of racks) rackFlat.push(r.middle.x, r.middle.y, r.ring.length, ...r.ring.flatMap((p) => [p.x, p.y]));
+  const runFlat: number[] = [];
+  for (const { a, b } of runs) runFlat.push(index.get(a.rack) ?? -1, index.get(b.rack) ?? -1, a.rack === b.rack ? 1 : 0, a.height, b.height, a.panel ? 1 : 0, b.panel ? 1 : 0);
+  const out = wasm.call(3301, [Float64Array.from(rackFlat), Float64Array.from(runFlat), Float64Array.of(o.swanNeck, o.tail, o.floor, near)]);
+  if (out === NO_WASM) return cableLengthsTs(racks, runs, o, near);
+  const f = out as ArrayLike<number>;
+  return runs.map((_, i) => (f[2 * i] ? f[2 * i + 1]! : null));
+}
+
+/** cableLengths' TypeScript body (the one that runs without stage.wasm). */
+export function cableLengthsTs(racks: readonly RackFoot[], runs: readonly CableRun[], o: LengthOptions, near = SIDE_BY_SIDE): (number | null)[] {
+  return runs.map(({ a, b }) => cableLength(a, b, a.rack === b.rack ? 0 : alongRacks(racks, a.rack, b.rack, near), o));
 }

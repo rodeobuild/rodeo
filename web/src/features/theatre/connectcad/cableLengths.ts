@@ -103,6 +103,7 @@ async function chooseOptions(selected: number, units: string | undefined): Promi
 function calculate(s: EditSession, ids: ReadonlySet<string> | null, o: LengthOptions): { worked: number; kept: number; marked: Issue[] } {
   const circuits = circuitsIn(s).filter((c) => !ids || ids.has(c.id));
   const router = circuitRouter(s);
+  router.prime(circuits, o);
   const lengths = new Map<string, string>();
   const issues: Issue[] = [];
   let kept = 0;
