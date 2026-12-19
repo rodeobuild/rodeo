@@ -7,7 +7,6 @@
 //   npx tsx packages/rhino/src/rhinoAnnotationWasm.check.ts </dev/null
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import rhino3dm from "rhino3dm";
 import { differ } from "@rodeo.build/format";
@@ -121,7 +120,7 @@ console.log(`  300 annotation jobs: TypeScript ${tsMs.toFixed(2)} ms, module (fl
 
 // ---- whole public files, the module on and off, every object field compared -----------------------------------------
 
-const samples = process.env.RHINO_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/3dm");
+const samples = process.env.RHINO_SAMPLES ?? "";
 function files(dir: string): string[] {
   const out: string[] = [];
   let names: string[] = [];
