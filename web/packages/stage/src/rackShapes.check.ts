@@ -1,5 +1,5 @@
 // npx tsx src/features/theatre/connectcad/rackShapes.check.ts
-import { RACK_UNIT } from "@rodeo.build/stage/rackRulerShapes";
+import { RACK_UNIT } from "./rackRulerShapes.ts";
 import { equipmentSolid, firstFreeSlot, firstFreeUnit, frameFront, frameSolid, runRect, slotRun, MIN_POST, mountFace, mountHeight, openingLabel, overallSet, FACE_PLATE, rackDrawing, rackOverall, unitAt, type RackSize } from "./rackShapes.ts";
 
 let failed = 0;

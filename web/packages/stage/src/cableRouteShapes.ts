@@ -5,7 +5,7 @@
 // runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { insideRing } from "@rodeo.build/stage/layoutShapes";
+import { insideRing } from "./layoutShapes.ts";
 
 export interface Pt3 {
   readonly x: number;

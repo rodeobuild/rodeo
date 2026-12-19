@@ -80,7 +80,7 @@ import {
   type SocketType,
 } from "@rodeo.build/stage/ccadShapes";
 import type { ReportCircuit, ReportDevice } from "./ccadReports.ts";
-import { routeLetter, routeRank } from "./cableRouteShapes.ts";
+import { routeLetter, routeRank } from "@rodeo.build/stage/cableRouteShapes";
 import { ADAPTER_WIDTH, adapterCorner, adapterNames, adapterNear, adapterRefusal, adapterSockets } from "./adapterShapes.ts";
 import { busCorners, busSteps, offsetPath } from "./rerouteShapes.ts";
 import { DA_DEFAULTS, DA_WIDTH, daCarries, daDescription, daSockets, daTypeOf, nearestOnPath, outputCount, type DaType } from "./daShapes.ts";

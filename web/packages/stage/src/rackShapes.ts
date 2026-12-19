@@ -6,7 +6,7 @@
 // runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { RACK_UNIT } from "@rodeo.build/stage/rackRulerShapes";
+import { RACK_UNIT } from "./rackRulerShapes.ts";
 import { prism, type Solid } from "@rodeo.build/geom/solids3d";
 
 export const RACK_STYLES = ["Rack (4-post)", "Rack (2-post)", "Console", "Enclosure"] as const;

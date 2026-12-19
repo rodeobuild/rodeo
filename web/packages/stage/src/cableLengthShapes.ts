@@ -4,7 +4,7 @@
 // the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { insideRing } from "@rodeo.build/stage/layoutShapes";
+import { insideRing } from "./layoutShapes.ts";
 
 /** how near racks' outlines come to count as side by side, mm */
 export const SIDE_BY_SIDE = 100;

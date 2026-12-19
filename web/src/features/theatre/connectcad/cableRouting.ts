@@ -7,9 +7,9 @@
 // spare cable between the two drop points it names; and what stands in the way when there's none.
 
 import type { EditSession, Pt } from "@rodeo.build/vwx";
-import { alongRacks, cableLength, endAllowance, type CableEnd, type LengthOptions } from "./cableLengthShapes.ts";
+import { alongRacks, cableLength, endAllowance, type CableEnd, type LengthOptions } from "@rodeo.build/stage/cableLengthShapes";
 import { cableNetwork, dropPointsIn } from "./cableRoute.ts";
-import { ATTACH, joinAtDrop, joinAtOutline, nodesNear, routeLetter, shortestRoute, shortestRoutes, type Network } from "./cableRouteShapes.ts";
+import { ATTACH, joinAtDrop, joinAtOutline, nodesNear, routeLetter, shortestRoute, shortestRoutes, type Network } from "@rodeo.build/stage/cableRouteShapes";
 import type { Severity } from "./ccadChecks.ts";
 import { equipmentSpots, type EquipmentSpot } from "./equipmentItem.ts";
 import { rackFeet, rackPlace } from "./equipmentRack.ts";

@@ -15,7 +15,7 @@ import { colorMatcher } from "../../../app/pdfImport.ts";
 import { layerScaleOf } from "../../../app/spaces.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
-import { dropName, nearestOnPath, network, pathLength3, splitPath, type Network, type Pt3 } from "./cableRouteShapes.ts";
+import { dropName, nearestOnPath, network, pathLength3, splitPath, type Network, type Pt3 } from "@rodeo.build/stage/cableRouteShapes";
 import { dropPoints } from "./equipmentItem.ts";
 import { roomIdAt } from "./layoutRoom.ts";
 

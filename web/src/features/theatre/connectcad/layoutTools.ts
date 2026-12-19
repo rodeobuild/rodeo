@@ -18,7 +18,7 @@ import { equipmentAt, frameSettings, itemPreview, itemSettings, placeEquipmentIt
 import { newRackSize, placeEquipmentRack, rackSettings } from "./equipmentRack.ts";
 import { layoutRoomSettings, placeLayoutRoom } from "./layoutRoom.ts";
 import { makeRackWorksheet } from "./rackWorksheet.ts";
-import { FRAME_TYPES, MOUNTINGS, PSU_SIDES, RACK_OPENINGS, RACK_STYLES, rackOverall, SLOT_DIRECTIONS, type FrameType, type Mounting, type PsuSide, type RackStyle, type SlotDirection } from "./rackShapes.ts";
+import { FRAME_TYPES, MOUNTINGS, PSU_SIDES, RACK_OPENINGS, RACK_STYLES, rackOverall, SLOT_DIRECTIONS, type FrameType, type Mounting, type PsuSide, type RackStyle, type SlotDirection } from "@rodeo.build/stage/rackShapes";
 
 export class LayoutRoomTool extends OutlineTool {
   readonly id = "cclayoutroom";

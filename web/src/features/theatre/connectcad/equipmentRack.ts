@@ -14,11 +14,11 @@ import { layerScaleOf } from "../../../app/spaces.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage } from "../../../app/toast.ts";
 import type { Solid } from "@rodeo.build/geom/solids3d";
-import type { RackFoot } from "./cableLengthShapes.ts";
+import type { RackFoot } from "@rodeo.build/stage/cableLengthShapes";
 import { nextName } from "@rodeo.build/stage/ccadShapes";
 import { roomIdAt } from "./layoutRoom.ts";
 import { insideRing } from "@rodeo.build/stage/layoutShapes";
-import { CUSTOM_OPENING, openingLabel, overallSet, RACK_OPENINGS, RACK_STYLES, rackDrawing, rackOverall, type OverallField, type RackPart, type RackSize, type RackStyle } from "./rackShapes.ts";
+import { CUSTOM_OPENING, openingLabel, overallSet, RACK_OPENINGS, RACK_STYLES, rackDrawing, rackOverall, type OverallField, type RackPart, type RackSize, type RackStyle } from "@rodeo.build/stage/rackShapes";
 import { devicesOn } from "./schematic.ts";
 
 export const EQUIPMENT_RACK = "Rodeo Equipment Rack";

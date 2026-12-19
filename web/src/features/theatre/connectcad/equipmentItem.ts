@@ -22,11 +22,11 @@ import { errorMessage } from "../../../app/toast.ts";
 import type { Solid } from "@rodeo.build/geom/solids3d";
 import { readSlots, slotLabel, slotRect, slotsText, type AdapterSlot } from "./adapterSlotShapes.ts";
 import type { RackEntry } from "./ccadReports.ts";
-import type { FacePiece } from "./rackElevationShapes.ts";
+import type { FacePiece } from "@rodeo.build/stage/rackElevationShapes";
 import { nextName } from "@rodeo.build/stage/ccadShapes";
 import { rackNamed, rackPlace, racked, rackUnder } from "./equipmentRack.ts";
 import { roomIdAt } from "./layoutRoom.ts";
-import { EAR, equipmentSolid, firstFreeSlot, firstFreeUnit, FRAME_TYPES, frameFront, frameSolid, mountFace, MOUNTINGS, PSU_SIDES, runRect, SLOT_DIRECTIONS, slotRun, slotsSolid, unitAt, type FaceRect, type FrameType, type Mounting, type PsuSide, type SlotDirection } from "./rackShapes.ts";
+import { EAR, equipmentSolid, firstFreeSlot, firstFreeUnit, FRAME_TYPES, frameFront, frameSolid, mountFace, MOUNTINGS, PSU_SIDES, runRect, SLOT_DIRECTIONS, slotRun, slotsSolid, unitAt, type FaceRect, type FrameType, type Mounting, type PsuSide, type SlotDirection } from "@rodeo.build/stage/rackShapes";
 import { devicesNamed, devicesOn, equipmentFor, renameDevice, setDeviceData, slotSocket, socketNamesOf } from "./schematic.ts";
 
 export const EQUIPMENT_ITEM = "Rodeo Equipment Item";
