@@ -17,7 +17,7 @@ import { commitRaster, imageBox, layerImages, readRaster, targetImage, toPixel }
 import { maskFor, pixelSelection, setPixelSelection, type PixelSelection } from "@rodeo.build/raster/selection";
 import { antsRedraw } from "./select/ants.ts";
 import { combine, polygonMask, sampleOnGrid, type SelOp } from "@rodeo.build/raster/select/ops";
-import { maskRect, movePicture, shiftMask } from "./contentMoveMath.ts";
+import { maskRect, movePicture, shiftMask } from "@rodeo.build/raster/contentMoveMath";
 import { cloneRaster, newRaster, type Mask, type PixelRect, type Raster } from "@rodeo.build/raster/types";
 
 const OP_OPTIONS = [
