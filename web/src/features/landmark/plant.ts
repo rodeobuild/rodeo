@@ -4,7 +4,7 @@
 // Site Planning's Plant tool draws one, in 3D a round canopy, on the ground Vectorworks stood them on.
 
 import type { EditSession, RecordValue } from "@rodeo.build/vwx";
-import { plantPlan } from "../../app/detailShapes.ts";
+import { plantPlan } from "@rodeo.build/stage/detailShapes";
 import { nearColour } from "../../app/siteModel.ts";
 import { store } from "../../app/state.ts";
 import { drawn } from "../../app/tools/detailing.ts";

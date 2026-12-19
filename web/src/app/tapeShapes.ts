@@ -4,7 +4,7 @@
 // tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { placed } from "./detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
 
 /** Which side of the tape its numbers go: above a level tape (right of an upright one), or below (left). */

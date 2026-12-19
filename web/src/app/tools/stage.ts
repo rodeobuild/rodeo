@@ -14,7 +14,7 @@
 // structure's legs are loci, and Hide Deck shows a braced deck's legs and braces plainly).
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
-import { placed } from "../detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import {
   MAX_LEGS,
   MAX_STANCHIONS,

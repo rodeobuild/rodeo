@@ -3,7 +3,7 @@
 // panel between them. Kept apart from the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Drawing } from "./detailShapes.ts";
+import type { Drawing } from "@rodeo.build/stage/detailShapes";
 import { dist, offsetPolyline } from "@rodeo.build/geom/geom";
 
 export type RailProfile = "round" | "rect" | "octagon";

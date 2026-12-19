@@ -13,7 +13,7 @@
 // Stair: a straight stair dragged from its foot to its head, its treads, walk line and break line.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { placed } from "../detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import { degToRad } from "@rodeo.build/geom/geom";
 import { columnPlan, hardscape, MAX_STALLS, parkingRow, pilasterPlan, propertyLabels, straightStair, type Pilaster, type PilasterStruct, type PilasterUse, type PlacedText } from "../siteShapes.ts";
 import { spaceOf } from "../planShapes.ts";

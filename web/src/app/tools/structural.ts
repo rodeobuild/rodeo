@@ -5,7 +5,7 @@
 // Vectorworks makes plug-in objects.
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
-import { placed } from "../detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import { polygonSection } from "../engineeringProperties.ts";
 import { dist } from "@rodeo.build/geom/geom";
 import { BULB_FLATS, bulbAngle, bulbFlatOutline, bulbFlatProblem, shaftBreakLines, shaftBreakProblem, type BulbFlat, type ShaftBreak, type ShaftBreakKind } from "../structuralShapes.ts";

@@ -6,7 +6,7 @@
 
 import type { Attributes, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
-import { placed } from "../detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import { parkingSpaces, parkingSpacesSolid, upright, type AisleFill, type AisleSide, type ParkingSpaces, type ParkingSpacesPlan, type SpaceStyle } from "../parkingShapes.ts";
 import { colorMatcher } from "../pdfImport.ts";
 import { placedSolid } from "@rodeo.build/geom/solids3d";

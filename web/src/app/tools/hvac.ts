@@ -5,7 +5,7 @@
 // from end to end, a flex duct click by click, and the others by a click (a press dragged turns them).
 
 import type { Pt } from "@rodeo.build/vwx";
-import { placed } from "../detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import {
   damper,
   damperSolid,

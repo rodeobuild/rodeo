@@ -5,7 +5,7 @@
 // page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { steelOutline, type SteelShape, type SteelSize } from "./detailShapes.ts";
+import { steelOutline, type SteelShape, type SteelSize } from "@rodeo.build/stage/detailShapes";
 import { dist, offsetPolyline } from "@rodeo.build/geom/geom";
 
 /** the steepest miter Vectorworks allows, degrees either way from a square cut */

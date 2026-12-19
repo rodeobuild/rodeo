@@ -6,7 +6,7 @@
 // from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { breakLine } from "./detailShapes.ts";
+import { breakLine } from "@rodeo.build/stage/detailShapes";
 import type { MarkerDrawing } from "./markerShapes.ts";
 
 /** The rectangle from (x0, y0) to (x1, y1), anticlockwise. */

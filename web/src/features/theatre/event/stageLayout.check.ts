@@ -1,6 +1,6 @@
 // npx tsx src/features/theatre/event/stageLayout.check.ts
 import type { Pt } from "@rodeo.build/vwx";
-import { placed } from "../../../app/detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import { stageDeck, stagePlug, type StagePlan } from "../../../app/stageShapes.ts";
 import { longestSide, MAX_PIECES, minimizeLegs, pieceSolid, roomRing, stageLayout, stepsFor, stepsSolid, type StagePiece } from "./stageLayout.ts";
 

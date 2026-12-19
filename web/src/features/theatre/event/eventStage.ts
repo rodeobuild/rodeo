@@ -11,7 +11,7 @@
 import { TEXTURE_BY_CLASS, TEXTURE_NONE } from "@rodeo.build/vwx";
 import type { Attributes, EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
-import { placed } from "../../../app/detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { placeAtNextClick } from "../../../app/placeAt.ts";
 import type { Solid } from "@rodeo.build/geom/solids3d";

@@ -4,7 +4,7 @@
 // and it is drawn again when its spread, height or style change (rodeoPlantKind.ts).
 
 import type { EditSession, NewShape, PluginFieldSpec, Pt } from "@rodeo.build/vwx";
-import { plantPlan, type Drawing, type PlantStyle } from "../../app/detailShapes.ts";
+import { plantPlan, type Drawing, type PlantStyle } from "@rodeo.build/stage/detailShapes";
 import { store } from "../../app/state.ts";
 import { canopyFaces } from "./shapes.ts";
 import { RODEO_PLANT } from "./read.ts";

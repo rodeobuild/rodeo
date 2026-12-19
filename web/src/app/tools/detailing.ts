@@ -55,7 +55,7 @@ import {
   type UnitCourse,
   type WeldKind,
   type WeldSide,
-} from "../detailShapes.ts";
+} from "@rodeo.build/stage/detailShapes";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
 import { partNote, registerTwin, type PartTwin } from "./partRecord.ts";
 import { store, type ToolId } from "../state.ts";

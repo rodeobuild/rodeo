@@ -5,7 +5,7 @@
 // the tool passes the height on paper times the layer scale.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { placed } from "./detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "./markerShapes.ts";
 
 export type Characteristic =
