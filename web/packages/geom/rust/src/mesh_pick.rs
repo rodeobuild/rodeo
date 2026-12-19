@@ -3,8 +3,18 @@
 //! (objectCornersTs), and 4003 finds the first triangle whose world corners match a pick (cornersMatchTs). Each op runs
 //! the TypeScript's arithmetic in the same order (THREE's Vector3.applyMatrix4 for the corners), so its values are the
 //! same to the bit. A list that is not the shape the TypeScript sends goes back to the TypeScript (to_typescript).
+//!
+//! Held groups (ops 4004 to 4008): a face or edge group's runs and positions are kept in the module between calls under
+//! a key the TypeScript hands out per group (one per merged geometry). hold (4004) keeps them, drop (4005) lets them go,
+//! and gatherHeld (4006), objectCornersHeld (4007) and cornersMatchHeld (4008) answer from the kept copies, taking the
+//! keys, the pick (or the object and corners) and each set's world matrix as the call gives it (never kept). A key the
+//! module does not hold answers the number -1, and the TypeScript holds again and asks once more. Each held group counts
+//! once as held (rodeo_held), like the bounds layers.
 
-use rodeo_format::wasm::to_typescript;
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use rodeo_format::wasm::{hold, release, to_typescript};
 use rodeo_format::Value;
 
 type Res<T> = Result<T, String>;
@@ -232,6 +242,162 @@ fn first_match(w: &World, obj: i32, c: &[f64]) -> Option<(usize, usize, [f32; 9]
     None
 }
 
+/// A group kept between calls: its runs (4 numbers a run) and its positions.
+struct Held {
+    runs: Vec<i32>,
+    xyz: Vec<f32>,
+}
+
+thread_local! {
+    static HELD_SETS: RefCell<HashMap<u64, Held>> = RefCell::new(HashMap::new());
+}
+
+/// A key: a whole number the TypeScript handed out.
+fn key_of(v: &Value) -> Res<u64> {
+    match v {
+        Value::Num(n) if *n >= 0.0 && n.fract() == 0.0 && *n < 9.0e15 => Ok(*n as u64),
+        _ => Err(to_typescript("the key is a whole number")),
+    }
+}
+
+/// A list of keys: a Float64Array of whole numbers (or an empty plain list).
+fn keys_of(v: &Value) -> Res<Vec<u64>> {
+    let nums: &[f64] = match v {
+        Value::F64s(a) => a.as_slice(),
+        Value::Nums(n) if n.is_empty() => &[],
+        _ => return Err(to_typescript("the keys are a list of numbers")),
+    };
+    nums.iter().map(|&n| key_of(&Value::Num(n))).collect()
+}
+
+/// The kept groups under keys, in key order; None when one of them is not kept.
+fn held_sets<'a>(map: &'a HashMap<u64, Held>, keys: &[u64]) -> Option<Vec<&'a Held>> {
+    keys.iter().map(|k| map.get(k)).collect()
+}
+
+/// The kept world sets for a world op by key: the sets under keys, the flat matrices (16 numbers a set) and the identity
+/// flags the call gives. None when one key is not kept; an error when the lists do not line up.
+fn held_world<'a>(map: &'a HashMap<u64, Held>, keys: &[u64], mats: &'a Value, identity: &'a Value) -> Res<Option<World<'a>>> {
+    let sets = match held_sets(map, keys) {
+        Some(s) => s,
+        None => return Ok(None),
+    };
+    let flat: &[f64] = match mats {
+        Value::F64s(a) => a.as_slice(),
+        Value::Nums(n) if n.is_empty() => &[],
+        _ => return Err(to_typescript("the matrices are a Float64Array")),
+    };
+    if flat.len() != 16 * keys.len() {
+        return Err(to_typescript("the matrices are 16 numbers a set"));
+    }
+    let ident = bytes_of(identity, "the identity flags are bytes")?;
+    if ident.len() != keys.len() {
+        return Err(to_typescript("the sets do not line up"));
+    }
+    Ok(Some(World {
+        runs: sets.iter().map(|s| s.runs.as_slice()).collect(),
+        xyz: sets.iter().map(|s| s.xyz.as_slice()).collect(),
+        mats: flat.chunks_exact(16).collect(),
+        identity: ident,
+    }))
+}
+
+/// hold (4004): input [key, runs, positions]. Keeps the group under key, replacing one kept under it. Answer 1.
+fn hold_set(input: &Value) -> Res<Value> {
+    let key = key_of(input.at(0))?;
+    let runs = match input.at(1) {
+        Value::I32s(a) => a.clone(),
+        Value::Nums(n) if n.is_empty() => Vec::new(),
+        _ => return Err(to_typescript("the runs are an Int32Array")),
+    };
+    let xyz = match input.at(2) {
+        Value::F32s(a) => a.clone(),
+        Value::Nums(n) if n.is_empty() => Vec::new(),
+        _ => return Err(to_typescript("the positions are a Float32Array")),
+    };
+    let fresh = HELD_SETS.with(|h| h.borrow_mut().insert(key, Held { runs, xyz }).is_none());
+    if fresh {
+        hold(1);
+    }
+    Ok(Value::Num(1.0))
+}
+
+/// drop (4005): input [key]. Lets the group under key go (nothing when it is not kept). Answer 1 when it was kept, else 0.
+fn drop_set(input: &Value) -> Res<Value> {
+    let key = key_of(input.at(0))?;
+    let gone = HELD_SETS.with(|h| h.borrow_mut().remove(&key).is_some());
+    if gone {
+        release(1);
+    }
+    Ok(Value::Num(if gone { 1.0 } else { 0.0 }))
+}
+
+/// gatherSelection by key (4006): input [face keys, edge keys, visible, chosen, parts, cap]. The same answer as 4001
+/// over the kept runs and positions; the number -1 when a key is not kept.
+fn gather_held(input: &Value) -> Res<Value> {
+    let face_keys = keys_of(input.at(0))?;
+    let edge_keys = keys_of(input.at(1))?;
+    let pick = Pick {
+        visible: bytes_of(input.at(2), "the visible flags are bytes")?,
+        chosen: bytes_of(input.at(3), "the chosen flags are bytes")?,
+        parts: bytes_of(input.at(4), "the part flags are bytes")?,
+    };
+    let cap = num_of(input.at(5), "the cap is a number")?;
+    HELD_SETS.with(|h| -> Res<Value> {
+        let map = h.borrow();
+        let (faces, edges) = match (held_sets(&map, &face_keys), held_sets(&map, &edge_keys)) {
+            (Some(f), Some(e)) => (f, e),
+            _ => return Ok(Value::Num(-1.0)),
+        };
+        let face_runs: Vec<&[i32]> = faces.iter().map(|s| s.runs.as_slice()).collect();
+        let face_xyz: Vec<&[f32]> = faces.iter().map(|s| s.xyz.as_slice()).collect();
+        let edge_runs: Vec<&[i32]> = edges.iter().map(|s| s.runs.as_slice()).collect();
+        let edge_xyz: Vec<&[f32]> = edges.iter().map(|s| s.xyz.as_slice()).collect();
+        Ok(Value::Arr(vec![
+            Value::F32s(gather(&face_runs, &face_xyz, FACE_WIDTH, &pick, cap)),
+            Value::F32s(gather(&edge_runs, &edge_xyz, EDGE_WIDTH, &pick, cap)),
+        ]))
+    })
+}
+
+/// objectCorners by key (4007): input [keys, matrices, identity, obj]. As 4002 over the kept sets; -1 when a key is not kept.
+fn object_corners_held(input: &Value) -> Res<Value> {
+    let keys = keys_of(input.at(0))?;
+    let obj = num_of(input.at(3), "the object is a number")? as i32;
+    HELD_SETS.with(|h| -> Res<Value> {
+        let map = h.borrow();
+        match held_world(&map, &keys, input.at(1), input.at(2))? {
+            None => Ok(Value::Num(-1.0)),
+            Some(w) => Ok(Value::F32s(object_corners(&w, obj))),
+        }
+    })
+}
+
+/// cornersMatch by key (4008): input [keys, matrices, identity, obj, corners]. As 4003 over the kept sets; -1 when a key
+/// is not kept.
+fn corners_match_held(input: &Value) -> Res<Value> {
+    let keys = keys_of(input.at(0))?;
+    let obj = num_of(input.at(3), "the object is a number")? as i32;
+    let c = match input.at(4) {
+        Value::F64s(c) if c.len() == 9 => c.as_slice(),
+        _ => return Err(to_typescript("the corners are 9 numbers")),
+    };
+    HELD_SETS.with(|h| -> Res<Value> {
+        let map = h.borrow();
+        match held_world(&map, &keys, input.at(1), input.at(2))? {
+            None => Ok(Value::Num(-1.0)),
+            Some(w) => Ok(Value::Nums(match first_match(&w, obj, c) {
+                None => Vec::new(),
+                Some((k, t, world)) => {
+                    let mut out = vec![k as f64, t as f64];
+                    out.extend(world.iter().map(|&v| v as f64));
+                    out
+                }
+            })),
+        }
+    })
+}
+
 pub fn call(own: u32, input: Value) -> Res<Value> {
     match own {
         1 => {
@@ -279,6 +445,11 @@ pub fn call(own: u32, input: Value) -> Res<Value> {
                 }
             }))
         }
+        4 => hold_set(&input),
+        5 => drop_set(&input),
+        6 => gather_held(&input),
+        7 => object_corners_held(&input),
+        8 => corners_match_held(&input),
         _ => Err(format!("no operation {own} in module 40")),
     }
 }
