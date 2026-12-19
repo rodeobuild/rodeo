@@ -571,9 +571,9 @@ when its fix lands.
   Rust op from 1450, with a module rebuild), or a resident solid handle. The flatParts path for a wall's new mesh
   (op 1420, via edit.ts meshRecords) is already routed; a flat-array form would save the nested face arrays, also a new op.
 - geom hatchLines (modules 80 and 81, 2026-12-19): the redraw's hatch and tile cells run in the module, but each
-  tile's motif stroke is still TypeScript, built per motif, per object, per redraw (buildGeom(m).stroke in drawTile),
-  with no cache. A redraw with tiles pays that build for every tile on screen. The fix is a cache keyed by the motif
-  shape (the optimisation pass, not this port); the TypeScript keeps no such cache either, so none is lost.
+  tile's motif stroke is still TypeScript. It is now cached by motif shape (motifStroke in renderer.ts, 2026-12-19): a
+  hit costs 0.03 µs against 0.54 µs to build with a stub Path2D in Node (the real browser build costs more; not measured
+  in a browser). The motif's own stroke stays TypeScript, so a tile with many motifs still pays one build per new shape.
 - vwx units.ts (ops 1200 to 1206): formatLength in feet 0.13 against 0.80 µs, in mm 0.07 against 0.60, formatArea 0.11
   against 0.66, parseLength 0.32 against 0.81. A call this small is all crossing (encode, call, decode); it runs for
   every label and dimension drawn, so it is a first target: batch the labels of a redraw into one call, or keep the

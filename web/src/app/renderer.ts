@@ -41,6 +41,21 @@ import { gridStep } from "./snap.ts";
 import { bboxOfPoints, unionBBox } from "@rodeo.build/geom/geom";
 import { touchMask } from "@rodeo.build/geom/boundsIndex";
 import { buildGeom, type Geom } from "./shapePaths.ts";
+
+/**
+ * A hatch tile's motif strokes, by motif. The motifs are the same shapes on every redraw (shapes are replaced, not edited,
+ * when they change, as scene.geometry relies on), so the stroke is built once per shape. The points, hidden edges, closed
+ * flag and vertices it reads are kept with it, and a stroke is made again when any of them is another object.
+ */
+const motifStrokes = new WeakMap<Shape, { points: Shape["points"]; hidden: Shape["hidden"]; closed: boolean; vertices: Shape["vertices"]; stroke: Path2D | null }>();
+
+function motifStroke(m: Shape): Path2D | null {
+  const hit = motifStrokes.get(m);
+  if (hit && hit.points === m.points && hit.hidden === m.hidden && hit.closed === m.closed && hit.vertices === m.vertices) return hit.stroke;
+  const stroke = buildGeom(m).stroke;
+  motifStrokes.set(m, { points: m.points, hidden: m.hidden, closed: m.closed, vertices: m.vertices, stroke });
+  return stroke;
+}
 import { fillsShape, outlineOf } from "@rodeo.build/geom/appShapes";
 import { MAX_HATCH_SEGMENTS, packHatchFamilies, tileCellOrigins, visibleHatchLines } from "@rodeo.build/geom/hatchLines";
 import { FONT, paintText } from "./textPaint.ts";
@@ -1350,7 +1365,7 @@ export class Renderer {
     // each motif's outline as drawn, in its own coordinates (hidden polyline edges left out)
     const motifs: Path2D[] = [];
     for (const m of tile.shapes) {
-      const outline = buildGeom(m).stroke;
+      const outline = motifStroke(m);
       if (outline) motifs.push(outline);
     }
     if (motifs.length === 0) return;
