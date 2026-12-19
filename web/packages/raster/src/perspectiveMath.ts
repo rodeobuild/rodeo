@@ -4,6 +4,9 @@
 // to a picture's pixels. Matrices are 9 numbers, row by row. Points are plain {x, y}.
 
 import type { BBox } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { u8 } from "./adjust/color.ts";
+import { wasm } from "./wasm.ts";
 import type { Raster } from "./types.ts";
 import { newRaster } from "./types.ts";
 
@@ -160,6 +163,20 @@ export function cropMatrix(quad: readonly Pt[], outW: number, outH: number, box:
  * space to `src`'s pixel space (pixel i spans [i, i+1)). Pixels that land off the picture are clear.
  */
 export function warpRaster(src: Raster, w: number, h: number, m: Mat3): Raster {
+  // one call to the module for the whole picture (rust/src/perspective.rs, op 1101), when the sizes are whole and the source is a picture
+  if (src.width > 0 && src.height > 0 && src.data.length === src.width * src.height * 4 && Number.isInteger(w) && w >= 0 && Number.isInteger(h) && h >= 0 && m.length === 9) {
+    const bytes = wasm.call(1101, [u8(src.data), src.width, src.height, w, h, m]);
+    if (bytes !== NO_WASM) {
+      const out = newRaster(w, h);
+      out.data.set(bytes as Uint8Array);
+      return out;
+    }
+  }
+  return warpRasterTs(src, w, h, m);
+}
+
+/** warpRaster's TypeScript body. */
+export function warpRasterTs(src: Raster, w: number, h: number, m: Mat3): Raster {
   const out = newRaster(w, h);
   const sw = src.width;
   const sh = src.height;
