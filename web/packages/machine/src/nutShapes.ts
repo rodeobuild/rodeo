@@ -8,6 +8,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { acorn, arc, dome, type FastenerDrawing } from "./rivetShapes.ts";
 import { lathe, type Solid } from "@rodeo.build/geom/solids3d";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 const INCH = 25.4;
 const empty = (): FastenerDrawing => ({ outlines: [], lines: [], circles: [], arcs: [], hidden: [] });
@@ -170,7 +172,7 @@ export function hexCapNut(s: CapNutSize): CrownedNut {
 }
 
 /** An acorn or hex cap nut from the front, side or top. */
-export function crownedNut(n: CrownedNut, view: HexView, beyond: number | null): FastenerDrawing {
+export function crownedNutTs(n: CrownedNut, view: HexView, beyond: number | null): FastenerDrawing {
   const d = empty();
   if (view === "top") {
     d.outlines.push(hexTop(n.body));
@@ -262,7 +264,7 @@ export const KNURLED_INCH: readonly KnurledSize[] = INCH_THREADS.map(([label, D,
 const KNURL_PITCH = 0.8;
 
 /** A knurled thumb nut from the front, head up on its collar, or from the top; `detail` draws the knurl. */
-export function knurledNut(s: KnurledSize, view: "front" | "top", detail: boolean, beyond: number | null): FastenerDrawing {
+export function knurledNutTs(s: KnurledSize, view: "front" | "top", detail: boolean, beyond: number | null): FastenerDrawing {
   const d = empty();
   const R = s.knurl / 2;
   const ch = s.head * 0.1;
@@ -298,4 +300,49 @@ export function knurledNut(s: KnurledSize, view: "front" | "top", detail: boolea
   }
   axis(d, view, s.height, R, beyond);
   return d;
+}
+
+// The routed exports (module 12 in machine.wasm, rust/src/nut_shapes.rs): each builds its whole drawing in one call, the
+// points back as flat lists, and falls back on its TypeScript body (crownedNutTs, knurledNutTs) when the module is not
+// in or hands its input over.
+
+/** A drawing as machine.wasm returns it: each run's points flat with its count, the circles flat. */
+interface FlatNutDrawing {
+  readonly outlines: Float64Array;
+  readonly outlineLens: readonly number[];
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly circles: Float64Array;
+}
+
+/** The runs of a flat point list, cut by each run's count of points. */
+function nutRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
+  const out: Pt[][] = [];
+  let i = 0;
+  for (const n of lens) {
+    const run: Pt[] = [];
+    for (let k = 0; k < n; k++, i += 2) run.push({ x: flat[i]!, y: flat[i + 1]! });
+    out.push(run);
+  }
+  return out;
+}
+
+/** A FastenerDrawing from the module's answer (a nut has no arcs or hidden lines; the keys are the FastenerDrawing's). */
+function nutDrawingOf(v: unknown): FastenerDrawing {
+  const f = v as FlatNutDrawing;
+  const circles: FastenerDrawing["circles"] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return { outlines: nutRuns(f.outlines, f.outlineLens), lines: nutRuns(f.lines, f.lineLens), circles, arcs: [], hidden: [] };
+}
+
+/** An acorn or hex cap nut from the front, side or top. */
+export function crownedNut(n: CrownedNut, view: HexView, beyond: number | null): FastenerDrawing {
+  const out = wasm.call(1201, [n.body.flats, n.body.height, n.across, n.height, view, beyond, n.crown.flatMap((q) => [q.x, q.y])]);
+  return out !== NO_WASM ? nutDrawingOf(out) : crownedNutTs(n, view, beyond);
+}
+
+/** A knurled thumb nut from the front, head up on its collar, or from the top; `detail` draws the knurl. */
+export function knurledNut(s: KnurledSize, view: "front" | "top", detail: boolean, beyond: number | null): FastenerDrawing {
+  const out = wasm.call(1202, [s.knurl, s.thread, s.pitch, s.collar, s.height, s.head, view, detail ? 1 : 0, beyond]);
+  return out !== NO_WASM ? nutDrawingOf(out) : knurledNutTs(s, view, detail, beyond);
 }

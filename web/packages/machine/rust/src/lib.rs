@@ -7,6 +7,7 @@
 pub mod machine_shapes;
 pub mod rivet_shapes;
 pub mod pin_shapes;
+pub mod nut_shapes;
 
 use rodeo_format::Value;
 
@@ -17,6 +18,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         0 => machine_shapes::call(own, &input),
         10 => rivet_shapes::call(own, &input),
         11 => pin_shapes::call(own, &input),
+        12 => nut_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
