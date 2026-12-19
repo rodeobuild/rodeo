@@ -11,6 +11,8 @@ import type { Pt } from "@rodeo.build/vwx";
 import { dist, offsetPolyline } from "@rodeo.build/geom/geom";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
 import { millimetresPerUnit, parseLength } from "@rodeo.build/vwx/units";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type TrussProfile = "box" | "triangle" | "ladder";
 export type PipeEnds = "none" | "start" | "end" | "both";
@@ -112,6 +114,51 @@ function section(into: { outlines: Pt[][]; lines: Pt[][] }, t: TrussSection, len
   }
 }
 
+/**
+ * A drawing's shapes as rig_shapes.rs flattens them: the drawings in order, each its counts (outlines, lines, circles,
+ * filled), the point count of each outline, line and filled shape, the points as x, y pairs, then its circles as
+ * centre x, centre y, radius. Rebuilt here as the objects the TypeScript makes.
+ */
+interface FlatShapes {
+  readonly outlines: Pt[][];
+  readonly lines: Pt[][];
+  readonly circles: { readonly center: Pt; readonly radius: number }[];
+  readonly filled: Pt[][];
+}
+
+function shapesOfFlat(flat: ArrayLike<number>): FlatShapes[] {
+  let k = 0;
+  const drawings: FlatShapes[] = [];
+  for (let n = flat[k++]!; n > 0; n--) {
+    const nOut = flat[k++]!;
+    const nLine = flat[k++]!;
+    const nCirc = flat[k++]!;
+    const nFill = flat[k++]!;
+    const lens: number[] = [];
+    for (let i = 0; i < nOut + nLine + nFill; i++) lens.push(flat[k++]!);
+    const shapes: Pt[][] = lens.map((len) => {
+      const pts: Pt[] = new Array(len);
+      for (let j = 0; j < len; j++, k += 2) pts[j] = { x: flat[k]!, y: flat[k + 1]! };
+      return pts;
+    });
+    const circles: { center: Pt; radius: number }[] = [];
+    for (let i = 0; i < nCirc; i++, k += 3) circles.push({ center: { x: flat[k]!, y: flat[k + 1]! }, radius: flat[k + 2]! });
+    drawings.push({ outlines: shapes.slice(0, nOut), lines: shapes.slice(nOut, nOut + nLine), circles, filled: shapes.slice(nOut + nLine) });
+  }
+  return drawings;
+}
+
+/** A drawing with no text, in the key order the TypeScript's empty drawing has. */
+function markerOf(s: FlatShapes): MarkerDrawing {
+  return { outlines: s.outlines, lines: s.lines, circles: s.circles, filled: s.filled, texts: [] };
+}
+
+/** A truss plan from its flat list: the main drawing, then the odd section's outlines and lines. */
+function trussOfFlat(flat: ArrayLike<number>): TrussPlan {
+  const [main, odd] = shapesOfFlat(flat);
+  return { ...markerOf(main!), odd: { outlines: odd!.outlines, lines: odd!.lines } };
+}
+
 /** Why a straight truss `length` long can't be drawn, or null. */
 export function straightTrussProblem(t: StraightTruss, length: number): string | null {
   const problem = sectionProblem(t);
@@ -129,6 +176,14 @@ export function straightTrussProblem(t: StraightTruss, length: number): string |
  * with Show Direction, an arrowhead pointing along it at its middle.
  */
 export function straightTruss(t: StraightTruss, length: number): TrussPlan | string {
+  const problem = straightTrussProblem(t, length);
+  if (problem) return problem;
+  const out = wasm.call(2101, [t.profile, t.width, t.chord, t.ladderBar, t.lacing, t.highlight ? 1 : 0, t.interval, t.ladderSpacing, t.direction ? 1 : 0, length]);
+  return out !== NO_WASM ? trussOfFlat(out as Float64Array) : straightTrussTs(t, length);
+}
+
+/** straightTruss's TypeScript body (the one that runs without stage.wasm). */
+export function straightTrussTs(t: StraightTruss, length: number): TrussPlan | string {
   const problem = straightTrussProblem(t, length);
   if (problem) return problem;
   const d = empty();
@@ -149,13 +204,28 @@ export function straightTruss(t: StraightTruss, length: number): TrussPlan | str
  * A curved truss round the origin, its arc's middle on +y: sections a Segment Arc long (the
  * last one shorter, apart in `odd`), the ladder bars spaced by the Ladder Spacing Arc.
  */
-export function curvedTruss(t: CurvedTruss): TrussPlan | string {
+/** Why a curved truss can't be drawn, or null: the section's rules and the arc's. */
+export function curvedTrussProblem(t: CurvedTruss): string | null {
   const problem = sectionProblem(t);
   if (problem) return problem;
   if (!(t.diameter > 2 * t.width)) return "The Diameter must be more than twice the truss width.";
   if (!(t.totalArc > 0 && t.totalArc <= 360)) return "Set a Total Arc over 0° and up to 360°.";
   if (!(t.ladderArc > 0) || !(t.segmentArc > t.ladderArc)) return "The Segment Arc must be more than the Ladder Spacing Arc, both over 0°.";
   if (t.totalArc / t.segmentArc > MAX_SECTIONS || t.totalArc / t.ladderArc > MAX_BARS) return "The truss has too many sections to draw: set a larger Segment Arc or Ladder Spacing Arc.";
+  return null;
+}
+
+export function curvedTruss(t: CurvedTruss): TrussPlan | string {
+  const problem = curvedTrussProblem(t);
+  if (problem) return problem;
+  const out = wasm.call(2102, [t.profile, t.width, t.chord, t.ladderBar, t.lacing, t.highlight ? 1 : 0, t.diameter, t.totalArc, t.segmentArc, t.ladderArc]);
+  return out !== NO_WASM ? trussOfFlat(out as Float64Array) : curvedTrussTs(t);
+}
+
+/** curvedTruss's TypeScript body (the one that runs without stage.wasm). */
+export function curvedTrussTs(t: CurvedTruss): TrussPlan | string {
+  const problem = curvedTrussProblem(t);
+  if (problem) return problem;
   const d = empty();
   const odd = { outlines: [] as Pt[][], lines: [] as Pt[][] };
   // the section's middle line, and the length along it that a degree spans
@@ -582,6 +652,14 @@ export function junctionProblem(width: number, chord: number): string | null {
 export function junction(kind: JunctionKind, width: number, chord: number): MarkerDrawing | string {
   const problem = junctionProblem(width, chord);
   if (problem) return problem;
+  const out = wasm.call(2103, [kind, width, chord]);
+  return out !== NO_WASM ? markerOf(shapesOfFlat(out as Float64Array)[0]!) : junctionTs(kind, width, chord);
+}
+
+/** junction's TypeScript body (the one that runs without stage.wasm). */
+export function junctionTs(kind: JunctionKind, width: number, chord: number): MarkerDrawing | string {
+  const problem = junctionProblem(width, chord);
+  if (problem) return problem;
   const h = width / 2;
   const yc = h - chord / 2;
   const d = empty();
@@ -613,6 +691,14 @@ export function basePlate(size: number): MarkerDrawing | string {
  * square the chord's width, within the tower's outline; its footprint in plan.
  */
 export function tower(t: TrussSection): MarkerDrawing | string {
+  const problem = sectionProblem(t) ?? junctionProblem(t.width, t.chord);
+  if (problem) return problem;
+  const out = wasm.call(2104, [t.width, t.chord]);
+  return out !== NO_WASM ? markerOf(shapesOfFlat(out as Float64Array)[0]!) : towerTs(t);
+}
+
+/** tower's TypeScript body (the one that runs without stage.wasm). */
+export function towerTs(t: TrussSection): MarkerDrawing | string {
   const problem = sectionProblem(t) ?? junctionProblem(t.width, t.chord);
   if (problem) return problem;
   const h = t.width / 2;
