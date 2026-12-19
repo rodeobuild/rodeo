@@ -9,14 +9,59 @@
 //! Output: [points (Float64Array, x and y of each point above the horizon, curve after curve), points per curve
 //! (Float64Array), altitude of every pair (Float64Array), azimuth of every pair (Float64Array)].
 
-use rodeo_astro::astro::solar_sky;
+use rodeo_astro::astro::{rev, solar_sky, wrap180};
 use rodeo_format::{js, Value};
 
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         1 => curves(input),
+        2 => sweep(input),
         _ => Err(format!("no operation {own} in sun_curves")),
     }
+}
+
+/// The sky sweep of a Sun Chart (src/sunSweep.ts's sunSweepTs), op 2402: every column across the chart, the lowest and
+/// highest altitude the sun reaches there over a year's declinations (121 steps across ±tilt) and 1,441 solar times.
+/// Input: [latitude, tilt, columns]. Output: Float64Array of (x, low, high) for each column the sun reaches (high >= 0),
+/// column after column.
+fn sweep(input: &Value) -> Result<Value, String> {
+    let latitude = number(input, 0, "the latitude")?;
+    let tilt = number(input, 1, "the tilt")?;
+    let columns = number(input, 2, "the columns")?;
+    if !(columns >= 1.0 && columns.fract() == 0.0 && columns <= 100_000.0) {
+        return Err("the columns are not a whole number".into());
+    }
+    let columns = columns as usize;
+    let (min, max) = if latitude >= 0.0 { (0.0, 360.0) } else { (-180.0, 180.0) };
+    let mut low = vec![f64::INFINITY; columns];
+    let mut high = vec![f64::NEG_INFINITY; columns];
+    for d in 0..=120u32 {
+        let dec = -tilt + (2.0 * tilt * d as f64) / 120.0;
+        for i in 0..=1440u32 {
+            let s = solar_sky(dec, i as f64 / 60.0, latitude);
+            if s.altitude < 0.0 {
+                continue;
+            }
+            let bearing = if latitude >= 0.0 { rev(s.azimuth) } else { wrap180(s.azimuth) };
+            let k = js::min((columns - 1) as f64, (((bearing - min) / (max - min)) * columns as f64).floor());
+            // NaN (and anything below 0) is not a column: the TypeScript's array takes it as a property, not an entry
+            if !(k >= 0.0) {
+                continue;
+            }
+            let k = k as usize;
+            low[k] = js::min(low[k], s.altitude);
+            high[k] = js::max(high[k], s.altitude);
+        }
+    }
+    let mut out: Vec<f64> = Vec::with_capacity(3 * columns);
+    for k in 0..columns {
+        if high[k] >= 0.0 {
+            out.push(min + ((k as f64 + 0.5) * (max - min)) / columns as f64);
+            out.push(low[k]);
+            out.push(high[k]);
+        }
+    }
+    Ok(Value::F64s(out))
 }
 
 fn number(input: &Value, i: usize, what: &str) -> Result<f64, String> {

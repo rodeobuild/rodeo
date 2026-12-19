@@ -5,12 +5,16 @@
 // hours, the sky the sun ever crosses, the sun at a date and clock time, and a skyline of what blocks it.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { rev, seasons, solarSky, solarSkyMany, sunDay, sunPosition, sunSky, utc, wrap180 } from "@rodeo.build/astro/astro";
+import { rev, seasons, solarSkyMany, sunDay, sunPosition, sunSky, utc } from "@rodeo.build/astro/astro";
 import { fill, line, pen, polygon, polyline, pt, text, type Item } from "@rodeo.build/site/draw";
+import { acrossAt, acrossRange, sunSweep } from "@rodeo.build/site/sunSweep";
+import { startSiteWasm } from "../../../app/siteWasm.ts";
 import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "@rodeo.build/site/kind";
 import { axes, clock, dateLabel, dateShort, deg, finish, heavier, instant, legend, placeLabel, plot, span, sunDisc, zoneLabel, type LegendRow, type Plot, type Tick } from "@rodeo.build/site/kit";
 import { ramp } from "@rodeo.build/site/style";
+
+export { acrossAt, acrossRange };
 
 /** The chart is this fraction as tall as it is wide. */
 const ASPECT = 0.55;
@@ -29,15 +33,6 @@ export function chartHeight(size: number): number {
   return size * ASPECT;
 }
 
-/** The bearings across the chart: 0 to 360 in the north, -180 to 180 in the south. */
-export function acrossRange(latitude: number): { readonly min: number; readonly max: number } {
-  return latitude >= 0 ? { min: 0, max: 360 } : { min: -180, max: 180 };
-}
-
-/** Where a bearing falls across the chart. */
-export function acrossAt(azimuth: number, latitude: number): number {
-  return latitude >= 0 ? rev(azimuth) : wrap180(azimuth);
-}
 
 /** The sun's track on a day of declination `dec`: a point every 10 minutes of solar time while it is up. */
 export function sunTrack(dec: number, latitude: number): Track[] {
@@ -77,26 +72,6 @@ function skylineAt(bearing: number, blocks: readonly { readonly bearing: number;
   return blocks[blocks.length - 1].altitude;
 }
 
-/** The sky the sun crosses over the year: for each column across the chart, the lowest and highest altitude the sun reaches there. */
-function sweepColumns(latitude: number, columns = 180): { readonly x: number; readonly low: number; readonly high: number }[] {
-  const { min, max } = acrossRange(latitude);
-  const low: number[] = new Array<number>(columns).fill(Infinity);
-  const high: number[] = new Array<number>(columns).fill(-Infinity);
-  for (let d = 0; d <= 120; d++) {
-    const dec = -TILT + (2 * TILT * d) / 120;
-    for (let i = 0; i <= 1440; i++) {
-      const s = solarSky(dec, i / 60, latitude);
-      if (s.altitude < 0) continue;
-      const k = Math.min(columns - 1, Math.floor(((acrossAt(s.azimuth, latitude) - min) / (max - min)) * columns));
-      low[k] = Math.min(low[k], s.altitude);
-      high[k] = Math.max(high[k], s.altitude);
-    }
-  }
-  const out: { x: number; low: number; high: number }[] = [];
-  for (let k = 0; k < columns; k++) if (high[k] >= 0) out.push({ x: min + ((k + 0.5) * (max - min)) / columns, low: low[k], high: high[k] });
-  return out;
-}
-
 /** A track as runs of points on the chart, cut where it passes the chart's sides (where the bearing jumps across). */
 function runsOf(track: readonly Track[], latitude: number, p: Plot): Pt[][] {
   const { min, max } = acrossRange(latitude);
@@ -123,6 +98,7 @@ const decOn = (year: number, month: number, day: number): number => sunPosition(
 const tickOf = (at: number, major: boolean, label?: string): Tick => (label === undefined ? { at, major } : { at, major, label });
 
 function build(v: Values, ctx: BuildContext): Item[] {
+  startSiteWasm();
   const st = ctx.style;
   const place = placeOf(v);
   const lat = place.latitude;
@@ -151,7 +127,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
   }
 
   // the sky the sun ever crosses, as a light wash
-  const cols = sweepColumns(lat);
+  const cols = sunSweep(lat, TILT);
   if (cols.length >= 3) {
     const top = cols.map((c) => pt(p.x(c.x), p.y(c.high)));
     const bottom = cols.map((c) => pt(p.x(c.x), p.y(c.low))).reverse();
