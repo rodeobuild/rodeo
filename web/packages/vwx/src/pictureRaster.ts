@@ -14,6 +14,28 @@ import { decodeJpeg } from "@rodeo.build/codecs";
 import { decodePng } from "@rodeo.build/codecs";
 import { encodePng } from "@rodeo.build/codecs";
 import { CANVAS_MAX_PIXELS, CANVAS_MAX_SIDE, pictureCanvas, type PictureCanvas, type PictureFit } from "./pictureFit.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
+/** The canvas a picture is drawn on: its size in pixels, the affine that maps the picture's pixels to it, and the clip. */
+export interface RasterCanvas {
+  readonly width: number;
+  readonly height: number;
+  readonly affine: readonly number[];
+  readonly clip: readonly Pt[] | null;
+  readonly inverted?: boolean;
+}
+
+/** The module's answer for a picture: its RGBA pixels, which are encoded to a PNG here. */
+interface RgbaPicture {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+}
+
+function encodedRaster(out: RgbaPicture): RasterPicture {
+  return { bytes: encodePng(out.width, out.height, 4, out.rgba), width: out.width, height: out.height };
+}
 
 /** A PNG or JPEG decoded to 8-bit RGBA, rows top down (straight alpha; a JPEG is opaque). */
 export interface DecodedPicture {
@@ -63,6 +85,14 @@ export function decodePicture(bytes: Uint8Array): DecodedPicture | "not PNG or J
  * nothing (pictureCanvas returns "clipped away" for that, which the caller counts first).
  */
 export function drawPicture(pic: DecodedPicture, corners: readonly Pt[], clip: readonly Pt[] | null, inverted = false): RasterPicture | null {
+  const out = wasm.call(1426, [pic.rgba, pic.width, pic.height, corners, clip, inverted]);
+  if (out === NO_WASM) return drawPictureTs(pic, corners, clip, inverted);
+  if (out === null) return null;
+  return encodedRaster(out as RgbaPicture);
+}
+
+/** drawPicture in TypeScript: the fallback, with pictureCanvas and the routed rasterPicture. */
+export function drawPictureTs(pic: DecodedPicture, corners: readonly Pt[], clip: readonly Pt[] | null, inverted = false): RasterPicture | null {
   const g: PictureCanvas | "clipped away" | null = pictureCanvas(corners, clip, pic.width, pic.height, undefined, undefined, inverted);
   if (!g || g === "clipped away") return null;
   return rasterPicture(pic, g);
@@ -75,6 +105,15 @@ export function drawPicture(pic: DecodedPicture, corners: readonly Pt[], clip: r
  * area.
  */
 export function cutPicture(pic: DecodedPicture, fit: PictureFit): RasterPicture | null {
+  const { left, top, right, bottom } = fit.part;
+  const out = wasm.call(1425, [pic.rgba, pic.width, pic.height, left, top, right, bottom, fit.flipX, fit.flipY]);
+  if (out === NO_WASM) return cutPictureTs(pic, fit);
+  if (out === null) return null;
+  return encodedRaster(out as RgbaPicture);
+}
+
+/** cutPicture in TypeScript: the fallback, with the routed rasterPicture for the pixels. */
+export function cutPictureTs(pic: DecodedPicture, fit: PictureFit): RasterPicture | null {
   const { left, top, right, bottom } = fit.part;
   const sx = left * pic.width;
   const sy = top * pic.height;
@@ -109,7 +148,15 @@ export function cutPicture(pic: DecodedPicture, fit: PictureFit): RasterPicture 
  * (a·px + c·py + e, b·px + d·py + f)), and `clip` is the clip polygon in canvas pixels. `inverted` shows the picture
  * outside the clip and hides it inside (clip mode 1). Null when the affine has no inverse.
  */
-export function rasterPicture(
+export function rasterPicture(pic: DecodedPicture, canvas: RasterCanvas): RasterPicture | null {
+  const out = wasm.call(1424, [pic.rgba, pic.width, pic.height, canvas.width, canvas.height, canvas.affine, canvas.clip, canvas.inverted === true]);
+  if (out === NO_WASM) return rasterPictureTs(pic, canvas);
+  if (out === null) return null;
+  return encodedRaster({ width: canvas.width, height: canvas.height, rgba: out as Uint8Array });
+}
+
+/** rasterPicture in TypeScript: the fallback, and the pixels' loop the module mirrors. */
+export function rasterPictureTs(
   pic: DecodedPicture,
   canvas: {
     readonly width: number;
