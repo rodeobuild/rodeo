@@ -11,6 +11,7 @@ import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type FieldDef, type StudyKind, type Values } from "@rodeo.build/site/kind";
 import { axes, clock, dateLabel, dateShort, finish, heavier, instant, localParts, moonDisc, placeLabel, plot, zoneLabel, type Plot, type Tick } from "@rodeo.build/site/kit";
 import { defaultMeanLevel, tideHeightMany, tideLevels, tideTurns, type TideModel, type TideTurn } from "@rodeo.build/astro/tide";
+import { curveXY, heightRange as heightRangeOf } from "@rodeo.build/site/tideSeries";
 
 const DAY_MS = 86_400_000;
 /** Points in one run of the curve. 148, so a run's fill (its points and two bottom corners) stays within 150. */
@@ -65,18 +66,14 @@ export function curveSamples(from: number, days: number, latitude: number, longi
 
 /** The plot's height range: a round half metre outside the model's year-round extremes and the samples. */
 export function heightRange(m: TideModel, samples: readonly Sample[]): { readonly min: number; readonly max: number } {
-  let lo = m.meanLevel - 0.62 * m.springRange;
-  let hi = m.meanLevel + 0.62 * m.springRange;
-  for (const s of samples) {
-    lo = Math.min(lo, s.height);
-    hi = Math.max(hi, s.height);
-  }
-  return { min: Math.floor(lo * 2) / 2, max: Math.ceil(hi * 2) / 2 };
+  return heightRangeOf(m.meanLevel, m.springRange, Float64Array.from(samples, (s) => s.height));
 }
 
 /** The curve as runs of points on the plot. Each run is at most RUN long, and each shares its end point with the next. */
 export function curveRuns(samples: readonly Sample[], p: Plot): Pt[][] {
-  const pts = samples.map((s) => pt(p.x(s.day), p.y(s.height)));
+  const xy = curveXY(Float64Array.from(samples, (s) => s.day), Float64Array.from(samples, (s) => s.height), p);
+  const pts: Pt[] = [];
+  for (let i = 0; i < samples.length; i++) pts.push(pt(xy[2 * i], xy[2 * i + 1]));
   const runs: Pt[][] = [];
   for (let i = 0; i < pts.length - 1; i += RUN - 1) runs.push(pts.slice(i, Math.min(i + RUN, pts.length)));
   return runs;

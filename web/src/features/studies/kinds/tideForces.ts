@@ -15,12 +15,10 @@ import { tidalPull } from "@rodeo.build/astro/tide";
 const RAD = Math.PI / 180;
 const DAY = 86_400_000;
 
-/** How far the pulls raise the sea in the picture, as a share of the sea's mean radius: visible, and never into the Earth. */
-export const EXAGGERATION = 0.34;
-/** The Earth's radius as a share of the picture's size. */
-const EARTH = 0.085;
-/** The Earth's radius as a share of the sea's mean radius: the sea's lowest point stays outside it. */
-export const EARTH_OVER_SEA = 0.6;
+// the sea's maths (the pulls' bulge, its outline) is packages/site's seaOutline.ts, routed to the module
+import { EARTH, EARTH_OVER_SEA, EXAGGERATION, SEA_POINTS, seaFactor, seaOutline } from "@rodeo.build/site/seaOutline";
+export { EARTH_OVER_SEA, EXAGGERATION, seaFactor, seaOutline };
+
 /** The moon's orbit, the moon and the sun, as shares of the picture's size. */
 const ORBIT = 0.36;
 const MOON = 0.035;
@@ -32,7 +30,6 @@ const MEAN_SUN = 0.246;
 const MEAN_SHARE = MEAN_MOON / (MEAN_MOON + MEAN_SUN);
 /** A pull of the average moon's share is this share of the size long. */
 const ARROW = 0.11;
-const SEA_POINTS = 72;
 
 /** The two pulls combined at phase angle `a` (degrees): the bulge's height in metres, and the direction its crests point along (0 to 180). */
 export function combined(M: number, S: number, a: number): { amplitude: number; axis: number } {
@@ -45,22 +42,6 @@ export function combined(M: number, S: number, a: number): { amplitude: number; 
 /** The combined tide as a share of the biggest there is (springs, when the pulls line up). */
 export function rangeShare(M: number, S: number, a: number): number {
   return combined(M, S, a).amplitude / (M + S);
-}
-
-/** The sea's radius at angle `theta` (degrees) as a share of its mean radius: both pulls, exaggerated. */
-export function seaFactor(M: number, S: number, a: number, theta: number): number {
-  const m = M / (M + S);
-  const s = S / (M + S);
-  return 1 + EXAGGERATION * (m * Math.cos(2 * (theta - a) * RAD) + s * Math.cos(2 * theta * RAD));
-}
-
-/** The sea's outline in paper mm about the Earth's centre, for a picture of `size`. */
-export function seaOutline(M: number, S: number, a: number, size: number): Pt[] {
-  const R = (EARTH * size) / EARTH_OVER_SEA;
-  return Array.from({ length: SEA_POINTS }, (_, i) => {
-    const t = (360 * i) / SEA_POINTS;
-    return polar(pt(0, 0), R * seaFactor(M, S, a, t), t);
-  });
 }
 
 /** The pulls at an instant: the moon's and the sun's in metres, the phase angle, the moon's distance and phase name. */
