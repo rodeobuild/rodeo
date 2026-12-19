@@ -12,7 +12,7 @@ import type { ModelFace } from "../../app/view3d.ts";
 import type { Light3D } from "@rodeo.build/vwx";
 import { libraryTextures, type LibraryTextures } from "./library.ts";
 import { makeMaterial, releaseLibraryMaps, updateMaterial } from "./materials.ts";
-import { compactCopyTs, isSlopingTs, libraryAttributesTs, trianglesRunTs } from "@rodeo.build/geom/renderBuild";
+import { compactCopy, libraryAttributesOf, runsOfTriangles, slopingOf } from "@rodeo.build/geom/renderBuild";
 import { materialKey, type RenderSettings } from "./settings.ts";
 import { skyTexture, skyWithSun, sunState, type SunState } from "./sky.ts";
 import { MM, RENDER_SPACE, dirToRender, toRender } from "./space.ts";
@@ -458,7 +458,7 @@ function compact(face: ModelFace): THREE.BufferGeometry {
   const pos = src.attributes.position;
   const uv = src.attributes.uv;
   const count = Math.min(src.drawRange.count, index ? index.count : pos.count);
-  const copy = compactCopyTs(pos.array, uv ? uv.array : null, index ? index.array : null, count);
+  const copy = compactCopy(pos.array, uv ? uv.array : null, index ? index.array : null, count);
   const out = new THREE.BufferGeometry();
   out.setAttribute("position", new THREE.BufferAttribute(copy.positions, 3));
   if (copy.uvs) out.setAttribute("uv", new THREE.BufferAttribute(copy.uvs, 2));
@@ -476,7 +476,7 @@ function trianglesOwners(face: ModelFace, runs: NonNullable<ModelFace["runs"]>, 
   const src = face.geometry;
   const index = src.index;
   const count = Math.min(src.drawRange.count, index ? index.count : src.attributes.position.count);
-  const run = trianglesRunTs(index ? index.array : null, count, runs.starts, runs.ends);
+  const run = runsOfTriangles(index ? index.array : null, count, runs.starts, runs.ends);
   // a run's object is numbered once, where its first triangle asks (ownerOf numbers an id the first time it is asked)
   const numbers = new Map<number, number>();
   const out = new Int32Array(run.length);
@@ -510,7 +510,7 @@ const withLibraryAttributes = new WeakSet<THREE.BufferGeometry>();
 function libraryAttributes(geometry: THREE.BufferGeometry, ownUvs: boolean): void {
   const pos = geometry.attributes.position;
   const drawn = geometry.attributes.uv;
-  const { uvs, tangents } = libraryAttributesTs(pos.array, ownUvs && drawn ? drawn.array : null, ownUvs);
+  const { uvs, tangents } = libraryAttributesOf(pos.array, ownUvs && drawn ? drawn.array : null, ownUvs);
   if (!ownUvs) geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   geometry.setAttribute("tangent", new THREE.BufferAttribute(tangents, 4));
   withLibraryAttributes.add(geometry);
@@ -530,7 +530,7 @@ function isSloping(parts: readonly Placed[], box: THREE.Box3): boolean {
     matrix: matrix ? matrix.elements : null,
   }));
   const footprint = { minX: box.min.x, minY: box.min.y, maxX: box.max.x, maxY: box.max.y };
-  return isSlopingTs(slopeParts, footprint, FOOTPRINT_GRID, { cover: SLOPE_COVER, level: SLOPE_LEVEL, tolerance: SLOPE_TOLERANCE, toleranceMm: SLOPE_TOLERANCE_MM });
+  return slopingOf(slopeParts, footprint, FOOTPRINT_GRID, { cover: SLOPE_COVER, level: SLOPE_LEVEL, tolerance: SLOPE_TOLERANCE, toleranceMm: SLOPE_TOLERANCE_MM });
 }
 
 /** The clay colour when the settings ask for the clay look, else null. */

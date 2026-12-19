@@ -6,6 +6,9 @@
 // ../rust/src/render_build.rs answer the same). THREE's Vector3 steps are written out as scalars in THREE's order:
 // crossVectors, normalize (length || 1, then multiplied by 1 / length), addScaledVector, applyMatrix4.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** The compacted copy of a face: its corners (3 floats each), UVs (2 each, when the drawing has them) and flat normals. */
 export interface CompactCopy {
   readonly positions: Float32Array;
@@ -289,6 +292,88 @@ export function trianglesRunTs(index: ArrayLike<number> | null, count: number, s
     out[t] = last;
   }
   return out;
+}
+
+// The routed versions (geom.wasm, module 86, ../rust/src/render_build.rs): one call per face or scene, the *Ts bodies
+// above when the module is not in use or the input is not the typed arrays it takes.
+
+/** compactCopyTs, in the module (8601): the copy and its flat normals in one call. */
+export function compactCopy(pos: ArrayLike<number>, uv: ArrayLike<number> | null, index: ArrayLike<number> | null, count: number): CompactCopy {
+  const routed = pos instanceof Float32Array && (uv === null || uv instanceof Float32Array) && (index === null || index instanceof Uint32Array || index instanceof Uint16Array) && Number.isInteger(count) && count >= 0;
+  if (!routed) return compactCopyTs(pos, uv, index, count);
+  const out = wasm.call(8601, [pos, uv ?? new Float32Array(0), uv ? 1 : 0, index ?? new Uint32Array(0), index ? 1 : 0, count]);
+  if (out === NO_WASM) return compactCopyTs(pos, uv, index, count);
+  const [positions, uvs, normals] = out as [Float32Array, Float32Array, Float32Array];
+  return { positions, uvs: uv ? uvs : null, normals };
+}
+
+/** libraryAttributesTs, in the module (8602). */
+export function libraryAttributesOf(pos: ArrayLike<number>, drawn: ArrayLike<number> | null, ownUvs: boolean): LibraryAttributes {
+  const routed = pos instanceof Float32Array && pos.length % 3 === 0 && (drawn === null || drawn instanceof Float32Array);
+  if (!routed) return libraryAttributesTs(pos, drawn, ownUvs);
+  const out = wasm.call(8602, [pos, drawn ?? new Float32Array(0), ownUvs ? 1 : 0]);
+  if (out === NO_WASM) return libraryAttributesTs(pos, drawn, ownUvs);
+  const [uvs, tangents] = out as [Float32Array, Float32Array];
+  return { uvs, tangents };
+}
+
+/** isSlopingTs, in the module (8603): the parts flattened into one corner list, one index list and one matrix list. */
+export function slopingOf(parts: readonly SlopePart[], box: FootprintBox, n: number, rule: SlopeRule): boolean {
+  let posLen = 0;
+  let idxLen = 0;
+  let routed = Number.isInteger(n) && n >= 1;
+  for (const p of parts) {
+    if (p.pos !== null) {
+      if (!(p.pos instanceof Float32Array) || p.pos.length % 3 !== 0) routed = false;
+      else posLen += p.pos.length;
+    }
+    if (p.index !== null) {
+      if (!(p.index instanceof Uint32Array || p.index instanceof Uint16Array)) routed = false;
+      else idxLen += p.index.length;
+    }
+    if (p.matrix !== null && p.matrix.length !== 16) routed = false;
+  }
+  if (!routed) return isSlopingTs(parts, box, n, rule);
+  const pos = new Float32Array(posLen);
+  const index = new Uint32Array(idxLen);
+  const mats = new Float64Array(16 * parts.length);
+  const meta = new Float64Array(8 * parts.length);
+  let po = 0;
+  let io = 0;
+  parts.forEach((p, i) => {
+    const m = 8 * i;
+    if (p.pos !== null) {
+      pos.set(p.pos as Float32Array, po);
+      meta[m] = po;
+      meta[m + 1] = p.pos.length;
+      meta[m + 2] = 1;
+      po += p.pos.length;
+    }
+    if (p.index !== null) {
+      index.set(p.index, io);
+      meta[m + 3] = io;
+      meta[m + 4] = p.index.length;
+      meta[m + 5] = 1;
+      io += p.index.length;
+    }
+    if (p.matrix !== null) {
+      mats.set(p.matrix, 16 * i);
+      meta[m + 6] = 16 * i;
+      meta[m + 7] = 1;
+    }
+  });
+  const out = wasm.call(8603, [meta, pos, index, mats, new Float64Array([box.minX, box.minY, box.maxX, box.maxY]), n, new Float64Array([rule.cover, rule.level, rule.tolerance, rule.toleranceMm])]);
+  if (out === NO_WASM) return isSlopingTs(parts, box, n, rule);
+  return out as boolean;
+}
+
+/** trianglesRunTs, in the module (8604). */
+export function runsOfTriangles(index: ArrayLike<number> | null, count: number, starts: ArrayLike<number>, ends: ArrayLike<number>): Int32Array {
+  const routed = (index === null || index instanceof Uint32Array || index instanceof Uint16Array) && starts instanceof Float64Array && ends instanceof Float64Array && Number.isInteger(count) && count >= 0;
+  if (!routed) return trianglesRunTs(index, count, starts, ends);
+  const out = wasm.call(8604, [index ?? new Uint32Array(0), index ? 1 : 0, count, starts, ends]);
+  if (out === NO_WASM) return trianglesRunTs(index, count, starts, ends);
+  return out as Int32Array;
 }
 
 /** The run that holds `item` by binary search over runs in order, or -1 (findRun's loop). */
