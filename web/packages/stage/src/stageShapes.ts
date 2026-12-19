@@ -234,7 +234,7 @@ const STRINGER_KIND_CODE: Record<StringerKind, number> = { belt: 0, rope: 1, cha
 const ENDS_CODE: Record<EndStanchions, number> = { both: 0, start: 1, end: 2, none: 3 };
 
 /** A polyline list as stage.wasm sends it: the points' flat coordinates, and how many points each polyline has. */
-type WirePolys = readonly [Float64Array, Float64Array];
+export type WirePolys = readonly [Float64Array, Float64Array];
 
 /** A plan's eight parts from stage.wasm, in the StagePlan's key order (outlines, lines, circles, filled, texts, hidden, loci, count). */
 type WirePlan = readonly [WirePolys, WirePolys, Float64Array, WirePolys, Float64Array, WirePolys, Float64Array, number];
@@ -256,7 +256,7 @@ function planOfWire(w: unknown): StagePlan | string {
 }
 
 /** Polylines back from a flat coordinate list and their point counts. */
-function polysOf([flat, lens]: WirePolys): Pt[][] {
+export function polysOf([flat, lens]: WirePolys): Pt[][] {
   const out: Pt[][] = [];
   let at = 0;
   for (let k = 0; k < lens.length; k++) {
@@ -268,7 +268,7 @@ function polysOf([flat, lens]: WirePolys): Pt[][] {
 }
 
 /** Circles back from flat [cx, cy, radius] triples. */
-function circlesOf(flat: Float64Array): { center: Pt; radius: number }[] {
+export function circlesOf(flat: Float64Array): { center: Pt; radius: number }[] {
   const out: { center: Pt; radius: number }[] = [];
   for (let i = 0; i < flat.length; i += 3) out.push({ center: { x: flat[i]!, y: flat[i + 1]! }, radius: flat[i + 2]! });
   return out;

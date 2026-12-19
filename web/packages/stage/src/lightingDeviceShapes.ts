@@ -5,8 +5,11 @@
 // it. Kept apart from the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { layoutLegend, type LegendItem } from "./labelLegend.ts";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
+import { circlesOf, polysOf, type WirePolys } from "./stageShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export type Instrument = "ellipsoidal" | "fresnel" | "par" | "moving" | "wash";
 
@@ -102,25 +105,43 @@ export interface DeviceBody {
  */
 export const symbolBody = (box: { x0: number; y0: number; x1: number; y1: number }, factor: number): DeviceBody => ({ front: -box.y0 * factor, back: -box.y1 * factor, half: Math.max(Math.abs(box.x0), Math.abs(box.x1)) * factor });
 
-/**
- * A lighting device of `type` on the origin, aimed `aim` radians: its outline `factor` times full
- * size, its legend's labels `textSize` high (blank ones left out), level on the page and set out
- * from the side of the device they label. With `body` the device is drawn by something else (a
- * symbol), so only the labels are, round that body, and accessories aren't drawn. With `legend` its
- * labels are a label legend's (labelLegend.ts) in place of Rodeo's own four.
- */
-export function lightingDevice(type: Instrument, factor: number, labels: DeviceLabels, textSize: number, aim: number, body?: DeviceBody, legend?: { readonly items: readonly LegendItem[]; readonly nonRotating: boolean }): MarkerDrawing {
+/** A device's outline and circles at its scale and aim, and its front, back and half width (before its labels). */
+interface DeviceShape {
+  outlines: Pt[][];
+  circles: { center: Pt; radius: number }[];
+  front: number;
+  back: number;
+  half: number;
+}
+
+/** Instrument codes as stage.wasm takes them (op 401). */
+export const INSTRUMENT_CODE: Record<Instrument, number> = { ellipsoidal: 0, fresnel: 1, par: 2, moving: 3, wash: 4 };
+
+/** The places in ACCESSORIES of the labels' accessories, in the order they are drawn (a name that is not in the list is left out). */
+function accessoryIndices(labels: DeviceLabels): number[] {
+  return (labels.accessories ?? []).flatMap((n) => {
+    const i = ACCESSORIES.findIndex((x) => x.name === n);
+    return i < 0 ? [] : [i];
+  });
+}
+
+/** A body drawn by something else (a symbol): no outlines, only its reach for the labels. */
+function bodyShape(body: DeviceBody): DeviceShape {
+  return { outlines: [], circles: [], front: body.front, back: body.back, half: body.half };
+}
+
+/** The device's outline and circles: the glyph at its scale and aim, and its accessories (deviceShape's TypeScript body). */
+function deviceShapeTs(type: Instrument, factor: number, labels: DeviceLabels, aim: number): DeviceShape {
   const g = GLYPHS[type];
   const k = factor;
   const c = Math.cos(aim);
   const s = Math.sin(aim);
   const turn = (x: number, y: number): Pt => at(x * c - y * s, x * s + y * c);
-  const outlines = body ? [] : g.outlines.map(([x0, y0, x1, y1]) => [turn(x0 * k, y0 * k), turn(x1 * k, y0 * k), turn(x1 * k, y1 * k), turn(x0 * k, y1 * k)]);
-  const circles = body ? [] : g.circles.map(([x, y, r]) => ({ center: turn(x * k, y * k), radius: r * k }));
-  const texts: MarkerText[] = [];
+  const outlines = g.outlines.map(([x0, y0, x1, y1]) => [turn(x0 * k, y0 * k), turn(x1 * k, y0 * k), turn(x1 * k, y1 * k), turn(x0 * k, y1 * k)]);
+  const circles = g.circles.map(([x, y, r]) => ({ center: turn(x * k, y * k), radius: r * k }));
   // the accessories: on the lens one in front of another, on the body a third of the way back
   let nose = g.front;
-  for (const a of body ? [] : (labels.accessories ?? []).flatMap((n) => ACCESSORIES.find((x) => x.name === n) ?? [])) {
+  for (const a of accessoryIndices(labels).map((i) => ACCESSORIES[i]!)) {
     const box = (x0: number, x1: number, h0: number, h1: number): Pt[] => [turn(x0 * k, -h0 * k), turn(x1 * k, -h1 * k), turn(x1 * k, h1 * k), turn(x0 * k, h0 * k), turn(x0 * k, -h0 * k)];
     const middle = g.front - (g.front - g.back) / 3;
     if (a.part === "lens") {
@@ -130,9 +151,40 @@ export function lightingDevice(type: Instrument, factor: number, labels: DeviceL
     else if (a.part === "yoke") circles.push({ center: at(0, 0), radius: a.depth * k });
     else outlines.push(box(-a.depth / 2, a.depth / 2, a.width, a.width));
   }
-  const front = body ? body.front : nose * k;
-  const back = body ? body.back : g.back * k;
-  const half = body ? body.half : g.half * k;
+  return { outlines, circles, front: nose * k, back: g.back * k, half: g.half * k };
+}
+
+/** The device's outline from stage.wasm (op 401), or its TypeScript body without it. */
+function deviceShape(type: Instrument, factor: number, labels: DeviceLabels, aim: number): DeviceShape {
+  const out = wasm.call(401, [INSTRUMENT_CODE[type], factor, aim, accessoryIndices(labels)]);
+  if (out === NO_WASM) return deviceShapeTs(type, factor, labels, aim);
+  const [outlines, circles, front, back, half] = out as [WirePolys, Float64Array, number, number, number];
+  return { outlines: polysOf(outlines), circles: circlesOf(circles), front, back, half };
+}
+
+/**
+ * A lighting device of `type` on the origin, aimed `aim` radians: its outline `factor` times full
+ * size, its legend's labels `textSize` high (blank ones left out), level on the page and set out
+ * from the side of the device they label. With `body` the device is drawn by something else (a
+ * symbol), so only the labels are, round that body, and accessories aren't drawn. With `legend` its
+ * labels are a label legend's (labelLegend.ts) in place of Rodeo's own four.
+ */
+export function lightingDevice(type: Instrument, factor: number, labels: DeviceLabels, textSize: number, aim: number, body?: DeviceBody, legend?: { readonly items: readonly LegendItem[]; readonly nonRotating: boolean }): MarkerDrawing {
+  return labelled(body ? bodyShape(body) : deviceShape(type, factor, labels, aim), aim, labels, textSize, legend);
+}
+
+/** lightingDevice's TypeScript body (the one that runs without stage.wasm). */
+export function lightingDeviceTs(type: Instrument, factor: number, labels: DeviceLabels, textSize: number, aim: number, body?: DeviceBody, legend?: { readonly items: readonly LegendItem[]; readonly nonRotating: boolean }): MarkerDrawing {
+  return labelled(body ? bodyShape(body) : deviceShapeTs(type, factor, labels, aim), aim, labels, textSize, legend);
+}
+
+/** The device's labels round its shape: the channel, the unit, the colour and the purpose, or a legend's. */
+function labelled(shape: DeviceShape, aim: number, labels: DeviceLabels, textSize: number, legend?: { readonly items: readonly LegendItem[]; readonly nonRotating: boolean }): MarkerDrawing {
+  const { outlines, circles, front, back, half } = shape;
+  const c = Math.cos(aim);
+  const s = Math.sin(aim);
+  const turn = (x: number, y: number): Pt => at(x * c - y * s, x * s + y * c);
+  const texts: MarkerText[] = [];
   const mid = (front + back) / 2;
   if (legend) {
     const laid = layoutLegend(legend.items, { front, back, half }, aim, legend.nonRotating);

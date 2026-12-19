@@ -5,7 +5,9 @@
 // lens, or stands on its yoke turned over. Kept apart from the page so it runs without it.
 
 import { loft, mapSolid, placedSolid, prism, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
-import type { Instrument } from "./lightingDeviceShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { INSTRUMENT_CODE, type Instrument } from "./lightingDeviceShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** facets round a barrel */
 const SIDES = 12;
@@ -113,6 +115,14 @@ export const STANDS_BELOW_MM = 1000;
  * the yoke's top there, or for a light standing below STANDS_BELOW_MM, over it, the yoke's foot there.
  */
 export function lensHeight(glyph: Instrument, factor: number, height: number): { lens: number; standing: boolean } {
+  const out = wasm.call(402, [INSTRUMENT_CODE[glyph], factor, height]);
+  if (out === NO_WASM) return lensHeightTs(glyph, factor, height);
+  const [lens, standing] = out as [number, number];
+  return { lens, standing: standing === 1 };
+}
+
+/** lensHeight's TypeScript body (the one that runs without stage.wasm). */
+export function lensHeightTs(glyph: Instrument, factor: number, height: number): { lens: number; standing: boolean } {
   const standing = height < STANDS_BELOW_MM;
   const drop = hangDrop(glyph) * factor;
   return { lens: standing ? height + drop : height - drop, standing };
