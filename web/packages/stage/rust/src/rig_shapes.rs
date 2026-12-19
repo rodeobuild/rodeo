@@ -12,7 +12,7 @@ use std::f64::consts::PI;
 use rodeo_format::js;
 use rodeo_format::Value;
 
-use crate::detail::{num_arg, P};
+use crate::detail::{dist, num_arg, P};
 
 /** The section's settings the truss builders read (the rest of a TrussSection is the TypeScript's check). */
 struct Section {
@@ -223,7 +223,268 @@ fn tower(width: f64, chord: f64) -> Vec<Draft> {
     vec![d]
 }
 
-/** The module's operations of this file: called by lib.rs for the ops 2101 to 2104. */
+/** pipe(into, a, b, diameter, double): a line from a to b, or a tube (a rectangle) its diameter across. */
+fn pipe(into: &mut Draft, a: P, b: P, diameter: f64, double: bool) {
+    let len = dist(a, b);
+    if !double || len == 0.0 {
+        into.lines.push(vec![a, b]);
+        return;
+    }
+    let n = at((-(b.y - a.y) / len) * (diameter / 2.0), ((b.x - a.x) / len) * (diameter / 2.0));
+    into.outlines.push(vec![at(a.x + n.x, a.y + n.y), at(b.x + n.x, b.y + n.y), at(b.x - n.x, b.y - n.y), at(a.x - n.x, a.y - n.y)]);
+}
+
+/** flatLadder after its checks: the sides (verticals 0 both, 1 left, 2 right, 3 none) and the rungs across the rectangle. */
+fn flat_ladder(x0: f64, x1: f64, y0: f64, y1: f64, rungs: f64, double: bool, rung_d: f64, side_d: f64, verticals: u32) -> Draft {
+    let mut d = Draft::default();
+    if verticals == 0 || verticals == 1 {
+        pipe(&mut d, at(x0, y0), at(x0, y1), side_d, double);
+    }
+    if verticals == 0 || verticals == 2 {
+        pipe(&mut d, at(x1, y0), at(x1, y1), side_d, double);
+    }
+    let mut i = 0.0;
+    while i < rungs {
+        let y = if rungs == 1.0 { y1 } else { y0 + ((y1 - y0) * i) / (rungs - 1.0) };
+        pipe(&mut d, at(x0, y), at(x1, y), rung_d, double);
+        i += 1.0;
+    }
+    d
+}
+
+/** standingLadder after its checks: its top rung across, and its sides' tops as circles. */
+fn standing_ladder(width: f64, rung_d: f64, side_d: f64, double: bool, verticals: u32) -> Draft {
+    let mut d = Draft::default();
+    pipe(&mut d, at(-width / 2.0, 0.0), at(width / 2.0, 0.0), rung_d, double);
+    if verticals == 0 || verticals == 1 {
+        d.circles.push((at(-width / 2.0, 0.0), side_d / 2.0));
+    }
+    if verticals == 0 || verticals == 2 {
+        d.circles.push((at(width / 2.0, 0.0), side_d / 2.0));
+    }
+    d
+}
+
+/** rad(from + 7.5 i) for i from 0 to 12: the quarter-circle fill of a hoist motor, its centre first. */
+fn quarter(r: f64, from: f64) -> Vec<P> {
+    let mut pts = vec![at(0.0, 0.0)];
+    for i in 0..13 {
+        let a = ((from + 7.5 * i as f64) * PI) / 180.0;
+        pts.push(at(r * js::cos(a), r * js::sin(a)));
+    }
+    pts
+}
+
+/** The schematic symbols' geometry (their texts stay TypeScript): 0 riggingPoint, 1 hoist (flag: its position is none),
+ * 2 hoistOrigin, 3 pointLoad, 4 basePlate. */
+fn symbol(kind: u32, size: f64, flag: bool) -> Draft {
+    let mut d = Draft::default();
+    match kind {
+        0 => {
+            let h = size / 2.0;
+            d.outlines.push(vec![at(-h, -h), at(h, -h), at(h, h), at(-h, h)]);
+            d.circles.push((at(0.0, 0.0), h * 0.7));
+            d.lines.push(vec![at(-h, 0.0), at(h, 0.0)]);
+            d.lines.push(vec![at(0.0, -h), at(0.0, h)]);
+        }
+        1 => {
+            let r = size / 2.0;
+            if flag {
+                d.lines.push(vec![at(-r / 3.0, 0.0), at(r / 3.0, 0.0)]);
+                d.lines.push(vec![at(0.0, -r / 3.0), at(0.0, r / 3.0)]);
+            } else {
+                d.circles.push((at(0.0, 0.0), r));
+                d.lines.push(vec![at(-r, 0.0), at(r, 0.0)]);
+                d.lines.push(vec![at(0.0, -r), at(0.0, r)]);
+                d.filled.push(quarter(r, 90.0));
+                d.filled.push(quarter(r, 270.0));
+            }
+        }
+        2 => {
+            let h = size / 2.0;
+            let s = size * 0.3;
+            d.outlines.push(vec![at(-s, -s), at(s, -s), at(s, s), at(-s, s)]);
+            d.circles.push((at(0.0, 0.0), s * 0.7));
+            d.lines.push(vec![at(-h, 0.0), at(h, 0.0)]);
+            d.lines.push(vec![at(0.0, -h), at(0.0, h)]);
+        }
+        3 => d.circles.push((at(0.0, 0.0), size / 2.0)),
+        _ => {
+            let h = size / 2.0;
+            d.outlines.push(vec![at(-h, -h), at(h, -h), at(h, h), at(-h, h)]);
+            d.lines.push(vec![at(-h, -h), at(h, h)]);
+            d.lines.push(vec![at(h, -h), at(-h, h)]);
+        }
+    }
+    d
+}
+
+/** Points from the input at `i`: a count, then the x, y pairs. Returns them and the index after them. */
+fn points_in(input: &Value, i: usize) -> Result<(Vec<P>, usize), String> {
+    let n = num_arg(input.at(i), "the point count")? as usize;
+    let mut pts = Vec::with_capacity(n);
+    for k in 0..n {
+        pts.push(at(num_arg(input.at(i + 1 + 2 * k), "a point x")?, num_arg(input.at(i + 2 + 2 * k), "a point y")?));
+    }
+    Ok((pts, i + 1 + 2 * n))
+}
+
+/** walk(pts, s): the point s along a path, and the direction it runs there. */
+fn walk(pts: &[P], s: f64) -> (P, P) {
+    let mut left = s;
+    for i in 1..pts.len() {
+        let a = pts[i - 1];
+        let b = pts[i];
+        let len = dist(a, b);
+        if len == 0.0 {
+            continue;
+        }
+        let dir = at((b.x - a.x) / len, (b.y - a.y) / len);
+        if left <= len || i == pts.len() - 1 {
+            return (at(a.x + dir.x * left, a.y + dir.y * left), dir);
+        }
+        left -= len;
+    }
+    (pts[0], at(1.0, 0.0))
+}
+
+/** across(q, dir, len): a line across the path at q, len long, centred on it. */
+fn across(q: P, dir: P, len: f64) -> Vec<P> {
+    vec![at(q.x - (dir.y * len) / 2.0, q.y + (dir.x * len) / 2.0), at(q.x + (dir.y * len) / 2.0, q.y - (dir.x * len) / 2.0)]
+}
+
+/** A lighting pipe's settings after its checks, and its path (closed ones end at the start), its offsets when double. */
+struct PipeIn {
+    closed: bool,
+    diameter: f64,
+    double: bool,
+    ends: u32,
+    ticks: u32,
+    offset: f64,
+    split: bool,
+    centers: f64,
+    tick_size: f64,
+    direction: bool,
+    pts: Vec<P>,
+    l: Vec<P>,
+    r: Vec<P>,
+}
+
+/** lightingPipe after its checks: the pipe (a line, or its two offsets), its end markers, its tick marks and its direction. */
+fn lighting_pipe(p: &PipeIn) -> Draft {
+    let pts = &p.pts;
+    let total = (1..pts.len()).fold(0.0, |sum, i| sum + dist(pts[i - 1], pts[i]));
+    let mut d = Draft::default();
+    if p.double {
+        if p.closed {
+            d.outlines.push(p.l.clone());
+            d.outlines.push(p.r.clone());
+        } else {
+            let mut lr = p.l.clone();
+            lr.extend(p.r.iter().rev().copied());
+            d.outlines.push(lr);
+        }
+    } else {
+        d.lines.push(pts.clone());
+    }
+    if !p.closed {
+        if p.ends == 1 || p.ends == 3 {
+            let (q, dir) = walk(pts, 0.0);
+            d.lines.push(across(q, dir, 4.0 * p.diameter));
+        }
+        if p.ends == 2 || p.ends == 3 {
+            let (q, dir) = walk(pts, total);
+            d.lines.push(across(q, dir, 4.0 * p.diameter));
+        }
+    }
+    if p.ticks != 0 {
+        let first = total / 2.0 + p.offset + if p.split { p.centers / 2.0 } else { 0.0 };
+        let mut k = ((0.0 - first) / p.centers - 1e-9).ceil();
+        while first + k * p.centers <= total + 1e-9 {
+            let (q, dir) = walk(pts, first + k * p.centers);
+            if p.ticks == 1 {
+                d.lines.push(across(q, dir, p.tick_size));
+            } else {
+                let dot: Vec<P> = (0..16)
+                    .map(|i| {
+                        let a = (i as f64 * PI) / 8.0;
+                        at(q.x + (p.tick_size / 2.0) * js::cos(a), q.y + (p.tick_size / 2.0) * js::sin(a))
+                    })
+                    .collect();
+                d.filled.push(dot);
+            }
+            k += 1.0;
+        }
+    }
+    if p.direction {
+        let (q, dir) = walk(pts, total / 2.0);
+        let h = js::max(p.diameter, 50.0) * 2.0;
+        let back = at(q.x - dir.x * h, q.y - dir.y * h);
+        let mut arrow = vec![at(q.x + dir.x * h, q.y + dir.y * h)];
+        arrow.extend(across(back, dir, h * 1.2));
+        d.filled.push(arrow);
+    }
+    d
+}
+
+/** distributedLoad after its checks: [x, top line's y, justify (0 centre, 1 left, 2 right), pitch, then the drawing]. The
+ * path's line is the drawing; the label's lines are the TypeScript's, from that anchor. */
+fn distributed_load(path: &[P], lines: f64, text_size: f64) -> Vec<f64> {
+    let lens: Vec<f64> = (1..path.len()).map(|i| dist(path[i - 1], path[i])).collect();
+    let total = lens.iter().fold(0.0, |a, b| a + b);
+    let mut left = total / 2.0;
+    let mut i = 0;
+    while i + 1 < lens.len() && left > lens[i] {
+        left -= lens[i];
+        i += 1;
+    }
+    let u = at((path[i + 1].x - path[i].x) / lens[i], (path[i + 1].y - path[i].y) / lens[i]);
+    let mid = at(path[i].x + u.x * left, path[i].y + u.y * left);
+    let n = at(-u.y, u.x);
+    let pitch = text_size * 1.4;
+    let steep = n.y.abs() < 0.5;
+    let k = lines - 1.0;
+    let top = if steep {
+        mid.y + (pitch * k) / 2.0
+    } else if n.y > 0.0 {
+        mid.y + text_size + pitch * k
+    } else {
+        mid.y - text_size
+    };
+    let x = if steep { mid.x + js::sign(n.x) * text_size * 0.6 } else { mid.x };
+    let justify = if steep {
+        if n.x < 0.0 {
+            2.0
+        } else {
+            1.0
+        }
+    } else {
+        0.0
+    };
+    let mut d = Draft::default();
+    d.lines.push(path.to_vec());
+    let mut out = vec![x, top, justify, pitch];
+    out.extend(encode(&[&d]));
+    out
+}
+
+/** bridle after its checks: [1, the single leg's length, then each leg's length and angle], or [0] when a leg's point is
+ * not away from the apex. Heights as the TypeScript passes them: rigging, apex and trim. */
+fn bridle(reversed: bool, apex: P, legs: &[P], rigging: f64, apex_h: f64, trim: f64) -> Vec<f64> {
+    let rise = if reversed { apex_h - trim } else { rigging - apex_h };
+    let mut out = vec![1.0, if reversed { rigging - apex_h } else { apex_h - trim }];
+    for to in legs {
+        let across = dist(apex, *to);
+        if !(across > 1.0) {
+            return vec![0.0];
+        }
+        out.push(js::hypot2(across, rise));
+        out.push((js::atan2(across, rise) * 180.0) / PI);
+    }
+    out
+}
+
+/** The module's operations of this file: called by lib.rs for the ops 2101 to 2114. */
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // straightTruss(t, length): the section's settings (profile, width, chord, ladder bar, lacing), highlight,
@@ -263,6 +524,82 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let chord = num_arg(input.at(1), "the chord")?;
             let drafts = tower(width, chord);
             Ok(Value::from(encode(&drafts.iter().collect::<Vec<_>>())))
+        }
+        // flatLadder(x0, x1, y0, y1, rungs, double, rungDiameter, sideDiameter, verticals), the rectangle checked in TypeScript
+        5 => {
+            let d = flat_ladder(
+                num_arg(input.at(0), "x0")?,
+                num_arg(input.at(1), "x1")?,
+                num_arg(input.at(2), "y0")?,
+                num_arg(input.at(3), "y1")?,
+                num_arg(input.at(4), "the rungs")?,
+                flag(input, 5)?,
+                num_arg(input.at(6), "the rung diameter")?,
+                num_arg(input.at(7), "the side diameter")?,
+                num_arg(input.at(8), "the verticals")? as u32,
+            );
+            Ok(Value::from(encode(&[&d])))
+        }
+        // standingLadder(width, rungDiameter, sideDiameter, double, verticals)
+        6 => {
+            let d = standing_ladder(
+                num_arg(input.at(0), "the width")?,
+                num_arg(input.at(1), "the rung diameter")?,
+                num_arg(input.at(2), "the side diameter")?,
+                flag(input, 3)?,
+                num_arg(input.at(4), "the verticals")? as u32,
+            );
+            Ok(Value::from(encode(&[&d])))
+        }
+        // lightingPipe(closed, diameter, double, ends, ticks, offset, split, centers, tickSize, direction, pts, l, r): the
+        // path (closed ones with its start again), and the two offsets when double (the TypeScript's offsetPolyline)
+        7 => {
+            let (pts, i) = points_in(input, 10)?;
+            let (l, i) = points_in(input, i)?;
+            let (r, _) = points_in(input, i)?;
+            let p = PipeIn {
+                closed: flag(input, 0)?,
+                diameter: num_arg(input.at(1), "the diameter")?,
+                double: flag(input, 2)?,
+                ends: num_arg(input.at(3), "the ends")? as u32,
+                ticks: num_arg(input.at(4), "the ticks")? as u32,
+                offset: num_arg(input.at(5), "the offset")?,
+                split: flag(input, 6)?,
+                centers: num_arg(input.at(7), "the centers")?,
+                tick_size: num_arg(input.at(8), "the tick size")?,
+                direction: flag(input, 9)?,
+                pts,
+                l,
+                r,
+            };
+            Ok(Value::from(encode(&[&lighting_pipe(&p)])))
+        }
+        // distributedLoad(lines, textSize, pts): the anchor, then the drawing
+        8 => {
+            let (path, _) = points_in(input, 2)?;
+            let lines = num_arg(input.at(0), "the label lines")?;
+            let text_size = num_arg(input.at(1), "the text size")?;
+            Ok(Value::from(distributed_load(&path, lines, text_size)))
+        }
+        // bridle(type, apexX, apexY, rigging, apexHeight, trim, legs): the type 0 two, 1 three, 2 reversed
+        9 => {
+            let (legs, _) = points_in(input, 6)?;
+            let apex = at(num_arg(input.at(1), "the apex x")?, num_arg(input.at(2), "the apex y")?);
+            Ok(Value::from(bridle(
+                num_arg(input.at(0), "the bridle type")? as u32 == 2,
+                apex,
+                &legs,
+                num_arg(input.at(3), "the rigging height")?,
+                num_arg(input.at(4), "the apex height")?,
+                num_arg(input.at(5), "the trim height")?,
+            )))
+        }
+        // riggingPoint (10), hoist (11, its size and whether its position is none), hoistOrigin (12), pointLoad (13) and
+        // basePlate (14): each one's geometry from its size
+        10..=14 => {
+            let size = num_arg(input.at(0), "the size")?;
+            let flag_in = if own == 11 { flag(input, 1)? } else { false };
+            Ok(Value::from(encode(&[&symbol(own - 10, size, flag_in)])))
         }
         _ => Err(format!("no operation {own} in rigShapes")),
     }

@@ -295,7 +295,7 @@ const pathLength = (pts: readonly Pt[]): number => pts.slice(1).reduce((sum, p, 
  * of it), shifted by the Offset, as lines across it or dots; with Show Direction, an arrowhead at
  * its middle pointing along it.
  */
-export function lightingPipe(path: readonly Pt[], closed: boolean, p: Pipe): PipePlan | string {
+export function lightingPipeTs(path: readonly Pt[], closed: boolean, p: Pipe): PipePlan | string {
   if (path.length < 2) return "Click at least two points for the pipe.";
   if (!(p.diameter > 0)) return "Set a pipe Diameter over 0.";
   const pts = closed ? [...path, path[0]] : [...path];
@@ -343,6 +343,53 @@ export function lightingPipe(path: readonly Pt[], closed: boolean, p: Pipe): Pip
   return d;
 }
 
+/** A list of points for stage.wasm: the count, then the x, y pairs. */
+const flatPoints = (pts: readonly Pt[]): number[] => [pts.length, ...pts.flatMap((q) => [q.x, q.y])];
+const ENDS_CODE: Record<PipeEnds, number> = { none: 0, start: 1, end: 2, both: 3 };
+const TICKS_CODE: Record<TickKind, number> = { none: 0, line: 1, dot: 2 };
+
+/**
+ * lightingPipeTs in one call to stage.wasm (op 2107): the pipe, its ends, ticks and direction. The checks and the two
+ * offsets (offsetPolyline, from geom) stay here; a message when the pipe can't be drawn.
+ */
+export function lightingPipe(path: readonly Pt[], closed: boolean, p: Pipe): PipePlan | string {
+  if (path.length < 2) return "Click at least two points for the pipe.";
+  if (!(p.diameter > 0)) return "Set a pipe Diameter over 0.";
+  const pts = closed ? [...path, path[0]] : [...path];
+  const total = pathLength(pts);
+  if (!(total > 0)) return "Click points apart for the pipe.";
+  if (p.ticks !== "none") {
+    if (!(p.centers > 0 && p.tickSize > 0)) return "Set the tick marks' Centers and Size over 0.";
+    if (total / p.centers > MAX_TICKS) return "The pipe has too many tick marks to draw: set wider Centers.";
+  }
+  let l: readonly Pt[] = [];
+  let r: readonly Pt[] = [];
+  if (p.double) {
+    const inner = offsetPolyline(path, closed, p.diameter / 2);
+    const outer = offsetPolyline(path, closed, -p.diameter / 2);
+    if (!inner || !outer) return "The pipe turns too tightly for its diameter.";
+    l = inner;
+    r = outer;
+  }
+  const out = wasm.call(2107, [
+    closed ? 1 : 0,
+    p.diameter,
+    p.double ? 1 : 0,
+    ENDS_CODE[p.ends],
+    TICKS_CODE[p.ticks],
+    p.offset,
+    p.origin === "split" ? 1 : 0,
+    p.centers,
+    p.tickSize,
+    p.direction ? 1 : 0,
+    ...flatPoints(pts),
+    ...flatPoints(l),
+    ...flatPoints(r),
+  ]);
+  if (out === NO_WASM) return lightingPipeTs(path, closed, p);
+  return { ...markerOf(shapesOfFlat(out as Float64Array)[0]!), hidden: p.double && p.centreline ? [pts] : [] };
+}
+
 export interface Ladder {
   readonly rungs: number;
   readonly double: boolean;
@@ -380,7 +427,7 @@ function ladderProblem(l: Ladder, width: number, height: number): string | null 
  * single rung at the top), their centre lines on the rectangle, inside it or outside it by the
  * Guides.
  */
-export function flatLadder(a: Pt, b: Pt, l: Ladder): MarkerDrawing | string {
+export function flatLadderTs(a: Pt, b: Pt, l: Ladder): MarkerDrawing | string {
   const shift = l.guides === "inside" ? -1 : l.guides === "outside" ? 1 : 0;
   const x0 = Math.min(a.x, b.x) - (shift * l.sideDiameter) / 2;
   const x1 = Math.max(a.x, b.x) + (shift * l.sideDiameter) / 2;
@@ -398,8 +445,31 @@ export function flatLadder(a: Pt, b: Pt, l: Ladder): MarkerDrawing | string {
   return d;
 }
 
-/** A ladder standing up, `width` wide, centred on the origin along x: from above, its top rung and its sides' tops. */
+const VERTICAL_CODE: Record<LadderVerticals, number> = { both: 0, left: 1, right: 2, none: 3 };
+
+/** A flat ladder in one call to stage.wasm (op 2105): the sides and the rungs; the checks stay here. */
+export function flatLadder(a: Pt, b: Pt, l: Ladder): MarkerDrawing | string {
+  const shift = l.guides === "inside" ? -1 : l.guides === "outside" ? 1 : 0;
+  const x0 = Math.min(a.x, b.x) - (shift * l.sideDiameter) / 2;
+  const x1 = Math.max(a.x, b.x) + (shift * l.sideDiameter) / 2;
+  const y0 = Math.min(a.y, b.y) - (shift * l.rungDiameter) / 2;
+  const y1 = Math.max(a.y, b.y) + (shift * l.rungDiameter) / 2;
+  const problem = ladderProblem(l, x1 - x0, y1 - y0);
+  if (problem) return problem;
+  const out = wasm.call(2105, [x0, x1, y0, y1, l.rungs, l.double ? 1 : 0, l.rungDiameter, l.sideDiameter, VERTICAL_CODE[l.verticals]]);
+  return out !== NO_WASM ? markerOf(shapesOfFlat(out as Float64Array)[0]!) : flatLadderTs(a, b, l);
+}
+
+/** A ladder standing up in one call to stage.wasm (op 2106). */
 export function standingLadder(width: number, l: Ladder): MarkerDrawing | string {
+  const problem = ladderProblem(l, width, 1);
+  if (problem) return problem;
+  const out = wasm.call(2106, [width, l.rungDiameter, l.sideDiameter, l.double ? 1 : 0, VERTICAL_CODE[l.verticals]]);
+  return out !== NO_WASM ? markerOf(shapesOfFlat(out as Float64Array)[0]!) : standingLadderTs(width, l);
+}
+
+/** A ladder standing up, `width` wide, centred on the origin along x: from above, its top rung and its sides' tops. */
+export function standingLadderTs(width: number, l: Ladder): MarkerDrawing | string {
   const problem = ladderProblem(l, width, 1);
   if (problem) return problem;
   const d = empty();
@@ -422,7 +492,7 @@ function stack(into: Draft, lines: readonly string[], x: number, top: number, he
  * A house rigging point's schematic `size` across: a square round a circle, crossed through its
  * middle; its name and ID stacked beside it.
  */
-export function riggingPoint(size: number, label: readonly string[]): MarkerDrawing | string {
+export function riggingPointTs(size: number, label: readonly string[]): MarkerDrawing | string {
   if (!(size > 0)) return "Set a Size over 0.";
   const d = empty();
   const h = size / 2;
@@ -433,12 +503,41 @@ export function riggingPoint(size: number, label: readonly string[]): MarkerDraw
   return d;
 }
 
+/** A house rigging point in one call to stage.wasm (op 2110): its geometry, with its label stacked beside it. */
+export function riggingPoint(size: number, label: readonly string[]): MarkerDrawing | string {
+  if (!(size > 0)) return "Set a Size over 0.";
+  const out = wasm.call(2110, [size]);
+  if (out === NO_WASM) return riggingPointTs(size, label);
+  const d = markerOf(shapesOfFlat(out as Float64Array)[0]!);
+  const h = size / 2;
+  stack(d, label.filter((t) => t.trim()), h + size * LABEL_GAP, h, size * LABEL_SHARE);
+  return d;
+}
+
+/** A hoist's texts: its ID above to the right, and its measurement label's lines below to the left. */
+function hoistTexts(d: Draft, size: number, id: string, measure: readonly string[]): void {
+  const r = size / 2;
+  const h = size * LABEL_SHARE;
+  if (id.trim()) d.texts.push({ at: at(r + size * LABEL_GAP, r), text: id.trim(), height: h, justify: "left" });
+  measure.forEach((text, i) => d.texts.push({ at: at(-r, -r - size * LABEL_GAP - h / 2 - h * 1.4 * i), text, height: h, justify: "right" }));
+}
+
+/** A hoist in one call to stage.wasm (op 2111: its size and whether its position is none); its texts here. */
+export function hoist(size: number, position: HoistPosition, id: string, measure: readonly string[]): MarkerDrawing | string {
+  if (!(size > 0)) return "Set a Hoist Symbol Scale over 0.";
+  const out = wasm.call(2111, [size, position === "none" ? 1 : 0]);
+  if (out === NO_WASM) return hoistTs(size, position, id, measure);
+  const d = markerOf(shapesOfFlat(out as Float64Array)[0]!);
+  hoistTexts(d, size, id, measure);
+  return d;
+}
+
 /**
  * A hoist's schematic `size` across: its motor a circle in quarters, the upper left and lower
  * right filled (none when its position isn't shown: a cross on the hook point instead); its ID
  * above to the right and the measurement label's X and Y below to the left.
  */
-export function hoist(size: number, position: HoistPosition, id: string, measure: readonly string[]): MarkerDrawing | string {
+export function hoistTs(size: number, position: HoistPosition, id: string, measure: readonly string[]): MarkerDrawing | string {
   if (!(size > 0)) return "Set a Hoist Symbol Scale over 0.";
   const d = empty();
   const r = size / 2;
@@ -449,9 +548,7 @@ export function hoist(size: number, position: HoistPosition, id: string, measure
     const quarter = (from: number): Pt[] => [at(0, 0), ...Array.from({ length: 13 }, (_, i) => at(r * Math.cos(rad(from + 7.5 * i)), r * Math.sin(rad(from + 7.5 * i))))];
     d.filled.push(quarter(90), quarter(270));
   }
-  const h = size * LABEL_SHARE;
-  if (id.trim()) d.texts.push({ at: at(r + size * LABEL_GAP, r), text: id.trim(), height: h, justify: "left" });
-  measure.forEach((text, i) => d.texts.push({ at: at(-r, -r - size * LABEL_GAP - h / 2 - h * 1.4 * i), text, height: h, justify: "right" }));
+  hoistTexts(d, size, id, measure);
   return d;
 }
 
@@ -459,7 +556,7 @@ export function hoist(size: number, position: HoistPosition, id: string, measure
  * A hoist origin's schematic `size` across: a square round a circle, crossed by lines the full size
  * through its middle on the point (the origin); its name centred on `labelAt`.
  */
-export function hoistOrigin(size: number, name: string, labelAt: Pt): MarkerDrawing | string {
+export function hoistOriginTs(size: number, name: string, labelAt: Pt): MarkerDrawing | string {
   if (!(size > 0)) return "Set a Size over 0.";
   const d = empty();
   const h = size / 2;
@@ -467,6 +564,16 @@ export function hoistOrigin(size: number, name: string, labelAt: Pt): MarkerDraw
   d.outlines.push([at(-s, -s), at(s, -s), at(s, s), at(-s, s)]);
   d.circles.push({ center: at(0, 0), radius: s * 0.7 });
   d.lines.push([at(-h, 0), at(h, 0)], [at(0, -h), at(0, h)]);
+  if (name.trim()) d.texts.push({ at: labelAt, text: name.trim(), height: size * LABEL_SHARE, justify: "centre" });
+  return d;
+}
+
+/** A hoist origin in one call to stage.wasm (op 2112); its name centred on labelAt here. */
+export function hoistOrigin(size: number, name: string, labelAt: Pt): MarkerDrawing | string {
+  if (!(size > 0)) return "Set a Size over 0.";
+  const out = wasm.call(2112, [size]);
+  if (out === NO_WASM) return hoistOriginTs(size, name, labelAt);
+  const d = markerOf(shapesOfFlat(out as Float64Array)[0]!);
   if (name.trim()) d.texts.push({ at: labelAt, text: name.trim(), height: size * LABEL_SHARE, justify: "centre" });
   return d;
 }
@@ -508,6 +615,19 @@ export interface BridlePlan {
  * truss to a reversed bridle's apex). A message when the heights or points can't make one.
  */
 export function bridle(type: BridleType, apex: Pt, legs: readonly Pt[], h: BridleHeights): BridlePlan | string {
+  if (legs.length !== BRIDLE_LEGS[type]) return `A ${type === "three" ? "three" : "two"} leg bridle needs ${BRIDLE_LEGS[type]} leg points.`;
+  if (!(h.trim < h.apex && h.apex < h.rigging)) return "Set the Trim Height under the Apex Height, under the Rigging Point Height.";
+  const out = wasm.call(2109, [BRIDLE_CODE[type], apex.x, apex.y, h.rigging, h.apex, h.trim, ...flatPoints(legs)]);
+  if (out === NO_WASM) return bridleTs(type, apex, legs, h);
+  const flat = out as Float64Array;
+  if (flat[0] === 0) return "Click each leg's point away from the apex.";
+  return { legs: legs.map((to, i) => ({ to, length: flat[2 + 2 * i]!, angle: flat[3 + 2 * i]! })), single: flat[1]! };
+}
+
+const BRIDLE_CODE: Record<BridleType, number> = { two: 0, three: 1, reversed: 2 };
+
+/** bridle's TypeScript body (the one that runs without stage.wasm). */
+export function bridleTs(type: BridleType, apex: Pt, legs: readonly Pt[], h: BridleHeights): BridlePlan | string {
   if (legs.length !== BRIDLE_LEGS[type]) return `A ${type === "three" ? "three" : "two"} leg bridle needs ${BRIDLE_LEGS[type]} leg points.`;
   if (!(h.trim < h.apex && h.apex < h.rigging)) return "Set the Trim Height under the Apex Height, under the Rigging Point Height.";
   const rise = type === "reversed" ? h.apex - h.trim : h.rigging - h.apex;
@@ -583,9 +703,24 @@ export function distributedWeights(text: string, total: boolean, length: number,
  * `labelAngle` degrees about the circle's centre.
  */
 export function pointLoad(size: number, legend: string, label: readonly string[], textSize: number, labelAngle: number): MarkerDrawing {
+  const out = wasm.call(2113, [size]);
+  if (out === NO_WASM) return pointLoadTs(size, legend, label, textSize, labelAngle);
+  const d = markerOf(shapesOfFlat(out as Float64Array)[0]!);
+  pointLoadTexts(d, size / 2, legend, label, textSize, labelAngle);
+  return d;
+}
+
+/** pointLoad's TypeScript body (the one that runs without stage.wasm). */
+export function pointLoadTs(size: number, legend: string, label: readonly string[], textSize: number, labelAngle: number): MarkerDrawing {
   const d = empty();
   const r = size / 2;
   d.circles.push({ center: at(0, 0), radius: r });
+  pointLoadTexts(d, r, legend, label, textSize, labelAngle);
+  return d;
+}
+
+/** pointLoad's texts: the legend over the circle, and the label's lines beside it, the block turned labelAngle about its centre. */
+function pointLoadTexts(d: Draft, r: number, legend: string, label: readonly string[], textSize: number, labelAngle: number): void {
   if (legend.trim()) d.texts.push({ at: at(0, 0), text: legend.trim(), height: textSize * 0.6, justify: "centre" });
   const lines = label.filter((t) => t.trim());
   const c = Math.cos(rad(labelAngle));
@@ -596,7 +731,6 @@ export function pointLoad(size: number, legend: string, label: readonly string[]
     const y = textSize * 0.7 * (lines.length - 1) - textSize * 1.4 * i;
     d.texts.push({ at: at(x * c - y * s, x * s + y * c), text: text.trim(), height: textSize, justify: "left", angle: labelAngle });
   });
-  return d;
 }
 
 /**
@@ -604,6 +738,20 @@ export function pointLoad(size: number, legend: string, label: readonly string[]
  * beside its middle, on its left (above a path drawn left to right).
  */
 export function distributedLoad(path: readonly Pt[], label: readonly string[], textSize: number): MarkerDrawing | string {
+  if (path.length < 2) return "Click at least two points for the load.";
+  if (!(pathLength(path) > 0)) return "Click points apart for the load.";
+  const lines = label.filter((t) => t.trim());
+  const out = wasm.call(2108, [lines.length, textSize, ...flatPoints(path)]);
+  if (out === NO_WASM) return distributedLoadTs(path, label, textSize);
+  const flat = out as Float64Array;
+  const d = markerOf(shapesOfFlat(flat.slice(4))[0]!);
+  const justify: MarkerText["justify"] = flat[2] === 2 ? "right" : flat[2] === 1 ? "left" : "centre";
+  lines.forEach((text, k) => d.texts.push({ at: at(flat[0]!, flat[1]! - flat[3]! * k), text: text.trim(), height: textSize, justify }));
+  return d;
+}
+
+/** distributedLoad's TypeScript body (the one that runs without stage.wasm). */
+export function distributedLoadTs(path: readonly Pt[], label: readonly string[], textSize: number): MarkerDrawing | string {
   if (path.length < 2) return "Click at least two points for the load.";
   const lens = path.slice(1).map((q, i) => dist(path[i], q));
   const total = lens.reduce((a, b) => a + b, 0);
@@ -676,8 +824,15 @@ export function junctionTs(kind: JunctionKind, width: number, chord: number): Ma
   return d;
 }
 
-/** A base plate, `size` square, at the origin: its outline and a cross on it. */
+/** A base plate, `size` square, at the origin: its outline and a cross on it, in one call to stage.wasm (op 2114). */
 export function basePlate(size: number): MarkerDrawing | string {
+  if (!(size > 0)) return "Set the plate's Size over 0.";
+  const out = wasm.call(2114, [size]);
+  return out !== NO_WASM ? markerOf(shapesOfFlat(out as Float64Array)[0]!) : basePlateTs(size);
+}
+
+/** basePlate's TypeScript body (the one that runs without stage.wasm). */
+export function basePlateTs(size: number): MarkerDrawing | string {
   if (!(size > 0)) return "Set the plate's Size over 0.";
   const h = size / 2;
   const d = empty();
