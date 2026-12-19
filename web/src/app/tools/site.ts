@@ -15,8 +15,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { placed } from "@rodeo.build/stage/detailShapes";
 import { degToRad } from "@rodeo.build/geom/geom";
-import { columnPlan, hardscape, MAX_STALLS, parkingRow, pilasterPlan, propertyLabels, straightStair, type Pilaster, type PilasterStruct, type PilasterUse, type PlacedText } from "../siteShapes.ts";
-import { spaceOf } from "../planShapes.ts";
+import { columnPlan, hardscape, MAX_STALLS, parkingRow, pilasterPlan, propertyLabels, straightStair, type Pilaster, type PilasterStruct, type PilasterUse, type PlacedText } from "@rodeo.build/site/siteShapes";
+import { spaceOf } from "@rodeo.build/site/planShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

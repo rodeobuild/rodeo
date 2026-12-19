@@ -10,7 +10,7 @@ import { adjacencyScore, clampStrength, fingerprint, linkEnds, linkWeight, matri
 import { attempt, setEditGroup, turnAbout } from "./commands.ts";
 import { followEdits, registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
 import { pointInPolygon } from "@rodeo.build/geom/geom";
-import { spaceOf } from "./planShapes.ts";
+import { spaceOf } from "@rodeo.build/site/planShapes";
 import { layerScaleOf, SPACE_FORMAT, spacesOn, recordFormat, type SpaceGroup } from "./spaces.ts";
 import { labelPoint } from "@rodeo.build/building/spaceDraw";
 import { F, frameOf, measured, nameOf, signedArea, spaceOf as spaceObjectOf } from "@rodeo.build/vwx/space";

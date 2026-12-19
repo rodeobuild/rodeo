@@ -39,7 +39,7 @@ import {
   type SymbolRotation,
 } from "@rodeo.build/site/irrigationShapes";
 import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
-import { spaceOf } from "../planShapes.ts";
+import { spaceOf } from "@rodeo.build/site/planShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

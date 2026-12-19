@@ -25,7 +25,7 @@ import {
   type GeneralNotesLook,
   type NoteNumbers,
   type TagAlign,
-} from "../noteShapes.ts";
+} from "@rodeo.build/site/noteShapes";
 import { redlineClass, redlineDate, redlineName, redlineRed } from "../redlines.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
