@@ -34,6 +34,11 @@ wasm.warmWith(() => {
     [804, [u8(pixels(4)), 2, 2, 0, 10, 128, 128, 128]],
     // gradient strength (select/ops.ts, 810, the magnetic lasso's gradientOf): a 2×2 picture
     [810, [u8(pixels(4)), 2, 2]],
+    // a brush stroke (BrushStroke, ops 813 to 816): held, dabbed, read and dropped under key 0 on a made-up 1×1 mask
+    [813, [0, 1, 1, u8(new Uint8Array(1))]],
+    [814, [0, 0, 0, 1, 255, 0.6]],
+    [815, [0]],
+    [816, [0]],
     // transform (transform.ts, 501): the identity map, bilinear, on a 2×2 picture
     [501, [u8(pixels(4)), 2, 2, Float64Array.from([1, 0, 0, 1, 0, 0]), Float64Array.from([0, 0, 2, 2, 0, 0, 1, 0]), "bilinear"]],
     // turn (imageMath.ts, 502): a quarter turn of a 2×2 picture into 2×2

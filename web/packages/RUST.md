@@ -629,12 +629,20 @@ when its fix lands.
   pixel of the picture, 32 MB fresh on each call; now one row, and the answer written in place); colorRange warm 65 to 68
   against 61 to 86, first 103 to 124 against 84 to 98; gradientOf warm 129 to 170 against 155 to 195, first 172 to 196
   against 149 to 182; brushDab 2048² warm 59 to 63 against 53 to 70, first 63 to 72 against 56 to 72 (it copies the 4 MB
-  mask in and out per dab; a held mask would fix it). The first calls still lose (fresh pages in the module). The
+  mask in and out per dab, now held: see the step 3 note below). The first calls still lose (fresh pages in the module). The
   per-pixel Math.hypot is now format's js::hypot (V8's algorithm in Rust) in raster's colorRange and gradientOf, not the
   engine's: 2026-12-19, 2048² warm, gradientOf 33 to 38 ms against 149 to 185 TypeScript (was 129 to 170 against
   155 to 195), colorRange 57 to 81 against 62 to 84. Bit-equal to Node's Math.hypot over 20,000,000 pairs and triples
   (hypotWasm.check.ts --full; 200,000 by default). Safari's Math.hypot can differ in its last bit from V8's; the module
   now follows V8, so a Safari run of colorRange or gradientOf may differ from its TypeScript in that bit.
+  2026-12-19, step 3 (brushDab): the brush stroke's mask is held in the module between its dabs (BrushStroke in
+  select/ops.ts; ops 813 to 816 in mask.rs; a dab sends its centre, radius and value, and the tool reads the mask back
+  once per flush). 2048², per dab: 0.02 ms held, against 0.07 TypeScript and 0.73 for the per-dab module call (op 807,
+  which copied the whole mask each dab); first dab 0.23 to 0.28 against 0.40 to 0.48 TypeScript; a 200-dab stroke with
+  its read-back 7.4 to 7.8 ms against 14.4 to 15.2. The stroke's construction (one copy into the module) is not in these
+  numbers. Dropped by end() (the pointer's up), and when the stroke is collected without it (a FinalizationRegistry);
+  with no module, or one that stops answering, the stroke replays on a TypeScript copy (brushStrokeWasm.check.ts: 171
+  checks, the module gone mid-stroke included).
 - vwx part 8 small calls, per call: countOf 1.10 against 0.30 µs, cloudToMeshFile (40 points) 12.2 against 1.9,
   sheetEntriesFilled 0.45 against 0.04, moduleReadsNodes 0.40 against 0.01, growBoxFaces 2.5 against 1.7; whole
   calls: flatParts (20 parts) 1.56 against 0.88 ms, sourceDataProblems (400 polygons) 2.21 against 1.57 ms;

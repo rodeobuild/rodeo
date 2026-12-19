@@ -14,7 +14,11 @@
 //! Every number is a finite f64 of at most 1e12 and every size a whole positive count; the TypeScript checks that
 //! before it calls, so an out-of-range input never reaches here as a number that would overflow a sort.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use rodeo_format::js;
+use rodeo_format::wasm::{held_changed, release};
 use rodeo_format::Value;
 
 use crate::blend::{blend_pixel, mode_of};
@@ -240,7 +244,7 @@ pub fn brush_dab(mask: &mut [u8], w: usize, h: usize, cx: f64, cy: f64, radius: 
     let fall = js::max(1e-6, r - solid);
     for y in js::max(0.0, (cy - r).floor()) as i64..=js::min((h as f64) - 1.0, (cy + r).ceil()) as i64 {
         for x in js::max(0.0, (cx - r).floor()) as i64..=js::min((w as f64) - 1.0, (cx + r).ceil()) as i64 {
-            let d = js::hypot2(x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
+            let d = v8_hypot2(x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
             if d > r {
                 continue;
             }
@@ -419,6 +423,62 @@ fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
 }
 
+/// A brush stroke's mask, held in the module between its dabs (ops 813 to 816): each dab then sends its centre and radius,
+/// not the whole mask. Keyed by the caller's key; the module keeps each one until it is dropped (rodeo_held counts them).
+struct HeldMask {
+    w: usize,
+    h: usize,
+    data: Vec<u8>,
+}
+
+thread_local! {
+    static HELD_MASKS: RefCell<HashMap<u32, HeldMask>> = RefCell::new(HashMap::new());
+}
+
+/// Holds a copy of `data` (w × h bytes) under `key`, replacing any copy under it (op 813).
+fn hold_mask(key: u32, w: usize, h: usize, data: &[u8]) -> Result<Value, String> {
+    if data.len() != w * h {
+        return Err("hold: the mask is not w × h bytes".into());
+    }
+    HELD_MASKS.with(|m| {
+        let mut m = m.borrow_mut();
+        let before = m.len();
+        m.insert(key, HeldMask { w, h, data: data.to_vec() });
+        held_changed(before, m.len());
+    });
+    Ok(Value::Bool(true))
+}
+
+/// One brush dab on the held mask under `key` (op 814): brush_dab's arithmetic, on the copy the module keeps.
+fn held_dab(key: u32, cx: f64, cy: f64, radius: f64, value: f64, hardness: f64) -> Result<Value, String> {
+    HELD_MASKS.with(|m| {
+        let mut m = m.borrow_mut();
+        let held = m.get_mut(&key).ok_or("brushDab: no held mask under that key")?;
+        brush_dab(&mut held.data, held.w, held.h, cx, cy, radius, value, hardness);
+        Ok(Value::Bool(true))
+    })
+}
+
+/// A copy of the held mask under `key` (op 815), as the answer's bytes.
+fn held_read(key: u32) -> Result<Value, String> {
+    HELD_MASKS.with(|m| {
+        let m = m.borrow();
+        let held = m.get(&key).ok_or("brushDab: no held mask under that key")?;
+        Ok(crate::bytes_answer(held.data.len(), |out| out.copy_from_slice(&held.data)))
+    })
+}
+
+/// Drops the held mask under `key` (op 816), if there is one.
+fn held_drop(key: u32) -> Value {
+    HELD_MASKS.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.remove(&key).is_some() {
+            release(1);
+        }
+    });
+    Value::Bool(true)
+}
+
 /// Math.hypot of two and of three, as V8 computes it (format's js::hypot, pure Rust). colorRange's and gradientOf's
 /// per-pixel distances use these, so the module does not cross into the engine for each pixel. Safari's Math.hypot may
 /// differ in its last bit (format's js.rs says so); the check in raster/src/select/hypotWasm.check.ts pins V8's bits.
@@ -524,6 +584,18 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         // 811 and 812: Math.hypot of each pair (811) or triple (812) of a flat list, for hypotWasm.check.ts.
         11 => Ok(Value::F64s(input.at(0).nums().unwrap_or_default().chunks_exact(2).map(|c| v8_hypot2(c[0], c[1])).collect())),
         12 => Ok(Value::F64s(input.at(0).nums().unwrap_or_default().chunks_exact(3).map(|c| v8_hypot3(c[0], c[1], c[2])).collect())),
+        // 813 to 816: a brush stroke's held mask (hold, dab, read, drop), keyed by input 0 (see HeldMask)
+        13 => hold_mask(num(input.at(0)) as u32, num(input.at(1)) as usize, num(input.at(2)) as usize, bytes_of(input.at(3))?),
+        14 => held_dab(
+            num(input.at(0)) as u32,
+            num(input.at(1)),
+            num(input.at(2)),
+            num(input.at(3)),
+            num(input.at(4)),
+            num(input.at(5)),
+        ),
+        15 => held_read(num(input.at(0)) as u32),
+        16 => Ok(held_drop(num(input.at(0)) as u32)),
         _ => Err(format!("no operation {own} in mask")),
     }
 }

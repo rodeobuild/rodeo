@@ -992,6 +992,84 @@ export function brushDabTs(mask: Mask, cx: number, cy: number, radius: number, v
   }
 }
 
+/** Drops a stroke's held mask when the stroke is collected without end() (BrushStroke's owner is the stroke itself). */
+const strokeRegistry = new FinalizationRegistry<number>((key) => {
+  wasm.call(816, [key]);
+});
+
+/**
+ * A brush stroke's mask, held in the module between its dabs (mask.rs, ops 813 to 816): each dab then sends its centre,
+ * radius and value, not the whole mask, and mask() reads the held copy back (a copy) for the picture's selection. When
+ * no module is in use, or it stops answering mid-stroke, the stroke runs on a TypeScript copy instead: the starting mask
+ * and every dab so far are replayed there (brushDabTs), so the answer is the same. end() drops the held mask; so does
+ * collecting the stroke without it.
+ */
+export class BrushStroke {
+  private static keys = 0;
+  private readonly key: number;
+  private readonly start: Mask;
+  private readonly dabs: [number, number, number, number, number][] = [];
+  private held: boolean;
+  private work: Mask | null = null;
+
+  constructor(mask: Mask) {
+    this.key = ++BrushStroke.keys;
+    this.start = { width: mask.width, height: mask.height, data: mask.data.slice() };
+    this.held = wasm.call(813, [this.key, mask.width, mask.height, mask.data]) !== NO_WASM;
+    if (this.held) strokeRegistry.register(this, this.key, this);
+    else this.work = { width: mask.width, height: mask.height, data: mask.data.slice() };
+  }
+
+  /** One dab, as brushDab takes it. */
+  dab(cx: number, cy: number, radius: number, value: number, hardness = 0.6): void {
+    if (!this.held) {
+      brushDabTs(this.work!, cx, cy, radius, value, hardness);
+      return;
+    }
+    this.dabs.push([cx, cy, radius, value, hardness]);
+    if (![cx, cy, radius, value].every(coordOk) || !Number.isFinite(hardness)) {
+      this.replay();
+      return;
+    }
+    if (wasm.call(814, [this.key, cx, cy, radius, value, hardness]) === NO_WASM) this.replay();
+  }
+
+  /** The stroke's mask so far: a copy the caller may keep. */
+  mask(): Mask {
+    if (this.held) {
+      const out = wasm.call(815, [this.key]);
+      if (out !== NO_WASM) return { width: this.start.width, height: this.start.height, data: (out as Uint8Array).slice() };
+      this.replay();
+    }
+    const w = this.work!;
+    return { width: w.width, height: w.height, data: w.data.slice() };
+  }
+
+  /** Ends the stroke: its held mask is dropped. */
+  end(): void {
+    if (this.held) {
+      this.held = false;
+      strokeRegistry.unregister(this);
+      wasm.call(816, [this.key]);
+    }
+    this.work = null;
+    this.dabs.length = 0;
+  }
+
+  /** Moves the stroke to a TypeScript copy: its starting mask with every dab so far, brushDabTs' arithmetic. */
+  private replay(): void {
+    if (this.held) {
+      this.held = false;
+      strokeRegistry.unregister(this);
+      wasm.call(816, [this.key]);
+    }
+    const w: Mask = { width: this.start.width, height: this.start.height, data: this.start.data.slice() };
+    for (const [cx, cy, r, v, h] of this.dabs) brushDabTs(w, cx, cy, r, v, h);
+    this.dabs.length = 0;
+    this.work = w;
+  }
+}
+
 /**
  * Paints `rgb` over `dst` where `coverage` (null: everywhere) says, at `opacity` (0–1) in `mode`.
  * With `preserve`, pixels that are clear in `src` stay clear. In place on `dst`.

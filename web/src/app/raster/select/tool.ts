@@ -15,7 +15,7 @@ import { imageBox, layerImages, readRaster, targetImage, toPixel, toWorld } from
 import { pixelSelection, setPixelSelection, type PixelSelection } from "@rodeo.build/raster/selection";
 import { newMask, newRaster, cloneMask, type Mask, type Raster } from "@rodeo.build/raster/types";
 import { antsRedraw } from "./ants.ts";
-import { brushDab, combine, ellipseMask, feather, gradientOf, polygonMask, quickDab, rectMask, sampleOnGrid, strongestEdge, wholeRect, objectMask, type SelOp, type Xy } from "@rodeo.build/raster/select/ops";
+import { BrushStroke, combine, ellipseMask, feather, gradientOf, polygonMask, quickDab, rectMask, sampleOnGrid, strongestEdge, wholeRect, objectMask, type SelOp, type Xy } from "@rodeo.build/raster/select/ops";
 import { clearPixels, selectSubject } from "./menu.ts";
 
 /** The modes of the tool, in the order the mode bar shows them. */
@@ -178,8 +178,10 @@ export class PixelSelectTool extends BaseTool {
   private live = { shift: false, alt: false };
   /** the selection before the gesture, which Escape puts back */
   private before: PixelSelection | null = null;
-  /** the selection's mask while quick or brush strokes build it */
+  /** the selection's mask while quick strokes build it */
   private work: Mask | null = null;
+  /** the selection brush's mask while it builds (held in the module between dabs: BrushStroke) */
+  private stroke: BrushStroke | null = null;
   private trail: Pt[] = [];
   private done = 0;
   /** Move: the selection as it was at the press and where the press was */
@@ -299,6 +301,7 @@ export class PixelSelectTool extends BaseTool {
         this.trail = [p.pos];
         this.done = 0;
         this.work = null;
+        this.endStroke();
         this.fromExisting = this.op !== "new";
         this.subtractDab = p.alt && !p.shift;
         this.flush();
@@ -494,6 +497,7 @@ export class PixelSelectTool extends BaseTool {
     this.srcId = t.id;
     this.loading = null;
     this.work = null;
+    this.endStroke();
     this.grad = null;
     const obj = store.session?.doc.object(t.id);
     if (!obj) return;
@@ -647,21 +651,41 @@ export class PixelSelectTool extends BaseTool {
     const r = this.src;
     const t = this.target;
     if (!r || !t || this.gesture !== "brush") return;
-    if (!this.work) {
-      const ex = this.fromExisting ? this.existingOn(t.box, r.width, r.height) : null;
-      this.work = ex ? cloneMask(ex) : newMask(r.width, r.height);
-    }
     const size = Number(valuesOf(this.mode).size ?? 30);
     const radius = size / 2;
     let did = false;
+    if (this.mode === "quick") {
+      if (!this.work) {
+        const ex = this.fromExisting ? this.existingOn(t.box, r.width, r.height) : null;
+        this.work = ex ? cloneMask(ex) : newMask(r.width, r.height);
+      }
+      while (this.done < this.trail.length) {
+        const q = toPixel(t.box, r.width, r.height, this.trail[this.done]);
+        this.done++;
+        quickDab(r, this.work, q.x, q.y, radius, !this.subtractDab);
+        did = true;
+      }
+      if (did) setPixelSelection({ box: t.box, mask: cloneMask(this.work) });
+      return;
+    }
+    // the brush's mask stays in the module between its dabs: each sends its centre and radius, and the mask is read back here
+    if (!this.stroke) {
+      const ex = this.fromExisting ? this.existingOn(t.box, r.width, r.height) : null;
+      this.stroke = new BrushStroke(ex ? cloneMask(ex) : newMask(r.width, r.height));
+    }
     while (this.done < this.trail.length) {
       const q = toPixel(t.box, r.width, r.height, this.trail[this.done]);
       this.done++;
-      if (this.mode === "quick") quickDab(r, this.work, q.x, q.y, radius, !this.subtractDab);
-      else brushDab(this.work, q.x, q.y, radius, this.subtractDab ? 0 : 255, 0.6);
+      this.stroke.dab(q.x, q.y, radius, this.subtractDab ? 0 : 255, 0.6);
       did = true;
     }
-    if (did) setPixelSelection({ box: t.box, mask: cloneMask(this.work) });
+    if (did) setPixelSelection({ box: t.box, mask: this.stroke.mask() });
+  }
+
+  /** Drops the brush stroke's held mask (when the stroke ends, or the source changes). */
+  private endStroke(): void {
+    this.stroke?.end();
+    this.stroke = null;
   }
 
   /** Move a selection's outline: the box moves by whole pixels of its own grid. */
@@ -747,6 +771,7 @@ export class PixelSelectTool extends BaseTool {
     this.trail = [];
     this.done = 0;
     this.work = null;
+    this.endStroke();
     this.moveFrom = null;
     this.before = null;
   }
