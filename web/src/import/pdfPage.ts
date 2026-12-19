@@ -9,6 +9,7 @@ import { opacityPercent, type PdfColor, type PdfPage, type PdfPicture } from "@r
 import { pendingGradient, type PendingGradient } from "@rodeo.build/pdf/pdfGradient";
 import { clipShape, isConvexRing } from "@rodeo.build/pdf/pageClip";
 import { placeTidy, placeTidyTs, type PageMap, type PathJob } from "@rodeo.build/pdf/pageWorld";
+import { composeCut, maskRgba } from "@rodeo.build/pdf/pictureCompose";
 import { decodePicture, drawPicture } from "@rodeo.build/vwx/pictureRaster";
 import { pictureShow } from "@rodeo.build/vwx/pictureFit";
 import { encodePng } from "@rodeo.build/codecs";
@@ -141,8 +142,7 @@ async function pictureOf(p: PdfPicture): Promise<{ bytes: Uint8Array; mime: "ima
       const { width: aw, height: ah, bytes: alpha } = p.alpha;
       // the transparency as the alpha channel of a mask the size of the mask
       const mask = new OffscreenCanvas(aw, ah);
-      const maskPixels = new Uint8ClampedArray(aw * ah * 4);
-      for (let i = 0; i < alpha.length; i++) maskPixels[i * 4 + 3] = alpha[i];
+      const maskPixels = maskRgba(alpha, aw, ah);
       context(mask).putImageData(new ImageData(maskPixels, aw, ah), 0, 0);
       // destination-in keeps the picture where the mask is opaque, scaling the mask to the whole picture
       ctx.globalCompositeOperation = "destination-in";
@@ -174,36 +174,8 @@ function pictureWithoutCanvas(p: PdfPicture): { bytes: Uint8Array; mime: "image/
   const y0 = p.cut ? Math.min(height - 1, Math.max(0, Math.round(p.cut.y * sy))) : 0;
   const cw = p.cut ? Math.max(1, Math.min(width - x0, Math.round(p.cut.width * sx))) : width;
   const ch = p.cut ? Math.max(1, Math.min(height - y0, Math.round(p.cut.height * sy))) : height;
-  const mask = p.alpha;
-  const out = new Uint8Array(cw * ch * 4);
-  for (let y = 0; y < ch; y++) {
-    for (let x = 0; x < cw; x++) {
-      const i = ((y0 + y) * width + x0 + x) * 4;
-      const o = (y * cw + x) * 4;
-      out[o] = rgba[i];
-      out[o + 1] = rgba[i + 1];
-      out[o + 2] = rgba[i + 2];
-      const own = rgba[i + 3];
-      out[o + 3] = mask ? Math.round((own * sampleMask(mask, x0 + x, y0 + y, width, height)) / 255) : own;
-    }
-  }
+  const out = composeCut(rgba, width, height, x0, y0, cw, ch, p.alpha);
   return { bytes: encodePng(cw, ch, 4, out), mime: "image/png", width: cw, height: ch };
-}
-
-/** The mask's value (0 to 255) at picture pixel (x, y) of a width by height picture, the mask stretched over the whole picture. */
-function sampleMask(mask: { width: number; height: number; bytes: Uint8Array }, x: number, y: number, width: number, height: number): number {
-  const { width: mw, height: mh, bytes } = mask;
-  const fx = Math.min(mw - 1, Math.max(0, ((x + 0.5) * mw) / width - 0.5));
-  const fy = Math.min(mh - 1, Math.max(0, ((y + 0.5) * mh) / height - 0.5));
-  const ax = Math.floor(fx);
-  const ay = Math.floor(fy);
-  const bx = Math.min(mw - 1, ax + 1);
-  const by = Math.min(mh - 1, ay + 1);
-  const tx = fx - ax;
-  const ty = fy - ay;
-  const top = bytes[ay * mw + ax] * (1 - tx) + bytes[ay * mw + bx] * tx;
-  const bottom = bytes[by * mw + ax] * (1 - tx) + bytes[by * mw + bx] * tx;
-  return top * (1 - ty) + bottom * ty;
 }
 
 function context(c: OffscreenCanvas): OffscreenCanvasRenderingContext2D {
