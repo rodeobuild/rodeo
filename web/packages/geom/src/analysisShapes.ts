@@ -3,9 +3,11 @@
 // the circle through neighbouring points, or fitted to how the neighbouring faces turn. Kept apart from the
 // tool so it runs without the page.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { joined, type Curve, type Point } from "./extractShapes.ts";
 import { boxesMeet, crossingOf, nearestOnTriangle, trianglesOf, type Tri } from "./powerPackShapes.ts";
 import { stitched } from "./solidOps.ts";
+import { wasm } from "./wasm.ts";
 
 export type Thing =
   | { readonly kind: "point"; readonly point: Point }
@@ -115,7 +117,7 @@ const boxGap = (a: readonly number[], b: readonly number[]): number =>
   Math.hypot(Math.max(0, a[0] - b[3], b[0] - a[3]), Math.max(0, a[1] - b[4], b[1] - a[4]), Math.max(0, a[2] - b[5], b[2] - a[5]));
 
 /** Where two things come nearest each other. */
-export function closest(first: Thing, second: Thing): Closest {
+export function closestTs(first: Thing, second: Thing): Closest {
   const [a, b] = [partsOf(first), partsOf(second)];
   let best: Closest = { distance: Infinity, a: [0, 0, 0], b: [0, 0, 0] };
   const offer = (p: Point, q: Point): void => {
@@ -160,7 +162,7 @@ function sizeOf(thing: Thing): number {
 }
 
 /** Where two meshes cross, as curves; none when they don't. */
-export function meshCrossing(a: ArrayLike<number>, b: ArrayLike<number>): Curve[] {
+export function meshCrossingTs(a: ArrayLike<number>, b: ArrayLike<number>): Curve[] {
   const [ta, tb] = [trianglesOf(a), trianglesOf(b)];
   const size = Math.max(sizeOf({ kind: "mesh", tris: a }), sizeOf({ kind: "mesh", tris: b }));
   const tol = size * 1e-7;
@@ -183,7 +185,7 @@ function onceEach(points: readonly Point[], tol: number): Point[] {
 }
 
 /** Where two curves meet. */
-export function curvesMeet(a: Thing, b: Thing): Point[] {
+export function curvesMeetTs(a: Thing, b: Thing): Point[] {
   const tol = Math.max(sizeOf(a), sizeOf(b)) * 1e-7;
   const out: Point[] = [];
   const others = partsOf(b).segments;
@@ -197,7 +199,7 @@ export function curvesMeet(a: Thing, b: Thing): Point[] {
 }
 
 /** Where a curve passes through a mesh's faces. */
-export function curveCrossings(curve: Thing, tris: ArrayLike<number>): Point[] {
+export function curveCrossingsTs(curve: Thing, tris: ArrayLike<number>): Point[] {
   const { segments } = partsOf(curve);
   const out: Point[] = [];
   const list = trianglesOf(tris);
@@ -234,7 +236,7 @@ export interface CurveBend {
 }
 
 /** How a polyline bends near a point on it. */
-export function curveBend(points: readonly Point[], closed: boolean, at: Point): CurveBend {
+export function curveBendTs(points: readonly Point[], closed: boolean, at: Point): CurveBend {
   const n = points.length;
   let best = 0;
   let bestD = Infinity;
@@ -305,7 +307,7 @@ export interface SurfaceBend {
 }
 
 /** How a surface bends at a point on it: the two ways it bends most and least, from how the faces round it turn. */
-export function surfaceBend(data: SurfaceData, point: Point, clickNormal: Point): SurfaceBend {
+export function surfaceBendTs(data: SurfaceData, point: Point, clickNormal: Point): SurfaceBend {
   const { points, triangles, normals, atPoint, size } = data;
   let start = 0;
   let bestD = Infinity;
@@ -400,4 +402,95 @@ export function circlePoints(centre: Point, radius: number, axis: Point, n = 72)
     const t = (2 * Math.PI * i) / n;
     return add(centre, add(scale(u, radius * Math.cos(t)), scale(v, radius * Math.sin(t))));
   });
+}
+
+// The routed exports: the module runs each (analysisShapes in ../rust/src/analysis.rs, ops 701 to 706) once it is
+// handed geom.wasm; the *Ts bodies above run otherwise, and for a non-finite input. The same values to the bit.
+
+/** A thing as the module takes it: its kind (0 point, 1 curve, 2 mesh), its flat numbers, whether a curve closes. */
+function thingArgs(t: Thing): [number, Float64Array, number] {
+  if (t.kind === "point") return [0, Float64Array.from(t.point), 0];
+  if (t.kind === "curve") return [1, Float64Array.from(t.points.flat()), t.closed ? 1 : 0];
+  return [2, Float64Array.from(t.tris), 0];
+}
+
+const pointsOf = (f: readonly number[], from: number, count: number): Point[] => {
+  const out: Point[] = [];
+  for (let i = 0; i < count; i++) out.push([f[from + 3 * i]!, f[from + 3 * i + 1]!, f[from + 3 * i + 2]!]);
+  return out;
+};
+
+/** Where two things come nearest each other. */
+export function closest(first: Thing, second: Thing): Closest {
+  const [ka, fa, ca] = thingArgs(first);
+  const [kb, fb, cb] = thingArgs(second);
+  const out = wasm.call(701, [ka, fa, ca, kb, fb, cb]);
+  if (out === NO_WASM) return closestTs(first, second);
+  const f = out as number[];
+  return { distance: f[0]!, a: [f[1]!, f[2]!, f[3]!], b: [f[4]!, f[5]!, f[6]!] };
+}
+
+/** Where two meshes cross, as curves; none when they don't. */
+export function meshCrossing(a: ArrayLike<number>, b: ArrayLike<number>): Curve[] {
+  const out = wasm.call(702, [Float64Array.from(a), Float64Array.from(b)]);
+  if (out === NO_WASM) return meshCrossingTs(a, b);
+  return (out as number[][]).map((f) => ({ points: pointsOf(f, 1, (f.length - 1) / 3), closed: f[0] === 1 }));
+}
+
+/** Where two curves meet. */
+export function curvesMeet(a: Thing, b: Thing): Point[] {
+  const [ka, fa, ca] = thingArgs(a);
+  const [kb, fb, cb] = thingArgs(b);
+  const out = wasm.call(703, [ka, fa, ca, kb, fb, cb]);
+  if (out === NO_WASM) return curvesMeetTs(a, b);
+  const f = out as number[];
+  return pointsOf(f, 0, f.length / 3);
+}
+
+/** Where a curve passes through a mesh's faces. */
+export function curveCrossings(curve: Thing, tris: ArrayLike<number>): Point[] {
+  const [k, f, c] = thingArgs(curve);
+  const out = wasm.call(704, [k, f, c, Float64Array.from(tris)]);
+  if (out === NO_WASM) return curveCrossingsTs(curve, tris);
+  const v = out as number[];
+  return pointsOf(v, 0, v.length / 3);
+}
+
+/** How a polyline bends near a point on it. */
+export function curveBend(points: readonly Point[], closed: boolean, at: Point): CurveBend {
+  const out = wasm.call(705, [Float64Array.from(points.flat()), closed ? 1 : 0, Float64Array.from(at)]);
+  if (out === NO_WASM) return curveBendTs(points, closed, at);
+  const f = out as number[];
+  const circle = f[6] === 1;
+  return {
+    point: [f[0]!, f[1]!, f[2]!],
+    tangent: [f[3]!, f[4]!, f[5]!],
+    radius: circle ? f[7]! : null,
+    centre: circle ? [f[8]!, f[9]!, f[10]!] : null,
+    axis: circle ? [f[11]!, f[12]!, f[13]!] : null,
+  };
+}
+
+/** How a surface bends at a point on it, from its surfaceData (the module works the same numbers). */
+export function surfaceBend(data: SurfaceData, point: Point, clickNormal: Point): SurfaceBend {
+  const out = wasm.call(706, [
+    Float64Array.from(data.points.flat()),
+    Float64Array.from(data.triangles.flat()),
+    Float64Array.from(data.normals.flat()),
+    data.size,
+    Float64Array.from(point),
+    Float64Array.from(clickNormal),
+  ]);
+  if (out === NO_WASM) return surfaceBendTs(data, point, clickNormal);
+  const f = out as number[];
+  const bend = (at: number): PrincipalBend => {
+    const circle = f[at + 4] === 1;
+    return {
+      curvature: f[at]!,
+      along: [f[at + 1]!, f[at + 2]!, f[at + 3]!],
+      radius: circle ? f[at + 5]! : null,
+      centre: circle ? [f[at + 6]!, f[at + 7]!, f[at + 8]!] : null,
+    };
+  };
+  return { point, normal: [f[3]!, f[4]!, f[5]!], bends: [bend(6), bend(15)] };
 }
