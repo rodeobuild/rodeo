@@ -22,7 +22,7 @@ import { toast } from "../../../app/toast.ts";
 import type { Part } from "../../../app/tools/detailing.ts";
 import { rotationAbout } from "../../../app/tools/rotate.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
-import { facing, highestAt, LECTERNS, lecternNamed, lecternSize, planOutlines, viewFaces, type LecternKind, type LecternRole, type PreviewView } from "./lecternShapes.ts";
+import { facing, highestAt, LECTERNS, lecternNamed, lecternSize, planOutlines, viewFaces, type LecternKind, type LecternRole, type PreviewView } from "@rodeo.build/stage/lecternShapes";
 
 /** A stage this far above the layer at most is stood on (a truss overhead isn't), mm */
 const STAND_LIMIT = 3000;
