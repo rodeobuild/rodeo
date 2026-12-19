@@ -9,7 +9,7 @@ use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use crate::grid::Grid;
 
 type Span = [f64; 2];
@@ -1028,6 +1028,337 @@ pub fn hint_of(cls: &str, fill: bool) -> &'static str {
 
 /// plan.ts's helpers by operation (the module's own numbers, 1 to 10; 11 is findFamilies; 12 is mergeCollinear; 13 is
 /// hintOf).
+// ---- bands (sweepBands and fitRun: operations 17 and 18) ----
+
+const CAVITY: f64 = 150.0;
+
+/// A line as sweepBands reads it: its extent along its family and across at each end.
+pub struct Sw {
+    x0: f64,
+    x1: f64,
+    y0: f64,
+    y1: f64,
+}
+
+/// A piece of band (plan.ts's Piece). Its lines are kept in the order they joined, each once.
+pub struct SwPiece {
+    pub f: usize,
+    pub x0: f64,
+    pub x1: f64,
+    pub lo0: f64,
+    pub hi0: f64,
+    pub lo1: f64,
+    pub hi1: f64,
+    pub lines: Vec<usize>,
+}
+
+/// A run of pieces along one line (plan.ts's Run, without the pieces).
+pub struct SwRun {
+    pub x0: f64,
+    pub x1: f64,
+    pub al: f64,
+    pub be: f64,
+    pub t: f64,
+}
+
+fn sw_mid_y(l: &Sw) -> f64 {
+    (l.y0 + l.y1) / 2.0
+}
+
+/// plan.ts's yAt: the line's across at x (its middle when it is too short to slope).
+fn sw_y_at(l: &Sw, x: f64) -> f64 {
+    if l.x1 - l.x0 > 1e-9 {
+        l.y0 + ((l.y1 - l.y0) * (x - l.x0)) / (l.x1 - l.x0)
+    } else {
+        (l.y0 + l.y1) / 2.0
+    }
+}
+
+fn sw_list(v: &Value) -> Result<Vec<Sw>, String> {
+    let items = v.as_arr().ok_or("a line list is expected")?;
+    items
+        .iter()
+        .map(|o| {
+            let n = |k: &str| -> Result<f64, String> {
+                let x = o.get(k).as_f64().ok_or_else(|| to_typescript("a line has no number"))?;
+                if !x.is_finite() {
+                    return Err(to_typescript("a line is not finite"));
+                }
+                Ok(x)
+            };
+            Ok(Sw { x0: n("x0")?, x1: n("x1")?, y0: n("y0")?, y1: n("y1")? })
+        })
+        .collect()
+}
+
+/// A band list as fitRun reads it: the extents and the across at each end (lines are not needed).
+fn band_list(v: &Value) -> Result<Vec<SwPiece>, String> {
+    let items = v.as_arr().ok_or("a piece list is expected")?;
+    items
+        .iter()
+        .map(|o| {
+            let n = |k: &str| -> Result<f64, String> {
+                let x = o.get(k).as_f64().ok_or_else(|| to_typescript("a piece has no number"))?;
+                if !x.is_finite() {
+                    return Err(to_typescript("a piece is not finite"));
+                }
+                Ok(x)
+            };
+            Ok(SwPiece { f: 0, x0: n("x0")?, x1: n("x1")?, lo0: n("lo0")?, hi0: n("hi0")?, lo1: n("lo1")?, hi1: n("hi1")?, lines: Vec::new() })
+        })
+        .collect()
+}
+
+/// A non-negative whole number (an index).
+fn index(v: &Value) -> Result<usize, String> {
+    match v.as_f64() {
+        Some(x) if x.is_finite() && x >= 0.0 && x.fract() == 0.0 => Ok(x as usize),
+        _ => Err(to_typescript("an index is expected")),
+    }
+}
+
+/// A list of indices (given as numbers, or as an empty list).
+fn index_list(v: &Value) -> Result<Vec<usize>, String> {
+    let nums: Vec<f64> = match v {
+        Value::Arr(items) => items.iter().map(|x| x.as_f64().ok_or_else(|| to_typescript("an index is expected"))).collect::<Result<_, _>>()?,
+        other => other.nums().ok_or_else(|| to_typescript("a list of indices is expected"))?,
+    };
+    nums.iter()
+        .map(|&x| if x.is_finite() && x >= 0.0 && x.fract() == 0.0 { Ok(x as usize) } else { Err(to_typescript("an index is expected")) })
+        .collect()
+}
+
+/// The bounds of each fill's polygon (plan.ts's fillBoxes): x0, y0, x1, y1.
+fn fill_boxes(polys: &[Vec<Pt>]) -> Vec<[f64; 4]> {
+    polys
+        .iter()
+        .map(|p| {
+            let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+            for q in p {
+                x0 = x0.min(q.0);
+                y0 = y0.min(q.1);
+                x1 = x1.max(q.0);
+                y1 = y1.max(q.1);
+            }
+            [x0, y0, x1, y1]
+        })
+        .collect()
+}
+
+/// readPlan's solid(f, x, y): the point at x along family f and y across lies in a solid fill.
+fn solid_at(fams: &[Family], polys: &[Vec<Pt>], boxes: &[[f64; 4]], f: usize, x: f64, y: f64) -> bool {
+    if polys.is_empty() {
+        return false;
+    }
+    let (u, n) = (fams[f].u, fams[f].n);
+    let p = (u.0 * x + n.0 * y, u.1 * x + n.1 * y);
+    (0..polys.len()).any(|k| {
+        let b = boxes[k];
+        p.0 >= b[0] && p.0 <= b[2] && p.1 >= b[1] && p.1 <= b[3] && inside(p, &polys[k])
+    })
+}
+
+/// sweepBands: sweeps family f's lines (idx) along its direction and groups them into bands (plan.ts's sweepBands,
+/// the same steps, the same order of pieces and of lines in each).
+pub fn sweep_bands(lines: &[Sw], f: usize, idx: &[usize], min_t: f64, max_t: f64, fams: &[Family], polys: &[Vec<Pt>]) -> Vec<SwPiece> {
+    let boxes = fill_boxes(polys);
+    let solid = |x: f64, y: f64| solid_at(fams, polys, &boxes, f, x, y);
+    // (x, line, is an add)
+    let mut events: Vec<(f64, usize, bool)> = Vec::new();
+    for &k in idx {
+        events.push((lines[k].x0, k, true));
+        events.push((lines[k].x1, k, false));
+    }
+    events.sort_by(|p, q| by_diff(p.0 - q.0));
+    let mut act: Vec<usize> = Vec::new();
+    let mut out: Vec<SwPiece> = Vec::new();
+    let mut sets: Vec<HashSet<usize>> = Vec::new();
+    let mut open: Vec<usize> = Vec::new();
+    let mut tracks: Vec<(f64, Vec<usize>)> = Vec::new();
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    let mut e = 0;
+    while e < events.len() {
+        let x = events[e].0;
+        while e < events.len() && events[e].0 == x {
+            let (_, k, adding) = events[e];
+            let y = sw_mid_y(&lines[k]);
+            if adding {
+                let (mut lo, mut hi) = (0usize, act.len());
+                while lo < hi {
+                    let m = (lo + hi) >> 1;
+                    if sw_mid_y(&lines[act[m]]) < y {
+                        lo = m + 1;
+                    } else {
+                        hi = m;
+                    }
+                }
+                act.insert(lo, k);
+            } else if let Some(at) = act.iter().position(|&a| a == k) {
+                act.remove(at);
+            }
+            e += 1;
+        }
+        if e >= events.len() {
+            break;
+        }
+        let xn = events[e].0;
+        if act.len() < 2 {
+            open.clear();
+            continue;
+        }
+        if xn - x < 0.5 {
+            continue;
+        }
+        let xm = (x + xn) / 2.0;
+        let mut ys: Vec<(usize, f64)> = act.iter().map(|&k| (k, sw_y_at(&lines[k], xm))).collect();
+        // nearly in order already: an insertion sort, as plan.ts
+        for i in 1..ys.len() {
+            let v = ys[i];
+            let mut j = i;
+            while j > 0 && ys[j - 1].1 > v.1 {
+                ys[j] = ys[j - 1];
+                j -= 1;
+            }
+            ys[j] = v;
+        }
+        tracks.clear();
+        for &(k, y) in &ys {
+            let joined = match tracks.last_mut() {
+                Some(last) if y - last.0 <= SAME => {
+                    last.1.push(k);
+                    true
+                }
+                _ => false,
+            };
+            if !joined {
+                tracks.push((y, vec![k]));
+            }
+        }
+        let nt = tracks.len();
+        let mut bands: Vec<(f64, f64, Vec<usize>)> = Vec::new();
+        stack.clear();
+        let mut s = 0usize;
+        for m in 1..=nt {
+            if m < nt && tracks[m].0 - tracks[m - 1].0 <= max_t {
+                continue;
+            }
+            stack.push((s, m - 1));
+            s = m;
+            while let Some((i, j)) = stack.pop() {
+                if j <= i {
+                    continue;
+                }
+                let total = tracks[j].0 - tracks[i].0;
+                if total < min_t {
+                    continue;
+                }
+                let mut g = -1.0f64;
+                for q in i..j {
+                    g = g.max(tracks[q + 1].0 - tracks[q].0);
+                }
+                // the widest gap, the one nearest the middle among equals, so even runs split evenly
+                let mut k = i;
+                let mut best = f64::INFINITY;
+                let mid = (i as f64 + j as f64 - 1.0) / 2.0;
+                for q in i..j {
+                    let d = tracks[q + 1].0 - tracks[q].0;
+                    if d >= g - 1.0 && (q as f64 - mid).abs() < best {
+                        best = (q as f64 - mid).abs();
+                        k = q;
+                    }
+                }
+                let viable = |a: usize, b: usize| b > a && tracks[b].0 - tracks[a].0 >= min_t;
+                let room = j - i >= 2 && g > CAVITY && g >= 2.0 * (total - g) && (viable(i, k) || viable(k + 1, j)) && !solid(xm, (tracks[k].0 + tracks[k + 1].0) / 2.0);
+                if total > max_t || room {
+                    stack.push((i, k));
+                    stack.push((k + 1, j));
+                    continue;
+                }
+                let mut ks = Vec::new();
+                for q in i..=j {
+                    ks.extend(tracks[q].1.iter().copied());
+                }
+                bands.push((tracks[i].0, tracks[j].0, ks));
+            }
+        }
+        let mut next: Vec<usize> = Vec::new();
+        for (lo, hi, ks) in bands {
+            let found = open.iter().copied().find(|&pi| (out[pi].lo1 - lo).abs() <= SAME && (out[pi].hi1 - hi).abs() <= SAME);
+            match found {
+                Some(pi) => {
+                    out[pi].x1 = xn;
+                    out[pi].lo1 = lo;
+                    out[pi].hi1 = hi;
+                    for k in ks {
+                        if sets[pi].insert(k) {
+                            out[pi].lines.push(k);
+                        }
+                    }
+                    next.push(pi);
+                }
+                None => {
+                    let mut set = HashSet::new();
+                    let mut order = Vec::new();
+                    for k in ks {
+                        if set.insert(k) {
+                            order.push(k);
+                        }
+                    }
+                    out.push(SwPiece { f, x0: x, x1: xn, lo0: lo, hi0: hi, lo1: lo, hi1: hi, lines: order });
+                    sets.push(set);
+                    next.push(out.len() - 1);
+                }
+            }
+        }
+        open = next;
+    }
+    out.retain(|p| p.x1 - p.x0 >= 15.0);
+    out
+}
+
+/// fitRun: the centre line of a run of pieces (across = al + be·along) and their mean thickness.
+pub fn fit_run(pieces: &[SwPiece], parallel: f64) -> SwRun {
+    let (mut sw, mut sx, mut sc, mut st) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    for p in pieces {
+        let w = (p.x1 - p.x0).max(1.0);
+        sw += 2.0 * w;
+        sx += w * (p.x0 + p.x1);
+        sc += w * ((p.lo0 + p.hi0) / 2.0 + (p.lo1 + p.hi1) / 2.0);
+        st += w * (p.hi0 - p.lo0 + (p.hi1 - p.lo1));
+    }
+    let mx = sx / sw;
+    let mc = sc / sw;
+    let (mut sxx, mut sxc) = (0.0f64, 0.0f64);
+    for p in pieces {
+        let w = (p.x1 - p.x0).max(1.0);
+        for (x, c) in [(p.x0, (p.lo0 + p.hi0) / 2.0), (p.x1, (p.lo1 + p.hi1) / 2.0)] {
+            sxx += w * ((x - mx) * (x - mx));
+            sxc += w * (x - mx) * (c - mc);
+        }
+    }
+    let be = if sxx > 1e-6 { (sxc / sxx).min(parallel).max(-parallel) } else { 0.0 };
+    let mut x0 = f64::INFINITY;
+    let mut x1 = f64::NEG_INFINITY;
+    for p in pieces {
+        x0 = x0.min(p.x0);
+        x1 = x1.max(p.x1);
+    }
+    SwRun { x0, x1, al: mc - be * mx, be, t: st / sw }
+}
+
+fn sw_piece_value(p: &SwPiece) -> Value {
+    Obj::new()
+        .set("f", p.f as f64)
+        .set("x0", p.x0)
+        .set("x1", p.x1)
+        .set("lo0", p.lo0)
+        .set("hi0", p.hi0)
+        .set("lo1", p.lo1)
+        .set("hi1", p.hi1)
+        .set("lines", Value::Nums(p.lines.iter().map(|&k| k as f64).collect()))
+        .into()
+}
+
 pub fn call(op: u32, input: &Value) -> Result<Value, String> {
     if op == 11 {
         let mut lines = line_list(input.at(0))?;
@@ -1104,6 +1435,29 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         let cls = input.at(0).as_str().ok_or_else(|| to_typescript("a class name is a string"))?;
         let fill = input.at(1).as_bool().ok_or("a fill flag is expected")?;
         return Ok(Value::Str(hint_of(cls, fill).to_string()));
+    }
+    if op == 17 {
+        let lines = sw_list(input.at(0))?;
+        let f = index(input.at(1))?;
+        let idx = index_list(input.at(2))?;
+        let min_t = num(input.at(3))?;
+        let max_t = num(input.at(4))?;
+        let fams = family_list(input.at(5))?;
+        let polys: Vec<Vec<Pt>> = input.at(6).as_arr().ok_or("a fill list is expected")?.iter().map(points).collect::<Result<_, _>>()?;
+        if f >= fams.len() || idx.iter().any(|&k| k >= lines.len()) {
+            return Err(to_typescript("a line or family is out of range"));
+        }
+        let pieces = sweep_bands(&lines, f, &idx, min_t, max_t, &fams, &polys);
+        return Ok(Value::Arr(pieces.iter().map(sw_piece_value).collect()));
+    }
+    if op == 18 {
+        let pieces = band_list(input.at(0))?;
+        let parallel = num(input.at(2))?;
+        if pieces.is_empty() {
+            return Err(to_typescript("a run has no pieces"));
+        }
+        let r = fit_run(&pieces, parallel);
+        return Ok(Obj::new().set("x0", r.x0).set("x1", r.x1).set("al", r.al).set("be", r.be).set("t", r.t).into());
     }
     if op == 12 {
         let raw = piece_list(input.at(0))?;

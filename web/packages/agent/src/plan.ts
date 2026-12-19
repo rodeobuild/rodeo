@@ -728,7 +728,7 @@ export function findLaddersTs(lines: Line[], fams: readonly Family[]): { treads:
 // ---- bands ----------------------------------------------------------------------------
 
 /** A stretch along a family's direction where the same lines lie side by side, as a wall would. */
-interface Piece {
+export interface Piece {
   f: number;
   x0: number;
   x1: number;
@@ -746,7 +746,7 @@ interface Piece {
  * than a wall is thick, split at the widest gap while too thick, or where one gap is so much wider
  * than the rest that it is the room between two walls (unless a wall's fill says it is solid).
  */
-function sweepBands(lines: readonly Line[], f: number, idx: readonly number[], minT: number, maxT: number, solid: (f: number, x: number, y: number) => boolean): Piece[] {
+export function sweepBandsTs(lines: readonly Line[], f: number, idx: readonly number[], minT: number, maxT: number, solid: (f: number, x: number, y: number) => boolean): Piece[] {
   const events: { x: number; k: number; add: boolean }[] = [];
   for (const k of idx) events.push({ x: lines[k].x0, k, add: true }, { x: lines[k].x1, k, add: false });
   events.sort((p, q) => p.x - q.x);
@@ -852,8 +852,44 @@ function sweepBands(lines: readonly Line[], f: number, idx: readonly number[], m
   return out.filter((p) => p.x1 - p.x0 >= 15);
 }
 
+/**
+ * readPlan's solid(f, x, y) as a closure: the point at x along family f and y across lies in one of the solid fills
+ * (polys). The module works the same test out from the polygons itself (operation 17).
+ */
+export function solidAt(fams: readonly Family[], polys: readonly (readonly Pt[])[]): (f: number, x: number, y: number) => boolean {
+  const fillBoxes = polys.map((pts) => ({ x0: Math.min(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), x1: Math.max(...pts.map((p) => p.x)), y1: Math.max(...pts.map((p) => p.y)) }));
+  return (f: number, x: number, y: number): boolean => {
+    if (!polys.length) return false;
+    const p = add(mul(fams[f].u, x), mul(fams[f].n, y));
+    for (let k = 0; k < polys.length; k++) {
+      const b = fillBoxes[k];
+      if (p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1 && inside(p, polys[k])) return true;
+    }
+    return false;
+  };
+}
+
+/**
+ * sweepBands, routed whole to agent.wasm (operation 17): the lines' extents, family f's index list, the thickness
+ * limits, the families and the solid fills. Its answer is the pieces sweepBandsTs returns, the same to the bit.
+ */
+export function sweepBands(lines: readonly Line[], f: number, idx: readonly number[], minT: number, maxT: number, fams: readonly Family[], polys: readonly (readonly Pt[])[]): Piece[] {
+  const out = wasm.call(17, [lines.map((l) => ({ x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1 })), f, [...idx], minT, maxT, fams.map((g) => ({ u: g.u, n: g.n })), polys.map((pts) => pts.map((p) => ({ x: p.x, y: p.y })))]);
+  if (out === NO_WASM) return sweepBandsTs(lines, f, idx, minT, maxT, solidAt(fams, polys));
+  return (out as { f: number; x0: number; x1: number; lo0: number; hi0: number; lo1: number; hi1: number; lines: number[] }[]).map((p) => ({
+    f: p.f,
+    x0: p.x0,
+    x1: p.x1,
+    lo0: p.lo0,
+    hi0: p.hi0,
+    lo1: p.lo1,
+    hi1: p.hi1,
+    lines: new Set(p.lines),
+  }));
+}
+
 /** Pieces of band along one line: their centre line (across = al + be·along) and mean thickness. */
-interface Run {
+export interface Run {
   f: number;
   pieces: Piece[];
   x0: number;
@@ -863,7 +899,7 @@ interface Run {
   t: number;
 }
 
-function fitRun(f: number, pieces: Piece[]): Run {
+export function fitRunTs(f: number, pieces: Piece[]): Run {
   let sw = 0;
   let sx = 0;
   let sc = 0;
@@ -897,6 +933,14 @@ function fitRun(f: number, pieces: Piece[]): Run {
     x1 = Math.max(x1, p.x1);
   }
   return { f, pieces, x0, x1, al: mc - be * mx, be, t: st / sw };
+}
+
+/** fitRun, routed to agent.wasm (operation 18); the pieces are kept as they are, the module answers the fit. */
+export function fitRun(f: number, pieces: Piece[]): Run {
+  const out = wasm.call(18, [pieces.map((p) => ({ x0: p.x0, x1: p.x1, lo0: p.lo0, hi0: p.hi0, lo1: p.lo1, hi1: p.hi1 })), f, PARALLEL]);
+  if (out === NO_WASM) return fitRunTs(f, pieces);
+  const r = out as { x0: number; x1: number; al: number; be: number; t: number };
+  return { f, pieces, x0: r.x0, x1: r.x1, al: r.al, be: r.be, t: r.t };
 }
 
 interface Wall {
@@ -1017,16 +1061,6 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
     .map(({ pts }) => pts);
   const fillGrid = new Grid(box.x0, box.y0, cell, solidFills.length);
   solidFills.forEach((pts, k) => pts.forEach((p, i) => fillGrid.segment(k, p, pts[(i + 1) % pts.length], 0)));
-  const fillBoxes = solidFills.map((pts) => ({ x0: Math.min(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), x1: Math.max(...pts.map((p) => p.x)), y1: Math.max(...pts.map((p) => p.y)) }));
-  const solid = (f: number, x: number, y: number): boolean => {
-    if (!solidFills.length) return false;
-    const p = add(mul(fams[f].u, x), mul(fams[f].n, y));
-    for (let k = 0; k < solidFills.length; k++) {
-      const b = fillBoxes[k];
-      if (p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1 && inside(p, solidFills[k])) return true;
-    }
-    return false;
-  };
 
   // ---- bands of parallel lines --------------------------------------------------------
   const pieces: Piece[] = [];
@@ -1035,7 +1069,7 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
     lines.forEach((l, k) => {
       if (l.fam === f && l.use === "" && l.hint !== "door" && l.hint !== "window") idx.push(k);
     });
-    pieces.push(...sweepBands(lines, f, idx, minT, maxT, solid));
+    pieces.push(...sweepBands(lines, f, idx, minT, maxT, fams, solidFills));
   });
   if (!pieces.length) return nothing(`No parallel lines ${minT}–${maxT} mm apart were found, so no walls could be read from ${plural(segs.length, "line", "lines")}.`);
 
