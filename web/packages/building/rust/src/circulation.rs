@@ -8,6 +8,7 @@
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
+use std::f64::consts::PI;
 
 /** a door leaf's thickness, mm (LEAF) */
 const LEAF: f64 = 25.0;
@@ -167,6 +168,248 @@ fn elevator(e: &Elevator) -> Option<(Vec<Vec<P>>, Vec<Vec<P>>)> {
     Some((outlines, lines))
 }
 
+// ---- the section cut (a slanted break line across a run) and the escalator
+
+/** the cut line's run along the flight for each unit across it: a 60 degree cut (CUT_SLANT) */
+fn cut_slant() -> f64 {
+    js::tan(PI / 6.0)
+}
+
+/** where plans cut stairs, ramps and escalators, mm above the floor (CUT_HEIGHT) */
+const CUT_HEIGHT: f64 = 1200.0;
+
+/** a step's depth, mm (STEP_DEPTH) */
+const STEP_DEPTH: f64 = 400.0;
+/** each end's landing (comb) plate before the first step, mm (LANDING_PLATE) */
+const LANDING_PLATE: f64 = 900.0;
+/** the truss's depth below the steps, for how far its pit reaches, mm (TRUSS_DEPTH) */
+const TRUSS_DEPTH: f64 = 1000.0;
+/** how far the pit reaches past the truss's sides and end, mm (PIT_MARGIN) */
+const PIT_MARGIN: f64 = 100.0;
+/** the clear height wanted over the steps, mm (HEADROOM) */
+const HEADROOM: f64 = 2300.0;
+/** a handrail's width, and how far it runs past the landing plate's inner edge, mm (HANDRAIL, HANDRAIL_PAST) */
+const HANDRAIL: f64 = 80.0;
+const HANDRAIL_PAST: f64 = 300.0;
+/** points round each end of a handrail (RAIL_END_STEPS) */
+const RAIL_END_STEPS: usize = 8;
+/** most steps one escalator draws (in both bodies): a longer one is refused as null, so a huge height cannot run for ever */
+const MAX_ESCALATOR_STEPS: f64 = 5000.0;
+
+/** a balustrade's width beside the steps, where its handrail's middle runs, and its own thickness, mm (BALUSTRADES) */
+#[derive(Clone, Copy)]
+struct Balustrade {
+    side: f64,
+    rail: f64,
+    thickness: f64,
+}
+
+/** A run's frame: where it starts, its direction and the normal to its left. */
+#[derive(Clone, Copy)]
+struct Frame {
+    start: P,
+    u: P,
+}
+
+/** frameAt: the point s along the frame and t across it, to the left. */
+fn frame_at(f: Frame, s: f64, t: f64) -> P {
+    at(f.start.x + f.u.x * s - f.u.y * t, f.start.y + f.u.y * s + f.u.x * t)
+}
+
+/** beyondCut: how far past the cut a point lies (positive beyond it), in f's frame cut at `cut`. */
+fn beyond_cut(f: Frame, cut: f64, p: P) -> f64 {
+    let dx = p.x - f.start.x;
+    let dy = p.y - f.start.y;
+    let s = dx * f.u.x + dy * f.u.y;
+    let t = -dx * f.u.y + dy * f.u.x;
+    s - cut - cut_slant() * t
+}
+
+/** clipOutline: the part of a closed outline where `side` is at most 0 (Sutherland-Hodgman); None when none is. */
+fn clip_outline(pts: &[P], side: &dyn Fn(P) -> f64) -> Option<Vec<P>> {
+    let mut out: Vec<P> = Vec::new();
+    for i in 0..pts.len() {
+        let p = pts[i];
+        let q = pts[(i + 1) % pts.len()];
+        let a = side(p);
+        let b = side(q);
+        if a <= 0.0 {
+            out.push(p);
+        }
+        if (a < 0.0 && b > 0.0) || (a > 0.0 && b < 0.0) {
+            let k = a / (a - b);
+            out.push(at(p.x + (q.x - p.x) * k, p.y + (q.y - p.y) * k));
+        }
+    }
+    if out.len() >= 3 {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+/** clipLine: the pieces of an open line where `side` is at most 0. */
+fn clip_line(pts: &[P], side: &dyn Fn(P) -> f64) -> Vec<Vec<P>> {
+    let mut pieces: Vec<Vec<P>> = Vec::new();
+    let mut cur: Vec<P> = Vec::new();
+    for i in 0..pts.len() {
+        let p = pts[i];
+        let a = side(p);
+        if i > 0 {
+            let q = pts[i - 1];
+            let b = side(q);
+            if (a < 0.0 && b > 0.0) || (a > 0.0 && b < 0.0) {
+                let k = b / (b - a);
+                let x = at(q.x + (p.x - q.x) * k, q.y + (p.y - q.y) * k);
+                cur.push(x);
+                if b <= 0.0 {
+                    pieces.push(std::mem::take(&mut cur));
+                } else {
+                    cur = vec![x];
+                }
+            }
+        }
+        if a <= 0.0 {
+            cur.push(p);
+        } else if !cur.is_empty() {
+            if cur.len() >= 2 {
+                pieces.push(std::mem::take(&mut cur));
+            }
+            cur.clear();
+        }
+    }
+    if cur.len() >= 2 {
+        pieces.push(cur);
+    }
+    pieces.into_iter().filter(|piece| piece.len() >= 2).collect()
+}
+
+/** clipDrawing for outlines and lines (an escalator's drawing has no circles, filled shapes or texts). */
+fn clip_drawing(outlines: &[Vec<P>], lines: &[Vec<P>], side: &dyn Fn(P) -> f64) -> (Vec<Vec<P>>, Vec<Vec<P>>) {
+    let outs: Vec<Vec<P>> = outlines.iter().filter_map(|o| clip_outline(o, side)).collect();
+    let lns: Vec<Vec<P>> = lines.iter().flat_map(|l| clip_line(l, side)).collect();
+    (outs, lns)
+}
+
+/** breakLine (stage's detail.rs break_line, copied): the line from a to b with a zigzag break `size` high at its middle. */
+fn break_line(a: P, b: P, size: f64) -> Option<Vec<P>> {
+    let len = js::hypot2(a.x - b.x, a.y - b.y);
+    if !(size > 0.0) || len < size {
+        return None;
+    }
+    let u = at((b.x - a.x) / len, (b.y - a.y) / len);
+    let n = at(-u.y, u.x);
+    let m = at((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+    // the zigzag is as wide as it is high, kept small on a short line
+    let h = js::min(size, len / 6.0);
+    let on = |s: f64, t: f64| at(m.x + u.x * s + n.x * t, m.y + u.y * s + n.y * t);
+    Some(vec![a, on(-h / 2.0, 0.0), on(-h / 6.0, h), on(h / 6.0, -h), on(h / 2.0, 0.0), b])
+}
+
+/** cutBreak: the break line along the cut across a run `width` wide, reaching a tenth of it past each side. */
+fn cut_break(f: Frame, cut: f64, width: f64) -> Option<Vec<P>> {
+    let t = 0.6 * width;
+    break_line(frame_at(f, cut - cut_slant() * t, -t), frame_at(f, cut + cut_slant() * t, t), width / 5.0)
+}
+
+/** handrail: a handrail's outline from x0 to x1 along y = yc, straight sides with half-round ends. */
+fn handrail(x0: f64, x1: f64, yc: f64) -> Vec<P> {
+    let r = HANDRAIL / 2.0;
+    let mut pts: Vec<P> = Vec::new();
+    for k in 0..=RAIL_END_STEPS {
+        let a = -PI / 2.0 + (PI * k as f64) / RAIL_END_STEPS as f64;
+        pts.push(at(x1 + r * js::cos(a), yc + r * js::sin(a)));
+    }
+    for k in 0..=RAIL_END_STEPS {
+        let a = PI / 2.0 + (PI * k as f64) / RAIL_END_STEPS as f64;
+        pts.push(at(x0 + r * js::cos(a), yc + r * js::sin(a)));
+    }
+    pts
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Balustrades {
+    Glass,
+    Solid,
+}
+
+/** An escalator's settings (escalator.height and the rest), in millimetres and degrees. */
+#[derive(Clone, Copy)]
+struct Escalator {
+    height: f64,
+    slope: f64,
+    step_width: f64,
+    lead_in: f64,
+    balustrade: Balustrades,
+    /** the cut is applied unless it reads "none" (an unknown cut reads as "down" for the sign, as the TypeScript does) */
+    cut_active: bool,
+    cut_up: bool,
+    floor_depth: f64,
+    pit: bool,
+    headroom: bool,
+}
+
+/** escalator(e): the drawing's outlines and lines, or None when it has no height or its slope is out of range (or it would
+ *  draw more than MAX_ESCALATOR_STEPS steps). */
+fn escalator(e: &Escalator) -> Option<(Vec<Vec<P>>, Vec<Vec<P>>)> {
+    if !(e.height > 0.0) || !(e.slope > 0.0 && e.slope < 90.0) || !(e.step_width > 0.0) || !(e.lead_in >= 0.0) || !(e.floor_depth >= 0.0) {
+        return None;
+    }
+    let tan = js::tan((e.slope * PI) / 180.0);
+    let sin = js::sin((e.slope * PI) / 180.0);
+    let b = match e.balustrade {
+        Balustrades::Glass => Balustrade { side: 300.0, rail: 120.0, thickness: 12.0 },
+        Balustrades::Solid => Balustrade { side: 350.0, rail: 160.0, thickness: 150.0 },
+    };
+    let sw = e.step_width / 2.0;
+    let half = sw + b.side;
+    let lower = LANDING_PLATE + e.lead_in * STEP_DEPTH;
+    let run = e.height / tan;
+    let length = 2.0 * lower + run;
+    let end = length - LANDING_PLATE;
+    if !((end + 1e-6 - LANDING_PLATE) / STEP_DEPTH <= MAX_ESCALATOR_STEPS) {
+        return None;
+    }
+    let mut lines: Vec<Vec<P>> = Vec::new();
+    let mut x = LANDING_PLATE;
+    while x <= end + 1e-6 {
+        lines.push(vec![at(x, -sw), at(x, sw)]);
+        x += STEP_DEPTH;
+    }
+    let last_x = lines[lines.len() - 1][0].x;
+    if (last_x - end).abs() > 1e-6 {
+        lines.push(vec![at(end, -sw), at(end, sw)]);
+    }
+    for s in [-1.0, 1.0] {
+        lines.push(vec![at(LANDING_PLATE, s * sw), at(end, s * sw)]);
+    }
+    let mut outlines: Vec<Vec<P>> = vec![rect(0.0, -half, length, half)];
+    for s in [-1.0, 1.0] {
+        let rail = s * (sw + b.rail);
+        outlines.push(rect(LANDING_PLATE - HANDRAIL_PAST, rail - b.thickness / 2.0, end + HANDRAIL_PAST, rail + b.thickness / 2.0));
+        outlines.push(handrail(LANDING_PLATE - HANDRAIL_PAST, end + HANDRAIL_PAST, rail));
+    }
+    let mut d = (outlines, lines);
+    let cut_at = lower + CUT_HEIGHT / tan;
+    if e.cut_active && cut_at < lower + run {
+        let f = Frame { start: at(0.0, 0.0), u: at(1.0, 0.0) };
+        let sign = if e.cut_up { 1.0 } else { -1.0 };
+        let side = |p: P| sign * beyond_cut(f, cut_at, p);
+        d = clip_drawing(&d.0, &d.1, &side);
+        if let Some(brk) = cut_break(f, cut_at, 2.0 * half) {
+            d.1.push(brk);
+        }
+    }
+    if e.pit {
+        d.0.insert(0, rect(-PIT_MARGIN, -half - PIT_MARGIN, lower + TRUSS_DEPTH / sin, half + PIT_MARGIN));
+    }
+    let opening = lower + js::max(0.0, e.height - e.floor_depth - HEADROOM) / tan;
+    if e.headroom && opening < lower + run {
+        d.0.insert(0, rect(opening, -half - PIT_MARGIN, lower + run, half + PIT_MARGIN));
+    }
+    Some(d)
+}
+
 // ---- the wire
 
 /** A number field; anything else is handed to the TypeScript. */
@@ -238,12 +481,42 @@ fn rings_value(outlines: &[Vec<P>], lines: &[Vec<P>]) -> Value {
     )
 }
 
+fn read_escalator(v: &Value) -> Result<Escalator, String> {
+    let balustrade = match v.get("balustrade").as_str() {
+        Some("glass") => Balustrades::Glass,
+        Some("solid") => Balustrades::Solid,
+        _ => return Err(to_typescript("an escalator's balustrade is not one it draws")),
+    };
+    // a cut reads as applied unless it is "none", and as up only when it is "up", as the TypeScript's comparisons do
+    let cut = v.get("cut").as_str();
+    Ok(Escalator {
+        height: num(v.get("height"))?,
+        slope: num(v.get("slope"))?,
+        step_width: num(v.get("stepWidth"))?,
+        lead_in: num(v.get("leadIn"))?,
+        balustrade,
+        cut_active: cut != Some("none"),
+        cut_up: cut == Some("up"),
+        floor_depth: num(v.get("floorDepth"))?,
+        pit: flag(v.get("pit"))?,
+        headroom: flag(v.get("headroom"))?,
+    })
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // elevator(e)
         1 => {
             let e = read_elevator(input.at(0))?;
             match elevator(&e) {
+                Some((outlines, lines)) => Ok(rings_value(&outlines, &lines)),
+                None => Ok(Value::Null),
+            }
+        }
+        // escalator(e)
+        2 => {
+            let e = read_escalator(input.at(0))?;
+            match escalator(&e) {
                 Some((outlines, lines)) => Ok(rings_value(&outlines, &lines)),
                 None => Ok(Value::Null),
             }

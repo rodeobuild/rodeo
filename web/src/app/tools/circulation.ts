@@ -208,6 +208,7 @@ export class EscalatorTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startBuildingWasm();
     const d = escalator(this.e);
     return d && markerParts(placedDrawing(d, at, angle));
   }

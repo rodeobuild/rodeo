@@ -324,6 +324,8 @@ export const STEP_DEPTH = 400;
 export const LANDING_PLATE = 900;
 /** the clear height wanted over the steps, mm */
 export const HEADROOM = 2300;
+/** most steps one escalator draws (a longer one is refused as null, in both bodies) */
+export const MAX_ESCALATOR_STEPS = 5000;
 /** the truss's depth below the steps, for how far its pit reaches, mm */
 const TRUSS_DEPTH = 1000;
 /** how far the pit reaches past the truss's sides and end, mm */
@@ -363,6 +365,14 @@ function handrail(x0: number, x1: number, yc: number): Pt[] {
  * HEADROOM of the upper floor's underside). Null when it has no height or its slope is out of range.
  */
 export function escalator(e: Escalator): MarkerDrawing | null {
+  const out = wasm.call(1102, [e]);
+  if (out === NO_WASM) return escalatorTs(e);
+  if (out === null) return null;
+  return drawingOfRings(out as FlatRings);
+}
+
+/** The TypeScript escalator: the body building.wasm's op 1102 ports. */
+export function escalatorTs(e: Escalator): MarkerDrawing | null {
   if (!(e.height > 0) || !(e.slope > 0 && e.slope < 90) || !(e.stepWidth > 0) || !(e.leadIn >= 0) || !(e.floorDepth >= 0)) return null;
   const tan = Math.tan((e.slope * Math.PI) / 180);
   const sin = Math.sin((e.slope * Math.PI) / 180);
@@ -373,6 +383,8 @@ export function escalator(e: Escalator): MarkerDrawing | null {
   const run = e.height / tan;
   const length = 2 * lower + run;
   const end = length - LANDING_PLATE;
+  // most steps one escalator draws: a longer one (or a height that never ends) is refused, in both bodies
+  if (!((end + 1e-6 - LANDING_PLATE) / STEP_DEPTH <= MAX_ESCALATOR_STEPS)) return null;
   const lines: Pt[][] = [];
   for (let x = LANDING_PLATE; x <= end + 1e-6; x += STEP_DEPTH)
     lines.push([

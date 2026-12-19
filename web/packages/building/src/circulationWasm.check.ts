@@ -10,7 +10,19 @@
 import { readFileSync } from "node:fs";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { elevator, elevatorTs, elevatorProblem, type Elevator, type ElevatorDoors, type ElevatorDoorType } from "./circulationShapes.ts";
+import {
+  elevator,
+  elevatorTs,
+  elevatorProblem,
+  escalator,
+  escalatorTs,
+  type Balustrade,
+  type Elevator,
+  type ElevatorDoors,
+  type ElevatorDoorType,
+  type Escalator,
+  type EscalatorCut,
+} from "./circulationShapes.ts";
 
 let failures = 0;
 let cases = 0;
@@ -132,6 +144,68 @@ for (let c = 0; c < N; c++) {
 }
 console.log(`elevator: ${cases} cases, ${nonEmpty} non-empty, ${refused} refused (problem), ${handed} handed`);
 
+// escalators (op 1102): seeded made-up escalators, every balustrade and cut choice, pit and headroom on or off, heights and
+// slopes that are refused, zero and large steps, and a balustrade the TypeScript does not draw (it throws)
+/** a typical escalator: 4.2 m floor to floor at 30 degrees, 800 mm steps, a glass balustrade, a lead-in of one step */
+const typicalEscalator: Escalator = { height: 4200, slope: 30, stepWidth: 800, leadIn: 1, balustrade: "glass", cut: "none", floorDepth: 4000, pit: true, headroom: true };
+const ESCALATOR_BALUSTRADES: Balustrade[] = ["glass", "solid"];
+const ESCALATOR_CUTS: EscalatorCut[] = ["up", "down", "none"];
+function randomEscalator(rand: () => number): Escalator {
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]!;
+  const pickMostly = <T>(good: readonly T[], odd: readonly T[]): T => {
+    const from = rand() < 0.85 ? good : odd;
+    return from[Math.floor(rand() * from.length)]!;
+  };
+  const e: Escalator = {
+    height: pickMostly([3000, 4200, 6000, 2500], [0, -10, 1e9, Infinity]),
+    slope: pickMostly([30, 35, 45, 12], [0, 90, 60, -5]),
+    stepWidth: pickMostly([800, 1000], [0, -1]),
+    leadIn: pickMostly([0, 1, 2], [-1, 5]),
+    balustrade: pick(ESCALATOR_BALUSTRADES),
+    cut: pick(ESCALATOR_CUTS),
+    floorDepth: pickMostly([4000, 2500, 0], [-1, 8000]),
+    pit: rand() < 0.5,
+    headroom: rand() < 0.5,
+  };
+  if (rand() < 0.02) (e as unknown as Record<string, unknown>).balustrade = "chrome";
+  if (rand() < 0.02) (e as unknown as Record<string, unknown>).cut = "sideways";
+  return e;
+}
+{
+  let eCases = 0;
+  let eNonEmpty = 0;
+  let eRefused = 0;
+  let eThrew = 0;
+  let eHanded = 0;
+  const erand = prng(11012);
+  for (let c = 0; c < 2000; c++) {
+    const e = randomEscalator(erand);
+    const tsOut = tsOr(() => escalatorTs(e));
+    if (tsOut === undefined) {
+      eThrew++;
+      let threw = false;
+      try {
+        escalator(e);
+      } catch {
+        threw = true;
+      }
+      check(threw, `escalator ${c}: the routed export throws where the TypeScript does`);
+      eCases++;
+      continue;
+    }
+    const modOut = strictOr(1102, [e]);
+    if (modOut === HANDED) eHanded++;
+    check(same(escalator(e), tsOut), `escalator ${c}: routed export agrees with the TypeScript`);
+    if (tsOut === null) eRefused++;
+    else if (tsOut.outlines.length > 0) eNonEmpty++;
+    eCases++;
+  }
+  console.log(`escalator: ${eCases} cases, ${eNonEmpty} non-empty, ${eRefused} refused, ${eThrew} the TypeScript throws on, ${eHanded} handed`);
+  check(eNonEmpty > 0, "some escalators are drawn");
+}
+check(same(escalator(typicalEscalator), escalatorTs(typicalEscalator)), "a typical escalator agrees");
+check(strictOr(1102, [typicalEscalator]) !== HANDED, "a typical escalator is answered by the module, not handed");
+
 // a typical elevator: a 2.4 m hoistway, bipart doors on the cab's front and both sides, a 1.1 m cab
 const typical: Elevator = {
   hoistwayWidth: 2400,
@@ -164,6 +238,9 @@ function time(f: () => unknown, runs: number): number {
 const tsMs = time(() => elevatorTs(typical), 5000);
 const modMs = time(() => elevator(typical), 5000);
 console.log(`timing, typical elevator (2.4 m hoistway, bipart doors, 1.1 m cab): TS ${(tsMs * 1000).toFixed(1)} us, module ${(modMs * 1000).toFixed(1)} us`);
+const escTsMs = time(() => escalatorTs(typicalEscalator), 2000);
+const escModMs = time(() => escalator(typicalEscalator), 2000);
+console.log(`timing, typical escalator (4.2 m rise, 30 degrees, 800 mm steps, glass, pit and headroom): TS ${(escTsMs * 1000).toFixed(1)} us, module ${(escModMs * 1000).toFixed(1)} us`);
 
 if (failures > 0) {
   console.log(`elevator: ${failures} failures`);
