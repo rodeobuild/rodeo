@@ -7,7 +7,16 @@
 
 import { readFileSync } from "node:fs";
 import { wasm } from "./wasm.ts";
-import { packShownBoxes, packShownBoxesTs, touchMask, touchMaskTs } from "./boundsIndex.ts";
+import {
+  packShownBoxes,
+  packShownBoxesTs,
+  pickMask,
+  pickMaskTs,
+  rectMask,
+  rectMaskTs,
+  touchMask,
+  touchMaskTs,
+} from "./boundsIndex.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -147,6 +156,76 @@ const big = drawing(prng(7), 100000);
 checkPack(big, "100,000 objects");
 checkTouch(big.boxes, { x0: -500, y0: -500, x1: 500, y1: 500 }, "100,000 objects, a window");
 
+// ---- rectMask (op 5002): the box select's bounds stage, crossing and window ----
+let rectCases = 0;
+let rectHits = 0;
+function checkRect(boxes: Float64Array, ok: Float64Array, r: { x0: number; y0: number; x1: number; y1: number }, crossing: boolean, what: string): void {
+  const ts = rectMaskTs(boxes, ok, r, crossing);
+  const out = wasm.strict(5002, [boxes, ok, Float64Array.of(r.x0, r.y0, r.x1, r.y1), Float64Array.of(crossing ? 1 : 0)]) as ArrayLike<number>;
+  rectCases++;
+  for (let i = 0; i < ts.length; i++) rectHits += ts[i];
+  check(sameNums(out, ts), `rect ${crossing ? "crossing" : "window"}, ${what}`);
+  check(sameNums(rectMask(boxes, ok, r, crossing), ts), `rect wrapper, ${what}`);
+}
+for (let c = 0; c < 2000; c++) {
+  const n = c % 25 === 0 ? 0 : 1 + Math.floor(rnd() * 60);
+  const d = drawing(rnd, n);
+  const ok = new Float64Array(n);
+  for (let i = 0; i < n; i++) ok[i] = rnd() < 0.8 ? 1 : 0;
+  const r = { x0: coord(rnd), y0: coord(rnd), x1: 0, y1: 0 };
+  r.x1 = r.x0 + Math.abs(coord(rnd));
+  r.y1 = r.y0 + Math.abs(coord(rnd));
+  if (c % 3 === 0 && n > 0) {
+    // a rectangle whose edges are the first box's edges exactly
+    r.x0 = d.boxes[0];
+    r.y0 = d.boxes[1];
+    r.x1 = d.boxes[2];
+    r.y1 = d.boxes[3];
+  }
+  checkRect(d.boxes, ok, r, c % 2 === 0, `drawing ${c} of ${n}`);
+}
+const bigOk = new Float64Array(big.has.length).fill(1);
+checkRect(big.boxes, bigOk, { x0: -500, y0: -500, x1: 500, y1: 500 }, true, "100,000 objects");
+checkRect(big.boxes, bigOk, { x0: -500, y0: -500, x1: 500, y1: 500 }, false, "100,000 objects");
+
+// ---- pickMask (op 5003): a click's candidate stage ----
+let pickCases = 0;
+let pickHits = 0;
+function checkPick(boxes: Float64Array, flags: Float64Array, px: number, py: number, tol: number, ring: number, what: string): void {
+  const ts = pickMaskTs(boxes, flags, px, py, tol, ring);
+  const out = wasm.strict(5003, [boxes, flags, Float64Array.of(px, py, tol, ring)]) as ArrayLike<number>;
+  pickCases++;
+  for (let i = 0; i < ts.length; i++) pickHits += ts[i];
+  check(sameNums(out, ts), `pick, ${what}`);
+  check(sameNums(pickMask(boxes, flags, px, py, tol, ring), ts), `pick wrapper, ${what}`);
+}
+for (let c = 0; c < 2000; c++) {
+  const n = c % 25 === 0 ? 0 : 1 + Math.floor(rnd() * 60);
+  const flags = new Float64Array(n);
+  const boxes = new Float64Array(n * 8);
+  for (let i = 0; i < n; i++) {
+    // kinds 0 to 3 and the clip, geometry and light bits, as scene.pickBounds sets them
+    flags[i] = Math.floor(rnd() * 32);
+    box(rnd, boxes, 8 * i);
+    box(rnd, boxes, 8 * i + 4);
+  }
+  // the click, sometimes on a box's corner so the tolerance decides
+  const px = n > 0 && c % 4 === 0 ? boxes[4] : coord(rnd);
+  const py = n > 0 && c % 4 === 0 ? boxes[5] : coord(rnd);
+  const tol = Math.abs(coord(rnd)) * 0.1 + (c % 5 === 0 ? 0 : 1);
+  checkPick(boxes, flags, px, py, tol, tol + Math.abs(coord(rnd)) * 0.05, `drawing ${c} of ${n}`);
+}
+const bigFlags = new Float64Array(big.has.length);
+for (let i = 0; i < bigFlags.length; i++) bigFlags[i] = 2 | ((i % 3) === 0 ? 4 : 0) | ((i % 2) === 0 ? 8 : 0);
+const bigPickBoxes = new Float64Array(big.has.length * 8);
+for (let i = 0; i < big.has.length; i++) {
+  for (let j = 0; j < 4; j++) {
+    bigPickBoxes[8 * i + j] = big.clips[4 * i + j];
+    bigPickBoxes[8 * i + 4 + j] = big.boxes[4 * i + j];
+  }
+}
+checkPick(bigPickBoxes, bigFlags, 0, 0, 1, 2, "100,000 objects");
+
 // ---- timing: 100,000 objects, best of nine warm calls, TypeScript against the module ----
 function best(f: () => unknown): number {
   let b = Infinity;
@@ -162,10 +241,18 @@ const packTs = best(() => packShownBoxesTs(big.has, big.boxes, big.clipOn, big.c
 const packWasm = best(() => wasm.strict(5000, [big.has, big.boxes, big.clipOn, big.clips]));
 const touchTs = best(() => touchMaskTs(big.boxes, window));
 const touchWasm = best(() => wasm.strict(5001, [big.boxes, Float64Array.of(window.x0, window.y0, window.x1, window.y1)]));
+const rectOk = new Float64Array(big.has.length).fill(1);
+const rectTs = best(() => rectMaskTs(big.boxes, rectOk, window, true));
+const rectWasm = best(() => wasm.strict(5002, [big.boxes, rectOk, Float64Array.of(window.x0, window.y0, window.x1, window.y1), Float64Array.of(1)]));
+const pickTs = best(() => pickMaskTs(bigPickBoxes, bigFlags, 0, 0, 1, 2));
+const pickWasm = best(() => wasm.strict(5003, [bigPickBoxes, bigFlags, Float64Array.of(0, 0, 1, 2)]));
 console.log(`pack 100,000 objects: TypeScript ${packTs.toFixed(3)} ms, module ${packWasm.toFixed(3)} ms`);
 console.log(`touch 100,000 objects: TypeScript ${touchTs.toFixed(3)} ms, module ${touchWasm.toFixed(3)} ms`);
+console.log(`rect (crossing) 100,000 objects: TypeScript ${rectTs.toFixed(3)} ms, module ${rectWasm.toFixed(3)} ms`);
+console.log(`pick 100,000 objects: TypeScript ${pickTs.toFixed(3)} ms, module ${pickWasm.toFixed(3)} ms`);
 
-check(packCases >= 1000 && touchCases >= 1000, "at least 1,000 cases per op");
+check(packCases >= 1000 && touchCases >= 1000 && rectCases >= 1000 && pickCases >= 1000, "at least 1,000 cases per op");
 console.log(`pack: ${packCases} drawings (${packNonEmpty} non-empty); touch: ${touchCases} windows (${touchHits} object hits)`);
+console.log(`rect: ${rectCases} rectangles (${rectHits} object hits); pick: ${pickCases} clicks (${pickHits} candidates)`);
 console.log(failures === 0 ? "all checks passed" : `${failures} failures`);
 process.exit(failures === 0 ? 0 : 1);

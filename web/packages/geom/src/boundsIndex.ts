@@ -11,6 +11,8 @@ import { wasm } from "./wasm.ts";
 
 const PACK_OP = 5000;
 const TOUCH_OP = 5001;
+const RECT_OP = 5002;
+const PICK_OP = 5003;
 
 /** A box as the editor's BBox: x0, y0 at the low corner, x1, y1 at the high one. */
 export interface Rect {
@@ -110,8 +112,9 @@ export function touchMaskTs(boxes: ArrayLike<number>, r: Rect): Uint8Array {
  * A box select's bounds stage: 1 for each object whose box is usable (`ok[i]`: visible and with a box) and that the
  * rectangle takes, crossing (the box touches r, bboxIntersects) or window (the box lies inside r, bboxInside).
  */
-export function rectMask(boxes: ArrayLike<number>, ok: ArrayLike<number>, r: Rect, crossing: boolean): Uint8Array {
-  return rectMaskTs(boxes, ok, r, crossing);
+export function rectMask(boxes: Float64Array, ok: Float64Array, r: Rect, crossing: boolean): ArrayLike<number> {
+  const out = wasm.call(RECT_OP, [boxes, ok, Float64Array.of(r.x0, r.y0, r.x1, r.y1), Float64Array.of(crossing ? 1 : 0)]);
+  return out === NO_WASM ? rectMaskTs(boxes, ok, r, crossing) : (out as ArrayLike<number>);
 }
 
 /** rectMask's TypeScript body (topIdsInRect's loop over the entries, with geom's bboxIntersects and bboxInside). */
@@ -139,8 +142,9 @@ export function rectMaskTs(boxes: ArrayLike<number>, ok: ArrayLike<number>, r: R
  * mesh's plan lines (only the clip is tested), kind 2 a shape (the clip, then its geometry box within `reach`: `ring` for a
  * light, `tol` otherwise). `boxes` holds eight numbers each: the clip box then the geometry box.
  */
-export function pickMask(boxes: ArrayLike<number>, flags: ArrayLike<number>, px: number, py: number, tol: number, ring: number): Uint8Array {
-  return pickMaskTs(boxes, flags, px, py, tol, ring);
+export function pickMask(boxes: Float64Array, flags: Float64Array, px: number, py: number, tol: number, ring: number): ArrayLike<number> {
+  const out = wasm.call(PICK_OP, [boxes, flags, Float64Array.of(px, py, tol, ring)]);
+  return out === NO_WASM ? pickMaskTs(boxes, flags, px, py, tol, ring) : (out as ArrayLike<number>);
 }
 
 /** pickMask's TypeScript body (hittest.ts's outside tests, as hitsObject ran them before the stage moved). */
