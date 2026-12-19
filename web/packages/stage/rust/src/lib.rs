@@ -70,6 +70,7 @@ pub mod cable_shapes;
 pub mod linear_material;
 pub mod gang_shapes;
 pub mod video_camera;
+pub mod focus_path;
 pub mod soft_goods_shapes;
 
 use rodeo_format::Value;
@@ -125,6 +126,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         29 => gang_shapes::call(own, &input),
         // cameraPlan (op 3001): video_camera.rs
         30 => video_camera::call(own, &input),
+        // focusTargets (op 3201): focus_path.rs
+        32 => focus_path::call(own, &input),
         23 => match own {
             1 => weld_shapes::call(&input),
             _ => Err(format!("no operation {op}")),

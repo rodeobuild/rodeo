@@ -5,8 +5,13 @@
 // beams don't cross. Kept apart from the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type FocusDistribution = "closest" | "between" | "inside";
+
+/** The distributions' codes, as stage.wasm reads them (rust/src/focus_path.rs). */
+const MODE_CODE: Record<FocusDistribution, number> = { closest: 0, between: 1, inside: 2 };
 
 const segments = (path: readonly Pt[], closed: boolean): [Pt, Pt][] => {
   const out: [Pt, Pt][] = [];
@@ -54,8 +59,27 @@ export function closestOnPath(p: Pt, path: readonly Pt[], closed: boolean): { at
   return best;
 }
 
-/** Where each device's beam lands, in the devices' order; empty for a path with no length unless it's by closest point. */
+/**
+ * Where each device's beam lands, in the devices' order, in one call to stage.wasm (op 3201). Empty for a path with no
+ * points; the TypeScript body runs without stage.wasm.
+ */
 export function focusTargets(devices: readonly Pt[], path: readonly Pt[], closed: boolean, mode: FocusDistribution): Pt[] {
+  const out = wasm.call(3201, [
+    Float64Array.from(devices.flatMap((d) => [d.x, d.y])),
+    Float64Array.from(path.flatMap((q) => [q.x, q.y])),
+    closed ? 1 : 0,
+    MODE_CODE[mode],
+  ]);
+  if (out === NO_WASM) return focusTargetsTs(devices, path, closed, mode);
+  const f = out as ArrayLike<number>;
+  const beams: Pt[] = [];
+  // no beams at all for a path with no points (the module answers an empty list)
+  for (let i = 0; 2 * i < f.length; i++) beams.push({ x: f[2 * i]!, y: f[2 * i + 1]! });
+  return beams;
+}
+
+/** focusTargets' TypeScript body (the one that runs without stage.wasm). */
+export function focusTargetsTs(devices: readonly Pt[], path: readonly Pt[], closed: boolean, mode: FocusDistribution): Pt[] {
   if (path.length === 0) return [];
   if (mode === "closest") return devices.map((d) => closestOnPath(d, path, closed).at);
   const length = pathLength(path, closed);
