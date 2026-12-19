@@ -8,8 +8,8 @@
 
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
-use rodeo_format::Value;
-use std::collections::HashMap;
+use rodeo_format::{Key, Value};
+use std::collections::{HashMap, HashSet};
 
 type V3 = [f64; 3];
 
@@ -17,7 +17,7 @@ type V3 = [f64; 3];
 const CELL_LIMIT: f64 = 4503599627370496.0; // 2^52
 
 /// Math.min(a, b): NaN if either is, and -0 below +0
-fn js_min(a: f64, b: f64) -> f64 {
+pub fn js_min(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         return f64::NAN;
     }
@@ -32,7 +32,7 @@ fn js_min(a: f64, b: f64) -> f64 {
 }
 
 /// Math.max(a, b): NaN if either is, and +0 above -0
-fn js_max(a: f64, b: f64) -> f64 {
+pub fn js_max(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         return f64::NAN;
     }
@@ -830,6 +830,7 @@ struct Welded {
     planes: Vec<Plane>,
     plane_of: Vec<usize>,
     planes_at: Vec<Vec<usize>>,
+    tol: f64,
 }
 
 /// welded: the mesh's triangles grouped by the plane each lies in (planes keyed by their rounded normal and offset)
@@ -865,7 +866,7 @@ fn welded(flat: &[f64]) -> Result<Welded, String> {
             }
         }
     }
-    Ok(Welded { points, triangles, planes, plane_of, planes_at })
+    Ok(Welded { points, triangles, planes, plane_of, planes_at, tol })
 }
 
 /// solve(rows): the x nearest to satisfying n·x = b for every (n, b), as the TypeScript does it
@@ -1095,6 +1096,878 @@ pub fn tapered_face(flat: &[f64], face: Pick, reference: Pick, angle: f64) -> Re
     })
 }
 
+/// meshVolume(flat triangles): the sum of each triangle's signed volume against the origin, made positive
+pub fn mesh_volume(flat: &[f64]) -> f64 {
+    let mut v = 0.0f64;
+    for t in flat.chunks_exact(9) {
+        let a: V3 = [t[0], t[1], t[2]];
+        let b: V3 = [t[3], t[4], t[5]];
+        let c: V3 = [t[6], t[7], t[8]];
+        v += dot(a, cross(b, c)) / 6.0;
+    }
+    v.abs()
+}
+
+/// isClosedMesh(flat triangles): whether every side of the welded mesh is shared by exactly two triangles
+pub fn is_closed_mesh(flat: &[f64]) -> Result<bool, String> {
+    let (_, _, tris) = stitched(flat)?;
+    let mut sides: HashMap<(usize, usize), u32> = HashMap::new();
+    for t in &tris {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let key = if a < b { (a, b) } else { (b, a) };
+            *sides.entry(key).or_insert(0) += 1;
+        }
+    }
+    Ok(sides.values().all(|&n| n == 2))
+}
+
+/// healed(flat triangles): the welded solid less its spare corners, as flat triangles (indexed)
+pub fn healed(flat: &[f64]) -> Result<Vec<f64>, String> {
+    let (points, list) = indexed(flat)?;
+    let mut out: Vec<f64> = Vec::with_capacity(list.len() * 9);
+    for t in &list {
+        for &i in t {
+            out.extend_from_slice(&points[i]);
+        }
+    }
+    Ok(out)
+}
+
+/// faceOutline(flat triangles, picks): the sides with the picked faces on just one of their two triangles, 6 numbers
+/// each, in the order the TypeScript's Map gives them (first met; a repeat keeps its place and takes the later p, q)
+pub fn face_outline(flat: &[f64], picks: &[Pick]) -> Result<Vec<f64>, String> {
+    let mesh = welded(flat)?;
+    let picked = planes_picked(&mesh, picks);
+    let mut order: Vec<(usize, usize, bool)> = Vec::new();
+    let mut at: HashMap<(usize, usize), usize> = HashMap::new();
+    for (i, t) in mesh.triangles.iter().enumerate() {
+        let mine = picked.contains(&mesh.plane_of[i]);
+        for k in 0..3 {
+            let (p, q) = (t[k], t[(k + 1) % 3]);
+            let key = if p < q { (p, q) } else { (q, p) };
+            match at.get(&key) {
+                Some(&slot) => {
+                    let was = order[slot].2;
+                    order[slot] = (p, q, was != mine);
+                }
+                None => {
+                    at.insert(key, order.len());
+                    order.push((p, q, mine));
+                }
+            }
+        }
+    }
+    let mut out: Vec<f64> = Vec::new();
+    for (p, q, keep) in order {
+        if keep {
+            out.extend_from_slice(&mesh.points[p]);
+            out.extend_from_slice(&mesh.points[q]);
+        }
+    }
+    Ok(out)
+}
+
+/// CREASE = (20 * Math.PI) / 180, as the TypeScript's Math.cos(CREASE) takes it through js::cos
+fn crease_cos() -> f64 {
+    js::cos((20.0 * std::f64::consts::PI) / 180.0)
+}
+
+/// distanceToSegment(p, a, b)
+fn dist_seg(p: V3, a: V3, b: V3) -> f64 {
+    let ab = sub(b, a);
+    let t = js::min(1.0, js::max(0.0, dot(sub(p, a), ab) / js::max(dot(ab, ab), 1e-12)));
+    length(sub(p, add(a, scale(ab, t))))
+}
+
+/// distanceToTriangle(p, a, b, c)
+fn dist_tri(p: V3, a: V3, b: V3, c: V3) -> f64 {
+    let n = cross(sub(b, a), sub(c, a));
+    let on = dot(cross(sub(b, a), sub(p, a)), n) >= 0.0 && dot(cross(sub(c, b), sub(p, b)), n) >= 0.0 && dot(cross(sub(a, c), sub(p, c)), n) >= 0.0;
+    if on {
+        return dot(n, sub(p, a)).abs() / js::max(length(n), 1e-12);
+    }
+    js::min_of(&[dist_seg(p, a, b), dist_seg(p, b, c), dist_seg(p, c, a)])
+}
+
+/// turningOf(ring): the sum of each point's cross with the next
+fn turning_of(ring: &[V3]) -> V3 {
+    let n = ring.len();
+    ring.iter().enumerate().fold([0.0, 0.0, 0.0], |sum, (i, &p)| add(sum, cross(p, ring[(i + 1) % n])))
+}
+
+/// A SolidFace as the TypeScript has it: its welded mesh, the triangles that make it (in the order its Set has them),
+/// whether it is flat, its plane, normal, the click, its loops and the corners that travel with it (both in order)
+struct Face {
+    mesh: Welded,
+    tris: Vec<usize>,
+    flat: bool,
+    plane: usize,
+    normal: V3,
+    point: V3,
+    rings: Vec<Vec<usize>>,
+    carried: Vec<usize>,
+}
+
+/// The face's 11 arguments from the TypeScript (faceArgs in solidOps.ts), from argument `at` on
+fn read_face(input: &Value, at: usize) -> Result<Face, String> {
+    let arr = |i: usize| -> Result<Vec<f64>, String> {
+        match input.at(at + i) {
+            Value::F64s(f) => Ok(f.clone()),
+            _ => Err("a face's arguments must be Float64Arrays".into()),
+        }
+    };
+    let points: Vec<V3> = arr(0)?.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();
+    let triangles: Vec<[usize; 3]> = arr(1)?.chunks_exact(3).map(|t| [t[0] as usize, t[1] as usize, t[2] as usize]).collect();
+    let planes: Vec<Plane> = arr(2)?.chunks_exact(4).map(|t| Plane { n: [t[0], t[1], t[2]], d: t[3] }).collect();
+    let plane_of: Vec<usize> = arr(3)?.iter().map(|&v| v as usize).collect();
+    let (flat_at, counts) = (arr(4)?, arr(5)?);
+    let mut planes_at: Vec<Vec<usize>> = Vec::with_capacity(counts.len());
+    let mut k = 0usize;
+    for &c in &counts {
+        let c = c as usize;
+        planes_at.push(flat_at[k..k + c].iter().map(|&v| v as usize).collect());
+        k += c;
+    }
+    let tris: Vec<usize> = arr(6)?.iter().map(|&v| v as usize).collect();
+    let (rings_flat, ring_counts) = (arr(7)?, arr(8)?);
+    let mut rings: Vec<Vec<usize>> = Vec::with_capacity(ring_counts.len());
+    let mut k = 0usize;
+    for &c in &ring_counts {
+        let c = c as usize;
+        rings.push(rings_flat[k..k + c].iter().map(|&v| v as usize).collect());
+        k += c;
+    }
+    let carried: Vec<usize> = arr(9)?.iter().map(|&v| v as usize).collect();
+    let s = arr(10)?;
+    if s.len() < 9 {
+        return Err("the face's scalars must be nine numbers".into());
+    }
+    Ok(Face {
+        mesh: Welded { points, triangles, planes, plane_of, planes_at, tol: s[8] },
+        tris,
+        flat: s[0] == 1.0,
+        plane: s[1] as usize,
+        normal: [s[2], s[3], s[4]],
+        point: [s[5], s[6], s[7]],
+        rings,
+        carried,
+    })
+}
+
+/// The face as the TypeScript's SolidFace (solidFace's answer): the wire the TypeScript rebuilds its objects from
+fn face_value(f: &Face) -> Value {
+    let ints = |v: &[usize]| Value::Nums(v.iter().map(|&i| i as f64).collect());
+    let mesh = Value::Obj(vec![
+        (Key::from("points"), Value::Nums(f.mesh.points.iter().flat_map(|p| p.iter().copied()).collect())),
+        (Key::from("triangles"), Value::Nums(f.mesh.triangles.iter().flat_map(|t| t.iter().map(|&i| i as f64)).collect())),
+        (
+            Key::from("planes"),
+            Value::Arr(f.mesh.planes.iter().map(|p| Value::Obj(vec![(Key::from("n"), Value::Nums(p.n.to_vec())), (Key::from("d"), Value::Num(p.d))])).collect()),
+        ),
+        (Key::from("planeOf"), ints(&f.mesh.plane_of)),
+        (Key::from("planesAt"), Value::Arr(f.mesh.planes_at.iter().map(|s| ints(s)).collect())),
+        (Key::from("tol"), Value::Num(f.mesh.tol)),
+    ]);
+    Value::Obj(vec![
+        (Key::from("mesh"), mesh),
+        (Key::from("triangles"), ints(&f.tris)),
+        (Key::from("flat"), Value::Bool(f.flat)),
+        (Key::from("plane"), Value::Num(f.plane as f64)),
+        (Key::from("normal"), Value::Nums(f.normal.to_vec())),
+        (Key::from("point"), Value::Nums(f.point.to_vec())),
+        (Key::from("rings"), Value::Arr(f.rings.iter().map(|r| ints(r)).collect())),
+        (Key::from("carried"), ints(&f.carried)),
+    ])
+}
+
+/// solidFace(flat triangles, pick): the face a click landed on, or the string saying there is none
+fn solid_face(flat: &[f64], pick: Pick) -> Result<Value, String> {
+    let mesh = welded(flat)?;
+    let planes = planes_picked(&mesh, std::slice::from_ref(&pick));
+    let n = mesh.triangles.len();
+    let mut start: Option<usize> = None;
+    let mut nearest = f64::INFINITY;
+    for (i, t) in mesh.triangles.iter().enumerate() {
+        if !planes.is_empty() && !planes.contains(&mesh.plane_of[i]) {
+            continue;
+        }
+        let d = dist_tri(pick.point, mesh.points[t[0]], mesh.points[t[1]], mesh.points[t[2]]);
+        if d < nearest {
+            nearest = d;
+            start = Some(i);
+        }
+    }
+    let start = match start {
+        Some(s) => s,
+        None => return Ok(refusal("That object has no face there.")),
+    };
+    let side_key = |p: usize, q: usize| if p < q { (p, q) } else { (q, p) };
+    let mut by_side: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    for (i, t) in mesh.triangles.iter().enumerate() {
+        for k in 0..3 {
+            by_side.entry(side_key(t[k], t[(k + 1) % 3])).or_default().push(i);
+        }
+    }
+    let smooth = crease_cos();
+    let mut chosen: Vec<usize> = vec![start];
+    let mut in_chosen = vec![false; n];
+    in_chosen[start] = true;
+    let mut stack = vec![start];
+    let mut flat = true;
+    while let Some(i) = stack.pop() {
+        let t = mesh.triangles[i];
+        for k in 0..3 {
+            if let Some(list) = by_side.get(&side_key(t[k], t[(k + 1) % 3])) {
+                for &o in list {
+                    if in_chosen[o] {
+                        continue;
+                    }
+                    let same = mesh.plane_of[o] == mesh.plane_of[i];
+                    if !same && dot(mesh.planes[mesh.plane_of[o]].n, mesh.planes[mesh.plane_of[i]].n) < smooth {
+                        continue;
+                    }
+                    if !same {
+                        flat = false;
+                    }
+                    in_chosen[o] = true;
+                    chosen.push(o);
+                    stack.push(o);
+                }
+            }
+        }
+    }
+    // the sides with the face on one of their two triangles, each way round it (a directed Map: a side taken off by its reverse)
+    let mut rim: Vec<Option<(usize, usize)>> = Vec::new();
+    let mut rim_at: HashMap<(usize, usize), usize> = HashMap::new();
+    for &i in &chosen {
+        let t = mesh.triangles[i];
+        for k in 0..3 {
+            let (p, q) = (t[k], t[(k + 1) % 3]);
+            if let Some(slot) = rim_at.remove(&(q, p)) {
+                rim[slot] = None;
+            } else if !rim_at.contains_key(&(p, q)) {
+                rim_at.insert((p, q), rim.len());
+                rim.push(Some((p, q)));
+            }
+        }
+    }
+    let live: Vec<(usize, usize)> = rim.iter().flatten().copied().collect();
+    let mut from: HashMap<usize, Vec<usize>> = HashMap::new();
+    for &(p, q) in &live {
+        from.entry(p).or_default().push(q);
+    }
+    let mut rings: Vec<Vec<usize>> = Vec::new();
+    for &(p, _) in &live {
+        if from.get(&p).map_or(true, |v| v.is_empty()) {
+            continue;
+        }
+        let mut ring = vec![p];
+        let mut at = from.get_mut(&p).and_then(|v| v.pop()).unwrap_or(p);
+        while at != p {
+            ring.push(at);
+            match from.get_mut(&at).and_then(|v| v.pop()) {
+                None => break,
+                Some(next) => at = next,
+            }
+        }
+        rings.push(ring);
+    }
+    let mut keyed: Vec<(f64, Vec<usize>)> = rings
+        .into_iter()
+        .map(|r| {
+            let pts: Vec<V3> = r.iter().map(|&v| mesh.points[v]).collect();
+            (length(turning_of(&pts)), r)
+        })
+        .collect();
+    keyed.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    let rings: Vec<Vec<usize>> = keyed.into_iter().map(|(_, r)| r).collect();
+    // the rest of the solid in connected pieces: one that doesn't reach the outer loop stands on the face or is sunk in it
+    let outer: HashSet<(usize, usize)> = match rings.first() {
+        Some(r) => (0..r.len()).map(|i| side_key(r[i], r[(i + 1) % r.len()])).collect(),
+        None => HashSet::new(),
+    };
+    let mut carried: Vec<usize> = Vec::new();
+    let mut carried_mark = vec![false; mesh.points.len()];
+    let mut seen = in_chosen.clone();
+    for i in 0..n {
+        if seen[i] {
+            continue;
+        }
+        let mut piece = vec![i];
+        seen[i] = true;
+        let mut reaches = false;
+        let mut j = 0;
+        while j < piece.len() {
+            let t = mesh.triangles[piece[j]];
+            for k in 0..3 {
+                let key = side_key(t[k], t[(k + 1) % 3]);
+                if outer.contains(&key) {
+                    reaches = true;
+                }
+                if let Some(list) = by_side.get(&key) {
+                    for &o in list {
+                        if seen[o] {
+                            continue;
+                        }
+                        seen[o] = true;
+                        piece.push(o);
+                    }
+                }
+            }
+            j += 1;
+        }
+        if !reaches {
+            for &p in &piece {
+                for &v in &mesh.triangles[p] {
+                    if !carried_mark[v] {
+                        carried_mark[v] = true;
+                        carried.push(v);
+                    }
+                }
+            }
+        }
+    }
+    let plane = mesh.plane_of[start];
+    let face = Face { normal: mesh.planes[plane].n, mesh, tris: chosen, flat, plane, point: pick.point, rings, carried };
+    Ok(answer(face_value(&face)))
+}
+
+/// planesOfFace: the planes at each corner of the face, in the order a Set has them
+fn planes_of_face(f: &Face) -> HashMap<usize, Vec<usize>> {
+    let mut out: HashMap<usize, Vec<usize>> = HashMap::new();
+    for &i in &f.tris {
+        let p = f.mesh.plane_of[i];
+        for &v in &f.mesh.triangles[i] {
+            let set = out.entry(v).or_default();
+            if !set.contains(&p) {
+                set.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// offCorner: where a corner of the face goes when the face stands off by `distance`, square to its own planes
+fn off_corner(f: &Face, planes_of: &HashMap<usize, Vec<usize>>, v: usize, distance: f64) -> V3 {
+    let ks: Vec<usize> = planes_of.get(&v).cloned().unwrap_or_else(|| vec![f.plane]);
+    let rows: Vec<(V3, f64)> = ks.iter().map(|&k| (f.mesh.planes[k].n, distance)).collect();
+    add(f.mesh.points[v], solve(&rows))
+}
+
+/// turnedOver: each triangle facing the other way
+fn turned_over(tris: &[f64]) -> Vec<f64> {
+    let mut out: Vec<f64> = Vec::with_capacity(tris.len());
+    for t in tris.chunks_exact(9) {
+        out.extend_from_slice(&t[6..9]);
+        out.extend_from_slice(&t[3..6]);
+        out.extend_from_slice(&t[0..3]);
+    }
+    out
+}
+
+/// faceSlab(face, distance): the closed solid between a face and its copy, square sides
+fn face_slab(f: &Face, distance: f64) -> Vec<f64> {
+    let planes = planes_of_face(f);
+    let top = |v: usize| off_corner(f, &planes, v, distance);
+    let pts = &f.mesh.points;
+    let mut out: Vec<f64> = Vec::new();
+    for &i in &f.tris {
+        let [a, b, c] = f.mesh.triangles[i];
+        out.extend_from_slice(&pts[c]);
+        out.extend_from_slice(&pts[b]);
+        out.extend_from_slice(&pts[a]);
+        out.extend_from_slice(&top(a));
+        out.extend_from_slice(&top(b));
+        out.extend_from_slice(&top(c));
+    }
+    for ring in &f.rings {
+        let n = ring.len();
+        for (i, &p) in ring.iter().enumerate() {
+            let q = ring[(i + 1) % n];
+            out.extend_from_slice(&pts[p]);
+            out.extend_from_slice(&pts[q]);
+            out.extend_from_slice(&top(q));
+            out.extend_from_slice(&pts[p]);
+            out.extend_from_slice(&top(q));
+            out.extend_from_slice(&top(p));
+        }
+    }
+    if distance < 0.0 {
+        turned_over(&out)
+    } else {
+        out
+    }
+}
+
+/// ringCorners(points): the corners (the points turning past CREASE), or four round a smooth ring
+fn ring_corners(points: &[V3]) -> Vec<usize> {
+    let n = points.len();
+    let cc = crease_cos();
+    let sharp: Vec<usize> = (0..n)
+        .filter(|&i| {
+            let a = unit(sub(points[i], points[(i + n - 1) % n]));
+            let b = unit(sub(points[(i + 1) % n], points[i]));
+            dot(a, b) < cc
+        })
+        .collect();
+    if !sharp.is_empty() {
+        sharp
+    } else {
+        (0..4).map(|k| (k * n) / 4).collect()
+    }
+}
+
+/// travelLines(face, to): the lines of a face's loops, their copies and lines between, 12 numbers each (a point at each end)
+fn travel_lines(f: &Face, to: &dyn Fn(usize) -> V3) -> Vec<f64> {
+    let pts = &f.mesh.points;
+    let mut out: Vec<f64> = Vec::new();
+    for ring in &f.rings {
+        let n = ring.len();
+        for (i, &p) in ring.iter().enumerate() {
+            let q = ring[(i + 1) % n];
+            out.extend_from_slice(&pts[p]);
+            out.extend_from_slice(&pts[q]);
+            out.extend_from_slice(&to(p));
+            out.extend_from_slice(&to(q));
+        }
+        let rp: Vec<V3> = ring.iter().map(|&v| pts[v]).collect();
+        for i in ring_corners(&rp) {
+            out.extend_from_slice(&pts[ring[i]]);
+            out.extend_from_slice(&to(ring[i]));
+        }
+    }
+    out
+}
+
+/// movedCorner: where a point of the solid goes when Move Face moves the face
+fn moved_corner(f: &Face, on_face: &HashMap<usize, Vec<usize>>, v: usize, distance: f64) -> V3 {
+    let p = f.mesh.points[v];
+    if f.carried.contains(&v) {
+        return add(p, scale(f.normal, distance));
+    }
+    if !on_face.contains_key(&v) {
+        return p;
+    }
+    let mut rows: Vec<(V3, f64)> = vec![(f.normal, distance)];
+    for &k in f.mesh.planes_at[v].iter().filter(|&&k| k != f.plane) {
+        rows.push((f.mesh.planes[k].n, 0.0));
+    }
+    add(p, solve(&rows))
+}
+
+/// movedFace(face, distance): the solid with a flat face moved; a tagged answer
+fn moved_face(f: &Face, distance: f64) -> Result<Value, String> {
+    if !f.flat {
+        return Ok(refusal("Move Face takes a flat face. Use Extrude Face for a curved one."));
+    }
+    let on_face = planes_of_face(f);
+    let points: Vec<V3> = (0..f.mesh.points.len()).map(|v| moved_corner(f, &on_face, v, distance)).collect();
+    let result = match moved(&f.mesh, &points) {
+        Some(r) => r,
+        None => return Ok(refusal("That's too far for this solid: its faces would cross.")),
+    };
+    let original = moved(&f.mesh, &f.mesh.points).ok_or_else(|| to_typescript("a solid whose own corners do not move back"))?;
+    if mesh_volume(&result) < 1e-6 * mesh_volume(&original) {
+        return Ok(refusal("That's too far for this solid: its faces would cross."));
+    }
+    Ok(answer(Value::Nums(result)))
+}
+
+/// ringSlab(ring, normal, distance): the closed solid on a flat ring; a tagged answer
+fn ring_slab(ring: &[V3], normal: V3, distance: f64) -> Value {
+    let way = dot(turning_of(ring), normal);
+    if way.abs() < 1e-6 {
+        return refusal("That curve has no area on this face.");
+    }
+    let round: Vec<V3> = if way > 0.0 { ring.to_vec() } else { ring.iter().rev().copied().collect() };
+    let caps = crate::loft::cap_triangles(&round);
+    if caps.is_empty() {
+        return refusal("That curve crosses itself.");
+    }
+    let off = |p: V3| add(p, scale(normal, distance));
+    let n = round.len();
+    let mut out: Vec<f64> = Vec::new();
+    for [a, b, c] in caps {
+        out.extend_from_slice(&round[c]);
+        out.extend_from_slice(&round[b]);
+        out.extend_from_slice(&round[a]);
+        out.extend_from_slice(&off(round[a]));
+        out.extend_from_slice(&off(round[b]));
+        out.extend_from_slice(&off(round[c]));
+    }
+    for i in 0..n {
+        let (p, q) = (round[i], round[(i + 1) % n]);
+        out.extend_from_slice(&p);
+        out.extend_from_slice(&q);
+        out.extend_from_slice(&off(q));
+        out.extend_from_slice(&p);
+        out.extend_from_slice(&off(q));
+        out.extend_from_slice(&off(p));
+    }
+    answer(Value::Nums(if distance < 0.0 { turned_over(&out) } else { out }))
+}
+
+// ---- ops 524 to 534: the rings, the face wire's loops and the solid edges' helpers (Part 7) ----
+
+/// Argument `i` as a Float64Array.
+fn flat_arg(input: &Value, i: usize, what: &str) -> Result<Vec<f64>, String> {
+    match input.at(i) {
+        Value::F64s(f) => Ok(f.clone()),
+        _ => Err(format!("{what} must be a Float64Array")),
+    }
+}
+
+/// Argument `i` as a number.
+fn num_arg(input: &Value, i: usize, what: &str) -> Result<f64, String> {
+    match input.at(i) {
+        Value::Num(v) => Ok(*v),
+        _ => Err(format!("{what} must be a number")),
+    }
+}
+
+/// Three numbers as a point.
+fn v3_of(f: &[f64]) -> Result<V3, String> {
+    if f.len() != 3 {
+        return Err("a point must be a Float64Array of 3".into());
+    }
+    Ok([f[0], f[1], f[2]])
+}
+
+/// Flat numbers, three to a point, as points.
+fn points_of(f: &[f64]) -> Vec<V3> {
+    f.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect()
+}
+
+/// A whole number from a float, when it is an index into a list of `len`.
+fn index_of(v: f64, len: usize) -> Option<usize> {
+    if v >= 0.0 && v.fract() == 0.0 && (v as usize) < len {
+        Some(v as usize)
+    } else {
+        None
+    }
+}
+
+/// A SolidEdge's point on the face's plane (op 522's formula).
+fn on_face_plane(face: &Face, p: V3) -> V3 {
+    sub(p, scale(face.normal, dot(face.normal, sub(p, face.point))))
+}
+
+/// The edges from their flat 19 numbers each.
+fn edges_of(f: &[f64]) -> Vec<Edge> {
+    (0..f.len() / 19).map(|i| edge_at(f, i * 19)).collect()
+}
+
+/// Whether the edge at index i is an outside corner (its 19th number).
+fn convex_of(f: &[f64], i: usize) -> bool {
+    f[i * 19 + 18] == 1.0
+}
+
+/// insideRing(p, ring, normal): the ring seen along the normal, in the two axes across it.
+fn inside_ring(p: V3, ring: &[V3], normal: V3) -> bool {
+    let (an, bn, cn) = (normal[0].abs(), normal[1].abs(), normal[2].abs());
+    let axis = if cn >= an && cn >= bn {
+        2
+    } else if bn >= an {
+        1
+    } else {
+        0
+    };
+    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let mut inside = false;
+    let n = ring.len();
+    let mut j = n.wrapping_sub(1);
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[j]);
+        if (a[v] > p[v]) != (b[v] > p[v]) && p[u] < ((b[u] - a[u]) * (p[v] - a[v])) / (b[v] - a[v]) + a[u] {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// nestedRings(rings, normal): per shape, its outer ring and its holes (indices into rings), in the TypeScript's order.
+fn nested_rings(rings: &[Vec<V3>], normal: V3) -> Vec<(usize, Vec<usize>)> {
+    let count = rings.len();
+    let depth: Vec<usize> = (0..count).map(|i| (0..count).filter(|&j| j != i && inside_ring(rings[i][0], &rings[j], normal)).count()).collect();
+    let mut out = Vec::new();
+    for i in 0..count {
+        if depth[i] % 2 == 1 {
+            continue;
+        }
+        let holes: Vec<usize> = (0..count).filter(|&j| depth[j] == depth[i] + 1 && inside_ring(rings[j][0], &rings[i], normal)).collect();
+        out.push((i, holes));
+    }
+    out
+}
+
+/// A point's nearest place on a loop of points (nearestOnRing).
+struct Near {
+    side: usize,
+    along: f64,
+    point: V3,
+    off: f64,
+}
+
+fn nearest_on_ring(ring: &[V3], p: V3) -> Near {
+    let mut best = Near { side: 0, along: 0.0, point: ring.first().copied().unwrap_or([0.0; 3]), off: f64::INFINITY };
+    for side in 0..ring.len() {
+        let a = ring[side];
+        let b = ring[(side + 1) % ring.len()];
+        let ab = sub(b, a);
+        let along = js::min(1.0, js::max(0.0, dot(sub(p, a), ab) / js::max(dot(ab, ab), 1e-12)));
+        let point = add(a, scale(ab, along));
+        let off = length(sub(p, point));
+        if off < best.off {
+            best = Near { side, along, point, off };
+        }
+    }
+    best
+}
+
+/// splitFaceRing(face, curve, at): [0, flat points] or [1, message]
+fn split_face_ring(face: &Face, curve: &[V3], at: V3) -> Value {
+    let ring: Vec<V3> = face.rings.first().map(|r| r.iter().map(|&v| face.mesh.points[v]).collect()).unwrap_or_default();
+    let c: Vec<V3> = curve.iter().map(|&p| on_face_plane(face, p)).collect();
+    if ring.len() < 3 || c.len() < 2 {
+        return refusal("That face has no edge to split from.");
+    }
+    let s = nearest_on_ring(&ring, c[0]);
+    let e = nearest_on_ring(&ring, c[c.len() - 1]);
+    let reach = js::max(1.0, ring.iter().fold(0.0, |m, &p| js::max(m, length(sub(p, ring[0])))) * 2e-3);
+    if s.off > reach || e.off > reach {
+        return refusal("An open curve must run from edge to edge of the face. Close it, or draw it to the edges.");
+    }
+    let walk = |from: &Near, to: &Near| -> Vec<V3> {
+        if from.side == to.side && to.along >= from.along {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let mut i = from.side;
+        loop {
+            i = (i + 1) % ring.len();
+            out.push(ring[i]);
+            if i == to.side {
+                break;
+            }
+        }
+        out
+    };
+    let mut line = vec![s.point];
+    line.extend_from_slice(&c[1..c.len() - 1]);
+    line.push(e.point);
+    let mut one = line.clone();
+    one.extend(walk(&e, &s));
+    let out = if inside_ring(at, &one, face.normal) {
+        one
+    } else {
+        let mut rev = line.clone();
+        rev.reverse();
+        rev.extend(walk(&s, &e));
+        rev
+    };
+    answer(Value::Nums(out.iter().flat_map(|p| p.iter().copied()).collect()))
+}
+
+/// faceAndNeighbours(face): the triangles of the face, then of the faces next to it, in the order the Set has them.
+fn face_and_neighbours(face: &Face) -> Vec<usize> {
+    let side_key = |p: usize, q: usize| if p < q { (p, q) } else { (q, p) };
+    let mut by_side: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    for (i, t) in face.mesh.triangles.iter().enumerate() {
+        for k in 0..3 {
+            by_side.entry(side_key(t[k], t[(k + 1) % 3])).or_default().push(i);
+        }
+    }
+    let next = |i: usize| -> Vec<usize> {
+        let t = face.mesh.triangles[i];
+        (0..3).flat_map(|k| by_side.get(&side_key(t[k], t[(k + 1) % 3])).cloned().unwrap_or_default()).collect()
+    };
+    let smooth = crease_cos();
+    let mut out: Vec<usize> = Vec::new();
+    let mut members: HashSet<usize> = HashSet::new();
+    for &i in &face.tris {
+        if members.insert(i) {
+            out.push(i);
+        }
+    }
+    let mut stack: Vec<usize> = Vec::new();
+    for &i in &face.tris {
+        for o in next(i) {
+            if members.insert(o) {
+                out.push(o);
+                stack.push(o);
+            }
+        }
+    }
+    while let Some(i) = stack.pop() {
+        for o in next(i) {
+            if members.contains(&o) {
+                continue;
+            }
+            let same = face.mesh.plane_of[o] == face.mesh.plane_of[i];
+            if !same && dot(face.mesh.planes[face.mesh.plane_of[o]].n, face.mesh.planes[face.mesh.plane_of[i]].n) < smooth {
+                continue;
+            }
+            members.insert(o);
+            out.push(o);
+            stack.push(o);
+        }
+    }
+    out
+}
+
+/// rimSideAt(face, p): the loop nearest p and the side of it
+fn rim_side_at(face: &Face, p: V3) -> (usize, usize) {
+    let mut best = (0usize, 0usize);
+    let mut off = f64::INFINITY;
+    for (r, ring) in face.rings.iter().enumerate() {
+        let pts: Vec<V3> = ring.iter().map(|&v| face.mesh.points[v]).collect();
+        let found = nearest_on_ring(&pts, p);
+        if found.off < off {
+            off = found.off;
+            best = (r, found.side);
+        }
+    }
+    best
+}
+
+/// inwardOfSide(face, ring, side): which way into the face a side of its loop looks (the caller checks the indices)
+fn inward_of_side(face: &Face, ring: usize, side: usize) -> V3 {
+    let r = &face.rings[ring];
+    unit(cross(face.normal, sub(face.mesh.points[r[(side + 1) % r.len()]], face.mesh.points[r[side]])))
+}
+
+/// runOf(sides, count): the sides in order round a loop, when they run on from one another (sides are unique, in order)
+fn run_of(sides: &[usize], count: usize) -> Option<Vec<usize>> {
+    if sides.len() == count {
+        return Some((0..count).collect());
+    }
+    let set: HashSet<usize> = sides.iter().copied().collect();
+    let start: Vec<usize> = sides.iter().copied().filter(|&i| !set.contains(&((i + count - 1) % count))).collect();
+    if start.len() != 1 {
+        return None;
+    }
+    Some((0..sides.len()).map(|k| (start[0] + k) % count).collect())
+}
+
+/// offsetRim(face, ring, sides, distance): [0, closed, flat points] or [1, message]
+fn offset_rim(face: &Face, ring: usize, sides: &[usize], distance: f64) -> Value {
+    let points: Vec<V3> = face.rings[ring].iter().map(|&v| face.mesh.points[v]).collect();
+    let n = points.len();
+    let normal = face.normal;
+    let tagged = |closed: bool, pts: &[V3]| Value::Arr(vec![Value::Num(0.0), Value::Bool(closed), Value::Nums(pts.iter().flat_map(|p| p.iter().copied()).collect())]);
+    let Some(run) = run_of(sides, n) else {
+        return refusal("Only edges that run on from one another can be offset together.");
+    };
+    let look = |i: usize| inward_of_side(face, ring, i);
+    let joined = |a: usize, b: usize, p: V3| add(p, solve(&[(look(a), distance), (look(b), distance), (normal, 0.0)]));
+    let too_far = "That's too far for this face: the curve would cross itself.";
+    let keeps_way = |out: &[V3], was: &[V3]| (0..out.len()).all(|i| i + 1 >= out.len() || dot(sub(out[i + 1], out[i]), sub(was[i + 1], was[i])) > 0.0);
+    if run.len() == n {
+        let out: Vec<V3> = (0..n).map(|i| joined((i + n - 1) % n, i, points[i])).collect();
+        let mut closed_out = out.clone();
+        closed_out.push(out[0]);
+        let mut closed_was = points.clone();
+        closed_was.push(points[0]);
+        return if keeps_way(&closed_out, &closed_was) { tagged(true, &out) } else { refusal(too_far) };
+    }
+    let mut was: Vec<V3> = run.iter().map(|&i| points[i]).collect();
+    was.push(points[(run[run.len() - 1] + 1) % n]);
+    let mut out: Vec<V3> = Vec::with_capacity(was.len());
+    for (k, &p) in was.iter().enumerate() {
+        out.push(if k == 0 {
+            add(p, scale(look(run[0]), distance))
+        } else if k == run.len() {
+            add(p, scale(look(run[k - 1]), distance))
+        } else {
+            joined(run[k - 1], run[k], p)
+        });
+    }
+    if !keeps_way(&out, &was) {
+        return refusal(too_far);
+    }
+    if distance <= 0.0 {
+        return tagged(false, &out);
+    }
+    // into the face, its ends run on to the edge
+    let to_edge = |from: V3, along: V3| -> Option<V3> {
+        let mut best: Option<V3> = None;
+        let mut nearest = f64::INFINITY;
+        for r in &face.rings {
+            for (i, &v) in r.iter().enumerate() {
+                let a = face.mesh.points[v];
+                let b = face.mesh.points[r[(i + 1) % r.len()]];
+                let across = dot(normal, cross(along, sub(b, a)));
+                if across.abs() < 1e-9 {
+                    continue;
+                }
+                let t = dot(normal, cross(sub(a, from), sub(b, a))) / across;
+                let s = dot(normal, cross(sub(a, from), along)) / across;
+                if s < -1e-9 || s > 1.0 + 1e-9 || t.abs() >= nearest {
+                    continue;
+                }
+                nearest = t.abs();
+                best = Some(add(from, scale(along, t)));
+            }
+        }
+        best
+    };
+    let m = out.len();
+    let start = to_edge(out[0], unit(sub(out[0], out[1])));
+    let end = to_edge(out[m - 1], unit(sub(out[m - 1], out[m - 2])));
+    let (Some(start), Some(end)) = (start, end) else {
+        return refusal("That's farther than this face reaches.");
+    };
+    out[0] = start;
+    out[m - 1] = end;
+    if keeps_way(&out, &was) {
+        tagged(false, &out)
+    } else {
+        refusal(too_far)
+    }
+}
+
+/// Nearest edge to a point among those bounding the face there (onFace's test with its tolerance).
+fn on_face(e: &Edge, point: V3, normal: V3, tol: f64) -> bool {
+    let same = |n: V3| dot(n, normal) > 0.999 && dot(n, sub(e.a, point)).abs() < tol;
+    same(e.n1) || same(e.n2)
+}
+
+/// tangentChain(edges, start): the edges running on smoothly from start, in the order the TypeScript's Set has them.
+fn tangent_chain(edges: &[Edge], start: usize) -> Vec<usize> {
+    let tol = js::max(1e-3, length(edges[start].a) * 1e-6);
+    let near = |p: V3, q: V3| length(sub(p, q)) <= tol;
+    let cos = js::cos((35.0 * std::f64::consts::PI) / 180.0);
+    let mut in_chain = vec![false; edges.len()];
+    in_chain[start] = true;
+    let mut order = vec![start];
+    let mut stack = vec![start];
+    while let Some(ei) = stack.pop() {
+        let e = &edges[ei];
+        let dir = unit(sub(e.b, e.a));
+        for (i, o) in edges.iter().enumerate() {
+            if in_chain[i] {
+                continue;
+            }
+            let other = unit(sub(o.b, o.a));
+            let joined = if near(o.a, e.b) || near(o.b, e.a) {
+                1.0
+            } else if near(o.a, e.a) || near(o.b, e.b) {
+                -1.0
+            } else {
+                0.0
+            };
+            if joined != 0.0 && dot(dir, other) * joined >= cos {
+                in_chain[i] = true;
+                order.push(i);
+                stack.push(i);
+            }
+        }
+    }
+    order
+}
+
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         1 => {
@@ -1219,6 +2092,259 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 _ => return Err("the angle must be a number".into()),
             };
             tapered_face(&flat, face, reference, angle)
+        }
+        13 => {
+            // 513 meshVolume(flat triangles): the volume, made positive
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            Ok(Value::Num(mesh_volume(&flat)))
+        }
+        14 => {
+            // 514 isClosedMesh(flat triangles): a Boolean
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            Ok(Value::Bool(is_closed_mesh(&flat)?))
+        }
+        15 => {
+            // 515 healed(flat triangles): flat triangles, indexed
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            Ok(Value::Nums(healed(&flat)?))
+        }
+        16 => {
+            // 516 faceOutline(flat triangles, picks (6 numbers each)): 6 numbers a side
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            let picks: Vec<Pick> = match input.at(1) {
+                Value::F64s(f) => (0..f.len() / 6).map(|i| pick_at(f, i * 6)).collect(),
+                _ => return Err("the picks must be a Float64Array".into()),
+            };
+            Ok(Value::Nums(face_outline(&flat, &picks)?))
+        }
+        17 => {
+            // 517 solidFace(flat triangles, pick (6 numbers)): [0, face] or [1, message]
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            let pick = match input.at(1) {
+                Value::F64s(f) if f.len() == 6 => pick_at(f, 0),
+                _ => return Err("the pick must be a Float64Array of 6".into()),
+            };
+            solid_face(&flat, pick)
+        }
+        18 => {
+            // 518 faceSlab(face (11 arguments), distance): flat triangles
+            let face = read_face(&input, 0)?;
+            let d = match input.at(11) {
+                Value::Num(d) => *d,
+                _ => return Err("the distance must be a number".into()),
+            };
+            Ok(Value::Nums(face_slab(&face, d)))
+        }
+        19 => {
+            // 519 faceSlabLines(face, distance): flat lines, 6 numbers each
+            let face = read_face(&input, 0)?;
+            let d = match input.at(11) {
+                Value::Num(d) => *d,
+                _ => return Err("the distance must be a number".into()),
+            };
+            let on_face = planes_of_face(&face);
+            Ok(Value::Nums(travel_lines(&face, &|v: usize| off_corner(&face, &on_face, v, d))))
+        }
+        20 => {
+            // 520 movedFace(face, distance): [0, flat triangles] or [1, message]
+            let face = read_face(&input, 0)?;
+            let d = match input.at(11) {
+                Value::Num(d) => *d,
+                _ => return Err("the distance must be a number".into()),
+            };
+            moved_face(&face, d)
+        }
+        21 => {
+            // 521 movedFaceLines(face, distance): flat lines, 6 numbers each
+            let face = read_face(&input, 0)?;
+            let d = match input.at(11) {
+                Value::Num(d) => *d,
+                _ => return Err("the distance must be a number".into()),
+            };
+            let on_face = planes_of_face(&face);
+            Ok(Value::Nums(travel_lines(&face, &|v: usize| moved_corner(&face, &on_face, v, d))))
+        }
+        22 => {
+            // 522 onFacePlane(face, points flat): the points carried onto the face's plane, flat
+            let face = read_face(&input, 0)?;
+            let pts = match input.at(11) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the points must be a Float64Array".into()),
+            };
+            let out: Vec<f64> = pts
+                .chunks_exact(3)
+                .map(|t| sub([t[0], t[1], t[2]], scale(face.normal, dot(face.normal, sub([t[0], t[1], t[2]], face.point)))))
+                .flat_map(|p| p)
+                .collect();
+            Ok(Value::Nums(out))
+        }
+        23 => {
+            // 523 ringSlab(flat ring, normal (3), distance): [0, flat triangles] or [1, message]
+            let ring = match input.at(0) {
+                Value::F64s(f) => f.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect::<Vec<V3>>(),
+                _ => return Err("the ring must be a Float64Array".into()),
+            };
+            let normal = match input.at(1) {
+                Value::F64s(f) if f.len() == 3 => [f[0], f[1], f[2]],
+                _ => return Err("the normal must be a Float64Array of 3".into()),
+            };
+            let d = match input.at(2) {
+                Value::Num(d) => *d,
+                _ => return Err("the distance must be a number".into()),
+            };
+            if !ring.iter().flatten().chain(normal.iter()).chain(std::iter::once(&d)).all(|v| v.is_finite()) {
+                return Err(to_typescript("a point that is not finite"));
+            }
+            Ok(ring_slab(&ring, normal, d))
+        }
+        24 => {
+            // 524 insideRing(point, flat ring, normal): a Boolean
+            let p = v3_of(&flat_arg(&input, 0, "the point")?)?;
+            let ring = points_of(&flat_arg(&input, 1, "the ring")?);
+            let normal = v3_of(&flat_arg(&input, 2, "the normal")?)?;
+            Ok(Value::Bool(inside_ring(p, &ring, normal)))
+        }
+        25 => {
+            // 525 nestedRings(flat points, ring lengths, normal): per shape, its outer ring, its hole count, then the holes
+            let pts = points_of(&flat_arg(&input, 0, "the rings")?);
+            let counts = flat_arg(&input, 1, "the ring lengths")?;
+            let normal = v3_of(&flat_arg(&input, 2, "the normal")?)?;
+            let mut rings: Vec<Vec<V3>> = Vec::with_capacity(counts.len());
+            let mut k = 0usize;
+            for &c in &counts {
+                let c = c as usize;
+                rings.push(pts[k..k + c].to_vec());
+                k += c;
+            }
+            // an empty ring makes the TypeScript throw (r[0] is undefined), so it runs there
+            if rings.iter().any(|r| r.is_empty()) {
+                return Err(to_typescript("a ring with no points"));
+            }
+            let mut out: Vec<f64> = Vec::new();
+            for (outer, holes) in nested_rings(&rings, normal) {
+                out.push(outer as f64);
+                out.push(holes.len() as f64);
+                out.extend(holes.iter().map(|&h| h as f64));
+            }
+            Ok(Value::Nums(out))
+        }
+        26 => {
+            // 526 splitFaceRing(face (11 arguments), flat curve, point): [0, flat points] or [1, message]
+            let face = read_face(&input, 0)?;
+            let curve = points_of(&flat_arg(&input, 11, "the curve")?);
+            let at = v3_of(&flat_arg(&input, 12, "the point")?)?;
+            Ok(split_face_ring(&face, &curve, at))
+        }
+        27 => {
+            // 527 faceAndNeighbours(face): the triangles, in the order the Set has them
+            let face = read_face(&input, 0)?;
+            Ok(Value::Nums(face_and_neighbours(&face).into_iter().map(|i| i as f64).collect()))
+        }
+        28 => {
+            // 528 rimSideAt(face, point): [ring, side]
+            let face = read_face(&input, 0)?;
+            let p = v3_of(&flat_arg(&input, 11, "the point")?)?;
+            let (ring, side) = rim_side_at(&face, p);
+            Ok(Value::Nums(vec![ring as f64, side as f64]))
+        }
+        29 => {
+            // 529 inwardOfSide(face, ring, side): the way into the face, 3 numbers
+            let face = read_face(&input, 0)?;
+            let ring = num_arg(&input, 11, "the ring")?;
+            let side = num_arg(&input, 12, "the side")?;
+            let Some(r) = index_of(ring, face.rings.len()) else {
+                return Err(to_typescript("a ring that is not one of the face's"));
+            };
+            let Some(s) = index_of(side, face.rings[r].len()) else {
+                return Err(to_typescript("a side that is not one of the ring's"));
+            };
+            Ok(Value::Nums(inward_of_side(&face, r, s).to_vec()))
+        }
+        30 => {
+            // 530 offsetRim(face, ring, sides (flat, in order), distance): [0, closed, flat points] or [1, message]
+            let face = read_face(&input, 0)?;
+            let ring = num_arg(&input, 11, "the ring")?;
+            let sides_f = flat_arg(&input, 12, "the sides")?;
+            let distance = num_arg(&input, 13, "the distance")?;
+            let Some(r) = index_of(ring, face.rings.len()) else {
+                return Err(to_typescript("a ring that is not one of the face's"));
+            };
+            let n = face.rings[r].len();
+            if n == 0 {
+                return Err(to_typescript("an empty ring"));
+            }
+            let mut sides: Vec<usize> = Vec::with_capacity(sides_f.len());
+            for &s in &sides_f {
+                match index_of(s, n) {
+                    Some(i) => sides.push(i),
+                    None => return Err(to_typescript("a side that is not one of the ring's")),
+                }
+            }
+            Ok(offset_rim(&face, r, &sides, distance))
+        }
+        31 => {
+            // 531 nearestEdge(flat edges, point, normal): the index, or null
+            let edges = edges_of(&flat_arg(&input, 0, "the edges")?);
+            let point = v3_of(&flat_arg(&input, 1, "the point")?)?;
+            let normal = v3_of(&flat_arg(&input, 2, "the normal")?)?;
+            let tol = js::max(1.0, length(point) * 1e-5);
+            let mut best: Option<usize> = None;
+            let mut best_d = f64::INFINITY;
+            for (i, e) in edges.iter().enumerate() {
+                if !on_face(e, point, normal, tol) {
+                    continue;
+                }
+                let d = dist_seg(point, e.a, e.b);
+                if d < best_d {
+                    best_d = d;
+                    best = Some(i);
+                }
+            }
+            Ok(match best {
+                Some(i) => Value::Num(i as f64),
+                None => Value::Null,
+            })
+        }
+        32 => {
+            // 532 faceEdges(flat edges, point, normal): the indices of the edges round the face
+            let edges = edges_of(&flat_arg(&input, 0, "the edges")?);
+            let point = v3_of(&flat_arg(&input, 1, "the point")?)?;
+            let normal = v3_of(&flat_arg(&input, 2, "the normal")?)?;
+            let tol = js::max(1.0, length(point) * 1e-5);
+            Ok(Value::Nums(edges.iter().enumerate().filter(|(_, e)| on_face(e, point, normal, tol)).map(|(i, _)| i as f64).collect()))
+        }
+        33 => {
+            // 533 tangentChain(flat edges, start): the chain's indices
+            let f = flat_arg(&input, 0, "the edges")?;
+            let start = num_arg(&input, 1, "the start")?;
+            let edges = edges_of(&f);
+            let Some(s) = index_of(start, edges.len()) else {
+                return Err(to_typescript("a start that is not one of the edges"));
+            };
+            Ok(Value::Nums(tangent_chain(&edges, s).into_iter().map(|i| i as f64).collect()))
+        }
+        34 => {
+            // 534 edgeProblem(flat edge of 19): a Boolean, whether the edge is an outside corner (its problem is none)
+            let f = flat_arg(&input, 0, "the edge")?;
+            if f.len() != 19 {
+                return Err("an edge is 19 numbers".into());
+            }
+            Ok(Value::Bool(convex_of(&f, 0)))
         }
         _ => Err(format!("no solidOps operation {own}")),
     }

@@ -10,7 +10,7 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type EditSession, type Pt } from "@rodeo.build/vwx";
 import { addSpace } from "./make.ts";
 import { allSpaces, boundaryOf, F, measured, spaceOf } from "@rodeo.build/vwx/space";
-import { refitSpace, refitSpaces } from "./refit.ts";
+import { refitSpace, refitSpaces } from "@rodeo.build/building/spaceRefit";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

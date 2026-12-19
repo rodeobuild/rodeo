@@ -9,7 +9,7 @@ import type { Mesh3D } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { checkRow, placeTextAtClick, propertyList, propertyText, unitSelect, writeTextFile, type PropertyLine, type Unit } from "./engineeringProperties.ts";
-import { solidOf, type Solid } from "./meshSolid.ts";
+import { solidOf, type Solid } from "@rodeo.build/geom/meshSolid";
 import { showDialog } from "./menubar.ts";
 import { isDerivedId } from "./scene.ts";
 import { store } from "./state.ts";

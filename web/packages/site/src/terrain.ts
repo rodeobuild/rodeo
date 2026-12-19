@@ -132,6 +132,14 @@ export function sampleGridTs(
 
 /** The lowest and highest finite values of a grid (0 and 0 when there are none). */
 export function gridRange(grid: ArrayLike<number>): { min: number; max: number } {
+  const out = wasm.call(551, [grid]);
+  if (out === NO_WASM) return gridRangeTs(grid);
+  const f = out as Float64Array;
+  return { min: f[0], max: f[1] };
+}
+
+/** gridRange, in TypeScript. */
+export function gridRangeTs(grid: ArrayLike<number>): { min: number; max: number } {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
   for (let i = 0; i < grid.length; i++) {

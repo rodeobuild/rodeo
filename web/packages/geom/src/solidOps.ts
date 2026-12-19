@@ -242,6 +242,13 @@ function withoutSpareCorners(points: readonly Vec3[], triangles: readonly (reado
 
 /** Whether every side of the mesh is shared by two triangles. */
 export function isClosedMesh(triangles: ArrayLike<number>): boolean {
+  const out = wasm.call(514, [Float64Array.from(triangles)]);
+  if (out === NO_WASM) return isClosedMeshTs(triangles);
+  return out as boolean;
+}
+
+/** isClosedMesh in TypeScript alone (the body that geom.wasm's op 514 ports). */
+export function isClosedMeshTs(triangles: ArrayLike<number>): boolean {
   const { points, triangles: list } = stitched(triangles);
   const sides = new Map<number, number>();
   for (const t of list) {
@@ -257,6 +264,13 @@ export function isClosedMesh(triangles: ArrayLike<number>): boolean {
 
 /** The solid's triangles with its sides all shared and its faces all facing out, as the booleans need them. */
 export function healed(triangles: ArrayLike<number>): number[] {
+  const out = wasm.call(515, [Float64Array.from(triangles)]);
+  if (out === NO_WASM) return healedTs(triangles);
+  return out as number[];
+}
+
+/** healed in TypeScript alone (the body that geom.wasm's op 515 ports). */
+export function healedTs(triangles: ArrayLike<number>): number[] {
   const { points, triangles: list } = indexed(triangles);
   return list.flatMap(([a, b, c]) => [...points[a], ...points[b], ...points[c]]);
 }
@@ -370,6 +384,13 @@ function onFace(e: SolidEdge, point: Vec3, normal: Vec3, tol: number): boolean {
 
 /** The index of the edge nearest a clicked point, among those bounding the clicked face; null with none. */
 export function nearestEdge(edges: readonly SolidEdge[], point: Vec3, normal: Vec3): number | null {
+  const out = wasm.call(531, [edgesArg(edges), Float64Array.from(point), Float64Array.from(normal)]);
+  if (out === NO_WASM) return nearestEdgeTs(edges, point, normal);
+  return out as number | null;
+}
+
+/** nearestEdge in TypeScript alone (the body that geom.wasm's op 531 ports). */
+export function nearestEdgeTs(edges: readonly SolidEdge[], point: Vec3, normal: Vec3): number | null {
   const tol = Math.max(1, length(point) * 1e-5);
   let best: number | null = null;
   let bestD = Infinity;
@@ -386,12 +407,26 @@ export function nearestEdge(edges: readonly SolidEdge[], point: Vec3, normal: Ve
 
 /** The edges round the clicked face. */
 export function faceEdges(edges: readonly SolidEdge[], point: Vec3, normal: Vec3): number[] {
+  const out = wasm.call(532, [edgesArg(edges), Float64Array.from(point), Float64Array.from(normal)]);
+  if (out === NO_WASM) return faceEdgesTs(edges, point, normal);
+  return out as number[];
+}
+
+/** faceEdges in TypeScript alone (the body that geom.wasm's op 532 ports). */
+export function faceEdgesTs(edges: readonly SolidEdge[], point: Vec3, normal: Vec3): number[] {
   const tol = Math.max(1, length(point) * 1e-5);
   return edges.flatMap((e, i) => (onFace(e, point, normal, tol) ? [i] : []));
 }
 
 /** The chain of edges running on smoothly from edge `start`: all of a cylinder's rim from one of its pieces. */
 export function tangentChain(edges: readonly SolidEdge[], start: number): number[] {
+  const out = wasm.call(533, [edgesArg(edges), start]);
+  if (out === NO_WASM) return tangentChainTs(edges, start);
+  return out as number[];
+}
+
+/** tangentChain in TypeScript alone (the body that geom.wasm's op 533 ports). */
+export function tangentChainTs(edges: readonly SolidEdge[], start: number): number[] {
   const tol = Math.max(1e-3, length(edges[start].a) * 1e-6);
   const near = (p: Vec3, q: Vec3): boolean => length(sub(p, q)) <= tol;
   const chain = new Set([start]);
@@ -434,6 +469,13 @@ function prism(start: readonly Vec3[], end: readonly Vec3[]): number[] {
 
 /** Why the edge can't be cut, or null: only an outside corner has anything to take off. */
 export function edgeProblem(e: SolidEdge): string | null {
+  const out = wasm.call(534, [edgesArg([e])]);
+  if (out === NO_WASM) return edgeProblemTs(e);
+  return out ? null : "This only cuts outside corners, and that edge is an inside corner.";
+}
+
+/** edgeProblem in TypeScript alone (the body that geom.wasm's op 534 ports). */
+export function edgeProblemTs(e: SolidEdge): string | null {
   return e.convex ? null : "This only cuts outside corners, and that edge is an inside corner.";
 }
 
@@ -694,6 +736,13 @@ export function tangentFacesTs(triangles: ArrayLike<number>, pick: FacePick): Fa
 
 /** The line segments round the picked faces, 6 numbers each. */
 export function faceOutline(triangles: ArrayLike<number>, picks: readonly FacePick[]): number[] {
+  const out = wasm.call(516, [Float64Array.from(triangles), Float64Array.from(picks.flatMap((p) => [...p.point, ...p.normal]))]);
+  if (out === NO_WASM) return faceOutlineTs(triangles, picks);
+  return out as number[];
+}
+
+/** faceOutline in TypeScript alone (the body that geom.wasm's op 516 ports). */
+export function faceOutlineTs(triangles: ArrayLike<number>, picks: readonly FacePick[]): number[] {
   const mesh = welded(triangles);
   const picked = planesPicked(mesh, picks);
   const seen = new Map<string, [number, number, boolean]>();
@@ -815,6 +864,72 @@ const distanceToTriangle = (p: Vec3, a: Vec3, b: Vec3, c: Vec3): number => {
 const turningOf = (ring: readonly Vec3[]): Vec3 => ring.reduce<Vec3>((sum, p, i) => add(sum, cross(p, ring[(i + 1) % ring.length])), [0, 0, 0]);
 
 /** One face of a solid, as Push/Pull and Offset Edge take it: flat, or a smooth run of facets. */
+/** A SolidFace as geom.wasm's solidFace answer gives it (its wire), before it is rebuilt. */
+interface FaceWire {
+  readonly mesh: { readonly points: number[]; readonly triangles: number[]; readonly planes: { readonly n: number[]; readonly d: number }[]; readonly planeOf: number[]; readonly planesAt: number[][]; readonly tol: number };
+  readonly triangles: number[];
+  readonly flat: boolean;
+  readonly plane: number;
+  readonly normal: number[];
+  readonly point: number[];
+  readonly rings: number[][];
+  readonly carried: number[];
+}
+
+/** The planes at each corner as Sets; a corner no triangle uses stays a hole, as the TypeScript's array does. */
+function sparseSets(lists: number[][]): Set<number>[] {
+  const out: Set<number>[] = [];
+  lists.forEach((list, i) => {
+    if (list.length) out[i] = new Set(list);
+  });
+  return out;
+}
+
+/** The SolidFace that a wire stands for: the same mesh, sets and loops as solidFaceTs builds. */
+function faceOf(w: FaceWire): SolidFace {
+  const pts = w.mesh.points;
+  const points: Vec3[] = [];
+  for (let i = 0; i + 2 < pts.length; i += 3) points.push([pts[i]!, pts[i + 1]!, pts[i + 2]!]);
+  const tri = w.mesh.triangles;
+  const triangles: [number, number, number][] = [];
+  for (let i = 0; i + 2 < tri.length; i += 3) triangles.push([tri[i]!, tri[i + 1]!, tri[i + 2]!]);
+  const mesh: WeldedMesh = {
+    points,
+    triangles,
+    planes: w.mesh.planes.map((p) => ({ n: [p.n[0]!, p.n[1]!, p.n[2]!], d: p.d })),
+    planeOf: w.mesh.planeOf,
+    planesAt: sparseSets(w.mesh.planesAt),
+    tol: w.mesh.tol,
+  };
+  return {
+    mesh,
+    triangles: new Set(w.triangles),
+    flat: w.flat,
+    plane: w.plane,
+    normal: [w.normal[0]!, w.normal[1]!, w.normal[2]!],
+    point: [w.point[0]!, w.point[1]!, w.point[2]!],
+    rings: w.rings,
+    carried: new Set(w.carried),
+  };
+}
+
+/** A SolidFace's arguments for geom.wasm's face ops (518 to 523 read them from argument 0 on). */
+export function faceArgs(f: SolidFace): unknown[] {
+  return [
+    Float64Array.from(f.mesh.points.flat()),
+    Float64Array.from(f.mesh.triangles.flat()),
+    Float64Array.from(f.mesh.planes.flatMap((p) => [...p.n, p.d])),
+    Float64Array.from(f.mesh.planeOf),
+    Float64Array.from(Array.from(f.mesh.planesAt, (set) => [...(set ?? [])]).flat()),
+    Float64Array.from(Array.from(f.mesh.planesAt, (set) => set?.size ?? 0)),
+    Float64Array.from([...f.triangles]),
+    Float64Array.from(f.rings.flat()),
+    Float64Array.from(f.rings.map((r) => r.length)),
+    Float64Array.from([...f.carried]),
+    Float64Array.from([f.flat ? 1 : 0, f.plane, ...f.normal, ...f.point, f.mesh.tol]),
+  ];
+}
+
 export interface SolidFace {
   readonly mesh: WeldedMesh;
   /** the triangles it's made of */
@@ -834,6 +949,15 @@ export interface SolidFace {
 
 /** The face a click landed on; a string says why there's none. */
 export function solidFace(triangles: ArrayLike<number>, pick: FacePick): SolidFace | string {
+  const out = wasm.call(517, [Float64Array.from(triangles), Float64Array.from([...pick.point, ...pick.normal])]);
+  if (out === NO_WASM) return solidFaceTs(triangles, pick);
+  // [0, face] or [1, message]
+  const r = out as [number, FaceWire | string];
+  return r[0] === 1 ? (r[1] as string) : faceOf(r[1] as FaceWire);
+}
+
+/** solidFace in TypeScript alone (the body that geom.wasm's op 517 ports). */
+export function solidFaceTs(triangles: ArrayLike<number>, pick: FacePick): SolidFace | string {
   const mesh = welded(triangles);
   const planes = planesPicked(mesh, [pick]);
   let start = -1;
@@ -956,6 +1080,13 @@ function turnedOver(triangles: readonly number[]): number[] {
  * Extrude Face adds it to the solid or takes it away.
  */
 export function faceSlab(face: SolidFace, distance: number): number[] {
+  const out = wasm.call(518, [...faceArgs(face), distance]);
+  if (out === NO_WASM) return faceSlabTs(face, distance);
+  return out as number[];
+}
+
+/** faceSlab in TypeScript alone (the body that geom.wasm's op 518 ports). */
+export function faceSlabTs(face: SolidFace, distance: number): number[] {
   const { mesh } = face;
   const planes = planesOfFace(face);
   const top = (v: number): Vec3 => offCorner(face, planes, v, distance);
@@ -998,6 +1129,13 @@ function travelLines(face: SolidFace, to: (v: number) => Vec3): number[] {
 }
 
 export function faceSlabLines(face: SolidFace, distance: number): number[] {
+  const out = wasm.call(519, [...faceArgs(face), distance]);
+  if (out === NO_WASM) return faceSlabLinesTs(face, distance);
+  return out as number[];
+}
+
+/** faceSlabLines in TypeScript alone (the body that geom.wasm's op 519 ports). */
+export function faceSlabLinesTs(face: SolidFace, distance: number): number[] {
   const planes = planesOfFace(face);
   return travelLines(face, (v) => offCorner(face, planes, v, distance));
 }
@@ -1014,6 +1152,15 @@ function movedCorner(face: SolidFace, onFace: ReadonlyMap<number, ReadonlySet<nu
 
 /** The solid with a flat face moved by `distance`, its neighbours running on to meet it. A string says why it can't be done. */
 export function movedFace(face: SolidFace, distance: number): number[] | string {
+  const out = wasm.call(520, [...faceArgs(face), distance]);
+  if (out === NO_WASM) return movedFaceTs(face, distance);
+  // [0, flat triangles] or [1, message]
+  const r = out as [number, number[] | string];
+  return r[1];
+}
+
+/** movedFace in TypeScript alone (the body that geom.wasm's op 520 ports). */
+export function movedFaceTs(face: SolidFace, distance: number): number[] | string {
   if (!face.flat) return "Move Face takes a flat face. Use Extrude Face for a curved one.";
   const onFace = planesOfFace(face);
   const points = face.mesh.points.map((_, v) => movedCorner(face, onFace, v, distance));
@@ -1024,17 +1171,43 @@ export function movedFace(face: SolidFace, distance: number): number[] | string 
 }
 
 export function movedFaceLines(face: SolidFace, distance: number): number[] {
+  const out = wasm.call(521, [...faceArgs(face), distance]);
+  if (out === NO_WASM) return movedFaceLinesTs(face, distance);
+  return out as number[];
+}
+
+/** movedFaceLines in TypeScript alone (the body that geom.wasm's op 521 ports). */
+export function movedFaceLinesTs(face: SolidFace, distance: number): number[] {
   const onFace = planesOfFace(face);
   return travelLines(face, (v) => movedCorner(face, onFace, v, distance));
 }
 
 /** A curve laid on a face's plane, along the face's normal. */
 export function onFacePlane(face: SolidFace, points: readonly Vec3[]): Vec3[] {
+  const out = wasm.call(522, [...faceArgs(face), Float64Array.from(points.flat())]);
+  if (out === NO_WASM) return onFacePlaneTs(face, points);
+  const f = out as number[];
+  const ring: Vec3[] = [];
+  for (let i = 0; i + 2 < f.length; i += 3) ring.push([f[i]!, f[i + 1]!, f[i + 2]!]);
+  return ring;
+}
+
+/** onFacePlane in TypeScript alone (the body that geom.wasm's op 522 ports). */
+export function onFacePlaneTs(face: SolidFace, points: readonly Vec3[]): Vec3[] {
   return points.map((p) => sub(p, scale(face.normal, dot(face.normal, sub(p, face.point)))));
 }
 
 /** The closed solid on a flat ring, `distance` along `normal`; a string says why there's none. */
 export function ringSlab(ring: readonly Vec3[], normal: Vec3, distance: number): number[] | string {
+  const out = wasm.call(523, [Float64Array.from(ring.flat()), Float64Array.from(normal), distance]);
+  if (out === NO_WASM) return ringSlabTs(ring, normal, distance);
+  // [0, flat triangles] or [1, message]
+  const r = out as [number, number[] | string];
+  return r[1];
+}
+
+/** ringSlab in TypeScript alone (the body that geom.wasm's op 523 ports). */
+export function ringSlabTs(ring: readonly Vec3[], normal: Vec3, distance: number): number[] | string {
   const way = dot(turningOf(ring), normal);
   if (Math.abs(way) < 1e-6) return "That curve has no area on this face.";
   const round = way > 0 ? ring : [...ring].reverse();
@@ -1050,7 +1223,29 @@ export function ringSlab(ring: readonly Vec3[], normal: Vec3, distance: number):
   return distance < 0 ? turnedOver(out) : out;
 }
 
-export const insideRing = (p: Vec3, ring: readonly Vec3[], normal: Vec3): boolean => {
+/** The flat points a ring crosses to geom.wasm as. */
+const flatPoints = (ring: readonly Vec3[]): Float64Array => Float64Array.from(ring.flat());
+
+/** The solid edges as geom.wasm reads them: 19 numbers an edge, convex as 1 or 0. */
+const edgesArg = (edges: readonly SolidEdge[]): Float64Array =>
+  Float64Array.from(edges.flatMap((e) => [...e.a, ...e.b, ...e.n1, ...e.n2, ...e.d1, ...e.d2, e.convex ? 1 : 0]));
+
+/** The points in a flat list of 3 numbers each. */
+const pointsOf = (f: number[]): Vec3[] => {
+  const out: Vec3[] = [];
+  for (let i = 0; i + 2 < f.length; i += 3) out.push([f[i]!, f[i + 1]!, f[i + 2]!]);
+  return out;
+};
+
+/** Whether a point is inside a ring seen along the normal (in geom.wasm, op 524, when it is in use). */
+export function insideRing(p: Vec3, ring: readonly Vec3[], normal: Vec3): boolean {
+  const out = wasm.call(524, [Float64Array.from(p), flatPoints(ring), Float64Array.from(normal)]);
+  if (out === NO_WASM) return insideRingTs(p, ring, normal);
+  return out as boolean;
+}
+
+/** insideRing in TypeScript alone (the body that geom.wasm's op 524 ports). */
+export const insideRingTs = (p: Vec3, ring: readonly Vec3[], normal: Vec3): boolean => {
   // the ring seen along the normal, in two axes across it
   const axis = Math.abs(normal[2]) >= Math.abs(normal[0]) && Math.abs(normal[2]) >= Math.abs(normal[1]) ? 2 : Math.abs(normal[1]) >= Math.abs(normal[0]) ? 1 : 0;
   const [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
@@ -1064,8 +1259,21 @@ export const insideRing = (p: Vec3, ring: readonly Vec3[], normal: Vec3): boolea
 
 /** Closed rings on one plane, sorted into shapes: a ring inside another is that one's hole, and one inside that a shape again. */
 export function nestedRings(rings: readonly (readonly Vec3[])[], normal: Vec3): { readonly outer: readonly Vec3[]; readonly holes: readonly (readonly Vec3[])[] }[] {
-  const depth = rings.map((r, i) => rings.filter((o, j) => j !== i && insideRing(r[0], o, normal)).length);
-  return rings.flatMap((outer, i) => (depth[i] % 2 ? [] : [{ outer, holes: rings.filter((r, j) => depth[j] === depth[i] + 1 && insideRing(r[0], outer, normal)) }]));
+  const out = wasm.call(525, [Float64Array.from(rings.flatMap((r) => r.flat())), Float64Array.from(rings, (r) => r.length), Float64Array.from(normal)]);
+  if (out === NO_WASM) return nestedRingsTs(rings, normal);
+  // [outer ring, hole count, the hole rings] for each shape, as indices into rings
+  const f = out as number[];
+  const shapes: { readonly outer: readonly Vec3[]; readonly holes: readonly (readonly Vec3[])[] }[] = [];
+  for (let i = 0; i < f.length; i += 2 + f[i + 1]!) {
+    shapes.push({ outer: rings[f[i]!]!, holes: f.slice(i + 2, i + 2 + f[i + 1]!).map((k) => rings[k]!) });
+  }
+  return shapes;
+}
+
+/** nestedRings in TypeScript alone (the body that geom.wasm's op 525 ports). */
+export function nestedRingsTs(rings: readonly (readonly Vec3[])[], normal: Vec3): { readonly outer: readonly Vec3[]; readonly holes: readonly (readonly Vec3[])[] }[] {
+  const depth = rings.map((r, i) => rings.filter((o, j) => j !== i && insideRingTs(r[0], o, normal)).length);
+  return rings.flatMap((outer, i) => (depth[i] % 2 ? [] : [{ outer, holes: rings.filter((r, j) => depth[j] === depth[i] + 1 && insideRingTs(r[0], outer, normal)) }]));
 }
 
 /** Nearest place on a face's ring to `p`: the side, how far along it, and how far off. */
@@ -1084,8 +1292,17 @@ function nearestOnRing(ring: readonly Vec3[], p: Vec3): { side: number; along: n
 
 /** The part of a face on the clicked side of an open curve running from edge to edge, as a ring; a string says why there's none. */
 export function splitFaceRing(face: SolidFace, curve: readonly Vec3[], at: Vec3): Vec3[] | string {
+  const out = wasm.call(526, [...faceArgs(face), flatPoints(curve), Float64Array.from(at)]);
+  if (out === NO_WASM) return splitFaceRingTs(face, curve, at);
+  // [0, flat points] or [1, message]
+  const r = out as [number, number[] | string];
+  return r[0] === 1 ? (r[1] as string) : pointsOf(r[1] as number[]);
+}
+
+/** splitFaceRing in TypeScript alone (the body that geom.wasm's op 526 ports). */
+export function splitFaceRingTs(face: SolidFace, curve: readonly Vec3[], at: Vec3): Vec3[] | string {
   const ring = (face.rings[0] ?? []).map((v) => face.mesh.points[v]);
-  const c = onFacePlane(face, curve);
+  const c = onFacePlaneTs(face, curve);
   if (ring.length < 3 || c.length < 2) return "That face has no edge to split from.";
   const [s, e] = [nearestOnRing(ring, c[0]), nearestOnRing(ring, c[c.length - 1])];
   const reach = Math.max(1, ring.reduce((m, p) => Math.max(m, length(sub(p, ring[0]))), 0) * 2e-3);
@@ -1102,11 +1319,18 @@ export function splitFaceRing(face: SolidFace, curve: readonly Vec3[], at: Vec3)
   };
   const line = [s.point, ...c.slice(1, -1), e.point];
   const one = [...line, ...walk(e, s)];
-  return insideRing(at, one, face.normal) ? one : [...[...line].reverse(), ...walk(s, e)];
+  return insideRingTs(at, one, face.normal) ? one : [...[...line].reverse(), ...walk(s, e)];
 }
 
 /** The triangles of a face, of the faces next to it, and of the faces running smoothly on from those. */
 export function faceAndNeighbours(face: SolidFace): Set<number> {
+  const out = wasm.call(527, faceArgs(face));
+  if (out === NO_WASM) return faceAndNeighboursTs(face);
+  return new Set(out as number[]);
+}
+
+/** faceAndNeighbours in TypeScript alone (the body that geom.wasm's op 527 ports). */
+export function faceAndNeighboursTs(face: SolidFace): Set<number> {
   const { mesh } = face;
   const sideKey = (p: number, q: number): string => (p < q ? `${p},${q}` : `${q},${p}`);
   const bySide = new Map<string, number[]>();
@@ -1145,6 +1369,14 @@ export function faceAndNeighbours(face: SolidFace): Set<number> {
 
 /** The side of a loop round a face nearest `p`: which loop, which side. */
 export function rimSideAt(face: SolidFace, p: Vec3): { readonly ring: number; readonly side: number } {
+  const out = wasm.call(528, [...faceArgs(face), Float64Array.from(p)]);
+  if (out === NO_WASM) return rimSideAtTs(face, p);
+  const f = out as number[];
+  return { ring: f[0]!, side: f[1]! };
+}
+
+/** rimSideAt in TypeScript alone (the body that geom.wasm's op 528 ports). */
+export function rimSideAtTs(face: SolidFace, p: Vec3): { readonly ring: number; readonly side: number } {
   let best = { ring: 0, side: 0 };
   let off = Infinity;
   face.rings.forEach((ring, r) => {
@@ -1167,6 +1399,14 @@ function runOf(sides: ReadonlySet<number>, count: number): number[] | null {
 
 /** Which way into the face a side of its loop looks. */
 export function inwardOfSide(face: SolidFace, ring: number, side: number): Vec3 {
+  const out = wasm.call(529, [...faceArgs(face), ring, side]);
+  if (out === NO_WASM) return inwardOfSideTs(face, ring, side);
+  const f = out as number[];
+  return [f[0]!, f[1]!, f[2]!];
+}
+
+/** inwardOfSide in TypeScript alone (the body that geom.wasm's op 529 ports). */
+export function inwardOfSideTs(face: SolidFace, ring: number, side: number): Vec3 {
   const r = face.rings[ring];
   return unit(cross(face.normal, sub(face.mesh.points[r[(side + 1) % r.length]], face.mesh.points[r[side]])));
 }
@@ -1177,12 +1417,21 @@ export function inwardOfSide(face: SolidFace, ring: number, side: number): Vec3 
  * it can't be done.
  */
 export function offsetRim(face: SolidFace, ring: number, sides: ReadonlySet<number>, distance: number): { readonly points: Vec3[]; readonly closed: boolean } | string {
+  const out = wasm.call(530, [...faceArgs(face), ring, Float64Array.from(sides), distance]);
+  if (out === NO_WASM) return offsetRimTs(face, ring, sides, distance);
+  // [0, closed, flat points] or [1, message]
+  const r = out as [number, boolean | string, number[]];
+  return r[0] === 1 ? (r[1] as string) : { points: pointsOf(r[2] as number[]), closed: r[1] as boolean };
+}
+
+/** offsetRim in TypeScript alone (the body that geom.wasm's op 530 ports). */
+export function offsetRimTs(face: SolidFace, ring: number, sides: ReadonlySet<number>, distance: number): { readonly points: Vec3[]; readonly closed: boolean } | string {
   const { mesh, normal } = face;
   const points = face.rings[ring].map((v) => mesh.points[v]);
   const n = points.length;
   const run = runOf(sides, n);
   if (!run) return "Only edges that run on from one another can be offset together.";
-  const look = (i: number): Vec3 => inwardOfSide(face, ring, i);
+  const look = (i: number): Vec3 => inwardOfSideTs(face, ring, i);
   const joined = (a: number, b: number, p: Vec3): Vec3 => add(p, solve([[look(a), distance], [look(b), distance], [normal, 0]]));
   const tooFar = "That's too far for this face: the curve would cross itself.";
   const keepsWay = (out: readonly Vec3[], was: readonly Vec3[]): boolean => out.every((p, i) => i + 1 >= out.length || dot(sub(out[i + 1], p), sub(was[i + 1], was[i])) > 0);
@@ -1226,6 +1475,13 @@ export function offsetRim(face: SolidFace, ring: number, sides: ReadonlySet<numb
 
 /** A closed mesh's volume. */
 export function meshVolume(triangles: ArrayLike<number>): number {
+  const out = wasm.call(513, [Float64Array.from(triangles)]);
+  if (out === NO_WASM) return meshVolumeTs(triangles);
+  return out as number;
+}
+
+/** meshVolume in TypeScript alone (the body that geom.wasm's op 513 ports). */
+export function meshVolumeTs(triangles: ArrayLike<number>): number {
   let v = 0;
   for (let i = 0; i + 8 < triangles.length; i += 9) {
     const a: Vec3 = [triangles[i], triangles[i + 1], triangles[i + 2]];

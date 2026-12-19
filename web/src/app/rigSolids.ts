@@ -7,7 +7,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { bayStations, junctionProblem, JUNCTION_ARMS, sectionProblem, type CurvedTruss, type JunctionKind, type StraightTruss, type TrussSection } from "./rigShapes.ts";
-import { prism, tube, type Point3, type Solid } from "./solids3d.ts";
+import { prism, tube, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
 
 /** most members a truss is drawn with in 3D: past it the piece is refused, not made slow */
 export const MAX_MEMBERS = 4000;

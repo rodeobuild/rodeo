@@ -7,7 +7,7 @@
 
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
-import { drawSpace } from "./draw.ts";
+import { drawSpace } from "@rodeo.build/building/spaceDraw";
 import { spaceFields } from "./fieldTable.ts";
 import { addSpace } from "./make.ts";
 import { allSpaces, boundaryOf, F, figuresOf, measured, nameOf, occupancyOf, roomSides, savedYear, setSpaceValues, spaceOf, spacesOnLayer } from "@rodeo.build/vwx/space";

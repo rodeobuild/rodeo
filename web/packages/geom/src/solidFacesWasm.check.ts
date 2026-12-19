@@ -1,5 +1,6 @@
-// Checks geom.wasm's face maths (../rust/src/solid.rs, module 5: op 510 tangentFaces, 511 shellCopies, 512 taperedFace)
-// against solidOps.ts's tangentFacesTs, shellCopiesTs and taperedFaceTs bodies: the same picks, the same shells and
+// Checks geom.wasm's face maths (../rust/src/solid.rs, module 5: op 510 tangentFaces, 511 shellCopies, 512 taperedFace,
+// and the mesh measures 513 meshVolume, 514 isClosedMesh, 515 healed, 516 faceOutline) against solidOps.ts's *Ts bodies:
+// the same picks, the same shells and
 // tapers to the bit, and the same refusals, on seeded made-up meshes (cubes, prisms, tessellated spheres, sheets,
 // open shells, duplicate and degenerate triangles, soups), with picks on real faces, on rims and at random. The
 // routed wrappers and the module's own answers (read with wasm.strict) are both compared. Then times the TypeScript
@@ -206,6 +207,91 @@ for (const m of meshes) {
   }
 }
 
+// meshVolume (513), isClosedMesh (514), healed (515) and faceOutline (516): the routed wrappers and the module against
+// their *Ts bodies, on every mesh above (open ones, soups, degenerate triangles included) and on the picks above
+for (const m of meshes) {
+  const flat = flatTris(m.tris);
+  const vol = S.meshVolumeTs(flat);
+  compare(`routed meshVolume ${m.name}`, S.meshVolume(flat), vol);
+  compare(`module meshVolume ${m.name}`, wasm.strict(513, [flat]), vol);
+  const closed = S.isClosedMeshTs(flat);
+  compare(`routed isClosedMesh ${m.name}`, S.isClosedMesh(flat), closed);
+  compare(`module isClosedMesh ${m.name}`, wasm.strict(514, [flat]), closed);
+  const healedWant = S.healedTs(flat);
+  compare(`routed healed ${m.name}`, S.healed(flat), healedWant);
+  compare(`module healed ${m.name}`, Array.from(wasm.strict(515, [flat]) as ArrayLike<number>), healedWant);
+  const rnd = prng(m.name.length * 67 + 11);
+  const picks = picksOf(m.tris, rnd);
+  const sets: Pick[][] = [[], picks.slice(0, 1), picks.slice(1, 3), picks];
+  for (const set of sets) {
+    const want = S.faceOutlineTs(flat, set);
+    compare(`routed faceOutline ${m.name} [${set.length}]`, S.faceOutline(flat, set), want);
+    const raw = wasm.strict(516, [flat, Float64Array.from(set.flatMap((p) => [...p.point, ...p.normal]))]);
+    compare(`module faceOutline ${m.name} [${set.length}]`, Array.from(raw as ArrayLike<number>), want);
+  }
+}
+
+// solidFace (517) and the faces' ops (518 faceSlab, 519 faceSlabLines, 520 movedFace, 521 movedFaceLines, 522 onFacePlane,
+// 523 ringSlab): each pick's face, the routed answer and the module's own (read with wasm.strict) against the *Ts bodies.
+// A SolidFace has Sets in it, so it is compared as plain arrays.
+const plain = (f: S.SolidFace | string): unknown =>
+  typeof f === "string"
+    ? f
+    : {
+        mesh: { points: f.mesh.points, triangles: f.mesh.triangles, planes: f.mesh.planes, planeOf: f.mesh.planeOf, planesAt: f.mesh.planesAt.map((set) => [...set]), tol: f.mesh.tol },
+        triangles: [...f.triangles],
+        flat: f.flat,
+        plane: f.plane,
+        normal: f.normal,
+        point: f.point,
+        rings: f.rings,
+        carried: [...f.carried],
+      };
+for (const m of meshes) {
+  const flat = flatTris(m.tris);
+  const rnd = prng(m.name.length * 53 + 17);
+  const picks = picksOf(m.tris, rnd);
+  for (const pick of picks.slice(0, 5)) {
+    const want = S.solidFaceTs(flat, pick);
+    compare(`routed solidFace ${m.name}`, plain(S.solidFace(flat, pick)), plain(want));
+    if (m.name=="mesh 4" && !same(plain(S.solidFace(flat, pick)), plain(want))) { const g:any=plain(S.solidFace(flat,pick)), w:any=plain(want); for (const k of Object.keys(w)) if (!same(g[k],w[k])) for (const j of Object.keys(w[k])) if (!same(g[k][j],w[k][j])) console.log("DIFF", k, j, JSON.stringify(g[k][j]).slice(0,200), "|| TS", JSON.stringify(w[k][j]).slice(0,200)); }
+    const raw = wasm.strict(517, [flat, Float64Array.from([...pick.point, ...pick.normal])]) as [number, unknown];
+    compare(`module solidFace tag ${m.name}`, raw[0], typeof want === "string" ? 1 : 0);
+    if (typeof want === "string") {
+      compare(`module solidFace refusal ${m.name}`, raw[1], want);
+      continue;
+    }
+    const face = want;
+    const args = S.faceArgs(face);
+    for (const d of [0.5, -0.5, 2]) {
+      compare(`routed faceSlab ${m.name} ${d}`, S.faceSlab(face, d), S.faceSlabTs(face, d));
+      compare(`module faceSlab ${m.name} ${d}`, Array.from(wasm.strict(518, [...args, d]) as ArrayLike<number>), S.faceSlabTs(face, d));
+    }
+    compare(`routed faceSlabLines ${m.name}`, S.faceSlabLines(face, 0.5), S.faceSlabLinesTs(face, 0.5));
+    compare(`module faceSlabLines ${m.name}`, Array.from(wasm.strict(519, [...args, 0.5]) as ArrayLike<number>), S.faceSlabLinesTs(face, 0.5));
+    for (const d of [0.5, -1, 1e-3, 40]) {
+      const wantMoved = S.movedFaceTs(face, d);
+      compare(`routed movedFace ${m.name} ${d}`, S.movedFace(face, d), wantMoved);
+      const rawMoved = wasm.strict(520, [...args, d]) as [number, unknown];
+      compare(`module movedFace ${m.name} ${d}`, rawMoved, typeof wantMoved === "string" ? [1, wantMoved] : [0, wantMoved]);
+    }
+    compare(`routed movedFaceLines ${m.name}`, S.movedFaceLines(face, 0.5), S.movedFaceLinesTs(face, 0.5));
+    compare(`module movedFaceLines ${m.name}`, Array.from(wasm.strict(521, [...args, 0.5]) as ArrayLike<number>), S.movedFaceLinesTs(face, 0.5));
+    const onPlane = [...m.tris.slice(0, 3).flat(), [0.3, -0.2, 4.1]] as V3[];
+    compare(`routed onFacePlane ${m.name}`, S.onFacePlane(face, onPlane), S.onFacePlaneTs(face, onPlane));
+    compare(`module onFacePlane ${m.name}`, Array.from(wasm.strict(522, [...args, Float64Array.from(onPlane.flat())]) as ArrayLike<number>), S.onFacePlaneTs(face, onPlane).flat());
+    for (const ring of face.rings.slice(0, 2)) {
+      const pts = ring.map((v) => face.mesh.points[v]!);
+      for (const d of [0.5, -0.5]) {
+        const wantRing = S.ringSlabTs(pts, face.normal, d);
+        compare(`routed ringSlab ${m.name} ${d}`, S.ringSlab(pts, face.normal, d), wantRing);
+        const rawRing = wasm.strict(523, [Float64Array.from(pts.flat()), Float64Array.from(face.normal), d]) as [number, unknown];
+        compare(`module ringSlab ${m.name} ${d}`, rawRing, typeof wantRing === "string" ? [1, wantRing] : [0, wantRing]);
+      }
+    }
+  }
+}
+
 // Timing: a 100,000-triangle sheet, one pick on its middle, the reference square to it
 function timeIt(fn: () => unknown, runs: number): number {
   fn();
@@ -229,6 +315,49 @@ function timeIt(fn: () => unknown, runs: number): number {
   const kTs = timeIt(() => S.taperedFaceTs(flat, pick, ref, 10), 1);
   const kMod = timeIt(() => wasm.strict(512, [flat, tPick, tRef, 10]), 1);
   console.log(`timing taperedFace ${triCount.toLocaleString("en")} triangles: TS ${kTs.toFixed(1)} ms, module ${kMod.toFixed(1)} ms`);
+}
+
+{
+  const flat = flatTris(sheet(224, prng(99)));
+  const triCount = flat.length / 9;
+  const picks: Pick[] = [{ point: [1100, 1100, 0], normal: [0, 0, 1] }];
+  const tFlat = flat;
+  const tPicks = Float64Array.from(picks.flatMap((p) => [...p.point, ...p.normal]));
+  const label = `${triCount.toLocaleString("en")} triangles`;
+  const vTs = timeIt(() => S.meshVolumeTs(tFlat), 3);
+  const vMod = timeIt(() => wasm.strict(513, [tFlat]), 3);
+  console.log(`timing meshVolume ${label}: TS ${vTs.toFixed(2)} ms, module ${vMod.toFixed(2)} ms`);
+  const cTs = timeIt(() => S.isClosedMeshTs(tFlat), 1);
+  const cMod = timeIt(() => wasm.strict(514, [tFlat]), 1);
+  console.log(`timing isClosedMesh ${label}: TS ${cTs.toFixed(1)} ms, module ${cMod.toFixed(1)} ms`);
+  const hTs = timeIt(() => S.healedTs(tFlat), 1);
+  const hMod = timeIt(() => wasm.strict(515, [tFlat]), 1);
+  console.log(`timing healed ${label}: TS ${hTs.toFixed(1)} ms, module ${hMod.toFixed(1)} ms`);
+  const fTs = timeIt(() => S.faceOutlineTs(tFlat, picks), 1);
+  const fMod = timeIt(() => wasm.strict(516, [tFlat, tPicks]), 1);
+  console.log(`timing faceOutline ${label}: TS ${fTs.toFixed(1)} ms, module ${fMod.toFixed(1)} ms`);
+}
+
+{
+  const flat = flatTris(sheet(224, prng(99)));
+  const triCount = flat.length / 9;
+  const label = `${triCount.toLocaleString("en")} triangles`;
+  const pick: Pick = { point: [(flat[0]! + flat[3]! + flat[6]!) / 3, (flat[1]! + flat[4]! + flat[7]!) / 3, (flat[2]! + flat[5]! + flat[8]!) / 3], normal: [0, 0, 1] };
+  const fTs = timeIt(() => S.solidFaceTs(flat, pick), 1);
+  const fMod = timeIt(() => wasm.strict(517, [flat, Float64Array.from([...pick.point, ...pick.normal])]), 1);
+  console.log(`timing solidFace ${label}: TS ${fTs.toFixed(1)} ms, module ${fMod.toFixed(1)} ms`);
+  const faceOrText = S.solidFaceTs(flat, pick);
+  if (typeof faceOrText === "string") console.log(`timing skipped (no face): ${faceOrText}`);
+  else {
+  const face = faceOrText;
+  const args = S.faceArgs(face);
+  const sTs = timeIt(() => S.faceSlabTs(face, 1), 1);
+  const sMod = timeIt(() => wasm.strict(518, [...args, 1]), 1);
+  console.log(`timing faceSlab ${label}: TS ${sTs.toFixed(1)} ms, module ${sMod.toFixed(1)} ms`);
+  const mTs = timeIt(() => S.movedFaceTs(face, 1), 1);
+  const mMod = timeIt(() => wasm.strict(520, [...args, 1]), 1);
+  console.log(`timing movedFace ${label}: TS ${mTs.toFixed(1)} ms, module ${mMod.toFixed(1)} ms`);
+}
 }
 
 console.log(`solidFacesWasm: ${cases} cases, ${nonEmpty} non-empty`);

@@ -29,6 +29,20 @@ export function helveticaWidth(text: string, bold = false): number {
   return out === NO_WASM ? helveticaWidthTs(text, bold) : (out as number);
 }
 
+/**
+ * helveticaWidth for a list of lines in one module call (op 1428, helvetica.rs): one width in ems per line, in order.
+ * A caller that measures many runs or characters gathers them and calls this once.
+ */
+export function helveticaWidths(texts: readonly string[], bold = false): number[] {
+  const out = wasm.call(1428, [texts, bold]);
+  return out === NO_WASM ? helveticaWidthsTs(texts, bold) : (out as number[]);
+}
+
+/** The TypeScript body of helveticaWidths: the fallback (no module, or a hand-off). */
+export function helveticaWidthsTs(texts: readonly string[], bold = false): number[] {
+  return texts.map((t) => helveticaWidthTs(t, bold));
+}
+
 /** The TypeScript body of helveticaWidth: the fallback (no module, or a hand-off). */
 export function helveticaWidthTs(text: string, bold = false): number {
   const widths = bold ? HELVETICA_BOLD_WIDTHS : HELVETICA_WIDTHS;

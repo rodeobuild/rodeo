@@ -1,0 +1,46 @@
+{
+  "name": "@rodeo.build/agent",
+  "version": "0.1.0",
+  "description": "The editor's agent tool maths, with no DOM and no Node APIs: reading a plan and an isometric drawing, the solids' closure checks, placing the built parts, and building a wall's, roof's and slab's parts from a spec, the same in a browser, a worker, Node, Deno or Bun.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    },
+    "./agent.wasm": "./agent.wasm"
+  },
+  "files": [
+    "dist/",
+    "agent.wasm",
+    "README.md",
+    "LICENSE",
+    "LICENSE-*",
+    "NOTICES.md"
+  ],
+  "dependencies": {
+    "@rodeo.build/format": "0.2.1",
+    "@rodeo.build/vwx": "0.2.1",
+    "earcut": "3.0.1"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/agent"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "agent",
+    "plan",
+    "isometric",
+    "build",
+    "framing"
+  ]
+}

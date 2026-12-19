@@ -4,7 +4,7 @@
 // notes give the figures. The abstract look is the discs alone.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { apsides, daysInMonth, moonPhase, phaseEvents, type Apsis, type MoonPhase, type PhaseEvent } from "@rodeo.build/astro/astro";
+import { apsides, daysInMonth, moonPhase, moonPhaseMany, phaseEvents, type Apsis, type MoonPhase, type PhaseEvent } from "@rodeo.build/astro/astro";
 import { circle, pen, pt, rect, text, textWidth, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";
@@ -45,7 +45,9 @@ export function monthGrid(year: number, month: number): { readonly column: numbe
 
 /** Each day of a month with the moon's phase at local noon. */
 export function monthDays(year: number, month: number, zone: number): DayPhase[] {
-  return Array.from({ length: daysInMonth(year, month) }, (_, i) => ({ day: i + 1, phase: moonPhase(instant({ year, month, day: i + 1 }, 12, zone)) }));
+  const days = Array.from({ length: daysInMonth(year, month) }, (_, i) => i + 1);
+  const phases = moonPhaseMany(days.map((day) => instant({ year, month, day }, 12, zone)));
+  return days.map((day, i) => ({ day, phase: phases[i] }));
 }
 
 /** The new moons, quarters and full moons of a month (or of the whole year, for null), with their local dates and times. */

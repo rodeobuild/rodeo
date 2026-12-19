@@ -112,7 +112,7 @@ fn num(input: &Value, i: usize) -> R<f64> {
 }
 
 /// The model from the operation's arguments at `i`: springRange, neapRange, lag, age, diurnal, meanLevel.
-fn model_at(input: &Value, i: usize) -> R<Model> {
+pub(crate) fn model_at(input: &Value, i: usize) -> R<Model> {
     Ok(Model {
         spring_range: num(input, i)?,
         neap_range: num(input, i + 1)?,

@@ -9,7 +9,7 @@
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
-import { allFaces, edgeLoci, facesAt, isoCurve, joined, nearestPiece, onePerPlace, pieces, ringsOf, trianglesOf, wholeEdges, type Curve, type Point, type WholeEdge } from "../extractShapes.ts";
+import { allFaces, edgeLoci, facesAt, isoCurve, joined, nearestPiece, onePerPlace, pieces, ringsOf, trianglesOf, wholeEdges, type Curve, type Point, type WholeEdge } from "@rodeo.build/geom/extractShapes";
 import { faceEdges, healed, isClosedMesh, nearestEdge, tangentChain, type FacePick, type SolidEdge, type SolidFace } from "@rodeo.build/geom/solidOps";
 import { store } from "../state.ts";
 import { editBars } from "../symbolEdit.ts";

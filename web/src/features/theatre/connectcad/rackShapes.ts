@@ -7,7 +7,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { RACK_UNIT } from "../../../app/rackRulerShapes.ts";
-import { prism, type Solid } from "../../../app/solids3d.ts";
+import { prism, type Solid } from "@rodeo.build/geom/solids3d";
 
 export const RACK_STYLES = ["Rack (4-post)", "Rack (2-post)", "Console", "Enclosure"] as const;
 export type RackStyle = (typeof RACK_STYLES)[number];

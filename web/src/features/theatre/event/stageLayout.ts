@@ -9,7 +9,7 @@ import polygonClipping, { type Pair, type Polygon } from "polygon-clipping";
 import type { Pt } from "@rodeo.build/vwx";
 import { placed } from "../../../app/detailShapes.ts";
 import { offsetPolyline } from "@rodeo.build/geom/geom";
-import { prism, type Solid } from "../../../app/solids3d.ts";
+import { prism, type Solid } from "@rodeo.build/geom/solids3d";
 import type { StagePlan, StageStructure } from "../../../app/stageShapes.ts";
 
 /** decks and plugs a stage may hold */

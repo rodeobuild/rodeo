@@ -5,11 +5,12 @@
 // as the Path's corners are: edge n runs from corner n to the next corner.
 
 import type { Pt, RecordValue } from "@rodeo.build/vwx";
-import { buildRoof, eaveHeightFor, roofProblem, type EaveProfile, type RoofSpec } from "../../../app/roofShapes.ts";
+import { buildRoof, eaveHeightFor, roofProblem, type EaveProfile, type RoofSpec } from "@rodeo.build/building/roofShapes";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, hidden, info, length, material, number, text, type BuildingKind, type Values } from "../kind.ts";
 import { centroid, dist, lerp, offsetRing, planDashes, planLine, planPoly, planText, prism, ringArea, unit, type Face, type PlanItem, type SolidPart } from "../kit.ts";
 import { materialOf } from "../materials.ts";
+import { startBuildingWasm } from "../../../app/buildingWasm.ts";
 
 const EAVE: Readonly<Record<string, EaveProfile>> = { Square: "square", Vertical: "vertical", Horizontal: "horizontal", Double: "double" };
 
@@ -233,6 +234,7 @@ export const roof: BuildingKind = {
     return buildRoof(s.spec) ? null : "This roof can't be worked out: its overhang may be too long for a short edge of the outline, or the outline may cross itself.";
   },
   build(v, ctx) {
+    startBuildingWasm();
     const s = setupOf(v);
     const bare = typeof s === "string" ? null : buildRoof({ ...s.spec, gableWall: 0 });
     if (typeof s === "string" || !bare) return { plan: [], solids: [] };

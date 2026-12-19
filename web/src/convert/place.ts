@@ -4,7 +4,7 @@
 // app/meshImport.ts: when one of those changes its placing, change the matching placer too.
 
 import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt, TextStyle } from "@rodeo.build/vwx";
-import { dxfPlacements, paperDashes, type DxfDrawing, type DxfMesh, type DxfPlacement } from "@rodeo.build/dxf/read";
+import { dashesCache, dxfPlacements, type DxfDrawing, type DxfMesh, type DxfPlacement, type StyleMaker } from "@rodeo.build/dxf/read";
 import { lineStyleMaker, type NamedDashes } from "@rodeo.build/vwx/dashes";
 import { shapeAttrs } from "../import/shapeAttrs.ts";
 import { pictureFit, pictureOpacity, pictureShow, type PictureBox } from "@rodeo.build/vwx/pictureFit";
@@ -251,6 +251,7 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
     };
     // dashed line types made as the editor makes them (no resource-browser previews here)
     const lineStyleOf = lineStyleMaker(s, drawing.mmPerUnit, s.doc.layers().find((l) => l.id === layerId)?.scale ?? 1);
+    lineStyleOf.prime(placements.map((p) => p.style.lineType));
     const attrsOf = (p: DxfPlacement): Partial<Attributes> => {
       const color = paletteOf(p.style.color);
       // a see-through entity keeps its transparency as its opacity, in per cent
@@ -416,6 +417,7 @@ export async function placePage(s: EditSession, layerId: string, page: PdfPage, 
     const byHex = new Map(unique.map((c, i) => [c, added[i]] as const));
     const palette = coarse.map((c) => byHex.get(c) ?? 0);
     const styleOf = pdfLineStyles(s, paperInchesPerPoint);
+    styleOf.prime(placed.dashes.flatMap((d) => (d ? [d] : [])));
     const looks = placed.attrs.map((a, i) => {
       if (!a) return a;
       const c: Partial<Attributes> = { ...a };
@@ -477,10 +479,11 @@ function textFaces(s: EditSession, ids: readonly string[], faces: ReadonlyMap<nu
  * of the drawing's line types with the same dashes on paper, or a new one named after the pattern. Made without the
  * editor's previews, as lineStyleMaker makes a DXF's line types here.
  */
-function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): (pattern: readonly number[]) => number {
+function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): StyleMaker<readonly number[]> {
   const made = new Map<string, number>();
-  return (pattern) => {
-    const dashes = paperDashes(pattern, paperInchesPerPoint);
+  const dashesOf = dashesCache(paperInchesPerPoint);
+  const styleOf = (pattern: readonly number[]): number => {
+    const dashes = dashesOf.of(pattern);
     if (!dashes) return 2;
     const key = dashes.join(",");
     const known = made.get(key);
@@ -501,6 +504,7 @@ function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): (pattern: r
     made.set(key, style);
     return style;
   };
+  return Object.assign(styleOf, { prime: (patterns: readonly (readonly number[])[]) => dashesOf.prime(patterns) });
 }
 
 /** Places a mesh model on `layerId` as meshImport.ts does, in one model; returns the counts and what was left out. */

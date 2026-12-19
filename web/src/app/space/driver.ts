@@ -6,15 +6,16 @@
 import type { RecordValue } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { registerPluginDrivers, type PluginDriver } from "../ext.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 import { store } from "../state.ts";
 import { errorMessage, toast } from "../toast.ts";
-import { drawSpace, reshapeSpace } from "./draw.ts";
+import { drawSpace, reshapeSpace } from "@rodeo.build/building/spaceDraw";
 import { toolPrefs } from "../toolPrefs.ts";
 import { formatArea, formatLength } from "@rodeo.build/vwx/units";
 import { isComputed, LABEL_FIELDS_BUTTON, spaceChoices, spaceLabel, spaceLayout } from "./driverLayout.ts";
-import { extraFields, LABEL_FIELD_CHOICES, setExtraFields } from "./label.ts";
+import { extraFields, LABEL_FIELD_CHOICES, setExtraFields } from "@rodeo.build/building/spaceLabel";
 import { F, keptBoundaries, netBoundaryOf, ownUnits, SPACE, setSpaceValues, spaceOf } from "@rodeo.build/vwx/space";
-import { refitSpace } from "./refit.ts";
+import { refitSpace } from "@rodeo.build/building/spaceRefit";
 
 /** Why `values` can't be set on a Space, or null. */
 function refusal(values: Readonly<Record<string, RecordValue>>): string | null {
@@ -71,6 +72,7 @@ export const driver: PluginDriver = {
         const followed = spaceOf(s.doc, id)?.flag(F.autoBoundary) === true;
         setSpaceValues(s, id, values);
         // Follow Walls switched on: it takes the room its walls close now, if they close one
+        startBuildingWasm();
         if (values[F.autoBoundary] === true && !followed && refitSpace(s, id, store.drawAttrs)) return;
         drawSpace(s, id, { attrs: store.drawAttrs, heights: F.height in values || F.floorToFloor in values });
       }),

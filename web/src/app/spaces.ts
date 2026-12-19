@@ -10,19 +10,20 @@ import { attempt, setSelection } from "./commands.ts";
 import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { spaceOf } from "./planShapes.ts";
 import { nextNumber } from "./numbering.ts";
-import { meetLine, spaceWalls, type ExteriorAlign, type WallLine } from "./spaceWalls.ts";
+import { meetLine, spaceWalls, type ExteriorAlign, type WallLine } from "@rodeo.build/building/spaceWalls";
+import { startBuildingWasm } from "./buildingWasm.ts";
 import { store } from "./state.ts";
 import { closedOutline } from "./surfaces.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "./toolPrefs.ts";
 import { formatArea } from "@rodeo.build/vwx/units";
-import { ringArea, wallPolys } from "./wallPolys.ts";
+import { ringArea, wallPolys } from "@rodeo.build/building/wallPolys";
 import { wallLabel } from "./tools/wall.ts";
 import { convertSpaces, spaceObjectsOn } from "./space/convert.ts";
-import { drawSpace, labelPoint, reshapeSpace } from "./space/draw.ts";
+import { drawSpace, labelPoint, reshapeSpace } from "@rodeo.build/building/spaceDraw";
 import { addSpace } from "./space/make.ts";
 import { cleanRing, F, frameOf, setSpaceValues, signedArea, spaceOf as spaceObjectOf } from "@rodeo.build/vwx/space";
-import { wallRooms, type WallRoom } from "./space/walls.ts";
+import { wallRooms, type WallRoom } from "@rodeo.build/building/spaceRooms";
 
 /** Vectorworks' wall object type */
 export const WALL = 68;
@@ -405,6 +406,7 @@ export async function createSpacesFromWallsDialog(): Promise<void> {
     toast(v.flag("selected") ? "No walls selected on that layer." : "That layer has no walls.", "info");
     return;
   }
+  startBuildingWasm();
   let found: WallRoom[];
   try {
     found = rooms ? wallRooms(session, walls) : wallPolys(session.wallFootprints(walls), false).map((net) => ({ net, gross: null }));
@@ -519,6 +521,7 @@ export async function createWallsFromSpacesDialog(): Promise<void> {
   const exterior = kinds.find((k) => k.id === v.choice("exterior")) ?? kinds[0];
   const interior = kinds.find((k) => k.id === v.choice("interior")) ?? kinds[0];
   const align = ALIGNS.find((a) => a.value === v.choice("align"))?.value ?? "inner";
+  startBuildingWasm();
   const plan = spaceWalls(spaces.map((sp) => sp.ring), exterior.faces, interior.faces, align, v.flag("combine"));
   const dest = v.choice("dest");
   const reach = exterior.thickness + TEE_MARGIN;

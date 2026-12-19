@@ -9,6 +9,22 @@ import type { Pt } from "@rodeo.build/vwx";
 import type { Rect } from "./clip.ts";
 import type { SiteCategory, SiteGeom } from "./model.ts";
 import { dedupe, offsetLine, samePoint } from "./shapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
+
+function ptsOf(f: Float64Array): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) out.push({ x: f[i], y: f[i + 1] });
+  return out;
+}
+
+/** earcut's triangles of a flat list of points (in site.wasm when in use, else the earcut package's). */
+export function earcutTriangles(flat: readonly number[], holes: readonly number[] | undefined, dim: number): number[] {
+  const out = wasm.call(501, [Float64Array.from(flat), Float64Array.from(holes ?? []), dim]);
+  if (out === NO_WASM) return earcut(flat, holes, dim);
+  return Array.from(out as Float64Array);
+}
 
 /** The ground's height at a point of the drawing, mm; null off its edge. */
 export type HeightAt = (x: number, y: number) => number | null;
@@ -134,7 +150,7 @@ export function areaFaces(outer: readonly Pt[], holes: readonly (readonly Pt[])[
     at += h.length;
   }
   const out: Face[] = [];
-  const tri = earcut(flat, starts.length ? starts : undefined, 2);
+  const tri = earcutTriangles(flat, starts.length ? starts : undefined, 2);
   for (let k = 0; k + 2 < tri.length; k += 3) upTriangle(pts[tri[k]], pts[tri[k + 1]], pts[tri[k + 2]], ground, lift, out);
   return out;
 }
@@ -166,7 +182,13 @@ export function groundFaces(geom: SiteGeom, shape: { readonly kind: "area" } | {
 export function treeSpots(geom: SiteGeom): Pt[] {
   if (geom.kind === "circle") return [geom.at];
   if (geom.kind !== "polyline") return [];
-  const pts = dedupe(geom.points);
+  const out = wasm.call(503, [flatPts2(geom.points)]);
+  return out !== NO_WASM ? ptsOf(out as Float64Array) : treeSpotsTs(geom.points);
+}
+
+/** treeSpots along a polyline's points, in TypeScript. */
+export function treeSpotsTs(points: readonly Pt[]): Pt[] {
+  const pts = dedupe(points);
   if (pts.length === 0) return [];
   const out: Pt[] = [pts[0]];
   let carried = 0;
@@ -191,6 +213,14 @@ export function treeSpots(geom: SiteGeom): Pt[] {
  * its middle (the canopy's circle in plan), its foot at the origin, faces turning outwards.
  */
 export function treeParts(radius = 2500): { trunk: Face[]; crown: Face[] } {
+  const out = wasm.call(504, [radius]);
+  if (out === NO_WASM) return treePartsTs(radius);
+  const [trunk, crown] = out as [Float64Array[], Float64Array[]];
+  return { trunk: trunk.map((f) => Array.from(f)), crown: crown.map((f) => Array.from(f)) };
+}
+
+/** treeParts, in TypeScript. */
+export function treePartsTs(radius = 2500): { trunk: Face[]; crown: Face[] } {
   const trunkR = 180;
   const trunkTop = 2800;
   const trunk: Face[] = [];

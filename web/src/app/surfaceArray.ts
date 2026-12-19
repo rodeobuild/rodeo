@@ -14,7 +14,7 @@ import { showDialog } from "./menubar.ts";
 import { isDerivedId } from "./scene.ts";
 import { isClosedMesh } from "@rodeo.build/geom/solidOps";
 import { store } from "./state.ts";
-import { arrayLayout, baseSurface, cellLines, itemBox, itemMapper, newArrayOptions, rimLines, trimmer, type ArrayLayout, type ArrayOptions, type BaseSurface, type EdgeCondition, type Repeat } from "./surfaceArrayShapes.ts";
+import { arrayLayout, baseSurface, cellLines, itemBox, itemMapper, newArrayOptions, rimLines, trimmer, type ArrayLayout, type ArrayOptions, type BaseSurface, type EdgeCondition, type Repeat } from "@rodeo.build/geom/surfaceArrayShapes";
 import { toast } from "./toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 

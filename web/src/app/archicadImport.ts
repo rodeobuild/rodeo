@@ -18,7 +18,7 @@ import type { DashedLine } from "@rodeo.build/archicad/lineTypes";
 import { drawOrderOf } from "@rodeo.build/vwx/drawOrder";
 import { decodesPictures, imageFillColors, surfaceTextureImages } from "./archicadPictures.ts";
 import { readArchicad } from "@rodeo.build/archicad/read";
-import { lineStyleMaker } from "@rodeo.build/vwx/dashes";
+import { lineStyleMaker, type StyleMaker } from "@rodeo.build/vwx/dashes";
 import { isRof, type ReadRange } from "@rodeo.build/archicad/pln";
 import { addGradientFilled, type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 import type { RangeSource } from "./rangePort.ts";
@@ -82,6 +82,10 @@ export async function archicadDrawing(read: ReadRange, size: number, fileName: s
   // the dashed line types are made in the drawing first, then each dashed shape takes its style
   const styleOf = lineStylesOf(s);
   const planScale = s.doc.layers().find((l) => l.kind === "design")?.scale ?? 100;
+  styleOf.prime(
+    model.drawing.flatMap((i) => (i.lineType ? [i.lineType] : [])),
+    planScale,
+  );
   for (const item of model.drawing) if (item.lineType) item.attrs = { ...item.attrs, lineStyle: styleOf(item.lineType, planScale) };
   const written = writeBuilding(s, model, progress);
   if (model.views.length) {
@@ -127,15 +131,22 @@ async function typeScriptModel(read: ReadRange, size: number, fileName: string, 
  * millimetres; a model-scaled one's are model millimetres, laid on paper at the scale the line is drawn at (a plan's
  * or a design view's, 1:scale; a sheet is drawn at 1). The makers are kept per scale, so each line type is made once.
  */
-function lineStylesOf(s: EditSession): (line: DashedLine, scale: number) => number {
+function lineStylesOf(s: EditSession): ((line: DashedLine, scale: number) => number) & { prime(lines: readonly DashedLine[], scale: number): void } {
   const fixed = lineStyleMaker(s, 1, 1);
-  const scaled = new Map<number, (line: DashedLine) => number>();
-  return (line, scale) => {
-    if (!line.scaled) return fixed(line);
+  const scaled = new Map<number, StyleMaker<DashedLine | null>>();
+  const makerAt = (scale: number): StyleMaker<DashedLine | null> => {
     let styleOf = scaled.get(scale);
     if (!styleOf) scaled.set(scale, (styleOf = lineStyleMaker(s, 1, scale)));
-    return styleOf(line);
+    return styleOf;
   };
+  const styleOf = (line: DashedLine, scale: number): number => (line.scaled ? makerAt(scale)(line) : fixed(line));
+  // the patterns of a list of lines, gathered in one module call per maker before they are styled (see dashesCache)
+  styleOf.prime = (lines: readonly DashedLine[], scale: number): void => {
+    fixed.prime(lines.filter((l) => !l.scaled));
+    const scaledLines = lines.filter((l) => l.scaled);
+    if (scaledLines.length) makerAt(scale).prime(scaledLines);
+  };
+  return styleOf;
 }
 
 /** Each view's drafting on a layer of its own, in its categories' classes, as one change; how many objects were made. */

@@ -19,6 +19,8 @@
       "@rodeo.build/astro/*": ["./packages/astro/src/*.ts"],
       "@rodeo.build/geom/*": ["./packages/geom/src/*.ts"],
       "@rodeo.build/site/*": ["./packages/site/src/*.ts"],
+      "@rodeo.build/building/*": ["./packages/building/src/*.ts"],
+      "@rodeo.build/agent/*": ["./packages/agent/src/*.ts"],
       "@rodeo.build/raster/*": ["./packages/raster/src/*.ts"],
       "@rodeo.build/allplan/*": ["./packages/allplan/src/*.ts"],
       "@rodeo.build/rvt/*": ["./packages/rvt/src/*.ts"],

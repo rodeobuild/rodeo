@@ -4,7 +4,7 @@
 // head pitches toward its focus. It hangs, its yoke's top (where it clamps) hangDrop above the
 // lens, or stands on its yoke turned over. Kept apart from the page so it runs without it.
 
-import { loft, mapSolid, placedSolid, prism, type Point3, type Solid } from "./solids3d.ts";
+import { loft, mapSolid, placedSolid, prism, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
 import type { Instrument } from "./lightingDeviceShapes.ts";
 
 /** facets round a barrel */

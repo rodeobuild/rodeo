@@ -3,6 +3,9 @@
 // Points are {x, y} pairs; for ring stitching x is longitude and y latitude.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 const EPS = 1e-9;
 
@@ -23,6 +26,16 @@ export function dedupe(points: readonly Pt[]): Pt[] {
  * Returns [] when fewer than two distinct points remain.
  */
 export function offsetLine(points: readonly Pt[], d: number, miterLimit = 2): Pt[] {
+  const out = wasm.call(502, [flatPts2(points), d, miterLimit]);
+  if (out === NO_WASM) return offsetLineTs(points, d, miterLimit);
+  const f = out as Float64Array;
+  const pts: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) pts.push({ x: f[i], y: f[i + 1] });
+  return pts;
+}
+
+/** offsetLine, in TypeScript. */
+export function offsetLineTs(points: readonly Pt[], d: number, miterLimit = 2): Pt[] {
   const pts = dedupe(points);
   const n = pts.length;
   if (n < 2) return [];

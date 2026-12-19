@@ -9,7 +9,7 @@
 // its thread displays. Sizes are mm.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { lathe, polygonBody, type Solid } from "./solids3d.ts";
+import { lathe, polygonBody, type Solid } from "@rodeo.build/geom/solids3d";
 import { either, endChamfer, inBox, inCircle, inPolygon, outside, pointChamfer, pointedShank, pointFace, pointLength, type BoltThread, type PointSize, type ThumbPoint } from "./boltShapes.ts";
 import { lockWasher, nut, plainWasher, type FastenerView, type NutBody, type PlainWasher } from "./fastenerShapes.ts";
 import { hexTop, prismFaces, type Chamfered } from "./nutShapes.ts";

@@ -14,7 +14,7 @@ import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { placed } from "../../../app/detailShapes.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { placeAtNextClick } from "../../../app/placeAt.ts";
-import type { Solid } from "../../../app/solids3d.ts";
+import type { Solid } from "@rodeo.build/geom/solids3d";
 import { stageDeck, stagePlug, stageSteps, type Legs, type StagePlan, type StageStructure, type StepStructure } from "../../../app/stageShapes.ts";
 import { store } from "../../../app/state.ts";
 import { closedOutline, hasClosedSelection } from "../../../app/surfaces.ts";

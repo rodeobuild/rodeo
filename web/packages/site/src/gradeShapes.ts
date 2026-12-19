@@ -2,6 +2,8 @@
 // reads, and how grades meet. Plain data in and out (grade.ts draws them).
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export const GRADE_PARAMETERS = ["Elevation 1", "Elevation 2", "Downward Grade in %", "Upward Grade in %", "Downward Ratio (rise/run)", "Upward Ratio (rise/run)", "Elevation Change"] as const;
 export type GradeParameter = (typeof GRADE_PARAMETERS)[number];
@@ -23,6 +25,15 @@ function riseOf(p: GradeParameter, value: number, length: number): number | null
 
 /** The two elevations from two figures; null when they don't fix them. */
 export function solveGrade(first: GradeParameter, firstValue: number, second: GradeParameter, secondValue: number, length: number): { readonly e1: number; readonly e2: number } | null {
+  const [i, j] = [GRADE_PARAMETERS.indexOf(first), GRADE_PARAMETERS.indexOf(second)];
+  const out = i < 0 || j < 0 ? NO_WASM : wasm.call(451, [i, firstValue, j, secondValue, length]);
+  if (out === NO_WASM) return solveGradeTs(first, firstValue, second, secondValue, length);
+  const f = out as Float64Array | null;
+  return f === null ? null : { e1: f[0], e2: f[1] };
+}
+
+/** solveGrade, in TypeScript. */
+export function solveGradeTs(first: GradeParameter, firstValue: number, second: GradeParameter, secondValue: number, length: number): { readonly e1: number; readonly e2: number } | null {
   if (first === second) return null;
   if (isElevation(first) && isElevation(second)) return first === "Elevation 1" ? { e1: firstValue, e2: secondValue } : { e1: secondValue, e2: firstValue };
   const [elevation, elevationValue, other, otherValue] = isElevation(first) ? [first, firstValue, second, secondValue] : [second, secondValue, first, firstValue];
@@ -40,7 +51,15 @@ export interface GradeFigures {
   readonly surface: number;
 }
 
-export const gradeFigures = (e1: number, e2: number, length: number): GradeFigures => ({
+export const gradeFigures = (e1: number, e2: number, length: number): GradeFigures => {
+  const out = wasm.call(452, [e1, e2, length]);
+  if (out === NO_WASM) return gradeFiguresTs(e1, e2, length);
+  const f = out as Float64Array;
+  return { change: f[0], slope: f[1], surface: f[2] };
+};
+
+/** gradeFigures, in TypeScript. */
+export const gradeFiguresTs = (e1: number, e2: number, length: number): GradeFigures => ({
   change: e2 - e1,
   slope: length > 0 ? Math.abs(e2 - e1) / length : 0,
   surface: Math.hypot(length, e2 - e1),
@@ -93,8 +112,32 @@ export interface GradeChecks {
   readonly intersections: boolean;
 }
 
-/** The grades that fail the checks. */
+/** Each id's code, in order of first appearance: equal ids share one, so site.wasm compares ids as the TypeScript does. */
+function codesOf(lines: readonly GradeLine[]): Map<string, number> {
+  const codes = new Map<string, number>();
+  for (const g of lines) if (!codes.has(g.id)) codes.set(g.id, codes.size);
+  return codes;
+}
+
+/** The grades as site.wasm takes them: eight numbers each (the id's code, a, b, e1, e2, and whether it is detached). */
+function flatLines(lines: readonly GradeLine[], codes: Map<string, number>): Float64Array {
+  const f = new Float64Array(lines.length * 8);
+  lines.forEach((g, i) => f.set([codes.get(g.id) ?? -1, g.a.x, g.a.y, g.b.x, g.b.y, g.e1, g.e2, g.detached ? 1 : 0], i * 8));
+  return f;
+}
+
+/** The grades that fail the checks (in site.wasm when in use). */
 export function criticalGrades(lines: readonly GradeLine[], checks: GradeChecks): Set<string> {
+  const out = wasm.call(453, [
+    flatLines(lines, codesOf(lines)),
+    [checks.slope ? 1 : 0, checks.slope?.min ?? 0, checks.slope?.max ?? 0, checks.elevation ? 1 : 0, checks.elevation?.min ?? 0, checks.elevation?.max ?? 0, checks.intersections ? 1 : 0],
+  ]);
+  if (out === NO_WASM) return criticalGradesTs(lines, checks);
+  return new Set(Array.from(out as Float64Array, (i) => lines[i].id));
+}
+
+/** criticalGrades, in TypeScript. */
+export function criticalGradesTs(lines: readonly GradeLine[], checks: GradeChecks): Set<string> {
   const out = new Set<string>();
   for (const g of lines) {
     const percent = gradeFigures(g.e1, g.e2, Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y)).slope * 100;
@@ -120,6 +163,14 @@ const samePlace = (p: Pt, q: Pt): boolean => Math.hypot(p.x - q.x, p.y - q.y) <=
 
 /** The grades joined to one, by ends in the same place: its network, itself among them. */
 export function networkOf(lines: readonly GradeLine[], id: string): GradeLine[] {
+  const codes = codesOf(lines);
+  const out = wasm.call(454, [flatLines(lines, codes), codes.get(id) ?? -1]);
+  if (out === NO_WASM) return networkOfTs(lines, id);
+  return Array.from(out as Float64Array, (i) => lines[i]);
+}
+
+/** networkOf, in TypeScript. */
+export function networkOfTs(lines: readonly GradeLine[], id: string): GradeLine[] {
   const start = lines.find((g) => g.id === id);
   if (!start || start.detached) return start ? [start] : [];
   const found = new Set([start.id]);
@@ -139,6 +190,17 @@ export function networkOf(lines: readonly GradeLine[], id: string): GradeLine[] 
 
 /** The other grades' ends in this place: each grade's id and which end. */
 export function endsAt(lines: readonly GradeLine[], at: Pt, except: string): { readonly id: string; readonly end: 1 | 2 }[] {
+  const codes = codesOf(lines);
+  const out = wasm.call(455, [flatLines(lines, codes), Float64Array.of(at.x, at.y), codes.get(except) ?? -1]);
+  if (out === NO_WASM) return endsAtTs(lines, at, except);
+  const f = out as Float64Array;
+  const res: { id: string; end: 1 | 2 }[] = [];
+  for (let k = 0; k < f.length; k += 2) res.push({ id: lines[f[k]].id, end: f[k + 1] === 1 ? 1 : 2 });
+  return res;
+}
+
+/** endsAt, in TypeScript. */
+export function endsAtTs(lines: readonly GradeLine[], at: Pt, except: string): { readonly id: string; readonly end: 1 | 2 }[] {
   const out: { id: string; end: 1 | 2 }[] = [];
   for (const g of lines) {
     if (g.id === except || g.detached) continue;

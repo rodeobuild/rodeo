@@ -1,0 +1,35 @@
+//! @rodeo.build/building in Rust: each module ports one of ../src's modules step for step (packages/RUST.md), so it gives
+//! the TypeScript's values exactly. Built to WebAssembly as ../building.wasm.
+//!
+//! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them). Module 0 is
+//! roofShapes (ops 1 to 99), module 1 roofFaceShapes (ops 101 to 199), module 2 roofFramerShapes (ops 201 to 299),
+//! module 3 wallFramerShapes (ops 301 to 399), module 4 spaceWalls (ops 401 to 449: spaceWalls, controlOffset, meetLine) and wallPolys (ops 451 to 499: ringArea, withoutInLine, outlinesOf).
+
+pub mod roof_face;
+pub mod roof_framer;
+pub mod roof_shape;
+pub mod space_label;
+pub mod space_walls;
+pub mod wall_polys;
+pub mod wall_rooms;
+pub mod wall_framer;
+
+use rodeo_format::Value;
+
+/// The module's operations: op / 100 is the module, op % 100 its own operation.
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    let own = op % 100;
+    match op / 100 {
+        0 => roof_shape::call(own, &input),
+        2 => roof_framer::call(own, &input),
+        1 => roof_face::call(own, &input),
+        4 if own >= 50 => wall_polys::call(own, &input),
+        4 => space_walls::call(own, &input),
+        5 => wall_rooms::call(own, &input),
+        6 => space_label::call(own, &input),
+        3 => wall_framer::call(own, &input),
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+rodeo_format::exports!(call);

@@ -9,7 +9,7 @@
 // (emfImport.ts) places what it reads the same way.
 
 import type { Attributes, EditSession, Pt, TextStyle } from "@rodeo.build/vwx";
-import { paperDashes } from "@rodeo.build/dxf/read";
+import { dashesCache, type StyleMaker } from "@rodeo.build/dxf/read";
 import { MAX_NESTED_SUBPATHS, openPdf, type PdfColor, type PdfFile, type PdfPage } from "@rodeo.build/pdf/read";
 import { pageShapes, pdfHex, type PageShapes } from "../import/pdfPage.ts";
 import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
@@ -346,6 +346,7 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
 export function commitPage(s: EditSession, layerId: string, page: PageShapes, classFor: (layer: string | undefined) => number, paperInchesPerPoint: number): string[] {
   const classes = page.layers.map((l) => classFor(l));
   const styleOf = pdfLineStyles(s, paperInchesPerPoint);
+  styleOf.prime(page.dashes.flatMap((d) => (d ? [d] : [])));
   // the page's colours exactly, added to the drawing's colour table as Vectorworks adds an imported colour
   const coarse = colorBudget(page.colors, MAX_PDF_COLORS);
   const unique = [...new Set(coarse)];
@@ -420,10 +421,11 @@ function pdfClasses(s: EditSession): (layer: string) => number {
  * drawing's line types with the same dashes on paper, or a new one named after the pattern (from Rodeo's
  * own template in a drawing that has none).
  */
-function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): (pattern: readonly number[]) => number {
+function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): StyleMaker<readonly number[]> {
   const made = new Map<string, number>();
-  return (pattern) => {
-    const dashes = paperDashes(pattern, paperInchesPerPoint);
+  const dashesOf = dashesCache(paperInchesPerPoint);
+  const styleOf = (pattern: readonly number[]): number => {
+    const dashes = dashesOf.of(pattern);
     if (!dashes) return 2;
     const key = dashes.join(",");
     const known = made.get(key);
@@ -445,4 +447,5 @@ function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): (pattern: r
     made.set(key, style);
     return style;
   };
+  return Object.assign(styleOf, { prime: (patterns: readonly (readonly number[])[]) => dashesOf.prime(patterns) });
 }

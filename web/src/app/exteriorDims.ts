@@ -8,7 +8,7 @@
 // out. Measured to the outer faces, or to the walls' centrelines (their control lines' ends).
 
 import type { Pt } from "@rodeo.build/vwx";
-import { ringArea, wallPolys } from "./wallPolys.ts";
+import { ringArea, wallPolys } from "@rodeo.build/building/wallPolys";
 
 export interface ExteriorWall {
   readonly start: Pt;

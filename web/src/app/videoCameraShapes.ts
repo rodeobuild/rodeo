@@ -5,7 +5,7 @@
 // the stand) over its origin, x the way it faces before it pans. Kept apart so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { circleOutline, mapSolid, prism, tube, type Point3, type Solid } from "./solids3d.ts";
+import { circleOutline, mapSolid, prism, tube, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
 
 /** A camera body: its sensor, in mm. */
 export interface CameraBody {

@@ -10,7 +10,7 @@
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
 import { type ToolId } from "../state.ts";
-import { circleOutline, lathe, placedSolid } from "../solids3d.ts";
+import { circleOutline, lathe, placedSolid } from "@rodeo.build/geom/solids3d";
 import { addHybrid } from "./solidTool.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../tools.ts";
 

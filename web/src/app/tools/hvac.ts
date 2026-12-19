@@ -45,7 +45,7 @@ import {
   type TransitionAlign,
 } from "../hvacShapes.ts";
 import { upright } from "../parkingShapes.ts";
-import { placedSolid, type Solid } from "../solids3d.ts";
+import { placedSolid, type Solid } from "@rodeo.build/geom/solids3d";
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { toast } from "../toast.ts";

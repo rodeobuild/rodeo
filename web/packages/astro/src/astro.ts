@@ -217,6 +217,46 @@ export function sunSkyTs(ms: number, latitude: number, longitude: number): SkyPl
   return skyPlaceTs(sunPositionTs(ms), ms, latitude, longitude);
 }
 
+/** The sun's altitude and azimuth at a place for each instant, in one call (ops 401: a study's loop over its times). */
+export function sunSkyMany(instants: readonly number[], latitude: number, longitude: number): SkyPlace[] {
+  const out = wasm.call(401, [instants, latitude, longitude]);
+  return out !== NO_WASM ? (out as SkyPlace[]) : sunSkyManyTs(instants, latitude, longitude);
+}
+
+export function sunSkyManyTs(instants: readonly number[], latitude: number, longitude: number): SkyPlace[] {
+  return instants.map((ms) => sunSkyTs(ms, latitude, longitude));
+}
+
+/** The sun's altitude and azimuth at a place for each (declination, solar hour) pair, in one call (ops 402; equal lengths). */
+export function solarSkyMany(declinations: readonly number[], solarHours: readonly number[], latitude: number): SkyPlace[] {
+  const out = wasm.call(402, [declinations, solarHours, latitude]);
+  return out !== NO_WASM ? (out as SkyPlace[]) : solarSkyManyTs(declinations, solarHours, latitude);
+}
+
+export function solarSkyManyTs(declinations: readonly number[], solarHours: readonly number[], latitude: number): SkyPlace[] {
+  return declinations.map((dec, i) => solarSkyTs(dec, solarHours[i], latitude));
+}
+
+/** The moon's phase at each instant, in one call (ops 404). */
+export function moonPhaseMany(instants: readonly number[]): MoonPhase[] {
+  const out = wasm.call(404, [instants]);
+  return out !== NO_WASM ? (out as MoonPhase[]) : moonPhaseManyTs(instants);
+}
+
+export function moonPhaseManyTs(instants: readonly number[]): MoonPhase[] {
+  return instants.map((ms) => moonPhaseTs(ms));
+}
+
+/** The moon's place at each instant, in one call (ops 405). */
+export function moonPositionMany(instants: readonly number[]): Equatorial[] {
+  const out = wasm.call(405, [instants]);
+  return out !== NO_WASM ? (out as Equatorial[]) : moonPositionManyTs(instants);
+}
+
+export function moonPositionManyTs(instants: readonly number[]): Equatorial[] {
+  return instants.map((ms) => moonPositionTs(ms));
+}
+
 /** The moon's altitude and azimuth at a place. */
 export function moonSky(ms: number, latitude: number, longitude: number): SkyPlace {
   const out = wasm.call(6, [ms, latitude, longitude]);

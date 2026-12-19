@@ -6,12 +6,13 @@
 // few blocks instead. Shadows fall on a level plane; ground that rises and falls is not followed.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { sunSky } from "@rodeo.build/astro/astro";
+import { sunSkyMany } from "@rodeo.build/astro/astro";
+import { shadowOf, shadowStudy, sunVector, timesBetween } from "@rodeo.build/astro/shadow";
 import { bounds, circle, fill, line, pen, polygon, polyline, pt, text, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { parseTime, placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "../kind.ts";
 import { clock, dateLabel, deg, finish, instant, legend, northMark, placeLabel, zoneLabel, type LegendRow } from "../kit.ts";
-import { fillTriangle, gridOver, traceRegions, withoutHoles, type Grid } from "../raster.ts";
+import { gridOver, traceRegions, withoutHoles, type Grid } from "@rodeo.build/astro/grid";
 
 /** How many times an hour the sun is sampled when hours of sun are counted. */
 const PER_HOUR = 6;
@@ -20,20 +21,6 @@ import { ground, mix, ramp } from "../style.ts";
 const RAD = Math.PI / 180;
 /** The sun lower than this is left out: its shadows run off any drawing. */
 const LOWEST_SUN = 4;
-
-/** The way to the sun in the drawing (x east and y north when north is up the page, z up), for an altitude, a bearing and the drawing's north. */
-export function sunVector(altitude: number, azimuth: number, north: number): { x: number; y: number; z: number } {
-  const e = Math.sin(azimuth * RAD) * Math.cos(altitude * RAD);
-  const n = Math.cos(azimuth * RAD) * Math.cos(altitude * RAD);
-  const t = north * RAD;
-  return { x: e * Math.cos(t) - n * Math.sin(t), y: e * Math.sin(t) + n * Math.cos(t), z: Math.sin(altitude * RAD) };
-}
-
-/** Where the shadow of a point falls on the level plane at height `level`, for the way to the sun `s`. */
-export function shadowOf(x: number, y: number, z: number, s: { x: number; y: number; z: number }, level: number): Pt {
-  const up = Math.max(0, z - level);
-  return { x: x - (up * s.x) / s.z, y: y - (up * s.y) / s.z };
-}
 
 type Solid = { readonly triangles: ArrayLike<number> };
 
@@ -81,30 +68,6 @@ function measure(solids: readonly Solid[], level: number, least: number): { box:
   return { box, top, peak };
 }
 
-/** The cells a shadow covers for one sun (or the plan the faces stand on, with no sun), as a mask over `g`. */
-export function castMask(g: Grid, solids: readonly Solid[], sun: { x: number; y: number; z: number } | null, level: number, least: number): Uint8Array {
-  const mask = new Uint8Array(g.w * g.h);
-  for (const s of solids) {
-    const t = s.triangles;
-    for (let i = 0; i + 8 < t.length; i += 9) {
-      if (Math.max(t[i + 2], t[i + 5], t[i + 8]) <= level + least) continue;
-      const a = sun ? shadowOf(t[i], t[i + 1], t[i + 2], sun, level) : { x: t[i], y: t[i + 1] };
-      const b = sun ? shadowOf(t[i + 3], t[i + 4], t[i + 5], sun, level) : { x: t[i + 3], y: t[i + 4] };
-      const c = sun ? shadowOf(t[i + 6], t[i + 7], t[i + 8], sun, level) : { x: t[i + 6], y: t[i + 7] };
-      if (Number.isFinite(a.x + a.y + b.x + b.y + c.x + c.y)) fillTriangle(g, mask, a.x, a.y, b.x, b.y, c.x, c.y);
-    }
-  }
-  return mask;
-}
-
-/** The clock times from `from` to `to` every `step` hours, both ends in. */
-export function timesBetween(from: number, to: number, step: number): number[] {
-  const out: number[] = [];
-  const end = Math.max(from, to);
-  for (let h = Math.min(from, to); h <= end + 1e-9; h += Math.max(0.05, step)) out.push(Math.round(h * 1000) / 1000);
-  return out;
-}
-
 function build(v: Values, ctx: BuildContext): Item[] {
   const st = ctx.style;
   const place = placeOf(v);
@@ -119,16 +82,18 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const items: Item[] = [];
   const m = measure(solids, level, least);
 
-  const sunAt = (hour: number) => {
-    const sky = sunSky(instant(date, hour, place.zone), place.latitude, place.longitude);
-    return { hour, sky, way: sunVector(sky.altitude, sky.azimuth, ctx.north) };
+  // the sun at each of these clock times, from one batch of sunSky (its way to the sun in the drawing, from its sky)
+  const sunsAt = (hours: number[]) => {
+    const instants = hours.map((hour) => instant(date, hour, place.zone));
+    const skies = sunSkyMany(instants, place.latitude, place.longitude);
+    return hours.map((hour, k) => ({ hour, ms: instants[k], sky: skies[k], way: sunVector(skies[k].altitude, skies[k].azimuth, ctx.north) }));
   };
   // an animation's frame shows one time's shadow alone (the Only setting), laid out as the whole span's would be
   const only = mode === "shadows" ? parseTime(v.str("Only")) : null;
-  const suns = only !== null ? [sunAt(only)] : timesBetween(v.time("From"), v.time("To"), mode === "hours" ? 1 / PER_HOUR : v.num("Step")).map(sunAt);
+  const suns = sunsAt(only !== null ? [only] : timesBetween(v.time("From"), v.time("To"), mode === "hours" ? 1 / PER_HOUR : v.num("Step")));
   const up = suns.filter((s) => s.sky.altitude >= LOWEST_SUN);
   /** the sun through the whole span, a quarter hour at a time: how far a frame's shadows could ever reach */
-  const through = only !== null ? timesBetween(v.time("From"), v.time("To"), 0.25).map(sunAt).filter((s) => s.sky.altitude >= LOWEST_SUN) : up;
+  const through = only !== null ? sunsAt(timesBetween(v.time("From"), v.time("To"), 0.25)).filter((s) => s.sky.altitude >= LOWEST_SUN) : up;
   const notes: string[] = [];
   if (!m.box || !up.length) {
     // nothing to cast a shadow, or no sun: say so where the figure would be
@@ -144,17 +109,15 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const reach = Math.min(m.top / Math.tan(lowest * RAD), span * (mode === "hours" ? 2.5 : 4)) + 2 * metre;
   const ext = { x0: m.box.x0 - reach, y0: m.box.y0 - reach, x1: m.box.x1 + reach, y1: m.box.y1 + reach };
   const g = gridOver(ext.x0, ext.y0, ext.x1, ext.y1, mode === "hours" ? 640 : 1600);
-  const plan = castMask(g, solids, null, level, least);
+  // the whole study's casts in one call: the plan, and each up sun's shade (or the hours of sun counted over them)
+  const core = shadowStudy({ instants: up.map((s) => s.ms), latitude: place.latitude, longitude: place.longitude, north: ctx.north, hours: mode === "hours", grid: g, solids: solids.map((s) => s.triangles), level, least });
+  const plan = core.plan;
   const outline = (regionRing: { x: number; y: number }[]): Pt[] => regionRing.map((p) => pt(p.x, p.y));
   const rows: LegendRow[] = [];
 
   if (mode === "hours") {
     // each time the sun is sampled, each open cell in the sun gains a sample
-    const lit = new Uint16Array(g.w * g.h);
-    for (const s of up) {
-      const shade = castMask(g, solids, s.way, level, least);
-      for (let i = 0; i < lit.length; i++) if (!shade[i]) lit[i]++;
-    }
+    const lit = core.lit;
     // the map is cut to where shadows take an hour or more of the sun, with a margin: the ground beyond is in the sun nearly all day
     let [i0, j0, i1, j1] = [g.w, g.h, -1, -1];
     for (let j = 0; j < g.h; j++) {
@@ -193,12 +156,12 @@ function build(v: Values, ctx: BuildContext): Item[] {
     steps.forEach((least2, k) => {
       // opaque, and laid one over the other from the least sun up: light is sunny, dark is shaded
       const color = mix(ground(st.pal), ramp(st.pal, 1 - k / Math.max(1, steps.length - 1)), 0.5 + 0.5 * st.fills);
-      for (const r of traceRegions(cut, hours, (c) => c >= least2 - 1e-6, 1.3, 8).slice(0, 400)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(color) }));
+      for (const r of traceRegions(cut, hours, least2 - 1e-6, 1.3, 8).slice(0, 400)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(color) }));
       const next = steps[k + 1];
       rows.push({ label: next === undefined ? `${least2} h or more` : least2 === 0 ? `under ${next} h` : `${least2} to ${next} h`, fill: { color } });
     });
     // the buildings cut out of the map, in the page's colour
-    for (const r of traceRegions(cut, built, (c) => c > 0, 1.3, 6)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(ground(st.pal)), pen: st.line }));
+    for (const r of traceRegions(cut, built, 1, 1.3, 6)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(ground(st.pal)), pen: st.line }));
     let open = 0;
     let two = 0;
     for (let i = 0; i < hours.length; i++) {
@@ -215,15 +178,14 @@ function build(v: Values, ctx: BuildContext): Item[] {
       const spanHours = Math.abs(v.time("To") - v.time("From"));
       const along = only !== null && spanHours > 0 ? Math.min(1, Math.max(0, (only - Math.min(v.time("From"), v.time("To"))) / spanHours)) : up.length > 1 ? k / (up.length - 1) : 0.5;
       const color = mix(st.pal.cool, st.pal.warm, along);
-      const shade = castMask(g, solids, s.way, level, least);
-      // the shadow on open ground: not where the buildings themselves stand
-      for (let i = 0; i < shade.length; i++) if (plan[i]) shade[i] = 0;
+      // the shadow on open ground (the core has cleared the cells the buildings stand on)
+      const shade = core.shades[k];
       const opacity = Math.min(0.9, (st.look === "abstract" ? 0.5 : 0.3) + 0.5 / up.length);
-      for (const r of traceRegions(g, shade, (c) => c > 0, 1.4, 6).slice(0, 400)) shades.push(polygon(outline(withoutHoles(r)), { fill: fill(color, opacity), pen: st.look === "scientific" ? pen(color, 0.13) : undefined }));
+      for (const r of traceRegions(g, shade, 1, 1.4, 6).slice(0, 400)) shades.push(polygon(outline(withoutHoles(r)), { fill: fill(color, opacity), pen: st.look === "scientific" ? pen(color, 0.13) : undefined }));
       rows.push({ label: st.numbers ? `${clock(s.hour)} · sun ${deg(s.sky.altitude)} up, bearing ${deg(s.sky.azimuth)}` : clock(s.hour), fill: { color, opacity: Math.min(1, opacity + 0.25) } });
     });
     items.push(...shades);
-    if (v.bool("Outlines") || !real) for (const r of traceRegions(g, plan, (c) => c > 0, 1.4, 6)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(ground(st.pal)), pen: st.line }));
+    if (v.bool("Outlines") || !real) for (const r of traceRegions(g, plan, 1, 1.4, 6)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(ground(st.pal)), pen: st.line }));
     // where the highest point's shadow falls at each time: the path its tip walks through the day
     const tipOf = (way: { x: number; y: number; z: number }): Pt => {
       const p = shadowOf(m.peak![0], m.peak![1], m.peak![2], way, level);

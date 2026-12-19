@@ -9,7 +9,7 @@
 // Helvetica's advance and the line turned by the font's escapement. Images aren't written; the caller
 // is told how many were left out.
 
-import { helveticaWidth } from "@rodeo.build/vwx/helvetica";
+import { helveticaWidths } from "@rodeo.build/vwx/helvetica";
 import { decodePng } from "@rodeo.build/codecs";
 import { decodeJpeg } from "@rodeo.build/codecs";
 import type { DrawnPage } from "@rodeo.build/pdf/write";
@@ -405,8 +405,10 @@ export function pageEmfTs(page: DrawnPage, title: string): Emf {
     const per = st.size * (st.hscale / 100) * k;
     const dx: number[] = [];
     let run = 0;
-    for (const ch of s) {
-      const next = run + helveticaWidth(ch, face.bold) * per;
+    const codePoints = [...s];
+    const advances = helveticaWidths(codePoints, face.bold);
+    for (let i = 0; i < codePoints.length; i++) {
+      const next = run + advances[i] * per;
       dx.push(Math.round(next) - Math.round(run));
       run = next;
     }

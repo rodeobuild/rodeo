@@ -13,7 +13,7 @@ import type { RenderMode, ViewPreset } from "../../app/view3d.ts";
 import type { BBox, Vec3 } from "@rodeo.build/vwx";
 import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { boundsOfAll } from "../plugins/dispatch.ts";
-import { checkSolids } from "./check3d.ts";
+import { checkSolids } from "@rodeo.build/agent/check3d";
 
 export interface Picture {
   /** a JPEG data URL, at most `max` px a side */

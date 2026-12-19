@@ -16,7 +16,7 @@ import { appContext } from "../../../app/ext.ts";
 import { showDialog } from "../../../app/menubar.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { placeAtNextClick } from "../../../app/placeAt.ts";
-import { mapSolid, type Point3 } from "../../../app/solids3d.ts";
+import { mapSolid, type Point3 } from "@rodeo.build/geom/solids3d";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import type { Part } from "../../../app/tools/detailing.ts";

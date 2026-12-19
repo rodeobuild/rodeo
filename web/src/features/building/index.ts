@@ -12,7 +12,7 @@ import { whyIn } from "../../app/menuReasons.ts";
 import { store, type ToolId } from "../../app/state.ts";
 import { closedOutline } from "../../app/surfaces.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
-import { wallPolys } from "../../app/wallPolys.ts";
+import { wallPolys } from "@rodeo.build/building/wallPolys";
 import type { Pt } from "@rodeo.build/vwx";
 import { applyBuilding, layersField, buildingWindows, setToolValues, toolValues } from "./driver.ts";
 import { buildingKind, buildingKinds, buildingOf, placeOnRing } from "./engine.ts";

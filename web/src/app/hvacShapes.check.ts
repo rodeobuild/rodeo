@@ -3,7 +3,7 @@
 //   npx tsx src/app/hvacShapes.check.ts
 
 import { damperSolid, diffuserProblem, diffuserSolid, elbow, elbowSolid, flexDuct, flexDuctSolid, flexPath, outletSolid, splitter, splitterProblem, splitterSolid, straightDuct, straightDuctSolid, transition, transitionSolid, verticalDuct, verticalDuctSolid, type Diffuser, type DuctSection, type Splitter } from "./hvacShapes.ts";
-import type { Solid } from "./solids3d.ts";
+import type { Solid } from "@rodeo.build/geom/solids3d";
 
 let failures = 0;
 function near(got: number, want: number, tol: number, what: string): void {
