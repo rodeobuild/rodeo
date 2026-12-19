@@ -8,6 +8,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { sweep, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type RoofMemberKind = "rafter" | "ridge" | "hip" | "valley" | "purlin" | "plate";
 /** the roof's face a member's top meets: the top of the roof, or its underside */
@@ -124,7 +126,14 @@ const zAt = (face: Face, surface: Surface, p: Pt): number => zOn(face.plane, p) 
 const keyOf = (p: Point3): string => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)},${Math.round(p[2] * 10)}`;
 
 /** The roof's slopes: its triangles looking up at a slope, grouped by plane, each with its underside. */
+/** roofFaces, in building.wasm when it is in use (roof framer op 201); roofFacesTs otherwise. */
 export function roofFaces(triangles: ArrayLike<number>): Face[] {
+  const out = wasm.call(201, [Float64Array.from(triangles)]);
+  return out !== NO_WASM ? (out as Face[]) : roofFacesTs(triangles);
+}
+
+/** roofFaces, in TypeScript. */
+export function roofFacesTs(triangles: ArrayLike<number>): Face[] {
   const tops: Face[] = [];
   const unders: { plane: Plane; centres: Pt[] }[] = [];
   for (let i = 0; i + 8 < triangles.length; i += 9) {
@@ -236,7 +245,14 @@ function reach(face: Face): [number, number] {
  * between that are no more than `max` apart, evenly; when even spacing would bring them closer than
  * `min`, `min` apart from the first end with the last at the other end.
  */
+/** rafterPlaces, in building.wasm when it is in use (roof framer op 202); rafterPlacesTs otherwise. */
 export function rafterPlaces(lo: number, hi: number, width: number, min: number, max: number): number[] {
+  const out = wasm.call(202, [lo, hi, width, min, max]);
+  return out !== NO_WASM ? (out as number[]) : rafterPlacesTs(lo, hi, width, min, max);
+}
+
+/** rafterPlaces, in TypeScript. */
+export function rafterPlacesTs(lo: number, hi: number, width: number, min: number, max: number): number[] {
   const first = lo + width / 2;
   const span = hi - lo - width;
   if (span <= 0) return [(lo + hi) / 2];
@@ -277,7 +293,15 @@ function hull(pts: Pt[]): Pt[] {
 }
 
 /** Where two slopes meet: ridges (level, the slopes falling away), hips (sloping, falling away) and valleys (rising away). */
+/** roofLines, in building.wasm when it is in use (roof framer op 203, the faces' indices back as faces); roofLinesTs otherwise. */
 export function roofLines(faces: readonly Face[]): Line[] {
+  const out = wasm.call(203, [faces]);
+  if (out === NO_WASM) return roofLinesTs(faces);
+  return (out as { kind: Line["kind"]; a: Point3; b: Point3; i: number; j: number }[]).map((l) => ({ kind: l.kind, a: l.a, b: l.b, faces: [faces[l.i]!, faces[l.j]!] }));
+}
+
+/** roofLines, in TypeScript. */
+export function roofLinesTs(faces: readonly Face[]): Line[] {
   const lines: Line[] = [];
   for (let i = 0; i < faces.length; i++) {
     for (let j = i + 1; j < faces.length; j++) {
