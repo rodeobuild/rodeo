@@ -668,10 +668,28 @@ when its fix lands.
   6.75, lock nut front 10.75 against 8.22, bellevilleSide 2.73 against 0.36, a simple spring 3.03 against 1.94 µs. The
   plug-in redraw that calls them builds parts from the drawing in TypeScript; porting that step would let one call
   give the parts.
-- Bugs kept for parity (TypeScript and Rust alike, inputs kept out of the checks): a bearing lock nut with its washer
-  on and a slot under 0.5 mm grows its tab count until memory runs out; a thread pitch of zero or less makes a shaft's
-  detailed and schematic displays loop for ever; a spring of zero wire never finishes its both and section views;
-  pathWalk's spotsAlong with a spacing of zero or less loops for ever (it stays TypeScript there).
+- Bugs fixed in both bodies (d12b07a4b, each now a check case): a bearing lock nut with its washer on and a slot
+  under 0.5 mm grew its tab count until memory ran out (tabs now at most 360); a thread pitch of zero or less, or over
+  2,000 turns, made a shaft's detailed and schematic displays loop for ever (refused with a message); a spring of zero
+  wire never finished its both and section views (empty outline); pathWalk's spotsAlong with a spacing of zero or less
+  looped for ever (one spot). Still open in both bodies, kept out of the checks: ConnectCAD transferredSockets with a
+  NaN slot and nextPorts with an infinite count loop for ever (their callers bound them).
+- geom fillet (powerPack) 97 against 39 ms: ported whole, not yet looked at.
+- stage ConnectCAD small calls (TypeScript then module, µs): hopped 2.0 / 2.8, straightPieces 0.22 / 1.37, hopArc 1.16 /
+  1.56, network 5.0 / 9.2, shortestRoute 1.29 / 4.15, cablingMarks 6.95 / 9.95, loopArc 1.39 / 1.86, rowSlots 0.30 /
+  1.58, busSteps 5.6 / 6.8, nextPorts 1.97 / 5.88, nextConnectorPorts 0.62 / 3.22. Each is once per object or per
+  edit; the schematic's redraw that calls them is the step to port whole. along and pathLength run TypeScript at their
+  callers (once per cable label) since d00626845.
+- building sheetBorder 44.6 against 2.2 µs and gridLine 4.9 against 0.2 µs: the answer comes back as many small objects;
+  flat arrays out would cut most of it.
+- Per-item crossings undone (a routed scalar called once per object; each op stays for its check): renderer drawsPen
+  and fillPatternBits, a full repaint of 41,000 objects 91.3 to 12 ms (1eb68cbab); the pdf, svg and dxf writers' same
+  calls, 20,000 calls 21.1 to 0.07 ms and 5.1 to 0.03; vwx byClassGroups 10.2 to 1.5 ms and byClassGroup 7.4 to 0.6;
+  dxf modernName 5,000 names 950 to 1.6 ms (it also copied the taken set per name); maya shortName per node. mixByBits
+  stays routed (its TypeScript is slower). Still routed per item, listed in the audit: usd usdIdent, ifc stepString
+  and ifcGuidWith, svg pathData/dashPattern/visiblePathData, dxf insertOf/insertOf3d/designPoint/encodedPrefix, step
+  isTessellatedBody, max mulMat/translationMat, archicad run keys, the editor's hit tests, agent plan.ts, pdf
+  paperScale, rhino fontNameOf.
 
 Faster already, for the record: geom sectionView (every viewport redraw), 100k triangles 603 against 143 ms;
 offsetPolyline, 10k points 1.63 against 0.18 ms; distToPolyline 0.28 against 0.12 ms. raster at 2048² selective colour
@@ -704,7 +722,8 @@ rebuilt curve (2,000 to 400 points) 43.6 against 20.6, rebuilt surface 124 again
 triangles) 26.4 against 16.3; appShapes bridgeEdges (20,000 points) 14.1 against 1.5 ms. vwx legacyRead (50 MB body)
 117 against 64.5 ms. machine shaft (keyed, detailed M16, centre drill) 38.5 against 19.8 µs, sprocket front 55.4
 against 22.5, retaining ring 19.4 against 14.7, bevel side 16.5 against 10.1; a 10-coil spring drawn both ways 6.60
-against 4.28 ms, an extension spring 2.36 against 1.39.
+against 4.28 ms, an extension spring 2.36 against 1.39; worm front 71.1 against 26.8 µs, worm gear front 34.3 against
+27.7. site fence (30 m) 0.136 against 0.111 ms, curb 0.029 against 0.012.
 
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 
