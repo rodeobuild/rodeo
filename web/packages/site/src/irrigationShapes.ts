@@ -8,6 +8,10 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { dist, distToPolyline, pointInPolygon } from "@rodeo.build/geom/geom";
 import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
+import { NO_WASM } from "@rodeo.build/format";
+import { polylinesOf } from "./curbShapes.ts";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export type OutletType = "spray" | "rotor" | "emitter";
 export type SymbolRotation = "none" | "coverage";
@@ -53,7 +57,7 @@ export function outletProblem(o: Outlet): string | null {
  * shown, the coverage itself, a circle of the throw radius or a wedge over the spray arc (an
  * emitter has none: its radius is its spacing).
  */
-export function outlets(list: readonly OutletAt[], o: Outlet, size: number): MarkerDrawing {
+export function outletsTs(list: readonly OutletAt[], o: Outlet, size: number): MarkerDrawing {
   const d = empty();
   const full = o.arc >= 360;
   for (const { at: c, dir } of list) {
@@ -117,7 +121,7 @@ function stations(length: number, s: Spacing, radius: number): number[] | string
  * Outlets along a clicked path, spaced along its whole length by the spacing, each spraying to
  * the path's left (the side a left-to-right path has above it), moved that way by the offset.
  */
-export function outletsAlong(path: readonly Pt[], o: Outlet, s: Spacing): OutletAt[] | string {
+export function outletsAlongTs(path: readonly Pt[], o: Outlet, s: Spacing): OutletAt[] | string {
   const problem = outletProblem(o) ?? spacingProblem(s, o.radius);
   if (problem) return problem;
   const lens = path.slice(1).map((p, i) => dist(path[i], p));
@@ -145,7 +149,7 @@ export function outletsAlong(path: readonly Pt[], o: Outlet, s: Spacing): Outlet
  * area's width (By Count: so many to a row) and its height. Only those inside or on its
  * outline are kept, sprayed up the drawing.
  */
-export function outletsArray(outline: readonly Pt[], o: Outlet, s: Spacing, triangular: boolean): OutletAt[] | string {
+export function outletsArrayTs(outline: readonly Pt[], o: Outlet, s: Spacing, triangular: boolean): OutletAt[] | string {
   const problem = outletProblem(o) ?? spacingProblem(s, o.radius);
   if (problem) return problem;
   if (outline.length < 3) return "Click at least three corners round the area.";
@@ -192,7 +196,7 @@ export interface IrrigationPipe {
  * A pipe along a clicked path; with Show Flow Direction an arrowhead at its middle pointing on
  * from its start; its nominal diameter labelled beside its middle, `size` high.
  */
-export function irrigationPipe(path: readonly Pt[], p: IrrigationPipe, size: number): MarkerDrawing | string {
+export function irrigationPipeTs(path: readonly Pt[], p: IrrigationPipe, size: number): MarkerDrawing | string {
   if (path.length < 2) return "Click at least two points for the pipe.";
   const lens = path.slice(1).map((q, i) => dist(path[i], q));
   const total = lens.reduce((a, b) => a + b, 0);
@@ -231,7 +235,7 @@ function labelAbove(into: Draft, text: string, size: number): void {
 }
 
 /** A valve's symbol `size` across on the origin: a circle in quarters, the upper left and lower right filled, on a stub of pipe; its label above. */
-export function valve(size: number, label: string): MarkerDrawing {
+export function valveTs(size: number, label: string): MarkerDrawing {
   const d = empty();
   const r = size / 2;
   d.circles.push({ center: at(0, 0), radius: r });
@@ -243,7 +247,7 @@ export function valve(size: number, label: string): MarkerDrawing {
 }
 
 /** A point of connection's symbol `size` across on the origin: a union, two flanges across a stub of pipe; its label above. */
-export function pointOfConnection(size: number, label: string): MarkerDrawing {
+export function pointOfConnectionTs(size: number, label: string): MarkerDrawing {
   const d = empty();
   const h = size / 2;
   d.lines.push([at(-h, 0), at(h, 0)]);
@@ -253,7 +257,7 @@ export function pointOfConnection(size: number, label: string): MarkerDrawing {
 }
 
 /** A controller's symbol `size` across on the origin: two solid triangles meeting point to point; its label above. */
-export function controller(size: number, label: string): MarkerDrawing {
+export function controllerTs(size: number, label: string): MarkerDrawing {
   const d = empty();
   const h = size / 2;
   d.filled.push([at(-h, h), at(h, h), at(0, 0)], [at(0, 0), at(h, -h), at(-h, -h)]);
@@ -269,7 +273,7 @@ const MAX_ROWS = 2000;
  * lines `spacing` apart running along its first edge, as many as fit across it a spacing apart
  * (at least one), centred across it, each cut where it crosses the outline.
  */
-export function dripRows(outline: readonly Pt[], spacing: number): Pt[][] | string {
+export function dripRowsTs(outline: readonly Pt[], spacing: number): Pt[][] | string {
   if (outline.length < 3) return "Click at least three corners round the drip area.";
   if (!(spacing > 0)) return "Set a Row Spacing over 0.";
   const o = outline[0];
@@ -314,4 +318,112 @@ export function nextZoneId(id: string): string {
   const letter = /^(.*?)([A-Ya-y])$/.exec(id);
   if (letter) return letter[1] + String.fromCharCode(letter[2].charCodeAt(0) + 1);
   return id;
+}
+
+// The builders above, routed through site.wasm (irrigation_shapes.rs, module 11, ops 1101 to 1108): one call returns each
+// drawing, outlet list or row set. The labels (the texts) are added here, as before. Each falls back to its *Ts body when
+// the module isn't in use. The outlet and spacing checks stay here (outletProblem, spacingProblem), as before.
+
+const OUTLET_TYPES: readonly OutletType[] = ["spray", "rotor", "emitter"];
+const SPACING_MODES: readonly SpacingMode[] = ["overlap", "fixed", "fitDistance", "fitOverlap", "count"];
+
+/** A pair of numbers lists as polylines: [flat x, y pairs, point counts]. */
+type Lists = [ArrayLike<number>, ArrayLike<number>];
+
+/** The outlet's options as irrigation_shapes.rs reads them: type as its index, coverage and turning as 0 or 1. */
+export function outletOpts(o: Outlet): number[] {
+  return [OUTLET_TYPES.indexOf(o.type), o.radius, o.arc, o.coverage ? 1 : 0, o.rotation === "coverage" ? 1 : 0];
+}
+
+/** The spacing's options: its mode as its index, then its value and offset. */
+export function spacingOpts(s: Spacing): number[] {
+  return [SPACING_MODES.indexOf(s.mode), s.value, s.offset];
+}
+
+/** A drawing from the module's answer (outlines, lines, circles as flat cx, cy, radius, filled); its texts come after. */
+export function drawingOf(v: unknown): MarkerDrawing {
+  const [outlines, lines, circles, filled] = v as [Lists, Lists, ArrayLike<number>, Lists];
+  const disks: { center: Pt; radius: number }[] = [];
+  for (let i = 0; i < circles.length; i += 3) disks.push({ center: { x: circles[i]!, y: circles[i + 1]! }, radius: circles[i + 2]! });
+  return { outlines: polylinesOf(outlines[0], outlines[1]), lines: polylinesOf(lines[0], lines[1]), circles: disks, filled: polylinesOf(filled[0], filled[1]), texts: [] };
+}
+
+/** The module's flat x, y, direction triples as outlets, or the message it gives. */
+export function outletsOf(out: unknown): OutletAt[] | string {
+  const v = out as [number, string | ArrayLike<number>];
+  if (v[0] === 1) return v[1] as string;
+  const flat = v[1] as ArrayLike<number>;
+  const list: OutletAt[] = [];
+  for (let i = 0; i + 2 < flat.length; i += 3) list.push({ at: { x: flat[i]!, y: flat[i + 1]! }, dir: flat[i + 2]! });
+  return list;
+}
+
+export function outlets(list: readonly OutletAt[], o: Outlet, size: number): MarkerDrawing {
+  const flat = new Float64Array(list.length * 3);
+  list.forEach(({ at: c, dir }, i) => {
+    flat[3 * i] = c.x;
+    flat[3 * i + 1] = c.y;
+    flat[3 * i + 2] = dir;
+  });
+  const out = wasm.call(1101, [flat, outletOpts(o), size]);
+  return out !== NO_WASM ? drawingOf(out) : outletsTs(list, o, size);
+}
+
+export function outletsAlong(path: readonly Pt[], o: Outlet, s: Spacing): OutletAt[] | string {
+  const problem = outletProblem(o) ?? spacingProblem(s, o.radius);
+  if (problem) return problem;
+  const out = wasm.call(1102, [flatPts2(path), outletOpts(o), spacingOpts(s)]);
+  return out !== NO_WASM ? outletsOf(out) : outletsAlongTs(path, o, s);
+}
+
+export function outletsArray(outline: readonly Pt[], o: Outlet, s: Spacing, triangular: boolean): OutletAt[] | string {
+  const problem = outletProblem(o) ?? spacingProblem(s, o.radius);
+  if (problem) return problem;
+  const out = wasm.call(1103, [flatPts2(outline), outletOpts(o), spacingOpts(s), triangular ? 1 : 0]);
+  return out !== NO_WASM ? outletsOf(out) : outletsArrayTs(outline, o, s, triangular);
+}
+
+export function irrigationPipe(path: readonly Pt[], p: IrrigationPipe, size: number): MarkerDrawing | string {
+  const out = wasm.call(1104, [flatPts2(path), p.flowDirection ? 1 : 0, size]);
+  if (out === NO_WASM) return irrigationPipeTs(path, p, size);
+  const v = out as [number, unknown, ArrayLike<number>];
+  if (v[0] === 1) return v[1] as string;
+  const d = drawingOf(v[1]);
+  const label = p.diameter.trim();
+  // the diameter, above the pipe, reading along it
+  if (label) d.texts.push({ at: { x: v[2][0]!, y: v[2][1]! }, text: label, height: size, justify: "left", angle: v[2][2]! });
+  return d;
+}
+
+export function valve(size: number, label: string): MarkerDrawing {
+  const out = wasm.call(1105, [size]);
+  if (out === NO_WASM) return valveTs(size, label);
+  const d = drawingOf(out);
+  labelAbove(d, label, size);
+  return d;
+}
+
+export function pointOfConnection(size: number, label: string): MarkerDrawing {
+  const out = wasm.call(1106, [size]);
+  if (out === NO_WASM) return pointOfConnectionTs(size, label);
+  const d = drawingOf(out);
+  labelAbove(d, label, size);
+  return d;
+}
+
+export function controller(size: number, label: string): MarkerDrawing {
+  const out = wasm.call(1107, [size]);
+  if (out === NO_WASM) return controllerTs(size, label);
+  const d = drawingOf(out);
+  labelAbove(d, label, size);
+  return d;
+}
+
+export function dripRows(outline: readonly Pt[], spacing: number): Pt[][] | string {
+  const out = wasm.call(1108, [flatPts2(outline), spacing]);
+  if (out === NO_WASM) return dripRowsTs(outline, spacing);
+  const v = out as [number, string | Lists];
+  if (v[0] === 1) return v[1] as string;
+  const l = v[1] as Lists;
+  return polylinesOf(l[0], l[1]);
 }
