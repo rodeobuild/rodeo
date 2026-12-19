@@ -17,7 +17,8 @@ import {
 } from "@rodeo.build/geom/geom";
 import { prefs } from "./prefs.ts";
 import { LIGHT_RING_PX } from "./renderer.ts";
-import { isClosedShape, outlineOf, type Geom } from "./shapes.ts";
+import { isClosedShape, outlineOf } from "./shapes.ts";
+import type { Geom } from "./shapePaths.ts";
 
 /** How near the pointer (CSS px) an object must be to be clicked: half the selection box (Preferences > Interactive). */
 export function pickPx(): number {

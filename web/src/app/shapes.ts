@@ -1,22 +1,8 @@
-// Per-shape derived data: Path2D in world coordinates, bounds, grip handles
-// and snap points. Built once per shape object and cached by scene.ts.
+// Per-shape derived data that is plain maths: bounds, grip handles, snap points and vertex edits. No canvas here:
+// the Path2D outlines are in shapePaths.ts.
 
 import { arcBounds, type BBox, type NewShape, type Pt, type Shape, type VertexKind } from "@rodeo.build/vwx";
 import { bboxOfPoints, degToRad, dist, ellipsePoints } from "@rodeo.build/geom/geom";
-
-export interface Geom {
-  /** the shape this geometry was built from (identity-checked by the cache) */
-  readonly source: Shape;
-  /** outline for line/rect/polygon/polyline/arc, what fills and selection use; null for text and images */
-  readonly path: Path2D | null;
-  /** the outline as drawn: `path` without the edges a polyline hides */
-  readonly stroke: Path2D | null;
-  readonly bbox: BBox | null;
-  /** reshape grips in world coordinates (see reshape()) */
-  readonly handles: readonly Pt[];
-  /** polygon/polyline edge midpoints: dragging one inserts a vertex (see insertVertex()) */
-  readonly edges: readonly Pt[];
-}
 
 export function arcRadii(shape: Shape): { rx: number; ry: number } | null {
   if (shape.rx === undefined) return null;
@@ -52,33 +38,6 @@ export function shapeBBox(shape: Shape): BBox | null {
   return bboxOfPoints(shape.points);
 }
 
-function buildPath(shape: Shape): Path2D | null {
-  if (shape.kind === "arc") {
-    const c = shape.center;
-    const r = arcRadii(shape);
-    if (!c || !r) return null;
-    const path = new Path2D();
-    const sweep = shape.sweepAngle ?? 360;
-    if (Math.abs(sweep) >= 360) {
-      path.ellipse(c.x, c.y, r.rx, r.ry, 0, 0, Math.PI * 2, false);
-    } else {
-      const start = degToRad(shape.startAngle ?? 0);
-      path.ellipse(c.x, c.y, r.rx, r.ry, 0, start, start + degToRad(sweep), sweep < 0);
-    }
-    return path;
-  }
-  if (shape.kind === "line" || shape.kind === "rect" || shape.kind === "polygon" || shape.kind === "polyline") {
-    const pts = shape.points;
-    if (pts.length < 2) return null;
-    const path = new Path2D();
-    path.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) path.lineTo(pts[i].x, pts[i].y);
-    if (isClosedShape(shape)) path.closePath();
-    return path;
-  }
-  return null;
-}
-
 /**
  * The edges of a polygon that run along an edge in the opposite direction: the bridges Clip Surface
  * and its kin join a hole to the outline by, walked there and back. They fill as nothing and must
@@ -98,26 +57,6 @@ export function bridgeEdges(shape: Shape): number[] | null {
     if (seen.has(key(b, a))) (out ??= []).push(i);
   }
   return out;
-}
-
-/** The edges of a polyline that are not hidden, as separate runs. */
-function visibleEdges(pts: readonly Pt[], hidden: readonly number[], closed: boolean): Path2D {
-  const skip = new Set(hidden);
-  const path = new Path2D();
-  const n = pts.length;
-  const segs = closed ? n : n - 1;
-  let open = false;
-  for (let i = 0; i < segs; i++) {
-    if (skip.has(i)) {
-      open = false;
-      continue;
-    }
-    const b = pts[(i + 1) % n];
-    if (!open) path.moveTo(pts[i].x, pts[i].y);
-    path.lineTo(b.x, b.y);
-    open = true;
-  }
-  return path;
 }
 
 interface ControlVertex {
@@ -145,7 +84,7 @@ function polylineOf(verts: readonly ControlVertex[], closed: boolean): NewShape 
 /** Reshape grips: every one can be dragged with reshape(). Text, images and
  *  rotated rectangles have none (they are moved, not reshaped). A polyline's
  *  grips are its own vertices, not points along its curves. */
-function handlesOf(shape: Shape): Pt[] {
+export function handlesOf(shape: Shape): Pt[] {
   switch (shape.kind) {
     case "line":
     case "polygon":
@@ -170,7 +109,7 @@ function handlesOf(shape: Shape): Pt[] {
 }
 
 /** Midpoint of each polygon/polyline edge, edge i running from point i to i + 1. */
-function edgesOf(shape: Shape): Pt[] {
+export function edgesOf(shape: Shape): Pt[] {
   if (shape.kind !== "polygon" && shape.kind !== "polyline") return [];
   const pts = controlsOf(shape).map((v) => v.p);
   const n = shape.closed ? pts.length : pts.length - 1;
@@ -292,14 +231,6 @@ export function reshape(shape: Shape, index: number, to: Pt): NewShape | null {
     default:
       return null;
   }
-}
-
-export function buildGeom(shape: Shape): Geom {
-  const bbox = shapeBBox(shape);
-  const path = buildPath(shape);
-  const bridges = shape.hidden ? null : bridgeEdges(shape);
-  const stroke = shape.hidden ? visibleEdges(shape.points, shape.hidden, isClosedShape(shape)) : bridges ? visibleEdges(shape.points, bridges, true) : path;
-  return { source: shape, path, stroke, bbox, handles: handlesOf(shape), edges: edgesOf(shape) };
 }
 
 /** Text lines split on CR, LF or CRLF. */
