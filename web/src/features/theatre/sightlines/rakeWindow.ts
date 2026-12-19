@@ -16,6 +16,7 @@ import { AUDIENCE_KEY } from "@rodeo.build/stage/showTypes";
 import { dataTable, noteLine, openPanel, type Column, type OpenPanel } from "../ui.ts";
 import { audience, refreshAudience } from "./audienceWindow.ts";
 import { RAKE_LIMIT_DEG, RISER_LIMIT_MM, rakeSection, solveRake, type Rake, type RakeInput, type RakeRow } from "@rodeo.build/stage/sightlineRake";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import { activeScale, fitBox, sketch, svgDot, svgPoly, svgText, svgLine, type Px } from "./shared.ts";
 import "./sightlines.css";
 
@@ -87,6 +88,7 @@ const COLUMNS: Column<RakeRow>[] = [
 /** Opens the results for the inputs last given, replacing any open ones. */
 function showResults(): void {
   if (!input) return;
+  startStageWasm();
   const r = input;
   const rake = solveRake(r);
   const flagged = rake.rows.filter((row) => row.flags.length > 0).length;

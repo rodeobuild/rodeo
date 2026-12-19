@@ -26,11 +26,13 @@
 //! solveMasking (4401, in sightline_masking.rs). Module 43 is loadPower's balancePhases (4301, in power_balance.rs).
 //! in sightline_coverage.rs). Module 42 is loadBeam's solveBeam (4201, in beam_loads.rs). Module 44 is sightlineMasking's
 //! solveMasking (4401, in sightline_masking.rs); module 43 is loadPower (not yet).
+//! Module 45 is sightlineRake's solveRake (4501, in sightline_rake.rs).
 
 pub mod beam_loads;
 pub mod cable_length;
 pub mod sightline_coverage;
 pub mod power_balance;
+pub mod sightline_rake;
 pub mod sightline_masking;
 pub mod sightline_seats;
 pub mod cable_route;
@@ -109,6 +111,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         42 => beam_loads::call(own, &input),
         43 => power_balance::call(own, &input),
         44 => sightline_masking::call(own, &input),
+        45 => sightline_rake::call(own, &input),
         23 => match own {
             1 => weld_shapes::call(&input),
             _ => Err(format!("no operation {op}")),

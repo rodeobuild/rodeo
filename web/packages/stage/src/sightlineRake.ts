@@ -4,6 +4,9 @@
 // along the stage's front edge; heights are above the first row's floor unless a name says otherwise.
 // Pure: lengths in mm, angles in degrees. It draws nothing; the section drawing is built from `rakeSection`.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** A step riser over this needs an intermediate step for safe access, mm. */
 export const RISER_LIMIT_MM = 190;
 /** A floor steeper than this warns, degrees. */
@@ -82,9 +85,64 @@ export function clearanceOf(eye: number, next: number, distance: number, spacing
   return (next * distance) / (distance + spacing) - eye;
 }
 
-/** The rake: each row's riser, eye and clearance, with the flags a row needs. */
+/**
+ * The rake (see solveRakeTs): from stage.wasm when it is in use, the whole rows' loop in one call. The flags, the text, are
+ * written here from each row's riser.
+ */
 export function solveRake(input: RakeInput): Rake {
-  const rows = Math.max(1, Math.floor(input.rows));
+  const flat = new Float64Array([
+    input.rows,
+    input.firstRowMm,
+    input.spacingMm,
+    input.stepMm,
+    input.stageHeightMm + input.focalHeightMm,
+    input.seatedEyeMm,
+    input.clearanceMm,
+  ]);
+  const out = wasm.call(4501, [flat]);
+  return out !== NO_WASM ? rakeOfFlat(out as Float64Array, input.spacingMm) : solveRakeTs(input);
+}
+
+/** The flags a row's riser and spacing need, as solveRakeTs writes them. */
+function rowFlagsOf(riser: number, spacing: number): string[] {
+  const flags: string[] = [];
+  const slope = (Math.atan2(riser, spacing) * 180) / Math.PI;
+  if (riser > RISER_LIMIT_MM) flags.push("Riser over 190 mm: stair aisle needs intermediate tread");
+  if (slope > RAKE_LIMIT_DEG) flags.push("Rake over 35°");
+  return flags;
+}
+
+/** The rake from stage.wasm: its figures, then each row's eight numbers, with the flags written here. */
+function rakeOfFlat(flat: ArrayLike<number>, spacing: number): Rake {
+  const n = flat[0]!;
+  const rows: RakeRow[] = [];
+  for (let k = 0; k < n; k++) {
+    const i = 6 + 8 * k;
+    const riser = flat[i + 3]!;
+    rows.push({
+      row: flat[i]!,
+      distanceMm: flat[i + 1]!,
+      riseMm: flat[i + 2]!,
+      riserMm: riser,
+      eyeMm: flat[i + 4]!,
+      eyeAboveFocalMm: flat[i + 5]!,
+      clearanceMm: flat[i + 6] ? flat[i + 7]! : null,
+      flags: rowFlagsOf(riser, spacing),
+    });
+  }
+  return {
+    rows,
+    averageRiserMm: flat[1]!,
+    steepestDeg: flat[2]!,
+    totalRiseMm: flat[3]!,
+    lowestClearanceMm: flat[4] ? flat[5]! : null,
+  };
+}
+
+/** solveRake's TypeScript body (the one that runs without stage.wasm). */
+export function solveRakeTs(input: RakeInput): Rake {
+  // an infinite row count has no rows, as NaN has none (it would never end)
+  const rows = Number.isFinite(input.rows) ? Math.max(1, Math.floor(input.rows)) : NaN;
   const T = input.spacingMm;
   const step = Math.max(1, input.stepMm);
   const focalAbove = input.stageHeightMm + input.focalHeightMm;
@@ -103,10 +161,7 @@ export function solveRake(input: RakeInput): Rake {
   clearances.push(null);
   const out: RakeRow[] = [];
   for (let n = 0; n < rows; n++) {
-    const flags: string[] = [];
-    const slope = (Math.atan2(risers[n], T) * 180) / Math.PI;
-    if (risers[n] > RISER_LIMIT_MM) flags.push("Riser over 190 mm: stair aisle needs intermediate tread");
-    if (slope > RAKE_LIMIT_DEG) flags.push("Rake over 35°");
+    const flags = rowFlagsOf(risers[n], T);
     out.push({
       row: n + 1,
       distanceMm: distance(n),
