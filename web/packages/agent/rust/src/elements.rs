@@ -156,7 +156,7 @@ fn size2(rd: &mut Rd, key: &str, def: [f64; 2], lo: f64, hi: f64) -> Result<[f64
 }
 
 /// offsetLoop: a counter-clockwise loop with edge i moved out by dists[i] (in by a negative one), mitred; None if that folds it.
-fn offset_loop(poly: &[P], dists: &[f64]) -> Option<Vec<P>> {
+pub(crate) fn offset_loop(poly: &[P], dists: &[f64]) -> Option<Vec<P>> {
     let n = poly.len();
     let lines: Vec<(P, P)> = poly
         .iter()
@@ -496,7 +496,7 @@ impl Seeded {
 }
 
 /// build.ts's shade: a colour (#rrggbb) scaled by k, each channel rounded and kept to 0 to 255.
-fn shade(hex: &str, k: f64) -> String {
+pub(crate) fn shade(hex: &str, k: f64) -> String {
     let mut out = String::from("#");
     for i in [1usize, 3, 5] {
         let v = u32::from_str_radix(hex.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0) as f64;

@@ -874,6 +874,126 @@ const SHRUB_TYPICAL: Record<string, unknown>[] = [{ kind: "shrub", at: [900, 400
 const shrubTime = await timeBuild(SHRUB_TYPICAL, 1000);
 console.log(`shrub timing, per element (two typical): TypeScript ${shrubTime.ts.toFixed(2)} us, module ${shrubTime.mod.toFixed(2)} us`);
 
+// ---- roofs: build operation 614 -------------------------------------------------------------------
+
+const ROOF_OUTLINES: (() => unknown)[] = [
+  () => [[0, 0], [6000, 0], [6000, 4000], [0, 4000]],
+  () => {
+    const w = between(3000, 9000);
+    const d = between(2000, 7000);
+    return [[0, 0], [w, 0], [w, d], [0, d]];
+  },
+  () => [[0, 0], [6000, 0], [6000, 2000], [3000, 2000], [3000, 5000], [0, 5000]],
+  () => [[0, 0], [9000, 0], [9000, 2500], [5800, 2500], [5800, 6000], [3200, 6000], [3200, 2500], [0, 2500]],
+  () => [[0, 0], [7000, 0], [7000, 5000], [5000, 5000], [5000, 2000], [2000, 2000], [2000, 5000], [0, 5000]],
+  () => polygon(Math.floor(between(3, 9)), 4000, 3000, between(1500, 4000), false),
+  () => polygon(Math.floor(between(4, 10)), 4000, 3000, between(1500, 4000), true),
+  () => [[0, 0], [5000, 0], [2500, 4000]],
+  () => [[0, 0], [0, 0], [1000, 0], [1000, 0]],
+  () => [[0, 0], [1000, 0]],
+  () => [[0, 0], [6000, 0], [6000, 4000], [0, 4000], [0, 4000]],
+  () => {
+    const a = between(-0.6, 0.6);
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return [[0, 0], [6000 * c, 6000 * s], [6000 * c - 3000 * s, 6000 * s + 3000 * c], [-3000 * s, 3000 * c]];
+  },
+  () => [[0, 0], [6000, 0], [6000, 0]],
+];
+const oddOutline = (): number[][] => Array.from({ length: Math.floor(between(2, 8)) }, () => [Math.round(between(-2000, 9000)), Math.round(between(-2000, 8000))]);
+const ROOF_STYLE_PICK: unknown[] = ["gable", "hip", "half-hip", "mono", "flat", "mansard", "gable", "hip", "mansard", "HIP", "bogus", null, 5];
+const ROOF_MATERIAL_PICK: unknown[] = ["tile", "slate", "thatch", "metal", "felt", "tile", "thatch", "bogus", "THATCH", null, 3];
+const RIDGE_PICK: unknown[] = ["long", "short", "long", "short", 0, 30, -45, 90, 135, 400, "LONG", "angle", null, true, [1]];
+
+/** a dormer on a roof's eave slope: its place, size, style and window, sometimes wrong */
+function roofDormer(): Record<string, unknown> {
+  const d: Record<string, unknown> = {};
+  if (rnd() < 0.85) d.at = rnd() < 0.8 ? [Math.round(between(500, 5500)), Math.round(between(0, 900))] : pick(AT);
+  if (rnd() < 0.6) d.width = pick([900, 1200, 600, 2500, 300, 5000, "wide", null]);
+  if (rnd() < 0.6) d.height = pick([800, 600, 1100, 1500, 4000, 4500, 300]);
+  if (rnd() < 0.5) d.style = pick(["gable", "flat", "eyebrow", "round", null]);
+  if (rnd() < 0.3) d.windowStyle = pick(STYLES);
+  if (rnd() < 0.3) d.windowColor = pick(COLOURS);
+  if (rnd() < 0.3) d.color = pick(COLOURS);
+  if (rnd() < 0.3) d.name = pick(WALL_NAMES);
+  if (rnd() < 0.2) d.panes = pick(["2x2", [2, 1], "3x2", { cols: 2, rows: 2 }, [13, 1], "bogus"]);
+  if (rnd() < 0.1) d.bogus = 1;
+  return d;
+}
+
+/** a roof: an outline, a style and the fields a roof takes, each sometimes missing, wrong or out of range */
+function roofElement(): Record<string, unknown> {
+  const e: Record<string, unknown> = { kind: "roof" };
+  const set = (key: string, p: number, value: () => unknown): void => {
+    if (rnd() < p) e[key] = value();
+  };
+  set("outline", 0.97, () => (rnd() < 0.12 ? oddOutline() : pick(ROOF_OUTLINES)()));
+  set("style", 0.9, () => pick(ROOF_STYLE_PICK));
+  set("material", 0.5, () => pick(ROOF_MATERIAL_PICK));
+  set("eaves", 0.5, () => pick([2500, 3000, 0, 2400.5, -300, 100000, -100001, "high", null]));
+  set("pitch", 0.5, () => pick([40, 30, 25, 50, 60, 75, 5, 4, 76, 35, "steep", null]));
+  set("thickness", 0.4, () => pick([200, 300, 400, 120, 20, 2001, "thick", null]));
+  set("overhang", 0.4, () => pick([300, 0, 500, 400, -1, 6000, null]));
+  set("verge", 0.4, () => pick([200, 50, 0, 5001, null]));
+  set("color", 0.3, () => pick(COLOURS));
+  set("gableWalls", 0.3, () => pick([true, false, true, "yes", null]));
+  set("wallThickness", 0.4, () => pick([300, 250, 450, 20, 3001, null]));
+  set("wallLine", 0.3, () => pick(["centre", "center", "outer", "bogus", "outer", null]));
+  set("wallColor", 0.2, () => pick(COLOURS));
+  set("ridge", 0.3, () => pick(RIDGE_PICK));
+  set("parapet", 0.2, () => pick([0, 400, 800, -1, 5001, "x", null]));
+  set("lowerPitch", 0.2, () => pick([70, 60, 80, 25, 90, 30, null]));
+  set("lowerHeight", 0.2, () => pick([1800, 900, 3000, 100, 25000, null]));
+  set("high", 0.15, () => pick([0, 1, 2, 3, 9, -1, 1.5, "x", null]));
+  set("rises", 0.15, () => pick([90, 0, 45, 180, -90, 400, "north", null]));
+  set("name", 0.2, () => pick(WALL_NAMES));
+  set("group", 0.1, () => pick(["Roofs", undefined, 4]));
+  set("category", 0.1, () => pick(["Roofs", undefined]));
+  if (rnd() < 0.4) e.dormers = Array.from({ length: rnd() < 0.7 ? 1 : 2 }, () => roofDormer());
+  if (rnd() < 0.03) e.dormers = "many";
+  if (rnd() < 0.05) e.bogus = 1;
+  return e;
+}
+
+const ROOF_CASES = 1600;
+let roofCases = 0;
+let roofWithParts = 0;
+for (let n = 0; n < ROOF_CASES; n++) {
+  roofCases++;
+  if (await elementCase(`roof ${n}`, roofElement())) roofWithParts++;
+}
+// three typical roofs: a gable with its walls, a hip with two dormers, and a mansard: each must have parts
+const ROOF_TYPICAL: Record<string, unknown>[] = [
+  { kind: "roof", name: "House roof", outline: [[0, 0], [9000, 0], [9000, 6000], [0, 6000]], style: "gable", material: "tile", eaves: 5500, pitch: 40, overhang: 300, verge: 200, wallLine: "outer", wallThickness: 300 },
+  {
+    kind: "roof",
+    name: "Hip roof",
+    outline: [[0, 0], [8000, 0], [8000, 7000], [0, 7000]],
+    style: "hip",
+    material: "slate",
+    pitch: 35,
+    dormers: [{ at: [4000, 300], width: 900, height: 600, style: "gable", windowStyle: "sash" }],
+  },
+  { kind: "roof", name: "Mansard", outline: [[0, 0], [7000, 0], [7000, 4000], [0, 4000]], style: "mansard", material: "metal", eaves: 6000, lowerHeight: 1800, lowerPitch: 70, pitch: 25 },
+];
+for (const [i, t] of ROOF_TYPICAL.entries()) {
+  roofCases++;
+  if (await elementCase(`typical roof ${i}`, t)) roofWithParts++;
+}
+console.log(`roofs ${roofCases} cases, with parts ${roofWithParts}`);
+// the roof is routed: operation 614 answers strictly (no fallback to TypeScript) for the hip roof with its dormer
+{
+  const routed = wasm.strict(614, ["element 1 (roof)", ROOF_TYPICAL[1], null]) as { events?: unknown[] };
+  if (!Array.isArray(routed.events) || routed.events.length === 0) {
+    failures++;
+    console.log("FAIL roof operation 614 did not answer");
+  }
+}
+for (const [i, t] of ROOF_TYPICAL.entries()) {
+  const tm = await timeBuild([t], 1000);
+  console.log(`roof timing, ${["house gable", "hip with a dormer", "mansard"][i]}: TypeScript ${tm.ts.toFixed(2)} us, module ${tm.mod.toFixed(2)} us`);
+}
+
 for (const [m, n] of messages) console.log(`  ${n} x ${m}`);
 console.log(`cases ${cases}, non-empty ${nonEmpty}, errors ${errors}, failures ${failures}`);
 if (failures) {

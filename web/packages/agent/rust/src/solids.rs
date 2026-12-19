@@ -67,11 +67,13 @@ pub(crate) struct Rd<'a> {
     pub(crate) spec: &'a Value,
     /// the fields read so far (a reader's first is "kind", as in build.ts's reader)
     pub(crate) used: Vec<String>,
+    /// set while a dormer's window is read: "color" reads windowColor (build.ts's wq)
+    pub(crate) window_alias: bool,
 }
 
 impl<'a> Rd<'a> {
     pub(crate) fn new(wh: &str, spec: &'a Value) -> Rd<'a> {
-        Rd { wh: wh.to_string(), spec, used: vec!["kind".to_string()] }
+        Rd { wh: wh.to_string(), spec, used: vec!["kind".to_string()], window_alias: false }
     }
 }
 
@@ -126,6 +128,7 @@ impl<'a> Rd<'a> {
 
     /// color: "#rrggbb" or "#rgb" (any case), as lower-case "#rrggbb"; `def` when absent.
     pub(crate) fn color(&mut self, key: &str, def: &str) -> Result<String, String> {
+        let key = if self.window_alias && key == "color" { "windowColor" } else { key };
         let v = self.raw(key);
         if Self::absent(v) {
             return Ok(def.to_string());

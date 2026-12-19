@@ -130,6 +130,7 @@ impl<'a> Rd<'a> {
 
     /// pick: one of the options (any case); `def` when absent.
     pub(crate) fn pick(&mut self, key: &str, options: &[&'static str], def: &'static str) -> Result<&'static str, String> {
+        let key = if self.window_alias && key == "style" { "windowStyle" } else { key };
         let v = self.raw(key);
         if Self::absent(v) {
             return Ok(def);
@@ -253,7 +254,7 @@ pub(crate) fn pmul(a: P, k: f64) -> P {
 pub(crate) fn pdot(a: P, b: P) -> f64 {
     a.x * b.x + a.y * b.y
 }
-fn pcross(a: P, b: P) -> f64 {
+pub(crate) fn pcross(a: P, b: P) -> f64 {
     a.x * b.y - a.y * b.x
 }
 pub(crate) fn pleft(a: P) -> P {
@@ -285,7 +286,7 @@ pub(crate) fn meet(p: P, d: P, q: P, e: P) -> Option<P> {
 }
 
 /// clip: the part of a convex loop where a·x + b·y + c ≤ 0.
-fn clip(poly: &[P], a: f64, b: f64, c: f64) -> Vec<P> {
+pub(crate) fn clip(poly: &[P], a: f64, b: f64, c: f64) -> Vec<P> {
     let k = js::hypot(&[a, b]);
     if k < 1e-12 {
         return if c > 0.0 { Vec::new() } else { poly.to_vec() };
@@ -324,7 +325,7 @@ pub(crate) struct Frame {
     pub(crate) z: f64,
 }
 
-fn fpt(f: &Frame, s: f64, n: f64) -> P {
+pub(crate) fn fpt(f: &Frame, s: f64, n: f64) -> P {
     padd(f.o, padd(pmul(f.s, s), pmul(f.n, n)))
 }
 

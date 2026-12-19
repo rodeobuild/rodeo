@@ -1719,7 +1719,17 @@ function orthoBoxes(poly: readonly Pt[]): { o: Pt; u: Pt; v: Pt; boxes: Box[]; s
 const ROOF_STYLES = ["gable", "hip", "half-hip", "mono", "flat", "mansard"] as const;
 type RoofStyle = (typeof ROOF_STYLES)[number];
 
+/** a roof: build operation 614, in Rust, marking the fields it read */
 function buildRoof(r: Reader, out: Out): void {
+  const res = wasm.call(614, [r.where, r.spec, out.name ?? null]);
+  if (res === NO_WASM) return buildRoofTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildRoof's TypeScript body. */
+function buildRoofTs(r: Reader, out: Out): void {
   const raw = r.pts("outline", 3);
   let poly = tidy(raw);
   if (poly.length < 3) r.fail("outline needs at least 3 distinct corners");

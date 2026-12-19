@@ -18,6 +18,7 @@ pub mod unproject;
 pub mod wallpaths;
 pub mod walls;
 pub mod elements;
+pub mod roofs;
 
 use rodeo_format::Value;
 

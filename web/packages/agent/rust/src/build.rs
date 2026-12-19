@@ -348,6 +348,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         }
         4 => crate::walls::call(own, input),
         5..=13 => crate::elements::call(own, input),
+        14 => crate::roofs::call(own, input),
         _ => Err(format!("no operation {}", own + 600)),
     }
 }
