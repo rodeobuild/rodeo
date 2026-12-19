@@ -383,6 +383,38 @@ export function eyeBolt(e: EyeBolt, view: BoltView, beyond: number | null): Bolt
   return out !== NO_WASM ? boltDrawingOf(out) : eyeBoltTs(e, view, beyond);
 }
 
+/** A swing bolt from the front (through its pin hole), side, top or bottom. */
+export function swingBolt(s: SwingBolt, view: BoltView, beyond: number | null): BoltDrawing {
+  const numbers = [...shankNumbers(s.shank), s.width, s.shoulder, s.thickness, VIEWS.indexOf(view)];
+  if (!numbers.every(Number.isFinite) || (beyond !== null && !Number.isFinite(beyond))) return swingBoltTs(s, view, beyond);
+  const out = wasm.call(1302, [...numbers, beyond]);
+  return out !== NO_WASM ? boltDrawingOf(out) : swingBoltTs(s, view, beyond);
+}
+
+/** A swing eye bolt from the front (through its eye), side, top or bottom. */
+export function swingEyeBolt(s: SwingEyeBolt, view: BoltView, beyond: number | null): BoltDrawing {
+  const numbers = [...shankNumbers(s.shank), s.inside, s.outside, s.thickness, VIEWS.indexOf(view)];
+  if (!numbers.every(Number.isFinite) || (beyond !== null && !Number.isFinite(beyond))) return swingEyeBoltTs(s, view, beyond);
+  const out = wasm.call(1303, [...numbers, beyond]);
+  return out !== NO_WASM ? boltDrawingOf(out) : swingEyeBoltTs(s, view, beyond);
+}
+
+/** A T-bolt from the front (or side, the same), top or bottom. */
+export function tBolt(b: TBolt, view: BoltView, beyond: number | null): BoltDrawing {
+  const numbers = [...shankNumbers(b.shank), b.head, b.thickness, VIEWS.indexOf(view)];
+  if (!numbers.every(Number.isFinite) || (beyond !== null && !Number.isFinite(beyond))) return tBoltTs(b, view, beyond);
+  const out = wasm.call(1304, [...numbers, beyond]);
+  return out !== NO_WASM ? boltDrawingOf(out) : tBoltTs(b, view, beyond);
+}
+
+/** A U-bolt from the front (both legs, the bend over them), side, top or bottom. */
+export function uBolt(u: UBolt, view: BoltView, beyond: number | null): BoltDrawing {
+  const numbers = [u.thread.diameter, u.thread.pitch, u.length, u.threadLength, DISPLAYS.indexOf(u.display), u.inside, VIEWS.indexOf(view)];
+  if (!numbers.every(Number.isFinite) || (beyond !== null && !Number.isFinite(beyond))) return uBoltTs(u, view, beyond);
+  const out = wasm.call(1305, [...numbers, beyond]);
+  return out !== NO_WASM ? boltDrawingOf(out) : uBoltTs(u, view, beyond);
+}
+
 // ---- swing bolts and swing eye bolts ------------------------------------------------------------
 
 /** A swing bolt: a flat head `width` across and `thickness` thick, round over its pin hole (half its width across) `shoulder` above the bearing face. */
@@ -401,7 +433,7 @@ export function swingProblem(s: SwingBolt): string | null {
 }
 
 /** A swing bolt from the front (through its pin hole), side, top or bottom. */
-export function swingBolt(s: SwingBolt, view: BoltView, beyond: number | null): BoltDrawing {
+export function swingBoltTs(s: SwingBolt, view: BoltView, beyond: number | null): BoltDrawing {
   const d = empty();
   const W = s.width / 2;
   const T = s.thickness / 2;
@@ -467,7 +499,7 @@ export function swingEyeProblem(s: SwingEyeBolt): string | null {
 }
 
 /** A swing eye bolt from the front (through its eye), side, top or bottom. */
-export function swingEyeBolt(s: SwingEyeBolt, view: BoltView, beyond: number | null): BoltDrawing {
+export function swingEyeBoltTs(s: SwingEyeBolt, view: BoltView, beyond: number | null): BoltDrawing {
   const d = empty();
   const r = s.shank.thread.diameter / 2;
   const Ro = s.outside / 2;
@@ -516,7 +548,7 @@ export function tBoltProblem(b: TBolt): string | null {
 }
 
 /** A T-bolt from the front (or side, the same), top or bottom. */
-export function tBolt(b: TBolt, view: BoltView, beyond: number | null): BoltDrawing {
+export function tBoltTs(b: TBolt, view: BoltView, beyond: number | null): BoltDrawing {
   const d = empty();
   const H = b.head / 2;
   if (view === "top" || view === "bottom") endView(d, view, box(-H, -H, H, H), b.shank.thread, { x: H, y: H }, beyond);
@@ -551,7 +583,7 @@ export function uBoltProblem(u: UBolt): string | null {
 }
 
 /** A U-bolt from the front (both legs, the bend over them), side, top or bottom. */
-export function uBolt(u: UBolt, view: BoltView, beyond: number | null): BoltDrawing {
+export function uBoltTs(u: UBolt, view: BoltView, beyond: number | null): BoltDrawing {
   const d = empty();
   const O = { x: 0, y: 0 };
   const r = u.thread.diameter / 2;

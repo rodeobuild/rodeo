@@ -7,7 +7,7 @@
 //! that is not finite, is handed to the TypeScript (to_typescript), and so is a thread whose pitch the shaft's detailed
 //! and schematic displays would loop on (a pitch of zero or less).
 //!
-//! Operations: 1 eyeBolt (1301).
+//! Operations (op % 100, module 13): 1 eyeBolt (1301), 2 swingBolt (1302), 3 swingEyeBolt (1303), 4 tBolt (1304), 5 uBolt (1305).
 
 use std::f64::consts::PI;
 
@@ -355,6 +355,215 @@ fn eye_bolt(e: &Eye, view: u8, beyond: Option<f64>) -> Result<(D, P), String> {
     Ok((d, c))
 }
 
+/// The rectangle x0..x1, y0..y1 as its four corners (boltShapes' box).
+fn boxed(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<P> {
+    vec![p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1)]
+}
+
+/// The points of `v` without its first and last (JS slice(1, -1)).
+fn inner_of(v: &[P]) -> &[P] {
+    &v[1..v.len() - 1]
+}
+
+/// boltShapes' endView: the head seen from the top (`top_view`) or the bottom, with the threaded end's circles from the
+/// bottom, and the centre lines when `beyond` is given.
+fn end_view(d: &mut D, top_view: bool, head: &[P], shank: &Shank, half: P, beyond: Option<f64>) {
+    let r = shank.outside / 2.0;
+    if top_view {
+        d.outlines.push(head.to_vec());
+    } else {
+        let covered = in_circle(p(0.0, 0.0), r);
+        visible(d, head, Some(&covered));
+        thread_end(d, shank.outside, shank.pitch, p(0.0, 0.0));
+    }
+    if let Some(b) = beyond {
+        let h = js::max(half.y, r);
+        d.lines.push(horizontal(0.0, -half.x - b, half.x + b));
+        d.lines.push(vertical(0.0, -h - b, h + b));
+    }
+}
+
+/// A swing bolt: a flat head `width` across and `thickness` thick, round over its pin hole `shoulder` above the face.
+struct SwingBolt {
+    shank: Shank,
+    width: f64,
+    shoulder: f64,
+    thickness: f64,
+}
+
+/// A swing bolt from the front (through its pin hole), side, top or bottom (boltShapes' swingBolt).
+fn swing_bolt(s: &SwingBolt, view: u8, beyond: Option<f64>) -> Result<(D, P), String> {
+    let mut d = D::default();
+    let w = s.width / 2.0;
+    let t = s.thickness / 2.0;
+    let hole = p(0.0, s.shoulder);
+    if view >= 2 {
+        end_view(&mut d, view == 2, &boxed(-w, -t, w, t), &s.shank, p(w, t), beyond);
+        return Ok((d, p(0.0, 0.0)));
+    }
+    let (edge, lines, hidden) = shank_placed(&s.shank, &|q| hanging(0.0, q))?;
+    d.lines.extend(lines);
+    d.hidden.extend(hidden);
+    let top = s.shoulder + w;
+    let mut outline = edge;
+    if view == 0 {
+        outline.push(p(-w, 0.0));
+        outline.extend(arc(hole, w, PI, 0.0, ARC_STEPS * 2));
+        outline.push(p(w, 0.0));
+        d.circles.push((hole, w / 2.0));
+    } else {
+        outline.extend([p(-t, 0.0), p(-t, top), p(t, top), p(t, 0.0)]);
+    }
+    d.outlines.push(outline);
+    if let Some(b) = beyond {
+        let h = (if view == 0 { w } else { t }) + b;
+        d.lines.push(vertical(0.0, top + b, -s.shank.length - b));
+        d.lines.push(horizontal(s.shoulder, -h, h));
+    }
+    Ok((d, hole))
+}
+
+/// A swing eye bolt: a flat round eye `outside` across and `thickness` thick, its hole `inside`, on the shank.
+struct SwingEye {
+    shank: Shank,
+    inside: f64,
+    outside: f64,
+    thickness: f64,
+}
+
+/// A swing eye bolt from the front (through its eye), side, top or bottom (boltShapes' swingEyeBolt).
+fn swing_eye(s: &SwingEye, view: u8, beyond: Option<f64>) -> Result<(D, P), String> {
+    let mut d = D::default();
+    let r = s.shank.outside / 2.0;
+    let ro = s.outside / 2.0;
+    let t = s.thickness / 2.0;
+    let c = p(0.0, ro);
+    if view >= 2 {
+        end_view(&mut d, view == 2, &boxed(-ro, -t, ro, t), &s.shank, p(ro, t), beyond);
+        return Ok((d, p(0.0, 0.0)));
+    }
+    let (edge, lines, hidden) = shank_placed(&s.shank, &|q| hanging(0.0, q))?;
+    d.lines.extend(lines);
+    d.hidden.extend(hidden);
+    if view == 0 {
+        let mut outline = edge;
+        outline.extend(over_top(c, ro, r));
+        d.outlines.push(outline);
+        d.circles.push((c, s.inside / 2.0));
+    } else {
+        // edge on, its top corners rounded; the curve where the stem runs into the eye's rim
+        let k = js::min(t, ro) / 2.0;
+        let mut outline = edge;
+        outline.push(p(-t, 0.0));
+        outline.extend(arc(p(-t + k, 2.0 * ro - k), k, PI, PI / 2.0, 6));
+        outline.extend(arc(p(t - k, 2.0 * ro - k), k, PI / 2.0, 0.0, 6));
+        outline.push(p(t, 0.0));
+        d.outlines.push(outline);
+        let w = js::min(r, t);
+        let rim: Vec<P> = (0..=ARC_STEPS)
+            .map(|i| {
+                let z = -w + (2.0 * w * i as f64) / ARC_STEPS as f64;
+                p(z, ro - (ro * ro - r * r + z * z).sqrt())
+            })
+            .collect();
+        d.lines.push(rim);
+    }
+    if let Some(b) = beyond {
+        let h = (if view == 0 { ro } else { t }) + b;
+        d.lines.push(vertical(0.0, 2.0 * ro + b, -s.shank.length - b));
+        d.lines.push(horizontal(ro, -h, h));
+    }
+    Ok((d, c))
+}
+
+/// A T-bolt: a square head `head` across and `thickness` high.
+struct TBolt {
+    shank: Shank,
+    head: f64,
+    thickness: f64,
+}
+
+/// A T-bolt from the front (or side, the same), top or bottom (boltShapes' tBolt).
+fn t_bolt(b: &TBolt, view: u8, beyond: Option<f64>) -> Result<(D, P), String> {
+    let mut d = D::default();
+    let h = b.head / 2.0;
+    if view >= 2 {
+        end_view(&mut d, view == 2, &boxed(-h, -h, h, h), &b.shank, p(h, h), beyond);
+    } else {
+        let (edge, lines, hidden) = shank_placed(&b.shank, &|q| hanging(0.0, q))?;
+        d.lines.extend(lines);
+        d.hidden.extend(hidden);
+        let mut outline = edge;
+        outline.extend([p(-h, 0.0), p(-h, b.thickness), p(h, b.thickness), p(h, 0.0)]);
+        d.outlines.push(outline);
+        if let Some(bb) = beyond {
+            d.lines.push(vertical(0.0, b.thickness + bb, -b.shank.length - bb));
+        }
+    }
+    Ok((d, p(0.0, 0.0)))
+}
+
+/// A U-bolt: two legs `inside` apart, `u.length` from the inside of the bend to their ends, the threaded part `u`'s.
+/// Each leg is `length - inside / 2` below the bend's centre (boltShapes' uLeg).
+fn u_bolt(u: &Shank, inside: f64, view: u8, beyond: Option<f64>) -> Result<(D, P), String> {
+    let mut d = D::default();
+    let o = p(0.0, 0.0);
+    let r = u.outside / 2.0;
+    let c = inside / 2.0 + r;
+    let leg = Shank { length: u.length - inside / 2.0, ..*u };
+    if view >= 2 {
+        let bend = stadium(o, c + r, r);
+        if view == 2 {
+            d.outlines.push(bend);
+        } else {
+            let left = in_circle(p(-c, 0.0), r);
+            let right = in_circle(p(c, 0.0), r);
+            let either = |q: P| left(q) || right(q);
+            visible(&mut d, &bend, Some(&either));
+            thread_end(&mut d, u.outside, u.pitch, p(-c, 0.0));
+            thread_end(&mut d, u.outside, u.pitch, p(c, 0.0));
+        }
+        if let Some(b) = beyond {
+            d.lines.push(horizontal(0.0, -c - r - b, c + r + b));
+            d.lines.push(vertical(-c, -r - b, r + b));
+            d.lines.push(vertical(c, -r - b, r + b));
+        }
+        return Ok((d, o));
+    }
+    if view == 0 {
+        let (xl, xr) = (-c, c);
+        let (le, ll, lh) = shank_placed(&leg, &|q| p(xl + q.y, -q.x))?;
+        let (re, rl, rh) = shank_placed(&leg, &|q| p(xr + q.y, -q.x))?;
+        d.lines.extend(ll);
+        d.hidden.extend(lh);
+        d.lines.extend(rl);
+        d.hidden.extend(rh);
+        let mut outline = le;
+        outline.extend_from_slice(inner_of(&arc(o, c + r, PI, 0.0, ARC_STEPS * 2)));
+        outline.extend(re);
+        outline.extend_from_slice(inner_of(&arc(o, c - r, 0.0, PI, ARC_STEPS * 2)));
+        d.outlines.push(outline);
+        if let Some(b) = beyond {
+            d.lines.push(vertical(-c, -leg.length - b, 0.0));
+            d.lines.push(arc(o, c, PI, 0.0, ARC_STEPS * 2));
+            d.lines.push(vertical(c, 0.0, -leg.length - b));
+        }
+        return Ok((d, o));
+    }
+    // the side: one leg, its length reaching down past the bend's centre
+    let long = Shank { length: leg.length + c, ..leg };
+    let (edge, lines, hidden) = shank_placed(&long, &|q| hanging(c, q))?;
+    d.lines.extend(lines);
+    d.hidden.extend(hidden);
+    let mut outline = edge;
+    outline.extend_from_slice(inner_of(&arc(p(0.0, c), r, PI, 0.0, ARC_STEPS)));
+    d.outlines.push(outline);
+    if let Some(b) = beyond {
+        d.lines.push(vertical(0.0, c + r + b, -leg.length - b));
+    }
+    Ok((d, o))
+}
+
 /// The operations of module 13: op % 100 (1 is eyeBolt, op 1301).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
@@ -373,6 +582,30 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let view = code(input, 10, 4.0)?;
             let beyond = opt_num(input, 11)?;
             let (d, locus) = eye_bolt(&e, view, beyond)?;
+            Ok(drawing_value(&d, locus))
+        }
+        // swingBolt: [shank (outside, pitch, length, thread length, display), width, shoulder, thickness, view, beyond]
+        2 => {
+            let s = SwingBolt { shank: shank_at(input, 0)?, width: num(input, 5)?, shoulder: num(input, 6)?, thickness: num(input, 7)? };
+            let (d, locus) = swing_bolt(&s, code(input, 8, 4.0)?, opt_num(input, 9)?)?;
+            Ok(drawing_value(&d, locus))
+        }
+        // swingEyeBolt: [shank, inside, outside, thickness, view, beyond]
+        3 => {
+            let s = SwingEye { shank: shank_at(input, 0)?, inside: num(input, 5)?, outside: num(input, 6)?, thickness: num(input, 7)? };
+            let (d, locus) = swing_eye(&s, code(input, 8, 4.0)?, opt_num(input, 9)?)?;
+            Ok(drawing_value(&d, locus))
+        }
+        // tBolt: [shank, head, thickness, view, beyond]
+        4 => {
+            let b = TBolt { shank: shank_at(input, 0)?, head: num(input, 5)?, thickness: num(input, 6)? };
+            let (d, locus) = t_bolt(&b, code(input, 7, 4.0)?, opt_num(input, 8)?)?;
+            Ok(drawing_value(&d, locus))
+        }
+        // uBolt: [thread outside, pitch, length, thread length, display, inside, view, beyond]
+        5 => {
+            let u = shank_at(input, 0)?;
+            let (d, locus) = u_bolt(&u, num(input, 5)?, code(input, 6, 4.0)?, opt_num(input, 7)?)?;
             Ok(drawing_value(&d, locus))
         }
         _ => Err(format!("no boltShapes operation {own}")),

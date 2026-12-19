@@ -11,7 +11,30 @@
 import { readFileSync } from "node:fs";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { BOLT_THREADS, eyeBolt, eyeBoltTs, eyeSizes, type BoltThread, type BoltView, type EyeBolt, type EyeType } from "./boltShapes.ts";
+import {
+  BOLT_THREADS,
+  eyeBolt,
+  eyeBoltTs,
+  eyeSizes,
+  swingBolt,
+  swingBoltTs,
+  swingEyeBolt,
+  swingEyeBoltTs,
+  tBolt,
+  tBoltTs,
+  uBolt,
+  uBoltTs,
+  type BoltDrawing,
+  type BoltThread,
+  type BoltView,
+  type EyeBolt,
+  type EyeType,
+  type Shank,
+  type SwingBolt,
+  type SwingEyeBolt,
+  type TBolt,
+  type UBolt,
+} from "./boltShapes.ts";
 import type { ThreadDisplay } from "./shaftShapes.ts";
 
 let failures = 0;
@@ -131,6 +154,85 @@ const CASES = 900;
   console.log(`${name}: ${r1.cases} cases, ${r1.nonEmpty} non-empty, ${r1.handed} handed`);
 }
 
+/** The shank numbers as the module takes them: thread diameter and pitch, length, thread length, display index. */
+const shankNums = (s: Shank): unknown[] => [s.thread.diameter, s.thread.pitch, s.length, s.threadLength, DISPLAY_NAMES.indexOf(s.display)];
+function shankOf(r: () => number): Shank {
+  return { thread: thread(r), length: size(r, 500), threadLength: size(r, 500), display: pick(r, DISPLAY_NAMES) };
+}
+
+interface Case {
+  readonly args: unknown[];
+  readonly ts: () => BoltDrawing;
+  readonly routed: () => BoltDrawing;
+  readonly tag: string;
+}
+
+/** One builder over `cases` seeded inputs: the module's answer against its TypeScript body, or a hand-off counted. */
+function block(name: string, op: number, seed: number, gen: (r: () => number) => Case): void {
+  const r = prng(seed);
+  for (let i = 0; i < CASES; i++) {
+    const c = gen(r);
+    const row1 = row(name);
+    row1.cases++;
+    try {
+      wasm.strict(op, c.args);
+    } catch (err) {
+      if (err instanceof HandedToTypeScript) {
+        row1.handed++;
+        continue;
+      }
+      throw err;
+    }
+    const want = c.ts();
+    const routed = c.routed();
+    if (full(want)) row1.nonEmpty++;
+    check(same(routed, want), `${name} case ${i} (${c.tag})`);
+  }
+  const r1 = row(name);
+  console.log(`${name}: ${r1.cases} cases, ${r1.nonEmpty} non-empty, ${r1.handed} handed`);
+}
+
+// 1302: swingBolt
+block("swingBolt", 1302, 1302, (r) => {
+  const shank = shankOf(r);
+  const s: SwingBolt = { shank, width: size(r), shoulder: size(r), thickness: size(r) };
+  const view = pick(r, VIEW_NAMES);
+  const beyond = beyondOf(r);
+  return { args: [...shankNums(shank), s.width, s.shoulder, s.thickness, VIEW_NAMES.indexOf(view), beyond], ts: () => swingBoltTs(s, view, beyond), routed: () => swingBolt(s, view, beyond), tag: `${view}, ${shank.display}, beyond ${beyond}` };
+});
+
+// 1303: swingEyeBolt
+block("swingEyeBolt", 1303, 1303, (r) => {
+  const shank = shankOf(r);
+  const s: SwingEyeBolt = { shank, inside: size(r), outside: size(r), thickness: size(r) };
+  const view = pick(r, VIEW_NAMES);
+  const beyond = beyondOf(r);
+  return { args: [...shankNums(shank), s.inside, s.outside, s.thickness, VIEW_NAMES.indexOf(view), beyond], ts: () => swingEyeBoltTs(s, view, beyond), routed: () => swingEyeBolt(s, view, beyond), tag: `${view}, ${shank.display}, beyond ${beyond}` };
+});
+
+// 1304: tBolt
+block("tBolt", 1304, 1304, (r) => {
+  const shank = shankOf(r);
+  const b: TBolt = { shank, head: size(r), thickness: size(r) };
+  const view = pick(r, VIEW_NAMES);
+  const beyond = beyondOf(r);
+  return { args: [...shankNums(shank), b.head, b.thickness, VIEW_NAMES.indexOf(view), beyond], ts: () => tBoltTs(b, view, beyond), routed: () => tBolt(b, view, beyond), tag: `${view}, ${shank.display}, beyond ${beyond}` };
+});
+
+// 1305: uBolt
+block("uBolt", 1305, 1305, (r) => {
+  const t = thread(r);
+  const u: UBolt = { thread: t, inside: size(r), length: size(r, 500), threadLength: size(r, 500), display: pick(r, DISPLAY_NAMES) };
+  const view = pick(r, VIEW_NAMES);
+  const beyond = beyondOf(r);
+  return {
+    args: [t.diameter, t.pitch, u.length, u.threadLength, DISPLAY_NAMES.indexOf(u.display), u.inside, VIEW_NAMES.indexOf(view), beyond],
+    ts: () => uBoltTs(u, view, beyond),
+    routed: () => uBolt(u, view, beyond),
+    tag: `${view}, ${u.display}, beyond ${beyond}`,
+  };
+});
+
 // Timing: a typical eye of each kind on an M16 shank, the TypeScript body against the module (per call, best of three).
 function time(label: string, ts: () => unknown, mod: () => unknown, n: number): void {
   const best = (f: () => unknown): number => {
@@ -153,6 +255,19 @@ function time(label: string, ts: () => unknown, mod: () => unknown, n: number): 
     const e: EyeBolt = { type, shank: { thread: m16, length: s.length, threadLength: s.threadLength, display: "detailed" }, inside: s.inside, section: s.section, shoulder: s.shoulder, shoulderHeight: s.shoulderHeight };
     time(`eyeBolt (${type}, side, detailed M16)`, () => eyeBoltTs(e, "side", 3), () => eyeBolt(e, "side", 3), 2000);
   }
+}
+
+{
+  const m16 = BOLT_THREADS.find((t) => Math.abs(t.diameter - 16) < 1e-9) ?? BOLT_THREADS[0]!;
+  const shank: Shank = { thread: m16, length: 60, threadLength: 30, display: "detailed" };
+  const sw: SwingBolt = { shank, width: 30, shoulder: 40, thickness: 10 };
+  const se: SwingEyeBolt = { shank, inside: 16, outside: 36, thickness: 12 };
+  const tb: TBolt = { shank, head: 30, thickness: 12 };
+  const ub: UBolt = { thread: m16, inside: 60, length: 120, threadLength: 30, display: "detailed" };
+  time("swingBolt (front, detailed M16)", () => swingBoltTs(sw, "front", 3), () => swingBolt(sw, "front", 3), 2000);
+  time("swingEyeBolt (side, detailed M16)", () => swingEyeBoltTs(se, "side", 3), () => swingEyeBolt(se, "side", 3), 2000);
+  time("tBolt (side, detailed M16)", () => tBoltTs(tb, "side", 3), () => tBolt(tb, "side", 3), 2000);
+  time("uBolt (front, detailed M16)", () => uBoltTs(ub, "front", 3), () => uBolt(ub, "front", 3), 2000);
 }
 
 console.log(failures === 0 ? "all checks passed" : `${failures} failures`);
