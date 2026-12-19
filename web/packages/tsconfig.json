@@ -19,6 +19,7 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "paths": {
+      "@rodeo.build/search/*": ["./search/src/*.ts"],
       "@rodeo.build/building/*": ["./building/src/*.ts"],
       "@rodeo.build/stage/*": ["./stage/src/*.ts"],
       "@rodeo.build/agent/*": ["./agent/src/*.ts"],

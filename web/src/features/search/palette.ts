@@ -12,7 +12,7 @@ import { toast } from "../../app/toast.ts";
 import { appContext, askAgent, canAsk, type AppContext } from "../../app/ext.ts";
 import { IS_MAC } from "../../app/menu.ts";
 import { store } from "../../app/state.ts";
-import { isScattered } from "./fuzzy.ts";
+import { isScattered } from "@rodeo.build/search/fuzzy";
 import { namesOf } from "./describe.ts";
 import { openQuery } from "./queryBar.ts";
 import { loadRecent, rememberRecent } from "./recent.ts";
