@@ -5,7 +5,10 @@
 // meridian. Vectorworks takes any system GDAL knows; no such library is here.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { pointInPolygon } from "@rodeo.build/geom/geom";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export interface LatLon {
   /** degrees */
@@ -37,6 +40,33 @@ const UTM_SOUTH = 10000000;
 const LINE_STEPS = 64;
 /** a graticule asks for no more lines than this */
 const MAX_LINES = 500;
+/** a great circle takes no more steps than this (its module twin refuses more too) */
+const MAX_PATH_STEPS = 100000;
+
+// The builders marked below run in site.wasm (rust/src/geo_shapes.rs, module 20: ops 2001 to 2006), the same values to the
+// bit; each keeps its ...Ts body in TypeScript, used when the module is not in use. A georef crosses as eight numbers: lat,
+// lon, north, system (0 pseudo-mercator, 1 utm, 2 local), zone, zone given (0 or 1), south, south given (0 or 1).
+const SYSTEM_CODE: Record<GeoSystem, number> = { "pseudo-mercator": 0, utm: 1, local: 2 };
+
+function flatGeo(g: Georef): Float64Array {
+  return Float64Array.of(g.lat, g.lon, g.north, SYSTEM_CODE[g.system] ?? 1, g.zone ?? 0, g.zone == null ? 0 : 1, g.south ? 1 : 0, g.south == null ? 0 : 1);
+}
+
+/** The lines of a graticule from site.wasm: a count, then each piece as meridian, major, value, its points' count and the points. */
+function linesOf(f: Float64Array, t: Graticule): GraticuleLine[] {
+  const out: GraticuleLine[] = [];
+  let i = 1;
+  for (let p = 0; p < f[0]; p++) {
+    const [meridian, major, value, n] = [f[i] !== 0, f[i + 1] !== 0, f[i + 2], f[i + 3]];
+    const points: Pt[] = [];
+    for (let k = 0; k < n; k++) points.push({ x: f[i + 4 + 2 * k], y: f[i + 5 + 2 * k] });
+    i += 4 + 2 * n;
+    const shown = major ? t.labelMajor : t.labelMinor;
+    const label = shown ? formatDegrees(value, t.style, t.precision, meridian ? "EW" : "NS") : null;
+    out.push({ points, major, meridian, value, label });
+  }
+  return out;
+}
 
 const n = F / (2 - F);
 const RECT = (A / (1 + n)) * (1 + (n * n) / 4 + n ** 4 / 64 + n ** 6 / 256);
@@ -168,6 +198,14 @@ export interface Geodesic {
 
 /** Vincenty's inverse: the shortest way over the ellipsoid; nearly opposite points, where it doesn't settle, go by the sphere. */
 export function geodesic(a: LatLon, b: LatLon): Geodesic {
+  const out = wasm.call(2004, [a.lat, a.lon, b.lat, b.lon]);
+  if (out === NO_WASM) return geodesicTs(a, b);
+  const f = out as Float64Array;
+  return { distance: f[0], azimuth: f[1], arrival: f[2] };
+}
+
+/** geodesic, in TypeScript. */
+export function geodesicTs(a: LatLon, b: LatLon): Geodesic {
   const L = (b.lon - a.lon) * RAD;
   const U1 = Math.atan((1 - F) * Math.tan(a.lat * RAD));
   const U2 = Math.atan((1 - F) * Math.tan(b.lat * RAD));
@@ -204,6 +242,14 @@ export function geodesic(a: LatLon, b: LatLon): Geodesic {
 
 /** Vincenty's direct: where a distance (m) along an azimuth (degrees) from a place ends. */
 export function destination(a: LatLon, azimuth: number, distance: number): LatLon {
+  const out = wasm.call(2005, [a.lat, a.lon, azimuth, distance]);
+  if (out === NO_WASM) return destinationTs(a, azimuth, distance);
+  const f = out as Float64Array;
+  return { lat: f[0], lon: f[1] };
+}
+
+/** destination, in TypeScript. */
+export function destinationTs(a: LatLon, azimuth: number, distance: number): LatLon {
   const alpha = azimuth * RAD;
   const U1 = Math.atan((1 - F) * Math.tan(a.lat * RAD));
   const [sU1, cU1] = [Math.sin(U1), Math.cos(U1)];
@@ -245,10 +291,23 @@ function unitOf(p: LatLon): [number, number, number] {
 
 /** Places along the great circle from a to b, ends included. */
 export function greatCirclePath(a: LatLon, b: LatLon, steps: number): LatLon[] {
+  const out = wasm.call(2003, [a.lat, a.lon, b.lat, b.lon, steps]);
+  if (out === NO_WASM) return greatCirclePathTs(a, b, steps);
+  const f = out as Float64Array;
+  const path: LatLon[] = [];
+  for (let i = 0; i < f.length; i += 2) path.push({ lat: f[i], lon: f[i + 1] });
+  path[0] = a;
+  path[path.length - 1] = b;
+  return path;
+}
+
+/** greatCirclePath, in TypeScript; a step count that is not a whole number from 0 to 100000 throws (once the circle is not a point). */
+export function greatCirclePathTs(a: LatLon, b: LatLon, steps: number): LatLon[] {
   const u = unitOf(a);
   const v = unitOf(b);
   const angle = Math.acos(Math.min(1, Math.max(-1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2])));
   if (angle < 1e-12) return [a, b];
+  if (!Number.isInteger(steps) || steps < 0 || steps > MAX_PATH_STEPS) throw new RangeError("A great circle takes a whole number of steps, from 0 to 100000.");
   const out: LatLon[] = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
@@ -313,6 +372,14 @@ export function bearingText(azimuth: number): string {
 
 /** A line snapped to the nearest of level, plumb and 30° and 45° off them. */
 export function constrainedEnd(a: Pt, b: Pt): Pt {
+  const out = wasm.call(2006, [a.x, a.y, b.x, b.y]);
+  if (out === NO_WASM) return constrainedEndTs(a, b);
+  const f = out as Float64Array;
+  return f.length ? { x: f[0], y: f[1] } : b;
+}
+
+/** constrainedEnd, in TypeScript. */
+export function constrainedEndTs(a: Pt, b: Pt): Pt {
   const d = Math.hypot(b.x - a.x, b.y - a.y);
   if (d === 0) return b;
   const angle = Math.atan2(b.y - a.y, b.x - a.x) / RAD;
@@ -356,6 +423,23 @@ export function graticuleProblem(t: Graticule): string | null {
 
 /** What of a line lies inside an outline, in pieces. */
 export function clippedLine(points: readonly Pt[], boundary: readonly Pt[]): Pt[][] {
+  const out = wasm.call(2002, [flatPts2(points), flatPts2(boundary)]);
+  if (out === NO_WASM) return clippedLineTs(points, boundary);
+  const f = out as Float64Array;
+  const pieces: Pt[][] = [];
+  let i = 1;
+  for (let p = 0; p < f[0]; p++) {
+    const n = f[i];
+    const piece: Pt[] = [];
+    for (let k = 0; k < n; k++) piece.push({ x: f[i + 1 + 2 * k], y: f[i + 2 + 2 * k] });
+    pieces.push(piece);
+    i += 1 + 2 * n;
+  }
+  return pieces;
+}
+
+/** clippedLine, in TypeScript. */
+export function clippedLineTs(points: readonly Pt[], boundary: readonly Pt[]): Pt[][] {
   const pieces: Pt[][] = [];
   let open: Pt[] | null = null;
   for (let i = 0; i + 1 < points.length; i++) {
@@ -392,6 +476,13 @@ export function clippedLine(points: readonly Pt[], boundary: readonly Pt[]): Pt[
 
 /** The graticule's lines inside an outline of the drawing; null when it would take too many lines. */
 export function graticuleLines(g: Georef, boundary: readonly Pt[], t: Graticule): GraticuleLine[] | null {
+  const out = wasm.call(2001, [flatGeo(g), flatPts2(boundary), Float64Array.of(t.start.lat, t.start.lon, t.stepLat, t.stepLon, t.majorEvery)]);
+  if (out === null) return null;
+  return out !== NO_WASM ? linesOf(out as Float64Array, t) : graticuleLinesTs(g, boundary, t);
+}
+
+/** graticuleLines, in TypeScript. */
+export function graticuleLinesTs(g: Georef, boundary: readonly Pt[], t: Graticule): GraticuleLine[] | null {
   // the outline's reach on the globe, from points along its edges
   const places: LatLon[] = [];
   boundary.forEach((a, i) => {
@@ -404,6 +495,8 @@ export function graticuleLines(g: Georef, boundary: readonly Pt[], t: Graticule)
   const [lon0, lon1] = [Math.min(...lons), Math.max(...lons)];
   const eachLon = [Math.ceil((lon0 - t.start.lon) / t.stepLon), Math.floor((lon1 - t.start.lon) / t.stepLon)];
   const eachLat = [Math.ceil((lat0 - t.start.lat) / t.stepLat), Math.floor((lat1 - t.start.lat) / t.stepLat)];
+  // a reach that is not a number (or is infinite) would loop without end below: refused here and in the module alike
+  if (places.length && ![...eachLon, ...eachLat].every(Number.isFinite)) return null;
   if (eachLon[1] - eachLon[0] + eachLat[1] - eachLat[0] > MAX_LINES) return null;
   const out: GraticuleLine[] = [];
   const add = (meridian: boolean, k: number): void => {
@@ -416,7 +509,7 @@ export function graticuleLines(g: Georef, boundary: readonly Pt[], t: Graticule)
     const major = ((k % t.majorEvery) + t.majorEvery) % t.majorEvery === 0;
     const shown = major ? t.labelMajor : t.labelMinor;
     const label = shown ? formatDegrees(value, t.style, t.precision, meridian ? "EW" : "NS") : null;
-    for (const points of clippedLine(line, boundary)) out.push({ points, major, meridian, value, label });
+    for (const points of clippedLineTs(line, boundary)) out.push({ points, major, meridian, value, label });
   };
   for (let k = eachLon[0]; k <= eachLon[1]; k++) add(true, k);
   for (let k = eachLat[0]; k <= eachLat[1]; k++) add(false, k);

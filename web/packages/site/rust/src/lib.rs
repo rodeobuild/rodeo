@@ -12,6 +12,7 @@ pub mod clip;
 pub mod curb_shapes;
 pub mod earcut;
 pub mod fence_shapes;
+pub mod geo_shapes;
 pub mod grade_shapes;
 pub mod grading;
 pub mod ground_shapes;
@@ -61,6 +62,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         17 => plan_shapes::call(own, &input),
         18 => site_plan::call(own, &input),
         19 => retaining_shapes::call(own, &input),
+        20 => geo_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
