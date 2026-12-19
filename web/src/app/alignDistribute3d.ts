@@ -10,6 +10,7 @@
 // are one undo step.
 
 import type { Vec3 } from "@rodeo.build/vwx";
+import { frameBoxes, type FramePart } from "@rodeo.build/geom/frameBoxes";
 import { alignAxis, axisRow, distributeAxis, type AxisPlan, type AxisSetting, type Item, type Measure } from "./alignDistribute.ts";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
@@ -57,27 +58,21 @@ function items3d(frame: Frame): { list: Item[]; flat: number } {
   const doc = store.session?.doc;
   const ids = new Set(store.selection);
   if (!doc || ids.size === 0) return { list: [], flat: 0 };
-  const boxes = new Map<string, { lo: number[]; hi: number[] }>();
-  const [o, ax] = [frame.origin, frame.axes];
+  // each selected object's points, its triangles then its edges, as parts of one key per object (its number in `keys`)
+  const keys = new Map<string, number>();
+  const parts: FramePart[] = [];
   for (const m of doc.model3d()) {
     if (!ids.has(m.objectId)) continue;
-    for (const pts of [m.triangles, m.edges]) {
-      for (let i = 0; i + 2 < pts.length; i += 3) {
-        const d = [pts[i] - o[0], pts[i + 1] - o[1], pts[i + 2] - o[2]];
-        let box = boxes.get(m.objectId);
-        if (!box) boxes.set(m.objectId, (box = { lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }));
-        for (let k = 0; k < 3; k++) {
-          const v = d[0] * ax[k][0] + d[1] * ax[k][1] + d[2] * ax[k][2];
-          if (v < box.lo[k]) box.lo[k] = v;
-          if (v > box.hi[k]) box.hi[k] = v;
-        }
-      }
-    }
+    let key = keys.get(m.objectId);
+    if (key === undefined) keys.set(m.objectId, (key = keys.size));
+    for (const pts of [m.triangles, m.edges]) parts.push({ key, points: pts });
   }
+  const idOf = [...keys.keys()];
   const plan = frame === LAYER_PLANE;
-  const list = [...boxes].map(([id, box]): Item => {
+  const list = frameBoxes(frame, parts).map(({ key, lo, hi }): Item => {
+    const id = idOf[key];
     const at = plan ? doc.object(id)?.insertion : undefined;
-    return { id, lo: box.lo, hi: box.hi, insertion: at ? [at.x, at.y] : null, locus: null };
+    return { id, lo, hi, insertion: at ? [at.x, at.y] : null, locus: null };
   });
   return { list, flat: ids.size - list.length };
 }
