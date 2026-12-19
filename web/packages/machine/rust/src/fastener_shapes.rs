@@ -26,12 +26,12 @@ const O: P = P { x: 0.0, y: 0.0 };
 
 /// A fastener drawing: outlines, lines, circles, arcs and hidden lines, as FastenerDrawing's keys in their order.
 #[derive(Default)]
-struct D {
-    outlines: Vec<Vec<P>>,
-    lines: Vec<Vec<P>>,
-    circles: Vec<(P, f64)>,
-    arcs: Vec<(P, f64, f64, f64)>,
-    hidden: Vec<Vec<P>>,
+pub(crate) struct D {
+    pub(crate) outlines: Vec<Vec<P>>,
+    pub(crate) lines: Vec<Vec<P>>,
+    pub(crate) circles: Vec<(P, f64)>,
+    pub(crate) arcs: Vec<(P, f64, f64, f64)>,
+    pub(crate) hidden: Vec<Vec<P>>,
 }
 
 /// A number argument; a missing or non-finite one is handed to the TypeScript.
@@ -148,19 +148,19 @@ fn tapped(d: &mut D, major: f64, minor: f64) {
 }
 
 /// A nut's inputs as the TypeScript's NutBody.
-struct Nut {
-    hex: bool,
-    major: f64,
-    minor: f64,
-    flats: f64,
-    height: f64,
-    chamfered: String,
-    washer: Option<(f64, f64)>,
-    slots: Option<(f64, f64, Option<f64>)>,
+pub(crate) struct Nut {
+    pub(crate) hex: bool,
+    pub(crate) major: f64,
+    pub(crate) minor: f64,
+    pub(crate) flats: f64,
+    pub(crate) height: f64,
+    pub(crate) chamfered: String,
+    pub(crate) washer: Option<(f64, f64)>,
+    pub(crate) slots: Option<(f64, f64, Option<f64>)>,
 }
 
 /// nut(n, view, beyond): a nut from the front, side, top or bottom.
-fn nut(n: &Nut, view: &str, beyond: Option<f64>) -> D {
+pub(crate) fn nut(n: &Nut, view: &str, beyond: Option<f64>) -> D {
     let mut d = D::default();
     let g = corners_across(n.hex, n.flats);
     let base = n.washer.map_or(0.0, |w| w.1);
@@ -253,7 +253,7 @@ fn nut(n: &Nut, view: &str, beyond: Option<f64>) -> D {
 
 /// plainWasher(w, view, beyond): from the front or side a band its thickness high with the hole hidden, or from the top or
 /// bottom two circles.
-fn plain_washer(inside: f64, outside: f64, thickness: f64, end_view: bool, beyond: Option<f64>) -> D {
+pub(crate) fn plain_washer(inside: f64, outside: f64, thickness: f64, end_view: bool, beyond: Option<f64>) -> D {
     let mut d = D::default();
     let r = outside / 2.0;
     if end_view {
@@ -271,7 +271,7 @@ fn plain_washer(inside: f64, outside: f64, thickness: f64, end_view: bool, beyon
 
 /// lockWasher(w, view, beyond): a helical split washer from the front (its split facing the viewer), the side, or the top
 /// or bottom (the ring cut through at the bottom, slanting the other way seen from below).
-fn lock_washer(inside: f64, outside: f64, thickness: f64, view: &str, beyond: Option<f64>) -> D {
+pub(crate) fn lock_washer(inside: f64, outside: f64, thickness: f64, view: &str, beyond: Option<f64>) -> D {
     const SPLIT: f64 = 0.5;
     let mut d = D::default();
     let big_r = outside / 2.0;

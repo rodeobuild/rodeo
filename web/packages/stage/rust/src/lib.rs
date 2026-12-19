@@ -7,12 +7,24 @@
 //! poolRing, statsOf, luxOn, coverage, and planWash at 305 in wash_plan.rs). Module 4 is the lighting devices (401 the
 //! outline, 402 lensHeight, in lighting.rs) and module 5 is lightHeight's layerTop (501, in light_height.rs).
 //! Module 7 is rackRulerShapes' rackRuler (701, in rack_ruler.rs; the ConnectCAD shapes start at module 6 for rackShapes).
+//! Module 8 is rackElevationShapes' rackRows, rackElevation and equipmentDetail (801 to 803, in rack_elevation.rs).
+//! Module 9 is legendShapes' legendLayout (901, in legend_shapes.rs). Module 10 is layoutShapes' room builders (1001 to
+//! 1004, in layout_shapes.rs); cable_length.rs holds gapBetween, which has no operation of its own yet. Module 11 is
+//! panelLayoutShapes' builders (1101 to 1106, in panel_layout.rs). Module 12 is externalShapes' arrayPlaces and
+//! externalSockets (1201 and 1202, in external_shapes.rs).
 
+pub mod cable_length;
 pub mod detail;
+pub mod adapter_slots;
+pub mod cable_sheet;
 pub mod detail_shapes;
+pub mod external_shapes;
+pub mod layout_shapes;
+pub mod rack_elevation;
 pub mod legend_shapes;
 pub mod light_height;
 pub mod lighting;
+pub mod panel_layout;
 pub mod photometry;
 pub mod rack_ruler;
 pub mod stage_layout;
@@ -37,6 +49,12 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         5 => light_height::call(own, &input),
         7 => rack_ruler::call(own, &input),
         9 => legend_shapes::call(own, &input),
+        8 => rack_elevation::call(own, &input),
+        10 => layout_shapes::call(own, &input),
+        11 => panel_layout::call(own, &input),
+        12 => external_shapes::call(own, &input),
+        13 => adapter_slots::call(own, &input),
+        14 => cable_sheet::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

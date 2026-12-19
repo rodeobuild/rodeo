@@ -5,6 +5,8 @@
 // so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { along, pathLength } from "./ccadShapes.ts";
 
 const EPS = 1e-6;
@@ -94,6 +96,49 @@ const ARC_POINTS = 17;
  * of the place's name); the arrowhead and the gap to the writing scale with it.
  */
 export function cablingMarks(pairs: readonly EndPair[], arcs: number, arm: number): CablingMark[] {
+  const flat = pairs.flatMap((p) => [p.span, p.shown[0] ? 1 : 0, p.shown[1] ? 1 : 0, p.at[0].x, p.at[0].y, p.at[1].x, p.at[1].y]);
+  const out = wasm.call(1401, [flat, arcs, arm]);
+  if (out === NO_WASM) return cablingMarksTs(pairs, arcs, arm);
+  const f = out as Float64Array;
+  const marks: CablingMark[] = [];
+  let i = 0;
+  while (i < f.length) {
+    const kind = f[i]!;
+    const pair = pairs[f[i + 1]!]!;
+    const end = f[i + 2]!;
+    const nLine = f[i + 3]!;
+    i += 4;
+    const line: Pt[] = [];
+    for (let j = 0; j < nLine; j += 2) line.push({ x: f[i + j]!, y: f[i + j + 1]! });
+    i += nLine;
+    const nHead = f[i]!;
+    i += 1;
+    const head: Pt[] = [];
+    for (let j = 0; j < nHead; j += 2) head.push({ x: f[i + j]!, y: f[i + j + 1]! });
+    i += nHead;
+    const at0: Pt = { x: f[i]!, y: f[i + 1]! };
+    const hAlign = f[i + 2]!;
+    const vAlign = f[i + 3]!;
+    i += 4;
+    const counted = cableNote(pair.counts);
+    if (kind === 0) {
+      marks.push({ kind: "arc", pair, line, note: { at: at0, text: counted, hAlign, vAlign } });
+    } else {
+      marks.push({
+        kind: "home",
+        pair,
+        from: pair.ends[end],
+        line: [line[0]!, line[1]!],
+        head,
+        note: { at: at0, text: `To ${pair.ends[1 - end]}: ${counted}`, hAlign, vAlign },
+      });
+    }
+  }
+  return marks;
+}
+
+/** cablingMarks' TypeScript body (the one that runs without stage.wasm). */
+export function cablingMarksTs(pairs: readonly EndPair[], arcs: number, arm: number): CablingMark[] {
   const marks: CablingMark[] = [];
   const both = pairs.filter((p) => p.span > EPS && p.shown[0] && p.shown[1]);
   const arced = new Set(both.slice(0, Math.round((both.length * Math.min(100, Math.max(0, arcs))) / 100)));

@@ -83,12 +83,12 @@ fn shank_placed(sh: &Shank, place: &dyn Fn(P) -> P) -> Result<(Vec<P>, Vec<Vec<P
 }
 
 /// boltShapes' inCircle(c, r): inside the circle, with the 1e-6 slack.
-fn in_circle(c: P, r: f64) -> impl Fn(P) -> bool {
+pub(crate) fn in_circle(c: P, r: f64) -> impl Fn(P) -> bool {
     move |q| js::hypot(&[q.x - c.x, q.y - c.y]) < r + 1e-6
 }
 
 /// The runs of `line` that `covered` doesn't hide, cut where it crosses the hiding region's edge (boltShapes' outside).
-fn outside(line: &[P], covered: &dyn Fn(P) -> bool) -> Vec<Vec<P>> {
+pub(crate) fn outside(line: &[P], covered: &dyn Fn(P) -> bool) -> Vec<Vec<P>> {
     let mut out: Vec<Vec<P>> = Vec::new();
     let mut run: Vec<P> = Vec::new();
     let mut prev = line[0];
@@ -580,12 +580,12 @@ fn js_or(a: f64, b: f64) -> f64 {
 }
 
 /// boltShapes' inBox: strictly inside x0..x1, y0..y1.
-fn in_box(b: &(f64, f64, f64, f64), q: P) -> bool {
+pub(crate) fn in_box(b: &(f64, f64, f64, f64), q: P) -> bool {
     q.x > b.0 && q.x < b.2 && q.y > b.1 && q.y < b.3
 }
 
 /// boltShapes' inPolygon: the even-odd rule over the polygon's edges.
-fn in_polygon(pts: &[P], q: P) -> bool {
+pub(crate) fn in_polygon(pts: &[P], q: P) -> bool {
     let mut inside = false;
     let mut j = pts.len().wrapping_sub(1);
     for i in 0..pts.len() {
@@ -817,12 +817,22 @@ const DOG_POINT: u8 = 2;
 const OVAL_POINT: u8 = 3;
 
 /// pointLength with its default sizes: how far the point reaches past where the thread's full diameter ends.
-fn point_length(d: f64, point: u8) -> f64 {
+/// A point's sizes from the standard's table, where it gives them (pointedShank's `size`): None where the TypeScript's is undefined.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PointSize {
+    pub(crate) diameter: Option<f64>,
+    pub(crate) length: Option<f64>,
+    pub(crate) tip: Option<f64>,
+    pub(crate) angle: Option<f64>,
+    pub(crate) radius: Option<f64>,
+}
+
+pub(crate) fn point_length(d: f64, point: u8, size: &PointSize) -> f64 {
     match point {
-        DOG_POINT => DOG_LONG * d,
-        4 => (d - 0.0) / 2.0 / js::tan((90.0 * PI) / 360.0),
+        DOG_POINT => size.length.unwrap_or(DOG_LONG * d),
+        4 => (d - size.tip.unwrap_or(0.0)) / 2.0 / js::tan((size.angle.unwrap_or(90.0) * PI) / 360.0),
         OVAL_POINT => {
-            let r = js::max(OVAL * d, d / 2.0);
+            let r = js::max(size.radius.unwrap_or(OVAL * d), d / 2.0);
             r - (r * r - js::pow(d / 2.0, 2.0)).sqrt()
         }
         _ => 0.0,
@@ -830,11 +840,14 @@ fn point_length(d: f64, point: u8) -> f64 {
 }
 
 /// pointChamfer with its default sizes: the chamfer the thread ends in.
-fn point_chamfer(outside: f64, pitch: f64, point: u8) -> f64 {
+pub(crate) fn point_chamfer(outside: f64, pitch: f64, point: u8, size: &PointSize) -> f64 {
     let d = outside;
     match point {
-        PLAIN => end_chamfer(outside, pitch),
-        CUP_POINT => (d - CUP * d) / 2.0,
+        PLAIN => match size.diameter {
+            None => end_chamfer(outside, pitch),
+            Some(x) => (d - x) / 2.0,
+        },
+        CUP_POINT => (d - size.diameter.unwrap_or(CUP * d)) / 2.0,
         DOG_POINT => end_chamfer(outside, pitch),
         _ => 0.0,
     }
@@ -842,37 +855,48 @@ fn point_chamfer(outside: f64, pitch: f64, point: u8) -> f64 {
 
 /// pointedShank with no plain part, no top and default point sizes: a screw's shank hanging from y = 0, `length` long, its
 /// thread ending in `point`. The edge is the first outline; an oval's or cone's end and a cup's recess are added.
-fn point_shank(outside: f64, pitch: f64, length: f64, point: u8, display: u8) -> Result<(Vec<P>, Vec<Vec<P>>, Vec<Vec<P>>), String> {
+pub(crate) fn pointed_shank(outside: f64, pitch: f64, length: f64, point: u8, display: u8, plain: f64, top: f64, size: &PointSize, plain_dia: f64) -> Result<(Vec<P>, Vec<Vec<P>>, Vec<Vec<P>>), String> {
     let d = outside;
-    let tip = point_length(d, point);
-    let body = length - tip - 0.0;
+    let tip = point_length(d, point, size);
+    let body = length - tip - plain;
     // a thread's chamfer stops at its root: what a flat or cup point's takes past that is a plain cone
-    let chamfer = point_chamfer(outside, pitch, point);
+    let chamfer = point_chamfer(outside, pitch, point, size);
     let depth = end_chamfer(outside, pitch);
     let cone = if chamfer > depth + 1e-9 { chamfer - depth } else { 0.0 };
-    let mut segs = vec![BoltSeg::Threaded { outside, pitch, length: body - cone, chamfer: js::min(chamfer, depth) }];
+    // a detailed or schematic thread with no pitch, or with more than 2000 turns, would step for ever: refused as the TypeScript refuses it
+    if display >= 2 && !(pitch > 0.0 && (body - cone) / pitch <= 2000.0) {
+        return Err(to_typescript("a detailed or schematic thread with no pitch or too many turns"));
+    }
+    let mut segs = Vec::new();
+    if plain > 1e-9 {
+        segs.push(BoltSeg::Straight { length: plain, diameter: plain_dia, chamfer: 0.0 });
+    }
+    segs.push(BoltSeg::Threaded { outside, pitch, length: body - cone, chamfer: js::min(chamfer, depth) });
     if cone > 0.0 {
         segs.push(BoltSeg::Tapered { length: cone, from: d - 2.0 * depth, to: d - 2.0 * chamfer });
     }
     if point == DOG_POINT {
-        segs.push(BoltSeg::Straight { length: tip, diameter: DOG * d, chamfer: 0.06 * d });
+        segs.push(BoltSeg::Straight { length: tip, diameter: size.diameter.unwrap_or(DOG * d), chamfer: 0.06 * d });
     }
     let (outlines, lines, hidden) = bolt_shaft_runs(&segs, display)?;
-    let place = |q: &P| hanging(0.0, *q);
+    let place = |q: &P| hanging(top, *q);
     let mut edge: Vec<P> = outlines[0].iter().map(place).collect();
     let mut out_lines: Vec<Vec<P>> = lines.iter().map(|l| l.iter().map(place).collect()).collect();
     let out_hidden: Vec<Vec<P>> = hidden.iter().map(|l| l.iter().map(place).collect()).collect();
     if point == OVAL_POINT || point == 4 {
         // the end across where the point starts gives way to its arc or cone
-        let y = 0.0 - 0.0 - body;
+        let y = top - plain - body;
         let at = edge.iter().enumerate().position(|(k, q)| k > 0 && (q.y - y).abs() < 1e-6 && (edge[k - 1].y - y).abs() < 1e-6 && edge[k - 1].x > q.x);
-        let r = js::max(OVAL * d, d / 2.0);
+        let r = js::max(size.radius.unwrap_or(OVAL * d), d / 2.0);
         let a = js::asin(d / 2.0 / r);
+        let w = size.tip.unwrap_or(0.0) / 2.0;
         let cap = if point == OVAL_POINT {
-            let arc_pts = arc(p(0.0, 0.0 - length + r), r, -PI / 2.0 + a, -PI / 2.0 - a, ARC_STEPS);
+            let arc_pts = arc(p(0.0, top - length + r), r, -PI / 2.0 + a, -PI / 2.0 - a, ARC_STEPS);
             arc_pts[1..arc_pts.len() - 1].to_vec()
+        } else if w > 1e-9 {
+            vec![p(w, top - length), p(-w, top - length)]
         } else {
-            vec![p(0.0, 0.0 - length)]
+            vec![p(0.0, top - length)]
         };
         if let Some(i) = at {
             edge.splice(i..i, cap);
@@ -882,8 +906,8 @@ fn point_shank(outside: f64, pitch: f64, length: f64, point: u8, display: u8) ->
     let mut out_hidden = out_hidden;
     if point == CUP_POINT {
         // the cup's 118 degree recess, from three quarters of its end across
-        let r = 0.75 * (d / 2.0 - point_chamfer(outside, pitch, point));
-        out_hidden.push(vec![p(-r, 0.0 - length), p(0.0, 0.0 - length + r * js::tan((31.0 * PI) / 180.0)), p(r, 0.0 - length)]);
+        let r = 0.75 * (d / 2.0 - point_chamfer(outside, pitch, point, size));
+        out_hidden.push(vec![p(-r, top - length), p(0.0, top - length + r * js::tan((31.0 * PI) / 180.0)), p(r, top - length)]);
     }
     Ok((edge, out_lines, out_hidden))
 }
@@ -959,7 +983,7 @@ fn thumb_screw(t: &Thumb, view: u8, beyond: Option<f64>) -> Result<D, String> {
         }
         return Ok(d);
     }
-    let (edge, lines, hidden) = point_shank(t.outside, t.pitch, t.length, t.point, t.display)?;
+    let (edge, lines, hidden) = pointed_shank(t.outside, t.pitch, t.length, t.point, t.display, 0.0, 0.0, &PointSize::default(), t.outside)?;
     d.lines.extend(lines);
     d.hidden.extend(hidden);
     let m = t.middle / 2.0;

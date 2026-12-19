@@ -7,6 +7,8 @@
 // panel's top left corner, y up, so the panel lies below it. Kept apart so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export const LAYOUT_TYPES = ["No Graphics", "Rack-mount", "Custom"] as const;
 export type LayoutType = (typeof LAYOUT_TYPES)[number];
@@ -26,6 +28,8 @@ const HOLE_UP = [6.35, 38.1];
 /** a custom plate's corner holes: in from its corners, across */
 const PLATE_HOLE_IN = 6;
 const PLATE_HOLE_D = 4;
+/** the most points an array may have: a longer one is refused, the one point at its start (both bodies, as stage.wasm) */
+export const ARRAY_MAX = 1_000_000;
 
 /** What a layout's panel is. */
 export interface PanelSpec {
@@ -53,8 +57,31 @@ export function panelSize(spec: PanelSpec): { width: number; height: number } | 
   return null;
 }
 
-/** The panel's outline and mounting holes. */
+/** panelMarks' input for stage.wasm (op 1106): the panel's width and height, its rack units, whether it's a rack panel, and holes. */
+export function panelMarksWire(spec: PanelSpec): unknown[] {
+  const size = panelSize(spec);
+  return [size?.width ?? 0, size?.height ?? 0, spec.ru, spec.type === "Rack-mount" ? 1 : 0, spec.holes ? 1 : 0];
+}
+
+/** The panel's outline and mounting holes (stage.wasm's op 1106, or panelMarksTs without it). */
 export function panelMarks(spec: PanelSpec): Mark[] {
+  const size = panelSize(spec);
+  if (!size) return [];
+  const out = wasm.call(1106, panelMarksWire(spec));
+  if (out === NO_WASM) return panelMarksTs(spec);
+  const f = out as Float64Array;
+  const marks: Mark[] = [];
+  for (let i = 0; i < f.length; i += 5) {
+    const [kind, a, b, c, d] = [f[i]!, f[i + 1]!, f[i + 2]!, f[i + 3]!, f[i + 4]!];
+    if (kind === 0) marks.push({ kind: "box", x0: a, y0: b, x1: c, y1: d });
+    else if (kind === 1) marks.push({ kind: "outline", points: [{ x: a, y: b }, { x: c, y: d }] });
+    else marks.push({ kind: "ring", at: { x: a, y: b }, r: c });
+  }
+  return marks;
+}
+
+/** panelMarks' TypeScript body (the one that runs without stage.wasm). */
+export function panelMarksTs(spec: PanelSpec): Mark[] {
   const size = panelSize(spec);
   if (!size) return [];
   const { width: w, height: h } = size;
@@ -142,7 +169,33 @@ const BLOCK_GAP = 6;
  * one doesn't fit; `writing` is the room the writing over each connector takes. A rack-mount panel
  * grows to the units its connectors need.
  */
+/** buildPanel's input for stage.wasm (op 1101): the room, the spec, the writing, the rows (four numbers each) and their prefixes. */
+export function buildPanelWire(rows: readonly BuilderRow[], spec: PanelSpec, writing: number): unknown[] {
+  const room = panelRoom(spec);
+  const flatRows: number[] = [];
+  const prefixes: string[] = [];
+  for (const row of rows) {
+    const f = footprint(row.connector);
+    flatRows.push(Math.max(0, Math.round(row.qty)), row.arrange === "Vertical" ? 1 : row.arrange === "Square" ? 2 : 0, f.pitch, f.height);
+    prefixes.push(row.prefix);
+  }
+  return [[room.x0, room.x1, room.top], [spec.type === "Rack-mount" ? 1 : 0, spec.ru], writing, flatRows, prefixes];
+}
+
 export function buildPanel(rows: readonly BuilderRow[], spec: PanelSpec, writing: number): { connectors: PanelConnector[]; ru: number } {
+  const out = wasm.call(1101, buildPanelWire(rows, spec, writing));
+  if (out === NO_WASM) return buildPanelTs(rows, spec, writing);
+  const [points, tags, ru] = out as [Float64Array, string[], Float64Array];
+  const connectors: PanelConnector[] = [];
+  for (let i = 0; i < points.length; i += 4) {
+    const row = rows[points[i + 2]!]!;
+    connectors.push({ x: points[i]!, y: points[i + 1]!, tag: tags[i / 4]!, socket: "", connector: row.connector });
+  }
+  return { connectors, ru: ru[0]! };
+}
+
+/** buildPanel's TypeScript body (the one that runs without stage.wasm). */
+export function buildPanelTs(rows: readonly BuilderRow[], spec: PanelSpec, writing: number): { connectors: PanelConnector[]; ru: number } {
   const room = panelRoom(spec);
   const across = room.x1 - room.x0;
   const out: PanelConnector[] = [];
@@ -152,7 +205,8 @@ export function buildPanel(rows: readonly BuilderRow[], spec: PanelSpec, writing
   let n = 0;
   for (const row of rows) {
     const qty = Math.max(0, Math.round(row.qty));
-    if (!qty) continue;
+    // no connectors, or an infinite count (which never finishes): passed over, in the module as here
+    if (!qty || !Number.isFinite(qty)) continue;
     const f = footprint(row.connector);
     const cell = cellOf(f, writing);
     const fit = Number.isFinite(across) ? Math.max(1, Math.floor((across + 1e-6) / cell.w)) : qty;
@@ -185,7 +239,34 @@ export function unitsNeeded(connectors: readonly PanelConnector[], spec: PanelSp
 }
 
 /** New connectors after a layout's last, cell by cell across its panel, and on below its lowest when a line is full. */
+/** appendConnectors' input for stage.wasm (op 1102): the room, the layout's connectors (four numbers each), writing, the new (two each). */
+export function appendWire(existing: readonly PanelConnector[], add: readonly Omit<PanelConnector, "x" | "y">[], spec: PanelSpec, writing: number): unknown[] {
+  const room = panelRoom(spec);
+  // each existing connector as x, y, height, pitch; each new one as pitch, height
+  const ex: number[] = [];
+  for (const k of existing) {
+    const f = footprint(k.connector);
+    ex.push(k.x, k.y, f.height, f.pitch);
+  }
+  const adds: number[] = [];
+  for (const c of add) {
+    const f = footprint(c.connector);
+    adds.push(f.pitch, f.height);
+  }
+  return [[room.x0, room.x1, room.top], ex, writing, adds];
+}
+
 export function appendConnectors(existing: readonly PanelConnector[], add: readonly Omit<PanelConnector, "x" | "y">[], spec: PanelSpec, writing: number): PanelConnector[] {
+  const xy = wasm.call(1102, appendWire(existing, add, spec, writing));
+  if (xy === NO_WASM) return appendConnectorsTs(existing, add, spec, writing);
+  const pts = xy as Float64Array;
+  const res = [...existing];
+  for (let i = 0; i < add.length; i++) res.push({ ...add[i]!, x: pts[2 * i]!, y: pts[2 * i + 1]! });
+  return res;
+}
+
+/** appendConnectors' TypeScript body (the one that runs without stage.wasm). */
+export function appendConnectorsTs(existing: readonly PanelConnector[], add: readonly Omit<PanelConnector, "x" | "y">[], spec: PanelSpec, writing: number): PanelConnector[] {
   const room = panelRoom(spec);
   const out = [...existing];
   const last = existing[existing.length - 1];
@@ -216,17 +297,39 @@ export function nextTags(tag: string, count: number): string[] {
 
 /** Connectors along a line from `a` toward `b`, `spacing` apart: as many as fit, one at `a` at least. */
 export function arrayAlong(a: Pt, b: Pt, spacing: number): Pt[] {
+  const out = wasm.call(1103, [a.x, a.y, b.x, b.y, spacing]);
+  if (out === NO_WASM) return arrayAlongTs(a, b, spacing);
+  const f = out as Float64Array;
+  const pts: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) pts.push({ x: f[i]!, y: f[i + 1]! });
+  return pts;
+}
+
+/** arrayAlong's TypeScript body (the one that runs without stage.wasm): an array of more than 1,000,000 is the one point at a. */
+export function arrayAlongTs(a: Pt, b: Pt, spacing: number): Pt[] {
   const d = Math.hypot(b.x - a.x, b.y - a.y);
   if (d < 1e-9 || spacing <= 0) return [a];
   const n = Math.floor(d / spacing + 1e-9) + 1;
+  if (n > ARRAY_MAX) return [a];
   return Array.from({ length: n }, (_, i) => ({ x: a.x + ((b.x - a.x) / d) * spacing * i, y: a.y + ((b.y - a.y) / d) * spacing * i }));
 }
 
 /** Connectors in a grid from `a` toward `b`, `spacing` apart both ways, row by row. */
 export function arrayGrid(a: Pt, b: Pt, spacing: number): Pt[] {
+  const out = wasm.call(1104, [a.x, a.y, b.x, b.y, spacing]);
+  if (out === NO_WASM) return arrayGridTs(a, b, spacing);
+  const f = out as Float64Array;
+  const pts: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) pts.push({ x: f[i]!, y: f[i + 1]! });
+  return pts;
+}
+
+/** arrayGrid's TypeScript body (the one that runs without stage.wasm): a grid of more than 1,000,000 is the one point at a. */
+export function arrayGridTs(a: Pt, b: Pt, spacing: number): Pt[] {
   if (spacing <= 0) return [a];
   const cols = Math.floor(Math.abs(b.x - a.x) / spacing + 1e-9) + 1;
   const rows = Math.floor(Math.abs(b.y - a.y) / spacing + 1e-9) + 1;
+  if (rows * cols > ARRAY_MAX) return [a];
   const sx = b.x >= a.x ? 1 : -1;
   const sy = b.y >= a.y ? 1 : -1;
   return Array.from({ length: rows * cols }, (_, i) => ({ x: a.x + sx * spacing * (i % cols), y: a.y + sy * spacing * Math.floor(i / cols) }));
@@ -257,7 +360,28 @@ export function connectorWriting(c: PanelConnector, to: { device: string; socket
 }
 
 /** What a layout covers, in its frame: its panel, or its connectors (with their writing) when it has none. */
+/** layoutBox's connectors as stage.wasm reads them (op 1105): each as x, y, width, height, and the writing. */
+export function layoutBoxWire(connectors: readonly PanelConnector[], writing: number): unknown[] {
+  const flat: number[] = [];
+  for (const c of connectors) {
+    const f = footprint(c.connector);
+    flat.push(c.x, c.y, f.width, f.height);
+  }
+  return [flat, writing];
+}
+
 export function layoutBox(spec: PanelSpec, connectors: readonly PanelConnector[], writing: number): { x0: number; y0: number; x1: number; y1: number } | null {
+  const size = panelSize(spec);
+  if (size) return { x0: 0, y0: -size.height, x1: size.width, y1: 0 };
+  if (!connectors.length) return null;
+  const out = wasm.call(1105, layoutBoxWire(connectors, writing));
+  if (out === NO_WASM) return layoutBoxTs(spec, connectors, writing);
+  const b = out as Float64Array;
+  return { x0: b[0]!, y0: b[1]!, x1: b[2]!, y1: b[3]! };
+}
+
+/** layoutBox's TypeScript body (the one that runs without stage.wasm). */
+export function layoutBoxTs(spec: PanelSpec, connectors: readonly PanelConnector[], writing: number): { x0: number; y0: number; x1: number; y1: number } | null {
   const size = panelSize(spec);
   if (size) return { x0: 0, y0: -size.height, x1: size.width, y1: 0 };
   if (!connectors.length) return null;
