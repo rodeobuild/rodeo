@@ -12,9 +12,9 @@ import type { HeadlessDrawing, WrittenFile } from "../../convert/types.ts";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { RODEO_EXT } from "@rodeo.build/vwx/rodeoFile";
 import { openVwx, type EditSession } from "@rodeo.build/vwx";
-import { BUILD_REFERENCE, buildParts } from "../agents/build.ts";
-import { checkSolids, closureVerdict } from "../agents/check3d.ts";
-import { placeParts } from "../agents/place.ts";
+import { BUILD_REFERENCE, buildParts } from "@rodeo.build/agent/build";
+import { checkSolids, closureVerdict } from "@rodeo.build/agent/check3d";
+import { placeParts } from "@rodeo.build/agent/place";
 import type { McpCallResult, McpServer, McpTool } from "./wire.ts";
 
 /** What the headless tools need from the converter: its headless core, with these methods. */

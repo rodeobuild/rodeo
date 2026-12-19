@@ -21,15 +21,15 @@ import { boundsOfAll, dispatch, plain, type CallEnv, type Effects } from "../plu
 import { installed, newRecord, removePlugin, runPlugin, grantsFor, savePluginRecord, setEnabled, displayName } from "../plugins/host.ts";
 import { PluginWorker } from "../plugins/worker.ts";
 import { docsFor, methodNames, members, searchDocs } from "./apidocs.ts";
-import { BUILD_REFERENCE, buildParts } from "./build.ts";
-import { checkSolids, closureVerdict } from "./check3d.ts";
+import { BUILD_REFERENCE, buildParts } from "@rodeo.build/agent/build";
+import { checkSolids, closureVerdict } from "@rodeo.build/agent/check3d";
 import { HANDLE_LENGTH, UUID } from "./history.ts";
-import { findAxes, readDrawn, unprojectIso, type IsoModel, type IsoSegment } from "./iso.ts";
+import { findAxes, readDrawn, unprojectIso, type IsoModel, type IsoSegment } from "@rodeo.build/agent/iso";
 import type { ToolSpec } from "./llm.ts";
 import { blobPicture, lookModel, lookPlan, renderLook, type Picture } from "./look.ts";
 import { pictureTool } from "./pictureTool.ts";
-import { placeParts } from "./place.ts";
-import { readPlan, wallPaths, type PlanInput } from "./plan.ts";
+import { placeParts } from "@rodeo.build/agent/place";
+import { readPlan, wallPaths, type PlanInput } from "@rodeo.build/agent/plan";
 
 export interface OutFile {
   readonly name: string;

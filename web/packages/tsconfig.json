@@ -20,6 +20,7 @@
     "allowImportingTsExtensions": true,
     "paths": {
       "@rodeo.build/building/*": ["./building/src/*.ts"],
+      "@rodeo.build/agent/*": ["./agent/src/*.ts"],
       "@rodeo.build/astro/*": ["./astro/src/*.ts"],
       "@rodeo.build/geom/*": ["./geom/src/*.ts"],
       "@rodeo.build/site/*": ["./site/src/*.ts"],
