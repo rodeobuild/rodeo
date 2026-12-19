@@ -550,9 +550,9 @@ export function hatchStrokes(
   rec: HatchRecord,
   lines: readonly HatchPatternLine[],
 ): { segments: [Pt, Pt][]; tooFine: number } {
-  // not routed: a per-hatch helper (rhino.wasm's op 50 is a probe, compared by rhinoGeomWasm.check.ts), whose segments
-  // would come back as an object per point
-  return hatchStrokesTs(rec, lines);
+  // one call per hatch (rhino.wasm's op 50): the whole cutting runs in the module
+  const out = wasm.call(50, [rec, lines]);
+  return out === NO_WASM ? hatchStrokesTs(rec, lines) : (out as { segments: [Pt, Pt][]; tooFine: number });
 }
 
 /** hatchStrokes in TypeScript (what the module is checked against). */
