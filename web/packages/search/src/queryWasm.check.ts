@@ -8,9 +8,10 @@
 // `npx tsx scripts/rust.ts check` makes sure search.wasm was built from the Rust as it is.
 
 import { readFileSync } from "node:fs";
-import type { VwxDocument } from "@rodeo.build/vwx";
+import { openVwx, type VwxDocument } from "@rodeo.build/vwx";
 import { wasm } from "./wasm.ts";
-import { numMatchTs, runQuery, runQueryTs } from "./query.ts";
+import { numMatchTs, runQuery, runQueryTs, snapshotStats } from "./query.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
 
 let failures = 0;
 let cases = 0;
@@ -121,6 +122,7 @@ function madeDoc(seed: number, perLayer: number): VwxDocument {
   const doc = {
     layers: () => layers,
     objects: (id: string) => (objects[id] ?? []) as never,
+    revision: () => 0,
     object: () => null,
     records: (id: string) => (records[id] ?? []) as never,
     lineTypes: () => [{ style: -2, name: "Dashed" }],
@@ -187,6 +189,52 @@ const q = "objects where width > 5 and kind = line or x <= 20";
 const tsMs = timed(() => runQueryTs(big, q));
 const wasmMs = timed(() => runQuery(big, q));
 console.log(`timing (best of 3, warm): runQuery on 18,000 objects: TypeScript ${tsMs.toFixed(2)} ms, module ${wasmMs.toFixed(2)} ms`);
+
+// The snapshot follows the document (keyed on doc.revision()): a query with no edit in between reuses it; a rename and a
+// class change, made through the edit API, are seen by the next query, which agrees with runQueryTs.
+{
+  const s = openVwx(blankDrawing("mm"), "snapshot-check.vwx");
+  const d = s.doc;
+  const layer = d.layers()[0]!.id;
+  const cls = s.createClass("Snapshot check");
+  const ids = s.addObjects(layer, [
+    { kind: "rect", x0: 0, y0: 0, x1: 30, y1: 20 },
+    { kind: "rect", x0: 40, y0: 0, x1: 70, y1: 20 },
+    { kind: "rect", x0: 80, y0: 0, x1: 90, y1: 5 },
+  ]);
+  const hitsOf = (run: typeof runQuery, src: string): string[] => {
+    const out = run(d, src);
+    if (!out.ok) throw new Error(`${src}: ${out.error}`);
+    return out.run.hits.map((h) => h.id);
+  };
+  const wide = "objects where width > 20";
+  check(same(hitsOf(runQuery, wide), [ids[0], ids[1]]), "the first query finds the two wide rectangles");
+  const built = snapshotStats.built;
+  const reused = snapshotStats.reused;
+  check(same(hitsOf(runQuery, wide), [ids[0], ids[1]]), "a repeat query with no edit in between gives the same hits");
+  check(snapshotStats.built === built && snapshotStats.reused === reused + 1, "a repeat query with no edit in between reuses the snapshot");
+
+  // a rename: the name is patched in place inside the index, after the revision went up
+  s.setObjectName(ids[0], "Renamed snapshot");
+  check(d.object(ids[0])?.name === "Renamed snapshot", "the rename reads back on the object");
+  const byName = hitsOf(runQuery, "objects where name = \"Renamed snapshot\"");
+  check(same(byName, [ids[0]]), `the query after the rename sees the new name (${byName.length} hits)`);
+  check(snapshotStats.built === built + 1, "the rename made a new snapshot");
+  check(same(byName, hitsOf(runQueryTs, "objects where name = \"Renamed snapshot\"")), "after the rename runQuery agrees with runQueryTs");
+
+  // a class change
+  s.setObjectClass([ids[1]], cls);
+  check(d.object(ids[1])?.className === "Snapshot check", "the class change reads back on the object");
+  const byClass = hitsOf(runQuery, "objects where class = \"Snapshot check\"");
+  check(same(byClass, [ids[1]]), `the query after the class change sees the new class (${byClass.length} hits)`);
+  check(same(byClass, hitsOf(runQueryTs, "objects where class = \"Snapshot check\"")), "after the class change runQuery agrees with runQueryTs");
+
+  // and a repeat after the edits reuses the new snapshot
+  const built2 = snapshotStats.built;
+  const reused2 = snapshotStats.reused;
+  hitsOf(runQuery, "objects where class = \"Snapshot check\"");
+  check(snapshotStats.built === built2 && snapshotStats.reused === reused2 + 1, "after the edits, a repeat query reuses the new snapshot");
+}
 
 console.log(`queryWasm.check: ${cases} cases, ${nonEmpty} with a non-empty answer, ${failures} failures`);
 if (failures) process.exit(1);
