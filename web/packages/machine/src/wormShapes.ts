@@ -7,9 +7,11 @@
 // or two starts, 0.3183 for three or four). Pure geometry in mm, centred on the origin.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { keyway, type HoleDrawing } from "./machineShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { drawingOf, keyway, type HoleDrawing } from "./machineShapes.ts";
 import { empty, MAX_GEAR_TEETH, MIN_GEAR_TEETH, spurGearFront, wheelProblem, wheelSide, type Wheel } from "./gearShapes.ts";
 import { MAX_SPOKES, spokeOpenings } from "./pulleyShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** points along a thread's helix seen from the front, along the rim's throat, and round a rounded corner */
 const HELIX_STEPS = 16;
@@ -274,7 +276,12 @@ function boreFront(d: HoleDrawing, bore: Bore): void {
  * front, from its right or left end, cut across its threads, or cut along its axis; with `beyond`,
  * the axis and pitch lines (or circle) and centre lines reaching that far past it.
  */
-export function wormDrawing(w: Worm, view: WormView, beyond: number | null): HoleDrawing {
+export function wormDrawingTs(w: Worm, view: WormView, beyond: number | null): HoleDrawing {
+  // a detailed worm's front views step through every turn of the face: refuse a pitch that isn't above 0, or more than
+  // MAX_WORM_TURNS turns (the loops would not end, or would take far too long); machine.wasm refuses the same
+  if ((view === "front" || view === "frontSection") && w.profile !== "schematic" && !(w.axialPitch > 0 && w.faceWidth / w.axialPitch <= MAX_WORM_TURNS)) {
+    throw new Error(`a worm's thread is drawn turn by turn: its pitch must be above 0 and its face at most ${MAX_WORM_TURNS} turns`);
+  }
   const { outside, root } = wormSizes(w);
   const o = { x: 0, y: 0 };
   if (view === "front" || view === "frontSection") {
@@ -298,6 +305,41 @@ export function wormDrawing(w: Worm, view: WormView, beyond: number | null): Hol
     d.lines.push([{ x: -reach, y: 0 }, { x: reach, y: 0 }], [{ x: 0, y: -reach }, { x: 0, y: reach }]);
   }
   return d;
+}
+
+// The routed exports (module 8). A worm is one call in machine.wasm (ops 801 for wormDrawing), falling back on its
+// TypeScript body (wormDrawingTs) when the module is not in or hands its input over.
+
+/** The most turns a detailed worm's front view steps through (its face over its axial pitch). */
+export const MAX_WORM_TURNS = 2000;
+
+/** A worm as machine.wasm reads it: its sizes, the profile, hub and bore flags and sizes (0 when absent), then the view. */
+function wormArgs(w: Worm, view: WormView): (number | string)[] {
+  const { hub, bore } = w;
+  return [
+    w.pitchDiameter,
+    w.axialPitch,
+    w.pressureAngle,
+    w.starts,
+    w.faceWidth,
+    w.profile,
+    hub ? 1 : 0,
+    hub?.diameter ?? 0,
+    hub?.left ?? 0,
+    hub?.right ?? 0,
+    bore ? 1 : 0,
+    bore?.diameter ?? 0,
+    bore?.key ? 1 : 0,
+    bore?.key?.width ?? 0,
+    bore?.key?.depth ?? 0,
+    view,
+  ];
+}
+
+/** A worm in `view`, its axis running left to right through the origin: see wormDrawingTs. */
+export function wormDrawing(w: Worm, view: WormView, beyond: number | null): HoleDrawing {
+  const out = wasm.call(801, [...wormArgs(w, view), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : wormDrawingTs(w, view, beyond);
 }
 
 /** Why `g` can't be drawn, or null when it can. */
