@@ -435,9 +435,13 @@ export function route(a: End, b: End, corners: readonly Pt[], stub: number, boxe
 }
 
 /** The length of a path (stage.wasm, module 15, op 1501; pathLengthTs runs without it). */
+//
+// pathLength and along run their TypeScript bodies on purpose: the schematic calls both once per cable label, and a
+// crossing into stage.wasm (1 to 3 µs, the points flattened in) costs more than the short walk they do (along 0.44 µs
+// in TypeScript against 1.19 through the module). Ops 1501 and 1502 stay for ccadShapesWasm.check.ts, which keeps them
+// equal, and for the Rust ops that walk paths inside one call (hopped, pathTag).
 export function pathLength(points: readonly Pt[]): number {
-  const out = wasm.call(1501, flatPts(points));
-  return out === NO_WASM ? pathLengthTs(points) : (out as number);
+  return pathLengthTs(points);
 }
 
 /** pathLength's TypeScript body (the one that runs without stage.wasm). */
@@ -445,10 +449,7 @@ export const pathLengthTs = (points: readonly Pt[]): number => points.slice(1).r
 
 /** The point `d` along a path and the way it runs there (stage.wasm, module 15, op 1502; alongTs runs without it). */
 export function along(points: readonly Pt[], d: number): { at: Pt; dir: Pt } {
-  const out = wasm.call(1502, [flatPts(points), d]);
-  if (out === NO_WASM) return alongTs(points, d);
-  const f = out as Float64Array;
-  return { at: { x: f[0]!, y: f[1]! }, dir: { x: f[2]!, y: f[3]! } };
+  return alongTs(points, d);
 }
 
 /** along's TypeScript body (the one that runs without stage.wasm). */

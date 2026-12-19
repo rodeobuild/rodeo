@@ -102,8 +102,10 @@ for (let i = 0; i < 300; i++) {
   const pts = run(SIZES[Math.floor(r() * SIZES.length)]!);
   cases++;
   check(!handedBy(1501, flat(pts)), `pathLength ${i}: handed to TypeScript`);
-  const got = pathLength(pts);
+  // the module's own answer (the export runs pathLengthTs: see ccadShapes.ts), and the export too
+  const got = wasm.strict(1501, flat(pts)) as number;
   const want = pathLengthTs(pts);
+  check(same(pathLength(pts), want), `pathLength ${i}: export and TypeScript differ`);
   counted.pathLength!++;
   if (want > 0) nonEmpty.pathLength!++;
   check(same(got, want), `pathLength ${i} (${pts.length} points): module ${got} and TypeScript ${want} differ`);
@@ -117,8 +119,11 @@ for (let i = 0; i < 500; i++) {
   const d = r() < 0.3 ? ds[Math.floor(r() * ds.length)]! : ds[0]!;
   cases++;
   check(!handedBy(1502, [flat(pts), d]), `along ${i}: handed to TypeScript`);
-  const got = along(pts, d);
+  // the module's own answer (the export runs alongTs: see ccadShapes.ts), and the export too
+  const f = wasm.strict(1502, [flat(pts), d]) as Float64Array;
+  const got = { at: { x: f[0]!, y: f[1]! }, dir: { x: f[2]!, y: f[3]! } };
   const want = alongTs(pts, d);
+  check(same(along(pts, d), want), `along ${i}: export and TypeScript differ`);
   counted.along!++;
   if (want.dir.x !== 0 || want.dir.y !== 0) nonEmpty.along!++;
   check(same(got, want), `along ${i} (${pts.length} points, d ${d}): module and TypeScript differ`);
@@ -220,7 +225,7 @@ function time(fn: () => unknown, n: number): number {
 const hopTs = time(() => hoppedTs(typical, typicalHops), 3000);
 const hopWasm = time(() => hopped(typical, typicalHops), 3000);
 const alongTsMs = time(() => alongTs(path6, 120), 3000);
-const alongWasmMs = time(() => along(path6, 120), 3000);
+const alongWasmMs = time(() => wasm.call(1502, [flat(path6), 120]), 3000);
 
 const total = Object.values(counted).reduce((a, b) => a + b, 0);
 const nonTotal = Object.values(nonEmpty).reduce((a, b) => a + b, 0);
