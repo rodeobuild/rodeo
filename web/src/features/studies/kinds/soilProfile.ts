@@ -10,6 +10,8 @@ import type { BuildContext, StudyKind, Values } from "@rodeo.build/site/kind";
 import { finish } from "@rodeo.build/site/kit";
 import { depths, layersOr, layersText, materialColors, patternMarks, material, PRESETS, type GroundLayer, type Material } from "@rodeo.build/site/ground";
 import { mix, tone, type Style } from "@rodeo.build/site/style";
+import { boundaries, layerOutline, unit } from "@rodeo.build/site/soilBoundaries";
+import { startSiteWasm } from "../../../app/siteWasm.ts";
 
 type Seg = readonly [Pt, Pt];
 
@@ -28,45 +30,8 @@ export function columnOf(layers: readonly GroundLayer[], size: number, fit: bool
   return { width: 0.5 * size, height: total * mmPerMetre, mmPerMetre, total };
 }
 
-/** A repeatable number from 0 to 1 for a pair of integers: the scatter of the grass and the wobble of each boundary. */
-export function unit(a: number, b: number): number {
-  let h = Math.imul(a + 1, 374761393) ^ Math.imul(b + 7, 668265263);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-/**
- * The boundaries between the layers on paper, top first: boundary 0 is the ground surface and the
- * last is the base of the column, both straight. An inner boundary sits at its natural depth and
- * wobbles up or down by up to 0.18 × `wavy` of the thinner layer beside it, so no layer vanishes or
- * crosses another. Each boundary is `samples` points from the left edge (x 0) to the right (x = width),
- * and the wobble dies out at both edges so the frame meets every boundary at its natural depth.
- */
-export function boundaries(layers: readonly GroundLayer[], width: number, mmPerMetre: number, wavy: number, samples = 24): Pt[][] {
-  const n = layers.length;
-  const cum: number[] = [0];
-  for (const l of layers) cum.push(cum[cum.length - 1] + l.thickness);
-  const out: Pt[][] = [];
-  for (let j = 0; j <= n; j++) {
-    const base = -cum[j] * mmPerMetre;
-    const amp = j === 0 || j === n ? 0 : 0.18 * wavy * Math.min(layers[j - 1].thickness, layers[j].thickness) * mmPerMetre;
-    const p1 = unit(j, 1);
-    const p2 = unit(j, 2);
-    const row: Pt[] = [];
-    for (let i = 0; i < samples; i++) {
-      const s = i / (samples - 1);
-      const wob = Math.sin(Math.PI * s) * (0.6 * Math.sin(2 * Math.PI * (1.1 * s + p1)) + 0.4 * Math.sin(2 * Math.PI * (2.3 * s + p2)));
-      row.push(pt(width * s, base + amp * wob));
-    }
-    out.push(row);
-  }
-  return out;
-}
-
-/** The closed outline of layer `i`: its top boundary left to right, then its bottom boundary right to left. */
-export function layerOutline(bs: readonly Pt[][], i: number): Pt[] {
-  return [...bs[i], ...[...bs[i + 1]].reverse()];
-}
+// unit, boundaries and layerOutline are pure and live in the site package (soilBoundaries.ts, routed to site.wasm).
+export { boundaries, layerOutline, unit };
 
 /** A tick interval for a depth of `total` metres that gives about 5 to 10 major ticks: 0.1, 0.2, 0.5, 1, 2, 5 … */
 export function depthStep(total: number): number {
@@ -117,6 +82,7 @@ export function decimalsOf(step: number): number {
 }
 
 function build(v: Values, ctx: BuildContext): Item[] {
+  startSiteWasm();
   const st = ctx.style;
   const layers = layersOr(v.str("Layers"));
   const fit = v.pick("Fit") === "fit";

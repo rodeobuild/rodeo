@@ -7,7 +7,8 @@
 //! contours; ops 201 to 299), module 3 clip (the clipping of site features; ops 301 to 399), module 4 the rest
 //! (sitePathShapes ops 401 to 449, gradeShapes ops 451 to 499), module 5 ground3d's earcut, treeSpots and treeParts
 //! and shapes' offsetLine (ops 501 to 599), module 6 landmarkShapes' faces and areas (ops 601 to 699), module 24 the
-//! studies' sun curves (sunCurves, op 2401) and the Sun Chart's sky sweep (sunSweep, op 2402).
+//! studies' sun curves (sunCurves, op 2401) and the Sun Chart's sky sweep (sunSweep, op 2402), module 25 the Soil
+//! Profile's boundaries (soilBoundaries' boundaries, op 2501).
 
 pub mod clip;
 pub mod curb_shapes;
@@ -33,6 +34,7 @@ pub mod polyline;
 pub mod retaining_shapes;
 pub mod road_shapes;
 pub mod site_model;
+pub mod soil_profile;
 pub mod sun_curves;
 pub mod stake_shapes;
 pub mod terrain;
@@ -72,6 +74,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         22 => note_layout::call(own, &input),
         23 => station_shapes::call(own, &input),
         24 => sun_curves::call(own, &input),
+        25 => soil_profile::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
