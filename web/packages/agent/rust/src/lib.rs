@@ -9,6 +9,7 @@ pub mod build;
 pub mod check3d;
 pub mod grid;
 pub mod iso;
+pub mod place;
 pub mod plan;
 pub mod solids;
 pub mod read;
@@ -24,6 +25,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1..=199 => plan::call(op, &input),
         201..=399 => iso::call(op - 200, &input),
         401..=449 => check3d::call(op - 400, &input),
+        451..=499 => place::call(op - 450, &input),
         601..=999 => build::call(op - 600, &input),
         _ => Err(format!("no operation {op}")),
     }
