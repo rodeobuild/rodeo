@@ -18,7 +18,7 @@ import { toast } from "../toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import { ALT_KEY, BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes, type ToolSetting, type ToolSettingValue } from "../tools.ts";
 import { SHAPES, SHAPE_GROUPS, type ShapeDef } from "./customShapes.ts";
-import { aspectOf, boundsOf, dragBox, fitPoints, paintOver, parsePath, placedBox, type Box } from "./customShapeMath.ts";
+import { aspectOf, boundsOf, dragBox, fitPoints, paintOver, parsePath, placedBox, type Box } from "@rodeo.build/geom/customShapeMath";
 
 type ShapeMode = "shape" | "path" | "pixels";
 const MODE_OPTIONS: readonly { readonly id: ShapeMode; readonly label: string }[] = [

@@ -4,7 +4,23 @@
 // customShapeMath.check.ts.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Mask, Raster, Rgb } from "@rodeo.build/raster/types";
+
+/** The pixels paintOver takes, as raster's own types give them (structurally the same, so geom needs no raster dependency). */
+export interface Raster {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8ClampedArray;
+}
+export interface Mask {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array;
+}
+export interface Rgb {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+}
 
 /** An axis-aligned box: its left, top, right and bottom edges. */
 export interface Box {
