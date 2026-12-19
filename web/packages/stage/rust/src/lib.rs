@@ -67,6 +67,7 @@ pub mod photometry;
 pub mod rack_ruler;
 pub mod reroute_shapes;
 pub mod rig_shapes;
+pub mod rig_solids;
 pub mod stage_layout;
 pub mod stage_shapes;
 pub mod wash_plan;
@@ -145,6 +146,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // linearMaterial (op 2801): linear_material.rs
         33 => cable_length::call(own, &input),
         34 => da_shapes::call(own, &input),
+        // rigSolids.ts's truss, tower, junction and pipe member loops (3501 to 3505): rig_solids.rs
+        35 => rig_solids::call(own, &input),
         // rackShapes.ts's frameFront, firstFreeSlot, firstFreeUnit, rackDrawing, the frame dividers and leanBack (601 to 606)
         6 => rack_shapes::call(own, &input),
         28 => linear_material::call(own, &input),

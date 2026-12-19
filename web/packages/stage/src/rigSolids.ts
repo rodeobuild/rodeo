@@ -6,8 +6,10 @@
 // Kept apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { bayStations, junctionProblem, JUNCTION_ARMS, sectionProblem, type CurvedTruss, type JunctionKind, type StraightTruss, type TrussSection } from "./rigShapes.ts";
 import { prism, tube, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
+import { wasm } from "./wasm.ts";
 
 /** most members a truss is drawn with in 3D: past it the piece is refused, not made slow */
 export const MAX_MEMBERS = 4000;
@@ -18,6 +20,10 @@ const MEMBER_SIDES = 6;
 const PIPE_SIDES = 12;
 /** degrees a curved truss's section is sampled in */
 const ARC_STEP = 2;
+/** a run of sections past this is refused (each section is at least two members), and so is a section past the stations or steps below (rust/src/rig_solids.rs refuses the same) */
+const MAX_SECTIONS = MAX_MEMBERS / 2;
+const MAX_STATIONS = 1_000_000;
+const MAX_STEPS = 1_000_000;
 
 /** A tube of a truss: a path through points, and its diameter. */
 export interface Member {
@@ -94,29 +100,71 @@ export function sectionMembers(t: TrussSection, length: number, spacing: number,
   return out;
 }
 
-/** The members of a straight truss `length` long from the origin along +x, its underside at `height`: sections as straightTruss lays them. */
-export function straightTrussMembers(t: StraightTruss, length: number, height: number): Member[] {
+/** The flat members machine's module answers with: each member's diameter, its count of points and its points, flat (x, y, z). */
+interface FlatMembers {
+  readonly dia: Float64Array;
+  readonly lens: readonly number[];
+  readonly pts: Float64Array;
+}
+
+/** The members of the module's flat answer. */
+function membersOf(f: FlatMembers): Member[] {
+  let k = 0;
+  return f.lens.map((n, i) => {
+    const path: Point3[] = [];
+    for (let j = 0; j < n; j++, k++) path.push([f.pts[3 * k]!, f.pts[3 * k + 1]!, f.pts[3 * k + 2]!]);
+    return { path, dia: f.dia[i]! };
+  });
+}
+
+/** A section's profile as the module codes it: 0 box, 1 triangle, 2 ladder. */
+const profileCode = (t: TrussSection): number => (t.profile === "box" ? 0 : t.profile === "triangle" ? 1 : 2);
+
+/** Whether a section of `length` takes few enough stations and steps to be drawn (see MAX_STATIONS). */
+function sectionFits(length: number, chord: number, spacing: number, steps: number): boolean {
+  return !(Math.max(1, Math.round((length - chord) / spacing)) + 1 > MAX_STATIONS) && !(steps > MAX_STEPS);
+}
+
+/** The members of a straight truss `length` long from the origin along +x, its underside at `height`: sections as straightTruss lays them; null when it is too many to draw (routed). */
+export function straightTrussMembers(t: StraightTruss, length: number, height: number): Member[] | null {
+  const out = wasm.call(3501, [profileCode(t), t.width, t.chord, t.ladderBar, t.lacing, t.interval, t.ladderSpacing, length, height]);
+  if (out === NO_WASM) return straightTrussMembersTs(t, length, height);
+  return out === null ? null : membersOf(out as FlatMembers);
+}
+
+export function straightTrussMembersTs(t: StraightTruss, length: number, height: number): Member[] | null {
   const full = Math.floor((length + 0.5) / t.interval);
+  if (full > MAX_SECTIONS) return null;
   const rest = length - full * t.interval;
   const out: Member[] = [];
   for (let i = 0; i < full; i++) {
+    if (!sectionFits(t.interval, t.chord, t.ladderSpacing, 1)) return null;
     const x0 = i * t.interval;
     out.push(...sectionMembers(t, t.interval, t.ladderSpacing, (s, y, z): Point3 => [x0 + s, y, height + z], 1));
   }
   if (rest > t.chord) {
+    if (!sectionFits(rest, t.chord, t.ladderSpacing, 1)) return null;
     const x0 = full * t.interval;
     out.push(...sectionMembers(t, rest, t.ladderSpacing, (s, y, z): Point3 => [x0 + s, y, height + z], 1));
   }
-  return out;
+  return out.length > MAX_MEMBERS ? null : out;
 }
 
-/** The members of a curved truss round the origin, its arc's middle on +y, its underside at `height`: sections as curvedTruss lays them. */
-export function curvedTrussMembers(t: CurvedTruss, height: number): Member[] {
+/** The members of a curved truss round the origin, its arc's middle on +y, its underside at `height`: sections as curvedTruss lays them; null when it is too many to draw (routed). */
+export function curvedTrussMembers(t: CurvedTruss, height: number): Member[] | null {
+  const out = wasm.call(3502, [profileCode(t), t.width, t.chord, t.ladderBar, t.lacing, t.diameter, t.totalArc, t.segmentArc, t.ladderArc, height]);
+  if (out === NO_WASM) return curvedTrussMembersTs(t, height);
+  return out === null ? null : membersOf(out as FlatMembers);
+}
+
+export function curvedTrussMembersTs(t: CurvedTruss, height: number): Member[] | null {
   const mid = t.diameter / 2 - t.width / 2;
   const perDeg = rad(mid);
   const start = 90 - t.totalArc / 2;
-  const sectionAt = (from: number, sweep: number): Member[] =>
-    sectionMembers(
+  const sectionAt = (from: number, sweep: number): Member[] | null => {
+    const steps = Math.max(2, Math.ceil(sweep / ARC_STEP));
+    if (!sectionFits(sweep * perDeg, t.chord, t.ladderArc * perDeg, steps)) return null;
+    return sectionMembers(
       t,
       sweep * perDeg,
       t.ladderArc * perDeg,
@@ -125,14 +173,24 @@ export function curvedTrussMembers(t: CurvedTruss, height: number): Member[] {
         const r = mid + y;
         return [r * Math.cos(a), r * Math.sin(a), height + z];
       },
-      Math.max(2, Math.ceil(sweep / ARC_STEP)),
+      steps,
     );
-  const out: Member[] = [];
+  };
   const full = Math.floor(t.totalArc / t.segmentArc + 1e-9);
-  for (let i = 0; i < full; i++) out.push(...sectionAt(start + i * t.segmentArc, t.segmentArc));
+  if (full > MAX_SECTIONS) return null;
+  const out: Member[] = [];
+  for (let i = 0; i < full; i++) {
+    const part = sectionAt(start + i * t.segmentArc, t.segmentArc);
+    if (!part) return null;
+    out.push(...part);
+  }
   const rest = t.totalArc - full * t.segmentArc;
-  if (rest * perDeg > t.chord) out.push(...sectionAt(start + full * t.segmentArc, rest));
-  return out;
+  if (rest * perDeg > t.chord) {
+    const part = sectionAt(start + full * t.segmentArc, rest);
+    if (!part) return null;
+    out.push(...part);
+  }
+  return out.length > MAX_MEMBERS ? null : out;
 }
 
 /** Each member as a tube (degenerate ones left out). */
@@ -151,13 +209,13 @@ function membersSolid(members: readonly Member[]): Solid {
 /** A straight truss's solid, or why it can't be drawn in 3D. */
 export function straightTrussSolid(t: StraightTruss, length: number, height: number): Solid | string {
   const members = straightTrussMembers(t, length, height);
-  return members.length > MAX_MEMBERS ? TOO_MANY_MEMBERS : membersSolid(members);
+  return members === null ? TOO_MANY_MEMBERS : membersSolid(members);
 }
 
 /** A curved truss's solid, or why it can't be drawn in 3D. */
 export function curvedTrussSolid(t: CurvedTruss, height: number): Solid | string {
   const members = curvedTrussMembers(t, height);
-  return members.length > MAX_MEMBERS ? TOO_MANY_MEMBERS : membersSolid(members);
+  return members === null ? TOO_MANY_MEMBERS : membersSolid(members);
 }
 
 /**
@@ -166,9 +224,7 @@ export function curvedTrussSolid(t: CurvedTruss, height: number): Solid | string
  */
 export function pipeSolid(path: readonly Pt[], closed: boolean, diameter: number, height: number): Solid | string {
   if (!(diameter > 0)) return "Set a pipe Diameter over 0.";
-  const pts: Pt[] = [];
-  for (const p of path) if (!pts.length || Math.hypot(p.x - pts[pts.length - 1].x, p.y - pts[pts.length - 1].y) > 1e-6) pts.push(p);
-  if (closed && pts.length > 2 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < 1e-6) pts.pop();
+  const pts = pipeOutline(path, closed);
   if (pts.length < 2) return "Click points apart for the pipe.";
   return tube(
     pts.map((p): Point3 => [p.x, p.y, height]),
@@ -176,6 +232,21 @@ export function pipeSolid(path: readonly Pt[], closed: boolean, diameter: number
     closed && pts.length > 2,
     PIPE_SIDES,
   );
+}
+
+/** A pipe's clicked points, the repeats dropped, and a closed path's last point dropped where it comes back to its first (routed). */
+export function pipeOutline(path: readonly Pt[], closed: boolean): Pt[] {
+  const out = wasm.call(3505, [new Float64Array(path.flatMap((p) => [p.x, p.y])), closed ? 1 : 0]);
+  if (out === NO_WASM) return pipeOutlineTs(path, closed);
+  const f = out as Float64Array;
+  return Array.from({ length: f.length / 2 }, (_, i) => ({ x: f[2 * i]!, y: f[2 * i + 1]! }));
+}
+
+export function pipeOutlineTs(path: readonly Pt[], closed: boolean): Pt[] {
+  const pts: Pt[] = [];
+  for (const p of path) if (!pts.length || Math.hypot(p.x - pts[pts.length - 1].x, p.y - pts[pts.length - 1].y) > 1e-6) pts.push(p);
+  if (closed && pts.length > 2 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < 1e-6) pts.pop();
+  return pts;
 }
 
 /** Square outline of half-width `h`, centred on the origin. */
@@ -194,10 +265,23 @@ const square = (h: number): Pt[] => [
 export function junctionSolid(kind: JunctionKind, width: number, chord: number, height: number): Solid | string {
   const problem = junctionProblem(width, chord);
   if (problem) return problem;
+  const members = junctionMembers(width, chord, height, JUNCTION_ARMS[kind]);
+  const block = prism([square(width / 2)], height, height + width);
+  return [...block, ...membersSolid(members)];
+}
+
+/** A junction's chords out along each of its arms, a width long, at the block's corners (routed). */
+export function junctionMembers(width: number, chord: number, height: number, arms: readonly (readonly [number, number, number])[]): Member[] {
+  const out = wasm.call(3504, [width, chord, height, new Float64Array(arms.flat())]);
+  if (out === NO_WASM) return junctionMembersTs(width, chord, height, arms);
+  return membersOf(out as FlatMembers);
+}
+
+export function junctionMembersTs(width: number, chord: number, height: number, arms: readonly (readonly [number, number, number])[]): Member[] {
   const h = width / 2;
   const yc = h - chord / 2;
   const members: Member[] = [];
-  for (const arm of JUNCTION_ARMS[kind]) {
+  for (const arm of arms) {
     // the arm's two across axes, the chords at their corners
     const [u, v] = arm[0] !== 0 ? [[0, 1, 0], [0, 0, 1]] : arm[1] !== 0 ? [[1, 0, 0], [0, 0, 1]] : [[1, 0, 0], [0, 1, 0]];
     for (const a of [-yc, yc]) {
@@ -207,8 +291,7 @@ export function junctionSolid(kind: JunctionKind, width: number, chord: number, 
       }
     }
   }
-  const block = prism([square(h)], height, height + width);
-  return [...block, ...membersSolid(members)];
+  return members;
 }
 
 /** A base plate `size` square on the layer, `thickness` thick, centred on the origin: or why it can't be drawn. */
@@ -226,6 +309,19 @@ export function towerSolid(t: TrussSection, height: number, spacing: number, bas
   if (problem) return problem;
   if (!(height > t.chord)) return "Set the tower's Height over the chord width.";
   if (!(spacing > 0)) return "Set the Ladder Bar Spacing over 0.";
+  const members = towerMembers(t, height, spacing, base);
+  return members === null ? TOO_MANY_MEMBERS : membersSolid(members);
+}
+
+/** A tower's members: four chords, the bars across each bay and the lacing down each face, from the plate at `base` (routed; null when too many). */
+export function towerMembers(t: TrussSection, height: number, spacing: number, base: number): Member[] | null {
+  const out = wasm.call(3503, [t.width, t.chord, t.ladderBar, t.lacing, height, spacing, base]);
+  if (out === NO_WASM) return towerMembersTs(t, height, spacing, base);
+  return out === null ? null : membersOf(out as FlatMembers);
+}
+
+export function towerMembersTs(t: TrussSection, height: number, spacing: number, base: number): Member[] | null {
+  if (!sectionFits(height, t.chord, spacing, 1)) return null;
   const yc = t.width / 2 - t.chord / 2;
   const top = base + height;
   const zs = bayStations(height, t.chord, spacing).map((z) => base + z);
@@ -236,7 +332,7 @@ export function towerSolid(t: TrussSection, height: number, spacing: number, bas
     [-yc, yc],
   ];
   const members: Member[] = corners.map(([x, y]) => ({ path: [[x, y, base], [x, y, top]], dia: t.chord }));
-  if (members.length + zs.length * 4 + zs.length * 4 > MAX_MEMBERS) return TOO_MANY_MEMBERS;
+  if (members.length + zs.length * 4 + zs.length * 4 > MAX_MEMBERS) return null;
   if (t.ladderBar > 0) {
     for (const z of zs) {
       for (let k = 0; k < 4; k++) {
@@ -256,5 +352,5 @@ export function towerSolid(t: TrussSection, height: number, spacing: number, bas
       }
     }
   }
-  return membersSolid(members);
+  return members;
 }
