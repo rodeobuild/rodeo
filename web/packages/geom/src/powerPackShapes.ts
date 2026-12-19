@@ -4,9 +4,9 @@
 // Kept apart from the page so a check can run it.
 
 import { NO_WASM } from "@rodeo.build/format";
-import { outward } from "@rodeo.build/vwx/csg";
 import { capTriangles, capTrianglesTs, type LoftCurve, type Point3 } from "./loftShapes.ts";
 import { stitched, stitchedTs, type Indexed } from "./solidOps.ts";
+import { outward } from "./outward.ts";
 import { wasm } from "./wasm.ts";
 
 export type Point2 = readonly [number, number];
