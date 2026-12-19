@@ -60,6 +60,7 @@ import { lazWasm } from "./lazLoader.ts";
 import { withWasm } from "./formatWasm.ts";
 import { warmFormat } from "./formatWarm.ts";
 import { classRefsOf } from "./classRefs.ts";
+import { alphaMaskPixels, averageOf, colorizePixels } from "@rodeo.build/raster/textureMaths";
 
 /** A layer's paper scale (1 for 1:1), from the size a point takes on it. */
 const layerScale = (layerId: string): number => mmPerPt(layerId) / (25.4 / 72);
@@ -1337,17 +1338,9 @@ async function alphaMask(bitmap: ImageBitmap, cutoff?: number): Promise<ImageTex
   if (!g) return undefined;
   g.drawImage(bitmap, 0, 0);
   const px = g.getImageData(0, 0, width, height);
-  const d = px.data;
-  // the alpha at or above which a pixel is kept: 255 for a plain mask (any see-through pixel counts), the cutoff's otherwise
-  const keep = cutoff === undefined ? 255 : Math.max(0, Math.min(255, Math.round(cutoff * 255)));
-  let clear = false;
-  for (let i = 3; i < d.length && !clear; i += 4) clear = d[i] < keep;
-  if (!clear) return undefined;
-  for (let i = 0; i < d.length; i += 4) {
-    const a = d[i + 3];
-    d[i] = d[i + 1] = d[i + 2] = cutoff === undefined ? a : a >= keep ? 255 : 0;
-    d[i + 3] = 255;
-  }
+  const mask = alphaMaskPixels(px.data, cutoff);
+  if (!mask) return undefined;
+  px.data.set(mask);
   g.putImageData(px, 0, 0);
   const blob = await new Promise<Blob | null>((done) => c.toBlob(done, "image/png"));
   return blob ? { image: new Uint8Array(await blob.arrayBuffer()), mime: "image/png", width, height } : undefined;
@@ -1373,70 +1366,20 @@ async function colorized(bitmap: ImageBitmap, mime: ImageTextureSpec["mime"], ho
   const g = c.getContext("2d", { willReadFrequently: true })!;
   g.drawImage(bitmap, 0, 0);
   const data = g.getImageData(0, 0, width, height);
-  const px = data.data;
-  const [th, tl, ts] = hls(...how.color);
-  const [ah, al, as] = hls(...averageColor(bitmap));
-  for (let i = 0; i < px.length; i += 4) {
-    const [ph, pl, ps] = hls(px[i], px[i + 1], px[i + 2]);
-    const l = clamp01(pl + tl - al);
-    const [r, gg, b] = how.by === "tint" ? rgb(th, l, ts) : rgb(ph + th - ah, l, clamp01(ps + ts - as));
-    px[i] = r;
-    px[i + 1] = gg;
-    px[i + 2] = b;
-  }
+  data.data.set(colorizePixels(data.data, how, averageColor(bitmap)));
   g.putImageData(data, 0, 0);
   const blob = await new Promise<Blob | null>((done) => c.toBlob(done, mime, 0.92));
   if (!blob) throw new Error("the recoloured texture couldn't be encoded");
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
-/** 0..255 channels as hue (0..1, round), lightness and saturation (0..1) */
-function hls(r: number, g: number, b: number): [number, number, number] {
-  r /= 255;
-  g /= 255;
-  b /= 255;
-  const hi = Math.max(r, g, b);
-  const lo = Math.min(r, g, b);
-  const l = (hi + lo) / 2;
-  const d = hi - lo;
-  if (d === 0) return [0, l, 0];
-  const s = l > 0.5 ? d / (2 - hi - lo) : d / (hi + lo);
-  const hue = hi === r ? (g - b) / d + (g < b ? 6 : 0) : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [hue / 6, l, s];
-}
-
-/** hls's inverse, the hue taken round */
-function rgb(hue: number, l: number, s: number): [number, number, number] {
-  hue -= Math.floor(hue);
-  if (s === 0) return [l * 255, l * 255, l * 255];
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  const channel = (t: number): number => {
-    t -= Math.floor(t);
-    const v = t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
-    return Math.round(v * 255);
-  };
-  return [channel(hue + 1 / 3), channel(hue), channel(hue - 1 / 3)];
-}
-
-/** An image's average colour, from it drawn 16 pixels across, its see-through pixels counting for less. */
+/** An image's average colour, from it drawn 16 pixels across (averageOf), its see-through pixels counting for less. */
 function averageColor(bitmap: ImageBitmap): [number, number, number] {
   const c = h("canvas", { attrs: { width: "16", height: "16" } });
   const g = c.getContext("2d", { willReadFrequently: true })!;
   g.imageSmoothingQuality = "high";
   g.drawImage(bitmap, 0, 0, 16, 16);
-  const px = g.getImageData(0, 0, 16, 16).data;
-  const sum = [0, 0, 0, 0];
-  for (let i = 0; i < px.length; i += 4) {
-    const a = px[i + 3];
-    for (let k = 0; k < 3; k++) sum[k] += px[i + k] * a;
-    sum[3] += a;
-  }
-  return sum[3] ? [sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]] : [128, 128, 128];
+  return averageOf(g.getImageData(0, 0, 16, 16).data);
 }
 
 /**
