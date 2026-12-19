@@ -5,7 +5,7 @@
 // hatches and gradients) into plain data (SvgGather), and svgFromGather writes the file from that data alone. The
 // Rust module (rust/src/write.rs) does the second step too, so the module and this file give the same text.
 
-import { drawsPen, fillPatternBits, mixByBits } from "@rodeo.build/vwx/attrs";
+import { drawsPenTs, fillPatternBitsTs, mixByBits } from "@rodeo.build/vwx/attrs";
 import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { textBaselines } from "@rodeo.build/vwx/geometry";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
@@ -878,7 +878,7 @@ function lookOf(e: SvgEntry, cx: Ctx, paints: Paints | null): Look {
   const style = e.style;
   const a: Attributes | null = base ? { ...base, fillPattern: e.wireframe ? 0 : (style?.fillPattern ?? base.fillPattern), lineStyle: style?.lineStyle ?? base.lineStyle } : null;
   const ink = xmlEscape(style?.pen ?? (a ? cx.colour(a.penFore) : DEFAULT_STROKE));
-  const pen: Pen | null = drawsPen(a)
+  const pen: Pen | null = drawsPenTs(a)
     ? { color: ink, width: Math.max(a ? a.lineWeight * MM_PER_MIL : 0, MIN_LINE_MM) * e.scale, opacity: a ? Math.min(1, Math.max(0, a.penOpacity / 100)) : 1 }
     : null;
   let fill: Fill | null = null;
@@ -886,7 +886,7 @@ function lookOf(e: SvgEntry, cx: Ctx, paints: Paints | null): Look {
   if (a && a.fillPattern !== 0 && !e.hole && a.fillOpacity > 0) {
     const lines = a.fillPattern < 0 ? cx.hatches.get(-a.fillPattern) : undefined;
     const ground = lines?.background;
-    const bits = a.fillPattern > 1 ? fillPatternBits(a.fillPattern) : null;
+    const bits = a.fillPattern > 1 ? fillPatternBitsTs(a.fillPattern) : null;
     const back = style?.fillBack ?? cx.colour(a.fillBack);
     const color = ground !== undefined ? cx.colour(ground) : bits ? mixByBits(style?.fillFore ?? cx.colour(a.fillFore), back, bits) : back;
     const open = e.holes;
