@@ -5,6 +5,8 @@
 // leaves out light bounced off the stage and walls and the lamp's ageing; a gel counts by its brightness.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { FOCUS_PLANE_MM, type Fixture } from "./fixture.ts";
 import { colorOf } from "./gels.ts";
 
@@ -210,22 +212,38 @@ export function luxOn(fixtures: readonly Photometric[], levelFor: (channel: stri
 export function poolOutline(f: Photometric, zPlane: number, coneDeg: number, steps = 64): Pt[] {
   const s = sourceOf(f);
   const [e1, e2] = acrossAxis(s.axis);
-  const alpha = radians(coneDeg) / 2;
+  return poolRing(s.lens, s.axis, e1, e2, radians(coneDeg) / 2, Math.cos((STEEP_DEG * Math.PI) / 180), zPlane, steps);
+}
+
+/** poolOutline's TypeScript body (the one that runs without stage.wasm): the set-up, then the rays. */
+export function poolOutlineTs(f: Photometric, zPlane: number, coneDeg: number, steps = 64): Pt[] {
+  const s = sourceOf(f);
+  const [e1, e2] = acrossAxis(s.axis);
+  return poolRingTs(s.lens, s.axis, e1, e2, radians(coneDeg) / 2, Math.cos((STEEP_DEG * Math.PI) / 180), zPlane, steps);
+}
+
+/** The rays of a pool's outline from the lens along the axes (poolOutline's loop), on stage.wasm when it is in. */
+export function poolRing(lens: Point3, axis: Point3, e1: Point3, e2: Point3, alpha: number, steepCos: number, zPlane: number, steps: number): Pt[] {
+  const out = wasm.call(301, [[lens.x, lens.y, lens.z], [axis.x, axis.y, axis.z], [e1.x, e1.y, e1.z], [e2.x, e2.y, e2.z], alpha, steepCos, zPlane, steps, FAR_MM]);
+  return out !== NO_WASM ? (out as Pt[]) : poolRingTs(lens, axis, e1, e2, alpha, steepCos, zPlane, steps);
+}
+
+/** poolRing's TypeScript body (the one that runs without stage.wasm). */
+export function poolRingTs(lens: Point3, axis: Point3, e1: Point3, e2: Point3, alpha: number, steepCos: number, zPlane: number, steps: number): Pt[] {
   const ca = Math.cos(alpha);
   const sa = Math.sin(alpha);
-  const steepCos = Math.cos((STEEP_DEG * Math.PI) / 180);
   const out: Pt[] = [];
   for (let i = 0; i < steps; i++) {
     const psi = (2 * Math.PI * i) / steps;
     const c = Math.cos(psi);
     const sn = Math.sin(psi);
-    const dx = ca * s.axis.x + sa * (c * e1.x + sn * e2.x);
-    const dy = ca * s.axis.y + sa * (c * e1.y + sn * e2.y);
-    const dz = ca * s.axis.z + sa * (c * e1.z + sn * e2.z);
+    const dx = ca * axis.x + sa * (c * e1.x + sn * e2.x);
+    const dy = ca * axis.y + sa * (c * e1.y + sn * e2.y);
+    const dz = ca * axis.z + sa * (c * e1.z + sn * e2.z);
     const reaches = dz < 0 && -dz >= steepCos;
-    const t = reaches ? (zPlane - s.lens.z) / dz : 0;
-    if (reaches && t > 0) out.push({ x: s.lens.x + t * dx, y: s.lens.y + t * dy });
-    else out.push({ x: s.lens.x + FAR_MM * dx, y: s.lens.y + FAR_MM * dy });
+    const t = reaches ? (zPlane - lens.z) / dz : 0;
+    if (reaches && t > 0) out.push({ x: lens.x + t * dx, y: lens.y + t * dy });
+    else out.push({ x: lens.x + FAR_MM * dx, y: lens.y + FAR_MM * dy });
   }
   return out;
 }
@@ -250,6 +268,12 @@ export function gelBrightness(color: string): number {
 
 /** Min, average, max and min over average of a grid of lux. */
 export function statsOf(lux: ArrayLike<number>): LuxStats {
+  const out = wasm.call(302, [lux]);
+  return out !== NO_WASM ? (out as LuxStats) : statsOfTs(lux);
+}
+
+/** statsOf's TypeScript body (the one that runs without stage.wasm). */
+export function statsOfTs(lux: ArrayLike<number>): LuxStats {
   if (lux.length === 0) return { min: 0, avg: 0, max: 0, uniformity: 0 };
   let min = Infinity;
   let max = -Infinity;
