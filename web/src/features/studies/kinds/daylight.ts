@@ -6,12 +6,14 @@
 // its two change days; the marked date and the year's longest and shortest days are noted.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dayOfYear, daysInMonth, seasons, sunDay, type SunDay } from "@rodeo.build/astro/astro";
+import { dayOfYear, daysInMonth, seasons, sunDay } from "@rodeo.build/astro/astro";
+import { sunRows, type SunCrossing, type SunRow } from "@rodeo.build/site/daylight";
 import { circle, fill, line, pen, polar, polygon, polyline, pt, rect, text, textWidth, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import { placeFields, placeOf, type BuildContext, type PlaceValues, type StudyKind, type Values } from "@rodeo.build/site/kind";
+import { placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "@rodeo.build/site/kind";
 import { axes, clock, dateLabel, finish, heavier, legend, localParts, MONTHS_SHORT, placeLabel, plot, span, zoneLabel, type LegendRow, type Tick } from "@rodeo.build/site/kit";
 import { ground, mix } from "@rodeo.build/site/style";
+import { startSiteWasm } from "../../../app/siteWasm.ts";
 
 /** The sun's centre at its rising and setting: a little under the horizon, for the refraction and its own size. */
 export const DAY_ALTITUDE = -0.833;
@@ -66,9 +68,9 @@ export function dayLight(year: number, month: number, day: number, latitude: num
   return { rise: c.rise + shift, set: c.set + shift, noon: sd.noon + shift, length: c.set - c.rise };
 }
 
-/** Hours of daylight a day gives: 24 when the sun stays up, 0 when it stays down. */
-function lengthOf(d: DayLight | "up" | "down"): number {
-  return d === "up" ? 24 : d === "down" ? 0 : d.length;
+/** Hours of daylight a day gives at an altitude: 24 when the sun stays up, 0 when it stays down. */
+function lengthOf(c: SunCrossing): number {
+  return c === "up" ? 24 : c === "down" ? 0 : c.set - c.rise;
 }
 
 const clampH = (h: number): number => Math.max(0, Math.min(24, h));
@@ -78,12 +80,11 @@ interface Window {
   readonly hi: number;
 }
 
-/** The clock hours a day's sun is above `altitude`: from `lo` to `hi`, kept within the day. */
-function windowAt(sd: SunDay, altitude: number, shift: number): Window {
-  const c = sd.crossing(altitude);
+/** The clock hours a day's sun is above an altitude (its crossing `c`, the day's noon): from `lo` to `hi`, kept within the day. */
+function windowAt(c: SunCrossing, noon: number, shift: number): Window {
   if (c === "up") return { lo: 0, hi: 24 };
   if (c === "down") {
-    const n = clampH(sd.noon + shift);
+    const n = clampH(noon + shift);
     return { lo: n, hi: n };
   }
   const a = clampH(c.rise + shift);
@@ -107,12 +108,13 @@ export function sampledDays(year: number): number[] {
   return out;
 }
 
-function rowsOf(year: number, place: PlaceValues, summer: boolean, altitudes: readonly number[]): Row[] {
+/** The sampled days' rows, from the year's sun (sunRows, one for each day of the year). */
+function rowsOf(year: number, summer: boolean, sun: readonly SunRow[], days: readonly { month: number; day: number }[]): Row[] {
   return sampledDays(year).map((i) => {
-    const { month, day } = dateOfIndex(year, i);
-    const sd = sunDay(year, month, day, place.latitude, place.longitude, place.zone);
+    const { month, day } = days[i];
+    const s = sun[i];
     const shift = inSummerTime(year, month, day, summer) ? 1 : 0;
-    return { x: i + 0.5, windows: altitudes.map((a) => windowAt(sd, a, shift)), noon: clampH(sd.noon + shift) };
+    return { x: i + 0.5, windows: s.crossings.map((c) => windowAt(c, s.noon, shift)), noon: clampH(s.noon + shift) };
   });
 }
 
@@ -135,6 +137,7 @@ function monthStarts(year: number): number[] {
 }
 
 function build(v: Values, ctx: BuildContext): Item[] {
+  startSiteWasm();
   const st = ctx.style;
   const place = placeOf(v);
   const year = v.int("Year");
@@ -152,15 +155,15 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const bandNames = twilight ? ["Astronomical twilight", "Nautical twilight", "Civil twilight", "Day"] : ["Day"];
   const shades = twilight ? [0.25, 0.5, 0.75, 1].map((t) => mix(st.pal.dark, st.pal.light, t)) : [st.pal.light];
   const last = altitudes.length - 1;
-  const rows = rowsOf(year, place, summer, altitudes);
+  // the sun of every day of the year, at each altitude: one call for the diagram (sunRows)
+  const days = Array.from({ length: n }, (_, i) => dateOfIndex(year, i));
+  const sun = sunRows(year, place.latitude, place.longitude, place.zone, altitudes, days);
+  const rows = rowsOf(year, summer, sun, days);
   const ext = withEnds(rows, n);
 
-  // the year's longest and shortest days
+  // the year's longest and shortest days (at the day altitude, by the clock without summer time)
   const lens: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const { month, day } = dateOfIndex(year, i);
-    lens.push(lengthOf(dayLight(year, month, day, place.latitude, place.longitude, place.zone, false)));
-  }
+  for (let i = 0; i < n; i++) lens.push(lengthOf(sun[i].crossings[last]));
   const maxLen = Math.max(...lens);
   const minLen = Math.min(...lens);
   const markedDay = dayLight(year, mm, md, place.latitude, place.longitude, place.zone, summer);

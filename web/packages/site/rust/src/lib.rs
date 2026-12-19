@@ -12,6 +12,7 @@
 //! moon's sky at instants (moonTrack.ts, ops 2601 to 2603).
 
 pub mod clip;
+pub mod daylight;
 pub mod curb_shapes;
 pub mod earcut;
 pub mod fence_shapes;
@@ -78,6 +79,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         24 => sun_curves::call(own, &input),
         25 => soil_profile::call(own, &input),
         26 => moon_path::call(own, &input),
+        27 => daylight::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
