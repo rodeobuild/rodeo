@@ -20,6 +20,7 @@ pub mod frame_boxes;
 pub mod geom;
 pub mod loft;
 pub mod mesh_pick;
+pub mod mesh_place;
 pub mod mesh_solid;
 pub mod pack;
 pub mod power;
@@ -66,6 +67,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         40 => mesh_pick::call(own, input),
         50 => bounds::call(own, input),
         30 => frame_boxes::call(own, input),
+        30 => match own {
+            2 => mesh_place::call(own, input),
+            _ => frame_boxes::call(own, input),
+        },
         _ => Err(format!("no operation {op}")),
     }
 }

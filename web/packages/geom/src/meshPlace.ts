@@ -2,6 +2,9 @@
 // z up (x, y, z) to (x, −z, y), and the offset moves the part. Pure, so meshPlace.check.ts covers it. Corners are
 // flat x, y, z (a part's `xyz`, one face after another); the result has the same layout.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** How a file's corners are placed: its units in millimetres each, whether it is y up, and the offset in millimetres. */
 export interface CornerPlacing {
   readonly mm: number;
@@ -11,6 +14,10 @@ export interface CornerPlacing {
 
 /** The corners placed, as one Float64Array the layout of `xyz`. */
 export function placeCorners(xyz: Float64Array, placing: CornerPlacing): Float64Array {
+  if (xyz.length % 3 === 0) {
+    const out = wasm.call(3002, [xyz, Float64Array.of(placing.mm, placing.yUp ? 1 : 0, placing.offset[0], placing.offset[1], placing.offset[2])]);
+    if (out !== NO_WASM) return out as Float64Array;
+  }
   return placeCornersTs(xyz, placing);
 }
 
