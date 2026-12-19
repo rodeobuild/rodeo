@@ -2,7 +2,9 @@
 //! op 1401 straightDuct(length, s), 1402 elbow(e), 1403 verticalDuct(s, symbol), 1404 flexDuct(path, diameter, pitch),
 //! 1405 transition(t), 1406 splitter(s), 1407 damper(s, length), 1408 diffuser(u), 1409 outlet(o). Each is one call returning
 //! the whole drawing: the outlines and the lines as counts with one flat list of (x, y) pairs each, the circles as flat
-//! (x, y, radius) triples. The solids (which call geom's solids3d) stay in TypeScript. Sizes and options that the TypeScript
+//! (x, y, radius) triples. The solids (which call geom's solids3d) stay in TypeScript, which is handed their points by ops
+//! 1411 straightDuct solid, 1412 elbow solid, 1413 vertical duct section, 1414 transition rings, 1415 diffuser rings,
+//! 1416 outlet, 1417 flexPath (the smooth path through the clicks). Sizes and options that the TypeScript
 //! would read differently (a value that is not a number, a path that is not a list of points, a flag that is not a boolean)
 //! are handed to the TypeScript. An elbow whose angle does not give a finite number of points is handed over: the TypeScript
 //! gives none for NaN and throws for Infinity.
@@ -184,8 +186,7 @@ struct Transition {
 }
 
 fn transition(t: &Transition) -> Out {
-    let flat = (t.from.width - t.to.width) / 2.0;
-    let y = if t.align == 1 { flat } else if t.align == -1 { -flat } else { 0.0 };
+    let y = transition_shift(t);
     let (a, b) = (t.from.width / 2.0, t.to.width / 2.0);
     let mut d = Out::default();
     d.outlines.push(vec![at(0.0, -a), at(t.length, y - b), at(t.length, y + b), at(0.0, a)]);
@@ -309,6 +310,135 @@ fn outlet(o: &Outlet) -> Out {
     d
 }
 
+// ---- the solids' points (op 1411 to 1417): geom's solids3d stays in TypeScript, handed these points
+
+/** sectionOutline(s): the section round its centre, anticlockwise: geom's circleOutline (ROUND_SIDES facets) for a round
+ *  one, else the box. The circle's centre is (0, 0), so the TypeScript's `0 + r * cos` is kept. */
+fn section_outline(s: Section) -> Vec<P> {
+    if s.round {
+        let r = s.width / 2.0;
+        (0..ROUND_SIDES)
+            .map(|i| {
+                let t = ((i as f64) * 2.0 * PI) / (ROUND_SIDES as f64);
+                at(0.0 + r * js::cos(t), 0.0 + r * js::sin(t))
+            })
+            .collect()
+    } else {
+        bx(-s.width / 2.0, -s.height / 2.0, s.width / 2.0, s.height / 2.0)
+    }
+}
+
+/** sectionRing(s, n): n points round a section (n a multiple of 4), anticlockwise from the upper corner on +x (round: from
+ *  45 degrees), so two rings with the same n can be joined. */
+fn section_ring(s: Section, n: usize) -> Vec<P> {
+    if s.round {
+        let r = s.width / 2.0;
+        return (0..n)
+            .map(|i| {
+                let a = ((i as f64) * 2.0 * PI) / (n as f64) + PI / 4.0;
+                at(r * js::cos(a), r * js::sin(a))
+            })
+            .collect();
+    }
+    let (w, h) = (s.width / 2.0, s.height / 2.0);
+    let corners = [at(w, h), at(-w, h), at(-w, -h), at(w, -h)];
+    let side = n / 4;
+    let mut out = Vec::with_capacity(n);
+    for k in 0..4 {
+        let (c, q) = (corners[k], corners[(k + 1) % 4]);
+        for j in 0..side {
+            let jf = j as f64;
+            out.push(at(c.x + ((q.x - c.x) * jf) / (side as f64), c.y + ((q.y - c.y) * jf) / (side as f64)));
+        }
+    }
+    out
+}
+
+/** transitionShift(t): how far the far end's centre stands to the left of the near end's */
+fn transition_shift(t: &Transition) -> f64 {
+    let flat = (t.from.width - t.to.width) / 2.0;
+    if t.align == 1 {
+        flat
+    } else if t.align == -1 {
+        -flat
+    } else {
+        0.0
+    }
+}
+
+/** A section for a solid: its shape must be "round" or "rect" (the two the TypeScript's sectionRing and transition count
+ *  read); any other shape is handed to the TypeScript. */
+fn solid_section(v: &Value) -> Result<Section, String> {
+    match v.get("shape").as_str() {
+        Some("round") | Some("rect") => section_of(v),
+        _ => Err(to_typescript("a solid's section is neither round nor rect")),
+    }
+}
+
+/** A flat list of (x, y) points, the form the TypeScript rebuilds. */
+fn flat(ps: &[P]) -> Value {
+    let mut f: Vec<f64> = Vec::with_capacity(2 * ps.len());
+    for p in ps {
+        f.push(p.x);
+        f.push(p.y);
+    }
+    Value::Nums(f)
+}
+
+/** Rings of (x, y, z) points, n to a ring, one after another: the TypeScript cuts them back into rings. */
+fn flat_rings(rings: &[Vec<[f64; 3]>], n: usize) -> Value {
+    let mut f: Vec<f64> = Vec::with_capacity(3 * n * rings.len());
+    for r in rings {
+        for q in r {
+            f.push(q[0]);
+            f.push(q[1]);
+            f.push(q[2]);
+        }
+    }
+    Value::from(Obj::new().set("n", n as f64).set("rings", Value::Nums(f)))
+}
+
+/** A solid's path (a list of points) and its section (a ring of points), as flat lists. */
+fn path_and_section(path: &[P], section: &[P]) -> Value {
+    Value::from(Obj::new().set("path", flat(path)).set("section", flat(section)))
+}
+
+/** flexPath(points): a smooth curve through the clicks (Catmull-Rom), ending at its ends. */
+fn flex_path(points: &[P]) -> Vec<P> {
+    if points.len() < 3 {
+        return points.to_vec();
+    }
+    let last = (points.len() - 1) as isize;
+    let at_i = |i: isize| -> P { points[i.max(0).min(last) as usize] };
+    let mut out: Vec<P> = Vec::new();
+    for i in 0..last {
+        let (p0, p1, p2, p3) = (at_i(i - 1), at_i(i), at_i(i + 1), at_i(i + 2));
+        for k in 0..FLEX_SAMPLES {
+            let t = (k as f64) / (FLEX_SAMPLES as f64);
+            let f = |a: f64, b: f64, c: f64, d: f64| -> f64 {
+                0.5 * (2.0 * b + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t + (3.0 * b - a - 3.0 * c + d) * t * t * t)
+            };
+            out.push(at(f(p0.x, p1.x, p2.x, p3.x), f(p0.y, p1.y, p2.y, p3.y)));
+        }
+    }
+    out.push(points[last as usize]);
+    out
+}
+
+/** A diffuser's solid input: its shape, face, neck and height (the plan drawing does not read the height). */
+fn diffuser_solid_of(v: &Value) -> Result<(Diffuser, f64), String> {
+    let u = Diffuser { round: v.get("shape").as_str() == Some("round"), face: num(v.get("face"))?, neck: num(v.get("neck"))? };
+    Ok((u, num(v.get("height"))?))
+}
+
+/** The outlet's solid input: width, height and depth. */
+fn outlet_solid_of(v: &Value) -> Result<(f64, f64, f64), String> {
+    Ok((num(v.get("width"))?, num(v.get("height"))?, num(v.get("depth"))?))
+}
+
+/** LOUVRE_PITCH: the height per louvre bar of an outlet's grille, mm */
+const LOUVRE_PITCH: f64 = 40.0;
+
 // ---- the wire
 
 fn flag(v: &Value) -> Result<bool, String> {
@@ -429,6 +559,91 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         9 => {
             let o = Outlet { width: num(a0.get("width"))?, depth: num(a0.get("depth"))? };
             Ok(encode(&outlet(&o)))
+        }
+        // straightDuctSolid(length, s): the run's path and the section's points
+        11 => {
+            let length = num(input.at(0))?;
+            let s = solid_section(input.at(1))?;
+            Ok(path_and_section(&[at(0.0, 0.0), at(length, 0.0)], &section_outline(s)))
+        }
+        // elbowSolid(e): the bend's path (its arc at the middle of the duct) and the section
+        12 => {
+            let section = solid_section(a0.get("section"))?;
+            let e = Elbow { section, inner: num(a0.get("inner"))?, angle: num(a0.get("angle"))?, right: flag(a0.get("right"))? };
+            match elbow_arc(&e, e.inner + section.width / 2.0) {
+                Some(path) => Ok(path_and_section(&path, &section_outline(section))),
+                None => Err(to_typescript("an elbow's angle gives no finite number of points")),
+            }
+        }
+        // verticalDuctSolid(s): the section outline the riser is extruded from
+        13 => {
+            let s = solid_section(a0)?;
+            Ok(path_and_section(&[], &section_outline(s)))
+        }
+        // transitionSolid(t, z): the two end rings, from and to, as 3D points
+        14 => {
+            let t = Transition {
+                from: solid_section(a0.get("from"))?,
+                to: solid_section(a0.get("to"))?,
+                length: num(a0.get("length"))?,
+                align: match a0.get("align").as_str() {
+                    Some("left") => 1,
+                    Some("right") => -1,
+                    _ => 0,
+                },
+            };
+            let z = num(input.at(1))?;
+            // both ends rect: 4 points to a ring, else 48 (the TypeScript's rule; the shapes are round or rect here)
+            let n = if !t.from.round && !t.to.round { 4 } else { 48 };
+            let y = transition_shift(&t);
+            let from: Vec<[f64; 3]> = section_ring(t.from, n).iter().map(|p| [0.0, 0.0 + p.x, z + p.y]).collect();
+            let to: Vec<[f64; 3]> = section_ring(t.to, n).iter().map(|p| [t.length, y + p.x, z + p.y]).collect();
+            Ok(flat_rings(&[from, to], n))
+        }
+        // diffuserSolid(u, z0): the five rings the diffuser's cones and neck are lofted through
+        15 => {
+            let (u, height) = diffuser_solid_of(a0)?;
+            let z0 = num(input.at(1))?;
+            let n = if u.round { 48 } else { 4 };
+            let plate = js::min(25.0, height / 5.0);
+            let cone = z0 + height * 0.6;
+            let ring = |across: f64, z: f64| -> Vec<[f64; 3]> {
+                section_ring(Section { round: u.round, width: across, height: across }, n).iter().map(|p| [p.x, p.y, z]).collect()
+            };
+            let rings = [ring(u.face, z0), ring(u.face, z0 + plate), ring(u.face * 0.92, z0 + plate), ring(u.neck, cone), ring(u.neck, z0 + height)];
+            Ok(flat_rings(&rings, n))
+        }
+        // outletSolid(o, z): the back plate, one louvre bar's box, and each bar's band in z (z0 and z1 the plate's)
+        16 => {
+            let (width, height, depth) = outlet_solid_of(a0)?;
+            let z = num(input.at(1))?;
+            let w = width / 2.0;
+            let (z0, z1) = (z - height / 2.0, z + height / 2.0);
+            let bars = js::min(16.0, js::max(2.0, (height / LOUVRE_PITCH).floor()));
+            if !bars.is_finite() {
+                return Err(to_typescript("an outlet's height gives no finite number of louvre bars"));
+            }
+            let thick = js::min(height / (2.0 * bars), 10.0);
+            let out = js::min(depth / 2.0, 15.0);
+            let mut zs: Vec<f64> = Vec::with_capacity(2 * bars as usize);
+            for i in 0..(bars as usize) {
+                let at_z = z0 + ((i as f64 + 0.5) * height) / bars;
+                zs.push(at_z - thick / 2.0);
+                zs.push(at_z + thick / 2.0);
+            }
+            Ok(Value::from(
+                Obj::new()
+                    .set("plate", flat(&bx(-w, 0.0, w, depth)))
+                    .set("bar", flat(&bx(-w, -out, w, 0.0)))
+                    .set("zs", Value::Nums(zs))
+                    .set("z0", z0)
+                    .set("z1", z1),
+            ))
+        }
+        // flexPath(points): the smooth path through the clicks
+        17 => {
+            let points = points_of(a0)?;
+            Ok(flat(&flex_path(&points)))
         }
         _ => Err(format!("no operation {own}")),
     }

@@ -71,8 +71,46 @@ function sectionOutline(s: DuctSection): Pt[] {
   return box(-s.width / 2, -s.height / 2, s.width / 2, s.height / 2);
 }
 
+/** A section swept along a level path (its points at height z), staying upright. */
+const runOf = (path: readonly Pt[], section: readonly Pt[], z: number): Solid => sweep(path.map((p): Point3 => [p.x, p.y, z]), section, false, UP);
 /** A section along a level path, staying upright. */
-const run = (path: readonly Pt[], s: DuctSection, z: number): Solid => sweep(path.map((p): Point3 => [p.x, p.y, z]), sectionOutline(s), false, UP);
+const run = (path: readonly Pt[], s: DuctSection, z: number): Solid => runOf(path, sectionOutline(s), z);
+
+/** A solid's path and section as building.wasm gives them: flat lists of x, y. */
+interface FlatSolidPoints {
+  readonly path: ArrayLike<number>;
+  readonly section: ArrayLike<number>;
+}
+/** Rings of 3D points as building.wasm gives them: n points to each ring, one after another as x, y, z. */
+interface FlatRings {
+  readonly n: number;
+  readonly rings: ArrayLike<number>;
+}
+/** An outlet's pieces as building.wasm gives them: the back plate, a louvre bar, and each bar's band (zs: low, high) with the plate's z0 and z1. */
+interface FlatOutlet {
+  readonly plate: ArrayLike<number>;
+  readonly bar: ArrayLike<number>;
+  readonly zs: ArrayLike<number>;
+  readonly z0: number;
+  readonly z1: number;
+}
+
+/** A flat list of x, y points, rebuilt. */
+const ptsOf = (f: ArrayLike<number>): Pt[] => {
+  const out: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) out.push({ x: f[i]!, y: f[i + 1]! });
+  return out;
+};
+
+/** Ring k of a FlatRings, as 3D points. */
+const ringOf = (f: FlatRings, k: number): Point3[] => {
+  const out: Point3[] = [];
+  for (let i = 0; i < f.n; i++) {
+    const o = (k * f.n + i) * 3;
+    out.push([f.rings[o]!, f.rings[o + 1]!, f.rings[o + 2]!]);
+  }
+  return out;
+};
 
 // ---- straight --------------------------------------------------------------------------------
 
@@ -88,6 +126,14 @@ export function straightDuctTs(length: number, s: DuctSection): HvacDrawing {
 }
 
 export function straightDuctSolid(length: number, s: DuctSection, z: number): Solid {
+  const out = wasm.call(1411, [length, s]);
+  if (out === NO_WASM) return straightDuctSolidTs(length, s, z);
+  const f = out as FlatSolidPoints;
+  return runOf(ptsOf(f.path), ptsOf(f.section), z);
+}
+
+/** The TypeScript straight duct solid: the body building.wasm's op 1411 gives its points for. */
+export function straightDuctSolidTs(length: number, s: DuctSection, z: number): Solid {
   return run([{ x: 0, y: 0 }, { x: length, y: 0 }], s, z);
 }
 
@@ -134,6 +180,14 @@ export function elbowTs(e: Elbow): HvacDrawing {
 }
 
 export function elbowSolid(e: Elbow, z: number): Solid {
+  const out = wasm.call(1412, [e]);
+  if (out === NO_WASM) return elbowSolidTs(e, z);
+  const f = out as FlatSolidPoints;
+  return runOf(ptsOf(f.path), ptsOf(f.section), z);
+}
+
+/** The TypeScript elbow solid: the body building.wasm's op 1412 gives its points for. */
+export function elbowSolidTs(e: Elbow, z: number): Solid {
   return run(elbowArc(e, e.inner + e.section.width / 2), e.section, z);
 }
 
@@ -167,6 +221,13 @@ export function verticalDuctTs(s: DuctSection, symbol: RiserSymbol): HvacDrawing
 
 /** A riser's plan section extruded from `z0` up by `rise`: its `height` is the plan's depth then. */
 export function verticalDuctSolid(s: DuctSection, z0: number, rise: number): Solid {
+  const out = wasm.call(1413, [s]);
+  if (out === NO_WASM) return verticalDuctSolidTs(s, z0, rise);
+  return prism([ptsOf((out as FlatSolidPoints).section)], z0, z0 + rise);
+}
+
+/** The TypeScript riser solid: the body building.wasm's op 1413 gives its section for. */
+export function verticalDuctSolidTs(s: DuctSection, z0: number, rise: number): Solid {
   return prism([sectionOutline(s)], z0, z0 + rise);
 }
 
@@ -177,6 +238,13 @@ const FLEX_SAMPLES = 10;
 
 /** A smooth curve through the clicks (Catmull-Rom), ending at its ends. */
 export function flexPath(points: readonly Pt[]): Pt[] {
+  const out = wasm.call(1417, [points]);
+  if (out === NO_WASM) return flexPathTs(points);
+  return ptsOf(out as ArrayLike<number>);
+}
+
+/** The TypeScript flex path: the body building.wasm's op 1417 ports. */
+export function flexPathTs(points: readonly Pt[]): Pt[] {
   if (points.length < 3) return [...points];
   const at = (i: number): Pt => points[Math.max(0, Math.min(points.length - 1, i))];
   const out: Pt[] = [];
@@ -282,6 +350,14 @@ function sectionRing(s: DuctSection, n: number): Pt[] {
 }
 
 export function transitionSolid(t: Transition, z: number): Solid {
+  const out = wasm.call(1414, [t, z]);
+  if (out === NO_WASM) return transitionSolidTs(t, z);
+  const f = out as FlatRings;
+  return loft([ringOf(f, 0), ringOf(f, 1)]);
+}
+
+/** The TypeScript transition solid: the body building.wasm's op 1414 gives its rings for. */
+export function transitionSolidTs(t: Transition, z: number): Solid {
   const n = t.from.shape === "rect" && t.to.shape === "rect" ? 4 : 48;
   const y = transitionShift(t);
   // a ring across the run, its x to the left of it, its y up
@@ -432,6 +508,15 @@ export function diffuserTs(u: Diffuser): HvacDrawing {
 
 /** Hanging from `z0`, its face's underside on the ceiling. */
 export function diffuserSolid(u: Diffuser, z0: number): Solid {
+  const out = wasm.call(1415, [u, z0]);
+  if (out === NO_WASM) return diffuserSolidTs(u, z0);
+  const f = out as FlatRings;
+  const r = [0, 1, 2, 3, 4].map((k) => ringOf(f, k));
+  return [...loft([r[0]!, r[1]!]), ...loft([r[2]!, r[3]!]), ...loft([r[3]!, r[4]!])];
+}
+
+/** The TypeScript diffuser solid: the body building.wasm's op 1415 gives its rings for. */
+export function diffuserSolidTs(u: Diffuser, z0: number): Solid {
   const n = u.shape === "round" ? 48 : 4;
   const plate = Math.min(25, u.height / 5);
   const cone = z0 + u.height * 0.6;
@@ -475,6 +560,18 @@ const LOUVRE_PITCH = 40;
 
 /** Its middle at `z`: a plate back into the wall, with louvre bars across its face. */
 export function outletSolid(o: Outlet, z: number): Solid {
+  const out = wasm.call(1416, [o, z]);
+  if (out === NO_WASM) return outletSolidTs(o, z);
+  const f = out as FlatOutlet;
+  const bars = f.zs.length / 2;
+  return [
+    ...prism([ptsOf(f.plate)], f.z0, f.z1),
+    ...Array.from({ length: bars }, (_, i) => prism([ptsOf(f.bar)], f.zs[2 * i]!, f.zs[2 * i + 1]!)).flat(),
+  ];
+}
+
+/** The TypeScript outlet solid: the body building.wasm's op 1416 gives its pieces for. */
+export function outletSolidTs(o: Outlet, z: number): Solid {
   const W = o.width / 2;
   const [z0, z1] = [z - o.height / 2, z + o.height / 2];
   const bars = Math.min(16, Math.max(2, Math.floor(o.height / LOUVRE_PITCH)));

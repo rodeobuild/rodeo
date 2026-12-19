@@ -201,6 +201,7 @@ export class HvacStraightDuctTool extends TwoPointTool {
   }
 
   protected override add(pieces: readonly (readonly Part[])[], a: Pt, b: Pt): void {
+    startBuildingWasm();
     const solid = straightDuctSolid(Math.hypot(b.x - a.x, b.y - a.y), this.duct.section, this.duct.elevation);
     addHybrid(this.label, pieces.flat(), placedSolid(solid, a, Math.atan2(b.y - a.y, b.x - a.x)));
   }
@@ -248,6 +249,7 @@ export class HvacElbowTool extends FittingTool {
   }
 
   protected body(): Solid | null {
+    startBuildingWasm();
     return elbowProblem(this.elbow()) ? null : elbowSolid(this.elbow(), this.duct.elevation);
   }
 
@@ -287,6 +289,7 @@ export class HvacVerticalDuctTool extends FittingTool {
   }
 
   protected body(): Solid | null {
+    startBuildingWasm();
     return this.drawing() && verticalDuctSolid(this.duct.section, this.duct.elevation, this.rise);
   }
 
@@ -323,6 +326,7 @@ export class HvacFlexDuctTool extends PathTool {
   }
 
   protected override finish(points: Pt[]): void {
+    startBuildingWasm();
     const parts = this.parts(points);
     if (typeof parts === "string") toast(parts, "info");
     else addHybrid(this.label, parts, flexDuctSolid(flexPath(points), this.diameter, this.elevation));
@@ -369,6 +373,7 @@ export class HvacTransitionTool extends FittingTool {
   }
 
   protected body(): Solid | null {
+    startBuildingWasm();
     return transitionProblem(this.transition()) ? null : transitionSolid(this.transition(), this.duct.elevation);
   }
 
@@ -455,6 +460,7 @@ export class HvacDamperTool extends FittingTool {
   }
 
   protected body(): Solid | null {
+    startBuildingWasm();
     return this.drawing() && damperSolid(this.duct.section, this.length, this.duct.elevation);
   }
 
@@ -493,6 +499,7 @@ export class HvacDiffuserTool extends FittingTool {
   }
 
   protected body(): Solid | null {
+    startBuildingWasm();
     return diffuserProblem(this.unit) ? null : diffuserSolid(this.unit, this.elevation);
   }
 
@@ -530,6 +537,7 @@ export class HvacOutletTool extends FittingTool {
   }
 
   protected body(): Solid | null {
+    startBuildingWasm();
     return outletProblem(this.unit) ? null : outletSolid(this.unit, this.elevation);
   }
 
