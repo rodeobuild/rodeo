@@ -136,6 +136,16 @@ fn surface_of_object(input: &Value) -> surfaces::Surface {
 /// ported yet and hand their input to the TypeScript.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
+        40..=44 | 55..=59 => v8::call(op, input),
+        50..=54 => v8_helpers::call(op, input),
+        _ => call_rest(op, input),
+    }
+}
+
+/// The other operations, in their own function: a V8 operation's first call compiles only its own functions.
+#[inline(never)]
+fn call_rest(op: u32, input: Value) -> Result<Value, String> {
+    match op {
         0 => read::parse_dgn(input.as_bytes().unwrap_or(&[])),
         1 => read::inspect_dgn(input.as_bytes().unwrap_or(&[])),
         10 => Ok(Value::Arr(scan(input.as_bytes().unwrap_or(&[])).iter().map(element_value).collect())),
@@ -242,8 +252,6 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             };
             Ok(Value::from(Obj::new().set(if op == 60 { "views" } else { "attachments" }, Value::Arr(list)).set("damaged", damaged as f64)))
         }
-        40..=44 | 55..=59 => v8::call(op, input),
-        50..=54 => v8_helpers::call(op, input),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -321,6 +321,8 @@ const FL_OWN = 32;
 const FL_LINE_STYLE = 64;
 const FL_SHADOW = 128;
 const FL_PATTERN_SCALE = 256;
+/** the object has a crop: its clip's offset is in row slot 38 of the layer's clips */
+const FL_CLIP = 512;
 const FL_BBOX = 1024;
 const FL_CLOSED = 2048;
 const FL_REST = 4096;
@@ -331,6 +333,8 @@ const TXF_ITALIC = 8;
 const TXF_ITALIC_ON = 16;
 const TXF_UNDERLINE = 32;
 const TXF_UNDERLINE_ON = 64;
+/** the text has a font index (row slot 34); without it the fixed family is drawn */
+const TXF_FONT = 128;
 const BASE_KEYS = ["kind", "points", "closed", "bbox"];
 const ARC_KEYS = ["center", "rx", "ry", "startAngle", "sweepAngle"];
 const TEXT_KEYS = ["text", "anchor", "textSize", "textAngle", "hAlign", "vAlign", "fontIndex", "textStyle", "bold", "italic", "underline"];
@@ -345,14 +349,14 @@ const IGNORED_KEYS = ["vertices", "roundRect", "lines"];
 const isNum = (v: unknown): v is number => typeof v === "number";
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 const absent = (v: unknown): boolean => v === undefined || v === null;
-/** Whether `p` is a point: exactly the own keys x and y, both numbers (the keys counted without an Object.keys array). */
+/**
+ * Whether `p` is a point the writer reads: an object whose x and y are numbers. The writer reads no other key of a point,
+ * so a point with more keys is drawn the same, and the flat gather need not count a point's keys (a for-in per point).
+ */
 const isPt = (p: unknown): boolean => {
   if (typeof p !== "object" || p === null) return false;
   const q = p as { x?: unknown; y?: unknown };
-  if (!(isNum(q.x) && isNum(q.y))) return false;
-  let n = 0;
-  for (const k in p) if (Object.prototype.hasOwnProperty.call(p, k)) n++;
-  return n === 2;
+  return isNum(q.x) && isNum(q.y);
 };
 
 type Pt2 = { x: number; y: number };
@@ -384,7 +388,9 @@ function flatCode(s: unknown): number {
     if (!isPt(o.center) || !isNum(o.rx) || !isNum(o.ry) || !isNum(o.startAngle) || !isNum(o.sweepAngle)) return -1;
   } else if (code === 6) {
     if (typeof o.text !== "string" || !isPt(o.anchor)) return -1;
-    if (!isNum(o.textSize) || !isNum(o.textAngle) || !isNum(o.hAlign) || !isNum(o.vAlign) || !isNum(o.fontIndex)) return -1;
+    if (!isNum(o.textSize) || !isNum(o.textAngle) || !isNum(o.hAlign) || !isNum(o.vAlign)) return -1;
+    // a text with no font index is drawn in the fixed family (familyOf): the flat row says so with TXF_FONT
+    if (!(absent(o.fontIndex) || isNum(o.fontIndex))) return -1;
     if (!(absent(o.textStyle) || isNum(o.textStyle))) return -1;
     if (!(absent(o.bold) || isBool(o.bold)) || !(absent(o.italic) || isBool(o.italic)) || !(absent(o.underline) || isBool(o.underline))) return -1;
   }
@@ -397,10 +403,13 @@ function optBool(v: unknown): boolean | undefined {
 }
 
 /** One layer's objects as the flat wire has them (see flatGather). Plain loops and no per-object copies: the flat gather is the module's whole crossing cost. */
-export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Float64Array; pts: Float64Array; strs: string[]; rest: unknown[] } {
+export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Float64Array; pts: Float64Array; clips: Float64Array; strs: string[]; rest: unknown[] } {
   const entries = l.entries;
   const rows = new Float64Array(entries.length * FLAT_W);
   const pts: number[] = [];
+  // each distinct crop once (by its object): x0 y0 x1 y1, then its outline's point count (-1 when it has none) and the points
+  const clips: number[] = [];
+  const clipAt = new Map<object, number>();
   const strs: string[] = [];
   const strIndex = new Map<string, number>();
   const intern = (s: string): number => {
@@ -422,7 +431,7 @@ export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Flo
       code >= 0 &&
       isNum(e.classIndex) && isNum(e.scale) && typeof e.className === "string" &&
       isBool(e.classGrayed) && isBool(e.wireframe) && isBool(e.hole) && isBool(e.nested) && isBool(e.fade) && isBool(e.own) &&
-      absent(e.style) && absent(e.clip) && absent(e.fillMap) && absent(e.hatchMap) && absent(e.markers) &&
+      absent(e.style) && (absent(e.clip) || isFlatClip(e.clip)) && absent(e.fillMap) && absent(e.hatchMap) && absent(e.markers) &&
       (absent(e.holes) || (Array.isArray(e.holes) && e.holes.length === 0)) &&
       (absent(e.lineStyle) || isNum(e.lineStyle)) && (absent(e.shadow) || isNum(e.shadow)) && (absent(e.patternScale) || isNum(e.patternScale)) &&
       typeof a === "object" && a !== null &&
@@ -447,6 +456,18 @@ export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Flo
     if (!absent(e.patternScale)) flags |= FL_PATTERN_SCALE;
     if (hasBox) flags |= FL_BBOX;
     if (s.closed === true) flags |= FL_CLOSED;
+    if (!absent(e.clip)) {
+      const c = e.clip as unknown as { x0: number; y0: number; x1: number; y1: number; outline?: readonly Pt2[] | null };
+      let at = clipAt.get(c);
+      if (at === undefined) {
+        at = clips.length;
+        clipAt.set(c, at);
+        clips.push(c.x0, c.y0, c.x1, c.y1, absent(c.outline) ? -1 : c.outline!.length);
+        if (!absent(c.outline)) for (const p of c.outline!) clips.push(p.x, p.y);
+      }
+      flags |= FL_CLIP;
+      rows[o + 38] = at;
+    }
     rows[o] = e.classIndex;
     rows[o + 1] = flags;
     rows[o + 2] = e.scale;
@@ -489,7 +510,7 @@ export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Flo
       rows[o + 31] = s.textAngle as number;
       rows[o + 32] = s.hAlign as number;
       rows[o + 33] = s.vAlign as number;
-      rows[o + 34] = s.fontIndex as number;
+      rows[o + 34] = (s.fontIndex as number | undefined) ?? 0;
       const style = absent(s.textStyle) ? undefined : (s.textStyle as number);
       const bold = optBool(s.bold);
       const italic = optBool(s.italic);
@@ -497,6 +518,7 @@ export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Flo
       rows[o + 35] = style ?? 0;
       rows[o + 36] = intern(s.text as string);
       let tf = 0;
+      if (!absent(s.fontIndex)) tf |= TXF_FONT;
       if (style !== undefined) tf |= TXF_STYLE;
       if (bold !== undefined) tf |= TXF_BOLD;
       if (bold) tf |= TXF_BOLD_ON;
@@ -507,7 +529,15 @@ export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Flo
       rows[o + 37] = tf;
     }
   }
-  return { name: l.name, title: l.title, rows, pts: Float64Array.from(pts), strs, rest };
+  return { name: l.name, title: l.title, rows, pts: Float64Array.from(pts), clips: Float64Array.from(clips), strs, rest };
+}
+
+/** A crop the flat row can carry: its four numbers, and an outline (when it has one) of points. */
+function isFlatClip(c: unknown): boolean {
+  if (typeof c !== "object" || c === null) return false;
+  const q = c as Record<string, unknown>;
+  if (!(isNum(q.x0) && isNum(q.y0) && isNum(q.x1) && isNum(q.y1))) return false;
+  return absent(q.outline) || (Array.isArray(q.outline) && q.outline.every(isPt));
 }
 
 /** The gather as op 40 takes it: every layer in the flat wire, the rest of the gather as it is. */

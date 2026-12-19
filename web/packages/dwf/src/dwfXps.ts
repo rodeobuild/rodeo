@@ -54,9 +54,10 @@ export interface SubPath {
 
 /** The XPS mini-language's commands turned into sub-paths. Curves and arcs are sampled. */
 export function parsePathData(data: string): { subpaths: SubPath[]; evenOdd: boolean; unknown: number } {
-  // from WASM_MIN_PATH_CHARS (about 600 commands) dwf.wasm's flat answer is faster, first call and warm (dwfPathRoute.check.ts,
-  // 2026-12-18: 13,486 characters (500 commands) is level on the first call (within 0.7 ms either way over three runs), 16,592
-  // (600) won it in all three (by 3 to 10%), and warm the module wins at every size measured); the same subpaths either way
+  // from WASM_MIN_PATH_CHARS (about 300 commands) dwf.wasm's flat answer is faster, first call and warm (dwfPathRoute.check.ts,
+  // 2026-12-19, after the module read numbers and wrote its answer flat without a Value tree: 6,439 characters (250 commands)
+  // wins by 3% on the first call, 6,988 (275) ties, 8,360 (300) wins by 21% and 9,100 (350) by 10%, 10,610 (400) by 20%,
+  // 16,592 (600) by 33%; warm the module wins from 50 commands); the same subpaths either way
   if (data.length >= WASM_MIN_PATH_CHARS) {
     const r = wasm.call(3, [data]);
     if (r !== NO_WASM) return pathDataOfFlat(r as FlatPathData);
@@ -65,7 +66,7 @@ export function parsePathData(data: string): { subpaths: SubPath[]; evenOdd: boo
 }
 
 /** The character count from which parsePathData goes to dwf.wasm (see there). */
-export const WASM_MIN_PATH_CHARS = 16_000;
+export const WASM_MIN_PATH_CHARS = 8_000;
 
 /** parsePathData in TypeScript, the same answer (dwf.wasm's operation 2 gives the same objects, as its check shows). */
 export function parsePathDataTs(data: string): { subpaths: SubPath[]; evenOdd: boolean; unknown: number } {
