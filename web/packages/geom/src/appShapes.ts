@@ -3,6 +3,9 @@
 
 import { arcBounds, type BBox, type NewShape, type Pt, type Shape, type VertexKind } from "@rodeo.build/vwx";
 import { bboxOfPoints, degToRad, dist, ellipsePoints } from "./geom.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { flatPts, ptsOfFlat } from "./flatPoints.ts";
+import { wasm } from "./wasm.ts";
 
 export function arcRadii(shape: Shape): { rx: number; ry: number } | null {
   if (shape.rx === undefined) return null;
@@ -44,6 +47,16 @@ export function shapeBBox(shape: Shape): BBox | null {
  * not be stroked as a line. Null when it has none.
  */
 export function bridgeEdges(shape: Shape): number[] | null {
+  const n = shape.points.length;
+  if (shape.kind !== "polygon" || n < 8 || n > 20000) return null;
+  // routed to the module (op 1101); the edges' keys compare as their numbers do
+  const out = wasm.call(1101, [flatPts(shape.points)]);
+  if (out === NO_WASM) return bridgeEdgesTs(shape);
+  return out as number[] | null;
+}
+
+/** bridgeEdges' TypeScript body. */
+export function bridgeEdgesTs(shape: Shape): number[] | null {
   const pts = shape.points;
   const n = pts.length;
   if (shape.kind !== "polygon" || n < 8 || n > 20000) return null;
@@ -112,6 +125,16 @@ export function handlesOf(shape: Shape): Pt[] {
 export function edgesOf(shape: Shape): Pt[] {
   if (shape.kind !== "polygon" && shape.kind !== "polyline") return [];
   const pts = controlsOf(shape).map((v) => v.p);
+  // routed to the module (op 1102): the midpoints of the edges, flat
+  const mids = wasm.call(1102, [flatPts(pts), Boolean(shape.closed)]);
+  if (mids === NO_WASM) return edgesOfTs(shape);
+  return ptsOfFlat(mids as Float64Array);
+}
+
+/** edgesOf's TypeScript body. */
+export function edgesOfTs(shape: Shape): Pt[] {
+  if (shape.kind !== "polygon" && shape.kind !== "polyline") return [];
+  const pts = controlsOf(shape).map((v) => v.p);
   const n = shape.closed ? pts.length : pts.length - 1;
   const out: Pt[] = [];
   for (let i = 0; i < n; i++) {
@@ -143,6 +166,18 @@ export function deleteVertex(shape: Shape, index: number): NewShape | null {
 /** Geometry without the vertices `indices`, or null when too few would be left. */
 export function deleteVertices(shape: Shape, indices: ReadonlySet<number>): NewShape | null {
   if (shape.kind !== "polygon" && shape.kind !== "polyline") return null;
+  const all = controlsOf(shape);
+  // routed to the module (op 1104): the indexes left, in order, so the vertices keep their objects
+  const kept = wasm.call(1104, [all.length, [...indices]]);
+  if (kept === NO_WASM) return deleteVerticesTs(shape, indices);
+  const verts = (kept as number[]).map((i) => all[i]!);
+  if (verts.length < (shape.closed ? 3 : 2)) return null;
+  return withControls(shape, verts);
+}
+
+/** deleteVertices' TypeScript body. */
+export function deleteVerticesTs(shape: Shape, indices: ReadonlySet<number>): NewShape | null {
+  if (shape.kind !== "polygon" && shape.kind !== "polyline") return null;
   const verts = controlsOf(shape).filter((_, i) => !indices.has(i));
   if (verts.length < (shape.closed ? 3 : 2)) return null;
   return withControls(shape, verts);
@@ -159,6 +194,18 @@ export function setVertexKind(shape: Shape, index: number, kind: VertexKind): Ne
 
 /** Geometry with the vertices `indices` (entries of Geom.handles) moved by `d`: lines, polygons and polylines. */
 export function moveVertices(shape: Shape, indices: ReadonlySet<number>, d: Pt): NewShape | null {
+  // a line is two points, kept in TypeScript; polygons and polylines go to the module (op 1103)
+  if (shape.kind !== "polygon" && shape.kind !== "polyline") return moveVerticesTs(shape, indices, d);
+  const verts = controlsOf(shape);
+  // the moved points come back flat, and the others keep their objects
+  const moved = wasm.call(1103, [flatPts(verts.map((v) => v.p)), [...indices], d.x, d.y]);
+  if (moved === NO_WASM) return moveVerticesTs(shape, indices, d);
+  const m = moved as Float64Array;
+  return withControls(shape, verts.map((v, i) => ({ ...v, p: indices.has(i) ? { x: m[2 * i]!, y: m[2 * i + 1]! } : v.p })));
+}
+
+/** moveVertices' TypeScript body. */
+export function moveVerticesTs(shape: Shape, indices: ReadonlySet<number>, d: Pt): NewShape | null {
   const at = (p: Pt, i: number): Pt => (indices.has(i) ? { x: p.x + d.x, y: p.y + d.y } : p);
   if (shape.kind === "line") {
     const [a, b] = shape.points;
@@ -273,8 +320,23 @@ export function outlineOf(shape: Shape, bbox: BBox | null): Pt[] {
   ];
 }
 
-/** Points that snap candidates are drawn from: vertices, segment midpoints, arc centre and ends. */
+/**
+ * Points that snap candidates are drawn from: vertices, segment midpoints, arc centre and ends. The segments' midpoints
+ * come from the module (op 1102); the rest is snapPointsOfTs.
+ */
 export function snapPointsOf(shape: Shape): Pt[] {
+  if (shape.kind === "text" || shape.kind === "image" || shape.kind === "arc") return snapPointsOfTs(shape);
+  const pts = shape.points;
+  const mids = wasm.call(1102, [flatPts(pts), Boolean(isClosedShape(shape))]);
+  if (mids === NO_WASM) return snapPointsOfTs(shape);
+  const out: Pt[] = [];
+  for (const p of pts) out.push(p);
+  for (const m of ptsOfFlat(mids as Float64Array)) out.push(m);
+  return out;
+}
+
+/** snapPointsOf's TypeScript body. */
+export function snapPointsOfTs(shape: Shape): Pt[] {
   const out: Pt[] = [];
   if (shape.kind === "text" || shape.kind === "image") return out;
   if (shape.kind === "arc") {
