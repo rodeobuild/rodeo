@@ -208,7 +208,7 @@ fn intersect_lines(a: P, ad: P, b: P, bd: P) -> Option<P> {
 
 /// geom's offsetPolylineTs: an open or closed polyline offset by d along each edge's left normal; None when the offset
 /// collapses an edge.
-fn offset_polyline(pts: &[P], closed: bool, d: f64) -> Option<Vec<P>> {
+pub(crate) fn offset_polyline(pts: &[P], closed: bool, d: f64) -> Option<Vec<P>> {
     if !d.is_finite() {
         return None;
     }

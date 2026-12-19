@@ -12,12 +12,16 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { pathLength, pointAlong } from "./cableShapes.ts";
 import { offsetPolyline } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type LinearType = "board" | "gyp" | "stucco" | "stuccoDetail" | "plywood" | "plywoodDetail" | "roof" | "deck" | "deckFill" | "deckFillDetail";
 export type Closure = "none" | "start" | "end" | "both";
 
 /** most stipple dots and gravel stones one material places */
 export const MAX_DOTS = 4000;
+/** most stucco bumps one material makes */
+export const MAX_BUMPS = 1_000_000;
 /** plies a plywood board is drawn in */
 const PLIES = 4;
 /** a corrugated deck's top flat, web and pan as shares of its pitch: flat, web, pan, web */
@@ -67,7 +71,7 @@ const ring = (pts: readonly Pt[], closed: boolean): Pt[] => (closed ? [...pts, p
  * The material along `path` (closed when it goes round), or a message when the material can't be
  * drawn there.
  */
-export function linearMaterial(path: readonly Pt[], closed: boolean, m: LinearMaterial): LinearDrawing | string {
+export function linearMaterialTs(path: readonly Pt[], closed: boolean, m: LinearMaterial): LinearDrawing | string {
   if (path.length < 2 || !(pathLength(ring(path, closed)) > 0)) return "Click points apart for the material.";
   if (!(m.thickness > 0) && m.type !== "deck") return "Set a Thickness over 0.";
   const deck = m.type === "deck" || m.type === "deckFill" || m.type === "deckFillDetail";
@@ -181,7 +185,9 @@ export function linearMaterial(path: readonly Pt[], closed: boolean, m: LinearMa
     case "stucco":
     case "stuccoDetail": {
       // a rough face: small rises and dips every half thickness
-      const bumps = Array.from({ length: Math.ceil(length / (t / 2)) + 2 }, () => (random() < 0.35 ? (random() - 0.5) * 0.16 : 0));
+      const bumpCount = Math.ceil(length / (t / 2)) + 2;
+      if (bumpCount > MAX_BUMPS) return `The stucco needs over ${MAX_BUMPS} bumps: set a thicker material or draw a shorter path.`;
+      const bumps = Array.from({ length: bumpCount }, () => (random() < 0.35 ? (random() - 0.5) * 0.16 : 0));
       const face = profile((s) => t * (1 + bumps[Math.round(s / (t / 2))]), samples(t / 2));
       if (!face) return "The material's too thick for the path's corners.";
       fillBetween(base, face);
@@ -227,8 +233,9 @@ export function linearMaterial(path: readonly Pt[], closed: boolean, m: LinearMa
           turns.push(edge);
           edge += share * m.pitch;
         }
+        // stops at once past the most (a tiny pitch would never end); the answer is the same as checking after the loop
+        if (turns.length > MAX_DOTS) return "Too many corrugations: set a wider Pitch or draw a shorter path.";
       }
-      if (turns.length > MAX_DOTS) return "Too many corrugations: set a wider Pitch or draw a shorter path.";
       const height = (s: number): number => {
         const phase = (s % m.pitch) / m.pitch;
         if (phase <= DECK[0]) return m.depth;
@@ -264,4 +271,60 @@ export function linearMaterial(path: readonly Pt[], closed: boolean, m: LinearMa
       return d;
     }
   }
+}
+
+/** The material's codes, as the Rust (rust/src/linear_material.rs, module 28, op 2801) reads them. */
+const TYPE_CODE: Record<LinearType, number> = { board: 0, gyp: 1, stucco: 2, stuccoDetail: 3, plywood: 4, plywoodDetail: 5, roof: 6, deck: 7, deckFill: 8, deckFillDetail: 9 };
+const CLOSURE_CODE: Record<Closure, number> = { none: 0, start: 1, end: 2, both: 3 };
+/** The message for each refusal code the module returns (the same text as the TypeScript body's). */
+const MESSAGES: Record<number, string> = {
+  1: "Click points apart for the material.",
+  2: "Set a Thickness over 0.",
+  3: "Set a Pitch and Corrugation Depth over 0.",
+  4: "The material's too thick for the path's corners.",
+  5: `The stipple needs over ${MAX_DOTS} dots: set a lower Density or draw a shorter path.`,
+  6: "Too many slashes: draw a shorter path or a thicker board.",
+  7: `The gravel needs over ${MAX_DOTS} stones: draw a shorter path or a thicker roof.`,
+  8: "Too many corrugations: set a wider Pitch or draw a shorter path.",
+  9: `The stucco needs over ${MAX_BUMPS} bumps: set a thicker material or draw a shorter path.`,
+};
+
+/**
+ * The material along `path`, in one call to stage.wasm (op 2801). The module returns the drawing's points as flat
+ * numbers, or the code of the refusal it stops at; linearMaterialTs runs without stage.wasm.
+ */
+export function linearMaterial(path: readonly Pt[], closed: boolean, m: LinearMaterial): LinearDrawing | string {
+  const out = wasm.call(2801, [
+    Float64Array.from(path.flatMap((q) => [q.x, q.y])),
+    closed ? 1 : 0,
+    TYPE_CODE[m.type],
+    m.offset,
+    m.thickness,
+    m.pitch,
+    m.depth,
+    CLOSURE_CODE[m.closure],
+    m.density,
+  ]);
+  if (out === NO_WASM) return linearMaterialTs(path, closed, m);
+  const f = out as ArrayLike<number>;
+  if (f[0]! !== 0) return MESSAGES[f[0]!]!;
+  let i = 1;
+  const groups: Pt[][][] = [];
+  for (let g = 0; g < 4; g++) {
+    const n = f[i++]!;
+    const counts: number[] = [];
+    for (let k = 0; k < n; k++) counts.push(f[i++]!);
+    const paths: Pt[][] = [];
+    for (const count of counts) {
+      const p: Pt[] = [];
+      for (let j = 0; j < count; j++, i += 2) p.push({ x: f[i]!, y: f[i + 1]! });
+      paths.push(p);
+    }
+    groups.push(paths);
+  }
+  const dotCount = f[i++]!;
+  const dots: Pt[] = [];
+  for (let j = 0; j < dotCount; j++, i += 2) dots.push({ x: f[i]!, y: f[i + 1]! });
+  const [fills, solid, stones, lines] = groups as [Pt[][], Pt[][], Pt[][], Pt[][]];
+  return { fills, solid, stones, lines, dots };
 }

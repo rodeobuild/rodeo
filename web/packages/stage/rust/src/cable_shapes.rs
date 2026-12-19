@@ -37,7 +37,7 @@ fn walked(pts: &[P], closed: bool) -> Vec<P> {
     w
 }
 
-fn path_length(pts: &[P]) -> f64 {
+pub(crate) fn path_length(pts: &[P]) -> f64 {
     let mut total = 0.0;
     for i in 1..pts.len() {
         total += dist(pts[i - 1], pts[i]);
@@ -46,7 +46,7 @@ fn path_length(pts: &[P]) -> f64 {
 }
 
 /** pointAlong(pts, d): the point d along pts (kept to its ends) and the direction it runs there. */
-fn point_along(pts: &[P], d: f64) -> (P, P) {
+pub(crate) fn point_along(pts: &[P], d: f64) -> (P, P) {
     let mut left = js::max(0.0, d);
     for i in 1..pts.len() {
         let len = dist(pts[i - 1], pts[i]);
@@ -213,7 +213,7 @@ fn cable(outline: &[P], parts: &[f64], c: &Cable) -> (Vec<Vec<P>>, Vec<Vec<P>>, 
 }
 
 /** `[count, x, y, ...]` at input i: the points, and the index after them. */
-fn points_in(input: &Value, i: usize) -> Result<(Vec<P>, usize), String> {
+pub(crate) fn points_in(input: &Value, i: usize) -> Result<(Vec<P>, usize), String> {
     let n = num_arg(input.at(i), "the point count")? as usize;
     let mut pts = Vec::with_capacity(n);
     for k in 0..n {
@@ -223,7 +223,7 @@ fn points_in(input: &Value, i: usize) -> Result<(Vec<P>, usize), String> {
 }
 
 /** `[count, v, ...]` at input i: the numbers, and the index after them. */
-fn numbers_in(input: &Value, i: usize) -> Result<(Vec<f64>, usize), String> {
+pub(crate) fn numbers_in(input: &Value, i: usize) -> Result<(Vec<f64>, usize), String> {
     let n = num_arg(input.at(i), "the count")? as usize;
     let mut out = Vec::with_capacity(n);
     for k in 0..n {
@@ -233,7 +233,7 @@ fn numbers_in(input: &Value, i: usize) -> Result<(Vec<f64>, usize), String> {
 }
 
 /** A marker code: a whole number from 0 to max; anything else goes to the TypeScript. */
-fn code_in(v: &Value, what: &str, max: f64) -> Result<u8, String> {
+pub(crate) fn code_in(v: &Value, what: &str, max: f64) -> Result<u8, String> {
     let x = num_arg(v, what)?;
     if x.fract() == 0.0 && x >= 0.0 && x <= max {
         Ok(x as u8)
@@ -242,12 +242,12 @@ fn code_in(v: &Value, what: &str, max: f64) -> Result<u8, String> {
     }
 }
 
-fn flag(v: &Value, what: &str) -> Result<bool, String> {
+pub(crate) fn flag(v: &Value, what: &str) -> Result<bool, String> {
     Ok(num_arg(v, what)? != 0.0)
 }
 
 /** The points as x, y pairs. */
-fn flat_points(pts: &[P]) -> Vec<f64> {
+pub(crate) fn flat_points(pts: &[P]) -> Vec<f64> {
     pts.iter().flat_map(|p| [p.x, p.y]).collect()
 }
 
