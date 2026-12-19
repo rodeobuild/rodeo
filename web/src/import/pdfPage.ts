@@ -8,6 +8,7 @@ import type { Attributes, NewShape, Pt, TextStyle } from "@rodeo.build/vwx";
 import { opacityPercent, type PdfColor, type PdfPage, type PdfPicture } from "@rodeo.build/pdf/read";
 import { pendingGradient, type PendingGradient } from "@rodeo.build/pdf/pdfGradient";
 import { clipShape, isConvexRing } from "@rodeo.build/pdf/pageClip";
+import { tidy } from "@rodeo.build/pdf/pageWorld";
 import { decodePicture, drawPicture } from "@rodeo.build/vwx/pictureRaster";
 import { pictureShow } from "@rodeo.build/vwx/pictureFit";
 import { encodePng } from "@rodeo.build/codecs";
@@ -18,21 +19,6 @@ const MILS_PER_POINT = 1000 / 72;
 /** "#rrggbb" for a PDF colour (channels 0..1). */
 export function pdfHex(c: PdfColor): string {
   return "#" + [c.r, c.g, c.b].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0")).join("");
-}
-
-/** The points without repeats, and without the closing point a closed ring repeats. */
-export function tidy(pts: readonly Pt[], closed: boolean): Pt[] {
-  const out: Pt[] = [];
-  for (const p of pts) {
-    const q = out[out.length - 1];
-    if (!q || Math.abs(q.x - p.x) > 1e-9 || Math.abs(q.y - p.y) > 1e-9) out.push(p);
-  }
-  if (closed && out.length > 2) {
-    const a = out[0];
-    const z = out[out.length - 1];
-    if (Math.abs(a.x - z.x) < 1e-9 && Math.abs(a.y - z.y) < 1e-9) out.pop();
-  }
-  return out;
 }
 
 /** Where a page goes in the drawing, and what is placed from it. */
