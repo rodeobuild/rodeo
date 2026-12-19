@@ -23,7 +23,7 @@ import type {
 } from "@rodeo.build/vwx";
 import { imageBytes, planLinesBox, withContainers } from "@rodeo.build/vwx";
 import { unionBBox } from "@rodeo.build/geom/geom";
-import { dropHeldLayer, newHeldKey, packShownBoxes, PICK_CLIP, PICK_GEOM, PICK_LIGHT, PICK_SHAPE, PICK_PLAN_LINES } from "@rodeo.build/geom/boundsIndex";
+import { dropHeldLayer, newHeldKey, packShownBoxes, watchHeldLayer, PICK_CLIP, PICK_GEOM, PICK_LIGHT, PICK_SHAPE, PICK_PLAN_LINES } from "@rodeo.build/geom/boundsIndex";
 import { graysOthers, snapsToOthers, store } from "./state.ts";
 import { hiddenObjects } from "./hiddenObjects.ts";
 import { lockedObjects } from "./lockedObjects.ts";
@@ -179,6 +179,8 @@ export class Scene {
     this.indexes.clear();
     for (const c of this.culls.values()) dropHeldLayer(c.cull.key);
     this.culls.clear();
+    for (const p of this.picks.values()) dropHeldLayer(p.bounds.key);
+    this.picks.clear();
     this.topEntryCache.clear();
   }
 
@@ -511,6 +513,7 @@ export class Scene {
     const objects: ObjectInfo[] = [];
     for (let j = 0; j < packed.kept.length; j++) objects.push(all[packed.kept[j]]);
     const out: CullIndex = { objects, boxes: packed.boxes, key: newHeldKey() };
+    watchHeldLayer(out, out.key);
     const prev = this.culls.get(layerId);
     if (prev) dropHeldLayer(prev.cull.key);
     this.culls.set(layerId, { from: all, cull: out });
@@ -560,6 +563,7 @@ export class Scene {
       flags[i] = f;
     }
     const bounds: PickBounds = { boxes, flags, key: newHeldKey() };
+    watchHeldLayer(bounds, bounds.key);
     const prev = this.picks.get(layerId);
     if (prev) dropHeldLayer(prev.bounds.key);
     this.picks.set(layerId, { from: all, bounds });

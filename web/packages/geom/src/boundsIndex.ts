@@ -33,8 +33,37 @@ function holdLayer(key: number, boxes: Float64Array, flags?: Float64Array): void
   wasm.call(HOLD_OP, flags ? [key, boxes, flags] : [key, boxes]);
 }
 
-/** Lets the module drop what it keeps under `key` (nothing when it keeps nothing there). Call when an index is replaced or its layer goes. */
+/**
+ * The unregister token of each key that has an owner (watchHeldLayer). The registry is keyed by the token, not the owner,
+ * so the token map keeps no owner alive.
+ */
+const tokens = new Map<number, object>();
+
+/**
+ * Drops a key's copy in the module when its owner is collected without an explicit drop. A drop removes the token first,
+ * so a key is never dropped twice.
+ */
+const registry = new FinalizationRegistry<number>((key) => {
+  if (tokens.delete(key)) wasm.call(DROP_OP, [key]);
+});
+
+/**
+ * Ties a key's held copy to the object that holds it (a cull index, a pick bounds): when that object is collected
+ * without dropHeldLayer, the copy is dropped by the registry. Holding stays lazy: nothing is kept until a call asks by key.
+ */
+export function watchHeldLayer(owner: object, key: number): void {
+  const token = {};
+  tokens.set(key, token);
+  registry.register(owner, key, token);
+}
+
+/** Lets the module drop what it keeps under `key` (nothing when it keeps nothing there). Unregisters the owner's safety net first. */
 export function dropHeldLayer(key: number): void {
+  const token = tokens.get(key);
+  if (token) {
+    registry.unregister(token);
+    tokens.delete(key);
+  }
   wasm.call(DROP_OP, [key]);
 }
 

@@ -9,7 +9,7 @@
 
 import { readFileSync } from "node:fs";
 import { wasm } from "./wasm.ts";
-import { dropHeldLayer, newHeldKey, pickMask, pickMaskTs, touchMask, touchMaskTs } from "./boundsIndex.ts";
+import { dropHeldLayer, newHeldKey, pickMask, pickMaskTs, touchMask, touchMaskTs, watchHeldLayer } from "./boundsIndex.ts";
 
 let failures = 0;
 let cases = 0;
@@ -228,6 +228,46 @@ console.log(`A: ${touchCases} touch windows and ${pickCases} clicks over 300 lay
   }
   dropHeldLayer(key);
   check(wasm.held() === 0, `F: odd flags dropped (${wasm.held()})`);
+}
+
+// ---- G: owners collected without a drop: the registry drops their copies (run with --expose-gc) ----
+{
+  const gcNow = (globalThis as { gc?: () => void }).gc;
+  check(typeof gcNow === "function", "G: run with --expose-gc (node --expose-gc)");
+  const base = wasm.held();
+  const r = { x0: -400, y0: -400, x1: 400, y1: 400 };
+  // each owner is made and held inside a function, so no reference to it outlives the call
+  const holdOwner = (i: number): void => {
+    const layer = makeLayer(6000 + i, 50 + (i % 9));
+    const owner = { boxes: layer.boxes, key: newHeldKey() };
+    watchHeldLayer(owner, owner.key);
+    touchMask(owner.boxes, r, owner.key);
+  };
+  for (let i = 0; i < 200; i++) holdOwner(i);
+  check(wasm.held() === base + 200, `G: 200 owners held (${wasm.held()}, base ${base})`);
+  for (let t = 0; t < 100 && wasm.held() !== base; t++) {
+    gcNow?.();
+    await new Promise<void>((done) => setTimeout(done, 0));
+  }
+  check(wasm.held() === base, `G: the 200 collected owners dropped their copies (${wasm.held()}, base ${base})`);
+
+  // an explicit drop unregisters the owner's safety net; a live owner keeps its copy through a collection
+  const gone = { boxes: makeLayer(6100, 40).boxes, key: newHeldKey() };
+  watchHeldLayer(gone, gone.key);
+  touchMask(gone.boxes, r, gone.key);
+  dropHeldLayer(gone.key);
+  const live = { boxes: makeLayer(6101, 40).boxes, key: newHeldKey() };
+  watchHeldLayer(live, live.key);
+  touchMask(live.boxes, r, live.key);
+  check(wasm.held() === base + 1, `G: one live owner held after an explicit drop (${wasm.held()}, base ${base})`);
+  for (let t = 0; t < 20; t++) {
+    gcNow?.();
+    await new Promise<void>((done) => setTimeout(done, 0));
+  }
+  check(wasm.held() === base + 1, `G: the live owner keeps its copy through a collection (${wasm.held()})`);
+  check(sameAnswer(touchMask(live.boxes, r, live.key), touchMaskTs(live.boxes, r)), "G: the live owner still answers as TypeScript");
+  dropHeldLayer(live.key);
+  check(wasm.held() === base, `G: all dropped (${wasm.held()}, base ${base})`);
 }
 
 // ---- timing: 100,000 objects, best of nine warm calls: by key, the copying op, TypeScript ----
