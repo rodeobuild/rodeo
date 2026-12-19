@@ -4,8 +4,8 @@
 // to a picture's pixels. Matrices are 9 numbers, row by row. Points are plain {x, y}.
 
 import type { BBox } from "@rodeo.build/vwx";
-import type { Raster } from "@rodeo.build/raster/types";
-import { newRaster } from "@rodeo.build/raster/types";
+import type { Raster } from "./types.ts";
+import { newRaster } from "./types.ts";
 
 /** A point. */
 export interface Pt {

@@ -15,8 +15,8 @@ import { BaseTool, type Painter, type PointerInfo, type ToolSetting, type ToolSe
 import { store } from "../state.ts";
 import { hiddenObjects } from "../hiddenObjects.ts";
 import { drawBox } from "@rodeo.build/raster/cropMath";
-import { clipToShape, coverMatrix, FRAME_SHAPES, pointInFrame, type FrameShape } from "./frameMath.ts";
-import { warpRaster } from "./perspectiveMath.ts";
+import { clipToShape, coverMatrix, FRAME_SHAPES, pointInFrame, type FrameShape } from "@rodeo.build/raster/frameMath";
+import { warpRaster } from "@rodeo.build/raster/perspectiveMath";
 import { decode, density, docCanvas, imageBox, isImage, mmPerPixel, pngOf, readRaster, targetImage } from "./pixels.ts";
 import { endLive } from "./live.ts";
 import { newRaster, type Raster } from "@rodeo.build/raster/types";

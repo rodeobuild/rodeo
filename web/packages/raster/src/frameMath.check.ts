@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { clipToShape, coverMatrix, pointInFrame, shapeCoverage } from "./frameMath.ts";
 import { matApply } from "./perspectiveMath.ts";
-import { newRaster } from "@rodeo.build/raster/types";
+import { newRaster } from "./types.ts";
 
 const box = { x0: 0, x1: 100, y0: 0, y1: 50 };
 // a rectangle takes any point of its box, an ellipse only the points inside its outline

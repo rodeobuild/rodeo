@@ -4,7 +4,7 @@
 
 import type { BBox, Pt } from "@rodeo.build/vwx";
 import { matApply, type Mat3 } from "./perspectiveMath.ts";
-import type { Raster } from "@rodeo.build/raster/types";
+import type { Raster } from "./types.ts";
 
 /** The two shapes a frame can be. */
 export type FrameShape = "rect" | "ellipse";
