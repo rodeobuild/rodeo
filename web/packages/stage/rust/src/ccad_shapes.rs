@@ -1,7 +1,8 @@
 //! ccadShapes.ts's loop helpers, step for step (the same float operations in the same order as the TypeScript bodies, the
 //! ...Ts names, which still run without stage.wasm): module 15. pathLength (op 1501), along (1502), simplify (1503),
 //! crossings (1504) and hopped (1505, which uses hopOver's hopPoints and hopRefusal from hop_over.rs, module 16).
-//! loopArc, rowSlots, cleanLoops, the numbering and the rest stay in TypeScript for now.
+//! loopArc (1506) and rowSlots (1507) are the builders of a loop's mark and a linear array's rows. cleanLoops, the numbering
+//! and the rest stay in TypeScript for now.
 //!
 //! Points cross as x, y pairs (flat). `hopped` takes its hops as five numbers each: the piece, the crossing's x and y, the
 //! radius, and down (1 or 0). It answers as the point count, the points, then one kind code a point (0 corner, 3 through).
@@ -16,6 +17,8 @@ use rodeo_format::Value;
 const EPS: f64 = 1e-6;
 const CORNER: f64 = 0.0;
 const THROUGH: f64 = 3.0;
+/// rowSlots answers no rows for a span of slots past this (both bodies), so a huge span cannot run on
+const ROW_SPAN_LIMIT: f64 = 1_000_000.0;
 
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
@@ -29,8 +32,115 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         4 => crossings_op(input),
         // hopped: (the points flat; the hops, five numbers each)
         5 => hopped_op(input),
+        // loopArc: (side codes 0 L, 1 R, 2 T, else B; slot; side; slot; box width; box height; pitch; points less one)
+        6 => loop_arc_op(input),
+        // rowSlots: (from; to; looped 1 or 0; then the slots taken on the side)
+        7 => row_slots_op(input),
         _ => Err(format!("no operation {own} in ccad_shapes")),
     }
+}
+
+/// slotEnd's answer: the tip on the box's edge and the way out, in the device's frame.
+#[derive(Clone, Copy)]
+struct End {
+    tip: P,
+    out: P,
+}
+
+/// ccadShapes.ts's slotEnd, step for step (side 0 L, 1 R, 2 T, anything else B).
+fn slot_end(width: f64, height: f64, side: u8, slot: f64, pitch: f64) -> End {
+    let y = -(1.0 + slot + 0.5) * pitch;
+    let x = (slot + 0.5) * pitch;
+    match side {
+        0 => End { tip: (0.0, y), out: (-1.0, 0.0) },
+        1 => End { tip: (width, y), out: (1.0, 0.0) },
+        2 => End { tip: (x, 0.0), out: (0.0, 1.0) },
+        _ => End { tip: (x, -height), out: (0.0, -1.0) },
+    }
+}
+
+/// ccadShapes.ts's loopArc: a half circle of `n` steps (n + 1 points) from one socket's tip round to the other's.
+fn loop_arc_pts(a: (u8, f64), b: (u8, f64), width: f64, height: f64, pitch: f64, n: usize) -> Vec<P> {
+    let ea = slot_end(width, height, a.0, a.1, pitch);
+    let tb = slot_end(width, height, b.0, b.1, pitch).tip;
+    let c = ((ea.tip.0 + tb.0) / 2.0, (ea.tip.1 + tb.1) / 2.0);
+    let r = js::hypot2(tb.0 - ea.tip.0, tb.1 - ea.tip.1) / 2.0;
+    // JavaScript's `2 * r || 1`: the divisor is 1 when it is 0 or NaN
+    let d = 2.0 * r;
+    let d = if d == 0.0 || d.is_nan() { 1.0 } else { d };
+    let along = ((tb.0 - ea.tip.0) / d, (tb.1 - ea.tip.1) / d);
+    (0..=n)
+        .map(|i| {
+            let t = (std::f64::consts::PI * i as f64) / n as f64;
+            let k1 = -r * js::cos(t);
+            let q = (c.0 + along.0 * k1, c.1 + along.1 * k1);
+            let k2 = r * js::sin(t);
+            (q.0 + ea.out.0 * k2, q.1 + ea.out.1 * k2)
+        })
+        .collect()
+}
+
+fn side_code(v: f64) -> Option<u8> {
+    if v == 0.0 { Some(0) } else if v == 1.0 { Some(1) } else if v == 2.0 { Some(2) } else if v == 3.0 { Some(3) } else { None }
+}
+
+/// loopArc's operation: the points flat, x then y.
+fn loop_arc_op(input: &Value) -> Result<Value, String> {
+    let v = input.nums().ok_or_else(|| hand("the loop's numbers"))?;
+    if v.len() != 8 || v.iter().any(|x| !x.is_finite()) {
+        return Err(hand("eight finite numbers"));
+    }
+    let (sa, sb) = (side_code(v[0]), side_code(v[2]));
+    let n = v[7];
+    if n < 1.0 || n > 100_000.0 || n.fract() != 0.0 {
+        return Err(hand("a whole number of steps"));
+    }
+    let (Some(sa), Some(sb)) = (sa, sb) else {
+        return Err(hand("the sides are L, R, T or B"));
+    };
+    let pts = loop_arc_pts((sa, v[1]), (sb, v[3]), v[4], v[5], v[6], n as usize);
+    let mut f: Vec<f64> = Vec::with_capacity(2 * pts.len());
+    for p in &pts {
+        f.push(p.0);
+        f.push(p.1);
+    }
+    Ok(Value::F64s(f))
+}
+
+/// rowSlots' operation: the rows answer as their count, then for each row its length (1 or 2) and its slots.
+fn row_slots_op(input: &Value) -> Result<Value, String> {
+    let v = input.nums().ok_or_else(|| hand("the row numbers"))?;
+    if v.len() < 3 || v.iter().any(|x| !x.is_finite()) {
+        return Err(hand("finite numbers"));
+    }
+    let (from, to, looped) = (v[0], v[1], v[2] != 0.0);
+    let taken = &v[3..];
+    let lo = js::max(0.0, js::min(from, to));
+    let hi = js::max(0.0, js::max(from, to));
+    let free = |k: f64| !taken.contains(&k);
+    let mut rows: Vec<f64> = Vec::new();
+    let mut count = 0.0;
+    // a span past a million slots is refused in both bodies (no rows): it would not finish
+    if hi - lo > ROW_SPAN_LIMIT {
+        return Ok(Value::F64s(vec![0.0]));
+    }
+    let mut k = lo;
+    while k <= hi {
+        if free(k) {
+            if !looped {
+                rows.extend([1.0, k]);
+                count += 1.0;
+            } else if k + 1.0 <= hi && free(k + 1.0) {
+                rows.extend([2.0, k, k + 1.0]);
+                count += 1.0;
+                k += 1.0;
+            }
+        }
+        k += 1.0;
+    }
+    let mut f = vec![count];
+    f.extend(rows);
+    Ok(Value::F64s(f))
 }
 
 fn hand(why: &str) -> String {

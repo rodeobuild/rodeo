@@ -294,8 +294,19 @@ export function cleanLoops(sockets: readonly Socket[]): Socket[] {
   });
 }
 
-/** A loop's mark: a half circle outside the device's edge from one socket's tip round to the other's. */
+/** A loop's mark: a half circle outside the device's edge from one socket's tip round to the other's (stage.wasm, module 15, op 1506; loopArcTs runs without it). */
 export function loopArc(a: Socket, b: Socket, box: Box, pitch: number, n = 12): Pt[] {
+  const side = (s: Side): number => (s === "L" ? 0 : s === "R" ? 1 : s === "T" ? 2 : 3);
+  const out = wasm.call(1506, [side(a.side), a.slot, side(b.side), b.slot, box.width, box.height, pitch, n]);
+  if (out === NO_WASM) return loopArcTs(a, b, box, pitch, n);
+  const f = out as Float64Array;
+  const pts: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) pts.push({ x: f[i]!, y: f[i + 1]! });
+  return pts;
+}
+
+/** loopArc's TypeScript body (the one that runs without stage.wasm). */
+export function loopArcTs(a: Socket, b: Socket, box: Box, pitch: number, n = 12): Pt[] {
   const ea = slotEnd(box, a.side, a.slot, pitch);
   const tb = slotEnd(box, b.side, b.slot, pitch).tip;
   const c = { x: (ea.tip.x + tb.x) / 2, y: (ea.tip.y + tb.y) / 2 };
@@ -337,8 +348,25 @@ export function loopPlan(sockets: readonly Socket[], side: Side, slot: number): 
  * or for loops each two free rows side by side, in order.
  */
 export function rowSlots(sockets: readonly Socket[], side: Side, from: number, to: number, looped: boolean): number[][] {
+  const taken = sockets.filter((x) => x.side === side).map((x) => x.slot);
+  const out = wasm.call(1507, [from, to, looped ? 1 : 0, ...taken]);
+  if (out === NO_WASM) return rowSlotsTs(sockets, side, from, to, looped);
+  const f = out as Float64Array;
+  const rows: number[][] = [];
+  let i = 1;
+  for (let r = 0; r < f[0]!; r++) {
+    const row: number[] = [];
+    for (let j = f[i++]!; j > 0; j--) row.push(f[i++]!);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** rowSlots' TypeScript body (the one that runs without stage.wasm). A span past a million slots answers no rows (both bodies). */
+export function rowSlotsTs(sockets: readonly Socket[], side: Side, from: number, to: number, looped: boolean): number[][] {
   const lo = Math.max(0, Math.min(from, to));
   const hi = Math.max(0, from, to);
+  if (hi - lo > 1_000_000) return [];
   const free = (k: number): boolean => !sockets.some((x) => x.side === side && x.slot === k);
   const out: number[][] = [];
   for (let k = lo; k <= hi; k++) {

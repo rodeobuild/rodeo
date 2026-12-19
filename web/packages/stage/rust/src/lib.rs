@@ -12,7 +12,8 @@
 //! 1004, in layout_shapes.rs); cable_length.rs holds gapBetween, which has no operation of its own yet. Module 11 is
 //! panelLayoutShapes' builders (1101 to 1106, in panel_layout.rs). Module 12 is externalShapes' arrayPlaces and
 //! externalSockets (1201 and 1202, in external_shapes.rs). Module 14 is cableSheetShapes (1401 cablingMarks, in cable_sheet.rs).
-//! Module 15 is ccadShapes' loop helpers (1501 to 1505: pathLength, along, simplify, crossings, hopped, in ccad_shapes.rs).
+//! Module 15 is ccadShapes' loop helpers and builders (1501 to 1507: pathLength, along, simplify, crossings, hopped, loopArc
+//! and rowSlots, in ccad_shapes.rs).
 //! Module 16 is hopOver's straightPieces and hopArc (1601 and 1602, in hop_over.rs). Module 17 is cableRouteShapes (1701 to
 //! 1710, in cable_route.rs).
 
