@@ -26,6 +26,7 @@ import { formatLength, formatLengthValue } from "@rodeo.build/vwx/units";
 import { cloudOutline } from "./cloud.ts";
 import { addPart, addPieces, drawn, layerScale, preview, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
+import { startSiteWasm } from "../siteWasm.ts";
 
 /** a press dragged further than this (CSS px) is a drag, and clicks closer count as one */
 const CLICK_PX = 4;
@@ -648,6 +649,7 @@ export class ParkingAlongPathTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startSiteWasm();
     const scale = layerScale(this.env);
     if (scale === null) return "Make a design layer active to place parking.";
     const p: AlongPath = { ...this.stalls, left: this.left, right: this.right };
@@ -686,6 +688,7 @@ export class ParkingAreaTool extends PathTool {
   }
 
   protected parts(points: Pt[]): Part[] | string {
+    startSiteWasm();
     const scale = layerScale(this.env);
     if (scale === null) return "Make a design layer active to place parking.";
     const p: Area = { ...this.area, ...this.stalls };

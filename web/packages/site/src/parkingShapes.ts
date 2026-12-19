@@ -9,6 +9,10 @@ import type { Pt } from "@rodeo.build/vwx";
 import { pointInPolygon } from "@rodeo.build/geom/geom";
 import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
 import { prism, type Solid } from "@rodeo.build/geom/solids3d";
+import { NO_WASM } from "@rodeo.build/format";
+import { polylinesOf } from "./curbShapes.ts";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export interface AlongPath {
   readonly width: number;
@@ -41,6 +45,9 @@ export interface ParkingPlan extends MarkerDrawing {
 /** stalls a parking object draws at most, so a tiny stall in a large area can't stall the page */
 export const MAX_PARKING_STALLS = 2000;
 
+/** candidate spaces an area tests (each row's positions both ways, times the rows): more is refused, so a tiny stall in a long area can't stall the page */
+export const MAX_PARKING_CANDIDATES = 2_000_000;
+
 const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
 const add = (a: Pt, b: Pt, k = 1): Pt => ({ x: a.x + b.x * k, y: a.y + b.y * k });
 const cross = (a: Pt, b: Pt): number => a.x * b.y - a.y * b.x;
@@ -60,7 +67,7 @@ export function upright(angle: number): number {
  * Numbered from `startAt`, the left side first, each in the path's order, text `h` high. A message
  * when nothing fits.
  */
-export function parkingAlongPath(path: readonly Pt[], closed: boolean, p: AlongPath, h: number): ParkingPlan | string {
+export function parkingAlongPathTs(path: readonly Pt[], closed: boolean, p: AlongPath, h: number): ParkingPlan | string {
   const pts = path.filter((q, i) => i === 0 || q.x !== path[i - 1].x || q.y !== path[i - 1].y);
   if (closed && pts.length > 1 && pts[0].x === pts.at(-1)!.x && pts[0].y === pts.at(-1)!.y) pts.pop();
   if (pts.length < 2 || !(p.width > 0 && p.length > 0)) return "Draw a path of two corners or more, with Space Width and Space Length over 0.";
@@ -91,6 +98,8 @@ export function parkingAlongPath(path: readonly Pt[], closed: boolean, p: AlongP
       const room = len - from - inset(bend(r + 1));
       const n = Math.floor(room / p.width + 1e-9);
       if (n < 1) continue;
+      // more spaces in one run than the total allows: the total is refused the same way (parking_shapes.rs)
+      if (n > MAX_PARKING_STALLS) return `This path would hold more than ${MAX_PARKING_STALLS} spaces: set a wider Space Width.`;
       const start = from + (room - n * p.width) / 2;
       const foot = (k: number): Pt => add(a, u, start + k * p.width);
       for (let k = 0; k <= n; k++) lines.push([foot(k), add(foot(k), out, p.length)]);
@@ -140,7 +149,7 @@ function crossesOutline(a: Pt, b: Pt, outline: readonly Pt[]): boolean {
  * inside the outline. Numbered from `startAt` left to right and top to bottom, text `h` high. A
  * message when nothing fits.
  */
-export function parkingArea(outline: readonly Pt[], p: Area, h: number): ParkingPlan | string {
+export function parkingAreaTs(outline: readonly Pt[], p: Area, h: number): ParkingPlan | string {
   if (outline.length < 3) return "Draw the parking area's outline with three corners or more.";
   const a = (Math.min(90, Math.max(0, p.spaceAngle)) * Math.PI) / 180;
   if (!(p.width > 0 && p.length > 0 && p.lane >= 0 && a > 0)) return "Set Space Width, Space Length and a Space Angle over 0 in Preferences.";
@@ -157,6 +166,7 @@ export function parkingArea(outline: readonly Pt[], p: Area, h: number): Parking
   const module = 2 * depth + p.lane;
   const rows = Math.floor((maxY - minY - p.lane) / module + 1e-9);
   if (rows < 1) return "The area isn't deep enough for a double row of spaces and lanes either side: draw it deeper, or set a shorter Space Length or Lane Width.";
+  if (((maxX - minX + 2 * lean) / pitch + 3) * rows * 2 > MAX_PARKING_CANDIDATES) return "This area is too large for spaces this narrow: set a wider Space Width.";
   const first = minY + (maxY - minY - (rows * module + p.lane)) / 2 + p.lane + depth;
   const inside = (corners: Pt[]): boolean =>
     corners.every((c) => pointInPolygon(c, local)) && corners.every((c, i) => !crossesOutline(c, corners[(i + 1) % corners.length], local)) && !local.some((v) => pointInPolygon(v, corners));
@@ -414,4 +424,37 @@ export function parkingSpacesSolid(plan: ParkingSpacesPlan, stripeWidth: number)
     return prism([[add(a, n), add(b, n), add(b, n, -1), add(a, n, -1)]], 0, STRIPE_HIGH);
   };
   return [...plan.stripes.flatMap((l) => l.slice(1).flatMap((q, i) => segment(l[i], q))), ...plan.bumpers.flatMap((o) => prism([o], 0, BUMPER_HIGH))];
+}
+
+// parkingAlongPathTs and parkingAreaTs, routed through site.wasm (parking_shapes.rs, module 12, ops 1201 and 1202): one
+// call returns the lines and each stall's place (and, along a path, its angle); the numbers and their angles are made
+// here, as before. Each falls back to its *Ts body when the module isn't in use.
+
+type Lists = [ArrayLike<number>, ArrayLike<number>];
+
+export function parkingAlongPath(path: readonly Pt[], closed: boolean, p: AlongPath, h: number): ParkingPlan | string {
+  const out = wasm.call(1201, [flatPts2(path), closed ? 1 : 0, p.width, p.length, p.left ? 1 : 0, p.right ? 1 : 0]);
+  if (out === NO_WASM) return parkingAlongPathTs(path, closed, p, h);
+  const v = out as [number, string | Lists, ArrayLike<number>];
+  if (v[0] === 1) return v[1] as string;
+  const lines = polylinesOf((v[1] as Lists)[0], (v[1] as Lists)[1]);
+  const flat = v[2];
+  const texts: MarkerText[] = [];
+  const stalls = flat.length / 3;
+  if (p.numbering) for (let i = 0; i < stalls; i++) texts.push({ at: { x: flat[3 * i]!, y: flat[3 * i + 1]! }, text: String(Math.round(p.startAt) + i), height: h, justify: "centre", angle: upright(flat[3 * i + 2]!) });
+  return { outlines: [], lines, circles: [], filled: [], texts, stalls };
+}
+
+export function parkingArea(outline: readonly Pt[], p: Area, h: number): ParkingPlan | string {
+  const out = wasm.call(1202, [flatPts2(outline), p.rowAngle, p.lane, p.width, p.length, p.spaceAngle, p.stripe ? 1 : 0, p.numbering ? 1 : 0]);
+  if (out === NO_WASM) return parkingAreaTs(outline, p, h);
+  const v = out as [number, string | Lists, ArrayLike<number>];
+  if (v[0] === 1) return v[1] as string;
+  const lines = polylinesOf((v[1] as Lists)[0], (v[1] as Lists)[1]);
+  const flat = v[2];
+  const stalls = flat.length / 2;
+  const rot = (p.rowAngle * Math.PI) / 180;
+  const texts: MarkerText[] = [];
+  if (p.numbering) for (let i = 0; i < stalls; i++) texts.push({ at: { x: flat[2 * i]!, y: flat[2 * i + 1]! }, text: String(Math.round(p.startAt) + i), height: h, justify: "centre", angle: upright(rot) });
+  return { outlines: p.perimeter ? [[...outline]] : [], lines, circles: [], filled: [], texts, stalls };
 }
