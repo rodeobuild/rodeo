@@ -7,7 +7,7 @@
 //! The result is `[1, message]` when the hedgerow can't be drawn as set, or `[0, outlines, length, area]` otherwise, the
 //! outlines as a list of polylines `[flat, counts]` (a flat list of x, y pairs and the number of points in each).
 
-use crate::polyline::{add, dist, intersect_lines, sub, P};
+use crate::polyline::{add, dist, intersect_lines, sub, Lines, P};
 use rodeo_format::{js, Value};
 
 /// hedgerowShapes.ts's MAX_POINTS: most points an edge draws
@@ -25,27 +25,6 @@ const MITRE_LIMIT: f64 = 4.0;
 const MSG_LONGER: &str = "Click a longer path for the hedgerow.";
 const MSG_TOO_WIDE: &str = "The hedgerow is too wide for its path's tightest corner; narrow it or widen the corner.";
 const MSG_TOO_MANY: &str = "That makes too many billows or plant line segments; set them longer.";
-
-/// A list of polylines, kept as one flat list of x, y pairs and the number of points in each.
-#[derive(Default)]
-struct Lines {
-    flat: Vec<f64>,
-    counts: Vec<f64>,
-}
-
-impl Lines {
-    fn push(&mut self, pts: &[P]) {
-        for p in pts {
-            self.flat.push(p.x);
-            self.flat.push(p.y);
-        }
-        self.counts.push(pts.len() as f64);
-    }
-
-    fn value(&self) -> Value {
-        Value::Arr(vec![Value::F64s(self.flat.clone()), Value::Nums(self.counts.clone())])
-    }
-}
 
 /// hedgerowShapes.ts's Hedgerow options, read from the flat list.
 struct Opts {

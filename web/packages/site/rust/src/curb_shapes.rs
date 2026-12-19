@@ -6,7 +6,7 @@
 //! The result is `[1, message]` when the curb can't be drawn as set, or `[0, lines, outlines, back, dashed]` otherwise, each
 //! a list of polylines as `[flat, lengths]` (a flat list of x, y pairs and the number of points in each).
 
-use crate::polyline::{add, dist, offset_polyline, P};
+use crate::polyline::{add, dist, offset_polyline, Lines, P};
 use rodeo_format::Value;
 
 /// curbShapes.ts's EPS
@@ -32,27 +32,6 @@ fn js_min(a: f64, b: f64) -> f64 {
         b
     } else {
         a
-    }
-}
-
-/// A list of polylines, kept as one flat list of x, y pairs and the number of points in each.
-#[derive(Default)]
-struct Lines {
-    flat: Vec<f64>,
-    counts: Vec<f64>,
-}
-
-impl Lines {
-    fn push(&mut self, pts: &[P]) {
-        for p in pts {
-            self.flat.push(p.x);
-            self.flat.push(p.y);
-        }
-        self.counts.push(pts.len() as f64);
-    }
-
-    fn value(&self) -> Value {
-        Value::Arr(vec![Value::F64s(self.flat.clone()), Value::Nums(self.counts.clone())])
     }
 }
 

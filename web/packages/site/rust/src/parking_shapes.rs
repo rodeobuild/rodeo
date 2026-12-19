@@ -8,7 +8,7 @@
 //! the TypeScript gives for too many spaces anyway), and an area whose candidate spaces would take more than
 //! MAX_CANDIDATES tests is refused, so a tiny stall in a long area can't stall the page.
 
-use crate::polyline::{add, sub, P};
+use crate::polyline::{add, sub, Lines, P};
 use rodeo_format::{js, Value};
 
 /// parkingShapes.ts's MAX_PARKING_STALLS
@@ -34,27 +34,6 @@ fn cross(a: P, b: P) -> f64 {
 /// parkingShapes.ts's turn: a point turned `angle` radians
 fn turn(p: P, angle: f64) -> P {
     P { x: p.x * js::cos(angle) - p.y * js::sin(angle), y: p.x * js::sin(angle) + p.y * js::cos(angle) }
-}
-
-/// A list of polylines, kept as one flat list of x, y pairs and the number of points in each.
-#[derive(Default)]
-struct Lines {
-    flat: Vec<f64>,
-    counts: Vec<f64>,
-}
-
-impl Lines {
-    fn push(&mut self, pts: &[P]) {
-        for p in pts {
-            self.flat.push(p.x);
-            self.flat.push(p.y);
-        }
-        self.counts.push(pts.len() as f64);
-    }
-
-    fn value(&self) -> Value {
-        Value::Arr(vec![Value::F64s(self.flat.clone()), Value::Nums(self.counts.clone())])
-    }
 }
 
 /// geom's pointInPolygon

@@ -6,7 +6,7 @@
 //! paving, curbs, bands, edges, joints, loci, each a `[flat, counts]` pair (a flat list of x, y pairs and the number of
 //! points in each polyline). The paving and the loci are one polyline each (loci may be empty).
 
-use crate::polyline::{offset_polyline, P};
+use crate::polyline::{offset_polyline, Lines, P};
 use rodeo_format::{js, Value};
 
 /// roadShapes.ts's ARC_STEP_DEG: degrees an arc's points step at most
@@ -41,27 +41,6 @@ fn box_of(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<P> {
 
 fn seg(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<P> {
     vec![P { x: x0, y: y0 }, P { x: x1, y: y1 }]
-}
-
-/// A list of polylines, kept as one flat list of x, y pairs and the number of points in each.
-#[derive(Default)]
-struct Lines {
-    flat: Vec<f64>,
-    counts: Vec<f64>,
-}
-
-impl Lines {
-    fn push(&mut self, pts: &[P]) {
-        for p in pts {
-            self.flat.push(p.x);
-            self.flat.push(p.y);
-        }
-        self.counts.push(pts.len() as f64);
-    }
-
-    fn value(&self) -> Value {
-        Value::Arr(vec![Value::F64s(self.flat.clone()), Value::Nums(self.counts.clone())])
-    }
 }
 
 /// A road plan: the six lists, in roadShapes.ts's RoadPlan order.

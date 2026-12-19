@@ -9,7 +9,7 @@
 //! cx, cy, radius); the outlet lists and the pipe's arrow come back as flat triples or pairs; a message comes back as
 //! `[1, message]` where the TypeScript returns one. The labels (texts) are added in TypeScript.
 
-use crate::polyline::{dist, P};
+use crate::polyline::{dist, Lines, P};
 use rodeo_format::{js, Value};
 
 /// irrigationShapes.ts's MAX_OUTLETS: most outlets placed at once
@@ -27,27 +27,6 @@ fn at(x: f64, y: f64) -> P {
 
 /// Math.PI / 4 etc. are the constants as the engine has them
 const PI: f64 = std::f64::consts::PI;
-
-/// A list of polylines, kept as one flat list of x, y pairs and the number of points in each.
-#[derive(Default)]
-struct Lines {
-    flat: Vec<f64>,
-    counts: Vec<f64>,
-}
-
-impl Lines {
-    fn push(&mut self, pts: &[P]) {
-        for p in pts {
-            self.flat.push(p.x);
-            self.flat.push(p.y);
-        }
-        self.counts.push(pts.len() as f64);
-    }
-
-    fn value(&self) -> Value {
-        Value::Arr(vec![Value::F64s(self.flat.clone()), Value::Nums(self.counts.clone())])
-    }
-}
 
 /// A MarkerDrawing's geometry without its texts: outlines, lines, circles (a flat list of cx, cy, radius), filled.
 #[derive(Default)]

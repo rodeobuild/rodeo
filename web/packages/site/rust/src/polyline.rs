@@ -2,7 +2,7 @@
 //! what it uses. Copied for the site's builders (the fence, the curb, the road), the same operations in the same order,
 //! so the same values to the bit.
 
-use rodeo_format::js;
+use rodeo_format::{js, Value};
 
 const GEOM_EPS: f64 = 1e-9;
 
@@ -122,4 +122,25 @@ pub(crate) fn offset_polyline(pts: &[P], closed: bool, d: f64) -> Option<Vec<P>>
         }
     }
     Some(out)
+}
+
+/// A list of polylines, kept as one flat list of x, y pairs and the number of points in each. Shared by the site's builders.
+#[derive(Default)]
+pub(crate) struct Lines {
+    flat: Vec<f64>,
+    counts: Vec<f64>,
+}
+
+impl Lines {
+    pub(crate) fn push(&mut self, pts: &[P]) {
+        for p in pts {
+            self.flat.push(p.x);
+            self.flat.push(p.y);
+        }
+        self.counts.push(pts.len() as f64);
+    }
+
+    pub(crate) fn value(&self) -> Value {
+        Value::Arr(vec![Value::F64s(self.flat.clone()), Value::Nums(self.counts.clone())])
+    }
 }
