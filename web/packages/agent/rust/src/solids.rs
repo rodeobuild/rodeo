@@ -205,7 +205,7 @@ impl<'a> Rd<'a> {
 }
 
 /// A rectangle w along `angle` by d across, centred on c, counter-clockwise (rectAround).
-fn rect_around(c: P, w: f64, d: f64, angle: f64) -> Vec<P> {
+pub(crate) fn rect_around(c: P, w: f64, d: f64, angle: f64) -> Vec<P> {
     let rad = (angle * std::f64::consts::PI) / 180.0;
     let u = P { x: js::cos(rad), y: js::sin(rad) };
     let v = P { x: -u.y, y: u.x };

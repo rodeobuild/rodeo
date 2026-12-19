@@ -677,6 +677,67 @@ const OPENING_TYPICAL: Record<string, unknown>[] = [
 const openingTime = await timeBuild(OPENING_TYPICAL, 2000);
 console.log(`standalone timing, per element: TypeScript ${openingTime.ts.toFixed(2)} us, module ${openingTime.mod.toFixed(2)} us`);
 
+// ---- steps and stairs (build operation 607) ---------------------------------------------------------------------
+/** a flight of steps, seeded: a point, an angle, sizes and counts, with bad values */
+function stepsElement(): Record<string, unknown> {
+  const e: Record<string, unknown> = { kind: pick(["steps", "stairs", "stair", "Steps"]) };
+  if (rnd() < 0.9) e.at = pick([[0, 0], [1200, -340.5], { x: -800, y: 900 }, [1e6, 0], "here", null, [1, 2, 3], [500, 500]]);
+  if (rnd() < 0.5) e.angle = pick([90, 0, -90, 45, 180, 360, -400, 360.5, undefined, "north"]);
+  if (rnd() < 0.5) e.width = pick([1000, 900, 100, 99, 50000, 50001, undefined, [800, 900], "1000"]);
+  if (rnd() < 0.5) e.count = pick([3, 1, 2, 10, 60, 61, 0, 2.5, undefined]);
+  if (rnd() < 0.5) e.rise = pick([170, 10, 9, 1000, 1001, undefined]);
+  if (rnd() < 0.5) e.going = pick([280, 50, 49, 3000, undefined, 600]);
+  if (rnd() < 0.3) e.base = pick([0, 300, -500, 100000, undefined]);
+  if (rnd() < 0.3) e.landing = pick([0, 900, 20000, 20001, undefined, -1]);
+  if (rnd() < 0.3) e.color = pick(["#bdb5a6", "#abc", "red", undefined]);
+  if (rnd() < 0.2) e.name = pick(WALL_NAMES);
+  if (rnd() < 0.05) e.bogus = 1;
+  return e;
+}
+const STEPS_CASES = 1000;
+let stepsCases = 0;
+let stepsWithParts = 0;
+for (let n = 0; n < STEPS_CASES; n++) {
+  stepsCases++;
+  if (await elementCase(`steps ${n}`, stepsElement())) stepsWithParts++;
+}
+console.log(`steps and stairs ${stepsCases} cases, with parts ${stepsWithParts}`);
+const STEPS_TYPICAL: Record<string, unknown>[] = [{ kind: "stairs", at: [0, 0], angle: 90, width: 1000, count: 5, rise: 170, going: 280, landing: 900, color: "#bdb5a6" }];
+const stepsTime = await timeBuild(STEPS_TYPICAL, 2000);
+console.log(`steps timing, per element: TypeScript ${stepsTime.ts.toFixed(2)} us, module ${stepsTime.mod.toFixed(2)} us`);
+
+// ---- chimneys (build operation 608) -----------------------------------------------------------------------------
+/** a chimney, seeded: a polygon or a rectangle at a point, its height, cap and pots, with bad values */
+function chimneyElement(): Record<string, unknown> {
+  const e: Record<string, unknown> = { kind: "chimney" };
+  if (rnd() < 0.4) e.outline = pick([[[0, 0], [600, 0], [600, 450], [0, 450]], [[0, 0], [1200, 0], [1200, 300], [0, 300]], [[0, 0], [2000, 0], [0, 900]], [[0, 0], [0, 0], [0, 0]], [[0, 0], [1000, 1000], [2000, 0], [3000, 1000]], [[0, 0], [1, 1]], null, [[0, 0], [5000, 0], [5000, 300], [0, 300], [2500, 150]]]);
+  else if (rnd() < 0.9) {
+    e.at = pick([[0, 0], [1200, -340.5], { x: -800, y: 900 }, [1e6, 0], "here", null]);
+    if (rnd() < 0.6) e.size = pick([600, [600, 450], [1500, 300], [99, 450], [10001, 2], [400], undefined, "600x450", [0, 0]]);
+    if (rnd() < 0.4) e.angle = pick([0, 30, -400, 90, undefined]);
+  }
+  if (rnd() < 0.9) e.top = pick([3000, 2400, 200, 199, 100001, undefined, null, "x"]);
+  if (rnd() < 0.5) e.base = pick([0, 300, -500, 100000, undefined]);
+  if (rnd() < 0.3) e.color = pick(["#9a5a42", "#abc", "red", undefined]);
+  if (rnd() < 0.5) e.cap = pick([true, false, "yes", undefined]);
+  if (rnd() < 0.6) e.pots = pick([0, 1, 2, 3, 4, 5, -1, 1.5, undefined, null]);
+  if (rnd() < 0.2) e.potColor = pick(["#b0643c", "zz", undefined]);
+  if (rnd() < 0.2) e.name = pick(WALL_NAMES);
+  if (rnd() < 0.05) e.bogus = 1;
+  return e;
+}
+const CHIMNEY_CASES = 1000;
+let chimneyCases = 0;
+let chimneyWithParts = 0;
+for (let n = 0; n < CHIMNEY_CASES; n++) {
+  chimneyCases++;
+  if (await elementCase(`chimney ${n}`, chimneyElement())) chimneyWithParts++;
+}
+console.log(`chimneys ${chimneyCases} cases, with parts ${chimneyWithParts}`);
+const CHIMNEY_TYPICAL: Record<string, unknown>[] = [{ kind: "chimney", at: [0, 0], size: [600, 450], base: 2400, top: 3600, pots: 2, cap: true, name: "Stack" }];
+const chimneyTime = await timeBuild(CHIMNEY_TYPICAL, 2000);
+console.log(`chimney timing, per element: TypeScript ${chimneyTime.ts.toFixed(2)} us, module ${chimneyTime.mod.toFixed(2)} us`);
+
 for (const [m, n] of messages) console.log(`  ${n} x ${m}`);
 console.log(`cases ${cases}, non-empty ${nonEmpty}, errors ${errors}, failures ${failures}`);
 if (failures) {

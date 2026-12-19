@@ -2101,7 +2101,17 @@ function buildSlabTs(r: Reader, out: Out, floor: boolean): void {
   out.add("Floors", out.own(floor ? "Floor" : "Slab"), color, prismOf(outline, top - thickness, top));
 }
 
+/** a chimney: build operation 608, in Rust, marking the fields it read. */
 function buildChimney(r: Reader, out: Out): void {
+  const res = wasm.call(608, [r.where, r.spec, out.name ?? null, "Chimney"]);
+  if (res === NO_WASM) return buildChimneyTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildChimney's TypeScript body. */
+function buildChimneyTs(r: Reader, out: Out): void {
   let outline: Pt[];
   if (r.has("outline")) outline = polygonOf(r, "outline");
   else {
@@ -2150,7 +2160,17 @@ function buildChimney(r: Reader, out: Out): void {
   }
 }
 
+/** steps and stairs: build operation 607, in Rust, marking the fields it read. */
 function buildSteps(r: Reader, out: Out): void {
+  const res = wasm.call(607, [r.where, r.spec, out.name ?? null, "Steps"]);
+  if (res === NO_WASM) return buildStepsTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildSteps' TypeScript body. */
+function buildStepsTs(r: Reader, out: Out): void {
   const at = r.pt("at");
   const angle = r.num("angle", 90, -360, 360, "°");
   const width = r.num("width", 1000, 100, 50_000, " mm");

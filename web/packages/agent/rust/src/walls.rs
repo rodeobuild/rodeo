@@ -276,7 +276,7 @@ fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
 }
 
 /// meet: where two lines (point p, direction d; point q, direction e) cross, or None if they are parallel.
-fn meet(p: P, d: P, q: P, e: P) -> Option<P> {
+pub(crate) fn meet(p: P, d: P, q: P, e: P) -> Option<P> {
     let den = pcross(d, e);
     if den.abs() < 1e-9 {
         return None;
@@ -334,7 +334,7 @@ fn fv3(f: &Frame, s: f64, n: f64, z: f64) -> V3 {
 }
 
 /// A box in a frame, as an upright prism.
-fn fbox(f: &Frame, s0: f64, s1: f64, n0: f64, n1: f64, z0: f64, z1: f64) -> Option<Shape> {
+pub(crate) fn fbox(f: &Frame, s0: f64, s1: f64, n0: f64, n1: f64, z0: f64, z1: f64) -> Option<Shape> {
     prism_of(&[fpt(f, s0, n0), fpt(f, s1, n0), fpt(f, s1, n1), fpt(f, s0, n1)], f.z + z0.min(z1), f.z + z0.max(z1))
 }
 
