@@ -4,8 +4,10 @@
 // chain starts there and runs right).
 
 import type { Pt } from "@rodeo.build/vwx";
-import { empty, wheelFront, wheelProblem, wheelSide, type Wheel } from "./gearShapes.ts";
-import type { HoleDrawing } from "./machineShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { empty, wheelArgs, wheelFrontTs, wheelProblem, wheelSideTs, type Wheel } from "./gearShapes.ts";
+import { drawingOf, type HoleDrawing } from "./machineShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export interface ChainSize {
   readonly id: string;
@@ -202,15 +204,15 @@ export function sprocketProblem(s: Sprocket): string | null {
 }
 
 /** A sprocket seen down its axis: its teeth, and the hub, bore, recess and holes as a gear's; centre lines and the pitch circle with `beyond`. */
-export function sprocketFront(s: Sprocket, beyond: number | null): HoleDrawing {
+export function sprocketFrontTs(s: Sprocket, beyond: number | null): HoleDrawing {
   const f = toothForm(s.chain, s.teeth);
-  return wheelFront(s, sprocketOutline(s.chain, s.teeth), sprocketPitchDiameter(s.chain, s.teeth), f.tip, beyond, false);
+  return wheelFrontTs(s, sprocketOutline(s.chain, s.teeth), sprocketPitchDiameter(s.chain, s.teeth), f.tip, beyond, false);
 }
 
-/** A sprocket cut through its axis: the body to its root circle as a gear's, and each row of teeth on it out to the tips. */
-export function sprocketSide(s: Sprocket, beyond: number | null): HoleDrawing {
+/** A sprocket cut through its axis' TypeScript body (the one that runs without machine.wasm): the body to its root circle as a gear's, and each row of teeth on it out to the tips. */
+export function sprocketSideTs(s: Sprocket, beyond: number | null): HoleDrawing {
   const f = toothForm(s.chain, s.teeth);
-  const d = wheelSide(s, f.root, sprocketPitchDiameter(s.chain, s.teeth), beyond);
+  const d = wheelSideTs(s, f.root, sprocketPitchDiameter(s.chain, s.teeth), beyond);
   const first = -s.faceWidth / 2 + s.toothWidth / 2;
   for (let i = 0; i < s.rows; i++) {
     const x = first + i * s.spacing;
@@ -279,7 +281,7 @@ export function circularPins(chain: ChainSize, teeth: number, links: number, sta
 }
 
 /** A straight roller chain `links` links long, from the origin to the right. */
-export function linearChain(chain: ChainSize, links: number, startPin: boolean): HoleDrawing {
+export function linearChainTs(chain: ChainSize, links: number, startPin: boolean): HoleDrawing {
   return chainThrough(chain, linearPins(chain, links), startPin);
 }
 
@@ -288,7 +290,7 @@ export function linearChain(chain: ChainSize, links: number, startPin: boolean):
  * most a whole turn) from `startAngle` (radians), anticlockwise or clockwise, pins on the pitch
  * circle.
  */
-export function circularChain(chain: ChainSize, teeth: number, links: number, startAngle: number, clockwise: boolean, startPin: boolean): HoleDrawing {
+export function circularChainTs(chain: ChainSize, teeth: number, links: number, startAngle: number, clockwise: boolean, startPin: boolean): HoleDrawing {
   return chainThrough(chain, circularPins(chain, teeth, links, startAngle, clockwise), startPin);
 }
 
@@ -300,7 +302,7 @@ export const plateThickness = (chain: ChainSize): number => (chain.transverse - 
  * right: its cranked plate, the bushing's end, and the pin with its cotter across it; with `beyond`,
  * the line through its joints and across each.
  */
-export function offsetLinkSide(chain: ChainSize, beyond: number | null): HoleDrawing {
+export function offsetLinkSideTs(chain: ChainSize, beyond: number | null): HoleDrawing {
   const d = empty();
   const p = chain.pitch;
   const pin = chain.roller * PIN_SHARE;
@@ -325,7 +327,7 @@ export function offsetLinkSide(chain: ChainSize, beyond: number | null): HoleDra
  * through the wide end, its head below and its cotter above; with `beyond`, the line along the link
  * and through each joint.
  */
-export function offsetLinkTop(chain: ChainSize, beyond: number | null): HoleDrawing {
+export function offsetLinkTopTs(chain: ChainSize, beyond: number | null): HoleDrawing {
   const d = empty();
   const p = chain.pitch;
   const t = plateThickness(chain);
@@ -372,4 +374,48 @@ export function offsetLinkTop(chain: ChainSize, beyond: number | null): HoleDraw
     d.lines.push([{ x: -e - beyond, y: 0 }, { x: p + e + beyond, y: 0 }], [{ x: 0, y: -head - beyond }, { x: 0, y: tail + beyond }], [{ x: p, y: -head - beyond }, { x: p, y: tail + beyond }]);
   }
   return d;
+}
+
+// The routed exports: each builds its whole drawing in machine.wasm (module 4: one call) and falls back on its TypeScript
+// body (the *Ts functions above) when the module is not in or hands its input over. A chain size crosses as its five sizes.
+
+/** A chain size as machine.wasm reads it: [pitch, roller, width, plate, transverse]. */
+function chainArgs(c: ChainSize): number[] {
+  return [c.pitch, c.roller, c.width, c.plate, c.transverse];
+}
+
+/** A sprocket seen down its axis: see sprocketFrontTs. */
+export function sprocketFront(s: Sprocket, beyond: number | null): HoleDrawing {
+  const out = wasm.call(401, [chainArgs(s.chain), s.teeth, s.rows, s.toothWidth, s.spacing, wheelArgs(s), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : sprocketFrontTs(s, beyond);
+}
+
+/** A sprocket cut through its axis: see sprocketSideTs. */
+export function sprocketSide(s: Sprocket, beyond: number | null): HoleDrawing {
+  const out = wasm.call(402, [chainArgs(s.chain), s.teeth, s.rows, s.toothWidth, s.spacing, wheelArgs(s), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : sprocketSideTs(s, beyond);
+}
+
+/** A straight roller chain `links` links long, from the origin to the right: see linearChainTs. */
+export function linearChain(chain: ChainSize, links: number, startPin: boolean): HoleDrawing {
+  const out = wasm.call(403, [chainArgs(chain), links, startPin ? 1 : 0]);
+  return out !== NO_WASM ? drawingOf(out)! : linearChainTs(chain, links, startPin);
+}
+
+/** A roller chain wrapped round a sprocket: see circularChainTs. */
+export function circularChain(chain: ChainSize, teeth: number, links: number, startAngle: number, clockwise: boolean, startPin: boolean): HoleDrawing {
+  const out = wasm.call(404, [chainArgs(chain), teeth, links, startAngle, clockwise ? 1 : 0, startPin ? 1 : 0]);
+  return out !== NO_WASM ? drawingOf(out)! : circularChainTs(chain, teeth, links, startAngle, clockwise, startPin);
+}
+
+/** An offset link from the side: see offsetLinkSideTs. */
+export function offsetLinkSide(chain: ChainSize, beyond: number | null): HoleDrawing {
+  const out = wasm.call(405, [chainArgs(chain), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : offsetLinkSideTs(chain, beyond);
+}
+
+/** An offset link from above: see offsetLinkTopTs. */
+export function offsetLinkTop(chain: ChainSize, beyond: number | null): HoleDrawing {
+  const out = wasm.call(406, [chainArgs(chain), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : offsetLinkTopTs(chain, beyond);
 }
