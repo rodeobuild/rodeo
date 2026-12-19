@@ -6,7 +6,7 @@
 import { NO_WASM } from "@rodeo.build/format";
 import { crossingOfPlane, type Tri } from "./powerPackShapes.ts";
 import { wasm } from "./wasm.ts";
-import { solidEdges, solidFace, stitched, tangentFaces, type FacePick, type SolidEdge, type SolidFace } from "./solidOps.ts";
+import { faceArgs, faceOf, solidEdgesTs, solidFaceTs, stitchedTs, tangentFacesTs, type FaceWire, type FacePick, type SolidEdge, type SolidFace } from "./solidOps.ts";
 
 export type Point = readonly [number, number, number];
 
@@ -47,12 +47,26 @@ const keyMaker = (tol: number) => (p: readonly number[]): string => `${Math.roun
 
 const CREASE_COS = Math.cos(MOST_TURN);
 
+/** Edges as the module reads them: 19 numbers each (a, b, n1, n2, d1, d2, then convex as 1 or 0). */
+const edgesArg = (edges: readonly SolidEdge[]): Float64Array =>
+  Float64Array.from(edges.flatMap((e) => [...e.a, ...e.b, ...e.n1, ...e.n2, ...e.d1, ...e.d2, e.convex ? 1 : 0]));
+
+/** Points as the module reads them: three numbers each. */
+const pointsArg = (points: readonly (readonly number[])[]): Float64Array => Float64Array.from(points.flatMap((p) => [...p]));
+
 /**
  * Every edge to extract from. A closed solid's are its creases; an open surface also has its rim, each side
  * of which has just one face, so solidEdges, which needs two to a side, can't find them.
  */
 export function pieces(tris: ArrayLike<number>): SolidEdge[] {
-  const { points, triangles } = stitched(tris);
+  const out = wasm.call(802, [Float64Array.from(tris)]);
+  if (out === NO_WASM) return piecesTs(tris);
+  return out as SolidEdge[];
+}
+
+
+export function piecesTs(tris: ArrayLike<number>): SolidEdge[] {
+  const { points, triangles } = stitchedTs(tris);
   const sides = new Map<string, { p: number; q: number; n: Point[]; third: number[] }>();
   for (const t of triangles) {
     const n = unit(cross(sub(points[t[1]], points[t[0]]), sub(points[t[2]], points[t[0]])));
@@ -66,7 +80,7 @@ export function pieces(tris: ArrayLike<number>): SolidEdge[] {
     }
   }
   const all = [...sides.values()];
-  if (!all.some((v) => v.n.length === 1)) return solidEdges(tris);
+  if (!all.some((v) => v.n.length === 1)) return solidEdgesTs(tris);
   const kept = all.filter((v) => v.n.length === 1 || (v.n.length === 2 && dot(v.n[0], v.n[1]) <= CREASE_COS));
   // pieces running straight on between the same faces are one edge
   const at = new Map<number, number[]>();
@@ -116,6 +130,13 @@ const toSegment = (p: readonly number[], a: readonly number[], b: readonly numbe
 
 /** The piece nearest a point, of any face. */
 export function nearestPiece(edges: readonly SolidEdge[], point: readonly number[]): number | null {
+  const out = wasm.call(803, [edgesArg(edges), Float64Array.from(point)]);
+  if (out === NO_WASM) return nearestPieceTs(edges, point);
+  return out as number | null;
+}
+
+
+export function nearestPieceTs(edges: readonly SolidEdge[], point: readonly number[]): number | null {
   let best: number | null = null;
   let bestD = Infinity;
   edges.forEach((e, i) => {
@@ -137,6 +158,13 @@ export interface WholeEdge {
 
 /** The pieces joined into whole edges, each piece in exactly one. */
 export function wholeEdges(edges: readonly SolidEdge[], size: number): WholeEdge[] {
+  const out = wasm.call(804, [edgesArg(edges), size]);
+  if (out === NO_WASM) return wholeEdgesTs(edges, size);
+  return out as WholeEdge[];
+}
+
+
+export function wholeEdgesTs(edges: readonly SolidEdge[], size: number): WholeEdge[] {
   const key = keyMaker(Math.max(size * 1e-6, 1e-4));
   const at = new Map<string, number[]>();
   edges.forEach((e, i) => {
@@ -195,6 +223,13 @@ export function wholeEdges(edges: readonly SolidEdge[], size: number): WholeEdge
 
 /** The centre of the circle these points lie on, when they do; null for anything else, or too few to tell. */
 export function circleCentre(points: readonly Point[]): Point | null {
+  const out = wasm.call(805, [pointsArg(points)]);
+  if (out === NO_WASM) return circleCentreTs(points);
+  return out as Point | null;
+}
+
+
+export function circleCentreTs(points: readonly Point[]): Point | null {
   if (points.length < 4) return null;
   const n = points.length;
   const [p, q, r] = [points[0], points[Math.floor(n / 3)], points[Math.floor((2 * n) / 3)]];
@@ -211,6 +246,13 @@ export function circleCentre(points: readonly Point[]): Point | null {
 
 /** Where 3D loci go on an edge: its start, end and middle, and a circular edge's centre. */
 export function edgeLoci(edge: WholeEdge): Point[] {
+  const out = wasm.call(806, [pointsArg(edge.points), edge.closed ? 1 : 0]);
+  if (out === NO_WASM) return edgeLociTs(edge);
+  return out as Point[];
+}
+
+
+export function edgeLociTs(edge: WholeEdge): Point[] {
   const list = edge.closed ? [...edge.points, edge.points[0]] : [...edge.points];
   const stretch: number[] = [];
   let all = 0;
@@ -227,12 +269,19 @@ export function edgeLoci(edge: WholeEdge): Point[] {
     }
     left -= stretch[i];
   }
-  const centre = circleCentre(edge.points);
+  const centre = circleCentreTs(edge.points);
   return [list[0], ...(edge.closed ? [] : [list[list.length - 1]]), middle, ...(centre ? [centre] : [])];
 }
 
 /** The points of several lists, each place once. */
 export function onePerPlace(lists: readonly (readonly Point[])[], size: number): Point[] {
+  const out = wasm.call(807, [pointsArg(lists.flat()), size]);
+  if (out === NO_WASM) return onePerPlaceTs(lists, size);
+  return out as Point[];
+}
+
+
+export function onePerPlaceTs(lists: readonly (readonly Point[])[], size: number): Point[] {
   const key = keyMaker(Math.max(size * 1e-6, 1e-4));
   const seen = new Set<string>();
   const out: Point[] = [];
@@ -325,6 +374,13 @@ export function joinedTs(segments: readonly (readonly [readonly number[], readon
 
 /** A face's triangles, flat. */
 export function trianglesOf(face: SolidFace): number[] {
+  const out = wasm.call(808, [...faceArgs(face)]);
+  if (out === NO_WASM) return trianglesOfTs(face);
+  return out as number[];
+}
+
+
+export function trianglesOfTs(face: SolidFace): number[] {
   const out: number[] = [];
   for (const i of face.triangles) for (const v of face.mesh.triangles[i]) out.push(...face.mesh.points[v]);
   return out;
@@ -332,15 +388,29 @@ export function trianglesOf(face: SolidFace): number[] {
 
 /** A face's loops, outer first. */
 export function ringsOf(face: SolidFace): Curve[] {
+  const out = wasm.call(809, [...faceArgs(face)]);
+  if (out === NO_WASM) return ringsOfTs(face);
+  return out as Curve[];
+}
+
+
+export function ringsOfTs(face: SolidFace): Curve[] {
   return face.rings.map((ring) => ({ points: ring.map((v) => toPoint(face.mesh.points[v])), closed: true }));
 }
 
 /** The faces at a pick: the one clicked, or with Select Tangent Entities those running smoothly on from it. */
 export function facesAt(tris: ArrayLike<number>, pick: FacePick, tangent: boolean): SolidFace[] {
+  const out = wasm.call(810, [Float64Array.from(tris), Float64Array.from([...pick.point, ...pick.normal]), tangent ? 1 : 0]);
+  if (out === NO_WASM) return facesAtTs(tris, pick, tangent);
+  return (out as FaceWire[]).map((w) => faceOf(w));
+}
+
+
+export function facesAtTs(tris: ArrayLike<number>, pick: FacePick, tangent: boolean): SolidFace[] {
   const out: SolidFace[] = [];
   const seen = new Set<number>();
-  for (const p of tangent ? tangentFaces(tris, pick) : [pick]) {
-    const face = solidFace(tris, p);
+  for (const p of tangent ? tangentFacesTs(tris, pick) : [pick]) {
+    const face = solidFaceTs(tris, p);
     if (typeof face === "string" || [...face.triangles].some((i) => seen.has(i))) continue;
     for (const i of face.triangles) seen.add(i);
     out.push(face);
@@ -350,6 +420,13 @@ export function facesAt(tris: ArrayLike<number>, pick: FacePick, tangent: boolea
 
 /** Every face of the object. */
 export function allFaces(tris: ArrayLike<number>): SolidFace[] {
+  const out = wasm.call(811, [Float64Array.from(tris)]);
+  if (out === NO_WASM) return allFacesTs(tris);
+  return (out as FaceWire[]).map((w) => faceOf(w));
+}
+
+
+export function allFacesTs(tris: ArrayLike<number>): SolidFace[] {
   const out: SolidFace[] = [];
   const seen = new Set<number>();
   for (let t = 0; t + 8 < tris.length; t += 9) {
@@ -358,7 +435,7 @@ export function allFaces(tris: ArrayLike<number>): SolidFace[] {
     if (!length(normal)) continue;
     const point = scale(add(add(corners[0], corners[1]), corners[2]), 1 / 3);
     // a triangle's number here needn't be the welded mesh's, so a face is told by what it's already taken
-    const face = solidFace(tris, { point, normal });
+    const face = solidFaceTs(tris, { point, normal });
     if (typeof face === "string" || [...face.triangles].some((i) => seen.has(i))) continue;
     for (const i of face.triangles) seen.add(i);
     out.push(face);
@@ -422,7 +499,15 @@ function faceRuns(face: SolidFace, pick: FacePick): Point {
 
 /** An iso-parametric curve through a click: the face sliced along the way it runs (U), or across it (V). */
 export function isoCurve(tris: ArrayLike<number>, pick: FacePick, way: "u" | "v"): Curve | string {
-  const face = solidFace(tris, pick);
+  const out = wasm.call(812, [Float64Array.from(tris), Float64Array.from([...pick.point, ...pick.normal]), way === "v" ? 1 : 0]);
+  if (out === NO_WASM) return isoCurveTs(tris, pick, way);
+  // [0, curve] or [1, message]
+  return (out as [number, Curve | string])[1];
+}
+
+
+export function isoCurveTs(tris: ArrayLike<number>, pick: FacePick, way: "u" | "v"): Curve | string {
+  const face = solidFaceTs(tris, pick);
   if (typeof face === "string") return face;
   const runs = faceRuns(face, pick);
   const size = sizeOf(tris);
@@ -435,7 +520,7 @@ export function isoCurve(tris: ArrayLike<number>, pick: FacePick, way: "u" | "v"
     const hit = crossingOfPlane([face.mesh.points[t[0]], face.mesh.points[t[1]], face.mesh.points[t[2]]] as unknown as Tri, across, pick.point as Point, tol);
     if (hit && length(sub(hit[0], hit[1])) > tol) segments.push(hit);
   }
-  const curves = joined(segments, size);
+  const curves = joinedTs(segments, size);
   let best: Curve | null = null;
   let nearest = Infinity;
   for (const c of curves) {

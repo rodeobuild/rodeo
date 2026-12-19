@@ -4,9 +4,9 @@
 // Kept apart from the page so a check can run it.
 
 import { NO_WASM } from "@rodeo.build/format";
-import { outward } from "@rodeo.build/vwx/csg";
 import { capTriangles, capTrianglesTs, type LoftCurve, type Point3 } from "./loftShapes.ts";
 import { stitched, stitchedTs, type Indexed } from "./solidOps.ts";
+import { outward } from "./outward.ts";
 import { wasm } from "./wasm.ts";
 
 export type Point2 = readonly [number, number];
@@ -22,6 +22,16 @@ const unit = (a: Point3): Point3 => {
   return n > 0 ? scale(a, 1 / n) : [0, 0, 0];
 };
 const mix = (a: Point3, b: Point3, t: number): Point3 => add(scale(a, 1 - t), scale(b, t));
+
+/** A curve as the module reads it: its points flat, then whether it closes. */
+const curveArg = (c: LoftCurve): unknown[] => [Float64Array.from(c.points.flatMap((p) => [...p])), c.closed ? 1 : 0];
+
+/** Curves as the module reads them: all their points flat, the count of each, and each closed flag. */
+const curvesArg = (curves: readonly LoftCurve[]): unknown[] => [
+  Float64Array.from(curves.flatMap((c) => c.points.flatMap((p) => [...p]))),
+  Float64Array.from(curves.map((c) => c.points.length)),
+  Float64Array.from(curves.map((c) => (c.closed ? 1 : 0))),
+];
 
 /** The size of the points' box, the longest way. */
 function sizeOf(points: readonly Point3[]): number {
@@ -159,6 +169,13 @@ export interface DrapeOptions {
  * facing up. A height field seen from above: it doesn't fold under anything, as cloth would.
  */
 export function drapeFaces(triangles: ArrayLike<number>, o: DrapeOptions): number[][] {
+  const out = wasm.call(603, [Float64Array.from(triangles), o.u, o.v, o.planeZ]);
+  if (out === NO_WASM) return drapeFacesTs(triangles, o);
+  return out as number[][];
+}
+
+/** drapeFaces in TypeScript alone (the body that geom.wasm's op 603 ports). */
+export function drapeFacesTs(triangles: ArrayLike<number>, o: DrapeOptions): number[][] {
   const lo = [Infinity, Infinity];
   const hi = [-Infinity, -Infinity];
   for (let i = 0; i + 2 < triangles.length; i += 3) {
@@ -216,6 +233,14 @@ export interface RailedRevolve {
  * rail, one ring to each of the rail's points, or a sentence saying what's wrong with the three curves.
  */
 export function railedRevolve(axis: LoftCurve, profile: LoftCurve, rail: LoftCurve): RailedRevolve | string {
+  const out = wasm.call(604, [...curveArg(axis), ...curveArg(profile), ...curveArg(rail)]);
+  if (out === NO_WASM) return railedRevolveTs(axis, profile, rail);
+  // [0, { rings, closedRing }] or [1, sentence]
+  return (out as [number, RailedRevolve | string])[1];
+}
+
+/** railedRevolve in TypeScript alone (the body that geom.wasm's op 604 ports). */
+export function railedRevolveTs(axis: LoftCurve, profile: LoftCurve, rail: LoftCurve): RailedRevolve | string {
   const size = sizeOf([...axis.points, ...profile.points, ...rail.points]);
   const tol = Math.max(size * 1e-3, 1e-6);
   const a = axis.points[0];
@@ -256,6 +281,14 @@ export function railedRevolve(axis: LoftCurve, profile: LoftCurve, rail: LoftCur
 
 /** Points of the curves as sides of one loop, end to end, or a sentence saying what's wrong. */
 export function joinedSides(curves: readonly LoftCurve[]): Point3[][] | string {
+  const out = wasm.call(605, curvesArg(curves));
+  if (out === NO_WASM) return joinedSidesTs(curves);
+  // [0, the sides] or [1, sentence]
+  return (out as [number, Point3[][] | string])[1];
+}
+
+/** joinedSides in TypeScript alone (the body that geom.wasm's op 605 ports). */
+export function joinedSidesTs(curves: readonly LoftCurve[]): Point3[][] | string {
   const size = sizeOf(curves.flatMap((c) => c.points));
   const tol = Math.max(size * 1e-3, 1e-6);
   const near = (p: Point3, q: Point3): boolean => length(sub(p, q)) <= tol;
@@ -368,13 +401,21 @@ function filmFaces(ring: readonly Point3[]): number[][] {
  * four sides when they don't, and otherwise stretched across them. Or a sentence saying what's wrong.
  */
 export function surfaceFromCurves(curves: readonly LoftCurve[]): number[][] | string {
+  const out = wasm.call(606, curvesArg(curves));
+  if (out === NO_WASM) return surfaceFromCurvesTs(curves);
+  // [0, the faces] or [1, sentence]
+  return (out as [number, number[][] | string])[1];
+}
+
+/** surfaceFromCurves in TypeScript alone (the body that geom.wasm's op 606 ports). */
+export function surfaceFromCurvesTs(curves: readonly LoftCurve[]): number[][] | string {
   if (!curves.length) return "Select the curves to make the surface from.";
-  const sides = joinedSides(curves);
+  const sides = joinedSidesTs(curves);
   if (typeof sides === "string") return sides;
   const ring: Point3[] = sides.length === 1 ? sides[0] : sides.flatMap((s) => s.slice(0, -1));
   if (ring.length < 3) return "The curves don't enclose a region: they need three corners or more.";
   if (isFlatRing(ring)) {
-    const flat = capTriangles(ring).map(([a, b, c]) => [...ring[a], ...ring[b], ...ring[c]]);
+    const flat = capTrianglesTs(ring).map(([a, b, c]) => [...ring[a], ...ring[b], ...ring[c]]);
     return flat.length ? flat : "The curves don't enclose a region: it has no area.";
   }
   return sides.length === 4 ? patchFaces(sides) : filmFaces(ring);
@@ -575,8 +616,31 @@ function withoutStraights(loop: readonly Point2[]): Point2[] {
 /**
  * The surface flattened: one piece for a developable mesh, or one to each smooth surface of a solid (a
  * cylinder gives a rectangle and two circles). Or a sentence, when one is curved two ways, as a sphere is.
+ * Routed to the module (op 607).
  */
 export function unfolded(triangles: ArrayLike<number>): FlatPiece[] | string {
+  const out = wasm.call(607, [Float64Array.from(triangles)]);
+  if (out === NO_WASM) return unfoldedTs(triangles);
+  // [0, the pieces] or [1, sentence]; each piece is [outline flat, holes flat each, width, height]
+  const [tag, body] = out as [number, string | [number[], number[][], number, number][]];
+  if (tag === 1) return body as string;
+  return (body as [number[], number[][], number, number][]).map(([outline, holes, width, height]) => ({
+    outline: pairsOf(outline),
+    holes: holes.map(pairsOf),
+    width,
+    height,
+  }));
+}
+
+/** a flat list of x, y pairs as the points they make */
+function pairsOf(flat: readonly number[]): Point2[] {
+  const out: Point2[] = [];
+  for (let i = 0; i + 1 < flat.length; i += 2) out.push([flat[i]!, flat[i + 1]!]);
+  return out;
+}
+
+/** unfolded in TypeScript alone (the body that geom.wasm's op 607 ports). */
+export function unfoldedTs(triangles: ArrayLike<number>): FlatPiece[] | string {
   const mesh = stitched(triangles);
   if (!mesh.triangles.length) return "This object shows no faces to unfold.";
   const sides = sidesOfMesh(mesh);
@@ -696,6 +760,20 @@ function splitByPlane(t: Tri, n: Point3, at: Point3, tol: number): Tri[] {
  * face follows which about each line where more than two meet. One list of triangles, facing out, to each.
  */
 export function stitchAndTrim(surfaces: readonly ArrayLike<number>[]): number[][] | string {
+  const flat: number[] = [];
+  const counts: number[] = [];
+  for (const surface of surfaces) {
+    for (let i = 0; i < surface.length; i++) flat.push(surface[i]);
+    counts.push(surface.length);
+  }
+  const out = wasm.call(608, [Float64Array.from(flat), Float64Array.from(counts)]);
+  if (out === NO_WASM) return stitchAndTrimTs(surfaces);
+  // [0, the shells] or [1, sentence]
+  return (out as [number, number[][] | string])[1];
+}
+
+/** stitchAndTrim in TypeScript alone (the body that geom.wasm's op 608 ports). */
+export function stitchAndTrimTs(surfaces: readonly ArrayLike<number>[]): number[][] | string {
   const lists = surfaces.map(trianglesOf);
   const size = sizeOf(lists.flat().flat());
   const tol = Math.max(size * 1e-7, 1e-7);
@@ -825,8 +903,25 @@ function continuing(trail: readonly Point3[], distance: number, kind: ExtendKind
   return Array.from({ length: steps }, (_, i) => add(centre, turned(from, n, (distance * (i + 1)) / steps / radius)));
 }
 
-/** The curve carried on past one end by `distance`, or a sentence saying why it can't be. */
+/** The curve carried on past one end by `distance`, or a sentence saying why it can't be. Routed to the module (op 609). */
 export function extendedCurve(c: LoftCurve, atStart: boolean, distance: number, kind: ExtendKind): Point3[] | string {
+  const out = wasm.call(609, [Float64Array.from(c.points.flatMap((p) => [...p])), c.closed ? 1 : 0, atStart ? 1 : 0, distance, kind === "smooth" ? 1 : 0]);
+  if (out === NO_WASM) return extendedCurveTs(c, atStart, distance, kind);
+  // [0, the points flat] or [1, sentence]
+  const [tag, body] = out as [number, number[] | string];
+  if (tag === 1) return body as string;
+  return triplesOf(body as number[]);
+}
+
+/** a flat list of x, y, z triples as the points they make */
+function triplesOf(flat: readonly number[]): Point3[] {
+  const out: Point3[] = [];
+  for (let i = 0; i + 2 < flat.length; i += 3) out.push([flat[i]!, flat[i + 1]!, flat[i + 2]!]);
+  return out;
+}
+
+/** extendedCurve in TypeScript alone (the body that geom.wasm's op 609 ports). */
+export function extendedCurveTs(c: LoftCurve, atStart: boolean, distance: number, kind: ExtendKind): Point3[] | string {
   if (c.closed) return "A closed curve can't be extended.";
   const points = atStart ? [...c.points].reverse() : [...c.points];
   const out: Point3[] = [];
@@ -890,8 +985,25 @@ export function openSurface(triangles: ArrayLike<number>): OpenSurface {
   return { mesh, edges: rimEdges(mesh) };
 }
 
-/** The rings carrying the surface on past one of its edges by `distance`. */
+/** The rings carrying the surface on past one of its edges by `distance`. Routed to the module (op 610). */
 export function surfaceExtension(surface: OpenSurface, edge: RimEdge, distance: number, kind: ExtendKind): SurfaceExtension {
+  const { mesh } = surface;
+  const out = wasm.call(610, [
+    Float64Array.from(mesh.points.flat()),
+    Float64Array.from(mesh.triangles.flat()),
+    Float64Array.from(edge.points),
+    edge.closed ? 1 : 0,
+    distance,
+    kind === "smooth" ? 1 : 0,
+  ]);
+  if (out === NO_WASM) return surfaceExtensionTs(surface, edge, distance, kind);
+  // [0, the edge's lines flat, the rings flat each]
+  const [, lines, rings] = out as [number, number[], number[][]];
+  return { edge: lines!, rings: rings!.map(triplesOf), closed: edge.closed };
+}
+
+/** surfaceExtension in TypeScript alone (the body that geom.wasm's op 610 ports). */
+export function surfaceExtensionTs(surface: OpenSurface, edge: RimEdge, distance: number, kind: ExtendKind): SurfaceExtension {
   const { mesh } = surface;
   const neighbours = new Map<number, Set<number>>();
   const thirdOf = new Map<string, number>();
@@ -970,8 +1082,17 @@ export interface RebuiltCurve {
   readonly deviation: number;
 }
 
-/** The curve with `count` points, evenly along it. */
+/** The curve with `count` points, evenly along it. Routed to the module (op 611). */
 export function rebuiltCurve(c: LoftCurve, count: number): RebuiltCurve {
+  const out = wasm.call(611, [Float64Array.from(c.points.flatMap((p) => [...p])), c.closed ? 1 : 0, count]);
+  if (out === NO_WASM) return rebuiltCurveTs(c, count);
+  // [the points flat, the deviation]
+  const [flat, deviation] = out as [number[], number];
+  return { points: triplesOf(flat), deviation };
+}
+
+/** rebuiltCurve in TypeScript alone (the body that geom.wasm's op 611 ports). */
+export function rebuiltCurveTs(c: LoftCurve, count: number): RebuiltCurve {
   const points = evenPoints(c.points, c.closed, count);
   const n = c.closed ? count : count - 1;
   let deviation = 0;
@@ -1026,9 +1147,19 @@ export interface RebuiltSurface {
 
 /**
  * The surface as a grid of `u` by `v` points on it: four-sided, from its edges, or a tube, from its two
- * open ends. Or a sentence, for one of another shape.
+ * open ends. Or a sentence, for one of another shape. Routed to the module (op 612).
  */
 export function rebuiltSurface(triangles: ArrayLike<number>, u: number, v: number): RebuiltSurface | string {
+  const out = wasm.call(612, [Float64Array.from(triangles), u, v]);
+  if (out === NO_WASM) return rebuiltSurfaceTs(triangles, u, v);
+  // [0, the rings flat each, closedRing, deviation] or [1, sentence]
+  const [tag, a, b, c] = out as [number, string | number[][], boolean | number, number];
+  if (tag === 1) return a as string;
+  return { rings: (a as number[][]).map(triplesOf), closedRing: b as boolean, deviation: c as number };
+}
+
+/** rebuiltSurface in TypeScript alone (the body that geom.wasm's op 612 ports). */
+export function rebuiltSurfaceTs(triangles: ArrayLike<number>, u: number, v: number): RebuiltSurface | string {
   const { mesh, edges } = openSurface(triangles);
   const tris: Tri[] = mesh.triangles.map((t) => [mesh.points[t[0]], mesh.points[t[1]], mesh.points[t[2]]]);
   const on = (p: Point3): Point3 => nearestOnMesh(p, tris).point;
@@ -1210,8 +1341,20 @@ function trimmedBy(tris: readonly Tri[], feet: readonly Point3[], towards: reado
   return out;
 }
 
-/** A rolling-ball fillet between two surfaces, on the side of each its normal points to. Or a sentence saying why not. */
+const FILLET_SECTION_CODE: Record<FilletSection, number> = { circular: 0, linear: 1, tangent: 2, curvature: 3 };
+
+/** A rolling-ball fillet between two surfaces, on the side of each its normal points to. Or a sentence saying why not. Routed to the module (op 613). */
 export function filletSurface(a: ArrayLike<number>, b: ArrayLike<number>, o: FilletOptions): FilletFit | string {
+  const out = wasm.call(613, [Float64Array.from(a), Float64Array.from(b), o.radius, FILLET_SECTION_CODE[o.section], o.flipA ? 1 : 0, o.flipB ? 1 : 0]);
+  if (out === NO_WASM) return filletSurfaceTs(a, b, o);
+  // [0, the rings flat each, closedChain, trimmedA, trimmedB] or [1, sentence]
+  const [tag, rings, closedChain, trimmedA, trimmedB] = out as [number, number[][] | string, boolean, number[], number[]];
+  if (tag === 1) return rings as string;
+  return { rings: (rings as number[][]).map(triplesOf), closedChain, trimmedA: Array.from(trimmedA), trimmedB: Array.from(trimmedB) };
+}
+
+/** filletSurface in TypeScript alone (the body that geom.wasm's op 613 ports). */
+export function filletSurfaceTs(a: ArrayLike<number>, b: ArrayLike<number>, o: FilletOptions): FilletFit | string {
   const [ma, mb] = [stitched(a), stitched(b)];
   const trisOf = (m: Indexed): Tri[] => m.triangles.map((t) => [m.points[t[0]], m.points[t[1]], m.points[t[2]]]);
   const [ta, tb] = [trisOf(ma), trisOf(mb)];
@@ -1301,6 +1444,15 @@ function facingOneWay(mesh: Indexed): [number, number, number][] | null {
  * flat faces stay the thickness apart, so a fold keeps its corners square. A string says why it can't be done.
  */
 export function thickenedSurface(triangles: ArrayLike<number>, thickness: number, inside: boolean): number[] | string {
+  const out = wasm.call(614, [Float64Array.from(triangles), thickness, inside ? 1 : 0]);
+  if (out === NO_WASM) return thickenedSurfaceTs(triangles, thickness, inside);
+  // [0, the shell flat] or [1, sentence]
+  const [tag, body] = out as [number, number[] | string];
+  return tag === 1 ? (body as string) : Array.from(body as number[]);
+}
+
+/** thickenedSurface in TypeScript alone (the body that geom.wasm's op 614 ports). */
+export function thickenedSurfaceTs(triangles: ArrayLike<number>, thickness: number, inside: boolean): number[] | string {
   const mesh = stitched(triangles);
   if (!mesh.triangles.length) return "That surface has no faces to thicken.";
   const list = facingOneWay(mesh);
@@ -1342,6 +1494,13 @@ export function thickenedSurface(triangles: ArrayLike<number>, thickness: number
 
 /** A flat closed ring as triangles looking toward `up`'s side. */
 export function ringSheet(ring: readonly Point3[], up: Point3): number[] {
+  const out = wasm.call(615, [Float64Array.from(ring.flatMap((p) => [...p])), up[0], up[1], up[2]]);
+  if (out === NO_WASM) return ringSheetTs(ring, up);
+  return Array.from(out as number[]);
+}
+
+/** ringSheet in TypeScript alone (the body that geom.wasm's op 615 ports). */
+export function ringSheetTs(ring: readonly Point3[], up: Point3): number[] {
   const round = dot(ringNormal(ring), up) < 0 ? [...ring].reverse() : [...ring];
   return capTriangles(round).flatMap(([a, b, c]) => [...round[a], ...round[b], ...round[c]]);
 }

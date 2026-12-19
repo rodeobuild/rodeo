@@ -865,7 +865,7 @@ const turningOf = (ring: readonly Vec3[]): Vec3 => ring.reduce<Vec3>((sum, p, i)
 
 /** One face of a solid, as Push/Pull and Offset Edge take it: flat, or a smooth run of facets. */
 /** A SolidFace as geom.wasm's solidFace answer gives it (its wire), before it is rebuilt. */
-interface FaceWire {
+export interface FaceWire {
   readonly mesh: { readonly points: number[]; readonly triangles: number[]; readonly planes: { readonly n: number[]; readonly d: number }[]; readonly planeOf: number[]; readonly planesAt: number[][]; readonly tol: number };
   readonly triangles: number[];
   readonly flat: boolean;
@@ -886,7 +886,7 @@ function sparseSets(lists: number[][]): Set<number>[] {
 }
 
 /** The SolidFace that a wire stands for: the same mesh, sets and loops as solidFaceTs builds. */
-function faceOf(w: FaceWire): SolidFace {
+export function faceOf(w: FaceWire): SolidFace {
   const pts = w.mesh.points;
   const points: Vec3[] = [];
   for (let i = 0; i + 2 < pts.length; i += 3) points.push([pts[i]!, pts[i + 1]!, pts[i + 2]!]);

@@ -14,7 +14,7 @@ import { toast } from "../../../app/toast.ts";
 import { millimetresPerUnit } from "@rodeo.build/vwx/units";
 import { readShow, writeShowIn } from "../show.ts";
 import { tabs } from "../ui.ts";
-import { NO_FILE_SETTINGS, NUMBERING_SYSTEMS, readSettingsFrom, SIGNALS, type FileSettings, type NumberingSystem } from "./ccadShapes.ts";
+import { NO_FILE_SETTINGS, NUMBERING_SYSTEMS, readSettingsFrom, SIGNALS, type FileSettings, type NumberingSystem } from "@rodeo.build/stage/ccadShapes";
 import { numbering } from "./dialogs.ts";
 import { ccadSettings, circuitsIn, hopAllCircuits } from "./schematic.ts";
 import {
@@ -29,7 +29,7 @@ import {
   SIGNAL_CATEGORIES,
   signalProblems,
   type CcadSettings,
-} from "./settingsShapes.ts";
+} from "@rodeo.build/stage/settingsShapes";
 import "./connectcad.css";
 
 const KEY = "connectcad.settings";

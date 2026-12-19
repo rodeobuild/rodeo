@@ -5,7 +5,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
-import { triangleApex, type TriangleMode } from "../basicShapes.ts";
+import { triangleApex, type TriangleMode } from "@rodeo.build/geom/basicShapes";
 import { dist } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

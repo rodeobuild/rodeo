@@ -6,8 +6,9 @@
 import type { EditSession, NewShape, PluginFieldSpec, Pt } from "@rodeo.build/vwx";
 import { plantPlan, type Drawing, type PlantStyle } from "@rodeo.build/stage/detailShapes";
 import { store } from "../../app/state.ts";
-import { canopyFaces } from "./shapes.ts";
-import { RODEO_PLANT } from "./read.ts";
+import { canopyFaces } from "@rodeo.build/site/landmarkShapes";
+import { RODEO_PLANT } from "@rodeo.build/site/landmarkRead";
+import { startSiteWasm } from "../../app/siteWasm.ts";
 
 const TEXT = 4;
 const DIMENSION = 7;
@@ -44,6 +45,7 @@ function fields(spread: number, style: PlantStyle, info: PlantInfo): PluginField
 
 /** Draws the plant again from its parameters, at its origin: its plan, and its round canopy in 3D, in the palette colour `canopy`, when it has a height. */
 export function drawRodeoPlant(s: EditSession, id: string, layerId: string, spread: number, height: number, style: PlantStyle, canopy?: number): void {
+  startSiteWasm();
   if (!(spread > 0)) throw new Error("A plant needs a spread.");
   const plan = plantPlan({ x: 0, y: 0 }, spread, style);
   const classIndex = s.doc.object(id)?.classIndex ?? undefined;

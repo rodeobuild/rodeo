@@ -21,9 +21,9 @@ import { BaseTool, strokeScreen, type Painter, type PointerInfo } from "../../..
 import { formatLength } from "@rodeo.build/vwx/units";
 import { lengthOptions } from "./cableLengths.ts";
 import { cablePathsIn, dropPointsIn, routeTarget, setCableCounts } from "./cableRoute.ts";
-import { routeLetter, spareNumber, type Network } from "./cableRouteShapes.ts";
+import { routeLetter, spareNumber, type Network } from "@rodeo.build/stage/cableRouteShapes";
 import { circuitRouter, type CircuitWay, type RouteChoice } from "./cableRouting.ts";
-import { settingsNow } from "./ccadShapes.ts";
+import { settingsNow } from "@rodeo.build/stage/ccadShapes";
 import { ringAround, type Issue } from "./ccadChecks.ts";
 import { report } from "./reports.ts";
 import { cablePullRows, type PulledCable, type ReportRow } from "./ccadReports.ts";

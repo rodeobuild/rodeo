@@ -38,6 +38,7 @@ import {
   type LabelMark,
   type LabelSheet,
 } from "./labelShapes.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const LABEL_FORMAT = "Rodeo Label Format";
 export const OUTLINE_CLASS = "Label Outlines";
@@ -246,6 +247,7 @@ function outlineClass(s: EditSession): number {
 
 /** Draws label format `id` from its worksheet, in the session's open batch: its pages, labels and what they show. */
 function drawLabels(s: EditSession, id: string): { labels: number; pages: number } {
+  startStageWasm();
   const l = labelsOf(s.doc, id);
   if (!l) throw new Error("That isn't a label format.");
   const { rows, pages, missing } = rowsOf(s.doc, l);

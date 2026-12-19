@@ -1,0 +1,176 @@
+// Checks machine.wasm (the Rust in ../rust, module 6: bearing_shapes.rs, ops 601 to 602 so far: the lock nuts) against
+// bearingShapes.ts's TypeScript bodies (the *Ts functions): the same values to the bit, on seeded lock nuts: the catalogue's
+// KM 0 to KM 20 and made-up ones, with and without the tab washer, the beyonds; tiny, huge, zero, negative and non-finite
+// sizes. A call the module hands over (strict) is counted, not compared. Then times the TypeScript against the module for a
+// typical nut. Run from web/:
+//   npx tsx packages/machine/src/bearingShapesWasm.check.ts </dev/null
+// `npx tsx scripts/rust.ts check` makes sure machine.wasm was built from the Rust as it is.
+
+import { readFileSync } from "node:fs";
+import { HandedToTypeScript } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+import { LOCK_NUTS, lockNutFront, lockNutFrontTs, lockNutSide, lockNutSideTs, type LockNutSize } from "./bearingShapes.ts";
+import type { HoleDrawing } from "./machineShapes.ts";
+
+let failures = 0;
+const tally = new Map<string, { cases: number; nonEmpty: number; handed: number }>();
+function row(name: string) {
+  let r = tally.get(name);
+  if (!r) {
+    r = { cases: 0, nonEmpty: 0, handed: 0 };
+    tally.set(name, r);
+  }
+  return r;
+}
+function check(ok: boolean, what: string): void {
+  if (!ok) {
+    console.log(`FAIL ${what}`);
+    failures++;
+  }
+}
+
+const bytes = readFileSync(new URL("../machine.wasm", import.meta.url));
+await wasm.use(bytes);
+check(wasm.inUse(), `machine.wasm starts (${bytes.length.toLocaleString("en")} bytes)`);
+
+function prng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Two values the same to the bit (NaN and -0 included), arrays and objects with the same keys in order. */
+function same(a: unknown, b: unknown): boolean {
+  if (typeof a === "number" && typeof b === "number") return Object.is(a, b);
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return a === b;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/** Whether a drawing has anything in it. */
+function drawingFull(d: HoleDrawing | null): boolean {
+  return d !== null && (d.outlines.length + d.lines.length + d.circles.length + d.arcs.length > 0);
+}
+
+/** Whether machine.wasm hands this call over to the TypeScript (the call is made strictly, so the hand-off throws). */
+function handedOver(op: number, args: unknown[]): boolean {
+  try {
+    wasm.strict(op, args);
+    return false;
+  } catch (err) {
+    if (err instanceof HandedToTypeScript) return true;
+    throw err;
+  }
+}
+
+/** A seeded made-up size: zero, negative, tiny, huge, a typical millimetre figure, or not a number. */
+function size(r: () => number): number {
+  const k = r();
+  if (k < 0.03) return 0;
+  if (k < 0.06) return -(r() * 40);
+  if (k < 0.08) return 1e-7 * (1 + r());
+  if (k < 0.1) return 1e5 * (1 + r());
+  if (k < 0.11) return NaN;
+  return Math.round(r() * 8000) / 100 + 0.5;
+}
+function nullableSize(r: () => number, pNull: number): number | null {
+  return r() < pNull ? null : size(r);
+}
+function pick<T>(r: () => number, xs: readonly T[]): T {
+  return xs[Math.floor(r() * xs.length)]!;
+}
+
+/** A lock nut: a catalogue one half the time, made up otherwise. */
+function nutOf(r: () => number): LockNutSize {
+  if (r() < 0.5) return pick(r, LOCK_NUTS);
+  return { id: "made", thread: size(r), pitch: size(r), outside: size(r), face: size(r), width: size(r), slot: size(r), slotDepth: size(r), washer: size(r) };
+}
+
+function nutArgs(n: LockNutSize): number[] {
+  return [n.thread, n.pitch, n.outside, n.face, n.width, n.slot, n.slotDepth, n.washer];
+}
+
+const CASES = 900;
+
+// 601: lockNutFront
+{
+  const rng = prng(601);
+  const r1 = row("lockNutFront");
+  for (let i = 0; i < CASES; i++) {
+    const n = nutOf(rng);
+    const washer = rng() < 0.5;
+    const beyond = nullableSize(rng, 0.4);
+    r1.cases++;
+    if (handedOver(601, [...nutArgs(n), washer ? 1 : 0, beyond])) r1.handed++;
+    const want = lockNutFrontTs(n, washer, beyond);
+    check(same(lockNutFront(n, washer, beyond), want), `lockNutFront case ${i}`);
+    if (drawingFull(want)) r1.nonEmpty++;
+  }
+}
+
+// 601 with a slot of nothing, a hair or NaN and the washer on: the tabs stop at 360 on both sides (they used to grow
+// without end)
+{
+  const r1 = row("lockNutFront");
+  for (const slot of [0, -0, 1e-9, -1, NaN]) {
+    for (const beyond of [null, 3]) {
+      const n = { ...LOCK_NUTS[5]!, slot };
+      r1.cases++;
+      if (handedOver(601, [...nutArgs(n), 1, beyond])) r1.handed++;
+      const want = lockNutFrontTs(n, true, beyond);
+      check(same(lockNutFront(n, true, beyond), want), `lockNutFront slot ${slot} washer on, beyond ${beyond}`);
+      check(want.arcs.length <= 361, `lockNutFront slot ${slot}: at most 360 tabs (${want.arcs.length - 1} arcs of tabs)`);
+      if (drawingFull(want)) r1.nonEmpty++;
+    }
+  }
+}
+
+// 602: lockNutSide
+{
+  const rng = prng(602);
+  const r2 = row("lockNutSide");
+  for (let i = 0; i < CASES; i++) {
+    const n = nutOf(rng);
+    const beyond = nullableSize(rng, 0.4);
+    r2.cases++;
+    if (handedOver(602, [...nutArgs(n), beyond])) r2.handed++;
+    const want = lockNutSideTs(n, beyond);
+    check(same(lockNutSide(n, beyond), want), `lockNutSide case ${i}`);
+    if (drawingFull(want)) r2.nonEmpty++;
+  }
+}
+
+for (const [name, r] of tally) {
+  console.log(`${name}: ${r.cases} cases, ${r.nonEmpty} non-empty, ${r.handed} handed`);
+}
+
+// Timing: a typical nut, the TypeScript body against the routed export (module in use).
+function time(label: string, n: number, ts: () => unknown, mod: () => unknown): void {
+  for (let i = 0; i < 50; i++) {
+    ts();
+    mod();
+  }
+  let t0 = performance.now();
+  for (let i = 0; i < n; i++) ts();
+  const tsMs = (performance.now() - t0) / n;
+  t0 = performance.now();
+  for (let i = 0; i < n; i++) mod();
+  const modMs = (performance.now() - t0) / n;
+  console.log(`time ${label}: TS ${(tsMs * 1000).toFixed(2)} us, module ${(modMs * 1000).toFixed(2)} us per call`);
+}
+{
+  const km10 = LOCK_NUTS.find((n) => n.id === "KM10") ?? LOCK_NUTS[0]!;
+  time("lockNutFront (KM 10, washer)", 4000, () => lockNutFrontTs(km10, true, 5), () => lockNutFront(km10, true, 5));
+  time("lockNutSide (KM 10)", 4000, () => lockNutSideTs(km10, 5), () => lockNutSide(km10, 5));
+}
+
+console.log(failures === 0 ? "all checks passed" : `${failures} failures`);
+if (failures > 0) process.exit(1);

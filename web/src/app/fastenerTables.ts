@@ -10,8 +10,8 @@
 // style 2, slotted, jam, heavy: largest sizes, least washer faces), ISO 4032, 4033 and 4035, DIN 934,
 // 439-2, 557, 562, 935-1 and 937 (nominal flats, largest heights).
 
-import type { FastenerStandard, NutType, WasherType } from "./fastenerShapes.ts";
-import type { Chamfered } from "./nutShapes.ts";
+import type { FastenerStandard, NutType, WasherType } from "@rodeo.build/machine/fastenerShapes";
+import type { Chamfered } from "@rodeo.build/machine/nutShapes";
 
 const INCH = 25.4;
 

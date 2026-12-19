@@ -11,7 +11,7 @@ import { h } from "./dom.ts";
 import { hatchPreviews } from "./hatchEditor.ts";
 import { showDialog } from "./menubar.ts";
 import { hatchFrame, mappingFits } from "./renderer.ts";
-import { shapeBBox } from "./shapes.ts";
+import { shapeBBox } from "@rodeo.build/geom/appShapes";
 import { store } from "./state.ts";
 
 /** The mapping that lays a hatch as it lies on its own: from the origin, along x and y. */

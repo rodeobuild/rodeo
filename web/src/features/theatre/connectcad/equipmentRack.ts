@@ -14,12 +14,13 @@ import { layerScaleOf } from "../../../app/spaces.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage } from "../../../app/toast.ts";
 import type { Solid } from "@rodeo.build/geom/solids3d";
-import type { RackFoot } from "./cableLengthShapes.ts";
-import { nextName } from "./ccadShapes.ts";
+import type { RackFoot } from "@rodeo.build/stage/cableLengthShapes";
+import { nextName } from "@rodeo.build/stage/ccadShapes";
 import { roomIdAt } from "./layoutRoom.ts";
-import { insideRing } from "./layoutShapes.ts";
-import { CUSTOM_OPENING, openingLabel, overallSet, RACK_OPENINGS, RACK_STYLES, rackDrawing, rackOverall, type OverallField, type RackPart, type RackSize, type RackStyle } from "./rackShapes.ts";
+import { insideRing } from "@rodeo.build/stage/layoutShapes";
+import { CUSTOM_OPENING, openingLabel, overallSet, RACK_OPENINGS, RACK_STYLES, rackDrawing, rackOverall, type OverallField, type RackPart, type RackSize, type RackStyle } from "@rodeo.build/stage/rackShapes";
 import { devicesOn } from "./schematic.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const EQUIPMENT_RACK = "Rodeo Equipment Rack";
 
@@ -176,6 +177,7 @@ const lifted = (faces: Solid, dz: number): Solid => faces.map((f) => f.map((v, i
 
 /** Draws rack `r`, its overall sizes and what it holds written first, in the session's open batch. */
 function drawRack(s: EditSession, r: Rack): void {
+  startStageWasm();
   const k = sizeOf(r);
   const all = rackOverall(k);
   const write = (values: Record<string, RecordValue>): void => {

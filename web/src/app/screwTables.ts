@@ -8,9 +8,9 @@
 // are the tables' largest; thread lengths their b or LT columns, or the standards' rules where a
 // column has none (2D + 1/4 in, 2d + 6 mm and so on).
 
-import type { BoltThread } from "./boltShapes.ts";
-import type { FastenerStandard } from "./fastenerShapes.ts";
-import type { HeadKind, ScrewHead } from "./screwShapes.ts";
+import type { BoltThread } from "@rodeo.build/machine/boltShapes";
+import type { FastenerStandard } from "@rodeo.build/machine/fastenerShapes";
+import type { HeadKind, ScrewHead } from "@rodeo.build/machine/screwShapes";
 
 const INCH = 25.4;
 

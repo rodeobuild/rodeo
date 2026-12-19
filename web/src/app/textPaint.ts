@@ -4,7 +4,7 @@
 // renderer draws text with it, and Text > Convert Text to Polylines traces what it draws.
 
 import { isNarrowFont, TEXT_ASCENT, TEXT_LINE_HEIGHT, textTop, type BBox, type Shape } from "@rodeo.build/vwx";
-import { textLines } from "./shapes.ts";
+import { textLines } from "@rodeo.build/geom/appShapes";
 
 export const FONT = `Arial, "Helvetica Neue", Helvetica, sans-serif`;
 /** How much narrower Arial Narrow sets than Arial; a missing narrow font is drawn squeezed by it. */

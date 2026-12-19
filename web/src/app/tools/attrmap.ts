@@ -13,7 +13,7 @@ import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { pickObject } from "../hittest.ts";
 import { ACCENT, HANDLE_PX } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";
-import { fillsShape } from "../shapes.ts";
+import { fillsShape } from "@rodeo.build/geom/appShapes";
 import { store } from "../state.ts";
 import { BaseTool, withPreview, type FillPreview, type Painter, type PointerInfo, type ToolEnv } from "../tools.ts";
 import { installAttrmap3d } from "./attrmap3d.ts";

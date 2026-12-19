@@ -14,10 +14,10 @@ import { showDialog } from "../../../app/menubar.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
-import { slotNames, slotPlaces, slotProblem, slotRect, SLOT_MODES, type AdapterSlot, type SlotMode } from "./adapterSlotShapes.ts";
-import { nextName } from "./ccadShapes.ts";
+import { slotNames, slotPlaces, slotProblem, slotRect, SLOT_MODES, type AdapterSlot, type SlotMode } from "@rodeo.build/stage/adapterSlotShapes";
+import { nextName } from "@rodeo.build/stage/ccadShapes";
 import { adapterSlotEditor, setAdapterSlots, slotFace, slotShown } from "./equipmentItem.ts";
-import { MOUNTINGS, type Mounting } from "./rackShapes.ts";
+import { MOUNTINGS, type Mounting } from "@rodeo.build/stage/rackShapes";
 
 /** what the tool places slots with: its mode, side and size, and the name the next slot takes when the item has no device */
 /** What the Socket field is, said on hover: it names the slot to be placed next, so it moves on after each one. */

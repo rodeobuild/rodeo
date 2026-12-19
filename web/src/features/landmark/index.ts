@@ -11,9 +11,9 @@ import { hardscape, landscapeArea } from "./areas.ts";
 import { landmarkDriver, type LandmarkKind } from "./kinds.ts";
 import { massingModel } from "./massing.ts";
 import { plant } from "./plant.ts";
-import { EXISTING_TREE, HARDSCAPE, LANDSCAPE_AREA, LAUBWERK, MASSING, PLANT, RODEO_PLANT } from "./read.ts";
+import { EXISTING_TREE, HARDSCAPE, LANDSCAPE_AREA, LAUBWERK, MASSING, PLANT, RODEO_PLANT } from "@rodeo.build/site/landmarkRead";
 import { rodeoPlant } from "./rodeoPlantKind.ts";
-import { areaQuantities, plantSchedule, treeSchedule } from "./scheduleRows.ts";
+import { areaQuantities, plantSchedule, treeSchedule } from "@rodeo.build/site/landmarkScheduleRows";
 import { hasAny, makeSchedule } from "./schedules.ts";
 import { existingTree } from "./tree.ts";
 

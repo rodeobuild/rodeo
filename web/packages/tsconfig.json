@@ -22,6 +22,7 @@
       "@rodeo.build/search/*": ["./search/src/*.ts"],
       "@rodeo.build/building/*": ["./building/src/*.ts"],
       "@rodeo.build/stage/*": ["./stage/src/*.ts"],
+      "@rodeo.build/machine/*": ["./machine/src/*.ts"],
       "@rodeo.build/agent/*": ["./agent/src/*.ts"],
       "@rodeo.build/astro/*": ["./astro/src/*.ts"],
       "@rodeo.build/geom/*": ["./geom/src/*.ts"],

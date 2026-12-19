@@ -48,6 +48,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   landxml: () => new URL("../../packages/landxml/landxml.wasm", import.meta.url),
   las: () => new URL("../../packages/las/las.wasm", import.meta.url),
   lwo: () => new URL("../../packages/lwo/lwo.wasm", import.meta.url),
+  machine: () => new URL("../../packages/machine/machine.wasm", import.meta.url),
   max: () => new URL("../../packages/max/max.wasm", import.meta.url),
   maya: () => new URL("../../packages/maya/maya.wasm", import.meta.url),
   mcad: () => new URL("../../packages/mcad/mcad.wasm", import.meta.url),

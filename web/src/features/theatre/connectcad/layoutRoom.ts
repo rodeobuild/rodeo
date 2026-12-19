@@ -13,8 +13,9 @@ import { layerScaleOf } from "../../../app/spaces.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
 import { formatArea } from "@rodeo.build/vwx/units";
-import { nextName } from "./ccadShapes.ts";
-import { ringArea, roomLabelAt, roomPath, roomWireframe, type RoomRing } from "./layoutShapes.ts";
+import { nextName } from "@rodeo.build/stage/ccadShapes";
+import { ringArea, roomLabelAt, roomPath, roomWireframe, type RoomRing } from "@rodeo.build/stage/layoutShapes";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const LAYOUT_ROOM = "Rodeo Layout Room";
 
@@ -91,6 +92,7 @@ const black = (): number => colorMatcher()({ r: 0, g: 0, b: 0 });
 
 /** Draws room `r` from its corners, in the session's open batch. */
 function drawRoom(s: EditSession, r: Room): void {
+  startStageWasm();
   const corners = cornersOf(r);
   if (corners.length < 3) throw new Error("A layout room takes an outline of three corners or more.");
   const scale = layerScaleOf(r.layerId);

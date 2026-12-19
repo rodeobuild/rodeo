@@ -5,7 +5,7 @@
 import { changeHidden } from "../hiddenObjects.ts";
 import { selectedObjects } from "../compose.ts";
 import { measureShape, type Measurement } from "../dimension.ts";
-import { shapeBBox } from "../shapes.ts";
+import { shapeBBox } from "@rodeo.build/geom/appShapes";
 import { store } from "../state.ts";
 import { formatArea, formatLength, formatLengthValue, lengthSuffix } from "@rodeo.build/vwx/units";
 import type { ObjectInfo } from "@rodeo.build/vwx";

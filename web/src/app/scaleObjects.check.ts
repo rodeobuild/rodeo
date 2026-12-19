@@ -8,7 +8,7 @@
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { BBox, Pt } from "@rodeo.build/vwx/types";
-import { shapeBBox } from "./shapes.ts";
+import { shapeBBox } from "@rodeo.build/geom/appShapes";
 import { distanceFactor, isFactor, scaleAbout, scaleObjectsIn } from "./scaleObjectsMath.ts";
 
 let failures = 0;

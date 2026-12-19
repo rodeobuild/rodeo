@@ -6,7 +6,7 @@ import type { EditSession, RecordValue } from "@rodeo.build/vwx";
 import { FIELD, redraw as drawShell, type Building } from "../../app/massingModel.ts";
 import { formatArea } from "@rodeo.build/vwx/units";
 import type { LandmarkKind } from "./kinds.ts";
-import { frameOf, MASSING, pathOf, type Params } from "./read.ts";
+import { frameOf, MASSING, pathOf, type Params } from "@rodeo.build/site/landmarkRead";
 
 /** Landmark's tag display, as Site Planning's label choices */
 const labelOf = (text: string): string => {

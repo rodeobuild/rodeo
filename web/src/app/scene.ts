@@ -26,7 +26,7 @@ import { unionBBox } from "@rodeo.build/geom/geom";
 import { graysOthers, snapsToOthers, store } from "./state.ts";
 import { hiddenObjects } from "./hiddenObjects.ts";
 import { lockedObjects } from "./lockedObjects.ts";
-import { buildGeom, type Geom } from "./shapes.ts";
+import { buildGeom, type Geom } from "./shapePaths.ts";
 import { holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { activeColouring, designLayerStyles } from "./space/colour.ts";
 

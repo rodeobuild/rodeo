@@ -4,11 +4,11 @@
 // apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { chainLinks, plateThickness, type ChainSize } from "./chainShapes.ts";
+import { chainLinks, plateThickness, type ChainSize } from "@rodeo.build/machine/chainShapes";
 import { circleOutline, helical, lathe, lying, mapSolid, onEdge, onLayer, prism, sectionProfile, sweep, tube, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
-import { axial, extensionCoils, type Coils, type ExtensionSpring } from "./springShapes.ts";
-import type { TorsionFront } from "./torsionShapes.ts";
-import { hubEnds, wormSizes, type Worm } from "./wormShapes.ts";
+import { axial, extensionCoils, type Coils, type ExtensionSpring } from "@rodeo.build/machine/springShapes";
+import type { TorsionFront } from "@rodeo.build/machine/torsionShapes";
+import { hubEnds, wormSizes, type Worm } from "@rodeo.build/machine/wormShapes";
 
 /** points a coil of wire takes, and a loop */
 const COIL_STEPS = 24;

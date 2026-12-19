@@ -6,7 +6,7 @@
 // with an arc vertex, an elliptical one through points on the ellipse. Esc cancels.
 
 import { polylineOutline, type Pt } from "@rodeo.build/vwx";
-import { quarterArc } from "../basicShapes.ts";
+import { quarterArc } from "@rodeo.build/geom/basicShapes";
 import { addAndSelect } from "../commands.ts";
 import { dist } from "@rodeo.build/geom/geom";
 import { toast } from "../toast.ts";

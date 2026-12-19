@@ -66,7 +66,7 @@ import {
   type PatternHole,
   type PatternKind,
   type ThreadStyle,
-} from "../machineShapes.ts";
+} from "@rodeo.build/machine/machineShapes";
 import {
   gearProblem,
   gearSizes,
@@ -83,7 +83,7 @@ import {
   type SpurGear,
   type SpurRack,
   type Wheel,
-} from "../gearShapes.ts";
+} from "@rodeo.build/machine/gearShapes";
 import {
   activeFromSolid,
   bellevilleFront,
@@ -107,7 +107,7 @@ import {
   type SpringDisplay,
   type SpringDrawing,
   type SpringEnds,
-} from "../springShapes.ts";
+} from "@rodeo.build/machine/springShapes";
 import {
   collarFor,
   flangedBearing,
@@ -124,15 +124,16 @@ import {
   type UnitDrawing,
   type UnitShow,
   type UnitView,
-} from "../mountedBearingShapes.ts";
-import { bevelCones, bevelFront, bevelProblem, bevelSide, bevelTurnings, MAX_BEVEL_TEETH, MIN_BEVEL_TEETH, type BevelMember, type BevelPair, type BevelWhich } from "../bevelShapes.ts";
+} from "@rodeo.build/machine/mountedBearingShapes";
+import { bevelCones, bevelFront, bevelProblem, bevelSide, bevelTurnings, MAX_BEVEL_TEETH, MIN_BEVEL_TEETH, type BevelMember, type BevelPair, type BevelWhich } from "@rodeo.build/machine/bevelShapes";
 import { bevelSolid, chainSolid, shaftSolid, coilSolid, extensionSolid, offsetLinkSolid, toothedSolid, torsionSolid, wormSolid } from "../machineSolids.ts";
 import { bored, circleOutline, lathe, lying, onEdge, onLayer, prism, sectionProfile, turnedSection, mapSolid, type Solid } from "@rodeo.build/geom/solids3d";
 import { store, type ToolId } from "../state.ts";
-import { torsionEnd, torsionEndProblem, torsionFront, torsionFrontProblem, type EndLeg, type EndStyle, type FrontLeg, type Leg, type LegDirection, type LegOrientation, type TorsionEnd, type TorsionFront } from "../torsionShapes.ts";
-import { MAX_STARTS, wormDrawing, wormGearDrawing, wormGearProblem, wormGearSizes, wormProblem, wormSizes, type Worm, type WormGear, type WormGearView, type WormProfile, type WormView } from "../wormShapes.ts";
-import { inchText, parallelKey, parallelKeyProblem, WOODRUFF_KEYS, woodruffKey, woodruffLength, type KeyView } from "../keyShapes.ts";
-import { MAX_GROOVES, pulleyFaceWidth, pulleyFront, pulleyProblem, pulleyRoot, pulleySide, type Pulley } from "../pulleyShapes.ts";
+import { startMachineWasm } from "../machineWasm.ts";
+import { torsionEnd, torsionEndProblem, torsionFront, torsionFrontProblem, type EndLeg, type EndStyle, type FrontLeg, type Leg, type LegDirection, type LegOrientation, type TorsionEnd, type TorsionFront } from "@rodeo.build/machine/torsionShapes";
+import { MAX_STARTS, wormDrawing, wormGearDrawing, wormGearProblem, wormGearSizes, wormProblem, wormSizes, type Worm, type WormGear, type WormGearView, type WormProfile, type WormView } from "@rodeo.build/machine/wormShapes";
+import { inchText, parallelKey, parallelKeyProblem, WOODRUFF_KEYS, woodruffKey, woodruffLength, type KeyView } from "@rodeo.build/machine/keyShapes";
+import { MAX_GROOVES, pulleyFaceWidth, pulleyFront, pulleyProblem, pulleyRoot, pulleySide, type Pulley } from "@rodeo.build/machine/pulleyShapes";
 import {
   CHAINS,
   circularChain,
@@ -154,7 +155,7 @@ import {
   type ChainSize,
   type Sprocket,
   type SprocketView,
-} from "../chainShapes.ts";
+} from "@rodeo.build/machine/chainShapes";
 import {
   bearingFront,
   bearingProblem,
@@ -177,10 +178,10 @@ import {
   type RollerType,
   type TaperedType,
   type ThrustType,
-} from "../bearingShapes.ts";
+} from "@rodeo.build/machine/bearingShapes";
 import { takeHandedSpring } from "../springHandoff.ts";
 import { toast } from "../toast.ts";
-import { INCH_THREADS, METRIC_THREADS, shaftDrawing, shaftProblem, type Shaft, type ShaftKeyway, type ShaftSegment, type ThreadForm } from "../shaftShapes.ts";
+import { INCH_THREADS, METRIC_THREADS, shaftDrawing, shaftProblem, type Shaft, type ShaftKeyway, type ShaftSegment, type ThreadForm } from "@rodeo.build/machine/shaftShapes";
 import { defaultShaftConfig, shaftConfigDialog, type ShaftConfig } from "../shaftDialog.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolEnv, type ToolModes } from "../tools.ts";
@@ -210,6 +211,7 @@ const HOLE_TYPES = [
 
 /** A drawing as parts at `at`, turned by `angle` radians. */
 export function drawingParts(d: HoleDrawing, at: Pt, angle: number): Part[] {
+  startMachineWasm();
   const move = (p: Pt): Pt => placed([p], at, angle)[0];
   const deg = (angle * 180) / Math.PI;
   return [
@@ -226,6 +228,7 @@ export function drawingParts(d: HoleDrawing, at: Pt, angle: number): Part[] {
  * `beyond` above the mouth to `beyond` below `reach`.
  */
 function holeParts(d: HoleDrawing, view: HoleView, widest: number, reach: number, beyond: number | null, at: Pt, angle: number): Part[] {
+  startMachineWasm();
   const centre: Pt[][] =
     beyond === null
       ? []

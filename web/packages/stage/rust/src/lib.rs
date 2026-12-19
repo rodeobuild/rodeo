@@ -6,12 +6,15 @@
 //! ropeAndStanchion, in stage_shapes.rs). Module 2 is stageLayout (ops 201 to 299), module 3 photometry (ops 301 to 399:
 //! poolRing, statsOf, luxOn, coverage, and planWash at 305 in wash_plan.rs). Module 4 is the lighting devices (401 the
 //! outline, 402 lensHeight, in lighting.rs) and module 5 is lightHeight's layerTop (501, in light_height.rs).
+//! Module 7 is rackRulerShapes' rackRuler (701, in rack_ruler.rs; the ConnectCAD shapes start at module 6 for rackShapes).
 
 pub mod detail;
 pub mod detail_shapes;
+pub mod legend_shapes;
 pub mod light_height;
 pub mod lighting;
 pub mod photometry;
+pub mod rack_ruler;
 pub mod stage_layout;
 pub mod stage_shapes;
 pub mod wash_plan;
@@ -32,6 +35,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         3 => photometry::call(own, &input),
         4 => lighting::call(own, &input),
         5 => light_height::call(own, &input),
+        7 => rack_ruler::call(own, &input),
+        9 => legend_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

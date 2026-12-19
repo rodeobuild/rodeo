@@ -7,9 +7,9 @@
 // says so: a short ASME inch screw's shallower socket, an ASME metric oval point's radius, DIN's
 // short-screw lengths L0 above M6, and an ISO shoulder screw's head chamfer.
 
-import { pointLength, type BoltThread, type PointSize, type ThumbPoint } from "./boltShapes.ts";
-import type { FastenerStandard } from "./fastenerShapes.ts";
-import type { ScrewHead } from "./screwShapes.ts";
+import { pointLength, type BoltThread, type PointSize, type ThumbPoint } from "@rodeo.build/machine/boltShapes";
+import type { FastenerStandard } from "@rodeo.build/machine/fastenerShapes";
+import type { ScrewHead } from "@rodeo.build/machine/screwShapes";
 
 const INCH = 25.4;
 

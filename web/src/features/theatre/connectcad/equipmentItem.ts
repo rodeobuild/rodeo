@@ -14,20 +14,21 @@ import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValu
 import { attempt, setActiveLayer, setSelection, turnAbout } from "../../../app/commands.ts";
 import { followEdits, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../../app/ext.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
-import { RACK_UNIT } from "../../../app/rackRulerShapes.ts";
+import { RACK_UNIT } from "@rodeo.build/stage/rackRulerShapes";
 import { layerScaleOf } from "../../../app/spaces.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
 import { store } from "../../../app/state.ts";
 import { errorMessage } from "../../../app/toast.ts";
 import type { Solid } from "@rodeo.build/geom/solids3d";
-import { readSlots, slotLabel, slotRect, slotsText, type AdapterSlot } from "./adapterSlotShapes.ts";
+import { readSlots, slotLabel, slotRect, slotsText, type AdapterSlot } from "@rodeo.build/stage/adapterSlotShapes";
 import type { RackEntry } from "./ccadReports.ts";
-import type { FacePiece } from "./rackElevationShapes.ts";
-import { nextName } from "./ccadShapes.ts";
+import type { FacePiece } from "@rodeo.build/stage/rackElevationShapes";
+import { nextName } from "@rodeo.build/stage/ccadShapes";
 import { rackNamed, rackPlace, racked, rackUnder } from "./equipmentRack.ts";
 import { roomIdAt } from "./layoutRoom.ts";
-import { EAR, equipmentSolid, firstFreeSlot, firstFreeUnit, FRAME_TYPES, frameFront, frameSolid, mountFace, MOUNTINGS, PSU_SIDES, runRect, SLOT_DIRECTIONS, slotRun, slotsSolid, unitAt, type FaceRect, type FrameType, type Mounting, type PsuSide, type SlotDirection } from "./rackShapes.ts";
+import { EAR, equipmentSolid, firstFreeSlot, firstFreeUnit, FRAME_TYPES, frameFront, frameSolid, mountFace, MOUNTINGS, PSU_SIDES, runRect, SLOT_DIRECTIONS, slotRun, slotsSolid, unitAt, type FaceRect, type FrameType, type Mounting, type PsuSide, type SlotDirection } from "@rodeo.build/stage/rackShapes";
 import { devicesNamed, devicesOn, equipmentFor, renameDevice, setDeviceData, slotSocket, socketNamesOf } from "./schematic.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const EQUIPMENT_ITEM = "Rodeo Equipment Item";
 export const RACK_FRAME = "Rodeo Rack Frame";
@@ -495,6 +496,7 @@ function carry(s: EditSession, frameId: string, modules: readonly Item[], wasU: 
 
 /** Draws an item where it's placed, keeping where that is, in the session's open batch. */
 function drawItem(s: EditSession, i: Item, p: Placement): void {
+  startStageWasm();
   const depth = numOf(i.value(FIELD.depth));
   const type = FRAME_TYPES.find((t) => t === i.value(FIELD.frameType)) ?? "Frame";
   // a frame's walls or tray, its ears, power supplies and door; or a piece's body and front panel

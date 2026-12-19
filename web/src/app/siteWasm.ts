@@ -6,7 +6,7 @@ import { withWasm } from "./formatWasm.ts";
 
 let started = false;
 
-/** Starts site.wasm, once: called where a site model or the site context is first used. */
+/** Starts site.wasm, once: called where a site model, the site context or a landmark (its faces, areas, schedules) is first used. */
 export function startSiteWasm(): void {
   if (started) return;
   started = true;

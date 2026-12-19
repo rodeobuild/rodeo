@@ -7,6 +7,7 @@
 //! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array).
 
 pub mod analysis;
+pub mod app_maths;
 pub mod auto;
 pub mod boundary;
 pub mod chain;
@@ -45,6 +46,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             _ => surface::call(own, input),
         },
         10 => solids3d::call(own, input),
+        11 | 12 => app_maths::call(op, input),
         _ => Err(format!("no operation {op}")),
     }
 }

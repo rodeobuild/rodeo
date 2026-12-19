@@ -7,7 +7,7 @@
 import type { BBox, NewViewport, Visibility, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { appContext } from "./ext.ts";
-import { isClosedShape } from "./shapes.ts";
+import { isClosedShape } from "@rodeo.build/geom/appShapes";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";

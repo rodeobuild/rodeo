@@ -8,7 +8,7 @@ import polygonClipping, { type MultiPolygon, type Pair, type Polygon } from "pol
 import type { EditSession, NewShape, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setEditGroup, setSelection } from "./commands.ts";
 import { ellipsePoints } from "@rodeo.build/geom/geom";
-import { arcRadii, isClosedShape } from "./shapes.ts";
+import { arcRadii, isClosedShape } from "@rodeo.build/geom/appShapes";
 import { joinHoles } from "./joinHoles.ts";
 
 export { joinHoles };

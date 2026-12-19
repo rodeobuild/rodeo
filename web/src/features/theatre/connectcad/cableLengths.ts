@@ -15,7 +15,7 @@ import { showDialog } from "../../../app/menubar.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { formatLength, formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
-import type { LengthOptions } from "./cableLengthShapes.ts";
+import type { LengthOptions } from "@rodeo.build/stage/cableLengthShapes";
 import { circuitRouter } from "./cableRouting.ts";
 import { ringAround, type Issue } from "./ccadChecks.ts";
 import { MARKUP_CLASS, markIssues } from "./markup.ts";

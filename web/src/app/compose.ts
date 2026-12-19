@@ -18,7 +18,7 @@ import { bboxOfPoints, dist, ellipsePoints, unionBBox } from "@rodeo.build/geom/
 import { radiusVertices } from "./radiusPolyline.ts";
 import { isClosedMesh } from "@rodeo.build/geom/solidOps";
 import { isDerivedId } from "./scene.ts";
-import { arcRadii, isClosedShape, isFullArc, shapeBBox } from "./shapes.ts";
+import { arcRadii, isClosedShape, isFullArc, shapeBBox } from "@rodeo.build/geom/appShapes";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 

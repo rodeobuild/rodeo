@@ -19,7 +19,7 @@ import {
   type SegNums,
 } from "@rodeo.build/geom/boundaryGraph";
 import type { CullIndex, Scene } from "./scene.ts";
-import { isFullArc } from "./shapes.ts";
+import { isFullArc } from "@rodeo.build/geom/appShapes";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 
