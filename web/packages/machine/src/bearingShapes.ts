@@ -597,7 +597,7 @@ export function taperedProblem(t: TaperedBearing): string | null {
  * (and with `retainers` the cage's side rings), or simplified (ISO 8826-1); centred on the
  * bearing's width. With `beyond`, the axis reaching that far past the sides.
  */
-export function taperedSide(t: TaperedBearing, beyond: number | null): HoleDrawing {
+export function taperedSideTs(t: TaperedBearing, beyond: number | null): HoleDrawing {
   const d = empty();
   const l = taperLayout(t);
   const dx = -(l.left + l.right) / 2;
@@ -625,7 +625,7 @@ export function taperedSide(t: TaperedBearing, beyond: number | null): HoleDrawi
 }
 
 /** A tapered roller bearing seen down its axis from the rollers' large ends: the outside and bore, with detail the chamfers, the cup's edge, the cone's large rib and the rollers' large ends between. */
-export function taperedFront(t: TaperedBearing, beyond: number | null): HoleDrawing {
+export function taperedFrontTs(t: TaperedBearing, beyond: number | null): HoleDrawing {
   const d = empty();
   const l = taperLayout(t);
   const centre = { x: 0, y: 0 };
@@ -976,6 +976,23 @@ export function lockNutSide(n: LockNutSize, beyond: number | null): HoleDrawing 
 /** A radial bearing as machine.wasm reads it: [kind, type, inside, outside, width, detail, rows, innerRing]. */
 export function radialArgs(b: BallBearing | RollerBearing | NeedleBearing): (string | number)[] {
   return [b.kind, b.type, b.inside, b.outside, b.width, b.detail ? 1 : 0, b.kind === "needle" ? b.rows : 0, b.kind === "needle" && b.innerRing ? 1 : 0];
+}
+
+/** A tapered roller bearing as machine.wasm reads it: [type, inside, outside, innerWidth, outerWidth, space, projection, retainers, detail]. */
+export function taperedArgs(t: TaperedBearing): (string | number)[] {
+  return [t.type, t.inside, t.outside, t.innerWidth, t.outerWidth, t.space, t.projection, t.retainers ? 1 : 0, t.detail ? 1 : 0];
+}
+
+/** A tapered roller bearing cut through its axis: see taperedSideTs. */
+export function taperedSide(t: TaperedBearing, beyond: number | null): HoleDrawing {
+  const out = wasm.call(605, [...taperedArgs(t), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : taperedSideTs(t, beyond);
+}
+
+/** A tapered roller bearing seen down its axis: see taperedFrontTs. */
+export function taperedFront(t: TaperedBearing, beyond: number | null): HoleDrawing {
+  const out = wasm.call(606, [...taperedArgs(t), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : taperedFrontTs(t, beyond);
 }
 
 /** A radial bearing cut through its axis: see bearingSideTs. */

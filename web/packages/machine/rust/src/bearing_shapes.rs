@@ -638,7 +638,211 @@ fn bearing_front(b: &Bearing, beyond: Option<f64>) -> Drawing {
     d
 }
 
-/// The module's operations of this file so far (ops 601 to 604, own 1 to 4).
+// ---- tapered roller bearings (taperedSide 605, taperedFront 606) ----
+
+/// A tapered roller bearing's sizes, as taperedSide and taperedFront take it.
+struct Tapered {
+    double: bool,
+    inside: f64,
+    outside: f64,
+    inner_width: f64,
+    outer_width: f64,
+    space: f64,
+    projection: f64,
+    retainers: bool,
+    detail: bool,
+}
+
+fn tapered_arg(input: &Value) -> Result<Tapered, String> {
+    Ok(Tapered {
+        double: word(input, 0) == "double",
+        inside: num(input, 1)?,
+        outside: num(input, 2)?,
+        inner_width: num(input, 3)?,
+        outer_width: num(input, 4)?,
+        space: num(input, 5)?,
+        projection: num(input, 6)?,
+        retainers: num(input, 7)? != 0.0,
+        detail: num(input, 8)? != 0.0,
+    })
+}
+
+/// A rectangle's outline (box in bearingShapes.ts): its four corners, from (x0, y0).
+fn rect(x0: f64, x1: f64, y0: f64, y1: f64) -> Vec<P> {
+    vec![p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1)]
+}
+
+/// mirrorX: the points reflected across the axis, in reverse order.
+fn mirror_x(pts: &[P]) -> Vec<P> {
+    pts.iter().rev().map(|q| p(-q.x, q.y)).collect()
+}
+
+/// shiftX: the points moved along the axis by `dx`.
+fn shift_x(pts: &[P], dx: f64) -> Vec<P> {
+    pts.iter().map(|q| p(q.x + dx, q.y)).collect()
+}
+
+#[derive(Clone, Copy)]
+struct TaperRow {
+    cup_l: f64,
+    cup_r: f64,
+    cone_l: f64,
+    cone_r: f64,
+}
+
+struct TaperLayout {
+    ro: f64,
+    ri: f64,
+    chamfer: f64,
+    slope: f64,
+    taper: f64,
+    cup_wall: f64,
+    large: f64,
+    gap: f64,
+    row: TaperRow,
+    left: f64,
+    right: f64,
+    cup: (f64, f64),
+}
+
+fn taper_layout(t: &Tapered) -> TaperLayout {
+    let ro = t.outside / 2.0;
+    let ri = t.inside / 2.0;
+    let h = ro - ri;
+    let b = t.inner_width;
+    let c = t.outer_width;
+    let run = if t.double { 0.45 * c } else { c };
+    let row = if t.double {
+        TaperRow { cup_l: c / 2.0 - run, cup_r: c / 2.0, cone_l: t.space / 2.0, cone_r: t.space / 2.0 + b }
+    } else {
+        TaperRow { cup_l: -t.projection - c, cup_r: -t.projection, cone_l: -b, cone_r: 0.0 }
+    };
+    let slope = js::min(js::tan((14.0 * PI) / 180.0), (0.3 * h) / run);
+    let left = if t.double { -js::max(row.cone_r, c / 2.0) } else { js::min(row.cone_l, row.cup_l) };
+    let right = if t.double { js::max(row.cone_r, c / 2.0) } else { 0.0 };
+    let cup = if t.double { (-c / 2.0, c / 2.0) } else { (row.cup_l, row.cup_r) };
+    TaperLayout {
+        ro,
+        ri,
+        chamfer: js::min(0.05 * h, 0.05 * js::min(b, c)),
+        slope,
+        taper: 0.3 * slope,
+        cup_wall: 0.2 * h,
+        large: 0.36 * h,
+        gap: 0.05 * run,
+        row,
+        left,
+        right,
+        cup,
+    }
+}
+
+/// A row's parts above the axis (taperRow in bearingShapes.ts): the raceway, the roller, the cone's face, the retainer's
+/// side rings, and the front view's pitch radius, the cone's large rib and the cup's edge.
+struct TaperParts {
+    raceway: Vec<P>,
+    roller: Vec<P>,
+    cone_face: Vec<P>,
+    retainers: Vec<Vec<P>>,
+    pitch: f64,
+    large_rib: f64,
+    cup_edge: f64,
+}
+
+fn taper_row(t: &TaperLayout, r: &TaperRow) -> TaperParts {
+    let run = r.cup_r - r.cup_l;
+    let y_cup = |x: f64| -> f64 { t.ro - t.cup_wall - (r.cup_r - x) * t.slope };
+    let len = 0.62 * run;
+    let x2 = r.cup_r - 0.1 * run;
+    let x1 = x2 - len;
+    let y_cone = |x: f64| -> f64 { y_cup(x) - (t.large - (x2 - x) * t.taper) };
+    let a = x1 - t.gap;
+    let b = x2 + t.gap;
+    let small_rib = y_cone(a) + 0.2 * t.large;
+    let large_rib = y_cone(b) + 0.45 * t.large;
+    let mid = (y_cup(x1) + y_cone(x1)) / 2.0;
+    TaperParts {
+        raceway: vec![p(r.cup_l, y_cup(r.cup_l)), p(r.cup_r, y_cup(r.cup_r))],
+        roller: vec![p(x1, y_cone(x1)), p(x2, y_cone(x2)), p(x2, y_cup(x2)), p(x1, y_cup(x1))],
+        cone_face: vec![
+            p(r.cone_l, small_rib),
+            p(a, small_rib),
+            p(a, y_cone(a)),
+            p(b, y_cone(b)),
+            p(b, large_rib),
+            p(r.cone_r, large_rib),
+        ],
+        retainers: vec![
+            rect(x1 - 0.32 * t.large, x1 - 0.08 * t.large, mid - 0.08 * t.large, mid + 0.12 * t.large),
+            rect(x2 + 0.08 * t.large, x2 + 0.32 * t.large, y_cone(x2) + 0.58 * t.large, y_cone(x2) + 0.78 * t.large),
+        ],
+        pitch: y_cone(x2) + t.large / 2.0,
+        large_rib,
+        cup_edge: y_cup(r.cup_r),
+    }
+}
+
+/// taperedSide: the bearing cut through its axis, the rollers' large ends to the right (see bearingShapes.ts).
+fn tapered_side(t: &Tapered, beyond: Option<f64>) -> Drawing {
+    let mut d = Drawing::default();
+    let l = taper_layout(t);
+    let dx = -(l.left + l.right) / 2.0;
+    if !t.detail {
+        simplified_side(&mut d, l.left + dx, l.right + dx, l.ri, l.ro);
+    } else {
+        let r = taper_row(&l, &l.row);
+        let mut outlines: Vec<Vec<P>> = Vec::new();
+        let cone = band(&r.cone_face, l.row.cone_l, l.row.cone_r, l.ri, l.chamfer);
+        let mut parts: Vec<Vec<P>> = vec![r.roller.clone()];
+        if t.retainers {
+            parts.extend(r.retainers.iter().cloned());
+        }
+        if t.double {
+            let mut face = mirror_x(&r.raceway);
+            face.extend(r.raceway.iter().copied());
+            outlines.push(band(&face, l.cup.0, l.cup.1, l.ro, l.chamfer));
+            outlines.push(cone.clone());
+            outlines.push(mirror_x(&cone));
+            for q in &parts {
+                outlines.push(q.clone());
+                outlines.push(mirror_x(q));
+            }
+        } else {
+            outlines.push(band(&r.raceway, l.cup.0, l.cup.1, l.ro, l.chamfer));
+            outlines.push(cone);
+            outlines.extend(parts);
+        }
+        let shifted: Vec<Vec<P>> = outlines.iter().map(|o| shift_x(o, dx)).collect();
+        both_halves(&mut d, &shifted, &[], &[]);
+    }
+    if let Some(bd) = beyond {
+        d.lines.push(vec![p(l.left + dx - bd, 0.0), p(l.right + dx + bd, 0.0)]);
+    }
+    d
+}
+
+/// taperedFront: the bearing down its axis from the rollers' large ends (see bearingShapes.ts).
+fn tapered_front(t: &Tapered, beyond: Option<f64>) -> Drawing {
+    let mut d = Drawing::default();
+    let l = taper_layout(t);
+    let centre = p(0.0, 0.0);
+    d.circles.push((centre, l.ro));
+    d.circles.push((centre, l.ri));
+    if t.detail {
+        let r = taper_row(&l, &l.row);
+        d.circles.push((centre, l.ro - l.chamfer));
+        d.circles.push((centre, l.ri + l.chamfer));
+        d.circles.push((centre, r.cup_edge));
+        d.circles.push((centre, r.large_rib));
+        let n = js::max(3.0, js::min(400.0, ((2.0 * PI * r.pitch) / (l.large * 1.25)).floor()));
+        let count = if n.is_nan() { 0 } else { n as usize };
+        element_ring(&mut d, r.pitch, l.large / 2.0, r.cup_edge, r.large_rib, count);
+    }
+    front_centre(&mut d, l.ro, beyond);
+    d
+}
+
+/// The module's operations of this file so far (ops 601 to 606, own 1 to 6).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // lockNutFront(nut, washer, beyond): the nut's eight sizes, the washer flag (0 or 1), beyond (or null)
@@ -661,6 +865,16 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         4 => {
             let b = bearing_arg(input)?;
             Ok(drawing_value(&bearing_front(&b, opt_num(input, 8)?)))
+        }
+        // taperedSide(bearing, beyond): the bearing's nine values, then beyond (or null)
+        5 => {
+            let t = tapered_arg(input)?;
+            Ok(drawing_value(&tapered_side(&t, opt_num(input, 9)?)))
+        }
+        // taperedFront(bearing, beyond)
+        6 => {
+            let t = tapered_arg(input)?;
+            Ok(drawing_value(&tapered_front(&t, opt_num(input, 9)?)))
         }
         _ => Err(format!("no operation {own} in bearing_shapes")),
     }

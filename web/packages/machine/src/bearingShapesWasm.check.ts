@@ -21,6 +21,12 @@ import {
   bearingFront,
   bearingFrontTs,
   radialArgs,
+  taperedSide,
+  taperedSideTs,
+  taperedFront,
+  taperedFrontTs,
+  taperedArgs,
+  type TaperedBearing,
   type BallBearing,
   type RollerBearing,
   type NeedleBearing,
@@ -245,6 +251,68 @@ const RADIAL_GRID: [number, number, number][] = [
   }
 }
 
+// ---- tapered roller bearings: 605 taperedSide, 606 taperedFront ----
+
+/** A seeded tapered bearing: a made-up one half the time (sized as one), else any sizes; single or double, detail, retainers. */
+function taperedOf(r: () => number): TaperedBearing {
+  const sized = r() < 0.5;
+  const inside = sized ? 20 + r() * 150 : size(r);
+  const outside = sized ? inside + 10 + r() * 150 : size(r);
+  return {
+    type: r() < 0.5 ? "single" : "double",
+    inside,
+    outside,
+    innerWidth: sized ? 8 + r() * 40 : size(r),
+    outerWidth: sized ? 6 + r() * 30 : size(r),
+    space: sized ? r() * 6 : size(r),
+    projection: sized ? r() * 6 : size(r),
+    retainers: r() < 0.5,
+    detail: r() < 0.6,
+  };
+}
+
+const TAPERED_GRID: [number, number, number, number, number, number][] = [
+  [40, 80, 18, 16, 2, 3],
+  [0, 0, 0, 0, 0, 0],
+  [1e-7, 2e-7, 1e-7, 1e-7, 1e-7, 1e-7],
+  [1e5, 1.2e5, 1e4, 1e4, 10, 10],
+  [20, 30, -8, 6, -1, 2],
+  [30, 20, 5, 5, 2, 2],
+  [NaN, 80, 18, 16, 2, 3],
+];
+
+// 605 and 606: both types, detail or not, retainers or not, beyond or not, on the made-up series and the grid
+{
+  const rng = prng(605);
+  const r5 = row("taperedSide");
+  const r6 = row("taperedFront");
+  const cases: { t: TaperedBearing; beyond: number | null; tag: string }[] = [];
+  for (let i = 0; i < CASES; i++) cases.push({ t: taperedOf(rng), beyond: nullableSize(rng, 0.4), tag: `case ${i}` });
+  for (const type of ["single", "double"] as const) {
+    for (const detail of [true, false]) {
+      for (const retainers of [true, false]) {
+        for (const [inside, outside, innerWidth, outerWidth, space, projection] of TAPERED_GRID) {
+          for (const beyond of [null, 3]) {
+            cases.push({ t: { type, inside, outside, innerWidth, outerWidth, space, projection, retainers, detail }, beyond, tag: `grid ${type}` });
+          }
+        }
+      }
+    }
+  }
+  for (const { t, beyond, tag } of cases) {
+    r5.cases++;
+    r6.cases++;
+    if (handedOver(605, [...taperedArgs(t), beyond])) r5.handed++;
+    if (handedOver(606, [...taperedArgs(t), beyond])) r6.handed++;
+    const want5 = taperedSideTs(t, beyond);
+    check(same(taperedSide(t, beyond), want5), `taperedSide ${tag}`);
+    if (drawingFull(want5)) r5.nonEmpty++;
+    const want6 = taperedFrontTs(t, beyond);
+    check(same(taperedFront(t, beyond), want6), `taperedFront ${tag}`);
+    if (drawingFull(want6)) r6.nonEmpty++;
+  }
+}
+
 // Timing: a typical nut, the TypeScript body against the routed export (module in use).
 function time(label: string, n: number, ts: () => unknown, mod: () => unknown): void {
   for (let i = 0; i < 50; i++) {
@@ -268,6 +336,9 @@ function time(label: string, n: number, ts: () => unknown, mod: () => unknown): 
   time("bearingSide (roller, detail)", 2000, () => bearingSideTs(roller, 5), () => bearingSide(roller, 5));
   time("bearingFront (roller, detail)", 2000, () => bearingFrontTs(roller, 5), () => bearingFront(roller, 5));
   time("bearingFront (ball angular, detail)", 2000, () => bearingFrontTs(ball, 5), () => bearingFront(ball, 5));
+  const tapered: TaperedBearing = { type: "double", inside: 40, outside: 80, innerWidth: 18, outerWidth: 16, space: 2, projection: 3, retainers: true, detail: true };
+  time("taperedSide (double, detail)", 2000, () => taperedSideTs(tapered, 5), () => taperedSide(tapered, 5));
+  time("taperedFront (double, detail)", 2000, () => taperedFrontTs(tapered, 5), () => taperedFront(tapered, 5));
 }
 
 for (const [name, r] of tally) {
