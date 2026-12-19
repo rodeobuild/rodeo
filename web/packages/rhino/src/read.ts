@@ -35,7 +35,7 @@ import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.ts";
 import type { RhinoConstructionPlane } from "./rhinoSettings.ts";
 import { faceNormal, isDefaultChannel, isEvaluatedMapping, isIdentity, mappingCoords, placeMapping, readMappings, type MappingCoords, type RhinoMappings, type TextureMappingRecord } from "./rhinoMapping.ts";
-import { fillFields, type FieldContext } from "./rhinoFields.ts";
+import { fillFieldsAll, type FieldContext } from "./rhinoFields.ts";
 import { hatchStrokes, readHatchPatterns, readHatchRecords, type HatchPattern, type HatchRecord } from "./rhinoHatch.ts";
 import { hatchRings } from "./rhinoHatchFill.ts";
 import { readLinetypes, type RhinoLinetype } from "./rhinoLinetype.ts";
@@ -550,11 +550,26 @@ function pagesOf(s: Scan, chunks: RhinoPages | null, fileName: string | null): M
   // the page's text fields (a title block's project, date, sheet number) as Rhino shows them today (rhinoFields.ts)
   const documentText = documentTextOf(s.file);
   const now = new Date();
-  return pages.map((page, i) => {
+  // every page's fields go to the module in one call (fillFieldsAll), then each is put back in its shape's place
+  const jobs: { text: string; ctx: FieldContext }[] = [];
+  const where: [number, number][] = [];
+  const shapesOf = pages.map((page) => [...page.shapes]);
+  pages.forEach((page, i) => {
     const ctx: FieldContext = { documentText, pageName: page.name, pageNumber: i + 1, pages: pages.length, pageWidth: page.width, pageHeight: page.height, fileName, now };
-    const shapes = page.shapes.map((x) => (x.shape.kind === "text" && x.shape.text.includes("%<") ? { ...x, shape: { ...x.shape, text: fillFields(x.shape.text, ctx) } } : x));
-    return { ...page, shapes };
+    page.shapes.forEach((x, j) => {
+      if (x.shape.kind === "text" && x.shape.text.includes("%<")) {
+        jobs.push({ text: x.shape.text, ctx });
+        where.push([i, j]);
+      }
+    });
   });
+  const filled = fillFieldsAll(jobs);
+  jobs.forEach((_, k) => {
+    const [i, j] = where[k];
+    const x = shapesOf[i][j];
+    shapesOf[i][j] = { ...x, shape: { ...x.shape, text: filled[k] } } as typeof x;
+  });
+  return pages.map((page, i) => ({ ...page, shapes: shapesOf[i] }));
 }
 
 /** The file's document user text (Rhino's DocumentText), by key; Rhino's own settings strings (a key starting ".") left out. */

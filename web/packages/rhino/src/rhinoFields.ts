@@ -4,6 +4,9 @@
 // what Rhino would show on the day it is opened. A field Rodeo can't work out shows "####", as Rhino
 // shows one it can't.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** What a page's fields can be worked out from. */
 export interface FieldContext {
   /** the file's document user text (Rhino's DocumentText), by key */
@@ -51,6 +54,38 @@ export function fillFields(text: string, ctx: FieldContext): string {
         return UNKNOWN;
     }
   });
+}
+
+/**
+ * Every text field of a file's pages in one call (op 69, rust/src/fields.rs's fill_batch): each job is a text and the context
+ * it is filled from, and the filled texts come back in the jobs' order. fillFields is the TypeScript it is checked against
+ * and the fallback when no module is in use. The module reads a date's parts and the document text as it gets them.
+ */
+export function fillFieldsAll(jobs: readonly { text: string; ctx: FieldContext }[]): string[] {
+  if (jobs.length === 0) return [];
+  const out = wasm.call(69, [fieldJobArgs(jobs)]);
+  if (out === NO_WASM) return jobs.map((j) => fillFields(j.text, j.ctx));
+  return out as string[];
+}
+
+/** The jobs as the module takes them: each text with its context (contextForModule). */
+export function fieldJobArgs(jobs: readonly { text: string; ctx: FieldContext }[]): unknown[] {
+  return jobs.map((j) => [j.text, contextForModule(j.ctx)]);
+}
+
+/** A context as the module takes it: the date as its parts (a JavaScript Date's getters), the rest as it is. */
+function contextForModule(c: FieldContext): unknown {
+  const d = c.now;
+  return {
+    documentText: c.documentText,
+    pageName: c.pageName,
+    pageNumber: c.pageNumber,
+    pages: c.pages,
+    pageWidth: c.pageWidth,
+    pageHeight: c.pageHeight,
+    fileName: c.fileName,
+    now: { year: d.getFullYear(), month: d.getMonth(), date: d.getDate(), day: d.getDay(), hours: d.getHours(), minutes: d.getMinutes(), seconds: d.getSeconds() },
+  };
 }
 
 /** FileName("…"): the file's name; its options ask for no extension ("false" as the second) or the folder, which a browser never has. */
