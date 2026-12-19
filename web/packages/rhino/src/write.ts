@@ -30,7 +30,7 @@ import { arcPoint } from "@rodeo.build/vwx/bounds";
 import type { Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
 import { ringsOf, type FlatObject, type Model3D, type ModelObject, type ModelPiece } from "@rodeo.build/vwx/scene3d";
 import { flatOf, type Flat, type FlatRegion } from "./flat.ts";
-import { prismOf, type Prism } from "./prism.ts";
+import { prismOf, primePrisms, type Prism } from "./prism.ts";
 import { matchRhino, type RhinoPrints } from "./rhinoTrip.ts";
 import { quadPairs } from "./rhinoQuads.ts";
 import { HIDDEN_TAG, mmPerUnit, type Rhino } from "./read.ts";
@@ -135,6 +135,8 @@ export function export3dm(
 ): Uint8Array {
   if (!RHINO_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write Rhino ${String(version)} (it writes ${RHINO_VERSIONS.join(", ")})`);
   try {
+    // every piece's prism at once (operation 72), so the pieces below do not each call the module
+    primePrisms(piecesOf(model));
     return over ? exportOver(model, flat, rhino, version, over) : exportNew(model, flat, layerNames, rhino, version);
   } catch (err) {
     // rhino3dm's memory stops at 2 GB (how it is built), and past that it aborts rather than throwing; it is no use
@@ -145,6 +147,17 @@ export function export3dm(
     }
     throw err;
   }
+}
+
+/** Every piece's triangles in a drawing: its layers' objects, then its symbols' (the order the export reaches them in). */
+function piecesOf(model: RhinoModel): Float32Array[] {
+  const out: Float32Array[] = [];
+  const add = (objects: readonly ModelObject[]): void => {
+    for (const o of objects) for (const p of o.pieces) out.push(p.triangles);
+  };
+  for (const l of model.layers) add(l.objects);
+  for (const s of model.symbols ?? []) add(s.objects);
+  return out;
 }
 
 /** export3dm for a new file. */

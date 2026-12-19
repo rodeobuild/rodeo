@@ -28,9 +28,48 @@ const AGREE = 1e-4;
  * or rhino.wasm's prism_nums (operation 60) once a program hands it the module, which makes the same Prism to the bit.
  */
 export function prismOf(t: Float32Array): Prism | null {
+  if (primed.has(t)) return primed.get(t) ?? null;
   const r = wasm.call(60, [t]);
   if (r === NO_WASM) return prismOfTs(t);
   return r === null ? null : prismFromNums(r as number[]);
+}
+
+/** The answers primePrisms kept, by each piece's triangles (the same array, so a piece is looked up by identity). */
+const primed = new WeakMap<Float32Array, Prism | null>();
+
+/**
+ * Each piece's prism in one call (operation 72, rust/src/prism.rs's prisms_value): the pieces' triangles laid end to
+ * end, with each piece's float count. Null when no module is in use (the caller then goes piece by piece).
+ */
+function batchPrisms(pieces: readonly Float32Array[]): (Prism | null)[] | null {
+  let total = 0;
+  for (const t of pieces) total += t.length;
+  const flat = new Float32Array(total);
+  const counts: number[] = [];
+  let at = 0;
+  for (const t of pieces) {
+    flat.set(t, at);
+    at += t.length;
+    counts.push(t.length);
+  }
+  const r = wasm.call(72, [flat, counts]);
+  if (r === NO_WASM) return null;
+  return (r as (number[] | null)[]).map((x) => (x === null ? null : prismFromNums(x)));
+}
+
+/**
+ * Every drawing piece's prism, in one call when the module is in use, so an export is not one call a piece;
+ * prismOf then answers those pieces from what this keeps. Without the module, nothing is kept and prismOf goes piece by piece.
+ */
+export function primePrisms(pieces: readonly Float32Array[]): void {
+  if (pieces.length === 0) return;
+  const got = batchPrisms(pieces);
+  if (got) pieces.forEach((t, k) => primed.set(t, got[k] ?? null));
+}
+
+/** Each piece's prism (prismOf) for a list of pieces, in one call when the module is in use; prismOfTs piece by piece otherwise. */
+export function prismsOf(pieces: readonly Float32Array[]): (Prism | null)[] {
+  return batchPrisms(pieces) ?? pieces.map(prismOfTs);
 }
 
 /** A Prism from rhino.wasm's flat numbers (prism_nums): z0, z1, the outline, then the holes, each ring its count and x, y pairs. */

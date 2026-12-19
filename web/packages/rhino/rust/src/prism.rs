@@ -2,6 +2,7 @@
 //! TypeScript. Corners are matched by their exact coordinates; the TypeScript's Maps are kept in insertion order (OMap),
 //! since the order of its loops and holes is part of the answer.
 
+use crate::walk::nums;
 use rodeo_format::{js, Obj, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -399,6 +400,27 @@ pub fn prism_nums(p: Option<Prism>) -> Value {
             Value::Nums(out)
         }
     }
+}
+
+/// Every piece's prism in one call (operation 72): `flat` is the pieces' triangles one after another, and `counts` each
+/// piece's number of floats; the answer is each piece's prism_nums, in order, as prism_nums gives them. A piece's
+/// floats past the end of `flat` are left out, as a short list would be.
+pub fn prisms_value(flat: &Value, counts: &Value) -> Value {
+    let all: &[f32] = match flat {
+        Value::F32s(x) => x,
+        _ => &[],
+    };
+    let mut at = 0usize;
+    let mut out = Vec::new();
+    for c in nums(counts) {
+        let n = if c.is_finite() && c > 0.0 { c as usize } else { 0 };
+        let next = at.saturating_add(n);
+        let start = at.min(all.len());
+        let end = next.min(all.len());
+        out.push(prism_nums(prism_of(&all[start..end])));
+        at = next;
+    }
+    Value::Arr(out)
 }
 
 fn push_ring_nums(out: &mut Vec<f64>, r: &[P]) {
