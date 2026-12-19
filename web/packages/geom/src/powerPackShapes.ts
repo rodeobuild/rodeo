@@ -616,8 +616,31 @@ function withoutStraights(loop: readonly Point2[]): Point2[] {
 /**
  * The surface flattened: one piece for a developable mesh, or one to each smooth surface of a solid (a
  * cylinder gives a rectangle and two circles). Or a sentence, when one is curved two ways, as a sphere is.
+ * Routed to the module (op 607).
  */
 export function unfolded(triangles: ArrayLike<number>): FlatPiece[] | string {
+  const out = wasm.call(607, [Float64Array.from(triangles)]);
+  if (out === NO_WASM) return unfoldedTs(triangles);
+  // [0, the pieces] or [1, sentence]; each piece is [outline flat, holes flat each, width, height]
+  const [tag, body] = out as [number, string | [number[], number[][], number, number][]];
+  if (tag === 1) return body as string;
+  return (body as [number[], number[][], number, number][]).map(([outline, holes, width, height]) => ({
+    outline: pairsOf(outline),
+    holes: holes.map(pairsOf),
+    width,
+    height,
+  }));
+}
+
+/** a flat list of x, y pairs as the points they make */
+function pairsOf(flat: readonly number[]): Point2[] {
+  const out: Point2[] = [];
+  for (let i = 0; i + 1 < flat.length; i += 2) out.push([flat[i]!, flat[i + 1]!]);
+  return out;
+}
+
+/** unfolded in TypeScript alone (the body that geom.wasm's op 607 ports). */
+export function unfoldedTs(triangles: ArrayLike<number>): FlatPiece[] | string {
   const mesh = stitched(triangles);
   if (!mesh.triangles.length) return "This object shows no faces to unfold.";
   const sides = sidesOfMesh(mesh);
@@ -880,8 +903,25 @@ function continuing(trail: readonly Point3[], distance: number, kind: ExtendKind
   return Array.from({ length: steps }, (_, i) => add(centre, turned(from, n, (distance * (i + 1)) / steps / radius)));
 }
 
-/** The curve carried on past one end by `distance`, or a sentence saying why it can't be. */
+/** The curve carried on past one end by `distance`, or a sentence saying why it can't be. Routed to the module (op 609). */
 export function extendedCurve(c: LoftCurve, atStart: boolean, distance: number, kind: ExtendKind): Point3[] | string {
+  const out = wasm.call(609, [Float64Array.from(c.points.flatMap((p) => [...p])), c.closed ? 1 : 0, atStart ? 1 : 0, distance, kind === "smooth" ? 1 : 0]);
+  if (out === NO_WASM) return extendedCurveTs(c, atStart, distance, kind);
+  // [0, the points flat] or [1, sentence]
+  const [tag, body] = out as [number, number[] | string];
+  if (tag === 1) return body as string;
+  return triplesOf(body as number[]);
+}
+
+/** a flat list of x, y, z triples as the points they make */
+function triplesOf(flat: readonly number[]): Point3[] {
+  const out: Point3[] = [];
+  for (let i = 0; i + 2 < flat.length; i += 3) out.push([flat[i]!, flat[i + 1]!, flat[i + 2]!]);
+  return out;
+}
+
+/** extendedCurve in TypeScript alone (the body that geom.wasm's op 609 ports). */
+export function extendedCurveTs(c: LoftCurve, atStart: boolean, distance: number, kind: ExtendKind): Point3[] | string {
   if (c.closed) return "A closed curve can't be extended.";
   const points = atStart ? [...c.points].reverse() : [...c.points];
   const out: Point3[] = [];
@@ -945,8 +985,25 @@ export function openSurface(triangles: ArrayLike<number>): OpenSurface {
   return { mesh, edges: rimEdges(mesh) };
 }
 
-/** The rings carrying the surface on past one of its edges by `distance`. */
+/** The rings carrying the surface on past one of its edges by `distance`. Routed to the module (op 610). */
 export function surfaceExtension(surface: OpenSurface, edge: RimEdge, distance: number, kind: ExtendKind): SurfaceExtension {
+  const { mesh } = surface;
+  const out = wasm.call(610, [
+    Float64Array.from(mesh.points.flat()),
+    Float64Array.from(mesh.triangles.flat()),
+    Float64Array.from(edge.points),
+    edge.closed ? 1 : 0,
+    distance,
+    kind === "smooth" ? 1 : 0,
+  ]);
+  if (out === NO_WASM) return surfaceExtensionTs(surface, edge, distance, kind);
+  // [0, the edge's lines flat, the rings flat each]
+  const [, lines, rings] = out as [number, number[], number[][]];
+  return { edge: lines!, rings: rings!.map(triplesOf), closed: edge.closed };
+}
+
+/** surfaceExtension in TypeScript alone (the body that geom.wasm's op 610 ports). */
+export function surfaceExtensionTs(surface: OpenSurface, edge: RimEdge, distance: number, kind: ExtendKind): SurfaceExtension {
   const { mesh } = surface;
   const neighbours = new Map<number, Set<number>>();
   const thirdOf = new Map<string, number>();

@@ -10,7 +10,7 @@ use crate::solid::{js_max, js_min, outward, stitched};
 use rodeo_format::js::round as js_round;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{js, Key, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// the size of the points' box, the longest way
 fn size_of(points: &[V3]) -> f64 {
@@ -588,8 +588,612 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 Err(msg) => Value::Arr(vec![Value::Num(1.0), Value::Str(msg)]),
             })
         }
+        7 => {
+            // 607 unfolded(flat triangles): [0, the pieces] with each piece as [outline flat, holes flat each, width,
+            // height], or [1, sentence]
+            let flat = read_f64s(input.at(0))?;
+            Ok(match unfolded(&flat)? {
+                Ok(pieces) => Value::Arr(vec![
+                    Value::Num(0.0),
+                    Value::Arr(
+                        pieces
+                            .into_iter()
+                            .map(|p| {
+                                Value::Arr(vec![
+                                    Value::Nums(flat_points(&p.outline)),
+                                    Value::Arr(p.holes.iter().map(|h| Value::Nums(flat_points(h))).collect()),
+                                    Value::Num(p.width),
+                                    Value::Num(p.height),
+                                ])
+                            })
+                            .collect(),
+                    ),
+                ]),
+                Err(msg) => Value::Arr(vec![Value::Num(1.0), Value::Str(msg)]),
+            })
+        }
+        9 => {
+            // 609 extendedCurve(points flat, closed, atStart, distance, smooth): [0, the points flat] or [1, sentence]
+            let flat = read_f64s(input.at(0))?;
+            let (closed, at_start) = (num_at(&input, 1)? == 1.0, num_at(&input, 2)? == 1.0);
+            let (distance, smooth) = (num_at(&input, 3)?, num_at(&input, 4)? == 1.0);
+            Ok(match extended_curve(&triples_of(&flat), closed, at_start, distance, smooth) {
+                Ok(points) => Value::Arr(vec![Value::Num(0.0), Value::Nums(flat3(&points))]),
+                Err(msg) => Value::Arr(vec![Value::Num(1.0), Value::Str(msg)]),
+            })
+        }
+        10 => {
+            // 610 surfaceExtension(mesh points flat, mesh triangles flat, edge point numbers, closed, distance, smooth):
+            // [0, the edge's lines flat, the rings flat each]; an edge with no points hands off to the TypeScript
+            let points = triples_of(&read_f64s(input.at(0))?);
+            let flat_tris = read_f64s(input.at(1))?;
+            let tris: Vec<[usize; 3]> = flat_tris.chunks_exact(3).map(|c| [c[0] as usize, c[1] as usize, c[2] as usize]).collect();
+            let edge: Vec<usize> = read_f64s(input.at(2))?.iter().map(|&x| x as usize).collect();
+            let (closed, distance, smooth) = (num_at(&input, 3)? == 1.0, num_at(&input, 4)?, num_at(&input, 5)? == 1.0);
+            let (lines, rings) = surface_extension(&points, &tris, &edge, closed, distance, smooth)?;
+            Ok(Value::Arr(vec![Value::Num(0.0), Value::Nums(lines), Value::Arr(rings.iter().map(|r| Value::Nums(flat3(r))).collect())]))
+        }
         _ => Err(format!("no operation {own} in power")),
     }
+}
+
+// ---- Unfold Surfaces (op 607) -----------------------------------------------
+
+type P2 = [f64; 2];
+
+const CREASE: f64 = (20.0 * std::f64::consts::PI) / 180.0;
+/// the most curvature, added over a surface's points in radians, it can have and still count as developable
+const CURVED: f64 = (3.0 * std::f64::consts::PI) / 180.0;
+
+/// One flat piece: its outline, anticlockwise, with its longest side along x and its box's corner at 0, 0; the holes in
+/// the same frame; and the box's width and height.
+pub struct FlatPiece {
+    pub outline: Vec<P2>,
+    pub holes: Vec<Vec<P2>>,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A side of a mesh: the corners the first triangle that has it gives, and every triangle that has it.
+struct USide {
+    a: usize,
+    b: usize,
+    tris: Vec<usize>,
+}
+
+/// The sides of a mesh in the order the TypeScript's Map keeps them.
+fn unfold_sides(tris: &[[usize; 3]]) -> Vec<USide> {
+    let mut index: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut sides: Vec<USide> = Vec::new();
+    for (i, t) in tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let key = if a < b { (a, b) } else { (b, a) };
+            match index.get(&key) {
+                Some(&s) => sides[s].tris.push(i),
+                None => {
+                    index.insert(key, sides.len());
+                    sides.push(USide { a, b, tris: vec![i] });
+                }
+            }
+        }
+    }
+    sides
+}
+
+/// find with the halving the TypeScript's parent maps use
+fn union_find(parent: &mut [usize], mut i: usize) -> usize {
+    while parent[i] != i {
+        let g = parent[parent[i]];
+        parent[i] = g;
+        i = g;
+    }
+    i
+}
+
+/// The triangles in pieces, joined across any side where the faces turn by no more than `most`.
+fn groups_by(count: usize, sides: &[USide], turn: &[f64], most: f64) -> Vec<Vec<usize>> {
+    let mut parent: Vec<usize> = (0..count).collect();
+    for (k, s) in sides.iter().enumerate() {
+        if s.tris.len() == 2 && turn[k] <= most {
+            let ra = union_find(&mut parent, s.tris[0]);
+            let rb = union_find(&mut parent, s.tris[1]);
+            parent[ra] = rb;
+        }
+    }
+    let mut slot: HashMap<usize, usize> = HashMap::new();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for i in 0..count {
+        let r = union_find(&mut parent, i);
+        match slot.get(&r) {
+            Some(&g) => groups[g].push(i),
+            None => {
+                slot.insert(r, groups.len());
+                groups.push(vec![i]);
+            }
+        }
+    }
+    groups
+}
+
+/// Whether the triangles flatten without stretching: no point inside them curved, but for a cone's one tip.
+fn developable(tris: &[[usize; 3]], pts: &[V3], group: &[usize], sides: &[USide]) -> bool {
+    let mut inside = vec![false; tris.len()];
+    for &g in group {
+        inside[g] = true;
+    }
+    let mut rim = vec![false; pts.len()];
+    for s in sides {
+        let here = s.tris.iter().filter(|&&t| inside[t]).count();
+        if here == 1 || here > 2 {
+            rim[s.a] = true;
+            rim[s.b] = true;
+        }
+    }
+    let mut angles = vec![0.0f64; pts.len()];
+    let mut touched = vec![false; pts.len()];
+    for &i in group {
+        let t = tris[i];
+        for k in 0..3 {
+            if rim[t[k]] {
+                continue;
+            }
+            let u = unit(sub(pts[t[(k + 1) % 3]], pts[t[k]]));
+            let v = unit(sub(pts[t[(k + 2) % 3]], pts[t[k]]));
+            touched[t[k]] = true;
+            angles[t[k]] += js::acos(js::min(1.0, js::max(-1.0, dot(u, v))));
+        }
+    }
+    let mut curved: Vec<f64> = (0..pts.len()).filter(|&p| touched[p]).map(|p| (2.0 * std::f64::consts::PI - angles[p]).abs()).collect();
+    curved.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+    curved.iter().skip(1).fold(0.0, |n, c| n + c) <= CURVED
+}
+
+/// The triangles laid out flat, each hinged to a neighbour across its flattest side; each triangle's corners in the
+/// plane, in the order the triangles were placed (the TypeScript's Map order).
+fn laid_out(tris: &[[usize; 3]], pts: &[V3], group: &[usize], sides: &[USide], turn: &[f64]) -> Result<Vec<[P2; 3]>, String> {
+    let mut inside = vec![false; tris.len()];
+    for &g in group {
+        inside[g] = true;
+    }
+    let mut hinges: Vec<usize> = (0..sides.len()).filter(|&k| sides[k].tris.len() == 2 && inside[sides[k].tris[0]] && inside[sides[k].tris[1]]).collect();
+    hinges.sort_by(|&p, &q| turn[p].partial_cmp(&turn[q]).unwrap_or(std::cmp::Ordering::Equal));
+    let mut parent: Vec<usize> = (0..tris.len()).collect();
+    let mut tree: Vec<Vec<usize>> = vec![Vec::new(); tris.len()];
+    for &k in &hinges {
+        let s = &sides[k];
+        let x = union_find(&mut parent, s.tris[0]);
+        let y = union_find(&mut parent, s.tris[1]);
+        if x == y {
+            continue;
+        }
+        parent[x] = y;
+        for &t in &s.tris {
+            tree[t].push(k);
+        }
+    }
+    let mut placed: Vec<Option<[P2; 3]>> = vec![None; tris.len()];
+    let mut order: Vec<usize> = Vec::new();
+    let start = group[0];
+    let [p, q, r] = tris[start].map(|i| pts[i]);
+    let ab = sub(q, p);
+    let along = length(ab);
+    let s0 = dot(sub(r, p), ab) / (along * along);
+    placed[start] = Some([[0.0, 0.0], [along, 0.0], [s0 * along, length(sub(sub(r, p), scale(ab, s0)))]]);
+    order.push(start);
+    let mut queue = vec![start];
+    while let Some(t) = queue.pop() {
+        let flat = placed[t].ok_or_else(|| to_typescript("a triangle laid out before it is placed"))?;
+        let corners = tris[t];
+        for &k in &tree[t] {
+            let side = &sides[k];
+            let other = if side.tris[0] == t { side.tris[1] } else { side.tris[0] };
+            if placed[other].is_some() {
+                continue;
+            }
+            let (ia, ib) = match (corners.iter().position(|&c| c == side.a), corners.iter().position(|&c| c == side.b)) {
+                (Some(a), Some(b)) => (a, b),
+                _ => return Err(to_typescript("a side whose corners are not in its triangle")),
+            };
+            let (pp, qq) = (flat[ia], flat[ib]);
+            let third = match (0..3).find(|&m| corners[m] != side.a && corners[m] != side.b) {
+                Some(m) => flat[m],
+                None => return Err(to_typescript("a triangle with no third corner")),
+            };
+            let its = tris[other];
+            let far = match its.iter().find(|&&v| v != side.a && v != side.b) {
+                Some(&v) => v,
+                None => return Err(to_typescript("a triangle with no far corner")),
+            };
+            let d = sub(pts[side.b], pts[side.a]);
+            let w = sub(pts[far], pts[side.a]);
+            let s = dot(w, d) / dot(d, d);
+            let h = length(sub(w, scale(d, s)));
+            let (qx, qy) = (qq[0] - pp[0], qq[1] - pp[1]);
+            let hn = js::hypot2(qx, qy);
+            let n = if hn == 0.0 || hn.is_nan() { 1.0 } else { hn };
+            // across the hinge from its neighbour
+            let away = if qx * (third[1] - pp[1]) - qy * (third[0] - pp[0]) > 0.0 { -1.0 } else { 1.0 };
+            let rr: P2 = [pp[0] + s * qx + (away * h * -qy) / n, pp[1] + s * qy + (away * h * qx) / n];
+            let mut out = [[0.0f64; 2]; 3];
+            for (m, &v) in its.iter().enumerate() {
+                out[m] = if v == side.a {
+                    pp
+                } else if v == side.b {
+                    qq
+                } else {
+                    rr
+                };
+            }
+            placed[other] = Some(out);
+            order.push(other);
+            queue.push(other);
+        }
+    }
+    Ok(order.iter().map(|&t| placed[t].unwrap_or([[0.0; 2]; 3])).collect())
+}
+
+/// The key a cell number keeps in a Map: -0 is 0 and every NaN is one key, as their strings are.
+fn cell_key(v: f64) -> u64 {
+    if v.is_nan() {
+        f64::NAN.to_bits()
+    } else if v == 0.0 {
+        0
+    } else {
+        v.to_bits()
+    }
+}
+
+/// The index of the point within tol of p (the first in the cells' order), or a new one for it.
+fn outline_id(points: &mut Vec<P2>, cells: &mut HashMap<(u64, u64), Vec<usize>>, p: P2, tol: f64) -> Result<usize, String> {
+    let (cx, cy) = ((p[0] / (2.0 * tol)).floor(), (p[1] / (2.0 * tol)).floor());
+    if cx.is_infinite() || cy.is_infinite() {
+        return Err(to_typescript("a point too far off to cell"));
+    }
+    let mut x = cx - 1.0;
+    while x <= cx + 1.0 {
+        let mut y = cy - 1.0;
+        while y <= cy + 1.0 {
+            if let Some(list) = cells.get(&(cell_key(x), cell_key(y))) {
+                for &i in list {
+                    if js::hypot2(points[i][0] - p[0], points[i][1] - p[1]) <= tol {
+                        return Ok(i);
+                    }
+                }
+            }
+            y += 1.0;
+        }
+        x += 1.0;
+    }
+    points.push(p);
+    let id = points.len() - 1;
+    cells.entry((cell_key(cx), cell_key(cy))).or_default().push(id);
+    Ok(id)
+}
+
+/// The outlines of triangles in the plane, as loops running anticlockwise round what they hold.
+fn outlines_of(placed: &[[P2; 3]], tol: f64) -> Result<Vec<Vec<P2>>, String> {
+    let mut points: Vec<P2> = Vec::new();
+    let mut cells: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
+    let mut directed: HashSet<(usize, usize)> = HashSet::new();
+    let mut all: Vec<(usize, usize)> = Vec::new();
+    for c in placed {
+        let area = (c[1][0] - c[0][0]) * (c[2][1] - c[0][1]) - (c[2][0] - c[0][0]) * (c[1][1] - c[0][1]);
+        let corners = if area >= 0.0 { [c[0], c[1], c[2]] } else { [c[0], c[2], c[1]] };
+        let mut ids = [0usize; 3];
+        for k in 0..3 {
+            ids[k] = outline_id(&mut points, &mut cells, corners[k], tol)?;
+        }
+        for k in 0..3 {
+            let (a, b) = (ids[k], ids[(k + 1) % 3]);
+            all.push((a, b));
+            directed.insert((a, b));
+        }
+    }
+    let mut next: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut keys: Vec<usize> = Vec::new();
+    for &(a, b) in &all {
+        if a == b || directed.contains(&(b, a)) {
+            continue;
+        }
+        match next.get_mut(&a) {
+            Some(v) => v.push(b),
+            None => {
+                next.insert(a, vec![b]);
+                keys.push(a);
+            }
+        }
+    }
+    let mut loops: Vec<Vec<P2>> = Vec::new();
+    for &start in &keys {
+        while next.get(&start).is_some_and(|v| !v.is_empty()) {
+            let mut lp = vec![start];
+            let mut at = next.get_mut(&start).and_then(|v| v.pop()).unwrap_or(start);
+            while at != start {
+                lp.push(at);
+                match next.get_mut(&at) {
+                    Some(out) if !out.is_empty() => at = out.pop().unwrap_or(start),
+                    _ => break,
+                }
+            }
+            if lp.len() >= 3 {
+                loops.push(lp.iter().map(|&i| points[i]).collect());
+            }
+        }
+    }
+    Ok(loops)
+}
+
+/// The loop without the points along a straight run.
+fn without_straights(lp: &[P2]) -> Vec<P2> {
+    let n = lp.len();
+    (0..n)
+        .filter(|&i| {
+            let (a, p, b) = (lp[(i + n - 1) % n], lp[i], lp[(i + 1) % n]);
+            let (ux, uy, vx, vy) = (p[0] - a[0], p[1] - a[1], b[0] - p[0], b[1] - p[1]);
+            (ux * vy - uy * vx).abs() > 1e-5 * js::hypot2(ux, uy) * js::hypot2(vx, vy)
+        })
+        .map(|i| lp[i])
+        .collect()
+}
+
+/// areaOf: the loop's area, signed
+fn area_of(lp: &[P2]) -> f64 {
+    let n = lp.len();
+    let sum = (0..n).fold(0.0, |acc, i| {
+        let (p, q) = (lp[i], lp[(i + 1) % n]);
+        acc + p[0] * q[1] - q[0] * p[1]
+    });
+    sum / 2.0
+}
+
+fn flat_points(ps: &[P2]) -> Vec<f64> {
+    ps.iter().flat_map(|p| [p[0], p[1]]).collect()
+}
+
+/// unfolded: the surface flattened, one piece to each developable group of triangles. Ok(Err) is a sentence.
+pub fn unfolded(flat: &[f64]) -> Result<Result<Vec<FlatPiece>, String>, String> {
+    let (tol, pts, tris) = stitched(flat)?;
+    if tris.is_empty() {
+        return Ok(Err("This object shows no faces to unfold.".into()));
+    }
+    let sides = unfold_sides(&tris);
+    let normals: Vec<V3> = tris.iter().map(|t| unit(cross(sub(pts[t[1]], pts[t[0]]), sub(pts[t[2]], pts[t[0]])))).collect();
+    let turn: Vec<f64> = sides
+        .iter()
+        .map(|s| {
+            if s.tris.len() == 2 {
+                js::acos(js::min(1.0, js::max(-1.0, dot(normals[s.tris[0]], normals[s.tris[1]]))))
+            } else {
+                std::f64::consts::PI
+            }
+        })
+        .collect();
+    // the TypeScript sorts hinges by these; a NaN would make its sort order depend on the engine, so it answers those
+    if turn.iter().any(|t| t.is_nan()) {
+        return Err(to_typescript("a turn that is not a number"));
+    }
+    let count = tris.len();
+    let whole = groups_by(count, &sides, &turn, std::f64::consts::PI);
+    let groups = if whole.iter().all(|g| developable(&tris, &pts, g, &sides)) {
+        whole
+    } else {
+        groups_by(count, &sides, &turn, CREASE)
+    };
+    if !groups.iter().all(|g| developable(&tris, &pts, g, &sides)) {
+        return Ok(Err("This surface is curved two ways, as a sphere is, and won't flatten without stretching.".into()));
+    }
+    let mut pieces: Vec<FlatPiece> = Vec::new();
+    for g in &groups {
+        let placed = laid_out(&tris, &pts, g, &sides, &turn)?;
+        let loops: Vec<Vec<P2>> = outlines_of(&placed, tol * 4.0)?.iter().map(|l| without_straights(l)).filter(|l| l.len() >= 3).collect();
+        if loops.is_empty() {
+            continue;
+        }
+        let areas: Vec<f64> = loops.iter().map(|l| area_of(l)).collect();
+        // the sort below compares these; a NaN or an infinity there would make V8's sort order depend on the engine
+        if loops.len() >= 2 && areas.iter().any(|a| !a.is_finite()) {
+            return Err(to_typescript("an area that is not a number"));
+        }
+        // biggest first, the rest in the order they came (a stable sort, as the TypeScript's)
+        let mut idx: Vec<usize> = (0..loops.len()).collect();
+        idx.sort_by(|&x, &y| areas[y].abs().partial_cmp(&areas[x].abs()).unwrap_or(std::cmp::Ordering::Equal));
+        let ordered: Vec<&Vec<P2>> = idx.iter().map(|&i| &loops[i]).collect();
+        let outer = ordered[0];
+        // square to the page by its longest side
+        let mut best = 0.0f64;
+        let mut turn_a = 0.0f64;
+        for i in 0..outer.len() {
+            let (p, q) = (outer[i], outer[(i + 1) % outer.len()]);
+            let d = js::hypot2(q[0] - p[0], q[1] - p[1]);
+            if d > best + 1e-9 {
+                best = d;
+                turn_a = js::atan2(q[1] - p[1], q[0] - p[0]);
+            }
+        }
+        let (c, s) = (js::cos(-turn_a), js::sin(-turn_a));
+        let round = |p: P2| -> P2 { [p[0] * c - p[1] * s, p[0] * s + p[1] * c] };
+        let o: Vec<P2> = outer.iter().map(|&p| round(p)).collect();
+        let h: Vec<Vec<P2>> = ordered[1..].iter().map(|l| l.iter().map(|&p| round(p)).collect()).collect();
+        let xs: Vec<f64> = o.iter().map(|p| p[0]).collect();
+        let ys: Vec<f64> = o.iter().map(|p| p[1]).collect();
+        let (x0, y0) = (js::min_of(&xs), js::min_of(&ys));
+        let at_origin = |l: &[P2]| -> Vec<P2> { l.iter().map(|p| [p[0] - x0, p[1] - y0]).collect() };
+        pieces.push(FlatPiece {
+            outline: at_origin(&o),
+            holes: h.iter().map(|l| at_origin(l)).collect(),
+            width: js::max_of(&xs) - x0,
+            height: js::max_of(&ys) - y0,
+        });
+    }
+    if pieces.is_empty() {
+        return Ok(Err("This object shows no faces to unfold.".into()));
+    }
+    Ok(Ok(pieces))
+}
+
+// ---- Extend (ops 609, 610) ---------------------------------------------------
+
+const SMOOTH_STEPS: usize = 8;
+
+fn triples_of(flat: &[f64]) -> Vec<V3> {
+    flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()
+}
+
+fn flat3(ps: &[V3]) -> Vec<f64> {
+    ps.iter().flat_map(|p| *p).collect()
+}
+
+fn num_at(input: &Value, at: usize) -> Result<f64, String> {
+    match input.at(at) {
+        Value::Num(x) => Ok(*x),
+        _ => Err("an argument that is not a number".into()),
+    }
+}
+
+/// turned(v, n, angle): v turned by `angle` about the unit axis n
+fn turned(v: V3, n: V3, angle: f64) -> V3 {
+    let (c, s) = (js::cos(angle), js::sin(angle));
+    add(add(scale(v, c), scale(cross(n, v), s)), scale(n, dot(n, v) * (1.0 - c)))
+}
+
+/// continuing: the points carrying on from the end of the trail by `distance`, straight along `straight` or round the
+/// circle through its last three points (the smooth kind only)
+fn continuing(trail: &[V3], distance: f64, smooth: bool, straight: Option<V3>) -> Vec<V3> {
+    let end = trail[trail.len() - 1];
+    let before = trail[trail.len() - 2];
+    let way = straight.unwrap_or_else(|| unit(sub(end, before)));
+    let steps = if smooth { SMOOTH_STEPS } else { 1 };
+    let ahead = || -> Vec<V3> { (0..steps).map(|i| add(end, scale(way, (distance * (i + 1) as f64) / steps as f64))).collect() };
+    if !smooth || trail.len() < 3 {
+        return ahead();
+    }
+    let earlier = trail[trail.len() - 3];
+    let (u, v) = (sub(before, earlier), sub(end, before));
+    let normal = cross(u, v);
+    let area = length(normal);
+    if area <= 1e-9 * length(u) * length(v) {
+        return ahead();
+    }
+    let n = unit(normal);
+    // the circle's centre, from the triangle of the three points
+    let (ab, ac) = (sub(before, earlier), sub(end, earlier));
+    let across = cross(ab, ac);
+    let k = 1.0 / (2.0 * dot(across, across));
+    let centre = add(earlier, scale(add(scale(cross(ac, across), dot(ab, ab)), scale(cross(across, ab), dot(ac, ac))), k));
+    let radius = length(sub(end, centre));
+    let from = sub(end, centre);
+    (0..steps).map(|i| add(centre, turned(from, n, (distance * (i + 1) as f64) / steps as f64 / radius))).collect()
+}
+
+/// extendedCurve: the curve carried on past one end (Ok), or the sentence for why it can't be (Err)
+fn extended_curve(points: &[V3], closed: bool, at_start: bool, distance: f64, smooth: bool) -> Result<Vec<V3>, String> {
+    if closed {
+        return Err("A closed curve can't be extended.".into());
+    }
+    let mut pts = points.to_vec();
+    if at_start {
+        pts.reverse();
+    }
+    let mut out: Vec<V3> = Vec::new();
+    for p in pts {
+        if out.last().is_none_or(|&last| length(sub(p, last)) > 1e-6) {
+            out.push(p);
+        }
+    }
+    if out.len() < 2 {
+        return Err("This curve has no length to carry on from.".into());
+    }
+    let from = out.len().saturating_sub(3);
+    let carried = continuing(&out[from..], distance, smooth, None);
+    out.extend(carried);
+    if at_start {
+        out.reverse();
+    }
+    Ok(out)
+}
+
+/// surfaceExtension: the edge's lines (6 numbers each) and the rings carried out from it, the first being the edge
+/// itself. Err hands the input to the TypeScript.
+fn surface_extension(points: &[V3], tris: &[[usize; 3]], edge: &[usize], closed: bool, distance: f64, smooth: bool) -> Result<(Vec<f64>, Vec<Vec<V3>>), String> {
+    let count = edge.len();
+    if count == 0 {
+        return Err(to_typescript("an edge with no points"));
+    }
+    let mut neighbours: Vec<Vec<usize>> = vec![Vec::new(); points.len()];
+    let mut third: HashMap<(usize, usize), usize> = HashMap::new();
+    for t in tris {
+        for k in 0..3 {
+            let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            for x in [b, c] {
+                if !neighbours[a].contains(&x) {
+                    neighbours[a].push(x);
+                }
+            }
+            third.insert((a, b), c);
+            third.insert((b, a), c);
+        }
+    }
+    let sides_at = |i: usize| -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        if closed || i > 0 {
+            out.push((edge[(i + count - 1) % count], edge[i]));
+        }
+        if closed || i + 1 < count {
+            out.push((edge[i], edge[(i + 1) % count]));
+        }
+        out
+    };
+    // the way each point of the edge faces off the surface
+    let away: Vec<V3> = (0..count)
+        .map(|i| {
+            let mut sum: V3 = [0.0; 3];
+            for (a, b) in sides_at(i) {
+                let (pa, pb) = (points[a], points[b]);
+                let Some(&tp) = third.get(&(a, b)) else { continue };
+                let across = sub(points[tp], pa);
+                let along = unit(sub(pb, pa));
+                sum = add(sum, unit(sub(scale(along, dot(across, along)), across)));
+            }
+            unit(sum)
+        })
+        .collect();
+    // the neighbour of `from` that lies most along `way` (more than half), the first of the largest
+    let best = |from: usize, way: V3| -> Option<usize> {
+        let mut pick = None;
+        let mut most = 0.5;
+        for &u in &neighbours[from] {
+            let c = dot(unit(sub(points[from], points[u])), way);
+            if c > most {
+                pick = Some(u);
+                most = c;
+            }
+        }
+        pick
+    };
+    // up the surface from one point of the edge, the way it runs on inward
+    let trail_of = |i: usize| -> Vec<V3> {
+        let v0 = edge[i];
+        match best(v0, away[i]) {
+            None => vec![sub(points[v0], away[i]), points[v0]],
+            Some(v1) => match best(v1, unit(sub(points[v0], points[v1]))) {
+                None => vec![points[v1], points[v0]],
+                Some(v2) => vec![points[v2], points[v1], points[v0]],
+            },
+        }
+    };
+    let carried: Vec<Vec<V3>> = (0..count).map(|i| continuing(&trail_of(i), distance, smooth, if smooth { None } else { Some(away[i]) })).collect();
+    let mut rings: Vec<Vec<V3>> = vec![edge.iter().map(|&p| points[p]).collect()];
+    for k in 0..carried[0].len() {
+        rings.push(carried.iter().map(|c| c[k]).collect());
+    }
+    let mut lines: Vec<f64> = Vec::new();
+    let n_lines = count + usize::from(closed);
+    for i in 0..n_lines - 1 {
+        lines.extend(points[edge[i]]);
+        lines.extend(points[edge[(i + 1) % count]]);
+    }
+    Ok((lines, rings))
 }
 
 /// Curves from the module's input: all their points flat, how many points each has, and whether each closes (1 or 0).
