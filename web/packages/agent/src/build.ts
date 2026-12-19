@@ -2539,10 +2539,20 @@ function buildPart(r: Reader, out: Out): void {
   const solid = body && cut.length ? subtractMeshes(body, cut, PART_TRIANGLES)?.triangles : body;
   if (!solid || solid.length < 36) r.fail("nothing is left once the cuts are taken away");
   // specks under a hundredth of a millimetre go: they print as nothing and read as faults
-  const tris = outward(cleanMesh(solid, 0.01), 1e-6);
+  out.add("Parts", name, color, partMeshOf(outward(cleanMesh(solid, 0.01), 1e-6)));
+}
+
+/** A part's closed mesh from its cleaned triangles (x y z a corner, 9 a triangle): build operation 603, in Rust. */
+export function partMeshOf(tris: ArrayLike<number>): Shape | null {
+  const out = wasm.call(603, [tris]);
+  return out !== NO_WASM ? (out as Shape | null) : partMeshOfTs(tris);
+}
+
+/** partMeshOf's TypeScript body. */
+export function partMeshOfTs(tris: ArrayLike<number>): Shape | null {
   const faces: V3[][] = [];
   for (let i = 0; i + 8 < tris.length; i += 9) faces.push([[tris[i], tris[i + 1], tris[i + 2]], [tris[i + 3], tris[i + 4], tris[i + 5]], [tris[i + 6], tris[i + 7], tris[i + 8]]]);
-  out.add("Parts", name, color, meshOf(faces));
+  return meshOf(faces);
 }
 
 // ---- the build ---------------------------------------------------------------------------------

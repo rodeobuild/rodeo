@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { differ } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { buildParts, partShapeTs } from "./build.ts";
+import { buildParts, partMeshOfTs, partShapeTs } from "./build.ts";
 
 let failures = 0;
 let cases = 0;
@@ -306,6 +306,114 @@ await solidCase("sphere", "sphere", { kind: "sphere", at: [5, 5], z: 600, radius
 await solidCase("cylinder", "cylinder", { kind: "cylinder", at: [5, 5], radius: 80, base: 100, top: 900, sides: 24 });
 await solidCase("prism ok", "prism", { kind: "prism", outline: [[0, 0], [2000, 0], [2000, 1000], [0, 1000]], top: 3000, base: 200 });
 console.log(`solids: element cases with parts ${nonEmpty} (running total)`);
+
+// ---- a part's mesh (operation 603) from triangles: made-up soups (boxes, flipped windings, repeats, slivers, noise, few triangles)
+function boxSoup(o: number[], d: number[], flip: boolean): number[] {
+  const p = (i: number, j: number, k: number): number[] => [o[0] + i * d[0], o[1] + j * d[1], o[2] + k * d[2]];
+  const quads: number[][][] = [
+    [p(0, 0, 0), p(1, 0, 0), p(1, 1, 0), p(0, 1, 0)],
+    [p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)],
+    [p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1)],
+    [p(0, 1, 0), p(1, 1, 0), p(1, 1, 1), p(0, 1, 1)],
+    [p(0, 0, 0), p(0, 1, 0), p(0, 1, 1), p(0, 0, 1)],
+    [p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1)],
+  ];
+  const out: number[] = [];
+  for (const q of quads) {
+    const tri = flip ? [[q[0], q[2], q[1]], [q[0], q[3], q[2]]] : [[q[0], q[1], q[2]], [q[0], q[2], q[3]]];
+    for (const t of tri) out.push(...t[0], ...t[1], ...t[2]);
+  }
+  return out;
+}
+
+const SHAPES: ((n: number) => number[])[] = [
+  () => boxSoup([0, 0, 0], [1000, 600, 2400], false),
+  (n) => boxSoup([between(-900, 900), between(-900, 900), 0], [between(1, 400), between(1, 400), between(0.5, 3000)], n % 2 === 0),
+  () => boxSoup([0, 0, 0], [0.004, 500, 500], false),
+  () => boxSoup([0, 0, 0], [1e6, 1e6, 1e6], true),
+  () => boxSoup([0, 0, 0], [0, 0, 0], false),
+  () => [0, 0, 0, 1, 0, 0, 0, 1, 0],
+  () => [],
+  () => [1, 2, 3, 4, 5],
+  () => boxSoup([-50, -50, -50], [100, 100, 100], false).concat(boxSoup([20, 20, 20], [100, 100, 100], true)),
+  (n) => Array.from({ length: 9 * (1 + (n % 40)) }, () => between(-1000, 1000)),
+];
+let meshCases = 0;
+let meshNonEmpty = 0;
+for (let n = 0; n < 240; n++) {
+  const tris = SHAPES[n % SHAPES.length](n);
+  meshCases++;
+  await wasm.use(bytes);
+  let got: unknown;
+  let gotErr: string | undefined;
+  try {
+    got = wasm.strict(603, [tris]);
+  } catch (err) {
+    gotErr = (err as Error).message;
+  }
+  const ts = partMeshOfTs(tris);
+  if (gotErr !== undefined) {
+    failures++;
+    console.log(`FAIL part mesh ${n}: ${gotErr}`);
+    continue;
+  }
+  if (ts) meshNonEmpty++;
+  const d = differ(got, ts, `part mesh ${n}`);
+  if (d) {
+    failures++;
+    console.log(`FAIL part mesh ${n}: ${d.slice(0, 240)}`);
+  }
+}
+console.log(`part meshes ${meshCases}, with a mesh ${meshNonEmpty}`);
+
+// ---- part elements end to end (the csg stays in TypeScript): buildParts with the module and without
+let partCases = 0;
+let partWithParts = 0;
+const SHAPE_KINDS: Record<string, unknown>[] = [
+  { box: [0, 0, 0, 1000, 1000, 2400] },
+  { box: [500, 500, 0, 300, 300, 2000] },
+  { box: [0, 0, 0, 1000, 1000, 0] },
+  { outline: [[0, 0], [1000, 0], [1000, 600], [0, 600]], from: 0, to: 2400, plane: "xy" },
+  { circle: [400, 300, 120], sides: 24, from: -200, to: 900, plane: "xz" },
+  { rect: [100, 100, 500, 400], round: 60, from: 0, to: 3000, plane: "yz" },
+  { outline: [[0, 0], [1000, 0], [1000, 600], [0, 600]], from: 100, to: 300, plane: "yz" },
+];
+for (let n = 0; n < 160; n++) {
+  const add = [pick(SHAPE_KINDS), ...(rnd() < 0.5 ? [pick(SHAPE_KINDS)] : [])];
+  const cut = rnd() < 0.5 ? [pick(SHAPE_KINDS)] : [];
+  const element = { kind: "part", name: "Part", add, ...(cut.length ? { cut } : {}), color: "#808080" };
+  partCases++;
+  await wasm.use(null);
+  let ts: ReturnType<typeof buildParts> | undefined;
+  let tsErr: string | undefined;
+  try {
+    ts = buildParts([element]);
+  } catch (err) {
+    tsErr = (err as Error).message;
+  }
+  await wasm.use(bytes);
+  let mod: ReturnType<typeof buildParts> | undefined;
+  let modErr: string | undefined;
+  try {
+    mod = buildParts([element]);
+  } catch (err) {
+    modErr = (err as Error).message;
+  }
+  if (tsErr !== modErr) {
+    failures++;
+    console.log(`FAIL part element ${n}: module "${modErr}" vs TypeScript "${tsErr}"`);
+    continue;
+  }
+  if (ts && mod) {
+    if (ts.parts.length) partWithParts++;
+    const d = differ(mod, ts, `part element ${n}`);
+    if (d) {
+      failures++;
+      console.log(`FAIL part element ${n}: ${d.slice(0, 240)}`);
+    }
+  }
+}
+console.log(`part elements ${partCases}, with parts ${partWithParts}`);
 
 for (const [m, n] of messages) console.log(`  ${n} x ${m}`);
 console.log(`cases ${cases}, non-empty ${nonEmpty}, errors ${errors}, failures ${failures}`);

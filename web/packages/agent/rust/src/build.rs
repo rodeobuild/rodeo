@@ -332,6 +332,13 @@ pub fn part_shape(where_: &str, list: &str, i: usize, s: &Value) -> Result<Vec<f
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         2 => crate::solids::call(own, input),
+        3 => {
+            let tris = input.at(0).nums().ok_or("the triangles are a list of numbers")?;
+            Ok(match crate::solids::part_mesh(&tris) {
+                Some(s) => crate::solids::shape_value(&s),
+                None => Value::Null,
+            })
+        }
         1 => {
             let where_ = input.at(0).as_str().ok_or("the element's name is a string")?;
             let list = input.at(1).as_str().ok_or("the list is a string")?;

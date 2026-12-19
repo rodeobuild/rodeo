@@ -244,7 +244,7 @@ fn det3(a: V3, b: V3, c: V3) -> f64 {
 }
 
 /// meshOf: a closed mesh from consistently wound faces, or None when fewer than four faces or no volume.
-fn mesh_of(faces: &[Vec<V3>]) -> Option<Shape> {
+pub(crate) fn mesh_of(faces: &[Vec<V3>]) -> Option<Shape> {
     let mut loops: Vec<Vec<V3>> = Vec::new();
     for f in faces {
         let n = f.len();
@@ -376,7 +376,7 @@ fn cone(c: P, r0: f64, r1: f64, z0: f64, z1: f64, n: usize) -> Option<Shape> {
 }
 
 /// The value of a shape for the TypeScript: { kind, outline, z0, z1 } or { kind, faces } with x, y (prism) and flat faces.
-fn shape_value(s: &Shape) -> Value {
+pub(crate) fn shape_value(s: &Shape) -> Value {
     match s {
         Shape::Prism { outline, z0, z1 } => Obj::new()
             .set("kind", "prism")
@@ -449,6 +449,17 @@ fn polygon_of(rd: &mut Rd, key: &str) -> Result<Vec<P>, String> {
         return Err(rd.fail(&format!("{key} crosses itself")));
     }
     Ok(ccw_loop(&poly))
+}
+
+/// A part's mesh from its cleaned triangles (x y z a corner, 9 numbers a triangle): buildPart's faces, then meshOf.
+pub fn part_mesh(tris: &[f64]) -> Option<Shape> {
+    let mut faces: Vec<Vec<V3>> = Vec::new();
+    let mut i = 0;
+    while i + 8 < tris.len() {
+        faces.push(vec![[tris[i], tris[i + 1], tris[i + 2]], [tris[i + 3], tris[i + 4], tris[i + 5]], [tris[i + 6], tris[i + 7], tris[i + 8]]]);
+        i += 9;
+    }
+    mesh_of(&faces)
 }
 
 /// The operations of this module: 2 solid(where, kind, spec).
