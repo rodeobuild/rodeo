@@ -673,7 +673,7 @@ when its fix lands.
   2,000 turns, made a shaft's detailed and schematic displays loop for ever (refused with a message); a spring of zero
   wire never finished its both and section views (empty outline); pathWalk's spotsAlong with a spacing of zero or less
   looped for ever (one spot). Still open in both bodies, kept out of the checks: ConnectCAD transferredSockets with a
-  NaN slot and nextPorts with an infinite count loop for ever (their callers bound them).
+  NaN slot and nextPorts with an infinite count looped for ever: refused in both since ca13861ee.
 - geom fillet (powerPack) 97 against 39 ms: ported whole, not yet looked at.
 - stage ConnectCAD small calls (TypeScript then module, µs): hopped 2.0 / 2.8, straightPieces 0.22 / 1.37, hopArc 1.16 /
   1.56, network 5.0 / 9.2, shortestRoute 1.29 / 4.15, cablingMarks 6.95 / 9.95, loopArc 1.39 / 1.86, rowSlots 0.30 /
@@ -690,6 +690,29 @@ when its fix lands.
   and ifcGuidWith, svg pathData/dashPattern/visiblePathData, dxf insertOf/insertOf3d/designPoint/encodedPrefix, step
   isTessellatedBody, max mulMat/translationMat, archicad run keys, the editor's hit tests, agent plan.ts, pdf
   paperScale, rhino fontNameOf.
+- Shape builders ported whole from the editor (2026-12-19), slower on small objects (TypeScript / module, µs): the
+  fixed cost of a call plus rebuilding the answer's objects in TypeScript outweighs the work. building door 0.8 / 7.3,
+  window 1.4 / 8.3, adjacency matrix 0.6 / 8.4 and stack 1.6 / 11.5, MEP indicators 0.5–1.1 / 3.2–4.1, framing member
+  0.3 / 3.1, focus point 0.7 / 1.7, linear member 2.4 / 5.5, distributor 0.3 / 2.7, bubble grid 0.5 / 2.1, speaker 2.4
+  / 6.0, speaker array (7) 3.7 / 9.6, elevator 2.0 / 5.0, escalator 1.6 / 5.7, ramp 1.9 / 4.6, stair 5.1 / 9.1; stage
+  junction 0.21 / 1.27, tower 0.14 / 1.09, ladders 0.19–0.55 / 0.86–1.94, base plate 0.16 / 0.78, weld symbol 5.1 /
+  7.4, LED screen 0.85 / 4.7, dimension tape 5.3 / 8.2, twoFer 2.2 / 3.1, focus targets 1.8 / 3.0, photometer grid 0.24
+  / 1.50, seats 16.0 / 21.1, masking 4.3 / 10.5, nearestOnPath 0.16 / 1.53 (per pointer event); site vegetation cloud
+  9.7 / 17.0, irrigation pipe 1.0 / 3.5, note outlines 0.8–1.2 / 1.8–2.1, parking row 0.5 / 1.3, column plan 0.3 / 1.3,
+  desk 0.6 / 1.4. The answers return arrays of small objects: flat arrays out, and the redraw step that calls them
+  ported with them, are the levers.
+- `js::` maths calls back into the engine (each `Math.sin`, `Math.hypot` with two arguments via `js::hypot2`) to stay
+  bit-identical; trig-heavy builders (vegetation cloud) pay a call per value. A pure-Rust version would differ from
+  some engines' last bit.
+- ConnectCAD cable lengths (op 3301) are primed for every circuit in one call (cableRouting.ts prime), but prime walks
+  each circuit's ends to collect them (stopping at the racks by a thrown sentinel), and way() walks them again, so
+  circuits not in racks find their joins to the network twice. Ten cables 125 against 112 µs.
+- Bounds added in both bodies while porting (each a check case): parking runs over 2,000 spaces and areas over
+  2,000,000 candidate tests, aisle stripes over 200,000 lines, a NaN stall count; resampleOutline over 4,000 steps;
+  compartment sinks over 20 bowls; straight stairs over 5,000 treads; general notes over 1,000 blank rows; soft goods
+  over 100,000 drapes; stucco over 1,000,000 bumps; deck turns past the dot limit; flex duct pitch at most 0 (no
+  hoops); photometer spacing 0 (no readings); infinite counts in seats, coverage, masking and rake (no rows);
+  transferredSockets with a non-finite slot; nextPorts with an infinite count.
 
 Faster already, for the record: geom sectionView (every viewport redraw), 100k triangles 603 against 143 ms;
 offsetPolyline, 10k points 1.63 against 0.18 ms; distToPolyline 0.28 against 0.12 ms. raster at 2048² selective colour
@@ -723,7 +746,11 @@ triangles) 26.4 against 16.3; appShapes bridgeEdges (20,000 points) 14.1 against
 117 against 64.5 ms. machine shaft (keyed, detailed M16, centre drill) 38.5 against 19.8 µs, sprocket front 55.4
 against 22.5, retaining ring 19.4 against 14.7, bevel side 16.5 against 10.1; a 10-coil spring drawn both ways 6.60
 against 4.28 ms, an extension spring 2.36 against 1.39; worm front 71.1 against 26.8 µs, worm gear front 34.3 against
-27.7. site fence (30 m) 0.136 against 0.111 ms, curb 0.029 against 0.012.
+27.7. site fence (30 m) 0.136 against 0.111 ms, curb 0.029 against 0.012, hedgerow 0.127 against 0.053, parking area (156
+spaces) 0.167 against 0.048, seating 0.064 against 0.016. building joist framing 52.4 against 18.6 µs, flex duct path
+10.8 against 2.4. stage curved truss 42.8 against 22.9 µs, feature control frame 23.2 against 4.4, hole note 20.4
+against 7.1, curtain 53.6 against 35.1, coverage grid 3.87 against 2.04 ms, beam loads 21.5 against 7.4 µs. raster
+(1024×768) trace outlines 9.3 against 5.0 ms, centrelines 31.1 against 17.4, perspective warp 51.7 against 9.4.
 
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 
