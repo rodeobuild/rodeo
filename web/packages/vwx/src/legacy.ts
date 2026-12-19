@@ -43,7 +43,9 @@
 // ("Feet & Inches"), not the UTF-16 fields settings.ts reads from 2018+ files, so the unit is told
 // by its sizes (unitsBySize), or else by looking for the unit names.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { blankHeader } from "./blank.ts";
+import { wasm } from "./wasm.ts";
 import { docBody, nameEntries } from "./legacyDoc.ts";
 import { earlyBody, earlyDashes, earlyNames } from "./legacyEarly.ts";
 import { lateBody, lineTypeBodies } from "./legacyLate.ts";
@@ -129,8 +131,15 @@ export function legacyRecords(layout: LegacyLayout, body: Uint8Array): { records
   return read && { records: read.records, kind: read.kind };
 }
 
-/** legacyRecords with where runs of the records start (recordRuns.ts), for the container's readers. */
+/** legacyRecords with where runs of the records start (recordRuns.ts), for the container's readers. Op 1423 (legacy_read.rs). */
 export function legacyRead(layout: LegacyLayout, body: Uint8Array): LegacyRead | null {
+  const out = wasm.call(1423, [layout, body]);
+  if (out === NO_WASM) return legacyReadTs(layout, body);
+  return out as LegacyRead | null;
+}
+
+/** legacyRead in TypeScript: the fallback for when the module is not in use or hands the body over. */
+export function legacyReadTs(layout: LegacyLayout, body: Uint8Array): LegacyRead | null {
   if (layout === "narrow") {
     const recs = cutRecords("narrow", body);
     return recs ? { ...convert(NARROW, recs), kind: "2013" } : null;
