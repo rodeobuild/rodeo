@@ -5,7 +5,7 @@
 
 use crate::extract::Curve;
 use crate::loft::cap_triangles;
-use crate::pack::{add, cross, dot, length, mix, scale, sub, unit, V3};
+use crate::pack::{add, boxes_meet, cross, crossing_of, dot, length, mix, normal_of, scale, sub, triangles_of, unit, Tri, V3};
 use crate::solid::{js_max, js_min, outward, stitched};
 use rodeo_format::js::round as js_round;
 use rodeo_format::wasm::to_typescript;
@@ -568,6 +568,26 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 Err(msg) => Value::Arr(vec![Value::Num(1.0), Value::Str(msg)]),
             })
         }
+        8 => {
+            // 608 stitchAndTrim(flat, counts): each surface's flat coordinates, then how many numbers each holds;
+            // [0, the shells] or [1, sentence]
+            let flat = read_f64s(input.at(0))?;
+            let counts = read_f64s(input.at(1))?;
+            let mut surfaces: Vec<Vec<f64>> = Vec::with_capacity(counts.len());
+            let mut at = 0usize;
+            for c in counts {
+                let n = c as usize;
+                if at + n > flat.len() {
+                    return Err(to_typescript("surface counts that run past the coordinates"));
+                }
+                surfaces.push(flat[at..at + n].to_vec());
+                at += n;
+            }
+            Ok(match stitch_and_trim(&surfaces)? {
+                Ok(shells) => Value::Arr(vec![Value::Num(0.0), Value::Arr(shells.into_iter().map(Value::Nums).collect())]),
+                Err(msg) => Value::Arr(vec![Value::Num(1.0), Value::Str(msg)]),
+            })
+        }
         _ => Err(format!("no operation {own} in power")),
     }
 }
@@ -608,3 +628,223 @@ fn curve_arg(input: &Value, at: usize) -> Result<Curve, String> {
 fn point_list(ring: &[V3]) -> Value {
     Value::Arr(ring.iter().map(|p| Value::Nums(p.to_vec())).collect())
 }
+
+/// splitByPlane: a triangle cut by the plane through `at` with normal `n`, into its pieces on each side; the triangle
+/// itself when it doesn't cross the plane by more than `tol`.
+fn split_by_plane(t: &Tri, n: V3, at: V3, tol: f64) -> Vec<Tri> {
+    let d = [dot(n, sub(t[0], at)), dot(n, sub(t[1], at)), dot(n, sub(t[2], at))];
+    if d.iter().all(|&v| v >= -tol) || d.iter().all(|&v| v <= tol) {
+        return vec![*t];
+    }
+    // the corner alone on its side, or the two that are, as the triangle's corners run
+    for k in 0..3 {
+        let (i, j, m) = (k, (k + 1) % 3, (k + 2) % 3);
+        let (di, dj, dm) = (d[i], d[j], d[m]);
+        if di.abs() <= tol {
+            // through a corner, across the side opposite
+            let p = mix(t[j], t[m], dj / (dj - dm));
+            return vec![[t[i], t[j], p], [t[i], p, t[m]]];
+        }
+        if di * dj < 0.0 && di * dm < 0.0 {
+            let p = mix(t[i], t[j], di / (di - dj));
+            let q = mix(t[i], t[m], di / (di - dm));
+            return vec![[t[i], p, q], [p, t[j], t[m]], [p, t[m], q]];
+        }
+    }
+    vec![*t]
+}
+
+/// The normal of a triangle of points, as stitchAndTrim's faces are turned.
+fn face_normal_of(points: &[V3], t: [usize; 3]) -> V3 {
+    cross(sub(points[t[1]], points[t[0]]), sub(points[t[2]], points[t[0]]))
+}
+
+/// find in a union-find (parent is the TypeScript's array; the root is returned)
+fn uf_find(parent: &mut [usize], mut i: usize) -> usize {
+    while parent[i] != i {
+        let p = parent[parent[i]];
+        parent[i] = p;
+        i = p;
+    }
+    i
+}
+
+/// A side of the welded mesh: its first corners as they are first met, and the triangles on it, in order.
+struct StitchSide {
+    a: usize,
+    b: usize,
+    tris: Vec<usize>,
+}
+
+/// stitchAndTrim(surfaces): the closed shells, facing out, round the volumes the surfaces enclose (608). Each
+/// surface comes in as its flat coordinates, read as triangles the way trianglesOf reads them.
+/// Ok(Err(why)) is the sentence the TypeScript returns instead. Hands off what the stitching hands off.
+pub fn stitch_and_trim(surfaces: &[Vec<f64>]) -> Result<Result<Vec<Vec<f64>>, String>, String> {
+    let lists: Vec<Vec<Tri>> = surfaces.iter().map(|s| triangles_of(s)).collect();
+    let all: Vec<V3> = lists.iter().flatten().flat_map(|t| t.iter().copied()).collect();
+    let size = size_of(&all);
+    let tol = js_max(size * 1e-7, 1e-7);
+    // each surface split where another crosses it
+    let mut pieces: Vec<f64> = Vec::new();
+    for (s, list) in lists.iter().enumerate() {
+        for t in list {
+            let mut parts: Vec<Tri> = vec![*t];
+            for (o, other) in lists.iter().enumerate() {
+                if o == s {
+                    continue;
+                }
+                for u in other {
+                    if !boxes_meet(t, u, tol) || crossing_of(t, u, tol).is_none() {
+                        continue;
+                    }
+                    let n = unit(normal_of(u));
+                    parts = parts.iter().flat_map(|p| split_by_plane(p, n, u[0], tol)).collect();
+                }
+            }
+            for p in &parts {
+                for v in p.iter() {
+                    pieces.extend_from_slice(v);
+                }
+            }
+        }
+    }
+    let (_tol, points, tris) = stitched(&pieces)?;
+    // sidesOfMesh: the sides in the order first met, each with its triangles
+    let mut side_at: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut sides: Vec<StitchSide> = Vec::new();
+    for (i, t) in tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let key = if a < b { (a, b) } else { (b, a) };
+            match side_at.get(&key) {
+                Some(&s) => sides[s].tris.push(i),
+                None => {
+                    sides.push(StitchSide { a, b, tris: vec![i] });
+                    side_at.insert(key, sides.len() - 1);
+                }
+            }
+        }
+    }
+    // the flaps: a triangle with a side no other shares goes, and takes its neighbours' share of it
+    let n = tris.len();
+    let mut by_side: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (si, s) in sides.iter().enumerate() {
+        for &t in &s.tris {
+            by_side[t].push(si);
+        }
+    }
+    let mut live: Vec<usize> = sides.iter().map(|s| s.tris.len()).collect();
+    let mut gone = vec![false; n];
+    let mut gone_count = 0usize;
+    let mut queue: Vec<usize> = (0..n).collect();
+    while let Some(t) = queue.pop() {
+        if gone[t] || !by_side[t].iter().any(|&s| live[s] == 1) {
+            continue;
+        }
+        gone[t] = true;
+        gone_count += 1;
+        for &s in &by_side[t] {
+            live[s] -= 1;
+            for &u in &sides[s].tris {
+                if !gone[u] {
+                    queue.push(u);
+                }
+            }
+        }
+    }
+    if gone_count == n {
+        return Ok(Err("These surfaces don't enclose a volume.".into()));
+    }
+    // both faces of each triangle: 2t its front, 2t + 1 its back; those round one volume join up
+    let mut parent: Vec<usize> = (0..2 * n).collect();
+    let spoke_of = |s: &StitchSide, t: usize, p: V3, axis: V3| -> Result<V3, String> {
+        let far = tris[t].iter().copied().find(|&v| v != s.a && v != s.b).ok_or_else(|| to_typescript("a triangle with no third corner"))?;
+        let w = sub(points[far], p);
+        Ok(unit(sub(w, scale(axis, dot(w, axis)))))
+    };
+    for si in 0..sides.len() {
+        let s = &sides[si];
+        let here: Vec<usize> = s.tris.iter().copied().filter(|&t| !gone[t]).collect();
+        if here.len() < 2 {
+            continue;
+        }
+        let (p, q) = (points[s.a], points[s.b]);
+        let axis = unit(sub(q, p));
+        let e = spoke_of(s, here[0], p, axis)?;
+        let f = cross(axis, e);
+        let mut round: Vec<(usize, f64)> = Vec::with_capacity(here.len());
+        for &t in &here {
+            let sp = spoke_of(s, t, p, axis)?;
+            let angle = js::atan2(dot(sp, f), dot(sp, e));
+            if angle.is_nan() {
+                return Err(to_typescript("a spoke with no angle"));
+            }
+            round.push((t, angle));
+        }
+        round.sort_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(std::cmp::Ordering::Equal));
+        let len = round.len();
+        for i in 0..len {
+            let (t, next) = (round[i].0, round[(i + 1) % len].0);
+            // the face of each toward the wedge between them, which runs on from t and back from next
+            let facing = |tri: usize, way: f64| -> Result<usize, String> {
+                let sp = spoke_of(s, tri, p, axis)?;
+                let side = dot(face_normal_of(&points, tris[tri]), scale(cross(axis, sp), way));
+                Ok(if side > 0.0 { 2 * tri } else { 2 * tri + 1 })
+            };
+            let key = facing(t, 1.0)?;
+            let root_key = uf_find(&mut parent, key);
+            let root_next = uf_find(&mut parent, facing(next, -1.0)?);
+            parent[root_key] = root_next;
+        }
+    }
+    // the shells, in the order their roots are first met
+    let mut shell_at: HashMap<usize, usize> = HashMap::new();
+    let mut shells: Vec<Vec<usize>> = Vec::new();
+    for t in 0..n {
+        if gone[t] {
+            continue;
+        }
+        for h in [2 * t, 2 * t + 1] {
+            let root = uf_find(&mut parent, h);
+            let idx = match shell_at.get(&root) {
+                Some(&i) => i,
+                None => {
+                    shells.push(Vec::new());
+                    shell_at.insert(root, shells.len() - 1);
+                    shells.len() - 1
+                }
+            };
+            shells[idx].push(h);
+        }
+    }
+    let mut out: Vec<Vec<f64>> = Vec::new();
+    for shell in &shells {
+        // each face turned away from the volume it's on: a shell round the outside comes out negative
+        let mut flat: Vec<f64> = Vec::new();
+        for &h in shell {
+            let t = tris[h >> 1];
+            let (a, b, c) = (points[t[0]], points[t[1]], points[t[2]]);
+            if h & 1 == 1 {
+                flat.extend_from_slice(&[a, b, c].concat());
+            } else {
+                flat.extend_from_slice(&[a, c, b].concat());
+            }
+        }
+        let mut volume = 0.0;
+        let mut i = 0;
+        while i + 8 < flat.len() {
+            let d = |k: usize| flat[i + k] - flat[k % 3];
+            let (ax, ay, az, bx, by, bz, cx, cy, cz) = (d(0), d(1), d(2), d(3), d(4), d(5), d(6), d(7), d(8));
+            volume += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+            i += 9;
+        }
+        if volume / 6.0 > size * size * size * 1e-9 {
+            out.push(flat);
+        }
+    }
+    if out.is_empty() {
+        return Ok(Err("These surfaces don't enclose a volume.".into()));
+    }
+    Ok(Ok(out))
+}
+

@@ -9,6 +9,7 @@
 //   npx tsx packages/geom/src/powerPackSurfacesWasm.check.ts </dev/null
 
 import { readFileSync } from "node:fs";
+import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import {
   drapeFaces,
@@ -17,6 +18,7 @@ import {
   joinedSidesTs,
   railedRevolve,
   railedRevolveTs,
+  stitchAndTrimTs,
   surfaceFromCurves,
   surfaceFromCurvesTs,
   type DrapeOptions,
@@ -27,6 +29,7 @@ let failures = 0;
 let cases = 0;
 let nonEmpty = 0;
 let bothThrow = 0;
+let stitchHandOffs = 0;
 function fail(what: string): void {
   console.log(`FAIL ${what}`);
   failures++;
@@ -238,6 +241,49 @@ const drapeMod = best(() => wasm.call(603, [Float64Array.from(fieldTris), drapeO
 const filmTs = best(() => surfaceFromCurvesTs([bentRing]));
 const filmMod = best(() => wasm.call(606, curvesArgs([bentRing])));
 
+// stitchAndTrim (608): a closed box, two boxes that cross, an open sheet, a box with a sheet, and seeded soups of
+// triangles on a half-unit grid (so faces meet and cross often)
+function boxFlat(c: number[], h: number): number[] {
+  const p = (x: number, y: number, z: number): number[] => [c[0] + x * h, c[1] + y * h, c[2] + z * h];
+  const corners = [p(-1, -1, -1), p(1, -1, -1), p(1, 1, -1), p(-1, 1, -1), p(-1, -1, 1), p(1, -1, 1), p(1, 1, 1), p(-1, 1, 1)];
+  const faces = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [2, 3, 7], [2, 7, 6], [1, 2, 6], [1, 6, 5], [0, 4, 7], [0, 7, 3]];
+  return faces.flatMap((f) => f.flatMap((i) => corners[i]));
+}
+const boxA = boxFlat([0, 0, 0], 1);
+const boxB = boxFlat([0.5, 0.5, 0.5], 1);
+const sheetFlat = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+const stitchSets: number[][][] = [[boxA], [boxA, boxB], [sheetFlat], [boxA, sheetFlat]];
+let stitchSeed = 12345;
+const stitchRnd = (): number => {
+  stitchSeed = (stitchSeed * 1103515245 + 12345) % 2147483648;
+  return stitchSeed / 2147483648;
+};
+for (let k = 0; k < 40; k++) {
+  const surfaces = 1 + Math.floor(stitchRnd() * 3);
+  const set: number[][] = [];
+  for (let s = 0; s < surfaces; s++) {
+    const tris = 3 + Math.floor(stitchRnd() * 14);
+    const flat: number[] = [];
+    for (let i = 0; i < tris * 9; i++) flat.push(Math.round(stitchRnd() * 8) / 2 - 2);
+    set.push(flat);
+  }
+  stitchSets.push(set);
+}
+// the module hands off a surface it can't stitch the way the TypeScript does (a spoke with no angle); the TypeScript
+// answers those, and they're counted, not compared
+const stitchModule = (set: number[][]): unknown => {
+  const raw = wasm.call(608, [Float64Array.from(set.flat()), Float64Array.from(set.map((f) => f.length))]);
+  if (raw === NO_WASM) {
+    stitchHandOffs++;
+    return stitchAndTrimTs(set);
+  }
+  return (raw as [number, unknown])[1];
+};
+stitchSets.forEach((set, k) => {
+  compare(`stitchAndTrim ${k}`, () => stitchAndTrimTs(set), () => stitchModule(set));
+});
+
+console.log(`stitchAndTrim handed off to TypeScript on ${stitchHandOffs} of ${stitchSets.length} sets`);
 console.log(`power surfaces check: ${cases} cases, ${nonEmpty} non-empty, ${bothThrow} where both throw, ${failures} failures`);
 console.log(
   `timing (best of 5, warm): drapeFaces on ${fieldTris.length / 9} triangles to 40 by 40: TypeScript ${drapeTs.toFixed(2)} ms, module ${drapeMod.toFixed(2)} ms; ` +

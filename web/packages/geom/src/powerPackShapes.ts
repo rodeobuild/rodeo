@@ -737,6 +737,20 @@ function splitByPlane(t: Tri, n: Point3, at: Point3, tol: number): Tri[] {
  * face follows which about each line where more than two meet. One list of triangles, facing out, to each.
  */
 export function stitchAndTrim(surfaces: readonly ArrayLike<number>[]): number[][] | string {
+  const flat: number[] = [];
+  const counts: number[] = [];
+  for (const surface of surfaces) {
+    for (let i = 0; i < surface.length; i++) flat.push(surface[i]);
+    counts.push(surface.length);
+  }
+  const out = wasm.call(608, [Float64Array.from(flat), Float64Array.from(counts)]);
+  if (out === NO_WASM) return stitchAndTrimTs(surfaces);
+  // [0, the shells] or [1, sentence]
+  return (out as [number, number[][] | string])[1];
+}
+
+/** stitchAndTrim in TypeScript alone (the body that geom.wasm's op 608 ports). */
+export function stitchAndTrimTs(surfaces: readonly ArrayLike<number>[]): number[][] | string {
   const lists = surfaces.map(trianglesOf);
   const size = sizeOf(lists.flat().flat());
   const tol = Math.max(size * 1e-7, 1e-7);
