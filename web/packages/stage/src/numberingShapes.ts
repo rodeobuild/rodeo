@@ -5,6 +5,8 @@
 // a tolerance, the rows in turn, zigzag or not). Kept apart so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export const DIRECTIONS = ["Left to Right", "Right to Left", "Top to Bottom", "Bottom to Top"] as const;
 export type Direction = (typeof DIRECTIONS)[number];
@@ -114,7 +116,7 @@ export const secondaries = (primary: Direction): Direction[] => DIRECTIONS.filte
  * across it taken as lined up in a row (or column), the rows in turn along `secondary`, every other row
  * run back the other way with `zigzag`. Their indexes.
  */
-export function numberingOrder(at: readonly Pt[], primary: Direction, secondary: Direction, zigzag: boolean, tolerance: number): number[] {
+export function numberingOrderTs(at: readonly Pt[], primary: Direction, secondary: Direction, zigzag: boolean, tolerance: number): number[] {
   const along = (p: Pt, d: Direction): number => (d === "Left to Right" ? p.x : d === "Right to Left" ? -p.x : d === "Bottom to Top" ? p.y : -p.y);
   const second = horizontal(secondary) !== horizontal(primary) ? secondary : secondaries(primary)[0];
   const order = at.map((_, k) => k).sort((a, b) => along(at[a], second) - along(at[b], second) || along(at[a], primary) - along(at[b], primary));
@@ -129,4 +131,29 @@ export function numberingOrder(at: readonly Pt[], primary: Direction, secondary:
     const sorted = row.sort((a, b) => along(at[a], primary) - along(at[b], primary));
     return zigzag && r % 2 === 1 ? sorted.reverse() : sorted;
   });
+}
+
+/**
+ * The order objects at `at` are numbered in (see numberingOrderTs): from stage.wasm when it is in use, in one call. The
+ * secondary direction is resolved here, as the TypeScript does, and the points cross as numbers.
+ */
+export function numberingOrder(at: readonly Pt[], primary: Direction, secondary: Direction, zigzag: boolean, tolerance: number): number[] {
+  const second = horizontal(secondary) !== horizontal(primary) ? secondary : secondaries(primary)[0];
+  const codes = DIRECTIONS as readonly string[];
+  const flat = new Float64Array(5 + 2 * at.length);
+  flat[0] = at.length;
+  flat[1] = codes.indexOf(primary);
+  flat[2] = codes.indexOf(second);
+  flat[3] = zigzag ? 1 : 0;
+  flat[4] = tolerance;
+  at.forEach((p, k) => {
+    flat[5 + 2 * k] = p.x;
+    flat[6 + 2 * k] = p.y;
+  });
+  const out = wasm.call(4701, [flat]);
+  if (out === NO_WASM) return numberingOrderTs(at, primary, secondary, zigzag, tolerance);
+  const f = out as Float64Array;
+  const order: number[] = [];
+  for (let i = 0; i < f.length; i++) order.push(f[i]!);
+  return order;
 }

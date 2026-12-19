@@ -10,6 +10,7 @@
 
 import type { EditSession, FieldKind, Pt, RecordValue } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../../../app/commands.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import { h } from "../../../app/dom.ts";
 import { appContext, pluginDriver } from "../../../app/ext.ts";
 import { showDialog } from "../../../app/menubar.ts";
@@ -150,6 +151,7 @@ function fieldProblem(field: NumberField, o: FieldNumbering): string | null {
 
 /** The Spotlight Numbering dialog: what to number and how, or null when cancelled. */
 async function ask(): Promise<NumberingRun | null> {
+  startStageWasm();
   const s = store.session;
   if (!s) return null;
   const types = numberTypes();
