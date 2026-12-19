@@ -39,6 +39,7 @@ import type { View } from "./view.ts";
 import type { FillPreview, MoveDelta, Painter, ToolOverlay } from "./tools.ts";
 import { gridStep } from "./snap.ts";
 import { bboxOfPoints, unionBBox } from "@rodeo.build/geom/geom";
+import { touchMask } from "@rodeo.build/geom/boundsIndex";
 import { buildGeom, type Geom } from "./shapePaths.ts";
 import { fillsShape, outlineOf } from "@rodeo.build/geom/appShapes";
 import { FONT, paintText } from "./textPaint.ts";
@@ -781,11 +782,12 @@ export class Renderer {
       // a design layer's objects take the Colour Spaces view setting, if it is on
       const styles = layer.kind === "sheet" ? (scene.viewportStyles(layer.id) ?? undefined) : layer.kind === "design" ? (scene.designLayerStyles(layer.id) ?? undefined) : undefined;
       const { objects, boxes } = scene.cullIndex(layer.id);
+      const touching = touchMask(boxes, grown);
       for (let i = 0; i < objects.length; i++) {
         const k = 4 * i;
         const obj = objects[i];
         // a drag lists every object it moves, which it can take anywhere
-        if (!boxTouches(boxes, k, 0, 0, grown) && !split?.moving.has(obj)) continue;
+        if (!touching[i] && !split?.moving.has(obj)) continue;
         const shape = obj.shape;
         if (!shape) {
           if (obj.planLines) {
@@ -1105,11 +1107,12 @@ export class Renderer {
     };
     const own = new Set([viewportId]);
     const { objects, boxes } = scene.cullIndex(sheetId);
+    const touching = touchMask(boxes, cull);
     for (let i = 0; i < objects.length; i++) {
       const o = objects[i];
       const shape = o.shape;
       const k4 = 4 * i;
-      if (!shape || o.id === viewportId || !boxTouches(boxes, k4, 0, 0, cull)) continue;
+      if (!shape || o.id === viewportId || !touching[i]) continue;
       const mine = scene.within(o, own);
       if (!mine && !others) continue;
       if (tooSmall(shape, (boxes[k4 + 2] - boxes[k4]) * px, (boxes[k4 + 3] - boxes[k4 + 1]) * px, px)) continue;
@@ -1174,9 +1177,10 @@ export class Renderer {
       this.px = lpx;
       this.cull = lcull;
       const { objects, boxes } = scene.cullIndex(layer.id);
+      const touching = touchMask(boxes, lcull);
       for (let i = 0; i < objects.length; i++) {
         const k = 4 * i;
-        if (!boxTouches(boxes, k, 0, 0, lcull)) continue;
+        if (!touching[i]) continue;
         const o = objects[i];
         const shape = o.shape;
         // a mesh shows in a plan viewport as it does in Top/Plan: as its plan lines

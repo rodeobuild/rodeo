@@ -1,0 +1,162 @@
+// The editor's bounds passes over drawn objects, as flat arrays: the packed boxes a redraw culls by (packShownBoxes), the
+// redraw's cull (touchMask), a box select's bounds stage (rectMask) and a click's candidate stage (pickMask). Pure: numbers
+// in, numbers out, with no editor, DOM or store imports. The editor flattens each object's boxes into these arrays, keeps
+// every flag and callback it had (class pickable, hidden, locked, accept) in its own loop, and reads the answer back in
+// object order. Each function gives the answer element for element that the loop it replaces gave (the comment on each).
+
+/** A box as the editor's BBox: x0, y0 at the low corner, x1, y1 at the high one. */
+export interface Rect {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+/** Packed boxes: `kept` lists the positions (in the input order) of the objects that have a box, `boxes` their four numbers each. */
+export interface PackedBoxes {
+  readonly kept: Float64Array;
+  readonly boxes: Float64Array;
+}
+
+/** Flags of a click's candidate: the kind bits (0 nothing, 1 plan lines only, 2 a shape), and bits for a clip, a geometry box, a light. */
+export const PICK_PLAN_LINES = 1;
+export const PICK_SHAPE = 2;
+export const PICK_KIND = 3;
+export const PICK_CLIP = 4;
+export const PICK_GEOM = 8;
+export const PICK_LIGHT = 16;
+
+/**
+ * The boxes each object shows, packed: `has[i]` is 1 when object i has a box `boxes[4i..4i+3]`, and `clipOn[i]` is 1 when it is
+ * cropped to the box `clips[4i..4i+3]` (its viewport). The shown box is the box, cropped to the clip, and an object whose crop is
+ * empty is left out (scene.ts's shownBox, then cullIndex's loop over the objects).
+ */
+export function packShownBoxes(
+  has: ArrayLike<number>,
+  boxes: ArrayLike<number>,
+  clipOn: ArrayLike<number>,
+  clips: ArrayLike<number>,
+): PackedBoxes {
+  return packShownBoxesTs(has, boxes, clipOn, clips);
+}
+
+/** packShownBoxes' TypeScript body (the editor's cullIndex loop before it moved). */
+export function packShownBoxesTs(
+  has: ArrayLike<number>,
+  boxes: ArrayLike<number>,
+  clipOn: ArrayLike<number>,
+  clips: ArrayLike<number>,
+): PackedBoxes {
+  const n = has.length;
+  const kept = new Float64Array(n);
+  const out = new Float64Array(n * 4);
+  let m = 0;
+  for (let i = 0; i < n; i++) {
+    if (!has[i]) continue;
+    const k = 4 * i;
+    let x0 = boxes[k];
+    let y0 = boxes[k + 1];
+    let x1 = boxes[k + 2];
+    let y1 = boxes[k + 3];
+    if (clipOn[i]) {
+      const x0c = Math.max(x0, clips[k]);
+      const y0c = Math.max(y0, clips[k + 1]);
+      const x1c = Math.min(x1, clips[k + 2]);
+      const y1c = Math.min(y1, clips[k + 3]);
+      if (!(x0c <= x1c && y0c <= y1c)) continue;
+      x0 = x0c;
+      y0 = y0c;
+      x1 = x1c;
+      y1 = y1c;
+    }
+    const j = 4 * m;
+    out[j] = x0;
+    out[j + 1] = y0;
+    out[j + 2] = x1;
+    out[j + 3] = y1;
+    kept[m] = i;
+    m++;
+  }
+  return { kept: kept.subarray(0, m), boxes: out.subarray(0, 4 * m) };
+}
+
+/**
+ * The redraw's cull: 1 for each packed box that touches `r` (boxTouches with no offset: its x1 reaches r's x0 and so on),
+ * 0 for the rest. Boxes are four numbers each, in the order cullIndex packed them.
+ */
+export function touchMask(boxes: ArrayLike<number>, r: Rect): Uint8Array {
+  return touchMaskTs(boxes, r);
+}
+
+/** touchMask's TypeScript body (renderer.ts's boxTouches, run once per object). */
+export function touchMaskTs(boxes: ArrayLike<number>, r: Rect): Uint8Array {
+  const n = boxes.length >> 2;
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = 4 * i;
+    out[i] = boxes[k + 2] >= r.x0 && boxes[k] <= r.x1 && boxes[k + 3] >= r.y0 && boxes[k + 1] <= r.y1 ? 1 : 0;
+  }
+  return out;
+}
+
+/**
+ * A box select's bounds stage: 1 for each object whose box is usable (`ok[i]`: visible and with a box) and that the
+ * rectangle takes, crossing (the box touches r, bboxIntersects) or window (the box lies inside r, bboxInside).
+ */
+export function rectMask(boxes: ArrayLike<number>, ok: ArrayLike<number>, r: Rect, crossing: boolean): Uint8Array {
+  return rectMaskTs(boxes, ok, r, crossing);
+}
+
+/** rectMask's TypeScript body (topIdsInRect's loop over the entries, with geom's bboxIntersects and bboxInside). */
+export function rectMaskTs(boxes: ArrayLike<number>, ok: ArrayLike<number>, r: Rect, crossing: boolean): Uint8Array {
+  const n = ok.length;
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (!ok[i]) continue;
+    const k = 4 * i;
+    const x0 = boxes[k];
+    const y0 = boxes[k + 1];
+    const x1 = boxes[k + 2];
+    const y1 = boxes[k + 3];
+    const hit = crossing
+      ? x0 <= r.x1 && x1 >= r.x0 && y0 <= r.y1 && y1 >= r.y0
+      : x0 >= r.x0 && x1 <= r.x1 && y0 >= r.y0 && y1 <= r.y1;
+    out[i] = hit ? 1 : 0;
+  }
+  return out;
+}
+
+/**
+ * A click's candidate stage: 1 for each object whose box does not put the point out of reach, 0 for the rest. The flags
+ * (PICK_*) say what each object tests: kind 0 never hits (no shape or plan lines, or a shape with no geometry), kind 1 is a
+ * mesh's plan lines (only the clip is tested), kind 2 a shape (the clip, then its geometry box within `reach`: `ring` for a
+ * light, `tol` otherwise). `boxes` holds eight numbers each: the clip box then the geometry box.
+ */
+export function pickMask(boxes: ArrayLike<number>, flags: ArrayLike<number>, px: number, py: number, tol: number, ring: number): Uint8Array {
+  return pickMaskTs(boxes, flags, px, py, tol, ring);
+}
+
+/** pickMask's TypeScript body (hittest.ts's outside tests, as hitsObject ran them before the stage moved). */
+export function pickMaskTs(boxes: ArrayLike<number>, flags: ArrayLike<number>, px: number, py: number, tol: number, ring: number): Uint8Array {
+  const n = flags.length;
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const f = flags[i];
+    const kind = f & PICK_KIND;
+    if (kind === 0) continue;
+    const k = 8 * i;
+    if (f & PICK_CLIP && outsideBox(px, py, boxes, k, tol)) continue;
+    if (kind === 1) {
+      out[i] = 1;
+      continue;
+    }
+    if (f & PICK_GEOM && outsideBox(px, py, boxes, k + 4, f & PICK_LIGHT ? ring : tol)) continue;
+    out[i] = 1;
+  }
+  return out;
+}
+
+/** True when (px, py) is farther than `tol` outside the box of four numbers at k (hittest.ts's outside). */
+function outsideBox(px: number, py: number, boxes: ArrayLike<number>, k: number, tol: number): boolean {
+  return px < boxes[k] - tol || px > boxes[k + 2] + tol || py < boxes[k + 1] - tol || py > boxes[k + 3] + tol;
+}
