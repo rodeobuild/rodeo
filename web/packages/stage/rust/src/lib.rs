@@ -7,9 +7,13 @@
 //! poolRing, statsOf, luxOn, coverage, and planWash at 305 in wash_plan.rs). Module 4 is the lighting devices (401 the
 //! outline, 402 lensHeight, in lighting.rs) and module 5 is lightHeight's layerTop (501, in light_height.rs).
 //! Module 7 is rackRulerShapes' rackRuler (701, in rack_ruler.rs; the ConnectCAD shapes start at module 6 for rackShapes).
+//! Module 9 is legendShapes' legendLayout (901, in legend_shapes.rs). Module 10 is layoutShapes' room builders (1001 to
+//! 1004, in layout_shapes.rs); cable_length.rs holds gapBetween, which has no operation of its own yet.
 
+pub mod cable_length;
 pub mod detail;
 pub mod detail_shapes;
+pub mod layout_shapes;
 pub mod legend_shapes;
 pub mod light_height;
 pub mod lighting;
@@ -37,6 +41,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         5 => light_height::call(own, &input),
         7 => rack_ruler::call(own, &input),
         9 => legend_shapes::call(own, &input),
+        10 => layout_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

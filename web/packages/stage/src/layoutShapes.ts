@@ -4,6 +4,18 @@
 // Kept apart so it runs without the page.
 
 import type { BBox, Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
+/** A ring's corners as x, y pairs, flat (what stage.wasm reads). */
+function flatOf(ring: readonly Pt[]): Float64Array {
+  const f = new Float64Array(2 * ring.length);
+  for (let i = 0; i < ring.length; i++) {
+    f[2 * i] = ring[i].x;
+    f[2 * i + 1] = ring[i].y;
+  }
+  return f;
+}
 
 /** The area a ring of corners closes, whichever way round it runs. */
 export const ringArea = (ring: readonly Pt[]): number =>
@@ -31,8 +43,21 @@ export interface RoomRing {
   readonly ring: readonly Pt[];
 }
 
-/** The Room ID of a point: the IDs of the rooms round it joined by dots, the largest (outermost) first, as MAIN.AV1; "" when it's in none. A room with no ID is passed over. */
+/**
+ * The Room ID of a point (stage.wasm's op 1004, or roomPathTs without it): the IDs of the rooms round it joined by dots,
+ * the largest (outermost) first, as MAIN.AV1; "" when it's in none. A room with no ID is passed over.
+ */
 export function roomPath(rooms: readonly RoomRing[], p: Pt): string {
+  const out = wasm.call(1004, [
+    rooms.map((r) => r.id),
+    rooms.map((r) => flatOf(r.ring)),
+    [p.x, p.y],
+  ]);
+  return out === NO_WASM ? roomPathTs(rooms, p) : (out as string);
+}
+
+/** roomPath's TypeScript body (the one that runs without stage.wasm). */
+export function roomPathTs(rooms: readonly RoomRing[], p: Pt): string {
   return rooms
     .filter((r) => r.id && r.ring.length >= 3 && insideRing(p, r.ring))
     .map((r) => ({ id: r.id, area: ringArea(r.ring) }))
@@ -48,6 +73,21 @@ export function roomLabelAt(ring: readonly Pt[], inset: number): Pt {
 
 /** A room's walls as open 3D polylines (x, y, z triples): round its foot at `z0`, round its top at `z1`, and up each corner. */
 export function roomWireframe(ring: readonly Pt[], z0: number, z1: number): { points: number[]; closed: false }[] {
+  const out = wasm.call(1001, [flatOf(ring), z0, z1]);
+  if (out === NO_WASM) return roomWireframeTs(ring, z0, z1);
+  const [pts, counts] = out as [Float64Array, Float64Array];
+  const lines: { points: number[]; closed: false }[] = [];
+  let at = 0;
+  for (let i = 0; i < counts.length; i++) {
+    const n = counts[i]!;
+    lines.push({ points: Array.from(pts.subarray(at, at + n)), closed: false });
+    at += n;
+  }
+  return lines;
+}
+
+/** roomWireframe's TypeScript body (the one that runs without stage.wasm). */
+export function roomWireframeTs(ring: readonly Pt[], z0: number, z1: number): { points: number[]; closed: false }[] {
   const loop = (z: number): number[] => [...ring, ring[0]].flatMap((p) => [p.x, p.y, z]);
   return [{ points: loop(z0), closed: false }, { points: loop(z1), closed: false }, ...ring.map((p) => ({ points: [p.x, p.y, z0, p.x, p.y, z1], closed: false as const }))];
 }
@@ -64,6 +104,21 @@ export interface Spot {
  * a wall goes on to the next, and when every wall is full they start round again over the first.
  */
 export function roundRoom(ring: readonly Pt[], sizes: readonly { readonly width: number; readonly depth: number }[], gap: number): Spot[] {
+  const pairs = new Float64Array(2 * sizes.length);
+  for (let i = 0; i < sizes.length; i++) {
+    pairs[2 * i] = sizes[i].width;
+    pairs[2 * i + 1] = sizes[i].depth;
+  }
+  const out = wasm.call(1002, [flatOf(ring), pairs, gap]);
+  if (out === NO_WASM) return roundRoomTs(ring, sizes, gap);
+  const f = out as Float64Array;
+  const spots: Spot[] = [];
+  for (let i = 0; i < f.length; i += 3) spots.push({ at: { x: f[i]!, y: f[i + 1]! }, angle: f[i + 2]! });
+  return spots;
+}
+
+/** roundRoom's TypeScript body (the one that runs without stage.wasm). */
+export function roundRoomTs(ring: readonly Pt[], sizes: readonly { readonly width: number; readonly depth: number }[], gap: number): Spot[] {
   const signed = ring.reduce((sum, p, i) => sum + p.x * ring[(i + 1) % ring.length].y - ring[(i + 1) % ring.length].x * p.y, 0);
   const corners = signed < 0 ? [...ring].reverse() : [...ring];
   const n = corners.length;
@@ -90,6 +145,22 @@ export function roundRoom(ring: readonly Pt[], sizes: readonly { readonly width:
 
 /** Equipment round a drawing's bounds, facing down the page: rack equipment stacked down its left, the rest in a row along its top, `gap` apart. */
 export function roundDrawing(box: BBox, sizes: readonly { readonly width: number; readonly depth: number; readonly rack: boolean }[], gap: number): Spot[] {
+  const triples = new Float64Array(3 * sizes.length);
+  for (let i = 0; i < sizes.length; i++) {
+    triples[3 * i] = sizes[i].width;
+    triples[3 * i + 1] = sizes[i].depth;
+    triples[3 * i + 2] = sizes[i].rack ? 1 : 0;
+  }
+  const out = wasm.call(1003, [box.x0, box.y1, triples, gap]);
+  if (out === NO_WASM) return roundDrawingTs(box, sizes, gap);
+  const f = out as Float64Array;
+  const spots: Spot[] = [];
+  for (let i = 0; i < f.length; i += 3) spots.push({ at: { x: f[i]!, y: f[i + 1]! }, angle: f[i + 2]! });
+  return spots;
+}
+
+/** roundDrawing's TypeScript body (the one that runs without stage.wasm). */
+export function roundDrawingTs(box: BBox, sizes: readonly { readonly width: number; readonly depth: number; readonly rack: boolean }[], gap: number): Spot[] {
   let down = box.y1;
   let across = box.x0;
   return sizes.map(({ width, depth, rack }) => {
