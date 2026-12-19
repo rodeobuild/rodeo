@@ -4,6 +4,11 @@
 // radius, length and chord, as Vectorworks' help draws them. All lengths in mm.
 
 import { filletArcs, type FilletArc, type Pt, type Shape } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
+/** a vertex kind's code as site.wasm reads it (vwx's VERTEX_CODE, with THROUGH as 4) */
+const KIND_CODE: Record<string, number> = { corner: 0, bezier: 1, cubic: 2, arc: 3, through: 4 };
 
 /** A full station: 100 feet, or as Vectorworks gives it for metric drawings, 30.48 m. */
 export const STATION_MM = 30480;
@@ -159,6 +164,35 @@ function circularArcs(shape: Shape): FilletArc[] {
 
 /** The line with its circular curves taken finely, as the points they're drawn with cut a road's length short by a part in a thousand. */
 export function truePath(shape: Shape): readonly Pt[] {
+  // site.wasm's whole path in one call (rust/src/station_shapes.rs, op 2301): closed, vertex count, each vertex's x, y,
+  // kind code and radius, then the points in pairs. Its copies of vwx's filletArcs and of throughArc follow the originals.
+  const verts = (shape.kind === "polyline" && shape.vertices) || [];
+  const points = shape.points;
+  const input = new Float64Array(2 + 4 * verts.length + 2 * points.length);
+  input[0] = shape.closed ? 1 : 0;
+  input[1] = verts.length;
+  verts.forEach((v, i) => {
+    const o = 2 + 4 * i;
+    input[o] = v.p.x;
+    input[o + 1] = v.p.y;
+    input[o + 2] = KIND_CODE[v.kind] ?? Number.NaN;
+    input[o + 3] = v.radius ?? 0;
+  });
+  const at = 2 + 4 * verts.length;
+  points.forEach((p, i) => {
+    input[at + 2 * i] = p.x;
+    input[at + 2 * i + 1] = p.y;
+  });
+  const out = wasm.call(2301, [input]);
+  if (out === null || out === NO_WASM) return truePathTs(shape);
+  const f = out as Float64Array;
+  const path: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) path.push({ x: f[i]!, y: f[i + 1]! });
+  return path;
+}
+
+/** truePath, in TypeScript. */
+export function truePathTs(shape: Shape): readonly Pt[] {
   const arcs = circularArcs(shape);
   const pts = shape.points;
   const out: Pt[] = [];
