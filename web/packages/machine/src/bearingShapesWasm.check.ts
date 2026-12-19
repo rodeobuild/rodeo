@@ -106,15 +106,30 @@ const CASES = 900;
   const r1 = row("lockNutFront");
   for (let i = 0; i < CASES; i++) {
     const n = nutOf(rng);
-    // the washer's tabs number about its circumference over the slot's width: a slot under half a millimetre would need
-    // millions of tabs (the TypeScript runs out of memory there too), so the washer stays off in that case
-    const washer = rng() < 0.5 && n.slot >= 0.5;
+    const washer = rng() < 0.5;
     const beyond = nullableSize(rng, 0.4);
     r1.cases++;
     if (handedOver(601, [...nutArgs(n), washer ? 1 : 0, beyond])) r1.handed++;
     const want = lockNutFrontTs(n, washer, beyond);
     check(same(lockNutFront(n, washer, beyond), want), `lockNutFront case ${i}`);
     if (drawingFull(want)) r1.nonEmpty++;
+  }
+}
+
+// 601 with a slot of nothing, a hair or NaN and the washer on: the tabs stop at 360 on both sides (they used to grow
+// without end)
+{
+  const r1 = row("lockNutFront");
+  for (const slot of [0, -0, 1e-9, -1, NaN]) {
+    for (const beyond of [null, 3]) {
+      const n = { ...LOCK_NUTS[5]!, slot };
+      r1.cases++;
+      if (handedOver(601, [...nutArgs(n), 1, beyond])) r1.handed++;
+      const want = lockNutFrontTs(n, true, beyond);
+      check(same(lockNutFront(n, true, beyond), want), `lockNutFront slot ${slot} washer on, beyond ${beyond}`);
+      check(want.arcs.length <= 361, `lockNutFront slot ${slot}: at most 360 tabs (${want.arcs.length - 1} arcs of tabs)`);
+      if (drawingFull(want)) r1.nonEmpty++;
+    }
   }
 }
 

@@ -218,6 +218,10 @@ fn inside_convex(q: P, poly: &[P], margin: f64) -> bool {
 
 /// The parts of `poly`'s outline outside every (convex) one of `hiders`, as open lines, found `step` at a time.
 fn visible_outline(poly: &[P], hiders: &[Vec<P>], step: f64) -> Result<Vec<Vec<P>>, String> {
+    // a wire of no width has no outline to show (and a step of 0 would never get along it)
+    if !(step > 0.0) {
+        return Ok(Vec::new());
+    }
     let n_pts = poly.len();
     let mut pieces: Vec<(P, P)> = Vec::new();
     for i in 0..n_pts {

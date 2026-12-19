@@ -187,10 +187,10 @@ const CASES = 900;
   for (let i = 0; i < CASES; i++) {
     const c = coilsOf(r);
     const display = r() < 0.04 ? ("word" as SpringDisplay) : pick(r, DISPLAYS);
-    // a zero wire only in views that don't cut its outline's step (a zero step never finishes in the TypeScript)
+    // a zero wire in every view: the hidden outlines of both and section have nothing to show (they used to step for ever)
     if (r() < 0.03) {
       const z: Coils = { ...c, wire: { kind: "round", width: 0 } };
-      probe(name, 1801, [...coilArgs(z), "front", 0], () => springDrawingTs(z, "front", 0), () => springDrawing(z, "front", 0), `case ${i} zero wire`);
+      for (const zd of DISPLAYS) probe(name, 1801, [...coilArgs(z), zd, 0], () => springDrawingTs(z, zd, 0), () => springDrawing(z, zd, 0), `case ${i} zero wire (${zd})`);
       continue;
     }
     const beyond = beyondOf(r, 1);

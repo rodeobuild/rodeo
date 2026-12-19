@@ -721,6 +721,14 @@ fn height_at(pts: &[P], x: f64) -> f64 {
 /// The shaft from the side (shaftShapes' shaftDrawing): the outline, the lines across where segments meet and bevels
 /// start, the threads' lines, keyways, grooves and flats, the hidden edges, and `beyond` past each end.
 fn shaft_drawing(sh: &Shaft, beyond: Option<f64>) -> Result<D, String> {
+    // a thread with no pitch, or with more turns than shaftProblem allows, would step for ever: the TypeScript refuses it
+    for s in &sh.segments {
+        if let Some(t) = &s.thread {
+            if !(t.pitch > 0.0 && s.length / t.pitch <= 2000.0) {
+                return Err(hand_off("a thread with no pitch or too many turns"));
+            }
+        }
+    }
     let length = shaft_length(sh);
     let (top_pts, top_bevels) = shaft_edge(sh, false)?;
     let (below_pts, _) = shaft_edge(sh, true)?;

@@ -126,6 +126,18 @@ for (let c = 0; c < 400; c++) {
   if (want.length) nonEmpty++;
 }
 
+// a spacing by distance of 0, below 0 or NaN gives the one spot at the offset on both sides (it used to step for ever)
+for (const value of [0, -0, -3, NaN]) {
+  for (const closed of [false, true]) {
+    cases++;
+    const s: Spacing = { by: "distance", value, offset: 2 };
+    const want = spotsAlongTs(10, closed, s);
+    const strict = wasm.strict(1254, [10, closed, false, value, 2]) as number[];
+    check(same(strict, want) && want.length === 1 && want[0] === 2, `spotsAlong distance ${value} closed ${closed}: one spot at 2`);
+    nonEmpty++;
+  }
+}
+
 // the module's own answers, strictly (a module that fails is not hidden by its TypeScript)
 const strictWalk = walkOf({ kind: "polyline", pts: [{ x: 0, y: 0 }, { x: 3, y: 4 }, { x: 3, y: 10 }], closed: false } as unknown as CutPath);
 check(same(strictWalk.atMany([0, 2.5, 5, 9]), [0, 2.5, 5, 9].map((d) => strictWalk.at(d))), "strict polyline spots");

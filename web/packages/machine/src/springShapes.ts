@@ -175,6 +175,8 @@ function insideConvex(p: Pt, poly: readonly Pt[], margin: number): boolean {
 
 /** The parts of `poly`'s outline outside every (convex) one of `hiders`, as open lines, found `step` at a time. */
 function visibleOutline(poly: readonly Pt[], hiders: readonly (readonly Pt[])[], step: number): Pt[][] {
+  // a wire of no width has no outline to show (and a step of 0 would never get along it)
+  if (!(step > 0)) return [];
   const runs: Pt[][] = [];
   let run: Pt[] | null = null;
   const pieces: [Pt, Pt][] = [];

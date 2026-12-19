@@ -394,6 +394,10 @@ function centreDrillLines(shaft: Shaft, length: number): Pt[][] {
  * root lines) in `hidden`; with `beyond`, the axis reaching that far past each end.
  */
 export function shaftDrawingTs(shaft: Shaft, beyond: number | null): HoleDrawing & { hidden: Pt[][] } {
+  // a thread with no pitch, or with more turns than shaftProblem allows, would step for ever
+  for (const s of shaft.segments) {
+    if (s.thread && !(s.thread.pitch > 0 && s.length / s.thread.pitch <= MAX_TURNS)) throw new Error(`A thread needs a pitch above 0 and at most ${MAX_TURNS} turns.`);
+  }
   const length = shaftLength(shaft);
   const top = shaftEdge(shaft, false);
   const below = shaftEdge(shaft, true);

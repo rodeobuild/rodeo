@@ -88,7 +88,8 @@ fn lock_nut_front(n: &LockNut, washer: bool, beyond: Option<f64>) -> Drawing {
     if washer {
         // outer tabs about as wide as the slots, as many as fit with a gap of most of a tab between
         let rw = n.washer / 2.0;
-        let tabs = js::max(8.0, js::round((2.0 * PI * rw) / (1.8 * n.slot))) as usize;
+        // at most 360, as a slot of nothing would ask for endless tabs (lockNutFrontTs)
+        let tabs = js::min(360.0, js::max(8.0, js::round((2.0 * PI * rw) / (1.8 * n.slot)))) as usize;
         let a = half / rw;
         for k in 0..tabs {
             let at = PI / 4.0 + (2.0 * PI * k as f64) / tabs as f64;

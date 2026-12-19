@@ -171,7 +171,7 @@ fn arc_spots(start: f64, radius: f64, cx: f64, cy: f64, sign: f64, ds: &[f64]) -
 }
 
 /// spotsAlong: the distances copies go to, along a path `length` long. `by_number` takes `value` copies, else one
-/// every `value` (which must be above 0: the caller hands other values to the TypeScript, which loops on them).
+/// every `value`; a spacing not above 0 gives the one spot at `offset` (as spotsAlongTs).
 fn spots_along(length: f64, closed: bool, by_number: bool, value: f64, offset: f64) -> Vec<f64> {
     let mut out = Vec::new();
     if by_number {
@@ -190,6 +190,10 @@ fn spots_along(length: f64, closed: bool, by_number: bool, value: f64, offset: f
                 i += 1.0;
             }
         }
+        return out;
+    }
+    if !(value > 0.0) {
+        out.push(if closed { js::rem(offset, length) } else { offset });
         return out;
     }
     let end = if closed { offset + length - value / 2.0 } else { length + 1e-9 };

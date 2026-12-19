@@ -7,8 +7,8 @@
 //   npx tsx packages/machine/src/shaftShapesWasm.check.ts </dev/null
 // `npx tsx scripts/rust.ts check` makes sure machine.wasm was built from the Rust as it is.
 //
-// The generator keeps a thread's pitch positive and not tiny: the TypeScript loops over the turns, so a zero or negative
-// pitch never returns (a hang, not a difference).
+// The generator keeps a thread's pitch positive and not tiny; a pitch of 0 or less, NaN, or one giving more than
+// shaftProblem's 2,000 turns is refused by both sides (it used to step for ever), checked on its own below.
 
 import { readFileSync } from "node:fs";
 import { HandedToTypeScript } from "@rodeo.build/format";
@@ -267,6 +267,31 @@ function time(label: string, ts: () => unknown, mod: () => unknown, n: number): 
     threads: "detailed",
     centreDrill: { style: "plain", size: 3, ends: "both" },
   };
+  // a thread with no pitch, a negative or NaN one, or one with too many turns: both bodies refuse it, for every display
+  for (const pitch of [0, -0, -2, NaN, 1e-9]) {
+    for (const threads of ["detailed", "schematic", "asme", "iso"] as const) {
+      const seg = { ...typicalShaft.segments[1]!, thread: { ...typicalShaft.segments[1]!.thread!, pitch } };
+      const bad: Shaft = { ...typicalShaft, segments: [typicalShaft.segments[0]!, seg, typicalShaft.segments[2]!], threads };
+      const args = shaftArgs(bad, 5);
+      let handed = false;
+      try {
+        if (args !== null) wasm.strict(901, args);
+      } catch (err) {
+        handed = err instanceof HandedToTypeScript;
+      }
+      const thrown = (f: () => unknown): string | null => {
+        try {
+          f();
+          return null;
+        } catch (err) {
+          return (err as Error).message;
+        }
+      };
+      const ts = thrown(() => shaftDrawingTs(bad, 5));
+      const routed = thrown(() => shaftDrawing(bad, 5));
+      check((args === null || handed) && ts !== null && ts === routed, `pitch ${pitch} ${threads}: the module hands it over and both refuse it (${ts})`);
+    }
+  }
   const beyond = 5;
   time("shaftDrawing (keyed, detailed M16, centre drill)", () => shaftDrawingTs(typicalShaft, beyond), () => shaftDrawing(typicalShaft, beyond), 2000);
 }

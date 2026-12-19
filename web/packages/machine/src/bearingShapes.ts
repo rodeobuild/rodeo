@@ -899,9 +899,10 @@ export function lockNutFrontTs(n: LockNutSize, washer: boolean, beyond: number |
   d.circles.push({ center: centre, radius: n.face / 2 }, { center: centre, radius: minorOf(n) / 2 });
   d.arcs.push({ center: centre, radius: n.thread / 2, start: 90, sweep: 270 });
   if (washer) {
-    // outer tabs about as wide as the slots, as many as fit with a gap of most of a tab between
+    // outer tabs about as wide as the slots, as many as fit with a gap of most of a tab between; at most 360, as a slot
+    // of nothing would ask for endless tabs (the standard sizes have 26 at most)
     const Rw = n.washer / 2;
-    const tabs = Math.max(8, Math.round((2 * Math.PI * Rw) / (1.8 * n.slot)));
+    const tabs = Math.min(360, Math.max(8, Math.round((2 * Math.PI * Rw) / (1.8 * n.slot))));
     const a = half / Rw;
     for (let k = 0; k < tabs; k++) {
       const at = Math.PI / 4 + (2 * Math.PI * k) / tabs;

@@ -106,11 +106,8 @@ export interface Spacing {
  * 0, which the TypeScript body loops on for ever.
  */
 export function spotsAlong(length: number, closed: boolean, s: Spacing): number[] {
-  if (s.by === "number" || s.value > 0) {
-    const out = wasm.call(1254, [length, Boolean(closed), s.by === "number", s.value, s.offset]);
-    if (out !== NO_WASM) return out as number[];
-  }
-  return spotsAlongTs(length, closed, s);
+  const out = wasm.call(1254, [length, Boolean(closed), s.by === "number", s.value, s.offset]);
+  return out !== NO_WASM ? (out as number[]) : spotsAlongTs(length, closed, s);
 }
 
 /** spotsAlong's TypeScript body. */
@@ -123,6 +120,8 @@ export function spotsAlongTs(length: number, closed: boolean, s: Spacing): numbe
     else for (let i = 0; i < n; i++) out.push(s.offset + (i * (length - s.offset)) / (n - 1));
     return out;
   }
+  // a spacing not above 0 (or not a number) would step for ever: the one spot at the offset
+  if (!(s.value > 0)) return [closed ? s.offset % length : s.offset];
   // a closed path goes round once, stopping short of the first spot again (which it always has)
   const end = closed ? s.offset + length - s.value / 2 : length + 1e-9;
   for (let d = s.offset; d <= end || out.length === 0; d += s.value) out.push(closed ? d % length : d);
