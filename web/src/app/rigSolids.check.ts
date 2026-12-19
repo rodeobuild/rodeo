@@ -1,6 +1,6 @@
 // Run with: npx tsx src/app/rigSolids.check.ts
 import assert from "node:assert/strict";
-import { curvedTrussMembers, curvedTrussSolid, junctionSolid, pipeSolid, plateSolid, sectionMembers, straightTrussMembers, straightTrussSolid, towerSolid } from "./rigSolids.ts";
+import { curvedTrussMembers, curvedTrussSolid, junctionSolid, pipeSolid, plateSolid, sectionMembers, straightTrussMembers, straightTrussSolid, towerSolid } from "@rodeo.build/stage/rigSolids";
 import { basePlate, bayStations, junction, tower, type StraightTruss, type TrussSection, type CurvedTruss } from "@rodeo.build/stage/rigShapes";
 import type { Solid } from "@rodeo.build/geom/solids3d";
 import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
