@@ -13,6 +13,8 @@ import { registerStudy } from "../engine.ts";
 import { parseTime, placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "@rodeo.build/site/kind";
 import { clock, dateLabel, deg, finish, instant, legend, northMark, placeLabel, zoneLabel, type LegendRow } from "@rodeo.build/site/kit";
 import { gridOver, traceRegions, withoutHoles, type Grid } from "@rodeo.build/astro/grid";
+import { hoursCut } from "@rodeo.build/site/shadowGrid";
+import { startSiteWasm } from "../../../app/siteWasm.ts";
 
 /** How many times an hour the sun is sampled when hours of sun are counted. */
 const PER_HOUR = 6;
@@ -69,6 +71,7 @@ function measure(solids: readonly Solid[], level: number, least: number): { box:
 }
 
 function build(v: Values, ctx: BuildContext): Item[] {
+  startSiteWasm();
   const st = ctx.style;
   const place = placeOf(v);
   const date = v.date("Date");
@@ -119,38 +122,10 @@ function build(v: Values, ctx: BuildContext): Item[] {
     // each time the sun is sampled, each open cell in the sun gains a sample
     const lit = core.lit;
     // the map is cut to where shadows take an hour or more of the sun, with a margin: the ground beyond is in the sun nearly all day
-    let [i0, j0, i1, j1] = [g.w, g.h, -1, -1];
-    for (let j = 0; j < g.h; j++) {
-      for (let i = 0; i < g.w; i++) {
-        if (lit[j * g.w + i] > up.length - PER_HOUR && !plan[j * g.w + i]) continue;
-        i0 = Math.min(i0, i);
-        j0 = Math.min(j0, j);
-        i1 = Math.max(i1, i);
-        j1 = Math.max(j1, j);
-      }
-    }
-    const pad = Math.round(Math.max(i1 - i0, j1 - j0) * 0.06) + 2;
-    [i0, j0, i1, j1] = [Math.max(0, i0 - pad), Math.max(0, j0 - pad), Math.min(g.w - 1, i1 + pad), Math.min(g.h - 1, j1 + pad)];
-    const cut: Grid = { w: i1 - i0 + 1, h: j1 - j0 + 1, x0: g.x0 + i0 * g.cell, y0: g.y0 + j0 * g.cell, cell: g.cell };
-    // each cell's count evened out with its neighbours', which softens the fan the separate samples leave
-    const hours = new Float32Array(cut.w * cut.h);
-    const built = new Uint8Array(cut.w * cut.h);
-    for (let j = 0; j < cut.h; j++) {
-      for (let i = 0; i < cut.w; i++) {
-        let sum = 0;
-        let n = 0;
-        for (let dj = -1; dj <= 1; dj++) {
-          for (let di = -1; di <= 1; di++) {
-            const [x, y] = [i0 + i + di, j0 + j + dj];
-            if (x < 0 || y < 0 || x >= g.w || y >= g.h) continue;
-            sum += lit[y * g.w + x];
-            n++;
-          }
-        }
-        hours[j * cut.w + i] = sum / n / PER_HOUR;
-        built[j * cut.w + i] = plan[(j0 + j) * g.w + i0 + i];
-      }
-    }
+    // each cell's count evened out with its neighbours', which softens the fan the separate samples leave (hoursCut)
+    const hc = hoursCut(g.w, g.h, lit, plan, up.length, PER_HOUR);
+    const cut: Grid = { w: hc.i1 - hc.i0 + 1, h: hc.j1 - hc.j0 + 1, x0: g.x0 + hc.i0 * g.cell, y0: g.y0 + hc.j0 * g.cell, cell: g.cell };
+    const { hours, built } = hc;
     const most = up.length / PER_HOUR;
     const steps = [0, 1, 2, 3, 4, 6, 8].filter((h) => h === 0 || h < most);
     steps.forEach((least2, k) => {

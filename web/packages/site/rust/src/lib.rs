@@ -36,6 +36,7 @@ pub mod path_shapes;
 pub mod polyline;
 pub mod retaining_shapes;
 pub mod road_shapes;
+pub mod shadow_grid;
 pub mod site_model;
 pub mod soil_profile;
 pub mod sun_curves;
@@ -79,6 +80,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         24 => sun_curves::call(own, &input),
         25 => soil_profile::call(own, &input),
         26 => moon_path::call(own, &input),
+        27 if own == 3 => shadow_grid::call(&input),
         27 => daylight::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
