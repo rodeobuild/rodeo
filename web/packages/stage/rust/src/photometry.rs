@@ -171,11 +171,39 @@ fn curve_of(beam_deg: f64, field_deg: f64) -> (f64, f64) {
     (p, a)
 }
 
-/// peakCandela without its cache (the cache only saves work): the candela on the axis for the lumens.
+/// Most entries the peak candela cache keeps before it is emptied (CACHE_MAX in photometry.ts).
+const CACHE_MAX: usize = 500;
+
+thread_local! {
+    /// peakCandela's answers by the exact bits of (lumens, beam, field). The integral is 2,001 steps of exp, pow and
+    /// sin; luxOn and coverage ask for it once per instrument per call, so without this every call paid it again.
+    static PEAK_CACHE: std::cell::RefCell<std::collections::HashMap<(u64, u64, u64), f64>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// peakCandela: the candela on the axis for the lumens, remembered by its inputs' bits (the cache only saves work; a
+/// hit gives the same bits as working it out again).
 fn peak_candela(lumens: f64, beam_deg: f64, field_deg: f64) -> f64 {
     if !(lumens > 0.0) {
         return 0.0;
     }
+    let key = (lumens.to_bits(), beam_deg.to_bits(), field_deg.to_bits());
+    if let Some(hit) = PEAK_CACHE.with(|c| c.borrow().get(&key).copied()) {
+        return hit;
+    }
+    let i0 = peak_candela_worked(lumens, beam_deg, field_deg);
+    PEAK_CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() >= CACHE_MAX {
+            c.clear();
+        }
+        c.insert(key, i0);
+    });
+    i0
+}
+
+/// peakCandela's integral, worked out (lumens > 0).
+fn peak_candela_worked(lumens: f64, beam_deg: f64, field_deg: f64) -> f64 {
     let (p, a) = curve_of(beam_deg, field_deg);
     let h = PI / (FLUX_STEPS as f64);
     let mut sum = 0.0;

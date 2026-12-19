@@ -323,8 +323,19 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let height = num_arg(input.at(3), "the height")?;
             let joint = num_arg(input.at(4), "the joint")?;
             let courses = num_arg(input.at(5), "the courses")?;
+            // the units come back as one flat list, eight numbers (four corners) a unit, so a wall costs one bulk copy
+            // rather than an object per corner
             Ok(match unit_courses(a, b, length, height, joint, courses) {
-                Some(units) => Value::Arr(units.iter().map(|u| pts_value(u)).collect()),
+                Some(units) => {
+                    let mut flat = Vec::with_capacity(units.len() * 8);
+                    for u in &units {
+                        for p in u {
+                            flat.push(p.x);
+                            flat.push(p.y);
+                        }
+                    }
+                    Value::F64s(flat)
+                }
                 None => Value::Null,
             })
         }

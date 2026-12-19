@@ -285,7 +285,23 @@ export const MAX_UNITS = 2000;
  */
 export function unitCourses(a: Pt, b: Pt, c: UnitCourse): Pt[][] | null {
   const out = wasm.call(7, [[a.x, a.y], [b.x, b.y], c.length, c.height, c.joint, c.courses]);
-  return out !== NO_WASM ? (out as Pt[][] | null) : unitCoursesTs(a, b, c);
+  if (out === NO_WASM) return unitCoursesTs(a, b, c);
+  return out === null ? null : unitsOfFlat(out as Float64Array);
+}
+
+/** Units back from op 7's flat list: four corners, eight numbers, a unit. */
+export function unitsOfFlat(flat: ArrayLike<number>): Pt[][] {
+  const units: Pt[][] = new Array(flat.length >> 3);
+  for (let i = 0; i < units.length; i++) {
+    const o = 8 * i;
+    units[i] = [
+      { x: flat[o]!, y: flat[o + 1]! },
+      { x: flat[o + 2]!, y: flat[o + 3]! },
+      { x: flat[o + 4]!, y: flat[o + 5]! },
+      { x: flat[o + 6]!, y: flat[o + 7]! },
+    ];
+  }
+  return units;
 }
 
 /** unitCourses' TypeScript body (the one that runs without stage.wasm). */

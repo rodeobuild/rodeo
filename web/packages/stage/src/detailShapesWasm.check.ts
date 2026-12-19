@@ -18,6 +18,8 @@ import {
   placedTs,
   flatPts,
   ptsOfFlat,
+  unitCourses,
+  unitsOfFlat,
   rigidInsulationTs,
   unitCoursesTs,
   type InsulationSide,
@@ -160,7 +162,7 @@ for (let seed = 1; seed <= 2000; seed++) {
     if (want && want.length) nonEmpty++;
     const got = strictOr(7, [[a.x, a.y], [b.x, b.y], c.length, c.height, c.joint, c.courses]);
     if (got === HANDED) handed++;
-    else check(same(got, want), `unitCourses seed ${seed}`);
+    else check(same(got === null ? null : unitsOfFlat(got as Float64Array), want), `unitCourses seed ${seed}`);
   }
 
   // plantRow(a, b, spacing)
@@ -187,7 +189,7 @@ const time = (f: () => unknown): number => {
   return (performance.now() - t0) / 2000;
 };
 const tsWall = time(() => unitCoursesTs(from, to, wall));
-const wasmWall = time(() => strictOr(7, [[from.x, from.y], [to.x, to.y], wall.length, wall.height, wall.joint, wall.courses]));
+const wasmWall = time(() => unitCourses(from, to, wall));
 const tsPlaced = time(() => placedTs(pts, { x: 10, y: 20 }, 0.7));
 const wasmPlaced = time(() => placed(pts, { x: 10, y: 20 }, 0.7));
 console.log(`timing, unitCourses 6 m wall: ${(tsWall * 1000).toFixed(2)} µs TypeScript, ${(wasmWall * 1000).toFixed(2)} µs module`);
