@@ -11,7 +11,7 @@ import type { DrawnGradient } from "@rodeo.build/vwx/building";
 import { clipEntities, clipOf } from "./xclip.ts";
 import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
 import { TEXT_ASCENT } from "@rodeo.build/vwx/geometry";
-import { helveticaWidth } from "@rodeo.build/vwx/helvetica";
+import { helveticaWidths } from "@rodeo.build/vwx/helvetica";
 import { paperDashes } from "@rodeo.build/vwx/dashes";
 import { thickenedFaces } from "./dxfThick.ts";
 import { hexBytes, oleFrameCorners, olePictureOf } from "./olePicture.ts";
@@ -3145,9 +3145,13 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   // the text's own x axis and the axis above it, in the entity's frame
   const u = { x: Math.cos(rotation * DEG), y: Math.sin(rotation * DEG) };
   const above = { x: -u.y, y: u.x };
+  // each run as wide as Helvetica sets it (the reader has no font to measure with; Rodeo's sans serif is near it), all of
+  // the text's runs in one module call
+  const runWidths = helveticaWidths(lines.flatMap((line) => line.map((r) => r.text)));
+  let fromRun = 0;
   lines.forEach((line, k) => {
-    // each run as wide as Helvetica sets it (the reader has no font to measure with; Rodeo's sans serif is near it)
-    const widths = line.map((r) => (helveticaWidth(r.text) * sizeOf(r)) / CAP_HEIGHT);
+    const widths = line.map((r, j) => (runWidths[fromRun + j] * sizeOf(r)) / CAP_HEIGHT);
+    fromRun += line.length;
     const total = widths.reduce((sum, x) => sum + x, 0);
     let along = hAlign === 1 ? 0 : hAlign === 2 ? -total / 2 : -total;
     // the runs of a line share its baseline, an ascent of its largest em below the line's top

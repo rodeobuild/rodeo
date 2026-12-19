@@ -138,7 +138,7 @@
 //! 1401 and 1402: simpleStair.ts (simpleStairParams, simpleStairSolid), see simple_stair.rs
 //! 1403 and 1404: column2.ts (column2Params, column2Solid), see column2.rs
 //! 1405 and 1406: builtins.ts (symbolDefinitionTemplate, pluginTemplate), see builtins_templates.rs
-//! 1407: helvetica.ts (helveticaWidth), see helvetica.rs
+//! 1407 and 1428: helvetica.ts (helveticaWidth, helveticaWidths), see helvetica.rs
 //! 1408: vwxHeaderProbe.ts (fileWords), see header_probe.rs
 //! 1409: meshFile.ts (countOf), see count_words.rs
 //! 1410: pointcloud.ts (cloudToMeshFile), see pointcloud_mesh.rs
@@ -637,7 +637,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1400 => return dashes::call(op, &input),
         1401 | 1402 => return simple_stair::call(op, &input),
         1403 | 1404 => return column2::call(op, &input),
-        1407 => return helvetica::call(op, &input),
+        1407 | 1428 => return helvetica::call(op, &input),
         1408 => return header_probe::call(op, &input),
         1409 => return count_words::call(op, &input),
         1410 => return pointcloud_mesh::call(op, &input),

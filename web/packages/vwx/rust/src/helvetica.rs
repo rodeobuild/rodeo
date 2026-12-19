@@ -1,6 +1,7 @@
 //! helvetica.ts in Rust (op 1407): helveticaWidth, a line set in Helvetica (or Helvetica-Bold), in ems.
 //!
 //!   1407 helveticaWidth(text, bold) -> number
+//!   1428 helveticaWidths(texts, bold) -> number[]   (the batch: one call for a list of lines; the same width as 1407 each)
 //!
 //! The same loop as the TypeScript: each code point is one step, a printable ASCII code (32 to 126) adds its width from
 //! the table and anything else adds 556. A surrogate pair is one code point, so it adds 556 once, as the TypeScript's
@@ -59,6 +60,27 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                 _ => return Err(rodeo_format::wasm::to_typescript("bold that is not a boolean")),
             };
             Ok(Value::Num(width(&text, bold)))
+        }
+        1428 => {
+            let items = match input.at(0) {
+                Value::Arr(items) => items,
+                _ => return Err(rodeo_format::wasm::to_typescript("texts that are not a list")),
+            };
+            let bold = match input.at(1) {
+                Value::Bool(b) => *b,
+                Value::Undefined => false,
+                _ => return Err(rodeo_format::wasm::to_typescript("bold that is not a boolean")),
+            };
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                let text = match item {
+                    Value::Str(s) => s.clone(),
+                    Value::Str16(u) => String::from_utf16_lossy(u),
+                    _ => return Err(rodeo_format::wasm::to_typescript("a text that is not a string")),
+                };
+                out.push(width(&text, bold));
+            }
+            Ok(Value::Nums(out))
         }
         _ => Err(format!("no operation {op}")),
     }
