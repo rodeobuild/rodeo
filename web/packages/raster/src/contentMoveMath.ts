@@ -39,6 +39,21 @@ export function shiftMask(m: Mask, dx: number, dy: number): Mask {
 
 /** A picture moved by (dx, dy) whole pixels; the space it leaves is clear (alpha 0). */
 export function shiftRaster(r: Raster, dx: number, dy: number): Raster {
+  const { width: w, height: h } = r;
+  // one call to the module for the whole picture (rust/src/content_picture.rs, op 1803), for whole offsets and sizes
+  if (Number.isInteger(dx) && Number.isInteger(dy) && w > 0 && h > 0 && r.data.length === w * h * 4) {
+    const bytes = wasm.call(1803, [u8(r.data), w, h, dx, dy]);
+    if (bytes !== NO_WASM) {
+      const out = newRaster(w, h);
+      out.data.set(bytes as Uint8Array);
+      return out;
+    }
+  }
+  return shiftRasterTs(r, dx, dy);
+}
+
+/** shiftRaster's TypeScript body. */
+export function shiftRasterTs(r: Raster, dx: number, dy: number): Raster {
   const out = newRaster(r.width, r.height);
   for (let y = 0; y < r.height; y++) {
     const sy = y - dy;
@@ -59,6 +74,20 @@ export function shiftRaster(r: Raster, dx: number, dy: number): Raster {
 
 /** The box a mask's selected pixels fill, as whole pixels (x0, y0 inclusive, x1, y1 exclusive), or null when none. */
 export function maskRect(m: Mask): { x0: number; y0: number; x1: number; y1: number } | null {
+  const { width: w, height: h } = m;
+  // one call to the module for the whole mask (rust/src/content_picture.rs, op 1802)
+  if (Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0 && m.data.length === w * h) {
+    const f = wasm.call(1802, [m.data, w, h]);
+    if (f !== NO_WASM) {
+      const a = f as Float64Array;
+      return a[0] === 0 ? null : { x0: a[1], y0: a[2], x1: a[3], y1: a[4] };
+    }
+  }
+  return maskRectTs(m);
+}
+
+/** maskRect's TypeScript body. */
+export function maskRectTs(m: Mask): { x0: number; y0: number; x1: number; y1: number } | null {
   let x0 = m.width;
   let y0 = m.height;
   let x1 = -1;
@@ -218,6 +247,28 @@ export interface MoveOpts {
  * new place with the edge blended into what is there (blendPatch). Returns a new raster; `src` is not changed.
  */
 export function movePicture(src: Raster, mask: Mask, dx: number, dy: number, o: MoveOpts): Raster {
+  const { width: w, height: h } = src;
+  const radius = featherRadius(o.structure);
+  // the whole picture in one call to the module (rust/src/content_picture.rs, op 1801): the fill (inpaint and the
+  // copy) and movePatchBlend's steps, for whole offsets and sizes; the sample only when it is the picture's size
+  if (
+    Number.isInteger(dx) && Number.isInteger(dy) && Number.isInteger(radius) && radius <= MAX_BLUR_RADIUS / 2 && Number.isFinite(o.color) &&
+    w > 0 && h > 0 && src.data.length === w * h * 4 && mask.width === w && mask.height === h && mask.data.length === w * h &&
+    (o.sample === undefined || (o.sample.width === w && o.sample.height === h && o.sample.data.length === w * h * 4))
+  ) {
+    const sample = o.fill && o.sample !== undefined ? u8(o.sample.data) : null;
+    const bytes = wasm.call(1801, [u8(src.data), mask.data, sample, w, h, dx, dy, o.fill ? 1 : 0, radius, o.color]);
+    if (bytes !== NO_WASM) {
+      const out = newRaster(w, h);
+      out.data.set(bytes as Uint8Array);
+      return out;
+    }
+  }
+  return movePictureTs(src, mask, dx, dy, o);
+}
+
+/** movePicture's TypeScript body. */
+export function movePictureTs(src: Raster, mask: Mask, dx: number, dy: number, o: MoveOpts): Raster {
   const { width: w, height: h } = src;
   let base = cloneRaster(src);
   if (o.fill) {
