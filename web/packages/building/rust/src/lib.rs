@@ -6,6 +6,7 @@
 //! module 3 wallFramerShapes (ops 301 to 399), module 4 spaceWalls (ops 401 to 449: spaceWalls, controlOffset, meetLine) and wallPolys (ops 451 to 499: ringArea, withoutInLine, outlinesOf).
 
 pub mod roof_face;
+pub mod space_label;
 pub mod space_walls;
 pub mod wall_polys;
 pub mod wall_rooms;
@@ -21,6 +22,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         4 if own >= 50 => wall_polys::call(own, &input),
         4 => space_walls::call(own, &input),
         5 => wall_rooms::call(own, &input),
+        6 => space_label::call(own, &input),
         3 => wall_framer::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }

@@ -9,6 +9,8 @@
 import type { EditSession, NewShape, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { F, nameOf, occupancyOf, ownUnits, type Space, type SpaceFigures } from "@rodeo.build/vwx/space";
 import { formatArea, formatLength } from "@rodeo.build/vwx/units";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 const H_LEFT = 1;
 const H_CENTRE = 2;
@@ -173,47 +175,85 @@ function turnAbout(p: Pt, at: Pt, degrees: number): Pt {
   return { x: at.x + dx * c - dy * n, y: at.y + dx * n + dy * c };
 }
 
+/** One line's layout: its centre height and its height, mm on the drawing's scale; its underline and number box (for the name and the number); its text's anchor. */
+export interface LabelLineLayout {
+  readonly cy: number;
+  readonly h: number;
+  readonly underline: readonly [Pt, Pt] | null;
+  readonly box: readonly Pt[] | null;
+  readonly at: Pt;
+}
+
+/** One line as the layout needs it: its height on paper (mm), its characters, its role (0 none, 1 name, 2 number). */
+export interface LabelLayoutLine {
+  readonly mm: number;
+  readonly chars: number;
+  readonly role: 0 | 1 | 2;
+}
+
+/** The lines as one Float64Array of (mm, chars, role) in threes, for building.wasm. */
+export function flatLabelLines(lines: readonly LabelLayoutLine[]): Float64Array {
+  const out = new Float64Array(lines.length * 3);
+  lines.forEach((l, i) => out.set([l.mm, l.chars, l.role], i * 3));
+  return out;
+}
+
+/** The label's lines laid out round `at`, turned by `turn` degrees about it (labelParts' numbers). */
+export function labelLayout(lines: readonly LabelLayoutLine[], at: Pt, turn: number, hAlign: number, scale: number, underlineName: boolean, showBox: boolean): LabelLineLayout[] {
+  const out = wasm.call(601, [flatLabelLines(lines), [at.x, at.y], turn, hAlign, scale, underlineName, showBox]);
+  return out !== NO_WASM ? (out as LabelLineLayout[]) : labelLayoutTs(lines, at, turn, hAlign, scale, underlineName, showBox);
+}
+
+/** labelLayout's TypeScript body (the one that runs without building.wasm). */
+export function labelLayoutTs(lines: readonly LabelLayoutLine[], at: Pt, turn: number, hAlign: number, scale: number, underlineName: boolean, showBox: boolean): LabelLineLayout[] {
+  const rotate = (p: Pt): Pt => turnAbout(p, at, turn);
+  // each line has a cell of its height times LINE_SPACING, the cells stacked from above `at` to below it
+  const gaps = lines.map((l) => l.mm * scale * LINE_SPACING);
+  let y = at.y + gaps.reduce((a, g) => a + g, 0) / 2;
+  return lines.map((line, i): LabelLineLayout => {
+    const h = line.mm * scale;
+    const cy = y - gaps[i]! / 2;
+    y -= gaps[i]!;
+    // the text's width, from its anchor: estimated, as text is not measured here
+    const w = CHAR_WIDTH * h * line.chars;
+    const x0 = hAlign === H_LEFT ? at.x : hAlign === H_RIGHT ? at.x - w : at.x - w / 2;
+    const x1 = x0 + w;
+    // just under the text's box, as wide as the text
+    const underline = line.role === 1 && underlineName ? ([rotate({ x: x0, y: cy - h / 2 }), rotate({ x: x1, y: cy - h / 2 })] as const) : null;
+    // a closed polyline round the number, the margin on paper round the estimated text box
+    let box: Pt[] | null = null;
+    if (line.role === 2 && showBox) {
+      const m = BOX_MARGIN_MM * scale;
+      const [bx0, bx1, by0, by1] = [x0 - m, x1 + m, cy - h / 2 - m, cy + h / 2 + m];
+      box = [rotate({ x: bx0, y: by0 }), rotate({ x: bx1, y: by0 }), rotate({ x: bx1, y: by1 }), rotate({ x: bx0, y: by1 })];
+    }
+    return { cy, h, underline, box, at: rotate({ x: at.x, y: cy }) };
+  });
+}
+
 /** The label of Space `sp` as shapes, its block of lines centred on `at` (the Space's own frame). */
 export function labelParts(sp: Space, at: Pt, ctx: LabelContext): NewShape[] {
   const lines = labelLines(sp, ctx);
   if (!lines.length) return [];
   const turn = sp.num(P.textRotation);
   const hAlign = alignOf(sp);
-  const rotate = (p: Pt): Pt => turnAbout(p, at, turn);
   const angle = turn ? { angle: turn } : {};
-
-  // each line has a cell of its height times LINE_SPACING, the cells stacked from above `at` to below it
-  const gaps = lines.map((l) => l.mm * ctx.scale * LINE_SPACING);
-  let y = at.y + gaps.reduce((a, g) => a + g, 0) / 2;
-
+  const layout = labelLayout(
+    lines.map((l): LabelLayoutLine => ({ mm: l.mm, chars: [...l.text].length, role: l.role === "name" ? 1 : l.role === "number" ? 2 : 0 })),
+    at,
+    turn,
+    hAlign,
+    ctx.scale,
+    sp.flag(F.underlineName),
+    sp.flag(P.showNumberBox),
+  );
   const parts: NewShape[] = [];
   lines.forEach((line, i) => {
-    const h = line.mm * ctx.scale;
-    const cy = y - gaps[i] / 2;
-    y -= gaps[i];
-    // the text's width, from its anchor: estimated, as text is not measured here
-    const w = CHAR_WIDTH * h * [...line.text].length;
-    const x0 = hAlign === H_LEFT ? at.x : hAlign === H_RIGHT ? at.x - w : at.x - w / 2;
-    const x1 = x0 + w;
-    if (line.role === "name" && sp.flag(F.underlineName)) {
-      // just under the text's box, as wide as the text
-      const uy = cy - h / 2;
-      parts.push({ kind: "line", a: rotate({ x: x0, y: uy }), b: rotate({ x: x1, y: uy }) });
-    }
-    if (line.role === "number" && sp.flag(P.showNumberBox)) {
-      // a closed polyline round the number, the margin on paper round the estimated text box
-      const m = BOX_MARGIN_MM * ctx.scale;
-      const [bx0, bx1, by0, by1] = [x0 - m, x1 + m, cy - h / 2 - m, cy + h / 2 + m];
-      parts.push({
-        kind: "polyline",
-        points: [rotate({ x: bx0, y: by0 }), rotate({ x: bx1, y: by0 }), rotate({ x: bx1, y: by1 }), rotate({ x: bx0, y: by1 })],
-        closed: true,
-        vertices: ["corner", "corner", "corner", "corner"],
-        radii: [0, 0, 0, 0],
-      });
-    }
+    const l = layout[i]!;
+    if (l.underline) parts.push({ kind: "line", a: l.underline[0], b: l.underline[1] });
+    if (l.box) parts.push({ kind: "polyline", points: [...l.box], closed: true, vertices: ["corner", "corner", "corner", "corner"], radii: [0, 0, 0, 0] });
     // the text last, over its box: a box given a fill (a room coloured by a field) would hide it otherwise
-    parts.push({ kind: "text", at: rotate({ x: at.x, y: cy }), text: line.text, height: h, hAlign, vAlign: V_CENTRE, ...angle });
+    parts.push({ kind: "text", at: l.at, text: line.text, height: l.h, hAlign, vAlign: V_CENTRE, ...angle });
   });
   return parts;
 }
