@@ -614,7 +614,15 @@ when its fix lands.
   0.86 against 0.02 µs a call: any per-pixel caller that still calls them from TypeScript pays that for every pixel,
   so the adjustments are being moved into whole-picture ops (raster part 5). raster at 2048² polygonMask (200 points)
   33.6 against 32.0 ms, brushDab 13.4 against 11.9, sampled colorRange 141 against 116, the lasso's gradientOf 128
-  against 106: copies in and out dominate.
+  against 106: copies in and out dominate. 2026-12-19 (fresh Node, load about 9, 2048², module now against TypeScript):
+  polygonMask warm 26 to 28 against 32 to 37 ms, first call 67 to 81 against 40 to 45 (polygon's coverage was one f64 per
+  pixel of the picture, 32 MB fresh on each call; now one row, and the answer written in place); colorRange warm 65 to 68
+  against 61 to 86, first 103 to 124 against 84 to 98; gradientOf warm 129 to 170 against 155 to 195, first 172 to 196
+  against 149 to 182; brushDab 2048² warm 59 to 63 against 53 to 70, first 63 to 72 against 56 to 72 (it copies the 4 MB
+  mask in and out per dab; a held mask would fix it). The first calls still lose (fresh pages in the module, and for
+  colorRange and gradientOf the engine's Math.hypot called once per pixel across the module boundary: hypot3 and hypot2
+  in format's js.rs ask the engine, so the bits stay Math.hypot's in Safari too). Those two need a decision, not a
+  change here: an in-module hypot that is bit-identical to V8 and JavaScriptCore, or a held answer.
 - vwx part 8 small calls, per call: countOf 1.10 against 0.30 µs, cloudToMeshFile (40 points) 12.2 against 1.9,
   sheetEntriesFilled 0.45 against 0.04, moduleReadsNodes 0.40 against 0.01, growBoxFaces 2.5 against 1.7; whole
   calls: flatParts (20 parts) 1.56 against 0.88 ms, sourceDataProblems (400 polygons) 2.21 against 1.57 ms;

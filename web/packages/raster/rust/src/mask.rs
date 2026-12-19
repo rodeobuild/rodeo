@@ -51,13 +51,22 @@ pub fn rect_mask(w: usize, h: usize, x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<
 /// of each pixel when not). `pts` are the points in order, the last joined back to the first.
 pub fn polygon_mask(w: usize, h: usize, pts: &[(f64, f64)], anti_alias: bool) -> Vec<u8> {
     let mut out = vec![0u8; w * h];
+    polygon_fill(w, h, pts, anti_alias, &mut out);
+    out
+}
+
+/// polygonMask into `out` (w × h, zeroed). Each sub-sample row of a pixel row only touches that pixel row, so the
+/// coverage is summed in one row's buffer (the same additions, in the same order, into each pixel as before), not one
+/// f64 per pixel of the whole picture.
+pub fn polygon_fill(w: usize, h: usize, pts: &[(f64, f64)], anti_alias: bool, out: &mut [u8]) {
     if pts.len() < 3 {
-        return out;
+        return;
     }
     let sub = if anti_alias { 4usize } else { 1 };
-    let mut acc = vec![0f64; w * h];
+    let mut acc = vec![0f64; w];
     let mut xs: Vec<f64> = Vec::new();
     for y in 0..h {
+        acc.iter_mut().for_each(|a| *a = 0.0);
         for s in 0..sub {
             let yy = y as f64 + (s as f64 + 0.5) / sub as f64;
             xs.clear();
@@ -77,7 +86,7 @@ pub fn polygon_mask(w: usize, h: usize, pts: &[(f64, f64)], anti_alias: bool) ->
                 if !anti_alias {
                     let mut x = js::max(0.0, (xa - 0.5).ceil());
                     while x < w as f64 && x + 0.5 < xb {
-                        acc[y * w + x as usize] += 1.0;
+                        acc[x as usize] += 1.0;
                         x += 1.0;
                     }
                 } else {
@@ -85,7 +94,7 @@ pub fn polygon_mask(w: usize, h: usize, pts: &[(f64, f64)], anti_alias: bool) ->
                     while x < w as f64 && x < xb {
                         let cover = js::min(xb, x + 1.0) - js::max(xa, x);
                         if cover > 0.0 {
-                            acc[y * w + x as usize] += cover;
+                            acc[x as usize] += cover;
                         }
                         x += 1.0;
                     }
@@ -93,11 +102,10 @@ pub fn polygon_mask(w: usize, h: usize, pts: &[(f64, f64)], anti_alias: bool) ->
                 k += 2;
             }
         }
+        for (o, a) in out[y * w..(y + 1) * w].iter_mut().zip(acc.iter()) {
+            *o = to255((a / sub as f64) * 255.0);
+        }
     }
-    for p in 0..out.len() {
-        out[p] = to255((acc[p] / sub as f64) * 255.0);
-    }
-    out
 }
 
 /// ellipseMask: the polygon of an ellipse inscribed in the box, with 96 to 4096 points by its larger radius.
@@ -307,8 +315,7 @@ pub fn hue_distance(a: f64, c: f64) -> f64 {
 /// colorRange (ops.ts): how much of each pixel is in the range `kind` (its index in RANGE_KINDS: 0 sampled, 1 reds,
 /// 2 yellows, 3 greens, 4 cyans, 5 blues, 6 magentas, 7 highlights, 8 midtones, 9 shadows, 10 skin), with `fuzz`
 /// (0 to 200) widening the band. Sampled measures from `sample`. Pixels under half alpha are never in it.
-pub fn color_range(src: &[u8], w: usize, h: usize, kind: usize, fuzz: f64, sample: [f64; 3]) -> Vec<u8> {
-    let mut out = vec![0u8; w * h];
+pub fn color_range(src: &[u8], w: usize, h: usize, kind: usize, fuzz: f64, sample: [f64; 3], out: &mut [u8]) {
     let f = clamp01(fuzz, 0.0, 200.0);
     let hue_band = |c: f64, width: f64, hue: f64, s: f64| clamp01(1.0 - hue_distance(hue, c) / width, 0.0, 1.0) * clamp01(s / 0.1, 0.0, 1.0);
     for p in 0..w * h {
@@ -345,24 +352,56 @@ pub fn color_range(src: &[u8], w: usize, h: usize, kind: usize, fuzz: f64, sampl
         };
         out[p] = to255(m * 255.0);
     }
-    out
 }
 
 /// gradientOf (ops.ts): each pixel's gradient strength, the luma's central differences across it, Float32 stores.
-pub fn gradient_of(d: &[u8], w: usize, h: usize) -> Vec<f32> {
+/// gradientOf's answer, a Float32Array (tag 10, a u32 count, the items), written straight into it. Luma is worked out
+/// three rows at a time (the row above, this one, the row below, clamped at the edges as the TypeScript clamps), the
+/// same values, so no whole-picture luma array is made.
+pub fn gradient_answer(d: &[u8], w: usize, h: usize) -> Value {
     let n = w * h;
-    let l: Vec<f32> = (0..n)
-        .map(|p| (0.299 * d[p * 4] as f64 + 0.587 * d[p * 4 + 1] as f64 + 0.114 * d[p * 4 + 2] as f64) as f32)
-        .collect();
-    let mut g = vec![0f32; n];
-    for y in 0..h {
-        for x in 0..w {
-            let gx = l[y * w + (x + 1).min(w - 1)] as f64 - l[y * w + x.saturating_sub(1)] as f64;
-            let gy = l[(y + 1).min(h - 1) * w + x] as f64 - l[y.saturating_sub(1) * w + x] as f64;
-            g[y * w + x] = js::hypot2(gx, gy) as f32;
-        }
+    let mut out = vec![0u8; 5 + 4 * n];
+    out[0] = 10;
+    out[1..5].copy_from_slice(&(n as u32).to_le_bytes());
+    if n == 0 {
+        return bytes_to_value(out);
     }
-    g
+    let lum_row = |y: usize, row: &mut [f32]| {
+        for (x, v) in row.iter_mut().enumerate() {
+            let p = (y * w + x) * 4;
+            *v = (0.299 * d[p] as f64 + 0.587 * d[p + 1] as f64 + 0.114 * d[p + 2] as f64) as f32;
+        }
+    };
+    let mut prev = vec![0f32; w];
+    let mut cur = vec![0f32; w];
+    let mut next = vec![0f32; w];
+    lum_row(0, &mut cur);
+    for y in 0..h {
+        if y + 1 < h {
+            lum_row(y + 1, &mut next);
+        }
+        let up: &[f32] = if y == 0 { &cur } else { &prev };
+        let down: &[f32] = if y + 1 == h { &cur } else { &next };
+        for x in 0..w {
+            let gx = cur[(x + 1).min(w - 1)] as f64 - cur[x.saturating_sub(1)] as f64;
+            let gy = down[x] as f64 - up[x] as f64;
+            let o = 5 + 4 * (y * w + x);
+            out[o..o + 4].copy_from_slice(&(js::hypot2(gx, gy) as f32).to_le_bytes());
+        }
+        std::mem::swap(&mut prev, &mut cur);
+        std::mem::swap(&mut cur, &mut next);
+    }
+    bytes_to_value(out)
+}
+
+/// An encoded answer's bytes as the module's answer (see rodeo_format's `encoded`); a library build gets no answer of this
+/// kind, so it is decoded back to the typed array.
+fn bytes_to_value(out: Vec<u8>) -> Value {
+    if cfg!(target_arch = "wasm32") {
+        rodeo_format::wasm::encoded(out)
+    } else {
+        Value::F32s(out[5..].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+    }
 }
 
 fn bytes_of(v: &Value) -> Result<&[u8], String> {
@@ -405,13 +444,15 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         3 => {
             let xy = input.at(2).nums().unwrap_or_default();
             let pts: Vec<(f64, f64)> = xy.chunks_exact(2).map(|c| (c[0], c[1])).collect();
-            Ok(Value::Bytes(polygon_mask(w, h, &pts, flag(input.at(3)))))
+            let anti_alias = flag(input.at(3));
+            Ok(crate::bytes_answer(w * h, |out| polygon_fill(w, h, &pts, anti_alias, out)))
         }
         4 => {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
             let src = bytes_of(input.at(0))?;
             let sample = [num(input.at(5)), num(input.at(6)), num(input.at(7))];
-            Ok(Value::Bytes(color_range(src, w, h, num(input.at(3)) as usize, num(input.at(4)), sample)))
+            let (kind, fuzz) = (num(input.at(3)) as usize, num(input.at(4)));
+            Ok(crate::bytes_answer(w * h, |out| color_range(src, w, h, kind, fuzz, sample, out)))
         }
         5 => {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
@@ -425,15 +466,21 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         6 => {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
             let src = bytes_of(input.at(0))?;
-            let mut mask = bytes_of(input.at(3))?.to_vec();
-            quick_dab(src, w, h, &mut mask, num(input.at(4)), num(input.at(5)), num(input.at(6)), flag(input.at(7)));
-            Ok(Value::Bytes(mask))
+            let start = bytes_of(input.at(3))?;
+            let (cx, cy, radius, add) = (num(input.at(4)), num(input.at(5)), num(input.at(6)), flag(input.at(7)));
+            Ok(crate::bytes_answer(start.len(), |mask| {
+                mask.copy_from_slice(start);
+                quick_dab(src, w, h, mask, cx, cy, radius, add);
+            }))
         }
         7 => {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
-            let mut mask = bytes_of(input.at(0))?.to_vec();
-            brush_dab(&mut mask, w, h, num(input.at(3)), num(input.at(4)), num(input.at(5)), num(input.at(6)), num(input.at(7)));
-            Ok(Value::Bytes(mask))
+            let start = bytes_of(input.at(0))?;
+            let (cx, cy, radius, value, hardness) = (num(input.at(3)), num(input.at(4)), num(input.at(5)), num(input.at(6)), num(input.at(7)));
+            Ok(crate::bytes_answer(start.len(), |mask| {
+                mask.copy_from_slice(start);
+                brush_dab(mask, w, h, cx, cy, radius, value, hardness);
+            }))
         }
         8 => {
             let src = match input.at(0) {
@@ -441,15 +488,18 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 _ => None,
             };
             let (w, h) = (num(input.at(2)) as usize, num(input.at(3)) as usize);
-            let mut dst = bytes_of(input.at(1))?.to_vec();
+            let start = bytes_of(input.at(1))?;
             let coverage = match input.at(4) {
                 Value::Bytes(b) => Some(b.as_slice()),
                 _ => None,
             };
             let rgb = [num(input.at(5)), num(input.at(6)), num(input.at(7))];
             let mode = mode_of(num(input.at(9)) as usize).ok_or("solidFill's mode is not a blend mode the module runs")?;
-            solid_fill(src, &mut dst, w * h, coverage, rgb, num(input.at(8)), mode);
-            Ok(Value::Bytes(dst))
+            let opacity = num(input.at(8));
+            Ok(crate::bytes_answer(start.len(), |dst| {
+                dst.copy_from_slice(start);
+                solid_fill(src, dst, w * h, coverage, rgb, opacity, mode);
+            }))
         }
         9 => {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
@@ -458,7 +508,7 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         }
         10 => {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
-            Ok(Value::F32s(gradient_of(bytes_of(input.at(0))?, w, h)))
+            Ok(gradient_answer(bytes_of(input.at(0))?, w, h))
         }
         _ => Err(format!("no operation {own} in mask")),
     }
