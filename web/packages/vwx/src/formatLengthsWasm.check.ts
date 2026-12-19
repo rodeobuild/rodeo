@@ -81,7 +81,6 @@ function randomMm(rnd: () => number): number {
 for (let r = 0; r < ROUNDS; r++) {
   const rnd = prng(r * 104729 + 7);
   const units = UNITS[Math.floor(rnd() * UNITS.length)];
-  const architectural = ARCHITECTURAL.has(keyOf(units));
   const n = Math.floor(rnd() * 41);
   const mms: number[] = [];
   for (let i = 0; i < n; i++) mms.push(randomMm(rnd));
