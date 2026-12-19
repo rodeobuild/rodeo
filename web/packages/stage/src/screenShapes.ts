@@ -153,26 +153,44 @@ export interface VideoScreen {
 /** a video screen's depth from above: a frame's, or a border's or bare screen's 20 mm */
 const thickness = (s: VideoScreen): number => (s.frame === "frame" ? s.frameDepth : 20);
 
-/** A video screen with the middle of its image's face on the origin, facing −y. A message when it can't draw. */
-export function videoScreen(s: VideoScreen): ScreenPlan | string {
-  // the checks, in the order videoScreenTs makes them (their messages come first), then the module draws
+/** videoScreen's checks, in the order videoScreenTs makes them (their messages come first): the first message that fails, or null. */
+function videoProblem(s: VideoScreen): string | null {
   if (!(s.width > 0 && s.height > 0)) return "Set the screen's image Width and Height over 0.";
-  const thick = thickness(s);
-  if (!(thick > 0)) return "Set the frame's Depth over 0.";
+  if (!(thickness(s) > 0)) return "Set the frame's Depth over 0.";
   if ((s.support === "rollDown" || s.support === "rollUp") && !(s.caseDepth > 0)) return "Set the case's Depth over 0.";
   if (s.type !== "led" && (s.projector || s.cone) && !(s.throwRatio > 0)) return "Set the projector's Throw Ratio over 0.";
   if (s.coverage.show) {
     if (!(s.coverage.maxAngle > 0 && s.coverage.maxAngle < 90)) return "Set the coverage zone's Max Horiz. Angle over 0° and under 90°.";
     if (!(s.coverage.near >= 0 && s.coverage.far > s.coverage.near)) return "Set the coverage zone's Far Multiplier above its Near Multiplier, both 0 or more.";
   }
-  const out = wasm.call(2402, [
+  return null;
+}
+
+/** A video screen with the middle of its image's face on the origin, facing −y. A message when it can't draw. */
+export function videoScreen(s: VideoScreen): ScreenPlan | string {
+  const problem = videoProblem(s);
+  if (problem) return problem;
+  const out = wasm.call(2402, videoArgs(s));
+  if (out === NO_WASM) return videoScreenTs(s);
+  return videoOfFlat(out as Float64Array);
+}
+
+const VIDEO_TYPE: Record<ScreenType, number> = { front: 0, rear: 1, led: 2 };
+const SUPPORT_CODE: Record<ScreenSupport, number> = { none: 0, goalpost: 1, tripod: 2, rollDown: 3, rollUp: 4 };
+const FEET_CODE: Record<ScreenFeet, number> = { both: 0, front: 1, back: 2, none: 3 };
+const MOTOR_CODE: Record<VideoScreen["motor"], number> = { none: 0, left: 1, right: 2 };
+const REFERENCE_CODE: Record<ZoneReference, number> = { width: 0, height: 1, diagonal: 2 };
+
+/** A video screen's settings as stage.wasm takes them (op 2402; blendedScreen's op 2403 starts with the same 20). */
+function videoArgs(s: VideoScreen): number[] {
+  return [
     VIDEO_TYPE[s.type],
     s.width,
     s.height,
     s.frame !== "none" ? 1 : 0,
     s.borderLeft,
     s.borderRight,
-    thick,
+    thickness(s),
     SUPPORT_CODE[s.support],
     FEET_CODE[s.feet],
     s.caseDepth,
@@ -186,16 +204,8 @@ export function videoScreen(s: VideoScreen): ScreenPlan | string {
     s.coverage.maxAngle,
     s.coverage.near,
     s.coverage.far,
-  ]);
-  if (out === NO_WASM) return videoScreenTs(s);
-  return videoOfFlat(out as Float64Array);
+  ];
 }
-
-const VIDEO_TYPE: Record<ScreenType, number> = { front: 0, rear: 1, led: 2 };
-const SUPPORT_CODE: Record<ScreenSupport, number> = { none: 0, goalpost: 1, tripod: 2, rollDown: 3, rollUp: 4 };
-const FEET_CODE: Record<ScreenFeet, number> = { both: 0, front: 1, back: 2, none: 3 };
-const MOTOR_CODE: Record<VideoScreen["motor"], number> = { none: 0, left: 1, right: 2 };
-const REFERENCE_CODE: Record<ZoneReference, number> = { width: 0, height: 1, diagonal: 2 };
 
 /** videoScreen's answer, rebuilt: the plan's shapes, then its coverage zone (one outline, when there is one). */
 function videoOfFlat(flat: ArrayLike<number>): ScreenPlan {
@@ -437,10 +447,10 @@ export function blendAreas(width: number, height: number, aspect: number, oversh
  * projection) facing its area, its cone reaching the area's edges and its centreline to the
  * area's middle; side-by-side pairs stand the Horiz Space apart. A message when it can't draw.
  */
-export function blendedScreen(b: BlendedScreen): ScreenPlan | string {
+export function blendedScreenTs(b: BlendedScreen): ScreenPlan | string {
   const s = b.screen;
   if (s.type === "led") return "A blended screen is projected: choose Front or Rear.";
-  const plan = videoScreen({ ...s, projector: false, cone: false });
+  const plan = videoScreenTs({ ...s, projector: false, cone: false });
   if (typeof plan === "string") return plan;
   const blend = blendAreas(s.width, s.height, b.projectorAspect, b.overshoot, b.areas);
   if (typeof blend === "string") return blend;
@@ -463,4 +473,36 @@ export function blendedScreen(b: BlendedScreen): ScreenPlan | string {
     if (b.centrelines) plan.lines.push([lens, { x, y: face }]);
   }
   return plan;
+}
+
+/**
+ * blendedScreenTs in one call to stage.wasm (op 2403): the video screen and the projectors' loop over the areas. The
+ * TypeScript makes the checks and blendAreas first, so the messages are the same. A message when it can't draw.
+ */
+export function blendedScreen(b: BlendedScreen): ScreenPlan | string {
+  const s = b.screen;
+  if (s.type === "led") return "A blended screen is projected: choose Front or Rear.";
+  const video: VideoScreen = { ...s, projector: false, cone: false };
+  const problem = videoProblem(video);
+  if (problem) return problem;
+  const blend = blendAreas(s.width, s.height, b.projectorAspect, b.overshoot, b.areas);
+  if (typeof blend === "string") return blend;
+  if (b.projectors) {
+    if (!(b.throwRatio > 0)) return "Set the projectors' Throw Ratio over 0.";
+    if (b.multiple === "sideBySide" && !(b.horizSpace >= 0)) return "Set the Horiz Space 0 or more.";
+  }
+  const out = wasm.call(2403, [
+    ...videoArgs(video),
+    blend.count,
+    blend.areaWidth,
+    blend.spacing,
+    b.throwRatio,
+    b.projectors ? 1 : 0,
+    b.multiple === "sideBySide" ? 1 : 0,
+    b.horizSpace,
+    b.cones ? 1 : 0,
+    b.centrelines ? 1 : 0,
+  ]);
+  if (out === NO_WASM) return blendedScreenTs(b);
+  return videoOfFlat(out as Float64Array);
 }

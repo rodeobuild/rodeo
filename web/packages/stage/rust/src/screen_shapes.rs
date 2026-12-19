@@ -1,6 +1,8 @@
-//! screenShapes.ts's ledScreen, step for step (the same float operations in the same order as the TypeScript body):
-//! module 24, op 2401, the whole LED array in one call. The TypeScript checks the row (ledRow, its messages) and the
-//! cap depth first, then sends the row's count, spacing and length; the module draws the modules and their base.
+//! screenShapes.ts's ledScreen, videoScreen and blendedScreen, step for step (the same float operations in the same order
+//! as the TypeScript bodies). Module 24: op 2401 the whole LED array in one call (the TypeScript checks the row, ledRow,
+//! and the cap depth first, then sends the row's count, spacing and length); op 2402 the video screen (its checks stay
+//! TypeScript); op 2403 the blended screen: the video screen with its projectors in one call (the TypeScript checks the
+//! screen, blendAreas and the projector settings first, then sends the areas' count, width and spacing).
 //!
 //! Input: shape (0 tile flat, 1 tile cap, 2 disk flat, 3 disk cap, 4 tube, 5 dome), width, cap depth, tube vertical
 //! (1 or 0), tube length, base (0 blocks, 1 frame, 2 curtain, 3 web, 4 vertical strips, 5 horizontal strips, 6 none),
@@ -253,8 +255,26 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         }
         // videoScreen(...): the encoding above, then the coverage zone's point count and its points (0 when none)
         2 => {
-            let flag = |i: usize, what: &str| -> Result<bool, String> { Ok(num_arg(input.at(i), what)? != 0.0) };
-            let v = VideoIn {
+            let v = video_in(input)?;
+            let (drawn, zone) = video(&v);
+            Ok(Value::from(with_zone(&drawn, &zone)))
+        }
+        // blendedScreen(...): the video screen's inputs 0 to 19 (its projector and cone off), then the blend's 20 to 28
+        3 => {
+            let v = video_in(input)?;
+            let b = blend_in(input)?;
+            let (mut drawn, zone) = video(&v);
+            blended(&v, &b, &mut drawn);
+            Ok(Value::from(with_zone(&drawn, &zone)))
+        }
+        _ => Err(format!("no operation {own} in screenShapes")),
+    }
+}
+
+/** The video screen's inputs 0 to 19 (see op 2402). */
+fn video_in(input: &Value) -> Result<VideoIn, String> {
+    let flag = |i: usize, what: &str| -> Result<bool, String> { Ok(num_arg(input.at(i), what)? != 0.0) };
+    Ok(VideoIn {
                 kind: num_arg(input.at(0), "the type")? as u32,
                 width: num_arg(input.at(1), "the width")?,
                 height: num_arg(input.at(2), "the height")?,
@@ -275,16 +295,83 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                 max_angle: num_arg(input.at(17), "the max angle")?,
                 near: num_arg(input.at(18), "the near")?,
                 far: num_arg(input.at(19), "the far")?,
-            };
-            let (drawn, zone) = video(&v);
-            let mut out = encode(&drawn);
-            out.push(zone.len() as f64);
-            for p in &zone {
-                out.push(p.x);
-                out.push(p.y);
-            }
-            Ok(Value::from(out))
-        }
-        _ => Err(format!("no operation {own} in screenShapes")),
+        })
+}
+
+/** A blended screen's projector settings after its checks: blendAreas' count, area width and spacing, and the projectors. */
+struct BlendIn {
+    count: usize,
+    area_width: f64,
+    spacing: f64,
+    throw_ratio: f64,
+    projectors: bool,
+    side_by_side: bool,
+    horiz_space: f64,
+    cones: bool,
+    centrelines: bool,
+}
+
+/** The blended screen's inputs 20 to 28 (see op 2403). */
+fn blend_in(input: &Value) -> Result<BlendIn, String> {
+    let flag = |i: usize, what: &str| -> Result<bool, String> { Ok(num_arg(input.at(i), what)? != 0.0) };
+    Ok(BlendIn {
+        count: num_arg(input.at(20), "the areas")? as usize,
+        area_width: num_arg(input.at(21), "the area width")?,
+        spacing: num_arg(input.at(22), "the spacing")?,
+        throw_ratio: num_arg(input.at(23), "the throw ratio")?,
+        projectors: flag(24, "the projectors")?,
+        side_by_side: flag(25, "the side-by-side flag")?,
+        horiz_space: num_arg(input.at(26), "the horiz space")?,
+        cones: flag(27, "the cones")?,
+        centrelines: flag(28, "the centrelines")?,
+    })
+}
+
+/** A projector's body: its box centred on x, in front of the screen (behind it for rear projection). */
+fn projector_body(x: f64, lens_y: f64, rear: bool) -> Vec<P> {
+    if rear {
+        boxed(x - PROJECTOR_WIDTH / 2.0, lens_y, x + PROJECTOR_WIDTH / 2.0, lens_y + PROJECTOR_DEPTH)
+    } else {
+        boxed(x - PROJECTOR_WIDTH / 2.0, lens_y - PROJECTOR_DEPTH, x + PROJECTOR_WIDTH / 2.0, lens_y)
     }
+}
+
+/** blendedScreen's projectors, added to the video screen's drawing: the TypeScript's loop over the areas, step for step. */
+fn blended(v: &VideoIn, b: &BlendIn, d: &mut Drawn) {
+    if !b.projectors {
+        return;
+    }
+    let rear = v.kind == 1;
+    let thick = v.thick;
+    let dist_ = b.throw_ratio * b.area_width;
+    let face = if rear { thick } else { 0.0 };
+    let lens_y = if rear { thick + dist_ } else { -dist_ };
+    let pair = (PROJECTOR_WIDTH + b.horiz_space) / 2.0;
+    for i in 0..b.count {
+        let x = if b.count == 1 { 0.0 } else { -v.width / 2.0 + b.area_width / 2.0 + i as f64 * b.spacing };
+        let lens = at(x, lens_y);
+        if b.side_by_side {
+            d.outlines.push(projector_body(x - pair, lens_y, rear));
+            d.outlines.push(projector_body(x + pair, lens_y, rear));
+        } else {
+            d.outlines.push(projector_body(x, lens_y, rear));
+        }
+        if b.cones {
+            d.lines.push(vec![at(x - b.area_width / 2.0, face), lens, at(x + b.area_width / 2.0, face)]);
+        }
+        if b.centrelines {
+            d.lines.push(vec![lens, at(x, face)]);
+        }
+    }
+}
+
+/** A plan's encoding, then its coverage zone: the zone's point count and its points (0 when none). */
+fn with_zone(d: &Drawn, zone: &[P]) -> Vec<f64> {
+    let mut out = encode(d);
+    out.push(zone.len() as f64);
+    for p in zone {
+        out.push(p.x);
+        out.push(p.y);
+    }
+    out
 }

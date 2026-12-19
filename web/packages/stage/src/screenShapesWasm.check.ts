@@ -11,6 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { wasm } from "./wasm.ts";
+import { blendedScreen, blendedScreenTs, type BlendedScreen, type MultipleProjector } from "./screenShapes.ts";
 import { ledScreen, ledScreenTs, videoScreen, videoScreenTs, type LedBase, type LedBasis, type LedScreen, type LedShape, type ScreenFeet, type ScreenFrame, type ScreenSupport, type ScreenType, type VideoScreen, type ZoneReference } from "./screenShapes.ts";
 
 let failures = 0;
@@ -191,6 +192,61 @@ const videoWasmTime = timeOf(() => videoScreen(typicalVideo));
 check(same(videoScreen(typicalVideo), videoScreenTs(typicalVideo)), "the typical screen agrees");
 console.log(`timing, videoScreen typical (rear, goalpost, projector, cone, coverage zone): ${(videoTsTime * 1000).toFixed(2)} µs TypeScript, ${(videoWasmTime * 1000).toFixed(2)} µs module (routed)`);
 console.log(`videoScreen: ${videoCases} cases, ${videoDrawn} screens drawn (${videoZones} with a coverage zone), ${videoMessages} messages, ${videoValid} valid compared (finite inputs), failures ${failures}`);
+
+// blendedScreen (op 2403): the video screen with its projectors over blendAreas' areas, the projectors' sides, cones and
+// centre lines, the messages (the screen's, blendAreas', the projectors' throw ratio and horizontal space), and bad numbers.
+// Counts the module answers (the call itself, through wasm.call) so a silent hand-off to the TypeScript cannot pass.
+const MULTIPLES: MultipleProjector[] = ["single", "stacked", "sideBySide"];
+function blendCase(): BlendedScreen {
+  const valid = chance(0.85);
+  const screen = videoCase();
+  return {
+    screen: { ...screen, type: valid ? pick(["front", "rear"] as const) : pick(TYPES) },
+    projectorAspect: valid ? pick([1.78, 1.6, 1.333]) : pick([0, -1, NaN]),
+    overshoot: valid ? pick([0, 5, 10, 25.5]) : pick([-1, 100, NaN]),
+    areas: valid ? pick([1, 2, 3, 4, 0, 2.6]) : pick([NaN, 40, 100, Infinity]),
+    throwRatio: valid ? pick([1.2, 0.8, 2.5]) : pick([0, -1, NaN]),
+    projectors: chance(0.7),
+    multiple: pick(MULTIPLES),
+    horizSpace: valid ? pick([0, 100, 500]) : pick([-5, NaN]),
+    cones: chance(0.5),
+    centrelines: chance(0.5),
+  };
+}
+const blendRealCall = wasm.call.bind(wasm);
+let blendModuleCalls = 0;
+(wasm as unknown as { call: typeof wasm.call }).call = ((op: number, args: unknown[]) => {
+  if (op === 2403) blendModuleCalls++;
+  return blendRealCall(op, args as never);
+}) as typeof wasm.call;
+let blendCases = 0;
+let blendDrawn = 0;
+let blendMessages = 0;
+let blendValid = 0;
+let blendAreasSeen = 0;
+// at least TARGET cases, and at least 1,000 valid compared (the generator refuses often, so it runs on until then)
+for (let n = 0; n < 60000 && (blendCases < TARGET || blendValid < 1000); n++) {
+  const b = blendCase();
+  blendCases++;
+  const before = blendModuleCalls;
+  const ts = blendedScreenTs(b);
+  const routed = blendedScreen(b);
+  check(same(routed, ts), `blendedScreen routed ${JSON.stringify(b)}`);
+  if (typeof ts === "string") {
+    blendMessages++;
+    continue;
+  }
+  blendDrawn++;
+  check(blendModuleCalls === before + 1, `blendedScreen went to the module ${JSON.stringify(b)}`);
+  if (b.projectors) blendAreasSeen++;
+  if ([b.screen.width, b.screen.height, b.projectorAspect, b.overshoot, b.areas, b.throwRatio, b.horizSpace].every(Number.isFinite)) blendValid++;
+}
+const blendTypical: BlendedScreen = { screen: typicalVideo, projectorAspect: 1.2, overshoot: 10, areas: 3, throwRatio: 1.2, projectors: true, multiple: "sideBySide", horizSpace: 100, cones: true, centrelines: true };
+const blendTsTime = timeOf(() => blendedScreenTs(blendTypical));
+const blendWasmTime = timeOf(() => blendedScreen(blendTypical));
+check(same(blendedScreen(blendTypical), blendedScreenTs(blendTypical)), "the typical blended screen agrees");
+console.log(`timing, blendedScreen typical (rear, goalpost, 3 areas side by side, cones, centre lines): ${(blendTsTime * 1000).toFixed(2)} µs TypeScript, ${(blendWasmTime * 1000).toFixed(2)} µs module (routed)`);
+console.log(`blendedScreen: ${blendCases} cases, ${blendDrawn} drawn (${blendAreasSeen} with projectors), ${blendMessages} messages, ${blendValid} valid compared (finite inputs), module calls ${blendModuleCalls}, failures ${failures}`);
 
 console.log(`ledScreen: ${cases} cases, ${nonEmpty} arrays drawn (${outlines} outlines), ${messages} messages, ${validCompared} valid compared (finite inputs), failures ${failures}`);
 if (failures) process.exit(1);
