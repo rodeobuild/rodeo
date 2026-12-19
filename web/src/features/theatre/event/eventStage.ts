@@ -15,7 +15,7 @@ import { placed } from "@rodeo.build/stage/detailShapes";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { placeAtNextClick } from "../../../app/placeAt.ts";
 import type { Solid } from "@rodeo.build/geom/solids3d";
-import { stageDeck, stagePlug, stageSteps, type Legs, type StagePlan, type StageStructure, type StepStructure } from "../../../app/stageShapes.ts";
+import { stageDeck, stagePlug, stageSteps, type Legs, type StagePlan, type StageStructure, type StepStructure } from "@rodeo.build/stage/stageShapes";
 import { store } from "../../../app/state.ts";
 import { closedOutline, hasClosedSelection } from "../../../app/surfaces.ts";
 import { toast } from "../../../app/toast.ts";

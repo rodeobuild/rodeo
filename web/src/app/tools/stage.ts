@@ -40,7 +40,7 @@ import {
   type StringerKind,
   type StringerType,
   type TravelArrow,
-} from "../stageShapes.ts";
+} from "@rodeo.build/stage/stageShapes";
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { placedDrawing } from "./circulation.ts";
