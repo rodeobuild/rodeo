@@ -497,6 +497,28 @@ op's and the glue's code gone cold between the warm-up and the call (caches, pre
 call pays too, once; the module's path pays it in the glue and in the op. Nothing in run() to cut; the worksheet
 gates stay as measured.
 
+**The fixed cost of a call (2026-12-19, opt-callcost).** Node, warm, load 9 to 18 so the numbers are rough. Parts of a
+small call (the building door's input, 13 keys with two nested objects; raster's smoothstep, three numbers): the
+encode, the copy in, the Rust call, the answer's read. Three changes, all in format, every module:
+- wasm.ts: an object's shape and its key records persist from one encode to the next (bucketed by first key), so a
+  message naming a known shape writes no JSON per object (writerOf's JSON.stringify was 9% of the door's profile) and
+  no join. The door's input encode: 2.48 to 0.86 µs. Bytes identical to the previous encoder (3,000 random values in one
+  process, 0 mismatches; the check was a scratch script, not committed).
+- rodeo-format wasm.rs: freed blocks of 256 bytes or less are kept on 16-byte class free lists, up to 2 MB, past that
+  given back to dlmalloc. dlmalloc's malloc and free were about 20% of the door's Rust profile. A chunked pool kept 130 MB
+  of freed 100-byte blocks and grew a 100 MB block to 465 MB; this one grows it to 131 MB, as before. Door call in the
+  loop: 3.4 to 2.8-3.0 µs, same run pair, load 9.
+- value.rs and wasm.rs: a top-level number list parses straight to the operation's array (one pass, was packed then
+  unpacked); the answer is written into the last answer's room when that is 1 MB or less.
+What did not move: a scalar call. smoothstep (raster 905) is 0.27 to 0.30 µs before and after, of which JavaScript's
+encode is about 0.06, alloc and copy 0.05, the Rust call 0.08, and the answer's read 0.05: the fixed cost is spread, no
+one step dominates any more. TypeScript does smoothstep in 0.004 µs, so a scalar helper stays TypeScript-faster whatever
+the glue. The door and window (about 5 µs warm against 0.3 µs TypeScript) remain the Reader's Arc keys, Value::get,
+Obj::put and the writer's key tables (each a few percent of the profile); not done.
+First calls did not improve: fresh processes, median of five, door 2,986 to 3,493 µs, placed 1,605 to 1,833 µs (load
+14 against 17, so unconfirmed). The added code (the pools, the encoder's cache) is compiled on a module's first call,
+which the editor's warm-up pays once; not separated yet.
+
 **Initial memory (2026-12-16).** Every module starts with 8 MB (`packages/.cargo/config.toml`, `--initial-memory`), not
 1.1 MB. A call reserves 4 times its input in one grow (wasm.rs's `call`), so with 1.1 MB every first call on an input
 past about 250 KB grew the memory by about 7 MB (at a 1 MB input, 7.3 MB in 67 of the 68 modules). With 8 MB an input up
