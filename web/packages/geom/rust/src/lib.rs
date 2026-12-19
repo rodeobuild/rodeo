@@ -16,10 +16,11 @@ pub mod pack;
 pub mod power;
 pub mod section;
 pub mod solid;
+pub mod solids3d;
 
 use rodeo_format::Value;
 
-/// The module's operations: op / 100 is the module (section 0, geom 1, cutting 2, boundary 3, loft 4, solid 5, analysis 7), op % 100 its own operation.
+/// The module's operations: op / 100 is the module (section 0, geom 1, cutting 2, boundary 3, loft 4, solid 5, power 6, analysis 7, solids3d 10), op % 100 its own operation.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
@@ -31,6 +32,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         5 => solid::call(own, input),
         6 => power::call(own, input),
         7 => analysis::call(own, input),
+        10 => solids3d::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }
