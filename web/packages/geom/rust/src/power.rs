@@ -5,7 +5,7 @@
 
 use crate::extract::Curve;
 use crate::loft::cap_triangles;
-use crate::pack::{add, boxes_meet, cross, crossing_of, dot, length, mix, normal_of, scale, sub, triangles_of, unit, Tri, V3};
+use crate::pack::{add, boxes_meet, cross, crossing_of, dot, length, mix, nearest_on_triangle, normal_of, scale, sub, triangles_of, unit, Tri, V3};
 use crate::solid::{js_max, js_min, outward, stitched};
 use rodeo_format::js::round as js_round;
 use rodeo_format::wasm::to_typescript;
@@ -632,6 +632,28 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             let (closed, distance, smooth) = (num_at(&input, 3)? == 1.0, num_at(&input, 4)?, num_at(&input, 5)? == 1.0);
             let (lines, rings) = surface_extension(&points, &tris, &edge, closed, distance, smooth)?;
             Ok(Value::Arr(vec![Value::Num(0.0), Value::Nums(lines), Value::Arr(rings.iter().map(|r| Value::Nums(flat3(r))).collect())]))
+        }
+        11 => {
+            // 611 rebuiltCurve(points flat, closed, count): [the points flat, the deviation]; a count that is not a whole
+            // number of two or more hands off to the TypeScript
+            let flat = read_f64s(input.at(0))?;
+            let (closed, count) = (num_at(&input, 1)? == 1.0, num_at(&input, 2)?);
+            let (pts, deviation) = rebuilt_curve(&triples_of(&flat), closed, count)?;
+            Ok(Value::Arr(vec![Value::Nums(flat3(&pts)), Value::Num(deviation)]))
+        }
+        12 => {
+            // 612 rebuiltSurface(triangles flat, u, v): [0, the rings flat each, closedRing, deviation] or [1, sentence]
+            let flat = read_f64s(input.at(0))?;
+            let (u, v) = (num_at(&input, 1)?, num_at(&input, 2)?);
+            Ok(match rebuilt_surface(&flat, u, v)? {
+                Ok((rings, closed_ring, deviation)) => Value::Arr(vec![
+                    Value::Num(0.0),
+                    Value::Arr(rings.iter().map(|r| Value::Nums(flat3(r))).collect()),
+                    Value::Bool(closed_ring),
+                    Value::Num(deviation),
+                ]),
+                Err(msg) => Value::Arr(vec![Value::Num(1.0), Value::Str(msg)]),
+            })
         }
         _ => Err(format!("no operation {own} in power")),
     }
@@ -1452,3 +1474,202 @@ pub fn stitch_and_trim(surfaces: &[Vec<f64>]) -> Result<Result<Vec<Vec<f64>>, St
     Ok(Ok(out))
 }
 
+
+// ---- Rebuild NURBS (ops 611, 612) -------------------------------------------
+
+/// evenPoints: `count` points evenly along a ring (closed, the first point again at its end) or a line
+fn even_points(points: &[V3], closed: bool, count: usize) -> Vec<V3> {
+    let mut path = points.to_vec();
+    if closed {
+        path.push(points[0]);
+    }
+    let shares = shares_of(&path);
+    (0..count)
+        .map(|i| {
+            let t = if closed { i as f64 / count as f64 } else { i as f64 / (count - 1) as f64 };
+            point_on(&path, &shares, t)
+        })
+        .collect()
+}
+
+/// distanceToSegment: how far a point is from a segment
+fn distance_to_segment(p: V3, a: V3, b: V3) -> f64 {
+    let ab = sub(b, a);
+    let span = dot(ab, ab);
+    let t = if span > 0.0 { js_min(1.0, js_max(0.0, dot(sub(p, a), ab) / span)) } else { 0.0 };
+    length(sub(p, add(a, scale(ab, t))))
+}
+
+/// rebuiltCurve(c, count): the curve with `count` points evenly along it, and the farthest any old point is from it (611).
+/// Hands off a count that is not a whole number of two or more, fewer than two points, and a coordinate that is not finite.
+fn rebuilt_curve(points: &[V3], closed: bool, count: f64) -> Result<(Vec<V3>, f64), String> {
+    if count.fract() != 0.0 || count < 2.0 || points.len() < 2 || points.iter().any(|p| p.iter().any(|v| !v.is_finite())) {
+        return Err(to_typescript("a rebuild the TypeScript answers"));
+    }
+    let n = count as usize;
+    let pts = even_points(points, closed, n);
+    let m = if closed { n } else { n - 1 };
+    let mut deviation = 0.0f64;
+    for p in points {
+        let mut near = f64::INFINITY;
+        for i in 0..m {
+            near = js_min(near, distance_to_segment(*p, pts[i], pts[(i + 1) % n]));
+        }
+        deviation = js_max(deviation, near);
+    }
+    Ok((pts, deviation))
+}
+
+/// nearestOnMesh: the nearest point to p on any triangle, and which triangle (the first of the nearest on a tie)
+fn nearest_on_mesh(p: V3, tris: &[Tri]) -> (V3, usize) {
+    let mut best = tris[0][0];
+    let mut tri = 0usize;
+    let mut best_d = f64::INFINITY;
+    for (i, t) in tris.iter().enumerate() {
+        let q = nearest_on_triangle(p, t);
+        let d = length(sub(q, p));
+        if d < best_d {
+            best = q;
+            tri = i;
+            best_d = d;
+        }
+    }
+    (best, tri)
+}
+
+/// A rim edge: its point numbers and whether it runs round (rimEdges in powerPackShapes.ts)
+struct RimEdgeN {
+    points: Vec<usize>,
+    closed: bool,
+}
+
+/// rimEdges(mesh): the open loops of the mesh, each cut at its corners (a turn past 30 degrees) into edges
+fn rim_edges(points: &[V3], tris: &[[usize; 3]]) -> Vec<RimEdgeN> {
+    let rim_corner: f64 = (30.0 * std::f64::consts::PI) / 180.0;
+    let mut edges = Vec::new();
+    for lp in open_loops(tris) {
+        let n = lp.len();
+        let turn_at = |i: usize| -> f64 {
+            let a = unit(sub(points[lp[i]], points[lp[(i + n - 1) % n]]));
+            let b = unit(sub(points[lp[(i + 1) % n]], points[lp[i]]));
+            js::acos(js::min(1.0, js::max(-1.0, dot(a, b))))
+        };
+        let corners: Vec<usize> = (0..n).filter(|&i| turn_at(i) > rim_corner).collect();
+        if corners.is_empty() {
+            edges.push(RimEdgeN { points: lp, closed: true });
+            continue;
+        }
+        for (k, &c) in corners.iter().enumerate() {
+            let next = corners[(k + 1) % corners.len()];
+            let mut pts = vec![lp[c]];
+            let mut i = c;
+            while i != next || pts.len() == 1 {
+                i = (i + 1) % n;
+                pts.push(lp[i]);
+                if i == next {
+                    break;
+                }
+            }
+            edges.push(RimEdgeN { points: pts, closed: false });
+        }
+    }
+    edges
+}
+
+/// rebuiltSurface(triangles, u, v): the grid of u by v points on the surface, as rings, and the farthest any old point
+/// is from the new grid (612). A sentence for a surface of another shape; hands off what the TypeScript answers itself.
+fn rebuilt_surface(flat: &[f64], u: f64, v: f64) -> Result<Result<(Vec<Vec<V3>>, bool, f64), String>, String> {
+    if u.fract() != 0.0 || v.fract() != 0.0 || u < 2.0 || v < 2.0 {
+        return Err(to_typescript("a grid the TypeScript answers"));
+    }
+    let (u, v) = (u as usize, v as usize);
+    let (_, points, tri_list) = stitched(flat)?;
+    let tris: Vec<[usize; 3]> = tri_list;
+    let edges = rim_edges(&points, &tris);
+    let tri_pts: Vec<Tri> = tris.iter().map(|t| [points[t[0]], points[t[1]], points[t[2]]]).collect();
+    if tri_pts.is_empty() {
+        return Err(to_typescript("a surface with no triangles"));
+    }
+    let on = |p: V3| -> V3 { nearest_on_mesh(p, &tri_pts).0 };
+    let line = |e: &RimEdgeN| -> Vec<V3> { e.points.iter().map(|&i| points[i]).collect() };
+    let mut rings: Vec<Vec<V3>>;
+    let mut closed_ring = false;
+    if edges.len() == 2 && edges.iter().all(|e| e.closed) {
+        closed_ring = true;
+        if edges.iter().any(|e| e.points.len() < 2) {
+            return Err(to_typescript("an edge with too few points"));
+        }
+        let a = even_points(&line(&edges[0]), true, u);
+        let b = even_points(&line(&edges[1]), true, u);
+        // the second run the same way as the first, from the nearest point
+        let fit = |list: &[V3]| -> (Vec<V3>, f64) {
+            let mut best_at = 0usize;
+            let mut cost = f64::INFINITY;
+            for s in 0..u {
+                let mut sum = 0.0f64;
+                for i in 0..u {
+                    sum += length(sub(a[i], list[(i + s) % u]));
+                }
+                if sum < cost {
+                    best_at = s;
+                    cost = sum;
+                }
+            }
+            ((0..u).map(|i| list[(i + best_at) % u]).collect(), cost)
+        };
+        let (same_list, same_cost) = fit(&b);
+        let rev: Vec<V3> = b.iter().rev().copied().collect();
+        let (other_list, other_cost) = fit(&rev);
+        let c = if same_cost <= other_cost { same_list } else { other_list };
+        rings = (0..v)
+            .map(|j| {
+                (0..u)
+                    .map(|i| {
+                        if j == 0 {
+                            a[i]
+                        } else if j == v - 1 {
+                            c[i]
+                        } else {
+                            on(mix(a[i], c[i], j as f64 / (v - 1) as f64))
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+    } else if edges.len() == 4 && edges.iter().all(|e| !e.closed) {
+        if edges.iter().any(|e| e.points.len() < 2) {
+            return Err(to_typescript("an edge with too few points"));
+        }
+        let sides: Vec<Vec<V3>> = edges.iter().map(line).collect();
+        let shares: Vec<Vec<f64>> = sides.iter().map(|s| shares_of(s)).collect();
+        let (a0, b0, c0, d0) = (sides[0][0], sides[1][0], sides[2][0], sides[3][0]);
+        let at = |s: f64, t: f64| -> V3 {
+            let bottom = point_on(&sides[0], &shares[0], s);
+            let top = point_on(&sides[2], &shares[2], 1.0 - s);
+            let left = point_on(&sides[3], &shares[3], 1.0 - t);
+            let right = point_on(&sides[1], &shares[1], t);
+            sub(add(mix(bottom, top, t), mix(left, right, s)), mix(mix(a0, b0, s), mix(d0, c0, s), t))
+        };
+        rings = (0..v)
+            .map(|j| (0..u).map(|i| on(at(i as f64 / (u - 1) as f64, j as f64 / (v - 1) as f64))).collect())
+            .collect();
+    } else {
+        return Ok(Err("Rebuild NURBS takes a surface with four sides, or a tube with two open ends.".into()));
+    }
+    let mut made: Vec<Tri> = Vec::new();
+    for j in 0..v - 1 {
+        for i in 0..(if closed_ring { u } else { u - 1 }) {
+            let k = (i + 1) % u;
+            made.push([rings[j][i], rings[j][k], rings[j + 1][k]]);
+            made.push([rings[j][i], rings[j + 1][k], rings[j + 1][i]]);
+        }
+    }
+    if made.is_empty() {
+        return Err(to_typescript("a grid with no triangles"));
+    }
+    let mut deviation = 0.0f64;
+    for p in &points {
+        deviation = js_max(deviation, length(sub(*p, nearest_on_mesh(*p, &made).0)));
+    }
+    Ok(Ok((rings, closed_ring, deviation)))
+}

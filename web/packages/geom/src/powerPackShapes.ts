@@ -1082,8 +1082,17 @@ export interface RebuiltCurve {
   readonly deviation: number;
 }
 
-/** The curve with `count` points, evenly along it. */
+/** The curve with `count` points, evenly along it. Routed to the module (op 611). */
 export function rebuiltCurve(c: LoftCurve, count: number): RebuiltCurve {
+  const out = wasm.call(611, [Float64Array.from(c.points.flatMap((p) => [...p])), c.closed ? 1 : 0, count]);
+  if (out === NO_WASM) return rebuiltCurveTs(c, count);
+  // [the points flat, the deviation]
+  const [flat, deviation] = out as [number[], number];
+  return { points: triplesOf(flat), deviation };
+}
+
+/** rebuiltCurve in TypeScript alone (the body that geom.wasm's op 611 ports). */
+export function rebuiltCurveTs(c: LoftCurve, count: number): RebuiltCurve {
   const points = evenPoints(c.points, c.closed, count);
   const n = c.closed ? count : count - 1;
   let deviation = 0;
@@ -1138,9 +1147,19 @@ export interface RebuiltSurface {
 
 /**
  * The surface as a grid of `u` by `v` points on it: four-sided, from its edges, or a tube, from its two
- * open ends. Or a sentence, for one of another shape.
+ * open ends. Or a sentence, for one of another shape. Routed to the module (op 612).
  */
 export function rebuiltSurface(triangles: ArrayLike<number>, u: number, v: number): RebuiltSurface | string {
+  const out = wasm.call(612, [Float64Array.from(triangles), u, v]);
+  if (out === NO_WASM) return rebuiltSurfaceTs(triangles, u, v);
+  // [0, the rings flat each, closedRing, deviation] or [1, sentence]
+  const [tag, a, b, c] = out as [number, string | number[][], boolean | number, number];
+  if (tag === 1) return a as string;
+  return { rings: (a as number[][]).map(triplesOf), closedRing: b as boolean, deviation: c as number };
+}
+
+/** rebuiltSurface in TypeScript alone (the body that geom.wasm's op 612 ports). */
+export function rebuiltSurfaceTs(triangles: ArrayLike<number>, u: number, v: number): RebuiltSurface | string {
   const { mesh, edges } = openSurface(triangles);
   const tris: Tri[] = mesh.triangles.map((t) => [mesh.points[t[0]], mesh.points[t[1]], mesh.points[t[2]]]);
   const on = (p: Point3): Point3 => nearestOnMesh(p, tris).point;
