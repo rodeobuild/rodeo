@@ -182,6 +182,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         68 => Ok(annotation::jobs_value(input.at(0))),
         // read.ts's page fields (rhinoFields.ts's fillFieldsAll): every text field of a file's pages in one call
         69 => fields::fill_batch(input.at(0)),
+        // read.ts's mapped faces (fillMappedUvs): every mapped face's (u, v) of one object in one call
+        70 => Ok(mapping::mapped_uvs_value(input.at(0))),
         // rhinoTrip.ts's matchRhino (the round trip's match of a drawing to a file's prints): one call per export
         66 => Ok(trip::match_rhino(&input)),
         62..=65 => small::call(op, &input),

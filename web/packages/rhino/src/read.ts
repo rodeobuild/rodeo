@@ -1337,6 +1337,7 @@ function readSubD(s: Scan, subd: SubD, item: Item): void {
   const { uvw, projection } = item.look;
   const mapped = uvw && !projection && item.mapping ? item.mapping : null;
   const out: Faces = { faces: [], uvs: uvw && (projection || mapped) ? [] : null };
+  const mappedFaces: MappedFace[] = [];
   for (const f of fine.faces) {
     const corners = f.map((i) => [...fine.points[i]]);
     // the face's normal before a mirror turns its corners over: the mapping reads the object's own side
@@ -1344,8 +1345,9 @@ function readSubD(s: Scan, subd: SubD, item: Item): void {
     if (item.mirror) corners.reverse();
     out.faces.push(corners.flat());
     if (out.uvs && projection) out.uvs.push(projectedUvs(corners, projection === "wcsBox", uvw!));
-    else if (out.uvs && mapped) out.uvs.push(mappedUvs(corners, mapped, uvw!, normal));
+    else if (out.uvs && mapped) mappedFaces.push(mappedFace(out, corners, mapped, uvw!, normal));
   }
+  fillMappedUvs(mappedFaces);
   addPart(s, item, out);
 }
 
@@ -1797,6 +1799,7 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
     const p: number[][] = [];
     for (let i = 0; i < n; i++) p.push(verts.get(i));
     let t: number[][] | null = null;
+    const mappedFaces: MappedFace[] = [];
     if (uvw && coords && coords.count === n) {
       t = [];
       for (let i = 0; i < n; i++) {
@@ -1822,8 +1825,9 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
       out.faces.push(idx.flatMap((i) => p[i]));
       if (t) out.uvs!.push(idx.flatMap((i) => t[i]));
       else if (projected) out.uvs!.push(projectedUvs(idx.map((i) => p[i]), projected.box, projected.uvw));
-      else if (mapped) out.uvs!.push(mappedUvs(idx.map((i) => p[i]), mapped, uvw!, normal!));
+      else if (mapped) mappedFaces.push(mappedFace(out, idx.map((i) => p[i]), mapped, uvw!, normal!));
     }
+    fillMappedUvs(mappedFaces);
     return out;
   } finally {
     free(verts);
@@ -1839,7 +1843,7 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
  * side of the corner before it, so a face across that seam is not torn; the other mappings' u is not periodic and
  * is left alone. Whole repeats are then taken off as projectedUvs does.
  */
-function mappedUvs(corners: readonly number[][], rec: TextureMappingRecord, uvw: readonly number[], normal: readonly number[]): number[] {
+export function mappedUvs(corners: readonly number[][], rec: TextureMappingRecord, uvw: readonly number[], normal: readonly number[]): number[] {
   const uv: number[][] = [];
   let prev: number | undefined;
   for (const q of corners) {
@@ -1856,6 +1860,35 @@ function mappedUvs(corners: readonly number[][], rec: TextureMappingRecord, uvw:
   const du = Math.floor(Math.min(...placed.map((x) => x[0])));
   const dv = Math.floor(Math.min(...placed.map((x) => x[1])));
   return placed.flatMap(([u, v]) => [u - du, v - dv]);
+}
+
+/** A mapped face waiting for its (u, v): its corners, its mapping, its placement and its normal, and the list it fills. */
+interface MappedFace {
+  readonly corners: readonly number[][];
+  readonly rec: TextureMappingRecord;
+  readonly uvw: readonly number[];
+  readonly normal: readonly number[];
+  readonly slot: number[];
+}
+
+/** A mapped face's place in its object's uvs: an empty list now, filled by fillMappedUvs once the object's faces are read. */
+function mappedFace(out: Faces, corners: readonly number[][], rec: TextureMappingRecord, uvw: readonly number[], normal: readonly number[]): MappedFace {
+  const slot: number[] = [];
+  out.uvs!.push(slot);
+  return { corners, rec, uvw, normal, slot };
+}
+
+/**
+ * Each mapped face's (u, v) into its slot, an object's faces in one call (op 70, rust/src/mapping.rs's mapped_uvs_value);
+ * mappedUvs is the TypeScript it is checked against, and the fallback when no module is in use.
+ */
+function fillMappedUvs(faces: readonly MappedFace[]): void {
+  if (faces.length === 0) return;
+  const out = wasm.call(70, [faces.map((f) => [f.rec, f.uvw, f.corners, f.normal])]);
+  const got = out === NO_WASM ? faces.map((f) => mappedUvs(f.corners as number[][], f.rec, f.uvw, f.normal)) : (out as number[][]);
+  faces.forEach((f, k) => {
+    for (const v of got[k]) f.slot.push(v);
+  });
 }
 
 /**

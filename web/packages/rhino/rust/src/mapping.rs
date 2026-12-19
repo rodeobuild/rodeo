@@ -588,6 +588,68 @@ fn box_coords(rec: &Rec, p: &[f64], n: &[f64]) -> Coords {
 
 /// ON_TextureMapping::EvaluateSphereMapping for a closest-point sphere mapping: a point's (u, v) on the sphere, then the
 /// mapping's own placement applied to (u, v, radius). None for any other mapping.
+/// The batch of mapped faces' (u, v) (read.ts's mappedUvs), operation 70: each job is [rec, uvw, corners, normal], and the
+/// answer is each face's flat (u, v) list, in the jobs' order.
+pub fn mapped_uvs_value(jobs: &Value) -> Value {
+    Value::Arr(
+        jobs.as_arr()
+            .unwrap_or(&[])
+            .iter()
+            .map(|job| {
+                let rec = rec_of(job.at(0));
+                let uvw = nums(job.at(1));
+                let corners: Vec<Vec<f64>> = job.at(2).as_arr().unwrap_or(&[]).iter().map(nums).collect();
+                Value::Nums(mapped_uvs(&rec, &uvw, &corners, &nums(job.at(3))))
+            })
+            .collect(),
+    )
+}
+
+/// JavaScript's Math.min over a list: NaN if any is, -0 below +0.
+fn js_min(xs: impl Iterator<Item = f64>) -> f64 {
+    xs.fold(f64::INFINITY, |m, x| {
+        if m.is_nan() || x.is_nan() {
+            f64::NAN
+        } else if m == 0.0 && x == 0.0 {
+            if m.is_sign_negative() || x.is_sign_negative() {
+                -0.0
+            } else {
+                0.0
+            }
+        } else if x < m {
+            x
+        } else {
+            m
+        }
+    })
+}
+
+/// One face's (u, v) at its corners by a mapping, step for step as read.ts's mappedUvs.
+fn mapped_uvs(rec: &Rec, uvw: &[f64], corners: &[Vec<f64>], normal: &[f64]) -> Vec<f64> {
+    let mut uv: Vec<[f64; 2]> = Vec::with_capacity(corners.len());
+    let mut prev: Option<f64> = None;
+    for q in corners {
+        let c = mapping_coords(rec, q, normal).unwrap_or(Coords { u: 0.0, v: 0.0, w: 0.0, wraps: false });
+        let mut u = c.u;
+        if c.wraps {
+            if let Some(pv) = prev {
+                while u - pv > 0.5 {
+                    u -= 1.0;
+                }
+                while u - pv < -0.5 {
+                    u += 1.0;
+                }
+            }
+            prev = Some(u);
+        }
+        uv.push(place_mapping(rec, Coords { u, ..c }));
+    }
+    let placed: Vec<[f64; 2]> = uv.iter().map(|&[u, v]| [uvw[0] * u + uvw[1] * v + uvw[3], uvw[4] * u + uvw[5] * v + uvw[7]]).collect();
+    let du = js_min(placed.iter().map(|x| x[0])).floor();
+    let dv = js_min(placed.iter().map(|x| x[1])).floor();
+    placed.iter().flat_map(|&[u, v]| [u - du, v - dv]).collect()
+}
+
 pub fn sphere_uv(rec: &Rec, p: &[f64]) -> Option<[f64; 2]> {
     if rec.ty != MAPPING_SPHERE || rec.projection != CLOSEST_POINT {
         return None;
