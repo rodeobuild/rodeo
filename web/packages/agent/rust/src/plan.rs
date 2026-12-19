@@ -1359,6 +1359,70 @@ fn sw_piece_value(p: &SwPiece) -> Value {
         .into()
 }
 
+// ---- extentOf (operation 19) ----
+
+/// A point as plan.ts's fine() reads it: an object with finite x and y.
+fn fine_pt(v: &Value) -> Option<Pt> {
+    let x = v.get("x").as_f64()?;
+    let y = v.get("y").as_f64()?;
+    if x.is_finite() && y.is_finite() {
+        Some((x, y))
+    } else {
+        None
+    }
+}
+
+/// A list's items (a missing or non-list value has none).
+fn items(v: &Value) -> &[Value] {
+    v.as_arr().unwrap_or(&[])
+}
+
+/// extentOf: the box round the input's points, each arc's centre taken out to its radius (plan.ts's extentOf, the
+/// same min and max, rounded to a tenth). An input with no points gives the zero box.
+pub fn extent_of(input: &Value) -> [f64; 4] {
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut take = |p: Option<Pt>, r: Option<f64>| {
+        if let (Some(p), Some(r)) = (p, r) {
+            if r.is_finite() {
+                x0 = js::min(x0, p.0 - r);
+                y0 = js::min(y0, p.1 - r);
+                x1 = js::max(x1, p.0 + r);
+                y1 = js::max(y1, p.1 + r);
+            }
+        }
+    };
+    for s in items(input.get("segments")) {
+        take(fine_pt(s.get("a")), Some(0.0));
+        take(fine_pt(s.get("b")), Some(0.0));
+    }
+    for a in items(input.get("arcs")) {
+        // Math.abs(radius ?? 0): a missing or null radius is 0, a non-number is not finite
+        let r = match a.get("radius") {
+            Value::Null | Value::Undefined => Some(0.0),
+            other => other.as_f64().map(f64::abs),
+        };
+        take(fine_pt(a.get("center")), r);
+    }
+    for f in items(input.get("fills")) {
+        for p in items(f.get("points")) {
+            take(fine_pt(p), Some(0.0));
+        }
+    }
+    for t in items(input.get("texts")) {
+        take(fine_pt(t.get("at")), Some(0.0));
+    }
+    if x0 <= x1 {
+        [round1(x0), round1(y0), round1(x1), round1(y1)]
+    } else {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+}
+
+/// plan.ts's round: Math.round(n * 10) / 10.
+fn round1(n: f64) -> f64 {
+    js::round(n * 10.0) / 10.0
+}
+
 pub fn call(op: u32, input: &Value) -> Result<Value, String> {
     if op == 11 {
         let mut lines = line_list(input.at(0))?;
@@ -1435,6 +1499,10 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         let cls = input.at(0).as_str().ok_or_else(|| to_typescript("a class name is a string"))?;
         let fill = input.at(1).as_bool().ok_or("a fill flag is expected")?;
         return Ok(Value::Str(hint_of(cls, fill).to_string()));
+    }
+    if op == 19 {
+        let r = extent_of(input.at(0));
+        return Ok(Obj::new().set("x0", r[0]).set("y0", r[1]).set("x1", r[2]).set("y1", r[3]).into());
     }
     if op == 17 {
         let lines = sw_list(input.at(0))?;

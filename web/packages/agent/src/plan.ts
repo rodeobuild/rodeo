@@ -979,7 +979,14 @@ export function readPlan(input: PlanInput, opts: PlanOptions = {}): PlanReading 
   }
 }
 
-function extentOf(input: PlanInput): PlanReading["bounds"] {
+/** extentOf, routed to agent.wasm (operation 19): the module reads the input as it is. */
+export function extentOf(input: PlanInput): PlanReading["bounds"] {
+  const out = wasm.call(19, [input]);
+  if (out === NO_WASM) return extentOfTs(input);
+  return out as PlanReading["bounds"];
+}
+
+export function extentOfTs(input: PlanInput): PlanReading["bounds"] {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
