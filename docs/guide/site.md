@@ -1,6 +1,6 @@
 # Site and landscape
 
-This page covers site models, grading, planting, hardscape, roads and parking, surveyed trees, georeferencing and importing a real place as site context. The tools here are all in the Site Planning tool set.
+This page covers site models, grading, planting, hardscape, roads and parking, surveyed trees, georeferencing and importing a real place as site context. The tools here are all in the **Site** group.
 
 ## Landmark objects in Vectorworks files
 
@@ -23,7 +23,7 @@ Some changes draw the object again, Rodeo's way:
 
 ### Site Model
 
-Select 3D loci and 3D polygons and choose **AEC › Terrain › Site Model from Source Data**, or select a closed shape for a flat one from **Site Model from Boundary**.
+Select 3D loci and 3D polygons and choose **Site › Terrain › Site Model from Source Data**, or select a closed shape for a flat one from **Site Model from Boundary**.
 
 Plan shows:
 
@@ -40,7 +40,7 @@ Plan shows:
 
 ### Editing a site model
 
-These are in **AEC › Terrain**:
+These are in **Site › Terrain**:
 
 - **Edit Site Model Crop**
 - **Edit Existing or Proposed Surface** (the Sculptor, Add Vertex and Swale/Berm)
@@ -50,13 +50,13 @@ Each edit stays a site modifier you can move, reshape or delete, and the ground 
 
 ### Contour labels and snapshots
 
-**AEC › Terrain › Add Contour Labels** adds labels along a line of clicks. **Edit Contour Labels** moves, adds and deletes them one at a time.
+**Site › Terrain › Add Contour Labels** adds labels along a line of clicks. **Edit Contour Labels** moves, adds and deletes them one at a time.
 
 **Create a Snapshot** in a site model's Object Info keeps a second picture of the ground that stays as it is until you unfreeze it, with an opacity and, for coloured elevations or slopes, a legend.
 
 ### Zone of Visual Influence
 
-**AEC › Terrain › Zone of Visual Influence** shows what can't be seen from a point above a site model, as dark ground in plan and 3D, with the share of the site it covers.
+**Site › Terrain › Zone of Visual Influence** shows what can't be seen from a point above a site model, as dark ground in plan and 3D, with the share of the site it covers.
 
 ## Grading and site modifiers
 
@@ -66,7 +66,7 @@ Draw Grade Limits and Planar Pads with the **Site Modifiers** tool, set their el
 
 ### Grading commands
 
-These are in **AEC › Terrain**:
+These are in **Site › Terrain**:
 
 - **Create Grade Limits from Planar Pad** finds where a batter slope from a pad meets the ground.
 - **Create Planar Pad from Grade Limits** places a level pad that balances cut and fill.
@@ -81,11 +81,11 @@ The **Grade** tool takes two clicks and Grade Settings: any two of the elevation
 
 Ends in one place share their elevation and move together, and an end on a grade splits it. Update, the checks for grades or elevations out of range, a site model's heights, and changing the model as a line of known heights all work on the whole network.
 
-**AEC › Terrain › Create 3D Loci at Grade Points** drops a point at each end.
+**Site › Terrain › Create 3D Loci at Grade Points** drops a point at each end.
 
 ### Retaining walls
 
-**AEC › Terrain › Create Retaining Wall Site Modifier** makes, from connected walls or an extrude, a modifier that holds the ground at one height on one side of the wall and another on the other, with a pad at its foot. Set each edge by the wall's top or bottom or the terrain; change heights by edge or by corner in Object Info.
+**Site › Terrain › Create Retaining Wall Site Modifier** makes, from connected walls or an extrude, a modifier that holds the ground at one height on one side of the wall and another on the other, with a pad at its foot. Set each edge by the wall's top or bottom or the terrain; change heights by edge or by corner in Object Info.
 
 **Limits:** wall peaks and stepped walls aren't done, since their format isn't known.
 
@@ -131,7 +131,7 @@ Afterwards it reports its length, area and how many of each plant it takes (by l
 
 ### Vegetation Line
 
-**AEC › Plants › Vegetation Line** draws one line round selected shapes and plant symbols that overlap, following their outer edge or as a cloud of arcs, to show a massed planting. Symbols count as the ellipse their box holds.
+**Site › Plants › Vegetation Line** draws one line round selected shapes and plant symbols that overlap, following their outer edge or as a cloud of arcs, to show a massed planting. Symbols count as the ellipse their box holds.
 
 ## Hardscape, paths and boundaries
 
@@ -207,7 +207,7 @@ It's drawn as plain objects in a group, so to change one, place it again.
 
 ### Station on Polyline…
 
-**AEC › Roads › Station on Polyline…** stakes the selected line every 100' (30.48 m) and at a partial interval, each labeled with its station. It can draw each circular curve's data and tangent guide lines, or list them in a worksheet (made from one the drawing already has, or Rodeo's own when it has none).
+**Site › Roads › Station on Polyline…** stakes the selected line every 100' (30.48 m) and at a partial interval, each labeled with its station. It can draw each circular curve's data and tangent guide lines, or list them in a worksheet (made from one the drawing already has, or Rodeo's own when it has none).
 
 The stakes are the Stake tool's default look as grouped 2D objects, not site-model stakes.
 
@@ -231,19 +231,19 @@ It's drawn in plan as a group of plain objects named by its number.
 
 ### Existing trees from loci
 
-**AEC › Existing Trees › Create Existing Trees from Loci** turns selected loci or symbols into existing trees, mapping a survey record's fields to the tree's parameters with their units. **Preserve Record** keeps the record on the tree.
+**Site › Existing Trees › Create Existing Trees from Loci** turns selected loci or symbols into existing trees, mapping a survey record's fields to the tree's parameters with their units. **Preserve Record** keeps the record on the tree.
 
 **Limits:** a tree only has the parameters the Existing Tree tool draws, so Height and Condition stay in the record, and saved mapping sets aren't there.
 
 ### Import Tree Survey File
 
-**AEC › Existing Trees › Import Tree Survey File** brings in a spreadsheet or delimited survey as existing trees, 2D loci or 3D loci. Map each column to a tree parameter or a location (X/Y/Z, coordinate pairs, latitude and longitude), set its unit, and keep the columns you choose in a custom record.
+**Site › Existing Trees › Import Tree Survey File** brings in a spreadsheet or delimited survey as existing trees, 2D loci or 3D loci. Map each column to a tree parameter or a location (X/Y/Z, coordinate pairs, latitude and longitude), set its unit, and keep the columns you choose in a custom record.
 
 **Limits:** Height and Condition aren't done: they stay in the record, since Rodeo's trees don't hold them, as in [Existing trees from loci](#existing-trees-from-loci).
 
 ### Survey Input
 
-**AEC › Survey Input** reads survey points in two ways, either way as 3D loci or stakes a site model takes as source data:
+**Site › Survey Input** reads survey points in two ways, either way as 3D loci or stakes a site model takes as source data:
 
 - **Grid Method Entry** types elevations over a grid.
 - **Import Survey File** reads survey points from a text file or an Excel workbook.

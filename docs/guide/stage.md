@@ -1,6 +1,6 @@
 # Stage, lighting and rigging
 
-This page covers the Stage menu for lighting and theatre set design, the Event Design and Rigging tool sets, lighting devices and their paperwork, and photometrics and cameras.
+This page covers the Stage menu for lighting and theatre set design, the Event Design and Rigging tools of the **Stage** group, lighting devices and their paperwork, and photometrics and cameras.
 
 ## The Stage menu
 
@@ -21,13 +21,13 @@ The Stage menu holds lighting design and theatre set design, from venue to paper
 
 **Limits:** light and load figures are estimates for planning.
 
-### The Theatre tool set
+### The Theatre tools
 
-The Theatre tool set has **Stage Origin**, **Focus Instrument** and **Spike Mark**.
+The Stage group has **Stage Origin**, **Focus Instrument** and **Spike Mark**.
 
 ## Event design
 
-These tools are in the Event Design tool set, and the commands in the Stage › Event menu.
+These tools are in the **Stage** group, and the commands in the Stage › Event menu.
 
 ### Stage Deck, Stage Plug, Stage Steps, Stage Ramp and Rope and Stanchion
 
@@ -88,7 +88,7 @@ With **Rack Ruler**, click beside an equipment rack and toward its top for a rul
 
 ## Rigging
 
-These tools are in the Rigging tool set.
+These tools are in the **Stage** group (Rigging).
 
 ### Truss, pipes, rigging points and hoists
 
@@ -138,7 +138,7 @@ Plain objects, grouped.
 
 ## Lighting devices
 
-The tools here are in the Rigging tool set, and the commands in **Stage › Lighting**.
+The tools here are in the **Stage** group (Rigging), and the commands in **Stage › Lighting**.
 
 ### Lighting Device
 
@@ -246,7 +246,7 @@ Selected objects are numbered left to right, top to bottom or zigzag; with none 
 
 ### Equipment Summary Key
 
-With the **Equipment Summary Key** tool (Rigging tool set), click to place a table of the lighting devices and plug-in objects in the drawing with their counts, and if you like the gels, gobos and circuits in use. Filter it to one position in Object Info, choose what it lists with Items and Elements, and click Refresh after changes.
+With the **Equipment Summary Key** tool (the **Stage** group, Rigging), click to place a table of the lighting devices and plug-in objects in the drawing with their counts, and if you like the gels, gobos and circuits in use. Filter it to one position in Object Info, choose what it lists with Items and Elements, and click Refresh after changes.
 
 ### Lighting device data
 
@@ -269,13 +269,13 @@ Each device goes from its channel to its Dimmer, or to its DMX address when the 
 
 ### Photometer and Photometric Grid
 
-With **Photometer** and **Photometric Grid** (Rigging tool set), click where the light should be read, or three clicks for a grid. Each point shows its footcandles or lux from every instrument, coloured by thresholds you set. A grid can tilt for a raked stage. Click Refresh after moving a light.
+With **Photometer** and **Photometric Grid** (the **Stage** group, Lighting), click where the light should be read, or three clicks for a grid. Each point shows its footcandles or lux from every instrument, coloured by thresholds you set. A grid can tilt for a raked stage. Click Refresh after moving a light.
 
 **Limits:** it uses Rodeo's own beam model, not photometric files, so treat the numbers as estimates.
 
 ### Video Camera
 
-With **Video Camera** (Visualization tool set), click where it stands and click the way it faces. Object Info sets:
+With **Video Camera** (the **Model** group, Lights and Cameras), click where it stands and click the way it faces. Object Info sets:
 
 - its lens and focal length (or angle of view)
 - camera body

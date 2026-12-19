@@ -11,6 +11,7 @@ import { h } from "./dom.ts";
 import { UI_ICON } from "./icons.ts";
 import type { Item, Row } from "./menu.ts";
 import { showDialog } from "./menubar.ts";
+import { arrangeDefault } from "./menuArrange.ts";
 
 const STORAGE_KEY = "openvwx.menulayout.v1";
 const SEP = " › ";
@@ -20,6 +21,8 @@ const WORKSPACES = `Window${SEP}Workspaces`;
 interface Menu {
   readonly title: string;
   readonly rows: readonly Row[];
+  /** how many columns its rows are laid out in (menuArrange.ts); one when left out */
+  readonly columns?: number;
 }
 
 export interface MenuConfig {
@@ -168,9 +171,13 @@ function wholeMenus(menus: readonly Menu[], entries: Map<string, Entry>): void {
   for (const m of menus) if (!entries.has(m.title)) entries.set(m.title, { item: { label: m.title, i18n: `Menu › ${m.title}`, items: m.rows }, parent: "" });
 }
 
-/** The menus as Menus… arranged them, from the menus as built (their shortcuts already set). */
+/**
+ * The menus to show, from the menus as built (their shortcuts already set): as Menus… arranged them, or a
+ * Work Like layout's; else Rodeo's own arrangement (menuArrange.ts), which a Work Like layout without menus
+ * of its own leaves out, so its menus are the ones its application's users know.
+ */
 export function arrangeMenus(menus: readonly Menu[]): Menu[] {
-  if (!active()) return [...menus];
+  if (!active()) return document.documentElement.dataset.look ? [...menus] : arrangeDefault(menus).menus;
   const entries = entriesOf(menus);
   wholeMenus(menus, entries);
   const { menus: arranged, hidden } = effective(menus, entries);
@@ -201,6 +208,14 @@ export function arrangeMenus(menus: readonly Menu[]): Menu[] {
       ),
     }))
     .filter((m) => m.rows.length > 0);
+}
+
+/**
+ * Where the commands that Rodeo's own arrangement shows elsewhere are found now, by their paths as built;
+ * none while the menus are shown as built or as Menus… arranged them.
+ */
+export function shownPaths(): ReadonlyMap<string, string> {
+  return active() || document.documentElement.dataset.look ? new Map() : arrangeDefault(built).shown;
 }
 
 /** Takes the menus as built, so the editor can list their commands. */

@@ -9,6 +9,7 @@ import { h } from "./dom.ts";
 import { shortcutText, type Item, type Row } from "./menu.ts";
 import { showDialog } from "./menubar.ts";
 import { onLanguage, t } from "./i18n.ts";
+import { shownPaths } from "./menuLayout.ts";
 
 const STORAGE_KEY = "openvwx.menukeys.v1";
 const SEP = " › ";
@@ -220,6 +221,7 @@ export function onMenuKeys(fn: () => void): void {
 /** Window > Workspaces > Menu Shortcuts…: a combination for each command, typed into its field, checked for clashes. */
 export async function menuKeysDialog(): Promise<void> {
   const current = new Map<string, string>(commands.map((c) => [c.path, menuKeyOf(c.path) ?? ""]));
+  const shown = shownPaths();
   const filter = h("input", {
     cls: "menu-dialog-input mk-filter",
     attrs: { type: "search", placeholder: "Filter commands", "aria-label": "Filter commands", spellcheck: "false" },
@@ -245,7 +247,8 @@ export async function menuKeysDialog(): Promise<void> {
       field.value = shortcutText(keys);
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const label = c.path.split(SEP);
+    // named by where its row is found now (menuArrange.ts), which is not always where it was built
+    const label = (shown.get(c.path) ?? c.path).split(SEP);
     const row = h(
       "label",
       { cls: "mk-row" },
@@ -256,7 +259,7 @@ export async function menuKeysDialog(): Promise<void> {
   });
   filter.addEventListener("input", () => {
     const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
-    for (const r of rows) r.row.hidden = !words.every((w) => r.command.path.toLowerCase().includes(w));
+    for (const r of rows) r.row.hidden = !words.every((w) => `${r.command.path} ${shown.get(r.command.path) ?? ""}`.toLowerCase().includes(w));
   });
   const restore = h("button", { cls: "btn small", text: "Restore Defaults", attrs: { type: "button" } });
   restore.addEventListener("click", () => {

@@ -32,14 +32,37 @@ The top bar holds:
 - the Menu button (every menu)
 - the file's name
 - **2D**, **3D** and **Split**: the plan alone, the 3D view alone, or the plan and the 3D view in panes, as last arranged
-- the **Standard views**, **Render mode** and **View panes** pop-ups, and **More view options**: Projection, Active Plane, Rotate Plan, Set Plan Rotation… and Quick Preferences
-- the tools in groups by discipline (each shows its last used tool; its caret drops the rest), scrolled with ‹ and › when they don't fit
-- the **Tool sets** button, which drops every tool set's tools and opens the Tool Sets palette
+- **View options**: one menu with the standard views beside the render modes, and under those Multiple View Panes, Projection, Active Plane, Rotate Plan, Set Plan Rotation… and Quick Preferences
+- the tools, in ten named groups (see [The tool groups](#the-tool-groups))
+- **More**, which opens **All Tools**: every group, and a field that finds a tool by name
 - **Undo** and **Redo**
 - **Fit to Window** and the zoom (type a percentage of the 2D plan)
 - **Save**, with a caret that holds Save As, Export, Share, Publish and Print
 
 A greyed-out row in a menu says why under it while the pointer rests on it (on a phone, once it is tapped), and its tooltip says the same.
+
+### The tool groups
+
+Every tool is filed once, by what it is for. The top bar has a slot for each of ten groups:
+
+| Group | Its tools |
+| --- | --- |
+| **Select** | Select, Reshape, Select Similar, Visibility |
+| **Navigate** | Pan, Zoom, Flyover, Walkthrough, Translate View |
+| **Draw** | lines, shapes, and inserting symbols, plug-in objects and loci |
+| **Text** | text and notes (callouts, leaders, data tags, legends), and markup (revision clouds, redlines) |
+| **Dimension** | dimensions, the measuring tools, drawing marks (section and detail markers, drawing labels, grid lines, north arrow, scale bar, title block), and tolerances and welds |
+| **Modify** | moving and transforming, cutting and joining, and the attribute tools |
+| **Building** | walls, doors and windows, floors and roofs, structure, stairs and lifts, rooms, furniture and fixtures, and services (electrical, piping, ducts) |
+| **Model** | solids, the tools that shape and refine them, and lights and cameras |
+| **Site** | planting, ground, roads and parking, irrigation and survey |
+| **Stage** | stage and seating, screens and sound, lighting, rigging, and power and cable |
+
+A slot shows its group's last used tool: click it to pick that tool up. The caret beside it (or the group's name under it) drops the group's tools, each with its icon, name and key, under headings for its parts. A slot's tip names its tool, its key, its group and how to use it.
+
+Where the window is wide enough, each slot has its group's name under it. A narrower window leaves the names out, and a narrower one still leaves out the last slots (Stage first, then Site, Model and Navigate); **More** stays, and its All Tools lists every group.
+
+**All Tools** (the **More** slot) also holds the groups with no slot of their own: **Detailing**, **Machine Parts**, **Fasteners**, **ConnectCAD** and **Bitmap**. Its groups are listed down the left; type in its field and it lists the tools whose names match, from every group. A tool that has a 3D twin (Spur Gear and Spur Gear - 3D) is one row with a **3D** button. **Show Tool Sets Palette** at its foot opens the Tool Sets palette, which keeps Vectorworks' own tool sets for those who know them.
 
 A right-click on the top bar (or **Window › Top Bar**) shows or hides its groups:
 
@@ -56,7 +79,7 @@ Over the drawing, the View bar pill holds:
 - the active layer and its scale, and the active class, with the layer and class options and visibility lists (see [Layers and classes](layers-classes.md))
 - the saved views
 
-The active working plane is in the top bar's **More view options › Active Plane**.
+The active working plane is in the top bar's **View options › Active Plane**.
 
 **Window › View Bar Options** shows the View bar:
 
@@ -93,7 +116,7 @@ The Notification Center's bell holds every alert of the session (notes and error
 
 ### Screen tips
 
-Screen tips work as Vectorworks shows them. Rest the pointer on a tool for its name and key, the tool set it is in and how to use it (the Mode bar's help, with the keys it takes), or on a mode for its tool and group. Along a row the next tip comes at once, and a press or a key puts it away.
+Screen tips work as Vectorworks shows them. Rest the pointer on a tool for its name and key, the group it is in and how to use it (the Mode bar's help, with the keys it takes), or on a mode for its tool and group. Along a row the next tip comes at once, and a press or a key puts it away.
 
 ### Right-click menus
 
@@ -116,7 +139,7 @@ On a touch screen a finger is the main pointer, and the bars change to suit it:
 
 On a phone, a window 560 px wide or less:
 
-- The tools are a bar along the bottom, with the **Tool sets** button at its end.
+- The tools are a bar along the bottom, a slot per group, swiped sideways, with **More** at its end: a menu of every group.
 - The top bar holds the Menu, 2D, 3D and Split, **Palettes** and Save. Save's caret is left out, so Save As, Export and Print are in **File**, and crit mode is in **View › Crit Mode**.
 - The quick keys lie in a row above the Mode bar at the drawing's lower left, and the round microphone at its lower right.
 - The palettes are one bottom sheet. The **Palettes** button lists them by name; pick one and it comes up as the sheet, and its title lists the others to switch to.
@@ -354,7 +377,7 @@ Menus, tools, palettes, dialogs, messages (the server's too), What's New and the
 
 ### Quick Preferences
 
-The top bar's **More view options › Quick Preferences** lists the preferences turned on and off most, each checked while on. At first these are:
+The top bar's **View options › Quick Preferences** lists the preferences turned on and off most, each checked while on. At first these are:
 
 - **Black Background**
 - **Zoom Line Thickness**
@@ -475,7 +498,9 @@ The bars over the drawing move and roll up too:
 
 **Window › Workspaces › Menus…** rearranges the menu bar: new menus, names, order, commands or submenus moved between menus or taken out (still running from their shortcuts). Workspaces keep it.
 
-**Window › Workspaces › Tool Sets…** rearranges the Tool Sets palette: new sets, names, order, which tools each holds. It also arranges the **Tool sets** button's menu at the end of the top bar's tools. Workspaces keep them.
+**Window › Workspaces › Tool Sets…** rearranges the Tool Sets palette: new sets, names, order, which tools each holds. Workspaces keep them. The top bar's groups stay as they are.
+
+A layout that Menus… has arranged shows the menus as they are built, without the headings and columns of Rodeo's own arrangement (see [Menus at a glance](#menus-at-a-glance)).
 
 ### Shortcuts
 
@@ -604,7 +629,7 @@ The Revit look's **View › Windows › User Interface** button and the AutoCAD 
 
 ### Splitting the drawing area
 
-**View › Multiple View Panes** (or the top bar's **View panes** pop-up) splits the drawing area into two, three or four panes, all drawn at once and kept up to date as the drawing is edited, each a plan or a 3D view.
+**View › Multiple View Panes** (or **View options › Multiple View Panes**) splits the drawing area into two, three or four panes, all drawn at once and kept up to date as the drawing is edited, each a plan or a 3D view.
 
 A new arrangement has the plan in the first and a 3D view in each of the others (Front, Right and an isometric view to start with):
 
@@ -634,7 +659,7 @@ The live plan, for drawing and editing, is in the plan pane last made active, an
 
 ### Render modes in panes
 
-Each 3D pane keeps its own render mode and projection. The top bar's **Render mode** pop-up and **View › Rendering** make the live 3D pane active, then set its render mode, and **More view options › Projection** sets the live pane's projection. The pane the live view moves to takes its own back (a new arrangement starts every pane in the one shown). A pane's picture doesn't show the selection; the live 3D view does.
+Each 3D pane keeps its own render mode and projection. The top bar's **View options** menu and **View › Rendering** make the live 3D pane active, then set its render mode, and **View options › Projection** sets the live pane's projection. The pane the live view moves to takes its own back (a new arrangement starts every pane in the one shown). A pane's picture doesn't show the selection; the live 3D view does.
 
 A Realistic pane without the live 3D view shows the render feature's picture through its own camera, Shaded until that has loaded.
 
@@ -661,7 +686,13 @@ A Renderworks camera's right-click menu has **Open Camera View in New Pane**: a 
 
 ## Menus at a glance
 
-Rodeo has File, Edit, View, Modify, Model, AEC, Tools, Text, Window and Help menus, with the usual Vectorworks shortcuts. This section covers the Tools and Text menu commands not described elsewhere on this page; **Tools › Organization…** and the other layer and class commands are in [Layers and classes](layers-classes.md).
+Rodeo's menus are File, Edit, View, Modify and Text, which every drawing uses; Building, Model, Site, Stage and Studies, one for each kind of work, in the order of the top bar's tool groups; and Tools, Plug-ins, Window and Help. The shortcuts are the usual Vectorworks ones.
+
+The long menus (View, Modify, Building, Window, and File's Import and Export) are laid out in columns under headings, so each reads as a few short lists: View has Zoom, Views, Render, Visibility, Grid and Snapping, Viewports and Interface. Import and Export list their formats by kind: drawings and pictures, buildings, 3D models, solids, site and survey, and data.
+
+A Work Like layout keeps its own application's menus. There, and in a workspace file or a shortcut, a command goes by the menu it was built in, so Building and Site are one menu, AEC, and the scripts, the plug-in manager and the script palettes are under Tools › Plug-ins and Window.
+
+This section covers the Tools and Text menu commands not described elsewhere on this page; **Tools › Organization…** and the other layer and class commands are in [Layers and classes](layers-classes.md).
 
 ### Quick Search
 

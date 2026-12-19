@@ -22,6 +22,19 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-19T12:00:00Z",
+    "tools-in-groups",
+    "Tools in named groups, and menus that read at a glance",
+    `The top bar and the menus are regrouped, so a tool or a command is easier to find.
+- The top bar's tools are ten named groups: Select, Navigate, Draw, Text, Dimension, Modify, Building, Model, Site and Stage. Each drops its tools under headings, and none wait behind a scrolling row.
+- More opens All Tools: every group, and a field that finds a tool by name.
+- The long menus (View, Modify, Building, Window, and File's Import and Export) are laid out in columns under headings.
+- AEC is now two menus, Building and Site, and scripts and plug-ins have one menu, Plug-ins.
+- One View options menu in the top bar holds the standard views, the render modes and the view panes.
+- Shortcuts are as they were, and a Work Like layout keeps its own menus and tools.`,
+    "workspace",
+  ),
+  release(
     "2026-12-13T12:12:00Z",
     "plus-with-credit",
     "Rodeo Plus now comes with AI credit",

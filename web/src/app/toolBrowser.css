@@ -1,0 +1,255 @@
+/* All Tools (toolBrowser.ts): the field, the groups down the left, the chosen group's tools in parts. */
+
+.tool-browser {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: min(680px, calc(100vw - 16px));
+  height: 572px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+  color: var(--text);
+  font-size: var(--fs-md);
+  overflow: hidden;
+  animation: rd-pop var(--dur-2) var(--ease-out);
+}
+
+.tbr-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.tbr-search-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-2);
+}
+
+.tool-browser .tbr-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--ctl-h);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-md);
+  outline: none;
+  box-shadow: none;
+}
+
+/* the field shows where the focus is by its row's line */
+.tbr-search:focus-within {
+  border-bottom-color: var(--accent);
+}
+
+.tbr-input::placeholder {
+  color: var(--text-3);
+}
+
+.tbr-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.tbr-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.tbr-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: none;
+  width: 156px;
+  padding: 8px;
+  overflow-y: auto;
+  border-right: 1px solid var(--divider);
+}
+
+.tbr-group {
+  flex: none;
+  height: var(--row-h);
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-soft);
+  font-size: var(--fs-md);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.tbr-group:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.tbr-group[aria-selected="true"] {
+  background: var(--fill-strong);
+  color: var(--text);
+}
+
+/* the groups the top bar has no slot for */
+.tbr-group-rest {
+  margin-top: 9px;
+}
+
+.tbr-tools {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 8px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  columns: 2;
+  column-gap: 8px;
+}
+
+.tbr-part {
+  break-inside: avoid;
+}
+
+.tbr-heading {
+  padding: 8px 8px 4px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tbr-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tbr-tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--row-h);
+  padding: 0 8px 0 6px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.tbr-tool:hover,
+.tbr-3d:hover {
+  background: var(--fill-hover);
+}
+
+.tbr-tool.active,
+.tbr-3d.active {
+  background: var(--accent-soft);
+}
+
+.tbr-tool.active .tbr-icon,
+.tbr-3d.active {
+  color: var(--accent);
+}
+
+.tbr-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  color: var(--text-soft);
+}
+
+.tbr-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.tbr-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tbr-key {
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  font: var(--fs-xs) var(--font);
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+}
+
+/* a tool's 3D twin: a small button at its row's end */
+.tbr-3d {
+  flex: none;
+  height: var(--ctl-h-sm);
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.tbr-none {
+  padding: 24px 8px;
+  color: var(--text-2);
+  column-span: all;
+  text-align: center;
+}
+
+.tbr-foot {
+  display: flex;
+  flex: none;
+  padding: 6px 8px;
+  border-top: 1px solid var(--divider);
+}
+
+@media (pointer: coarse) {
+  .tbr-group,
+  .tbr-tool {
+    height: 40px;
+  }
+
+  .tbr-3d {
+    height: 32px;
+    padding: 0 10px;
+  }
+}
+
+/* a narrow window: the groups go, and the field finds the tool */
+@media (max-width: 560px) {
+  .tbr-groups {
+    display: none;
+  }
+
+  .tbr-tools {
+    columns: 1;
+  }
+}

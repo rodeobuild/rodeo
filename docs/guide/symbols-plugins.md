@@ -116,7 +116,7 @@ Object Info lists a plug-in's parameters and any data records attached to an obj
 
 ### Plug-in Insertion tool
 
-The **Plug-in Insertion** tool (the Insertion tool set) places plug-in objects of any kind the drawing has on its design layers (columns and beams, plants, cabinets, stairs, grid axes, railings, spaces…). Press where its insertion point goes and drag to turn it (Shift in 15° steps), or click to keep the turn of the one it copies. Preferences picks the kind.
+The **Plug-in Insertion** tool (the **Draw** group, Insert) places plug-in objects of any kind the drawing has on its design layers (columns and beams, plants, cabinets, stairs, grid axes, railings, spaces…). Press where its insertion point goes and drag to turn it (Shift in 15° steps), or click to keep the turn of the one it copies. Preferences picks the kind.
 
 The copy keeps that object's class, parameters and drawing, since Rodeo can't redraw a plug-in from its parameters.
 

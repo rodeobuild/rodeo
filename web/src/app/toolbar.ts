@@ -1,21 +1,24 @@
-// The top bar: the file's name, the tools in groups, and Save with a caret that
-// drops the export, share and print rows, as Spline's editor bar. Also the tool
-// palettes, Tools and Tool Sets, for those
-// who want Vectorworks' grid of tool buttons (Window > Palettes). As in
-// Vectorworks' workspace editor, the tool sets can be rearranged (Window >
-// Workspaces > Tool Sets…), and the palettes show small icons, large icons or
-// icons with names (their title bar's menu); both are kept per browser and go
-// with saved and exported workspaces.
+// The top bar: the file's name, the tools in named groups, and Save with a caret that
+// drops the export, share and print rows. Each group (toolShelf.ts) has a slot: its
+// last used tool, its name, and a caret that drops the group's tools in named parts;
+// the last slot opens All Tools (toolBrowser.ts), which lists every group and finds a
+// tool by name. Also the tool palettes, Tools and Tool Sets, for those who want
+// Vectorworks' grid of tool buttons (Window > Palettes). As in Vectorworks' workspace
+// editor, the tool sets can be rearranged (Window > Workspaces > Tool Sets…), and the
+// palettes show small icons, large icons or icons with names (their title bar's menu);
+// both are kept per browser and go with saved and exported workspaces.
 
 import { byId, h } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { PALETTE_ICON, TOOL_ICON, UI_ICON } from "./icons.ts";
-import { menuButton, type Item, type Row } from "./menu.ts";
+import { menuButton, openContextMenu, type Item, type Row } from "./menu.ts";
 import { roving } from "./a11y.ts";
 import { allMenus } from "./menubar.ts";
 import { store, type ToolId } from "./state.ts";
 import { onToolKeys, toolKeyLabel } from "./toolKeys.ts";
 import { screenTip, type ScreenTip } from "./screenTips.ts";
+import { SHELF, SLOT_GROUPS, groupOf, groupTools, type ShelfGroup } from "./toolShelf.ts";
+import { closeToolBrowser, openToolBrowser, toolBrowserOpenAt } from "./toolBrowser.ts";
 
 export interface ToolbarActions {
   save(): void;
@@ -650,51 +653,6 @@ export interface ToolSetConfig {
 
 const ALL_TOOLS: readonly ToolDef[] = [...BASIC, ...TOOL_SETS.flatMap((s) => s.tools)];
 
-/**
- * The top bar's tools: a button per group, showing the group's last used tool; its caret drops the rest.
- * The tools everyone uses come first (moving round, drawing, changing what is drawn, annotating),
- * then architecture and interiors, 3D modelling and its lights and cameras, the site, and the stage,
- * each group led by its most used tool. The specialist sets (machine parts, fasteners, welding and
- * tolerances, MEP, ConnectCAD, irrigation, GIS, rigging detail) are in the Tool sets button's menu.
- */
-const TOP_GROUPS: readonly (readonly ToolId[] | "-")[] = [
-  ["select", "reshape"],
-  ["pan", "zoom", "flyover", "translateview", "walkthrough"],
-  "-",
-  ["line", "doubleline", "freehand"],
-  ["rect", "roundrect"],
-  ["circle", "arc", "quarterarc", "oval", "spiral"],
-  ["polyline", "polygon", "triangle", "regpoly", "dlpolygon"],
-  ["text", "callout", "leadersimple", "leaderline", "datatag", "generalnotes", "legend", "cloud", "redline", "hyperlink"],
-  ["symbol", "plugin", "locus"],
-  "-",
-  ["moveby", "rotate", "mirror", "offset", "shear", "fpresize"],
-  ["fillet", "chamfer", "trim", "split", "connect", "clip"],
-  ["eyedropper", "attrmap", "visibility", "selectsimilar"],
-  "-",
-  ["dimension", "arclength", "slopedim", "measure", "dimtape", "protractor"],
-  ["secmarker", "secline", "intelev", "detailcallout", "drawlabel", "refmarker", "gridline", "tbborder", "benchmark", "northarrow", "scalebar", "symmetry", "centermark"],
-  "-",
-  ["wall", "curvedwall", "walljoin", "curtainwall"],
-  ["door", "window"],
-  ["slab", "roof", "column", "beam", "chimney", "pilaster", "structmember"],
-  ["stair", "spiralstair", "simplestair", "ramp", "railing", "elevator", "escalator"],
-  ["kitchen", "sanitary", "furniture", "paintmaterial"],
-  ["tablechairs", "desk", "shelving", "clothesrod", "bathshower", "grabbars", "fireplace", "toiletstall", "cabinet", "customcab", "countertop", "compsink", "ceilinggrid"],
-  "-",
-  ["extrect", "extpoly", "sphere", "hemisphere", "cone", "cylinder", "torus", "poly3d", "locus3d"],
-  ["pushpull", "chamferedge", "filletedge", "shellsolid", "taperface", "offsetedge", "deform", "loftsurface", "chainextrude"],
-  ["light", "camera", "heliodon", "videocamera", "renderbitmap"],
-  "-",
-  ["plant", "existingtree", "hardscape", "massingmodel", "landscape", "hedgerow", "sitemodifier", "grade", "propline", "parking", "parkingspaces", "parkingarea", "parkingpath", "stake", "fence", "curb", "roadstraight", "roadcurved", "roadtee", "roadpoly"],
-  "-",
-  ["stagedeck", "stageplug", "stagesteps", "stageramp", "seating", "ropestanchion", "softgoods", "television", "videoscreen", "blendedscreen", "ledscreen", "speaker", "speakerarray"],
-  ["lightdevice", "lightaccessory", "focuspoint", "hangingposition", "lightingpipe", "pipeladder", "trussstraight", "trusscurved", "hoist"],
-];
-
-/** Every tool the top bar's groups hold. */
-const IN_TOP_BAR = new Set<ToolId>(TOP_GROUPS.flatMap((g) => (g === "-" ? [] : g)));
-
 /** Tools a command takes up for its clicks, on no palette. */
 const COMMAND_TOOLS: readonly ToolDef[] = [
   { id: "section2d", label: "Cut Section" },
@@ -1002,9 +960,27 @@ function toolRow(id: ToolId, setTool: (id: ToolId) => void): Row {
   return { label: label(id), icon: TOOL_ICON[id], keys: toolKeyLabel(id) || undefined, checked: () => store.tool === id, run: () => setTool(id) };
 }
 
-/** One top bar group: the button of its current tool, and a caret dropping the group when it has more. */
-function toolGroup(tools: readonly ToolId[], setTool: (id: ToolId) => void): HTMLElement {
-  const key = GROUP_KEY + tools[0];
+/** A group's menu: its tools under their parts' names (one part needs no name), in the group's columns. */
+function groupRows(group: ShelfGroup, setTool: (id: ToolId) => void): Row[] {
+  const named = group.parts.length > 1;
+  return group.parts.flatMap((part): Row[] => [
+    ...(named ? [{ label: part.title, heading: true, i18n: part.i18n } satisfies Row] : []),
+    ...part.tools.map((id) => toolRow(id, setTool)),
+  ]);
+}
+
+/** A slot's screen tip: its tool's name and key, the group it is in and how to use it. */
+function slotScreenTip(id: ToolId, group: ShelfGroup): ScreenTip {
+  return { title: label(id), keys: toolKeyLabel(id) || undefined, note: group.label, detail: toolHelp(id) || undefined };
+}
+
+/**
+ * One top bar slot: the button of the group's current tool (its last used one), a caret that drops
+ * the group's tools, and the group's name under them where the bar has room for names.
+ */
+function toolSlot(group: ShelfGroup, setTool: (id: ToolId) => void): HTMLElement {
+  const tools = groupTools(group);
+  const key = GROUP_KEY + group.id;
   let current = tools[0];
   try {
     const saved = localStorage.getItem(key) as ToolId | null;
@@ -1013,23 +989,28 @@ function toolGroup(tools: readonly ToolId[], setTool: (id: ToolId) => void): HTM
     // storage blocked: the group's first tool
   }
   const btn = h("button", { cls: "tool", attrs: { type: "button" } });
-  screenTip(btn, () => toolScreenTip(current));
+  screenTip(btn, () => slotScreenTip(current, group));
   btn.addEventListener("click", () => {
     // so Space keeps working for panning instead of re-pressing the button
     btn.blur();
     setTool(current);
   });
-  const group = h("div", { cls: tools.length > 1 ? "tb-tool has-more" : "tb-tool" }, btn);
-  if (tools.length > 1) {
-    const more = h("button", {
-      cls: "tb-tool-more",
-      html: UI_ICON.caret,
-      title: "More tools",
-      attrs: { type: "button", "aria-label": `More tools like ${label(tools[0])}` },
-    });
-    menuButton(more, () => tools.map((id) => toolRow(id, setTool)));
-    group.append(more);
-  }
+  const more = h("button", {
+    cls: "tb-tool-more",
+    html: UI_ICON.caret,
+    title: `${group.label} tools`,
+    attrs: { type: "button", "aria-label": `${group.label} tools` },
+  });
+  // the name drops the group's tools too; the caret is the button a keyboard and a screen reader use
+  const name = h("span", { cls: "tb-tool-name", text: group.label, attrs: { "aria-hidden": "true", ...(group.i18n ? { "data-i18n": group.i18n } : {}) } });
+  name.addEventListener("click", () => more.click());
+  const slot = h("div", { cls: "tb-tool has-more", attrs: { "data-group": group.id } }, btn, more, name);
+  // the menu drops under the whole slot, clear of its name
+  menuButton(
+    more,
+    () => groupRows(group, setTool),
+    () => ({ columns: group.columns, anchor: slot }),
+  );
   const sync = (): void => {
     if (tools.includes(store.tool) && store.tool !== current) {
       current = store.tool;
@@ -1043,32 +1024,68 @@ function toolGroup(tools: readonly ToolId[], setTool: (id: ToolId) => void): HTM
     btn.innerHTML = TOOL_ICON[current];
     btn.setAttribute("aria-label", label(current));
     btn.setAttribute("aria-pressed", String(on));
-    group.classList.toggle("active", on);
+    slot.classList.toggle("active", on);
   };
   store.on("tool", sync);
   onToolKeys(sync);
   sync();
-  return group;
+  return slot;
 }
 
-/** The top bar's tools, in groups, and the Tool sets button after them. */
+/** A narrow window, where the tools are a bar along the bottom that a finger swipes (styles.css). */
+const PHONE = typeof matchMedia === "function" ? matchMedia("(max-width: 560px)") : null;
+
+/** The top bar's tools: a slot per group, and the All Tools slot after them. */
 function mountTools(setTool: (id: ToolId) => void): void {
   const row = byId("tb-tools");
-  row.append(...TOP_GROUPS.map((g) => (g === "-" ? h("div", { cls: "tb-sep", attrs: { role: "separator" } }) : toolGroup(g, setTool))));
+  const slots = SLOT_GROUPS.map((g) => toolSlot(g, setTool));
+  // the tools every drawing uses, then the kinds of work (a building, a model, a site, a stage)
+  const kinds = SLOT_GROUPS.findIndex((g) => g.id === "building");
+  row.append(...slots.slice(0, kinds), h("div", { cls: "tb-sep", attrs: { role: "separator" } }), ...slots.slice(kinds));
   // one stop in the Tab order for the whole row; Left and Right move between its tools (letters are left to the shortcuts)
   roving(row, () => [...row.querySelectorAll<HTMLElement>("button")], { axis: "x" });
-  scrollTools(row);
-  mountToolSets(setTool);
+  const all = mountAllTools(setTool, slots);
+  scrollTools(row, () => fitSlots(row, slots, all));
 }
 
 /**
- * The tool row scrolls where it is too wide for the room between the bar's ends, or for a phone's
- * bar along the bottom. Its edges fade where more tools lie beyond them (the classes set the fades'
- * width in styles.css), the scroll buttons either side of it show, each greyed out once the row is
- * at its end (styles.css leaves them out for a finger, which swipes), and the active tool is
- * brought into view when it changes. Where the row fits, none of this shows.
+ * Makes the slots fit the room the bar's ends leave: with their groups' names where there is room
+ * for names, without where there isn't, and then without the last slots, whose groups All Tools
+ * still lists. A phone's bar keeps every slot and is swiped.
  */
-function scrollTools(row: HTMLElement): void {
+function fitSlots(row: HTMLElement, slots: readonly HTMLElement[], all: { sync(): void }): void {
+  const wrap = row.parentElement;
+  if (!wrap) return;
+  for (const slot of slots) slot.hidden = false;
+  if (PHONE?.matches) {
+    wrap.dataset.names = "off";
+    all.sync();
+    return;
+  }
+  const over = (): boolean => row.scrollWidth > row.clientWidth + 1;
+  wrap.dataset.names = "on";
+  if (over()) wrap.dataset.names = "off";
+  for (const id of LEAVES_FIRST) {
+    if (!over()) break;
+    const slot = slots.find((s) => s.dataset.group === id);
+    if (slot) slot.hidden = true;
+  }
+  all.sync();
+}
+
+/**
+ * The order slots leave a bar too narrow for them all: the kinds of work from the last, then moving
+ * round (the wheel and Space do that), then the rest from the end. Select always stays.
+ */
+const LEAVES_FIRST: readonly string[] = ["stage", "site", "model", "navigate", "building", "dimension", "modify", "text", "draw"];
+
+/**
+ * The tool row scrolls where it is too wide for a phone's bar along the bottom. Its edges fade
+ * where more tools lie beyond them (the classes set the fades' width in styles.css), and the active
+ * tool is brought into view when it changes. On a desk `fit` makes the slots fit first, so nothing
+ * scrolls and the scroll buttons either side stay away.
+ */
+function scrollTools(row: HTMLElement, fit: () => void): void {
   const back = byId<HTMLButtonElement>("btn-tools-back");
   const ahead = byId<HTMLButtonElement>("btn-tools-ahead");
   back.innerHTML = CHEVRON_LEFT;
@@ -1089,18 +1106,29 @@ function scrollTools(row: HTMLElement): void {
     ahead.disabled = !end;
   };
   // whether the row overflows is measured without the scroll buttons, as their room may be all it lacks
-  const fit = (): void => {
+  const refit = (): void => {
     back.hidden = true;
     ahead.hidden = true;
+    fit();
     const scrolls = row.scrollWidth > row.clientWidth + 1;
     back.hidden = !scrolls;
     ahead.hidden = !scrolls;
     fades();
   };
   row.addEventListener("scroll", fades, { passive: true });
-  // a frame later, as showing or hiding the scroll buttons resizes the row again
-  new ResizeObserver(() => requestAnimationFrame(fit)).observe(row);
-  // after the groups have shown the active one, so it is the one to bring in
+  // the room the tools have is their wrap's, which the window and the bar's ends set, not the slots
+  let width = -1;
+  new ResizeObserver(() => {
+    const w = row.parentElement?.clientWidth ?? 0;
+    if (w === width) return;
+    width = w;
+    refit();
+  }).observe(row.parentElement ?? row);
+  PHONE?.addEventListener("change", refit);
+  // a slot's name in another language is another width: fitted again as the names are translated, and once the font is in
+  new MutationObserver(() => requestAnimationFrame(refit)).observe(row, { characterData: true, subtree: true });
+  document.fonts?.ready.then(refit).catch(() => {});
+  // after the slots have shown the active one, so it is the one to bring in
   store.on("tool", () => {
     const on = row.querySelector<HTMLElement>(".tb-tool.active");
     if (!on) return;
@@ -1110,28 +1138,55 @@ function scrollTools(row: HTMLElement): void {
       row.scrollTo({ left: row.scrollLeft + (r.left + r.width / 2) - (box.left + box.width / 2), behavior: "smooth" });
     }
   });
-  fit();
+  refit();
 }
 
 /**
- * The Tool sets button at the tool row's end: a submenu per tool set, as Window > Workspaces >
- * Tool Sets… arranges them, each tool with its icon and key, and a row that opens the Tool Sets
- * palette. It is pressed while the tool is one that only the tool sets hold.
+ * The All Tools slot at the tool row's end. On a desk it opens All Tools (toolBrowser.ts): every
+ * group, and a field that finds a tool by name. On a phone it drops a menu with a submenu per
+ * group. It is pressed while the tool in hand is one no slot on show holds.
  */
-function mountToolSets(setTool: (id: ToolId) => void): void {
+function mountAllTools(setTool: (id: ToolId) => void, slots: readonly HTMLElement[]): { sync(): void } {
   const btn = byId<HTMLButtonElement>("btn-toolsets");
-  btn.innerHTML = `${PALETTE_ICON.toolSets}${UI_ICON.caret}`;
-  menuButton(btn, () => [
-    ...toolSets().map((set): Row => ({ label: set.label, icon: setIcon(set), items: set.tools.map((id) => toolRow(id, setTool)) })),
-    "-",
-    { label: "Show Tool Sets Palette", run: () => appContext()?.palettes.show("toolsets") },
-  ]);
+  btn.innerHTML = `<span class="tb-all-icon">${PALETTE_ICON.toolSets}${UI_ICON.caret}</span><span class="tb-tool-name" aria-hidden="true">More</span>`;
+  btn.title = "All tools";
+  btn.setAttribute("aria-label", "All tools");
+  btn.setAttribute("aria-haspopup", "dialog");
+  btn.setAttribute("aria-expanded", "false");
+  const showPalette = (): void => appContext()?.palettes.show("toolsets");
+  btn.addEventListener("click", (e) => {
+    const keyboard = e.detail === 0;
+    if (!keyboard) btn.blur();
+    if (PHONE?.matches) {
+      const r = btn.getBoundingClientRect();
+      openContextMenu(
+        [
+          ...SHELF.map((g): Row => ({ label: g.label, i18n: g.i18n, icon: TOOL_ICON[groupTools(g)[0]], items: groupRows(g, setTool) })),
+          "-",
+          { label: "Show Tool Sets Palette", run: showPalette },
+        ],
+        r.left,
+        r.bottom + 2,
+        btn,
+        undefined,
+        keyboard,
+      );
+      return;
+    }
+    if (toolBrowserOpenAt(btn)) {
+      closeToolBrowser();
+      return;
+    }
+    openToolBrowser(btn, { label, keys: toolKeyLabel, setTool, showPalette });
+  });
   const sync = (): void => {
-    btn.classList.toggle("active", !IN_TOP_BAR.has(store.tool) && toolSets().some((s) => s.tools.includes(store.tool)));
+    const group = groupOf(store.tool);
+    const shown = group ? slots.some((s) => !s.hidden && s.dataset.group === group.id) : true;
+    btn.classList.toggle("active", !shown);
   };
   store.on("tool", sync);
-  setListeners.add(sync);
   sync();
+  return { sync };
 }
 
 /** The caret's chevron, down. */

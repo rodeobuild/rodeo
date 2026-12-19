@@ -4,7 +4,7 @@ This page covers the 3D view: opening it, moving around, standard views and proj
 
 ## Opening the 3D view
 
-Open the 3D view with **View › 3D View**, the 3D button or key <kbd>3</kbd>. **View › Standard Views**, **View › Rendering** and **View › Projection**, or the top bar's **Standard views**, **Render mode** and **More view options** pop-ups, pick the direction, the render mode and the projection. Top/Plan goes back to the plan. In a split, these and the 3 key make the plan or 3D pane of that kind the active one instead (see [View panes](workspace.md#view-panes)).
+Open the 3D view with **View › 3D View**, the 3D button or key <kbd>3</kbd>. **View › Standard Views**, **View › Rendering** and **View › Projection**, or the top bar's **View options** menu, pick the direction, the render mode and the projection. Top/Plan goes back to the plan. In a split, these and the 3 key make the plan or 3D pane of that kind the active one instead (see [View panes](workspace.md#view-panes)).
 
 ### What the 3D view shows
 
@@ -68,7 +68,7 @@ With the view focused, <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or th
 
 ### Flyover, Translate View and Walkthrough
 
-The **Flyover**, **Translate View** and **Walkthrough** tools (Visualization tool set, and beside Pan and Zoom) set what a drag does in the 3D view, showing it when picked in Top/Plan:
+The **Flyover**, **Translate View** and **Walkthrough** tools (the **Navigate** group, beside Pan and Zoom) set what a drag does in the 3D view, showing it when picked in Top/Plan:
 
 - **Flyover** turns the view about its centre, a clicked origin or the selection's middle, at the sensitivity its Preferences set.
 - **Translate View** slides the view or moves it in and out.
@@ -102,7 +102,7 @@ The standard views are:
 
 ### Projections
 
-**View › Projection**, or **More view options › Projection** in the top bar, picks Orthogonal or a perspective:
+**View › Projection**, or **View options › Projection** in the top bar, picks Orthogonal or a perspective:
 
 - **Narrow**, **Normal** and **Wide Perspective** see 20°, 35° and 60° from the picture's top to its bottom.
 - **Set Custom Perspective…** takes any angle from 5° to 120°.
@@ -114,7 +114,7 @@ In a perspective, the camera stands nearer or further back so the model keeps it
 
 ### Rotate Plan
 
-**View › Rotate Plan** turns the plan on screen and leaves the drawing where it is. Click the centre, then click along the line that will lie level (<kbd>Shift</kbd> for 15° steps), or choose **More view options › Set Plan Rotation…** and type an angle. While the plan is rotated, the top bar shows its angle in a box beside **More view options**, and typing a new angle there turns the plan. **Rotated Top/Plan** (<kbd>⌘5</kbd>) and **Standard Views** swap between it and the true Top/Plan.
+**View › Rotate Plan** turns the plan on screen and leaves the drawing where it is. Click the centre, then click along the line that will lie level (<kbd>Shift</kbd> for 15° steps), or choose **View options › Set Plan Rotation…** and type an angle. While the plan is rotated, the top bar shows its angle in a box beside **View options**, and typing a new angle there turns the plan. **Rotated Top/Plan** (<kbd>⌘5</kbd>) and **Standard Views** swap between it and the true Top/Plan.
 
 While the plan is rotated:
 
@@ -128,7 +128,7 @@ While the plan is rotated:
 
 ### Render modes
 
-**View › Rendering**, or the top bar's **Render mode** pop-up (greyed out while no 3D view is on screen), picks how the model is drawn:
+**View › Rendering**, or the top bar's **View options** menu (under Rendering, greyed out while no 3D view is on screen), picks how the model is drawn:
 
 - **Wireframe**
 - **Hidden Line**
@@ -176,7 +176,7 @@ With the 3D view open, a camera's **Match View** button points it the way the vi
 
 ### Camera tool
 
-With the **Camera** tool (Visualization tool set), press where a Renderworks camera stands and drag to the point it looks at, or click to look north 5 m. The camera goes on the active layer at its Preferences' eye height above the layer (1600 mm), looking level, named "Camera n" and selected, in one undo step. It copies its lens, projection and plan drawing from a camera the drawing has.
+With the **Camera** tool (the **Model** group, Lights and Cameras), press where a Renderworks camera stands and drag to the point it looks at, or click to look north 5 m. The camera goes on the active layer at its Preferences' eye height above the layer (1600 mm), looking level, named "Camera n" and selected, in one undo step. It copies its lens, projection and plan drawing from a camera the drawing has.
 
 **Limits:** a drawing without a camera can't take one yet.
 
@@ -203,7 +203,7 @@ Moves (Move, nudges, Move 3D) and Duplicate take light objects too. A light-fixt
 
 ### Light tool
 
-The **Light** tool (Visualization tool set) places a point light, a spot or a directional light (keys <kbd>1</kbd> to <kbd>3</kbd>) at its Preferences' elevation above the layer, a spot or directional one shining straight down. Dragging from where it goes aims it: a spot at the point the drag ends on the layer's floor, and a directional light that way, 45° down. A new light copies its colour, brightness and cone from one the drawing has.
+The **Light** tool (the **Model** group, Lights and Cameras) places a point light, a spot or a directional light (keys <kbd>1</kbd> to <kbd>3</kbd>) at its Preferences' elevation above the layer, a spot or directional one shining straight down. Dragging from where it goes aims it: a spot at the point the drag ends on the layer's floor, and a directional light that way, 45° down. A new light copies its colour, brightness and cone from one the drawing has.
 
 Plan draws the drawing's own light objects as amber marks a fixed size on screen: rays round a point light, a spot's beam and a directional light's arrow the way they shine (a dot when straight down), faint when off. A click selects one and a drag moves it; a light-fixture symbol's lights show in Edit Symbol.
 
@@ -211,7 +211,7 @@ Plan draws the drawing's own light objects as amber marks a fixed size on screen
 
 ### Heliodon tool
 
-Click with the **Heliodon** tool (Visualization tool set) to place a Heliodon, the sun for a place, a date and a time. It is copied from one the drawing has and is left selected, in one undo step. Preferences set the latitude (south negative), month, day and solar time a new one has.
+Click with the **Heliodon** tool (the **Model** group, Lights and Cameras) to place a Heliodon, the sun for a place, a date and a time. It is copied from one the drawing has and is left selected, in one undo step. Preferences set the latitude (south negative), month, day and solar time a new one has.
 
 Selected, a Heliodon shows a Sun section in Object Info:
 
@@ -469,7 +469,7 @@ The Reshape tool moves the path's points.
 
 ### Working Planes palette
 
-The Working Planes palette (**Window › Palettes**, or the top bar's **More view options › Active Plane**) sets a working plane on a face: **Set on Face**, then click one in the 3D view. The plane lies on it, its x along the world's as near as the face allows, and the 3D view draws its grid there with red and green x and y axes.
+The Working Planes palette (**Window › Palettes**, or the top bar's **View options › Active Plane**) sets a working plane on a face: **Set on Face**, then click one in the 3D view. The plane lies on it, its x along the world's as near as the face allows, and the 3D view draws its grid there with red and green x and y axes.
 
 - **Save** keeps it, by name, with the drawing's file name in this browser (double-click a row to rename it, × deletes it).
 - Clicking a row makes it active.

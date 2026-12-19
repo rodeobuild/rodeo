@@ -104,7 +104,7 @@ export class BuildingTool extends BaseTool {
 
   hint(): string {
     const kind = this.kind();
-    if (!kind) return "Choose a building object: AEC › Building Objects…";
+    if (!kind) return "Choose a building object: Building › Building Objects…";
     const what = kind.label.toLowerCase();
     if (kind.place === "point") return this.start ? `Release where the ${what} faces · Shift ${ANGLE_STEP_DEG}°` : `Click to place a ${what}, or drag to turn it`;
     if (kind.place === "linear") return this.start || this.first ? `Click or release at the ${what}'s end · Shift ${ANGLE_STEP_DEG}°` : `Drag from the ${what}'s start to its end, or click both`;
@@ -131,7 +131,7 @@ export class BuildingTool extends BaseTool {
     const kind = this.kind();
     if (!start) return;
     if (!kind) {
-      toast("Choose a building object first: AEC › Building Objects…", "info");
+      toast("Choose a building object first: Building › Building Objects…", "info");
       return;
     }
     const dragged = Math.hypot(p.screen.x - start.screen.x, p.screen.y - start.screen.y) >= DRAG_PX;

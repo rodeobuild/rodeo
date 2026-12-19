@@ -181,6 +181,49 @@
   background: var(--divider);
 }
 
+/* a heading names the rows under it (menu.ts Item.heading); they are one part, kept whole in a column */
+.menu-part {
+  break-inside: avoid;
+}
+
+.menu-heading {
+  padding: 10px 8px 4px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* the panel's first heading sits at its top, as does a heading under a separator */
+.menu-panel > .menu-part:first-child > .menu-heading,
+.menu-sep + .menu-part > .menu-heading {
+  padding-top: 4px;
+}
+
+/* a panel in columns (menu.ts PanelOptions.columns): each as wide as the panel's longest row (--menu-col,
+   which menu.ts measures), the parts flowing down them; menu.ts takes more columns where the window is too short */
+.menu-panel[data-cols] {
+  --menu-cols: 2;
+  width: calc(var(--menu-cols) * var(--menu-col, 216px) + (var(--menu-cols) - 1) * 8px + 10px);
+  max-width: calc(100vw - 8px);
+  columns: var(--menu-cols);
+  column-gap: 8px;
+  overflow-x: auto;
+}
+
+/* every column's first heading at one height, whichever part it is */
+.menu-panel[data-cols] > .menu-part > .menu-heading,
+.menu-panel[data-cols] > .menu-part:first-child > .menu-heading {
+  padding-top: 8px;
+}
+
+/* in columns a part's heading parts it from the one before, so a separator between parts draws nothing */
+.menu-panel[data-cols] > .menu-sep {
+  display: none;
+}
+
 /* a submenu on a phone: its back row heads the rows that replace the panel's (menu.ts drill) */
 .menu-back {
   display: flex;
@@ -219,10 +262,20 @@
   }
 }
 
-/* a phone (menu.ts isPhone): no shortcut hints beside the rows */
+/* a phone (menu.ts isPhone): no shortcut hints beside the rows, and one column */
 @media (max-width: 560px), (pointer: coarse) and (max-height: 500px) {
   .menu-keys {
     display: none;
+  }
+
+  .menu-panel[data-cols] {
+    width: auto;
+    columns: auto;
+    overflow-x: hidden;
+  }
+
+  .menu-panel[data-cols] > .menu-sep {
+    display: block;
   }
 }
 

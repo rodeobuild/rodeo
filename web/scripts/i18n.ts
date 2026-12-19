@@ -277,7 +277,8 @@ export function interfaceText(): Map<string, string> {
   for (const file of [...sourceFiles(SRC), ...sourceFiles(SERVER, SERVER, "server:")]) {
     const src = readFileSync(file, "utf8");
     const tools = file.endsWith(join("agents", "tools.ts"));
-    const look = file.includes(join("app", "looks") + "/");
+    // a look names Rodeo's commands by their menu paths, as does the arrangement of Rodeo's own menus (menuArrange.ts)
+    const look = file.includes(join("app", "looks") + "/") || file.endsWith(join("app", "menuArrange.ts"));
     // What's new shows a release's body a line at a time, its "- " lines as a list
     const releases = file.endsWith(join("news", "releases.ts"));
     // a look's `prompts` are keyed by Rodeo's own hints, which never show as they are written there

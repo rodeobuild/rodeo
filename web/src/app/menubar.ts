@@ -553,9 +553,14 @@ function withExtensionMenus(defs: readonly MenuDef[]): MenuDef[] {
   return out;
 }
 
-/** Every menu as it stands, with the rows features add, for searching commands. */
+/** Every menu as built, with the rows features add: what a command's path names it by. */
 export function allMenus(): readonly { title: string; rows: readonly Row[] }[] {
   return keyedMenus();
+}
+
+/** The menus as they are shown now (menuLayout.ts arrangeMenus), for telling where a command is found. */
+export function shownMenus(): readonly { title: string; rows: readonly Row[] }[] {
+  return arrangeMenus(keyedMenus());
 }
 
 /** The rows of every menu that have a key, as "Menu › Item" and the key, in menu order. */
@@ -1143,8 +1148,8 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
           items: [
             { label: "Create Spaces from Polys", why: whyIn("Select closed shapes first"), enabled: canCreateSpacesFromPolys, run: () => createSpacesFromPolys() },
             { label: "Create Spaces from Walls…", enabled: hasDoc, run: () => void createSpacesFromWallsDialog() },
-            { label: "Create Walls from Spaces…", why: whyIn("Make spaces first: AEC › Space Planning › Create Spaces from Polys"), enabled: hasSpaces, run: () => void createWallsFromSpacesDialog() },
-            { label: "Update Spaces…", why: whyIn("Make spaces first: AEC › Space Planning › Create Spaces from Polys"), enabled: hasSpaces, run: () => void updateSpacesDialog() },
+            { label: "Create Walls from Spaces…", why: whyIn("Make spaces first: Building › Space Planning › Create Spaces from Polys"), enabled: hasSpaces, run: () => void createWallsFromSpacesDialog() },
+            { label: "Update Spaces…", why: whyIn("Make spaces first: Building › Space Planning › Create Spaces from Polys"), enabled: hasSpaces, run: () => void updateSpacesDialog() },
             { label: "Convert to Space Objects", why: whyIn("This drawing has no spaces made as groups"), enabled: canConvertSpaces, run: () => convertToSpaceObjects() },
             { label: "Colour Spaces…", why: whyIn("This drawing has no Space objects"), enabled: hasSpaceObjects, run: () => void colourSpacesDialog() },
             { label: "Import Adjacency Matrix…", enabled: hasDoc, run: () => void importAdjacencyMatrixDialog() },
@@ -1834,7 +1839,7 @@ async function rotateDialog(scene: Scene): Promise<void> {
 /** The context menus whose commands come from the menu bar's rows, and the commands' shortcuts. */
 export interface MenuBar {
   /** The menus as they stand (with the rows features add, the keys and the order Menus… set), for the menu bar's row of titles. */
-  menus(): readonly { readonly title: string; readonly rows: readonly Row[] }[];
+  menus(): readonly { readonly title: string; readonly rows: readonly Row[]; readonly columns?: number }[];
   /** Opens the drawing's menu at (x, y) in the window: for the selection when the click was on an object, else for the drawing. */
   /**
    * The drawing's right-click menu, for the object under the pointer (null for none), or when none
@@ -2116,7 +2121,7 @@ export function mountMenuBar(button: HTMLButtonElement, deps: MenuDeps): MenuBar
   registerMenus(builtMenus);
   registerMenuLayout(builtMenus);
   button.innerHTML = UI_ICON.menu;
-  menuButton(button, () => arrangeMenus(keyedMenus()).map((def): Row => ({ label: def.title, items: def.rows, i18n: `Menu › ${def.title}` })));
+  menuButton(button, () => arrangeMenus(keyedMenus()).map((def): Row => ({ label: def.title, items: def.rows, columns: def.columns, i18n: `Menu › ${def.title}` })));
   return {
     menus: () => arrangeMenus(keyedMenus()),
     drawing(x, y, under, behind = null, coincident = [], pick): void {

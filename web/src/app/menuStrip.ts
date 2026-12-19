@@ -11,7 +11,7 @@ import { barEndElements } from "./ext.ts";
 import { closeContextMenu, openContextMenu, type Row } from "./menu.ts";
 import "./menuStrip.css";
 
-export function mountMenuStrip(strip: HTMLElement, menus: () => readonly { readonly title: string; readonly rows: readonly Row[] }[]): void {
+export function mountMenuStrip(strip: HTMLElement, menus: () => readonly { readonly title: string; readonly rows: readonly Row[]; readonly columns?: number }[]): void {
   let drawn = "";
   /** the title whose menu is down */
   let open: HTMLButtonElement | null = null;
@@ -30,16 +30,24 @@ export function mountMenuStrip(strip: HTMLElement, menus: () => readonly { reado
   };
 
   const drop = (btn: HTMLButtonElement): void => {
-    const rows = menus().find((d) => d.title === btn.dataset.title)?.rows;
-    if (!rows) return;
+    const def = menus().find((d) => d.title === btn.dataset.title);
+    if (!def) return;
     open?.classList.remove("open");
     open = btn;
     btn.classList.add("open");
     const r = btn.getBoundingClientRect();
-    openContextMenu(rows, r.left, r.bottom, btn, () => {
-      btn.classList.remove("open");
-      if (open === btn) open = null;
-    });
+    openContextMenu(
+      def.rows,
+      r.left,
+      r.bottom,
+      btn,
+      () => {
+        btn.classList.remove("open");
+        if (open === btn) open = null;
+      },
+      false,
+      { columns: def.columns },
+    );
   };
 
   const titleOf = (e: Event): HTMLButtonElement | null => (e.target instanceof Element ? e.target.closest<HTMLButtonElement>(".menu-strip-title") : null);

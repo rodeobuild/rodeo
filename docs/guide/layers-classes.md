@@ -75,7 +75,7 @@ A drawing opens on its first visible design layer that holds objects. A file can
 
 ### The Visibility tool
 
-The **Visibility** tool (Basic tool set): click an object to show, gray or hide its class (1) or its layer (2): Show 3, Gray 4, Hide 5.
+The **Visibility** tool (the **Select** group): click an object to show, gray or hide its class (1) or its layer (2): Show 3, Gray 4, Hide 5.
 
 Option-click sets every other class or design layer instead, which leaves the one clicked alone on screen when hiding. The active layer stays shown. Each click is one undo step.
 

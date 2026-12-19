@@ -38,7 +38,7 @@ The 3D view draws every sweep turned from its profile, about the 2D locus it hol
 
 ### Chain Extrude tool
 
-The Building Shell tool set has **Chain Extrude**. Select a profile, a back shape and any shapes in front of it, then click a path. The back shape runs along it with mitred corners, and the front ones repeat as ribs along the sides and at the corners.
+**Chain Extrude** is in the **Model** group. Select a profile, a back shape and any shapes in front of it, then click a path. The back shape runs along it with mitred corners, and the front ones repeat as ribs along the sides and at the corners.
 
 Object Info changes Flip, ribs, thickness, spacing, datum and elevation, and **Draw New Path** replaces the path.
 
@@ -159,7 +159,7 @@ The 3D Power Pack edits surfaces with:
 
 ## 3D Modeling tools
 
-These tools are in their own tool set, 3D Modeling: Extruded Rectangle, Extruded Polygon, Sphere, Hemisphere, Cone, Chamfer Edge, Fillet Edge, Shell Solid, Taper Face, Push/Pull, Offset Edge, Deform, Loft Surface, 3D Polygon, Align Plane and Analysis.
+These tools are in the **Model** group: Extruded Rectangle, Extruded Polygon, Sphere, Hemisphere, Cone, Chamfer Edge, Fillet Edge, Shell Solid, Taper Face, Push/Pull, Offset Edge, Deform, Loft Surface, 3D Polygon, Align Plane and Analysis.
 
 The meshes they make draw in plan as described under Meshes in Top/Plan.
 

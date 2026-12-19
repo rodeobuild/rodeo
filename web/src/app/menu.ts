@@ -31,6 +31,26 @@ export interface Item {
   readonly why?: () => string | null;
   /** a tooltip for the row while it is on (an off row's tooltip is its reason) */
   readonly tip?: string;
+  /**
+   * a heading over the rows that follow it, up to the next heading or separator: a name for that
+   * part of the menu, never a command (it has no `run`, takes no focus and no key)
+   */
+  readonly heading?: true;
+  /** how many columns its submenu's rows are laid out in, part by part; one when left out */
+  readonly columns?: number;
+}
+
+/** How a panel is laid out. */
+export interface PanelOptions {
+  /** how many columns the rows are laid out in, part by part (a heading starts a part); one when left out */
+  readonly columns?: number;
+  /** what a menu dropped from a button opens under, when that is more than the button (the slot its caret is part of) */
+  readonly anchor?: HTMLElement;
+}
+
+/** Whether a row is a heading: a name over the rows after it, not a command. */
+export function isHeading(row: Row): row is Item & { heading: true } {
+  return row !== "-" && row.heading === true;
 }
 
 const ARROW = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 3 7.5 6 4.5 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -105,7 +125,7 @@ interface Screen {
 }
 
 /** Wires the button of a row with a submenu: `items` are its rows, or a function that reads them when it opens. */
-type Submenu = (label: string, items: readonly Row[] | (() => readonly Row[]), btn: HTMLButtonElement) => void;
+type Submenu = (label: string, items: readonly Row[] | (() => readonly Row[]), btn: HTMLButtonElement, columns?: number) => void;
 
 /**
  * Puts a panel shown from `box` under it, or beside it for a submenu. Without room below, a menu
@@ -229,8 +249,11 @@ interface Parent {
  * focus to that row. Keys: Up and Down move between rows (disabled ones too, so their reason can be
  * read), Home and End jump, a letter moves to the next row starting with it, Right opens a submenu.
  */
-export function buildPanel(rows: readonly Row[], done: () => void, parent?: Parent): Panel {
+export function buildPanel(rows: readonly Row[], done: () => void, parent?: Parent, options: PanelOptions = {}): Panel {
   const el = h("div", { cls: "menu-panel", attrs: { role: "menu", ...(parent ? { "data-sub": "" } : {}) }, hidden: true });
+  /** the columns asked for; more are taken as it opens where the window is too short for them (fitColumns) */
+  const columns = Math.max(1, Math.round(options.columns ?? 1));
+  if (columns > 1) el.dataset.cols = String(columns);
   /** the submenus built with the panel, as they now stand (the desktop cascade) */
   const children: Panel[] = [];
   /** the submenus built when they open, as they now stand */
@@ -275,16 +298,34 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
       back.addEventListener("click", () => pop());
       nodes.push(back, h("div", { cls: "menu-sep", attrs: { role: "separator" } }));
     }
+    /** the part a heading opened, which the rows after it go into: kept whole in one column (menubar.css) */
+    let part: HTMLElement | null = null;
+    const put = (...els: Node[]): void => {
+      if (part) part.append(...els);
+      else nodes.push(...els);
+    };
     for (const row of list) {
       if (row === "-") {
+        // a separator ends the part; in columns the next heading's own space parts them
+        part = null;
         nodes.push(h("div", { cls: "menu-sep", attrs: { role: "separator" } }));
+        continue;
+      }
+      if (isHeading(row)) {
+        const id = uid("menu-heading");
+        part = h(
+          "div",
+          { cls: "menu-part", attrs: { role: "group", "aria-labelledby": id } },
+          h("div", { cls: "menu-heading", text: row.label, attrs: { id, ...(row.i18n ? { "data-i18n": row.i18n } : {}) } }),
+        );
+        nodes.push(part);
         continue;
       }
       const { btn, reason, update } = rowButton(row);
       updates.push(update);
       if (row.items) {
         btn.setAttribute("aria-haspopup", "menu");
-        submenu(row.label, row.items, btn);
+        submenu(row.label, row.items, btn, row.columns);
       } else {
         btn.addEventListener("pointerenter", closeSub);
         btn.addEventListener("click", (e) => {
@@ -298,16 +339,16 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
           row.run?.();
         });
       }
-      nodes.push(btn, reason);
+      put(btn, reason);
     }
     return { nodes, updates };
   };
 
   /** A submenu on the desktop opens beside its row on hover; a phone's tap drills down into it instead. Right, Enter or Space opens it too. */
-  const cascade: Submenu = (label, items, btn) => {
+  const cascade: Submenu = (label, items, btn, cols) => {
     btn.setAttribute("aria-expanded", "false");
     // a fixed submenu is built once; one read when it opens is built afresh each time
-    let child: Panel | null = typeof items === "function" ? null : buildPanel(items, done, linkFrom(btn));
+    let child: Panel | null = typeof items === "function" ? null : buildPanel(tidy(items), done, linkFrom(btn), { columns: cols });
     if (child) children.push(child);
     else made.push(() => child);
     /** opens the submenu beside its row; with the keyboard its first row takes focus */
@@ -320,7 +361,7 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
       if (isOff(btn)) return;
       if (typeof items === "function") {
         child?.remove();
-        child = buildPanel(items(), done, linkFrom(btn));
+        child = buildPanel(tidy(items()), done, linkFrom(btn), { columns: cols });
         child.refresh();
       }
       sub = child;
@@ -368,7 +409,7 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
   /** A phone: a submenu's rows replace the rows on show, under a back row that names it. */
   const drill = (label: string, items: readonly Row[] | (() => readonly Row[])): void => {
     above.push(shown);
-    show(screenOf(typeof items === "function" ? items() : items, label, drillInto));
+    show(screenOf(tidy(typeof items === "function" ? items() : items), label, drillInto));
   };
 
   /** A phone: back up one level. */
@@ -388,7 +429,7 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
   };
 
   /** The rows on show, as buttons: a separator is not one. */
-  const rowsShown = (): HTMLElement[] => [...el.querySelectorAll<HTMLElement>(":scope > [role=menuitem], :scope > [role=menuitemcheckbox]")];
+  const rowsShown = (): HTMLElement[] => [...el.querySelectorAll<HTMLElement>("[role=menuitem], [role=menuitemcheckbox]")];
 
   // the keys of the rows; the window's own handler (openContextMenu) leaves these to the panel, and a key
   // handled here stops where it is, so no window shortcut runs under the menu
@@ -462,6 +503,7 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
       el.hidden = false;
       const placed: Placed = { box: anchor instanceof DOMRect ? anchor : anchor.getBoundingClientRect(), beside, wide };
       at = placed;
+      if (columns > 1) fitColumns(el, columns);
       place(el, placed.box, beside, wide);
     },
     focusFirst(): void {
@@ -485,11 +527,45 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
 function tidy(rows: readonly Row[]): Row[] {
   const out: Row[] = [];
   for (const row of rows) {
+    // a heading with no rows under it (the next row is a heading or a separator) names nothing
+    const last = out[out.length - 1];
+    if (last !== undefined && isHeading(last) && (row === "-" || isHeading(row))) out.pop();
     if (row === "-" && (out.length === 0 || out[out.length - 1] === "-")) continue;
     out.push(row);
   }
+  const end = out[out.length - 1];
+  if (end !== undefined && isHeading(end)) out.pop();
   if (out[out.length - 1] === "-") out.pop();
   return out;
+}
+
+/** The least and the most a column of a panel in columns is wide; between them it is as wide as its longest row. */
+const COLUMN_MIN = 184;
+const COLUMN_MAX = 300;
+
+/**
+ * Sizes a panel in columns: each column as wide as the panel's longest row, and as many columns as
+ * it was asked for, or more where the window is too short for them, as long as the window is wide
+ * enough; a phone has one (menubar.css).
+ */
+function fitColumns(el: HTMLElement, asked: number): void {
+  // the longest row, measured with the rows in one column as wide as they like
+  el.style.maxHeight = "";
+  el.style.columns = "auto";
+  el.style.width = "max-content";
+  const pad = el.offsetWidth - el.clientWidth + 2 * parseFloat(getComputedStyle(el).paddingLeft || "0");
+  const column = Math.min(COLUMN_MAX, Math.max(COLUMN_MIN, Math.ceil(el.offsetWidth - pad)));
+  el.style.columns = "";
+  el.style.width = "";
+  el.style.setProperty("--menu-col", `${column}px`);
+  const room = window.innerHeight - 16;
+  const most = Math.max(1, Math.floor((window.innerWidth - 16) / (column + 8)));
+  let n = Math.min(asked, most);
+  for (;;) {
+    el.style.setProperty("--menu-cols", String(n));
+    if (n >= most || el.scrollHeight <= room) break;
+    n++;
+  }
 }
 
 let openContext: (() => void) | null = null;
@@ -523,11 +599,12 @@ export function openContextMenu(
   owner?: HTMLElement,
   onClose?: () => void,
   keyboard = false,
+  options: PanelOptions = {},
 ): void {
   closeContextMenu();
   const shown = tidy(rows);
   if (shown.length === 0) return;
-  const panel = buildPanel(shown, () => close());
+  const panel = buildPanel(shown, () => close(), undefined, options);
   panel.el.classList.add("context-menu");
   /** the element that had focus before the menu opened, given focus back when a menu that had it closes */
   const opener = owner ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
@@ -581,7 +658,7 @@ export function openContextMenu(
   window.addEventListener("blur", close);
   panel.refresh();
   // a menu dropped from a button opens below it, or above it near the bottom of the window, and on a phone spans the window
-  panel.open(owner ?? new DOMRect(x, y - 2, 0, 0), false, owner !== undefined);
+  panel.open(options.anchor ?? owner ?? new DOMRect(x, y - 2, 0, 0), false, owner !== undefined);
   if (keyboard) panel.focusFirst();
 }
 
@@ -589,7 +666,7 @@ export function openContextMenu(
  * A button that drops a menu of `rows()` (read each time it opens) from its lower edge; a second
  * press closes it. Opened from the keyboard, the menu takes focus at its first row.
  */
-export function menuButton(btn: HTMLButtonElement, rows: () => readonly Row[]): HTMLButtonElement {
+export function menuButton(btn: HTMLButtonElement, rows: () => readonly Row[], options: () => PanelOptions = () => ({})): HTMLButtonElement {
   btn.setAttribute("aria-haspopup", "menu");
   btn.setAttribute("aria-expanded", "false");
   btn.addEventListener("click", (e) => {
@@ -601,7 +678,7 @@ export function menuButton(btn: HTMLButtonElement, rows: () => readonly Row[]): 
       return;
     }
     const r = btn.getBoundingClientRect();
-    openContextMenu(rows(), r.left, r.bottom + 2, btn, undefined, keyboard);
+    openContextMenu(rows(), r.left, r.bottom + 2, btn, undefined, keyboard, options());
   });
   return btn;
 }

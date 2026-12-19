@@ -421,7 +421,7 @@ Start and end vertices, a polyline's curves and the corners beside them stay, ea
 
 ### Simplify 3D Polygons…
 
-**AEC › Terrain › Simplify 3D Polygons…** does the same by deviation to copies of the selected 3D polygons, put on the layer chosen, leaving the originals as they are.
+**Site › Terrain › Simplify 3D Polygons…** does the same by deviation to copies of the selected 3D polygons, put on the layer chosen, leaving the originals as they are.
 
 ### Validate 3D Data
 
@@ -434,7 +434,7 @@ Start and end vertices, a polyline's curves and the corners beside them stay, ea
 
 ### 2D Polys to 3D Source Data…
 
-**AEC › Survey Input › 2D Polys to 3D Source Data…** makes contours drawn as polygons, polylines, lines, rectangles, arcs, circles or ellipses into 3D polygons at their elevations.
+**Site › Survey Input › 2D Polys to 3D Source Data…** makes contours drawn as polygons, polylines, lines, rectangles, arcs, circles or ellipses into 3D polygons at their elevations.
 
 It takes a start elevation and interval, then Set Elevation steps through them from the backmost (Up and Dn by the interval, or the same height as the last), and the originals are deleted or kept. One undo step.
 

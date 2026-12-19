@@ -106,7 +106,7 @@ What an extension draws goes in the drawing as Rodeo objects: a face is a 3D pol
 
 ### Python scripts
 
-A Rhino Python script (one that imports `rhinoscriptsyntax`, `scriptcontext` or `Rhino`) runs in the same Python that runs Vectorworks scripts. Installed scripts are listed under **Plug-ins › Rhino**, and **Tools › Plug-ins › Run Script…** runs one from a file or typed in.
+A Rhino Python script (one that imports `rhinoscriptsyntax`, `scriptcontext` or `Rhino`) runs in the same Python that runs Vectorworks scripts. Installed scripts are listed under **Plug-ins › Rhino**, and **Plug-ins › Run Script…** runs one from a file or typed in.
 
 The script asks as Rhino asks: for a point or an object in the bar over the top of the drawing, and for a number, text or a choice in a dialog. Its message boxes, list boxes and Eto forms are Rodeo dialogs.
 

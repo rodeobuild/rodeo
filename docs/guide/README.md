@@ -21,7 +21,7 @@ How to use Rodeo, the drawing and 3D modelling app at [rodeo.build](https://rode
 ## 3D
 
 - [3D view, lights and rendering](3d-view-rendering.md): opening the 3D view and moving around, views and display, lights, cameras and the sun, rendering and the material library, Render Studio, Render and its queue, and working planes.
-- [3D modelling](3d-modeling.md): extrudes and sweeps, solids and booleans, sections, surfaces and meshes, the 3D Power Pack and the 3D Modeling tool set.
+- [3D modelling](3d-modeling.md): extrudes and sweeps, solids and booleans, sections, surfaces and meshes, the 3D Power Pack and the **Model** group.
 
 ## Documents
 
@@ -47,7 +47,7 @@ How to use Rodeo, the drawing and 3D modelling app at [rodeo.build](https://rode
 
 - Menu commands are written as **File › Import › Import DXF…**: the menu, any submenu, then the command.
 - Keyboard shortcuts are shown as on a Mac, such as <kbd>⇧⌘J</kbd>. On Windows and Linux, <kbd>⌘</kbd> is <kbd>Ctrl</kbd>, <kbd>⌥</kbd> is <kbd>Alt</kbd> and <kbd>⇧</kbd> is <kbd>Shift</kbd>.
-- Tools are named with their tool set, such as the **Wall** tool (Building Shell tool set).
+- Tools are named with their group, such as the **Wall** tool (the **Building** group).
 - **Limits:** at the end of a section says what Rodeo doesn't do yet, or does differently from Vectorworks.
 
 This guide is also on the web at [rodeo.build/guide](https://rodeo.build/guide), and in the app: **Help › User Guide** opens it in a new tab.

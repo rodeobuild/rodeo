@@ -15,7 +15,7 @@ With the **ConnectCAD Schematics** tools (**Device**, **Socket**, **Terminator**
 
 ### Device Builder
 
-With the **Device Builder** (ConnectCAD Schematics tool set), click where a device goes and describe it, with a preview: make and model, sizes, rack units, power and weight and rows of sockets. It's placed as a device and kept in your devices in this browser, to pick again by make and model.
+With the **Device Builder** (**All Tools › ConnectCAD (Schematics)**), click where a device goes and describe it, with a preview: make and model, sizes, rack units, power and weight and rows of sockets. It's placed as a device and kept in your devices in this browser, to pick again by make and model.
 
 ### Device eyedropper
 
@@ -28,39 +28,39 @@ The **Device eyedropper** (ConnectCAD Schematics' Device tool) lets you **Pick U
 
 ### Socket Loop
 
-**Socket Loop** (ConnectCAD Schematics tool set) loops two inputs side by side so the signal passes through to the next device. The **Socket** and **Socket Loop** tools also place a whole row down a device's side in Linear Array.
+**Socket Loop** (**All Tools › ConnectCAD (Schematics)**) loops two inputs side by side so the signal passes through to the next device. The **Socket** and **Socket Loop** tools also place a whole row down a device's side in Linear Array.
 
 ### Adapter
 
-With **Adapter** (ConnectCAD Schematics tool set), click a device's socket to put an adapter on it: a breakout's L and R or one socket of another connector. The socket's circuits move to it, and it follows its device. Dragged off, it shows a warning until dropped on another socket.
+With **Adapter** (**All Tools › ConnectCAD (Schematics)**), click a device's socket to put an adapter on it: a breakout's L and R or one socket of another connector. The socket's circuits move to it, and it follows its device. Dragged off, it shows a warning until dropped on another socket.
 
 ### External
 
-**External** (ConnectCAD Schematics tool set) places the system's links to equipment outside it, one at a click or a numbered row in Linear Array, left or right facing, with as many circuits as asked in the Object Info palette. They connect, check and report like devices.
+**External** (**All Tools › ConnectCAD (Schematics)**) places the system's links to equipment outside it, one at a click or a numbered row in Linear Array, left or right facing, with as many circuits as asked in the Object Info palette. They connect, check and report like devices.
 
 ### Distribution Amplifier
 
-**Distribution Amplifier** (ConnectCAD Schematics tool set) places video or audio DAs, one input (looped through if asked) to several outputs, one at a click or a numbered row. A click on a circuit puts the DA in it, splitting the circuit at its input and first output.
+**Distribution Amplifier** (**All Tools › ConnectCAD (Schematics)**) places video or audio DAs, one input (looped through if asked) to several outputs, one at a click or a numbered row. A click on a circuit puts the DA in it, splitting the circuit at its input and first output.
 
 ### Term Panel, Jackfield and Linked Jackfield
 
-**Term Panel**, **Jackfield** and **Linked Jackfield** (ConnectCAD Schematics tool set) place one port of a panel at a click, or a row of them, named by panel (JA1) and numbered on. A term panel's port takes a circuit either way, and a click on a circuit puts the port in it.
+**Term Panel**, **Jackfield** and **Linked Jackfield** (**All Tools › ConnectCAD (Schematics)**) place one port of a panel at a click, or a row of them, named by panel (JA1) and numbered on. A term panel's port takes a circuit either way, and a click on a circuit puts the port in it.
 
 ### Connector Panel
 
-**ConnectCAD Connector Panel** (ConnectCAD Schematics tool set) places input and output connectors of the custom panels at facilities boxes, named by their panel and port (CTP_BOX1, MIC01) and numbered on: singly or in a row, or in a circuit. **Edit Device Array** moves, renumbers and re-connectors several at once and gives them more circuits.
+**ConnectCAD Connector Panel** (**All Tools › ConnectCAD (Schematics)**) places input and output connectors of the custom panels at facilities boxes, named by their panel and port (CTP_BOX1, MIC01) and numbered on: singly or in a row, or in a circuit. **Edit Device Array** moves, renumbers and re-connectors several at once and gives them more circuits.
 
 ### HopOver
 
-With **HopOver** (ConnectCAD Schematics tool set), click a line where another crosses it and it hops over the other in a half circle, up or down: a true arc in the polyline it becomes. A ConnectCAD circuit keeps its hop over the circuit crossing it, which follows as either moves, and a circuit selected first takes priority.
+With **HopOver** (**All Tools › ConnectCAD (Schematics)**), click a line where another crosses it and it hops over the other in a half circle, up or down: a true arc in the polyline it becomes. A ConnectCAD circuit keeps its hop over the circuit crossing it, which follows as either moves, and a circuit selected first takes priority.
 
 ### ReRoute Circuits
 
-With **ReRoute Circuits** (ConnectCAD Schematics tool set), the selected circuits follow the circuit clicked, bussed on its run with breakout nodes if asked, or a dragged distance apart so they run parallel.
+With **ReRoute Circuits** (**All Tools › ConnectCAD (Schematics)**), the selected circuits follow the circuit clicked, bussed on its run with breakout nodes if asked, or a dragged distance apart so they run parallel.
 
 ### Legend
 
-**Legend** (ConnectCAD Schematics tool set) draws a key to the signals on a schematic layer: each a sample of its circuit line in its colour, its name and how many circuits carry it. **Refresh Legend** reads the layer again.
+**Legend** (**All Tools › ConnectCAD (Schematics)**) draws a key to the signals on a schematic layer: each a sample of its circuit line in its colour, its name and how many circuits carry it. **Refresh Legend** reads the layer again.
 
 ## Drawing commands
 
@@ -114,13 +114,13 @@ To make ConnectCAD devices from a list, **Create Devices from Worksheet** (**Sta
 
 ### Layout Room
 
-**ConnectCAD Layout Room** (ConnectCAD Layout tool set) draws a rectangle or polygon room with its Room ID, and a 3D wireframe unless 2D only. Nested rooms name their contents MAIN.AV1. **Create Objects from Shapes** makes them too.
+**ConnectCAD Layout Room** (**All Tools › ConnectCAD (Layout)**) draws a rectangle or polygon room with its Room ID, and a 3D wireframe unless 2D only. Nested rooms name their contents MAIN.AV1. **Create Objects from Shapes** makes them too.
 
-The **Rack Ruler** now sits in this tool set.
+The **Rack Ruler** now sits in **All Tools › ConnectCAD (Layout)**.
 
 ### Equipment Rack 3D
 
-**ConnectCAD Equipment Rack 3D** (ConnectCAD Layout tool set) draws 4-post and 2-post racks, consoles and enclosures in plan and 3D, with rails, side panels and doors.
+**ConnectCAD Equipment Rack 3D** (**All Tools › ConnectCAD (Layout)**) draws 4-post and 2-post racks, consoles and enclosures in plan and 3D, with rails, side panels and doors.
 
 - Overall sizes keep whole rack units.
 - A rack takes its Room ID from the layout room it's in.
@@ -128,7 +128,7 @@ The **Rack Ruler** now sits in this tool set.
 
 ### Equipment Item
 
-With **ConnectCAD Equipment Item** (ConnectCAD Layout tool set), click over a rack and equipment goes in at the first free unit, front or rear, full or half width. It moves with its rack, leaves it when dragged off, and keeps the schematic devices of its name up to date (make, model, size, location).
+With **ConnectCAD Equipment Item** (**All Tools › ConnectCAD (Layout)**), click over a rack and equipment goes in at the first free unit, front or rear, full or half width. It moves with its rack, leaves it when dragged off, and keeps the schematic devices of its name up to date (make, model, size, location).
 
 ### Create Equipment
 
@@ -136,15 +136,15 @@ With **ConnectCAD Equipment Item** (ConnectCAD Layout tool set), click over a ra
 
 ### Rack Frame
 
-**ConnectCAD Rack Frame** (ConnectCAD Layout tool set) puts a frame or tray in a rack with a grid of slots, power supplies at one side and a front door. Modular equipment goes into its first free slots and moves with the frame.
+**ConnectCAD Rack Frame** (**All Tools › ConnectCAD (Layout)**) puts a frame or tray in a rack with a grid of slots, power supplies at one side and a front door. Modular equipment goes into its first free slots and moves with the frame.
 
 ### Adapter Slot
 
-With **ConnectCAD Adapter Slot** (ConnectCAD Layout tool set), click equipment to open its front or rear and place slots for plug-in modules, one at a time or in rows and blocks. Each one named for a socket of its device shows the adapter on that socket, in 3D, detail views and rack elevations.
+With **ConnectCAD Adapter Slot** (**All Tools › ConnectCAD (Layout)**), click equipment to open its front or rear and place slots for plug-in modules, one at a time or in rows and blocks. Each one named for a socket of its device shows the adapter on that socket, in 3D, detail views and rack elevations.
 
 ### Rack equipment worksheet
 
-With **ConnectCAD Make Rack Equipment Worksheet** (ConnectCAD Layout tool set), a click, a rack and the columns in your order, and a worksheet lists what's in the rack at each position from the top, its free units and totals.
+With **ConnectCAD Make Rack Equipment Worksheet** (**All Tools › ConnectCAD (Layout)**), a click, a rack and the columns in your order, and a worksheet lists what's in the rack at each position from the top, its free units and totals.
 
 ### Rack elevations and equipment detail views
 
@@ -163,7 +163,7 @@ ConnectCAD panel layouts are drawn with these:
 
 ### Cable paths and drop points
 
-**ConnectCAD Cable Route** (a new tool set) draws cable paths at the cable heights you choose, rising and dropping where they change and joined into a network, and drop points where cables come out to equipment.
+**ConnectCAD Cable Route** (**All Tools › ConnectCAD (Cable Route)**) draws cable paths at the cable heights you choose, rising and dropping where they change and joined into a network, and drop points where cables come out to equipment.
 
 ### Calculate Cable Lengths
 

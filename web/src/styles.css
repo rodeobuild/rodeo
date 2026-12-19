@@ -705,6 +705,100 @@ code {
   color: var(--accent);
 }
 
+/* a slot's group name (toolbar.ts toolSlot): under its tool where the bar has room for names
+   (data-names, set as the slots are fitted), else left out */
+.tb-tool-name {
+  display: none;
+}
+
+.tb-tools-wrap[data-names="on"] .tb-tools {
+  gap: 0;
+}
+
+.tb-tools-wrap[data-names="on"] .tb-tool {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: 22px 14px;
+  justify-content: center;
+  height: 40px;
+  min-width: 44px;
+  padding: 2px 2px 0;
+  transition: background var(--dur-1) ease;
+}
+
+.tb-tools-wrap[data-names="on"] .tb-tool .tool {
+  height: 22px;
+}
+
+.tb-tools-wrap[data-names="on"] .tb-tool-name {
+  display: block;
+  grid-column: 1 / -1;
+  padding: 0 3px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 14px;
+  text-align: center;
+  white-space: nowrap;
+  transition: color var(--dur-1) ease;
+}
+
+/* with its name a slot lights as one thing; the tool and the caret each light further under the pointer */
+.tb-tools-wrap[data-names="on"] .tb-tool:hover {
+  background: var(--fill-hover);
+}
+
+.tb-tools-wrap[data-names="on"] .tb-tool:hover .tool,
+.tb-tools-wrap[data-names="on"] .tb-tool:hover .tb-tool-more {
+  background: none;
+}
+
+.tb-tools-wrap[data-names="on"] .tb-tool .tool:hover,
+.tb-tools-wrap[data-names="on"] .tb-tool .tb-tool-more:hover {
+  background: var(--fill-hover);
+}
+
+.tb-tools-wrap[data-names="on"] .tb-tool:hover .tb-tool-name {
+  color: var(--text);
+}
+
+.tb-tools-wrap[data-names="on"] .tb-tool.active {
+  background: var(--accent-soft);
+}
+
+.tb-tools-wrap[data-names="on"] .tb-tool.active .tool,
+.tb-tools-wrap[data-names="on"] .tb-tool.active .tb-tool-more {
+  background: none;
+}
+
+.tb-tools-wrap[data-names="on"] .tb-tool.active .tb-tool-name {
+  color: var(--accent);
+}
+
+/* the All Tools slot (toolbar.ts mountAllTools): the same shape as the slots beside it */
+#btn-toolsets .tb-all-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tb-tools-wrap[data-names="on"] #btn-toolsets {
+  display: grid;
+  grid-template-rows: 22px 14px;
+  justify-items: center;
+  gap: 0;
+  height: 40px;
+  min-width: 44px;
+  padding: 2px 2px 0;
+}
+
+.tb-tools-wrap[data-names="on"] #btn-toolsets:hover .tb-tool-name {
+  color: var(--text);
+}
+
+.tb-tools-wrap[data-names="on"] #btn-toolsets.active .tb-tool-name {
+  color: var(--accent);
+}
+
 /* ---- stage: the drawing card between the side panels ------------------ */
 
 .stage {
@@ -1962,8 +2056,8 @@ code {
   }
 }
 
-/* the 3D view's direction and render mode stay in the View menu */
-@media (max-width: 1180px) {
+/* the view options stay in the View menu */
+@media (max-width: 1000px) {
   #tb-view .bar-menu {
     display: none;
   }

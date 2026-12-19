@@ -10,7 +10,7 @@ import { setActiveClass, setActiveLayer } from "../../app/commands.ts";
 import { TOOL_ICON, UI_ICON } from "../../app/icons.ts";
 import { QUICK_PREFS } from "../../app/quickPrefs.ts";
 import { shortcutText, type Row } from "../../app/menu.ts";
-import { allMenus } from "../../app/menubar.ts";
+import { shownMenus } from "../../app/menubar.ts";
 import { savedViews } from "../../app/panels/views.ts";
 import { store } from "../../app/state.ts";
 import { allTools } from "../../app/toolbar.ts";
@@ -91,7 +91,8 @@ export function commandItems(): Item[] {
       });
     }
   };
-  for (const menu of allMenus()) walk(menu.title, menu.rows, null);
+  // the menus as shown, so a command's path says where its row is found now
+  for (const menu of shownMenus()) walk(menu.title, menu.rows, null);
   return out;
 }
 

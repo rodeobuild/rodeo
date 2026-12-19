@@ -1,10 +1,10 @@
 # Detailing, machine parts and fasteners
 
-This page covers the Detailing tool set's drafting tools and the Machine Components and Fasteners tool sets: gears, chains and pulleys, bearings and shafts, springs, fasteners and holes, and the Tools menu's Machine Design calculators. Machine components in 3D, like fasteners and holes, have "- 3D" tools beside the 2D ones, described at the end of each group.
+This page covers the drafting tools of **All Tools › Detailing** and the **All Tools › Machine Parts** and **All Tools › Fasteners** groups: gears, chains and pulleys, bearings and shafts, springs, fasteners and holes, and the Tools menu's Machine Design calculators. Machine components in 3D, like fasteners and holes, have "- 3D" tools beside the 2D ones, described at the end of each group.
 
 ## Detailing
 
-The tools in this group are in the Detailing tool set. Vectorworks makes plug-in objects of Break Line, Insulation, Repetitive Unit, Steel Section, Lumber, Bulb Flat, Stipple and Weld; in Rodeo these are plain objects, grouped.
+The tools in this group are in **All Tools › Detailing**. Vectorworks makes plug-in objects of Break Line, Insulation, Repetitive Unit, Steel Section, Lumber, Bulb Flat, Stipple and Weld; in Rodeo these are plain objects, grouped.
 
 ### Break Line, Insulation and Repetitive Unit
 
@@ -42,7 +42,7 @@ With **Framing Member**, drag a member's span. It's drawn solid, as its centre l
 
 ## Gears, chains and pulleys
 
-These tools are in the Machine Components tool set.
+These tools are in **All Tools › Machine Parts**.
 
 ### Spur Gear and Spur Gear Rack
 
@@ -108,7 +108,7 @@ Gears, racks, sprockets, chains, pulleys, bevel gears and worms each have a "- 3
 
 ## Bearings and shafts
 
-These tools are in the Machine Components tool set, except Keyway and the shaft breaks, which are in the Detailing tool set.
+These tools are in **All Tools › Machine Parts**, except Keyway and the shaft breaks, which are in **All Tools › Detailing**.
 
 ### Ball, roller and needle bearings
 
@@ -159,7 +159,7 @@ With **Key** and **Woodruff Key**, a click places a key centred on it, from the 
 
 ### Keyway and Shaft Break
 
-These are in the Detailing tool set. Vectorworks makes plug-in objects of them; in Rodeo they're plain objects, grouped.
+These are in **All Tools › Detailing**. Vectorworks makes plug-in objects of them; in Rodeo they're plain objects, grouped.
 
 - **Keyway** draws a shaft (key <kbd>1</kbd>) or bore (key <kbd>2</kbd>) cut across with its keyway, the key a standard size for the diameter.
 - **Shaft Break** draws a round shaft's break, solid or hollow, of the diameter and width in Preferences, on a click (a press dragged turns it).
@@ -173,7 +173,7 @@ Keys, shafts, bearings and mounted units each have a "- 3D" tool beside the 2D o
 
 ## Springs
 
-These tools are in the Machine Components tool set.
+These tools are in **All Tools › Machine Parts**.
 
 ### Compression springs
 
@@ -210,7 +210,7 @@ Springs each have a "- 3D" tool beside the 2D one, with the same sizes, placing 
 
 ## Fasteners
 
-Most of these tools are in the Fasteners tool set; Bolt and Nut and the bolts and screws at the end are in the Detailing tool set.
+Most of these tools are in **All Tools › Fasteners**; Bolt and Nut and the bolts and screws at the end are in **All Tools › Detailing**.
 
 ### Fastener
 
@@ -275,11 +275,11 @@ Eye bolts follow ASME B18.15 and swing eye bolts DIN 444. A J-bolt can carry a h
 
 ### Bolt and Nut
 
-The **Bolt and Nut** tools (Detailing tool set), inch and mm, place a bolt through a joint with its washers, lock washers and nut in standard sizes, in any of four views, with a solid for 3D. The length follows the joint or is typed.
+The **Bolt and Nut** tools (**All Tools › Detailing**), inch and mm, place a bolt through a joint with its washers, lock washers and nut in standard sizes, in any of four views, with a solid for 3D. The length follows the joint or is typed.
 
 ### Detailing bolts, screws, nails and anchors
 
-These are in the Detailing tool set. Vectorworks makes plug-in objects of them; in Rodeo they're plain objects, grouped.
+These are in **All Tools › Detailing**. Vectorworks makes plug-in objects of them; in Rodeo they're plain objects, grouped.
 
 - **Bolt** draws a hex-head bolt from the side, the line running from under the head to the tip, its diameter in Preferences.
 - **Screw**, **Nail** and **Anchor** draw those fasteners from the side, dragged from the head to the tip, their diameter in Preferences.
@@ -319,7 +319,7 @@ These have them too:
 
 ## Holes and threads
 
-Hole - Drilled, Hole - Tapped, Slot, Hole Pattern and Screw Threads are in the Detailing tool set. Vectorworks makes plug-in objects of them; in Rodeo they're plain objects, grouped.
+Hole - Drilled, Hole - Tapped, Slot, Hole Pattern and Screw Threads are in **All Tools › Detailing**. Vectorworks makes plug-in objects of them; in Rodeo they're plain objects, grouped.
 
 ### Hole - Drilled
 

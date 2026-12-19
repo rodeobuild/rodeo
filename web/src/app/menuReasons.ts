@@ -28,7 +28,7 @@ export const STEP = {
   cloud: "Save to the cloud first: File › Save to Cloud…",
   recordFormat: "Make a record format first: Tools › Records › New Record Format…",
   worksheet: "Make a worksheet first: Tools › Reports › Create Schedule… or Create Report…",
-  siteModel: "Make a site model first: AEC › Terrain › Site Model from Source Data…",
+  siteModel: "Make a site model first: Site › Terrain › Site Model from Source Data…",
 } as const;
 
 /** `text` as an off row's reason, or NO_DRAWING while no drawing is open. */

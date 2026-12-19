@@ -249,7 +249,7 @@ The lines, cut to the outline and to their dashes, come as a group just above th
 
 ## Markers
 
-The markers are in the Dims/Notes tool set. Each is a group of plain objects, with sizes on paper and numbers in Preferences.
+The markers are in the **Dimension** group. Each is a group of plain objects, with sizes on paper and numbers in Preferences.
 
 **Limits:** Vectorworks's markers, tags and legends follow the viewports, objects and classes they name; these are drawn as they are when placed.
 

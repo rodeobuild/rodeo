@@ -256,21 +256,14 @@ function barButton(icon: string, title: string, run: () => void): HTMLButtonElem
 }
 
 /** A View bar button with an icon, a short label and a caret, which drops a menu. */
-function barMenu(icon: string, label: string, title: string, rows: () => readonly Row[]): HTMLButtonElement {
+function barMenu(icon: string, label: string, title: string, rows: () => readonly Row[], columns = 1): HTMLButtonElement {
   const btn = h("button", {
     cls: "bar-btn bar-menu",
     html: `${icon}${label ? `<span>${label}</span>` : ""}${UI_ICON.caret}`,
     title,
     attrs: { type: "button", "aria-label": title },
   });
-  return menuButton(btn, rows);
-}
-
-/** Sets `el`'s tooltip when it changes, so a tooltip the interface translated is not written over at every sync. */
-function retitle(el: HTMLElement, title: string): void {
-  if (el.dataset.tip === title) return;
-  el.dataset.tip = title;
-  el.title = title;
+  return menuButton(btn, rows, () => ({ columns }));
 }
 
 
@@ -383,20 +376,31 @@ export function mountViewBar(deps: ViewBarDeps): void {
     splitBtn.blur();
     if (!multiPane()) toggleMultiplePanes();
   });
-  const standardBtn = barMenu(UI_ICON.standardViews, "", "Standard views", () => standardViewRows(deps));
-  const renderBtn = barMenu(UI_ICON.render, "", "Render mode", () => renderModeRows(deps));
-  // View > Multiple View Panes: the plan and the 3D view in one pane or several
-  const panesBtn = barMenu(UI_ICON.viewPanes, "", "View panes", () => paneRows(() => store.session !== null));
-  // the rest in one menu: the projection, the active plane, the plan's rotation and the Quick Preferences
-  const moreBtn = barMenu(UI_ICON.more, "", "More view options", () => [
-    { label: "Projection", enabled: () => store.session !== null, items: () => projectionRows(deps) },
-    { label: "Active Plane", enabled: () => store.session !== null, items: () => workingPlaneRows(() => appContext()?.palettes.show("workingPlanes")) },
-    "-",
-    { label: "Rotate Plan", enabled: canRotatePlan, run: startRotatePlan },
-    { label: "Set Plan Rotation…", enabled: canRotatePlan, run: () => void planRotationDialog() },
-    "-",
-    { label: "Quick Preferences", items: quickPrefRows },
-  ]);
+  // one menu for how the drawing is seen, in two columns: the standard views beside the render modes, and
+  // under those the panes, the projection, the active plane, the plan's rotation and the Quick Preferences
+  const viewBtn = barMenu(
+    UI_ICON.standardViews,
+    "",
+    "View options",
+    () => [
+      { label: "Standard Views", heading: true },
+      ...standardViewRows(deps),
+      { label: "Rendering", heading: true },
+      // a render mode is the 3D view's: off, and saying so, while none is on screen
+      ...renderModeRows(deps).map((row): Row => {
+        if (row === "-" || row.items || !row.checked) return row;
+        return { ...row, enabled: () => threeDOnScreen() && (row.enabled?.() ?? true), why: () => (threeDOnScreen() ? (row.why?.() ?? null) : need.threeD()) };
+      }),
+      { label: "View", heading: true, i18n: "Menu › View" },
+      { label: "Multiple View Panes", enabled: () => store.session !== null, items: () => paneRows(() => store.session !== null) },
+      { label: "Projection", enabled: () => store.session !== null, items: () => projectionRows(deps) },
+      { label: "Active Plane", enabled: () => store.session !== null, items: () => workingPlaneRows(() => appContext()?.palettes.show("workingPlanes")) },
+      { label: "Rotate Plan", enabled: canRotatePlan, run: startRotatePlan },
+      { label: "Set Plan Rotation…", enabled: canRotatePlan, run: () => void planRotationDialog() },
+      { label: "Quick Preferences", items: quickPrefRows },
+    ],
+    2,
+  );
   // the plan's rotation, typed: in the bar only while the plan is rotated
   const planAngle = h("input", {
     cls: "zoom-field plan-angle",
@@ -422,7 +426,7 @@ export function mountViewBar(deps: ViewBarDeps): void {
   });
   planAngle.addEventListener("focus", () => planAngle.select());
   planAngle.addEventListener("blur", showPlanAngle);
-  byId("tb-view").append(standardBtn, renderBtn, panesBtn, moreBtn, planAngle);
+  byId("tb-view").append(viewBtn, planAngle);
 
   // the drawing's saved views, and saving the current one
   const { savedViews } = deps;
@@ -522,12 +526,10 @@ export function mountViewBar(deps: ViewBarDeps): void {
     const s = store.session;
     undoBtn.disabled = !s?.canUndo();
     redoBtn.disabled = !s?.canRedo();
-    for (const btn of [fitBtn, zoomMenu, planBtn, view3dBtn, splitBtn, standardBtn, savedBtn, layerOptions, classOptions, layerVis, classVis, panesBtn, moreBtn]) {
+    for (const btn of [fitBtn, zoomMenu, planBtn, view3dBtn, splitBtn, viewBtn, savedBtn, layerOptions, classOptions, layerVis, classVis]) {
       btn.disabled = !s;
     }
-    // the render mode while a 3D view is on screen, the zoom while the plan is, alone or in a pane
-    renderBtn.disabled = !threeDOnScreen();
-    retitle(renderBtn, !renderBtn.disabled ? "Render mode" : s ? "Render mode: show the 3D view first" : "Render mode: open or start a drawing first");
+    // the zoom while the plan is on screen, alone or in a pane
     zoomField.disabled = !planOnScreen();
     const title = zoomField.disabled ? "Zoom of the 2D plan: show the plan to set it" : "Zoom of the 2D plan, as a percentage: type one to set it";
     if (title !== zoomTitle) zoomField.title = zoomTitle = title;

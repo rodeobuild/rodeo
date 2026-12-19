@@ -468,7 +468,7 @@ Spirals come in as true clothoids, curves given only by their tangents are place
 
 ### Live link to Blender
 
-The **Live Link to Blender** plug-in keeps Blender's scene in step with the drawing while you edit it. Start Blender with Rodeo's bridge (`rodeo_bridge.py` in `integrations/blender` in Rodeo's repository), install the plug-in in **Tools › Plug-ins › Plug-in Manager…**, and choose **Plug-ins › Start Live Link to Blender**.
+The **Live Link to Blender** plug-in keeps Blender's scene in step with the drawing while you edit it. Start Blender with Rodeo's bridge (`rodeo_bridge.py` in `integrations/blender` in Rodeo's repository), install the plug-in in **Plug-ins › Plug-in Manager…**, and choose **Plug-ins › Start Live Link to Blender**.
 
 Blender gets a Rodeo collection with a collection per design layer and an object per object the 3D view shows. Objects you add, change or delete in Rodeo are added, replaced or removed in Blender within about a second; hiding a layer, a class or objects takes them out, and another drawing in front takes the place of the last. Each Blender object keeps its Rodeo id, so materials, modifiers and lights you add in Blender stay through the changes, and saving the `.blend` keeps them for next time. **Plug-ins › Stop Live Link to Blender** stops it, and Blender keeps what it has.
 

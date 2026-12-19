@@ -1,6 +1,6 @@
 # Pictures: painting, selecting, adjusting and layers
 
-Rodeo edits the pixels of a picture in the drawing: a photo you imported, a pasted image or a Photoshop document. The tools are in the **Bitmap** tool set and the commands under **Modify › Bitmap**. With **View › Work Like › Photoshop** on they are laid out as Photoshop lays them out (see [Work Like Photoshop](#work-like-photoshop)).
+Rodeo edits the pixels of a picture in the drawing: a photo you imported, a pasted image or a Photoshop document. The tools are in **All Tools › Bitmap** and the commands under **Modify › Bitmap**. With **View › Work Like › Photoshop** on they are laid out as Photoshop lays them out (see [Work Like Photoshop](#work-like-photoshop)).
 
 ## Pictures as layers
 
@@ -15,7 +15,7 @@ Opening a PNG, JPEG, WebP or Photoshop file on its own makes a drawing of it tha
 
 ## Painting and retouching
 
-The **Paint** tool (Bitmap tool set) paints on the target. Its modes are Photoshop's painting and retouching tools; its settings (size, hardness, opacity, flow, blend mode and the tool's own) sit in the Tool bar.
+The **Paint** tool (**All Tools › Bitmap**) paints on the target. Its modes are Photoshop's painting and retouching tools; its settings (size, hardness, opacity, flow, blend mode and the tool's own) sit in the Tool bar.
 
 - **Brush**, **Pencil**, **Color Replacement** and **Mixer Brush** paint with the foreground colour. **[** and **]** make the tip smaller and bigger, **{** and **}** softer and harder, and the digit keys set the opacity (1 is 10%, 0 is 100%).
 - **Eraser**, **Background Eraser** and **Magic Eraser** make pixels clear: the Background Eraser those near the colour under the tip's centre, the Magic Eraser every pixel like the one clicked.
@@ -31,7 +31,7 @@ The foreground and background colours are the squares at the foot of the Photosh
 
 ## Selecting pixels
 
-The **Pixel Selection** tool (Bitmap tool set) selects part of the target, shown with marching ants. Every command and tool then changes only the selected pixels.
+The **Pixel Selection** tool (**All Tools › Bitmap**) selects part of the target, shown with marching ants. Every command and tool then changes only the selected pixels.
 
 - **Rectangular** and **Elliptical Marquee** (Normal, Fixed Ratio, Fixed Size), **Single Row** and **Single Column Marquee**.
 - **Lasso** (drag a shape), **Polygonal Lasso** (click corners, double-click to finish) and **Magnetic Lasso**, which follows edges as you move.
@@ -76,7 +76,7 @@ The canvas is the bottom picture on the layer: its size in pixels is the documen
 - **Image Rotation** turns every picture on the layer 180°, 90° Clockwise or Counter Clockwise, or by any angle (**Arbitrary…**, which grows the canvas to hold it), and **Flip Canvas Horizontal** and **Vertical** mirror it.
 - **Crop** cuts the canvas to the pixel selection; **Trim…** cuts away clear pixels or the colour of a corner pixel from the chosen sides; **Reveal All** grows the canvas to hold every picture on the layer.
 
-The **Crop Image** tool (Bitmap tool set; C in the Photoshop look) puts a box with eight handles over the canvas: drag a handle or the box, or drag outside it for a new one, then press Enter (or double-click inside) to crop, or Escape to stop. Its settings choose a ratio (Original Ratio, 1 : 1, 4 : 5, 5 : 7, 2 : 3, 16 : 9, and ⇄ to swap it), the Rule of Thirds or Grid overlay, and **Delete Cropped Pixels** (off: only the canvas is cut and the other pictures keep their pixels).
+The **Crop Image** tool (**All Tools › Bitmap**; C in the Photoshop look) puts a box with eight handles over the canvas: drag a handle or the box, or drag outside it for a new one, then press Enter (or double-click inside) to crop, or Escape to stop. Its settings choose a ratio (Original Ratio, 1 : 1, 4 : 5, 5 : 7, 2 : 3, 16 : 9, and ⇄ to swap it), the Rule of Thirds or Grid overlay, and **Delete Cropped Pixels** (off: only the canvas is cut and the other pictures keep their pixels).
 
 ## Layer commands
 

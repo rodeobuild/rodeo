@@ -1,10 +1,10 @@
 # Interiors and furniture
 
-This page covers the Furniture/Fixtures tool set: tables, seating, wall fixtures, ceiling grids, railings, cabinets and countertops.
+This page covers the Furniture and Fixtures tools of the **Building** group: tables, seating, wall fixtures, ceiling grids, railings, cabinets and countertops.
 
 ## Kitchens, bathrooms and furniture in 3D
 
-These three are building objects (see [Building objects](architecture.md#building-objects)): drawn in plan and 3D from their settings, changed in Object Info, and repainted with the Materials palette. They are in the Building Shell tool set and under **AEC › Building Objects…**.
+These three are building objects (see [Building objects](architecture.md#building-objects)): drawn in plan and 3D from their settings, changed in Object Info, and repainted with the Materials palette. They are in the **Building** group and under **Building › Building Objects…**.
 
 ### Kitchen Units
 
@@ -78,4 +78,4 @@ With the **Custom Cabinet** tool, click to put the middle of its back on the poi
 
 ### Countertop
 
-The **Countertop** tool (Furniture/Fixtures tool set): click a countertop's corners, its backsplash a line inside the first edges and its other corners optionally rounded. Plain objects in plan.
+The **Countertop** tool (the **Building** group, Furniture and Fixtures): click a countertop's corners, its backsplash a line inside the first edges and its other corners optionally rounded. Plain objects in plan.

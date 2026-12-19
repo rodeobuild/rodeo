@@ -1,6 +1,6 @@
 # Architecture: walls, doors, slabs and roofs
 
-This page covers walls, doors and windows, slabs, columns, stairs, roofs and spaces, and the AEC menu's commands for walls and framing. Tools are in the Building Shell tool set unless noted.
+This page covers walls, doors and windows, slabs, columns, stairs, roofs and spaces, and the Building menu's commands for walls and framing. Tools are in the **Building** group unless noted.
 
 A house can be drawn from a blank drawing: walls in a wall type, doors and windows set in them, a slab and a roof made over the walls, stairs, columns and railings placed, each drawn in plan and in 3D from its own settings and changed afterwards in Object Info, by its handles, or with the Reshape tool. The building tools also work in the 3D view: switch to 3D and draw there.
 
@@ -38,7 +38,7 @@ A run ends at a wall it joins.
 
 A wall type is a name and a list of layers from the wall's outside to its inside. Each layer has a name, a material, a thickness, and two offsets: how far its top stops below the wall's top, and how far its bottom starts above the wall's foot. A negative offset runs past: a brick outer leaf with a bottom offset of −150 mm runs 150 mm below the floor, and an inner leaf with a top offset of 225 mm stops under the floor above.
 
-**AEC › Wall Types…** lists the drawing's types, each with its layers drawn as bands. **New…**, **Rename…**, **Duplicate** and **Delete** change the list, and **Edit Layers…** opens a type's layers: add, remove and reorder them, pick each one's material, and type its thickness and offsets, with the wall's section drawn beside them. Every wall of a type follows when its layers change, doors and windows staying where they stand. With walls selected, the dialog can also give them the type picked. A drawing starts with eleven types, from Brick Cavity Wall to Glass Partition; its own list is kept in the drawing.
+**Building › Wall Types…** lists the drawing's types, each with its layers drawn as bands. **New…**, **Rename…**, **Duplicate** and **Delete** change the list, and **Edit Layers…** opens a type's layers: add, remove and reorder them, pick each one's material, and type its thickness and offsets, with the wall's section drawn beside them. Every wall of a type follows when its layers change, doors and windows staying where they stand. With walls selected, the dialog can also give them the type picked. A drawing starts with eleven types, from Brick Cavity Wall to Glass Partition; its own list is kept in the drawing.
 
 A selected wall's Object Info lists its layers, with:
 
@@ -47,7 +47,7 @@ A selected wall's Object Info lists its layers, with:
 - **Flip Sides**: its outside to its other side.
 - **Wall Types…**
 
-**AEC › Wall Type** and the right-click menu give the selected walls a type. Each wall of a type carries a Rodeo Wall record with its type's name and layers, which a worksheet can list.
+**Building › Wall Type** and the right-click menu give the selected walls a type. Each wall of a type carries a Rodeo Wall record with its type's name and layers, which a worksheet can list.
 
 ### Curved Wall
 
@@ -176,7 +176,7 @@ Object Info also lists what a schedule needs, under four headings:
 
 Each offers the usual values to pick, and takes anything typed.
 
-A new door or window takes the next free Mark of its kind (1, 2, 3…), with its prefix (D or W) and its tag shown in plan (D1, W1…) unless **AEC › Tag New Doors and Windows** is unticked. **AEC › Number Doors and Windows…** numbers them all again: the prefixes, the first number and its digits, the order (left to right and top to bottom, or as drawn), and which (all layers, the active layer, or the selection). One undo step.
+A new door or window takes the next free Mark of its kind (1, 2, 3…), with its prefix (D or W) and its tag shown in plan (D1, W1…) unless **Building › Tag New Doors and Windows** is unticked. **Building › Number Doors and Windows…** numbers them all again: the prefixes, the first number and its digits, the order (left to right and top to bottom, or as drawn), and which (all layers, the active layer, or the selection). One undo step.
 
 These are Vectorworks' own Door and Window fields, so **Tools › Reports › Create Schedule…** lists them: the Door Schedule has Mark, Width, Height, Leaf Material, Frame Material, Hardware Set, Lock, Fire Rating and Notes; the Window Schedule has Mark, Width, Height, Sill, Sash Material, Frame Material and Glazing.
 
@@ -186,7 +186,7 @@ These are Vectorworks' own Door and Window fields, so **Tools › Reports › Cr
 
 Slabs, roofs, stairs, columns, beams, railings, curved walls, curtain walls, chimneys, kitchen units, sanitary fixtures and furniture are building objects: each is drawn in plan and in 3D from its settings and drawn again when one changes.
 
-- **AEC › Building Objects…** shows them all, each with a picture; pick one and **Place**. **AEC › Place** lists them by name.
+- **Building › Building Objects…** shows them all, each with a picture; pick one and **Place**. **Building › Place** lists them by name.
 - A tool's **Preferences** hold the settings its next object starts with. Right-click an object and **Use for New …** to take them from it; **Modify › Create Similar Object** does the same and takes up the tool.
 - **Object Info** lists an object's settings under headings, with **… Settings…** for all of them in one dialog (a double-click opens it too) and **Edit Layers…** where it is made of layers.
 - Materials are picked by name (Oak, Brick Red, Slate, Glass and fifty more), and colour the part in plan and 3D.
@@ -196,7 +196,7 @@ Slabs, roofs, stairs, columns, beams, railings, curved walls, curtain walls, chi
 
 ### Materials and Paint Material
 
-**AEC › Materials** opens the Materials palette: every material as a swatch, with a search box and its groups (Masonry, Concrete, Timber, Metal, Glass, Roofing, Finishes, Insulation, Ground). Click a swatch and the **Paint Material** tool is taken up; then click what to paint, in plan or in the 3D view:
+**Building › Materials** opens the Materials palette: every material as a swatch, with a search box and its groups (Masonry, Concrete, Timber, Metal, Glass, Roofing, Finishes, Insulation, Ground). Click a swatch and the **Paint Material** tool is taken up; then click what to paint, in plan or in the 3D view:
 
 - **A building object**: the part clicked takes the material (a stair's treads, a roof's covering, a slab's top layer). Where the click can't tell which part, as in plan, a menu lists the object's materials to choose from, with All.
 - **A wall of a wall type**: the layer clicked takes it, in 3D; in plan a menu lists its layers. The wall becomes a Custom wall and keeps its doors and windows.
@@ -204,7 +204,7 @@ Slabs, roofs, stairs, columns, beams, railings, curved walls, curtain walls, chi
 
 <kbd>⇧</kbd>-click picks up the material under the pointer instead. <kbd>Esc</kbd> returns to the Select tool. Each paint is one undo step.
 
-Nineteen materials have a photo (the bricks, stone, render, plaster, concrete, oak, cedar, slate, clay tile and more). With **Photo Textures** ticked at the foot of the palette, a part painted in one takes its photo as a texture, which the Textured, Realistic and rendered views show, and which is kept in the drawing as a texture resource named after the material. **AEC › Texture Building Materials** puts the photos on every building object and wall layer made of such a material, and turns a Shaded 3D view to Textured; **AEC › Remove Material Textures** takes them off.
+Nineteen materials have a photo (the bricks, stone, render, plaster, concrete, oak, cedar, slate, clay tile and more). With **Photo Textures** ticked at the foot of the palette, a part painted in one takes its photo as a texture, which the Textured, Realistic and rendered views show, and which is kept in the drawing as a texture resource named after the material. **Building › Texture Building Materials** puts the photos on every building object and wall layer made of such a material, and turns a Shaded 3D view to Textured; **Building › Remove Material Textures** takes them off.
 
 **Limits:** a photo lies on a part as its texture's default mapping lays it; the Render tab and the Attribute Mapping tool adjust an object's texture, not one layer's.
 
@@ -216,9 +216,9 @@ The **Slab** tool draws a floor, deck or flat roof over any outline: drag a rect
 
 A slab is made of layers that stack down from its top. Object Info sets its **Build-Up** (Concrete Ground Floor, Timber Upper Floor, Concrete Upper Floor, Flat Roof Deck, Terrace, Plain Concrete), its own **Layers** with **Edit Layers…**, its **Top Height** above the layer, an **Edge Offset** that moves its edge out or in from the outline, and a Mark; it shows the thickness, area, perimeter and volume. The **Reshape** tool and the 3D handles move its corners, and **Modify › Clip Surface** cuts a hole in it (a stair opening) or takes a piece off its edge.
 
-**AEC › Slab from Selection** makes a slab over the outside of the selected walls, or over each selected closed shape.
+**Building › Slab from Selection** makes a slab over the outside of the selected walls, or over each selected closed shape.
 
-**Limits:** a slab's top is level. Slabs in the drawing's own Vectorworks slab styles are made with **AEC › Create Objects from Shapes…**.
+**Limits:** a slab's top is level. Slabs in the drawing's own Vectorworks slab styles are made with **Building › Create Objects from Shapes…**.
 
 ### Column
 
@@ -301,7 +301,7 @@ Simple Stair runs straight, through a landing, turns left or right at one, or do
 
 ### Create Roof
 
-**AEC › Create Roof** makes a roof over walls or a closed shape, hipped all round with valleys at inward corners, or gabled where you click an edge in the dialog. The eave's cut, thickness and levels are set as in Vectorworks.
+**Building › Create Roof** makes a roof over walls or a closed shape, hipped all round with valleys at inward corners, or gabled where you click an edge in the dialog. The eave's cut, thickness and levels are set as in Vectorworks.
 
 The roof stays editable. Selected, its Object Info sets:
 
@@ -314,15 +314,15 @@ The roof stays editable. Selected, its Object Info sets:
 
 It shows the roof's sloping area (dormer roofs included), its area in plan, and the heights of its ridge and eave. Edge numbers in Pitches and Dormers follow the outline's corners: change the number of corners and they name other edges, as Gables does. The **Reshape** tool and the 3D handles move the corners of the outline it stands on, and the hips, valleys and ridge follow.
 
-The **Roof** tool draws one straight off: drag a rectangle or click the corners of the outline. **AEC › Roof from Selection** makes one over the selected walls or closed shapes with the tool's settings.
+The **Roof** tool draws one straight off: drag a rectangle or click the corners of the outline. **Building › Roof from Selection** makes one over the selected walls or closed shapes with the tool's settings.
 
 **Limits:** a dormer is a Gable or a Shed only, and its roof's 60 mm thickness isn't a setting. A dormer has no floor or ceiling of its own: the opening through the main roof is the only room under it. The cut is made through the top and underside of the slope with closed walls. The opening's back can reach a plumb thickness deeper than the dormer's footprint, so a dormer whose opening runs over a hip or valley (near a hip between two pitches, for example) leaves the whole roof uncut, and the dormer is still made. Skylights aren't made. Vectorworks sees the roof as a plug-in object with its plan and solid as drawn.
 
 ### Roof Face
 
-**AEC › Roof Face** turns a closed shape into one sloping roof plane.
+**Building › Roof Face** turns a closed shape into one sloping roof plane.
 
-1. Draw the shape the roof covers, select it, and choose **AEC › Roof Face**.
+1. Draw the shape the roof covers, select it, and choose **Building › Roof Face**.
 2. In the dialog, choose how the slope is given:
    - an **Angle**;
    - a **Rise over Run**;
@@ -348,7 +348,7 @@ Object Info changes the angle, rise and run, levels and cuts, and shows its area
 
 ### Space
 
-A room is a Space object, the same object Vectorworks makes. Rodeo reads the Spaces in a Vectorworks drawing and makes its own with the **Space** tool (Space Planning tool set):
+A room is a Space object, the same object Vectorworks makes. Rodeo reads the Spaces in a Vectorworks drawing and makes its own with the **Space** tool (the **Building** group, Rooms):
 
 - **Rectangle** and **Polygon** draw the room's boundary.
 - **Inner Boundary** makes a room where you click inside walls.
@@ -368,7 +368,7 @@ Select a Space and **Object Info** shows its data in groups:
 
 Everything else Vectorworks keeps on a Space is under Other Parameters. The Reshape tool moves a room's corners; a room reshaped by hand stops following its walls until you turn Follow Walls back on.
 
-**AEC › Space Planning** has:
+**Building › Space Planning** has:
 
 - **Create Spaces from Walls** finds every room, or the gross floor. Run again, it reshapes the rooms already there.
 - **Create Spaces from Polys** converts shapes.
@@ -394,7 +394,7 @@ Rooms in a Revit model come in as Space objects, and **Export IFC…** writes ea
 
 ### Adjacency tools
 
-The Space Planning tool set's adjacency tools are Space Link, Adjacency Score, Adjacency Matrix, Stacking Diagram:
+The adjacency tools in the **Building** group (Rooms) are Space Link, Adjacency Score, Adjacency Matrix, Stacking Diagram:
 
 - **Space Link**: link two spaces with a click on each. The stronger the link (1 to 18, in Object Info), the heavier its line.
 - **Adjacency Score** adds up each link's length × strength, the lower the better.
@@ -405,7 +405,7 @@ All of them follow the spaces as you move them, in the same undo step, and a lin
 
 ### Import Adjacency Matrix…
 
-**AEC › Space Planning › Import Adjacency Matrix…** imports a tab- or comma-delimited adjacency spreadsheet and builds the spaces, links, matrix and stacking diagram.
+**Building › Space Planning › Import Adjacency Matrix…** imports a tab- or comma-delimited adjacency spreadsheet and builds the spaces, links, matrix and stacking diagram.
 
 **Limits:**
 
@@ -413,13 +413,13 @@ All of them follow the spaces as you move them, in the same undo step, and a lin
 - Link length is centre to centre.
 - The score's unit and Row Spacing 0 files are this app's reading of the help.
 
-## Walls, shapes and hybrids from the AEC menu
+## Walls, shapes and hybrids from the Building menu
 
-These commands are in the AEC menu.
+These commands are in the Building menu.
 
 ### Create Objects from Shapes…
 
-**AEC › Create Objects from Shapes…** turns the selected lines, rectangles, polygons and polylines into walls or slabs in a style the drawing has, or each closed shape into a Rodeo Slab or Rodeo Roof.
+**Building › Create Objects from Shapes…** turns the selected lines, rectangles, polygons and polylines into walls or slabs in a style the drawing has, or each closed shape into a Rodeo Slab or Rodeo Roof.
 
 - Walls run along each side from corner to corner, each mitred to the one before, and round a closed shape the last to the first; corners closer than 1 unit merge.
 - A slab covers each rectangle square to x and y.
@@ -431,11 +431,11 @@ They go on the shape's layer in the active class, in one undo step, and are sele
 
 ### Create Polys from Walls…
 
-**AEC › Create Polys from Walls…** draws a polygon round the outside of the selected walls (Gross Area Polys) or inside each room they close (Net Area (Room) Polys). Each wall is taken as the area its plan drawing covers, with door and window gaps filled.
+**Building › Create Polys from Walls…** draws a polygon round the outside of the selected walls (Gross Area Polys) or inside each room they close (Net Area (Room) Polys). Each wall is taken as the area its plan drawing covers, with door and window gaps filled.
 
 ### Dimension Exterior Walls…
 
-**AEC › Dimension Exterior Walls…** dimensions every building the walls on a layer make, on all four sides, each chain further out:
+**Building › Dimension Exterior Walls…** dimensions every building the walls on a layer make, on all four sides, each chain further out:
 
 - its doors and windows (edges or centres, and the walls meeting it from inside)
 - its corners and jogs
@@ -445,11 +445,11 @@ The chains go to the outer faces or the centrelines, with small spans drawn in r
 
 ### Pillar…
 
-**AEC › Pillar…** stands the selected shapes up to a height, closed ones as extrudes and open ones as flat screens.
+**Building › Pillar…** stands the selected shapes up to a height, closed ones as extrudes and open ones as flat screens.
 
 ### Create Auto Hybrid
 
-**AEC › Create Auto Hybrid** holds the selected 3D objects in an object that 3D views show as they are, and Top/Plan as a plan worked out from them: where a level cut plane goes through them, and the edges below and above it, those out of sight dashed or left out.
+**Building › Create Auto Hybrid** holds the selected 3D objects in an object that 3D views show as they are, and Top/Plan as a plan worked out from them: where a level cut plane goes through them, and the edges below and above it, those out of sight dashed or left out.
 
 2D Appearance sets the cut's height and each part's class, fill and pen. **Modify › Edit Auto Hybrid** opens the objects to change, and leaving them draws the plan again.
 
@@ -457,7 +457,7 @@ The chains go to the outer faces or the centrelines, with small spans drawn in r
 
 ### Create Joists…
 
-**AEC › Framing › Create Joists…** frames the selected closed shape:
+**Building › Framing › Create Joists…** frames the selected closed shape:
 
 - joists the spacing apart along two clicks, cut to the perimeter members round its edge (lapped or mitred)
 - headers round openings selected inside it
@@ -467,13 +467,13 @@ Each member is a group of its plan and a solid.
 
 ### Wall Framer…
 
-**AEC › Framing › Wall Framer…** frames the walls on the layers ticked: studs the spacing apart, plates, and king and jack studs, headers, cripples and sills round each door and window, with each wall class's own spacing and lumber.
+**Building › Framing › Wall Framer…** frames the walls on the layers ticked: studs the spacing apart, plates, and king and jack studs, headers, cripples and sills round each door and window, with each wall class's own spacing and lumber.
 
 They're drawn on the framing model's own layers in 3D, in plan and as a diagram of each wall, with take-off and wall info worksheets.
 
 ### Roof Framer…
 
-**AEC › Framing › Roof Framer…** frames the selected roofs from their 3D faces, each kind in its class, with a Roof Framing Take-Off worksheet:
+**Building › Framing › Roof Framer…** frames the selected roofs from their 3D faces, each kind in its class, with a Roof Framing Take-Off worksheet:
 
 - rafters down each slope (jacks at the hips and valleys)
 - ridges, hips and valleys where slopes meet
@@ -481,4 +481,4 @@ They're drawn on the framing model's own layers in 3D, in plan and as a diagram 
 
 ### Simple Beam Calculator…
 
-**AEC › Framing › Simple Beam Calculator…** works out a beam's reactions, end moments, greatest shear and bending moment, bending stress and greatest deflection as the values are typed. It has twelve configurations (simple, fixed at both ends, propped cantilever and cantilever, under a uniform load or concentrated loads), in Imperial or Metric units.
+**Building › Framing › Simple Beam Calculator…** works out a beam's reactions, end moments, greatest shear and bending moment, bending stress and greatest deflection as the values are typed. It has twelve configurations (simple, fixed at both ends, propped cantilever and cantilever, under a uniform load or concentrated loads), in Imperial or Metric units.

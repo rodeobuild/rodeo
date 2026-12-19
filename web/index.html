@@ -55,13 +55,13 @@
               <button class="seg-btn" id="btn-3d" title="3D view (3)">3D</button>
             </div>
           </div>
-          <!-- the tools scroll between the view buttons and Undo and Redo, which stay put (toolbar.ts) -->
+          <!-- the tools' slots, a group each, between the view buttons and Undo and Redo; the last opens All Tools (toolbar.ts) -->
           <div class="tb-tools-wrap">
             <button class="tb-icon tb-scroll" id="btn-tools-back" type="button" title="Scroll the tools left" aria-label="Scroll the tools left" hidden></button>
             <div class="tb-tools" id="tb-tools" role="toolbar" aria-label="Tools"></div>
             <button class="tb-icon tb-scroll" id="btn-tools-ahead" type="button" title="Scroll the tools right" aria-label="Scroll the tools right" hidden></button>
             <div class="tb-sep" role="separator"></div>
-            <button class="bar-btn bar-menu" id="btn-toolsets" type="button" title="Tool sets: every tool, including those not in the top bar" aria-label="Tool sets"></button>
+            <button class="bar-btn bar-menu" id="btn-toolsets" type="button" title="All tools" aria-label="All tools"></button>
           </div>
           <div class="tb-group" id="tb-undo">
             <button class="tb-icon" id="btn-undo" title="Undo the last edit, not a zoom or pan: that is View › Previous View (⌘Z)" data-key-label="Undo the last edit, not a zoom or pan: that is View › Previous View" data-menu-key="Edit › Undo" aria-label="Undo"></button>

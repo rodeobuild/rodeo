@@ -6,7 +6,7 @@ This page covers running Python scripts and Vectorscripts written for Vectorwork
 
 ### Python scripts
 
-Python written for Vectorworks runs on the open drawing from **Tools › Plug-ins › Run Script…**, as in Vectorworks. It runs in a window that:
+Python written for Vectorworks runs on the open drawing from **Plug-ins › Run Script…**, as in Vectorworks. It runs in a window that:
 
 - keeps the script in this browser
 - opens and saves `.py` files
@@ -97,7 +97,7 @@ GetPref, SetPref, GetPrefInt, GetPrefReal, GetPrefString, GetPrefRGB and their S
 
 ### Script palettes
 
-**Window › Script Palettes** holds named palettes of Python scripts and Vectorscripts, shown a section each in the Script Palettes palette.
+**Plug-ins › Script Palettes** holds named palettes of Python scripts and Vectorscripts, shown a section each in the Script Palettes palette.
 
 - Double-click a script to run it on the open drawing (one undo step; an error opens an alert with its line).
 - Right-click a palette to add a script in the Script Editor or import one from a file, or to rename or delete it.
@@ -125,7 +125,7 @@ Any script that sets attributes, text size, the class, the layer or the tool (wi
 Rodeo reads the Marionette networks in a drawing. It doesn't run them.
 
 - Select a Marionette node or Marionette object: Object Info shows its kind, its input and output ports and its typed values, and **View Script…** opens its Python script to read and copy.
-- **Tools › Plug-ins › Marionette Nodes…** lists the drawing's networks with their nodes and wires. Click a node to select it in the drawing.
+- **Plug-ins › Marionette Nodes…** lists the drawing's networks with their nodes and wires. Click a node to select it in the drawing.
 
 **Limits:** nothing is run, so a Marionette object stays as Vectorworks last drew it. A node inside a symbol can't be picked out in the drawing. Which port a wire joins is read from where the wire is drawn. How a Marionette object on a layer finds its network isn't known yet.
 
