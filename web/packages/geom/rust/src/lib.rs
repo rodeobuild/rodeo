@@ -10,6 +10,7 @@ pub mod align;
 pub mod analysis;
 pub mod app_maths;
 pub mod auto;
+pub mod bounds;
 pub mod boundary;
 pub mod chain;
 pub mod cutting;
@@ -62,6 +63,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         },
         11 | 12 => app_maths::call(op, input),
         40 => mesh_pick::call(own, input),
+        50 => bounds::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }

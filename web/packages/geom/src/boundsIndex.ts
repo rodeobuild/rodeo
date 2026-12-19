@@ -1,8 +1,16 @@
 // The editor's bounds passes over drawn objects, as flat arrays: the packed boxes a redraw culls by (packShownBoxes), the
-// redraw's cull (touchMask), a box select's bounds stage (rectMask) and a click's candidate stage (pickMask). Pure: numbers
-// in, numbers out, with no editor, DOM or store imports. The editor flattens each object's boxes into these arrays, keeps
-// every flag and callback it had (class pickable, hidden, locked, accept) in its own loop, and reads the answer back in
-// object order. Each function gives the answer element for element that the loop it replaces gave (the comment on each).
+// redraw's cull (touchMask), a box select's bounds stage (rectMask) and a click's candidate stage (pickMask). No editor, DOM
+// or store imports. The editor flattens each object's boxes into these arrays, keeps every flag and callback it had (class
+// pickable, hidden, locked, accept) in its own loop, and reads the answer back in object order. Each function gives the
+// answer element for element that the loop it replaces gave (the comment on each). Each has a TypeScript body (the *Ts
+// name) and, where the module has the op (module 50 in ../rust/src/bounds.rs: ops 5000 to 5003), a call through
+// geom.wasm that falls back to that body when no module is in use.
+
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
+const PACK_OP = 5000;
+const TOUCH_OP = 5001;
 
 /** A box as the editor's BBox: x0, y0 at the low corner, x1, y1 at the high one. */
 export interface Rect {
@@ -31,13 +39,11 @@ export const PICK_LIGHT = 16;
  * cropped to the box `clips[4i..4i+3]` (its viewport). The shown box is the box, cropped to the clip, and an object whose crop is
  * empty is left out (scene.ts's shownBox, then cullIndex's loop over the objects).
  */
-export function packShownBoxes(
-  has: ArrayLike<number>,
-  boxes: ArrayLike<number>,
-  clipOn: ArrayLike<number>,
-  clips: ArrayLike<number>,
-): PackedBoxes {
-  return packShownBoxesTs(has, boxes, clipOn, clips);
+export function packShownBoxes(has: Float64Array, boxes: Float64Array, clipOn: Float64Array, clips: Float64Array): PackedBoxes {
+  const out = wasm.call(PACK_OP, [has, boxes, clipOn, clips]);
+  if (out === NO_WASM) return packShownBoxesTs(has, boxes, clipOn, clips);
+  const [kept, packed] = out as [Float64Array, Float64Array];
+  return { kept, boxes: packed };
 }
 
 /** packShownBoxes' TypeScript body (the editor's cullIndex loop before it moved). */
@@ -84,8 +90,9 @@ export function packShownBoxesTs(
  * The redraw's cull: 1 for each packed box that touches `r` (boxTouches with no offset: its x1 reaches r's x0 and so on),
  * 0 for the rest. Boxes are four numbers each, in the order cullIndex packed them.
  */
-export function touchMask(boxes: ArrayLike<number>, r: Rect): Uint8Array {
-  return touchMaskTs(boxes, r);
+export function touchMask(boxes: Float64Array, r: Rect): ArrayLike<number> {
+  const out = wasm.call(TOUCH_OP, [boxes, Float64Array.of(r.x0, r.y0, r.x1, r.y1)]);
+  return out === NO_WASM ? touchMaskTs(boxes, r) : (out as ArrayLike<number>);
 }
 
 /** touchMask's TypeScript body (renderer.ts's boxTouches, run once per object). */
