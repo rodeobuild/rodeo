@@ -123,7 +123,10 @@ fn push_thousandths(out: &mut String, n: i64) {
             break;
         }
     }
-    out.push_str(std::str::from_utf8(&buf[i..]).unwrap_or("0"));
+    // ASCII digits: each is one byte, so they are pushed as they are (no UTF-8 check of the run)
+    for &b in &buf[i..] {
+        out.push(b as char);
+    }
     if frac != 0 {
         out.push('.');
         let mut digits = 3;
@@ -141,18 +144,23 @@ fn push_thousandths(out: &mut String, n: i64) {
 /// xmlEscape: the characters XML 1.0 forbids are dropped, then the five specials are escaped.
 pub fn xml_escape(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
+    push_xml_escape(&mut o, s);
+    o
+}
+
+/// xmlEscape appended to `out`.
+pub fn push_xml_escape(out: &mut String, s: &str) {
     for c in s.chars() {
         match c {
-            '&' => o.push_str("&amp;"),
-            '<' => o.push_str("&lt;"),
-            '>' => o.push_str("&gt;"),
-            '"' => o.push_str("&quot;"),
-            '\'' => o.push_str("&apos;"),
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
             '\u{0}'..='\u{8}' | '\u{B}' | '\u{C}' | '\u{E}'..='\u{1F}' | '\u{FFFE}' | '\u{FFFF}' => {}
-            c => o.push(c),
+            c => out.push(c),
         }
     }
-    o
 }
 
 /// sanitizeId: every UTF-16 unit outside [A-Za-z0-9_-] becomes "_" ("layer" when nothing is left).
@@ -257,27 +265,6 @@ fn sniff_mime(b: &[u8]) -> &'static str {
     } else {
         "image/png"
     }
-}
-
-/// codecs' joinParts(lines, ""): pieces of about PART_CHARS units, a line never split.
-pub fn join_parts(lines: &[String]) -> Vec<String> {
-    // a text of fewer bytes than a part's UTF-16 units is one part (a unit takes a byte or more), so its units aren't counted
-    let bytes: usize = lines.iter().map(|l| l.len()).sum();
-    if bytes < PART_CHARS {
-        return if lines.is_empty() { Vec::new() } else { vec![lines.concat()] };
-    }
-    let mut parts = Vec::new();
-    let mut from = 0;
-    let mut chars = 0usize;
-    for i in 0..lines.len() {
-        chars += js::utf16_len(&lines[i]);
-        if chars >= PART_CHARS || i == lines.len() - 1 {
-            parts.push(lines[from..=i].concat());
-            from = i + 1;
-            chars = 0;
-        }
-    }
-    parts
 }
 
 // ---- gathered data ----------------------------------------------------------------------------------------------
@@ -466,7 +453,9 @@ impl Entry {
 // class names) and `rest` ([index, object] pairs: the objects too rare for a row, read by Entry::from_value). Row slots:
 // 0 class index, 1 flags, 2 scale, 3 line style, 4 shadow, 5 pattern scale, 6 to 13 the attributes the writer reads
 // (Attrs::from_value's order), 14 the shape's kind (FLAT_KINDS), 15 and 16 its first point and count, 17 to 20 its
-// bbox, 21 the class name's index in strs. Flags: FL_* below.
+// bbox, 21 the class name's index in strs, 22 to 27 an arc's centre, radii and angles, 28 to 37 a text's anchor, size,
+// angle, alignments, font index, style and string index, and its TXF_* flags, 38 the crop's offset in `clips` (x0 y0 x1
+// y1, then the outline's point count (-1 when it has none) and its x y pairs). Flags: FL_* below.
 
 const FLAT_W: usize = 40;
 const FLAT_KINDS: [&str; 7] = ["line", "rect", "polygon", "polyline", "locus", "arc", "text"];
@@ -477,6 +466,7 @@ const TXF_ITALIC: u64 = 8;
 const TXF_ITALIC_ON: u64 = 16;
 const TXF_UNDERLINE: u64 = 32;
 const TXF_UNDERLINE_ON: u64 = 64;
+const TXF_FONT: u64 = 128;
 const FL_GRAYED: u64 = 1;
 const FL_WIREFRAME: u64 = 2;
 const FL_HOLE: u64 = 4;
@@ -488,6 +478,7 @@ const FL_SHADOW: u64 = 128;
 const FL_PATTERN_SCALE: u64 = 256;
 const FL_BBOX: u64 = 1024;
 const FL_CLOSED: u64 = 2048;
+const FL_CLIP: u64 = 512;
 const FL_REST: u64 = 4096;
 
 fn f64s_of(v: &Value) -> &[f64] {
@@ -502,6 +493,7 @@ fn flat_entries(layer: &Value) -> Vec<Entry> {
     let rows = f64s_of(field(layer, "rows"));
     let pts = f64s_of(field(layer, "pts"));
     let strs: Vec<String> = items(field(layer, "strs")).iter().map(|s| opt_str(s).unwrap_or_default()).collect();
+    let clips = f64s_of(field(layer, "clips"));
     let rest = items(field(layer, "rest"));
     let mut next_rest = rest.iter();
     let mut out = Vec::with_capacity(rows.len() / FLAT_W);
@@ -510,10 +502,22 @@ fn flat_entries(layer: &Value) -> Vec<Entry> {
             let pair = next_rest.next().map(items).unwrap_or_default();
             out.push(Entry::from_value(pair.get(1).unwrap_or(&Value::Undefined)));
         } else {
-            out.push(flat_entry(r, pts, &strs));
+            out.push(flat_entry(r, pts, &strs, clips));
         }
     }
     out
+}
+
+/// A crop in the flat wire (`clips` at `at`, see row slot 38): its box, and its outline when the count is not -1.
+fn flat_clip(clips: &[f64], at: usize) -> (Clip, Option<Vec<Pt>>) {
+    let bx = BBox { x0: clips[at], y0: clips[at + 1], x1: clips[at + 2], y1: clips[at + 3] };
+    let n = clips[at + 4];
+    let outline = if n < 0.0 {
+        None
+    } else {
+        Some((0..n as usize).map(|k| Pt { x: clips[at + 5 + 2 * k], y: clips[at + 6 + 2 * k] }).collect())
+    };
+    (Clip { bx }, outline)
 }
 
 /// The shape of a flat row: its kind's fields (an arc's centre and radii, a text's anchor, size and string) and the
@@ -535,7 +539,7 @@ fn flat_shape(r: &[f64], kind: String, points: Vec<Pt>, bbox: Option<BBox>, clos
         s.text_angle = Some(r[31]);
         s.h_align = Some(r[32]);
         s.v_align = Some(r[33]);
-        s.font_index = Some(r[34]);
+        s.font_index = if bit(TXF_FONT) { Some(r[34]) } else { None };
         s.text_style = if bit(TXF_STYLE) { Some(r[35]) } else { None };
         s.bold = if bit(TXF_BOLD) { Some(bit(TXF_BOLD_ON)) } else { None };
         s.italic = if bit(TXF_ITALIC) { Some(bit(TXF_ITALIC_ON)) } else { None };
@@ -544,7 +548,7 @@ fn flat_shape(r: &[f64], kind: String, points: Vec<Pt>, bbox: Option<BBox>, clos
     s
 }
 
-fn flat_entry(r: &[f64], pts: &[f64], strs: &[String]) -> Entry {
+fn flat_entry(r: &[f64], pts: &[f64], strs: &[String], clips: &[f64]) -> Entry {
     let fl = r[1] as u64;
     let bit = |b: u64| fl & b != 0;
     let first = r[15] as usize;
@@ -568,7 +572,7 @@ fn flat_entry(r: &[f64], pts: &[f64], strs: &[String]) -> Entry {
         hatch_map: None,
         pattern_scale: if bit(FL_PATTERN_SCALE) { Some(r[5]) } else { None },
         markers: None,
-        clip: None,
+        clip: if bit(FL_CLIP) { Some(flat_clip(clips, r[38] as usize)) } else { None },
         shadow: if bit(FL_SHADOW) { Some(r[4]) } else { None },
         fade: bit(FL_FADE),
         own: bit(FL_OWN),
@@ -579,7 +583,8 @@ fn flat_entry(r: &[f64], pts: &[f64], strs: &[String]) -> Entry {
 struct Ctx {
     colours: NumMap<String>,
     dashes: NumMap<Vec<f64>>,
-    fonts: Vec<String>,
+    /// each font's family text (font_families), by the font's index
+    families: Vec<String>,
     hatches: NumMap<Hatch>,
     shadows: Vec<DropShadow>,
 }
@@ -649,48 +654,70 @@ struct Look {
     text_fill: Option<TextFill>,
 }
 
-fn stroke_of(pen: &Pen) -> String {
-    format!(
-        "stroke=\"{}\" stroke-width=\"{}\"{}",
-        pen.color,
-        num_text(pen.width),
-        if pen.opacity < 1.0 { format!(" stroke-opacity=\"{}\"", num_text(pen.opacity)) } else { String::new() }
-    )
-}
-
-fn fill_of(fill: &Fill) -> String {
-    format!(
-        "fill=\"{}\"{}{} stroke=\"none\"",
-        fill.paint.as_deref().unwrap_or(&fill.color),
-        if fill.opacity < 1.0 { format!(" fill-opacity=\"{}\"", num_text(fill.opacity)) } else { String::new() },
-        if fill.holes.is_empty() { "" } else { " fill-rule=\"evenodd\"" }
-    )
-}
-
-fn path_data(points: &[Pt], closed: bool) -> Option<String> {
-    if points.len() < 2 {
-        return None;
+/// `stroke="…" stroke-width="…"` (and the opacity when it is under 1), appended to `out`.
+fn push_stroke(out: &mut String, pen: &Pen) {
+    out.push_str("stroke=\"");
+    out.push_str(&pen.color);
+    out.push_str("\" stroke-width=\"");
+    push_num_text(out, pen.width);
+    out.push('"');
+    if pen.opacity < 1.0 {
+        out.push_str(" stroke-opacity=\"");
+        push_num_text(out, pen.opacity);
+        out.push('"');
     }
-    // "M" x " " -y, then " L" x " " -y for each further point, and " Z" when closed, written into one string
-    let mut d = String::with_capacity(points.len() * 16 + 4);
+}
+
+/// `fill="…"` with its opacity, its evenodd rule when it has holes, and no stroke; appended to `out`.
+fn push_fill(out: &mut String, fill: &Fill) {
+    out.push_str("fill=\"");
+    out.push_str(fill.paint.as_deref().unwrap_or(&fill.color));
+    out.push('"');
+    if fill.opacity < 1.0 {
+        out.push_str(" fill-opacity=\"");
+        push_num_text(out, fill.opacity);
+        out.push('"');
+    }
+    if !fill.holes.is_empty() {
+        out.push_str(" fill-rule=\"evenodd\"");
+    }
+    out.push_str(" stroke=\"none\"");
+}
+
+/// The path data of a point list, appended to `out`: "M" x " " -y, then " L" x " " -y for each further point, and " Z"
+/// when closed. Nothing is written (false) for fewer than two points.
+fn push_path_data(out: &mut String, points: &[Pt], closed: bool) -> bool {
+    if points.len() < 2 {
+        return false;
+    }
     for (i, p) in points.iter().enumerate() {
-        d.push_str(if i == 0 { "M" } else { " L" });
-        push_num_text(&mut d, p.x);
-        d.push(' ');
-        push_num_text(&mut d, -p.y);
+        out.push_str(if i == 0 { "M" } else { " L" });
+        push_num_text(out, p.x);
+        out.push(' ');
+        push_num_text(out, -p.y);
     }
     if closed {
-        d.push_str(" Z");
+        out.push_str(" Z");
     }
-    Some(d)
+    true
 }
 
-/// The edges of a polyline that are not hidden, one subpath per run.
-fn visible_path_data(points: &[Pt], hidden: &[f64], closed: bool) -> Option<String> {
+/// path_data as a string (the probe's).
+fn path_data(points: &[Pt], closed: bool) -> Option<String> {
+    let mut d = String::with_capacity(points.len() * 16 + 4);
+    if push_path_data(&mut d, points, closed) {
+        Some(d)
+    } else {
+        None
+    }
+}
+
+/// The edges of a polyline that are not hidden, one subpath per run, appended to `out`; false (and nothing) when none is.
+fn push_visible_path_data(out: &mut String, points: &[Pt], hidden: &[f64], closed: bool) -> bool {
     let skip: HashSet<u64> = hidden.iter().map(|&h| js::map_key(h)).collect();
     let n = points.len() as i64;
     let segs = if closed { n } else { n - 1 };
-    let mut d = String::new();
+    let start = out.len();
     let mut open = false;
     for i in 0..segs.max(0) {
         if skip.contains(&js::map_key(i as f64)) {
@@ -700,21 +727,27 @@ fn visible_path_data(points: &[Pt], hidden: &[f64], closed: bool) -> Option<Stri
         let a = points[i as usize];
         let b = points[((i + 1) % n) as usize];
         if !open {
-            d.push('M');
-            push_num_text(&mut d, a.x);
-            d.push(' ');
-            push_num_text(&mut d, -a.y);
+            out.push('M');
+            push_num_text(out, a.x);
+            out.push(' ');
+            push_num_text(out, -a.y);
         }
-        d.push_str(" L");
-        push_num_text(&mut d, b.x);
-        d.push(' ');
-        push_num_text(&mut d, -b.y);
+        out.push_str(" L");
+        push_num_text(out, b.x);
+        out.push(' ');
+        push_num_text(out, -b.y);
         open = true;
     }
-    if d.is_empty() {
-        None
-    } else {
+    out.len() > start
+}
+
+/// visible_path_data as a string (the probe's).
+fn visible_path_data(points: &[Pt], hidden: &[f64], closed: bool) -> Option<String> {
+    let mut d = String::new();
+    if push_visible_path_data(&mut d, points, hidden, closed) {
         Some(d)
+    } else {
+        None
     }
 }
 
@@ -780,20 +813,49 @@ fn dash_polyline(pts: &[Pt], pattern: &[f64]) -> Vec<Vec<Pt>> {
     runs
 }
 
-fn dashed_svg(points: &[Pt], closed: bool, pattern: &[f64], pen: &Pen) -> Option<String> {
+/// dashedSvg, appended to `out`: one path of the dash runs (false, and nothing written, when there are none).
+fn push_dashed(out: &mut String, points: &[Pt], closed: bool, pattern: &[f64], pen: &Pen) -> bool {
     if points.len() < 2 {
-        return None;
+        return false;
     }
-    let mut pts = points.to_vec();
-    if closed {
-        pts.push(points[0]);
-    }
-    let d: Vec<String> = dash_polyline(&pts, pattern).iter().filter_map(|run| path_data(run, false)).collect();
-    let d = d.join(" ");
-    if d.is_empty() {
-        None
+    let mut owned = Vec::new();
+    let pts: &[Pt] = if closed {
+        owned.extend_from_slice(points);
+        owned.push(points[0]);
+        &owned
     } else {
-        Some(format!("<path d=\"{d}\" {}/>", stroke_of(pen)))
+        points
+    };
+    let runs = dash_polyline(pts, pattern);
+    let start = out.len();
+    out.push_str("<path d=\"");
+    let d0 = out.len();
+    for run in &runs {
+        if run.len() < 2 {
+            continue;
+        }
+        if out.len() > d0 {
+            out.push(' ');
+        }
+        push_path_data(out, run, false);
+    }
+    if out.len() == d0 {
+        out.truncate(start);
+        return false;
+    }
+    out.push_str("\" ");
+    push_stroke(out, pen);
+    out.push_str("/>");
+    true
+}
+
+/// dashed_svg as a string (the probe's).
+fn dashed_svg(points: &[Pt], closed: bool, pattern: &[f64], pen: &Pen) -> Option<String> {
+    let mut out = String::new();
+    if push_dashed(&mut out, points, closed, pattern, pen) {
+        Some(out)
+    } else {
+        None
     }
 }
 
@@ -810,9 +872,24 @@ fn arc_samples(c: Pt, rx: f64, ry: f64, a0: f64, sweep: f64) -> Vec<Pt> {
     pts
 }
 
-fn arc_svg(s: &Shape, look: &Look, dash: Option<&[f64]>) -> Option<String> {
-    let c = s.center?;
-    let (rx0, ry0) = (s.rx?, s.ry?);
+/// `cx="…" cy="…" rx="…" ry="…"` of an ellipse, appended to `out`.
+fn push_ellipse_attrs(out: &mut String, c: Pt, rx: f64, ry: f64) {
+    out.push_str("cx=\"");
+    push_num_text(out, c.x);
+    out.push_str("\" cy=\"");
+    push_num_text(out, -c.y);
+    out.push_str("\" rx=\"");
+    push_num_text(out, rx);
+    out.push_str("\" ry=\"");
+    push_num_text(out, ry);
+    out.push('"');
+}
+
+/// arc_svg, appended to `out`: false (and nothing kept) where the arc draws nothing. A whole circle's fill is written
+/// even when the arc has no pen; the path of a part arc is written from its ends.
+fn push_arc(out: &mut String, s: &Shape, look: &Look, dash: Option<&[f64]>) -> bool {
+    let Some(c) = s.center else { return false };
+    let (Some(rx0), Some(ry0)) = (s.rx, s.ry) else { return false };
     let rx = rx0.abs();
     let ry = ry0.abs();
     let a0 = s.start_angle.unwrap_or(0.0);
@@ -820,56 +897,85 @@ fn arc_svg(s: &Shape, look: &Look, dash: Option<&[f64]>) -> Option<String> {
     let pen = look.pen.as_ref();
     if sweep.abs() >= 360.0 {
         // a whole circle or ellipse: filled, and outlined as dashes when the line is dashed
-        let ellipse = format!("cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\"", num_text(c.x), num_text(-c.y), num_text(rx), num_text(ry));
-        let fill = match &look.fill {
-            Some(f) if rx > 0.0 && ry > 0.0 => format!("<ellipse {ellipse} {}/>", fill_of(f)),
-            _ => String::new(),
-        };
-        let filled = fill + &look.hatch;
+        let start = out.len();
+        if let Some(f) = &look.fill {
+            if rx > 0.0 && ry > 0.0 {
+                out.push_str("<ellipse ");
+                push_ellipse_attrs(out, c, rx, ry);
+                out.push(' ');
+                push_fill(out, f);
+                out.push_str("/>");
+            }
+        }
+        out.push_str(&look.hatch);
         let Some(pen) = pen else {
-            return if filled.is_empty() { None } else { Some(filled) };
+            return out.len() > start;
         };
         if let Some(dash) = dash {
-            let dashes = dashed_svg(&arc_samples(c, rx, ry, a0, sweep), false, dash, pen).unwrap_or_default();
-            return Some(filled + &dashes);
+            push_dashed(out, &arc_samples(c, rx, ry, a0, sweep), false, dash, pen);
+            return true;
         }
-        return Some(format!("{filled}<ellipse {ellipse} {}/>", stroke_of(pen)));
+        out.push_str("<ellipse ");
+        push_ellipse_attrs(out, c, rx, ry);
+        out.push(' ');
+        push_stroke(out, pen);
+        out.push_str("/>");
+        return true;
     }
-    let pen = pen?;
+    let Some(pen) = pen else { return false };
     if sweep == 0.0 {
-        return None;
+        return false;
     }
     if let Some(dash) = dash {
-        return dashed_svg(&arc_samples(c, rx, ry, a0, sweep), false, dash, pen);
+        return push_dashed(out, &arc_samples(c, rx, ry, a0, sweep), false, dash, pen);
     }
     let start = arc_point(c, rx, ry, a0);
     let end = arc_point(c, rx, ry, a0 + sweep);
-    let large = if sweep.abs() > 180.0 { 1 } else { 0 };
-    let sweep_flag = if sweep > 0.0 { 0 } else { 1 };
-    let d = format!(
-        "M{} {} A{} {} 0 {} {} {} {}",
-        num_text(start.x),
-        num_text(-start.y),
-        num_text(rx),
-        num_text(ry),
-        large,
-        sweep_flag,
-        num_text(end.x),
-        num_text(-end.y)
-    );
-    Some(format!("<path d=\"{d}\" {}/>", stroke_of(pen)))
+    let large = if sweep.abs() > 180.0 { '1' } else { '0' };
+    let sweep_flag = if sweep > 0.0 { '0' } else { '1' };
+    // "M" sx " " -sy " A" rx " " ry " 0 " large " " sweep " " ex " " -ey, in a path, then the pen
+    out.push_str("<path d=\"M");
+    push_num_text(out, start.x);
+    out.push(' ');
+    push_num_text(out, -start.y);
+    out.push_str(" A");
+    push_num_text(out, rx);
+    out.push(' ');
+    push_num_text(out, ry);
+    out.push_str(" 0 ");
+    out.push(large);
+    out.push(' ');
+    out.push(sweep_flag);
+    out.push(' ');
+    push_num_text(out, end.x);
+    out.push(' ');
+    push_num_text(out, -end.y);
+    out.push_str("\" ");
+    push_stroke(out, pen);
+    out.push_str("/>");
+    true
 }
 
-/// familyOf: the text's own font by name (quotes dropped), then the fixed family.
-fn family_of(s: &Shape, fonts: &[String]) -> String {
-    let name = s.font_index.and_then(|n| js::index_of(n, fonts.len())).map(|i| fonts[i].as_str());
-    match name {
-        Some(n) if !n.is_empty() => format!("'{}', {}", xml_escape(&n.replace('\'', "")), FONT_FAMILY),
-        _ => FONT_FAMILY.to_string(),
+/// The font families of the document's fonts, written once: each font's own name (quotes dropped, escaped) then the fixed
+/// family; a font with no name is the fixed family alone (familyOf in write.ts).
+fn font_families(fonts: &[String]) -> Vec<String> {
+    fonts
+        .iter()
+        .map(|n| if n.is_empty() { FONT_FAMILY.to_string() } else { format!("'{}', {}", xml_escape(&n.replace('\'', "")), FONT_FAMILY) })
+        .collect()
+}
+
+/// The family a text is set in: its font's (by its index, when it has one), else the fixed family.
+fn family_text<'a>(s: &Shape, families: &'a [String]) -> &'a str {
+    match s.font_index.and_then(|n| js::index_of(n, families.len())) {
+        Some(i) => families[i].as_str(),
+        None => FONT_FAMILY,
     }
 }
 
-fn text_svg(s: &Shape, fill: &str, fonts: &[String]) -> Option<String> {
+/// text_svg, appended to `out`: one <text> a line (laid out from its anchor), or the box's fallback. False when the text
+/// has neither a laid-out line nor a box (nothing is written then).
+fn push_text(out: &mut String, s: &Shape, fill: &str, families: &[String]) -> bool {
     if let Some(laid) = text_baselines(s) {
         let anchor = if laid.h_align == 2.0 {
             "middle"
@@ -878,67 +984,87 @@ fn text_svg(s: &Shape, fill: &str, fonts: &[String]) -> Option<String> {
         } else {
             "start"
         };
-        let turn = |p: Pt| {
-            if laid.angle != 0.0 && !laid.angle.is_nan() {
-                format!(" transform=\"rotate({} {} {})\"", num_text(-laid.angle), num_text(p.x), num_text(-p.y))
-            } else {
-                String::new()
-            }
-        };
-        let family = family_of(s, fonts);
-        let style = format!(
-            "{}{}{}",
-            if s.bold.unwrap_or(false) { " font-weight=\"bold\"" } else { "" },
-            if s.italic.unwrap_or(false) { " font-style=\"italic\"" } else { "" },
-            if s.underline.unwrap_or(false) { " text-decoration=\"underline\"" } else { "" }
-        );
-        let mut out = String::new();
+        let family = family_text(s, families);
         for line in &laid.lines {
-            out.push_str(&format!(
-                "<text x=\"{}\" y=\"{}\"{} font-size=\"{}\" font-family=\"{}\"{} text-anchor=\"{}\" fill=\"{}\" stroke=\"none\">{}</text>",
-                num_text(line.at.x),
-                num_text(-line.at.y),
-                turn(line.at),
-                num_text(laid.size),
-                family,
-                style,
-                anchor,
-                fill,
-                xml_escape(&line.text)
-            ));
+            out.push_str("<text x=\"");
+            push_num_text(out, line.at.x);
+            out.push_str("\" y=\"");
+            push_num_text(out, -line.at.y);
+            out.push('"');
+            if laid.angle != 0.0 && !laid.angle.is_nan() {
+                out.push_str(" transform=\"rotate(");
+                push_num_text(out, -laid.angle);
+                out.push(' ');
+                push_num_text(out, line.at.x);
+                out.push(' ');
+                push_num_text(out, -line.at.y);
+                out.push_str(")\"");
+            }
+            out.push_str(" font-size=\"");
+            push_num_text(out, laid.size);
+            out.push_str("\" font-family=\"");
+            out.push_str(family);
+            out.push('"');
+            if s.bold.unwrap_or(false) {
+                out.push_str(" font-weight=\"bold\"");
+            }
+            if s.italic.unwrap_or(false) {
+                out.push_str(" font-style=\"italic\"");
+            }
+            if s.underline.unwrap_or(false) {
+                out.push_str(" text-decoration=\"underline\"");
+            }
+            out.push_str(" text-anchor=\"");
+            out.push_str(anchor);
+            out.push_str("\" fill=\"");
+            out.push_str(fill);
+            out.push_str("\" stroke=\"none\">");
+            push_xml_escape(out, &line.text);
+            out.push_str("</text>");
         }
-        return Some(out);
+        return true;
     }
-    let b = s.bbox?;
+    let Some(b) = s.bbox else { return false };
     let h0 = b.y1 - b.y0;
     let h = if h0 == 0.0 || h0.is_nan() { 1.0 } else { h0 };
     let lines = js::split_lines(s.text.as_deref().unwrap_or(""));
     let size = (h / js::max(1.0, lines.len() as f64)) * 0.8;
-    let mut tspans = String::new();
+    out.push_str("<text font-size=\"");
+    push_num_text(out, size);
+    out.push_str("\" font-family=\"");
+    out.push_str(family_text(s, families));
+    out.push_str("\" fill=\"");
+    out.push_str(fill);
+    out.push_str("\" stroke=\"none\">");
     for (i, line) in lines.iter().enumerate() {
-        tspans.push_str(&format!(
-            "<tspan x=\"{}\" y=\"{}\">{}</tspan>",
-            num_text(b.x0),
-            num_text(-b.y1 + size * (i + 1) as f64),
-            xml_escape(line)
-        ));
+        out.push_str("<tspan x=\"");
+        push_num_text(out, b.x0);
+        out.push_str("\" y=\"");
+        push_num_text(out, -b.y1 + size * (i + 1) as f64);
+        out.push_str("\">");
+        push_xml_escape(out, line);
+        out.push_str("</tspan>");
     }
-    Some(format!(
-        "<text font-size=\"{}\" font-family=\"{}\" fill=\"{}\" stroke=\"none\">{}</text>",
-        num_text(size),
-        family_of(s, fonts),
-        fill,
-        tspans
-    ))
+    out.push_str("</text>");
+    true
 }
 
-fn shape_fill(points: &[Pt], fill: &Fill) -> String {
-    let Some(outer) = path_data(points, true) else {
-        return String::new();
-    };
-    let mut parts = vec![outer];
-    parts.extend(fill.holes.iter().filter_map(|h| path_data(h, true)));
-    format!("<path d=\"{}\" {}/>", parts.join(" "), fill_of(fill))
+/// shapeFill, appended to `out`: the outline and each hole as one path (nothing when the outline has fewer than two points).
+fn push_shape_fill(out: &mut String, points: &[Pt], fill: &Fill) {
+    if points.len() < 2 {
+        return;
+    }
+    out.push_str("<path d=\"");
+    push_path_data(out, points, true);
+    for h in &fill.holes {
+        if h.len() >= 2 {
+            out.push(' ');
+            push_path_data(out, h, true);
+        }
+    }
+    out.push_str("\" ");
+    push_fill(out, fill);
+    out.push_str("/>");
 }
 
 /// fillRings: the rings a closed shape's fill runs in (its outline, then its holes); None for a shape that is not filled.
@@ -966,23 +1092,41 @@ fn fill_rings(s: &Shape, holes: &[Vec<Pt>]) -> Option<Vec<Vec<Pt>>> {
 }
 
 /// hatchLinesSvg: one path per family of hatch lines, clipped to the rings.
-fn hatch_lines_svg(cx: &Ctx, hatch: &HatchFill, rings: &[Vec<Pt>], map: Option<&FillMapping>, k: f64, scale: f64, opacity: f64) -> String {
+/// hatchLinesSvg, appended to `out`: one path per family of hatch lines, clipped to the rings.
+fn push_hatch(out: &mut String, cx: &Ctx, hatch: &HatchFill, rings: &[Vec<Pt>], map: Option<&FillMapping>, k: f64, scale: f64, opacity: f64) {
     let refs: Vec<&[Pt]> = rings.iter().map(|r| r.as_slice()).collect();
-    let mut out = String::new();
     for stroke in hatch_strokes(hatch, map, &refs, k, MAX_HATCH_SEGMENTS) {
-        let d: String = stroke
-            .segments
-            .iter()
-            .map(|[p, q]| format!("M{} {}L{} {}", num_text(p.x), num_text(-p.y), num_text(q.x), num_text(-q.y)))
-            .collect();
+        out.push_str("<path d=\"");
+        for seg in &stroke.segments {
+            let [p, q] = seg;
+            out.push('M');
+            push_num_text(out, p.x);
+            out.push(' ');
+            push_num_text(out, -p.y);
+            out.push('L');
+            push_num_text(out, q.x);
+            out.push(' ');
+            push_num_text(out, -q.y);
+        }
         let width = js::max(stroke.family.weight * MM_PER_MIL, MIN_LINE_MM) * scale;
-        out.push_str(&format!(
-            "<path d=\"{d}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{}/>",
-            xml_escape(&cx.colour(stroke.family.color)),
-            num_text(width),
-            if opacity < 1.0 { format!(" stroke-opacity=\"{}\"", num_text(opacity)) } else { String::new() }
-        ));
+        out.push_str("\" fill=\"none\" stroke=\"");
+        push_xml_escape(out, &cx.colour(stroke.family.color));
+        out.push_str("\" stroke-width=\"");
+        push_num_text(out, width);
+        out.push('"');
+        if opacity < 1.0 {
+            out.push_str(" stroke-opacity=\"");
+            push_num_text(out, opacity);
+            out.push('"');
+        }
+        out.push_str("/>");
     }
+}
+
+/// hatch_lines as a string (the look's hatch, written in front of the outline).
+fn hatch_lines_svg(cx: &Ctx, hatch: &HatchFill, rings: &[Vec<Pt>], map: Option<&FillMapping>, k: f64, scale: f64, opacity: f64) -> String {
+    let mut out = String::new();
+    push_hatch(&mut out, cx, hatch, rings, map, k, scale, opacity);
     out
 }
 
@@ -1069,27 +1213,52 @@ fn image_svg(s: &Shape, paints: &mut Paints) -> Option<String> {
 }
 
 /// markersSvg: the line's markers at its ends, in the pen colour.
-fn markers_svg(markers: Option<&LineMarkers>, shape: &Shape, pen: &Pen, scale: f64) -> String {
-    let Some(markers) = markers else { return String::new() };
-    let at = |p: Pt| format!("{} {}", num_text(p.x), num_text(-p.y));
-    let mut out = String::new();
+/// "x y" of a point in SVG's text (y negated), appended to `out`.
+fn push_at(out: &mut String, p: Pt) {
+    push_num_text(out, p.x);
+    out.push(' ');
+    push_num_text(out, -p.y);
+}
+
+/// markersSvg, appended to `out`: the line's markers at its ends, in the pen colour.
+fn push_markers(out: &mut String, markers: Option<&LineMarkers>, shape: &Shape, pen: &Pen, scale: f64) {
+    let Some(markers) = markers else { return };
     for m in marker_paths(shape, markers, PAPER_INCH_MM * scale) {
         match m {
             MarkerPath::Polygon { points } => {
-                let body: Vec<String> = points.iter().map(|&p| at(p)).collect();
-                out.push_str(&format!("<path d=\"M{} Z\" fill=\"{}\" stroke=\"none\"/>", body.join(" L"), pen.color));
+                out.push_str("<path d=\"M");
+                for (i, &p) in points.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(" L");
+                    }
+                    push_at(out, p);
+                }
+                out.push_str(" Z\" fill=\"");
+                out.push_str(&pen.color);
+                out.push_str("\" stroke=\"none\"/>");
             }
-            MarkerPath::Circle { center, r } => out.push_str(&format!(
-                "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{}\" stroke=\"none\"/>",
-                num_text(center.x),
-                num_text(-center.y),
-                num_text(r),
-                pen.color
-            )),
-            MarkerPath::Segment { a, b } => out.push_str(&format!("<path d=\"M{} L{}\" {}/>", at(a), at(b), stroke_of(pen))),
+            MarkerPath::Circle { center, r } => {
+                out.push_str("<circle cx=\"");
+                push_num_text(out, center.x);
+                out.push_str("\" cy=\"");
+                push_num_text(out, -center.y);
+                out.push_str("\" r=\"");
+                push_num_text(out, r);
+                out.push_str("\" fill=\"");
+                out.push_str(&pen.color);
+                out.push_str("\" stroke=\"none\"/>");
+            }
+            MarkerPath::Segment { a, b } => {
+                out.push_str("<path d=\"M");
+                push_at(out, a);
+                out.push_str(" L");
+                push_at(out, b);
+                out.push_str("\" ");
+                push_stroke(out, pen);
+                out.push_str("/>");
+            }
         }
     }
-    out
 }
 
 /// lookOf: what the object draws with (its pen, its fill, its hatch, a filled text's frame).
@@ -1139,16 +1308,19 @@ fn look_of(e: &Entry, cx: &Ctx, mut paints: Option<&mut Paints>) -> Look {
             } else {
                 back.clone()
             };
-            let open = e.holes.clone();
             let paint = match (paints.as_deref_mut(), a.fill_pattern < 0.0, e.fill_map.as_ref()) {
                 (Some(p), true, Some(map)) => gradient_paint(p, -a.fill_pattern, map),
                 _ => None,
             };
             let opacity = js::min(1.0, a.fill_opacity / 100.0);
-            fill = Some(Fill { color: xml_escape(&color), opacity, holes: open.clone(), paint });
-            if let (Some(h), Some(rings)) = (lines, fill_rings(&e.shape, &open)) {
-                let k = if h.page { e.scale } else { e.pattern_scale.unwrap_or(1.0) };
-                hatch = hatch_lines_svg(cx, &h.fill, &rings, e.hatch_map.as_ref(), k, e.scale, opacity);
+            fill = Some(Fill { color: xml_escape(&color), opacity, holes: e.holes.clone(), paint });
+            // the rings are only worked out for a hatch: a full circle's are 64 or more sampled points, and an
+            // unhatched drawing never reads them (the eager call cost a third of the writer on a drawing of arcs)
+            if let Some(h) = lines {
+                if let Some(rings) = fill_rings(&e.shape, &e.holes) {
+                    let k = if h.page { e.scale } else { e.pattern_scale.unwrap_or(1.0) };
+                    hatch = hatch_lines_svg(cx, &h.fill, &rings, e.hatch_map.as_ref(), k, e.scale, opacity);
+                }
             }
         }
     }
@@ -1174,55 +1346,90 @@ fn look_of(e: &Entry, cx: &Ctx, mut paints: Option<&mut Paints>) -> Look {
 }
 
 /// shapeSvg: one object's drawing (its fill, then its outline or its text or picture); None when it draws nothing.
-fn shape_svg(s: &Shape, look: &Look, dash: Option<&[f64]>, cx: &Ctx, paints: &mut Paints) -> Option<String> {
+/// shapeSvg, appended to `out`: one object's drawing (its fill, then its outline or its text or picture). False, with
+/// nothing kept, when it draws nothing.
+fn push_shape(out: &mut String, s: &Shape, look: &Look, dash: Option<&[f64]>, cx: &Ctx, paints: &mut Paints) -> bool {
+    let start = out.len();
     match s.kind.as_str() {
         "line" | "rect" | "polygon" | "polyline" => {
             let pts = s.points.as_deref().unwrap_or(&[]);
             let fills = s.kind == "rect" || s.closed || (s.kind != "line" && pts.len() > 2);
-            let mut filled = String::new();
             if fills {
                 if let Some(f) = &look.fill {
-                    filled.push_str(&shape_fill(pts, f));
+                    push_shape_fill(out, pts, f);
                 }
-                filled.push_str(&look.hatch);
+                out.push_str(&look.hatch);
             }
-            let mut outline = String::new();
             if let Some(pen) = &look.pen {
-                let piece = if let Some(hidden) = &s.hidden {
-                    visible_path_data(pts, hidden, s.closed).map(|d| format!("<path d=\"{d}\" {}/>", stroke_of(pen)))
+                let mark = out.len();
+                out.push_str("<path d=\"");
+                let drawn = if let Some(hidden) = &s.hidden {
+                    if push_visible_path_data(out, pts, hidden, s.closed) {
+                        out.push_str("\" ");
+                        push_stroke(out, pen);
+                        out.push_str("/>");
+                        true
+                    } else {
+                        false
+                    }
                 } else if let Some(dash) = dash {
-                    dashed_svg(pts, s.closed, dash, pen)
+                    // the dash's own path: its start is the mark
+                    out.truncate(mark);
+                    push_dashed(out, pts, s.closed, dash, pen)
+                } else if push_path_data(out, pts, s.closed) {
+                    out.push_str("\" ");
+                    push_stroke(out, pen);
+                    out.push_str("/>");
+                    true
                 } else {
-                    path_data(pts, s.closed).map(|d| format!("<path d=\"{d}\" {}/>", stroke_of(pen)))
+                    false
                 };
-                outline = piece.unwrap_or_default();
+                if !drawn {
+                    out.truncate(mark);
+                }
             }
-            let all = filled + &outline;
-            if all.is_empty() {
-                None
-            } else {
-                Some(all)
-            }
+            out.len() > start
         }
-        "arc" => arc_svg(s, look, dash),
+        "arc" => push_arc(out, s, look, dash),
         "text" => {
-            let under = look.text_fill.as_ref().map(|t| shape_fill(&t.corners, &t.fill)).unwrap_or_default();
-            let chars = text_svg(s, &look.ink, &cx.fonts)?;
-            Some(under + &chars)
+            if let Some(t) = &look.text_fill {
+                push_shape_fill(out, &t.corners, &t.fill);
+            }
+            if push_text(out, s, &look.ink, &cx.families) {
+                true
+            } else {
+                out.truncate(start);
+                false
+            }
         }
-        "image" => image_svg(s, paints),
-        _ => None,
+        "image" => match image_svg(s, paints) {
+            Some(x) => {
+                out.push_str(&x);
+                true
+            }
+            None => false,
+        },
+        _ => false,
     }
 }
 
 // ---- layers --------------------------------------------------------------------------------------------------------
 
-/// One object's drawing in its class group, with the shadow it casts there.
+/// One object's drawing in its class group, with the shadow it casts there: its text is `arena[start..end]`.
 struct Frag {
-    svg: String,
+    start: usize,
+    end: usize,
     shadow: Option<usize>,
     per_inch: f64,
     box_: Option<BBox>,
+}
+
+/// What a class group writes, in order: an object's drawing (a range of the arena), or the opening and closing of a
+/// shadow's group.
+enum Piece {
+    Text(usize, usize),
+    Open(String),
+    Close,
 }
 
 /// A viewport crop written as a clipPath; objects with the same crop share one.
@@ -1240,7 +1447,8 @@ struct Clips {
     by_key: HashMap<Vec<u64>, usize>,
 }
 
-fn cropped(frag: &str, clip: &Clip, outline: Option<&[Pt]>, clips: &mut Clips, used: &mut Used) -> String {
+/// The id of the clipPath a crop is written as (made the first time a crop with these numbers is asked for).
+fn clip_id(clip: &Clip, outline: Option<&[Pt]>, clips: &mut Clips, used: &mut Used) -> String {
     let mut key = vec![js::map_key(clip.bx.x0), js::map_key(clip.bx.y0), js::map_key(clip.bx.x1), js::map_key(clip.bx.y1)];
     for p in outline.unwrap_or(&[]) {
         key.push(js::map_key(p.x));
@@ -1255,7 +1463,7 @@ fn cropped(frag: &str, clip: &Clip, outline: Option<&[Pt]>, clips: &mut Clips, u
             clips.defs.len() - 1
         }
     };
-    format!("<g clip-path=\"url(#{})\">{frag}</g>", clips.defs[idx].id)
+    clips.defs[idx].id.clone()
 }
 
 fn clip_defs(clips: &Clips) -> String {
@@ -1318,8 +1526,8 @@ fn shadow_filter(cx: &Ctx, s: &DropShadow, per_inch: f64, b: BBox, filters: &mut
     id
 }
 
-/// shadowed: the frags joined, each run of consecutive ones with the same shadow in a group that casts it once.
-fn shadowed(frags: &[Frag], cx: &Ctx, filters: &mut Vec<String>, used: &mut Used) -> Vec<String> {
+/// shadowed: the frags in order, each run of consecutive ones with the same shadow in a group that casts it once.
+fn shadowed(frags: &[Frag], cx: &Ctx, filters: &mut Vec<String>, used: &mut Used) -> Vec<Piece> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < frags.len() {
@@ -1344,28 +1552,39 @@ fn shadowed(frags: &[Frag], cx: &Ctx, filters: &mut Vec<String>, used: &mut Used
         };
         if let Some((si, b)) = casts {
             let id = shadow_filter(cx, &cx.shadows[si], per_inch, b, filters, used);
-            out.push(format!("<g filter=\"url(#{id})\">"));
+            out.push(Piece::Open(format!("<g filter=\"url(#{id})\">")));
         }
         for f in &frags[i..j] {
-            out.push(f.svg.clone());
+            out.push(Piece::Text(f.start, f.end));
         }
         if casts.is_some() {
-            out.push("</g>".into());
+            out.push(Piece::Close);
         }
         i = j;
     }
     out
 }
 
+/// A class group of one layer: its objects' pieces in order (after its shadows are settled).
 struct Group {
     name: String,
     grayed: bool,
-    frags: Vec<Frag>,
+    pieces: Vec<Piece>,
 }
 
 /// renderLayer: one layer's objects in their class groups (one <g data-class> per class, in the order classes first appear).
-fn render_layer(entries: &[Entry], cx: &Ctx, boxes: &mut Vec<BBox>, clips: &mut Clips, filters: &mut Vec<String>, used: &mut Used, paints: &mut Paints) -> Vec<String> {
+fn render_layer(
+    entries: &[Entry],
+    cx: &Ctx,
+    boxes: &mut Vec<BBox>,
+    clips: &mut Clips,
+    filters: &mut Vec<String>,
+    used: &mut Used,
+    paints: &mut Paints,
+    arena: &mut String,
+) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
+    let mut frags: Vec<Vec<Frag>> = Vec::new();
     let mut index: NumMap<usize> = NumMap::default();
     for e in entries {
         let shape = &e.shape;
@@ -1374,23 +1593,30 @@ fn render_layer(entries: &[Entry], cx: &Ctx, boxes: &mut Vec<BBox>, clips: &mut 
             continue;
         }
         let dash = dash_pattern(e.line_style, &cx.dashes, e.scale);
-        let Some(outline) = shape_svg(shape, &look, dash.as_deref(), cx, paints) else { continue };
-        let markers = match &look.pen {
-            Some(pen) => markers_svg(e.markers.as_ref(), shape, pen, e.scale),
-            None => String::new(),
-        };
-        let frag = outline + &markers;
+        // the object's drawing goes at the end of the arena: its wrappers are put round it there, so no copy is made
+        let start = arena.len();
+        if !push_shape(arena, shape, &look, dash.as_deref(), cx, paints) {
+            arena.truncate(start);
+            continue;
+        }
+        if let Some(pen) = &look.pen {
+            push_markers(arena, e.markers.as_ref(), shape, pen, e.scale);
+        }
         let gi = *index.entry(js::map_key(e.class_index)).or_insert_with(|| {
-            groups.push(Group { name: e.class_name.clone(), grayed: e.class_grayed, frags: Vec::new() });
+            groups.push(Group { name: e.class_name.clone(), grayed: e.class_grayed, pieces: Vec::new() });
+            frags.push(Vec::new());
             groups.len() - 1
         });
-        let group = &mut groups[gi];
-        let grayed = e.fade && !group.grayed;
-        let faded = if grayed { format!("<g opacity=\"{GRAYED_OPACITY}\">{frag}</g>") } else { frag };
-        let svg = match &e.clip {
-            Some((clip, outline)) => cropped(&faded, clip, outline.as_deref(), clips, used),
-            None => faded,
-        };
+        if e.fade && !groups[gi].grayed {
+            arena.insert_str(start, &format!("<g opacity=\"{GRAYED_OPACITY}\">"));
+            arena.push_str("</g>");
+        }
+        if let Some((clip, outline)) = &e.clip {
+            let id = clip_id(clip, outline.as_deref(), clips, used);
+            arena.insert_str(start, &format!("<g clip-path=\"url(#{id})\">"));
+            arena.push_str("</g>");
+        }
+        let end = arena.len();
         let clip_box = e.clip.as_ref().map(|(c, _)| c.bx);
         let b = shown_bounds(shape, clip_box);
         if let Some(b) = b {
@@ -1398,16 +1624,12 @@ fn render_layer(entries: &[Entry], cx: &Ctx, boxes: &mut Vec<BBox>, clips: &mut 
         }
         // shadows[shadow] in the TypeScript: an index it does not have (or one that is not a whole number) casts none
         let shadow = e.shadow.filter(|&n| n.fract() == 0.0 && n >= 0.0 && (n as usize) < cx.shadows.len()).map(|n| n as usize);
-        group.frags.push(Frag { svg, shadow, per_inch: PAPER_INCH_MM * e.scale, box_: b });
+        frags[gi].push(Frag { start, end, shadow, per_inch: PAPER_INCH_MM * e.scale, box_: b });
     }
-    let mut out = Vec::new();
-    for g in &groups {
-        let opacity = if g.grayed { format!(" opacity=\"{GRAYED_OPACITY}\"") } else { String::new() };
-        out.push(format!("<g data-class=\"{}\"{opacity}>", xml_escape(&g.name)));
-        out.extend(shadowed(&g.frags, cx, filters, used));
-        out.push("</g>".into());
+    for (g, fs) in groups.iter_mut().zip(frags.iter()) {
+        g.pieces = shadowed(fs, cx, filters, used);
     }
-    out
+    groups
 }
 
 /// What gatherSvg always writes: the lists, and each layer's name, title and entries. Anything else (a missing list, a
@@ -1505,22 +1727,22 @@ fn gathered_from(g: &Value, entries_of: fn(&Value) -> Vec<Entry>) -> Result<Vec<
 /// svgFromGather's writing, from gatherSvg's data already read (svg_from_gather's, or the held drawing's, svg_held.rs).
 pub(crate) fn write_gathered(g: Gathered) -> Vec<String> {
     let Gathered { layers, colours, dashes, fonts, hatches, stops, shadows } = g;
-    let cx = Ctx { colours, dashes, fonts, hatches, shadows };
+    let cx = Ctx { colours, dashes, families: font_families(&fonts), hatches, shadows };
     let mut paints = Paints { ids: HashMap::new(), defs: Vec::new(), used: Used::default(), stops };
     let mut used = Used::default();
     let mut boxes: Vec<BBox> = Vec::new();
     let mut clips = Clips::default();
     let mut filters: Vec<String> = Vec::new();
-    let mut groups: Vec<Vec<String>> = Vec::new();
+    // every object's drawing, in the arena; the layers and their class groups are assembled from it at the end
+    // about 100 bytes of text an object, so the arena is not regrown (and copied) as it fills
+    let mut arena = String::with_capacity(layers.iter().map(|l| l.entries.len()).sum::<usize>() * 100);
+    let mut layer_out: Vec<(String, Vec<Group>)> = Vec::new();
 
     for GatheredLayer { name, title, entries } in layers {
         let id = unique_id(&sanitize_id(&name), &mut used);
         let label = if title.is_empty() { name } else { format!("{name} ({title})") };
-        let body = render_layer(&entries, &cx, &mut boxes, &mut clips, &mut filters, &mut used, &mut paints);
-        let mut group = vec![format!("<g id=\"{id}\" inkscape:groupmode=\"layer\" inkscape:label=\"{}\">", xml_escape(&label))];
-        group.extend(body);
-        group.push("</g>\n".into());
-        groups.push(group);
+        let groups = render_layer(&entries, &cx, &mut boxes, &mut clips, &mut filters, &mut used, &mut paints, &mut arena);
+        layer_out.push((format!("<g id=\"{id}\" inkscape:groupmode=\"layer\" inkscape:label=\"{}\">", xml_escape(&label)), groups));
     }
 
     let bounds = union_bounds(&boxes).unwrap_or(BBox { x0: 0.0, y0: 0.0, x1: 1.0, y1: 1.0 });
@@ -1528,33 +1750,73 @@ pub(crate) fn write_gathered(g: Gathered) -> Vec<String> {
     let parts: Vec<&str> = vb.split(' ').collect();
     let vb_w = js::to_number(parts[2]);
     let vb_h = js::to_number(parts[3]);
-    let mut out: Vec<String> = vec![format!(
+    let mut out = String::with_capacity(arena.len() + 4096);
+    out.push_str(&format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" \
          xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{}mm\" height=\"{}mm\" \
          viewBox=\"{vb}\" fill=\"none\">\n",
         num_text(vb_w),
         num_text(vb_h)
-    )];
-    let defs = clip_defs(&clips);
-    if !defs.is_empty() {
-        out.push(defs);
-    }
+    ));
+    out.push_str(&clip_defs(&clips));
     if !filters.is_empty() {
-        out.push("<defs>".into());
-        out.extend(filters);
-        out.push("</defs>\n".into());
+        out.push_str("<defs>");
+        for f in &filters {
+            out.push_str(f);
+        }
+        out.push_str("</defs>\n");
     }
     if !paints.defs.is_empty() {
-        out.push("<defs>".into());
-        out.extend(paints.defs);
-        out.push("</defs>\n".into());
+        out.push_str("<defs>");
+        for d in &paints.defs {
+            out.push_str(d);
+        }
+        out.push_str("</defs>\n");
     }
-    for group in groups {
-        out.extend(group);
+    for (open, groups) in &layer_out {
+        out.push_str(open);
+        for g in groups {
+            out.push_str("<g data-class=\"");
+            push_xml_escape(&mut out, &g.name);
+            out.push('"');
+            if g.grayed {
+                out.push_str(&format!(" opacity=\"{GRAYED_OPACITY}\""));
+            }
+            out.push('>');
+            for p in &g.pieces {
+                match p {
+                    Piece::Text(a, b) => out.push_str(&arena[*a..*b]),
+                    Piece::Open(s) => out.push_str(s),
+                    Piece::Close => out.push_str("</g>"),
+                }
+            }
+            out.push_str("</g>");
+        }
+        out.push_str("</g>\n");
     }
-    out.push("</svg>\n".into());
-    join_parts(&out)
+    out.push_str("</svg>\n");
+    split_parts(out)
+}
+
+/// The text cut into parts of about PART_CHARS bytes at character boundaries (one part for a text under that): the
+/// parts join to the text, which is all a caller needs.
+fn split_parts(mut text: String) -> Vec<String> {
+    if text.len() < PART_CHARS {
+        return vec![text];
+    }
+    let mut parts = Vec::new();
+    while text.len() >= PART_CHARS {
+        let mut cut = PART_CHARS;
+        while !text.is_char_boundary(cut) {
+            cut += 1;
+        }
+        let rest = text.split_off(cut);
+        parts.push(text);
+        text = rest;
+    }
+    parts.push(text);
+    parts
 }
 
 // ---- probes: the writer's small pieces on their own, for the check (svgWriteWasm.check.ts) ----------------------------
