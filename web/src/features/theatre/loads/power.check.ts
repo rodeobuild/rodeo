@@ -2,7 +2,7 @@
 // look demand. Run with: npx tsx src/features/theatre/loads/power.check.ts
 
 import assert from "node:assert/strict";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import type { Look } from "../showTypes.ts";
 import { balancePhases, imbalanceOf, loadKeyOf, loadsOf, lookDemand, neutralAmps, phaseAmps, phaseNumber, serviceAmps } from "./power.ts";
 

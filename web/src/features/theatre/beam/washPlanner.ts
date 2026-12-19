@@ -8,7 +8,7 @@ import { h } from "../../../app/dom.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField } from "../../../app/toolPrefs.ts";
-import { aimTo, DEFAULT_HEIGHT_MM, DEFAULT_TYPE, FIXTURE_TYPES, fixtureType, FOCUS_PLANE_MM } from "../fixture.ts";
+import { aimTo, DEFAULT_HEIGHT_MM, DEFAULT_TYPE, FIXTURE_TYPES, fixtureType, FOCUS_PLANE_MM } from "@rodeo.build/stage/fixture";
 import { placeInstrument } from "../instrument.ts";
 import { fromStage } from "../stage.ts";
 import { lengthText, stageFrame } from "../stageTool.ts";

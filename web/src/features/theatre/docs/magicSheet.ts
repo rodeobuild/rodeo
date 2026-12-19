@@ -7,8 +7,8 @@
 
 import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
 import type { Pt } from "@rodeo.build/vwx";
-import { naturalCompare, type Fixture } from "../fixture.ts";
-import { colorOf, type Rgb } from "../gels.ts";
+import { naturalCompare, type Fixture } from "@rodeo.build/stage/fixture";
+import { colorOf, type Rgb } from "@rodeo.build/stage/gels";
 import { toStage, type StageFrame } from "../stage.ts";
 
 export type Grouping = "purposeColour" | "colour" | "position";

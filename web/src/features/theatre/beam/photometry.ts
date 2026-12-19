@@ -5,8 +5,8 @@
 // leaves out light bounced off the stage and walls and the lamp's ageing; a gel counts by its brightness.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { FOCUS_PLANE_MM, type Fixture } from "../fixture.ts";
-import { colorOf } from "../gels.ts";
+import { FOCUS_PLANE_MM, type Fixture } from "@rodeo.build/stage/fixture";
+import { colorOf } from "@rodeo.build/stage/gels";
 
 /** What the light model reads of an instrument. */
 export type Photometric = Pick<Fixture, "at" | "heightMm" | "focus" | "beamDeg" | "fieldDeg" | "lumens" | "channel" | "color">;

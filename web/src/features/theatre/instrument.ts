@@ -14,10 +14,10 @@ import { errorMessage } from "../../app/toast.ts";
 import type { EditSession, Pt, RecordValue } from "@rodeo.build/vwx";
 import { pluginLightsChanged, registerPluginLight } from "@rodeo.build/vwx/lightingDevice";
 import { mapSolid } from "@rodeo.build/geom/solids3d";
-import { DEFAULT_TYPE, editValues, FIELD, FIXTURE_TYPES, fixtureType, foreignValues, INSTRUMENT, instrumentFields, patchText, readFixtures, type Fixture, type FixtureEdit } from "./fixture.ts";
+import { DEFAULT_TYPE, editValues, FIELD, FIXTURE_TYPES, fixtureType, foreignValues, INSTRUMENT, instrumentFields, patchText, readFixtures, type Fixture, type FixtureEdit } from "@rodeo.build/stage/fixture";
 import type { LegendField } from "./devices/legendBook.ts";
 import { legendNamed, readLegends } from "./devices/legendData.ts";
-import { colorOf, hexOf } from "./gels.ts";
+import { colorOf, hexOf } from "@rodeo.build/stage/gels";
 import { levelOf, onLevels } from "./levels.ts";
 
 /** The drawing's instruments, read once per change of it. */

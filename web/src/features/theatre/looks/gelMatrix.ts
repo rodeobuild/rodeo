@@ -3,7 +3,7 @@
 // turns (the hue shift). A paint that loses most of its brightness goes muddy or black ("dead"); one whose hue
 // turns far goes another colour ("shifted"). These are not spectral figures: test swatches under the real light.
 
-import { colorOf, multiply, type Rgb } from "../gels.ts";
+import { colorOf, multiply, type Rgb } from "@rodeo.build/stage/gels";
 
 /** A loss above this share of the paint's brightness flags it dead. */
 export const DEAD_LOSS = 0.75;

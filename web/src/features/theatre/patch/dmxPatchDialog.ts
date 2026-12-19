@@ -9,7 +9,7 @@
 import { h } from "../../../app/dom.ts";
 import { confirmDialog, showDialog } from "../../../app/menubar.ts";
 import { toast } from "../../../app/toast.ts";
-import type { Fixture, FixtureEdit } from "../fixture.ts";
+import type { Fixture, FixtureEdit } from "@rodeo.build/stage/fixture";
 import { editFixtures, fixtures } from "../instrument.ts";
 import { counted, describeFixture, isPatched, spanOf, UNIVERSE_SIZE } from "./patch.ts";
 import { freeStart, nextChannel, nextConflict, PATCH_ISSUES, patchIssues, patchOrder, patchRun, universeCells, unpatched, type CellState, type PatchFields, type PatchRow } from "./dmxPatch.ts";

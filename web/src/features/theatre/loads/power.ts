@@ -3,8 +3,8 @@
 // each saved look draws at its levels. Pure: watts and amps. It leaves out demand factors, cable runs, breakers and
 // the dimmers' own losses, and reads the watts as the instruments' ratings.
 
-import type { Fixture } from "../fixture.ts";
-import { naturalCompare } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
+import { naturalCompare } from "@rodeo.build/stage/fixture";
 import type { Look } from "../showTypes.ts";
 
 /** One supply load: a circuit, a dimmer, or an instrument on its own. */

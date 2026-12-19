@@ -3,7 +3,7 @@
 // on the focus plane (a beam is a cone, so its pool is the cone's cut across its angle). It leaves out
 // the beam's shape past the focus and any shutter or gobo edge. Pure: lengths in mm, angles in degrees.
 
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 
 export interface Beam {
   /** the lens to the focus, across the plan, mm */

@@ -5,7 +5,7 @@
 // at 4, 76 mm across the map (k = 72/2000): a channel at 1000 mm sits at 40 mm, midway, with no push apart.
 
 import assert from "node:assert/strict";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { magicLayout, type MagicOptions } from "./magicSheet.ts";
 
 const frame = { x: 0, y: 0, upDeg: 90 };

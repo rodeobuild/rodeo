@@ -4,7 +4,7 @@
 // an edge that never comes down (a beam aimed level or up) stops at a length set by the focus. Pure: plain
 // numbers in mm and degrees, so it runs in Node; beams3d.ts builds the meshes from it.
 
-import type { FocusPoint } from "../fixture.ts";
+import type { FocusPoint } from "@rodeo.build/stage/fixture";
 
 /** How many points go round a beam's edge. */
 export const BEAM_SEGMENTS = 36;

@@ -4,7 +4,7 @@
 // file's columns linked to those fields and read back onto the instruments its key column names. Lengths
 // go out and come in through the formatters the caller passes, in the drawing's units. Pure.
 
-import { FIXTURE_TYPES, type Fixture, type FixtureEdit } from "../fixture.ts";
+import { FIXTURE_TYPES, type Fixture, type FixtureEdit } from "@rodeo.build/stage/fixture";
 
 export const UID = "UID";
 

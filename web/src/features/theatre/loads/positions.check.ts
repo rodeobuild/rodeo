@@ -2,7 +2,7 @@
 // Run with: npx tsx src/features/theatre/loads/positions.check.ts
 
 import assert from "node:assert/strict";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import type { PositionInfo } from "../showTypes.ts";
 import type { StageFrame } from "../stage.ts";
 import { checkOf, infoOf, NO_POSITION, positionsOf } from "./positions.ts";

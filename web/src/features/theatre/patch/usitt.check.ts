@@ -2,7 +2,7 @@
 //   npx tsx src/features/theatre/patch/usitt.check.ts
 
 import assert from "node:assert/strict";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { asciiPatch, patchRows, PATCH_HEADINGS, usittPatch, wholeChannel } from "./usitt.ts";
 
 const base: Fixture = {

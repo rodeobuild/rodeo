@@ -15,7 +15,7 @@ import { LABEL_BOXES, LABEL_SPOTS, type LabelBox, type LabelSpot } from "@rodeo.
 import { showDialog } from "../../../app/menubar.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import { FIELD, INSTRUMENT } from "../fixture.ts";
+import { FIELD, INSTRUMENT } from "@rodeo.build/stage/fixture";
 import { fixtures, redrawInstruments } from "../instrument.ts";
 import { writeShowIn } from "../show.ts";
 import { freeLegendName, labelSummary, LEGEND_FIELDS, LEGEND_KEY, STARTER_LABELS, type Legend, type LegendBook, type LegendField, type LegendLabel } from "./legendBook.ts";

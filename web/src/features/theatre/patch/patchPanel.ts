@@ -6,7 +6,7 @@
 import { h } from "../../../app/dom.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { editFixtures, fixtures } from "../instrument.ts";
 import { stageFrame } from "../stageTool.ts";
 import { dataTable, noteLine, openPanel, tabs, type Column, type OpenPanel, type Tab } from "../ui.ts";

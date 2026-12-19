@@ -5,7 +5,7 @@
 // stage frame from stage.ts. It leaves out cable, shackles, bridles and dynamic loads.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { naturalCompare, type Fixture } from "../fixture.ts";
+import { naturalCompare, type Fixture } from "@rodeo.build/stage/fixture";
 import type { PositionInfo } from "../showTypes.ts";
 import { DEFAULT_STAGE, fromStage, toStage, type StageFrame } from "../stage.ts";
 import { solveBeam, type BeamResult, type PointLoad } from "./beam.ts";

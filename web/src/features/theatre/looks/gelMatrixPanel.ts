@@ -6,8 +6,8 @@
 import { h } from "../../../app/dom.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import { naturalCompare } from "../fixture.ts";
-import { colorOf, GELS, gelOf, hexOf, type Rgb } from "../gels.ts";
+import { naturalCompare } from "@rodeo.build/stage/fixture";
+import { colorOf, GELS, gelOf, hexOf, type Rgb } from "@rodeo.build/stage/gels";
 import { fixtures } from "../instrument.ts";
 import { readShow, writeShow } from "../show.ts";
 import { csvText, downloadText, noteLine, openPanel, type OpenPanel } from "../ui.ts";

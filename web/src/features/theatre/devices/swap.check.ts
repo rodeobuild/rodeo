@@ -1,7 +1,7 @@
 // Node check of Swap Lighting Devices' sums. Run from web/: npx tsx src/features/theatre/devices/swap.check.ts
 
 import assert from "node:assert/strict";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { swapDevices, swapOptionsOf, SWAP_DEFAULTS } from "./swap.ts";
 
 const base = { layerId: "L", classIndex: 1, native: true, label: "", glyph: "profile", footprint: 1, color: "", gobo: "", purpose: "", accessory: "", notes: "", watts: 0, weightKg: 0, beamDeg: 0, fieldDeg: 0, lumens: 0, focus: null, aimDeg: 0 } as unknown as Fixture;

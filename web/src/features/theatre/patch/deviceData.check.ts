@@ -1,5 +1,5 @@
 // npx tsx src/features/theatre/patch/deviceData.check.ts
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { autoLink, deviceDataText, deviceTable, likelyField, likelyKey, patchTwice, planImport, UID, type LengthText } from "./deviceData.ts";
 
 let failed = 0;

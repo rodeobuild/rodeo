@@ -5,7 +5,7 @@
 // the throw for depth), and the predicted light is worked out through photometry.ts. It leaves out what
 // else hangs on the pipe and whether the pipe is long enough; Wash Planner places what this returns.
 
-import { DEFAULT_TYPE, fixtureType } from "../fixture.ts";
+import { DEFAULT_TYPE, fixtureType } from "@rodeo.build/stage/fixture";
 import { coverage, type LuxStats, type Photometric } from "./photometry.ts";
 
 /** A point in stage terms, mm. */
