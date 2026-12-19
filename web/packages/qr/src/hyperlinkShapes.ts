@@ -8,7 +8,11 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import type { MarkerText } from "@rodeo.build/stage/markerShapes";
-import { moduleRects, qrModules } from "./qrCode.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { moduleRectsTs, qrModulesTs } from "./qrCode.ts";
+import { wasm } from "./wasm.ts";
+
+const TOO_LONG = "That's too long for a QR code: it holds up to 2,331 bytes.";
 
 /** a QR code's light margin, in modules, as the standard asks */
 export const QUIET_MODULES = 4;
@@ -45,11 +49,34 @@ export function hyperlinkLabel(text: string, size: number): HyperlinkDrawing {
 }
 
 /** A QR code holding `text`, `width` across with its margin, centred on the origin; or why it can't be drawn. */
+/** A QR code holding `text`, `width` across with its margin, centred on the origin; or why it can't be drawn. The points
+ * come from qr.wasm (op 2: the encode, the rectangles and the points in one call) when `wasm` has the module, else
+ * hyperlinkQrTs: the same drawing either way. */
 export function hyperlinkQr(text: string, width: number): HyperlinkDrawing | string {
   if (!text) return "Enter the text or URL the QR code holds.";
   if (!(width > 0)) return "Set the QR code's image width over 0.";
-  const m = qrModules(text);
-  if (!m) return "That's too long for a QR code: it holds up to 2,331 bytes.";
+  const flat = wasm.call(2, [new TextEncoder().encode(text), width, QUIET_MODULES]);
+  if (flat === NO_WASM) return hyperlinkQrTs(text, width);
+  const f = flat as Float64Array;
+  if (f[0] === 0) return TOO_LONG;
+  const h = width / 2;
+  const dark: Pt[] = [];
+  for (let i = 1; i < f.length; i += 2) dark.push({ x: f[i]!, y: f[i + 1]! });
+  const back = [
+    { x: -h, y: -h },
+    { x: h, y: -h },
+    { x: h, y: h },
+    { x: -h, y: h },
+  ];
+  return { links: [], texts: [], qr: { back, dark } };
+}
+
+/** hyperlinkQr in TypeScript: the fallback, and the reference the module's points are checked against. */
+export function hyperlinkQrTs(text: string, width: number): HyperlinkDrawing | string {
+  if (!text) return "Enter the text or URL the QR code holds.";
+  if (!(width > 0)) return "Set the QR code's image width over 0.";
+  const m = qrModulesTs(text);
+  if (!m) return TOO_LONG;
   const n = m.length;
   const k = width / (n + 2 * QUIET_MODULES);
   const h = width / 2;
@@ -57,7 +84,7 @@ export function hyperlinkQr(text: string, width: number): HyperlinkDrawing | str
   const at = (x: number, y: number): Pt => ({ x: (x - n / 2) * k, y: (n / 2 - y) * k });
   const dark: Pt[] = [];
   const corners: Pt[] = [];
-  for (const r of moduleRects(m)) {
+  for (const r of moduleRectsTs(m)) {
     const c = at(r.x, r.y);
     corners.push(c);
     dark.push(c, at(r.x, r.y + r.h), at(r.x + r.w, r.y + r.h), at(r.x + r.w, r.y), c);
