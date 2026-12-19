@@ -353,7 +353,7 @@ interface FlatBoltDrawing {
 }
 
 /** The runs of a flat point list, cut by each run's count of points. */
-function boltRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
+export function boltRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
   const out: Pt[][] = [];
   let i = 0;
   for (const n of lens) {
@@ -1004,6 +1004,8 @@ export function pointedShank(t: BoltThread, length: number, point: ThumbPoint, d
   const chamfer = pointChamfer(t, point, size);
   const depth = endChamfer(t);
   const cone = chamfer > depth + 1e-9 ? chamfer - depth : 0;
+  // a detailed or schematic thread with no pitch, or with more than shaftShapes' 2000 turns, would step for ever: refused
+  if ((display === "detailed" || display === "schematic") && !(t.pitch > 0 && (body - cone) / t.pitch <= 2000)) throw new Error("A detailed or schematic thread needs a pitch above 0 and at most 2000 turns.");
   const segments = [
     ...(plain > 1e-9 ? [straight(plain, plainDiameter)] : []),
     threaded(t, body - cone, Math.min(chamfer, depth)),

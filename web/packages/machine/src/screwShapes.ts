@@ -9,8 +9,10 @@
 // its thread displays. Sizes are mm.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { lathe, polygonBody, type Solid } from "@rodeo.build/geom/solids3d";
-import { either, endChamfer, inBox, inCircle, inPolygon, outside, pointChamfer, pointedShank, pointFace, pointLength, type BoltThread, type PointSize, type ThumbPoint } from "./boltShapes.ts";
+import { boltRuns, either, endChamfer, inBox, inCircle, inPolygon, outside, pointChamfer, pointedShank, pointFace, pointLength, type BoltThread, type PointSize, type ThumbPoint } from "./boltShapes.ts";
+import { wasm } from "./wasm.ts";
 import { lockWasher, nut, plainWasher, type FastenerView, type NutBody, type PlainWasher } from "./fastenerShapes.ts";
 import { hexTop, prismFaces, type Chamfered } from "./nutShapes.ts";
 import { arc, type FastenerDrawing } from "./rivetShapes.ts";
@@ -291,6 +293,8 @@ function taperedShank(D: number, length: number, threadLength: number, w: WoodTh
   const hidden: Pt[][] = [];
   let right: Pt[];
   let left: Pt[];
+  // a wood thread with no pitch, or with more than 2000 turns, would step for ever: refused (the module hands it over)
+  if (w.threads && !(w.pitch > 0 && (yT - yE) / w.pitch <= 2000)) throw new Error("A wood thread needs a pitch above 0 and at most 2000 turns.");
   if (w.threads) {
     // crests and roots each half a pitch apart, the left side half a pitch behind the right
     const side = (phase: number): Pt[] => {
@@ -514,8 +518,79 @@ function drawCircle(d: Drawing, radius: number, covered: ((p: Pt) => boolean) | 
   else d.lines.push(...runs);
 }
 
-/** A screw with its washers and nut from the front, side, top or bottom; what's nearer hides what's behind. */
+// The routed export (module 15 in machine.wasm, rust/src/screw_shapes.rs, op 1502): a screw with its washers and nut in one
+// call, its points flat. A screw alone is this with no washers (screw calls it). Falls back on combinationTs when the module
+// is not in or hands its input over.
+
+/** A drawing as machine.wasm returns it: each run's points flat with its count, the circles flat. */
+interface FlatScrewDrawing {
+  readonly outlines: Float64Array;
+  readonly outlineLens: readonly number[];
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly circles: Float64Array;
+  readonly hidden: Float64Array;
+  readonly hiddenLens: readonly number[];
+}
+
+/** A fastener drawing from the module's answer (the keys in the order the TypeScript body makes them). */
+function screwDrawingOf(v: unknown): FastenerDrawing {
+  const f = v as FlatScrewDrawing;
+  const circles: FastenerDrawing["circles"][number][] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return { outlines: boltRuns(f.outlines, f.outlineLens), lines: boltRuns(f.lines, f.lineLens), circles, arcs: [], hidden: boltRuns(f.hidden, f.hiddenLens) };
+}
+
+/** A stack item as the module takes it: a nut's parts, or a washer's three sizes. */
+function itemInput(i: StackItem): unknown[] {
+  if (i.kind === "nut") {
+    const n = i.nut;
+    return ["nut", n.shape, n.major, n.minor, n.flats, n.height, n.chamfered, n.washer ? 1 : 0, n.washer?.diameter ?? 0, n.washer?.height ?? 0, n.slots ? 1 : 0, n.slots?.width ?? 0, n.slots?.floor ?? 0, n.slots?.crown ?? null];
+  }
+  return [i.kind === "lock" ? "lock" : "washer", i.washer.inside, i.washer.outside, i.washer.thickness];
+}
+
+/** The argument list machine.wasm reads for a screw and its stacks (rust/src/screw_shapes.rs, decode): every optional part as its flag then its sizes, or zeros and a null where absent. */
+export function screwInput(c: Combination, view: FastenerView, beyond: number | null): unknown[] {
+  const s = c.screw;
+  const h = s.head;
+  const sk = h.socket;
+  const pz = s.pointSize ?? {};
+  const sh = s.shoulder;
+  const w = s.wood;
+  return [
+    h.kind, h.width, h.height, h.crown, h.radius,
+    sk ? 1 : 0, sk?.flats ?? 0, sk?.depth ?? 0, sk?.spline === true ? 1 : 0,
+    h.slot ? 1 : 0, h.slot?.width ?? 0, h.slot?.depth ?? 0,
+    h.flange ? 1 : 0, h.flange?.diameter ?? 0, h.flange?.thickness ?? 0,
+    h.washerFace ? 1 : 0, h.washerFace?.diameter ?? 0, h.washerFace?.height ?? 0,
+    h.angle, h.rounded ? 1 : 0,
+    h.recess ? 1 : 0, h.recess?.kind ?? "", h.recess?.width ?? 0, h.recess?.depth ?? 0,
+    h.neck ? 1 : 0, h.neck?.flats ?? 0, h.neck?.depth ?? 0,
+    h.edge ?? null,
+    s.thread.diameter, s.thread.pitch,
+    s.length, s.threadLength, s.point,
+    pz.diameter ?? null, pz.length ?? null, pz.tip ?? null, pz.angle ?? null, pz.radius ?? null,
+    sh ? 1 : 0, sh?.diameter ?? 0, sh?.length ?? 0, sh?.undercut?.diameter ?? null,
+    s.display, s.fillet ? 1 : 0,
+    w ? 1 : 0, w?.root ?? 0, w?.pitch ?? 0, w?.taper ?? 0, w?.point ?? "", w?.end ?? null, w?.threads ? 1 : 0,
+    view, beyond,
+    c.bearing,
+    c.top.length, ...c.top.flatMap(itemInput),
+    c.bottom.length, ...c.bottom.flatMap(itemInput),
+  ];
+}
+
+/** A screw with its washers and nut from the front, side, top or bottom, in one call; what's nearer hides what's behind. */
 export function combination(c: Combination, view: FastenerView, beyond: number | null): FastenerDrawing {
+  const input = screwInput(c, view, beyond);
+  if (!input.every((v) => typeof v !== "number" || Number.isFinite(v))) return combinationTs(c, view, beyond);
+  const out = wasm.call(1502, input);
+  return out !== NO_WASM ? screwDrawingOf(out) : combinationTs(c, view, beyond);
+}
+
+/** A screw with its washers and nut from the front, side, top or bottom; what's nearer hides what's behind. */
+export function combinationTs(c: Combination, view: FastenerView, beyond: number | null): FastenerDrawing {
   const d = empty();
   const s = c.screw;
   const h = s.head;
