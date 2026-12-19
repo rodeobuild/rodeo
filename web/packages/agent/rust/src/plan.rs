@@ -1104,7 +1104,7 @@ fn band_list(v: &Value) -> Result<Vec<SwPiece>, String> {
                 }
                 Ok(x)
             };
-            Ok(SwPiece { f: 0, x0: n("x0")?, x1: n("x1")?, lo0: n("lo0")?, hi0: n("hi0")?, lo1: n("lo1")?, hi1: n("hi1")?, lines: Vec::new() })
+            Ok(SwPiece { f: index(o.get("f"))?, x0: n("x0")?, x1: n("x1")?, lo0: n("lo0")?, hi0: n("hi0")?, lo1: n("lo1")?, hi1: n("hi1")?, lines: Vec::new() })
         })
         .collect()
 }
@@ -1317,7 +1317,7 @@ pub fn sweep_bands(lines: &[Sw], f: usize, idx: &[usize], min_t: f64, max_t: f64
 }
 
 /// fitRun: the centre line of a run of pieces (across = al + be·along) and their mean thickness.
-pub fn fit_run(pieces: &[SwPiece], parallel: f64) -> SwRun {
+pub fn fit_run(pieces: &[&SwPiece], parallel: f64) -> SwRun {
     let (mut sw, mut sx, mut sc, mut st) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
     for p in pieces {
         let w = (p.x1 - p.x0).max(1.0);
@@ -1344,6 +1344,107 @@ pub fn fit_run(pieces: &[SwPiece], parallel: f64) -> SwRun {
         x1 = x1.max(p.x1);
     }
     SwRun { x0, x1, al: mc - be * mx, be, t: st / sw }
+}
+
+/// A run as runs_of hands it back: its family, the pieces it is made of (indices into the input, in order), and its fit.
+pub struct RunOut {
+    pub f: usize,
+    pub members: Vec<usize>,
+    pub run: SwRun,
+}
+
+fn find_root(parent: &mut [usize], mut i: usize) -> usize {
+    while parent[i] != i {
+        parent[i] = parent[parent[i]];
+        i = parent[i];
+    }
+    i
+}
+
+/// The fit of the pieces `members` (of `pieces`), as plan.ts's fitRun.
+fn run_of(pieces: &[SwPiece], members: &[usize], parallel: f64) -> RunOut {
+    let refs: Vec<&SwPiece> = members.iter().map(|&i| &pieces[i]).collect();
+    RunOut { f: pieces[members[0]].f, members: members.to_vec(), run: fit_run(&refs, parallel) }
+}
+
+/// runsOf: the pieces of each family joined across junctions (centres within 12 and thickness within 15), each
+/// group of joined pieces ordered along its family and cut into runs where the gap is more than a wall's
+/// thickness plus SNAP, each run fitted. One list of runs per group, in the order the groups first appear.
+pub fn runs_of(pieces: &[SwPiece], max_t: f64, parallel: f64) -> Vec<Vec<RunOut>> {
+    let n = pieces.len();
+    let pc: Vec<f64> = pieces.iter().map(|p| (p.lo0 + p.hi0 + p.lo1 + p.hi1) / 4.0).collect();
+    let pt: Vec<f64> = pieces.iter().map(|p| (p.hi0 - p.lo0 + p.hi1 - p.lo1) / 2.0).collect();
+    let mut parent: Vec<usize> = (0..n).collect();
+    // each family's pieces, in the order the families first appear
+    let mut fam_pos: HashMap<usize, usize> = HashMap::new();
+    let mut fam_lists: Vec<Vec<usize>> = Vec::new();
+    for (i, p) in pieces.iter().enumerate() {
+        let at = *fam_pos.entry(p.f).or_insert_with(|| {
+            fam_lists.push(Vec::new());
+            fam_lists.len() - 1
+        });
+        fam_lists[at].push(i);
+    }
+    for list in fam_lists.iter_mut() {
+        list.sort_by(|&i, &j| by_diff(pc[i] - pc[j]));
+        for k in 0..list.len() {
+            let mut m = k + 1;
+            while m < list.len() && pc[list[m]] - pc[list[k]] <= 12.0 {
+                if (pt[list[m]] - pt[list[k]]).abs() <= 15.0 {
+                    let a = find_root(&mut parent, list[k]);
+                    let b = find_root(&mut parent, list[m]);
+                    if a != b {
+                        parent[a] = b;
+                    }
+                }
+                m += 1;
+            }
+        }
+    }
+    // groups by their root, in the order each first appears
+    let mut root_at: HashMap<usize, usize> = HashMap::new();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for i in 0..n {
+        let r = find_root(&mut parent, i);
+        let at = *root_at.entry(r).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[at].push(i);
+    }
+    let mut out = Vec::new();
+    for mut g in groups {
+        g.sort_by(|&i, &j| by_diff(pieces[i].x0 - pieces[j].x0));
+        let mut runs = Vec::new();
+        let mut cur = vec![g[0]];
+        let mut end = pieces[g[0]].x1;
+        for &i in &g[1..] {
+            let p = &pieces[i];
+            if p.x0 - end <= max_t + SNAP {
+                cur.push(i);
+                end = js::max(end, p.x1);
+            } else {
+                runs.push(run_of(pieces, &cur, parallel));
+                cur = vec![i];
+                end = p.x1;
+            }
+        }
+        runs.push(run_of(pieces, &cur, parallel));
+        out.push(runs);
+    }
+    out
+}
+
+fn run_out_value(r: &RunOut) -> Value {
+    Obj::new()
+        .set("f", r.f as f64)
+        .set("members", Value::Nums(r.members.iter().map(|&i| i as f64).collect()))
+        .set("x0", r.run.x0)
+        .set("x1", r.run.x1)
+        .set("al", r.run.al)
+        .set("be", r.run.be)
+        .set("t", r.run.t)
+        .into()
 }
 
 fn sw_piece_value(p: &SwPiece) -> Value {
@@ -1504,6 +1605,13 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         let r = extent_of(input.at(0));
         return Ok(Obj::new().set("x0", r[0]).set("y0", r[1]).set("x1", r[2]).set("y1", r[3]).into());
     }
+    if op == 20 {
+        let pieces = band_list(input.at(0))?;
+        let max_t = num(input.at(1))?;
+        let parallel = num(input.at(2))?;
+        let groups = runs_of(&pieces, max_t, parallel);
+        return Ok(Value::Arr(groups.iter().map(|g| Value::Arr(g.iter().map(run_out_value).collect())).collect()));
+    }
     if op == 17 {
         let lines = sw_list(input.at(0))?;
         let f = index(input.at(1))?;
@@ -1524,7 +1632,8 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         if pieces.is_empty() {
             return Err(to_typescript("a run has no pieces"));
         }
-        let r = fit_run(&pieces, parallel);
+        let refs: Vec<&SwPiece> = pieces.iter().collect();
+        let r = fit_run(&refs, parallel);
         return Ok(Obj::new().set("x0", r.x0).set("x1", r.x1).set("al", r.al).set("be", r.be).set("t", r.t).into());
     }
     if op == 12 {

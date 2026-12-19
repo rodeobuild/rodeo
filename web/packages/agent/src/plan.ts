@@ -935,9 +935,68 @@ export function fitRunTs(f: number, pieces: Piece[]): Run {
   return { f, pieces, x0, x1, al: mc - be * mx, be, t: st / sw };
 }
 
+/**
+ * readPlan's runs step: the pieces of each family joined across junctions (their centres and thickness close), each
+ * group of joined pieces cut into runs where it stops, and each run fitted. The module does this in one call
+ * (operation 20, runsOf); this is the TypeScript it answers to the bit.
+ */
+export function runsOfTs(pieces: Piece[], maxT: number): Run[][] {
+  const pc = pieces.map((p) => (p.lo0 + p.hi0 + p.lo1 + p.hi1) / 4);
+  const pt = pieces.map((p) => (p.hi0 - p.lo0 + p.hi1 - p.lo1) / 2);
+  const uf = new UnionFind(pieces.length);
+  const byFam = new Map<number, number[]>();
+  pieces.forEach((p, i) => {
+    const list = byFam.get(p.f);
+    if (list) list.push(i);
+    else byFam.set(p.f, [i]);
+  });
+  for (const list of byFam.values()) {
+    list.sort((i, j) => pc[i] - pc[j]);
+    for (let k = 0; k < list.length; k++) {
+      for (let m = k + 1; m < list.length && pc[list[m]] - pc[list[k]] <= 12; m++) if (Math.abs(pt[list[m]] - pt[list[k]]) <= 15) uf.union(list[k], list[m]);
+    }
+  }
+  const groups = new Map<number, Piece[]>();
+  pieces.forEach((p, i) => {
+    const r = uf.find(i);
+    const list = groups.get(r);
+    if (list) list.push(p);
+    else groups.set(r, [p]);
+  });
+  const runGroups: Run[][] = [];
+  for (const g of groups.values()) {
+    g.sort((p, q) => p.x0 - q.x0);
+    const runs: Run[] = [];
+    let cur = [g[0]];
+    let end = g[0].x1;
+    for (const p of g.slice(1)) {
+      if (p.x0 - end <= maxT + SNAP) {
+        cur.push(p);
+        end = Math.max(end, p.x1);
+      } else {
+        runs.push(fitRunTs(g[0].f, cur));
+        cur = [p];
+        end = p.x1;
+      }
+    }
+    runs.push(fitRunTs(g[0].f, cur));
+    runGroups.push(runs);
+  }
+  return runGroups;
+}
+
+/** runsOfTs, routed to agent.wasm (operation 20): the pieces go in as their extents, the runs come back as indices. */
+export function runsOf(pieces: Piece[], maxT: number): Run[][] {
+  const out = wasm.call(20, [pieces.map((p) => ({ f: p.f, x0: p.x0, x1: p.x1, lo0: p.lo0, hi0: p.hi0, lo1: p.lo1, hi1: p.hi1 })), maxT, PARALLEL]);
+  if (out === NO_WASM) return runsOfTs(pieces, maxT);
+  return (out as { f: number; members: number[]; x0: number; x1: number; al: number; be: number; t: number }[][]).map((group) =>
+    group.map((r) => ({ f: r.f, pieces: r.members.map((i) => pieces[i]), x0: r.x0, x1: r.x1, al: r.al, be: r.be, t: r.t })),
+  );
+}
+
 /** fitRun, routed to agent.wasm (operation 18); the pieces are kept as they are, the module answers the fit. */
 export function fitRun(f: number, pieces: Piece[]): Run {
-  const out = wasm.call(18, [pieces.map((p) => ({ x0: p.x0, x1: p.x1, lo0: p.lo0, hi0: p.hi0, lo1: p.lo1, hi1: p.hi1 })), f, PARALLEL]);
+  const out = wasm.call(18, [pieces.map((p) => ({ f: p.f, x0: p.x0, x1: p.x1, lo0: p.lo0, hi0: p.hi0, lo1: p.lo1, hi1: p.hi1 })), f, PARALLEL]);
   if (out === NO_WASM) return fitRunTs(f, pieces);
   const r = out as { x0: number; x1: number; al: number; be: number; t: number };
   return { f, pieces, x0: r.x0, x1: r.x1, al: r.al, be: r.be, t: r.t };
@@ -1121,48 +1180,7 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
     return measure(union(spans)) / g;
   };
 
-  // ---- runs: pieces with one centre and thickness, joined across junctions ----------
-  const pc = pieces.map((p) => (p.lo0 + p.hi0 + p.lo1 + p.hi1) / 4);
-  const pt = pieces.map((p) => (p.hi0 - p.lo0 + p.hi1 - p.lo1) / 2);
-  const uf = new UnionFind(pieces.length);
-  const byFam = new Map<number, number[]>();
-  pieces.forEach((p, i) => {
-    const list = byFam.get(p.f);
-    if (list) list.push(i);
-    else byFam.set(p.f, [i]);
-  });
-  for (const list of byFam.values()) {
-    list.sort((i, j) => pc[i] - pc[j]);
-    for (let k = 0; k < list.length; k++) {
-      for (let m = k + 1; m < list.length && pc[list[m]] - pc[list[k]] <= 12; m++) if (Math.abs(pt[list[m]] - pt[list[k]]) <= 15) uf.union(list[k], list[m]);
-    }
-  }
-  const groups = new Map<number, Piece[]>();
-  pieces.forEach((p, i) => {
-    const r = uf.find(i);
-    const list = groups.get(r);
-    if (list) list.push(p);
-    else groups.set(r, [p]);
-  });
-  const runGroups: Run[][] = [];
-  for (const g of groups.values()) {
-    g.sort((p, q) => p.x0 - q.x0);
-    const runs: Run[] = [];
-    let cur = [g[0]];
-    let end = g[0].x1;
-    for (const p of g.slice(1)) {
-      if (p.x0 - end <= maxT + SNAP) {
-        cur.push(p);
-        end = Math.max(end, p.x1);
-      } else {
-        runs.push(fitRun(g[0].f, cur));
-        cur = [p];
-        end = p.x1;
-      }
-    }
-    runs.push(fitRun(g[0].f, cur));
-    runGroups.push(runs);
-  }
+  const runGroups = runsOf(pieces, maxT);
   // ...and across openings: a door swing at a jamb, window lines, or nothing at all but no other wall passing through
   const allRuns = runGroups.flat();
   const runGrid = new Grid(box.x0, box.y0, cell, allRuns.length);
