@@ -5,6 +5,8 @@
 // dashed or left out. Plain data, lengths in mm, heights in the model.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 type V3 = readonly [number, number, number];
 
@@ -88,8 +90,15 @@ function clip(pts: readonly V3[], made: readonly boolean[], h: number, up: boole
 
 const keyOf = (p: Pt): string => `${Math.round(p.x * 1e3)},${Math.round(p.y * 1e3)}`;
 
-/** Segments joined end to end where just two meet: closed runs (their first point not repeated) and open ones. */
+/** Segments joined end to end where just two meet: closed runs (their first point not repeated) and open ones. Routed to the module (op 851). */
 export function joined(segs: readonly (readonly [Pt, Pt])[]): { closed: Pt[][]; open: Pt[][] } {
+  const out = wasm.call(851, [Float64Array.from(segs.flatMap(([a, b]) => [a.x, a.y, b.x, b.y]))]);
+  if (out === NO_WASM) return joinedTs(segs);
+  return out as { closed: Pt[][]; open: Pt[][] };
+}
+
+/** joined in TypeScript alone: the fallback where the module is not in use, and what its check compares with. */
+export function joinedTs(segs: readonly (readonly [Pt, Pt])[]): { closed: Pt[][]; open: Pt[][] } {
   const kept = segs.filter(([a, b]) => keyOf(a) !== keyOf(b));
   const ends = new Map<string, number[]>();
   kept.forEach(([a, b], i) => {
@@ -142,6 +151,13 @@ function insideRings(p: Pt, rings: readonly (readonly Pt[])[]): boolean {
 
 /** Each ring's holes: rings inside an even number of others are outer, and each odd one is a hole in the smallest outer ring round it. */
 export function nested(rings: readonly Pt[][]): { outer: Pt[]; holes: Pt[][] }[] {
+  const out = wasm.call(852, [rings.map((r) => Float64Array.from(r.flatMap((p) => [p.x, p.y])))]);
+  if (out === NO_WASM) return nestedTs(rings);
+  return out as { outer: Pt[]; holes: Pt[][] }[];
+}
+
+/** nested in TypeScript alone: the fallback where the module is not in use, and what its check compares with. */
+export function nestedTs(rings: readonly Pt[][]): { outer: Pt[]; holes: Pt[][] }[] {
   const area = (r: readonly Pt[]): number => Math.abs(r.reduce((sum, p, i) => sum + p.x * r[(i + 1) % r.length].y - r[(i + 1) % r.length].x * p.y, 0)) / 2;
   const within = rings.map((r, i) => rings.flatMap((o, j) => (j !== i && area(o) > area(r) && insideRings(r[0], [o]) ? [j] : [])));
   const out = new Map<number, { outer: Pt[]; holes: Pt[][] }>();
@@ -158,6 +174,13 @@ export function nested(rings: readonly Pt[][]): { outer: Pt[]; holes: Pt[][] }[]
 
 /** One ring and its holes as a single outline that fills the same, each hole reached along a bridge from the nearest corner. */
 export function keyhole(outer: readonly Pt[], holes: readonly (readonly Pt[])[]): Pt[] {
+  const out = wasm.call(853, [Float64Array.from(outer.flatMap((p) => [p.x, p.y])), holes.map((h) => Float64Array.from(h.flatMap((p) => [p.x, p.y])))]);
+  if (out === NO_WASM) return keyholeTs(outer, holes);
+  return out as Pt[];
+}
+
+/** keyhole in TypeScript alone: the fallback where the module is not in use, and what its check compares with. */
+export function keyholeTs(outer: readonly Pt[], holes: readonly (readonly Pt[])[]): Pt[] {
   let ring = [...outer];
   for (const hole of holes) {
     let [bi, bj, best] = [0, 0, Infinity];
@@ -314,6 +337,13 @@ function edgesOf(faces: readonly { pts: V3[]; made: boolean[]; n: V3 }[], smooth
  * (and, looked at from the cut's side, by the cut itself).
  */
 export function hybridPlan(objects: readonly ArrayLike<number>[], v: HybridView): HybridPlan[] {
+  const out = wasm.call(854, [objects.map((o) => Float64Array.from(o)), v.cut, v.below, v.above, v.smoothing, v.up]);
+  if (out === NO_WASM) return hybridPlanTs(objects, v);
+  return out as HybridPlan[];
+}
+
+/** hybridPlan in TypeScript alone: the fallback where the module is not in use, and what its check compares with. */
+export function hybridPlanTs(objects: readonly ArrayLike<number>[], v: HybridView): HybridPlan[] {
   const tris = objects.map(triangles);
   let [x0, y0, x1, y1, z0, z1] = [Infinity, Infinity, -Infinity, -Infinity, Infinity, -Infinity];
   for (const list of tris)
@@ -338,7 +368,7 @@ export function hybridPlan(objects: readonly ArrayLike<number>[], v: HybridView)
         }
       segs.push([pts[0], pts[1]]);
     }
-    return joined(segs);
+    return joinedTs(segs);
   });
   const caps = cuts.flatMap((c) => c.closed);
 
@@ -416,7 +446,7 @@ export function hybridPlan(objects: readonly ArrayLike<number>[], v: HybridView)
           return true;
         });
       const runs = (segs: [Pt, Pt][]): Pt[][] => {
-        const j = joined(segs);
+        const j = joinedTs(segs);
         return [...j.open, ...j.closed.map((r) => [...r, r[0]])];
       };
       return { seen: runs(once(seen)), hidden: runs(once(out)) };
