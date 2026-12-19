@@ -3,9 +3,11 @@
 // or on the points of curves, and gives flat pieces back. World mm, z up; triangles are 9 numbers each.
 // Kept apart from the page so a check can run it.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { outward } from "@rodeo.build/vwx/csg";
-import { capTriangles, type LoftCurve, type Point3 } from "./loftShapes.ts";
-import { stitched, type Indexed } from "./solidOps.ts";
+import { capTriangles, capTrianglesTs, type LoftCurve, type Point3 } from "./loftShapes.ts";
+import { stitched, stitchedTs, type Indexed } from "./solidOps.ts";
+import { wasm } from "./wasm.ts";
 
 export type Point2 = readonly [number, number];
 
@@ -51,8 +53,15 @@ export function isFlatRing(ring: readonly Point3[]): boolean {
 
 // ---- Create Planar Caps ----------------------------------------------------
 
-/** The loops of sides with a triangle on one side only, each of point numbers. */
+/** The loops of sides with a triangle on one side only, each of point numbers. Routed to the module (op 602). */
 export function openLoops(mesh: Indexed): number[][] {
+  const out = wasm.call(602, [Float64Array.from(mesh.triangles.flat())]);
+  if (out === NO_WASM) return openLoopsTs(mesh);
+  return (out as number[][]).map((l) => Array.from(l));
+}
+
+/** The loops of sides with a triangle on one side only, each of point numbers (the TypeScript body). */
+export function openLoopsTs(mesh: Indexed): number[][] {
   const sides = new Map<string, { a: number; b: number; count: number }>();
   for (const t of mesh.triangles) {
     for (let k = 0; k < 3; k++) {
@@ -97,19 +106,27 @@ export interface PlanarCaps {
   readonly notFlat: number;
 }
 
-/** Flat faces closing the mesh's open ends, turned to face out with it. */
+/** Flat faces closing the mesh's open ends, turned to face out with it. Routed to the module (op 601). */
 export function planarCaps(triangles: ArrayLike<number>): PlanarCaps {
-  const mesh = stitched(triangles);
+  const out = wasm.call(601, [Float64Array.from(triangles)]);
+  if (out === NO_WASM) return planarCapsTs(triangles);
+  const [notFlat, caps] = out as [number, number[][]];
+  return { notFlat, caps: caps.map((c) => Array.from(c)) };
+}
+
+/** Flat faces closing the mesh's open ends, turned to face out with it (the TypeScript body). */
+export function planarCapsTs(triangles: ArrayLike<number>): PlanarCaps {
+  const mesh = stitchedTs(triangles);
   const flat = mesh.triangles.flatMap(([a, b, c]) => [...mesh.points[a], ...mesh.points[b], ...mesh.points[c]]);
   const caps: number[][] = [];
   let notFlat = 0;
-  for (const loop of openLoops(mesh)) {
+  for (const loop of openLoopsTs(mesh)) {
     const ring = loop.map((i) => mesh.points[i]);
     if (!isFlatRing(ring)) {
       notFlat++;
       continue;
     }
-    const cap = capTriangles(ring).flatMap(([a, b, c]) => [...ring[a], ...ring[b], ...ring[c]]);
+    const cap = capTrianglesTs(ring).flatMap(([a, b, c]) => [...ring[a], ...ring[b], ...ring[c]]);
     if (cap.length) caps.push(cap);
     else notFlat++;
   }

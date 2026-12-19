@@ -17,7 +17,7 @@ type V3 = [f64; 3];
 const CELL_LIMIT: f64 = 4503599627370496.0; // 2^52
 
 /// Math.min(a, b): NaN if either is, and -0 below +0
-fn js_min(a: f64, b: f64) -> f64 {
+pub fn js_min(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         return f64::NAN;
     }
@@ -32,7 +32,7 @@ fn js_min(a: f64, b: f64) -> f64 {
 }
 
 /// Math.max(a, b): NaN if either is, and +0 above -0
-fn js_max(a: f64, b: f64) -> f64 {
+pub fn js_max(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         return f64::NAN;
     }
