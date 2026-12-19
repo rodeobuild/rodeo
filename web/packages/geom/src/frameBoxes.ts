@@ -1,8 +1,11 @@
 // The box each part of a set of 3D points fills in a frame (Align and Distribute 3D's items3d): every point is projected
 // onto the frame's three axes, after taking away its origin, and the least and the greatest of each axis are kept.
-// Pure, so frameBoxes.check.ts covers it. A part is a flat list of x, y, z (a whole number of points: a trailing
+// Pure, so frameBoxesWasm.check.ts covers it. A part is a flat list of x, y, z (a whole number of points: a trailing
 // partial point is left out), and parts with the same key are one object: the boxes come back in the order their
 // first point is met, with a key's box made at that point, as a Map would keep them.
+
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A point list as flat x, y, z numbers, of one key (an object's number, from the caller's table). */
 export interface FramePart {
@@ -28,7 +31,32 @@ export interface Frame3 {
  * op 3001), else the TypeScript body.
  */
 export function frameBoxes(frame: Frame3, parts: readonly FramePart[]): FrameBox[] {
-  return frameBoxesTs(frame, parts);
+  // the parts as the module takes them: the frame's twelve numbers, each part's key and point count, and every
+  // part's points (floor(length / 3) of them, x, y, z) one after another
+  const keys = new Float64Array(parts.length * 2);
+  let total = 0;
+  parts.forEach((p, i) => {
+    const n = Math.floor(p.points.length / 3);
+    keys[2 * i] = p.key;
+    keys[2 * i + 1] = n;
+    total += n;
+  });
+  const pts = new Float64Array(total * 3);
+  let at = 0;
+  for (const p of parts) {
+    const n = Math.floor(p.points.length / 3) * 3;
+    pts.set(ArrayBuffer.isView(p.points) ? (p.points as unknown as Float64Array).subarray(0, n) : Array.prototype.slice.call(p.points, 0, n), at);
+    at += n;
+  }
+  const f = [frame.origin[0], frame.origin[1], frame.origin[2], ...frame.axes[0], ...frame.axes[1], ...frame.axes[2]];
+  const out = wasm.call(3001, [Float64Array.from(f), keys, pts]);
+  if (out === NO_WASM) return frameBoxesTs(frame, parts);
+  const flat = out as Float64Array;
+  const boxes: FrameBox[] = [];
+  for (let i = 0; i < flat.length; i += 7) {
+    boxes.push({ key: flat[i], lo: [flat[i + 1], flat[i + 2], flat[i + 3]], hi: [flat[i + 4], flat[i + 5], flat[i + 6]] });
+  }
+  return boxes;
 }
 
 /** frameBoxes' TypeScript body. */

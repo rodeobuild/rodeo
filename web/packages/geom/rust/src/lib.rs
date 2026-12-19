@@ -16,6 +16,7 @@ pub mod chain;
 pub mod cutting;
 pub mod deform;
 pub mod extract;
+pub mod frame_boxes;
 pub mod geom;
 pub mod loft;
 pub mod mesh_pick;
@@ -64,6 +65,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         11 | 12 => app_maths::call(op, input),
         40 => mesh_pick::call(own, input),
         50 => bounds::call(own, input),
+        30 => frame_boxes::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }
