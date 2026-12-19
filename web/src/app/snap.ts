@@ -29,18 +29,15 @@ import { store } from "./state.ts";
 import { hiddenVersion } from "./hiddenObjects.ts";
 import { listChange, type Scene } from "./scene.ts";
 import type { View } from "./view.ts";
-import { degToRad, distToSegment, niceStep } from "@rodeo.build/geom/geom";
+import { degToRad, niceStep } from "@rodeo.build/geom/geom";
 import { arcRadii, isClosedShape, isFullArc } from "@rodeo.build/geom/appShapes";
 import {
-  arcChordsNear,
-  crossing,
-  END_PX,
+  edgeSnap,
   hitAt,
-  MAX_NEAR_EDGES,
-  nearestOn,
-  perpendicularFoot,
+  packEdgeHead,
+  packEdges,
   prefer,
-  tangentPoints,
+  snapHitOf,
   type ArcSpan,
   type SnapHit as Hit,
 } from "@rodeo.build/geom/snapCore";
@@ -520,50 +517,17 @@ export class Snapper {
       if (exclude?.has(c.owner) || hidden?.(c.owner) || !on[c.kind]) continue;
       best = prefer(best, hitAt(p, c.x, c.y, c.kind, r));
     }
-    if (from && on.tangent) {
-      for (const e of this.edges.query(p.x - r, p.y - r, p.x + r, p.y + r)) {
-        if (exclude?.has(e.owner) || hidden?.(e.owner)) continue;
-        if (e.arc) {
-          for (const t of tangentPoints(from, e.arc)) best = prefer(best, hitAt(p, t.x, t.y, "tangent", r));
-        } else {
-          const q = perpendicularFoot(from, e);
-          if (q) best = prefer(best, hitAt(p, q.x, q.y, "perpendicular", r));
-        }
-      }
-    }
-    if (!on.intersection && !on.nearest) return best;
-    const near = this.nearEdges(p, r, scale, exclude);
-    const eps = END_PX / scale;
-    for (let i = 0; on.intersection && i < near.length; i++) {
-      for (let j = i + 1; j < near.length; j++) {
-        const x = crossing(near[i], near[j], eps);
-        if (x) best = prefer(best, hitAt(p, x.x, x.y, "intersection", r));
-      }
-    }
-    if (best === null && on.nearest) {
-      for (const s of near) {
-        const q = nearestOn(p, s);
-        best = prefer(best, hitAt(p, q.x, q.y, "nearest", r));
-      }
-    }
+    // the tangent, the crossings and the nearest points come from one query of the edges near the cursor (snapCore's edgeSnap)
+    const tangent = from !== null && on.tangent;
+    if (!tangent && !on.intersection && !on.nearest) return best;
+    const edges = this.edges.query(p.x - r, p.y - r, p.x + r, p.y + r);
+    const geo = packEdges(edges, (e) => !!(exclude?.has(e.owner) || hidden?.(e.owner)));
+    const head = packEdgeHead(p, r, scale, tangent ? from : null, on.intersection, on.nearest, best === null);
+    const out = edgeSnap(head, geo);
+    best = prefer(best, snapHitOf(out, 0));
+    best = prefer(best, snapHitOf(out, 1));
+    best = prefer(best, snapHitOf(out, 2));
     return best;
-  }
-
-  /** Straight edges and arc chords within `r` of p, nearest first, at most MAX_NEAR_EDGES. */
-  private nearEdges(p: Pt, r: number, scale: number, exclude?: ReadonlySet<string>): Seg[] {
-    const found: { seg: Seg; d: number }[] = [];
-    const hidden = this.hiddenOwner();
-    for (const e of this.edges.query(p.x - r, p.y - r, p.x + r, p.y + r)) {
-      if (exclude?.has(e.owner) || hidden?.(e.owner)) continue;
-      if (e.arc === null) {
-        const d = distToSegment(p, { x: e.ax, y: e.ay }, { x: e.bx, y: e.by });
-        if (d <= r) found.push({ seg: e, d });
-      } else {
-        arcChordsNear(found, e.arc, p, r, scale);
-      }
-    }
-    found.sort((a, b) => a.d - b.d);
-    return found.slice(0, MAX_NEAR_EDGES).map((f) => f.seg);
   }
 
   private leavesOf(ids: ReadonlySet<string>): ReadonlySet<string> {
