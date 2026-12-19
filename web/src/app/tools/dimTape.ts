@@ -7,7 +7,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
-import { dimensionTape, type DimensionTape, type TapeNumbers } from "../tapeShapes.ts";
+import { dimensionTape, type DimensionTape, type TapeNumbers } from "@rodeo.build/stage/tapeShapes";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";

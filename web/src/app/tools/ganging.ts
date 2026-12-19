@@ -4,7 +4,7 @@
 // object, so this draws the two-fer's lines and label, grouped in the active class. Esc cancels.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { twoFer, type Gang, type GangBy, type GangCorner } from "../gangingShapes.ts";
+import { twoFer, type Gang, type GangBy, type GangCorner } from "@rodeo.build/stage/gangingShapes";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../tools.ts";

@@ -57,7 +57,7 @@ import {
   type MarkerDrawing,
   type SlopeStyle,
 } from "@rodeo.build/stage/markerShapes";
-import { CHARACTERISTICS, featureControlFrame, type FeatureControl, type MaterialCondition } from "../gdtShapes.ts";
+import { CHARACTERISTICS, featureControlFrame, type FeatureControl, type MaterialCondition } from "@rodeo.build/stage/gdtShapes";
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField } from "../toolPrefs.ts";
 import { ALT_KEY, BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";

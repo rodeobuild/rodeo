@@ -17,7 +17,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
-import { pathLength } from "../cableShapes.ts";
+import { pathLength } from "@rodeo.build/stage/cableShapes";
 import { colorMatcher } from "../pdfImport.ts";
 import {
   alongLine,

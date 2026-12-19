@@ -6,7 +6,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { WHITE } from "@rodeo.build/vwx/attrs";
-import { linearMaterial, type Closure, type LinearMaterial, type LinearType } from "../linearMaterialShapes.ts";
+import { linearMaterial, type Closure, type LinearMaterial, type LinearType } from "@rodeo.build/stage/linearMaterialShapes";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { modeForKey, type ToolModes } from "../tools.ts";

@@ -18,7 +18,7 @@ import {
   type WeldLayout,
   type WeldSideData,
   type WeldStandard,
-} from "../weldShapes.ts";
+} from "@rodeo.build/stage/weldShapes";
 import { TwoPointTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 

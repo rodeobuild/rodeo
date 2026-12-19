@@ -11,7 +11,7 @@
 // Only shapes.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { pathLength } from "../cableShapes.ts";
+import { pathLength } from "@rodeo.build/stage/cableShapes";
 import { backsplashLine, countertopProblem, focusPoint } from "@rodeo.build/building/fixtureShapes";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

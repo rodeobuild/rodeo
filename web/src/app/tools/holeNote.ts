@@ -6,7 +6,7 @@
 // object of it, its leader added by a control point; this draws plain lines and text, grouped.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { HOLE_NOTE_TYPES, TOLERANCE_STYLES, holeNote, type HoleNote, type ToleranceStyle, type Toleranced } from "../gdtShapes.ts";
+import { HOLE_NOTE_TYPES, TOLERANCE_STYLES, holeNote, type HoleNote, type ToleranceStyle, type Toleranced } from "@rodeo.build/stage/gdtShapes";
 import { degToRad, dist } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
