@@ -10,6 +10,7 @@
 
 pub mod detail;
 pub mod detail_shapes;
+pub mod legend_shapes;
 pub mod light_height;
 pub mod lighting;
 pub mod photometry;
@@ -35,6 +36,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         4 => lighting::call(own, &input),
         5 => light_height::call(own, &input),
         7 => rack_ruler::call(own, &input),
+        9 => legend_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

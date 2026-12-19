@@ -4,7 +4,9 @@
 // top-left corner, x across and y up, as a device's has. Kept apart so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { signalNames, signalInk, signalLetter } from "./ccadShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export interface LegendRow {
   readonly signal: string;
@@ -49,8 +51,28 @@ export interface LegendLayout {
   readonly rows: readonly { readonly from: Pt; readonly to: Pt; readonly name: Pt; readonly count: Pt }[];
 }
 
-/** Where a legend of `rows` under `title` puts each part, at `scale` (drawing units per paper mm). */
+/**
+ * Where a legend of `rows` under `title` puts each part, at `scale` (drawing units per paper mm): stage.wasm's
+ * answer (op 901), or the TypeScript body (legendLayoutTs) without it.
+ */
 export function legendLayout(title: string, rows: readonly LegendRow[], showCount: boolean, scale: number): LegendLayout {
+  const out = wasm.call(901, [title.length, rows.map((r) => r.signal.length), showCount, scale]);
+  if (out === NO_WASM) return legendLayoutTs(title, rows, showCount, scale);
+  const f = out as Float64Array;
+  return {
+    width: f[0]!,
+    height: f[1]!,
+    title: { x: f[2]!, y: f[3]! },
+    blank: { x: f[4]!, y: f[5]! },
+    rows: rows.map((_, i) => {
+      const o = 6 + 8 * i;
+      return { from: { x: f[o]!, y: f[o + 1]! }, to: { x: f[o + 2]!, y: f[o + 3]! }, name: { x: f[o + 4]!, y: f[o + 5]! }, count: { x: f[o + 6]!, y: f[o + 7]! } };
+    }),
+  };
+}
+
+/** legendLayout's TypeScript body (the one that runs without stage.wasm). */
+export function legendLayoutTs(title: string, rows: readonly LegendRow[], showCount: boolean, scale: number): LegendLayout {
   const longest = Math.max(0, ...rows.map((r) => r.signal.length));
   const width = Math.max(2 * PAD + title.length * CHAR * (LEGEND_TITLE_MM / LEGEND_TEXT_MM), 2 * PAD + SAMPLE + GAP + longest * CHAR + (showCount ? GAP + COUNT : 0));
   const height = PAD + TITLE_ROW + Math.max(1, rows.length) * ROW + PAD;
