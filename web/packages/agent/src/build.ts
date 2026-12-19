@@ -2442,7 +2442,17 @@ function octahedron(c: V3, r: number): Shape | null {
   return meshOf(v.flatMap((p, i) => [[p, v[(i + 1) % 4], up], [v[(i + 1) % 4], p, down]]));
 }
 
+/** a tree: build operation 612, in Rust, marking the fields it read. */
 function buildTree(r: Reader, out: Out): void {
+  const res = wasm.call(612, [r.where, r.spec, out.name ?? null, "Tree"]);
+  if (res === NO_WASM) return buildTreeTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildTree's TypeScript body. */
+function buildTreeTs(r: Reader, out: Out): void {
   const at = r.pt("at");
   const type = r.pick("type", ["deciduous", "conifer", "fruit"] as const, "deciduous");
   const H = r.num("height", type === "fruit" ? 3500 : type === "conifer" ? 8000 : 6000, 500, 60_000, " mm");
@@ -2486,7 +2496,17 @@ function buildTree(r: Reader, out: Out): void {
   }
 }
 
+/** a shrub: build operation 613, in Rust, marking the fields it read. */
 function buildShrub(r: Reader, out: Out): void {
+  const res = wasm.call(613, [r.where, r.spec, out.name ?? null, "Shrub"]);
+  if (res === NO_WASM) return buildShrubTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildShrub's TypeScript body. */
+function buildShrubTs(r: Reader, out: Out): void {
   const at = r.pt("at");
   const raw = r.raw("size");
   const [d, h] = isNum(raw) ? [raw, raw * 0.8] : r.size("size", [1200, 960], 100, 20_000);

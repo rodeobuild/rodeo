@@ -301,7 +301,7 @@ fn gold() -> f64 {
 }
 
 /// The icosahedron's corners, normalised, as ICO_V in build.ts.
-fn ico_v() -> Vec<V3> {
+pub(crate) fn ico_v() -> Vec<V3> {
     let g = gold();
     let raw: [[f64; 3]; 12] = [
         [-1.0, g, 0.0],
@@ -325,7 +325,7 @@ fn ico_v() -> Vec<V3> {
         .collect()
 }
 
-const ICO_F: [[usize; 3]; 20] = [
+pub(crate) const ICO_F: [[usize; 3]; 20] = [
     [0, 11, 5],
     [0, 5, 1],
     [0, 1, 7],

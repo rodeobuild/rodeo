@@ -3,10 +3,12 @@
 //! fields read, and the events the TypeScript replays onto its output (walls.rs has the events).
 
 use crate::build::{ccw_loop, circle, is_num, is_simple, nums_n, signed_area, P};
-use crate::solids::{fmt, polygon_of, prism_of, rect_around, Rd, Unit};
-use crate::walls::{door_in, fbox, fprofile, lit, meet, padd, part, path_of, pdist, pdot, pleft, pmul, pp, psub, punit, run_piece, tx, wall_runs, window_in, Em, Frame, Hole, Txt};
+use crate::solids::{fmt, loft, mesh_of, polygon_of, prism_of, rect_around, Rd, Shape, Unit};
+use crate::walls::{clamp, door_in, fbox, fprofile, lit, meet, padd, part, path_of, pdist, pdot, pleft, pmul, pp, psub, punit, run_piece, tx, wall_runs, window_in, Em, Frame, Hole, Txt};
 use rodeo_format::js;
 use rodeo_format::{Obj, Value};
+
+type V3 = [f64; 3];
 
 /// out.own(base): the element's own name, or the next of base.
 fn own(em: &mut Em, name: Option<&str>, base: &str) -> Txt {
@@ -460,11 +462,195 @@ fn fence(input: &Value) -> Result<Value, String> {
     Ok(finish(em, &rd))
 }
 
+/// build.ts's seeded(x, y, salt): a repeatable random sequence in [0, 1) for a place (xorshift on 32 bits).
+struct Seeded {
+    s: u32,
+}
+
+/// ToInt32 of a number (JavaScript's |0).
+fn to_int32(v: f64) -> i32 {
+    if !v.is_finite() {
+        return 0;
+    }
+    let m = v.trunc().rem_euclid(4_294_967_296.0);
+    (m as u64 as u32) as i32
+}
+
+impl Seeded {
+    fn new(x: f64, y: f64, salt: i32) -> Seeded {
+        let a = to_int32(js::round(x)).wrapping_mul(73_856_093);
+        let b = to_int32(js::round(y)).wrapping_mul(19_349_663);
+        let c = (salt + 1).wrapping_mul(83_492_791);
+        let s = (a ^ b ^ c) as u32;
+        Seeded { s: if s == 0 { 1 } else { s } }
+    }
+
+    fn next(&mut self) -> f64 {
+        let mut s = self.s;
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        self.s = s;
+        s as f64 / 4_294_967_296.0
+    }
+}
+
+/// build.ts's shade: a colour (#rrggbb) scaled by k, each channel rounded and kept to 0 to 255.
+fn shade(hex: &str, k: f64) -> String {
+    let mut out = String::from("#");
+    for i in [1usize, 3, 5] {
+        let v = u32::from_str_radix(hex.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0) as f64;
+        let c = clamp(js::round(v * k), 0.0, 255.0);
+        out.push_str(&format!("{:02x}", c as i64));
+    }
+    out
+}
+
+/// build.ts's circle with a phase (the first corner's angle).
+fn circle_ph(c: P, r: f64, n: usize, phase: f64) -> Vec<P> {
+    (0..n)
+        .map(|i| {
+            let a = phase + (2.0 * std::f64::consts::PI * i as f64) / n as f64;
+            pp(c.x + r * js::cos(a), c.y + r * js::sin(a))
+        })
+        .collect()
+}
+
+/// build.ts's cone (a frustum when r1 > 0), with the phase of its ring.
+fn cone_ph(c: P, r0: f64, r1: f64, z0: f64, z1: f64, n: usize, phase: f64) -> Option<Shape> {
+    let ring = |r: f64, z: f64| -> Vec<V3> { circle_ph(c, r, n, phase).iter().map(|p| [p.x, p.y, z]).collect() };
+    let bottom = ring(r0, z0);
+    if r1 > 0.0 {
+        return mesh_of(&loft(&bottom, &ring(r1, z1)));
+    }
+    let apex: V3 = [c.x, c.y, z1];
+    let mut faces: Vec<Vec<V3>> = vec![bottom.iter().rev().cloned().collect()];
+    for (i, p) in bottom.iter().enumerate() {
+        faces.push(vec![*p, bottom[(i + 1) % n], apex]);
+    }
+    mesh_of(&faces)
+}
+
+/// build.ts's blob: an icosahedron with radii r, each corner pushed in or out by up to `rough` (one random number a corner).
+fn blob(c: V3, r: V3, rand: &mut Seeded, rough: f64) -> Option<Shape> {
+    let verts: Vec<V3> = crate::solids::ico_v()
+        .iter()
+        .map(|v| {
+            let k = 1.0 + (rand.next() * 2.0 - 1.0) * rough;
+            [c[0] + v[0] * r[0] * k, c[1] + v[1] * r[1] * k, c[2] + v[2] * r[2] * k]
+        })
+        .collect();
+    let faces: Vec<Vec<V3>> = crate::solids::ICO_F.iter().map(|f| f.iter().map(|&i| verts[i]).collect()).collect();
+    mesh_of(&faces)
+}
+
+/// build.ts's octahedron: a small diamond at c.
+fn octahedron(c: V3, r: f64) -> Option<Shape> {
+    let p = [[r, 0.0, 0.0], [0.0, r, 0.0], [-r, 0.0, 0.0], [0.0, -r, 0.0]];
+    let v: Vec<V3> = p.iter().map(|q| [c[0] + q[0], c[1] + q[1], c[2]]).collect();
+    let up: V3 = [c[0], c[1], c[2] + r];
+    let down: V3 = [c[0], c[1], c[2] - r];
+    let mut faces: Vec<Vec<V3>> = Vec::new();
+    for i in 0..4 {
+        let a = v[i];
+        let b = v[(i + 1) % 4];
+        faces.push(vec![a, b, up]);
+        faces.push(vec![b, a, down]);
+    }
+    mesh_of(&faces)
+}
+
+/// buildTree: a deciduous tree, a conifer or a fruit tree, its trunk and canopy (or cones, or the fruit).
+fn tree(input: &Value) -> Result<Value, String> {
+    let (wh, spec, name, base_name) = inputs(input)?;
+    let mut rd = Rd::new(wh, spec);
+    let mut em = Em::new();
+    let at = rd.pt("at")?;
+    let ty = rd.pick("type", &["deciduous", "conifer", "fruit"], "deciduous")?;
+    let fruit = ty == "fruit";
+    let conifer = ty == "conifer";
+    let h = rd.num("height", Some(if fruit { 3500.0 } else if conifer { 8000.0 } else { 6000.0 }), 500.0, 60_000.0, Unit::Mm)?;
+    let spread = rd.num("spread", Some(if fruit { 3000.0 } else if conifer { 3500.0 } else { 4000.0 }), 300.0, 60_000.0, Unit::Mm)?;
+    let base = rd.num("base", Some(0.0), -100_000.0, 100_000.0, Unit::Mm)?;
+    let color = rd.color("color", if conifer { "#2f5a3a" } else if fruit { "#5f8a3a" } else { "#4f7a3a" })?;
+    let trunk_color = rd.color("trunkColor", "#6b4f3a")?;
+    let label = own(&mut em, name, base_name);
+    let g = em.group(&label);
+    let mut rand = Seeded::new(at.x, at.y, 0);
+    let trunk_r = clamp(h / 45.0, 50.0, 500.0);
+    let rh = spread / 2.0;
+    if conifer {
+        let trunk = prism_of(&circle_ph(at, trunk_r, 8, 0.0), base, base + h * 0.3);
+        em.add("Planting", tx(&[label.clone(), lit(" trunk")]), &trunk_color, trunk, Some(&g), None);
+        for k in 0..3 {
+            let kf = k as f64;
+            let z0 = base + h * (0.15 + 0.22 * kf);
+            let z1 = if k == 2 { base + h } else { base + h * (0.55 + 0.2 * kf) };
+            let fc = shade(&color, 1.0 + 0.06 * kf);
+            let phase = rand.next() * std::f64::consts::PI;
+            em.add("Planting", tx(&[label.clone(), lit(" foliage")]), &fc, cone_ph(at, rh * (1.0 - 0.27 * kf), 0.0, z0, z1, 8, phase), Some(&g), None);
+        }
+        return Ok(finish(em, &rd));
+    }
+    let trunk = prism_of(&circle_ph(at, trunk_r, 8, 0.0), base, base + h * (if fruit { 0.5 } else { 0.58 }));
+    em.add("Planting", tx(&[label.clone(), lit(" trunk")]), &trunk_color, trunk, Some(&g), None);
+    let rv = h * (if fruit { 0.3 } else { 0.31 });
+    let cz = base + h - rv;
+    let turn = rand.next() * std::f64::consts::PI * 2.0;
+    let (ct, st) = (js::cos(turn), js::sin(turn));
+    let off = |dx: f64, dy: f64| -> (f64, f64) { (at.x + dx * ct - dy * st, at.y + dx * st + dy * ct) };
+    let blobs: Vec<[f64; 4]> = if fruit {
+        vec![[0.0, 0.0, 0.0, 0.92], [0.3, -0.2, 0.12, 0.6]]
+    } else {
+        vec![[0.0, 0.0, 0.0, 0.82], [0.32, 0.12, -0.12, 0.62], [-0.28, -0.22, 0.14, 0.6], [-0.1, 0.34, 0.05, 0.55]]
+    };
+    for (i, b) in blobs.iter().enumerate() {
+        let (x, y) = off(b[0] * rh, b[1] * rh);
+        let bc = shade(&color, 1.0 + if i % 2 == 1 { 0.08 } else { -0.02 });
+        let shape = blob([x, y, cz + b[2] * rv], [rh * b[3], rh * b[3], rv * b[3]], &mut rand, 0.14);
+        em.add("Planting", tx(&[label.clone(), lit(" canopy")]), &bc, shape, Some(&g), None);
+    }
+    if fruit {
+        for i in 0..6 {
+            let a = turn + (i as f64 * std::f64::consts::PI * 2.0) / 6.0 + rand.next() * 0.4;
+            let (x, y) = off(js::cos(a) * rh * 0.82, js::sin(a) * rh * 0.82);
+            let z = cz - rv * 0.25 + rand.next() * rv * 0.3;
+            em.add("Planting", tx(&[label.clone(), lit(" fruit")]), "#c0392b", octahedron([x, y, z], 60.0), Some(&g), None);
+        }
+    }
+    Ok(finish(em, &rd))
+}
+
+/// buildShrub: a lumpy ball of planting at a point, from a size (a width, or a width and depth).
+fn shrub(input: &Value) -> Result<Value, String> {
+    let (wh, spec, name, base_name) = inputs(input)?;
+    let mut rd = Rd::new(wh, spec);
+    let mut em = Em::new();
+    let at = rd.pt("at")?;
+    let raw = rd.raw("size");
+    let (d, h) = match is_num(raw) {
+        Some(x) => (x, x * 0.8),
+        None => {
+            let [d, h] = size2(&mut rd, "size", [1200.0, 960.0], 100.0, 20_000.0)?;
+            (d, h)
+        }
+    };
+    let base = rd.num("base", Some(0.0), -100_000.0, 100_000.0, Unit::Mm)?;
+    let color = rd.color("color", "#557a3a")?;
+    let label = own(&mut em, name, base_name);
+    let shape = blob([at.x, at.y, base + h * 0.47], [d / 2.0, d / 2.0, h / 2.0], &mut Seeded::new(at.x, at.y, 7), 0.12);
+    em.add("Planting", label, color.as_str(), shape, None, None);
+    Ok(finish(em, &rd))
+}
+
 /// The operations of this module: 5 slab(where, spec, name, base), 6 opening(where, spec, name, "Door" or "Window"),
 /// 7 steps(where, spec, name, "Steps"), 8 chimney(where, spec, name, "Chimney"), 9 surface(where, spec, name, kind),
-/// 10 hedge(where, spec, name, "Hedge"), 11 fence(where, spec, name, "Fence").
+/// 10 hedge(where, spec, name, "Hedge"), 11 fence(where, spec, name, "Fence"), 12 tree(where, spec, name, "Tree"),
+/// 13 shrub(where, spec, name, "Shrub").
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
+        12 => tree(input),
+        13 => shrub(input),
         5 => slab(input),
         6 => opening(input),
         7 => steps(input),

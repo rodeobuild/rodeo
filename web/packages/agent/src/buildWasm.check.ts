@@ -822,6 +822,58 @@ const FENCE_TYPICAL: Record<string, unknown>[] = [
 const fenceTime = await timeBuild(FENCE_TYPICAL, 500);
 console.log(`fence timing, per element (three typical): TypeScript ${fenceTime.ts.toFixed(2)} us, module ${fenceTime.mod.toFixed(2)} us`);
 
+// ---- trees and shrubs (build operations 612 and 613) --------------------------------------------------------------
+function treeElement(): Record<string, unknown> {
+  const e: Record<string, unknown> = { kind: pick(["tree", "tree", "Tree"]) };
+  if (rnd() < 0.9) e.at = pick([[0, 0], [1200, -340.5], { x: -800, y: 900 }, [1e6, 0], "here", null, [1, 2, 3], [0.4, 0.6], [-7.5, 3.25]]);
+  if (rnd() < 0.5) e.type = pick(["deciduous", "conifer", "fruit", "bogus", undefined, "FRUIT"]);
+  if (rnd() < 0.5) e.height = pick([6000, 8000, 3500, 500, 499, 60000, 60001, undefined]);
+  if (rnd() < 0.5) e.spread = pick([4000, 3500, 300, 299, 60000, undefined]);
+  if (rnd() < 0.3) e.base = pick([0, 300, -500, undefined]);
+  if (rnd() < 0.3) e.color = pick(["#4f7a3a", "#2f5a3a", "zz", undefined]);
+  if (rnd() < 0.3) e.trunkColor = pick(["#6b4f3a", "#000", undefined]);
+  if (rnd() < 0.2) e.name = pick(WALL_NAMES);
+  if (rnd() < 0.05) e.bogus = 1;
+  return e;
+}
+const TREE_CASES = 1000;
+let treeCases = 0;
+let treeWithParts = 0;
+for (let n = 0; n < TREE_CASES; n++) {
+  treeCases++;
+  if (await elementCase(`tree ${n}`, treeElement())) treeWithParts++;
+}
+console.log(`trees ${treeCases} cases, with parts ${treeWithParts}`);
+const TREE_TYPICAL: Record<string, unknown>[] = [
+  { kind: "tree", at: [3000, 2000], height: 6000, spread: 4000, name: "Oak" },
+  { kind: "tree", at: [-1000, 500], type: "conifer", height: 8000 },
+  { kind: "tree", at: [0, 0], type: "fruit", spread: 3000 },
+];
+const treeTime = await timeBuild(TREE_TYPICAL, 300);
+console.log(`tree timing, per element (three typical): TypeScript ${treeTime.ts.toFixed(2)} us, module ${treeTime.mod.toFixed(2)} us`);
+
+function shrubElement(): Record<string, unknown> {
+  const e: Record<string, unknown> = { kind: pick(["shrub", "bush", "Shrub"]) };
+  if (rnd() < 0.9) e.at = pick([[0, 0], [1200, -340.5], { x: -800, y: 900 }, [1e6, 0], "here", null, [0.4, 0.6]]);
+  if (rnd() < 0.5) e.size = pick([1200, [1200, 960], 100, 99, 20000, 20001, [500, 400], [1000], undefined, "big", 0]);
+  if (rnd() < 0.3) e.base = pick([0, 300, -500, undefined]);
+  if (rnd() < 0.3) e.color = pick(["#557a3a", "zz", undefined]);
+  if (rnd() < 0.2) e.name = pick(WALL_NAMES);
+  if (rnd() < 0.05) e.bogus = 1;
+  return e;
+}
+const SHRUB_CASES = 1000;
+let shrubCases = 0;
+let shrubWithParts = 0;
+for (let n = 0; n < SHRUB_CASES; n++) {
+  shrubCases++;
+  if (await elementCase(`shrub ${n}`, shrubElement())) shrubWithParts++;
+}
+console.log(`shrubs ${shrubCases} cases, with parts ${shrubWithParts}`);
+const SHRUB_TYPICAL: Record<string, unknown>[] = [{ kind: "shrub", at: [900, 400], size: [1500, 1100], base: 0 }, { kind: "bush", at: [-300, 200], size: 1200 }];
+const shrubTime = await timeBuild(SHRUB_TYPICAL, 1000);
+console.log(`shrub timing, per element (two typical): TypeScript ${shrubTime.ts.toFixed(2)} us, module ${shrubTime.mod.toFixed(2)} us`);
+
 for (const [m, n] of messages) console.log(`  ${n} x ${m}`);
 console.log(`cases ${cases}, non-empty ${nonEmpty}, errors ${errors}, failures ${failures}`);
 if (failures) {

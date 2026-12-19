@@ -271,7 +271,7 @@ pub(crate) fn punit(a: P) -> P {
     pmul(a, 1.0 / l)
 }
 /// Math.min(hi, Math.max(lo, v))
-fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
+pub(crate) fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
     hi.min(lo.max(v))
 }
 
