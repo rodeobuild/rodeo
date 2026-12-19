@@ -6,6 +6,9 @@
 // corners (outlines) or pixel centres (centrelines), simplified to within a tolerance.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { u8 } from "./adjust/color.ts";
+import { wasm } from "./wasm.ts";
 
 export interface Mask {
   readonly width: number;
@@ -18,6 +21,43 @@ export interface Mask {
 export interface Patch {
   readonly outer: Pt[];
   readonly holes: Pt[][];
+}
+
+/** Whether a mask can go to the module: its ink a Uint8Array of its size, with whole-number sides. */
+function routable(m: Mask): boolean {
+  return m.ink instanceof Uint8Array && Number.isInteger(m.width) && Number.isInteger(m.height) && m.width >= 0 && m.height >= 0 && m.ink.length === m.width * m.height;
+}
+
+/** The patches from the module's wire (trace.rs, outlines_wire): counts, then every ring's x and y. */
+function patchesOf(f: Float64Array): Patch[] {
+  let k = 1;
+  const shape: [number, number[]][] = [];
+  for (let p = 0, n = f[0]; p < n; p++) {
+    const outer = f[k++];
+    const holes: number[] = [];
+    const count = f[k++];
+    for (let h = 0; h < count; h++) holes.push(f[k++]);
+    shape.push([outer, holes]);
+  }
+  const ring = (n: number): Pt[] => {
+    const r: Pt[] = [];
+    for (let i = 0; i < n; i++, k += 2) r.push({ x: f[k], y: f[k + 1] });
+    return r;
+  };
+  return shape.map(([outer, holes]) => ({ outer: ring(outer), holes: holes.map((n) => ring(n)) }));
+}
+
+/** The centrelines from the module's wire (trace.rs, centres_wire): counts, then every path's x and y. */
+function centresOf(f: Float64Array): { points: Pt[]; closed: boolean }[] {
+  const n = f[0];
+  const shape: [boolean, number][] = [];
+  for (let p = 0; p < n; p++) shape.push([f[1 + 2 * p] === 1, f[2 + 2 * p]]);
+  let k = 1 + 2 * n;
+  return shape.map(([closed, count]) => {
+    const points: Pt[] = [];
+    for (let i = 0; i < count; i++, k += 2) points.push({ x: f[k], y: f[k + 1] });
+    return { points, closed };
+  });
 }
 
 // crack directions, turning clockwise on screen: right, down, left, up
@@ -148,6 +188,16 @@ function rings(m: Mask): Pt[][] {
  * enclosing less than `minArea` square pixels are left out.
  */
 export function traceOutlines(m: Mask, tol: number, minArea: number): Patch[] {
+  // one call to the module for the whole mask (rust/src/trace.rs, op 1001)
+  if (routable(m)) {
+    const f = wasm.call(1001, [u8(m.ink), m.width, m.height, tol, minArea]);
+    if (f !== NO_WASM) return patchesOf(f as Float64Array);
+  }
+  return traceOutlinesTs(m, tol, minArea);
+}
+
+/** traceOutlines' TypeScript body. */
+export function traceOutlinesTs(m: Mask, tol: number, minArea: number): Patch[] {
   const outers: { ring: Pt[]; area: number; box: [number, number, number, number]; holes: Pt[][] }[] = [];
   const holes: Pt[][] = [];
   for (const ring of rings(m)) {
@@ -214,6 +264,16 @@ function thin(m: Mask): Uint8Array {
  * `minLength` pixels are left out.
  */
 export function traceCentrelines(m: Mask, tol: number, minLength: number): { points: Pt[]; closed: boolean }[] {
+  // one call to the module for the whole mask (rust/src/trace.rs, op 1002)
+  if (routable(m)) {
+    const f = wasm.call(1002, [u8(m.ink), m.width, m.height, tol, minLength]);
+    if (f !== NO_WASM) return centresOf(f as Float64Array);
+  }
+  return traceCentrelinesTs(m, tol, minLength);
+}
+
+/** traceCentrelines' TypeScript body. */
+export function traceCentrelinesTs(m: Mask, tol: number, minLength: number): { points: Pt[]; closed: boolean }[] {
   const { width: w, height: h } = m;
   const px = thin(m);
   const NX = [0, 1, 1, 1, 0, -1, -1, -1];
