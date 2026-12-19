@@ -21,8 +21,11 @@ import {
   type TileFill,
   type StyleOverride,
   type ViewportView,
-  drawsPen,
-  fillPatternBits,
+  // TypeScript on purpose: the canvas repaints call these once per object per frame, and a crossing
+  // into vwx.wasm (1 to 3 µs) cost more than the bit test and lookup they do. The module's ops 1240
+  // and 1241 stay for attrsWasm.check.ts, which keeps the two equal.
+  drawsPenTs,
+  fillPatternBitsTs,
   markerPaths,
   shadowOffset,
   withContainers,
@@ -827,7 +830,7 @@ export class Renderer {
   private drawPlanLines(obj: ObjectInfo, lines: Float64Array, off: MoveDelta | null, layerScale: number): void {
     const { ctx } = this;
     const attrs = obj.attrs;
-    if (!drawsPen(attrs)) return;
+    if (!drawsPenTs(attrs)) return;
     const alpha = ctx.globalAlpha;
     if (attrs) ctx.globalAlpha = alpha * Math.min(1, attrs.penOpacity / 100);
     ctx.strokeStyle = this.scene.isLocked(obj) ? LOCKED_PEN : attrs ? this.scene.color(attrs.penFore) : PEN_DEFAULT;
@@ -902,7 +905,7 @@ export class Renderer {
         const hatch = this.scene.hatch(attrs.fillPattern);
         const fillMap = this.fillDrag?.id === obj.id ? this.fillDrag.map : obj.fillMap;
         const back = style?.fillBack ?? this.scene.color(attrs.fillBack);
-        const bits = attrs.fillPattern > 1 ? fillPatternBits(attrs.fillPattern) : null;
+        const bits = attrs.fillPattern > 1 ? fillPatternBitsTs(attrs.fillPattern) : null;
         ctx.fillStyle =
           this.gradientFill(geom, attrs.fillPattern, fillMap) ??
           (hatch
@@ -933,7 +936,7 @@ export class Renderer {
       ctx.lineWidth = attrs && store.zoomLineThickness ? Math.max(1 / this.px, attrs.lineWeight * 0.0254 * layerScale) : weightPx / this.px;
       const dash = attrs ? this.visibleDash(attrs.lineStyle, layerScale) : null;
       if (dash) ctx.setLineDash(dash);
-      const outlined = drawsPen(attrs);
+      const outlined = drawsPenTs(attrs);
       if (geom.stroke && outlined) ctx.stroke(geom.stroke);
       if (dash) ctx.setLineDash([]);
       if (obj.markers && outlined) this.drawMarkers(shape, obj.markers, pen, layerScale);
