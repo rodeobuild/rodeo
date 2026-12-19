@@ -11,7 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { wasm } from "./wasm.ts";
-import { ledScreen, ledScreenTs, type LedBase, type LedBasis, type LedScreen, type LedShape } from "./screenShapes.ts";
+import { ledScreen, ledScreenTs, videoScreen, videoScreenTs, type LedBase, type LedBasis, type LedScreen, type LedShape, type ScreenFeet, type ScreenFrame, type ScreenSupport, type ScreenType, type VideoScreen, type ZoneReference } from "./screenShapes.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -112,6 +112,85 @@ const tsTime = timeOf(() => ledScreenTs(typical));
 const wasmTime = timeOf(() => ledScreen(typical));
 check(same(ledScreen(typical), ledScreenTs(typical)), "the typical array agrees");
 console.log(`timing, ledScreen typical (24 tiles, blocks): ${(tsTime * 1000).toFixed(2)} µs TypeScript, ${(wasmTime * 1000).toFixed(2)} µs module (routed)`);
+
+// videoScreen (op 2402): mostly valid screens, with the supports, feet, motors, projectors, cones and coverage zones
+const TYPES: ScreenType[] = ["front", "rear", "led"];
+const FRAMES: ScreenFrame[] = ["none", "frame", "border"];
+const SUPPORTS: ScreenSupport[] = ["none", "goalpost", "tripod", "rollDown", "rollUp"];
+const FEETS: ScreenFeet[] = ["both", "front", "back", "none"];
+const REFS: ZoneReference[] = ["width", "height", "diagonal"];
+function videoCase(): VideoScreen {
+  const valid = chance(0.85);
+  const far = valid ? pick([2, 5, 1.5]) : pick([0.5, 0, NaN]);
+  const near = valid ? pick([0, 0.5, 1]) : pick([-1, NaN]);
+  return {
+    type: pick(TYPES),
+    width: valid ? pick([1000, 2400, 5000, 600.5]) : pick([0, -3, NaN, 800]),
+    height: valid ? pick([560, 1350, 2800]) : pick([0, -3, 1000]),
+    frame: pick(FRAMES),
+    borderLeft: pick([0, 20, 50, -10]),
+    borderRight: pick([0, 20, 75.5]),
+    frameDepth: valid ? pick([20, 60, 150]) : pick([0, -2, 40]),
+    support: pick(SUPPORTS),
+    feet: pick(FEETS),
+    caseDepth: valid ? pick([300, 450]) : pick([0, -5]),
+    motor: pick(["left", "right", "none"] as const),
+    centreline: chance(0.4),
+    projector: chance(0.6),
+    cone: chance(0.5),
+    throwRatio: valid ? pick([1.2, 0.8, 2.5]) : pick([0, -1]),
+    coverage: {
+      show: chance(0.5),
+      reference: pick(REFS),
+      maxAngle: valid ? pick([30, 60, 85]) : pick([0, 90, 120]),
+      near: near,
+      far: far,
+    },
+  };
+}
+let videoCases = 0;
+let videoDrawn = 0;
+let videoMessages = 0;
+let videoValid = 0;
+let videoZones = 0;
+for (let n = 0; n < 60000 && videoCases < TARGET; n++) {
+  const v = videoCase();
+  videoCases++;
+  const ts = videoScreenTs(v);
+  const routed = videoScreen(v);
+  check(same(routed, ts), `videoScreen routed ${JSON.stringify(v)}`);
+  if (typeof ts === "string") {
+    videoMessages++;
+    continue;
+  }
+  videoDrawn++;
+  if (ts.zone.length > 0) videoZones++;
+  if ([v.width, v.height, v.borderLeft, v.borderRight, v.frameDepth, v.caseDepth, v.throwRatio, v.coverage.maxAngle, v.coverage.near, v.coverage.far].every(Number.isFinite)) videoValid++;
+}
+// a typical screen, timed: a rear-projected goalpost screen with its projector, cone, centre line and a coverage zone
+const typicalVideo: VideoScreen = {
+  type: "rear",
+  width: 2400,
+  height: 1350,
+  frame: "frame",
+  borderLeft: 20,
+  borderRight: 20,
+  frameDepth: 60,
+  support: "goalpost",
+  feet: "both",
+  caseDepth: 300,
+  motor: "none",
+  centreline: true,
+  projector: true,
+  cone: true,
+  throwRatio: 1.2,
+  coverage: { show: true, reference: "diagonal", maxAngle: 60, near: 0.5, far: 3 },
+};
+const videoTsTime = timeOf(() => videoScreenTs(typicalVideo));
+const videoWasmTime = timeOf(() => videoScreen(typicalVideo));
+check(same(videoScreen(typicalVideo), videoScreenTs(typicalVideo)), "the typical screen agrees");
+console.log(`timing, videoScreen typical (rear, goalpost, projector, cone, coverage zone): ${(videoTsTime * 1000).toFixed(2)} µs TypeScript, ${(videoWasmTime * 1000).toFixed(2)} µs module (routed)`);
+console.log(`videoScreen: ${videoCases} cases, ${videoDrawn} screens drawn (${videoZones} with a coverage zone), ${videoMessages} messages, ${videoValid} valid compared (finite inputs), failures ${failures}`);
 
 console.log(`ledScreen: ${cases} cases, ${nonEmpty} arrays drawn (${outlines} outlines), ${messages} messages, ${validCompared} valid compared (finite inputs), failures ${failures}`);
 if (failures) process.exit(1);

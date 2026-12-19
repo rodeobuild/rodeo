@@ -102,6 +102,120 @@ fn led(shape: u32, width: f64, cap_depth: f64, tube_vertical: bool, tube_length:
     plan
 }
 
+/** Video screen constants (screenShapes' LEG, FOOT_SHARE, FOOT_MIN, MOTOR, PROJECTOR_WIDTH and PROJECTOR_DEPTH). */
+const LEG: f64 = 50.0;
+const FOOT_SHARE: f64 = 0.35;
+const FOOT_MIN: f64 = 600.0;
+const MOTOR: f64 = 200.0;
+const PROJECTOR_WIDTH: f64 = 500.0;
+const PROJECTOR_DEPTH: f64 = 400.0;
+const ARC_STEPS: usize = 48;
+
+/** A video screen's settings the geometry reads, as the TypeScript checks them and passes them. */
+struct VideoIn {
+    kind: u32,
+    width: f64,
+    height: f64,
+    bordered: bool,
+    border_left: f64,
+    border_right: f64,
+    thick: f64,
+    support: u32,
+    feet: u32,
+    case_depth: f64,
+    motor: u32,
+    centreline: bool,
+    projector: bool,
+    cone: bool,
+    throw_ratio: f64,
+    show: bool,
+    reference: u32,
+    max_angle: f64,
+    near: f64,
+    far: f64,
+}
+
+/** videoScreen(s) after its checks: the screen, its support, centre line, projector and cone, and its coverage zone. */
+fn video(v: &VideoIn) -> (Drawn, Vec<P>) {
+    let bl = if v.bordered { js::max(0.0, v.border_left) } else { 0.0 };
+    let br = if v.bordered { js::max(0.0, v.border_right) } else { 0.0 };
+    let thick = v.thick;
+    let x0 = -v.width / 2.0 - bl;
+    let x1 = v.width / 2.0 + br;
+    let mut d = Drawn::default();
+    d.outlines.push(boxed(x0, 0.0, x1, thick));
+    match v.support {
+        // goalpost
+        1 => {
+            let foot = js::max(FOOT_MIN, FOOT_SHARE * v.height);
+            for x in [x0 - LEG / 2.0, x1 + LEG / 2.0] {
+                d.outlines.push(boxed(x - LEG / 2.0, thick / 2.0 - LEG / 2.0, x + LEG / 2.0, thick / 2.0 + LEG / 2.0));
+                if v.feet == 0 || v.feet == 1 {
+                    d.lines.push(vec![at(x, thick / 2.0 - LEG / 2.0), at(x, thick / 2.0 - foot)]);
+                }
+                if v.feet == 0 || v.feet == 2 {
+                    d.lines.push(vec![at(x, thick / 2.0 + LEG / 2.0), at(x, thick / 2.0 + foot)]);
+                }
+            }
+        }
+        // tripod
+        2 => {
+            let hub = at(0.0, thick + LEG);
+            let reach = js::max(FOOT_MIN, FOOT_SHARE * v.height);
+            d.circles.push((hub, LEG / 2.0));
+            for a in [PI / 2.0, PI / 2.0 + (2.0 * PI) / 3.0, PI / 2.0 - (2.0 * PI) / 3.0] {
+                d.lines.push(vec![hub, at(hub.x + reach * js::cos(a), hub.y + reach * js::sin(a))]);
+            }
+        }
+        // roll down or up: a case behind, reaching the motor's side
+        3 | 4 => {
+            let c0 = x0 - if v.motor == 1 { MOTOR } else { 0.0 };
+            let c1 = x1 + if v.motor == 2 { MOTOR } else { 0.0 };
+            d.outlines.push(boxed(c0, thick / 2.0 - v.case_depth / 2.0, c1, thick / 2.0 + v.case_depth / 2.0));
+        }
+        _ => {}
+    }
+    if v.centreline {
+        d.lines.push(vec![at(0.0, -v.width / 4.0), at(0.0, thick + v.width / 4.0)]);
+    }
+    // the projector's lens, body and cone (not on an LED screen)
+    if v.kind != 2 && (v.projector || v.cone) {
+        let dist_ = v.throw_ratio * v.width;
+        let rear = v.kind == 1;
+        let lens = at(0.0, if rear { thick + dist_ } else { -dist_ });
+        if v.projector {
+            d.outlines.push(if rear {
+                boxed(-PROJECTOR_WIDTH / 2.0, lens.y, PROJECTOR_WIDTH / 2.0, lens.y + PROJECTOR_DEPTH)
+            } else {
+                boxed(-PROJECTOR_WIDTH / 2.0, lens.y - PROJECTOR_DEPTH, PROJECTOR_WIDTH / 2.0, lens.y)
+            });
+        }
+        if v.cone {
+            let y = if rear { thick } else { 0.0 };
+            d.lines.push(vec![at(-v.width / 2.0, y), lens, at(v.width / 2.0, y)]);
+        }
+    }
+    // the coverage zone: the far arc, then the near one (or the face's middle)
+    let mut zone = Vec::new();
+    if v.show {
+        let reference = match v.reference {
+            0 => v.width,
+            1 => v.height,
+            _ => js::hypot(&[v.width, v.height]),
+        };
+        let a = (v.max_angle * PI) / 180.0;
+        let ahead = -PI / 2.0;
+        let c = at(0.0, 0.0);
+        zone = arc(c, v.far * reference, ahead - a, ahead + a, ARC_STEPS);
+        if v.near > 0.0 {
+            zone.extend(arc(c, v.near * reference, ahead + a, ahead - a, ARC_STEPS));
+        } else {
+            zone.push(c);
+        }
+    }
+    (d, zone)
+}
+
 /** Encodes a plan's outlines, lines and circles. */
 fn encode(d: &Drawn) -> Vec<f64> {
     let mut out = vec![d.outlines.len() as f64, d.lines.len() as f64, d.circles.len() as f64];
@@ -136,6 +250,40 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let length = num_arg(input.at(8), "the length")?;
             let drawn = led(shape, width, cap_depth, tube_vertical, tube_length, base, count as usize, spacing, length);
             Ok(Value::from(encode(&drawn)))
+        }
+        // videoScreen(...): the encoding above, then the coverage zone's point count and its points (0 when none)
+        2 => {
+            let flag = |i: usize, what: &str| -> Result<bool, String> { Ok(num_arg(input.at(i), what)? != 0.0) };
+            let v = VideoIn {
+                kind: num_arg(input.at(0), "the type")? as u32,
+                width: num_arg(input.at(1), "the width")?,
+                height: num_arg(input.at(2), "the height")?,
+                bordered: flag(3, "bordered")?,
+                border_left: num_arg(input.at(4), "the left border")?,
+                border_right: num_arg(input.at(5), "the right border")?,
+                thick: num_arg(input.at(6), "the thickness")?,
+                support: num_arg(input.at(7), "the support")? as u32,
+                feet: num_arg(input.at(8), "the feet")? as u32,
+                case_depth: num_arg(input.at(9), "the case depth")?,
+                motor: num_arg(input.at(10), "the motor")? as u32,
+                centreline: flag(11, "the centre line")?,
+                projector: flag(12, "the projector")?,
+                cone: flag(13, "the cone")?,
+                throw_ratio: num_arg(input.at(14), "the throw ratio")?,
+                show: flag(15, "the coverage")?,
+                reference: num_arg(input.at(16), "the reference")? as u32,
+                max_angle: num_arg(input.at(17), "the max angle")?,
+                near: num_arg(input.at(18), "the near")?,
+                far: num_arg(input.at(19), "the far")?,
+            };
+            let (drawn, zone) = video(&v);
+            let mut out = encode(&drawn);
+            out.push(zone.len() as f64);
+            for p in &zone {
+                out.push(p.x);
+                out.push(p.y);
+            }
+            Ok(Value::from(out))
         }
         _ => Err(format!("no operation {own} in screenShapes")),
     }

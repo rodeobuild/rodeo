@@ -155,6 +155,63 @@ const thickness = (s: VideoScreen): number => (s.frame === "frame" ? s.frameDept
 
 /** A video screen with the middle of its image's face on the origin, facing −y. A message when it can't draw. */
 export function videoScreen(s: VideoScreen): ScreenPlan | string {
+  // the checks, in the order videoScreenTs makes them (their messages come first), then the module draws
+  if (!(s.width > 0 && s.height > 0)) return "Set the screen's image Width and Height over 0.";
+  const thick = thickness(s);
+  if (!(thick > 0)) return "Set the frame's Depth over 0.";
+  if ((s.support === "rollDown" || s.support === "rollUp") && !(s.caseDepth > 0)) return "Set the case's Depth over 0.";
+  if (s.type !== "led" && (s.projector || s.cone) && !(s.throwRatio > 0)) return "Set the projector's Throw Ratio over 0.";
+  if (s.coverage.show) {
+    if (!(s.coverage.maxAngle > 0 && s.coverage.maxAngle < 90)) return "Set the coverage zone's Max Horiz. Angle over 0° and under 90°.";
+    if (!(s.coverage.near >= 0 && s.coverage.far > s.coverage.near)) return "Set the coverage zone's Far Multiplier above its Near Multiplier, both 0 or more.";
+  }
+  const out = wasm.call(2402, [
+    VIDEO_TYPE[s.type],
+    s.width,
+    s.height,
+    s.frame !== "none" ? 1 : 0,
+    s.borderLeft,
+    s.borderRight,
+    thick,
+    SUPPORT_CODE[s.support],
+    FEET_CODE[s.feet],
+    s.caseDepth,
+    MOTOR_CODE[s.motor],
+    s.centreline ? 1 : 0,
+    s.projector ? 1 : 0,
+    s.cone ? 1 : 0,
+    s.throwRatio,
+    s.coverage.show ? 1 : 0,
+    REFERENCE_CODE[s.coverage.reference],
+    s.coverage.maxAngle,
+    s.coverage.near,
+    s.coverage.far,
+  ]);
+  if (out === NO_WASM) return videoScreenTs(s);
+  return videoOfFlat(out as Float64Array);
+}
+
+const VIDEO_TYPE: Record<ScreenType, number> = { front: 0, rear: 1, led: 2 };
+const SUPPORT_CODE: Record<ScreenSupport, number> = { none: 0, goalpost: 1, tripod: 2, rollDown: 3, rollUp: 4 };
+const FEET_CODE: Record<ScreenFeet, number> = { both: 0, front: 1, back: 2, none: 3 };
+const MOTOR_CODE: Record<VideoScreen["motor"], number> = { none: 0, left: 1, right: 2 };
+const REFERENCE_CODE: Record<ZoneReference, number> = { width: 0, height: 1, diagonal: 2 };
+
+/** videoScreen's answer, rebuilt: the plan's shapes, then its coverage zone (one outline, when there is one). */
+function videoOfFlat(flat: ArrayLike<number>): ScreenPlan {
+  const plan = screenOfFlat(flat);
+  const n = flat[0]! + flat[1]!;
+  let points = 0;
+  for (let k = 0; k < n; k++) points += flat[3 + k]!;
+  let i = 3 + n + 2 * points + 3 * flat[2]!;
+  const zoneCount = flat[i++]!;
+  const zone: Pt[] = [];
+  for (let k = 0; k < zoneCount; k++, i += 2) zone.push({ x: flat[i]!, y: flat[i + 1]! });
+  return { ...plan, zone: zoneCount > 0 ? [zone] : [] };
+}
+
+/** videoScreen's TypeScript body (the one that runs without stage.wasm). */
+export function videoScreenTs(s: VideoScreen): ScreenPlan | string {
   if (!(s.width > 0 && s.height > 0)) return "Set the screen's image Width and Height over 0.";
   const bordered = s.frame !== "none";
   const [bl, br] = bordered ? [Math.max(0, s.borderLeft), Math.max(0, s.borderRight)] : [0, 0];
