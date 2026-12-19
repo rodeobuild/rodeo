@@ -3,8 +3,18 @@
 // Structure), adapting the patch's mean colour toward its surroundings (Color), and laying the
 // patch over the picture. Pure: `npx tsx` runs contentMoveMath.check.ts from web/.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { u8 } from "./adjust/color.ts";
 import { inpaint } from "./inpaint.ts";
+import { wasm } from "./wasm.ts";
 import { cloneRaster, newMask, newRaster, type Mask, type Raster } from "./types.ts";
+
+/**
+ * The largest blur radius, in pixels, any of these functions takes (boxBlur refuses more, in both bodies, and so does
+ * everything that blurs through it): a radius of Infinity never finishes, and a huge one takes hours. blendPatch
+ * blurs by twice its radius, so its radius is at most half this.
+ */
+export const MAX_BLUR_RADIUS = 4096;
 
 /** The feather's width in pixels for a Structure of 1 (blends most) to 7 (keeps the shape most). */
 export function featherRadius(structure: number): number {
@@ -67,6 +77,17 @@ export function maskRect(m: Mask): { x0: number; y0: number; x1: number; y1: num
 
 /** A box blur of `src` (width × height) with radius `r`, by running sums: the mean over the (2r + 1)² pixels round each one, edges clamped. */
 export function boxBlur(src: Float32Array, width: number, height: number, r: number): Float32Array {
+  // one call to the module for the whole picture (rust/src/content_move.rs, op 1201), for whole sizes and radii
+  if (Number.isInteger(r) && r > 0 && r <= MAX_BLUR_RADIUS && Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 && src.length === width * height) {
+    const out = wasm.call(1201, [src, width, height, r]);
+    if (out !== NO_WASM) return out as Float32Array;
+  }
+  return boxBlurTs(src, width, height, r);
+}
+
+/** boxBlur's TypeScript body. A radius that is not finite, or above MAX_BLUR_RADIUS, is refused. */
+export function boxBlurTs(src: Float32Array, width: number, height: number, r: number): Float32Array {
+  if (!Number.isFinite(r) || r > MAX_BLUR_RADIUS) throw new RangeError(`boxBlur: the radius must be finite and at most ${MAX_BLUR_RADIUS}`);
   if (r <= 0) return Float32Array.from(src);
   const tmp = new Float32Array(width * height);
   const out = new Float32Array(width * height);
@@ -98,10 +119,20 @@ export function boxBlur(src: Float32Array, width: number, height: number, r: num
  * the patch is solid from its edge inward and fades out over about `radius` pixels beyond it.
  */
 export function featherAlpha(m: Mask, radius: number): Float32Array {
+  // one call to the module for the whole mask (rust/src/content_move.rs, op 1202)
+  if (Number.isInteger(radius) && radius <= MAX_BLUR_RADIUS && m.width > 0 && m.height > 0 && m.data.length === m.width * m.height) {
+    const out = wasm.call(1202, [u8(m.data), m.width, m.height, radius]);
+    if (out !== NO_WASM) return out as Float32Array;
+  }
+  return featherAlphaTs(m, radius);
+}
+
+/** featherAlpha's TypeScript body. */
+export function featherAlphaTs(m: Mask, radius: number): Float32Array {
   const a = new Float32Array(m.data.length);
   for (let i = 0; i < a.length; i++) a[i] = m.data[i] / 255;
   if (radius <= 0) return a;
-  const b = boxBlur(a, m.width, m.height, radius);
+  const b = boxBlurTs(a, m.width, m.height, radius);
   for (let i = 0; i < b.length; i++) b[i] = Math.min(1, 2 * b[i]);
   return b;
 }
@@ -114,10 +145,25 @@ export function featherAlpha(m: Mask, radius: number): Float32Array {
  */
 export function blendPatch(dst: Raster, patch: Raster, alpha: Float32Array, radius: number, color: number): Raster {
   const { width: w, height: h } = dst;
+  // one call to the module for the whole picture (rust/src/content_move.rs, op 1203)
+  if (Number.isInteger(radius) && radius <= MAX_BLUR_RADIUS / 2 && Number.isFinite(color) && w > 0 && h > 0 && patch.width === w && patch.height === h && alpha.length === w * h && dst.data.length === w * h * 4 && patch.data.length === w * h * 4) {
+    const bytes = wasm.call(1203, [u8(dst.data), u8(patch.data), w, h, alpha, radius, color]);
+    if (bytes !== NO_WASM) {
+      const out = newRaster(w, h);
+      out.data.set(bytes as Uint8Array);
+      return out;
+    }
+  }
+  return blendPatchTs(dst, patch, alpha, radius, color);
+}
+
+/** blendPatch's TypeScript body. */
+export function blendPatchTs(dst: Raster, patch: Raster, alpha: Float32Array, radius: number, color: number): Raster {
+  const { width: w, height: h } = dst;
   if (patch.width !== w || patch.height !== h || alpha.length !== w * h) throw new Error("blendPatch: the pictures and alpha differ in size");
   const n = w * h;
   // the surroundings: where the alpha has spread but is not the patch itself
-  const near = boxBlur(alpha, w, h, Math.max(2, radius * 2));
+  const near = boxBlurTs(alpha, w, h, Math.max(2, radius * 2));
   const ring = new Float32Array(n);
   for (let p = 0; p < n; p++) ring[p] = (1 - alpha[p]) * Math.min(1, near[p] * 4);
   const k = Math.min(10, Math.max(0, color)) / 10;
@@ -183,6 +229,31 @@ export function movePicture(src: Raster, mask: Mask, dx: number, dy: number, o: 
       for (let c = 0; c < 3; c++) base.data[p * 4 + c] = fillFrom.data[p * 4 + c];
     }
   }
+  return movePatchBlend(base, src, mask, dx, dy, featherRadius(o.structure), o.color);
+}
+
+/**
+ * movePicture's last steps, in one call: the patch (the selected pixels of `src` laid at (dx, dy) over `base`), the
+ * mask moved and feathered, and the patch blended over `base` (blendPatch). Returns a new raster the size of `base`.
+ * One call to the module for the whole picture (rust/src/content_move.rs, op 1204), for whole offsets and sizes.
+ */
+export function movePatchBlend(base: Raster, src: Raster, mask: Mask, dx: number, dy: number, radius: number, color: number): Raster {
+  const w = base.width;
+  const h = base.height;
+  if (Number.isInteger(dx) && Number.isInteger(dy) && Number.isInteger(radius) && radius <= MAX_BLUR_RADIUS / 2 && Number.isFinite(color) && w > 0 && h > 0 && src.width === w && src.height === h && mask.width === w && mask.height === h && base.data.length === w * h * 4 && src.data.length === w * h * 4 && mask.data.length === w * h) {
+    const bytes = wasm.call(1204, [u8(base.data), u8(src.data), mask.data, w, h, dx, dy, radius, color]);
+    if (bytes !== NO_WASM) {
+      const out = newRaster(w, h);
+      out.data.set(bytes as Uint8Array);
+      return out;
+    }
+  }
+  return movePatchBlendTs(base, src, mask, dx, dy, radius, color);
+}
+
+/** movePatchBlend's TypeScript body. */
+export function movePatchBlendTs(base: Raster, src: Raster, mask: Mask, dx: number, dy: number, radius: number, color: number): Raster {
+  const { width: w, height: h } = base;
   // the patch: the picture with the selected pixels laid at their new place
   const patch = cloneRaster(base);
   for (let y = 0; y < h; y++) {
@@ -199,6 +270,6 @@ export function movePicture(src: Raster, mask: Mask, dx: number, dy: number, o: 
       patch.data[t + 3] = src.data[s + 3];
     }
   }
-  const alpha = featherAlpha(shiftMask(mask, dx, dy), featherRadius(o.structure));
-  return blendPatch(base, patch, alpha, featherRadius(o.structure), o.color);
+  const alpha = featherAlphaTs(shiftMask(mask, dx, dy), radius);
+  return blendPatchTs(base, patch, alpha, radius, color);
 }
