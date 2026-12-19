@@ -330,6 +330,8 @@ Things seen in the code, the commits or the checks that nobody has explained yet
 - **Two layers with one name write two groups with one name.** Readers show both, but Rodeo's PDF import puts each group on a class (`commitPage` in `web/src/app/pdfImport.ts`), so the two would share one class. A sheet's group is named by its sheet number alone, not its title.
 - **Rodeo's PDF import does not give back layers.** A PDF from Rodeo read by `File > Import PDF` comes back as classes named as the groups, on the active layer; the drawing's layers are not recreated.
 
+2026-12-19 (opt-pdf-page, page placing): pdf operation 164 (rust/src/page.rs, `placeTidy` in packages/pdf/src/pageWorld.ts) places every path job of a page (its subpaths' points, the pen's and the ring's closed flags) to world units and tidies them in one call. The map is data: an underlay frame (pageWorld), `ox + x * k` (pdfImport.ts) or `x * k` (convert/place.ts). Behaviour is unchanged: the same points to the bit (pageWorldWasm.check.ts: 1,500 made-up pages under the three maps, 148,466 points, nothing handed over). A 1,000,000-point page (1,000 subpaths of 1,000 points, frame map), Node, best of three: TypeScript 72 ms, module 60 ms (the module's time includes making the 1,000,000 point objects); first call 161 ms against TypeScript's 156 on that run. The soft-mask expansion and the no-canvas composite are not yet in Rust.
+
 ## Next
 
 0h. Cold export of a held drawing (2026-12-16, re-measured on opt-pdf-index; load average about 9 from other teams, so the spread between runs is wide). Node, fresh processes, each warm-up step timed (copy, index = op 1092, the made-and-dropped export = op 1113), then the first export, ms; TypeScript's first export with its index already built:

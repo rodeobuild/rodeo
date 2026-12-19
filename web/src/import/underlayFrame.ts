@@ -10,7 +10,7 @@ import type { Pt } from "@rodeo.build/vwx/types";
 import type { PdfPage } from "@rodeo.build/pdf/read";
 import type { DxfUnderlayFrame } from "@rodeo.build/dxf/read";
 import { pageShapes, type PageShapes } from "./pdfPage.ts";
-import { POINTS_PER_UNIT, pageWorld } from "@rodeo.build/pdf/pageWorld";
+import { POINTS_PER_UNIT, pageMapWorld, pageWorld, type PageMap } from "@rodeo.build/pdf/pageWorld";
 
 export { POINTS_PER_UNIT, pageWorld };
 
@@ -55,8 +55,10 @@ export async function framePageShapes(
   options: { lines: boolean; text: boolean; pictures: boolean },
 ): Promise<PageShapes> {
   const clip = clipWorld(frame, mmPerUnit);
+  const map: PageMap = { kind: "frame", frame, mm: mmPerUnit };
   return pageShapes(page, {
-    world: pageWorld(frame, mmPerUnit),
+    world: pageMapWorld(map),
+    map,
     k: pointScale(frame, mmPerUnit),
     lines: options.lines,
     text: options.text,

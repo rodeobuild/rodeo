@@ -8,7 +8,7 @@ import type { Attributes, NewShape, Pt, TextStyle } from "@rodeo.build/vwx";
 import { opacityPercent, type PdfColor, type PdfPage, type PdfPicture } from "@rodeo.build/pdf/read";
 import { pendingGradient, type PendingGradient } from "@rodeo.build/pdf/pdfGradient";
 import { clipShape, isConvexRing } from "@rodeo.build/pdf/pageClip";
-import { tidy } from "@rodeo.build/pdf/pageWorld";
+import { placeTidy, placeTidyTs, type PageMap, type PathJob } from "@rodeo.build/pdf/pageWorld";
 import { decodePicture, drawPicture } from "@rodeo.build/vwx/pictureRaster";
 import { pictureShow } from "@rodeo.build/vwx/pictureFit";
 import { encodePng } from "@rodeo.build/codecs";
@@ -25,6 +25,8 @@ export function pdfHex(c: PdfColor): string {
 export interface PagePlacement {
   /** page points (y up, as the reader gives them) to world units */
   readonly world: (p: Pt) => Pt;
+  /** the same map as data: when given, the paths are placed in one call of the module (pageWorld.ts's placeTidy) */
+  readonly map?: PageMap;
   /** world units per page point, for text heights */
   readonly k: number;
   /** the paths are placed (lines and fills) */
@@ -272,6 +274,31 @@ export async function pageShapes(page: PdfPage, p: PagePlacement): Promise<PageS
   const noPen: Partial<Attributes> = { lineStyle: 0 };
   const noFill: Partial<Attributes> = { fillPattern: 0 };
 
+  // every subpath's points placed and tidied in one call: a pen takes its subpath's own closed flag, a fill's ring is
+  // closed; penAt and ringAt give each subpath's job (a closed subpath's pen and ring share one)
+  const jobs: PathJob[] = [];
+  const penAt: number[][] = [];
+  const ringAt: number[][] = [];
+  if (p.lines) {
+    for (const path of page.paths) {
+      const pen: number[] = [];
+      const ring: number[] = [];
+      for (const s of path.subpaths) {
+        pen.push(jobs.length);
+        jobs.push({ points: s.points, closed: s.closed });
+        if (!path.fill) ring.push(-1);
+        else if (s.closed) ring.push(pen[pen.length - 1]);
+        else {
+          ring.push(jobs.length);
+          jobs.push({ points: s.points, closed: true });
+        }
+      }
+      penAt.push(pen);
+      ringAt.push(ring);
+    }
+  }
+  const placedJobs = p.lines ? (p.map ? placeTidy(jobs, p.map) : placeTidyTs(jobs, world)) : [];
+
   if (p.lines) {
     for (const [i, path] of page.paths.entries()) {
       picturesTo(i);
@@ -283,8 +310,8 @@ export async function pageShapes(page: PdfPage, p: PagePlacement): Promise<PageS
       // a gradient fill keeps the shape's middle colour in `fill` and takes its gradient in the batch below
       const grad = path.gradient ? pendingGradient(path.gradient, world) : undefined;
       const strokes = (): void => {
-        for (const s of path.subpaths) {
-          const pts = tidy(s.points.map(world), s.closed);
+        for (const [j, s] of path.subpaths.entries()) {
+          const pts = placedJobs[penAt[i][j]];
           if (pts.length === 2 && !s.closed) add({ kind: "line", a: pts[0], b: pts[1] }, { ...pen, ...noFill }, path.layer, dash);
           else if (pts.length >= 2) add({ kind: "polygon", points: pts, closed: s.closed && pts.length >= 3 }, { ...pen, ...noFill }, path.layer, dash);
         }
@@ -293,7 +320,7 @@ export async function pageShapes(page: PdfPage, p: PagePlacement): Promise<PageS
         strokes();
         continue;
       }
-      const rings = path.subpaths.map((s) => tidy(s.points.map(world), true)).filter((r) => r.length >= 3);
+      const rings = path.subpaths.map((_s, j) => placedJobs[ringAt[i][j]]).filter((r) => r.length >= 3);
       const polys = p.fillRings(rings);
       // a pen would draw the cuts that join a hole to its outline, so holed fills take their outlines apart
       const holed = path.stroke !== null && polys.some((q) => q.holes);

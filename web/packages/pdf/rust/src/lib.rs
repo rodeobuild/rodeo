@@ -53,6 +53,7 @@ pub mod shading_probes;
 pub mod jbig2;
 pub mod jbig2_huffman;
 pub mod jpx;
+pub mod page;
 pub mod page_ops;
 pub mod page_parts;
 pub mod painter;
@@ -169,6 +170,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         161 => document::open_op(&input),
         162 => document::page_op(&input),
         163 => document::close_op(&input),
+        164 => page::call(op, &input),
         200..=249 => write::call(op, &input),
         250..=253 => small::call(op, &input),
         _ => Err(format!("no operation {op}")),

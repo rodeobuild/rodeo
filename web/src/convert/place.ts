@@ -14,6 +14,7 @@ import { pictureSize } from "@rodeo.build/svg/svgImage";
 import { MAX_NESTED_SUBPATHS, type PdfPage } from "@rodeo.build/pdf/read";
 import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
 import { pageShapes } from "../import/pdfPage.ts";
+import { pageMapWorld, type PageMap } from "@rodeo.build/pdf/pageWorld";
 import { type MeshFile, type MeshTree, type MeshTreeNode, shapeOnLayer } from "@rodeo.build/vwx/meshFile";
 import { type FlatFaces, type MeshPart, treeFaces, treeLines, faceCount } from "@rodeo.build/format";
 
@@ -378,8 +379,10 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
  */
 export async function placePage(s: EditSession, layerId: string, page: PdfPage, scale: number): Promise<{ count: number; skipped: Record<string, number>; pictures: number }> {
   const k = MM_PER_PT * scale;
+  const map: PageMap = { kind: "scale", k };
   const placed = await pageShapes(page, {
-    world: (p: Pt): Pt => ({ x: p.x * k, y: p.y * k }),
+    world: pageMapWorld(map),
+    map,
     k,
     lines: true,
     text: s.canAdd("text"),
