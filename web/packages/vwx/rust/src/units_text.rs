@@ -9,11 +9,13 @@
 //!   1204 formatArea(mm2, units)                -> Str
 //!   1205 formatVolume(mm3, units)              -> Str
 //!   1206 parseLength(text, units)              -> Num | null
+//!   1440 formatLengths(mms, units)             -> [Str]: formatLength of each (the batch of 1203)
+//!   1441 formatLengthValues(mms, units)        -> [Str]: formatLengthValue of each (the batch of 1201)
 //!
 //! The TypeScript's tables are plain objects, so a unit name that is an Object.prototype member ("constructor") reads
 //! the prototype rather than the table: those names, and any text that is not ASCII (its case rules and the Unicode
-//! quote marks are the engine's), are handed to the TypeScript (to_typescript). Feet and inches of a number that is
-//! not finite hang the TypeScript's inchText, so they are handed over too.
+//! quote marks are the engine's), are handed to the TypeScript (to_typescript). Feet and inches of NaN, the infinities
+//! and lengths too long to count in sixteenths are written as JS writes the number, in both bodies.
 
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
@@ -177,8 +179,9 @@ fn inch_text(sixteenths: f64) -> R<String> {
 /// architectural(mm, withFeet): feet and inches as architects write them, rounded to a sixteenth of an inch.
 fn architectural(mm: f64, with_feet: bool) -> R<String> {
     let sixteenths = js::round((mm.abs() / MM_PER_INCH) * SIXTEENTHS);
+    // NaN and lengths too long to count in sixteenths: as JS writes the number
     if !sixteenths.is_finite() {
-        return Err(to_typescript("feet and inches of a number that isn't finite"));
+        return Ok(js::num_to_string(mm));
     }
     let sign = if mm < 0.0 && sixteenths > 0.0 { "-" } else { "" };
     if !with_feet {
@@ -475,6 +478,28 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
         1204 => Ok(Value::Str(format_area(num_arg(input.at(0))?, &units_of(input.at(1))?)?)),
         1205 => Ok(Value::Str(format_volume(num_arg(input.at(0))?, &units_of(input.at(1))?)?)),
         1206 => parse_length(&text_arg(input.at(0))?, &units_of(input.at(1))?),
+        1440 => {
+            // formatLengths(mms, units): formatLength of each value, the unit suffix worked out once
+            let mms = input.at(0).nums().ok_or_else(|| to_typescript("lengths that aren't a list of numbers"))?;
+            let units = units_of(input.at(1))?;
+            let suffix = length_suffix(&units)?;
+            let mut out = Vec::new();
+            for mm in mms {
+                let text = format_length_value(mm, &units)?;
+                out.push(Value::Str(if suffix.is_empty() { text } else { format!("{text} {suffix}") }));
+            }
+            Ok(Value::Arr(out))
+        }
+        1441 => {
+            // formatLengthValues(mms, units): formatLengthValue of each value
+            let mms = input.at(0).nums().ok_or_else(|| to_typescript("lengths that aren't a list of numbers"))?;
+            let units = units_of(input.at(1))?;
+            let mut out = Vec::new();
+            for mm in mms {
+                out.push(Value::Str(format_length_value(mm, &units)?));
+            }
+            Ok(Value::Arr(out))
+        }
         _ => Err(format!("no operation {op}")),
     }
 }

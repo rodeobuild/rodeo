@@ -18,7 +18,18 @@ import { lookBackground, lookMouse, lookOwnsKey, onLookView } from "./looks/view
 import { lookCanvas, onLookCanvas, type LookCanvas } from "./looks/canvasLook.ts";
 import type { Light3D, Mesh3D, ResourceInfo, Vec3 } from "@rodeo.build/vwx";
 import { beamGroup, boxReach, disposeBeams, surfaceReaches } from "./beams.ts";
-import { cornersMatch, gatherSelection, objectCorners, type PickState, type WorldSet } from "@rodeo.build/geom/meshPick";
+import {
+  cornersMatchKeyed,
+  dropHeldSet,
+  gatherSelectionKeyed,
+  newHeldSetKey,
+  objectCornersKeyed,
+  watchHeldSet,
+  type KeyedRunSet,
+  type KeyedWorldSet,
+  type PickState,
+} from "@rodeo.build/geom/meshPick";
+import { boxUvsInto, flatNormals, lineDistancesOf, pickChunks } from "@rodeo.build/geom/modelBuild";
 import { clipPlanes, sceneRadius } from "./view3dFit.ts";
 import { h } from "./dom.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
@@ -364,6 +375,8 @@ interface FaceGroup {
   readonly index: THREE.BufferAttribute;
   readonly runs: Run[];
   readonly pick: PickBoxes;
+  /** the group's runs and positions as the module keeps them under its key (meshPick.ts's keyed calls); dropped with the group */
+  readonly held: KeyedRunSet;
   readonly texture: number;
   readonly recessed: boolean;
   /** the directions the texture does not repeat in ("u", "v", "uv"), or "" when it repeats both ways: see faceKey */
@@ -389,6 +402,8 @@ interface EdgeGroup {
   readonly lines: THREE.LineSegments;
   readonly index: THREE.BufferAttribute;
   readonly runs: Run[];
+  /** the segments' runs and positions as the module keeps them under its key; dropped with the group */
+  readonly held: KeyedRunSet;
   /** the same segments drawn dashed where faces hide them (Dashed Hidden Line), made when first needed */
   dashed: THREE.LineSegments | null;
   /** the same segments as Sketch's pencil strokes, one per pass, made when first needed */
@@ -1853,16 +1868,19 @@ export class View3D {
    * triangle, model mm. Empty when the object has no faces in the model.
    */
   objectTriangles(id: string): Float32Array {
-    return objectCorners(this.worldSets(false).sets, this.objectIds.indexOf(id));
+    return objectCornersKeyed(this.worldSets(false).sets, this.objectIds.indexOf(id));
   }
 
-  /** The face groups as the pure picking loops take them (meshPick.ts): runs, positions and world matrix; with uvOnly, the groups that have uvs. */
-  private worldSets(uvOnly: boolean): { groups: FaceGroup[]; sets: WorldSet[] } {
+  /**
+   * The face groups as the pure picking loops take them (meshPick.ts): their keys (the module keeps the runs and positions),
+   * and their world matrix as it is now; with uvOnly, the groups that have uvs.
+   */
+  private worldSets(uvOnly: boolean): { groups: FaceGroup[]; sets: KeyedWorldSet[] } {
     const groups = uvOnly ? this.faces.filter((g) => !!g.mesh.geometry.getAttribute("uv")) : this.faces;
     const sets = groups.map((g) => ({
-      runs: flatRuns(g.runs),
-      xyz: positionsOf(g.mesh),
-      matrix: Float64Array.from(g.mesh.matrixWorld.elements),
+      key: g.held.key,
+      load: g.held.load,
+      matrix: g.mesh.matrixWorld.elements,
       identity: g.mesh.matrixWorld.equals(IDENTITY_MATRIX),
     }));
     return { groups, sets };
@@ -1877,7 +1895,7 @@ export class View3D {
     const obj = this.objectIds.indexOf(id);
     if (obj < 0) return null;
     const { groups, sets } = this.worldSets(true);
-    const hit = cornersMatch(sets, obj, corners);
+    const hit = cornersMatchKeyed(sets, obj, corners);
     if (!hit) return null;
     const g = groups[hit.set]!;
     const uvs = (g.mesh.geometry.getAttribute("uv") as THREE.BufferAttribute).array as Float32Array;
@@ -1923,16 +1941,8 @@ export class View3D {
     const chosen = new Uint8Array(this.objectIds.length);
     for (let o = 0; o < chosen.length && ids.size > 0; o++) chosen[o] = this.objectVisible[o] === 1 && ids.has(this.objectIds[o]) ? 1 : 0;
     const pick: PickState = { visible: this.objectVisible, chosen, parts: Uint8Array.from(this.partIds, (id) => (ids.has(id) ? 1 : 0)) };
-    // the picked runs' items (9 floats a triangle, 6 a segment), copied out of each merged array; none past the cap
-    const [faces, edges] =
-      ids.size === 0
-        ? [EMPTY, EMPTY]
-        : gatherSelection(
-            this.faces.map((g) => ({ runs: flatRuns(g.runs), xyz: positionsOf(g.mesh) })),
-            this.edges.map((e) => ({ runs: flatRuns(e.runs), xyz: positionsOf(e.lines) })),
-            pick,
-            SELECTION_CAP,
-          );
+    // the picked runs' items (9 floats a triangle, 6 a segment), read from the groups the module keeps; none past the cap
+    const [faces, edges] = ids.size === 0 ? [EMPTY, EMPTY] : gatherSelectionKeyed(this.faces.map((g) => g.held), this.edges.map((e) => e.held), pick, SELECTION_CAP);
     this.selectionHasFaces = faces.length > 0;
     this.selectionHasEdges = edges.length > 0;
     this.selectionTint.geometry.dispose();
@@ -2822,6 +2832,7 @@ export class View3D {
     const later = replacing && this.shown && this.renderer !== null;
     for (const g of this.faces) {
       this.scene.remove(g.mesh);
+      dropHeldSet(g.held.key);
       g.mesh.geometry.dispose();
       if (g.light && g.light !== "none") g.light.geometry.dispose();
       for (const m of [g.shaded, g.textured, g.plain]) {
@@ -2832,6 +2843,7 @@ export class View3D {
     if (!later) this.freeRetired();
     for (const e of this.edges) {
       this.scene.remove(e.lines);
+      dropHeldSet(e.held.key);
       if (e.dashed) this.scene.remove(e.dashed);
       for (const l of e.sketch ?? []) this.scene.remove(l);
       e.lines.geometry.dispose();
@@ -2908,7 +2920,7 @@ export class View3D {
         const t0 = fb.fill;
         fb.positions.set(src, t0 * 9);
         if (fb.uvs && m.uvs?.length === tris * 6) ownUvs(m.uvs, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6));
-        else if (fb.uvs) boxUvs(src, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6), fb.imageSize);
+        else if (fb.uvs) boxUvsInto(src, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6), fb.imageSize);
         fb.fill += tris;
         // its layer's box takes these in with the boxes rays are cast against (pickBoxes)
         fb.runs.push({ start: t0, end: fb.fill, obj, part });
@@ -2944,7 +2956,10 @@ export class View3D {
     mesh.castShadow = fb.opacity >= 0.95;
     mesh.receiveShadow = true;
     const cutout = textured !== null && this.resourceByIndex.get(fb.texture)?.mask !== undefined;
-    const group: FaceGroup = { mesh, index, runs: fb.runs, pick: this.pickBoxes(fb), texture: fb.texture, recessed: fb.recessed, clamp: fb.clamp, cutout, shaded, textured, plain: null, light: null };
+    const runs = fb.runs;
+    const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flatRuns(runs), xyz: positionsOf(mesh) }) };
+    const group: FaceGroup = { mesh, index, runs, pick: this.pickBoxes(fb), held, texture: fb.texture, recessed: fb.recessed, clamp: fb.clamp, cutout, shaded, textured, plain: null, light: null };
+    watchHeldSet(group, held.key);
     this.scene.add(mesh);
     this.faces.push(group);
     this.faceByMesh.set(mesh, group);
@@ -2952,48 +2967,12 @@ export class View3D {
 
   /** The boxes rays are cast against (PickBoxes) for a face group being built; each run's box is taken into its layer's. */
   private pickBoxes(fb: FaceBuild): PickBoxes {
-    let count = 0;
-    for (const run of fb.runs) count += Math.ceil((run.end - run.start) / PICK_CHUNK);
-    const pick: PickBoxes = { start: new Uint32Array(count), end: new Uint32Array(count), obj: new Uint32Array(count), box: new Float32Array(count * 6) };
-    const xyz = fb.positions;
-    const whole = [0, 0, 0, 0, 0, 0];
-    let k = 0;
-    for (const run of fb.runs) {
-      whole.fill(Infinity, 0, 3);
-      whole.fill(-Infinity, 3, 6);
-      for (let t = run.start; t < run.end; t += PICK_CHUNK, k++) {
-        const stop = Math.min(run.end, t + PICK_CHUNK);
-        let x0 = Infinity;
-        let y0 = Infinity;
-        let z0 = Infinity;
-        let x1 = -Infinity;
-        let y1 = -Infinity;
-        let z1 = -Infinity;
-        for (let i = t * 9; i < stop * 9; i += 3) {
-          const x = xyz[i];
-          const y = xyz[i + 1];
-          const z = xyz[i + 2];
-          if (x < x0) x0 = x;
-          if (x > x1) x1 = x;
-          if (y < y0) y0 = y;
-          if (y > y1) y1 = y;
-          if (z < z0) z0 = z;
-          if (z > z1) z1 = z;
-        }
-        pick.start[k] = t;
-        pick.end[k] = stop;
-        pick.obj[k] = run.obj;
-        pick.box.set([x0, y0, z0, x1, y1, z1], k * 6);
-        whole[0] = Math.min(whole[0], x0);
-        whole[1] = Math.min(whole[1], y0);
-        whole[2] = Math.min(whole[2], z0);
-        whole[3] = Math.max(whole[3], x1);
-        whole[4] = Math.max(whole[4], y1);
-        whole[5] = Math.max(whole[5], z1);
-      }
-      this.growLayerBox(this.objectLayer[run.obj], whole[0], whole[1], whole[2], whole[3], whole[4], whole[5]);
-    }
-    return pick;
+    const chunks = pickChunks(fb.positions, fb.runs, PICK_CHUNK);
+    fb.runs.forEach((run, r) => {
+      const w = 6 * r;
+      this.growLayerBox(this.objectLayer[run.obj], chunks.whole[w], chunks.whole[w + 1], chunks.whole[w + 2], chunks.whole[w + 3], chunks.whole[w + 4], chunks.whole[w + 5]);
+    });
+    return { start: chunks.start, end: chunks.end, obj: chunks.obj, box: chunks.box };
   }
 
   /** Normals for shadows, made the first time a sun casts them on these faces. */
@@ -3009,7 +2988,11 @@ export class View3D {
     geometry.setIndex(index);
     const lines = new THREE.LineSegments(geometry, this.edgeMaterial);
     this.scene.add(lines);
-    this.edges.push({ lines, index, runs: eb.runs, dashed: null, sketch: null });
+    const runs = eb.runs;
+    const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flatRuns(runs), xyz: positionsOf(lines) }) };
+    const edge: EdgeGroup = { lines, index, runs, held, dashed: null, sketch: null };
+    watchHeldSet(edge, held.key);
+    this.edges.push(edge);
   }
 
   /**
@@ -3536,21 +3519,7 @@ function averageColour(bitmap: ImageBitmap): THREE.Color | null {
  * lookup comes to nothing.
  */
 function faceNormals(positions: Float32Array): THREE.BufferAttribute {
-  const out = new Int8Array(positions.length);
-  for (let i = 0; i < positions.length; i += 9) {
-    const ux = positions[i + 3] - positions[i], uy = positions[i + 4] - positions[i + 1], uz = positions[i + 5] - positions[i + 2];
-    const vx = positions[i + 6] - positions[i], vy = positions[i + 7] - positions[i + 1], vz = positions[i + 8] - positions[i + 2];
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz);
-    // a sliver gets straight up rather than nothing
-    const [x, y, z] = len > 0 ? [nx / len, ny / len, nz / len] : [0, 0, 1];
-    for (let k = 0; k < 9; k += 3) {
-      out[i + k] = Math.round(x * 127);
-      out[i + k + 1] = Math.round(y * 127);
-      out[i + k + 2] = Math.round(z * 127);
-    }
-  }
-  return new THREE.BufferAttribute(out, 3, true);
+  return new THREE.BufferAttribute(flatNormals(positions), 3, true);
 }
 
 /**
@@ -3795,15 +3764,7 @@ function lightTriangles(runs: readonly Run[], detail: number, visible: Uint8Arra
  * three's own (computeLineDistances) leaves indexed segments without them, so they drew solid.
  */
 function lineDistances(p: ArrayLike<number>): THREE.BufferAttribute {
-  const n = Math.floor(p.length / 6) * 2;
-  const d = new Float32Array(p.length / 3);
-  for (let v = 0; v < n; v += 2) {
-    const a = v * 3;
-    const joined = v > 0 && p[a] === p[a - 3] && p[a + 1] === p[a - 2] && p[a + 2] === p[a - 1];
-    d[v] = joined ? d[v - 1] : 0;
-    d[v + 1] = d[v] + Math.hypot(p[a + 3] - p[a], p[a + 4] - p[a + 1], p[a + 5] - p[a + 2]);
-  }
-  return new THREE.BufferAttribute(d, 1);
+  return new THREE.BufferAttribute(lineDistancesOf(p), 1);
 }
 
 /** The run that holds item `item` (a triangle or segment number), or null. Runs are sorted by start. */
@@ -3818,38 +3779,6 @@ function findRun(runs: readonly Run[], item: number): Run | null {
     else return run;
   }
   return null;
-}
-
-/**
- * Texture coordinates by box projection: each triangle is projected along its
- * dominant normal axis, and u/v are the other two world coordinates over the image size.
- * `tris` holds 9 floats per triangle, `out` gets 6.
- */
-function boxUvs(tris: Float32Array, out: Float32Array, size: number): void {
-  for (let t = 0, o = 0; t < tris.length; t += 9, o += 6) {
-    const ux = tris[t + 3] - tris[t];
-    const uy = tris[t + 4] - tris[t + 1];
-    const uz = tris[t + 5] - tris[t + 2];
-    const vx = tris[t + 6] - tris[t];
-    const vy = tris[t + 7] - tris[t + 1];
-    const vz = tris[t + 8] - tris[t + 2];
-    const nx = Math.abs(uy * vz - uz * vy);
-    const ny = Math.abs(uz * vx - ux * vz);
-    const nz = Math.abs(ux * vy - uy * vx);
-    let iu = 0; // dominant z: x and y
-    let iv = 1;
-    if (nx >= ny && nx >= nz) {
-      iu = 1; // dominant x: y and z
-      iv = 2;
-    } else if (ny >= nz) {
-      iu = 0; // dominant y: x and z
-      iv = 2;
-    }
-    for (let k = 0; k < 3; k++) {
-      out[o + 2 * k] = tris[t + 3 * k + iu] / size;
-      out[o + 2 * k + 1] = tris[t + 3 * k + iv] / size;
-    }
-  }
 }
 
 function releaseTexture(tex: THREE.Texture): void {

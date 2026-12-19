@@ -39,6 +39,7 @@ import {
   snapHitOf,
   type SnapHit as Hit,
 } from "@rodeo.build/geom/snapCore";
+import { HeldEdges } from "@rodeo.build/geom/snapHeld";
 import {
   BoxGrid,
   flatShape,
@@ -107,6 +108,8 @@ function take(into: Snaps, s: LayerSnaps, from = 0, to = s.objects.length): void
 export class Snapper {
   private readonly points = new BoxGrid<PointCand>();
   private readonly edges = new BoxGrid<Edge>();
+  /** the edge grid's copy in geom.wasm, dropped whenever the grid changes */
+  private readonly held = new HeldEdges();
   /** by layer id, kept while the layer's objects and what shows of them stay the same */
   private layers = new Map<string, LayerSnaps>();
   /** the layers whose snaps the grids hold */
@@ -271,14 +274,32 @@ export class Snapper {
     // the tangent, the crossings and the nearest points come from one query of the edges near the cursor (snapCore's edgeSnap)
     const tangent = from !== null && on.tangent;
     if (!tangent && !on.intersection && !on.nearest) return best;
-    const edges = this.edges.query(p.x - r, p.y - r, p.x + r, p.y + r);
-    const geo = packEdges(edges, (e) => !!(exclude?.has(e.owner) || hidden?.(e.owner)));
     const head = packEdgeHead(p, r, scale, tangent ? from : null, on.intersection, on.nearest, best === null);
-    const out = edgeSnap(head, geo);
+    const out = this.edgeAnswer(p, r, head, exclude, hidden);
     best = prefer(best, snapHitOf(out, 0));
     best = prefer(best, snapHitOf(out, 1));
     best = prefer(best, snapHitOf(out, 2));
     return best;
+  }
+
+  /**
+   * op 1400's answer for the edges near p: from the grid held in geom.wasm (snapHeld.ts), or, with no module, copied
+   * per query from the grid's candidates (through op 1400 or the TypeScript body).
+   */
+  private edgeAnswer(
+    p: Pt,
+    r: number,
+    head: Float64Array,
+    exclude: ReadonlySet<string> | undefined,
+    hidden: ((owner: string) => boolean) | null,
+  ): ArrayLike<number> {
+    const skipped = (owner: string): boolean => !!(exclude?.has(owner) || hidden?.(owner));
+    // what skipped depends on: the excluded leaves, the group being edited, the preference, and the drawing
+    const sig = [exclude ?? null, store.editGroupId, prefs().showOthersEditing, this.scene.document, this.scene.revision];
+    const held = this.held.answer(this.edges, head, sig, skipped);
+    if (held) return held;
+    const edges = this.edges.query(p.x - r, p.y - r, p.x + r, p.y + r);
+    return edgeSnap(head, packEdges(edges, (e) => skipped(e.owner)));
   }
 
   private leavesOf(ids: ReadonlySet<string>): ReadonlySet<string> {
@@ -301,6 +322,7 @@ export class Snapper {
       this.gridded.clear();
       this.points.build([]);
       this.edges.build([]);
+      this.held.drop();
     }
     this.shows = shows;
     const gone: Snaps = { points: [], edges: [] };
@@ -346,6 +368,7 @@ export class Snapper {
     this.gridded = next;
     this.points.update(gone.points, added.points);
     this.edges.update(gone.edges, added.edges);
+    if (gone.edges.length || added.edges.length) this.held.drop();
     // forget the layers the drawing no longer has
     const known = new Set([...this.scene.layers().map((l) => l.id), ...snappable.map((l) => l.id)]);
     for (const id of [...this.layers.keys()]) if (!known.has(id)) this.layers.delete(id);

@@ -10,15 +10,13 @@ import { attempt } from "../commands.ts";
 import {
   cutPieces,
   distanceToPath,
-  intersections,
   keepOutside,
-  nearestParam,
   pathOf,
   pathOutline,
   shapeOutline,
-  trimRange,
   type CutPath,
 } from "@rodeo.build/geom/cutting";
+import { trimPlan } from "@rodeo.build/geom/trimPlan";
 import { pickObject, pickPx } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";
@@ -96,8 +94,7 @@ export class TrimTool extends BaseTool {
   private plan(obj: ObjectInfo, at: Pt): Plan {
     const path = obj.shape ? pathOf(obj.shape) : null;
     if (!path) return { path: null, cut: [], keep: [], reason: UNSUPPORTED };
-    const hits = intersections(path, this.boundaries(obj.id));
-    const range = trimRange(path, nearestParam(path, at), hits);
+    const range = trimPlan(path, at, this.boundaries(obj.id));
     if (!range) return { path, cut: [], keep: [], reason: NEEDS_TWO };
     return {
       path,

@@ -109,6 +109,35 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             out[at..at + 8].copy_from_slice(&v.to_le_bytes());
             Ok(Value::Bytes(out))
         }
+        1433 => {
+            // withF64 for every record of the list at its own offset, with the one value: 1323 for each, in order
+            let Value::Arr(items) = input.at(0) else {
+                return Err(to_typescript("the records are not a list"));
+            };
+            let ats = match input.at(1) {
+                Value::U32s(v) => v,
+                _ => return Err(to_typescript("the offsets are not a Uint32Array")),
+            };
+            let v = match input.at(2) {
+                Value::Num(v) if !v.is_nan() => *v,
+                _ => return Err(to_typescript("a value that is not a number")),
+            };
+            if ats.len() != items.len() {
+                return Err(to_typescript("the offsets do not match the records"));
+            }
+            let mut out = Vec::with_capacity(items.len());
+            for (item, &at) in items.iter().zip(ats.iter()) {
+                let d = item.as_bytes().ok_or_else(|| to_typescript("bytes that are not a Uint8Array"))?;
+                let at = at as usize;
+                if at.checked_add(8).map_or(true, |end| end > d.len()) {
+                    return Err(to_typescript("an offset past the end of the bytes"));
+                }
+                let mut b = d.to_vec();
+                b[at..at + 8].copy_from_slice(&v.to_le_bytes());
+                out.push(Value::Bytes(b));
+            }
+            Ok(Value::Arr(out))
+        }
         _ => Err(format!("no operation {op}")),
     }
 }

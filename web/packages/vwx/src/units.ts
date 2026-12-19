@@ -9,7 +9,7 @@ import { wasm } from "./wasm.ts";
 
 export { millimetresPerUnit } from "./unitSize.ts";
 
-// The text and parsing below have a Rust port (../rust/src/units_text.rs, ops 1200 to 1206). Each export runs there once a
+// The text and parsing below have a Rust port (../rust/src/units_text.rs, ops 1200 to 1206, and the batches 1440 and 1441). Each export runs there once a
 // program hands the module to wasm.ts, and its ...Ts body (the TypeScript) until then, or when the module hands a value
 // over. The values are the same to the bit. The ...Ts bodies call each other, so they never go through the module.
 
@@ -92,6 +92,8 @@ function inchText(sixteenths: number): string {
  */
 function architectural(mm: number, withFeet: boolean): string {
   const sixteenths = Math.round((Math.abs(mm) / MM_PER_INCH) * SIXTEENTHS);
+  // NaN and lengths too long to count in sixteenths: as JS writes the number (inchText would never end)
+  if (!Number.isFinite(sixteenths)) return String(mm);
   const sign = mm < 0 && sixteenths > 0 ? "-" : "";
   if (!withFeet) return `${sign}${inchText(sixteenths)}"`;
   const perFoot = INCHES_PER_FOOT * SIXTEENTHS;
@@ -144,6 +146,26 @@ export function formatLengthTs(mm: number, units?: string): string {
   const text = formatLengthValueTs(mm, units);
   const suffix = lengthSuffixTs(units);
   return suffix ? `${text} ${suffix}` : text;
+}
+
+/** formatLength of each length, in one call (op 1440): a ruler, the data bar, anything that shows many lengths at once. */
+export function formatLengths(mms: readonly number[], units?: string): string[] {
+  const out = wasm.call(1440, [Float64Array.from(mms), units]);
+  return out === NO_WASM ? formatLengthsTs(mms, units) : (out as string[]);
+}
+
+export function formatLengthsTs(mms: readonly number[], units?: string): string[] {
+  return mms.map((mm) => formatLengthTs(mm, units));
+}
+
+/** formatLengthValue of each length, in one call (op 1441). */
+export function formatLengthValues(mms: readonly number[], units?: string): string[] {
+  const out = wasm.call(1441, [Float64Array.from(mms), units]);
+  return out === NO_WASM ? formatLengthValuesTs(mms, units) : (out as string[]);
+}
+
+export function formatLengthValuesTs(mms: readonly number[], units?: string): string[] {
+  return mms.map((mm) => formatLengthValueTs(mm, units));
 }
 
 /** Square metres for metric documents, square feet for feet and inches, square yards or miles for those units. */

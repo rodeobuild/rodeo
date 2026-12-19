@@ -4,6 +4,10 @@
 // imports. A matrix is THREE's Matrix4.elements (column-major), and the world corners are Vector3.applyMatrix4's
 // arithmetic step for step, so the values are the same to the bit. The routed exports come with the Rust port
 // (geom.wasm module 40, ../rust/src/mesh_pick.rs); the *Ts bodies are the fallback and the same values.
+// The keyed exports (gatherSelectionKeyed, objectCornersKeyed, cornersMatchKeyed, ops 4004 to 4008) keep each group's runs
+// and positions in the module under a key, so a call sends only the pick (or object and corners) and each set's current
+// matrix; a key the module does not keep is held again on the spot, and a call that cannot reach the module falls back to
+// the copying op and then to TypeScript, with the same answers.
 
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
@@ -195,5 +199,138 @@ export function cornersMatchTs(sets: readonly WorldSet[], obj: number, corners: 
     }
   }
   return null;
+}
+
+// ---- kept groups (module 40, ops 4004 to 4008) ------------------------------------------------------------------------
+
+const HOLD_OP = 4004;
+const DROP_OP = 4005;
+const GATHER_HELD_OP = 4006;
+const OBJECT_HELD_OP = 4007;
+const MATCH_HELD_OP = 4008;
+
+let nextKey = 1;
+
+/** A key for one group the module keeps (its runs and positions): one per merged group, never reused. */
+export function newHeldSetKey(): number {
+  return nextKey++;
+}
+
+/** The unregister token of each key that has an owner (watchHeldSet). */
+const tokens = new Map<number, object>();
+
+/**
+ * Drops a key's copy when its owner is collected without dropHeldSet. A drop removes the token first, so a key is
+ * never dropped twice.
+ */
+const registry = new FinalizationRegistry<number>((key) => {
+  if (tokens.delete(key)) wasm.call(DROP_OP, [key]);
+});
+
+/**
+ * Ties a key's kept copy to the group that owns it: when the group is collected without dropHeldSet, the copy is dropped.
+ * Holding stays lazy: nothing is kept until a keyed call asks.
+ */
+export function watchHeldSet(owner: object, key: number): void {
+  const token = {};
+  tokens.set(key, token);
+  registry.register(owner, key, token);
+}
+
+/** Lets the module drop what it keeps under key (nothing when it keeps nothing there). Unregisters the owner's safety net first. */
+export function dropHeldSet(key: number): void {
+  const token = tokens.get(key);
+  if (token) {
+    registry.unregister(token);
+    tokens.delete(key);
+  }
+  wasm.call(DROP_OP, [key]);
+}
+
+/** A group the module may keep under `key`: load gives its runs and positions, and is called only when they must be kept. */
+export interface KeyedRunSet {
+  readonly key: number;
+  readonly load: () => RunSet;
+}
+
+/** A face group the module may keep, with its world matrix as it is now (THREE's Matrix4.elements) and whether that is the identity. */
+export interface KeyedWorldSet extends KeyedRunSet {
+  readonly matrix: ArrayLike<number>;
+  readonly identity: boolean;
+}
+
+/** Keeps a group's runs and positions in the module under its key. */
+function holdSet(s: KeyedRunSet): void {
+  const { runs, xyz } = s.load();
+  wasm.call(HOLD_OP, [s.key, runs, xyz]);
+}
+
+/**
+ * Asks the module about kept groups: the answer, or NO_WASM when the module is not in use or cannot answer. A module that
+ * does not keep one of the keys answers -1; then every group of the call is held again and asked once more.
+ */
+function askKept(op: number, args: unknown[], sets: readonly KeyedRunSet[]): unknown {
+  let out = wasm.call(op, args);
+  if (typeof out === "number") {
+    for (const s of sets) holdSet(s);
+    out = wasm.call(op, args);
+  }
+  return typeof out === "number" ? NO_WASM : out;
+}
+
+/** The keys, the matrices (16 numbers a set, flat) and the identity flags of the sets, as the keyed world ops take them. */
+function packWorld(sets: readonly KeyedWorldSet[]): [Float64Array, Float64Array, Uint8Array] {
+  const keys = new Float64Array(sets.length);
+  const mats = new Float64Array(16 * sets.length);
+  const identity = new Uint8Array(sets.length);
+  for (let k = 0; k < sets.length; k++) {
+    const s = sets[k]!;
+    keys[k] = s.key;
+    mats.set(s.matrix, 16 * k);
+    identity[k] = s.identity ? 1 : 0;
+  }
+  return [keys, mats, identity];
+}
+
+/** The copying sets of a keyed world call, for when the module does not answer by key (loads and matrices as the copying ops take them). */
+function copyWorld(sets: readonly KeyedWorldSet[]): WorldSet[] {
+  return sets.map((s) => ({ ...s.load(), matrix: Float64Array.from(s.matrix), identity: s.identity }));
+}
+
+/**
+ * The picked faces and edge segments of kept groups (4006), the same as gatherSelection gives: the module's answer, else
+ * the copying op, else TypeScript. A selection change sends only the keys and the pick.
+ */
+export function gatherSelectionKeyed(faces: readonly KeyedRunSet[], edges: readonly KeyedRunSet[], pick: PickState, cap: number): [Float32Array, Float32Array] {
+  const keys = (sets: readonly KeyedRunSet[]): Float64Array => Float64Array.from(sets, (s) => s.key);
+  const out = askKept(GATHER_HELD_OP, [keys(faces), keys(edges), pick.visible, pick.chosen, pick.parts, cap], [...faces, ...edges]);
+  if (out === NO_WASM) return gatherSelection(faces.map((s) => s.load()), edges.map((s) => s.load()), pick, cap);
+  return out as [Float32Array, Float32Array];
+}
+
+/**
+ * Every triangle of object obj's runs as world corners, over kept groups (4007), the same as objectCorners gives: the
+ * module's answer, else the copying op, else TypeScript. Each set's matrix is the one it has now.
+ */
+export function objectCornersKeyed(sets: readonly KeyedWorldSet[], obj: number): Float32Array {
+  const [keys, mats, identity] = packWorld(sets);
+  const out = askKept(OBJECT_HELD_OP, [keys, mats, identity, obj], sets);
+  if (out === NO_WASM) return objectCorners(copyWorld(sets), obj);
+  return out as Float32Array;
+}
+
+/**
+ * The first triangle of object obj whose world corners match corners, over kept groups (4008), the same as cornersMatch
+ * gives (its set an index into sets): the module's answer, else the copying op, else TypeScript.
+ */
+export function cornersMatchKeyed(sets: readonly KeyedWorldSet[], obj: number, corners: ArrayLike<number>): CornersMatch | null {
+  const [keys, mats, identity] = packWorld(sets);
+  const c = new Float64Array(9).fill(NaN);
+  for (let i = 0; i < 9 && i < corners.length; i++) c[i] = corners[i]!;
+  const out = askKept(MATCH_HELD_OP, [keys, mats, identity, obj, c], sets);
+  if (out === NO_WASM) return cornersMatch(copyWorld(sets), obj, corners);
+  const f = out as number[];
+  if (f.length === 0) return null;
+  return { set: f[0]!, t: f[1]!, world: Float32Array.from(f.slice(2)) };
 }
 

@@ -563,7 +563,13 @@ when its fix lands.
 - vwx units.ts (ops 1200 to 1206): formatLength in feet 0.13 against 0.80 µs, in mm 0.07 against 0.60, formatArea 0.11
   against 0.66, parseLength 0.32 against 0.81. A call this small is all crossing (encode, call, decode); it runs for
   every label and dimension drawn, so it is a first target: batch the labels of a redraw into one call, or keep the
-  editor's per-label formatting in the module that already holds the drawing.
+  editor's per-label formatting in the module that already holds the drawing. Batched (ops 1440 and 1441, formatLengths
+  and formatLengthValues): the rulers' labels and the data bar's fields go in one call each, 60 ticks 0.011 ms against
+  0.059 per tick (feet and inches). Dimensions still format one at a time (made or changed, not per redraw).
+- trim hover (geom op 9001, trimPlan): one call per pointer move, 4.31 ms against 5.74 ms TypeScript on a 10,000-object
+  layer. The lever is the TypeScript side each move: pathOf per boundary, pathArg (a Float64Array per boundary) and the
+  flat copy of every boundary, all rebuilt on every pointer move. Both bodies already test bounding boxes first (no
+  prefilter added here). Not yet done: cache the flat boundary list while the layer is unchanged.
 - grasshopper sameChunk (op 1): 2,000 chunks of 10 items 0.24 against 12.6 ms (53×). Each comparison crosses with two
   chunk trees; compare whole archives in one call instead.
 - vwplugin controlPointsOf (op 1) 0.33 against 2.8 µs, objectShape (op 2) 2.9 against 47 µs: crossing of small inputs
@@ -803,13 +809,17 @@ shiftRaster 4.9 against 0.9, quick-mask tint 6.5 against 2.1, figure 2.0 against
 against 42. qr encode (68 bytes) 1.48 against 0.24 ms. stage truss members 10.0 against 6.4 µs, lectern height 14.4
 against 2.2.
 
-- Editing picks (2026-12-19), all routed and bit-identical, all paying the same cost: the drawing's arrays cross on
-  every call. 3D selection gather (geom op 4001), 1M triangles: 1.31 against 2.62 ms. 2D bounds index (module 50),
-  100k objects: pack 0.94 against 2.14 ms, cull 0.59 against 1.0, box select 0.89 against 1.09, click candidates 0.68
-  against 1.66. Snap query (op 1400) wins busy queries (200 near edges 1.32 against 0.18 ms) but copies its candidate
-  edges per query. One lever for all four: keep the layer's packed bounds, the snap grid and the 3D positions in the
-  module between calls (rebuilt where the TypeScript rebuilds its index), so a click, a cull or a selection sends only
-  the point, the window or the picked set. Mesh import's corner placing (op 3002), 1M corners: 4.27 against 8.18 ms,
+- Editing picks (2026-12-19), all routed and bit-identical, all paying the same cost: the drawing's arrays crossed
+  on every call; the module now holds them instead (2026-12-19; keyed per index build, dropped on rebuild, with a
+  FinalizationRegistry for thrown-away scenes). 2D bounds index (module 50, ops 5004 to 5007), 100k objects, by key /
+  copying / TypeScript: cull 0.75 / 1.49 / 0.80 ms, click 1.26 / 2.49 / 1.35 (the click reads whole-number flags
+  without the full ToInt32). Box select's bounds stage still copies (0.89 TypeScript against 1.09; its entries change
+  per scope). Snap query (ops 1401 to 1404, snapHeld.ts), 10k objects: 437 us TypeScript, 144 copying (op 1400), 122
+  by key; a hold costs 2.1 ms and is made after 96 asks of one grid version, since a drag changes the grid each frame.
+  The rest of the query is its own maths (the near-pair crossings are the suspect; profile edge_snap_of first). 3D
+  picks (module 40, ops 4004 to 4008), 1M triangles in 1,000 groups: selection 0.53 TypeScript, 1.09 copying, 0.51 by
+  key; object triangles 0.30 / 0.06 / 0.11 (by key repacks every group's matrix each call: hold the matrices too).
+  Mesh import's corner placing (op 3002), 1M corners: 4.27 against 8.18 ms,
   and facesAt still rebuilds number[][] for addMeshes (the flat MeshPart.faces decision).
 - Wins of the same round, for reference: texture colorize (raster op 2004, 1024x768) 207 against 25.6 ms, alpha mask
   4.39 against 0.87, Render Bitmap unmixed 21.9 against 10.9, render export pack faces (1M corners) 87.6 against 41.7;

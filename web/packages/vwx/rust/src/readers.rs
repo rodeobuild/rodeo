@@ -14,6 +14,7 @@
 //!  530-535  dimension facts and ticks          vwxDimension.ts   (see dimension_op)
 //!  540  readStory(data)                       stories.ts        -> Story | null
 //!  541  writeStory(data, change)              stories.ts        -> Uint8Array
+//!  1432 writeStories(datas, change)           stories.ts        -> [Uint8Array]  (541 for every record, in order)
 //!  542  storyRoundTrips(data)                  stories.ts        -> boolean
 //!  543  newStory(like, suffix, elevation)     stories.ts        -> Uint8Array
 
@@ -210,6 +211,18 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         541 => {
             let change = story_change(input.at(1))?;
             Ok(Value::Bytes(stories::write_story(bytes(input.at(0))?, &change)?))
+        }
+        1432 => {
+            // writeStory for every record of the list, with the one change: each written as 541 writes it, in order
+            let change = story_change(input.at(1))?;
+            let Value::Arr(items) = input.at(0) else {
+                return Err(to_typescript("the story records are not a list"));
+            };
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(Value::Bytes(stories::write_story(bytes(item)?, &change)?));
+            }
+            Ok(Value::Arr(out))
         }
         542 => Ok(Value::Bool(stories::story_round_trips(bytes(input.at(0))?)?)),
         543 => {

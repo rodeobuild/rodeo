@@ -23,7 +23,7 @@ import type {
 } from "@rodeo.build/vwx";
 import { imageBytes, planLinesBox, withContainers } from "@rodeo.build/vwx";
 import { unionBBox } from "@rodeo.build/geom/geom";
-import { packShownBoxes, PICK_CLIP, PICK_GEOM, PICK_LIGHT, PICK_SHAPE, PICK_PLAN_LINES } from "@rodeo.build/geom/boundsIndex";
+import { dropHeldLayer, newHeldKey, packShownBoxes, watchHeldLayer, PICK_CLIP, PICK_GEOM, PICK_LIGHT, PICK_SHAPE, PICK_PLAN_LINES } from "@rodeo.build/geom/boundsIndex";
 import { graysOthers, snapsToOthers, store } from "./state.ts";
 import { hiddenObjects } from "./hiddenObjects.ts";
 import { lockedObjects } from "./lockedObjects.ts";
@@ -49,6 +49,8 @@ export interface PickBounds {
   readonly boxes: Float64Array;
   /** the kind bits (PICK_*) of each object */
   readonly flags: Float64Array;
+  /** the key the module keeps these arrays under (boundsIndex's held layers); dropped when the bounds are rebuilt or go */
+  readonly key: number;
 }
 
 export interface CullIndex {
@@ -56,6 +58,8 @@ export interface CullIndex {
   readonly objects: readonly ObjectInfo[];
   /** their bounds, four numbers per object: x0, y0, x1, y1 (world mm) */
   readonly boxes: Float64Array;
+  /** the key the module keeps these boxes under (boundsIndex's held layers); dropped when the index is rebuilt or goes */
+  readonly key: number;
 }
 
 export interface TopEntry {
@@ -173,7 +177,10 @@ export class Scene {
     this.releaseImages();
     this.clearDerived();
     this.indexes.clear();
+    for (const c of this.culls.values()) dropHeldLayer(c.cull.key);
     this.culls.clear();
+    for (const p of this.picks.values()) dropHeldLayer(p.bounds.key);
+    this.picks.clear();
     this.topEntryCache.clear();
   }
 
@@ -210,7 +217,21 @@ export class Scene {
     const ids = new Set(this.doc ? (this.doc.layerIds ? this.doc.layerIds() : this.doc.layers().map((l) => l.id)) : []);
     const open = store.symbolEdit?.layer.id;
     const gone = (key: string): boolean => !ids.has(key.split("|")[0]) && key.split("|")[0] !== open;
-    for (const map of [this.indexes, this.culls, this.picks, this.topEntryCache]) for (const key of [...map.keys()]) if (gone(key)) map.delete(key);
+    for (const key of [...this.culls.keys()]) {
+      const c = this.culls.get(key);
+      if (gone(key) && c) {
+        dropHeldLayer(c.cull.key);
+        this.culls.delete(key);
+      }
+    }
+    for (const key of [...this.picks.keys()]) {
+      const p = this.picks.get(key);
+      if (gone(key) && p) {
+        dropHeldLayer(p.bounds.key);
+        this.picks.delete(key);
+      }
+    }
+    for (const map of [this.indexes, this.topEntryCache]) for (const key of [...map.keys()]) if (gone(key)) map.delete(key);
   }
 
   layers(): readonly LayerInfo[] {
@@ -491,7 +512,10 @@ export class Scene {
     const packed = packShownBoxes(has, boxes, clipOn, clips);
     const objects: ObjectInfo[] = [];
     for (let j = 0; j < packed.kept.length; j++) objects.push(all[packed.kept[j]]);
-    const out: CullIndex = { objects, boxes: packed.boxes };
+    const out: CullIndex = { objects, boxes: packed.boxes, key: newHeldKey() };
+    watchHeldLayer(out, out.key);
+    const prev = this.culls.get(layerId);
+    if (prev) dropHeldLayer(prev.cull.key);
     this.culls.set(layerId, { from: all, cull: out });
     return out;
   }
@@ -538,7 +562,10 @@ export class Scene {
       }
       flags[i] = f;
     }
-    const bounds: PickBounds = { boxes, flags };
+    const bounds: PickBounds = { boxes, flags, key: newHeldKey() };
+    watchHeldLayer(bounds, bounds.key);
+    const prev = this.picks.get(layerId);
+    if (prev) dropHeldLayer(prev.bounds.key);
     this.picks.set(layerId, { from: all, bounds });
     return bounds;
   }

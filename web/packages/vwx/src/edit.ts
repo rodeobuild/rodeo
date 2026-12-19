@@ -137,7 +137,7 @@ import { writeLayerView } from "./layerView.ts";
 import { writeNameTable } from "./names.ts";
 import { RECORD, RECORD_FORMAT, WriteBatch, encodeFormat, encodePluginFormat, encodeRecord, readFormat, readValues, recordFormat, writeValue, writeValues, type FormatDef } from "./params.ts";
 import { NEXT_MARK, Rec, newGuid } from "./records.ts";
-import { FAMILY_NUMBER, HOLDER_SIZE_AT, IMAGE_HOLDER, TEXTURE_SIZE_AT, checkShaderValue, channelScale, f64At, firstOf, parseRgb, shaderEntries, withF64, writeShaderField, type ShaderEntry } from "./textureEdit.ts";
+import { FAMILY_NUMBER, HOLDER_SIZE_AT, IMAGE_HOLDER, TEXTURE_SIZE_AT, checkShaderValue, channelScale, f64At, firstOf, parseRgb, shaderEntries, withF64s, writeShaderField, type ShaderEntry } from "./textureEdit.ts";
 import { PLAIN_COLOR_LAYOUT, PLAIN_TRANSPARENCY_LAYOUT, IMAGE_COLOR_LAYOUT, sameLayout, shaderKind } from "./textureShaders.ts";
 import { DATABASE_BLOCK, DATABASE_OBJECTS, DATABASE_ORDER, IMAGE_BOUNDS, IMAGE_FRAME, MM_PER_POINT, SHEET_COUNTS, SHEET_PLACED, SHEET_PLACED_BIT, WORKSHEET_IMAGE, newWorksheetRecord, readWorksheet, readWorksheetImage, writeWorksheetCell, writeWorksheetImage } from "./worksheet.ts";
 import { blankWorksheetTemplate, blockTemplate } from "./worksheetNew.ts";
@@ -194,7 +194,7 @@ import {
 } from "./texmap.ts";
 import { RESOURCE_TYPES, TEXT_STYLE_TYPE, newGradient, newTextStyle, previewSize, readTextStyle, writeGradient, writeHatch, writePreview, writeTextStyle } from "./resources.ts";
 import { DROP_SHADOW, NEW_SHADOW, SHADOW_BYTES, readDropShadow, writeDropShadow } from "./shadow.ts";
-import { isStory, isStoryList, newStory, readStory, writeStory } from "./stories.ts";
+import { isStory, isStoryList, newStory, readStory, writeStories, writeStory } from "./stories.ts";
 import { changedSpan, joinSpans, spanOfRuns, transformRuns, type ListLike, type Span, type Splice } from "./splice.ts";
 import { Chunked } from "./chunked.ts";
 import { countFlat } from "./listStats.ts";
@@ -1891,10 +1891,14 @@ export class Session implements EditSession {
 
   /** Each story level at a design layer named by a key of `layers` is at its value instead ("" for none). */
   private renameStoryLevels(p: Plan, layers: ReadonlyMap<string, string>): void {
+    // the stories to write, then all of them written in one call (writeStories); a plan's set changes only its own record
+    const hit: number[] = [];
     for (const r of this.doc.recChunks) {
-      if (!isStory(r) || !readStory(r.data)?.levels.some((l) => layers.has(l.layer))) continue;
-      p.set(r.index, writeStory(p.cur(r.index), { layers }));
+      if (isStory(r) && readStory(r.data)?.levels.some((l) => layers.has(l.layer))) hit.push(r.index);
     }
+    if (!hit.length) return;
+    const outs = writeStories(hit.map((i) => p.cur(i)), { layers });
+    hit.forEach((index, k) => p.set(index, outs[k]));
   }
 
   setLayerView(layerId: string, view: LayerView): void {
@@ -6295,12 +6299,15 @@ export class Session implements EditSession {
     const old = f64(tex.data, TEXTURE_SIZE_AT);
     const inches = mm / 25.4;
     const p = this.plan();
-    p.set(tex.index, withF64(tex.data, TEXTURE_SIZE_AT, inches));
-    // the images that show the old size show the new one
+    // the images that show the old size show the new one: the texture and those images written in one call (withF64s)
+    const holders: Rec[] = [];
     for (const r of tex.walk()) {
       if (r === tex || r.type !== IMAGE_HOLDER) continue;
-      if (Math.abs(f64At(r.data, HOLDER_SIZE_AT) - old) <= 1e-9 * Math.abs(old)) p.set(r.index, withF64(r.data, HOLDER_SIZE_AT, inches));
+      if (Math.abs(f64At(r.data, HOLDER_SIZE_AT) - old) <= 1e-9 * Math.abs(old)) holders.push(r);
     }
+    const outs = withF64s([tex.data, ...holders.map((r) => r.data)], [TEXTURE_SIZE_AT, ...holders.map(() => HOLDER_SIZE_AT)], inches);
+    p.set(tex.index, outs[0]);
+    holders.forEach((r, k) => p.set(r.index, outs[k + 1]));
     this.commit(p, "all", []);
   }
 
@@ -10549,10 +10556,40 @@ export function clipboardHolds(data: ClipboardData): boolean {
 
 /** A copy with the held parts in it put back (held.ts), for a copy that leaves this window. */
 export async function expandClipboard(data: ClipboardData): Promise<ClipboardData> {
-  return expandWith(data, (x, part) => {
-    const text = wasm.call(PUT_BACK_OP, [x.before, part, x.after]);
-    return text === NO_WASM ? null : (text as string);
+  return expandWith(data, (held) => putBackAll(held, false));
+}
+
+/** One held record as expandWith reads it: its expansion, and its held part's bytes. */
+type HeldRecord = { x: ReturnType<typeof expansion>; bytes: Uint8Array };
+
+/**
+ * Every held record's text put back at once (1431, what clipboard.rs answers): each record's before, part and after
+ * end to end, with their three lengths. Where the module hands over, each text is made here (putBackTs).
+ */
+function putBackAll(held: readonly HeldRecord[], strict: boolean): (string | null)[] {
+  if (!held.length) return [];
+  const total = held.reduce((n, h) => n + h.x.before.length + h.bytes.length + h.x.after.length, 0);
+  const pieces = new Uint8Array(total);
+  const lens = new Uint32Array(3 * held.length);
+  let at = 0;
+  held.forEach((h, k) => {
+    for (const [j, piece] of [h.x.before, h.bytes, h.x.after].entries()) {
+      pieces.set(piece, at);
+      lens[3 * k + j] = piece.length;
+      at += piece.length;
+    }
   });
+  const out = strict ? (wasm.strict(PUT_BACK_OP, [pieces, lens]) as string[]) : wasm.call(PUT_BACK_OP, [pieces, lens]);
+  return out === NO_WASM ? held.map(putBackTs) : (out as string[]);
+}
+
+/** One held record's text: its bytes before the token, the part and the bytes after, as base64 (the fallback of 1431). */
+function putBackTs(h: HeldRecord): string {
+  const out = new Uint8Array(h.x.size);
+  out.set(h.x.before);
+  out.set(h.bytes, h.x.before.length);
+  out.set(h.x.after, h.x.before.length + h.x.entry.length);
+  return toBase64(out);
 }
 
 /** expandClipboard read here, all of it (what the module is checked and timed against). */
@@ -10563,39 +10600,39 @@ async function expandHere(data: ClipboardData): Promise<ClipboardData> {
   return { ...data, records: data.records.map((r, i) => (full[i] === records[i] ? r : { ...r, data: toBase64(full[i]) })) };
 }
 
-/** vwx.wasm's expandClipboard (clipboard.rs): the copied records' held parts (1167, checked, not used), a record put back (1168). */
-const PUT_BACK_OP = 1168;
+/** vwx.wasm's expandClipboard (clipboard.rs): the copied records' held parts (1167, checked, not used), every held record put back at once (1431; 1168 is one record). */
+const PUT_BACK_OP = 1431;
 
 /**
  * expandClipboard with each held record's text made by `putBack` from its bytes before the token (its size and a
  * body's sections moved, expansion's), the part and its bytes after; made here where `putBack` gives null. The records
  * are read and their parts found here, as expandHere does, so that a damaged copy throws as it does there.
  */
-async function expandWith(data: ClipboardData, putBack: (x: ReturnType<typeof expansion>, part: Uint8Array) => string | null): Promise<ClipboardData> {
+async function expandWith(data: ClipboardData, putBack: (held: readonly HeldRecord[]) => (string | null)[]): Promise<ClipboardData> {
   const records = data.records.map((r) => fromBase64(r.data));
   if (!anyHeld(records)) return data;
-  const texts = await Promise.all(
-    records.map(async (d) => {
+  // every held record is read first (the reads are async), then all their texts are put back together
+  const got = await Promise.all(
+    records.map(async (d): Promise<HeldRecord | null> => {
       const part = heldPart(d);
       if (!part) return null;
       const x = expansion(d, part);
-      const bytes = await x.entry.read();
-      const text = putBack(x, bytes);
-      if (text !== null) return text;
-      const out = new Uint8Array(x.size);
-      out.set(x.before);
-      out.set(bytes, x.before.length);
-      out.set(x.after, x.before.length + x.entry.length);
-      return toBase64(out);
+      return { x, bytes: await x.entry.read() };
     }),
   );
-  return { ...data, records: data.records.map((r, i) => (texts[i] === null ? r : { ...r, data: texts[i] })) };
+  const texts = putBack(got.filter((h): h is HeldRecord => h !== null));
+  let k = 0;
+  const per = got.map((h) => (h ? texts[k++] : null));
+  return { ...data, records: data.records.map((r, i) => (per[i] == null ? r : { ...r, data: per[i] as string })) };
 }
 
 /** For the checks: expandClipboard read here, and with the module's put-back strict (a hand-off throws). */
 export const clipboardFlat = {
   expandHere,
-  expandStrict: (data: ClipboardData): Promise<ClipboardData> => expandWith(data, (x, part) => wasm.strict(PUT_BACK_OP, [x.before, part, x.after]) as string),
+  expandStrict: (data: ClipboardData): Promise<ClipboardData> => expandWith(data, (held) => putBackAll(held, true)),
+  /** For the checks: every held record's text put back with the module strict (1431), and by the TypeScript body alone. */
+  putBackStrict: (held: readonly HeldRecord[]): (string | null)[] => putBackAll(held, true),
+  putBackHere: (held: readonly HeldRecord[]): string[] => held.map(putBackTs),
 };
 
 export function toBase64(d: Uint8Array): string {

@@ -28,7 +28,7 @@ const TANGENT_TOL: f64 = 1e-10;
 const BOX_TOL: f64 = 1e-6;
 
 #[derive(Clone, Debug)]
-enum Path {
+pub(crate) enum Path {
     /// source: 0 line, 1 polyline, 2 polygon
     Chain { pts: Vec<P>, closed: bool, source: u32 },
     Arc { c: P, r: f64, start: f64, sweep: f64, closed: bool },
@@ -68,7 +68,7 @@ enum Cut {
     Pts(Vec<P>),
 }
 
-fn hand_off_nan(vals: &[f64]) -> Result<(), String> {
+pub(crate) fn hand_off_nan(vals: &[f64]) -> Result<(), String> {
     if vals.iter().any(|v| v.is_nan()) {
         Err(to_typescript("a NaN parameter"))
     } else {
@@ -78,6 +78,11 @@ fn hand_off_nan(vals: &[f64]) -> Result<(), String> {
 
 fn read_path(v: &Value) -> Result<Path, String> {
     let f = v.nums().ok_or("a path is numbers")?;
+    path_from_nums(&f)
+}
+
+/// A path from its numbers (cutting.ts's pathArg): a chain [0, closed, source, x0, y0, …] or an arc [1, cx, cy, r, start, sweep, closed].
+pub(crate) fn path_from_nums(f: &[f64]) -> Result<Path, String> {
     match f.first().copied() {
         Some(k) if k == 0.0 => {
             if f.len() < 3 || (f.len() - 3) % 2 != 0 {
@@ -193,7 +198,7 @@ fn arc_fraction(start: f64, sweep: f64, theta: f64, whole: bool) -> Option<f64> 
 }
 
 /// Parameter of the point of `path` nearest to p.
-fn nearest_param(path: &Path, p: P) -> f64 {
+pub(crate) fn nearest_param(path: &Path, p: P) -> f64 {
     match path {
         Path::Arc { c, start, sweep, .. } => {
             if let Some(f) = arc_fraction(*start, *sweep, angle_of(*c, p), false) {
@@ -305,7 +310,7 @@ fn cut_value(c: Cut) -> Value {
 }
 
 /// The stretch a trim click at t removes, as [t0, t1]; None when a closed path has fewer than two crossings.
-fn trim_range(path: &Path, t: f64, hits: &[f64]) -> Option<(f64, f64)> {
+pub(crate) fn trim_range(path: &Path, t: f64, hits: &[f64]) -> Option<(f64, f64)> {
     let closed = is_closed(path);
     if closed && hits.len() < 2 {
         return None;
@@ -581,7 +586,7 @@ fn normalise(ts: &[f64], span: f64, closed: bool) -> Vec<f64> {
 }
 
 /// Parameters on `path` where it meets any of `others`, sorted.
-fn intersections(path: &Path, others: &[Path]) -> Vec<f64> {
+pub(crate) fn intersections(path: &Path, others: &[Path]) -> Vec<f64> {
     let mine = pieces_of(path);
     let bx = bbox_of(path);
     let mut found: Vec<f64> = Vec::new();

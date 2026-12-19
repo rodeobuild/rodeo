@@ -781,8 +781,8 @@ export class Renderer {
       // what the other viewports draw from their caches is restyled by their data visualisations
       // a design layer's objects take the Colour Spaces view setting, if it is on
       const styles = layer.kind === "sheet" ? (scene.viewportStyles(layer.id) ?? undefined) : layer.kind === "design" ? (scene.designLayerStyles(layer.id) ?? undefined) : undefined;
-      const { objects, boxes } = scene.cullIndex(layer.id);
-      const touching = touchMask(boxes, grown);
+      const { objects, boxes, key } = scene.cullIndex(layer.id);
+      const touching = touchMask(boxes, grown, key);
       for (let i = 0; i < objects.length; i++) {
         const k = 4 * i;
         const obj = objects[i];
@@ -1106,8 +1106,8 @@ export class Renderer {
       clipTo(ctx, clip);
     };
     const own = new Set([viewportId]);
-    const { objects, boxes } = scene.cullIndex(sheetId);
-    const touching = touchMask(boxes, cull);
+    const { objects, boxes, key } = scene.cullIndex(sheetId);
+    const touching = touchMask(boxes, cull, key);
     for (let i = 0; i < objects.length; i++) {
       const o = objects[i];
       const shape = o.shape;
@@ -1176,8 +1176,8 @@ export class Renderer {
       }
       this.px = lpx;
       this.cull = lcull;
-      const { objects, boxes } = scene.cullIndex(layer.id);
-      const touching = touchMask(boxes, lcull);
+      const { objects, boxes, key } = scene.cullIndex(layer.id);
+      const touching = touchMask(boxes, lcull, key);
       for (let i = 0; i < objects.length; i++) {
         const k = 4 * i;
         if (!touching[i]) continue;

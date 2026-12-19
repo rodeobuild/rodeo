@@ -27,7 +27,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import { byId, h } from "./dom.ts";
 import type { Row } from "./menu.ts";
 import { store } from "./state.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
+import { formatLengthValue, formatLengthValues, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** What a field's value is: a length (millimetres), an angle (degrees) or a count. */
 export type BarKind = "length" | "angle" | "count";
@@ -547,6 +547,20 @@ export class DataBar {
     const units = unitsNow();
     // X and Y read from the datum: their labels say so
     this.root?.classList.toggle("from-datum", store.datum !== null);
+    // every length field's text, formatted in one call
+    const lengthKeys: string[] = [];
+    const lengthMms: number[] = [];
+    for (const f of stage.fields) {
+      const v = this.live[f.key];
+      if (!this.inputs.get(f.key) || this.locked.has(f.key) || kindOf(f) !== "length") continue;
+      if (v === undefined || !Number.isFinite(v)) continue;
+      lengthKeys.push(f.key);
+      lengthMms.push(v - datumOffset(f.key));
+    }
+    const lengthTexts = new Map<string, string>();
+    formatLengthValues(lengthMms, units).forEach((text, i) => lengthTexts.set(lengthKeys[i]!, text));
+    // the units' suffix is the same for every field, so it is worked out once
+    let suffixNow: string | undefined;
     for (const f of stage.fields) {
       const input = this.inputs.get(f.key);
       if (!input) continue;
@@ -556,12 +570,13 @@ export class DataBar {
       const suffix = this.suffixes.get(f.key);
       if (suffix) {
         // feet and inches carry their marks in the number, so they have no suffix
-        suffix.textContent = lengthSuffix(units);
+        suffixNow ??= lengthSuffix(units);
+        suffix.textContent = suffixNow;
         suffix.hidden = suffix.textContent === "";
       }
       if (isLocked) continue;
       const v = this.live[f.key];
-      const text = v === undefined || !Number.isFinite(v) ? "" : formatField(f, v - datumOffset(f.key), units);
+      const text = v === undefined || !Number.isFinite(v) ? "" : lengthTexts.get(f.key) ?? formatField(f, v - datumOffset(f.key), units);
       if (input === active) {
         // a focused field follows the cursor too, but stays selected so typing replaces it
         if (input.value !== text) {
