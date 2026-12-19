@@ -268,7 +268,15 @@ export interface Family {
   n: Pt;
 }
 
-function hintOf(cls: string, fill: boolean): Hint {
+/** What a class name says a line is (agent.wasm's operation 13 answers to the bit; the TypeScript is hintOfTs). */
+export function hintOf(cls: string, fill: boolean): Hint {
+  const out = wasm.call(13, [cls, fill]);
+  if (out === NO_WASM) return hintOfTs(cls, fill);
+  return out as Hint;
+}
+
+/** hintOf's TypeScript: the regular expressions below, in this order. */
+export function hintOfTs(cls: string, fill: boolean): Hint {
   if (!cls) return "";
   // a filled shape's outline is a wall's outline, whatever its hatch
   if (/hatch|poch/i.test(cls) && !fill) return "hatch";

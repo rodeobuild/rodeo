@@ -598,12 +598,66 @@ fn items_value(items: &[Item]) -> Value {
     )
 }
 
-/// plan.ts's helpers by operation (the module's own numbers, 1 to 10; 11 is findFamilies; 12 is mergeCollinear).
+// ---- hintOf ----
+
+/// Whether `s` holds one of the (lowercase ASCII) words, in any ASCII case.
+fn has_word(s: &str, words: &[&str]) -> bool {
+    let b = s.as_bytes();
+    words.iter().any(|w| b.windows(w.len()).any(|x| x.eq_ignore_ascii_case(w.as_bytes())))
+}
+
+/// /dim(?!m)/i: "dim" not followed by an m in either case.
+fn has_dim(s: &str) -> bool {
+    let b = s.as_bytes();
+    (0..b.len()).any(|p| b.len() >= p + 3 && b[p..p + 3].eq_ignore_ascii_case(b"dim") && !(b.len() > p + 3 && b[p + 3].eq_ignore_ascii_case(&b'm')))
+}
+
+/// plan.ts's hintOf: what a class name says a line is. Its regular expressions are not unicode ones, so a case-insensitive
+/// match folds ASCII letters only (a non-ASCII letter never folds to an ASCII one there), which is what this does.
+pub fn hint_of(cls: &str, fill: bool) -> &'static str {
+    if cls.is_empty() {
+        return "";
+    }
+    // a filled shape's outline is a wall's outline, whatever its hatch
+    if has_word(cls, &["hatch", "poch"]) && !fill {
+        return "hatch";
+    }
+    if has_dim(cls) {
+        return "dim";
+    }
+    if has_word(cls, &["door"]) {
+        return "door";
+    }
+    if has_word(cls, &["window", "glaz"]) {
+        return "window";
+    }
+    if has_word(cls, &["wall"]) {
+        return "wall";
+    }
+    if has_word(cls, &["stair", "tread"]) {
+        return "stair";
+    }
+    if has_word(cls, &["grid"]) {
+        return "grid";
+    }
+    if has_word(cls, &["furn", "fixture", "fitting", "equip", "applian", "sanitar", "plumb", "casework", "joinery"]) {
+        return "furniture";
+    }
+    ""
+}
+
+/// plan.ts's helpers by operation (the module's own numbers, 1 to 10; 11 is findFamilies; 12 is mergeCollinear; 13 is
+/// hintOf).
 pub fn call(op: u32, input: &Value) -> Result<Value, String> {
     if op == 11 {
         let mut lines = line_list(input.at(0))?;
         let (fams, swaps) = find_families(&mut lines);
         return Ok(families_value(&lines, &fams, &swaps));
+    }
+    if op == 13 {
+        let cls = input.at(0).as_str().ok_or_else(|| to_typescript("a class name is a string"))?;
+        let fill = input.at(1).as_bool().ok_or("a fill flag is expected")?;
+        return Ok(Value::Str(hint_of(cls, fill).to_string()));
     }
     if op == 12 {
         let raw = piece_list(input.at(0))?;
