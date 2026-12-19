@@ -586,8 +586,10 @@ when its fix lands.
   against 2.8 µs (14 µs on its first runs), simplify keptVertices 60 against 95 µs, pictureFit 3.4 µs, meshPlace
   flattenParts 6.7 µs. records' newGuid now calls the routed uuidString, so every new GUID crosses; batch a guidPool's
   worth in one call. dwg timestampDate (op 103), 100,000 calls 40.3 against 68.4 ms.
-- First calls just over their route checks (two runs each, run alone): dgnV8MeshRoute side 48, 4.22 against 4.16 ms.
-  A warm-up over the cold paths, or less setup a call, fixes it; the check stays as it is. (dwfPathRoute was this too:
+- dgn op 41 (dgnV8MeshRoute side 48) now wins its first call: 4.12 and 3.96 against 4.42 and 4.31 ms (2026-12-19, two solo runs);
+  the gate is 110,000 bytes, so 44 by 44 (a tie) stays TypeScript. Its answer's helpers are separate functions, so the first call
+  compiles 45.7 KB of the module, not 57.0. The rest of the first call is format's value writer and reader and dlmalloc, which
+  every module pays. (dwfPathRoute was this too:
   2026-12-19 its first call went from 2.70 to 1.8 ms, the gate from 16,000 to 8,000 characters; see the dwf row.)
 - raster (the editor's image maths, @rodeo.build/raster, 2048² in Node): desaturate 53 against 97 ms (slower); lutRgb
   8.6 both. sampleRaster stays one point a call in TypeScript, so transform, imageMath and contentMove (which sample

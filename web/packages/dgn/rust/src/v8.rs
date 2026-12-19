@@ -342,49 +342,89 @@ fn meshes_of(meshes: &Value) -> Vec<Mesh<'_>> {
 }
 
 /// The operations of this module: 40 readDgnV8Revision, 41 readV8MeshSurfaces, 42 sheetHeadersOf, 43 inflateZlibHead,
-/// 44 revisionOfInflated, 55 meshStyleOf, 56 matrixTagOf, 57 valuesOf, 58 facesOf, 59 headerOf.
+/// 44 revisionOfInflated, 55 meshStyleOf, 56 matrixTagOf, 57 valuesOf, 58 facesOf, 59 headerOf. Each has its own function,
+/// so a first call compiles only the operation it runs (the module compiles a function whole on its first call).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
-    let bytes = || input.as_bytes().unwrap_or(&[]);
     match op {
-        40 => Ok(opt_num(read_dgn_v8_revision(bytes())?)),
-        41 => {
-            let upm = input.at(1).as_f64().unwrap_or(f64::NAN);
-            let meshes = meshes_of(input.at(0));
-            let (surfaces, skipped) = read_v8_mesh_surfaces(&meshes, upm);
-            let surfaces = surfaces
-                .into_iter()
-                .map(|(mesh, faces)| Value::from(Obj::new().set("mesh", mesh as f64).set("faces", Value::Arr(faces.into_iter().map(Value::Nums).collect()))))
-                .collect();
-            Ok(Value::from(Obj::new().set("surfaces", Value::Arr(surfaces)).set("skipped", skipped as f64)))
-        }
-        42 => Ok(Value::Arr(sheet_headers_of(bytes())?.iter().map(header_value).collect())),
-        43 => {
-            let zlib = input.at(0).as_bytes().unwrap_or(&[]);
-            let want = input.at(1).as_f64().unwrap_or(0.0) as usize;
-            Ok(Value::Bytes(inflate_zlib_head(zlib, want)?))
-        }
-        44 => Ok(opt_num(revision_of_inflated(bytes()))),
-        55 => Ok(opt_num(mesh_style_of(bytes()))),
-        56 => Ok(opt_num(matrix_tag_of(bytes()))),
-        57 => {
-            let list = input.get("bytes").as_bytes().unwrap_or(&[]);
-            let ty = input.get("type").as_f64().unwrap_or(f64::NAN);
-            Ok(match values_of(ty, list) {
-                Some(v) => Value::Nums(v),
-                None => Value::Null,
-            })
-        }
-        58 => {
-            let loops = input.get("loops").nums().unwrap_or_default();
-            let coords = input.get("coords").nums().unwrap_or_default();
-            let upm = input.get("uorPerMaster").as_f64().unwrap_or(f64::NAN);
-            let (faces, bad) = faces_of(&loops, &coords, upm);
-            Ok(Value::from(Obj::new().set("faces", Value::Arr(faces.into_iter().map(Value::Nums).collect())).set("bad", bad as f64)))
-        }
-        59 => {
-            let storage = input.at(0).as_str().unwrap_or("");
-            Ok(header_value(&header_of(storage, input.at(1).as_bytes().unwrap_or(&[]))))
-        }
+        40 => revision_op(input),
+        41 => surfaces_op(input),
+        42 => sheet_headers_op(input),
+        43 => inflate_op(input),
+        44 => revision_of_inflated_op(input),
+        55 => mesh_style_op(input),
+        56 => matrix_tag_op(input),
+        57 => values_op(input),
+        58 => faces_op(input),
+        59 => header_op(input),
         _ => Err(format!("no operation {op}")),
     }
+}
+
+#[inline(never)]
+fn revision_op(input: Value) -> Result<Value, String> {
+    Ok(opt_num(read_dgn_v8_revision(input.as_bytes().unwrap_or(&[]))?))
+}
+
+#[inline(never)]
+fn surfaces_op(input: Value) -> Result<Value, String> {
+    let upm = input.at(1).as_f64().unwrap_or(f64::NAN);
+    let meshes = meshes_of(input.at(0));
+    let (surfaces, skipped) = read_v8_mesh_surfaces(&meshes, upm);
+    let surfaces = surfaces
+        .into_iter()
+        .map(|(mesh, faces)| Value::from(Obj::new().set("mesh", mesh as f64).set("faces", Value::Arr(faces.into_iter().map(Value::Nums).collect()))))
+        .collect();
+    Ok(Value::from(Obj::new().set("surfaces", Value::Arr(surfaces)).set("skipped", skipped as f64)))
+}
+
+#[inline(never)]
+fn sheet_headers_op(input: Value) -> Result<Value, String> {
+    Ok(Value::Arr(sheet_headers_of(input.as_bytes().unwrap_or(&[]))?.iter().map(header_value).collect()))
+}
+
+#[inline(never)]
+fn inflate_op(input: Value) -> Result<Value, String> {
+    let zlib = input.at(0).as_bytes().unwrap_or(&[]);
+    let want = input.at(1).as_f64().unwrap_or(0.0) as usize;
+    Ok(Value::Bytes(inflate_zlib_head(zlib, want)?))
+}
+
+#[inline(never)]
+fn revision_of_inflated_op(input: Value) -> Result<Value, String> {
+    Ok(opt_num(revision_of_inflated(input.as_bytes().unwrap_or(&[]))))
+}
+
+#[inline(never)]
+fn mesh_style_op(input: Value) -> Result<Value, String> {
+    Ok(opt_num(mesh_style_of(input.as_bytes().unwrap_or(&[]))))
+}
+
+#[inline(never)]
+fn matrix_tag_op(input: Value) -> Result<Value, String> {
+    Ok(opt_num(matrix_tag_of(input.as_bytes().unwrap_or(&[]))))
+}
+
+#[inline(never)]
+fn values_op(input: Value) -> Result<Value, String> {
+    let list = input.get("bytes").as_bytes().unwrap_or(&[]);
+    let ty = input.get("type").as_f64().unwrap_or(f64::NAN);
+    Ok(match values_of(ty, list) {
+        Some(v) => Value::Nums(v),
+        None => Value::Null,
+    })
+}
+
+#[inline(never)]
+fn faces_op(input: Value) -> Result<Value, String> {
+    let loops = input.get("loops").nums().unwrap_or_default();
+    let coords = input.get("coords").nums().unwrap_or_default();
+    let upm = input.get("uorPerMaster").as_f64().unwrap_or(f64::NAN);
+    let (faces, bad) = faces_of(&loops, &coords, upm);
+    Ok(Value::from(Obj::new().set("faces", Value::Arr(faces.into_iter().map(Value::Nums).collect())).set("bad", bad as f64)))
+}
+
+#[inline(never)]
+fn header_op(input: Value) -> Result<Value, String> {
+    let storage = input.at(0).as_str().unwrap_or("");
+    Ok(header_value(&header_of(storage, input.at(1).as_bytes().unwrap_or(&[]))))
 }
