@@ -106,6 +106,51 @@ fn solve(input: &Value) -> Result<Value, String> {
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         1 => solve(input),
+        2 => rake_section(input),
         _ => Err(format!("no operation {own} in sightlineRake")),
     }
+}
+
+/// rakeSection(rake, input), the floor and the rays (sightlineRake.ts): the input is the spacing, the focal height above
+/// the stage (the focal point's y is the stage height plus it), then each row's distance, rise and eye height. The output
+/// is the far end (the last row's distance plus the spacing), the floor's point count and its points (x, y pairs), then each
+/// row's ray end height (the ray runs from the focal point to x = far). The TypeScript builds the objects and the fixed
+/// stage block. A rake with no rows is refused, as the TypeScript throws on it.
+fn rake_section(input: &Value) -> Result<Value, String> {
+    let f = input
+        .at(0)
+        .nums()
+        .ok_or_else(|| "the rake's section is numbers".to_string())?;
+    let g = |i: usize| f.get(i).copied().unwrap_or(f64::NAN);
+    let t = g(0);
+    let focal_y = g(1);
+    let rows_n = g(2) as usize;
+    if rows_n == 0 {
+        return Err("a rake has rows".to_string());
+    }
+    let row = |k: usize| -> (f64, f64, f64) { (g(3 + 3 * k), g(4 + 3 * k), g(5 + 3 * k)) };
+    let last = row(rows_n - 1);
+    let far = last.0 + t;
+    // the floor: the first row's start at the plaster line, then each row's tread and its step up to the next
+    let mut floor: Vec<(f64, f64)> = vec![(0.0, 0.0)];
+    for n in 0..rows_n {
+        let (d, rise, _) = row(n);
+        floor.push((d - t / 2.0, rise));
+        floor.push((d + t / 2.0, rise));
+        if n + 1 < rows_n {
+            floor.push((d + t / 2.0, row(n + 1).1));
+        }
+    }
+    let mut out: Vec<f64> = vec![far, floor.len() as f64];
+    for (x, y) in &floor {
+        out.push(*x);
+        out.push(*y);
+    }
+    // each eye's ray: from the focal point (0, focal_y) to x = far
+    for n in 0..rows_n {
+        let (d, _, eye) = row(n);
+        let at = (d, eye);
+        out.push(focal_y + ((at.1 - focal_y) * far) / at.0);
+    }
+    Ok(Value::F64s(out))
 }

@@ -184,8 +184,45 @@ export function solveRakeTs(input: RakeInput): Rake {
   };
 }
 
-/** The section's pieces for a solved rake: the floor stepping up under each row, the stage block with its front edge at x = 0, and each eye's sightline from the focal point. */
+/**
+ * The section's pieces for a solved rake: the floor stepping up under each row, the stage block with its front edge at
+ * x = 0, and each eye's sightline from the focal point. From stage.wasm when it is in use (the floor's and the rays' numbers);
+ * the stage block, the focal point and the objects are made here.
+ */
 export function rakeSection(rake: Rake, input: RakeInput): RakeSection {
+  const n = rake.rows.length;
+  if (n === 0) return rakeSectionTs(rake, input); // no rows: the TypeScript reads the last row and throws, as before
+  const flat = new Float64Array(3 + 3 * n);
+  flat[0] = input.spacingMm;
+  flat[1] = input.stageHeightMm + input.focalHeightMm;
+  flat[2] = n;
+  rake.rows.forEach((r, k) => {
+    flat[3 + 3 * k] = r.distanceMm;
+    flat[4 + 3 * k] = r.riseMm;
+    flat[5 + 3 * k] = r.eyeMm;
+  });
+  const out = wasm.call(4502, [flat]);
+  if (out === NO_WASM) return rakeSectionTs(rake, input);
+  const f = out as Float64Array;
+  const focalY = input.stageHeightMm + input.focalHeightMm;
+  const far = f[0]!;
+  const floor: SectionPoint[] = [];
+  for (let k = 0; k < f[1]!; k++) floor.push({ x: f[2 + 2 * k]!, y: f[3 + 2 * k]! });
+  let at = 2 + 2 * f[1]!;
+  const focal = { x: 0, y: focalY };
+  const stage = [
+    { x: -STAGE_SKETCH_MM, y: 0 },
+    { x: 0, y: 0 },
+    { x: 0, y: input.stageHeightMm },
+    { x: -STAGE_SKETCH_MM, y: input.stageHeightMm },
+  ];
+  const eyes = rake.rows.map((r) => ({ row: r.row, at: { x: r.distanceMm, y: r.eyeMm } }));
+  const rays = eyes.map((e) => ({ row: e.row, from: focal, to: { x: far, y: f[at++]! } }));
+  return { floor, stage, focal, eyes, rays };
+}
+
+/** rakeSection's TypeScript body (the one that runs without stage.wasm). */
+export function rakeSectionTs(rake: Rake, input: RakeInput): RakeSection {
   const T = input.spacingMm;
   const focalY = input.stageHeightMm + input.focalHeightMm;
   const last = rake.rows[rake.rows.length - 1];
