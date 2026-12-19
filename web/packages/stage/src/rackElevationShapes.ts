@@ -8,10 +8,62 @@
 // page.
 
 import type { BBox, Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { RACK_UNIT } from "./rackRulerShapes.ts";
 import { CHAR_WIDTH } from "./markerShapes.ts";
 import { gapBetween, SIDE_BY_SIDE } from "./cableLengthShapes.ts";
-import { mountHeight, rackOverall, type Mounting, type RackSize } from "./rackShapes.ts";
+import { mountHeight, RACK_STYLES, rackOverall, type Mounting, type RackSize } from "./rackShapes.ts";
+
+/** A ring's corners as x, y pairs, flat (what stage.wasm reads). */
+function flatOf(ring: readonly Pt[]): Float64Array {
+  const f = new Float64Array(2 * ring.length);
+  for (let i = 0; i < ring.length; i++) {
+    f[2 * i] = ring[i].x;
+    f[2 * i + 1] = ring[i].y;
+  }
+  return f;
+}
+
+/** The kinds of piece by the code stage.wasm reads (PIECE_ORDER's order), and the elevation parts by code. */
+const PIECE_CODE: Readonly<Record<FacePiece["kind"], number>> = { frame: 0, item: 1, ear: 2, psu: 3, slot: 4, module: 5, adapter: 6 };
+const PARTS: readonly ElevationPart[] = ["frame", "rail", "item", "frame-item", "module", "slot", "psu", "ear", "adapter"];
+
+/** Pieces as seven numbers each: kind code, corners, crossed (1 or 0), and the name's length (0: no name). */
+function flatPieces(pieces: readonly FacePiece[]): number[] {
+  const out: number[] = [];
+  for (const p of pieces) out.push(PIECE_CODE[p.kind], p.x0, p.z0, p.x1, p.z1, p.cross ? 1 : 0, p.name.length);
+  return out;
+}
+
+/**
+ * The rectangles and writing stage.wasm answers for `count` racks, with the box (rackElevation's and equipmentDetail's
+ * ops): `textOf` gives a writing's text from its kind and reference.
+ */
+function decodeElevation(out: unknown, count: number, textOf: (kind: number, ref: number) => string): { racks: RackElevation[]; box: BBox } {
+  const [rectNums, rectCounts, textNums, textCounts, boxNums] = out as [Float64Array, Float64Array, Float64Array, Float64Array, Float64Array];
+  const racks: RackElevation[] = [];
+  let ri = 0;
+  let ti = 0;
+  for (let k = 0; k < rectCounts.length; k++) {
+    const rects: ElevationRect[] = [];
+    for (let j = 0; j < rectCounts[k]!; j++, ri++) {
+      const o = 6 * ri;
+      const q = { part: PARTS[rectNums[o]!]!, x0: rectNums[o + 1]!, z0: rectNums[o + 2]!, x1: rectNums[o + 3]!, z1: rectNums[o + 4]! };
+      rects.push(rectNums[o + 5] ? { ...q, cross: true } : q);
+    }
+    const texts: ElevationText[] = [];
+    for (let j = 0; j < textCounts[k]!; j++, ti++) {
+      const o = 5 * ti;
+      texts.push({ at: { x: textNums[o]!, y: textNums[o + 1]! }, text: textOf(textNums[o + 3]!, textNums[o + 4]!), height: textNums[o + 2]! });
+    }
+    racks.push({ rects, texts });
+  }
+  const [x0, x1, y0, y1] = [boxNums[0]!, boxNums[1]!, boxNums[2]!, boxNums[3]!];
+  // the box's keys in the order the TypeScript builds them: a single rack's (or none's) own, several racks' the whole
+  const box: BBox = count === 0 ? { x0: 0, y0: 0, x1: 0, y1: 0 } : count === 1 ? { x0, x1, y0, y1 } : { x0, y0, x1, y1 };
+  return { racks, box };
+}
 
 /** A rack picked: its object, its outline on the drawing, where its front's middle stands and which way it faces (degrees). */
 export interface PickedRack {
@@ -34,7 +86,32 @@ const turnOf = (deg: number): number => ((((deg + 180) % 360) + 360) % 360) - 18
  * picked) and facing the same way go together, left to right seen from the front; the rows in the
  * order their first rack was picked.
  */
+/** rackRows' input for stage.wasm (op 801): the angles, the middles flat, the rings flat, and near. */
+export function rackRowsWire(racks: readonly PickedRack[], near: number): unknown[] {
+  const at = new Float64Array(2 * racks.length);
+  for (let i = 0; i < racks.length; i++) {
+    at[2 * i] = racks[i].at.x;
+    at[2 * i + 1] = racks[i].at.y;
+  }
+  return [racks.map((r) => r.angle), at, racks.map((r) => flatOf(r.ring)), near];
+}
+
 export function rackRows(racks: readonly PickedRack[], near = SIDE_BY_SIDE): RowPlace[][] {
+  const out = wasm.call(801, rackRowsWire(racks, near));
+  if (out === NO_WASM) return rackRowsTs(racks, near);
+  const [counts, order, offsets] = out as [Float64Array, Float64Array, Float64Array];
+  const rows: RowPlace[][] = [];
+  let k = 0;
+  for (let c = 0; c < counts.length; c++) {
+    const rs: RowPlace[] = [];
+    for (let j = 0; j < counts[c]!; j++, k++) rs.push({ id: racks[order[k]!]!.id, offset: offsets[k]! });
+    rows.push(rs);
+  }
+  return rows;
+}
+
+/** rackRows' TypeScript body (the one that runs without stage.wasm). */
+export function rackRowsTs(racks: readonly PickedRack[], near = SIDE_BY_SIDE): RowPlace[][] {
   const row = racks.map((_, i) => i);
   const top = (i: number): number => (row[i] === i ? i : (row[i] = top(row[i])));
   for (let i = 0; i < racks.length; i++) {
@@ -153,7 +230,31 @@ function frameFace(k: RackSize, rails: boolean, side: Mounting): ElevationRect[]
  * them), rack unit numbers up the left post or rail (not an enclosure's or a console's), and its
  * Rack ID below. Seen from the rear, the row runs the other way, and so does each rack.
  */
+/** rackElevation's input for stage.wasm (op 802): the racks (13 numbers each) and their pieces (7 each), the side, the text height. */
+export function rackElevationWire(row: readonly RowRack[], side: Mounting, text: number): unknown[] {
+  const racksFlat: number[] = [];
+  const piecesFlat: number[] = [];
+  for (const r of row) {
+    const k = r.size;
+    racksFlat.push(
+      RACK_STYLES.indexOf(k.style), k.units, k.enclosureHeight, k.opening, k.top, k.base, k.slope, k.panel, k.postWidth,
+      r.rails ? 1 : 0, r.offset, r.rackId ? 1 : 0, r.pieces.length,
+    );
+    piecesFlat.push(...flatPieces(r.pieces));
+  }
+  return [racksFlat, piecesFlat, side === "Rear" ? 1 : 0, text];
+}
+
 export function rackElevation(row: readonly RowRack[], side: Mounting, text: number): { racks: RackElevation[]; box: BBox } {
+  const names = row.flatMap((r) => r.pieces.map((p) => p.name));
+  const out = wasm.call(802, rackElevationWire(row, side, text));
+  if (out === NO_WASM) return rackElevationTs(row, side, text);
+  // kind 0: a piece's name (its place in the pieces); 1: a rack's Rack ID; 2: a unit number
+  return decodeElevation(out, row.length, (kind, ref) => (kind === 0 ? names[ref]! : kind === 1 ? row[ref]!.rackId : String(ref)));
+}
+
+/** rackElevation's TypeScript body (the one that runs without stage.wasm). */
+export function rackElevationTs(row: readonly RowRack[], side: Mounting, text: number): { racks: RackElevation[]; box: BBox } {
   const flip = side === "Rear" ? -1 : 1;
   const drawn = row.map((r): RackElevation & { reach: BBox } => {
     const across = (x: number): number => flip * (r.offset + x);
@@ -195,7 +296,21 @@ export function rackElevation(row: readonly RowRack[], side: Mounting, text: num
  * An equipment item or rack frame face on, for its detail view: its pieces from that side (as
  * `mounted` draws them), and its name below.
  */
+/** equipmentDetail's input for stage.wasm (op 803): the name's length, the pieces (7 numbers each), the text height. */
+export function detailWire(name: string, pieces: readonly FacePiece[], text: number): unknown[] {
+  return [name.length, flatPieces(pieces), text];
+}
+
 export function equipmentDetail(name: string, pieces: readonly FacePiece[], text: number): { racks: RackElevation[]; box: BBox } {
+  const out = wasm.call(803, detailWire(name, pieces, text));
+  if (out === NO_WASM) return equipmentDetailTs(name, pieces, text);
+  const names = pieces.map((p) => p.name);
+  // kind 0: a piece's name; 3: the detail's own name
+  return decodeElevation(out, 1, (kind, ref) => (kind === 0 ? names[ref]! : name));
+}
+
+/** equipmentDetail's TypeScript body (the one that runs without stage.wasm). */
+export function equipmentDetailTs(name: string, pieces: readonly FacePiece[], text: number): { racks: RackElevation[]; box: BBox } {
   const drawn = mounted(pieces, (part, x0, z0, x1, z1) => ({ part, x0, z0, x1, z1 }), text);
   const x0 = Math.min(0, ...drawn.rects.map((q) => q.x0));
   const x1 = Math.max(0, ...drawn.rects.map((q) => q.x1));
