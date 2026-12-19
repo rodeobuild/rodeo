@@ -3,10 +3,10 @@
 // row; landscape areas, hardscapes and massing models' footprints by name, their areas worked out
 // from each outline. Kept apart from the page so they run in a check (landmark.check.ts).
 
-import type { VwxDocument } from "@rodeo.build/vwx";
+import type { Pt, VwxDocument } from "@rodeo.build/vwx";
 import { formatArea, formatLength } from "@rodeo.build/vwx/units";
 import { EXISTING_TREE, HARDSCAPE, LANDSCAPE_AREA, LAUBWERK, MASSING, PLANT, PLANT_RECORD, RODEO_PLANT, pathOf, paramsOf, plantSpots, type Params } from "./landmarkRead.ts";
-import { signedArea } from "./landmarkShapes.ts";
+import { absAreas } from "./landmarkShapes.ts";
 
 const PLUGIN = 86;
 
@@ -109,10 +109,13 @@ export function areaQuantities(doc: VwxDocument): Schedule {
     row.area += area;
     rows.set(key, row);
   };
-  const areaOf = (p: Params): number => Math.abs(signedArea(pathOf(doc, p.id) ?? []));
-  for (const p of objectsOf(doc, LANDSCAPE_AREA)) add("Landscape Area", p.text("name") || p.text("ID"), areaOf(p));
-  for (const p of objectsOf(doc, HARDSCAPE)) add("Hardscape", p.text("ID"), areaOf(p));
-  for (const p of objectsOf(doc, MASSING)) add("Massing Model (footprint)", p.text("Name"), areaOf(p));
+  // every outline's area in one call (absAreas), then the rows added in the order they were read
+  const outlines: { kind: string; name: string; ring: Pt[] }[] = [];
+  for (const p of objectsOf(doc, LANDSCAPE_AREA)) outlines.push({ kind: "Landscape Area", name: p.text("name") || p.text("ID"), ring: pathOf(doc, p.id) ?? [] });
+  for (const p of objectsOf(doc, HARDSCAPE)) outlines.push({ kind: "Hardscape", name: p.text("ID"), ring: pathOf(doc, p.id) ?? [] });
+  for (const p of objectsOf(doc, MASSING)) outlines.push({ kind: "Massing Model (footprint)", name: p.text("Name"), ring: pathOf(doc, p.id) ?? [] });
+  const areas = absAreas(outlines.map((o) => o.ring));
+  outlines.forEach((o, i) => add(o.kind, o.name, areas[i]));
   return {
     title: "Landscape Quantities",
     head: ["Kind", "Name", "Count", "Area"],
