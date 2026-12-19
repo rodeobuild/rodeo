@@ -183,7 +183,7 @@ pub fn quick_dab(src: &[u8], w: usize, h: usize, mask: &mut [u8], cx: f64, cy: f
                 continue;
             }
             let i = (y as usize * w + x as usize) * 4;
-            spread += js::hypot3(src[i] as f64 - mr, src[i + 1] as f64 - mg, src[i + 2] as f64 - mb);
+            spread += v8_hypot3(src[i] as f64 - mr, src[i + 1] as f64 - mg, src[i + 2] as f64 - mb);
         }
     }
     let tol = clamp(14.0 + 2.0 * (spread / n), 14.0, 70.0);
@@ -329,7 +329,7 @@ pub fn color_range(src: &[u8], w: usize, h: usize, kind: usize, fuzz: f64, sampl
         let (hue, s, l) = hsl(r, g, b);
         let m = match kind {
             0 => {
-                let d = js::hypot3(r - sample[0], g - sample[1], b - sample[2]);
+                let d = v8_hypot3(r - sample[0], g - sample[1], b - sample[2]);
                 clamp01(1.0 - d / (12.0 + f * 1.2), 0.0, 1.0)
             }
             1 => hue_band(0.0, 30.0 + f * 0.35, hue, s),
@@ -386,7 +386,7 @@ pub fn gradient_answer(d: &[u8], w: usize, h: usize) -> Value {
             let gx = cur[(x + 1).min(w - 1)] as f64 - cur[x.saturating_sub(1)] as f64;
             let gy = down[x] as f64 - up[x] as f64;
             let o = 5 + 4 * (y * w + x);
-            out[o..o + 4].copy_from_slice(&(js::hypot2(gx, gy) as f32).to_le_bytes());
+            out[o..o + 4].copy_from_slice(&(v8_hypot2(gx, gy) as f32).to_le_bytes());
         }
         std::mem::swap(&mut prev, &mut cur);
         std::mem::swap(&mut cur, &mut next);
@@ -417,6 +417,17 @@ fn flag(v: &Value) -> bool {
 
 fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
+}
+
+/// Math.hypot of two and of three, as V8 computes it (format's js::hypot, pure Rust). colorRange's and gradientOf's
+/// per-pixel distances use these, so the module does not cross into the engine for each pixel. Safari's Math.hypot may
+/// differ in its last bit (format's js.rs says so); the check in raster/src/select/hypotWasm.check.ts pins V8's bits.
+fn v8_hypot2(a: f64, b: f64) -> f64 {
+    js::hypot(&[a, b])
+}
+
+fn v8_hypot3(a: f64, b: f64, c: f64) -> f64 {
+    js::hypot(&[a, b, c])
 }
 
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
@@ -510,6 +521,9 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
             Ok(gradient_answer(bytes_of(input.at(0))?, w, h))
         }
+        // 811 and 812: Math.hypot of each pair (811) or triple (812) of a flat list, for hypotWasm.check.ts.
+        11 => Ok(Value::F64s(input.at(0).nums().unwrap_or_default().chunks_exact(2).map(|c| v8_hypot2(c[0], c[1])).collect())),
+        12 => Ok(Value::F64s(input.at(0).nums().unwrap_or_default().chunks_exact(3).map(|c| v8_hypot3(c[0], c[1], c[2])).collect())),
         _ => Err(format!("no operation {own} in mask")),
     }
 }

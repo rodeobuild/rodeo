@@ -626,10 +626,12 @@ when its fix lands.
   pixel of the picture, 32 MB fresh on each call; now one row, and the answer written in place); colorRange warm 65 to 68
   against 61 to 86, first 103 to 124 against 84 to 98; gradientOf warm 129 to 170 against 155 to 195, first 172 to 196
   against 149 to 182; brushDab 2048² warm 59 to 63 against 53 to 70, first 63 to 72 against 56 to 72 (it copies the 4 MB
-  mask in and out per dab; a held mask would fix it). The first calls still lose (fresh pages in the module, and for
-  colorRange and gradientOf the engine's Math.hypot called once per pixel across the module boundary: hypot3 and hypot2
-  in format's js.rs ask the engine, so the bits stay Math.hypot's in Safari too). Those two need a decision, not a
-  change here: an in-module hypot that is bit-identical to V8 and JavaScriptCore, or a held answer.
+  mask in and out per dab; a held mask would fix it). The first calls still lose (fresh pages in the module). The
+  per-pixel Math.hypot is now format's js::hypot (V8's algorithm in Rust) in raster's colorRange and gradientOf, not the
+  engine's: 2026-12-19, 2048² warm, gradientOf 33 to 38 ms against 149 to 185 TypeScript (was 129 to 170 against
+  155 to 195), colorRange 57 to 81 against 62 to 84. Bit-equal to Node's Math.hypot over 20,000,000 pairs and triples
+  (hypotWasm.check.ts --full; 200,000 by default). Safari's Math.hypot can differ in its last bit from V8's; the module
+  now follows V8, so a Safari run of colorRange or gradientOf may differ from its TypeScript in that bit.
 - vwx part 8 small calls, per call: countOf 1.10 against 0.30 µs, cloudToMeshFile (40 points) 12.2 against 1.9,
   sheetEntriesFilled 0.45 against 0.04, moduleReadsNodes 0.40 against 0.01, growBoxFaces 2.5 against 1.7; whole
   calls: flatParts (20 parts) 1.56 against 0.88 ms, sourceDataProblems (400 polygons) 2.21 against 1.57 ms;
