@@ -4,11 +4,13 @@
 // checkOf adds the pipe, solves the batten (beam.ts) and words its status. Pure: lengths in mm, weights in kg, the
 // stage frame from stage.ts. It leaves out cable, shackles, bridles and dynamic loads.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
 import { naturalCompare, type Fixture } from "./fixture.ts";
 import type { PositionInfo } from "./showTypes.ts";
 import { DEFAULT_STAGE, fromStage, toStage, type StageFrame } from "./stageFrame.ts";
 import { solveBeam, type BeamResult, type PointLoad } from "./loadBeam.ts";
+import { wasm } from "./wasm.ts";
 
 /** The batten runs this far past its outermost instrument at each end, mm. */
 export const END_MARGIN_MM = 500;
@@ -125,6 +127,54 @@ function positionOf(name: string, list: readonly Fixture[], info: PositionInfo, 
  * instruments' axis and length, and its hoists from `infos` (the stored limits) where set.
  */
 export function positionsOf(fixtures: readonly Fixture[], infos: readonly PositionInfo[] = [], frame: StageFrame = DEFAULT_STAGE): LoadPosition[] {
+  const { names, lists } = byName(fixtures);
+  const limits = names.map((name) => infoOf(name, infos));
+  // the numbers of every position in one call (stage.wasm: each position's axis, lengths, hoists and hang order)
+  let size = 4;
+  lists.forEach((list, g) => (size += 4 + limits[g]!.supportsMm.length + 3 * list.length));
+  const flat = new Float64Array(size);
+  flat[0] = frame.x;
+  flat[1] = frame.y;
+  flat[2] = frame.upDeg;
+  flat[3] = names.length;
+  let at = 4;
+  names.forEach((name, g) => {
+    const list = lists[g]!;
+    const info = limits[g]!;
+    flat[at++] = list.length;
+    flat[at++] = name === NO_POSITION ? 1 : 0;
+    flat[at++] = info.lengthMm;
+    flat[at++] = info.supportsMm.length;
+    for (const mm of info.supportsMm) flat[at++] = mm;
+    for (const f of list) {
+      flat[at++] = f.at.x;
+      flat[at++] = f.at.y;
+    }
+    for (const f of list) flat[at++] = f.weightKg;
+  });
+  const out = wasm.call(5001, [flat]);
+  if (out === NO_WASM) return positionsOfTs(fixtures, infos, frame);
+  const f = out as Float64Array;
+  let read = 0;
+  return names.map((name, g) => {
+    const list = lists[g]!;
+    const info = limits[g]!;
+    const lengthMm = f[read++]!;
+    const instrumentKg = f[read++]!;
+    const supports = f[read++]!;
+    const supportsMm: number[] = [];
+    for (let k = 0; k < supports; k++) supportsMm.push(f[read++]!);
+    const hangs: Hang[] = [];
+    for (let k = 0; k < list.length; k++) {
+      const fixture = list[f[read++]!]!;
+      hangs.push({ fixture, offsetMm: f[read++]! });
+    }
+    return { name, hangs, instrumentKg, lengthMm, supportsMm, capacityKg: info.capacityKg, supportCapacityKg: info.supportCapacityKg };
+  });
+}
+
+/** The fixtures by position name (none under NO_POSITION), with the names in their order: the grouping stays here. */
+function byName(fixtures: readonly Fixture[]): { names: string[]; lists: Fixture[][] } {
   const groups = new Map<string, Fixture[]>();
   for (const f of fixtures) {
     const name = f.position.trim() || NO_POSITION;
@@ -133,7 +183,13 @@ export function positionsOf(fixtures: readonly Fixture[], infos: readonly Positi
     groups.set(name, list);
   }
   const names = [...groups.keys()].sort((a, b) => (a === NO_POSITION ? 1 : b === NO_POSITION ? -1 : naturalCompare(a, b)));
-  return names.map((name) => positionOf(name, groups.get(name) ?? [], infoOf(name, infos), frame));
+  return { names, lists: names.map((name) => groups.get(name) ?? []) };
+}
+
+/** positionsOf's TypeScript body (the one that runs without stage.wasm). */
+export function positionsOfTs(fixtures: readonly Fixture[], infos: readonly PositionInfo[] = [], frame: StageFrame = DEFAULT_STAGE): LoadPosition[] {
+  const { names, lists } = byName(fixtures);
+  return names.map((name, g) => positionOf(name, lists[g]!, infoOf(name, infos), frame));
 }
 
 /**
