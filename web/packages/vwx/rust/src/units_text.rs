@@ -14,8 +14,8 @@
 //!
 //! The TypeScript's tables are plain objects, so a unit name that is an Object.prototype member ("constructor") reads
 //! the prototype rather than the table: those names, and any text that is not ASCII (its case rules and the Unicode
-//! quote marks are the engine's), are handed to the TypeScript (to_typescript). Feet and inches of a number that is
-//! not finite hang the TypeScript's inchText, so they are handed over too.
+//! quote marks are the engine's), are handed to the TypeScript (to_typescript). Feet and inches of NaN, the infinities
+//! and lengths too long to count in sixteenths are written as JS writes the number, in both bodies.
 
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
@@ -179,8 +179,9 @@ fn inch_text(sixteenths: f64) -> R<String> {
 /// architectural(mm, withFeet): feet and inches as architects write them, rounded to a sixteenth of an inch.
 fn architectural(mm: f64, with_feet: bool) -> R<String> {
     let sixteenths = js::round((mm.abs() / MM_PER_INCH) * SIXTEENTHS);
+    // NaN and lengths too long to count in sixteenths: as JS writes the number
     if !sixteenths.is_finite() {
-        return Err(to_typescript("feet and inches of a number that isn't finite"));
+        return Ok(js::num_to_string(mm));
     }
     let sign = if mm < 0.0 && sixteenths > 0.0 { "-" } else { "" };
     if !with_feet {

@@ -92,6 +92,8 @@ function inchText(sixteenths: number): string {
  */
 function architectural(mm: number, withFeet: boolean): string {
   const sixteenths = Math.round((Math.abs(mm) / MM_PER_INCH) * SIXTEENTHS);
+  // NaN and lengths too long to count in sixteenths: as JS writes the number (inchText would never end)
+  if (!Number.isFinite(sixteenths)) return String(mm);
   const sign = mm < 0 && sixteenths > 0 ? "-" : "";
   if (!withFeet) return `${sign}${inchText(sixteenths)}"`;
   const perFoot = INCHES_PER_FOOT * SIXTEENTHS;

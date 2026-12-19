@@ -4,9 +4,8 @@
 // Object.prototype members, text that is not ASCII), and lengths from zero through negatives, tiny and huge values,
 // fractions, sixteenth boundaries and NaN. Each batch is compared with formatLength (formatLengthValue for 1441) called
 // one at a time, and with the TypeScript bodies. A batch the module hands to the TypeScript (a prototype or non-ASCII unit
-// name, or a feet-and-inches value that is not finite) is counted as handed over, never as a failure. The architectural
-// non-finite values are never sent to the TypeScript, which never returns for them (inchText loops on NaN in both
-// bodies, as before), so the generator leaves them out of those units. Then times a ruler redraw's labels, one call a
+// name) is counted as handed over, never as a failure. Feet and inches of NaN, the infinities and lengths too long to
+// count in sixteenths come back as JS writes the number (before 2026-12-19 inchText never returned for them). Then times a ruler redraw's labels, one call a
 // tick against one batch, in feet and inches and in millimetres. Run from web/:
 //   node --expose-gc --import tsx packages/vwx/src/formatLengthsWasm.check.ts </dev/null
 // `npx tsx scripts/rust.ts check` makes sure vwx.wasm was built from the Rust as it is.
@@ -64,7 +63,7 @@ function handsOver(units: string | undefined): boolean {
   return !/^[\x00-\x7f]*$/.test(units) || ["constructor", "__proto__", "toString", "valueOf"].includes(units.toLowerCase());
 }
 
-function randomMm(rnd: () => number, architectural: boolean): number {
+function randomMm(rnd: () => number): number {
   const pick = rnd();
   const magnitude = (c: number): number => (rnd() * 2 - 1) * c;
   if (pick < 0.15) return Math.round(magnitude(20) * 16) / 16 * 25.4; // on sixteenth boundaries
@@ -73,7 +72,8 @@ function randomMm(rnd: () => number, architectural: boolean): number {
   if (pick < 0.50) return Math.round(magnitude(3000) * 100) / 100; // fractional millimetres
   if (pick < 0.55) return 0;
   if (pick < 0.58) return Number.NaN;
-  if (pick < 0.60 && !architectural) return Number.POSITIVE_INFINITY;
+  if (pick < 0.60) return rnd() < 0.5 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
+  if (pick < 0.61) return (rnd() < 0.5 ? -1 : 1) * Number.MAX_VALUE;
   return magnitude(5000);
 }
 
@@ -84,10 +84,8 @@ for (let r = 0; r < ROUNDS; r++) {
   const architectural = ARCHITECTURAL.has(keyOf(units));
   const n = Math.floor(rnd() * 41);
   const mms: number[] = [];
-  for (let i = 0; i < n; i++) mms.push(randomMm(rnd, architectural));
+  for (let i = 0; i < n; i++) mms.push(randomMm(rnd));
   if (n === 0) emptyBatches++;
-  // a feet-and-inches batch with a value that is not finite: the module hands it over, and the TypeScript would never return
-  if (architectural && mms.some((mm) => !Number.isFinite(mm))) continue;
 
   const mustHandOver = handsOver(units);
   const oneByOne = mms.map((mm) => formatLength(mm, units));
