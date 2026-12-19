@@ -55,7 +55,7 @@ fn clip_line(p: P, d: P, poly: &[P]) -> Vec<(P, P)> {
 
 
 /// siteShapes.ts's gridLines: None where it would draw more than MAX_JOINTS lines
-fn grid_lines(poly: &[P], width: f64, length: f64, angle: f64, origin: P) -> Option<Vec<(P, P)>> {
+pub(crate) fn grid_lines(poly: &[P], width: f64, length: f64, angle: f64, origin: P) -> Option<Vec<(P, P)>> {
     if !(width > 0.0) || !(length > 0.0) || poly.len() < 3 {
         return Some(Vec::new());
     }

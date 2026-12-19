@@ -3,10 +3,18 @@
 // fireplace, row of toilet stalls, cabinet and compartment sink; a ceiling grid's tiles and a
 // seating section's chairs; and a space's outline with where its label goes. Kept apart from the
 // tools so it runs without the page.
+//
+// Each builder is one call into site.wasm (plan_shapes.rs, module 17, ops 1701 to 1713) when the module is in use,
+// and its `...Ts` body otherwise: the same values to the bit. roundOutline stays TypeScript (a 48-point helper the
+// tools call once per table).
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { pointInPolygon, signedArea } from "@rodeo.build/geom/geom";
 import { gridLines } from "./siteShapes.ts";
+import { polylinesOf } from "./curbShapes.ts";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** A chair in plan: its seat, and the back on the side away from the table. */
 export interface Chair {
@@ -30,6 +38,8 @@ const PLACE = 600;
 const ROUND_STEPS = 48;
 /** most chairs round one table */
 export const MAX_CHAIRS = 40;
+/** most bowls in one compartment sink (the tool's maximum): a count above it is refused, in both bodies */
+export const MAX_BOWLS = 20;
 
 /** A chair at `edge` on the table's edge facing back along `n` (pointing away from the table). */
 function chair(edge: Pt, n: Pt): Chair {
@@ -39,12 +49,38 @@ function chair(edge: Pt, n: Pt): Chair {
   return { seat: rect(-TUCK, SEAT - TUCK), back: rect(SEAT - TUCK, SEAT - TUCK + BACK) };
 }
 
+/** Chairs from polylines taken in pairs (each chair's seat, then its back), as site.wasm lists them. */
+function pairChairs(polys: Pt[][]): Chair[] {
+  const chairs: Chair[] = [];
+  for (let i = 0; i + 1 < polys.length; i += 2) chairs.push({ seat: polys[i]!, back: polys[i + 1]! });
+  return chairs;
+}
+
+/** site.wasm's polylines (a flat list of x, y pairs and each one's count) as the TypeScript's Pt lists. */
+function linesOf(out: unknown): Pt[][] {
+  const [flat, counts] = out as [Float64Array, ArrayLike<number>];
+  return polylinesOf(flat, counts);
+}
+
+/** A two-point polyline as the [Pt, Pt] tuple the builders return. */
+function pair(l: Pt[]): [Pt, Pt] {
+  return [l[0]!, l[1]!];
+}
+
 /**
  * A rectangular table `length` by `width` centred on the origin, its length along x, with as many
  * chairs along each long side as places fit (600 mm each, at least one), and one at each end when
- * `ends`. Null for a table too small for a chair or more than MAX_CHAIRS.
+ * `ends`. Null for a table too small for a chair or more than MAX_CHAIRS. site.wasm's op 1701 when it runs.
  */
 export function rectTable(length: number, width: number, ends: boolean): TableSet | null {
+  const out = wasm.call(1701, [length, width, ends ? 1 : 0]);
+  if (out === NO_WASM) return rectTableTs(length, width, ends);
+  if (out === null) return null;
+  const polys = linesOf(out);
+  return { table: polys[0]!, chairs: pairChairs(polys.slice(1)) };
+}
+
+export function rectTableTs(length: number, width: number, ends: boolean): TableSet | null {
   if (!(length > 0) || !(width > 0)) return null;
   const perSide = Math.max(1, Math.floor(length / PLACE));
   if (2 * perSide + (ends ? 2 : 0) > MAX_CHAIRS) return null;
@@ -59,8 +95,18 @@ export function rectTable(length: number, width: number, ends: boolean): TableSe
   return { table: [{ x: -l, y: -w }, { x: l, y: -w }, { x: l, y: w }, { x: -l, y: w }], chairs };
 }
 
-/** A round table `diameter` across centred on the origin with `count` chairs evenly round it, the first on +x. Null for none or more than MAX_CHAIRS. */
+/**
+ * A round table `diameter` across centred on the origin with `count` chairs evenly round it, the first on +x. Null for none or more than MAX_CHAIRS.
+ * site.wasm's op 1702 when it runs.
+ */
 export function roundTable(diameter: number, count: number): TableSet | null {
+  const out = wasm.call(1702, [diameter, count]);
+  if (out === NO_WASM) return roundTableTs(diameter, count);
+  if (out === null) return null;
+  return { table: { center: { x: 0, y: 0 }, radius: diameter / 2 }, chairs: pairChairs(linesOf(out)) };
+}
+
+export function roundTableTs(diameter: number, count: number): TableSet | null {
   if (!(diameter > 0) || !(count >= 1) || count > MAX_CHAIRS) return null;
   const r = diameter / 2;
   const chairs: Chair[] = [];
@@ -123,9 +169,18 @@ export interface DeskSet {
  * A desk `width` by `depth`; a left or right return (as seen from the chair, facing the wall) runs
  * forward from that end of its front, `returnWidth` long and `returnDepth` across, the top drawn
  * as one L-shaped outline. The chair, when `withChair`, faces the middle of the front left open.
- * Null for a return as wide as the desk, or an open front narrower than a chair.
+ * Null for a return as wide as the desk, or an open front narrower than a chair. site.wasm's op 1703 when it runs.
  */
 export function desk(width: number, depth: number, config: DeskConfig, returnWidth: number, returnDepth: number, withChair: boolean): DeskSet | null {
+  const code = config === "straight" ? 0 : config === "left" ? 1 : 2;
+  const out = wasm.call(1703, [width, depth, code, returnWidth, returnDepth, withChair ? 1 : 0]);
+  if (out === NO_WASM) return deskTs(width, depth, config, returnWidth, returnDepth, withChair);
+  if (out === null) return null;
+  const polys = linesOf(out);
+  return { top: polys[0]!, chair: polys.length > 1 ? { seat: polys[1]!, back: polys[2]! } : null };
+}
+
+export function deskTs(width: number, depth: number, config: DeskConfig, returnWidth: number, returnDepth: number, withChair: boolean): DeskSet | null {
   if (!(width > 0) || !(depth > 0)) return null;
   const l = width / 2;
   if (config === "straight") return { top: box(-l, -depth, l, 0), chair: withChair ? chair({ x: 0, y: -depth }, { x: 0, y: -1 }) : null };
@@ -142,9 +197,16 @@ export function desk(width: number, depth: number, config: DeskConfig, returnWid
 
 /**
  * A shelving unit `width` by `depth` as cut in plan: its shelf, its two sides and, when `back`,
- * its back, the panels `thickness` thick. Null when the panels leave no shelf.
+ * its back, the panels `thickness` thick. Null when the panels leave no shelf. site.wasm's op 1704 when it runs.
  */
 export function shelving(width: number, depth: number, thickness: number, back: boolean): Pt[][] | null {
+  const out = wasm.call(1704, [width, depth, thickness, back ? 1 : 0]);
+  if (out === NO_WASM) return shelvingTs(width, depth, thickness, back);
+  if (out === null) return null;
+  return linesOf(out);
+}
+
+export function shelvingTs(width: number, depth: number, thickness: number, back: boolean): Pt[][] | null {
   if (!(width > 0) || !(depth > 0) || !(thickness > 0) || 2 * thickness >= width || (back && thickness >= depth)) return null;
   const l = width / 2;
   const t = thickness;
@@ -153,9 +215,18 @@ export function shelving(width: number, depth: number, thickness: number, back: 
 
 /**
  * A clothes rod `length` long, its centre line `rodFrom` out from the wall, under a shelf
- * `shelfDepth` deep when that's given. Null for a rod beyond the shelf's front.
+ * `shelfDepth` deep when that's given. Null for a rod beyond the shelf's front. site.wasm's op 1705 when it runs.
  */
 export function clothesRod(length: number, rodFrom: number, shelfDepth: number | null): { shelf: Pt[] | null; rod: [Pt, Pt] } | null {
+  const out = wasm.call(1705, [length, rodFrom, shelfDepth === null ? 0 : 1, shelfDepth ?? 0]);
+  if (out === NO_WASM) return clothesRodTs(length, rodFrom, shelfDepth);
+  if (out === null) return null;
+  const polys = linesOf(out);
+  const hasShelf = shelfDepth !== null;
+  return { shelf: hasShelf ? polys[0]! : null, rod: pair(polys[hasShelf ? 1 : 0]!) };
+}
+
+export function clothesRodTs(length: number, rodFrom: number, shelfDepth: number | null): { shelf: Pt[] | null; rod: [Pt, Pt] } | null {
   if (!(length > 0) || !(rodFrom > 0)) return null;
   if (shelfDepth !== null && !(shelfDepth > rodFrom)) return null;
   const l = length / 2;
@@ -187,9 +258,22 @@ export interface BathSet {
  * A bathtub or a shower tray `width` by `depth`: its outline, and its basin `side` in from it. A
  * tub's basin has rounded corners and its drain `drainFrom` in from the basin's left end; a
  * shower's drain is in the middle, with falls to it from the basin's corners. Null when the sides
- * leave no basin or the drain doesn't fit in it.
+ * leave no basin or the drain doesn't fit in it. site.wasm's op 1706 when it runs.
  */
 export function bath(kind: BathKind, width: number, depth: number, side: number, drainFrom: number): BathSet | null {
+  const out = wasm.call(1706, [kind === "shower" ? 1 : 0, width, depth, side, drainFrom]);
+  if (out === NO_WASM) return bathTs(kind, width, depth, side, drainFrom);
+  if (out === null) return null;
+  const polys = linesOf(out);
+  return {
+    outline: polys[0]!,
+    basin: polys[1]!,
+    drain: { center: polys[2]![0]!, radius: DRAIN_RADIUS },
+    falls: polys.slice(3).map(pair),
+  };
+}
+
+export function bathTs(kind: BathKind, width: number, depth: number, side: number, drainFrom: number): BathSet | null {
   if (!(width > 0) || !(depth > 0) || !(side > 0)) return null;
   const l = width / 2;
   const x0 = -l + side;
@@ -218,9 +302,17 @@ const FLANGE_THICK = 10;
 /**
  * A grab bar `length` long overall and `diameter` thick, `clearance` out from the wall, its ends
  * turning back to the wall: its outline, and a flange plate on the wall at each end. Null when the
- * ends would meet.
+ * ends would meet. site.wasm's op 1707 when it runs.
  */
 export function grabBar(length: number, diameter: number, clearance: number): { bar: Pt[]; flanges: Pt[][] } | null {
+  const out = wasm.call(1707, [length, diameter, clearance]);
+  if (out === NO_WASM) return grabBarTs(length, diameter, clearance);
+  if (out === null) return null;
+  const polys = linesOf(out);
+  return { bar: polys[0]!, flanges: [polys[1]!, polys[2]!] };
+}
+
+export function grabBarTs(length: number, diameter: number, clearance: number): { bar: Pt[]; flanges: Pt[][] } | null {
   if (!(length > 0) || !(diameter > 0) || !(clearance > 0) || 2 * diameter >= length) return null;
   const l = length / 2;
   const d = diameter;
@@ -244,9 +336,25 @@ export function grabBar(length: number, diameter: number, clearance: number): { 
  * its outline; its firebox, `openingWidth` across at the front and `fireboxDepth` deep, its back
  * narrowed as the unit narrows; and, when `flue` is given, the top flue's circle `flue.diameter`
  * across, its centre `flue.offset` in from the back. Null when the opening, firebox or flue doesn't
- * fit inside the unit.
+ * fit inside the unit. site.wasm's op 1708 when it runs (the flue's circle is built here from the same numbers).
  */
 export function fireplace(
+  width: number,
+  rearWidth: number,
+  depth: number,
+  openingWidth: number,
+  fireboxDepth: number,
+  flue: { readonly diameter: number; readonly offset: number } | null,
+): { outline: Pt[]; firebox: Pt[]; flue: { center: Pt; radius: number } | null } | null {
+  const out = wasm.call(1708, [width, rearWidth, depth, openingWidth, fireboxDepth, flue ? 1 : 0, flue ? flue.diameter : 0, flue ? flue.offset : 0]);
+  if (out === NO_WASM) return fireplaceTs(width, rearWidth, depth, openingWidth, fireboxDepth, flue);
+  if (out === null) return null;
+  const [outline, firebox] = linesOf(out);
+  if (!flue) return { outline: outline!, firebox: firebox!, flue: null };
+  return { outline: outline!, firebox: firebox!, flue: { center: { x: 0, y: -flue.offset }, radius: flue.diameter / 2 } };
+}
+
+export function fireplaceTs(
   width: number,
   rearWidth: number,
   depth: number,
@@ -321,9 +429,43 @@ export interface StallSet {
  * between set apart), the front partition with a door `door.offset` in from each stall's left
  * partition, swinging in or out from its left jamb; a toilet against the back wall in each
  * stall's middle; and a turning circle in each. Null when a door doesn't fit its stall's front,
- * the stall is too shallow for its toilet, or a turning circle doesn't fit.
+ * the stall is too shallow for its toilet, or a turning circle doesn't fit. site.wasm's op 1709 when it runs.
  */
 export function toiletStalls(o: StallOptions): StallSet | null {
+  const door = o.door;
+  const out = wasm.call(1709, [
+    o.count,
+    o.width,
+    o.depth,
+    o.thickness,
+    o.left ? 1 : 0,
+    o.dividing ? 1 : 0,
+    o.right ? 1 : 0,
+    o.front ? 1 : 0,
+    door ? 1 : 0,
+    door ? door.width : 0,
+    door ? door.offset : 0,
+    door && door.swing === "out" ? 1 : 0,
+    o.fixture ? 1 : 0,
+    o.turningCircle ? 1 : 0,
+  ]);
+  if (out === NO_WASM) return toiletStallsTs(o);
+  if (out === null) return null;
+  const [panelsOut, leavesOut, doorNums, fixturesOut, circleNums] = out as [unknown, unknown, Float64Array, unknown, Float64Array];
+  const leaves = linesOf(leavesOut);
+  const doors: StallSet["doors"][number][] = leaves.map((leaf, i) => ({
+    leaf,
+    hinge: { x: doorNums[5 * i]!, y: doorNums[5 * i + 1]! },
+    radius: doorNums[5 * i + 2]!,
+    start: doorNums[5 * i + 3]!,
+    sweep: doorNums[5 * i + 4]!,
+  }));
+  const circles: StallSet["circles"][number][] = [];
+  for (let i = 0; i + 2 < circleNums.length; i += 3) circles.push({ center: { x: circleNums[i]!, y: circleNums[i + 1]! }, radius: circleNums[i + 2]! });
+  return { panels: linesOf(panelsOut), doors, fixtures: linesOf(fixturesOut), circles };
+}
+
+export function toiletStallsTs(o: StallOptions): StallSet | null {
   const { count, width: w, depth: d, thickness: t } = o;
   if (!(count >= 1) || count > MAX_TOILET_STALLS || !(w > 0) || !(d > 0) || !(t > 0) || t >= w) return null;
   if (o.fixture && (w < TANK.w + t || d < TANK.d + 2 * BOWL.ry + t)) return null;
@@ -389,9 +531,24 @@ export interface CabinetSet {
  * `overhang` past its front, with a backsplash `splash` thick along the back when that's given;
  * a utility (tall) cabinet crossed corner to corner, a wall cabinet with one diagonal (Rodeo's
  * marks, since a blank drawing has no dashed line type to show a wall cabinet above the cut).
- * Null when the backsplash is as deep as the counter.
+ * Null when the backsplash is as deep as the counter. site.wasm's op 1710 when it runs.
  */
 export function cabinet(
+  kind: CabinetKind,
+  length: number,
+  depth: number,
+  counter: { readonly overhang: number; readonly splash: number | null } | null,
+): CabinetSet | null {
+  const kindCode = kind === "base" ? 0 : kind === "utility" ? 1 : 2;
+  const out = wasm.call(1710, [kindCode, length, depth, counter ? 1 : 0, counter ? counter.overhang : 0, counter && counter.splash !== null ? 1 : 0, counter && counter.splash !== null ? counter.splash : 0]);
+  if (out === NO_WASM) return cabinetTs(kind, length, depth, counter);
+  if (out === null) return null;
+  const [carcassOut, marksOut, counterOut, splashOut] = out as unknown[];
+  const marks = linesOf(marksOut).map(pair);
+  return { carcass: linesOf(carcassOut)[0]!, lines: marks, counter: linesOf(counterOut)[0] ?? null, splash: linesOf(splashOut)[0] ?? null };
+}
+
+export function cabinetTs(
   kind: CabinetKind,
   length: number,
   depth: number,
@@ -440,9 +597,20 @@ export interface CompartmentSinkSet {
  * A compartment sink: its counter `length` by `width`, the rolled edge's inner line `edge` in from
  * its front and ends, a backsplash `splash` thick along the back, and a row of bowls (corners
  * rounded) `between` apart, centred in front of the splash and moved by the offsets, each with a
- * drain at its middle. Null when the bowls don't fit inside the edge and in front of the splash.
+ * drain at its middle. Null when the bowls don't fit inside the edge and in front of the splash,
+ * or more than MAX_BOWLS. site.wasm's op 1711 when it runs.
  */
 export function compartmentSink(s: CompartmentSink): CompartmentSinkSet | null {
+  const out = wasm.call(1711, [s.length, s.width, s.edge, s.splash, s.bowls, s.bowlLength, s.bowlWidth, s.bowlRadius, s.offsetLength, s.offsetWidth, s.between]);
+  if (out === NO_WASM) return compartmentSinkTs(s);
+  if (out === null) return null;
+  const [counterOut, rimOut, splashOut, bowlsOut, drainNums] = out as [unknown, unknown, unknown, unknown, Float64Array];
+  const drains: Pt[] = [];
+  for (let i = 0; i + 1 < drainNums.length; i += 2) drains.push({ x: drainNums[i]!, y: drainNums[i + 1]! });
+  return { counter: linesOf(counterOut)[0]!, rim: linesOf(rimOut)[0] ?? null, splash: linesOf(splashOut)[0] ?? null, bowls: linesOf(bowlsOut), drains };
+}
+
+export function compartmentSinkTs(s: CompartmentSink): CompartmentSinkSet | null {
   if (!(s.length > 0) || !(s.width > 0) || !(s.edge >= 0) || !(s.splash >= 0) || s.edge + s.splash >= s.width || 2 * s.edge >= s.length) return null;
   const l = s.length / 2;
   const counter = box(-l, -s.width, l, 0);
@@ -451,6 +619,7 @@ export function compartmentSink(s: CompartmentSink): CompartmentSinkSet | null {
   const n = Math.round(s.bowls);
   if (n <= 0) return { counter, rim, splash, bowls: [], drains: [] };
   if (!(s.bowlLength > 2 * DRAIN_RADIUS) || !(s.bowlWidth > 2 * DRAIN_RADIUS) || !(s.between >= 0) || !(s.bowlRadius >= 0)) return null;
+  if (n > MAX_BOWLS) return null;
   const row = n * s.bowlLength + (n - 1) * s.between;
   const x0 = s.offsetLength - row / 2;
   const yc = (-s.width - s.splash) / 2 + s.offsetWidth;
@@ -481,8 +650,23 @@ export type SeatAlignment = "align" | "offset";
  * `seatSpacing` apart centre to centre, centred on the outline's middle, every other row shifted
  * half a seat when "offset". A seat is placed where its seat and back lie inside the outline.
  * Null without area, for spacings closer than a chair, or more than MAX_SEATS seats.
+ * site.wasm's op 1712 when it runs.
  */
 export function seatingSection(
+  corners: readonly Pt[],
+  facing: number,
+  seatSpacing: number,
+  rowSpacing: number,
+  alignment: SeatAlignment,
+): { outline: Pt[]; chairs: Chair[] } | null {
+  const out = wasm.call(1712, [flatPts2(corners), facing, seatSpacing, rowSpacing, alignment === "offset" ? 1 : 0]);
+  if (out === NO_WASM) return seatingSectionTs(corners, facing, seatSpacing, rowSpacing, alignment);
+  if (out === null) return null;
+  const polys = linesOf(out);
+  return { outline: polys[0]!, chairs: pairChairs(polys.slice(1)) };
+}
+
+export function seatingSectionTs(
   corners: readonly Pt[],
   facing: number,
   seatSpacing: number,
@@ -536,9 +720,17 @@ export function seatingSection(
  * A ceiling grid from its outline's corners: the outline anticlockwise, and the lines between
  * tiles `width` by `length`, turned `angle` radians, with a tile centred on the outline's middle
  * (its bounding box's, square to the tiles) when `centred`, else laid from the drawing's origin.
- * Null without area or with more lines than a hardscape draws.
+ * Null without area or with more lines than a hardscape draws. site.wasm's op 1713 when it runs.
  */
 export function ceilingGrid(corners: readonly Pt[], width: number, length: number, angle: number, centred: boolean): { outline: Pt[]; lines: [Pt, Pt][] } | null {
+  const out = wasm.call(1713, [flatPts2(corners), width, length, angle, centred ? 1 : 0]);
+  if (out === NO_WASM) return ceilingGridTs(corners, width, length, angle, centred);
+  if (out === null) return null;
+  const polys = linesOf(out);
+  return { outline: polys[0]!, lines: polys.slice(1).map(pair) };
+}
+
+export function ceilingGridTs(corners: readonly Pt[], width: number, length: number, angle: number, centred: boolean): { outline: Pt[]; lines: [Pt, Pt][] } | null {
   if (corners.length < 3 || !(width > 0) || !(length > 0)) return null;
   const signed = signedArea(corners);
   if (Math.abs(signed) < 1e-9) return null;
@@ -558,7 +750,11 @@ export function ceilingGrid(corners: readonly Pt[], width: number, length: numbe
   return lines ? { outline, lines } : null;
 }
 
-/** A space from its corners: the outline anticlockwise, its area, and the point its label sits on (the outline's centroid). Null for fewer than three corners or no area. */
+/**
+ * A space from its corners: the outline anticlockwise, its area, and the point its label sits on (the outline's centroid).
+ * Null for fewer than three corners or no area. Stays TypeScript: the space code calls it once per space in a loop, where
+ * a crossing into site.wasm costs more than the work.
+ */
 export function spaceOf(corners: readonly Pt[]): { outline: Pt[]; area: number; labelAt: Pt } | null {
   if (corners.length < 3) return null;
   const signed = signedArea(corners);
