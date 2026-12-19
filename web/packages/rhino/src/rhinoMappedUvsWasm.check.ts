@@ -7,7 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { differ } from "@rodeo.build/format";
-import { MAPPING_TYPE, type TextureMappingRecord } from "./rhinoMapping.ts";
+import { faceNormal, MAPPING_TYPE, type TextureMappingRecord } from "./rhinoMapping.ts";
 import { mappedUvs } from "./read.ts";
 import { wasm } from "./wasm.ts";
 
@@ -57,21 +57,22 @@ function coord(): number {
   return (rnd() - 0.5) * 6;
 }
 
-function face(): { corners: number[][]; normal: number[] } {
+// a face's corners as the file gives them; one in 20 has all its corners at one point (a zero normal)
+function face(): number[][] {
   const n = 3 + Math.floor(rnd() * 4);
   const corners = Array.from({ length: n }, () => [coord(), coord(), coord()]);
-  const normal = rnd() < 0.05 ? [0, 0, 0] : [coord(), coord(), coord()];
-  return { corners, normal };
+  return rnd() < 0.05 ? corners.map(() => [...corners[0]!]) : corners;
 }
 
 const N = 1200;
 const jobs = Array.from({ length: N }, () => {
   const rec = record();
   const uvw = rnd() < 0.5 ? [...IDENTITY] : matrix();
-  return { rec, uvw, ...face() };
+  return { rec, uvw, corners: face(), mirror: rnd() < 0.4 };
 });
-const args = (js: typeof jobs) => js.map((j) => [j.rec, j.uvw, j.corners, j.normal]);
-const expect = jobs.map((j) => mappedUvs(j.corners, j.rec, j.uvw, j.normal));
+const args = (js: typeof jobs) => js.map((j) => [j.rec, j.uvw, j.corners, j.mirror]);
+// the normal comes from the corners as given, and a mirror turns them over after it, as read.ts's readers do
+const expect = jobs.map((j) => mappedUvs(j.mirror ? [...j.corners].reverse() : j.corners, j.rec, j.uvw, faceNormal(j.corners)));
 const got = wasm.strict(70, [args(jobs)]) as number[][];
 const d = differ(got, expect);
 check(Array.isArray(got) && got.length === N && d === "", `mapped faces: ${N} seeded faces (every mapping type, seams, zero normals), ${d || "none differ"}`);
@@ -92,7 +93,7 @@ const best = (f: () => unknown): number => {
   }
   return b;
 };
-const tsMs = best(() => timed.map((j) => mappedUvs(j.corners, j.rec, j.uvw, j.normal)));
+const tsMs = best(() => timed.map((j) => mappedUvs(j.mirror ? [...j.corners].reverse() : j.corners, j.rec, j.uvw, faceNormal(j.corners))));
 const modMs = best(() => wasm.strict(70, [args(timed)]));
 console.log(`  300 mapped faces: TypeScript ${tsMs.toFixed(2)} ms, module (flatten, call, read back) ${modMs.toFixed(2)} ms`);
 

@@ -588,8 +588,10 @@ fn box_coords(rec: &Rec, p: &[f64], n: &[f64]) -> Coords {
 
 /// ON_TextureMapping::EvaluateSphereMapping for a closest-point sphere mapping: a point's (u, v) on the sphere, then the
 /// mapping's own placement applied to (u, v, radius). None for any other mapping.
-/// The batch of mapped faces' (u, v) (read.ts's mappedUvs), operation 70: each job is [rec, uvw, corners, normal], and the
-/// answer is each face's flat (u, v) list, in the jobs' order.
+/// The batch of mapped faces' (u, v) (read.ts's mappedUvs), operation 70: each job is [rec, uvw, corners, mirror], the
+/// corners as the file gives them, before a mirror turns them over. The face's normal is taken from those corners (as
+/// faceNormal does) and then the corners are turned over if `mirror`. The answer is each face's flat (u, v) list, in
+/// the jobs' order.
 pub fn mapped_uvs_value(jobs: &Value) -> Value {
     Value::Arr(
         jobs.as_arr()
@@ -598,8 +600,13 @@ pub fn mapped_uvs_value(jobs: &Value) -> Value {
             .map(|job| {
                 let rec = rec_of(job.at(0));
                 let uvw = nums(job.at(1));
-                let corners: Vec<Vec<f64>> = job.at(2).as_arr().unwrap_or(&[]).iter().map(nums).collect();
-                Value::Nums(mapped_uvs(&rec, &uvw, &corners, &nums(job.at(3))))
+                let before: Vec<Vec<f64>> = job.at(2).as_arr().unwrap_or(&[]).iter().map(nums).collect();
+                let normal = face_normal(&before);
+                let mut corners = before;
+                if job.at(3).as_bool().unwrap_or(false) {
+                    corners.reverse();
+                }
+                Value::Nums(mapped_uvs(&rec, &uvw, &corners, &normal))
             })
             .collect(),
     )

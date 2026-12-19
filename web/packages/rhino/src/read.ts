@@ -1340,13 +1340,12 @@ function readSubD(s: Scan, subd: SubD, item: Item): void {
   const mappedFaces: MappedFace[] = [];
   const projectedFaces: ProjectedFace[] = [];
   for (const f of fine.faces) {
-    const corners = f.map((i) => [...fine.points[i]]);
-    // the face's normal before a mirror turns its corners over: the mapping reads the object's own side
-    const normal = faceNormal(corners);
-    if (item.mirror) corners.reverse();
+    // the corners before a mirror turns them over: a mapping reads the object's own side (its normal, from these)
+    const before = f.map((i) => [...fine.points[i]]);
+    const corners = item.mirror ? [...before].reverse() : before;
     out.faces.push(corners.flat());
     if (out.uvs && projection) projectedFaces.push(projectedFace(out.uvs, corners, projection === "wcsBox", uvw!));
-    else if (out.uvs && mapped) mappedFaces.push(mappedFace(out, corners, mapped, uvw!, normal));
+    else if (out.uvs && mapped) mappedFaces.push(mappedFace(out, before, mapped, uvw!, !!item.mirror));
   }
   fillMappedUvs(mappedFaces);
   fillProjectedUvs(projectedFaces);
@@ -1824,13 +1823,13 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
         count(s, "bad face");
         continue;
       }
-      // the triangle's normal before a mirror turns its corners over: the mapping reads the object's own side
-      const normal = mapped ? faceNormal(idx.map((i) => p[i])) : null;
+      // the triangle's corners before a mirror turns them over: the mapping reads the object's own side (its normal, from these)
+      const before = mapped ? idx.map((i) => p[i]) : null;
       if (item.mirror) idx.reverse();
       out.faces.push(idx.flatMap((i) => p[i]));
       if (t) out.uvs!.push(idx.flatMap((i) => t[i]));
       else if (projected) projectedFaces.push(projectedFace(out.uvs!, idx.map((i) => p[i]), projected.box, projected.uvw));
-      else if (mapped) mappedFaces.push(mappedFace(out, idx.map((i) => p[i]), mapped, uvw!, normal!));
+      else if (mapped) mappedFaces.push(mappedFace(out, before!, mapped, uvw!, !!item.mirror));
     }
     fillMappedUvs(mappedFaces);
     fillProjectedUvs(projectedFaces);
@@ -1868,20 +1867,23 @@ export function mappedUvs(corners: readonly number[][], rec: TextureMappingRecor
   return placed.flatMap(([u, v]) => [u - du, v - dv]);
 }
 
-/** A mapped face waiting for its (u, v): its corners, its mapping, its placement and its normal, and the list it fills. */
+/**
+ * A mapped face waiting for its (u, v): its corners as the file gives them (before a mirror), whether a mirror turns
+ * them over, its mapping and its placement, and the list it fills. Its normal is the corners' (faceNormal), in the module.
+ */
 interface MappedFace {
   readonly corners: readonly number[][];
+  readonly mirror: boolean;
   readonly rec: TextureMappingRecord;
   readonly uvw: readonly number[];
-  readonly normal: readonly number[];
   readonly slot: number[];
 }
 
 /** A mapped face's place in its object's uvs: an empty list now, filled by fillMappedUvs once the object's faces are read. */
-function mappedFace(out: Faces, corners: readonly number[][], rec: TextureMappingRecord, uvw: readonly number[], normal: readonly number[]): MappedFace {
+function mappedFace(out: Faces, corners: readonly number[][], rec: TextureMappingRecord, uvw: readonly number[], mirror: boolean): MappedFace {
   const slot: number[] = [];
   out.uvs!.push(slot);
-  return { corners, rec, uvw, normal, slot };
+  return { corners, mirror, rec, uvw, slot };
 }
 
 /**
@@ -1890,8 +1892,11 @@ function mappedFace(out: Faces, corners: readonly number[][], rec: TextureMappin
  */
 function fillMappedUvs(faces: readonly MappedFace[]): void {
   if (faces.length === 0) return;
-  const out = wasm.call(70, [faces.map((f) => [f.rec, f.uvw, f.corners, f.normal])]);
-  const got = out === NO_WASM ? faces.map((f) => mappedUvs(f.corners as number[][], f.rec, f.uvw, f.normal)) : (out as number[][]);
+  const out = wasm.call(70, [faces.map((f) => [f.rec, f.uvw, f.corners, f.mirror])]);
+  const got =
+    out === NO_WASM
+      ? faces.map((f) => mappedUvs(f.mirror ? [...f.corners].reverse() : f.corners, f.rec, f.uvw, faceNormal(f.corners)))
+      : (out as number[][]);
   faces.forEach((f, k) => {
     for (const v of got[k]) f.slot.push(v);
   });
