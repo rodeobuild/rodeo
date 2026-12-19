@@ -22,6 +22,7 @@ pub mod roof_framer;
 pub mod circulation;
 pub mod door_window;
 pub mod mep;
+pub mod speaker;
 pub mod hvac;
 pub mod adjacency;
 pub mod fixture;

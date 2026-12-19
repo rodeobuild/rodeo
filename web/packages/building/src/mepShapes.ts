@@ -414,6 +414,45 @@ export function speakerProblem(s: Speaker): string | null {
  * the circle its spread covers below it.
  */
 export function speaker(s: Speaker): SpeakerPlan | string {
+  const out = wasm.call(1305, [s]);
+  if (out === NO_WASM) return speakerTs(s);
+  if (typeof out === "string") return out;
+  return speakerPlanOf(out as FlatSpeakerPlan);
+}
+
+/** A speaker plan as building.wasm returns it: counts with one flat list of points each, circles as (x, y, radius) triples. */
+interface FlatSpeakerPlan {
+  readonly outlines: ArrayLike<number>;
+  readonly outlinePts: ArrayLike<number>;
+  readonly lines: ArrayLike<number>;
+  readonly linePts: ArrayLike<number>;
+  readonly circles: ArrayLike<number>;
+  readonly filled: ArrayLike<number>;
+  readonly filledPts: ArrayLike<number>;
+  readonly texts: MarkerText[];
+  readonly hidden: ArrayLike<number>;
+  readonly hiddenPts: ArrayLike<number>;
+  readonly zone: ArrayLike<number>;
+  readonly zonePts: ArrayLike<number>;
+}
+
+/** The speaker plan rebuilt from building.wasm's lists, keys in the order speakerTs sets them. */
+export function speakerPlanOf(f: FlatSpeakerPlan): SpeakerPlan {
+  const circles: { center: Pt; radius: number }[] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return {
+    outlines: ringsOfFlat(f.outlines, f.outlinePts),
+    lines: ringsOfFlat(f.lines, f.linePts),
+    circles,
+    filled: ringsOfFlat(f.filled, f.filledPts),
+    texts: f.texts,
+    hidden: ringsOfFlat(f.hidden, f.hiddenPts),
+    zone: ringsOfFlat(f.zone, f.zonePts),
+  };
+}
+
+/** The TypeScript speaker: the body building.wasm's op 1305 ports. */
+export function speakerTs(s: Speaker): SpeakerPlan | string {
   const problem = speakerProblem(s);
   if (problem) return problem;
   const d = { outlines: [] as Pt[][], lines: [] as Pt[][], circles: [] as { center: Pt; radius: number }[], filled: [] as Pt[][], texts: [] as MarkerText[], hidden: [] as Pt[][], zone: [] as Pt[][] };

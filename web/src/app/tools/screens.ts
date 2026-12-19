@@ -20,6 +20,7 @@ import { blendAreas, blendedScreen, ledScreen, MAX_AREAS, MAX_MODULES, televisio
 import { MAX_UPRIGHTS, PIPE_DIAMETER, softGoods, type CurtainOpening, type EndMarks, type SoftGoods, type SoftGoodsFunction } from "@rodeo.build/stage/softGoodsShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { placedDrawing } from "./circulation.ts";
@@ -675,6 +676,7 @@ export class SpeakerTool extends ScreenTool {
   }
 
   protected plan(): SpeakerPlan | string {
+    startBuildingWasm();
     return speaker(this.s);
   }
 

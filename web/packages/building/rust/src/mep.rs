@@ -18,26 +18,26 @@ const LABEL: f64 = 2.0;
 /** a label's gap from the symbol, paper mm */
 const LABEL_GAP: f64 = 1.0;
 /** points round a full circle, for filled discs and halves */
-const DISC_STEPS: f64 = 32.0;
+pub(crate) const DISC_STEPS: f64 = 32.0;
 const LETTER_BOX: f64 = 5.4;
 const SMALL_BOX: f64 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct P {
-    x: f64,
-    y: f64,
+pub(crate) struct P {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
 }
 
-fn at(x: f64, y: f64) -> P {
+pub(crate) fn at(x: f64, y: f64) -> P {
     P { x, y }
 }
 
 #[derive(Clone)]
-struct Text {
-    at: P,
-    text: String,
-    height: f64,
-    justify: &'static str,
+pub(crate) struct Text {
+    pub(crate) at: P,
+    pub(crate) text: String,
+    pub(crate) height: f64,
+    pub(crate) justify: &'static str,
 }
 
 #[derive(Default)]
@@ -53,7 +53,7 @@ struct Draft {
 }
 
 /** arc(c, r, from, to): the points round a circle's arc from `from` to `to` degrees, anticlockwise */
-fn arc(c: P, r: f64, from: f64, to: f64) -> Vec<P> {
+pub(crate) fn arc(c: P, r: f64, from: f64, to: f64) -> Vec<P> {
     let steps = js::max(2.0, ((to - from).abs() / 360.0 * DISC_STEPS).ceil());
     let n = steps as usize;
     (0..=n)
@@ -388,6 +388,8 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let d = fixture(name(o.get("mounting")), name(o.get("location")), name(o.get("type")), emergency, text);
             Ok(encode(&d, k))
         }
+        // speaker(s): the problem as a string, or the plan (speaker.rs)
+        5 => crate::speaker::speaker(input.at(0)),
         _ => Err(format!("no operation {own}")),
     }
 }
