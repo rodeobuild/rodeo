@@ -12,6 +12,7 @@ import type { ModelFace } from "../../app/view3d.ts";
 import type { Light3D } from "@rodeo.build/vwx";
 import { libraryTextures, type LibraryTextures } from "./library.ts";
 import { makeMaterial, releaseLibraryMaps, updateMaterial } from "./materials.ts";
+import { compactCopyTs, isSlopingTs, libraryAttributesTs, trianglesRunTs } from "@rodeo.build/geom/renderBuild";
 import { materialKey, type RenderSettings } from "./settings.ts";
 import { skyTexture, skyWithSun, sunState, type SunState } from "./sky.ts";
 import { MM, RENDER_SPACE, dirToRender, toRender } from "./space.ts";
@@ -237,7 +238,7 @@ export function buildScene(src: SceneSource, settings: RenderSettings, viz: Viz3
     mesh.receiveShadow = true;
     // the render layers' colour blocks (passes.ts): its material, and each triangle's object
     mesh.userData.materialKey = key;
-    if (options.owners && face.objectOf) mesh.userData.owners = trianglesOwners(face, face.objectOf, ownerOf);
+    if (options.owners && face.runs) mesh.userData.owners = trianglesOwners(face, face.runs, ownerOf);
     root.add(mesh);
     group.faces.push(face);
     group.meshes.push(mesh);
@@ -457,22 +458,11 @@ function compact(face: ModelFace): THREE.BufferGeometry {
   const pos = src.attributes.position;
   const uv = src.attributes.uv;
   const count = Math.min(src.drawRange.count, index ? index.count : pos.count);
-  const positions = new Float32Array(count * 3);
-  const uvs = uv ? new Float32Array(count * 2) : null;
-  for (let k = 0; k < count; k++) {
-    const v = index ? index.getX(k) : k;
-    positions[3 * k] = pos.getX(v);
-    positions[3 * k + 1] = pos.getY(v);
-    positions[3 * k + 2] = pos.getZ(v);
-    if (uv && uvs) {
-      uvs[2 * k] = uv.getX(v);
-      uvs[2 * k + 1] = uv.getY(v);
-    }
-  }
+  const copy = compactCopyTs(pos.array, uv ? uv.array : null, index ? index.array : null, count);
   const out = new THREE.BufferGeometry();
-  out.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  if (uvs) out.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
-  out.computeVertexNormals();
+  out.setAttribute("position", new THREE.BufferAttribute(copy.positions, 3));
+  if (copy.uvs) out.setAttribute("uv", new THREE.BufferAttribute(copy.uvs, 2));
+  out.setAttribute("normal", new THREE.BufferAttribute(copy.normals, 3));
   out.computeBoundingBox();
   out.computeBoundingSphere();
   return out;
@@ -482,12 +472,27 @@ function compact(face: ModelFace): THREE.BufferGeometry {
  * Each triangle of `face`'s compacted geometry (compact) numbered by the object it belongs to: the
  * 3D view's triangle a compacted one came from is its first corner's index over three.
  */
-function trianglesOwners(face: ModelFace, objectOf: (triangle: number) => string | null, ownerOf: (id: string | null) => number): Int32Array {
+function trianglesOwners(face: ModelFace, runs: NonNullable<ModelFace["runs"]>, ownerOf: (id: string | null) => number): Int32Array {
   const src = face.geometry;
   const index = src.index;
   const count = Math.min(src.drawRange.count, index ? index.count : src.attributes.position.count);
-  const out = new Int32Array(Math.floor(count / 3));
-  for (let t = 0; t < out.length; t++) out[t] = ownerOf(objectOf(Math.floor((index ? index.getX(3 * t) : 3 * t) / 3)));
+  const run = trianglesRunTs(index ? index.array : null, count, runs.starts, runs.ends);
+  // a run's object is numbered once, where its first triangle asks (ownerOf numbers an id the first time it is asked)
+  const numbers = new Map<number, number>();
+  const out = new Int32Array(run.length);
+  for (let t = 0; t < out.length; t++) {
+    const r = run[t];
+    if (r < 0) {
+      out[t] = ownerOf(null);
+      continue;
+    }
+    let n = numbers.get(r);
+    if (n === undefined) {
+      n = ownerOf(runs.objectOfRun(r));
+      numbers.set(r, n);
+    }
+    out[t] = n;
+  }
   return out;
 }
 
@@ -497,94 +502,15 @@ function trianglesOwners(face: ModelFace, objectOf: (triangle: number) => string
  */
 const withLibraryAttributes = new WeakSet<THREE.BufferGeometry>();
 
-/** The axes a tangent is built against when the UVs give it no direction. */
-const AXIS_X = new THREE.Vector3(1, 0, 0);
-const AXIS_Y = new THREE.Vector3(0, 1, 0);
-
 /**
- * What a library material needs of a compacted face (no index, three corners a triangle): UVs in
- * metres where the drawing gives none, box-projected from the world positions (mm) on the flat
- * normal's largest axis, and a tangent per triangle for the normal map, its w the bitangent's sign.
- * `ownUvs` keeps the drawing's UVs as they are.
+ * What a library material needs of a compacted face (no index, three corners a triangle): UVs in metres where the
+ * drawing gives none, box-projected from the world positions (mm) on the flat normal's largest axis, and a tangent per
+ * triangle for the normal map, its w the bitangent's sign. `ownUvs` keeps the drawing's UVs as they are.
  */
 function libraryAttributes(geometry: THREE.BufferGeometry, ownUvs: boolean): void {
   const pos = geometry.attributes.position;
   const drawn = geometry.attributes.uv;
-  const n = pos.count;
-  const uvs = new Float32Array(n * 2);
-  const tangents = new Float32Array(n * 4);
-  if (ownUvs) {
-    for (let i = 0; i < n; i++) {
-      uvs[2 * i] = drawn.getX(i);
-      uvs[2 * i + 1] = drawn.getY(i);
-    }
-  }
-  const p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  const e1 = new THREE.Vector3();
-  const e2 = new THREE.Vector3();
-  const normal = new THREE.Vector3();
-  const tangent = new THREE.Vector3();
-  const bitangent = new THREE.Vector3();
-  const scratch = new THREE.Vector3();
-  for (let t = 0; t + 2 < n; t += 3) {
-    for (let k = 0; k < 3; k++) p[k].fromBufferAttribute(pos, t + k);
-    e1.subVectors(p[1], p[0]);
-    e2.subVectors(p[2], p[0]);
-    normal.crossVectors(e1, e2);
-    // a degenerate triangle has no normal: it is taken to face up
-    if (normal.lengthSq() > 0) normal.normalize();
-    else normal.set(0, 0, 1);
-
-    if (!ownUvs) {
-      const ax = Math.abs(normal.x);
-      const ay = Math.abs(normal.y);
-      const az = Math.abs(normal.z);
-      for (let k = 0; k < 3; k++) {
-        const { x, y, z } = p[k];
-        let u = 0;
-        let v = 0;
-        if (az >= ax && az >= ay) {
-          u = x;
-          v = y;
-        } else if (ax >= ay) {
-          u = y * Math.sign(normal.x);
-          v = z;
-        } else {
-          u = -x * Math.sign(normal.y);
-          v = z;
-        }
-        uvs[2 * (t + k)] = u / 1000;
-        uvs[2 * (t + k) + 1] = v / 1000;
-      }
-    }
-
-    // the derivatives of position along u and v, from the triangle's edges and UVs
-    const du1 = uvs[2 * (t + 1)] - uvs[2 * t];
-    const dv1 = uvs[2 * (t + 1) + 1] - uvs[2 * t + 1];
-    const du2 = uvs[2 * (t + 2)] - uvs[2 * t];
-    const dv2 = uvs[2 * (t + 2) + 1] - uvs[2 * t + 1];
-    const det = du1 * dv2 - du2 * dv1;
-    if (Math.abs(det) > 1e-12) {
-      tangent.copy(e1).multiplyScalar(dv2).sub(scratch.copy(e2).multiplyScalar(dv1)).multiplyScalar(1 / det);
-      bitangent.copy(e2).multiplyScalar(du1).sub(scratch.copy(e1).multiplyScalar(du2)).multiplyScalar(1 / det);
-    } else {
-      tangent.set(0, 0, 0);
-      bitangent.set(0, 0, 0);
-    }
-    // across the normal, then to unit length; the bitangent is cross(normal, tangent) times w
-    const along = tangent.lengthSq();
-    tangent.addScaledVector(normal, -tangent.dot(normal));
-    let w = 1;
-    if (along > 0 && tangent.lengthSq() > 1e-12 * along) {
-      tangent.normalize();
-      w = scratch.crossVectors(normal, tangent).dot(bitangent) < 0 ? -1 : 1;
-    } else {
-      tangent.crossVectors(Math.abs(normal.x) < 0.9 ? AXIS_X : AXIS_Y, normal).normalize();
-    }
-    for (let k = 0; k < 3; k++) {
-      tangents.set([tangent.x, tangent.y, tangent.z, w], 4 * (t + k));
-    }
-  }
+  const { uvs, tangents } = libraryAttributesTs(pos.array, ownUvs && drawn ? drawn.array : null, ownUvs);
   if (!ownUvs) geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   geometry.setAttribute("tangent", new THREE.BufferAttribute(tangents, 4));
   withLibraryAttributes.add(geometry);
@@ -598,47 +524,13 @@ function libraryAttributes(geometry: THREE.BufferGeometry, ownUvs: boolean): voi
  */
 function isSloping(parts: readonly Placed[], box: THREE.Box3): boolean {
   if (box.isEmpty()) return false;
-  const n = FOOTPRINT_GRID;
-  const x0 = box.min.x;
-  const y0 = box.min.y;
-  const cw = (box.max.x - x0) / n || 1;
-  const ch = (box.max.y - y0) / n || 1;
-  const low = new Float64Array(n * n).fill(Infinity);
-  const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
-  const cell = (c: number) => Math.min(n - 1, Math.max(0, Math.floor(c)));
-  for (const { geometry, matrix } of parts) {
-    const pos = geometry.attributes.position;
-    const index = geometry.index;
-    if (!pos) continue;
-    const count = index ? index.count : pos.count;
-    for (let t = 0; t + 2 < count; t += 3) {
-      for (let k = 0; k < 3; k++) {
-        v[k].fromBufferAttribute(pos, index ? index.getX(t + k) : t + k);
-        if (matrix) v[k].applyMatrix4(matrix);
-      }
-      const z = Math.min(v[0].z, v[1].z, v[2].z);
-      const ix0 = cell((Math.min(v[0].x, v[1].x, v[2].x) - x0) / cw);
-      const ix1 = cell((Math.max(v[0].x, v[1].x, v[2].x) - x0) / cw);
-      const iy0 = cell((Math.min(v[0].y, v[1].y, v[2].y) - y0) / ch);
-      const iy1 = cell((Math.max(v[0].y, v[1].y, v[2].y) - y0) / ch);
-      for (let iy = iy0; iy <= iy1; iy++) {
-        for (let ix = ix0; ix <= ix1; ix++) {
-          const i = iy * n + ix;
-          if (z < low[i]) low[i] = z;
-        }
-      }
-    }
-  }
-  const lows = Array.from(low).filter(Number.isFinite).sort((a, b) => a - b);
-  if (lows.length < SLOPE_COVER * n * n) return false;
-  // the most cells whose lowest points lie within one band
-  const band = 2 * Math.max(SLOPE_TOLERANCE_MM, SLOPE_TOLERANCE * Math.hypot(box.max.x - x0, box.max.y - y0));
-  let most = 0;
-  for (let i = 0, j = 0; i < lows.length; i++) {
-    while (lows[i] - lows[j] > band) j++;
-    most = Math.max(most, i - j + 1);
-  }
-  return most < SLOPE_LEVEL * lows.length;
+  const slopeParts = parts.map(({ geometry, matrix }) => ({
+    pos: geometry.attributes.position ? geometry.attributes.position.array : null,
+    index: geometry.index ? geometry.index.array : null,
+    matrix: matrix ? matrix.elements : null,
+  }));
+  const footprint = { minX: box.min.x, minY: box.min.y, maxX: box.max.x, maxY: box.max.y };
+  return isSlopingTs(slopeParts, footprint, FOOTPRINT_GRID, { cover: SLOPE_COVER, level: SLOPE_LEVEL, tolerance: SLOPE_TOLERANCE, toleranceMm: SLOPE_TOLERANCE_MM });
 }
 
 /** The clay colour when the settings ask for the clay look, else null. */
