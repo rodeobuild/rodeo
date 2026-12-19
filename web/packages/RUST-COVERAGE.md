@@ -112,6 +112,15 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 
 | Package | Export | Status | Ops | Pure? | Notes |
 |---|---|---|---|---|---|
+| geom | `bridgeEdges` | routed | 1101 | yes | One flat Float64Array of the points; the module keeps bridgeEdges' range (8 to 20,000 points) and its keys compare as String(n) does (-0 as 0, every NaN alike). 2026-12-19, 20,000 points: TypeScript 14.1 ms, module 1.5 ms (warm, best of 5). `appShapesWasm.check.ts`. |
+| geom | `edgesOf`, `snapPointsOf` | routed | 1102 | yes | The segments' midpoints, flat (edgesOf and snapPointsOf); arcs and text stay in TypeScript. `appShapesWasm.check.ts`. |
+| geom | `moveVertices` | routed (polygons and polylines) | 1103 | yes | The moved points come back flat and the others keep their objects; a line stays in TypeScript. `appShapesWasm.check.ts`. |
+| geom | `deleteVertices` | routed | 1104 | yes | The indexes left, in order, so the vertices keep their objects. `appShapesWasm.check.ts`. |
+| geom | `walkOf` (`walk.atMany`) | routed (a list of spots in one call) | 1251, 1252, 1253 | yes | The walk's ends (1251); the spots of a list (1252 polyline, 1253 arc). `walk.at` for one distance stays TypeScript. 2026-12-19, 3,000 spots on a 3,000-point polyline: TypeScript 2.6 ms, module 2.6 ms (about even). `pathWalkWasm.check.ts`. |
+| geom | `spotsAlong` | routed (distances above 0, and any count) | 1254 | yes | Below 0 a distance the TypeScript loops on for ever, so it stays TypeScript. `pathWalkWasm.check.ts`. |
+| geom | `triangleApex`, `quarterArc` (basicShapes) | TypeScript only | none | yes | One point or a 13-point arc per call: not a list, and a crossing costs more than the maths. |
+| geom | `insertVertex`, `setVertexKind`, `reshape`, `outlineOf`, `textLines` | TypeScript only | none | yes | One vertex, or a copy of the points, or a string split: no loop to win on. |
+| search | `runQuery` (numeric tests) | routed (one call per numeric test and layer) | 101 (query.rs, numMatchAll) | yes | The objects are still walked and the text tests and parse stay TypeScript. 2026-12-19, 18,000 objects: TypeScript 10.5 ms, module 16.5 ms (the batch loses: slower, kept). `queryWasm.check.ts` against `runQueryTs`. |
 | 3ds | `export3ds` | routed | 2 (export3dsWasm) | no (takes VwxDocument) | Writer chunks in Rust. The TS builds the per-mesh keys, colours and triangle lists first: about 2% of the module time at 100,000 boxes, so it stays in TS. Vertex keys written into one buffer (2026-12-13): 100,000 boxes 726 ms warm against 2,101 TS (921 before), bedlam-v2 190 against 616 (269 before). |
 | 3ds | `parse3ds` | routed | 0 | yes | Whole reader in Rust. 2026-12-15: a face's material is an interned id (no format! key, no String map lookup, no clone per face), and each face is copied once into its output Value (was three copies). Native, the ghibli's three 3DS models (69, 56 and 174 KB) 1.64 ms before, 0.42 ms after; the output is identical on all 31 public 3DS and GDTF samples (Debug of the Values, diffed). |
 | 3ds | `parse3dsZip` | routed | 1 | yes | Zip of a 3DS with its pictures, whole read. |

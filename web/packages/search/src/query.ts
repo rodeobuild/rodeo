@@ -19,6 +19,8 @@ import type { BBox, ObjectInfo, ObjectRecord, RecordValue, Shape, VwxDocument } 
 import { arcRadii, isClosedShape, isFullArc, shapeBBox } from "@rodeo.build/geom/appShapes";
 import { dist, unionBBox } from "@rodeo.build/geom/geom";
 import { isDerivedId, namesOf } from "./describe.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type Op = "=" | "!=" | ">" | "<" | ">=" | "<=" | "contains" | "startswith";
 
@@ -536,7 +538,7 @@ function textMatch(op: Op, values: readonly string[], wanted: string): boolean {
   }
 }
 
-function numMatch(op: Op, a: number, b: number): boolean {
+export function numMatchTs(op: Op, a: number, b: number): boolean {
   switch (op) {
     case "=":
       return Math.abs(a - b) < 1e-6;
@@ -553,6 +555,76 @@ function numMatch(op: Op, a: number, b: number): boolean {
     default:
       return false;
   }
+}
+
+/**
+ * numMatch for each of a list of values (NaN where the object has none, which matches nothing). Routed to the module
+ * (op 101) as one call; numMatch per value otherwise.
+ */
+function numMatchAll(op: Op, values: readonly number[], b: number): boolean[] {
+  const out = wasm.call(101, [op, Float64Array.from(values), b]);
+  if (out !== NO_WASM) return Array.from(out as Uint8Array, (x) => x === 1);
+  return values.map((a) => numMatchTs(op, a, b));
+}
+
+/** evalComparison for every object of a list, the numeric fields in one call each (numMatchAll). */
+function evalComparisonAll(c: Comparison, objs: readonly ObjectInfo[], env: Env): boolean[] {
+  const v = c.value;
+  const none = (): boolean[] => objs.map(() => false);
+  switch (c.field) {
+    case "width":
+    case "height":
+    case "x":
+    case "y": {
+      if (v.num === null) return none();
+      const got = objs.map((o) => {
+        const box = env.bounds(o);
+        if (!box) return NaN;
+        return c.field === "width" ? box.x1 - box.x0 : c.field === "height" ? box.y1 - box.y0 : c.field === "x" ? (box.x0 + box.x1) / 2 : (box.y0 + box.y1) / 2;
+      });
+      return numMatchAll(c.op, got, v.num);
+    }
+    case "area":
+      if (v.num === null) return none();
+      return numMatchAll(c.op, objs.map((o) => env.area(o) ?? NaN), v.num);
+    case "length":
+      if (v.num === null) return none();
+      return numMatchAll(c.op, objs.map((o) => env.length(o) ?? NaN), v.num);
+    case "lineweight":
+      if (v.num === null) return none();
+      return numMatchAll(c.op, objs.map((o) => (o.attrs !== null ? o.attrs.lineWeight * 0.0254 : NaN)), v.num);
+    case "record": {
+      // a number is tested as a number; anything else as text (evalComparison's own rule), object by object
+      const out = none();
+      const at: number[] = [];
+      const numbers: number[] = [];
+      objs.forEach((o, i) => {
+        const got = recordValue(c, o, env);
+        if (got === undefined) return;
+        if (typeof got === "number" && v.num !== null && c.op !== "contains" && c.op !== "startswith") {
+          at.push(i);
+          numbers.push(got);
+          return;
+        }
+        const text = typeof got === "string" ? got : String(got);
+        out[i] = textMatch(c.op, [text], v.text);
+      });
+      if (at.length) {
+        const res = numMatchAll(c.op, numbers, v.num as number);
+        at.forEach((i, k) => (out[i] = res[k]!));
+      }
+      return out;
+    }
+    default:
+      return objs.map((o) => evalComparison(c, o, env));
+  }
+}
+
+/** evalConditionTs for every object of a list: the same verdicts, one list per comparison. */
+function evalAll(cond: Condition, objs: readonly ObjectInfo[], env: Env): boolean[] {
+  if (cond.type === "cmp") return evalComparisonAll(cond, objs, env);
+  const parts = cond.items.map((c) => evalAll(c, objs, env));
+  return objs.map((_, i) => (cond.type === "and" ? parts.every((p) => p[i]) : parts.some((p) => p[i])));
 }
 
 function recordValue(c: Comparison, o: ObjectInfo, env: Env): RecordValue | undefined {
@@ -592,7 +664,7 @@ function evalComparison(c: Comparison, o: ObjectInfo, env: Env): boolean {
       if (!o.attrs) return textMatch(c.op, [], v.text);
       return textMatch(c.op, o.attrs.lineStyle === 0 ? ["none"] : env.colours(o.attrs.penFore), v.text);
     case "lineweight":
-      return o.attrs !== null && v.num !== null && numMatch(c.op, o.attrs.lineWeight * 0.0254, v.num);
+      return o.attrs !== null && v.num !== null && numMatchTs(c.op, o.attrs.lineWeight * 0.0254, v.num);
     case "width":
     case "height":
     case "x":
@@ -601,21 +673,21 @@ function evalComparison(c: Comparison, o: ObjectInfo, env: Env): boolean {
       if (!box || v.num === null) return false;
       const got =
         c.field === "width" ? box.x1 - box.x0 : c.field === "height" ? box.y1 - box.y0 : c.field === "x" ? (box.x0 + box.x1) / 2 : (box.y0 + box.y1) / 2;
-      return numMatch(c.op, got, v.num);
+      return numMatchTs(c.op, got, v.num);
     }
     case "area": {
       const a = env.area(o);
-      return a !== null && v.num !== null && numMatch(c.op, a, v.num);
+      return a !== null && v.num !== null && numMatchTs(c.op, a, v.num);
     }
     case "length": {
       const l = env.length(o);
-      return l !== null && v.num !== null && numMatch(c.op, l, v.num);
+      return l !== null && v.num !== null && numMatchTs(c.op, l, v.num);
     }
     case "record": {
       const got = recordValue(c, o, env);
       if (got === undefined) return false;
       if (typeof got === "number" && v.num !== null && c.op !== "contains" && c.op !== "startswith") {
-        return numMatch(c.op, got, v.num);
+        return numMatchTs(c.op, got, v.num);
       }
       const text = typeof got === "string" ? got : String(got);
       return textMatch(c.op, [text], v.text);
@@ -623,10 +695,10 @@ function evalComparison(c: Comparison, o: ObjectInfo, env: Env): boolean {
   }
 }
 
-function evalCondition(cond: Condition, o: ObjectInfo, env: Env): boolean {
+export function evalConditionTs(cond: Condition, o: ObjectInfo, env: Env): boolean {
   if (cond.type === "cmp") return evalComparison(cond, o, env);
-  if (cond.type === "and") return cond.items.every((c) => evalCondition(c, o, env));
-  return cond.items.some((c) => evalCondition(c, o, env));
+  if (cond.type === "and") return cond.items.every((c) => evalConditionTs(c, o, env));
+  return cond.items.some((c) => evalConditionTs(c, o, env));
 }
 
 /** An object a query selects: its id, its layer, and its bounds (for highlighting). */
@@ -670,11 +742,54 @@ export function runQuery(doc: VwxDocument, src: string, options: RunOptions = {}
   let kindCount = 0;
   let capped = false;
   for (const layer of scope) {
+    // the layer's objects that are of the kind and can be selected, each with the kind count at it (the count stops
+    // at the object the cap stops at); then the conditions over all of them at once
+    const cands: { o: ObjectInfo; count: number }[] = [];
     for (const o of doc.objects(layer.id)) {
       if (isDerivedId(o.id) || !kind.match(o, (x) => env.records(x))) continue;
       kindCount++;
       if (options.visible && !options.visible(o)) continue;
-      if (q.where && !evalCondition(q.where, o, env)) continue;
+      cands.push({ o, count: kindCount });
+    }
+    const pass = q.where ? evalAll(q.where, cands.map((c) => c.o), env) : null;
+    for (let k = 0; k < cands.length; k++) {
+      const { o, count } = cands[k]!;
+      if (pass && !pass[k]) continue;
+      if (hits.length >= limit) {
+        capped = true;
+        kindCount = count;
+        break;
+      }
+      hits.push({ id: o.id, layerId: layer.id, bbox: env.bounds(o) });
+    }
+    if (capped) break;
+  }
+  return { ok: true, run: { hits, kind: q.kind, kindCount, capped } };
+}
+
+/**
+ * runQuery's TypeScript body: the objects one at a time, each through evalConditionTs. runQuery gives the same answer;
+ * the check holds the two to each other.
+ */
+export function runQueryTs(doc: VwxDocument, src: string, options: RunOptions = {}): Outcome {
+  const parsed = parseQuery(src);
+  if (!parsed.ok) return { ok: false, error: parsed.error, pos: parsed.pos };
+  const q = parsed.query;
+  const layers = doc.layers();
+  const scope = q.layer === null ? layers : layers.filter((l) => l.name.toLowerCase() === (q.layer ?? "").toLowerCase());
+  if (scope.length === 0) return { ok: false, error: `No layer named "${q.layer}".`, pos: q.layerPos };
+  const env = makeEnv(doc, scope.map((l) => l.id));
+  const kind = kindTest(q.kind);
+  const limit = options.limit ?? 5000;
+  const hits: QueryHit[] = [];
+  let kindCount = 0;
+  let capped = false;
+  for (const layer of scope) {
+    for (const o of doc.objects(layer.id)) {
+      if (isDerivedId(o.id) || !kind.match(o, (x) => env.records(x))) continue;
+      kindCount++;
+      if (options.visible && !options.visible(o)) continue;
+      if (q.where && !evalConditionTs(q.where, o, env)) continue;
       if (hits.length >= limit) {
         capped = true;
         break;

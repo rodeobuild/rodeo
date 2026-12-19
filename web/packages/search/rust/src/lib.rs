@@ -5,6 +5,7 @@
 //! matches the whole list of texts against one query, in fuzzy.rs).
 
 pub mod fuzzy;
+pub mod query;
 
 use rodeo_format::Value;
 
@@ -13,6 +14,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
         0 => fuzzy::call(own, &input),
+        1 => query::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
