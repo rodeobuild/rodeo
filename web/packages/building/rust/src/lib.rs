@@ -13,6 +13,7 @@
 //! (ops 2001 to 2099), module 21 framingShapes framingMember (ops 2101 to 2199), module 16 memberShapes linearMember and
 //! columnSection (ops 1601 to 1699), module 17 structuralShapes bulbFlatOutline and shaftBreakLines (ops 1701 to 1799).
 
+pub mod massing;
 pub mod member;
 pub mod structural;
 pub mod piping;
@@ -48,6 +49,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         2 => roof_framer::call(own, &input),
         1 => roof_face::call(own, &input),
         4 if own >= 50 => wall_polys::call(own, &input),
+        22 => massing::call(own, &input),
         4 => space_walls::call(own, &input),
         5 => wall_rooms::call(own, &input),
         6 => space_label::call(own, &input),
