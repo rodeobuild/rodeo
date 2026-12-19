@@ -62,6 +62,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   rhino: () => new URL("../../packages/rhino/rhino.wasm", import.meta.url),
   rvm: () => new URL("../../packages/rvm/rvm.wasm", import.meta.url),
   rvt: () => new URL("../../packages/rvt/rvt.wasm", import.meta.url),
+  search: () => new URL("../../packages/search/search.wasm", import.meta.url),
   sh3d: () => new URL("../../packages/sh3d/sh3d.wasm", import.meta.url),
   shapefile: () => new URL("../../packages/shapefile/shapefile.wasm", import.meta.url),
   site: () => new URL("../../packages/site/site.wasm", import.meta.url),

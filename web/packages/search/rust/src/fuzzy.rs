@@ -1,0 +1,416 @@
+//! fuzzy.ts's fuzzyMatch, step for step, run over a whole list of texts at once (op 1, fuzzyMatchEach): the same six tiers
+//! and their bands, the same scores to the bit, and the same ranges. Indexes are UTF-16 units, as JavaScript counts a string:
+//! the text's own units for the ranges and the position tests, the lower-cased text's units for the searches, exactly as
+//! the TypeScript mixes them. A text where the TypeScript would throw (isWordStart reading past the end of the text) is
+//! handed to the TypeScript, which throws the same error.
+
+use rodeo_format::js;
+use rodeo_format::wasm::to_typescript;
+use rodeo_format::Value;
+
+// the characters after which a word starts (SEPARATORS in fuzzy.ts)
+const SEPARATORS: &str = " \t\u{203a}-_/.,:;()[]&+'\"";
+// the separator between the parts of a menu label
+const PART_SEPARATOR: u16 = 0x203a;
+// how many word starts the first query character of a scattered match is tried from
+const MAX_STARTS: usize = 8;
+// the bands (BAND in fuzzy.ts)
+const EXACT: f64 = 7000.0;
+const LAST_PART: f64 = 6000.0;
+const WORD_RUN: f64 = 5000.0;
+const WORDS: f64 = 4000.0;
+const INITIALS: f64 = 3500.0;
+const INSIDE: f64 = 3000.0;
+const SCATTERED: f64 = 2000.0;
+
+/// A match: its score and its [start, end) ranges of the text, in UTF-16 units.
+#[derive(Clone, Debug)]
+pub struct Match {
+    pub score: f64,
+    pub ranges: Vec<(usize, usize)>,
+}
+
+type Res<T> = Result<T, String>;
+
+fn hand(why: &str) -> String {
+    to_typescript(why)
+}
+
+fn units(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
+}
+
+fn is_sep(u: u16) -> bool {
+    SEPARATORS.encode_utf16().any(|c| c == u)
+}
+
+fn char_of(u: u16) -> Option<char> {
+    char::from_u32(u as u32)
+}
+
+// u === u.toLowerCase(); a lone surrogate is its own lower case
+fn is_lower(u: u16) -> bool {
+    match char_of(u) {
+        None => true,
+        Some(c) => {
+            let mut it = c.to_lowercase();
+            it.next() == Some(c) && it.next().is_none()
+        }
+    }
+}
+
+// u !== u.toUpperCase(); a lone surrogate is its own upper case
+fn is_upper_differs(u: u16) -> bool {
+    match char_of(u) {
+        None => false,
+        Some(c) => {
+            let mut it = c.to_uppercase();
+            !(it.next() == Some(c) && it.next().is_none())
+        }
+    }
+}
+
+// isWordStart(text, i): Err where the TypeScript would read an undefined character and throw
+fn is_word_start(text: &[u16], i: usize) -> Res<bool> {
+    if i == 0 {
+        return Ok(true);
+    }
+    let prev = match text.get(i - 1) {
+        Some(&p) => p,
+        None => return Err(hand("a word start past the end of the text")),
+    };
+    if is_sep(prev) {
+        return Ok(true);
+    }
+    if !(is_lower(prev) && is_upper_differs(prev)) {
+        return Ok(false);
+    }
+    match text.get(i) {
+        Some(&cur) => Ok(!is_lower(cur)),
+        None => Err(hand("a word start past the end of the text")),
+    }
+}
+
+// lastPartStart(text): where the last part of a "Menu › Item" label starts (0 with no separator)
+fn last_part_start(text: &[u16]) -> usize {
+    let at = match text.iter().rposition(|&u| u == PART_SEPARATOR) {
+        None => return 0,
+        Some(a) => a,
+    };
+    let mut i = at + 1;
+    while i < text.len() && text[i] == 0x20 {
+        i += 1;
+    }
+    i
+}
+
+// fold(s): case, spacing and a trailing ellipsis folded away, for the equality tiers
+fn fold(s: &str) -> String {
+    let lower = s.to_lowercase();
+    let mut collapsed = String::with_capacity(lower.len());
+    let mut in_space = false;
+    for c in lower.chars() {
+        if js::is_space(c) {
+            if !in_space {
+                collapsed.push(' ');
+            }
+            in_space = true;
+        } else {
+            collapsed.push(c);
+            in_space = false;
+        }
+    }
+    let t = js::trim(&collapsed);
+    let t = t.strip_suffix('\u{2026}').or_else(|| t.strip_suffix("...")).unwrap_or(t);
+    js::trim(t).to_string()
+}
+
+// indexOf(needle, from) over UTF-16 units
+fn index_of_from(hay: &[u16], needle: &[u16], from: usize) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(from.min(hay.len()));
+    }
+    if needle.len() > hay.len() {
+        return None;
+    }
+    (from..=hay.len() - needle.len()).find(|&i| hay[i..i + needle.len()] == *needle)
+}
+
+// consecutive indexes merged into [start, end) ranges (rangesOf)
+fn ranges_of(at: &[usize]) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for &i in at {
+        match out.last_mut() {
+            Some(last) if last.1 == i => last.1 = i + 1,
+            _ => out.push((i, i + 1)),
+        }
+    }
+    out
+}
+
+fn keep_best(best: &mut Option<Match>, score: f64, ranges: Vec<(usize, usize)>) {
+    if best.as_ref().map_or(true, |b| score > b.score) {
+        *best = Some(Match { score, ranges });
+    }
+}
+
+// tier 7: the whole text is the query
+fn exact_tier(lower_query: &str, text: &str, tl: usize) -> Option<Match> {
+    if fold(text) != fold(lower_query) {
+        return None;
+    }
+    Some(Match { score: EXACT, ranges: vec![(0, tl)] })
+}
+
+// tier 6: the last part of a menu label is the query
+fn last_part_tier(lower_query: &str, text16: &[u16]) -> Option<Match> {
+    let start = last_part_start(text16);
+    let tail = String::from_utf16_lossy(&text16[start..]);
+    if fold(&tail) != fold(lower_query) {
+        return None;
+    }
+    let tl = text16.len();
+    Some(Match { score: LAST_PART + (200.0 - tl as f64).max(0.0), ranges: vec![(start, tl)] })
+}
+
+// tier 5: the query, unbroken, starts a word
+fn word_run_tier(q: &[u16], lower: &[u16], text: &[u16]) -> Res<Option<Match>> {
+    let mut best: Option<Match> = None;
+    let tl = text.len();
+    let last_start = last_part_start(text);
+    let mut at = index_of_from(lower, q, 0);
+    while let Some(i) = at {
+        if is_word_start(text, i)? {
+            let end = i + q.len();
+            let mut score = WORD_RUN + (200.0 - tl as f64).max(0.0);
+            if i == 0 {
+                score += 300.0;
+            } else if i == last_start {
+                score += 200.0;
+            }
+            if end == tl || (end < tl && is_sep(text[end])) {
+                score += 100.0;
+            }
+            keep_best(&mut best, score, vec![(i, end)]);
+        }
+        at = index_of_from(lower, q, i + 1);
+    }
+    Ok(best)
+}
+
+// tier 4: each word of the query starts a word of the text, in order (two or more words)
+fn words_tier(words: &[Vec<u16>], lower: &[u16], text: &[u16]) -> Res<Option<Match>> {
+    if words.len() < 2 {
+        return Ok(None);
+    }
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    let mut pos = 0;
+    for w in words {
+        let mut found: Option<usize> = None;
+        let mut at = index_of_from(lower, w, pos);
+        while let Some(i) = at {
+            if is_word_start(text, i)? {
+                found = Some(i);
+                break;
+            }
+            at = index_of_from(lower, w, i + 1);
+        }
+        let a = match found {
+            None => return Ok(None),
+            Some(a) => a,
+        };
+        ranges.push((a, a + w.len()));
+        pos = a + w.len();
+    }
+    let tl = text.len();
+    let first = ranges[0].0;
+    let mut score = WORDS + (200.0 - tl as f64).max(0.0);
+    if first == 0 {
+        score += 300.0;
+    } else if first == last_part_start(text) {
+        score += 200.0;
+    }
+    Ok(Some(Match { score, ranges }))
+}
+
+// tier 3.5: the query as initials, each character at a word start, in order (words between may be passed over)
+fn initials_tier(q: &[u16], lower: &[u16], text: &[u16]) -> Res<Option<Match>> {
+    if q.len() < 2 {
+        return Ok(None);
+    }
+    let mut starts: Vec<usize> = Vec::new();
+    for i in 0..text.len() {
+        if !is_sep(text[i]) && is_word_start(text, i)? {
+            starts.push(i);
+        }
+    }
+    let tl = text.len() as f64;
+    let mut best: Option<Match> = None;
+    for w in 0..starts.len() {
+        if lower.get(starts[w]) != Some(&q[0]) {
+            continue;
+        }
+        let mut at = vec![starts[w]];
+        let mut next = w + 1;
+        for &qk in &q[1..] {
+            while next < starts.len() && lower.get(starts[next]) != Some(&qk) {
+                next += 1;
+            }
+            if next == starts.len() {
+                break;
+            }
+            at.push(starts[next]);
+            next += 1;
+        }
+        if at.len() < q.len() {
+            continue;
+        }
+        let skipped = (next - w - q.len()) as f64;
+        let score = INITIALS + (200.0 - tl).max(0.0) - 40.0 * skipped + if w == 0 { 100.0 } else { 0.0 };
+        keep_best(&mut best, score, ranges_of(&at));
+    }
+    Ok(best)
+}
+
+// tier 3: the query, unbroken, occurs inside a word (three characters or more)
+fn inside_tier(q: &[u16], lower: &[u16], text: &[u16]) -> Option<Match> {
+    if q.len() < 3 {
+        return None;
+    }
+    let tl = text.len();
+    let mut best: Option<Match> = None;
+    let mut at = index_of_from(lower, q, 0);
+    while let Some(i) = at {
+        let end = i + q.len();
+        let mut score = INSIDE + (200.0 - tl as f64).max(0.0);
+        if end == tl || (end < tl && is_sep(text[end])) {
+            score += 100.0;
+        }
+        keep_best(&mut best, score, vec![(i, end)]);
+        at = index_of_from(lower, q, i + 1);
+    }
+    best
+}
+
+// alignScattered(q, lower, text, start): each character takes the next occurrence
+fn align_scattered(q: &[u16], lower: &[u16], text: &[u16], start: usize) -> Res<Option<Match>> {
+    let mut at = vec![start];
+    let mut from = start + 1;
+    for &qk in &q[1..] {
+        match index_of_from(lower, &[qk], from) {
+            None => return Ok(None),
+            Some(i) => {
+                at.push(i);
+                from = i + 1;
+            }
+        }
+    }
+    let span = at[at.len() - 1] - at[0] + 1;
+    if span > 4 * q.len() {
+        return Ok(None);
+    }
+    let mut hits = 0usize;
+    for k in 0..at.len() {
+        if is_word_start(text, at[k])? || (k > 0 && at[k] == at[k - 1] + 1) {
+            hits += 1;
+        }
+    }
+    if q.len() >= 3 && hits * 2 < q.len() {
+        return Ok(None);
+    }
+    let score = SCATTERED
+        + 400.0 * (hits as f64 / q.len() as f64)
+        + 200.0 * (q.len() as f64 / span as f64)
+        + if at[0] == 0 { 100.0 } else { 0.0 }
+        + (100.0 - text.len() as f64).max(0.0);
+    Ok(Some(Match { score, ranges: ranges_of(&at) }))
+}
+
+// tier 2: the query's characters in order, scattered
+fn scattered_tier(q: &[u16], lower: &[u16], text: &[u16]) -> Res<Option<Match>> {
+    let mut best: Option<Match> = None;
+    let mut tried = 0usize;
+    let mut start = 0usize;
+    while start < lower.len() && tried < MAX_STARTS {
+        if lower[start] == q[0] && is_word_start(text, start)? {
+            tried += 1;
+            if let Some(m) = align_scattered(q, lower, text, start)? {
+                if best.as_ref().map_or(true, |b| m.score > b.score) {
+                    best = Some(m);
+                }
+            }
+        }
+        start += 1;
+    }
+    Ok(best)
+}
+
+/// fuzzyMatch(query, text): the best tier's match, or None.
+pub fn fuzzy_match(query: &str, text: &str) -> Res<Option<Match>> {
+    let lower_query = query.to_lowercase();
+    let q_string: String = lower_query.chars().filter(|&c| !js::is_space(c)).collect();
+    let q = units(&q_string);
+    if q.is_empty() {
+        return Ok(Some(Match { score: 0.0, ranges: Vec::new() }));
+    }
+    let words: Vec<Vec<u16>> = lower_query
+        .split(js::is_space)
+        .filter(|w| !w.is_empty())
+        .map(units)
+        .collect();
+    let text16 = units(text);
+    let lower = units(&text.to_lowercase());
+    let tiers: [Option<Match>; 7] = [
+        exact_tier(&lower_query, text, text16.len()),
+        last_part_tier(&lower_query, &text16),
+        word_run_tier(&q, &lower, &text16)?,
+        words_tier(&words, &lower, &text16)?,
+        initials_tier(&q, &lower, &text16)?,
+        inside_tier(&q, &lower, &text16),
+        scattered_tier(&q, &lower, &text16)?,
+    ];
+    let mut best: Option<Match> = None;
+    for m in tiers.into_iter().flatten() {
+        if best.as_ref().map_or(true, |b| m.score > b.score) {
+            best = Some(m);
+        }
+    }
+    Ok(best)
+}
+
+/// Operation 1, fuzzyMatchEach(query, texts): one number run for the whole list, in order. Each text gives -1 for no
+/// match, or its range count n, its score, then n pairs of start and end.
+pub fn call(own: u32, input: &Value) -> Result<Value, String> {
+    match own {
+        1 => {
+            let query = match input.at(0).as_str() {
+                Some(s) => s,
+                None => return Err(hand("the query is a string")),
+            };
+            let texts = match input.at(1).as_arr() {
+                Some(a) => a,
+                None => return Err(hand("the texts are a list")),
+            };
+            let mut out: Vec<f64> = Vec::with_capacity(texts.len() * 4);
+            for v in texts {
+                let text = match v.as_str() {
+                    Some(s) => s,
+                    None => return Err(hand("a text is a string")),
+                };
+                match fuzzy_match(query, text)? {
+                    None => out.push(-1.0),
+                    Some(m) => {
+                        out.push(m.ranges.len() as f64);
+                        out.push(m.score);
+                        for (s, e) in m.ranges {
+                            out.push(s as f64);
+                            out.push(e as f64);
+                        }
+                    }
+                }
+            }
+            Ok(Value::F64s(out))
+        }
+        _ => Err(format!("no fuzzy operation {own}")),
+    }
+}

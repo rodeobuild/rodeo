@@ -12,6 +12,9 @@
 // Spaces in the query are ignored for tiers 2, 3 and 5, so "edit copy" still finds "Edit › Copy"
 // by its words. Pure: no DOM, so the check script runs it in node.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 export interface FuzzyMatch {
   /** higher is a better match */
   readonly score: number;
@@ -237,4 +240,39 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
 /** The score of the best match, or null: a shorthand for fuzzyMatch when only ranking matters. */
 export function fuzzyScore(query: string, text: string): number | null {
   return fuzzyMatch(query, text)?.score ?? null;
+}
+
+/**
+ * fuzzyMatch over a whole list at once: the best match of `query` in each text, in the texts' order (null where none).
+ * Routed to search.wasm (op 1, one call for the list); fuzzyMatchEachTs is the TypeScript it falls back on.
+ */
+export function fuzzyMatchEach(query: string, texts: readonly string[]): (FuzzyMatch | null)[] {
+  const out = wasm.call(1, [query, texts]);
+  if (out === NO_WASM) return fuzzyMatchEachTs(query, texts);
+  return decodeEach(out as ArrayLike<number>, texts.length);
+}
+
+/** fuzzyMatchEach's TypeScript body (the one that runs without search.wasm). */
+export function fuzzyMatchEachTs(query: string, texts: readonly string[]): (FuzzyMatch | null)[] {
+  return texts.map((text) => fuzzyMatch(query, text));
+}
+
+// the module's answer: per text, -1 for no match, else its range count, its score, then each range's start and end
+function decodeEach(nums: ArrayLike<number>, n: number): (FuzzyMatch | null)[] {
+  const out: (FuzzyMatch | null)[] = [];
+  let at = 0;
+  for (let k = 0; k < n; k++) {
+    const count = nums[at++]!;
+    if (count < 0) {
+      out.push(null);
+      continue;
+    }
+    const score = nums[at++]!;
+    const ranges: [number, number][] = [];
+    for (let r = 0; r < count; r++) {
+      ranges.push([nums[at++]!, nums[at++]!]);
+    }
+    out.push({ score, ranges });
+  }
+  return out;
 }
