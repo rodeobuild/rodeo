@@ -560,6 +560,10 @@ function can be wasted by how the next one uses it. A port is not reverted or ga
 TypeScript against the module (Node warm unless said), and the likely cost. Add to it as ports land; take a line out
 when its fix lands.
 
+- geom hatchLines (modules 80 and 81, 2026-12-19): the redraw's hatch and tile cells run in the module, but each
+  tile's motif stroke is still TypeScript, built per motif, per object, per redraw (buildGeom(m).stroke in drawTile),
+  with no cache. A redraw with tiles pays that build for every tile on screen. The fix is a cache keyed by the motif
+  shape (the optimisation pass, not this port); the TypeScript keeps no such cache either, so none is lost.
 - vwx units.ts (ops 1200 to 1206): formatLength in feet 0.13 against 0.80 µs, in mm 0.07 against 0.60, formatArea 0.11
   against 0.66, parseLength 0.32 against 0.81. A call this small is all crossing (encode, call, decode); it runs for
   every label and dimension drawn, so it is a first target: batch the labels of a redraw into one call, or keep the
