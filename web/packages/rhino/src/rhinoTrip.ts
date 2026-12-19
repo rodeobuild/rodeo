@@ -62,13 +62,15 @@ export interface RhinoPrints {
  */
 export function rhinoPrints(file: MeshFile, options: { shapesStay?: boolean } = {}): RhinoPrints {
   const mm = file.frame?.mm ?? 1;
-  const objects: RhinoPrint[] = [];
+  // every group of faces (a part's, a symbol's) is cut into its pieces here, then printed in one call (printGroups)
+  const list: PieceGroups = { flat: [], lens: [], groups: [] };
+  // an object's faces wait for their group's print, and keep their place among the rest
+  const objects: (RhinoPrint | FacesWait)[] = [];
   const walk = (n: MeshTreeNode): void => {
     for (const p of n.parts) {
       if (!p.source || !faceCount(p)) continue;
-      const { box, area } = facesPrint(facesOf(p), mm);
-      if (!Number.isFinite(box[0])) continue;
-      objects.push({ id: p.source, kind: "faces", box, size: area, ...(p.color ? { color: hexOf(p.color) } : {}), ...(p.tag ? { tag: p.tag } : {}) });
+      const group = addGroup(list, facesOf(p), mm);
+      objects.push({ group, id: p.source, color: p.color ? hexOf(p.color) : undefined, tag: p.tag });
     }
     // 2D shapes are in millimetres already
     for (const s of n.shapes ?? []) {
@@ -85,12 +87,89 @@ export function rhinoPrints(file: MeshFile, options: { shapesStay?: boolean } = 
     n.groups.forEach(walk);
   };
   if (file.tree) walk(file.tree.top);
-  const symbols = (file.tree?.symbols ?? []).map((s): RhinoSymbolPrint => {
+  const blocks = (file.tree?.symbols ?? []).map((s) => {
     const parts = s.content.parts.filter((p) => faceCount(p));
-    const own = parts.length ? facesPrint(parts.flatMap((p) => facesOf(p)), mm) : null;
-    return { id: s.source ?? "", name: s.name, box: own?.box ?? null, area: own?.area ?? 0, parts: parts.length };
+    return { s, parts: parts.length, group: parts.length ? addGroup(list, parts.flatMap((p) => facesOf(p)), mm) : -1 };
   });
-  return { objects, symbols };
+  const reach = printGroups(list);
+  const out: RhinoPrint[] = [];
+  for (const o of objects) {
+    if (!("group" in o)) {
+      out.push(o);
+      continue;
+    }
+    const { box, area } = reach[o.group]!;
+    if (!Number.isFinite(box[0])) continue;
+    out.push({ id: o.id, kind: "faces", box, size: area, ...(o.color ? { color: o.color } : {}), ...(o.tag ? { tag: o.tag } : {}) });
+  }
+  const symbols = blocks.map(({ s, parts, group }): RhinoSymbolPrint => {
+    const own = group >= 0 ? reach[group]! : null;
+    return { id: s.source ?? "", name: s.name, box: own ? own.box : null, area: own ? own.area : 0, parts };
+  });
+  return { objects: out, symbols };
+}
+
+/** A face object waiting for its group's print: its group (an index into PieceGroups.groups) and what it is by. */
+interface FacesWait {
+  readonly group: number;
+  readonly id: string;
+  readonly color: string | undefined;
+  readonly tag: string | undefined;
+}
+
+/**
+ * The pieces of every group of faces a Rhino file makes, laid end to end for printGroups: each piece's coordinates
+ * (mm, as meshPieces leaves them), its float count, and each group's piece count.
+ */
+export interface PieceGroups {
+  readonly flat: number[];
+  readonly lens: number[];
+  readonly groups: number[];
+}
+
+/** Adds a group of faces (each cut into the pieces a mesh object keeps, as the import does) to `list`; its index. */
+function addGroup(list: PieceGroups, faces: readonly (readonly number[])[], mm: number): number {
+  let count = 0;
+  for (const f of faces) {
+    for (const piece of meshPieces(f.map((v) => v * mm))) {
+      for (const v of piece) list.flat.push(v);
+      list.lens.push(piece.length);
+      count++;
+    }
+  }
+  list.groups.push(count);
+  return list.groups.length - 1;
+}
+
+/**
+ * Each group's reach and area, in one call (operation 73, rust/src/trip.rs's print_groups_value); printGroupsTs is the
+ * TypeScript it is checked against, and the fallback when no module is in use.
+ */
+function printGroups(list: PieceGroups): { box: number[]; area: number }[] {
+  const out = wasm.call(73, [list.flat, list.lens, list.groups]);
+  const rows = out === NO_WASM ? printGroupsTs(list) : (out as number[][]);
+  return rows.map((r) => ({ box: r.slice(0, 6), area: r[6]! }));
+}
+
+/**
+ * printGroups in TypeScript: each group's pieces, each rounded to single precision (Math.fround), their reach and the
+ * area of their fans, as seven numbers (the reach's six, then the area). Pieces are taken in order, group by group.
+ */
+export function printGroupsTs(list: PieceGroups): number[][] {
+  let at = 0;
+  let piece = 0;
+  return list.groups.map((count) => {
+    const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    let area = 0;
+    for (let k = 0; k < count; k++) {
+      const n = list.lens[piece++]!;
+      const c = list.flat.slice(at, at + n).map(Math.fround);
+      at += n;
+      for (let i = 0; i + 2 < c.length; i += 3) widen(box, c[i]!, c[i + 1]!, c[i + 2]!);
+      for (let i = 3; i + 5 < c.length; i += 3) area += triangleArea(c, 0, i, i + 3);
+    }
+    return [...box, area];
+  });
 }
 
 /** Which of a drawing's objects are still the Rhino file's, and what of the file is gone. */
@@ -431,24 +510,6 @@ function closeArea(a: number, b: number): boolean {
 function slack(v: number): number {
   const x = Math.abs(v);
   return x > 0 ? 4 * 2 ** (Math.floor(Math.log2(x)) - 23) + 1e-6 : 1e-6;
-}
-
-/**
- * Faces' reach and area as the drawing holds them: each face cut into the pieces a mesh object keeps (meshPieces,
- * as the import does, so a quad out of its plane splits as it does there), each piece a fan from its first corner,
- * in millimetres (`mm` to a file unit) at single precision, as the 3D view has them.
- */
-function facesPrint(faces: readonly (readonly number[])[], mm: number): { box: number[]; area: number } {
-  const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-  let area = 0;
-  for (const f of faces) {
-    for (const piece of meshPieces(f.map((v) => v * mm))) {
-      const c = piece.map(Math.fround);
-      for (let i = 0; i + 2 < c.length; i += 3) widen(box, c[i], c[i + 1], c[i + 2]);
-      for (let i = 3; i + 5 < c.length; i += 3) area += triangleArea(c, 0, i, i + 3);
-    }
-  }
-  return { box, area };
 }
 
 /** An object's pieces' reach and area. */

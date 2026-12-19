@@ -5,6 +5,7 @@
 // (a print on the class's layer wins), the blocks of the model's symbols, and the gone list. Every product and sum is
 // taken in the TypeScript's order; Math.min, Math.max, Math.log2, Math.pow and Math.hypot are JavaScript's own.
 
+use crate::walk::nums;
 use rodeo_format::{js, Obj, Value};
 
 const INF: f64 = f64::INFINITY;
@@ -132,6 +133,48 @@ fn tri_area(v: &[f64], a: usize, b: usize, c: usize) -> f64 {
     let wy = gf(v, c + 1) - gf(v, a + 1);
     let wz = gf(v, c + 2) - gf(v, a + 2);
     js::hypot3(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 2.0
+}
+
+/// rhinoTrip.ts's facesPrint over each group, operation 73: `flat` holds the groups' pieces one after another (each
+/// piece a fan of points, x y z, as meshPieces makes it, before single precision), `lens` each piece's float count and
+/// `groups` each group's piece count. Each piece is rounded to single precision (Math.fround); the answer per group is
+/// its reach (x0, y0, z0, x1, y1, z1) and its area, as seven numbers.
+pub fn print_groups_value(flat: &Value, lens: &Value, groups: &Value) -> Value {
+    let all: Vec<f64> = nums(flat).iter().map(|&v| (v as f32) as f64).collect();
+    let lens = nums(lens);
+    let groups = nums(groups);
+    let mut out = Vec::with_capacity(groups.len());
+    let (mut at, mut piece) = (0usize, 0usize);
+    for g in groups {
+        let mut b = [INF, INF, INF, -INF, -INF, -INF];
+        let mut area = 0.0;
+        for _ in 0..(g.max(0.0) as usize) {
+            let n = lens.get(piece).map_or(0, |&n| n.max(0.0) as usize);
+            piece += 1;
+            let start = at.min(all.len());
+            let end = at.saturating_add(n).min(all.len());
+            at = at.saturating_add(n);
+            let c = &all[start..end];
+            // JavaScript's loops: each corner of the fan's points (i + 2 < length), then each fan triangle after the first
+            let mut i = 0;
+            while i + 2 < c.len() {
+                b[0] = js::min(b[0], c[i]);
+                b[1] = js::min(b[1], c[i + 1]);
+                b[2] = js::min(b[2], c[i + 2]);
+                b[3] = js::max(b[3], c[i]);
+                b[4] = js::max(b[4], c[i + 1]);
+                b[5] = js::max(b[5], c[i + 2]);
+                i += 3;
+            }
+            let mut i = 3;
+            while i + 5 < c.len() {
+                area += tri_area(c, 0, i, i + 3);
+                i += 3;
+            }
+        }
+        out.push(Value::Nums(vec![b[0], b[1], b[2], b[3], b[4], b[5], area]));
+    }
+    Value::Arr(out)
 }
 
 /// block_of: the drawing symbol's block code (the id of the file's block it is, null for none, undefined past the

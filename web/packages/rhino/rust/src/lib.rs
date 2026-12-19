@@ -186,6 +186,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         70 => Ok(mapping::mapped_uvs_value(input.at(0))),
         71 => Ok(mapping::projected_uvs_value(input.at(0))),
         72 => Ok(prism::prisms_value(input.at(0), input.at(1))),
+        73 => Ok(trip::print_groups_value(input.at(0), input.at(1), input.at(2))),
         // rhinoTrip.ts's matchRhino (the round trip's match of a drawing to a file's prints): one call per export
         66 => Ok(trip::match_rhino(&input)),
         62..=65 => small::call(op, &input),
