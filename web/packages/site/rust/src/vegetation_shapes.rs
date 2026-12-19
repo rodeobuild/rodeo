@@ -7,7 +7,7 @@
 //! list of x, y pairs. The seeded sequence (the same arcs for the same outline) is the TypeScript's sequence() in u32 bits:
 //! Math.imul is wrapping multiplication and `>>>` the unsigned shift.
 
-use crate::polyline::P;
+use crate::polyline::{signed_area, P};
 use rodeo_format::{js, Value};
 
 /// vegetationShapes.ts's ARC_STEPS: points of an arc
@@ -26,18 +26,6 @@ impl Sequence {
         t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
         (t ^ (t >> 14)) as f64 / 4294967296.0
     }
-}
-
-/// geom's signedArea (the shoelace sum, half, the same order of terms)
-fn signed_area(pts: &[P]) -> f64 {
-    let mut sum = 0.0;
-    let n = pts.len();
-    let mut j = n.wrapping_sub(1);
-    for i in 0..n {
-        sum += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
-        j = i;
-    }
-    sum / 2.0
 }
 
 /// vegetationShapes.ts's chordOf: a radius' arc's chord, for its billow
