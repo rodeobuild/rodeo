@@ -4,9 +4,9 @@
 // checked to move the clock an hour between its two change days, the arctic days that stay up or down
 // are found, the bands are checked to stay inside the chart and the ring, and every setting is drawn.
 
-import { bounds, sound, type Item } from "../draw.ts";
+import { bounds, sound, type Item } from "@rodeo.build/site/draw";
 import { renderStudy } from "../engine.ts";
-import { LOOKS, PALETTES } from "../style.ts";
+import { LOOKS, PALETTES } from "@rodeo.build/site/style";
 import { dayLight, daylight, sampledDays, summerTimeChanges, yearDays } from "./daylight.ts";
 
 let failures = 0;

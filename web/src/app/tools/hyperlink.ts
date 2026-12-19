@@ -20,13 +20,14 @@ import {
   type HyperlinkFunction,
   type HyperlinkParams,
 } from "../hyperlink.ts";
-import { hyperlinkLabel, hyperlinkQr } from "../hyperlinkShapes.ts";
+import { hyperlinkLabel, hyperlinkQr } from "@rodeo.build/qr/hyperlinkShapes";
 import { savedViews } from "../panels/views.ts";
 import { colorMatcher } from "../pdfImport.ts";
 import { store } from "../state.ts";
 import { errorMessage, toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, type PointerInfo } from "../tools.ts";
+import { startQrWasm } from "../qrWasm.ts";
 import { layerScale } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 
@@ -79,6 +80,7 @@ const fields = (): PluginFieldSpec[] => [
 function drawing(p: HyperlinkParams, scale: number): { shape: NewShape; attrs: Record<string, number> }[] | string {
   const match = colorMatcher();
   if (p.fn === "QR Code") {
+    startQrWasm();
     const d = hyperlinkQr(p.target.trim(), p.qrWidth * scale);
     if (typeof d === "string") return d;
     const solid = (c: number) => ({ fillPattern: 1, fillFore: c, fillBack: c, fillOpacity: 100, lineStyle: 0 });
@@ -260,6 +262,7 @@ export class HyperlinkTool extends BaseTool {
       toast("Make a layer active to insert a hyperlink.", "info");
       return;
     }
+    if (settings.fn === "QR Code") startQrWasm();
     const qr = settings.fn === "QR Code" ? hyperlinkQr(targetOf().trim(), settings.qrWidth * scale) : null;
     if (typeof qr === "string") {
       toast(qr, "info");

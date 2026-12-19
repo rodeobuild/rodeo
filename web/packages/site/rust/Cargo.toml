@@ -19,3 +19,4 @@ module = []
 [dependencies]
 rodeo-format = { path = "../../format/rust" }
 rodeo-geom = { path = "../../geom/rust", default-features = false }
+rodeo-astro = { path = "../../astro/rust", default-features = false }

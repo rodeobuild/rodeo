@@ -6,9 +6,13 @@
 //! (the grading of pads and slopes; ops 101 to 199), module 2 terrain (the terrarium tiles and their grids and
 //! contours; ops 201 to 299), module 3 clip (the clipping of site features; ops 301 to 399), module 4 the rest
 //! (sitePathShapes ops 401 to 449, gradeShapes ops 451 to 499), module 5 ground3d's earcut, treeSpots and treeParts
-//! and shapes' offsetLine (ops 501 to 599), module 6 landmarkShapes' faces and areas (ops 601 to 699).
+//! and shapes' offsetLine (ops 501 to 599), module 6 landmarkShapes' faces and areas (ops 601 to 699), module 24 the
+//! studies' sun curves (sunCurves, op 2401) and the Sun Chart's sky sweep (sunSweep, op 2402), module 25 the Soil
+//! Profile's boundaries (soilBoundaries' boundaries, op 2501), module 26 the Moon Path's nights, the sun's track and the
+//! moon's sky at instants (moonTrack.ts, ops 2601 to 2603).
 
 pub mod clip;
+pub mod daylight;
 pub mod curb_shapes;
 pub mod earcut;
 pub mod fence_shapes;
@@ -19,6 +23,7 @@ pub mod ground_shapes;
 pub mod hedgerow_shapes;
 pub mod irrigation_shapes;
 pub mod landmark;
+pub mod moon_path;
 pub mod parking_shapes;
 pub mod note_layout;
 pub mod station_shapes;
@@ -31,7 +36,11 @@ pub mod path_shapes;
 pub mod polyline;
 pub mod retaining_shapes;
 pub mod road_shapes;
+pub mod shadow_grid;
+pub mod ground_study;
 pub mod site_model;
+pub mod soil_profile;
+pub mod sun_curves;
 pub mod stake_shapes;
 pub mod terrain;
 pub mod tree_shapes;
@@ -69,6 +78,12 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         21 => stake_shapes::call(own, &input),
         22 => note_layout::call(own, &input),
         23 => station_shapes::call(own, &input),
+        24 => sun_curves::call(own, &input),
+        25 => soil_profile::call(own, &input),
+        26 => moon_path::call(own, &input),
+        27 if own == 3 => shadow_grid::call(&input),
+        27 if own == 4 || own == 5 => ground_study::call(own, &input),
+        27 => daylight::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

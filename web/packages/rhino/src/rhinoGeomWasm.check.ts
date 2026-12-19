@@ -16,8 +16,8 @@ import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import { subdLevels, subdivide, subdivideOnce, subdivideTs, type SubDNet } from "./subd.ts";
 import { prismFromNums, prismOfTs, ringArea, straightened } from "./prism.ts";
 import { flatFromNums, flatOfTs, type Flat } from "./flat.ts";
-import { hatchRings } from "./rhinoHatchFill.ts";
-import { hatchStrokesTs, readHatchPatternsTs, readHatchRecordsTs, readHatchRecords, type HatchPatternLine } from "./rhinoHatch.ts";
+import { hatchRings, hatchRingsTs } from "./rhinoHatchFill.ts";
+import { hatchStrokes, hatchStrokesTs, readHatchPatternsTs, readHatchRecordsTs, readHatchRecords, type HatchPatternLine, type HatchRecord } from "./rhinoHatch.ts";
 type HatchLoop = Parameters<typeof hatchRings>[0][number];
 import { displayMmOf, linearShapes, radialShapes, angularShapes, ordinateShapes, leaderShapes, type AnnotationPoints, type AnnotationStyle } from "./rhinoAnnotation.ts";
 import { fillFields, formatDate, type FieldContext } from "./rhinoFields.ts";
@@ -75,6 +75,24 @@ function compare(label: string, op: number, input: unknown[], ts: () => unknown,
   tally.n++;
   if ("value" in expect && expect.value !== null && expect.value !== undefined) tally.some++;
   answers.set(op, tally);
+  if (d) {
+    mismatches++;
+    if (!firstMismatch) firstMismatch = `${label}: ${d}`;
+  }
+}
+
+/** A routed wrapper (wasm.call, so a fall back to TypeScript is allowed) against its TypeScript body, to the bit. */
+function compareRouted(label: string, ts: () => unknown, routed: () => unknown): void {
+  const expect = run(ts);
+  const got = run(routed);
+  compared++;
+  let d = "";
+  if ("handed" in got) handed++;
+  else if ("trap" in got) d = `routed trapped: ${got.trap}`;
+  else if ("error" in got) d = `routed throws ${got.error}`;
+  else if ("error" in expect) d = `TypeScript throws ${expect.error}, routed gives a value`;
+  else if (!("value" in expect)) d = "TypeScript handed its input over";
+  else d = differ(got.value, expect.value);
   if (d) {
     mismatches++;
     if (!firstMismatch) firstMismatch = `${label}: ${d}`;
@@ -481,7 +499,27 @@ for (let i = 0; i < COUNT; i++) {
 
   // hatch rings
   const loops = genLoops(r);
-  compare(`hatchRings ${i}`, 47, [loops], () => hatchRings(loops));
+  compare(`hatchRings ${i}`, 47, [loops], () => hatchRingsTs(loops));
+  compareRouted(`hatchRings routed ${i}`, () => hatchRingsTs(loops), () => hatchRings(loops));
+
+  // hatch strokes: a made-up hatch (its loops, scale, turn and base point) and a few pattern families
+  const sRec = {
+    origin: [num(r, 100), num(r, 100), 0] as const,
+    pattern: 0,
+    scale: pick(r, [1, 0.5, 2, 3.7, -1, 0.25]),
+    rotation: pick(r, [0, 0.3, 1.2, Math.PI / 2, -2]),
+    basePoint: [num(r, 50), num(r, 50)] as const,
+    skippedLoops: 0,
+    loops,
+  };
+  const sLines = Array.from({ length: Math.floor(r() * 4) }, () => ({
+    angle: num(r, 3),
+    base: [num(r, 20), num(r, 20)] as const,
+    offset: [pick(r, [0, 1, 2.5, 0.1]), pick(r, [1, 2, 0.5, 3, 0.25])] as const,
+    dashes: Array.from({ length: Math.floor(r() * 3) }, () => num(r, 4)),
+  }));
+  compare(`hatchStrokes made-up ${i}`, 50, [sRec, sLines], () => hatchStrokesTs(sRec as HatchRecord, sLines));
+  compareRouted(`hatchStrokes made-up routed ${i}`, () => hatchStrokesTs(sRec as HatchRecord, sLines), () => hatchStrokes(sRec as HatchRecord, sLines));
 
   // annotations: a dimension of each kind, its display unit, a leader
   const style = genStyle(r);
@@ -526,6 +564,7 @@ for (let i = 0; i < HATCH_FILES; i++) {
       for (const rec of recs) {
         const lines = genLines(r);
         compare(`hatchStrokes ${i}`, 50, [rec, lines], () => hatchStrokesTs(rec, lines));
+        compareRouted(`hatchStrokes routed ${i}`, () => hatchStrokesTs(rec, lines), () => hatchStrokes(rec, lines));
       }
     }
   }
@@ -616,6 +655,24 @@ function time(label: string, f: () => unknown, runs = 3): number {
   const ms = (performance.now() - t) / runs;
   console.log(`  ${label}: ${ms.toFixed(1)} ms`);
   return ms;
+}
+{
+  // a typical hatch: an outer loop of 40 points with three holes, and 60 pattern families
+  const ring = (rad: number, cx: number): [number, number][] =>
+    Array.from({ length: 40 }, (_, j) => [cx + Math.cos((j / 40) * 2 * Math.PI) * rad, Math.sin((j / 40) * 2 * Math.PI) * rad] as [number, number]);
+  const loops: HatchLoop[] = [
+    { outer: true, points: ring(100, 0) },
+    { outer: false, points: ring(20, -40) },
+    { outer: false, points: ring(20, 40) },
+    { outer: false, points: ring(10, 0) },
+  ];
+  const rec = { origin: [0, 0, 0] as const, pattern: 0, scale: 1, rotation: 0.3, basePoint: [0, 0] as const, skippedLoops: 0, loops };
+  const lines = Array.from({ length: 60 }, (_, k) => ({ angle: k * 0.05, base: [0, 0] as const, offset: [0, 2] as const, dashes: [] as number[] }));
+  console.log("timing: one hatch of four loops (160 points) and 60 pattern families");
+  time("hatchRings TypeScript", () => hatchRingsTs(loops));
+  time("hatchRings module", () => wasm.strict(47, [loops]));
+  time("hatchStrokes TypeScript", () => hatchStrokesTs(rec as HatchRecord, lines));
+  time("hatchStrokes module", () => wasm.strict(50, [rec, lines]));
 }
 if (sample) {
   const bytes = readFileSync(sample);

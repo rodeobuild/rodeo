@@ -9,7 +9,7 @@
 // One undo step.
 
 import type { Vec3 } from "@rodeo.build/vwx";
-import { alignFrames, faceOnPlane, frameOfPoints, upOf, type Alignment, type Frame } from "../alignPlaneShapes.ts";
+import { alignFrames, faceOnPlane, frameOfPoints, upOf, type Alignment, type Frame } from "@rodeo.build/geom/alignPlaneShapes";
 import { attempt, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";

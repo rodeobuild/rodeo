@@ -3,7 +3,7 @@
 //   npx tsx src/app/machineSolids.check.ts
 
 import { circularPins, CHAINS, linearPins, offsetLinkTop } from "@rodeo.build/machine/chainShapes";
-import { bevelSolid, chainSolid, coilSolid, extensionSolid, offsetLinkSolid, shaftSolid, toothedSolid, torsionSolid, wormSolid } from "./machineSolids.ts";
+import { bevelSolid, chainSolid, coilSolid, extensionSolid, offsetLinkSolid, shaftSolid, toothedSolid, torsionSolid, wormSolid } from "@rodeo.build/machine/machineSolids";
 import { circleOutline, type Solid } from "@rodeo.build/geom/solids3d";
 
 let failures = 0;

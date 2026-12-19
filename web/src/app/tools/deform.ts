@@ -5,7 +5,7 @@
 // comes back a mesh of many small faces (deformShapes.ts has the sums).
 
 import type { Vec3 } from "@rodeo.build/vwx";
-import { anyAcross, bendMap, bendTooTight, bulgeMap, deformed, deformedAround, farHeight, mappedLines, pointsOf, sizeOfPoints, taperMap, twistFaceMap, twistMap, type Bend, type Frame, type PointMap } from "../deformShapes.ts";
+import { anyAcross, bendTooTight, deformed, deformedAround, farHeight, mappedLines, mapOf, pointsOf, sizeOfPoints, type Bend, type DeformSpec, type Frame } from "@rodeo.build/geom/deformShapes";
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
@@ -100,25 +100,25 @@ function bendOf(degrees: number): Bend | null {
 }
 
 /** Where points go for this value, with what's been chosen. */
-function mapFor(value: number): PointMap | null {
+function mapFor(value: number): DeformSpec | null {
   const frame = frameOf();
   switch (settings.mode) {
     case "twist":
-      return twistMap(frame, farHeight(allPoints(), frame), value);
+      return { kind: "twist", frame, far: farHeight(allPoints(), frame), amount: value, symmetric: false };
     case "twistface": {
       if (!face) return null;
       const { mesh } = face.face;
       let low = 0;
       for (const i of face.around) for (const v of mesh.triangles[i]) low = Math.min(low, dot(sub(mesh.points[v], center), normal));
-      return twistFaceMap(frame, low || -1, value);
+      return { kind: "twistFace", frame, far: low || -1, amount: value, symmetric: false };
     }
     case "taper":
-      return taperMap(frame, farHeight(allPoints(), frame), value, settings.symmetric);
+      return { kind: "taper", frame, far: farHeight(allPoints(), frame), amount: value, symmetric: settings.symmetric };
     case "bulge":
-      return bulgeMap(frame, farHeight(allPoints(), frame), value, settings.symmetric);
+      return { kind: "bulge", frame, far: farHeight(allPoints(), frame), amount: value, symmetric: settings.symmetric };
     case "bend": {
       const b = bendOf(value);
-      return b && bendMap(b);
+      return b ? { kind: "bend", frame, far: 0, amount: 0, symmetric: false, bend: b } : null;
     }
   }
 }
@@ -141,12 +141,12 @@ function apply(value: number): void {
     toast("That bend's too tight for this solid: its inside would pass through the bend's centre.", "info");
     return;
   }
-  const map = mapFor(value);
-  if (!map) return;
+  const spec = mapFor(value);
+  if (!spec) return;
   const longest = longestFor(value);
   const done = attempt("Deform", (s) => {
     const around = face;
-    return s.batch(() => chosen.map((c) => s.replaceSolid(c.id, settings.mode === "twistface" && around ? deformedAround(around.face, around.around, map, longest) : deformed(c.tris, map, longest))));
+    return s.batch(() => chosen.map((c) => s.replaceSolid(c.id, settings.mode === "twistface" && around ? deformedAround(around.face, around.around, spec, longest) : deformed(c.tris, spec, longest))));
   });
   if (!done) return;
   lastValue[settings.mode] = value;
@@ -356,7 +356,8 @@ function drawLines(): void {
   if (chosen.length && step > 0) lines.push(...protractor());
   if (chosen.length) {
     const value = step === 2 ? tracked : null;
-    const map = value !== null ? mapFor(value) : null;
+    const spec = value !== null ? mapFor(value) : null;
+    const map = spec ? mapOf(spec) : null;
     const size = sizeOfPoints(allPoints());
     lines.push(...mappedLines(previewFrom, map ?? ((p) => p), map ? size / 16 : Infinity));
   }

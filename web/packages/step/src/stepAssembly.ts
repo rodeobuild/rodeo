@@ -10,7 +10,7 @@
 // (millimetres). A file whose length unit is not metric (stepLayers.ts's unit rule) gives no boxes.
 
 import { boxOfPositions, boxOfShape, extremesOfShape, layersOfStep, refsOf, stringsOf, type Box, type StepLayers } from "./stepLayers.ts";
-import { bodyFaces, isTessellatedBody, placedTriangles, tessContext, type TessContext, type TessFace } from "./stepTessellated.ts";
+import { bodyFaces, isTessellatedBodyTs as isTessellatedBody, placedTriangles, tessContext, type TessContext, type TessFace } from "./stepTessellated.ts";
 
 /** A list of a map's entry, made (and kept in the map) when it has none: appended to in place, not copied for each item. */
 function listAt<K, V>(m: Map<K, V[]>, k: K): V[] {

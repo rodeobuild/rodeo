@@ -20,6 +20,7 @@
     "allowImportingTsExtensions": true,
     "paths": {
       "@rodeo.build/search/*": ["./search/src/*.ts"],
+      "@rodeo.build/qr/*": ["./qr/src/*.ts"],
       "@rodeo.build/building/*": ["./building/src/*.ts"],
       "@rodeo.build/stage/*": ["./stage/src/*.ts"],
       "@rodeo.build/machine/*": ["./machine/src/*.ts"],

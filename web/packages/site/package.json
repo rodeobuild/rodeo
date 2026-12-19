@@ -25,6 +25,7 @@
     "NOTICES.md"
   ],
   "dependencies": {
+    "@rodeo.build/astro": "0.1.0",
     "@rodeo.build/format": "0.2.1",
     "@rodeo.build/geom": "0.1.0",
     "@rodeo.build/stage": "0.1.0",

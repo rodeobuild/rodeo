@@ -731,7 +731,8 @@ function renderLayer(
     const shape = e.shape;
     const look = lookOf(e, cx, e.own ? paints : null);
     if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
-    const dash = dashPattern(e.lineStyle, cx.dashes, e.scale);
+    // per entity: the TypeScript body (dashPattern's module op 43 is kept for its check; a call crosses for ~3 µs)
+    const dash = dashPatternTs(e.lineStyle, cx.dashes, e.scale);
     const outline = shapeSvg(shape, look, dash, cx, paints);
     if (outline === null) continue;
     const frag = outline + (look.pen ? markersSvg(e.markers, shape, look.pen, e.scale) : "");

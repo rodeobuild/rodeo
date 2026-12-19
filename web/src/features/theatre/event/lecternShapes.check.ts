@@ -1,5 +1,5 @@
 // npx tsx src/features/theatre/event/lecternShapes.check.ts
-import { DESK_SLOPE, facing, highestAt, LECTERNS, lecternNamed, lecternSize, planOutlines, viewFaces } from "./lecternShapes.ts";
+import { DESK_SLOPE, facing, highestAt, LECTERNS, lecternNamed, lecternSize, planOutlines, viewFaces } from "@rodeo.build/stage/lecternShapes";
 
 let failed = 0;
 const ok = (cond: boolean, what: string): void => {

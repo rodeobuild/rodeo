@@ -5,13 +5,15 @@
 // The layers are named and measured as the soil profile names them.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { box, fill, line, polygon, pt, strokes, text, pen, type Item } from "../draw.ts";
+import { box, fill, line, polygon, pt, strokes, text, pen, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import type { BuildContext, StudyKind, Values } from "../kind.ts";
-import { bracket, finish, legend } from "../kit.ts";
-import { depths, drawLayer, layersOr, layersText, material, materialColors, PRESETS, type GroundLayer } from "../ground.ts";
-import { ground, mix, tone, type Style } from "../style.ts";
-import { labelCentres, unit } from "./soilProfile.ts";
+import type { BuildContext, StudyKind, Values } from "@rodeo.build/site/kind";
+import { bracket, finish, legend } from "@rodeo.build/site/kit";
+import { depths, drawLayer, layersOr, layersText, material, materialColors, PRESETS, type GroundLayer } from "@rodeo.build/site/ground";
+import { ground, mix, tone, type Style } from "@rodeo.build/site/style";
+import { labelCentres } from "./soilProfile.ts";
+import { grassBlades } from "@rodeo.build/site/groundBlock";
+import { startSiteWasm } from "../../../app/siteWasm.ts";
 
 /** cos 30°: the isometric's foreshortening of the two horizontal axes. */
 export const COS30 = Math.cos(Math.PI / 6);
@@ -49,16 +51,11 @@ function scaleOf(size: number, width: number, breadth: number): number {
 }
 
 /** Grass blades on the ground surface: one strokes item, their places from a seeded scatter. */
-function grass(width: number, breadth: number, at: (x: number, y: number) => Pt, s: number, st: Style): Item {
-  const n = Math.min(240, Math.max(30, Math.round(width * breadth * 10)));
-  const len = s * 0.18;
+function grass(width: number, breadth: number, s: number, st: Style): Item {
+  // the blades' bases and tips on paper, four numbers a blade (grassBlades, one call)
+  const b = grassBlades(width, breadth, s);
   const segs: (readonly [Pt, Pt])[] = [];
-  for (let i = 0; i < n; i++) {
-    const base = at(unit(i, 11) * width, unit(i, 12) * breadth);
-    const lean = (unit(i, 13) - 0.5) * len * 0.6;
-    const h = len * (0.7 + 0.6 * unit(i, 14));
-    segs.push([base, pt(base.x + lean, base.y + h)]);
-  }
+  for (let i = 0; i < b.length; i += 4) segs.push([pt(b[i], b[i + 1]), pt(b[i + 2], b[i + 3])]);
   return strokes(segs, pen(tone(st.pal, "#4f9d5d"), 0.2 * st.weight));
 }
 
@@ -91,6 +88,7 @@ function fmt(n: number): string {
 }
 
 function build(v: Values, ctx: BuildContext): Item[] {
+  startSiteWasm();
   const st = ctx.style;
   const layers = layersOr(v.str("Layers"));
   const width = v.num("Width");
@@ -130,7 +128,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
       items.push(polygon([at(0, 0, top), at(W, 0, top), at(W, B, top), at(0, B, top)], { fill: fill(lit), pen: st.thin }));
     }
   }
-  if (v.pick("Surface") === "grass") items.push(grass(W, B, (x, y) => at(x, y, 0), s, st));
+  if (v.pick("Surface") === "grass") items.push(grass(W, B, s, st));
 
   // the names to the right: one per layer, each with a leader from the block's front right edge
   if (st.labels) {

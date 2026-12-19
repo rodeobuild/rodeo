@@ -4,7 +4,7 @@
 // Existing, Proposed and Merged lists; a name per row says the same. Objects inside symbols and plug-in objects
 // aren't deleted with a class, they go to None.
 
-import { mappingPlan, mappingText, parseMapping, type MappingKind, type MappingRow } from "./classLayerMappingShapes.ts";
+import { mappingPlan, mappingText, parseMapping, type MappingKind, type MappingRow } from "@rodeo.build/vwx/classLayerMappingShapes";
 import "./classLayerMapping.css";
 import { attempt, setActiveLayer } from "./commands.ts";
 import { h } from "./dom.ts";

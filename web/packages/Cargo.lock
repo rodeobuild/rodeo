@@ -463,6 +463,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-qr"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-raster"
 version = "0.1.0"
 dependencies = [
@@ -526,6 +533,7 @@ dependencies = [
 name = "rodeo-site"
 version = "0.1.0"
 dependencies = [
+ "rodeo-astro",
  "rodeo-format",
  "rodeo-geom",
 ]

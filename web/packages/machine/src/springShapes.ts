@@ -544,7 +544,7 @@ export function springDrawingOf(v: unknown): SpringDrawing {
 }
 
 /** The arguments machine.wasm takes for coils: the wire, the coils, the along pairs flat, the flags as 0 or 1, the gap or null. */
-function coilArgs(c: Coils): unknown[] {
+export function coilArgs(c: Coils): unknown[] {
   return [
     c.wire.kind,
     c.wire.width,

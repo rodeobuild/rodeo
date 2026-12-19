@@ -13,7 +13,7 @@ import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import { placeSetWithClick, STUDY_SETS, studyWindow, updateStudies } from "./driver.ts";
 import { studiesIn, studyKinds, studyOf } from "./engine.ts";
-import { FAMILIES, type Family } from "./kind.ts";
+import { FAMILIES, type Family } from "@rodeo.build/site/kind";
 import "./kinds/index.ts";
 
 const open = (): boolean => store.session !== null;

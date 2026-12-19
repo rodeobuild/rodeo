@@ -1,0 +1,45 @@
+{
+  "name": "@rodeo.build/qr",
+  "version": "0.1.0",
+  "description": "QR codes (ISO/IEC 18004) for the editor's Hyperlink tool and focus cards: the text in byte mode at level M in the smallest version that holds it, with its modules and their merged rectangles, the same in a browser, a worker, Node, Deno or Bun.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    },
+    "./qr.wasm": "./qr.wasm"
+  },
+  "files": [
+    "dist/",
+    "qr.wasm",
+    "README.md",
+    "LICENSE",
+    "LICENSE-*",
+    "NOTICES.md"
+  ],
+  "dependencies": {
+    "@rodeo.build/format": "0.2.1",
+    "@rodeo.build/stage": "0.1.0",
+    "@rodeo.build/vwx": "0.2.1"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/qr"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "qr",
+    "qr-code",
+    "iso-18004",
+    "barcode"
+  ]
+}

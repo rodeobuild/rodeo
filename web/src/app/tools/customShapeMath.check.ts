@@ -1,7 +1,7 @@
 // node check: npx tsx src/app/tools/customShapeMath.check.ts
 import assert from "node:assert/strict";
 import { SHAPES, SHAPE_GROUPS } from "./customShapes.ts";
-import { aspectOf, boundsOf, cubicAt, dragBox, fitPoints, paintOver, parsePath, placedBox, selfCrosses } from "./customShapeMath.ts";
+import { aspectOf, boundsOf, cubicAt, dragBox, fitPoints, paintOver, parsePath, placedBox, selfCrosses } from "@rodeo.build/geom/customShapeMath";
 
 const EPS = 1e-6;
 let count = 0;

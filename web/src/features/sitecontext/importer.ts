@@ -7,7 +7,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { pixelOf, terrainGridSize, terrainZoom, tilesCovering, type GeoBox, type GeoPoint } from "@rodeo.build/site/geo";
 import { clipFeatures, type Rect } from "@rodeo.build/site/clip";
-import { featuresFromOverpass, OSM_KINDS, overpassQuery, type OsmKind } from "./osm.ts";
+import { featuresFromOverpass, OSM_KINDS, overpassQuery, type OsmKind } from "@rodeo.build/site/osm";
 import type { Pt3, SiteCategory, SiteFeature, SiteTerrain } from "@rodeo.build/site/model";
 import { fetchOverpass, fetchTerrainTile } from "./services.ts";
 import { contours, gridHeightAt, Mosaic, sampleGrid, simplifyContour } from "@rodeo.build/site/terrain";

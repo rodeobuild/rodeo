@@ -5,13 +5,13 @@
 // quarter moons; the settings' edge cases resolve as the brief says; and every look builds sound items.
 
 import { renderStudy, studyKinds } from "../engine.ts";
-import { bounds, sound, type Item } from "../draw.ts";
-import { PALETTES, styleOf, type Look } from "../style.ts";
-import { valuesOf } from "../kind.ts";
+import { bounds, sound, type Item } from "@rodeo.build/site/draw";
+import { PALETTES, styleOf, type Look } from "@rodeo.build/site/style";
+import { valuesOf } from "@rodeo.build/site/kind";
 import { phaseEvents, utc } from "@rodeo.build/astro/astro";
 import { defaultMeanLevel } from "@rodeo.build/astro/tide";
 import { PLOT_RATIO, modelOf, springsAndNeaps, spanTurns, tideChart, sampleMinutes, curveSamples, curveRuns, heightRange } from "./tideChart.ts";
-import { plot } from "../kit.ts";
+import { plot } from "@rodeo.build/site/kit";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

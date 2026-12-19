@@ -719,7 +719,7 @@ function collect(
           ...markersOf(obj, shape, perInch),
           ...holeParts(doc, obj, kids, (s) => mapShape(s, m)),
           ...textFillOf(obj, shape, drawnAttrs(obj, style)),
-          ...fillPartsOf(obj, m, vp.uncropped ? paperScale(layer) : 1),
+          ...fillPartsOf(obj, m, vp.uncropped ? paperScaleTs(layer) : 1),
         });
         boxes.push(box);
       }
@@ -751,7 +751,7 @@ function collect(
       ...markersOf(obj, obj.shape, perInch),
       ...holeParts(doc, obj, kids, (s) => s),
       ...textFillOf(obj, obj.shape, drawnAttrs(obj, style)),
-      ...fillPartsOf(obj, null, paperScale(layer)),
+      ...fillPartsOf(obj, null, paperScaleTs(layer)),
     });
     boxes.push(box);
   }

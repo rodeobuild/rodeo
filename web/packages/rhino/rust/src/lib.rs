@@ -23,9 +23,11 @@ pub mod mapping;
 pub mod pages;
 pub mod prism;
 pub mod properties;
+pub mod quads;
 pub mod small;
 pub mod settings;
 pub mod subd;
+pub mod trip;
 pub mod walk;
 
 use mapping::{place_mapping, rec_of, Coords};
@@ -36,6 +38,14 @@ use walk::{nums, uuid_at};
 fn f32s_of(v: &Value) -> &[f32] {
     match v {
         Value::F32s(x) => x,
+        _ => &[],
+    }
+}
+
+/// An Int32Array's values (a mesh's vertex of each corner), or none.
+fn i32s_of(v: &Value) -> &[i32] {
+    match v {
+        Value::I32s(x) => x,
         _ => &[],
     }
 }
@@ -156,6 +166,20 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             };
             Ok(Value::Str(fields::format_date(&c, input.at(1).as_str().unwrap_or(""))))
         }
+        // rhinoQuads.ts's quadPairs (the write side): the vertices and the normals, points and corners of one mesh
+        67 => {
+            let pairs = quads::quad_pairs(
+                i32s_of(input.at(0)),
+                &nums(input.at(1)),
+                &nums(input.at(2)),
+                &nums(input.at(3)),
+                input.at(4).as_f64().unwrap_or(f64::NAN),
+                input.at(5).as_f64().unwrap_or(f64::NAN),
+            );
+            Ok(quads::pairs_value(&pairs))
+        }
+        // rhinoTrip.ts's matchRhino (the round trip's match of a drawing to a file's prints): one call per export
+        66 => Ok(trip::match_rhino(&input)),
         62..=65 => small::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }

@@ -71,7 +71,7 @@ import { addHybrid } from "./solidTool.ts";
 import { addPieces, CLICK_PX, layerScale, PlaceTool, preview, TwoPointTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";
-import { curvedTrussSolid, pipeSolid, junctionSolid, plateSolid, straightTrussSolid, towerSolid } from "../rigSolids.ts";
+import { curvedTrussSolid, pipeSolid, junctionSolid, plateSolid, straightTrussSolid, towerSolid } from "@rodeo.build/stage/rigSolids";
 import { placedSolid } from "@rodeo.build/geom/solids3d";
 import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 import { startStageWasm } from "../stageWasm.ts";

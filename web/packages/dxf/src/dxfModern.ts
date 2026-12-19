@@ -54,7 +54,8 @@ export function encodedPrefixTs(s: string, version: DxfVersion, max: number): st
 
 /** Group 1 text as the version stores it: no control characters or line breaks, at most 255 characters. */
 export function fitText(s: string, version: DxfVersion): string {
-  return encodedPrefix(s.replace(/[\u0000-\u001f\u007f]/g, " "), version, MAX_STRING);
+  // per text string: the TypeScript body (encodedPrefix's module op 159 is kept for its check)
+  return encodedPrefixTs(s.replace(/[\u0000-\u001f\u007f]/g, " "), version, MAX_STRING);
 }
 
 /** The DXF limit on a group 1 string (and so on a layer or linetype name, which is a group 2 string). */

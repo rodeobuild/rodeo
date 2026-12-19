@@ -14,10 +14,10 @@ import { canRecordVideo, encodeGif, recordVideo } from "../sunstudy/record.ts";
 import { openPanel, type OpenPanel } from "../theatre/ui.ts";
 import { drawFrames, MAX_FRAMES, planFrames, planProblem, sweepsOf, type FramePlan, type Frames } from "./animate.ts";
 import type { StudyEnv } from "./engine.ts";
-import { valuesOf, type StudyKind, type Sweep } from "./kind.ts";
+import { valuesOf, type StudyKind, type Sweep } from "@rodeo.build/site/kind";
 import { paintItems } from "./preview.ts";
-import { ground, palette } from "./style.ts";
-import { svgOf } from "./svg.ts";
+import { ground, palette } from "@rodeo.build/site/style";
+import { svgOf } from "@rodeo.build/site/svg";
 import "./studies.css";
 
 type Format = "gif" | "video" | "png" | "svg";

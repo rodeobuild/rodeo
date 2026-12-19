@@ -2,7 +2,7 @@
 // terrain tiles, decoded on an offscreen canvas. Each call takes an AbortSignal, so Cancel stops it.
 
 import { TILE_PX, type GeoBox } from "@rodeo.build/site/geo";
-import type { OverpassResponse } from "./osm.ts";
+import type { OverpassResponse } from "@rodeo.build/site/osm";
 import { decodeTerrarium } from "@rodeo.build/site/terrain";
 
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";

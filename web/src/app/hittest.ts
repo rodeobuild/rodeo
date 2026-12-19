@@ -9,11 +9,13 @@ import type { View } from "./view.ts";
 import {
   bboxInside,
   bboxIntersects,
-  bboxOfPoints,
-  distToPolyline,
-  ellipsePoints,
-  pointInPolygon,
-  segmentTouchesBBox,
+  // The per-object helpers below run their TypeScript bodies: a call into geom.wasm costs more than the work (see
+  // packages/geom/src/geom.ts, and the Done table in per-item-crossings.md). The module versions stay for other callers.
+  bboxOfPointsTs as bboxOfPoints,
+  distToPolylineTs as distToPolyline,
+  ellipsePointsTs as ellipsePoints,
+  pointInPolygonTs as pointInPolygon,
+  segmentTouchesBBoxTs as segmentTouchesBBox,
 } from "@rodeo.build/geom/geom";
 import { prefs } from "./prefs.ts";
 import { LIGHT_RING_PX } from "./renderer.ts";
