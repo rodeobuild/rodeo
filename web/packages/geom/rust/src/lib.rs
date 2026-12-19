@@ -12,6 +12,7 @@ pub mod analysis;
 pub mod app_maths;
 pub mod auto;
 pub mod bounds;
+pub mod bvh_build;
 pub mod boundary;
 pub mod chain;
 pub mod cutting;
@@ -76,6 +77,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         40 => mesh_pick::call(own, input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),
+        95 => bvh_build::call(own, input),
         50 => bounds::call(own, input),
         30 => match own {
             2 => mesh_place::call(own, input),
