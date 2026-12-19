@@ -683,7 +683,7 @@ pub fn stages(input: &Value) -> Result<Value, String> {
     }
 
     let mut st = State { bx, cell, max_t, parallel, sin_min, seg_ids, lines, uses, fams, pieces, doors, grid, door_grid, all_runs, run_grid, fam_buckets };
-    let mut nothing = |code: f64| Obj::new().set("none", code).into();
+    let nothing = |code: f64| Obj::new().set("none", code).into();
 
     // ---- candidates: the runs, joined across gaps that are openings
     let mut candidates: Vec<Rn> = Vec::new();
