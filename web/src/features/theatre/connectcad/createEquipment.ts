@@ -17,7 +17,7 @@ import { toast } from "../../../app/toast.ts";
 import { addEquipmentFor, belowRack, equipmentSize, itemNames, LABEL_MM, unitsFree } from "./equipmentItem.ts";
 import { rackNamed, rackPlace } from "./equipmentRack.ts";
 import { layoutRooms } from "./layoutRoom.ts";
-import { roundDrawing, roundRoom } from "./layoutShapes.ts";
+import { roundDrawing, roundRoom } from "@rodeo.build/stage/layoutShapes";
 import { mountFace } from "./rackShapes.ts";
 import { devicesOn, plainDevice, type Device } from "./schematic.ts";
 

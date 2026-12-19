@@ -1,5 +1,5 @@
 // npx tsx src/features/theatre/connectcad/settingsShapes.check.ts
-import { allSignals, connectorsFor, padNumber, readSettingsFrom, signalInk, signalLetter, signalNamed, signalNames, socketName, NO_FILE_SETTINGS } from "./ccadShapes.ts";
+import { allSignals, connectorsFor, padNumber, readSettingsFrom, signalInk, signalLetter, signalNamed, signalNames, socketName, NO_FILE_SETTINGS } from "@rodeo.build/stage/ccadShapes";
 import { arrayNames } from "./externalShapes.ts";
 import { panelSize, panelTypeOf } from "./panelShapes.ts";
 import { connectorList, defaultSettings, fileSettingsOf, IMPERIAL_LENGTHS, METRIC_LENGTHS, panelSizesOf, settingsFrom, signalProblems } from "./settingsShapes.ts";

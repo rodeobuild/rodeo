@@ -1,5 +1,5 @@
 // npx tsx src/features/theatre/connectcad/transferShapes.check.ts
-import type { Socket } from "./ccadShapes.ts";
+import type { Socket } from "@rodeo.build/stage/ccadShapes";
 import { transferredSockets } from "./transferShapes.ts";
 
 let failed = 0;

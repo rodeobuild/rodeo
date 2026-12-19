@@ -14,7 +14,7 @@ import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { BaseTool, type PointerInfo } from "../../../app/tools.ts";
-import { connectorsFor, signalNames, SOCKET_TYPES, type SocketType } from "./ccadShapes.ts";
+import { connectorsFor, signalNames, SOCKET_TYPES, type SocketType } from "@rodeo.build/stage/ccadShapes";
 import { addBuiltDevice } from "./schematic.ts";
 import {
   BUILDER_DEFAULTS,

@@ -1,6 +1,6 @@
 // npx tsx src/features/theatre/connectcad/adapterShapes.check.ts
 import { adapterCorner, adapterNames, adapterNear, adapterRefusal, adapterSockets } from "./adapterShapes.ts";
-import type { Socket } from "./ccadShapes.ts";
+import type { Socket } from "@rodeo.build/stage/ccadShapes";
 
 let failed = 0;
 const ok = (cond: boolean, what: string): void => {

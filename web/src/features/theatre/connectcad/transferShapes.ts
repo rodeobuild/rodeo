@@ -5,7 +5,7 @@
 // target has is kept or deleted as asked (Missing Socket Action). Kept apart so it runs without the
 // page.
 
-import type { Socket } from "./ccadShapes.ts";
+import type { Socket } from "@rodeo.build/stage/ccadShapes";
 
 export type MissingSockets = "keep" | "unconnected" | "all";
 

@@ -16,7 +16,7 @@ import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
-import { nextName, UNKNOWN, type Socket } from "./ccadShapes.ts";
+import { nextName, UNKNOWN, type Socket } from "@rodeo.build/stage/ccadShapes";
 import { natural } from "./ccadReports.ts";
 import {
   appendConnectors,

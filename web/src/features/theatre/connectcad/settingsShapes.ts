@@ -2,7 +2,7 @@
 // holds, and what that changes in the schematic tools (ccadShapes.ts's FileSettings). Kept apart so it
 // runs without the page.
 
-import { NUMBERING_SYSTEMS, SIGNALS, type FileSettings, type NumberingSystem, type Signal } from "./ccadShapes.ts";
+import { NUMBERING_SYSTEMS, SIGNALS, type FileSettings, type NumberingSystem, type Signal } from "@rodeo.build/stage/ccadShapes";
 import { PANEL_PREFIX, PANEL_TYPES, type PanelKind } from "./panelShapes.ts";
 
 /** the signal categories panels are sized by, and what Panel Settings calls them */

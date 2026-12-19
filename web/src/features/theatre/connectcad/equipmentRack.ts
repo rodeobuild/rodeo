@@ -15,9 +15,9 @@ import { store } from "../../../app/state.ts";
 import { errorMessage } from "../../../app/toast.ts";
 import type { Solid } from "@rodeo.build/geom/solids3d";
 import type { RackFoot } from "./cableLengthShapes.ts";
-import { nextName } from "./ccadShapes.ts";
+import { nextName } from "@rodeo.build/stage/ccadShapes";
 import { roomIdAt } from "./layoutRoom.ts";
-import { insideRing } from "./layoutShapes.ts";
+import { insideRing } from "@rodeo.build/stage/layoutShapes";
 import { CUSTOM_OPENING, openingLabel, overallSet, RACK_OPENINGS, RACK_STYLES, rackDrawing, rackOverall, type OverallField, type RackPart, type RackSize, type RackStyle } from "./rackShapes.ts";
 import { devicesOn } from "./schematic.ts";
 

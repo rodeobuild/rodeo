@@ -15,7 +15,7 @@ import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../../../app/tools.ts";
-import { connectorsFor, loopPlan, rowSlots, SIDES, signalNames, signalNamed, slotEnd, slotFor, slotOn, type Side, type Socket, type SocketType } from "./ccadShapes.ts";
+import { connectorsFor, loopPlan, rowSlots, SIDES, signalNames, signalNamed, slotEnd, slotFor, slotOn, type Side, type Socket, type SocketType } from "@rodeo.build/stage/ccadShapes";
 import { DA_TYPES, MAX_OUTPUTS, type DaType } from "./daShapes.ts";
 import { groupOf, panelPlaceOf, panelTypes, type PanelKind } from "./panelShapes.ts";
 import { arrayPlaces, externalOutline, FACINGS, type Facing } from "./externalShapes.ts";

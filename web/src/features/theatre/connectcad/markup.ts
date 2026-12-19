@@ -12,7 +12,7 @@ import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
 import { CHECK_KINDS, findIssues, SEVERITIES, type CheckKind, type Issue, type Severity } from "./ccadChecks.ts";
-import { PITCH_MM } from "./ccadShapes.ts";
+import { PITCH_MM } from "@rodeo.build/stage/ccadShapes";
 import { adapterOnSocket, circuitFacts, circuitsIn, deviceOutline, devicesOn, endOf, portsOf } from "./schematic.ts";
 import { layerScaleOf } from "../../../app/spaces.ts";
 

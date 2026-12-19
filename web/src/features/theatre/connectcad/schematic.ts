@@ -78,7 +78,7 @@ import {
   type Side,
   type Socket,
   type SocketType,
-} from "./ccadShapes.ts";
+} from "@rodeo.build/stage/ccadShapes";
 import type { ReportCircuit, ReportDevice } from "./ccadReports.ts";
 import { routeLetter, routeRank } from "./cableRouteShapes.ts";
 import { ADAPTER_WIDTH, adapterCorner, adapterNames, adapterNear, adapterRefusal, adapterSockets } from "./adapterShapes.ts";

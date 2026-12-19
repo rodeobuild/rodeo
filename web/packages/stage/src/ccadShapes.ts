@@ -8,7 +8,7 @@
 // Kept apart so it runs without the page.
 
 import type { Pt, VertexKind } from "@rodeo.build/vwx";
-import { hopPoints, hopRefusal } from "@rodeo.build/stage/hopOver";
+import { hopPoints, hopRefusal } from "./hopOver.ts";
 
 export type SocketType = "IN" | "OUT" | "IO";
 export type Side = "L" | "R" | "T" | "B";

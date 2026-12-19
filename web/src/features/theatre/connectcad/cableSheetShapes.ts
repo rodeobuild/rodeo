@@ -5,7 +5,7 @@
 // so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { along, pathLength } from "./ccadShapes.ts";
+import { along, pathLength } from "@rodeo.build/stage/ccadShapes";
 
 const EPS = 1e-6;
 const at = (p: Pt, d: Pt, k: number): Pt => ({ x: p.x + d.x * k, y: p.y + d.y * k });

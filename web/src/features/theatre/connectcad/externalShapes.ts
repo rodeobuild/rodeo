@@ -3,7 +3,7 @@
 // array of them goes. Kept apart so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Box, Side, Socket, SocketType } from "./ccadShapes.ts";
+import type { Box, Side, Socket, SocketType } from "@rodeo.build/stage/ccadShapes";
 
 /** A left external points out of the drawing to the left, its sockets on its right facing in; a right one the other way. */
 export type Facing = "Left" | "Right";

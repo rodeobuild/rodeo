@@ -1,5 +1,5 @@
 // npx tsx src/features/theatre/connectcad/externalShapes.check.ts
-import type { Socket } from "./ccadShapes.ts";
+import type { Socket } from "@rodeo.build/stage/ccadShapes";
 import { arrayNames, arrayPlaces, circuitCount, externalOutline, externalSockets, socketSide, type ExternalFields } from "./externalShapes.ts";
 
 let failed = 0;

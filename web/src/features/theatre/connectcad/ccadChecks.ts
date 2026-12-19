@@ -3,7 +3,7 @@
 // renumbering gives. Kept apart so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { signalsMatch } from "./ccadShapes.ts";
+import { signalsMatch } from "@rodeo.build/stage/ccadShapes";
 
 export type Severity = "Error" | "Warning" | "Notify";
 export const SEVERITIES: readonly Severity[] = ["Error", "Warning", "Notify"];
