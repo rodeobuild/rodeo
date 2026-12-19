@@ -7,7 +7,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist, distToPolyline, pointInPolygon } from "@rodeo.build/geom/geom";
-import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
+import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
 
 export type OutletType = "spray" | "rotor" | "emitter";
 export type SymbolRotation = "none" | "coverage";

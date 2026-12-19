@@ -56,7 +56,7 @@ import {
   type Look,
   type MarkerDrawing,
   type SlopeStyle,
-} from "../markerShapes.ts";
+} from "@rodeo.build/stage/markerShapes";
 import { CHARACTERISTICS, featureControlFrame, type FeatureControl, type MaterialCondition } from "../gdtShapes.ts";
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField } from "../toolPrefs.ts";

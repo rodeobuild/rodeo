@@ -5,7 +5,7 @@
 // Kept apart from the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { CHAR_WIDTH, type MarkerDrawing } from "./markerShapes.ts";
+import { CHAR_WIDTH, type MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 
 export type GangCorner = "square" | "arc" | "bezier";
 /** what the devices share: the label shows one value, or for Circuit and Dimmer and Channel two, comma-separated */

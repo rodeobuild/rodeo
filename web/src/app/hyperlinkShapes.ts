@@ -7,7 +7,7 @@
 // the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { MarkerText } from "./markerShapes.ts";
+import type { MarkerText } from "@rodeo.build/stage/markerShapes";
 import { moduleRects, qrModules } from "./qrCode.ts";
 
 /** a QR code's light margin, in modules, as the standard asks */

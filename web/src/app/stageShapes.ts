@@ -8,7 +8,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist, distToPolyline, offsetPolyline, pointInPolygon } from "@rodeo.build/geom/geom";
-import type { MarkerDrawing } from "./markerShapes.ts";
+import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 
 export type StageStructure = "simple" | "border" | "deckOnly" | "legsBasic" | "legsBraced";
 export type LegProfile = "round" | "square" | "octagon";

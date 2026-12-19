@@ -9,7 +9,7 @@
 
 import type { BBox, Pt } from "@rodeo.build/vwx";
 import { RACK_UNIT } from "../../../app/rackRulerShapes.ts";
-import { CHAR_WIDTH } from "../../../app/markerShapes.ts";
+import { CHAR_WIDTH } from "@rodeo.build/stage/markerShapes";
 import { gapBetween, SIDE_BY_SIDE } from "./cableLengthShapes.ts";
 import { mountHeight, rackOverall, type Mounting, type RackSize } from "./rackShapes.ts";
 

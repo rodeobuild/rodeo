@@ -73,7 +73,7 @@ import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";
 import { curvedTrussSolid, pipeSolid, junctionSolid, plateSolid, straightTrussSolid, towerSolid } from "../rigSolids.ts";
 import { placedSolid } from "@rodeo.build/geom/solids3d";
-import type { MarkerDrawing } from "../markerShapes.ts";
+import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 
 /** a click puts a curved truss's middle up the screen: its own +y, a quarter turn from its +x */
 const UP = Math.PI / 2;

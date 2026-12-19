@@ -12,7 +12,7 @@ import type { NewSheetCell, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
-import { CHAR_WIDTH } from "./markerShapes.ts";
+import { CHAR_WIDTH } from "@rodeo.build/stage/markerShapes";
 import { placeAtNextClick } from "./placeAt.ts";
 import { store } from "./state.ts";
 import { FONT } from "./textPaint.ts";

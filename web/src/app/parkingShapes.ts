@@ -7,7 +7,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { pointInPolygon } from "@rodeo.build/geom/geom";
-import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
+import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
 import { prism, type Solid } from "@rodeo.build/geom/solids3d";
 
 export interface AlongPath {

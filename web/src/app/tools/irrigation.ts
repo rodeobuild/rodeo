@@ -38,7 +38,7 @@ import {
   type SpacingMode,
   type SymbolRotation,
 } from "../irrigationShapes.ts";
-import type { MarkerDrawing } from "../markerShapes.ts";
+import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 import { spaceOf } from "../planShapes.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

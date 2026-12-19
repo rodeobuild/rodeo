@@ -7,7 +7,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
-import { CHAR_WIDTH, type MarkerText } from "./markerShapes.ts";
+import { CHAR_WIDTH, type MarkerText } from "@rodeo.build/stage/markerShapes";
 
 /** a line of text's pitch against its height */
 export const LINE_PITCH = 1.5;

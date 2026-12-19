@@ -6,7 +6,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { layoutLegend, type LegendItem } from "./labelLegend.ts";
-import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
+import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
 
 export type Instrument = "ellipsoidal" | "fresnel" | "par" | "moving" | "wash";
 

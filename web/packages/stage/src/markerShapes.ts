@@ -6,7 +6,7 @@
 // centre mark. Kept apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Drawing } from "@rodeo.build/stage/detailShapes";
+import type { Drawing } from "./detailShapes.ts";
 import { dist } from "@rodeo.build/geom/geom";
 
 /** Text as a marker places it: centred on `at`, or starting or ending there. */

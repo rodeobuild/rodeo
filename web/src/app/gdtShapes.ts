@@ -6,7 +6,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { placed } from "@rodeo.build/stage/detailShapes";
-import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "./markerShapes.ts";
+import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "@rodeo.build/stage/markerShapes";
 
 export type Characteristic =
   | "none"

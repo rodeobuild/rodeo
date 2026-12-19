@@ -5,7 +5,7 @@
 // corner. Kept apart from the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { MarkerText } from "./markerShapes.ts";
+import type { MarkerText } from "@rodeo.build/stage/markerShapes";
 
 /** A standard sheet, landscape, mm. */
 export interface SheetSize {

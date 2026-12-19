@@ -17,7 +17,7 @@ import { appContext } from "./ext.ts";
 import { unionBBox } from "@rodeo.build/geom/geom";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showLoading } from "./loading.ts";
-import { drawingLabel } from "./markerShapes.ts";
+import { drawingLabel } from "@rodeo.build/stage/markerShapes";
 import { colorMatcher } from "./pdfImport.ts";
 import { sectionDrawing, sectionView, type CutMesh, type SectionDrawing, type SectionFrame } from "@rodeo.build/geom/sectionCut";
 import { store } from "./state.ts";
