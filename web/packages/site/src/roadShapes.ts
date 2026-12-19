@@ -5,6 +5,10 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { offsetPolyline } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { polylinesOf } from "./curbShapes.ts";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export interface RoadPlan {
   /** the paving, filled without a pen */
@@ -56,7 +60,7 @@ const seg = (x0: number, y0: number, x1: number, y1: number): Pt[] => [
  * A straight section `length` long from the origin along +x, its paving `paving` wide across the
  * x axis with a curb `curb` wide (0: none) outside each side, and its ends as joints.
  */
-export function straightRoad(length: number, paving: number, curb: number, joints: boolean): RoadPlan | null {
+export function straightRoadTs(length: number, paving: number, curb: number, joints: boolean): RoadPlan | null {
   if (!(length > 0 && paving > 0 && curb >= 0)) return null;
   const h = paving / 2;
   const curbs = curb > 0 ? [box(0, h, length, h + curb), box(0, -h - curb, length, -h)] : [];
@@ -71,7 +75,7 @@ export function straightRoad(length: number, paving: number, curb: number, joint
  * outside each side. Null when the inner curb would pass the centre or the sweep isn't less than a
  * whole turn.
  */
-export function curvedRoad(radius: number, width: number, curb: number, sweep: number, joints: boolean): RoadPlan | null {
+export function curvedRoadTs(radius: number, width: number, curb: number, sweep: number, joints: boolean): RoadPlan | null {
   const turn = Math.abs(sweep);
   if (!(width > 0 && curb >= 0 && turn > 0 && turn < 360 && radius - width / 2 - curb > 0)) return null;
   const s = Math.sign(sweep);
@@ -93,7 +97,7 @@ export function curvedRoad(radius: number, width: number, curb: number, sweep: n
  * with a curb along the fillets and (with `gutterCurb`) along the road's far side. Null when the
  * curb is wider than the fillets' radius or a width isn't more than 0.
  */
-export function teeRoad(radius: number, throat: number, gutter: number, curb: number, gutterCurb: boolean, joints: boolean): RoadPlan | null {
+export function teeRoadTs(radius: number, throat: number, gutter: number, curb: number, gutterCurb: boolean, joints: boolean): RoadPlan | null {
   if (!(radius > 0 && throat > 0 && gutter > 0 && curb >= 0 && curb < radius)) return null;
   const h = throat / 2;
   const left = { x: 0, y: h + radius };
@@ -119,7 +123,7 @@ const keyhole = (a: Pt[], b: Pt[]): Pt[] => [...a, a[0], b[0], ...b.slice(1).rev
  * an open path's ends as joints. Null when a width isn't more than 0 or the path turns too tightly
  * for them.
  */
-export function polyRoad(path: readonly Pt[], closed: boolean, paving: number, curb: number, joints: boolean): RoadPlan | null {
+export function polyRoadTs(path: readonly Pt[], closed: boolean, paving: number, curb: number, joints: boolean): RoadPlan | null {
   if (!(paving > 0 && curb >= 0) || path.length < (closed ? 3 : 2)) return null;
   const h = paving / 2;
   const left = offsetPolyline(path, closed, h);
@@ -147,4 +151,34 @@ export function polyRoad(path: readonly Pt[], closed: boolean, paving: number, c
     joints: joints ? [[left[0], right[0]], [left.at(-1)!, right.at(-1)!]] : [],
     loci: [],
   };
+}
+
+// The four builders above, routed through site.wasm (road_shapes.rs, module 9, ops 901 to 904): one call returns
+// the whole plan. Each falls back to its *Ts body when the module isn't in use.
+
+/** The module's answer as a RoadPlan, or null where the TypeScript returns null. */
+export function roadPlanOf(out: unknown): RoadPlan | null {
+  if (out === null) return null;
+  const [paving, curbs, bands, edges, joints, loci] = (out as [ArrayLike<number>, ArrayLike<number>][]).map((l) => polylinesOf(l[0], l[1]));
+  return { paving: paving![0]!, curbs: curbs!, bands: bands!, edges: edges!, joints: joints!, loci: loci![0] ?? [] };
+}
+
+export function straightRoad(length: number, paving: number, curb: number, joints: boolean): RoadPlan | null {
+  const out = wasm.call(901, [length, paving, curb, joints ? 1 : 0]);
+  return out !== NO_WASM ? roadPlanOf(out) : straightRoadTs(length, paving, curb, joints);
+}
+
+export function curvedRoad(radius: number, width: number, curb: number, sweep: number, joints: boolean): RoadPlan | null {
+  const out = wasm.call(902, [radius, width, curb, sweep, joints ? 1 : 0]);
+  return out !== NO_WASM ? roadPlanOf(out) : curvedRoadTs(radius, width, curb, sweep, joints);
+}
+
+export function teeRoad(radius: number, throat: number, gutter: number, curb: number, gutterCurb: boolean, joints: boolean): RoadPlan | null {
+  const out = wasm.call(903, [radius, throat, gutter, curb, gutterCurb ? 1 : 0, joints ? 1 : 0]);
+  return out !== NO_WASM ? roadPlanOf(out) : teeRoadTs(radius, throat, gutter, curb, gutterCurb, joints);
+}
+
+export function polyRoad(path: readonly Pt[], closed: boolean, paving: number, curb: number, joints: boolean): RoadPlan | null {
+  const out = wasm.call(904, [flatPts2(path), closed ? 1 : 0, paving, curb, joints ? 1 : 0]);
+  return out !== NO_WASM ? roadPlanOf(out) : polyRoadTs(path, closed, paving, curb, joints);
 }

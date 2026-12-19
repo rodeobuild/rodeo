@@ -18,6 +18,7 @@ pub mod ground_shapes;
 pub mod landmark;
 pub mod path_shapes;
 pub mod polyline;
+pub mod road_shapes;
 pub mod site_model;
 pub mod terrain;
 
@@ -38,6 +39,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         6 => landmark::call(own, &input),
         7 => fence_shapes::call(own, &input),
         8 => curb_shapes::call(own, &input),
+        9 => road_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

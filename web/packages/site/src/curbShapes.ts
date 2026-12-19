@@ -88,7 +88,7 @@ export function curbPlanOf(out: unknown): CurbPlan | string {
 }
 
 /** Points from a flat list of x, y pairs cut into polylines by their point counts. */
-function polylinesOf(flat: ArrayLike<number>, counts: ArrayLike<number>): Pt[][] {
+export function polylinesOf(flat: ArrayLike<number>, counts: ArrayLike<number>): Pt[][] {
   const out: Pt[][] = [];
   let at = 0;
   for (let i = 0; i < counts.length; i++) {
