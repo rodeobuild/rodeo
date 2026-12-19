@@ -9,7 +9,7 @@ import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";
 import { placeVideoCamera, videoCameraSettings } from "../videoCamera.ts";
-import { BODIES, focalOn, FORMATS, LENSES, lensNamed, STANDS, type Stand } from "../videoCameraShapes.ts";
+import { BODIES, focalOn, FORMATS, LENSES, lensNamed, STANDS, type Stand } from "@rodeo.build/stage/videoCameraShapes";
 import { layerScale, preview } from "./detailing.ts";
 
 /** a press dragged at least this far is a drag to the turn, not a click */

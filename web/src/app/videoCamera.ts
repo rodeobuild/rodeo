@@ -35,7 +35,7 @@ import {
   TILT_LIMIT,
   type Aim,
   type Stand,
-} from "./videoCameraShapes.ts";
+} from "@rodeo.build/stage/videoCameraShapes";
 
 export const VIDEO_CAMERA = "Rodeo Video Camera";
 
