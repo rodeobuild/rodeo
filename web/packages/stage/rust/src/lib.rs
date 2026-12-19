@@ -68,6 +68,7 @@ pub mod stage_shapes;
 pub mod wash_plan;
 pub mod cable_shapes;
 pub mod linear_material;
+pub mod gang_shapes;
 pub mod soft_goods_shapes;
 
 use rodeo_format::Value;
@@ -119,6 +120,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         47 => numbering_order::call(own, &input),
         // linearMaterial (op 2801): linear_material.rs
         28 => linear_material::call(own, &input),
+        // twoFer (op 2901): gang_shapes.rs
+        29 => gang_shapes::call(own, &input),
         23 => match own {
             1 => weld_shapes::call(&input),
             _ => Err(format!("no operation {op}")),

@@ -5,7 +5,9 @@
 // Kept apart from the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { CHAR_WIDTH, type MarkerDrawing } from "./markerShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "./markerShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export type GangCorner = "square" | "arc" | "bezier";
 /** what the devices share: the label shows one value, or for Circuit and Dimmer and Channel two, comma-separated */
@@ -45,7 +47,53 @@ function labelReach(text: string, g: Gang): number {
  * The two-fer joining `devices` (where each was clicked) with its label at `label`, or why it
  * can't be drawn.
  */
+/** The corner codes stage.wasm reads (rust/src/gang_shapes.rs). */
+const CORNER_CODE: Record<GangCorner, number> = { square: 0, arc: 1, bezier: 2 };
+
+/**
+ * The two-fer joining `devices` with its label at `label`, in one call to stage.wasm (op 2901). The messages, and a
+ * stack of devices the TypeScript would throw on, are left to twoFerTs; the same device object given twice goes there too.
+ */
 export function twoFer(devices: readonly Pt[], label: Pt, g: Gang): MarkerDrawing | string {
+  const values = g.showLabel ? gangValues(g) : [];
+  if (devices.length < 2 || (g.showLabel && (values.length === 0 || !(g.textHeight > 0))) || new Set(devices).size !== devices.length) {
+    return twoFerTs(devices, label, g);
+  }
+  const out = wasm.call(2901, [
+    Float64Array.from(devices.flatMap((d) => [d.x, d.y])),
+    label.x,
+    label.y,
+    CORNER_CODE[g.corner],
+    g.container ? 1 : 0,
+    Float64Array.from(values.map((v) => v.length)),
+    g.textHeight,
+    g.cornerSize,
+  ]);
+  if (out === NO_WASM) return twoFerTs(devices, label, g);
+  const f = out as ArrayLike<number>;
+  let i = 0;
+  const lineCount = f[i++]!;
+  const counts: number[] = [];
+  for (let k = 0; k < lineCount; k++) counts.push(f[i++]!);
+  const lines: Pt[][] = [];
+  for (const count of counts) {
+    const l: Pt[] = [];
+    for (let j = 0; j < count; j++, i += 2) l.push({ x: f[i]!, y: f[i + 1]! });
+    lines.push(l);
+  }
+  const circles: { center: Pt; radius: number }[] = [];
+  const circleCount = f[i++]!;
+  for (let k = 0; k < circleCount; k++, i += 3) circles.push({ center: { x: f[i]!, y: f[i + 1]! }, radius: f[i + 2]! });
+  const texts: MarkerText[] = [];
+  const labelCount = f[i++]!;
+  for (let k = 0; k < labelCount; k++, i += 2) {
+    texts.push({ at: { x: f[i]!, y: f[i + 1]! }, text: values[k]!, height: g.textHeight, justify: "centre" });
+  }
+  return { outlines: [], lines, circles, filled: [], texts };
+}
+
+/** twoFer's TypeScript body (the one that runs without stage.wasm). */
+export function twoFerTs(devices: readonly Pt[], label: Pt, g: Gang): MarkerDrawing | string {
   if (devices.length < 2) return "Click at least two lighting devices to gang.";
   const values = g.showLabel ? gangValues(g) : [];
   if (g.showLabel && values.length === 0) return "Give the two-fer a Field Value, or turn off Show Label.";
