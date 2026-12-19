@@ -9,8 +9,8 @@ import { nearColour } from "../../app/siteModel.ts";
 import { store } from "../../app/state.ts";
 import { drawn } from "../../app/tools/detailing.ts";
 import type { LandmarkKind } from "./kinds.ts";
-import { PLANT, PLANT_RECORD, plantSpots, type Params } from "./read.ts";
-import { canopyFaces } from "./shapes.ts";
+import { PLANT, PLANT_RECORD, plantSpots, type Params } from "@rodeo.build/site/landmarkRead";
+import { canopyFaces } from "@rodeo.build/site/landmarkShapes";
 
 const COLOUR = "#7f9f6a";
 

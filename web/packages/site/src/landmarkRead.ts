@@ -2,7 +2,7 @@
 // plants stand. Kept apart from the page so schedules run in a check (landmark.check.ts).
 
 import type { Attributes, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
-import { signedArea } from "./shapes.ts";
+import { signedArea } from "./landmarkShapes.ts";
 
 /** Landmark's plug-ins, as their parameters' records are named */
 export const EXISTING_TREE = "Existing Tree";

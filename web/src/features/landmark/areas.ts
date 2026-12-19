@@ -8,8 +8,8 @@ import { nearColour } from "../../app/siteModel.ts";
 import { hardscape as hardscapeShape } from "../../app/siteShapes.ts";
 import { store } from "../../app/state.ts";
 import type { LandmarkKind } from "./kinds.ts";
-import { areaUnit, fillOf, frameOf, HARDSCAPE, LANDSCAPE_AREA, pathOf, type Params } from "./read.ts";
-import { bedFace, perimeter, prismFaces, signedArea } from "./shapes.ts";
+import { areaUnit, fillOf, frameOf, HARDSCAPE, LANDSCAPE_AREA, pathOf, type Params } from "@rodeo.build/site/landmarkRead";
+import { bedFace, perimeter, prismFaces, signedArea } from "@rodeo.build/site/landmarkShapes";
 
 const COLOUR = { [HARDSCAPE]: "#b9b3a8", [LANDSCAPE_AREA]: "#9db67f" } as const;
 

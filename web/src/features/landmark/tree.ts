@@ -11,8 +11,8 @@ import { addPart } from "../../app/tools/detailing.ts";
 import { treeParts } from "../../app/tools/existingTree.ts";
 import { protectionRadius, type ExistingTree, type RootDisplay, type TreeAction, type TreeProtection } from "../../app/treeShapes.ts";
 import type { LandmarkKind } from "./kinds.ts";
-import { EXISTING_TREE, fillOf, paramsOf, type Params } from "./read.ts";
-import { canopyFaces, trunkFaces } from "./shapes.ts";
+import { EXISTING_TREE, fillOf, paramsOf, type Params } from "@rodeo.build/site/landmarkRead";
+import { canopyFaces, trunkFaces } from "@rodeo.build/site/landmarkShapes";
 
 /** Landmark's actions, root displays and protection zones, as its popups name them */
 const ACTIONS = ["Retain", "Remove", "Transplant - Original location", "Transplant - Proposed location"];

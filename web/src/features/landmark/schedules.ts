@@ -6,7 +6,7 @@ import { attempt } from "../../app/commands.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
 import { editWorksheet } from "../../app/worksheetEditor.ts";
-import type { Schedule } from "./scheduleRows.ts";
+import type { Schedule } from "@rodeo.build/site/landmarkScheduleRows";
 
 /** The first of the title, "Title 2" and so on that no resource or layer has. */
 function freeName(doc: VwxDocument, title: string): string {

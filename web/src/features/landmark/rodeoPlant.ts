@@ -6,8 +6,8 @@
 import type { EditSession, NewShape, PluginFieldSpec, Pt } from "@rodeo.build/vwx";
 import { plantPlan, type Drawing, type PlantStyle } from "@rodeo.build/stage/detailShapes";
 import { store } from "../../app/state.ts";
-import { canopyFaces } from "./shapes.ts";
-import { RODEO_PLANT } from "./read.ts";
+import { canopyFaces } from "@rodeo.build/site/landmarkShapes";
+import { RODEO_PLANT } from "@rodeo.build/site/landmarkRead";
 
 const TEXT = 4;
 const DIMENSION = 7;
