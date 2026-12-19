@@ -5,7 +5,7 @@
 import type { EditSession, ObjectInfo, RecordFieldSpec } from "@rodeo.build/vwx";
 import { store } from "../../state.ts";
 import { setRecordOn } from "./samplerData.ts";
-import { firstGroup, type CountGroup, type CountMark } from "./countMath.ts";
+import { firstGroup, type CountGroup, type CountMark } from "@rodeo.build/raster/measure/countMath";
 
 /** The record format the counts are saved in, and its fields. */
 export const COUNT_FORMAT = "Photoshop Count";

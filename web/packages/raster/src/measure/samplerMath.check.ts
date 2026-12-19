@@ -2,7 +2,7 @@
 // Run with: cd web && npx tsx src/app/raster/measure/samplerMath.check.ts
 
 import { averageAt, over, pixelAt, rgbToCmyk, sideOf, SAMPLE_SIZES } from "./samplerMath.ts";
-import type { Raster } from "@rodeo.build/raster/types";
+import type { Raster } from "../types.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

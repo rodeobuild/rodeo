@@ -7,7 +7,7 @@ import { h } from "../../../app/dom.ts";
 import { appContext, registerPalette } from "../../../app/ext.ts";
 import { onPixelSelection, pixelSelection } from "@rodeo.build/raster/selection";
 import { canvasObject, gridOf, onSampleOptions, readingAt, sampleOptions, samplersOn } from "../../../app/raster/measure/samplerData.ts";
-import { rgbToCmyk } from "../../../app/raster/measure/samplerMath.ts";
+import { rgbToCmyk } from "@rodeo.build/raster/measure/samplerMath";
 import { maskBounds } from "@rodeo.build/raster/types";
 import type { Pt } from "@rodeo.build/vwx";
 import { toPixel } from "../../../app/raster/pixels.ts";
