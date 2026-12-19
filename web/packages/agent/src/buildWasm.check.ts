@@ -636,6 +636,47 @@ const SLAB_TYPICAL = [{ kind: "slab", name: "Ground", outline: [[0, 0], [6000, 0
 const slabTime = await timeBuild(SLAB_TYPICAL, 2000);
 console.log(`slab timing, per element: TypeScript ${slabTime.ts.toFixed(2)} us, module ${slabTime.mod.toFixed(2)} us`);
 
+// ---- standalone windows and doors (build operation 606) ----------------------------------------------------------
+/** a window or door placed by at and facing or angle, or by a and b, with options (and bad values) */
+function standaloneElement(): Record<string, unknown> {
+  const o = wallOpening();
+  for (const k of ["type", "point", "at", "segment"]) delete o[k];
+  const e: Record<string, unknown> = { kind: pick(["window", "door", "Window"]), ...o };
+  const place = rnd();
+  if (place < 0.4) {
+    e.at = pick([[0, 0], [1200, -340.5], { x: -800, y: 900 }, [1e6, 0], "here", null, [1, 2, 3]]);
+    e.facing = pick([0, 90, -90, 180, 45, 360, 400, "north", undefined]);
+    if (rnd() < 0.4) e.angle = pick([0, 90, 30, -400, undefined]);
+    if (rnd() < 0.6) e.width = pick([900, 1000, 1500, 50, 60000, 0, undefined]);
+  } else if (place < 0.8) {
+    e.a = pick([[0, 0], [3000, 0], { x: 1000, y: 1000 }, [0, 50], [1e5, 1e5]]);
+    e.b = pick([[3000, 0], [0, 4000], { x: 2000, y: 1000 }, [0, 0], null]);
+    if (rnd() < 0.5) e.facing = pick([0, 90, 270, 180, -91]);
+    if (rnd() < 0.4) e.width = pick([900, 2500, 60000, 99]);
+  }
+  if (rnd() < 0.4) e.base = pick([0, 300, -500, 1e6, undefined]);
+  if (rnd() < 0.4) e.wallThickness = pick([300, 150, 20, 19, 3000, 3001, undefined]);
+  if (rnd() < 0.3) e.line = pick(["outer", "centre", "center", "inside", undefined]);
+  if (rnd() < 0.3) e.height = pick([2100, 1200, 99, 50001, undefined]);
+  if (rnd() < 0.3) e.sill = pick([0, 900, 300, undefined]);
+  if (rnd() < 0.2) e.name = pick(WALL_NAMES);
+  return e;
+}
+const STANDALONE_CASES = 1000;
+let standaloneCases = 0;
+let standaloneWithParts = 0;
+for (let n = 0; n < STANDALONE_CASES; n++) {
+  standaloneCases++;
+  if (await elementCase(`standalone ${n}`, standaloneElement())) standaloneWithParts++;
+}
+console.log(`standalone windows and doors ${standaloneCases} cases, with parts ${standaloneWithParts}`);
+const OPENING_TYPICAL: Record<string, unknown>[] = [
+  { kind: "window", at: [0, 0], facing: 90, width: 1200, style: "sash", name: "Hall window" },
+  { kind: "door", a: [0, 0], b: [1000, 0], facing: 270, style: "panel", step: 150, lintel: "stone" },
+];
+const openingTime = await timeBuild(OPENING_TYPICAL, 2000);
+console.log(`standalone timing, per element: TypeScript ${openingTime.ts.toFixed(2)} us, module ${openingTime.mod.toFixed(2)} us`);
+
 for (const [m, n] of messages) console.log(`  ${n} x ${m}`);
 console.log(`cases ${cases}, non-empty ${nonEmpty}, errors ${errors}, failures ${failures}`);
 if (failures) {

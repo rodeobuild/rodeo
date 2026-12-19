@@ -238,34 +238,34 @@ impl<'a> Rd<'a> {
 
 // ---- points and frames (build.ts's helpers) ----------------------------------------------------
 
-fn pp(x: f64, y: f64) -> P {
+pub(crate) fn pp(x: f64, y: f64) -> P {
     P { x, y }
 }
-fn padd(a: P, b: P) -> P {
+pub(crate) fn padd(a: P, b: P) -> P {
     pp(a.x + b.x, a.y + b.y)
 }
-fn psub(a: P, b: P) -> P {
+pub(crate) fn psub(a: P, b: P) -> P {
     pp(a.x - b.x, a.y - b.y)
 }
-fn pmul(a: P, k: f64) -> P {
+pub(crate) fn pmul(a: P, k: f64) -> P {
     pp(a.x * k, a.y * k)
 }
-fn pdot(a: P, b: P) -> f64 {
+pub(crate) fn pdot(a: P, b: P) -> f64 {
     a.x * b.x + a.y * b.y
 }
 fn pcross(a: P, b: P) -> f64 {
     a.x * b.y - a.y * b.x
 }
-fn pleft(a: P) -> P {
+pub(crate) fn pleft(a: P) -> P {
     pp(-a.y, a.x)
 }
 fn plen(a: P) -> f64 {
     js::hypot(&[a.x, a.y])
 }
-fn pdist(a: P, b: P) -> f64 {
+pub(crate) fn pdist(a: P, b: P) -> f64 {
     js::hypot(&[a.x - b.x, a.y - b.y])
 }
-fn punit(a: P) -> P {
+pub(crate) fn punit(a: P) -> P {
     let l = plen(a);
     let l = if l == 0.0 || l.is_nan() { 1.0 } else { l };
     pmul(a, 1.0 / l)
@@ -318,10 +318,10 @@ fn clip(poly: &[P], a: f64, b: f64, c: f64) -> Vec<P> {
 /// A box's frame: an origin, the along (s) and across (n) axes, and the height the frame stands on.
 #[derive(Clone, Copy)]
 pub(crate) struct Frame {
-    o: P,
-    s: P,
-    n: P,
-    z: f64,
+    pub(crate) o: P,
+    pub(crate) s: P,
+    pub(crate) n: P,
+    pub(crate) z: f64,
 }
 
 fn fpt(f: &Frame, s: f64, n: f64) -> P {
@@ -441,13 +441,13 @@ fn path_of(rd: &mut Rd, key: &str, closed_def: bool) -> Result<(Vec<P>, bool), S
 
 /// The opening a window or door fills: its frame, size, wall thickness, the room for sills and lintels, and its label.
 pub(crate) struct Hole {
-    f: Frame,
-    w: f64,
-    h: f64,
-    t: f64,
-    horn: f64,
-    above: f64,
-    label: Txt,
+    pub(crate) f: Frame,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+    pub(crate) t: f64,
+    pub(crate) horn: f64,
+    pub(crate) above: f64,
+    pub(crate) label: Txt,
 }
 
 /// Frame width, depth and set-back fitted to the wall; a note only when the agent asked for what didn't fit.
@@ -498,7 +498,7 @@ fn part(em: &mut Em, label: &Txt, g: &Txt, name: &str, color: &str, shape: Optio
     em.add(cat, tx(&[label.clone(), lit(&format!(" {name}"))]), color, shape, Some(g), op);
 }
 
-fn window_in(q: &mut Rd, hole: &Hole, em: &mut Em) -> Result<(), String> {
+pub(crate) fn window_in(q: &mut Rd, hole: &Hole, em: &mut Em) -> Result<(), String> {
     let f = hole.f;
     let (w, h) = (hole.w, hole.h);
     let label = hole.label.clone();
@@ -630,7 +630,7 @@ fn window_in(q: &mut Rd, hole: &Hole, em: &mut Em) -> Result<(), String> {
     Ok(())
 }
 
-fn door_in(q: &mut Rd, hole: &Hole, em: &mut Em) -> Result<(), String> {
+pub(crate) fn door_in(q: &mut Rd, hole: &Hole, em: &mut Em) -> Result<(), String> {
     let f = hole.f;
     let (w, h) = (hole.w, hole.h);
     let label = hole.label.clone();
@@ -1011,8 +1011,8 @@ struct Placed<'a> {
     seg: usize,
     s0: f64,
     s1: f64,
-    w: f64,
-    h: f64,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
     sill: f64,
 }
 

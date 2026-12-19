@@ -1428,8 +1428,17 @@ function doorIn(q: Reader, hole: Hole, out: Out): void {
   }
 }
 
-/** A standalone window or door: placed by at and facing (or angle), or by a and b. */
+/** A standalone window or door: build operation 606, in Rust, marking the fields it read. */
 function buildOpening(r: Reader, out: Out, door: boolean): void {
+  const res = wasm.call(606, [r.where, r.spec, out.name ?? null, door ? "Door" : "Window"]);
+  if (res === NO_WASM) return buildOpeningTs(r, out, door);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildOpening's TypeScript body: placed by at and facing (or angle), or by a and b. */
+function buildOpeningTs(r: Reader, out: Out, door: boolean): void {
   const base = r.num("base", 0, -100_000, 100_000, " mm");
   const t = r.num("wallThickness", 300, 20, 3000, " mm");
   const line = r.pick("line", ["outer", "centre", "center"] as const, "outer");

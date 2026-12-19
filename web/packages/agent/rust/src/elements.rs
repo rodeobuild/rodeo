@@ -2,8 +2,10 @@
 //! base] (the element's name or null, and the name the output gives it when it has none) and gives { used, events }: the
 //! fields read, and the events the TypeScript replays onto its output (walls.rs has the events).
 
+use crate::build::P;
 use crate::solids::{polygon_of, prism_of, Rd, Unit};
-use crate::walls::{lit, Em, Txt};
+use crate::walls::{door_in, lit, padd, pdist, pdot, pleft, pmul, pp, psub, punit, window_in, Em, Frame, Hole, Txt};
+use rodeo_format::js;
 use rodeo_format::{Obj, Value};
 
 /// out.own(base): the element's own name, or the next of base.
@@ -44,10 +46,72 @@ fn slab(input: &Value) -> Result<Value, String> {
     Ok(finish(em, &rd))
 }
 
-/// The operations of this module: 5 slab(where, spec, name, base).
+/// build.ts's toward(deg): the unit direction a compass angle points to (degrees, as the TypeScript reads them).
+fn toward(deg: f64) -> P {
+    let r = (deg * std::f64::consts::PI) / 180.0;
+    pp(js::cos(r), js::sin(r))
+}
+
+/// buildOpening: a standalone window or door, placed by at and facing (or angle), or by a and b.
+fn opening(input: &Value) -> Result<Value, String> {
+    let (wh, spec, name, base_name) = inputs(input)?;
+    let door = base_name == "Door";
+    let mut rd = Rd::new(wh, spec);
+    let mut em = Em::new();
+    let base = rd.num("base", Some(0.0), -100_000.0, 100_000.0, Unit::Mm)?;
+    let t = rd.num("wallThickness", Some(300.0), 20.0, 3000.0, Unit::Mm)?;
+    let line = rd.pick("line", &["outer", "centre", "center"], "outer")?;
+    let h = rd.num("height", Some(if door { 2100.0 } else { 1200.0 }), 100.0, 50_000.0, Unit::Mm)?;
+    let sill = rd.num("sill", Some(if door { 0.0 } else { 900.0 }), 0.0, 50_000.0, Unit::Mm)?;
+    let mut mid: P;
+    let n_out: P;
+    let w: f64;
+    if rd.has("a") || rd.has("b") {
+        let a = rd.pt("a")?;
+        let b = rd.pt("b")?;
+        if pdist(a, b) < 100.0 {
+            return Err(rd.fail("a and b must be at least 100 apart"));
+        }
+        let d = punit(psub(b, a));
+        let mut no = pp(d.y, -d.x);
+        if rd.has("facing") && pdot(toward(rd.num("facing", Some(0.0), -360.0, 360.0, Unit::Deg)?), no) < 0.0 {
+            no = pmul(no, -1.0);
+        }
+        n_out = no;
+        mid = pmul(padd(a, b), 0.5);
+        w = rd.num("width", Some(pdist(a, b)), 100.0, 50_000.0, Unit::Mm)?;
+    } else if rd.has("at") {
+        mid = rd.pt("at")?;
+        n_out = if rd.has("facing") {
+            toward(rd.num("facing", Some(0.0), -360.0, 360.0, Unit::Deg)?)
+        } else if rd.has("angle") {
+            let d = toward(rd.num("angle", Some(0.0), -360.0, 360.0, Unit::Deg)?);
+            pp(d.y, -d.x)
+        } else {
+            return Err(rd.fail("needs facing (the direction it faces out) with at"));
+        };
+        w = rd.num("width", Some(if door { 900.0 } else { 1000.0 }), 100.0, 50_000.0, Unit::Mm)?;
+    } else {
+        return Err(rd.fail("needs at and facing, or a and b, to place it"));
+    }
+    if line != "outer" {
+        mid = padd(mid, pmul(n_out, t / 2.0));
+    }
+    let label = own(&mut em, name, base_name);
+    let hole = Hole { f: Frame { o: mid, s: pleft(n_out), n: n_out, z: base + sill }, w, h, t, horn: 150.0, above: 150.0, label };
+    if door {
+        door_in(&mut rd, &hole, &mut em)?;
+    } else {
+        window_in(&mut rd, &hole, &mut em)?;
+    }
+    Ok(finish(em, &rd))
+}
+
+/// The operations of this module: 5 slab(where, spec, name, base), 6 opening(where, spec, name, "Door" or "Window").
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         5 => slab(input),
+        6 => opening(input),
         _ => Err(format!("no operation {}", own + 600)),
     }
 }
