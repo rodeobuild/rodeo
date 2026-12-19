@@ -563,7 +563,13 @@ when its fix lands.
 - vwx units.ts (ops 1200 to 1206): formatLength in feet 0.13 against 0.80 µs, in mm 0.07 against 0.60, formatArea 0.11
   against 0.66, parseLength 0.32 against 0.81. A call this small is all crossing (encode, call, decode); it runs for
   every label and dimension drawn, so it is a first target: batch the labels of a redraw into one call, or keep the
-  editor's per-label formatting in the module that already holds the drawing.
+  editor's per-label formatting in the module that already holds the drawing. Batched (ops 1440 and 1441, formatLengths
+  and formatLengthValues): the rulers' labels and the data bar's fields go in one call each, 60 ticks 0.011 ms against
+  0.059 per tick (feet and inches). Dimensions still format one at a time (made or changed, not per redraw).
+- trim hover (geom op 9001, trimPlan): one call per pointer move, 4.31 ms against 5.74 ms TypeScript on a 10,000-object
+  layer. The lever is the TypeScript side each move: pathOf per boundary, pathArg (a Float64Array per boundary) and the
+  flat copy of every boundary, all rebuilt on every pointer move. Both bodies already test bounding boxes first (no
+  prefilter added here). Not yet done: cache the flat boundary list while the layer is unchanged.
 - grasshopper sameChunk (op 1): 2,000 chunks of 10 items 0.24 against 12.6 ms (53×). Each comparison crosses with two
   chunk trees; compare whole archives in one call instead.
 - vwplugin controlPointsOf (op 1) 0.33 against 2.8 µs, objectShape (op 2) 2.9 against 47 µs: crossing of small inputs
