@@ -1,7 +1,7 @@
 // Node check of the Deform tool's sums. Run from web/: npx tsx src/app/deformShapes.check.ts
 
 import assert from "node:assert/strict";
-import { anyAcross, bendMap, bendTooTight, bulgeMap, deformed, deformedAround, farHeight, mappedLines, pointsOf, sizeOfPoints, taperMap, twistFaceMap, twistMap, type Frame } from "./deformShapes.ts";
+import { anyAcross, bendMap, bendTooTight, bulgeMap, deformedTs, deformedAroundTs, farHeight, mappedLines, pointsOf, sizeOfPoints, taperMap, twistFaceMap, twistMap, type Frame } from "./deformShapes.ts";
 import { faceAndNeighbours, healed, isClosedMesh, meshVolume, solidFace, type Vec3 } from "./solidOps.ts";
 
 const near = (a: number, b: number, tol: number): void => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);
@@ -31,7 +31,7 @@ const top = (t: ArrayLike<number>, z: number): Vec3[] => pointsOf(t).filter((p) 
 
 // a quarter twist: the bottom stays, the top's square is turned, and the volume holds
 {
-  const t = deformed(column, twistMap(frame, far, 90), 100);
+  const t = deformedTs(column, twistMap(frame, far, 90), 100);
   assert.ok(isClosedMesh(t));
   assert.ok(t.length / 9 > 500);
   near(meshVolume(t), volume, volume * 0.02);
@@ -52,7 +52,7 @@ const top = (t: ArrayLike<number>, z: number): Vec3[] => pointsOf(t).filter((p) 
 
 // a taper of 2: square at the plane, twice as wide at the far end
 {
-  const t = deformed(column, taperMap(frame, far, 2, true), 200);
+  const t = deformedTs(column, taperMap(frame, far, 2, true), 200);
   assert.ok(isClosedMesh(t));
   near(Math.max(...top(t, 2000).map((p) => p[0])), 200, 1e-6);
   near(Math.max(...top(t, 2000).map((p) => p[1])), 200, 1e-6);
@@ -60,7 +60,7 @@ const top = (t: ArrayLike<number>, z: number): Vec3[] => pointsOf(t).filter((p) 
   // a frustum: 2000/3 × (A + √(A·B) + B)
   near(meshVolume(t), (2000 / 3) * (40000 + 80000 + 160000), 1e6);
   // one way: only along the reference line
-  const one = deformed(column, taperMap(frame, far, 2, false), 200);
+  const one = deformedTs(column, taperMap(frame, far, 2, false), 200);
   near(Math.max(...top(one, 2000).map((p) => p[0])), 200, 1e-6);
   near(Math.max(...top(one, 2000).map((p) => p[1])), 100, 1e-6);
   near(meshVolume(one), 40000 * 1500 * 2000 / 1500, 1e6 * 80);
@@ -70,20 +70,20 @@ const top = (t: ArrayLike<number>, z: number): Vec3[] => pointsOf(t).filter((p) 
 {
   const f2: Frame = { center: [0, 0, 1000], axis: [0, 0, 1], across: [1, 0, 0] };
   const fh = farHeight(pointsOf(column), f2);
-  const t = deformed(column, bulgeMap(f2, fh, 1.5, true), 100);
+  const t = deformedTs(column, bulgeMap(f2, fh, 1.5, true), 100);
   assert.ok(isClosedMesh(t));
   near(Math.max(...top(t, 1000).map((p) => p[0])), 150, 1e-6);
   near(Math.max(...top(t, 2000).map((p) => p[0])), 100, 1e-6);
   near(Math.max(...top(t, 0).map((p) => p[0])), 100, 1e-6);
   assert.ok(meshVolume(t) > volume);
-  const thin = deformed(column, bulgeMap(f2, fh, 0.5, true), 100);
+  const thin = deformedTs(column, bulgeMap(f2, fh, 0.5, true), 100);
   assert.ok(meshVolume(thin) < volume);
 }
 
 // a bend of 90° over the whole column, from its foot, toward +x: the top lies over on its side
 {
   const b = { start: [0, 0, 0] as Vec3, along: [0, 0, 1] as Vec3, toward: [1, 0, 0] as Vec3, length: 2000, degrees: 90, symmetric: false, finite: true };
-  const t = deformed(column, bendMap(b), 100);
+  const t = deformedTs(column, bendMap(b), 100);
   assert.ok(isClosedMesh(t));
   near(meshVolume(t), volume, volume * 0.02);
   const r = 2000 / (Math.PI / 2);
@@ -127,7 +127,7 @@ const top = (t: ArrayLike<number>, z: number): Vec3[] => pointsOf(t).filter((p) 
     assert.equal(around.size, 10);
     const f: Frame = { center: [0, 0, 1000], axis: [0, 0, 1], across: [1, 0, 0] };
     const map = twistFaceMap(f, -1000, 90);
-    const t = deformedAround(face, around, map, 100);
+    const t = deformedAroundTs(face, around, map, 100);
     assert.ok(isClosedMesh(t));
     near(Math.max(...top(t, 0).map((p) => p[0])), 500, 1e-6);
     near(map([500, 0, 1000])[1], 500, 1e-6);

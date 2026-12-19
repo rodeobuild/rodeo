@@ -3,7 +3,9 @@
 // and then every point is moved. World mm, z up; triangles are 9 numbers each. Kept apart from the page
 // so a check can run it.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { stitched, type SolidFace, type Vec3 } from "./solidOps.ts";
+import { wasm } from "./wasm.ts";
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -222,15 +224,91 @@ function flatOf(points: readonly Vec3[], triangles: readonly (readonly [number, 
 /** Most triangles a deformed solid is cut into. */
 const MOST_TRIANGLES = 16000;
 
+/**
+ * A deformation as data, so the module can run it: `mapOf` turns it into the point map the TypeScript body takes.
+ * `far` is the far height (for twistFace, where the face's low point is), `amount` the degrees turned (twist,
+ * twistFace) or the ratio scaled to (taper, bulge); `bend` is set for a bend.
+ */
+export interface DeformSpec {
+  readonly kind: "twist" | "twistFace" | "taper" | "bulge" | "bend";
+  readonly frame: Frame;
+  readonly far: number;
+  readonly amount: number;
+  readonly symmetric: boolean;
+  readonly bend?: Bend;
+}
+
+/** The point map a spec describes (the TypeScript's maps, unchanged). */
+export function mapOf(spec: DeformSpec): PointMap {
+  switch (spec.kind) {
+    case "twist":
+      return twistMap(spec.frame, spec.far, spec.amount);
+    case "twistFace":
+      return twistFaceMap(spec.frame, spec.far, spec.amount);
+    case "taper":
+      return taperMap(spec.frame, spec.far, spec.amount, spec.symmetric);
+    case "bulge":
+      return bulgeMap(spec.frame, spec.far, spec.amount, spec.symmetric);
+    case "bend":
+      return bendMap(spec.bend!);
+  }
+}
+
+const KIND_CODE: Record<DeformSpec["kind"], number> = { twist: 0, twistFace: 1, taper: 2, bulge: 3, bend: 4 };
+
+/**
+ * The spec as the module's flat parameters (26 numbers, see deform.rs): kind, the frame's centre, axis and across,
+ * far, amount, symmetric; then the bend's start, along, toward, length, degrees, symmetric and finite.
+ */
+export function paramsOf(spec: DeformSpec): Float64Array {
+  const out = new Float64Array(26);
+  out[0] = KIND_CODE[spec.kind];
+  const f = spec.frame;
+  if (f) out.set([...f.center, ...f.axis, ...f.across], 1);
+  out[10] = spec.far;
+  out[11] = spec.amount;
+  out[12] = spec.symmetric ? 1 : 0;
+  const b = spec.bend;
+  if (b) {
+    out.set([...b.start, ...b.along, ...b.toward], 13);
+    out[22] = b.length;
+    out[23] = b.degrees;
+    out[24] = b.symmetric ? 1 : 0;
+    out[25] = b.finite ? 1 : 0;
+  }
+  return out;
+}
+
 /** Every point of the mesh mapped, its triangles first cut to no longer than `longest`. */
-export function deformed(triangles: ArrayLike<number>, map: PointMap, longest: number): number[] {
+export function deformed(triangles: ArrayLike<number>, spec: DeformSpec, longest: number): number[] {
+  const out = wasm.call(1301, [Float64Array.from(triangles), paramsOf(spec), longest]);
+  if (out === NO_WASM) return deformedTs(triangles, mapOf(spec), longest);
+  return Array.from(out as ArrayLike<number>);
+}
+
+/** deformed's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function deformedTs(triangles: ArrayLike<number>, map: PointMap, longest: number): number[] {
   const { points, triangles: list } = stitched(triangles);
   const cut = cutSmall({ points: points as Vec3[], triangles: list, changing: list.map(() => true) }, longest, MOST_TRIANGLES);
   return flatOf(cut.points.map(map), cut.triangles);
 }
 
 /** A face and those next to it (with what runs smoothly on from them) mapped; what's beyond them stays. */
-export function deformedAround(face: SolidFace, around: ReadonlySet<number>, map: PointMap, longest: number): number[] {
+export function deformedAround(face: SolidFace, around: ReadonlySet<number>, spec: DeformSpec, longest: number): number[] {
+  const { mesh } = face;
+  const out = wasm.call(1302, [
+    Float64Array.from(mesh.points.flat()),
+    Float64Array.from(mesh.triangles.flat()),
+    Float64Array.from(mesh.triangles.map((_, i) => (around.has(i) ? 1 : 0))),
+    paramsOf(spec),
+    longest,
+  ]);
+  if (out === NO_WASM) return deformedAroundTs(face, around, mapOf(spec), longest);
+  return Array.from(out as ArrayLike<number>);
+}
+
+/** deformedAround's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function deformedAroundTs(face: SolidFace, around: ReadonlySet<number>, map: PointMap, longest: number): number[] {
   const { mesh } = face;
   const cut = cutSmall({ points: mesh.points, triangles: mesh.triangles, changing: mesh.triangles.map((_, i) => around.has(i)) }, longest, MOST_TRIANGLES);
   const moving = new Set<number>();

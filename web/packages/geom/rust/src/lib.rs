@@ -12,6 +12,7 @@ pub mod auto;
 pub mod boundary;
 pub mod chain;
 pub mod cutting;
+pub mod deform;
 pub mod extract;
 pub mod geom;
 pub mod loft;
@@ -46,6 +47,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             _ => surface::call(own, input),
         },
         10 => solids3d::call(own, input),
+        13 => deform::call(own, input),
         11 | 12 => app_maths::call(op, input),
         _ => Err(format!("no operation {op}")),
     }
