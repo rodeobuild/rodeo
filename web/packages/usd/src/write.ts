@@ -66,7 +66,7 @@ export function usdIdentTs(name: string): string {
 function namer(): (name: string) => string {
   const used = new Map<string, number>();
   return (name) => {
-    const base = usdIdent(name);
+    const base = usdIdentTs(name);
     const n = (used.get(base) ?? 0) + 1;
     used.set(base, n);
     return n === 1 ? base : `${base}_${n}`;
@@ -230,7 +230,7 @@ function objectAttrs(doc: VwxDocument, id: string, records: boolean): string[] {
   const seen = new Set<string>();
   for (const r of doc.records(id)) {
     for (const f of r.fields) {
-      const name = `vw:record:${usdIdent(r.name)}:${usdIdent(f.name)}`;
+      const name = `vw:record:${usdIdentTs(r.name)}:${usdIdentTs(f.name)}`;
       if (seen.has(name)) continue;
       seen.add(name);
       out.push(`custom ${attrType(f.value)} ${name} = ${attrValue(f.value)}`);
@@ -291,7 +291,7 @@ function usdPlan(doc: VwxDocument, meshes: readonly Mesh3D[], options: UsdOption
     if (layer === undefined) {
       layer = layerNames.length;
       layerAt.set(m.layerId, layer);
-      layerNames.push(usdIdent(layers.find((l) => l.id === m.layerId)?.name || "Layer"));
+      layerNames.push(usdIdentTs(layers.find((l) => l.id === m.layerId)?.name || "Layer"));
     }
     let object = objectAt.get(m.objectId);
     if (object === undefined) {
@@ -308,7 +308,7 @@ function usdPlan(doc: VwxDocument, meshes: readonly Mesh3D[], options: UsdOption
         textureAt.set(res.index, t);
         const ext = res.image?.length ? imageExt(res.imageMime ?? "") : undefined;
         textures.push({
-          base: usdIdent(res.name),
+          base: usdIdentTs(res.name),
           ext: ext ?? null,
           hasImage: !!res.image?.length,
           size: typeof res.imageSize === "number" ? res.imageSize : Number.NaN,
@@ -326,7 +326,7 @@ function usdPlan(doc: VwxDocument, meshes: readonly Mesh3D[], options: UsdOption
       tri: m.triangles,
       uvs: m.uvs ?? null,
       color: m.color,
-      plain: usdIdent(plain),
+      plain: usdIdentTs(plain),
       opacity: m.opacity,
       clampU: !!m.textureClamp?.u,
       clampV: !!m.textureClamp?.v,
@@ -344,10 +344,10 @@ function usdObjectPlan(doc: VwxDocument, layers: readonly LayerInfo[], id: strin
   const o = doc.object(id);
   if (!o) return { exists: false, base: "Object", name: null, type: "", uuid: "", class: "", layer: "", records: [] };
   const value = (v: RecordValue): unknown => (typeof v === "string" && v.length >= LIT_MIN ? { lit: lit(v) } : v);
-  const recordData = (r: ObjectRecord) => ({ base: usdIdent(r.name), fields: r.fields.map((f) => ({ base: usdIdent(f.name), v: value(f.value) })) });
+  const recordData = (r: ObjectRecord) => ({ base: usdIdentTs(r.name), fields: r.fields.map((f) => ({ base: usdIdentTs(f.name), v: value(f.value) })) });
   return {
     exists: true,
-    base: usdIdent(`${o.name || o.typeName || "Object"}`),
+    base: usdIdentTs(`${o.name || o.typeName || "Object"}`),
     name: o.name ? o.name : null,
     type: o.typeName,
     uuid: o.id,
