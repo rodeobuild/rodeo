@@ -7,10 +7,10 @@
 
 import polygonClipping, { type Pair, type Polygon } from "polygon-clipping";
 import type { Pt } from "@rodeo.build/vwx";
-import { placed } from "@rodeo.build/stage/detailShapes";
+import { placed } from "./detailShapes.ts";
 import { offsetPolyline } from "@rodeo.build/geom/geom";
 import { prism, type Solid } from "@rodeo.build/geom/solids3d";
-import type { StagePlan, StageStructure } from "@rodeo.build/stage/stageShapes";
+import type { StagePlan, StageStructure } from "./stageShapes.ts";
 
 /** decks and plugs a stage may hold */
 export const MAX_PIECES = 2000;

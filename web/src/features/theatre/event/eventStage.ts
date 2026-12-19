@@ -25,7 +25,7 @@ import { addPart, type Part } from "../../../app/tools/detailing.ts";
 import { markerParts } from "../../../app/tools/markers.ts";
 import { formatLength, millimetresPerUnit } from "@rodeo.build/vwx/units";
 import { stageTop } from "./lectern.ts";
-import { minimizeLegs, pieceSolid, stageLayout, stepsFor, stepsSolid, type StagePiece } from "./stageLayout.ts";
+import { minimizeLegs, pieceSolid, stageLayout, stepsFor, stepsSolid, type StagePiece } from "@rodeo.build/stage/stageLayout";
 
 /** setObjectTexture's part for all of an object */
 const WHOLE_OBJECT = 3;
