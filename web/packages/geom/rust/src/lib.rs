@@ -20,6 +20,7 @@ pub mod loft;
 pub mod mesh_solid;
 pub mod pack;
 pub mod power;
+pub mod project;
 pub mod section;
 pub mod solid;
 pub mod solids3d;
@@ -50,6 +51,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         10 => solids3d::call(own, input),
         13 => match own {
             3..=5 => align::call(own, input),
+            6..=10 => project::call(own, input),
             _ => deform::call(own, input),
         },
         11 | 12 => app_maths::call(op, input),

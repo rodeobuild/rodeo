@@ -3,8 +3,10 @@
 // is run on past the object at both ends and closed round one side, so its two sides are inside and outside
 // that ring. Kept apart from the tool so it runs without the page.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { intersectMeshes, MAX_CSG_TRIANGLES, subtractMeshes, trimmedMesh, unionMeshes } from "@rodeo.build/vwx/csg";
 import { healed, insideRing, isClosedMesh, ringSlab, stitched, type Vec3 } from "./solidOps.ts";
+import { wasm } from "./wasm.ts";
 
 export interface ProjectedCurve {
   readonly points: readonly Vec3[];
@@ -87,6 +89,19 @@ function acrossOf(normal: Vec3): [Vec3, Vec3] {
   return [u, cross(normal, u)];
 }
 
+/** Whether the lines through the first and last points along `normal` meet the mesh, as two flags. */
+export function endsMeet(first: Vec3, last: Vec3, normal: Vec3, tris: ArrayLike<number>): [boolean, boolean] {
+  const out = wasm.call(1306, [Float64Array.from(tris), Float64Array.of(...first, ...last, ...normal)]);
+  if (out === NO_WASM) return endsMeetTs(first, last, normal, tris);
+  const f = out as ArrayLike<number>;
+  return [f[0] === 1, f[1] === 1];
+}
+
+/** endsMeet's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function endsMeetTs(first: Vec3, last: Vec3, normal: Vec3, tris: ArrayLike<number>): [boolean, boolean] {
+  return [lineMeets(first, normal, tris), lineMeets(last, normal, tris)];
+}
+
 /** Whether the line through `p` along `normal` meets the mesh. */
 function lineMeets(p: Vec3, normal: Vec3, tris: ArrayLike<number>): boolean {
   const [u, v] = acrossOf(normal);
@@ -111,7 +126,8 @@ export function ringOf(curve: ProjectedCurve, normal: Vec3, tris: ArrayLike<numb
   if (curve.closed) return points.length >= 3 ? points : "That curve has too few points to enclose anything.";
   if (points.length < 2) return "That curve has too few points.";
   const [first, last] = [points[0], points[points.length - 1]];
-  if (lineMeets(first, normal, tris) || lineMeets(last, normal, tris)) return "Both ends of an open curve must lie outside the object, seen along the curve's plane.";
+  const [atFirst, atLast] = endsMeet(first, last, normal, tris);
+  if (atFirst || atLast) return "Both ends of an open curve must lie outside the object, seen along the curve's plane.";
   const { centre, reach } = reachOf(pointsOf(tris));
   const span = 2 * reach + length(sub(first, centre)) + length(sub(last, centre));
   const start = sub(first, scale(unit(sub(points[1], first)), span));
@@ -120,21 +136,52 @@ export function ringOf(curve: ProjectedCurve, normal: Vec3, tris: ArrayLike<numb
   return [start, ...points, end, add(end, side), add(start, side)];
 }
 
-/** A prism on the ring along the normal, running through and past the whole mesh. */
-function prismThrough(ring: readonly Vec3[], normal: Vec3, tris: ArrayLike<number>): number[] | string {
-  const [origin] = ring;
+/** The lowest and highest distance of the mesh's points along `normal` from `origin`. */
+export function prismRange(tris: ArrayLike<number>, origin: Vec3, normal: Vec3): [number, number] {
+  const out = wasm.call(1310, [Float64Array.from(tris), Float64Array.of(...origin, ...normal)]);
+  if (out === NO_WASM) return prismRangeTs(tris, origin, normal);
+  const f = out as ArrayLike<number>;
+  return [f[0], f[1]];
+}
+
+/** prismRange's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function prismRangeTs(tris: ArrayLike<number>, origin: Vec3, normal: Vec3): [number, number] {
   let [lo, hi] = [Infinity, -Infinity];
   for (const p of pointsOf(tris)) {
     const d = dot(sub(p, origin), normal);
     lo = Math.min(lo, d);
     hi = Math.max(hi, d);
   }
+  return [lo, hi];
+}
+
+/** A prism on the ring along the normal, running through and past the whole mesh. */
+function prismThrough(ring: readonly Vec3[], normal: Vec3, tris: ArrayLike<number>): number[] | string {
+  const [origin] = ring;
+  const [lo, hi] = prismRange(tris, origin, normal);
   const margin = Math.max((hi - lo) * 0.1, 1);
   return ringSlab(ring.map((p) => add(p, scale(normal, lo - margin))), normal, hi - lo + 2 * margin);
 }
 
 /** A mesh in the pieces that share no corner. */
 export function connectedParts(tris: ArrayLike<number>): number[][] {
+  const out = wasm.call(1307, [Float64Array.from(tris)]);
+  if (out === NO_WASM) return connectedPartsTs(tris);
+  const f = out as ArrayLike<number>;
+  const count = f[0];
+  const flat = Array.from(f);
+  const parts: number[][] = [];
+  let at = 1 + count;
+  for (let k = 0; k < count; k++) {
+    const len = f[1 + k];
+    parts.push(flat.slice(at, at + len));
+    at += len;
+  }
+  return parts;
+}
+
+/** connectedParts' TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function connectedPartsTs(tris: ArrayLike<number>): number[][] {
   const { points, triangles } = stitched(tris);
   const parent = points.map((_, i) => i);
   const find = (i: number): number => {
@@ -207,14 +254,47 @@ function triangleColumn(t: readonly [Vec3, Vec3, Vec3], origin: Vec3, way: Vec3,
   return out;
 }
 
-/** The object with a rib stood on it: the closed ring swept along the way until it meets the object. Null when it never does. */
-function ribOneWay(tris: ArrayLike<number>, ring: readonly Vec3[], way: Vec3): number[] | string | null {
+/** The prism under each facing triangle, along `way` to `far`: the low side at the plane (union) or at each corner's height (subtract). */
+export function columns(facing: readonly (readonly [Vec3, Vec3, Vec3])[], origin: Vec3, way: Vec3, far: number, subtracting: boolean): number[][] {
+  const out = wasm.call(1309, [Float64Array.from(facing.flat(2)), Float64Array.of(...origin, ...way, far, subtracting ? 1 : 0)]);
+  if (out === NO_WASM) return columnsTs(facing, origin, way, far, subtracting);
+  const flat = Array.from(out as ArrayLike<number>);
+  const cols: number[][] = [];
+  for (let i = 0; i < flat.length; i += 72) cols.push(flat.slice(i, i + 72));
+  return cols;
+}
+
+/** columns' TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function columnsTs(facing: readonly (readonly [Vec3, Vec3, Vec3])[], origin: Vec3, way: Vec3, far: number, subtracting: boolean): number[][] {
+  return facing.map((t) => triangleColumn(t, origin, way, subtracting ? (height) => height : () => 0, far));
+}
+
+/**
+ * The reach of the mesh along `way` from the ring's first point (raw, before the margin), and the triangles facing the
+ * profile that lie in the ring's band and ahead of it. Nothing is facing when the mesh is not ahead of the profile.
+ */
+export function ribScan(tris: ArrayLike<number>, ring: readonly Vec3[], u: Vec3, v: Vec3, way: Vec3): { far: number; facing: (readonly [Vec3, Vec3, Vec3])[] } {
+  const out = wasm.call(1308, [Float64Array.from(tris), Float64Array.from(ring.flat()), Float64Array.of(...u, ...v, ...way)]);
+  if (out === NO_WASM) return ribScanTs(tris, ring, u, v, way);
+  const f = out as ArrayLike<number>;
+  const facing: [Vec3, Vec3, Vec3][] = [];
+  for (let i = 0; i < f[1]; i++) {
+    const at = 2 + i * 9;
+    facing.push([
+      [f[at], f[at + 1], f[at + 2]],
+      [f[at + 3], f[at + 4], f[at + 5]],
+      [f[at + 6], f[at + 7], f[at + 8]],
+    ]);
+  }
+  return { far: f[0], facing };
+}
+
+/** ribScan's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function ribScanTs(tris: ArrayLike<number>, ring: readonly Vec3[], u: Vec3, v: Vec3, way: Vec3): { far: number; facing: (readonly [Vec3, Vec3, Vec3])[] } {
   const [origin] = ring;
   let far = -Infinity;
   for (const p of pointsOf(tris)) far = Math.max(far, dot(sub(p, origin), way));
-  if (far <= 0) return null;
-  far += Math.max(far * 0.1, 1);
-  const [u, v] = acrossOf(way);
+  if (far <= 0) return { far, facing: [] };
   const [lo, hi] = [[Infinity, Infinity], [-Infinity, -Infinity]];
   for (const p of ring) {
     const q = [dot(sub(p, origin), u), dot(sub(p, origin), v)];
@@ -233,18 +313,30 @@ function ribOneWay(tris: ArrayLike<number>, ring: readonly Vec3[], way: Vec3): n
     if (across.every((q) => q[0] < lo[0]) || across.every((q) => q[0] > hi[0]) || across.every((q) => q[1] < lo[1]) || across.every((q) => q[1] > hi[1])) continue;
     facing.push(t);
   }
+  return { far, facing };
+}
+
+/** The object with a rib stood on it: the closed ring swept along the way until it meets the object. Null when it never does. */
+function ribOneWay(tris: ArrayLike<number>, ring: readonly Vec3[], way: Vec3): number[] | string | null {
+  const [origin] = ring;
+  const [u, v] = acrossOf(way);
+  const scan = ribScan(tris, ring, u, v, way);
+  let far = scan.far;
+  if (far <= 0) return null;
+  far += Math.max(far * 0.1, 1);
+  const facing = scan.facing;
   if (!facing.length) return null;
   if (facing.length > MOST_FACING) return `The part of this object facing that curve has more than ${MOST_FACING} faces, too many to work through.`;
   const whole = ringSlab(ring, way, far);
   if (typeof whole === "string") return whole;
   // over the triangles, from the profile to past the object
-  const over = unionMeshes(facing.map((t) => triangleColumn(t, origin, way, () => 0, far)));
+  const over = unionMeshes(columns(facing, origin, way, far, false));
   if (!over) return TOO_MANY;
   const reaching = intersectMeshes([whole, over.triangles]);
   if (!reaching) return TOO_MANY;
   if (!reaching.triangles.length) return null;
   // less what lies past the first face met
-  const rib = subtractMeshes(reaching.triangles, facing.map((t) => triangleColumn(t, origin, way, (height) => height, far)));
+  const rib = subtractMeshes(reaching.triangles, columns(facing, origin, way, far, true));
   if (!rib) return TOO_MANY;
   return rib.triangles.length ? healed(rib.triangles) : null;
 }
