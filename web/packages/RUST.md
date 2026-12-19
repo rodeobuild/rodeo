@@ -515,9 +515,11 @@ encode is about 0.06, alloc and copy 0.05, the Rust call 0.08, and the answer's 
 one step dominates any more. TypeScript does smoothstep in 0.004 µs, so a scalar helper stays TypeScript-faster whatever
 the glue. The door and window (about 5 µs warm against 0.3 µs TypeScript) remain the Reader's Arc keys, Value::get,
 Obj::put and the writer's key tables (each a few percent of the profile); not done.
-First calls did not improve: fresh processes, median of five, door 2,986 to 3,493 µs, placed 1,605 to 1,833 µs (load
-14 against 17, so unconfirmed). The added code (the pools, the encoder's cache) is compiled on a module's first call,
-which the editor's warm-up pays once; not separated yet.
+First calls: an interleaved A/B at load under 5 (1-minute load 4.7 to 5.1), 10 fresh processes per arm, median.
+The old arm is the 4f3d32956 .wasm files loaded by this branch's JavaScript, so the JavaScript glue is the new one in
+both arms (only the module differs): door (building 1201) 2,915 µs old, 2,894 new; placed (stage 6) 1,529 and 1,526;
+smoothstep (raster 905) 1,190 and 1,020. The new modules are 0.3% to 1.1% smaller. No first call is slower, so no cut
+was made.
 
 **Initial memory (2026-12-16).** Every module starts with 8 MB (`packages/.cargo/config.toml`, `--initial-memory`), not
 1.1 MB. A call reserves 4 times its input in one grow (wasm.rs's `call`), so with 1.1 MB every first call on an input
