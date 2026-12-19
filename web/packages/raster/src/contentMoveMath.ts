@@ -24,6 +24,21 @@ export function featherRadius(structure: number): number {
 
 /** A mask moved by (dx, dy) whole pixels (dy grows downward, as pixel rows do). Pixels moved off the picture are lost. */
 export function shiftMask(m: Mask, dx: number, dy: number): Mask {
+  const { width: w, height: h } = m;
+  // one call to the module for the whole mask (rust/src/picture_pass.rs, op 1901), for whole offsets and sizes
+  if (Number.isInteger(dx) && Number.isInteger(dy) && w > 0 && h > 0 && m.data.length === w * h) {
+    const bytes = wasm.call(1901, [m.data, w, h, dx, dy]);
+    if (bytes !== NO_WASM) {
+      const out = newMask(w, h);
+      out.data.set(bytes as Uint8Array);
+      return out;
+    }
+  }
+  return shiftMaskTs(m, dx, dy);
+}
+
+/** shiftMask's TypeScript body. */
+export function shiftMaskTs(m: Mask, dx: number, dy: number): Mask {
   const out = newMask(m.width, m.height);
   for (let y = 0; y < m.height; y++) {
     const sy = y - dy;

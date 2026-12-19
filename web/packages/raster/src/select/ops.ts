@@ -94,6 +94,21 @@ export function combineTs(op: SelOp, existing: Mask | null, shape: Mask): Mask {
 
 /** Select › Inverse: each pixel's selection turned round. */
 export function invert(m: Mask): Mask {
+  const { width: w, height: h } = m;
+  // one call to the module for the whole mask (rust/src/picture_pass.rs, op 1905)
+  if (Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0 && m.data.length === w * h) {
+    const bytes = wasm.call(1905, [m.data]);
+    if (bytes !== NO_WASM) {
+      const out = newMask(w, h);
+      out.data.set(bytes as Uint8Array);
+      return out;
+    }
+  }
+  return invertTs(m);
+}
+
+/** invert's TypeScript body. */
+export function invertTs(m: Mask): Mask {
   const out = newMask(m.width, m.height);
   for (let p = 0; p < out.data.length; p++) out.data[p] = 255 - m.data[p];
   return out;

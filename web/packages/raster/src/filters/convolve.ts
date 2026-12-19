@@ -15,6 +15,17 @@ export type Edge = "clamp" | "wrap" | "clear";
 /** The picture as premultiplied floats (colour times alpha), so clear pixels add nothing to a blur. */
 export function toPremul(src: Raster): Buf {
   const s = src.data;
+  // one call to the module for the whole picture (rust/src/picture_pass.rs, op 1903), for whole pixels
+  if (s.length % 4 === 0) {
+    const out = wasm.call(1903, [new Uint8Array(s.buffer, s.byteOffset, s.length)]);
+    if (out !== NO_WASM) return out as Buf;
+  }
+  return toPremulTs(src);
+}
+
+/** toPremul's TypeScript body. */
+export function toPremulTs(src: Raster): Buf {
+  const s = src.data;
   const out = new Float32Array(s.length);
   for (let i = 0; i < s.length; i += 4) {
     const a = s[i + 3] / 255;
@@ -28,6 +39,20 @@ export function toPremul(src: Raster): Buf {
 
 /** Writes premultiplied floats back into `dst` as straight colour (clamped to 0–255). */
 export function writeStraight(buf: Buf, dst: Raster): void {
+  const d = dst.data;
+  // one call to the module for the whole picture (rust/src/picture_pass.rs, op 1904), for whole pixels of one size
+  if (buf.length === d.length && d.length % 4 === 0) {
+    const bytes = wasm.call(1904, [buf]);
+    if (bytes !== NO_WASM) {
+      d.set(bytes as Uint8Array);
+      return;
+    }
+  }
+  writeStraightTs(buf, dst);
+}
+
+/** writeStraight's TypeScript body. */
+export function writeStraightTs(buf: Buf, dst: Raster): void {
   const d = dst.data;
   for (let i = 0; i < d.length; i += 4) {
     const a = buf[i + 3];

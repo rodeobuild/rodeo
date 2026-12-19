@@ -141,7 +141,21 @@ function boundsOf(m: Affine, pts: readonly CanvasPt[]): CanvasRect {
 }
 
 /** The smallest rectangle of pixels with alpha above 0, or null when the raster is clear. */
-function opaqueBounds(r: Raster): PixelRect | null {
+export function opaqueBounds(r: Raster): PixelRect | null {
+  const { width: w, height: h } = r;
+  // one call to the module for the whole picture (rust/src/picture_pass.rs, op 1902), for whole sizes
+  if (Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0 && r.data.length === w * h * 4) {
+    const f = wasm.call(1902, [new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.length), w, h]);
+    if (f !== NO_WASM) {
+      const a = f as Float64Array;
+      return a[0] === 0 ? null : { x: a[1], y: a[2], w: a[3], h: a[4] };
+    }
+  }
+  return opaqueBoundsTs(r);
+}
+
+/** opaqueBounds' TypeScript body. */
+export function opaqueBoundsTs(r: Raster): PixelRect | null {
   let x0 = r.width;
   let y0 = r.height;
   let x1 = -1;
