@@ -144,15 +144,8 @@ export function perimeterTs(ring: readonly Pt[]): number {
   return n;
 }
 
-/**
- * The last read of absAreas: its rings (the same arrays, in order) and its areas. A schedule that reads the same outline
- * arrays again (outlineOf keeps them, so an edit makes new ones) is answered from here, with no crossing.
- */
-let lastRead: { rings: (readonly Pt[])[]; areas: number[] } | null = null;
-
 /** The absolute signed area of each ring, in one call (a schedule's areas, one per object), op 607 in site.wasm. */
 export function absAreas(rings: readonly (readonly Pt[])[]): number[] {
-  if (lastRead && lastRead.rings.length === rings.length && lastRead.rings.every((r, i) => r === rings[i])) return lastRead.areas.slice();
   const counts = new Float64Array(rings.length);
   let total = 0;
   for (let i = 0; i < rings.length; i++) {
@@ -169,9 +162,7 @@ export function absAreas(rings: readonly (readonly Pt[])[]): number[] {
     }
   }
   const out = wasm.call(607, [pts, counts]);
-  const areas = out === NO_WASM ? absAreasTs(rings) : Array.from(out as Float64Array);
-  lastRead = { rings: rings.slice(), areas };
-  return areas.slice();
+  return out === NO_WASM ? absAreasTs(rings) : Array.from(out as Float64Array);
 }
 
 /** absAreas, in TypeScript. */
