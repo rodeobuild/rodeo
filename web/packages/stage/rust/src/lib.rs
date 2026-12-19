@@ -4,7 +4,8 @@
 //! Operations: op / 100 names the module, op % 100 its own operation. Module 0 is detailShapes (ops 1 to 99).
 //! Module 1 is stageShapes (ops 101 to 199: stageDeck, stagePlug, stageSteps, rampFloorLength, stageRamp and
 //! ropeAndStanchion, in stage_shapes.rs). Module 2 is stageLayout (ops 201 to 299), module 3 photometry (ops 301 to 399:
-//! poolRing, statsOf, luxOn, coverage, and planWash at 305 in wash_plan.rs). Module 4 (lighting devices) is added as it is ported.
+//! poolRing, statsOf, luxOn, coverage, and planWash at 305 in wash_plan.rs). Module 4 is the lighting devices (401 the
+//! outline, 402 lensHeight, in lighting.rs) and module 5 is lightHeight's layerTop (501, in light_height.rs).
 
 pub mod detail;
 pub mod detail_shapes;
