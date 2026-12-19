@@ -2,6 +2,8 @@
 // adjacency matrix's diamond grid, the stacking diagram's rows, and reading an adjacency matrix spreadsheet.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export const MIN_STRENGTH = 1;
 export const MAX_STRENGTH = 18;
@@ -79,6 +81,43 @@ export interface MatrixDrawing {
  * triangle of diamonds, the one where two spaces' rows meet holding their link's strength.
  */
 export function matrixDrawing(names: readonly string[], cells: readonly MatrixCell[], textHeight: number, heightScale: number, widthScale: number): MatrixDrawing {
+  const out = wasm.call(1501, [names, cells, textHeight, heightScale, widthScale]);
+  if (out === NO_WASM) return matrixDrawingTs(names, cells, textHeight, heightScale, widthScale);
+  return matrixOf(out as FlatMatrix);
+}
+
+/** The matrix drawing rebuilt from building.wasm's answer. */
+export function matrixOf(f: FlatMatrix): MatrixDrawing {
+  const boxes = ringsOfFlat(f.boxCounts, f.boxPts);
+  const lines: [Pt, Pt][] = [];
+  for (let i = 0; i < f.lines.length; i += 4) lines.push([{ x: f.lines[i]!, y: f.lines[i + 1]! }, { x: f.lines[i + 2]!, y: f.lines[i + 3]! }]);
+  return { boxes, lines, texts: f.texts, width: f.width, height: f.height };
+}
+
+/** A matrix as building.wasm returns it: boxes as counts with one flat list of points, lines as flat (x, y, x, y) quadruples. */
+interface FlatMatrix {
+  readonly boxCounts: ArrayLike<number>;
+  readonly boxPts: ArrayLike<number>;
+  readonly lines: ArrayLike<number>;
+  readonly texts: DiagramText[];
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Rings of points from their counts and one flat list. */
+function ringsOfFlat(counts: ArrayLike<number>, flat: ArrayLike<number>): Pt[][] {
+  const out: Pt[][] = [];
+  let at = 0;
+  for (let r = 0; r < counts.length; r++) {
+    const ring: Pt[] = [];
+    for (let i = 0; i < counts[r]!; i++, at += 2) ring.push({ x: flat[at]!, y: flat[at + 1]! });
+    out.push(ring);
+  }
+  return out;
+}
+
+/** The TypeScript matrix: the body building.wasm's op 1501 ports. */
+export function matrixDrawingTs(names: readonly string[], cells: readonly MatrixCell[], textHeight: number, heightScale: number, widthScale: number): MatrixDrawing {
   const n = names.length;
   const rowHeight = textHeight * 2 * heightScale;
   const pad = textHeight * 0.5;
@@ -156,6 +195,63 @@ function byDepartment<T extends { readonly department: string }>(spaces: readonl
  * below it, by turns.
  */
 export function stackDrawing<F>(rows: readonly StackRow<F>[], options: StackOptions): StackDrawing<F> {
+  if (!wasm.inUse()) return stackDrawingTs(rows, options);
+  const req = stackRequest(rows, options);
+  const out = wasm.call(1502, req.args);
+  if (out === NO_WASM) return stackDrawingTs(rows, options);
+  return stackOf(out as FlatStack, req.fills);
+}
+
+/** The arguments building.wasm's op 1502 takes for these rows, and the fills they stand for: the floors in the order they
+ *  draw, with their titles (areaText is called here, in the TypeScript, as it always was); each space's fill goes across as
+ *  its index in `fills`, and back in stackOf. */
+export function stackRequest<F>(rows: readonly StackRow<F>[], options: StackOptions): { args: unknown[]; fills: F[] } {
+  const { textHeight, heightScale, widthScale, gapScale, showTotals, areaText } = options;
+  const floors = [...rows].sort((a, b) => b.elevation - a.elevation);
+  const totals = floors.map((r) => r.spaces.reduce((sum, s) => sum + s.area, 0));
+  const titles = floors.map((r, i) => `${r.name}  ${areaText(totals[i])}`);
+  const grandTitle = `Total  ${areaText(totals.reduce((a, b) => a + b, 0))}`;
+  const fills: F[] = [];
+  const spaces = floors.map((r) => r.spaces.map((s) => ({ name: s.name, department: s.department, area: s.area, fill: fills.push(s.fill) - 1 })));
+  return { args: [titles, grandTitle, spaces, textHeight, heightScale, widthScale, gapScale, showTotals], fills };
+}
+
+/** The stack drawing rebuilt from building.wasm's answer and the fills stackRequest kept. */
+export function stackOf<F>(f: FlatStack, fills: readonly F[]): StackDrawing<F> {
+  const segments: { points: Pt[]; fill: F }[] = [];
+  const pts = ringsOfFlat(Array.from({ length: f.segFill.length }, () => 4), f.segPts);
+  for (let i = 0; i < f.segFill.length; i++) segments.push({ points: pts[i]!, fill: fills[f.segFill[i]!]! });
+  const pairsOf = (flat: ArrayLike<number>): [Pt, Pt][] => {
+    const out: [Pt, Pt][] = [];
+    for (let i = 0; i < flat.length; i += 4) out.push([{ x: flat[i]!, y: flat[i + 1]! }, { x: flat[i + 2]!, y: flat[i + 3]! }]);
+    return out;
+  };
+  return {
+    segments,
+    outlines: ringsOfFlat(f.outlineCounts, f.outlinePts),
+    heavy: pairsOf(f.heavy),
+    thin: pairsOf(f.thin),
+    texts: f.texts,
+    width: f.width,
+    height: f.height,
+  };
+}
+
+/** A stack as building.wasm returns it: segments as points and fill indexes, the rest as in StackDrawing. */
+interface FlatStack {
+  readonly segPts: ArrayLike<number>;
+  readonly segFill: ArrayLike<number>;
+  readonly outlineCounts: ArrayLike<number>;
+  readonly outlinePts: ArrayLike<number>;
+  readonly heavy: ArrayLike<number>;
+  readonly thin: ArrayLike<number>;
+  readonly texts: DiagramText[];
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The TypeScript stack: the body building.wasm's op 1502 ports (its titles and floors are made by stackDrawing above). */
+export function stackDrawingTs<F>(rows: readonly StackRow<F>[], options: StackOptions): StackDrawing<F> {
   const { textHeight, heightScale, widthScale, gapScale, showTotals, areaText } = options;
   const floors = [...rows].sort((a, b) => b.elevation - a.elevation);
   const totals = floors.map((r) => r.spaces.reduce((sum, s) => sum + s.area, 0));
