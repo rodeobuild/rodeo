@@ -943,15 +943,24 @@ fn write_in<'a, K: KeyTable<'a>, S: KeptText<'a>>(v: &'a Value, out: &mut Vec<u8
 pub fn to_bytes(v: &Value) -> Vec<u8> {
     // a small answer (most are) fills its first 256 bytes without a grow; a big one grows by doubling from there
     let mut out = Vec::with_capacity(256);
-    if !write_lone_object(v, &mut out) {
-        write_in(v, &mut out, &mut Enc::<Keys, &str>::new());
+    to_bytes_into(v, &mut out);
+    out
+}
+
+/// to_bytes into `out`, which is cleared first and keeps its room (a call's answer buffer is reused, see wasm.rs).
+pub fn to_bytes_into(v: &Value, out: &mut Vec<u8>) {
+    out.clear();
+    if out.capacity() < 256 {
+        out.reserve(256);
+    }
+    if !write_lone_object(v, out) {
+        write_in(v, out, &mut Enc::<Keys, &str>::new());
     }
     // a big answer's doubling leaves up to as much again unused (35 MB of answer in a 64 MB room): handed back, in place
     // (the module's allocator shrinks a block where it is, no copy), so the room is the answer's while it is kept
     if out.capacity() - out.len() > SLACK_BYTES {
         out.shrink_to_fit();
     }
-    out
 }
 
 /// Unused room past which to_bytes hands its tail back.
@@ -1397,4 +1406,24 @@ pub fn from_bytes(b: &[u8]) -> Result<Value, String> {
 pub fn from_message(b: &[u8]) -> Result<Value, String> {
     let mut r = Reader { b, at: 0, keys: Vec::new(), shapes: Vec::new(), call: true, strs: Vec::new() };
     r.value()
+}
+
+/// The value a call's message holds, as from_message, but a top-level number list (tag 9) comes as the array of numbers an
+/// operation takes (`Value::Arr` of `Value::Num`, what wasm.rs's `unpacked` made of a `Nums`), read in one pass rather
+/// than packed and then unpacked. The same value.
+pub fn from_message_unpacked(b: &[u8]) -> Result<Value, String> {
+    if b.first() != Some(&9) {
+        return from_message(b).map(|v| match v {
+            Value::Nums(n) => Value::Arr(n.into_iter().map(Value::Num).collect()),
+            other => other,
+        });
+    }
+    let mut r = Reader { b, at: 1, keys: Vec::new(), shapes: Vec::new(), call: true, strs: Vec::new() };
+    let n = r.u32()?;
+    let s = r.take(n.checked_mul(8).ok_or("too many items")?)?;
+    let mut a = Vec::with_capacity(n.min(1 << 20));
+    for c in s.chunks_exact(8) {
+        a.push(Value::Num(f64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])));
+    }
+    Ok(Value::Arr(a))
 }
