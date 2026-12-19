@@ -238,6 +238,8 @@ Things seen in the code, commits or the survey that nobody has explained yet.
 - **Corners on a texture seam (2026-12-07).** A corner shared by faces with different (u, v) is written as two mesh vertices (`pieceMesh` keys corners by position and (u, v)), so those triangles don't join into quads across the seam.
 - **Saved views the write-back doesn't write (2026-12-07).** `exportOver` writes no saved views, and the drawing's views are not passed to it; the file's own named views stay as Rhino saved them.
 
+- 2026-12-19, the round trip's match (rhinoTrip.ts matchRhino, op 66 in rhino/rust/src/trip.rs, not a format fact): the match of a drawing's objects to the file's prints runs in one module call per export, with the prints, the drawing's objects and the symbols' pieces flattened in TypeScript first (checked by rhinoTripWasm.check.ts, 1,377 made-up drawings, 0 differ). A typical 200-object drawing is 0.8 ms in TypeScript and 1.2 ms through the module (flatten, call and assemble included): the flattening costs more than the match, so it stays routed for parity and is a candidate for a flat triangle export.
+
 ## Next
 
 The most useful work left on this format, best first. Each names the ledger lines it would move. Items 3 and 8 are blocked on shared types or on public data (changes to shared types, not made); item 2 on rhino3dm.
