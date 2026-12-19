@@ -18,6 +18,7 @@ import { lengthText, stageFrame } from "../stageTool.ts";
 import { LINESETS_KEY, VENUE_KEY, type Lineset, type LinesetKind, type VenueInfo } from "@rodeo.build/stage/showTypes";
 import { csvOf, dataTable, downloadText, openPanel, tabs, type Column } from "../ui.ts";
 import { kindOf, LINESET_KINDS, linesetProblems, newLinesets, type LinesetCheck } from "@rodeo.build/stage/venueLinesets";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import { activeScale, LABEL_PAPER_MM } from "./venueDraw.ts";
 import "./venue.css";
 
@@ -407,6 +408,7 @@ function highlight(p: { readonly ctx: CanvasRenderingContext2D; toScreen(pt: Pt)
 
 /** Stage > Venue > Linesets…: the window with its list and hang plot tabs. */
 export function openLinesets(): void {
+  startStageWasm();
   shown ??= tabs([
     { id: "list", label: "Linesets", build: listTab },
     { id: "plot", label: "Hang Plot", build: plotTab },
