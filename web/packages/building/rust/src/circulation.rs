@@ -410,6 +410,393 @@ fn escalator(e: &Escalator) -> Option<(Vec<Vec<P>>, Vec<Vec<P>>)> {
     Some(d)
 }
 
+// ---- ramps: the flights and landing (layoutFlights), the run's drawing (drawRun) and the ramp
+
+/** a rail's inset from a flight's side, mm (RAIL_INSET) */
+const RAIL_INSET: f64 = 50.0;
+/** points along a curved landing's arc (LANDING_ARC_STEPS) */
+const LANDING_ARC_STEPS: usize = 16;
+
+/** A flight: its frame (its middle line's start and direction) and its length. */
+#[derive(Clone, Copy)]
+struct Flight {
+    start: P,
+    u: P,
+    length: f64,
+}
+
+/** Flights and the landing between them, with the path of travel along their middles. */
+struct FlightLayout {
+    flights: Vec<Flight>,
+    landing: Option<Vec<P>>,
+    path: Vec<P>,
+}
+
+/** The flight configurations; a config the TypeScript does not name lays out as "backLeft" (it is not mirrored). */
+#[derive(Clone, Copy, PartialEq)]
+enum FlightConfig {
+    Straight,
+    Landing,
+    Left,
+    Right,
+    BackLeft,
+    BackRight,
+}
+
+fn arc_points(c: P, r: f64, from: f64, to: f64) -> Vec<P> {
+    (0..=LANDING_ARC_STEPS)
+        .map(|k| {
+            let a = from + ((to - from) * k as f64) / LANDING_ARC_STEPS as f64;
+            at(c.x + r * js::cos(a), c.y + r * js::sin(a))
+        })
+        .collect()
+}
+
+fn mirror_y(p: P) -> P {
+    at(p.x, -p.y)
+}
+
+/** layoutFlights: the flights of a run `width` wide from the origin toward +x (straight, a landing, or turning or doubling back). */
+fn layout_flights(config: FlightConfig, width: f64, run1: f64, run2: f64, offset1: f64, offset2: f64, separation: f64, curved: bool) -> FlightLayout {
+    let h = width / 2.0;
+    let x = at(1.0, 0.0);
+    if config == FlightConfig::Straight {
+        return FlightLayout {
+            flights: vec![Flight { start: at(0.0, 0.0), u: x, length: run1 + run2 }],
+            landing: None,
+            path: vec![at(0.0, 0.0), at(run1 + run2, 0.0)],
+        };
+    }
+    let far = run1 + width + offset1;
+    if config == FlightConfig::Landing {
+        return FlightLayout {
+            flights: vec![Flight { start: at(0.0, 0.0), u: x, length: run1 }, Flight { start: at(far, 0.0), u: x, length: run2 }],
+            landing: Some(rect(run1, -h, far, h)),
+            path: vec![at(0.0, 0.0), at(far + run2, 0.0)],
+        };
+    }
+    let mirror = config == FlightConfig::Right || config == FlightConfig::BackRight;
+    let layout = if config == FlightConfig::Left || config == FlightConfig::Right {
+        let x2 = far - h;
+        let top = h + offset2;
+        // the arc is the width in radius unless the landing is shorter
+        let r = js::min(width, far - run1);
+        let landing = if curved {
+            let mut l = vec![at(run1, top), at(run1, -h)];
+            l.extend(arc_points(at(far - r, -h + r), r, -PI / 2.0, 0.0));
+            l.push(at(far, top));
+            l
+        } else {
+            rect(run1, -h, far, top)
+        };
+        FlightLayout {
+            flights: vec![Flight { start: at(0.0, 0.0), u: x, length: run1 }, Flight { start: at(x2, top), u: at(0.0, 1.0), length: run2 }],
+            landing: Some(landing),
+            path: vec![at(0.0, 0.0), at(x2, 0.0), at(x2, top + run2)],
+        }
+    } else {
+        let y2 = width + separation;
+        let turn = run1 + (width + offset1) / 2.0;
+        let landing = if curved {
+            let mut l = vec![at(run1, y2 + h), at(run1, -h)];
+            l.extend(arc_points(at(run1 + js::max(0.0, offset1), y2 / 2.0), y2 / 2.0 + h, -PI / 2.0, PI / 2.0));
+            l
+        } else {
+            rect(run1, -h, far, y2 + h)
+        };
+        FlightLayout {
+            flights: vec![Flight { start: at(0.0, 0.0), u: x, length: run1 }, Flight { start: at(run1, y2), u: at(-1.0, 0.0), length: run2 }],
+            landing: Some(landing),
+            path: vec![at(0.0, 0.0), at(turn, 0.0), at(turn, y2), at(run1 - run2, y2)],
+        }
+    };
+    if !mirror {
+        return layout;
+    }
+    FlightLayout {
+        flights: layout.flights.iter().map(|f| Flight { start: mirror_y(f.start), u: mirror_y(f.u), length: f.length }).collect(),
+        landing: layout.landing.as_ref().map(|l| l.iter().map(|p| mirror_y(*p)).rev().collect()),
+        path: layout.path.iter().map(|p| mirror_y(*p)).collect(),
+    }
+}
+
+/** alongPath: how far along `path` its nearest point to p lies. */
+fn along_path(path: &[P], p: P) -> f64 {
+    let mut best = f64::INFINITY;
+    let mut found = 0.0;
+    let mut walked = 0.0;
+    for i in 1..path.len() {
+        let a = path[i - 1];
+        let b = path[i];
+        let len = js::hypot(&[b.x - a.x, b.y - a.y]);
+        let k = if len > 0.0 {
+            js::max(0.0, js::min(1.0, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (len * len)))
+        } else {
+            0.0
+        };
+        let d = js::hypot(&[a.x + (b.x - a.x) * k - p.x, a.y + (b.y - a.y) * k - p.y]);
+        if d < best {
+            best = d;
+            found = walked + k * len;
+        }
+        walked += len;
+    }
+    found
+}
+
+/** pathUntil: `path` from its start to `length` along it. */
+fn path_until(path: &[P], length: f64) -> Vec<P> {
+    let mut out: Vec<P> = vec![path[0]];
+    let mut walked = 0.0;
+    for i in 1..path.len() {
+        let a = path[i - 1];
+        let b = path[i];
+        let len = js::hypot(&[b.x - a.x, b.y - a.y]);
+        if walked + len >= length {
+            let k = if len > 0.0 { (length - walked) / len } else { 0.0 };
+            out.push(at(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k));
+            return out;
+        }
+        out.push(b);
+        walked += len;
+    }
+    out
+}
+
+/** arrowhead: a filled arrowhead with its tip at `tip`, pointing from `from`. */
+fn arrowhead(from: P, tip: P, length: f64) -> Vec<P> {
+    let d0 = js::hypot(&[tip.x - from.x, tip.y - from.y]);
+    let d = if d0 == 0.0 || d0.is_nan() { 1.0 } else { d0 };
+    let u = at((tip.x - from.x) / d, (tip.y - from.y) / d);
+    let base = at(tip.x - u.x * length, tip.y - u.y * length);
+    let w = length / 3.0;
+    vec![tip, at(base.x - u.y * w, base.y + u.x * w), at(base.x + u.y * w, base.y - u.x * w)]
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Arrow {
+    None,
+    Up,
+    Down,
+}
+
+/** The cut where a run crosses its break: the flight and how far along it. */
+#[derive(Clone, Copy)]
+struct RunCut {
+    flight: usize,
+    at: f64,
+}
+
+/** A drawing of outlines, lines and filled shapes (what a ramp draws). */
+#[derive(Default)]
+struct Drawn {
+    outlines: Vec<Vec<P>>,
+    lines: Vec<Vec<P>>,
+    filled: Vec<Vec<P>>,
+}
+
+/** drawRun for a ramp (no treads, stringers or labels): the flights' outlines, the rails, the landing, the arrow, cut at its break. */
+fn draw_run(layout: &FlightLayout, width: f64, look: &RunLook) -> Drawn {
+    let h = width / 2.0;
+    let mut parts: Vec<Drawn> = Vec::new();
+    for (i, f) in layout.flights.iter().enumerate() {
+        if let Some(c) = look.cut {
+            if i > c.flight {
+                continue;
+            }
+        }
+        let fr = Frame { start: f.start, u: f.u };
+        let mut d = Drawn::default();
+        if f.length > 0.0 {
+            let rect_on = |s0: f64, t0: f64, s1: f64, t1: f64| -> Vec<P> {
+                vec![frame_at(fr, s0, t0), frame_at(fr, s1, t0), frame_at(fr, s1, t1), frame_at(fr, s0, t1)]
+            };
+            d.outlines.push(rect_on(0.0, -h, f.length, h));
+            let mut rails: Vec<f64> = Vec::new();
+            if look.right_rail {
+                rails.push(-1.0);
+            }
+            if look.left_rail {
+                rails.push(1.0);
+            }
+            for s in rails {
+                d.outlines.push(rect_on(0.0, s * (h - RAIL_INSET), f.length, s * (h - RAIL_INSET - look.rail_width)));
+            }
+        }
+        match look.cut {
+            Some(c) if i == c.flight => {
+                let side = |p: P| beyond_cut(fr, c.at, p);
+                let (outs, lns) = clip_drawing(&d.outlines, &d.lines, &side);
+                parts.push(Drawn { outlines: outs, lines: lns, filled: Vec::new() });
+                if let Some(brk) = cut_break(fr, c.at, width) {
+                    parts.push(Drawn { outlines: Vec::new(), lines: vec![brk], filled: Vec::new() });
+                }
+            }
+            _ => parts.push(d),
+        }
+    }
+    let cut_flight0 = look.cut.map(|c| c.flight == 0).unwrap_or(false);
+    if let Some(landing) = &layout.landing {
+        if !cut_flight0 {
+            parts.insert(0, Drawn { outlines: vec![landing.clone()], lines: Vec::new(), filled: Vec::new() });
+        }
+    }
+    if look.arrow != Arrow::None {
+        let cut_frame = look.cut.and_then(|c| layout.flights.get(c.flight).map(|f| (c, Frame { start: f.start, u: f.u })));
+        let path = match cut_frame {
+            Some((c, cf)) => path_until(&layout.path, along_path(&layout.path, frame_at(cf, c.at, 0.0))),
+            None => layout.path.clone(),
+        };
+        if path.len() >= 2 {
+            let head = 1.5 * look.text_height;
+            let tip = if look.arrow == Arrow::Up { path.len() - 1 } else { 0 };
+            let from = if look.arrow == Arrow::Up { path.len() - 2 } else { 1 };
+            parts.push(Drawn { outlines: Vec::new(), lines: vec![path.clone()], filled: vec![arrowhead(path[from], path[tip], head)] });
+        }
+    }
+    let mut out = Drawn::default();
+    for p in parts {
+        out.outlines.extend(p.outlines);
+        out.lines.extend(p.lines);
+        out.filled.extend(p.filled);
+    }
+    out
+}
+
+/** A run's look: what drawRun needs for a ramp (its width, rails, arrow, text height and cut). */
+struct RunLook {
+    right_rail: bool,
+    left_rail: bool,
+    rail_width: f64,
+    arrow: Arrow,
+    text_height: f64,
+    cut: Option<RunCut>,
+}
+
+/** A ramp's settings, in millimetres; its slope is rise over run. */
+#[derive(Clone, Copy)]
+struct Ramp {
+    width: f64,
+    height: f64,
+    slope: f64,
+    config: FlightConfig,
+    straight: bool,
+    landing_height: f64,
+    offset1: f64,
+    offset2: f64,
+    curved: bool,
+    stair_break: bool,
+    left_rail: bool,
+    right_rail: bool,
+    rail_width: f64,
+    arrow: Arrow,
+    text_height: f64,
+}
+
+/** rampProblem: whether a ramp can't be drawn (the TypeScript's message is shown by the TypeScript). */
+fn ramp_problem(r: &Ramp) -> bool {
+    if !(r.width > 0.0) || !(r.height > 0.0) || !(r.slope > 0.0 && r.slope <= 1.0) {
+        return true;
+    }
+    if !r.straight && !(r.landing_height > 0.0 && r.landing_height < r.height) {
+        return true;
+    }
+    if r.offset1 < -r.width / 2.0 || r.offset2 < 0.0 {
+        return true;
+    }
+    if (r.left_rail || r.right_rail) && !(r.rail_width > 0.0 && r.rail_width + RAIL_INSET < r.width / 2.0) {
+        return true;
+    }
+    false
+}
+
+/** ramp(r): the drawing (outlines, lines and the arrow's filled head), or None when rampProblem finds a problem. */
+fn ramp(r: &Ramp) -> Option<Drawn> {
+    if ramp_problem(r) {
+        return None;
+    }
+    let straight = r.straight;
+    let run1 = (if straight { r.height } else { r.landing_height }) / r.slope;
+    let run2 = if straight { 0.0 } else { (r.height - r.landing_height) / r.slope };
+    let layout = layout_flights(r.config, r.width, run1, run2, r.offset1, r.offset2, 0.0, r.curved);
+    let mut cut: Option<RunCut> = None;
+    if r.stair_break && r.height > CUT_HEIGHT {
+        let first = if straight { r.height } else { r.landing_height };
+        cut = Some(if first > CUT_HEIGHT {
+            RunCut { flight: 0, at: CUT_HEIGHT / r.slope }
+        } else {
+            RunCut { flight: 1, at: (CUT_HEIGHT - first) / r.slope }
+        });
+    }
+    let look = RunLook { right_rail: r.right_rail, left_rail: r.left_rail, rail_width: r.rail_width, arrow: r.arrow, text_height: r.text_height, cut };
+    Some(draw_run(&layout, r.width, &look))
+}
+
+/** A drawing with its outlines, lines and filled shapes as flat lists. */
+fn drawn_value(d: &Drawn) -> Value {
+    let (ol, op) = flat_rings(&d.outlines);
+    let (ll, lp) = flat_rings(&d.lines);
+    let (fl, fp) = flat_rings(&d.filled);
+    Value::from(
+        Obj::new()
+            .set("outlines", Value::Nums(ol))
+            .set("outlinePts", Value::Nums(op))
+            .set("lines", Value::Nums(ll))
+            .set("linePts", Value::Nums(lp))
+            .set("filled", Value::Nums(fl))
+            .set("filledPts", Value::Nums(fp)),
+    )
+}
+
+/** The counts of rings and their flat points. */
+fn flat_rings(rings: &[Vec<P>]) -> (Vec<f64>, Vec<f64>) {
+    let mut lens: Vec<f64> = Vec::with_capacity(rings.len());
+    let mut pts: Vec<f64> = Vec::new();
+    for r in rings {
+        lens.push(r.len() as f64);
+        for p in r {
+            pts.push(p.x);
+            pts.push(p.y);
+        }
+    }
+    (lens, pts)
+}
+
+fn read_ramp(v: &Value) -> Result<Ramp, String> {
+    // a config the TypeScript does not name lays out as backLeft (layoutFlights' else branch, not mirrored)
+    let config = match v.get("config").as_str() {
+        Some("straight") => FlightConfig::Straight,
+        Some("landing") => FlightConfig::Landing,
+        Some("left") => FlightConfig::Left,
+        Some("right") => FlightConfig::Right,
+        Some("backRight") => FlightConfig::BackRight,
+        _ => FlightConfig::BackLeft,
+    };
+    // an arrow other than "none" draws; "up" points forward, anything else backward
+    let arrow = match v.get("arrow").as_str() {
+        Some("none") => Arrow::None,
+        Some("up") => Arrow::Up,
+        _ => Arrow::Down,
+    };
+    Ok(Ramp {
+        width: num(v.get("width"))?,
+        height: num(v.get("height"))?,
+        slope: num(v.get("slope"))?,
+        config,
+        straight: v.get("config").as_str() == Some("straight"),
+        landing_height: num(v.get("landingHeight"))?,
+        offset1: num(v.get("offset1"))?,
+        offset2: num(v.get("offset2"))?,
+        curved: flag(v.get("curved"))?,
+        stair_break: flag(v.get("stairBreak"))?,
+        left_rail: flag(v.get("leftRail"))?,
+        right_rail: flag(v.get("rightRail"))?,
+        rail_width: num(v.get("railWidth"))?,
+        arrow,
+        text_height: num(v.get("textHeight"))?,
+    })
+}
+
 // ---- the wire
 
 /** A number field; anything else is handed to the TypeScript. */
@@ -518,6 +905,14 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let e = read_escalator(input.at(0))?;
             match escalator(&e) {
                 Some((outlines, lines)) => Ok(rings_value(&outlines, &lines)),
+                None => Ok(Value::Null),
+            }
+        }
+        // ramp(r)
+        3 => {
+            let r = read_ramp(input.at(0))?;
+            match ramp(&r) {
+                Some(d) => Ok(drawn_value(&d)),
                 None => Ok(Value::Null),
             }
         }

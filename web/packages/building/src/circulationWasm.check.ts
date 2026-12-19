@@ -16,6 +16,11 @@ import {
   elevatorProblem,
   escalator,
   escalatorTs,
+  ramp,
+  rampTs,
+  type FlightConfig,
+  type Ramp,
+  type TravelArrow,
   type Balustrade,
   type Elevator,
   type ElevatorDoors,
@@ -203,6 +208,57 @@ function randomEscalator(rand: () => number): Escalator {
   console.log(`escalator: ${eCases} cases, ${eNonEmpty} non-empty, ${eRefused} refused, ${eThrew} the TypeScript throws on, ${eHanded} handed`);
   check(eNonEmpty > 0, "some escalators are drawn");
 }
+// ramps (op 1103): seeded made-up ramps and landings: every configuration (straight, landing, left, right, backLeft, backRight,
+// and one the TypeScript does not name), curved or not, a stair break above and below the cut height, rails, every arrow,
+// offsets of both signs, slopes of zero, one and out of range, and the TypeScript's problems. Nothing is handed over here
+// (the module reads each field the TypeScript reads); a field that is not a number or a flag would be.
+const RAMP_CONFIGS: string[] = ["straight", "landing", "left", "right", "backLeft", "backRight", "sideways"];
+const RAMP_ARROWS: string[] = ["none", "up", "down"];
+function randomRamp(rand: () => number): Ramp {
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]!;
+  const pickMostly = <T>(good: readonly T[], odd: readonly T[]): T => {
+    const from = rand() < 0.85 ? good : odd;
+    return from[Math.floor(rand() * from.length)]!;
+  };
+  return {
+    width: pickMostly([1000, 1200, 900], [0, -5]),
+    height: pickMostly([300, 900, 1500, 4000, 1200], [0, 1e9]),
+    slope: pickMostly([1 / 12, 0.1, 0.5, 1, 0.2], [0, 1.5, 0.5]),
+    config: pickMostly(RAMP_CONFIGS, ["sideways"]) as FlightConfig,
+    landingHeight: pickMostly([450, 700, 900], [0, -1]),
+    offset1: pickMostly([0, 200, -300, -600], [-100]),
+    offset2: pickMostly([0, 100], [-5]),
+    curved: rand() < 0.4,
+    stairBreak: rand() < 0.4,
+    leftRail: rand() < 0.5,
+    rightRail: rand() < 0.5,
+    railWidth: pickMostly([50, 80], [0, -5, 900]),
+    arrow: pick(RAMP_ARROWS) as TravelArrow,
+    textHeight: pickMostly([100, 150], [0]),
+  };
+}
+{
+  let rCases = 0;
+  let rNonEmpty = 0;
+  let rRefused = 0;
+  const rrand = prng(11013);
+  for (let c = 0; c < 3000; c++) {
+    const r = randomRamp(rrand);
+    const tsOut = tsOr(() => rampTs(r));
+    check(tsOut !== undefined, `ramp ${c}: the TypeScript does not throw`);
+    if (tsOut === undefined) continue;
+    const modOut = strictOr(1103, [r]);
+    check(modOut !== HANDED, `ramp ${c}: the module answers (no hand-over)`);
+    check(same(ramp(r), tsOut), `ramp ${c}: routed export agrees with the TypeScript`);
+    if (tsOut === null) rRefused++;
+    else if (tsOut.outlines.length + tsOut.lines.length + tsOut.filled.length > 0) rNonEmpty++;
+    rCases++;
+  }
+  console.log(`ramp: ${rCases} cases, ${rNonEmpty} non-empty, ${rRefused} refused (problem)`);
+}
+const typicalRamp: Ramp = { width: 1200, height: 900, slope: 1 / 12, config: "landing", landingHeight: 450, offset1: 0, offset2: 0, curved: false, stairBreak: false, leftRail: true, rightRail: true, railWidth: 50, arrow: "up", textHeight: 100 };
+check(same(ramp(typicalRamp), rampTs(typicalRamp)), "a typical ramp agrees");
+check(strictOr(1103, [typicalRamp]) !== HANDED, "a typical ramp is answered by the module");
 check(same(escalator(typicalEscalator), escalatorTs(typicalEscalator)), "a typical escalator agrees");
 check(strictOr(1102, [typicalEscalator]) !== HANDED, "a typical escalator is answered by the module, not handed");
 
@@ -241,6 +297,9 @@ console.log(`timing, typical elevator (2.4 m hoistway, bipart doors, 1.1 m cab):
 const escTsMs = time(() => escalatorTs(typicalEscalator), 2000);
 const escModMs = time(() => escalator(typicalEscalator), 2000);
 console.log(`timing, typical escalator (4.2 m rise, 30 degrees, 800 mm steps, glass, pit and headroom): TS ${(escTsMs * 1000).toFixed(1)} us, module ${(escModMs * 1000).toFixed(1)} us`);
+const rampTsMs = time(() => rampTs(typicalRamp), 2000);
+const rampModMs = time(() => ramp(typicalRamp), 2000);
+console.log(`timing, typical ramp (1.2 m wide, 900 mm rise, 1:12, landing at 450 mm, rails, arrow): TS ${(rampTsMs * 1000).toFixed(1)} us, module ${(rampModMs * 1000).toFixed(1)} us`);
 
 if (failures > 0) {
   console.log(`elevator: ${failures} failures`);

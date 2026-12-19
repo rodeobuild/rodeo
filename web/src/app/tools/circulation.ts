@@ -316,6 +316,7 @@ export class RampTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startBuildingWasm();
     const d = ramp(this.ramp());
     return d && markerParts(placedDrawing(d, at, angle));
   }

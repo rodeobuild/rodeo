@@ -94,11 +94,20 @@ interface FlatRings {
   readonly outlinePts: ArrayLike<number>;
   readonly lines: ArrayLike<number>;
   readonly linePts: ArrayLike<number>;
+  /** a ramp's arrowhead, when it draws one */
+  readonly filled?: ArrayLike<number>;
+  readonly filledPts?: ArrayLike<number>;
 }
 
-/** The drawing of outlines and lines (no circles, filled shapes or texts) the module returns. */
+/** The drawing of outlines, lines and filled shapes (no circles or texts) the module returns. */
 function drawingOfRings(f: FlatRings): MarkerDrawing {
-  return { outlines: ringsOf(f.outlines, f.outlinePts), lines: ringsOf(f.lines, f.linePts), circles: [], filled: [], texts: [] };
+  return {
+    outlines: ringsOf(f.outlines, f.outlinePts),
+    lines: ringsOf(f.lines, f.linePts),
+    circles: [],
+    filled: f.filled && f.filledPts ? ringsOf(f.filled, f.filledPts) : [],
+    texts: [],
+  };
 }
 
 /** Rings of points from their counts and one flat list. */
@@ -688,6 +697,14 @@ export function rampProblem(r: Ramp): string | null {
  * rampProblem finds a problem.
  */
 export function ramp(r: Ramp): MarkerDrawing | null {
+  const out = wasm.call(1103, [r]);
+  if (out === NO_WASM) return rampTs(r);
+  if (out === null) return null;
+  return drawingOfRings(out as FlatRings);
+}
+
+/** The TypeScript ramp: the body building.wasm's op 1103 ports. */
+export function rampTs(r: Ramp): MarkerDrawing | null {
   if (rampProblem(r)) return null;
   const straight = r.config === "straight";
   const run1 = (straight ? r.height : r.landingHeight) / r.slope;
