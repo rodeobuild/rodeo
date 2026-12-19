@@ -137,14 +137,14 @@ const apart = (a: number, b: number): number => {
 // ---- a grid index -----------------------------------------------------------------
 
 /** A uniform grid over segments, for finding what lies near a place. */
-class Grid {
+export class Grid {
   private readonly cells = new Map<number, number[]>();
   private seen: Int32Array;
   private mark = 0;
   constructor(
-    private readonly x0: number,
-    private readonly y0: number,
-    private readonly size: number,
+    readonly x0: number,
+    readonly y0: number,
+    readonly size: number,
     n: number,
   ) {
     this.seen = new Int32Array(Math.max(16, n));
@@ -564,7 +564,19 @@ function findDoors(arcs: PlanInput["arcs"], lines: Line[], grid: Grid): Door[] {
  * own ends touch nothing (hatching across a wall ends on its faces), and with them their ticks and
  * the extension lines that end at them. Returns how many were found.
  */
-function findDimensions(lines: Line[], grid: Grid): number {
+export function findDimensions(lines: Line[], grid: Grid): number {
+  const out = wasm.call(14, [
+    lines.map((l) => ({ ax: l.a.x, ay: l.a.y, bx: l.b.x, by: l.b.y, len: l.len, hint: l.hint, use: l.use })),
+    { x0: grid.x0, y0: grid.y0, size: grid.size },
+  ]);
+  if (out === NO_WASM) return findDimensionsTs(lines, grid);
+  const r = out as { found: number; set: number[] };
+  for (const k of r.set) lines[k].use = "dim";
+  return r.found;
+}
+
+/** findDimensions' TypeScript (the module's operation 14 answers to the bit, and falls back to this). */
+export function findDimensionsTs(lines: Line[], grid: Grid): number {
   const dims: number[] = [];
   lines.forEach((l, i) => {
     if (l.use === "dim" && l.len >= 300) dims.push(i);

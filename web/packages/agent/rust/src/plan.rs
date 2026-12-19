@@ -10,6 +10,7 @@ use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use crate::grid::Grid;
 
 type Span = [f64; 2];
 type Pt = (f64, f64);
@@ -598,6 +599,147 @@ fn items_value(items: &[Item]) -> Value {
     )
 }
 
+// ---- findDimensions ----
+
+/// A line as findDimensions reads it and sets it: its ends, length, class hint and use.
+pub struct Ln {
+    a: Pt,
+    b: Pt,
+    len: f64,
+    hint: String,
+    usage: String,
+}
+
+fn unit_pt(a: Pt) -> Pt {
+    let l0 = js::hypot2(a.0, a.1);
+    let l = if l0 == 0.0 || l0.is_nan() { 1.0 } else { l0 };
+    (a.0 / l, a.1 / l)
+}
+
+/// plan.ts's findDimensions' `loose` test: no other line (but i and k) runs within SNAP / 2 of p, near it.
+fn loose_at(grid: &mut Grid, lines: &[Ln], p: Pt, i: usize, k: usize) -> bool {
+    grid.around(p, SNAP).into_iter().all(|j| {
+        if j == k || j == i {
+            return true;
+        }
+        let o = &lines[j];
+        dist_pt(p, nearest_on(p, o.a, o.b)) > SNAP / 2.0
+    })
+}
+
+fn dist_pt(a: Pt, b: Pt) -> f64 {
+    js::hypot2(a.0 - b.0, a.1 - b.1)
+}
+
+/// plan.ts's findDimensions: dimension lines (long lines crossed by at least two slanted ticks whose own ends touch
+/// nothing), with their ticks and the extension lines that end at them. Sets the lines' use to "dim" as the TypeScript
+/// does, one by one, and returns how many dimension lines were found and which lines changed to "dim".
+pub fn find_dimensions(lines: &mut [Ln], grid: &mut Grid) -> (usize, Vec<usize>) {
+    let initial: Vec<bool> = lines.iter().map(|l| l.usage == "dim").collect();
+    let mut dims: Vec<usize> = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        if l.usage == "dim" && l.len >= 300.0 {
+            dims.push(i);
+        }
+    }
+    let mut found = 0;
+    for i in 0..lines.len() {
+        let (da, db, dlen) = (lines[i].a, lines[i].b, lines[i].len);
+        if lines[i].usage != "" || lines[i].hint == "wall" || dlen < 300.0 {
+            continue;
+        }
+        let r = sub(db, da);
+        let mut ticks: Vec<usize> = Vec::new();
+        for k in grid.along(da, db, 300.0) {
+            if k == i {
+                continue;
+            }
+            let s = &lines[k];
+            if (s.usage != "" && s.usage != "dim") || s.len > js::min(500.0, dlen * 0.5) {
+                continue;
+            }
+            let (sa, sb) = (s.a, s.b);
+            let w = sub(sb, sa);
+            let sv = cross(unit_pt(r), unit_pt(w)).abs();
+            // architectural ticks are slashes at about 45°
+            if !(0.42..=0.91).contains(&sv) {
+                continue;
+            }
+            let Some(hit) = cross_at(da, r, sa, w) else { continue };
+            if hit[1] < 0.3 || hit[1] > 0.7 || hit[0] < -0.05 || hit[0] > 1.05 {
+                continue;
+            }
+            if !loose_at(grid, lines, sa, i, k) || !loose_at(grid, lines, sb, i, k) {
+                continue;
+            }
+            ticks.push(k);
+        }
+        if ticks.len() < 2 {
+            continue;
+        }
+        lines[i].usage = "dim".to_string();
+        for k in ticks {
+            lines[k].usage = "dim".to_string();
+        }
+        dims.push(i);
+        found += 1;
+    }
+    for &i in &dims {
+        let (da, db, dlen) = (lines[i].a, lines[i].b, lines[i].len);
+        let r = sub(db, da);
+        for k in grid.along(da, db, SNAP) {
+            let (ea, eb, elen) = (lines[k].a, lines[k].b, lines[k].len);
+            if lines[k].usage != "" || lines[k].hint == "wall" || elen > 4000.0 {
+                continue;
+            }
+            let w = sub(eb, ea);
+            if cross(unit_pt(r), unit_pt(w)).abs() < 0.85 {
+                continue;
+            }
+            let Some([td, te]) = cross_at(da, r, ea, w) else { continue };
+            if td < -SNAP / dlen || td > 1.0 + SNAP / dlen {
+                continue;
+            }
+            // meeting the dimension line near one of its own ends, a little short or a little past
+            let off = if te < 0.0 {
+                -te * elen
+            } else if te > 1.0 {
+                (te - 1.0) * elen
+            } else {
+                0.0
+            };
+            let from_end = js::min(te.abs(), (1.0 - te).abs()) * elen;
+            if off > SNAP || from_end > js::max(SNAP, 0.25 * elen) {
+                continue;
+            }
+            lines[k].usage = "dim".to_string();
+        }
+    }
+    let changed = (0..lines.len()).filter(|&k| lines[k].usage == "dim" && !initial[k]).collect();
+    (found, changed)
+}
+
+/// The lines of findDimensions' input: {ax, ay, bx, by, len, hint, use}, every number finite (else the TypeScript runs).
+fn dim_lines(v: &Value) -> Result<Vec<Ln>, String> {
+    let items = v.as_arr().ok_or("a line list is expected")?;
+    items
+        .iter()
+        .map(|o| {
+            let n = |k: &str| -> Result<f64, String> {
+                let x = o.get(k).as_f64().ok_or_else(|| to_typescript("a line has no number"))?;
+                if !x.is_finite() {
+                    return Err(to_typescript("a line is not finite"));
+                }
+                Ok(x)
+            };
+            let text = |k: &str| -> Result<String, String> {
+                o.get(k).as_str().map(|s| s.to_string()).ok_or_else(|| to_typescript("a line has no class text"))
+            };
+            Ok(Ln { a: (n("ax")?, n("ay")?), b: (n("bx")?, n("by")?), len: n("len")?, hint: text("hint")?, usage: text("use")? })
+        })
+        .collect()
+}
+
 // ---- hintOf ----
 
 /// Whether `s` holds one of the (lowercase ASCII) words, in any ASCII case.
@@ -653,6 +795,24 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         let mut lines = line_list(input.at(0))?;
         let (fams, swaps) = find_families(&mut lines);
         return Ok(families_value(&lines, &fams, &swaps));
+    }
+    if op == 14 {
+        let mut lines = dim_lines(input.at(0))?;
+        let geo = input.at(1);
+        let finite = |k: &str| -> Result<f64, String> {
+            geo.get(k).as_f64().filter(|x| x.is_finite()).ok_or_else(|| to_typescript("the grid has no number"))
+        };
+        let (x0, y0, size) = (finite("x0")?, finite("y0")?, finite("size")?);
+        if size <= 0.0 {
+            return Err(to_typescript("the grid's cell is not positive"));
+        }
+        // the grid of the lines' own segments (plan.ts's gridOf, at pad 0)
+        let mut grid = Grid::new(x0, y0, size, lines.len());
+        for (k, l) in lines.iter().enumerate() {
+            grid.segment(k, l.a, l.b, 0.0);
+        }
+        let (found, changed) = find_dimensions(&mut lines, &mut grid);
+        return Ok(Obj::new().set("found", found as f64).set("set", Value::Nums(changed.iter().map(|&k| k as f64).collect())).into());
     }
     if op == 13 {
         let cls = input.at(0).as_str().ok_or_else(|| to_typescript("a class name is a string"))?;

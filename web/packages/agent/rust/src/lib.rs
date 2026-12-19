@@ -6,6 +6,7 @@
 //! (the operation less the range's start, as its own number).
 
 pub mod check3d;
+pub mod grid;
 pub mod plan;
 
 use rodeo_format::Value;
