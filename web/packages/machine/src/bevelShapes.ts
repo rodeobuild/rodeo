@@ -5,8 +5,9 @@
 // module, dedendum 1.25 modules at the heel, tapering to the apex. Pure geometry in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { HoleDrawing } from "./machineShapes.ts";
-import { keyway } from "./machineShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { drawingOf, keyway, type HoleDrawing } from "./machineShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** points round the fillet's quarter circle */
 const FILLET_STEPS = 8;
@@ -163,7 +164,7 @@ function bodies(p: BevelPair, pinionLeft: boolean): Record<BevelWhich, Pt> {
  * toward the pitch apex at 0; and `body`, the way the member's axis runs from the apex in the side
  * view, as a unit vector.
  */
-export function bevelTurnings(p: BevelPair, which: readonly BevelWhich[], pinionLeft: boolean): { profile: Pt[]; body: Pt }[] {
+export function bevelTurningsTs(p: BevelPair, which: readonly BevelWhich[], pinionLeft: boolean): { profile: Pt[]; body: Pt }[] {
   const body = bodies(p, pinionLeft);
   return which.map((w) => ({ profile: halfSection(p, w, false).outline.map((q) => ({ x: q.y, y: q.x })), body: body[w] }));
 }
@@ -174,7 +175,7 @@ export function bevelTurnings(p: BevelPair, which: readonly BevelWhich[], pinion
  * With `beyond`, each axis from past its back to the apex, and the pitch cone's line from past the
  * heel to the apex.
  */
-export function bevelSide(p: BevelPair, which: readonly BevelWhich[], pinionLeft: boolean, beyond: number | null): HoleDrawing {
+export function bevelSideTs(p: BevelPair, which: readonly BevelWhich[], pinionLeft: boolean, beyond: number | null): HoleDrawing {
   const d: HoleDrawing = { outlines: [], lines: [], circles: [], arcs: [] };
   const body = bodies(p, pinionLeft);
   for (const w of which) {
@@ -200,7 +201,7 @@ export function bevelSide(p: BevelPair, which: readonly BevelWhich[], pinionLeft
  * toe, the recess, and the bore with its keyway at the top; with `beyond`, the pitch circle and
  * centre lines reaching that far past the outside.
  */
-export function bevelFront(p: BevelPair, which: BevelWhich, beyond: number | null): HoleDrawing {
+export function bevelFrontTs(p: BevelPair, which: BevelWhich, beyond: number | null): HoleDrawing {
   const d: HoleDrawing = { outlines: [], lines: [], circles: [], arcs: [] };
   const g = p[which];
   const pts = memberPoints(p, which);
@@ -216,4 +217,43 @@ export function bevelFront(p: BevelPair, which: BevelWhich, beyond: number | nul
     d.lines.push([{ x: -reach, y: 0 }, { x: reach, y: 0 }], [{ x: 0, y: -reach }, { x: 0, y: reach }]);
   }
   return d;
+}
+
+// The routed exports: each builds its whole drawing (or its profiles) in machine.wasm (module 5: one call) and falls back on
+// its TypeScript body (the *Ts functions above) when the module is not in or hands its input over. A pair crosses as its
+// module, shaft angle, face width and the two members, and a member is drawn by its 0 (gear) or 1 (pinion).
+
+/** A pair's arguments as machine.wasm reads them: [module, shaftAngle, faceWidth, gear, pinion]. */
+function pairArgs(p: BevelPair): unknown[] {
+  const member = (m: BevelMember): unknown[] => [m.teeth, m.mounting, m.hubDiameter, m.hubProjection, m.bore, m.key ? [m.key.width, m.key.depth] : null, m.recess, m.fillet];
+  return [p.module, p.shaftAngle, p.faceWidth, member(p.gear), member(p.pinion)];
+}
+
+/** A member as the module names it: 0 for the gear, 1 for the pinion. */
+const whichOf = (w: BevelWhich): number => (w === "gear" ? 0 : 1);
+
+/** A flat [x0, y0, ...] list back as points. */
+function ptsOf(flat: ArrayLike<number>): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i + 1 < flat.length; i += 2) out.push({ x: flat[i]!, y: flat[i + 1]! });
+  return out;
+}
+
+/** A member seen down its axis from the apex: see bevelFrontTs. */
+export function bevelFront(p: BevelPair, which: BevelWhich, beyond: number | null): HoleDrawing {
+  const out = wasm.call(501, [...pairArgs(p), whichOf(which), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : bevelFrontTs(p, which, beyond);
+}
+
+/** The members cut through their axes: see bevelSideTs. */
+export function bevelSide(p: BevelPair, which: readonly BevelWhich[], pinionLeft: boolean, beyond: number | null): HoleDrawing {
+  const out = wasm.call(502, [...pairArgs(p), which.map(whichOf), pinionLeft ? 1 : 0, beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : bevelSideTs(p, which, pinionLeft, beyond);
+}
+
+/** The members' profiles to turn, each with its body's direction: see bevelTurningsTs. */
+export function bevelTurnings(p: BevelPair, which: readonly BevelWhich[], pinionLeft: boolean): { profile: Pt[]; body: Pt }[] {
+  const out = wasm.call(503, [...pairArgs(p), which.map(whichOf), pinionLeft ? 1 : 0]);
+  if (out === NO_WASM) return bevelTurningsTs(p, which, pinionLeft);
+  return (out as { profile: Float64Array; body: Float64Array }[]).map((t) => ({ profile: ptsOf(t.profile), body: { x: t.body[0]!, y: t.body[1]! } }));
 }
