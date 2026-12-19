@@ -151,7 +151,8 @@ function packFace(face: ModelFace, chunks: Chunks): PackedFace | null {
   const count = Math.min(src.drawRange.count, index ? index.count : pos.count);
   if (count <= 0) return null;
   // each corner's vertex, re-indexed in the order the vertices are first used (ids: each new vertex's old number)
-  const vertexOf = index ? Uint32Array.from({ length: count }, (_, k) => index.getX(k)) : null;
+  // a plain index attribute's getX(k) is its array's k-th entry, so the array itself is the corners' vertices
+  const vertexOf = index ? index.array : null;
   const { triangles, ids } = remapFaces(vertexOf, count);
   const positions = new Float32Array(ids.length * 3);
   const uvs = uv ? new Float32Array(ids.length * 2) : null;

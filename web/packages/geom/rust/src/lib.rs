@@ -23,6 +23,7 @@ pub mod mesh_pick;
 pub mod mesh_place;
 pub mod mesh_solid;
 pub mod pack;
+pub mod pack_faces;
 pub mod power;
 pub mod project;
 pub mod section;
@@ -58,6 +59,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             0 => snap::edge_snap(&input),
             _ => Err(format!("no operation {op}")),
         },
+        31 => pack_faces::call(own, input),
         13 => match own {
             3..=5 => align::call(own, input),
             6..=10 => project::call(own, input),
