@@ -59,7 +59,7 @@ import {
   type TrussPlan,
   type TrussProfile,
   type TrussSection,
-} from "../rigShapes.ts";
+} from "@rodeo.build/stage/rigShapes";
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { toast } from "../toast.ts";

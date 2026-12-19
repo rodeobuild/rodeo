@@ -8,7 +8,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
-import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
+import type { MarkerDrawing } from "./markerShapes.ts";
 
 export type SoftGoodsFunction = "curtain" | "border" | "pipeDrape";
 export type CurtainOpening = "none" | "left" | "right" | "centre";

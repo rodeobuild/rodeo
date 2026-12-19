@@ -6,7 +6,7 @@
 
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
-import { keyDrawing, keyRows, type KeyCorner, type KeyOptions } from "../../../app/equipmentKeyShapes.ts";
+import { keyDrawing, keyRows, type KeyCorner, type KeyOptions } from "@rodeo.build/stage/equipmentKeyShapes";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../../app/ext.ts";
 import { lightingDevice } from "@rodeo.build/stage/lightingDeviceShapes";
 import { showDialog } from "../../../app/menubar.ts";

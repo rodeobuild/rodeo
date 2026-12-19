@@ -9,7 +9,7 @@ import { h } from "../../../app/dom.ts";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget, type PluginWidgetStates } from "../../../app/ext.ts";
 import { showDialog } from "../../../app/menubar.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
-import { DEFAULT_THRESHOLDS, gridNormal, gridPoints, gridProblem, illumText, illumUnit, inDrawing, offsetOfTilt, readingParts, thresholdColour, tiltOfOffset, type PhotoGridSpec, type PhotoThresholds } from "../../../app/photometerShapes.ts";
+import { DEFAULT_THRESHOLDS, gridNormal, gridPoints, gridProblem, illumText, illumUnit, inDrawing, offsetOfTilt, readingParts, thresholdColour, tiltOfOffset, type PhotoGridSpec, type PhotoThresholds } from "@rodeo.build/stage/photometerShapes";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
 import { formatLength } from "@rodeo.build/vwx/units";

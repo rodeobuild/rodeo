@@ -5,7 +5,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { placeAtNextClick } from "../../../app/placeAt.ts";
-import { ledScreen, television, videoScreen, type ScreenPlan, type VideoScreen } from "../../../app/screenShapes.ts";
+import { ledScreen, television, videoScreen, type ScreenPlan, type VideoScreen } from "@rodeo.build/stage/screenShapes";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";

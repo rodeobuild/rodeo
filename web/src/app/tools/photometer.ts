@@ -4,7 +4,7 @@
 // features/theatre/beam/photometers.ts draws them and works out their readings. Esc cancels.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { gridProblem, gridFromClicks, gridPoints, inDrawing, tiltOfOffset, type GridPlacement } from "../photometerShapes.ts";
+import { gridProblem, gridFromClicks, gridPoints, inDrawing, tiltOfOffset, type GridPlacement } from "@rodeo.build/stage/photometerShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField } from "../toolPrefs.ts";

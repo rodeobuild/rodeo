@@ -1,7 +1,7 @@
 // Node check of the Photometer's sums. Run from web/: npx tsx src/app/photometerShapes.check.ts
 
 import assert from "node:assert/strict";
-import { illuminance, luxOn, peakCandela, type Photometric } from "@rodeo.build/stage/photometry";
+import { illuminance, luxOn, peakCandela, type Photometric } from "./photometry.ts";
 import { DEFAULT_THRESHOLDS, gridFromClicks, gridNormal, gridPoints, gridProblem, illumText, illumUnit, inDrawing, offsetOfTilt, readingParts, thresholdColour, tiltOfOffset, MAX_READINGS } from "./photometerShapes.ts";
 
 const near = (a: number, b: number, tol = 1e-6): void => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);

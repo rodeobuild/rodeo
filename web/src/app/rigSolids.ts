@@ -6,7 +6,7 @@
 // Kept apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { bayStations, junctionProblem, JUNCTION_ARMS, sectionProblem, type CurvedTruss, type JunctionKind, type StraightTruss, type TrussSection } from "./rigShapes.ts";
+import { bayStations, junctionProblem, JUNCTION_ARMS, sectionProblem, type CurvedTruss, type JunctionKind, type StraightTruss, type TrussSection } from "@rodeo.build/stage/rigShapes";
 import { prism, tube, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
 
 /** most members a truss is drawn with in 3D: past it the piece is refused, not made slow */

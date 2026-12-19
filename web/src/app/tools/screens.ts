@@ -16,8 +16,8 @@
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { placed } from "@rodeo.build/stage/detailShapes";
 import { MAX_ARRAY_BOXES, speaker, speakerArray, type ArraySpeaker, type Speaker, type SpeakerArray, type SpeakerPlan } from "@rodeo.build/building/mepShapes";
-import { blendAreas, blendedScreen, ledScreen, MAX_AREAS, MAX_MODULES, television, videoScreen, type BlendedScreen, type Coverage, type LedBase, type LedBasis, type LedScreen, type LedShape, type MultipleProjector, type ScreenFeet, type ScreenFrame, type ScreenPlan, type ScreenSupport, type ScreenType, type Television, type TvType, type VideoScreen, type ZoneReference } from "../screenShapes.ts";
-import { MAX_UPRIGHTS, PIPE_DIAMETER, softGoods, type CurtainOpening, type EndMarks, type SoftGoods, type SoftGoodsFunction } from "../softGoodsShapes.ts";
+import { blendAreas, blendedScreen, ledScreen, MAX_AREAS, MAX_MODULES, television, videoScreen, type BlendedScreen, type Coverage, type LedBase, type LedBasis, type LedScreen, type LedShape, type MultipleProjector, type ScreenFeet, type ScreenFrame, type ScreenPlan, type ScreenSupport, type ScreenType, type Television, type TvType, type VideoScreen, type ZoneReference } from "@rodeo.build/stage/screenShapes";
+import { MAX_UPRIGHTS, PIPE_DIAMETER, softGoods, type CurtainOpening, type EndMarks, type SoftGoods, type SoftGoodsFunction } from "@rodeo.build/stage/softGoodsShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
