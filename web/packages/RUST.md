@@ -675,15 +675,11 @@ when its fix lands.
   the two equality tiers, the separators a match, the lower-case count without units; warm 10,000 names 13.7 to 15.4
   against 26 to 31 ms (0.49 to 0.53x; was 20.6 against 18 to 22.7), 10 names 0.52x, 1,000 0.69x. First call after
   warmHere (2.4 ms, idle): 0.31 against 0.85 ms at 10 names, 3.5 against 10.5 at 1,000, 26 against 43 at 10,000.
-  runQuery (18,000 objects): a snapshot per scope (query.ts snapshotOf) holds the objects, the env and each field's
-  numbers (Float64Array, numberColumn) and texts (each distinct string once, then codes, textColumn). It is kept while
-  doc.objects returns the same arrays: the document rebuilds its index with each edit, so that is the revision there is
-  (vwx has no revision counter; the check is by array identity). A repeat query, warm: module 2.3 to 5.1 ms against
-  runQueryTs 16.6 to 30 ms; the same code with no module 2.05 ms, so the module's per-call copy of each numeric column
-  (about 0.9 ms) makes it slower than its own TypeScript on repeats. First call on a fresh document: module 30 to 70 ms,
-  runQueryTs 23 to 34 ms. Open: hold the columns in the module (gen-checked, copied once per snapshot) so a repeat copies
-  nothing. Record-name and colour edits that do not rebuild the index would be missed (snapshot not yet checked for
-  them).
+  runQuery (18,000 objects): 10.5 to 17 ms in both paths, level (was 16.5 against 10.5): the batch now runs in chunks of
+  1,024 that stop at the cap, and an `and` or `or` tests its later items only on the objects still open. The numeric
+  compare crossed flat is about 1% of the query: the rest is the object walk (geom's shapeBBox per object for width, x,
+  y and area), which stays TypeScript; the fix is to hold the searchable numbers in the module across queries, built per
+  document version (needs a revision from vwx's document to drop it on edit).
 - machine: small parts pay the fixed crossing cost (about 2 µs a call) on drawings of tens of points: rivet 2.20
   against 0.39 µs, clevis pin 2.49 against 0.23, wing nut 3.63 against 1.06, parallel key 2.07 against 0.38, spur gear
   side 3.23 against 1.61, sprocket side 3.86 against 1.88, linear chain 12.95 against 8.05, spoke openings 11.79 against
