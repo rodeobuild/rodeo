@@ -5,7 +5,10 @@
 // from the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { CHAR_WIDTH, type MarkerDrawing } from "./markerShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { ptsOfFlat } from "./detailShapes.ts";
+import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "./markerShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** one rack unit, mm (EIA-310: 1.75 in) */
 export const RACK_UNIT = 44.45;
@@ -31,8 +34,43 @@ const LONG_TICK = 0.6;
 /** room either side of a column's labels, against the text height */
 const PAD = 0.25;
 
-/** The ruler, its foot on the origin and running up from it, or why it can't be drawn. */
+/** The ruler's lines, four numbers a line (from x, y to x, y), as two points each. */
+function linesOfFlat(flat: ArrayLike<number>): Pt[][] {
+  const out: Pt[][] = new Array(flat.length >> 2);
+  for (let i = 0; i < out.length; i++) {
+    const o = 4 * i;
+    out[i] = [
+      { x: flat[o]!, y: flat[o + 1]! },
+      { x: flat[o + 2]!, y: flat[o + 3]! },
+    ];
+  }
+  return out;
+}
+
+/**
+ * The ruler, its foot on the origin and running up from it, or why it can't be drawn: stage.wasm's
+ * (op 701) answer, or the TypeScript body (rackRulerTs) without it. The length of every fifth unit is
+ * formatted here (the callback is a formatter, so the module gets the same labels it would be asked for).
+ */
 export function rackRuler(r: RackRuler): MarkerDrawing | string {
+  if (!Number.isInteger(r.units) || r.units < 1 || !(r.textHeight > 0)) return rackRulerTs(r);
+  const lengths: string[] = [];
+  for (let k = 0; k <= Math.floor(r.units / 5); k++) lengths.push(r.length(5 * k * RACK_UNIT));
+  const out = wasm.call(701, [r.units, r.baseOffset, r.textHeight, lengths]);
+  if (out === NO_WASM) return rackRulerTs(r);
+  const [outline, lines, nums, kinds] = out as [Float64Array, Float64Array, Float64Array, Float64Array];
+  const texts: MarkerText[] = [];
+  for (let i = 0; i < nums.length / 3; i++) {
+    const kind = kinds[2 * i]!;
+    const ref = kinds[2 * i + 1]!;
+    const text = kind === 0 ? String(ref) : kind === 1 ? lengths[ref]! : kind === 2 ? "U" : r.unitName;
+    texts.push({ at: { x: nums[3 * i]!, y: nums[3 * i + 1]! }, text, height: nums[3 * i + 2]!, justify: kind <= 1 ? "right" : "centre" });
+  }
+  return { outlines: [ptsOfFlat(outline.subarray(0, 8)), ptsOfFlat(outline.subarray(8, 16))], lines: linesOfFlat(lines), circles: [], filled: [], texts };
+}
+
+/** rackRuler's TypeScript body (the one that runs without stage.wasm). */
+export function rackRulerTs(r: RackRuler): MarkerDrawing | string {
   if (!Number.isInteger(r.units) || r.units < 1) return "Give the rack ruler a Height of at least 1 RU.";
   if (!(r.textHeight > 0)) return "Set the rack ruler's text height more than 0.";
   const h = r.textHeight;
