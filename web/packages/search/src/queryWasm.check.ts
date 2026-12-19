@@ -236,6 +236,44 @@ console.log(`timing (best of 3, warm): runQuery on 18,000 objects: TypeScript ${
   check(snapshotStats.built === built2 && snapshotStats.reused === reused2 + 1, "after the edits, a repeat query reuses the new snapshot");
 }
 
+// The module holds a snapshot's numeric columns (ops 102 to 104): two columns for the two numeric tests, dropped when the
+// edit replaces the snapshot (so the count goes back, not up), and held again after a renew.
+{
+  const s = openVwx(blankDrawing("mm"), "held-check.vwx");
+  const d = s.doc;
+  const layer = d.layers()[0]!.id;
+  const ids = s.addObjects(layer, [
+    { kind: "rect", x0: 0, y0: 0, x1: 30, y1: 20 },
+    { kind: "rect", x0: 40, y0: 0, x1: 70, y1: 20 },
+    { kind: "rect", x0: 80, y0: 0, x1: 90, y1: 5 },
+    { kind: "rect", x0: 100, y0: 0, x1: 140, y1: 20 },
+  ]);
+  const numeric = "objects where width > 20 and x <= 120";
+  const idsOf = (run: typeof runQuery, src: string): string[] => {
+    const out = run(d, src);
+    if (!out.ok) throw new Error(`${src}: ${out.error}`);
+    return out.run.hits.map((h) => h.id);
+  };
+  const expected = idsOf(runQueryTs, numeric);
+  const base = wasm.held();
+  check(same(idsOf(runQuery, numeric), expected), "held: the numeric query agrees with runQueryTs");
+  check(wasm.held() === base + 2, `held: the two numeric columns are held (${wasm.held() - base} more)`);
+  check(same(idsOf(runQuery, numeric), expected), "held: a repeat numeric query agrees");
+  check(wasm.held() === base + 2, `held: a repeat query holds nothing more (${wasm.held() - base} more)`);
+
+  // an edit replaces the snapshot: its columns are dropped, and the new one's are held
+  s.setObjectName(ids[0]!, "held rename");
+  check(same(idsOf(runQuery, numeric), expected), "held: after an edit the numeric query agrees");
+  check(wasm.held() === base + 2, `held: the replaced snapshot's columns were dropped (${wasm.held() - base} more)`);
+
+  // a renewed module holds nothing: the columns are copied in again, and the answer is the same
+  await wasm.use(null);
+  await wasm.use(bytes);
+  check(wasm.held() === 0, `held: a renewed module holds nothing (${wasm.held()})`);
+  check(same(idsOf(runQuery, numeric), expected), "held: after a renew the numeric query agrees");
+  check(wasm.held() === 2, `held: after a renew the columns are held again (${wasm.held()})`);
+}
+
 console.log(`queryWasm.check: ${cases} cases, ${nonEmpty} with a non-empty answer, ${failures} failures`);
 if (failures) process.exit(1);
 console.log("all checks passed");

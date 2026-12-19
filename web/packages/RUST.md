@@ -688,8 +688,14 @@ when its fix lands.
   both, agrees with runQueryTs, and a query with no edit in between reuses the snapshot. Measured before the revision
   (array identity keyed): a repeat query, warm: module 2.3 to 5.1 ms against runQueryTs 16.6 to 30 ms; the same code with no
   module 2.05 ms, so the module's per-call copy of each numeric column (about 0.9 ms) makes it slower than its own
-  TypeScript on repeats. First call on a fresh document: module 30 to 70 ms, runQueryTs 23 to 34 ms. Open: hold the
-  columns in the module per snapshot (keyed, dropped with the snapshot), so a repeat copies nothing.
+  TypeScript on repeats. First call on a fresh document: module 30 to 70 ms, runQueryTs 23 to 34 ms.
+  Held columns (ops 102 to 104, keyed per snapshot, dropped with it through a FinalizationRegistry and on replace, -1 when
+  not held): a repeat copies nothing. Measured at 18,000 objects (real drawing, three layers, the check's query, warm best of
+  5): module repeat 2.07 ms, runQueryTs 15.98 ms, TypeScript snapshot path 0.91 ms; first query after a rename: module 9.77
+  ms, runQueryTs 14.04 ms, TypeScript snapshot path 9.44 ms. The module wins on the first query after an edit against
+  runQueryTs but not against the TypeScript snapshot path, and it loses on repeats: the remaining cost is the call and the
+  per-object work that stays in TypeScript (kind and visibility tests, hit collection), not the copy. Open: that
+  per-object work, and the call cost.
   them).
 - machine: small parts pay the fixed crossing cost (about 2 µs a call) on drawings of tens of points: rivet 2.20
   against 0.39 µs, clevis pin 2.49 against 0.23, wing nut 3.63 against 1.06, parallel key 2.07 against 0.38, spur gear

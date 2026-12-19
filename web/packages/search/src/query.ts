@@ -775,7 +775,7 @@ function maskOf(cond: Condition, snap: Snapshot): Uint8Array {
   }
   if (NUMERIC_FIELDS.has(cond.field)) {
     if (cond.value.num === null) return new Uint8Array(n);
-    return numMatchAll(cond.op, numberColumn(snap, cond.field), cond.value.num);
+    return numericMask(snap, cond.field, cond.op, cond.value.num);
   }
   if (TEXT_FIELDS.has(cond.field)) return textMask(cond, snap);
   return recordMask(cond, snap.objs, snap.env);
@@ -881,7 +881,16 @@ interface Snapshot {
   readonly env: Env;
   readonly nums: Map<Field, Float64Array>;
   readonly texts: Map<Field, Texts>;
+  /** the key its numeric columns are held under in search.wasm (ops 102 to 104): dropped with the snapshot */
+  readonly heldKey: number;
 }
+
+let nextSnapshotKey = 1;
+
+/** Drops a snapshot's columns in the module when the snapshot is collected (an explicit drop comes first when it is replaced). */
+const snapshotRegistry = new FinalizationRegistry<number>((key) => {
+  wasm.call(104, [key]);
+});
 
 /** a text field's values per object: object i's are codes[offsets[i] .. offsets[i + 1]), each an index into strings */
 interface Texts {
@@ -911,6 +920,7 @@ function snapshotOf(doc: VwxDocument, layerIds: readonly string[]): Snapshot {
     snapshotStats.reused++;
     return held;
   }
+  if (held) wasm.call(104, [held.heldKey]);
   const objs: ObjectInfo[] = [];
   const layerOf: string[] = [];
   arrays.forEach((list, i) => {
@@ -919,10 +929,30 @@ function snapshotOf(doc: VwxDocument, layerIds: readonly string[]): Snapshot {
       layerOf.push(layerIds[i]!);
     }
   });
-  const snap: Snapshot = { revision, layerOf, objs, env: makeEnv(doc, layerIds), nums: new Map(), texts: new Map() };
+  const heldKey = nextSnapshotKey++;
+  const snap: Snapshot = { revision, layerOf, objs, env: makeEnv(doc, layerIds), nums: new Map(), texts: new Map(), heldKey };
+  snapshotRegistry.register(snap, heldKey);
   per.set(key, snap);
   snapshotStats.built++;
   return snap;
+}
+
+/** The column index of each numeric field in search.wasm's held columns (query.rs's FIELDS order). */
+const COLUMN_INDEX: Partial<Record<Field, number>> = { width: 0, height: 1, x: 2, y: 3, area: 4, length: 5, lineweight: 6 };
+
+/**
+ * A numeric comparison over a snapshot's column (1 or 0 each): the module's held copy of the column answers it (op 103),
+ * copied in once (op 102) and again when the module does not hold it (never, or renewed); the TypeScript otherwise.
+ */
+function numericMask(snap: Snapshot, field: Field, op: Op, b: number): Uint8Array {
+  const column = numberColumn(snap, field);
+  const index = COLUMN_INDEX[field]!;
+  let out = wasm.call(103, [snap.heldKey, index, op, b]);
+  if (typeof out === "number") {
+    wasm.call(102, [snap.heldKey, index, column]);
+    out = wasm.call(103, [snap.heldKey, index, op, b]);
+  }
+  return out !== NO_WASM && typeof out !== "number" ? (out as Uint8Array) : numMatchAll(op, column, b);
 }
 
 /** Runs a query over the drawing: the hits in layer order, then object order. */
