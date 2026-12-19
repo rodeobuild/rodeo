@@ -4,7 +4,7 @@
 // face in the flat's plane. Pure: sizes in mm, and labels are written by the caller's `format`. Leaves out
 // joinery (halving, dados, screws, cleats), the skin's grain, and the stock's waste (cutlist.ts packs these).
 
-import type { MarkerDrawing } from "../../../app/markerShapes.ts";
+import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 import type { Pt } from "@rodeo.build/vwx";
 
 /** Solid stock, mm: its thickness and its face (the wider side). A 1x3 is 19 x 64. */

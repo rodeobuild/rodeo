@@ -6,7 +6,7 @@
 // input, output or consumer, and a narrow box with a cap for an overcurrent protector.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
+import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
 
 /** most output sockets a distributor draws */
 export const MAX_OUTPUTS = 48;

@@ -6,7 +6,7 @@
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import type { Part } from "../../../app/tools/detailing.ts";
 import { markerParts } from "../../../app/tools/markers.ts";
-import type { MarkerDrawing, MarkerText } from "../../../app/markerShapes.ts";
+import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
 import { placeAtNextClick } from "../../../app/placeAt.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";

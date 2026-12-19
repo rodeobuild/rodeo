@@ -7,7 +7,7 @@
 // can see it. Kept apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { MarkerDrawing } from "./markerShapes.ts";
+import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 
 export type TvType = "flat" | "crt" | "crtCurved";
 export type ZoneReference = "width" | "height" | "diagonal";

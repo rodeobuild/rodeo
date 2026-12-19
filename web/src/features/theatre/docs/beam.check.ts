@@ -4,7 +4,7 @@
 // 45°, and a 26° field pool is 2 × 6081 × tan 13° = 2808 mm across.
 
 import assert from "node:assert/strict";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { beamOf, poolMm } from "./beam.ts";
 
 /** an instrument with only the fields beamOf reads */

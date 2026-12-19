@@ -1,5 +1,5 @@
 // npx tsx src/features/theatre/looks/lightScenes.check.ts
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { deviceStateOf, fadeLevels, fadeSeconds, levelAt, movieTimes, parseSeconds, sceneChanges, scenesOf, type LightScene } from "./lightScenes.ts";
 
 let failed = 0;

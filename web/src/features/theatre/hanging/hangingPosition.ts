@@ -15,7 +15,7 @@ import { errorMessage, toast } from "../../../app/toast.ts";
 import type { BBox, EditSession, ObjectInfo, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { placedPlanLines } from "@rodeo.build/vwx";
 import { placeKey } from "../docs/equipmentKey.ts";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { fixtures, writeFixtures } from "../instrument.ts";
 import { freeName, hungWeight, NUMBER_DIRECTIONS, numberOrder, unitNumbers, within, type NumberDirection } from "./numbering.ts";
 import { ATTACH_MM, boxOf, FIELD, HANGING_POSITION, hangingPositions } from "./positions.ts";

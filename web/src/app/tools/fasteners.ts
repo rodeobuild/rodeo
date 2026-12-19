@@ -117,7 +117,7 @@ import {
   thumbScrewSolid,
   uBoltSolid,
 } from "../boltShapes.ts";
-import { placed } from "../detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import { lockProblem, lockWasher, nut, nutBody, nutProblem, plainWasher, washerProblem, type FastenerStandard, type FastenerView, type NutSize, type NutType, type PlainWasher, type WasherType } from "../fastenerShapes.ts";
 import { LOCK_TYPES, NUT_TYPES, WASHER_TYPES } from "../fastenerTables.ts";
 import { combination, combinationProblem, combinationSolid, itemHeight, screw, screwProblem, underHead, type Combination, type Screw, type ScrewHead, type StackItem } from "../screwShapes.ts";

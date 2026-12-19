@@ -3,7 +3,7 @@
 // Vectorworks' Fence settings place them. Kept apart from the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Drawing } from "./detailShapes.ts";
+import type { Drawing } from "@rodeo.build/stage/detailShapes";
 import { degToRad, dist, offsetPolyline } from "@rodeo.build/geom/geom";
 
 /** Draw 2D: a simple line, a line with square or round posts, or full detail */

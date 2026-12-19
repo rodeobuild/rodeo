@@ -5,7 +5,7 @@
 // Export ASCII Patch writes it as Vectorworks does (asciiPatch): Clear Patch only when asked for, and a device
 // of several channels patched channel after channel to dimmer after dimmer.
 
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { absoluteOf, describeFixture, isPatched } from "./patch.ts";
 
 /** A console line stays under 80 characters, so older consoles read it whole. */

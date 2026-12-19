@@ -3,9 +3,11 @@
 // most and each item's points are carried along that plane's normal onto it, standing up along the surface's
 // normal where they meet it. Kept apart from the dialog so it runs without the page.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { intersectMeshes, subtractMeshes, trimmedMesh } from "@rodeo.build/vwx/csg";
 import { openLoops } from "./powerPackShapes.ts";
 import { isClosedMesh, ringSlab, stitched, type Vec3 } from "./solidOps.ts";
+import { wasm } from "./wasm.ts";
 
 export type Point = readonly [number, number, number];
 type Flat = readonly [number, number];
@@ -96,8 +98,44 @@ const ringArea = (r: readonly Flat[]): number => {
   return Math.abs(sum) / 2;
 };
 
-/** How a flat object or open surface takes an array, or why it won't. */
+/** How a flat object or open surface takes an array, or why it won't. Routed to the module (op 911). */
 export function baseSurface(tris: ArrayLike<number>): BaseSurface | string {
+  const out = wasm.call(911, [Float64Array.from(tris)]);
+  if (out === NO_WASM) return baseSurfaceTs(tris);
+  if (typeof out === "string") return out;
+  return baseFromWire(out);
+}
+
+/** The base as the module sends it, with its grid rebuilt as the Map the TypeScript keeps. */
+export function baseFromWire(o: unknown): BaseSurface {
+  const w = o as Omit<BaseSurface, "grid"> & { grid: [string, number[]][] };
+  return { centre: w.centre, ex: w.ex, ey: w.ey, normal: w.normal, width: w.width, height: w.height, flat: w.flat, depth: w.depth, points: w.points, triangles: w.triangles, uv: w.uv, faceNormals: w.faceNormals, pointNormals: w.pointNormals, rims: w.rims, grid: new Map(w.grid), cell: w.cell };
+}
+
+/** The base as flat numbers for the module (slots 0 to 15); the grid's cells as key and triangle list. */
+export function baseWire(b: BaseSurface): unknown[] {
+  return [
+    Float64Array.from(b.centre),
+    Float64Array.from(b.ex),
+    Float64Array.from(b.ey),
+    Float64Array.from(b.normal),
+    b.width,
+    b.height,
+    b.flat,
+    b.depth,
+    Float64Array.from(b.points.flat()),
+    Float64Array.from(b.triangles.flat()),
+    Float64Array.from(b.uv.flat()),
+    Float64Array.from(b.faceNormals.flat()),
+    Float64Array.from(b.pointNormals.flat()),
+    b.rims.map((r) => Float64Array.from(r.flat())),
+    Array.from(b.grid, ([k, l]): [string, Float64Array] => [k, Float64Array.from(l)]),
+    b.cell,
+  ];
+}
+
+/** baseSurface in TypeScript alone: the fallback where the module is not in use, and what its check compares with. */
+export function baseSurfaceTs(tris: ArrayLike<number>): BaseSurface | string {
   const mesh = stitched(tris);
   const { points, triangles } = mesh;
   if (!triangles.length) return "This object shows no faces.";
@@ -283,7 +321,20 @@ function relation(corners: readonly Flat[], rims: readonly (readonly Flat[])[]):
 }
 
 /** The rectangles of the array, or why there aren't any. `itemW` and `itemH` only matter when an item has no size that way. */
+/** The array's rectangles on the base, or why there are none. Routed to the module (op 912). */
 export function arrayLayout(base: BaseSurface, o: ArrayOptions): ArrayLayout | string {
+  const out = wasm.call(912, layoutWire(base, o));
+  if (out === NO_WASM) return arrayLayoutTs(base, o);
+  return out as ArrayLayout | string;
+}
+
+/** arrayLayout's input as the module reads it: the base's width, height and rims, the options' numbers and the edge. */
+export function layoutWire(base: BaseSurface, o: ArrayOptions): unknown[] {
+  return [base.width, base.height, base.rims.map((r) => Float64Array.from(r.flat())), Float64Array.from([o.originX, o.originY, o.rotation, o.modeX === "count" ? 1 : 0, o.modeY === "count" ? 1 : 0, o.countX, o.countY, o.distanceX, o.distanceY, o.offsetX, o.offsetY, o.shiftX, o.shiftY]), o.edge === "omit"];
+}
+
+/** arrayLayout in TypeScript alone: the fallback where the module is not in use, and what its check compares with. */
+export function arrayLayoutTs(base: BaseSurface, o: ArrayOptions): ArrayLayout | string {
   const fit = (mode: Repeat, extent: number, count: number, offset: number, distance: number): number => {
     if (mode === "distance") return distance;
     const span = (count - 1) * offset + 1;
@@ -333,7 +384,15 @@ export function arrayLayout(base: BaseSurface, o: ArrayOptions): ArrayLayout | s
 }
 
 /** The rectangles lying on the surface, as lines, for showing the array before it's made. */
+/** The lines of the array's rectangles on the surface. Routed to the module (op 913). */
 export function cellLines(base: BaseSurface, layout: ArrayLayout): number[] {
+  const out = wasm.call(913, [...baseWire(base), Float64Array.from(layout.cells.flatMap((c) => c.corners.flat()))]);
+  if (out === NO_WASM) return cellLinesTs(base, layout);
+  return out as number[];
+}
+
+/** cellLines in TypeScript alone: the fallback where the module is not in use, and what its check compares with. */
+export function cellLinesTs(base: BaseSurface, layout: ArrayLayout): number[] {
   const out: number[] = [];
   const parts = base.flat ? 1 : 4;
   for (const cell of layout.cells) {
@@ -351,7 +410,15 @@ export function cellLines(base: BaseSurface, layout: ArrayLayout): number[] {
 }
 
 /** The base's rims in the model, as lines. */
+/** The base's rims in the model, as lines. Routed to the module (op 914). */
 export function rimLines(base: BaseSurface): number[] {
+  const out = wasm.call(914, baseWire(base));
+  if (out === NO_WASM) return rimLinesTs(base);
+  return out as number[];
+}
+
+/** rimLines in TypeScript alone: the fallback where the module is not in use, and what its check compares with. */
+export function rimLinesTs(base: BaseSurface): number[] {
   const out: number[] = [];
   for (const rim of base.rims) {
     for (let i = 0; i < rim.length; i++) {
@@ -370,7 +437,15 @@ export interface ItemBox {
 }
 
 /** What's common to all the items: their box, by which they're fitted to the rectangles. */
+/** What's common to all the items: their box. Routed to the module (op 915). */
 export function itemBox(lists: readonly ArrayLike<number>[]): ItemBox | null {
+  const out = wasm.call(915, lists.map((l) => Float64Array.from(l)));
+  if (out === NO_WASM) return itemBoxTs(lists);
+  return out as ItemBox | null;
+}
+
+/** itemBox in TypeScript alone: the fallback where the module is not in use, and what its check compares with. */
+export function itemBoxTs(lists: readonly ArrayLike<number>[]): ItemBox | null {
   let [x0, y0, z0, x1, y1] = [Infinity, Infinity, Infinity, -Infinity, -Infinity];
   for (const list of lists) {
     for (let i = 0; i + 2 < list.length; i += 3) {

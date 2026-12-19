@@ -8,7 +8,7 @@
 // coverage of all of them together. Kept apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
+import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
 
 export type ReceptacleType = "regular" | "split" | "special" | "range" | "junction";
 export type ReceptacleConfig = "simplex" | "duplex" | "triplex" | "quad";

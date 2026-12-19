@@ -18,7 +18,7 @@
 import type { BBox, ObjectInfo, ObjectRecord, RecordValue, Shape, VwxDocument } from "@rodeo.build/vwx";
 import { arcRadii, isClosedShape, isFullArc, shapeBBox } from "../../app/shapes.ts";
 import { dist, unionBBox } from "@rodeo.build/geom/geom";
-import { isDerivedId, namesOf } from "./describe.ts";
+import { isDerivedId, namesOf } from "@rodeo.build/search/describe";
 
 export type Op = "=" | "!=" | ">" | "<" | ">=" | "<=" | "contains" | "startswith";
 

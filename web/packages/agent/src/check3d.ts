@@ -238,9 +238,17 @@ export interface SolidCheck {
 
 /**
  * Each top-level object's faces in `meshes` (the 3D view's model) checked as one solid, worst
- * first, and the objects that show only lines in 3D (3D polygons, loci).
+ * first, and the objects that show only lines in 3D (3D polygons, loci). Routed to agent.wasm
+ * (operation 402); checkSolidsTs answers when the module does not.
  */
 export function checkSolids(meshes: readonly Mesh3D[]): { solids: SolidCheck[]; linesOnly: string[] } {
+  const out = wasm.call(402, [meshes.map((m) => ({ objectId: m.objectId, layerId: m.layerId, triangles: m.triangles, edges: m.edges }))]);
+  if (out === NO_WASM) return checkSolidsTs(meshes);
+  return out as { solids: SolidCheck[]; linesOnly: string[] };
+}
+
+/** checkSolids in TypeScript (the module's operation 402 answers to the same values). */
+export function checkSolidsTs(meshes: readonly Mesh3D[]): { solids: SolidCheck[]; linesOnly: string[] } {
   const byObject = new Map<string, { layerId: string; parts: Float32Array[]; lines: boolean }>();
   for (const m of meshes) {
     let o = byObject.get(m.objectId);
@@ -268,8 +276,15 @@ export function checkSolids(meshes: readonly Mesh3D[]): { solids: SolidCheck[]; 
   return { solids, linesOnly };
 }
 
-/** In a sentence: how many of `solids` are closed (no holes), and what else was found. */
+/** In a sentence: how many of `solids` are closed (no holes), and what else was found. Routed to agent.wasm (operation 403). */
 export function closureVerdict(solids: readonly SolidCheck[]): string {
+  const out = wasm.call(403, [solids]);
+  if (out === NO_WASM) return closureVerdictTs(solids);
+  return out as string;
+}
+
+/** closureVerdict in TypeScript (the module's operation 403 answers to the same sentence). */
+export function closureVerdictTs(solids: readonly SolidCheck[]): string {
   if (!solids.length) return "There are no solids to check.";
   const closed = solids.filter((s) => s.closure.open === 0).length;
   const open = solids.reduce((n, s) => n + s.closure.open, 0);

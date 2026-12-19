@@ -2,7 +2,7 @@
 // symbol's name suggests, for the figures a device converted from it starts with, and which way a
 // converted device aims from its symbol's turn. Kept apart so it runs without the page.
 
-import { DEFAULT_TYPE } from "../fixture.ts";
+import { DEFAULT_TYPE } from "@rodeo.build/stage/fixture";
 
 /** words in a symbol's name and the generic type they suggest, the more particular first */
 const WORDS: readonly (readonly [RegExp, string])[] = [

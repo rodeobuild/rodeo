@@ -11,8 +11,10 @@
 // the agent chooses); angles in degrees counter-clockwise from +x.
 
 import earcut from "earcut";
+import { NO_WASM } from "@rodeo.build/format";
 import { cleanMesh, outward, subtractMeshes, unionMeshes } from "@rodeo.build/vwx/csg";
 import type { Pt } from "@rodeo.build/vwx/types";
+import { wasm } from "./wasm.ts";
 
 // ---- the contract ------------------------------------------------------------------------
 
@@ -711,6 +713,8 @@ const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFin
 /** Checked access to one element's (or one opening's) fields; every error names where it is and the field. */
 interface Reader {
   readonly where: string;
+  /** the element's spec as it was given */
+  readonly spec: Json;
   has(key: string): boolean;
   fail(message: string): never;
   /** a number within [lo, hi], `def` when absent (undefined: the field is needed) */
@@ -748,6 +752,7 @@ function reader(o: Json, where: string): Reader {
   };
   return {
     where,
+    spec: o,
     has: (key) => o[key] !== undefined && o[key] !== null,
     fail,
     raw,
@@ -1004,7 +1009,38 @@ interface Placed {
   sill: number;
 }
 
+/** One step of walls in Rust (build operation 604): a name from the output's counter, a group key, a part, or a note. */
+type BuildEvent =
+  | { e: "next"; base: string }
+  | { e: "group"; label: Piece[] }
+  | { e: "add"; cat: string; name: Piece[]; color: string; shape: Shape | null; group: Piece[] | null; opacity: number | null }
+  | { e: "note"; text: Piece[] };
+/** Text from the module: strings, and numbers standing for the result of an earlier next or group event. */
+type Piece = string | number;
+
+/** Replays the module's events onto the output, in order, so its counters and groups come out as the TypeScript's would. */
+function replay(events: readonly BuildEvent[], out: Out): void {
+  const slots: string[] = [];
+  const text = (t: readonly Piece[]): string => t.map((p) => (typeof p === "number" ? slots[p] : p)).join("");
+  for (const ev of events) {
+    if (ev.e === "next") slots.push(out.next(ev.base));
+    else if (ev.e === "group") slots.push(out.group(text(ev.label)));
+    else if (ev.e === "add") out.add(ev.cat, text(ev.name), ev.color, ev.shape, ev.group ? text(ev.group) : undefined, ev.opacity ?? undefined);
+    else out.note(text(ev.text));
+  }
+}
+
+/** walls, with the windows and doors in them: build operation 604, in Rust, marking the fields it read. */
 function buildWalls(r: Reader, out: Out): void {
+  const res = wasm.call(604, [r.where, r.spec, out.name ?? null]);
+  if (res === NO_WASM) return buildWallsTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildWalls' TypeScript body. */
+function buildWallsTs(r: Reader, out: Out): void {
   const { path, closed } = pathOf(r, "path", false);
   const t = r.num("thickness", 300, 20, 3000, " mm");
   const height = r.num("height", 2500, 50, 100_000, " mm");
@@ -1392,8 +1428,17 @@ function doorIn(q: Reader, hole: Hole, out: Out): void {
   }
 }
 
-/** A standalone window or door: placed by at and facing (or angle), or by a and b. */
+/** A standalone window or door: build operation 606, in Rust, marking the fields it read. */
 function buildOpening(r: Reader, out: Out, door: boolean): void {
+  const res = wasm.call(606, [r.where, r.spec, out.name ?? null, door ? "Door" : "Window"]);
+  if (res === NO_WASM) return buildOpeningTs(r, out, door);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildOpening's TypeScript body: placed by at and facing (or angle), or by a and b. */
+function buildOpeningTs(r: Reader, out: Out, door: boolean): void {
   const base = r.num("base", 0, -100_000, 100_000, " mm");
   const t = r.num("wallThickness", 300, 20, 3000, " mm");
   const line = r.pick("line", ["outer", "centre", "center"] as const, "outer");
@@ -1674,7 +1719,17 @@ function orthoBoxes(poly: readonly Pt[]): { o: Pt; u: Pt; v: Pt; boxes: Box[]; s
 const ROOF_STYLES = ["gable", "hip", "half-hip", "mono", "flat", "mansard"] as const;
 type RoofStyle = (typeof ROOF_STYLES)[number];
 
+/** a roof: build operation 614, in Rust, marking the fields it read */
 function buildRoof(r: Reader, out: Out): void {
+  const res = wasm.call(614, [r.where, r.spec, out.name ?? null]);
+  if (res === NO_WASM) return buildRoofTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildRoof's TypeScript body. */
+function buildRoofTs(r: Reader, out: Out): void {
   const raw = r.pts("outline", 3);
   let poly = tidy(raw);
   if (poly.length < 3) r.fail("outline needs at least 3 distinct corners");
@@ -2038,7 +2093,17 @@ function polygonOf(r: Reader, key: string): Pt[] {
   return ccwLoop(poly);
 }
 
+/** a slab or a floor: build operation 605, in Rust, marking the fields it read */
 function buildSlab(r: Reader, out: Out, floor: boolean): void {
+  const res = wasm.call(605, [r.where, r.spec, out.name ?? null, floor ? "Floor" : "Slab"]);
+  if (res === NO_WASM) return buildSlabTs(r, out, floor);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildSlab's TypeScript body. */
+function buildSlabTs(r: Reader, out: Out, floor: boolean): void {
   const outline = polygonOf(r, "outline");
   const top = r.num("top", 0, -100_000, 100_000, " mm");
   const thickness = r.num("thickness", 200, 1, 10_000, " mm");
@@ -2046,7 +2111,17 @@ function buildSlab(r: Reader, out: Out, floor: boolean): void {
   out.add("Floors", out.own(floor ? "Floor" : "Slab"), color, prismOf(outline, top - thickness, top));
 }
 
+/** a chimney: build operation 608, in Rust, marking the fields it read. */
 function buildChimney(r: Reader, out: Out): void {
+  const res = wasm.call(608, [r.where, r.spec, out.name ?? null, "Chimney"]);
+  if (res === NO_WASM) return buildChimneyTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildChimney's TypeScript body. */
+function buildChimneyTs(r: Reader, out: Out): void {
   let outline: Pt[];
   if (r.has("outline")) outline = polygonOf(r, "outline");
   else {
@@ -2095,7 +2170,17 @@ function buildChimney(r: Reader, out: Out): void {
   }
 }
 
+/** steps and stairs: build operation 607, in Rust, marking the fields it read. */
 function buildSteps(r: Reader, out: Out): void {
+  const res = wasm.call(607, [r.where, r.spec, out.name ?? null, "Steps"]);
+  if (res === NO_WASM) return buildStepsTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildSteps' TypeScript body. */
+function buildStepsTs(r: Reader, out: Out): void {
   const at = r.pt("at");
   const angle = r.num("angle", 90, -360, 360, "°");
   const width = r.num("width", 1000, 100, 50_000, " mm");
@@ -2130,7 +2215,17 @@ const SURFACES: Record<SurfaceKind, { color: string; top: number; thickness: num
   decking: { color: "#8a6a48", top: 150, thickness: 150, category: "Paving", label: "Decking" },
 };
 
+/** a surface (ground, lawn, bed, water, paving and the rest): build operation 609, in Rust, marking the fields it read. */
 function buildSurface(r: Reader, out: Out, kind: SurfaceKind): void {
+  const res = wasm.call(609, [r.where, r.spec, out.name ?? null, kind]);
+  if (res === NO_WASM) return buildSurfaceTs(r, out, kind);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildSurface's TypeScript body. */
+function buildSurfaceTs(r: Reader, out: Out, kind: SurfaceKind): void {
   const def = SURFACES[kind];
   const top = r.num("top", def.top, -100_000, 100_000, " mm");
   const thickness = r.num("thickness", def.thickness, 1, 10_000, " mm");
@@ -2175,7 +2270,17 @@ function buildSurface(r: Reader, out: Out, kind: SurfaceKind): void {
   }
 }
 
+/** a hedge: build operation 610, in Rust, marking the fields it read. */
 function buildHedge(r: Reader, out: Out): void {
+  const res = wasm.call(610, [r.where, r.spec, out.name ?? null, "Hedge"]);
+  if (res === NO_WASM) return buildHedgeTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildHedge's TypeScript body. */
+function buildHedgeTs(r: Reader, out: Out): void {
   const { path, closed } = pathOf(r, "path", false);
   const width = r.num("width", 600, 50, 10_000, " mm");
   const height = r.num("height", 1500, 50, 20_000, " mm");
@@ -2187,7 +2292,17 @@ function buildHedge(r: Reader, out: Out): void {
   for (const run of runs) out.add("Planting", label, color, prismOf(runPiece(run, width, -Infinity, Infinity), base, base + height), g);
 }
 
+/** a fence: build operation 611, in Rust, marking the fields it read. */
 function buildFence(r: Reader, out: Out): void {
+  const res = wasm.call(611, [r.where, r.spec, out.name ?? null, "Fence"]);
+  if (res === NO_WASM) return buildFenceTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildFence's TypeScript body. */
+function buildFenceTs(r: Reader, out: Out): void {
   const { path, closed } = pathOf(r, "path", false);
   const style = r.pick("style", ["panel", "picket", "post-and-rail", "close-board"] as const, "panel");
   const height = r.num("height", style === "picket" ? 1000 : style === "post-and-rail" ? 1200 : 1800, 300, 5000, " mm");
@@ -2337,7 +2452,17 @@ function octahedron(c: V3, r: number): Shape | null {
   return meshOf(v.flatMap((p, i) => [[p, v[(i + 1) % 4], up], [v[(i + 1) % 4], p, down]]));
 }
 
+/** a tree: build operation 612, in Rust, marking the fields it read. */
 function buildTree(r: Reader, out: Out): void {
+  const res = wasm.call(612, [r.where, r.spec, out.name ?? null, "Tree"]);
+  if (res === NO_WASM) return buildTreeTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildTree's TypeScript body. */
+function buildTreeTs(r: Reader, out: Out): void {
   const at = r.pt("at");
   const type = r.pick("type", ["deciduous", "conifer", "fruit"] as const, "deciduous");
   const H = r.num("height", type === "fruit" ? 3500 : type === "conifer" ? 8000 : 6000, 500, 60_000, " mm");
@@ -2381,7 +2506,17 @@ function buildTree(r: Reader, out: Out): void {
   }
 }
 
+/** a shrub: build operation 613, in Rust, marking the fields it read. */
 function buildShrub(r: Reader, out: Out): void {
+  const res = wasm.call(613, [r.where, r.spec, out.name ?? null, "Shrub"]);
+  if (res === NO_WASM) return buildShrubTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildShrub's TypeScript body. */
+function buildShrubTs(r: Reader, out: Out): void {
   const at = r.pt("at");
   const raw = r.raw("size");
   const [d, h] = isNum(raw) ? [raw, raw * 0.8] : r.size("size", [1200, 960], 100, 20_000);
@@ -2390,7 +2525,17 @@ function buildShrub(r: Reader, out: Out): void {
   out.add("Planting", out.own("Shrub"), color, blob([at.x, at.y, base + h * 0.47], [d / 2, d / 2, h / 2], seeded(at.x, at.y, 7), 0.12));
 }
 
+/** One of the plain solids (box, prism, cylinder, sphere, cone): build operation 602, in Rust, marking the fields it read. */
 function buildSolid(r: Reader, out: Out, kind: "box" | "prism" | "cylinder" | "sphere" | "cone"): void {
+  const res = wasm.call(602, [r.where, kind, r.spec]);
+  if (res === NO_WASM) return buildSolidTs(r, out, kind);
+  const { color, shape, used } = res as { color: string; shape: Shape | null; used: string[] };
+  for (const key of used) r.raw(key);
+  out.add("Objects", out.own(kind[0].toUpperCase() + kind.slice(1)), color, shape);
+}
+
+/** buildSolid's TypeScript body. */
+function buildSolidTs(r: Reader, out: Out, kind: "box" | "prism" | "cylinder" | "sphere" | "cone"): void {
   const name = out.own(kind[0].toUpperCase() + kind.slice(1));
   const color = r.color("color", "#bfbfbf");
   const base = kind === "sphere" ? 0 : r.num("base", 0, -1e6, 1e6, " mm");
@@ -2463,9 +2608,17 @@ function roundedRect(u0: number, v0: number, u1: number, v1: number, round: numb
   return tidy(out, 0.001);
 }
 
-/** One of a part's shapes as triangles, or an error naming it. */
-function partShape(r: Reader, list: string, i: number, s: Json): number[] {
-  const fail = (m: string): never => r.fail(`${list} ${i + 1}: ${m}`);
+/** One of a part's shapes as triangles, or an error naming it (build operation 601, in Rust). */
+export function partShape(where: string, list: string, i: number, s: Json): number[] {
+  const out = wasm.call(601, [where, list, i, s]);
+  return out !== NO_WASM ? (out as number[]) : partShapeTs(where, list, i, s);
+}
+
+/** partShape's TypeScript body. */
+export function partShapeTs(where: string, list: string, i: number, s: Json): number[] {
+  const fail = (m: string): never => {
+    throw new Error(`${where}: ${list} ${i + 1}: ${m}`);
+  };
   const nums = (v: unknown, n: number, what: string): number[] => (Array.isArray(v) && v.length === n && v.every(isNum) ? (v as number[]) : fail(`${what} must be ${n} numbers`));
   const known = new Set(["box", "plane", "from", "to", "outline", "rect", "round", "circle", "sides"]);
   const extra = Object.keys(s).filter((k) => !known.has(k));
@@ -2508,18 +2661,28 @@ function buildPart(r: Reader, out: Out): void {
   const adds = r.list("add");
   if (!adds.length) r.fail("add is needed: the shapes the part is made of");
   const cuts = r.list("cut");
-  const add = adds.map((s, i) => partShape(r, "add", i, s));
-  const cut = cuts.map((s, i) => partShape(r, "cut", i, s));
+  const add = adds.map((s, i) => partShape(r.where, "add", i, s));
+  const cut = cuts.map((s, i) => partShape(r.where, "cut", i, s));
   const total = [...add, ...cut].reduce((n, t) => n + t.length / 9, 0);
   if (total > PART_TRIANGLES) r.fail(`its shapes have ${Math.round(total)} triangles between them, more than ${PART_TRIANGLES} can be cut: use fewer sides on circles, or split it into parts`);
   const body = add.length > 1 ? unionMeshes(add, PART_TRIANGLES)?.triangles : Float64Array.from(add[0]);
   const solid = body && cut.length ? subtractMeshes(body, cut, PART_TRIANGLES)?.triangles : body;
   if (!solid || solid.length < 36) r.fail("nothing is left once the cuts are taken away");
   // specks under a hundredth of a millimetre go: they print as nothing and read as faults
-  const tris = outward(cleanMesh(solid, 0.01), 1e-6);
+  out.add("Parts", name, color, partMeshOf(outward(cleanMesh(solid, 0.01), 1e-6)));
+}
+
+/** A part's closed mesh from its cleaned triangles (x y z a corner, 9 a triangle): build operation 603, in Rust. */
+export function partMeshOf(tris: ArrayLike<number>): Shape | null {
+  const out = wasm.call(603, [tris]);
+  return out !== NO_WASM ? (out as Shape | null) : partMeshOfTs(tris);
+}
+
+/** partMeshOf's TypeScript body. */
+export function partMeshOfTs(tris: ArrayLike<number>): Shape | null {
   const faces: V3[][] = [];
   for (let i = 0; i + 8 < tris.length; i += 9) faces.push([[tris[i], tris[i + 1], tris[i + 2]], [tris[i + 3], tris[i + 4], tris[i + 5]], [tris[i + 6], tris[i + 7], tris[i + 8]]]);
-  out.add("Parts", name, color, meshOf(faces));
+  return meshOf(faces);
 }
 
 // ---- the build ---------------------------------------------------------------------------------

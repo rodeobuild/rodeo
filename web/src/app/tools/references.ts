@@ -15,7 +15,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
 import { gridLine, nextGridLabel, offsetPath, radialPath, sideOf, turnedPath, type BubbleEnds } from "../gridLineShapes.ts";
-import { referenceMarker, type LeaderKind, type ReferenceLeader } from "../markerShapes.ts";
+import { referenceMarker, type LeaderKind, type ReferenceLeader } from "@rodeo.build/stage/markerShapes";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, modeForKey, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";

@@ -12,12 +12,13 @@ import { toast } from "../../app/toast.ts";
 import { appContext, askAgent, canAsk, type AppContext } from "../../app/ext.ts";
 import { IS_MAC } from "../../app/menu.ts";
 import { store } from "../../app/state.ts";
-import { isScattered } from "./fuzzy.ts";
-import { namesOf } from "./describe.ts";
+import { isScattered } from "@rodeo.build/search/fuzzy";
+import { namesOf } from "@rodeo.build/search/describe";
 import { openQuery } from "./queryBar.ts";
 import { loadRecent, rememberRecent } from "./recent.ts";
-import { BROWSE_GROUPS, GROUP_ORDER, loadTutorials, objectItem, objectSearch, scoreItem, staticItems, tutorialsListed, type GroupName, type Item, type Scored } from "./items.ts";
+import { BROWSE_GROUPS, GROUP_ORDER, loadTutorials, objectItem, objectSearch, scoreItems, staticItems, tutorialsListed, type GroupName, type Item, type Scored } from "./items.ts";
 import { ASK_ICON, SEARCH_ICON } from "./glyphs.ts";
+import { startSearchWasm } from "../../app/searchWasm.ts";
 import { showUsages } from "./usagesDialog.ts";
 
 /** How many objects a query lists at most. */
@@ -71,6 +72,7 @@ export function openSearch(initial = "", ask = false): void {
     session.input.focus();
     return;
   }
+  startSearchWasm();
   const ctx = appContext();
   if (!ctx) return;
   const input = h("input", {
@@ -274,11 +276,7 @@ function sectionsFor(s: Session, query: string): Section[] {
     return out;
   }
   // every hit, in GROUP_ORDER, so that ties between equal scores keep the groups' order
-  let all: Scored[] = [];
-  for (const item of s.statics) {
-    const hit = scoreItem(query, item);
-    if (hit) all.push(hit);
-  }
+  let all: Scored[] = scoreItems(query, s.statics).filter((hit): hit is Scored => hit !== null);
   // scattered letters ("Receptacle" for "rect") are a last resort: left out once anything matches as a word or a run
   if (all.some((hit) => hit.score > 0 && !isScattered(hit.score) && hit.ranges.length > 0)) all = all.filter((hit) => !isScattered(hit.score));
   if (doc) all.push(...objectSearch(s.ctx, doc, query, OBJECT_LIMIT));

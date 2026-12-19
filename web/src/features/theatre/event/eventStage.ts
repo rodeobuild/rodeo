@@ -11,11 +11,12 @@
 import { TEXTURE_BY_CLASS, TEXTURE_NONE } from "@rodeo.build/vwx";
 import type { Attributes, EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
-import { placed } from "../../../app/detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { placeAtNextClick } from "../../../app/placeAt.ts";
 import type { Solid } from "@rodeo.build/geom/solids3d";
-import { stageDeck, stagePlug, stageSteps, type Legs, type StagePlan, type StageStructure, type StepStructure } from "../../../app/stageShapes.ts";
+import { stageDeck, stagePlug, stageSteps, type Legs, type StagePlan, type StageStructure, type StepStructure } from "@rodeo.build/stage/stageShapes";
 import { store } from "../../../app/state.ts";
 import { closedOutline, hasClosedSelection } from "../../../app/surfaces.ts";
 import { toast } from "../../../app/toast.ts";
@@ -25,7 +26,7 @@ import { addPart, type Part } from "../../../app/tools/detailing.ts";
 import { markerParts } from "../../../app/tools/markers.ts";
 import { formatLength, millimetresPerUnit } from "@rodeo.build/vwx/units";
 import { stageTop } from "./lectern.ts";
-import { minimizeLegs, pieceSolid, stageLayout, stepsFor, stepsSolid, type StagePiece } from "./stageLayout.ts";
+import { minimizeLegs, pieceSolid, stageLayout, stepsFor, stepsSolid, type StagePiece } from "@rodeo.build/stage/stageLayout";
 
 /** setObjectTexture's part for all of an object */
 const WHOLE_OBJECT = 3;
@@ -137,6 +138,7 @@ export function lookAttrs(look: Look): Partial<Attributes> {
 
 /** A plan placed where it stands. */
 function placePlan(plan: StagePlan, at: Pt, angle: number): StagePlan {
+  startStageWasm();
   return { ...placedDrawing(plan, at, angle), hidden: plan.hidden.map((pts) => placed(pts, at, angle)), loci: placed(plan.loci, at, angle), count: plan.count };
 }
 

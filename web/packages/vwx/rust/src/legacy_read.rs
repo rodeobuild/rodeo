@@ -1,7 +1,10 @@
 //! legacy.ts's legacyRead in Rust (op 1423): a body that is the older records of `layout`, as 2018+ records, with the kind
 //! of body it was and where runs of them start.
 //!
-//!   1423 legacyRead(layout, body) -> { records, kind, runs } | null
+//!   1423 legacyRead(layout, body) -> { kind, runs, lengths, blob? } | null
+//!
+//! legacy.ts builds the records from that: a converted body's out of `blob` (all of them back to back), a 2018 body's out
+//! of a copy of the body's start, each a view, so a run's records lie back to back in one buffer as recordRuns.ts says.
 //!
 //! The records come from legacy::legacy_records, the converter op 61 already routes. The runs are what the TypeScript's
 //! slab allocator (slabs() in legacy.ts) gives: a record over 64 KiB has room of its own and starts a run; the others
@@ -72,14 +75,24 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                     } else {
                         slab_runs(&recs)
                     };
-                    let kind_name = kind.name().to_string();
-                    let records = Value::Arr(recs.into_iter().map(Value::Bytes).collect());
-                    // the TypeScript's key order: a converted body is {...convert(), kind}, a 2018 body {records, kind, runs}
-                    if kind == Kind::K2018 {
-                        Obj::new().set("records", records).set("kind", Value::Str(kind_name)).set("runs", Value::Nums(runs)).into()
-                    } else {
-                        Obj::new().set("records", records).set("runs", Value::Nums(runs)).set("kind", Value::Str(kind_name)).into()
+                    let lengths: Vec<u32> = recs.iter().map(|r| r.len() as u32).collect();
+                    // the records come back as their lengths and, for a converted body, one buffer of them all back to
+                    // back; the TypeScript cuts each record out of it as a view, so every run's records lie back to back
+                    // in one buffer (HeldMirror.open copies a run with one set). A 2018 body's records are the body's own
+                    // bytes from its start, so only their lengths cross and the TypeScript takes them out of the body.
+                    let mut out = Obj::new()
+                        .set("kind", Value::Str(kind.name().to_string()))
+                        .set("runs", Value::Nums(runs))
+                        .set("lengths", Value::U32s(lengths));
+                    if kind != Kind::K2018 {
+                        let total: usize = recs.iter().map(|r| r.len()).sum();
+                        let mut blob = Vec::with_capacity(total);
+                        for r in &recs {
+                            blob.extend_from_slice(r);
+                        }
+                        out = out.set("blob", Value::Bytes(blob));
                     }
+                    out.into()
                 }
             })
         }

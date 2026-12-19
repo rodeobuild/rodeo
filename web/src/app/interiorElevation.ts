@@ -12,7 +12,7 @@ import { firstFree, NEW_SHEET, viewportNamesTaken } from "./createViewport.ts";
 import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { showLoading } from "./loading.ts";
-import { interiorElevation } from "./markerShapes.ts";
+import { interiorElevation } from "@rodeo.build/stage/markerShapes";
 import { isClosedShape, outlineOf } from "./shapes.ts";
 import { nearestHit, sectionDrawing, type CutMesh } from "@rodeo.build/geom/sectionCut";
 import { addSectionViewport, nextSpot, sectionHalves, sectionMeshes, type SectionView } from "./sectionViewport.ts";

@@ -6,7 +6,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
-import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "./markerShapes.ts";
+import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "@rodeo.build/stage/markerShapes";
 
 export type CableType = "feeder" | "multi" | "jumper" | "data";
 export type ConnectorMarker = "none" | "chevron" | "tick" | "dot";

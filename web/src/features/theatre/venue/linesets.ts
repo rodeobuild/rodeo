@@ -5,7 +5,7 @@
 // the hoists and the rigging's own limits (PositionInfo) and anything the drawing doesn't say.
 
 import type { Lineset, LinesetKind, VenueInfo } from "../showTypes.ts";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 
 /** The kinds a lineset can be, in the order the window lists them. */
 export const LINESET_KINDS: readonly { readonly value: LinesetKind; readonly label: string }[] = [

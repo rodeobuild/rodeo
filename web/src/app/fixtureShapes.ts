@@ -5,7 +5,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { intersectLines, offsetPolyline, pointInPolygon, signedArea, unitVector } from "@rodeo.build/geom/geom";
-import type { MarkerDrawing } from "./markerShapes.ts";
+import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 
 const at = (x: number, y: number): Pt => ({ x, y });
 

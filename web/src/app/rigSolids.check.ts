@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { curvedTrussMembers, curvedTrussSolid, junctionSolid, pipeSolid, plateSolid, sectionMembers, straightTrussMembers, straightTrussSolid, towerSolid } from "./rigSolids.ts";
 import { basePlate, bayStations, junction, tower, type StraightTruss, type TrussSection, type CurvedTruss } from "./rigShapes.ts";
 import type { Solid } from "@rodeo.build/geom/solids3d";
-import type { MarkerDrawing } from "./markerShapes.ts";
+import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 
 /** a plan that must have been drawn */
 const drawn = (d: MarkerDrawing | string): MarkerDrawing => {

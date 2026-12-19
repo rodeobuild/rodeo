@@ -9,7 +9,7 @@
 // click; on the ceiling or floor (and a switch's ceiling pull) its circle is centred there.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { placed } from "../detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import {
   commDevice,
   fixture,

@@ -3,9 +3,11 @@
 // path and y up from the reference point. Kept apart from the page (tools/chainExtrude.ts) so a check can
 // run it. Lengths in mm, in the plan's own frame; triangles are 9 numbers each.
 
-import { outward } from "@rodeo.build/vwx/csg";
+import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
 import { capTriangles, type Point3 } from "./loftShapes.ts";
+import { outward } from "./outward.ts";
+import { wasm } from "./wasm.ts";
 
 /** The shapes as they were drawn: the back one continuous, those in front of it repeating, and a locus if the reference is set by one. */
 export interface ChainProfile {
@@ -193,8 +195,33 @@ export function chainReach(repeating: readonly (readonly Pt[])[]): number {
   return Math.max(0, ...repeating.flatMap((s) => s.map((p) => Math.abs(p.x))));
 }
 
-/** The whole object's solids: the continuous part's triangles, and the ribs' together, or a string saying why not. */
+/** chainSolids' input as the module reads it (op 901): numbers in flat Float64Arrays, the path's frames and sides, and the sections. */
+export function chainInput(path: ChainPath, sections: { continuous: readonly Pt[]; repeating: readonly (readonly Pt[])[] }, o: ChainOptions): unknown[] {
+  return [
+    Float64Array.from(path.frames.flatMap((f) => [f.at.x, f.at.y, f.miter.x, f.miter.y])),
+    Float64Array.from(path.sides.flatMap((s) => [s.from.x, s.from.y, s.along.x, s.along.y, s.out.x, s.out.y, s.length])),
+    path.closed,
+    Float64Array.from(sections.continuous.flatMap((p) => [p.x, p.y])),
+    Float64Array.from(sections.repeating.flatMap((s) => s.flatMap((p) => [p.x, p.y]))),
+    Float64Array.from(sections.repeating.map((s) => s.length)),
+    o.elevation,
+    o.thickness,
+    o.spacing,
+    o.centerRibs,
+    o.cornerRibs,
+  ];
+}
+
+/** The whole object's solids: the continuous part's triangles, and the ribs' together, or a string saying why not. Routed to the module (op 901). */
 export function chainSolids(path: ChainPath, sections: { continuous: readonly Pt[]; repeating: readonly (readonly Pt[])[] }, o: ChainOptions): { continuous: number[]; ribs: number[] } | string {
+  const out = wasm.call(901, chainInput(path, sections, o));
+  if (out === NO_WASM) return chainSolidsTs(path, sections, o);
+  if (typeof out === "string") return out;
+  return out as { continuous: number[]; ribs: number[] };
+}
+
+/** chainSolids in TypeScript alone: the fallback where the module is not in use, and what its check compares with. */
+export function chainSolidsTs(path: ChainPath, sections: { continuous: readonly Pt[]; repeating: readonly (readonly Pt[])[] }, o: ChainOptions): { continuous: number[]; ribs: number[] } | string {
   if (sections.repeating.length && (o.centerRibs || o.cornerRibs) && !(o.thickness > 0)) return "The thickness must be more than 0.";
   if (sections.repeating.length && o.centerRibs && !(o.spacing > 0)) return "The spacing must be more than 0.";
   const continuous = chainContinuous(path, sections.continuous, o.elevation);

@@ -4,8 +4,8 @@
 // ones for gel, and watts and weights are the instruments' own figures, not a maker's data. Leaves out
 // prices, hire, and the cutter's waste.
 
-import { gelOf } from "../gels.ts";
-import { naturalCompare, patchText, type Fixture } from "../fixture.ts";
+import { gelOf } from "@rodeo.build/stage/gels";
+import { naturalCompare, patchText, type Fixture } from "@rodeo.build/stage/fixture";
 
 /** A gel sheet in inches. */
 const SHEET = { width: 20, height: 24 } as const;

@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import type { Lineset, VenueInfo } from "../showTypes.ts";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { CLEARANCE, kindOf, linesetProblems, newLinesets } from "./linesets.ts";
 
 const near = (a: number, b: number, tol = 1e-6): void => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);

@@ -7,7 +7,7 @@
 // caps and centre marks. Esc cancels.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { placed, type SteelSize } from "../detailShapes.ts";
+import { placed, type SteelSize } from "@rodeo.build/stage/detailShapes";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
 import { columnSection, linearMember, MAX_MEMBER_MITER, memberBreadth, type AxisAlign, type LinearMember, type MemberProfile, type MemberShape } from "../memberShapes.ts";
 import { toast } from "../toast.ts";

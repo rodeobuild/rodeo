@@ -1,0 +1,39 @@
+//! @rodeo.build/stage in Rust: each module ports one of ../src's modules step for step (packages/RUST.md), so it gives
+//! the TypeScript's values exactly. Built to WebAssembly as ../stage.wasm.
+//!
+//! Operations: op / 100 names the module, op % 100 its own operation. Module 0 is detailShapes (ops 1 to 99).
+//! Module 1 is stageShapes (ops 101 to 199: stageDeck, stagePlug, stageSteps, rampFloorLength, stageRamp and
+//! ropeAndStanchion, in stage_shapes.rs). Module 2 is stageLayout (ops 201 to 299), module 3 photometry (ops 301 to 399:
+//! poolRing, statsOf, luxOn, coverage, and planWash at 305 in wash_plan.rs). Module 4 is the lighting devices (401 the
+//! outline, 402 lensHeight, in lighting.rs) and module 5 is lightHeight's layerTop (501, in light_height.rs).
+
+pub mod detail;
+pub mod detail_shapes;
+pub mod light_height;
+pub mod lighting;
+pub mod photometry;
+pub mod stage_layout;
+pub mod stage_shapes;
+pub mod wash_plan;
+
+use rodeo_format::Value;
+
+/// The module's operations: op / 100 is the module, op % 100 its own operation.
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    let own = op % 100;
+    match op / 100 {
+        0 => match own {
+            // the shapes in detail_shapes.rs (ops 4, 5, 8, 9, 10 and 12 to 15); the rest, placed included, in detail.rs
+            4 | 5 | 8 | 9 | 10 | 12..=15 => detail_shapes::call(own, &input),
+            _ => detail::call(own, &input),
+        },
+        1 => stage_shapes::call(own, &input),
+        2 => stage_layout::call(own, &input),
+        3 => photometry::call(own, &input),
+        4 => lighting::call(own, &input),
+        5 => light_height::call(own, &input),
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+rodeo_format::exports!(call);

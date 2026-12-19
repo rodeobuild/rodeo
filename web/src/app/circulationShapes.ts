@@ -6,8 +6,8 @@
 // from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { breakLine } from "./detailShapes.ts";
-import type { MarkerDrawing } from "./markerShapes.ts";
+import { breakLine } from "@rodeo.build/stage/detailShapes";
+import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 
 /** The rectangle from (x0, y0) to (x1, y1), anticlockwise. */
 function box(x0: number, y0: number, x1: number, y1: number): Pt[] {

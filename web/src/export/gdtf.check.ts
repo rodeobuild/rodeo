@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FIXTURE_TYPES } from "../features/theatre/fixture.ts";
+import { FIXTURE_TYPES } from "@rodeo.build/stage/fixture";
 import { parseGdtf, type GdtfBeam, type GdtfGeometry } from "@rodeo.build/gdtf";
 import { gdtfDate, gdtfFile, gdtfFileName, gdtfXml, plainName, type GdtfType } from "@rodeo.build/gdtf";
 

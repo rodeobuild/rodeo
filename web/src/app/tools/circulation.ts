@@ -31,8 +31,8 @@ import {
   type StairConfig,
   type TravelArrow,
 } from "../circulationShapes.ts";
-import { placed } from "../detailShapes.ts";
-import type { MarkerDrawing } from "../markerShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
+import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

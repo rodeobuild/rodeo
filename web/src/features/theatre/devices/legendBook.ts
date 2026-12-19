@@ -3,7 +3,7 @@
 // container, right-reading or not, at a size against the device's Label Size. The active one goes on
 // devices as they're placed. Kept as show data (show.ts) under KEY; this file is the pure part.
 
-import { LABEL_BOXES, LABEL_SPOTS, type LabelBox, type LabelSpot } from "../../../app/labelLegend.ts";
+import { LABEL_BOXES, LABEL_SPOTS, type LabelBox, type LabelSpot } from "@rodeo.build/stage/labelLegend";
 
 export const LEGEND_KEY = "labelLegends";
 

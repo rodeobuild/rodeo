@@ -48,7 +48,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
-import { placed } from "../detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import {
   drilledHole,
   holePattern,

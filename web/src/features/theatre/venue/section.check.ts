@@ -10,7 +10,7 @@
 
 import assert from "node:assert/strict";
 import type { Audience, Lineset, VenueInfo } from "../showTypes.ts";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { DEFAULT_STAGE } from "../stage.ts";
 import { lightingSection, type SectionInput } from "./section.ts";
 

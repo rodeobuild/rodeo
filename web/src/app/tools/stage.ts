@@ -14,7 +14,8 @@
 // structure's legs are loci, and Hide Deck shows a braced deck's legs and braces plainly).
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
-import { placed } from "../detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
+import { startStageWasm } from "../stageWasm.ts";
 import {
   MAX_LEGS,
   MAX_STANCHIONS,
@@ -40,7 +41,7 @@ import {
   type StringerKind,
   type StringerType,
   type TravelArrow,
-} from "../stageShapes.ts";
+} from "@rodeo.build/stage/stageShapes";
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { placedDrawing } from "./circulation.ts";
@@ -115,6 +116,7 @@ const ENDS: Options<EndStanchions> = [
 
 /** A stage plan's parts placed at `at`, turned by `angle`: what shows, what's out of sight under it (dashed, or left out without a dashed line type), and its loci. */
 function stageParts(plan: StagePlan, at: Pt, angle: number): Part[] {
+  startStageWasm();
   const dashed = store.session?.doc.lineTypes().find((t) => t.dashes.length > 0);
   const place = (pts: readonly Pt[]): Pt[] => placed(pts, at, angle);
   const hidden = (pts: Pt[]): Part => {

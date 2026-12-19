@@ -4,8 +4,8 @@
 // goes. Create Focus Points (Preferences) marks each spot with a focus point. Esc cancels.
 
 import type { Pt, Shape } from "@rodeo.build/vwx";
-import { poolOutline } from "../../features/theatre/beam/photometry.ts";
-import { aimTo, FOCUS_PLANE_MM, type Fixture } from "../../features/theatre/fixture.ts";
+import { poolOutline } from "@rodeo.build/stage/photometry";
+import { aimTo, FOCUS_PLANE_MM, type Fixture } from "@rodeo.build/stage/fixture";
 import { fixtures, writeFixtures } from "../../features/theatre/instrument.ts";
 import { attempt } from "../commands.ts";
 import { focusPoint } from "../fixtureShapes.ts";

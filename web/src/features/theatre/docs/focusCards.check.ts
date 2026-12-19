@@ -5,7 +5,7 @@
 // plan throw and 6.08 m at 45°, field pool 2.81 m, beam pool (18°) 1.93 m.
 
 import assert from "node:assert/strict";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { cardOf, sortCards, type FocusCard } from "./focusCards.ts";
 
 const fmt = (mm: number): string => `${(mm / 1000).toFixed(2)} m`;

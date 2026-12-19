@@ -137,14 +137,14 @@ const apart = (a: number, b: number): number => {
 // ---- a grid index -----------------------------------------------------------------
 
 /** A uniform grid over segments, for finding what lies near a place. */
-class Grid {
+export class Grid {
   private readonly cells = new Map<number, number[]>();
   private seen: Int32Array;
   private mark = 0;
   constructor(
-    private readonly x0: number,
-    private readonly y0: number,
-    private readonly size: number,
+    readonly x0: number,
+    readonly y0: number,
+    readonly size: number,
     n: number,
   ) {
     this.seen = new Int32Array(Math.max(16, n));
@@ -268,7 +268,15 @@ export interface Family {
   n: Pt;
 }
 
-function hintOf(cls: string, fill: boolean): Hint {
+/** What a class name says a line is (agent.wasm's operation 13 answers to the bit; the TypeScript is hintOfTs). */
+export function hintOf(cls: string, fill: boolean): Hint {
+  const out = wasm.call(13, [cls, fill]);
+  if (out === NO_WASM) return hintOfTs(cls, fill);
+  return out as Hint;
+}
+
+/** hintOf's TypeScript: the regular expressions below, in this order. */
+export function hintOfTs(cls: string, fill: boolean): Hint {
   if (!cls) return "";
   // a filled shape's outline is a wall's outline, whatever its hatch
   if (/hatch|poch/i.test(cls) && !fill) return "hatch";
@@ -386,7 +394,53 @@ export function findFamiliesTs(lines: Line[]): Family[] {
  * meeting end to end (or a few millimetres apart) where nothing else ends. Where another line ends
  * at the meeting point (a jamb across a wall), the pieces are different things that line up.
  */
-function mergeCollinear(raw: Line[], fams: readonly Family[]): Line[] {
+export function mergeCollinear(raw: Line[], fams: readonly Family[]): Line[] {
+  const out = wasm.call(12, [raw.map(lineFull), fams.map((f) => ({ u: f.u, n: f.n }))]);
+  if (out === NO_WASM) return mergeCollinearTs(raw, fams);
+  // a kept line is the raw line itself (the same object, as the TypeScript pushes it); a made one copies its base line
+  return (out as MergedRow[]).map((o) =>
+    o.keep
+      ? raw[o.base]
+      : ({ ...raw[o.base], a: o.a, b: o.b, len: o.len, src: o.src, hint: o.hint as Hint, x0: o.x0, x1: o.x1, y0: o.y0, y1: o.y1 } as Line),
+  );
+}
+
+/** One line as mergeCollinear's operation 12 reads it. */
+function lineFull(l: Line): {
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  len: number;
+  src: number[];
+  hint: string;
+  fam: number;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  used: boolean;
+} {
+  return { ax: l.a.x, ay: l.a.y, bx: l.b.x, by: l.b.y, len: l.len, src: l.src, hint: l.hint, fam: l.fam, x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, used: !!l.use };
+}
+
+/** agent.wasm's answer for one line of mergeCollinear: the raw line's index, and whether it is kept as it is. */
+interface MergedRow {
+  base: number;
+  keep: boolean;
+  a: Pt;
+  b: Pt;
+  len: number;
+  src: number[];
+  hint: string;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+/** mergeCollinear's TypeScript (the module's operation 12 answers to the bit, and falls back to this). */
+export function mergeCollinearTs(raw: Line[], fams: readonly Family[]): Line[] {
   const R = 12;
   const ends = new Map<number, number>();
   const key = (i: number, j: number): number => (i + 2 ** 25) * 2 ** 26 + (j + 2 ** 25);
@@ -452,7 +506,7 @@ function mergeCollinear(raw: Line[], fams: readonly Family[]): Line[] {
 
 // ---- clutter ------------------------------------------------------------------------
 
-interface Door {
+export interface Door {
   arc: number;
   id: string;
   /** the hinge: the swing's centre */
@@ -467,7 +521,29 @@ interface Door {
 }
 
 /** Door swings (quarter arcs about a hinge) and the leaves drawn from their hinges. */
-function findDoors(arcs: PlanInput["arcs"], lines: Line[], grid: Grid): Door[] {
+export function findDoors(arcs: PlanInput["arcs"], lines: Line[], grid: Grid): Door[] {
+  const out = wasm.call(16, [
+    arcs.map((a) => ({ c: a.center, radius: a.radius, start: a.start, sweep: a.sweep, id: a.id, className: a.className })),
+    lines.map((l) => ({ ax: l.a.x, ay: l.a.y, bx: l.b.x, by: l.b.y, len: l.len, hint: l.hint, use: l.use })),
+    { x0: grid.x0, y0: grid.y0, size: grid.size },
+  ]);
+  if (out === NO_WASM) return findDoorsTs(arcs, lines, grid);
+  // the module has set each leaf's use as it went; the doors refer to the lines themselves
+  const rows = out as {
+    arc: number;
+    id: string;
+    c: Pt;
+    r: number;
+    ends: [Pt, Pt];
+    open: number;
+    leaf: number[];
+  }[];
+  for (const row of rows) for (const i of row.leaf) lines[i].use = "leaf";
+  return rows.map((row) => ({ arc: row.arc, id: row.id, c: row.c, r: row.r, ends: row.ends, open: row.open, leaf: row.leaf.map((i) => lines[i]), used: false }));
+}
+
+/** findDoors' TypeScript (the module's operation 16 answers to the bit, and falls back to this). */
+export function findDoorsTs(arcs: PlanInput["arcs"], lines: Line[], grid: Grid): Door[] {
   const out: Door[] = [];
   arcs.forEach((arc, k) => {
     const hint = hintOf(arc.className ?? "", false);
@@ -510,7 +586,19 @@ function findDoors(arcs: PlanInput["arcs"], lines: Line[], grid: Grid): Door[] {
  * own ends touch nothing (hatching across a wall ends on its faces), and with them their ticks and
  * the extension lines that end at them. Returns how many were found.
  */
-function findDimensions(lines: Line[], grid: Grid): number {
+export function findDimensions(lines: Line[], grid: Grid): number {
+  const out = wasm.call(14, [
+    lines.map((l) => ({ ax: l.a.x, ay: l.a.y, bx: l.b.x, by: l.b.y, len: l.len, hint: l.hint, use: l.use })),
+    { x0: grid.x0, y0: grid.y0, size: grid.size },
+  ]);
+  if (out === NO_WASM) return findDimensionsTs(lines, grid);
+  const r = out as { found: number; set: number[] };
+  for (const k of r.set) lines[k].use = "dim";
+  return r.found;
+}
+
+/** findDimensions' TypeScript (the module's operation 14 answers to the bit, and falls back to this). */
+export function findDimensionsTs(lines: Line[], grid: Grid): number {
   const dims: number[] = [];
   lines.forEach((l, i) => {
     if (l.use === "dim" && l.len >= 300) dims.push(i);
@@ -570,7 +658,19 @@ function findDimensions(lines: Line[], grid: Grid): number {
  * Runs of at least four equal parallel lines, evenly spaced and side by side: stair treads when
  * spaced and sized like treads, hatching otherwise.
  */
-function findLadders(lines: Line[], fams: readonly Family[]): { treads: number; flights: number; hatch: number } {
+export function findLadders(lines: Line[], fams: readonly Family[]): { treads: number; flights: number; hatch: number } {
+  const out = wasm.call(15, [
+    lines.map((l) => ({ x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, len: l.len, fam: l.fam, hint: l.hint, use: l.use })),
+    fams.length,
+  ]);
+  if (out === NO_WASM) return findLaddersTs(lines, fams);
+  const r = out as { treads: number; flights: number; hatch: number; set: { k: number; use: Use }[] };
+  for (const c of r.set) lines[c.k].use = c.use;
+  return { treads: r.treads, flights: r.flights, hatch: r.hatch };
+}
+
+/** findLadders' TypeScript (the module's operation 15 answers to the bit, and falls back to this). */
+export function findLaddersTs(lines: Line[], fams: readonly Family[]): { treads: number; flights: number; hatch: number } {
   const byFam: number[][] = fams.map(() => []);
   lines.forEach((l, i) => {
     if (l.fam >= 0 && l.use === "" && l.hint !== "wall" && l.hint !== "door" && l.hint !== "window") byFam[l.fam].push(i);
@@ -628,7 +728,7 @@ function findLadders(lines: Line[], fams: readonly Family[]): { treads: number; 
 // ---- bands ----------------------------------------------------------------------------
 
 /** A stretch along a family's direction where the same lines lie side by side, as a wall would. */
-interface Piece {
+export interface Piece {
   f: number;
   x0: number;
   x1: number;
@@ -646,7 +746,7 @@ interface Piece {
  * than a wall is thick, split at the widest gap while too thick, or where one gap is so much wider
  * than the rest that it is the room between two walls (unless a wall's fill says it is solid).
  */
-function sweepBands(lines: readonly Line[], f: number, idx: readonly number[], minT: number, maxT: number, solid: (f: number, x: number, y: number) => boolean): Piece[] {
+export function sweepBandsTs(lines: readonly Line[], f: number, idx: readonly number[], minT: number, maxT: number, solid: (f: number, x: number, y: number) => boolean): Piece[] {
   const events: { x: number; k: number; add: boolean }[] = [];
   for (const k of idx) events.push({ x: lines[k].x0, k, add: true }, { x: lines[k].x1, k, add: false });
   events.sort((p, q) => p.x - q.x);
@@ -752,8 +852,44 @@ function sweepBands(lines: readonly Line[], f: number, idx: readonly number[], m
   return out.filter((p) => p.x1 - p.x0 >= 15);
 }
 
+/**
+ * readPlan's solid(f, x, y) as a closure: the point at x along family f and y across lies in one of the solid fills
+ * (polys). The module works the same test out from the polygons itself (operation 17).
+ */
+export function solidAt(fams: readonly Family[], polys: readonly (readonly Pt[])[]): (f: number, x: number, y: number) => boolean {
+  const fillBoxes = polys.map((pts) => ({ x0: Math.min(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), x1: Math.max(...pts.map((p) => p.x)), y1: Math.max(...pts.map((p) => p.y)) }));
+  return (f: number, x: number, y: number): boolean => {
+    if (!polys.length) return false;
+    const p = add(mul(fams[f].u, x), mul(fams[f].n, y));
+    for (let k = 0; k < polys.length; k++) {
+      const b = fillBoxes[k];
+      if (p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1 && inside(p, polys[k])) return true;
+    }
+    return false;
+  };
+}
+
+/**
+ * sweepBands, routed whole to agent.wasm (operation 17): the lines' extents, family f's index list, the thickness
+ * limits, the families and the solid fills. Its answer is the pieces sweepBandsTs returns, the same to the bit.
+ */
+export function sweepBands(lines: readonly Line[], f: number, idx: readonly number[], minT: number, maxT: number, fams: readonly Family[], polys: readonly (readonly Pt[])[]): Piece[] {
+  const out = wasm.call(17, [lines.map((l) => ({ x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1 })), f, [...idx], minT, maxT, fams.map((g) => ({ u: g.u, n: g.n })), polys.map((pts) => pts.map((p) => ({ x: p.x, y: p.y })))]);
+  if (out === NO_WASM) return sweepBandsTs(lines, f, idx, minT, maxT, solidAt(fams, polys));
+  return (out as { f: number; x0: number; x1: number; lo0: number; hi0: number; lo1: number; hi1: number; lines: number[] }[]).map((p) => ({
+    f: p.f,
+    x0: p.x0,
+    x1: p.x1,
+    lo0: p.lo0,
+    hi0: p.hi0,
+    lo1: p.lo1,
+    hi1: p.hi1,
+    lines: new Set(p.lines),
+  }));
+}
+
 /** Pieces of band along one line: their centre line (across = al + be·along) and mean thickness. */
-interface Run {
+export interface Run {
   f: number;
   pieces: Piece[];
   x0: number;
@@ -763,7 +899,7 @@ interface Run {
   t: number;
 }
 
-function fitRun(f: number, pieces: Piece[]): Run {
+export function fitRunTs(f: number, pieces: Piece[]): Run {
   let sw = 0;
   let sx = 0;
   let sc = 0;
@@ -799,6 +935,73 @@ function fitRun(f: number, pieces: Piece[]): Run {
   return { f, pieces, x0, x1, al: mc - be * mx, be, t: st / sw };
 }
 
+/**
+ * readPlan's runs step: the pieces of each family joined across junctions (their centres and thickness close), each
+ * group of joined pieces cut into runs where it stops, and each run fitted. The module does this in one call
+ * (operation 20, runsOf); this is the TypeScript it answers to the bit.
+ */
+export function runsOfTs(pieces: Piece[], maxT: number): Run[][] {
+  const pc = pieces.map((p) => (p.lo0 + p.hi0 + p.lo1 + p.hi1) / 4);
+  const pt = pieces.map((p) => (p.hi0 - p.lo0 + p.hi1 - p.lo1) / 2);
+  const uf = new UnionFind(pieces.length);
+  const byFam = new Map<number, number[]>();
+  pieces.forEach((p, i) => {
+    const list = byFam.get(p.f);
+    if (list) list.push(i);
+    else byFam.set(p.f, [i]);
+  });
+  for (const list of byFam.values()) {
+    list.sort((i, j) => pc[i] - pc[j]);
+    for (let k = 0; k < list.length; k++) {
+      for (let m = k + 1; m < list.length && pc[list[m]] - pc[list[k]] <= 12; m++) if (Math.abs(pt[list[m]] - pt[list[k]]) <= 15) uf.union(list[k], list[m]);
+    }
+  }
+  const groups = new Map<number, Piece[]>();
+  pieces.forEach((p, i) => {
+    const r = uf.find(i);
+    const list = groups.get(r);
+    if (list) list.push(p);
+    else groups.set(r, [p]);
+  });
+  const runGroups: Run[][] = [];
+  for (const g of groups.values()) {
+    g.sort((p, q) => p.x0 - q.x0);
+    const runs: Run[] = [];
+    let cur = [g[0]];
+    let end = g[0].x1;
+    for (const p of g.slice(1)) {
+      if (p.x0 - end <= maxT + SNAP) {
+        cur.push(p);
+        end = Math.max(end, p.x1);
+      } else {
+        runs.push(fitRunTs(g[0].f, cur));
+        cur = [p];
+        end = p.x1;
+      }
+    }
+    runs.push(fitRunTs(g[0].f, cur));
+    runGroups.push(runs);
+  }
+  return runGroups;
+}
+
+/** runsOfTs, routed to agent.wasm (operation 20): the pieces go in as their extents, the runs come back as indices. */
+export function runsOf(pieces: Piece[], maxT: number): Run[][] {
+  const out = wasm.call(20, [pieces.map((p) => ({ f: p.f, x0: p.x0, x1: p.x1, lo0: p.lo0, hi0: p.hi0, lo1: p.lo1, hi1: p.hi1 })), maxT, PARALLEL]);
+  if (out === NO_WASM) return runsOfTs(pieces, maxT);
+  return (out as { f: number; members: number[]; x0: number; x1: number; al: number; be: number; t: number }[][]).map((group) =>
+    group.map((r) => ({ f: r.f, pieces: r.members.map((i) => pieces[i]), x0: r.x0, x1: r.x1, al: r.al, be: r.be, t: r.t })),
+  );
+}
+
+/** fitRun, routed to agent.wasm (operation 18); the pieces are kept as they are, the module answers the fit. */
+export function fitRun(f: number, pieces: Piece[]): Run {
+  const out = wasm.call(18, [pieces.map((p) => ({ f: p.f, x0: p.x0, x1: p.x1, lo0: p.lo0, hi0: p.hi0, lo1: p.lo1, hi1: p.hi1 })), f, PARALLEL]);
+  if (out === NO_WASM) return fitRunTs(f, pieces);
+  const r = out as { x0: number; x1: number; al: number; be: number; t: number };
+  return { f, pieces, x0: r.x0, x1: r.x1, al: r.al, be: r.be, t: r.t };
+}
+
 interface Wall {
   f: number;
   a: Pt;
@@ -827,7 +1030,15 @@ interface Meet {
 // ---- reading -------------------------------------------------------------------------
 
 /** Reads walls, openings and rooms from a floor plan's line work. Never throws. */
+/** readPlan, routed to agent.wasm (operation 22): the whole reading in one call; readPlanTs answers when the module does not. */
 export function readPlan(input: PlanInput, opts: PlanOptions = {}): PlanReading {
+  const out = wasm.call(22, [input, opts]);
+  if (out === NO_WASM) return readPlanTs(input, opts);
+  return out as PlanReading;
+}
+
+/** readPlan in TypeScript (the module's operation 22 answers to the bit, and falls back to this). */
+export function readPlanTs(input: PlanInput, opts: PlanOptions = {}): PlanReading {
   try {
     return read(input, opts);
   } catch (e) {
@@ -835,7 +1046,14 @@ export function readPlan(input: PlanInput, opts: PlanOptions = {}): PlanReading 
   }
 }
 
-function extentOf(input: PlanInput): PlanReading["bounds"] {
+/** extentOf, routed to agent.wasm (operation 19): the module reads the input as it is. */
+export function extentOf(input: PlanInput): PlanReading["bounds"] {
+  const out = wasm.call(19, [input]);
+  if (out === NO_WASM) return extentOfTs(input);
+  return out as PlanReading["bounds"];
+}
+
+export function extentOfTs(input: PlanInput): PlanReading["bounds"] {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
@@ -917,16 +1135,6 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
     .map(({ pts }) => pts);
   const fillGrid = new Grid(box.x0, box.y0, cell, solidFills.length);
   solidFills.forEach((pts, k) => pts.forEach((p, i) => fillGrid.segment(k, p, pts[(i + 1) % pts.length], 0)));
-  const fillBoxes = solidFills.map((pts) => ({ x0: Math.min(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), x1: Math.max(...pts.map((p) => p.x)), y1: Math.max(...pts.map((p) => p.y)) }));
-  const solid = (f: number, x: number, y: number): boolean => {
-    if (!solidFills.length) return false;
-    const p = add(mul(fams[f].u, x), mul(fams[f].n, y));
-    for (let k = 0; k < solidFills.length; k++) {
-      const b = fillBoxes[k];
-      if (p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1 && inside(p, solidFills[k])) return true;
-    }
-    return false;
-  };
 
   // ---- bands of parallel lines --------------------------------------------------------
   const pieces: Piece[] = [];
@@ -935,10 +1143,146 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
     lines.forEach((l, k) => {
       if (l.fam === f && l.use === "" && l.hint !== "door" && l.hint !== "window") idx.push(k);
     });
-    pieces.push(...sweepBands(lines, f, idx, minT, maxT, solid));
+    pieces.push(...sweepBands(lines, f, idx, minT, maxT, fams, solidFills));
   });
   if (!pieces.length) return nothing(`No parallel lines ${minT}–${maxT} mm apart were found, so no walls could be read from ${plural(segs.length, "line", "lines")}.`);
 
+  const st = stagesOf({ box, cell, maxT, segs, lines, fams, pieces, doors, texts, grid });
+  if (st.none === 1) return nothing(`No walls were found among ${plural(segs.length, "line", "lines")}: the parallel lines found don't run far enough to be walls.`);
+  if (st.none === 2) return nothing(`No walls were found among ${plural(segs.length, "line", "lines")}: the only parallel lines a wall's thickness apart are short pieces standing alone (furniture, fixtures).`);
+
+  // ---- what was left out ----------------------------------------------------------------
+  const { openings, rooms } = st;
+  const { cavity, doubles, overlapping, throughDoors, alone, stubs } = st;
+  const kwLen = st.walls.length;
+  const total = st.total;
+  const ts = st.thick;
+  const segUse: Use[] = new Array<Use>(segs.length).fill("");
+  for (const l of lines) for (const s of l.src) segUse[s] = l.use;
+  let furniture = 0;
+  let outside = 0;
+  const furnitureIds = new Set<string>();
+  const roomPolys = rooms.map((r) => r.outline);
+  segs.forEach((s, i) => {
+    if (segUse[i] === "furniture") {
+      furniture++;
+      furnitureIds.add(s.id);
+      return;
+    }
+    if (segUse[i] !== "") return;
+    const m = lerp(s.a, s.b, 0.5);
+    if (roomPolys.some((poly) => inside(m, poly))) {
+      furniture++;
+      furnitureIds.add(s.id);
+    } else outside++;
+  });
+  const count = (u: Use): number => segUse.filter((x) => x === u).length;
+
+  const kinds = (t: PlanOpening["type"]): number => openings.filter((o) => o.type === t).length;
+  notes.push(
+    `Read ${plural(kwLen, "wall", "walls")} (${(total / 1000).toFixed(1)} m of centre line, ${Math.min(...ts) === Math.max(...ts) ? `${ts[0]} mm` : `${Math.min(...ts)}–${Math.max(...ts)} mm`} thick), ${plural(kinds("door"), "door", "doors")}, ${plural(kinds("window"), "window", "windows")}, ${plural(kinds("opening"), "plain opening", "plain openings")} and ${plural(rooms.length, "room", "rooms")}.`,
+  );
+  if (st.hasOuter) {
+    notes.push(`The external walls form a closed loop (${plural(st.around, "wall", "walls")}, ${(-st.outerArea / 1e6).toFixed(1)} m² to their centre lines).`);
+  } else {
+    notes.push(`The walls don't close into a loop, so no rooms were found (${plural(st.free, "wall end is", "wall ends are")} free).`);
+  }
+  if (rooms.length) notes.push("Room areas are measured to the wall centre lines.");
+  if (cavity) notes.push(`${plural(cavity, "wall is", "walls are")} drawn with three or more lines (cavity walls, linings) and read as one wall to its outer lines.`);
+  if (throughDoors) notes.push(`${plural(throughDoors, "wall end was", "wall ends were")} extended through a door or window to the wall across it.`);
+  if (doubles) notes.push(`${plural(doubles, "door is a pair", "doors are pairs")} of leaves, so no single hinge is given.`);
+  const unusedSwings = doors.filter((d) => !d.used).length;
+  if (unusedSwings) notes.push(`${plural(unusedSwings, "door swing has", "door swings have")} no gap in a wall to sit in and ${unusedSwings === 1 ? "was" : "were"} left out.`);
+  const dims = count("dim");
+  if (dims) notes.push(`${plural(dims, "dimension line, tick or extension line was", "dimension lines, ticks and extension lines were")} left out${dimLines ? ` (${plural(dimLines, "dimension line", "dimension lines")} found by their ticks)` : ""}.`);
+  if (ladders.treads || count("stair")) notes.push(`${plural(count("stair"), "stair line was", "stair lines were")} left out${ladders.flights ? ` (${plural(ladders.treads, "tread", "treads")} in ${plural(ladders.flights, "flight", "flights")})` : ""}: stairs aren't walls and aren't modelled here.`);
+  const hatching = count("hatch") + count("inside");
+  if (hatching) notes.push(`${plural(hatching, "hatch line", "hatch lines")} (inside walls, or evenly spaced runs) left out.`);
+  if (count("grid")) notes.push(`${plural(count("grid"), "grid line", "grid lines")} left out.`);
+  if (furniture) notes.push(`${plural(furniture, "line", "lines")} inside rooms or classed as furniture (${plural(furnitureIds.size, "object", "objects")}) taken as furniture and fixtures and left out.`);
+  if (alone) notes.push(`${plural(alone, "short pair", "short pairs")} of parallel lines standing apart from the walls (furniture, fixtures) left out.`);
+  if (stubs) notes.push(`${plural(stubs, "short thick stub", "short thick stubs")} standing out from walls (cupboards, worktops) left out.`);
+  if (overlapping) notes.push(`${plural(overlapping, "pairing", "pairings")} of lines inside or alongside walls (window lines, jambs, things against walls) not taken as walls.`);
+  if (outside) notes.push(`${plural(outside, "line", "lines")} outside the rooms left out.`);
+  const loose = arcs.length - doors.filter((d) => d.used).length;
+  if (loose) notes.push(`${plural(loose, "arc or circle", "arcs and circles")} not read as door swings left out.`);
+
+  return {
+    walls: st.walls,
+    openings,
+    rooms,
+    bounds: st.bounds,
+    notes,
+  };
+
+}
+
+
+
+/** what the stages of read() build, and the counts its notes are made from; none is 1 or 2 when no walls were read */
+interface Stage {
+  none: number;
+  walls: PlanWall[];
+  openings: PlanOpening[];
+  rooms: PlanRoom[];
+  bounds: PlanReading["bounds"];
+  total: number;
+  thick: number[];
+  cavity: number;
+  doubles: number;
+  overlapping: number;
+  throughDoors: number;
+  alone: number;
+  stubs: number;
+  hasOuter: boolean;
+  around: number;
+  outerArea: number;
+  free: number;
+}
+
+interface StageArgs {
+  box: PlanReading["bounds"];
+  cell: number;
+  maxT: number;
+  segs: { a: Pt; b: Pt; id: string; cls: string }[];
+  lines: Line[];
+  fams: Family[];
+  pieces: Piece[];
+  doors: Door[];
+  texts: { at: Pt; text: string; id: string }[];
+  grid: Grid;
+}
+
+function noneStage(none: number): Stage {
+  return { none, walls: [], openings: [], rooms: [], bounds: { x0: 0, y0: 0, x1: 0, y1: 0 }, total: 0, thick: [], cavity: 0, doubles: 0, overlapping: 0, throughDoors: 0, alone: 0, stubs: 0, hasOuter: false, around: 0, outerArea: 0, free: 0 };
+}
+
+/** the stages of read(), routed to agent.wasm (operation 21); the module returns the uses and used flags, which are set here as stagesTs sets them */
+function stagesOf(a: StageArgs): Stage {
+  const wire = {
+    box: a.box,
+    cell: a.cell,
+    maxT: a.maxT,
+    parallel: PARALLEL,
+    segIds: a.segs.map((s) => s.id),
+    lines: a.lines.map((l) => ({ a: l.a, b: l.b, len: l.len, src: l.src, hint: l.hint, x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, use: l.use })),
+    fams: a.fams.map((f) => ({ u: f.u, n: f.n })),
+    pieces: a.pieces.map((p) => ({ f: p.f, x0: p.x0, x1: p.x1, lo0: p.lo0, hi0: p.hi0, lo1: p.lo1, hi1: p.hi1, lines: [...p.lines] })),
+    doors: a.doors.map((d) => ({ id: d.id, c: d.c, r: d.r, ends: d.ends, open: d.open, leaf: d.leaf.map((l) => ({ src: l.src, line: a.lines.indexOf(l) })) })),
+    texts: a.texts.map((t) => ({ at: t.at, text: t.text })),
+  };
+  const out = wasm.call(21, [wire]);
+  if (out === NO_WASM) return stagesTs(a);
+  const r = out as { none: number; uses: string[]; doorsUsed: boolean[] } & Omit<Stage, "none">;
+  if (r.none) return noneStage(r.none);
+  a.lines.forEach((l, k) => (l.use = r.uses[k] as Use));
+  a.doors.forEach((d, k) => (d.used = r.doorsUsed[k]));
+  return { ...r, none: 0 };
+}
+
+/** the stages of read() in TypeScript (the fallback for stagesOf) */
+function stagesTs(a: StageArgs): Stage {
+  const { box, cell, maxT, segs, lines, fams, pieces, doors, texts, grid } = a;
   const runAt = (r: Run, x: number): Pt => add(mul(fams[r.f].u, x), mul(fams[r.f].n, r.al + r.be * x));
   const doorGrid = new Grid(box.x0, box.y0, cell, doors.length);
   doors.forEach((d, k) => doorGrid.segment(k, d.c, d.c, 0));
@@ -980,48 +1324,7 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
     return measure(union(spans)) / g;
   };
 
-  // ---- runs: pieces with one centre and thickness, joined across junctions ----------
-  const pc = pieces.map((p) => (p.lo0 + p.hi0 + p.lo1 + p.hi1) / 4);
-  const pt = pieces.map((p) => (p.hi0 - p.lo0 + p.hi1 - p.lo1) / 2);
-  const uf = new UnionFind(pieces.length);
-  const byFam = new Map<number, number[]>();
-  pieces.forEach((p, i) => {
-    const list = byFam.get(p.f);
-    if (list) list.push(i);
-    else byFam.set(p.f, [i]);
-  });
-  for (const list of byFam.values()) {
-    list.sort((i, j) => pc[i] - pc[j]);
-    for (let k = 0; k < list.length; k++) {
-      for (let m = k + 1; m < list.length && pc[list[m]] - pc[list[k]] <= 12; m++) if (Math.abs(pt[list[m]] - pt[list[k]]) <= 15) uf.union(list[k], list[m]);
-    }
-  }
-  const groups = new Map<number, Piece[]>();
-  pieces.forEach((p, i) => {
-    const r = uf.find(i);
-    const list = groups.get(r);
-    if (list) list.push(p);
-    else groups.set(r, [p]);
-  });
-  const runGroups: Run[][] = [];
-  for (const g of groups.values()) {
-    g.sort((p, q) => p.x0 - q.x0);
-    const runs: Run[] = [];
-    let cur = [g[0]];
-    let end = g[0].x1;
-    for (const p of g.slice(1)) {
-      if (p.x0 - end <= maxT + SNAP) {
-        cur.push(p);
-        end = Math.max(end, p.x1);
-      } else {
-        runs.push(fitRun(g[0].f, cur));
-        cur = [p];
-        end = p.x1;
-      }
-    }
-    runs.push(fitRun(g[0].f, cur));
-    runGroups.push(runs);
-  }
+  const runGroups = runsOf(pieces, maxT);
   // ...and across openings: a door swing at a jamb, window lines, or nothing at all but no other wall passing through
   const allRuns = runGroups.flat();
   const runGrid = new Grid(box.x0, box.y0, cell, allRuns.length);
@@ -1155,7 +1458,7 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
     first.push(w);
     firstGrid.segment(first.length - 1, a, b, c.t / 2 + SNAP);
   }
-  if (!first.length) return nothing(`No walls were found among ${plural(segs.length, "line", "lines")}: the parallel lines found don't run far enough to be walls.`);
+  if (!first.length) return noneStage(1);
 
   // ---- junctions: ends extended or trimmed to where centre lines meet -----------------
   const SIN_MIN = Math.sin(20 * DEG);
@@ -1296,7 +1599,7 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
   });
   meets = meets.filter((m) => !walls[m.i].gone && !walls[m.j].gone);
   const keptIdx = walls.map((_, i) => i).filter((i) => !walls[i].gone);
-  if (!keptIdx.length) return nothing(`No walls were found among ${plural(segs.length, "line", "lines")}: the only parallel lines a wall's thickness apart are short pieces standing alone (furniture, fixtures).`);
+  if (!keptIdx.length) return noneStage(2);
   const outIndex = new Int32Array(walls.length).fill(-1);
   keptIdx.forEach((i, k) => (outIndex[i] = k));
 
@@ -1497,7 +1800,6 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
     }
     outWalls.push({ a: rpt(w.a), b: rpt(w.b), thickness: round(w.t), ids: [...idsOf(used)] });
   }
-  for (const d of doors) if (d.used) for (const l of d.leaf) l.use = "opening";
 
   // ---- rooms: the regions the centre lines enclose -------------------------------------
   const nodes: Pt[] = [];
@@ -1628,28 +1930,19 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
     rooms.push(room);
   }
 
-  // ---- what was left out ----------------------------------------------------------------
-  const segUse: Use[] = new Array<Use>(segs.length).fill("");
-  for (const l of lines) for (const s of l.src) segUse[s] = l.use;
-  let furniture = 0;
-  let outside = 0;
-  const furnitureIds = new Set<string>();
-  const roomPolys = rooms.map((r) => r.outline);
-  segs.forEach((s, i) => {
-    if (segUse[i] === "furniture") {
-      furniture++;
-      furnitureIds.add(s.id);
-      return;
+  const outer = faces.filter((f) => f.area < 0).sort((p, q) => p.area - q.area)[0];
+  let around = 0;
+  if (rooms.length && outer) {
+    const set = new Set<number>();
+    for (let k = 0; k < outer.loop.length; k++) {
+      const a = outer.loop[k];
+      const b = outer.loop[(k + 1) % outer.loop.length];
+      const wall = adj[a].get(b);
+      if (wall !== undefined && wall >= 0) set.add(outIndex[wall]);
     }
-    if (segUse[i] !== "") return;
-    const m = lerp(s.a, s.b, 0.5);
-    if (roomPolys.some((poly) => inside(m, poly))) {
-      furniture++;
-      furnitureIds.add(s.id);
-    } else outside++;
-  });
-  const count = (u: Use): number => segUse.filter((x) => x === u).length;
-
+    around = set.size;
+  }
+  const free = keptIdx.reduce((s, i) => s + (endMet(i, 0, meets) ? 0 : 1) + (endMet(i, 1, meets) ? 0 : 1), 0);
   const kw = keptIdx.map((i) => walls[i]);
   let x0 = Infinity;
   let y0 = Infinity;
@@ -1663,54 +1956,24 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
       y1 = Math.max(y1, p.y + w.t / 2);
     }
   }
-  const total = kw.reduce((s, w) => s + dist(w.a, w.b), 0);
-  const ts = kw.map((w) => Math.round(w.t));
-  const kinds = (t: PlanOpening["type"]): number => openings.filter((o) => o.type === t).length;
-  notes.push(
-    `Read ${plural(kw.length, "wall", "walls")} (${(total / 1000).toFixed(1)} m of centre line, ${Math.min(...ts) === Math.max(...ts) ? `${ts[0]} mm` : `${Math.min(...ts)}–${Math.max(...ts)} mm`} thick), ${plural(kinds("door"), "door", "doors")}, ${plural(kinds("window"), "window", "windows")}, ${plural(kinds("opening"), "plain opening", "plain openings")} and ${plural(rooms.length, "room", "rooms")}.`,
-  );
-  const outer = faces.filter((f) => f.area < 0).sort((p, q) => p.area - q.area)[0];
-  if (rooms.length && outer) {
-    const around = new Set<number>();
-    for (let k = 0; k < outer.loop.length; k++) {
-      const a = outer.loop[k];
-      const b = outer.loop[(k + 1) % outer.loop.length];
-      const wall = adj[a].get(b);
-      if (wall !== undefined && wall >= 0) around.add(outIndex[wall]);
-    }
-    notes.push(`The external walls form a closed loop (${plural(around.size, "wall", "walls")}, ${(-outer.area / 1e6).toFixed(1)} m² to their centre lines).`);
-  } else {
-    const free = keptIdx.reduce((s, i) => s + (endMet(i, 0, meets) ? 0 : 1) + (endMet(i, 1, meets) ? 0 : 1), 0);
-    notes.push(`The walls don't close into a loop, so no rooms were found (${plural(free, "wall end is", "wall ends are")} free).`);
-  }
-  if (rooms.length) notes.push("Room areas are measured to the wall centre lines.");
-  if (cavity) notes.push(`${plural(cavity, "wall is", "walls are")} drawn with three or more lines (cavity walls, linings) and read as one wall to its outer lines.`);
-  if (throughDoors) notes.push(`${plural(throughDoors, "wall end was", "wall ends were")} extended through a door or window to the wall across it.`);
-  if (doubles) notes.push(`${plural(doubles, "door is a pair", "doors are pairs")} of leaves, so no single hinge is given.`);
-  const unusedSwings = doors.filter((d) => !d.used).length;
-  if (unusedSwings) notes.push(`${plural(unusedSwings, "door swing has", "door swings have")} no gap in a wall to sit in and ${unusedSwings === 1 ? "was" : "were"} left out.`);
-  const dims = count("dim");
-  if (dims) notes.push(`${plural(dims, "dimension line, tick or extension line was", "dimension lines, ticks and extension lines were")} left out${dimLines ? ` (${plural(dimLines, "dimension line", "dimension lines")} found by their ticks)` : ""}.`);
-  if (ladders.treads || count("stair")) notes.push(`${plural(count("stair"), "stair line was", "stair lines were")} left out${ladders.flights ? ` (${plural(ladders.treads, "tread", "treads")} in ${plural(ladders.flights, "flight", "flights")})` : ""}: stairs aren't walls and aren't modelled here.`);
-  const hatching = count("hatch") + count("inside");
-  if (hatching) notes.push(`${plural(hatching, "hatch line", "hatch lines")} (inside walls, or evenly spaced runs) left out.`);
-  if (count("grid")) notes.push(`${plural(count("grid"), "grid line", "grid lines")} left out.`);
-  if (furniture) notes.push(`${plural(furniture, "line", "lines")} inside rooms or classed as furniture (${plural(furnitureIds.size, "object", "objects")}) taken as furniture and fixtures and left out.`);
-  const alone = walls.filter((w) => w.gone === "alone").length;
-  const stubs = walls.filter((w) => w.gone === "stub").length;
-  if (alone) notes.push(`${plural(alone, "short pair", "short pairs")} of parallel lines standing apart from the walls (furniture, fixtures) left out.`);
-  if (stubs) notes.push(`${plural(stubs, "short thick stub", "short thick stubs")} standing out from walls (cupboards, worktops) left out.`);
-  if (overlapping) notes.push(`${plural(overlapping, "pairing", "pairings")} of lines inside or alongside walls (window lines, jambs, things against walls) not taken as walls.`);
-  if (outside) notes.push(`${plural(outside, "line", "lines")} outside the rooms left out.`);
-  const loose = arcs.length - doors.filter((d) => d.used).length;
-  if (loose) notes.push(`${plural(loose, "arc or circle", "arcs and circles")} not read as door swings left out.`);
-
   return {
+    none: 0,
     walls: outWalls,
     openings,
     rooms,
     bounds: x0 <= x1 ? { x0: round(x0), y0: round(y0), x1: round(x1), y1: round(y1) } : box,
-    notes,
+    total: kw.reduce((s, w) => s + dist(w.a, w.b), 0),
+    thick: kw.map((w) => Math.round(w.t)),
+    cavity,
+    doubles,
+    overlapping,
+    throughDoors,
+    alone: walls.filter((w) => w.gone === "alone").length,
+    stubs: walls.filter((w) => w.gone === "stub").length,
+    hasOuter: !!(rooms.length && outer),
+    around,
+    outerArea: outer ? outer.area : 0,
+    free,
   };
 }
 
@@ -1733,7 +1996,20 @@ export interface PlanWallPath {
  * closed. A wall ending on another's side (a T) stays a run of its own. Openings go with their
  * wall's run, placed by their middle.
  */
+/** wallPaths, routed to agent.wasm (operation 23): the walls and openings in, the runs out; wallPathsTs answers when the module does not. */
 export function wallPaths(r: PlanReading): PlanWallPath[] {
+  const out = wasm.call(23, [
+    {
+      walls: r.walls.map((w) => ({ a: w.a, b: w.b, thickness: w.thickness })),
+      openings: r.openings.map((o) => ({ wall: o.wall, at: o.at, width: o.width, type: o.type })),
+    },
+  ]);
+  if (out === NO_WASM) return wallPathsTs(r);
+  return out as PlanWallPath[];
+}
+
+/** wallPaths in TypeScript (the module's operation 23 answers to the bit, and falls back to this). */
+export function wallPathsTs(r: PlanReading): PlanWallPath[] {
   // the walls' ends gathered into places where they meet
   const nodes: { at: Pt; ends: { wall: number; end: 0 | 1 }[] }[] = [];
   const nodeOf: [number, number][] = r.walls.map(() => [-1, -1]);

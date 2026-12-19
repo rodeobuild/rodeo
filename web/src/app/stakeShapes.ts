@@ -4,7 +4,7 @@
 // without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "./markerShapes.ts";
+import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "@rodeo.build/stage/markerShapes";
 import { LINE_PITCH, roundCorners } from "./noteShapes.ts";
 
 export type StakeStyle = "none" | "triangle" | "filledTriangle" | "circle" | "dot" | "cross" | "circleCross" | "tick";

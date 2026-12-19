@@ -17,7 +17,7 @@
 // a click on the first corner closes it). Esc cancels. Space, tools/space.ts, draws its outline this way too.
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
-import { placed } from "../detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import { degToRad, dist } from "@rodeo.build/geom/geom";
 import {
   bath,

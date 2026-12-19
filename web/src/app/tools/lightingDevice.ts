@@ -6,12 +6,12 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
-import { countOn, lightingDevice } from "../lightingDeviceShapes.ts";
+import { countOn, lightingDevice } from "@rodeo.build/stage/lightingDeviceShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";
-import { aimTo, DEFAULT_HEIGHT_MM, DEFAULT_TYPE, FIXTURE_TYPES, FOCUS_PLANE_MM, fixtureType } from "../../features/theatre/fixture.ts";
+import { aimTo, DEFAULT_HEIGHT_MM, DEFAULT_TYPE, FIXTURE_TYPES, FOCUS_PLANE_MM, fixtureType } from "@rodeo.build/stage/fixture";
 import { positionAt } from "../../features/theatre/hanging/positions.ts";
 import { placeInstrument } from "../../features/theatre/instrument.ts";
 import { dist, snapAngle, ANGLE_STEP_DEG } from "@rodeo.build/geom/geom";

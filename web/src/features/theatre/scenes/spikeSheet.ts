@@ -8,7 +8,7 @@ import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import type { NewShape, Pt } from "@rodeo.build/vwx";
-import { colorOf } from "../gels.ts";
+import { colorOf } from "@rodeo.build/stage/gels";
 import { stageText } from "../stage.ts";
 import { lengthText, stageFrame } from "../stageTool.ts";
 import { csvOf, dataTable, downloadText, noteLine, openPanel, tabs, type Column } from "../ui.ts";

@@ -7,7 +7,7 @@
 // steps). Automatic Numbering counts the distributor's ID on after each one. Esc cancels.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { countOn } from "../lightingDeviceShapes.ts";
+import { countOn } from "@rodeo.build/stage/lightingDeviceShapes";
 import { colorMatcher } from "../pdfImport.ts";
 import { COMPONENT_MM, componentGlyph, distributor, MAX_OUTPUTS, type ComponentKind } from "../powerShapes.ts";
 import { toolPrefs } from "../toolPrefs.ts";

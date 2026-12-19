@@ -585,6 +585,8 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             }
             Ok(Value::Nums(out))
         }
+        // 751 and 752: meshSolid.ts (mesh_solid.rs), in the same module's numbers
+        51 | 52 => crate::mesh_solid::call(own, input),
         _ => Err(format!("no analysisShapes operation {own}")),
     }
 }

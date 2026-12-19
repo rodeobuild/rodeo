@@ -2,7 +2,7 @@
 //   npx tsx src/features/theatre/patch/mvr.check.ts
 
 import assert from "node:assert/strict";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { DEFAULT_STAGE } from "../stage.ts";
 import { zipFiles } from "@rodeo.build/codecs";
 import { unzip } from "@rodeo.build/codecs";

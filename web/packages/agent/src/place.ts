@@ -4,7 +4,9 @@
 // The caller runs it inside one batch, so the whole build is one undo step.
 
 import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx/types";
+import { NO_WASM } from "@rodeo.build/format";
 import type { BuildPart } from "./build.ts";
+import { wasm } from "./wasm.ts";
 
 export interface Placed {
   /** what was made at the top level, in order: groups and loose parts */
@@ -17,24 +19,27 @@ export interface Placed {
   newClasses: string[];
 }
 
-/** The drawing's colour nearest each "#rrggbb", by palette index. */
-function colorMatcher(s: EditSession): (css: string) => number {
+/** The palette index nearest each wanted css, for each one (place operation 451, in Rust). */
+export function paletteIndices(palette: readonly { index: number; css: string }[], wants: readonly string[]): number[] {
+  const out = wasm.call(451, [palette, wants]);
+  return out !== NO_WASM ? (out as number[]) : paletteIndicesTs(palette, wants);
+}
+
+/** paletteIndices' TypeScript body: the palette's colours that read as "#rrggbb" against each wanted one. */
+export function paletteIndicesTs(palette: readonly { index: number; css: string }[], wants: readonly string[]): number[] {
   const rgb = (css: string): [number, number, number] | null => {
     const m = /^#([0-9a-f]{6})/i.exec(css);
     return m ? [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4, 6), 16)] : null;
   };
-  const palette = s.doc.colors().flatMap((c) => {
+  const colours = palette.flatMap((c) => {
     const v = rgb(c.css);
     return v ? [{ index: c.index, v }] : [];
   });
-  const seen = new Map<string, number>();
-  return (css) => {
-    const hit = seen.get(css);
-    if (hit !== undefined) return hit;
+  return wants.map((css) => {
     const want = rgb(css) ?? [128, 128, 128];
-    let best = palette[0]?.index ?? 0;
+    let best = colours[0]?.index ?? 0;
     let bestD = Infinity;
-    for (const p of palette) {
+    for (const p of colours) {
       // weighted as the eye weighs the channels, so greens and browns land on greens and browns
       const d = 3 * (p.v[0] - want[0]) ** 2 + 4 * (p.v[1] - want[1]) ** 2 + 2 * (p.v[2] - want[2]) ** 2;
       if (d < bestD) {
@@ -42,9 +47,17 @@ function colorMatcher(s: EditSession): (css: string) => number {
         best = p.index;
       }
     }
-    seen.set(css, best);
     return best;
-  };
+  });
+}
+
+/** The drawing's colour nearest each "#rrggbb" of `wants`, by palette index: one batch, then a lookup. */
+function colorMatcher(s: EditSession, wants: readonly string[]): (css: string) => number {
+  const palette = s.doc.colors().map((c) => ({ index: c.index, css: c.css }));
+  const unique = [...new Set(wants)];
+  const picked = paletteIndices(palette, unique);
+  const seen = new Map(unique.map((css, i) => [css, picked[i]] as const));
+  return (css) => seen.get(css) ?? paletteIndices(palette, [css])[0];
 }
 
 /**
@@ -52,7 +65,7 @@ function colorMatcher(s: EditSession): (css: string) => number {
  * their outline lifted to their bottom; meshes keep their faces. Returns what was made.
  */
 export function placeParts(s: EditSession, layerId: string, parts: readonly BuildPart[], offset: Pt = { x: 0, y: 0 }): Placed {
-  const colorOf = colorMatcher(s);
+  const colorOf = colorMatcher(s, parts.map((p) => p.color));
   const classes = new Map(s.doc.classes().map((c) => [c.name, c.index]));
   const newClasses: string[] = [];
   const classOf = (category: string): number => {

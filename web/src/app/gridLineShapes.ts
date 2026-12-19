@@ -6,7 +6,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
-import { CHAR_WIDTH, type MarkerDrawing } from "./markerShapes.ts";
+import { CHAR_WIDTH, type MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 
 export type BubbleEnds = "start" | "end" | "both" | "none";
 

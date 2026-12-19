@@ -5,6 +5,8 @@
 
 import earcut from "earcut";
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A mesh's faces, each corner's x, y and z in turn, wound anticlockwise seen from outside. */
 export type Solid = number[][];
@@ -14,12 +16,40 @@ export type Point3 = readonly [number, number, number];
 const TURN = 48;
 const NEAR_AXIS = 1e-9;
 
+// The exports below that loop are routed to the module (geom's rust/src/solids3d.rs, module 10, ops 1001 to 1043) and
+// keep their TypeScript bodies as <name>Ts. These turn the lists they send into flat numbers, and back.
+/** a point list's x and y, in turn */
+const xyFlat = (pts: readonly Pt[]): Float64Array => Float64Array.from(pts.flatMap((p) => [p.x, p.y]));
+/** a point list's x, y and z, in turn (each point a list of three) */
+const xyzFlat = (pts: readonly (readonly number[])[]): Float64Array => Float64Array.from(pts.flat());
+/** each ring's point count */
+const countsOf = (rings: readonly (readonly unknown[])[]): Float64Array => Float64Array.from(rings.map((r) => r.length));
+/** the module's flat x, y pairs as points */
+const pointsOut = (out: unknown): Pt[] => {
+  const f = out as ArrayLike<number>;
+  const pts: Pt[] = [];
+  for (let i = 0; i + 1 < f.length; i += 2) pts.push({ x: f[i], y: f[i + 1] });
+  return pts;
+};
+/** the module's faces as a solid */
+const solidOut = (out: unknown): Solid => (out as ArrayLike<number>[]).map((f) => Array.from(f));
+/** a solid's corners, flat, and each face's length */
+const solidFlat = (s: Solid): Float64Array => Float64Array.from(s.flat());
+const solidLengths = (s: Solid): Float64Array => Float64Array.from(s.map((f) => f.length));
+
 /**
  * What of a closed outline lies on one side of its axis, as a profile: x its distance from the axis
  * and y its place along it. A drawing's axis is its x or y axis; along x, the outline's low end comes
  * out on top, so a pin drawn from its head rightwards stands head up with its other end at 0.
  */
 export function axisProfile(outline: readonly Pt[], axis: "x" | "y"): Pt[] {
+  const out = wasm.call(1001, [xyFlat(outline), axis === "x" ? 1 : 0]);
+  if (out === NO_WASM) return axisProfileTs(outline, axis);
+  return pointsOut(out);
+}
+
+/** axisProfile's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function axisProfileTs(outline: readonly Pt[], axis: "x" | "y"): Pt[] {
   const top = axis === "x" ? Math.max(...outline.map((p) => p.x)) : 0;
   return clipped(axis === "x" ? outline.map((p) => ({ x: p.y, y: top - p.x })) : outline);
 }
@@ -30,6 +60,13 @@ export function axisProfile(outline: readonly Pt[], axis: "x" | "y"): Pt[] {
  * keyway above.
  */
 export function sectionProfile(outline: readonly Pt[]): Pt[] {
+  const out = wasm.call(1002, [xyFlat(outline)]);
+  if (out === NO_WASM) return sectionProfileTs(outline);
+  return pointsOut(out);
+}
+
+/** sectionProfile's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function sectionProfileTs(outline: readonly Pt[]): Pt[] {
   return clipped(outline.map((p) => ({ x: -p.y, y: p.x })));
 }
 
@@ -49,6 +86,14 @@ function clipped(pts: readonly Pt[]): Pt[] {
 
 /** What of a closed outline keeps `side` (a straight-line function of a point) at or above 0. */
 export function clipOutline(outline: readonly Pt[], side: (p: Pt) => number): Pt[] {
+  const sides = outline.map((p) => side(p));
+  const out = wasm.call(1003, [xyFlat(outline), Float64Array.from(sides)]);
+  if (out === NO_WASM) return clipOutlineTs(outline, side);
+  return pointsOut(out);
+}
+
+/** clipOutline's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function clipOutlineTs(outline: readonly Pt[], side: (p: Pt) => number): Pt[] {
   const out: Pt[] = [];
   outline.forEach((p, i) => {
     const q = outline[(i + 1) % outline.length];
@@ -91,6 +136,13 @@ function reachOf(plan: readonly Pt[], t: number): number {
  * hex head, with its plan's corners among the facets' edges.
  */
 export function lathe(profile: readonly Pt[], plan?: readonly Pt[]): Solid {
+  const out = wasm.call(1004, [xyFlat(profile), xyFlat(plan ?? []), plan ? 1 : 0]);
+  if (out === NO_WASM) return latheTs(profile, plan);
+  return solidOut(out);
+}
+
+/** lathe's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function latheTs(profile: readonly Pt[], plan?: readonly Pt[]): Solid {
   const loop = area2(profile) < 0 ? [...profile].reverse() : profile;
   const even = Array.from({ length: TURN }, (_, i) => (i * 2 * Math.PI) / TURN);
   const corners = (plan ?? []).map((p) => (Math.atan2(p.y, p.x) + 2 * Math.PI) % (2 * Math.PI));
@@ -117,11 +169,25 @@ export function lathe(profile: readonly Pt[], plan?: readonly Pt[]): Solid {
 
 /** A profile from a closed outline's half with a through hole of radius `bore` down its axis. */
 export function bored(profile: readonly Pt[], bore: number): Pt[] {
+  const out = wasm.call(1005, [xyFlat(profile), bore]);
+  if (out === NO_WASM) return boredTs(profile, bore);
+  return pointsOut(out);
+}
+
+/** bored's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function boredTs(profile: readonly Pt[], bore: number): Pt[] {
   return profile.map((p) => ({ x: Math.max(p.x, bore), y: p.y }));
 }
 
 /** A circle as a closed outline. */
 export function circleOutline(center: Pt, radius: number, sides = TURN): Pt[] {
+  const out = wasm.call(1006, [center.x, center.y, radius, sides]);
+  if (out === NO_WASM) return circleOutlineTs(center, radius, sides);
+  return pointsOut(out);
+}
+
+/** circleOutline's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function circleOutlineTs(center: Pt, radius: number, sides = TURN): Pt[] {
   return Array.from({ length: sides }, (_, i) => {
     const t = (i * 2 * Math.PI) / sides;
     return { x: center.x + radius * Math.cos(t), y: center.y + radius * Math.sin(t) };
@@ -133,6 +199,13 @@ export function circleOutline(center: Pt, radius: number, sides = TURN): Pt[] {
  * end faces chamfered to a circle 0.95 of the flats as asked.
  */
 export function polygonBody(sides: number, flats: number, y0: number, y1: number, chamferLow: boolean, chamferHigh: boolean): Solid {
+  const out = wasm.call(1007, [sides, flats, y0, y1, chamferLow ? 1 : 0, chamferHigh ? 1 : 0]);
+  if (out === NO_WASM) return polygonBodyTs(sides, flats, y0, y1, chamferLow, chamferHigh);
+  return solidOut(out);
+}
+
+/** polygonBody's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function polygonBodyTs(sides: number, flats: number, y0: number, y1: number, chamferLow: boolean, chamferHigh: boolean): Solid {
   const G = flats / Math.cos(Math.PI / sides);
   const inner = (0.95 * flats) / 2;
   const c = Math.min((G / 2 - inner) * Math.tan(Math.PI / 6), (y1 - y0) / 2);
@@ -140,19 +213,33 @@ export function polygonBody(sides: number, flats: number, y0: number, y1: number
   const plan = Array.from({ length: sides }, (_, i) => ({ x: (G / 2) * Math.cos((i * 2 * Math.PI) / sides + turn), y: (G / 2) * Math.sin((i * 2 * Math.PI) / sides + turn) }));
   const low = chamferLow ? [{ x: inner, y: y0 }, { x: G / 2, y: y0 + c }] : [{ x: G / 2, y: y0 }];
   const high = chamferHigh ? [{ x: G / 2, y: y1 - c }, { x: inner, y: y1 }] : [{ x: G / 2, y: y1 }];
-  return lathe([{ x: 0, y: y0 }, ...low, ...high, { x: 0, y: y1 }], plan);
+  return latheTs([{ x: 0, y: y0 }, ...low, ...high, { x: 0, y: y1 }], plan);
 }
 
 /** A section's outlines, each that has area below the drawing's x axis turned about that axis as the z axis. */
 export function turnedSection(outlines: readonly (readonly Pt[])[]): Solid {
+  const out = wasm.call(1008, [countsOf(outlines), xyFlat(outlines.flat())]);
+  if (out === NO_WASM) return turnedSectionTs(outlines);
+  return solidOut(out);
+}
+
+/** turnedSection's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function turnedSectionTs(outlines: readonly (readonly Pt[])[]): Solid {
   return outlines
     .map(sectionProfile)
     .filter((profile) => Math.abs(area2(profile)) > NEAR_AXIS)
-    .flatMap((profile) => lathe(profile));
+    .flatMap((profile) => latheTs(profile));
 }
 
 /** An outline with holes, from z0 to z1. Each outline is closed; the first is the outside. */
 export function prism(outlines: readonly (readonly Pt[])[], z0: number, z1: number): Solid {
+  const out = wasm.call(1009, [z0, z1, countsOf(outlines), xyFlat(outlines.flat())]);
+  if (out === NO_WASM) return prismTs(outlines, z0, z1);
+  return solidOut(out);
+}
+
+/** prism's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function prismTs(outlines: readonly (readonly Pt[])[], z0: number, z1: number): Solid {
   const rings = outlines.map((o, i) => (area2(o) < 0 === (i === 0) ? [...o].reverse() : [...o]));
   const flat = rings.flat();
   const holes: number[] = [];
@@ -195,6 +282,13 @@ const unit = (a: Point3): Point3 => {
  * so a rectangular wire keeps its faces to it); else its frame is carried along so it doesn't twist.
  */
 export function sweep(path: readonly Point3[], section: readonly Pt[], closed = false, up?: Point3): Solid {
+  const out = wasm.call(1010, [xyzFlat(path), xyFlat(section), closed ? 1 : 0, up ? 1 : 0, up ? Float64Array.from(up) : new Float64Array(0)]);
+  if (out === NO_WASM) return sweepTs(path, section, closed, up);
+  return solidOut(out);
+}
+
+/** sweep's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function sweepTs(path: readonly Point3[], section: readonly Pt[], closed = false, up?: Point3): Solid {
   const n = path.length;
   const sides = section.length;
   const dirAt = (i: number): Point3 => unit(closed ? minus(path[(i + 1) % n], path[(i + n - 1) % n]) : minus(path[Math.min(i + 1, n - 1)], path[Math.max(i - 1, 0)]));
@@ -225,6 +319,13 @@ export function sweep(path: readonly Point3[], section: readonly Pt[], closed = 
 
 /** Skins rings of the same number of points, each anticlockwise seen looking back along the way they run, closing both ends. */
 export function loft(rings: readonly (readonly Point3[])[]): Solid {
+  const out = wasm.call(1011, [countsOf(rings), xyzFlat(rings.flat())]);
+  if (out === NO_WASM) return loftTs(rings);
+  return solidOut(out);
+}
+
+/** loft's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function loftTs(rings: readonly (readonly Point3[])[]): Solid {
   const faces: Solid = [];
   for (let i = 0; i + 1 < rings.length; i++) {
     const [r0, r1] = [rings[i], rings[i + 1]];
@@ -239,11 +340,25 @@ export function loft(rings: readonly (readonly Point3[])[]): Solid {
 
 /** A round tube of `radius` along a path of 3D points. */
 export function tube(path: readonly Point3[], radius: number, closed = false, sides = 12): Solid {
-  return sweep(path, circleOutline({ x: 0, y: 0 }, radius, sides), closed);
+  const out = wasm.call(1012, [xyzFlat(path), radius, closed ? 1 : 0, sides]);
+  if (out === NO_WASM) return tubeTs(path, radius, closed, sides);
+  return solidOut(out);
+}
+
+/** tube's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function tubeTs(path: readonly Point3[], radius: number, closed = false, sides = 12): Solid {
+  return sweepTs(path, circleOutlineTs({ x: 0, y: 0 }, radius, sides), closed);
 }
 
 /** A closed section (x from the axis, y up it) screwed up the z axis, `lead` a turn for `turns` turns, a right-hand thread. */
 export function helical(section: readonly Pt[], lead: number, turns: number): Solid {
+  const out = wasm.call(1013, [xyFlat(section), lead, turns]);
+  if (out === NO_WASM) return helicalTs(section, lead, turns);
+  return solidOut(out);
+}
+
+/** helical's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function helicalTs(section: readonly Pt[], lead: number, turns: number): Solid {
   const loop = area2(section) < 0 ? [...section].reverse() : section;
   const steps = Math.max(2, Math.ceil(turns * TURN));
   const at = (p: Pt, i: number): number[] => {
@@ -271,22 +386,50 @@ export function mapSolid(solid: Solid, f: (p: Point3) => Point3): Solid {
 
 /** The solid turned about z by `angle` radians with its origin moved to `at`. */
 export function placedSolid(solid: Solid, at: Pt, angle: number): Solid {
+  const out = wasm.call(1040, [solidFlat(solid), solidLengths(solid), at.x, at.y, angle]);
+  if (out === NO_WASM) return placedSolidTs(solid, at, angle);
+  return solidOut(out);
+}
+
+/** placedSolid's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function placedSolidTs(solid: Solid, at: Pt, angle: number): Solid {
   const [c, s] = [Math.cos(angle), Math.sin(angle)];
   return mapSolid(solid, ([x, y, z]) => [at.x + c * x - s * y, at.y + s * x + c * y, z]);
 }
 
 /** The solid laid down: its z axis along x, its x along y, its y up. */
 export function lying(solid: Solid): Solid {
+  const out = wasm.call(1041, [solidFlat(solid), solidLengths(solid)]);
+  if (out === NO_WASM) return lyingTs(solid);
+  return solidOut(out);
+}
+
+/** lying's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function lyingTs(solid: Solid): Solid {
   return mapSolid(solid, ([x, y, z]) => [z, x, y]);
 }
 
 /** The solid stood on edge: its y up and its z toward -y, so a prism of a front view runs back from the view. */
 export function onEdge(solid: Solid): Solid {
+  const out = wasm.call(1042, [solidFlat(solid), solidLengths(solid)]);
+  if (out === NO_WASM) return onEdgeTs(solid);
+  return solidOut(out);
+}
+
+/** onEdge's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function onEdgeTs(solid: Solid): Solid {
   return mapSolid(solid, ([x, y, z]) => [x, -z, y]);
 }
 
 /** The solid raised or lowered so its lowest point is on the layer. */
 export function onLayer(solid: Solid): Solid {
+  const out = wasm.call(1043, [solidFlat(solid), solidLengths(solid)]);
+  if (out === NO_WASM) return onLayerTs(solid);
+  return solidOut(out);
+}
+
+/** onLayer's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function onLayerTs(solid: Solid): Solid {
   let low = Infinity;
   for (const face of solid) for (let i = 2; i < face.length; i += 3) low = Math.min(low, face[i]);
   return mapSolid(solid, ([x, y, z]) => [x, y, z - low]);

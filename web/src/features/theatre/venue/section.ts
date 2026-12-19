@@ -8,7 +8,7 @@
 // Pure. Leaves out balconies (the audience has none), scenery, people and anything not in the file.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { toStage, type StageFrame } from "../stage.ts";
 import type { Audience, Lineset, SeatBlock, VenueInfo } from "../showTypes.ts";
 import type { Sketch } from "./venueShapes.ts";

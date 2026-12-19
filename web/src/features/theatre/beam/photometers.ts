@@ -16,7 +16,7 @@ import { formatLength } from "@rodeo.build/vwx/units";
 import type { EditSession, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { fixtures } from "../instrument.ts";
 import { levelOf } from "../levels.ts";
-import { luxOn } from "./photometry.ts";
+import { luxOn } from "@rodeo.build/stage/photometry";
 
 export const PHOTOMETER = "Photometer";
 export const PHOTO_GRID = "Photometric Grid";

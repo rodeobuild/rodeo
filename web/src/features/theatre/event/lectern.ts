@@ -10,7 +10,7 @@
 import { TEXTURE_BY_CLASS, TEXTURE_NONE, planLinesBox } from "@rodeo.build/vwx";
 import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
-import { placed } from "../../../app/detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import { h } from "../../../app/dom.ts";
 import { appContext } from "../../../app/ext.ts";
 import { showDialog } from "../../../app/menubar.ts";

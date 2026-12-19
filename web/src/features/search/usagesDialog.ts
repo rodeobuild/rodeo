@@ -6,7 +6,7 @@ import { h } from "../../app/dom.ts";
 import { showDialog } from "../../app/menubar.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
-import { namesOf, topLevelId } from "./describe.ts";
+import { namesOf, topLevelId } from "@rodeo.build/search/describe";
 import { revealObject, selectAndZoom } from "./select.ts";
 import { findUsages, objectsWithin, targetLabel, usageTargetsOf, type Usage, type UsageTarget } from "./usages.ts";
 
