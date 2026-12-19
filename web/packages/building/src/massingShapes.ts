@@ -3,8 +3,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { offsetPolyline } from "@rodeo.build/geom/geom";
-import { buildRoof, roofOutline, type EaveProfile } from "@rodeo.build/building/roofShapes";
-import { startBuildingWasm } from "./buildingWasm.ts";
+import { buildRoof, roofOutline, type EaveProfile } from "./roofShapes.ts";
 import { prism, type Solid } from "@rodeo.build/geom/solids3d";
 
 export interface MassingSpec {
@@ -46,7 +45,6 @@ export const outlineArea = (ring: readonly Pt[]): number =>
 export const grossArea = (ring: readonly Pt[], floors: number): number => outlineArea(ring) * Math.max(1, floors);
 
 export function massing(s: MassingSpec): Massing | null {
-  startBuildingWasm();
   const outline = roofOutline(s.outline);
   if (outline.length < 3 || !(s.height > 0)) return null;
   const top = s.base + s.height;

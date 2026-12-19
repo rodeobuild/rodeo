@@ -1,4 +1,4 @@
-// Run with: npx tsx src/app/massingShapes.check.ts
+// Run with: npx tsx packages/building/src/massingShapes.check.ts
 import assert from "node:assert/strict";
 import { floorUsages, grossArea, limitsRing, massing, outlineArea, shadowRings, type MassingSpec } from "./massingShapes.ts";
 
