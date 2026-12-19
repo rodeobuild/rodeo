@@ -1,5 +1,3 @@
-import { NO_WASM } from "@rodeo.build/format";
-import { wasm } from "./wasm.ts";
 
 // The scene a Maya file holds, as its ASCII commands or its binary chunks give it, before any geometry is
 // worked out (no DOM). mayaAscii.ts and mayaBinary.ts fill one in; maya.ts turns it into parts. A node is its
@@ -76,10 +74,15 @@ export function countUnread(scene: MayaScene, what: string, n = 1): void {
   scene.unread[what] = (scene.unread[what] ?? 0) + n;
 }
 
-/** A node's name as a plug or a path gives it: the last `|` part, with the namespace's leading colon taken off. */
+/**
+ * A node's name as a plug or a path gives it: the last `|` part, with the namespace's leading colon taken off.
+ *
+ * TypeScript on purpose: findNode, nodeNamed, mayaAscii and read.ts call it once per node or plug, and a crossing per
+ * call cost a 20,000-node read about 5 ms (op 3 was 63.9 against 6.9 ms over 200,000 names). The module's whole read
+ * takes its short names inside the Rust (scene.rs short_name); op 3 stays for the check that keeps the two equal.
+ */
 export function shortName(name: string): string {
-  const s = wasm.call(3, name);
-  return s === NO_WASM ? shortNameTs(name) : (s as string);
+  return shortNameTs(name);
 }
 
 /** shortName in TypeScript (the reference the module is checked against). */
