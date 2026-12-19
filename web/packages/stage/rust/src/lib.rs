@@ -26,6 +26,7 @@ pub mod ccad_shapes;
 pub mod gdt_shapes;
 pub mod hop_over;
 pub mod hole_note;
+pub mod weld_shapes;
 pub mod detail;
 pub mod adapter_slots;
 pub mod cable_sheet;
@@ -79,6 +80,11 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         20 => photometer_shapes::call(own, &input),
         21 => rig_shapes::call(own, &input),
         22 => gdt_shapes::call(own, &input),
+        // weldingSymbol (op 2301): weld_shapes.rs
+        23 => match own {
+            1 => weld_shapes::call(&input),
+            _ => Err(format!("no operation {op}")),
+        },
         _ => Err(format!("no operation {op}")),
     }
 }

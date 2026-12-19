@@ -8,7 +8,9 @@
 // apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { dist } from "@rodeo.build/geom/geom";
+import { wasm } from "./wasm.ts";
 import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "./markerShapes.ts";
 
 export type WeldStandard = "aws" | "iso";
@@ -308,8 +310,108 @@ export function bracketed(text: string): string {
  * The welding symbol `w` with its arrow from the joint `tip` to the reference line's end at
  * `shoulder`, the line running level away from the arrow; `s` is the symbol's size and its texts'
  * height. Null when the arrow is shorter than the symbol or there is nothing to draw.
+ *
+ * The module lays the symbol out (weld_shapes.rs, op 2301). This file writes every string into one
+ * table, in the order the module reads it (each drawn side's filling, before, after, beyond and method
+ * letter, then the reference notes, then "R"), and sends each string's length; the module answers each
+ * text as its index into the table.
  */
 export function weldingSymbol(tip: Pt, shoulder: Pt, w: WeldingSymbol, s: number): MarkerDrawing | null {
+  if (!(s > 0) || dist(tip, shoulder) < s) return null;
+  const table: string[] = [];
+  const block = (d: WeldSideData | null): number[] => {
+    if (!d) return [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const g = d.glyph;
+    table.push(g.kind === "plug" || g.kind === "slot" ? g.filling : "");
+    table.push(...d.before, ...d.after, ...d.beyond, d.method);
+    return [
+      1,
+      GLYPH_CODE[g.kind],
+      g.kind === "groove" ? GROOVE_CODE[g.symbol] : g.kind === "flange" && g.corner ? 1 : 0,
+      CONTOUR_CODE[d.contour],
+      d.method !== "U" ? 1 : 0,
+      d.penetration ? 1 : 0,
+      d.before.length,
+      d.after.length,
+      d.beyond.length,
+    ];
+  };
+  const blocks = [block(w.across), block(w.arrowSide), block(w.otherSide)];
+  const notes = w.reference ?? [];
+  table.push(...notes, "R");
+  const out = wasm.call(2301, [
+    w.standard === "iso" ? 1 : 0,
+    WELD_LAYOUT[w.layout],
+    w.stagger ? 1 : 0,
+    w.arrowhead ? 1 : 0,
+    w.allAround ? 1 : 0,
+    w.field ? FIELD_CODE[w.field] : 0,
+    w.reference ? 1 : 0,
+    notes.length,
+    s,
+    tip.x,
+    tip.y,
+    shoulder.x,
+    shoulder.y,
+    ...blocks.flat(),
+    new Float64Array(table.map((t) => t.length)),
+  ]);
+  if (out === NO_WASM) return weldingSymbolTs(tip, shoulder, w, s);
+  return out === null ? null : weldOfFlat(out as Float64Array, table);
+}
+
+const WELD_LAYOUT: Record<WeldLayout, number> = { aws: 0, symmetrical: 1, arrowBelow: 2, arrowAbove: 3 };
+const FIELD_CODE: Record<FieldFlag, number> = { topRight: 1, topLeft: 2, bottomRight: 3, bottomLeft: 4 };
+const GLYPH_CODE: Record<WeldGlyph["kind"], number> = { fillet: 0, groove: 1, flange: 2, spot: 3, seam: 4, stud: 5, surfacing: 6, plug: 7, slot: 8 };
+const GROOVE_CODE: Record<GrooveSymbol, number> = {
+  none: 0,
+  bevel: 1,
+  flareBevel: 2,
+  flareV: 3,
+  scarf: 4,
+  square: 5,
+  j: 6,
+  u: 7,
+  v: 8,
+  back: 9,
+  meltThrough: 10,
+  backing: 11,
+  backingRemove: 12,
+  insert: 13,
+};
+const CONTOUR_CODE: Record<FinishContour, number> = { none: 0, flush: 1, convex: 2, concave: 3 };
+const JUSTIFY = ["left", "centre", "right"] as const;
+
+/** weldingSymbol's answer, rebuilt: the drawing's outlines, lines, circles, arrowheads and texts (each text's table string). */
+function weldOfFlat(flat: ArrayLike<number>, table: readonly string[]): MarkerDrawing {
+  let i = 5;
+  const lens = (n: number): number[] => {
+    const a: number[] = [];
+    for (let k = 0; k < n; k++) a.push(flat[i++]!);
+    return a;
+  };
+  const outLens = lens(flat[0]!);
+  const lineLens = lens(flat[1]!);
+  const filledLens = lens(flat[3]!);
+  const pts = (len: number): Pt[] => {
+    const p: Pt[] = [];
+    for (let k = 0; k < len; k++, i += 2) p.push({ x: flat[i]!, y: flat[i + 1]! });
+    return p;
+  };
+  const outlines = outLens.map((n) => pts(n));
+  const lines = lineLens.map((n) => pts(n));
+  const filled = filledLens.map((n) => pts(n));
+  const circles: { center: Pt; radius: number }[] = [];
+  for (let k = 0; k < flat[2]!; k++, i += 3) circles.push({ center: { x: flat[i]!, y: flat[i + 1]! }, radius: flat[i + 2]! });
+  const texts: MarkerText[] = [];
+  for (let k = 0; k < flat[4]!; k++, i += 5) {
+    texts.push({ at: { x: flat[i]!, y: flat[i + 1]! }, text: table[flat[i + 4]!]!, height: flat[i + 2]!, justify: JUSTIFY[flat[i + 3]!]! });
+  }
+  return { outlines, lines, circles, filled, texts };
+}
+
+/** weldingSymbol's TypeScript body (the one that runs without stage.wasm). */
+export function weldingSymbolTs(tip: Pt, shoulder: Pt, w: WeldingSymbol, s: number): MarkerDrawing | null {
   if (!(s > 0) || dist(tip, shoulder) < s) return null;
   const h = s;
   const g = GAP * h;
