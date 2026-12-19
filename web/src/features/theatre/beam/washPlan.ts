@@ -6,7 +6,7 @@
 // else hangs on the pipe and whether the pipe is long enough; Wash Planner places what this returns.
 
 import { DEFAULT_TYPE, fixtureType } from "@rodeo.build/stage/fixture";
-import { coverage, type LuxStats, type Photometric } from "./photometry.ts";
+import { coverage, type LuxStats, type Photometric } from "@rodeo.build/stage/photometry";
 
 /** A point in stage terms, mm. */
 export interface StagePt {

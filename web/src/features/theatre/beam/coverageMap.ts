@@ -17,7 +17,7 @@ import { fixtures } from "../instrument.ts";
 import { levelOf, onLevels } from "../levels.ts";
 import { fromStage, toStage, type StageFrame } from "../stage.ts";
 import { lengthText, stageFrame } from "../stageTool.ts";
-import { coverage, poolOutline, type LuxGrid, type Photometric } from "./photometry.ts";
+import { coverage, poolOutline, type LuxGrid, type Photometric } from "@rodeo.build/stage/photometry";
 import { openPanel, type OpenPanel } from "../ui.ts";
 
 /** the heat map's cells across and up the area, and the coarser grid its values are printed on */
