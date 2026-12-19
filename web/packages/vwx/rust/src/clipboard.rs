@@ -7,6 +7,9 @@
 //!   1168 [before, part, after]    -> a record put back, as base64 text: expansion's bytes before the token (its size
 //!                                    and a body's sections already moved), the part, the bytes after (expandRecords'
 //!                                    record, then toBase64). Routed: expandClipboard sends each held record.
+//!   1431 [pieces, lens]           -> [text]: 1168 for every held record at once. `pieces` is each held record's before,
+//!                                    part and after end to end (a Uint8Array); `lens` (a Uint32Array) holds the three
+//!                                    lengths of each record in that order. Routed: expandClipboard sends one call a paste.
 //! Base64 is read as atob reads it (edit_solids.rs) and written as btoa writes it.
 
 use rodeo_format::wasm::{is_to_typescript, to_typescript};
@@ -66,6 +69,34 @@ fn base64_of(pieces: &[&[u8]]) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
+/// 1431: 1168 for each held record, in order. A length that runs past the pieces hands the whole call over.
+fn put_back_records(input: &Value) -> R<Value> {
+    let pieces = input.at(0).as_bytes().ok_or_else(|| to_typescript("the pieces are not bytes"))?;
+    let lens = match input.at(1) {
+        Value::U32s(v) => v,
+        _ => return Err(to_typescript("the lengths are not a Uint32Array")),
+    };
+    if lens.len() % 3 != 0 {
+        return Err(to_typescript("the lengths do not come in threes"));
+    }
+    let total: usize = lens.iter().map(|&l| l as usize).sum();
+    if total != pieces.len() {
+        return Err(to_typescript("the lengths do not match the pieces"));
+    }
+    let mut out: Vec<Value> = Vec::with_capacity(lens.len() / 3);
+    let mut at = 0usize;
+    for rec in lens.chunks(3) {
+        let mut cut = |n: u32| {
+            let s = &pieces[at..at + n as usize];
+            at += n as usize;
+            s
+        };
+        let (before, part, after) = (cut(rec[0]), cut(rec[1]), cut(rec[2]));
+        out.push(Value::Str(base64_of(&[before, part, after])));
+    }
+    Ok(Value::Arr(out))
+}
+
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let out = match op {
         1167 => held_parts(input.at(0)),
@@ -73,6 +104,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let piece = |k: usize| input.at(k).as_bytes().ok_or_else(|| to_typescript("a piece that is not bytes"));
             Ok(Value::Str(base64_of(&[piece(0)?, piece(1)?, piece(2)?])))
         }
+        1431 => put_back_records(input),
         _ => return Err(format!("no operation {op}")),
     };
     out.map_err(|e| if is_to_typescript(&e) { e } else { to_typescript(&format!("clipboard: {e}")) })

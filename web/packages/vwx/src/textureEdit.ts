@@ -162,6 +162,12 @@ export function withF64(d: Uint8Array, at: number, v: number): Uint8Array {
   return out === NO_WASM ? withF64Ts(d, at, v) : (out as Uint8Array);
 }
 
+/** withF64 for each record in `ds` at its own offset in `ats`, with the one value `v`, in one call (1433). */
+export function withF64s(ds: readonly Uint8Array[], ats: readonly number[], v: number): Uint8Array[] {
+  const out = wasm.call(1433, [ds, Uint32Array.from(ats), v]);
+  return out === NO_WASM ? ds.map((d, k) => withF64Ts(d, ats[k], v)) : (out as Uint8Array[]);
+}
+
 export function withF64Ts(d: Uint8Array, at: number, v: number): Uint8Array {
   const out = d.slice();
   setF64(out, at, v);

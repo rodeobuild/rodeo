@@ -192,6 +192,15 @@ export function writeStory(d: Uint8Array, change: StoryChange): Uint8Array {
   return out === NO_WASM ? writeStoryTs(d, change) : (out as Uint8Array);
 }
 
+/**
+ * writeStory for every record in `ds`, with the same change, in one call (1432): the records each as writeStory makes them,
+ * in order. A hand-off, or no module, makes each record here (writeStoryTs).
+ */
+export function writeStories(ds: readonly Uint8Array[], change: StoryChange): Uint8Array[] {
+  const out = wasm.call(1432, [ds, change]);
+  return out === NO_WASM ? ds.map((d) => writeStoryTs(d, change)) : (out as Uint8Array[]);
+}
+
 export function writeStoryTs(d: Uint8Array, change: StoryChange): Uint8Array {
   const t = parse(d);
   if (!t) throw new Error("a story record can't be read");

@@ -120,7 +120,7 @@
 //! 1150 to 1159: mcd.ts (the MiniCAD 7 reader), see mcd.rs
 //! 1160 to 1169: the last exports that had no Rust: 1160 to 1163 marionette.ts on a held drawing (marionetteNodes,
 //!   marionetteNodeAt, marionetteWires, marionetteNetworks), see marionette.rs; 1164 documentScripts on a held drawing,
-//!   see doc_scripts.rs; 1165 companionUnits and 1166 plainWallSize, see wall_size.rs; 1167 and 1168 the
+//!   see doc_scripts.rs; 1165 companionUnits and 1166 plainWallSize, see wall_size.rs; 1167, 1168 and 1431 the
 //!   clipboard's expandClipboard (1167 the copied records' held parts found, 1168 a record put back), see clipboard.rs (clipboardHolds is 904, edit_solids.rs);
 //!   1169 free
 //! 1200 to 1206: units.ts (the unit labels, lengths and areas as text, and parseLength), see units_text.rs
@@ -128,7 +128,7 @@
 //! 1290: simplify.ts (keptVertices), see simplify_kept.rs
 //! 1300: meshSimplify.ts (meshTriangleCount), see mesh_simplify.rs
 //! 1310 to 1313: lightingDevice.ts (colorOfRgb, rgbOfColor, deviceAxis, panTiltFor), see lighting_device.rs
-//! 1320 to 1323: textureEdit.ts (parseRgb, channelScale, checkShaderValue, withF64), see texture_edit.rs
+//! 1320 to 1323 and 1433: textureEdit.ts (parseRgb, channelScale, checkShaderValue, withF64; 1433 withF64 for a list of records), see texture_edit.rs
 //! 1350: drawOrder.ts (sortByDrawOrder's permutation), see draw_order.rs
 //! 1370 to 1372: vwxMeasure.ts (sweepAngles, fontEntries, meshWords core), see vwx_measure.rs
 //! 1360: viewObjects.ts (cameraDrawing), see view_objects.rs
@@ -575,7 +575,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         160..=199 => return decode::call(op, input),
         200..=235 => return geometry::call(op, input),
         420..=499 => return encode_probe::call(op, &input),
-        500..=599 => return readers::call(op, &input),
+        500..=599 | 1432 => return readers::call(op, &input),
         700..=719 => return held_doc::call(op, input),
         650..=699 => return model3d_solids::call(op, &input),
         600..=649 => return model3d_body::call(op, &input),
@@ -604,7 +604,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1150..=1159 => return mcd::call(op, &input),
         1164 => return doc_scripts::call(op, &input),
         1165 | 1166 => return wall_size::call(op, &input),
-        1167 | 1168 => return clipboard::call(op, &input),
+        1167 | 1168 | 1431 => return clipboard::call(op, &input),
         1102..=1109 => return model_gather::call(op, &input),
         1110..=1112 | 1121..=1123 | 1134 => return model_resources_list::call(op, &input),
         1113 => return pdf_write::gather::export_op(&input),
@@ -628,7 +628,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1290 => return simplify_kept::call(op, &input),
         1300 => return mesh_simplify::call(op, &input),
         1310..=1313 => return lighting_device::call(op, &input),
-        1320..=1323 => return texture_edit::call(op, &input),
+        1320..=1323 | 1433 => return texture_edit::call(op, &input),
         1350 => return draw_order::call(op, &input),
         1370 | 1371 | 1372 => return vwx_measure::call(op, &input),
         1360 => return view_objects::call(op, &input),
