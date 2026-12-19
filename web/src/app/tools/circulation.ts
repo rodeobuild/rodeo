@@ -418,6 +418,7 @@ export class SimpleStairTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startBuildingWasm();
     const units = store.session?.doc.info.units;
     const d = simpleStair(this.stair(), (mm) => formatLengthValue(mm, units));
     return d && markerParts(placedDrawing(d, at, angle));

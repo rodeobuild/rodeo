@@ -587,12 +587,22 @@ struct RunCut {
     at: f64,
 }
 
-/** A drawing of outlines, lines and filled shapes (what a ramp draws). */
+/** A flight's label: where its text is set, its angle and height, and which flight's label it is (the TypeScript supplies the words). */
+#[derive(Clone, Copy)]
+struct Text {
+    at: P,
+    angle: f64,
+    height: f64,
+    label: usize,
+}
+
+/** A drawing of outlines, lines, filled shapes and texts (what a ramp or a stair's run draws). */
 #[derive(Default)]
 struct Drawn {
     outlines: Vec<Vec<P>>,
     lines: Vec<Vec<P>>,
     filled: Vec<Vec<P>>,
+    texts: Vec<Text>,
 }
 
 /** drawRun for a ramp (no treads, stringers or labels): the flights' outlines, the rails, the landing, the arrow, cut at its break. */
@@ -612,6 +622,23 @@ fn draw_run(layout: &FlightLayout, width: f64, look: &RunLook) -> Drawn {
                 vec![frame_at(fr, s0, t0), frame_at(fr, s1, t0), frame_at(fr, s1, t1), frame_at(fr, s0, t1)]
             };
             d.outlines.push(rect_on(0.0, -h, f.length, h));
+            // the treads: one line across the flight at each step but its first (the count is the TypeScript's, a whole or
+            // not, and the loop runs while k is below it)
+            if let Some(treads) = &look.treads {
+                if let Some(&(depth, count)) = treads.get(i) {
+                    let mut k = 1.0;
+                    while k < count {
+                        d.lines.push(vec![frame_at(fr, k * depth, -h), frame_at(fr, k * depth, h)]);
+                        k += 1.0;
+                    }
+                }
+            }
+            if look.stringer_width > 0.0 {
+                for s in [-1.0, 1.0] {
+                    let outer = h + look.stringer_offset;
+                    d.outlines.push(rect_on(0.0, s * outer, f.length, s * (outer - look.stringer_width)));
+                }
+            }
             let mut rails: Vec<f64> = Vec::new();
             if look.right_rail {
                 rails.push(-1.0);
@@ -622,14 +649,25 @@ fn draw_run(layout: &FlightLayout, width: f64, look: &RunLook) -> Drawn {
             for s in rails {
                 d.outlines.push(rect_on(0.0, s * (h - RAIL_INSET), f.length, s * (h - RAIL_INSET - look.rail_width)));
             }
+            // the flight's label, along its middle and a little to the side (only where the TypeScript has one)
+            if i < look.labels {
+                d.texts.push(Text {
+                    at: frame_at(fr, f.length / 2.0, 0.9 * look.text_height),
+                    angle: (js::atan2(f.u.y, f.u.x) * 180.0) / PI,
+                    height: look.text_height,
+                    label: i,
+                });
+            }
         }
         match look.cut {
             Some(c) if i == c.flight => {
                 let side = |p: P| beyond_cut(fr, c.at, p);
                 let (outs, lns) = clip_drawing(&d.outlines, &d.lines, &side);
-                parts.push(Drawn { outlines: outs, lines: lns, filled: Vec::new() });
+                // texts are kept whole where they lie on the kept side (clipDrawing)
+                let texts: Vec<Text> = d.texts.iter().filter(|t| side(t.at) <= 0.0).copied().collect();
+                parts.push(Drawn { outlines: outs, lines: lns, filled: Vec::new(), texts });
                 if let Some(brk) = cut_break(fr, c.at, width) {
-                    parts.push(Drawn { outlines: Vec::new(), lines: vec![brk], filled: Vec::new() });
+                    parts.push(Drawn { outlines: Vec::new(), lines: vec![brk], filled: Vec::new(), texts: Vec::new() });
                 }
             }
             _ => parts.push(d),
@@ -638,7 +676,7 @@ fn draw_run(layout: &FlightLayout, width: f64, look: &RunLook) -> Drawn {
     let cut_flight0 = look.cut.map(|c| c.flight == 0).unwrap_or(false);
     if let Some(landing) = &layout.landing {
         if !cut_flight0 {
-            parts.insert(0, Drawn { outlines: vec![landing.clone()], lines: Vec::new(), filled: Vec::new() });
+            parts.insert(0, Drawn { outlines: vec![landing.clone()], lines: Vec::new(), filled: Vec::new(), texts: Vec::new() });
         }
     }
     if look.arrow != Arrow::None {
@@ -651,7 +689,7 @@ fn draw_run(layout: &FlightLayout, width: f64, look: &RunLook) -> Drawn {
             let head = 1.5 * look.text_height;
             let tip = if look.arrow == Arrow::Up { path.len() - 1 } else { 0 };
             let from = if look.arrow == Arrow::Up { path.len() - 2 } else { 1 };
-            parts.push(Drawn { outlines: Vec::new(), lines: vec![path.clone()], filled: vec![arrowhead(path[from], path[tip], head)] });
+            parts.push(Drawn { outlines: Vec::new(), lines: vec![path.clone()], filled: vec![arrowhead(path[from], path[tip], head)], texts: Vec::new() });
         }
     }
     let mut out = Drawn::default();
@@ -659,11 +697,12 @@ fn draw_run(layout: &FlightLayout, width: f64, look: &RunLook) -> Drawn {
         out.outlines.extend(p.outlines);
         out.lines.extend(p.lines);
         out.filled.extend(p.filled);
+        out.texts.extend(p.texts);
     }
     out
 }
 
-/** A run's look: what drawRun needs for a ramp (its width, rails, arrow, text height and cut). */
+/** A run's look: what drawRun needs (rails, arrow, text height, the cut, and for a stair its treads, stringers and labels). */
 struct RunLook {
     right_rail: bool,
     left_rail: bool,
@@ -671,6 +710,12 @@ struct RunLook {
     arrow: Arrow,
     text_height: f64,
     cut: Option<RunCut>,
+    /** each flight's tread depth and count, or None for a ramp */
+    treads: Option<Vec<(f64, f64)>>,
+    stringer_width: f64,
+    stringer_offset: f64,
+    /** how many flights carry a label (the labels are the TypeScript's words, one per flight from the first) */
+    labels: usize,
 }
 
 /** A ramp's settings, in millimetres; its slope is rise over run. */
@@ -728,24 +773,38 @@ fn ramp(r: &Ramp) -> Option<Drawn> {
             RunCut { flight: 1, at: (CUT_HEIGHT - first) / r.slope }
         });
     }
-    let look = RunLook { right_rail: r.right_rail, left_rail: r.left_rail, rail_width: r.rail_width, arrow: r.arrow, text_height: r.text_height, cut };
+    let look = RunLook {
+        right_rail: r.right_rail,
+        left_rail: r.left_rail,
+        rail_width: r.rail_width,
+        arrow: r.arrow,
+        text_height: r.text_height,
+        cut,
+        treads: None,
+        stringer_width: 0.0,
+        stringer_offset: 0.0,
+        labels: 0,
+    };
     Some(draw_run(&layout, r.width, &look))
 }
 
-/** A drawing with its outlines, lines and filled shapes as flat lists. */
-fn drawn_value(d: &Drawn) -> Value {
+/** A drawing with its outlines, lines, filled shapes and texts as flat lists (a text is x, y, angle, height, label). */
+fn drawn_value(d: &Drawn) -> Obj {
     let (ol, op) = flat_rings(&d.outlines);
     let (ll, lp) = flat_rings(&d.lines);
     let (fl, fp) = flat_rings(&d.filled);
-    Value::from(
-        Obj::new()
-            .set("outlines", Value::Nums(ol))
-            .set("outlinePts", Value::Nums(op))
-            .set("lines", Value::Nums(ll))
-            .set("linePts", Value::Nums(lp))
-            .set("filled", Value::Nums(fl))
-            .set("filledPts", Value::Nums(fp)),
-    )
+    let mut tx: Vec<f64> = Vec::with_capacity(d.texts.len() * 5);
+    for t in &d.texts {
+        tx.extend_from_slice(&[t.at.x, t.at.y, t.angle, t.height, t.label as f64]);
+    }
+    Obj::new()
+        .set("outlines", Value::Nums(ol))
+        .set("outlinePts", Value::Nums(op))
+        .set("lines", Value::Nums(ll))
+        .set("linePts", Value::Nums(lp))
+        .set("filled", Value::Nums(fl))
+        .set("filledPts", Value::Nums(fp))
+        .set("texts", Value::Nums(tx))
 }
 
 /** The counts of rings and their flat points. */
@@ -789,6 +848,184 @@ fn read_ramp(v: &Value) -> Result<Ramp, String> {
         offset2: num(v.get("offset2"))?,
         curved: flag(v.get("curved"))?,
         stair_break: flag(v.get("stairBreak"))?,
+        left_rail: flag(v.get("leftRail"))?,
+        right_rail: flag(v.get("rightRail"))?,
+        rail_width: num(v.get("railWidth"))?,
+        arrow,
+        text_height: num(v.get("textHeight"))?,
+    })
+}
+
+// ---- simple stairs: stairRisers, simpleStairProblem and simpleStair
+
+/** most risers a simple stair takes (MAX_RISERS) */
+const MAX_RISERS: f64 = 200.0;
+
+/** How stairRisers reads the stair's config, by its own names (not the flight config's). */
+#[derive(Clone, Copy, PartialEq)]
+enum StairShape {
+    Straight,
+    BackLeftOrRight,
+    Other,
+}
+
+#[derive(Clone, Copy)]
+struct Stair {
+    width: f64,
+    height: f64,
+    max_riser: f64,
+    tread: f64,
+    shape: StairShape,
+    /** the flight config layoutFlights lays out (backLeftOdd and backRightOdd read as backLeft and backRight) */
+    config: FlightConfig,
+    landing_tread: f64,
+    separation: f64,
+    offset1: f64,
+    offset2: f64,
+    curved: bool,
+    stringer_width: f64,
+    stringer_offset: f64,
+    lower_break: bool,
+    show_data: bool,
+    top_tread: bool,
+    left_rail: bool,
+    right_rail: bool,
+    rail_width: f64,
+    arrow: Arrow,
+    text_height: f64,
+}
+
+/** stairRisers: the risers the height takes at the maximum riser, and each flight's share of them. */
+fn stair_risers(s: &Stair) -> (f64, Vec<f64>) {
+    let risers = (s.height / s.max_riser - 1e-9).ceil();
+    match s.shape {
+        StairShape::Straight => (risers, vec![risers]),
+        StairShape::BackLeftOrRight => (risers, vec![(risers / 2.0).ceil(), (risers / 2.0).floor()]),
+        StairShape::Other => (risers, vec![s.landing_tread, risers - s.landing_tread]),
+    }
+}
+
+/** simpleStairProblem: whether a simple stair can't be drawn (the TypeScript's message is shown by the TypeScript). */
+fn simple_stair_problem(s: &Stair, risers: f64, flights: &[f64]) -> bool {
+    if !(s.width > 0.0) || !(s.height > 0.0) || !(s.max_riser > 0.0) || !(s.tread > 0.0) {
+        return true;
+    }
+    if risers > MAX_RISERS {
+        return true;
+    }
+    if flights.len() > 1 && !flights.iter().all(|n| *n >= 1.0) {
+        return true;
+    }
+    if s.separation < 0.0 || s.offset1 < -s.width / 2.0 || s.offset2 < 0.0 {
+        return true;
+    }
+    if s.stringer_width < 0.0 || s.stringer_offset < 0.0 || s.stringer_width > s.width / 2.0 + s.stringer_offset {
+        return true;
+    }
+    if (s.left_rail || s.right_rail) && !(s.rail_width > 0.0 && s.rail_width + RAIL_INSET < s.width / 2.0) {
+        return true;
+    }
+    false
+}
+
+/** What simpleStair returns: its drawing, the risers and the riser's height, and the label counts (the TypeScript words them). */
+struct StairOut {
+    drawn: Drawn,
+    risers: f64,
+    riser: f64,
+    labels: Vec<f64>,
+}
+
+/** simpleStair(s): the stair's drawing, or None when simpleStairProblem finds a problem. */
+fn simple_stair(s: &Stair) -> Option<StairOut> {
+    let (risers, flights) = stair_risers(s);
+    if simple_stair_problem(s, risers, &flights) {
+        return None;
+    }
+    let riser = s.height / risers;
+    let last = flights.len() - 1;
+    let treads: Vec<(f64, f64)> = flights
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (s.tread, n - 1.0 + if i == last && s.top_tread { 1.0 } else { 0.0 }))
+        .collect();
+    let runs: Vec<f64> = treads.iter().map(|(depth, count)| count * depth).collect();
+    let layout = layout_flights(s.config, s.width, runs[0], runs.get(1).copied().unwrap_or(0.0), s.offset1, s.offset2, s.separation, s.curved);
+    // the break crosses the middle of the tread the cut height reaches: on the first flight, or past the landing on the second
+    let mut cut: Option<RunCut> = None;
+    let cut_riser = (CUT_HEIGHT / riser).ceil();
+    if s.lower_break && cut_riser < risers {
+        let first = flights[0];
+        cut = Some(if cut_riser < first || s.config == FlightConfig::Straight {
+            RunCut { flight: 0, at: (cut_riser - 0.5) * s.tread }
+        } else {
+            RunCut { flight: 1, at: js::max(cut_riser - first - 0.5, 0.5) * s.tread }
+        });
+    }
+    // the labels, one per flight from the first (a straight stair has one, of all its risers)
+    let labels: Vec<f64> = if s.show_data && s.arrow != Arrow::None {
+        if s.config == FlightConfig::Straight {
+            vec![risers]
+        } else {
+            flights.clone()
+        }
+    } else {
+        Vec::new()
+    };
+    let look = RunLook {
+        right_rail: s.right_rail,
+        left_rail: s.left_rail,
+        rail_width: s.rail_width,
+        arrow: s.arrow,
+        text_height: s.text_height,
+        cut,
+        treads: Some(treads),
+        stringer_width: s.stringer_width,
+        stringer_offset: s.stringer_offset,
+        labels: labels.len(),
+    };
+    let drawn = draw_run(&layout, s.width, &look);
+    Some(StairOut { drawn, risers, riser, labels })
+}
+
+fn read_stair(v: &Value) -> Result<Stair, String> {
+    let raw = v.get("config").as_str();
+    let shape = match raw {
+        Some("straight") => StairShape::Straight,
+        Some("backLeft") | Some("backRight") => StairShape::BackLeftOrRight,
+        _ => StairShape::Other,
+    };
+    let config = match raw {
+        Some("straight") => FlightConfig::Straight,
+        Some("landing") => FlightConfig::Landing,
+        Some("left") => FlightConfig::Left,
+        Some("right") => FlightConfig::Right,
+        Some("backRight") | Some("backRightOdd") => FlightConfig::BackRight,
+        // backLeft, backLeftOdd and any name the TypeScript does not give a flight config lay out as backLeft
+        _ => FlightConfig::BackLeft,
+    };
+    let arrow = match v.get("arrow").as_str() {
+        Some("none") => Arrow::None,
+        Some("up") => Arrow::Up,
+        _ => Arrow::Down,
+    };
+    Ok(Stair {
+        width: num(v.get("width"))?,
+        height: num(v.get("height"))?,
+        max_riser: num(v.get("maxRiser"))?,
+        tread: num(v.get("tread"))?,
+        shape,
+        config,
+        landing_tread: num(v.get("landingTread"))?,
+        separation: num(v.get("separation"))?,
+        offset1: num(v.get("offset1"))?,
+        offset2: num(v.get("offset2"))?,
+        curved: flag(v.get("curved"))?,
+        stringer_width: num(v.get("stringerWidth"))?,
+        stringer_offset: num(v.get("stringerOffset"))?,
+        lower_break: flag(v.get("lowerBreak"))?,
+        show_data: flag(v.get("showData"))?,
+        top_tread: flag(v.get("topTread"))?,
         left_rail: flag(v.get("leftRail"))?,
         right_rail: flag(v.get("rightRail"))?,
         rail_width: num(v.get("railWidth"))?,
@@ -912,7 +1149,20 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         3 => {
             let r = read_ramp(input.at(0))?;
             match ramp(&r) {
-                Some(d) => Ok(drawn_value(&d)),
+                Some(d) => Ok(Value::from(drawn_value(&d))),
+                None => Ok(Value::Null),
+            }
+        }
+        // simpleStair(s)
+        4 => {
+            let s = read_stair(input.at(0))?;
+            match simple_stair(&s) {
+                Some(st) => Ok(Value::from(
+                    drawn_value(&st.drawn)
+                        .set("risers", st.risers)
+                        .set("riser", st.riser)
+                        .set("labels", Value::Nums(st.labels)),
+                )),
                 None => Ok(Value::Null),
             }
         }

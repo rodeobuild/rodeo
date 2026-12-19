@@ -18,8 +18,12 @@ import {
   escalatorTs,
   ramp,
   rampTs,
+  simpleStair,
+  simpleStairTs,
   type FlightConfig,
   type Ramp,
+  type SimpleStair,
+  type StairConfig,
   type TravelArrow,
   type Balustrade,
   type Elevator,
@@ -256,7 +260,92 @@ function randomRamp(rand: () => number): Ramp {
   }
   console.log(`ramp: ${rCases} cases, ${rNonEmpty} non-empty, ${rRefused} refused (problem)`);
 }
-const typicalRamp: Ramp = { width: 1200, height: 900, slope: 1 / 12, config: "landing", landingHeight: 450, offset1: 0, offset2: 0, curved: false, stairBreak: false, leftRail: true, rightRail: true, railWidth: 50, arrow: "up", textHeight: 100 };
+// simple stairs (op 1104): seeded made-up stairs: every config (straight, landing, left, right, backLeft, backRight, the two
+// Odd ones, and one the TypeScript does not name), curved, lower breaks above and below the cut, top treads, stringers of
+// none and of some, rails, every arrow, show data on and off, landing treads of none, one, many and fractional, heights of
+// zero, a few risers, over the limit and infinite. The riser text is a function the module cannot call: the module returns
+// the label counts and the TypeScript words them, so the words are compared too.
+const STAIR_CONFIGS: string[] = ["straight", "landing", "left", "right", "backLeft", "backRight", "backLeftOdd", "backRightOdd", "sideways"];
+function randomStair(rand: () => number): SimpleStair {
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]!;
+  const pickMostly = <T>(good: readonly T[], odd: readonly T[]): T => {
+    const from = rand() < 0.85 ? good : odd;
+    return from[Math.floor(rand() * from.length)]!;
+  };
+  return {
+    width: pickMostly([1200, 900, 1500], [0, -4]),
+    height: pickMostly([2700, 3600, 4200, 1800], [0, 15000, Infinity]),
+    maxRiser: pickMostly([175, 200, 150], [0]),
+    tread: pickMostly([280, 250], [0]),
+    config: pickMostly(STAIR_CONFIGS, ["sideways"]) as StairConfig,
+    landingTread: pickMostly([3, 5, 2], [0, 2.5, 9, -1]),
+    separation: pickMostly([0, 900, 2000], [-5]),
+    offset1: pickMostly([0, 300, -800], [-200]),
+    offset2: pickMostly([0, 200], [-5]),
+    curved: rand() < 0.3,
+    stringerWidth: pickMostly([0, 60], [1000, -1]),
+    stringerOffset: pickMostly([0, 40], [-3]),
+    lowerBreak: rand() < 0.4,
+    showData: rand() < 0.6,
+    topTread: rand() < 0.4,
+    leftRail: rand() < 0.4,
+    rightRail: rand() < 0.4,
+    railWidth: pickMostly([50, 80], [0, 800]),
+    arrow: pick(["none", "up", "down", "left"] as TravelArrow[]),
+    textHeight: pickMostly([100, 150], [0]),
+  };
+}
+{
+  const riserText = (mm: number): string => mm.toFixed(1);
+  let sCases = 0;
+  let sNonEmpty = 0;
+  let sRefused = 0;
+  let sLabelled = 0;
+  const srand = prng(11014);
+  for (let c = 0; c < 3000; c++) {
+    const s = randomStair(srand);
+    const tsOut = tsOr(() => simpleStairTs(s, riserText));
+    check(tsOut !== undefined, `stair ${c}: the TypeScript does not throw`);
+    if (tsOut === undefined) continue;
+    const modOut = strictOr(1104, [s]);
+    check(modOut !== HANDED, `stair ${c}: the module answers (no hand-over)`);
+    check(same(simpleStair(s, riserText), tsOut), `stair ${c}: routed export agrees with the TypeScript`);
+    if (tsOut === null) sRefused++;
+    else {
+      if (tsOut.outlines.length + tsOut.lines.length + tsOut.filled.length + tsOut.texts.length > 0) sNonEmpty++;
+      if (tsOut.texts.length > 0) sLabelled++;
+    }
+    sCases++;
+  }
+  console.log(`simple stair: ${sCases} cases, ${sNonEmpty} non-empty, ${sRefused} refused (problem), ${sLabelled} with labels`);
+}
+const typicalStair: SimpleStair = {
+  width: 1200,
+  height: 3600,
+  maxRiser: 180,
+  tread: 280,
+  config: "landing",
+  landingTread: 6,
+  separation: 0,
+  offset1: 0,
+  offset2: 0,
+  curved: false,
+  stringerWidth: 60,
+  stringerOffset: 40,
+  lowerBreak: true,
+  showData: true,
+  topTread: true,
+  leftRail: true,
+  rightRail: true,
+  railWidth: 50,
+  arrow: "up",
+  textHeight: 100,
+};
+const typicalStairText = (mm: number): string => mm.toFixed(1);
+check(same(simpleStair(typicalStair, typicalStairText), simpleStairTs(typicalStair, typicalStairText)), "a typical stair agrees");
+check(strictOr(1104, [typicalStair]) !== HANDED, "a typical stair is answered by the module");
+
+const typicalRamp: Ramp ={ width: 1200, height: 900, slope: 1 / 12, config: "landing", landingHeight: 450, offset1: 0, offset2: 0, curved: false, stairBreak: false, leftRail: true, rightRail: true, railWidth: 50, arrow: "up", textHeight: 100 };
 check(same(ramp(typicalRamp), rampTs(typicalRamp)), "a typical ramp agrees");
 check(strictOr(1103, [typicalRamp]) !== HANDED, "a typical ramp is answered by the module");
 check(same(escalator(typicalEscalator), escalatorTs(typicalEscalator)), "a typical escalator agrees");
@@ -300,6 +389,9 @@ console.log(`timing, typical escalator (4.2 m rise, 30 degrees, 800 mm steps, gl
 const rampTsMs = time(() => rampTs(typicalRamp), 2000);
 const rampModMs = time(() => ramp(typicalRamp), 2000);
 console.log(`timing, typical ramp (1.2 m wide, 900 mm rise, 1:12, landing at 450 mm, rails, arrow): TS ${(rampTsMs * 1000).toFixed(1)} us, module ${(rampModMs * 1000).toFixed(1)} us`);
+const stairTsMs = time(() => simpleStairTs(typicalStair, typicalStairText), 2000);
+const stairModMs = time(() => simpleStair(typicalStair, typicalStairText), 2000);
+console.log(`timing, typical stair (3.6 m rise, 180 mm risers, landing, stringers, rails, labels): TS ${(stairTsMs * 1000).toFixed(1)} us, module ${(stairModMs * 1000).toFixed(1)} us`);
 
 if (failures > 0) {
   console.log(`elevator: ${failures} failures`);

@@ -789,6 +789,29 @@ export function simpleStairProblem(s: SimpleStair): string | null {
  * simpleStairProblem finds a problem.
  */
 export function simpleStair(s: SimpleStair, riserText: (mm: number) => string): MarkerDrawing | null {
+  const out = wasm.call(1104, [s]);
+  if (out === NO_WASM) return simpleStairTs(s, riserText);
+  if (out === null) return null;
+  const f = out as FlatStair;
+  // the words are the TypeScript's: each label is the direction, the count of risers and the riser's height as riserText words it
+  const dir = s.arrow === "down" ? "DN" : "UP";
+  const labels = Array.from(f.labels, (n) => `${dir} ${n} R at ${riserText(f.riser)}`);
+  const texts: MarkerDrawing["texts"] = [];
+  for (let i = 0; i < f.texts.length; i += 5) {
+    texts.push({ at: { x: f.texts[i]!, y: f.texts[i + 1]! }, text: labels[f.texts[i + 4]!]!, height: f.texts[i + 3]!, justify: "centre", angle: f.texts[i + 2]! });
+  }
+  return { ...drawingOfRings(f), texts };
+}
+
+/** A simple stair as building.wasm returns it: the outlines, lines and filled shapes, its texts (x, y, angle, height, label), the risers, the riser's height and the label counts. */
+interface FlatStair extends FlatRings {
+  readonly texts: ArrayLike<number>;
+  readonly riser: number;
+  readonly labels: ArrayLike<number>;
+}
+
+/** The TypeScript simple stair: the body building.wasm's op 1104 ports. */
+export function simpleStairTs(s: SimpleStair, riserText: (mm: number) => string): MarkerDrawing | null {
   if (simpleStairProblem(s)) return null;
   const { risers, flights } = stairRisers(s);
   const riser = s.height / risers;
