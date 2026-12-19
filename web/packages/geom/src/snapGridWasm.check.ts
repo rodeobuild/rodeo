@@ -266,7 +266,7 @@ for (let seed = 1; seed <= LAYERS; seed++) {
   edgesSeen += ts.edges.length;
   if (!TS_ONLY) {
     const mod = wasm.strict(6000, packFlats(flats)) as unknown[];
-    check(Array.isArray(mod) && mod.length === 8, `layer ${seed}: the module answers snapsOf`);
+    check(Array.isArray(mod) && mod.length === 9, `layer ${seed}: the module answers snapsOf`);
     const routed = snapsOfFlat(flats);
     check(text(normTs(routed)) === refText, `layer ${seed}: snapsOfFlat (module) matches the original addShape`);
   }

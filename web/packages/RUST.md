@@ -826,7 +826,16 @@ against 2.2.
   without the full ToInt32). Box select's bounds stage still copies (0.89 TypeScript against 1.09; its entries change
   per scope). Snap query (ops 1401 to 1404, snapHeld.ts), 10k objects: 437 us TypeScript, 144 copying (op 1400), 122
   by key; a hold costs 2.1 ms and is made after 96 asks of one grid version, since a drag changes the grid each frame.
-  The rest of the query is its own maths (the near-pair crossings are the suspect; profile edge_snap_of first). 3D
+  The rest of the query is its own maths (the near-pair crossings are the suspect; profile edge_snap_of first).
+  Snap grid build (geom module 60, ops 6000 snapsOf and 6001 gridLayout), a made-up 10k-object layer, best of 7: the
+  routed snapsOf was 5.66 ms against 1.73 TypeScript before (2026-12-19: packing the arguments took 0.85, the crossing
+  and Rust 2.78, the decode into PointCand and edge objects 2.04). Straight edges no longer carry eleven zero numbers
+  each in the answer (about 2.6 MB less to cross), the arguments pack without a per-shape array, and the answer's
+  points go straight into their arrays: now 4.08 ms (packing 0.23, crossing and Rust 1.82, decode 1.74) against 1.82
+  TypeScript. It still loses, and it will: TypeScript builds the same objects, so the decode is the floor. What would
+  flip it is not materialising the objects at build time (the grid keeps indices into typed arrays, objects made per
+  query candidate), which changes snap.ts's layer caches too. gridLayout 0.60 module against 0.56 TypeScript, not
+  changed. Check: snapGridWasm.check.ts (5,929 checks, the answer now has 9 parts). 3D
   picks (module 40, ops 4004 to 4010), 1M triangles in 1,000 groups: selection 0.53 TypeScript, 1.09 copying, 0.51 by
   key; object triangles 0.20 to 0.23 / 0.05 / 0.04 (2026-12-19: the matrices are held in the module (4009) and 4010 lists
   the sets holding the object, so a call compares and sends only those; by key was 0.09 before, when it repacked every
