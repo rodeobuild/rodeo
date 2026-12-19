@@ -30,7 +30,7 @@ import {
   type SimpleStair,
   type StairConfig,
   type TravelArrow,
-} from "../circulationShapes.ts";
+} from "@rodeo.build/building/circulationShapes";
 import { placed } from "@rodeo.build/stage/detailShapes";
 import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 import { store } from "../state.ts";

@@ -8,7 +8,7 @@ import { poolOutline } from "@rodeo.build/stage/photometry";
 import { aimTo, FOCUS_PLANE_MM, type Fixture } from "@rodeo.build/stage/fixture";
 import { fixtures, writeFixtures } from "../../features/theatre/instrument.ts";
 import { attempt } from "../commands.ts";
-import { focusPoint } from "../fixtureShapes.ts";
+import { focusPoint } from "@rodeo.build/building/fixtureShapes";
 import { focusTargets, type FocusDistribution } from "../focusPathShapes.ts";
 import { pickObject } from "../hittest.ts";
 import { store } from "../state.ts";

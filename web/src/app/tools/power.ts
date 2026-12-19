@@ -9,7 +9,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { countOn } from "@rodeo.build/stage/lightingDeviceShapes";
 import { colorMatcher } from "../pdfImport.ts";
-import { COMPONENT_MM, componentGlyph, distributor, MAX_OUTPUTS, type ComponentKind } from "../powerShapes.ts";
+import { COMPONENT_MM, componentGlyph, distributor, MAX_OUTPUTS, type ComponentKind } from "@rodeo.build/building/powerShapes";
 import { toolPrefs } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { PlaceTool, type Part } from "./detailing.ts";

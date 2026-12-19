@@ -12,7 +12,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { pathLength } from "../cableShapes.ts";
-import { backsplashLine, countertopProblem, focusPoint } from "../fixtureShapes.ts";
+import { backsplashLine, countertopProblem, focusPoint } from "@rodeo.build/building/fixtureShapes";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, modeForKey, type PointerInfo, type ToolModes } from "../tools.ts";

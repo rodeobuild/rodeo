@@ -27,7 +27,7 @@ import {
   type ReceptacleType,
   type Switch,
   type SwitchConfig,
-} from "../mepShapes.ts";
+} from "@rodeo.build/building/mepShapes";
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { placedDrawing } from "./circulation.ts";

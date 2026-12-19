@@ -4,7 +4,7 @@
 // layer's scale. A click places the border centred on it; the pointer previews it. Esc cancels.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { MAX_ZONES, SHEET_SIZES, sheetBorder, type CropMarks, type SheetBorder } from "../sheetBorderShapes.ts";
+import { MAX_ZONES, SHEET_SIZES, sheetBorder, type CropMarks, type SheetBorder } from "@rodeo.build/building/sheetBorderShapes";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";

@@ -9,7 +9,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { placed, type SteelSize } from "@rodeo.build/stage/detailShapes";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
-import { columnSection, linearMember, MAX_MEMBER_MITER, memberBreadth, type AxisAlign, type LinearMember, type MemberProfile, type MemberShape } from "../memberShapes.ts";
+import { columnSection, linearMember, MAX_MEMBER_MITER, memberBreadth, type AxisAlign, type LinearMember, type MemberProfile, type MemberShape } from "@rodeo.build/building/memberShapes";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { modeForKey, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
