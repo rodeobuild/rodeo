@@ -15,6 +15,11 @@ import { wasm } from "./wasm.ts";
 /** a line of text's pitch against its height */
 export const LINE_PITCH = 1.5;
 
+/** the most blank rows between notes: more is refused (null), in site.wasm and here alike */
+const MAX_GAP = 1000;
+/** a body's alignment as site.wasm reads it */
+const ALIGN_CODE: Record<BodyAlign, number> = { left: 0, centre: 1, right: 2 };
+
 /** `text` broken at spaces into lines no wider than `width` at text height `height`; a word longer than a line stands alone. */
 export function wrapText(text: string, width: number, height: number): string[] {
   const most = Math.max(1, Math.floor(width / (CHAR_WIDTH * height)));
@@ -170,6 +175,34 @@ export interface RedlineLayout {
  */
 export function redlineTag(outline: readonly Pt[], tag: RedlineTag): RedlineLayout | null {
   if (outline.length < 3 || !(tag.height > 0) || !(tag.length > 0)) return null;
+  // site.wasm's geometry (rust/src/note_layout.rs, op 2201); the texts are placed here from the lines wrapText gives
+  const pts = flatPts2(outline);
+  const input = new Float64Array(5 + pts.length);
+  input.set([tag.offset, tag.align === "left" ? 1 : 0, tag.length, tag.height, LINE_PITCH]);
+  input.set(pts, 5);
+  const out = wasm.call(2201, [input]);
+  if (out === null) return null;
+  if (out === NO_WASM) return redlineTagTs(outline, tag);
+  const f = out as Float64Array;
+  const [point, near, end] = [
+    { x: f[0]!, y: f[1]! },
+    { x: f[2]!, y: f[3]! },
+    { x: f[4]!, y: f[5]! },
+  ];
+  const [x, pitch, h] = [f[6]!, f[7]!, tag.height];
+  const justify = tag.align === "left" ? "right" : "left";
+  const texts: MarkerText[] = [];
+  const info = tag.info.filter(Boolean);
+  info.forEach((text, i) => texts.push({ at: { x, y: point.y + 0.5 * pitch + (info.length - 1 - i) * pitch }, text, height: h, justify }));
+  wrapText(tag.notation, tag.length, h)
+    .filter(Boolean)
+    .forEach((text, i) => texts.push({ at: { x, y: point.y - 0.5 * pitch - i * pitch }, text, height: h, justify }));
+  return { point, leader: [near, point], separator: [point, end], texts };
+}
+
+/** redlineTag, in TypeScript. */
+export function redlineTagTs(outline: readonly Pt[], tag: RedlineTag): RedlineLayout | null {
+  if (outline.length < 3 || !(tag.height > 0) || !(tag.length > 0)) return null;
   const xs = outline.map((p) => p.x);
   const ys = outline.map((p) => p.y);
   const left = tag.align === "left";
@@ -239,6 +272,52 @@ export function generalNotes(at: Pt, notes: readonly string[], look: GeneralNote
   const body = look.width - look.indent;
   if (notes.length === 0 || !(body > 0) || !(look.height > 0) || !(look.columns >= 1)) return null;
   const h = look.height;
+  // site.wasm lays the rows out (rust/src/note_layout.rs, op 2202) from each note's wrapped rows; the texts are made here
+  const blocks = notes.map((n) => wrapText(n, body, h));
+  const flags = blocks.flatMap((b) => [b.length, ...b.map((t) => (t ? 1 : 0))]);
+  const input = Float64Array.of(
+    at.x,
+    at.y,
+    look.width,
+    look.indent,
+    look.spacing,
+    look.columns,
+    look.gutter,
+    look.breakAcross ? 1 : 0,
+    ALIGN_CODE[look.align] ?? Number.NaN,
+    look.titleHeight,
+    h,
+    look.title ? 1 : 0,
+    look.title ? look.title.length : 0,
+    LINE_PITCH,
+    CHAR_WIDTH,
+    notes.length,
+    ...flags,
+  );
+  const out = wasm.call(2202, [input]);
+  if (out === null) return null;
+  if (out === NO_WASM) return generalNotesTs(at, notes, look);
+  const f = out as Float64Array;
+  const texts: MarkerText[] = [];
+  const lines: Pt[][] = [];
+  if (look.title) {
+    const th = look.titleHeight;
+    texts.push({ at: { x: at.x, y: at.y - th / 2 }, text: look.title, height: th, justify: "left" });
+    if (f[0]) lines.push([{ x: at.x, y: f[2]! }, { x: f[1]!, y: f[2]! }]);
+  }
+  for (let i = 4; i < 4 + 5 * f[3]!; i += 5) {
+    const [kind, note, row, x, y] = [f[i]!, f[i + 1]!, f[i + 2]!, f[i + 3]!, f[i + 4]!];
+    if (kind === 0) texts.push({ at: { x, y }, text: noteMark(note, look), height: h, justify: "left" });
+    else texts.push({ at: { x, y }, text: blocks[note]![row]!, height: h, justify: look.align });
+  }
+  return { texts, lines };
+}
+
+/** generalNotes, in TypeScript. */
+export function generalNotesTs(at: Pt, notes: readonly string[], look: GeneralNotesLook): GeneralNotesLayout | null {
+  const body = look.width - look.indent;
+  if (notes.length === 0 || !(body > 0) || !(look.height > 0) || !(look.columns >= 1)) return null;
+  const h = look.height;
   const pitch = LINE_PITCH * h;
   const texts: MarkerText[] = [];
   const lines: Pt[][] = [];
@@ -254,6 +333,7 @@ export function generalNotes(at: Pt, notes: readonly string[], look: GeneralNote
   type Row = { note: number; first: boolean; text: string } | null;
   const blocks: Row[][] = notes.map((n, i) => wrapText(n, body, h).map((text, k) => ({ note: i, first: k === 0, text })));
   const gap = Math.max(0, Math.round(look.spacing));
+  if (gap > MAX_GAP) return null;
   const total = blocks.reduce((s, b) => s + b.length, 0) + gap * (blocks.length - 1);
   const depth = Math.ceil(total / look.columns);
   const columns: Row[][] = [[]];

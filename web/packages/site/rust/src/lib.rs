@@ -20,6 +20,7 @@ pub mod hedgerow_shapes;
 pub mod irrigation_shapes;
 pub mod landmark;
 pub mod parking_shapes;
+pub mod note_layout;
 pub mod note_shapes;
 pub mod parking_spaces;
 pub mod plan_shapes;
@@ -65,6 +66,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         19 => retaining_shapes::call(own, &input),
         20 => geo_shapes::call(own, &input),
         21 => stake_shapes::call(own, &input),
+        22 => note_layout::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
