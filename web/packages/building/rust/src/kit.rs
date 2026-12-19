@@ -259,3 +259,23 @@ pub fn rot(p: P, deg: f64) -> P {
     let (dx, dy) = (p.x - 0.0, p.y - 0.0);
     P { x: 0.0 + dx * c - dy * s, y: 0.0 + dx * s + dy * c }
 }
+
+/// kit.ts's turned about a point: faces turned `deg` degrees counter-clockwise about an upright line through `about`.
+pub fn turned_about(faces: &[Face], deg: f64, about: P) -> Vec<Face> {
+    let r = (deg * PI) / 180.0;
+    let (c, s) = (js::cos(r), js::sin(r));
+    faces
+        .iter()
+        .map(|f| {
+            let mut out = f.clone();
+            let mut i = 0;
+            while i < f.len() {
+                let (dx, dy) = (f[i] - about.x, f[i + 1] - about.y);
+                out[i] = about.x + dx * c - dy * s;
+                out[i + 1] = about.y + dx * s + dy * c;
+                i += 3;
+            }
+            out
+        })
+        .collect()
+}
