@@ -4,6 +4,9 @@
 // a code is a few hundred filled shapes rather than one per module. Kept apart so it runs without the
 // page.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** Level M's error correction codewords per block, by version (0 unused) */
 const ECC_PER_BLOCK = [
   -1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28,
@@ -199,7 +202,7 @@ function penalty(g: Grid): number {
 }
 
 /** The QR code holding `text`: its modules, rows from the top, true for dark; null when it's too long for one. */
-export function qrModules(text: string): boolean[][] | null {
+export function qrModulesTs(text: string): boolean[][] | null {
   const bytes = new TextEncoder().encode(text);
   let v = 1;
   while (4 + countBits(v) + bytes.length * 8 > dataCodewords(v) * 8) if (++v > MAX_VERSION) return null;
@@ -303,7 +306,7 @@ export interface ModuleRect {
 }
 
 /** The dark modules as rectangles: each row's runs, a run carried down while the rows under it have the same one. */
-export function moduleRects(dark: readonly (readonly boolean[])[]): ModuleRect[] {
+export function moduleRectsTs(dark: readonly (readonly boolean[])[]): ModuleRect[] {
   const out: ModuleRect[] = [];
   let open = new Map<string, { x: number; y: number; w: number; h: number }>();
   dark.forEach((row, y) => {
@@ -329,4 +332,40 @@ export function moduleRects(dark: readonly (readonly boolean[])[]): ModuleRect[]
   });
   out.push(...open.values());
   return out;
+}
+
+/**
+ * The QR code holding `text`, the whole encode (qr.wasm, op 0) when `wasm` has the module, else qrModulesTs: the same
+ * modules either way. The text is encoded to UTF-8 here, so a lone surrogate reads the same as in TypeScript.
+ */
+export function qrModules(text: string): boolean[][] | null {
+  const cells = wasm.call(0, [new TextEncoder().encode(text)]);
+  if (cells === NO_WASM) return qrModulesTs(text);
+  const flat = cells as Uint8Array;
+  if (flat.length === 0) return null;
+  const n = Math.round(Math.sqrt(flat.length));
+  const dark: boolean[][] = [];
+  for (let y = 0; y < n; y++) {
+    const row = new Array<boolean>(n);
+    for (let x = 0; x < n; x++) row[x] = flat[y * n + x] !== 0;
+    dark.push(row);
+  }
+  return dark;
+}
+
+/**
+ * The dark modules as rectangles (qr.wasm, op 1) when `wasm` has the module, else moduleRectsTs: the same rectangles in
+ * the same order either way. The rows go across as one flat array with each row's length.
+ */
+export function moduleRects(dark: readonly (readonly boolean[])[]): ModuleRect[] {
+  const lens = dark.map((row) => row.length);
+  const cells = new Uint8Array(lens.reduce((a, b) => a + b, 0));
+  let k = 0;
+  for (const row of dark) for (const b of row) cells[k++] = b ? 1 : 0;
+  const out = wasm.call(1, [cells, lens]);
+  if (out === NO_WASM) return moduleRectsTs(dark);
+  const flat = out as Float64Array;
+  const rects: ModuleRect[] = [];
+  for (let i = 0; i < flat.length; i += 4) rects.push({ x: flat[i]!, y: flat[i + 1]!, w: flat[i + 2]!, h: flat[i + 3]! });
+  return rects;
 }

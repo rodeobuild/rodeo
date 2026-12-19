@@ -4,6 +4,7 @@
 // the preview matches the print. Every value is escaped here. The CSS is focusCards.css, added by the caller.
 
 import { moduleRects, qrModules } from "@rodeo.build/qr/qrCode";
+import { startQrWasm } from "../../../app/qrWasm.ts";
 import type { FocusCard } from "./focusCards.ts";
 
 export type Paper = "A4" | "Letter";
@@ -113,6 +114,7 @@ export function planSvg(c: FocusCard): string {
 
 /** The QR code of `text` as an SVG, with its quiet zone; "" when the text is too long for one. */
 export function qrSvg(text: string): string {
+  startQrWasm();
   const dark = qrModules(text);
   if (!dark) return "";
   const size = dark.length + 2 * QUIET;

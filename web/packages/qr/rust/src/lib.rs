@@ -1,0 +1,25 @@
+//! @rodeo.build/qr in Rust: the QR encoder (../src/qrCode.ts) step for step, so it gives the TypeScript's modules
+//! exactly, faster. Built to WebAssembly as ../qr.wasm (`npx tsx scripts/rust.ts build qr`), where operation 0 takes
+//! [text bytes] (UTF-8, as TextEncoder gives them) and answers the modules, n × n bytes row by row (1 dark), or no
+//! bytes when the text is too long for any version; operation 1 takes [cells, row lengths] and answers the dark
+//! modules' rectangles as x, y, w, h numbers, one rectangle after another (moduleRects).
+
+pub mod encode;
+pub mod rects;
+
+use rodeo_format::Value;
+
+/// The module's operations, for @rodeo.build/format's wasm.ts.
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    match op {
+        0 => Ok(Value::Bytes(encode::qr_modules(input.at(0).as_bytes().unwrap_or(&[])))),
+        1 => {
+            let cells = input.at(0).as_bytes().unwrap_or(&[]);
+            let lens = input.at(1).nums().unwrap_or_default();
+            Ok(Value::F64s(rects::module_rects(cells, &lens)))
+        }
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+rodeo_format::exports!(call);
