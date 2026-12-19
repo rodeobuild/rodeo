@@ -5,6 +5,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { circleOutline, loft, prism, sweep, tube, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type DuctShape = "rect" | "round";
 
@@ -27,6 +29,32 @@ const ROUND_SIDES = 24;
 /** degrees to a facet of an elbow */
 const ELBOW_STEP = 5;
 const empty = (): { outlines: Pt[][]; lines: Pt[][]; circles: { center: Pt; radius: number }[] } => ({ outlines: [], lines: [], circles: [] });
+
+/** A drawing as building.wasm returns it: counts with one flat list of points each, and the circles as (x, y, radius) triples. */
+interface FlatHvac {
+  readonly outlines: ArrayLike<number>;
+  readonly outlinePts: ArrayLike<number>;
+  readonly lines: ArrayLike<number>;
+  readonly linePts: ArrayLike<number>;
+  readonly circles: ArrayLike<number>;
+}
+
+/** The drawing rebuilt from building.wasm's lists, keys in the order the TypeScript sets them. */
+function hvacOf(f: FlatHvac): HvacDrawing {
+  const rings = (counts: ArrayLike<number>, flat: ArrayLike<number>): Pt[][] => {
+    const out: Pt[][] = [];
+    let at = 0;
+    for (let r = 0; r < counts.length; r++) {
+      const ring: Pt[] = [];
+      for (let i = 0; i < counts[r]!; i++, at += 2) ring.push({ x: flat[at]!, y: flat[at + 1]! });
+      out.push(ring);
+    }
+    return out;
+  };
+  const circles: { center: Pt; radius: number }[] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return { outlines: rings(f.outlines, f.outlinePts), lines: rings(f.lines, f.linePts), circles };
+}
 const box = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
 /** a section's height up and down: a round one's its diameter */
 export const sectionHigh = (s: DuctSection): number => (s.shape === "round" ? s.width : s.height);
@@ -49,6 +77,13 @@ const run = (path: readonly Pt[], s: DuctSection, z: number): Solid => sweep(pat
 // ---- straight --------------------------------------------------------------------------------
 
 export function straightDuct(length: number, s: DuctSection): HvacDrawing {
+  const out = wasm.call(1401, [length, s]);
+  if (out === NO_WASM) return straightDuctTs(length, s);
+  return hvacOf(out as FlatHvac);
+}
+
+/** The TypeScript straight duct: the body building.wasm's op 1401 ports. */
+export function straightDuctTs(length: number, s: DuctSection): HvacDrawing {
   return { ...empty(), outlines: [box(0, -s.width / 2, length, s.width / 2)] };
 }
 
@@ -87,6 +122,13 @@ function elbowArc(e: Elbow, radius: number): Pt[] {
 }
 
 export function elbow(e: Elbow): HvacDrawing {
+  const out = wasm.call(1402, [e]);
+  if (out === NO_WASM) return elbowTs(e);
+  return hvacOf(out as FlatHvac);
+}
+
+/** The TypeScript elbow: the body building.wasm's op 1402 ports. */
+export function elbowTs(e: Elbow): HvacDrawing {
   const w = e.section.width;
   return { ...empty(), outlines: [[...elbowArc(e, e.inner + w), ...elbowArc(e, e.inner).reverse()]] };
 }
@@ -100,6 +142,13 @@ export function elbowSolid(e: Elbow, z: number): Solid {
 export type RiserSymbol = "cross" | "diagonal";
 
 export function verticalDuct(s: DuctSection, symbol: RiserSymbol): HvacDrawing {
+  const out = wasm.call(1403, [s, symbol]);
+  if (out === NO_WASM) return verticalDuctTs(s, symbol);
+  return hvacOf(out as FlatHvac);
+}
+
+/** The TypeScript riser symbol: the body building.wasm's op 1403 ports. */
+export function verticalDuctTs(s: DuctSection, symbol: RiserSymbol): HvacDrawing {
   const d = empty();
   if (s.shape === "round") {
     const r = s.width / 2;
@@ -145,6 +194,14 @@ export function flexPath(points: readonly Pt[]): Pt[] {
 
 /** The flex's two sides and, across it, its wire's hoops `pitch` apart. */
 export function flexDuct(path: readonly Pt[], diameter: number, pitch: number): HvacDrawing {
+  const out = wasm.call(1404, [path, diameter, pitch]);
+  if (out === NO_WASM) return flexDuctTs(path, diameter, pitch);
+  return hvacOf(out as FlatHvac);
+}
+
+/** The TypeScript flex duct: the body building.wasm's op 1404 ports. The hoops are drawn only for a pitch more than 0: a
+ *  pitch of 0 or less never reaches the next hoop, so the loop below would never end. */
+export function flexDuctTs(path: readonly Pt[], diameter: number, pitch: number): HvacDrawing {
   const r = diameter / 2;
   const normal = (i: number): Pt => {
     const a = path[Math.max(0, i - 1)];
@@ -157,7 +214,7 @@ export function flexDuct(path: readonly Pt[], diameter: number, pitch: number): 
   d.outlines.push([...side(1), ...side(-1).reverse()]);
   let run = 0;
   let next = pitch;
-  for (let i = 1; i < path.length; i++) {
+  for (let i = 1; i < path.length && pitch > 0; i++) {
     const [a, b] = [path[i - 1], path[i]];
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     while (len > 0 && next <= run + len) {
@@ -200,6 +257,13 @@ function transitionShift(t: Transition): number {
 }
 
 export function transition(t: Transition): HvacDrawing {
+  const out = wasm.call(1405, [t]);
+  if (out === NO_WASM) return transitionTs(t);
+  return hvacOf(out as FlatHvac);
+}
+
+/** The TypeScript transition: the body building.wasm's op 1405 ports. */
+export function transitionTs(t: Transition): HvacDrawing {
   const y = transitionShift(t);
   const [a, b] = [t.from.width / 2, t.to.width / 2];
   return { ...empty(), outlines: [[{ x: 0, y: -a }, { x: t.length, y: y - b }, { x: t.length, y: y + b }, { x: 0, y: a }]] };
@@ -268,6 +332,13 @@ function crotch(s: Splitter): Pt {
 }
 
 export function splitter(s: Splitter): HvacDrawing {
+  const out = wasm.call(1406, [s]);
+  if (out === NO_WASM) return splitterTs(s);
+  return hvacOf(out as FlatHvac);
+}
+
+/** The TypeScript splitter: the body building.wasm's op 1406 ports. */
+export function splitterTs(s: Splitter): HvacDrawing {
   const a = (s.angle * Math.PI) / 180;
   const [c, q] = [Math.cos(a), Math.sin(a)];
   const W = s.width / 2;
@@ -291,6 +362,13 @@ export function splitterSolid(s: Splitter, z: number): Solid {
 // ---- damper ----------------------------------------------------------------------------------
 
 export function damper(s: DuctSection, length: number): HvacDrawing {
+  const out = wasm.call(1407, [s, length]);
+  if (out === NO_WASM) return damperTs(s, length);
+  return hvacOf(out as FlatHvac);
+}
+
+/** The TypeScript damper: the body building.wasm's op 1407 ports. */
+export function damperTs(s: DuctSection, length: number): HvacDrawing {
   const d = empty();
   const W = s.width / 2;
   const m = length / 2;
@@ -332,6 +410,13 @@ export function diffuserProblem(d: Diffuser): string | null {
 
 /** Seen from below: its face, and its cones or louvres stepping in to the neck. */
 export function diffuser(u: Diffuser): HvacDrawing {
+  const out = wasm.call(1408, [u]);
+  if (out === NO_WASM) return diffuserTs(u);
+  return hvacOf(out as FlatHvac);
+}
+
+/** The TypeScript diffuser: the body building.wasm's op 1408 ports. */
+export function diffuserTs(u: Diffuser): HvacDrawing {
   const d = empty();
   const steps = [u.face / 2, (u.face + u.neck) / 4 + u.neck / 8, u.neck / 2];
   if (u.shape === "round") {
@@ -369,6 +454,13 @@ export function outletProblem(o: Outlet): string | null {
 
 /** The grille edge on, its face along x on the click and the air's arrow leaving it, towards −y. */
 export function outlet(o: Outlet): HvacDrawing {
+  const out = wasm.call(1409, [o]);
+  if (out === NO_WASM) return outletTs(o);
+  return hvacOf(out as FlatHvac);
+}
+
+/** The TypeScript outlet: the body building.wasm's op 1409 ports. */
+export function outletTs(o: Outlet): HvacDrawing {
   const d = empty();
   const W = o.width / 2;
   const reach = o.width * 0.4;
