@@ -125,7 +125,7 @@ pub fn display_of(w: &str) -> Display {
 }
 
 /// The wire centre's distance along the axis at `u` coils (springShapes' axial).
-fn axial(c: &Coils, u: f64) -> f64 {
+pub(crate) fn axial(c: &Coils, u: f64) -> f64 {
     let a = &c.along;
     for i in 1..a.len() {
         if u <= a[i].0 || i == a.len() - 1 {
@@ -632,7 +632,7 @@ pub fn drawing_value(d: &SpringDrawing) -> Value {
 
 /// A Coils from arguments 0 to 11: the wire's kind, width and height, the total coils, the along pairs flat, r0, r1,
 /// the length, ground, leftHand, and the gap's from and to (null for none).
-fn coils_at(input: &Value) -> Result<Coils, String> {
+pub(crate) fn coils_at(input: &Value) -> Result<Coils, String> {
     let width = num(input, 1)?;
     let wire = if word(input, 0) == "round" { Wire::Round(width) } else { Wire::Rect(width, num(input, 2)?) };
     let flat = list(input, 4)?;

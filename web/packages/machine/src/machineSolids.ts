@@ -4,14 +4,24 @@
 // apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { chainLinks, plateThickness, type ChainSize } from "./chainShapes.ts";
 import { circleOutline, helical, lathe, lying, mapSolid, onEdge, onLayer, prism, sectionProfile, sweep, tube, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
-import { axial, extensionCoils, type Coils, type ExtensionSpring } from "./springShapes.ts";
+import { axial, coilArgs, extensionCoils, type Coils, type ExtensionSpring } from "./springShapes.ts";
 import type { TorsionFront } from "./torsionShapes.ts";
 import { hubEnds, wormSizes, type Worm } from "./wormShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** points a coil of wire takes, and a loop */
 const COIL_STEPS = 24;
+/** the most points a path may take before it is refused (rust/src/solid_paths.rs refuses the same) */
+const MAX_PATH_POINTS = 1_000_000;
+const REFUSED = "A spring with too many coils to draw";
+
+/** The points of a flat list of x, y, z triples (machine.wasm's answer for a path). */
+function triples(f: Float64Array): Point3[] {
+  return Array.from({ length: f.length / 3 }, (_, i) => [f[3 * i]!, f[3 * i + 1]!, f[3 * i + 2]!] as Point3);
+}
 /** a wire's sides, round; fewer than a tube's since a spring has so many coils */
 const WIRE_SIDES = 8;
 /** how far a tooth or thread sinks into the body it stands on, as a share of the body's radius */
@@ -32,9 +42,28 @@ export function shaftSolid(outline: readonly Pt[]): Solid {
  * reached past the root. Its axis is z, with the section's x along it.
  */
 export function toothedSolid(toothed: readonly Pt[], section: readonly (readonly Pt[])[]): Solid {
-  const root = Math.min(...toothed.map((p) => Math.hypot(p.x, p.y)));
   const profiles = section.map(sectionProfile).filter((p) => p.length >= 3);
+  const { root, spans } = toothedSpans(toothed, profiles);
   const faces = profiles.flatMap((p) => lathe(p.map((q) => ({ x: Math.min(q.x, root), y: q.y }))));
+  const inside = circleOutline({ x: 0, y: 0 }, root * SINK);
+  for (const [from, to] of spans) faces.push(...prism([toothed, inside], from, to));
+  return faces;
+}
+
+/** The toothed outline's root (the least distance of its points from the axis) and the spans of each profile past it, merged; the module does the loops. */
+export function toothedSpans(toothed: readonly Pt[], profiles: readonly (readonly Pt[])[]): { root: number; spans: [number, number][] } {
+  const out = wasm.call(2004, [
+    new Float64Array(toothed.flatMap((p) => [p.x, p.y])),
+    new Float64Array(profiles.flatMap((p) => p.flatMap((q) => [q.x, q.y]))),
+    profiles.map((p) => p.length),
+  ]);
+  if (out === NO_WASM) return toothedSpansTs(toothed, profiles);
+  const o = out as { root: number; spans: Float64Array };
+  return { root: o.root, spans: Array.from({ length: o.spans.length / 2 }, (_, i) => [o.spans[2 * i]!, o.spans[2 * i + 1]!] as [number, number]) };
+}
+
+export function toothedSpansTs(toothed: readonly Pt[], profiles: readonly (readonly Pt[])[]): { root: number; spans: [number, number][] } {
+  const root = toothed.reduce((m, p) => Math.min(m, Math.hypot(p.x, p.y)), Infinity);
   const spans: [number, number][] = [];
   for (const p of profiles) {
     p.forEach((a, i) => {
@@ -51,9 +80,7 @@ export function toothedSolid(toothed: readonly Pt[], section: readonly (readonly
     if (last && from <= last[1]) last[1] = Math.max(last[1], to);
     else merged.push([from, to]);
   }
-  const inside = circleOutline({ x: 0, y: 0 }, root * SINK);
-  for (const [from, to] of merged) faces.push(...prism([toothed, inside], from, to));
-  return faces;
+  return { root, spans: merged };
 }
 
 /** A worm: its body and hubs turned, with its thread screwed round the root for each start. */
@@ -98,8 +125,14 @@ export function wormSolid(w: Worm): Solid {
 }
 
 /** The wire centre's path along a coil spring lying along x: the top of a coil at each whole coil. */
-function coilCentre(c: Coils, from = 0): Point3[] {
+export function coilCentre(c: Coils, from = 0): Point3[] {
+  const out = wasm.call(2001, [...coilArgs(c), from]);
+  return out !== NO_WASM ? triples(out as Float64Array) : coilCentreTs(c, from);
+}
+
+export function coilCentreTs(c: Coils, from = 0): Point3[] {
   const count = Math.max(2, Math.ceil(c.total * COIL_STEPS));
+  if (count > MAX_PATH_POINTS) throw new Error(REFUSED);
   const hand = c.leftHand ? -1 : 1;
   return Array.from({ length: count + 1 }, (_, i) => {
     const u = (i / count) * c.total;
@@ -150,8 +183,29 @@ export function extensionSolid(e: ExtensionSpring): Solid {
   };
   const path = coilCentre(c);
   const faces = sweep(path, roundSection(e.wire));
+  const { loops, wires } = extensionLoops(e);
+  [-1, 1].forEach((side, k) => {
+    faces.push(...tube(loops[k]!, e.wire / 2, e.style !== "hook", WIRE_SIDES));
+    // the wire from the last coil to the loop's inner shoulder
+    const coil = side < 0 ? path[0] : path[path.length - 1];
+    faces.push(...tube([coil!, wires[k]!], e.wire / 2, false, WIRE_SIDES));
+  });
+  return onLayer(faces);
+}
+
+/** The points of each end's loop (an eye or a hook, by side: left, then right) and of the wire's end at each, the module doing the loops. */
+export function extensionLoops(e: ExtensionSpring): { loops: Point3[][]; wires: Point3[] } {
+  const out = wasm.call(2003, [e.hook, e.wire, e.length, e.style === "hook" ? 1 : 0, e.view !== "edgewise" ? 1 : 0]);
+  if (out === NO_WASM) return extensionLoopsTs(e);
+  const o = out as { left: Float64Array; right: Float64Array; leftWire: Float64Array; rightWire: Float64Array };
+  return { loops: [triples(o.left), triples(o.right)], wires: [triples(o.leftWire)[0]!, triples(o.rightWire)[0]!] };
+}
+
+export function extensionLoopsTs(e: ExtensionSpring): { loops: Point3[][]; wires: Point3[] } {
   const loop = (e.hook - e.wire) / 2;
   const flat = e.view !== "edgewise";
+  const loops: Point3[][] = [];
+  const wires: Point3[] = [];
   for (const side of [-1, 1]) {
     const cx = side < 0 ? e.hook / 2 : e.length - e.hook / 2;
     const on = (t: number): Point3 => [cx + loop * Math.cos(t), flat ? loop * Math.sin(t) : 0, flat ? 0 : loop * Math.sin(t)];
@@ -159,21 +213,39 @@ export function extensionSolid(e: ExtensionSpring): Solid {
       // a hook opens on its outer side, above the axis, as the front view draws it
       const [a, b] = side > 0 ? [Math.PI / 12, (5 * Math.PI) / 12] : [(7 * Math.PI) / 12, (11 * Math.PI) / 12];
       const steps = COIL_STEPS;
-      faces.push(...tube(Array.from({ length: steps + 1 }, (_, i) => on(b + ((a + 2 * Math.PI - b) * i) / steps)), e.wire / 2, false, WIRE_SIDES));
-    } else faces.push(...tube(Array.from({ length: COIL_STEPS }, (_, i) => on((i * 2 * Math.PI) / COIL_STEPS)), e.wire / 2, true, WIRE_SIDES));
-    // the wire from the last coil to the loop's inner shoulder
-    const coil = side < 0 ? path[0] : path[path.length - 1];
-    faces.push(...tube([coil, on(side < 0 ? Math.PI / 4 : (3 * Math.PI) / 4)], e.wire / 2, false, WIRE_SIDES));
+      loops.push(Array.from({ length: steps + 1 }, (_, i) => on(b + ((a + 2 * Math.PI - b) * i) / steps)));
+    } else loops.push(Array.from({ length: COIL_STEPS }, (_, i) => on((i * 2 * Math.PI) / COIL_STEPS)));
+    wires.push(on(side < 0 ? Math.PI / 4 : (3 * Math.PI) / 4));
   }
-  return onLayer(faces);
+  return { loops, wires };
+}
+
+/** A torsion spring's coil from its first leg's angle `from` and its right leg's `wanted` (null for no right leg); the module does the loop. */
+export function torsionCoil(t: TorsionFront, from: number, wanted: number | null): Point3[] {
+  const out = wasm.call(2002, [t.outside, t.wire, t.coils, t.leftHand ? 1 : 0, from, wanted]);
+  return out !== NO_WASM ? triples(out as Float64Array) : torsionCoilTs(t, from, wanted);
+}
+
+export function torsionCoilTs(t: TorsionFront, from: number, wanted: number | null): Point3[] {
+  const r = (t.outside - t.wire) / 2;
+  const hand = t.leftHand ? -1 : 1;
+  const half = t.wire / 2;
+  const x1 = half + t.coils * t.wire;
+  const ideal = from + t.coils * 2 * Math.PI;
+  // the coils turned on, at most half a coil, to bring the right leg round to its tangent
+  let to = wanted === null ? ideal : wanted + 2 * Math.PI * Math.round((ideal - wanted) / (2 * Math.PI));
+  if (to <= from) to += 2 * Math.PI;
+  const count = Math.max(2, Math.ceil(((to - from) / (2 * Math.PI)) * COIL_STEPS));
+  if (count > MAX_PATH_POINTS) throw new Error(REFUSED);
+  return Array.from({ length: count + 1 }, (_, i) => {
+    const a = from + ((to - from) * i) / count;
+    return [half + ((x1 - half) * i) / count, r * Math.cos(a), hand * r * Math.sin(a)];
+  });
 }
 
 /** A torsion spring lying along x, each leg leaving the coils on a tangent (or, facing forward or rearward, crossing them from their far side). */
 export function torsionSolid(t: TorsionFront): Solid {
   const r = (t.outside - t.wire) / 2;
-  const hand = t.leftHand ? -1 : 1;
-  const half = t.wire / 2;
-  const x1 = half + t.coils * t.wire;
   /** the coil's angle at an end for its leg, its y and z at it being r cos and hand r sin */
   const angle = (leg: TorsionFront["left"], start: boolean): number | null => {
     if (!leg) return null;
@@ -182,16 +254,7 @@ export function torsionSolid(t: TorsionFront): Solid {
     return ((start ? 1 : -1) * dir * Math.PI) / 2;
   };
   const from = angle(t.left, true) ?? 0;
-  const ideal = from + t.coils * 2 * Math.PI;
-  const wanted = angle(t.right, false);
-  // the coils turned on, at most half a coil, to bring the right leg round to its tangent
-  let to = wanted === null ? ideal : wanted + 2 * Math.PI * Math.round((ideal - wanted) / (2 * Math.PI));
-  if (to <= from) to += 2 * Math.PI;
-  const count = Math.max(2, Math.ceil(((to - from) / (2 * Math.PI)) * COIL_STEPS));
-  const coil: Point3[] = Array.from({ length: count + 1 }, (_, i) => {
-    const a = from + ((to - from) * i) / count;
-    return [half + ((x1 - half) * i) / count, r * Math.cos(a), hand * r * Math.sin(a)];
-  });
+  const coil = torsionCoil(t, from, angle(t.right, false));
   const legPath = (leg: TorsionFront["left"], end: Point3): Point3[] => {
     if (!leg) return [];
     const dir = leg.direction === "up" ? 1 : -1;
