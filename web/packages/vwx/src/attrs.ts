@@ -160,20 +160,28 @@ export function solidFillPatchTs(color: number): Pick<Attributes, "fillPattern" 
   return { fillPattern: 1, fillBack: color };
 }
 
-/** The groups the flags take whole from the class. */
+/**
+ * The groups the flags take whole from the class.
+ *
+ * TypeScript on purpose: the read calls this once per object (model.ts, the per-object info), and a crossing per call
+ * cost more than the six-group filter it stands for (20,000 calls: 10.20 ms routed against 1.67 ms here). Op 1245 stays
+ * for attrsWasm.check.ts, which keeps the two equal.
+ */
 export function byClassGroups(flags: number): ByClassGroup[] {
-  const out = wasm.call(1245, [flags]);
-  return out === NO_WASM ? byClassGroupsTs(flags) : (out as ByClassGroup[]);
+  return byClassGroupsTs(flags);
 }
 
 export function byClassGroupsTs(flags: number): ByClassGroup[] {
   return GROUPS.filter((g) => (flags & BY_CLASS_BITS[g]) === BY_CLASS_BITS[g]);
 }
 
-/** The attribute group a field belongs to. */
+/**
+ * The attribute group a field belongs to. TypeScript on purpose: edit.ts calls it once per attribute key of each edit,
+ * and a crossing per call cost more than the lookup (20,000 calls: 7.40 ms routed against 0.83 ms here). Op 1246 stays
+ * for attrsWasm.check.ts.
+ */
 export function byClassGroup(key: keyof Attributes): ByClassGroup {
-  const out = wasm.call(1246, [key]);
-  return out === NO_WASM ? byClassGroupTs(key) : (out as ByClassGroup);
+  return byClassGroupTs(key);
 }
 
 export function byClassGroupTs(key: keyof Attributes): ByClassGroup {
