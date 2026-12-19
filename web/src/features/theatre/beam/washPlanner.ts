@@ -15,7 +15,7 @@ import { lengthText, stageFrame } from "../stageTool.ts";
 import { openPanel, noteLine, type OpenPanel } from "../ui.ts";
 import { paintOf } from "./pools.ts";
 import { poolOutline, type Photometric } from "@rodeo.build/stage/photometry";
-import { planWash, type WashPlan, type WashSpec } from "./washPlan.ts";
+import { planWash, type WashPlan, type WashSpec } from "@rodeo.build/stage/washPlan";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const NOTE =
