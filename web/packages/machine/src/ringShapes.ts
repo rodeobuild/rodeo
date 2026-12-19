@@ -6,6 +6,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { arc, type FastenerDrawing } from "./rivetShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type RingView = "front" | "section" | "solid";
 
@@ -136,7 +138,7 @@ function eFront(e: ERing): Pt[] {
   const inEnd = { x: xA, y: yEnd };
   // the right half's inside, from its arm's end up to the top prong's middle
   const face = Math.min(0.12, (0.6 * e.band) / r);
-  const right: Pt[] = [inEnd, prong];
+  const right: Pt[] = [inEnd, { x: prong.x, y: prong.y }];
   if (e.reinforced) {
     // round the groove from the side up to small notches beside the top prong
     const cut = r + 0.45 * (R - r);
@@ -188,7 +190,7 @@ function centreCuts(outline: readonly Pt[]): number[] {
 }
 
 /** A retaining ring or washer in `view`. */
-export function retainingRing(r: Ring, view: RingView): FastenerDrawing {
+export function retainingRingTs(r: Ring, view: RingView): FastenerDrawing {
   const d = empty();
   const front = r.form === "circlip" ? circlipFront(r) : { outline: r.form === "e" ? eFront(r) : cFront(r), holes: [] };
   if (view === "front") {
@@ -206,6 +208,50 @@ export function retainingRing(r: Ring, view: RingView): FastenerDrawing {
     for (const y of centreCuts(front.outline)) if (y - low > near && high - y > near) d.lines.push([{ x: -t, y }, { x: t, y }]);
   }
   return d;
+}
+
+// The routed export (module 16 in machine.wasm, rust/src/ring_shapes.rs): the ring's whole drawing in one call, the points
+// back as flat lists, and falls back on retainingRingTs when the module is not in or hands its input over.
+
+/** A drawing as machine.wasm returns it: runs of points flat with their counts, the circles flat. */
+interface FlatRingDrawing {
+  readonly outlines: Float64Array;
+  readonly outlineLens: readonly number[];
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly circles: Float64Array;
+}
+
+/** The runs of a flat point list, cut by each run's count of points. */
+function ringRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
+  const out: Pt[][] = [];
+  let i = 0;
+  for (const n of lens) {
+    const run: Pt[] = [];
+    for (let k = 0; k < n; k++, i += 2) run.push({ x: flat[i]!, y: flat[i + 1]! });
+    out.push(run);
+  }
+  return out;
+}
+
+/** A FastenerDrawing from the module's answer (a ring has no arcs or hidden lines). */
+function ringDrawingOf(v: unknown): FastenerDrawing {
+  const f = v as FlatRingDrawing;
+  const circles: FastenerDrawing["circles"] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return { outlines: ringRuns(f.outlines, f.outlineLens), lines: ringRuns(f.lines, f.lineLens), circles, arcs: [], hidden: [] };
+}
+
+/** A retaining ring or washer in `view`: a circlip, an E-ring or washer, or a C-ring, from the front, its section or solid. */
+export function retainingRing(r: Ring, view: RingView): FastenerDrawing {
+  const args: unknown[] =
+    r.form === "circlip"
+      ? ["circlip", r.internal ? 1 : 0, r.free, r.thickness, r.widest, r.narrowest, r.lug, r.hole, view]
+      : r.form === "e"
+        ? ["e", r.reinforced ? 1 : 0, r.inside, r.outside, r.thickness, r.band, r.opening, 0, view]
+        : ["c", 0, r.inside, r.outside, r.thickness, 0, 0, 0, view];
+  const out = wasm.call(1601, args);
+  return out !== NO_WASM ? ringDrawingOf(out) : retainingRingTs(r, view);
 }
 
 /** ANSI B27.7 3AM1, basic external: shaft, free diameter D, thickness T, hole P, lug B, sections E and J. */
