@@ -6,12 +6,14 @@
 //! module 3 wallFramerShapes (ops 301 to 399), module 4 spaceWalls (ops 401 to 449: spaceWalls, controlOffset, meetLine) and wallPolys (ops 451 to 499: ringArea, withoutInLine, outlinesOf),
 //! module 7 sheetBorderShapes (ops 701 to 799: sheetBorder), module 8 gridLineShapes (ops 801 to 899: gridLine),
 //! module 9 railingShapes (ops 901 to 999: railing), module 10 joistShapes (ops 1001 to 1099: joistFraming), module 11
-//! circulationShapes (ops 1101 to 1199), module 12 doorWindowShapes (ops 1201 to 1299: drawDoor, drawWindow).
+//! circulationShapes (ops 1101 to 1199), module 12 doorWindowShapes (ops 1201 to 1299: drawDoor, drawWindow), module 13
+//! mepShapes indicators (ops 1301 to 1399: receptacle, wallSwitch, commDevice, fixture).
 
 pub mod roof_face;
 pub mod roof_framer;
 pub mod circulation;
 pub mod door_window;
+pub mod mep;
 pub mod grid_line;
 pub mod joist;
 pub mod railing;
@@ -43,6 +45,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         10 => joist::call(own, &input),
         11 => circulation::call(own, &input),
         12 => door_window::call(own, &input),
+        13 => mep::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

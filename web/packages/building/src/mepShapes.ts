@@ -9,6 +9,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type ReceptacleType = "regular" | "split" | "special" | "range" | "junction";
 export type ReceptacleConfig = "simplex" | "duplex" | "triplex" | "quad";
@@ -73,6 +75,48 @@ function label(d: Draft, text: string, right: number, y: number): void {
   if (text.trim()) d.label = { at: at(right + LABEL_GAP, y), text: text.trim(), height: LABEL, justify: "left" };
 }
 
+/** An indicator as building.wasm returns it (scaled already): counts with one flat list of points each, circles as (x, y, radius) triples. */
+interface FlatIndicator {
+  readonly outlines: ArrayLike<number>;
+  readonly outlinePts: ArrayLike<number>;
+  readonly lines: ArrayLike<number>;
+  readonly linePts: ArrayLike<number>;
+  readonly filled: ArrayLike<number>;
+  readonly filledPts: ArrayLike<number>;
+  readonly shaded: ArrayLike<number>;
+  readonly shadedPts: ArrayLike<number>;
+  readonly circles: ArrayLike<number>;
+  readonly texts: MarkerText[];
+  readonly label?: MarkerText;
+}
+
+/** Rings of points from their counts and one flat list. */
+function ringsOfFlat(counts: ArrayLike<number>, flat: ArrayLike<number>): Pt[][] {
+  const out: Pt[][] = [];
+  let at = 0;
+  for (let r = 0; r < counts.length; r++) {
+    const ring: Pt[] = [];
+    for (let i = 0; i < counts[r]!; i++, at += 2) ring.push({ x: flat[at]!, y: flat[at + 1]! });
+    out.push(ring);
+  }
+  return out;
+}
+
+/** The indicator rebuilt from building.wasm's flat lists, keys in the order scaled() sets them. */
+export function indicatorOf(f: FlatIndicator): IndicatorDrawing {
+  const circles: { center: Pt; radius: number }[] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return {
+    outlines: ringsOfFlat(f.outlines, f.outlinePts),
+    lines: ringsOfFlat(f.lines, f.linePts),
+    circles,
+    filled: ringsOfFlat(f.filled, f.filledPts),
+    shaded: ringsOfFlat(f.shaded, f.shadedPts),
+    texts: f.texts,
+    label: f.label,
+  };
+}
+
 /** `d` scaled by `k` about the insertion point, text heights with it. */
 function scaled(d: Draft, k: number): IndicatorDrawing {
   const s = (pts: readonly Pt[]): Pt[] => pts.map((p) => at(p.x * k, p.y * k));
@@ -103,6 +147,13 @@ export interface Receptacle {
  * ceiling or floor they stop at the circle, a floor box squared round it.
  */
 export function receptacle(o: Receptacle, k: number): IndicatorDrawing {
+  const out = wasm.call(1301, [o, k]);
+  if (out === NO_WASM) return receptacleTs(o, k);
+  return indicatorOf(out as FlatIndicator);
+}
+
+/** The TypeScript receptacle: the body building.wasm's op 1301 ports. */
+export function receptacleTs(o: Receptacle, k: number): IndicatorDrawing {
   const d = empty();
   const wall = o.location === "wall";
   const r = o.type === "junction" ? 1.5 * R : R;
@@ -142,6 +193,13 @@ export interface Switch {
  * one or two lines through it.
  */
 export function wallSwitch(o: Switch, k: number): IndicatorDrawing {
+  const out = wasm.call(1302, [o, k]);
+  if (out === NO_WASM) return wallSwitchTs(o, k);
+  return indicatorOf(out as FlatIndicator);
+}
+
+/** The TypeScript wall switch: the body building.wasm's op 1302 ports. */
+export function wallSwitchTs(o: Switch, k: number): IndicatorDrawing {
   const d = empty();
   if (o.config === "regular") {
     const h = 2 * R;
@@ -175,6 +233,13 @@ const SMALL_BOX = 3;
  * clock's hexagon, a nurse call's circle, a pushbutton's box round a dot, or a bell.
  */
 export function commDevice(o: CommDevice, k: number): IndicatorDrawing {
+  const out = wasm.call(1303, [o, k]);
+  if (out === NO_WASM) return commDeviceTs(o, k);
+  return indicatorOf(out as FlatIndicator);
+}
+
+/** The TypeScript communication device: the body building.wasm's op 1303 ports. */
+export function commDeviceTs(o: CommDevice, k: number): IndicatorDrawing {
   const d = empty();
   const lettered: Partial<Record<CommConfig, string>> = { tv: "TV", bellTransformer: "BT", chime: "CH", doorOpener: "D" };
   const letters = lettered[o.config];
@@ -267,6 +332,13 @@ export interface Fixture {
  * it, a wall washer's right half shaded, an emergency light's lower right half shaded.
  */
 export function fixture(o: Fixture, k: number): IndicatorDrawing {
+  const out = wasm.call(1304, [o, k]);
+  if (out === NO_WASM) return fixtureTs(o, k);
+  return indicatorOf(out as FlatIndicator);
+}
+
+/** The TypeScript incandescent fixture: the body building.wasm's op 1304 ports. */
+export function fixtureTs(o: Fixture, k: number): IndicatorDrawing {
   const d = empty();
   const wall = o.location === "wall";
   const c = at(0, wall ? STEM + R : 0);
