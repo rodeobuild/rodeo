@@ -9,5 +9,9 @@ let started = false;
 export function startSearchWasm(): void {
   if (started) return;
   started = true;
-  void withWasm(import("@rodeo.build/search/wasm"), "search").catch(() => undefined);
+  // once in, its warm-up runs here in a moment of its own (warmHere), so the first search is not the first call
+  void withWasm(import("@rodeo.build/search/wasm"), "search")
+    .then(() => import("@rodeo.build/search/wasm"))
+    .then(({ wasm }) => setTimeout(() => wasm.warmHere(), 0))
+    .catch(() => undefined);
 }
