@@ -4,7 +4,9 @@
 // (features/theatre/docs/equipmentKey.ts) so it runs without the page. Lengths in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import type { Instrument } from "./lightingDeviceShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export interface KeyFixture {
   readonly label: string;
@@ -111,8 +113,111 @@ const ROW = 1.7;
 const PAD = 0.7;
 const TITLE = 1.25;
 
-/** The rows laid out as a table, with the corner `corner` at the origin; `height` is the text's height. */
+/** The corner codes, as stage.wasm reads them (rust/src/equipment_key.rs). */
+const KEY_CORNER_CODE: Record<KeyCorner, number> = { tl: 0, bl: 1, tr: 2, br: 3 };
+
+/** A row as stage.wasm reads it: its kind, and the lengths and flags its widths and thumbnails need. */
+function rowCodes(r: KeyRow): [number, number, number, number] {
+  switch (r.kind) {
+    case "title":
+      return [0, r.text.length, 0, 0];
+    case "headers":
+      return [1, 0, 0, 0];
+    case "item":
+      return [2, r.name.length, String(r.count).length, r.glyph ? 1 : 0];
+    case "total":
+      return [3, String(r.count).length, 0, 0];
+    case "section":
+      return [4, r.text.length, 0, 0];
+    case "summary":
+      return [5, r.name.length, String(r.count).length, r.swatch ? 1 : 0];
+    case "note":
+      return [6, r.name.length, r.value.length, 0];
+  }
+}
+
+/**
+ * The rows laid out as a table, with the corner `corner` at the origin; `height` is the text's height. The table's
+ * geometry comes from stage.wasm (op 3101); the texts and objects are built here.
+ */
 export function keyDrawing(rows: readonly KeyRow[], height: number, corner: KeyCorner, swatch: boolean, border: boolean): KeyDrawing {
+  const codes = new Float64Array(rows.length * 4);
+  rows.forEach((r, k) => codes.set(rowCodes(r), 4 * k));
+  const out = wasm.call(3101, [codes, rows.length, height, KEY_CORNER_CODE[corner], swatch ? 1 : 0, border ? 1 : 0]);
+  if (out === NO_WASM) return keyDrawingTs(rows, height, corner, swatch, border);
+  const f = out as ArrayLike<number>;
+  let i = 0;
+  const width = f[i++]!;
+  const tall = f[i++]!;
+  const left = f[i++]!;
+  const name = f[i++]!;
+  const right = f[i++]!;
+  const mids: number[] = [];
+  const rowCount = f[i++]!;
+  for (let k = 0; k < rowCount; k++) mids.push(f[i++]!);
+  const lines: [Pt, Pt][] = [];
+  const lineCount = f[i++]!;
+  for (let k = 0; k < lineCount; k++, i += 4) lines.push([{ x: f[i]!, y: f[i + 1]! }, { x: f[i + 2]!, y: f[i + 3]! }]);
+  const hasBorder = f[i++]! === 1;
+  const corners: Pt[] = [];
+  for (let k = 0; k < 4; k++, i += 2) corners.push({ x: f[i]!, y: f[i + 1]! });
+  const glyphs: { glyph: Instrument; at: Pt; size: number }[] = [];
+  const glyphCount = f[i++]!;
+  for (let k = 0; k < glyphCount; k++, i += 3) {
+    const row = rows[f[i]!] as { glyph?: Instrument };
+    glyphs.push({ glyph: row.glyph!, at: { x: f[i + 1]!, y: f[i + 2]! }, size: height * 1.3 });
+  }
+  const swatches: { name: string; points: Pt[] }[] = [];
+  const swatchCount = f[i++]!;
+  for (let k = 0; k < swatchCount; k++) {
+    const row = rows[f[i++]!] as { name?: string };
+    const points: Pt[] = [];
+    for (let j = 0; j < 4; j++, i += 2) points.push({ x: f[i]!, y: f[i + 1]! });
+    swatches.push({ name: row.name!, points });
+  }
+  const texts: KeyText[] = [];
+  rows.forEach((r, k) => {
+    const mid = mids[k]!;
+    const L: Pt = { x: left, y: mid };
+    const N: Pt = { x: name, y: mid };
+    const R: Pt = { x: right, y: mid };
+    switch (r.kind) {
+      case "title":
+        texts.push({ at: L, text: r.text, height: height * TITLE, hAlign: 1 });
+        break;
+      case "headers":
+        texts.push({ at: N, text: "Description", height, hAlign: 1 }, { at: R, text: "Count", height, hAlign: 3 });
+        break;
+      case "item":
+        texts.push({ at: N, text: r.name, height, hAlign: 1 }, { at: R, text: String(r.count), height, hAlign: 3 });
+        break;
+      case "total":
+        texts.push({ at: N, text: "Total", height, hAlign: 1 }, { at: R, text: String(r.count), height, hAlign: 3 });
+        break;
+      case "section":
+        texts.push({ at: L, text: r.text, height, hAlign: 1 });
+        break;
+      case "summary":
+        texts.push({ at: N, text: r.name, height, hAlign: 1 }, { at: R, text: String(r.count), height, hAlign: 3 });
+        break;
+      case "note":
+        texts.push({ at: N, text: r.name, height, hAlign: 1 }, { at: R, text: r.value, height, hAlign: 3 });
+        break;
+    }
+  });
+  return {
+    texts,
+    lines,
+    border: hasBorder ? corners : null,
+    glyphs,
+    swatches,
+    width,
+    height: tall,
+  };
+}
+
+/** keyDrawing's TypeScript body (the one that runs without stage.wasm). */
+export function keyDrawingTs(rows: readonly KeyRow[], height: number, corner: KeyCorner, swatch: boolean, border: boolean): KeyDrawing {
   const widthOf = (text: string, h = height): number => text.length * h * CHAR_WIDTH;
   const thumbs = rows.some((r) => r.kind === "item" && r.glyph) || (swatch && rows.some((r) => r.kind === "summary" && r.swatch));
   const thumbW = thumbs ? height * 3 : 0;

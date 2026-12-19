@@ -71,6 +71,7 @@ pub mod linear_material;
 pub mod gang_shapes;
 pub mod video_camera;
 pub mod focus_path;
+pub mod equipment_key;
 pub mod soft_goods_shapes;
 
 use rodeo_format::Value;
@@ -127,6 +128,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // cameraPlan (op 3001): video_camera.rs
         30 => video_camera::call(own, &input),
         // focusTargets (op 3201): focus_path.rs
+        31 => equipment_key::call(own, &input),
         32 => focus_path::call(own, &input),
         23 => match own {
             1 => weld_shapes::call(&input),
