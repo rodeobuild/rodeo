@@ -9,10 +9,6 @@ import { wasm } from "../wasm.ts";
 import type { Raster } from "../types.ts";
 import { u8 } from "./color.ts";
 
-// The module's warm-up for this file's routed ops (format's warmWith): one made-up 1×1 picture through desaturate (403), so
-// its code is compiled before the first Adjustment. Made up here, from no picture.
-wasm.warmWith(() => [[403, [u8(new Uint8Array(4)), u8(new Uint8Array(4)), 1, 1]]]);
-
 /** The channels a Levels or Curves setting can be for: all of them together, or one. */
 export type ChannelId = "rgb" | "r" | "g" | "b";
 

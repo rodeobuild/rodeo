@@ -93,6 +93,10 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   // the Allplan reader's module and its warm-up (index.ts: parseAllplan on warm.ts's made-up drawing), so a small .ndw read
   // after the file is chosen doesn't pay the first call's compile (cold, under about 10 prisms, the module lost about 1 ms)
   allplan: () => import("@rodeo.build/allplan"),
+  // the raster module's warm-up (warm.ts: one made-up call per routed adjustment and selection op: desaturate, equalize,
+  // gradient map, colour balance, polygon, colour range, gradientOf, transform, turn), so the first Adjustment or
+  // selection on a picture runs compiled code
+  raster: () => import("@rodeo.build/raster/warm"),
 };
 
 /**

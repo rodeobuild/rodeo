@@ -618,8 +618,11 @@ when its fix lands.
   1,141-1,357 ms, selectiveColor 460-700 against 3,170-4,650, blackAndWhite 412-500 against 1,420-1,950, photoFilter
   54-57 against 385-475, colorBalance 61-75 against 89-106, equalize 77-90 against 105-114, gradientMap 47-53 against
   64-74. The first call in a fresh process still loses for equalize (150-174 against 113-119), gradientMap (123-156
-  against 74-82) and colorBalance (120-144 against 113-120); those are fresh pages of the module, and raster has no
-  warm-up in the editor (formatWarm.ts PACKAGES does not list raster). raster at 2048² polygonMask (200 points)
+  against 74-82) and colorBalance (120-144 against 113-120); those are fresh pages of the module. 2026-12-19 (step 2):
+  raster is in formatWarm.ts's PACKAGES (warm.ts is its warm-up: one warmWith listing every routed op) and main.ts starts
+  it with warmFormat, so the warm-up runs hot in a worker and once here. Its first calls then win at 512² for every op,
+  and at 2048² for gradientOf, transform and turn; equalize, gradientMap and colorBalance still lose (RUST-COVERAGE.md
+  has the numbers). raster at 2048² polygonMask (200 points)
   33.6 against 32.0 ms, brushDab 13.4 against 11.9, sampled colorRange 141 against 116, the lasso's gradientOf 128
   against 106: copies in and out dominate. 2026-12-19 (fresh Node, load about 9, 2048², module now against TypeScript):
   polygonMask warm 26 to 28 against 32 to 37 ms, first call 67 to 81 against 40 to 45 (polygon's coverage was one f64 per

@@ -26,8 +26,9 @@ void warmFormat("codecs");
 // @rodeo.build/vwx's WebAssembly (the .vwx container: Snappy chunks in and out), which every open and save uses
 void withWasm(import("@rodeo.build/vwx/wasm"), "vwx").catch(() => undefined);
 // @rodeo.build/raster's WebAssembly (blurs, selection edges, resampling, inpaint, tone maps on whole images), 128 KB,
-// started now so a picture's first filter or selection change runs in it
-void withWasm(import("@rodeo.build/raster/wasm"), "raster").catch(() => undefined);
+// started now and warmed when idle (warm.ts's made-up calls, through formatWarm's PACKAGES), so a picture's first filter,
+// adjustment or selection change runs compiled code
+void warmFormat("raster");
 // @rodeo.build/geom's WebAssembly (section cuts, polyline maths, shape cutting), started now so the first redraw or cut runs in it
 void withWasm(import("@rodeo.build/geom/wasm"), "geom").catch(() => undefined);
 
