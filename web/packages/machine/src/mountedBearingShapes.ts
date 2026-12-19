@@ -6,7 +6,9 @@
 // lines are returned apart so the caller can dash them. Pure geometry in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import type { HoleDrawing } from "./machineShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** points round a full circle drawn as a polygon */
 const ROUND = 64;
@@ -210,7 +212,7 @@ export function pillowBlockProblem(p: PillowBlock): string | null {
  * side (the inner ring starts at the housing's other face). Top: from above, the shaft's axis
  * along y, the base with its slots, the housing and the collar.
  */
-export function pillowBlock(p: PillowBlock, view: UnitView, show: UnitShow): UnitDrawing {
+export function pillowBlockTs(p: PillowBlock, view: UnitView, show: UnitShow): UnitDrawing {
   const d: UnitDrawing = { outlines: [], lines: [], circles: [], arcs: [], hidden: [] };
   const R = p.top;
   const bottom = -p.centre;
@@ -287,6 +289,65 @@ export function flangedProblem(f: FlangedBearing): string | null {
   return null;
 }
 
+// The routed exports (module 7): each builds its whole unit in machine.wasm (one call, with the hidden lines) and falls back
+// on its TypeScript body (pillowBlockTs, flangedBearingTs) when the module is not in or hands its input over.
+
+/** A drawing of a unit as machine.wasm returns it: each run's points flat with its count, the circles flat. */
+interface FlatUnit {
+  readonly outlines: ArrayLike<number>;
+  readonly outlineLens: readonly number[];
+  readonly lines: ArrayLike<number>;
+  readonly lineLens: readonly number[];
+  readonly circles: ArrayLike<number>;
+  readonly hidden: ArrayLike<number>;
+  readonly hiddenLens: readonly number[];
+}
+
+/** The runs of a flat point list, cut by each run's count of points. */
+function unitRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
+  const out: Pt[][] = [];
+  let i = 0;
+  for (const n of lens) {
+    const run: Pt[] = [];
+    for (let k = 0; k < n; k++, i += 2) run.push({ x: flat[i]!, y: flat[i + 1]! });
+    out.push(run);
+  }
+  return out;
+}
+
+/** A unit's drawing from the module's answer, its keys in the order the TypeScript bodies make them. */
+function unitDrawingOf(v: unknown): UnitDrawing {
+  const f = v as FlatUnit;
+  const circles: HoleDrawing["circles"][number][] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return { outlines: unitRuns(f.outlines, f.outlineLens), lines: unitRuns(f.lines, f.lineLens), circles, arcs: [], hidden: unitRuns(f.hidden, f.hiddenLens) };
+}
+
+/** A unit's show flags and beyond as machine.wasm reads them. */
+const showArgs = (show: UnitShow): (number | null)[] => [show.screws ? 1 : 0, show.fitting ? 1 : 0, show.beyond];
+
+/** A pillow block as machine.wasm reads it: its thirteen sizes, the view, then the show flags and beyond. */
+function pillowArgs(p: PillowBlock, view: UnitView, show: UnitShow): (number | string | null)[] {
+  return [p.bore, p.centre, p.housingWidth, p.top, p.baseLength, p.baseWidth, p.baseThickness, p.holeCentres, p.slotWidth, p.slotLength, p.collarWidth, p.collarDiameter, p.screw, view, ...showArgs(show)];
+}
+
+/** A flanged bearing as machine.wasm reads it: its twelve values, the view, then the show flags and beyond. */
+function flangedArgs(f: FlangedBearing, view: UnitView, show: UnitShow): (number | string | null)[] {
+  return [f.holes, f.bore, f.collarDiameter, f.housingDiameter, f.baseLength, f.baseWidth, f.holeCentres, f.holeSize, f.baseThickness, f.housingThickness, f.overall, f.screw, view, ...showArgs(show)];
+}
+
+/** A pillow block, the bore's centre at the origin: see pillowBlockTs. */
+export function pillowBlock(p: PillowBlock, view: UnitView, show: UnitShow): UnitDrawing {
+  const out = wasm.call(701, pillowArgs(p, view, show));
+  return out !== NO_WASM ? unitDrawingOf(out) : pillowBlockTs(p, view, show);
+}
+
+/** A flanged bearing: see flangedBearingTs. */
+export function flangedBearing(f: FlangedBearing, view: UnitView, show: UnitShow): UnitDrawing {
+  const out = wasm.call(702, flangedArgs(f, view, show));
+  return out !== NO_WASM ? unitDrawingOf(out) : flangedBearingTs(f, view, show);
+}
+
 /** A 4-hole flange's outline: a square, its corners rounded about the holes. */
 function squareFlange(side: number, centres: number): Pt[] {
   const r = (side - centres) / 2;
@@ -319,7 +380,7 @@ function ovalFlange(length: number, width: number, centres: number): Pt[] {
  * along x from the mounting face at the origin, the flange, the housing and the collar standing out
  * past it, the bore and holes hidden.
  */
-export function flangedBearing(f: FlangedBearing, view: UnitView, show: UnitShow): UnitDrawing {
+export function flangedBearingTs(f: FlangedBearing, view: UnitView, show: UnitShow): UnitDrawing {
   const d: UnitDrawing = { outlines: [], lines: [], circles: [], arcs: [], hidden: [] };
   const s = fittingScale(f.bore);
   const beyond = show.beyond;
