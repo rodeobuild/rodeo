@@ -4,6 +4,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { intersectLines, signedArea } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type EndCondition = "inside" | "centre" | "outside";
 export type CornerCondition = "lapped" | "mitred";
@@ -143,6 +145,60 @@ const cutAt = (o: Pt, u: Pt, edge: readonly [Pt, Pt]): Pt | null => intersectLin
  * face, cut to it. Members, or why there are none.
  */
 export function joistFraming(outline: readonly Pt[], openings: readonly (readonly Pt[])[], a: Pt, b: Pt, spec: JoistSpec): Member[] | string {
+  const counts = new Float64Array(openings.length);
+  openings.forEach((h, i) => (counts[i] = h.length));
+  const out = wasm.call(1001, [flatPts(outline), flatPts(openings.flat()), counts, Float64Array.of(a.x, a.y, b.x, b.y), spec]);
+  if (out === NO_WASM) return joistFramingTs(outline, openings, a, b, spec);
+  if (typeof out === "string") return out;
+  return membersOfFlat(out as FlatMembers);
+}
+
+/** Most joist lines one framing draws: the joist loop runs once per line, so a spacing that fine is refused (in both bodies). */
+export const MAX_JOIST_LINES = 5000;
+
+/** Members as building.wasm returns them: nine numbers each (kind, width, height, top, length, the centre's two points), and the outline's eight. */
+interface FlatMembers {
+  readonly rows: ArrayLike<number>;
+  readonly pts: ArrayLike<number>;
+}
+
+const KINDS: readonly MemberKind[] = ["joist", "perimeter", "header"];
+
+function membersOfFlat(f: FlatMembers): Member[] {
+  const out: Member[] = [];
+  for (let m = 0; m * 9 < f.rows.length; m++) {
+    const r = f.rows;
+    const p = f.pts;
+    const q = m * 8;
+    const pt = (k: number): Pt => ({ x: p[q + 2 * k]!, y: p[q + 2 * k + 1]! });
+    out.push({
+      kind: KINDS[r[m * 9]!]!,
+      outline: [pt(0), pt(1), pt(2), pt(3)],
+      centre: [
+        { x: r[m * 9 + 5]!, y: r[m * 9 + 6]! },
+        { x: r[m * 9 + 7]!, y: r[m * 9 + 8]! },
+      ],
+      width: r[m * 9 + 1]!,
+      height: r[m * 9 + 2]!,
+      top: r[m * 9 + 3]!,
+      length: r[m * 9 + 4]!,
+    });
+  }
+  return out;
+}
+
+/** The points as one flat Float64Array of (x, y) pairs, for building.wasm. */
+function flatPts(path: readonly Pt[]): Float64Array {
+  const flat = new Float64Array(path.length * 2);
+  for (let i = 0; i < path.length; i++) {
+    flat[2 * i] = path[i]!.x;
+    flat[2 * i + 1] = path[i]!.y;
+  }
+  return flat;
+}
+
+/** The TypeScript joist framing: the body building.wasm's op 1001 ports. */
+export function joistFramingTs(outline: readonly Pt[], openings: readonly (readonly Pt[])[], a: Pt, b: Pt, spec: JoistSpec): Member[] | string {
   const ring = wound(outline, true);
   if (ring.length < 3 || Math.abs(signedArea(ring)) <= EPS) return "Select a closed shape to frame.";
   if (!spec.joists && !spec.perimeter) return "Choose Draw Joists, Draw Perimeter Framing Members or both.";
@@ -179,6 +235,7 @@ export function joistFraming(outline: readonly Pt[], openings: readonly (readonl
   const [t0, t1] = [Math.min(...across0), Math.max(...across0)];
   const half = j.width / 2;
   const tiny = Math.min(half / 100, 0.01);
+  if ((t1 - t0) / j.spacing > MAX_JOIST_LINES) return `The joists' spacing gives more than ${MAX_JOIST_LINES} joist lines: set a wider spacing.`;
   for (let k = Math.ceil(t0 / j.spacing); k * j.spacing <= t1; k++) {
     const t = k * j.spacing;
     const line = plus(a, n, t);

@@ -5,11 +5,12 @@
 //! roofShapes (ops 1 to 99), module 1 roofFaceShapes (ops 101 to 199), module 2 roofFramerShapes (ops 201 to 299),
 //! module 3 wallFramerShapes (ops 301 to 399), module 4 spaceWalls (ops 401 to 449: spaceWalls, controlOffset, meetLine) and wallPolys (ops 451 to 499: ringArea, withoutInLine, outlinesOf),
 //! module 7 sheetBorderShapes (ops 701 to 799: sheetBorder), module 8 gridLineShapes (ops 801 to 899: gridLine),
-//! module 9 railingShapes (ops 901 to 999: railing).
+//! module 9 railingShapes (ops 901 to 999: railing), module 10 joistShapes (ops 1001 to 1099: joistFraming).
 
 pub mod roof_face;
 pub mod roof_framer;
 pub mod grid_line;
+pub mod joist;
 pub mod railing;
 pub mod roof_shape;
 pub mod sheet_border;
@@ -36,6 +37,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         7 => sheet_border::call(own, &input),
         8 => grid_line::call(own, &input),
         9 => railing::call(own, &input),
+        10 => joist::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
