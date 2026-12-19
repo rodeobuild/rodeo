@@ -6,6 +6,8 @@
 // the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import type { FaceRect, Mounting } from "./rackShapes.ts";
 
 export type SlotMode = "single" | "linear" | "rect";
@@ -61,6 +63,14 @@ export const slotRect = (k: AdapterSlot): FaceRect => ({ x0: k.x - k.width / 2, 
 export function slotNames(name: string, count: number, taken: ReadonlySet<string> = new Set()): string[] {
   const base = name.trim();
   if (count === 1 && base && !taken.has(base)) return [base];
+  const out = wasm.call(1302, [base, count, [...taken]]);
+  return out === NO_WASM ? slotNamesTs(name, count, taken) : (out as string[]);
+}
+
+/** slotNames' TypeScript body (the one that runs without stage.wasm). */
+export function slotNamesTs(name: string, count: number, taken: ReadonlySet<string> = new Set()): string[] {
+  const base = name.trim();
+  if (count === 1 && base && !taken.has(base)) return [base];
   const m = /^(.*?)(\d+)$/.exec(base);
   const stem = m ? m[1] : base;
   const width = m ? m[2].length : 1;
@@ -81,6 +91,17 @@ export function slotNames(name: string, count: number, taken: ReadonlySet<string
  * row, the rows from the top.
  */
 export function slotPlaces(mode: SlotMode, from: Pt, to: Pt, width: number, height: number): Pt[] {
+  const code = mode === "single" ? 0 : mode === "linear" ? 1 : 2;
+  const out = wasm.call(1301, [code, from.x, from.y, to.x, to.y, width, height]);
+  if (out === NO_WASM) return slotPlacesTs(mode, from, to, width, height);
+  const f = out as Float64Array;
+  const pts: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) pts.push({ x: f[i]!, y: f[i + 1]! });
+  return pts;
+}
+
+/** slotPlaces' TypeScript body (the one that runs without stage.wasm). */
+export function slotPlacesTs(mode: SlotMode, from: Pt, to: Pt, width: number, height: number): Pt[] {
   const count = (d: number, pitch: number): number => Math.min(MOST_SLOTS, Math.round(Math.abs(d) / pitch) + 1);
   const dx = to.x - from.x;
   const dy = to.y - from.y;

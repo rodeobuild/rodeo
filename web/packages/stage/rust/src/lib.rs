@@ -15,6 +15,7 @@
 
 pub mod cable_length;
 pub mod detail;
+pub mod adapter_slots;
 pub mod detail_shapes;
 pub mod external_shapes;
 pub mod layout_shapes;
@@ -51,6 +52,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         10 => layout_shapes::call(own, &input),
         11 => panel_layout::call(own, &input),
         12 => external_shapes::call(own, &input),
+        13 => adapter_slots::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
