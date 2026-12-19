@@ -139,6 +139,12 @@ const TUBE_CORNER_STEPS = 16;
  * bottom one to the left; tubing's outside with its inside joined in as a hole. Null when the thicknesses don't fit inside the size.
  */
 export function steelOutline(shape: SteelShape, size: SteelSize): Pt[] | null {
+  const out = wasm.call(4, [shape, [size.depth, size.width, size.web, size.flange]]);
+  return out !== NO_WASM ? (out as Pt[] | null) : steelOutlineTs(shape, size);
+}
+
+/** steelOutline's TypeScript body (the one that runs without stage.wasm). */
+export function steelOutlineTs(shape: SteelShape, size: SteelSize): Pt[] | null {
   const { depth: d, width: b, web: tw, flange: tf } = size;
   if (shape === "rt" || shape === "st" || shape === "rd") return tube(shape === "rt" ? b : d, d, tw, shape === "rd");
   const x = b / 2;
@@ -211,6 +217,12 @@ export type LumberMark = "continuous" | "blocking";
 
 /** A lumber section `width` × `depth` centred at the origin: its outline and the lines marking it. */
 export function lumberSection(width: number, depth: number, mark: LumberMark): { outline: Pt[]; marks: Pt[][] } | null {
+  const out = wasm.call(5, [width, depth, mark]);
+  return out !== NO_WASM ? (out as { outline: Pt[]; marks: Pt[][] } | null) : lumberSectionTs(width, depth, mark);
+}
+
+/** lumberSection's TypeScript body (the one that runs without stage.wasm). */
+export function lumberSectionTs(width: number, depth: number, mark: LumberMark): { outline: Pt[]; marks: Pt[][] } | null {
   if (!(width > 0 && depth > 0)) return null;
   const x = width / 2;
   const y = depth / 2;
@@ -324,6 +336,12 @@ function frame(a: Pt, b: Pt): { len: number; at: (s: number, t: number) => Pt } 
  * and 6 mm, or the whole shank). Null when shorter than its diameter.
  */
 export function boltSide(a: Pt, b: Pt, diameter: number): Drawing | null {
+  const out = wasm.call(8, [[a.x, a.y], [b.x, b.y], diameter]);
+  return out !== NO_WASM ? (out as Drawing | null) : boltSideTs(a, b, diameter);
+}
+
+/** boltSide's TypeScript body (the one that runs without stage.wasm). */
+export function boltSideTs(a: Pt, b: Pt, diameter: number): Drawing | null {
   const f = frame(a, b);
   const d = diameter;
   if (!(d > 0) || f.len < d) return null;
@@ -361,6 +379,12 @@ export type WeldSide = "arrow" | "other" | "both";
  * the arrow is shorter than the symbol.
  */
 export function weldSymbol(tip: Pt, elbow: Pt, kind: WeldKind, side: WeldSide, size: number, allAround: boolean): Drawing | null {
+  const out = wasm.call(9, [[tip.x, tip.y], [elbow.x, elbow.y], kind, side, size, allAround ? 1 : 0]);
+  return out !== NO_WASM ? (out as Drawing | null) : weldSymbolTs(tip, elbow, kind, side, size, allAround);
+}
+
+/** weldSymbol's TypeScript body (the one that runs without stage.wasm). */
+export function weldSymbolTs(tip: Pt, elbow: Pt, kind: WeldKind, side: WeldSide, size: number, allAround: boolean): Drawing | null {
   const arrow = dist(tip, elbow);
   if (!(size > 0) || arrow < size) return null;
   const dir = tip.x <= elbow.x ? 1 : -1;
@@ -410,6 +434,12 @@ export const MAX_PLANTS = 500;
  * twelfth of the canopy across, and a cross through the trunk.
  */
 export function plantPlan(at: Pt, spread: number, style: PlantStyle): Drawing | null {
+  const out = wasm.call(10, [[at.x, at.y], spread, style]);
+  return out !== NO_WASM ? (out as Drawing | null) : plantPlanTs(at, spread, style);
+}
+
+/** plantPlan's TypeScript body (the one that runs without stage.wasm). */
+export function plantPlanTs(at: Pt, spread: number, style: PlantStyle): Drawing | null {
   if (!(spread > 0)) return null;
   const r = spread / 2;
   const trunk = spread / 24;
@@ -451,6 +481,12 @@ export function plantRowTs(a: Pt, b: Pt, spacing: number): Pt[] | null {
  * diameters. Null when shorter than three diameters.
  */
 export function screwSide(a: Pt, b: Pt, diameter: number): Drawing | null {
+  const out = wasm.call(12, [[a.x, a.y], [b.x, b.y], diameter]);
+  return out !== NO_WASM ? (out as Drawing | null) : screwSideTs(a, b, diameter);
+}
+
+/** screwSide's TypeScript body (the one that runs without stage.wasm). */
+export function screwSideTs(a: Pt, b: Pt, diameter: number): Drawing | null {
   const f = frame(a, b);
   const d = diameter;
   if (!(d > 0) || f.len < 3 * d) return null;
@@ -469,6 +505,12 @@ export function screwSide(a: Pt, b: Pt, diameter: number): Drawing | null {
 
 /** A nail `diameter` thick from the side, its flat head (2.6 diameters across) at `a` and its point at `b`. Null when shorter than three diameters. */
 export function nailSide(a: Pt, b: Pt, diameter: number): Drawing | null {
+  const out = wasm.call(13, [[a.x, a.y], [b.x, b.y], diameter]);
+  return out !== NO_WASM ? (out as Drawing | null) : nailSideTs(a, b, diameter);
+}
+
+/** nailSide's TypeScript body (the one that runs without stage.wasm). */
+export function nailSideTs(a: Pt, b: Pt, diameter: number): Drawing | null {
   const f = frame(a, b);
   const d = diameter;
   if (!(d > 0) || f.len < 3 * d) return null;
@@ -491,6 +533,12 @@ export function nailSide(a: Pt, b: Pt, diameter: number): Drawing | null {
  * Null when shorter than five diameters.
  */
 export function anchorSide(a: Pt, b: Pt, diameter: number): Drawing | null {
+  const out = wasm.call(14, [[a.x, a.y], [b.x, b.y], diameter]);
+  return out !== NO_WASM ? (out as Drawing | null) : anchorSideTs(a, b, diameter);
+}
+
+/** anchorSide's TypeScript body (the one that runs without stage.wasm). */
+export function anchorSideTs(a: Pt, b: Pt, diameter: number): Drawing | null {
   const f = frame(a, b);
   const d = diameter;
   if (!(d > 0) || f.len < 5 * d) return null;
@@ -531,6 +579,12 @@ export const MAX_DOTS = 4000;
  * gradient thins them from `a`'s side to none at `b`'s. Null for no area or more than MAX_DOTS.
  */
 export function stippleDots(a: Pt, b: Pt, perArea: number, gradient: boolean): Pt[] | null {
+  const out = wasm.call(15, [[a.x, a.y], [b.x, b.y], perArea, gradient ? 1 : 0]);
+  return out !== NO_WASM ? (out as Pt[] | null) : stippleDotsTs(a, b, perArea, gradient);
+}
+
+/** stippleDots' TypeScript body (the one that runs without stage.wasm). */
+export function stippleDotsTs(a: Pt, b: Pt, perArea: number, gradient: boolean): Pt[] | null {
   const w = b.x - a.x;
   const h = b.y - a.y;
   const n = Math.round(Math.abs(w * h) * perArea * (gradient ? 2 : 1));

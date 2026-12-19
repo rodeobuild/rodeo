@@ -6,6 +6,7 @@
 //! and planWash at 305 in wash_plan.rs). Modules 1 and 4 and 5 (stage shapes, lighting devices) are added as they are ported.
 
 pub mod detail;
+pub mod detail_shapes;
 pub mod photometry;
 pub mod stage_layout;
 pub mod wash_plan;
@@ -16,7 +17,11 @@ use rodeo_format::Value;
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
-        0 => detail::call(own, &input),
+        0 => match own {
+            // the shapes in detail_shapes.rs (ops 4, 5, 8, 9, 10 and 12 to 15); the rest, placed included, in detail.rs
+            4 | 5 | 8 | 9 | 10 | 12..=15 => detail_shapes::call(own, &input),
+            _ => detail::call(own, &input),
+        },
         2 => stage_layout::call(own, &input),
         3 => photometry::call(own, &input),
         _ => Err(format!("no operation {op}")),
