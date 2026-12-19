@@ -19,17 +19,19 @@ import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx/types";
 import { wasm } from "./wasm.ts";
 import {
-  covers,
+  // The per-item pair helpers run their TypeScript bodies: a call into agent.wasm costs more than the work (see the
+  // Done table in per-item-crossings.md). The module versions stay in planMath.ts, checked against these bodies.
+  coversTs as covers,
   cross,
-  crossAt,
-  crosses,
+  crossAtTs as crossAt,
+  crossesTs as crosses,
   dot,
-  inside,
+  insideTs as inside,
   intersect,
   lerp,
   measure,
-  nearestOn,
-  signedArea,
+  nearestOnTs as nearestOn,
+  signedAreaTs as signedArea,
   sub,
   subtract,
   union,
