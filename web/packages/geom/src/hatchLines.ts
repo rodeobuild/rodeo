@@ -1,10 +1,24 @@
 // The hatch and tile generation of the 2D redraw (app/renderer.ts drawHatch and drawTile) and the hatch lines the
 // Hatch tool cuts to an outline (app/hatchCommand.ts hatchSegments). Pure numbers: no canvas, Path2D, colour or pixel,
 // which the editor keeps. The families of a hatch are packed flat (FAMILY_STRIDE numbers each) so the same bodies can
-// run in geom.wasm's module 80 (../rust/src/hatch_lines.rs) and in TypeScript, with the same values to the bit.
+// run in geom.wasm's modules 80 and 81 (../rust/src/hatch_lines.rs) and in TypeScript, with the same values to the bit.
+// The routed functions (visibleHatchLines, clippedHatchLines, tileCellOrigins) run in the module when it is in use and
+// in their TypeScript bodies (the *Ts names) otherwise.
+
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
+/** geom.wasm's op for each: module 80 holds the hatch lines (8000, 8001), module 81 the tile cells (8100). */
+const VISIBLE_OP = 8000;
+const CLIPPED_OP = 8001;
+const TILE_OP = 8100;
 
 /** Most hatch segments drawn for one object in one frame. Applied at the same point in both bodies. */
 export const MAX_HATCH_SEGMENTS = 20000;
+/** Most lines of one family counted across a visible box (the Hatch tool's MAX_HATCH_LINES). Past it the family is left out. */
+export const MAX_FAMILY_LINES = 20000;
+/** Most lines and dashes the clipped cut takes in one call (MAX_CLIP_STEPS); past it the cut is refused, in both bodies. */
+const MAX_CLIP_STEPS = 10000000;
 /** Most tile repeats drawn for one object in one frame. Applied at the same point in both bodies. */
 export const MAX_TILE_CELLS = 4000;
 
@@ -98,7 +112,8 @@ export function visibleHatchLinesTs(box: Box4, fams: Float64Array, s: number, mi
     const uy = fams[o + 5] / len;
     // spacing between neighbouring lines, across them
     const gap = oy * ux - ox * uy;
-    if (Math.abs(gap) * s < minGapPx) {
+    // a family whose lines lie on each other (gap 0) has no line range to walk: left out, as one packed closer than minGapPx
+    if (gap === 0 || Math.abs(gap) * s < minGapPx) {
       counts[f] = -1;
       continue;
     }
@@ -109,6 +124,12 @@ export function visibleHatchLinesTs(box: Box4, fams: Float64Array, s: number, mi
       const v = ((corners[i + 1] - by) * ux - (corners[i] - bx) * uy) / gap;
       lo = Math.min(lo, v);
       hi = Math.max(hi, v);
+    }
+    // a family with more lines than the box can hold at its spacing (a gap near zero) is left out, as one packed
+    // closer than minGapPx: the redraw never has so many lines, and the loop would not end
+    if (Math.floor(hi) - Math.ceil(lo) > MAX_FAMILY_LINES) {
+      counts[f] = -1;
+      continue;
     }
     const on = dash * len;
     let count = 0;
@@ -192,6 +213,9 @@ export function clippedHatchLinesTs(outline: Float64Array, fams: Float64Array, o
   const ends: number[] = [];
   const family: number[] = [];
   const n = fams.length / FAMILY_STRIDE;
+  // lines and dashes visited so far, over the whole cut: past MAX_CLIP_STEPS the cut is refused (null), as a cut
+  // with too many pieces is, so a period too small to draw ends rather than spinning
+  let steps = 0;
   for (let f = 0; f < n; f++) {
     const o = f * FAMILY_STRIDE;
     const dash = fams[o + 6];
@@ -216,6 +240,7 @@ export function clippedHatchLinesTs(outline: Float64Array, fams: Float64Array, o
     if (Math.floor(hi) - Math.ceil(lo) > max) return null;
     const pieceLen = Math.min(1, dash) * period;
     for (let k = Math.ceil(lo); k <= Math.floor(hi); k++) {
+      if (++steps > MAX_CLIP_STEPS) return null;
       // line k runs through q along u; its dashes start at q
       const q = { x: p0.x + k * off.x, y: p0.y + k * off.y };
       const at: number[] = [];
@@ -244,10 +269,44 @@ export function clippedHatchLinesTs(outline: Float64Array, fams: Float64Array, o
           continue;
         }
         for (let c = Math.floor(s0 / period); c * period < s1; c++) {
+          if (++steps > MAX_CLIP_STEPS) return null;
           if (!piece(Math.max(s0, c * period), Math.min(s1, c * period + pieceLen))) return null;
         }
       }
     }
   }
   return { ends: Float64Array.from(ends), family: Float64Array.from(family) };
+}
+
+/** visibleHatchLinesTs through geom.wasm's op 8000 when in use. */
+export function visibleHatchLines(box: Box4, fams: Float64Array, s: number, minGapPx: number, maxSegs: number): VisibleHatch {
+  const out = wasm.call(VISIBLE_OP, [
+    new Float64Array([box.x0, box.y0, box.x1, box.y1]),
+    fams,
+    new Float64Array([s, minGapPx, maxSegs]),
+  ]);
+  if (out === NO_WASM) return visibleHatchLinesTs(box, fams, s, minGapPx, maxSegs);
+  const [ends, counts] = out as unknown as [Float64Array, Float64Array];
+  return { ends, counts };
+}
+
+/** clippedHatchLinesTs through geom.wasm's op 8001 when in use; null when the cut is refused, in either body. */
+export function clippedHatchLines(outline: Float64Array, fams: Float64Array, origin: Xy, angle: number, scale: number, max: number): ClippedHatch | null {
+  const out = wasm.call(CLIPPED_OP, [outline, fams, new Float64Array([origin.x, origin.y]), new Float64Array([angle, scale, max])]);
+  if (out === NO_WASM) return clippedHatchLinesTs(outline, fams, origin, angle, scale, max);
+  if (out === null) return null;
+  const [ends, family] = out as unknown as [Float64Array, Float64Array];
+  return { ends, family };
+}
+
+/** tileCellOriginsTs through geom.wasm's op 8100 when in use. */
+export function tileCellOrigins(box: Box4, u: Xy, v: Xy, frame: Frame6): Float64Array {
+  const out = wasm.call(TILE_OP, [
+    new Float64Array([box.x0, box.y0, box.x1, box.y1]),
+    new Float64Array([u.x, u.y]),
+    new Float64Array([v.x, v.y]),
+    new Float64Array([frame.a, frame.b, frame.c, frame.d, frame.e, frame.f]),
+  ]);
+  if (out === NO_WASM) return tileCellOriginsTs(box, u, v, frame);
+  return out as Float64Array;
 }

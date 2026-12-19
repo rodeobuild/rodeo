@@ -42,7 +42,7 @@ import { bboxOfPoints, unionBBox } from "@rodeo.build/geom/geom";
 import { touchMask } from "@rodeo.build/geom/boundsIndex";
 import { buildGeom, type Geom } from "./shapePaths.ts";
 import { fillsShape, outlineOf } from "@rodeo.build/geom/appShapes";
-import { MAX_HATCH_SEGMENTS, packHatchFamilies, tileCellOriginsTs, visibleHatchLinesTs } from "@rodeo.build/geom/hatchLines";
+import { MAX_HATCH_SEGMENTS, packHatchFamilies, tileCellOrigins, visibleHatchLines } from "@rodeo.build/geom/hatchLines";
 import { FONT, paintText } from "./textPaint.ts";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { t } from "./i18n.ts";
@@ -1263,7 +1263,7 @@ export class Renderer {
     // CSS px per hatch unit
     const s = this.px * k;
     // the segments, family by family (geom's visibleHatchLines): each family's ends, and its count (-1: left out)
-    const hatched = visibleHatchLinesTs(box, packHatchFamilies(hatch.lines), s, MIN_HATCH_GAP_PX, MAX_HATCH_SEGMENTS);
+    const hatched = visibleHatchLines(box, packHatchFamilies(hatch.lines), s, MIN_HATCH_GAP_PX, MAX_HATCH_SEGMENTS);
     const paths = new Map<number, Path2D>();
     let segs = 0;
     hatch.lines.forEach((h, f) => {
@@ -1356,7 +1356,7 @@ export class Renderer {
     if (motifs.length === 0) return;
     // the origins of the repeats that cover the visible part, one cell more each way for motifs that overhang
     // their repeat (geom's tileCellOrigins: the cell indices of the box's corners, capped at MAX_TILE_CELLS)
-    const origins = tileCellOriginsTs(box, u, v, frame);
+    const origins = tileCellOrigins(box, u, v, frame);
     if (origins.length === 0) return;
     const path = new Path2D();
     // the frame moved to the current repeat, reused for every cell; the path is in shape

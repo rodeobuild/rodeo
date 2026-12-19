@@ -9,7 +9,7 @@ import type { HatchFill, Pt, Shape } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { ellipsePoints } from "@rodeo.build/geom/geom";
-import { clippedHatchLinesTs, packHatchFamilies } from "@rodeo.build/geom/hatchLines";
+import { clippedHatchLines, packHatchFamilies } from "@rodeo.build/geom/hatchLines";
 import { hatchPreviews } from "./hatchEditor.ts";
 import { showDialog } from "./menubar.ts";
 import { isDerivedId } from "./scene.ts";
@@ -97,7 +97,7 @@ export function hatchSegments(outline: readonly Pt[], hatch: HatchFill, origin: 
     flat[2 * i + 1] = p.y;
   });
   // the cut itself is geom's clippedHatchLines (the same maths the Hatch tool always ran)
-  const cut = clippedHatchLinesTs(flat, packHatchFamilies(hatch.lines), origin, angle, scale, max);
+  const cut = clippedHatchLines(flat, packHatchFamilies(hatch.lines), origin, angle, scale, max);
   if (!cut) return null;
   const out: HatchSegment[] = [];
   for (let s = 0; s < cut.family.length; s++) {
