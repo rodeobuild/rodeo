@@ -24,6 +24,8 @@
 //! in sightline_coverage.rs). Module 42 is loadBeam's solveBeam (4201, in beam_loads.rs).
 //! in sightline_coverage.rs). Module 42 is loadBeam's solveBeam (4201, in beam_loads.rs). Module 44 is sightlineMasking's
 //! solveMasking (4401, in sightline_masking.rs). Module 43 is loadPower's balancePhases (4301, in power_balance.rs).
+//! in sightline_coverage.rs). Module 42 is loadBeam's solveBeam (4201, in beam_loads.rs). Module 44 is sightlineMasking's
+//! solveMasking (4401, in sightline_masking.rs); module 43 is loadPower (not yet).
 
 pub mod beam_loads;
 pub mod cable_length;

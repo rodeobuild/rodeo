@@ -1,10 +1,5 @@
 {
   "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
-<<<<<<< HEAD
-  "sources": "5ddf66e9538db8d66dcbd5ee5a316c75a1017287f5c683bcec233563a71d9e71",
-  "wasm": "c6cd851e89c88623c308f64064ae9f2e6f2584432c2c60b682dfbc3318039929"
-=======
-  "sources": "96706af968553579e8c6e29abcb01ada8aaf2dcd7ab0c27065c1faeefdd61c14",
-  "wasm": "c58c54ec77d60b340780c402282efb1ff0762ee1731e7fc92344cbbf772596e6"
->>>>>>> 00e803b02 (stage: loadPower's balancePhases in Rust (module 43, op 4301))
+  "sources": "b1e84715277ff7a51997c43b81b8e15c48d1a043e97539c759cc6d154a7ab955",
+  "wasm": "d629ac47e57b836c8cd2ee925376cfd1255a91ad6911c6f7db4b263befce6d15"
 }

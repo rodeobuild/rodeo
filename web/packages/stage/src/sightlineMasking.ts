@@ -6,6 +6,8 @@
 // positive into the house. It draws nothing and leaves out the rigging's loads and the cloth's hanging.
 
 import type { StagePoint } from "./stageFrame.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The last leg sits this far before the back wall, mm. */
 export const LEG_CLEAR_MM = 1000;
@@ -99,7 +101,8 @@ export function heightAt(sd: number, e: number, pivot: { readonly up: number; re
 
 /** The depths of the leg pairs (and the borders beside them): evenly from the first to LEG_CLEAR_MM short of the back wall. */
 export function legDepths(count: number, firstUp: number, depth: number): number[] {
-  const n = Math.max(1, Math.floor(count));
+  // an infinite count has no legs, as NaN has none (it would never end)
+  const n = Number.isFinite(count) ? Math.max(1, Math.floor(count)) : NaN;
   if (n === 1) return [firstUp];
   const last = Math.max(firstUp, depth - LEG_CLEAR_MM);
   return Array.from({ length: n }, (_, i) => firstUp + (i * (last - firstUp)) / (n - 1));
@@ -123,7 +126,7 @@ export function pleatedLine(from: number, to: number, up: number): StagePoint[] 
  * bottom is where the sightline over the piece before it crosses (the proscenium top for the first), at
  * most the wanted trim, and its top reaches that sightline or the grid.
  */
-export function solveMasking(input: MaskingInput): Solution {
+export function solveMaskingTs(input: MaskingInput): Solution {
   const w = Math.max(0, input.prosWidthMm);
   const depth = Math.max(0, input.stageDepthMm);
   const sx = Math.abs(input.seatAcrossMm);
@@ -164,6 +167,84 @@ export function solveMasking(input: MaskingInput): Solution {
     sectionRays.push({ pair: i + 1, to: { house: -depth, height: heightAt(sd, e, past, depth) } });
   });
 
+  return {
+    legs,
+    borders,
+    plan: { seat: { across: -sx, up: -sd }, rays: planRays, legs: planLegs },
+    section: { eye: { house: sd, height: e }, rays: sectionRays },
+  };
+}
+
+/**
+ * The masking for one critical seat (see solveMaskingTs): from stage.wasm when it is in use, the whole solve in one call.
+ */
+export function solveMasking(input: MaskingInput): Solution {
+  const flat = new Float64Array([
+    input.prosWidthMm,
+    input.prosHeightMm,
+    input.stageDepthMm,
+    input.legs,
+    input.firstLegUpMm,
+    input.performingWidthMm,
+    input.performingHeightMm,
+    input.wingWidthMm,
+    input.minLegWidthMm,
+    input.wantedTrimMm,
+    input.gridHeightMm,
+    input.seatAcrossMm,
+    input.seatDownMm,
+    input.frontEyeMm,
+  ]);
+  const out = wasm.call(4401, [flat]);
+  return out !== NO_WASM ? solutionOfFlat(out as Float64Array, input) : solveMaskingTs(input);
+}
+
+/** The solution from stage.wasm: its numbers, with the flags (text) and the objects written here as solveMaskingTs writes them. */
+function solutionOfFlat(flat: ArrayLike<number>, input: MaskingInput): Solution {
+  const depth = Math.max(0, input.stageDepthMm);
+  const sx = Math.abs(input.seatAcrossMm);
+  const sd = Math.max(1, input.seatDownMm);
+  const e = input.frontEyeMm;
+  const legs: LegPiece[] = [];
+  const planRays: { pair: number; to: StagePoint }[] = [];
+  const planLegs: { pair: number; left: StagePoint[]; right: StagePoint[] }[] = [];
+  const nLegs = flat[0]!;
+  let i = 1;
+  for (let k = 0; k < nLegs; k++) {
+    const up = flat[i]!;
+    const onstage = flat[i + 1]!;
+    const offstage = flat[i + 2]!;
+    const width = flat[i + 3]!;
+    const rayTo = flat[i + 4]!;
+    const points = flat[i + 5]!;
+    i += 6;
+    const left: StagePoint[] = [];
+    const right: StagePoint[] = [];
+    for (let j = 0; j < points; j++, i += 2) left.push({ across: flat[i]!, up: flat[i + 1]! });
+    for (let j = 0; j < points; j++, i += 2) right.push({ across: flat[i]!, up: flat[i + 1]! });
+    const flags: string[] = [];
+    if (width > input.wingWidthMm + OVERLAP_MM) flags.push("Wider than the wing allows");
+    legs.push({ pair: k + 1, upMm: up, onstageMm: onstage, offstageMm: offstage, widthMm: width, flags });
+    planRays.push({ pair: k + 1, to: { across: rayTo, up: depth } });
+    planLegs.push({ pair: k + 1, left, right });
+  }
+  const borders: BorderPiece[] = [];
+  const sectionRays: { pair: number; to: SectionPoint }[] = [];
+  const nBorders = flat[i++]!;
+  for (let k = 0; k < nBorders; k++) {
+    const up = flat[i]!;
+    const ray = flat[i + 1]!;
+    const trim = flat[i + 2]!;
+    const top = flat[i + 3]!;
+    const cloth = flat[i + 4]!;
+    const sectionHeight = flat[i + 5]!;
+    i += 6;
+    const flags: string[] = [];
+    if (ray > input.gridHeightMm) flags.push("The sightline is above the grid: the seat sees over it");
+    if (trim < input.performingHeightMm) flags.push("Hangs under the performing height");
+    borders.push({ pair: k + 1, upMm: up, trimMm: trim, topMm: top, clothMm: cloth, flags });
+    sectionRays.push({ pair: k + 1, to: { house: -depth, height: sectionHeight } });
+  }
   return {
     legs,
     borders,
