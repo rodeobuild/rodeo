@@ -8,6 +8,7 @@
 
 pub mod detail;
 pub mod detail_shapes;
+pub mod light_height;
 pub mod photometry;
 pub mod stage_layout;
 pub mod stage_shapes;
@@ -27,6 +28,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1 => stage_shapes::call(own, &input),
         2 => stage_layout::call(own, &input),
         3 => photometry::call(own, &input),
+        5 => light_height::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

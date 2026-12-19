@@ -3,6 +3,8 @@
 // rather than sitting inside a tall solid.
 
 import type { Mesh3D } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** a ceiling's height, mm */
 export const CEILING = 2400;
@@ -11,8 +13,15 @@ const CLEARANCE = 500;
 /** layers with more objects than this are not measured: the tool stays at the ceiling's height */
 export const MEASURE_LIMIT = 5000;
 
-/** The highest z, mm, of the faces of `meshes` on layer `layerId`; null when it has none. */
+/** The highest z, mm, of the faces of `meshes` on layer `layerId`; null when it has none (layerTopTs, in stage.wasm when in use: op 501 reads the layer's triangle lists). */
 export function layerTop(meshes: readonly Pick<Mesh3D, "layerId" | "triangles">[], layerId: string): number | null {
+  const lists = meshes.filter((m) => m.layerId === layerId).map((m) => m.triangles);
+  const out = wasm.call(501, [lists]);
+  return out !== NO_WASM ? (out as number | null) : layerTopTs(meshes, layerId);
+}
+
+/** layerTop's TypeScript body (the one that runs without stage.wasm). */
+export function layerTopTs(meshes: readonly Pick<Mesh3D, "layerId" | "triangles">[], layerId: string): number | null {
   let top: number | null = null;
   for (const m of meshes) {
     if (m.layerId !== layerId) continue;
