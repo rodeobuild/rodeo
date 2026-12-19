@@ -1,6 +1,6 @@
 // Run with: npx tsx src/app/classLayerMappingShapes.check.ts
 import assert from "node:assert/strict";
-import { mappingPlan, mappingText, parseMapping, type MappingRow } from "./classLayerMappingShapes.ts";
+import { mappingPlan, mappingText, parseMapping, type MappingRow } from "@rodeo.build/vwx/classLayerMappingShapes";
 
 const rows = (...pairs: [string, string][]): MappingRow[] => pairs.map(([existing, proposed]) => ({ existing, proposed }));
 
