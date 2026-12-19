@@ -17,6 +17,7 @@ import { attempt, setEditGroup } from "../commands.ts";
 import { degToRad, dist } from "@rodeo.build/geom/geom";
 import { MAX_PARKING_STALLS, parkingAlongPath, parkingArea, type AlongPath, type Area } from "@rodeo.build/site/parkingShapes";
 import { railing, type CornerPosts, type Railing, type PostArrangement, type RailInfill, type RailProfile } from "@rodeo.build/building/railingShapes";
+import { startBuildingWasm } from "../buildingWasm.ts";
 import { stake, type StakeBubble, type StakeLabelPosition, type StakeStyle } from "@rodeo.build/site/stakeShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
@@ -294,6 +295,7 @@ export class RailingTool extends BaseTool {
   }
 
   private parts(points: Pt[], closed: boolean): Part[] | string {
+    startBuildingWasm();
     const plan = railing(points, closed, this.rail);
     return typeof plan === "string" ? plan : [...drawn(plan.infill), ...drawn(plan.rail), ...drawn(plan.posts)];
   }

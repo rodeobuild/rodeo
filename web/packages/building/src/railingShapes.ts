@@ -5,6 +5,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import type { Drawing } from "@rodeo.build/stage/detailShapes";
 import { dist, offsetPolyline } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type RailProfile = "round" | "rect" | "octagon";
 export type CornerPosts = "none" | "one" | "two";
@@ -202,6 +204,62 @@ function placePosts(r: Run, corners: readonly { s: number; u: Pt }[], rail: Rail
  * (round a closed one). The frame or panel fills each bay between drawn posts.
  */
 export function railing(path: readonly Pt[], closed: boolean, rail: Railing): RailingPlan | string {
+  const out = wasm.call(901, [flatPts(path), closed, rail]);
+  if (out === NO_WASM) return railingTs(path, closed, rail);
+  if (typeof out === "string") return out;
+  return planOfFlat(out as FlatPlan);
+}
+
+/** A drawing as building.wasm returns it: its outlines and lines as point counts with one flat list of (x, y) pairs each, its circles as flat (x, y, radius) triples. */
+interface FlatDrawing {
+  readonly outlines: ArrayLike<number>;
+  readonly outlinePts: ArrayLike<number>;
+  readonly lines: ArrayLike<number>;
+  readonly linePts: ArrayLike<number>;
+  readonly circles: ArrayLike<number>;
+}
+
+interface FlatPlan {
+  readonly infill: FlatDrawing;
+  readonly rail: FlatDrawing;
+  readonly posts: FlatDrawing;
+  readonly postCount: number;
+}
+
+/** The points as one flat Float64Array of (x, y) pairs, for building.wasm. */
+function flatPts(path: readonly Pt[]): Float64Array {
+  const flat = new Float64Array(path.length * 2);
+  for (let i = 0; i < path.length; i++) {
+    flat[2 * i] = path[i]!.x;
+    flat[2 * i + 1] = path[i]!.y;
+  }
+  return flat;
+}
+
+/** Rings of points from their counts and one flat list. */
+function ringsOf(counts: ArrayLike<number>, flat: ArrayLike<number>): Pt[][] {
+  const out: Pt[][] = [];
+  let at = 0;
+  for (let r = 0; r < counts.length; r++) {
+    const ring: Pt[] = [];
+    for (let i = 0; i < counts[r]!; i++, at += 2) ring.push({ x: flat[at]!, y: flat[at + 1]! });
+    out.push(ring);
+  }
+  return out;
+}
+
+function drawingOf(d: FlatDrawing): Drawing {
+  const circles: Drawing["circles"] = [];
+  for (let i = 0; i < d.circles.length; i += 3) circles.push({ center: { x: d.circles[i]!, y: d.circles[i + 1]! }, radius: d.circles[i + 2]! });
+  return { outlines: ringsOf(d.outlines, d.outlinePts), lines: ringsOf(d.lines, d.linePts), circles };
+}
+
+function planOfFlat(p: FlatPlan): RailingPlan {
+  return { infill: drawingOf(p.infill), rail: drawingOf(p.rail), posts: drawingOf(p.posts), postCount: p.postCount };
+}
+
+/** The TypeScript railing: the body building.wasm's op 901 ports. */
+export function railingTs(path: readonly Pt[], closed: boolean, rail: Railing): RailingPlan | string {
   const line = offsetPolyline(path, closed, rail.offset);
   if (!line) return "The offset from the path folds the railing back on itself: draw a longer path or set a smaller offset.";
   const r = run(line, closed);
