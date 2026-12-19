@@ -4,8 +4,9 @@
 //! ring), 605 signedArea (the area inside a ring), 606 perimeter (the length round a ring), 607 absAreas (the absolute
 //! signed area of each of many rings, in one call).
 //!
-//! Faces come back as one flat list of numbers and the count of numbers in each face: `[flat, lengths]`, not one list per
-//! face. Points cross as one flat list of x, y pairs.
+//! Faces come back as one flat list of coordinates and one list of how many numbers each face has: `[flat, lengths]`
+//! (Float64Array, Uint32Array), not one list per face. The TypeScript rebuilds the number[][] in one loop. Points cross as
+//! one flat list of x, y pairs.
 
 use crate::points2;
 use rodeo_format::js;
@@ -24,21 +25,25 @@ fn num(v: &Value) -> Result<f64, String> {
     }
 }
 
-/// The faces in one flat list, and the count of numbers in each.
+/// The faces in one flat list of coordinates, and the count of numbers in each.
 #[derive(Default)]
 pub struct Faces {
     flat: Vec<f64>,
-    lens: Vec<f64>,
+    lens: Vec<u32>,
 }
 
 impl Faces {
-    fn push(&mut self, face: &[f64]) {
-        self.flat.extend_from_slice(face);
-        self.lens.push(face.len() as f64);
+    /// One face: its points (x, y, z) in order, written straight into the flat list.
+    fn push_face<I: IntoIterator<Item = [f64; 3]>>(&mut self, pts: I) {
+        let start = self.flat.len();
+        for p in pts {
+            self.flat.extend_from_slice(&p);
+        }
+        self.lens.push((self.flat.len() - start) as u32);
     }
 
     fn value(self) -> Value {
-        Value::Arr(vec![Value::F64s(self.flat), Value::F64s(self.lens)])
+        Value::Arr(vec![Value::F64s(self.flat), Value::U32s(self.lens)])
     }
 }
 
@@ -66,14 +71,13 @@ pub fn canopy_faces(at_x: f64, at_y: f64, rx: f64, ry: f64, turn: f64, z0: f64, 
             let d = point(i + 1, j + 1);
             let e = point(i, j + 1);
             // the poles' rings close on a point: triangles there
-            let face: Vec<f64> = if j == 0 {
-                [a, d, e].concat()
+            if j == 0 {
+                faces.push_face([a, d, e]);
             } else if j == UP - 1 {
-                [a, b, d].concat()
+                faces.push_face([a, b, d]);
             } else {
-                [a, b, d, e].concat()
-            };
-            faces.push(&face);
+                faces.push_face([a, b, d, e]);
+            }
         }
     }
     faces
@@ -106,15 +110,13 @@ pub fn prism_faces(ring: &[[f64; 2]], z0: f64, z1: f64) -> Faces {
         return faces;
     }
     let up = anticlockwise(ring);
-    let top: Vec<f64> = up.iter().flat_map(|p| [p[0], p[1], z1]).collect();
-    faces.push(&top);
-    let bottom: Vec<f64> = up.iter().rev().flat_map(|p| [p[0], p[1], z0]).collect();
-    faces.push(&bottom);
+    faces.push_face(up.iter().map(|p| [p[0], p[1], z1]));
+    faces.push_face(up.iter().rev().map(|p| [p[0], p[1], z0]));
     let n = up.len();
     for i in 0..n {
         let p = up[i];
         let q = up[(i + 1) % n];
-        faces.push(&[p[0], p[1], z0, q[0], q[1], z0, q[0], q[1], z1, p[0], p[1], z1]);
+        faces.push_face([[p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], [p[0], p[1], z1]]);
     }
     faces
 }
@@ -126,8 +128,7 @@ pub fn bed_face(ring: &[[f64; 2]], z: f64) -> Faces {
         return faces;
     }
     let up = anticlockwise(ring);
-    let face: Vec<f64> = up.iter().flat_map(|p| [p[0], p[1], z]).collect();
-    faces.push(&face);
+    faces.push_face(up.iter().map(|p| [p[0], p[1], z]));
     faces
 }
 
@@ -155,27 +156,45 @@ pub fn perimeter(ring: &[[f64; 2]]) -> f64 {
     n
 }
 
-/// The rings as one flat list of points, and how many points each ring has.
-fn rings_of(input: &Value) -> Result<Vec<Vec<[f64; 2]>>, String> {
-    let points = points2(input.at(0))?;
+/// The absolute signed area of each ring: `input` is the rings' points as one flat list of x, y pairs (the rings one
+/// after another) and how many points each ring has. Read in place from the crossed list (no copy of the rings), with
+/// signedArea's own order of operations, so the same values.
+fn abs_areas(input: &Value) -> Result<Vec<f64>, String> {
+    let f = match input.at(0) {
+        Value::F64s(f) => f,
+        _ => return Err("the points must be a Float64Array".into()),
+    };
+    if f.len() % 2 != 0 {
+        return Err("the points come in pairs".into());
+    }
+    if !f.iter().all(|v| v.is_finite()) {
+        return Err(to_typescript("a site point is not finite"));
+    }
     let counts = input.at(1).nums().ok_or_else(|| to_typescript("the counts are a list of numbers"))?;
-    let mut rings = Vec::with_capacity(counts.len());
+    let n = f.len() / 2;
+    let mut out = Vec::with_capacity(counts.len());
     let mut at = 0usize;
     for c in counts {
         if !(c >= 0.0 && c.fract() == 0.0) {
             return Err(to_typescript("a ring's count is not a number of points"));
         }
         let end = at + c as usize;
-        if end > points.len() {
+        if end > n {
             return Err(to_typescript("the counts run past the points"));
         }
-        rings.push(points[at..end].to_vec());
+        let mut a = 0.0;
+        for i in at..end {
+            // the ring's corner after i (the first again after the last)
+            let j = if i + 1 == end { at } else { i + 1 };
+            a += f[2 * i] * f[2 * j + 1] - f[2 * j] * f[2 * i + 1];
+        }
+        out.push((a / 2.0).abs());
         at = end;
     }
-    if at != points.len() {
+    if at != n {
         return Err(to_typescript("the points are not all in a ring"));
     }
-    Ok(rings)
+    Ok(out)
 }
 
 fn ring_of(v: &Value) -> Result<Vec<[f64; 2]>, String> {
@@ -203,10 +222,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         }
         5 => Ok(Value::Num(signed_area(&ring_of(input.at(0))?))),
         6 => Ok(Value::Num(perimeter(&ring_of(input.at(0))?))),
-        7 => {
-            let areas: Vec<f64> = rings_of(input)?.iter().map(|r| signed_area(r).abs()).collect();
-            Ok(Value::F64s(areas))
-        }
+        7 => Ok(Value::F64s(abs_areas(input)?)),
         _ => Err(format!("no landmark operation {own}")),
     }
 }

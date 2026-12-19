@@ -12,13 +12,19 @@ import { wasm } from "./wasm.ts";
 const ROUND = 16;
 const UP = 8;
 
-/** The module's faces: one flat list of numbers and the count of numbers in each face, as faces. */
+/**
+ * The module's faces: one flat list of coordinates and the count of numbers in each face, rebuilt as the faces (a plain
+ * loop: Array.from over a subarray per face cost about four times the rest of the call).
+ */
 function facesOf(out: unknown): number[][] {
-  const [flat, lens] = out as [Float64Array, Float64Array];
+  const [flat, lens] = out as [Float64Array, Uint32Array];
   const faces: number[][] = [];
   let at = 0;
-  for (const n of lens) {
-    faces.push(Array.from(flat.subarray(at, at + n)));
+  for (let k = 0; k < lens.length; k++) {
+    const n = lens[k];
+    const face = new Array<number>(n);
+    for (let j = 0; j < n; j++) face[j] = flat[at + j];
+    faces.push(face);
     at += n;
   }
   return faces;
@@ -140,9 +146,27 @@ export function perimeterTs(ring: readonly Pt[]): number {
 
 /** The absolute signed area of each ring, in one call (a schedule's areas, one per object). */
 export function absAreas(rings: readonly (readonly Pt[])[]): number[] {
-  const counts = rings.map((r) => r.length);
-  const out = wasm.call(607, [flatPts2(rings.flat()), counts]);
-  return out !== NO_WASM ? Array.from(out as Float64Array) : absAreasTs(rings);
+  const counts = new Float64Array(rings.length);
+  let total = 0;
+  for (let i = 0; i < rings.length; i++) {
+    counts[i] = rings[i].length;
+    total += rings[i].length;
+  }
+  const pts = new Float64Array(total * 2);
+  let at = 0;
+  for (let k = 0; k < rings.length; k++) {
+    const r = rings[k];
+    for (let i = 0; i < r.length; i++) {
+      pts[at++] = r[i].x;
+      pts[at++] = r[i].y;
+    }
+  }
+  const out = wasm.call(607, [pts, counts]);
+  if (out === NO_WASM) return absAreasTs(rings);
+  const f = out as Float64Array;
+  const areas = new Array<number>(f.length);
+  for (let i = 0; i < f.length; i++) areas[i] = f[i];
+  return areas;
 }
 
 /** absAreas, in TypeScript. */
