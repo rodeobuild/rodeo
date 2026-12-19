@@ -339,7 +339,7 @@ pub(crate) fn fbox(f: &Frame, s0: f64, s1: f64, n0: f64, n1: f64, z0: f64, z1: f
 }
 
 /// A convex profile in a frame's s-z plane, run across from n0 to n1.
-fn fprofile(f: &Frame, prof: &[(f64, f64)], n0: f64, n1: f64) -> Option<Shape> {
+pub(crate) fn fprofile(f: &Frame, prof: &[(f64, f64)], n0: f64, n1: f64) -> Option<Shape> {
     let a: Vec<V3> = prof.iter().map(|&(s, z)| fv3(f, s, n0, z)).collect();
     let b: Vec<V3> = prof.iter().map(|&(s, z)| fv3(f, s, n1, z)).collect();
     mesh_of(&loft(&a, &b))
@@ -349,7 +349,7 @@ fn fprofile(f: &Frame, prof: &[(f64, f64)], n0: f64, n1: f64) -> Option<Shape> {
 
 /// One straight run of a wall: its centre line, and where its faces start and end along it.
 #[derive(Clone, Copy)]
-struct Run {
+pub(crate) struct Run {
     a: P,
     u: P,
     len: f64,
@@ -360,7 +360,7 @@ struct Run {
 }
 
 /// The runs along a centre line, mitred where they meet; very sharp corners are squared off instead.
-fn wall_runs(path: &[P], closed: bool, t: f64) -> (Vec<Run>, usize) {
+pub(crate) fn wall_runs(path: &[P], closed: bool, t: f64) -> (Vec<Run>, usize) {
     let m = path.len();
     let n = if closed { m } else { m - 1 };
     let mut runs: Vec<Run> = Vec::with_capacity(n);
@@ -404,7 +404,7 @@ fn wall_runs(path: &[P], closed: bool, t: f64) -> (Vec<Run>, usize) {
 }
 
 /// A run's footprint between two distances along its centre line (either may be infinite).
-fn run_piece(r: &Run, t: f64, c0: f64, c1: f64) -> Vec<P> {
+pub(crate) fn run_piece(r: &Run, t: f64, c0: f64, c1: f64) -> Vec<P> {
     let n = pleft(r.u);
     let at = |s: f64, side: f64| padd(padd(r.a, pmul(r.u, s)), pmul(n, (side * t) / 2.0));
     let mut quad = vec![at(r.r0, -1.0), at(r.r1, -1.0), at(r.l1, 1.0), at(r.l0, 1.0)];
@@ -423,7 +423,7 @@ fn clear_of(r: &Run) -> (f64, f64) {
 }
 
 /// A path's points with repeats dropped; a last point back on the first closes it.
-fn path_of(rd: &mut Rd, key: &str, closed_def: bool) -> Result<(Vec<P>, bool), String> {
+pub(crate) fn path_of(rd: &mut Rd, key: &str, closed_def: bool) -> Result<(Vec<P>, bool), String> {
     let raw = rd.pts(key, 2)?;
     let mut closed = rd.boolean("closed", closed_def)?;
     let mut path: Vec<P> = raw.iter().enumerate().filter(|(i, p)| *i == 0 || pdist(**p, raw[*i - 1]) > 0.5).map(|(_, p)| *p).collect();
@@ -494,7 +494,7 @@ fn bars(f: &Frame, sa: f64, sb: f64, za: f64, zb: f64, n0: f64, n1: f64, cols: f
 }
 
 /// add one part of an opening, named `label name`, in its group.
-fn part(em: &mut Em, label: &Txt, g: &Txt, name: &str, color: &str, shape: Option<Shape>, cat: &str, op: Option<f64>) {
+pub(crate) fn part(em: &mut Em, label: &Txt, g: &Txt, name: &str, color: &str, shape: Option<Shape>, cat: &str, op: Option<f64>) {
     em.add(cat, tx(&[label.clone(), lit(&format!(" {name}"))]), color, shape, Some(g), op);
 }
 

@@ -2205,7 +2205,17 @@ const SURFACES: Record<SurfaceKind, { color: string; top: number; thickness: num
   decking: { color: "#8a6a48", top: 150, thickness: 150, category: "Paving", label: "Decking" },
 };
 
+/** a surface (ground, lawn, bed, water, paving and the rest): build operation 609, in Rust, marking the fields it read. */
 function buildSurface(r: Reader, out: Out, kind: SurfaceKind): void {
+  const res = wasm.call(609, [r.where, r.spec, out.name ?? null, kind]);
+  if (res === NO_WASM) return buildSurfaceTs(r, out, kind);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildSurface's TypeScript body. */
+function buildSurfaceTs(r: Reader, out: Out, kind: SurfaceKind): void {
   const def = SURFACES[kind];
   const top = r.num("top", def.top, -100_000, 100_000, " mm");
   const thickness = r.num("thickness", def.thickness, 1, 10_000, " mm");
@@ -2250,7 +2260,17 @@ function buildSurface(r: Reader, out: Out, kind: SurfaceKind): void {
   }
 }
 
+/** a hedge: build operation 610, in Rust, marking the fields it read. */
 function buildHedge(r: Reader, out: Out): void {
+  const res = wasm.call(610, [r.where, r.spec, out.name ?? null, "Hedge"]);
+  if (res === NO_WASM) return buildHedgeTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildHedge's TypeScript body. */
+function buildHedgeTs(r: Reader, out: Out): void {
   const { path, closed } = pathOf(r, "path", false);
   const width = r.num("width", 600, 50, 10_000, " mm");
   const height = r.num("height", 1500, 50, 20_000, " mm");
@@ -2262,7 +2282,17 @@ function buildHedge(r: Reader, out: Out): void {
   for (const run of runs) out.add("Planting", label, color, prismOf(runPiece(run, width, -Infinity, Infinity), base, base + height), g);
 }
 
+/** a fence: build operation 611, in Rust, marking the fields it read. */
 function buildFence(r: Reader, out: Out): void {
+  const res = wasm.call(611, [r.where, r.spec, out.name ?? null, "Fence"]);
+  if (res === NO_WASM) return buildFenceTs(r, out);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildFence's TypeScript body. */
+function buildFenceTs(r: Reader, out: Out): void {
   const { path, closed } = pathOf(r, "path", false);
   const style = r.pick("style", ["panel", "picket", "post-and-rail", "close-board"] as const, "panel");
   const height = r.num("height", style === "picket" ? 1000 : style === "post-and-rail" ? 1200 : 1800, 300, 5000, " mm");

@@ -738,6 +738,90 @@ const CHIMNEY_TYPICAL: Record<string, unknown>[] = [{ kind: "chimney", at: [0, 0
 const chimneyTime = await timeBuild(CHIMNEY_TYPICAL, 2000);
 console.log(`chimney timing, per element: TypeScript ${chimneyTime.ts.toFixed(2)} us, module ${chimneyTime.mod.toFixed(2)} us`);
 
+// ---- surfaces, hedges and fences (build operations 609 to 611) ----------------------------------------------------
+const SURFACE_KINDS = ["ground", "lawn", "planting", "water", "gravel", "path", "paving", "patio", "driveway", "decking"];
+/** a path or an outline for a surface, a hedge or a fence: the list, or a random loop, or a bad value */
+function pathOrOutline(): unknown {
+  return rnd() < 0.7 ? pick(WALL_PATHS) : polygon(3 + Math.floor(rnd() * 9), between(-3000, 3000), between(-3000, 3000), between(200, 5000), rnd() < 0.2).map((p) => p.map(round3));
+}
+function surfaceElement(): Record<string, unknown> {
+  const e: Record<string, unknown> = { kind: pick(SURFACE_KINDS) };
+  if (rnd() < 0.5) e.outline = pathOrOutline();
+  else e.path = pathOrOutline();
+  if (rnd() < 0.5) e.width = pick([1000, 3000, 100, 99, 100000, 100001, undefined, "2000"]);
+  if (rnd() < 0.4) e.top = pick([0, 5, -30, 100000, -100000, 100001, undefined, null]);
+  if (rnd() < 0.4) e.thickness = pick([30, 200, 1, 0, 10000, 10001, undefined]);
+  if (rnd() < 0.3) e.color = pick(["#6f9a3c", "#abc", "red", undefined]);
+  if (rnd() < 0.5) e.edging = pick([true, false, undefined, null, { width: 100, height: 50, color: "#123" }, { width: 5000 }, { height: -1 }, { color: "#abcdef" }, "yes", 3, [1], {}]);
+  if (rnd() < 0.2) e.name = pick(WALL_NAMES);
+  if (rnd() < 0.2) e.bogus = 1;
+  return e;
+}
+const SURFACE_CASES = 1000;
+let surfaceCases = 0;
+let surfaceWithParts = 0;
+for (let n = 0; n < SURFACE_CASES; n++) {
+  surfaceCases++;
+  if (await elementCase(`surface ${n}`, surfaceElement())) surfaceWithParts++;
+}
+console.log(`surfaces ${surfaceCases} cases, with parts ${surfaceWithParts}`);
+const SURFACE_TYPICAL: Record<string, unknown>[] = [
+  { kind: "lawn", outline: [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], edging: true },
+  { kind: "patio", path: [[0, 0], [4000, 0], [4000, 3000]], width: 1200, edging: { width: 100, height: 80 } },
+  { kind: "water", outline: [[0, 0], [3000, 0], [3000, 2000], [0, 2000]], top: 10 },
+];
+const surfaceTime = await timeBuild(SURFACE_TYPICAL, 500);
+console.log(`surface timing, per element (three typical): TypeScript ${surfaceTime.ts.toFixed(2)} us, module ${surfaceTime.mod.toFixed(2)} us`);
+
+function hedgeElement(): Record<string, unknown> {
+  const e: Record<string, unknown> = { kind: "hedge", path: pathOrOutline() };
+  if (rnd() < 0.5) e.width = pick([600, 50, 49, 10000, 10001, 300, undefined]);
+  if (rnd() < 0.5) e.height = pick([1500, 50, 49, 20000, 20001, 800, undefined]);
+  if (rnd() < 0.3) e.base = pick([0, 300, -500, undefined]);
+  if (rnd() < 0.3) e.color = pick(["#3f6b2e", "zz", undefined]);
+  if (rnd() < 0.2) e.name = pick(WALL_NAMES);
+  if (rnd() < 0.05) e.bogus = 1;
+  return e;
+}
+const HEDGE_CASES = 800;
+let hedgeCases = 0;
+let hedgeWithParts = 0;
+for (let n = 0; n < HEDGE_CASES; n++) {
+  hedgeCases++;
+  if (await elementCase(`hedge ${n}`, hedgeElement())) hedgeWithParts++;
+}
+console.log(`hedges ${hedgeCases} cases, with parts ${hedgeWithParts}`);
+const HEDGE_TYPICAL: Record<string, unknown>[] = [{ kind: "hedge", path: [[0, 0], [5000, 0], [5000, 3000]], width: 600, height: 1500 }];
+const hedgeTime = await timeBuild(HEDGE_TYPICAL, 2000);
+console.log(`hedge timing, per element: TypeScript ${hedgeTime.ts.toFixed(2)} us, module ${hedgeTime.mod.toFixed(2)} us`);
+
+function fenceElement(): Record<string, unknown> {
+  const e: Record<string, unknown> = { kind: "fence", path: pathOrOutline() };
+  if (rnd() < 0.6) e.style = pick(["panel", "picket", "post-and-rail", "close-board", "bogus", undefined, "PANEL"]);
+  if (rnd() < 0.4) e.height = pick([1000, 1200, 1800, 300, 299, 5000, 5001, undefined]);
+  if (rnd() < 0.4) e.postSpacing = pick([1800, 300, 299, 10000, 10001, 900, 2500, undefined]);
+  if (rnd() < 0.3) e.base = pick([0, 300, -500, undefined]);
+  if (rnd() < 0.3) e.color = pick(["#7d5f40", "#ecebe6", "zz", undefined]);
+  if (rnd() < 0.2) e.name = pick(WALL_NAMES);
+  if (rnd() < 0.05) e.bogus = 1;
+  return e;
+}
+const FENCE_CASES = 1000;
+let fenceCases = 0;
+let fenceWithParts = 0;
+for (let n = 0; n < FENCE_CASES; n++) {
+  fenceCases++;
+  if (await elementCase(`fence ${n}`, fenceElement())) fenceWithParts++;
+}
+console.log(`fences ${fenceCases} cases, with parts ${fenceWithParts}`);
+const FENCE_TYPICAL: Record<string, unknown>[] = [
+  { kind: "fence", path: [[0, 0], [7000, 0], [7000, 4000], [0, 4000]], closed: true, style: "picket" },
+  { kind: "fence", path: [[0, 0], [4000, 0]], style: "close-board", height: 1800 },
+  { kind: "fence", path: [[0, 0], [3000, 0], [3000, 2000]], style: "post-and-rail" },
+];
+const fenceTime = await timeBuild(FENCE_TYPICAL, 500);
+console.log(`fence timing, per element (three typical): TypeScript ${fenceTime.ts.toFixed(2)} us, module ${fenceTime.mod.toFixed(2)} us`);
+
 for (const [m, n] of messages) console.log(`  ${n} x ${m}`);
 console.log(`cases ${cases}, non-empty ${nonEmpty}, errors ${errors}, failures ${failures}`);
 if (failures) {

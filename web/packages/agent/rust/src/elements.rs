@@ -2,9 +2,9 @@
 //! base] (the element's name or null, and the name the output gives it when it has none) and gives { used, events }: the
 //! fields read, and the events the TypeScript replays onto its output (walls.rs has the events).
 
-use crate::build::{circle, is_num, is_simple, nums_n, signed_area, P};
+use crate::build::{ccw_loop, circle, is_num, is_simple, nums_n, signed_area, P};
 use crate::solids::{fmt, polygon_of, prism_of, rect_around, Rd, Unit};
-use crate::walls::{door_in, fbox, lit, meet, padd, pdist, pdot, pleft, pmul, pp, psub, punit, tx, window_in, Em, Frame, Hole, Txt};
+use crate::walls::{door_in, fbox, fprofile, lit, meet, padd, part, path_of, pdist, pdot, pleft, pmul, pp, psub, punit, run_piece, tx, wall_runs, window_in, Em, Frame, Hole, Txt};
 use rodeo_format::js;
 use rodeo_format::{Obj, Value};
 
@@ -255,14 +255,223 @@ fn chimney(input: &Value) -> Result<Value, String> {
     Ok(finish(em, &rd))
 }
 
+/// build.ts's offsetLine: a polyline moved d to its left (right when negative), mitred at its corners.
+fn offset_line(path: &[P], d: f64) -> Vec<P> {
+    let n = path.len();
+    let dirs: Vec<P> = (0..n - 1).map(|i| punit(psub(path[i + 1], path[i]))).collect();
+    (0..n)
+        .map(|i| {
+            let p = path[i];
+            if i == 0 {
+                return padd(p, pmul(pleft(dirs[0]), d));
+            }
+            if i == n - 1 {
+                return padd(p, pmul(pleft(dirs[n - 2]), d));
+            }
+            let a = dirs[i - 1];
+            let b = dirs[i];
+            let m = if pdot(a, b) > -0.95 { meet(padd(p, pmul(pleft(a), d)), a, padd(p, pmul(pleft(b), d)), b) } else { None };
+            m.unwrap_or(padd(p, pmul(pleft(b), d)))
+        })
+        .collect()
+}
+
+/// A surface kind's defaults (build.ts's SURFACES): colour, top, thickness, category, label and opacity.
+struct Surf {
+    color: &'static str,
+    top: f64,
+    thickness: f64,
+    category: &'static str,
+    label: &'static str,
+    opacity: Option<f64>,
+}
+
+fn surface_def(kind: &str) -> Option<Surf> {
+    let s = |color, top, thickness, category, label, opacity| Some(Surf { color, top, thickness, category, label, opacity });
+    match kind {
+        "ground" => s("#8c9a64", -30.0, 200.0, "Garden", "Ground", None),
+        "lawn" => s("#6f9a3c", 0.0, 30.0, "Garden", "Lawn", None),
+        "planting" => s("#5b4633", 5.0, 30.0, "Planting", "Planting bed", None),
+        "water" => s("#4f7f99", 10.0, 30.0, "Garden", "Water", Some(70.0)),
+        "gravel" => s("#c9bfa6", 10.0, 50.0, "Paving", "Gravel", None),
+        "path" => s("#b9ab92", 15.0, 50.0, "Paving", "Path", None),
+        "paving" => s("#a8957d", 20.0, 60.0, "Paving", "Paving", None),
+        "patio" => s("#bdb5a6", 20.0, 60.0, "Paving", "Patio", None),
+        "driveway" => s("#3d3d3f", 20.0, 100.0, "Paving", "Driveway", None),
+        "decking" => s("#8a6a48", 150.0, 150.0, "Paving", "Decking", None),
+        _ => None,
+    }
+}
+
+/// buildSurface: a ground, lawn, bed, water, gravel, path, paving, patio, driveway or decking, from an outline or a path
+/// and a width, with optional edging (its base kind comes in as the last input).
+fn surface(input: &Value) -> Result<Value, String> {
+    let (wh, spec, name, kind) = inputs(input)?;
+    let def = surface_def(kind).ok_or_else(|| format!("no surface kind {kind}"))?;
+    let mut rd = Rd::new(wh, spec);
+    let mut em = Em::new();
+    let top = rd.num("top", Some(def.top), -100_000.0, 100_000.0, Unit::Mm)?;
+    let thickness = rd.num("thickness", Some(def.thickness), 1.0, 10_000.0, Unit::Mm)?;
+    let color = rd.color("color", def.color)?;
+    let (outline, sides): (Vec<P>, Vec<Vec<P>>) = if rd.has("outline") {
+        (polygon_of(&mut rd, "outline")?, Vec::new())
+    } else if rd.has("path") {
+        let (path, _) = path_of(&mut rd, "path", false)?;
+        let width = rd.num("width", Some(if kind == "driveway" { 3000.0 } else { 1000.0 }), 100.0, 100_000.0, Unit::Mm)?;
+        let lft = offset_line(&path, width / 2.0);
+        let rgt = offset_line(&path, -width / 2.0);
+        let mut both: Vec<P> = rgt.clone();
+        both.extend(lft.iter().rev().cloned());
+        if !is_simple(&both) {
+            return Err(rd.fail("path turns too tightly for its width, or crosses itself"));
+        }
+        (ccw_loop(&both), vec![lft, rgt])
+    } else {
+        return Err(rd.fail("needs an outline, or a path and a width"));
+    };
+    let edging = rd.raw("edging");
+    let label = own(&mut em, name, def.label);
+    if Rd::absent(edging) || matches!(edging, Value::Bool(false)) {
+        em.add(def.category, label, color.as_str(), prism_of(&outline, top - thickness, top), None, def.opacity);
+        return Ok(finish(em, &rd));
+    }
+    let (mut ew, mut eh, mut ec) = (100.0, 50.0, "#9a948a".to_string());
+    match edging {
+        Value::Obj(_) => {
+            let mut e = Rd::new(&format!("{wh}, edging"), edging);
+            ew = e.num("width", Some(100.0), 20.0, 2000.0, Unit::Mm)?;
+            eh = e.num("height", Some(50.0), 0.0, 2000.0, Unit::Mm)?;
+            ec = e.color("color", &ec)?;
+        }
+        Value::Bool(true) => {}
+        _ => return Err(rd.fail("edging must be true, false or {width, height, color}")),
+    }
+    let g = em.group(&label);
+    em.add(def.category, label.clone(), color.as_str(), prism_of(&outline, top - thickness, top), Some(&g), def.opacity);
+    let lines: Vec<(Vec<P>, bool)> = if sides.is_empty() { vec![(outline.clone(), true)] } else { sides.into_iter().map(|s| (s, false)).collect() };
+    for (path, closed) in lines {
+        let (runs, _) = wall_runs(&path, closed, ew);
+        for run in &runs {
+            em.add(def.category, tx(&[label.clone(), lit(" edging")]), &ec, prism_of(&run_piece(run, ew, f64::NEG_INFINITY, f64::INFINITY), top - thickness, top + eh), Some(&g), None);
+        }
+    }
+    Ok(finish(em, &rd))
+}
+
+/// buildHedge: a hedge along a path, one box a run (grouped when there are several).
+fn hedge(input: &Value) -> Result<Value, String> {
+    let (wh, spec, name, base_name) = inputs(input)?;
+    let mut rd = Rd::new(wh, spec);
+    let mut em = Em::new();
+    let (path, closed) = path_of(&mut rd, "path", false)?;
+    let width = rd.num("width", Some(600.0), 50.0, 10_000.0, Unit::Mm)?;
+    let height = rd.num("height", Some(1500.0), 50.0, 20_000.0, Unit::Mm)?;
+    let base = rd.num("base", Some(0.0), -100_000.0, 100_000.0, Unit::Mm)?;
+    let color = rd.color("color", "#3f6b2e")?;
+    let label = own(&mut em, name, base_name);
+    let (runs, _) = wall_runs(&path, closed, width);
+    let g = if runs.len() > 1 { Some(em.group(&label)) } else { None };
+    for run in &runs {
+        em.add("Planting", label.clone(), color.as_str(), prism_of(&run_piece(run, width, f64::NEG_INFINITY, f64::INFINITY), base, base + height), g.as_ref(), None);
+    }
+    Ok(finish(em, &rd))
+}
+
+/// buildFence: posts and panels (or pickets, or rails) along a path, with the posts at the ends.
+fn fence(input: &Value) -> Result<Value, String> {
+    let (wh, spec, name, base_name) = inputs(input)?;
+    let mut rd = Rd::new(wh, spec);
+    let mut em = Em::new();
+    let (path, closed) = path_of(&mut rd, "path", false)?;
+    let style = rd.pick("style", &["panel", "picket", "post-and-rail", "close-board"], "panel")?;
+    let height = rd.num("height", Some(if style == "picket" { 1000.0 } else if style == "post-and-rail" { 1200.0 } else { 1800.0 }), 300.0, 5000.0, Unit::Mm)?;
+    let spacing = rd.num("postSpacing", Some(1800.0), 300.0, 10_000.0, Unit::Mm)?;
+    let base = rd.num("base", Some(0.0), -100_000.0, 100_000.0, Unit::Mm)?;
+    let color = rd.color("color", if style == "picket" { "#ecebe6" } else { "#7d5f40" })?;
+    let label = own(&mut em, name, base_name);
+    let g = em.group(&label);
+    let col = color.as_str();
+    let m = path.len();
+    let n = if closed { m } else { m - 1 };
+    let post_top = height + if style == "post-and-rail" { 0.0 } else { 75.0 };
+    for i in 0..n {
+        let a = path[i];
+        let b = path[(i + 1) % m];
+        let l = pdist(a, b);
+        let u = punit(psub(b, a));
+        let f = Frame { o: a, s: u, n: pleft(u), z: base };
+        let bays = 1.0_f64.max((l / spacing - 1e-9).ceil());
+        let bays_n = bays as usize;
+        let posts: Vec<f64> = (0..=bays_n).map(|k| (l * k as f64) / bays).collect();
+        for (k, &s) in posts.iter().enumerate() {
+            // each corner's post comes once, with the run leaving it
+            if k == bays_n && (closed || i < n - 1) {
+                continue;
+            }
+            part(&mut em, &label, &g, "post", col, fbox(&f, s - 50.0, s + 50.0, -50.0, 50.0, 0.0, post_top), "Fences", None);
+        }
+        for k in 0..bays_n {
+            let s0 = posts[k] + 50.0;
+            let s1 = posts[k + 1] - 50.0;
+            if s1 - s0 < 50.0 {
+                continue;
+            }
+            if style == "panel" || style == "close-board" {
+                part(&mut em, &label, &g, "gravel board", col, fbox(&f, s0, s1, -12.0, 12.0, 0.0, 150.0), "Fences", None);
+                let panel_name = if style == "panel" { "panel" } else { "boards" };
+                part(&mut em, &label, &g, panel_name, col, fbox(&f, s0, s1, -15.0, 15.0, 150.0, height - if style == "close-board" { 30.0 } else { 0.0 }), "Fences", None);
+                if style == "close-board" {
+                    part(&mut em, &label, &g, "capping", col, fbox(&f, s0 - 50.0, s1 + 50.0, -35.0, 35.0, height - 30.0, height), "Fences", None);
+                    for z in [350.0, height - 420.0] {
+                        part(&mut em, &label, &g, "arris rail", col, fbox(&f, s0, s1, -60.0, -15.0, z, z + 70.0), "Fences", None);
+                    }
+                }
+            } else if style == "picket" {
+                for z in [250.0, height - 300.0] {
+                    part(&mut em, &label, &g, "rail", col, fbox(&f, s0 - 50.0, s1 + 50.0, -40.0, -15.0, z, z + 70.0), "Fences", None);
+                }
+                let pw = 75.0;
+                let gap = 55.0;
+                let count = 1.0_f64.max(((s1 - s0 + gap) / (pw + gap)).floor());
+                let start = (s0 + s1) / 2.0 - (count * pw + (count - 1.0) * gap) / 2.0;
+                let mut j = 0.0;
+                while j < count {
+                    let p0 = start + j * (pw + gap);
+                    let p1 = p0 + pw;
+                    let prof = [(p0, 40.0), (p1, 40.0), (p1, height - 60.0), ((p0 + p1) / 2.0, height), (p0, height - 60.0)];
+                    part(&mut em, &label, &g, "picket", col, fprofile(&f, &prof, -15.0, 5.0), "Fences", None);
+                    j += 1.0;
+                }
+            } else {
+                for t in [0.3, 0.6, 0.9] {
+                    let z = height * t;
+                    part(&mut em, &label, &g, "rail", col, fbox(&f, s0 - 50.0, s1 + 50.0, 50.0, 90.0, z - 45.0, z + 45.0), "Fences", None);
+                }
+            }
+        }
+    }
+    if !closed {
+        let a = path[m - 2];
+        let b = path[m - 1];
+        let u = punit(psub(b, a));
+        let end = Frame { o: b, s: u, n: pleft(u), z: base };
+        part(&mut em, &label, &g, "post", col, fbox(&end, -50.0, 50.0, -50.0, 50.0, 0.0, post_top), "Fences", None);
+    }
+    Ok(finish(em, &rd))
+}
+
 /// The operations of this module: 5 slab(where, spec, name, base), 6 opening(where, spec, name, "Door" or "Window"),
-/// 7 steps(where, spec, name, "Steps"), 8 chimney(where, spec, name, "Chimney").
+/// 7 steps(where, spec, name, "Steps"), 8 chimney(where, spec, name, "Chimney"), 9 surface(where, spec, name, kind),
+/// 10 hedge(where, spec, name, "Hedge"), 11 fence(where, spec, name, "Fence").
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         5 => slab(input),
         6 => opening(input),
         7 => steps(input),
         8 => chimney(input),
+        9 => surface(input),
+        10 => hedge(input),
+        11 => fence(input),
         _ => Err(format!("no operation {}", own + 600)),
     }
 }
