@@ -694,11 +694,19 @@ when its fix lands.
   with the module in use no longer crosses once per path: each pathData and visiblePathData is a placeholder, and one
   call (svg op 44, rust/src/path_text.rs) gives every path's text; null is decided in TypeScript, as pathDataTs does. A
   10,000-shape export, three runs best: walk with the batch 61.3 ms (one call, 9,999 paths), the TypeScript alone 25.6
-  ms, whole in op 40 59.4 ms (the module is slower here; not gated, noted). Checks: svgPathBatchWasm.check.ts (1,500
+  ms, whole in op 40 59.4 ms (not gated, noted). Checks: svgPathBatchWasm.check.ts (1,500
   seeds of path operations 41 to 43 and the batch, strict; 1,000 made-up drawings module on against off). Left in
   TypeScript: dashPattern (per item at its call site, as before, option b), the walk's text, and the export's flat wire
   (op 40, 10,000 shapes measured above). Import (read.ts): parseSvg is already one whole-file call (op 0), so nothing
   per element crosses.
+- svg op 40 split (opt-svg-speed, 2026-12-19; made-up 10,000 shapes; Node, warm, best of 9; a fresh process after other
+  load, so the TypeScript side read 42 to 47 ms here, not 26): gather 1.0 to 1.4 ms (gatherSvg); flatGather 2.6 to 2.9
+  ms (flatLayer: per-object checks and rows); the call on that flat gather 12.4 to 13.0 ms (encode about 0.5 ms, the
+  crossing in and out about 0.4 to 0.8 ms, so the Rust writer in vwx's rust/src/svg_write.rs is about 9 to 10 ms);
+  op 40 with flatGather in about 15.7 ms. The
+  writer is outside this package (vwx crate): not changed here. Routed export (exportSvgParts) 17.8 ms against
+  exportSvgPartsTs 44.4 ms in the same run; a cold first export 33 ms against TypeScript 57 ms. The 59.4 ms and 25.6
+  ms above did not reproduce. Tried and dropped (no measurable gain): preallocated flat points, Object.keys in isPt.
 - Shape builders ported whole from the editor (2026-12-19), slower on small objects (TypeScript / module, µs): the
   fixed cost of a call plus rebuilding the answer's objects in TypeScript outweighs the work. building door 0.8 / 7.3,
   window 1.4 / 8.3, adjacency matrix 0.6 / 8.4 and stack 1.6 / 11.5, MEP indicators 0.5–1.1 / 3.2–4.1, framing member
