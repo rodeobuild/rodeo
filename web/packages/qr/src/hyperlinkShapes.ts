@@ -8,8 +8,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import type { MarkerText } from "@rodeo.build/stage/markerShapes";
-import { moduleRects, qrModules } from "@rodeo.build/qr/qrCode";
-import { startQrWasm } from "./qrWasm.ts";
+import { moduleRects, qrModules } from "./qrCode.ts";
 
 /** a QR code's light margin, in modules, as the standard asks */
 export const QUIET_MODULES = 4;
@@ -49,7 +48,6 @@ export function hyperlinkLabel(text: string, size: number): HyperlinkDrawing {
 export function hyperlinkQr(text: string, width: number): HyperlinkDrawing | string {
   if (!text) return "Enter the text or URL the QR code holds.";
   if (!(width > 0)) return "Set the QR code's image width over 0.";
-  startQrWasm();
   const m = qrModules(text);
   if (!m) return "That's too long for a QR code: it holds up to 2,331 bytes.";
   const n = m.length;

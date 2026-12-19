@@ -5,6 +5,7 @@ QR codes (ISO/IEC 18004) for the editor's Hyperlink tool and focus cards, with n
 | | |
 |---|---|
 | `qrCode` | the text in byte mode as UTF-8, at error correction level M, in the smallest version (1 to 40) that holds it, under the mask with the lowest penalty; `moduleRects` merges its dark modules into rectangles |
+| `hyperlinkShapes` | what the Hyperlink tool draws in mm on its insertion point: a chain link with its label, or a QR code on a white square (`hyperlinkQr`) |
 
 Its checks (`src/*.check.ts`, run with `npx tsx packages/qr/src/<name>.check.ts` from `web/`) import only its own files, its dependencies and `node:`.
 
