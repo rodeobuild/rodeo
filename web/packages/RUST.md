@@ -689,13 +689,18 @@ when its fix lands.
   (array identity keyed): a repeat query, warm: module 2.3 to 5.1 ms against runQueryTs 16.6 to 30 ms; the same code with no
   module 2.05 ms, so the module's per-call copy of each numeric column (about 0.9 ms) makes it slower than its own
   TypeScript on repeats. First call on a fresh document: module 30 to 70 ms, runQueryTs 23 to 34 ms.
-  Held columns (ops 102 to 104, keyed per snapshot, dropped with it through a FinalizationRegistry and on replace, -1 when
-  not held): a repeat copies nothing. Measured at 18,000 objects (real drawing, three layers, the check's query, warm best of
-  5): module repeat 2.07 ms, runQueryTs 15.98 ms, TypeScript snapshot path 0.91 ms; first query after a rename: module 9.77
-  ms, runQueryTs 14.04 ms, TypeScript snapshot path 9.44 ms. The module wins on the first query after an edit against
-  runQueryTs but not against the TypeScript snapshot path, and it loses on repeats: the remaining cost is the call and the
-  per-object work that stays in TypeScript (kind and visibility tests, hit collection), not the copy. Open: that
-  per-object work, and the call cost.
+  The whole where clause runs in the module (ops 102 to 108). Each snapshot holds its numeric columns (102), text codes per
+  field (105), blobs (106: the kind test, the visibility, record tests, text tables over the distinct strings) and compiled
+  programs (107) under its key, dropped with it (104, and through a FinalizationRegistry). A repeat sends only the program
+  id (108), and the module answers every object's verdict as bytes; TypeScript walks the answer for the kind count and the
+  cap. -1 means a piece was lost (a renewed module): the pieces are held again and the run asked once more. With no module
+  in use, the per-object TypeScript path runs instead. Parity: 2,426 cases in queryWasm.check against runQueryTs (every
+  operator and field kind, NaN, empty strings, missing fields).
+  Measured at 18,000 objects (real drawing, three layers, interleaved, median of 25): repeat warm, module 0.37 ms against
+  the TypeScript snapshot path 0.65 ms (runQueryTs 14 to 16 ms); first query after a rename, module 10.31 ms against 10.95 ms
+  (runQueryTs 15.8 ms). The first-query margin is narrow: most of that time is the snapshot build (env memos, numeric and
+  text columns), which both paths share. Open: the snapshot build (per-object Map memos in makeEnv, textValues for kind
+  with records).
   them).
 - machine: small parts pay the fixed crossing cost (about 2 µs a call) on drawings of tens of points: rivet 2.20
   against 0.39 µs, clevis pin 2.49 against 0.23, wing nut 3.63 against 1.06, parallel key 2.07 against 0.38, spur gear
