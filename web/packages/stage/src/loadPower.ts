@@ -6,6 +6,8 @@
 import type { Fixture } from "./fixture.ts";
 import { naturalCompare } from "./fixture.ts";
 import type { Look } from "./showTypes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** One supply load: a circuit, a dimmer, or an instrument on its own. */
 export interface Load {
@@ -110,6 +112,28 @@ export function imbalanceOf(phaseWatts: readonly number[]): number {
  * heaviest and the lightest phase for as long as one narrows the spread.
  */
 export function balancePhases(loads: readonly number[], phases = 3): Balance {
+  // a whole number of phases from 1 goes to stage.wasm; anything else keeps the TypeScript's own behaviour (it throws for some)
+  if (!Number.isInteger(phases) || phases < 1) return balancePhasesTs(loads, phases);
+  const flat = new Float64Array(2 + loads.length);
+  flat[0] = phases;
+  flat[1] = loads.length;
+  flat.set(loads, 2);
+  const out = wasm.call(4301, [flat]);
+  return out !== NO_WASM ? balanceOfFlat(out as Float64Array, loads.length, phases) : balancePhasesTs(loads, phases);
+}
+
+/** The balance from stage.wasm: each load's phase, the imbalance, then each phase's watts. */
+function balanceOfFlat(flat: ArrayLike<number>, n: number, phases: number): Balance {
+  const assignment: number[] = [];
+  for (let i = 0; i < n; i++) assignment.push(flat[i]!);
+  const imbalancePct = flat[n]!;
+  const watts: number[] = [];
+  for (let p = 0; p < phases; p++) watts.push(flat[n + 1 + p]!);
+  return { assignment, watts, imbalancePct };
+}
+
+/** balancePhases' TypeScript body (the one that runs without stage.wasm). */
+export function balancePhasesTs(loads: readonly number[], phases = 3): Balance {
   const assignment = new Array<number>(loads.length).fill(0);
   const sums = new Array<number>(phases).fill(0);
   const heaviest = loads.map((_, i) => i).sort((a, b) => loads[b] - loads[a] || a - b);
