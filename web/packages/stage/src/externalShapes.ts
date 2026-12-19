@@ -3,6 +3,8 @@
 // array of them goes. Kept apart so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import type { Box, Side, Socket, SocketType } from "./ccadShapes.ts";
 
 /** A left external points out of the drawing to the left, its sockets on its right facing in; a right one the other way. */
@@ -56,6 +58,32 @@ export const circuitCount = (n: number): number => Math.max(1, Math.min(MAX_CIRC
  */
 export function externalSockets(existing: readonly Socket[], fields: ExternalFields, changed: ReadonlySet<ExternalField>): Socket[] {
   const side = socketSide(fields.facing);
+  // each socket as id, slot and whether it's on the facing's side once the edit's facing is set (stage.wasm's op 1202)
+  const flat: number[] = [];
+  for (const k of existing) flat.push(k.id, k.slot, (changed.has("facing") ? side : k.side) === side ? 1 : 0);
+  const out = wasm.call(1202, [flat, existing.map((k) => k.name), fields.circuits]);
+  if (out === NO_WASM) return externalSocketsTs(existing, fields, changed);
+  const [keptIdx, added] = out as [Float64Array, Float64Array];
+  const kept: Socket[] = Array.from(keptIdx, (i) => {
+    const k = existing[i]!;
+    return {
+      ...k,
+      side: changed.has("facing") ? side : k.side,
+      type: changed.has("type") ? fields.type : k.type,
+      signal: changed.has("signal") ? fields.signal : k.signal,
+      connector: changed.has("connector") || changed.has("signal") ? fields.connector : k.connector,
+    };
+  });
+  for (let i = 0; i < added.length; i += 3) {
+    const n = String(added[i + 2]);
+    kept.push({ id: added[i]!, name: n, tag: n, type: fields.type, side, slot: added[i + 1]!, signal: fields.signal, connector: fields.connector, terminated: false });
+  }
+  return kept;
+}
+
+/** externalSockets' TypeScript body (the one that runs without stage.wasm). */
+export function externalSocketsTs(existing: readonly Socket[], fields: ExternalFields, changed: ReadonlySet<ExternalField>): Socket[] {
+  const side = socketSide(fields.facing);
   const ordered = [...existing].sort((a, b) => a.slot - b.slot || a.id - b.id);
   const kept = ordered.slice(0, circuitCount(fields.circuits)).map(
     (k): Socket => ({
@@ -84,6 +112,16 @@ export function externalSockets(existing: readonly Socket[], fields: ExternalFie
  * box and a pitch apart along the line, as many as fit its length (at least one).
  */
 export function arrayPlaces(a: Pt, b: Pt, box: Box, pitch: number): Pt[] {
+  const out = wasm.call(1201, [a.x, a.y, b.x, b.y, box.width, box.height, pitch]);
+  if (out === NO_WASM) return arrayPlacesTs(a, b, box, pitch);
+  const f = out as Float64Array;
+  const pts: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) pts.push({ x: f[i]!, y: f[i + 1]! });
+  return pts;
+}
+
+/** arrayPlaces' TypeScript body (the one that runs without stage.wasm). */
+export function arrayPlacesTs(a: Pt, b: Pt, box: Box, pitch: number): Pt[] {
   const len = Math.hypot(b.x - a.x, b.y - a.y);
   if (len < 1e-6) return [a];
   const u = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
