@@ -451,7 +451,7 @@ pub(crate) fn build_solid(rd: &mut Rd, kind: &str) -> Result<(String, Option<Sha
 }
 
 /// polygonOf: a polygon's corners, tidied, simple, counter-clockwise.
-fn polygon_of(rd: &mut Rd, key: &str) -> Result<Vec<P>, String> {
+pub(crate) fn polygon_of(rd: &mut Rd, key: &str) -> Result<Vec<P>, String> {
     let poly = tidy(&rd.pts(key, 3)?, 0.5);
     if poly.len() < 3 {
         return Err(rd.fail(&format!("{key} needs at least 3 distinct corners")));

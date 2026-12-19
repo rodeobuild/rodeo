@@ -583,6 +583,59 @@ async function timeWall(): Promise<{ ts: number; mod: number }> {
 const wallTime = await timeWall();
 console.log(`walls timing, per build of the three typical walls: TypeScript ${(wallTime.ts * 1000).toFixed(1)} us, module ${(wallTime.mod * 1000).toFixed(1)} us`);
 
+/** the TypeScript against the module: microseconds per element, for a list of elements built `reps` times */
+async function timeBuild(els: Record<string, unknown>[], reps: number): Promise<{ ts: number; mod: number }> {
+  await wasm.use(null);
+  buildParts(els);
+  let t0 = performance.now();
+  for (let k = 0; k < reps; k++) buildParts(els);
+  const ts = ((performance.now() - t0) * 1000) / (reps * els.length);
+  await wasm.use(bytes);
+  buildParts(els);
+  t0 = performance.now();
+  for (let k = 0; k < reps; k++) buildParts(els);
+  const mod = ((performance.now() - t0) * 1000) / (reps * els.length);
+  return { ts, mod };
+}
+
+// ---- slabs and floors (build operation 605) ----------------------------------------------------------------------
+const OUTLINES: unknown[] = [
+  [[0, 0], [6000, 0], [6000, 4000], [0, 4000]],
+  [[0, 0], [6000, 0], [0, 4000]],
+  [[0, 0], [4000, 4000], [4000, 0], [0, 4000]],
+  [[0, 0], [0, 0], [0, 0]],
+  [[0, 0], [1, 0]],
+  [{ x: 0, y: 0 }, { x: 3000, y: 0 }, { x: 3000, y: 2000 }, { x: 0, y: 2000 }],
+  [[0, 0], [5e5, 0], [5e5, 5e5]],
+  [[0, 0], [1000, 0], [1000, 1000], [0, 1000], [0, 0]],
+  "square",
+  null,
+  [[0, 0], ["a", 1], [2, 2]],
+];
+function slabElement(): Record<string, unknown> {
+  const e: Record<string, unknown> = {
+    kind: pick(["slab", "floor", "Slab"]),
+    outline: rnd() < 0.7 ? pick(OUTLINES) : polygon(3 + Math.floor(rnd() * 12), between(-3000, 3000), between(-3000, 3000), between(200, 5000), rnd() < 0.2).map((p) => p.map(round3)),
+  };
+  if (rnd() < 0.2) e.name = pick(WALL_NAMES);
+  if (rnd() < 0.5) e.top = pick([0, 300, -200, 100000, -100000, 100001, undefined, null, "x", 2700.25]);
+  if (rnd() < 0.5) e.thickness = pick([200, 1, 0, 10000, 10001, undefined, 150, -5, "200"]);
+  if (rnd() < 0.3) e.color = pick(["#cfc8bb", "#abc", "red", 3, undefined]);
+  if (rnd() < 0.05) e.bogus = 2;
+  return e;
+}
+const SLAB_CASES = 1000;
+let slabCases = 0;
+let slabWithParts = 0;
+for (let n = 0; n < SLAB_CASES; n++) {
+  slabCases++;
+  if (await elementCase(`slab ${n}`, slabElement())) slabWithParts++;
+}
+console.log(`slabs ${slabCases} cases, with parts ${slabWithParts}`);
+const SLAB_TYPICAL = [{ kind: "slab", name: "Ground", outline: [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], top: 0, thickness: 200, color: "#cfc8bb" }];
+const slabTime = await timeBuild(SLAB_TYPICAL, 2000);
+console.log(`slab timing, per element: TypeScript ${slabTime.ts.toFixed(2)} us, module ${slabTime.mod.toFixed(2)} us`);
+
 for (const [m, n] of messages) console.log(`  ${n} x ${m}`);
 console.log(`cases ${cases}, non-empty ${nonEmpty}, errors ${errors}, failures ${failures}`);
 if (failures) {

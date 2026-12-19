@@ -347,6 +347,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             Ok(Value::Arr(tris.into_iter().map(Value::Num).collect()))
         }
         4 => crate::walls::call(own, input),
+        5 => crate::elements::call(own, input),
         _ => Err(format!("no operation {}", own + 600)),
     }
 }

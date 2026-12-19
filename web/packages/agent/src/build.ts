@@ -1010,7 +1010,7 @@ interface Placed {
 }
 
 /** One step of walls in Rust (build operation 604): a name from the output's counter, a group key, a part, or a note. */
-type WallEvent =
+type BuildEvent =
   | { e: "next"; base: string }
   | { e: "group"; label: Piece[] }
   | { e: "add"; cat: string; name: Piece[]; color: string; shape: Shape | null; group: Piece[] | null; opacity: number | null }
@@ -1019,7 +1019,7 @@ type WallEvent =
 type Piece = string | number;
 
 /** Replays the module's events onto the output, in order, so its counters and groups come out as the TypeScript's would. */
-function replay(events: readonly WallEvent[], out: Out): void {
+function replay(events: readonly BuildEvent[], out: Out): void {
   const slots: string[] = [];
   const text = (t: readonly Piece[]): string => t.map((p) => (typeof p === "number" ? slots[p] : p)).join("");
   for (const ev of events) {
@@ -1034,7 +1034,7 @@ function replay(events: readonly WallEvent[], out: Out): void {
 function buildWalls(r: Reader, out: Out): void {
   const res = wasm.call(604, [r.where, r.spec, out.name ?? null]);
   if (res === NO_WASM) return buildWallsTs(r, out);
-  const { used, events } = res as { used: string[]; events: WallEvent[] };
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
   for (const key of used) r.raw(key);
   replay(events, out);
 }
@@ -2074,7 +2074,17 @@ function polygonOf(r: Reader, key: string): Pt[] {
   return ccwLoop(poly);
 }
 
+/** a slab or a floor: build operation 605, in Rust, marking the fields it read */
 function buildSlab(r: Reader, out: Out, floor: boolean): void {
+  const res = wasm.call(605, [r.where, r.spec, out.name ?? null, floor ? "Floor" : "Slab"]);
+  if (res === NO_WASM) return buildSlabTs(r, out, floor);
+  const { used, events } = res as { used: string[]; events: BuildEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildSlab's TypeScript body. */
+function buildSlabTs(r: Reader, out: Out, floor: boolean): void {
   const outline = polygonOf(r, "outline");
   const top = r.num("top", 0, -100_000, 100_000, " mm");
   const thickness = r.num("thickness", 200, 1, 10_000, " mm");
