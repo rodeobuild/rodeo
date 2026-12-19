@@ -4,8 +4,10 @@
 // aren't tested. Seats past MAX_SEATS are sampled evenly so the map stays quick. Pure: it draws nothing.
 
 import type { Pt, Shape } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { toStage, type StageFrame, type StagePoint } from "./stageFrame.ts";
 import type { Seat } from "./sightlineSeats.ts";
+import { wasm } from "./wasm.ts";
 
 /** An occluder's segment, in stage terms. */
 export interface Wall {
@@ -96,10 +98,44 @@ export function cellCentres(rect: StageRect, cols: number, rows: number): StageP
   return out;
 }
 
+/** A grid's column or row count as the map uses it: at least 1 and whole; an infinite count has no cells (as NaN has none). */
+function axisCount(n: number): number {
+  return Number.isFinite(n) ? Math.max(1, Math.floor(n)) : NaN;
+}
+
 /** Each counted seat's and each cell's view of the stage, as coverage (see Coverage). */
 export function coverageGrid(seats: readonly Seat[], rect: StageRect, cols: number, rows: number, occluders: readonly Wall[]): Coverage {
-  const c = Math.max(1, Math.floor(cols));
-  const r = Math.max(1, Math.floor(rows));
+  const c = axisCount(cols);
+  const r = axisCount(rows);
+  const counted = sampleSeats(seats);
+  const flat = new Float64Array(7 + 4 * occluders.length + 1 + 2 * counted.length);
+  flat[0] = c;
+  flat[1] = r;
+  flat.set([rect.across0, rect.across1, rect.up0, rect.up1], 2);
+  flat[6] = occluders.length;
+  occluders.forEach((w, k) => flat.set([w.a.across, w.a.up, w.b.across, w.b.up], 7 + 4 * k));
+  const s0 = 7 + 4 * occluders.length;
+  flat[s0] = counted.length;
+  counted.forEach((s, i) => flat.set([s.across, s.up], s0 + 1 + 2 * i));
+  const out = wasm.call(4101, [flat]);
+  return out !== NO_WASM ? coverageOfFlat(out as Float64Array, c, r, rect, counted, seats.length) : coverageGridTs(seats, rect, c, r, occluders);
+}
+
+/** The map's answer from stage.wasm: the counts per counted seat and per cell, divided here as coverageGridTs divides them. */
+function coverageOfFlat(flat: ArrayLike<number>, c: number, r: number, rect: StageRect, counted: readonly Seat[], total: number): Coverage {
+  const cells = flat[1]!;
+  const seatScores = new Float32Array(counted.length);
+  for (let i = 0; i < counted.length; i++) seatScores[i] = (100 * flat[2 + i]!) / cells;
+  const seenAt = 2 + counted.length;
+  const percent = new Float32Array(cells);
+  for (let k = 0; k < cells; k++) percent[k] = counted.length ? (100 * flat[seenAt + k]!) / counted.length : 0;
+  return { cols: c, rows: r, rect, percent, seatScores, counted, total };
+}
+
+/** coverageGrid's TypeScript body (the one that runs without stage.wasm). */
+export function coverageGridTs(seats: readonly Seat[], rect: StageRect, cols: number, rows: number, occluders: readonly Wall[]): Coverage {
+  const c = axisCount(cols);
+  const r = axisCount(rows);
   const counted = sampleSeats(seats);
   const points = cellCentres(rect, c, r);
   const cells = points.length;
