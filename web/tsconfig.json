@@ -17,6 +17,7 @@
     // the format packages (packages/<name>), imported by their npm names from their sources
     "paths": {
       "@rodeo.build/search/*": ["./packages/search/src/*.ts"],
+      "@rodeo.build/qr/*": ["./packages/qr/src/*.ts"],
       "@rodeo.build/astro/*": ["./packages/astro/src/*.ts"],
       "@rodeo.build/geom/*": ["./packages/geom/src/*.ts"],
       "@rodeo.build/site/*": ["./packages/site/src/*.ts"],

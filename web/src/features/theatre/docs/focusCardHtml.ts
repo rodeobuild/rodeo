@@ -3,7 +3,7 @@
 // laid out for A4 or Letter with six a page. The preview and the printed sheet are this same markup, so
 // the preview matches the print. Every value is escaped here. The CSS is focusCards.css, added by the caller.
 
-import { moduleRects, qrModules } from "../../../app/qrCode.ts";
+import { moduleRects, qrModules } from "@rodeo.build/qr/qrCode";
 import type { FocusCard } from "./focusCards.ts";
 
 export type Paper = "A4" | "Letter";

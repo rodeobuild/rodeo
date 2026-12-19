@@ -8,7 +8,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import type { MarkerText } from "@rodeo.build/stage/markerShapes";
-import { moduleRects, qrModules } from "./qrCode.ts";
+import { moduleRects, qrModules } from "@rodeo.build/qr/qrCode";
 
 /** a QR code's light margin, in modules, as the standard asks */
 export const QUIET_MODULES = 4;
