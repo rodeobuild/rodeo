@@ -15,7 +15,7 @@ use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 use std::collections::HashSet;
 
-type Pt = (f64, f64);
+pub(crate) type Pt = (f64, f64);
 
 const DEG: f64 = std::f64::consts::PI / 180.0;
 const FAMILY_DEG: f64 = 3.0;
@@ -44,8 +44,18 @@ struct Seg {
     cls: String,
 }
 
-fn fail(msg: &str) -> String {
+pub(crate) fn fail(msg: &str) -> String {
     to_typescript(msg)
+}
+
+/// A number, which must be one.
+pub(crate) fn num_of(v: &Value) -> Result<f64, String> {
+    v.as_f64().ok_or_else(|| fail("a number is expected"))
+}
+
+/// A point of two numbers (x and y), not checked for being finite.
+pub(crate) fn pt_of_num(v: &Value) -> Result<Pt, String> {
+    Ok((num_of(v.get("x"))?, num_of(v.get("y"))?))
 }
 
 fn dist(a: Pt, b: Pt) -> f64 {
@@ -68,7 +78,7 @@ fn fine(v: &Value) -> Option<Pt> {
 }
 
 /// A list as `x ?? []` reads it: undefined and null have no items, a list has them, anything else is not read here.
-fn list(v: &Value) -> Result<&[Value], String> {
+pub(crate) fn list(v: &Value) -> Result<&[Value], String> {
     match v {
         Value::Undefined | Value::Null => Ok(&[]),
         _ => v.as_arr().ok_or_else(|| fail("a list is expected")),

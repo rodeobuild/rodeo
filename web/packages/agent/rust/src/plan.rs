@@ -1525,6 +1525,9 @@ fn round1(n: f64) -> f64 {
 }
 
 pub fn call(op: u32, input: &Value) -> Result<Value, String> {
+    if op == 23 {
+        return crate::wallpaths::wall_paths(input.at(0));
+    }
     if op == 22 {
         return crate::readplan::read_plan(input.at(0), input.at(1));
     }

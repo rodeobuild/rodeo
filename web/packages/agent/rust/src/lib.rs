@@ -10,6 +10,7 @@ pub mod grid;
 pub mod plan;
 pub mod read;
 pub mod readplan;
+pub mod wallpaths;
 
 use rodeo_format::Value;
 

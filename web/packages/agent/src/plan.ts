@@ -1996,7 +1996,20 @@ export interface PlanWallPath {
  * closed. A wall ending on another's side (a T) stays a run of its own. Openings go with their
  * wall's run, placed by their middle.
  */
+/** wallPaths, routed to agent.wasm (operation 23): the walls and openings in, the runs out; wallPathsTs answers when the module does not. */
 export function wallPaths(r: PlanReading): PlanWallPath[] {
+  const out = wasm.call(23, [
+    {
+      walls: r.walls.map((w) => ({ a: w.a, b: w.b, thickness: w.thickness })),
+      openings: r.openings.map((o) => ({ wall: o.wall, at: o.at, width: o.width, type: o.type })),
+    },
+  ]);
+  if (out === NO_WASM) return wallPathsTs(r);
+  return out as PlanWallPath[];
+}
+
+/** wallPaths in TypeScript (the module's operation 23 answers to the bit, and falls back to this). */
+export function wallPathsTs(r: PlanReading): PlanWallPath[] {
   // the walls' ends gathered into places where they meet
   const nodes: { at: Pt; ends: { wall: number; end: 0 | 1 }[] }[] = [];
   const nodeOf: [number, number][] = r.walls.map(() => [-1, -1]);
