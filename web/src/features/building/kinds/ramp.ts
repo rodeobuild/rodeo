@@ -2,18 +2,20 @@
 // kerbs along both sides and handrails on posts. The origin is the middle of the ramp's foot (the
 // walking surface at the foot is z = 0); it rises along +x. The sloping part runs from x = 0 to
 // x = Length, the top landing (if any) from Length to Length + LandingTop, the bottom one from
-// -LandingBottom to 0. Z = 0 is the ground the ramp stands on.
+// -LandingBottom to 0. Z = 0 is the ground the ramp stands on. The solids and the plan outline are
+// built by @rodeo.build/building/rampShapes (building.wasm's op 3001 when in use).
 
 import type { RecordValue } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
+import { startBuildingWasm } from "../../../app/buildingWasm.ts";
 import { bool, info, length, material, text, type BuildingKind, type Gesture, type Values } from "../kind.ts";
-import { bar, box, planArrow, planLine, planPoly, planText, rectRing, slopedPrism, type Built, type Face, type P3, type PlanItem, type SolidPart } from "../kit.ts";
+import { planArrow, planText, type Built, type PlanItem, type SolidPart } from "../kit.ts";
+import { rampGeometry, type RampPart } from "@rodeo.build/building/rampShapes";
 
 const GENTLEST_RULE = 12; // the run for one of rise, at most, for access
 const GENTLE_LONG_FLIGHT = 15; // the run for a rise over 500 mm in one flight
 const LONG_FLIGHT_RISE = 500;
 const MIN_WIDTH = 900;
-const POST = 50;
 
 /** the ramp's derived numbers, in mm and degrees */
 function geometry(v: Values) {
@@ -23,9 +25,6 @@ function geometry(v: Values) {
   const run = rise > 0 ? L / rise : Infinity;
   return { L, rise, W, run, LB: v.num("LandingBottom"), LT: v.num("LandingTop"), kerb: v.num("Kerb"), KW: v.num("KerbWidth") };
 }
-
-/** the walking surface's height at `x` (the landings are level) */
-const surfaceAt = (g: { L: number; rise: number }, x: number): number => (x <= 0 ? 0 : x >= g.L ? g.rise : (g.rise * x) / g.L);
 
 /** the gradient as the access rules write it: "1:12", one decimal when the run is not whole */
 function gradientText(run: number): string {
@@ -75,74 +74,32 @@ export const ramp: BuildingKind = {
     return null;
   },
   build(v, ctx): Built {
+    startBuildingWasm();
     const g = geometry(v);
-    const T = v.num("Thickness");
-    const solid = v.bool("Solid");
     const rampMat = v.text("RampMat");
     const railMat = v.text("RailMat");
-    const hasKerb = g.kerb > 0;
-    const x0 = -g.LB;
-    const x1 = g.L + g.LT;
+    const geo = rampGeometry({
+      length: g.L,
+      rise: g.rise,
+      width: g.W,
+      thickness: v.num("Thickness"),
+      solid: v.bool("Solid"),
+      landingBottom: g.LB,
+      landingTop: g.LT,
+      kerb: g.kerb,
+      kerbWidth: g.KW,
+      railLeft: v.bool("RailLeft"),
+      railRight: v.bool("RailRight"),
+      railHeight: v.num("RailHeight"),
+      railSize: v.num("RailSize"),
+      postSpacing: v.num("PostSpacing"),
+      lowRail: v.bool("LowRail"),
+    });
+    const materials: Record<RampPart, string> = { Ramp: rampMat, Landing: rampMat, Kerb: rampMat, Post: railMat, Handrail: railMat };
+    const solids: SolidPart[] = geo.parts.map((p) => ({ role: p.part, material: materials[p.part], faces: p.faces }));
+
+    const plan: PlanItem[] = [...geo.plan];
     const half = g.W / 2;
-    const slopeRing = rectRing(0, -half, g.L, half);
-
-    // ---- solids ----
-    const solids: SolidPart[] = [];
-    const slope: Face[] = solid
-      ? slopedPrism(slopeRing, () => 0, (p) => surfaceAt(g, p.x))
-      : slopedPrism(slopeRing, (p) => surfaceAt(g, p.x) - T, (p) => surfaceAt(g, p.x));
-    if (slope.length) solids.push({ role: "Ramp", material: rampMat, faces: slope });
-    // landings: the bottom one sits on the ground, the top one is filled down to it when Solid
-    if (g.LB > 0) solids.push({ role: "Landing", material: rampMat, faces: box(-g.LB, -half, -T, 0, half, 0) });
-    if (g.LT > 0) solids.push({ role: "Landing", material: rampMat, faces: solid ? box(g.L, -half, 0, g.L + g.LT, half, g.rise) : box(g.L, -half, g.rise - T, g.L + g.LT, half, g.rise) });
-    // kerbs: upstands along both sides of the walking surface
-    if (hasKerb) {
-      const inner = half - g.KW;
-      for (const [a, b] of [[inner, half], [-half, -inner]] as const) {
-        const lo = Math.min(a, b);
-        const hi = Math.max(a, b);
-        const kerbSlope = slopedPrism(rectRing(0, lo, g.L, hi), (p) => surfaceAt(g, p.x), (p) => surfaceAt(g, p.x) + g.kerb);
-        if (kerbSlope.length) solids.push({ role: "Kerb", material: rampMat, faces: kerbSlope });
-        if (g.LB > 0) solids.push({ role: "Kerb", material: rampMat, faces: box(-g.LB, lo, 0, 0, hi, g.kerb) });
-        if (g.LT > 0) solids.push({ role: "Kerb", material: rampMat, faces: box(g.L, lo, g.rise, g.L + g.LT, hi, g.rise + g.kerb) });
-      }
-    }
-    // handrails on posts, level over the landings and following the slope, at RailHeight above the surface
-    const postY = half - (hasKerb ? g.KW / 2 : 50);
-    const base = (x: number): number => surfaceAt(g, x) + (hasKerb ? g.kerb : 0);
-    const n = Math.max(1, Math.ceil((x1 - x0) / Math.max(100, v.num("PostSpacing"))));
-    const xs = Array.from({ length: n + 1 }, (_, i) => x0 + ((x1 - x0) * i) / n);
-    const railCentre = (x: number, h: number): number => surfaceAt(g, x) + h - v.num("RailSize") / 2;
-    const rails: { side: number }[] = [];
-    if (v.bool("RailLeft")) rails.push({ side: 1 });
-    if (v.bool("RailRight")) rails.push({ side: -1 });
-    const railBreaks = [x0, 0, g.L, x1].filter((x, i, a) => a.indexOf(x) === i).sort((a, b) => a - b);
-    const railPath = (side: number, h: number): P3[] => railBreaks.map((x) => [x, side * postY, railCentre(x, h)] as const);
-    const railSize = v.num("RailSize");
-    const postFaces: Face[] = [];
-    const railFaces: Face[] = [];
-    for (const { side } of rails) {
-      railFaces.push(...bar(railPath(side, v.num("RailHeight")), railSize, railSize));
-      if (v.bool("LowRail") && v.num("RailHeight") > 600 + railSize) railFaces.push(...bar(railPath(side, 600), railSize, railSize));
-      for (const x of xs) {
-        const b = base(x);
-        const top = railCentre(x, v.num("RailHeight")) + railSize / 2;
-        if (top > b) postFaces.push(...box(x - POST / 2, side * postY - POST / 2, b, x + POST / 2, side * postY + POST / 2, top));
-      }
-    }
-    if (postFaces.length) solids.push({ role: "Post", material: railMat, faces: postFaces });
-    if (railFaces.length) solids.push({ role: "Handrail", material: railMat, faces: railFaces });
-
-    // ---- plan ----
-    const plan: PlanItem[] = [];
-    plan.push(planPoly([{ x: x0, y: -half }, { x: x1, y: -half }, { x: x1, y: half }, { x: x0, y: half }], true, { weight: 0.18 }));
-    if (g.LB > 0) plan.push(planLine({ x: 0, y: -half }, { x: 0, y: half }, { weight: 0.13 }));
-    if (g.LT > 0) plan.push(planLine({ x: g.L, y: -half }, { x: g.L, y: half }, { weight: 0.13 }));
-    if (hasKerb) {
-      const inner = half - g.KW;
-      plan.push(planLine({ x: x0, y: inner }, { x: x1, y: inner }, { weight: 0.13 }));
-      plan.push(planLine({ x: x0, y: -inner }, { x: x1, y: -inner }, { weight: 0.13 }));
-    }
     if (v.bool("ShowArrow") && g.L > 0) {
       const a = { x: g.L * 0.2, y: 0 };
       const b = { x: g.L * 0.8, y: 0 };

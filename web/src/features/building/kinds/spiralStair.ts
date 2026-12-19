@@ -6,6 +6,7 @@
 // @rodeo.build/building/spiralStairShapes (building.wasm's op 2901 when in use).
 
 import { registerBuilding } from "../engine.ts";
+import { startBuildingWasm } from "../../../app/buildingWasm.ts";
 import { bool, info, integer, length, material, number, text, type BuildingKind, type Values } from "../kind.ts";
 import { planText, type Built, type SolidPart } from "../kit.ts";
 import { SPIRAL_MAX_RISERS, SPIRAL_RISERS_REFUSAL, spiralStairGeometry, type SpiralPart } from "@rodeo.build/building/spiralStairShapes";
@@ -79,6 +80,7 @@ export const spiralStair: BuildingKind = {
     return null;
   },
   build(v, ctx): Built {
+    startBuildingWasm();
     const g = geometry(v);
     const cw = v.bool("Clockwise");
     const treadMat = v.text("TreadMat");

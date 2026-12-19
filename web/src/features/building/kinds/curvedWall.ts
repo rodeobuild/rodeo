@@ -7,6 +7,7 @@
 import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import { paler } from "@rodeo.build/vwx/wallLayers";
 import { registerBuilding } from "../engine.ts";
+import { startBuildingWasm } from "../../../app/buildingWasm.ts";
 import { bool, choice, hidden, info, length, text, type BuildingKind, type Values } from "../kind.ts";
 import { dist, pt, volume, type Built, type SolidPart } from "../kit.ts";
 import { layersThickness, parseLayers, type Layer } from "../layers.ts";
@@ -160,6 +161,7 @@ export const curvedWall: BuildingKind = {
     return typeof ready === "string" ? ready : null;
   },
   build(v, ctx): Built {
+    startBuildingWasm();
     const ready = readyOf(v);
     if (typeof ready === "string") throw new Error(ready);
     const g = curvedWallGeometry({
