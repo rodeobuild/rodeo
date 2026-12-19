@@ -233,6 +233,23 @@ for (const [label, tris, kind, indexType, groupsOn] of big) {
   check(compare("60k random u16 (uint16 indirect)", m), "60k random u16");
 }
 
+// NaN corners go to the library: the strict slot hands them over, and the wrapper's answer is the library's own
+for (const at of [0, 4, 3 * 7 + 2]) {
+  const m = makeMesh(prng(900 + at), "random", 50, "u32", false);
+  m.position[at] = Number.NaN;
+  let handed = false;
+  try {
+    strictBuild(m);
+  } catch {
+    handed = true;
+  }
+  check(handed, `NaN at ${at}: the module built it instead of handing it over`);
+  const lib = libraryBuild(m);
+  const wrapped = buildBvhSerialized(m.position, m.index, m.groups, OPTIONS, () => libraryBuild(m));
+  check(sameBytes(wrapped.roots[0], lib.roots[0]) && sameBytes(wrapped.index ?? new Uint8Array(), lib.index ?? new Uint8Array()), `NaN at ${at}: the wrapper's answer is not the library's`);
+  runs++;
+}
+
 // 4. timing at one million triangles, library against module, best of two each
 {
   const rnd = prng(777);

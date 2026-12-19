@@ -417,6 +417,11 @@ fn build(input: &Value) -> Result<Value, String> {
     if position.len() % 3 != 0 {
         return refuse("the positions are not whole vertices");
     }
+    // NaN corners: no check holds the module's tree to the library's there, so the library builds it (infinities, from
+    // positions past float32's range, are checked and stay here)
+    if position.iter().any(|v| v.is_nan()) {
+        return refuse("a position is NaN");
+    }
     let vertex_total = position.len() / 3;
     let index: Option<Vec<u32>> = match input.at(1) {
         Value::Null | Value::Undefined => None,
