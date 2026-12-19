@@ -6,7 +6,8 @@
 //! (the grading of pads and slopes; ops 101 to 199), module 2 terrain (the terrarium tiles and their grids and
 //! contours; ops 201 to 299), module 3 clip (the clipping of site features; ops 301 to 399), module 4 the rest
 //! (sitePathShapes ops 401 to 449, gradeShapes ops 451 to 499), module 5 ground3d's earcut, treeSpots and treeParts
-//! and shapes' offsetLine (ops 501 to 599), module 6 landmarkShapes' faces and areas (ops 601 to 699).
+//! and shapes' offsetLine (ops 501 to 599), module 6 landmarkShapes' faces and areas (ops 601 to 699), module 24 the
+//! studies' sun curves (sunCurves, op 2401).
 
 pub mod clip;
 pub mod curb_shapes;
@@ -32,6 +33,7 @@ pub mod polyline;
 pub mod retaining_shapes;
 pub mod road_shapes;
 pub mod site_model;
+pub mod sun_curves;
 pub mod stake_shapes;
 pub mod terrain;
 pub mod tree_shapes;
@@ -69,6 +71,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         21 => stake_shapes::call(own, &input),
         22 => note_layout::call(own, &input),
         23 => station_shapes::call(own, &input),
+        24 => sun_curves::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

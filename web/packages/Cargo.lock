@@ -533,6 +533,7 @@ dependencies = [
 name = "rodeo-site"
 version = "0.1.0"
 dependencies = [
+ "rodeo-astro",
  "rodeo-format",
  "rodeo-geom",
 ]
