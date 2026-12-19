@@ -43,6 +43,7 @@ pub mod wall_framer;
 pub mod stair;
 pub mod kit;
 pub mod furniture;
+pub mod kitchen;
 
 use rodeo_format::Value;
 
@@ -57,6 +58,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         22 => massing::call(own, &input),
         23 => stair::call(own, &input),
         24 => furniture::call(own, &input),
+        25 => kitchen::call(own, &input),
         4 => space_walls::call(own, &input),
         5 => wall_rooms::call(own, &input),
         6 => space_label::call(own, &input),
