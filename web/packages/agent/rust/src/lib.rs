@@ -5,6 +5,7 @@
 //! ported: its module imports the editor's llm.ts types), build 601 to 999. Each module's own call lists its operations
 //! (the operation less the range's start, as its own number).
 
+pub mod build;
 pub mod check3d;
 pub mod grid;
 pub mod iso;
@@ -22,6 +23,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1..=199 => plan::call(op, &input),
         201..=399 => iso::call(op - 200, &input),
         401..=449 => check3d::call(op - 400, &input),
+        601..=999 => build::call(op - 600, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

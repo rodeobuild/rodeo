@@ -11,8 +11,10 @@
 // the agent chooses); angles in degrees counter-clockwise from +x.
 
 import earcut from "earcut";
+import { NO_WASM } from "@rodeo.build/format";
 import { cleanMesh, outward, subtractMeshes, unionMeshes } from "@rodeo.build/vwx/csg";
 import type { Pt } from "@rodeo.build/vwx/types";
+import { wasm } from "./wasm.ts";
 
 // ---- the contract ------------------------------------------------------------------------
 
@@ -2463,9 +2465,17 @@ function roundedRect(u0: number, v0: number, u1: number, v1: number, round: numb
   return tidy(out, 0.001);
 }
 
-/** One of a part's shapes as triangles, or an error naming it. */
-function partShape(r: Reader, list: string, i: number, s: Json): number[] {
-  const fail = (m: string): never => r.fail(`${list} ${i + 1}: ${m}`);
+/** One of a part's shapes as triangles, or an error naming it (build operation 601, in Rust). */
+export function partShape(where: string, list: string, i: number, s: Json): number[] {
+  const out = wasm.call(601, [where, list, i, s]);
+  return out !== NO_WASM ? (out as number[]) : partShapeTs(where, list, i, s);
+}
+
+/** partShape's TypeScript body. */
+export function partShapeTs(where: string, list: string, i: number, s: Json): number[] {
+  const fail = (m: string): never => {
+    throw new Error(`${where}: ${list} ${i + 1}: ${m}`);
+  };
   const nums = (v: unknown, n: number, what: string): number[] => (Array.isArray(v) && v.length === n && v.every(isNum) ? (v as number[]) : fail(`${what} must be ${n} numbers`));
   const known = new Set(["box", "plane", "from", "to", "outline", "rect", "round", "circle", "sides"]);
   const extra = Object.keys(s).filter((k) => !known.has(k));
@@ -2508,8 +2518,8 @@ function buildPart(r: Reader, out: Out): void {
   const adds = r.list("add");
   if (!adds.length) r.fail("add is needed: the shapes the part is made of");
   const cuts = r.list("cut");
-  const add = adds.map((s, i) => partShape(r, "add", i, s));
-  const cut = cuts.map((s, i) => partShape(r, "cut", i, s));
+  const add = adds.map((s, i) => partShape(r.where, "add", i, s));
+  const cut = cuts.map((s, i) => partShape(r.where, "cut", i, s));
   const total = [...add, ...cut].reduce((n, t) => n + t.length / 9, 0);
   if (total > PART_TRIANGLES) r.fail(`its shapes have ${Math.round(total)} triangles between them, more than ${PART_TRIANGLES} can be cut: use fewer sides on circles, or split it into parts`);
   const body = add.length > 1 ? unionMeshes(add, PART_TRIANGLES)?.triangles : Float64Array.from(add[0]);
