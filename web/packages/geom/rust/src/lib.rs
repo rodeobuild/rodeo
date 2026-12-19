@@ -28,6 +28,7 @@ pub mod power;
 pub mod project;
 pub mod section;
 pub mod snap;
+pub mod snapgrid;
 pub mod solid;
 pub mod solids3d;
 pub mod surface;
@@ -72,6 +73,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             2 => mesh_place::call(own, input),
             _ => frame_boxes::call(own, input),
         },
+        60 => snapgrid::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }

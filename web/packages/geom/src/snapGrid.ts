@@ -7,6 +7,12 @@ import type { Pt, Shape } from "@rodeo.build/vwx";
 import { degToRad } from "./geom.ts";
 import { arcRadii, isClosedShape, isFullArc } from "./appShapes.ts";
 import type { ArcSpan } from "./snapCore.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
+/** geom.wasm's module 60: snapsOf (op 6000) and gridLayout (op 6001). */
+const SNAPS_OP = 6000;
+const GRID_OP = 6001;
 
 /** Queries covering more cells than this scan every item. */
 export const MAX_QUERY_CELLS = 4096;
@@ -187,8 +193,59 @@ export interface SnapsOf {
   readonly edgeAt: Int32Array;
 }
 
-/** The snap points and edges of each flat shape, in order (pointAt[0] = 0). */
+/** The snap points and edges of each flat shape, in order (pointAt[0] = 0), through geom.wasm's snapsOf when in use. */
 export function snapsOfFlat(flats: readonly FlatShape[]): SnapsOf {
+  const out = wasm.call(SNAPS_OP, packFlats(flats));
+  if (out === NO_WASM) return snapsOfFlatTs(flats);
+  const [px, po, pat, ends, arc, boxes, eo, eat] = out as Float64Array[];
+  const points: PointCand[] = [];
+  for (let p = 0; p < po.length; p++) {
+    points.push(new PointCand(px[3 * p], px[3 * p + 1], KIND_NAMES[px[3 * p + 2]], flats[po[p]].owner));
+  }
+  const edges: Edge[] = [];
+  for (let e = 0; e < eo.length; e++) {
+    const owner = flats[eo[e]].owner;
+    if (arc[7 * e] === 1) {
+      edges.push(new ArcEdge(boxes[4 * e], boxes[4 * e + 1], boxes[4 * e + 2], boxes[4 * e + 3], owner, {
+        cx: arc[7 * e + 1],
+        cy: arc[7 * e + 2],
+        rx: arc[7 * e + 3],
+        ry: arc[7 * e + 4],
+        a0: arc[7 * e + 5],
+        sweep: arc[7 * e + 6],
+      }));
+    } else {
+      edges.push(new StraightEdge(ends[4 * e], ends[4 * e + 1], ends[4 * e + 2], ends[4 * e + 3], owner));
+    }
+  }
+  return { points, edges, pointAt: Int32Array.from(pat), edgeAt: Int32Array.from(eat) };
+}
+
+const KIND_NAMES: readonly PointCand["kind"][] = ["end", "mid", "center"];
+
+/** The flat shapes as the module's inputs: kinds, point counts, flags, xy pairs and arc numbers, one entry per shape. */
+export function packFlats(flats: readonly FlatShape[]): Float64Array[] {
+  const n = flats.length;
+  const kinds = new Float64Array(n);
+  const counts = new Float64Array(n);
+  const flags = new Float64Array(n);
+  const arcs = new Float64Array(6 * n);
+  let total = 0;
+  for (const f of flats) total += f.xy.length;
+  const xy = new Float64Array(total);
+  let at = 0;
+  flats.forEach((f, i) => {
+    kinds[i] = f.kind;
+    counts[i] = f.xy.length / 2;
+    flags[i] = (f.closed ? 1 : 0) | (f.rect ? 2 : 0) | (f.full ? 4 : 0);
+    arcs.set([f.cx, f.cy, f.rx, f.ry, f.startDeg, f.sweepDeg], 6 * i);
+    for (const v of f.xy) xy[at++] = v;
+  });
+  return [kinds, counts, flags, xy, arcs];
+}
+
+/** snapsOfFlat's TypeScript body (the answer of geom.wasm's op 6000 is the same, element for element). */
+export function snapsOfFlatTs(flats: readonly FlatShape[]): SnapsOf {
   const points: PointCand[] = [];
   const edges: Edge[] = [];
   const pointAt = new Int32Array(flats.length + 1);
@@ -268,12 +325,22 @@ export interface GridLayout {
   readonly y1: number;
   readonly origin: Pt;
   readonly cell: number;
-  readonly spanning: number[];
-  readonly keys: number[];
-  readonly items: number[];
+  readonly spanning: ArrayLike<number>;
+  readonly keys: ArrayLike<number>;
+  readonly items: ArrayLike<number>;
 }
 
+/** gridLayout through geom.wasm's op 6001 when in use; the TypeScript body otherwise. Null for no boxes. */
 export function gridLayout(boxes: Float64Array, n: number): GridLayout | null {
+  if (n === 0) return null;
+  const out = wasm.call(GRID_OP, [boxes]);
+  if (out === NO_WASM) return gridLayoutTs(boxes, n);
+  const [head, spanning, keys, items] = out as Float64Array[];
+  return { x0: head[0], y0: head[1], x1: head[2], y1: head[3], origin: { x: head[4], y: head[5] }, cell: head[6], spanning, keys, items };
+}
+
+/** gridLayout's TypeScript body (the answer of geom.wasm's op 6001 is the same, to the bit). */
+export function gridLayoutTs(boxes: Float64Array, n: number): GridLayout | null {
   if (n === 0) return null;
   let x0 = Infinity;
   let y0 = Infinity;
@@ -354,7 +421,7 @@ export class BoxGrid<T extends Box> {
     this.y1 = layout.y1;
     this.origin = layout.origin;
     this.cell = layout.cell;
-    for (const i of layout.spanning) this.spanning.push(items[i]);
+    for (let s = 0; s < layout.spanning.length; s++) this.spanning.push(items[layout.spanning[s]]);
     for (let k = 0; k < layout.keys.length; k++) {
       const it = items[layout.items[k]];
       const list = this.cells.get(layout.keys[k]);
