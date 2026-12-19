@@ -6,6 +6,10 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist, intersectLines, signedArea } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { polylinesOf } from "./curbShapes.ts";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export type HedgeAlign = "centre" | "left" | "right";
 export type HedgeBorder = "standard" | "cloud" | "line";
@@ -116,7 +120,7 @@ export function plantCounts(h: Hedgerow, plan: HedgerowPlan, unit: number): { re
  * width wide, centred on the path or to its left or right, its corners mitred (cut square past
  * MITRE_LIMIT) or, with Smooth corners, rounded on their outside; its edge as set.
  */
-export function hedgerow(path: readonly Pt[], closed: boolean, h: Hedgerow): HedgerowPlan | string {
+export function hedgerowTs(path: readonly Pt[], closed: boolean, h: Hedgerow): HedgerowPlan | string {
   const problem = hedgerowProblem(h);
   if (problem) return problem;
   const pts = path.filter((p, i) => i === 0 || dist(p, path[i - 1]) > EPS);
@@ -143,6 +147,43 @@ export function hedgerow(path: readonly Pt[], closed: boolean, h: Hedgerow): Hed
   const outlines = bands.map((ring, i) => edge(ring, i === 0, h, i));
   if (outlines.some((o) => o === null)) return "That makes too many billows or plant line segments; set them longer.";
   return { outlines: outlines as Pt[][], length, area };
+}
+
+const HEDGE_ALIGNS: readonly HedgeAlign[] = ["centre", "left", "right"];
+const HEDGE_BORDERS: readonly HedgeBorder[] = ["standard", "cloud", "line"];
+
+/** The options as hedgerow.rs reads them: align and border as their indices, booleans as 0 or 1. */
+export function hedgerowOpts(h: Hedgerow): number[] {
+  return [
+    h.smooth ? 1 : 0,
+    HEDGE_ALIGNS.indexOf(h.align),
+    h.width,
+    HEDGE_BORDERS.indexOf(h.border),
+    h.concave ? 1 : 0,
+    h.billowSize,
+    h.billowHeight,
+    h.variability,
+    h.segment,
+    h.thickness,
+  ];
+}
+
+/** The module's answer as a HedgerowPlan, or the message it gives for a hedgerow that can't be drawn as set. */
+export function hedgerowPlanOf(out: unknown): HedgerowPlan | string {
+  const v = out as [number, string | [ArrayLike<number>, ArrayLike<number>], number?, number?];
+  if (v[0] === 1) return v[1] as string;
+  const lines = v[1] as [ArrayLike<number>, ArrayLike<number>];
+  return { outlines: polylinesOf(lines[0], lines[1]), length: v[2]!, area: v[3]! };
+}
+
+// The hedgerow above, routed through site.wasm (hedgerow_shapes.rs, module 10, op 1001): one call returns the
+// outlines, the length and the area. The problems with its options are checked here, as before; the path's problems
+// and the drawing are the module's, and fall back to hedgerowTs when the module isn't in use.
+export function hedgerow(path: readonly Pt[], closed: boolean, h: Hedgerow): HedgerowPlan | string {
+  const problem = hedgerowProblem(h);
+  if (problem) return problem;
+  const out = wasm.call(1001, [flatPts2(path), closed ? 1 : 0, hedgerowOpts(h)]);
+  return out !== NO_WASM ? hedgerowPlanOf(out) : hedgerowTs(path, closed, h);
 }
 
 /**

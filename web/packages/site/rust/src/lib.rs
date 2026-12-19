@@ -15,6 +15,7 @@ pub mod fence_shapes;
 pub mod grade_shapes;
 pub mod grading;
 pub mod ground_shapes;
+pub mod hedgerow_shapes;
 pub mod landmark;
 pub mod path_shapes;
 pub mod polyline;
@@ -40,6 +41,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         7 => fence_shapes::call(own, &input),
         8 => curb_shapes::call(own, &input),
         9 => road_shapes::call(own, &input),
+        10 => hedgerow_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
