@@ -4,7 +4,7 @@
 import type { AppContext } from "../../app/ext.ts";
 import { setActiveLayer, setEditGroup, zoomToSelection } from "../../app/commands.ts";
 import { store } from "../../app/state.ts";
-import { topLevelId } from "./describe.ts";
+import { topLevelId } from "@rodeo.build/search/describe";
 
 /** Selects top-level objects on one layer (leaving any group being edited) and zooms to them. */
 export function selectAndZoom(ctx: AppContext, layerId: string, ids: readonly string[]): void {

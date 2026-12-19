@@ -16,7 +16,7 @@ import { store } from "../../app/state.ts";
 import { allTools } from "../../app/toolbar.ts";
 import { toolKeyLabel } from "../../app/toolKeys.ts";
 import { fuzzyMatch } from "@rodeo.build/search/fuzzy";
-import { isDerivedId, kindName, labelOf, namesOf, textOf, type Names } from "./describe.ts";
+import { isDerivedId, kindName, labelOf, namesOf, textOf, type Names } from "@rodeo.build/search/describe";
 import { COMMAND_ICON, GROUP_ICON, LEARN_ICON, PALETTE_ICON, QUERY_ICON, SYMBOL_ICON } from "./glyphs.ts";
 import { revealObject } from "./select.ts";
 import type { UsageTarget } from "./usages.ts";

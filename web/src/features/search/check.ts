@@ -13,7 +13,7 @@
 
 import { readFileSync } from "node:fs";
 import { openVwx } from "@rodeo.build/vwx";
-import { namesOf, labelOf, kindName } from "./describe.ts";
+import { namesOf, labelOf, kindName } from "@rodeo.build/search/describe";
 import { fuzzyMatch } from "@rodeo.build/search/fuzzy";
 import { runQuery } from "./query.ts";
 import { findUsages, objectsWithin, targetLabel, usageTargetsOf, type UsageTarget } from "./usages.ts";

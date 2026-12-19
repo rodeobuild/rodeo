@@ -13,7 +13,7 @@ import { appContext, askAgent, canAsk, type AppContext } from "../../app/ext.ts"
 import { IS_MAC } from "../../app/menu.ts";
 import { store } from "../../app/state.ts";
 import { isScattered } from "@rodeo.build/search/fuzzy";
-import { namesOf } from "./describe.ts";
+import { namesOf } from "@rodeo.build/search/describe";
 import { openQuery } from "./queryBar.ts";
 import { loadRecent, rememberRecent } from "./recent.ts";
 import { BROWSE_GROUPS, GROUP_ORDER, loadTutorials, objectItem, objectSearch, scoreItem, staticItems, tutorialsListed, type GroupName, type Item, type Scored } from "./items.ts";
