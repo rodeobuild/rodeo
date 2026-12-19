@@ -5,6 +5,9 @@
 // Divide, the slices made from guides and the cut of one slice's pixels out of a picture. Pure, so
 // sliceMath.check.ts covers it; the tool (sliceTool.ts) and its overlay (sliceOverlay.ts) use it.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** A rectangle of whole pixels: x0 < x1 and y0 < y1, inside the canvas. */
 export interface PxRect {
   readonly x0: number;
@@ -166,6 +169,28 @@ export function resizeRect(r: PxRect, handle: SliceHandle, to: PxPoint, w: numbe
  * left and right edges merge into one. Reading order is left to the numbering.
  */
 export function autoSlices(w: number, h: number, users: readonly PxRect[]): PxRect[] {
+  // one call to the module for the whole set (rust/src/slice.rs, op 1301), for whole canvas sizes and finite edges
+  if (Number.isInteger(w) && w >= 0 && Number.isInteger(h) && h >= 0 && users.every((u) => Number.isFinite(u.x0) && Number.isFinite(u.y0) && Number.isFinite(u.x1) && Number.isFinite(u.y1))) {
+    const flat = new Float64Array(users.length * 4);
+    users.forEach((u, i) => {
+      flat[i * 4] = u.x0;
+      flat[i * 4 + 1] = u.y0;
+      flat[i * 4 + 2] = u.x1;
+      flat[i * 4 + 3] = u.y1;
+    });
+    const out = wasm.call(1301, [w, h, flat]);
+    if (out !== NO_WASM) {
+      const f = out as Float64Array;
+      const pieces: PxRect[] = [];
+      for (let i = 0; i < f.length; i += 4) pieces.push({ x0: f[i], x1: f[i + 2], y0: f[i + 1], y1: f[i + 3] });
+      return pieces;
+    }
+  }
+  return autoSlicesTs(w, h, users);
+}
+
+/** autoSlices' TypeScript body. */
+export function autoSlicesTs(w: number, h: number, users: readonly PxRect[]): PxRect[] {
   const ys = uniqueSorted([0, h, ...users.flatMap((u) => [u.y0, u.y1])].filter((v) => v >= 0 && v <= h));
   // each band's pieces, as [x0, x1] pairs, top band first
   const bands: { y0: number; y1: number; spans: [number, number][] }[] = [];
