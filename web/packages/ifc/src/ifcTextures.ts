@@ -8,7 +8,8 @@
 
 import { encodePng } from "@rodeo.build/codecs";
 import { imageMime } from "@rodeo.build/codecs";
-import type { MeshTexture } from "@rodeo.build/format";
+import { NO_WASM, type MeshTexture } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export { encodePng };
 
@@ -17,6 +18,12 @@ export { encodePng };
  * last byte, then the hex digits, two a byte. A value that is not hex text gives null.
  */
 export function binaryBytes(text: string): Uint8Array | null {
+  const out = wasm.inUse() ? wasm.call(15, text) : NO_WASM;
+  return out === NO_WASM ? binaryBytesTs(text) : (out as Uint8Array | null);
+}
+
+/** binaryBytes in TypeScript (the reference the module is checked against). */
+export function binaryBytesTs(text: string): Uint8Array | null {
   if (!/^[0-7][0-9A-Fa-f]*$/.test(text)) return null;
   const hex = text.slice(1);
   const out = new Uint8Array(Math.floor(hex.length / 2));
@@ -30,6 +37,12 @@ export function binaryBytes(text: string): Uint8Array | null {
  * is not binary text or the count is not width × height.
  */
 export function pixelTexturePng(width: number, height: number, components: number, pixels: readonly unknown[]): Uint8Array | null {
+  const out = wasm.inUse() ? wasm.call(16, [width, height, components, pixels]) : NO_WASM;
+  return out === NO_WASM ? pixelTexturePngTs(width, height, components, pixels) : (out as Uint8Array | null);
+}
+
+/** pixelTexturePng in TypeScript (the reference the module is checked against). */
+export function pixelTexturePngTs(width: number, height: number, components: number, pixels: readonly unknown[]): Uint8Array | null {
   if (components !== 3 && components !== 4) return null;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) return null;
   if (pixels.length !== width * height) return null;
@@ -63,6 +76,12 @@ export function pixelTexturePng(width: number, height: number, components: numbe
  * texture vertex list's pairs). A row whose index names no pair gives null, and that triangle is drawn plain.
  */
 export function triangleUvs(pairs: readonly (readonly number[])[], rows: readonly (readonly number[])[]): (number[] | null)[] {
+  const out = wasm.inUse() ? wasm.call(17, [pairs, rows]) : NO_WASM;
+  return out === NO_WASM ? triangleUvsTs(pairs, rows) : (out as (number[] | null)[]);
+}
+
+/** triangleUvs in TypeScript (the reference the module is checked against). */
+export function triangleUvsTs(pairs: readonly (readonly number[])[], rows: readonly (readonly number[])[]): (number[] | null)[] {
   return rows.map((row) => {
     if (row.length !== 3) return null;
     const out: number[] = [];
@@ -80,6 +99,12 @@ export type PictureRead = { image: Uint8Array; mime: MeshTexture["mime"] } | { s
 
 /** The file names an image texture's URL may name (the path as written, its last part), lower case, for a lookup. */
 export function urlNames(url: string): string[] {
+  const out = wasm.inUse() ? wasm.call(18, url) : NO_WASM;
+  return out === NO_WASM ? urlNamesTs(url) : (out as string[]);
+}
+
+/** urlNames in TypeScript (the reference the module is checked against). */
+export function urlNamesTs(url: string): string[] {
   const clean = url.replace(/\\/g, "/").replace(/^\.\//, "");
   const last = clean.slice(clean.lastIndexOf("/") + 1);
   return [...new Set([clean.toLowerCase(), last.toLowerCase()])];
@@ -120,6 +145,12 @@ export interface TextureTransform {
 
 /** The transform of an operator, or null when its origin is not two numbers or a scale is not above zero (IFC requires it). */
 export function textureTransformOf(op: TextureOperator): TextureTransform | null {
+  const out = wasm.inUse() ? wasm.call(19, op) : NO_WASM;
+  return out === NO_WASM ? textureTransformOfTs(op) : (out as TextureTransform | null);
+}
+
+/** textureTransformOf in TypeScript (the reference the module is checked against). */
+export function textureTransformOfTs(op: TextureOperator): TextureTransform | null {
   if (op.origin.length !== 2 || !op.origin.every(Number.isFinite)) return null;
   const scaleS = op.scale ?? 1;
   const scaleT = op.scale2 ?? scaleS;
@@ -131,11 +162,23 @@ export function textureTransformOf(op: TextureOperator): TextureTransform | null
 
 /** True when a transform changes nothing: no turn and both scales 1 (the centre then moves nothing). */
 export function isUnitTransform(t: TextureTransform): boolean {
+  const out = wasm.inUse() ? wasm.call(20, t) : NO_WASM;
+  return out === NO_WASM ? isUnitTransformTs(t) : (out as boolean);
+}
+
+/** isUnitTransform in TypeScript (the reference the module is checked against). */
+export function isUnitTransformTs(t: TextureTransform): boolean {
   return t.rotation === 0 && t.scaleS === 1 && t.scaleT === 1;
 }
 
 /** A transform as words for the import's notes: its scales, its turn in degrees and its centre. */
 export function describeTransform(t: TextureTransform): string {
+  const out = wasm.inUse() ? wasm.call(21, t) : NO_WASM;
+  return out === NO_WASM ? describeTransformTs(t) : (out as string);
+}
+
+/** describeTransform in TypeScript (the reference the module is checked against). */
+export function describeTransformTs(t: TextureTransform): string {
   const scale = t.scaleS === t.scaleT ? `scale ${t.scaleS}` : `scales ${t.scaleS} and ${t.scaleT}`;
   const turn = t.rotation === 0 ? "" : `, turned ${Math.round((t.rotation * 180) / Math.PI * 1000) / 1000}°`;
   return `texture transform (${scale}${turn}, centre ${t.centre[0]}, ${t.centre[1]})`;

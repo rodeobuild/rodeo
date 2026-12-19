@@ -15,13 +15,13 @@ import { loopArea, runLength } from "./ifcBoundaries.ts";
 import { applyFrame, arcThrough, composeFrames, numberOf, parseIndexedSegments, refId } from "./ifcCurves.ts";
 import { PREDEFINED_TYPES, predefinedSlotOf, shapeTypeOf, type IfcSchemaVersion } from "./ifcPredefined.ts";
 import {
-  binaryBytes,
-  describeTransform,
-  isUnitTransform,
-  pixelTexturePng,
-  textureTransformOf,
-  triangleUvs,
-  urlNames,
+  binaryBytesTs,
+  describeTransformTs,
+  isUnitTransformTs,
+  pixelTexturePngTs,
+  textureTransformOfTs,
+  triangleUvsTs,
+  urlNamesTs,
 } from "./ifcTextures.ts";
 import { polygonFaces } from "./ifcPolygons.ts";
 import { measureTriangles } from "./ifcQuantities.ts";
@@ -251,26 +251,26 @@ for (let i = 0; i < N; i++) {
   same(shapeTypeOf(shape) ?? undefined, `shapeTypeOf #${i}`, () => wasm.strict(14, shape));
   // ifcTextures.ts's pure parts
   const bt = binaryText();
-  same(binaryBytes(bt) ?? null, `binaryBytes #${i}`, () => wasm.strict(15, bt));
-  if (i % 4 === 0) {
+  same(binaryBytesTs(bt) ?? null, `binaryBytes #${i}`, () => wasm.strict(15, bt));
+  {
     const w = pick([0, 1, 2, 3, -1, 1.5, 4]);
     const h = pick([1, 2, 3, 0, NaN]);
     const comp = pick([3, 4, 3, 5]);
     const count = rnd() < 0.85 && Number.isInteger(w) && Number.isInteger(h) ? Math.max(0, w * h) : int(7);
     const px = Array.from({ length: count }, () => (rnd() < 0.93 ? pixelText(comp) : pick([null, 5, "", "9ab"])));
-    same(pixelTexturePng(w, h, comp, px) ?? null, `pixelTexturePng #${i}`, () => wasm.strict(16, [w, h, comp, px]));
+    same(pixelTexturePngTs(w, h, comp, px) ?? null, `pixelTexturePng #${i}`, () => wasm.strict(16, [w, h, comp, px]));
   }
   const pairs = Array.from({ length: int(5) }, () => (rnd() < 0.1 ? [coord()] : [coord(), coord()]));
   const rows = Array.from({ length: int(4) }, () => Array.from({ length: pick([3, 3, 3, 2]) }, () => pick([1, 2, 3, 4, 0, 1.5, NaN, Infinity, -2])));
-  same(triangleUvs(pairs, rows), `triangleUvs #${i}`, () => wasm.strict(17, [pairs, rows]));
+  same(triangleUvsTs(pairs, rows), `triangleUvs #${i}`, () => wasm.strict(17, [pairs, rows]));
   const url = urlText();
-  same(urlNames(url), `urlNames #${i}`, () => wasm.strict(18, url));
+  same(urlNamesTs(url), `urlNames #${i}`, () => wasm.strict(18, url));
   const op = { origin: rnd() < 0.8 ? [coord(), coord()] : [coord()], axis1: rnd() < 0.5 ? null : pick([[1, 0], [0, 0], [0, 2], [coord(), coord()], [1, 2, 3]]), scale: rnd() < 0.5 ? null : pick([1, 2, 0.5, 0, -1, NaN, 3]), scale2: rnd() < 0.5 ? null : pick([1, 2, 0, 0.25, NaN]) };
-  const top = textureTransformOf(op as never);
+  const top = textureTransformOfTs(op as never);
   same(top ?? null, `textureTransformOf #${i}`, () => wasm.strict(19, op));
   if (top) {
-    same(isUnitTransform(top), `isUnitTransform #${i}`, () => wasm.strict(20, top));
-    same(describeTransform(top), `describeTransform #${i}`, () => wasm.strict(21, top));
+    same(isUnitTransformTs(top), `isUnitTransform #${i}`, () => wasm.strict(20, top));
+    same(describeTransformTs(top), `describeTransform #${i}`, () => wasm.strict(21, top));
   }
 }
 check(firstDiff === "", `${compared.toLocaleString("en")} made-up inputs agree with the TypeScript${firstDiff ? `: ${firstDiff}` : ""}`);
