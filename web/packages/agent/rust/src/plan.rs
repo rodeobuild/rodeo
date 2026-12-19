@@ -9,6 +9,7 @@ use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 type Span = [f64; 2];
 type Pt = (f64, f64);
@@ -385,12 +386,232 @@ fn families_value(lines: &[Line], fams: &[Family], swaps: &[Option<bool>]) -> Va
     Obj::new().set("fams", Value::Arr(fams_v)).set("lines", Value::Arr(lines_v)).into()
 }
 
-/// plan.ts's helpers by operation (the module's own numbers, 1 to 10; 11 is findFamilies).
+// ---- mergeCollinear ----
+
+const SNAP: f64 = 25.0;
+const SAME: f64 = 8.0;
+const TWO25: f64 = 33554432.0;
+const TWO26: f64 = 67108864.0;
+
+/// A line as mergeCollinear reads and sets it: the fields of the TypeScript Line it touches, and where it came from
+/// (base, the raw line whose other fields a joined line keeps).
+#[derive(Clone)]
+pub struct Piece {
+    base: usize,
+    a: Pt,
+    b: Pt,
+    len: f64,
+    src: Vec<f64>,
+    hint: String,
+    fam: f64,
+    x0: f64,
+    x1: f64,
+    y0: f64,
+    y1: f64,
+    used: bool,
+}
+
+/// What mergeCollinear hands back for one line: the raw line itself (kept), or a line made from raw line `base`.
+pub enum Item {
+    Keep(usize),
+    Made(Piece),
+}
+
+fn mid_y(l: &Piece) -> f64 {
+    (l.y0 + l.y1) / 2.0
+}
+
+/// A comparator's answer for a difference (the sign is all a sort reads).
+fn by_diff(d: f64) -> Ordering {
+    if d < 0.0 {
+        Ordering::Less
+    } else if d > 0.0 {
+        Ordering::Greater
+    } else {
+        Ordering::Equal
+    }
+}
+
+/// The key of a grid cell, as plan.ts's key(i, j) (the same float operations).
+fn cell_key(i: f64, j: f64) -> u64 {
+    ((i + TWO25) * TWO26 + (j + TWO25) + 0.0).to_bits()
+}
+
+/// mergeCollinear: pieces of one line joined into one (the same line drawn twice, pieces overlapping, and pieces meeting
+/// end to end or a few millimetres apart where nothing else ends). Pieces are grouped by family and by window or door
+/// hint, in the order their groups first appear, as the TypeScript's Map does.
+pub fn merge_collinear(raw: &[Piece], fams: &[Family]) -> Vec<Item> {
+    const R: f64 = 12.0;
+    let mut ends: HashMap<u64, u32> = HashMap::new();
+    for l in raw {
+        for p in [l.a, l.b] {
+            let k = cell_key((p.0 / R).floor(), (p.1 / R).floor());
+            *ends.entry(k).or_insert(0) += 1;
+        }
+    }
+    let ends_near = |p: Pt| -> u32 {
+        let ci = (p.0 / R).floor();
+        let cj = (p.1 / R).floor();
+        let mut n = 0;
+        for i in -1..=1 {
+            for j in -1..=1 {
+                n += ends.get(&cell_key(ci + i as f64, cj + j as f64)).copied().unwrap_or(0);
+            }
+        }
+        n
+    };
+    let mut out: Vec<Item> = Vec::new();
+    let mut groups: Vec<(f64, u8, Vec<Piece>)> = Vec::new();
+    for (i, l) in raw.iter().enumerate() {
+        if l.fam < 0.0 || l.used {
+            out.push(Item::Keep(i));
+            continue;
+        }
+        // window and door lines stay apart from the rest
+        let tag: u8 = match l.hint.as_str() {
+            "door" => 1,
+            "window" => 2,
+            _ => 0,
+        };
+        match groups.iter_mut().find(|g| g.0 == l.fam && g.1 == tag) {
+            Some(g) => g.2.push(l.clone()),
+            None => groups.push((l.fam, tag, vec![l.clone()])),
+        }
+    }
+    for (fam, _tag, mut list) in groups {
+        let f = &fams[fam as usize];
+        list.sort_by(|p, q| by_diff(mid_y(p) - mid_y(q)));
+        let mut i = 0;
+        while i < list.len() {
+            let mut j = i + 1;
+            while j < list.len() && mid_y(&list[j]) - mid_y(&list[j - 1]) <= SAME && mid_y(&list[j]) - mid_y(&list[i]) <= 1.5 * SAME {
+                j += 1;
+            }
+            let mut run: Vec<Piece> = list[i..j].to_vec();
+            run.sort_by(|p, q| by_diff(p.x0 - q.x0));
+            let mut cur = run[0].clone();
+            for it in &run[1..] {
+                let gap = it.x0 - cur.x1;
+                let mid = lerp_pt(cur.b, it.a, 0.5);
+                let join = it.x1 <= cur.x1 + SNAP || gap < -SNAP || (gap <= 10.0 && ends_near(mid) <= 2);
+                if join {
+                    if it.x1 > cur.x1 {
+                        cur.b = it.b;
+                        cur.x1 = it.x1;
+                        cur.y1 = it.y1;
+                    }
+                    cur.src.extend_from_slice(&it.src);
+                    if it.hint == "wall" {
+                        cur.hint = "wall".to_string();
+                    }
+                } else {
+                    cur.len = js::hypot2(cur.a.0 - cur.b.0, cur.a.1 - cur.b.1);
+                    out.push(Item::Made(cur));
+                    cur = it.clone();
+                }
+            }
+            cur.len = js::hypot2(cur.a.0 - cur.b.0, cur.a.1 - cur.b.1);
+            let mut tmp = Line { a: cur.a, b: cur.b, len: cur.len, used: cur.used, fam: cur.fam, x0: cur.x0, x1: cur.x1, y0: cur.y0, y1: cur.y1 };
+            set_frame(&mut tmp, f);
+            cur.a = tmp.a;
+            cur.b = tmp.b;
+            cur.x0 = tmp.x0;
+            cur.x1 = tmp.x1;
+            cur.y0 = tmp.y0;
+            cur.y1 = tmp.y1;
+            out.push(Item::Made(cur));
+            i = j;
+        }
+    }
+    out
+}
+
+/// plan.ts's lerp on points.
+fn lerp_pt(a: Pt, b: Pt, t: f64) -> Pt {
+    (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+}
+
+/// The pieces of the input (mergeCollinear's raw lines, each with a base index) and the families. Every number is
+/// finite and every hint a string (else the TypeScript runs).
+fn piece_list(v: &Value) -> Result<Vec<Piece>, String> {
+    let items = v.as_arr().ok_or("a line list is expected")?;
+    items
+        .iter()
+        .enumerate()
+        .map(|(base, o)| {
+            let n = |k: &str| -> Result<f64, String> {
+                let x = o.get(k).as_f64().ok_or_else(|| to_typescript("a line has no number"))?;
+                if !x.is_finite() {
+                    return Err(to_typescript("a line is not finite"));
+                }
+                Ok(x)
+            };
+            let src = o.get("src").nums().ok_or_else(|| to_typescript("a line has no src"))?;
+            if !src.iter().all(|x| x.is_finite()) {
+                return Err(to_typescript("a line's src is not finite"));
+            }
+            let hint = o.get("hint").as_str().ok_or_else(|| to_typescript("a line has no hint"))?.to_string();
+            Ok(Piece {
+                base,
+                a: (n("ax")?, n("ay")?),
+                b: (n("bx")?, n("by")?),
+                len: n("len")?,
+                src,
+                hint,
+                fam: n("fam")?,
+                x0: n("x0")?,
+                x1: n("x1")?,
+                y0: n("y0")?,
+                y1: n("y1")?,
+                used: o.get("used").as_bool().ok_or_else(|| to_typescript("a line has no used flag"))?,
+            })
+        })
+        .collect()
+}
+
+fn family_list(v: &Value) -> Result<Vec<Family>, String> {
+    let items = v.as_arr().ok_or("a family list is expected")?;
+    items.iter().map(|f| -> Result<Family, String> { Ok(Family { u: pt(f.get("u"))?, n: pt(f.get("n"))? }) }).collect()
+}
+
+fn items_value(items: &[Item]) -> Value {
+    Value::Arr(
+        items
+            .iter()
+            .map(|it| match it {
+                Item::Keep(i) => Obj::new().set("base", *i as f64).set("keep", true).into(),
+                Item::Made(p) => Obj::new()
+                    .set("base", p.base as f64)
+                    .set("keep", false)
+                    .set("a", pt_value(p.a))
+                    .set("b", pt_value(p.b))
+                    .set("len", p.len)
+                    .set("src", Value::Nums(p.src.clone()))
+                    .set("hint", Value::Str(p.hint.clone()))
+                    .set("x0", p.x0)
+                    .set("x1", p.x1)
+                    .set("y0", p.y0)
+                    .set("y1", p.y1)
+                    .into(),
+            })
+            .collect(),
+    )
+}
+
+/// plan.ts's helpers by operation (the module's own numbers, 1 to 10; 11 is findFamilies; 12 is mergeCollinear).
 pub fn call(op: u32, input: &Value) -> Result<Value, String> {
     if op == 11 {
         let mut lines = line_list(input.at(0))?;
         let (fams, swaps) = find_families(&mut lines);
         return Ok(families_value(&lines, &fams, &swaps));
+    }
+    if op == 12 {
+        let raw = piece_list(input.at(0))?;
+        let fams = family_list(input.at(1))?;
+        if raw.iter().any(|l| l.fam >= 0.0 && !l.used && (l.fam as usize) >= fams.len()) {
+            return Err(to_typescript("a family is out of range"));
+        }
+        return Ok(items_value(&merge_collinear(&raw, &fams)));
     }
     let arg = |i: usize| input.at(i);
     match op {

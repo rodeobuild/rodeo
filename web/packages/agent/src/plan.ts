@@ -386,7 +386,53 @@ export function findFamiliesTs(lines: Line[]): Family[] {
  * meeting end to end (or a few millimetres apart) where nothing else ends. Where another line ends
  * at the meeting point (a jamb across a wall), the pieces are different things that line up.
  */
-function mergeCollinear(raw: Line[], fams: readonly Family[]): Line[] {
+export function mergeCollinear(raw: Line[], fams: readonly Family[]): Line[] {
+  const out = wasm.call(12, [raw.map(lineFull), fams.map((f) => ({ u: f.u, n: f.n }))]);
+  if (out === NO_WASM) return mergeCollinearTs(raw, fams);
+  // a kept line is the raw line itself (the same object, as the TypeScript pushes it); a made one copies its base line
+  return (out as MergedRow[]).map((o) =>
+    o.keep
+      ? raw[o.base]
+      : ({ ...raw[o.base], a: o.a, b: o.b, len: o.len, src: o.src, hint: o.hint as Hint, x0: o.x0, x1: o.x1, y0: o.y0, y1: o.y1 } as Line),
+  );
+}
+
+/** One line as mergeCollinear's operation 12 reads it. */
+function lineFull(l: Line): {
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  len: number;
+  src: number[];
+  hint: string;
+  fam: number;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  used: boolean;
+} {
+  return { ax: l.a.x, ay: l.a.y, bx: l.b.x, by: l.b.y, len: l.len, src: l.src, hint: l.hint, fam: l.fam, x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, used: !!l.use };
+}
+
+/** agent.wasm's answer for one line of mergeCollinear: the raw line's index, and whether it is kept as it is. */
+interface MergedRow {
+  base: number;
+  keep: boolean;
+  a: Pt;
+  b: Pt;
+  len: number;
+  src: number[];
+  hint: string;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+/** mergeCollinear's TypeScript (the module's operation 12 answers to the bit, and falls back to this). */
+export function mergeCollinearTs(raw: Line[], fams: readonly Family[]): Line[] {
   const R = 12;
   const ends = new Map<number, number>();
   const key = (i: number, j: number): number => (i + 2 ** 25) * 2 ** 26 + (j + 2 ** 25);
