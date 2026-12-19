@@ -43,7 +43,7 @@ import { readProperties, type RhinoNotes, type RhinoPreview } from "./rhinoPrope
 import { documentStringsOf, drawOrder, fontNameOfTs as fontNameOf, userStringsOf, viewLayerColours, type UserString, type ViewLayerColour } from "./rhinoAttributes.ts";
 import type { PropertySets } from "@rodeo.build/vwx/building";
 import { wasm } from "./wasm.ts";
-import { angularShapes, displayMmOf, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoint, type AnnotationPoints, type AnnotationStyle } from "./rhinoAnnotation.ts";
+import { annotationShapes, type AnnotationJob, type AnnotationPoint, type AnnotationPoints, type AnnotationStyle } from "./rhinoAnnotation.ts";
 
 /** The rhino3dm module as its factory resolves; the app loads it, so this file only names its type. */
 export type Rhino = Awaited<ReturnType<typeof rhino3dm>>;
@@ -271,6 +271,8 @@ interface Scan {
   hiddenUsed: boolean;
   /** the file's groups a top-level part, 2D shape or block instance is in */
   readonly grouped: Map<object, number[]>;
+  /** the annotations read so far whose shapes come in one call after the objects are read (settleAnnotations) */
+  annotations: PendingAnnotation[];
   faces: number;
   /** millimetres per page unit: a layout's objects are drawn in the page's units */
   readonly pageMm: number;
@@ -408,6 +410,7 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     embedded: embeddedPaths(file),
     hiddenUsed: false,
     grouped: new Map(),
+    annotations: [],
     faces: 0,
     pageMm: pageMm > 0 ? pageMm : mm,
     pages: new Map(),
@@ -445,6 +448,7 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
   } finally {
     free(definitions);
   }
+  settleAnnotations(s, s.annotations);
   // the breps the file keeps no render mesh for, once the caller has given a mesher, one at a time
   if (s.unmeshed.length) {
     const mesher = yield { objects: of, of, faces: s.faces, meshing: { done: 0, of: s.unmeshed.length } };
@@ -1052,6 +1056,9 @@ function symbolOf(s: Scan, def: InstanceDefinition, depth: number, colour: Rgb |
   const outer = s.out;
   const content: Sink = { parts: [], shapes: [], instances: [] };
   s.out = content;
+  // the block's own annotations are settled before its emptiness is judged below (the file's are settled after the walk)
+  const outerPending = s.annotations;
+  s.annotations = [];
   try {
     const child: Ctx = { depth, colour, material, xf: null, mirror: false };
     for (const id of ids) {
@@ -1066,6 +1073,8 @@ function symbolOf(s: Scan, def: InstanceDefinition, depth: number, colour: Rgb |
   } finally {
     s.out = outer;
   }
+  settleAnnotations(s, s.annotations);
+  s.annotations = outerPending;
   // a linked definition with no objects here comes in as an empty symbol, and the file it needs is named
   const external = linkedSourceOf(enumValue(def.updateType), [enumValue(s.rhino.InstanceDefinitionUpdateType.LinkedAndEmbedded), enumValue(s.rhino.InstanceDefinitionUpdateType.Linked)], def.sourceArchive, ids.length);
   const held = content.parts.length || content.shapes.length || content.instances.length || content.lines?.length || content.points?.length;
@@ -1567,7 +1576,7 @@ interface StyleValues {
  * A dimension or leader's style for drawing: its own effective style (with its overrides), its sizes
  * scaled by the dimension scale, and its length display (an index into rhino3dm's LengthDisplay).
  */
-function annotationStyle(eff: DimensionStyle, display: number, mm: number): AnnotationStyle {
+function annotationStyle(eff: DimensionStyle, mm: number): Omit<AnnotationStyle, "displayMm"> {
   const e = eff as unknown as StyleValues;
   const k = e.dimensionScale;
   return {
@@ -1580,7 +1589,6 @@ function annotationStyle(eff: DimensionStyle, display: number, mm: number): Anno
     landing: e.leaderLandingLength * k,
     hasLanding: e.leaderHasLanding,
     fileMm: mm,
-    displayMm: displayMmOf(display),
     lengthFactor: e.lengthFactor,
   };
 }
@@ -1626,18 +1634,14 @@ function readAnnotated(s: Scan, g: GeometryBase, item: Item): boolean {
   try {
     eff = a.getDimensionStyle(parent);
     ld = a.getDimensionLengthDisplay(parent);
-    const style = annotationStyle(eff, ld.value, s.mm);
+    const style = annotationStyle(eff, s.mm);
     const own = a.plainText ?? "";
     // a dimension in a vertical plane is laid flat in its own plane, its origin kept in plan
     plane = a.plane;
     const lay = planeLayout(plane, a.points);
-    let shapes: NewShape[] = [];
-    if (kind === "leader") shapes = leaderShapes(lay.leader, own, style, s.mm);
-    else if (kind === "linear") shapes = linearShapes(lay.points, IDENTITY_AXES, style, s.mm, own);
-    else if (kind === "radial") shapes = radialShapes(lay.points, style, s.mm, own);
-    else if (kind === "angular") shapes = angularShapes(lay.points, style, s.mm, own);
-    else shapes = ordinateShapes(lay.points, style, s.mm, own);
-    for (const shape of shapes) pushShape(s, shape, item, undefined, outlineFill(shape));
+    // its shapes are drawn in one call once the objects are read (settleAnnotations), in this place in the drawing
+    const points = kind === "leader" ? lay.leader : lay.points;
+    deferAnnotation(s, { kind: kind as AnnotationJob["kind"], points, plane: IDENTITY_AXES, style, display: ld.value, mm: s.mm, text: own }, item);
   } finally {
     free(plane);
     free(ld);
@@ -2150,6 +2154,13 @@ function outlineFill(shape: NewShape | null): null | undefined {
  * the shape's fill when it is not the drawing's own: a colour fills it solid, null leaves it an outline.
  */
 function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number, fill?: Rgb | null, weight?: number): RhinoShape | null {
+  const entry = shapeEntry(s, shape, item, points, fill, weight);
+  if (entry) s.out.shapes.push(entry);
+  return entry;
+}
+
+/** A 2D shape's entry for an object (pushShape without the push): its colour, tag, source and groups, and the logs it makes. */
+function shapeEntry(s: Scan, shape: NewShape | null, item: Item, points?: number, fill?: Rgb | null, weight?: number): RhinoShape | null {
   if (!shape) return null;
   // a 2D object draws in its pen colour (its plot colour, where its source gives one), else its display colour
   const colour = item.pen ?? item.colour;
@@ -2164,9 +2175,53 @@ function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number,
     ...(weight !== undefined ? { weight } : {}),
     ...(item.source ? { source: item.source } : {}),
   };
-  s.out.shapes.push(entry);
   if (item.groups.length) s.grouped.set(entry, item.groups);
   return entry;
+}
+
+/**
+ * An annotation's shapes, read now and drawn later: its job, its object's item, and a marker standing in its place in
+ * the shapes list it is in (a file's, or a block's), since how many shapes it makes is only known once they are drawn.
+ */
+interface PendingAnnotation {
+  readonly job: AnnotationJob;
+  readonly item: Item;
+  readonly shapes: RhinoShape[];
+  readonly marker: RhinoShape;
+}
+
+/** Puts an annotation's marker in the shapes list it is read into, to be replaced by its shapes (settleAnnotations). */
+function deferAnnotation(s: Scan, job: AnnotationJob, item: Item): void {
+  const marker = {} as RhinoShape;
+  s.out.shapes.push(marker);
+  s.annotations.push({ job, item, shapes: s.out.shapes, marker });
+}
+
+/**
+ * Draws the annotations read since the last settle (one call, annotationShapes) and puts each one's shapes in its
+ * marker's place, in the same order, in the list it was read into. Every other entry keeps its place.
+ */
+function settleAnnotations(s: Scan, pending: readonly PendingAnnotation[]): void {
+  if (pending.length === 0) return;
+  s.annotations = [];
+  const made = annotationShapes(pending.map((p) => p.job));
+  const at = new Map<object, number>(pending.map((p, i) => [p.marker, i]));
+  for (const list of new Set(pending.map((p) => p.shapes))) {
+    const was = [...list];
+    list.length = 0;
+    for (const x of was) {
+      const i = at.get(x);
+      if (i === undefined) {
+        list.push(x);
+        continue;
+      }
+      const p = pending[i];
+      for (const shape of made[i]) {
+        const entry = shapeEntry(s, shape, p.item, undefined, outlineFill(shape));
+        if (entry) list.push(entry);
+      }
+    }
+  }
 }
 
 /**
