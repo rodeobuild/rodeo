@@ -18,10 +18,12 @@
 //! 1710, in cable_route.rs). Module 18 is rerouteShapes' busSteps (1801, in reroute_shapes.rs). Module 19 is panelShapes'
 //! nextPorts (1901, in panel_shapes.rs). Module 20 is photometerShapes' gridPoints (2001, in photometer_shapes.rs).
 //! Module 21 is rigShapes' straightTruss, curvedTruss, junction and tower (2101 to 2104, in rig_shapes.rs).
+//! Module 22 is gdtShapes' featureControlFrame (2201, in gdt_shapes.rs).
 
 pub mod cable_length;
 pub mod cable_route;
 pub mod ccad_shapes;
+pub mod gdt_shapes;
 pub mod hop_over;
 pub mod detail;
 pub mod adapter_slots;
@@ -75,6 +77,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         19 => panel_shapes::call(own, &input),
         20 => photometer_shapes::call(own, &input),
         21 => rig_shapes::call(own, &input),
+        22 => gdt_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

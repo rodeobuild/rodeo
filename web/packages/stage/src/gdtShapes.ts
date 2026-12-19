@@ -5,7 +5,9 @@
 // the tool passes the height on paper times the layer scale.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { placed } from "./detailShapes.ts";
+import { wasm } from "./wasm.ts";
 import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "./markerShapes.ts";
 
 export type Characteristic =
@@ -187,11 +189,86 @@ function projectedZone(zone: string, x: number, y: number, h: number, out: Sketc
   return end;
 }
 
+/** The codes gdt_shapes.rs takes for a characteristic and a material condition (none is 0). */
+const CHARACTERISTIC_CODE: Record<Characteristic, number> = {
+  none: 0,
+  straightness: 1,
+  flatness: 2,
+  circularity: 3,
+  cylindricity: 4,
+  lineprofile: 5,
+  surfaceprofile: 6,
+  angularity: 7,
+  perpendicularity: 8,
+  parallelism: 9,
+  position: 10,
+  concentricity: 11,
+  symmetry: 12,
+  circularrunout: 13,
+  totalrunout: 14,
+};
+const CONDITION_CODE: Record<MaterialCondition, number> = { none: 0, M: 1, L: 2, S: 3 };
+
+/** A frame's drawing from its flat list (gdt_shapes.rs): its texts' words are the labels the TypeScript sent. */
+function frameOfFlat(flat: ArrayLike<number>, labels: readonly string[], angle: number): MarkerDrawing {
+  const deg = (angle * 180) / Math.PI;
+  let k = 0;
+  const nLines = flat[k++]!;
+  const nCircles = flat[k++]!;
+  const nFilled = flat[k++]!;
+  const nTexts = flat[k++]!;
+  const lens: number[] = [];
+  for (let i = 0; i < nLines + nFilled; i++) lens.push(flat[k++]!);
+  const shapes: Pt[][] = lens.map((len) => {
+    const pts: Pt[] = new Array(len);
+    for (let j = 0; j < len; j++, k += 2) pts[j] = { x: flat[k]!, y: flat[k + 1]! };
+    return pts;
+  });
+  const circles: { center: Pt; radius: number }[] = [];
+  for (let i = 0; i < nCircles; i++, k += 3) circles.push({ center: { x: flat[k]!, y: flat[k + 1]! }, radius: flat[k + 2]! });
+  const texts: MarkerText[] = [];
+  for (let i = 0; i < nTexts; i++, k += 5) {
+    texts.push({ at: { x: flat[k]!, y: flat[k + 1]! }, text: labels[flat[k + 4]!]!, height: flat[k + 2]!, justify: flat[k + 3] === 1 ? "centre" : "left", angle: deg });
+  }
+  return { outlines: [], lines: shapes.slice(0, nLines), circles, filled: shapes.slice(nLines), texts };
+}
+
 /**
  * A feature control frame at `at`, its left end's middle there, turned `angle` radians, its text
  * `h` high; boxes `BOX` text heights tall. Null when it would hold nothing.
  */
 export function featureControlFrame(f: FeatureControl, at: Pt, angle: number, h: number): MarkerDrawing | null {
+  if (!(h > 0)) return null;
+  // the labels the module's texts index: tolerance, zone, condition, P, ST, then each datum's letter and condition
+  const datums = f.datums.filter((d) => d.letter);
+  const labels: string[] = [f.tolerance, f.zoneHeight, f.condition, "P", "ST"];
+  const flat: number[] = [];
+  for (const d of datums) {
+    labels.push(d.letter, d.condition);
+    flat.push([...d.letter].length, CONDITION_CODE[d.condition]);
+  }
+  const out = wasm.call(2201, [
+    CHARACTERISTIC_CODE[f.characteristic],
+    f.composite ? 1 : 0,
+    [...f.tolerance].length,
+    f.diameter ? 1 : 0,
+    CONDITION_CODE[f.condition],
+    f.statistical ? 1 : 0,
+    f.projected ? 1 : 0,
+    [...f.zoneHeight].length,
+    f.projectedOutside ? 1 : 0,
+    h,
+    at.x,
+    at.y,
+    angle,
+    new Float64Array(flat),
+  ]);
+  if (out === NO_WASM) return featureControlFrameTs(f, at, angle, h);
+  return out === null ? null : frameOfFlat(out as Float64Array, labels, angle);
+}
+
+/** featureControlFrame's TypeScript body (the one that runs without stage.wasm). */
+export function featureControlFrameTs(f: FeatureControl, at: Pt, angle: number, h: number): MarkerDrawing | null {
   if (!(h > 0)) return null;
   const out: Sketch = { lines: [], circles: [], filled: [], texts: [] };
   const box = BOX * h;
