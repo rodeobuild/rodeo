@@ -4,10 +4,11 @@
 //! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them). Module 0 is
 //! roofShapes (ops 1 to 99), module 1 roofFaceShapes (ops 101 to 199), module 2 roofFramerShapes (ops 201 to 299),
 //! module 3 wallFramerShapes (ops 301 to 399), module 4 spaceWalls (ops 401 to 449: spaceWalls, controlOffset, meetLine) and wallPolys (ops 451 to 499: ringArea, withoutInLine, outlinesOf),
-//! module 7 sheetBorderShapes (ops 701 to 799: sheetBorder).
+//! module 7 sheetBorderShapes (ops 701 to 799: sheetBorder), module 8 gridLineShapes (ops 801 to 899: gridLine).
 
 pub mod roof_face;
 pub mod roof_framer;
+pub mod grid_line;
 pub mod roof_shape;
 pub mod sheet_border;
 pub mod space_label;
@@ -31,6 +32,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         6 => space_label::call(own, &input),
         3 => wall_framer::call(own, &input),
         7 => sheet_border::call(own, &input),
+        8 => grid_line::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

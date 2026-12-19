@@ -7,6 +7,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
 import { CHAR_WIDTH, type MarkerDrawing } from "@rodeo.build/stage/markerShapes";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type BubbleEnds = "start" | "end" | "both" | "none";
 
@@ -49,6 +51,22 @@ function outward(path: readonly Pt[], end: "start" | "end"): Pt | null {
  * centred in it. Null when the path has no length or the bubble no size.
  */
 export function gridLine(path: readonly Pt[], look: GridLineLook): MarkerDrawing | null {
+  const out = wasm.call(801, [flatPts(path), look]);
+  return out !== NO_WASM ? (out as MarkerDrawing | null) : gridLineTs(path, look);
+}
+
+/** The points as one Float64Array of (x, y) pairs, for building.wasm. */
+export function flatPts(path: readonly Pt[]): Float64Array {
+  const flat = new Float64Array(path.length * 2);
+  for (let i = 0; i < path.length; i++) {
+    flat[2 * i] = path[i]!.x;
+    flat[2 * i + 1] = path[i]!.y;
+  }
+  return flat;
+}
+
+/** The TypeScript's grid line: the body building.wasm's op 801 ports. */
+export function gridLineTs(path: readonly Pt[], look: GridLineLook): MarkerDrawing | null {
   if (path.length < 2 || !(look.r > 0) || !outward(path, "start")) return null;
   const d: MarkerDrawing = { outlines: [], lines: [[...path]], circles: [], filled: [], texts: [] };
   const ends: ("start" | "end")[] = look.bubbles === "both" ? ["start", "end"] : look.bubbles === "none" ? [] : [look.bubbles];
