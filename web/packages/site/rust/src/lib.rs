@@ -6,13 +6,14 @@
 //! (the grading of pads and slopes; ops 101 to 199), module 2 terrain (the terrarium tiles and their grids and
 //! contours; ops 201 to 299), module 3 clip (the clipping of site features; ops 301 to 399), module 4 the rest
 //! (sitePathShapes ops 401 to 449, gradeShapes ops 451 to 499), module 5 ground3d's earcut, treeSpots and treeParts
-//! and shapes' offsetLine (ops 501 to 599).
+//! and shapes' offsetLine (ops 501 to 599), module 6 landmarkShapes' faces and areas (ops 601 to 699).
 
 pub mod clip;
 pub mod earcut;
 pub mod grade_shapes;
 pub mod grading;
 pub mod ground_shapes;
+pub mod landmark;
 pub mod path_shapes;
 pub mod site_model;
 pub mod terrain;
@@ -31,6 +32,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         4 if own >= 50 => grade_shapes::call(own - 50, &input),
         4 => path_shapes::call(own, &input),
         5 => ground_shapes::call(own, &input),
+        6 => landmark::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
