@@ -12,7 +12,7 @@ import { ensureGeoref } from "./georef.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
 import { chooseFile, loadTable, surveyRowsOf } from "./surveyInput.ts";
-import { guessDelimiter } from "./surveyShapes.ts";
+import { guessDelimiter } from "@rodeo.build/site/surveyShapes";
 import { toast } from "./toast.ts";
 import { addPart } from "./tools/detailing.ts";
 import { nextTreeNumber, treeName, treeParts, treeSettings } from "./tools/existingTree.ts";
@@ -32,7 +32,7 @@ import {
   type SurveyParameter,
   type SurveyTable,
   type TreeSite,
-} from "./treeSurveyShapes.ts";
+} from "@rodeo.build/site/treeSurveyShapes";
 import "./treeSurveyImport.css";
 
 const AS_TREES = "trees";
