@@ -658,6 +658,20 @@ when its fix lands.
   against 1.5. layerTop (300,000 triangles) 0.47 against 2.37 ms: nums() copies each list in. lensHeight, poolRing,
   steelOutline and boltSide are a few µs of crossing around sub-µs sums.
   Lesson for the remaining ports: keep every cache the TypeScript keeps, and cross point lists flat.
+- site landmark (module 6): prismFaces 1.115 against 0.229 ms, absAreas 0.200 against 0.034, canopyFaces 0.076 against
+  0.037: each face list is rebuilt as objects on the way out. geom nearestPiece 164 against 86 ms. agent roof with a
+  dormer 120 against 91 µs. search fuzzyMatchEach 20.6 against 18 to 22.7 ms (level), runQuery (18,000 objects) 16.5
+  against 10.5 ms: batched per layer, but the object walk and the per-object area and length stay TypeScript.
+- machine: small parts pay the fixed crossing cost (about 2 µs a call) on drawings of tens of points: rivet 2.20
+  against 0.39 µs, clevis pin 2.49 against 0.23, wing nut 3.63 against 1.06, parallel key 2.07 against 0.38, spur gear
+  side 3.23 against 1.61, sprocket side 3.86 against 1.88, linear chain 12.95 against 8.05, spoke openings 11.79 against
+  6.75, lock nut front 10.75 against 8.22, bellevilleSide 2.73 against 0.36, a simple spring 3.03 against 1.94 µs. The
+  plug-in redraw that calls them builds parts from the drawing in TypeScript; porting that step would let one call
+  give the parts.
+- Bugs kept for parity (TypeScript and Rust alike, inputs kept out of the checks): a bearing lock nut with its washer
+  on and a slot under 0.5 mm grows its tab count until memory runs out; a thread pitch of zero or less makes a shaft's
+  detailed and schematic displays loop for ever; a spring of zero wire never finishes its both and section views;
+  pathWalk's spotsAlong with a spacing of zero or less loops for ever (it stays TypeScript there).
 
 Faster already, for the record: geom sectionView (every viewport redraw), 100k triangles 603 against 143 ms;
 offsetPolyline, 10k points 1.63 against 0.18 ms; distToPolyline 0.28 against 0.12 ms. raster at 2048² selective colour
@@ -684,7 +698,13 @@ against 3.1, baseSurface (7,200 triangles) 37.6 against 24.9, cellLines 30.2 aga
 pieces) 6.1 against 1.5; autoHybrid hybridPlan (7,200 triangles) 41.9 against 17.5. agent unprojectIso (1,728 lines)
 121.8 against 45.5 ms; a part's mesh (19,200 triangles) 8.75 against 5.26; colour matching (2,000 against 256) 1.42
 against 0.78; trees and shrubs 66 and 21 against 47 and 16 µs. stage stageLayout (12 m) 387 against 234 µs; a round
-270° deck with braced legs 0.95 against 0.57 ms.
+270° deck with braced legs 0.95 against 0.57 ms. extract pieces (8,000 triangles) 10,455 against 2,092 ms; powerPack surfaceFromCurves 48
+against 1.4 ms, drape faces 1.5 against 0.5, unfolded plate 193.5 against 33.9, surface extension 4.5 against 1.6,
+rebuilt curve (2,000 to 400 points) 43.6 against 20.6, rebuilt surface 124 against 49.9, thickened surface (7,200
+triangles) 26.4 against 16.3; appShapes bridgeEdges (20,000 points) 14.1 against 1.5 ms. vwx legacyRead (50 MB body)
+117 against 64.5 ms. machine shaft (keyed, detailed M16, centre drill) 38.5 against 19.8 µs, sprocket front 55.4
+against 22.5, retaining ring 19.4 against 14.7, bevel side 16.5 against 10.1; a 10-coil spring drawn both ways 6.60
+against 4.28 ms, an extension spring 2.36 against 1.39.
 
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 
