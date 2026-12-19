@@ -4,8 +4,8 @@
 // always give the same items, with no reading of the clock, the drawing or the window.
 
 import type { RecordValue } from "@rodeo.build/vwx";
-import type { Item } from "./draw.ts";
-import { LOOKS, PALETTES, styleOf, type Look, type Style } from "./style.ts";
+import type { Item } from "@rodeo.build/site/draw";
+import { LOOKS, PALETTES, styleOf, type Look, type Style } from "@rodeo.build/site/style";
 
 /**
  * A setting's kind. "date" is text "2026-06-21"; "time" is text "13:30" (24 hours); "layers" is a

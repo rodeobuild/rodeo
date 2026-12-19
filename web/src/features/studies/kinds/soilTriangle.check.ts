@@ -5,8 +5,8 @@
 // parser and scaling, the labels' spacing, and that every look, palette and setting draws sound items.
 
 import { renderStudy } from "../engine.ts";
-import { bounds, sound, type Item } from "../draw.ts";
-import { LOOKS, PALETTES } from "../style.ts";
+import { bounds, sound, type Item } from "@rodeo.build/site/draw";
+import { LOOKS, PALETTES } from "@rodeo.build/site/style";
 import { CLASSES, classOf, parseMore, plotOf, shares, soilTriangle } from "./soilTriangle.ts";
 
 let failures = 0;

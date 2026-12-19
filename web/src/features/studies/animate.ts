@@ -7,7 +7,7 @@
 
 import type { RecordValue } from "@rodeo.build/vwx";
 import { sunDay } from "@rodeo.build/astro/astro";
-import { bounds, type Box, type Item } from "./draw.ts";
+import { bounds, type Box, type Item } from "@rodeo.build/site/draw";
 import { renderStudy, valuesProblem, type StudyEnv } from "./engine.ts";
 import { allFields, isoDate, parseDate, parseTime, valuesOf, type DateParts, type StudyKind, type Sweep, type Values } from "./kind.ts";
 

@@ -16,8 +16,8 @@ import { drawFrames, MAX_FRAMES, planFrames, planProblem, sweepsOf, type FramePl
 import type { StudyEnv } from "./engine.ts";
 import { valuesOf, type StudyKind, type Sweep } from "./kind.ts";
 import { paintItems } from "./preview.ts";
-import { ground, palette } from "./style.ts";
-import { svgOf } from "./svg.ts";
+import { ground, palette } from "@rodeo.build/site/style";
+import { svgOf } from "@rodeo.build/site/svg";
 import "./studies.css";
 
 type Format = "gif" | "video" | "png" | "svg";

@@ -15,7 +15,7 @@ import { envOf, renderStudy, studyKinds, studyOf, valuesProblem, type StudyEnv }
 import { layersOr, layersText, MATERIALS, PRESETS, type GroundLayer } from "./ground.ts";
 import { allFields, FAMILIES, valuesOf, type Family, type FieldDef, type StudyKind } from "./kind.ts";
 import { paintItems } from "./preview.ts";
-import { ground, LOOKS, palette, PALETTES } from "./style.ts";
+import { ground, LOOKS, palette, PALETTES } from "@rodeo.build/site/style";
 import "./studies.css";
 
 type Vals = Record<string, RecordValue>;

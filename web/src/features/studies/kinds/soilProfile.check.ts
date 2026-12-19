@@ -4,9 +4,9 @@
 // drawn at the layer's scale, the ground's text is read (garbage falls back to the first ground),
 // the layers' names never overlap, and every ground and look draws sound items.
 
-import { bounds, sound, type Item } from "../draw.ts";
+import { bounds, sound, type Item } from "@rodeo.build/site/draw";
 import { renderStudy } from "../engine.ts";
-import { PALETTES, LOOKS } from "../style.ts";
+import { PALETTES, LOOKS } from "@rodeo.build/site/style";
 import { layersOr, layersText, PRESETS, type GroundLayer } from "../ground.ts";
 import { boundaries, columnOf, depthStep, labelCentres, layerOutline, soilProfile } from "./soilProfile.ts";
 

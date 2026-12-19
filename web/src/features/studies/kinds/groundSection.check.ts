@@ -5,9 +5,9 @@
 // neighbours, the foundation's bearing layer is the one its toe lies in, the layer names never
 // overlap, and every ground, look, palette and building draws sound items.
 
-import { bounds, sound, type Item } from "../draw.ts";
+import { bounds, sound, type Item } from "@rodeo.build/site/draw";
 import { renderStudy } from "../engine.ts";
-import { PALETTES, LOOKS } from "../style.ts";
+import { PALETTES, LOOKS } from "@rodeo.build/site/style";
 import { layersText, PRESETS, type GroundLayer } from "../ground.ts";
 import { layerOutline } from "./soilProfile.ts";
 import { boundaryPoints, bearingName, groundSection, type Geo } from "./groundSection.ts";

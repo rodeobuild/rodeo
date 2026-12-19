@@ -12,8 +12,8 @@ import type { RecordValue } from "@rodeo.build/vwx";
 import { renderStudy, studyKinds } from "./engine.ts";
 import { allFields } from "./kind.ts";
 import { pathToFileURL } from "node:url";
-import { ground, LOOKS, palette } from "./style.ts";
-import { svgOf } from "./svg.ts";
+import { ground, LOOKS, palette } from "@rodeo.build/site/style";
+import { svgOf } from "@rodeo.build/site/svg";
 
 const [folder, ...args] = process.argv.slice(2);
 const only = args.indexOf("--kind");

@@ -5,11 +5,11 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { apsides, daysInMonth, moonPhase, moonPhaseMany, phaseEvents, type Apsis, type MoonPhase, type PhaseEvent } from "@rodeo.build/astro/astro";
-import { circle, pen, pt, rect, text, textWidth, type Item } from "../draw.ts";
+import { circle, pen, pt, rect, text, textWidth, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
 import { type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";
 import { clock, dateLabel, dateShort, finish, instant, localParts, MONTHS, MONTHS_SHORT, moonDisc, WEEKDAYS_SHORT, zoneLabel } from "../kit.ts";
-import type { Style } from "../style.ts";
+import type { Style } from "@rodeo.build/site/style";
 
 /** A moment's local calendar date and clock time. */
 type Local = DateParts & { readonly hours: number };

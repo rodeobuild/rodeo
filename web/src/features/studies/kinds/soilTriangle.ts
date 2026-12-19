@@ -4,11 +4,11 @@
 // side. Under the scientific look the samples' readings are drawn out to the three sides.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { bounds, circle, fill, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Box, type Item } from "../draw.ts";
+import { bounds, circle, fill, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Box, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
 import type { BuildContext, StudyKind, Values } from "../kind.ts";
 import { finish, legend, type LegendRow } from "../kit.ts";
-import { ground, mix, tone, type Style } from "../style.ts";
+import { ground, mix, tone, type Style } from "@rodeo.build/site/style";
 
 const SQRT3_2 = Math.sqrt(3) / 2;
 

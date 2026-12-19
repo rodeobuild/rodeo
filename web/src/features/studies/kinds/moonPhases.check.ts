@@ -3,9 +3,9 @@
 // The moon's face each day (local noon) and its principal phases, the calendar's grid, the southern
 // mirror, the year's notes, and that every look, palette and hard setting draws a sound picture.
 
-import { sound, type Item } from "../draw.ts";
+import { sound, type Item } from "@rodeo.build/site/draw";
 import { renderStudy } from "../engine.ts";
-import { LOOKS, PALETTES } from "../style.ts";
+import { LOOKS, PALETTES } from "@rodeo.build/site/style";
 import { gridDisc, monthDays, monthGrid, moonPhases, principalPhases } from "./moonPhases.ts";
 
 let failures = 0;

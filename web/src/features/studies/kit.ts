@@ -4,9 +4,9 @@
 // Style (style.ts).
 
 import type { Pt } from "@rodeo.build/vwx";
-import { arcPoints, bounds, circle, fill, line, pen, polar, polygon, pt, rect, text, textWidth, type Box, type Item, type Pen } from "./draw.ts";
+import { arcPoints, bounds, circle, fill, line, pen, polar, polygon, pt, rect, text, textWidth, type Box, type Item, type Pen } from "@rodeo.build/site/draw";
 import type { BuildContext, DateParts, PlaceValues } from "./kind.ts";
-import { ground, mix, type Style } from "./style.ts";
+import { ground, mix, type Style } from "@rodeo.build/site/style";
 
 export const MONTHS: readonly string[] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 export const MONTHS_SHORT: readonly string[] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

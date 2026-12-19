@@ -4,9 +4,9 @@
 // latitude and the declination), the chart's curves are checked to stay inside the plot, the skyline
 // is read, and the midnight sun and the polar night are checked to be noted in words.
 
-import { bounds, sound, type Item } from "../draw.ts";
+import { bounds, sound, type Item } from "@rodeo.build/site/draw";
 import { renderStudy } from "../engine.ts";
-import { LOOKS, PALETTES } from "../style.ts";
+import { LOOKS, PALETTES } from "@rodeo.build/site/style";
 import { acrossAt, chartHeight, parseSkyline, sunChart, sunTrack, type Track } from "./sunChart.ts";
 
 let failures = 0;

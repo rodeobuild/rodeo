@@ -8,7 +8,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { sunSkyMany } from "@rodeo.build/astro/astro";
 import { shadowOf, shadowStudy, sunVector, timesBetween } from "@rodeo.build/astro/shadow";
-import { bounds, circle, fill, line, pen, polygon, polyline, pt, text, type Item } from "../draw.ts";
+import { bounds, circle, fill, line, pen, polygon, polyline, pt, text, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
 import { parseTime, placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "../kind.ts";
 import { clock, dateLabel, deg, finish, instant, legend, northMark, placeLabel, zoneLabel, type LegendRow } from "../kit.ts";
@@ -16,7 +16,7 @@ import { gridOver, traceRegions, withoutHoles, type Grid } from "@rodeo.build/as
 
 /** How many times an hour the sun is sampled when hours of sun are counted. */
 const PER_HOUR = 6;
-import { ground, mix, ramp } from "../style.ts";
+import { ground, mix, ramp } from "@rodeo.build/site/style";
 
 const RAD = Math.PI / 180;
 /** The sun lower than this is left out: its shadows run off any drawing. */

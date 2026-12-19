@@ -6,8 +6,8 @@
 // inside the section's box.
 
 import { renderStudy, studyKinds } from "../engine.ts";
-import { bounds, sound, type Box, type Item } from "../draw.ts";
-import { PALETTES, type Look } from "../style.ts";
+import { bounds, sound, type Box, type Item } from "@rodeo.build/site/draw";
+import { PALETTES, type Look } from "@rodeo.build/site/style";
 import { valuesOf } from "../kind.ts";
 import { tideLevelsKind, crossing, designLevel, levelsOf, levelsOnPaper, shoreOf } from "./tideLevels.ts";
 

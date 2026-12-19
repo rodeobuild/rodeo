@@ -5,7 +5,7 @@
 // follow from the two ranges given (tide.ts), so they are what a coastal designer checks first.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { ellipse, fill, line, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Item, type Pen } from "../draw.ts";
+import { ellipse, fill, line, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Item, type Pen } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
 import { type BuildContext, type FieldDef, type StudyKind, type Values } from "../kind.ts";
 import { bracket, finish } from "../kit.ts";

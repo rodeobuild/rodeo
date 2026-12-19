@@ -4,9 +4,9 @@
 // the share on the nice scale; the prevailing wind is where the examples say; and every look,
 // palette and example draws a sound picture with no two texts on each other.
 
-import { bounds, sound, type Box, type Item } from "../draw.ts";
+import { bounds, sound, type Box, type Item } from "@rodeo.build/site/draw";
 import { renderStudy } from "../engine.ts";
-import { LOOKS, PALETTES, mix, palette } from "../style.ts";
+import { LOOKS, PALETTES, mix, palette } from "@rodeo.build/site/style";
 import { EXAMPLES, niceMax, parseStrong, parseWinds, percentsOf, prevailingIndex, windRose } from "./windRose.ts";
 
 let failures = 0;

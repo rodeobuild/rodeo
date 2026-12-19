@@ -5,12 +5,12 @@
 // The layers are named and measured as the soil profile names them.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { box, fill, line, polygon, pt, strokes, text, pen, type Item } from "../draw.ts";
+import { box, fill, line, polygon, pt, strokes, text, pen, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
 import type { BuildContext, StudyKind, Values } from "../kind.ts";
 import { bracket, finish, legend } from "../kit.ts";
 import { depths, drawLayer, layersOr, layersText, material, materialColors, PRESETS, type GroundLayer } from "../ground.ts";
-import { ground, mix, tone, type Style } from "../style.ts";
+import { ground, mix, tone, type Style } from "@rodeo.build/site/style";
 import { labelCentres, unit } from "./soilProfile.ts";
 
 /** cos 30°: the isometric's foreshortening of the two horizontal axes. */

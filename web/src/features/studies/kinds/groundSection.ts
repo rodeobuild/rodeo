@@ -4,12 +4,12 @@
 // outline, with its footings, basement or piles drawn in concrete where they stand.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { circle, fill, line, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Item } from "../draw.ts";
+import { circle, fill, line, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
 import type { BuildContext, StudyKind, Values } from "../kind.ts";
 import { finish } from "../kit.ts";
 import { layersOr, layersText, material, materialColors, PRESETS, type GroundLayer } from "../ground.ts";
-import { ground, mix, tone } from "../style.ts";
+import { ground, mix, tone } from "@rodeo.build/site/style";
 import { decimalsOf, depthStep, labelCentres, layerOf, layerOutline, unit } from "./soilProfile.ts";
 
 type Seg = readonly [Pt, Pt];

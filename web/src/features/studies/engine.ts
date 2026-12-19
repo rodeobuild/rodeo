@@ -6,9 +6,9 @@
 
 import type { EditSession, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { withWasm } from "../../app/formatWasm.ts";
-import type { Item } from "./draw.ts";
+import type { Item } from "@rodeo.build/site/draw";
 import { allFields, contextOf, parseDate, parseTime, valuesOf, type FieldDef, type ModelSource, type StudyKind } from "./kind.ts";
-import { handDrawn } from "./sketch.ts";
+import { handDrawn } from "@rodeo.build/site/sketch";
 import { writeItems } from "./write.ts";
 
 const kinds: StudyKind[] = [];
