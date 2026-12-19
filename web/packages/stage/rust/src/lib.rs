@@ -75,6 +75,7 @@ pub mod equipment_key;
 pub mod screen_extra;
 pub mod soft_goods_shapes;
 pub mod da_shapes;
+pub mod rack_shapes;
 
 use rodeo_format::Value;
 
@@ -130,6 +131,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // linearMaterial (op 2801): linear_material.rs
         33 => cable_length::call(own, &input),
         34 => da_shapes::call(own, &input),
+        // rackShapes.ts's frameFront, firstFreeSlot, firstFreeUnit, rackDrawing, the frame dividers and leanBack (601 to 606)
+        6 => rack_shapes::call(own, &input),
         28 => linear_material::call(own, &input),
         // twoFer (op 2901): gang_shapes.rs
         29 => gang_shapes::call(own, &input),
