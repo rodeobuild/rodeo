@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
 import { wasm } from "./wasm.ts";
-import { cablingMarks, cablingMarksTs, type EndPair } from "./cableSheetShapes.ts";
+import { cablingMarks, cablingMarksTs, pathTag, pathTagTs, type EndPair } from "./cableSheetShapes.ts";
 
 let failures = 0;
 let cases = 0;
@@ -105,6 +105,30 @@ for (let i = 0; i < 400; i++) {
   counted.homes += want.filter((m) => m.kind === "home").length;
   check(same(got, want), `cablingMarks ${i} (${n} pairs, arcs ${arcs.toFixed(1)}, arm ${arm.toFixed(2)}): module and TypeScript differ`);
 }
+
+// ---- pathTag (1402): a cable path's leader and writing; runs of none, one, two and many points, repeated points, a path
+// running every way (the leader leans to the side that crosses it squarely), and sizes from 0 to 40 mm
+const tagText = "Cable A";
+let tagNonEmpty = 0;
+for (let i = 0; i < 400; i++) {
+  const n = [0, 1, 2, 2, 3, 5, 9][Math.floor(r() * 7)]!;
+  const pts: Pt[] = [];
+  for (let k = 0; k < n; k++) {
+    if (pts.length && r() < 0.15) pts.push({ ...pts[pts.length - 1]! });
+    else pts.push({ x: r() < 0.3 ? Math.round(num(-900, 900) / 10) * 10 : num(-900, 900), y: r() < 0.3 ? Math.round(num(-900, 900) / 10) * 10 : num(-900, 900) });
+  }
+  const size = r() < 0.05 ? 0 : num(0, 40);
+  cases++;
+  check(!handedBy(1402, [pts.flatMap((p) => [p.x, p.y]), size]), `pathTag ${i}: handed to TypeScript`);
+  const got = pathTag(pts, tagText, size);
+  const want = pathTagTs(pts, tagText, size);
+  if (want.note.hAlign !== 2 || want.note.vAlign !== 3) tagNonEmpty++;
+  check(same(got, want), `pathTag ${i} (${n} points, size ${size.toFixed(2)}): module and TypeScript differ`);
+}
+// a non-finite size is handed to the TypeScript, and its answer is the TypeScript's
+cases++;
+check(same(pathTag([{ x: 0, y: 0 }, { x: 100, y: 0 }], tagText, NaN), pathTagTs([{ x: 0, y: 0 }, { x: 100, y: 0 }], tagText, NaN)), "pathTag with a NaN size: module path and TypeScript differ");
+console.log(`pathTag: 400 made-up paths, ${tagNonEmpty} with a writing that leans (not centred)`);
 
 // timing: a typical sheet of 12 pairs, arcs at 40 percent
 const sheet: EndPair[] = Array.from({ length: 12 }, (_, k) => {

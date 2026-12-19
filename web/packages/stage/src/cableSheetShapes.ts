@@ -30,6 +30,21 @@ function noteOut(p: Pt, d: Pt, gap: number, text: string): Note {
  * beside it; it leans the way that crosses the path most squarely. `size` is the leader's rise.
  */
 export function pathTag(points: readonly Pt[], text: string, size: number): { leader: Pt[]; note: Note } {
+  const out = wasm.call(1402, [points.flatMap((p) => [p.x, p.y]), size]);
+  if (out === NO_WASM) return pathTagTs(points, text, size);
+  const f = out as Float64Array;
+  return {
+    leader: [
+      { x: f[0]!, y: f[1]! },
+      { x: f[2]!, y: f[3]! },
+      { x: f[4]!, y: f[5]! },
+    ],
+    note: { at: { x: f[6]!, y: f[7]! }, text, hAlign: f[8]!, vAlign: f[9]! },
+  };
+}
+
+/** pathTag's TypeScript body (the one that runs without stage.wasm). */
+export function pathTagTs(points: readonly Pt[], text: string, size: number): { leader: Pt[]; note: Note } {
   const plan = points.filter((p, i) => i === 0 || Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y) > EPS);
   const { at: mid, dir } = along(plan, pathLength(plan) / 2);
   // up and right, unless the path runs that way too

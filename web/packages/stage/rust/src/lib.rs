@@ -13,9 +13,11 @@
 //! panelLayoutShapes' builders (1101 to 1106, in panel_layout.rs). Module 12 is externalShapes' arrayPlaces and
 //! externalSockets (1201 and 1202, in external_shapes.rs). Module 14 is cableSheetShapes (1401 cablingMarks, in cable_sheet.rs).
 //! Module 15 is ccadShapes' loop helpers (1501 to 1505: pathLength, along, simplify, crossings, hopped, in ccad_shapes.rs).
-//! Module 16 is hopOver's straightPieces and hopArc (1601 and 1602, in hop_over.rs).
+//! Module 16 is hopOver's straightPieces and hopArc (1601 and 1602, in hop_over.rs). Module 17 is cableRouteShapes (1701 to
+//! 1710, in cable_route.rs).
 
 pub mod cable_length;
+pub mod cable_route;
 pub mod ccad_shapes;
 pub mod hop_over;
 pub mod detail;
@@ -61,6 +63,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         14 => cable_sheet::call(own, &input),
         15 => ccad_shapes::call(own, &input),
         16 => hop_over::call(own, &input),
+        17 => cable_route::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

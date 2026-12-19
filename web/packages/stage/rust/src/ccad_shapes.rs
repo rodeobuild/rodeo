@@ -51,7 +51,7 @@ fn finite(v: &Value, why: &str) -> Result<f64, String> {
 }
 
 /// ccadShapes.ts's pathLength: the sum of the piece lengths, from 0.
-fn path_length_of(pts: &[P]) -> f64 {
+pub(crate) fn path_length_of(pts: &[P]) -> f64 {
     let mut n = 0.0;
     for i in 1..pts.len() {
         n += js::hypot2(pts[i].0 - pts[i - 1].0, pts[i].1 - pts[i - 1].1);
@@ -65,7 +65,7 @@ fn path_length(input: &Value) -> Result<Value, String> {
 }
 
 /// ccadShapes.ts's along: the point `d` along the path and the way it runs there.
-fn along_at(pts: &[P], d: f64) -> (P, P) {
+pub(crate) fn along_at(pts: &[P], d: f64) -> (P, P) {
     let mut left = js::max(0.0, d);
     for i in 1..pts.len() {
         let a = pts[i - 1];

@@ -10,7 +10,7 @@ fn cross(o: Pt, a: Pt, b: Pt) -> f64 {
 }
 
 /// The distance from `p` to the segment a to b (cableLengthShapes.ts's toSegment).
-fn to_segment(p: Pt, a: Pt, b: Pt) -> f64 {
+pub(crate) fn to_segment(p: Pt, a: Pt, b: Pt) -> f64 {
     let dx = b.0 - a.0;
     let dy = b.1 - a.1;
     // JavaScript's `dx || dy`: true when either is neither 0 (or -0) nor NaN
