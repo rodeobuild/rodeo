@@ -15,7 +15,9 @@
 // dimension lines (crossed by ticks), stair treads and hatching (runs of equal, evenly spaced
 // lines), door leaves, and lines whose class names say what they are.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx/types";
+import { wasm } from "./wasm.ts";
 import {
   covers,
   cross,
@@ -243,7 +245,7 @@ type Hint = "" | "wall" | "door" | "window" | "dim" | "hatch" | "stair" | "grid"
 /** what a line was taken as */
 type Use = "" | "wall" | "opening" | "leaf" | "dim" | "stair" | "hatch" | "grid" | "furniture" | "inside";
 
-interface Line {
+export interface Line {
   a: Pt;
   b: Pt;
   len: number;
@@ -260,7 +262,7 @@ interface Line {
   use: Use;
 }
 
-interface Family {
+export interface Family {
   /** along, and across (u turned anticlockwise) */
   u: Pt;
   n: Pt;
@@ -302,7 +304,33 @@ function setFrame(l: Line, f: Family): void {
  * each peak in turn, refined to the mean of the lines near it, takes the lines within a few
  * degrees of it.
  */
-function findFamilies(lines: Line[]): Family[] {
+export function findFamilies(lines: Line[]): Family[] {
+  const out = wasm.call(11, [lines.map(lineFlat)]);
+  if (out === NO_WASM) return findFamiliesTs(lines);
+  const r = out as {
+    fams: Family[];
+    lines: ({ fam: number; swapped: boolean; x0: number; x1: number; y0: number; y1: number } | null)[];
+  };
+  r.lines.forEach((o, i) => {
+    if (!o) return;
+    const l = lines[i];
+    l.fam = o.fam;
+    if (o.swapped) [l.a, l.b] = [l.b, l.a];
+    l.x0 = o.x0;
+    l.x1 = o.x1;
+    l.y0 = o.y0;
+    l.y1 = o.y1;
+  });
+  return r.fams;
+}
+
+/** The lines as agent.wasm reads them (its operation 11). */
+function lineFlat(l: Line): { ax: number; ay: number; bx: number; by: number; len: number; used: boolean; fam: number } {
+  return { ax: l.a.x, ay: l.a.y, bx: l.b.x, by: l.b.y, len: l.len, used: !!l.use, fam: l.fam };
+}
+
+/** findFamilies' TypeScript (the module's operation 11 answers to the bit, and falls back to this). */
+export function findFamiliesTs(lines: Line[]): Family[] {
   const BINS = 720;
   const hist = new Float64Array(BINS);
   const ang = lines.map((l) => angle180(sub(l.b, l.a)));

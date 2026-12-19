@@ -202,8 +202,196 @@ pub fn inside(p: Pt, poly: &[Pt]) -> bool {
     hit
 }
 
-/// plan.ts's helpers by operation (the module's own numbers, 1 to 10).
+// ---- the line families ----
+
+const DEG: f64 = std::f64::consts::PI / 180.0;
+const BINS: usize = 720;
+const FAMILY_DEG: f64 = 3.0;
+
+/// The fields findFamilies reads of a Line, and what it sets (fam, the frame).
+pub struct Line {
+    a: Pt,
+    b: Pt,
+    len: f64,
+    used: bool,
+    fam: f64,
+    x0: f64,
+    x1: f64,
+    y0: f64,
+    y1: f64,
+}
+
+/// A family: its direction along (u) and across (n).
+pub struct Family {
+    u: Pt,
+    n: Pt,
+}
+
+/// plan.ts's angle180: a direction as degrees in [0, 180).
+fn angle180(d: Pt) -> f64 {
+    ((((js::atan2(d.1, d.0) * 180.0) / std::f64::consts::PI) % 180.0) + 180.0) % 180.0
+}
+
+/// plan.ts's apart: the angle between two directions, in [0, 90].
+fn apart(a: f64, b: f64) -> f64 {
+    let d = (a - b).abs() % 180.0;
+    js::min(d, 180.0 - d)
+}
+
+fn perp(a: Pt) -> Pt {
+    (-a.1, a.0)
+}
+
+/// plan.ts's setFrame: along and across at each end, a and b swapped so x0 <= x1.
+fn set_frame(l: &mut Line, f: &Family) -> bool {
+    let mut xa = dot(l.a, f.u);
+    let mut xb = dot(l.b, f.u);
+    let mut swapped = false;
+    if xb < xa {
+        std::mem::swap(&mut l.a, &mut l.b);
+        std::mem::swap(&mut xa, &mut xb);
+        swapped = true;
+    }
+    l.x0 = xa;
+    l.x1 = xb;
+    l.y0 = dot(l.a, f.n);
+    l.y1 = dot(l.b, f.n);
+    swapped
+}
+
+/// findFamilies: the directions most of the line work runs along, from a length-weighted histogram of angles. The
+/// returned lines' fam is set where a family took it, and set_frame's swap is reported (the TypeScript swaps the same
+/// references); a line with no family has none reported.
+pub fn find_families(lines: &mut [Line]) -> (Vec<Family>, Vec<Option<bool>>) {
+    let mut hist = vec![0.0f64; BINS];
+    let ang: Vec<f64> = lines.iter().map(|l| angle180((l.b.0 - l.a.0, l.b.1 - l.a.1))).collect();
+    let bin = |a: f64| js::min((BINS - 1) as f64, (a * 4.0).floor()) as usize;
+    let mut total = 0.0;
+    for (i, l) in lines.iter().enumerate() {
+        if l.used {
+            continue;
+        }
+        hist[bin(ang[i])] += l.len;
+        total += l.len;
+    }
+    let mut fams: Vec<Family> = Vec::new();
+    let least = js::max(400.0, total * 0.002);
+    for _round in 0..24 {
+        let mut best: i64 = -1;
+        let mut best_w = 0.0;
+        for i in 0..BINS {
+            let mut w = 0.0;
+            for j in -4i64..=4 {
+                w += hist[((i as i64 + j + BINS as i64) % BINS as i64) as usize];
+            }
+            if w > best_w {
+                best_w = w;
+                best = i as i64;
+            }
+        }
+        if best < 0 || best_w < least {
+            break;
+        }
+        let peak = (best as f64 + 0.5) / 4.0;
+        // the length-weighted mean of the free lines near it (doubled angles, as directions wrap at 180°)
+        let mut sx = 0.0;
+        let mut sy = 0.0;
+        for (i, l) in lines.iter().enumerate() {
+            if l.used || l.fam >= 0.0 || apart(ang[i], peak) > 1.5 {
+                continue;
+            }
+            sx += l.len * js::cos(ang[i] * 2.0 * DEG);
+            sy += l.len * js::sin(ang[i] * 2.0 * DEG);
+        }
+        let mean = (((js::atan2(sy, sx) / DEG / 2.0) % 180.0) + 180.0) % 180.0;
+        let f = fams.len();
+        let u = (js::cos(mean * DEG), js::sin(mean * DEG));
+        fams.push(Family { u, n: perp(u) });
+        let mut took = 0;
+        for (i, l) in lines.iter_mut().enumerate() {
+            if l.used || l.fam >= 0.0 || apart(ang[i], mean) > FAMILY_DEG {
+                continue;
+            }
+            l.fam = f as f64;
+            hist[bin(ang[i])] -= l.len;
+            took += 1;
+        }
+        if took == 0 {
+            for j in -4i64..=4 {
+                hist[((best + j + BINS as i64) % BINS as i64) as usize] = 0.0;
+            }
+        }
+    }
+    let mut swaps = Vec::with_capacity(lines.len());
+    for l in lines.iter_mut() {
+        if l.fam >= 0.0 {
+            let f = &fams[l.fam as usize];
+            swaps.push(Some(set_frame(l, f)));
+        } else {
+            swaps.push(None);
+        }
+    }
+    (fams, swaps)
+}
+
+/// The lines of the input: {ax, ay, bx, by, len, used, fam}, every number finite (else the TypeScript runs).
+fn line_list(v: &Value) -> Result<Vec<Line>, String> {
+    let items = v.as_arr().ok_or("a line list is expected")?;
+    items
+        .iter()
+        .map(|o| {
+            let n = |k: &str| -> Result<f64, String> {
+                let x = o.get(k).as_f64().ok_or_else(|| to_typescript("a line has no number"))?;
+                if !x.is_finite() {
+                    return Err(to_typescript("a line is not finite"));
+                }
+                Ok(x)
+            };
+            Ok(Line {
+                a: (n("ax")?, n("ay")?),
+                b: (n("bx")?, n("by")?),
+                len: n("len")?,
+                used: o.get("used").as_bool().unwrap_or(false),
+                fam: n("fam")?,
+                x0: 0.0,
+                x1: 0.0,
+                y0: 0.0,
+                y1: 0.0,
+            })
+        })
+        .collect()
+}
+
+fn families_value(lines: &[Line], fams: &[Family], swaps: &[Option<bool>]) -> Value {
+    let fams_v = fams
+        .iter()
+        .map(|f| Obj::new().set("u", pt_value(f.u)).set("n", pt_value(f.n)).into())
+        .collect();
+    let lines_v = lines
+        .iter()
+        .zip(swaps)
+        .map(|(l, s)| match s {
+            Some(swapped) => Obj::new()
+                .set("fam", l.fam)
+                .set("swapped", *swapped)
+                .set("x0", l.x0)
+                .set("x1", l.x1)
+                .set("y0", l.y0)
+                .set("y1", l.y1)
+                .into(),
+            None => Value::Null,
+        })
+        .collect();
+    Obj::new().set("fams", Value::Arr(fams_v)).set("lines", Value::Arr(lines_v)).into()
+}
+
+/// plan.ts's helpers by operation (the module's own numbers, 1 to 10; 11 is findFamilies).
 pub fn call(op: u32, input: &Value) -> Result<Value, String> {
+    if op == 11 {
+        let mut lines = line_list(input.at(0))?;
+        let (fams, swaps) = find_families(&mut lines);
+        return Ok(families_value(&lines, &fams, &swaps));
+    }
     let arg = |i: usize| input.at(i);
     match op {
         1 => Ok(spans_value(&union(&spans(arg(0))?))),
