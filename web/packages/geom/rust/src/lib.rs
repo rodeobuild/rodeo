@@ -17,6 +17,7 @@ pub mod deform;
 pub mod extract;
 pub mod geom;
 pub mod loft;
+pub mod mesh_pick;
 pub mod mesh_solid;
 pub mod pack;
 pub mod power;
@@ -60,6 +61,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             _ => deform::call(own, input),
         },
         11 | 12 => app_maths::call(op, input),
+        40 => mesh_pick::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }

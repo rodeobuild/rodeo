@@ -18,7 +18,7 @@ import { lookBackground, lookMouse, lookOwnsKey, onLookView } from "./looks/view
 import { lookCanvas, onLookCanvas, type LookCanvas } from "./looks/canvasLook.ts";
 import type { Light3D, Mesh3D, ResourceInfo, Vec3 } from "@rodeo.build/vwx";
 import { beamGroup, boxReach, disposeBeams, surfaceReaches } from "./beams.ts";
-import { cornersMatchTs, gatherSelectionTs, objectCornersTs, type PickState, type WorldSet } from "@rodeo.build/geom/meshPick";
+import { cornersMatchTs, gatherSelection, objectCornersTs, type PickState, type WorldSet } from "@rodeo.build/geom/meshPick";
 import { clipPlanes, sceneRadius } from "./view3dFit.ts";
 import { h } from "./dom.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
@@ -1927,7 +1927,7 @@ export class View3D {
     const [faces, edges] =
       ids.size === 0
         ? [EMPTY, EMPTY]
-        : gatherSelectionTs(
+        : gatherSelection(
             this.faces.map((g) => ({ runs: flatRuns(g.runs), xyz: positionsOf(g.mesh) })),
             this.edges.map((e) => ({ runs: flatRuns(e.runs), xyz: positionsOf(e.lines) })),
             pick,

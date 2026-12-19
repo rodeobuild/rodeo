@@ -3,7 +3,10 @@
 // whose world corners match a pick (cornersMatch). Plain typed arrays in and out, with no THREE, DOM or editor
 // imports. A matrix is THREE's Matrix4.elements (column-major), and the world corners are Vector3.applyMatrix4's
 // arithmetic step for step, so the values are the same to the bit. The routed exports come with the Rust port
-// (geom.wasm module 40, ../rust/src/meshpick.rs); the *Ts bodies are the fallback and the same values.
+// (geom.wasm module 40, ../rust/src/mesh_pick.rs); the *Ts bodies are the fallback and the same values.
+
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The picking state the view keeps: per object whether it is visible (1) and chosen (1), per top-level part whether it is chosen (1). */
 export interface PickState {
@@ -63,6 +66,29 @@ function gatherOne(sets: readonly RunSet[], width: number, pick: PickState, cap:
 /** The selected faces (9 numbers a triangle) and edge segments (6 a segment) of the picked runs, in the TypeScript's order. */
 export function gatherSelectionTs(faces: readonly RunSet[], edges: readonly RunSet[], pick: PickState, cap: number): [Float32Array, Float32Array] {
   return [gatherOne(faces, 9, pick, cap), gatherOne(edges, 6, pick, cap)];
+}
+
+/** Whether a set holds a picked run. */
+function hasPicked(set: RunSet, pick: PickState): boolean {
+  for (let r = 0; r < set.runs.length; r += 4) if (pickedAt(pick, set.runs, r)) return true;
+  return false;
+}
+
+/**
+ * The arguments of gatherSelection (4001): the face and edge sets that hold a picked run (a set with none contributes
+ * nothing, so it is not sent), then the pick state and the cap.
+ */
+export function selectionArgs(faces: readonly RunSet[], edges: readonly RunSet[], pick: PickState, cap: number): unknown[] {
+  const f = faces.filter((s) => hasPicked(s, pick));
+  const e = edges.filter((s) => hasPicked(s, pick));
+  return [f.map((s) => s.runs), f.map((s) => s.xyz), e.map((s) => s.runs), e.map((s) => s.xyz), pick.visible, pick.chosen, pick.parts, cap];
+}
+
+/** The picked faces and edge segments, as the view's selection shows them: routed to geom.wasm (4001), else the TypeScript. */
+export function gatherSelection(faces: readonly RunSet[], edges: readonly RunSet[], pick: PickState, cap: number): [Float32Array, Float32Array] {
+  const out = wasm.call(4001, selectionArgs(faces, edges, pick, cap));
+  if (out === NO_WASM) return gatherSelectionTs(faces, edges, pick, cap);
+  return out as [Float32Array, Float32Array];
 }
 
 /** Writes triangle t's three world corners (9 numbers) into out at at, as the view's worldCorners did; returns the index after them. */
