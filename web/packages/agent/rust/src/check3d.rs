@@ -356,6 +356,105 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             };
             Ok(closure_value(&closure_of(&tris, weld)))
         }
+        2 => check_solids(input.at(0)),
+        3 => closure_verdict(input.at(0)),
         _ => Err(format!("no operation {own}")),
     }
+}
+
+/// The badness a solid sorts by: its open edges four times, then its overlaps.
+fn badness(c: &Closure) -> usize {
+    c.open * 4 + c.overlaps
+}
+
+/// checkSolids: the meshes (each its object, layer, triangles and edges) gathered by object in first-seen order, each
+/// object's triangles checked as one solid, worst first, and the objects that show only lines. A coordinate that is not
+/// finite is handed back to the TypeScript.
+fn check_solids(meshes: &Value) -> Result<Value, String> {
+    // (object id, layer id, the triangles of all its parts in order, has triangles, has edges)
+    let mut objs: Vec<(String, String, Vec<f64>, bool, bool)> = Vec::new();
+    for m in crate::readplan::list(meshes)? {
+        let id = match m.get("objectId") {
+            Value::Str(s) => s.clone(),
+            _ => return Err("an object id is a string".to_string()),
+        };
+        let at = match objs.iter().position(|o| o.0 == id) {
+            Some(at) => at,
+            None => {
+                let layer = match m.get("layerId") {
+                    Value::Str(s) => s.clone(),
+                    _ => return Err("a layer id is a string".to_string()),
+                };
+                objs.push((id, layer, Vec::new(), false, false));
+                objs.len() - 1
+            }
+        };
+        let tris = m.get("triangles").nums().ok_or("the triangles are a list of numbers")?;
+        if !tris.is_empty() {
+            objs[at].2.extend_from_slice(&tris);
+            objs[at].3 = true;
+        }
+        if !m.get("edges").nums().ok_or("the edges are a list of numbers")?.is_empty() {
+            objs[at].4 = true;
+        }
+    }
+    let mut solids: Vec<(String, String, Closure)> = Vec::new();
+    let mut lines_only: Vec<Value> = Vec::new();
+    for (id, layer, all, has_parts, lines) in objs {
+        if !has_parts {
+            if lines {
+                lines_only.push(Value::Str(id));
+            }
+            continue;
+        }
+        if all.iter().any(|t| !t.is_finite()) {
+            return Err(to_typescript("a coordinate is not finite"));
+        }
+        solids.push((id, layer, closure_of(&all, None)));
+    }
+    solids.sort_by(|p, q| badness(&q.2).cmp(&badness(&p.2)));
+    Ok(Obj::new()
+        .set(
+            "solids",
+            Value::Arr(
+                solids
+                    .iter()
+                    .map(|(id, layer, c)| Obj::new().set("id", Value::Str(id.clone())).set("layerId", Value::Str(layer.clone())).set("closure", closure_value(c)).into())
+                    .collect(),
+            ),
+        )
+        .set("linesOnly", Value::Arr(lines_only))
+        .into())
+}
+
+/// closureVerdict: in a sentence, how many solids are closed and what else was found, the counts read from each
+/// solid's closure as the TypeScript reads them.
+fn closure_verdict(solids: &Value) -> Result<Value, String> {
+    let list = crate::readplan::list(solids)?;
+    if list.is_empty() {
+        return Ok(Value::Str("There are no solids to check.".to_string()));
+    }
+    let count = |v: &Value| -> Result<usize, String> { v.as_f64().map(|x| x as usize).ok_or_else(|| "a count is a number".to_string()) };
+    let (mut closed, mut open, mut overlaps, mut holes, mut edges) = (0usize, 0usize, 0usize, 0usize, 0usize);
+    for s in list {
+        let c = s.get("closure");
+        let o = count(c.get("open"))?;
+        if o == 0 {
+            closed += 1;
+        }
+        open += o;
+        overlaps += count(c.get("overlaps"))?;
+        holes += crate::readplan::list(c.get("holes"))?.len();
+        edges += count(c.get("edges"))?;
+    }
+    let n = list.len();
+    let mut found: Vec<String> = Vec::new();
+    if holes > 0 {
+        found.push(format!("{} hole{} ({} of {} edges have a face on one side only)", holes, if holes == 1 { "" } else { "s" }, open, edges));
+    }
+    if overlaps > 0 {
+        found.push(format!("{} edges where three or more faces meet (parts of one object touching along a line, or overlapping faces)", overlaps));
+    }
+    let tail = if found.is_empty() { String::new() } else { format!("; {}", found.join("; ")) };
+    Ok(Value::Str(format!("{} of {} solid{} closed{}.", closed, n, if n == 1 { " is" } else { "s are" }, tail)))
 }
