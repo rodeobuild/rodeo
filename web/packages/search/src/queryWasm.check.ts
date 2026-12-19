@@ -168,6 +168,42 @@ for (const q of queries) {
     if (got.ok && got.run.hits.length) nonEmpty++;
   }
 }
+// every operator and field kind: each numeric field with each comparison (NaN where an object has no box, area, length or
+// line weight), each text field with each operator (empty strings; objects with no name, text, symbol, fill or pen), the
+// record fields, and the kinds; the module's answer must equal runQueryTs's, and so must the answer with no module in use
+{
+  const numericFields = ["width", "height", "x", "y", "area", "length", "lineweight"];
+  const numOps = ["=", "!=", ">", "<", ">=", "<="];
+  const numValues = ["0", "5", "2.5cm", "-10", "300"];
+  const textFields = ["kind", "class", "layer", "name", "text", "symbol", "linetype", "fill", "pen"];
+  const textOps = ["=", "!=", ">", "<", ">=", "<=", "contains", "startswith"];
+  const textValues = ['""', '"line"', '"none"', '"walls"', '"fire exit"', '"Ro"'];
+  const made: string[] = [];
+  for (const f of numericFields) for (const op of numOps) for (const v of numValues) made.push(`objects where ${f} ${op} ${v}`);
+  for (const f of textFields) for (const op of textOps) for (const v of textValues) made.push(`objects where ${f} ${op} ${v}`);
+  for (const op of numOps) made.push(`objects where record.Count ${op} 3`);
+  for (const op of ["=", "!=", "contains", "startswith"]) made.push(`objects where record.Name ${op} "foo"`);
+  made.push('objects where width > 5 or height > 5 and name = "" or record.Count >= 2');
+  made.push("lines where width > 1 and width < 50 or kind = arc");
+  made.push('text where name = "" and text != ""');
+  for (const q of made) {
+    for (const options of [{}, { visible }, { limit: 3 }]) {
+      cases++;
+      const got = runQuery(doc, q, options);
+      const want = runQueryTs(doc, q, options);
+      check(same(got, want), `made ${q} ${JSON.stringify(Object.keys(options))}`);
+      if (got.ok && got.run.hits.length) nonEmpty++;
+    }
+  }
+  // a sample also with no module in use: the TypeScript per-object path must agree too
+  await wasm.use(null);
+  made.forEach((q, qi) => {
+    if (qi % 9 !== 0) return;
+    cases++;
+    check(same(runQuery(doc, q), runQueryTs(doc, q)), `made, no module: ${q}`);
+  });
+  await wasm.use(bytes);
+}
 // the same answers with the module not in use (the batch's own TypeScript fallback)
 const plainBefore = runQuery(doc, "objects where x > 10 or y > 10", { limit: 9 });
 await wasm.use(null);
