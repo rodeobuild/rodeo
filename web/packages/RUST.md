@@ -622,6 +622,24 @@ when its fix lands.
   first call after an edit 4.93 against 4.86 ms and 2.26 against 1.40; vwxMarionetteRoute networks, cold first call
   15.1 against 8.5 ms. Every value matched.
 
+- Small calls that copy a face, ring or mesh in each time (geom part 7 and 8): insideRing (1,000 points) 0.050
+  against 0.008 ms, rimSideAt 0.60 against 0.067, offsetRim 0.58 against 0.15, nearestEdge (2,000 edges) 0.79
+  against 0.40, surfaceBend (100k triangles) 18.1 against 7.6. A handle that keeps the mesh in the module between
+  calls would fix the lot.
+- site: decodeTerrarium (256² tile) 0.47 against 0.24 ms; earcut (2,040 corners with a hole) 93 against 65; gridRange
+  0.17 against 0.09; heightsAt and triangleFigures rebuild their grids on every call. gridHeightAt is ported but not
+  routed: 2,000 single lookups cost 52.8 against 0.25 ms because each copies the grid; it needs the grid kept in the
+  module. Ground's drape, groundFaces, areaFaces and stripFaces, limitsAround and sectionProfile stay in TypeScript
+  because they call a height callback per point. earcut.rs is copied from format into site (and agent, geom may
+  follow): fixes land in every copy.
+- building: wall framer small calls (frameWall 86.6 against 36.9 µs for a 50 m wall with 30 openings, wallInfo 19.0
+  against 7.4, countPieces 27.7 against 21.2); roof face cleanRing 43.1 against 8.4, splitHoles 637 against 549.
+- astro: fillTriangle called singly (2,000 on 400²) 53 against 15 ms: nothing in TypeScript loops over it now. The
+  batches over instants (a year of sunSky at 10 minutes 29.3 against 25.1 ms, a month of tideHeight 5.6 against 5.0)
+  are level: the output objects are built on both sides.
+- vwx part 9: legacyRead on a 3.4 MB 2018 body 13.3 against 3.6 ms; nearOrigin (200k points) 32.4 against 2.0 ms:
+  flattening the points to cross dominates.
+
 Faster already, for the record: geom sectionView (every viewport redraw), 100k triangles 603 against 143 ms;
 offsetPolyline, 10k points 1.63 against 0.18 ms; distToPolyline 0.28 against 0.12 ms. raster at 2048² selective colour
 2,435 against 409 ms, hue/saturation 1,230 against 346, black and white 1,186 against 398, photo filter 271 against 36,
@@ -635,7 +653,13 @@ taperedFace 9,804 against 3,238, outward 212 against 55, stitched 432 against 15
 17.8 against 10.3; capTriangles (1,000-point star) 18.2 against 1.6; edgeCuts (fillet, 12 edges) 39.2 against 9.5;
 loftRings 1.61 against 0.74. raster at 2048² quickDab 109 against 37, solidFill multiply 359 against 70, objectMask
 762 against 452, boxBlur 215 against 108, anti-aliased ellipse 99 against 67, trimRect 64 against 41. vwx facesOf
-(2,000 triangles) 3.49 against 1.34 ms.
+(2,000 triangles) 3.49 against 1.34 ms. geom at 100k triangles faceOutline 27.3 against 7.8 s,
+solidFace 8.5 against 2.9 s, healed 12.5 against 8.7 s, curveCrossings 2,296 against 473 ms, closest 270 against 217;
+oneRailRings and birailRings (1,000-point rails) 97 and 84 against 10 and 9 ms. site contours at 1 m 695 against 127
+ms, pathGrid 73.6 against 2.1, networkOf (3,000) 699 against 158, criticalGrades 27.2 against 2.0, clipPolygonWithHoles
+(2,000 points) 99 against 55. building buildRoofFace (200 points with a hole) 588 against 128 µs. astro shadow study
+(100² cells, 20 solids, 12 times) 1.31 against 0.88 ms, grid trace (400²) 2.29 against 0.85. agent closureOf (100k
+triangles) 2,943 against 912 ms. vwx picture raster (512×384, turned) 65 against 11 ms.
 
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 
