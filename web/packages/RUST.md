@@ -640,6 +640,25 @@ when its fix lands.
 - vwx part 9: legacyRead on a 3.4 MB 2018 body 13.3 against 3.6 ms; nearOrigin (200k points) 32.4 against 2.0 ms:
   flattening the points to cross dominates.
 
+- geom part 10 to 12: solids3d prism 70.6 against 113.7 ms, placedSolid 8.4 against 13.4, onLayer 9.0 against 14.1,
+  loft 0.70 against 1.05 (each call flattens the profile in and rebuilds the solid out: a solid kept in the module would
+  cut both); autoHybrid keyhole (400 corners, 20 holes) 1.02 against 4.86 ms. surfaceAt and itemMapper stay in
+  TypeScript: they take one point per call and would need the base surface kept in the module.
+- agent: the plan reader's pieces routed one by one were slower (mergeCollinear 0.66 against 3.29 ms, findLadders 0.42
+  against 3.25, sweepBands 4.8 against 8.4); readPlan whole in one call (op 22) is level, 7.1 against 7.0 ms on 2,001
+  lines, so the pieces cost only when called alone. build's element ops (604 to 613) return events the TypeScript
+  replays, which costs more than the geometry on small elements: walls 140 to 172 against 285 to 347 µs, standalone
+  window or door 22 to 29 against 57 to 66, fence 205 against 276 to 309, steps 7 to 16 against 20 to 33. hintOf
+  (10,000 names) 0.94 against 4.47 ms. extentOf (2,000 segments) 0.04 against 0.81 ms.
+- stage: placed (op 6) was 34.4 against 0.85 µs at 200 points with an object per point; it crosses as one flat
+  Float64Array since e4a5514cd: 3.6 µs, and 0.91 against 0.03 µs at 4 points (the fixed cost of a call: the ~25 shape
+  builders calling it want porting whole). unitCourses (op 7) flat since bbc6eeb74: 373 to 60 against 24 µs. luxOn was
+  1,025 against 7.3 ms for 2,000 points because the Rust dropped photometry.ts's peakCandela cache (a 2,001-step
+  integral per instrument per call); cached by the inputs' bits since bbc6eeb74: 9.3 ms, and planWash 7.9 to 1.7
+  against 1.5. layerTop (300,000 triangles) 0.47 against 2.37 ms: nums() copies each list in. lensHeight, poolRing,
+  steelOutline and boltSide are a few µs of crossing around sub-µs sums.
+  Lesson for the remaining ports: keep every cache the TypeScript keeps, and cross point lists flat.
+
 Faster already, for the record: geom sectionView (every viewport redraw), 100k triangles 603 against 143 ms;
 offsetPolyline, 10k points 1.63 against 0.18 ms; distToPolyline 0.28 against 0.12 ms. raster at 2048² selective colour
 2,435 against 409 ms, hue/saturation 1,230 against 346, black and white 1,186 against 398, photo filter 271 against 36,
@@ -659,7 +678,13 @@ oneRailRings and birailRings (1,000-point rails) 97 and 84 against 10 and 9 ms. 
 ms, pathGrid 73.6 against 2.1, networkOf (3,000) 699 against 158, criticalGrades 27.2 against 2.0, clipPolygonWithHoles
 (2,000 points) 99 against 55. building buildRoofFace (200 points with a hole) 588 against 128 µs. astro shadow study
 (100² cells, 20 solids, 12 times) 1.31 against 0.88 ms, grid trace (400²) 2.29 against 0.85. agent closureOf (100k
-triangles) 2,943 against 912 ms. vwx picture raster (512×384, turned) 65 against 11 ms.
+triangles) 2,943 against 912 ms. vwx picture raster (512×384, turned) 65 against 11 ms. geom solids3d lathe 15.3 against 7.2 ms; meshSolid solidOf
+(100,352 triangles) 95.9 against 33.4 ms; chainSolids (200 corners) 12.4 against 3.9; surfaceArray arrayLayout 295.6
+against 3.1, baseSurface (7,200 triangles) 37.6 against 24.9, cellLines 30.2 against 14.3; extract joined (5,400
+pieces) 6.1 against 1.5; autoHybrid hybridPlan (7,200 triangles) 41.9 against 17.5. agent unprojectIso (1,728 lines)
+121.8 against 45.5 ms; a part's mesh (19,200 triangles) 8.75 against 5.26; colour matching (2,000 against 256) 1.42
+against 0.78; trees and shrubs 66 and 21 against 47 and 16 µs. stage stageLayout (12 m) 387 against 234 µs; a round
+270° deck with braced legs 0.95 against 0.57 ms.
 
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 
