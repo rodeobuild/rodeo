@@ -9,6 +9,7 @@
 
 pub mod roof_face;
 pub mod roof_framer;
+pub mod circulation;
 pub mod grid_line;
 pub mod joist;
 pub mod railing;
@@ -38,6 +39,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         8 => grid_line::call(own, &input),
         9 => railing::call(own, &input),
         10 => joist::call(own, &input),
+        11 => circulation::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

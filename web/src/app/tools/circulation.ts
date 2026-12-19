@@ -39,6 +39,7 @@ import { toolPrefs } from "../toolPrefs.ts";
 import { formatLengthValue } from "@rodeo.build/vwx/units";
 import { PlaceTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 
 /** the text on a stair, on paper, mm */
 const TEXT_MM = 2.5;
@@ -142,6 +143,7 @@ export class ElevatorTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startBuildingWasm();
     const d = elevator(this.e);
     return d && markerParts(placedDrawing(d, at, angle));
   }

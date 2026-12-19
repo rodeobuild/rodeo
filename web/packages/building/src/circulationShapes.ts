@@ -8,6 +8,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { breakLine } from "@rodeo.build/stage/detailShapes";
 import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The rectangle from (x0, y0) to (x1, y1), anticlockwise. */
 function box(x0: number, y0: number, x1: number, y1: number): Pt[] {
@@ -80,6 +82,39 @@ export function elevatorProblem(e: Elevator): string | null {
  * just outside the hoistway. Null when elevatorProblem finds a problem.
  */
 export function elevator(e: Elevator): MarkerDrawing | null {
+  const out = wasm.call(1101, [e]);
+  if (out === NO_WASM) return elevatorTs(e);
+  if (out === null) return null;
+  return drawingOfRings(out as FlatRings);
+}
+
+/** Outlines and lines as building.wasm returns them: point counts with one flat list of (x, y) pairs each. */
+interface FlatRings {
+  readonly outlines: ArrayLike<number>;
+  readonly outlinePts: ArrayLike<number>;
+  readonly lines: ArrayLike<number>;
+  readonly linePts: ArrayLike<number>;
+}
+
+/** The drawing of outlines and lines (no circles, filled shapes or texts) the module returns. */
+function drawingOfRings(f: FlatRings): MarkerDrawing {
+  return { outlines: ringsOf(f.outlines, f.outlinePts), lines: ringsOf(f.lines, f.linePts), circles: [], filled: [], texts: [] };
+}
+
+/** Rings of points from their counts and one flat list. */
+function ringsOf(counts: ArrayLike<number>, flat: ArrayLike<number>): Pt[][] {
+  const out: Pt[][] = [];
+  let at = 0;
+  for (let r = 0; r < counts.length; r++) {
+    const ring: Pt[] = [];
+    for (let i = 0; i < counts[r]!; i++, at += 2) ring.push({ x: flat[at]!, y: flat[at + 1]! });
+    out.push(ring);
+  }
+  return out;
+}
+
+/** The TypeScript elevator: the body building.wasm's op 1101 ports. */
+export function elevatorTs(e: Elevator): MarkerDrawing | null {
   if (elevatorProblem(e)) return null;
   const w = e.hoistwayWidth / 2;
   const t = DOOR_TYPES[e.doorType];
