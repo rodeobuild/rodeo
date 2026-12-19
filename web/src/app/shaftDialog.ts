@@ -14,6 +14,7 @@ import { WOODRUFF_KEYS } from "@rodeo.build/machine/keyShapes";
 import { CENTRE_DRILLS, INCH_THREADS, MAX_SEGMENTS, METRIC_THREADS, shaftDrawing, type EndStyle, type MeasureFrom, type SegmentType, type Shaft, type ThreadDisplay } from "@rodeo.build/machine/shaftShapes";
 import type { Pt } from "@rodeo.build/vwx";
 import "./shaftDialog.css";
+import { startMachineWasm } from "./machineWasm.ts";
 
 export type ThreadType = "inch" | "metric" | "custom" | "acme" | "locknut";
 
@@ -150,6 +151,7 @@ type Tab = (typeof TABS)[number];
 
 /** Opens the Shaft Configuration dialog on a copy of `start`; resolves to the edited configuration, or null when cancelled. */
 export async function shaftConfigDialog(start: ShaftConfig, toShaft: (c: ShaftConfig) => Shaft | string): Promise<ShaftConfig | null> {
+  startMachineWasm();
   const config: ShaftConfig = structuredClone(start);
   const units = store.session?.doc.info.units;
   let current = 0;
