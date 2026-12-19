@@ -6,6 +6,9 @@
 // prisms with vertical sides. Drawn from Vectorworks' own names for the configurations; the sizes of the parts that have no
 // parameter here (trim depth, sill slab, threshold height) are fixed and say so where they are used.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 export type Pt = { x: number; y: number };
 
 /** what a part is, so the planner can give it a class and a look */
@@ -266,8 +269,68 @@ function swingArc(hinge: Pt, dir: 1 | -1, radius: number, sweep: number): PlanSh
   return { role: "swing", kind: "arc", points: [], closed: false, arc: { centre: hinge, radius, start, sweep } };
 }
 
-/** a door: frame, leaves and what the configuration adds; the opening is the frame's outside (sidelights and transom included) */
+/** The drawing as building.wasm returns it: parallel flat lists (see rust/src/door_window.rs). */
+export interface FlatDrawn {
+  readonly pr: ArrayLike<number>;
+  readonly pk: ArrayLike<number>;
+  readonly pc: ArrayLike<number>;
+  readonly pp: ArrayLike<number>;
+  readonly pa: ArrayLike<number>;
+  readonly sr: ArrayLike<number>;
+  readonly sc: ArrayLike<number>;
+  readonly sp: ArrayLike<number>;
+  readonly sz: ArrayLike<number>;
+  readonly opening: ArrayLike<number>;
+}
+
+const ROLE_NAMES: readonly PartRole[] = ["frame", "leaf", "swing", "glass", "sash", "sill", "threshold", "trim", "mullion", "tag"];
+const KIND_NAMES = ["polygon", "polyline", "arc"] as const;
+
+/** The Drawn objects rebuilt from building.wasm's flat lists, with the keys in the order the TypeScript sets them. */
+export function drawnOf(f: FlatDrawn): Drawn {
+  const plan: PlanShape[] = [];
+  let at = 0;
+  for (let i = 0; i < f.pr.length; i++) {
+    const kind = KIND_NAMES[f.pk[i]!]!;
+    const points: Pt[] = [];
+    for (let j = 0; j < f.pc[i]!; j++, at += 2) points.push({ x: f.pp[at]!, y: f.pp[at + 1]! });
+    const shape: PlanShape = { role: ROLE_NAMES[f.pr[i]!]!, kind, points, closed: kind !== "arc" };
+    if (kind === "arc") {
+      shape.arc = {
+        centre: { x: f.pa[5 * i]!, y: f.pa[5 * i + 1]! },
+        radius: f.pa[5 * i + 2]!,
+        start: f.pa[5 * i + 3]!,
+        sweep: f.pa[5 * i + 4]!,
+      };
+    }
+    plan.push(shape);
+  }
+  const solids: Solid[] = [];
+  let sat = 0;
+  for (let i = 0; i < f.sr.length; i++) {
+    const outline: Pt[] = [];
+    for (let j = 0; j < f.sc[i]!; j++, sat += 2) outline.push({ x: f.sp[sat]!, y: f.sp[sat + 1]! });
+    solids.push({ role: ROLE_NAMES[f.sr[i]!]!, outline, z0: f.sz[2 * i]!, z1: f.sz[2 * i + 1]! });
+  }
+  return { plan, solids, opening: { x0: f.opening[0]!, x1: f.opening[1]!, z0: f.opening[2]!, z1: f.opening[3]! } };
+}
+
+/** A door's plan shapes, 3D solids and opening: building.wasm's op 1201 when it runs, else drawDoorTs. */
 export function drawDoor(p: DoorParams): Drawn {
+  const out = wasm.call(1201, [p]);
+  if (out === NO_WASM) return drawDoorTs(p);
+  return drawnOf(out as FlatDrawn);
+}
+
+/** A window's plan shapes, 3D solids and opening: building.wasm's op 1202 when it runs, else drawWindowTs. */
+export function drawWindow(p: WindowParams): Drawn {
+  const out = wasm.call(1202, [p]);
+  if (out === NO_WASM) return drawWindowTs(p);
+  return drawnOf(out as FlatDrawn);
+}
+
+/** a door: frame, leaves and what the configuration adds; the opening is the frame's outside (sidelights and transom included). The TypeScript body building.wasm's op 1201 ports. */
+export function drawDoorTs(p: DoorParams): Drawn {
   const plan: PlanShape[] = [];
   const solids: Solid[] = [];
   const W = p.width;
@@ -390,8 +453,8 @@ export function drawDoor(p: DoorParams): Drawn {
   return { plan, solids, opening };
 }
 
-/** a window: frame, glass and sashes in its columns and rows, what its configuration adds; the opening is W x H from the sill */
-export function drawWindow(p: WindowParams): Drawn {
+/** a window: frame, glass and sashes in its columns and rows, what its configuration adds; the opening is W x H from the sill. The TypeScript body building.wasm's op 1202 ports. */
+export function drawWindowTs(p: WindowParams): Drawn {
   const plan: PlanShape[] = [];
   const solids: Solid[] = [];
   const W = p.width;
@@ -404,6 +467,8 @@ export function drawWindow(p: WindowParams): Drawn {
   const sd = p.sashDepth;
   const opening = { x0: -hw, x1: hw, z0: s, z1: s + H };
   if (p.config === "Opening") return { plan, solids, opening };
+  // a count that is not finite never ends the loops below (columns Infinity): refused, in building.wasm too
+  if (!Number.isFinite(p.columns) || !Number.isFinite(p.rows)) throw new Error("a window's columns and rows must be finite");
 
   // the frame: jambs in plan and prisms, a head and a sill inside the opening
   for (const x0 of [-hw, hw - jw]) {
