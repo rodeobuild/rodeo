@@ -8,7 +8,7 @@
 import type { Attributes, EditSession, Pt, RecordFieldSpec, RecordValue, Shape } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { CONDUIT_TYPES } from "../conduitSizing.ts";
-import { bendRadii, pipingFigures, runPoints, tagPlace, type PipingFigures, type PipingRun } from "../pipingShapes.ts";
+import { bendRadii, pipingFigures, runPoints, tagPlace, type PipingFigures, type PipingRun } from "@rodeo.build/building/pipingShapes";
 import { store } from "../state.ts";
 import { truePath } from "@rodeo.build/site/stationShapes";
 import { toast } from "../toast.ts";

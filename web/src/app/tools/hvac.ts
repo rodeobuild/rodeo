@@ -43,7 +43,7 @@ import {
   type Splitter,
   type Transition,
   type TransitionAlign,
-} from "../hvacShapes.ts";
+} from "@rodeo.build/building/hvacShapes";
 import { upright } from "@rodeo.build/site/parkingShapes";
 import { placedSolid, type Solid } from "@rodeo.build/geom/solids3d";
 import { store } from "../state.ts";

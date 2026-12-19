@@ -4,7 +4,7 @@
 
 import { ADJACENCY_MATRIX, addDiagram, addLink, adjacencySettings, matrixWidth, STACKING_DIAGRAM } from "./adjacency.ts";
 import "./adjacency.css";
-import { bubbleGrid, parseAdjacency, splitRows, type AdjacencyOptions, type AdjacencyTable } from "./adjacencyShapes.ts";
+import { bubbleGrid, parseAdjacency, splitRows, type AdjacencyOptions, type AdjacencyTable } from "@rodeo.build/building/adjacencyShapes";
 import { attempt, setSelection, zoomToSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";

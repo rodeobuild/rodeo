@@ -24,7 +24,7 @@ import type { Attributes, ByClassGroup, EditSession, NewShape, PluginFieldSpec, 
 import { transferredSockets, type MissingSockets } from "@rodeo.build/stage/transferShapes";
 import { endKey, type DrawnCircuit } from "@rodeo.build/stage/listShapes";
 import { kindKey, type DeviceColumn, type DevicePlan, type HadDevice, type ListedDevice } from "@rodeo.build/stage/deviceListShapes";
-import { fingerprint } from "../../../app/adjacencyShapes.ts";
+import { fingerprint } from "@rodeo.build/building/adjacencyShapes";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { followEdits, registerPluginDrivers, type PluginDriver, type PluginHop, type PluginWidget } from "../../../app/ext.ts";
 import { hopArc, hopPoints, hopRefusal } from "@rodeo.build/stage/hopOver";

@@ -7,9 +7,9 @@
 import type { Attributes, EditSession, NewShape, NewSheetCell, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { appContext } from "./ext.ts";
-import { framingMember } from "./framingShapes.ts";
+import { framingMember } from "@rodeo.build/building/framingShapes";
 import { pointInPolygon, signedArea } from "@rodeo.build/geom/geom";
-import { joistFraming, takeOff, type CornerCondition, type EndCondition, type JoistSpec, type Member, type MemberKind } from "./joistShapes.ts";
+import { joistFraming, takeOff, type CornerCondition, type EndCondition, type JoistSpec, type Member, type MemberKind } from "@rodeo.build/building/joistShapes";
 import { colorMatcher } from "./pdfImport.ts";
 import { placeAtNextClick } from "./placeAt.ts";
 import { prism } from "@rodeo.build/geom/solids3d";

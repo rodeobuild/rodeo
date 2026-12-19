@@ -6,8 +6,8 @@
 
 import type { NewShape, Pt as PlanPt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { MATERIALS } from "../features/building/materials.ts";
-import { DOOR_CONFIGS, WINDOW_CONFIGS, checkedDoor, checkedWindow, drawDoor, drawWindow, type Drawn, type PartRole, type PlanShape, type Solid } from "./doorWindowShapes.ts";
-import { DOOR_FIELDS, WINDOW_FIELDS, doorParams, windowParams, type FieldDefault } from "./doorWindowFields.ts";
+import { DOOR_CONFIGS, WINDOW_CONFIGS, checkedDoor, checkedWindow, drawDoor, drawWindow, type Drawn, type PartRole, type PlanShape, type Solid } from "@rodeo.build/building/doorWindowShapes";
+import { DOOR_FIELDS, WINDOW_FIELDS, doorParams, windowParams, type FieldDefault } from "@rodeo.build/building/doorWindowFields";
 import type { PluginWidget } from "./ext.ts";
 
 const PLUGIN = 86;

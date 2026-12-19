@@ -6,7 +6,7 @@
 // space has gone goes with it.
 
 import type { Attributes, EditSession, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
-import { adjacencyScore, clampStrength, fingerprint, linkEnds, linkWeight, matrixDrawing, stackDrawing, type DiagramText, type MatrixCell, type StackRow } from "./adjacencyShapes.ts";
+import { adjacencyScore, clampStrength, fingerprint, linkEnds, linkWeight, matrixDrawing, stackDrawing, type DiagramText, type MatrixCell, type StackRow } from "@rodeo.build/building/adjacencyShapes";
 import { attempt, setEditGroup, turnAbout } from "./commands.ts";
 import { followEdits, registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
 import { pointInPolygon } from "@rodeo.build/geom/geom";

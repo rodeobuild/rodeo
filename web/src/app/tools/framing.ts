@@ -6,7 +6,7 @@
 // the width is drawn in the drawing's first dashed line type, and solid in a drawing without one.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { framingMember, MAX_MITER, type FramingMember } from "../framingShapes.ts";
+import { framingMember, MAX_MITER, type FramingMember } from "@rodeo.build/building/framingShapes";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { TwoPointTool, type Part } from "./detailing.ts";

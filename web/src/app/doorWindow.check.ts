@@ -28,8 +28,8 @@ import {
   type Kind,
   type PartShape,
 } from "./doorWindowDraw.ts";
-import { DOOR_FIELDS, WINDOW_FIELDS } from "./doorWindowFields.ts";
-import { DOOR_CONFIGS, WINDOW_CONFIGS } from "./doorWindowShapes.ts";
+import { DOOR_FIELDS, WINDOW_FIELDS } from "@rodeo.build/building/doorWindowFields";
+import { DOOR_CONFIGS, WINDOW_CONFIGS } from "@rodeo.build/building/doorWindowShapes";
 import type { NewShape } from "@rodeo.build/vwx";
 
 let failures = 0;
