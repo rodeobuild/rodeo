@@ -29,6 +29,7 @@ import {
   type KeyedWorldSet,
   type PickState,
 } from "@rodeo.build/geom/meshPick";
+import { boxUvsTs, faceNormalsTs, lineDistancesTs, pickChunksTs } from "@rodeo.build/geom/modelBuild";
 import { clipPlanes, sceneRadius } from "./view3dFit.ts";
 import { h } from "./dom.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
@@ -2919,7 +2920,7 @@ export class View3D {
         const t0 = fb.fill;
         fb.positions.set(src, t0 * 9);
         if (fb.uvs && m.uvs?.length === tris * 6) ownUvs(m.uvs, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6));
-        else if (fb.uvs) boxUvs(src, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6), fb.imageSize);
+        else if (fb.uvs) boxUvsTs(src, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6), fb.imageSize);
         fb.fill += tris;
         // its layer's box takes these in with the boxes rays are cast against (pickBoxes)
         fb.runs.push({ start: t0, end: fb.fill, obj, part });
@@ -2966,48 +2967,12 @@ export class View3D {
 
   /** The boxes rays are cast against (PickBoxes) for a face group being built; each run's box is taken into its layer's. */
   private pickBoxes(fb: FaceBuild): PickBoxes {
-    let count = 0;
-    for (const run of fb.runs) count += Math.ceil((run.end - run.start) / PICK_CHUNK);
-    const pick: PickBoxes = { start: new Uint32Array(count), end: new Uint32Array(count), obj: new Uint32Array(count), box: new Float32Array(count * 6) };
-    const xyz = fb.positions;
-    const whole = [0, 0, 0, 0, 0, 0];
-    let k = 0;
-    for (const run of fb.runs) {
-      whole.fill(Infinity, 0, 3);
-      whole.fill(-Infinity, 3, 6);
-      for (let t = run.start; t < run.end; t += PICK_CHUNK, k++) {
-        const stop = Math.min(run.end, t + PICK_CHUNK);
-        let x0 = Infinity;
-        let y0 = Infinity;
-        let z0 = Infinity;
-        let x1 = -Infinity;
-        let y1 = -Infinity;
-        let z1 = -Infinity;
-        for (let i = t * 9; i < stop * 9; i += 3) {
-          const x = xyz[i];
-          const y = xyz[i + 1];
-          const z = xyz[i + 2];
-          if (x < x0) x0 = x;
-          if (x > x1) x1 = x;
-          if (y < y0) y0 = y;
-          if (y > y1) y1 = y;
-          if (z < z0) z0 = z;
-          if (z > z1) z1 = z;
-        }
-        pick.start[k] = t;
-        pick.end[k] = stop;
-        pick.obj[k] = run.obj;
-        pick.box.set([x0, y0, z0, x1, y1, z1], k * 6);
-        whole[0] = Math.min(whole[0], x0);
-        whole[1] = Math.min(whole[1], y0);
-        whole[2] = Math.min(whole[2], z0);
-        whole[3] = Math.max(whole[3], x1);
-        whole[4] = Math.max(whole[4], y1);
-        whole[5] = Math.max(whole[5], z1);
-      }
-      this.growLayerBox(this.objectLayer[run.obj], whole[0], whole[1], whole[2], whole[3], whole[4], whole[5]);
-    }
-    return pick;
+    const chunks = pickChunksTs(fb.positions, fb.runs, PICK_CHUNK);
+    fb.runs.forEach((run, r) => {
+      const w = 6 * r;
+      this.growLayerBox(this.objectLayer[run.obj], chunks.whole[w], chunks.whole[w + 1], chunks.whole[w + 2], chunks.whole[w + 3], chunks.whole[w + 4], chunks.whole[w + 5]);
+    });
+    return { start: chunks.start, end: chunks.end, obj: chunks.obj, box: chunks.box };
   }
 
   /** Normals for shadows, made the first time a sun casts them on these faces. */
@@ -3554,21 +3519,7 @@ function averageColour(bitmap: ImageBitmap): THREE.Color | null {
  * lookup comes to nothing.
  */
 function faceNormals(positions: Float32Array): THREE.BufferAttribute {
-  const out = new Int8Array(positions.length);
-  for (let i = 0; i < positions.length; i += 9) {
-    const ux = positions[i + 3] - positions[i], uy = positions[i + 4] - positions[i + 1], uz = positions[i + 5] - positions[i + 2];
-    const vx = positions[i + 6] - positions[i], vy = positions[i + 7] - positions[i + 1], vz = positions[i + 8] - positions[i + 2];
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz);
-    // a sliver gets straight up rather than nothing
-    const [x, y, z] = len > 0 ? [nx / len, ny / len, nz / len] : [0, 0, 1];
-    for (let k = 0; k < 9; k += 3) {
-      out[i + k] = Math.round(x * 127);
-      out[i + k + 1] = Math.round(y * 127);
-      out[i + k + 2] = Math.round(z * 127);
-    }
-  }
-  return new THREE.BufferAttribute(out, 3, true);
+  return new THREE.BufferAttribute(faceNormalsTs(positions), 3, true);
 }
 
 /**
@@ -3813,15 +3764,7 @@ function lightTriangles(runs: readonly Run[], detail: number, visible: Uint8Arra
  * three's own (computeLineDistances) leaves indexed segments without them, so they drew solid.
  */
 function lineDistances(p: ArrayLike<number>): THREE.BufferAttribute {
-  const n = Math.floor(p.length / 6) * 2;
-  const d = new Float32Array(p.length / 3);
-  for (let v = 0; v < n; v += 2) {
-    const a = v * 3;
-    const joined = v > 0 && p[a] === p[a - 3] && p[a + 1] === p[a - 2] && p[a + 2] === p[a - 1];
-    d[v] = joined ? d[v - 1] : 0;
-    d[v + 1] = d[v] + Math.hypot(p[a + 3] - p[a], p[a + 4] - p[a + 1], p[a + 5] - p[a + 2]);
-  }
-  return new THREE.BufferAttribute(d, 1);
+  return new THREE.BufferAttribute(lineDistancesTs(p), 1);
 }
 
 /** The run that holds item `item` (a triangle or segment number), or null. Runs are sorted by start. */
@@ -3836,38 +3779,6 @@ function findRun(runs: readonly Run[], item: number): Run | null {
     else return run;
   }
   return null;
-}
-
-/**
- * Texture coordinates by box projection: each triangle is projected along its
- * dominant normal axis, and u/v are the other two world coordinates over the image size.
- * `tris` holds 9 floats per triangle, `out` gets 6.
- */
-function boxUvs(tris: Float32Array, out: Float32Array, size: number): void {
-  for (let t = 0, o = 0; t < tris.length; t += 9, o += 6) {
-    const ux = tris[t + 3] - tris[t];
-    const uy = tris[t + 4] - tris[t + 1];
-    const uz = tris[t + 5] - tris[t + 2];
-    const vx = tris[t + 6] - tris[t];
-    const vy = tris[t + 7] - tris[t + 1];
-    const vz = tris[t + 8] - tris[t + 2];
-    const nx = Math.abs(uy * vz - uz * vy);
-    const ny = Math.abs(uz * vx - ux * vz);
-    const nz = Math.abs(ux * vy - uy * vx);
-    let iu = 0; // dominant z: x and y
-    let iv = 1;
-    if (nx >= ny && nx >= nz) {
-      iu = 1; // dominant x: y and z
-      iv = 2;
-    } else if (ny >= nz) {
-      iu = 0; // dominant y: x and z
-      iv = 2;
-    }
-    for (let k = 0; k < 3; k++) {
-      out[o + 2 * k] = tris[t + 3 * k + iu] / size;
-      out[o + 2 * k + 1] = tris[t + 3 * k + iv] / size;
-    }
-  }
 }
 
 function releaseTexture(tex: THREE.Texture): void {
