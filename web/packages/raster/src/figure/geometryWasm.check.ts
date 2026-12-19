@@ -32,7 +32,7 @@ const callWasm = wasm as unknown as { call: (op: number, input: unknown) => unkn
 const realCall = callWasm.call;
 const moduleCalls = new Map<number, number>();
 callWasm.call = (op: number, input: unknown): unknown => {
-  if ((op === 1501 || op === 1502) && wasm.inUse()) {
+  if ((op === 1501 || op === 1502 || op === 1701) && wasm.inUse()) {
     moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
     return wasm.strict(op, input);
   }
@@ -127,9 +127,9 @@ const POSES: FigurePose[] = ["standing", "walking"];
 const BODIES: FigureBody[] = ["woman", "man"];
 const figures: FigureGeometry[] = [];
 for (const view of VIEWS) for (const pose of POSES) for (const body of BODIES) for (const guides of [false, true]) {
-  const beforeFig = calls(1501) + calls(1502);
+  const beforeFig = calls(1701);
   const withModule = figureGeometry(view, pose, body, guides);
-  check(calls(1501) + calls(1502) > beforeFig, `the figure ${view}/${pose}/${body} reached the module`);
+  check(calls(1701) > beforeFig, `the figure ${view}/${pose}/${body} reached the module`);
   await wasm.use(null);
   const alone = figureGeometry(view, pose, body, guides);
   await wasm.use(bytes);
@@ -155,7 +155,7 @@ const tsMs = best(() => figureGeometry("front", "standing", "woman", true));
 await wasm.use(bytes);
 console.log(`figureGeometry, standing woman, front, guides: TS ${tsMs.toFixed(2)} ms, module ${moduleMs.toFixed(2)} ms`);
 
-for (const op of [1501, 1502]) check(calls(op) > 0, `op ${op} reached the module`);
+for (const op of [1501, 1502, 1701]) check(calls(op) > 0, `op ${op} reached the module`);
 check(failures === 0, "no failures");
 console.log(failures === 0 ? "figure geometry checks: all passed" : `figure geometry checks: ${failures} failure(s)`);
 if (failures > 0) process.exit(1);

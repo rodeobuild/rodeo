@@ -782,10 +782,61 @@ function sideFigure(body: FigureBody, guides: boolean): FigureGeometry {
   };
 }
 
+/** The codes figureGeometry's module call takes (rust/src/figure_outline.rs, op 1701). */
+const VIEW_CODE: Readonly<Record<FigureView, number>> = { front: 0, back: 1, side: 2 };
+const POSE_CODE: Readonly<Record<FigurePose, number>> = { standing: 0, walking: 1 };
+const BODY_CODE: Readonly<Record<FigureBody, number>> = { woman: 0, man: 1 };
+
+/** The landmarks' names in the order the module answers them: the front and back views, then the side view. */
+const FRONT_LANDMARKS = [
+  "head_top", "chin", "neck_base", "crotch",
+  "shoulder_left", "bust_left", "waist_left", "hip_left", "knee_left", "ankle_left", "elbow_left", "wrist_left",
+  "shoulder_right", "bust_right", "waist_right", "hip_right", "knee_right", "ankle_right", "elbow_right", "wrist_right",
+  "center_waist",
+] as const;
+const SIDE_LANDMARKS = [
+  "head_top", "chin", "neck_base", "crotch", "center_waist",
+  "shoulder_left", "shoulder_right", "bust_left", "bust_right", "waist_left", "waist_right", "hip_left", "hip_right",
+  "knee_left", "knee_right", "ankle_left", "ankle_right", "elbow_left", "elbow_right", "wrist_left", "wrist_right",
+  "bust_front", "bust_back", "waist_front", "waist_back", "hip_front", "hip_back",
+] as const;
+
 /**
  * The figure's lines (`paths`) and its named points (`landmarks`), in head units: from the front or
  * the back, standing or walking, or in profile (which stands).
  */
 export function figureGeometry(view: FigureView, pose: FigurePose, body: FigureBody, guides: boolean): FigureGeometry {
+  const v = VIEW_CODE[view];
+  const p = POSE_CODE[pose];
+  const b = BODY_CODE[body];
+  // the whole figure in one call to the module (rust/src/figure_outline.rs, op 1701)
+  if (v !== undefined && p !== undefined && b !== undefined) {
+    const out = wasm.call(1701, [v, p, b, guides ? 1 : 0]);
+    if (out !== NO_WASM) return decodeFigure(out as Float64Array, view);
+  }
+  return figureGeometryTs(view, pose, body, guides);
+}
+
+/** Rebuild a figure from the module's flat answer: the path count; per path closed, kind, point count; the points; the landmarks. */
+function decodeFigure(f: Float64Array, view: FigureView): FigureGeometry {
+  const count = f[0];
+  const paths: FigurePath[] = [];
+  let at = 1 + count * 3;
+  for (let r = 0; r < count; r++) {
+    const head = 1 + r * 3;
+    const points: P[] = [];
+    for (let k = 0; k < f[head + 2]; k++, at += 2) points.push({ x: f[at], y: f[at + 1] });
+    paths.push({ points, closed: f[head] !== 0, kind: f[head + 1] !== 0 ? "guide" : "line" });
+  }
+  const names: readonly string[] = view === "side" ? SIDE_LANDMARKS : FRONT_LANDMARKS;
+  const landmarks: Record<string, P> = {};
+  names.forEach((name, i) => {
+    landmarks[name] = { x: f[at + 2 * i], y: f[at + 2 * i + 1] };
+  });
+  return { paths, landmarks };
+}
+
+/** figureGeometry's TypeScript body. */
+export function figureGeometryTs(view: FigureView, pose: FigurePose, body: FigureBody, guides: boolean): FigureGeometry {
   return view === "side" ? sideFigure(body, guides) : frontFigure(view, pose, body, guides);
 }
