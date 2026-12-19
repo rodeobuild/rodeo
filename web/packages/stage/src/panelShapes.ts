@@ -151,6 +151,14 @@ export const connectorPort = (code: string, port: number): string => (port > 0 ?
  */
 export function nextConnectorPorts(code: string, start: number, count: number, taken: ReadonlySet<string>): number[] {
   if (!(start > 0)) return Array.from({ length: count }, () => 0);
+  const out = wasm.call(1902, [[code], [start, count], [...taken]]);
+  if (out === NO_WASM) return nextConnectorPortsTs(code, start, count, taken);
+  return Array.from(out as Float64Array);
+}
+
+/** nextConnectorPorts' TypeScript body (the one that runs without stage.wasm). */
+export function nextConnectorPortsTs(code: string, start: number, count: number, taken: ReadonlySet<string>): number[] {
+  if (!(start > 0)) return Array.from({ length: count }, () => 0);
   const out: number[] = [];
   for (let n = whole(start); out.length < count; n++) if (!taken.has(connectorPort(code, n))) out.push(n);
   return out;

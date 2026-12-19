@@ -19,8 +19,36 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // nextPorts: (prefix and group; start panel, start port, count, size; taken keys; other panels)
         1 => next_ports_op(input),
+        // nextConnectorPorts: (the code; start, count; taken ports): from a start above 0 only
+        2 => next_connector_ports_op(input),
         _ => Err(format!("no operation {own} in panel_shapes")),
     }
+}
+
+/// nextConnectorPorts' operation (a start above 0; the TypeScript answers 0s for the others): the port numbers, in order.
+fn next_connector_ports_op(input: &Value) -> Result<Value, String> {
+    let code = match input.at(0).as_arr() {
+        Some([c]) => c.as_str().ok_or_else(|| hand("a code"))?.to_string(),
+        _ => return Err(hand("a code")),
+    };
+    let nums = input.at(1).nums().ok_or_else(|| hand("the start and the count are numbers"))?;
+    if nums.len() != 2 || nums.iter().any(|x| !x.is_finite()) || nums[1].fract() != 0.0 || nums[1] < 0.0 {
+        return Err(hand("a start and a whole count"));
+    }
+    let (start, count) = (nums[0], nums[1]);
+    let taken: HashSet<String> = strings(input.at(2), "the taken ports are strings")?.into_iter().collect();
+    // connectorPort: the code trimmed, then the port number's two digits or more (padStart 2)
+    let code = js::trim(&code).to_string();
+    let mut out: Vec<f64> = Vec::new();
+    let mut n = whole(start);
+    while (out.len() as f64) < count {
+        let key = format!("{}{:0>2}", code, js::num_to_string(n));
+        if !taken.contains(&key) {
+            out.push(n);
+        }
+        n += 1.0;
+    }
+    Ok(Value::F64s(out))
 }
 
 fn hand(why: &str) -> String {
