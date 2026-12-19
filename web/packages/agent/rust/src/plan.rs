@@ -1525,6 +1525,9 @@ fn round1(n: f64) -> f64 {
 }
 
 pub fn call(op: u32, input: &Value) -> Result<Value, String> {
+    if op == 21 {
+        return crate::read::stages(input.at(0));
+    }
     if op == 11 {
         let mut lines = line_list(input.at(0))?;
         let (fams, swaps) = find_families(&mut lines);

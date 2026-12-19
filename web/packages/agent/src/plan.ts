@@ -1139,6 +1139,142 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
   });
   if (!pieces.length) return nothing(`No parallel lines ${minT}–${maxT} mm apart were found, so no walls could be read from ${plural(segs.length, "line", "lines")}.`);
 
+  const st = stagesOf({ box, cell, maxT, segs, lines, fams, pieces, doors, texts, grid });
+  if (st.none === 1) return nothing(`No walls were found among ${plural(segs.length, "line", "lines")}: the parallel lines found don't run far enough to be walls.`);
+  if (st.none === 2) return nothing(`No walls were found among ${plural(segs.length, "line", "lines")}: the only parallel lines a wall's thickness apart are short pieces standing alone (furniture, fixtures).`);
+
+  // ---- what was left out ----------------------------------------------------------------
+  const { openings, rooms } = st;
+  const { cavity, doubles, overlapping, throughDoors, alone, stubs } = st;
+  const kwLen = st.walls.length;
+  const total = st.total;
+  const ts = st.thick;
+  const segUse: Use[] = new Array<Use>(segs.length).fill("");
+  for (const l of lines) for (const s of l.src) segUse[s] = l.use;
+  let furniture = 0;
+  let outside = 0;
+  const furnitureIds = new Set<string>();
+  const roomPolys = rooms.map((r) => r.outline);
+  segs.forEach((s, i) => {
+    if (segUse[i] === "furniture") {
+      furniture++;
+      furnitureIds.add(s.id);
+      return;
+    }
+    if (segUse[i] !== "") return;
+    const m = lerp(s.a, s.b, 0.5);
+    if (roomPolys.some((poly) => inside(m, poly))) {
+      furniture++;
+      furnitureIds.add(s.id);
+    } else outside++;
+  });
+  const count = (u: Use): number => segUse.filter((x) => x === u).length;
+
+  const kinds = (t: PlanOpening["type"]): number => openings.filter((o) => o.type === t).length;
+  notes.push(
+    `Read ${plural(kwLen, "wall", "walls")} (${(total / 1000).toFixed(1)} m of centre line, ${Math.min(...ts) === Math.max(...ts) ? `${ts[0]} mm` : `${Math.min(...ts)}–${Math.max(...ts)} mm`} thick), ${plural(kinds("door"), "door", "doors")}, ${plural(kinds("window"), "window", "windows")}, ${plural(kinds("opening"), "plain opening", "plain openings")} and ${plural(rooms.length, "room", "rooms")}.`,
+  );
+  if (st.hasOuter) {
+    notes.push(`The external walls form a closed loop (${plural(st.around, "wall", "walls")}, ${(-st.outerArea / 1e6).toFixed(1)} m² to their centre lines).`);
+  } else {
+    notes.push(`The walls don't close into a loop, so no rooms were found (${plural(st.free, "wall end is", "wall ends are")} free).`);
+  }
+  if (rooms.length) notes.push("Room areas are measured to the wall centre lines.");
+  if (cavity) notes.push(`${plural(cavity, "wall is", "walls are")} drawn with three or more lines (cavity walls, linings) and read as one wall to its outer lines.`);
+  if (throughDoors) notes.push(`${plural(throughDoors, "wall end was", "wall ends were")} extended through a door or window to the wall across it.`);
+  if (doubles) notes.push(`${plural(doubles, "door is a pair", "doors are pairs")} of leaves, so no single hinge is given.`);
+  const unusedSwings = doors.filter((d) => !d.used).length;
+  if (unusedSwings) notes.push(`${plural(unusedSwings, "door swing has", "door swings have")} no gap in a wall to sit in and ${unusedSwings === 1 ? "was" : "were"} left out.`);
+  const dims = count("dim");
+  if (dims) notes.push(`${plural(dims, "dimension line, tick or extension line was", "dimension lines, ticks and extension lines were")} left out${dimLines ? ` (${plural(dimLines, "dimension line", "dimension lines")} found by their ticks)` : ""}.`);
+  if (ladders.treads || count("stair")) notes.push(`${plural(count("stair"), "stair line was", "stair lines were")} left out${ladders.flights ? ` (${plural(ladders.treads, "tread", "treads")} in ${plural(ladders.flights, "flight", "flights")})` : ""}: stairs aren't walls and aren't modelled here.`);
+  const hatching = count("hatch") + count("inside");
+  if (hatching) notes.push(`${plural(hatching, "hatch line", "hatch lines")} (inside walls, or evenly spaced runs) left out.`);
+  if (count("grid")) notes.push(`${plural(count("grid"), "grid line", "grid lines")} left out.`);
+  if (furniture) notes.push(`${plural(furniture, "line", "lines")} inside rooms or classed as furniture (${plural(furnitureIds.size, "object", "objects")}) taken as furniture and fixtures and left out.`);
+  if (alone) notes.push(`${plural(alone, "short pair", "short pairs")} of parallel lines standing apart from the walls (furniture, fixtures) left out.`);
+  if (stubs) notes.push(`${plural(stubs, "short thick stub", "short thick stubs")} standing out from walls (cupboards, worktops) left out.`);
+  if (overlapping) notes.push(`${plural(overlapping, "pairing", "pairings")} of lines inside or alongside walls (window lines, jambs, things against walls) not taken as walls.`);
+  if (outside) notes.push(`${plural(outside, "line", "lines")} outside the rooms left out.`);
+  const loose = arcs.length - doors.filter((d) => d.used).length;
+  if (loose) notes.push(`${plural(loose, "arc or circle", "arcs and circles")} not read as door swings left out.`);
+
+  return {
+    walls: st.walls,
+    openings,
+    rooms,
+    bounds: st.bounds,
+    notes,
+  };
+
+}
+
+
+
+/** what the stages of read() build, and the counts its notes are made from; none is 1 or 2 when no walls were read */
+interface Stage {
+  none: number;
+  walls: PlanWall[];
+  openings: PlanOpening[];
+  rooms: PlanRoom[];
+  bounds: PlanReading["bounds"];
+  total: number;
+  thick: number[];
+  cavity: number;
+  doubles: number;
+  overlapping: number;
+  throughDoors: number;
+  alone: number;
+  stubs: number;
+  hasOuter: boolean;
+  around: number;
+  outerArea: number;
+  free: number;
+}
+
+interface StageArgs {
+  box: PlanReading["bounds"];
+  cell: number;
+  maxT: number;
+  segs: { a: Pt; b: Pt; id: string; cls: string }[];
+  lines: Line[];
+  fams: Family[];
+  pieces: Piece[];
+  doors: Door[];
+  texts: { at: Pt; text: string; id: string }[];
+  grid: Grid;
+}
+
+function noneStage(none: number): Stage {
+  return { none, walls: [], openings: [], rooms: [], bounds: { x0: 0, y0: 0, x1: 0, y1: 0 }, total: 0, thick: [], cavity: 0, doubles: 0, overlapping: 0, throughDoors: 0, alone: 0, stubs: 0, hasOuter: false, around: 0, outerArea: 0, free: 0 };
+}
+
+/** the stages of read(), routed to agent.wasm (operation 21); the module returns the uses and used flags, which are set here as stagesTs sets them */
+function stagesOf(a: StageArgs): Stage {
+  const wire = {
+    box: a.box,
+    cell: a.cell,
+    maxT: a.maxT,
+    parallel: PARALLEL,
+    segIds: a.segs.map((s) => s.id),
+    lines: a.lines.map((l) => ({ a: l.a, b: l.b, len: l.len, src: l.src, hint: l.hint, x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, use: l.use })),
+    fams: a.fams.map((f) => ({ u: f.u, n: f.n })),
+    pieces: a.pieces.map((p) => ({ f: p.f, x0: p.x0, x1: p.x1, lo0: p.lo0, hi0: p.hi0, lo1: p.lo1, hi1: p.hi1, lines: [...p.lines] })),
+    doors: a.doors.map((d) => ({ id: d.id, c: d.c, r: d.r, ends: d.ends, open: d.open, leaf: d.leaf.map((l) => ({ src: l.src, line: a.lines.indexOf(l) })) })),
+    texts: a.texts.map((t) => ({ at: t.at, text: t.text })),
+  };
+  const out = wasm.call(21, [wire]);
+  if (out === NO_WASM) return stagesTs(a);
+  const r = out as { none: number; uses: string[]; doorsUsed: boolean[] } & Omit<Stage, "none">;
+  if (r.none) return noneStage(r.none);
+  a.lines.forEach((l, k) => (l.use = r.uses[k] as Use));
+  a.doors.forEach((d, k) => (d.used = r.doorsUsed[k]));
+  return { ...r, none: 0 };
+}
+
+/** the stages of read() in TypeScript (the fallback for stagesOf) */
+function stagesTs(a: StageArgs): Stage {
+  const { box, cell, maxT, segs, lines, fams, pieces, doors, texts, grid } = a;
   const runAt = (r: Run, x: number): Pt => add(mul(fams[r.f].u, x), mul(fams[r.f].n, r.al + r.be * x));
   const doorGrid = new Grid(box.x0, box.y0, cell, doors.length);
   doors.forEach((d, k) => doorGrid.segment(k, d.c, d.c, 0));
@@ -1314,7 +1450,7 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
     first.push(w);
     firstGrid.segment(first.length - 1, a, b, c.t / 2 + SNAP);
   }
-  if (!first.length) return nothing(`No walls were found among ${plural(segs.length, "line", "lines")}: the parallel lines found don't run far enough to be walls.`);
+  if (!first.length) return noneStage(1);
 
   // ---- junctions: ends extended or trimmed to where centre lines meet -----------------
   const SIN_MIN = Math.sin(20 * DEG);
@@ -1455,7 +1591,7 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
   });
   meets = meets.filter((m) => !walls[m.i].gone && !walls[m.j].gone);
   const keptIdx = walls.map((_, i) => i).filter((i) => !walls[i].gone);
-  if (!keptIdx.length) return nothing(`No walls were found among ${plural(segs.length, "line", "lines")}: the only parallel lines a wall's thickness apart are short pieces standing alone (furniture, fixtures).`);
+  if (!keptIdx.length) return noneStage(2);
   const outIndex = new Int32Array(walls.length).fill(-1);
   keptIdx.forEach((i, k) => (outIndex[i] = k));
 
@@ -1656,7 +1792,6 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
     }
     outWalls.push({ a: rpt(w.a), b: rpt(w.b), thickness: round(w.t), ids: [...idsOf(used)] });
   }
-  for (const d of doors) if (d.used) for (const l of d.leaf) l.use = "opening";
 
   // ---- rooms: the regions the centre lines enclose -------------------------------------
   const nodes: Pt[] = [];
@@ -1787,28 +1922,19 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
     rooms.push(room);
   }
 
-  // ---- what was left out ----------------------------------------------------------------
-  const segUse: Use[] = new Array<Use>(segs.length).fill("");
-  for (const l of lines) for (const s of l.src) segUse[s] = l.use;
-  let furniture = 0;
-  let outside = 0;
-  const furnitureIds = new Set<string>();
-  const roomPolys = rooms.map((r) => r.outline);
-  segs.forEach((s, i) => {
-    if (segUse[i] === "furniture") {
-      furniture++;
-      furnitureIds.add(s.id);
-      return;
+  const outer = faces.filter((f) => f.area < 0).sort((p, q) => p.area - q.area)[0];
+  let around = 0;
+  if (rooms.length && outer) {
+    const set = new Set<number>();
+    for (let k = 0; k < outer.loop.length; k++) {
+      const a = outer.loop[k];
+      const b = outer.loop[(k + 1) % outer.loop.length];
+      const wall = adj[a].get(b);
+      if (wall !== undefined && wall >= 0) set.add(outIndex[wall]);
     }
-    if (segUse[i] !== "") return;
-    const m = lerp(s.a, s.b, 0.5);
-    if (roomPolys.some((poly) => inside(m, poly))) {
-      furniture++;
-      furnitureIds.add(s.id);
-    } else outside++;
-  });
-  const count = (u: Use): number => segUse.filter((x) => x === u).length;
-
+    around = set.size;
+  }
+  const free = keptIdx.reduce((s, i) => s + (endMet(i, 0, meets) ? 0 : 1) + (endMet(i, 1, meets) ? 0 : 1), 0);
   const kw = keptIdx.map((i) => walls[i]);
   let x0 = Infinity;
   let y0 = Infinity;
@@ -1822,54 +1948,24 @@ function read(input: PlanInput, opts: PlanOptions): PlanReading {
       y1 = Math.max(y1, p.y + w.t / 2);
     }
   }
-  const total = kw.reduce((s, w) => s + dist(w.a, w.b), 0);
-  const ts = kw.map((w) => Math.round(w.t));
-  const kinds = (t: PlanOpening["type"]): number => openings.filter((o) => o.type === t).length;
-  notes.push(
-    `Read ${plural(kw.length, "wall", "walls")} (${(total / 1000).toFixed(1)} m of centre line, ${Math.min(...ts) === Math.max(...ts) ? `${ts[0]} mm` : `${Math.min(...ts)}–${Math.max(...ts)} mm`} thick), ${plural(kinds("door"), "door", "doors")}, ${plural(kinds("window"), "window", "windows")}, ${plural(kinds("opening"), "plain opening", "plain openings")} and ${plural(rooms.length, "room", "rooms")}.`,
-  );
-  const outer = faces.filter((f) => f.area < 0).sort((p, q) => p.area - q.area)[0];
-  if (rooms.length && outer) {
-    const around = new Set<number>();
-    for (let k = 0; k < outer.loop.length; k++) {
-      const a = outer.loop[k];
-      const b = outer.loop[(k + 1) % outer.loop.length];
-      const wall = adj[a].get(b);
-      if (wall !== undefined && wall >= 0) around.add(outIndex[wall]);
-    }
-    notes.push(`The external walls form a closed loop (${plural(around.size, "wall", "walls")}, ${(-outer.area / 1e6).toFixed(1)} m² to their centre lines).`);
-  } else {
-    const free = keptIdx.reduce((s, i) => s + (endMet(i, 0, meets) ? 0 : 1) + (endMet(i, 1, meets) ? 0 : 1), 0);
-    notes.push(`The walls don't close into a loop, so no rooms were found (${plural(free, "wall end is", "wall ends are")} free).`);
-  }
-  if (rooms.length) notes.push("Room areas are measured to the wall centre lines.");
-  if (cavity) notes.push(`${plural(cavity, "wall is", "walls are")} drawn with three or more lines (cavity walls, linings) and read as one wall to its outer lines.`);
-  if (throughDoors) notes.push(`${plural(throughDoors, "wall end was", "wall ends were")} extended through a door or window to the wall across it.`);
-  if (doubles) notes.push(`${plural(doubles, "door is a pair", "doors are pairs")} of leaves, so no single hinge is given.`);
-  const unusedSwings = doors.filter((d) => !d.used).length;
-  if (unusedSwings) notes.push(`${plural(unusedSwings, "door swing has", "door swings have")} no gap in a wall to sit in and ${unusedSwings === 1 ? "was" : "were"} left out.`);
-  const dims = count("dim");
-  if (dims) notes.push(`${plural(dims, "dimension line, tick or extension line was", "dimension lines, ticks and extension lines were")} left out${dimLines ? ` (${plural(dimLines, "dimension line", "dimension lines")} found by their ticks)` : ""}.`);
-  if (ladders.treads || count("stair")) notes.push(`${plural(count("stair"), "stair line was", "stair lines were")} left out${ladders.flights ? ` (${plural(ladders.treads, "tread", "treads")} in ${plural(ladders.flights, "flight", "flights")})` : ""}: stairs aren't walls and aren't modelled here.`);
-  const hatching = count("hatch") + count("inside");
-  if (hatching) notes.push(`${plural(hatching, "hatch line", "hatch lines")} (inside walls, or evenly spaced runs) left out.`);
-  if (count("grid")) notes.push(`${plural(count("grid"), "grid line", "grid lines")} left out.`);
-  if (furniture) notes.push(`${plural(furniture, "line", "lines")} inside rooms or classed as furniture (${plural(furnitureIds.size, "object", "objects")}) taken as furniture and fixtures and left out.`);
-  const alone = walls.filter((w) => w.gone === "alone").length;
-  const stubs = walls.filter((w) => w.gone === "stub").length;
-  if (alone) notes.push(`${plural(alone, "short pair", "short pairs")} of parallel lines standing apart from the walls (furniture, fixtures) left out.`);
-  if (stubs) notes.push(`${plural(stubs, "short thick stub", "short thick stubs")} standing out from walls (cupboards, worktops) left out.`);
-  if (overlapping) notes.push(`${plural(overlapping, "pairing", "pairings")} of lines inside or alongside walls (window lines, jambs, things against walls) not taken as walls.`);
-  if (outside) notes.push(`${plural(outside, "line", "lines")} outside the rooms left out.`);
-  const loose = arcs.length - doors.filter((d) => d.used).length;
-  if (loose) notes.push(`${plural(loose, "arc or circle", "arcs and circles")} not read as door swings left out.`);
-
   return {
+    none: 0,
     walls: outWalls,
     openings,
     rooms,
     bounds: x0 <= x1 ? { x0: round(x0), y0: round(y0), x1: round(x1), y1: round(y1) } : box,
-    notes,
+    total: kw.reduce((s, w) => s + dist(w.a, w.b), 0),
+    thick: kw.map((w) => Math.round(w.t)),
+    cavity,
+    doubles,
+    overlapping,
+    throughDoors,
+    alone: walls.filter((w) => w.gone === "alone").length,
+    stubs: walls.filter((w) => w.gone === "stub").length,
+    hasOuter: !!(rooms.length && outer),
+    around,
+    outerArea: outer ? outer.area : 0,
+    free,
   };
 }
 

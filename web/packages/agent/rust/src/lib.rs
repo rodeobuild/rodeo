@@ -8,6 +8,7 @@
 pub mod check3d;
 pub mod grid;
 pub mod plan;
+pub mod read;
 
 use rodeo_format::Value;
 
