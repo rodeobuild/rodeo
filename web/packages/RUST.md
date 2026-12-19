@@ -791,6 +791,20 @@ shiftRaster 4.9 against 0.9, quick-mask tint 6.5 against 2.1, figure 2.0 against
 against 42. qr encode (68 bytes) 1.48 against 0.24 ms. stage truss members 10.0 against 6.4 µs, lectern height 14.4
 against 2.2.
 
+- Editing picks (2026-12-19), all routed and bit-identical, all paying the same cost: the drawing's arrays cross on
+  every call. 3D selection gather (geom op 4001), 1M triangles: 1.31 against 2.62 ms. 2D bounds index (module 50),
+  100k objects: pack 0.94 against 2.14 ms, cull 0.59 against 1.0, box select 0.89 against 1.09, click candidates 0.68
+  against 1.66. Snap query (op 1400) wins busy queries (200 near edges 1.32 against 0.18 ms) but copies its candidate
+  edges per query. One lever for all four: keep the layer's packed bounds, the snap grid and the 3D positions in the
+  module between calls (rebuilt where the TypeScript rebuilds its index), so a click, a cull or a selection sends only
+  the point, the window or the picked set. Mesh import's corner placing (op 3002), 1M corners: 4.27 against 8.18 ms,
+  and facesAt still rebuilds number[][] for addMeshes (the flat MeshPart.faces decision).
+- Wins of the same round, for reference: texture colorize (raster op 2004, 1024x768) 207 against 25.6 ms, alpha mask
+  4.39 against 0.87, Render Bitmap unmixed 21.9 against 10.9, render export pack faces (1M corners) 87.6 against 41.7;
+  rhino export prisms (300 pieces, op 72) 5.88 against 1.53, projected UVs 0.72 against 0.42; the SVG export routed
+  whole (10k shapes) 44.4 against 17.8 ms (the 59.4/25.6 ms above did not reproduce); vwx mesh parts' boxes (op 1430,
+  2,000 parts) 4.92 against 0.67.
+
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 
 A warmed module's first call pays only for the code its warm-up did not reach. Measured in fresh Node processes
