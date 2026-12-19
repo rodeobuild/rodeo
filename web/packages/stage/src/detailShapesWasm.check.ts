@@ -14,7 +14,10 @@ import {
   battLoopsTs,
   breakLineTs,
   plantRowTs,
+  placed,
   placedTs,
+  flatPts,
+  ptsOfFlat,
   rigidInsulationTs,
   unitCoursesTs,
   type InsulationSide,
@@ -139,9 +142,9 @@ for (let seed = 1; seed <= 2000; seed++) {
     const want = placedTs(pts, at, angle);
     cases++;
     if (want.length) nonEmpty++;
-    const got = strictOr(6, [pts.map((p) => [p.x, p.y]), [at.x, at.y], angle]);
+    const got = strictOr(6, [flatPts(pts), [at.x, at.y], angle]);
     if (got === HANDED) handed++;
-    else check(same(got, want), `placed seed ${seed}`);
+    else check(same(ptsOfFlat(got as Float64Array), want), `placed seed ${seed}`);
   }
 
   // unitCourses(a, b, c)
@@ -186,7 +189,7 @@ const time = (f: () => unknown): number => {
 const tsWall = time(() => unitCoursesTs(from, to, wall));
 const wasmWall = time(() => strictOr(7, [[from.x, from.y], [to.x, to.y], wall.length, wall.height, wall.joint, wall.courses]));
 const tsPlaced = time(() => placedTs(pts, { x: 10, y: 20 }, 0.7));
-const wasmPlaced = time(() => strictOr(6, [pts.map((p) => [p.x, p.y]), [10, 20], 0.7]));
+const wasmPlaced = time(() => placed(pts, { x: 10, y: 20 }, 0.7));
 console.log(`timing, unitCourses 6 m wall: ${(tsWall * 1000).toFixed(2)} µs TypeScript, ${(wasmWall * 1000).toFixed(2)} µs module`);
 console.log(`timing, placed 200 points: ${(tsPlaced * 1000).toFixed(2)} µs TypeScript, ${(wasmPlaced * 1000).toFixed(2)} µs module`);
 

@@ -226,8 +226,25 @@ export function lumberSection(width: number, depth: number, mark: LumberMark): {
 
 /** Points turned by `angle` (radians) about the origin and moved to `at`. */
 export function placed(pts: readonly Pt[], at: Pt, angle: number): Pt[] {
-  const out = wasm.call(6, [pts.map((p) => [p.x, p.y]), [at.x, at.y], angle]);
-  return out !== NO_WASM ? (out as Pt[]) : placedTs(pts, at, angle);
+  const out = wasm.call(6, [flatPts(pts), [at.x, at.y], angle]);
+  return out !== NO_WASM ? ptsOfFlat(out as Float64Array) : placedTs(pts, at, angle);
+}
+
+/** Points as one flat [x0, y0, x1, y1, ...] list, the form op 6 takes (two bulk copies a call, not one array per point). */
+export function flatPts(pts: readonly Pt[]): Float64Array {
+  const flat = new Float64Array(pts.length * 2);
+  for (let i = 0; i < pts.length; i++) {
+    flat[2 * i] = pts[i]!.x;
+    flat[2 * i + 1] = pts[i]!.y;
+  }
+  return flat;
+}
+
+/** Points back from a flat [x0, y0, x1, y1, ...] list. */
+export function ptsOfFlat(flat: ArrayLike<number>): Pt[] {
+  const out: Pt[] = new Array(flat.length >> 1);
+  for (let i = 0; i < out.length; i++) out[i] = { x: flat[2 * i]!, y: flat[2 * i + 1]! };
+  return out;
 }
 
 /** placed's TypeScript body (the one that runs without stage.wasm). */

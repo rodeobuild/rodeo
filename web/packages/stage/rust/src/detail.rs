@@ -296,12 +296,24 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                 None => Value::Null,
             })
         }
-        // placed(pts, at, angle)
+        // placed(flat, at, angle): the points cross as one flat [x0, y0, x1, y1, ...] list (a Float64Array) and come
+        // back the same way, so a call costs two bulk copies rather than an object per point.
         6 => {
-            let pts = pts_arg(input.at(0))?;
+            let flat = input.at(0).nums().ok_or("the points are a flat list of numbers")?;
+            if flat.len() % 2 != 0 {
+                return Err("the points are a flat list of x, y pairs".into());
+            }
+            finite(&flat)?;
+            let pts: Vec<P> = flat.chunks_exact(2).map(|c| P { x: c[0], y: c[1] }).collect();
             let at = pt_arg(input.at(1))?;
             let angle = num_arg(input.at(2), "the angle")?;
-            Ok(pts_value(&placed(&pts, at, angle)))
+            let out = placed(&pts, at, angle);
+            let mut back = Vec::with_capacity(out.len() * 2);
+            for p in out {
+                back.push(p.x);
+                back.push(p.y);
+            }
+            Ok(Value::F64s(back))
         }
         // unitCourses(a, b, length, height, joint, courses)
         7 => {
