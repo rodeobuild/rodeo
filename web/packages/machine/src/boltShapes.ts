@@ -9,6 +9,8 @@
 // are mm.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { hexSide, hexTop } from "./nutShapes.ts";
 import { axisProfile, circleOutline, clipOutline, lathe, onEdge, polygonBody, prism, tube, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
 import { arc, type FastenerDrawing } from "./rivetShapes.ts";
@@ -264,7 +266,7 @@ function offset(path: readonly Pt[], r: number): Pt[] {
 }
 
 /** An eye bolt from the front (looking through its eye), side, top or bottom. */
-export function eyeBolt(e: EyeBolt, view: BoltView, beyond: number | null): BoltDrawing {
+export function eyeBoltTs(e: EyeBolt, view: BoltView, beyond: number | null): BoltDrawing {
   const d = empty();
   const t = e.shank.thread;
   const r = t.diameter / 2;
@@ -329,6 +331,56 @@ export function eyeBolt(e: EyeBolt, view: BoltView, beyond: number | null): Bolt
   }
   if (beyond !== null) d.lines.push(vertical(0, top + beyond, -e.shank.length - beyond), horizontal(cy, -half - beyond, half + beyond));
   return { ...d, locus: c };
+}
+
+// The routed exports (module 13 in machine.wasm, rust/src/bolt_shapes.rs): each builds its whole drawing in one call, its
+// points back as flat lists, and falls back on its TypeScript body when the module is not in or hands its input over.
+
+const DISPLAYS = ["asme", "iso", "schematic", "detailed"];
+const VIEWS = ["front", "side", "top", "bottom"];
+const EYE_TYPES = ["plain", "shoulder", "bent"];
+
+/** A drawing as machine.wasm returns it: each run's points flat with its count, the circles and the locus flat. */
+interface FlatBoltDrawing {
+  readonly outlines: Float64Array;
+  readonly outlineLens: readonly number[];
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly circles: Float64Array;
+  readonly hidden: Float64Array;
+  readonly hiddenLens: readonly number[];
+  readonly locus: Float64Array;
+}
+
+/** The runs of a flat point list, cut by each run's count of points. */
+function boltRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
+  const out: Pt[][] = [];
+  let i = 0;
+  for (const n of lens) {
+    const run: Pt[] = [];
+    for (let k = 0; k < n; k++, i += 2) run.push({ x: flat[i]!, y: flat[i + 1]! });
+    out.push(run);
+  }
+  return out;
+}
+
+/** A bolt drawing from the module's answer (the keys in the order the TypeScript bodies make them). */
+function boltDrawingOf(v: unknown): BoltDrawing {
+  const f = v as FlatBoltDrawing;
+  const circles: BoltDrawing["circles"][number][] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return { outlines: boltRuns(f.outlines, f.outlineLens), lines: boltRuns(f.lines, f.lineLens), circles, arcs: [], hidden: boltRuns(f.hidden, f.hiddenLens), locus: { x: f.locus[0]!, y: f.locus[1]! } };
+}
+
+/** A shank as the module takes it: the thread's diameter and pitch, the length, the threaded length, the display's index. */
+const shankNumbers = (s: Shank): number[] => [s.thread.diameter, s.thread.pitch, s.length, s.threadLength, DISPLAYS.indexOf(s.display)];
+
+/** An eye bolt from the front (looking through its eye), side, top or bottom. */
+export function eyeBolt(e: EyeBolt, view: BoltView, beyond: number | null): BoltDrawing {
+  const numbers = [EYE_TYPES.indexOf(e.type), ...shankNumbers(e.shank), e.inside, e.section, e.shoulder, e.shoulderHeight, VIEWS.indexOf(view)];
+  if (!numbers.every(Number.isFinite) || (beyond !== null && !Number.isFinite(beyond))) return eyeBoltTs(e, view, beyond);
+  const out = wasm.call(1301, [...numbers, beyond]);
+  return out !== NO_WASM ? boltDrawingOf(out) : eyeBoltTs(e, view, beyond);
 }
 
 // ---- swing bolts and swing eye bolts ------------------------------------------------------------

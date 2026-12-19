@@ -826,6 +826,28 @@ fn drawing_value(d: &D) -> Value {
     )
 }
 
+/// A bolt's or screw's shank as boltShapes.ts's shank draws it, before it is placed: a plain straight part `plain` long
+/// (none at 0, or below 1e-9) then the thread `thread_length` long with its end chamfered by the thread's depth
+/// (endChamfer), shaft-drawn with `display` (0 asme .. 3 detailed) and no centre drill. Gives its outlines (the edge
+/// first), lines and hidden lines, as shaftDrawing gives them.
+pub(crate) fn shank_runs(plain: f64, outside: f64, pitch: f64, thread_length: f64, display: u8) -> Result<(Vec<Vec<P>>, Vec<Vec<P>>, Vec<Vec<P>>), String> {
+    let thread = Thread { outside, pitch, angle: 60.0, flat_top: 0.125, flat_bottom: 0.25, starts: 1.0, left_hand: false, relief: 0 };
+    let chamfer = thread_depth(&thread);
+    let plain_end = |d: f64, c: f64| End { diameter: d, style: if c > 0.0 { 1 } else { 0 }, chamfer_length: c, chamfer_angle: 45.0, fillet_radius: 0.0 };
+    let mut segments = Vec::with_capacity(2);
+    if plain > 1e-9 {
+        segments.push(Seg { kind: 0, length: plain, left: plain_end(outside, 0.0), right: plain_end(outside, 0.0), thread: None, keyway: None, groove: None, flats: None });
+    }
+    segments.push(Seg { kind: 2, length: thread_length, left: plain_end(outside, 0.0), right: plain_end(outside, chamfer), thread: Some(thread), keyway: None, groove: None, flats: None });
+    let d = shaft_drawing(&Shaft { segments, threads: display, centre_drill: None }, None)?;
+    Ok((d.outlines, d.lines, d.hidden))
+}
+
+/// A bolt thread's end chamfer, as far as its root (boltShapes.ts's endChamfer: the thread depth of its 60 degree form).
+pub(crate) fn end_chamfer(outside: f64, pitch: f64) -> f64 {
+    thread_depth(&Thread { outside, pitch, angle: 60.0, flat_top: 0.125, flat_bottom: 0.25, starts: 1.0, left_hand: false, relief: 0 })
+}
+
 /// The operations of module 9: op % 100 (1 is shaftDrawing, op 901).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
