@@ -3,7 +3,9 @@
 //! trunkFaces (a round post's faces), 603 prismFaces (a slab's top, bottom and sides), 604 bedFace (a flat face over a
 //! ring), 605 signedArea (the area inside a ring), 606 perimeter (the length round a ring), 607 absAreas (the absolute
 //! signed area of each of many rings, in one call), 608 absAreas read from a room the TypeScript wrote (no copy in the
-//! message: its flat rings are in the module's memory already).
+//! message), 609 absAreas that also holds each ring under a key (the rings are copied in once), 610 the areas of held rings
+//! by key (-1 when a key is not held), 611 drop a held ring. Held rings are kept under keys the TypeScript hands out, so
+//! a read sends 4 bytes a ring; a renewed module holds none, and answers -1 until the rings are held again.
 //!
 //! Faces come back as one flat list of coordinates and one list of how many numbers each face has: `[flat, lengths]`
 //! (Float64Array, Uint32Array), not one list per face. The TypeScript rebuilds the number[][] in one loop. Points cross as
@@ -11,8 +13,10 @@
 
 use crate::points2;
 use rodeo_format::js;
-use rodeo_format::wasm::to_typescript;
+use rodeo_format::wasm::{held_changed, to_typescript};
 use rodeo_format::Value;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f64::consts::PI;
 
 /// steps round a canopy or trunk, and up a canopy (landmarkShapes.ts's ROUND and UP)
@@ -170,6 +174,21 @@ fn ring_areas(f: &[f64], counts: &[f64]) -> Result<Vec<f64>, String> {
     ring_areas_checked(f, counts)
 }
 
+/// The absolute area of one ring (x, y pairs, finite): the terms in signedArea's order, corner i with corner i + 1, the
+/// last with the first, then halved.
+fn ring_area(ring: &[f64]) -> f64 {
+    let m = ring.len() / 2;
+    let mut a = 0.0;
+    if m > 0 {
+        for (p, q) in ring.chunks_exact(2).zip(ring.chunks_exact(2).skip(1)) {
+            a += p[0] * q[1] - q[0] * p[1];
+        }
+        let (last, first) = (&ring[2 * (m - 1)..2 * m], &ring[..2]);
+        a += last[0] * first[1] - first[0] * last[1];
+    }
+    (a / 2.0).abs()
+}
+
 /// ring_areas on points already known to be finite pairs.
 fn ring_areas_checked(f: &[f64], counts: &[f64]) -> Result<Vec<f64>, String> {
     let n = f.len() / 2;
@@ -183,19 +202,7 @@ fn ring_areas_checked(f: &[f64], counts: &[f64]) -> Result<Vec<f64>, String> {
         if end > n {
             return Err(to_typescript("the counts run past the points"));
         }
-        // the corners of this ring, as x, y pairs; the terms in signedArea's order: corner i with corner i + 1, the last
-        // with the first
-        let ring = &f[2 * at..2 * end];
-        let m = end - at;
-        let mut a = 0.0;
-        if m > 0 {
-            for (p, q) in ring.chunks_exact(2).zip(ring.chunks_exact(2).skip(1)) {
-                a += p[0] * q[1] - q[0] * p[1];
-            }
-            let (last, first) = (&ring[2 * (m - 1)..2 * m], &ring[..2]);
-            a += last[0] * first[1] - first[0] * last[1];
-        }
-        out.push((a / 2.0).abs());
+        out.push(ring_area(&f[2 * at..2 * end]));
         at = end;
     }
     if at != n {
@@ -234,6 +241,112 @@ fn abs_areas_room(input: &Value) -> Result<Vec<f64>, String> {
     ring_areas(f, &counts)
 }
 
+/// The keys the TypeScript hands out are small integers in order: a multiply is all the hashing they need (the default
+/// SipHash cost more than the sum of a ring).
+#[derive(Default)]
+struct KeyHasher(u64);
+
+impl std::hash::Hasher for KeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ b as u64).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    fn write_u32(&mut self, key: u32) {
+        self.0 = (key as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+}
+
+type KeyMap = HashMap<u32, Vec<f64>, std::hash::BuildHasherDefault<KeyHasher>>;
+
+thread_local! {
+    /// Rings held in the module under a key the TypeScript hands out (ops 609 to 611): each ring's flat x, y pairs,
+    /// copied in once. A key the module does not hold (never held, dropped, or lost with an instance) answers -1.
+    static HELD_RINGS: RefCell<KeyMap> = RefCell::new(KeyMap::default());
+}
+
+fn usize_of(v: &Value, what: &str) -> Result<usize, String> {
+    v.as_f64().map(|x| x as usize).ok_or_else(|| to_typescript(&format!("{what} is a number")))
+}
+
+/// Op 609: input [at, n, keys, counts]. The rings' points are the room the TypeScript wrote (as abs_areas_room reads
+/// them); each ring is kept under its key (replacing what was there), and the areas come back. Nothing is kept when a
+/// ring is not finite or the counts do not fit the points.
+fn hold_areas(input: &Value) -> Result<Vec<f64>, String> {
+    let at = usize_of(input.at(0), "the room")?;
+    let n = usize_of(input.at(1), "the point count")?;
+    let keys = match input.at(2) {
+        Value::U32s(k) => k,
+        _ => return Err(to_typescript("the keys are a Uint32Array")),
+    };
+    let counts = input.at(3).nums().ok_or_else(|| to_typescript("the counts are a list of numbers"))?;
+    if keys.len() != counts.len() {
+        return Err(to_typescript("a key for each ring"));
+    }
+    let f = room_points(at, n)?;
+    let areas = ring_areas(f, &counts)?;
+    HELD_RINGS.with(|h| {
+        let mut h = h.borrow_mut();
+        let was = h.len();
+        let mut start = 0;
+        for (&key, &c) in keys.iter().zip(counts.iter()) {
+            let end = start + 2 * (c as usize);
+            h.insert(key, f[start..end].to_vec());
+            start = end;
+        }
+        held_changed(was, h.len());
+    });
+    Ok(areas)
+}
+
+/// The f64s of a room the TypeScript wrote, `n` of them from byte `at` (8-byte aligned), read in place.
+fn room_points<'a>(at: usize, n: usize) -> Result<&'a [f64], String> {
+    if n == 0 {
+        return Ok(&[]);
+    }
+    if at % 8 != 0 {
+        return Err(to_typescript("the room is not aligned to 8 bytes"));
+    }
+    // SAFETY: the TypeScript wrote n f64s at `at` (a room from rodeo_alloc, live until it frees it after this call, 8-byte
+    // aligned here) and does not write during the call; they are only read
+    Ok(unsafe { std::slice::from_raw_parts(at as *const f64, n) })
+}
+
+/// Op 610: input [keys]. The absolute area of each held ring, in key order; -1 when a key is not held (the TypeScript
+/// holds the rings again and asks once more).
+fn areas_held(input: &Value) -> Result<Value, String> {
+    let keys = match input.at(0) {
+        Value::U32s(k) => k,
+        _ => return Err(to_typescript("the keys are a Uint32Array")),
+    };
+    HELD_RINGS.with(|h| {
+        let h = h.borrow();
+        let mut out = Vec::with_capacity(keys.len());
+        for key in keys {
+            match h.get(key) {
+                Some(ring) => out.push(ring_area(ring)),
+                None => return Ok(Value::Num(-1.0)),
+            }
+        }
+        Ok(Value::F64s(out))
+    })
+}
+
+/// Op 611: input [key]. Drops the ring kept under key (nothing when none is).
+fn drop_held(input: &Value) -> Result<Value, String> {
+    let key = usize_of(input.at(0), "the key")? as u32;
+    HELD_RINGS.with(|h| {
+        let mut h = h.borrow_mut();
+        let was = h.len();
+        h.remove(&key);
+        held_changed(was, h.len());
+    });
+    Ok(Value::Num(0.0))
+}
+
 fn ring_of(v: &Value) -> Result<Vec<[f64; 2]>, String> {
     points2(v)
 }
@@ -261,6 +374,9 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         6 => Ok(Value::Num(perimeter(&ring_of(input.at(0))?))),
         7 => Ok(Value::F64s(abs_areas(input)?)),
         8 => Ok(Value::F64s(abs_areas_room(input)?)),
+        9 => Ok(Value::F64s(hold_areas(input)?)),
+        10 => areas_held(input),
+        11 => drop_held(input),
         _ => Err(format!("no landmark operation {own}")),
     }
 }

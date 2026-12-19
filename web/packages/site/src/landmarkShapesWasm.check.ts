@@ -247,6 +247,50 @@ const wasmAreas = timed(() => absAreas(manyRings));
 check(same(prismFaces(bigRing, 0, 3000), prismFacesTs(bigRing, 0, 3000)), "the big slab's faces agree");
 check(same(absAreas(manyRings), absAreasTs(manyRings)), "the many rings' areas agree");
 
+// Held rings (ops 609 to 611): each outline's flat ring is kept in the module under its key. Checked against absAreasFlatTs
+// on made-up outlines: the first call (held and summed), a warm call (keys only), a forced renew (a fresh module, the keys
+// gone: answered -1, held again), and outlines collected (their copies dropped; run with --expose-gc).
+const heldOutlines = (n: number, corners: number, seed: number): Float64Array[] =>
+  Array.from({ length: n }, (_, k) => {
+    const f = new Float64Array(corners * 2);
+    for (let i = 0; i < corners; i++) {
+      const t = (2 * Math.PI * i) / corners;
+      f[2 * i] = (k * 3 + seed) + (50 + k) * Math.cos(t);
+      f[2 * i + 1] = (50 + k) * Math.sin(t) * (1 + i % 3 / 10);
+    }
+    return f;
+  });
+const gcNow = (globalThis as { gc?: () => void }).gc;
+check(typeof gcNow === "function", "held: run with --expose-gc (node --expose-gc)");
+const heldBase = wasm.held();
+const outlines = heldOutlines(300, 40, 3);
+const wantHeld = absAreasFlatTs(outlines);
+check(same(absAreasFlat(outlines), wantHeld), "held: 300 rings of 40 agree with TypeScript (first call)");
+check(wasm.held() === heldBase + 300, `held: the 300 rings are held (${wasm.held()}, base ${heldBase})`);
+check(same(absAreasFlat(outlines), wantHeld), "held: a warm call agrees");
+check(wasm.held() === heldBase + 300, `held: a warm call holds nothing new (${wasm.held()})`);
+const tenRings = outlines.slice(0, 10);
+check(same(absAreasFlat(tenRings), absAreasFlatTs(tenRings)), "held: 10 rings agree with TypeScript");
+// a forced renew: a fresh module, every key gone; the rings are held again and answered in the same call
+await wasm.use(null);
+await wasm.use(bytes);
+check(wasm.held() === 0, `held: a fresh module holds nothing (${wasm.held()})`);
+check(same(absAreasFlat(outlines), wantHeld), "held: after a renew the rings agree with TypeScript");
+check(wasm.held() === 300, `held: after a renew the rings are held again (${wasm.held()})`);
+// outlines collected: each flat's copy goes with it (the registry drops its key)
+const beforeCollect = wasm.held();
+const collect = (): void => {
+  for (let r = 0; r < 4; r++) absAreasFlat(heldOutlines(50, 12, 20 + r));
+};
+collect();
+check(wasm.held() === beforeCollect + 200, `held: 200 short-lived rings held (${wasm.held()}, before ${beforeCollect})`);
+for (let t = 0; t < 100 && wasm.held() !== beforeCollect; t++) {
+  gcNow?.();
+  await new Promise<void>((done) => setTimeout(done, 0));
+}
+check(wasm.held() === beforeCollect, `held: the collected outlines' copies are dropped (${wasm.held()}, before ${beforeCollect})`);
+check(same(absAreasFlat(outlines), wantHeld), "held: the live outlines still agree after the collection");
+
 console.log(`site landmark shape checks: ${cases} cases, ${nonEmpty} non-empty, ${failures} failures`);
 console.log(`timing (ms per call): canopyFaces (16 by 8 steps) TypeScript ${tsCanopy.toFixed(3)}, module ${wasmCanopy.toFixed(3)}; prismFaces (2,000 corners) TypeScript ${tsPrism.toFixed(3)}, module ${wasmPrism.toFixed(3)}; absAreas (300 rings of 40 corners) TypeScript ${tsAreas.toFixed(3)}, module ${wasmAreas.toFixed(3)}`);
 if (failures > 0) process.exit(1);

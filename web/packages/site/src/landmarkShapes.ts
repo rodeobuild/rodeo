@@ -169,28 +169,63 @@ export function absAreas(rings: readonly (readonly Pt[])[]): number[] {
  * The absolute signed area of each ring, from each ring's flat x, y pairs (outlineOf makes them once, with the ring): one
  * call (op 607 in site.wasm), with no flattening of objects. Same values as absAreas, to the bit.
  */
+/**
+ * The key each flat ring is held under in site.wasm (ops 609 to 611). A flat is fixed for its outline's life (see
+ * outlineOf), so its key is kept on the flat itself; keys are never reused, so a module that lost a ring can only answer
+ * "not held", never another's.
+ */
+let nextRingKey = 1;
+
+/** Drops a ring's copy in the module once its flat is collected (an explicit drop is never needed; the copy follows the flat). */
+const ringRegistry = new FinalizationRegistry<number>((key) => {
+  wasm.call(611, [key]);
+});
+
+/** A flat ring with its key on it: a property read is much cheaper than a WeakMap lookup per ring on every read. */
+type KeyedRing = Float64Array & { heldKey?: number };
+
+function ringKeyOf(flat: Float64Array): number {
+  const ring = flat as KeyedRing;
+  if (ring.heldKey === undefined) {
+    ring.heldKey = nextRingKey++;
+    ringRegistry.register(flat, ring.heldKey);
+  }
+  return ring.heldKey;
+}
+
+/**
+ * The absolute signed area of each ring, from its flat x, y pairs, with each ring held in the module under its key: a read
+ * sends the keys (4 bytes a ring) and the module sums the rings it holds (op 610). A key it does not hold (the rings were
+ * never held, or the module was renewed since) answers -1; then every ring is held again and summed in the same call
+ * (op 609). Same values as absAreasFlatTs, to the bit.
+ */
 export function absAreasFlat(flats: readonly Float64Array[]): number[] {
+  const keys = new Uint32Array(flats.length);
+  for (let i = 0; i < flats.length; i++) keys[i] = ringKeyOf(flats[i]);
+  const areas = wasm.call(610, [keys]);
+  if (areas !== NO_WASM && typeof areas !== "number") return Array.from(areas as Float64Array);
+  return holdAndAreas(flats, keys) ?? absAreasFlatTs(flats);
+}
+
+/** Holds each ring under its key (copied once into a room of the module's memory, at an 8-byte boundary) and sums them. */
+function holdAndAreas(flats: readonly Float64Array[], keys: Uint32Array): number[] | null {
   const counts = new Float64Array(flats.length);
   let total = 0;
   for (let i = 0; i < flats.length; i++) {
     counts[i] = flats[i].length / 2;
     total += flats[i].length;
   }
-  // the flat rings are copied once, into a room of the module's memory (wasm.room) at an 8-byte boundary, which op 608
-  // reads in place
-  const room = total > 0 ? wasm.room(total * 8 + 8) : null;
-  if (room) {
-    const base = (8 - (room.at % 8)) % 8;
-    let at = base;
-    for (const f of flats) {
-      room.view.set(new Uint8Array(f.buffer, f.byteOffset, f.byteLength), at);
-      at += f.byteLength;
-    }
-    const out = wasm.call(608, [room.at + base, total, counts]);
-    room.free();
-    if (out !== NO_WASM) return Array.from(out as Float64Array);
+  const room = wasm.room(total * 8 + 8);
+  if (!room) return null;
+  const base = (8 - (room.at % 8)) % 8;
+  let at = base;
+  for (const f of flats) {
+    room.view.set(new Uint8Array(f.buffer, f.byteOffset, f.byteLength), at);
+    at += f.byteLength;
   }
-  return absAreasFlatTs(flats);
+  const out = wasm.call(609, [room.at + base, total, keys, counts]);
+  room.free();
+  return out === NO_WASM || typeof out === "number" ? null : Array.from(out as Float64Array);
 }
 
 /** absAreasFlat, in TypeScript: signedAreaTs's order of operations on the flat pairs. */
