@@ -15,6 +15,7 @@ import { toolPrefs } from "../toolPrefs.ts";
 import { modeForKey, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
 import { addPieces, CLICK_PX, layerScale, preview, STEEL, type Part } from "./detailing.ts";
 import { PathTool } from "./paths.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 
 type Insertion = "column" | "linear" | "poly";
 
@@ -191,6 +192,7 @@ export class StructuralMemberTool extends PathTool {
 
   /** A column standing at `at`, turned `angle` radians, or why it can't. */
   private column(at: Pt, angle: number): Part[] | string {
+    startBuildingWasm();
     if (layerScale(this.env) === null) return "Make a design layer active to place a structural member.";
     const section = columnSection(this.profile());
     if (typeof section === "string") return section;
@@ -198,6 +200,7 @@ export class StructuralMemberTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startBuildingWasm();
     if (layerScale(this.env) === null) return "Make a design layer active to place a structural member.";
     const path = closed ? [...points, points[0]] : points;
     const plan = linearMember(path, memberBreadth(this.profile()), { ...this.m, mark: this.useMark ? { length: this.markLength, gap: this.markGap } : null });

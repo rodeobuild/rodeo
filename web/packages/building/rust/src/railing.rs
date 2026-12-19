@@ -25,9 +25,9 @@ const ROUND_STEPS: usize = 24;
 const GEOM_EPS: f64 = 1e-9;
 
 #[derive(Clone, Copy, Debug)]
-struct P {
-    x: f64,
-    y: f64,
+pub(crate) struct P {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
 }
 
 fn add(a: P, b: P, k: f64) -> P {
@@ -35,7 +35,7 @@ fn add(a: P, b: P, k: f64) -> P {
 }
 
 /// geom's dist: Math.hypot of the difference.
-fn dist(a: P, b: P) -> f64 {
+pub(crate) fn dist(a: P, b: P) -> f64 {
     js::hypot(&[a.x - b.x, a.y - b.y])
 }
 
@@ -95,7 +95,7 @@ fn intersect_lines(p: P, pd: P, q: P, qd: P) -> Option<P> {
     Some(g_add(p, scale_by(pd, s)))
 }
 
-fn offset_polyline(pts: &[P], closed: bool, d: f64) -> Option<Vec<P>> {
+pub(crate) fn offset_polyline(pts: &[P], closed: bool, d: f64) -> Option<Vec<P>> {
     if !d.is_finite() {
         return None;
     }

@@ -5,8 +5,10 @@
 // page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { steelOutline, type SteelShape, type SteelSize } from "@rodeo.build/stage/detailShapes";
 import { dist, offsetPolyline } from "@rodeo.build/geom/geom";
+import { wasm } from "./wasm.ts";
 
 /** the steepest miter Vectorworks allows, degrees either way from a square cut */
 export const MAX_MEMBER_MITER = 70;
@@ -59,8 +61,21 @@ export function memberBreadth(p: MemberProfile): number {
   return p.size.width;
 }
 
-/** A column's section on the origin, its depth up its own y: an outline, or why it can't be drawn. */
+/**
+ * A column's section on the origin, its depth up its own y: an outline, or why it can't be drawn. A round or rectangular
+ * column is one call to building.wasm (op 1602); a steel section is stage's outline, in TypeScript.
+ */
 export function columnSection(p: MemberProfile): Pt[] | string {
+  if (p.shape.kind === "steel") return columnSectionTs(p);
+  const out = wasm.call(1602, [p.shape.kind, p.size.depth, p.size.width]);
+  if (out === NO_WASM) return columnSectionTs(p);
+  if (typeof out === "string") return out;
+  const f = out as ArrayLike<number>;
+  return Array.from({ length: f.length / 2 }, (_, i) => at(f[2 * i]!, f[2 * i + 1]!));
+}
+
+/** The TypeScript column section: the body building.wasm's op 1602 ports for round and rectangular columns. */
+export function columnSectionTs(p: MemberProfile): Pt[] | string {
   const { depth, width } = p.size;
   if (p.shape.kind === "steel") return steelOutline(p.shape.shape, p.size) ?? "Set the steel section's sizes: its thicknesses less than half its depth and width.";
   if (p.shape.kind === "circle") {
@@ -73,9 +88,34 @@ export function columnSection(p: MemberProfile): Pt[] | string {
 
 /**
  * A member `breadth` wide along `path` (two or more points, open): its body's edges cut at its ends
- * and its caps and centre marks, or why it can't be drawn.
+ * and its caps and centre marks, or why it can't be drawn. One call to building.wasm (op 1601) makes the
+ * whole plan; the body is put together here.
  */
 export function linearMember(path: readonly Pt[], breadth: number, m: LinearMember): MemberPlan | string {
+  const out = wasm.call(1601, [flatPts(path), breadth, m]);
+  if (out === NO_WASM) return linearMemberTs(path, breadth, m);
+  if (typeof out === "string") return out;
+  const f = out as { left: ArrayLike<number>; right: ArrayLike<number>; caps: ArrayLike<number>; marks: ArrayLike<number> };
+  const pairs = (a: ArrayLike<number>): Pt[] => Array.from({ length: a.length / 2 }, (_, i) => at(a[2 * i]!, a[2 * i + 1]!));
+  const left = pairs(f.left);
+  const right = pairs(f.right);
+  const caps = Array.from({ length: f.caps.length / 4 }, (_, i) => [at(f.caps[4 * i]!, f.caps[4 * i + 1]!), at(f.caps[4 * i + 2]!, f.caps[4 * i + 3]!)]);
+  const marks = Array.from({ length: f.marks.length / 4 }, (_, i) => [at(f.marks[4 * i]!, f.marks[4 * i + 1]!), at(f.marks[4 * i + 2]!, f.marks[4 * i + 3]!)]);
+  return { body: [...left, ...[...right].reverse()], left, right, caps, marks };
+}
+
+/** The path as a flat list of x, y pairs, for building.wasm. */
+function flatPts(path: readonly Pt[]): Float64Array {
+  const flat = new Float64Array(path.length * 2);
+  for (let i = 0; i < path.length; i++) {
+    flat[2 * i] = path[i]!.x;
+    flat[2 * i + 1] = path[i]!.y;
+  }
+  return flat;
+}
+
+/** The TypeScript member: the body building.wasm's op 1601 ports. */
+export function linearMemberTs(path: readonly Pt[], breadth: number, m: LinearMember): MemberPlan | string {
   const pts: Pt[] = [];
   for (const p of path) if (!pts.length || dist(pts[pts.length - 1], p) > 1e-6) pts.push(p);
   if (pts.length < 2) return "Click two points apart for the member.";
