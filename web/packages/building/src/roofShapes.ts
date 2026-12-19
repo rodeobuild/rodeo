@@ -11,6 +11,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { prism, type Solid } from "@rodeo.build/geom/solids3d";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type EaveProfile = "square" | "vertical" | "horizontal" | "double";
 
@@ -78,8 +80,29 @@ function signedArea(pts: readonly Pt[]): number {
   return a / 2;
 }
 
-/** The outline without repeated or collinear points, anticlockwise. */
+/** Points as a Float64Array of pairs (x, y), for building.wasm. */
+function flatPts(pts: readonly Pt[]): Float64Array {
+  const a = new Float64Array(pts.length * 2);
+  pts.forEach((p, i) => {
+    a[2 * i] = p.x;
+    a[2 * i + 1] = p.y;
+  });
+  return a;
+}
+
+/** A section's cut and numbers, in the order building.wasm reads them. */
+function sectionArgs(s: RoofSection): unknown[] {
+  return [s.eave, s.vertical, s.thickness, s.bearingInset];
+}
+
+/** The outline without repeated or collinear points, anticlockwise: in building.wasm when it is in use (roof shape op 1); roofOutlineTs otherwise. */
 export function roofOutline(outline: readonly Pt[]): Pt[] {
+  const out = wasm.call(1, [flatPts(outline)]);
+  return out !== NO_WASM ? (out as Pt[]) : roofOutlineTs(outline);
+}
+
+/** roofOutline, in TypeScript. */
+export function roofOutlineTs(outline: readonly Pt[]): Pt[] {
   const pts = signedArea(outline) < 0 ? [...outline].reverse() : [...outline];
   return pts.filter((p, i) => {
     const before = pts[(i + pts.length - 1) % pts.length];
@@ -111,7 +134,13 @@ function cornerSpeed(inward: readonly Pt[], speed: readonly number[], into: numb
 }
 
 /** The outline's edges moved out by a distance; null where that turns an edge back on itself. */
+/** grown, in building.wasm when it is in use (roof shape op 4); grownTs otherwise. */
 function grown(outline: readonly Pt[], by: number): Pt[] | null {
+  const out = wasm.call(4, [flatPts(outline), by]);
+  return out !== NO_WASM ? (out as Pt[] | null) : grownTs(outline, by);
+}
+
+export function grownTs(outline: readonly Pt[], by: number): Pt[] | null {
   if (by <= 0) return [...outline];
   const n = outline.length;
   const { dir, inward } = edgeFrames(outline);
@@ -126,7 +155,13 @@ function grown(outline: readonly Pt[], by: number): Pt[] | null {
  * the outline splits the outline in two; an outline with no area left is finished. `stops` are
  * times the bands are cut at as well.
  */
+/** sweepEdges, in building.wasm when it is in use (roof shape op 2); sweepEdgesTs otherwise. */
 function sweepEdges(outline: readonly Pt[], speed: readonly number[], stops: readonly number[]): { sweeps: Sweep[]; ridges: [Pt, Pt][] } | null {
+  const out = wasm.call(2, [flatPts(outline), Float64Array.from(speed), Float64Array.from(stops)]);
+  return out !== NO_WASM ? (out as { sweeps: Sweep[]; ridges: [Pt, Pt][] } | null) : sweepEdgesTs(outline, speed, stops);
+}
+
+export function sweepEdgesTs(outline: readonly Pt[], speed: readonly number[], stops: readonly number[]): { sweeps: Sweep[]; ridges: [Pt, Pt][] } | null {
   const { dir, inward } = edgeFrames(outline);
   const xs = outline.map((p) => p.x);
   const ys = outline.map((p) => p.y);
@@ -235,7 +270,20 @@ function sweepEdges(outline: readonly Pt[], speed: readonly number[], stops: rea
 }
 
 /** Each line once, and those running on from each other as one. */
+/** joinedLines, in building.wasm when it is in use (roof shape op 3); joinedLinesTs otherwise. */
 function joinedLines(raw: readonly [Pt, Pt][], tiny: number): [Pt, Pt][] {
+  const quads = new Float64Array(raw.length * 4);
+  raw.forEach(([a, b], i) => {
+    quads[4 * i] = a.x;
+    quads[4 * i + 1] = a.y;
+    quads[4 * i + 2] = b.x;
+    quads[4 * i + 3] = b.y;
+  });
+  const out = wasm.call(3, [quads, tiny]);
+  return out !== NO_WASM ? (out as [Pt, Pt][]) : joinedLinesTs(raw, tiny);
+}
+
+export function joinedLinesTs(raw: readonly [Pt, Pt][], tiny: number): [Pt, Pt][] {
   const same = (a: Pt, b: Pt): boolean => Math.hypot(a.x - b.x, a.y - b.y) < tiny;
   const lines: [Pt, Pt][] = [];
   for (const [a, b] of raw) {
@@ -291,23 +339,51 @@ function undersideDrop(s: RoofSection, pitch: number, t: number): number {
   return t * Math.tan(pitch) - s.thickness / Math.cos(pitch);
 }
 
+/** eaveHeightFor, in building.wasm when it is in use (roof shape op 5); eaveHeightForTs otherwise. */
 export function eaveHeightFor(s: RoofSection, pitch: number, bearing: number, overhang: number): number {
+  const out = wasm.call(5, [sectionArgs(s), pitch, bearing, overhang]);
+  return out !== NO_WASM ? (out as number) : eaveHeightForTs(s, pitch, bearing, overhang);
+}
+
+/** eaveHeightFor, in TypeScript. */
+export function eaveHeightForTs(s: RoofSection, pitch: number, bearing: number, overhang: number): number {
   return bearing - undersideDrop(s, pitch, overhang + s.bearingInset) - eaveRise(s, pitch);
 }
 
+/** bearingHeightFor, in building.wasm when it is in use (roof shape op 6); bearingHeightForTs otherwise. */
 export function bearingHeightFor(s: RoofSection, pitch: number, eave: number, overhang: number): number {
+  const out = wasm.call(6, [sectionArgs(s), pitch, eave, overhang]);
+  return out !== NO_WASM ? (out as number) : bearingHeightForTs(s, pitch, eave, overhang);
+}
+
+/** bearingHeightFor, in TypeScript. */
+export function bearingHeightForTs(s: RoofSection, pitch: number, eave: number, overhang: number): number {
   return eave + eaveRise(s, pitch) + undersideDrop(s, pitch, overhang + s.bearingInset);
 }
 
 /** Null where no overhang makes those levels, or one less than none. */
+/** overhangFor, in building.wasm when it is in use (roof shape op 7); overhangForTs otherwise. */
 export function overhangFor(s: RoofSection, pitch: number, eave: number, bearing: number): number | null {
+  const out = wasm.call(7, [sectionArgs(s), pitch, eave, bearing]);
+  return out !== NO_WASM ? (out as number | null) : overhangForTs(s, pitch, eave, bearing);
+}
+
+/** overhangFor, in TypeScript. */
+export function overhangForTs(s: RoofSection, pitch: number, eave: number, bearing: number): number | null {
   const o = (bearing - eave - eaveRise(s, pitch) + s.thickness / Math.cos(pitch)) / Math.tan(pitch) - s.bearingInset;
   return o >= 0 ? o : null;
 }
 
 /** The pitch, radians, that makes those levels; null where none does. */
+/** pitchFor, in building.wasm when it is in use (roof shape op 8); pitchForTs otherwise. */
 export function pitchFor(s: RoofSection, eave: number, bearing: number, overhang: number): number | null {
-  const miss = (p: number): number => bearingHeightFor(s, p, eave, overhang) - bearing;
+  const out = wasm.call(8, [sectionArgs(s), eave, bearing, overhang]);
+  return out !== NO_WASM ? (out as number | null) : pitchForTs(s, eave, bearing, overhang);
+}
+
+/** pitchFor, in TypeScript. */
+export function pitchForTs(s: RoofSection, eave: number, bearing: number, overhang: number): number | null {
+  const miss = (p: number): number => bearingHeightForTs(s, p, eave, overhang) - bearing;
   let lo = (0.5 * Math.PI) / 180;
   let hi = (85 * Math.PI) / 180;
   if (miss(lo) > 0 || miss(hi) < 0) return null;
@@ -319,7 +395,14 @@ export function pitchFor(s: RoofSection, eave: number, bearing: number, overhang
   return (lo + hi) / 2;
 }
 
+/** roofProblem, in building.wasm when it is in use (roof shape op 9); roofProblemTs otherwise. */
 export function roofProblem(s: RoofSpec): string | null {
+  const out = wasm.call(9, [s.pitch, s.thickness, s.overhang, s.bearingInset, s.eave, s.vertical, s.outline.length, s.gables.size]);
+  return out !== NO_WASM ? (out as string | null) : roofProblemTs(s);
+}
+
+/** roofProblem, in TypeScript. */
+export function roofProblemTs(s: RoofSpec): string | null {
   if (!(s.pitch > 0) || s.pitch >= Math.PI / 2) return "The pitch must be more than 0° and less than 90°.";
   if (!(s.thickness > 0)) return "The roof needs a thickness.";
   if (s.overhang < 0 || s.bearingInset < 0) return "The overhang and bearing inset can't be less than 0.";

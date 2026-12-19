@@ -6,6 +6,7 @@
 //! module 3 wallFramerShapes (ops 301 to 399), module 4 spaceWalls (ops 401 to 449: spaceWalls, controlOffset, meetLine) and wallPolys (ops 451 to 499: ringArea, withoutInLine, outlinesOf).
 
 pub mod roof_face;
+pub mod roof_shape;
 pub mod space_label;
 pub mod space_walls;
 pub mod wall_polys;
@@ -18,6 +19,7 @@ use rodeo_format::Value;
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
+        0 => roof_shape::call(own, &input),
         1 => roof_face::call(own, &input),
         4 if own >= 50 => wall_polys::call(own, &input),
         4 => space_walls::call(own, &input),
