@@ -9,7 +9,7 @@ import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { colorOf } from "@rodeo.build/stage/gels";
-import { stageText } from "../stage.ts";
+import { stageText } from "@rodeo.build/stage/stageFrame";
 import { lengthText, stageFrame } from "../stageTool.ts";
 import { csvOf, dataTable, downloadText, noteLine, openPanel, tabs, type Column } from "../ui.ts";
 import { sceneData, sceneNamed } from "./scenesData.ts";

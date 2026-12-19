@@ -5,7 +5,7 @@
 
 import type { Fixture } from "@rodeo.build/stage/fixture";
 import { naturalCompare } from "@rodeo.build/stage/fixture";
-import type { Look } from "../showTypes.ts";
+import type { Look } from "@rodeo.build/stage/showTypes";
 
 /** One supply load: a circuit, a dimmer, or an instrument on its own. */
 export interface Load {

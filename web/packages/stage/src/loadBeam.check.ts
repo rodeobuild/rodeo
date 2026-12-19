@@ -2,7 +2,7 @@
 // Run with: npx tsx src/features/theatre/loads/beam.check.ts
 
 import assert from "node:assert/strict";
-import { solveBeam } from "./beam.ts";
+import { solveBeam } from "./loadBeam.ts";
 
 const near = (a: number, b: number, what: string, eps = 1e-6): void => {
   assert.ok(Math.abs(a - b) < eps, `${what}: got ${a}, expected ${b}`);

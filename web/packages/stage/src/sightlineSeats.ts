@@ -4,7 +4,7 @@
 // riseMm over the row in front. Row 1 is nearest the stage; seat 1 is on the audience's left (stage
 // right, the lowest across). Pure: lengths in mm, across positive toward stage left, up upstage.
 
-import type { Audience, SeatBlock } from "../showTypes.ts";
+import type { Audience, SeatBlock } from "./showTypes.ts";
 
 /** One seat, in the stage's frame. */
 export interface Seat {

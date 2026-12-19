@@ -10,7 +10,7 @@ import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField } from "../../../app/toolPrefs.ts";
 import { aimTo, DEFAULT_HEIGHT_MM, DEFAULT_TYPE, FIXTURE_TYPES, fixtureType, FOCUS_PLANE_MM } from "@rodeo.build/stage/fixture";
 import { placeInstrument } from "../instrument.ts";
-import { fromStage } from "../stage.ts";
+import { fromStage } from "@rodeo.build/stage/stageFrame";
 import { lengthText, stageFrame } from "../stageTool.ts";
 import { openPanel, noteLine, type OpenPanel } from "../ui.ts";
 import { paintOf } from "./pools.ts";

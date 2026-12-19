@@ -6,9 +6,9 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { naturalCompare, type Fixture } from "@rodeo.build/stage/fixture";
-import type { PositionInfo } from "../showTypes.ts";
-import { DEFAULT_STAGE, fromStage, toStage, type StageFrame } from "../stage.ts";
-import { solveBeam, type BeamResult, type PointLoad } from "./beam.ts";
+import type { PositionInfo } from "@rodeo.build/stage/showTypes";
+import { DEFAULT_STAGE, fromStage, toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
+import { solveBeam, type BeamResult, type PointLoad } from "@rodeo.build/stage/loadBeam";
 
 /** The batten runs this far past its outermost instrument at each end, mm. */
 export const END_MARGIN_MM = 500;

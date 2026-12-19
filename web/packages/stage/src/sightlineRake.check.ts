@@ -13,7 +13,7 @@
 // 375 above the first row's floor, and their eyes 1120, 1295, 1495.
 
 import assert from "node:assert/strict";
-import { clearanceOf, nextEye, rakeSection, RAKE_LIMIT_DEG, RISER_LIMIT_MM, solveRake, type RakeInput } from "./rake.ts";
+import { clearanceOf, nextEye, rakeSection, RAKE_LIMIT_DEG, RISER_LIMIT_MM, solveRake, type RakeInput } from "./sightlineRake.ts";
 
 const near = (a: number, b: number, tol = 1e-3): boolean => Math.abs(a - b) <= tol;
 

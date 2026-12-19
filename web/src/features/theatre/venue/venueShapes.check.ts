@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { audienceOf, DEFAULT_VENUE, venueParts, type StageSketch, type VenueSpec } from "./venueShapes.ts";
-import type { StagePoint } from "../stage.ts";
+import type { StagePoint } from "@rodeo.build/stage/stageFrame";
 
 const LABEL = 350;
 const near = (a: number, b: number, tol = 0.5): void => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);

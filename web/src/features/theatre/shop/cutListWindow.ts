@@ -7,7 +7,7 @@ import { h } from "../../../app/dom.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { parseLength } from "@rodeo.build/vwx/units";
-import type { ShopPiece } from "../showTypes.ts";
+import type { ShopPiece } from "@rodeo.build/stage/showTypes";
 import { lengthText } from "../stageTool.ts";
 import { writeShow } from "../show.ts";
 import { csvOf, csvText, dataTable, downloadText, noteLine, openPanel, tabs, type Column, type OpenPanel } from "../ui.ts";

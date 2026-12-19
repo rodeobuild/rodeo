@@ -8,7 +8,7 @@
 // the sightline through leg 1's onstage edge (4000, 2000): -6000 + 10000 x 13000 / 6000 = 15666.7.
 
 import assert from "node:assert/strict";
-import { acrossAt, heightAt, legDepths, pleatedLine, solveMasking, type MaskingInput } from "./masking.ts";
+import { acrossAt, heightAt, legDepths, pleatedLine, solveMasking, type MaskingInput } from "./sightlineMasking.ts";
 
 const near = (a: number, b: number, tol = 1e-6): boolean => Math.abs(a - b) <= tol;
 

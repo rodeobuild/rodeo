@@ -1,6 +1,6 @@
 // Run with: npx tsx src/features/theatre/hanging/numbering.check.ts
 import assert from "node:assert/strict";
-import { freeName, hungWeight, numberOrder, positionUnder, unitNumbers, within } from "./numbering.ts";
+import { freeName, hungWeight, numberOrder, positionUnder, unitNumbers, within } from "./hangingNumbering.ts";
 
 const at = (name: string, x: number, y: number) => ({ name, at: { x, y } });
 const names = (list: readonly { name: string }[]): string => list.map((i) => i.name).join("");

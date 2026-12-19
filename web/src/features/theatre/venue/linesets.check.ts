@@ -4,7 +4,7 @@
 // overweight; with six it carries 446.2 kg: fine. Two linesets 150 mm apart are not "closer than 150 mm"; 149 is.
 
 import assert from "node:assert/strict";
-import type { Lineset, VenueInfo } from "../showTypes.ts";
+import type { Lineset, VenueInfo } from "@rodeo.build/stage/showTypes";
 import type { Fixture } from "@rodeo.build/stage/fixture";
 import { CLEARANCE, kindOf, linesetProblems, newLinesets } from "./linesets.ts";
 

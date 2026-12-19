@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import type { Fixture } from "@rodeo.build/stage/fixture";
-import type { Look } from "../showTypes.ts";
+import type { Look } from "@rodeo.build/stage/showTypes";
 import { balancePhases, imbalanceOf, loadKeyOf, loadsOf, lookDemand, neutralAmps, phaseAmps, phaseNumber, serviceAmps } from "./power.ts";
 
 const near = (a: number, b: number, what: string, eps = 1e-6): void => {

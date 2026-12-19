@@ -15,7 +15,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import { FOCUS_PLANE_MM, type Fixture } from "@rodeo.build/stage/fixture";
 import { fixtures } from "../instrument.ts";
 import { levelOf, onLevels } from "../levels.ts";
-import { fromStage, toStage, type StageFrame } from "../stage.ts";
+import { fromStage, toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
 import { lengthText, stageFrame } from "../stageTool.ts";
 import { coverage, poolOutline, type LuxGrid, type Photometric } from "@rodeo.build/stage/photometry";
 import { openPanel, type OpenPanel } from "../ui.ts";

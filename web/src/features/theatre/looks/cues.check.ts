@@ -1,7 +1,7 @@
 // Checks for cues.ts, with each expected line worked out by hand in the comments.
 
 import assert from "node:assert/strict";
-import type { Look } from "../showTypes.ts";
+import type { Look } from "@rodeo.build/stage/showTypes";
 import { chanLines, cueChannels, cueListAsc, percentOf } from "./cues.ts";
 
 // 0.504 is 50.4 percent: 50. 0.6 is 60. Above 1 clamps to 100, below 0 to 0.

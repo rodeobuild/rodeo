@@ -4,8 +4,8 @@
 // (audienceOf): rows are drawn as one line each, never one per seat. Pure: no drawing, no page. Leaves
 // out the structure above the stage, the rigging and the doors' heights, which the section shows.
 
-import type { Audience, SeatBlock, VenueInfo } from "../showTypes.ts";
-import type { StagePoint } from "../stage.ts";
+import type { Audience, SeatBlock, VenueInfo } from "@rodeo.build/stage/showTypes";
+import type { StagePoint } from "@rodeo.build/stage/stageFrame";
 
 export type VenueKind = VenueInfo["kind"];
 

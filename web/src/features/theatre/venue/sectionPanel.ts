@@ -11,7 +11,7 @@ import { toast } from "../../../app/toast.ts";
 import type { Pt } from "@rodeo.build/vwx";
 import { fixtures } from "../instrument.ts";
 import { readShow } from "../show.ts";
-import { AUDIENCE_KEY, LINESETS_KEY, VENUE_KEY, type Audience, type Lineset, type VenueInfo } from "../showTypes.ts";
+import { AUDIENCE_KEY, LINESETS_KEY, VENUE_KEY, type Audience, type Lineset, type VenueInfo } from "@rodeo.build/stage/showTypes";
 import { lengthText, stageFrame } from "../stageTool.ts";
 import { noteLine, openPanel, type OpenPanel } from "../ui.ts";
 import { lightingSection, type SectionResult } from "./section.ts";

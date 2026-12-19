@@ -12,10 +12,10 @@ import { addPieces, type Part } from "../../../app/tools/detailing.ts";
 import type { Pt } from "@rodeo.build/vwx";
 import { writeShow } from "../show.ts";
 import { lengthText } from "../stageTool.ts";
-import { AUDIENCE_KEY } from "../showTypes.ts";
+import { AUDIENCE_KEY } from "@rodeo.build/stage/showTypes";
 import { dataTable, noteLine, openPanel, type Column, type OpenPanel } from "../ui.ts";
 import { audience, refreshAudience } from "./audienceWindow.ts";
-import { RAKE_LIMIT_DEG, RISER_LIMIT_MM, rakeSection, solveRake, type Rake, type RakeInput, type RakeRow } from "./rake.ts";
+import { RAKE_LIMIT_DEG, RISER_LIMIT_MM, rakeSection, solveRake, type Rake, type RakeInput, type RakeRow } from "@rodeo.build/stage/sightlineRake";
 import { activeScale, fitBox, sketch, svgDot, svgPoly, svgText, svgLine, type Px } from "./shared.ts";
 import "./sightlines.css";
 

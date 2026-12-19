@@ -9,10 +9,10 @@ import { toast } from "../../../app/toast.ts";
 import { parseLength } from "@rodeo.build/vwx/units";
 import { fixtures } from "../instrument.ts";
 import { readShow, writeShow } from "../show.ts";
-import { POSITIONS_KEY, type PositionInfo } from "../showTypes.ts";
+import { POSITIONS_KEY, type PositionInfo } from "@rodeo.build/stage/showTypes";
 import { lengthText, stageFrame } from "../stageTool.ts";
 import { csvOf, dataTable, downloadText, noteLine, openPanel, tabs, type Column, type OpenPanel, type Tab } from "../ui.ts";
-import type { BeamResult, BeamStation } from "./beam.ts";
+import type { BeamResult, BeamStation } from "@rodeo.build/stage/loadBeam";
 import { kgOf, kgText, svgNode, watchDrawing, weightLines } from "./loadsUi.ts";
 import { checkOf, infoOf, NO_POSITION, PIPE_KG_PER_M, positionsOf, type LoadPosition, type PositionCheck } from "./positions.ts";
 

@@ -5,7 +5,7 @@
 // lengths in mm; plan across is positive toward stage left and up upstage; the section's house is
 // positive into the house. It draws nothing and leaves out the rigging's loads and the cloth's hanging.
 
-import type { StagePoint } from "../stage.ts";
+import type { StagePoint } from "./stageFrame.ts";
 
 /** The last leg sits this far before the back wall, mm. */
 export const LEG_CLEAR_MM = 1000;

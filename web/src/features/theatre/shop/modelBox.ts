@@ -6,7 +6,7 @@
 // the card's thickness deep, not a tuned glue gap.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { ShopPiece } from "../showTypes.ts";
+import type { ShopPiece } from "@rodeo.build/stage/showTypes";
 import { nestSheets, type NestRect, type Placed } from "./cutlist.ts";
 
 export const MODEL_SCALES: readonly number[] = [24, 25, 48, 50];

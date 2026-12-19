@@ -6,8 +6,8 @@
 // row 2 is 13000 mm away. Seats sit on the arcs 600 mm apart along them.
 
 import assert from "node:assert/strict";
-import { blockSeats, isCurved, seatCount, seatsOf } from "./seats.ts";
-import type { Audience, SeatBlock } from "../showTypes.ts";
+import { blockSeats, isCurved, seatCount, seatsOf } from "./sightlineSeats.ts";
+import type { Audience, SeatBlock } from "./showTypes.ts";
 
 const near = (a: number, b: number, tol = 1e-6): boolean => Math.abs(a - b) <= tol;
 
