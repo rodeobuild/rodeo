@@ -11,7 +11,7 @@ import { colorMatcher } from "../../../app/pdfImport.ts";
 import { layerScaleOf } from "../../../app/spaces.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage } from "../../../app/toast.ts";
-import { LEGEND_TEXT_MM, LEGEND_TITLE_MM, legendLayout, legendRows, type LegendRow } from "./legendShapes.ts";
+import { LEGEND_TEXT_MM, LEGEND_TITLE_MM, legendLayout, legendRows, type LegendRow } from "@rodeo.build/stage/legendShapes";
 import { circuitsIn } from "./schematic.ts";
 
 export const LEGEND = "Rodeo ConnectCAD Legend";

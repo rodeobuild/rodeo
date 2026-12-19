@@ -1,5 +1,5 @@
 // npx tsx src/features/theatre/connectcad/legendShapes.check.ts
-import { signalInk } from "@rodeo.build/stage/ccadShapes";
+import { signalInk } from "./ccadShapes.ts";
 import { legendLayout, legendRows } from "./legendShapes.ts";
 
 let failed = 0;

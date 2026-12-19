@@ -29,7 +29,7 @@ import {
   SIGNAL_CATEGORIES,
   signalProblems,
   type CcadSettings,
-} from "./settingsShapes.ts";
+} from "@rodeo.build/stage/settingsShapes";
 import "./connectcad.css";
 
 const KEY = "connectcad.settings";

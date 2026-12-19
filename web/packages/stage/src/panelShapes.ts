@@ -7,7 +7,7 @@
 // box (BOX1), its ports named by a code and number (MIC01), each an input or output connector wired
 // through to the system. Kept apart so it runs without the page.
 
-import { PASSIVE, settingsNow, signalNamed, UNKNOWN, type Socket } from "@rodeo.build/stage/ccadShapes";
+import { PASSIVE, settingsNow, signalNamed, UNKNOWN, type Socket } from "./ccadShapes.ts";
 
 export type PanelKind = "term" | "jack" | "linked" | "connector";
 

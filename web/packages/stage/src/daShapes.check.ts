@@ -1,5 +1,5 @@
 // npx tsx src/features/theatre/connectcad/daShapes.check.ts
-import type { Socket } from "@rodeo.build/stage/ccadShapes";
+import type { Socket } from "./ccadShapes.ts";
 import { daCarries, daDescription, daSockets, daTypeOf, nearestOnPath, outputCount } from "./daShapes.ts";
 
 let failed = 0;

@@ -4,7 +4,7 @@
 // big the box is; the devices kept in the user's list; and a picture of it. Kept apart so it runs
 // without the page.
 
-import { connectorsFor, nextName, socketName, type Box, type Socket, type SocketType } from "@rodeo.build/stage/ccadShapes";
+import { connectorsFor, nextName, socketName, type Box, type Socket, type SocketType } from "./ccadShapes.ts";
 
 /** a row of the Sockets Definition: so many sockets of one type, signal and connector down one side */
 export interface SocketRow {

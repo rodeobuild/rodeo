@@ -4,7 +4,7 @@
 // top-left corner, x across and y up, as a device's has. Kept apart so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { signalNames, signalInk, signalLetter } from "@rodeo.build/stage/ccadShapes";
+import { signalNames, signalInk, signalLetter } from "./ccadShapes.ts";
 
 export interface LegendRow {
   readonly signal: string;

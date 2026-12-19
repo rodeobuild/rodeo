@@ -83,8 +83,8 @@ import type { ReportCircuit, ReportDevice } from "./ccadReports.ts";
 import { routeLetter, routeRank } from "@rodeo.build/stage/cableRouteShapes";
 import { ADAPTER_WIDTH, adapterCorner, adapterNames, adapterNear, adapterRefusal, adapterSockets } from "@rodeo.build/stage/adapterShapes";
 import { busCorners, busSteps, offsetPath } from "@rodeo.build/stage/rerouteShapes";
-import { DA_DEFAULTS, DA_WIDTH, daCarries, daDescription, daSockets, daTypeOf, nearestOnPath, outputCount, type DaType } from "./daShapes.ts";
-import { afterPort, connectorPort, connectorSockets, groupOf, linkedThrough, MAX_PORTS, nextConnectorPorts, nextPorts, PANEL_PREFIX, panelPlaceOf, rowsLost, PANEL_WIDTH, panelCarries, panelName, panelSockets, panelSize, panelTag, panelTypeOf, panelTypes, portKey, portsIn, type PanelKind, type PanelType, type PortPlace } from "./panelShapes.ts";
+import { DA_DEFAULTS, DA_WIDTH, daCarries, daDescription, daSockets, daTypeOf, nearestOnPath, outputCount, type DaType } from "@rodeo.build/stage/daShapes";
+import { afterPort, connectorPort, connectorSockets, groupOf, linkedThrough, MAX_PORTS, nextConnectorPorts, nextPorts, PANEL_PREFIX, panelPlaceOf, rowsLost, PANEL_WIDTH, panelCarries, panelName, panelSockets, panelSize, panelTag, panelTypeOf, panelTypes, portKey, portsIn, type PanelKind, type PanelType, type PortPlace } from "@rodeo.build/stage/panelShapes";
 import { arrayNames, arrayPlaces, EXTERNAL_WIDTH, externalOutline, externalSockets, FACINGS, type ExternalField, type ExternalFields, type Facing } from "@rodeo.build/stage/externalShapes";
 
 export const DEVICE = "Rodeo Device";

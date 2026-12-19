@@ -16,8 +16,8 @@ import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../../../app/tools.ts";
 import { connectorsFor, loopPlan, rowSlots, SIDES, signalNames, signalNamed, slotEnd, slotFor, slotOn, type Side, type Socket, type SocketType } from "@rodeo.build/stage/ccadShapes";
-import { DA_TYPES, MAX_OUTPUTS, type DaType } from "./daShapes.ts";
-import { groupOf, panelPlaceOf, panelTypes, type PanelKind } from "./panelShapes.ts";
+import { DA_TYPES, MAX_OUTPUTS, type DaType } from "@rodeo.build/stage/daShapes";
+import { groupOf, panelPlaceOf, panelTypes, type PanelKind } from "@rodeo.build/stage/panelShapes";
 import { arrayPlaces, externalOutline, FACINGS, type Facing } from "@rodeo.build/stage/externalShapes";
 import { legendSettings, legendSize, placeLegend } from "./legend.ts";
 import { adapterRefusalAt, addSocket, addSocketRow, allConnectors, ccadSettings, circuitNear, circuitsIn, rerouteCircuits, reroutes, connectMany, connectSockets, daBox, daSplitAt, deviceAt, nextPanelLabel, panelBox, panelSplitAt, panelTypeNow, placeAdapter, placePanels, PANEL_TOOLS, endOf, externalBox, loopSockets, pitchOn, placeDAs, placeDevice, placeExternals, socketEditor, socketRefusal, toggleTerminator, toLocal, toWorld, type CircuitType, type Device, type SocketRef } from "./schematic.ts";
@@ -25,7 +25,7 @@ import { connectorPanelsIn, pickUpDevice, plainDevice, transferDevice, transferR
 import { MISSING_SOCKETS, type MissingSockets } from "@rodeo.build/stage/transferShapes";
 import { attempt, setEditGroup, setSelection } from "../../../app/commands.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
-import { nearestOnPath } from "./daShapes.ts";
+import { nearestOnPath } from "@rodeo.build/stage/daShapes";
 
 /** a press dragged further than this (CSS px) is a drag */
 const DRAG_PX = 4;

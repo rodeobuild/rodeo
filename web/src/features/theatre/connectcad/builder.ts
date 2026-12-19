@@ -32,7 +32,7 @@ import {
   type BuilderLayout,
   type DeviceDesign,
   type SocketRow,
-} from "./builderShapes.ts";
+} from "@rodeo.build/stage/builderShapes";
 import "./connectcad.css";
 
 const STORE = "rodeo.connectcad.devices";

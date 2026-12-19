@@ -38,7 +38,7 @@ import {
   type PanelSpec,
   type PortEnd,
 } from "@rodeo.build/stage/panelLayoutShapes";
-import { panelTypeOf } from "./panelShapes.ts";
+import { panelTypeOf } from "@rodeo.build/stage/panelShapes";
 import { addDevice, allConnectors, deviceNames, deviceRackOf, devicesOn, deviceTypeOf, isPanel, renameDevice, reportFacts, setSockets } from "./schematic.ts";
 
 export const PANEL_LAYOUT = "Rodeo Panel Layout";

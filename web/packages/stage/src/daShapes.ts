@@ -4,7 +4,7 @@
 // where a DA placed on the circuit splits it. Kept apart so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { PASSIVE, signalNamed, UNKNOWN, type Socket } from "@rodeo.build/stage/ccadShapes";
+import { PASSIVE, signalNamed, UNKNOWN, type Socket } from "./ccadShapes.ts";
 
 export const DA_TYPES = ["Video", "Audio"] as const;
 export type DaType = (typeof DA_TYPES)[number];

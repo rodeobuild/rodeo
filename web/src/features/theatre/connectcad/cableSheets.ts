@@ -20,7 +20,7 @@ import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField } from "../../../app/toolPrefs.ts";
 import { analyzeRoutes } from "./cableAnalysis.ts";
 import { cablePathsIn, setCableCounts } from "./cableRoute.ts";
-import { cablingMarks, endPairs, pathTag, type CableRun } from "./cableSheetShapes.ts";
+import { cablingMarks, endPairs, pathTag, type CableRun } from "@rodeo.build/stage/cableSheetShapes";
 import { reportFacts } from "./schematic.ts";
 
 /** on paper, mm: the margin round the drawing, the writing's height, a tag's leader rise and a home run's length */
