@@ -4,6 +4,7 @@
 
 import type { Attributes, DropShadow, EditSession, LayerInfo, LineMarker, Pt } from "@rodeo.build/vwx";
 import { DEFAULT_VIZ, type ShadedOptions, type ShadowQuality, type Viz3D } from "./heliodon.ts";
+import { warmPictures } from "./picturesWarm.ts";
 
 export type ToolId =
   | "select"
@@ -739,6 +740,8 @@ export const store = new Store();
 /** Selects exactly `ids` (none for an empty list) and emits "selection". */
 export function setSelection(ids: Iterable<string>): void {
   store.selection = new Set(ids);
+  // a picture selected starts raster's warm-up (picturesWarm.ts: once per page)
+  if ([...store.selection].some((id) => store.session?.doc.object(id)?.shape?.kind === "image")) warmPictures();
   store.emit("selection");
 }
 

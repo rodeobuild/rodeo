@@ -619,8 +619,9 @@ when its fix lands.
   54-57 against 385-475, colorBalance 61-75 against 89-106, equalize 77-90 against 105-114, gradientMap 47-53 against
   64-74. The first call in a fresh process still loses for equalize (150-174 against 113-119), gradientMap (123-156
   against 74-82) and colorBalance (120-144 against 113-120); those are fresh pages of the module. 2026-12-19 (step 2):
-  raster is in formatWarm.ts's PACKAGES (warm.ts is its warm-up: one warmWith listing every routed op) and main.ts starts
-  it with warmFormat, so the warm-up runs hot in a worker and once here. Its first calls then win at 512² for every op,
+  raster is in formatWarm.ts's PACKAGES (warm.ts is its warm-up: one warmWith listing every routed op) and picturesWarm.ts
+  starts it with warmFormat, once per page, the first time picture work is likely (a drawing with an image in it, a picture
+  selected, the Bitmap menu or a picture tool opened, the Photoshop look chosen), so the warm-up runs hot in a worker and once here. Its first calls then win at 512² for every op,
   and at 2048² for gradientOf, transform and turn; equalize, gradientMap and colorBalance still lose (RUST-COVERAGE.md
   has the numbers). raster at 2048² polygonMask (200 points)
   33.6 against 32.0 ms, brushDab 13.4 against 11.9, sampled colorRange 141 against 116, the lasso's gradientOf 128
@@ -647,7 +648,9 @@ when its fix lands.
   call runs the baseline code (V8 optimises in the background, and a running call does not switch over), so the warm-up
   must run long enough for the optimised code to exist: 20 ms (the default) left equalize's first call at 175 ms
   against 91 after 1.5 s of warm-up (its warm median 84). formatWarm.ts's HOT_MS gives raster 2 s in the worker
-  (off the page's thread). With that, at 2048² every first call wins or ties against TypeScript (colorBalance 61-64
+  (off the page's thread). 2026-12-19, step 5 (lazy): the warm-up no longer starts on every editor load. In real Chromium
+  (Playwright, dev server, the lazy warm-up finished at 2.0 to 2.1 s, first call at 2048²): desaturate 14 ms against
+  TypeScript's 23.8, equalize 75 against 83, gradientMap 43 against 42 (level). HOT_MS stays at 2 s. With that, at 2048² every first call wins or ties against TypeScript (colorBalance 61-64
   against 80, gradientMap 38-40 against 52-53, gradientOf 34-38 against 145-155, equalize 83-95 against 83-97 level).
   The three whole-picture ops also write their answers straight into the answer (colour.rs: map_rgb_into,
   remap_luma_into, gradient_map_into, equalize_into, colour_balance_into): one picture copy fewer each; that did not
