@@ -14,7 +14,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import { formatLength, formatLengthTs, formatLengthValue, formatLengths, formatLengthsTs, formatLengthValues, formatLengthValuesTs, lengthSuffix } from "./units.ts";
-import { keyOf } from "./unitSize.ts";
 import { wasm } from "./wasm.ts";
 
 const MODULE_PATH = fileURLToPath(new URL("../vwx.wasm", import.meta.url));
@@ -22,7 +21,6 @@ await wasm.use(readFileSync(MODULE_PATH));
 if (!wasm.inUse()) throw new Error("vwx.wasm did not start");
 
 const ROUNDS = Number(process.env.BATCH_ROUNDS ?? 1200);
-const ARCHITECTURAL = new Set(["feet", "feet and inches", "inches"]);
 
 let failures = 0;
 let compared = 0;
