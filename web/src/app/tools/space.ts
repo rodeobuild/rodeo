@@ -15,7 +15,7 @@ import { toast } from "../toast.ts";
 import { modeForKey, type PointerInfo, type ToolModes } from "../tools.ts";
 import { wallsAt } from "../space/refit.ts";
 import { wallRooms, type WallRoom } from "../space/walls.ts";
-import { ringArea } from "../wallPolys.ts";
+import { ringArea } from "@rodeo.build/building/wallPolys";
 import { OutlineTool } from "./planning.ts";
 
 type WallMode = "inner" | "walls";

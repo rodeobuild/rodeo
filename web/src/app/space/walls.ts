@@ -4,7 +4,7 @@
 // (walls.check.ts). wallRooms reads them from a session.
 
 import type { EditSession, Pt } from "@rodeo.build/vwx";
-import { ringArea, wallPolys } from "../wallPolys.ts";
+import { ringArea, wallPolys } from "@rodeo.build/building/wallPolys";
 
 /** A room walls close: its net boundary on the drawing, and its gross one when it can be found. */
 export interface WallRoom {

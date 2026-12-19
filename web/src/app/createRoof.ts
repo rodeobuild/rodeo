@@ -17,7 +17,7 @@ import { buildingKind, placeOnRing } from "../features/building/engine.ts";
 import { addPart, type Part } from "./tools/detailing.ts";
 import { metalAttrs } from "./tools/solidTool.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
-import { wallPolys } from "./wallPolys.ts";
+import { wallPolys } from "@rodeo.build/building/wallPolys";
 
 /** Vectorworks' wall object type */
 const WALL = 68;

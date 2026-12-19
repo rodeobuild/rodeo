@@ -17,7 +17,7 @@ import { closedOutline } from "./surfaces.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "./toolPrefs.ts";
 import { formatArea } from "@rodeo.build/vwx/units";
-import { ringArea, wallPolys } from "./wallPolys.ts";
+import { ringArea, wallPolys } from "@rodeo.build/building/wallPolys";
 import { wallLabel } from "./tools/wall.ts";
 import { convertSpaces, spaceObjectsOn } from "./space/convert.ts";
 import { drawSpace, labelPoint, reshapeSpace } from "./space/draw.ts";
@@ -406,6 +406,7 @@ export async function createSpacesFromWallsDialog(): Promise<void> {
     toast(v.flag("selected") ? "No walls selected on that layer." : "That layer has no walls.", "info");
     return;
   }
+  startBuildingWasm();
   let found: WallRoom[];
   try {
     found = rooms ? wallRooms(session, walls) : wallPolys(session.wallFootprints(walls), false).map((net) => ({ net, gross: null }));

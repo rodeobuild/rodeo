@@ -3,10 +3,11 @@
 //!
 //! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them). Module 0 is
 //! roofShapes (ops 1 to 99), module 1 roofFaceShapes (ops 101 to 199), module 2 roofFramerShapes (ops 201 to 299),
-//! module 3 wallFramerShapes (ops 301 to 399), module 4 spaceWalls (ops 401 to 449: spaceWalls, controlOffset, meetLine; wallPolys 451 to 499).
+//! module 3 wallFramerShapes (ops 301 to 399), module 4 spaceWalls (ops 401 to 449: spaceWalls, controlOffset, meetLine) and wallPolys (ops 451 to 499: ringArea, withoutInLine, outlinesOf).
 
 pub mod roof_face;
 pub mod space_walls;
+pub mod wall_polys;
 pub mod wall_framer;
 
 use rodeo_format::Value;
@@ -16,6 +17,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
         1 => roof_face::call(own, &input),
+        4 if own >= 50 => wall_polys::call(own, &input),
         4 => space_walls::call(own, &input),
         3 => wall_framer::call(own, &input),
         _ => Err(format!("no operation {op}")),
