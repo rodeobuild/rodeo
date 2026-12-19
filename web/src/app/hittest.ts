@@ -95,7 +95,7 @@ export function pickAllObjects(scene: Scene, view: View, screen: Pt, layerIds: r
  */
 function candidatesOf(scene: Scene, layerId: string, p: Pt, tol: number, view: View): ArrayLike<number> {
   const bounds = scene.pickBounds(layerId);
-  return pickMask(bounds.boxes, bounds.flags, p.x, p.y, tol, tol + LIGHT_RING_PX / view.scale);
+  return pickMask(bounds.boxes, bounds.flags, p.x, p.y, tol, tol + LIGHT_RING_PX / view.scale, bounds.key);
 }
 
 /**

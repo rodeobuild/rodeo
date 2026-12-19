@@ -792,12 +792,13 @@ against 42. qr encode (68 bytes) 1.48 against 0.24 ms. stage truss members 10.0 
 against 2.2.
 
 - Editing picks (2026-12-19), all routed and bit-identical, all paying the same cost: the drawing's arrays cross on
-  every call. 3D selection gather (geom op 4001), 1M triangles: 1.31 against 2.62 ms. 2D bounds index (module 50),
-  100k objects: pack 0.94 against 2.14 ms, cull 0.59 against 1.0, box select 0.89 against 1.09, click candidates 0.68
-  against 1.66. Snap query (op 1400) wins busy queries (200 near edges 1.32 against 0.18 ms) but copies its candidate
-  edges per query. One lever for all four: keep the layer's packed bounds, the snap grid and the 3D positions in the
-  module between calls (rebuilt where the TypeScript rebuilds its index), so a click, a cull or a selection sends only
-  the point, the window or the picked set. Mesh import's corner placing (op 3002), 1M corners: 4.27 against 8.18 ms,
+  every call. 3D selection gather (geom op 4001), 1M triangles: 1.31 against 2.62 ms. 2D bounds index (module 50), 100k objects: pack 0.94 against 2.14 ms, box select 0.89 against 1.09 (both still copy).
+  The cull and the click now HOLD their packed boxes in the module (ops 5004 to 5007, keyed per index build, dropped
+  when it is rebuilt): best of nine, 100k objects, by key against the copying op against TypeScript: cull 0.75 / 1.49
+  / 0.80 ms, click 1.26 / 2.49 / 1.35 ms. Both now win or tie TypeScript (the click reads whole-number flags without
+  the full ToInt32; NaN and fractions still take it). Snap query (op 1400) wins busy queries (200 near edges 1.32
+  against 0.18 ms) but copies its candidate edges per query; holding its edges and the 3D positions in the module is
+  the next lever, as is the box select's bounds stage (its entries change per scope). Mesh import's corner placing (op 3002), 1M corners: 4.27 against 8.18 ms,
   and facesAt still rebuilds number[][] for addMeshes (the flat MeshPart.faces decision).
 - Wins of the same round, for reference: texture colorize (raster op 2004, 1024x768) 207 against 25.6 ms, alpha mask
   4.39 against 0.87, Render Bitmap unmixed 21.9 against 10.9, render export pack faces (1M corners) 87.6 against 41.7;

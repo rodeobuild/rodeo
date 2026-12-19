@@ -13,6 +13,43 @@ const PACK_OP = 5000;
 const TOUCH_OP = 5001;
 const RECT_OP = 5002;
 const PICK_OP = 5003;
+const HOLD_OP = 5004;
+const DROP_OP = 5005;
+const TOUCH_HELD_OP = 5006;
+const PICK_HELD_OP = 5007;
+
+let nextKey = 1;
+
+/**
+ * A key for one held copy of a layer's boxes (a cull index's, or a click's pick bounds): one per index build, never
+ * reused, so a module that lost a copy can only answer "not held", never someone else's boxes.
+ */
+export function newHeldKey(): number {
+  return nextKey++;
+}
+
+/** Keeps a layer's boxes (and pick flags) in the module under `key`, replacing what was kept under it. */
+function holdLayer(key: number, boxes: Float64Array, flags?: Float64Array): void {
+  wasm.call(HOLD_OP, flags ? [key, boxes, flags] : [key, boxes]);
+}
+
+/** Lets the module drop what it keeps under `key` (nothing when it keeps nothing there). Call when an index is replaced or its layer goes. */
+export function dropHeldLayer(key: number): void {
+  wasm.call(DROP_OP, [key]);
+}
+
+/**
+ * Asks the module about a held layer: the answer, or NO_WASM when the module is not in use or cannot answer. A module
+ * that does not hold `key` answers -1; then the layer is held again (from the arrays the caller has) and asked once more.
+ */
+function askHeld(op: number, key: number, args: unknown[], hold: () => void): unknown {
+  let out = wasm.call(op, [key, ...args]);
+  if (typeof out === "number") {
+    hold();
+    out = wasm.call(op, [key, ...args]);
+  }
+  return typeof out === "number" ? NO_WASM : out;
+}
 
 /** A box as the editor's BBox: x0, y0 at the low corner, x1, y1 at the high one. */
 export interface Rect {
@@ -92,8 +129,13 @@ export function packShownBoxesTs(
  * The redraw's cull: 1 for each packed box that touches `r` (boxTouches with no offset: its x1 reaches r's x0 and so on),
  * 0 for the rest. Boxes are four numbers each, in the order cullIndex packed them.
  */
-export function touchMask(boxes: Float64Array, r: Rect): ArrayLike<number> {
-  const out = wasm.call(TOUCH_OP, [boxes, Float64Array.of(r.x0, r.y0, r.x1, r.y1)]);
+export function touchMask(boxes: Float64Array, r: Rect, key = 0): ArrayLike<number> {
+  const window = Float64Array.of(r.x0, r.y0, r.x1, r.y1);
+  if (key) {
+    const held = askHeld(TOUCH_HELD_OP, key, [window], () => holdLayer(key, boxes));
+    if (held !== NO_WASM) return held as ArrayLike<number>;
+  }
+  const out = wasm.call(TOUCH_OP, [boxes, window]);
   return out === NO_WASM ? touchMaskTs(boxes, r) : (out as ArrayLike<number>);
 }
 
@@ -142,8 +184,13 @@ export function rectMaskTs(boxes: ArrayLike<number>, ok: ArrayLike<number>, r: R
  * mesh's plan lines (only the clip is tested), kind 2 a shape (the clip, then its geometry box within `reach`: `ring` for a
  * light, `tol` otherwise). `boxes` holds eight numbers each: the clip box then the geometry box.
  */
-export function pickMask(boxes: Float64Array, flags: Float64Array, px: number, py: number, tol: number, ring: number): ArrayLike<number> {
-  const out = wasm.call(PICK_OP, [boxes, flags, Float64Array.of(px, py, tol, ring)]);
+export function pickMask(boxes: Float64Array, flags: Float64Array, px: number, py: number, tol: number, ring: number, key = 0): ArrayLike<number> {
+  const head = Float64Array.of(px, py, tol, ring);
+  if (key) {
+    const held = askHeld(PICK_HELD_OP, key, [head], () => holdLayer(key, boxes, flags));
+    if (held !== NO_WASM) return held as ArrayLike<number>;
+  }
+  const out = wasm.call(PICK_OP, [boxes, flags, head]);
   return out === NO_WASM ? pickMaskTs(boxes, flags, px, py, tol, ring) : (out as ArrayLike<number>);
 }
 
