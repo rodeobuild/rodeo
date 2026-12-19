@@ -655,6 +655,21 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 Err(msg) => Value::Arr(vec![Value::Num(1.0), Value::Str(msg)]),
             })
         }
+        14 => {
+            // 614 thickenedSurface(triangles flat, thickness, inside): [0, the shell flat] or [1, sentence]
+            let flat = read_f64s(input.at(0))?;
+            let (thickness, inside) = (num_at(&input, 1)?, num_at(&input, 2)? == 1.0);
+            Ok(match thickened_surface(&flat, thickness, inside)? {
+                Ok(out) => Value::Arr(vec![Value::Num(0.0), Value::Nums(out)]),
+                Err(msg) => Value::Arr(vec![Value::Num(1.0), Value::Str(msg)]),
+            })
+        }
+        15 => {
+            // 615 ringSheet(ring flat, up x, y, z): the triangles flat; a ring under three points hands off
+            let ring = triples_of(&read_f64s(input.at(0))?);
+            let up = [num_at(&input, 1)?, num_at(&input, 2)?, num_at(&input, 3)?];
+            Ok(Value::Nums(ring_sheet(&ring, up)?))
+        }
         _ => Err(format!("no operation {own} in power")),
     }
 }
@@ -1672,4 +1687,146 @@ fn rebuilt_surface(flat: &[f64], u: f64, v: f64) -> Result<Result<(Vec<Vec<V3>>,
         deviation = js_max(deviation, length(sub(*p, nearest_on_mesh(*p, &made).0)));
     }
     Ok(Ok((rings, closed_ring, deviation)))
+}
+
+// ---- Thicken a surface and ring sheet (ops 614, 615) --------------------------
+
+/// facingOneWay(mesh): the faces turned so neighbours face the same way; None when a side has more than two faces
+fn facing_one_way(tris: &[[usize; 3]]) -> Option<Vec<[usize; 3]>> {
+    let mut sides: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    for (i, t) in tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            sides.entry((a.min(b), a.max(b))).or_default().push(i);
+        }
+    }
+    if sides.values().any(|on| on.len() > 2) {
+        return None;
+    }
+    let mut list: Vec<[usize; 3]> = tris.to_vec();
+    let mut seen = vec![false; list.len()];
+    for start in 0..list.len() {
+        if seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        let mut piece = vec![start];
+        let mut turned = 0usize;
+        let mut n = 0usize;
+        while n < piece.len() {
+            let t = list[piece[n]];
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                let on = sides[&(a.min(b), a.max(b))].clone();
+                for j in on {
+                    if seen[j] {
+                        continue;
+                    }
+                    seen[j] = true;
+                    let other = list[j];
+                    // sides shared the same way round mean the faces fold over each other
+                    if (0..3).any(|m| other[m] == a && other[(m + 1) % 3] == b) {
+                        list[j] = [other[0], other[2], other[1]];
+                        turned += 1;
+                    }
+                    piece.push(j);
+                }
+            }
+            n += 1;
+        }
+        if turned * 2 > piece.len() {
+            for &i in &piece {
+                list[i] = [list[i][0], list[i][2], list[i][1]];
+            }
+        }
+    }
+    Some(list)
+}
+
+/// thickenedSurface(triangles, thickness, inside): the closed shell (614), flat, or a sentence for what can't be
+/// thickened. Hands off a surface with a coordinate that is not finite.
+fn thickened_surface(flat: &[f64], thickness: f64, inside: bool) -> Result<Result<Vec<f64>, String>, String> {
+    let (_, points, tris) = stitched(flat)?;
+    if tris.is_empty() {
+        return Ok(Err("That surface has no faces to thicken.".into()));
+    }
+    let list = match facing_one_way(&tris) {
+        Some(l) => l,
+        None => return Ok(Err("That surface has a side shared by more than two faces, so it can't be thickened.".into())),
+    };
+    let mut ways: Vec<Vec<V3>> = vec![Vec::new(); points.len()];
+    for t in &list {
+        let n = unit(normal_of(&[points[t[0]], points[t[1]], points[t[2]]]));
+        for &v in t {
+            if !ways[v].iter().any(|w| dot(*w, n) > 1.0 - 1e-9) {
+                ways[v].push(n);
+            }
+        }
+    }
+    let moved: Vec<V3> = (0..points.len())
+        .map(|i| {
+            let sum = ways[i].iter().fold([0.0, 0.0, 0.0], |a, w| add(a, *w));
+            let along = unit(sum);
+            // sharper than this and the corner would run far past the fold
+            let least = ways[i].iter().fold(f64::INFINITY, |m, w| js_min(m, dot(along, *w)));
+            let stretch = 1.0 / js_max(0.25, least);
+            add(points[i], scale(along, (if inside { -thickness } else { thickness }) * stretch))
+        })
+        .collect();
+    for t in &list {
+        let before = normal_of(&[points[t[0]], points[t[1]], points[t[2]]]);
+        let after = normal_of(&[moved[t[0]], moved[t[1]], moved[t[2]]]);
+        if dot(before, after) <= 0.0 {
+            return Ok(Err("The shell's too thick for this surface: its faces would cross.".into()));
+        }
+    }
+    let (over, under) = if inside { (&points, &moved) } else { (&moved, &points) };
+    let mut out: Vec<f64> = Vec::new();
+    // the sides, in the order the first face meets them; a side kept by one face only is open
+    let mut open_at: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut open: Vec<Option<(usize, usize)>> = Vec::new();
+    for t in &list {
+        out.extend(over[t[0]]);
+        out.extend(over[t[1]]);
+        out.extend(over[t[2]]);
+        out.extend(under[t[2]]);
+        out.extend(under[t[1]]);
+        out.extend(under[t[0]]);
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let key = (a.min(b), a.max(b));
+            match open_at.get(&key) {
+                Some(&at) => open[at] = None,
+                None => {
+                    open_at.insert(key, open.len());
+                    open.push(Some((a, b)));
+                }
+            }
+        }
+    }
+    for side in open.iter().flatten() {
+        let (a, b) = *side;
+        out.extend(over[b]);
+        out.extend(over[a]);
+        out.extend(under[a]);
+        out.extend(over[b]);
+        out.extend(under[a]);
+        out.extend(under[b]);
+    }
+    Ok(Ok(out))
+}
+
+/// ringSheet(ring, up): the flat ring's triangles, turned to look toward `up`'s side (615), flat
+fn ring_sheet(ring: &[V3], up: V3) -> Result<Vec<f64>, String> {
+    if ring.len() < 3 {
+        return Err(to_typescript("a ring with fewer than three points"));
+    }
+    let round: Vec<V3> = if dot(ring_normal(ring), up) < 0.0 { ring.iter().rev().copied().collect() } else { ring.to_vec() };
+    let mut out = Vec::new();
+    for t in cap_triangles(&round) {
+        out.extend(round[t[0]]);
+        out.extend(round[t[1]]);
+        out.extend(round[t[2]]);
+    }
+    Ok(out)
 }

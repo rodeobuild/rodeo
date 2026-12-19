@@ -1432,6 +1432,15 @@ function facingOneWay(mesh: Indexed): [number, number, number][] | null {
  * flat faces stay the thickness apart, so a fold keeps its corners square. A string says why it can't be done.
  */
 export function thickenedSurface(triangles: ArrayLike<number>, thickness: number, inside: boolean): number[] | string {
+  const out = wasm.call(614, [Float64Array.from(triangles), thickness, inside ? 1 : 0]);
+  if (out === NO_WASM) return thickenedSurfaceTs(triangles, thickness, inside);
+  // [0, the shell flat] or [1, sentence]
+  const [tag, body] = out as [number, number[] | string];
+  return tag === 1 ? (body as string) : Array.from(body as number[]);
+}
+
+/** thickenedSurface in TypeScript alone (the body that geom.wasm's op 614 ports). */
+export function thickenedSurfaceTs(triangles: ArrayLike<number>, thickness: number, inside: boolean): number[] | string {
   const mesh = stitched(triangles);
   if (!mesh.triangles.length) return "That surface has no faces to thicken.";
   const list = facingOneWay(mesh);
@@ -1473,6 +1482,13 @@ export function thickenedSurface(triangles: ArrayLike<number>, thickness: number
 
 /** A flat closed ring as triangles looking toward `up`'s side. */
 export function ringSheet(ring: readonly Point3[], up: Point3): number[] {
+  const out = wasm.call(615, [Float64Array.from(ring.flatMap((p) => [...p])), up[0], up[1], up[2]]);
+  if (out === NO_WASM) return ringSheetTs(ring, up);
+  return Array.from(out as number[]);
+}
+
+/** ringSheet in TypeScript alone (the body that geom.wasm's op 615 ports). */
+export function ringSheetTs(ring: readonly Point3[], up: Point3): number[] {
   const round = dot(ringNormal(ring), up) < 0 ? [...ring].reverse() : [...ring];
   return capTriangles(round).flatMap(([a, b, c]) => [...round[a], ...round[b], ...round[c]]);
 }
