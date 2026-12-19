@@ -51,6 +51,7 @@ pub mod stage_layout;
 pub mod stage_shapes;
 pub mod wash_plan;
 pub mod cable_shapes;
+pub mod soft_goods_shapes;
 
 use rodeo_format::Value;
 
@@ -90,6 +91,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         25 => tape_shapes::call(own, &input),
         // cableShapes' between (2601) and cable (2602): cable_shapes.rs
         26 => cable_shapes::call(own, &input),
+        // softGoodsShapes' softGoods (2701): soft_goods_shapes.rs
+        27 => soft_goods_shapes::call(own, &input),
         23 => match own {
             1 => weld_shapes::call(&input),
             _ => Err(format!("no operation {op}")),

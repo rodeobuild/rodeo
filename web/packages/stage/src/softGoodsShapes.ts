@@ -8,7 +8,9 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
 import type { MarkerDrawing } from "./markerShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export type SoftGoodsFunction = "curtain" | "border" | "pipeDrape";
 export type CurtainOpening = "none" | "left" | "right" | "centre";
@@ -63,6 +65,11 @@ export const UPRIGHT_DIAMETER = 50;
 /** most points the pleats of one object take, and most uprights */
 const MAX_POINTS = 40000;
 export const MAX_UPRIGHTS = 2000;
+/** the most stock drapes one hung stretch may need: more is refused (the module refuses the same) */
+export const MAX_DRAPES = 100000;
+const PLEATS_TOO_MANY = "The pleats would be too many to draw: set a wider Pleat Width, or choose Simple 2D.";
+const UPRIGHTS_TOO_MANY = `This run would stand on more than ${MAX_UPRIGHTS} uprights: set a longer slider Target Length.`;
+const DRAPES_TOO_MANY = "The soft goods would need too many drapes: set a wider Stock Drape Width.";
 /** points along each pleat */
 const PLEAT_STEPS = 8;
 /** points round a round base or marker */
@@ -155,9 +162,10 @@ function pleats(r: Run, s0: number, s1: number, g: SoftGoods, off: number, side:
 }
 
 /** How many stock drapes hang along `length`, and where each starts, each covering `cover` of it at the fullness and overlapping its neighbours by at least the minimum. */
-function drapesAlong(length: number, cover: number, overlap: number): number[] {
+function drapesAlong(length: number, cover: number, overlap: number): number[] | null {
   if (length <= cover) return [0];
   const n = Math.ceil((length - overlap) / (cover - overlap) - EPS);
+  if (n > MAX_DRAPES) return null;
   return Array.from({ length: n }, (_, k) => (k * (length - cover)) / (n - 1));
 }
 
@@ -175,7 +183,7 @@ export function softGoodsProblem(g: SoftGoods): string | null {
  * Soft goods along a path of straight runs (closed: back round to its start). A message when the
  * path or settings can't draw.
  */
-export function softGoods(path: readonly Pt[], closed: boolean, g: SoftGoods): SoftGoodsPlan | string {
+export function softGoodsTs(path: readonly Pt[], closed: boolean, g: SoftGoods): SoftGoodsPlan | string {
   const pts = path.filter((q, i) => i === 0 || dist(q, path[i - 1]) > EPS);
   if (closed && pts.length > 2 && dist(pts[0], pts[pts.length - 1]) <= EPS) pts.pop();
   if (pts.length < 2) return "Click two points or more for the soft goods' path.";
@@ -183,7 +191,7 @@ export function softGoods(path: readonly Pt[], closed: boolean, g: SoftGoods): S
   if (problem) return problem;
   const r = run(pts, closed && pts.length > 2);
   const L = r.length;
-  if (!g.simple && L / (g.pleatWidth / PLEAT_STEPS) > MAX_POINTS) return "The pleats would be too many to draw: set a wider Pleat Width, or choose Simple 2D.";
+  if (!g.simple && L / (g.pleatWidth / PLEAT_STEPS) > MAX_POINTS) return PLEATS_TOO_MANY;
   const plan: SoftGoodsPlan = { outlines: [], lines: [], circles: [], filled: [], texts: [], hidden: [], drapes: 0, uprights: 0 };
   const drawPleats = (s0: number, s1: number, off: number, side: 0 | 1 | -1): void => {
     if (s1 - s0 <= EPS) return;
@@ -192,10 +200,16 @@ export function softGoods(path: readonly Pt[], closed: boolean, g: SoftGoods): S
   };
   const cover = g.stockWidth / (1 + g.fullness / 100);
   let drapes = 0;
+  let tooMany = false;
   /** stock drapes hung from `s0` to `s1`, with their breaks and overlaps marked */
   const hang = (s0: number, s1: number, off: number): void => {
     if (s1 - s0 <= EPS) return;
-    const starts = drapesAlong(s1 - s0, cover, g.minOverlap).map((s) => s0 + s);
+    const drawn = drapesAlong(s1 - s0, cover, g.minOverlap);
+    if (!drawn) {
+      tooMany = true;
+      return;
+    }
+    const starts = drawn.map((s) => s0 + s);
     drapes += starts.length;
     const half = Math.max(g.pleatDepth, PIPE_DIAMETER);
     for (let k = 0; k + 1 < starts.length; k++) {
@@ -216,7 +230,7 @@ export function softGoods(path: readonly Pt[], closed: boolean, g: SoftGoods): S
     for (let i = 0; i + 1 < r.pts.length; i++) {
       const seg = r.cum[i + 1] - r.cum[i];
       const k = Math.max(1, Math.round(seg / g.sliderLength));
-      if (stops.length + k > MAX_UPRIGHTS) return `This run would stand on more than ${MAX_UPRIGHTS} uprights: set a longer slider Target Length.`;
+      if (stops.length + k > MAX_UPRIGHTS) return UPRIGHTS_TOO_MANY;
       for (let m = 0; m < k; m++) stops.push({ s: r.cum[i] + (seg * m) / k, u: unit(r.pts[i], r.pts[i + 1]) });
     }
     if (!closed) stops.push({ s: L, u: unit(r.pts[r.pts.length - 2], r.pts[r.pts.length - 1]) });
@@ -231,6 +245,7 @@ export function softGoods(path: readonly Pt[], closed: boolean, g: SoftGoods): S
       for (let i = 0; i + 1 < ends.length; i++) plan.lines.push(stretch(r, ends[i], ends[i + 1]));
     }
     if (g.centreline) plan.hidden.push(stretch(r, 0, L));
+    if (tooMany) return DRAPES_TOO_MANY;
     return { ...plan, drapes, uprights: shown.length };
   }
 
@@ -267,5 +282,94 @@ export function softGoods(path: readonly Pt[], closed: boolean, g: SoftGoods): S
     if (g.markers === "start" || g.markers === "both") plan.filled.push(round(r.pts[0], rad));
     if (g.markers === "end" || g.markers === "both") plan.filled.push(round(r.pts[r.pts.length - 1], rad));
   }
+  if (tooMany) return DRAPES_TOO_MANY;
   return { ...plan, drapes, uprights: 0 };
+}
+
+const FUNCTION_CODE: Record<SoftGoodsFunction, number> = { curtain: 0, border: 1, pipeDrape: 2 };
+const OPENING_CODE: Record<CurtainOpening, number> = { none: 0, left: 1, right: 2, centre: 3 };
+const ENDS_CODE: Record<EndMarks, number> = { none: 0, start: 1, end: 2, both: 3 };
+
+/**
+ * What the soft goods draw along `path`, in one call to stage.wasm (op 2701). The settings go over as numbers and codes.
+ * The module refuses a path of fewer than two points or a settings problem with a code: the TypeScript body words those
+ * (a settings problem is found there); the pleat, upright and drape limits are worded here.
+ */
+export function softGoods(path: readonly Pt[], closed: boolean, g: SoftGoods): SoftGoodsPlan | string {
+  const out = wasm.call(2701, [
+    path.length,
+    ...path.flatMap((q) => [q.x, q.y]),
+    closed ? 1 : 0,
+    FUNCTION_CODE[g.fn],
+    g.centreline ? 1 : 0,
+    ENDS_CODE[g.markers],
+    g.pipe ? 1 : 0,
+    g.track ? 1 : 0,
+    g.trackWidth,
+    OPENING_CODE[g.opening],
+    g.openingWidth,
+    g.centreOverlap,
+    g.ghost ? 1 : 0,
+    g.reverse ? 1 : 0,
+    g.adjustStart,
+    g.adjustEnd,
+    g.stockWidth,
+    g.minOverlap,
+    g.fullness,
+    g.breaks ? 1 : 0,
+    g.overlaps ? 1 : 0,
+    g.simple ? 1 : 0,
+    g.pleatWidth,
+    g.pleatDepth,
+    g.flip ? 1 : 0,
+    g.doubleWall ? 1 : 0,
+    g.sliders ? 1 : 0,
+    g.sliderLength,
+    g.baseSize,
+    g.baseRound ? 1 : 0,
+    ENDS_CODE[g.endHardware],
+  ]);
+  if (out === NO_WASM) return softGoodsTs(path, closed, g);
+  const f = out as ArrayLike<number>;
+  switch (f[0]!) {
+    case 0:
+      return planOfFlat(f);
+    case 1:
+    case 2:
+      // too few points, or the settings can't draw: the TypeScript body says which
+      return softGoodsTs(path, closed, g);
+    case 3:
+      return PLEATS_TOO_MANY;
+    case 4:
+      return UPRIGHTS_TOO_MANY;
+    default:
+      return DRAPES_TOO_MANY;
+  }
+}
+
+/** `count` shapes at f[i] (a count each, then their points as x y pairs): the shapes, and the index after them. */
+function shapesOf(f: ArrayLike<number>, i: number): [Pt[][], number] {
+  const n = f[i++]!;
+  const counts: number[] = [];
+  for (let k = 0; k < n; k++) counts.push(f[i++]!);
+  const shapes: Pt[][] = [];
+  for (const count of counts) {
+    const s: Pt[] = [];
+    for (let j = 0; j < count; j++, i += 2) s.push({ x: f[i]!, y: f[i + 1]! });
+    shapes.push(s);
+  }
+  return [shapes, i];
+}
+
+/** The plan from stage.wasm, its keys in softGoodsTs's order. */
+function planOfFlat(f: ArrayLike<number>): SoftGoodsPlan {
+  const [outlines, a] = shapesOf(f, 1);
+  const [lines, b] = shapesOf(f, a);
+  let i = b;
+  const nCircles = f[i++]!;
+  const circles: { center: Pt; radius: number }[] = [];
+  for (let k = 0; k < nCircles; k++, i += 3) circles.push({ center: { x: f[i]!, y: f[i + 1]! }, radius: f[i + 2]! });
+  const [filled, c] = shapesOf(f, i);
+  const [hidden, d] = shapesOf(f, c);
+  return { outlines, lines, circles, filled, texts: [], hidden, drapes: f[d]!, uprights: f[d + 1]! };
 }
