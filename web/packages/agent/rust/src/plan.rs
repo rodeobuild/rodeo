@@ -740,6 +740,134 @@ fn dim_lines(v: &Value) -> Result<Vec<Ln>, String> {
         .collect()
 }
 
+// ---- findLadders ----
+
+/// A line as findLadders reads it: its frame, family, length, class hint and use.
+pub struct Lad {
+    x0: f64,
+    x1: f64,
+    y0: f64,
+    y1: f64,
+    len: f64,
+    fam: f64,
+    hint: String,
+    usage: String,
+}
+
+/// findLadders' result: the treads, flights and hatch lines counted, and the lines whose use was set (with that use).
+pub struct Ladders {
+    pub treads: usize,
+    pub flights: usize,
+    pub hatch: usize,
+    pub set: Vec<(usize, &'static str)>,
+}
+
+/// plan.ts's findLadders: runs of at least four equal parallel lines, evenly spaced and side by side, as stair treads
+/// when spaced and sized like treads, hatching otherwise. Each line is taken by at most one run, as the TypeScript's
+/// done flags say.
+pub fn find_ladders(lines: &[Lad], nfams: usize) -> Ladders {
+    let mut by_fam: Vec<Vec<usize>> = vec![Vec::new(); nfams];
+    for (i, l) in lines.iter().enumerate() {
+        if l.fam >= 0.0 && l.usage.is_empty() && l.hint != "wall" && l.hint != "door" && l.hint != "window" {
+            by_fam[l.fam as usize].push(i);
+        }
+    }
+    let mut out = Ladders { treads: 0, flights: 0, hatch: 0, set: Vec::new() };
+    let mid = |l: &Lad| (l.y0 + l.y1) / 2.0;
+    for list in by_fam.iter_mut() {
+        list.sort_by(|&i, &j| by_diff(mid(&lines[i]) - mid(&lines[j])));
+        let y: Vec<f64> = list.iter().map(|&i| mid(&lines[i])).collect();
+        let mut done = vec![false; list.len()];
+        for s in 0..list.len() {
+            if done[s] {
+                continue;
+            }
+            let first_len = lines[list[s]].len;
+            let mut chain = vec![s];
+            let mut spacing = 0.0f64;
+            let mut cur = s;
+            loop {
+                let c = &lines[list[cur]];
+                let mut next: Option<usize> = None;
+                for k in cur + 1..list.len() {
+                    let gap = y[k] - y[cur];
+                    if gap > 450.0 {
+                        break;
+                    }
+                    if done[k] || gap < 20.0 {
+                        continue;
+                    }
+                    if spacing != 0.0 && gap > spacing + js::max(15.0, 0.12 * spacing) {
+                        break;
+                    }
+                    if spacing != 0.0 && gap < spacing - js::max(15.0, 0.12 * spacing) {
+                        continue;
+                    }
+                    let l = &lines[list[k]];
+                    if (l.len - first_len).abs() > 0.15 * first_len {
+                        continue;
+                    }
+                    // side by side: hatching at 45° across a wall overlaps its neighbour by little more than half
+                    if js::min(l.x1, c.x1) - js::max(l.x0, c.x0) < 0.5 * js::min(l.len, c.len) {
+                        continue;
+                    }
+                    next = Some(k);
+                    break;
+                }
+                let Some(nx) = next else { break };
+                if spacing == 0.0 {
+                    spacing = y[nx] - y[cur];
+                }
+                chain.push(nx);
+                cur = nx;
+            }
+            if chain.len() < 4 {
+                continue;
+            }
+            let mut lens: Vec<f64> = chain.iter().map(|&k| lines[list[k]].len).collect();
+            lens.sort_by(|a, b| by_diff(a - b));
+            let median = lens[lens.len() >> 1];
+            if y[chain[chain.len() - 1]] - y[chain[0]] < 0.6 * median {
+                continue;
+            }
+            let stair = spacing >= 150.0 && spacing <= 400.0 && median >= 500.0 && median <= 2500.0;
+            let use_ = if stair { "stair" } else { "hatch" };
+            for &k in &chain {
+                done[k] = true;
+                out.set.push((list[k], use_));
+            }
+            if stair {
+                out.treads += chain.len();
+                out.flights += 1;
+            } else {
+                out.hatch += chain.len();
+            }
+        }
+    }
+    out
+}
+
+/// The lines of findLadders' input: {x0, x1, y0, y1, len, fam, hint, use}; every number finite, else the TypeScript.
+fn ladder_lines(v: &Value) -> Result<Vec<Lad>, String> {
+    let items = v.as_arr().ok_or("a line list is expected")?;
+    items
+        .iter()
+        .map(|o| {
+            let n = |k: &str| -> Result<f64, String> {
+                let x = o.get(k).as_f64().ok_or_else(|| to_typescript("a line has no number"))?;
+                if !x.is_finite() {
+                    return Err(to_typescript("a line is not finite"));
+                }
+                Ok(x)
+            };
+            let text = |k: &str| -> Result<String, String> {
+                o.get(k).as_str().map(|s| s.to_string()).ok_or_else(|| to_typescript("a line has no class text"))
+            };
+            Ok(Lad { x0: n("x0")?, x1: n("x1")?, y0: n("y0")?, y1: n("y1")?, len: n("len")?, fam: n("fam")?, hint: text("hint")?, usage: text("use")? })
+        })
+        .collect()
+}
+
 // ---- hintOf ----
 
 /// Whether `s` holds one of the (lowercase ASCII) words, in any ASCII case.
@@ -795,6 +923,21 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         let mut lines = line_list(input.at(0))?;
         let (fams, swaps) = find_families(&mut lines);
         return Ok(families_value(&lines, &fams, &swaps));
+    }
+    if op == 15 {
+        let lines = ladder_lines(input.at(0))?;
+        let nfams = input.at(1).as_f64().filter(|x| x.is_finite() && *x >= 0.0).ok_or_else(|| to_typescript("a family count is expected"))? as usize;
+        if lines.iter().any(|l| l.fam >= 0.0 && (l.fam as usize) >= nfams) {
+            return Err(to_typescript("a family is out of range"));
+        }
+        let r = find_ladders(&lines, nfams);
+        let set = r.set.iter().map(|(k, u)| Obj::new().set("k", *k as f64).set("use", *u).into()).collect();
+        return Ok(Obj::new()
+            .set("treads", r.treads as f64)
+            .set("flights", r.flights as f64)
+            .set("hatch", r.hatch as f64)
+            .set("set", Value::Arr(set))
+            .into());
     }
     if op == 14 {
         let mut lines = dim_lines(input.at(0))?;

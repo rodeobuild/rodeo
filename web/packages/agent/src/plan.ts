@@ -636,7 +636,19 @@ export function findDimensionsTs(lines: Line[], grid: Grid): number {
  * Runs of at least four equal parallel lines, evenly spaced and side by side: stair treads when
  * spaced and sized like treads, hatching otherwise.
  */
-function findLadders(lines: Line[], fams: readonly Family[]): { treads: number; flights: number; hatch: number } {
+export function findLadders(lines: Line[], fams: readonly Family[]): { treads: number; flights: number; hatch: number } {
+  const out = wasm.call(15, [
+    lines.map((l) => ({ x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, len: l.len, fam: l.fam, hint: l.hint, use: l.use })),
+    fams.length,
+  ]);
+  if (out === NO_WASM) return findLaddersTs(lines, fams);
+  const r = out as { treads: number; flights: number; hatch: number; set: { k: number; use: Use }[] };
+  for (const c of r.set) lines[c.k].use = c.use;
+  return { treads: r.treads, flights: r.flights, hatch: r.hatch };
+}
+
+/** findLadders' TypeScript (the module's operation 15 answers to the bit, and falls back to this). */
+export function findLaddersTs(lines: Line[], fams: readonly Family[]): { treads: number; flights: number; hatch: number } {
   const byFam: number[][] = fams.map(() => []);
   lines.forEach((l, i) => {
     if (l.fam >= 0 && l.use === "" && l.hint !== "wall" && l.hint !== "door" && l.hint !== "window") byFam[l.fam].push(i);
