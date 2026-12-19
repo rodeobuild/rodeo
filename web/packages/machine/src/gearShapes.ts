@@ -4,7 +4,9 @@
 // from the side; a rack from the front (its teeth), the top or the side. Pure geometry in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { keyway, type HoleDrawing } from "./machineShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { drawingOf, keyway, type HoleDrawing } from "./machineShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** fewest and most teeth a gear may have */
 export const MIN_GEAR_TEETH = 6;
@@ -149,10 +151,11 @@ export function wheelProblem(g: Wheel, root: number): string | null {
  * holes as circles; with `beyond`, the pitch circle and centre lines reaching that far past the
  * teeth. The simplified gear always shows its pitch circle.
  */
-export function spurGearFront(g: SpurGear, beyond: number | null): HoleDrawing {
+/** spurGearFront's TypeScript body (the one that runs without machine.wasm). */
+export function spurGearFrontTs(g: SpurGear, beyond: number | null): HoleDrawing {
   const { outside } = gearSizes(g.pitchDiameter, g.teeth, g.pressureAngle);
   const outline = g.profile === "involute" ? involuteOutline(g) : circlePoints(outside / 2);
-  return wheelFront(g, outline, g.pitchDiameter, outside, beyond, g.profile === "simplified");
+  return wheelFrontTs(g, outline, g.pitchDiameter, outside, beyond, g.profile === "simplified");
 }
 
 /**
@@ -160,7 +163,8 @@ export function spurGearFront(g: SpurGear, beyond: number | null): HoleDrawing {
  * it, the hub, recess and web holes as circles; the pitch circle (if it has one) with `beyond` or
  * `pitch`, and with `beyond` centre lines reaching that far past the `outside` diameter.
  */
-export function wheelFront(g: Wheel, outline: Pt[], pitchDiameter: number | null, outside: number, beyond: number | null, pitch: boolean): HoleDrawing {
+/** wheelFront's TypeScript body (the one that runs without machine.wasm). */
+export function wheelFrontTs(g: Wheel, outline: Pt[], pitchDiameter: number | null, outside: number, beyond: number | null, pitch: boolean): HoleDrawing {
   const d = empty();
   d.outlines.push(outline);
   if (g.bore) {
@@ -224,10 +228,11 @@ function halfSection(bands: readonly Band[], sign: number, edge: readonly Pt[]):
  * the bore between them (above, through its keyway); root lines across the rim; with `beyond`,
  * the pitch lines and the axis reaching that far past it.
  */
-export function spurGearSide(g: SpurGear, beyond: number | null): HoleDrawing {
+/** spurGearSide's TypeScript body (the one that runs without machine.wasm). */
+export function spurGearSideTs(g: SpurGear, beyond: number | null): HoleDrawing {
   const { outside, root } = gearSizes(g.pitchDiameter, g.teeth, g.pressureAngle);
   const half = g.faceWidth / 2;
-  const d = wheelSide(g, outside, g.pitchDiameter, beyond);
+  const d = wheelSideTs(g, outside, g.pitchDiameter, beyond);
   for (const sign of [1, -1]) d.lines.push([{ x: -half, y: (sign * root) / 2 }, { x: half, y: (sign * root) / 2 }]);
   return d;
 }
@@ -239,7 +244,8 @@ export function spurGearSide(g: SpurGear, beyond: number | null): HoleDrawing {
  * to left) if given; the bore between them (above, through its keyway); with `beyond`, the axis
  * and the pitch lines (if it has a pitch circle) reaching that far past it.
  */
-export function wheelSide(g: Wheel, rim: number, pitchDiameter: number | null, beyond: number | null, edge: readonly Pt[] = []): HoleDrawing {
+/** wheelSide's TypeScript body (the one that runs without machine.wasm). */
+export function wheelSideTs(g: Wheel, rim: number, pitchDiameter: number | null, beyond: number | null, edge: readonly Pt[] = []): HoleDrawing {
   const d = empty();
   const bore = g.bore ? g.bore.diameter / 2 : 0;
   const half = g.faceWidth / 2;
@@ -342,7 +348,8 @@ function rackTeeth(r: SpurRack): Pt[] {
  * tip and a root; from the side: the end of its body and teeth. With `pitchLine`, the pitch line
  * reaching `beyond` past it.
  */
-export function spurRack(r: SpurRack, view: RackView, beyond: number): HoleDrawing {
+/** spurRack's TypeScript body (the one that runs without machine.wasm). */
+export function spurRackTs(r: SpurRack, view: RackView, beyond: number): HoleDrawing {
   const d = empty();
   const m = r.module;
   const length = r.teeth * Math.PI * m;
@@ -374,4 +381,57 @@ export function spurRack(r: SpurRack, view: RackView, beyond: number): HoleDrawi
   d.lines.push([{ x: 0, y: -1.25 * m }, { x: w, y: -1.25 * m }]);
   if (r.pitchLine) d.lines.push([{ x: -beyond, y: 0 }, { x: w + beyond, y: 0 }]);
   return d;
+}
+
+// The routed exports: each builds its whole drawing in machine.wasm (module 1: one call, the drawing back as flat lists) and
+// falls back on its TypeScript body (the *Ts functions above) when the module is not in or hands its input over. A gear's
+// wheel parts cross as one array, and spurGearFront and spurGearSide draw their wheel in the module (its bore's keyway is
+// the module's own keyway). The builders always return a drawing, so the drawing back is never null.
+
+/** A wheel's parts as machine.wasm reads them: [faceWidth, recess, hub, bore, holes], each part null when absent. */
+function wheelArgs(g: Wheel): unknown[] {
+  return [
+    g.faceWidth,
+    g.recess ? [g.recess.web, g.recess.diameter] : null,
+    g.hub ? [g.hub.diameter, g.hub.left, g.hub.right] : null,
+    g.bore ? [g.bore.diameter, g.bore.key ? 1 : 0, g.bore.key?.width ?? 0, g.bore.key?.depth ?? 0] : null,
+    g.holes ? [g.holes.count, g.holes.centreDistance, g.holes.diameter] : null,
+  ];
+}
+
+/** Points as one flat [x0, y0, x1, y1, ...] list. */
+function flatPts(pts: readonly Pt[]): number[] {
+  const out: number[] = [];
+  for (const p of pts) out.push(p.x, p.y);
+  return out;
+}
+
+/** A gear seen down its axis: see spurGearFrontTs. */
+export function spurGearFront(g: SpurGear, beyond: number | null): HoleDrawing {
+  const out = wasm.call(101, [g.pitchDiameter, g.teeth, g.pressureAngle, g.profile, wheelArgs(g), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : spurGearFrontTs(g, beyond);
+}
+
+/** A gear cut through its axis: see spurGearSideTs. */
+export function spurGearSide(g: SpurGear, beyond: number | null): HoleDrawing {
+  const out = wasm.call(102, [g.pitchDiameter, g.teeth, g.pressureAngle, g.profile, wheelArgs(g), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : spurGearSideTs(g, beyond);
+}
+
+/** A rack from the front, the top or the side: see spurRackTs. */
+export function spurRack(r: SpurRack, view: RackView, beyond: number): HoleDrawing {
+  const out = wasm.call(103, [r.module, r.pressureAngle, r.teeth, r.thickness, r.faceWidth, r.allTeeth ? 1 : 0, r.fillet ? 1 : 0, r.pitchLine ? 1 : 0, view, beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : spurRackTs(r, view, beyond);
+}
+
+/** A wheel seen down its axis: see wheelFrontTs. */
+export function wheelFront(g: Wheel, outline: Pt[], pitchDiameter: number | null, outside: number, beyond: number | null, pitch: boolean): HoleDrawing {
+  const out = wasm.call(104, [wheelArgs(g), flatPts(outline), pitchDiameter, outside, beyond, pitch ? 1 : 0]);
+  return out !== NO_WASM ? drawingOf(out)! : wheelFrontTs(g, outline, pitchDiameter, outside, beyond, pitch);
+}
+
+/** A wheel cut through its axis: see wheelSideTs. */
+export function wheelSide(g: Wheel, rim: number, pitchDiameter: number | null, beyond: number | null, edge: readonly Pt[] = []): HoleDrawing {
+  const out = wasm.call(105, [wheelArgs(g), rim, pitchDiameter, beyond, flatPts(edge)]);
+  return out !== NO_WASM ? drawingOf(out)! : wheelSideTs(g, rim, pitchDiameter, beyond, edge);
 }

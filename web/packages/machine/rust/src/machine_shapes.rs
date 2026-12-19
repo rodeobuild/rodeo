@@ -20,7 +20,7 @@ pub struct P {
     pub y: f64,
 }
 
-fn p(x: f64, y: f64) -> P {
+pub(crate) fn p(x: f64, y: f64) -> P {
     P { x, y }
 }
 
@@ -34,7 +34,7 @@ pub struct Drawing {
 }
 
 /// A number argument; a missing or non-finite one is handed to the TypeScript.
-fn num(input: &Value, i: usize) -> Result<f64, String> {
+pub(crate) fn num(input: &Value, i: usize) -> Result<f64, String> {
     let x = input.at(i).as_f64().unwrap_or(f64::NAN);
     if x.is_finite() {
         Ok(x)
@@ -44,7 +44,7 @@ fn num(input: &Value, i: usize) -> Result<f64, String> {
 }
 
 /// A number argument that may be null (`number | null`): None for null.
-fn opt_num(input: &Value, i: usize) -> Result<Option<f64>, String> {
+pub(crate) fn opt_num(input: &Value, i: usize) -> Result<Option<f64>, String> {
     match input.at(i) {
         Value::Null => Ok(None),
         _ => num(input, i).map(Some),
@@ -61,7 +61,7 @@ fn pt(input: &Value, i: usize) -> Result<P, String> {
 }
 
 /// A word argument; a missing one reads as "", which every comparison in the TypeScript treats as an unknown word.
-fn word(input: &Value, i: usize) -> &str {
+pub(crate) fn word(input: &Value, i: usize) -> &str {
     input.at(i).as_str().unwrap_or("")
 }
 
@@ -79,7 +79,7 @@ fn runs(rs: &[Vec<P>]) -> (Vec<f64>, Vec<f64>) {
     (flat, lens)
 }
 
-fn drawing_value(d: &Drawing) -> Value {
+pub(crate) fn drawing_value(d: &Drawing) -> Value {
     let (outlines, outline_lens) = runs(&d.outlines);
     let (lines, line_lens) = runs(&d.lines);
     let mut circles = Vec::with_capacity(d.circles.len() * 3);
@@ -479,7 +479,7 @@ fn screw_thread(t: &Thread, beyond: Option<f64>) -> Option<Drawing> {
 const KEYWAY_STEPS: usize = 64;
 
 /// keyway: a shaft (or, with `hub`, a bore) cut across, with a keyway at the top.
-fn keyway(diameter: f64, width: f64, depth: f64, hub: bool, beyond: Option<f64>) -> Option<Drawing> {
+pub(crate) fn keyway(diameter: f64, width: f64, depth: f64, hub: bool, beyond: Option<f64>) -> Option<Drawing> {
     let big_r = diameter / 2.0;
     let b = width / 2.0;
     if !(big_r > 0.0 && b > 0.0 && b < big_r && depth > 0.0) {

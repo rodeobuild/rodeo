@@ -4,6 +4,7 @@
 //! Operations: op / 100 names the module, op % 100 its own operation. Module 0 is machineShapes (ops 1 to 99, in
 //! machine_shapes.rs): drilledHole 1, tappedHole 2, holeReach 3, slotOutline 4, holePattern 5, screwThread 6, keyway 7.
 
+pub mod gear_shapes;
 pub mod machine_shapes;
 pub mod rivet_shapes;
 pub mod pin_shapes;
@@ -25,6 +26,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         14 => fastener_shapes::call(own, &input),
         16 => ring_shapes::call(own, &input),
         17 => wing_shapes::call(own, &input),
+        1 => gear_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

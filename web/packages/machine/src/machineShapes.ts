@@ -376,7 +376,7 @@ function runsOf(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
 }
 
 /** A HoleDrawing from the module's answer (null stays null). */
-function drawingOf(v: unknown): HoleDrawing | null {
+export function drawingOf(v: unknown): HoleDrawing | null {
   if (v === null) return null;
   const f = v as FlatDrawing;
   const circles: HoleDrawing["circles"][number][] = [];
