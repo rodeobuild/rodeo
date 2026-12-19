@@ -5,6 +5,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { MAX_ZONES, SHEET_SIZES, sheetBorder, type CropMarks, type SheetBorder } from "@rodeo.build/building/sheetBorderShapes";
+import { startBuildingWasm } from "../buildingWasm.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";
@@ -153,6 +154,7 @@ export class TitleBlockBorderTool extends BaseTool {
 
   /** The border centred on `at`, or why it can't be placed. */
   private parts(at: Pt): Part[] | string {
+    startBuildingWasm();
     const scale = layerScale(this.env);
     if (scale === null) return "Make a layer active to place a title block border.";
     const sheet = this.size === "custom" ? this.custom : SHEET_SIZES.find((s) => s.id === this.size)!;

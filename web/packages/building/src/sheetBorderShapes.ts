@@ -6,6 +6,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import type { MarkerText } from "@rodeo.build/stage/markerShapes";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A standard sheet, landscape, mm. */
 export interface SheetSize {
@@ -110,8 +112,14 @@ const CAPTION = 1.8;
 const VALUE = 3.5;
 const BIG = 5;
 
-/** A sheet's border, or why it can't be drawn. */
+/** A sheet's border, or why it can't be drawn (sheetBorderTs's sums, in building.wasm's module 7 when it is in use). */
 export function sheetBorder(s: SheetBorder): SheetBorderPlan | string {
+  const out = wasm.call(701, [s]);
+  return out !== NO_WASM ? (out as SheetBorderPlan | string) : sheetBorderTs(s);
+}
+
+/** The TypeScript's sheet border: the body building.wasm's op 701 ports. */
+export function sheetBorderTs(s: SheetBorder): SheetBorderPlan | string {
   const m = s.margins;
   if (![m.left, m.right, m.top, m.bottom].every((v) => v >= 0)) return "Set the margins to 0 or more.";
   if (!(s.width > 0 && s.height > 0)) return "Set the sheet's Width and Height over 0.";
