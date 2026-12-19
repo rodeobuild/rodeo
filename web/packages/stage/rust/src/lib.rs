@@ -74,6 +74,7 @@ pub mod focus_path;
 pub mod equipment_key;
 pub mod screen_extra;
 pub mod soft_goods_shapes;
+pub mod da_shapes;
 
 use rodeo_format::Value;
 
@@ -128,6 +129,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         47 => numbering_order::call(own, &input),
         // linearMaterial (op 2801): linear_material.rs
         33 => cable_length::call(own, &input),
+        34 => da_shapes::call(own, &input),
         28 => linear_material::call(own, &input),
         // twoFer (op 2901): gang_shapes.rs
         29 => gang_shapes::call(own, &input),

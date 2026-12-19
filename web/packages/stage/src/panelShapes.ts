@@ -80,6 +80,7 @@ export const portKey = (name: string, port: number): string => `${name}/${port}`
  * of the next panel.
  */
 export function nextPorts(prefix: string, start: PortPlace, count: number, size: number, taken: ReadonlySet<string>, others: ReadonlySet<string> = new Set()): PortPlace[] {
+  refuseEndlessPorts(count);
   const group = groupOf(start.group);
   const out = wasm.call(1901, [[prefix, group], [start.panel, start.port, count, size], [...taken], [...others]]);
   if (out === NO_WASM) return nextPortsTs(prefix, start, count, size, taken, others);
@@ -89,8 +90,14 @@ export function nextPorts(prefix: string, start: PortPlace, count: number, size:
   return places;
 }
 
+/** An infinite count of ports would never be reached: both bodies refuse it the same way. */
+function refuseEndlessPorts(count: number): void {
+  if (count === Number.POSITIVE_INFINITY) throw new Error("The ports would never run out: give a number of ports, not an endless count.");
+}
+
 /** nextPorts' TypeScript body (the one that runs without stage.wasm). */
 export function nextPortsTs(prefix: string, start: PortPlace, count: number, size: number, taken: ReadonlySet<string>, others: ReadonlySet<string> = new Set()): PortPlace[] {
+  refuseEndlessPorts(count);
   const out: PortPlace[] = [];
   let p: PortPlace = { group: groupOf(start.group), panel: whole(start.panel), port: whole(start.port) };
   if (p.port > size) p = { ...p, panel: p.panel + 1, port: 1 };

@@ -9,6 +9,9 @@ import type { Socket } from "./ccadShapes.ts";
 
 export type MissingSockets = "keep" | "unconnected" | "all";
 
+/** the largest place (in rows) a socket can be moved from: beyond it, slot + 1 stops changing */
+const MAX_SLOT = 2 ** 53;
+
 export const MISSING_SOCKETS: readonly { readonly id: MissingSockets; readonly label: string }[] = [
   { id: "keep", label: "Do not delete any sockets" },
   { id: "unconnected", label: "Delete if not connected" },
@@ -29,6 +32,8 @@ export function transferredSockets(source: readonly Socket[], target: readonly S
   const taken = new Set<string>();
   const place = (k: Socket): Socket => {
     let slot = k.slot;
+    // a slot that isn't a finite number, or too big for slot + 1 to change, would never find a free row
+    if (!Number.isFinite(slot) || Math.abs(slot) >= MAX_SLOT) throw new Error(`${k.name} is on no row the transfer can place: its place is not a whole number of rows.`);
     while (taken.has(`${k.side}${slot}`)) slot++;
     taken.add(`${k.side}${slot}`);
     return slot === k.slot ? k : { ...k, slot };
