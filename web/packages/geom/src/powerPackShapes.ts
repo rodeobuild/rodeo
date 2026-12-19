@@ -23,6 +23,16 @@ const unit = (a: Point3): Point3 => {
 };
 const mix = (a: Point3, b: Point3, t: number): Point3 => add(scale(a, 1 - t), scale(b, t));
 
+/** A curve as the module reads it: its points flat, then whether it closes. */
+const curveArg = (c: LoftCurve): unknown[] => [Float64Array.from(c.points.flatMap((p) => [...p])), c.closed ? 1 : 0];
+
+/** Curves as the module reads them: all their points flat, the count of each, and each closed flag. */
+const curvesArg = (curves: readonly LoftCurve[]): unknown[] => [
+  Float64Array.from(curves.flatMap((c) => c.points.flatMap((p) => [...p]))),
+  Float64Array.from(curves.map((c) => c.points.length)),
+  Float64Array.from(curves.map((c) => (c.closed ? 1 : 0))),
+];
+
 /** The size of the points' box, the longest way. */
 function sizeOf(points: readonly Point3[]): number {
   const lo = [Infinity, Infinity, Infinity];
@@ -159,6 +169,13 @@ export interface DrapeOptions {
  * facing up. A height field seen from above: it doesn't fold under anything, as cloth would.
  */
 export function drapeFaces(triangles: ArrayLike<number>, o: DrapeOptions): number[][] {
+  const out = wasm.call(603, [Float64Array.from(triangles), o.u, o.v, o.planeZ]);
+  if (out === NO_WASM) return drapeFacesTs(triangles, o);
+  return out as number[][];
+}
+
+/** drapeFaces in TypeScript alone (the body that geom.wasm's op 603 ports). */
+export function drapeFacesTs(triangles: ArrayLike<number>, o: DrapeOptions): number[][] {
   const lo = [Infinity, Infinity];
   const hi = [-Infinity, -Infinity];
   for (let i = 0; i + 2 < triangles.length; i += 3) {
@@ -216,6 +233,14 @@ export interface RailedRevolve {
  * rail, one ring to each of the rail's points, or a sentence saying what's wrong with the three curves.
  */
 export function railedRevolve(axis: LoftCurve, profile: LoftCurve, rail: LoftCurve): RailedRevolve | string {
+  const out = wasm.call(604, [...curveArg(axis), ...curveArg(profile), ...curveArg(rail)]);
+  if (out === NO_WASM) return railedRevolveTs(axis, profile, rail);
+  // [0, { rings, closedRing }] or [1, sentence]
+  return (out as [number, RailedRevolve | string])[1];
+}
+
+/** railedRevolve in TypeScript alone (the body that geom.wasm's op 604 ports). */
+export function railedRevolveTs(axis: LoftCurve, profile: LoftCurve, rail: LoftCurve): RailedRevolve | string {
   const size = sizeOf([...axis.points, ...profile.points, ...rail.points]);
   const tol = Math.max(size * 1e-3, 1e-6);
   const a = axis.points[0];
@@ -256,6 +281,14 @@ export function railedRevolve(axis: LoftCurve, profile: LoftCurve, rail: LoftCur
 
 /** Points of the curves as sides of one loop, end to end, or a sentence saying what's wrong. */
 export function joinedSides(curves: readonly LoftCurve[]): Point3[][] | string {
+  const out = wasm.call(605, curvesArg(curves));
+  if (out === NO_WASM) return joinedSidesTs(curves);
+  // [0, the sides] or [1, sentence]
+  return (out as [number, Point3[][] | string])[1];
+}
+
+/** joinedSides in TypeScript alone (the body that geom.wasm's op 605 ports). */
+export function joinedSidesTs(curves: readonly LoftCurve[]): Point3[][] | string {
   const size = sizeOf(curves.flatMap((c) => c.points));
   const tol = Math.max(size * 1e-3, 1e-6);
   const near = (p: Point3, q: Point3): boolean => length(sub(p, q)) <= tol;
@@ -368,13 +401,21 @@ function filmFaces(ring: readonly Point3[]): number[][] {
  * four sides when they don't, and otherwise stretched across them. Or a sentence saying what's wrong.
  */
 export function surfaceFromCurves(curves: readonly LoftCurve[]): number[][] | string {
+  const out = wasm.call(606, curvesArg(curves));
+  if (out === NO_WASM) return surfaceFromCurvesTs(curves);
+  // [0, the faces] or [1, sentence]
+  return (out as [number, number[][] | string])[1];
+}
+
+/** surfaceFromCurves in TypeScript alone (the body that geom.wasm's op 606 ports). */
+export function surfaceFromCurvesTs(curves: readonly LoftCurve[]): number[][] | string {
   if (!curves.length) return "Select the curves to make the surface from.";
-  const sides = joinedSides(curves);
+  const sides = joinedSidesTs(curves);
   if (typeof sides === "string") return sides;
   const ring: Point3[] = sides.length === 1 ? sides[0] : sides.flatMap((s) => s.slice(0, -1));
   if (ring.length < 3) return "The curves don't enclose a region: they need three corners or more.";
   if (isFlatRing(ring)) {
-    const flat = capTriangles(ring).map(([a, b, c]) => [...ring[a], ...ring[b], ...ring[c]]);
+    const flat = capTrianglesTs(ring).map(([a, b, c]) => [...ring[a], ...ring[b], ...ring[c]]);
     return flat.length ? flat : "The curves don't enclose a region: it has no area.";
   }
   return sides.length === 4 ? patchFaces(sides) : filmFaces(ring);

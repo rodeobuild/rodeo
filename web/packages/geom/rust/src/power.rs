@@ -3,10 +3,13 @@
 //! TypeScript's operations in the same order, so its values are the same to the bit. The loops keep the order the
 //! TypeScript's Maps keep (insertion order), which the pops depend on.
 
+use crate::extract::Curve;
 use crate::loft::cap_triangles;
-use crate::pack::{add, cross, dot, length, sub, unit, V3};
+use crate::pack::{add, cross, dot, length, mix, scale, sub, unit, V3};
 use crate::solid::{js_max, js_min, outward, stitched};
-use rodeo_format::Value;
+use rodeo_format::js::round as js_round;
+use rodeo_format::wasm::to_typescript;
+use rodeo_format::{js, Key, Value};
 use std::collections::HashMap;
 
 /// the size of the points' box, the longest way
@@ -166,6 +169,349 @@ fn read_f64s(v: &Value) -> Result<Vec<f64>, String> {
     }
 }
 
+/// `a || 1` for a step: JavaScript's || takes 0, -0 and NaN as false
+fn or_one(x: f64) -> f64 {
+    if x == 0.0 || x.is_nan() {
+        1.0
+    } else {
+        x
+    }
+}
+
+/// drapeFaces(flat triangles, u, v, planeZ): the rectangle of u by v points over the triangles, as 9-number faces (603).
+/// Hands off a count that isn't a whole number, and a range that runs to infinity (the TypeScript loops forever there).
+pub fn drape_faces(flat: &[f64], u: f64, v: f64, plane_z: f64) -> Result<Vec<Vec<f64>>, String> {
+    if !(u >= 0.0 && v >= 0.0 && u.fract() == 0.0 && v.fract() == 0.0) {
+        return Err(to_typescript("a drape count that is not a whole number"));
+    }
+    let (nu, nv) = (u as usize, v as usize);
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    let mut i = 0;
+    while i + 2 < flat.len() {
+        for k in 0..2 {
+            lo[k] = js_min(lo[k], flat[i + k]);
+            hi[k] = js_max(hi[k], flat[i + k]);
+        }
+        i += 3;
+    }
+    let step_x = or_one((hi[0] - lo[0]) / (u - 3.0));
+    let step_y = or_one((hi[1] - lo[1]) / (v - 3.0));
+    let (x0, y0) = (lo[0] - step_x, lo[1] - step_y);
+    let mut z = vec![plane_z; nu * nv];
+    // raise: the height at a point, when it is the highest so far (i and j are whole numbers or NaN)
+    fn raise(z: &mut [f64], nu: usize, nv: usize, i: f64, j: f64, h: f64) {
+        if i >= 0.0 && j >= 0.0 && i < nu as f64 && j < nv as f64 {
+            let k = (j * nu as f64 + i) as usize;
+            if h > z[k] {
+                z[k] = h;
+            }
+        }
+    }
+    let mut t = 0;
+    while t + 8 < flat.len() {
+        let c = &flat[t..t + 9];
+        let (ax, ay, az, bx, by, bz, cx, cy, cz) = (c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]);
+        // a corner lifts the point nearest it, so nothing thin slips between the points
+        for (px, py, pz) in [(ax, ay, az), (bx, by, bz), (cx, cy, cz)] {
+            raise(&mut z, nu, nv, js_round((px - x0) / step_x), js_round((py - y0) / step_y), pz);
+        }
+        let area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+        if area.abs() < 1e-9 {
+            t += 9;
+            continue;
+        }
+        let i0 = ((js_min(js_min(ax, bx), cx) - x0) / step_x - 1e-9).ceil();
+        let i1 = ((js_max(js_max(ax, bx), cx) - x0) / step_x + 1e-9).floor();
+        let j0 = ((js_min(js_min(ay, by), cy) - y0) / step_y - 1e-9).ceil();
+        let j1 = ((js_max(js_max(ay, by), cy) - y0) / step_y + 1e-9).floor();
+        if [i0, i1, j0, j1].iter().any(|x| x.is_infinite()) {
+            return Err(to_typescript("a drape range that is not finite"));
+        }
+        let mut j = j0;
+        while j <= j1 {
+            let y = y0 + j * step_y;
+            let mut i = i0;
+            while i <= i1 {
+                let x = x0 + i * step_x;
+                let b = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / area;
+                let c = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / area;
+                if b >= -1e-9 && c >= -1e-9 && b + c <= 1.0 + 1e-9 {
+                    raise(&mut z, nu, nv, i, j, az + b * (bz - az) + c * (cz - az));
+                }
+                i += 1.0;
+            }
+            j += 1.0;
+        }
+        t += 9;
+    }
+    let at = |i: usize, j: usize| -> Vec<f64> { vec![x0 + i as f64 * step_x, y0 + j as f64 * step_y, z[j * nu + i]] };
+    let mut faces: Vec<Vec<f64>> = Vec::new();
+    for j in 0..nv.saturating_sub(1) {
+        for i in 0..nu.saturating_sub(1) {
+            faces.push([at(i, j), at(i + 1, j), at(i + 1, j + 1)].concat());
+            faces.push([at(i, j), at(i + 1, j + 1), at(i, j + 1)].concat());
+        }
+    }
+    Ok(faces)
+}
+
+/// The answer of railedRevolve: the rings, and whether each runs on into its start.
+pub struct RailedRevolve {
+    pub rings: Vec<Vec<V3>>,
+    pub closed_ring: bool,
+}
+
+/// railedRevolve(axis, profile, rail): the rings of a profile turned about an axis, one to each of the rail's points,
+/// or the sentence saying what's wrong (604). Hands off a curve with no points, which the TypeScript cannot read.
+pub fn railed_revolve(axis: &Curve, profile: &Curve, rail: &Curve) -> Result<Result<RailedRevolve, String>, String> {
+    if axis.points.is_empty() || profile.points.is_empty() || rail.points.is_empty() {
+        return Err(to_typescript("a curve with no points"));
+    }
+    let all: Vec<V3> = axis.points.iter().chain(profile.points.iter()).chain(rail.points.iter()).copied().collect();
+    let size = size_of(&all);
+    let tol = js_max(size * 1e-3, 1e-6);
+    let a = axis.points[0];
+    let b = axis.points[axis.points.len() - 1];
+    let along = unit(sub(b, a));
+    if axis.closed || length(along) == 0.0 {
+        return Ok(Err("The axis must be a straight line.".into()));
+    }
+    let radial = |p: V3| -> V3 {
+        let w = sub(p, a);
+        sub(w, scale(along, dot(w, along)))
+    };
+    if axis.points.iter().any(|&p| length(radial(p)) > tol) {
+        return Ok(Err("The axis must be a straight line.".into()));
+    }
+    let arms: Vec<V3> = profile.points.iter().map(|&p| radial(p)).collect();
+    let reach = arms.iter().map(|&w| length(w)).fold(f64::NEG_INFINITY, js_max);
+    if profile.points.len() < 2 || reach <= tol {
+        return Ok(Err("The profile must reach away from the axis.".into()));
+    }
+    let at = match arms.iter().position(|&w| length(w) == reach) {
+        Some(i) => i,
+        None => return Err(to_typescript("a profile whose reach is not a number")),
+    };
+    let e = unit(arms[at]);
+    for &w in &arms {
+        if length(sub(w, scale(e, dot(w, e)))) > tol {
+            return Ok(Err("The profile must lie in one plane with the axis.".into()));
+        }
+        if dot(w, e) < -tol {
+            return Ok(Err("The profile can touch the axis but not cross it.".into()));
+        }
+    }
+    let spokes: Vec<V3> = rail.points.iter().map(|&p| radial(p)).collect();
+    if rail.points.len() < 2 {
+        return Ok(Err("The rail must have two points or more.".into()));
+    }
+    if spokes.iter().any(|&w| length(w) <= tol) {
+        return Ok(Err("The rail can't touch the axis.".into()));
+    }
+    let rail_normal = if rail.points.len() > 2 { Some(unit(ring_normal(&rail.points))) } else { None };
+    if let Some(n) = rail_normal {
+        if length(n) > 0.0 {
+            if rail.points.iter().any(|&p| dot(n, sub(p, rail.points[0])).abs() > tol) {
+                return Ok(Err("The rail must lie in one plane.".into()));
+            }
+            // square to the plane of the axis and profile, and not one holding the axis
+            if dot(n, cross(along, e)).abs() > 0.02 || dot(n, along).abs() < 0.02 {
+                return Ok(Err("The rail must lie in a plane square to the plane of the axis and profile, going round the axis.".into()));
+            }
+        }
+    }
+    let turn = |w: V3| -> f64 { js::atan2(dot(w, cross(along, e)), dot(w, e)) };
+    let first_turn = turn(spokes[0]);
+    if spokes.iter().all(|&w| (turn(w) - first_turn).abs() < 1e-6) {
+        return Ok(Err("The rail must go round the axis.".into()));
+    }
+    let ring = |w: V3| -> Vec<V3> {
+        profile
+            .points
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| add(add(a, scale(along, dot(sub(p, a), along))), scale(w, length(arms[i]) / reach)))
+            .collect()
+    };
+    let mut rings: Vec<Vec<V3>> = spokes.iter().map(|&w| ring(w)).collect();
+    if rail.closed {
+        let first = rings[0].clone();
+        rings.push(first);
+    }
+    Ok(Ok(RailedRevolve { rings, closed_ring: profile.closed }))
+}
+
+/// joinedSides(curves): the curves' points as sides of one loop, end to end, or the sentence saying what's wrong (605).
+/// Hands off a list with no curves, or a curve with no points (the TypeScript throws on those).
+pub fn joined_sides(curves: &[Curve]) -> Result<Result<Vec<Vec<V3>>, String>, String> {
+    if curves.is_empty() || curves.iter().any(|c| c.points.is_empty()) {
+        return Err(to_typescript("curves with no points"));
+    }
+    let all: Vec<V3> = curves.iter().flat_map(|c| c.points.iter().copied()).collect();
+    let size = size_of(&all);
+    let tol = js_max(size * 1e-3, 1e-6);
+    let near = |p: V3, q: V3| -> bool { length(sub(p, q)) <= tol };
+    let enclosed = "The curves don't enclose a region: select one closed curve, or open curves meeting end to end.";
+    if curves.len() == 1 {
+        let c = &curves[0];
+        let first = c.points[0];
+        let last = c.points[c.points.len() - 1];
+        if !c.closed && !near(first, last) {
+            return Ok(Err(enclosed.into()));
+        }
+        let side = if near(first, last) { c.points[..c.points.len() - 1].to_vec() } else { c.points.clone() };
+        return Ok(Ok(vec![side]));
+    }
+    if curves.iter().any(|c| c.closed) {
+        return Ok(Err("A surface takes one closed curve, or open curves meeting end to end, not more than one region.".into()));
+    }
+    let mut left: Vec<Vec<V3>> = curves.iter().map(|c| c.points.clone()).collect();
+    let mut sides: Vec<Vec<V3>> = vec![left.remove(0)];
+    let end = |sides: &Vec<Vec<V3>>| -> V3 {
+        let s = &sides[sides.len() - 1];
+        s[s.len() - 1]
+    };
+    while !left.is_empty() {
+        let e = end(&sides);
+        let i = match left.iter().position(|c| near(c[0], e) || near(c[c.len() - 1], e)) {
+            Some(i) => i,
+            None => return Ok(Err(enclosed.into())),
+        };
+        let c = left.remove(i);
+        if near(c[0], end(&sides)) {
+            sides.push(c);
+        } else {
+            let mut r = c;
+            r.reverse();
+            sides.push(r);
+        }
+    }
+    if near(end(&sides), sides[0][0]) {
+        Ok(Ok(sides))
+    } else {
+        Ok(Err(enclosed.into()))
+    }
+}
+
+/// sharesOf: each point's share of a side's length, from 0 to 1
+fn shares_of(side: &[V3]) -> Vec<f64> {
+    let mut at: Vec<f64> = vec![0.0];
+    for i in 1..side.len() {
+        let next = at[i - 1] + length(sub(side[i], side[i - 1]));
+        at.push(next);
+    }
+    let total = or_one(at[at.len() - 1]);
+    at.iter().map(|v| v / total).collect()
+}
+
+/// pointOn: the point a share of the way along a side
+fn point_on(side: &[V3], shares: &[f64], t: f64) -> V3 {
+    let mut i = 0;
+    while i + 2 < side.len() && shares[i + 1] < t {
+        i += 1;
+    }
+    let span = shares[i + 1] - shares[i];
+    let k = if span > 0.0 { js_min(1.0, js_max(0.0, (t - shares[i]) / span)) } else { 0.0 };
+    mix(side[i], side[i + 1], k)
+}
+
+/// patchSteps: every share in the lists and some more, so a patch keeps its sides' points and has some inside
+fn patch_steps(lists: &[Vec<f64>]) -> Vec<f64> {
+    let mut all: Vec<f64> = lists.iter().flatten().copied().chain((0..25).map(|i| i as f64 / 24.0)).collect();
+    all.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let mut out: Vec<f64> = Vec::new();
+    for t in all {
+        if out.is_empty() || t - out[out.len() - 1] > 1e-5 {
+            out.push(t);
+        }
+    }
+    out
+}
+
+/// patchFaces: the surface four sides bound, each side's shape fading across to the opposite one (a Coons patch)
+fn patch_faces(sides: &[Vec<V3>]) -> Vec<Vec<f64>> {
+    let shares: Vec<Vec<f64>> = sides.iter().map(|s| shares_of(s)).collect();
+    // s0 from A to B, s1 from B to C, s2 from C to D, s3 from D to A
+    let (a, b, c, d) = (sides[0][0], sides[1][0], sides[2][0], sides[3][0]);
+    let us = patch_steps(&[shares[0].clone(), shares[2].iter().map(|t| 1.0 - t).collect()]);
+    let vs = patch_steps(&[shares[1].clone(), shares[3].iter().map(|t| 1.0 - t).collect()]);
+    let at = |u: f64, v: f64| -> V3 {
+        let bottom = point_on(&sides[0], &shares[0], u);
+        let top = point_on(&sides[2], &shares[2], 1.0 - u);
+        let left = point_on(&sides[3], &shares[3], 1.0 - v);
+        let right = point_on(&sides[1], &shares[1], v);
+        let corners = mix(mix(a, b, u), mix(d, c, u), v);
+        sub(add(mix(bottom, top, v), mix(left, right, u)), corners)
+    };
+    let mut faces: Vec<Vec<f64>> = Vec::new();
+    for j in 0..vs.len().saturating_sub(1) {
+        for i in 0..us.len().saturating_sub(1) {
+            let (p, q, r, s) = (at(us[i], vs[j]), at(us[i + 1], vs[j]), at(us[i + 1], vs[j + 1]), at(us[i], vs[j + 1]));
+            faces.push([p, q, r].concat());
+            faces.push([p, r, s].concat());
+        }
+    }
+    faces
+}
+
+/// rings inside a curve that isn't flat, and how often they're smoothed toward their neighbours (FILM_RINGS, FILM_PASSES)
+const FILM_RINGS: usize = 10;
+const FILM_PASSES: usize = 60;
+
+/// filmFaces: a surface stretched across a ring that isn't flat: rings of points inside it, evened out as a soap film is
+fn film_faces(ring: &[V3]) -> Vec<Vec<f64>> {
+    let sum_of = |pts: &[V3]| -> V3 { pts.iter().fold([0.0, 0.0, 0.0], |s, &p| add(s, p)) };
+    let centre = scale(sum_of(ring), 1.0 / ring.len() as f64);
+    let mut rings: Vec<Vec<V3>> = (0..FILM_RINGS).map(|k| ring.iter().map(|&p| mix(p, centre, k as f64 / FILM_RINGS as f64)).collect()).collect();
+    let mut middle = centre;
+    let n = ring.len();
+    for _ in 0..FILM_PASSES {
+        let was: Vec<Vec<V3>> = rings.clone();
+        for k in 1..FILM_RINGS {
+            for i in 0..n {
+                let inner = if k + 1 < FILM_RINGS { was[k + 1][i] } else { middle };
+                let sum = add(add(was[k][(i + 1) % n], was[k][(i + n - 1) % n]), add(was[k - 1][i], inner));
+                rings[k][i] = scale(sum, 1.0 / 4.0);
+            }
+        }
+        middle = scale(sum_of(&was[FILM_RINGS - 1]), 1.0 / n as f64);
+    }
+    let mut faces: Vec<Vec<f64>> = Vec::new();
+    for k in 0..FILM_RINGS - 1 {
+        for i in 0..n {
+            let j = (i + 1) % n;
+            faces.push([rings[k][i], rings[k][j], rings[k + 1][j]].concat());
+            faces.push([rings[k][i], rings[k + 1][j], rings[k + 1][i]].concat());
+        }
+    }
+    for i in 0..n {
+        faces.push([rings[FILM_RINGS - 1][i], rings[FILM_RINGS - 1][(i + 1) % n], middle].concat());
+    }
+    faces
+}
+
+/// surfaceFromCurves(curves): the surface the curves enclose, 9-number triangles: flat when they lie in a plane, a patch
+/// between four sides, and otherwise stretched across them; or the sentence saying what's wrong (606).
+pub fn surface_from_curves(curves: &[Curve]) -> Result<Result<Vec<Vec<f64>>, String>, String> {
+    if curves.is_empty() {
+        return Ok(Err("Select the curves to make the surface from.".into()));
+    }
+    let sides = match joined_sides(curves)? {
+        Ok(s) => s,
+        Err(msg) => return Ok(Err(msg)),
+    };
+    let ring: Vec<V3> = if sides.len() == 1 { sides[0].clone() } else { sides.iter().flat_map(|s| s[..s.len() - 1].iter().copied()).collect() };
+    if ring.len() < 3 {
+        return Ok(Err("The curves don't enclose a region: they need three corners or more.".into()));
+    }
+    if is_flat_ring(&ring) {
+        let flat: Vec<Vec<f64>> = cap_triangles(&ring).iter().map(|t| [ring[t[0]], ring[t[1]], ring[t[2]]].concat()).collect();
+        return Ok(if flat.is_empty() { Err("The curves don't enclose a region: it has no area.".into()) } else { Ok(flat) });
+    }
+    Ok(Ok(if sides.len() == 4 { patch_faces(&sides) } else { film_faces(&ring) }))
+}
+
 /// The module's operations of this file: 601 planarCaps, 602 openLoops.
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
@@ -182,6 +528,83 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             let loops = open_loops(&tris);
             Ok(Value::Arr(loops.into_iter().map(|l| Value::Nums(l.into_iter().map(|i| i as f64).collect())).collect()))
         }
+        3 => {
+            // 603 drapeFaces(flat triangles, u, v, planeZ): the faces, 9 numbers each
+            let flat = read_f64s(input.at(0))?;
+            let num = |i: usize| -> Result<f64, String> { input.at(i).as_f64().ok_or_else(|| "a drape number must be a number".to_string()) };
+            let faces = drape_faces(&flat, num(1)?, num(2)?, num(3)?)?;
+            Ok(Value::Arr(faces.into_iter().map(Value::Nums).collect()))
+        }
+        4 => {
+            // 604 railedRevolve(axis, profile, rail), each curve as its points flat then closed as 1 or 0:
+            // [0, { rings, closedRing }] for the rings, [1, sentence] for what's wrong
+            let axis = curve_arg(&input, 0)?;
+            let profile = curve_arg(&input, 2)?;
+            let rail = curve_arg(&input, 4)?;
+            Ok(match railed_revolve(&axis, &profile, &rail)? {
+                Ok(rr) => Value::Arr(vec![
+                    Value::Num(0.0),
+                    Value::Obj(vec![
+                        (Key::from("rings"), Value::Arr(rr.rings.iter().map(|ring| point_list(ring)).collect())),
+                        (Key::from("closedRing"), Value::Bool(rr.closed_ring)),
+                    ]),
+                ]),
+                Err(msg) => Value::Arr(vec![Value::Num(1.0), Value::Str(msg)]),
+            })
+        }
+        5 => {
+            // 605 joinedSides(curves): [0, the sides] or [1, sentence]; the curves as curves_arg reads them
+            let curves = curves_arg(&input)?;
+            Ok(match joined_sides(&curves)? {
+                Ok(sides) => Value::Arr(vec![Value::Num(0.0), Value::Arr(sides.iter().map(|s| point_list(s)).collect())]),
+                Err(msg) => Value::Arr(vec![Value::Num(1.0), Value::Str(msg)]),
+            })
+        }
+        6 => {
+            // 606 surfaceFromCurves(curves): [0, the faces, 9 numbers each] or [1, sentence]
+            let curves = curves_arg(&input)?;
+            Ok(match surface_from_curves(&curves)? {
+                Ok(faces) => Value::Arr(vec![Value::Num(0.0), Value::Arr(faces.into_iter().map(Value::Nums).collect())]),
+                Err(msg) => Value::Arr(vec![Value::Num(1.0), Value::Str(msg)]),
+            })
+        }
         _ => Err(format!("no operation {own} in power")),
     }
+}
+
+/// Curves from the module's input: all their points flat, how many points each has, and whether each closes (1 or 0).
+fn curves_arg(input: &Value) -> Result<Vec<Curve>, String> {
+    let flat = read_f64s(input.at(0))?;
+    let counts = read_f64s(input.at(1))?;
+    let closed = read_f64s(input.at(2))?;
+    if closed.len() != counts.len() {
+        return Err(to_typescript("curves whose closed flags and counts differ"));
+    }
+    let mut out: Vec<Curve> = Vec::with_capacity(counts.len());
+    let mut at = 0usize;
+    for (k, &c) in counts.iter().enumerate() {
+        let n = c as usize;
+        let part = match flat.get(at * 3..(at + n) * 3) {
+            Some(p) => p,
+            None => return Err(to_typescript("curve points that run past the list")),
+        };
+        out.push(Curve { points: part.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect(), closed: closed[k] == 1.0 });
+        at += n;
+    }
+    Ok(out)
+}
+
+/// A curve from the module's input: its points flat, then whether it closes as 1 or 0.
+fn curve_arg(input: &Value, at: usize) -> Result<Curve, String> {
+    let flat = read_f64s(input.at(at))?;
+    let closed = match input.at(at + 1) {
+        Value::Num(c) => *c == 1.0,
+        _ => return Err("a curve's closed flag must be a number".into()),
+    };
+    Ok(Curve { points: flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect(), closed })
+}
+
+/// A list of points as arrays of three numbers.
+fn point_list(ring: &[V3]) -> Value {
+    Value::Arr(ring.iter().map(|p| Value::Nums(p.to_vec())).collect())
 }
