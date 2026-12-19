@@ -20,6 +20,7 @@ import { placedDrawing } from "./circulation.ts";
 import { addPart, layerScale } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { ClickedPath } from "./paths.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** a focus point's size and its name's height, mm on paper, as the Focus Point tool's */
 const FOCUS_MM = 4;
@@ -150,6 +151,7 @@ export class FocusAlongPathTool extends BaseTool {
   }
 
   overlay(g: Painter): void {
+    startStageWasm();
     const path = this.existing ? this.hovered : this.drawn();
     const devices = this.devices();
     if (!path) return;
@@ -186,6 +188,7 @@ export class FocusAlongPathTool extends BaseTool {
   }
 
   private finish(devices: readonly Fixture[], path: FocusPath): void {
+    startStageWasm();
     const layerId = store.activeLayerId;
     const spots = focusTargets(devices.map((d) => d.at), path.points, path.closed, this.mode);
     if (!layerId || spots.length !== devices.length) return;

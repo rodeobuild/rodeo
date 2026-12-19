@@ -21,6 +21,7 @@ import { colorOf } from "@rodeo.build/stage/gels";
 import { INSTRUMENT } from "@rodeo.build/stage/fixture";
 import { fixtures } from "../instrument.ts";
 import { SHOW_DATA } from "../show.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const EQUIPMENT_KEY = "Equipment Summary Key";
 
@@ -178,6 +179,7 @@ function drawInto(s: EditSession, id: string): void {
 
 /** Places a key at `at`, listing one position's equipment if it's given, and selects it. */
 export function placeKey(layerId: string, at: Pt, angle = 0, position?: string): void {
+  startStageWasm();
   const r = attempt(EQUIPMENT_KEY, (s) =>
     s.batch(() => {
       const specs = fields().map((f) => (position && f.name === FIELD.position ? { ...f, value: position } : f));

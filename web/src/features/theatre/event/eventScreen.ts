@@ -12,6 +12,7 @@ import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { addPieces, type Part } from "../../../app/tools/detailing.ts";
 import { screenParts } from "../../../app/tools/screens.ts";
 import { millimetresPerUnit } from "@rodeo.build/vwx/units";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 /** a screen's face is its own −y, a quarter turn from its +x */
 const FACING = Math.PI / 2;
@@ -56,6 +57,7 @@ function planOf(kind: Kind, width: number): ScreenPlan | string {
 
 /** Stage > Event > Create Screen…: the kind of screen, then a click where its face's middle goes and a click the way it faces. */
 export async function createScreen(): Promise<void> {
+  startStageWasm();
   const s = store.session;
   const layerId = store.activeLayerId;
   if (!s) return;

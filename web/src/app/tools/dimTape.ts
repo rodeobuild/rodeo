@@ -14,6 +14,7 @@ import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";
 import { formatLengthValue, unitLabel } from "@rodeo.build/vwx/units";
 import { addPieces, layerScale, preview, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** a press dragged further than this (CSS px) sets the tape's end where it's released */
 const CLICK_PX = 4;
@@ -153,6 +154,7 @@ export class DimensionTapeTool extends BaseTool {
 
   /** The tape from `a` to `b`, moved square to them through `through` when given; null when it can't draw. */
   private parts(a: Pt, b: Pt, through: Pt | null): Part[] | null {
+    startStageWasm();
     const scale = layerScale(this.env);
     const len = dist(a, b);
     if (scale === null || !(len > 0)) return null;

@@ -26,6 +26,7 @@ import { placedDrawing } from "./circulation.ts";
 import { PlaceTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** a drag points a screen's face (its own −y), a quarter turn from its +x */
 const FACING = Math.PI / 2;
@@ -244,6 +245,7 @@ export class SoftGoodsTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startStageWasm();
     const plan = softGoods(points, closed, this.g);
     if (typeof plan === "string") return plan;
     const dashed = dashedStyle();
@@ -316,6 +318,7 @@ export class TelevisionTool extends ScreenTool {
   }
 
   protected plan(): ScreenPlan | string {
+    startStageWasm();
     return television(this.t);
   }
 }
@@ -396,6 +399,7 @@ export class VideoScreenTool extends ScreenTool {
   }
 
   protected plan(): ScreenPlan | string {
+    startStageWasm();
     return videoScreen(this.s);
   }
 }
@@ -460,6 +464,7 @@ export class BlendedScreenTool extends ScreenTool {
   }
 
   async preferences(): Promise<void> {
+    startStageWasm();
     const b = this.b;
     const s = b.screen;
     const v = await toolPrefs(
@@ -527,6 +532,7 @@ export class BlendedScreenTool extends ScreenTool {
   }
 
   protected plan(): ScreenPlan | string {
+    startStageWasm();
     return blendedScreen(this.b);
   }
 }
@@ -583,6 +589,7 @@ export class LedScreenTool extends ScreenTool {
   }
 
   protected plan(): ScreenPlan | string {
+    startStageWasm();
     return ledScreen(this.l);
   }
 }

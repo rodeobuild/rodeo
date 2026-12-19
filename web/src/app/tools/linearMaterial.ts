@@ -14,6 +14,7 @@ import { BENDS, bendModes, bentPolyline, type Bend } from "./cables.ts";
 import { layerScale, type Part } from "./detailing.ts";
 import { BLACK } from "./markers.ts";
 import { PathTool } from "./paths.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** a stipple dot's radius on paper, mm, as the Stipple tool's */
 const DOT_MM = 0.15;
@@ -98,6 +99,7 @@ export class LinearMaterialTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startStageWasm();
     const scale = layerScale(this.env);
     if (scale === null) return "Make a design layer active to draw linear material.";
     // the path with its corners rounded in Arc Vertex mode, as the points the arcs are drawn with

@@ -12,6 +12,7 @@ import { BaseTool, type Painter, type PointerInfo, type ToolModes } from "../too
 import { dist, snapAngle, ANGLE_STEP_DEG } from "@rodeo.build/geom/geom";
 import { gridSettings, photoSettings, placePhotoGrid, placePhotometer } from "../../features/theatre/beam/photometers.ts";
 import { layerScale, preview } from "./detailing.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** a press dragged at least this far is a drag to the turn, not a click */
 const CLICK_PX = 4;
@@ -168,6 +169,7 @@ export class PhotoGridTool extends BaseTool {
   }
 
   down(p: PointerInfo): void {
+    startStageWasm();
     if (p.button !== 0 || p.detail > 1) return;
     if (!this.clicks.length && layerScale(this.env) === null) {
       toast("Make a design layer active to place a photometric grid.", "info");
@@ -199,6 +201,7 @@ export class PhotoGridTool extends BaseTool {
   }
 
   overlay(g: Painter): void {
+    startStageWasm();
     const c = this.cursorAt;
     if (!c || !this.clicks.length) return;
     if (this.clicks.length === 1) {
@@ -215,6 +218,7 @@ export class PhotoGridTool extends BaseTool {
   }
 
   private finish(placed: GridPlacement): void {
+    startStageWasm();
     const layerId = store.activeLayerId;
     if (!layerId) return;
     const s = gridSettings;

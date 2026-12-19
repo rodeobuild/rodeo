@@ -21,6 +21,7 @@ import { placedDrawing } from "./circulation.ts";
 import { addPieces, layerScale, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** a countertop's fillet radius and backsplash, until Preferences change them, mm */
 const FILLET = 50;
@@ -95,6 +96,7 @@ export class CountertopTool extends PathTool {
 
   /** The countertop clicked: its outline (always closed) and its backsplash line. */
   private made(points: Pt[]): { outline: ReturnType<typeof bentPolyline>; splash: Part[] } | string {
+    startStageWasm();
     const problem = countertopProblem(points);
     if (problem) return problem;
     const edges = Math.min(this.splashEdges, points.length);

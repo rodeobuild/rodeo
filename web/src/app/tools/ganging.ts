@@ -11,6 +11,7 @@ import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } f
 import { addPieces, layerScale, preview } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { ClickedPath } from "./paths.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 const CORNERS: readonly { readonly value: GangCorner; readonly label: string }[] = [
   { value: "square", label: "Square" },
@@ -73,6 +74,7 @@ export class GangingTool extends BaseTool {
   }
 
   down(p: PointerInfo): void {
+    startStageWasm();
     if (this.devices) {
       const devices = this.devices;
       // the third press of the double-click that ended the devices isn't the label's click
@@ -108,6 +110,7 @@ export class GangingTool extends BaseTool {
   }
 
   overlay(g: Painter): void {
+    startStageWasm();
     const at = this.cursorAt;
     if (!at) return;
     if (this.devices) {
