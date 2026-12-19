@@ -13,6 +13,7 @@ import { placedSolid } from "@rodeo.build/geom/solids3d";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { addPart, PlaceTool, type Part } from "./detailing.ts";
+import { startSiteWasm } from "../siteWasm.ts";
 import { markerParts } from "./markers.ts";
 
 const STYLES: readonly { readonly value: SpaceStyle; readonly label: string }[] = [
@@ -128,6 +129,7 @@ export class ParkingSpacesTool extends PlaceTool {
   }
 
   private plan(): ParkingSpacesPlan | null {
+    startSiteWasm();
     const plan = parkingSpaces(this.spaces);
     this.problem = typeof plan === "string" ? plan : null;
     return typeof plan === "string" ? null : plan;

@@ -287,11 +287,11 @@ pub(crate) fn area(outline: &[P], row_deg: f64, lane: f64, width: f64, length: f
     Ok((lines, stalls.iter().map(|s| back(s.centre)).collect()))
 }
 
-fn error(msg: &str) -> Value {
+pub(crate) fn error(msg: &str) -> Value {
     Value::Arr(vec![Value::Num(1.0), Value::Str(msg.to_string())])
 }
 
-fn num(input: &Value, i: usize) -> Result<f64, String> {
+pub(crate) fn num(input: &Value, i: usize) -> Result<f64, String> {
     input.at(i).as_f64().ok_or_else(|| format!("argument {i} is a number"))
 }
 
@@ -344,6 +344,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                 Err(msg) => error(msg),
             })
         }
+        3 => crate::parking_spaces::call(input),
         _ => Err(format!("no parking operation {own}")),
     }
 }

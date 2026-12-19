@@ -19,6 +19,7 @@ pub mod hedgerow_shapes;
 pub mod irrigation_shapes;
 pub mod landmark;
 pub mod parking_shapes;
+pub mod parking_spaces;
 pub mod path_shapes;
 pub mod polyline;
 pub mod road_shapes;

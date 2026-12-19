@@ -278,6 +278,9 @@ const BUMPER_LENGTH = 0.7;
 const BUMPER_THICK = 150;
 /** across an aisle, the distance between its stripes */
 const HATCH_STEP = 500;
+/** the stripes across all the aisles, in about this many hatch lines (more would never finish; the module refuses the same) */
+const MAX_HATCH_LINES = 200_000;
+const MSG_HATCH_TOO_LONG = "The aisles are too long to stripe: set Aisle Fill to Solid, or shorter aisles.";
 
 const flip = (p: Pt): Pt => ({ x: p.x, y: -p.y });
 
@@ -326,15 +329,47 @@ function accessPieces(): Pt[][] {
  * row below it (a single bay's or a parallel row's only one) and a double bay's upper row mirroring
  * it. A number stands at each stall's middle. A message when its sizes don't work.
  */
+/** The options as site.wasm's op 1203 reads them: enums as indices (style single, double, parallel; aisle side left, right, both; aisle fill none, solid, stripes), flags as 0 or 1. */
+export function parkingSpacesArgs(p: ParkingSpaces): number[] {
+  const style = p.style === "single" ? 0 : p.style === "double" ? 1 : 2;
+  const aisleSide = p.aisleSide === "left" ? 0 : p.aisleSide === "right" ? 1 : 2;
+  const aisleFill = p.aisleFill === "none" ? 0 : p.aisleFill === "solid" ? 1 : 2;
+  return [style, p.count, p.width, p.length, p.angle, p.angledHeader ? 1 : 0, p.accessible, p.accessibleWidth, p.accessibleAtEnd ? 1 : 0, p.accessibleSymbol ? 1 : 0, p.aisles ? 1 : 0, p.aisleWidth, aisleSide, aisleFill, p.header ? 1 : 0, p.startStripe ? 1 : 0, p.endStripe ? 1 : 0, p.numbering ? 1 : 0, p.bumpers ? 1 : 0];
+}
+
+/** Parking Spaces' plan: the module (op 1203) when it runs, else the TypeScript below. Its number texts stay here. */
 export function parkingSpaces(p: ParkingSpaces): ParkingSpacesPlan | string {
+  const out = wasm.call(1203, parkingSpacesArgs(p));
+  if (out === NO_WASM) return parkingSpacesTs(p);
+  const v = out as [number, string | Lists, Lists, Lists, Lists, Lists, ArrayLike<number>, number];
+  if (v[0] === 1) return v[1] as string;
+  const flat = v[6];
+  const numbers: { at: Pt; text: string }[] = [];
+  if (p.numbering) for (let i = 0; i < flat.length / 2; i++) numbers.push({ at: { x: flat[2 * i]!, y: flat[2 * i + 1]! }, text: String(Math.round(p.startAt) + i) });
+  const lines = (l: Lists): Pt[][] => polylinesOf(l[0], l[1]);
+  return {
+    stripes: lines(v[1] as Lists),
+    aisles: lines(v[2] as Lists),
+    hatch: lines(v[3] as Lists),
+    bumpers: lines(v[4] as Lists),
+    symbols: lines(v[5] as Lists),
+    numbers,
+    stalls: v[7],
+  };
+}
+
+export function parkingSpacesTs(p: ParkingSpaces): ParkingSpacesPlan | string {
   if (!(p.width > 0 && p.length > 0)) return "its spaces need a width and a length";
-  if (p.count < 0 || p.accessible < 0 || p.count + p.accessible < 1) return "it needs a space";
+  if (!(p.count >= 0 && p.accessible >= 0) || Math.floor(p.count) + Math.floor(p.accessible) < 1) return "it needs a space";
   if (p.accessible > 0 && !(p.accessibleWidth > 0)) return "its accessible spaces need a width";
   if (p.accessible > 0 && p.aisles && !(p.aisleWidth > 0)) return "its aisles need a width";
   const parallel = p.style === "parallel";
   if (!parallel && !(p.angle > 0 && p.angle <= 90)) return "its Space Angle must be more than 0° and at most 90°";
+  const mult = p.style === "double" ? 2 : 1;
+  // counted before the row is built, so a count that can't be drawn (Infinity, millions) is refused at once
+  if ((Math.floor(p.count) + Math.floor(p.accessible)) * mult > MAX_PARKING_STALLS) return `it can draw at most ${MAX_PARKING_STALLS} spaces`;
   const cells = rowCells(p);
-  if (cells.length * (p.style === "double" ? 2 : 1) > MAX_PARKING_STALLS) return `it can draw at most ${MAX_PARKING_STALLS} spaces`;
+  if (cells.length * mult > MAX_PARKING_STALLS) return `it can draw at most ${MAX_PARKING_STALLS} spaces`;
   const a = parallel ? Math.PI / 2 : (p.angle * Math.PI) / 180;
   const sin = Math.sin(a);
   const cos = Math.abs(Math.cos(a)) < 1e-9 ? 0 : Math.cos(a);
@@ -358,6 +393,16 @@ export function parkingSpaces(p: ParkingSpaces): ParkingSpacesPlan | string {
   const bumpers: Pt[][] = [];
   const places: { at: Pt; middle: Pt; up: Pt; kind: Cell["kind"]; size: number }[] = [];
   const header = angled ? [heads[0], ...corner.flatMap((c, i) => (i + 1 < cells.length ? [c, heads[i + 1]] : [c]))] : [heads[0], end];
+  // the stripes across the aisles, refused before they are drawn when they would be too many
+  if (p.aisleFill === "stripes") {
+    let total = 0;
+    cells.forEach((c, i) => {
+      if (c.kind !== "aisle") return;
+      const across = sub(corner[i]!, heads[i]!);
+      total += (Math.hypot(across.x, across.y) + c.depth) / HATCH_STEP + 1;
+    });
+    if (total > MAX_HATCH_LINES) return MSG_HATCH_TOO_LONG;
+  }
   cells.forEach((c, i) => {
     const left = heads[i];
     const across = sub(corner[i], left);
