@@ -17,6 +17,7 @@ pub mod fastener_shapes;
 pub mod ring_shapes;
 pub mod wing_shapes;
 pub mod pulley_shapes;
+pub mod shaft_shapes;
 
 use rodeo_format::Value;
 
@@ -37,6 +38,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         4 => chain_shapes::call(own, &input),
         5 => bevel_shapes::call(own, &input),
         6 => bearing_shapes::call(own, &input),
+        9 => shaft_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -10,6 +10,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { slotOutline, type HoleDrawing } from "./machineShapes.ts";
 import { clipX, roundVertex } from "./wormShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export const MAX_SEGMENTS = 50;
 /** most thread turns a detailed segment draws */
@@ -391,7 +393,7 @@ function centreDrillLines(shaft: Shaft, length: number): Pt[][] {
  * viewer, the flat faces of wrench flats; hidden edges (centre drills, keyways facing away, ASME
  * root lines) in `hidden`; with `beyond`, the axis reaching that far past each end.
  */
-export function shaftDrawing(shaft: Shaft, beyond: number | null): HoleDrawing & { hidden: Pt[][] } {
+export function shaftDrawingTs(shaft: Shaft, beyond: number | null): HoleDrawing & { hidden: Pt[][] } {
   const length = shaftLength(shaft);
   const top = shaftEdge(shaft, false);
   const below = shaftEdge(shaft, true);
@@ -530,3 +532,122 @@ export const METRIC_THREADS: readonly ThreadSize[] = (
     [20, 2.5], [20, 1.5], [22, 2.5], [22, 1.5], [24, 3], [24, 2], [27, 3], [27, 2], [30, 3.5], [30, 2], [33, 3.5], [33, 2], [36, 4], [36, 3], [42, 4.5], [42, 3], [48, 5], [48, 3],
   ] as const
 ).map(([d, p]) => ({ name: `M${d} × ${p}`, diameter: d, pitch: p }));
+
+// The routed export (module 9 in machine.wasm, rust/src/shaft_shapes.rs, op 901): the shaft's whole drawing in one call,
+// its points back as flat lists. It falls back on shaftDrawingTs when the module is not in, hands the shaft over, or a
+// number is not finite or a name is not one it knows.
+
+/** The numbers of one segment as shaft_shapes.rs reads them (42 in all); a name goes as its index in its list. */
+const SEGMENT_TYPES = ["straight", "tapered", "threaded"];
+const END_STYLES = ["plain", "chamfer", "flare", "fillet", "radius"];
+const RELIEFS = ["none", "left", "right"];
+const SIDES = ["left", "right"];
+const POSITIONS = ["front", "top", "bottom", "back"];
+const GROOVE_TYPES = ["round", "rectangular", "v"];
+const THREAD_DISPLAYS = ["asme", "iso", "schematic", "detailed"];
+
+/** `name`'s index in `names`, or NaN for a name not in the list (which hands the shaft to the TypeScript). */
+function indexOfName(names: readonly string[], name: string): number {
+  const i = names.indexOf(name);
+  return i < 0 ? NaN : i;
+}
+
+function endFields(e: SegmentEnd): number[] {
+  return [e.diameter, indexOfName(END_STYLES, e.style), e.chamferLength, e.chamferAngle, e.filletRadius];
+}
+
+/** A segment's fields in the order shaft_shapes.rs's seg_of reads them; the parts it does not have are zeros. */
+function segmentFields(s: ShaftSegment): number[] {
+  const t = s.thread;
+  const k = s.keyway;
+  const g = s.groove;
+  const f = s.flats;
+  return [
+    indexOfName(SEGMENT_TYPES, s.type),
+    s.length,
+    ...endFields(s.left),
+    ...endFields(s.right),
+    t ? 1 : 0,
+    t ? t.outside : 0,
+    t ? t.pitch : 0,
+    t ? t.angle : 0,
+    t ? t.flatTop : 0,
+    t ? t.flatBottom : 0,
+    t ? t.starts : 0,
+    t && t.leftHand ? 1 : 0,
+    t ? indexOfName(RELIEFS, t.relief) : 0,
+    k ? 1 : 0,
+    k ? indexOfName(SIDES, k.from) : 0,
+    k ? k.distance : 0,
+    k ? indexOfName(POSITIONS, k.position) : 0,
+    k ? k.width : 0,
+    k ? k.depth : 0,
+    k ? k.length : 0,
+    k && k.cutter !== null ? 1 : 0,
+    k && k.cutter !== null ? k.cutter : 0,
+    g ? 1 : 0,
+    g ? indexOfName(SIDES, g.from) : 0,
+    g ? g.distance : 0,
+    g ? indexOfName(GROOVE_TYPES, g.type) : 0,
+    g ? g.width : 0,
+    g ? g.depth : 0,
+    f ? 1 : 0,
+    f ? indexOfName(SIDES, f.from) : 0,
+    f ? f.distance : 0,
+    f && f.type === "double" ? 1 : 0,
+    f ? f.length : 0,
+    f ? f.across : 0,
+  ];
+}
+
+/** The shaft and beyond as machine.wasm takes them, or null when a number is not finite or a name is unknown. */
+export function shaftArgs(shaft: Shaft, beyond: number | null): unknown[] | null {
+  const flat: number[] = [];
+  for (const s of shaft.segments) flat.push(...segmentFields(s));
+  const c = shaft.centreDrill;
+  const threads = indexOfName(THREAD_DISPLAYS, shaft.threads);
+  const hasCentreDrill = c ? 1 : 0;
+  const bell = c && c.style === "bell" ? 1 : 0;
+  const size = c ? c.size : 0;
+  const ends = c ? (c.ends === "left" ? 0 : c.ends === "right" ? 1 : 2) : 0;
+  const numbers = [...flat, shaft.segments.length, threads, hasCentreDrill, bell, size, ends];
+  if (!numbers.every(Number.isFinite)) return null;
+  if (beyond !== null && !Number.isFinite(beyond)) return null;
+  return [flat, shaft.segments.length, threads, hasCentreDrill, bell, size, ends, beyond];
+}
+
+/** A drawing as machine.wasm returns it: each run's points flat with its count, for the outlines, lines and hidden lines. */
+interface FlatShaftDrawing {
+  readonly outlines: Float64Array;
+  readonly outlineLens: readonly number[];
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly hidden: Float64Array;
+  readonly hiddenLens: readonly number[];
+}
+
+/** The runs of a flat [x0, y0, x1, y1, ...] list, cut by each run's count of points. */
+function flatRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
+  const out: Pt[][] = [];
+  let i = 0;
+  for (const n of lens) {
+    const run: Pt[] = [];
+    for (let k = 0; k < n; k++, i += 2) run.push({ x: flat[i]!, y: flat[i + 1]! });
+    out.push(run);
+  }
+  return out;
+}
+
+/** A shaft drawing from the module's answer. */
+function shaftDrawingOf(v: unknown): HoleDrawing & { hidden: Pt[][] } {
+  const f = v as FlatShaftDrawing;
+  return { outlines: flatRuns(f.outlines, f.outlineLens), lines: flatRuns(f.lines, f.lineLens), circles: [], arcs: [], hidden: flatRuns(f.hidden, f.hiddenLens) };
+}
+
+/** The shaft from the side, as shaftDrawingTs draws it (routed through machine.wasm when it is in). */
+export function shaftDrawing(shaft: Shaft, beyond: number | null): HoleDrawing & { hidden: Pt[][] } {
+  const args = shaftArgs(shaft, beyond);
+  if (args === null) return shaftDrawingTs(shaft, beyond);
+  const out = wasm.call(901, args);
+  return out !== NO_WASM ? shaftDrawingOf(out) : shaftDrawingTs(shaft, beyond);
+}

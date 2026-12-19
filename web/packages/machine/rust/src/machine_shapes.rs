@@ -66,7 +66,7 @@ pub(crate) fn word(input: &Value, i: usize) -> &str {
 }
 
 /// Points as one flat [x0, y0, x1, y1, ...] list, and the number of points in each run.
-fn runs(rs: &[Vec<P>]) -> (Vec<f64>, Vec<f64>) {
+pub(crate) fn runs(rs: &[Vec<P>]) -> (Vec<f64>, Vec<f64>) {
     let mut flat = Vec::new();
     let mut lens = Vec::with_capacity(rs.len());
     for r in rs {
@@ -219,7 +219,7 @@ fn hole_reach(radius: f64, depth: f64, blind: bool, point_angle: f64) -> f64 {
 const SLOT_END_STEPS: usize = 16;
 
 /// slotOutline: the outline of a slot from a to b, width wide, or None when it is no longer than it is wide.
-fn slot_outline(a: P, b: P, width: f64) -> Option<Vec<P>> {
+pub(crate) fn slot_outline(a: P, b: P, width: f64) -> Option<Vec<P>> {
     let len = dist(a, b);
     let r = width / 2.0;
     if !(r > 0.0 && len > width) {
