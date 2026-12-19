@@ -2,12 +2,13 @@
 //! the TypeScript's values exactly. Built to WebAssembly as ../stage.wasm.
 //!
 //! Operations: op / 100 names the module, op % 100 its own operation. Module 0 is detailShapes (ops 1 to 99).
-//! Module 2 is stageLayout (ops 201 to 299), module 3 photometry (ops 301 to 399: poolRing, statsOf). Modules 1 and 4
-//! and 5 (stage shapes, lighting devices) are added as they are ported.
+//! Module 2 is stageLayout (ops 201 to 299), module 3 photometry (ops 301 to 399: poolRing, statsOf, luxOn, coverage,
+//! and planWash at 305 in wash_plan.rs). Modules 1 and 4 and 5 (stage shapes, lighting devices) are added as they are ported.
 
 pub mod detail;
 pub mod photometry;
 pub mod stage_layout;
+pub mod wash_plan;
 
 use rodeo_format::Value;
 

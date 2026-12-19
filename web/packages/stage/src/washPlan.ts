@@ -5,8 +5,10 @@
 // the throw for depth), and the predicted light is worked out through photometry.ts. It leaves out what
 // else hangs on the pipe and whether the pipe is long enough; Wash Planner places what this returns.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { DEFAULT_TYPE, fixtureType } from "./fixture.ts";
-import { coverage, type LuxStats, type Photometric } from "./photometry.ts";
+import { coverage, gelBrightness, type LuxStats, type Photometric } from "./photometry.ts";
+import { wasm } from "./wasm.ts";
 
 /** A point in stage terms, mm. */
 export interface StagePt {
@@ -122,6 +124,32 @@ function emptyPlan(warnings: readonly string[]): WashPlan {
  * across, the rows by the shallowest pool up, so every neighbour overlaps by at least `overlap`.
  */
 export function planWash(spec: WashSpec): WashPlan {
+  // the catalogue type and each colour's brightness are looked up here; the module does the arithmetic (op 305, wash_plan.rs)
+  const type = fixtureType(spec.typeKey) ?? fixtureType(DEFAULT_TYPE)!;
+  const out = wasm.call(305, [
+    spec.width,
+    spec.depth,
+    spec.upFront,
+    spec.hangUp,
+    spec.heightMm,
+    spec.planeMm,
+    spec.overlap,
+    spec.mccandless ? 1 : 0,
+    type.beamDeg,
+    type.fieldDeg,
+    type.lumens,
+    type.watts,
+    type.weightKg,
+    gelBrightness(spec.color),
+    gelBrightness(spec.color2),
+    spec.color,
+    spec.color2,
+  ]);
+  return out !== NO_WASM ? (out as WashPlan) : planWashTs(spec);
+}
+
+/** planWash's TypeScript body (the one that runs without stage.wasm). */
+export function planWashTs(spec: WashSpec): WashPlan {
   const type = fixtureType(spec.typeKey) ?? fixtureType(DEFAULT_TYPE)!;
   const lift = spec.heightMm - spec.planeMm;
   if (!(lift > 0)) return emptyPlan(["The lens must be higher than the focus height."]);

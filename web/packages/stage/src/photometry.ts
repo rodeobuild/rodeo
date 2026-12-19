@@ -182,6 +182,23 @@ export function illuminance(f: Photometric, point: Point3, level = 1): number {
  * `levelFor(channel)` and its gel's brightness: light from behind the surface doesn't count.
  */
 export function luxOn(fixtures: readonly Photometric[], levelFor: (channel: string) => number, point: Point3, normal: Point3): number {
+  const out = wasm.call(303, [lampsOf(fixtures, levelFor), [point.x, point.y, point.z], [normal.x, normal.y, normal.z]]);
+  return out !== NO_WASM ? (out as number) : luxOnTs(fixtures, levelFor, point, normal);
+}
+
+/** Each instrument as the module reads it (see lampOf): its level times its gel's brightness, then its lens, focus and catalogue numbers. */
+function lampsOf(fixtures: readonly Photometric[], levelFor: (channel: string) => number): number[][] {
+  return fixtures.map((f) => lampOf(f, levelFor(f.channel) * gelBrightness(f.color)));
+}
+
+/** One instrument as [k, lens x, lens y, height, has focus, focus x, focus y, focus z, beam, field, lumens]; k holds its level and gel. */
+function lampOf(f: Photometric, k: number): number[] {
+  const fp = f.focus;
+  return [k, f.at.x, f.at.y, f.heightMm, fp ? 1 : 0, fp ? fp.x : 0, fp ? fp.y : 0, fp ? fp.z : 0, f.beamDeg, f.fieldDeg, f.lumens];
+}
+
+/** luxOn's TypeScript body (the one that runs without stage.wasm). */
+export function luxOnTs(fixtures: readonly Photometric[], levelFor: (channel: string) => number, point: Point3, normal: Point3): number {
   let sum = 0;
   for (const f of fixtures) {
     const k = levelFor(f.channel) * gelBrightness(f.color);
@@ -294,6 +311,21 @@ export function statsOfTs(lux: ArrayLike<number>): LuxStats {
  * no light is skipped.
  */
 export function coverage(
+  fixtures: readonly Photometric[],
+  levelFor: (channel: string) => number,
+  rect: Rect,
+  cols: number,
+  rows: number,
+  zPlane: number,
+): LuxGrid {
+  const out = wasm.call(304, [lampsOf(fixtures, levelFor), [rect.x0, rect.y0, rect.x1, rect.y1], cols, rows, zPlane]);
+  if (out === NO_WASM) return coverageTs(fixtures, levelFor, rect, cols, rows, zPlane);
+  const grid = out as { readonly cols: number; readonly rows: number; readonly lux: number[]; readonly stats: LuxStats };
+  return { cols: grid.cols, rows: grid.rows, lux: Float32Array.from(grid.lux), stats: grid.stats };
+}
+
+/** coverage's TypeScript body (the one that runs without stage.wasm). */
+export function coverageTs(
   fixtures: readonly Photometric[],
   levelFor: (channel: string) => number,
   rect: Rect,
