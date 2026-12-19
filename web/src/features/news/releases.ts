@@ -28,8 +28,7 @@ export const RELEASES: readonly Release[] = [
     `Notes, messages and hints across Rodeo are shorter, and the ones that only explained are gone.
 - Preferences, tool settings and the Agents panel show their controls without a paragraph under each.
 - On a phone, Split puts the plan above the 3D view, and beside it when the phone is turned.
-- A phone held on its side keeps the drawing clear: the palettes come as a drawer.
-- The shorter texts are in English for now in the other languages.`,
+- A phone held on its side keeps the drawing clear: the palettes come as a drawer.`,
     "phone",
   ),
   release(
