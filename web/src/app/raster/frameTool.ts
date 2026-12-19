@@ -14,7 +14,7 @@ import { toast } from "../toast.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolSetting, type ToolSettingValue } from "../tools.ts";
 import { store } from "../state.ts";
 import { hiddenObjects } from "../hiddenObjects.ts";
-import { drawBox } from "./cropMath.ts";
+import { drawBox } from "@rodeo.build/raster/cropMath";
 import { clipToShape, coverMatrix, FRAME_SHAPES, pointInFrame, type FrameShape } from "./frameMath.ts";
 import { warpRaster } from "./perspectiveMath.ts";
 import { decode, density, docCanvas, imageBox, isImage, mmPerPixel, pngOf, readRaster, targetImage } from "./pixels.ts";

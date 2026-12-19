@@ -9,7 +9,7 @@ import { toast } from "../toast.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolSetting, type ToolSettingValue } from "../tools.ts";
 import { cropTo } from "./imageOps.ts";
 import { docCanvas, layerImages } from "./pixels.ts";
-import { drawBox, fitRatio, handleAt, handlePoints, moveBox, RATIO_IDS, ratioOf, resizeBox, type Handle, type RatioId } from "./cropMath.ts";
+import { drawBox, fitRatio, handleAt, handlePoints, moveBox, RATIO_IDS, ratioOf, resizeBox, type Handle, type RatioId } from "@rodeo.build/raster/cropMath";
 
 /** What a drag on the crop box is doing: a handle, a move, or a new box drawn from `start`. */
 type Gesture = { readonly kind: "handle"; readonly handle: Handle; readonly from: BBox } | { readonly kind: "move"; readonly from: BBox; readonly start: Pt } | { readonly kind: "new"; readonly start: Pt };

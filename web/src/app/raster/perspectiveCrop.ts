@@ -8,7 +8,7 @@ import type { BBox, Pt } from "@rodeo.build/vwx";
 import { ACCENT } from "../renderer.ts";
 import { toast } from "../toast.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolSetting, type ToolSettingValue } from "../tools.ts";
-import { boxOf } from "./cropMath.ts";
+import { boxOf } from "@rodeo.build/raster/cropMath";
 import { commitEdit, type PictureEdit } from "./layerOps.ts";
 import { docCanvas, imageBox, layerImages, mmPerPixel, ppiOf, readRaster, targetImage, type DocCanvas } from "./pixels.ts";
 import { cropMatrix, homographyFrom4, isConvex, matApply, quadSize, warpRaster } from "./perspectiveMath.ts";
