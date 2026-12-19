@@ -7,6 +7,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import type { HoleDrawing } from "./machineShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 type Drawing = { outlines: Pt[][]; lines: Pt[][]; circles: { center: Pt; radius: number }[]; arcs: HoleDrawing["arcs"] };
 
@@ -178,7 +180,7 @@ export function clevisProblem(p: ClevisPin): string | null {
  * A clevis pin in `view`: from the top (looking down its split pin hole) or the side, its head at
  * the left; or end on, at its head or its body's end. `beyond` draws centre lines that far past it.
  */
-export function clevisPin(p: ClevisPin, view: ClevisView, beyond: number | null): Drawing {
+export function clevisPinTs(p: ClevisPin, view: ClevisView, beyond: number | null): Drawing {
   const d = empty();
   const s = p.size;
   const r = s.diameter / 2;
@@ -284,7 +286,7 @@ const eyeLength = (s: CotterSize): number => 2 * s.eye;
  * the grip length), from either end, or from above or below. The extended prong is the lower leg
  * of a square cut pin and the upper of a hammer lock, whose end is turned down.
  */
-export function cotterPin(p: CotterPin, view: CotterView): Drawing {
+export function cotterPinTs(p: CotterPin, view: CotterView): Drawing {
   const d = empty();
   const s = p.size;
   const t = s.shank / 2;
@@ -429,7 +431,7 @@ export function dowelProblem(p: DowelPin): string | null {
 }
 
 /** A dowel pin from the side (a machine pin's crowned end at the left, its pointed end at the right), or end on at either end. */
-export function dowelPin(p: DowelPin, view: PinSideView, beyond: number | null): Drawing {
+export function dowelPinTs(p: DowelPin, view: PinSideView, beyond: number | null): Drawing {
   const d = empty();
   const r = p.size.diameter / 2;
   const e = dowelEnds(p);
@@ -506,7 +508,7 @@ export function parallelProblem(p: ParallelPin): string | null {
 }
 
 /** A parallel pin from the side (form A domed at the left, both chamfered on form B) or end on. */
-export function parallelPin(p: ParallelPin, view: PinEndView, beyond: number | null): Drawing {
+export function parallelPinTs(p: ParallelPin, view: PinEndView, beyond: number | null): Drawing {
   const d = empty();
   const r = p.diameter / 2;
   const depth = chamferDepth(p.chamfer);
@@ -601,7 +603,7 @@ export function taperProblem(p: TaperPin): string | null {
 }
 
 /** A taper pin from the side, its large end at the left, or end on: the large end alone, or the small end within the large. */
-export function taperPin(p: TaperPin, view: PinSideView, beyond: number | null): Drawing {
+export function taperPinTs(p: TaperPin, view: PinSideView, beyond: number | null): Drawing {
   const d = empty();
   const R = p.large / 2;
   const r = p.small / 2;
@@ -618,4 +620,68 @@ export function taperPin(p: TaperPin, view: PinSideView, beyond: number | null):
   d.outlines.push(mirrored(top));
   axis(d, p.length, beyond);
   return d;
+}
+
+// The routed exports (module 11 in machine.wasm, rust/src/pin_shapes.rs): each builds its whole drawing in one call,
+// the points back as flat lists, and falls back on its TypeScript body (clevisPinTs and the rest) when the module is not
+// in or hands its input over.
+
+/** A drawing as machine.wasm returns it: each run's points flat with its count, the circles flat. */
+interface FlatPinDrawing {
+  readonly outlines: Float64Array;
+  readonly outlineLens: readonly number[];
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly circles: Float64Array;
+}
+
+/** The runs of a flat point list, cut by each run's count of points. */
+function pinRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
+  const out: Pt[][] = [];
+  let i = 0;
+  for (const n of lens) {
+    const run: Pt[] = [];
+    for (let k = 0; k < n; k++, i += 2) run.push({ x: flat[i]!, y: flat[i + 1]! });
+    out.push(run);
+  }
+  return out;
+}
+
+/** A pin's Drawing from the module's answer (its keys in the TypeScript's order). */
+function pinDrawingOf(v: unknown): Drawing {
+  const f = v as FlatPinDrawing;
+  const circles: Drawing["circles"] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return { outlines: pinRuns(f.outlines, f.outlineLens), lines: pinRuns(f.lines, f.lineLens), circles, arcs: [] };
+}
+
+/** A clevis pin in `view`: from the top (looking down its split pin hole) or the side, its head at the left; or end on, at its head or its body's end. `beyond` draws centre lines that far past it. */
+export function clevisPin(p: ClevisPin, view: ClevisView, beyond: number | null): Drawing {
+  const s = p.size;
+  const out = wasm.call(1101, [s.diameter, s.head, s.headHeight, s.headChamfer, s.hole, s.holeFromEnd, s.pointLength, s.pointDepth, p.length, p.head, p.holes ? 1 : 0, view, beyond]);
+  return out !== NO_WASM ? pinDrawingOf(out) : clevisPinTs(p, view, beyond);
+}
+
+/** A cotter pin in `view`: from the front, from either end, or from above or below. */
+export function cotterPin(p: CotterPin, view: CotterView): Drawing {
+  const out = wasm.call(1102, [p.type, p.size.shank, p.size.width, p.size.eye, p.size.prong, p.length, p.grip, p.bendTop, p.bendBottom, view]);
+  return out !== NO_WASM ? pinDrawingOf(out) : cotterPinTs(p, view);
+}
+
+/** A dowel pin from the side, or end on at either end. */
+export function dowelPin(p: DowelPin, view: PinSideView, beyond: number | null): Drawing {
+  const out = wasm.call(1103, [p.type, p.size.diameter, p.size.point, p.size.crownHeight, p.length, view, beyond]);
+  return out !== NO_WASM ? pinDrawingOf(out) : dowelPinTs(p, view, beyond);
+}
+
+/** A parallel pin from the side or end on. */
+export function parallelPin(p: ParallelPin, view: PinEndView, beyond: number | null): Drawing {
+  const out = wasm.call(1104, [p.diameter, p.chamfer, p.form, p.length, view, beyond]);
+  return out !== NO_WASM ? pinDrawingOf(out) : parallelPinTs(p, view, beyond);
+}
+
+/** A taper pin from the side, or end on. */
+export function taperPin(p: TaperPin, view: PinSideView, beyond: number | null): Drawing {
+  const out = wasm.call(1105, [p.large, p.small, p.length, p.domes[0], p.domes[1], view, beyond]);
+  return out !== NO_WASM ? pinDrawingOf(out) : taperPinTs(p, view, beyond);
 }
