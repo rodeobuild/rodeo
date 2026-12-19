@@ -37,7 +37,7 @@ import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
-import { decodeText as objText, treeFaces, treeLines, type MeshPart, type MeshTexture, type MeshView, facesOf, uvsOfPart } from "@rodeo.build/format";
+import { decodeText as objText, treeFaces, treeLines, type MeshPart, type MeshTexture, type MeshView, uvsOfPart } from "@rodeo.build/format";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
 import type { Read3dmStep } from "@rodeo.build/rhino/read";
@@ -61,6 +61,7 @@ import { withWasm } from "./formatWasm.ts";
 import { warmFormat } from "./formatWarm.ts";
 import { classRefsOf } from "./classRefs.ts";
 import { alphaMaskPixels, averageOf, colorizePixels } from "@rodeo.build/raster/textureMaths";
+import { facesAt, placeCorners, type CornerPlacing } from "@rodeo.build/geom/meshPlace";
 
 /** A layer's paper scale (1 for 1:1), from the size a point takes on it. */
 const layerScale = (layerId: string): number => mmPerPt(layerId) / (25.4 / 72);
@@ -854,17 +855,9 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
     const t = turnUp(p);
     return [t[0] * mm + dx, t[1] * mm + dy, t[2] * mm + dz];
   };
-  const parts = model.parts.map((p) =>
-    facesOf(p).map((f) => {
-      const out = new Array<number>(f.length);
-      for (let i = 0; i < f.length; i += 3) {
-        out[i] = f[i] * mm + dx;
-        out[i + 1] = (yUp ? -f[i + 2] : f[i + 1]) * mm + dy;
-        out[i + 2] = (yUp ? f[i + 1] : f[i + 2]) * mm + dz;
-      }
-      return out;
-    }),
-  );
+  // each part's corners placed in one pass, then cut back into its faces (the parts' faces come out as before)
+  const cornerPlacing: CornerPlacing = { mm, yUp, offset: [dx, dy, dz] };
+  const parts = model.parts.map((p) => facesAt(p.starts, placeCorners(p.xyz, cornerPlacing)));
   const shapes = model.shapes ?? [];
   // textured parts (a glTF's, an OBJ's, a 3MF's) come in through the tree, the path that makes the drawing's
   // textures: the parts as they now stand, in millimetres and z up, in groups as the file holds them. A model
