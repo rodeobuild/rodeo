@@ -21,8 +21,9 @@
 //! bridle and symbols (2101 to 2114, in rig_shapes.rs). Module 25 is tapeShapes' dimensionTape (2501, in tape_shapes.rs).
 //! Module 22 is gdtShapes' featureControlFrame (2201, in gdt_shapes.rs).
 //! Module 40 is sightlineSeats' seatsOf (4001, in sightline_seats.rs). Module 41 is sightlineCoverage's coverageGrid (4101,
-//! in sightline_coverage.rs).
+//! in sightline_coverage.rs). Module 42 is loadBeam's solveBeam (4201, in beam_loads.rs).
 
+pub mod beam_loads;
 pub mod cable_length;
 pub mod sightline_coverage;
 pub mod sightline_seats;
@@ -99,6 +100,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         27 => soft_goods_shapes::call(own, &input),
         40 => sightline_seats::call(own, &input),
         41 => sightline_coverage::call(own, &input),
+        42 => beam_loads::call(own, &input),
         23 => match own {
             1 => weld_shapes::call(&input),
             _ => Err(format!("no operation {op}")),

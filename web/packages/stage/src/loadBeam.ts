@@ -4,6 +4,9 @@
 // Reactions are upward positive, and shear and moment at each station follow from them by statics. It leaves
 // out the hoists' own stiffness, sway, and anything that moves.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** A load of `kg` (downward) at `atMm` along the beam from one end. */
 export interface PointLoad {
   readonly atMm: number;
@@ -87,7 +90,7 @@ function solveLinear(a: number[][], b: number[]): number[] {
  * uniform load `udlKgPerM` (its own weight) along all of it. Fewer than two distinct supports is unstable: one
  * hoist takes the whole weight and nothing bends.
  */
-export function solveBeam(lengthMm: number, supportsMm: readonly number[], pointLoads: readonly PointLoad[], udlKgPerM: number): BeamResult {
+export function solveBeamTs(lengthMm: number, supportsMm: readonly number[], pointLoads: readonly PointLoad[], udlKgPerM: number): BeamResult {
   if (!(lengthMm > 0)) throw new Error("A beam needs a length above zero.");
   const clamp = (mm: number): number => Math.min(lengthMm, Math.max(0, mm));
   const supports = supportsMm.map(clamp);
@@ -190,4 +193,43 @@ export function solveBeam(lengthMm: number, supportsMm: readonly number[], point
     }
   }
   return { reactionsKg, maxMomentKgM: maxMoment, maxShearKg: maxShear, stations, unstable: false };
+}
+
+/**
+ * The beam from one end (0) to the other (`lengthMm`), held up at `supportsMm`, carrying `pointLoads` and the
+ * uniform load `udlKgPerM` (its own weight) along all of it: solveBeamTs's answer, from stage.wasm when it is in use (the
+ * whole solve, one call). Throws what solveBeamTs throws, for a beam with no length or supports that don't hold it.
+ */
+export function solveBeam(lengthMm: number, supportsMm: readonly number[], pointLoads: readonly PointLoad[], udlKgPerM: number): BeamResult {
+  if (!(lengthMm > 0)) throw new Error("A beam needs a length above zero.");
+  const at = 3 + supportsMm.length;
+  const flat = new Float64Array(at + 1 + 2 * pointLoads.length);
+  flat[0] = lengthMm;
+  flat[1] = udlKgPerM;
+  flat[2] = supportsMm.length;
+  flat.set(supportsMm, 3);
+  flat[at] = pointLoads.length;
+  pointLoads.forEach((p, i) => {
+    flat[at + 1 + 2 * i] = p.atMm;
+    flat[at + 2 + 2 * i] = p.kg;
+  });
+  const out = wasm.call(4201, [flat]);
+  return out !== NO_WASM ? beamOfFlat(out as Float64Array) : solveBeamTs(lengthMm, supportsMm, pointLoads, udlKgPerM);
+}
+
+/** The beam's answer from stage.wasm, as solveBeamTs builds it (the same keys in the same order). */
+function beamOfFlat(flat: ArrayLike<number>): BeamResult {
+  const unstable = flat[0] === 1;
+  const n = flat[1]!;
+  const reactionsKg: number[] = [];
+  for (let k = 0; k < n; k++) reactionsKg.push(flat[2 + k]!);
+  const maxMomentKgM = flat[2 + n]!;
+  const maxShearKg = flat[3 + n]!;
+  const count = flat[4 + n]!;
+  const stations: BeamStation[] = [];
+  for (let k = 0; k < count; k++) {
+    const i = 5 + n + 4 * k;
+    stations.push({ atMm: flat[i]!, shearKg: flat[i + 1]!, shearBeforeKg: flat[i + 2]!, momentKgM: flat[i + 3]! });
+  }
+  return { reactionsKg, maxMomentKgM, maxShearKg, stations, unstable };
 }

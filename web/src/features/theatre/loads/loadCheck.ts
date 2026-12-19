@@ -15,6 +15,7 @@ import { csvOf, dataTable, downloadText, noteLine, openPanel, tabs, type Column,
 import type { BeamResult, BeamStation } from "@rodeo.build/stage/loadBeam";
 import { kgOf, kgText, svgNode, watchDrawing, weightLines } from "./loadsUi.ts";
 import { checkOf, infoOf, NO_POSITION, PIPE_KG_PER_M, positionsOf, type LoadPosition, type PositionCheck } from "@rodeo.build/stage/loadPositions";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 const PIPE_KEY = "loads.pipe";
 /** the batten drawings are this wide in their own units; the window scales them */
@@ -225,6 +226,7 @@ let stopWatching: (() => void) | null = null;
 
 /** Opens the Load Check window, or brings it forward when it's open. */
 export function openLoadCheck(): void {
+  startStageWasm();
   if (panel) {
     document.body.append(panel.element);
     return;
