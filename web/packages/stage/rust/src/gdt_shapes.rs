@@ -339,6 +339,8 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                 None => Value::Null,
             })
         }
+        // holeNote(...): see hole_note.rs
+        2 => crate::hole_note::call(input),
         _ => Err(format!("no operation {own} in gdtShapes")),
     }
 }

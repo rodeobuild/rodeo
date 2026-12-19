@@ -431,8 +431,75 @@ function degrees(v: number): string {
  * angle, each number written by `fmt`, between the leader and trailer texts. Without a leader its
  * left end's middle is at `at`; with one, `at` is where the leader meets the shoulder. Null when
  * `h` isn't more than 0.
+ *
+ * The module lays the note out (hole_note.rs, op 2202); this file writes every string, and the module
+ * answers each text as the strings it is made of, by index. The strings are the size's six pieces, the
+ * depth's six (written by degrees for a countersink, else fmt), then the literals and the leader and
+ * trailer; the module needs only their character counts.
  */
 export function holeNote(n: HoleNote, at: Pt, angle: number, h: number, fmt: (v: number) => string, leader: NoteLeader | null): MarkerDrawing | null {
+  if (!(h > 0)) return null;
+  const depthWrite = n.type === "countersink" ? degrees : fmt;
+  const pieces = (v: Toleranced, write: (v: number) => string): string[] => {
+    const signed = (t: number): string => (t >= 0 ? `+${write(t)}` : write(t));
+    return [write(v.value), write(v.value + v.top), write(v.value - v.bottom), write(v.top), signed(v.top), signed(-v.bottom)];
+  };
+  const strings = [...pieces(n.size, fmt), ...pieces(n.depth, depthWrite), "±", " - ", ":1", "X", n.leader, n.trailer];
+  const out = wasm.call(2202, [
+    HOLE_TYPE_CODE[n.type],
+    h,
+    at.x,
+    at.y,
+    angle,
+    leader ? 1 : 0,
+    leader ? leader.point.x : 0,
+    leader ? leader.point.y : 0,
+    leader && leader.side === "left" ? 1 : 0,
+    leader ? leader.shoulder : 0,
+    n.depth.value > 0 ? 1 : 0,
+    STYLE_CODE[n.size.style],
+    STYLE_CODE[n.depth.style],
+    ...strings.map((s) => [...s].length),
+  ]);
+  if (out === NO_WASM) return holeNoteTs(n, at, angle, h, fmt, leader);
+  return holeNoteOfFlat(out as Float64Array, strings, angle);
+}
+
+const HOLE_TYPE_CODE: Record<HoleNoteType, number> = { round: 0, square: 1, counterbore: 2, countersink: 3, conical: 4, flat: 5, depth: 6 };
+const STYLE_CODE: Record<ToleranceStyle, number> = { none: 0, single: 1, double: 2, limit1: 3, limit2: 4 };
+
+/** holeNote's answer, rebuilt: its drawing's lines, circles, arrowheads and texts (each text's strings joined by token). */
+function holeNoteOfFlat(flat: ArrayLike<number>, strings: readonly string[], angle: number): MarkerDrawing {
+  let i = 4;
+  const lineLens: number[] = [];
+  for (let k = 0; k < flat[0]!; k++) lineLens.push(flat[i++]!);
+  const filledLens: number[] = [];
+  for (let k = 0; k < flat[2]!; k++) filledLens.push(flat[i++]!);
+  const pts = (len: number): Pt[] => {
+    const p: Pt[] = [];
+    for (let k = 0; k < len; k++, i += 2) p.push({ x: flat[i]!, y: flat[i + 1]! });
+    return p;
+  };
+  const lines = lineLens.map((len) => pts(len));
+  const filled = filledLens.map((len) => pts(len));
+  const circles: { center: Pt; radius: number }[] = [];
+  for (let k = 0; k < flat[1]!; k++, i += 3) circles.push({ center: { x: flat[i]!, y: flat[i + 1]! }, radius: flat[i + 2]! });
+  const deg = (angle * 180) / Math.PI;
+  const texts: MarkerText[] = [];
+  for (let k = 0; k < flat[3]!; k++) {
+    const x = flat[i++]!;
+    const y = flat[i++]!;
+    const height = flat[i++]!;
+    const count = flat[i++]!;
+    let text = "";
+    for (let t = 0; t < count; t++) text += strings[flat[i++]!]!;
+    texts.push({ at: { x, y }, text, height, justify: "left", angle: deg });
+  }
+  return { outlines: [], lines, circles, filled, texts };
+}
+
+/** holeNote's TypeScript body (the one that runs without stage.wasm). */
+export function holeNoteTs(n: HoleNote, at: Pt, angle: number, h: number, fmt: (v: number) => string, leader: NoteLeader | null): MarkerDrawing | null {
   if (!(h > 0)) return null;
   const out: Sketch = { lines: [], circles: [], filled: [], texts: [] };
   /** what goes along the note, each placed at a pen position and returning its width */

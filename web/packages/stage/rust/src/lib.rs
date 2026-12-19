@@ -25,6 +25,7 @@ pub mod cable_route;
 pub mod ccad_shapes;
 pub mod gdt_shapes;
 pub mod hop_over;
+pub mod hole_note;
 pub mod detail;
 pub mod adapter_slots;
 pub mod cable_sheet;
