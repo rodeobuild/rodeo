@@ -20,7 +20,7 @@ import { formatArea } from "@rodeo.build/vwx/units";
 import { ringArea, wallPolys } from "@rodeo.build/building/wallPolys";
 import { wallLabel } from "./tools/wall.ts";
 import { convertSpaces, spaceObjectsOn } from "./space/convert.ts";
-import { drawSpace, labelPoint, reshapeSpace } from "./space/draw.ts";
+import { drawSpace, labelPoint, reshapeSpace } from "@rodeo.build/building/spaceDraw";
 import { addSpace } from "./space/make.ts";
 import { cleanRing, F, frameOf, setSpaceValues, signedArea, spaceOf as spaceObjectOf } from "@rodeo.build/vwx/space";
 import { wallRooms, type WallRoom } from "@rodeo.build/building/spaceRooms";

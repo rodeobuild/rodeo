@@ -3,6 +3,10 @@
 // to the same values.
 
 import { withWasm } from "./formatWasm.ts";
+import { onRefitWarn } from "@rodeo.build/building/spaceRefit";
+
+// a refit that fails says why in the console (the package itself has no console)
+onRefitWarn((err) => console.warn(err));
 
 let started = false;
 

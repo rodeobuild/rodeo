@@ -12,12 +12,20 @@
 // Checked by follow.check.ts.
 
 import type { Attributes, EditSession, Pt, VwxDocument } from "@rodeo.build/vwx";
-import { reshapeSpace } from "./draw.ts";
+import { reshapeSpace } from "./spaceDraw.ts";
 import { allSpaces, centroidOf, cleanRing, F, frameOf, insideRing, measured, netBoundaryOf, SPACE, spaceOf, type Space } from "@rodeo.build/vwx/space";
-import { roomsOf, type WallRoom } from "@rodeo.build/building/spaceRooms";
-import { ringArea } from "@rodeo.build/building/wallPolys";
+import { roomsOf, type WallRoom } from "./spaceRooms.ts";
+import { ringArea } from "./wallPolys.ts";
 
 /** Vectorworks' wall object type */
+/** Where a refit's failure is said: the editor sets it to console.warn (the package has no console). */
+let warn: (err: unknown) => void = () => {};
+
+/** Sets where a refit's failures are said. */
+export function onRefitWarn(f: (err: unknown) => void): void {
+  warn = f;
+}
+
 const WALL = 68;
 /** What a session's walls were at the last look: their signature with the auto Spaces', and the rooms they closed on each level. */
 interface Seen {
@@ -172,7 +180,7 @@ export function refitSpaces(s: EditSession, attrs?: Partial<Attributes>, all = f
     try {
       s.followOn(() => s.batch(() => plan.forEach(({ id, room }) => reshape(s, id, room, attrs))));
     } catch (err) {
-      console.warn(err);
+      warn(err);
       return 0;
     }
   }
@@ -202,7 +210,7 @@ export function refitSpace(s: EditSession, id: string, attrs?: Partial<Attribute
   try {
     s.batch(() => reshape(s, id, room, attrs));
   } catch (err) {
-    console.warn(err);
+    warn(err);
     return false;
   }
   return true;

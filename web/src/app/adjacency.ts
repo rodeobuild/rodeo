@@ -12,7 +12,7 @@ import { followEdits, registerPluginDrivers, type PluginDriver, type PluginWidge
 import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { spaceOf } from "./planShapes.ts";
 import { layerScaleOf, SPACE_FORMAT, spacesOn, recordFormat, type SpaceGroup } from "./spaces.ts";
-import { labelPoint } from "./space/draw.ts";
+import { labelPoint } from "@rodeo.build/building/spaceDraw";
 import { F, frameOf, measured, nameOf, signedArea, spaceOf as spaceObjectOf } from "@rodeo.build/vwx/space";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
