@@ -27,7 +27,13 @@ import {
   jBolt,
   jBoltTs,
   type JBolt,
-  type BoltDrawing,
+  THUMB_SIZES,
+  thumbScrew,
+  thumbScrewTs,
+  type ThumbPoint,
+  type ThumbSize,
+  type ThumbType,
+  type ThumbView,
   type BoltThread,
   type BoltView,
   type EyeBolt,
@@ -39,6 +45,7 @@ import {
   type UBolt,
 } from "./boltShapes.ts";
 import type { ThreadDisplay } from "./shaftShapes.ts";
+import type { FastenerDrawing } from "./rivetShapes.ts";
 
 let failures = 0;
 const tally = new Map<string, { cases: number; nonEmpty: number; handed: number }>();
@@ -165,8 +172,8 @@ function shankOf(r: () => number): Shank {
 
 interface Case {
   readonly args: unknown[];
-  readonly ts: () => BoltDrawing;
-  readonly routed: () => BoltDrawing;
+  readonly ts: () => FastenerDrawing;
+  readonly routed: () => FastenerDrawing;
   readonly tag: string;
 }
 
@@ -264,6 +271,32 @@ block("jBolt", 1306, 1306, (r) => {
   };
 });
 
+// 1307: thumbScrew
+const THUMB_TYPE_NAMES: readonly ThumbType[] = ["aRegular", "aHeavy", "bRegular", "bHeavy"];
+const THUMB_POINT_NAMES: readonly ThumbPoint[] = ["plain", "cup", "dog", "oval", "cone"];
+const THUMB_VIEW_NAMES: readonly ThumbView[] = ["front", "side", "top"];
+block("thumbScrew", 1307, 1307, (r) => {
+  const type = pick(r, THUMB_TYPE_NAMES);
+  const tabled = THUMB_SIZES[type];
+  const s: ThumbSize =
+    r() < 0.5 && tabled.length > 0
+      ? pick(r, tabled)
+      : { thread: thread(r), head: size(r), height: size(r), thickness: size(r), middle: r() < 0.5 ? null : size(r), shoulder: r() < 0.5 ? null : size(r), shortest: size(r, 500), longest: size(r, 500) };
+  const length = size(r, 500);
+  const point = pick(r, THUMB_POINT_NAMES);
+  const display = pick(r, DISPLAY_NAMES);
+  const view = pick(r, THUMB_VIEW_NAMES);
+  const beyond = beyondOf(r);
+  const middle = s.middle ?? s.thickness;
+  const shoulder = s.shoulder ?? s.thread.diameter;
+  return {
+    args: [THUMB_TYPE_NAMES.indexOf(type), THUMB_VIEW_NAMES.indexOf(view), s.thread.diameter, s.thread.pitch, s.head, s.height, s.thickness, middle, shoulder, length, THUMB_POINT_NAMES.indexOf(point), DISPLAY_NAMES.indexOf(display), beyond],
+    ts: () => thumbScrewTs(type, s, length, point, display, view, beyond),
+    routed: () => thumbScrew(type, s, length, point, display, view, beyond),
+    tag: `${type}, ${view}, ${point}, ${display}, beyond ${beyond}`,
+  };
+});
+
 // Timing: a typical eye of each kind on an M16 shank, the TypeScript body against the module (per call, best of three).
 function time(label: string, ts: () => unknown, mod: () => unknown, n: number): void {
   const best = (f: () => unknown): number => {
@@ -302,6 +335,9 @@ function time(label: string, ts: () => unknown, mod: () => unknown, n: number): 
   const jb: JBolt = { thread: m16, length: 150, threadLength: 30, bend: 12, anchor: 30, display: "detailed", right: false, nut: "hex", lockWasher: true, washer: "regular", bearing: 40 };
   time("jBolt (front, hex nut, detailed M16)", () => jBoltTs(jb, "front", 3), () => jBolt(jb, "front", 3), 2000);
   time("jBolt (top, hex nut, detailed M16)", () => jBoltTs(jb, "top", 3), () => jBolt(jb, "top", 3), 2000);
+  const tsz = THUMB_SIZES.aRegular[2]!;
+  time("thumbScrew (aRegular front, point plain, detailed)", () => thumbScrewTs("aRegular", tsz, 40, "plain", "detailed", "front", 3), () => thumbScrew("aRegular", tsz, 40, "plain", "detailed", "front", 3), 2000);
+  time("thumbScrew (aHeavy side, point oval, detailed)", () => thumbScrewTs("aHeavy", THUMB_SIZES.aHeavy[1]!, 40, "oval", "detailed", "side", 3), () => thumbScrew("aHeavy", THUMB_SIZES.aHeavy[1]!, 40, "oval", "detailed", "side", 3), 2000);
 }
 
 console.log(failures === 0 ? "all checks passed" : `${failures} failures`);

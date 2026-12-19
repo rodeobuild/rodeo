@@ -848,6 +848,44 @@ pub(crate) fn end_chamfer(outside: f64, pitch: f64) -> f64 {
     thread_depth(&Thread { outside, pitch, angle: 60.0, flat_top: 0.125, flat_bottom: 0.25, starts: 1.0, left_hand: false, relief: 0 })
 }
 
+/// A segment of a bolt's or screw's shaft as boltShapes.ts builds it: straight (its right end chamfered by `chamfer`),
+/// tapered (both ends plain), or threaded (its right end chamfered by `chamfer`).
+#[derive(Clone, Copy)]
+pub(crate) enum BoltSeg {
+    Straight { length: f64, diameter: f64, chamfer: f64 },
+    Tapered { length: f64, from: f64, to: f64 },
+    Threaded { outside: f64, pitch: f64, length: f64, chamfer: f64 },
+}
+
+/// boltShapes.ts's end(diameter, chamfer): a chamfer when its length is above zero, else plain, at 45 degrees.
+fn bolt_end(diameter: f64, chamfer: f64) -> End {
+    End { diameter, style: if chamfer > 0.0 { 1 } else { 0 }, chamfer_length: chamfer, chamfer_angle: 45.0, fillet_radius: 0.0 }
+}
+
+/// The shaft drawing of a bolt's or screw's segments, as shaftAlong draws them with `display` and no centre drill: its
+/// outlines (the edge first), lines and hidden lines, unplaced.
+pub(crate) fn bolt_shaft_runs(segs: &[BoltSeg], display: u8) -> Result<(Vec<Vec<P>>, Vec<Vec<P>>, Vec<Vec<P>>), String> {
+    let segments = segs
+        .iter()
+        .map(|s| match *s {
+            BoltSeg::Straight { length, diameter, chamfer } => Seg { kind: 0, length, left: bolt_end(diameter, 0.0), right: bolt_end(diameter, chamfer), thread: None, keyway: None, groove: None, flats: None },
+            BoltSeg::Tapered { length, from, to } => Seg { kind: 1, length, left: bolt_end(from, 0.0), right: bolt_end(to, 0.0), thread: None, keyway: None, groove: None, flats: None },
+            BoltSeg::Threaded { outside, pitch, length, chamfer } => Seg {
+                kind: 2,
+                length,
+                left: bolt_end(outside, 0.0),
+                right: bolt_end(outside, chamfer),
+                thread: Some(Thread { outside, pitch, angle: 60.0, flat_top: 0.125, flat_bottom: 0.25, starts: 1.0, left_hand: false, relief: 0 }),
+                keyway: None,
+                groove: None,
+                flats: None,
+            },
+        })
+        .collect();
+    let d = shaft_drawing(&Shaft { segments, threads: display, centre_drill: None }, None)?;
+    Ok((d.outlines, d.lines, d.hidden))
+}
+
 /// The operations of module 9: op % 100 (1 is shaftDrawing, op 901).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {

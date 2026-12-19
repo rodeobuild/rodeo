@@ -1056,7 +1056,23 @@ function ovalHead(H: number, k: number, w: number, y0: number): { over: Pt[]; fo
 }
 
 /** A thumb screw from the front (its head's face), side (edge on) or top, its bearing face on the origin, the head up. Type A regular's round head pinches to a waist that flares to a thin shoulder plate; Type A heavy's oval head sits on a round collar a fifth of its height; a Type B oval head meets the thread on a neck as wide, an eighth of its height. Edge on, a heavy or Type B head is dished to its mid-section between rims its thickness. */
+const THUMB_TYPES: readonly ThumbType[] = ["aRegular", "aHeavy", "bRegular", "bHeavy"];
+const THUMB_POINTS: readonly ThumbPoint[] = ["plain", "cup", "dog", "oval", "cone"];
+
+/** A thumb screw from the front, side or top. The routed export (module 13 in machine.wasm, op 1307): its drawing in one
+ *  call, falling back on thumbScrewTs when the module is not in or hands its input over. The head's shoulder and middle
+ *  are resolved here as thumbScrewTs reads them (`??` to the thread and the thickness). */
 export function thumbScrew(type: ThumbType, s: ThumbSize, length: number, point: ThumbPoint, display: ThreadDisplay, view: ThumbView, beyond: number | null): FastenerDrawing {
+  const numbers = [THUMB_TYPES.indexOf(type), VIEWS.indexOf(view), s.thread.diameter, s.thread.pitch, s.head, s.height, s.thickness, s.middle ?? s.thickness, s.shoulder ?? s.thread.diameter, length, THUMB_POINTS.indexOf(point), DISPLAYS.indexOf(display)];
+  if (!numbers.every(Number.isFinite) || (beyond !== null && !Number.isFinite(beyond))) return thumbScrewTs(type, s, length, point, display, view, beyond);
+  const out = wasm.call(1307, [...numbers, beyond]);
+  if (out === NO_WASM) return thumbScrewTs(type, s, length, point, display, view, beyond);
+  const b = boltDrawingOf(out);
+  return { outlines: b.outlines, lines: b.lines, circles: b.circles, arcs: b.arcs, hidden: b.hidden };
+}
+
+/** The thumb screw's TypeScript body, which thumbScrew falls back on. */
+export function thumbScrewTs(type: ThumbType, s: ThumbSize, length: number, point: ThumbPoint, display: ThreadDisplay, view: ThumbView, beyond: number | null): FastenerDrawing {
   const d = empty();
   const r = s.thread.diameter / 2;
   const k = s.height;

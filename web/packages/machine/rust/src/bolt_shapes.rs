@@ -18,7 +18,7 @@ use rodeo_format::{Obj, Value};
 use crate::machine_shapes::{num, opt_num, runs, P};
 use crate::nut_shapes::{self, hex_top};
 use crate::rivet_shapes::arc;
-use crate::shaft_shapes::{end_chamfer, shank_runs};
+use crate::shaft_shapes::{bolt_shaft_runs, end_chamfer, shank_runs, BoltSeg};
 
 /// boltShapes.ts's ARC_STEPS and CLIP_STEPS.
 const ARC_STEPS: usize = 24;
@@ -804,6 +804,226 @@ fn j_bolt(j: &JBolt, view: u8, beyond: Option<f64>) -> Result<(D, P), String> {
     Ok((d, o))
 }
 
+/// boltShapes' CUP, DOG, DOG_LONG and OVAL: a cup's, dog's and oval's sizes in proportion to the thread's diameter.
+const CUP: f64 = 0.54;
+const DOG: f64 = 0.62;
+const DOG_LONG: f64 = 0.5;
+const OVAL: f64 = 0.75;
+
+/// A point's type: 0 plain, 1 cup, 2 dog, 3 oval, 4 cone.
+const PLAIN: u8 = 0;
+const CUP_POINT: u8 = 1;
+const DOG_POINT: u8 = 2;
+const OVAL_POINT: u8 = 3;
+
+/// pointLength with its default sizes: how far the point reaches past where the thread's full diameter ends.
+fn point_length(d: f64, point: u8) -> f64 {
+    match point {
+        DOG_POINT => DOG_LONG * d,
+        4 => (d - 0.0) / 2.0 / js::tan((90.0 * PI) / 360.0),
+        OVAL_POINT => {
+            let r = js::max(OVAL * d, d / 2.0);
+            r - (r * r - js::pow(d / 2.0, 2.0)).sqrt()
+        }
+        _ => 0.0,
+    }
+}
+
+/// pointChamfer with its default sizes: the chamfer the thread ends in.
+fn point_chamfer(outside: f64, pitch: f64, point: u8) -> f64 {
+    let d = outside;
+    match point {
+        PLAIN => end_chamfer(outside, pitch),
+        CUP_POINT => (d - CUP * d) / 2.0,
+        DOG_POINT => end_chamfer(outside, pitch),
+        _ => 0.0,
+    }
+}
+
+/// pointedShank with no plain part, no top and default point sizes: a screw's shank hanging from y = 0, `length` long, its
+/// thread ending in `point`. The edge is the first outline; an oval's or cone's end and a cup's recess are added.
+fn point_shank(outside: f64, pitch: f64, length: f64, point: u8, display: u8) -> Result<(Vec<P>, Vec<Vec<P>>, Vec<Vec<P>>), String> {
+    let d = outside;
+    let tip = point_length(d, point);
+    let body = length - tip - 0.0;
+    // a thread's chamfer stops at its root: what a flat or cup point's takes past that is a plain cone
+    let chamfer = point_chamfer(outside, pitch, point);
+    let depth = end_chamfer(outside, pitch);
+    let cone = if chamfer > depth + 1e-9 { chamfer - depth } else { 0.0 };
+    let mut segs = vec![BoltSeg::Threaded { outside, pitch, length: body - cone, chamfer: js::min(chamfer, depth) }];
+    if cone > 0.0 {
+        segs.push(BoltSeg::Tapered { length: cone, from: d - 2.0 * depth, to: d - 2.0 * chamfer });
+    }
+    if point == DOG_POINT {
+        segs.push(BoltSeg::Straight { length: tip, diameter: DOG * d, chamfer: 0.06 * d });
+    }
+    let (outlines, lines, hidden) = bolt_shaft_runs(&segs, display)?;
+    let place = |q: &P| hanging(0.0, *q);
+    let mut edge: Vec<P> = outlines[0].iter().map(place).collect();
+    let mut out_lines: Vec<Vec<P>> = lines.iter().map(|l| l.iter().map(place).collect()).collect();
+    let out_hidden: Vec<Vec<P>> = hidden.iter().map(|l| l.iter().map(place).collect()).collect();
+    if point == OVAL_POINT || point == 4 {
+        // the end across where the point starts gives way to its arc or cone
+        let y = 0.0 - 0.0 - body;
+        let at = edge.iter().enumerate().position(|(k, q)| k > 0 && (q.y - y).abs() < 1e-6 && (edge[k - 1].y - y).abs() < 1e-6 && edge[k - 1].x > q.x);
+        let r = js::max(OVAL * d, d / 2.0);
+        let a = js::asin(d / 2.0 / r);
+        let cap = if point == OVAL_POINT {
+            let arc_pts = arc(p(0.0, 0.0 - length + r), r, -PI / 2.0 + a, -PI / 2.0 - a, ARC_STEPS);
+            arc_pts[1..arc_pts.len() - 1].to_vec()
+        } else {
+            vec![p(0.0, 0.0 - length)]
+        };
+        if let Some(i) = at {
+            edge.splice(i..i, cap);
+        }
+        out_lines.push(horizontal(y, -d / 2.0, d / 2.0));
+    }
+    let mut out_hidden = out_hidden;
+    if point == CUP_POINT {
+        // the cup's 118 degree recess, from three quarters of its end across
+        let r = 0.75 * (d / 2.0 - point_chamfer(outside, pitch, point));
+        out_hidden.push(vec![p(-r, 0.0 - length), p(0.0, 0.0 - length + r * js::tan((31.0 * PI) / 180.0)), p(r, 0.0 - length)]);
+    }
+    Ok((edge, out_lines, out_hidden))
+}
+
+/// quadratic (boltShapes' quad): ten points along a curve from control c to b, a excluded.
+fn quad(a: P, c: P, b: P, steps: usize) -> Vec<P> {
+    (0..steps)
+        .map(|i| {
+            let t = (i + 1) as f64 / steps as f64;
+            let u = 1.0 - t;
+            p(u * u * a.x + 2.0 * u * t * c.x + t * t * b.x, u * u * a.y + 2.0 * u * t * c.y + t * t * b.y)
+        })
+        .collect()
+}
+
+/// points round an ellipse ax by ay about c, from angle t0 to t1 (boltShapes' ellipse).
+fn ellipse(c: P, ax: f64, ay: f64, t0: f64, t1: f64, steps: usize) -> Vec<P> {
+    (0..=steps)
+        .map(|i| {
+            let t = t0 + ((t1 - t0) * i as f64) / steps as f64;
+            p(c.x + ax * js::cos(t), c.y + ay * js::sin(t))
+        })
+        .collect()
+}
+
+/// An oval head (boltShapes' ovalHead): its top and the ellipse's points from the neck's foot over the top.
+fn oval_head(h_across: f64, k: f64, w: f64, y0: f64) -> (Vec<P>, P) {
+    let q = (1.0 - js::min(0.81, js::pow(w / h_across, 2.0))).sqrt();
+    let ay = (k - y0) / (1.0 + q);
+    let a = js::asin(q);
+    let over = ellipse(p(0.0, k - ay), h_across, ay, -a, PI + a, ARC_STEPS * 2);
+    let foot = over[0];
+    (over, foot)
+}
+
+/// A thumb screw's sizes and choices, as thumbScrew reads them; the shoulder and middle are already resolved.
+struct Thumb {
+    ty: u8,
+    outside: f64,
+    pitch: f64,
+    head: f64,
+    height: f64,
+    thickness: f64,
+    middle: f64,
+    shoulder: f64,
+    length: f64,
+    point: u8,
+    display: u8,
+}
+
+/// A thumb screw from the front, side or top (boltShapes' thumbScrew). Type 0 aRegular, 1 aHeavy, 2 bRegular, 3 bHeavy.
+/// View 0 front, 1 side, 2 top.
+fn thumb_screw(t: &Thumb, view: u8, beyond: Option<f64>) -> Result<D, String> {
+    let mut d = D::default();
+    let o = p(0.0, 0.0);
+    let r = t.outside / 2.0;
+    let k = t.height;
+    let hh = t.head / 2.0;
+    let h = t.thickness / 2.0;
+    let s = t.shoulder / 2.0;
+    if view == 2 {
+        let under = js::max(s, r);
+        d.outlines.push(stadium(o, hh, h));
+        if under > h {
+            let a = js::asin(h / under);
+            d.lines.push(arc(o, under, a, PI - a, ARC_STEPS));
+            d.lines.push(arc(o, under, PI + a, 2.0 * PI - a, ARC_STEPS));
+        }
+        if let Some(b) = beyond {
+            d.lines.push(horizontal(0.0, -hh - b, hh + b));
+            let m = js::max(under, h);
+            d.lines.push(vertical(0.0, -m - b, m + b));
+        }
+        return Ok(d);
+    }
+    let (edge, lines, hidden) = point_shank(t.outside, t.pitch, t.length, t.point, t.display)?;
+    d.lines.extend(lines);
+    d.hidden.extend(hidden);
+    let m = t.middle / 2.0;
+    // edge on, a dished head from its foot `w` across at y0 in to its mid-section and out to its rim
+    let dished = |w: f64, y0: f64| -> Vec<P> { quad(p(w, y0), p(2.0 * m - (w + h) / 2.0, (y0 + k) / 2.0), p(h, k), 10) };
+    // up: the head's right side from its foot; over: its top, right to left
+    let mut up: Vec<P>;
+    let mut over: Vec<P> = Vec::new();
+    if t.ty == 0 {
+        let lip = 0.03 * k;
+        let waist = 0.2 * k;
+        if view == 0 {
+            let c = p(0.0, k - hh);
+            let cut = js::min(0.3 * k, c.y - 0.3 * hh);
+            let jp = p((hh * hh - js::pow(c.y - cut, 2.0)).sqrt(), cut);
+            let neck = js::min(0.75 * r, 0.6 * jp.x);
+            let a = js::atan2(jp.y - c.y, jp.x);
+            up = vec![p(s, 0.0), p(s, lip), p(neck, waist)];
+            let mut curve = quad(p(neck, waist), p(neck, jp.y), jp, 10);
+            curve.pop();
+            up.extend(curve);
+            over = arc(c, hh, a, PI - a, ARC_STEPS * 2);
+        } else {
+            up = vec![p(s, 0.0), p(s, lip), p(h, waist)];
+            over = arc(p(0.0, k - h), h, 0.0, PI, ARC_STEPS / 2);
+        }
+        lines_push_horizontal(&mut d, lip, -s, s);
+    } else {
+        // a heavy Type A's collar, or a Type B's neck as wide as its thread
+        let foot = if t.ty == 1 { 0.2 * k } else { 0.125 * k };
+        let w = if t.ty == 1 { s } else { r };
+        if view == 0 {
+            let across = if t.ty == 1 { js::min(1.1 * s, 0.9 * hh) } else { r };
+            let (head_over, head_foot) = oval_head(hh, k, across, foot);
+            let extra = head_foot.x > w + 1e-9;
+            up = vec![p(w, 0.0), p(w, foot)];
+            if extra {
+                up.push(p(head_foot.x, foot));
+            }
+            let skip = if extra { 1 } else { 0 };
+            over = head_over[skip..].to_vec();
+        } else {
+            up = vec![p(w, 0.0), p(w, foot)];
+            up.extend(dished(w, foot));
+        }
+        lines_push_horizontal(&mut d, if t.ty == 1 { foot } else { 0.0 }, -w, w);
+    }
+    let mirror = |pts: &[P]| -> Vec<P> { pts.iter().map(|q| p(-q.x, q.y)).collect() };
+    let mut outline = edge;
+    outline.extend(mirror(&up));
+    outline.extend(over.iter().rev().copied());
+    outline.extend(up.iter().rev().copied());
+    d.outlines.push(outline);
+    if let Some(b) = beyond {
+        d.lines.push(vertical(0.0, k + b, -t.length - b));
+    }
+    Ok(d)
+}
+
+/// A horizontal line into a drawing's lines, from x0 to x1 at y.
+fn lines_push_horizontal(d: &mut D, y: f64, x0: f64, x1: f64) {
+    d.lines.push(horizontal(y, x0, x1));
+}
+
 /// The operations of module 13: op % 100 (1 is eyeBolt, op 1301).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
@@ -863,6 +1083,32 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             };
             let (d, locus) = j_bolt(&j, code(input, 12, 4.0)?, opt_num(input, 13)?)?;
             Ok(drawing_value(&d, locus))
+        }
+        // thumbScrew: [type (0 aRegular, 1 aHeavy, 2 bRegular, 3 bHeavy), view (0 front, 1 side, 2 top), thread diameter,
+        // pitch, head, height, thickness, middle, shoulder, length, point (0 plain, 1 cup, 2 dog, 3 oval, 4 cone), display,
+        // beyond or null]
+        7 => {
+            let pitch = num(input, 3)?;
+            let display = code(input, 11, 4.0)?;
+            // a detailed or schematic shaft loops on a pitch of zero or less: the TypeScript loops the same way
+            if display >= 2 && !(pitch > 0.0) {
+                return Err(to_typescript("a thread pitch of zero or less loops the shaft's detailed display"));
+            }
+            let t = Thumb {
+                ty: code(input, 0, 4.0)?,
+                outside: num(input, 2)?,
+                pitch,
+                head: num(input, 4)?,
+                height: num(input, 5)?,
+                thickness: num(input, 6)?,
+                middle: num(input, 7)?,
+                shoulder: num(input, 8)?,
+                length: num(input, 9)?,
+                point: code(input, 10, 5.0)?,
+                display,
+            };
+            let d = thumb_screw(&t, code(input, 1, 3.0)?, opt_num(input, 12)?)?;
+            Ok(drawing_value(&d, p(0.0, 0.0)))
         }
         _ => Err(format!("no boltShapes operation {own}")),
     }
