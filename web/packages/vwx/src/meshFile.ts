@@ -94,6 +94,35 @@ const FAR_MM = 10_000_000;
  */
 export function nearOrigin(file: MeshFile): MeshFile {
   const mm = file.frame?.mm ?? 1000;
+  // the extent and the move are the module's (op 1427, mesh_origin.rs) over every point's x and y; the points move here
+  const out = wasm.call(1427, [mm, nearOriginPairs(file)]);
+  if (out === NO_WASM) return nearOriginTs(file);
+  if (out === null) return file;
+  const [dx, dy] = out as number[];
+  return shiftNear(file, mm, dx, dy);
+}
+
+/** Every point of a model as its x and y, in a flat list (x0, y0, x1, y1, ...): the parts, lines and points of each node, each instance's origin, then the file's parts. */
+function nearOriginPairs(file: MeshFile): number[] {
+  const out: number[] = [];
+  const take = (xyz: { length: number; [i: number]: number }): void => {
+    for (let i = 0; i + 1 < xyz.length; i += 3) out.push(xyz[i], xyz[i + 1]);
+  };
+  const visit = (n: MeshTreeNode): void => {
+    for (const p of n.parts) take(p.xyz);
+    for (const l of n.lines ?? []) take(l.points);
+    for (const q of n.points ?? []) take(q.at);
+    for (const i of n.instances) take([i.matrix[9], i.matrix[10], i.matrix[11]]);
+    for (const g of n.groups) visit(g);
+  };
+  visit(file.tree?.top ?? { parts: file.parts, groups: [], instances: [] });
+  if (file.tree) for (const p of file.parts) take(p.xyz);
+  return out;
+}
+
+/** nearOrigin in TypeScript: the fallback, and the extent the module mirrors. */
+export function nearOriginTs(file: MeshFile): MeshFile {
+  const mm = file.frame?.mm ?? 1000;
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
@@ -125,6 +154,19 @@ export function nearOrigin(file: MeshFile): MeshFile {
   const metre = 1000 / mm;
   const dx = Math.round((x0 + x1) / 2 / metre) * metre;
   const dy = Math.round((y0 + y1) / 2 / metre) * metre;
+  return shiftNear(file, mm, dx, dy);
+}
+
+/** A far model moved by (dx, dy) in its own units (mm over the file's unit): its points, instances' origins and 2D objects. */
+function shiftNear(file: MeshFile, mm: number, dx: number, dy: number): MeshFile {
+  const top: MeshTreeNode = file.tree?.top ?? { parts: file.parts, groups: [], instances: [] };
+  const visit = (n: MeshTreeNode, f: (xyz: { length: number; [i: number]: number }) => void, at: (m: number[]) => void): void => {
+    for (const p of n.parts) f(p.xyz);
+    for (const l of n.lines ?? []) f(l.points);
+    for (const q of n.points ?? []) f(q.at);
+    for (const i of n.instances) at(i.matrix);
+    for (const g of n.groups) visit(g, f, at);
+  };
   const shift = (xyz: { length: number; [i: number]: number }): void => {
     for (let i = 0; i + 1 < xyz.length; i += 3) {
       xyz[i] -= dx;

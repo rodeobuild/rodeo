@@ -204,6 +204,7 @@ pub mod legacy_probe;
 pub mod legacy_read;
 pub mod legacy_shapes;
 pub mod markers;
+pub mod mesh_origin;
 pub mod model3d_solids;
 pub mod picture_draw;
 pub mod model3d_build;
@@ -650,6 +651,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1405 | 1406 => return builtins_templates::call(op, &input),
         1423 => return legacy_read::call(op, &input),
         1424..=1426 => return picture_draw::call(op, &input),
+        1427 => return mesh_origin::call(op, &input),
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
