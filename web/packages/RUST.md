@@ -560,6 +560,16 @@ function can be wasted by how the next one uses it. A port is not reverted or ga
 TypeScript against the module (Node warm unless said), and the likely cost. Add to it as ports land; take a line out
 when its fix lands.
 
+- vwx texcoords capOf (op 112, 2026-12-19): each call crosses the whole triangle list again, and model3d's TypeScript
+  build calls it per face, so a build of n triangles crosses n lists (O(n²) bytes). Routed for parity; the lever is one
+  call per build (a new op over every face's cap, from Rust or a resident list), not a gate.
+- vwx wall inserts (ops 140 to 144, 2026-12-19): a door placement in a 200-wall drawing, TypeScript against the module
+  (fresh Node processes, median of two): first placement 42 to 45 ms TypeScript, 46 to 47 module; second 14 to 15
+  against 12 to 13. Level, and the cut and fill take a whole solid across the boundary per call. wallInserts calls
+  cutOpening and fillOpening once per opening per solid part, each taking the previous answer back, so an edit with
+  several openings crosses the solid once per opening. The lever: one op taking a wall's openings in order (a new
+  Rust op from 1450, with a module rebuild), or a resident solid handle. The flatParts path for a wall's new mesh
+  (op 1420, via edit.ts meshRecords) is already routed; a flat-array form would save the nested face arrays, also a new op.
 - geom hatchLines (modules 80 and 81, 2026-12-19): the redraw's hatch and tile cells run in the module, but each
   tile's motif stroke is still TypeScript, built per motif, per object, per redraw (buildGeom(m).stroke in drawTile),
   with no cache. A redraw with tiles pays that build for every tile on screen. The fix is a cache keyed by the motif
