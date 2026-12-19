@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import { readHead } from "./container.ts";
-import { legacyReadTs, legacyStart, type LegacyLayout } from "./legacy.ts";
+import { legacyReadOf, legacyReadTs, legacyStart, type LegacyLayout, type LegacyRead } from "./legacy.ts";
 import { wasm } from "./wasm.ts";
 
 const t0 = performance.now();
@@ -27,6 +27,7 @@ let failures = 0;
 let handed = 0;
 let found = 0;
 let nulls = 0;
+let runsChecked = 0;
 const shown: string[] = [];
 
 function fail(what: string): void {
@@ -45,7 +46,7 @@ function same(layout: LegacyLayout, body: Uint8Array, label: string): void {
   }
   let got: { value?: unknown; error?: string };
   try {
-    got = { value: wasm.strict(1423, [layout, body]) };
+    got = { value: legacyReadOf(wasm.strict(1423, [layout, body]), body) };
   } catch (e) {
     if (e instanceof HandedToTypeScript) {
       handed++;
@@ -61,6 +62,25 @@ function same(layout: LegacyLayout, body: Uint8Array, label: string): void {
   if (want.value === null) nulls++;
   const d = differ(got.value, want.value);
   if (d) fail(`${label}: ${d}`);
+  // the runs' contract (recordRuns.ts), which HeldMirror.open relies on: a run's records lie back to back in one buffer
+  for (const [who, v] of [["module", got.value], ["TypeScript", want.value]] as const) {
+    const r = runsBroken(v as LegacyRead | null);
+    if (r) fail(`${label}: the ${who}'s ${r}`);
+  }
+}
+
+/** Where a read breaks its runs' contract, or null: each record after a run's first follows the one before in its buffer. */
+function runsBroken(read: LegacyRead | null): string | null {
+  if (!read) return null;
+  runsChecked++;
+  const starts = new Set(read.runs);
+  for (let i = 1; i < read.records.length; i++) {
+    if (starts.has(i)) continue;
+    const a = read.records[i - 1]!;
+    const b = read.records[i]!;
+    if (b.buffer !== a.buffer || b.byteOffset !== a.byteOffset + a.length) return `record ${i} does not follow record ${i - 1} in one buffer inside a run`;
+  }
+  return null;
 }
 
 function rng(seed: number): () => number {
@@ -203,7 +223,7 @@ for (let seed = 1; seed <= 40 * ROUNDS; seed++) {
 }
 
 const compare = `${compared} comparisons`;
-console.log(`${compare}: ${failures} failures, ${handed} handed to the TypeScript, ${nulls} null answers, ${found} legacy samples, ${converted} made-up bodies converted`);
+console.log(`${compare}: ${failures} failures, runs' contract checked on ${runsChecked} reads, ${handed} handed to the TypeScript, ${nulls} null answers, ${found} legacy samples, ${converted} made-up bodies converted`);
 for (const s of shown) console.log(`  ${s}`);
 
 // timing: the largest legacy body found (a made-up one of 20,000 records when no sample is), warm, on each side
@@ -218,7 +238,7 @@ if (big && readsOk(big.layout, big.body)) {
     return (performance.now() - s) / n;
   };
   const tsMs = time(() => legacyReadTs(big.layout, big.body), 3);
-  const modMs = time(() => wasm.strict(1423, [big.layout, big.body]), 3);
+  const modMs = time(() => legacyReadOf(wasm.strict(1423, [big.layout, big.body]), big.body), 3);
   console.log(`timing, warm, ${big.body.length} bytes: TypeScript ${tsMs.toFixed(2)} ms, module ${modMs.toFixed(2)} ms`);
 }
 

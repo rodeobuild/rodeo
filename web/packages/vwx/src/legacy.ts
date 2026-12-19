@@ -135,7 +135,27 @@ export function legacyRecords(layout: LegacyLayout, body: Uint8Array): { records
 export function legacyRead(layout: LegacyLayout, body: Uint8Array): LegacyRead | null {
   const out = wasm.call(1423, [layout, body]);
   if (out === NO_WASM) return legacyReadTs(layout, body);
-  return out as LegacyRead | null;
+  return legacyReadOf(out, body);
+}
+
+/** legacyRead's records built from op 1423's answer (null, or the kind, runs, lengths and, converted, one blob). */
+export function legacyReadOf(out: unknown, body: Uint8Array): LegacyRead | null {
+  if (out === null) return null;
+  const read = out as { kind: LegacyKind; runs: number[]; lengths: ArrayLike<number>; blob?: Uint8Array };
+  const n = read.lengths.length;
+  let total = 0;
+  for (let i = 0; i < n; i++) total += read.lengths[i]!;
+  // every record a view of one buffer, back to back, as legacyReadTs gives them: a converted body's records in the
+  // module's blob, a 2018 body's in one copy of the body's start (the body is the file's)
+  const all = read.blob ?? body.slice(0, total);
+  const records: Uint8Array[] = new Array(n);
+  for (let i = 0, at = 0; i < n; i++) {
+    const len = read.lengths[i]!;
+    records[i] = all.subarray(at, at + len);
+    at += len;
+  }
+  // the TypeScript's key order: a 2018 body is {records, kind, runs}, a converted one {...convert(), kind}
+  return read.kind === "2018" ? { records, kind: read.kind, runs: read.runs } : { records, runs: read.runs, kind: read.kind };
 }
 
 /** legacyRead in TypeScript: the fallback for when the module is not in use or hands the body over. */
