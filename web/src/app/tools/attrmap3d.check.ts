@@ -24,7 +24,7 @@ import {
   type Placement,
   type V3,
   type V2,
-} from "./attrmap3dMath.ts";
+} from "@rodeo.build/geom/attrmap3dMath";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
