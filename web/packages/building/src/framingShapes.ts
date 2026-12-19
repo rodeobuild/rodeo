@@ -5,6 +5,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** the steepest miter offered, degrees either way from a square cut */
 export const MAX_MITER = 80;
@@ -39,6 +41,20 @@ const at = (x: number, y: number): Pt => ({ x, y });
  * label place, or why it can't be drawn.
  */
 export function framingMember(a: Pt, b: Pt, m: FramingMember, textSize: number): FramingPlan | string {
+  const out = wasm.call(2101, [a, b, m, textSize]);
+  if (out === NO_WASM) return framingMemberTs(a, b, m, textSize);
+  if (typeof out === "string") return out;
+  const f = out as { outline: ArrayLike<number>; centre: ArrayLike<number>; span: number; label: { at: Pt; angle: number } };
+  return {
+    outline: [at(f.outline[0]!, f.outline[1]!), at(f.outline[2]!, f.outline[3]!), at(f.outline[4]!, f.outline[5]!), at(f.outline[6]!, f.outline[7]!)],
+    centre: [at(f.centre[0]!, f.centre[1]!), at(f.centre[2]!, f.centre[3]!)],
+    span: f.span,
+    label: { at: at(f.label.at.x, f.label.at.y), angle: f.label.angle },
+  };
+}
+
+/** The TypeScript framing member: the body building.wasm's op 2101 ports. */
+export function framingMemberTs(a: Pt, b: Pt, m: FramingMember, textSize: number): FramingPlan | string {
   const span = dist(a, b);
   if (!(span > 0)) return "Click two points apart for the framing member.";
   if (!(m.width > 0)) return "Set a Width over 0.";

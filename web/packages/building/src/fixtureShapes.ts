@@ -6,6 +6,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { intersectLines, offsetPolyline, pointInPolygon, signedArea, unitVector } from "@rodeo.build/geom/geom";
 import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 const at = (x: number, y: number): Pt => ({ x, y });
 
@@ -63,6 +65,21 @@ const OCTAGON = 8;
  * (the tool adds that); its name to its right, `textSize` high, when not blank.
  */
 export function focusPoint(size: number, octagon: boolean, name: string, textSize: number): MarkerDrawing {
+  const out = wasm.call(2001, [size, octagon, name, textSize]);
+  if (out === NO_WASM) return focusPointTs(size, octagon, name, textSize);
+  const f = out as { outlineCounts: ArrayLike<number>; outlinePts: ArrayLike<number>; texts: MarkerDrawing["texts"] };
+  const outlines: Pt[][] = [];
+  let k = 0;
+  for (let r = 0; r < f.outlineCounts.length; r++) {
+    const ring: Pt[] = [];
+    for (let i = 0; i < f.outlineCounts[r]!; i++, k += 2) ring.push(at(f.outlinePts[k]!, f.outlinePts[k + 1]!));
+    outlines.push(ring);
+  }
+  return { outlines, lines: [], circles: [], filled: [], texts: f.texts };
+}
+
+/** The TypeScript focus point: the body building.wasm's op 2001 ports. */
+export function focusPointTs(size: number, octagon: boolean, name: string, textSize: number): MarkerDrawing {
   const r = size / 2 / Math.cos(Math.PI / OCTAGON);
   const outlines = octagon ? [Array.from({ length: OCTAGON }, (_, i) => at(r * Math.cos(((2 * i + 1) * Math.PI) / OCTAGON), r * Math.sin(((2 * i + 1) * Math.PI) / OCTAGON)))] : [];
   const reach = octagon ? size / 2 : 0;

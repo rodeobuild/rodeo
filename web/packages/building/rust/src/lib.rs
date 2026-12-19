@@ -9,7 +9,8 @@
 //! circulationShapes (ops 1101 to 1199), module 12 doorWindowShapes (ops 1201 to 1299: drawDoor, drawWindow), module 13
 //! mepShapes indicators (ops 1301 to 1399: receptacle, wallSwitch, commDevice, fixture), module 14 hvacShapes plan drawings
 //! (ops 1401 to 1499: straightDuct, elbow, verticalDuct, flexDuct, transition, splitter, damper, diffuser, outlet), module 15
-//! adjacencyShapes matrix and stack (ops 1501 to 1599: matrixDrawing, stackDrawing).
+//! adjacencyShapes matrix and stack (ops 1501 to 1599: matrixDrawing, stackDrawing), module 20 fixtureShapes focusPoint
+//! (ops 2001 to 2099), module 21 framingShapes framingMember (ops 2101 to 2199).
 
 pub mod roof_face;
 pub mod roof_framer;
@@ -18,6 +19,8 @@ pub mod door_window;
 pub mod mep;
 pub mod hvac;
 pub mod adjacency;
+pub mod fixture;
+pub mod framing;
 pub mod grid_line;
 pub mod joist;
 pub mod railing;
@@ -52,6 +55,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         13 => mep::call(own, &input),
         14 => hvac::call(own, &input),
         15 => adjacency::call(own, &input),
+        20 => fixture::call(own, &input),
+        21 => framing::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
