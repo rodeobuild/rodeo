@@ -6,12 +6,14 @@
 //! (the operation less the range's start, as its own number).
 
 pub mod check3d;
+pub mod plan;
 
 use rodeo_format::Value;
 
 /// The module's operations, by range (see the module doc).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
+        1..=199 => plan::call(op, &input),
         401..=449 => check3d::call(op - 400, &input),
         _ => Err(format!("no operation {op}")),
     }
