@@ -11,9 +11,13 @@
 //! Module 9 is legendShapes' legendLayout (901, in legend_shapes.rs). Module 10 is layoutShapes' room builders (1001 to
 //! 1004, in layout_shapes.rs); cable_length.rs holds gapBetween, which has no operation of its own yet. Module 11 is
 //! panelLayoutShapes' builders (1101 to 1106, in panel_layout.rs). Module 12 is externalShapes' arrayPlaces and
-//! externalSockets (1201 and 1202, in external_shapes.rs).
+//! externalSockets (1201 and 1202, in external_shapes.rs). Module 14 is cableSheetShapes (1401 cablingMarks, in cable_sheet.rs).
+//! Module 15 is ccadShapes' loop helpers (1501 to 1505: pathLength, along, simplify, crossings, hopped, in ccad_shapes.rs).
+//! Module 16 is hopOver's straightPieces and hopArc (1601 and 1602, in hop_over.rs).
 
 pub mod cable_length;
+pub mod ccad_shapes;
+pub mod hop_over;
 pub mod detail;
 pub mod adapter_slots;
 pub mod cable_sheet;
@@ -55,6 +59,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         12 => external_shapes::call(own, &input),
         13 => adapter_slots::call(own, &input),
         14 => cable_sheet::call(own, &input),
+        15 => ccad_shapes::call(own, &input),
+        16 => hop_over::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -6,6 +6,11 @@
 // tool so it runs without the page.
 
 import type { NewShape, Pt, Shape, VertexKind } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
+/** The codes the module reads a vertex kind as (corner 0, bezier 1, arc 2, through 3, cubic 4). */
+const KIND_CODE: Readonly<Record<VertexKind, number>> = { corner: 0, bezier: 1, arc: 2, through: 3, cubic: 4 };
 
 export interface HopVertex {
   readonly p: Pt;
@@ -35,8 +40,18 @@ export function hopVertices(shape: Shape): HopVertex[] | null {
   return v.map((x, k) => (k === 0 || k === v.length - 1 ? corner(x.p) : { p: x.p, kind: x.kind, radius: x.radius }));
 }
 
-/** The straight pieces: between two corners, each long enough to have a direction. */
+/** The straight pieces: between two corners, each long enough to have a direction (stage.wasm, module 16, op 1601). */
 export function straightPieces(verts: readonly HopVertex[]): HopPiece[] {
+  const out = wasm.call(1601, verts.flatMap((v) => [v.p.x, v.p.y, KIND_CODE[v.kind]]));
+  if (out === NO_WASM) return straightPiecesTs(verts);
+  const f = out as Float64Array;
+  const pieces: HopPiece[] = [];
+  for (let k = 0; k < f.length; k += 5) pieces.push({ i: f[k]!, a: { x: f[k + 1]!, y: f[k + 2]! }, b: { x: f[k + 3]!, y: f[k + 4]! } });
+  return pieces;
+}
+
+/** straightPieces' TypeScript body (the one that runs without stage.wasm). */
+export function straightPiecesTs(verts: readonly HopVertex[]): HopPiece[] {
   const out: HopPiece[] = [];
   for (let i = 0; i + 1 < verts.length; i++) {
     const [a, b] = [verts[i], verts[i + 1]];
@@ -87,6 +102,16 @@ export function withHop(verts: readonly HopVertex[], piece: HopPiece, hop: reado
 
 /** Points along the hop's half circle, for showing it before the click. */
 export function hopArc(hop: readonly [Pt, Pt, Pt], steps = 16): Pt[] {
+  const out = wasm.call(1602, [hop.flatMap((p) => [p.x, p.y]), steps]);
+  if (out === NO_WASM) return hopArcTs(hop, steps);
+  const f = out as Float64Array;
+  const pts: Pt[] = [];
+  for (let k = 0; k < f.length; k += 2) pts.push({ x: f[k]!, y: f[k + 1]! });
+  return pts;
+}
+
+/** hopArc's TypeScript body (the one that runs without stage.wasm). */
+export function hopArcTs(hop: readonly [Pt, Pt, Pt], steps = 16): Pt[] {
   const c = { x: (hop[0].x + hop[2].x) / 2, y: (hop[0].y + hop[2].y) / 2 };
   const u = { x: hop[0].x - c.x, y: hop[0].y - c.y };
   const v = { x: hop[1].x - c.x, y: hop[1].y - c.y };
