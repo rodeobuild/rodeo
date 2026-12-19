@@ -8,6 +8,9 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
 import { CHAR_WIDTH, type MarkerText } from "@rodeo.build/stage/markerShapes";
+import { NO_WASM } from "@rodeo.build/format";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** a line of text's pitch against its height */
 export const LINE_PITCH = 1.5;
@@ -31,9 +34,24 @@ export function wrapText(text: string, width: number, height: number): string[] 
 
 /** points along an oval's quarter */
 const OVAL_STEPS = 16;
+/** most steps a resampled outline is cut into: a finer step than this keeps the cap, so a tiny step can't run for ever */
+const MAX_RESAMPLE_STEPS = 4000;
 
 /** The oval inside the box two corners span, anticlockwise. Null when the box has no area. */
+/** The points of a flat list of x, y pairs from site.wasm (ops 1601 to 1603). */
+const pairsOf = (f: ArrayLike<number>): Pt[] => {
+  const out: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) out.push({ x: f[i]!, y: f[i + 1]! });
+  return out;
+};
+
 export function ovalOutline(a: Pt, b: Pt): Pt[] | null {
+  const out = wasm.call(1601, [a.x, a.y, b.x, b.y]);
+  if (out === NO_WASM) return ovalOutlineTs(a, b);
+  return out === null ? null : pairsOf(out as Float64Array);
+}
+
+export function ovalOutlineTs(a: Pt, b: Pt): Pt[] | null {
   const rx = Math.abs(b.x - a.x) / 2;
   const ry = Math.abs(b.y - a.y) / 2;
   if (!(rx > 0 && ry > 0)) return null;
@@ -49,10 +67,16 @@ export function ovalOutline(a: Pt, b: Pt): Pt[] | null {
  * it: an oval's or a freehand stroke's many short sides made into sides long enough to cloud.
  */
 export function resampleOutline(outline: readonly Pt[], step: number): Pt[] {
+  const out = wasm.call(1602, [flatPts2(outline), step]);
+  if (out === NO_WASM) return resampleOutlineTs(outline, step);
+  return pairsOf(out as Float64Array);
+}
+
+export function resampleOutlineTs(outline: readonly Pt[], step: number): Pt[] {
   const sides = outline.map((p, i) => dist(p, outline[(i + 1) % outline.length]));
   const perimeter = sides.reduce((s, d) => s + d, 0);
   if (outline.length < 3 || !(perimeter > 0) || !(step > 0)) return [...outline];
-  const n = Math.max(3, Math.round(perimeter / step));
+  const n = Math.max(3, Math.min(MAX_RESAMPLE_STEPS, Math.round(perimeter / step)));
   const out: Pt[] = [];
   let side = 0;
   let before = 0;
@@ -75,6 +99,12 @@ const CORNER_STEPS = 6;
  * (half the shorter side at most).
  */
 export function roundCorners(outline: readonly Pt[], r: number): Pt[] {
+  const out = wasm.call(1603, [flatPts2(outline), r]);
+  if (out === NO_WASM) return roundCornersTs(outline, r);
+  return pairsOf(out as Float64Array);
+}
+
+export function roundCornersTs(outline: readonly Pt[], r: number): Pt[] {
   const pts = outline.filter((p, i) => dist(p, outline[(i + 1) % outline.length]) > 0);
   if (pts.length < 3 || !(r > 0)) return [...pts];
   const out: Pt[] = [];

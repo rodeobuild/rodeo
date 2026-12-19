@@ -34,6 +34,7 @@ import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type Poi
 import { cloudOutline } from "./cloud.ts";
 import { addPieces, layerScale, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
+import { startSiteWasm } from "../siteWasm.ts";
 
 type RedlineMode = "oval" | "rect" | "polygon" | "freehand";
 type RedlineStyle = "cloud" | "radius" | "radiusDashed" | "simple" | "simpleDashed";
@@ -207,6 +208,7 @@ export class RedlineTool extends BaseTool {
 
   /** The outline drawn: the box two corners span or the oval in it, or the polygon. Null when it has no area. */
   private outline(pts: readonly Pt[]): Pt[] | null {
+    startSiteWasm();
     if (this.mode === "oval") return pts.length >= 2 ? ovalOutline(pts[0], pts[pts.length - 1]) : null;
     let outline: Pt[];
     if (this.mode === "rect") {
