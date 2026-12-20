@@ -34,12 +34,13 @@ for (const f of files) {
     continue;
   }
   tried++;
-  if (s.doc.classIndexByName("None") === null) localised++;
-  const lowest = Math.min(...s.doc.classRecs.keys());
+  const classes = () => s.doc.classes();
+  if (!classes().some((c) => c.name === "None")) localised++;
+  const lowest = Math.min(...classes().map((c) => c.index));
   try {
-    const before = s.doc.classRecs.size;
+    const before = classes().length;
     const made = s.createClass("Rodeo check class");
-    if (s.doc.classRecs.size !== before + 1) fail(`${short}: createClass did not add a class`);
+    if (classes().length !== before + 1) fail(`${short}: createClass did not add a class`);
     s.renameClass(made, "Rodeo check class 2");
     const gone = s.createClass("Rodeo check class 3");
     s.deleteClass(gone);
@@ -51,7 +52,7 @@ for (const f of files) {
     }
     if (!refused) fail(`${short}: deleting the None class (#${lowest}) was not refused`);
     // a layer copy may be refused for its own reasons (objects it can't copy yet, a damaged record), never for the None class
-    const layers = s.doc.layerIds();
+    const layers = s.doc.layers().map((l) => l.id);
     let dup: string | null = null;
     try {
       dup = s.duplicateLayer(layers[layers.length - 1], "Rodeo check layer");
@@ -60,10 +61,11 @@ for (const f of files) {
       if (/None/.test(m)) fail(`${short}: duplicateLayer: ${m}`);
       else console.log(`${short}: layer copy refused for its own reason: ${m}`);
     }
-    const back = openVwx(s.doc.toBytes(), "check.vwx");
-    if (back.doc.classIndexByName("Rodeo check class 2") === null) fail(`${short}: the new class did not read back`);
-    if (back.doc.classIndexByName("Rodeo check class 3") !== null) fail(`${short}: the deleted class read back`);
-    if (dup !== null && !back.doc.layerIds().includes(dup)) fail(`${short}: the duplicated layer did not read back`);
+    const back = openVwx(s.doc.toBytes(), "check.vwx").doc;
+    const names = new Set(back.classes().map((c) => c.name));
+    if (!names.has("Rodeo check class 2")) fail(`${short}: the new class did not read back`);
+    if (names.has("Rodeo check class 3")) fail(`${short}: the deleted class read back`);
+    if (dup !== null && !(back.layerIds?.() ?? []).includes(dup)) fail(`${short}: the duplicated layer did not read back`);
   } catch (e) {
     fail(`${short}: ${(e as Error).message}`);
   }

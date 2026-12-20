@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-20T12:01:00Z",
+    "classes-any-language",
+    "Classes in drawings from any language",
+    `Drawings saved by Vectorworks in Spanish, Japanese and other languages now take new classes, renamed and deleted classes and copied layers.
+- Photoshop files open and save faster.
+- Fasteners, ConnectCAD schematics, curved walls, dormers and the shop cut list redraw in compiled code.`,
+    "language",
+  ),
+  release(
     "2026-12-20T12:00:00Z",
     "rust-engine",
     "A faster engine under big drawings",
