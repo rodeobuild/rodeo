@@ -3,7 +3,7 @@
 // random soups, each with degenerate triangles, duplicated triangles and repeated corners), on picks at faces and at
 // random points (u and v, tangent and not), on circles and near-circles, and on lists with repeated points. Each case
 // compares the module's own answer (wasm.strict) with the TypeScript, keys in order; where both throw it counts as
-// agreeing. Then times the TypeScript against the module on a realistic run (a warm call, best of five). Run from web/:
+// agreeing. Then times the TypeScript's slow bodies once each and the module best of five on a realistic run (8,000 triangles). Run from web/:
 //   npx tsx packages/geom/src/extractToolsWasm.check.ts </dev/null
 
 import { readFileSync } from "node:fs";
@@ -330,27 +330,33 @@ for (let seed = 1; seed <= 120; seed++) {
 }
 
 // timing: a realistic run, a capped cylinder of 2,000 sides (8,000 triangles, 2,000 creases)
-function best(f: () => unknown): number {
+/** Best of five rounds of `per` calls each, per call in ms. */
+function best(f: () => unknown, per = 3): number {
   let b = Infinity;
   for (let r = 0; r < 5; r++) {
     const t0 = performance.now();
-    for (let k = 0; k < 3; k++) f();
-    b = Math.min(b, (performance.now() - t0) / 3);
+    for (let k = 0; k < per; k++) f();
+    b = Math.min(b, (performance.now() - t0) / per);
   }
   return b;
 }
 const big = cylinderMesh(50, 100, 2000, true);
 const bigMesh = Float64Array.from(big);
 const bigSize = sizeOf(big);
+// The TypeScript's slow bodies (pieces, wholeEdges) are timed once each at the full 8,000 triangles: the pieces run
+// is the one that builds bigEdges, and wholeEdges runs once after it. The module's calls are best of five.
+let t0 = performance.now();
 const bigEdges = piecesTs(big);
+const pieceTs = performance.now() - t0;
 const probes: V[] = [];
 {
   const rnd = prng(7);
   for (let k = 0; k < 200; k++) probes.push(pointIn(rnd, big));
 }
-const pieceTs = best(() => piecesTs(big));
-const pieceMod = best(() => wasm.call(802, [bigMesh]));
-const wholeTs = best(() => wholeEdgesTs(bigEdges, bigSize));
+const pieceMod = best(() => wasm.call(802, [bigMesh]), 1);
+t0 = performance.now();
+wholeEdgesTs(bigEdges, bigSize);
+const wholeTs = performance.now() - t0;
 const wholeMod = best(() => wasm.call(804, [edgeFlat(bigEdges), bigSize]));
 const nearTs = best(() => probes.map((p) => nearestPieceTs(bigEdges, p)));
 const nearMod = best(() => probes.map((p) => wasm.call(803, [edgeFlat(bigEdges), Float64Array.from(p)])));
@@ -359,7 +365,7 @@ console.log(
   `extract tools check: ${cases} cases, ${nonEmpty} non-empty, ${bothThrow} where both throw, ${failures} failures`,
 );
 console.log(
-  `timing (best of 5, warm): pieces on ${big.length / 9} triangles: TypeScript ${pieceTs.toFixed(2)} ms, module ${pieceMod.toFixed(2)} ms; ` +
+  `timing (TypeScript: one run each at 8,000 triangles; module: best of 5, warm): pieces on ${big.length / 9} triangles: TypeScript ${pieceTs.toFixed(2)} ms, module ${pieceMod.toFixed(2)} ms; ` +
     `wholeEdges on ${bigEdges.length} edges: TypeScript ${wholeTs.toFixed(2)} ms, module ${wholeMod.toFixed(2)} ms; ` +
     `nearestPiece x200: TypeScript ${nearTs.toFixed(2)} ms, module ${nearMod.toFixed(2)} ms`,
 );

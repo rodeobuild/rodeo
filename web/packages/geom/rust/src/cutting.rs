@@ -587,6 +587,11 @@ fn normalise(ts: &[f64], span: f64, closed: bool) -> Vec<f64> {
 
 /// Parameters on `path` where it meets any of `others`, sorted.
 pub(crate) fn intersections(path: &Path, others: &[Path]) -> Vec<f64> {
+    intersections_of(path, others.iter())
+}
+
+/// The same over the paths an iterator gives, in its order (the held boundary list leaves one out by position).
+pub(crate) fn intersections_of<'a>(path: &Path, others: impl Iterator<Item = &'a Path>) -> Vec<f64> {
     let mine = pieces_of(path);
     let bx = bbox_of(path);
     let mut found: Vec<f64> = Vec::new();

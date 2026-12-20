@@ -5,6 +5,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import { crossingOfPlane, type Tri } from "./powerPackShapes.ts";
+import { newHeldKey } from "./boundsIndex.ts";
 import { wasm } from "./wasm.ts";
 import { faceArgs, faceOf, solidEdgesTs, solidFaceTs, stitchedTs, tangentFacesTs, type FaceWire, type FacePick, type SolidEdge, type SolidFace } from "./solidOps.ts";
 
@@ -147,6 +148,67 @@ export function nearestPieceTs(edges: readonly SolidEdge[], point: readonly numb
     }
   });
   return best;
+}
+
+const HOLD_PIECES_OP = 813;
+const NEAREST_HELD_OP = 814;
+const DROP_PIECES_OP = 815;
+
+/**
+ * Drops a holder's edge list in the module when the holder is collected without an explicit drop. A drop removes the
+ * token first, so a key is never dropped twice. (boundsIndex's registry drops in the bounds module, not here.)
+ */
+const heldRegistry = new FinalizationRegistry<number>((key) => {
+  wasm.call(DROP_PIECES_OP, [key]);
+});
+
+/**
+ * One picking's edge list, held in geom.wasm under a key so that each click sends only its point. The list is held on
+ * the first ask (and again after the module lost it); the answer is nearestPieceTs's, to the bit. drop() lets the
+ * module go when the edges change; a holder collected without a drop is dropped by the registry.
+ */
+export class HeldPieces {
+  private key = 0;
+  private token: object | null = null;
+
+  constructor(private readonly edges: readonly SolidEdge[]) {}
+
+  /** The piece nearest a point. Asked of the module by key; the list is sent again only when the module lost it. */
+  nearest(point: readonly number[]): number | null {
+    if (!this.key && !this.hold()) return nearestPieceTs(this.edges, point);
+    const p = Float64Array.from(point);
+    let out = wasm.call(NEAREST_HELD_OP, [this.key, p]);
+    if (out === -1) {
+      // the module lost the list: hold it again and ask once more
+      if (!this.hold()) return nearestPieceTs(this.edges, point);
+      out = wasm.call(NEAREST_HELD_OP, [this.key, p]);
+    }
+    if (out === NO_WASM || out === -1) return nearestPieceTs(this.edges, point);
+    return out as number | null;
+  }
+
+  /** Lets the module drop the list (the edges changed). Nothing when none is held. */
+  drop(): void {
+    const key = this.key;
+    if (!key) return;
+    this.key = 0;
+    if (this.token) heldRegistry.unregister(this.token);
+    this.token = null;
+    wasm.call(DROP_PIECES_OP, [key]);
+  }
+
+  /** Sends the list under this holder's key (a new one the first time). False when no module answers. */
+  private hold(): boolean {
+    const key = this.key || newHeldKey();
+    const out = wasm.call(HOLD_PIECES_OP, [key, edgesArg(this.edges)]);
+    if (out === NO_WASM) return false;
+    if (!this.key) {
+      this.key = key;
+      this.token = {};
+      heldRegistry.register(this, key, this.token);
+    }
+    return true;
+  }
 }
 
 /** One edge as a person sees it: a straight piece, or the pieces of a faceted curve in order. */

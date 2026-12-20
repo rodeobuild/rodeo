@@ -1,3 +1,6 @@
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 // Polygon faces for an IFC polygonal face set. A mesh keeps only its triangles, so the writer makes
 // its polygons back: the triangles lying in one plane whose outlines make one closed loop each (the
 // loops all turning the way the triangles face, so none is a hole) become one face per loop. A plane
@@ -25,6 +28,12 @@ export interface PolygonFace {
  * keeps its triangles, one face each.
  */
 export function polygonFaces(points: readonly Point[], triangles: readonly (readonly [number, number, number])[]): PolygonFace[] {
+  const out = wasm.inUse() ? wasm.call(1, [points, triangles]) : NO_WASM;
+  return out === NO_WASM ? polygonFacesTs(points, triangles) : (out as PolygonFace[]);
+}
+
+/** polygonFaces in TypeScript (the reference the module is checked against). */
+export function polygonFacesTs(points: readonly Point[], triangles: readonly (readonly [number, number, number])[]): PolygonFace[] {
   // the triangles of each plane, keyed by its normal and its distance from the origin (rounded, so
   // triangles in one plane give one key)
   const planes = new Map<string, { normal: Point; tris: (readonly [number, number, number])[] }>();

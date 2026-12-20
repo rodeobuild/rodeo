@@ -19,8 +19,8 @@ import type { NewShape } from "@rodeo.build/vwx/types";
 import type { PropertySets, Property } from "@rodeo.build/vwx/building";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshTexture } from "@rodeo.build/format";
-import { applyFrame, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, parseIndexedSegments, refId, type Curve, type CurveReader, type Frame, type IndexedSegment } from "./ifcCurves.ts";
-import { surfaceArea, type SpaceBoundaryRead } from "./ifcBoundaries.ts";
+import { applyFrame, applyFrames, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, parseIndexedSegments, refId, type Curve, type CurveReader, type Frame, type IndexedSegment } from "./ifcCurves.ts";
+import { LoopAreas, surfaceArea, type SpaceBoundaryRead } from "./ifcBoundaries.ts";
 import { describeTransform, isUnitTransform, pictureOf, pixelTexturePng, textureTransformOf, triangleUvs, urlNames, binaryBytes, type PictureRead } from "./ifcTextures.ts";
 import { unzip } from "@rodeo.build/codecs";
 import { IFC2X2_READ_AS, IFC2X2_SCHEMA } from "./ifc2x2.ts";
@@ -830,6 +830,15 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     const areasOf = new Map<number, Map<string, { mm2: number; measured: number; unmeasured: number }>>();
     const boundarySkips = new Map<string, number>();
     const boundariesRead: SpaceBoundaryRead[] = [];
+    // the loops of every boundary's surface are measured in two batches (ifcBoundaries.ts LoopAreas): a first pass
+    // records them, then the reading pass below takes their areas in the order they were recorded
+    const loopAreas = new LoopAreas();
+    for (const id of ids(lib.IFCRELSPACEBOUNDARY, true)) {
+      const cg = ref(line(id).ConnectionGeometry);
+      const collected = cg === null ? null : ref(line(cg).SurfaceOnRelatingElement);
+      if (collected !== null) surfaceArea(collected, line, className, curves, scales.length, loopAreas);
+    }
+    loopAreas.measure(curves);
     for (const id of ids(lib.IFCRELSPACEBOUNDARY, true)) {
       const rel = line(id);
       const space = ref(rel.RelatingSpace);
@@ -849,7 +858,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       boundariesOf.set(space, bs);
       const cg = ref(rel.ConnectionGeometry);
       const surface = cg === null ? null : ref(line(cg).SurfaceOnRelatingElement);
-      const area = surface === null ? { unmeasured: "no surface" } : surfaceArea(surface, line, className, curves, scales.length);
+      const area = surface === null ? { unmeasured: "no surface" } : surfaceArea(surface, line, className, curves, scales.length, loopAreas);
       boundariesRead.push({
         rel: id,
         space,
@@ -1653,7 +1662,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         continue;
       }
       polyShape(
-        local.map((p) => applyFrame(frame, p)),
+        applyFrames(frame, local),
         groupOf(owner),
         "IfcAlignment",
       );

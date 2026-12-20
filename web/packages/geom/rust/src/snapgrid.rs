@@ -21,11 +21,17 @@ fn deg_to_rad(deg: f64) -> f64 {
     (deg * std::f64::consts::PI) / 180.0
 }
 
-/// The output being built: points (x, y, kind, owner) and edges (ends, arc, box, owner), in the order snapsOf makes them.
+/// The output being built, in the layout snapsOf answers: points as (x, y, kind) with their owners; edges as ends (4
+/// each, zeros for an arc), a flag each (1 for an arc), the span (6) and box (4) of each arc only, and the owners.
 #[derive(Default)]
 struct Out {
-    points: Vec<f64>,
-    edges: Vec<f64>,
+    px: Vec<f64>,
+    po: Vec<f64>,
+    ends: Vec<f64>,
+    flags: Vec<f64>,
+    spans: Vec<f64>,
+    boxes: Vec<f64>,
+    eo: Vec<f64>,
 }
 
 impl Out {
@@ -34,37 +40,36 @@ impl Out {
         if !x.is_finite() || !y.is_finite() {
             return;
         }
-        self.points.extend_from_slice(&[x, y, kind, owner]);
+        self.px.extend_from_slice(&[x, y, kind]);
+        self.po.push(owner);
     }
 
-    /// addStraight: an edge with a non-finite end is left out. Its arc slots and box are zero.
+    /// addStraight: an edge with a non-finite end is left out. Its box is read from its ends by the TypeScript.
     fn straight(&mut self, ax: f64, ay: f64, bx: f64, by: f64, owner: f64) {
         if ![ax, ay, bx, by].iter().all(|v| v.is_finite()) {
             return;
         }
-        // layout per edge (16): ends (4), arc flag (1), arc span (6), box (4), owner (1)
-        let zeros = [0.0; 6];
-        let box4 = [0.0; 4];
-        self.edges.extend_from_slice(&[ax, ay, bx, by, 0.0]);
-        self.edges.extend_from_slice(&zeros);
-        self.edges.extend_from_slice(&box4);
-        self.edges.push(owner);
+        self.ends.extend_from_slice(&[ax, ay, bx, by]);
+        self.flags.push(0.0);
+        self.eo.push(owner);
     }
 
     /// An arc's edge: its box and its span (centre, radii, start and sweep in radians); its ends are zero.
     fn arc_edge(&mut self, box4: [f64; 4], span: [f64; 6], owner: f64) {
-        self.edges.extend_from_slice(&[0.0, 0.0, 0.0, 0.0, 1.0]);
-        self.edges.extend_from_slice(&span);
-        self.edges.extend_from_slice(&box4);
-        self.edges.push(owner);
+        self.ends.extend_from_slice(&[0.0; 4]);
+        self.flags.push(1.0);
+        self.spans.extend_from_slice(&span);
+        self.boxes.extend_from_slice(&box4);
+        self.eo.push(owner);
     }
 }
 
 /// snapsOf: input [kinds, counts, flags, xy, arcs], one entry per object. kinds: 0 nothing, 1 a poly (points as
 /// x, y pairs in xy, counts[i] of them), 2 an arc (arcs[6i..6i+6] = cx, cy, rx, ry, start degrees, sweep degrees).
 /// flags bit 0 closes a poly, bit 1 marks a rect (its centre), bit 2 a full arc.
-/// Answer: [points (x, y, kind per point), point owners, pointAt, edge ends (ax, ay, bx, by), edge arc flags and
-/// spans (7 per edge: flag, cx, cy, rx, ry, a0, sweep), edge boxes (4 per edge), edge owners, edgeAt].
+/// Answer: [points (x, y, kind per point), point owners, pointAt, edge ends (ax, ay, bx, by per edge), edge arc flags
+/// (1 per edge), arc spans (cx, cy, rx, ry, a0, sweep per arc edge, in edge order), arc boxes (4 per arc edge), edge
+/// owners, edgeAt].
 fn snaps_of(input: &Value) -> Result<Value, String> {
     let kinds = input.at(0).nums().ok_or("the shape kinds are numbers")?;
     let counts = input.at(1).nums().ok_or("the point counts are numbers")?;
@@ -126,35 +131,18 @@ fn snaps_of(input: &Value) -> Result<Value, String> {
             }
         }
         start += count;
-        point_at.push((out.points.len() / 4) as f64);
-        edge_at.push((out.edges.len() / 16) as f64);
-    }
-    let np = out.points.len() / 4;
-    let ne = out.edges.len() / 16;
-    let mut px = Vec::with_capacity(3 * np);
-    let mut po = Vec::with_capacity(np);
-    for p in out.points.chunks_exact(4) {
-        px.extend_from_slice(&p[0..3]);
-        po.push(p[3]);
-    }
-    let mut ends = Vec::with_capacity(4 * ne);
-    let mut arc = Vec::with_capacity(7 * ne);
-    let mut boxes = Vec::with_capacity(4 * ne);
-    let mut eo = Vec::with_capacity(ne);
-    for e in out.edges.chunks_exact(16) {
-        ends.extend_from_slice(&e[0..4]);
-        arc.extend_from_slice(&e[4..11]);
-        boxes.extend_from_slice(&e[11..15]);
-        eo.push(e[15]);
+        point_at.push(out.po.len() as f64);
+        edge_at.push(out.eo.len() as f64);
     }
     Ok(Value::Arr(vec![
-        Value::Nums(px),
-        Value::Nums(po),
+        Value::Nums(out.px),
+        Value::Nums(out.po),
         Value::Nums(point_at),
-        Value::Nums(ends),
-        Value::Nums(arc),
-        Value::Nums(boxes),
-        Value::Nums(eo),
+        Value::Nums(out.ends),
+        Value::Nums(out.flags),
+        Value::Nums(out.spans),
+        Value::Nums(out.boxes),
+        Value::Nums(out.eo),
         Value::Nums(edge_at),
     ]))
 }

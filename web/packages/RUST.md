@@ -560,16 +560,32 @@ function can be wasted by how the next one uses it. A port is not reverted or ga
 TypeScript against the module (Node warm unless said), and the likely cost. Add to it as ports land; take a line out
 when its fix lands.
 
+- vwx texcoords capOf (op 112, 2026-12-19): each call crosses the whole triangle list again, and model3d's TypeScript
+  build calls it per face, so a build of n triangles crosses n lists (O(n²) bytes). Routed for parity; the lever is one
+  call per build (a new op over every face's cap, from Rust or a resident list), not a gate.
+- vwx wall inserts (ops 140 to 144, 2026-12-19): a door placement in a 200-wall drawing, TypeScript against the module
+  (fresh Node processes, median of two): first placement 42 to 45 ms TypeScript, 46 to 47 module; second 14 to 15
+  against 12 to 13. Level, and the cut and fill take a whole solid across the boundary per call. wallInserts calls
+  cutOpening and fillOpening once per opening per solid part, each taking the previous answer back, so an edit with
+  several openings crosses the solid once per opening. The lever: one op taking a wall's openings in order (a new
+  Rust op from 1450, with a module rebuild), or a resident solid handle. The flatParts path for a wall's new mesh
+  (op 1420, via edit.ts meshRecords) is already routed; a flat-array form would save the nested face arrays, also a new op.
+- geom hatchLines (modules 80 and 81, 2026-12-19): the redraw's hatch and tile cells run in the module, but each
+  tile's motif stroke is still TypeScript. It is now cached by motif shape (motifStroke in renderer.ts, 2026-12-19): a
+  hit costs 0.03 µs against 0.54 µs to build with a stub Path2D in Node (the real browser build costs more; not measured
+  in a browser). The motif's own stroke stays TypeScript, so a tile with many motifs still pays one build per new shape.
 - vwx units.ts (ops 1200 to 1206): formatLength in feet 0.13 against 0.80 µs, in mm 0.07 against 0.60, formatArea 0.11
   against 0.66, parseLength 0.32 against 0.81. A call this small is all crossing (encode, call, decode); it runs for
   every label and dimension drawn, so it is a first target: batch the labels of a redraw into one call, or keep the
   editor's per-label formatting in the module that already holds the drawing. Batched (ops 1440 and 1441, formatLengths
   and formatLengthValues): the rulers' labels and the data bar's fields go in one call each, 60 ticks 0.011 ms against
   0.059 per tick (feet and inches). Dimensions still format one at a time (made or changed, not per redraw).
-- trim hover (geom op 9001, trimPlan): one call per pointer move, 4.31 ms against 5.74 ms TypeScript on a 10,000-object
-  layer. The lever is the TypeScript side each move: pathOf per boundary, pathArg (a Float64Array per boundary) and the
-  flat copy of every boundary, all rebuilt on every pointer move. Both bodies already test bounding boxes first (no
-  prefilter added here). Not yet done: cache the flat boundary list while the layer is unchanged.
+- trim hover (geom ops 9002 to 9004, HeldTrimBoundaries in trimPlan.ts): the layer's boundary list is held in the
+  module, keyed, and a move sends the hovered path, the click and the skipped object's position. 10,000-object layer,
+  per move (2026-12-19, one run each): TypeScript 3.26 ms, copying (op 9001) 2.47 ms, held 0.18 ms; before this, copying
+  was 4.31 ms against TypeScript 5.74 ms (the whole list rebuilt each move). The held list is dropped when the layer's
+  signature changes (scene revision, hidden objects, class visibility). Still open: the module's bounding-box test per
+  boundary per move; holding the boxes with the paths would cut the held move further.
 - grasshopper sameChunk (op 1): 2,000 chunks of 10 items 0.24 against 12.6 ms (53×). Each comparison crosses with two
   chunk trees; compare whole archives in one call instead.
 - vwplugin controlPointsOf (op 1) 0.33 against 2.8 µs, objectShape (op 2) 2.9 against 47 µs: crossing of small inputs
@@ -578,6 +594,10 @@ when its fix lands.
   writer's whole time. Next: object ids as short ordinals (36-character UUIDs are 87% of the string table, used only as
   keys; checked to give the same file), and compact rows (46 float slots an object, most empty). The held route
   (1115/1117) already wins these drawings about 2× when the module holds the drawing.
+- geom nearestPiece (extract op 803, x200 on 2,000 edges, best of 3, 2026-12-19): TypeScript 22 ms, the copying op 191 ms
+  (the whole edge list crosses in on every call), by key 17 ms (ops 813 to 815, HeldPieces in extractShapes.ts, one
+  small call per click). The editor's Extract tool asks by key now. The extract check's own figure on its 8,000-triangle
+  cylinder is 96 ms TypeScript against 183 ms copying.
 - worksheet parseDelimited (op 20): wins its first call at every size, but loses warm from 150 to 600 rows (Chromium:
   300 rows 0.095 against 0.105 ms), so DELIMITED_READ_WARM_MIN_CHARS is 59,000 for now (was 3,000). Likely the cells'
   slices made in JavaScript from the offsets.
@@ -667,7 +687,7 @@ when its fix lands.
   steelOutline and boltSide are a few µs of crossing around sub-µs sums.
   Lesson for the remaining ports: keep every cache the TypeScript keeps, and cross point lists flat.
 - site landmark (module 6): prismFaces 1.115 against 0.229 ms, absAreas 0.200 against 0.034, canopyFaces 0.076 against
-  0.037: each face list is rebuilt as objects on the way out. geom nearestPiece 164 against 86 ms. agent roof with a
+  0.037: each face list is rebuilt as objects on the way out. agent roof with a
   dormer 120 against 91 µs. search fuzzyMatchEach 20.6 against 18 to 22.7 ms (level), runQuery (18,000 objects) 16.5
   against 10.5 ms: batched per layer, but the object walk and the per-object area and length stay TypeScript.
 - machine: small parts pay the fixed crossing cost (about 2 µs a call) on drawings of tens of points: rivet 2.20
@@ -816,9 +836,20 @@ against 2.2.
   without the full ToInt32). Box select's bounds stage still copies (0.89 TypeScript against 1.09; its entries change
   per scope). Snap query (ops 1401 to 1404, snapHeld.ts), 10k objects: 437 us TypeScript, 144 copying (op 1400), 122
   by key; a hold costs 2.1 ms and is made after 96 asks of one grid version, since a drag changes the grid each frame.
-  The rest of the query is its own maths (the near-pair crossings are the suspect; profile edge_snap_of first). 3D
-  picks (module 40, ops 4004 to 4008), 1M triangles in 1,000 groups: selection 0.53 TypeScript, 1.09 copying, 0.51 by
-  key; object triangles 0.30 / 0.06 / 0.11 (by key repacks every group's matrix each call: hold the matrices too).
+  The rest of the query is its own maths (the near-pair crossings are the suspect; profile edge_snap_of first).
+  Snap grid build (geom module 60, ops 6000 snapsOf and 6001 gridLayout), a made-up 10k-object layer, best of 7: the
+  routed snapsOf was 5.66 ms against 1.73 TypeScript before (2026-12-19: packing the arguments took 0.85, the crossing
+  and Rust 2.78, the decode into PointCand and edge objects 2.04). Straight edges no longer carry eleven zero numbers
+  each in the answer (about 2.6 MB less to cross), the arguments pack without a per-shape array, and the answer's
+  points go straight into their arrays: now 4.08 ms (packing 0.23, crossing and Rust 1.82, decode 1.74) against 1.82
+  TypeScript. It still loses, and it will: TypeScript builds the same objects, so the decode is the floor. What would
+  flip it is not materialising the objects at build time (the grid keeps indices into typed arrays, objects made per
+  query candidate), which changes snap.ts's layer caches too. gridLayout 0.60 module against 0.56 TypeScript, not
+  changed. Check: snapGridWasm.check.ts (5,929 checks, the answer now has 9 parts). 3D
+  picks (module 40, ops 4004 to 4010), 1M triangles in 1,000 groups: selection 0.53 TypeScript, 1.09 copying, 0.51 by
+  key; object triangles 0.20 to 0.23 / 0.05 / 0.04 (2026-12-19: the matrices are held in the module (4009) and 4010 lists
+  the sets holding the object, so a call compares and sends only those; by key was 0.09 before, when it repacked every
+  group's matrix each call).
   Mesh import's corner placing (op 3002), 1M corners: 4.27 against 8.18 ms,
   and facesAt still rebuilds number[][] for addMeshes (the flat MeshPart.faces decision).
 - Wins of the same round, for reference: texture colorize (raster op 2004, 1024x768) 207 against 25.6 ms, alpha mask
@@ -919,3 +950,29 @@ instance's memory before it is swapped in. Not edited (format).
 dxfReadRoute solo at ROUTE_FIRSTS=9, five runs on this state: 2 pass, 3 fail. The failures are tiny files, each over the
 0.05 ms level by 0.01 to 0.06 ms (gdal/polyline_smooth 0.159 against 0.102; AC1032/dgnunderlay 0.252 against 0.194;
 ellipse_z_extrusion_minus_1 0.148 against 0.088; lwpolyline_smooth 0.126 against 0.054), at load about 10. Not loosened.
+- ifc space-boundary areas (2026-12-19, ifc ops 22 and 24, ifcBoundaries.ts LoopAreas): one call per loop was 172.9 ms for
+  3,000 surfaces of 100-piece loops against 13.0 ms TypeScript (Node, warm); batched per file (a collecting pass, one exact batch,
+  one loop batch, then the reading pass) it is 30.8 ms, still 2.4 times the TypeScript. The flattening and the Value conversion
+  are the rest. Same answers (equal to the bit, ifcLoopAreas.check.ts: 3,280 surfaces in 1,200 made-up files). The single-loop
+  wrappers (ops 2 and 5) stay for callers with one loop. The runLength batch (op 23) for the extrusion profile lengths came
+  after this; see the ifc curve batches below.
+- ifc refId, numberOf, applyFrame (2026-12-19, ifc op 7, 8, 9): per attribute or per point, so a crossing per call would cost more than the work. Left in TypeScript at every call site in read.ts and ifcCurves.ts; the fix is one gathered call per file (a whole curve list or all of an entity kind's frames), not yet built.
+- ifc predefinedSlotOf, shapeTypeOf, composeFrames, arcThrough (2026-12-19, ifc ops 10, 12, 13, 14): small work per call (a table
+  lookup, a frame product, one arc), so they stay TypeScript at every call site in write.ts and ifcCurves.ts; the module ops exist and
+  are checked (ifcWasm.check.ts). Fix: gather the file's uses into one call, not yet built.
+- ifc curve batches (2026-12-19, ifc ops 23, 25, 27; ifcBoundaries.ts runLengths and LoopAreas.runLengthOf, ifcCurves.ts applyFrames and
+  arcThroughs, read.ts's alignment polyShape): op 23 runLengths (one call per file: the extrusion profile lengths are recorded in the
+  collecting pass and measured in LoopAreas.measure); op 25 applyFrames (one call per curve: a circle's or an ellipse's points through
+  its frame, flat x, y, z numbers in and out); op 27 arcThroughs (one call per indexed poly curve: all its arcs). Same answers, to the
+  bit: ifcCurveBatchWasm.check.ts (1,200 seeded sets per op, and 300 made-up STEP models read by curveReader with the module off and on,
+  every curve, piece and frame equal), ifcCurveBatchReader.check.ts (200 made-up files read whole by parseIfc, module off and on, equal),
+  ifcLoopAreas.check.ts (extrusions added: 3,334 surfaces, equal). Timing, 5,000 curve-bounded objects (a third ellipse planes, a third
+  indexed poly curves with arcs, a third extrusions of an indexed profile), the curve stage (surfaceArea over every surface with
+  LoopAreas: collect, measure, read), best of 3 in Node: base TypeScript 187.4 ms, module 206.2 ms; now TypeScript 173.7 to 178.4 ms,
+  module 213.9 to 234.7 ms. The module is slower here: each call crosses the wire (a circle is a call of about 100 points, an indexed
+  curve a call of its arcs), so this stage stays on the module only for parity, not for speed. Weak points: the reader is lazy, so the
+  curve batches are per curve, not one call per file (the brief's two-pass curveReader is not built; a file gather needs the frames of
+  every placement and the points of every curve asked for in one walk); the frame chain (composeFrames, each placement composed on its
+  parent's result) stays TypeScript because each product waits on the one before; refId and numberOf (per attribute) and the predefined
+  lookups (ops 13 and 14, per entity) stay TypeScript as before. TypeScript's arcThrough with NaN points sets a property at index -1 on
+  the array it returns (no points, no value): the module returns the same empty list, and the check compares the points only.

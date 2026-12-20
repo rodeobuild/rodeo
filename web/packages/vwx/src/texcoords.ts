@@ -1,7 +1,11 @@
 // Texture coordinates for a mesh's triangles under one of Vectorworks' texture mapping methods.
-// Pure functions: no DOM, no three.js, no imports. Lengths are mm and angles radians in this module.
+// Pure functions: no DOM, no three.js. Lengths are mm and angles radians in this module. mapUvs, perimeterDistances
+// and capOf run in vwx.wasm (texcoords.rs, ops 110 to 112) once the module is in use; the *Ts bodies are the fallback.
 // Every method first finds a surface pair (su, sv) in mm for each corner, then places it on the
 // image the way planeUvs does in model3d.ts: offset, rotation, scale, then flip on u.
+
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export interface MapSpec {
   /** the mapping method; Vectorworks' kind 0 with the auto-align flag is "autoPlane" */
@@ -65,6 +69,12 @@ const tp = new Float64Array(3);
  * Returns zeros when imageSize · scale or aspect is not above zero.
  */
 export function mapUvs(tris: Float64Array, spec: MapSpec): Float64Array {
+  const out = wasm.call(110, [tris, spec]);
+  return out === NO_WASM ? mapUvsTs(tris, spec) : (out as Float64Array);
+}
+
+/** The TypeScript body of mapUvs: the fallback (no module, or a hand-off). */
+export function mapUvsTs(tris: Float64Array, spec: MapSpec): Float64Array {
   const n = Math.floor(tris.length / 9);
   const out = new Float64Array(n * 6);
   const size = spec.imageSize * spec.scale;
@@ -117,6 +127,12 @@ export function mapUvs(tris: Float64Array, spec: MapSpec): Float64Array {
  * the distance measured from the run's first point in walk order (see smoothRuns); the rest are NaN.
  */
 export function perimeterDistances(tris: Float64Array, smoothOnly = false): Float64Array {
+  const out = wasm.call(111, [tris, smoothOnly]);
+  return out === NO_WASM ? perimeterDistancesTs(tris, smoothOnly) : (out as Float64Array);
+}
+
+/** The TypeScript body of perimeterDistances: the fallback (no module, or a hand-off). */
+export function perimeterDistancesTs(tris: Float64Array, smoothOnly = false): Float64Array {
   const n = Math.floor(tris.length / 9);
   const out = new Float64Array(n * 3).fill(NaN);
   if (n === 0) return out;
@@ -520,7 +536,7 @@ function autoPlaneInto(src: Float64Array, n: number, longest: boolean, lo: [numb
  */
 function perimeterInto(src: Float64Array, n: number, longest: boolean, lo: [number, number, number], pl: Placement, out: Float64Array, far?: number, smoothOnly = false): void {
   autoPlaneInto(src, n, longest, lo, pl, out, far);
-  const dist = perimeterDistances(src, smoothOnly);
+  const dist = perimeterDistancesTs(src, smoothOnly);
   const lz = lo[2];
   for (let t = 0; t < n; t++) {
     if (!Number.isFinite(dist[3 * t]) || !Number.isFinite(dist[3 * t + 1]) || !Number.isFinite(dist[3 * t + 2])) continue;
@@ -755,6 +771,12 @@ function faceEdgeVectors(src: Float64Array, n: number): Float64Array {
  * A degenerate triangle is 0.
  */
 export function capOf(tris: Float64Array, t: number): 1 | -1 | 0 {
+  const out = wasm.call(112, [tris, t]);
+  return out === NO_WASM ? capOfTs(tris, t) : (out as 1 | -1 | 0);
+}
+
+/** The TypeScript body of capOf: the fallback (no module, or a hand-off). */
+export function capOfTs(tris: Float64Array, t: number): 1 | -1 | 0 {
   const i = 9 * t;
   if (i < 0 || i + 8 >= tris.length) return 0;
   const e1x = tris[i + 3] - tris[i], e1y = tris[i + 4] - tris[i + 1], e1z = tris[i + 5] - tris[i + 2];

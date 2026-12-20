@@ -9,7 +9,7 @@
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
-import { allFaces, edgeLoci, facesAt, isoCurve, joined, nearestPiece, onePerPlace, pieces, ringsOf, trianglesOf, wholeEdges, type Curve, type Point, type WholeEdge } from "@rodeo.build/geom/extractShapes";
+import { allFaces, edgeLoci, facesAt, isoCurve, joined, onePerPlace, pieces, ringsOf, trianglesOf, wholeEdges, HeldPieces, type Curve, type Point, type WholeEdge } from "@rodeo.build/geom/extractShapes";
 import { faceEdges, healed, isClosedMesh, nearestEdge, tangentChain, type FacePick, type SolidEdge, type SolidFace } from "@rodeo.build/geom/solidOps";
 import { store } from "../state.ts";
 import { editBars } from "../symbolEdit.ts";
@@ -45,6 +45,8 @@ interface Picking {
   readonly edges: readonly SolidEdge[];
   readonly whole: readonly WholeEdge[];
   readonly size: number;
+  /** the edges held in the module for the clicks' nearest piece (null when nothing is picked) */
+  readonly pieces: HeldPieces | null;
   /** the pieces of edges chosen */
   readonly chosen: ReadonlySet<number>;
   /** the faces chosen */
@@ -53,7 +55,7 @@ interface Picking {
   readonly curves: readonly Curve[];
 }
 
-const NOTHING: Picking = { id: null, tris: [], edges: [], whole: [], size: 1, chosen: new Set(), faces: [], curves: [] };
+const NOTHING: Picking = { id: null, tris: [], edges: [], whole: [], size: 1, pieces: null, chosen: new Set(), faces: [], curves: [] };
 
 let active = false;
 let picking = NOTHING;
@@ -102,7 +104,8 @@ function load(id: string | null): boolean {
       }
       size = Math.max(size, hi - lo);
     }
-    picking = { ...NOTHING, id, tris, edges, whole: wholeEdges(edges, size), size };
+    picking.pieces?.drop();
+    picking = { ...NOTHING, id, tris, edges, whole: wholeEdges(edges, size), size, pieces: new HeldPieces(edges) };
   } catch (err) {
     toast(`${errorMessage(err)[0].toUpperCase()}${errorMessage(err).slice(1)}.`, "info");
     return false;
@@ -120,7 +123,7 @@ function piecesAt(hit: FaceHit): number[] {
     const found = faceEdges(edges, hit.point, hit.normal);
     if (found.length) return found;
   }
-  const near = nearestEdge(edges, hit.point, hit.normal) ?? nearestPiece(edges, hit.point);
+  const near = nearestEdge(edges, hit.point, hit.normal) ?? picking.pieces?.nearest(hit.point) ?? null;
   if (near === null) return [];
   if (settings.tangent) return tangentChain(edges, near).flatMap((i) => whole.find((e) => e.pieces.includes(i))?.pieces ?? [i]);
   return [...(whole.find((e) => e.pieces.includes(near))?.pieces ?? [near])];

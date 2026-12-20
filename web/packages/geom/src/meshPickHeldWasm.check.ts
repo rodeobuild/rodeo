@@ -1,4 +1,4 @@
-// Checks the kept groups of geom.wasm's meshPick (../rust/src/mesh_pick.rs, ops 4004 to 4008): a face or edge group's
+// Checks the kept groups of geom.wasm's meshPick (../rust/src/mesh_pick.rs, ops 4004 to 4010; the matrices and the object lists are checked in meshPickMatrixHeldWasm.check.ts): a face or edge group's
 // runs and positions kept in the module under a key, and the selection, object-triangle and corner-match answers by key,
 // against meshPick.ts's TypeScript bodies, on 1,200 seeded made-up scenes (empty groups, runs past a group's end, NaN and
 // -0 positions, hidden and shown objects, out-of-range objects and parts, caps reached and not, world matrices that
@@ -31,6 +31,7 @@ import {
 const GATHER_HELD = 4006;
 const OBJECT_HELD = 4007;
 const MATCH_HELD = 4008;
+const OBJECT_SETS = 4010;
 
 let failures = 0;
 let cases = 0;
@@ -157,6 +158,14 @@ function keysOf(sets: readonly Group[]): Float64Array {
   return Float64Array.from(sets, (s) => s.key);
 }
 
+/** The groups with a run of object obj: the ones whose matrices objectCornersHeld needs (the others are never sent one). */
+function withObject(sets: readonly Group[], obj: number): Group[] {
+  return sets.filter((g) => {
+    for (let r = 0; r < g.runs.length; r += 4) if (g.runs[r] === obj) return true;
+    return false;
+  });
+}
+
 /** The keys, the flat matrices and the identity flags of the groups, as the keyed world ops take them. */
 function packOf(sets: readonly Group[]): [Float64Array, Float64Array, Uint8Array] {
   const keys = new Float64Array(sets.length);
@@ -180,7 +189,7 @@ function checkWorld(label: string, faces: Group[], obj: number, rnd: () => numbe
   const got = objectCornersKeyed(faces.map(asWorld), obj);
   const want = objectCornersTs(faces, obj);
   check(sameArray(got, want), `${label}: object ${obj} corners`);
-  check(keptAnswer(OBJECT_HELD, [...packOf(faces), obj]), `${label}: object ${obj} corners kept`);
+  check(keptAnswer(OBJECT_HELD, [keysOf(withObject(faces, obj)), obj]), `${label}: object ${obj} corners kept`);
 
   let corners: number[];
   const pick = rnd();
@@ -253,9 +262,9 @@ check(scenes === 1200, `1,200 scenes run (${scenes})`);
 
   // a drop after the answer: the next keyed call holds the group again and gives the same answer
   dropHeldSet(newFaces[1]!.key);
-  check(wasm.strict(OBJECT_HELD, [...packOf(newFaces), 3]) === -1, "drop: a dropped group is not kept (-1)");
+  check(wasm.strict(OBJECT_HELD, [keysOf(newFaces), 3]) === -1, "drop: a dropped group is not kept (-1)");
   check(sameArray(objectCornersKeyed(newFaces.map(asWorld), 3), objectCornersTs(newFaces, 3)), "drop: the next call holds it again and answers the same");
-  check(keptAnswer(OBJECT_HELD, [...packOf(newFaces), 3]), "drop: the group is kept again");
+  check(keptAnswer(OBJECT_HELD, [keysOf(withObject(newFaces, 3)), 3]), "drop: the group is kept again");
   for (const g of newFaces) dropHeldSet(g.key);
 }
 
@@ -280,10 +289,10 @@ check(scenes === 1200, `1,200 scenes run (${scenes})`);
 {
   const rnd = prng(19);
   const never = newHeldSetKey();
-  check(wasm.strict(OBJECT_HELD, [Float64Array.of(never), new Float64Array(16), Uint8Array.of(1), 0]) === -1, "a key never held answers -1");
+  check(wasm.strict(OBJECT_HELD, [Float64Array.of(never), 0]) === -1, "a key never held answers -1");
   const g = makeGroups(rnd, 9, 1, 100, 4, 1, 6)[0]!;
   check(sameArray(objectCornersKeyed([asWorld(g)], 1), objectCornersTs([g], 1)), "a group whose key was never held answers as the TypeScript does");
-  check(keptAnswer(OBJECT_HELD, [...packOf([g]), 1]), "a group whose key was never held is kept by the call");
+  check(keptAnswer(OBJECT_SETS, [keysOf([g]), 1]), "a group whose key was never held is kept by the call");
   dropHeldSet(g.key);
 }
 

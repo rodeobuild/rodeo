@@ -241,6 +241,11 @@ fn call_rest(op: u32, input: Value) -> Result<Value, String> {
         }
         20 => Ok(Value::Bool(textures::is_unit_transform(&transform_of(&input)))),
         21 => Ok(Value::Str(textures::describe_transform(&transform_of(&input)))),
+        22 => Ok(Value::Nums(batch_loop_areas(&input))),
+        23 => Ok(Value::Nums(batch_run_lengths(&input))),
+        24 => Ok(Value::Arr(batch_exact_areas(&input))),
+        25 => Ok(Value::Nums(batch_apply_frames(&input))),
+        27 => Ok(Value::Arr(batch_arc_throughs(&input))),
         30 => text_result(text::ifc_json_to_spf(input.at(0).as_str().unwrap_or(""), input.at(1))),
         31 => text_result(text::ifc_xml_to_spf(input.at(0).as_str().unwrap_or(""), input.at(1))),
         32 => Ok(Value::Str(js_text::step_string(input.as_str().unwrap_or("")))),
@@ -336,6 +341,97 @@ fn transform_obj(t: &textures::TextureTransform) -> Vec<(rodeo_format::Key, Valu
         .set("scaleS", t.scale_s)
         .set("scaleT", t.scale_t)
         .0
+}
+
+/// Op 22, a batch of boundaries::loop_area: input [the points of every loop, flat as x, y, z numbers, and the number
+/// of points of each loop]. Each loop's area is what loop_area gives its own points (a missing coordinate is NaN, as
+/// in the TypeScript's arithmetic), in the order of the counts.
+fn batch_loop_areas(input: &Value) -> Vec<f64> {
+    let flat = nums(input.at(0));
+    let mut at = 0usize;
+    nums(input.at(1))
+        .iter()
+        .map(|c| {
+            let n = *c as usize;
+            let pts: Vec<Vec<f64>> = (0..n)
+                .map(|i| (0..3).map(|k| flat.get((at + i) * 3 + k).copied().unwrap_or(f64::NAN)).collect())
+                .collect();
+            at += n;
+            boundaries::loop_area(&pts)
+        })
+        .collect()
+}
+
+/// Op 24, a batch of arcarea::exact_area: input [the pieces of every loop, flat as 12 numbers a piece (1 for an arc
+/// and 0 for a line, from x y z, to x y z, radius, sweep, normal x y z), and the number of pieces of each loop]. Each
+/// loop's area is its exact area (null when it is not one closed loop).
+fn batch_exact_areas(input: &Value) -> Vec<Value> {
+    let flat = nums(input.at(0));
+    let mut at = 0usize;
+    nums(input.at(1))
+        .iter()
+        .map(|c| {
+            let n = *c as usize;
+            let pieces: Vec<arcarea::Piece> = (0..n)
+                .map(|i| {
+                    let b = (at + i) * 12;
+                    let f = |k: usize| flat.get(b + k).copied().unwrap_or(f64::NAN);
+                    arcarea::Piece {
+                        arc: f(0) == 1.0,
+                        from: [f(1), f(2), f(3)],
+                        to: [f(4), f(5), f(6)],
+                        radius: f(7),
+                        sweep: f(8),
+                        normal: [f(9), f(10), f(11)],
+                    }
+                })
+                .collect();
+            at += n;
+            match arcarea::exact_area(&pieces) {
+                Some(a) => Value::Num(a),
+                None => Value::Null,
+            }
+        })
+        .collect()
+}
+
+/// Op 23, a batch of boundaries::run_length: input [the runs, each a list of points, and the closed flag of each run (a
+/// missing flag is open). Each run's length is run_length of its own points, in the order of the runs.
+fn batch_run_lengths(input: &Value) -> Vec<f64> {
+    let closed = input.at(1).as_arr().unwrap_or(&[]);
+    input
+        .at(0)
+        .as_arr()
+        .unwrap_or(&[])
+        .iter()
+        .enumerate()
+        .map(|(i, run)| boundaries::run_length(&points(run), closed.get(i).and_then(|c| c.as_bool()).unwrap_or(false)))
+        .collect()
+}
+
+/// Op 25, a batch of curves::apply_frame: input [the frame {r, t}, and the points flat as x, y, z numbers a point]. Each
+/// point is taken through the frame, in the order of the points, and the results come back flat the same way.
+fn batch_apply_frames(input: &Value) -> Vec<f64> {
+    let f = curves::frame_of(input.at(0));
+    nums(input.at(1)).chunks_exact(3).flat_map(|p| curves::apply_frame(&f, p)).collect()
+}
+
+/// Op 27, a batch of curves::arc_through: input [each arc as three points through which it runs, from its start to its
+/// end]. Each arc's points come back as a list, in the order of the arcs.
+fn batch_arc_throughs(input: &Value) -> Vec<Value> {
+    input
+        .as_arr()
+        .unwrap_or(&[])
+        .iter()
+        .map(|t| {
+            Value::Arr(
+                curves::arc_through(&nums(t.at(0)), &nums(t.at(1)), &nums(t.at(2)))
+                    .into_iter()
+                    .map(Value::Nums)
+                    .collect(),
+            )
+        })
+        .collect()
 }
 
 rodeo_format::exports!(call);

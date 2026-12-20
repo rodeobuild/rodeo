@@ -197,22 +197,24 @@ export interface SnapsOf {
 export function snapsOfFlat(flats: readonly FlatShape[]): SnapsOf {
   const out = wasm.call(SNAPS_OP, packFlats(flats));
   if (out === NO_WASM) return snapsOfFlatTs(flats);
-  const [px, po, pat, ends, arc, boxes, eo, eat] = out as Float64Array[];
+  const [px, po, pat, ends, flag, spans, boxes, eo, eat] = out as Float64Array[];
   const points: PointCand[] = [];
   for (let p = 0; p < po.length; p++) {
     points.push(new PointCand(px[3 * p], px[3 * p + 1], KIND_NAMES[px[3 * p + 2]], flats[po[p]].owner));
   }
   const edges: Edge[] = [];
+  let arcs = 0;
   for (let e = 0; e < eo.length; e++) {
     const owner = flats[eo[e]].owner;
-    if (arc[7 * e] === 1) {
-      edges.push(new ArcEdge(boxes[4 * e], boxes[4 * e + 1], boxes[4 * e + 2], boxes[4 * e + 3], owner, {
-        cx: arc[7 * e + 1],
-        cy: arc[7 * e + 2],
-        rx: arc[7 * e + 3],
-        ry: arc[7 * e + 4],
-        a0: arc[7 * e + 5],
-        sweep: arc[7 * e + 6],
+    if (flag[e] === 1) {
+      const a = arcs++;
+      edges.push(new ArcEdge(boxes[4 * a], boxes[4 * a + 1], boxes[4 * a + 2], boxes[4 * a + 3], owner, {
+        cx: spans[6 * a],
+        cy: spans[6 * a + 1],
+        rx: spans[6 * a + 2],
+        ry: spans[6 * a + 3],
+        a0: spans[6 * a + 4],
+        sweep: spans[6 * a + 5],
       }));
     } else {
       edges.push(new StraightEdge(ends[4 * e], ends[4 * e + 1], ends[4 * e + 2], ends[4 * e + 3], owner));
@@ -231,16 +233,24 @@ export function packFlats(flats: readonly FlatShape[]): Float64Array[] {
   const flags = new Float64Array(n);
   const arcs = new Float64Array(6 * n);
   let total = 0;
-  for (const f of flats) total += f.xy.length;
+  for (let i = 0; i < n; i++) total += flats[i].xy.length;
   const xy = new Float64Array(total);
   let at = 0;
-  flats.forEach((f, i) => {
+  for (let i = 0; i < n; i++) {
+    const f = flats[i];
+    const v = f.xy;
     kinds[i] = f.kind;
-    counts[i] = f.xy.length / 2;
+    counts[i] = v.length / 2;
     flags[i] = (f.closed ? 1 : 0) | (f.rect ? 2 : 0) | (f.full ? 4 : 0);
-    arcs.set([f.cx, f.cy, f.rx, f.ry, f.startDeg, f.sweepDeg], 6 * i);
-    for (const v of f.xy) xy[at++] = v;
-  });
+    const a = 6 * i;
+    arcs[a] = f.cx;
+    arcs[a + 1] = f.cy;
+    arcs[a + 2] = f.rx;
+    arcs[a + 3] = f.ry;
+    arcs[a + 4] = f.startDeg;
+    arcs[a + 5] = f.sweepDeg;
+    for (let j = 0; j < v.length; j++) xy[at++] = v[j];
+  }
   return [kinds, counts, flags, xy, arcs];
 }
 

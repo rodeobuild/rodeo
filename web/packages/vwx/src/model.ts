@@ -1240,6 +1240,7 @@ export class Model implements VwxDocument {
   }
   set dataList(v: Chunked<Uint8Array>) {
     this.changing();
+    this.rev++;
     this.recordBytes = v;
   }
   /** functions to run before the records next change (beforeChange) */
@@ -1338,6 +1339,12 @@ export class Model implements VwxDocument {
   private colorTable: string[] = [];
   private colorNames: string[] = [];
   private idx: Index | null = null;
+  /**
+   * The revision (revision()): goes up on every change that can alter what objects() or an object's fields read. Set
+   * by invalidate (the index reset), by the records' setter, by patchHeader and by rebuild (through invalidate), so every
+   * edit, undo and redo, and every open or close of a symbol or annotations, goes up. Reads never change it.
+   */
+  private rev = 0;
   /** builds idx, keeping what an edit left alone */
   private readonly objectIndex = new ObjectIndex();
   /** plan viewports by sheet layer id, design-layer viewports by design layer id, read when first drawn */
@@ -1422,6 +1429,21 @@ export class Model implements VwxDocument {
       for (const chunk of this.recList.chunkArrays()) for (const r of chunk) this.recByData.set(r.data, r);
     }
     return this.recByData;
+  }
+
+  /**
+   * The drawing's revision: a number that goes up on every change that can alter what objects() or any object's fields
+   * read (an edit, undo, redo, a rebuild, opening or closing a symbol or annotations). It never goes down, and reads
+   * never change it, so a cache can keep what it read against it.
+   */
+  revision(): number {
+    return this.rev;
+  }
+
+  /** Drops the object index (built again on the next read) and goes up the revision: the one place an index reset passes. */
+  private invalidate(): void {
+    this.rev++;
+    this.idx = null;
   }
 
   private changing(): void {
@@ -1576,7 +1598,7 @@ export class Model implements VwxDocument {
     this.meshParts = keptAfter(this.meshParts, change);
     this.withOpen = null;
     this.lights = null;
-    this.idx = null;
+    this.invalidate();
     this.planViews.clear();
     // the design-layer viewports on each layer are as they were unless the edit changed one (or its layer entries), or a layer's own record
     if (!reached || !change.within((r) => r.type === LAYER) || change.changes((r) => r.type === LAYER || r.type === DLVP_LAYER || isDesignLayerViewport(r))) this.dlvps = null;
@@ -2011,6 +2033,7 @@ export class Model implements VwxDocument {
     const before = this.header.slice(at, at + bytes.length);
     const h = this.header.slice();
     h.set(bytes, at);
+    this.rev++;
     this.header = h;
     this.meta = { ...this.meta, units: findUnits(h) };
     return before;
@@ -2032,7 +2055,7 @@ export class Model implements VwxDocument {
     const next = def ? index : null;
     if (next !== this.openDef) {
       this.openDef = next;
-      this.idx = null;
+      this.invalidate();
       // the 3D model holds the open definition's meshes: the layers' stay as they were built
       this.withOpen = null;
     }
@@ -2050,7 +2073,7 @@ export class Model implements VwxDocument {
     const next = group ? viewportId : null;
     if (next !== this.openAnno) {
       this.openAnno = next;
-      this.idx = null;
+      this.invalidate();
     }
     return group ? guidOf(group) : null;
   }

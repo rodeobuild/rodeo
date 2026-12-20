@@ -10,21 +10,21 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { ifcJsonToSpfWithNotesTs, ifcXmlToSpfWithNotesTs, schemaTables, schemaTablesBlob } from "./ifcText.ts";
-import { exactArea, exactLength, vectorArea } from "./ifcArcArea.ts";
-import { loopArea, runLength } from "./ifcBoundaries.ts";
-import { applyFrame, arcThrough, composeFrames, numberOf, parseIndexedSegments, refId } from "./ifcCurves.ts";
+import { exactAreaTs, exactAreas, exactLengthTs, vectorAreaTs } from "./ifcArcArea.ts";
+import { loopAreaTs, loopAreas, runLengthTs } from "./ifcBoundaries.ts";
+import { applyFrame, arcThroughTs, composeFrames, numberOf, parseIndexedSegmentsTs, refId } from "./ifcCurves.ts";
 import { PREDEFINED_TYPES, predefinedSlotOf, shapeTypeOf, type IfcSchemaVersion } from "./ifcPredefined.ts";
 import {
-  binaryBytes,
-  describeTransform,
-  isUnitTransform,
-  pixelTexturePng,
-  textureTransformOf,
-  triangleUvs,
-  urlNames,
+  binaryBytesTs,
+  describeTransformTs,
+  isUnitTransformTs,
+  pixelTexturePngTs,
+  textureTransformOfTs,
+  triangleUvsTs,
+  urlNamesTs,
 } from "./ifcTextures.ts";
-import { polygonFaces } from "./ifcPolygons.ts";
-import { measureTriangles } from "./ifcQuantities.ts";
+import { polygonFacesTs } from "./ifcPolygons.ts";
+import { measureTrianglesTs } from "./ifcQuantities.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -217,17 +217,17 @@ function same(ts: unknown, what: string, rust: () => unknown): void {
 const N = Number(process.env.IFC_WASM_ROUNDS ?? 1500);
 for (let i = 0; i < N; i++) {
   const ms = meshes();
-  same(measureTriangles(ms), `measureTriangles #${i}`, () => wasm.strict(0, ms));
+  same(measureTrianglesTs(ms),`measureTriangles #${i}`, () => wasm.strict(0, ms));
   const f = faceSet();
-  same(polygonFaces(f.points as never, f.triangles as [number, number, number][]), `polygonFaces #${i}`, () => wasm.strict(1, [f.points, f.triangles]));
+  same(polygonFacesTs(f.points as never, f.triangles as [number, number, number][]), `polygonFaces #${i}`, () => wasm.strict(1, [f.points, f.triangles]));
   const ps = pieces();
-  same(exactArea(ps as never) ?? null, `exactArea #${i}`, () => wasm.strict(2, ps));
-  same(exactLength(ps as never), `exactLength #${i}`, () => wasm.strict(3, ps));
-  same(vectorArea(ps as never), `vectorArea #${i}`, () => wasm.strict(4, ps));
+  same(exactAreaTs(ps as never) ?? null, `exactArea #${i}`, () => wasm.strict(2, ps));
+  same(exactLengthTs(ps as never), `exactLength #${i}`, () => wasm.strict(3, ps));
+  same(vectorAreaTs(ps as never), `vectorArea #${i}`, () => wasm.strict(4, ps));
   const pts = points3();
-  same(loopArea(pts), `loopArea #${i}`, () => wasm.strict(5, pts));
+  same(loopAreaTs(pts), `loopArea #${i}`, () => wasm.strict(5, pts));
   const closed = rnd() < 0.5;
-  same(runLength(pts, closed), `runLength #${i}`, () => wasm.strict(6, [pts, closed]));
+  same(runLengthTs(pts, closed), `runLength #${i}`, () => wasm.strict(6, [pts, closed]));
   // ifcCurves.ts's pure parts
   const v = anyValue(2);
   same(refId(v) ?? null, `refId #${i}`, () => wasm.strict(7, v));
@@ -238,10 +238,10 @@ for (let i = 0; i < N; i++) {
   same(applyFrame(fa, p), `applyFrame #${i}`, () => wasm.strict(9, [fa, p]));
   same(composeFrames(fa, fb), `composeFrames #${i}`, () => wasm.strict(10, [fa, fb]));
   const text = segmentText();
-  same(parseIndexedSegments(text) ?? null, `parseIndexedSegments #${i}`, () => wasm.strict(11, text));
+  same(parseIndexedSegmentsTs(text) ?? null, `parseIndexedSegments #${i}`, () => wasm.strict(11, text));
   const [ca, cb, cc] = [pt3(), pt3(), pt3()];
   if (rnd() < 0.2) cb.splice(0, 3, ...ca); // a degenerate arc
-  same(arcThrough(ca, cb, cc), `arcThrough #${i}`, () => wasm.strict(12, [ca, cb, cc]));
+  same(arcThroughTs(ca, cb, cc), `arcThrough #${i}`, () => wasm.strict(12, [ca, cb, cc]));
   // ifcPredefined.ts's lookups: real names, odd spellings, prototype names
   const names = [...Object.keys(PREDEFINED_TYPES), "constructor", "__proto__", "toString", "ifcwall", "IFCNOPE"];
   const entity = pick(names);
@@ -251,29 +251,81 @@ for (let i = 0; i < N; i++) {
   same(shapeTypeOf(shape) ?? undefined, `shapeTypeOf #${i}`, () => wasm.strict(14, shape));
   // ifcTextures.ts's pure parts
   const bt = binaryText();
-  same(binaryBytes(bt) ?? null, `binaryBytes #${i}`, () => wasm.strict(15, bt));
-  if (i % 4 === 0) {
+  same(binaryBytesTs(bt) ?? null, `binaryBytes #${i}`, () => wasm.strict(15, bt));
+  {
     const w = pick([0, 1, 2, 3, -1, 1.5, 4]);
     const h = pick([1, 2, 3, 0, NaN]);
     const comp = pick([3, 4, 3, 5]);
     const count = rnd() < 0.85 && Number.isInteger(w) && Number.isInteger(h) ? Math.max(0, w * h) : int(7);
     const px = Array.from({ length: count }, () => (rnd() < 0.93 ? pixelText(comp) : pick([null, 5, "", "9ab"])));
-    same(pixelTexturePng(w, h, comp, px) ?? null, `pixelTexturePng #${i}`, () => wasm.strict(16, [w, h, comp, px]));
+    same(pixelTexturePngTs(w, h, comp, px) ?? null, `pixelTexturePng #${i}`, () => wasm.strict(16, [w, h, comp, px]));
   }
   const pairs = Array.from({ length: int(5) }, () => (rnd() < 0.1 ? [coord()] : [coord(), coord()]));
   const rows = Array.from({ length: int(4) }, () => Array.from({ length: pick([3, 3, 3, 2]) }, () => pick([1, 2, 3, 4, 0, 1.5, NaN, Infinity, -2])));
-  same(triangleUvs(pairs, rows), `triangleUvs #${i}`, () => wasm.strict(17, [pairs, rows]));
+  same(triangleUvsTs(pairs, rows), `triangleUvs #${i}`, () => wasm.strict(17, [pairs, rows]));
   const url = urlText();
-  same(urlNames(url), `urlNames #${i}`, () => wasm.strict(18, url));
+  same(urlNamesTs(url), `urlNames #${i}`, () => wasm.strict(18, url));
   const op = { origin: rnd() < 0.8 ? [coord(), coord()] : [coord()], axis1: rnd() < 0.5 ? null : pick([[1, 0], [0, 0], [0, 2], [coord(), coord()], [1, 2, 3]]), scale: rnd() < 0.5 ? null : pick([1, 2, 0.5, 0, -1, NaN, 3]), scale2: rnd() < 0.5 ? null : pick([1, 2, 0, 0.25, NaN]) };
-  const top = textureTransformOf(op as never);
+  const top = textureTransformOfTs(op as never);
   same(top ?? null, `textureTransformOf #${i}`, () => wasm.strict(19, op));
   if (top) {
-    same(isUnitTransform(top), `isUnitTransform #${i}`, () => wasm.strict(20, top));
-    same(describeTransform(top), `describeTransform #${i}`, () => wasm.strict(21, top));
+    same(isUnitTransformTs(top), `isUnitTransform #${i}`, () => wasm.strict(20, top));
+    same(describeTransformTs(top), `describeTransform #${i}`, () => wasm.strict(21, top));
   }
 }
-check(firstDiff === "", `${compared.toLocaleString("en")} made-up inputs agree with the TypeScript${firstDiff ? `: ${firstDiff}` : ""}`);
+// ---- the batches (ops 22 and 24): one call for a list of loops, against each loop's single-loop TypeScript ----------
+// The packing here is written out again from ifcBoundaries.ts and ifcArcArea.ts, so the module is given the same
+// flat numbers the exported batches give it; a difference between the two packings shows as a difference in results.
+function packPoints(loops: number[][][]): [Float64Array, Float64Array] {
+  const total = loops.reduce((n, l) => n + l.length, 0);
+  const flat = new Float64Array(total * 3);
+  let at = 0;
+  for (const l of loops) for (const p of l) {
+    flat[at * 3] = Number(p[0]);
+    flat[at * 3 + 1] = Number(p[1]);
+    flat[at * 3 + 2] = Number(p[2]);
+    at++;
+  }
+  return [flat, Float64Array.from(loops, (l) => l.length)];
+}
+function packPieces(loops: Record<string, unknown>[][]): [Float64Array, Float64Array] {
+  const total = loops.reduce((n, l) => n + l.length, 0);
+  const flat = new Float64Array(total * 12);
+  let at = 0;
+  for (const l of loops) for (const p of l as { kind: string; from: number[]; to: number[]; radius: number; sweep: number; normal: number[] }[]) {
+    const b = at * 12;
+    flat[b] = p.kind === "arc" ? 1 : 0;
+    for (let k = 0; k < 3; k++) {
+      flat[b + 1 + k] = Number(p.from[k]);
+      flat[b + 4 + k] = Number(p.to[k]);
+    }
+    if (p.kind === "arc") {
+      flat[b + 7] = Number(p.radius);
+      flat[b + 8] = Number(p.sweep);
+      for (let k = 0; k < 3; k++) flat[b + 9 + k] = Number(p.normal[k]);
+    }
+    at++;
+  }
+  return [flat, Float64Array.from(loops, (l) => l.length)];
+}
+{
+  // this block draws its own inputs: the seed is put back after it, so the cases below keep their inputs
+  const savedSeed = seed;
+  const B = Number(process.env.IFC_WASM_BATCHES ?? 1200);
+  for (let i = 0; i < B; i++) {
+    const loops = Array.from({ length: int(7) }, () =>
+      Array.from({ length: int(9) }, () => (rnd() < 0.2 ? [coord(), coord()] : [coord(), coord(), coord()])),
+    ) as number[][][];
+    same(loops.map((l) => loopAreaTs(l)), `loopAreas batch #${i}`, () => wasm.strict(22, packPoints(loops)));
+    same(loopAreas(loops), `loopAreas export #${i}`, () => wasm.strict(22, packPoints(loops)));
+    const pl = Array.from({ length: int(4) }, () => pieces()) as Record<string, unknown>[][];
+    same(pl.map((l) => exactAreaTs(l as never) ?? null), `exactAreas batch #${i}`, () => wasm.strict(24, packPieces(pl)));
+    same(exactAreas(pl as never) as unknown[], `exactAreas export #${i}`, () => wasm.strict(24, packPieces(pl)));
+  }
+  seed = savedSeed;
+}
+
+check(firstDiff === "",`${compared.toLocaleString("en")} made-up inputs agree with the TypeScript${firstDiff ? `: ${firstDiff}` : ""}`);
 
 // ---- the converters (ifcText.ts) -------------------------------------------------------------------------------------
 
