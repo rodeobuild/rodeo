@@ -163,17 +163,41 @@ export interface ClevisPin {
   readonly holes: boolean;
 }
 
-/** Why the clevis pin can't be drawn, or null. */
-export function clevisProblem(p: ClevisPin): string | null {
+/** clevisCheck's code: 0 when the pin can be drawn, else 1 (length not above 0), 2 or 3 (length not above its chamfer or chamfers, `value` mm), 4 or 5 (not above its split pin hole or holes, `value` mm). */
+export function clevisCheck(p: ClevisPin): { readonly code: number; readonly value: number } {
   const s = p.size;
-  if (!(p.length > 0)) return "the length must be more than 0";
+  if (!(p.length > 0)) return { code: 1, value: 0 };
   const ends = p.head === "headless" ? 2 : 1;
-  if (!(p.length > ends * s.pointLength)) return `the pin must be longer than its chamfer${ends > 1 ? "s" : ""} (${round2(ends * s.pointLength)} mm)`;
+  if (!(p.length > ends * s.pointLength)) return { code: ends > 1 ? 3 : 2, value: ends * s.pointLength };
   if (p.holes) {
     const need = p.head === "headless" ? 2 * s.holeFromEnd + s.hole : s.holeFromEnd + s.hole / 2;
-    if (!(p.length > need)) return `the pin must be longer than ${round2(need)} mm to take its split pin hole${ends > 1 ? "s" : ""}`;
+    if (!(p.length > need)) return { code: ends > 1 ? 5 : 4, value: need };
   }
-  return null;
+  return { code: 0, value: 0 };
+}
+
+/** The words for a clevisCheck code (null for 0). */
+export function clevisProblemWords(code: number, value: number): string | null {
+  switch (code) {
+    case 1:
+      return "the length must be more than 0";
+    case 2:
+      return `the pin must be longer than its chamfer (${round2(value)} mm)`;
+    case 3:
+      return `the pin must be longer than its chamfers (${round2(value)} mm)`;
+    case 4:
+      return `the pin must be longer than ${round2(value)} mm to take its split pin hole`;
+    case 5:
+      return `the pin must be longer than ${round2(value)} mm to take its split pin holes`;
+    default:
+      return null;
+  }
+}
+
+/** Why the clevis pin can't be drawn, or null. */
+export function clevisProblem(p: ClevisPin): string | null {
+  const c = clevisCheck(p);
+  return clevisProblemWords(c.code, c.value);
 }
 
 /**
@@ -270,12 +294,31 @@ export interface CotterPin {
   readonly bendBottom: number;
 }
 
+/** cotterCheck's code: 0 when the pin can be drawn, else 1 (length not above 0), 2 (a bend angle outside 0° to 180°) or 3 (the grip not above 0 and shorter than the pin, with a bend). */
+export function cotterCheck(p: CotterPin): { readonly code: number } {
+  if (!(p.length > 0)) return { code: 1 };
+  for (const a of [p.bendTop, p.bendBottom]) if (!(a >= 0 && a <= 180)) return { code: 2 };
+  if ((p.bendTop > 0 || p.bendBottom > 0) && !(p.grip > 0 && p.grip < p.length)) return { code: 3 };
+  return { code: 0 };
+}
+
+/** The words for a cotterCheck code (null for 0). */
+export function cotterProblemWords(code: number): string | null {
+  switch (code) {
+    case 1:
+      return "the length must be more than 0";
+    case 2:
+      return "bend angles run from 0° to 180°";
+    case 3:
+      return "the grip length must be more than 0 and shorter than the pin";
+    default:
+      return null;
+  }
+}
+
 /** Why the cotter pin can't be drawn, or null. */
 export function cotterProblem(p: CotterPin): string | null {
-  if (!(p.length > 0)) return "the length must be more than 0";
-  for (const a of [p.bendTop, p.bendBottom]) if (!(a >= 0 && a <= 180)) return "bend angles run from 0° to 180°";
-  if ((p.bendTop > 0 || p.bendBottom > 0) && !(p.grip > 0 && p.grip < p.length)) return "the grip length must be more than 0 and shorter than the pin";
-  return null;
+  return cotterProblemWords(cotterCheck(p).code);
 }
 
 /** The eye's length along the pin: Rodeo's proportion, twice the head's diameter. */
@@ -424,10 +467,21 @@ function dowelEnds(p: DowelPin): { crown: number; corner: number; chamferLength:
   return p.type === "production" ? { crown: 0, corner: r / 5, chamferLength: 0, chamferDepth: 0 } : { crown: 0, corner: 0, chamferLength: r / 5, chamferDepth: r / 5 };
 }
 
-export function dowelProblem(p: DowelPin): string | null {
+/** dowelCheck's code: 0 when the pin can be drawn, else 1 (the length not above its ends; `value` is the ends, mm). */
+export function dowelCheck(p: DowelPin): { readonly code: number; readonly value: number } {
   const e = dowelEnds(p);
   const ends = p.type === "machine" ? e.crown + e.chamferLength : p.type === "production" ? 2 * e.corner : 2 * e.chamferLength;
-  return p.length > ends ? null : `the pin must be longer than its ends (${round2(ends)} mm)`;
+  return p.length > ends ? { code: 0, value: 0 } : { code: 1, value: ends };
+}
+
+/** The words for a dowelCheck code (null for 0). */
+export function dowelProblemWords(code: number, value: number): string | null {
+  return code === 1 ? `the pin must be longer than its ends (${round2(value)} mm)` : null;
+}
+
+export function dowelProblem(p: DowelPin): string | null {
+  const c = dowelCheck(p);
+  return dowelProblemWords(c.code, c.value);
 }
 
 /** A dowel pin from the side (a machine pin's crowned end at the left, its pointed end at the right), or end on at either end. */
@@ -502,9 +556,20 @@ export interface ParallelPin {
 /** DIN 7 form A's domed end: a sphere as wide as the pin is across. */
 const parallelDome = (p: ParallelPin): number => dome(0, p.diameter / 2, p.diameter, -1).rise;
 
-export function parallelProblem(p: ParallelPin): string | null {
+/** parallelCheck's code: 0 when the pin can be drawn, else 1 (the length not above its ends; `value` is the ends, mm). */
+export function parallelCheck(p: ParallelPin): { readonly code: number; readonly value: number } {
   const ends = p.chamfer + (p.form === "a" ? parallelDome(p) : p.chamfer);
-  return p.length > ends ? null : `the pin must be longer than its ends (${round2(ends)} mm)`;
+  return p.length > ends ? { code: 0, value: 0 } : { code: 1, value: ends };
+}
+
+/** The words for a parallelCheck code (null for 0). */
+export function parallelProblemWords(code: number, value: number): string | null {
+  return code === 1 ? `the pin must be longer than its ends (${round2(value)} mm)` : null;
+}
+
+export function parallelProblem(p: ParallelPin): string | null {
+  const c = parallelCheck(p);
+  return parallelProblemWords(c.code, c.value);
 }
 
 /** A parallel pin from the side (form A domed at the left, both chamfered on form B) or end on. */
@@ -595,11 +660,31 @@ export function dinTaper(diameter: number, a: number, length: number): TaperPin 
   return { large: diameter + length / 50, small: diameter, length, domes: [a / 2 + diameter + (0.02 * length) ** 2 / (8 * a), diameter] };
 }
 
-export function taperProblem(p: TaperPin): string | null {
-  if (!(p.length > 0)) return "the length must be more than 0";
-  if (!(p.small > p.large / 2)) return `the pin is too long for its size: its small end would be under half its large end (at most ${round2(24 * p.large)} mm)`;
+/** taperCheck's code: 0 when the pin can be drawn, else 1 (length not above 0), 2 (its small end under half its large end; `value` is 24 times the large end, mm) or 3 (length not above its crowned ends; `value` is their rise, mm). */
+export function taperCheck(p: TaperPin): { readonly code: number; readonly value: number } {
+  if (!(p.length > 0)) return { code: 1, value: 0 };
+  if (!(p.small > p.large / 2)) return { code: 2, value: 24 * p.large };
   const rise = dome(0, p.large / 2, p.domes[0], -1).rise + dome(0, p.small / 2, p.domes[1], 1).rise;
-  return p.length > rise ? null : `the pin must be longer than its crowned ends (${round2(rise)} mm)`;
+  return p.length > rise ? { code: 0, value: 0 } : { code: 3, value: rise };
+}
+
+/** The words for a taperCheck code (null for 0). */
+export function taperProblemWords(code: number, value: number): string | null {
+  switch (code) {
+    case 1:
+      return "the length must be more than 0";
+    case 2:
+      return `the pin is too long for its size: its small end would be under half its large end (at most ${round2(value)} mm)`;
+    case 3:
+      return `the pin must be longer than its crowned ends (${round2(value)} mm)`;
+    default:
+      return null;
+  }
+}
+
+export function taperProblem(p: TaperPin): string | null {
+  const c = taperCheck(p);
+  return taperProblemWords(c.code, c.value);
 }
 
 /** A taper pin from the side, its large end at the left, or end on: the large end alone, or the small end within the large. */
@@ -684,4 +769,148 @@ export function parallelPin(p: ParallelPin, view: PinEndView, beyond: number | n
 export function taperPin(p: TaperPin, view: PinSideView, beyond: number | null): Drawing {
   const out = wasm.call(1105, [p.large, p.small, p.length, p.domes[0], p.domes[1], view, beyond]);
   return out !== NO_WASM ? pinDrawingOf(out) : taperPinTs(p, view, beyond);
+}
+
+// The one-call step (module op 1106, rust/src/pin_shapes.rs): a clevis pin's check and drawing, placed at `at` turned by
+// `angle`, in one answer. The plug-in's redraw calls it once a drawing; the TypeScript body does the same steps.
+
+/** A clevis pin's drawing placed on the sheet: its outlines, lines and circles (a centre and a radius). */
+export interface PlacedPin {
+  readonly outlines: Pt[][];
+  readonly lines: Pt[][];
+  readonly circles: { readonly center: Pt; readonly radius: number }[];
+}
+
+/** The outcome of a clevis step: 0 its drawing, 1 a clevisCheck code (with value). */
+export type ClevisStep = { readonly status: 0; readonly drawing: PlacedPin } | { readonly status: 1; readonly code: number; readonly value: number };
+
+/** clevisStep in TypeScript: the same steps, and the same values to the bit, as machine.wasm's op 1106. */
+export function clevisStepTs(p: ClevisPin, view: ClevisView, beyond: number | null, at: Pt, angle: number): ClevisStep {
+  const check = clevisCheck(p);
+  if (check.code !== 0) return { status: 1, code: check.code, value: check.value };
+  const d = clevisPinTs(p, view, beyond);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const place = (q: Pt): Pt => ({ x: at.x + q.x * c - q.y * s, y: at.y + q.x * s + q.y * c });
+  return {
+    status: 0,
+    drawing: {
+      outlines: d.outlines.map((run) => run.map(place)),
+      lines: d.lines.map((run) => run.map(place)),
+      circles: d.circles.map((k) => ({ center: place(k.center), radius: k.radius })),
+    },
+  };
+}
+
+/** A clevis step's answer as machine.wasm returns it: its status, a check's code and value, the placed runs flat. */
+interface FlatClevisStep {
+  readonly status: number;
+  readonly code: number;
+  readonly value: number;
+  readonly outlines: Float64Array;
+  readonly outlineLens: readonly number[];
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly circles: Float64Array;
+}
+
+/** A clevis step's answer from the module. */
+function clevisStepOf(v: unknown): ClevisStep {
+  const f = v as FlatClevisStep;
+  if (f.status === 1) return { status: 1, code: f.code, value: f.value };
+  const circles: PlacedPin["circles"][number][] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return { status: 0, drawing: { outlines: pinRuns(f.outlines, f.outlineLens), lines: pinRuns(f.lines, f.lineLens), circles } };
+}
+
+/** A clevis pin in `view`, placed at `at` turned by `angle`: its check and drawing in one call. */
+export function clevisStep(p: ClevisPin, view: ClevisView, beyond: number | null, at: Pt, angle: number): ClevisStep {
+  const s = p.size;
+  const out = wasm.call(1106, [s.diameter, s.head, s.headHeight, s.headChamfer, s.hole, s.holeFromEnd, s.pointLength, s.pointDepth, p.length, p.head, p.holes ? 1 : 0, view, beyond, at.x, at.y, angle]);
+  return out !== NO_WASM ? clevisStepOf(out) : clevisStepTs(p, view, beyond, at, angle);
+}
+
+// The one-call steps (module 22 ops 2202 to 2205, rust/src/fastener_step.rs): each pin's check and drawing placed at `at`
+// turned by `angle`, in one call. Status 1 carries the check's code and value; the words come from the …ProblemWords.
+
+/** A pin step's outcome: 0 its placed drawing, 1 a check's code (and value). */
+export type PinStep = { readonly status: 0; readonly drawing: PlacedPin } | { readonly status: 1; readonly code: number; readonly value: number };
+
+/** A drawing placed at `at` turned by `angle`. */
+function placePin(d: Drawing, at: Pt, angle: number): PlacedPin {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const place = (q: Pt): Pt => ({ x: at.x + q.x * c - q.y * s, y: at.y + q.x * s + q.y * c });
+  return {
+    outlines: d.outlines.map((run) => run.map(place)),
+    lines: d.lines.map((run) => run.map(place)),
+    circles: d.circles.map((k) => ({ center: place(k.center), radius: k.radius })),
+  };
+}
+
+/** A pin step's answer as machine.wasm returns it: its status, a check's code and value, the placed runs flat. */
+interface FlatPinStep extends FlatPinDrawing {
+  readonly status: number;
+  readonly code: number;
+  readonly value: number;
+}
+
+/** A pin step's answer from the module. */
+function pinStepOf(v: unknown): PinStep {
+  const f = v as FlatPinStep;
+  if (f.status === 1) return { status: 1, code: f.code, value: f.value };
+  const d = pinDrawingOf(f);
+  return { status: 0, drawing: { outlines: d.outlines, lines: d.lines, circles: d.circles } };
+}
+
+/** dowelStep in TypeScript: dowelCheck, then the dowel pin's drawing placed; the same values to the bit as op 2202. */
+export function dowelStepTs(p: DowelPin, view: PinSideView, beyond: number | null, at: Pt, angle: number): PinStep {
+  const c = dowelCheck(p);
+  if (c.code !== 0) return { status: 1, code: c.code, value: c.value };
+  return { status: 0, drawing: placePin(dowelPinTs(p, view, beyond), at, angle) };
+}
+
+/** A dowel pin from the side or end on, placed at `at` turned by `angle`: its check and drawing in one call. */
+export function dowelStep(p: DowelPin, view: PinSideView, beyond: number | null, at: Pt, angle: number): PinStep {
+  const out = wasm.call(2202, [p.type, p.size.diameter, p.size.point, p.size.crownHeight, p.length, view, beyond, at.x, at.y, angle]);
+  return out !== NO_WASM ? pinStepOf(out) : dowelStepTs(p, view, beyond, at, angle);
+}
+
+/** parallelStep in TypeScript: parallelCheck, then the parallel pin's drawing placed; the same values to the bit as op 2203. */
+export function parallelStepTs(p: ParallelPin, view: PinEndView, beyond: number | null, at: Pt, angle: number): PinStep {
+  const c = parallelCheck(p);
+  if (c.code !== 0) return { status: 1, code: c.code, value: c.value };
+  return { status: 0, drawing: placePin(parallelPinTs(p, view, beyond), at, angle) };
+}
+
+/** A parallel pin from the side or end on, placed at `at` turned by `angle`: its check and drawing in one call. */
+export function parallelStep(p: ParallelPin, view: PinEndView, beyond: number | null, at: Pt, angle: number): PinStep {
+  const out = wasm.call(2203, [p.diameter, p.chamfer, p.form, p.length, view, beyond, at.x, at.y, angle]);
+  return out !== NO_WASM ? pinStepOf(out) : parallelStepTs(p, view, beyond, at, angle);
+}
+
+/** taperStep in TypeScript: taperCheck, then the taper pin's drawing placed; the same values to the bit as op 2204. */
+export function taperStepTs(p: TaperPin, view: PinSideView, beyond: number | null, at: Pt, angle: number): PinStep {
+  const c = taperCheck(p);
+  if (c.code !== 0) return { status: 1, code: c.code, value: c.value };
+  return { status: 0, drawing: placePin(taperPinTs(p, view, beyond), at, angle) };
+}
+
+/** A taper pin from the side or end on, placed at `at` turned by `angle`: its check and drawing in one call. */
+export function taperStep(p: TaperPin, view: PinSideView, beyond: number | null, at: Pt, angle: number): PinStep {
+  const out = wasm.call(2204, [p.large, p.small, p.length, p.domes[0], p.domes[1], view, beyond, at.x, at.y, angle]);
+  return out !== NO_WASM ? pinStepOf(out) : taperStepTs(p, view, beyond, at, angle);
+}
+
+/** cotterStep in TypeScript: cotterCheck, then the cotter pin's drawing placed; the same values to the bit as op 2205. */
+export function cotterStepTs(p: CotterPin, view: CotterView, at: Pt, angle: number): PinStep {
+  const c = cotterCheck(p);
+  if (c.code !== 0) return { status: 1, code: c.code, value: 0 };
+  return { status: 0, drawing: placePin(cotterPinTs(p, view), at, angle) };
+}
+
+/** A cotter pin from any view, placed at `at` turned by `angle`: its check and drawing in one call. */
+export function cotterStep(p: CotterPin, view: CotterView, at: Pt, angle: number): PinStep {
+  const out = wasm.call(2205, [p.type, p.size.shank, p.size.width, p.size.eye, p.size.prong, p.length, p.grip, p.bendTop, p.bendBottom, view, at.x, at.y, angle]);
+  return out !== NO_WASM ? pinStepOf(out) : cotterStepTs(p, view, at, angle);
 }

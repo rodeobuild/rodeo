@@ -66,20 +66,42 @@ const span = (a: number, b: number, n: number): number[] => Array.from({ length:
 /** an E-ring's top prong reaches across this much of the prongs' radius either side */
 const TOP_PRONG = 0.3;
 
-/** Why the ring can't be drawn, or null. */
-export function ringProblem(r: Ring): string | null {
+/** Why the ring can't be drawn, as a code (0 when it can): the words are ringProblemWords'. */
+export function ringProblemCode(r: Ring): number {
   if (r.form === "circlip") {
-    if (!(r.lug > r.widest * 0.5 && r.widest >= r.narrowest)) return "its lugs must stand out of its band";
-    if (!(r.hole < r.lug)) return "its lug holes must fit in its lugs";
-    if (r.internal && !(r.lug < r.free / 2)) return "its lugs must fit inside it";
-    return null;
+    if (!(r.lug > r.widest * 0.5 && r.widest >= r.narrowest)) return 1;
+    if (!(r.hole < r.lug)) return 2;
+    if (r.internal && !(r.lug < r.free / 2)) return 3;
+    return 0;
   }
-  if (!(r.outside > r.inside)) return "its outside must be wider than its inside";
+  if (!(r.outside > r.inside)) return 4;
   if (r.form === "e") {
     const a = eArms(r);
-    if (!(a.x + a.flare + r.band * 1.2 < r.outside / 2)) return "its arms don't fit outside its prongs";
+    if (!(a.x + a.flare + r.band * 1.2 < r.outside / 2)) return 5;
   }
-  return null;
+  return 0;
+}
+
+/** The words for a ringProblemCode (the codes the module answers with). */
+export function ringProblemWords(code: number): string {
+  switch (code) {
+    case 1:
+      return "its lugs must stand out of its band";
+    case 2:
+      return "its lug holes must fit in its lugs";
+    case 3:
+      return "its lugs must fit inside it";
+    case 4:
+      return "its outside must be wider than its inside";
+    default:
+      return "its arms don't fit outside its prongs";
+  }
+}
+
+/** Why the ring can't be drawn, or null. */
+export function ringProblem(r: Ring): string | null {
+  const code = ringProblemCode(r);
+  return code === 0 ? null : ringProblemWords(code);
 }
 
 /** A circlip from the front: its outline, the free circle one side and the tapering band and lugs the other, and its holes' centres. */
@@ -242,16 +264,52 @@ function ringDrawingOf(v: unknown): FastenerDrawing {
   return { outlines: ringRuns(f.outlines, f.outlineLens), lines: ringRuns(f.lines, f.lineLens), circles, arcs: [], hidden: [] };
 }
 
+/** A ring's arguments for machine.wasm: its form's words and figures, then its view (the module's op 1601). */
+function ringArgs(r: Ring, view: RingView): unknown[] {
+  return r.form === "circlip"
+    ? ["circlip", r.internal ? 1 : 0, r.free, r.thickness, r.widest, r.narrowest, r.lug, r.hole, view]
+    : r.form === "e"
+      ? ["e", r.reinforced ? 1 : 0, r.inside, r.outside, r.thickness, r.band, r.opening, 0, view]
+      : ["c", 0, r.inside, r.outside, r.thickness, 0, 0, 0, view];
+}
+
 /** A retaining ring or washer in `view`: a circlip, an E-ring or washer, or a C-ring, from the front, its section or solid. */
 export function retainingRing(r: Ring, view: RingView): FastenerDrawing {
-  const args: unknown[] =
-    r.form === "circlip"
-      ? ["circlip", r.internal ? 1 : 0, r.free, r.thickness, r.widest, r.narrowest, r.lug, r.hole, view]
-      : r.form === "e"
-        ? ["e", r.reinforced ? 1 : 0, r.inside, r.outside, r.thickness, r.band, r.opening, 0, view]
-        : ["c", 0, r.inside, r.outside, r.thickness, 0, 0, 0, view];
-  const out = wasm.call(1601, args);
+  const out = wasm.call(1601, ringArgs(r, view));
   return out !== NO_WASM ? ringDrawingOf(out) : retainingRingTs(r, view);
+}
+
+/** A ring's drawing placed at `at` turned by `angle`, or the code of why it is refused. */
+export type RingStep = { readonly status: 0; readonly drawing: FastenerDrawing } | { readonly status: 1; readonly code: number };
+
+/** retainingRing's drawing placed at `at` turned by `angle`, in one step (module op 2201): the same as the module's answer. */
+export function retainingRingStepTs(r: Ring, view: RingView, at: Pt, angle: number): RingStep {
+  const code = ringProblemCode(r);
+  if (code !== 0) return { status: 1, code };
+  const d = retainingRingTs(r, view);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const place = (p: Pt): Pt => ({ x: at.x + p.x * c - p.y * s, y: at.y + p.x * s + p.y * c });
+  return {
+    status: 0,
+    drawing: {
+      outlines: d.outlines.map((run) => run.map(place)),
+      lines: d.lines.map((run) => run.map(place)),
+      circles: d.circles.map((k) => ({ center: place(k.center), radius: k.radius })),
+      arcs: [],
+      hidden: [],
+    },
+  };
+}
+
+/** retainingRing placed at `at` turned by `angle`, in one call to machine.wasm (op 2201). */
+export function retainingRingStep(r: Ring, view: RingView, at: Pt, angle: number): RingStep {
+  const out = wasm.call(2201, [...ringArgs(r, view), at.x, at.y, angle]);
+  if (out !== NO_WASM) {
+    const f = out as { readonly status: number; readonly code: number };
+    return f.status === 1 ? { status: 1, code: f.code } : { status: 0, drawing: ringDrawingOf(out) };
+  }
+  return retainingRingStepTs(r, view, at, angle);
 }
 
 /** ANSI B27.7 3AM1, basic external: shaft, free diameter D, thickness T, hole P, lug B, sections E and J. */

@@ -7,6 +7,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { arc, type FastenerDrawing } from "./rivetShapes.ts";
+import { dashPiecesTs } from "@rodeo.build/geom/hiddenDashes";
 import { clipOutline, lathe, onEdge, prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
@@ -43,11 +44,22 @@ export interface Wing {
   readonly form: WingForm;
 }
 
+/** Why the wing nut can't be drawn, as a code (0 when it can): the words are wingProblemWords'. */
+export function wingProblemCode(w: Wing): number {
+  if (!(w.height > w.bossHeight)) return 1;
+  if (!(w.spread > w.boss)) return 2;
+  return 0;
+}
+
+/** The words for a wingProblemCode (the codes the module answers with). */
+export function wingProblemWords(code: number): string {
+  return code === 1 ? "its wings must stand higher than its boss" : "its wings must spread wider than its boss";
+}
+
 /** Why the wing nut can't be drawn, or null. */
 export function wingProblem(w: Wing): string | null {
-  if (!(w.height > w.bossHeight)) return "its wings must stand higher than its boss";
-  if (!(w.spread > w.boss)) return "its wings must spread wider than its boss";
-  return null;
+  const code = wingProblemCode(w);
+  return code === 0 ? null : wingProblemWords(code);
 }
 
 /** The right wing of a solid or die cast nut from the front: its outline from where it leaves the boss's side, round its tip, down to the boss's top between the wings. */
@@ -211,6 +223,64 @@ function wingDrawingOf(v: unknown): FastenerDrawing {
 export function wingNut(w: Wing, view: WingView, beyond: number | null): FastenerDrawing {
   const out = wasm.call(1701, [w.spread, w.height, w.thickness, w.between, w.boss, w.bossHeight, w.thread, w.form, view, beyond]);
   return out !== NO_WASM ? wingDrawingOf(out) : wingNutTs(w, view, beyond);
+}
+
+/** The hidden lines' dashing for a step: each dash's length, the period it repeats at, and whether the document's dashed line type is in use (then no dashes are cut). */
+export interface WingDashing {
+  readonly dash: number;
+  readonly period: number;
+  readonly dashed: boolean;
+}
+
+/** A wing nut's placed drawing and its hidden dashes (each a two-point run), or the code of why it is refused. */
+export type WingStep = { readonly status: 0; readonly drawing: FastenerDrawing; readonly dashes: Pt[][] } | { readonly status: 1; readonly code: number };
+
+/** wingNut's drawing placed at `at` turned by `angle`, with the hidden dashes, in one step (module op 2200). */
+export function wingStepTs(w: Wing, view: WingView, beyond: number | null, at: Pt, angle: number, dashing: WingDashing): WingStep {
+  const code = wingProblemCode(w);
+  if (code !== 0) return { status: 1, code };
+  const d = wingNutTs(w, view, beyond);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const place = (p: Pt): Pt => ({ x: at.x + p.x * c - p.y * s, y: at.y + p.x * s + p.y * c });
+  const dashes: Pt[][] = [];
+  if (!dashing.dashed) {
+    const flat = dashPiecesTs(d.hidden, dashing.dash, dashing.period);
+    for (let i = 0; i < flat.length; i += 4) dashes.push([place({ x: flat[i]!, y: flat[i + 1]! }), place({ x: flat[i + 2]!, y: flat[i + 3]! })]);
+  }
+  return {
+    status: 0,
+    drawing: {
+      outlines: d.outlines.map((run) => run.map(place)),
+      lines: d.lines.map((run) => run.map(place)),
+      circles: d.circles.map((k) => ({ center: place(k.center), radius: k.radius })),
+      arcs: [],
+      hidden: d.hidden.map((run) => run.map(place)),
+    },
+    dashes,
+  };
+}
+
+/** A wing step's answer as machine.wasm returns it: its status and code, the placed runs flat with their counts, the dashes flat. */
+interface FlatWingStep extends FlatWingDrawing {
+  readonly status: number;
+  readonly code: number;
+  readonly dashes: Float64Array;
+}
+
+/** The wing step's outcome from the module's answer. */
+function wingStepOf(v: unknown): WingStep {
+  const f = v as FlatWingStep;
+  if (f.status === 1) return { status: 1, code: f.code };
+  const dashes: Pt[][] = [];
+  for (let i = 0; i < f.dashes.length; i += 4) dashes.push([{ x: f.dashes[i]!, y: f.dashes[i + 1]! }, { x: f.dashes[i + 2]!, y: f.dashes[i + 3]! }]);
+  return { status: 0, drawing: wingDrawingOf(f), dashes };
+}
+
+/** wingNut's drawing placed at `at` turned by `angle`, with its hidden dashes, in one call to machine.wasm (op 2200). */
+export function wingStep(w: Wing, view: WingView, beyond: number | null, at: Pt, angle: number, dashing: WingDashing): WingStep {
+  const out = wasm.call(2200, [w.spread, w.height, w.thickness, w.between, w.boss, w.bossHeight, w.thread, w.form, view, beyond, at.x, at.y, angle, dashing.dash, dashing.period, dashing.dashed ? 1 : 0]);
+  return out !== NO_WASM ? wingStepOf(out) : wingStepTs(w, view, beyond, at, angle, dashing);
 }
 
 /** The nut as a solid: a boss with the thread's hole through it, and a flat wing each side. A die cast wing's hollow isn't cut. */

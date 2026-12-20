@@ -319,7 +319,7 @@ fn rivet(diameter: f64, length: f64, top_view: bool, beyond: Option<f64>, head: 
 
 /// tubularRivet(t, view, beyond): a DIN 7340 tubular rivet set, from the side or the top.
 #[allow(clippy::too_many_arguments)]
-fn tubular_rivet(outside: f64, flange: f64, wall: f64, height: f64, length: f64, form_b: bool, uncompressed: bool, top_view: bool, beyond: Option<f64>) -> Fd {
+pub(crate) fn tubular_rivet(outside: f64, flange: f64, wall: f64, height: f64, length: f64, form_b: bool, uncompressed: bool, top_view: bool, beyond: Option<f64>) -> Fd {
     let mut d = Fd::default();
     let big_r = flange / 2.0;
     let r = outside / 2.0;
@@ -377,6 +377,209 @@ fn tubular_rivet(outside: f64, flange: f64, wall: f64, height: f64, length: f64,
     d
 }
 
+// ---- op 3, the rivet step: a rivet of one family, its heads built from the size and the head words, checked, and its
+// drawing placed at a point turned by an angle, in one call (rivetStepTs in rivetShapes.ts, the same steps).
+
+const INCH: f64 = 25.4;
+
+/// The DIN tables of rivetShapes.ts (DIN_660, DIN_661, DIN_662, DIN_674), each row as the TypeScript has it.
+const DIN_660: &[[f64; 3]] = &[
+  [1.0, 1.8, 0.6],
+  [1.2, 2.1, 0.7],
+  [1.4, 2.4, 0.8],
+  [1.6, 2.8, 1.0],
+  [2.0, 3.5, 1.2],
+  [2.5, 4.4, 1.5],
+  [3.0, 5.2, 1.8],
+  [3.5, 6.2, 2.1],
+  [4.0, 7.0, 2.4],
+  [5.0, 8.8, 3.0],
+  [6.0, 10.5, 3.6],
+  [7.0, 12.2, 4.2],
+  [8.0, 14.0, 4.8],
+];
+const DIN_661: &[[f64; 3]] = &[
+  [1.0, 1.8, 0.5],
+  [1.2, 2.1, 0.6],
+  [1.4, 2.4, 0.7],
+  [1.6, 2.8, 0.8],
+  [2.0, 3.5, 1.0],
+  [2.5, 4.4, 1.2],
+  [3.0, 5.2, 1.4],
+  [3.5, 6.2, 1.8],
+  [4.0, 7.0, 2.0],
+  [5.0, 8.8, 2.5],
+  [6.0, 10.5, 3.0],
+  [7.0, 12.2, 3.5],
+  [8.0, 14.0, 4.0],
+];
+const DIN_662: &[[f64; 5]] = &[
+  [1.6, 3.2, 0.9, 0.6, 2.8],
+  [2.0, 4.0, 1.0, 0.7, 3.3],
+  [2.5, 5.0, 1.2, 0.8, 4.2],
+  [3.0, 6.0, 1.5, 1.0, 5.0],
+  [3.5, 7.0, 1.8, 1.2, 6.0],
+  [4.0, 8.0, 2.1, 1.4, 6.5],
+  [5.0, 10.0, 2.5, 1.7, 8.2],
+  [6.0, 12.0, 3.0, 2.0, 10.0],
+];
+const DIN_674: &[[f64; 4]] = &[
+  [1.4, 3.2, 0.82, 2.8],
+  [1.6, 3.6, 0.92, 3.0],
+  [2.0, 4.5, 1.12, 3.6],
+  [2.5, 5.6, 1.42, 4.2],
+  [3.0, 6.8, 1.62, 5.4],
+  [3.5, 7.8, 1.92, 6.1],
+  [4.0, 9.0, 2.12, 7.1],
+  [5.0, 11.2, 2.62, 8.8],
+  [6.0, 13.5, 3.15, 10.7],
+];
+
+/// rivetShapes' head: its type word, across, height, then the optional fields (None for absent).
+fn bare(kind: &str, across: f64, height: f64) -> Head {
+    Head { kind: kind.to_string(), across, height, radius: None, top: None, small: None, rise: None }
+}
+
+/// largeHead(type, d): an ASME B18.1.2 head on a shank d across (any other type is a button).
+fn large_head(kind: &str, d: f64) -> Head {
+    let dd = d / INCH;
+    match kind {
+        "highbutton" => Head {
+            radius: Some(INCH * (0.75 * dd + 0.281)),
+            small: Some(INCH * js::max(0.75 * dd - 0.281, 0.02)),
+            ..bare(kind, INCH * (1.5 * dd + 0.031), INCH * (0.75 * dd + 0.125))
+        },
+        "cone" => Head { top: Some(0.938 * d), ..bare(kind, 1.75 * d, 0.875 * d) },
+        "pan" => Head { top: Some(d), ..bare(kind, 1.6 * d, 0.7 * d) },
+        "countersunk" | "oval" => {
+            let across = 1.81 * d;
+            let height = (across - d) / 2.0 / js::tan((39.0 * PI) / 180.0);
+            if kind == "oval" {
+                let r = 2.25 * d;
+                let rise = r - (js::pow(r, 2.0) - js::pow(across / 2.0, 2.0)).sqrt();
+                Head { radius: Some(r), rise: Some(rise), ..bare(kind, across, height) }
+            } else {
+                bare(kind, across, height)
+            }
+        }
+        _ => Head { radius: Some(0.885 * d), ..bare("button", 1.75 * d, 0.75 * d) },
+    }
+}
+
+/// smallHead(type, d): an ASME B18.1.1 head on a shank d across (any other type is a button).
+fn small_head(kind: &str, d: f64) -> Head {
+    match kind {
+        "flat" => bare(kind, 2.0 * d, 0.33 * d),
+        "smallpan" => Head { radius: Some(3.4 * d), small: Some(0.31 * d), ..bare(kind, 1.72 * d, 0.57 * d) },
+        "truss" => Head { radius: Some(2.5 * d), ..bare(kind, 2.3 * d, 0.33 * d) },
+        "countersunk" => bare(kind, 1.81 * d, (1.81 * d - d) / 2.0),
+        _ => Head { radius: Some(0.885 * d), ..bare("button", 1.8 * d, 0.75 * d) },
+    }
+}
+
+/// dinHead(type, d): a DIN head on a shank d across, or None where its standard has no such size.
+fn din_head(kind: &str, d: f64) -> Option<Head> {
+    match kind {
+        "countersunk" => DIN_661.iter().find(|r| r[0] == d).map(|r| bare("countersunk", r[1], r[2])),
+        "mushroom" => DIN_662.iter().find(|r| r[0] == d).map(|r| Head { radius: Some(r[4]), rise: Some(r[3]), ..bare("mushroom", r[1], r[2]) }),
+        "flatround" => DIN_674.iter().find(|r| r[0] == d).map(|r| Head { radius: Some(r[3]), ..bare("flatround", r[1], r[2]) }),
+        _ => DIN_660.iter().find(|r| r[0] == d).map(|r| bare("round", r[1], r[2])),
+    }
+}
+
+/// The rivet's head of a family (rivetHeadOf): "large", "small", or DIN for any other word.
+fn head_of(family: &str, kind: &str, d: f64) -> Option<Head> {
+    match family {
+        "large" => Some(large_head(kind, d)),
+        "small" => Some(small_head(kind, d)),
+        _ => din_head(kind, d),
+    }
+}
+
+/// rivetCheck(r): the code (0 when it can be drawn; 1 length not above 0; 2 length not above its countersunk heads;
+/// 3 a head not wider than the shank) and the countersunk heads' height, sunk.
+fn rivet_check(d: f64, length: f64, head: &Head, second: Option<&Head>) -> (u32, f64) {
+    if !(length > 0.0) {
+        return (1, 0.0);
+    }
+    let sunk = (if countersunk(head) { head.height } else { 0.0 }) + second.filter(|s| countersunk(s)).map_or(0.0, |s| s.height);
+    if !(length > sunk) {
+        return (2, sunk);
+    }
+    for h in std::iter::once(head).chain(second) {
+        if !(h.across > d) {
+            return (3, sunk);
+        }
+    }
+    (0, sunk)
+}
+
+/// rivetStep(family, mm, length, head, second, view, beyond, at, angle) in one answer: status 0 with the placed runs
+/// (outlines, lines, then circles as centre x, y and radius), 1 with no head of that size, 2 with the check's code.
+fn rivet_step(input: &Value) -> Result<Value, String> {
+    let d = num(input, 1)?;
+    let length = num(input, 2)?;
+    let family = word(input, 0);
+    let Some(head) = head_of(family, word(input, 3), d) else {
+        return Ok(step_status(1, 0, 0.0));
+    };
+    let second_word = word(input, 4);
+    let second = if second_word.is_empty() {
+        None
+    } else {
+        match head_of(family, second_word, d) {
+            Some(s) => Some(s),
+            None => return Ok(step_status(1, 0, 0.0)),
+        }
+    };
+    let (code, sunk) = rivet_check(d, length, &head, second.as_ref());
+    if code != 0 {
+        return Ok(step_status(2, code, sunk));
+    }
+    let top_view = word(input, 5) == "top";
+    let beyond = opt_num(input, 6)?;
+    let at = p(num(input, 7)?, num(input, 8)?);
+    let angle = num(input, 9)?;
+    let drawn = rivet(d, length, top_view, beyond, &head, second.as_ref())?;
+    let (c, s) = (js::cos(angle), js::sin(angle));
+    let place = |q: &P| p(at.x + q.x * c - q.y * s, at.y + q.x * s + q.y * c);
+    let outlines: Vec<Vec<P>> = drawn.outlines.iter().map(|r| r.iter().map(place).collect()).collect();
+    let lines: Vec<Vec<P>> = drawn.lines.iter().map(|r| r.iter().map(place).collect()).collect();
+    let mut circles = Vec::with_capacity(drawn.circles.len() * 3);
+    for (q, radius) in &drawn.circles {
+        let o = place(q);
+        circles.extend_from_slice(&[o.x, o.y, *radius]);
+    }
+    let (flat_outlines, outline_lens) = runs(&outlines);
+    let (flat_lines, line_lens) = runs(&lines);
+    Ok(Value::from(
+        Obj::new()
+            .set("status", Value::from(0.0))
+            .set("code", Value::from(0.0))
+            .set("sunk", Value::from(0.0))
+            .set("outlines", Value::F64s(flat_outlines))
+            .set("outlineLens", Value::Nums(outline_lens))
+            .set("lines", Value::F64s(flat_lines))
+            .set("lineLens", Value::Nums(line_lens))
+            .set("circles", Value::F64s(circles)),
+    ))
+}
+
+/// A rivet step's answer that draws nothing: its status, a check code and sunk.
+fn step_status(status: u32, code: u32, sunk: f64) -> Value {
+    Value::from(
+        Obj::new()
+            .set("status", Value::from(status as f64))
+            .set("code", Value::from(code as f64))
+            .set("sunk", Value::from(sunk))
+            .set("outlines", Value::F64s(Vec::new()))
+            .set("outlineLens", Value::Nums(Vec::new()))
+            .set("lines", Value::F64s(Vec::new()))
+            .set("lineLens", Value::Nums(Vec::new()))
+            .set("circles", Value::F64s(Vec::new())),
+    )
+}
+
 /// The module's operations: op 1 rivet, op 2 tubularRivet (the module is op / 100, see lib.rs).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
@@ -407,6 +610,8 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             );
             Ok(fd_value(&d))
         }
+        // rivetStep(family, mm, length, head, second, view, beyond, at, angle): see rivet_step.
+        3 => rivet_step(input),
         _ => Err(format!("no rivetShapes operation {own}")),
     }
 }

@@ -20,10 +20,10 @@ fn p(x: f64, y: f64) -> P {
 
 /// A ring's drawing: outlines, lines and circles, as FastenerDrawing's keys in their order (arcs and hidden are empty).
 #[derive(Default)]
-struct D {
-    outlines: Vec<Vec<P>>,
-    lines: Vec<Vec<P>>,
-    circles: Vec<(P, f64)>,
+pub(crate) struct D {
+    pub(crate) outlines: Vec<Vec<P>>,
+    pub(crate) lines: Vec<Vec<P>>,
+    pub(crate) circles: Vec<(P, f64)>,
 }
 
 /// A number argument; a missing or non-finite one is handed to the TypeScript.
@@ -68,7 +68,7 @@ fn mirror(pts: &[P]) -> Vec<P> {
 const TOP_PRONG: f64 = 0.3;
 
 /// A circlip: pliers' lugs either side of its gap, its section tapering from the top down to them.
-struct Circlip {
+pub(crate) struct Circlip {
     internal: bool,
     free: f64,
     thickness: f64,
@@ -79,7 +79,7 @@ struct Circlip {
 }
 
 /// An E-ring or retaining washer.
-struct ERing {
+pub(crate) struct ERing {
     inside: f64,
     outside: f64,
     thickness: f64,
@@ -89,13 +89,13 @@ struct ERing {
 }
 
 /// A C-ring (crescent).
-struct CRing {
+pub(crate) struct CRing {
     inside: f64,
     outside: f64,
     thickness: f64,
 }
 
-enum Ring {
+pub(crate) enum Ring {
     Circlip(Circlip),
     E(ERing),
     C(CRing),
@@ -246,7 +246,7 @@ fn centre_cuts(outline: &[P]) -> Vec<f64> {
 }
 
 /// retainingRing(r, view): a retaining ring or washer in `front`, `section` or `solid` (the side views).
-fn retaining_ring(r: &Ring, view: &str) -> D {
+pub(crate) fn retaining_ring(r: &Ring, view: &str) -> D {
     let mut d = D::default();
     let (outline, holes): (Vec<P>, Vec<P>) = match r {
         Ring::Circlip(c) => circlip_front(c),
@@ -295,7 +295,7 @@ fn drawing_value(d: &D) -> Value {
     )
 }
 
-fn runs(rs: &[Vec<P>]) -> (Vec<f64>, Vec<f64>) {
+pub(crate) fn runs(rs: &[Vec<P>]) -> (Vec<f64>, Vec<f64>) {
     let mut flat = Vec::new();
     let mut lens = Vec::with_capacity(rs.len());
     for r in rs {
@@ -312,33 +312,74 @@ fn runs(rs: &[Vec<P>]) -> (Vec<f64>, Vec<f64>) {
 /// [form, flag, a, b, c, d, e, f, view], where for a circlip flag is internal and a..f are free, thickness, widest,
 /// narrowest, lug, hole; for an E-ring flag is reinforced and a..e are inside, outside, thickness, band, opening; for a
 /// C-ring a..c are inside, outside, thickness.
+/// A ring from machine.wasm's arguments (see `call`): the form's words and figures, the view is word 8.
+pub(crate) fn ring_of(input: &Value) -> Result<Ring, String> {
+    Ok(match word(input, 0) {
+        "circlip" => Ring::Circlip(Circlip {
+            internal: num(input, 1)? != 0.0,
+            free: num(input, 2)?,
+            thickness: num(input, 3)?,
+            widest: num(input, 4)?,
+            narrowest: num(input, 5)?,
+            lug: num(input, 6)?,
+            hole: num(input, 7)?,
+        }),
+        "e" => Ring::E(ERing {
+            reinforced: num(input, 1)? != 0.0,
+            inside: num(input, 2)?,
+            outside: num(input, 3)?,
+            thickness: num(input, 4)?,
+            band: num(input, 5)?,
+            opening: num(input, 6)?,
+        }),
+        _ => Ring::C(CRing {
+            inside: num(input, 2)?,
+            outside: num(input, 3)?,
+            thickness: num(input, 4)?,
+        }),
+    })
+}
+
+/// ringProblem's code, the same checks in the same order (0 when the ring can be drawn): 1 its lugs must stand out of its
+/// band, 2 its lug holes must fit in its lugs, 3 its lugs must fit inside it, 4 its outside must be wider than its inside,
+/// 5 its arms don't fit outside its prongs.
+pub(crate) fn ring_problem_code(r: &Ring) -> u32 {
+    match r {
+        Ring::Circlip(c) => {
+            if !(c.lug > c.widest * 0.5 && c.widest >= c.narrowest) {
+                return 1;
+            }
+            if !(c.hole < c.lug) {
+                return 2;
+            }
+            if c.internal && !(c.lug < c.free / 2.0) {
+                return 3;
+            }
+            0
+        }
+        Ring::E(e) => {
+            if !(e.outside > e.inside) {
+                return 4;
+            }
+            let (x, _, flare) = e_arms(e);
+            if !(x + flare + e.band * 1.2 < e.outside / 2.0) {
+                return 5;
+            }
+            0
+        }
+        Ring::C(c) => {
+            if !(c.outside > c.inside) {
+                return 4;
+            }
+            0
+        }
+    }
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         1 => {
-            let ring = match word(input, 0) {
-                "circlip" => Ring::Circlip(Circlip {
-                    internal: num(input, 1)? != 0.0,
-                    free: num(input, 2)?,
-                    thickness: num(input, 3)?,
-                    widest: num(input, 4)?,
-                    narrowest: num(input, 5)?,
-                    lug: num(input, 6)?,
-                    hole: num(input, 7)?,
-                }),
-                "e" => Ring::E(ERing {
-                    reinforced: num(input, 1)? != 0.0,
-                    inside: num(input, 2)?,
-                    outside: num(input, 3)?,
-                    thickness: num(input, 4)?,
-                    band: num(input, 5)?,
-                    opening: num(input, 6)?,
-                }),
-                _ => Ring::C(CRing {
-                    inside: num(input, 2)?,
-                    outside: num(input, 3)?,
-                    thickness: num(input, 4)?,
-                }),
-            };
+            let ring = ring_of(input)?;
             let d = retaining_ring(&ring, word(input, 8));
             Ok(drawing_value(&d))
         }

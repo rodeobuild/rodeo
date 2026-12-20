@@ -20,23 +20,34 @@ import {
   CLEVIS_METRIC,
   clevisPin,
   clevisProblem,
+  clevisProblemWords,
+  clevisStep,
   COTTER_INCH,
   cotterPin,
   cotterProblem,
+  cotterProblemWords,
+  cotterStep,
   DOWEL_INCH,
   dowelPin,
   dowelProblem,
+  dowelProblemWords,
+  dowelStep,
   dinTaper,
   inchTaper,
   nearestLength,
   PARALLEL_DIN,
   parallelPin,
   parallelProblem,
+  parallelProblemWords,
+  parallelStep,
   TAPER_DIN,
   TAPER_INCH,
   taperPin,
   taperProblem,
+  taperProblemWords,
+  taperStep,
   type ClevisHead,
+  type ClevisPin,
   type ClevisView,
   type CotterType,
   type CotterView,
@@ -44,11 +55,12 @@ import {
   type ParallelForm,
   type PinEndView,
   type PinSideView,
+  type PinStep,
 } from "@rodeo.build/machine/pinShapes";
 import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 import { axisProfile, bored, circleOutline, lathe, onEdge, onLayer, prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { as3D } from "./solidTool.ts";
-import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, type Wing, type WingSize, type WingView } from "@rodeo.build/machine/wingShapes";
+import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, wingProblemWords, wingStep, type Wing, type WingSize, type WingView } from "@rodeo.build/machine/wingShapes";
 import { ACORN_INCH, acornNut, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, KNURLED_DIN, KNURLED_INCH, knurledNut, type CrownStyle, type HexView, type KnurledSize } from "@rodeo.build/machine/nutShapes";
 import {
   DIN_HEAD_STANDARD,
@@ -57,19 +69,24 @@ import {
   largeHead,
   rivet,
   rivetProblem,
+  rivetProblemWords,
+  rivetStep,
   setAllowance,
   smallHead,
   TUBULAR_DIN,
   tubularProblem,
+  tubularProblemWords,
   tubularRivet,
+  tubularStep,
   type FastenerDrawing,
   type Head,
   type HeadType,
+  type RivetFamily,
   type RivetView,
   type TubularForm,
   type TubularView,
 } from "@rodeo.build/machine/rivetShapes";
-import { ASME_RINGS, DIN_RINGS, RETAINING_WASHERS, retainingRing, ringProblem, type Ring, type RingSize, type RingView } from "@rodeo.build/machine/ringShapes";
+import { ASME_RINGS, DIN_RINGS, RETAINING_WASHERS, retainingRing, retainingRingStep, ringProblem, ringProblemWords, type Ring, type RingSize, type RingView } from "@rodeo.build/machine/ringShapes";
 import {
   BOLT_THREADS,
   boltThreadLength,
@@ -171,7 +188,8 @@ import type { ThreadDisplay } from "@rodeo.build/machine/shaftShapes";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { PlaceTool, type Part } from "./detailing.ts";
-import { CENTRE_BEYOND_MM, drawingParts, hiddenParts } from "./machine.ts";
+import { CENTRE_BEYOND_MM, drawingParts, hiddenDashing, hiddenParts, hiddenPartsPlaced } from "./machine.ts";
+import { startMachineWasm } from "../machineWasm.ts";
 
 type View<T extends string> = { readonly id: T; readonly label: string };
 
@@ -239,9 +257,49 @@ const HEAD_STYLES = [
 ];
 const CLEVIS_NOTE = "";
 
+/** A clevis pin's Parts at `at`, placed by the module in one call (machine op 1106); its refusal is kept as drawing() keeps it. */
+function clevisParts(pin: ClevisPin, view: ClevisView, beyond: number | null, at: Pt, angle: number): { readonly parts: Part[] | null; readonly problem: string | null } {
+  startMachineWasm();
+  const step = clevisStep(pin, view, beyond, at, angle);
+  if (step.status === 1) return { parts: null, problem: clevisProblemWords(step.code, step.value) };
+  const d = step.drawing;
+  return {
+    parts: [
+      ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+      ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+      ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+    ],
+    problem: null,
+  };
+}
+
+/** A pin step's Parts, placed by the module in one call; a refusal's words come from `words` (the check's code and value). */
+function pinStepParts(step: PinStep, words: (code: number, value: number) => string | null): { readonly parts: Part[] | null; readonly problem: string | null } {
+  startMachineWasm();
+  if (step.status === 1) return { parts: null, problem: words(step.code, step.value) };
+  const d = step.drawing;
+  return {
+    parts: [
+      ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+      ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+      ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+    ],
+    problem: null,
+  };
+}
+
 export class ClevisPinInchTool extends PinTool<ClevisView> {
   override solid(): Solid | null {
     return this.turned("side", "x");
+  }
+
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const r = clevisParts(this.pin(), this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle);
+    this.problem = r.problem;
+    return r.parts;
   }
 
   readonly id = "clevisinch";
@@ -275,8 +333,12 @@ export class ClevisPinInchTool extends PinTool<ClevisView> {
     this.centreLines = v.flag("centre");
   }
 
+  private pin(): ClevisPin {
+    return { size: this.size, length: this.standardLength ? this.size.standardLength! : this.length, head: this.head, holes: true };
+  }
+
   protected drawing(view: ClevisView, beyond: number | null): HoleDrawing | null {
-    const pin = { size: this.size, length: this.standardLength ? this.size.standardLength! : this.length, head: this.head, holes: true };
+    const pin = this.pin();
     this.problem = clevisProblem(pin);
     return this.problem ? null : clevisPin(pin, view, beyond);
   }
@@ -286,6 +348,15 @@ export class ClevisPinInchTool extends PinTool<ClevisView> {
 abstract class MetricClevisTool extends PinTool<ClevisView> {
   override solid(): Solid | null {
     return this.turned("side", "x");
+  }
+
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const r = clevisParts(this.pin(), this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle);
+    this.problem = r.problem;
+    return r.parts;
   }
 
   protected readonly noun = "clevis pin";
@@ -323,8 +394,12 @@ abstract class MetricClevisTool extends PinTool<ClevisView> {
     this.centreLines = v.flag("centre");
   }
 
+  private pin(): ClevisPin {
+    return { size: this.size, length: this.increments ? nearestLength(this.length) : this.length, head: this.head, holes: this.holes };
+  }
+
   protected drawing(view: ClevisView, beyond: number | null): HoleDrawing | null {
-    const pin = { size: this.size, length: this.increments ? nearestLength(this.length) : this.length, head: this.head, holes: this.holes };
+    const pin = this.pin();
     this.problem = clevisProblem(pin);
     return this.problem ? null : clevisPin(pin, view, beyond);
   }
@@ -386,6 +461,16 @@ export class CotterPinTool extends PinTool<CotterView> {
     this.length = v.num("length");
     this.bendTop = v.num("top");
     this.bendBottom = v.num("bottom");
+  }
+
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const pin = { type: this.type, size: this.size, length: this.length, grip: this.grip, bendTop: this.bendTop, bendBottom: this.bendBottom };
+    const r = pinStepParts(cotterStep(pin, this.view, at, angle), cotterProblemWords);
+    this.problem = r.problem;
+    return r.parts;
   }
 
   protected drawing(view: CotterView): HoleDrawing | null {
@@ -451,6 +536,16 @@ export class DowelPinTool extends PinTool<PinSideView> {
     this.centreLines = v.flag("centre");
   }
 
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const pin = { type: this.type, size: this.size, length: this.length };
+    const r = pinStepParts(dowelStep(pin, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle), dowelProblemWords);
+    this.problem = r.problem;
+    return r.parts;
+  }
+
   protected drawing(view: PinSideView, beyond: number | null): HoleDrawing | null {
     const pin = { type: this.type, size: this.size, length: this.length };
     this.problem = dowelProblem(pin);
@@ -498,6 +593,16 @@ export class ParallelPinTool extends PinTool<PinEndView> {
     this.centreLines = v.flag("centre");
   }
 
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const pin = { diameter: this.size.diameter, chamfer: this.size.chamfer, form: this.form, length: this.increments ? nearestLength(this.length) : this.length };
+    const r = pinStepParts(parallelStep(pin, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle), parallelProblemWords);
+    this.problem = r.problem;
+    return r.parts;
+  }
+
   protected drawing(view: PinEndView, beyond: number | null): HoleDrawing | null {
     const pin = { diameter: this.size.diameter, chamfer: this.size.chamfer, form: this.form, length: this.increments ? nearestLength(this.length) : this.length };
     this.problem = parallelProblem(pin);
@@ -535,6 +640,16 @@ export class TaperPinInchTool extends PinTool<PinSideView> {
     this.range = v.flag("range");
     this.length = v.num("length");
     this.centreLines = v.flag("centre");
+  }
+
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const length = this.range ? Math.min(Math.max(this.length, 0.25 * INCH), 8 * INCH) : this.length;
+    const r = pinStepParts(taperStep(inchTaper(this.size.large, length), this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle), taperProblemWords);
+    this.problem = r.problem;
+    return r.parts;
   }
 
   protected drawing(view: PinSideView, beyond: number | null): HoleDrawing | null {
@@ -581,6 +696,17 @@ export class TaperPinDinTool extends PinTool<PinEndView> {
     this.centreLines = v.flag("centre");
   }
 
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const s = this.size;
+    const pin = dinTaper(s.diameter, s.a, this.range ? nearestLength(this.length, s.min, s.max) : this.length);
+    const r = pinStepParts(taperStep(pin, this.view === "side" ? "side" : "left", this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle), taperProblemWords);
+    this.problem = r.problem;
+    return r.parts;
+  }
+
   protected drawing(view: PinEndView, beyond: number | null): HoleDrawing | null {
     const s = this.size;
     const pin = dinTaper(s.diameter, s.a, this.range ? nearestLength(this.length, s.min, s.max) : this.length);
@@ -612,6 +738,8 @@ abstract class SolidRivetTool extends PinTool<RivetView> {
   protected readonly noun = "rivet";
   protected view: RivetView = "front";
   protected readonly views = RIVET_VIEWS;
+  /** the family whose heads and sizes the one-call step builds (machine op 1003) */
+  protected abstract readonly family: RivetFamily;
   protected abstract readonly sizes: readonly RivetSize[];
   protected abstract readonly heads: readonly HeadChoice[];
   protected abstract size: RivetSize;
@@ -644,6 +772,31 @@ abstract class SolidRivetTool extends PinTool<RivetView> {
     this.centreLines = v.flag("centre");
   }
 
+  /** The rivet's parts at `at`, turned by `angle`: the module builds its heads, checks it and places its drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    this.problem = null;
+    startMachineWasm();
+    const beyond = this.centreLines ? CENTRE_BEYOND_MM * scale : null;
+    const step = rivetStep(this.family, this.size.mm, this.length, this.head, this.second, this.view, beyond, at, angle);
+    if (step.status === 1) {
+      // no head of that size: headOf keeps the reason (the head first, then the second) as drawing() does
+      if (this.headOf(this.head, this.size.mm) && this.second) this.headOf(this.second, this.size.mm);
+      return null;
+    }
+    if (step.status === 2) {
+      this.problem = rivetProblemWords(step.code, step.sunk);
+      return null;
+    }
+    const d = step.drawing;
+    return [
+      ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+      ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+      ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+    ];
+  }
+
   protected drawing(view: RivetView, beyond: number | null): HoleDrawing | null {
     this.problem = null;
     const d = this.size.mm;
@@ -671,6 +824,7 @@ export class LargeRivetTool extends SolidRivetTool {
     { value: "countersunk", label: "Flat Countersunk Head" },
     { value: "oval", label: "Oval Countersunk Head" },
   ];
+  protected readonly family = "large";
   protected size = LARGE_RIVETS[2];
   protected length = 2 * INCH;
   protected head: HeadType = "button";
@@ -697,6 +851,7 @@ export class SmallRivetTool extends SolidRivetTool {
     { value: "truss", label: "Truss Head" },
     { value: "countersunk", label: "Flat Countersunk Head" },
   ];
+  protected readonly family = "small";
   protected size = SMALL_RIVETS[6];
   protected length = INCH;
   protected head: HeadType = "button";
@@ -723,6 +878,7 @@ export class RivetDinTool extends SolidRivetTool {
   protected readonly label = "Rivet (DIN)";
   protected readonly sizes = DIN_RIVETS;
   protected readonly heads = DIN_HEADS;
+  protected readonly family = "din";
   protected size = DIN_RIVETS[8];
   protected length = 12;
   protected head: HeadType = "round";
@@ -787,6 +943,29 @@ export class TubularRivetTool extends PinTool<TubularView> {
     this.form = v.choice("form") === "b" ? "b" : "a";
     this.uncompressed = v.flag("uncompressed");
     this.centreLines = v.flag("centre");
+  }
+
+  /** The set's parts at `at`, turned by `angle`, its hidden lines dashed: the module places them all in one call (machine op 2206). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    this.problem = null;
+    startMachineWasm();
+    const hd = hiddenDashing(scale);
+    const beyond = this.centreLines ? CENTRE_BEYOND_MM * scale : null;
+    const t = { size: this.size, length: this.increments ? nearestLength(this.length) : this.length, form: this.form, uncompressed: this.uncompressed };
+    const step = tubularStep(t, this.view, beyond, at, angle, { dash: hd.dash, period: hd.period, dashed: hd.dashedStyle !== null });
+    if (step.status === 1) {
+      this.problem = tubularProblemWords(step.code, step.value);
+      return null;
+    }
+    const d = step.drawing;
+    return [
+      ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+      ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+      ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+      ...hiddenPartsPlaced(d.hidden, step.dashes, hd.dashedStyle),
+    ];
   }
 
   protected drawing(view: TubularView, beyond: number | null): (HoleDrawing & { readonly hidden: Pt[][] }) | null {
@@ -999,6 +1178,28 @@ abstract class WingNutTool extends PinTool<WingView> {
     return this.problem ? null : wingNut(w, view, beyond);
   }
 
+  /** The nut's parts at `at`, turned by `angle`, its hidden lines dashed: the module places them all in one call (machine op 2200). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    this.problem = null;
+    startMachineWasm();
+    const hd = hiddenDashing(scale);
+    const beyond = this.centreLines ? CENTRE_BEYOND_MM * scale : null;
+    const step = wingStep(this.wing(this.size, this.style), this.view, beyond, at, angle, { dash: hd.dash, period: hd.period, dashed: hd.dashedStyle !== null });
+    if (step.status === 1) {
+      this.problem = wingProblemWords(step.code);
+      return null;
+    }
+    const d = step.drawing;
+    return [
+      ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+      ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+      ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+      ...hiddenPartsPlaced(d.hidden, step.dashes, hd.dashedStyle),
+    ];
+  }
+
   override solid(): Solid | null {
     const w = this.wing(this.size, this.style);
     return wingProblem(w) ? null : wingNutSolid(w);
@@ -1164,8 +1365,26 @@ abstract class RingTool extends PinTool<RingView> {
     return d && prism([d.outlines[0], ...d.circles.map((c) => circleOutline(c.center, c.radius, 16))], 0, this.size.ring.thickness);
   }
 
+  /** The ring's parts at `at`, turned by `angle`: the module places its drawing in one call (machine op 2201). */
+  private placedRing(at: Pt, angle: number): Part[] | null {
+    if (this.scale() === null) return null;
+    this.problem = null;
+    startMachineWasm();
+    const step = retainingRingStep(this.size.ring, this.view, at, angle);
+    if (step.status === 1) {
+      this.problem = ringProblemWords(step.code);
+      return null;
+    }
+    const d = step.drawing;
+    return [
+      ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+      ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+      ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+    ];
+  }
+
   protected shapes(at: Pt, angle: number): Part[] | null {
-    const parts = super.shapes(at, angle);
+    const parts = this.placedRing(at, angle);
     return parts && this.locus ? [...parts, { kind: "locus", at }] : parts;
   }
 }

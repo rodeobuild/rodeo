@@ -8,6 +8,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import type { HoleDrawing } from "./machineShapes.ts";
 import { NO_WASM } from "@rodeo.build/format";
+import { dashPiecesTs } from "@rodeo.build/geom/hiddenDashes";
 import { wasm } from "./wasm.ts";
 
 /** A fastener drawing with its hidden (dashed) lines. */
@@ -303,13 +304,33 @@ export interface Rivet {
   readonly second: Head | null;
 }
 
+/** Why the rivet can't be drawn: 0 when it can, else 1 (length not above 0), 2 (length not above its countersunk heads, `sunk` mm), 3 (a head not wider than the shank). */
+export function rivetCheck(r: Rivet): { readonly code: number; readonly sunk: number } {
+  if (!(r.length > 0)) return { code: 1, sunk: 0 };
+  const sunk = (countersunk(r.head) ? r.head.height : 0) + (r.second && countersunk(r.second) ? r.second.height : 0);
+  if (!(r.length > sunk)) return { code: 2, sunk };
+  for (const h of [r.head, r.second]) if (h && !(h.across > r.diameter)) return { code: 3, sunk };
+  return { code: 0, sunk };
+}
+
+/** The words for a rivetCheck code (null for 0). */
+export function rivetProblemWords(code: number, sunk: number): string | null {
+  switch (code) {
+    case 1:
+      return "the length must be more than 0";
+    case 2:
+      return `the length must be more than its countersunk heads take (${round2(sunk)} mm)`;
+    case 3:
+      return "a head must be wider than the shank";
+    default:
+      return null;
+  }
+}
+
 /** Why the rivet can't be drawn, or null. */
 export function rivetProblem(r: Rivet): string | null {
-  if (!(r.length > 0)) return "the length must be more than 0";
-  const sunk = (countersunk(r.head) ? r.head.height : 0) + (r.second && countersunk(r.second) ? r.second.height : 0);
-  if (!(r.length > sunk)) return `the length must be more than its countersunk heads take (${round2(sunk)} mm)`;
-  for (const h of [r.head, r.second]) if (h && !(h.across > r.diameter)) return "a head must be wider than the shank";
-  return null;
+  const c = rivetCheck(r);
+  return rivetProblemWords(c.code, c.sunk);
 }
 
 /** A solid rivet from the front, head up, or from the top, looking down on its head. */
@@ -399,9 +420,20 @@ export function setAllowance(s: TubularRivet["size"]): number {
   return ((s.flange ** 2 - s.outside ** 2) * s.height) / (4 * s.outside * s.wall);
 }
 
-export function tubularProblem(t: TubularRivet): string | null {
+/** tubularCheck's code: 0 when the set can be drawn, else 1 (the length not above what setting its end takes; `value` is that, mm). */
+export function tubularCheck(t: TubularRivet): { readonly code: number; readonly value: number } {
   const take = setAllowance(t.size);
-  return t.length > take ? null : `the length must be more than setting its end takes (${round2(take)} mm)`;
+  return t.length > take ? { code: 0, value: 0 } : { code: 1, value: take };
+}
+
+/** The words for a tubularCheck code (null for 0). */
+export function tubularProblemWords(code: number, value: number): string | null {
+  return code === 1 ? `the length must be more than setting its end takes (${round2(value)} mm)` : null;
+}
+
+export function tubularProblem(t: TubularRivet): string | null {
+  const c = tubularCheck(t);
+  return tubularProblemWords(c.code, c.value);
 }
 
 /** A tubular rivet set, from the side (its head at the left, the tube's unset length dashed past the set end) or from the top. */
@@ -498,4 +530,142 @@ export function tubularRivet(t: TubularRivet, view: TubularView, beyond: number 
   const s = t.size;
   const out = wasm.call(1002, [s.outside, s.flange, s.wall, s.height, t.length, t.form, t.uncompressed ? 1 : 0, view, beyond]);
   return out !== NO_WASM ? fastenerOf(out) : tubularRivetTs(t, view, beyond);
+}
+
+// The one-call step (module op 1003, rust/src/rivet_shapes.rs): a rivet of one family, its heads built from the size and
+// the head words, checked, and its drawing placed at `at` turned by `angle`. The plug-in's redraw calls it once a
+// drawing; the TypeScript body does the same steps with the functions above.
+
+/** The rivet families and their heads: large (ASME B18.1.2), small (ASME B18.1.1), DIN 660/661/662/674. */
+export type RivetFamily = "large" | "small" | "din";
+
+/** A rivet's head of `type` on a shank `d` across in its family, or null where the family has no such size. */
+export function rivetHeadOf(family: RivetFamily, type: HeadType, d: number): Head | null {
+  return family === "large" ? largeHead(type, d) : family === "small" ? smallHead(type, d) : dinHead(type, d);
+}
+
+/** A rivet's drawing placed on the sheet: its outlines, lines and circles (a centre and a radius), points already placed. */
+export interface PlacedRivet {
+  readonly outlines: Pt[][];
+  readonly lines: Pt[][];
+  readonly circles: { readonly center: Pt; readonly radius: number }[];
+}
+
+/** The outcome of a rivet step: 0 its drawing, 1 no head of that type in the family's sizes, 2 a rivetCheck code (with sunk). */
+export type RivetStep =
+  | { readonly status: 0; readonly drawing: PlacedRivet }
+  | { readonly status: 1 }
+  | { readonly status: 2; readonly code: number; readonly sunk: number };
+
+/** rivetStep in TypeScript: the same steps, and the same values to the bit, as machine.wasm's op 1003. */
+export function rivetStepTs(family: RivetFamily, mm: number, length: number, head: HeadType, second: HeadType | null, view: RivetView, beyond: number | null, at: Pt, angle: number): RivetStep {
+  const h = rivetHeadOf(family, head, mm);
+  if (!h) return { status: 1 };
+  const sec = second ? rivetHeadOf(family, second, mm) : null;
+  if (second && !sec) return { status: 1 };
+  const r: Rivet = { diameter: mm, length, head: h, second: sec };
+  const check = rivetCheck(r);
+  if (check.code !== 0) return { status: 2, code: check.code, sunk: check.sunk };
+  const d = rivetTs(r, view, beyond);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const place = (p: Pt): Pt => ({ x: at.x + p.x * c - p.y * s, y: at.y + p.x * s + p.y * c });
+  return {
+    status: 0,
+    drawing: {
+      outlines: d.outlines.map((run) => run.map(place)),
+      lines: d.lines.map((run) => run.map(place)),
+      circles: d.circles.map((k) => ({ center: place(k.center), radius: k.radius })),
+    },
+  };
+}
+
+/** A step's answer as machine.wasm returns it: its status, a check's code and sunk, the placed runs flat with their counts. */
+interface FlatStep {
+  readonly status: number;
+  readonly code: number;
+  readonly sunk: number;
+  readonly outlines: Float64Array;
+  readonly outlineLens: readonly number[];
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly circles: Float64Array;
+}
+
+/** The rivet step's outcome from the module's answer. */
+function stepOf(v: unknown): RivetStep {
+  const f = v as FlatStep;
+  if (f.status === 1) return { status: 1 };
+  if (f.status === 2) return { status: 2, code: f.code, sunk: f.sunk };
+  const circles: { center: Pt; radius: number }[] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return { status: 0, drawing: { outlines: flatRuns(f.outlines, f.outlineLens), lines: flatRuns(f.lines, f.lineLens), circles } };
+}
+
+/** A rivet from its family, size (mm), length, head words (`second` "" for none), view and beyond, placed at `at` turned by `angle`. */
+export function rivetStep(family: RivetFamily, mm: number, length: number, head: HeadType, second: HeadType | null, view: RivetView, beyond: number | null, at: Pt, angle: number): RivetStep {
+  const out = wasm.call(1003, [family, mm, length, head, second ?? "", view, beyond, at.x, at.y, angle]);
+  return out !== NO_WASM ? stepOf(out) : rivetStepTs(family, mm, length, head, second, view, beyond, at, angle);
+}
+
+// The one-call tubular step (module 22, op 2206, rust/src/fastener_step.rs): the set's check and drawing placed at `at`
+// turned by `angle`, its hidden lines dashed in the same call. Status 1 carries tubularCheck's code and value.
+
+/** The dashes for a tubular step's hidden lines: the dash and gap lengths, and whether the document's dashed line type is in use (no dashes then). */
+export interface TubularDashing {
+  readonly dash: number;
+  readonly period: number;
+  readonly dashed: boolean;
+}
+
+/** The outcome of a tubular step: 0 its placed drawing and the hidden lines' dashes, 1 a check's code (and value). */
+export type TubularStep = { readonly status: 0; readonly drawing: FastenerDrawing; readonly dashes: Pt[][] } | { readonly status: 1; readonly code: number; readonly value: number };
+
+/** tubularStep in TypeScript: tubularCheck, then tubularRivetTs placed with its hidden lines' dashes; the same values to the bit as op 2206. */
+export function tubularStepTs(t: TubularRivet, view: TubularView, beyond: number | null, at: Pt, angle: number, dashing: TubularDashing): TubularStep {
+  const check = tubularCheck(t);
+  if (check.code !== 0) return { status: 1, code: check.code, value: check.value };
+  const d = tubularRivetTs(t, view, beyond);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const place = (p: Pt): Pt => ({ x: at.x + p.x * c - p.y * s, y: at.y + p.x * s + p.y * c });
+  const dashes: Pt[][] = [];
+  if (!dashing.dashed) {
+    const flat = dashPiecesTs(d.hidden, dashing.dash, dashing.period);
+    for (let i = 0; i < flat.length; i += 4) dashes.push([place({ x: flat[i]!, y: flat[i + 1]! }), place({ x: flat[i + 2]!, y: flat[i + 3]! })]);
+  }
+  return {
+    status: 0,
+    drawing: {
+      outlines: d.outlines.map((run) => run.map(place)),
+      lines: d.lines.map((run) => run.map(place)),
+      circles: d.circles.map((k) => ({ center: place(k.center), radius: k.radius })),
+      arcs: [],
+      hidden: d.hidden.map((run) => run.map(place)),
+    },
+    dashes,
+  };
+}
+
+/** A tubular step's answer as machine.wasm returns it: its status, a check's code and value, the placed runs flat, the dashes flat. */
+interface FlatTubularStep extends FlatFastener {
+  readonly status: number;
+  readonly code: number;
+  readonly value: number;
+  readonly dashes: Float64Array;
+}
+
+/** A tubular step's outcome from the module's answer. */
+function tubularStepOf(v: unknown): TubularStep {
+  const f = v as FlatTubularStep;
+  if (f.status === 1) return { status: 1, code: f.code, value: f.value };
+  const dashes: Pt[][] = [];
+  for (let i = 0; i < f.dashes.length; i += 4) dashes.push([{ x: f.dashes[i]!, y: f.dashes[i + 1]! }, { x: f.dashes[i + 2]!, y: f.dashes[i + 3]! }]);
+  return { status: 0, drawing: fastenerOf(f), dashes };
+}
+
+/** A tubular rivet set placed at `at` turned by `angle`, its hidden lines dashed, in one call to machine.wasm (op 2206). */
+export function tubularStep(t: TubularRivet, view: TubularView, beyond: number | null, at: Pt, angle: number, dashing: TubularDashing): TubularStep {
+  const out = wasm.call(2206, [t.size.outside, t.size.flange, t.size.wall, t.size.height, t.length, t.form, t.uncompressed ? 1 : 0, view, beyond, at.x, at.y, angle, dashing.dash, dashing.period, dashing.dashed ? 1 : 0]);
+  return out !== NO_WASM ? tubularStepOf(out) : tubularStepTs(t, view, beyond, at, angle, dashing);
 }
