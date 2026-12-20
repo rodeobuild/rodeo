@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { openVwx } from "@rodeo.build/vwx";
+import { openVwx } from "./index.ts";
 
 const root = process.argv[2] ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");
 const files: string[] = [];
