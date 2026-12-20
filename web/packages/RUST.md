@@ -581,6 +581,26 @@ Then note the port on the format's ledger page in `docs/formats/` (its Rodeo cod
 What the Rust port has not reached yet, written down when opt-wire-raw went to main and the live editor. The speed
 side (ported but slower, or paying for its crossings) is the Weak points list below. Take a line out when its port lands.
 
+**Still TypeScript in the editor (scout, 2026-12-20 evening), by hot path × size.** Under way: screen dimension layout and
+measureShape (team dims), theatre scene transitions, DMX patch and magic sheet (theatrescenes), site draw/kit helpers and
+the study kinds (sitekit), timelapse GIF (gif). Not started:
+- **3D view index building** (app/view3d.ts: fillIndex, lightTriangles, flatRuns, positionsOf, faceNormals, lineDistances):
+  the lighter frame's triangle pick runs every redraw; time lightTriangles during orbit first. The rest is tied to THREE.
+- **Site model redraw assembly** (app/siteModel.ts: planParts, solidParts, contourCurves, stripes, automaticStations): the
+  terrain maths is already site.wasm; the lift arithmetic and part lists could come back flat from site.
+- **Solid-face tools' local meshes** (tools/pushPull.ts withSlab/ringSlabs/ringLines, solidEdit.ts shapeShell/applySheets/
+  sheetLines, deform.ts mapFor/previewBase, analysis.ts trianglesAt/creaseLines): per drag tick, around solidOps calls.
+- **2D tool hit tests** (tools/reshape.ts nearest/edgeAt/vertexAt, split.ts crossings/wallCrossings, select.ts
+  polygonSelect/marqueeSelect/planBounds, poly.ts boundaryAt): O(n) screen-mapped scans per pointer move, no index.
+- **Attribute-map UV maths** (geom/src/attrmap3dMath.ts has no Rust; tools/attrmap3d.ts, attrmap.ts per drag move).
+- **LISP command geometry** (cadplugins/lisp/builtins/commands/modify.ts offsetShape/joinPieces/cornerOf/trimLine, draw.ts
+  arcThrough/arcWithRadius/ringFaces, extra.ts hitsOnLine/linePieces): beside the LISP curves in geom module 20.
+- **Writers on generate/import** (app/buildingWrite.ts writeBuilding, slabRing, boxUvs; sitecontext/writer.ts): big, one-off.
+- **Theatre 3D beams** (looks/beamShape.ts is pure; beams3d.ts rebuilds on each drawing change with a JSON signature).
+- Smaller: machine.ts residue (holeParts, slotParts, springParts, trapezoidFlats), engineeringProperties.ts section
+  properties, tools/cloud.ts cloudOutline, tools/gis.ts graticule, dividingLines.ts, tools/segments.ts, roofFace.ts,
+  theatre numbering valuesAt, fitDistance and spinPath in render/animationPath.ts, cutListWindow.ts using cutListOf.
+
 - (Render layers' unpremultiply is in raster.wasm, op 1906 (picture_pass.rs), routed from raster's `unpremultiply.ts` and used by render/passes.ts; `unpremultiplyWasm.check.ts`: 1,500 made-up pictures and the hand cases equal to the bit between the module, `unpremultiplyTs` and main's frozen copy; 716 changed; 1024 × 768 TypeScript 1.95 ms, module 0.77 ms. Not routed: `cubeOf` is one colour's scalar step and `hashColour` one string's hash, neither a loop over a picture, so a call would cost more than the arithmetic.)
 - (Light coverage map's heat-map picture is in stage.wasm, op 306 (coverage_image.rs), from `coverageImage.ts`; the editor's coverageMap.ts puts the bytes on its canvas. `coverageImageWasm.check.ts`: 1,200 made-up lux grids (sizes 1 × 1 to 96 × 64, zeros, negatives, NaN, infinities, tops from zero to NaN) equal to the bit between the module, `coverageRgbaTs` and main's frozen copy (`coverageImageMain.ref.ts`), none handed over. 96 × 64 map: TypeScript 0.25 ms, module 0.06 ms.)
 - (Building's SVG pictures are in building.wasm, module 34: op 3401 planSvg and op 3402 solidsSvg (picture_svg.rs), from `packages/building/src/pictureSvg.ts`; the editor's features/building/picture.ts looks each part's material up and calls them. `pictureSvgWasm.check.ts`: 1,000 plans (every shape kind, odd pens, fills, weights, NaN coordinates, empty plans) and 1,000 solids (faces of 0 to 14 corners, colours that are not hex, clear and solid, all five views, widths 1 to 1,200) equal to the byte between the module, planSvgTs/solidsSvgTs and main's frozen copy (pictureSvgMain.ref.ts); none handed over. engine.check.ts still passes.)
