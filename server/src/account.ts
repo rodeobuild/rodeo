@@ -39,7 +39,8 @@ export function registerAccount(app: Hono): void {
 /**
  * Deletes an account and what it owns: its drawings (with their versions, voice notes and
  * comments), its memberships and sessions. Its comments and versions on others' drawings stay,
- * shown as "Former member", and its voice notes are removed. A subscription is cancelled.
+ * shown as "Former member", and its voice notes are removed. A subscription is cancelled. Its
+ * cloud renders' pictures go at the next housekeeping (sweepRenders).
  */
 export async function deleteAccount(user: UserRow): Promise<void> {
   const owned = all<{ id: string }>("SELECT id FROM files WHERE owner_id = ?", user.id).map((r) => r.id);

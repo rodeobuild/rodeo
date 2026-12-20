@@ -381,6 +381,11 @@ in the editor). Its side bar has three groups of tabs:
 - Server. Settings sets the credit new accounts start with and makes tagged links; System shows
   the server's health, what it is set up with, and the admin log: every step an admin took.
 
+The privacy page is `/privacy` (web/privacy.html), linked from Help > Privacy…, the sign-in
+dialog, Account…, AI Credit… and Rodeo Plus. It says in plain words what the server keeps and who
+else sees it, checked against the code: when a feature changes what is sent, kept or shared
+(a new sign-in provider, a new processor, a retention period), change the page with it.
+
 Visits come from the editor (web/src/app/visits.ts): a word when it opens, each minute while it
 is in front, when a drawing opens (its kind only), how the check after a file comes in was
 answered, when one of its prompts comes on screen, is taken up or is closed (the start screen's

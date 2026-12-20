@@ -22,7 +22,7 @@ import { appServer } from "../../platform/shellNet.ts";
 import { signInFromApp } from "./appSignIn.ts";
 import { benefitList } from "./benefits.ts";
 import { config, loadConfig } from "./config.ts";
-import { field, openModal, type Modal } from "./dialog.ts";
+import { field, openModal, privacyLink, type Modal } from "./dialog.ts";
 
 export type Provider = ServerConfig["auth"]["oauth"][number];
 
@@ -241,6 +241,7 @@ export function openSignIn(reason: string, onClose?: () => void, start: SignInSt
     h("h2", { cls: "signin-title", text: reason || "Sign in or create an account" }),
     h("p", { cls: "signin-lead", text: "New here? Signing in makes your account. No password needed." }),
     area,
+    h("p", { cls: "signin-aside-fine" }, privacyLink("What Rodeo keeps about you, and who sees it")),
   );
 
   // signed in while the dialog is open (the provider's window, the emailed link in another tab): done

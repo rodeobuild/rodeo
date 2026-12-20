@@ -1,5 +1,5 @@
 // Copies the built web editor (../web/dist) into desktop/app, the folder Tauri serves.
-// Source maps and the web-only pages (service worker, manifest, admin, gallery, convert,
+// Source maps and the web-only pages (service worker, manifest, admin, gallery, convert, privacy,
 // render worker) are left out: the desktop app does not need them.
 import { existsSync, readdirSync, readFileSync, statSync, copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -24,7 +24,7 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
-const skipNames = new Set(["sw.js", "manifest.webmanifest", "admin.html", "gallery.html", "convert.html", "render-worker.html"]);
+const skipNames = new Set(["sw.js", "manifest.webmanifest", "admin.html", "gallery.html", "convert.html", "render-worker.html", "privacy.html"]);
 
 function skip(name) {
   return name.endsWith(".map") || skipNames.has(name);

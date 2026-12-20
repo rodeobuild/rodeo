@@ -1,6 +1,6 @@
 // Serves the built editor (WEB_DIST): long cache for /assets, no cache for index.html and
-// sw.js, admin.html at /admin (the admin page, admin.ts), and index.html for any other page
-// route (a single-page app).
+// sw.js, the pages beside the editor (admin.html at /admin, the admin page, admin.ts; privacy.html
+// at /privacy), and index.html for any other page route (a single-page app).
 //
 // Each deploy replaces the build, but a page opened before it still runs the old one, and it
 // fetches parts of it later (the 3D view, rendering, exporters) by their old hashed names. So
@@ -20,6 +20,8 @@ import { injectPage, pageExtrasFor } from "./page.ts";
 import { DAY, fileStream } from "./util.ts";
 
 const ARCHIVE = join(config.dataDir, "assets");
+/** the pages beside the editor, each at an address of its own without .html */
+const PAGES: Readonly<Record<string, string>> = { "/admin": "admin.html", "/privacy": "privacy.html" };
 const KEEP_MS = 7 * DAY;
 
 /** Copies the build's assets into the archive, marking the ones it has as in use now. */
@@ -105,9 +107,11 @@ export function registerStatic(app: Hono): void {
         if (size !== null) target = old;
       }
     }
-    if (pathname === "/admin/") return c.redirect("/admin", 301);
-    if (pathname === "/admin") {
-      target = join(root, "admin.html");
+    const pageAt = pathname.replace(/(.)\/$/, "$1");
+    const page = Object.hasOwn(PAGES, pageAt) ? PAGES[pageAt] : undefined;
+    if (page && pageAt !== pathname) return c.redirect(pageAt, 301);
+    if (page) {
+      target = join(root, page);
       size = await fileSize(target);
     }
     // With APP_URL, the site's root is the landing page; the editor is on the app's host (hostSplit answers its links)
@@ -179,7 +183,9 @@ export function registerStatic(app: Hono): void {
     // opened in a frame: an old service worker must not keep it as the editor's offline copy
     const isMoved = rel === "/moved.html";
     if (isMoved) c.header("X-Openvwx-Page", "moved");
-    if (isIndex || isAdmin || isMoved || rel.endsWith("/sw.js")) c.header("Cache-Control", "no-cache");
+    // the privacy page is public (no noindex, unlike the admin page), but like it is never cached, so a deploy shows at once
+    const isPage = isAdmin || target === join(root, "privacy.html");
+    if (isIndex || isPage || isMoved || rel.endsWith("/sw.js")) c.header("Cache-Control", "no-cache");
     else if (rel.startsWith("/assets/")) c.header("Cache-Control", "public, max-age=31536000, immutable");
     else c.header("Cache-Control", "public, max-age=3600");
     // a share or embed link's page carries its preview (Open Graph, oEmbed) and an embed its poster (page.ts)

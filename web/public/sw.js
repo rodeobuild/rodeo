@@ -5,7 +5,7 @@
 // - the app shell ("./" and "./index.html") is precached at install
 // - /assets/* (hashed by the build, so never stale) is cache-first, filled as used
 // - page navigations are network-first; the cached index.html is the offline fallback
-//   (not for the admin page, /admin, the gallery, /gallery, the converter, /convert and /viewer,
+//   (not for the admin page, /admin, the privacy page, /privacy, the gallery, /gallery, the converter, /convert and /viewer,
 //   the user guide, /guide, the tutorials, /learn, the forum, /forum, or the page a sign-in window ends on, /signed-in.html,
 //   which are left to the network; nor is a share or embed link's own page kept as the shell)
 // - /api/* is never cached
@@ -19,6 +19,7 @@ const INDEX = new URL("./index.html", self.registration.scope).href;
 const ASSETS = new URL("./assets/", self.registration.scope).pathname;
 const API = new URL("./api/", self.registration.scope).pathname;
 const ADMIN = new URL("./admin", self.registration.scope).pathname;
+const PRIVACY = new URL("./privacy", self.registration.scope).pathname;
 const GALLERY = new URL("./gallery", self.registration.scope).pathname;
 const CONVERT = new URL("./convert", self.registration.scope).pathname;
 const VIEWER = new URL("./viewer", self.registration.scope).pathname;
@@ -58,6 +59,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith(API)) return; // never cached: the default network fetch
   if (url.pathname === ADMIN || url.pathname === `${ADMIN}.html`) return; // nor the admin page
+  if (url.pathname === PRIVACY || url.pathname === `${PRIVACY}.html`) return; // nor the privacy page
   // nor the gallery's pages: they are not the editor, and must not take the shell's place
   if (url.pathname === GALLERY || url.pathname.startsWith(`${GALLERY}/`) || url.pathname === `${GALLERY}.html`) return;
   // nor the converter's pages, which the server writes per conversion; caching one as the shell would open it offline in place of the editor

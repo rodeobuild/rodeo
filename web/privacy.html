@@ -1,0 +1,544 @@
+<!doctype html>
+<!--
+  The privacy page, served at /privacy (server/src/static.ts, PAGES). Each line here was checked
+  against the code that does it: when a feature changes what is sent, kept or shared, change this
+  page with it, and move the date at the top. Four facts are not in the code and were given by the owner on
+  20 December 2026: who runs Rodeo, where its server is, the contact address, and the law that applies.
+  The editor links here from its dialogs (web/src/features/account), and in the apps it opens the
+  page on the Rodeo site (privacyHref in dialog.ts).
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Privacy | Rodeo</title>
+    <meta name="description" content="What Rodeo keeps about you, who else sees it, how long it is kept, and how to have your account deleted." />
+    <meta name="theme-color" content="#0b0c0e" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <!-- site:theme -->
+    <link rel="stylesheet" href="./src/privacy/privacy.css" />
+  </head>
+  <body>
+    <!-- the site's header (src/site/chrome.ts) -->
+    <!-- site:nav none --><!-- /site:nav -->
+
+    <div class="pv-layout">
+      <nav class="pv-toc" aria-label="On this page">
+        <p class="pv-toc-label">On this page</p>
+        <ol>
+          <li><a href="#who">Who runs Rodeo</a></li>
+          <li><a href="#no-account">Without an account</a></li>
+          <li><a href="#visits">Counting visits</a></li>
+          <li><a href="#account">Your account</a></li>
+          <li><a href="#connections">Agent connections</a></li>
+          <li><a href="#cookies">Cookies and browser storage</a></li>
+          <li><a href="#cloud">Cloud drawings and sharing</a></li>
+          <li><a href="#gallery">The gallery</a></li>
+          <li><a href="#ai">AI agents, voice and cloud renders</a></li>
+          <li><a href="#payments">Payments</a></li>
+          <li><a href="#send">Send a file</a></li>
+          <li><a href="#forum">The forum</a></li>
+          <li><a href="#feedback">Feedback and error reports</a></li>
+          <li><a href="#emails">Emails</a></li>
+          <li><a href="#services">Other services</a></li>
+          <li><a href="#apps">The apps</a></li>
+          <li><a href="#keep">How long things are kept</a></li>
+          <li><a href="#delete">Deleting your account</a></li>
+          <li><a href="#rights">Your rights</a></li>
+        </ol>
+      </nav>
+
+      <main class="pv-main" id="main">
+        <h1>Privacy</h1>
+        <p class="pv-updated">Last changed 20 December 2026</p>
+        <p class="pv-lead">
+          Rodeo is a CAD editor that runs in your browser. You can use it without an account, and then your drawings stay on
+          your device. This page says what reaches Rodeo's server, what is kept and for how long, who else sees it, and how to
+          have your account deleted.
+        </p>
+
+        <section class="pv-summary" aria-labelledby="summary">
+          <h2 id="summary">In short</h2>
+          <ul>
+            <li>No ads, no advertising or analytics companies, and no tracking cookies. The only cookies are the ones that keep you signed in.</li>
+            <li>
+              Drawings you open from your computer stay in your browser, unless you save them to the cloud, share them, or use a
+              feature that sends them (the agents, cloud renders, Send a file, or a bug report with the file attached).
+            </li>
+            <li>Visits are counted without cookies and without keeping your IP address.</li>
+            <li>An account holds your email address, your name and the drawings you save to the cloud. You can delete it, with its drawings, at any time.</li>
+            <li>Payments go through Stripe. Rodeo never sees your card.</li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="who">
+          <h2 id="who">Who runs Rodeo</h2>
+          <p>
+            Rodeo, at rodeo.build, is run by Cal Bass, an individual in the United Kingdom. Its
+            server, with the database and the drawings saved to the cloud, is in Helsinki, Finland (Hetzner).
+            For anything on this page, email <a href="mailto:privacy@rodeo.build">privacy@rodeo.build</a>.
+          </p>
+          <p>“We” on this page means the person who runs Rodeo.</p>
+        </section>
+
+        <section aria-labelledby="no-account">
+          <h2 id="no-account">Using Rodeo without an account</h2>
+          <p>
+            The editor runs in your browser. A drawing you open from your computer is read and edited there, and it isn't
+            uploaded. Your browser also keeps a few things for you on this device: your recent drawings, a copy of unsaved
+            changes in case the tab closes, your preferences, the plug-ins and script palettes you add, your Agents
+            conversations, and the keys that let you delete the Send a file links you made. Clearing this site's data in your
+            browser removes them. The editor also stores itself in your browser so it can open offline.
+          </p>
+          <p>
+            Some things still reach our server without an account: the visit counts below, error reports when something breaks,
+            and anything you choose to send us, such as a bug report, a file sent with Send a file, or a forum post.
+          </p>
+          <p>
+            The Sun Study's Use My Location button asks your browser for your position only when you press it. The place you
+            choose is remembered in your browser.
+          </p>
+        </section>
+
+        <section aria-labelledby="visits">
+          <h2 id="visits">Counting visits, without cookies</h2>
+          <p>
+            To know how many people use Rodeo, the editor tells our server when it opens, once a minute while it's in front, and
+            when a drawing opens. With the opening visit it sends how you arrived (in the editor, from a share link, an invite,
+            an embed or the installed app), the name of the site that linked you (such as news.ycombinator.com, never the page),
+            a campaign tag in the address (<code>utm_source</code> or <code>ref</code>), and your kind of device (phone, tablet or
+            desktop). When a drawing opens, only its kind is sent, such as “vwx” or “dwg”: never its name or its contents.
+          </p>
+          <p>
+            The server tells visitors apart by a code made from your IP address and browser, mixed with a secret that changes
+            every day and is then replaced. So you count once a day, and you can't be followed from one day to the next. Your IP
+            address isn't written to the database. For each visitor and day we keep when they came and were last there, how
+            they arrived, the country (which Cloudflare tells us), the browser's name and the system (such as Chrome on macOS),
+            how many drawings they opened, and, where Cloudflare's visitor location headers are turned on, the city, the region
+            and a position rounded to about 10 km. If you're signed in, that day's record names your account. These records are
+            kept for 400 days, to compare a month with the same month a year before.
+          </p>
+          <p>
+            Counts of some of what you do, such as the sign-in dialog being opened and the converter's steps, are kept as day
+            totals with no visitor attached.
+          </p>
+          <p>No cookie is set for this, and nothing is stored on your device.</p>
+        </section>
+
+        <section aria-labelledby="account">
+          <h2 id="account">Your account</h2>
+          <p>
+            An account is optional. It adds cloud drawings, version history, live collaboration, comments, the AI agents, cloud
+            renders and the forum.
+          </p>
+          <ul>
+            <li>
+              <strong>Signing in with Google:</strong> Google tells us your email address (only when Google says it is verified),
+              your name, the address of your profile picture, and an ID for your Google account. Nothing else from your Google
+              account, and never your password.
+            </li>
+            <li>
+              <strong>Signing in with Microsoft:</strong> Microsoft tells us your email address and your name, and an ID for your
+              Microsoft account.
+            </li>
+            <li>
+              <strong>Signing in with GitHub:</strong> GitHub tells us your name (or your username if you have no name), the
+              address of your profile picture, a number that identifies your GitHub account, and your primary verified email
+              address.
+            </li>
+            <li>Only the sign-in methods this Rodeo server has set up are offered.</li>
+            <li>
+              <strong>Signing in by email:</strong> we email you a link that works once, within 15 minutes. The email also has a
+              six-digit code, which you can type where you asked for the link. Five wrong codes stop the link working.
+            </li>
+            <li>
+              <strong>What we keep:</strong> your email address; your name (the one you give, or the part of your email before the
+              @ until you change it); the address of your profile picture; when you joined; where in the editor your sign-in
+              began; your plan; your AI credit; roughly when you last used Rodeo; and, if you've paid, the IDs Stripe gave your
+              payments and subscription.
+            </li>
+            <li>
+              <strong>Limits on sign-in:</strong> an email address can ask for five sign-in links an hour, and an IP address
+              twenty. For these limits the server holds your IP address in its memory, for up to an hour and a half. It isn't
+              written to the database, and it is lost when the server restarts.
+            </li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="connections">
+          <h2 id="connections">Agent connections</h2>
+          <p>
+            An agent app (such as Claude Code or Cursor) can connect to your account in two ways: with a personal access token
+            you create in Rodeo, or by signing in through Rodeo's own sign-in page, where you choose what the app may do.
+          </p>
+          <ul>
+            <li>
+              A personal access token: we keep a hash of it, not the token itself, along with its name, when it was made, when it
+              was last used, and the name of the app that last used it. A token has no end date. It works until you delete it.
+            </li>
+            <li>
+              Signing in through Rodeo's page: the app gets an access token that lasts an hour, and a refresh token that lasts 60
+              days and is renewed each time it is used. We keep only their hashes, and the app's name and when it was last used.
+              You can disconnect the app from your account at any time, and that ends its access.
+            </li>
+            <li>
+              Tool results from your open drawing pass through our server on their way back to the agent, and are not kept. The
+              server keeps only the list of tools your open tab offers, so an agent can still see them when no tab is open.
+            </li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="cookies">
+          <h2 id="cookies">Cookies and browser storage</h2>
+          <p>Rodeo sets these cookies, and no others. None of them is sent to a third party.</p>
+          <ul>
+            <li><code>ovx_session</code>: keeps you signed in. It lasts 30 days after you last used Rodeo, and signing out ends it.</li>
+            <li>
+              <code>ovx_wide</code>: a yearlong marker that lets the sign-in reach the site's other address, used only where the
+              editor and the site have separate addresses.
+            </li>
+            <li><code>ovx_oauth</code>: holds the security check of a Google, Microsoft or GitHub sign-in, for up to 10 minutes.</li>
+            <li><code>ovx_oauth_req</code>: holds the request of an agent's sign-in, for up to 30 minutes.</li>
+          </ul>
+          <p>
+            Your preferences, the theme, your recent drawings and the other things the editor remembers are kept in your
+            browser's own storage, not in cookies, and they stay on your device until you clear them.
+          </p>
+        </section>
+
+        <section aria-labelledby="cloud">
+          <h2 id="cloud">Cloud drawings and sharing</h2>
+          <ul>
+            <li>
+              A drawing you save to the cloud is stored on our server: its versions, a thumbnail, its name and any version labels.
+              The free plan keeps the newest 10 versions of each drawing. Rodeo Plus keeps all of them.
+            </li>
+            <li>
+              Comments on a drawing are stored with it: their text, their pins and redlines, and voice notes (recordings of up to
+              two minutes that you make). A voice note that is not attached to a comment is deleted after a day.
+            </li>
+            <li>
+              In live collaboration your edits pass through our server to the others in the drawing. The server keeps them until
+              the next saved version. People in the drawing see your name, your picture and where your pointer is.
+            </li>
+            <li>
+              You choose who can open a drawing. When you invite someone by email, we email them your name, the drawing's name
+              and a link. The link works once and lasts 14 days.
+            </li>
+            <li>
+              Share links are public: anyone with the link can view the drawing, and download it if you allow that, until you turn
+              the link off. A link's preview pictures are removed within 30 minutes of it being turned off.
+            </li>
+            <li>
+              Rodeo's admins can see your account's details, such as your email address, name and plan. They can also suspend an
+              account or delete it.
+            </li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="gallery">
+          <h2 id="gallery">The gallery</h2>
+          <p>
+            Publishing a drawing to the gallery makes one version of it visible to anyone, with the credit name and the licence
+            you choose. Unpublishing takes it down and turns off its share link. The entry's details (its title, description,
+            tags, credit and cover picture) stay on our server, but it is no longer shown. Deleting your account deletes its
+            gallery entries.
+          </p>
+          <p>
+            Someone who makes their own copy of a gallery drawing keeps the title, credit and licence it was published under,
+            even after the original is unpublished. Someone who reports a gallery drawing may give an email address, which is
+            kept with the report.
+          </p>
+        </section>
+
+        <section aria-labelledby="ai">
+          <h2 id="ai">AI agents, voice and cloud renders</h2>
+          <h3>The agents</h3>
+          <p>
+            The Agents panel needs an account and AI credit. When you send a message, the editor sends your conversation, and what
+            the agent reads from your drawing to do the work (the plan as text, measurements, and pictures of the views up to 2048
+            pixels on the longest side, 1280 by default), to our server. Our server passes it on to the model's provider:
+            OpenRouter by default, which passes it on to the model's maker, or Anthropic if this server is set up to use Anthropic
+            directly. Their own privacy terms cover what they do with it.
+          </p>
+          <p>
+            Our server passes the conversation through and doesn't keep it. Your conversations are saved in your browser. For each
+            request we keep a ledger row with the model, how many tokens went in and out, what it cost, and when. That history
+            stays until your account is deleted.
+          </p>
+          <h3>Voice commands</h3>
+          <p>
+            A voice command is a recording of up to 30 seconds. It goes through our server to a speech model provider, which
+            writes down what was said, along with the names of your drawing's classes and layers (up to 80), which help it
+            recognise them. The recording is passed on once and never kept. The request is recorded in your credit history as
+            above.
+          </p>
+          <h3>AI Render</h3>
+          <p>
+            The picture you restyle goes through our server to an image model provider, and is passed on once. It isn't kept. The
+            cost is recorded in your credit history.
+          </p>
+          <h3>Cloud renders</h3>
+          <p>
+            A cloud render (Render Image with Cloud GPU) sends the scene you're rendering (the model as the 3D view shows it, its
+            textures, lights and Site Context, the render settings, the sun, the views and the picture's size) through our server
+            to a GPU worker at Modal, which renders it. We keep the job and its finished pictures for 7 days, then delete them. The
+            cost is recorded in your credit history. Deleting your account removes its jobs, and their pictures are removed at the
+            next clean-up, within 30 minutes.
+          </p>
+        </section>
+
+        <section aria-labelledby="payments">
+          <h2 id="payments">Payments</h2>
+          <p>
+            Rodeo Plus and AI credit are paid for through Stripe. Stripe takes your card details, and Rodeo never sees them. With
+            each payment we give Stripe your email address and your Rodeo account ID, so that the payment reaches your account.
+          </p>
+          <p>
+            We keep the customer and subscription IDs Stripe gives back, the price your Rodeo Plus is on and when it started and
+            renews, when it runs until, and each top-up in your AI credit history, with Stripe's ID for the payment. Each month of
+            Rodeo Plus credit is recorded once.
+          </p>
+          <p>
+            Donations made through Stripe payment links aren't tied to an account. Rodeo logs the amount and currency of each one,
+            and not who gave it.
+          </p>
+          <p>
+            You change or cancel Rodeo Plus in Stripe's billing page, which you reach from the account menu. Stripe's own privacy
+            policy covers what Stripe keeps.
+          </p>
+        </section>
+
+        <section aria-labelledby="send">
+          <h2 id="send">Send a file</h2>
+          <p>
+            Someone can send a file without an account. The file is kept on our server, and anyone with the link can open it in
+            Rodeo or download the original. The limits depend on who sends it: without an account, a file of up to 100 MB, kept
+            for 7 days, and 5 sends a day; on a free account, up to 250 MB, kept for 30 days, and 20 sends a day; on Rodeo Plus, up
+            to 1 GB, kept for a year, and 100 sends a day.
+          </p>
+          <ul>
+            <li>When the time is up, the file, its picture and its logo are deleted.</li>
+            <li>
+              To count a sender's limit we keep a code made from their IP address and a daily secret, not the address. Guests are
+              counted once a day this way.
+            </li>
+            <li>
+              Each open or download is recorded with its time and the visitor's country (from Cloudflare), until the send is
+              deleted. The sender sees the counts. A Rodeo Plus sender also sees each open's time and country.
+            </li>
+            <li>A password (Rodeo Plus only) is kept as a hash.</li>
+            <li>Three reports hide a send until an admin has looked at it. The team is emailed of each report.</li>
+            <li>The sender can delete a send at any time. Deleting your account deletes the sends you made.</li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="forum">
+          <h2 id="forum">The forum</h2>
+          <p>
+            To post in the forum you need an account. Topics, posts, likes, and the pictures and files added to posts are shown
+            to everyone who visits the forum. The forum shows your name and your picture with your posts, not your email address.
+          </p>
+          <ul>
+            <li>
+              When someone replies to a topic you're watching, we email you. Each email has a link that stops the emails for that
+              topic.
+            </li>
+            <li>A file added to a post is kept while the post is. A file that isn't in any post is deleted a day after it was sent.</li>
+            <li>A file sent to the Rodeo team only can be opened by you and the team.</li>
+            <li>Posts stay in the forum when you delete your account. They are shown as posted by a former member, and the likes you gave are removed.</li>
+            <li>Pictures added to posts are kept by the forum. They are not removed when a post or an account is deleted.</li>
+            <li>The team can edit and delete posts, and reads the reports people send about them.</li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="feedback">
+          <h2 id="feedback">Feedback and error reports</h2>
+          <p>
+            <strong>Report a bug or request a feature.</strong> Each report sends what you write, the email address if you give
+            one, and, unless you untick it, technical details: Rodeo's version, your browser, system, graphics card, memory,
+            screen size, language and theme, the view, the number of layers and objects in the open drawing (never their names),
+            and what happened just before (messages shown and console errors). You can also tick a screenshot of the window, and
+            the file the report is about. The screenshot and the file are seen only by the Rodeo team, and are deleted after 90
+            days. The report is emailed to the team, with your address to reply to, and is kept until an admin deletes it. If
+            you're signed in, the report names your account.
+          </p>
+          <p>
+            <strong>Error reports</strong> are sent by the editor on its own when something breaks or runs far too slowly. Each one
+            has the error, the part of Rodeo it happened in, Rodeo's version, your browser, graphics card, memory and window size,
+            and a trail of up to 50 recent lines (messages shown, and slow steps). Anything in quotes is blanked out, so drawing
+            names don't get in. The same error is grouped, and the latest 20 of each are kept in full. They are deleted 30 days
+            after they were made. New errors are emailed to the team. If you're signed in, the report names your account.
+          </p>
+        </section>
+
+        <section aria-labelledby="emails">
+          <h2 id="emails">Emails</h2>
+          <p>The emails Rodeo sends are these. “The team” means the people who run Rodeo's admin page.</p>
+          <ul>
+            <li>To you: the sign-in link or code you asked for.</li>
+            <li>To the address someone typed: an invitation to a drawing, with your name and the drawing's name.</li>
+            <li>To you: a reply in a forum topic you're watching, with a link that stops the emails for that topic.</li>
+            <li>To you: a note when your drawing in the gallery is hidden after reports, and a note when an admin gives you AI credit.</li>
+            <li>To you, if you gave an email address with the report: a note when a file that wouldn't open has been fixed.</li>
+            <li>To the team: a new forum topic, a forum report, a file sent to the team only, a bug report or feature request, a new error, a report on a gallery drawing, and a report on a Send a file link.</li>
+            <li>To you, from the team: replies you get from the team's mailbox.</li>
+          </ul>
+          <p>Rodeo sends no newsletters or marketing emails: the code has no mailing list.</p>
+          <p>
+            Mail to the contact address, and the replies the team sends from it, is kept in the admin mailbox until an admin deletes
+            it. Emails are sent through Cloudflare Email Sending, or through an SMTP server if the server is set up that way.
+          </p>
+        </section>
+
+        <section aria-labelledby="services">
+          <h2 id="services">Other services involved</h2>
+          <ul>
+            <li>
+              <strong>Cloudflare</strong> sits in front of rodeo.build, so it sees each request's IP address, and tells us the
+              visitor's country (and, where its location headers are on, the city, the region and a rough position). Where the
+              server sends email through it, Cloudflare also delivers our emails, and it carries mail to the contact address.
+            </li>
+            <li><strong>Hetzner</strong> hosts the server.</li>
+            <li><strong>Google</strong>, <strong>Microsoft</strong> and <strong>GitHub</strong>, when you sign in with them.</li>
+            <li><strong>Stripe</strong>, for payments.</li>
+            <li><strong>OpenRouter</strong> and, if the server is set up that way, <strong>Anthropic</strong>, for the AI agents, voice and AI Render.</li>
+            <li><strong>Modal</strong>, for cloud renders.</li>
+          </ul>
+          <p>
+            Some features make your browser fetch from other sites directly, only when you use them, so those sites see your IP
+            address and what you looked up. Place search, the Sun Study and the Site Context's buildings use OpenStreetMap (its
+            map tiles, the Nominatim search and the Overpass API). Site Context's ground heights come from open elevation tiles on
+            Amazon Web Services. Running a Python script, a SketchUp Ruby plug-in or a plug-in library fetches its parts from the
+            jsDelivr network.
+          </p>
+          <p>
+            If the server is set up with Google Drive or OneDrive, the editor opens and saves files in your own drive with Google
+            or Microsoft directly. The files don't pass through Rodeo's server.
+          </p>
+          <p>
+            The companies above keep what they receive under their own terms. The code can't tell how long they keep it.
+          </p>
+        </section>
+
+        <section aria-labelledby="apps">
+          <h2 id="apps">The phone, tablet and desktop apps</h2>
+          <p>
+            The apps run the same editor. Until you sign in they send nothing to our server: no visit counts and no error
+            reports. They keep the same things on the device as the web editor does (see above): your
+            preferences, recent drawings and unsaved copies. The apps also keep a sign-in token. Its refresh token, which lasts 60
+            days and is renewed each time it's used, is kept in the Keychain on an iPhone or iPad, and on other devices in a file
+            that only your user account can read. The editor itself is given only an access token, which lasts an hour. Signing out
+            ends the connection on our server and removes the token from the device.
+          </p>
+          <p>
+            The apps ask for the microphone, for voice commands and voice notes, and nothing else that is personal. They include
+            no analytics or advertising SDK, and the Use My Location button is left out of them.
+          </p>
+          <p>
+            A drawing reaches our server only when you save it to the cloud, share it, send it with Send a file, use the agents or
+            cloud renders, or attach it to a bug report.
+          </p>
+        </section>
+
+        <section aria-labelledby="keep">
+          <h2 id="keep">How long things are kept</h2>
+          <p>These are the periods Rodeo runs with now.</p>
+          <div class="pv-table-wrap">
+            <table class="pv-table">
+              <thead>
+                <tr><th scope="col">What</th><th scope="col">How long</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Visit records, one a day per visitor</td><td>400 days</td></tr>
+                <tr><td>Visit counts (day totals)</td><td>400 days</td></tr>
+                <tr><td>Error reports</td><td>30 days</td></tr>
+                <tr><td>Feedback messages</td><td>until an admin deletes them</td></tr>
+                <tr><td>Feedback screenshots and files</td><td>90 days</td></tr>
+                <tr><td>Sign-in links</td><td>15 minutes, then removed</td></tr>
+                <tr><td>Sign-in session (<code>ovx_session</code>)</td><td>30 days after you last used Rodeo</td></tr>
+                <tr><td>Sign-in codes</td><td>stop after five wrong tries</td></tr>
+                <tr><td>Invitations to a drawing</td><td>14 days, once only</td></tr>
+                <tr><td>Changes in live collaboration</td><td>until the next saved version</td></tr>
+                <tr><td>Cloud drawing versions</td><td>the newest 10 of each drawing on the free plan; all on Rodeo Plus</td></tr>
+                <tr><td>Voice notes not on a comment</td><td>1 day</td></tr>
+                <tr><td>Share link previews</td><td>within 30 minutes of the link being turned off</td></tr>
+                <tr><td>Cloud render pictures</td><td>7 days</td></tr>
+                <tr><td>Send a file (without an account, free, Rodeo Plus)</td><td>7 days, 30 days, a year</td></tr>
+                <tr><td>Files added to forum posts</td><td>while the post is there; a file in no post, 1 day</td></tr>
+                <tr><td>Uploads started and left unfinished</td><td>1 hour</td></tr>
+                <tr><td>Agent access token</td><td>1 hour</td></tr>
+                <tr><td>Agent refresh token</td><td>60 days, renewed on use</td></tr>
+                <tr><td>Sign-in IP addresses (in memory only)</td><td>up to an hour and a half</td></tr>
+                <tr><td>AI credit history and the agents' ledger</td><td>until your account is deleted</td></tr>
+                <tr><td>Forum posts</td><td>until deleted; kept after your account is deleted</td></tr>
+                <tr><td>Forum pictures</td><td>kept; not removed with the post or account</td></tr>
+                <tr><td>Gallery entries</td><td>until you delete the drawing; unpublished entries keep their details</td></tr>
+                <tr><td>Mail to the contact address</td><td>until an admin deletes it</td></tr>
+                <tr><td>Admin log (what admins did)</td><td>no set end</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section aria-labelledby="delete">
+          <h2 id="delete">Deleting your account</h2>
+          <h3>How</h3>
+          <ul>
+            <li>
+              In the editor, open the account button, choose Account…, then Delete Account…, and type DELETE to confirm. The apps
+              work the same way.
+            </li>
+            <li>
+              Or, if you can't use the editor, email privacy@rodeo.build from the address on your
+              account and ask for it to be deleted. An admin deletes it with the same steps.
+            </li>
+          </ul>
+          <h3>What is removed straight away</h3>
+          <ul>
+            <li>your account, its sign-in methods and its sessions;</li>
+            <li>every drawing you own, with its versions, comments, voice notes, share links and gallery entries;</li>
+            <li>your places in other people's drawings, and the forum likes you gave;</li>
+            <li>the Send a file links you made;</li>
+            <li>your AI credit and its history, and your agent connections;</li>
+            <li>your cloud renders' jobs (their pictures are removed within 30 minutes);</li>
+            <li>a Rodeo Plus subscription, which is cancelled.</li>
+          </ul>
+          <h3>What stays, and for how long</h3>
+          <ul>
+            <li>
+              Comments and versions you made in other people's drawings stay with those drawings, shown as “Former member”. Your
+              voice notes in them are removed.
+            </li>
+            <li>Forum posts stay, shown as posted by a former member.</li>
+            <li>
+              Feedback reports and gallery reports stay, without your account. Error reports go after 30 days, and visit records
+              after 400 days.
+            </li>
+            <li>Feedback messages stay until an admin deletes them.</li>
+            <li>Mail you sent to the contact address stays in the admin mailbox until an admin deletes it.</li>
+            <li>Stripe keeps its own record of the payments you made.</li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="rights">
+          <h2 id="rights">Your rights</h2>
+          <p>
+            Account shows your name, email address, plan, AI credit and what you use, and you can change your name there. To have
+            a copy of what we hold about you, to correct it, or to ask anything about this page, email
+            privacy@rodeo.build.
+          </p>
+          <p>
+            UK GDPR and the Data Protection Act 2018 apply. You can complain to the Information Commissioner's Office (ico.org.uk). If you live in the EU, you can complain to your own country's data protection authority.
+          </p>
+          <p>When Rodeo changes what it does with your data, this page changes with it, and the date at the top says when.</p>
+        </section>
+      </main>
+    </div>
+
+    <footer class="site-foot">
+      <!-- site:foot -->
+    </footer>
+    <script type="module" src="./src/site/site.ts"></script>
+  </body>
+</html>

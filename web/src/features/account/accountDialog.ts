@@ -7,7 +7,7 @@ import { errorMessage, toast } from "../../app/toast.ts";
 import { account, currentUser } from "../../platform/api.ts";
 import { config } from "./config.ts";
 import { creditTerms, formatCredit, openCreditDialog } from "./credit.ts";
-import { footButton, openModal, type Modal } from "./dialog.ts";
+import { footButton, openModal, privacyLink, type Modal } from "./dialog.ts";
 import { formatBytes, formatDate } from "./format.ts";
 import { managePlan, openSupporterDialog } from "./supporter.ts";
 
@@ -163,7 +163,7 @@ export function openAccountDialog(): void {
       h(
         "div",
         { cls: "acct-danger-zone" },
-        h("p", { cls: "acct-note", text: "Deleting your account deletes every drawing you own." }),
+        h("p", { cls: "acct-note" }, "Deleting your account deletes every drawing you own. ", privacyLink("What else goes", "#delete")),
         deleteButton,
       ),
     ],

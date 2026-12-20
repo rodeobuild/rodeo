@@ -4,6 +4,7 @@
 // keeps every key inside the dialog, and Escape or a click outside closes it.
 
 import { h } from "../../app/dom.ts";
+import { inShell, shellServer } from "../../platform/shell.ts";
 
 export interface ModalSpec {
   readonly title: string;
@@ -75,6 +76,20 @@ export function footButton(label: string, primary: boolean, run: () => void): HT
   const btn = h("button", { cls: primary ? "btn primary" : "btn", text: label, attrs: { type: "button" } });
   btn.addEventListener("click", run);
   return btn;
+}
+
+/**
+ * The privacy page's address (/privacy, or a part of it by `part`). In the desktop and phone apps the
+ * editor runs from the app's own address, where /privacy does not exist, so the page is the one on the
+ * Rodeo site, which the app opens in the system's browser (shellLinks.ts).
+ */
+export function privacyHref(part = ""): string {
+  return inShell() ? `${shellServer() ?? "https://rodeo.build"}/privacy${part}` : `/privacy${part}`;
+}
+
+/** A link to the privacy page (privacyHref), which opens in a new tab. */
+export function privacyLink(text: string, part = ""): HTMLAnchorElement {
+  return h("a", { text, attrs: { href: privacyHref(part), target: "_blank", rel: "noopener" } });
 }
 
 /** A label stacked over its control, as the dialogs lay out their fields. */

@@ -160,6 +160,22 @@
   line-height: 1.45;
 }
 
+/* a link in a note: the privacy page */
+.acct-note a {
+  color: var(--text-soft);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.acct-note a:hover {
+  color: var(--text);
+}
+
+/* under the sign-in methods, before the dialog's foot */
+.acct-privacy {
+  margin: 14px 0 0;
+}
+
 .acct-section {
   margin: 16px 0 8px;
   color: var(--text-2);

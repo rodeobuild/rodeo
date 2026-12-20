@@ -7,7 +7,7 @@ import { errorMessage, toast } from "../../app/toast.ts";
 import { billing, currentUser } from "../../platform/api.ts";
 import type { ServerConfig } from "../../platform/protocol.ts";
 import { config } from "./config.ts";
-import { footButton, openModal, type Modal } from "./dialog.ts";
+import { footButton, openModal, privacyLink, type Modal } from "./dialog.ts";
 import { formatBytes, formatDate } from "./format.ts";
 import { requireSignIn } from "./signin.ts";
 
@@ -65,12 +65,12 @@ export function openSupporterDialog(): void {
   } else {
     body.push(h("div", { cls: "acct-buttons" }, priceButton(prices.monthly, "month"), priceButton(prices.yearly, "year")));
     body.push(
-      h("p", {
-        cls: "acct-note",
-        text: cfg.billing
-          ? "Paid through Stripe. Manage the plan from the account menu."
-          : "Rodeo Plus payments are not set up on this server.",
-      }),
+      h(
+        "p",
+        { cls: "acct-note" },
+        cfg.billing ? "Paid through Stripe. Manage the plan from the account menu. " : "Rodeo Plus payments are not set up on this server. ",
+        privacyLink("Privacy", "#payments"),
+      ),
     );
   }
 

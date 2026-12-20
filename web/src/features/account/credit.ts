@@ -9,7 +9,7 @@ import { billing, currentUser } from "../../platform/api.ts";
 import { inMobileShell, inShell } from "../../platform/shell.ts";
 import type { AiCreditInfo, AiCreditTerms } from "../../platform/protocol.ts";
 import { config } from "./config.ts";
-import { footButton, openModal, type Modal } from "./dialog.ts";
+import { footButton, openModal, privacyLink, type Modal } from "./dialog.ts";
 import { formatDate } from "./format.ts";
 import { requireSignIn } from "./signin.ts";
 import { openSupporterDialog, plusCreditText, plusMoney } from "./supporter.ts";
@@ -149,7 +149,12 @@ export function openCreditDialog(): void {
     ...(plus ? [plus] : []),
     h("p", { cls: "acct-lead", text: pricing(t) }),
     topUpButtons(t, (message) => modal?.error(message)),
-    ...(sellsHere() ? [h("p", { cls: "acct-note", text: t.sold ? "Payment is handled by Stripe." : "AI credit can't be bought on this server yet." })] : []),
+    h(
+      "p",
+      { cls: "acct-note" },
+      sellsHere() ? (t.sold ? "Payment is handled by Stripe. " : "AI credit can't be bought on this server yet. ") : "",
+      privacyLink("What the agents send, and to whom", "#ai"),
+    ),
     history,
   ];
   modal = openModal({ title: "AI Credit", cls: "supporter-dialog", body, actions: [footButton("Close", false, () => modal?.close())] });

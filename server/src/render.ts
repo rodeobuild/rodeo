@@ -5,7 +5,7 @@
 // it ran (never more than it held). See docs/PLATFORM.md, "Cloud renders".
 
 import { createWriteStream } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -365,7 +365,10 @@ function closeJob(
   });
 }
 
-/** Drops finished jobs older than RENDER_KEEP_DAYS with their pictures, and jobs stuck starting (housekeeping). */
+/**
+ * Drops finished jobs older than RENDER_KEEP_DAYS with their pictures, jobs stuck starting, and
+ * pictures whose job is gone (a deleted account's, which may still have been coming down) (housekeeping).
+ */
 export async function sweepRenders(): Promise<void> {
   const r = config.render;
   const keepMs = (r?.keepDays ?? 7) * DAY;
@@ -377,5 +380,9 @@ export async function sweepRenders(): Promise<void> {
   for (const { id } of old) {
     run("DELETE FROM render_jobs WHERE id = ?", id);
     await rm(picturesDir(id), { recursive: true, force: true });
+  }
+  const jobs = new Set(all<{ id: string }>("SELECT id FROM render_jobs").map((j) => j.id));
+  for (const id of await readdir(join(config.dataDir, "renders")).catch(() => [] as string[])) {
+    if (!jobs.has(id)) await rm(picturesDir(id), { recursive: true, force: true });
   }
 }

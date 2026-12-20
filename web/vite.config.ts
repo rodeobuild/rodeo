@@ -38,14 +38,16 @@ function devSample(): Plugin {
   };
 }
 
-// Dev-only: /admin is the admin page (admin.html), as the server serves it in production.
-function devAdmin(): Plugin {
+// Dev-only: /admin is the admin page (admin.html) and /privacy the privacy page (privacy.html),
+// as the server serves them in production (server/src/static.ts PAGES).
+function devPages(): Plugin {
   return {
-    name: "openvwx-dev-admin",
+    name: "openvwx-dev-pages",
     apply: "serve",
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
-        if (req.url === "/admin" || req.url?.startsWith("/admin?")) req.url = `/admin.html${req.url.slice("/admin".length)}`;
+        const page = /^\/(admin|privacy)(?=$|\?)/.exec(req.url ?? "");
+        if (page && req.url) req.url = `/${page[1]}.html${req.url.slice(page[0].length)}`;
         next();
       });
     },
@@ -184,7 +186,7 @@ const buildName = readBuild();
 export default defineConfig({
   base: "./",
   define: { __RODEO_DESKTOP_VERSION__: JSON.stringify(desktopVersion), __RODEO_BUILD__: JSON.stringify(buildName) },
-  plugins: [siteChrome(), devSample(), devAdmin(), ...(serverPages ? [] : [devGallery(), devConvert(), devGuide(), devLearn(), devBlog()])],
+  plugins: [siteChrome(), devSample(), devPages(), ...(serverPages ? [] : [devGallery(), devConvert(), devGuide(), devLearn(), devBlog()])],
   // the format packages (packages/<name>) by their npm names, from their sources, as tsconfig.json's paths map them
   resolve: {
     alias: [
@@ -199,7 +201,7 @@ export default defineConfig({
     target: "es2022",
     sourcemap: true,
     // render-worker.html is the cloud render worker's page (cloudrender/worker.py), beside the
-    // editor; admin.html is the admin page, served at /admin; gallery.html is the public gallery,
+    // editor; admin.html is the admin page, served at /admin, and privacy.html at /privacy; gallery.html is the public gallery,
     // served at /gallery; convert.html is the converter, served at /convert; guide.html is the user guide, served at /guide;
     // landing.html is the site's front page, served at / on the site's own address once the editor has its own (APP_URL);
     // learn.html is the tutorials, served at /learn; forum.html is the forum's template, filled in and served at /forum
@@ -208,6 +210,7 @@ export default defineConfig({
         main: resolve(import.meta.dirname, "index.html"),
         renderWorker: resolve(import.meta.dirname, "render-worker.html"),
         admin: resolve(import.meta.dirname, "admin.html"),
+        privacy: resolve(import.meta.dirname, "privacy.html"),
         gallery: resolve(import.meta.dirname, "gallery.html"),
         convert: resolve(import.meta.dirname, "convert.html"),
         guide: resolve(import.meta.dirname, "guide.html"),

@@ -9,6 +9,8 @@ import { toast } from "../../app/toast.ts";
 import { currentUser, forgetServerConfig, refreshUser } from "../../platform/api.ts";
 import { appServer } from "../../platform/shellNet.ts";
 import { config, loadConfig } from "./config.ts";
+import { privacyHref } from "./dialog.ts";
+import { inShell } from "../../platform/shell.ts";
 import { balanceBeforeTopUp, creditTerms, formatCredit } from "./credit.ts";
 import { openFundingDialog } from "./funding.ts";
 import { adCard } from "./ad.ts";
@@ -130,6 +132,12 @@ registerWelcome(() => accountSlot("hub"), "head");
 registerWelcome(joinCard, "side");
 registerWelcome(adCard, "main");
 registerWelcome(donateLink, "foot");
+
+// the privacy page says what the server keeps, so it shows where there is one, and always in the apps
+// (signed out they have no server's settings, and the stores' listings point at the same page)
+registerMenu("Help", () => (config() || inShell() ? [{ label: "Privacy…", run: () => void window.open(privacyHref(), "_blank", "noopener") }] : []), {
+  after: "About Rodeo…",
+});
 
 registerMenu("Help", () => {
   const rows: Row[] = [];

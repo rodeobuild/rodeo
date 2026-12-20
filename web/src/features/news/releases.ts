@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-20T12:05:00Z",
+    "privacy-page",
+    "A privacy page",
+    `rodeo.build/privacy says in plain words what Rodeo keeps about you, who else sees it, and how to have it deleted.
+- What stays in your browser, how visits are counted without cookies, and what an account, cloud drawings, the agents, cloud renders, Send a file, the forum and payments keep, and for how long.
+- How to delete your account, and what stays after it, is at rodeo.build/privacy#delete.
+- Open it from Help > Privacy…, or from the sign-in, Account, AI Credit and Rodeo Plus dialogs. In the apps it opens in your browser.
+- Deleting an account now also clears its cloud renders' pictures from the server.`,
+    "browser",
+  ),
+  release(
     "2026-12-20T12:03:00Z",
     "faster-site-gif-panorama",
     "Faster site models, timelapses and panoramas",
