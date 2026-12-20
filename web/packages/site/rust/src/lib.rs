@@ -54,6 +54,7 @@ pub mod tree_shapes;
 pub mod vegetation_shapes;
 pub mod wind_rose;
 pub mod climate_chart;
+pub mod ground_block;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -100,6 +101,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         30 => draw_kit::call(own, &input),
         31 => wind_rose::call(own, &input),
         32 => climate_chart::call(own, &input),
+        33 => ground_block::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
