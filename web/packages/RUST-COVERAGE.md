@@ -211,6 +211,8 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | codecs | `decodePng` | routed | 900 | yes | Always. |
 | codecs | `deflate` | routed | 102 | yes | Always. |
 | codecs | `encodeBmp` | routed | 1200 | yes | Gate: pixel data of 65,536 bytes (128 x 128 RGBA) or more. |
+| codecs | `gifFrame` | routed | 1600 | yes | Always. One RGBA frame to 256 colours (gifenc's quantize and applyPalette, rgb565); the palette comes back as bytes. `gifWasm.check.ts`. |
+| codecs | `gifFile` | routed (when the frames are ones the writer takes; else TypeScript) | 1601 | yes | Always, for the frames the module takes (sizes and palettes in range, the transparent index a byte). `gifWasm.check.ts`: 12 frame sets, palette sizes 1 to 256, file options, 0 differences to gifenc. |
 | codecs | `encodePng` | routed | 901 | yes | Always. |
 | codecs | `encodeTiff` | routed | 1201 | yes | Gate: 65,536 bytes or more. |
 | codecs | `gunzip` | routed | 200 | yes | Gate: 96 bytes or more. |

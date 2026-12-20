@@ -21,6 +21,7 @@ import { pngRgb as pngRgbTs, readDib as readDibTs, type Rgb, type SrcRect } from
 import { encodeBmp as encodeBmpTs, encodeTiff as encodeTiffTs, recolor as recolorTs, type ImageColor, type Pixels } from "./tiffBmp.ts";
 import { crc32 as crc32Ts, crc32Update as crc32UpdateTs } from "./bytes.ts";
 import { adam7Rows as adam7RowsTs, unfilterRows as unfilterRowsTs } from "./pngInterlace.ts";
+import { gifFile as gifFileTs, gifFrame as gifFrameTs, type GifFrame, type GifFrameImage, type GifPalette } from "./gif.ts";
 
 export { concat, encodeUtf16, f32, f64, i16, i32, readAscii, readUtf16, setF32, setF64, setI16, setI32, setU16, setU32, setU32be, setU64, u16, u32, u32be, u64 } from "./bytes.ts";
 
@@ -218,7 +219,7 @@ export function decodeEntities(s: string): string {
   const out = wasm.call(601, [s]);
   return out === NO_WASM ? decodeEntitiesTs(s) : (out as string);
 }
-export type { ImageMime, PngImage, TgaImage };
+export type { GifFrame, GifFrameImage, GifPalette, ImageMime, PngImage, TgaImage };
 export { imageMime } from "./picture.ts";
 
 /**
@@ -233,6 +234,58 @@ export function readTga(bytes: Uint8Array): TgaImage {
   if (bytes.length < TGA_FROM) return readTgaTs(bytes);
   const img = wasm.call(700, [bytes]);
   return img === NO_WASM ? readTgaTs(bytes) : (img as TgaImage);
+}
+
+/**
+ * One RGBA frame quantized to 256 colours, as gif.ts's gifFrame (gifenc's quantize and applyPalette): codecs.wasm when the
+ * program has handed it the module, else gif.ts. The same index bytes and palette.
+ */
+export function gifFrame(rgba: Uint8Array | Uint8ClampedArray): GifFrameImage {
+  if (rgba.length === 0 || rgba.length % 4 !== 0) return gifFrameTs(rgba);
+  const px = new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength);
+  const out = wasm.call(1600, [px]);
+  if (out === NO_WASM) return gifFrameTs(rgba);
+  const { index, palette } = out as { index: Uint8Array; palette: Uint8Array };
+  const rows: GifPalette = [];
+  for (let i = 0; i < palette.length; i += 3) rows.push([palette[i]!, palette[i + 1]!, palette[i + 2]!]);
+  return { index, palette: rows };
+}
+
+/** Whether a frame is one the module gives the same bytes for: the values gif.ts's writer takes. */
+function gifFrameFits(f: GifFrame): boolean {
+  const int = (v: unknown, lo: number, hi: number): boolean => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
+  if (!(f.index instanceof Uint8Array) || f.index.length === 0) return false;
+  if (!int(f.width, 0, 65535) || !int(f.height, 0, 65535)) return false;
+  if (typeof (f.delay ?? 0) !== "number") return false;
+  if (!int(f.dispose ?? -1, -2147483648, 2147483647)) return false;
+  if (!int(f.transparentIndex ?? 0, 0, 255)) return false;
+  if (f.palette === undefined) return true;
+  if (!Array.isArray(f.palette) || f.palette.length < 1 || f.palette.length > 256) return false;
+  return f.palette.every((c) => Array.isArray(c) && c.length === 3 && int(c[0], 0, 255) && int(c[1], 0, 255) && int(c[2], 0, 255));
+}
+
+/**
+ * A GIF89a file of the frames, looping `repeat` times (0 forever, -1 once), as gif.ts's gifFile (gifenc's writer): codecs.wasm
+ * when the program has handed it the module and the frames are ones it takes, else gif.ts. The same bytes.
+ */
+export function gifFile(frames: readonly GifFrame[], repeat = 0): Uint8Array {
+  if (!int32In(repeat, -1, 65535) || !frames.every(gifFrameFits)) return gifFileTs(frames, repeat);
+  const input = frames.map((f) => ({
+    index: f.index,
+    width: f.width,
+    height: f.height,
+    palette: f.palette ? Uint8Array.from(f.palette.flat()) : undefined,
+    delay: f.delay ?? 0,
+    dispose: f.dispose ?? -1,
+    transparent: Boolean(f.transparent),
+    transparentIndex: f.transparentIndex ?? 0,
+  }));
+  const out = wasm.call(1601, [input, repeat]);
+  return out === NO_WASM ? gifFileTs(frames, repeat) : (out as Uint8Array);
+}
+
+function int32In(v: number, lo: number, hi: number): boolean {
+  return Number.isInteger(v) && v >= lo && v <= hi;
 }
 
 /** A PNG of RGBA pixels, as tga.ts's pngOf makes it. */

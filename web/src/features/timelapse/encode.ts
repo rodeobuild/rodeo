@@ -1,9 +1,11 @@
 // Turns the frames of a timelapse into a file: WebM or MP4 by MediaRecorder (where the browser
-// records that type), or GIF by gifenc. Video frames are captured one at a time with
-// track.requestFrame() at a fixed rate, so the file plays at the chosen duration as long as the
-// frames draw in time; a frame that draws late is captured late, and the file runs longer.
+// records that type), or GIF by the codecs package (gifFrame and gifFile, codecs.wasm when handed).
+// Video frames are captured one at a time with track.requestFrame() at a fixed rate, so the file
+// plays at the chosen duration as long as the frames draw in time; a frame that draws late is
+// captured late, and the file runs longer.
 
-import { GIFEncoder, applyPalette, quantize } from "gifenc";
+import type { GifFrame } from "@rodeo.build/codecs";
+import { withWasm } from "../../app/formatWasm.ts";
 
 export type Format = "webm" | "mp4" | "gif";
 
@@ -101,8 +103,13 @@ export class VideoSink implements FrameSink {
   }
 }
 
+/** the codecs package, handed its module when it has one */
+function gifCodecs() {
+  return withWasm(import("@rodeo.build/codecs"), "codecs");
+}
+
 export class GifSink implements FrameSink {
-  private readonly gif = GIFEncoder();
+  private readonly frames: GifFrame[] = [];
 
   constructor(
     private readonly width: number,
@@ -114,14 +121,14 @@ export class GifSink implements FrameSink {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("openvwx: 2D canvas is not available");
     const rgba = ctx.getImageData(0, 0, this.width, this.height).data;
-    const palette = quantize(rgba, 256, { format: "rgb565" });
-    const index = applyPalette(rgba, palette, "rgb565");
-    this.gif.writeFrame(index, this.width, this.height, { palette, delay: 1000 / this.fps });
+    const { gifFrame } = await gifCodecs();
+    const image = gifFrame(rgba);
+    this.frames.push({ index: image.index, width: this.width, height: this.height, palette: image.palette, delay: 1000 / this.fps });
   }
 
   async finish(): Promise<Blob> {
-    this.gif.finish();
-    return new Blob([this.gif.bytes() as BlobPart], { type: "image/gif" });
+    const { gifFile } = await gifCodecs();
+    return new Blob([gifFile(this.frames, 0) as BlobPart], { type: "image/gif" });
   }
 
   abort(): void {
