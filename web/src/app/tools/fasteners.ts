@@ -90,6 +90,9 @@ import {
   swingBoltStep,
   swingEyeBolt,
   swingEyeBoltStep,
+  tBoltStep,
+  jBoltStep,
+  uBoltStep,
   swingEyeProblem,
   swingEyeSizes,
   swingProblem,
@@ -1657,6 +1660,15 @@ export class TBoltTool extends BoltTool {
     return this.problem ? null : tBolt(b, view, beyond);
   }
 
+  /** The T-bolt placed in one call (machine op 2304, tBoltStep). */
+  protected override step(view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing | null | undefined {
+    const b = this.tee();
+    this.problem = tBoltProblem(b);
+    if (this.problem) return null;
+    startMachineWasm();
+    return tBoltStep(b, view, beyond, at, angle);
+  }
+
   override solid(): Solid | null {
     const b = this.tee();
     return tBoltProblem(b) ? null : onLayer(tBoltSolid(b));
@@ -1687,6 +1699,15 @@ export class UBoltTool extends BoltTool {
     const u = this.u();
     this.problem = uBoltProblem(u);
     return this.problem ? null : uBolt(u, view, beyond);
+  }
+
+  /** The U-bolt placed in one call (machine op 2305, uBoltStep). */
+  protected override step(view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing | null | undefined {
+    const u = this.u();
+    this.problem = uBoltProblem(u);
+    if (this.problem) return null;
+    startMachineWasm();
+    return uBoltStep(u, view, beyond, at, angle);
   }
 
   override solid(): Solid | null {
@@ -1763,6 +1784,15 @@ export class JBoltTool extends BoltTool {
     const j = this.j();
     this.problem = jBoltProblem(j);
     return this.problem ? null : jBolt(j, view, beyond);
+  }
+
+  /** The J-bolt placed in one call (machine op 2306, jBoltStep). */
+  protected override step(view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing | null | undefined {
+    const j = this.j();
+    this.problem = jBoltProblem(j);
+    if (this.problem) return null;
+    startMachineWasm();
+    return jBoltStep(j, view, beyond, at, angle);
   }
 
   override solid(): Solid | null {

@@ -598,7 +598,7 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
 - **Fastener plug-in redraws (fasteners.ts, 2,664 lines), the rest:** only the three rivet kinds (Large Rivet, Small
   Rivet, Rivet (DIN)) are whole in the module (op 1003). Still built per part in TypeScript with one module call per
   outline, line or circle: dowel, parallel, taper and cotter pins, the tubular rivet,
-  wing nuts (DIN and types A to D), retaining rings and washers, the bolt family (T, U, J; the eye, swing and swing eye bolts are whole, ops 2301 to 2303), thumb screw, carriage, lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
+  wing nuts (DIN and types A to D), retaining rings and washers, the bolt family (eye, swing, swing eye, T, U and J are whole, ops 2301 to 2306), thumb screw, carriage, lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
   are TypeScript too. fasteners.ts does not load under Node (i18n.ts uses Vite's import.meta.glob), so its Part mapping
   is checked by the typecheck and in the browser only.
 - **Editor features not started:** X-ray, Compare, the undo diff, and the object index (that team stopped). The raster
@@ -885,6 +885,13 @@ when its fix lands.
   Swing eye bolt is one call too (machine op 2303, boltShapes.ts `swingEyeBoltStep`; checks swingEyeBoltStepWasm.check.ts, 2,145
   steps, 0 differences, and swingEyeBoltStepOld.check.ts, 4,552 bolts, 0 differences). Timed (swingEyeBoltStepOld.check.ts), M12 x 1.75
   DIN 444 eye, side with centre lines: old module path 21.97 µs, one call 18.14 µs, TypeScript 28.06 µs (one run).
+  T-bolt, U-bolt and J-bolt are one call each too (machine ops 2304, 2305, 2306; boltShapes.ts `tBoltStep`, `uBoltStep`,
+  `jBoltStep`). Checks, each with a Wasm and an Old check: tBoltStepWasm.check.ts 2,316 steps, 0 differences, and
+  tBoltStepOld.check.ts 4,850 bolts, 0 differences; uBoltStepWasm.check.ts 2,350 steps, 0 differences, and
+  uBoltStepOld.check.ts 4,808 bolts, 0 differences; jBoltStepWasm.check.ts 954 steps, 0 differences, and jBoltStepOld.check.ts
+  2,552 bolts, 0 differences. Timed (one run each, old module path / one call / TypeScript): T-bolt 1/2-13 UNC front with
+  centre lines 22.17 / 18.71 / 25.13 µs; U-bolt 1/2-13 UNC side 22.11 / 19.32 / 25.79 µs; J-bolt 1/2-13 UNC side with a hex nut
+  57.07 / 54.06 / 173.16 µs. The J-bolt's TypeScript is the slow one (its nut and washer stack); the module is the faster here.
   Timed per redraw with the module in use (rivetStepOld.check.ts): large 19.05 mm button 4.27 µs on the old module
   path against 2.85 µs in one call (TypeScript 1.77); small 4.76 mm countersunk 2.08 against 1.45 (TypeScript 0.28);
   DIN 6 mm round 4.04 against 2.73 (TypeScript 1.83). The module call still costs more than the TypeScript for these

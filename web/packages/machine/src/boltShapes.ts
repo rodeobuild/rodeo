@@ -619,6 +619,16 @@ export function tBoltTs(b: TBolt, view: BoltView, beyond: number | null): BoltDr
   return { ...d, locus: { x: 0, y: 0 } };
 }
 
+/** A T-bolt placed at `at` turned by `angle` (module op 2304, tBoltStep). */
+export function tBoltStepTs(b: TBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt(tBoltTs(b, view, beyond), at, angle);
+}
+
+export function tBoltStep(b: TBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [...shankNumbers(b.shank), b.head, b.thickness, VIEWS.indexOf(view)];
+  return boltStep(2304, numbers, beyond, at, angle, () => tBoltStepTs(b, view, beyond, at, angle));
+}
+
 // ---- U-bolts --------------------------------------------------------------------------------
 
 /** A U-bolt: two legs `inside` apart, `length` from the inside of the bend to their ends, threaded `threadLength`. */
@@ -675,6 +685,16 @@ export function uBoltTs(u: UBolt, view: BoltView, beyond: number | null): BoltDr
   return { ...d, locus: O };
 }
 
+/** A U-bolt placed at `at` turned by `angle` (module op 2305, uBoltStep). */
+export function uBoltStepTs(u: UBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt(uBoltTs(u, view, beyond), at, angle);
+}
+
+export function uBoltStep(u: UBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [u.thread.diameter, u.thread.pitch, u.length, u.threadLength, DISPLAYS.indexOf(u.display), u.inside, VIEWS.indexOf(view)];
+  return boltStep(2305, numbers, beyond, at, angle, () => uBoltStepTs(u, view, beyond, at, angle));
+}
+
 const NUTS: readonly JNut[] = ["none", "hex", "square"];
 const WASHERS: readonly JWasher[] = ["none", "narrow", "regular", "wide"];
 
@@ -684,6 +704,16 @@ export function jBolt(j: JBolt, view: BoltView, beyond: number | null): BoltDraw
   if (!numbers.every(Number.isFinite) || (beyond !== null && !Number.isFinite(beyond))) return jBoltTs(j, view, beyond);
   const out = wasm.call(1306, [...numbers, beyond]);
   return out !== NO_WASM ? boltDrawingOf(out) : jBoltTs(j, view, beyond);
+}
+
+/** A J-bolt placed at `at` turned by `angle` (module op 2306, jBoltStep). */
+export function jBoltStepTs(j: JBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt(jBoltTs(j, view, beyond), at, angle);
+}
+
+export function jBoltStep(j: JBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [j.thread.diameter, j.thread.pitch, j.length, j.threadLength, DISPLAYS.indexOf(j.display), j.bend, j.anchor, j.right ? 1 : 0, NUTS.indexOf(j.nut), j.lockWasher ? 1 : 0, WASHERS.indexOf(j.washer), j.bearing, VIEWS.indexOf(view)];
+  return boltStep(2306, numbers, beyond, at, angle, () => jBoltStepTs(j, view, beyond, at, angle));
 }
 
 // ---- J-bolts --------------------------------------------------------------------------------
