@@ -6,7 +6,7 @@
 // (the codecs package) are used only here and by the studies' animations (features/studies/animateWindow.ts),
 // which share the two encoders below.
 
-import type { GifFrame } from "@rodeo.build/codecs";
+import type { GifHead } from "@rodeo.build/codecs";
 import { withWasm } from "../../app/formatWasm.ts";
 import { baseOf } from "../../app/saveFormats.ts";
 import { downloadBlob } from "../../app/fileio.ts";
@@ -121,7 +121,9 @@ export async function encodeGif(
   update: (done: number) => void,
 ): Promise<Uint8Array | null> {
   const { gifFrame, gifFile } = await withWasm(import("@rodeo.build/codecs"), "codecs");
-  const frames: GifFrame[] = [];
+  // the header takes the first frame's palette; each frame adds its block, so the GIF's memory is the blocks
+  let head: GifHead | null = null;
+  const blocks: Uint8Array[] = [];
   const delay = Math.round(seconds * 1000);
   for (let i = 0; i < count; i++) {
     if (job.cancelled) return null;
@@ -129,12 +131,14 @@ export async function encodeGif(
     const ctx = out.getContext("2d", { willReadFrequently: true });
     if (!ctx) throw new Error("the browser cannot read the frames");
     const { data, width, height } = ctx.getImageData(0, 0, out.width, out.height);
-    const image = gifFrame(data);
-    frames.push({ index: image.index, width, height, palette: image.palette, delay });
+    const image = gifFrame(data, width, height, { first: i === 0, delay });
+    if (i === 0) head = { width, height, palette: image.palette };
+    blocks.push(image.block);
     update(i + 1);
     await nextTask();
   }
-  return gifFile(frames, 0);
+  if (!head) throw new Error("the sun study has no frames");
+  return gifFile(head, blocks);
 }
 
 /** Records the frames as a video: each frame is shown for `seconds`. */

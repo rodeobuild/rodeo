@@ -21,7 +21,7 @@ import { pngRgb as pngRgbTs, readDib as readDibTs, type Rgb, type SrcRect } from
 import { encodeBmp as encodeBmpTs, encodeTiff as encodeTiffTs, recolor as recolorTs, type ImageColor, type Pixels } from "./tiffBmp.ts";
 import { crc32 as crc32Ts, crc32Update as crc32UpdateTs } from "./bytes.ts";
 import { adam7Rows as adam7RowsTs, unfilterRows as unfilterRowsTs } from "./pngInterlace.ts";
-import { gifFile as gifFileTs, gifFrame as gifFrameTs, type GifFrame, type GifFrameImage, type GifPalette } from "./gif.ts";
+import { gifFile as gifFileTs, gifFrame as gifFrameTs, type GifFrameBlock, type GifFrameOptions, type GifHead, type GifPalette } from "./gif.ts";
 
 export { concat, encodeUtf16, f32, f64, i16, i32, readAscii, readUtf16, setF32, setF64, setI16, setI32, setU16, setU32, setU32be, setU64, u16, u32, u32be, u64 } from "./bytes.ts";
 
@@ -219,7 +219,7 @@ export function decodeEntities(s: string): string {
   const out = wasm.call(601, [s]);
   return out === NO_WASM ? decodeEntitiesTs(s) : (out as string);
 }
-export type { GifFrame, GifFrameImage, GifPalette, ImageMime, PngImage, TgaImage };
+export type { GifFrameBlock, GifFrameOptions, GifHead, GifPalette, ImageMime, PngImage, TgaImage };
 export { imageMime } from "./picture.ts";
 
 /**
@@ -236,56 +236,71 @@ export function readTga(bytes: Uint8Array): TgaImage {
   return img === NO_WASM ? readTgaTs(bytes) : (img as TgaImage);
 }
 
+/** Whether a number is an integer in [lo, hi]. */
+function intIn(v: unknown, lo: number, hi: number): boolean {
+  return typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
+}
+
 /**
- * One RGBA frame quantized to 256 colours, as gif.ts's gifFrame (gifenc's quantize and applyPalette): codecs.wasm when the
- * program has handed it the module, else gif.ts. The same index bytes and palette.
+ * One RGBA frame of a GIF file (gif.ts's gifFrame): its palette and the bytes it adds to the file. codecs.wasm when the program has
+ * handed it the module and the frame is one it takes, else gif.ts. The same bytes.
  */
-export function gifFrame(rgba: Uint8Array | Uint8ClampedArray): GifFrameImage {
-  if (rgba.length === 0 || rgba.length % 4 !== 0) return gifFrameTs(rgba);
-  const px = new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength);
-  const out = wasm.call(1600, [px]);
-  if (out === NO_WASM) return gifFrameTs(rgba);
-  const { index, palette } = out as { index: Uint8Array; palette: Uint8Array };
+export function gifFrame(rgba: ArrayLike<number>, width: number, height: number, opts: GifFrameOptions = {}): GifFrameBlock {
+  const px = rgba instanceof Uint8Array || rgba instanceof Uint8ClampedArray ? rgba : null;
+  const fits =
+    px !== null &&
+    px.length > 0 &&
+    px.length % 4 === 0 &&
+    intIn(width, 0, 65535) &&
+    intIn(height, 0, 65535) &&
+    typeof (opts.delay ?? 0) === "number" &&
+    intIn(opts.dispose ?? -1, -2147483648, 2147483647) &&
+    intIn(opts.transparentIndex ?? 0, 0, 255);
+  if (!fits) return gifFrameTs(rgba, width, height, opts);
+  const view = new Uint8Array(px.buffer, px.byteOffset, px.byteLength);
+  const out = wasm.call(1600, [
+    view,
+    {
+      width,
+      height,
+      first: Boolean(opts.first),
+      delay: opts.delay ?? 0,
+      dispose: opts.dispose ?? -1,
+      transparent: Boolean(opts.transparent),
+      transparentIndex: opts.transparentIndex ?? 0,
+    },
+  ]);
+  if (out === NO_WASM) return gifFrameTs(rgba, width, height, opts);
+  const { palette, block } = out as { palette: Uint8Array; block: Uint8Array };
   const rows: GifPalette = [];
   for (let i = 0; i < palette.length; i += 3) rows.push([palette[i]!, palette[i + 1]!, palette[i + 2]!]);
-  return { index, palette: rows };
+  return { palette: rows, block };
 }
 
-/** Whether a frame is one the module gives the same bytes for: the values gif.ts's writer takes. */
-function gifFrameFits(f: GifFrame): boolean {
-  const int = (v: unknown, lo: number, hi: number): boolean => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
-  if (!(f.index instanceof Uint8Array) || f.index.length === 0) return false;
-  if (!int(f.width, 0, 65535) || !int(f.height, 0, 65535)) return false;
-  if (typeof (f.delay ?? 0) !== "number") return false;
-  if (!int(f.dispose ?? -1, -2147483648, 2147483647)) return false;
-  if (!int(f.transparentIndex ?? 0, 0, 255)) return false;
-  if (f.palette === undefined) return true;
-  if (!Array.isArray(f.palette) || f.palette.length < 1 || f.palette.length > 256) return false;
-  return f.palette.every((c) => Array.isArray(c) && c.length === 3 && int(c[0], 0, 255) && int(c[1], 0, 255) && int(c[2], 0, 255));
+/** Whether the header's values are ones the module gives the same bytes for. */
+function gifHeadFits(head: GifHead, blocks: readonly Uint8Array[]): boolean {
+  const colour = (c: unknown): boolean => Array.isArray(c) && c.length === 3 && intIn(c[0], 0, 255) && intIn(c[1], 0, 255) && intIn(c[2], 0, 255);
+  return (
+    intIn(head.width, 0, 65535) &&
+    intIn(head.height, 0, 65535) &&
+    intIn(head.repeat ?? 0, -1, 65535) &&
+    Array.isArray(head.palette) &&
+    head.palette.length >= 1 &&
+    head.palette.length <= 256 &&
+    head.palette.every(colour) &&
+    blocks.every((b) => b instanceof Uint8Array)
+  );
 }
 
 /**
- * A GIF89a file of the frames, looping `repeat` times (0 forever, -1 once), as gif.ts's gifFile (gifenc's writer): codecs.wasm
- * when the program has handed it the module and the frames are ones it takes, else gif.ts. The same bytes.
+ * A GIF89a file from its header and the frames' blocks (gif.ts's gifFile): codecs.wasm when the program has handed it the module
+ * and the values fit it, else gif.ts. The same bytes.
  */
-export function gifFile(frames: readonly GifFrame[], repeat = 0): Uint8Array {
-  if (!int32In(repeat, -1, 65535) || !frames.every(gifFrameFits)) return gifFileTs(frames, repeat);
-  const input = frames.map((f) => ({
-    index: f.index,
-    width: f.width,
-    height: f.height,
-    palette: f.palette ? Uint8Array.from(f.palette.flat()) : undefined,
-    delay: f.delay ?? 0,
-    dispose: f.dispose ?? -1,
-    transparent: Boolean(f.transparent),
-    transparentIndex: f.transparentIndex ?? 0,
-  }));
-  const out = wasm.call(1601, [input, repeat]);
-  return out === NO_WASM ? gifFileTs(frames, repeat) : (out as Uint8Array);
-}
-
-function int32In(v: number, lo: number, hi: number): boolean {
-  return Number.isInteger(v) && v >= lo && v <= hi;
+export function gifFile(head: GifHead, blocks: readonly Uint8Array[]): Uint8Array {
+  if (!gifHeadFits(head, blocks)) return gifFileTs(head, blocks);
+  const input = { width: head.width, height: head.height, repeat: head.repeat ?? 0, palette: Uint8Array.from(head.palette.flat()) };
+  const out = wasm.call(1601, [input, blocks]);
+  return out === NO_WASM ? gifFileTs(head, blocks) : (out as Uint8Array);
 }
 
 /** A PNG of RGBA pixels, as tga.ts's pngOf makes it. */

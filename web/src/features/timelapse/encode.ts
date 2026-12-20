@@ -4,7 +4,7 @@
 // plays at the chosen duration as long as the frames draw in time; a frame that draws late is
 // captured late, and the file runs longer.
 
-import type { GifFrame } from "@rodeo.build/codecs";
+import type { GifHead } from "@rodeo.build/codecs";
 import { withWasm } from "../../app/formatWasm.ts";
 
 export type Format = "webm" | "mp4" | "gif";
@@ -109,7 +109,9 @@ function gifCodecs() {
 }
 
 export class GifSink implements FrameSink {
-  private readonly frames: GifFrame[] = [];
+  /** the header (the first frame's palette) and the blocks of the frames so far: the GIF's memory is these, not the pixels */
+  private head: GifHead | null = null;
+  private readonly blocks: Uint8Array[] = [];
 
   constructor(
     private readonly width: number,
@@ -122,13 +124,16 @@ export class GifSink implements FrameSink {
     if (!ctx) throw new Error("openvwx: 2D canvas is not available");
     const rgba = ctx.getImageData(0, 0, this.width, this.height).data;
     const { gifFrame } = await gifCodecs();
-    const image = gifFrame(rgba);
-    this.frames.push({ index: image.index, width: this.width, height: this.height, palette: image.palette, delay: 1000 / this.fps });
+    const first = this.blocks.length === 0;
+    const image = gifFrame(rgba, this.width, this.height, { first, delay: 1000 / this.fps });
+    if (first) this.head = { width: this.width, height: this.height, palette: image.palette };
+    this.blocks.push(image.block);
   }
 
   async finish(): Promise<Blob> {
+    if (!this.head) throw new Error("the timelapse has no frames");
     const { gifFile } = await gifCodecs();
-    return new Blob([gifFile(this.frames, 0) as BlobPart], { type: "image/gif" });
+    return new Blob([gifFile(this.head, this.blocks) as BlobPart], { type: "image/gif" });
   }
 
   abort(): void {

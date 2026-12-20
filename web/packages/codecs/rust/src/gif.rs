@@ -411,93 +411,98 @@ fn put_colour_table(out: &mut Vec<u8>, palette: &[u8]) {
     }
 }
 
-/// One frame of a file: its indexes, size, colour table (flat, 3 bytes an entry, or absent) and graphic control.
-pub struct Frame<'a> {
-    pub index: &'a [u8],
+/// One frame's block, as gifenc's writeFrame appends it after the file's header: the graphic control extension, the
+/// image descriptor, the frame's local colour table (`local`, for a frame after the first; the first frame's palette is
+/// the file's global one and is not here), and the LZW data with its terminator.
+pub struct Block<'a> {
     pub width: i32,
     pub height: i32,
-    pub palette: Option<&'a [u8]>,
+    pub local: Option<&'a [u8]>,
     pub delay: f64,
     pub dispose: i32,
     pub transparent: bool,
     pub transparent_index: i32,
 }
 
-/// gifenc's writeFrame in auto mode, for each frame in turn, then its finish. `repeat` is the loop count (-1 for none).
-pub fn gif_file(frames: &[Frame], repeat: i32) -> Result<Vec<u8>, String> {
-    let mut out: Vec<u8> = Vec::new();
-    let mut has_init = false;
-    for f in frames {
-        let mut first = false;
-        if !has_init {
-            out.extend_from_slice(b"GIF89a");
-            has_init = true;
-            first = true;
-        }
-        let (width, height) = (f.width, f.height);
-        if f.index.is_empty() || !(0..=65535).contains(&width) || !(0..=65535).contains(&height) {
-            return Err(to_typescript("frame size"));
-        }
-        if first {
-            let Some(pal) = f.palette else {
-                return Err(to_typescript("first frame without a palette"));
-            };
+fn gif_block(index: &[u8], b: &Block, out: &mut Vec<u8>) -> Result<(), String> {
+    if index.is_empty() || !(0..=65535).contains(&b.width) || !(0..=65535).contains(&b.height) {
+        return Err(to_typescript("frame size"));
+    }
+    if !(0..=255).contains(&b.transparent_index) {
+        return Err(to_typescript("transparent index"));
+    }
+    // graphic control extension
+    let (transp, mut disp) = if !b.transparent { (0, 0) } else { (1, 2) };
+    if b.dispose >= 0 {
+        disp = b.dispose & 7;
+    }
+    disp <<= 2;
+    let delay_time = js::to_int32(js::round(b.delay / 10.0));
+    out.extend_from_slice(&[0x21, 0xf9, 4, (disp | transp) as u8]);
+    put_u16(out, delay_time);
+    out.push(b.transparent_index as u8);
+    out.push(0);
+    // image descriptor, with its local colour table when it has one
+    out.push(0x2c);
+    put_u16(out, 0);
+    put_u16(out, 0);
+    put_u16(out, b.width);
+    put_u16(out, b.height);
+    match b.local {
+        Some(pal) => {
             if pal.is_empty() || pal.len() % 3 != 0 || pal.len() / 3 > 256 {
                 return Err(to_typescript("palette size"));
             }
-            // logical screen descriptor: 8-bit colours, a global colour table
-            let cts = color_table_size(pal.len() / 3);
-            put_u16(&mut out, width);
-            put_u16(&mut out, height);
-            out.push((0x80 | (7 << 4) | (cts - 1)) as u8);
-            out.push(0);
-            out.push(0);
-            put_colour_table(&mut out, pal);
-            if repeat >= 0 {
-                out.extend_from_slice(&[0x21, 0xff, 11]);
-                out.extend_from_slice(b"NETSCAPE2.0");
-                out.extend_from_slice(&[3, 1]);
-                put_u16(&mut out, repeat);
-                out.push(0);
-            }
+            out.push((0x80 | (color_table_size(pal.len() / 3) - 1)) as u8);
+            put_colour_table(out, pal);
         }
-        // graphic control extension
-        if !(0.0..=255.0).contains(&(f.transparent_index as f64)) {
-            return Err(to_typescript("transparent index"));
-        }
-        let mut transparent = f.transparent;
-        let mut transparent_index = f.transparent_index;
-        if transparent_index < 0 {
-            transparent_index = 0;
-            transparent = false;
-        }
-        let (transp, mut disp) = if !transparent { (0, 0) } else { (1, 2) };
-        if f.dispose >= 0 {
-            disp = f.dispose & 7;
-        }
-        disp <<= 2;
-        let delay_time = js::to_int32(js::round(f.delay / 10.0));
-        out.extend_from_slice(&[0x21, 0xf9, 4, (disp | transp) as u8]);
-        put_u16(&mut out, delay_time);
-        out.push(transparent_index as u8);
+        None => out.push(0),
+    }
+    lzw_encode(index, out);
+    Ok(())
+}
+
+/// The file's header: GIF89a, the logical screen of `width` × `height` with the global colour table `palette` (the first
+/// frame's), and the Netscape loop extension when `repeat` is 0 or more (-1 for none).
+pub struct Head<'a> {
+    pub width: i32,
+    pub height: i32,
+    pub palette: &'a [u8],
+    pub repeat: i32,
+}
+
+fn gif_header(h: &Head, out: &mut Vec<u8>) -> Result<(), String> {
+    if !(0..=65535).contains(&h.width) || !(0..=65535).contains(&h.height) || !(-1..=65535).contains(&h.repeat) {
+        return Err(to_typescript("file size"));
+    }
+    let pal = h.palette;
+    if pal.is_empty() || pal.len() % 3 != 0 || pal.len() / 3 > 256 {
+        return Err(to_typescript("palette size"));
+    }
+    out.extend_from_slice(b"GIF89a");
+    let cts = color_table_size(pal.len() / 3);
+    put_u16(out, h.width);
+    put_u16(out, h.height);
+    out.push((0x80 | (7 << 4) | (cts - 1)) as u8);
+    out.push(0);
+    out.push(0);
+    put_colour_table(out, pal);
+    if h.repeat >= 0 {
+        out.extend_from_slice(&[0x21, 0xff, 11]);
+        out.extend_from_slice(b"NETSCAPE2.0");
+        out.extend_from_slice(&[3, 1]);
+        put_u16(out, h.repeat);
         out.push(0);
-        // image descriptor, with a local colour table on every frame after the first that has one
-        out.push(0x2c);
-        put_u16(&mut out, 0);
-        put_u16(&mut out, 0);
-        put_u16(&mut out, width);
-        put_u16(&mut out, height);
-        match f.palette {
-            Some(pal) if !first => {
-                if pal.is_empty() || pal.len() % 3 != 0 || pal.len() / 3 > 256 {
-                    return Err(to_typescript("palette size"));
-                }
-                out.push((0x80 | (color_table_size(pal.len() / 3) - 1)) as u8);
-                put_colour_table(&mut out, pal);
-            }
-            _ => out.push(0),
-        }
-        lzw_encode(f.index, &mut out);
+    }
+    Ok(())
+}
+
+/// The file: its header, then each frame's block in order, then the trailer.
+pub fn gif_file(head: &Head, blocks: &[&[u8]]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    gif_header(head, &mut out)?;
+    for b in blocks {
+        out.extend_from_slice(b);
     }
     out.push(0x3b);
     Ok(out)
@@ -514,44 +519,53 @@ fn int_of(v: &Value) -> Result<i32, String> {
     }
 }
 
-fn gif_frame_op(px: &Value) -> Result<Value, String> {
+/// gifFrame(rgba, options): the frame's palette and its block (options: width, height, first, delay, dispose,
+/// transparent, transparentIndex).
+fn gif_frame_op(px: &Value, opts: &Value) -> Result<Value, String> {
     let px = index_bytes(px)?;
     if px.is_empty() || px.len() % 4 != 0 {
         return Err(to_typescript("pixels"));
     }
+    let width = int_of(opts.get("width"))?;
+    let height = int_of(opts.get("height"))?;
+    let first = opts.get("first").as_bool().ok_or_else(|| to_typescript("first"))?;
+    let delay = opts.get("delay").as_f64().ok_or_else(|| to_typescript("delay"))?;
+    let dispose = int_of(opts.get("dispose"))?;
+    let transparent = opts.get("transparent").as_bool().ok_or_else(|| to_typescript("transparent"))?;
+    let transparent_index = int_of(opts.get("transparentIndex"))?;
     let palette = quantize(px, 256)?;
     let index = apply_palette(px, &palette);
     let flat: Vec<u8> = palette.iter().flatten().copied().collect();
-    Ok(Value::Obj(Obj::new().set("index", Value::Bytes(index)).set("palette", Value::Bytes(flat)).0))
+    let mut block = Vec::new();
+    let local = if first { None } else { Some(flat.as_slice()) };
+    gif_block(&index, &Block { width, height, local, delay, dispose, transparent, transparent_index }, &mut block)?;
+    Ok(Value::Obj(Obj::new().set("palette", Value::Bytes(flat)).set("block", Value::Bytes(block)).0))
 }
 
-fn gif_file_op(frames: &Value, repeat: &Value) -> Result<Value, String> {
-    let list = frames.as_arr().ok_or_else(|| to_typescript("frames"))?;
-    let repeat = int_of(repeat)?;
-    let mut fs: Vec<Frame> = Vec::with_capacity(list.len());
-    for f in list {
-        let palette = match f.get("palette") {
-            Value::Bytes(b) => Some(b.as_slice()),
-            _ => None,
-        };
-        fs.push(Frame {
-            index: index_bytes(f.get("index"))?,
-            width: int_of(f.get("width"))?,
-            height: int_of(f.get("height"))?,
-            palette,
-            delay: f.get("delay").as_f64().ok_or_else(|| to_typescript("delay"))?,
-            dispose: int_of(f.get("dispose"))?,
-            transparent: f.get("transparent").as_bool().ok_or_else(|| to_typescript("transparent"))?,
-            transparent_index: int_of(f.get("transparentIndex"))?,
-        });
+/// gifFile(head, blocks): the file's bytes (head: width, height, palette as flat bytes, repeat).
+fn gif_file_op(head: &Value, blocks: &Value) -> Result<Value, String> {
+    let palette = match head.get("palette") {
+        Value::Bytes(b) => b.as_slice(),
+        _ => return Err(to_typescript("palette")),
+    };
+    let h = Head {
+        width: int_of(head.get("width"))?,
+        height: int_of(head.get("height"))?,
+        palette,
+        repeat: int_of(head.get("repeat"))?,
+    };
+    let list = blocks.as_arr().ok_or_else(|| to_typescript("blocks"))?;
+    let mut parts: Vec<&[u8]> = Vec::with_capacity(list.len());
+    for v in list {
+        parts.push(index_bytes(v)?);
     }
-    Ok(Value::Bytes(gif_file(&fs, repeat)?))
+    Ok(Value::Bytes(gif_file(&h, &parts)?))
 }
 
 /// The module's operations, for codecs' gif.ts (op 1600 + these, listed at the top of this file).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
-        0 => gif_frame_op(input.at(0)),
+        0 => gif_frame_op(input.at(0), input.at(1)),
         1 => gif_file_op(input.at(0), input.at(1)),
         _ => Err(format!("no operation {}", 1600 + op)),
     }

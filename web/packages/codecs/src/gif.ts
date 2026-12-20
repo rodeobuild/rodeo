@@ -8,13 +8,9 @@
 /** [r, g, b] entries, 1 to 256 of them */
 export type GifPalette = number[][];
 
-/** One frame of a GIF file: its indexed pixels (one palette index per pixel), its size, and its colour table. */
-export interface GifFrame {
-  index: Uint8Array;
-  width: number;
-  height: number;
-  /** the colour table; the first frame's is the file's global one, the rest carry their own */
-  palette?: GifPalette;
+/** What a frame needs beyond its pixels: whether it is the first (its palette goes in the file's header), and its timing and disposal. */
+export interface GifFrameOptions {
+  first?: boolean;
   /** milliseconds the frame shows */
   delay?: number;
   /** the disposal method, 0 to 7; -1 (the default) leaves it to the graphic control's own rule */
@@ -24,10 +20,18 @@ export interface GifFrame {
   transparentIndex?: number;
 }
 
-/** A frame quantized from RGBA pixels: its palette index per pixel and the palette. */
-export interface GifFrameImage {
-  index: Uint8Array;
+/** A frame made for a file: its palette (the file's global one, for the first frame) and the bytes it adds to the file. */
+export interface GifFrameBlock {
   palette: GifPalette;
+  block: Uint8Array;
+}
+
+/** The file's header: its size, its global colour table (the first frame's palette) and its loop count (-1 for none). */
+export interface GifHead {
+  width: number;
+  height: number;
+  palette: GifPalette;
+  repeat?: number;
 }
 
 const BINCOUNT = 65536;
@@ -253,12 +257,6 @@ function nearestRgb(r: number, g: number, b: number, palette: GifPalette): numbe
   return k;
 }
 
-/** One RGBA frame, quantized to 256 colours: gifenc's quantize(rgba, 256) and applyPalette on it. */
-export function gifFrame(rgba: ArrayLike<number>): GifFrameImage {
-  const palette = quantize(rgba, 256);
-  return { index: applyPalette(rgba, palette), palette };
-}
-
 /** The bytes gifenc's stream grows: a byte array that takes writes at its end. */
 class Stream {
   private buf = new Uint8Array(4096);
@@ -400,124 +398,108 @@ function writeUInt16(out: Stream, value: number): void {
   out.byte((value >> 8) & 0xff);
 }
 
-/** The writer of gifenc's auto mode: the file's header and first frame, then each frame after it, then the trailer. */
-class GifWriter {
-  private readonly out = new Stream();
-  private hasInit = false;
-
-  writeFrame(index: Uint8Array, width: number, height: number, opts: GifWriteOptions): void {
-    const { transparent = false, transparentIndex = 0x00, delay = 0, palette = null, repeat = 0, dispose = -1 } = opts;
-    let first = false;
-    if (!this.hasInit) {
-      first = true;
-      for (const ch of "GIF89a") this.out.byte(ch.charCodeAt(0));
-      this.hasInit = true;
-    }
-    width = Math.max(0, Math.floor(width));
-    height = Math.max(0, Math.floor(height));
-    if (first) {
-      if (!palette) throw new Error("First frame must include a { palette } option");
-      // logical screen descriptor: a global colour table of 8-bit colours
-      const fields = (1 << 7) | (7 << 4) | (0 << 3) | (colorTableSize(palette.length) - 1);
-      writeUInt16(this.out, width);
-      writeUInt16(this.out, height);
-      this.out.byte(fields);
-      this.out.byte(0);
-      this.out.byte(0);
-      this.colorTable(palette);
-      if (repeat >= 0) {
-        this.out.byte(0x21);
-        this.out.byte(0xff);
-        this.out.byte(11);
-        for (const ch of "NETSCAPE2.0") this.out.byte(ch.charCodeAt(0));
-        this.out.byte(3);
-        this.out.byte(1);
-        writeUInt16(this.out, repeat);
-        this.out.byte(0);
-      }
-    }
-    this.graphicControl(dispose, Math.round(delay / 10), transparent, transparentIndex);
-    const useLocalColorTable = Boolean(palette) && !first;
-    this.out.byte(0x2c);
-    writeUInt16(this.out, 0);
-    writeUInt16(this.out, 0);
-    writeUInt16(this.out, width);
-    writeUInt16(this.out, height);
-    if (useLocalColorTable) {
-      this.out.byte(0x80 | (colorTableSize(palette!.length) - 1));
-      this.colorTable(palette!);
-    } else {
-      this.out.byte(0);
-    }
-    lzwEncode(index, this.out);
+function writeColourTable(out: Stream, palette: GifPalette): void {
+  const length = 1 << colorTableSize(palette.length);
+  for (let i = 0; i < length; i++) {
+    const color = i < palette.length ? palette[i]! : [0, 0, 0];
+    out.byte(color[0]!);
+    out.byte(color[1]!);
+    out.byte(color[2]!);
   }
-
-  finish(): Uint8Array {
-    this.out.byte(0x3b);
-    return this.out.finish();
-  }
-
-  private colorTable(palette: GifPalette): void {
-    const length = 1 << colorTableSize(palette.length);
-    for (let i = 0; i < length; i++) {
-      const color = i < palette.length ? palette[i]! : [0, 0, 0];
-      this.out.byte(color[0]!);
-      this.out.byte(color[1]!);
-      this.out.byte(color[2]!);
-    }
-  }
-
-  private graphicControl(dispose: number, delay: number, transparent: boolean, transparentIndex: number): void {
-    this.out.byte(0x21);
-    this.out.byte(0xf9);
-    this.out.byte(4);
-    if (transparentIndex < 0) {
-      transparentIndex = 0x00;
-      transparent = false;
-    }
-    let transp: number;
-    let disp: number;
-    if (!transparent) {
-      transp = 0;
-      disp = 0;
-    } else {
-      transp = 1;
-      disp = 2;
-    }
-    if (dispose >= 0) disp = dispose & 7;
-    disp <<= 2;
-    this.out.byte(0 | disp | 0 | transp);
-    writeUInt16(this.out, delay);
-    this.out.byte(transparentIndex || 0x00);
-    this.out.byte(0);
-  }
-}
-
-/** The options writeFrame takes (gifenc's), as gifFile passes them. */
-interface GifWriteOptions {
-  palette?: GifPalette | null;
-  delay?: number;
-  dispose?: number;
-  transparent?: boolean;
-  transparentIndex?: number;
-  repeat?: number;
 }
 
 /**
- * A GIF89a file of the frames, looping `repeat` extra times (0 forever, -1 once). The TypeScript body; index.ts routes
- * it to codecs.wasm when the program has handed it the module.
+ * The bytes gifenc's writeFrame appends for a frame after the file's header: the graphic control extension, the image
+ * descriptor, `local` (the frame's own colour table, for a frame after the first; null for the first, which the header has)
+ * and the LZW data.
  */
-export function gifFile(frames: readonly GifFrame[], repeat = 0): Uint8Array {
-  const writer = new GifWriter();
-  for (const f of frames) {
-    writer.writeFrame(f.index, f.width, f.height, {
-      palette: f.palette,
-      delay: f.delay,
-      dispose: f.dispose,
-      transparent: f.transparent,
-      transparentIndex: f.transparentIndex,
-      repeat,
-    });
+function writeBlock(out: Stream, index: Uint8Array, width: number, height: number, local: GifPalette | null, opts: { delay: number; dispose: number; transparent: boolean; transparentIndex: number }): void {
+  width = Math.max(0, Math.floor(width));
+  height = Math.max(0, Math.floor(height));
+  let { transparent, transparentIndex } = opts;
+  const { delay, dispose } = opts;
+  out.byte(0x21);
+  out.byte(0xf9);
+  out.byte(4);
+  if (transparentIndex < 0) {
+    transparentIndex = 0x00;
+    transparent = false;
   }
-  return writer.finish();
+  let transp: number;
+  let disp: number;
+  if (!transparent) {
+    transp = 0;
+    disp = 0;
+  } else {
+    transp = 1;
+    disp = 2;
+  }
+  if (dispose >= 0) disp = dispose & 7;
+  disp <<= 2;
+  out.byte(0 | disp | 0 | transp);
+  writeUInt16(out, Math.round(delay / 10));
+  out.byte(transparentIndex || 0x00);
+  out.byte(0);
+  out.byte(0x2c);
+  writeUInt16(out, 0);
+  writeUInt16(out, 0);
+  writeUInt16(out, width);
+  writeUInt16(out, height);
+  if (local) {
+    out.byte(0x80 | (colorTableSize(local.length) - 1));
+    writeColourTable(out, local);
+  } else {
+    out.byte(0);
+  }
+  lzwEncode(index, out);
+}
+
+/**
+ * One RGBA frame of a GIF file, quantized to 256 colours (gifenc's quantize and applyPalette) and written as the bytes
+ * gifenc's writeFrame appends for it. The first frame's palette is the file's: pass `first` and put the palette in gifFile's head.
+ */
+export function gifFrame(rgba: ArrayLike<number>, width: number, height: number, opts: GifFrameOptions = {}): GifFrameBlock {
+  const palette = quantize(rgba, 256);
+  const index = applyPalette(rgba, palette);
+  const out = new Stream();
+  writeBlock(out, index, width, height, opts.first ? null : palette, {
+    delay: opts.delay ?? 0,
+    dispose: opts.dispose ?? -1,
+    transparent: opts.transparent ?? false,
+    transparentIndex: opts.transparentIndex ?? 0x00,
+  });
+  return { palette, block: out.finish() };
+}
+
+/**
+ * A GIF89a file: its header (the logical screen, the global colour table of `head.palette`, the loop extension when
+ * `head.repeat` is 0 or more), then each frame's block from gifFrame in order, then the trailer. The TypeScript body;
+ * index.ts routes it to codecs.wasm when the program has handed it the module.
+ */
+export function gifFile(head: GifHead, blocks: readonly Uint8Array[]): Uint8Array {
+  const out = new Stream();
+  const width = Math.max(0, Math.floor(head.width));
+  const height = Math.max(0, Math.floor(head.height));
+  const repeat = head.repeat ?? 0;
+  for (const ch of "GIF89a") out.byte(ch.charCodeAt(0));
+  const fields = (1 << 7) | (7 << 4) | (0 << 3) | (colorTableSize(head.palette.length) - 1);
+  writeUInt16(out, width);
+  writeUInt16(out, height);
+  out.byte(fields);
+  out.byte(0);
+  out.byte(0);
+  writeColourTable(out, head.palette);
+  if (repeat >= 0) {
+    out.byte(0x21);
+    out.byte(0xff);
+    out.byte(11);
+    for (const ch of "NETSCAPE2.0") out.byte(ch.charCodeAt(0));
+    out.byte(3);
+    out.byte(1);
+    writeUInt16(out, repeat);
+    out.byte(0);
+  }
+  for (const b of blocks) out.bytes(b, 0, b.length);
+  out.byte(0x3b);
+  return out.finish();
 }
