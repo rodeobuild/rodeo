@@ -2657,7 +2657,8 @@ export class LagScrewTool extends PinTool<FastenerView> {
     this.centreLines = v.flag("centre");
   }
 
-  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+  /** The screw the preferences make, or null with the reason kept in `problem`. */
+  private screwNow(): Screw | null {
     const { size } = this.now();
     const D = size.thread.diameter;
     const s: Screw = {
@@ -2672,7 +2673,20 @@ export class LagScrewTool extends PinTool<FastenerView> {
       wood: { root: size.root, pitch: size.thread.pitch, taper: gimletTaper(D), point: "gimlet", threads: this.threads },
     };
     this.problem = screwProblem(s);
-    return this.problem ? null : screw(s, view, beyond);
+    return this.problem ? null : s;
+  }
+
+  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+    const s = this.screwNow();
+    return s ? screw(s, view, beyond) : null;
+  }
+
+  /** The screw's Parts at `at`, placed in one call (machine op 2308). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const s = this.screwNow();
+    return s ? screwStepParts(s, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, scale, at, angle) : null;
   }
 
   /** Its shank turned, its head cut to its flats. */
@@ -2746,7 +2760,8 @@ export class WoodScrewTool extends PinTool<FastenerView> {
     this.centreLines = v.flag("centre");
   }
 
-  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+  /** The screw the preferences make, or null with the reason kept in `problem`. */
+  private screwNow(): Screw | null {
     const size = this.now();
     const head = woodHead(size, this.head, this.slot);
     if (typeof head === "string") {
@@ -2768,7 +2783,20 @@ export class WoodScrewTool extends PinTool<FastenerView> {
       wood: { root: t.root, pitch: t.pitch, taper: gimletTaper(size.diameter), point: "gimlet", threads: this.threads },
     };
     this.problem = screwProblem(s);
-    return this.problem ? null : screw(s, view, beyond);
+    return this.problem ? null : s;
+  }
+
+  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+    const s = this.screwNow();
+    return s ? screw(s, view, beyond) : null;
+  }
+
+  /** The screw's Parts at `at`, placed in one call (machine op 2308). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const s = this.screwNow();
+    return s ? screwStepParts(s, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, scale, at, angle) : null;
   }
 
   override solid(): Solid | null {
@@ -2833,7 +2861,8 @@ export class SheetMetalScrewTool extends PinTool<FastenerView> {
     this.centreLines = v.flag("centre");
   }
 
-  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+  /** The screw the preferences make, or null with the reason kept in `problem`. */
+  private screwNow(): Screw | null {
     const size = this.now();
     const head = tapHead(size, this.head, this.slot);
     const t = tapThread(size, this.pointNow(), this.threads);
@@ -2844,7 +2873,20 @@ export class SheetMetalScrewTool extends PinTool<FastenerView> {
     const thread: BoltThread = { id: size.label, diameter: t.diameter, pitch: t.wood.pitch, inch: size.inch };
     const s: Screw = { head, thread, length: this.length, threadLength: this.length - underHead(head, thread), point: "plain", shoulder: null, display: "asme", fillet: false, wood: t.wood };
     this.problem = screwProblem(s);
-    return this.problem ? null : screw(s, view, beyond);
+    return this.problem ? null : s;
+  }
+
+  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+    const s = this.screwNow();
+    return s ? screw(s, view, beyond) : null;
+  }
+
+  /** The screw's Parts at `at`, placed in one call (machine op 2308). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const s = this.screwNow();
+    return s ? screwStepParts(s, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, scale, at, angle) : null;
   }
 
   override solid(): Solid | null {
