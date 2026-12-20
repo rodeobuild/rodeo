@@ -241,6 +241,17 @@ export interface XrayReport {
   readonly findings: readonly XrayFinding[];
 }
 
+/** The analysis's phases, in order (each one's name is told before it runs). */
+const PHASES = [
+  "Reading the records",
+  "Sizing the subtrees",
+  "Looking for resource references",
+  "Measuring images and textures",
+  "Reading object geometry",
+  "Checking for problems",
+  "Building the report",
+] as const;
+
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, TICK_MS));
 
 interface Item {
@@ -358,6 +369,20 @@ export async function analyse(doc: Model, file: Uint8Array | number, onPhase?: (
     onPhase?.(label);
     await tick();
   };
+
+  // a held drawing is analysed whole by the module (xray.rs, op 1136), with the same phases in the same order; any other
+  // drawing (or a case the module hands back) runs the body below
+  const heldChunks = typeof file === "number" ? null : chunkCount(file);
+  const units = doc.info.units;
+  const held = typeof units === "string" ? (doc.heldXray(typeof file === "number" ? file : file.length, heldChunks, doc.header.length, units) as XrayReport | null) : null;
+  if (held) {
+    for (const label of PHASES) await phase(label);
+    // the module sorts each category's items by bytes (ties in record order); the ties go by label here, as below
+    for (const cat of held.categories) {
+      (cat.items as XrayItem[]).sort((a, b) => b.bytes - a.bytes || a.label.localeCompare(b.label));
+    }
+    return held;
+  }
 
   await phase("Reading the records");
   const size = new Float64Array(n);

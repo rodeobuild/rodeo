@@ -264,6 +264,7 @@ pub mod model_index_plan;
 pub mod model_recalc;
 pub mod model_resources_list;
 pub mod held_reads;
+pub mod xray;
 pub mod model_probe;
 pub mod model_sheet;
 pub mod model_tree;
@@ -615,6 +616,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1116 => return pdf_write::gather::layers_page_op(&input),
         1117 => return dxf_held::export_queued_op(&input),
         1124..=1133 | 1135 => return held_reads::call(op, &input),
+        1136 => return xray::call(op, &input),
         1180..=1182 => return model_reads::call(op, &input),
         1100..=1139 => return model_viewports::call(op, &input),
         1000..=1039 => return builtins::call(op, &input),

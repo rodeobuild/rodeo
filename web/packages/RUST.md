@@ -595,11 +595,11 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   its 2023 → 2022 component step and 2022 undetermined types for a save to an older year (year_export.rs), its
   hidden-layer and R12 sheet-viewport notes in the DXF writer (dxf_write, dxf_held.rs), and the viewport `crop` outline
   in the gathered viewport info (model_gather.rs). Checked against the TypeScript like the rest.
-- **Editor features not started:** X-ray, Compare, the undo diff, and the object index (that team stopped). The raster
+- **Editor features not started:** Compare, the undo diff, and the object index (that team stopped). The raster
   filters and paint tools (`src/app/raster`). The search snapshot build.
 - **IFC curve stage:** composites and frames are not gathered for the module yet. It is 183 ms against TypeScript's 175 on
   the largest public sample.
-- **The whole object index in the module (op 1136):** measured and not routed, by Cal's choice (vwx.md, Open questions).
+- **The whole object index in the module (a later op, not 1136):** measured and not routed, by Cal's choice (vwx.md, Open questions). Op 1136 is File X-ray (below).
 - **siteModel:** its editor-level checks can't run under Node (the interface text needs the browser's i18n).
 - **Teams queued and not run:** redraw-whole (the redraw's scene walk in one call), building-flat (building objects'
   meshes as flat arrays), raster-first (the raster tools ahead of the rest).
@@ -1026,6 +1026,8 @@ against 2.2.
   rhino export prisms (300 pieces, op 72) 5.88 against 1.53, projected UVs 0.72 against 0.42; the SVG export routed
   whole (10k shapes) 44.4 against 17.8 ms (the 59.4/25.6 ms above did not reproduce); vwx mesh parts' boxes (op 1430,
   2,000 parts) 4.92 against 0.67.
+
+**File X-ray (vwx xray.rs, op 1136, 2026-12-20).** analyse.ts's whole report (the record categories, items, bytes and file-size shares, far objects, copies, empty layers, unused symbols and resources, big images) runs in one call on the held drawing, through Model.heldXray; analyse.ts keeps its own body as the fallback and the phases are told as before. Each category's items come back sorted by bytes; the label ties go to localeCompare in analyse.ts, because ICU's collation is not ported (Ladybug's labels hold non-ASCII text, so the module sorting ties itself would hand over most real drawings). A top-level object id that repeats or equals a layer id hands over (the object index keeps the last one), as does a number that would print in exponent form. Check: src/features/xray/xrayWasm.check.ts, 228 drawings (every public sample both with the file's bytes and with its size, blank drawings in mm and feet and inches, made-up drawings, 182 seeded edits), all answered by the module, 0 differences, key order compared raw. Timing, warm, best of five: Ladybug 2018 (147,423 records) TypeScript 32.2 ms, module 29.0; 200,000 made-up objects 459.2 ms against 453.8. Weak point: the module is level with the TypeScript, not faster: the time is the record walk (a key String and a label per item, a geometry key string per top-level object) and the TypeScript's localeCompare pass, and the answer is small, so nothing crosses that costs much. Not optimised yet.
 
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 

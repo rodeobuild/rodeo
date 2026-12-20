@@ -757,6 +757,8 @@ const LINE_TYPES_OP = 1104;
 /** held_reads.rs: textureUses(index) (1124), stories (1125), symbolDefs sorted as localeCompare sorts printable ASCII names (1126)
  * and in record order for the TypeScript to sort (1127). */
 const TEXTURE_USES_OP = 1124;
+/** xray.rs's op 1136: File X-ray's analysis of the held drawing (analyse.ts), answered whole */
+const XRAY_OP = 1136;
 const STORIES_OP = 1125;
 const SYMBOL_DEFS_ASCII_OP = 1126;
 const SYMBOL_DEFS_OP = 1127;
@@ -3175,6 +3177,18 @@ export class Model implements VwxDocument {
     const tex = this.recChunks.find((r) => r.type === TEXTURE && r.nameIndex === index);
     if (!tex) throw new Error(`no texture #${index}`);
     return textureShaderList(tex, (i) => this.formatDef(i));
+  }
+
+  /**
+   * File X-ray's analysis (xray/analyse.ts) on the module's copy of this drawing (xray.rs, op 1136), when it is in step with
+   * the records and no symbol or annotation is open for editing; null to analyse it in the editor. Input: the file's size,
+   * its Snappy chunk count (null when only the size is known), the header's size and the drawing's units.
+   */
+  heldXray(fileBytes: number, chunks: number | null, headerBytes: number, units: string): unknown {
+    const held = this.mirror;
+    if (!held || this.builtFrom !== this.dataList || this.openDef !== null || this.openAnno !== null) return null;
+    const out = held.read(XRAY_OP, [held.id, fileBytes, chunks, headerBytes, units] as never);
+    return out === NO_WASM ? null : out;
   }
 
   textureUses(index: number): { objects: number; classes: number } {
