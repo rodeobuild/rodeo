@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type EditSession } from "@rodeo.build/vwx";
-import { PARAMETERS, linkOf, relinkEdits, relinkTexts, resolve, setTextLink } from "./textFields.ts";
+import { PARAMETERS, linkOf, relinkEdits, relinkTexts, resolve, setTextLink, titleBlockLinks } from "./textFields.ts";
 import { projectData, setProjectData } from "./titleBlockData.ts";
 
 /** A text on `layer` reading `text`, made in a batch with the session's first class. */
@@ -111,6 +111,39 @@ const str = (s: EditSession, id: string): string => s.doc.object(id)?.shape?.tex
   s.undo();
   assert.equal(linkOf(s.doc, t), null, "undo takes the link back");
   assert.equal(str(s, t), "start", "and the text it had");
+}
+
+// a drawn title block: its value texts under PROJECT, SHEET TITLE and SHEET link; a grid label of the same text doesn't
+{
+  const at = (x: number, y: number) => ({ x, y });
+  const drawn = [
+    { text: "A", at: at(0, 0) },
+    { text: "PROJECT", at: at(1, 1) },
+    { text: "Test House", at: at(1, 2) },
+    { text: "SHEET TITLE", at: at(1, 3) },
+    { text: "Ground Floor Plan", at: at(1, 4) },
+    { text: "DATE", at: at(5, 1) },
+    { text: "2026-12-20", at: at(5, 2) },
+    { text: "SHEET", at: at(5, 3) },
+    { text: "A-101", at: at(5, 4) },
+    { text: "A-101", at: at(9, 9) },
+  ];
+  const links = titleBlockLinks(drawn, {
+    "Project Data.Project Name": "Test House",
+    "Sheet Data.Sheet Title": "Ground Floor Plan",
+    "Sheet Data.Sheet Number": "A-101",
+  });
+  assert.deepEqual(
+    links.map((l) => [l.key, l.at.x, l.at.y]),
+    [
+      ["Project Data.Project Name", 1, 2],
+      ["Sheet Data.Sheet Title", 1, 4],
+      ["Sheet Data.Sheet Number", 5, 4],
+    ],
+    "the three value cells link, the grid label doesn't",
+  );
+  // an empty value wasn't drawn, so nothing links to it
+  assert.deepEqual(titleBlockLinks([{ text: "PROJECT", at: at(0, 0) }, { text: "A", at: at(0, 1) }], { "Project Data.Project Name": "" }), []);
 }
 
 console.log(`textFields: checks passed (${PARAMETERS.length} parameters)`);

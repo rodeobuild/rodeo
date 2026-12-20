@@ -113,6 +113,30 @@ export function relinkEdits(doc: VwxDocument): { id: string; text: string }[] {
   return out;
 }
 
+/** The title block's cells that take a sheet value, by their caption (tools/sheetBorder.ts draws them). */
+const BLOCK_CAPTIONS: Readonly<Record<string, string>> = {
+  PROJECT: "Project Data.Project Name",
+  "SHEET TITLE": "Sheet Data.Sheet Title",
+  SHEET: "Sheet Data.Sheet Number",
+};
+
+/**
+ * The value texts of a drawn title block that link to the sheet's data: each value directly under its
+ * caption (PROJECT, SHEET TITLE, SHEET) when it reads the value the block was drawn with. `texts` are
+ * the block's drawn texts in order, with their points; the match is by the caption and the value's text,
+ * so a grid label of the same text elsewhere is not taken.
+ */
+export function titleBlockLinks(texts: readonly { readonly text: string; readonly at: { x: number; y: number } }[], values: Readonly<Record<string, string>>): { at: { x: number; y: number }; key: string }[] {
+  const out: { at: { x: number; y: number }; key: string }[] = [];
+  for (let i = 0; i + 1 < texts.length; i++) {
+    const key = BLOCK_CAPTIONS[texts[i].text];
+    if (!key) continue;
+    const want = (values[key] ?? "").trim();
+    if (want !== "" && texts[i + 1].text.trim() === want) out.push({ at: texts[i + 1].at, key });
+  }
+  return out;
+}
+
 /** Sets every linked text to its resolved value (relinkEdits). Run it inside a batch. Returns how many changed. */
 export function relinkTexts(s: EditSession): number {
   const edits = relinkEdits(s.doc);
