@@ -415,6 +415,43 @@ export function uBolt(u: UBolt, view: BoltView, beyond: number | null): BoltDraw
   return out !== NO_WASM ? boltDrawingOf(out) : uBoltTs(u, view, beyond);
 }
 
+// The one-call steps (module 23, ops 2301 to 2306, rust/src/bolt_shapes.rs's call_step): each takes its bolt and view, the
+// beyond option and the placement, and gives the drawing placed: the outlines, lines, circles and locus placed, the hidden
+// lines still in the drawing's own frame, for the redraw to dash and place. `…StepTs` is the same step in TypeScript.
+
+/** A bolt drawing placed at `at` turned by `angle` (the operations of drawingParts); its hidden lines are left unplaced. */
+export function placedBolt(d: BoltDrawing, at: Pt, angle: number): BoltDrawing {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const place = (p: Pt): Pt => ({ x: at.x + p.x * c - p.y * s, y: at.y + p.x * s + p.y * c });
+  return {
+    outlines: d.outlines.map((run) => run.map(place)),
+    lines: d.lines.map((run) => run.map(place)),
+    circles: d.circles.map((k) => ({ center: place(k.center), radius: k.radius })),
+    arcs: [],
+    hidden: d.hidden,
+    locus: place(d.locus),
+  };
+}
+
+/** A step's answer: the module's drawing when its inputs are finite and it takes them, else the TypeScript step. */
+function boltStep(op: number, numbers: readonly number[], beyond: number | null, at: Pt, angle: number, ts: () => BoltDrawing): BoltDrawing {
+  const all = [...numbers, at.x, at.y, angle, ...(beyond === null ? [] : [beyond])];
+  if (!all.every(Number.isFinite)) return ts();
+  const out = wasm.call(op, [...numbers, beyond, at.x, at.y, angle]);
+  return out !== NO_WASM ? boltDrawingOf(out) : ts();
+}
+
+/** An eye bolt placed at `at` (module op 2301). */
+export function eyeBoltStepTs(e: EyeBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt(eyeBoltTs(e, view, beyond), at, angle);
+}
+
+export function eyeBoltStep(e: EyeBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [EYE_TYPES.indexOf(e.type), ...shankNumbers(e.shank), e.inside, e.section, e.shoulder, e.shoulderHeight, VIEWS.indexOf(view)];
+  return boltStep(2301, numbers, beyond, at, angle, () => eyeBoltStepTs(e, view, beyond, at, angle));
+}
+
 // ---- swing bolts and swing eye bolts ------------------------------------------------------------
 
 /** A swing bolt: a flat head `width` across and `thickness` thick, round over its pin hole (half its width across) `shoulder` above the bearing face. */

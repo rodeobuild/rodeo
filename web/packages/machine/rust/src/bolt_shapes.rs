@@ -1049,7 +1049,8 @@ fn lines_push_horizontal(d: &mut D, y: f64, x0: f64, x1: f64) {
 }
 
 /// The operations of module 13: op % 100 (1 is eyeBolt, op 1301).
-pub fn call(own: u32, input: &Value) -> Result<Value, String> {
+/// The drawing of a bolt operation (the operations below), with the locus; `call` answers it as flat runs.
+fn drawing(own: u32, input: &Value) -> Result<(D, P), String> {
     match own {
         // eyeBolt: [type (0 plain, 1 shoulder, 2 bent), thread diameter, pitch, length, thread length, display, inside,
         // section, shoulder, shoulder height, view (0 front, 1 side, 2 top, 3 bottom), beyond or null]
@@ -1066,31 +1067,31 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let view = code(input, 10, 4.0)?;
             let beyond = opt_num(input, 11)?;
             let (d, locus) = eye_bolt(&e, view, beyond)?;
-            Ok(drawing_value(&d, locus))
+            Ok((d, locus))
         }
         // swingBolt: [shank (outside, pitch, length, thread length, display), width, shoulder, thickness, view, beyond]
         2 => {
             let s = SwingBolt { shank: shank_at(input, 0)?, width: num(input, 5)?, shoulder: num(input, 6)?, thickness: num(input, 7)? };
             let (d, locus) = swing_bolt(&s, code(input, 8, 4.0)?, opt_num(input, 9)?)?;
-            Ok(drawing_value(&d, locus))
+            Ok((d, locus))
         }
         // swingEyeBolt: [shank, inside, outside, thickness, view, beyond]
         3 => {
             let s = SwingEye { shank: shank_at(input, 0)?, inside: num(input, 5)?, outside: num(input, 6)?, thickness: num(input, 7)? };
             let (d, locus) = swing_eye(&s, code(input, 8, 4.0)?, opt_num(input, 9)?)?;
-            Ok(drawing_value(&d, locus))
+            Ok((d, locus))
         }
         // tBolt: [shank, head, thickness, view, beyond]
         4 => {
             let b = TBolt { shank: shank_at(input, 0)?, head: num(input, 5)?, thickness: num(input, 6)? };
             let (d, locus) = t_bolt(&b, code(input, 7, 4.0)?, opt_num(input, 8)?)?;
-            Ok(drawing_value(&d, locus))
+            Ok((d, locus))
         }
         // uBolt: [thread outside, pitch, length, thread length, display, inside, view, beyond]
         5 => {
             let u = shank_at(input, 0)?;
             let (d, locus) = u_bolt(&u, num(input, 5)?, code(input, 6, 4.0)?, opt_num(input, 7)?)?;
-            Ok(drawing_value(&d, locus))
+            Ok((d, locus))
         }
         // jBolt: [thread outside, pitch, length, thread length, display, bend, anchor, right (0 or 1), nut (0 none, 1 hex,
         // 2 square), lock washer (0 or 1), washer (0 none, 1 narrow, 2 regular, 3 wide), bearing, view, beyond]
@@ -1106,7 +1107,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                 bearing: num(input, 11)?,
             };
             let (d, locus) = j_bolt(&j, code(input, 12, 4.0)?, opt_num(input, 13)?)?;
-            Ok(drawing_value(&d, locus))
+            Ok((d, locus))
         }
         // thumbScrew: [type (0 aRegular, 1 aHeavy, 2 bRegular, 3 bHeavy), view (0 front, 1 side, 2 top), thread diameter,
         // pitch, head, height, thickness, middle, shoulder, length, point (0 plain, 1 cup, 2 dog, 3 oval, 4 cone), display,
@@ -1132,8 +1133,47 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                 display,
             };
             let d = thumb_screw(&t, code(input, 1, 3.0)?, opt_num(input, 12)?)?;
-            Ok(drawing_value(&d, p(0.0, 0.0)))
+            Ok((d, p(0.0, 0.0)))
         }
         _ => Err(format!("no boltShapes operation {own}")),
     }
+}
+
+/// The bolt operations as flat runs (ops 1301 to 1307).
+pub fn call(own: u32, input: &Value) -> Result<Value, String> {
+    drawing(own, input).map(|(d, locus)| drawing_value(&d, locus))
+}
+
+/// The drawing placed at `at` turned by `angle`, as the TypeScript's placedBolt places it: the outlines, lines, circles
+/// and locus placed (the same operations in the same order as the nut steps'), the hidden lines left in the drawing's
+/// own frame, for the TypeScript to dash and place.
+fn placed_value(d: &D, locus: P, at: P, angle: f64) -> Value {
+    let (c, s) = (js::cos(angle), js::sin(angle));
+    let place = |q: &P| p(at.x + q.x * c - q.y * s, at.y + q.x * s + q.y * c);
+    let placed = D {
+        outlines: d.outlines.iter().map(|r| r.iter().map(place).collect()).collect(),
+        lines: d.lines.iter().map(|r| r.iter().map(place).collect()).collect(),
+        circles: d.circles.iter().map(|(q, r)| (place(q), *r)).collect(),
+        hidden: d.hidden.clone(),
+    };
+    drawing_value(&placed, place(&locus))
+}
+
+/// The bolt steps (module 23, ops 2301 to 2307: each bolt operation 1301 to 1307, eyeBolt to thumbScrew, placed): each
+/// takes the bolt operation's own input followed by at x, at y and angle, and answers the drawing placed in one call.
+/// The beyond option sits at the index each operation reads it from, so the placement follows it.
+pub fn call_step(own: u32, input: &Value) -> Result<Value, String> {
+    let beyond_at = match own {
+        1 => 11,
+        2 | 3 => 9,
+        4 => 8,
+        5 => 7,
+        6 => 13,
+        7 => 12,
+        _ => return Err(format!("no bolt step operation {own}")),
+    };
+    let (d, locus) = drawing(own, input)?;
+    let at = p(num(input, beyond_at + 1)?, num(input, beyond_at + 2)?);
+    let angle = num(input, beyond_at + 3)?;
+    Ok(placed_value(&d, locus, at, angle))
 }

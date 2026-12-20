@@ -116,6 +116,7 @@ import {
   type ThumbView,
   type UBolt,
   eyeBoltSolid,
+  eyeBoltStep,
   jBoltSolid,
   swingBoltSolid,
   swingEyeSolid,
@@ -123,7 +124,7 @@ import {
   thumbScrewSolid,
   uBoltSolid,
 } from "@rodeo.build/machine/boltShapes";
-import { placed } from "@rodeo.build/stage/detailShapes";
+import { placed, placedTs } from "@rodeo.build/stage/detailShapes";
 import { lockProblem, lockWasher, nut, nutBody, nutProblem, plainWasher, washerProblem, type FastenerStandard, type FastenerView, type NutSize, type NutType, type PlainWasher, type WasherType } from "@rodeo.build/machine/fastenerShapes";
 import { LOCK_TYPES, NUT_TYPES, WASHER_TYPES } from "../fastenerTables.ts";
 import { combination, combinationProblem, combinationSolid, itemHeight, screw, screwProblem, underHead, type Combination, type Screw, type ScrewHead, type StackItem } from "@rodeo.build/machine/screwShapes";
@@ -1440,10 +1441,33 @@ abstract class BoltTool extends PinTool<BoltView> {
     return d;
   }
 
+  /** The bolt placed at `at` in one call (a routed step, machine op 23xx), null where it has no drawing; undefined where the bolt has no step yet. */
+  protected step(_view: BoltView, _beyond: number | null, _at: Pt, _angle: number): BoltDrawing | null | undefined {
+    return undefined;
+  }
+
   protected shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const stepped = this.step(this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle);
+    if (stepped !== undefined) {
+      if (stepped === null) return null;
+      const parts = steppedParts(stepped, scale, at, angle);
+      return this.hasLocus && this.locus ? [...parts, { kind: "locus", at: stepped.locus }] : parts;
+    }
     const parts = super.shapes(at, angle);
     return parts && this.hasLocus && this.locus ? [...parts, { kind: "locus", at: placed([this.centre], at, angle)[0] }] : parts;
   }
+}
+
+/** A bolt step's drawing as Parts: its outlines, lines and circles placed already, its hidden lines dashed and placed here. */
+function steppedParts(d: BoltDrawing, scale: number, at: Pt, angle: number): Part[] {
+  return [
+    ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+    ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+    ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+    ...hiddenParts(d.hidden, scale, at, angle, placedTs),
+  ];
 }
 
 const SHANK_FIELDS: readonly BoltField[] = [
@@ -1497,6 +1521,15 @@ export class EyeBoltTool extends BoltTool {
     const e = this.eye();
     this.problem = eyeProblem(e);
     return this.problem ? null : eyeBolt(e, view, beyond);
+  }
+
+  /** The eye bolt placed in one call (machine op 2301, eyeBoltStep). */
+  protected override step(view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing | null | undefined {
+    const e = this.eye();
+    this.problem = eyeProblem(e);
+    if (this.problem) return null;
+    startMachineWasm();
+    return eyeBoltStep(e, view, beyond, at, angle);
   }
 
   override solid(): Solid | null {

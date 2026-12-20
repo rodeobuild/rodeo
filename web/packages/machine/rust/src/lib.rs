@@ -50,6 +50,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         18 => spring_shapes::call(own, &input),
         19 => torsion_shapes::call(own, &input),
         13 => bolt_shapes::call(own, &input),
+        23 => bolt_shapes::call_step(own, &input),
         15 => screw_shapes::call(own, &input),
         7 => mounted_bearing_shapes::call(own, &input),
         8 => worm_shapes::call(own, &input),
