@@ -10,7 +10,7 @@ import type { IfcAPI } from "web-ifc";
 import { wasm } from "./wasm.ts";
 import { parseIfc, type IfcReader } from "./read.ts";
 
-const FILES = Number(process.env.IFC_READER_FILES ?? 60);
+const FILES = Number(process.env.IFC_READER_FILES ?? 300);
 
 function generator(seed: number): () => number {
   let s = seed;

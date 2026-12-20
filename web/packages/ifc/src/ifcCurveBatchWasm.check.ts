@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { wasm } from "./wasm.ts";
 import { runLengthTs } from "./ifcBoundaries.ts";
-import { applyFrame, arcThroughTs, arcThroughs, applyFrames, curveReader, type Frame } from "./ifcCurves.ts";
+import { applyFrame, applyFrameRuns, arcThroughTs, arcThroughs, applyFrames, curveReader, type Frame } from "./ifcCurves.ts";
 import type { IfcAPI } from "web-ifc";
 
 let failures = 0;
@@ -133,6 +133,34 @@ firstDiff = "";
     }
   }
   report("arcThroughs (op 27)", 2 * SETS, bad, firstDiff);
+}
+
+firstDiff = "";
+{
+  // op 28: several frames, each with its own run of points (a run may be empty), against applyFrame point by point
+  let bad = 0;
+  for (let i = 0; i < SETS; i++) {
+    const rnd = generator(10000 + i);
+    const frames = Array.from({ length: Math.floor(rnd() * 5) }, () => frame(rnd));
+    const runs = frames.map(() => Array.from({ length: Math.floor(rnd() * 9) }, () => pt3(rnd, true)));
+    const want = runs.map((r, k) => r.map((p) => applyFrame(frames[k], p)));
+    const xs = wasm.strict(28, [frames, runs.map((r) => r.length), runs.flat().flat()]) as ArrayLike<number>;
+    let at = 0;
+    const got = runs.map((r) => {
+      const o = r.map((_, j) => [xs[at + 3 * j], xs[at + 3 * j + 1], xs[at + 3 * j + 2]]);
+      at += 3 * r.length;
+      return o;
+    });
+    if (!same(got, want)) {
+      bad++;
+      if (!firstDiff) firstDiff = `applyFrameRuns set ${i}`;
+    }
+    if (!same(applyFrameRuns(frames, runs), want)) {
+      bad++;
+      if (!firstDiff) firstDiff = `applyFrameRuns export set ${i}`;
+    }
+  }
+  report("applyFrameRuns (op 28)", 2 * SETS, bad, firstDiff);
 }
 
 // ---- the curve reader over made-up STEP models, module off and on ----------------------------------------------
@@ -258,12 +286,26 @@ END-ISO-10303-21;
 }
 
 /** Every answer the reader gives for a model's placements and curves, as plain data. */
-function answers(text: string, placements: number[], curves: number[]): unknown {
+// how the reader is read ahead: nothing (every curve read as the walk meets it), the file's circles, ellipses, trimmed and indexed
+// curves (as read.ts gathers them), or only every other one of those (so the rest are read as the walk meets them)
+type Gathering = "none" | "types" | "half";
+const READ_AHEAD = new Set(["IFCCIRCLE", "IFCELLIPSE", "IFCTRIMMEDCURVE", "IFCINDEXEDPOLYCURVE"]);
+
+function answers(text: string, placements: number[], curves: number[], how: Gathering): unknown {
   const model = api.OpenModel(enc(text), { COORDINATE_TO_ORIGIN: false });
   try {
     const reader = curveReader(api, model, { mmPerLength: 1, radPerAngle: 1 });
+    const ahead = curves.filter((id) => READ_AHEAD.has(api.GetNameFromTypeCode(api.GetLineType(model, id)).toUpperCase()));
+    if (how === "types") reader.gather(ahead);
+    if (how === "half") reader.gather(ahead.filter((_, i) => i % 2 === 0));
     const frames = placements.map((id) => reader.frame(id));
-    const items = curves.map((id) => ({ id, curves: reader.curves(id), pieces: reader.pieces(id) }));
+    // the first three curves are asked for twice (a curve referenced twice gives the same answer each time, and counts its skips each time)
+    const asked = [...curves, ...curves.slice(0, 3)];
+    const items = asked.map((id) => ({
+      id,
+      curves: reader.curves(id).map((c) => (c.kind === "poly" ? { kind: "poly", closed: c.closed, points: c.points } : c)),
+      pieces: reader.pieces(id),
+    }));
     return { frames, items, skipped: { ...reader.skipped } };
   } finally {
     api.CloseModel(model);
@@ -275,17 +317,21 @@ let modelFirst = "";
 let curveSets = 0;
 for (let m = 0; m < MODELS; m++) {
   const made = makeModel(20000 + m);
+  const at = (how: Gathering): unknown => answers(made.text, made.placements, made.curves, how);
+  // the reference: the module off, each curve read as the walk meets it; every other variant must equal it, to the bit
   await wasm.use(null);
-  const want = answers(made.text, made.placements, made.curves);
+  const want = at("none");
+  const off = [at("types"), at("half")];
   await wasm.use(readFileSync(new URL("../ifc.wasm", import.meta.url)));
-  const got = answers(made.text, made.placements, made.curves);
+  const on = [at("none"), at("types"), at("half")];
   curveSets += made.curves.length + made.placements.length;
-  if (!same(got, want)) {
+  const bad = [...off, ...on].findIndex((v) => !same(v, want));
+  if (bad >= 0) {
     modelBad++;
-    if (!modelFirst) modelFirst = `model ${m}`;
+    if (!modelFirst) modelFirst = `model ${m} variant ${bad}`;
   }
 }
-report("curve reader, module off and on (curves, pieces, frames)", curveSets, modelBad, modelFirst);
+report("curve reader, gathered or not, module off and on (curves, pieces, frames)", curveSets, modelBad, modelFirst);
 
 console.log(failures ? `${failures} check(s) failed` : "all checks passed");
 if (failures) process.exitCode = 1;

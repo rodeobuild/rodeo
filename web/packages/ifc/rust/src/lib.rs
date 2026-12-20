@@ -246,6 +246,7 @@ fn call_rest(op: u32, input: Value) -> Result<Value, String> {
         24 => Ok(Value::Arr(batch_exact_areas(&input))),
         25 => Ok(Value::Nums(batch_apply_frames(&input))),
         27 => Ok(Value::Arr(batch_arc_throughs(&input))),
+        28 => Ok(Value::Nums(batch_apply_frame_runs(&input))),
         30 => text_result(text::ifc_json_to_spf(input.at(0).as_str().unwrap_or(""), input.at(1))),
         31 => text_result(text::ifc_xml_to_spf(input.at(0).as_str().unwrap_or(""), input.at(1))),
         32 => Ok(Value::Str(js_text::step_string(input.as_str().unwrap_or("")))),
@@ -414,6 +415,27 @@ fn batch_run_lengths(input: &Value) -> Vec<f64> {
 fn batch_apply_frames(input: &Value) -> Vec<f64> {
     let f = curves::frame_of(input.at(0));
     nums(input.at(1)).chunks_exact(3).flat_map(|p| curves::apply_frame(&f, p)).collect()
+}
+
+/// Op 28, a batch of apply_frame over several frames at once: input [the frames (each {r, t}), the number of points of each
+/// frame, and every frame's points flat (three numbers a point, in the order of the frames)]. Returns the points through
+/// their own frames, flat, in the same order (each point as apply_frame gives it).
+fn batch_apply_frame_runs(input: &Value) -> Vec<f64> {
+    let frames = input.at(0).as_arr().unwrap_or(&[]);
+    let counts = nums(input.at(1));
+    let pts = nums(input.at(2));
+    let mut out = Vec::with_capacity(pts.len());
+    let mut at = 0usize;
+    for (k, fv) in frames.iter().enumerate() {
+        let f = curves::frame_of(fv);
+        let n = counts.get(k).map_or(0, |c| *c as usize) * 3;
+        let end = (at + n).min(pts.len());
+        for p in pts[at.min(end)..end].chunks_exact(3) {
+            out.extend(curves::apply_frame(&f, p));
+        }
+        at = end;
+    }
+    out
 }
 
 /// Op 27, a batch of curves::arc_through: input [each arc as three points through which it runs, from its start to its

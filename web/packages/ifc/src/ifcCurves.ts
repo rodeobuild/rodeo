@@ -81,6 +81,25 @@ export function applyFrames(f: Frame, points: number[][]): number[][] {
   return points.map((_, i) => [xs[3 * i], xs[3 * i + 1], xs[3 * i + 2]]);
 }
 
+/**
+ * applyFrames for several frames at once: runs[k] is taken through frames[k], and the answers come back in the same shape. One call
+ * to ifc.wasm (op 28) for the whole list; the points must be three numbers each, else TypeScript.
+ */
+export function applyFrameRuns(frames: Frame[], runs: number[][][]): number[][][] {
+  if (!frames.length) return [];
+  const points = runs.flat();
+  const flat = points.every((p) => p?.length === 3);
+  const out = wasm.inUse() && flat ? wasm.call(28, [frames, runs.map((r) => r.length), points.flat()]) : NO_WASM;
+  if (out === NO_WASM) return runs.map((r, k) => r.map((p) => applyFrame(frames[k], p)));
+  const xs = out as ArrayLike<number>;
+  let at = 0;
+  return runs.map((r) => {
+    const got = r.map((_, i) => [xs[at + 3 * i], xs[at + 3 * i + 1], xs[at + 3 * i + 2]]);
+    at += 3 * r.length;
+    return got;
+  });
+}
+
 /** a after b: applying the result is applying b, then a. */
 export function composeFrames(a: Frame, b: Frame): Frame {
   const r: number[] = new Array(9).fill(0);
@@ -212,6 +231,38 @@ export interface CurveReader {
    * from `curves`, and nothing is counted in `skipped` here.
    */
   pieces(id: number): CurvePiece[] | null;
+  /**
+   * Reads the curves of these ids before the walk (a circle, an ellipse, a trimmed curve, an indexed poly curve). Their points are
+   * queued, not computed: the first points asked for compute every queued point in one call to ifc.wasm (op 28 for the circles'
+   * points, op 27 for the arcs). A later curves(id) for a gathered id answers from this read, and adds what it skipped, as the
+   * read itself would have. An id not gathered is read at the call, as before.
+   */
+  gather(ids: number[]): void;
+}
+
+/** A points list the next flush fills in (null until then). */
+interface Slot {
+  out: number[][] | null;
+}
+
+/** A queued job: a circle's or an ellipse's points through their frame, or one arc through its three points. */
+type Job = { f: Frame; local: number[][]; slot: Slot } | { arc: number[][]; slot: Slot };
+
+/**
+ * The batched answers of a flush: the frame jobs in one call (op 28), the arc jobs in one call (op 27). Each slot is filled with what
+ * the one-at-a-time reading gives (applyFrame per point, arcThrough per arc), so the values are the same, to the bit.
+ */
+function flushJobs(jobs: Job[]): void {
+  const frameJobs = jobs.filter((j): j is Extract<Job, { f: Frame }> => "f" in j);
+  const arcJobs = jobs.filter((j): j is Extract<Job, { arc: number[][] }> => "arc" in j);
+  if (frameJobs.length) {
+    const runs = applyFrameRuns(frameJobs.map((j) => j.f), frameJobs.map((j) => j.local));
+    frameJobs.forEach((j, k) => (j.slot.out = runs[k]));
+  }
+  if (arcJobs.length) {
+    const arcs = arcThroughs(arcJobs.map((j) => j.arc));
+    arcJobs.forEach((j, k) => (j.slot.out = arcs[k]));
+  }
 }
 
 /** The curve reader of a model. Each placement is read once, however many curves share it. */
@@ -231,6 +282,34 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
     return [];
   };
   const frames = new Map<number, Frame | null>();
+  // the points still to compute (see flushJobs), and the curves read ahead by gather with what each one skipped
+  let queue: Job[] = [];
+  const gathered = new Map<number, { curves: Curve[]; skips: Record<string, number> }>();
+  /** the points of a slot, computed by the queue's flush if it is not yet filled */
+  const ready = (slot: Slot): number[][] => {
+    if (slot.out === null) {
+      const jobs = queue;
+      queue = [];
+      flushJobs(jobs);
+    }
+    return slot.out as number[][];
+  };
+  /** a polyline curve whose points are `build()`, asked for when first read (so the points can wait for the flush) */
+  const deferredPoly = (build: () => number[][], closed: boolean): Curve => {
+    let memo: number[][] | null = null;
+    const c = {
+      kind: "poly",
+      closed,
+    };
+    Object.defineProperty(c, "points", {
+      enumerable: true,
+      get(): number[][] {
+        memo ??= build();
+        return memo;
+      },
+    });
+    return c as Curve;
+  };
 
   /** an IfcCartesianPoint's position in mm (z is 0 for a 2D point) */
   const point = (id: number | null): number[] | null => {
@@ -292,15 +371,17 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
    * the points of a circle (or an ellipse, when `ry` differs) of radii `rx` and `ry` in its frame, from `start` round through
    * `sweep` radians; the angle is the parametric one, as IFC's trims and an ellipse's parameter give it
    */
-  function circlePoints(f: Frame, rx: number, start: number, sweep: number, ry: number = rx): number[][] {
+  function circlePoints(f: Frame, rx: number, start: number, sweep: number, ry: number = rx): Slot {
     const steps = Math.max(8, Math.ceil((Math.abs(sweep) / (2 * Math.PI)) * 96));
     const local: number[][] = [];
     for (let k = 0; k <= steps; k++) {
       const a = start + (sweep * k) / steps;
       local.push([rx * Math.cos(a), ry * Math.sin(a), 0]);
     }
-    // the whole circle through the frame in one call (applyFrames), not a call a point
-    return applyFrames(f, local);
+    // the whole circle through its frame in the queue's one call (op 28), when the points are first asked for
+    const slot: Slot = { out: null };
+    queue.push({ f, local, slot });
+    return slot;
   }
 
   /**
@@ -309,13 +390,13 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
    * reversed give three quarters). A trim that wraps past the start runs on round to it; a sweep of more than a turn is
    * read as the turn it covers
    */
-  function trimmedArc(f: Frame, rx: number, ry: number, t1: number, t2: number, sense: boolean): number[][] {
+  function trimmedArc(f: Frame, rx: number, ry: number, t1: number, t2: number, sense: boolean): Curve {
     const [from, to] = sense ? [t1, t2] : [t2, t1];
     let sweep = to - from;
     while (sweep <= 0) sweep += 2 * Math.PI;
     sweep = sweep % (2 * Math.PI) || 2 * Math.PI;
-    const pts = circlePoints(f, rx, from, sweep, ry);
-    return sense ? pts : pts.reverse();
+    const slot = circlePoints(f, rx, from, sweep, ry);
+    return deferredPoly(() => (sense ? ready(slot) : [...ready(slot)].reverse()), false);
   }
 
   /**
@@ -493,18 +574,29 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
           skipped[CHORDS] = (skipped[CHORDS] ?? 0) + 1;
           return [{ kind: "poly", points: pts, closed: false }];
         }
-        const out: number[][] = [];
-        const add = (run: number[][]): void => {
-          const last = out[out.length - 1];
-          const first = run[0];
-          out.push(...(last && first && last[0] === first[0] && last[1] === first[1] && last[2] === first[2] ? run.slice(1) : run));
-        };
-        // every arc of the curve through one call (arcThroughs), then the runs joined in the segments' order
+        // its arcs are queued now (their points come with the flush), and the runs are joined in the segments' order when the points
+        // are first asked for; the join reads the arcs' points, so it cannot run before the flush
         const runs = segments.map((g) => g.index.map((i) => pts[i - 1]));
-        const arcAt = arcThroughs(segments.flatMap((g, k) => (g.kind === "arc" ? [[runs[k][0], runs[k][1], runs[k][2]]] : [])));
-        let arc = 0;
-        segments.forEach((g, k) => add(g.kind === "arc" ? arcAt[arc++] : runs[k]));
-        return [{ kind: "poly", points: out, closed: false }];
+        const arcSlots: Slot[] = [];
+        segments.forEach((g, k) => {
+          if (g.kind !== "arc") return;
+          const slot: Slot = { out: null };
+          queue.push({ arc: [runs[k][0], runs[k][1], runs[k][2]], slot });
+          arcSlots.push(slot);
+        });
+        return [
+          deferredPoly(() => {
+            const out: number[][] = [];
+            const add = (run: number[][]): void => {
+              const last = out[out.length - 1];
+              const first = run[0];
+              out.push(...(last && first && last[0] === first[0] && last[1] === first[1] && last[2] === first[2] ? run.slice(1) : run));
+            };
+            let arc = 0;
+            segments.forEach((g, k) => add(g.kind === "arc" ? ready(arcSlots[arc++]) : runs[k]));
+            return out;
+          }, false),
+        ];
       }
       case "IFCCOMPOSITECURVE":
       case "IFC2DCOMPOSITECURVE": {
@@ -537,7 +629,8 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
         const f = pos === null ? null : frameOf(pos);
         const r = numberOf(a.Radius);
         if (!f || r === null) return none("circle with no placement");
-        return [{ kind: "poly", points: circlePoints(f, r * m.mmPerLength, 0, 2 * Math.PI), closed: true }];
+        const slot = circlePoints(f, r * m.mmPerLength, 0, 2 * Math.PI);
+        return [deferredPoly(() => ready(slot), true)];
       }
       case "IFCELLIPSE": {
         // an ellipse's parameter is the parametric angle of its two semi-axes (SemiAxis1 along the placement's x, SemiAxis2 along y)
@@ -546,7 +639,8 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
         const r1 = numberOf(a.SemiAxis1);
         const r2 = numberOf(a.SemiAxis2);
         if (!f || r1 === null || r2 === null) return none("ellipse with no placement");
-        return [{ kind: "poly", points: circlePoints(f, r1 * m.mmPerLength, 0, 2 * Math.PI, r2 * m.mmPerLength), closed: true }];
+        const slot = circlePoints(f, r1 * m.mmPerLength, 0, 2 * Math.PI, r2 * m.mmPerLength);
+        return [deferredPoly(() => ready(slot), true)];
       }
       case "IFCLINE": {
         // an untrimmed line runs on for ever: the caller clips it to what its grid spans
@@ -569,7 +663,7 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
           const t1 = trimAngle(a.Trim1, f);
           const t2 = trimAngle(a.Trim2, f);
           if (t1 === null || t2 === null) return none("trimmed circle with a trim it can't read");
-          return [{ kind: "poly", points: trimmedArc(f, r * m.mmPerLength, r * m.mmPerLength, t1, t2, sense), closed: false }];
+          return [trimmedArc(f, r * m.mmPerLength, r * m.mmPerLength, t1, t2, sense)];
         }
         if (bt === "IFCELLIPSE") {
           const pos = refId(b.Position);
@@ -582,7 +676,7 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
           const t1 = trimAngle(a.Trim1, f, rx, ry);
           const t2 = trimAngle(a.Trim2, f, rx, ry);
           if (t1 === null || t2 === null) return none("trimmed ellipse with a trim it can't read");
-          return [{ kind: "poly", points: trimmedArc(f, rx, ry, t1, t2, sense), closed: false }];
+          return [trimmedArc(f, rx, ry, t1, t2, sense)];
         }
         if (bt === "IFCLINE") {
           const p = point(refId(b.Pnt));
@@ -709,8 +803,29 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
 
   return {
     frame: (id: number) => frameOf(id),
-    curves: (id: number) => curvesOf(id, 0),
+    curves: (id: number) => {
+      const hit = gathered.get(id);
+      if (!hit) return curvesOf(id, 0);
+      // what the read skipped is counted each time it is asked for, as the read itself would count it
+      for (const [why, n] of Object.entries(hit.skips)) skipped[why] = (skipped[why] ?? 0) + n;
+      return hit.curves;
+    },
     skipped,
     pieces: (id: number) => piecesOf(id, 0),
+    gather: (ids: number[]) => {
+      for (const id of ids) {
+        if (gathered.has(id)) continue;
+        const before = { ...skipped };
+        const cs = curvesOf(id, 0);
+        // the skips are kept with the curves, and counted when they are read; the counter goes back to what it was
+        const skips: Record<string, number> = {};
+        for (const [why, n] of Object.entries(skipped)) if (n !== (before[why] ?? 0)) skips[why] = n - (before[why] ?? 0);
+        for (const why of Object.keys(skipped)) {
+          if (before[why] === undefined) delete skipped[why];
+          else skipped[why] = before[why];
+        }
+        gathered.set(id, { curves: cs, skips });
+      }
+    },
   };
 }
