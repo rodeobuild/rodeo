@@ -14,6 +14,7 @@
 
 pub mod clip;
 pub mod daylight;
+pub mod draw_kit;
 pub mod curb_shapes;
 pub mod earcut;
 pub mod fence_shapes;
@@ -94,6 +95,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         27 => daylight::call(own, &input),
         28 => terrain_chain::call(own, &input),
         29 => held_ground::call(own, &input),
+        30 => draw_kit::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

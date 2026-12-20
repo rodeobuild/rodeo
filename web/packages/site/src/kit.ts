@@ -4,7 +4,9 @@
 // Style (style.ts).
 
 import type { Pt } from "@rodeo.build/vwx";
-import { arcPoints, bounds, circle, fill, line, pen, polar, polygon, pt, rect, text, textWidth, type Box, type Item, type Pen } from "./draw.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+import { arcPointsTs, bounds, circle, fill, line, pen, polar, polygon, pt, rect, text, textWidth, type Box, type Item, type Pen } from "./draw.ts";
 import type { BuildContext, DateParts, PlaceValues } from "./kind.ts";
 import { ground, mix, type Style } from "./style.ts";
 
@@ -231,16 +233,7 @@ export function moonDisc(c: Pt, r: number, angle: number, st: Style, opts: { rea
   if (litFraction > 0.004) {
     if (litFraction > 0.996) out.push(circle(c, r, { fill: fill(st.pal.light) }));
     else {
-      const n = 24;
-      const limb = Array.from({ length: n + 1 }, (_, i) => {
-        const t = -Math.PI / 2 + (Math.PI * i) / n;
-        return pt(c.x + side * r * Math.cos(t), c.y + r * Math.sin(t));
-      });
-      const terminator = Array.from({ length: n - 1 }, (_, i) => {
-        const t = Math.PI / 2 - (Math.PI * (i + 1)) / n;
-        return pt(c.x + side * k * r * Math.cos(t), c.y + r * Math.sin(t));
-      });
-      out.push(polygon([...limb, ...terminator], { fill: fill(st.pal.light) }));
+      out.push(polygon(moonLimb(c, r, k, side, 24), { fill: fill(st.pal.light) }));
     }
   }
   if (opts.outline !== false) out.push(circle(c, r, { pen: pen(mix(st.pal.soft, ground(st.pal), 0.2), 0.12 * st.weight) }));
@@ -250,8 +243,48 @@ export function moonDisc(c: Pt, r: number, angle: number, st: Style, opts: { rea
 /** The sun: a disc of radius `r` at `c` in the palette's warm colour, with rays in the clean and scientific looks. */
 export function sunDisc(c: Pt, r: number, st: Style, rays = true): Item[] {
   const out: Item[] = [circle(c, r, { fill: fill(st.pal.warm) })];
-  if (rays && st.look !== "abstract") for (let i = 0; i < 12; i++) out.push(line(polar(c, r * 1.3, i * 30), polar(c, r * 1.75, i * 30), pen(st.pal.warm, 0.25 * st.weight)));
+  if (rays && st.look !== "abstract") {
+    // the rays' ends, inner then outer for each of the twelve (one call, module 30 op 3006)
+    const ends = sunRays(c, r);
+    for (let i = 0; i < 12; i++) out.push(line(ends[2 * i]!, ends[2 * i + 1]!, pen(st.pal.warm, 0.25 * st.weight)));
+  }
   return out;
+}
+
+/** The moon's outline at a phase (moonDisc): the limb's n + 1 points then the terminator's n - 1 (module 30, op 3005). */
+export function moonLimb(c: Pt, r: number, k: number, side: number, n: number): Pt[] {
+  const out = wasm.call(3005, [c.x, c.y, r, k, side, n]);
+  if (out === NO_WASM) return moonLimbTs(c, r, k, side, n);
+  return pairsOfKit(out as Float64Array);
+}
+
+export function moonLimbTs(c: Pt, r: number, k: number, side: number, n: number): Pt[] {
+  const limb = Array.from({ length: n + 1 }, (_, i) => {
+    const t = -Math.PI / 2 + (Math.PI * i) / n;
+    return pt(c.x + side * r * Math.cos(t), c.y + r * Math.sin(t));
+  });
+  const terminator = Array.from({ length: n - 1 }, (_, i) => {
+    const t = Math.PI / 2 - (Math.PI * (i + 1)) / n;
+    return pt(c.x + side * k * r * Math.cos(t), c.y + r * Math.sin(t));
+  });
+  return [...limb, ...terminator];
+}
+
+/** The twelve sun rays' ends from r × 1.3 to r × 1.75 every 30 degrees, inner then outer (module 30, op 3006). */
+export function sunRays(c: Pt, r: number): Pt[] {
+  const out = wasm.call(3006, [c.x, c.y, r]);
+  if (out === NO_WASM) return sunRaysTs(c, r);
+  return pairsOfKit(out as Float64Array);
+}
+
+export function sunRaysTs(c: Pt, r: number): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < 12; i++) out.push(polar(c, r * 1.3, i * 30), polar(c, r * 1.75, i * 30));
+  return out;
+}
+
+function pairsOfKit(f: Float64Array): Pt[] {
+  return Array.from({ length: f.length / 2 }, (_, i) => pt(f[2 * i]!, f[2 * i + 1]!));
 }
 
 /** A north mark: an arrow of length `r` from `c` pointing north (turned `north` degrees counter-clockwise from up), with an N. */
@@ -292,7 +325,13 @@ export function bracket(st: Style, a: Pt, b: Pt, label: string, side: 1 | -1 = 1
 
 /** A ring of arc points as a closed outline between radii `r0` and `r1` from `start` through `sweep` degrees: a sector of an annulus. */
 export function sector(c: Pt, r0: number, r1: number, start: number, sweep: number): Pt[] {
-  return [...arcPoints(c, r1, start, sweep, 3), ...arcPoints(c, r0, start + sweep, -sweep, 3)];
+  const out = wasm.call(3002, [c.x, c.y, r0, r1, start, sweep]);
+  if (out === NO_WASM) return sectorTs(c, r0, r1, start, sweep);
+  return pairsOfKit(out as Float64Array);
+}
+
+export function sectorTs(c: Pt, r0: number, r1: number, start: number, sweep: number): Pt[] {
+  return [...arcPointsTs(c, r1, start, sweep, 3), ...arcPointsTs(c, r0, start + sweep, -sweep, 3)];
 }
 
 export type { Box };

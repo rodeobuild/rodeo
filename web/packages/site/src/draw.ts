@@ -5,6 +5,8 @@
 // the drawing gets.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A stroke: a CSS hex colour, a width in mm on paper, dashes (mm on, mm off, ...) and an opacity 0 to 1. */
 export interface Pen {
@@ -116,10 +118,24 @@ export function box(x0: number, y0: number, z0: number, x1: number, y1: number, 
   };
 }
 
-/** Points along an arc of a circle, for a path that follows one: about one every `step` degrees. */
+/**
+ * Points along an arc of a circle, for a path that follows one: about one every `step` degrees. One call into site.wasm
+ * (module 30, op 3001, draw_kit.rs); arcPointsTs is the TypeScript it answers to the bit.
+ */
 export function arcPoints(center: Pt, radius: number, start: number, sweep: number, step = 4): Pt[] {
+  const out = wasm.call(3001, [center.x, center.y, radius, start, sweep, step]);
+  if (out === NO_WASM) return arcPointsTs(center, radius, start, sweep, step);
+  return pairsOf(out as Float64Array);
+}
+
+export function arcPointsTs(center: Pt, radius: number, start: number, sweep: number, step = 4): Pt[] {
   const n = Math.max(2, Math.ceil(Math.abs(sweep) / step) + 1);
   return Array.from({ length: n }, (_, i) => polar(center, radius, start + (sweep * i) / (n - 1)));
+}
+
+/** A flat list of x, y pairs as points. */
+function pairsOf(f: Float64Array): Pt[] {
+  return Array.from({ length: f.length / 2 }, (_, i) => ({ x: f[2 * i]!, y: f[2 * i + 1]! }));
 }
 
 /** How wide a line of text is, about: the average letter of a sans face is a little over half its size across. */
@@ -136,16 +152,10 @@ export interface Box {
 
 /** The box around what `items` draw in plan (texts by their rough width); null for none. */
 export function bounds(items: readonly Item[]): Box | null {
-  let b: Box | null = null;
+  // every point the items reach, as a flat list of x, y pairs: the box round its finite ones is boxOf's (one call)
+  const xy: number[] = [];
   const add = (x: number, y: number): void => {
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    if (!b) b = { x0: x, y0: y, x1: x, y1: y };
-    else {
-      b.x0 = Math.min(b.x0, x);
-      b.y0 = Math.min(b.y0, y);
-      b.x1 = Math.max(b.x1, x);
-      b.y1 = Math.max(b.y1, y);
-    }
+    xy.push(x, y);
   };
   for (const it of items) {
     switch (it.kind) {
@@ -184,6 +194,32 @@ export function bounds(items: readonly Item[]): Box | null {
       case "solid":
         for (const f of it.faces) for (const [x, y] of f) add(x, y);
         break;
+    }
+  }
+  return boxOf(xy);
+}
+
+/** The box round the finite points of a flat list of x, y pairs (a non-finite point is left out); null for none. One call (module 30, op 3003). */
+export function boxOf(xy: readonly number[]): Box | null {
+  const out = wasm.call(3003, [Float64Array.from(xy)]);
+  if (out === NO_WASM) return boxOfTs(xy);
+  const [found, x0, y0, x1, y1] = out as Float64Array;
+  return found ? { x0: x0!, y0: y0!, x1: x1!, y1: y1! } : null;
+}
+
+export function boxOfTs(xy: readonly number[]): Box | null {
+  let b: Box | null = null;
+  for (let i = 0; i + 1 < xy.length; i += 2) {
+    const x = xy[i]!;
+    const y = xy[i + 1]!;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (!b) b = { x0: x, y0: y, x1: x, y1: y };
+    else {
+      const k: Box = b;
+      k.x0 = Math.min(k.x0, x);
+      k.y0 = Math.min(k.y0, y);
+      k.x1 = Math.max(k.x1, x);
+      k.y1 = Math.max(k.y1, y);
     }
   }
   return b;
