@@ -593,9 +593,9 @@ the study kinds (sitekit), timelapse GIF (gif). Not started:
 - **2D tool hit tests** (tools/reshape.ts nearest/edgeAt/vertexAt, split.ts crossings/wallCrossings, select.ts
   polygonSelect/marqueeSelect/planBounds, poly.ts boundaryAt): O(n) screen-mapped scans per pointer move, no index.
 - **Attribute-map UV maths** (geom/src/attrmap3dMath.ts has no Rust; tools/attrmap3d.ts, attrmap.ts per drag move).
-- **LISP command geometry, part 1 done** (team lispcmds, 2026-12-20: sideOf, distToSegment, trimLine, sweepCcw, arcWithRadius
-  in geom module 28). Still TypeScript: modify.ts offsetShape's rest, joinPieces, cornerOf; draw.ts arcThrough (needs
-  circumcentre) and ringFaces; extra.ts edgesOf, hitsOnLine, linePieces, pathOf, quad, newLength; core.ts intersect.
+- **LISP command geometry, part 2 (team lispcmds, 2026-12-20):** the pure maths is in geom module 28 (ops 2800 to 2813) and
+  routed from modify.ts, draw.ts, extra.ts and core.ts. Still TypeScript: extra.ts edgesOf (reads the object's fields into
+  edges; small), pathOf (the path of a polyline or arc for the trim and break), quad and newLength (small arithmetic).
 - **Writers on generate/import** (app/buildingWrite.ts writeBuilding, slabRing, boxUvs; sitecontext/writer.ts): big, one-off.
 - **Theatre 3D beams** (looks/beamShape.ts is pure; beams3d.ts rebuilds on each drawing change with a JSON signature).
 - Smaller: machine.ts residue (holeParts, slotParts, springParts, trapezoidFlats), engineeringProperties.ts section
@@ -1460,6 +1460,15 @@ the run is in the scratchpad lispcmds-checks.log).
 
 Timing, warm, best of three (lispCommandsWasm.check.ts): distsToSegments over 2,000 segments, TypeScript 0.08 to 0.23 ms
 against module 0.11 to 0.12 ms (noisy at this size); sideOf 20,000 calls, TypeScript 0.31 to 0.36 ms against module 10.4 ms.
+Part 2 (2026-12-20, same team): arcThrough (with its circumcentre, op 2806), offsetShape (op 2807, the parallel of a line,
+circle, arc or polyline; the object's guards stay in the editor), joinChains (op 2808, the pieces joined onto the first, with a
+group per object so a picked object joins once), corner (op 2809, the meeting point and the two unit directions), ringFaces
+(op 2810), hitsOnLine (op 2811, one call over every edge of the cutting set), linePieces (op 2812) and intersectPts (op 2813,
+core.ts's INTERSECT with its segment flag). Checks: lispCommandsWasm.check.ts now 36,672 checks, 0 differences against the
+TypeScript and against lispCommandsMain.ref.ts, with 1,200 seeded cases of each new command (collinear and parallel points,
+closed and open polylines, zero-length pieces, too-small radii, duplicate picks, huge and tiny coordinates); 125 closed joins
+and 175 null offsets among them. All checks in the LISP command set pass (command, extra, core, kit, and the rest).
+
 The single-call forms are about 30 times slower on the module, because each call copies its numbers in and out for a
 few multiplies; the editor calls sideOf once per offset, so the cost is small in use. The batch is the fix to keep to.
 
