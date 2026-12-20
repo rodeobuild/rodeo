@@ -39,7 +39,7 @@ import {
   snapHitOf,
   type SnapHit as Hit,
 } from "@rodeo.build/geom/snapCore";
-import { HeldEdges } from "@rodeo.build/geom/snapHeld";
+import { HeldSnaps, moduleInUse } from "@rodeo.build/geom/snapHeld";
 import {
   BoxGrid,
   flatShape,
@@ -48,6 +48,12 @@ import {
   type FlatShape,
   type PointCand,
 } from "@rodeo.build/geom/snapGrid";
+
+/** The module lost the snaps it held (or cannot answer): the pass is made again in TypeScript. */
+class ModuleLost extends Error {}
+
+/** The point kinds by their number in the module (0 end, 1 mid, 2 center). */
+const KIND_NAMES = ["end", "mid", "center"] as const;
 
 /** What the cursor snapped to. "grid" is the fallback when no object snap is in range. */
 export type SnapKind =
@@ -85,18 +91,22 @@ interface Acquired extends Pt {
  * A layer's snap points and edges, made from its objects in order: object i's points are
  * points[pointAt[i]] up to points[pointAt[i + 1]], and its edges likewise.
  */
+/** A snap point or edge: the object (TypeScript mode) or its item id in the module's grids (module mode). */
+type PointH = PointCand | number;
+type EdgeH = Edge | number;
+
 interface LayerSnaps {
   readonly objects: readonly ObjectInfo[];
-  readonly points: readonly PointCand[];
-  readonly edges: readonly Edge[];
+  readonly points: readonly PointH[];
+  readonly edges: readonly EdgeH[];
   readonly pointAt: Int32Array;
   readonly edgeAt: Int32Array;
 }
 
 /** Points and edges to take out of the grids or put in. */
 interface Snaps {
-  readonly points: PointCand[];
-  readonly edges: Edge[];
+  readonly points: PointH[];
+  readonly edges: EdgeH[];
 }
 
 /** Puts the snaps of objects [from, to) of `s` in `into`. */
@@ -106,10 +116,15 @@ function take(into: Snaps, s: LayerSnaps, from = 0, to = s.objects.length): void
 }
 
 export class Snapper {
-  private readonly points = new BoxGrid<PointCand>();
-  private readonly edges = new BoxGrid<Edge>();
-  /** the edge grid's copy in geom.wasm, dropped whenever the grid changes */
-  private readonly held = new HeldEdges();
+  /** the grids of the TypeScript mode (mode "js"); fresh whenever the mode changes */
+  private points = new BoxGrid<PointCand>();
+  private edges = new BoxGrid<Edge>();
+  /** the grids in geom.wasm (mode "module"), which hold the snaps' items and answer the queries */
+  private readonly held = new HeldSnaps();
+  /** where the snaps are kept: in the module, or as objects in TypeScript (null before the first build) */
+  private mode: "module" | "js" | null = null;
+  /** set when the module lost or cannot answer: the snaps are kept in TypeScript until the next invalidate */
+  private moduleFailed = false;
   /** by layer id, kept while the layer's objects and what shows of them stay the same */
   private layers = new Map<string, LayerSnaps>();
   /** the layers whose snaps the grids hold */
@@ -137,6 +152,7 @@ export class Snapper {
   invalidate(): void {
     this.stale = true;
     this.excluded = null;
+    this.moduleFailed = false;
   }
 
   /**
@@ -144,6 +160,18 @@ export class Snapper {
    * `from` is the point the tool draws from, if any, for tangent and perpendicular snaps.
    */
   snap(raw: Pt, view: View, exclude?: ReadonlySet<string>, from: Pt | null = null): SnapResult {
+    try {
+      return this.snapOnce(raw, view, exclude, from);
+    } catch (e) {
+      if (!(e instanceof ModuleLost)) throw e;
+      // the module lost the snaps: they are made again in TypeScript
+      this.moduleFailed = true;
+      this.stale = true;
+      return this.snapOnce(raw, view, exclude, from);
+    }
+  }
+
+  private snapOnce(raw: Pt, view: View, exclude: ReadonlySet<string> | undefined, from: Pt | null): SnapResult {
     if (store.snapObjects) {
       this.ensureBuilt();
       const r = store.snapSettings.radiusPx / view.scale;
@@ -194,8 +222,7 @@ export class Snapper {
   private edgeEndsAt(p: Pt): Pt[] {
     const eps = 1e-6 * Math.max(1, Math.abs(p.x), Math.abs(p.y));
     const dirs: Pt[] = [];
-    for (const e of this.edges.query(p.x - eps, p.y - eps, p.x + eps, p.y + eps)) {
-      if (e.arc !== null) continue;
+    for (const e of this.straightEdgesNear(p.x - eps, p.y - eps, p.x + eps, p.y + eps)) {
       const atA = Math.abs(e.ax - p.x) <= eps && Math.abs(e.ay - p.y) <= eps;
       const atB = Math.abs(e.bx - p.x) <= eps && Math.abs(e.by - p.y) <= eps;
       if (atA === atB) continue;
@@ -266,16 +293,29 @@ export class Snapper {
   private objectSnap(p: Pt, r: number, scale: number, exclude: ReadonlySet<string> | undefined, from: Pt | null): Hit | null {
     const on = store.snapKinds;
     const hidden = this.hiddenOwner();
+    const skipped = (owner: string): boolean => !!(exclude?.has(owner) || hidden?.(owner));
+    // what skipped depends on: the excluded leaves, the group being edited, the preference, and the drawing
+    const sig = [exclude ?? null, store.editGroupId, prefs().showOthersEditing, this.scene.document, this.scene.revision];
     let best: Hit | null = null;
-    for (const c of this.points.query(p.x - r, p.y - r, p.x + r, p.y + r)) {
-      if (exclude?.has(c.owner) || hidden?.(c.owner) || !on[c.kind]) continue;
-      best = prefer(best, hitAt(p, c.x, c.y, c.kind, r));
+    if (this.mode === "module") {
+      const flat = this.held.points(p.x - r, p.y - r, p.x + r, p.y + r, sig, skipped);
+      if (flat === null) throw new ModuleLost();
+      for (let i = 0; i < flat.length; i += 3) {
+        const kind = KIND_NAMES[flat[i + 2]];
+        if (!on[kind]) continue;
+        best = prefer(best, hitAt(p, flat[i], flat[i + 1], kind, r));
+      }
+    } else {
+      for (const c of this.points.query(p.x - r, p.y - r, p.x + r, p.y + r)) {
+        if (skipped(c.owner) || !on[c.kind]) continue;
+        best = prefer(best, hitAt(p, c.x, c.y, c.kind, r));
+      }
     }
     // the tangent, the crossings and the nearest points come from one query of the edges near the cursor (snapCore's edgeSnap)
     const tangent = from !== null && on.tangent;
     if (!tangent && !on.intersection && !on.nearest) return best;
     const head = packEdgeHead(p, r, scale, tangent ? from : null, on.intersection, on.nearest, best === null);
-    const out = this.edgeAnswer(p, r, head, exclude, hidden);
+    const out = this.edgeAnswer(p, r, head, sig, skipped);
     best = prefer(best, snapHitOf(out, 0));
     best = prefer(best, snapHitOf(out, 1));
     best = prefer(best, snapHitOf(out, 2));
@@ -283,23 +323,31 @@ export class Snapper {
   }
 
   /**
-   * op 1400's answer for the edges near p: from the grid held in geom.wasm (snapHeld.ts), or, with no module, copied
+   * op 1400's answer for the edges near p: from the grids held in geom.wasm (snapHeld.ts), or, in TypeScript mode, copied
    * per query from the grid's candidates (through op 1400 or the TypeScript body).
    */
-  private edgeAnswer(
-    p: Pt,
-    r: number,
-    head: Float64Array,
-    exclude: ReadonlySet<string> | undefined,
-    hidden: ((owner: string) => boolean) | null,
-  ): ArrayLike<number> {
-    const skipped = (owner: string): boolean => !!(exclude?.has(owner) || hidden?.(owner));
-    // what skipped depends on: the excluded leaves, the group being edited, the preference, and the drawing
-    const sig = [exclude ?? null, store.editGroupId, prefs().showOthersEditing, this.scene.document, this.scene.revision];
-    const held = this.held.answer(this.edges, head, sig, skipped);
-    if (held) return held;
+  private edgeAnswer(p: Pt, r: number, head: Float64Array, sig: readonly unknown[], skipped: (owner: string) => boolean): ArrayLike<number> {
+    if (this.mode === "module") {
+      const out = this.held.answer(head, sig, skipped);
+      if (out === null) throw new ModuleLost();
+      return out;
+    }
     const edges = this.edges.query(p.x - r, p.y - r, p.x + r, p.y + r);
     return edgeSnap(head, packEdges(edges, (e) => skipped(e.owner)));
+  }
+
+  /** The straight edges whose box overlaps the window, in query order, as their ends (ax, ay, bx, by). */
+  private straightEdgesNear(x0: number, y0: number, x1: number, y1: number): { ax: number; ay: number; bx: number; by: number }[] {
+    const out: { ax: number; ay: number; bx: number; by: number }[] = [];
+    if (this.mode === "module") {
+      const geo = this.held.edges(x0, y0, x1, y1);
+      if (geo === null) throw new ModuleLost();
+      // seven numbers an edge: the flag (1 for an arc), then the ends
+      for (let i = 0; i < geo.length; i += 7) if (geo[i] === 0) out.push({ ax: geo[i + 1], ay: geo[i + 2], bx: geo[i + 3], by: geo[i + 4] });
+      return out;
+    }
+    for (const e of this.edges.query(x0, y0, x1, y1)) if (e.arc === null) out.push({ ax: e.ax, ay: e.ay, bx: e.bx, by: e.by });
+    return out;
   }
 
   private leavesOf(ids: ReadonlySet<string>): ReadonlySet<string> {
@@ -310,20 +358,44 @@ export class Snapper {
   }
 
   private ensureBuilt(): void {
+    try {
+      this.buildLayers();
+    } catch (e) {
+      if (!(e instanceof ModuleLost)) throw e;
+      // the module lost its snaps: they are made again in TypeScript
+      this.moduleFailed = true;
+      this.stale = true;
+      this.buildLayers();
+    }
+  }
+
+  private buildLayers(): void {
     const layerId = store.activeLayerId;
     if (!this.stale && layerId === this.builtFor) return;
     // smart points belong to the layer they were acquired on
     if (layerId !== this.builtFor) this.clearAcquired();
     this.builtFor = layerId;
     this.stale = false;
+    const mode = this.moduleFailed || !moduleInUse() ? "js" : "module";
     const shows = this.visibilityKey();
-    if (shows !== this.shows) {
+    if (mode !== this.mode) {
+      // a new mode starts from fresh grids, so both modes give the same candidates in the same order
       this.layers.clear();
       this.gridded.clear();
+      this.backdrop = null;
+      this.points = new BoxGrid<PointCand>();
+      this.edges = new BoxGrid<Edge>();
+      this.held.drop();
+      if (mode === "module" && !this.held.open()) throw new ModuleLost();
+    } else if (shows !== this.shows) {
+      this.layers.clear();
+      this.gridded.clear();
+      this.backdrop = null;
       this.points.build([]);
       this.edges.build([]);
-      this.held.drop();
+      if (mode === "module" && !this.held.reset()) throw new ModuleLost();
     }
+    this.mode = mode;
     this.shows = shows;
     const gone: Snaps = { points: [], edges: [] };
     const added: Snaps = { points: [], edges: [] };
@@ -366,12 +438,21 @@ export class Snapper {
     }
     for (const [id, was] of this.gridded) if (!next.has(id)) take(gone, was);
     this.gridded = next;
-    this.points.update(gone.points, added.points);
-    this.edges.update(gone.edges, added.edges);
-    if (gone.edges.length || added.edges.length) this.held.drop();
-    // forget the layers the drawing no longer has
-    const known = new Set([...this.scene.layers().map((l) => l.id), ...snappable.map((l) => l.id)]);
-    for (const id of [...this.layers.keys()]) if (!known.has(id)) this.layers.delete(id);
+    this.updateGrids(gone, added);
+    // forget the layers that are not snappable now: their items left the grids, so they are made again if they return
+    const snappableIds = new Set(snappable.map((l) => l.id));
+    for (const id of [...this.layers.keys()]) if (!snappableIds.has(id)) this.layers.delete(id);
+  }
+
+  /** Takes `gone` out of the grids and puts `added` in, in the grids of the current mode. */
+  private updateGrids(gone: Snaps, added: Snaps): void {
+    if (this.mode === "module") {
+      const ok = this.held.update(gone.points as number[], added.points as number[], gone.edges as number[], added.edges as number[]);
+      if (!ok) throw new ModuleLost();
+      return;
+    }
+    this.points.update(gone.points as PointCand[], added.points as PointCand[]);
+    this.edges.update(gone.edges as Edge[], added.edges as Edge[]);
   }
 
   /**
@@ -401,7 +482,7 @@ export class Snapper {
     const own = new Set([open.viewport]);
     for (const obj of this.scene.index(sheet).objects) if (obj.id !== open.viewport && this.scene.within(obj, own)) placed.push({ obj, m: onSheet });
     const flats = placed.map(({ obj, m }) => flatShape(obj.shape && this.scene.isObjectSnappable(obj) ? mapShape(obj.shape, m) : undefined, obj.id));
-    const snaps: LayerSnaps = { objects: placed.map((p) => p.obj), ...snapsOfFlat(flats) };
+    const snaps: LayerSnaps = { objects: placed.map((p) => p.obj), ...this.snapsOfFlats(flats) };
     this.backdrop = { id, revision, snaps };
     return this.backdrop;
   }
@@ -433,6 +514,16 @@ export class Snapper {
     for (let i = from; i < to; i++) {
       const obj = objects[i];
       flats.push(flatShape(obj.shape && this.scene.isObjectSnappable(obj) ? obj.shape : undefined, obj.id));
+    }
+    return this.snapsOfFlats(flats);
+  }
+
+  /** The snaps of flat shapes: their items in the module's grids (module mode), or as objects (TypeScript mode). */
+  private snapsOfFlats(flats: FlatShape[]): Omit<LayerSnaps, "objects"> & Snaps {
+    if (this.mode === "module") {
+      const items = this.held.items(flats);
+      if (items === null) throw new ModuleLost();
+      return { points: items.points, edges: items.edges, pointAt: items.pointAt, edgeAt: items.edgeAt };
     }
     return snapsOfFlat(flats);
   }

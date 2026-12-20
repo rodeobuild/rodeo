@@ -33,6 +33,7 @@ pub mod power;
 pub mod project;
 pub mod section;
 pub mod snap;
+pub mod snapheld;
 pub mod snapgrid;
 pub mod solid;
 pub mod solids3d;
@@ -64,7 +65,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         10 => solids3d::call(own, input),
         14 => match own {
             0 => snap::edge_snap(&input),
-            1..=4 => snap::held(own, &input),
+            1..=9 => snapheld::call(own, &input),
             _ => Err(format!("no operation {op}")),
         },
         31 => pack_faces::call(own, input),

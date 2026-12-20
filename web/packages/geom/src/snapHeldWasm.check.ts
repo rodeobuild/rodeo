@@ -1,18 +1,20 @@
-// Checks the held edge grid (snapHeld.ts: geom.wasm module 14, ops 1401 to 1404). A query by key must give what the
-// copying query gives (op 1400 over the grid's candidates, packed by packEdges) and snapCore's TypeScript body, element
-// for element. Seeded made-up layers: straight edges and arcs, owners shared by many edges, parallel, duplicate and
-// degenerate edges, layers of a few edges and of thousands (the 200-near path). Cursors with and without a `from`
-// point, every flag mix, excluded and hidden owners changing between queries. Then grids that change (incremental
-// updates, a rebuild, an emptied grid), a module started again between calls, keys never held or dropped, and the
-// held count back to zero after holding and dropping 1,000 layers and after gc (the run needs --expose-gc). Then times
-// a 10k-object layer: a rebuild and a query, TypeScript against the copying ops against by key. Run from web/:
+// Checks the snap grids held in geom.wasm (snapHeld.ts: module 14, ops 1401 to 1409, snapheld.rs). The module makes a
+// layer's items from flat shapes and keeps them in two grids (points and edges) that it updates edit by edit; a query
+// must give what BoxGrid gives over the same flats (snapGrid.ts), element for element and in the same order: the
+// points near a window, the edges near a window, and op 1400's answer (edgeSnapTs over the copied candidates).
+// Seeded made-up layers: 1,000 small layers, each with a fresh build, 3 to 8 edits (batches taken out and put in, the
+// order kept as the snap layer keeps it), resets (a visibility change), skip sets that change between queries, owners
+// shared by many flats, degenerate and duplicate shapes, arcs with no radius. A large layer (10,000 objects) with edits
+// and a 200-near window. Then a module started again between calls (every op answers -1 or NO_WASM, and a fresh pair
+// works), the held count back to its start after 1,000 held and dropped and 1,000 collected (the run needs
+// --expose-gc), and a timing of a 10k-object layer printed for the record. Run from web/:
 //   node --expose-gc --import tsx packages/geom/src/snapHeldWasm.check.ts </dev/null
 
 import { readFileSync } from "node:fs";
 import { wasm } from "./wasm.ts";
-import { ArcEdge, BoxGrid, StraightEdge, type Edge } from "./snapGrid.ts";
-import { edgeSnapTs, packEdgeHead, packEdges, type ArcSpan } from "./snapCore.ts";
-import { HeldEdges, HOLD_AFTER } from "./snapHeld.ts";
+import { BoxGrid, FLAT_ARC, FLAT_NONE, FLAT_POLY, snapsOfFlat, type Edge, type FlatShape, type PointCand } from "./snapGrid.ts";
+import { edgeSnapTs, packEdgeHead, packEdges } from "./snapCore.ts";
+import { HeldSnaps } from "./snapHeld.ts";
 
 const bytes = readFileSync(new URL("../geom.wasm", import.meta.url));
 await wasm.use(bytes);
@@ -27,15 +29,8 @@ function check(ok: boolean, what: string): void {
   }
 }
 
-const OWNERS = 40;
-const LEAVE_OUT = (st: SkipState) => (owner: string) => !!(st.excl?.has(owner) || st.hid?.has(owner));
-
-/** Excluded and hidden owners; a new object each time one changes (the signature the held copy compares). */
-interface SkipState {
-  excl: ReadonlySet<string> | null;
-  hid: ReadonlySet<string> | null;
-}
-const sigOf = (st: SkipState): readonly unknown[] => [st.excl, st.hid];
+const KINDS = ["end", "mid", "center"];
+const OWNERS = 60;
 
 function rng(seed: number): () => number {
   let a = seed >>> 0;
@@ -48,304 +43,322 @@ function rng(seed: number): () => number {
   };
 }
 
-function ownerName(rand: () => number): string {
-  return `o${Math.floor(rand() * OWNERS)}`;
+/** A made-up flat shape: a polyline, a closed poly, a rectangle, an arc (some with no radius, some full), or nothing. */
+function randFlat(rand: () => number, extent: number): FlatShape {
+  const owner = `o${Math.floor(rand() * OWNERS)}`;
+  const x0 = rand() * extent;
+  const y0 = rand() * extent;
+  const t = rand();
+  const none = { owner, kind: FLAT_NONE, xy: [] as number[], closed: false, rect: false, cx: 0, cy: 0, rx: 0, ry: 0, startDeg: 0, sweepDeg: 0, full: false };
+  if (t < 0.1) {
+    const rx = rand() < 0.05 ? 0 : rand() * extent * 0.15;
+    const ry = rand() < 0.8 ? rx : rand() * extent * 0.15;
+    return { ...none, kind: FLAT_ARC, cx: x0, cy: y0, rx, ry, startDeg: rand() * 360, sweepDeg: rand() < 0.3 ? 360 : rand() * 360 - 90, full: rand() < 0.3 };
+  }
+  if (t < 0.13) return none;
+  if (t < 0.25) {
+    const w = rand() * extent * 0.1;
+    const h = rand() * extent * 0.1;
+    return { ...none, kind: FLAT_POLY, rect: true, closed: true, xy: [x0, y0, x0 + w, y0, x0 + w, y0 + h, x0, y0 + h] };
+  }
+  const n = 2 + Math.floor(rand() * 5);
+  const xy: number[] = [];
+  for (let j = 0; j < n; j++) {
+    if (j > 0 && rand() < 0.08) xy.push(xy[xy.length - 2], xy[xy.length - 1]);
+    else xy.push(x0 + (rand() - 0.5) * extent * 0.25, y0 + (rand() - 0.5) * extent * 0.25);
+  }
+  return { ...none, kind: FLAT_POLY, closed: rand() < 0.5, xy };
 }
 
-function someOwners(rand: () => number, k: number): Set<string> {
-  const out = new Set<string>();
-  for (let i = 0; i < k; i++) out.add(ownerName(rand));
+function randFlats(rand: () => number, n: number, extent: number): FlatShape[] {
+  const out: FlatShape[] = [];
+  for (let i = 0; i < n; i++) out.push(randFlat(rand, extent));
   return out;
 }
 
-/** A straight edge's end is within `reach` of the span from its start (an arc's radius is at most 8% of the span). */
-function makeEdge(rand: () => number, span: number, owner: string, reach = 0.2): Edge {
-  if (rand() < 0.3) {
-    const cx = rand() * span;
-    const cy = rand() * span;
-    const rx = 0.5 + rand() * span * 0.08;
-    const ry = rx * (0.3 + rand() * 0.9);
-    const arc: ArcSpan = { cx, cy, rx, ry, a0: (rand() - 0.5) * 8, sweep: (rand() - 0.5) * 7 };
-    return new ArcEdge(cx - rx, cy - ry, cx + rx, cy + ry, owner, arc);
+/** One flats batch made both ways: the module's ids and the TypeScript objects, in the same order. */
+interface Batch {
+  mp: number[];
+  me: number[];
+  rp: PointCand[];
+  re: Edge[];
+}
+
+function addBatch(h: HeldSnaps, flats: FlatShape[]): Batch | null {
+  const items = h.items(flats);
+  const ref = snapsOfFlat(flats);
+  if (items === null) return null;
+  check(items.points.length === ref.points.length && items.edges.length === ref.edges.length, "the module makes as many items as the TypeScript");
+  check(items.pointAt.every((v, i) => v === ref.pointAt[i]) && items.edgeAt.every((v, i) => v === ref.edgeAt[i]), "the batch's pointAt and edgeAt agree");
+  return { mp: items.points, me: items.edges, rp: ref.points, re: ref.edges };
+}
+
+/** The module's points near a window against BoxGrid's, the skipped owners left out, in query order. */
+function samePoints(h: HeldSnaps, grid: BoxGrid<PointCand>, win: number[], skipSet: Set<string>, sig: unknown[], what: string): void {
+  const got = h.points(win[0], win[1], win[2], win[3], sig, (o) => skipSet.has(o));
+  if (got === null) return check(false, `${what}: the module answers the points`);
+  const want: number[] = [];
+  for (const c of grid.query(win[0], win[1], win[2], win[3])) {
+    if (skipSet.has(c.owner)) continue;
+    want.push(c.x, c.y, KINDS.indexOf(c.kind));
   }
-  const ax = rand() * span;
-  const ay = rand() * span;
-  const degenerate = rand() < 0.05;
-  const bx = degenerate ? ax : ax + (rand() - 0.5) * span * reach;
-  const by = degenerate ? ay : ay + (rand() - 0.5) * span * reach;
-  return new StraightEdge(ax, ay, bx, by, owner);
+  let same = got.length === want.length;
+  for (let i = 0; same && i < want.length; i++) same = Object.is(got[i], want[i]);
+  check(same, `${what}: points near the window, in order (${got.length / 3} against ${want.length / 3})`);
 }
 
-/** A layer of n edges; some are copies of an earlier edge's ends under another (or the same) owner. */
-function layerOf(rand: () => number, n: number, span: number, reach = 0.2): Edge[] {
-  const out: Edge[] = [];
-  for (let i = 0; i < n; i++) {
-    const owner = ownerName(rand);
-    if (out.length && rand() < 0.05) {
-      const src = out[Math.floor(rand() * out.length)];
-      out.push(src.arc ? makeEdge(rand, span, owner, reach) : new StraightEdge(src.ax, src.ay, src.bx, src.by, owner));
-    } else {
-      out.push(makeEdge(rand, span, owner, reach));
-    }
+/** The module's edge answer and edges near a window against snapCore's TypeScript over BoxGrid's candidates. */
+function sameEdges(h: HeldSnaps, grid: BoxGrid<Edge>, p: { x: number; y: number }, r: number, scale: number, from: { x: number; y: number } | null, flags: [boolean, boolean, boolean], skipSet: Set<string>, sig: unknown[], what: string): void {
+  const [inter, nearest, noPoint] = flags;
+  const head = packEdgeHead(p, r, scale, from, inter, nearest, noPoint);
+  const skipped = (o: string) => skipSet.has(o);
+  const got = h.answer(head, sig, skipped);
+  if (got === null) return check(false, `${what}: the module answers the edges`);
+  const want = edgeSnapTs(head, packEdges(grid.query(p.x - r, p.y - r, p.x + r, p.y + r), (e) => skipped(e.owner)));
+  let same = got.length === want.length;
+  for (let i = 0; same && i < want.length; i++) same = Object.is(got[i], want[i]);
+  check(same, `${what}: op 1400's answer over the held grid`);
+  const geo = h.edges(p.x - r, p.y - r, p.x + r, p.y + r);
+  if (geo === null) return check(false, `${what}: the module answers the edges near`);
+  const wantGeo = packEdges(grid.query(p.x - r, p.y - r, p.x + r, p.y + r), () => false);
+  let geoSame = geo.length === wantGeo.length;
+  for (let i = 0; geoSame && i < wantGeo.length; i++) geoSame = Object.is(geo[i], wantGeo[i]);
+  check(geoSame, `${what}: edges near the window, in order`);
+}
+
+function queries(h: HeldSnaps, refP: BoxGrid<PointCand>, refE: BoxGrid<Edge>, rand: () => number, extent: number, count: number, what: string): void {
+  for (let q = 0; q < count; q++) {
+    const p = { x: (rand() - 0.1) * extent, y: (rand() - 0.1) * extent };
+    const r = 1 + rand() * extent * 0.04;
+    const scale = 0.5 + rand() * 3;
+    const from = rand() < 0.5 ? { x: rand() * extent, y: rand() * extent } : null;
+    const skipSet = new Set<string>();
+    const k = Math.floor(rand() * 6);
+    for (let i = 0; i < k; i++) skipSet.add(`o${Math.floor(rand() * OWNERS)}`);
+    const sig: unknown[] = [skipSet];
+    const win = [p.x - r, p.y - r, p.x + r, p.y + r];
+    samePoints(h, refP, win, skipSet, sig, `${what} q${q}`);
+    sameEdges(h, refE, p, r, scale, from, [rand() < 0.8, rand() < 0.8, rand() < 0.3], skipSet, sig, `${what} q${q}`);
   }
-  return out;
 }
 
-function cursorHead(rand: () => number, span: number, rFrac = 0.06): Float64Array {
-  const p = { x: rand() * span * 1.1 - span * 0.05, y: rand() * span * 1.1 - span * 0.05 };
-  const r = 0.2 + rand() * span * rFrac;
-  const scale = 0.5 + rand() * 4;
-  const from = rand() < 0.5 ? { x: rand() * span, y: rand() * span } : null;
-  return packEdgeHead(p, r, scale, from, rand() < 0.7, rand() < 0.7, rand() < 0.5);
-}
-
-/** The TypeScript reference: the grid's candidates, packed without the left-out owners, through snapCore's body. */
-function reference(grid: BoxGrid<Edge>, head: Float64Array, st: SkipState): Float64Array {
-  const r = head[2];
-  const skip = LEAVE_OUT(st);
-  const edges = grid.query(head[0] - r, head[1] - r, head[0] + r, head[1] + r);
-  return edgeSnapTs(head, packEdges(edges, (e) => skip(e.owner)));
-}
-
-/** The copying query (op 1400) over the same candidates. */
-function copying(grid: BoxGrid<Edge>, head: Float64Array, st: SkipState): Float64Array {
-  const r = head[2];
-  const skip = LEAVE_OUT(st);
-  const edges = grid.query(head[0] - r, head[1] - r, head[0] + r, head[1] + r);
-  return wasm.strict(1400, [head, packEdges(edges, (e) => skip(e.owner))]) as Float64Array;
-}
-
-function same(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
-  return true;
-}
-
-function gridOf(edges: Edge[]): BoxGrid<Edge> {
-  const grid = new BoxGrid<Edge>();
-  grid.build(edges.slice());
-  return grid;
-}
-
-const nonEmptyOf = (out: ArrayLike<number>): boolean => out[0] !== 0 || out[5] !== 0 || out[10] !== 0;
-
-/** Counters for the summary lines. */
-let nonEmpty = 0;
-let queries = 0;
-let nearFull = 0;
-
-// ---- A: seeded layers, cursors, excluded and hidden owners changing ----
-const LAYERS = 1200;
+// ---- 1,000 small layers: a build, then edits, resets and queries ----
+const base = wasm.held();
+const LAYERS = 1000;
 for (let L = 0; L < LAYERS; L++) {
   const rand = rng(1000 + L);
-  const n = L % 60 === 0 ? 6000 : 1 + Math.floor(rand() * 120);
-  // the big layers are dense in a small span, so a window reaches 200 and more candidates
-  const span = L % 60 === 0 ? 50 : 100 + rand() * 900;
-  const grid = gridOf(layerOf(rand, n, span));
-  const held = new HeldEdges(1);
-  let st: SkipState = { excl: null, hid: null };
-  for (let q = 0; q < 8; q++) {
-    if (q % 3 === 0) {
-      st = { excl: rand() < 0.5 ? someOwners(rand, 1 + Math.floor(rand() * 6)) : null, hid: rand() < 0.5 ? someOwners(rand, 3 + Math.floor(rand() * 10)) : null };
+  const extent = 200 + rand() * 1800;
+  const h = new HeldSnaps();
+  check(h.open(), `layer ${L}: a pair of grids opens`);
+  const refP = new BoxGrid<PointCand>();
+  const refE = new BoxGrid<Edge>();
+  let layer: Batch[] = [];
+
+  const first = addBatch(h, randFlats(rand, 3 + Math.floor(rand() * 38), extent));
+  if (!first) break;
+  check(h.update([], first.mp, [], first.me), `layer ${L}: the first build is put in the grids`);
+  refP.update([], first.rp);
+  refE.update([], first.re);
+  layer.push(first);
+  queries(h, refP, refE, rand, extent, 6, `layer ${L} build`);
+
+  const edits = 3 + Math.floor(rand() * 6);
+  for (let e = 0; e < edits; e++) {
+    if (rand() < 0.12) {
+      // a visibility change: the grids are built over nothing, then the layer again
+      check(h.reset(), `layer ${L} edit ${e}: the grids reset`);
+      refP.build([]);
+      refE.build([]);
+      layer = [];
+    } else {
+      const taken = new Set<number>();
+      const want = 1 + Math.floor(rand() * Math.min(3, layer.length));
+      for (let i = 0; i < want && layer.length; i++) taken.add(Math.floor(rand() * layer.length));
+      const gone = layer.filter((_, i) => taken.has(i));
+      layer = layer.filter((_, i) => !taken.has(i));
+      const added = addBatch(h, randFlats(rand, Math.floor(rand() * 12), extent));
+      if (!added) break;
+      const gp = gone.flatMap((b) => b.mp);
+      const ge = gone.flatMap((b) => b.me);
+      check(h.update(gp, added.mp, ge, added.me), `layer ${L} edit ${e}: the module takes the edit`);
+      refP.update(gone.flatMap((b) => b.rp), added.rp);
+      refE.update(gone.flatMap((b) => b.re), added.re);
+      layer.push(added);
     }
-    const head = cursorHead(rand, span, L % 60 === 0 ? 0.2 : 0.06);
-    const ref = reference(grid, head, st);
-    const got = held.answer(grid, head, sigOf(st), LEAVE_OUT(st));
-    check(got !== null, `A layer ${L} query ${q}: the module answered`);
-    check(got !== null && same(got, ref), `A layer ${L} query ${q}: held answer equals the TypeScript`);
-    check(same(copying(grid, head, st), ref), `A layer ${L} query ${q}: copying op equals the TypeScript`);
-    queries++;
-    if (nonEmptyOf(ref)) nonEmpty++;
-    const r = head[2];
-    if (grid.query(head[0] - r, head[1] - r, head[0] + r, head[1] + r).length >= 200) nearFull++;
+    queries(h, refP, refE, rand, extent, 4, `layer ${L} edit ${e}`);
   }
-  held.drop();
-}
-console.log(`A layers ${LAYERS}, queries ${queries}, non-empty ${nonEmpty}, with 200+ candidates ${nearFull}`);
-
-// ---- B: the grid changes (incremental updates, a rebuild, an emptied grid), the copy dropped at each change ----
-{
-  let bQueries = 0;
-  for (let L = 0; L < 150; L++) {
-    const rand = rng(90000 + L);
-    const span = 300;
-    const grid = gridOf(layerOf(rand, 40 + Math.floor(rand() * 200), span));
-    const held = new HeldEdges(1);
-    const st: SkipState = { excl: someOwners(rand, 2), hid: null };
-    for (let step = 0; step < 4; step++) {
-      for (let q = 0; q < 4; q++) {
-        const head = cursorHead(rand, span);
-        const got = held.answer(grid, head, sigOf(st), LEAVE_OUT(st));
-        check(got !== null && same(got, reference(grid, head, st)), `B layer ${L} step ${step} query ${q}: equals after a change`);
-        bQueries++;
-      }
-      // a small change (gone and added, the grid patches) or a large one (the grid lays itself out again), then the copy dropped
-      const all = grid.state().all.slice();
-      const k = step === 3 ? Math.floor(all.length / 2) + 1 : Math.floor(rand() * 4);
-      const gone: Edge[] = [];
-      for (let i = 0; i < k && all.length; i++) gone.push(all.splice(Math.floor(rand() * all.length), 1)[0]);
-      const added = layerOf(rand, 1 + Math.floor(rand() * 6), span);
-      grid.update(gone, added);
-      held.drop();
-    }
-    // emptied, then filled again
-    grid.build([]);
-    held.drop();
-    const head = cursorHead(rand, span);
-    check(same(held.answer(grid, head, sigOf(st), LEAVE_OUT(st)) ?? [], reference(grid, head, st)), `B layer ${L}: an emptied grid answers as the TypeScript`);
-    held.drop();
-  }
-  console.log(`B grid changes: 150 layers, ${bQueries} queries after changes`);
-}
-
-// ---- A2: the default: the first asks of a grid version copy (null), then a copy is made ----
-{
-  const rand = rng(31337);
-  const span = 300;
-  const grid = gridOf(layerOf(rand, 200, span));
-  const held = new HeldEdges();
-  const st: SkipState = { excl: null, hid: null };
-  for (let q = 1; q < 2 * HOLD_AFTER; q++) {
-    const head = cursorHead(rand, span);
-    const got = held.answer(grid, head, sigOf(st), LEAVE_OUT(st));
-    if (q < HOLD_AFTER) check(got === null, `A2 ask ${q} before the copy copies (null)`);
-    else check(got !== null && same(got, reference(grid, head, st)), `A2 ask ${q} from the copy equals the TypeScript`);
-  }
-  held.drop();
-  check(held.answer(grid, cursorHead(rand, span), sigOf(st), LEAVE_OUT(st)) === null, "A2 a new grid version starts its asks again");
-  held.drop();
-  check(wasm.held() === 0, "A2 dropped: holds nothing");
-}
-
-// ---- C: a module started again between calls; keys never held or dropped ----
-{
-  const rand = rng(4242);
-  const span = 400;
-  const grid = gridOf(layerOf(rand, 300, span));
-  const held = new HeldEdges(1);
-  const st: SkipState = { excl: someOwners(rand, 3), hid: someOwners(rand, 4) };
-  const head0 = cursorHead(rand, span);
-  check(held.answer(grid, head0, sigOf(st), LEAVE_OUT(st)) !== null, "C before the restart: answered");
-  await wasm.use(null);
-  check(!wasm.inUse(), "C the module is off");
-  check(held.answer(grid, head0, sigOf(st), LEAVE_OUT(st)) === null, "C with no module, the answer is null (the caller copies)");
-  await wasm.use(bytes);
-  check(wasm.held() === 0, `C a started module holds nothing (${wasm.held()})`);
-  for (let q = 0; q < 20; q++) {
-    const head = cursorHead(rand, span);
-    const got = held.answer(grid, head, sigOf(st), LEAVE_OUT(st));
-    check(got !== null && same(got, reference(grid, head, st)), `C after the restart query ${q}: equals the TypeScript`);
-  }
-  held.drop();
-  check(wasm.held() === 0, "C dropped: holds nothing");
-
-  // keys never held, a dropped key, and a key past the number of keys handed out
-  const head = cursorHead(rand, span);
-  check(wasm.strict(1404, [424242, head]) === -1, "C a key never held answers -1 (query)");
-  check(wasm.strict(1402, [424242, []]) === -1, "C a key never held answers -1 (skip)");
-  check(wasm.strict(1403, [424242]) === 0, "C a key never held drops nothing");
-  const h2 = new HeldEdges(1);
-  check(h2.answer(grid, head, sigOf(st), LEAVE_OUT(st)) !== null, "C a new copy answers");
-  const key = (h2 as unknown as { key: number }).key;
-  check(key > 0, "C the copy has a key");
-  h2.drop();
-  check(wasm.strict(1404, [key, head]) === -1, "C a dropped key answers -1");
-  check(wasm.strict(1403, [key]) === 0, "C a dropped key drops nothing again");
-  check(h2.answer(grid, head, sigOf(st), LEAVE_OUT(st)) !== null, "C a dropped holder holds again and answers");
-  h2.drop();
-  check(wasm.held() === 0, "C after the drops, the module holds nothing");
-}
-
-// ---- D: the held count: 1,000 layers held and dropped, then held and left to gc ----
-const base = wasm.held();
-check(base === 0, `D the held count starts at zero (${base})`);
-for (let i = 0; i < 1000; i++) {
-  const rand = rng(50000 + i);
-  const span = 200;
-  const grid = gridOf(layerOf(rand, 1 + (i % 30), span));
-  const h = new HeldEdges(1);
-  const st: SkipState = { excl: null, hid: null };
-  const head = cursorHead(rand, span);
-  check(h.answer(grid, head, sigOf(st), LEAVE_OUT(st)) !== null, `D layer ${i}: answered`);
-  check(wasm.held() === 1, `D layer ${i}: one thing held while it is held (${wasm.held()})`);
+  check(h.points(0, 0, extent, extent, [], () => false) !== null, `layer ${L}: the points answer after the edits`);
   h.drop();
+  check(wasm.held() === base, `layer ${L}: dropped, the held count is back at its start (${wasm.held()})`);
 }
-check(wasm.held() === 0, `D after holding and dropping 1,000 layers the held count is zero (${wasm.held()})`);
 
-const gcGc = (globalThis as { gc?: () => void }).gc;
-if (!gcGc) {
-  check(false, "D gc is exposed (run with node --expose-gc)");
-} else {
-  const hold1000 = (): void => {
-    for (let i = 0; i < 1000; i++) {
-      const rand = rng(70000 + i);
-      const span = 200;
-      const grid = gridOf(layerOf(rand, 1 + (i % 30), span));
-      const h = new HeldEdges(1);
-      const st: SkipState = { excl: null, hid: null };
-      h.answer(grid, cursorHead(rand, span), sigOf(st), LEAVE_OUT(st));
+// ---- a large layer: 10,000 objects, edits, and a 200-near window ----
+{
+  const rand = rng(77);
+  const extent = 2000;
+  const h = new HeldSnaps();
+  h.open();
+  const refP = new BoxGrid<PointCand>();
+  const refE = new BoxGrid<Edge>();
+  const first = addBatch(h, randFlats(rand, 10000, extent));
+  if (first) {
+    h.update([], first.mp, [], first.me);
+    refP.update([], first.rp);
+    refE.update([], first.re);
+    queries(h, refP, refE, rand, extent, 30, "large build");
+    for (let e = 0; e < 5; e++) {
+      const gone = first.mp.slice(e * 40, e * 40 + 40);
+      const goneE = first.me.slice(e * 40, e * 40 + 40);
+      const goneRP = first.rp.slice(e * 40, e * 40 + 40);
+      const goneRE = first.re.slice(e * 40, e * 40 + 40);
+      const added = addBatch(h, randFlats(rand, 40, extent));
+      if (!added) break;
+      h.update(gone, added.mp, goneE, added.me);
+      refP.update(goneRP, added.rp);
+      refE.update(goneRE, added.re);
+      queries(h, refP, refE, rand, extent, 20, `large edit ${e}`);
     }
+    // a window over many edges: the 200-near path of the edge answer
+    const p = { x: extent / 2, y: extent / 2 };
+    sameEdges(h, refE, p, extent * 0.4, 1, null, [true, true, false], new Set(), [], "large 200-near");
+  }
+  h.drop();
+  check(wasm.held() === base, `large layer dropped (${wasm.held()})`);
+}
+
+// ---- a module started again between calls: the kept grids are gone ----
+{
+  const rand = rng(9);
+  const h = new HeldSnaps();
+  h.open();
+  const b = addBatch(h, randFlats(rand, 30, 500));
+  if (b) h.update([], b.mp, [], b.me);
+  await wasm.use(null);
+  await wasm.use(bytes);
+  const stale = new Set<string>();
+  check(h.points(0, 0, 500, 500, [stale], () => false) === null, "renewed: the points answer nothing for a key the module lost");
+  check(!h.update([], [], [], []), "renewed: an update reports the lost grids");
+  check(!h.reset(), "renewed: a reset reports the lost grids");
+  h.drop();
+  const fresh = new HeldSnaps();
+  check(fresh.open(), "renewed: a fresh pair opens");
+  const fb = addBatch(fresh, randFlats(rand, 20, 500));
+  check(fb !== null && fresh.update([], fb.mp, [], fb.me), "renewed: a fresh pair takes items");
+  fresh.drop();
+  check(wasm.held() === 0, `renewed: the held count is back to zero (${wasm.held()})`);
+}
+
+// ---- 1,000 held and dropped, and 1,000 collected: the held count returns to its start ----
+{
+  const rand = rng(31);
+  const start = wasm.held();
+  for (let i = 0; i < 1000; i++) {
+    const h = new HeldSnaps();
+    h.open();
+    h.items(randFlats(rand, 3, 100));
+    check(wasm.held() === start + 1, `held ${i}: one thing held while it is held`);
+    h.drop();
+  }
+  check(wasm.held() === start, `after 1,000 held and dropped the held count is at its start (${wasm.held()})`);
+  // made in a function, so no binding of this scope keeps the last pair alive
+  const leave = (): void => {
+    const h = new HeldSnaps();
+    h.open();
+    h.items(randFlats(rand, 3, 100));
   };
-  hold1000();
-  check(wasm.held() === 1000, `D 1,000 layers left held (${wasm.held()})`);
-  for (let k = 0; k < 100 && wasm.held() !== 0; k++) {
-    gcGc();
+  for (let i = 0; i < 1000; i++) leave();
+  check(wasm.held() === start + 1000, `1,000 left held (${wasm.held()})`);
+  for (let k = 0; k < 200 && wasm.held() !== start; k++) {
+    globalThis.gc?.();
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  check(wasm.held() === 0, `D after gc the held count is back to zero (${wasm.held()})`);
+  check(wasm.held() === start, `after gc the held count is back at its start (${wasm.held()})`);
 }
-console.log("D held count checked");
 
-// ---- E: timing at 10k objects: a rebuild and a query ----
-const TREPS = 5;
-const TCURSORS = 200;
-const trand = rng(777);
-const tspan = 4000;
-// edges about 2% of the drawing's extent long, as a drawing's are (longer ones sit in the spanning list every query checks)
-const tedges = layerOf(trand, 10000, tspan, 0.02);
-const tst: SkipState = { excl: someOwners(trand, 5), hid: null };
-const cursors: Float64Array[] = [];
-for (let i = 0; i < TCURSORS; i++) cursors.push(cursorHead(trand, tspan));
-const tm = (f: () => void): number => {
-  const t0 = performance.now();
-  f();
-  return performance.now() - t0;
-};
-const best = (f: () => number, rounds = TREPS): number => {
-  let b = Infinity;
-  for (let i = 0; i < rounds; i++) b = Math.min(b, f());
-  return b;
-};
-
-await wasm.use(null);
-const rebuildTs = best(() => tm(() => { gridOf(tedges); }));
-const tgrid = gridOf(tedges);
-const queryTs = best(() => tm(() => { for (const h of cursors) reference(tgrid, h, tst); }) / TCURSORS);
-const tsAnswers = cursors.map((h) => reference(tgrid, h, tst));
-
-await wasm.use(bytes);
-const rebuildModule = best(() => tm(() => gridOf(tedges)));
-const mgrid = gridOf(tedges);
-const queryCopy = best(() => tm(() => { for (const h of cursors) copying(mgrid, h, tst); }) / TCURSORS);
-const heldCopy = new HeldEdges(1);
-heldCopy.answer(mgrid, cursors[0], sigOf(tst), LEAVE_OUT(tst));
-const holdMs = best(() => tm(() => {
-  heldCopy.drop();
-  heldCopy.answer(mgrid, cursors[0], sigOf(tst), LEAVE_OUT(tst));
-}));
-const queryKey = best(() => tm(() => { for (const h of cursors) heldCopy.answer(mgrid, h, sigOf(tst), LEAVE_OUT(tst)); }) / TCURSORS);
-const keyAnswers = cursors.map((h) => heldCopy.answer(mgrid, h, sigOf(tst), LEAVE_OUT(tst)) as ArrayLike<number>);
-let agree = true;
-for (let i = 0; i < TCURSORS; i++) if (!same(keyAnswers[i], tsAnswers[i])) agree = false;
-check(agree, "E the timed answers equal the TypeScript");
-heldCopy.drop();
-check(wasm.held() === 0, "E after the timings the module holds nothing");
-
-console.log(`TIME 10k objects, best of ${TREPS}: grid rebuild TypeScript ${rebuildTs.toFixed(2)} ms, module ${rebuildModule.toFixed(2)} ms, hold of the copy ${holdMs.toFixed(2)} ms`);
-console.log(`TIME 10k objects, query per cursor (best of ${TREPS} over ${TCURSORS}): TypeScript ${(queryTs * 1000).toFixed(1)} us, copying op ${(queryCopy * 1000).toFixed(1)} us, by key ${(queryKey * 1000).toFixed(1)} us`);
-
-if (failures) {
-  console.log(`FAILED ${failures} of ${checks} checks`);
-  process.exit(1);
+// ---- timing of a 10k-object layer, printed for the record (not a check): the TypeScript grids against the held ones ----
+{
+  const rand = rng(4242);
+  const extent = 2000;
+  const flats = randFlats(rand, 10000, extent);
+  const edit = randFlats(rand, 40, extent);
+  const avg = (n: number, f: () => void): number => {
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) f();
+    return (performance.now() - t0) / n;
+  };
+  const none = (): boolean => false;
+  const headAt = (x: number, y: number) => packEdgeHead({ x, y }, extent * 0.02, 1, null, true, true, false);
+  const tsQuery = (pg: BoxGrid<PointCand>, eg: BoxGrid<Edge>, x: number, y: number): number => {
+    const r = extent * 0.02;
+    const skipSet = new Set<string>();
+    const pts = pg.query(x - r, y - r, x + r, y + r).length;
+    const edges = edgeSnapTs(headAt(x, y), packEdges(eg.query(x - r, y - r, x + r, y + r), (e) => skipSet.has(e.owner))).length;
+    return pts + edges;
+  };
+  const modQuery = (hh: HeldSnaps, sig: unknown[], x: number, y: number): number => {
+    const r = extent * 0.02;
+    const pts = hh.points(x - r, y - r, x + r, y + r, sig, none);
+    const edges = hh.answer(headAt(x, y), sig, none);
+    if (pts === null || edges === null) throw new Error("the module answers");
+    return pts.length + edges.length;
+  };
+  // a full build: TypeScript objects and both grids, against the module's items and the update that puts them in
+  let s0 = snapsOfFlat(flats);
+  const tsBuild = avg(3, () => {
+    s0 = snapsOfFlat(flats);
+    new BoxGrid<PointCand>().build(s0.points as PointCand[]);
+    new BoxGrid<Edge>().build(s0.edges as Edge[]);
+  });
+  let held = new HeldSnaps();
+  let ids = { points: [] as number[], edges: [] as number[] };
+  const modBuild = avg(3, () => {
+    held.drop();
+    held = new HeldSnaps();
+    held.open();
+    const it = held.items(flats)!;
+    held.update([], it.points, [], it.edges);
+    ids = { points: it.points, edges: it.edges };
+  });
+  // the first query after the build (a new signature, so the skip set goes to the module)
+  const pg = new BoxGrid<PointCand>();
+  const eg = new BoxGrid<Edge>();
+  pg.build(s0.points as PointCand[]);
+  eg.build(s0.edges as Edge[]);
+  const tsFirst = avg(5, () => tsQuery(pg, eg, extent / 2, extent / 2));
+  const modFirst = avg(1, () => modQuery(held, [{}], extent / 2, extent / 2));
+  // a query after an edit: 40 items out and 40 in, then the query
+  const edits = 5;
+  let tsEditT = 0;
+  let modEditT = 0;
+  for (let e = 0; e < edits; e++) {
+    const goneP = s0.points.slice(e * 40, e * 40 + 40) as PointCand[];
+    const goneE = s0.edges.slice(e * 40, e * 40 + 40) as Edge[];
+    const t0 = performance.now();
+    const s2 = snapsOfFlat(edit);
+    pg.update(goneP, s2.points as PointCand[]);
+    eg.update(goneE, s2.edges as Edge[]);
+    tsQuery(pg, eg, extent / 2, extent / 2);
+    tsEditT += performance.now() - t0;
+    const t1 = performance.now();
+    const it = held.items(edit)!;
+    held.update(ids.points.slice(e * 40, e * 40 + 40), it.points, ids.edges.slice(e * 40, e * 40 + 40), it.edges);
+    modQuery(held, [{}], extent / 2, extent / 2);
+    modEditT += performance.now() - t1;
+  }
+  // a 1,000-query sweep of the cursor across the layer
+  const sweep = (f: (x: number) => void): number => avg(1, () => {
+    for (let i = 0; i < 1000; i++) f((extent * i) / 1000);
+  });
+  const sig: unknown[] = [null];
+  const tsSweep = sweep((x) => tsQuery(pg, eg, x, extent / 2));
+  const modSweep = sweep((x) => modQuery(held, sig, x, extent / 2));
+  console.log(`timing, 10k objects (ms): build TS ${tsBuild.toFixed(2)}, module ${modBuild.toFixed(2)}`);
+  console.log(`timing, first query after build (us): TS ${(tsFirst * 1000).toFixed(1)}, module ${(modFirst * 1000).toFixed(1)}`);
+  console.log(`timing, query after an edit (ms, mean of ${edits}): TS ${(tsEditT / edits).toFixed(3)}, module ${(modEditT / edits).toFixed(3)}`);
+  console.log(`timing, 1,000 queries (ms): TS ${tsSweep.toFixed(1)}, module ${modSweep.toFixed(1)}`);
+  held.drop();
 }
-console.log(`all checks passed (${checks} checks)`);
+
+console.log(`${checks} checks, ${failures} failed`);
+console.log(failures === 0 ? "all checks passed" : "CHECKS FAILED");
+process.exitCode = failures === 0 ? 0 : 1;

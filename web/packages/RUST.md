@@ -831,9 +831,16 @@ against 2.2.
   FinalizationRegistry for thrown-away scenes). 2D bounds index (module 50, ops 5004 to 5007), 100k objects, by key /
   copying / TypeScript: cull 0.75 / 1.49 / 0.80 ms, click 1.26 / 2.49 / 1.35 (the click reads whole-number flags
   without the full ToInt32). Box select's bounds stage still copies (0.89 TypeScript against 1.09; its entries change
-  per scope). Snap query (ops 1401 to 1404, snapHeld.ts), 10k objects: 437 us TypeScript, 144 copying (op 1400), 122
-  by key; a hold costs 2.1 ms and is made after 96 asks of one grid version, since a drag changes the grid each frame.
-  The rest of the query is its own maths (the near-pair crossings are the suspect; profile edge_snap_of first).
+  per scope). Snap grids held in the module (ops 1401 to 1409, snapHeld.ts and snapheld.rs, 2026-12-20): the module
+  makes a layer's points and edges from the flat shapes and keeps them in BoxGrid's cell layout, updated edit by edit
+  as BoxGrid.update does, so there is no copy, no hold, and no wait for 96 asks; the TypeScript keeps item ids only,
+  and objects are built only in the TypeScript mode. 10k made-up objects, the machine loaded (three runs, ranges):
+  build 29 to 32 ms TypeScript against 17 to 22 module; first query after a build 2.3 to 6 ms TypeScript against 0.6
+  module (the skip set goes over with it); a query after a 40-object edit 2.2 ms against 0.66 to 0.71; 1,000 cursor
+  queries (points and edge answer) 1.5 to 1.7 s against 0.37 to 0.41 s. The copying figures above (437 us, 144, 122,
+  and the 2.1 ms hold) were another harness and are not comparable. Parity: 28,800 Snapper answers over 60 scripted
+  scenes, module against TypeScript, 0 differ (run from a temporary script, not kept). The rest of the query is its own
+  maths (the near-pair crossings are the suspect; profile edge_snap_of first).
   Snap grid build (geom module 60, ops 6000 snapsOf and 6001 gridLayout), a made-up 10k-object layer, best of 7: the
   routed snapsOf was 5.66 ms against 1.73 TypeScript before (2026-12-19: packing the arguments took 0.85, the crossing
   and Rust 2.78, the decode into PointCand and edge objects 2.04). Straight edges no longer carry eleven zero numbers
