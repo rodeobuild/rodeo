@@ -41,6 +41,7 @@ import {
   gridCells,
   heightLookup,
   heightRange,
+  heightsAt,
   labelPlace,
   labelStations,
   lineLength,
@@ -1569,6 +1570,27 @@ export function surfaceHeightAt(doc: VwxDocument, p: Pt): number | null {
     if (z !== null) return z;
   }
   return null;
+}
+
+/**
+ * surfaceHeightAt for many places at once: each place takes its height from the first model whose proposed surface has
+ * one there. Each model's surface is asked once for the places still open (heightsAt, in site.wasm when in use).
+ */
+export function surfaceHeightsAt(doc: VwxDocument, pts: readonly Pt[]): (number | null)[] {
+  const out: (number | null)[] = pts.map(() => null);
+  let open = pts.map((_, i) => i);
+  for (const m of modelsIn(doc)) {
+    if (open.length === 0) break;
+    const heights = heightsAt(terrainOf(m).proposed, open.map((i) => pts[i]));
+    const still: number[] = [];
+    open.forEach((i, k) => {
+      const z = heights[k];
+      if (z !== null) out[i] = z;
+      else still.push(i);
+    });
+    open = still;
+  }
+  return out;
 }
 
 /** A modifier's outline as a polygon carrying its record, as part of a batch. */
