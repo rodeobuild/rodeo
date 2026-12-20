@@ -18,6 +18,7 @@ import { LispError, type Val } from "../../types.ts";
 import type { Ent, EntLook, GuestDoc, NewEnt, V3 } from "../../../guestDoc.ts";
 import type { Affine } from "@rodeo.build/vwx/types";
 import type { Interp } from "../../eval.ts";
+import { hitsOnLine, linePieces } from "@rodeo.build/geom/lispCommands";
 import { ensureSysvar, setSysvar, Cx, defCommand, keywordOf, lookOf, numberOf, pointOf, selectionIds, selectLoop, textOf, type Answer, type Kw, type Want } from "./engine.ts";
 
 // ---- geometry in the plan (x and y) ----------------------------------------------------------------
@@ -28,7 +29,6 @@ const DEG = Math.PI / 180;
 type Edge = { readonly kind: "seg"; readonly a: V3; readonly b: V3 } | { readonly kind: "arc"; readonly c: V3; readonly r: number; readonly start: number; readonly sweep: number };
 
 const dot2 = (u: readonly number[], v: readonly number[]): number => (u[0] ?? 0) * (v[0] ?? 0) + (u[1] ?? 0) * (v[1] ?? 0);
-const cross2 = (u: readonly number[], v: readonly number[]): number => (u[0] ?? 0) * (v[1] ?? 0) - (u[1] ?? 0) * (v[0] ?? 0);
 const sub3 = (a: readonly number[], b: readonly number[]): number[] => [(a[0] ?? 0) - (b[0] ?? 0), (a[1] ?? 0) - (b[1] ?? 0), (a[2] ?? 0) - (b[2] ?? 0)];
 const dist = (a: readonly number[], b: readonly number[]): number => Math.hypot((a[0] ?? 0) - (b[0] ?? 0), (a[1] ?? 0) - (b[1] ?? 0));
 /** The point at parameter t on the line a to b (z included). */
@@ -52,41 +52,6 @@ function edgesOf(e: Ent): Edge[] {
   return [];
 }
 
-/**
- * Where the line a to b meets an edge, as parameters t on that line (a at 0, b at 1). A segment edge
- * counts where it is met within its own ends; an arc, where the meeting angle is on the arc.
- */
-function hitsOnLine(a: V3, b: V3, edges: readonly Edge[]): number[] {
-  const d = sub3(b, a);
-  const out: number[] = [];
-  for (const ed of edges) {
-    if (ed.kind === "seg") {
-      const e = sub3(ed.b, ed.a);
-      const den = cross2(d, e);
-      if (Math.abs(den) < EPS) continue;
-      const w = sub3(ed.a, a);
-      const t = cross2(w, e) / den; // along the line
-      const u = cross2(w, d) / den; // along the edge
-      if (u >= -EPS && u <= 1 + EPS) out.push(t);
-    } else {
-      const f = sub3(a, ed.c);
-      const A = dot2(d, d);
-      if (A < EPS) continue;
-      const B = 2 * dot2(d, f);
-      const C = dot2(f, f) - ed.r * ed.r;
-      const disc = B * B - 4 * A * C;
-      if (disc < -EPS) continue;
-      const root = Math.sqrt(Math.max(0, disc));
-      for (const t of [(-B - root) / (2 * A), (-B + root) / (2 * A)]) {
-        const p = along(a, b, t);
-        const rel = mod360(angleDeg(ed.c, p) - ed.start);
-        if (rel <= ed.sweep + 1e-7 || ed.sweep >= 360) out.push(t);
-      }
-    }
-  }
-  return out.sort((x, y) => x - y);
-}
-
 /** The parameter on line a to b of the point nearest p. */
 function paramOf(a: V3, b: V3, p: readonly number[]): number {
   const d = sub3(b, a);
@@ -107,14 +72,6 @@ function putPieces(doc: GuestDoc, id: string, e: Ent, pieces: readonly { a: V3; 
   const [first, ...rest] = pieces;
   if (first) doc.reshape(id, { kind: "line", a: first.a, b: first.b });
   for (const p of rest) doc.add({ kind: "line", a: p.a, b: p.b }, lookFor(e));
-}
-
-/** Points in plan distance from each other, for the intersections of a line's piece: lo to hi, both within 0 and 1. */
-function linePieces(a: V3, b: V3, lo: number, hi: number): { a: V3; b: V3 }[] {
-  const out: { a: V3; b: V3 }[] = [];
-  if (lo > EPS) out.push({ a, b: along(a, b, lo) });
-  if (hi < 1 - EPS) out.push({ a: along(a, b, hi), b });
-  return out;
 }
 
 /** The window's test against an object's bounds: crossing, or wholly inside. */
