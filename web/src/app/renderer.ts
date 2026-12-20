@@ -31,7 +31,7 @@ import {
   withContainers,
 } from "@rodeo.build/vwx";
 import { prefs } from "./prefs.ts";
-import { graphicPatch, graphicsOf, type Graphics } from "./viewportOverrides.ts";
+import { graphicsOf, type Graphics, withGraphic } from "./viewportOverrides.ts";
 import { store } from "./state.ts";
 import { hiddenVersion } from "./hiddenObjects.ts";
 import { lockedVersion } from "./lockedObjects.ts";
@@ -1270,13 +1270,7 @@ export class Renderer {
         // the viewport's scale sets line-type dash lengths, as a design layer's own scale does; a class override
         // sets the colours, weight and opacity the viewport draws it with
         const override = graphics.get(o.classIndex);
-        if (override) {
-          const p = graphicPatch(override, (i) => scene.color(i));
-          const drawn = { ...o, attrs: o.attrs ? { ...o.attrs, ...p.attrs } : o.attrs };
-          this.drawObject(drawn, shape, null, vp.scale, { ...vp.styles?.get(o.id), ...p.style });
-        } else {
-          this.drawObject(o, shape, null, vp.scale, vp.styles?.get(o.id));
-        }
+        this.drawObject(override ? withGraphic(o, override) : o, shape, null, vp.scale, vp.styles?.get(o.id));
       }
       if (via) ctx.restore();
     }

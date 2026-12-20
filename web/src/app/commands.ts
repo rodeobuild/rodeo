@@ -17,6 +17,7 @@ import type {
 import { clipboardHolds, expandClipboard } from "@rodeo.build/vwx";
 import { copiedFrom, cutFrom } from "./copyPicture.ts";
 import { renumberCopies } from "./copyNumbers.ts";
+import { prepareGraphicsPaste } from "./viewportOverrides.ts";
 import { spaceSettings } from "./spaces.ts";
 import { degToRad, unionBBox } from "@rodeo.build/geom/geom";
 import { glide, stopGlide } from "./glide.ts";
@@ -419,6 +420,7 @@ async function pasteCopy(view: View | null): Promise<void> {
   }
   const r = attempt("Paste", (s) =>
     s.batch(() => {
+      prepareGraphicsPaste(s, data);
       const ids = s.pasteObjects(layerId, data, dx, dy);
       renumberCopies(s, ids, spaceSettings);
       return ids;

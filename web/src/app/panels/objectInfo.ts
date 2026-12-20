@@ -68,6 +68,7 @@ import { closeColorPicker, colorSwatch } from "./colorPicker.ts";
 import { measureTotals } from "./measureTotals.ts";
 import { groupByFolder, symbolDefsOf } from "./resources.ts";
 import { graphicsOf } from "../viewportOverrides.ts";
+import { isInternalRecord } from "@rodeo.build/vwx/viewportGraphics";
 import { foldAll, foldingSection } from "./sections.ts";
 import { keepFocus, noteTabKey } from "./keepFocus.ts";
 import { onActivePane } from "../viewPanes.ts";
@@ -401,7 +402,7 @@ function singlePanel(doc: VwxDocument, o: ObjectInfo): { shape: HTMLElement; dat
   // what features add for this object (a Marionette node's ports and script)
   shape.append(...infoSections(doc, o));
   if (primary) shape.append(recordPanel(doc, o.id, primary, true));
-  const others = records.filter((r) => r !== primary);
+  const others = records.filter((r) => r !== primary && !isInternalRecord(r.name));
   const data = h("div", { cls: "info" }, head());
   if (others.length) for (const rec of others) data.append(recordPanel(doc, o.id, rec, false));
   else data.append(note("No records"));
@@ -1865,7 +1866,7 @@ function groupedByDivider(title: string, nodes: readonly Node[]): HTMLElement[] 
 
 /** Data > Attach: a choice of the document's data record formats the object has no record of yet; null when there are none. */
 function attachRecordField(doc: VwxDocument, id: string, attached: readonly ObjectRecord[]): HTMLElement | null {
-  const formats = doc.recordFormats().filter((f) => !attached.some((r) => r.format === f.format));
+  const formats = doc.recordFormats().filter((f) => !isInternalRecord(f.name) && !attached.some((r) => r.format === f.format));
   if (!formats.length) return null;
   const select = h(
     "select",

@@ -9,6 +9,7 @@ import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
+import { isInternalRecord } from "@rodeo.build/vwx/viewportGraphics";
 
 /** the format chosen last, while the page is open */
 let lastFormat: number | null = null;
@@ -29,7 +30,7 @@ export async function attachRecordDialog(): Promise<void> {
   const doc = store.session?.doc;
   if (!doc) return;
   const ids = [...store.selection];
-  const formats = doc.recordFormats();
+  const formats = doc.recordFormats().filter((f) => !isInternalRecord(f.name));
   if (!ids.length || !formats.length) {
     toast(formats.length ? "Select the objects to attach a record to first." : "No record formats here. Make one with Tools > Records > New Record Format…", "info");
     return;
@@ -73,7 +74,7 @@ function attachedFormats(): { format: number; name: string }[] {
   const doc = store.session?.doc;
   if (!doc) return [];
   const ids = [...store.selection];
-  return doc.recordFormats().filter((f) => ids.some((id) => doc.records(id).some((r) => r.format === f.format)));
+  return doc.recordFormats().filter((f) => !isInternalRecord(f.name) && ids.some((id) => doc.records(id).some((r) => r.format === f.format)));
 }
 
 export function canDetachRecord(): boolean {

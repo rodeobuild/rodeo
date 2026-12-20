@@ -45,6 +45,7 @@ import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { type PdfImage, pdfImage, pictureKindOf } from "./pdfImage.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
+import { graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
 import { infoString, PdfText, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
@@ -341,6 +342,7 @@ interface HoldsPdf {
  * objects' 516 to 566 now 212 to 250; vwx's heldGates.check.ts holds the gate to the old one).
  */
 function bigEnoughToHold(doc: VwxDocument): boolean {
+  if (hasViewportGraphics(doc)) return false;
   const has = (doc as unknown as Partial<{ hasObjects(): boolean }>).hasObjects;
   if (HELD_MIN_OBJECTS === 1 && typeof has === "function") return has.call(doc);
   let n = 0;
@@ -398,6 +400,8 @@ export function exportPdfHeld(doc: VwxDocument, opts: PdfOptions, always = false
   if (!PDF_VERSIONS.includes(version)) return null;
   const holds = doc as unknown as Partial<HoldsPdf>;
   if (typeof holds.exportPdfHeld !== "function") return null;
+  // the module doesn't read class overrides: a drawing with some is written by the TypeScript
+  if (hasViewportGraphics(doc)) return null;
   if (!always && !bigEnoughToHold(doc)) return null;
   // An unknown layer id goes to the module too, which throws drawPdf's error (findLayer's) before reading an object: 0.010
   // ms warm against drawPdf's 0.003 (2026-12-14), given up so that an export the module makes pays for no check of its
@@ -646,6 +650,7 @@ interface HoldsLayersPage {
 export function layersPageHeld(doc: VwxDocument, layerIds: readonly string[], scale: number, always = false): DrawnPage | null | undefined {
   const holds = doc as unknown as Partial<HoldsLayersPage>;
   if (typeof holds.layersPageHeld !== "function") return undefined;
+  if (hasViewportGraphics(doc)) return undefined;
   if (!always && !bigEnoughToHold(doc)) return undefined;
   return holds.layersPageHeld(layerIds, scale, !always);
 }
@@ -690,6 +695,8 @@ function collect(
   const perInch = MM_PER_INCH * paperScale(layer);
   // design-layer viewports draw the layers they show on their design layer the same way, uncropped
   for (const vp of doc.viewports(layer.id)) {
+    // a class override sets the colours, weight and opacity the viewport draws its class with
+    const graphics = graphicsOf(doc, vp.id);
     const host = vp.uncropped ? doc.object(vp.id) : null;
     const hostVisibility = host ? withContainers(classes.get(host.classIndex)?.visibility ?? "visible", host, (i) => classes.get(i)?.visibility) : "visible";
     if (hostVisibility === "hidden" && !includeHidden) continue;
@@ -700,7 +707,9 @@ function collect(
       const m = shown.via ? composeAffine(vp.m, shown.via.m) : vp.m;
       const shownObjects = doc.objects(shown.id);
       const kids = childrenByParent(shownObjects);
-      for (const obj of shownObjects) {
+      for (const raw of shownObjects) {
+        const override = graphics.get(raw.classIndex);
+        const obj = override ? withGraphic(raw, override) : raw;
         if (!obj.shape && !obj.planLines) continue;
         const own = vpClasses.get(obj.classIndex) ?? classes.get(obj.classIndex)?.visibility ?? "visible";
         const visibility = withContainers(own, obj, (i) => vpClasses.get(i) ?? classes.get(i)?.visibility);

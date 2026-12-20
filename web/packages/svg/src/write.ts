@@ -6,6 +6,7 @@
 // Rust module (rust/src/write.rs) does the second step too, so the module and this file give the same text.
 
 import { drawsPenTs, fillPatternBitsTs, mixByBits } from "@rodeo.build/vwx/attrs";
+import { graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
 import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { textBaselines } from "@rodeo.build/vwx/geometry";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
@@ -205,6 +206,8 @@ export function gatherSvg(doc: VwxDocument, layerIds: string[]): SvgGather {
     // plan viewports draw the design layers they list, and design-layer viewports the layers they
     // show, with their own class visibility
     for (const vp of doc.viewports(layer.id)) {
+      // a class override sets the colours, weight and opacity the viewport draws its class with
+      const graphics = graphicsOf(doc, vp.id);
       const host = vp.uncropped ? doc.object(vp.id) : null;
       const hostVisibility = host ? withContainers(classes.get(host.classIndex)?.visibility ?? "visible", host, (i) => classes.get(i)?.visibility) : "visible";
       if (hostVisibility === "hidden") continue;
@@ -217,7 +220,9 @@ export function gatherSvg(doc: VwxDocument, layerIds: string[]): SvgGather {
         const m = shown.via ? composeAffine(vp.m, shown.via.m) : vp.m;
         const shownObjects = doc.objects(shown.id);
         const kids = childrenByParent(shownObjects);
-        for (const obj of shownObjects) {
+        for (const raw of shownObjects) {
+          const override = graphics.get(raw.classIndex);
+          const obj = override ? withGraphic(raw, override) : raw;
           // a data visualisation can change the pen
           const style = vp.styles?.get(obj.id);
           const lineStyle = style?.lineStyle ?? obj.attrs?.lineStyle;
@@ -669,6 +674,7 @@ export const SVG_HELD_MIN_OBJECTS = 1;
  * objects' 516 to 566 now 212 to 250; vwx's heldGates.check.ts holds the gate to the old one).
  */
 function bigEnoughToHold(doc: VwxDocument): boolean {
+  if (hasViewportGraphics(doc)) return false;
   const has = (doc as unknown as Partial<{ hasObjects(): boolean }>).hasObjects;
   if (SVG_HELD_MIN_OBJECTS === 1 && typeof has === "function") return has.call(doc);
   let n = 0;
@@ -687,6 +693,7 @@ function bigEnoughToHold(doc: VwxDocument): boolean {
 export function exportSvgHeld(doc: VwxDocument, layerIds: readonly string[], always = false): string[] | null {
   const holds = doc as unknown as Partial<HoldsSvg>;
   if (typeof holds.exportSvgHeld !== "function") return null;
+  if (hasViewportGraphics(doc)) return null;
   if (!always && !bigEnoughToHold(doc)) return null;
   return holds.exportSvgHeld(layerIds, !always);
 }
