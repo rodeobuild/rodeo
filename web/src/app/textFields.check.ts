@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type EditSession } from "@rodeo.build/vwx";
-import { PARAMETERS, linkOf, relinkEdits, relinkTexts, resolve, setTextLink, titleBlockLinks } from "./textFields.ts";
+import { DRAWING_STAMP, PARAMETERS, linkOf, relinkEdits, relinkTexts, resolve, setTextLink, titleBlockLinks } from "./textFields.ts";
 import { projectData, setProjectData } from "./titleBlockData.ts";
 
 /** A text on `layer` reading `text`, made in a batch with the session's first class. */
@@ -144,6 +144,18 @@ const str = (s: EditSession, id: string): string => s.doc.object(id)?.shape?.tex
   );
   // an empty value wasn't drawn, so nothing links to it
   assert.deepEqual(titleBlockLinks([{ text: "PROJECT", at: at(0, 0) }, { text: "A", at: at(0, 1) }], { "Project Data.Project Name": "" }), []);
+}
+
+// Drawing Stamp: the file's name and today's date, as a link
+{
+  const s = openVwx(blankDrawing("mm"));
+  const sheet = s.createLayer("A-1", "sheet");
+  const t = s.addObject(sheet, { kind: "text", at: { x: 1, y: 1 }, text: "stamp", height: 3 }, s.doc.classes()[0].index);
+  s.batch(() => setTextLink(s, t, DRAWING_STAMP));
+  const today = new Date().toISOString().slice(0, 10);
+  assert.equal(linkOf(s.doc, t), DRAWING_STAMP);
+  assert.equal(str(s, t).endsWith(` ${today}`), true, "the stamp ends with today's date");
+  assert.equal(linkOf(s.doc, t), DRAWING_STAMP, "a stamp is a link");
 }
 
 console.log(`textFields: checks passed (${PARAMETERS.length} parameters)`);

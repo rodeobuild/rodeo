@@ -31,7 +31,15 @@ const PARAMETER_NAMES: readonly (readonly [string, readonly string[]])[] = [
 /** Every parameter a text can be linked to, in the order Object Info lists them. */
 export const PARAMETERS: readonly Parameter[] = PARAMETER_NAMES.flatMap(([group, names]) => names.map((name) => ({ key: `${group}.${name}`, group, name })));
 
-const KNOWN = new Set(PARAMETERS.map((p) => p.key));
+/** Data Type Drawing Stamp: the file's name and today's date. Not in Object Info's parameter list; a text takes it as Drawing Stamp. */
+export const DRAWING_STAMP = "Drawing Stamp.File and Date";
+
+const KNOWN = new Set([...PARAMETERS.map((p) => p.key), DRAWING_STAMP]);
+
+/** The file's name without its extension, as the File Name parameter shows it. */
+function fileNameOf(doc: VwxDocument): string {
+  return doc.info.fileName.replace(/\.[^.]+$/, "");
+}
 
 /** Whether a parameter's value comes from the sheet a text is on (no sheet: empty). */
 export function isSheetParameter(key: string): boolean {
@@ -57,11 +65,12 @@ function sheetSizeName(page: { width: number; height: number } | undefined): str
  */
 export function resolve(key: string, doc: VwxDocument, sheetLayerId: string | null): string {
   if (!KNOWN.has(key)) return "";
+  if (key === DRAWING_STAMP) return `${fileNameOf(doc)} ${new Date().toISOString().slice(0, 10)}`;
   const [group, name] = [key.slice(0, key.indexOf(".")), key.slice(key.indexOf(".") + 1)];
   const sheets = sheetsOf(doc);
   const sheet = sheetLayerId ? (sheets.find((l) => l.id === sheetLayerId) ?? null) : null;
   if (group === "Project Data") {
-    if (name === "File Name") return doc.info.fileName.replace(/\.[^.]+$/, "");
+    if (name === "File Name") return fileNameOf(doc);
     if (name === "Total Num Sheets") return String(sheets.length);
     return projectData(doc)[name] ?? "";
   }
@@ -132,7 +141,7 @@ export function titleBlockLinks(texts: readonly { readonly text: string; readonl
     const key = BLOCK_CAPTIONS[texts[i].text];
     if (!key) continue;
     const want = (values[key] ?? "").trim();
-    if (want !== "" && texts[i + 1].text.trim() === want) out.push({ at: texts[i + 1].at, key });
+    if (texts[i + 1].text.trim() === want) out.push({ at: texts[i + 1].at, key });
   }
   return out;
 }
