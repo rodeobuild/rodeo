@@ -307,3 +307,67 @@ pub fn probe(op: u32, input: &Value) -> R<Value> {
         _ => return Err(format!("no resources operation {op}")),
     })
 }
+
+/// A picture a top-level picture record holds (pictureImage): its bytes, mime type and pixel size.
+#[derive(Clone, Debug)]
+pub struct PictureImage {
+    pub bytes: Vec<u8>,
+    pub mime: String,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// pictureImage(r): the record's own PNG or JPEG with its pixel size; None when it has none or no size.
+pub fn picture_image(d: &[u8]) -> R<Option<PictureImage>> {
+    let Some((mime, img)) = embedded_image(d)? else { return Ok(None) };
+    let length = if d.len() >= PREVIEW_LENGTH + 4 { u32(d, PREVIEW_LENGTH)? as usize } else { 0 };
+    let bytes = if length > 0 && length <= img.len() { &img[..length] } else { img };
+    let Some((w, h)) = image_pixels(bytes, mime) else { return Ok(None) };
+    if w < 1 || h < 1 {
+        return Ok(None);
+    }
+    Ok(Some(PictureImage { bytes: bytes.to_vec(), mime: mime.to_string(), width: w as f64, height: h as f64 }))
+}
+
+/// pictureColour(r): the average colour of a picture record's smallest preview, as #rrggbb (resources.ts). `previews` is
+/// the data of each PREVIEW child, in order; each pixel is weighted by its alpha (a JPEG's pixels all weigh 255). A decode
+/// error is handed to the TypeScript, which throws its own.
+pub fn picture_colour(previews: &[&[u8]]) -> R<Option<String>> {
+    let mut best: Option<(&'static str, &[u8], f64)> = None;
+    for d in previews {
+        let Some((mime, bytes)) = embedded_image(d)? else { continue };
+        let pixels = match image_pixels(bytes, mime) {
+            Some((w, h)) => w as f64 * h as f64,
+            None => f64::INFINITY,
+        };
+        if best.map_or(true, |b| pixels < b.2) {
+            best = Some((mime, bytes, pixels));
+        }
+    }
+    let Some((mime, bytes, _)) = best else { return Ok(None) };
+    let mut sum = [0.0f64; 3];
+    let mut weight = 0.0f64;
+    if mime == "image/png" {
+        let img = rodeo_codecs::png::decode_png(bytes).map_err(|_| to_typescript("a picture's PNG is not read"))?;
+        for px in img.rgba.chunks_exact(4) {
+            let a = px[3] as f64;
+            for k in 0..3 {
+                sum[k] += px[k] as f64 * a;
+            }
+            weight += a;
+        }
+    } else {
+        let j = rodeo_codecs::jpeg::decode_jpeg(bytes).map_err(|_| to_typescript("a picture's JPEG is not read"))?;
+        for px in j.rgb.chunks_exact(3) {
+            for k in 0..3 {
+                sum[k] += px[k] as f64 * 255.0;
+            }
+            weight += 255.0;
+        }
+    }
+    if weight == 0.0 {
+        return Ok(None);
+    }
+    let hex: String = sum.iter().map(|s| format!("{:02x}", js::round(s / weight) as u32)).collect();
+    Ok(Some(format!("#{hex}")))
+}

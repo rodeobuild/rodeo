@@ -582,10 +582,6 @@ What the Rust port has not reached yet, written down when opt-wire-raw went to m
 side (ported but slower, or paying for its crossings) is the Weak points list below. Take a line out when its port lands.
 
 - (Stair and curved wall are routed again, with main's geometry, 2026-12-20: building ops 2301, 2801 and 2802.)
-- **SVG and PDF writers: picture fills and mesh plan lines.** Picture fills (the picture's average colour, and in SVG
-  the tiled picture) and a mesh's plan lines in SVG are drawn only by the TypeScript. `exportSvgParts`
-  (`needsTypeScript`, `moduleWritesSvg`) and `exportPdf` (`hasPictureFills`) send such drawings past svg.wasm (op 40)
-  and vwx.wasm's held exports (ops 1113 and 1114). Port them there and take the gates out.
 - **Messages in Rust copies.** Main's text sweep shortened about 35 messages that Rust ports keep: in building, geom,
   site and stage. They were matched by hand at this merge. A message changed in TypeScript must be changed in its Rust copy
   too. A check that lists Rust message literals with no TypeScript match would catch that. One was run by hand at this merge.
@@ -1043,6 +1039,8 @@ against 2.2.
   2,000 parts) 4.92 against 0.67.
 
 **File X-ray (vwx xray.rs, op 1136, 2026-12-20).** analyse.ts's whole report (the record categories, items, bytes and file-size shares, far objects, copies, empty layers, unused symbols and resources, big images) runs in one call on the held drawing, through Model.heldXray; analyse.ts keeps its own body as the fallback and the phases are told as before. Each category's items come back sorted by bytes; the label ties go to localeCompare in analyse.ts, because ICU's collation is not ported (Ladybug's labels hold non-ASCII text, so the module sorting ties itself would hand over most real drawings). A top-level object id that repeats or equals a layer id hands over (the object index keeps the last one), as does a number that would print in exponent form. Check: src/features/xray/xrayWasm.check.ts, 228 drawings (every public sample both with the file's bytes and with its size, blank drawings in mm and feet and inches, made-up drawings, 182 seeded edits), all answered by the module, 0 differences, key order compared raw. Timing, warm, best of five: Ladybug 2018 (147,423 records) TypeScript 32.2 ms, module 29.0; 200,000 made-up objects 459.2 ms against 453.8. Weak point: the module is level with the TypeScript, not faster: the time is the record walk (a key String and a label per item, a geometry key string per top-level object) and the TypeScript's localeCompare pass, and the answer is small, so nothing crosses that costs much. Not optimised yet.
+
+- **SVG picture fills and mesh plan lines (picfills, 2026-12-20).** The module writes them (svg.wasm op 40, vwx.wasm op 1114; the PDF writer's held export op 1113). Timing was measured only on 400 plain rectangles (no picture fill, no mesh): TypeScript writer 1.7 ms, module op 40 with the TypeScript gather 0.6 ms, held op 1114 0.4 ms (best of 5, warm). The picture and mesh paths have no timing yet. Weak point: a picture fill is looked up among every record of the drawing (as model.ts's `recs.find` does), so a drawing with many records pays that walk once per drawing, cached in the held Doc.
 
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 

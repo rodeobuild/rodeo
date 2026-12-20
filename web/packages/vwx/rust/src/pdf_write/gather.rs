@@ -37,6 +37,7 @@ use crate::markers::{marker_paths, MarkerPath};
 use crate::model_doc::{with_doc, Doc};
 use crate::model_gather;
 use crate::model_plan::{map_shape_typed, with_containers};
+use crate::model_pictures::picture_colour_of;
 use crate::model_resources_list::hatch_value;
 use crate::model_viewports::{view_value, Boxes, Views};
 use crate::plan_lines::placed_plan_lines;
@@ -1144,6 +1145,9 @@ fn draw_data(doc: &Doc, specs: &[PageSpec], layers: &[Value]) -> R<Data> {
             used(num(l.get("color")), &mut colors);
         }
     }
+    // each picture fill's colour, once by its index (gatherDrawData's pictures)
+    let mut pictures: Vec<(f64, Option<String>)> = Vec::new();
+    let mut picture_seen: FxHashMap<u64, ()> = FxHashMap::default();
     for spec in specs {
         let items = match spec {
             PageSpec::Layer { items, .. } | PageSpec::View { items, .. } => items,
@@ -1153,6 +1157,9 @@ fn draw_data(doc: &Doc, specs: &[PageSpec], layers: &[Value]) -> R<Data> {
                 used(a.pen_fore, &mut colors);
                 used(a.fill_fore, &mut colors);
                 used(a.fill_back, &mut colors);
+                if a.fill_pattern < 0.0 && picture_seen.insert((-a.fill_pattern).to_bits(), ()).is_none() {
+                    pictures.push((-a.fill_pattern, picture_colour_of(doc, -a.fill_pattern)?));
+                }
             }
             if let Some(s) = &item.shadow {
                 used(s.s.color, &mut colors);
@@ -1173,6 +1180,7 @@ fn draw_data(doc: &Doc, specs: &[PageSpec], layers: &[Value]) -> R<Data> {
         fonts: tables.fonts.clone(),
         line_types,
         hatch_grounds: hatches.iter().map(|(i, h)| (*i, num(h.get("background")))).collect(),
+        pictures,
         hatches,
         gradients,
         groups,

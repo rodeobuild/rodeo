@@ -14,7 +14,9 @@ use crate::markers::{marker_paths, MarkerPath};
 use crate::shadow::shadow_offset;
 use crate::text_fill::{text_fill_corners, text_is_filled};
 use crate::text_lines::text_baselines;
+use crate::resources::PictureImage;
 use crate::types::{field, items, num, opt_num, truthy, Attributes, BBox, DropShadow, FillMapping, HatchFill, LineMarkers, Pt, Shape};
+use crate::dxf_write::jsx::to_precision;
 
 /// A hasher for the writer's number keys (js::map_key's bits, a class or palette index): a rotate and a multiply, where
 /// the standard SipHash cost more than the lookups it serves. Only looked up, never iterated, so nothing written
@@ -42,9 +44,9 @@ pub(crate) type NumMap<V> = HashMap<u64, V, BuildHasherDefault<NumHasher>>;
 const DEFAULT_STROKE: &str = "#1d1d1f";
 const GRAYED_OPACITY: &str = "0.3";
 /// the thinnest line, paper millimetres
-const MIN_LINE_MM: f64 = 0.0353;
+pub(crate) const MIN_LINE_MM: f64 = 0.0353;
 /// paper millimetres in a mil
-const MM_PER_MIL: f64 = 0.0254;
+pub(crate) const MM_PER_MIL: f64 = 0.0254;
 const FONT_FAMILY: &str = "Arial, Helvetica, sans-serif";
 const ARC_SAMPLES: f64 = 64.0;
 const PAPER_INCH_MM: f64 = 25.4;
@@ -283,14 +285,14 @@ pub(crate) fn pts_of(v: &Value) -> Vec<Pt> {
 /// The fields of an Attributes object the writer reads (the rest belongs to the reader).
 #[derive(Clone, Copy)]
 pub(crate) struct Attrs {
-    line_style: f64,
-    line_weight: f64,
+    pub(crate) line_style: f64,
+    pub(crate) line_weight: f64,
     pub(crate) pen_fore: f64,
     pub(crate) fill_back: f64,
     pub(crate) fill_fore: f64,
-    fill_pattern: f64,
+    pub(crate) fill_pattern: f64,
     fill_opacity: f64,
-    pen_opacity: f64,
+    pub(crate) pen_opacity: f64,
 }
 
 impl Attrs {
@@ -587,6 +589,27 @@ struct Ctx {
     families: Vec<String>,
     hatches: NumMap<Hatch>,
     shadows: Vec<DropShadow>,
+    /// each picture fill's colour and image, by its index (gatherSvg's pictures)
+    pictures: NumMap<PictureFill>,
+}
+
+/// A picture fill as gatherSvg hands it over: its average colour (None when it has none) and its image (None when it
+/// has none).
+pub(crate) struct PictureFill {
+    pub(crate) colour: Option<String>,
+    pub(crate) image: Option<PictureImage>,
+}
+
+/// A mesh's plan lines as gatherSvg hands them over (SvgMesh): the lines placed on the layer (four numbers a line), its
+/// pen (the colour already escaped), its crop and the layer's scale.
+pub(crate) struct Mesh {
+    pub(crate) class_index: f64,
+    pub(crate) class_name: String,
+    pub(crate) class_grayed: bool,
+    pub(crate) lines: Vec<f64>,
+    pub(crate) pen: Pen,
+    pub(crate) clip: Option<(Clip, Option<Vec<Pt>>)>,
+    pub(crate) scale: f64,
 }
 
 pub(crate) struct Hatch {
@@ -627,10 +650,10 @@ struct Paints {
 // ---- one object's look ---------------------------------------------------------------------------------------------
 
 #[derive(Clone)]
-struct Pen {
-    color: String,
-    width: f64,
-    opacity: f64,
+pub(crate) struct Pen {
+    pub(crate) color: String,
+    pub(crate) width: f64,
+    pub(crate) opacity: f64,
 }
 
 #[derive(Clone)]
@@ -1261,6 +1284,106 @@ fn push_markers(out: &mut String, markers: Option<&LineMarkers>, shape: &Shape, 
     }
 }
 
+/// picturePaintOf: the pattern a picture fill paints, the picture's image written once in the defs and a pattern that tiles it
+/// at one fill mapping (the same mapping, the same pattern). The mapping's origin is the picture's bottom-left corner, its u
+/// end the bottom-right and its v end the top-left, so the pattern's transform takes the image's pixels to the drawing (y
+/// negated for SVG). None when the mapping has no size (the flat colour is the fallback).
+fn picture_paint(paints: &mut Paints, image: &PictureImage, index: f64, map: &FillMapping) -> Option<String> {
+    let o = map.origin;
+    let ux = map.u.x - o.x;
+    let uy = map.u.y - o.y;
+    let vx = map.v.x - o.x;
+    let vy = map.v.y - o.y;
+    let finite = [o.x, o.y, ux, uy, vx, vy].iter().all(|v| v.is_finite());
+    if !finite || !(js::hypot(&[ux, uy]) > 0.0) || !(js::hypot(&[vx, vy]) > 0.0) {
+        return None;
+    }
+    let image_key = format!("picture-fill|{}", js::num_to_string(index));
+    let image_id = match paints.ids.get(&image_key) {
+        Some(id) => id.clone(),
+        None => {
+            let data = format!("data:{};base64,{}", xml_escape(&image.mime), to_base64(&image.bytes));
+            let id = unique_id("picture-fill", &mut paints.used);
+            paints.ids.insert(image_key, id.clone());
+            paints.defs.push(format!(
+                "<image id=\"{id}\" x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" xlink:href=\"{data}\"/>",
+                js::num_to_string(image.width),
+                js::num_to_string(image.height)
+            ));
+            id
+        }
+    };
+    // pixel (px, py) to the drawing: origin + (px / width) u + (1 - py / height) v, then y negated for SVG
+    let t = [ux / image.width, -uy / image.width, -vx / image.height, vy / image.height, o.x + vx, -(o.y + vy)];
+    let transform = t.iter().map(|&v| precise(v)).collect::<Vec<_>>().join(" ");
+    let key = format!("pattern|{}|{transform}", js::num_to_string(index));
+    let id = match paints.ids.get(&key) {
+        Some(id) => id.clone(),
+        None => {
+            let id = unique_id("pattern", &mut paints.used);
+            paints.ids.insert(key, id.clone());
+            paints.defs.push(format!(
+                "<pattern id=\"{id}\" patternUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"{w}\" height=\"{h}\" patternTransform=\"matrix({transform})\"><use x=\"0\" y=\"0\" href=\"#{image_id}\" xlink:href=\"#{image_id}\"/></pattern>",
+                w = js::num_to_string(image.width),
+                h = js::num_to_string(image.height)
+            ));
+            id
+        }
+    };
+    Some(format!("url(#{id})"))
+}
+
+/// precise (write.ts): enough digits that a repeat many tiles away stays on its grid, String(+v.toPrecision(12)); "0" for a
+/// value that is not finite.
+fn precise(v: f64) -> String {
+    if v.is_finite() {
+        js::num_to_string(to_precision(v, 12))
+    } else {
+        "0".to_string()
+    }
+}
+
+/// planLinesSvg: a mesh's plan lines (four numbers a line, already placed) as one unfilled path in `pen`, a line that starts
+/// where the last one ended carrying on. With its box; None when it has fewer than four numbers or no finite box.
+fn plan_lines_svg(lines: &[f64], pen: &Pen) -> Option<(String, BBox)> {
+    if lines.len() < 4 {
+        return None;
+    }
+    let mut b = BBox { x0: f64::INFINITY, y0: f64::INFINITY, x1: f64::NEG_INFINITY, y1: f64::NEG_INFINITY };
+    let mut d = String::new();
+    let mut last: Option<(f64, f64)> = None;
+    let mut i = 0;
+    while i + 3 < lines.len() {
+        let a = (lines[i], lines[i + 1]);
+        let c = (lines[i + 2], lines[i + 3]);
+        if last.map_or(true, |l| l.0 != a.0 || l.1 != a.1) {
+            d.push('M');
+            push_num_text(&mut d, a.0);
+            d.push(' ');
+            push_num_text(&mut d, -a.1);
+        }
+        d.push('L');
+        push_num_text(&mut d, c.0);
+        d.push(' ');
+        push_num_text(&mut d, -c.1);
+        for p in [a, c] {
+            b.x0 = js::min(b.x0, p.0);
+            b.y0 = js::min(b.y0, p.1);
+            b.x1 = js::max(b.x1, p.0);
+            b.y1 = js::max(b.y1, p.1);
+        }
+        last = Some(c);
+        i += 4;
+    }
+    if ![b.x0, b.y0, b.x1, b.y1].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let mut svg = format!("<path d=\"{d}\" fill=\"none\" ");
+    push_stroke(&mut svg, pen);
+    svg.push_str("/>");
+    Some((svg, b))
+}
+
 /// lookOf: what the object draws with (its pen, its fill, its hatch, a filled text's frame).
 fn look_of(e: &Entry, cx: &Ctx, mut paints: Option<&mut Paints>) -> Look {
     let style = &e.style;
@@ -1296,8 +1419,12 @@ fn look_of(e: &Entry, cx: &Ctx, mut paints: Option<&mut Paints>) -> Look {
                 Some(b) => b.clone(),
                 None => cx.colour(a.fill_back),
             };
+            // a picture fill paints its picture's average colour, not the object's own background (which these files leave black)
+            let picture = if a.fill_pattern < 0.0 && lines.is_none() { cx.pictures.get(&js::map_key(-a.fill_pattern)) } else { None };
             let color = if let Some(g) = ground {
                 cx.colour(g)
+            } else if let Some(c) = picture.and_then(|p| p.colour.clone()) {
+                c
             } else if let Some(bits) = bits {
                 let fore = match &style.fill_fore {
                     Some(f) => f.clone(),
@@ -1308,10 +1435,19 @@ fn look_of(e: &Entry, cx: &Ctx, mut paints: Option<&mut Paints>) -> Look {
             } else {
                 back.clone()
             };
-            let paint = match (paints.as_deref_mut(), a.fill_pattern < 0.0, e.fill_map.as_ref()) {
-                (Some(p), true, Some(map)) => gradient_paint(p, -a.fill_pattern, map),
-                _ => None,
-            };
+            // a picture fill tiles its picture at the object's fill mapping, and a gradient fill with its layout is the
+            // gradient element; a flat colour is the fallback
+            let mut paint = None;
+            if let Some(p) = paints.as_deref_mut() {
+                if let (Some(image), Some(map)) = (picture.and_then(|x| x.image.as_ref()), e.hatch_map.as_ref()) {
+                    paint = picture_paint(p, image, -a.fill_pattern, map);
+                }
+                if paint.is_none() && a.fill_pattern < 0.0 {
+                    if let Some(map) = e.fill_map.as_ref() {
+                        paint = gradient_paint(p, -a.fill_pattern, map);
+                    }
+                }
+            }
             let opacity = js::min(1.0, a.fill_opacity / 100.0);
             fill = Some(Fill { color: xml_escape(&color), opacity, holes: e.holes.clone(), paint });
             // the rings are only worked out for a hatch: a full circle's are 64 or more sampled points, and an
@@ -1575,6 +1711,7 @@ struct Group {
 /// renderLayer: one layer's objects in their class groups (one <g data-class> per class, in the order classes first appear).
 fn render_layer(
     entries: &[Entry],
+    meshes: &[Mesh],
     cx: &Ctx,
     boxes: &mut Vec<BBox>,
     clips: &mut Clips,
@@ -1586,6 +1723,25 @@ fn render_layer(
     let mut groups: Vec<Group> = Vec::new();
     let mut frags: Vec<Vec<Frag>> = Vec::new();
     let mut index: NumMap<usize> = NumMap::default();
+    // a layer's meshes first, as renderLayer draws them (their class groups come first too)
+    for m in meshes {
+        let Some((svg, b)) = plan_lines_svg(&m.lines, &m.pen) else { continue };
+        let gi = *index.entry(js::map_key(m.class_index)).or_insert_with(|| {
+            groups.push(Group { name: m.class_name.clone(), grayed: m.class_grayed, pieces: Vec::new() });
+            frags.push(Vec::new());
+            groups.len() - 1
+        });
+        let start = arena.len();
+        arena.push_str(&svg);
+        if let Some((clip, outline)) = &m.clip {
+            let id = clip_id(clip, outline.as_deref(), clips, used);
+            arena.insert_str(start, &format!("<g clip-path=\"url(#{id})\">"));
+            arena.push_str("</g>");
+        }
+        let end = arena.len();
+        boxes.push(b);
+        frags[gi].push(Frag { start, end, shadow: None, per_inch: PAPER_INCH_MM * m.scale, box_: Some(b) });
+    }
     for e in entries {
         let shape = &e.shape;
         let look = look_of(e, cx, if e.own { Some(&mut *paints) } else { None });
@@ -1664,12 +1820,14 @@ pub(crate) struct Gathered {
     pub(crate) hatches: NumMap<Hatch>,
     pub(crate) stops: NumMap<Vec<Stop>>,
     pub(crate) shadows: Vec<DropShadow>,
+    pub(crate) pictures: NumMap<PictureFill>,
 }
 
 pub(crate) struct GatheredLayer {
     pub(crate) name: String,
     pub(crate) title: String,
     pub(crate) entries: Vec<Entry>,
+    pub(crate) meshes: Vec<Mesh>,
 }
 
 /// svgFromGather: the SVG document in parts (joined, they are the text the TypeScript writes) from the gathered data.
@@ -1713,21 +1871,48 @@ fn gathered_from(g: &Value, entries_of: fn(&Value) -> Vec<Entry>) -> Result<Vec<
         stops.insert(js::map_key(num(field(s, "index"))), list);
     }
     let shadows: Vec<DropShadow> = items(field(g, "shadows")).iter().map(DropShadow::from_value).collect();
+    let mut pictures = NumMap::default();
+    // gatherSvg leaves pictures out when there are none, so an absent key is an empty list
+    for p in present(field(g, "pictures")).map_or(&[][..], items) {
+        let image = present(field(p, "image")).map(|img| PictureImage {
+            bytes: field(img, "bytes").as_bytes().unwrap_or(&[]).to_vec(),
+            mime: opt_str(field(img, "mime")).unwrap_or_default(),
+            width: num(field(img, "width")),
+            height: num(field(img, "height")),
+        });
+        pictures.insert(js::map_key(num(field(p, "index"))), PictureFill { colour: opt_str(field(p, "colour")), image });
+    }
     let layers = items(field(g, "layers"))
         .iter()
         .map(|layer| GatheredLayer {
             name: opt_str(field(layer, "name")).unwrap_or_default(),
             title: opt_str(field(layer, "title")).unwrap_or_default(),
             entries: entries_of(layer),
+            meshes: present(field(layer, "meshes")).map_or(&[][..], items).iter().map(mesh_of).collect(),
         })
         .collect();
-    Ok(write_gathered(Gathered { layers, colours, dashes, fonts, hatches, stops, shadows }))
+    Ok(write_gathered(Gathered { layers, colours, dashes, fonts, hatches, stops, shadows, pictures }))
+}
+
+/// A mesh as the flat gather and the gather hand it over (svgFlat.ts's flatGather: the placed lines, the pen's colour (escaped),
+/// width and opacity, the crop).
+fn mesh_of(m: &Value) -> Mesh {
+    let pen = field(m, "pen");
+    Mesh {
+        class_index: num(field(m, "classIndex")),
+        class_name: opt_str(field(m, "className")).unwrap_or_default(),
+        class_grayed: truthy(field(m, "classGrayed")),
+        lines: field(m, "lines").nums().unwrap_or_default(),
+        pen: Pen { color: opt_str(field(pen, "color")).unwrap_or_default(), width: num(field(pen, "width")), opacity: num(field(pen, "opacity")) },
+        clip: present(field(m, "clip")).map(clip_of),
+        scale: num(field(m, "scale")),
+    }
 }
 
 /// svgFromGather's writing, from gatherSvg's data already read (svg_from_gather's, or the held drawing's, svg_held.rs).
 pub(crate) fn write_gathered(g: Gathered) -> Vec<String> {
-    let Gathered { layers, colours, dashes, fonts, hatches, stops, shadows } = g;
-    let cx = Ctx { colours, dashes, families: font_families(&fonts), hatches, shadows };
+    let Gathered { layers, colours, dashes, fonts, hatches, stops, shadows, pictures } = g;
+    let cx = Ctx { colours, dashes, families: font_families(&fonts), hatches, shadows, pictures };
     let mut paints = Paints { ids: HashMap::new(), defs: Vec::new(), used: Used::default(), stops };
     let mut used = Used::default();
     let mut boxes: Vec<BBox> = Vec::new();
@@ -1738,10 +1923,10 @@ pub(crate) fn write_gathered(g: Gathered) -> Vec<String> {
     let mut arena = String::with_capacity(layers.iter().map(|l| l.entries.len()).sum::<usize>() * 100);
     let mut layer_out: Vec<(String, Vec<Group>)> = Vec::new();
 
-    for GatheredLayer { name, title, entries } in layers {
+    for GatheredLayer { name, title, entries, meshes } in layers {
         let id = unique_id(&sanitize_id(&name), &mut used);
         let label = if title.is_empty() { name } else { format!("{name} ({title})") };
-        let groups = render_layer(&entries, &cx, &mut boxes, &mut clips, &mut filters, &mut used, &mut paints, &mut arena);
+        let groups = render_layer(&entries, &meshes, &cx, &mut boxes, &mut clips, &mut filters, &mut used, &mut paints, &mut arena);
         layer_out.push((format!("<g id=\"{id}\" inkscape:groupmode=\"layer\" inkscape:label=\"{}\">", xml_escape(&label)), groups));
     }
 

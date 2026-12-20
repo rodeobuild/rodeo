@@ -84,6 +84,8 @@ pub struct DocMemo<'a> {
     /// the worksheets by name index (the last record set under a name wins) and the name table as a Map, for the
     /// object index's worksheet images (model_index.rs)
     pub worksheets: std::cell::OnceCell<HashMap<u32, usize>>,
+    /// each picture fill's top-level PREVIEW record by its name index: the first under the name (model_pictures.rs)
+    pub pictures: std::cell::OnceCell<HashMap<u32, usize>>,
     pub names_map: std::cell::OnceCell<Value>,
     /// the object index of every layer, kept with the units its worksheet images were read in (model_index.rs)
     pub index: std::cell::RefCell<Option<crate::model_index::Built>>,
