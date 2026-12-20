@@ -91,6 +91,7 @@ import {
   swingEyeBolt,
   swingEyeBoltStep,
   tBoltStep,
+  thumbScrewStep,
   jBoltStep,
   uBoltStep,
   swingEyeProblem,
@@ -1868,6 +1869,18 @@ export class ThumbScrewTool extends PinTool<ThumbView> {
     const length = this.increments ? thumbLength(this.size, this.length) : this.length;
     this.problem = thumbProblem(this.size, length, this.point);
     return this.problem ? null : thumbScrew(this.type, this.size, length, this.point, this.display, view, beyond);
+  }
+
+  /** The thumb screw's Parts at `at`, placed in one call (machine op 2307, thumbScrewStep). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const length = this.increments ? thumbLength(this.size, this.length) : this.length;
+    this.problem = thumbProblem(this.size, length, this.point);
+    if (this.problem) return null;
+    startMachineWasm();
+    const beyond = this.centreLines ? CENTRE_BEYOND_MM * scale : null;
+    return steppedParts(thumbScrewStep(this.type, this.size, length, this.point, this.display, this.view, beyond, at, angle), scale, at, angle);
   }
 
   override solid(): Solid | null {

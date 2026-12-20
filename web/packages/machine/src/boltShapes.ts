@@ -1222,6 +1222,16 @@ export function thumbScrewTs(type: ThumbType, s: ThumbSize, length: number, poin
   return d;
 }
 
+/** A thumb screw placed at `at` turned by `angle` (module op 2307, thumbScrewStep); its hidden lines are left in the drawing's own frame. */
+export function thumbScrewStepTs(type: ThumbType, s: ThumbSize, length: number, point: ThumbPoint, display: ThreadDisplay, view: ThumbView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt({ ...thumbScrewTs(type, s, length, point, display, view, beyond), locus: { x: 0, y: 0 } }, at, angle);
+}
+
+export function thumbScrewStep(type: ThumbType, s: ThumbSize, length: number, point: ThumbPoint, display: ThreadDisplay, view: ThumbView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [THUMB_TYPES.indexOf(type), VIEWS.indexOf(view), s.thread.diameter, s.thread.pitch, s.head, s.height, s.thickness, s.middle ?? s.thickness, s.shoulder ?? s.thread.diameter, length, THUMB_POINTS.indexOf(point), DISPLAYS.indexOf(display)];
+  return boltStep(2307, numbers, beyond, at, angle, () => thumbScrewStepTs(type, s, length, point, display, view, beyond, at, angle));
+}
+
 /** A thumb screw: its head the front view's as a plate as thick as the head, its shank turned. */
 export function thumbScrewSolid(type: ThumbType, s: ThumbSize, length: number, point: ThumbPoint, display: ThreadDisplay): Solid {
   const front = thumbScrew(type, s, length, point, display, "front", null).outlines[0];
