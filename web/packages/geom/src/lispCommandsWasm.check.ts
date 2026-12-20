@@ -18,15 +18,42 @@ import {
   distToSegmentTs,
   distsToSegments,
   distsToSegmentsTs,
+  arcThrough,
+  arcThroughTs,
+  corner,
+  cornerTs,
+  hitsOnLine,
+  hitsOnLineTs,
+  intersectPts,
+  intersectPtsTs,
+  joinChains,
+  joinChainsTs,
+  linePieces,
+  linePiecesTs,
+  offsetShape,
+  offsetShapeTs,
+  ringFaces,
+  ringFacesTs,
   sideOf,
   sideOfTs,
   sweepCcw,
   sweepCcwTs,
   trimLine,
   trimLineTs,
+  type Edge,
+  type Shape2,
   type V3,
 } from "./lispCommands.ts";
 import {
+  type MainShape,
+  mainArcThrough,
+  mainCorner,
+  mainHitsOnLine,
+  mainIntersect,
+  mainJoin,
+  mainLinePieces,
+  mainOffsetShape,
+  mainRingFaces,
   mainArcWithRadius,
   mainDistToSegment,
   mainSideOf,
@@ -55,7 +82,7 @@ let moduleCalls = 0;
 let handOffs = 0;
 let strictOn = true;
 callWasm.call = (op: number, input: unknown): unknown => {
-  if (op >= 2800 && op <= 2805) {
+  if (op >= 2800 && op <= 2813) {
     moduleCalls++;
     if (strictOn) return wasm.strict(op, input);
     const r = realCall(op, input);
@@ -173,6 +200,125 @@ for (let i = 0; i < 60; i++) {
   check(same(batch, each) && same(batch, distsToSegmentsTs(q, segs)), `distsToSegments batch ${i}`);
 }
 
+// The second batch of commands: arcs through three points, offsets of every kind, joins of pieces, corners, rings, the hits
+// of a line on a set of edges and its pieces, and the plane's intersection (INTERSECT).
+const kept = { arc: 0, offsetOk: 0, offsetNull: 0, join: 0, joinClosed: 0, corner: 0, ring: 0, hits: 0, pieces: 0, inter: 0 };
+{
+  const edgeList = (n: number): Edge[] => {
+    const out: Edge[] = [];
+    for (let k = 0; k < n; k++) {
+      if (rng() < 0.5) out.push({ kind: "seg", a: p3(1), b: p3(1) });
+      else out.push({ kind: "arc", c: p3(1), r: between(0, 1) * (rng() < 0.2 ? 1e6 : 1), start: between(-400, 400), sweep: pick([between(0, 360), 360, 0, 90]) });
+    }
+    return out;
+  };
+  const shapeOf = (k: number): MainShape => {
+    switch (k % 4) {
+      case 0:
+        return { kind: "line", a: p3(1), b: rng() < 0.1 ? v3(p3(1)) : p3(1) };
+      case 1:
+        return { kind: "circle", center: p3(1), radius: between(0, 2) };
+      case 2:
+        return { kind: "arc", center: p3(1), radius: between(0, 2), start: between(-360, 360), sweep: between(-360, 360) };
+      default: {
+        const n = 1 + Math.floor(rng() * 6);
+        const pts: V3[] = Array.from({ length: n }, () => (rng() < 0.2 && n > 1 ? [0, 0, 0] : p3(1)));
+        return { kind: "polyline", points: pts, closed: rng() < 0.5 };
+      }
+    }
+  };
+  for (let i = 0; i < 1200; i++) {
+    const scale = pick([1, 1e6, 1e-6]);
+    // arcThrough: three points, some collinear
+    const s0 = p3(scale);
+    const b0 = rng() < 0.1 ? v3([s0[0] + 1, s0[1] + 1, 0]) : p3(scale);
+    const e0 = rng() < 0.1 ? v3([s0[0] + 2, s0[1] + 2, 0]) : p3(scale);
+    if (arcThroughTs(s0, b0, e0) !== null) kept.arc++;
+    check(same(outcome(() => arcThroughTs(s0, b0, e0)), outcome(() => arcThrough(s0, b0, e0))), `arcThrough case ${i}`);
+    check(same(outcome(() => arcThroughTs(s0, b0, e0)), outcome(() => mainArcThrough(s0, b0, e0))), `arcThrough vs main ${i}`);
+
+    // offsetShape: a shape of each kind, at a seeded distance and side
+    const shape = shapeOf(i);
+    const d = pick([between(-1, 1) * scale, 0, 0.5 * scale, -0.25 * scale]);
+    const side = p3(scale);
+    const tsShape = outcome(() => offsetShapeTs(shape as Shape2, d, side));
+    if (tsShape === null) kept.offsetNull++;
+    else kept.offsetOk++;
+    check(same(tsShape, outcome(() => offsetShape(shape as Shape2, d, side))), `offsetShape case ${i}`);
+    check(same(tsShape, outcome(() => mainOffsetShape(shape, d, side))), `offsetShape vs main ${i}`);
+
+    // joinChains: pieces that often share ends, the first one and a pool of them
+    const chainPts: V3[] = Array.from({ length: 2 + Math.floor(rng() * 4) }, () => p3(1));
+    const first = rng() < 0.3 ? [...chainPts.slice(0, 2)] : [p3(1), p3(1)];
+    const pool: V3[][] = [];
+    let tail: V3 = first[first.length - 1] as V3;
+    for (let k = 0; k < 1 + Math.floor(rng() * 4); k++) {
+      const q = rng() < 0.6 ? tail : p3(1);
+      const piece: V3[] = [q, rng() < 0.5 ? v3(tail) : p3(1)];
+      if (rng() < 0.3) piece.reverse();
+      pool.push(piece);
+      tail = piece[piece.length - 1] as V3;
+    }
+    if (rng() < 0.3) pool.push(rng() < 0.5 ? [tail, v3(first[0] as V3)] : [v3(first[0] as V3), tail]);
+    const tsJoin = outcome(() => joinChainsTs(first, pool)) as { closed: boolean; used: number[] };
+    if (tsJoin.used.length > 0) kept.join++;
+    if (tsJoin.closed) kept.joinClosed++;
+    check(same(tsJoin, outcome(() => joinChains(first, pool))), `joinChains case ${i}`);
+    // the same object picked twice: its copies share a group and join at most once
+    const groups = pool.map(() => Math.floor(rng() * 3));
+    const tsGroup = outcome(() => joinChainsTs(first, pool, groups));
+    check(same(tsGroup, outcome(() => joinChains(first, pool, groups))), `joinChains groups case ${i}`);
+    check(same(tsGroup, outcome(() => mainJoin(first, pool, groups))), `joinChains groups vs main ${i}`);
+    check(same(tsJoin, outcome(() => mainJoin(first, pool))), `joinChains vs main ${i}`);
+
+    // corner: two lines, sometimes parallel
+    const l1a = p3(scale);
+    const l1b = p3(scale);
+    const l2a = rng() < 0.1 ? v3([l1a[0] + 1, l1a[1] + 1, 0]) : p3(scale);
+    const l2b = rng() < 0.1 ? v3([l1b[0] + 1, l1b[1] + 1, 0]) : p3(scale);
+    const pa = p3(scale);
+    const pb = p3(scale);
+    if (cornerTs(l1a, l1b, l2a, l2b, pa, pb) !== null) kept.corner++;
+    check(same(outcome(() => cornerTs(l1a, l1b, l2a, l2b, pa, pb)), outcome(() => corner(l1a, l1b, l2a, l2b, pa, pb))), `corner case ${i}`);
+    check(same(outcome(() => cornerTs(l1a, l1b, l2a, l2b, pa, pb)), outcome(() => mainCorner(l1a, l1b, l2a, l2b, pa, pb))), `corner vs main ${i}`);
+
+    // ringFaces: a disc or a ring
+    const rc = p3(scale);
+    const inner = rng() < 0.3 ? 0 : between(0, 1) * scale;
+    const outer = between(0.01, 1) * scale;
+    const seg = pick([3, 4, 12, 48, 1 + Math.floor(rng() * 60)]);
+    const tsRing = outcome(() => ringFacesTs(rc, inner, outer, seg)) as unknown[];
+    kept.ring += tsRing.length;
+    check(same(tsRing, outcome(() => ringFaces(rc, inner, outer, seg))), `ringFaces case ${i}`);
+    check(same(tsRing, outcome(() => mainRingFaces(rc, inner, outer, seg))), `ringFaces vs main ${i}`);
+
+    // hitsOnLine over a whole set of edges, and the line's pieces
+    const la = p3(scale);
+    const lb = p3(scale);
+    const edges = edgeList(Math.floor(rng() * 9));
+    const tsHits = outcome(() => hitsOnLineTs(la, lb, edges)) as number[];
+    kept.hits += tsHits.length;
+    check(same(tsHits, outcome(() => hitsOnLine(la, lb, edges))), `hitsOnLine case ${i}`);
+    check(same(tsHits, outcome(() => mainHitsOnLine(la, lb, edges))), `hitsOnLine vs main ${i}`);
+    const lo = between(-0.2, 1.2);
+    const hi = between(-0.2, 1.2);
+    const tsPieces = outcome(() => linePiecesTs(la, lb, lo, hi)) as unknown[];
+    kept.pieces += tsPieces.length;
+    check(same(tsPieces, outcome(() => linePieces(la, lb, lo, hi))), `linePieces case ${i}`);
+    check(same(tsPieces, outcome(() => mainLinePieces(la, lb, lo, hi))), `linePieces vs main ${i}`);
+
+    // intersect in the plane, with and without the segment check
+    const q1 = p2(scale);
+    const q2 = p2(scale);
+    const q3 = rng() < 0.1 ? [...q1] : p2(scale);
+    const q4 = p2(scale);
+    const onSeg = rng() < 0.5;
+    if (intersectPtsTs(q1, q2, q3, q4, onSeg) !== null) kept.inter++;
+    check(same(outcome(() => intersectPtsTs(q1, q2, q3, q4, onSeg)), outcome(() => intersectPts(q1, q2, q3, q4, onSeg))), `intersect case ${i}`);
+    check(same(outcome(() => intersectPtsTs(q1, q2, q3, q4, onSeg)), outcome(() => mainIntersect(q1, q2, q3, q4, onSeg))), `intersect vs main ${i}`);
+  }
+}
+
 // Non-finite input: the module hands it to the TypeScript, which gives the same answer.
 const nanCases: [string, () => unknown, () => unknown][] = [
   ["sideOf NaN", () => sideOfTs([NaN, 0], [1, 0], [0, 1]), () => sideOf([NaN, 0], [1, 0], [0, 1])],
@@ -211,5 +357,6 @@ console.log(`timing (best of 3): distsToSegments x2000  TS ${tsBatch.toFixed(3)}
 console.log(`timing (best of 3): sideOf x20000  TS ${tsSides.toFixed(3)} ms  module ${wasmSides.toFixed(3)} ms`);
 
 console.log(`cases: side ${sideCases}, distance ${distCases}, sweep ${sweepCases}, arc ${arcCases}, trim ${trimCases}; module calls ${moduleCalls}`);
+console.log(`second batch, non-empty results: ${JSON.stringify(kept)}`);
 console.log(`${checks} checks, ${failures} failures`);
 if (failures > 0) process.exit(1);
