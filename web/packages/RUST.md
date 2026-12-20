@@ -584,6 +584,8 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
 **Still TypeScript in the editor (scout, 2026-12-20 evening), by hot path × size.** Under way: screen dimension layout and
 measureShape (team dims), theatre scene transitions, DMX patch and magic sheet (theatrescenes), site draw/kit helpers and
 the study kinds (sitekit), timelapse GIF (gif). Not started:
+- **2D tool hit tests, the rest** (team hittests, 2026-12-20): split's `crossings`, `wallCrossings`, `sideOfShape`; select's
+  `planBounds`, `scaleTo`, `polygonSelect`, `marqueeSelect`, `groupPath`; poly's `boundaryAt`. reshape's picks are ported.
 - **3D view index building** (app/view3d.ts: fillIndex, lightTriangles, flatRuns, positionsOf, faceNormals, lineDistances):
   the lighter frame's triangle pick runs every redraw; time lightTriangles during orbit first. The rest is tied to THREE.
 - **Site model redraw assembly** (app/siteModel.ts: planParts, solidParts, contourCurves, stripes, automaticStations): the
@@ -1540,6 +1542,38 @@ every case run strictly so each routed op reaches the module, 0 differences agai
 frozen pure functions (`dimensionLayoutMain.ref.ts`, check-only, copied from the base 8a81afc33; main has since moved to a
 layout without packages, its withoutCovered inlines the same covers test). Existing checks still pass: `src/export/dxf.check.ts`,
 `src/app/exteriorDims.check.ts`, `packages/dxf/src/dxfLayoutWasm.check.ts`. Timings are in Weak points.
+## Editor maths in geom: 2D tool hit tests (module 26, ops 2601 and 2602, 2026-12-20, team hittests)
+
+The reshape tool's per-pointer-move picks (`src/app/tools/reshape.ts`: vertexAt and midpointAt through `nearest`, and
+`edgeAt`) moved into geom as `toolHits.ts` and `rust/src/tool_hits.rs`. The editor passes the view as six numbers
+(`View.flat()`: centre, scale, half the canvas, rotation) and each target's points as flat x, y pairs with offsets, so
+one call maps every point to the screen and scans them. Ties keep the first found, as before. The editor flattens the
+targets on each move: no held handle yet (the per-move flatten is in the timings below). Not ported in this team: split's
+`crossings`, `wallCrossings` and `sideOfShape`, select's `planBounds`, `scaleTo`, `polygonSelect`, `marqueeSelect`,
+`groupPath`, and poly's `boundaryAt`.
+
+Checks: `packages/geom/src/toolHitsWasm.check.ts` (run from `web/`): 1,500 seeded cases (views unrotated, rotated, zoomed
+1e-6 to 1e6 and off-centre; empty, one- and two-point lists; ties; zero-length edges; NaN pointer, reach and rotation; the
+vertices and the midpoints) plus 8 hand-picked ones, each answered by the module, the TypeScript body and main's frozen
+picks (`toolHitsMain.ref.ts`). 0 differences; every case reached the module. Existing `src/app/tools/polyClose.check.ts`
+passes.
+
+Timing, warm, one polyline of 5,000 or 50,000 vertices, one pointer move per call, from the same check run after the
+TypeScript body's inlining (ms a move; `main` is the pre-port per-vertex `env.view.toScreen` code):
+
+| case | main | TypeScript body | module |
+|---|---|---|---|
+| nearest, 5,000, flat lists made each move | 0.27 | 0.12 | 0.05 |
+| nearest, 5,000, flat lists held | | 0.09 | 0.03 |
+| edge, 5,000, held | 0.27 | 0.17 | 0.04 |
+| nearest, 50,000, flat lists made each move | 1.82 | 1.02 | 0.42 |
+| nearest, 50,000, held | | 0.86 | 0.27 |
+| edge, 50,000, held | 2.77 | 1.70 | 0.38 |
+
+Held saves the flatten, not the copy: a call still copies the list into its message, so held is the module's floor at
+about 0.03 ms (5,000) and 0.27 ms (50,000). The TypeScript body alone is faster than main (no point object per vertex).
+No weak point against main in these cases: the module is faster than main at every size, and so is the TypeScript body.
+
 ## Studies: per-frame cost before the draw helpers move (sitekit, team V, 2026-12-20)
 Not ported in this pass. Timed with astro.wasm and site.wasm both loaded under Node (the real before state): `drawFramesNow` with 120 default-setting frames per kind, best of 2 warm. Per frame: sunSection 0.14 ms, tideForces 0.64, tideLevels 1.48, tideChart 12.1, climateChart 0.09, moonPhases 0.73, daylight 0.59, moonPath 0.88, windRose 0.08, groundSection 1.11, groundBlock 0.90, soilTexture 0.11, shadowPlan 33.0 (120 frames: 17, 77, 177, 1,452, 11, 87, 71, 106, 10, 133, 108, 13 and 3,964 ms). Without the wasm loaded, shadowPlan was 62 ms a frame and tideChart 12.6 ms, so the astro module is already doing most of the work.
 Where the time goes: a profile of tideChart and shadowPlan with the modules loaded puts nearly all the time in wasm functions (one module, the profile cannot tell astro from site); the TypeScript helpers show about 0.2 s in total (rCopy and copyMessage 0.14 s, bounds 22 ms, curveRuns 39 ms, moonDisc 23 ms). So porting draw.ts and kit.ts's maths alone would not move shadowPlan or tideChart; the lever is inside astro's grid trace and the batch sun and tide calls, or fewer frames rebuilt (a frame whose settings repeat is drawn once in drawFrames, not in drawFramesNow). Weak points: a kind's frame is one `build` call, so any module call inside it pays its copies per frame; the small kinds are 0.1 to 1 ms a frame, where a per-call copy of the same size would cost about as much.

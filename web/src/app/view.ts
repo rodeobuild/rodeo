@@ -46,6 +46,11 @@ export class View {
     this.height = Math.max(1, height);
   }
 
+  /** The view as geom's hit tests read it (toolHits.ts): the centre, the scale, half the canvas and the rotation; toScreen maps by it. */
+  flat(): [number, number, number, number, number, number] {
+    return [this.cx, this.cy, this.scale, this.width / 2, this.height / 2, this.rotation];
+  }
+
   toScreen(p: Pt): Pt {
     const r = this.turn(p.x - this.cx, p.y - this.cy);
     return {
