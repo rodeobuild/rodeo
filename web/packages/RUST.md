@@ -1005,3 +1005,18 @@ geom's beamHits.ts holds the Möller–Trumbore ray test of the beams (the AABB 
 ## Editor maths in geom: custom shape maths (module 17)
 
 geom's customShapeMath.ts keeps its TypeScript bodies (paintOverTs, segmentsCrossTs, selfCrossesTs) and routes each as one call through custom_shape_math.rs: paintOver (op 1700, the raster's bytes in, the painted bytes out, Math.round and the Uint8ClampedArray clamp reproduced), selfCrosses (op 1701, the whole O(n²) test in the module), segmentsCross (op 1702). Check: packages/geom/src/customShapeMathWasm.check.ts, 401 paints (alpha 0, 255 and between, with and without a mask, transparent pixels, sizes 1 to 24), 800 segment pairs (touching ends, collinear, zero length, huge coordinates), 402 outlines (362 crossing, repeated points, a closing repeat), 0 mismatches. Timing: paint 2,000 by 2,000 with a mask, TypeScript 106.6 ms, module 37.0 ms (best of 3, warm); selfCrosses on a non-crossing 2,000-point outline, TypeScript 303.4 ms, module 2.0 ms. Weak points: a 2,000 by 2,000 raster is copied in and out (about 16 MB each way), so a small paint is slower on the module; segmentsCross alone is a single test that costs more as a call than as TypeScript, routed only because the brief asks for each one. Note: a random 2,000-point outline crosses at once, so the O(n²) timing needs an outline that does not cross.
+
+## Editor maths: hidden-line dashes, covered dimension lines, wall ground (geom 18, 19; site 29)
+
+- **Hidden-line dashes** (geom module 18, op 1800, `hiddenDashes.ts`): `hiddenParts` in tools/machine.ts sends every segment and the
+  dash pattern in one call per redraw; the store read for the linetype stays at the call site. 10,000 segments (57,020 pieces):
+  TS 1.2 ms, module 4.8 ms. Weak point: the copy in and the pieces made back into objects cost more than the splitting. Next
+  lever: a flat answer the renderer strokes straight from, or the per-call cost work.
+- **Covered dimension lines** (geom module 19, op 1900, `coveredLines.ts`): `withoutCovered` in dimension.ts filters by the
+  module's kept flags. 200 lines: TS 2.53 ms, module 0.79 ms.
+- **Retaining wall ground** (site op 4 `heightsAt` batch, then site module 29 ops 2900–2902, `heldGround.ts`): `surfaceHeightsAt`
+  gathers a wall's places into one call against a held ground (terrainOf's memo drops it when an entry is replaced or evicted;
+  a FinalizationRegistry token is the safety net). 200 sections (600 places) on a 50,000-point terrain: held 0.14 ms; TS
+  place by place 0.12–0.65 ms; the copying batch (terrain re-sent each call) 15.3 ms, so only the held path is used. Non-finite
+  places hand off to TypeScript. Not yet held: heightsAt's other callers (contourLines, gridCells). No editor-level Node check:
+  siteModel.ts loads i18n.ts, which needs Vite; the package checks (`groundBatchWasm`, `groundHeldWasm`) cover the maths.
