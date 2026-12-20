@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import { capOf, mapUvs, perimeterDistances, type MapSpec } from "./texcoords.ts";
-import { simplifyMesh, type MeshData } from "./decimate.ts";
+import { simplifyMeshTs, type MeshData } from "./decimate.ts";
 import { closePlanOpening, cutPlanOpening, type PlanChange, type PlanPart } from "./wallCutPlan.ts";
 import { cutOpening, fillOpening, lastRefusal, solidEdges, solidVolume, type WallFrame, type WallOpening } from "./wallCut3d.ts";
 import {
@@ -512,17 +512,17 @@ function simplifySection(): void {
     const keep = r.pick([0, 0.3, 0.5, 0.9, 1, 2, -1, NaN]);
     // the TypeScript returns number arrays; the module's Float64Arrays are compared in their own kind
     const toTs = (): unknown => {
-      const res = simplifyMesh(mesh as unknown as MeshData, keep);
+      const res = simplifyMeshTs(mesh as unknown as MeshData, keep);
       return { points: Float64Array.from(res.points), carried: Float64Array.from(res.carried), triangles: Float64Array.from(res.triangles), parts: Float64Array.from(res.parts), given: res.given };
     };
     same(120, [mesh, keep], toTs, `simplifyMesh ${round} keep ${keep}`, "simplifyMesh");
-    if (simplifyMesh(mesh as unknown as MeshData, keep).triangles.length < mesh.triangles.length) collapsed++;
+    if (simplifyMeshTs(mesh as unknown as MeshData, keep).triangles.length < mesh.triangles.length) collapsed++;
   }
   // larger meshes, which the timing reads
   for (let round = 0; round < 6 * ROUNDS; round++) {
     const mesh = randomMesh(r, true);
     same(120, [mesh, 0.5], () => {
-      const res = simplifyMesh(mesh as unknown as MeshData, 0.5);
+      const res = simplifyMeshTs(mesh as unknown as MeshData, 0.5);
       return { points: Float64Array.from(res.points), carried: Float64Array.from(res.carried), triangles: Float64Array.from(res.triangles), parts: Float64Array.from(res.parts), given: res.given };
     }, `simplifyMesh big ${round}`, "simplifyMesh");
   }
