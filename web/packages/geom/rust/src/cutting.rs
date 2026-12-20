@@ -25,7 +25,7 @@ const EDGE_TOL: f64 = 1e-9;
 /// Relative slack on a circle's squared distance.
 const TANGENT_TOL: f64 = 1e-10;
 /// Bounding boxes this close still count as touching.
-const BOX_TOL: f64 = 1e-6;
+pub(crate) const BOX_TOL: f64 = 1e-6;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Path {
@@ -42,11 +42,11 @@ fn is_closed(path: &Path) -> bool {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct BBox {
-    x0: f64,
-    y0: f64,
-    x1: f64,
-    y1: f64,
+pub(crate) struct BBox {
+    pub(crate) x0: f64,
+    pub(crate) y0: f64,
+    pub(crate) x1: f64,
+    pub(crate) y1: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -404,7 +404,7 @@ fn move_end(path: &Path, end: u32, to: P) -> Option<MoveOut> {
     }
 }
 
-fn bbox_of(path: &Path) -> BBox {
+pub(crate) fn bbox_of(path: &Path) -> BBox {
     match path {
         Path::Arc { c, r, .. } => BBox { x0: c.x - r, y0: c.y - r, x1: c.x + r, y1: c.y + r },
         Path::Chain { pts, .. } => {
@@ -428,7 +428,7 @@ fn bbox_of(path: &Path) -> BBox {
     }
 }
 
-fn overlaps(a: BBox, b: BBox) -> bool {
+pub(crate) fn overlaps(a: BBox, b: BBox) -> bool {
     a.x0 <= b.x1 + BOX_TOL && b.x0 <= a.x1 + BOX_TOL && a.y0 <= b.y1 + BOX_TOL && b.y0 <= a.y1 + BOX_TOL
 }
 

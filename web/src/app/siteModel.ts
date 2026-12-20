@@ -14,14 +14,11 @@ import { appContext, followEdits, otherSiteModifiers, registerPluginDrivers, sit
 import { distToSegment, offsetPolyline } from "@rodeo.build/geom/geom";
 import { isDerivedId } from "./scene.ts";
 import {
-  clippedSurface,
-  editedPoints,
   SLOPE_CATEGORIES,
   nearestOnContours,
   placedStations,
   type ContourLine,
   type PlacedLabel,
-  SURFACE_EDITS,
   type SculptReach,
   type SwaleShape,
   alignedHeights,
@@ -51,13 +48,13 @@ import {
   niceInterval,
   onlyGradeLimits,
   packPoints,
-  proposedPoints,
   skirtFaces,
   slopeBand,
   smoothed,
   surfaceFigures,
   surfaceOf,
   terracedFaces,
+  terrainChain,
   unpackPoints,
   volumeAbove,
   type HeightAt,
@@ -66,6 +63,7 @@ import {
   type SiteModifier,
   type Surface,
 } from "@rodeo.build/site/siteModelShapes";
+import { dropHeldGround, heightsAtHeld } from "@rodeo.build/site/heldGround";
 import { layerScaleOf } from "./spaces.ts";
 import { createSnapshot } from "./siteSnapshot.ts";
 import { simplifyPath } from "@rodeo.build/raster/trace";
@@ -369,29 +367,45 @@ export interface Terrain {
   readonly border: readonly Pt[] | null;
 }
 
+/** terrainOf's last answer per model. It is kept while the model's three inputs are the same strings, so any edit to the
+ * source, the border or the modifiers builds it again; the surface's height grid and the chain are built once per answer. */
+const TERRAIN_MEMO_SIZE = 8;
+const terrainMemo = new Map<string, { source: string; border: string; applied: string; terrain: Terrain }>();
+
 export function terrainOf(m: Model): Terrain {
-  const source = unpackPoints(String(m.value(FIELD.source) ?? "")) as unknown as Pt3[];
-  const border = unpackPoints(String(m.value(FIELD.border) ?? "")).map(([x, y]) => ({ x, y }));
+  const source = String(m.value(FIELD.source) ?? "");
+  const border = String(m.value(FIELD.border) ?? "");
+  const applied = String(m.value(FIELD.applied) || "[]");
+  const had = terrainMemo.get(m.id);
+  if (had && had.source === source && had.border === border && had.applied === applied) return had.terrain;
+  const terrain = buildTerrain(source, border, applied);
+  // the replaced entry's ground goes from the module with it (asked again, it is held again)
+  if (had) dropHeldGround(had.terrain.proposed);
+  terrainMemo.delete(m.id);
+  terrainMemo.set(m.id, { source, border, applied, terrain });
+  // a few models' terrains at most: a deleted model's or another drawing's goes once newer ones are built
+  if (terrainMemo.size > TERRAIN_MEMO_SIZE) {
+    const oldest = terrainMemo.keys().next().value!;
+    dropHeldGround(terrainMemo.get(oldest)!.terrain.proposed);
+    terrainMemo.delete(oldest);
+  }
+  return terrain;
+}
+
+/** The terrain of a model's source, border and modifiers (the whole chain in site.wasm when in use). */
+function buildTerrain(sourceText: string, borderText: string, appliedText: string): Terrain {
+  const source = unpackPoints(sourceText) as unknown as Pt3[];
+  const border = unpackPoints(borderText).map(([x, y]) => ({ x, y }));
   const edge = border.length >= 3 ? border : null;
-  const whole = surfaceOf(source, edge);
-  if (!whole) throw new Error("The source points don't make a surface: it takes three not in a line.");
-  const applied = JSON.parse(String(m.value(FIELD.applied) || "[]")) as SiteModifier[];
+  const applied = JSON.parse(appliedText) as SiteModifier[];
+  const chain = terrainChain(source, edge, applied);
+  if (!chain) throw new Error("The source points don't make a surface: it takes three not in a line.");
   // cropped by the last site border, which leaves the source as it was
   const crop = applied.filter((x) => x.kind === "crop").at(-1);
-  const base = (crop ? clippedSurface(whole, heightLookup(whole), crop.ring) : null) ?? whole;
-  const bounds = crop && base !== whole ? crop.ring : edge;
-  const shaped = (surface: Surface, on: readonly SiteModifier[]): Surface | null => {
-    if (!on.length) return null;
-    const edits = on.filter((x) => SURFACE_EDITS.has(x.kind));
-    const others = on.filter((x) => !SURFACE_EDITS.has(x.kind));
-    const edited = (edits.length ? surfaceOf(editedPoints(surface, heightLookup(surface), edits), bounds) : null) ?? surface;
-    return others.length ? surfaceOf(proposedPoints(edited, heightLookup(edited), others), bounds) : edited;
-  };
-  const working = applied.filter((x) => x.kind !== "bed" && x.kind !== "crop");
-  const existing = shaped(base, working.filter((x) => x.existing)) ?? base;
+  const bounds = chain.cropped && crop ? crop.ring : edge;
+  const existing = chain.existing;
   const existingAt = heightLookup(existing);
-  const proposed = shaped(existing, working.filter((x) => !x.existing));
-  return proposed ? { existing, existingAt, proposed, proposedAt: heightLookup(proposed), modified: true, border: bounds } : { existing, existingAt, proposed: existing, proposedAt: existingAt, modified: false, border: bounds };
+  return chain.proposed ? { existing, existingAt, proposed: chain.proposed, proposedAt: heightLookup(chain.proposed), modified: true, border: bounds } : { existing, existingAt, proposed: existing, proposedAt: existingAt, modified: false, border: bounds };
 }
 
 export const pen = (colour: number, mils: number, lineStyle = 2): Look => ({ ...store.drawAttrs, fillPattern: 0, lineStyle, lineWeight: mils, penFore: colour });
@@ -1562,6 +1576,27 @@ export function surfaceHeightAt(doc: VwxDocument, p: Pt): number | null {
     if (z !== null) return z;
   }
   return null;
+}
+
+/**
+ * surfaceHeightAt for many places at once: each place takes its height from the first model whose proposed surface has
+ * one there. Each model's surface is asked once for the places still open (heightsAt, in site.wasm when in use).
+ */
+export function surfaceHeightsAt(doc: VwxDocument, pts: readonly Pt[]): (number | null)[] {
+  const out: (number | null)[] = pts.map(() => null);
+  let open = pts.map((_, i) => i);
+  for (const m of modelsIn(doc)) {
+    if (open.length === 0) break;
+    const heights = heightsAtHeld(terrainOf(m).proposed, open.map((i) => pts[i]));
+    const still: number[] = [];
+    open.forEach((i, k) => {
+      const z = heights[k];
+      if (z !== null) out[i] = z;
+      else still.push(i);
+    });
+    open = still;
+  }
+  return out;
 }
 
 /** A modifier's outline as a polygon carrying its record, as part of a batch. */

@@ -8,7 +8,7 @@ import { h } from "../../../app/dom.ts";
 import { appContext } from "../../../app/ext.ts";
 import { dimensionLayout, dimensionValue, angularLayout, linearDrawing } from "../../../app/dimension.ts";
 import { addDimensionDrawings, dimensionClass } from "../../../app/tools/dimension.ts";
-import { closedOutline, differenceOf, intersectionOf, resultShapes, unionOf } from "../../../app/surfaces.ts";
+import { booleanOf, closedOutline } from "../../../app/surfaces.ts";
 import { store } from "../../../app/state.ts";
 import type { LineMarker, MarkerStyle, NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx/types";
 import { registerHost, registerObjectSnapshot, registerResult, registerSnapshot, registerStep, type StepContext } from "../steps.ts";
@@ -142,20 +142,20 @@ registerStep("surf", (a: readonly unknown[], ctx: StepContext) => {
   if (!first || !second) throw new Error("a surface call needs two closed shapes");
   if (op === "add") {
     // the reference: the two are joined when they overlap, else nothing changes (the handle is then unused)
-    const shapes = resultShapes(unionOf(items.map((i) => i.outline)));
+    const { shapes } = booleanOf("union", items.map((i) => i.outline));
     if (shapes.length !== 1) return;
     const out = ctx.s.replaceObjects(items.map((i) => i.id), shapes);
     if (tmp && out[0]) ctx.made.set(tmp, out[0]);
     return;
   }
   if (op === "clip") {
-    const made = resultShapes(differenceOf(first.outline, second.outline)).map((shape) =>
+    const made = booleanOf("difference", [first.outline, second.outline]).shapes.map((shape) =>
       ctx.s.addObject(first.o.layerId, shape, first.o.classIndex, first.o.attrs ?? undefined),
     );
     if (tmp && made[0]) ctx.made.set(tmp, made[0]);
     return;
   }
-  const shapes = resultShapes(intersectionOf([first.outline, second.outline]));
+  const { shapes } = booleanOf("intersection", [first.outline, second.outline]);
   const made = shapes.map((shape) => ctx.s.addObject(first.o.layerId, shape, second.o.classIndex, second.o.attrs ?? undefined));
   if (tmp && made[0]) ctx.made.set(tmp, made[0]);
 });
@@ -267,10 +267,10 @@ registerStep("offset", (a: readonly unknown[], ctx: StepContext) => {
     const off = offsetPath(pts, closed, d * k, smooth);
     let shapes: NewShape[];
     if (profile) {
-      if (!closed) shapes = resultShapes(unionOf([[...pts, ...[...off].reverse()]]));
-      else shapes = resultShapes(d * k > 0 ? differenceOf(off, pts) : differenceOf(pts, off));
+      if (!closed) shapes = booleanOf("union", [[...pts, ...[...off].reverse()]]).shapes;
+      else shapes = booleanOf("difference", d * k > 0 ? [off, pts] : [pts, off]).shapes;
     } else if (closed) {
-      shapes = resultShapes(unionOf([off]));
+      shapes = booleanOf("union", [off]).shapes;
     } else {
       shapes = [{ kind: "polyline", points: off, closed: false }];
     }

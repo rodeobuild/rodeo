@@ -22,7 +22,7 @@ import {
   type RetainingVertex,
   type RunSource,
 } from "@rodeo.build/site/retainingShapes";
-import { modelsIn, modifierClass, nearColour, pen, selectedTop, surfaceHeightAt, terrainOf, updateSiteModels } from "./siteModel.ts";
+import { modelsIn, modifierClass, nearColour, pen, selectedTop, surfaceHeightsAt, terrainOf, updateSiteModels } from "./siteModel.ts";
 import type { Pt3, SiteModifier } from "@rodeo.build/site/siteModelShapes";
 import { pathOutline } from "@rodeo.build/site/sitePathShapes";
 import { layerScaleOf } from "./spaces.ts";
@@ -352,13 +352,14 @@ export async function createRetainingWall(): Promise<void> {
         run.line.map((p) => ({ ...p, left: 0, right: 0, pad: 0 })),
         { width: run.width, left: true, right: true, start: true, end: true, padOffset: 0 },
       );
-      const ground = (p: Pt): number | null => surfaceHeightAt(s.doc, p);
+      // the ground at each section's left, right and centre: one batch for the whole wall, three places a vertex
+      const grounds = surfaceHeightsAt(s.doc, run.line.flatMap((_, i) => [sections[i].left, sections[i].right, sections[i].c]));
       const vertices = run.line.map((p, i): RetainingVertex => ({
         x: p.x - at.x,
         y: p.y - at.y,
-        left: heightBy(v.choice("leftMode") as HeightMode, v.num("leftOff"), run.tops[i], run.bottoms[i], ground(sections[i].left)),
-        right: heightBy(v.choice("rightMode") as HeightMode, v.num("rightOff"), run.tops[i], run.bottoms[i], ground(sections[i].right)),
-        pad: heightBy(v.choice("padMode") as HeightMode, v.num("padOff"), run.tops[i], run.bottoms[i], ground(sections[i].c)),
+        left: heightBy(v.choice("leftMode") as HeightMode, v.num("leftOff"), run.tops[i], run.bottoms[i], grounds[3 * i]),
+        right: heightBy(v.choice("rightMode") as HeightMode, v.num("rightOff"), run.tops[i], run.bottoms[i], grounds[3 * i + 1]),
+        pad: heightBy(v.choice("padMode") as HeightMode, v.num("padOff"), run.tops[i], run.bottoms[i], grounds[3 * i + 2]),
       }));
       const specs: PluginFieldSpec[] = [
         { name: FIELD.apply, type: POPUP, value: APPLY[0] },

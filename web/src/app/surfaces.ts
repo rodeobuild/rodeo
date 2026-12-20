@@ -4,11 +4,11 @@
 // boolean. Our polygons have no holes, so a result with holes comes back as one outline with the
 // holes joined in (see joinHoles). Selected objects that are not closed shapes are left alone.
 
-import polygonClipping, { type MultiPolygon, type Pair, type Polygon } from "polygon-clipping";
 import type { EditSession, NewShape, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setEditGroup, setSelection } from "./commands.ts";
 import { ellipsePoints } from "@rodeo.build/geom/geom";
 import { arcRadii, isClosedShape } from "@rodeo.build/geom/appShapes";
+import { booleanShapes, type BooleanOp } from "@rodeo.build/geom/surfaceBooleans";
 import { joinHoles } from "./joinHoles.ts";
 
 export { joinHoles };
@@ -60,42 +60,14 @@ function dropRepeats(pts: readonly Pt[]): Pt[] {
 
 // ---- booleans -------------------------------------------------------------------
 
-function region(outline: readonly Pt[]): Polygon {
-  return [outline.map((p): Pair => [p.x, p.y])];
-}
-
-/** The area covered by any of the outlines. */
-export function unionOf(outlines: readonly Pt[][]): MultiPolygon {
-  if (outlines.length === 0) return [];
-  const [first, ...rest] = outlines.map(region);
-  return polygonClipping.union(first, ...rest);
-}
-
-/** The area covered by all of the outlines. */
-export function intersectionOf(outlines: readonly Pt[][]): MultiPolygon {
-  if (outlines.length === 0) return [];
-  const [first, ...rest] = outlines.map(region);
-  return polygonClipping.intersection(first, ...rest);
-}
-
-/** The area of `subject` that `cutter` does not cover. */
-export function differenceOf(subject: readonly Pt[], cutter: readonly Pt[]): MultiPolygon {
-  return polygonClipping.difference(region(subject), region(cutter));
-}
-
 /**
- * Object shapes for a boolean result: one closed polygon per outer ring, with its holes joined
- * in (see joinHoles). An empty result gives no shapes.
+ * The union, intersection or difference of the outlines as object shapes: one closed polygon per
+ * outer ring, with its holes joined in (see joinHoles), and polygon-clipping's polygon count (0 for
+ * no area). One call to geom's module (@rodeo.build/geom/surfaceBooleans).
  */
-export function resultShapes(result: MultiPolygon): NewShape[] {
-  const out: NewShape[] = [];
-  for (const rings of result) {
-    // polygon-clipping repeats the first point at the end of each ring
-    const [outer, ...holes] = rings.map((r) => dropRepeats(r.map(([x, y]): Pt => ({ x, y }))));
-    if (!outer || outer.length < 3) continue;
-    out.push({ kind: "polygon", points: joinHoles(outer, holes.filter((h) => h.length >= 3)), closed: true });
-  }
-  return out;
+export function booleanOf(op: BooleanOp, outlines: readonly (readonly Pt[])[]): { polygons: number; shapes: NewShape[] } {
+  const r = booleanShapes(op, outlines);
+  return { polygons: r.polygons, shapes: r.shapes.map((points): NewShape => ({ kind: "polygon", points, closed: true })) };
 }
 
 // ---- selection ------------------------------------------------------------------
@@ -180,7 +152,7 @@ export function canClipSurface(): boolean {
 export function addSurface(): void {
   const items = closedSelection();
   if (items.length < 2) return;
-  const shapes = resultShapes(unionOf(items.map((i) => i.outline)));
+  const { shapes } = booleanOf("union", items.map((i) => i.outline));
   if (shapes.length === 0) {
     toast("Those shapes have no area to join.", "info");
     return;
@@ -208,12 +180,12 @@ export function clipSurface(): void {
         kept.push(id);
       }
       for (const item of items.slice(0, -1)) {
-        if (intersectionOf([item.outline, cutter.outline]).length === 0) {
+        if (booleanOf("intersection", [item.outline, cutter.outline]).polygons === 0) {
           kept.push(item.id);
           continue;
         }
         cut = true;
-        const shapes = resultShapes(differenceOf(item.outline, cutter.outline));
+        const { shapes } = booleanOf("difference", [item.outline, cutter.outline]);
         if (shapes.length === 0) s.deleteObjects([item.id]);
         else kept.push(...s.replaceObjects([item.id], shapes));
       }
@@ -233,7 +205,7 @@ export function intersectSurface(): void {
   const items = closedSelection();
   const layerId = store.activeLayerId;
   if (items.length < 2 || !layerId) return;
-  const shapes = resultShapes(intersectionOf(items.map((i) => i.outline)));
+  const { shapes } = booleanOf("intersection", items.map((i) => i.outline));
   if (shapes.length === 0) {
     toast(NO_OVERLAP, "info");
     return;

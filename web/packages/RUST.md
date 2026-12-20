@@ -560,6 +560,13 @@ function can be wasted by how the next one uses it. A port is not reverted or ga
 TypeScript against the module (Node warm unless said), and the likely cost. Add to it as ports land; take a line out
 when its fix lands.
 
+- geom render scene sloping test (module 86, op 8603, 2026-12-19): the made-up 1,000,000-triangle scene, grid 48, best of
+  three warm (renderBuildWasm.check.ts): before, TypeScript 758 ms against the module 558 ms; after, TypeScript 773 ms
+  against 49 ms. The module painted each triangle's grid cells one by one (several hundred a triangle there); it now
+  makes four sparse-block updates a triangle, pushed down once (Lows in rust/src/render_build.rs, grids up to 64 cells a
+  side; the cell loop beyond), with the three-corner min and max inlined. Native, the Rust alone went 433 to 37 ms. Left:
+  about 20 ms of the module time is the crossing (the corners encoded into the call, in format's encoder), and the
+  per-triangle arithmetic, which must stay in the same order to the bit.
 - vwx texcoords capOf (op 112, 2026-12-19): each call crosses the whole triangle list again, and model3d's TypeScript
   build calls it per face, so a build of n triangles crosses n lists (O(n²) bytes). Routed for parity; the lever is one
   call per build (a new op over every face's cap, from Rust or a resident list), not a gate.
@@ -584,8 +591,14 @@ when its fix lands.
   module, keyed, and a move sends the hovered path, the click and the skipped object's position. 10,000-object layer,
   per move (2026-12-19, one run each): TypeScript 3.26 ms, copying (op 9001) 2.47 ms, held 0.18 ms; before this, copying
   was 4.31 ms against TypeScript 5.74 ms (the whole list rebuilt each move). The held list is dropped when the layer's
-  signature changes (scene revision, hidden objects, class visibility). Still open: the module's bounding-box test per
-  boundary per move; holding the boxes with the paths would cut the held move further.
+  signature changes (scene revision, hidden objects, class visibility). The held list also keeps each boundary's box and
+  a grid over them, built at hold time (rust/src/trim_plan.rs, Grid): a move tests only the boundaries sharing a cell with
+  the hovered box, and sorts them back into list order. A box in more than 32 cells, or not finite, is kept loose and
+  tested each move. Per move, scratch timing (2026-12-20, mean of 300 short hovers and of 50 long ones, best of three),
+  before to after: 10,000 objects short 52.1 to 3.7 µs, long 76.3 to 9.1 µs; 100,000 objects short 511 to 2.5 µs, long
+  726 to 27.5 µs; 10,000 in one 200-unit area short 71 to 21 µs, long 98 to 48 µs. (The 0.18 ms above was another run.)
+  Checks: trimPlanHeldWasm section F (1,000 grid-shaped layers, four asks each, 3,622 with a range); trimPlanWasm
+  unchanged. Next: the grid build's own cost at hold time, not timed yet.
 - grasshopper sameChunk (op 1): 2,000 chunks of 10 items 0.24 against 12.6 ms (53×). Each comparison crosses with two
   chunk trees; compare whole archives in one call instead.
 - vwplugin controlPointsOf (op 1) 0.33 against 2.8 µs, objectShape (op 2) 2.9 against 47 µs: crossing of small inputs
@@ -701,6 +714,19 @@ when its fix lands.
   against 0.008 ms, rimSideAt 0.60 against 0.067, offsetRim 0.58 against 0.15, nearestEdge (2,000 edges) 0.79
   against 0.40, surfaceBend (100k triangles) 18.1 against 7.6. A handle that keeps the mesh in the module between
   calls would fix the lot.
+- site terrain chain (op 2801, rust/src/terrain_chain.rs, 2026-12-20): terrainOf's whole chain in one call, the source
+  points and border in, the existing and proposed surfaces out (crop, sculpt, swale and vertex edits, pads, aligned,
+  paths, limits, lines, contours, spoils and beds, each step as siteModelShapes.ts's terrainChainTs, which is the
+  fallback). One Ground (heightLookup's grid) per surface. Check terrainChainWasm.check.ts: 1,109 seeded made-up
+  cases (every modifier kind, overlapping, holes, collinear and duplicate points, NaN heights, tiny and huge
+  coordinates, empty rings, a 1e12-long outline, a zero-width swale), 992 answered by the module and equal, 117 handed
+  to the TypeScript (a NaN source height or sample), 4 thrown by both with the same message. Timing, a made-up site
+  of 50,000 points and 20 modifiers, best of three: chain TypeScript 528 ms, module 271 ms. Bounds: every outline
+  loop past CHAIN_LIMIT (2,000,000 points) throws in both bodies (along, lineHeights, swale and sculpt extras).
+  Not done: point queries. terrainOf is memoised per model in the editor (siteModel.ts, keyed by the model's three
+  field strings), so surfaceHeightAt reads a cached grid in TypeScript; a crossing per query would cost more than the
+  lookup, so no held path yet. Not measured: the retaining wall (200 sections) and the editor-level memo check, since
+  siteModel.ts loads i18n.ts, which needs a browser; the memo's drop-on-edit is by construction (the key is the strings).
 - site: decodeTerrarium (256² tile) 0.47 against 0.24 ms; earcut (2,040 corners with a hole) 93 against 65; gridRange
   0.17 against 0.09; heightsAt and triangleFigures rebuild their grids on every call. gridHeightAt is ported but not
   routed: 2,000 single lookups cost 52.8 against 0.25 ms because each copies the grid; it needs the grid kept in the
@@ -918,9 +944,16 @@ against 2.2.
   FinalizationRegistry for thrown-away scenes). 2D bounds index (module 50, ops 5004 to 5007), 100k objects, by key /
   copying / TypeScript: cull 0.75 / 1.49 / 0.80 ms, click 1.26 / 2.49 / 1.35 (the click reads whole-number flags
   without the full ToInt32). Box select's bounds stage still copies (0.89 TypeScript against 1.09; its entries change
-  per scope). Snap query (ops 1401 to 1404, snapHeld.ts), 10k objects: 437 us TypeScript, 144 copying (op 1400), 122
-  by key; a hold costs 2.1 ms and is made after 96 asks of one grid version, since a drag changes the grid each frame.
-  The rest of the query is its own maths (the near-pair crossings are the suspect; profile edge_snap_of first).
+  per scope). Snap grids held in the module (ops 1401 to 1409, snapHeld.ts and snapheld.rs, 2026-12-20): the module
+  makes a layer's points and edges from the flat shapes and keeps them in BoxGrid's cell layout, updated edit by edit
+  as BoxGrid.update does, so there is no copy, no hold, and no wait for 96 asks; the TypeScript keeps item ids only,
+  and objects are built only in the TypeScript mode. 10k made-up objects, the machine loaded (three runs, ranges):
+  build 29 to 32 ms TypeScript against 17 to 22 module; first query after a build 2.3 to 6 ms TypeScript against 0.6
+  module (the skip set goes over with it); a query after a 40-object edit 2.2 ms against 0.66 to 0.71; 1,000 cursor
+  queries (points and edge answer) 1.5 to 1.7 s against 0.37 to 0.41 s. The copying figures above (437 us, 144, 122,
+  and the 2.1 ms hold) were another harness and are not comparable. Parity: 28,800 Snapper answers over 60 scripted
+  scenes, module against TypeScript, 0 differ (run from a temporary script, not kept). The rest of the query is its own
+  maths (the near-pair crossings are the suspect; profile edge_snap_of first).
   Snap grid build (geom module 60, ops 6000 snapsOf and 6001 gridLayout), a made-up 10k-object layer, best of 7: the
   routed snapsOf was 5.66 ms against 1.73 TypeScript before (2026-12-19: packing the arguments took 0.85, the crossing
   and Rust 2.78, the decode into PointCand and edge objects 2.04). Straight edges no longer carry eleven zero numbers
@@ -1060,3 +1093,34 @@ ellipse_z_extrusion_minus_1 0.148 against 0.088; lwpolyline_smooth 0.126 against
   parent's result) stays TypeScript because each product waits on the one before; refId and numberOf (per attribute) and the predefined
   lookups (ops 13 and 14, per entity) stay TypeScript as before. TypeScript's arcThrough with NaN points sets a property at index -1 on
   the array it returns (no points, no value): the module returns the same empty list, and the check compares the points only.
+
+## Editor maths in geom: surface booleans (module 15)
+
+geom's surfaceBooleans.ts holds the editor's Add, Clip and Intersect Surface maths (polygon-clipping 0.15.7 plus joinHoles), routed as one call per command through geom's module 15 (surface_booleans.rs, ops 1500 union, 1501 intersection, 1502 difference, mode 0 raw MultiPolygon, mode 1 shapes with holes joined). The Rust uses format's polyclip. Check: packages/geom/src/surfaceBooleansWasm.check.ts, 1,553 cases (seeded outlines of overlap, touching, nesting, holes, collinear edges, repeats, tiny and huge coordinates, refused inputs), 0 mismatches, errors matched by message. Timing: union of 200 rings x 50 points, TypeScript 664.8 to 684.0 ms, module 280.4 to 283.6 ms (best of 3, warm); difference of 2 rings, 0.147 to 0.156 ms against 0.055 to 0.057. Weak points: the module copies every outline in, so a small boolean (a Clip Surface of two rectangles) is a few microseconds on the module against the TypeScript's; joinHoles stays TypeScript in its own export (the other editor importers use it, not routed alone). Left: the editor helpers unionOf, intersectionOf, differenceOf and resultShapes were replaced by booleanOf and booleanRaw, so the callers in tools/clip.ts, vegetationLine.ts and features/python/vs/miscSteps.ts changed too.
+
+## Editor maths in geom: beam hits (module 16)
+
+geom's beamHits.ts holds the Möller–Trumbore ray test of the beams (the AABB rejection, each ray's box shrinking to its nearest hit), routed as one call per beam set through beam_hits.rs (op 1600: the rays and the meshes' positions and indices in, the hit distance or NaN for none out). The editor's surfaceReaches keeps its cache and calls firstHits with the drawn geometries. Check: packages/geom/src/beamHitsWasm.check.ts, 1,201 cases (grid-aligned rays that hit edges and vertices, axis-parallel rays, degenerate triangles, NaN and infinite coordinates and far limits, 16- and 32-bit indices, unindexed meshes, Float32 positions), 3,122 hits, 0 mismatches. Timing: 50,000 triangles by 2,000 rays, TypeScript 1,179.4 ms, module 779.5 ms (best of 3, warm). Weak points: the module copies the positions and indices in on every call, so a small beam set (a few triangles) is slower than the TypeScript; the held-mesh option (a BVH kept in the module) was not used, so each call pays the copy again. An index past the positions is handed to the TypeScript.
+
+## Editor maths in geom: custom shape maths (module 17)
+
+geom's customShapeMath.ts keeps its TypeScript bodies (paintOverTs, segmentsCrossTs, selfCrossesTs) and routes each as one call through custom_shape_math.rs: paintOver (op 1700, the raster's bytes in, the painted bytes out, Math.round and the Uint8ClampedArray clamp reproduced), selfCrosses (op 1701, the whole O(n²) test in the module), segmentsCross (op 1702). Check: packages/geom/src/customShapeMathWasm.check.ts, 401 paints (alpha 0, 255 and between, with and without a mask, transparent pixels, sizes 1 to 24), 800 segment pairs (touching ends, collinear, zero length, huge coordinates), 402 outlines (362 crossing, repeated points, a closing repeat), 0 mismatches. Timing: paint 2,000 by 2,000 with a mask, TypeScript 106.6 ms, module 37.0 ms (best of 3, warm); selfCrosses on a non-crossing 2,000-point outline, TypeScript 303.4 ms, module 2.0 ms. Weak points: a 2,000 by 2,000 raster is copied in and out (about 16 MB each way), so a small paint is slower on the module; segmentsCross alone is a single test that costs more as a call than as TypeScript, routed only because the brief asks for each one. Note: a random 2,000-point outline crosses at once, so the O(n²) timing needs an outline that does not cross.
+
+## Editor maths: hidden-line dashes, covered dimension lines, wall ground (geom 18, 19; site 29)
+
+- **Hidden-line dashes** (geom module 18, op 1800, `hiddenDashes.ts`): `hiddenParts` in tools/machine.ts sends every segment and the
+  dash pattern in one call per redraw; the store read for the linetype stays at the call site. 10,000 segments (57,020 pieces):
+  before, best of five warm (2026-12-20): TS 1.55 ms, module 5.09 ms; after: module 0.94 ms, so the module now beats TS. The
+  cost was `Array.from` copying the 228,080-number answer into a JS array (4.07 ms); the answer now comes back as its
+  Float64Array (the decode's own copy is 0.1 ms). Split before: pack the segments 0.32 ms, the call with its Rust and copies
+  0.70 ms, Array.from 4.07 ms. Still in the caller: `hiddenParts` makes a Part object per piece (about 2.6 ms in a mimic of
+  its loop, unchanged here). Check's own timing (best of three): TS 1.3 ms, module 0.7 ms. Not tried: caching the packed
+  segments by identity (the pack is 0.32 ms of the 0.94).
+- **Covered dimension lines** (geom module 19, op 1900, `coveredLines.ts`): `withoutCovered` in dimension.ts filters by the
+  module's kept flags. 200 lines: TS 2.53 ms, module 0.79 ms.
+- **Retaining wall ground** (site op 4 `heightsAt` batch, then site module 29 ops 2900–2902, `heldGround.ts`): `surfaceHeightsAt`
+  gathers a wall's places into one call against a held ground (terrainOf's memo drops it when an entry is replaced or evicted;
+  a FinalizationRegistry token is the safety net). 200 sections (600 places) on a 50,000-point terrain: held 0.14 ms; TS
+  place by place 0.12–0.65 ms; the copying batch (terrain re-sent each call) 15.3 ms, so only the held path is used. Non-finite
+  places hand off to TypeScript. Not yet held: heightsAt's other callers (contourLines, gridCells). No editor-level Node check:
+  siteModel.ts loads i18n.ts, which needs Vite; the package checks (`groundBatchWasm`, `groundHeldWasm`) cover the maths.

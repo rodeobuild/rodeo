@@ -24,14 +24,21 @@ fn deg_to_rad(deg: f64) -> f64 {
 /// The output being built, in the layout snapsOf answers: points as (x, y, kind) with their owners; edges as ends (4
 /// each, zeros for an arc), a flag each (1 for an arc), the span (6) and box (4) of each arc only, and the owners.
 #[derive(Default)]
-struct Out {
-    px: Vec<f64>,
-    po: Vec<f64>,
-    ends: Vec<f64>,
-    flags: Vec<f64>,
-    spans: Vec<f64>,
-    boxes: Vec<f64>,
-    eo: Vec<f64>,
+pub(crate) struct Out {
+    pub(crate) px: Vec<f64>,
+    pub(crate) po: Vec<f64>,
+    pub(crate) ends: Vec<f64>,
+    pub(crate) flags: Vec<f64>,
+    pub(crate) spans: Vec<f64>,
+    pub(crate) boxes: Vec<f64>,
+    pub(crate) eo: Vec<f64>,
+}
+
+/// snapsOf's parts before they are packed: the points and edges (see Out) and where each flat's start (n + 1 each).
+pub(crate) struct Parts {
+    pub(crate) out: Out,
+    pub(crate) point_at: Vec<f64>,
+    pub(crate) edge_at: Vec<f64>,
 }
 
 impl Out {
@@ -76,6 +83,22 @@ fn snaps_of(input: &Value) -> Result<Value, String> {
     let flags = input.at(2).nums().ok_or("the shape flags are numbers")?;
     let xy = input.at(3).nums().ok_or("the points are numbers")?;
     let arcs = input.at(4).nums().ok_or("the arcs are numbers")?;
+    let Parts { out, point_at, edge_at } = parts(&kinds, &counts, &flags, &xy, &arcs, None)?;
+    Ok(Value::Arr(vec![
+        Value::Nums(out.px),
+        Value::Nums(out.po),
+        Value::Nums(point_at),
+        Value::Nums(out.ends),
+        Value::Nums(out.flags),
+        Value::Nums(out.spans),
+        Value::Nums(out.boxes),
+        Value::Nums(out.eo),
+        Value::Nums(edge_at),
+    ]))
+}
+
+/// snapsOf's parts for flat shapes (the arrays of snaps_of). `owner_of` gives each flat's owner (its index when None).
+pub(crate) fn parts(kinds: &[f64], counts: &[f64], flags: &[f64], xy: &[f64], arcs: &[f64], owner_of: Option<&[f64]>) -> Result<Parts, String> {
     let n = kinds.len();
     if counts.len() != n || flags.len() != n || arcs.len() != 6 * n {
         return Err(to_typescript("the flat shapes do not line up"));
@@ -87,7 +110,10 @@ fn snaps_of(input: &Value) -> Result<Value, String> {
     edge_at.push(0.0);
     let mut start = 0usize;
     for i in 0..n {
-        let owner = i as f64;
+        let owner = match owner_of {
+            Some(o) => o[i],
+            None => i as f64,
+        };
         let fl = flags[i] as i64;
         let count = counts[i] as usize;
         if kinds[i] == 2.0 {
@@ -134,17 +160,7 @@ fn snaps_of(input: &Value) -> Result<Value, String> {
         point_at.push(out.po.len() as f64);
         edge_at.push(out.eo.len() as f64);
     }
-    Ok(Value::Arr(vec![
-        Value::Nums(out.px),
-        Value::Nums(out.po),
-        Value::Nums(point_at),
-        Value::Nums(out.ends),
-        Value::Nums(out.flags),
-        Value::Nums(out.spans),
-        Value::Nums(out.boxes),
-        Value::Nums(out.eo),
-        Value::Nums(edge_at),
-    ]))
+    Ok(Parts { out, point_at, edge_at })
 }
 
 /// The key of a cell: (ix << 16) | (iy & 0xffff) on JavaScript's 32-bit ints.

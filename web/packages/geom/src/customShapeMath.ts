@@ -4,6 +4,8 @@
 // customShapeMath.check.ts.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The pixels paintOver takes, as raster's own types give them (structurally the same, so geom needs no raster dependency). */
 export interface Raster {
@@ -198,7 +200,7 @@ export function placedBox(at: Pt, width: number, height: number, fromCentre: boo
  * `mask` (a pixel selection) lets it: ordinary "over" compositing on straight alpha, so a shape
  * painted on a transparent pixel is coloured with its own alpha. Returns a new raster.
  */
-export function paintOver(r: Raster, coverage: Uint8Array, colour: Rgb, mask: Mask | null): Raster {
+export function paintOverTs(r: Raster, coverage: Uint8Array, colour: Rgb, mask: Mask | null): Raster {
   const data = new Uint8ClampedArray(r.data);
   for (let i = 0; i < r.width * r.height; i++) {
     const selected = mask ? mask.data[i] / 255 : 1;
@@ -217,7 +219,7 @@ export function paintOver(r: Raster, coverage: Uint8Array, colour: Rgb, mask: Ma
 }
 
 /** Whether two segments cross at a point strictly inside both (touching at an end does not count). */
-export function segmentsCross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+export function segmentsCrossTs(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
   const side = (p: Pt, q: Pt, s: Pt): number => (q.x - p.x) * (s.y - p.y) - (q.y - p.y) * (s.x - p.x);
   const d1 = side(c, d, a);
   const d2 = side(c, d, b);
@@ -227,15 +229,47 @@ export function segmentsCross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
 }
 
 /** Whether any two edges of a closed outline that do not share an end cross. */
-export function selfCrosses(points: readonly Pt[]): boolean {
+export function selfCrossesTs(points: readonly Pt[]): boolean {
   const n = points.length;
   for (let i = 0; i < n; i++) {
     const a = points[i];
     const b = points[(i + 1) % n];
     for (let j = i + 2; j < n; j++) {
       if (i === 0 && j === n - 1) continue;
-      if (segmentsCross(a, b, points[j], points[(j + 1) % n])) return true;
+      if (segmentsCrossTs(a, b, points[j], points[(j + 1) % n])) return true;
     }
   }
   return false;
+}
+
+// ---- the routed calls (rust/src/custom_shape_math.rs, module 17) --------------------------------------------
+
+/**
+ * paintOverTs, routed (op 1700): the picture's pixels with the colour laid over them. The raster's bytes cross as they are, and
+ * the answer is read back as a Uint8ClampedArray over the module's bytes.
+ */
+export function paintOver(r: Raster, coverage: Uint8Array, colour: Rgb, mask: Mask | null): Raster {
+  const head = new Float64Array([r.width, r.height, colour.r, colour.g, colour.b, mask ? 1 : 0]);
+  const data = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+  const out = wasm.call(1700, [head, data, coverage, mask ? mask.data : new Uint8Array(0)]);
+  if (out === NO_WASM) return paintOverTs(r, coverage, colour, mask);
+  const bytes = out as Uint8Array;
+  return { width: r.width, height: r.height, data: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.byteLength) };
+}
+
+/** segmentsCrossTs, routed (op 1702). */
+export function segmentsCross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const out = wasm.call(1702, [Float64Array.of(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y)]);
+  return out === NO_WASM ? segmentsCrossTs(a, b, c, d) : (out as boolean);
+}
+
+/** selfCrossesTs, routed (op 1701): the outline's points cross as x, y pairs, the whole O(n²) test in the module. */
+export function selfCrosses(points: readonly Pt[]): boolean {
+  const flat = new Float64Array(points.length * 2);
+  points.forEach((p, i) => {
+    flat[2 * i] = p.x;
+    flat[2 * i + 1] = p.y;
+  });
+  const out = wasm.call(1701, [flat]);
+  return out === NO_WASM ? selfCrossesTs(points) : (out as boolean);
 }

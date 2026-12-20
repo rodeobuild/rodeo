@@ -234,6 +234,136 @@ fn library(pos: &[f32], drawn: &[f32], own_uvs: bool) -> (Vec<f32>, Vec<f32>) {
     (uvs, tangents)
 }
 
+/// The grid's lowest points, cell by cell (isSlopingTs's `low`): `paint` lowers every cell of a rectangle to `z` where `z`
+/// is lower, and `finish` gives the cells in order (row `iy`, then column `ix`). The minimum is order-free, so the
+/// result is the TypeScript's to the bit whichever way it is reached.
+///
+/// For a grid up to MAX_BLOCK_SIDE cells a side, `Blocks` keeps each rectangle as four overlapping power-of-two blocks
+/// (a sparse table over both axes: a rectangle of w by h cells is the union of its four blocks of 2^kx by 2^ky, the
+/// kx and ky the largest that fit). A block is lowered once, and `finish` pushes each block's value down to its halves
+/// (x first, then y) so a cell takes the least of every block that holds it. That is the least of every rectangle over
+/// the cell, which is what painting each cell in turn gives; the work per triangle is four updates, not one per cell.
+/// A larger grid takes `Cells`, the cell-by-cell loop.
+enum Lows {
+    Blocks { side: usize, levels: usize, tab: Vec<f64> },
+    Cells { side: usize, low: Vec<f64> },
+}
+
+const MAX_BLOCK_SIDE: usize = 64;
+
+impl Lows {
+    fn new(side: usize) -> Lows {
+        if side <= MAX_BLOCK_SIDE {
+            let levels = (usize::BITS - 1 - side.leading_zeros()) as usize + 1;
+            Lows::Blocks { side, levels, tab: vec![f64::INFINITY; levels * levels * side * side] }
+        } else {
+            Lows::Cells { side, low: vec![f64::INFINITY; side * side] }
+        }
+    }
+
+    /// The rectangle of cells from (x0, y0) to (x1, y1) inclusive, each a cell index as the TypeScript's `cell` gives it
+    /// (an integer from 0 to side - 1, or NaN). Nothing is painted unless x0 <= x1 and y0 <= y1, which is when the
+    /// TypeScript's loops run at all (a box with its maxX below its minX makes cw negative, and NaN fails every test).
+    fn paint(&mut self, x0: f64, x1: f64, y0: f64, y1: f64, z: f64) {
+        if !(x0 <= x1 && y0 <= y1) {
+            return;
+        }
+        match self {
+            Lows::Blocks { side, levels, tab } => {
+                let (x0, x1, y0, y1) = (x0 as usize, x1 as usize, y0 as usize, y1 as usize);
+                let kx = (usize::BITS - 1 - (x1 - x0 + 1).leading_zeros()) as usize;
+                let ky = (usize::BITS - 1 - (y1 - y0 + 1).leading_zeros()) as usize;
+                let xs = [x0, x1 + 1 - (1 << kx)];
+                let ys = [y0, y1 + 1 - (1 << ky)];
+                for &x in &xs {
+                    for &y in &ys {
+                        let i = ((kx * *levels + ky) * *side + x) * *side + y;
+                        if z < tab[i] {
+                            tab[i] = z;
+                        }
+                    }
+                }
+            }
+            Lows::Cells { side, low } => {
+                let (x0, x1, y0, y1) = (x0 as usize, x1 as usize, y0 as usize, y1 as usize);
+                for iy in y0..=y1 {
+                    for ix in x0..=x1 {
+                        let c = iy * *side + ix;
+                        if z < low[c] {
+                            low[c] = z;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The cells' lowest points, row by row (index iy * side + ix). Infinity where no triangle lies over the cell.
+    fn finish(mut self) -> Vec<f64> {
+        match &mut self {
+            Lows::Blocks { side, levels, tab } => {
+                let (side, levels) = (*side, *levels);
+                let at = |kx: usize, ky: usize, x: usize, y: usize| ((kx * levels + ky) * side + x) * side + y;
+                // x first: a block of 2^kx columns passes its value to the two halves of 2^(kx - 1) at x and x + half
+                for kx in (1..levels).rev() {
+                    let half = 1usize << (kx - 1);
+                    for ky in 0..levels {
+                        for x in 0..=(side - (1 << kx)) {
+                            for y in 0..=(side - (1 << ky)) {
+                                let v = tab[at(kx, ky, x, y)];
+                                for xs in [x, x + half] {
+                                    let j = at(kx - 1, ky, xs, y);
+                                    if v < tab[j] {
+                                        tab[j] = v;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // then y, over every x block (which by now holds its x-ancestors' values)
+                for ky in (1..levels).rev() {
+                    let half = 1usize << (ky - 1);
+                    for kx in 0..levels {
+                        for x in 0..=(side - (1 << kx)) {
+                            for y in 0..=(side - (1 << ky)) {
+                                let v = tab[at(kx, ky, x, y)];
+                                for ys in [y, y + half] {
+                                    let j = at(kx, ky - 1, x, ys);
+                                    if v < tab[j] {
+                                        tab[j] = v;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                let mut low = vec![f64::INFINITY; side * side];
+                for iy in 0..side {
+                    for ix in 0..side {
+                        low[iy * side + ix] = tab[at(0, 0, ix, iy)];
+                    }
+                }
+                low
+            }
+            Lows::Cells { low, .. } => std::mem::take(low),
+        }
+    }
+}
+
+/// Math.min over three numbers, as a fold from Infinity (js::min_of's order), inlined: the sloping test takes one per
+/// triangle, and the slice fold is not inlined into it.
+#[inline]
+fn min3(v: [f64; 3]) -> f64 {
+    js::min(js::min(js::min(f64::INFINITY, v[0]), v[1]), v[2])
+}
+
+/// Math.max over three numbers, as a fold from -Infinity (js::max_of's order), inlined.
+#[inline]
+fn max3(v: [f64; 3]) -> f64 {
+    js::max(js::max(js::max(f64::NEG_INFINITY, v[0]), v[1]), v[2])
+}
+
 /// isSlopingTs over the flattened parts.
 fn sloping(meta: &[f64], pos: &[f32], index: &[u32], mats: &[f64], bx: [f64; 4], n: f64, rule: [f64; 4]) -> bool {
     let (x0, y0, x1, y1) = (bx[0], bx[1], bx[2], bx[3]);
@@ -246,7 +376,7 @@ fn sloping(meta: &[f64], pos: &[f32], index: &[u32], mats: &[f64], bx: [f64; 4],
         if v == 0.0 || v.is_nan() { 1.0 } else { v }
     };
     let side = n as usize;
-    let mut low = vec![f64::INFINITY; side * side];
+    let mut grid = Lows::new(side);
     let cell = |c: f64| js::min(n - 1.0, js::max(0.0, c.floor()));
     for p in meta.chunks_exact(8) {
         let (pos_off, pos_len, has_pos) = (p[0] as usize, p[1] as usize, p[2] != 0.0);
@@ -284,27 +414,16 @@ fn sloping(meta: &[f64], pos: &[f32], index: &[u32], mats: &[f64], bx: [f64; 4],
                 vy[k] = y;
                 vz[k] = z;
             }
-            let z = js::min_of(&vz);
-            let ix0 = cell((js::min_of(&vx) - x0) / cw);
-            let ix1 = cell((js::max_of(&vx) - x0) / cw);
-            let iy0 = cell((js::min_of(&vy) - y0) / ch);
-            let iy1 = cell((js::max_of(&vy) - y0) / ch);
-            let mut iy = iy0;
-            while iy <= iy1 {
-                let mut jx = ix0;
-                while jx <= ix1 {
-                    let c = (iy * n + jx) as usize;
-                    if z < low[c] {
-                        low[c] = z;
-                    }
-                    jx += 1.0;
-                }
-                iy += 1.0;
-            }
+            let z = min3(vz);
+            let ix0 = cell((min3(vx) - x0) / cw);
+            let ix1 = cell((max3(vx) - x0) / cw);
+            let iy0 = cell((min3(vy) - y0) / ch);
+            let iy1 = cell((max3(vy) - y0) / ch);
+            grid.paint(ix0, ix1, iy0, iy1, z);
             t += 3.0;
         }
     }
-    let mut lows: Vec<f64> = low.into_iter().filter(|v| v.is_finite()).collect();
+    let mut lows: Vec<f64> = grid.finish().into_iter().filter(|v| v.is_finite()).collect();
     lows.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     if (lows.len() as f64) < rule[0] * n * n {
         return false;
