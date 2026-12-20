@@ -1,0 +1,116 @@
+// Node check of linked text (textFields.ts). Run from web/: npx tsx src/app/textFields.check.ts
+
+import assert from "node:assert/strict";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx, type EditSession } from "@rodeo.build/vwx";
+import { PARAMETERS, linkOf, relinkEdits, relinkTexts, resolve, setTextLink } from "./textFields.ts";
+import { projectData, setProjectData } from "./titleBlockData.ts";
+
+/** A text on `layer` reading `text`, made in a batch with the session's first class. */
+function text(s: EditSession, layer: string, value: string): string {
+  return s.batch(() => s.addObject(layer, { kind: "text", at: { x: 10, y: 10 }, text: value, height: 5 }, s.doc.classes()[0].index));
+}
+const str = (s: EditSession, id: string): string => s.doc.object(id)?.shape?.text ?? "";
+
+// the list: Vectorworks' names, each once
+{
+  assert.equal(new Set(PARAMETERS.map((p) => p.key)).size, PARAMETERS.length, "keys are unique");
+  for (const k of ["Project Data.Project Name", "Project Data.Project Address", "Sheet Data.Sheet Title", "Sheet Data.Sheet Number", "Sheet Data.Scale A1", "Revision Data.Publish Date", "Issue Data.Current Revision", "Title Block Border.Sheet Size Name"])
+    assert.ok(PARAMETERS.some((p) => p.key === k), `${k} is listed`);
+  assert.equal(PARAMETERS.length, 7 + 10 + 7 + 6 + 2, "every parameter the users named");
+}
+
+// a drawing with no project data and no link: nothing to relink, and a text links to nothing
+{
+  const s = openVwx(blankDrawing("mm"));
+  const sheet = s.createLayer("A-101", "sheet");
+  s.renameLayer(sheet, "A-101", "Ground Floor Plan");
+  const t = text(s, sheet, "Title:");
+  assert.equal(linkOf(s.doc, t), null);
+  assert.deepEqual(relinkEdits(s.doc), []);
+  assert.equal(resolve("Project Data.Project Name", s.doc, sheet), "", "no project data: empty");
+}
+
+// project data and the sheet's own number and title: a linked text follows each change
+{
+  const s = openVwx(blankDrawing("mm"));
+  s.batch(() => setProjectData(s, { "Project Name": "Test House", "Client Name": "Client A" }));
+  const sheet = s.createLayer("A-101", "sheet");
+  s.renameLayer(sheet, "A-101", "Ground Floor Plan");
+  const name = text(s, sheet, "name");
+  const title = text(s, sheet, "title");
+  const sheetNo = text(s, sheet, "no");
+  s.batch(() => setTextLink(s, name, "Project Data.Project Name"));
+  s.batch(() => setTextLink(s, title, "Sheet Data.Sheet Title"));
+  s.batch(() => setTextLink(s, sheetNo, "Sheet Data.Sheet Number"));
+  assert.equal(linkOf(s.doc, name), "Project Data.Project Name");
+  assert.equal(str(s, name), "Test House", "the string holds the value at once");
+  assert.equal(str(s, title), "Ground Floor Plan", "the sheet's title is its title, the name the number");
+  assert.equal(str(s, sheetNo), "A-101");
+
+  // the sheet's title changes: the text follows in the same call (relinkTexts is what attempt runs)
+  s.batch(() => s.renameLayer(sheet, "A-102", "Level 1 Plan"));
+  assert.equal(relinkTexts(s), 2, "the title and the number changed; the project name didn't");
+  assert.equal(str(s, title), "Level 1 Plan");
+  assert.equal(str(s, sheetNo), "A-102");
+  assert.deepEqual(relinkEdits(s.doc), [], "nothing left to relink");
+
+  // project data changes: the text follows
+  s.batch(() => setProjectData(s, { "Project Name": "Test Villa" }));
+  relinkTexts(s);
+  assert.equal(str(s, name), "Test Villa");
+  assert.equal(projectData(s.doc)["Client Name"], "Client A", "other fields kept");
+
+  // unlinking keeps the text as it reads
+  s.batch(() => setTextLink(s, name, null));
+  assert.equal(linkOf(s.doc, name), null);
+  s.batch(() => setProjectData(s, { "Project Name": "Other" }));
+  relinkTexts(s);
+  assert.equal(str(s, name), "Test Villa", "an unlinked text is not changed");
+
+  // saved and opened again: the links and the values are there
+  const again = openVwx(s.doc.toBytes(), "again.vwx");
+  const back = again.doc.layers().find((l) => l.kind === "sheet")!;
+  const linked = again.doc.objects(back.id).find((o) => linkOf(again.doc, o.id) === "Sheet Data.Sheet Title");
+  assert.ok(linked, "link kept when saved");
+  assert.equal(linked.shape?.text, "Level 1 Plan");
+  assert.deepEqual(relinkEdits(again.doc), [], "saved values are already resolved");
+}
+
+// Page Number, Total Num Sheets, a design-layer text (no sheet) and a title block field (empty with none)
+{
+  const s = openVwx(blankDrawing("mm"));
+  const a = s.createLayer("A-1", "sheet");
+  const b = s.createLayer("A-2", "sheet");
+  const design = s.doc.layers().find((l) => l.kind === "design")!.id;
+  assert.equal(resolve("Sheet Data.Page Number", s.doc, b), "2");
+  assert.equal(resolve("Sheet Data.Page Number", s.doc, a), "1");
+  assert.equal(resolve("Project Data.Total Num Sheets", s.doc, a), "2");
+  assert.equal(resolve("Sheet Data.Sheet Title", s.doc, null), "", "no sheet: empty");
+  const t = text(s, design, "on design");
+  setTextLink(s, t, "Sheet Data.Sheet Number");
+  assert.equal(str(s, t).trim(), "", "a design-layer text has no sheet");
+  assert.deepEqual(relinkEdits(s.doc), [], "a blank value is one space, and that is kept");
+  assert.equal(resolve("Sheet Data.Date", s.doc, a), "", "no title block: empty");
+  assert.equal(resolve("Title Block Border.Sheet Size Name", s.doc, a), "ISO A3", "a new sheet's page");
+  assert.equal(resolve("Title Block Border.Sheet Size Name", s.doc, null), "", "no sheet: empty");
+  assert.equal(resolve("Revision Data.Number", s.doc, a), "", "revisions resolve to empty");
+  assert.equal(resolve("Not.AParameter", s.doc, a), "", "unknown key: empty");
+}
+
+// one undo step takes back the link and its value together
+{
+  const s = openVwx(blankDrawing("mm"));
+  s.batch(() => setProjectData(s, { "Project Name": "Before" }));
+  const sheet = s.createLayer("A-1", "sheet");
+  const t = text(s, sheet, "start");
+  const steps = s.undoDepth;
+  s.batch(() => setTextLink(s, t, "Project Data.Project Name"));
+  assert.equal(str(s, t), "Before");
+  assert.ok(s.undoDepth > steps, "a step was made");
+  s.undo();
+  assert.equal(linkOf(s.doc, t), null, "undo takes the link back");
+  assert.equal(str(s, t), "start", "and the text it had");
+}
+
+console.log(`textFields: checks passed (${PARAMETERS.length} parameters)`);

@@ -62,6 +62,7 @@ import { CORNER_TYPES, type CornerType, chooseCornerType, clampDiameter, cornerT
 import { layerInfo, setViz, store } from "../state.ts";
 import { H_ALIGN, MM_PER_PT, V_ALIGN, followClassStyle, followStyle, fontChoices, fontOf, textStyles } from "../textMenu.ts";
 import { textureRows } from "../textureMapping.ts";
+import { PARAMETERS, linkOf, setTextLink } from "../textFields.ts";
 import { formatArea, formatLength, parseLength } from "@rodeo.build/vwx/units";
 import { markerList, markerText, mils, sameMarker, thicknessList } from "../optionLists.ts";
 import { closeColorPicker, colorSwatch } from "./colorPicker.ts";
@@ -1421,6 +1422,10 @@ function textSection(o: ObjectInfo, shape: Shape): HTMLElement {
   content.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) content.blur();
   });
+  // a linked text's string is its parameter's value (textFields.ts): it is shown, not typed
+  const doc = store.session?.doc;
+  const link = doc ? linkOf(doc, id) : null;
+  if (link) content.disabled = true;
   const style = (label: string, next: TextStyle): void => {
     attempt(label, (s) => s.setTextStyle([id], next));
   };
@@ -1449,6 +1454,18 @@ function textSection(o: ObjectInfo, shape: Shape): HTMLElement {
   return section(
     "Text",
     field("Content", content),
+    wide(
+      field(
+        "Link",
+        selectInput(
+          [{ value: "none", label: "None" }, ...PARAMETERS.map((p) => ({ value: p.key, label: p.key }))],
+          link ?? "none",
+          (v) => {
+            attempt("Link text", (s) => s.batch(() => setTextLink(s, id, v === "none" ? null : v)));
+          },
+        ),
+      ),
+    ),
     ...(size
       ? [
           ...(styles.length > 0 || shape.textStyle || byClass

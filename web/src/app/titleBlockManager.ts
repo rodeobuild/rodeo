@@ -12,6 +12,7 @@ import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { applyTitleBlockChanges, dataRecord, findTitleBlocks, PROJECT_DATA, SHEET_DATA, type FieldChange, type TitleBlock } from "./titleBlockData.ts";
+import { relinkTexts } from "./textFields.ts";
 import "./titleBlockManager.css";
 
 /** what a field shows when the title blocks it edits differ */
@@ -181,6 +182,8 @@ export async function titleBlockManager(): Promise<void> {
         result.sheets.map((x) => x.id),
         result.sheet,
       );
+      // linked texts show the sheet and project data (textFields.ts); the hook in attempt sees only layer changes
+      relinkTexts(s);
       return { fields: a.fields + b.fields, texts: a.texts + b.texts, sheets: a.sheets + b.sheets };
     }),
   );
