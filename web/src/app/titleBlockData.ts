@@ -180,3 +180,58 @@ export function duplicateTitleBlock(s: EditSession, id: string, layerIds: readon
   }
   return out;
 }
+
+/** The Project Data fields Project Info enters, in Vectorworks' order (the others of the record are kept). */
+export const PROJECT_FIELDS = ["Project Name", "Client Name", "Project Date", "Project ID", "Project Address"] as const;
+
+/** The name index of the record format named `name`, or null when the drawing has none. */
+export function formatNamed(doc: VwxDocument, name: string): number | null {
+  return doc.recordFormats().find((f) => f.name === name)?.format ?? null;
+}
+
+/**
+ * The drawing's project data: the defaults of its Title Block Project Data record format. A format's
+ * default record is kept in the drawing with no title block, and a title block placed later copies it.
+ */
+export function projectData(doc: VwxDocument): Record<string, string> {
+  const out: Record<string, string> = {};
+  const fmt = formatNamed(doc, PROJECT_DATA);
+  if (fmt === null) return out;
+  for (const f of doc.recordFormatFields(fmt) ?? []) out[f.name] = String(f.value);
+  return out;
+}
+
+/**
+ * Sets the drawing's project data (Project Info): the format's defaults, made with the project fields
+ * when the drawing has none, and each title block's record and drawn texts showing an old value.
+ * Other fields of the record keep their values. Run it inside a batch.
+ */
+export function setProjectData(s: EditSession, values: Readonly<Record<string, string>>): { fields: number; texts: number } {
+  const fmt = formatNamed(s.doc, PROJECT_DATA);
+  const old = fmt === null ? [] : (s.doc.recordFormatFields(fmt) ?? []);
+  const project = PROJECT_FIELDS.filter((n) => n in values);
+  if (fmt === null) {
+    s.createRecordFormat(
+      PROJECT_DATA,
+      PROJECT_FIELDS.map((name) => ({ name, kind: "text", value: values[name] ?? "" })),
+    );
+  } else {
+    // every field of the record stays, in its order; the project fields not there yet are added
+    const names = [...old.map((f) => f.name), ...PROJECT_FIELDS.filter((n) => !old.some((f) => f.name === n))];
+    s.editRecordFormat(
+      fmt,
+      names.map((name) => {
+        const f = old.find((g) => g.name === name);
+        const value = project.includes(name as (typeof PROJECT_FIELDS)[number]) ? values[name] : (f?.value ?? "");
+        return { name, kind: f?.kind ?? "text", value, from: f ? name : undefined };
+      }),
+    );
+  }
+  const changes: FieldChange[] = project.map((field) => ({ format: PROJECT_DATA, field, value: values[field] }));
+  const made = applyTitleBlockChanges(
+    s,
+    findTitleBlocks(s.doc).map((t) => t.id),
+    changes,
+  );
+  return { fields: made.fields, texts: made.texts };
+}

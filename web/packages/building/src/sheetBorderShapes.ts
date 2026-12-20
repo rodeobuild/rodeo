@@ -156,18 +156,19 @@ export function sheetBorderTs(s: SheetBorder): SheetBorderPlan | string {
     for (let r = 1; r < 4; r++) lines.push([at(bx, by + row * r), at(fx1, by + row * r)]);
     lines.push([at(split, by), at(split, by + row * 2)]);
     const t = s.titleBlock;
-    // each cell: its caption at its top left, its value under it
-    const cell = (x: number, top: number, caption: string, value: string, big: boolean): void => {
+    // each cell: its caption at its top left, its value under it. A linked cell (a sheet's data) always
+    // has its value text, a space when empty, so the text exists to take the link.
+    const cell = (x: number, top: number, caption: string, value: string, big: boolean, linked = false): void => {
       const pad = 1.5 * k;
       texts.push({ at: at(x + pad, top - pad - (CAPTION * k) / 2), text: caption, height: CAPTION * k, justify: "left" });
-      if (value.trim()) texts.push({ at: at(x + pad, top - row / 2 - CAPTION * k * 0.4), text: value.trim(), height: (big ? BIG : VALUE) * k, justify: "left" });
+      if (value.trim() || linked) texts.push({ at: at(x + pad, top - row / 2 - CAPTION * k * 0.4), text: value.trim() || " ", height: (big ? BIG : VALUE) * k, justify: "left" });
     };
-    cell(bx, by + row * 4, "PROJECT", t.project, true);
-    cell(bx, by + row * 3, "SHEET TITLE", t.sheetTitle, false);
+    cell(bx, by + row * 4, "PROJECT", t.project, true, true);
+    cell(bx, by + row * 3, "SHEET TITLE", t.sheetTitle, false, true);
     cell(bx, by + row * 2, "DRAWN BY", t.drawnBy, false);
     cell(split, by + row * 2, "DATE", t.date, false);
     cell(bx, by + row, "SCALE", t.scale, false);
-    cell(split, by + row, "SHEET", t.sheetNumber, true);
+    cell(split, by + row, "SHEET", t.sheetNumber, true, true);
   }
   if (s.hideBorder) return { heavy, outlines, lines, texts };
   heavy.push(rect(fx0, fy0, fx1, fy1));

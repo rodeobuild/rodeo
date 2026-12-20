@@ -285,6 +285,7 @@ import { BulbFlatTool, ShaftBreak2Tool, ShaftBreakTool } from "./tools/structura
 import { GridLineTool, ReferenceMarkerTool } from "./tools/references.ts";
 import { GeneralNotesTool, RedlineTool } from "./tools/notes.ts";
 import { TitleBlockBorderTool } from "./tools/sheetBorder.ts";
+import { returnFromTitleBlockLayout } from "./titleBlockLayoutEdit.ts";
 import { LightingDeviceTool } from "./tools/lightingDevice.ts";
 import { GangingTool } from "./tools/ganging.ts";
 import { LightingAccessoryTool } from "./tools/lightingAccessory.ts";
@@ -1712,6 +1713,8 @@ export class App {
     store.session?.doc.openSymbol(null);
     store.session?.doc.openAnnotations(null);
     store.symbolEdit = null;
+    // a title block layout being left: the title blocks drawn from it are drawn again (titleBlockLayoutEdit.ts)
+    if (e.index >= 0 && !e.viewport) returnFromTitleBlockLayout(e.index);
     this.switchedSymbol(e.from.layerId);
     this.view.cx = e.from.cx;
     this.view.cy = e.from.cy;

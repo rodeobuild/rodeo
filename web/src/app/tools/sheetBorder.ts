@@ -3,13 +3,17 @@
 // what it shows, as plain 2D objects grouped in the active class, its sizes on paper times the
 // layer's scale. A click places the border centred on it; the pointer previews it. Esc cancels.
 
-import type { Pt } from "@rodeo.build/vwx";
+import type { LayerInfo, Pt } from "@rodeo.build/vwx";
 import { MAX_ZONES, SHEET_SIZES, sheetBorder, type CropMarks, type SheetBorder } from "@rodeo.build/building/sheetBorderShapes";
+import { attempt, setSelection } from "../commands.ts";
 import { startBuildingWasm } from "../buildingWasm.ts";
+import { store } from "../state.ts";
 import { toast } from "../toast.ts";
+import { resolve } from "../textFields.ts";
+import { linkDrawnBlock, layoutIndex, makeLayout, placeTitleBlock } from "../titleBlockLayout.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";
-import { addPieces, layerScale, preview, type Part } from "./detailing.ts";
+import { addPart, layerScale, preview, type Part } from "./detailing.ts";
 
 type Options<T extends string> = readonly { readonly value: T; readonly label: string }[];
 const pick = <T extends string>(list: Options<T>, v: string, fallback: T): T => list.find((o) => o.value === v)?.value ?? fallback;
@@ -132,7 +136,33 @@ export class TitleBlockBorderTool extends BaseTool {
     if (p.detail > 1) return;
     const parts = this.parts(p.pos);
     if (typeof parts === "string") toast(parts, "info");
-    else addPieces("Title Block Border", [parts]);
+    else this.place(p.pos);
+  }
+
+  /**
+   * Places the block centred on `at`, copied from the Title Block Layout. The first block makes the layout:
+   * its parts drawn at paper size, and on a sheet its project, sheet title and sheet number linked to the
+   * sheet's data (titleBlockLayout.ts, textFields.ts). Later blocks are copies of it.
+   */
+  private place(at: Pt): void {
+    const layer = store.activeLayerId;
+    const k = layerScale(this.env);
+    if (!layer || k === null) return;
+    const r = attempt("Title Block Border", (s) =>
+      s.batch(() => {
+        let index = layoutIndex(s.doc);
+        if (index === null) {
+          const paper = this.build({ x: 0, y: 0 }, true);
+          if (typeof paper === "string") throw new Error(paper);
+          const ids = paper.parts.map((part) => addPart(s, layer, part));
+          const onSheet = activeSheet();
+          if (onSheet) linkDrawnBlock(s, layer, ids, paper.texts, sheetValues(onSheet.id));
+          index = makeLayout(s, ids);
+        }
+        return placeTitleBlock(s, layer, index, at, k);
+      }),
+    );
+    if (r) setSelection([r.value]);
   }
 
   cancel(): void {
@@ -154,20 +184,55 @@ export class TitleBlockBorderTool extends BaseTool {
 
   /** The border centred on `at`, or why it can't be placed. */
   private parts(at: Pt): Part[] | string {
+    const built = this.build(at);
+    return typeof built === "string" ? built : built.parts;
+  }
+
+  /** The border centred on `at` as parts, with its drawn texts and their points, or why it can't be placed. */
+  private build(at: Pt, paper = false): { parts: Part[]; texts: { text: string; at: Pt }[] } | string {
     startBuildingWasm();
-    const scale = layerScale(this.env);
-    if (scale === null) return "Make a layer active to place a title block border.";
+    const layerScaleNow = layerScale(this.env);
+    if (layerScaleNow === null) return "Make a layer active to place a title block border.";
+    // the layout is drawn at paper size; a placed block at the layer's scale
+    const scale = paper ? 1 : layerScaleNow;
     const sheet = this.size === "custom" ? this.custom : SHEET_SIZES.find((s) => s.id === this.size)!;
     const [w, h] = this.portrait ? [Math.min(sheet.width, sheet.height), Math.max(sheet.width, sheet.height)] : [Math.max(sheet.width, sheet.height), Math.min(sheet.width, sheet.height)];
-    const block = this.showBlock ? { ...this.block, scale: this.block.scale.trim() || `1:${scale}` } : null;
+    // on a sheet, the block shows the sheet's data as it resolves (textFields.ts), not the typed values
+    const onSheet = activeSheet();
+    const values = onSheet ? sheetValues(onSheet.id) : null;
+    const block = this.showBlock
+      ? {
+          ...this.block,
+          scale: this.block.scale.trim() || `1:${layerScaleNow}`,
+          ...(values ? { project: values[PROJECT], sheetTitle: values[TITLE], sheetNumber: values[NUMBER] } : {}),
+        }
+      : null;
     const plan = sheetBorder({ ...this.s, width: w, height: h, titleBlock: block });
     if (typeof plan === "string") return plan;
     const place = (pts: Pt[]): Pt[] => pts.map((p) => ({ x: at.x + p.x * scale, y: at.y + p.y * scale }));
-    return [
+    const texts = plan.texts.map((t) => ({ text: t.text, at: place([t.at])[0] }));
+    const parts: Part[] = [
       ...plan.heavy.map((pts): Part => ({ shape: { kind: "polygon", points: place(pts), closed: true }, attrs: { fillPattern: 0, lineWeight: Math.round(this.borderWeight * MILS_PER_MM) } })),
       ...plan.outlines.map((pts): Part => ({ shape: { kind: "polygon", points: place(pts), closed: true }, attrs: { fillPattern: 0 } })),
       ...plan.lines.map((pts): Part => ({ kind: "polyline", points: place(pts), closed: false })),
-      ...plan.texts.map((t): Part => ({ kind: "text", at: place([t.at])[0], text: t.text, height: t.height * scale, hAlign: t.justify === "left" ? H_LEFT : H_CENTRE, vAlign: V_CENTRE })),
+      ...plan.texts.map((t, i): Part => ({ kind: "text", at: texts[i].at, text: t.text, height: t.height * scale, hAlign: t.justify === "left" ? H_LEFT : H_CENTRE, vAlign: V_CENTRE })),
     ];
+    return { parts, texts };
   }
+}
+
+const PROJECT = "Project Data.Project Name";
+const TITLE = "Sheet Data.Sheet Title";
+const NUMBER = "Sheet Data.Sheet Number";
+
+/** The active layer, when it is a sheet: the sheet a title block is drawn on. */
+function activeSheet(): LayerInfo | null {
+  const layer = store.session?.doc.layers().find((l) => l.id === store.activeLayerId);
+  return layer?.kind === "sheet" ? layer : null;
+}
+
+/** The values a sheet's title block shows, by parameter: the project name, and the sheet's own title and number. */
+function sheetValues(sheetId: string): Record<string, string> {
+  const doc = store.session!.doc;
+  return { [PROJECT]: resolve(PROJECT, doc, sheetId), [TITLE]: resolve(TITLE, doc, sheetId), [NUMBER]: resolve(NUMBER, doc, sheetId) };
 }

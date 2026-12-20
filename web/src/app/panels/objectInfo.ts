@@ -63,6 +63,8 @@ import { CORNER_TYPES, type CornerType, chooseCornerType, clampDiameter, cornerT
 import { layerInfo, setViz, store } from "../state.ts";
 import { H_ALIGN, INSTALLED_FONT, MM_PER_PT, V_ALIGN, chooseInstalledFonts, followClassStyle, followStyle, fontChoices, fontOf, installedFontOption, textStyles } from "../textMenu.ts";
 import { textureRows } from "../textureMapping.ts";
+import { DRAWING_STAMP, PARAMETERS, linkOf, setTextLink } from "../textFields.ts";
+import { inTitleBlock } from "../titleBlockLayout.ts";
 import { formatArea, formatLength, parseLength } from "@rodeo.build/vwx/units";
 import { markerList, markerText, mils, sameMarker, thicknessList } from "../optionLists.ts";
 import { closeColorPicker, colorSwatch } from "./colorPicker.ts";
@@ -1424,6 +1426,13 @@ function textSection(o: ObjectInfo, shape: Shape): HTMLElement {
   content.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) content.blur();
   });
+  // a linked text's string is its parameter's value (textFields.ts): it is shown, not typed
+  const doc = store.session?.doc;
+  const link = doc ? linkOf(doc, id) : null;
+  if (link) content.disabled = true;
+  // a text in a title block, or in the layout being edited, takes its data as Title Block Data (titleBlockLayout.ts)
+  const editing = store.symbolEdit && store.symbolEdit.index >= 0 ? store.symbolEdit.index : null;
+  const titleBlock = !!doc && inTitleBlock(doc, id, editing);
   const style = (label: string, next: TextStyle): void => {
     attempt(label, (s) => s.setTextStyle([id], next));
   };
@@ -1450,9 +1459,25 @@ function textSection(o: ObjectInfo, shape: Shape): HTMLElement {
   ];
   const flag = (label: string, on: boolean, next: (v: boolean) => TextStyle): HTMLElement =>
     infoRow(label, checkBox(on, (v) => attempt(`${label} text`, (s) => s.setTextStyle([id], next(v))) !== null));
-  return section(
-    "Text",
+  const main = section(
+    titleBlock ? "Text in Title Block" : "Text",
     field("Content", content),
+    ...(titleBlock
+      ? []
+      : [
+          wide(
+            field(
+              "Link",
+              selectInput(
+                [{ value: "none", label: "None" }, ...PARAMETERS.map((p) => ({ value: p.key, label: p.key }))],
+                link ?? "none",
+                (v) => {
+                  attempt("Link text", (s) => s.batch(() => setTextLink(s, id, v === "none" ? null : v)));
+                },
+              ),
+            ),
+          ),
+        ]),
     ...(size
       ? [
           ...(styles.length > 0 || shape.textStyle || byClass
@@ -1497,6 +1522,41 @@ function textSection(o: ObjectInfo, shape: Shape): HTMLElement {
         ]
       : []),
   );
+  return titleBlock ? h("div", {}, main, titleBlockData(id, link)) : main;
+}
+
+/** Title Block Data: a text in a title block is a link value, not linked, or the Drawing Stamp; a link value takes a parameter. */
+function titleBlockData(id: string, link: string | null): HTMLElement {
+  const type = link === null ? "none" : link === DRAWING_STAMP ? "stamp" : "link";
+  const dataType = selectInput(
+    [
+      { value: "link", label: "Link Value" },
+      { value: "none", label: "Not Link" },
+      { value: "stamp", label: "Drawing Stamp" },
+    ],
+    type,
+    (v) => {
+      attempt("Title Block Data", (s) => s.batch(() => setTextLink(s, id, v === "none" ? null : v === "stamp" ? DRAWING_STAMP : PARAMETERS[0].key)));
+    },
+  );
+  const rows: HTMLElement[] = [field("Data Type", dataType)];
+  if (type === "link") {
+    rows.push(
+      wide(
+        field(
+          "Parameter",
+          selectInput(
+            PARAMETERS.map((p) => ({ value: p.key, label: p.key })),
+            link ?? PARAMETERS[0].key,
+            (v) => {
+              attempt("Title Block Data", (s) => s.batch(() => setTextLink(s, id, v)));
+            },
+          ),
+        ),
+      ),
+    );
+  }
+  return section("Title Block Data", ...rows);
 }
 
 function imageSection(id: string, shape: Shape): HTMLElement {

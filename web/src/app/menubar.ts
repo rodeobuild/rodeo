@@ -224,6 +224,9 @@ import { canEditWorksheet, editWorksheet } from "./worksheetEditor.ts";
 import { createReportDialog } from "./createReport.ts";
 import { canPlaceWorksheet, canRecalculate, createScheduleDialog, recalculateWorksheetsNow, worksheetOnDrawingDialog } from "./schedulesDialog.ts";
 import { isTitleBlock } from "./titleBlockData.ts";
+import { projectInfo } from "./projectInfo.ts";
+import { titleBlockOf } from "./titleBlockLayout.ts";
+import { editTitleBlockLayout } from "./titleBlockLayoutEdit.ts";
 import { titleBlockManager } from "./titleBlockManager.ts";
 import { canCreateRecordFormat, editRecordFormatRows, newRecordFormat } from "./recordFormatEditor.ts";
 import { alignDistributeDialog, alignDistributeRows } from "./alignDistribute.ts";
@@ -721,6 +724,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
         "-",
         { label: "Publish…", enabled: hasDoc, run: () => actions.publish() },
         { label: "Page Setup…", why: need.sheet, enabled: canSetUpPage, run: () => void pageSetup() },
+        { label: "Project Info…", enabled: hasDoc, run: () => void projectInfo() },
         { label: "Title Block Manager…", enabled: hasDoc, run: () => void titleBlockManager() },
         {
           label: "Document Settings",
@@ -2066,6 +2070,7 @@ function drawingRows(
     ...(doc && isTitleBlock(doc, under)
       ? [{ label: "Duplicate on Layers…", run: () => void import("./duplicateOnLayers.ts").then((m) => m.duplicateOnLayersDialog(under)) }]
       : []),
+    ...(doc && titleBlockOf(doc, under) ? [{ label: "Edit Title Block Layout", run: () => editTitleBlockLayout() }] : []),
     ...(isCroppableImage(under) ? [{ label: "Edit Crop…", run: () => void editCropDialog(under) }] : []),
     ...(isAssociated(under) ? [{ label: "Disassociate", run: () => disassociate(under) }] : []),
     ...(isCroppableImage(under) ? [{ label: "Edit Image Effects…", run: () => void import("./imageEffects.ts").then((m) => m.editImageEffectsDialog(under)) }] : []),

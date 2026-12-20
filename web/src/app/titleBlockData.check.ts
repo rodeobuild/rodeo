@@ -7,7 +7,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
-import { dataRecord, duplicateTitleBlock, findTitleBlocks, isTitleBlock, layersWithoutTitleBlock, SHEET_DATA } from "./titleBlockData.ts";
+import { dataRecord, duplicateTitleBlock, findTitleBlocks, isTitleBlock, layersWithoutTitleBlock, projectData, setProjectData, SHEET_DATA } from "./titleBlockData.ts";
 
 // a drawing without title blocks: every layer can take one, and a plain object isn't one
 {
@@ -19,6 +19,28 @@ import { dataRecord, duplicateTitleBlock, findTitleBlocks, isTitleBlock, layersW
     layersWithoutTitleBlock(s.doc).map((l) => l.id),
     s.doc.layers().map((l) => l.id),
   );
+}
+
+// Project Info with no title block: the values are kept in the drawing, read back, saved and opened again
+{
+  const s = openVwx(blankDrawing("mm"));
+  assert.deepEqual(projectData(s.doc), {}, "no format, no values");
+  s.batch(() => setProjectData(s, { "Project Name": "Test House", "Client Name": "Client A" }));
+  const p = projectData(s.doc);
+  assert.equal(p["Project Name"], "Test House");
+  assert.equal(p["Client Name"], "Client A");
+  assert.equal(p["Project ID"], "", "fields not given are empty");
+  assert.equal(findTitleBlocks(s.doc).length, 0, "no title block made");
+  // a second change keeps the fields it doesn't name
+  s.batch(() => setProjectData(s, { "Project ID": "P-7" }));
+  assert.equal(projectData(s.doc)["Project Name"], "Test House", "kept");
+  assert.equal(projectData(s.doc)["Project ID"], "P-7");
+  const again = openVwx(s.doc.toBytes(), "project.vwx").doc;
+  assert.equal(projectData(again)["Project Name"], "Test House", "kept when saved");
+  // undo takes back the last change only
+  s.undo();
+  assert.equal(projectData(s.doc)["Project ID"], "", "undo takes back one step");
+  assert.equal(projectData(s.doc)["Project Name"], "Test House");
 }
 
 const folder = process.env.TBB_SAMPLES?.replace(/^~/, process.env.HOME ?? "~");

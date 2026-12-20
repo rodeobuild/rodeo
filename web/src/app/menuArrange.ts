@@ -215,6 +215,7 @@ const ARRANGEMENT: readonly MenuSpec[] = [
       "Print…",
       "Publish…",
       "Page Setup…",
+      "Project Info…",
       "Title Block Manager…",
       "-",
       "File Info…",
