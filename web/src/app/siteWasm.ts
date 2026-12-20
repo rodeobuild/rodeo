@@ -10,5 +10,9 @@ let started = false;
 export function startSiteWasm(): void {
   if (started) return;
   started = true;
-  void withWasm(import("@rodeo.build/site/wasm"), "site").catch(() => undefined);
+  // once in, its warm-up runs here in a moment of its own (warmHere), so the first landmark read is not the first call
+  void withWasm(import("@rodeo.build/site/wasm"), "site")
+    .then(() => import("@rodeo.build/site/wasm"))
+    .then(({ wasm }) => setTimeout(() => wasm.warmHere(), 0))
+    .catch(() => undefined);
 }

@@ -8,9 +8,10 @@
 // `npx tsx scripts/rust.ts check` makes sure search.wasm was built from the Rust as it is.
 
 import { readFileSync } from "node:fs";
-import type { VwxDocument } from "@rodeo.build/vwx";
+import { openVwx, type VwxDocument } from "@rodeo.build/vwx";
 import { wasm } from "./wasm.ts";
-import { numMatchTs, runQuery, runQueryTs } from "./query.ts";
+import { numMatchTs, runQuery, runQueryTs, snapshotStats } from "./query.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
 
 let failures = 0;
 let cases = 0;
@@ -121,6 +122,7 @@ function madeDoc(seed: number, perLayer: number): VwxDocument {
   const doc = {
     layers: () => layers,
     objects: (id: string) => (objects[id] ?? []) as never,
+    revision: () => 0,
     object: () => null,
     records: (id: string) => (records[id] ?? []) as never,
     lineTypes: () => [{ style: -2, name: "Dashed" }],
@@ -166,6 +168,42 @@ for (const q of queries) {
     if (got.ok && got.run.hits.length) nonEmpty++;
   }
 }
+// every operator and field kind: each numeric field with each comparison (NaN where an object has no box, area, length or
+// line weight), each text field with each operator (empty strings; objects with no name, text, symbol, fill or pen), the
+// record fields, and the kinds; the module's answer must equal runQueryTs's, and so must the answer with no module in use
+{
+  const numericFields = ["width", "height", "x", "y", "area", "length", "lineweight"];
+  const numOps = ["=", "!=", ">", "<", ">=", "<="];
+  const numValues = ["0", "5", "2.5cm", "-10", "300"];
+  const textFields = ["kind", "class", "layer", "name", "text", "symbol", "linetype", "fill", "pen"];
+  const textOps = ["=", "!=", ">", "<", ">=", "<=", "contains", "startswith"];
+  const textValues = ['""', '"line"', '"none"', '"walls"', '"fire exit"', '"Ro"'];
+  const made: string[] = [];
+  for (const f of numericFields) for (const op of numOps) for (const v of numValues) made.push(`objects where ${f} ${op} ${v}`);
+  for (const f of textFields) for (const op of textOps) for (const v of textValues) made.push(`objects where ${f} ${op} ${v}`);
+  for (const op of numOps) made.push(`objects where record.Count ${op} 3`);
+  for (const op of ["=", "!=", "contains", "startswith"]) made.push(`objects where record.Name ${op} "foo"`);
+  made.push('objects where width > 5 or height > 5 and name = "" or record.Count >= 2');
+  made.push("lines where width > 1 and width < 50 or kind = arc");
+  made.push('text where name = "" and text != ""');
+  for (const q of made) {
+    for (const options of [{}, { visible }, { limit: 3 }]) {
+      cases++;
+      const got = runQuery(doc, q, options);
+      const want = runQueryTs(doc, q, options);
+      check(same(got, want), `made ${q} ${JSON.stringify(Object.keys(options))}`);
+      if (got.ok && got.run.hits.length) nonEmpty++;
+    }
+  }
+  // a sample also with no module in use: the TypeScript per-object path must agree too
+  await wasm.use(null);
+  made.forEach((q, qi) => {
+    if (qi % 9 !== 0) return;
+    cases++;
+    check(same(runQuery(doc, q), runQueryTs(doc, q)), `made, no module: ${q}`);
+  });
+  await wasm.use(bytes);
+}
 // the same answers with the module not in use (the batch's own TypeScript fallback)
 const plainBefore = runQuery(doc, "objects where x > 10 or y > 10", { limit: 9 });
 await wasm.use(null);
@@ -187,6 +225,90 @@ const q = "objects where width > 5 and kind = line or x <= 20";
 const tsMs = timed(() => runQueryTs(big, q));
 const wasmMs = timed(() => runQuery(big, q));
 console.log(`timing (best of 3, warm): runQuery on 18,000 objects: TypeScript ${tsMs.toFixed(2)} ms, module ${wasmMs.toFixed(2)} ms`);
+
+// The snapshot follows the document (keyed on doc.revision()): a query with no edit in between reuses it; a rename and a
+// class change, made through the edit API, are seen by the next query, which agrees with runQueryTs.
+{
+  const s = openVwx(blankDrawing("mm"), "snapshot-check.vwx");
+  const d = s.doc;
+  const layer = d.layers()[0]!.id;
+  const cls = s.createClass("Snapshot check");
+  const ids = s.addObjects(layer, [
+    { kind: "rect", x0: 0, y0: 0, x1: 30, y1: 20 },
+    { kind: "rect", x0: 40, y0: 0, x1: 70, y1: 20 },
+    { kind: "rect", x0: 80, y0: 0, x1: 90, y1: 5 },
+  ]);
+  const hitsOf = (run: typeof runQuery, src: string): string[] => {
+    const out = run(d, src);
+    if (!out.ok) throw new Error(`${src}: ${out.error}`);
+    return out.run.hits.map((h) => h.id);
+  };
+  const wide = "objects where width > 20";
+  check(same(hitsOf(runQuery, wide), [ids[0], ids[1]]), "the first query finds the two wide rectangles");
+  const built = snapshotStats.built;
+  const reused = snapshotStats.reused;
+  check(same(hitsOf(runQuery, wide), [ids[0], ids[1]]), "a repeat query with no edit in between gives the same hits");
+  check(snapshotStats.built === built && snapshotStats.reused === reused + 1, "a repeat query with no edit in between reuses the snapshot");
+
+  // a rename: the name is patched in place inside the index, after the revision went up
+  s.setObjectName(ids[0], "Renamed snapshot");
+  check(d.object(ids[0])?.name === "Renamed snapshot", "the rename reads back on the object");
+  const byName = hitsOf(runQuery, "objects where name = \"Renamed snapshot\"");
+  check(same(byName, [ids[0]]), `the query after the rename sees the new name (${byName.length} hits)`);
+  check(snapshotStats.built === built + 1, "the rename made a new snapshot");
+  check(same(byName, hitsOf(runQueryTs, "objects where name = \"Renamed snapshot\"")), "after the rename runQuery agrees with runQueryTs");
+
+  // a class change
+  s.setObjectClass([ids[1]], cls);
+  check(d.object(ids[1])?.className === "Snapshot check", "the class change reads back on the object");
+  const byClass = hitsOf(runQuery, "objects where class = \"Snapshot check\"");
+  check(same(byClass, [ids[1]]), `the query after the class change sees the new class (${byClass.length} hits)`);
+  check(same(byClass, hitsOf(runQueryTs, "objects where class = \"Snapshot check\"")), "after the class change runQuery agrees with runQueryTs");
+
+  // and a repeat after the edits reuses the new snapshot
+  const built2 = snapshotStats.built;
+  const reused2 = snapshotStats.reused;
+  hitsOf(runQuery, "objects where class = \"Snapshot check\"");
+  check(snapshotStats.built === built2 && snapshotStats.reused === reused2 + 1, "after the edits, a repeat query reuses the new snapshot");
+}
+
+// The module holds a snapshot's numeric columns (ops 102 to 104): two columns for the two numeric tests, dropped when the
+// edit replaces the snapshot (so the count goes back, not up), and held again after a renew.
+{
+  const s = openVwx(blankDrawing("mm"), "held-check.vwx");
+  const d = s.doc;
+  const layer = d.layers()[0]!.id;
+  const ids = s.addObjects(layer, [
+    { kind: "rect", x0: 0, y0: 0, x1: 30, y1: 20 },
+    { kind: "rect", x0: 40, y0: 0, x1: 70, y1: 20 },
+    { kind: "rect", x0: 80, y0: 0, x1: 90, y1: 5 },
+    { kind: "rect", x0: 100, y0: 0, x1: 140, y1: 20 },
+  ]);
+  const numeric = "objects where width > 20 and x <= 120";
+  const idsOf = (run: typeof runQuery, src: string): string[] => {
+    const out = run(d, src);
+    if (!out.ok) throw new Error(`${src}: ${out.error}`);
+    return out.run.hits.map((h) => h.id);
+  };
+  const expected = idsOf(runQueryTs, numeric);
+  const base = wasm.held();
+  check(same(idsOf(runQuery, numeric), expected), "held: the numeric query agrees with runQueryTs");
+  check(wasm.held() === base + 5, `held: the snapshot holds its two columns, its kind and visibility blobs, and its program (5) (${wasm.held() - base} more)`);
+  check(same(idsOf(runQuery, numeric), expected), "held: a repeat numeric query agrees");
+  check(wasm.held() === base + 5, `held: a repeat query holds nothing more (${wasm.held() - base} more)`);
+
+  // an edit replaces the snapshot: its columns are dropped, and the new one's are held
+  s.setObjectName(ids[0]!, "held rename");
+  check(same(idsOf(runQuery, numeric), expected), "held: after an edit the numeric query agrees");
+  check(wasm.held() === base + 5, `held: the replaced snapshot's columns were dropped (${wasm.held() - base} more)`);
+
+  // a renewed module holds nothing: the columns are copied in again, and the answer is the same
+  await wasm.use(null);
+  await wasm.use(bytes);
+  check(wasm.held() === 0, `held: a renewed module holds nothing (${wasm.held()})`);
+  check(same(idsOf(runQuery, numeric), expected), "held: after a renew the numeric query agrees");
+  check(wasm.held() === 5, `held: after a renew the snapshot is held again (${wasm.held()})`);
+}
 
 console.log(`queryWasm.check: ${cases} cases, ${nonEmpty} with a non-empty answer, ${failures} failures`);
 if (failures) process.exit(1);

@@ -2,15 +2,21 @@
 //! through the engine's own Math functions, so the same values to the bit): op 601 canopyFaces (an ellipsoid's faces), 602
 //! trunkFaces (a round post's faces), 603 prismFaces (a slab's top, bottom and sides), 604 bedFace (a flat face over a
 //! ring), 605 signedArea (the area inside a ring), 606 perimeter (the length round a ring), 607 absAreas (the absolute
-//! signed area of each of many rings, in one call).
+//! signed area of each of many rings, in one call), 608 absAreas read from a room the TypeScript wrote (no copy in the
+//! message), 609 absAreas that also holds each ring under a key (the rings are copied in once), 610 the areas of held rings
+//! by key (-1 when a key is not held), 611 drop a held ring. Held rings are kept under keys the TypeScript hands out, so
+//! a read sends 4 bytes a ring; a renewed module holds none, and answers -1 until the rings are held again.
 //!
-//! Faces come back as one flat list of numbers and the count of numbers in each face: `[flat, lengths]`, not one list per
-//! face. Points cross as one flat list of x, y pairs.
+//! Faces come back as one flat list of coordinates and one list of how many numbers each face has: `[flat, lengths]`
+//! (Float64Array, Uint32Array), not one list per face. The TypeScript rebuilds the number[][] in one loop. Points cross as
+//! one flat list of x, y pairs.
 
 use crate::points2;
 use rodeo_format::js;
-use rodeo_format::wasm::to_typescript;
+use rodeo_format::wasm::{held_changed, to_typescript};
 use rodeo_format::Value;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f64::consts::PI;
 
 /// steps round a canopy or trunk, and up a canopy (landmarkShapes.ts's ROUND and UP)
@@ -24,21 +30,25 @@ fn num(v: &Value) -> Result<f64, String> {
     }
 }
 
-/// The faces in one flat list, and the count of numbers in each.
+/// The faces in one flat list of coordinates, and the count of numbers in each.
 #[derive(Default)]
 pub struct Faces {
     flat: Vec<f64>,
-    lens: Vec<f64>,
+    lens: Vec<u32>,
 }
 
 impl Faces {
-    fn push(&mut self, face: &[f64]) {
-        self.flat.extend_from_slice(face);
-        self.lens.push(face.len() as f64);
+    /// One face: its points (x, y, z) in order, written straight into the flat list.
+    fn push_face<I: IntoIterator<Item = [f64; 3]>>(&mut self, pts: I) {
+        let start = self.flat.len();
+        for p in pts {
+            self.flat.extend_from_slice(&p);
+        }
+        self.lens.push((self.flat.len() - start) as u32);
     }
 
     fn value(self) -> Value {
-        Value::Arr(vec![Value::F64s(self.flat), Value::F64s(self.lens)])
+        Value::Arr(vec![Value::F64s(self.flat), Value::U32s(self.lens)])
     }
 }
 
@@ -66,14 +76,13 @@ pub fn canopy_faces(at_x: f64, at_y: f64, rx: f64, ry: f64, turn: f64, z0: f64, 
             let d = point(i + 1, j + 1);
             let e = point(i, j + 1);
             // the poles' rings close on a point: triangles there
-            let face: Vec<f64> = if j == 0 {
-                [a, d, e].concat()
+            if j == 0 {
+                faces.push_face([a, d, e]);
             } else if j == UP - 1 {
-                [a, b, d].concat()
+                faces.push_face([a, b, d]);
             } else {
-                [a, b, d, e].concat()
-            };
-            faces.push(&face);
+                faces.push_face([a, b, d, e]);
+            }
         }
     }
     faces
@@ -106,15 +115,13 @@ pub fn prism_faces(ring: &[[f64; 2]], z0: f64, z1: f64) -> Faces {
         return faces;
     }
     let up = anticlockwise(ring);
-    let top: Vec<f64> = up.iter().flat_map(|p| [p[0], p[1], z1]).collect();
-    faces.push(&top);
-    let bottom: Vec<f64> = up.iter().rev().flat_map(|p| [p[0], p[1], z0]).collect();
-    faces.push(&bottom);
+    faces.push_face(up.iter().map(|p| [p[0], p[1], z1]));
+    faces.push_face(up.iter().rev().map(|p| [p[0], p[1], z0]));
     let n = up.len();
     for i in 0..n {
         let p = up[i];
         let q = up[(i + 1) % n];
-        faces.push(&[p[0], p[1], z0, q[0], q[1], z0, q[0], q[1], z1, p[0], p[1], z1]);
+        faces.push_face([[p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], [p[0], p[1], z1]]);
     }
     faces
 }
@@ -126,8 +133,7 @@ pub fn bed_face(ring: &[[f64; 2]], z: f64) -> Faces {
         return faces;
     }
     let up = anticlockwise(ring);
-    let face: Vec<f64> = up.iter().flat_map(|p| [p[0], p[1], z]).collect();
-    faces.push(&face);
+    faces.push_face(up.iter().map(|p| [p[0], p[1], z]));
     faces
 }
 
@@ -155,27 +161,190 @@ pub fn perimeter(ring: &[[f64; 2]]) -> f64 {
     n
 }
 
-/// The rings as one flat list of points, and how many points each ring has.
-fn rings_of(input: &Value) -> Result<Vec<Vec<[f64; 2]>>, String> {
-    let points = points2(input.at(0))?;
-    let counts = input.at(1).nums().ok_or_else(|| to_typescript("the counts are a list of numbers"))?;
-    let mut rings = Vec::with_capacity(counts.len());
+/// The absolute signed area of each ring: `input` is the rings' points as one flat list of x, y pairs (the rings one
+/// after another) and how many points each ring has. Read in place from the crossed list (no copy of the rings), with
+/// signedArea's own order of operations, so the same values.
+fn ring_areas(f: &[f64], counts: &[f64]) -> Result<Vec<f64>, String> {
+    if f.len() % 2 != 0 {
+        return Err("the points come in pairs".into());
+    }
+    if !f.iter().all(|v| v.is_finite()) {
+        return Err(to_typescript("a site point is not finite"));
+    }
+    ring_areas_checked(f, counts)
+}
+
+/// The absolute area of one ring (x, y pairs, finite): the terms in signedArea's order, corner i with corner i + 1, the
+/// last with the first, then halved.
+fn ring_area(ring: &[f64]) -> f64 {
+    let m = ring.len() / 2;
+    let mut a = 0.0;
+    if m > 0 {
+        for (p, q) in ring.chunks_exact(2).zip(ring.chunks_exact(2).skip(1)) {
+            a += p[0] * q[1] - q[0] * p[1];
+        }
+        let (last, first) = (&ring[2 * (m - 1)..2 * m], &ring[..2]);
+        a += last[0] * first[1] - first[0] * last[1];
+    }
+    (a / 2.0).abs()
+}
+
+/// ring_areas on points already known to be finite pairs.
+fn ring_areas_checked(f: &[f64], counts: &[f64]) -> Result<Vec<f64>, String> {
+    let n = f.len() / 2;
+    let mut out = Vec::with_capacity(counts.len());
     let mut at = 0usize;
-    for c in counts {
+    for &c in counts {
         if !(c >= 0.0 && c.fract() == 0.0) {
             return Err(to_typescript("a ring's count is not a number of points"));
         }
         let end = at + c as usize;
-        if end > points.len() {
+        if end > n {
             return Err(to_typescript("the counts run past the points"));
         }
-        rings.push(points[at..end].to_vec());
+        out.push(ring_area(&f[2 * at..2 * end]));
         at = end;
     }
-    if at != points.len() {
+    if at != n {
         return Err(to_typescript("the points are not all in a ring"));
     }
-    Ok(rings)
+    Ok(out)
+}
+
+/// absAreas' rings as the module answers them: the points (x, y pairs, the rings one after another) and the count of
+/// points each ring has (op 607 reads them from its input).
+fn abs_areas(input: &Value) -> Result<Vec<f64>, String> {
+    let f = match input.at(0) {
+        Value::F64s(f) => f,
+        _ => return Err("the points must be a Float64Array".into()),
+    };
+    let counts = input.at(1).nums().ok_or_else(|| to_typescript("the counts are a list of numbers"))?;
+    ring_areas(f, &counts)
+}
+
+/// absAreas' flat rings in a room the TypeScript wrote into the module (wasm.room): input [at, points, counts], where the
+/// points are `points` f64s from byte `at`, which must be a multiple of 8 (x, y pairs, the rings one after another). The
+/// room is read in place, not copied, and not taken over: the TypeScript gives it back after the call.
+fn abs_areas_room(input: &Value) -> Result<Vec<f64>, String> {
+    let at = input.at(0).as_f64().ok_or_else(|| to_typescript("the room is a number"))? as usize;
+    let n = input.at(1).as_f64().ok_or_else(|| to_typescript("the point count is a number"))? as usize;
+    let counts = input.at(2).nums().ok_or_else(|| to_typescript("the counts are a list of numbers"))?;
+    if n == 0 {
+        return ring_areas(&[], &counts);
+    }
+    if at % 8 != 0 {
+        return Err(to_typescript("the room is not aligned to 8 bytes"));
+    }
+    // SAFETY: the TypeScript wrote n f64s at `at` (inside a room from rodeo_alloc, live until it frees it after this call,
+    // 8-byte aligned here) and does not write during the call; they are only read
+    let f = unsafe { std::slice::from_raw_parts(at as *const f64, n) };
+    ring_areas(f, &counts)
+}
+
+/// The keys the TypeScript hands out are small integers in order: a multiply is all the hashing they need (the default
+/// SipHash cost more than the sum of a ring).
+#[derive(Default)]
+struct KeyHasher(u64);
+
+impl std::hash::Hasher for KeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ b as u64).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    fn write_u32(&mut self, key: u32) {
+        self.0 = (key as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+}
+
+type KeyMap = HashMap<u32, Vec<f64>, std::hash::BuildHasherDefault<KeyHasher>>;
+
+thread_local! {
+    /// Rings held in the module under a key the TypeScript hands out (ops 609 to 611): each ring's flat x, y pairs,
+    /// copied in once. A key the module does not hold (never held, dropped, or lost with an instance) answers -1.
+    static HELD_RINGS: RefCell<KeyMap> = RefCell::new(KeyMap::default());
+}
+
+fn usize_of(v: &Value, what: &str) -> Result<usize, String> {
+    v.as_f64().map(|x| x as usize).ok_or_else(|| to_typescript(&format!("{what} is a number")))
+}
+
+/// Op 609: input [at, n, keys, counts]. The rings' points are the room the TypeScript wrote (as abs_areas_room reads
+/// them); each ring is kept under its key (replacing what was there), and the areas come back. Nothing is kept when a
+/// ring is not finite or the counts do not fit the points.
+fn hold_areas(input: &Value) -> Result<Vec<f64>, String> {
+    let at = usize_of(input.at(0), "the room")?;
+    let n = usize_of(input.at(1), "the point count")?;
+    let keys = match input.at(2) {
+        Value::U32s(k) => k,
+        _ => return Err(to_typescript("the keys are a Uint32Array")),
+    };
+    let counts = input.at(3).nums().ok_or_else(|| to_typescript("the counts are a list of numbers"))?;
+    if keys.len() != counts.len() {
+        return Err(to_typescript("a key for each ring"));
+    }
+    let f = room_points(at, n)?;
+    let areas = ring_areas(f, &counts)?;
+    HELD_RINGS.with(|h| {
+        let mut h = h.borrow_mut();
+        let was = h.len();
+        let mut start = 0;
+        for (&key, &c) in keys.iter().zip(counts.iter()) {
+            let end = start + 2 * (c as usize);
+            h.insert(key, f[start..end].to_vec());
+            start = end;
+        }
+        held_changed(was, h.len());
+    });
+    Ok(areas)
+}
+
+/// The f64s of a room the TypeScript wrote, `n` of them from byte `at` (8-byte aligned), read in place.
+fn room_points<'a>(at: usize, n: usize) -> Result<&'a [f64], String> {
+    if n == 0 {
+        return Ok(&[]);
+    }
+    if at % 8 != 0 {
+        return Err(to_typescript("the room is not aligned to 8 bytes"));
+    }
+    // SAFETY: the TypeScript wrote n f64s at `at` (a room from rodeo_alloc, live until it frees it after this call, 8-byte
+    // aligned here) and does not write during the call; they are only read
+    Ok(unsafe { std::slice::from_raw_parts(at as *const f64, n) })
+}
+
+/// Op 610: input [keys]. The absolute area of each held ring, in key order; -1 when a key is not held (the TypeScript
+/// holds the rings again and asks once more).
+fn areas_held(input: &Value) -> Result<Value, String> {
+    let keys = match input.at(0) {
+        Value::U32s(k) => k,
+        _ => return Err(to_typescript("the keys are a Uint32Array")),
+    };
+    HELD_RINGS.with(|h| {
+        let h = h.borrow();
+        let mut out = Vec::with_capacity(keys.len());
+        for key in keys {
+            match h.get(key) {
+                Some(ring) => out.push(ring_area(ring)),
+                None => return Ok(Value::Num(-1.0)),
+            }
+        }
+        Ok(Value::F64s(out))
+    })
+}
+
+/// Op 611: input [key]. Drops the ring kept under key (nothing when none is).
+fn drop_held(input: &Value) -> Result<Value, String> {
+    let key = usize_of(input.at(0), "the key")? as u32;
+    HELD_RINGS.with(|h| {
+        let mut h = h.borrow_mut();
+        let was = h.len();
+        h.remove(&key);
+        held_changed(was, h.len());
+    });
+    Ok(Value::Num(0.0))
 }
 
 fn ring_of(v: &Value) -> Result<Vec<[f64; 2]>, String> {
@@ -203,10 +372,11 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         }
         5 => Ok(Value::Num(signed_area(&ring_of(input.at(0))?))),
         6 => Ok(Value::Num(perimeter(&ring_of(input.at(0))?))),
-        7 => {
-            let areas: Vec<f64> = rings_of(input)?.iter().map(|r| signed_area(r).abs()).collect();
-            Ok(Value::F64s(areas))
-        }
+        7 => Ok(Value::F64s(abs_areas(input)?)),
+        8 => Ok(Value::F64s(abs_areas_room(input)?)),
+        9 => Ok(Value::F64s(hold_areas(input)?)),
+        10 => areas_held(input),
+        11 => drop_held(input),
         _ => Err(format!("no landmark operation {own}")),
     }
 }

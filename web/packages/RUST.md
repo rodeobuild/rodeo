@@ -733,10 +733,47 @@ when its fix lands.
   against 1.5. layerTop (300,000 triangles) 0.47 against 2.37 ms: nums() copies each list in. lensHeight, poolRing,
   steelOutline and boltSide are a few µs of crossing around sub-µs sums.
   Lesson for the remaining ports: keep every cache the TypeScript keeps, and cross point lists flat.
-- site landmark (module 6): prismFaces 1.115 against 0.229 ms, absAreas 0.200 against 0.034, canopyFaces 0.076 against
-  0.037: each face list is rebuilt as objects on the way out. agent roof with a
-  dormer 120 against 91 µs. search fuzzyMatchEach 20.6 against 18 to 22.7 ms (level), runQuery (18,000 objects) 16.5
-  against 10.5 ms: batched per layer, but the object walk and the per-object area and length stay TypeScript.
+- site landmark (module 6), fixed 2026-12-19: faces now answer as one Float64Array of coordinates and a Uint32Array of
+  face lengths, rebuilt in TypeScript in one loop (the old Array.from per face was 0.9 of prismFaces' 1.0 ms). Warm,
+  module against TypeScript: prismFaces (2,000 corners) 0.132 against 0.238 ms (was 1.115 against 0.229); canopyFaces
+  0.032 against 0.046 (was 0.074 against 0.036). absAreas, the schedule's path (2026-12-19): each outline's ring has its flat
+  x, y pairs made once, with the ring (landmarkRead outlineOf, kept by the shape's points). absAreasFlat holds each flat
+  ring in site.wasm under a key (kept on the flat; the copy is made once, by op 609 from a room, and a FinalizationRegistry
+  drops the key when the flat is collected). A warm read (op 610) sends the keys (4 bytes a ring) and Rust sums the held
+  rings. A module that does not hold a key answers -1 and every ring is held again in the same call (a renew, or a first
+  read). Warm, module against TypeScript (objects): 300 rings of 40 corners 0.026 against 0.042 ms (0.61x; the copy-in
+  path it replaced was 0.060); 10 rings 0.0037 against 0.0011 ms, still a loss. Per call at 10 rings (breakdown run): the
+  module call with its keys in and its sums out 3.2 to 4.9 µs, of which the sums are under 1 µs; the rest is the call's
+  fixed cost, which the copy-in path paid too; TypeScript sums the 10 rings in 1.6 to 1.8 µs. The fixed cost is the format
+  team's. First call after warm-up: 0.35 to 0.63 ms against 0.9 to 18 ms TypeScript at 300 rings; without warm-up 3.0 to
+  3.8 ms against 2.4 to 3.1 ms (both cold). Parity: landmarkShapesWasm.check.ts held section (a warm call, a forced renew,
+  outlines collected under --expose-gc). The warm-up (warmWith and warmHere) covers ops 601 to 607 and absAreasFlat.
+  A 4-corner prismFaces call is 2.3 against 0.8 µs: the fixed cost of a call. agent roof with a
+  dormer 120 against 91 µs. search fuzzyMatchEach (2026-12-19): the query prepared once per call, the text's fold shared by
+  the two equality tiers, the separators a match, the lower-case count without units; warm 10,000 names 13.7 to 15.4
+  against 26 to 31 ms (0.49 to 0.53x; was 20.6 against 18 to 22.7), 10 names 0.52x, 1,000 0.69x. First call after
+  warmHere (2.4 ms, idle): 0.31 against 0.85 ms at 10 names, 3.5 against 10.5 at 1,000, 26 against 43 at 10,000.
+  runQuery (18,000 objects): a snapshot per scope (query.ts snapshotOf) holds the objects, the env and each field's
+  numbers (Float64Array, numberColumn) and texts (each distinct string once, then codes, textColumn). It is keyed on
+  doc.revision() (vwx's counter, 1f6d092a9: up on every edit, undo, redo, rebuild, symbol or annotation open and close),
+  read after the objects, so a snapshot never holds an older revision than its contents. The check
+  (queryWasm.check.ts, snapshot section) renames an object and changes its class through the edit API: the next query sees
+  both, agrees with runQueryTs, and a query with no edit in between reuses the snapshot. Measured before the revision
+  (array identity keyed): a repeat query, warm: module 2.3 to 5.1 ms against runQueryTs 16.6 to 30 ms; the same code with no
+  module 2.05 ms, so the module's per-call copy of each numeric column (about 0.9 ms) makes it slower than its own
+  TypeScript on repeats. First call on a fresh document: module 30 to 70 ms, runQueryTs 23 to 34 ms.
+  The whole where clause runs in the module (ops 102 to 108). Each snapshot holds its numeric columns (102), text codes per
+  field (105), blobs (106: the kind test, the visibility, record tests, text tables over the distinct strings) and compiled
+  programs (107) under its key, dropped with it (104, and through a FinalizationRegistry). A repeat sends only the program
+  id (108), and the module answers every object's verdict as bytes; TypeScript walks the answer for the kind count and the
+  cap. -1 means a piece was lost (a renewed module): the pieces are held again and the run asked once more. With no module
+  in use, the per-object TypeScript path runs instead. Parity: 2,426 cases in queryWasm.check against runQueryTs (every
+  operator and field kind, NaN, empty strings, missing fields).
+  Measured at 18,000 objects (real drawing, three layers, interleaved, median of 25): repeat warm, module 0.37 ms against
+  the TypeScript snapshot path 0.65 ms (runQueryTs 14 to 16 ms); first query after a rename, module 10.31 ms against 10.95 ms
+  (runQueryTs 15.8 ms). The first-query margin is narrow: most of that time is the snapshot build (env memos, numeric and
+  text columns), which both paths share. Open: the snapshot build (per-object Map memos in makeEnv, textValues for kind
+  with records).
 - machine: small parts pay the fixed crossing cost (about 2 µs a call) on drawings of tens of points: rivet 2.20
   against 0.39 µs, clevis pin 2.49 against 0.23, wing nut 3.63 against 1.06, parallel key 2.07 against 0.38, spur gear
   side 3.23 against 1.61, sprocket side 3.86 against 1.88, linear chain 12.95 against 8.05, spoke openings 11.79 against

@@ -8,8 +8,6 @@ use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
 
-// the characters after which a word starts (SEPARATORS in fuzzy.ts)
-const SEPARATORS: &str = " \t\u{203a}-_/.,:;()[]&+'\"";
 // the separator between the parts of a menu label
 const PART_SEPARATOR: u16 = 0x203a;
 // how many word starts the first query character of a scattered match is tried from
@@ -44,11 +42,12 @@ fn units(s: &str) -> Vec<u16> {
 /// lower-cases to "i" and a combining dot (U+0307), the one character whose lower case is longer; it keeps only the "i".
 fn lower_of(s: &str) -> String {
     let lower = s.to_lowercase();
-    let s16 = units(s);
-    let l16 = units(&lower);
-    if l16.len() == s16.len() {
+    // the common case: the same number of units, counted without making them
+    if lower.encode_utf16().count() == s.encode_utf16().count() {
         return lower;
     }
+    let s16 = units(s);
+    let l16 = units(&lower);
     let mut out: Vec<u16> = Vec::with_capacity(s16.len());
     let mut j = 0;
     for &u in &s16 {
@@ -63,8 +62,9 @@ fn lower_of(s: &str) -> String {
     String::from_utf16(&out).unwrap_or(lower)
 }
 
+// SEPARATORS, unit by unit: the same eighteen characters (a match, not a walk of the string for every unit)
 fn is_sep(u: u16) -> bool {
-    SEPARATORS.encode_utf16().any(|c| c == u)
+    matches!(u, 0x20 | 0x09 | 0x203a | 0x2d | 0x5f | 0x2f | 0x2e | 0x2c | 0x3a | 0x3b | 0x28 | 0x29 | 0x5b | 0x5d | 0x26 | 0x2b | 0x27 | 0x22)
 }
 
 fn char_of(u: u16) -> Option<char> {
@@ -129,7 +129,11 @@ fn last_part_start(text: &[u16]) -> usize {
 
 // fold(s): case, spacing and a trailing ellipsis folded away, for the equality tiers
 fn fold(s: &str) -> String {
-    let lower = lower_of(s);
+    fold_lower(&lower_of(s))
+}
+
+// fold(s) given lower_of(s)
+fn fold_lower(lower: &str) -> String {
     let mut collapsed = String::with_capacity(lower.len());
     let mut in_space = false;
     for c in lower.chars() {
@@ -177,19 +181,26 @@ fn keep_best(best: &mut Option<Match>, score: f64, ranges: Vec<(usize, usize)>) 
     }
 }
 
-// tier 7: the whole text is the query
-fn exact_tier(lower_query: &str, text: &str, tl: usize) -> Option<Match> {
-    if fold(text) != fold(lower_query) {
+// tier 7: the whole text is the query (`folded` is fold(text), `fold_q` fold(the query), both worked out once)
+fn exact_tier(folded: &str, fold_q: &str, tl: usize) -> Option<Match> {
+    if folded != fold_q {
         return None;
     }
     Some(Match { score: EXACT, ranges: vec![(0, tl)] })
 }
 
-// tier 6: the last part of a menu label is the query
-fn last_part_tier(lower_query: &str, text16: &[u16]) -> Option<Match> {
+// tier 6: the last part of a menu label is the query. With no separator the last part is the whole text, whose fold
+// is `folded` already (the text is valid UTF-16, so the lossy conversion of the whole text is the text).
+fn last_part_tier(folded: &str, fold_q: &str, text16: &[u16]) -> Option<Match> {
     let start = last_part_start(text16);
-    let tail = String::from_utf16_lossy(&text16[start..]);
-    if fold(&tail) != fold(lower_query) {
+    let tail_folded: String;
+    let f: &str = if start == 0 {
+        folded
+    } else {
+        tail_folded = fold(&String::from_utf16_lossy(&text16[start..]));
+        &tail_folded
+    };
+    if f != fold_q {
         return None;
     }
     let tl = text16.len();
@@ -368,30 +379,46 @@ fn scattered_tier(q: &[u16], lower: &[u16], text: &[u16]) -> Res<Option<Match>> 
     Ok(best)
 }
 
-/// fuzzyMatch(query, text): the best tier's match, or None.
-pub fn fuzzy_match(query: &str, text: &str) -> Res<Option<Match>> {
+/// The query, worked out once for a list of texts: its lower case, its fold (the equality tiers compare with it), its
+/// units without spaces, and its words as units.
+pub struct Prepared {
+    q: Vec<u16>,
+    words: Vec<Vec<u16>>,
+    fold: String,
+}
+
+pub fn prepare(query: &str) -> Prepared {
     let lower_query = lower_of(query);
     let q_string: String = lower_query.chars().filter(|&c| !js::is_space(c)).collect();
     let q = units(&q_string);
+    let words: Vec<Vec<u16>> = lower_query.split(js::is_space).filter(|w| !w.is_empty()).map(units).collect();
+    Prepared { q, words, fold: fold(&lower_query) }
+}
+
+/// fuzzyMatch(query, text): the best tier's match, or None.
+pub fn fuzzy_match(query: &str, text: &str) -> Res<Option<Match>> {
+    match_prepared(&prepare(query), text)
+}
+
+/// fuzzyMatch(query, text) for a query prepared with `prepare`: the same answer, with the query's work done once.
+pub fn match_prepared(p: &Prepared, text: &str) -> Res<Option<Match>> {
+    let (q, words) = (&p.q, &p.words);
     if q.is_empty() {
         return Ok(Some(Match { score: 0.0, ranges: Vec::new() }));
     }
-    let words: Vec<Vec<u16>> = lower_query
-        .split(js::is_space)
-        .filter(|w| !w.is_empty())
-        .map(units)
-        .collect();
     let text16 = units(text);
     // the same length as text16: the tiers search lower and test word starts and ranges in text16 at the same index
-    let lower = units(&lower_of(text));
+    let lower_text = lower_of(text);
+    let lower = units(&lower_text);
+    let folded = fold_lower(&lower_text);
     let tiers: [Option<Match>; 7] = [
-        exact_tier(&lower_query, text, text16.len()),
-        last_part_tier(&lower_query, &text16),
-        word_run_tier(&q, &lower, &text16)?,
-        words_tier(&words, &lower, &text16)?,
-        initials_tier(&q, &lower, &text16)?,
-        inside_tier(&q, &lower, &text16),
-        scattered_tier(&q, &lower, &text16)?,
+        exact_tier(&folded, &p.fold, text16.len()),
+        last_part_tier(&folded, &p.fold, &text16),
+        word_run_tier(q, &lower, &text16)?,
+        words_tier(words, &lower, &text16)?,
+        initials_tier(q, &lower, &text16)?,
+        inside_tier(q, &lower, &text16),
+        scattered_tier(q, &lower, &text16)?,
     ];
     let mut best: Option<Match> = None;
     for m in tiers.into_iter().flatten() {
@@ -415,13 +442,14 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                 Some(a) => a,
                 None => return Err(hand("the texts are a list")),
             };
+            let prepared = prepare(query);
             let mut out: Vec<f64> = Vec::with_capacity(texts.len() * 4);
             for v in texts {
                 let text = match v.as_str() {
                     Some(s) => s,
                     None => return Err(hand("a text is a string")),
                 };
-                match fuzzy_match(query, text)? {
+                match match_prepared(&prepared, text)? {
                     None => out.push(-1.0),
                     Some(m) => {
                         out.push(m.ranges.len() as f64);
