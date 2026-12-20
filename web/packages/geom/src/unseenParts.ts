@@ -1,7 +1,7 @@
 // Make 2D Drawing's hidden-part maths (make2d.ts runs it): the parts of the hidden lines no visible line lies along. An
 // object's back rim seen square on lies under its front rim, so it is already a visible line and is not drawn hidden as
-// well. Plain data in and out: the lines are polylines of points, and the whole pass is one call of geom.wasm (module 20,
-// op 2001, rust/src/unseen_parts.rs); unseenPartsTs is the TypeScript it is checked against.
+// well. Plain data in and out: the lines are polylines of points, and the whole pass is one call of geom.wasm (module 21,
+// op 2101, rust/src/unseen_parts.rs); unseenPartsTs is the TypeScript it is checked against.
 
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
@@ -14,7 +14,7 @@ import { wasm } from "./wasm.ts";
  * where they meet.
  */
 export function unseenParts(hidden: readonly Pt[][], visible: readonly Pt[][], tol: number): Pt[][] {
-  const out = wasm.call(2001, [hidden.map(flatLine), visible.map(flatLine), tol]);
+  const out = wasm.call(2101, [hidden.map(flatLine), visible.map(flatLine), tol]);
   if (out === NO_WASM) return unseenPartsTs(hidden, visible, tol);
   return (out as Float64Array[]).map((f) => {
     const line: Pt[] = [];

@@ -1,4 +1,4 @@
-//! ../src/unseenParts.ts (make2d.ts's hidden-part maths), step for step. Module 20 (unseen parts), op 2001: the parts of
+//! ../src/unseenParts.ts (make2d.ts's hidden-part maths), step for step. Module 21 (unseen parts), op 2101: the parts of
 //! the hidden polylines no visible polyline lies along, as polylines. Input: the hidden polylines and the visible ones,
 //! each a Float64Array of x, y pairs, in a list; then the tolerance. The same grid of the visible segments' boxes, the
 //! same cover of each hidden segment in the same order, the same emitted-piece keys (the number strings of the rounded
@@ -206,7 +206,7 @@ pub fn unseen_parts(hidden: &[Vec<Pt>], visible: &[Vec<Pt>], tol: f64) -> Vec<Ve
     out
 }
 
-/// The module's operations: op 2001 is unseenParts.
+/// The module's operations: op 2101 is unseenParts.
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         1 => {

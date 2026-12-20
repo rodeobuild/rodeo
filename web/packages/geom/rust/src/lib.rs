@@ -5,7 +5,7 @@
 //! Module 0 is sectionCut (the section cuts of meshes), module 1 geom (the polyline and ring maths), module 2 cutting
 //! (the cutting, trimming and joining of paths), module 3 boundaryGraph (the planar graph of outlines and its faces),
 //! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 90 trimPlan (the Trim tool's hover plan, op 9001), module 15 surfaceBooleans (the union, intersection and difference of outlines, ops 1500 to 1502).
-//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 60 snapGrid, module 80 hatchLines (the redraw's visible hatch lines, op 8000, and the Hatch tool's clipped cut, op 8001), module 81 hatchLines' tile cells (op 8100).
+//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 60 snapGrid, module 80 hatchLines (the redraw's visible hatch lines, op 8000, and the Hatch tool's clipped cut, op 8001), module 81 hatchLines' tile cells (op 8100), module 20 lispCurves (the CAD plug-in LISP curve maths, ops 2000 to 2010).
 
 pub mod align;
 pub mod analysis;
@@ -23,6 +23,7 @@ pub mod frame_boxes;
 pub mod geom;
 pub mod hatch_lines;
 pub mod hidden_dashes;
+pub mod lisp_curves;
 pub mod loft;
 pub mod mesh_pick;
 pub mod mesh_place;
@@ -86,7 +87,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         17 => custom_shape_math::call(own, input),
         18 => hidden_dashes::call(own, input),
         19 => covered_lines::call(own, input),
-        20 => unseen_parts::call(own, &input),
+        20 => lisp_curves::call(own, input),
+        21 => unseen_parts::call(own, &input),
         40 => mesh_pick::call(own, input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),

@@ -626,7 +626,7 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   session on most public samples (no "None" class), so classes are covered on the blank copies. Timing, best of 3 warm,
   the largest public sample (15.3 MB) against an edited copy: TypeScript 118 to 135 ms, module 85 to 87 ms; first call in
   a fresh process: module 295 to 311 ms, TypeScript 561 to 598 ms. Not slower, so no Weak points line.
-- **Ported (Make 2D hidden parts, geom module 20 op 2001, 2026-12-20):** make2d.ts's `unseenParts` moved to `geom/src/unseenParts.ts`, its pass in `geom/rust/src/unseen_parts.rs`: the grid of the visible segments, each hidden segment's cover, and the emitted-piece keys, one call. The TypeScript stays as `unseenPartsTs`; main's copy is frozen in `unseenPartsMain.ref.ts`. make2d.ts imports the package; the drawing itself (the sections, the classes, the group) stays in the editor. Check: `geom/src/unseenPartsWasm.check.ts`, 817 cases (seeded lines on coarse and fine grids with shifted back rims, degenerate, tiny and huge coordinates, non-finite and zero tolerance), 0 differences against the TypeScript and main; 4 handed back. Timing, 1,500 visible segments and 1,500 hidden lines, warm, best of 3 x 5: TypeScript 2.3 ms, module 1.7 ms.
+- **Ported (Make 2D hidden parts, geom module 21 op 2101 (moved from 20/2001 at the merge, where the LISP curves took module 20), 2026-12-20):** make2d.ts's `unseenParts` moved to `geom/src/unseenParts.ts`, its pass in `geom/rust/src/unseen_parts.rs`: the grid of the visible segments, each hidden segment's cover, and the emitted-piece keys, one call. The TypeScript stays as `unseenPartsTs`; main's copy is frozen in `unseenPartsMain.ref.ts`. make2d.ts imports the package; the drawing itself (the sections, the classes, the group) stays in the editor. Check: `geom/src/unseenPartsWasm.check.ts`, 817 cases (seeded lines on coarse and fine grids with shifted back rims, degenerate, tiny and huge coordinates, non-finite and zero tolerance), 0 differences against the TypeScript and main; 4 handed back. Timing, 1,500 visible segments and 1,500 hidden lines, warm, best of 3 x 5: TypeScript 2.3 ms, module 1.7 ms.
 - **Ported (exterior dimensions, building module 33 op 3301, 2026-12-20):** exteriorDims.ts moved from the editor into `building/src/exteriorDims.ts` with its whole pass in `building/rust/src/exterior_dims.rs`: the snapped union of the walls (through format's polyclip, as joinWalls does), the outlines (wall_polys.rs), then every building's chains in one call. The TypeScript is kept as `exteriorChainsTs`; main's file is frozen in `exteriorDimsMain.ref.ts` (it loads under Node, so the check runs it as it stood). The app (dimensionExteriorWalls.ts) reads the package and starts building.wasm. Check: `building/src/exteriorDimsWasm.check.ts`, 513 cases (seeded boxes, L and T plans and scattered walls at three scales, options at random, degenerate and non-finite input), 0 mismatches against the TypeScript and against main; a refused join is handed back and not exercised by the checks. Timing, 192 walls in 48 boxes with openings, warm, best of 3 x 5: TypeScript 9.5 ms, module 2.4 ms.
 - **Ported (site path redraw, site module 4 op 415, 2026-12-20):** sitePath.ts's `plan` and `redraw` moved to `site/src/sitePathRedraw.ts` and `rust/src/path_plan.rs`: one call per redraw returns the figures the record takes (start, end, slope, index, count), the plan's shapes and looks, and the 3D quads. The text is made in the app (a length in the drawing's units, a slope as a percentage, a transverse profile's name), so the module gives (shape, kind, value) triples to fill in. The TypeScript is kept as `sitePathRedrawTs`; main's copy is frozen in `sitePathRedrawMain.ref.ts`. Check: `site/src/sitePathRedrawWasm.check.ts`, 717 cases (seeded paths and rings, degenerate and non-finite inputs, the five non-finite ones handed back), 0 mismatches against the TypeScript and against main. Timing on a 400-corner path with 40 profile points, six transverse profiles and 3D on, warm, best of 3: TypeScript 56 ms, module 1.4 ms.
 - **Fastener plug-in redraws (fasteners.ts):** every Fastener kind is one module call per redraw (machine ops 1003, 1106,
@@ -1378,3 +1378,52 @@ TypeScript 9.84 ms against module 2.77; nestSheets of 2,000 rectangles 7.09 agai
 in the module: each call is one crossing of a small object of strings and numbers, and the answer is a list of objects
 the module writes and JavaScript makes again; the cost is the crossing, not the arithmetic. The likely fix is one call per
 list of pieces (flatParts for every piece in the window at once), not a faster crossing. Not gated; left as it is.
+
+## Editor maths in geom: the CAD plug-in LISP curves (module 20)
+
+The curve maths of the CAD plug-in LISP runtime (features/cadplugins/lisp/vla/curves.ts, the vlax-curve-* functions and the
+geometry IntersectWith and Offset use) moved to geom's lispCurves.ts, with the TypeScript bodies (pointAtTs, distAtParamTs,
+paramAtDistTs, closestParamTs, firstDerivTs, secondDerivTs, intersectionsTs, offsetGeoTs, geoLengthTs, geoAreaTs, geoPlanarTs)
+kept as the fallback. Routed to geom.wasm through lisp_curves.rs (module 20, ops 2000 to 2010): the batch forms take many
+parameters, distances, points or a whole intersection in one call (pointsAt, distsAtParams, paramsAtDists, closestParams,
+firstDerivs, secondDerivs), and the single functions are the batch of one. A curve crosses as a Float64Array (line, polyline,
+arc; the encoding is at the top of lisp_curves.rs). Input with a number that is not finite, or a curve the module does not read,
+is handed to the TypeScript, which throws its own error (a NaN parameter on a polyline is a TypeError there).
+
+Checks: packages/geom/src/lispCurvesWasm.check.ts (900 seeded curves of lines, arcs, circles and polylines at three scales, 17,954
+parameter sets at and past the ends, 6,030 intersection pairs from random and built tangent, coincident, parallel and end cases,
+63 non-finite single calls and 7 odd curves against every function, outcomes compared including thrown errors): 0 differences,
+239 hand-offs; src/features/cadplugins/lisp/vla/curvesRoute.check.ts (500 curves, 1,203 pairs, 5,000 parameter sets) checks the
+routed curves.ts against main's maths frozen in curvesMain.ref.ts (check-only, never imported): 0 differences, 30,203 module
+calls. curves.check.ts (98 checks) and builtins/vla.check.ts (256) pass.
+
+Timing, warm, best of three (lispCurvesWasm.check.ts): 2,000 pointAt on a 300-vertex polyline, TypeScript 23.4 ms, module 33.9 ms;
+2,000 closestParam on the same, TypeScript 49.7 ms, module 56.7 ms; one pointAt on a line, TypeScript 0.13 µs, module 1.25 µs.
+
+Weak points: the module is slower on these. Each call copies the curve in and the answer out, and the Rust builds the polyline's
+segments again for every parameter (as the TypeScript does), so a batch of many points on a long polyline spends its time in
+that rebuild; computing the segments once per batch is the first thing to try. A single call on a line is dominated by the copy.
+The LISP functions call one parameter at a time, so the routed single calls pay the crossing each time; the batch forms are there
+for a caller that loops.
+
+## Editor maths in dxf: the CAD plug-in LISP colours and angles (dxf 170 to 175)
+
+The colour and angle helpers of the CAD plug-in LISP runtime's DXF view (features/cadplugins/lisp/dxf.ts: parseCss, cssOf,
+aciOf, exactAci, arcAngles, ellipseAxes and the index table) moved to dxf's lispDxf.ts, routed through lisp_dxf.rs (ops 170 to 175),
+with the TypeScript bodies (parseCssTs, cssOfTs, aciOfTs, exactAciTs, arcAnglesTs, ellipseAxesTs) as the fallback. The LISP file
+keeps AutoLISP's messages (`bad colour: ...`, `bad colour index: ...`); the package returns null for a bad colour. The index table
+is the public chart's values as the LISP file had them: read.ts's aciColor is a different table (32 indices differ, see the
+ledger's open question in docs/formats/dxf.md), so the two are not routed to each other.
+
+Checks: packages/dxf/src/lispDxfWasm.check.ts (the chart's 255 colours both ways, 20,000 seeded colours in hex of both cases and
+the short form, 17 texts that are no colour, indices from 0 to 256 and not whole, 4,000 seeded angle sets and 3,000 ellipses, and
+non-finite values): 40,255 colours, 39,159 angle and ellipse cases, 0 differences. src/features/cadplugins/lisp/dxf.check.ts
+(131 checks) passes with the routed functions.
+
+Timing, 20,000 calls, best of three, warm: parseCss TypeScript 2.8 ms, module 10.2 ms; aciOf 14.9 ms against 32.4; cssOf 3.4
+ms against 18.3; arcAngles 1.4 ms against 15.4.
+
+Weak points: every one is slower on the module, because each call crosses its text or numbers in and its answer out, and the
+arithmetic is a few dozen operations. Routed anyway for parity; a caller that asks for a colour per entity pays the crossing each
+time. entToDxf, dxfToNew, dxfTypeOf, lookOf and plainMtext (a regex pass over MTEXT) stay in TypeScript: they read the editor's
+objects or are string work the module would only copy.

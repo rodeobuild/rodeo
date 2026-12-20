@@ -1,4 +1,4 @@
-// Checks geom.wasm's unseen parts (module 20, op 2001, rust/src/unseen_parts.rs) against unseenParts.ts's TypeScript body
+// Checks geom.wasm's unseen parts (module 21, op 2101, rust/src/unseen_parts.rs) against unseenParts.ts's TypeScript body
 // (unseenPartsTs), the same values to the bit, and against make2d.ts's maths as main has them (unseenPartsMain.ref.ts). Made-up
 // polylines on a coarse grid (so visible and hidden lines lie along each other, which is the case the pass is for) and on
 // a fine one, with random polylines, degenerate input (no lines, one point, repeated points, zero-length segments), tiny
@@ -67,7 +67,7 @@ function agree(what: string, hidden: Pt[][], visible: Pt[][], tol: number): void
   const ts = outcome(() => unseenPartsTs(hidden, visible, tol));
   const main = outcome(() => unseenPartsMain(hidden, visible, tol));
   check(ts.ok === main.ok && (!ts.ok || main.ok === false || same(ts.value, main.value)), `${what}: TypeScript and main agree (${ts.ok ? differ(ts.value, main.ok ? main.value : []) || "same" : ts.error})`);
-  const mod = outcome(() => wasm.strict(2001, [hidden.map(flat), visible.map(flat), tol]));
+  const mod = outcome(() => wasm.strict(2101, [hidden.map(flat), visible.map(flat), tol]));
   if (!mod.ok) {
     handed++;
     check(!(finitePts(hidden) && finitePts(visible) && tol > 0 && Number.isFinite(tol)) || !ts.ok, `${what}: finite input the module hands back, with a TypeScript answer`);
@@ -159,7 +159,7 @@ for (let i = 0; i < 1500; i++) {
   hugeHidden.push(seg({ x: x + 2, y }, { x: x + 60, y: y + (rand() < 0.5 ? 0 : 10) }));
 }
 const hugeArgs = [hugeHidden.map(flat), hugeVisible.map(flat), 0.1] as const;
-check(same(wasm.strict(2001, [...hugeArgs]) && (wasm.strict(2001, [...hugeArgs]) as Float64Array[]).map((f) => Array.from(f)), unseenPartsTs(hugeHidden, hugeVisible, 0.1).map((l) => l.flatMap((p) => [p.x, p.y]))), "large drawing: module and TypeScript agree");
+check(same(wasm.strict(2101, [...hugeArgs]) && (wasm.strict(2101, [...hugeArgs]) as Float64Array[]).map((f) => Array.from(f)), unseenPartsTs(hugeHidden, hugeVisible, 0.1).map((l) => l.flatMap((p) => [p.x, p.y]))), "large drawing: module and TypeScript agree");
 
 function bestOf(f: () => unknown, times = 3, reps = 5): number {
   let best = Infinity;
@@ -171,7 +171,7 @@ function bestOf(f: () => unknown, times = 3, reps = 5): number {
   return best;
 }
 const tsMs = bestOf(() => unseenPartsTs(hugeHidden, hugeVisible, 0.1));
-const wasmMs = bestOf(() => wasm.strict(2001, [...hugeArgs]));
+const wasmMs = bestOf(() => wasm.strict(2101, [...hugeArgs]));
 console.log(`timing (ms per call, warm, best of 3 x 5): 1,500 visible segments and 1,500 hidden lines TypeScript ${tsMs.toFixed(3)}, module ${wasmMs.toFixed(3)}`);
 console.log(`unseen parts checks: ${cases} cases, ${answered} answered by the module, ${handed} handed back to the TypeScript, ${linesOut} lines out, ${failures} failures`);
 if (failures > 0) process.exitCode = 1;
