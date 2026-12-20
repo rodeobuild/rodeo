@@ -27,7 +27,8 @@
   "dependencies": {
     "@rodeo.build/format": "0.2.1",
     "@rodeo.build/vwx": "0.2.1",
-    "earcut": "3.0.1"
+    "earcut": "3.0.1",
+    "polygon-clipping": "0.15.7"
   },
   "devDependencies": {
     "three": "0.187.0",

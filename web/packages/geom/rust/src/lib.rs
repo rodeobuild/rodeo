@@ -4,7 +4,7 @@
 //! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them).
 //! Module 0 is sectionCut (the section cuts of meshes), module 1 geom (the polyline and ring maths), module 2 cutting
 //! (the cutting, trimming and joining of paths), module 3 boundaryGraph (the planar graph of outlines and its faces),
-//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 90 trimPlan (the Trim tool's hover plan, op 9001).
+//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 90 trimPlan (the Trim tool's hover plan, op 9001), module 15 surfaceBooleans (the union, intersection and difference of outlines, ops 1500 to 1502).
 //! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 60 snapGrid, module 80 hatchLines (the redraw's visible hatch lines, op 8000, and the Hatch tool's clipped cut, op 8001), module 81 hatchLines' tile cells (op 8100).
 
 pub mod align;
@@ -33,6 +33,7 @@ pub mod power;
 pub mod project;
 pub mod section;
 pub mod snap;
+pub mod surface_booleans;
 pub mod snapheld;
 pub mod snapgrid;
 pub mod solid;
@@ -75,6 +76,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             _ => deform::call(own, input),
         },
         11 | 12 => app_maths::call(op, input),
+        15 => surface_booleans::call(own, input),
         40 => mesh_pick::call(own, input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),
