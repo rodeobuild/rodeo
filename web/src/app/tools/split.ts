@@ -26,6 +26,7 @@ import {
   type CutPath,
 } from "@rodeo.build/geom/cutting";
 import { ANGLE_STEP_DEG, bboxIntersects, dist, normalizeRect, sideOf, snapAngle } from "@rodeo.build/geom/geom";
+import { sideOfOutline, wallCrossings } from "@rodeo.build/geom/toolHits";
 import { pickObject, pickPx } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";
@@ -368,21 +369,17 @@ export class SplitTool extends BaseTool {
     const doc = this.env.scene.document;
     if (!layerId || !doc) return [];
     const box = normalizeRect(a, b);
-    const out: WallSplit[] = [];
+    const ids: string[] = [];
+    const segs: number[] = [];
     for (const e of this.env.scene.topLevelEntries(layerId, store.editGroupId)) {
       if (!e.visible || !e.bbox || !bboxIntersects(e.bbox, box) || isDerivedId(e.id) || doc.object(e.id)?.type !== WALL) continue;
       const w = doc.wall(e.id);
       if (!w) continue;
-      // where the two segments cross, as fractions along each
-      const d = { x: w.end.x - w.start.x, y: w.end.y - w.start.y };
-      const l = { x: b.x - a.x, y: b.y - a.y };
-      const den = d.x * l.y - d.y * l.x;
-      if (den === 0) continue;
-      const t = ((a.x - w.start.x) * l.y - (a.y - w.start.y) * l.x) / den;
-      const u = ((a.x - w.start.x) * d.y - (a.y - w.start.y) * d.x) / den;
-      if (t > 0 && t < 1 && u >= 0 && u <= 1) out.push({ id: e.id, at: { x: w.start.x + d.x * t, y: w.start.y + d.y * t } });
+      ids.push(e.id);
+      segs.push(w.start.x, w.start.y, w.end.x, w.end.y);
     }
-    return out;
+    // where the line crosses each wall, in geom (wallCrossings: the same tests, in order)
+    return wallCrossings(a, b, Float64Array.from(segs)).map(([i, x, y]) => ({ id: ids[i], at: { x, y } }));
   }
 
   /** When `obj` is part of a wall: the wall, and the point of its line nearest `pos`. */
@@ -450,21 +447,10 @@ export class SplitTool extends BaseTool {
 function sideOfShape(shape: NewShape, a: Pt, b: Pt): number {
   const outline = shapeOutline(shape);
   if (!outline || outline.pts.length === 0) return 0;
-  const pts = outline.pts;
-  if (outline.closed) {
-    const c = pts.reduce((m, p) => ({ x: m.x + p.x / pts.length, y: m.y + p.y / pts.length }), { x: 0, y: 0 });
-    return sideOf(c, a, b);
-  }
-  let total = 0;
-  for (let i = 1; i < pts.length; i++) total += dist(pts[i - 1], pts[i]);
-  let left = total / 2;
-  for (let i = 1; i < pts.length; i++) {
-    const d = dist(pts[i - 1], pts[i]);
-    if (d >= left && d > 0) {
-      const t = left / d;
-      return sideOf({ x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t }, a, b);
-    }
-    left -= d;
-  }
-  return sideOf(pts[pts.length - 1], a, b);
+  const flat = new Float64Array(outline.pts.length * 2);
+  outline.pts.forEach((p, i) => {
+    flat[2 * i] = p.x;
+    flat[2 * i + 1] = p.y;
+  });
+  return sideOfOutline(a, b, flat, outline.closed);
 }

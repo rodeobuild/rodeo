@@ -584,6 +584,10 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
 **Still TypeScript in the editor (scout, 2026-12-20 evening), by hot path × size.** Under way: screen dimension layout and
 measureShape (team dims), theatre scene transitions, DMX patch and magic sheet (theatrescenes), site draw/kit helpers and
 the study kinds (sitekit), timelapse GIF (gif). Not started:
+- **2D tool hit tests, the rest** (team hittests, 2026-12-20): split's `crossings` (scene reads; its intersections are geom's);
+  select's `planBounds`, `groupPath`, `polygonSelect`, `marqueeSelect` (scene reads, run on a click or release); `scaleTo`
+  (a few multiplies, not worth a call); poly's `boundaryAt` (its boundaries are geom module 3, the rest a scene read).
+  reshape's picks, split's `wallCrossings` and `sideOfShape`'s core are ported.
 - **3D view index building** (app/view3d.ts: fillIndex, lightTriangles, flatRuns, positionsOf, faceNormals, lineDistances):
   the lighter frame's triangle pick runs every redraw; time lightTriangles during orbit first. The rest is tied to THREE.
 - **Site model redraw assembly** (app/siteModel.ts: planParts, solidParts, contourCurves, stripes, automaticStations): the
@@ -676,6 +680,7 @@ the study kinds (sitekit), timelapse GIF (gif). Not started:
 
 ## Weak points (parity first, 2026-12-18)
 
+- **Split's wall crossings (geom module 26, op 2603, 2026-12-20, team hittests):** slower on the module than in TypeScript and main: 5,000 walls 0.035 ms against 0.010 (main 0.05); 50,000 walls 0.495 against 0.095 (main 0.41). The call copies the whole wall list in each time, and the crossings are a few multiplies each. Kept for parity, not gated; a held handle for the walls is the fix.
 - **Dimension layout (geom module 25, ops 2501 to 2511, 2026-12-20):** one call per layout, warm, best of three, 20,000 calls (TypeScript against module): dimensionLayout 2.70 against 17.00 ms; frameLayout 2.03 against 16.89; ordinateDrawing 0.89 against 16.00; radialLayout 2.45 against 17.43; diameterLayout 2.13 against 17.50; angularLayout 12.68 against 25.92; angleArc 4.15 against 20.54; arcLengthLayout 8.76 against 21.87; seriesLayouts of 8 points 1.56 against 4.85; pathLength of 10 points 3.09 against 11.09. The layouts are a few dozen multiplies, so the cost is the crossing: the input numbers copied in and the Float64Array decoded into the objects the editor keeps. The layouts stay routed for parity, slower or not, as the brief asks; the fix to try later is to keep the frame or the preview's points in the module so a pointer move crosses fewer numbers. measureShape: 10,000 rectangles one call a shape, TypeScript 5.59 ms against module 6.69; measureShapes batch 4.39 ms; 10,000 mixed arcs and polylines TypeScript 50.72 ms, module 37.10 ms, batch 33.73 ms (the module wins on arcs and the Simpson integration, the batch makes the calls cheaper). Not gated; left as they are.
 - **Calculator maths (geom module 24, 2026-12-20):** one call on warm, best of three, mean of 20,000 (TypeScript against module): beltCenter 245 ns against 282 ns; chainCenter 7.9 ns against 311 ns; solveTriangle sss 94 ns against 978 ns. The dialogs call these once per click, and the copies of the arguments cost more than the arithmetic, so they stay on the module for parity.
 
@@ -1540,6 +1545,63 @@ every case run strictly so each routed op reaches the module, 0 differences agai
 frozen pure functions (`dimensionLayoutMain.ref.ts`, check-only, copied from the base 8a81afc33; main has since moved to a
 layout without packages, its withoutCovered inlines the same covers test). Existing checks still pass: `src/export/dxf.check.ts`,
 `src/app/exteriorDims.check.ts`, `packages/dxf/src/dxfLayoutWasm.check.ts`. Timings are in Weak points.
+## Editor maths in geom: 2D tool hit tests (module 26, ops 2601 and 2602, 2026-12-20, team hittests)
+
+The reshape tool's per-pointer-move picks (`src/app/tools/reshape.ts`: vertexAt and midpointAt through `nearest`, and
+`edgeAt`) moved into geom as `toolHits.ts` and `rust/src/tool_hits.rs`. The editor passes the view as six numbers
+(`View.flat()`: centre, scale, half the canvas, rotation) and each target's points as flat x, y pairs with offsets, so
+one call maps every point to the screen and scans them. Ties keep the first found, as before. The editor flattens the
+targets on each move: no held handle yet (the per-move flatten is in the timings below). Not ported in this team: split's
+`crossings`, `wallCrossings` and `sideOfShape`, select's `planBounds`, `scaleTo`, `polygonSelect`, `marqueeSelect`,
+`groupPath`, and poly's `boundaryAt`.
+
+Split (same team, later the same day): `wallCrossings` (module op 2603, the walls a cut line crosses, from one flat list of
+their four numbers each) and `sideOfShape`'s core, `sideOfOutline` (op 2604, the side of an outline's points, closed or
+open). The editor keeps the scene reads (the layer's visible walls, the outline from `shapeOutline`). Checks: 800 seeded
+wall cases (118 with a crossing; degenerate walls, parallel walls, a line from a point to itself, NaN) and 800 seeded side
+cases (open and closed outlines of 0 to 12 points, repeated and collinear points, NaN), each answered by the module, the
+TypeScript body and main's copy (`mainWallCrossings`, `mainSideOfOutline`): 0 differences, every case reached the module.
+Not ported, and why: `crossings` (its work is `intersections` and `splitAtAll`, geom's cutting, already in geom; the rest is
+scene reads), select's `planBounds` (scene reads), `groupPath` (document reads, runs on a click), `polygonSelect` and
+`marqueeSelect` (run on release, over scene entries), and poly's `boundaryAt` (its `innerBoundary` and `outerBoundary` are
+already geom module 3; the rest is `layerGraph`, a scene read). `scaleTo` is a few multiplies per move, so a module call
+would cost more than it saves.
+
+Timing, warm, ms a move (5,000 / 50,000; the walls are a band of one wall per 0.5 units, the cut a line across it):
+
+| case | main | TypeScript body | module |
+|---|---|---|---|
+| wall crossings, 5,000 walls, flat list held | 0.05 | 0.010 | 0.035 |
+| wall crossings, 50,000 walls, flat list held | 0.41 | 0.095 | 0.495 |
+| side of outline, 5,000 points, held | 0.14 | 0.13 | 0.035 |
+| side of outline, 50,000 points, held | 1.36 | 1.32 | 0.31 |
+
+The wall case is slower on the module at both sizes: the call copies the whole list in (a new Float64Array for each call),
+and that copy costs more than the crossings. Kept, not gated (parity first). The editor flattens the walls on each move,
+which these timings leave out. A held handle for the walls would remove the copy (the next step if the cut tool shows it).
+
+Checks: `packages/geom/src/toolHitsWasm.check.ts` (run from `web/`): 1,500 seeded cases (views unrotated, rotated, zoomed
+1e-6 to 1e6 and off-centre; empty, one- and two-point lists; ties; zero-length edges; NaN pointer, reach and rotation; the
+vertices and the midpoints) plus 8 hand-picked ones, each answered by the module, the TypeScript body and main's frozen
+picks (`toolHitsMain.ref.ts`). 0 differences; every case reached the module. Existing `src/app/tools/polyClose.check.ts`
+passes.
+
+Timing, warm, one polyline of 5,000 or 50,000 vertices, one pointer move per call, from the same check run after the
+TypeScript body's inlining (ms a move; `main` is the pre-port per-vertex `env.view.toScreen` code):
+
+| case | main | TypeScript body | module |
+|---|---|---|---|
+| nearest, 5,000, flat lists made each move | 0.27 | 0.12 | 0.05 |
+| nearest, 5,000, flat lists held | | 0.09 | 0.03 |
+| edge, 5,000, held | 0.27 | 0.17 | 0.04 |
+| nearest, 50,000, flat lists made each move | 1.82 | 1.02 | 0.42 |
+| nearest, 50,000, held | | 0.86 | 0.27 |
+| edge, 50,000, held | 2.77 | 1.70 | 0.38 |
+
+Held saves the flatten, not the copy: a call still copies the list into its message, so held is the module's floor at
+about 0.03 ms (5,000) and 0.27 ms (50,000). The TypeScript body alone is faster than main (no point object per vertex).
+No weak point against main in these cases: the module is faster than main at every size, and so is the TypeScript body.
+
 ## Studies: per-frame cost before the draw helpers move (sitekit, team V, 2026-12-20)
 Not ported in this pass. Timed with astro.wasm and site.wasm both loaded under Node (the real before state): `drawFramesNow` with 120 default-setting frames per kind, best of 2 warm. Per frame: sunSection 0.14 ms, tideForces 0.64, tideLevels 1.48, tideChart 12.1, climateChart 0.09, moonPhases 0.73, daylight 0.59, moonPath 0.88, windRose 0.08, groundSection 1.11, groundBlock 0.90, soilTexture 0.11, shadowPlan 33.0 (120 frames: 17, 77, 177, 1,452, 11, 87, 71, 106, 10, 133, 108, 13 and 3,964 ms). Without the wasm loaded, shadowPlan was 62 ms a frame and tideChart 12.6 ms, so the astro module is already doing most of the work.
 Where the time goes: a profile of tideChart and shadowPlan with the modules loaded puts nearly all the time in wasm functions (one module, the profile cannot tell astro from site); the TypeScript helpers show about 0.2 s in total (rCopy and copyMessage 0.14 s, bounds 22 ms, curveRuns 39 ms, moonDisc 23 ms). So porting draw.ts and kit.ts's maths alone would not move shadowPlan or tideChart; the lever is inside astro's grid trace and the batch sun and tide calls, or fewer frames rebuilt (a frame whose settings repeat is drawn once in drawFrames, not in drawFramesNow). Weak points: a kind's frame is one `build` call, so any module call inside it pays its copies per frame; the small kinds are 0.1 to 1 ms a frame, where a per-call copy of the same size would cost about as much.

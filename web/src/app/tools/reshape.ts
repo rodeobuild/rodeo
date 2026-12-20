@@ -9,7 +9,8 @@
 import type { EditSession, NewShape, ObjectInfo, Pt, Shape, VertexKind, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { pluginDriver } from "../ext.ts";
-import { dist, distToSegment, normalizeRect } from "@rodeo.build/geom/geom";
+import { dist, normalizeRect } from "@rodeo.build/geom/geom";
+import { nearestEdge, nearestPoint, type FlatTargets } from "@rodeo.build/geom/toolHits";
 import { pickObject } from "../hittest.ts";
 import { ACCENT, HANDLE_PX } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";
@@ -471,38 +472,31 @@ function midpointAt(env: ToolEnv, targets: readonly Target[], screen: Pt): Verte
   return nearest(env, targets, screen, (t) => t.midpoints);
 }
 
-function nearest(env: ToolEnv, targets: readonly Target[], screen: Pt, points: (t: Target) => readonly Pt[]): VertexHit | null {
-  let best: VertexHit | null = null;
-  let bestD = PICK_PX;
-  for (const target of targets) {
-    points(target).forEach((p, index) => {
-      const d = dist(env.view.toScreen(p), screen);
-      if (d < bestD) {
-        best = { target, index };
-        bestD = d;
-      }
+/** The targets' points, one list per target, as the flat lists geom's hit tests read them. */
+function flatPoints(targets: readonly Target[], points: (t: Target) => readonly Pt[]): FlatTargets {
+  const offsets = new Int32Array(targets.length + 1);
+  for (let i = 0; i < targets.length; i++) offsets[i + 1] = offsets[i] + points(targets[i]).length;
+  const xy = new Float64Array(2 * offsets[targets.length]);
+  targets.forEach((t, i) => {
+    points(t).forEach((p, k) => {
+      xy[2 * (offsets[i] + k)] = p.x;
+      xy[2 * (offsets[i] + k) + 1] = p.y;
     });
-  }
-  return best;
+  });
+  return { xy, offsets };
+}
+
+/** The point nearest the pointer, within reach (geom.wasm's nearestPoint: the view mapped and scanned in one call). */
+function nearest(env: ToolEnv, targets: readonly Target[], screen: Pt, points: (t: Target) => readonly Pt[]): VertexHit | null {
+  const hit = nearestPoint(env.view.flat(), PICK_PX, [screen.x, screen.y], flatPoints(targets, points));
+  return hit ? { target: targets[hit[0]], index: hit[1] } : null;
 }
 
 /** The edge nearest the pointer, within reach; a curved polyline's edges are its control lines. */
 function edgeAt(env: ToolEnv, targets: readonly Target[], screen: Pt): VertexHit | null {
-  let best: VertexHit | null = null;
-  let bestD = PICK_PX;
-  for (const target of targets) {
-    const n = target.vertices.length;
-    for (let index = 0; index < target.edges; index++) {
-      const a = env.view.toScreen(target.vertices[index]);
-      const b = env.view.toScreen(target.vertices[(index + 1) % n]);
-      const d = distToSegment(screen, a, b);
-      if (d < bestD) {
-        best = { target, index };
-        bestD = d;
-      }
-    }
-  }
-  return best;
+  const edges = Int32Array.from(targets, (t) => t.edges);
+  const hit = nearestEdge(env.view.flat(), PICK_PX, [screen.x, screen.y], flatPoints(targets, (t) => t.vertices), edges);
+  return hit ? { target: targets[hit[0]], index: hit[1] } : null;
 }
 
 /** A grip: white with an accent edge, filled accent when picked, or an accent ring for the hover. */
