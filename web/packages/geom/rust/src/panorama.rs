@@ -1,8 +1,8 @@
-//! ../../src/panorama.ts in Rust, step for step (module 20, op 2001): the rows of an equirectangular panorama unrolled from
+//! ../../src/panorama.ts in Rust, step for step (module 22, op 2201): the rows of an equirectangular panorama unrolled from
 //! the six sides of a cube round the eye, each pixel bilinear between its four nearest. The same bytes to the bit: Math's
 //! trigonometry through js:: (the engine's own), and each stored byte rounded the way a Uint8ClampedArray rounds it.
 //!
-//!  2001 unrollRows(faces, size, width, height, heading, from, to) -> Bytes of (to - from) × width × 4
+//!  2201 unrollRows(faces, size, width, height, heading, from, to) -> Bytes of (to - from) × width × 4
 //!
 //! faces is the six sides' RGBA bytes (6 × size × size × 4) in the editor's FACES order. A value that is not a number
 //! where a number is read is handed to the TypeScript.
@@ -120,7 +120,7 @@ fn unroll_rows(input: &Value) -> R<Vec<u8>> {
     Ok(o)
 }
 
-/// Operations of module 20 (ops 2001 to 2099; `own` is op % 100).
+/// Operations of module 22 (ops 2201 to 2299; `own` is op % 100).
 pub fn call(own: u32, input: Value) -> R<Value> {
     Ok(match own {
         1 => Value::Bytes(unroll_rows(&input)?),

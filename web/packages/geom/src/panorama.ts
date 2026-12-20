@@ -3,7 +3,7 @@
 // sampled bilinearly between its four nearest pixels and rounded as a Uint8ClampedArray stores it. Rows are done in
 // slices (exportPanorama's progress), so the function takes a range of rows and gives back just those rows' RGBA bytes.
 //
-// One call to the module per slice (rust/src/panorama.rs, module 20, op 2001). The faces cross as one Uint8Array of the
+// One call to the module per slice (rust/src/panorama.rs, module 22, op 2201). The faces cross as one Uint8Array of the
 // six sides' RGBA bytes in FACES' order, each `size` × `size` pixels.
 
 import { NO_WASM } from "@rodeo.build/format";
@@ -27,7 +27,7 @@ const SIDES: readonly { dir: Vec3; up: Vec3; right: Vec3 }[] = [
  * down, from straight up to straight down. `faces` is the six sides' bytes (`6 × size × size × 4`, FACES' order).
  */
 export function unrollRows(faces: Uint8Array, size: number, width: number, height: number, heading: number, from: number, to: number): Uint8Array {
-  const out = wasm.call(2001, [faces, size, width, height, heading, from, to]);
+  const out = wasm.call(2201, [faces, size, width, height, heading, from, to]);
   return out !== NO_WASM ? (out as Uint8Array) : unrollRowsTs(faces, size, width, height, heading, from, to);
 }
 

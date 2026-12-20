@@ -1313,7 +1313,7 @@ geom's customShapeMath.ts keeps its TypeScript bodies (paintOverTs, segmentsCros
   js:: (the engine's own Math, reached as imports), and the crossing and the Float32 stores add to it. The sun laid into it
   is slower too, by about 10%. Likely cost: the per-call import into the engine's Math. Not optimised yet (parity first).
 
-## Render maths: the panorama unroll (geom module 20, op 2001, 2026-12-20, team M)
+## Render maths: the panorama unroll (geom module 22, op 2201, 2026-12-20, team M)
 
 - **Panorama rows** (geom `panorama.ts`, `rust/src/panorama.rs`): `unrollRows` fills a range of rows of an equirectangular
   picture from six cube sides, each pixel bilinear between its four nearest and rounded as a Uint8ClampedArray stores it.
@@ -1327,3 +1327,28 @@ geom's customShapeMath.ts keeps its TypeScript bodies (paintOverTs, segmentsCros
   348 ms; the whole picture in one call, 1,155 ms against 338 ms. The slices re-send the six sides each time (24 MB), which
   is inside the module time above. Not a weak point.
 - site embeds geom (site/rust depends on rodeo-geom), so site.wasm was rebuilt with geom's; its bytes did not change.
+
+## Render maths: the camera paths (geom module 23, ops 2301 to 2313, 2026-12-20, team M)
+
+- **Camera paths** (geom `animationPath.ts`, `rust/src/anim_path.rs`): along, pointAt, locate, spanTime, spanDistance,
+  cameraAt, cameraAtMany (a list of times in one call), keyAt, arcDegrees (arc's points and keyframes), orbitPath, walkPath,
+  routeTooClose and runsThrough. A path crosses as its type code, its points (Float64Array, x y z a vertex) and its keys
+  (seven numbers a key, a target flag included). A path with fewer than two keys, or a key not at a whole vertex, stays in
+  the TypeScript. The editor's `features/render/animationPath.ts` keeps the keyframe edits, spin, saved views and the record's
+  text, and re-exports the maths from geom. Checks: `packages/geom/src/animationPathWasm.check.ts` (5,506 cases, 0 differences:
+  500 seeded paths with coincident points, closed loops, keys none to six, speeds and angles beyond their ranges, NaN speeds,
+  times from below 0 to above 1 and NaN; 300 arcs, orbits, walkthroughs and route clearances; non-finite points) and
+  `features/render/animationPathMain.check.ts` against main's animationPath frozen as `animationPathMain.ref.ts` (4,801
+  cases over cameraAt, keyAt, keyTime, add, delete and set keyframe, orbit, walk, route, spin, fit, views and the record's
+  text, 0 differences). `animationPath.check.ts` still passes.
+  Timing, warm, best of three in Node, 300 points and 40 keys: cameraAt over 10,000 times one call at a time, TypeScript 74 ms,
+  module 172 ms; cameraAtMany over the same times in one call, 77 ms.
+  **Weak points:** one call at a time is slower in the module (172 against 74 ms): each call crosses the path (300 points,
+  40 keys) and walks it again in Rust, and the crossing of the path dominates. The batch is level with the TypeScript. Next
+  step if it matters: keep the path in the module (a held path, as held geom edges) so a call sends only the time.
+  **Fixed TypeScript accident (rule 8):** runsThrough and routeTooClose cut each segment into `ceil(length / 100)` pieces, which
+  for an infinite length never ends (k < Infinity). The TypeScript and the module now take an infinite count as one piece
+  and NaN as none, as NaN already gave (`pieces` in animationPath.ts and anim_path.rs).
+- Module numbers: the panorama is geom module 22 (op 2201) and the camera paths are module 23 (ops 2301 to 2313), since
+  modules 20 and 21 are taken on the integration branch (the LISP curves and Make 2D).
+- **Not yet routed:** spinPath and fitDistance (still TypeScript in the editor; each is a few lines).

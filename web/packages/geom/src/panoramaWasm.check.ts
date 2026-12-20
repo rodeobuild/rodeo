@@ -1,4 +1,4 @@
-// Checks geom.wasm's panorama unroll (../rust/src/panorama.rs, module 20, op 2001) against the TypeScript body (unrollRowsTs
+// Checks geom.wasm's panorama unroll (../rust/src/panorama.rs, module 22, op 2201) against the TypeScript body (unrollRowsTs
 // in panorama.ts): the same bytes, on seeded made-up cube sides (sizes 1, 2, 3, 5, 8, 17 and 33 px, with flat, 0-to-3 noisy
 // and full-range bytes, so the bilinear halves come out as ties), panoramas two to 128 px wide (odd and even heights too),
 // headings anywhere in two turns, whole and sliced row ranges (empty, one row, the whole picture), and non-finite headings.
@@ -43,7 +43,7 @@ function prng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const rand = prng(20261220 + 2001);
+const rand = prng(20261220 + 2201);
 const between = (lo: number, hi: number): number => lo + (hi - lo) * rand();
 const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)];
 
@@ -72,7 +72,7 @@ for (let n = 0; n < 400; n++) {
   const from = rand() < 0.3 ? 0 : Math.floor(rand() * height);
   const to = rand() < 0.2 ? from : Math.min(height, from + 1 + Math.floor(rand() * height));
   const want = unrollRowsTs(faces, size, width, height, heading, from, to);
-  const got = wasm.strict(2001, [faces, size, width, height, heading, from, to]) as Uint8Array;
+  const got = wasm.strict(2201, [faces, size, width, height, heading, from, to]) as Uint8Array;
   check(sameBytes(got, want), `unrollRows #${n} size ${size} width ${width} height ${height} rows ${from}..${to} heading ${heading.toFixed(3)} mode ${n % 3}`);
   check(sameBytes(unrollRows(faces, size, width, height, heading, from, to), want), `unrollRows routed #${n}`);
 }
@@ -81,7 +81,7 @@ for (let n = 0; n < 400; n++) {
 for (const bad of [NaN, Infinity, -Infinity]) {
   const faces = facesOf(4, 2);
   const want = unrollRowsTs(faces, 4, 8, 4, bad, 0, 4);
-  const got = wasm.strict(2001, [faces, 4, 8, 4, bad, 0, 4]) as Uint8Array;
+  const got = wasm.strict(2201, [faces, 4, 8, 4, bad, 0, 4]) as Uint8Array;
   check(sameBytes(got, want), `unrollRows with heading ${bad}`);
 }
 
