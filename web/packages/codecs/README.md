@@ -20,6 +20,7 @@ The byte formats CAD and 3D files are built from, read and written with no depen
 | `isCompoundFile`, `readCompoundFile` | OLE compound files: the container Revit files, old Office documents and many Windows formats are |
 | `joinParts`, `encodeParts`, `partsBlob`, `PartsWriter` | a big file written as a list of parts, joined only when it is wanted whole |
 | `stepString` | a string as STEP (ISO 10303-21) writes it: quotes doubled, backslashes escaped, `\X2\` and `\X4\` hex past ASCII |
+| `gifFrame`, `gifFile` | an RGBA frame quantized to 256 colours, LZW-compressed into the image block gifenc's writeFrame appends (returned with its palette), and the GIF89a file from a header and those blocks (loop, trailer), as gifenc writes them |
 
 One of [Rodeo](https://rodeo.build)'s format packages.
 

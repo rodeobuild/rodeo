@@ -8,7 +8,9 @@
 // from it and never its values: the Share dialog must not pull in three.js.
 import { nextTask } from "../../app/dom.ts";
 import { type AppContext, appContext, documentSource } from "../../app/ext.ts";
+import { withWasm } from "../../app/formatWasm.ts";
 import { thumbnailPng } from "../../app/pngExport.ts";
+import type { GifHead } from "@rodeo.build/codecs";
 import { store } from "../../app/state.ts";
 import type { CameraState, PaneLook, View3D } from "../../app/view3d.ts";
 import type { Vec3 } from "@rodeo.build/vwx";
@@ -143,9 +145,11 @@ async function turning(target: PreviewTarget, o: EmbedOptions, view: View3D, loo
 async function turningGif(view: View3D, o: EmbedOptions, look: PaneLook, size: TurnSize, say: (text: string) => void): Promise<Blob> {
   const { width, height, frames, delay } = size;
   const states = turntableStates(spinStart(view, o, width, height), frames);
-  // gifenc loads only here, when a GIF is made
-  const { GIFEncoder, quantize, applyPalette } = await import("gifenc");
-  const gif = GIFEncoder();
+  // the codecs package's GIF writer loads only here, when a GIF is made
+  const { gifFrame, gifFile } = await withWasm(import("@rodeo.build/codecs"), "codecs");
+  // the header takes the first frame's palette; each frame adds its block
+  let head: GifHead | null = null;
+  const blocks: Uint8Array[] = [];
   const canvas = document.createElement("canvas");
   // asked for before the first frame, since the picture's own getContext would keep the faster, GPU-backed one
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -153,14 +157,15 @@ async function turningGif(view: View3D, o: EmbedOptions, look: PaneLook, size: T
   for (let i = 0; i < frames; i++) {
     view.picture(states[i], canvas, look, { width, height });
     const { data } = ctx.getImageData(0, 0, width, height);
-    const palette = quantize(data, 256);
-    gif.writeFrame(applyPalette(data, palette), width, height, { palette, delay, repeat: 0 });
+    const image = gifFrame(data, width, height, { first: i === 0, delay });
+    if (i === 0) head = { width, height, palette: image.palette };
+    blocks.push(image.block);
     say(`Making the turning picture… ${i + 1} of ${frames}`);
     // a frame at a time, so the page stays live and the steps show
     await nextTask();
   }
-  gif.finish();
-  return new Blob([gif.bytes() as BlobPart], { type: "image/gif" });
+  if (!head) throw new Error("the turning picture has no frames");
+  return new Blob([gifFile(head, blocks) as BlobPart], { type: "image/gif" });
 }
 
 /** The 2D drawing as a still on white: the drawing fitted in the middle, or the editor's canvas when nothing is visible. */

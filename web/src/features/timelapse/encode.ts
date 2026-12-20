@@ -1,9 +1,11 @@
 // Turns the frames of a timelapse into a file: WebM or MP4 by MediaRecorder (where the browser
-// records that type), or GIF by gifenc. Video frames are captured one at a time with
-// track.requestFrame() at a fixed rate, so the file plays at the chosen duration as long as the
-// frames draw in time; a frame that draws late is captured late, and the file runs longer.
+// records that type), or GIF by the codecs package (gifFrame and gifFile, codecs.wasm when handed).
+// Video frames are captured one at a time with track.requestFrame() at a fixed rate, so the file
+// plays at the chosen duration as long as the frames draw in time; a frame that draws late is
+// captured late, and the file runs longer.
 
-import { GIFEncoder, applyPalette, quantize } from "gifenc";
+import type { GifHead } from "@rodeo.build/codecs";
+import { withWasm } from "../../app/formatWasm.ts";
 
 export type Format = "webm" | "mp4" | "gif";
 
@@ -101,8 +103,15 @@ export class VideoSink implements FrameSink {
   }
 }
 
+/** the codecs package, handed its module when it has one */
+function gifCodecs() {
+  return withWasm(import("@rodeo.build/codecs"), "codecs");
+}
+
 export class GifSink implements FrameSink {
-  private readonly gif = GIFEncoder();
+  /** the header (the first frame's palette) and the blocks of the frames so far: the GIF's memory is these, not the pixels */
+  private head: GifHead | null = null;
+  private readonly blocks: Uint8Array[] = [];
 
   constructor(
     private readonly width: number,
@@ -114,14 +123,17 @@ export class GifSink implements FrameSink {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("openvwx: 2D canvas is not available");
     const rgba = ctx.getImageData(0, 0, this.width, this.height).data;
-    const palette = quantize(rgba, 256, { format: "rgb565" });
-    const index = applyPalette(rgba, palette, "rgb565");
-    this.gif.writeFrame(index, this.width, this.height, { palette, delay: 1000 / this.fps });
+    const { gifFrame } = await gifCodecs();
+    const first = this.blocks.length === 0;
+    const image = gifFrame(rgba, this.width, this.height, { first, delay: 1000 / this.fps });
+    if (first) this.head = { width: this.width, height: this.height, palette: image.palette };
+    this.blocks.push(image.block);
   }
 
   async finish(): Promise<Blob> {
-    this.gif.finish();
-    return new Blob([this.gif.bytes() as BlobPart], { type: "image/gif" });
+    if (!this.head) throw new Error("the timelapse has no frames");
+    const { gifFile } = await gifCodecs();
+    return new Blob([gifFile(this.head, this.blocks) as BlobPart], { type: "image/gif" });
   }
 
   abort(): void {

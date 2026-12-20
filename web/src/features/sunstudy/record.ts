@@ -2,10 +2,12 @@
 // minutes by default (all editable), as an animated GIF or a video (MP4 or WebM, whichever the
 // browser records). Each frame sets the solar time through the Visualization settings, renders the
 // 3D view and draws it into a canvas at most 960 px wide, with the date and time in a corner. The
-// settings are put back afterwards, and Cancel stops between frames. gifenc and MediaRecorder are
-// used only here and by the studies' animations (features/studies/animateWindow.ts), which share the
-// two encoders below, and gifenc loads when a GIF is made.
+// settings are put back afterwards, and Cancel stops between frames. MediaRecorder and the GIF writer
+// (the codecs package) are used only here and by the studies' animations (features/studies/animateWindow.ts),
+// which share the two encoders below.
 
+import type { GifHead } from "@rodeo.build/codecs";
+import { withWasm } from "../../app/formatWasm.ts";
 import { baseOf } from "../../app/saveFormats.ts";
 import { downloadBlob } from "../../app/fileio.ts";
 import { h } from "../../app/dom.ts";
@@ -118,8 +120,10 @@ export async function encodeGif(
   job: { cancelled: boolean },
   update: (done: number) => void,
 ): Promise<Uint8Array | null> {
-  const { GIFEncoder, quantize, applyPalette } = await import("gifenc");
-  const gif = GIFEncoder();
+  const { gifFrame, gifFile } = await withWasm(import("@rodeo.build/codecs"), "codecs");
+  // the header takes the first frame's palette; each frame adds its block, so the GIF's memory is the blocks
+  let head: GifHead | null = null;
+  const blocks: Uint8Array[] = [];
   const delay = Math.round(seconds * 1000);
   for (let i = 0; i < count; i++) {
     if (job.cancelled) return null;
@@ -127,13 +131,14 @@ export async function encodeGif(
     const ctx = out.getContext("2d", { willReadFrequently: true });
     if (!ctx) throw new Error("the browser cannot read the frames");
     const { data, width, height } = ctx.getImageData(0, 0, out.width, out.height);
-    const palette = quantize(data, 256);
-    gif.writeFrame(applyPalette(data, palette), width, height, { palette, delay, repeat: 0 });
+    const image = gifFrame(data, width, height, { first: i === 0, delay });
+    if (i === 0) head = { width, height, palette: image.palette };
+    blocks.push(image.block);
     update(i + 1);
     await nextTask();
   }
-  gif.finish();
-  return gif.bytes();
+  if (!head) throw new Error("the sun study has no frames");
+  return gifFile(head, blocks);
 }
 
 /** Records the frames as a video: each frame is shown for `seconds`. */
