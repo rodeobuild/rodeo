@@ -319,7 +319,7 @@ fn rivet(diameter: f64, length: f64, top_view: bool, beyond: Option<f64>, head: 
 
 /// tubularRivet(t, view, beyond): a DIN 7340 tubular rivet set, from the side or the top.
 #[allow(clippy::too_many_arguments)]
-fn tubular_rivet(outside: f64, flange: f64, wall: f64, height: f64, length: f64, form_b: bool, uncompressed: bool, top_view: bool, beyond: Option<f64>) -> Fd {
+pub(crate) fn tubular_rivet(outside: f64, flange: f64, wall: f64, height: f64, length: f64, form_b: bool, uncompressed: bool, top_view: bool, beyond: Option<f64>) -> Fd {
     let mut d = Fd::default();
     let big_r = flange / 2.0;
     let r = outside / 2.0;

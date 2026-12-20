@@ -75,7 +75,9 @@ import {
   smallHead,
   TUBULAR_DIN,
   tubularProblem,
+  tubularProblemWords,
   tubularRivet,
+  tubularStep,
   type FastenerDrawing,
   type Head,
   type HeadType,
@@ -941,6 +943,29 @@ export class TubularRivetTool extends PinTool<TubularView> {
     this.form = v.choice("form") === "b" ? "b" : "a";
     this.uncompressed = v.flag("uncompressed");
     this.centreLines = v.flag("centre");
+  }
+
+  /** The set's parts at `at`, turned by `angle`, its hidden lines dashed: the module places them all in one call (machine op 2206). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    this.problem = null;
+    startMachineWasm();
+    const hd = hiddenDashing(scale);
+    const beyond = this.centreLines ? CENTRE_BEYOND_MM * scale : null;
+    const t = { size: this.size, length: this.increments ? nearestLength(this.length) : this.length, form: this.form, uncompressed: this.uncompressed };
+    const step = tubularStep(t, this.view, beyond, at, angle, { dash: hd.dash, period: hd.period, dashed: hd.dashedStyle !== null });
+    if (step.status === 1) {
+      this.problem = tubularProblemWords(step.code, step.value);
+      return null;
+    }
+    const d = step.drawing;
+    return [
+      ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+      ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+      ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+      ...hiddenPartsPlaced(d.hidden, step.dashes, hd.dashedStyle),
+    ];
   }
 
   protected drawing(view: TubularView, beyond: number | null): (HoleDrawing & { readonly hidden: Pt[][] }) | null {

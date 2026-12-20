@@ -8,6 +8,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import type { HoleDrawing } from "./machineShapes.ts";
 import { NO_WASM } from "@rodeo.build/format";
+import { dashPiecesTs } from "@rodeo.build/geom/hiddenDashes";
 import { wasm } from "./wasm.ts";
 
 /** A fastener drawing with its hidden (dashed) lines. */
@@ -419,9 +420,20 @@ export function setAllowance(s: TubularRivet["size"]): number {
   return ((s.flange ** 2 - s.outside ** 2) * s.height) / (4 * s.outside * s.wall);
 }
 
-export function tubularProblem(t: TubularRivet): string | null {
+/** tubularCheck's code: 0 when the set can be drawn, else 1 (the length not above what setting its end takes; `value` is that, mm). */
+export function tubularCheck(t: TubularRivet): { readonly code: number; readonly value: number } {
   const take = setAllowance(t.size);
-  return t.length > take ? null : `the length must be more than setting its end takes (${round2(take)} mm)`;
+  return t.length > take ? { code: 0, value: 0 } : { code: 1, value: take };
+}
+
+/** The words for a tubularCheck code (null for 0). */
+export function tubularProblemWords(code: number, value: number): string | null {
+  return code === 1 ? `the length must be more than setting its end takes (${round2(value)} mm)` : null;
+}
+
+export function tubularProblem(t: TubularRivet): string | null {
+  const c = tubularCheck(t);
+  return tubularProblemWords(c.code, c.value);
 }
 
 /** A tubular rivet set, from the side (its head at the left, the tube's unset length dashed past the set end) or from the top. */
@@ -594,4 +606,66 @@ function stepOf(v: unknown): RivetStep {
 export function rivetStep(family: RivetFamily, mm: number, length: number, head: HeadType, second: HeadType | null, view: RivetView, beyond: number | null, at: Pt, angle: number): RivetStep {
   const out = wasm.call(1003, [family, mm, length, head, second ?? "", view, beyond, at.x, at.y, angle]);
   return out !== NO_WASM ? stepOf(out) : rivetStepTs(family, mm, length, head, second, view, beyond, at, angle);
+}
+
+// The one-call tubular step (module 22, op 2206, rust/src/fastener_step.rs): the set's check and drawing placed at `at`
+// turned by `angle`, its hidden lines dashed in the same call. Status 1 carries tubularCheck's code and value.
+
+/** The dashes for a tubular step's hidden lines: the dash and gap lengths, and whether the document's dashed line type is in use (no dashes then). */
+export interface TubularDashing {
+  readonly dash: number;
+  readonly period: number;
+  readonly dashed: boolean;
+}
+
+/** The outcome of a tubular step: 0 its placed drawing and the hidden lines' dashes, 1 a check's code (and value). */
+export type TubularStep = { readonly status: 0; readonly drawing: FastenerDrawing; readonly dashes: Pt[][] } | { readonly status: 1; readonly code: number; readonly value: number };
+
+/** tubularStep in TypeScript: tubularCheck, then tubularRivetTs placed with its hidden lines' dashes; the same values to the bit as op 2206. */
+export function tubularStepTs(t: TubularRivet, view: TubularView, beyond: number | null, at: Pt, angle: number, dashing: TubularDashing): TubularStep {
+  const check = tubularCheck(t);
+  if (check.code !== 0) return { status: 1, code: check.code, value: check.value };
+  const d = tubularRivetTs(t, view, beyond);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const place = (p: Pt): Pt => ({ x: at.x + p.x * c - p.y * s, y: at.y + p.x * s + p.y * c });
+  const dashes: Pt[][] = [];
+  if (!dashing.dashed) {
+    const flat = dashPiecesTs(d.hidden, dashing.dash, dashing.period);
+    for (let i = 0; i < flat.length; i += 4) dashes.push([place({ x: flat[i]!, y: flat[i + 1]! }), place({ x: flat[i + 2]!, y: flat[i + 3]! })]);
+  }
+  return {
+    status: 0,
+    drawing: {
+      outlines: d.outlines.map((run) => run.map(place)),
+      lines: d.lines.map((run) => run.map(place)),
+      circles: d.circles.map((k) => ({ center: place(k.center), radius: k.radius })),
+      arcs: [],
+      hidden: d.hidden.map((run) => run.map(place)),
+    },
+    dashes,
+  };
+}
+
+/** A tubular step's answer as machine.wasm returns it: its status, a check's code and value, the placed runs flat, the dashes flat. */
+interface FlatTubularStep extends FlatFastener {
+  readonly status: number;
+  readonly code: number;
+  readonly value: number;
+  readonly dashes: Float64Array;
+}
+
+/** A tubular step's outcome from the module's answer. */
+function tubularStepOf(v: unknown): TubularStep {
+  const f = v as FlatTubularStep;
+  if (f.status === 1) return { status: 1, code: f.code, value: f.value };
+  const dashes: Pt[][] = [];
+  for (let i = 0; i < f.dashes.length; i += 4) dashes.push([{ x: f.dashes[i]!, y: f.dashes[i + 1]! }, { x: f.dashes[i + 2]!, y: f.dashes[i + 3]! }]);
+  return { status: 0, drawing: fastenerOf(f), dashes };
+}
+
+/** A tubular rivet set placed at `at` turned by `angle`, its hidden lines dashed, in one call to machine.wasm (op 2206). */
+export function tubularStep(t: TubularRivet, view: TubularView, beyond: number | null, at: Pt, angle: number, dashing: TubularDashing): TubularStep {
+  const out = wasm.call(2206, [t.size.outside, t.size.flange, t.size.wall, t.size.height, t.length, t.form, t.uncompressed ? 1 : 0, view, beyond, at.x, at.y, angle, dashing.dash, dashing.period, dashing.dashed ? 1 : 0]);
+  return out !== NO_WASM ? tubularStepOf(out) : tubularStepTs(t, view, beyond, at, angle, dashing);
 }

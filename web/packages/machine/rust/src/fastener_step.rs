@@ -20,6 +20,11 @@
 //! shank, width, eye, prong, length, grip, bendTop, bendBottom, view]), then atX, atY and angle. A status 1 answer carries the
 //! check code and value the TypeScript words (dowel and parallel: code 1, the ends in mm; taper: 1 to 3; cotter: 1 to 3).
 //! A parallel form that is neither a nor b is handed to the TypeScript.
+//!
+//! Op 2206 tubularStep 6: a DIN 7340 tubular rivet set (see rivet_shapes.rs for its drawing), its check, its drawing placed,
+//! and its hidden lines dashed as the TypeScript dashes them. Arguments: [outside, flange, wall, height, length, form, uncompressed
+//! (1 when the unset length is drawn), view, beyond, atX, atY, angle, dash, period, dashed (1 when the dashed line type is in
+//! use)]. A status 1 answer carries code 1 and the setting allowance (mm) the TypeScript words.
 
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
@@ -27,6 +32,7 @@ use rodeo_format::{Obj, Value};
 
 use crate::machine_shapes::P;
 use crate::pin_shapes;
+use crate::rivet_shapes;
 use crate::ring_shapes;
 use crate::wing_shapes::{self, opt_num, num, runs, word, Wing};
 
@@ -45,6 +51,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         3 => parallel_step(input),
         4 => taper_step(input),
         5 => cotter_step(input),
+        6 => tubular_step(input),
         _ => Err(format!("no fastener step operation {own}")),
     }
 }
@@ -337,4 +344,60 @@ fn cotter_step(input: &Value) -> Result<Value, String> {
     }
     let d = pin_shapes::cotter_pin(hammer, shank, width, eye, prong, length, grip, bend_top, bend_bottom, view);
     pin_placed(input, 10, &d)
+}
+
+/// tubularStep(t, view, beyond, at, angle, dashing), op 2206: tubularProblem's check (code 1, the setting allowance in mm),
+/// then tubularRivetTs placed, with the hidden lines' dashes cut as dashPiecesTs cuts them (see the module's notes).
+fn tubular_step(input: &Value) -> Result<Value, String> {
+    let outside = num(input, 0)?;
+    let flange = num(input, 1)?;
+    let wall = num(input, 2)?;
+    let height = num(input, 3)?;
+    let length = num(input, 4)?;
+    // setAllowance: the flange's volume as tube, the same steps as rivet_shapes.rs's tubular set
+    let take = (js::pow(flange, 2.0) - js::pow(outside, 2.0)) * height / (4.0 * outside * wall);
+    if !(length > take) {
+        return Ok(pin_refused(1.0, take));
+    }
+    let d = rivet_shapes::tubular_rivet(outside, flange, wall, height, length, word(input, 5) == "b", num(input, 6)? != 0.0, word(input, 7) == "top", opt_num(input, 8)?);
+    let at = p(num(input, 9)?, num(input, 10)?);
+    let angle = num(input, 11)?;
+    let dash = num(input, 12)?;
+    let period = num(input, 13)?;
+    let dashed = num(input, 14)? != 0.0;
+    let (c, s) = (js::cos(angle), js::sin(angle));
+    let place = |q: &P| p(at.x + q.x * c - q.y * s, at.y + q.x * s + q.y * c);
+    let outlines: Vec<Vec<P>> = d.outlines.iter().map(|r| r.iter().map(place).collect()).collect();
+    let lines: Vec<Vec<P>> = d.lines.iter().map(|r| r.iter().map(place).collect()).collect();
+    let hidden: Vec<Vec<P>> = d.hidden.iter().map(|r| r.iter().map(place).collect()).collect();
+    let mut circles = Vec::with_capacity(d.circles.len() * 3);
+    for (q, radius) in &d.circles {
+        let o = place(q);
+        circles.extend_from_slice(&[o.x, o.y, *radius]);
+    }
+    let mut dashes = Vec::new();
+    if !dashed {
+        let flat = dash_ends(&d.hidden, dash, period)?;
+        for k in (0..flat.len()).step_by(4) {
+            let (a, b) = (place(&p(flat[k], flat[k + 1])), place(&p(flat[k + 2], flat[k + 3])));
+            dashes.extend_from_slice(&[a.x, a.y, b.x, b.y]);
+        }
+    }
+    let (flat_outlines, outline_lens) = runs(&outlines);
+    let (flat_lines, line_lens) = runs(&lines);
+    let (flat_hidden, hidden_lens) = runs(&hidden);
+    Ok(Value::from(
+        Obj::new()
+            .set("status", Value::from(0.0))
+            .set("code", Value::from(0.0))
+            .set("value", Value::from(0.0))
+            .set("outlines", Value::F64s(flat_outlines))
+            .set("outlineLens", Value::Nums(outline_lens))
+            .set("lines", Value::F64s(flat_lines))
+            .set("lineLens", Value::Nums(line_lens))
+            .set("circles", Value::F64s(circles))
+            .set("hidden", Value::F64s(flat_hidden))
+            .set("hiddenLens", Value::Nums(hidden_lens))
+            .set("dashes", Value::F64s(dashes)),
+    ))
 }

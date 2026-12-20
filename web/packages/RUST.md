@@ -597,7 +597,7 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   in the gathered viewport info (model_gather.rs). Checked against the TypeScript like the rest.
 - **Fastener plug-in redraws (fasteners.ts, 2,664 lines), the rest:** only the three rivet kinds (Large Rivet, Small
   Rivet, Rivet (DIN)) are whole in the module (op 1003). Still built per part in TypeScript with one module call per
-  outline, line or circle: the tubular rivet,
+  outline, line or circle:
   acorn, hex cap and knurled nuts, the bolt family (eye,
   swing, T, U, J), thumb screw, carriage, lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
   are TypeScript too. fasteners.ts does not load under Node (i18n.ts uses Vite's import.meta.glob), so its Part mapping
@@ -891,6 +891,11 @@ when its fix lands.
   4.38); 1/4 in square cut cotter front 4.43 against 4.03 (TypeScript 5.19). Per call alone (StepWasm.check.ts): dowel
   TypeScript 1.87 µs, module 3.58; parallel 2.27 against 3.72; taper 4.26 against 4.39; cotter 4.83 against 4.12. The step
   is no faster than the TypeScript for these small drawings: the crossing costs about what the drawing does.
+  The tubular rivet (DIN 7340) is one call too (fastener team G, op 2206, rivetShapes.ts `tubularStep`, rust/src/fastener_step.rs
+  module 22): the set's arguments, placement, angle and dashing in, its check, placed drawing and hidden dashes out. Timed
+  per redraw with the module in use (tubularStepOld.check.ts), DIN 7340 side: old 4.00 µs on the module path, one call 3.61,
+  TypeScript step 2.06; per call alone (tubularStepWasm.check.ts): TypeScript 2.33 µs, module 3.75. Like the pins, the
+  crossing costs about what the drawing does, so it is no faster than the TypeScript here.
 - Bugs fixed in both bodies (d12b07a4b, each now a check case): a bearing lock nut with its washer on and a slot
   under 0.5 mm grew its tab count until memory ran out (tabs now at most 360); a thread pitch of zero or less, or over
   2,000 turns, made a shaft's detailed and schematic displays loop for ever (refused with a message); a spring of zero
