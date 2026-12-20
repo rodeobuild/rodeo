@@ -16,6 +16,7 @@ import type { Row } from "./menu.ts";
 import { STEP, need, whyIn, whyNot } from "./menuReasons.ts";
 import { isDerivedId } from "./scene.ts";
 import { layerInfo, store } from "./state.ts";
+import { installedFamilies, installedFontsOffered, mergeFamilies, readInstalledFonts } from "./installedFonts.ts";
 
 /** Millimetres per point: text sizes are stored in world units, shown in points. */
 export const MM_PER_PT = 25.4 / 72;
@@ -37,13 +38,27 @@ export const V_ALIGN = [
 /** The sizes Text > Size offers, in points. */
 const SIZES = [6, 8, 9, 10, 12, 14, 18, 24, 36, 48, 72];
 
-/** Fonts offered beside the document's own. */
-const COMMON_FONTS = ["Arial", "Arial Narrow", "Helvetica", "Times New Roman", "Courier New", "Georgia", "Verdana"];
+/** Fonts offered beside the document's own. Inter is the editor's own face, so it is always here. */
+const COMMON_FONTS = ["Inter", "Arial", "Arial Narrow", "Helvetica", "Times New Roman", "Courier New", "Georgia", "Verdana"];
 
-/** The document's fonts, then the common ones it does not list. */
+/** The value of the "Installed fonts…" item in a font list: choosing it reads the computer's fonts (installedFonts.ts). */
+export const INSTALLED_FONT = "\u0000installed-fonts";
+
+/** The document's fonts, then the common ones and the installed ones it does not list. */
 export function fontChoices(): { own: string[]; common: string[] } {
   const own = store.session?.doc.fonts().filter((f) => f !== "") ?? [];
-  return { own, common: COMMON_FONTS.filter((f) => !own.includes(f)) };
+  return { own, common: mergeFamilies(COMMON_FONTS, installedFamilies()).filter((f) => !own.includes(f)) };
+}
+
+/** The "Installed fonts…" item for a font list, where the computer's fonts can be read and haven't been yet. */
+export function installedFontOption(): { value: string; label: string }[] {
+  return installedFontsOffered() ? [{ value: INSTALLED_FONT, label: "Installed fonts…" }] : [];
+}
+
+/** Reads the computer's fonts (from a click) and redraws the panels that list fonts. */
+export async function chooseInstalledFonts(): Promise<void> {
+  await readInstalledFonts();
+  store.emit("selection"); // repaints the panels that list fonts
 }
 
 /** A text's font name, if the document lists it. */
@@ -170,7 +185,8 @@ export function textMenuRows(): Row[] {
       enabled: hasText,
       items: () => {
         const { own, common } = fontChoices();
-        return [...own.map(fontRow), ...(own.length > 0 && common.length > 0 ? ["-" as const] : []), ...common.map(fontRow)];
+        const installed: Row[] = installedFontsOffered() ? [{ label: "Installed fonts…", run: () => void chooseInstalledFonts() }] : [];
+        return [...own.map(fontRow), ...(own.length > 0 && common.length > 0 ? ["-" as const] : []), ...common.map(fontRow), ...(installed.length ? ["-" as const, ...installed] : [])];
       },
     },
     {

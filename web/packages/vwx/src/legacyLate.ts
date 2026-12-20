@@ -234,7 +234,7 @@ const DASH_DATA = 90;
 const DASH_NAME = 260;
 /** a line type here: 16 bytes and a last u16; 2018+ has the dashes between them, and 166 bytes after */
 const LINE_TYPE_SIZE = 18;
-const LINE_TYPE_NEW = 274;
+export const LINE_TYPE_NEW = 274;
 
 /** The dashes of a dash table (30) of 2016 and 2017, by their line type's name. */
 function dashTable(body: Uint8Array): Map<string, Uint8Array> {
@@ -297,6 +297,8 @@ export function lineTypeBodies(recs: Iterable<OlderRecord>, names: ReadonlyMap<n
 export function lateBody(type: number, body: Uint8Array): BodyConversion {
   if (SAME.has(type)) return body;
   if (SLOTTED.has(type)) return withSlot(body);
+  // a line type already in the 2018+ shape keeps its dashes in it (lineTypeBodies does the 18-byte ones); not seen in a 2017 file
+  if (type === 96 && body.length === LINE_TYPE_NEW) return body;
   if (type in SLOTTED_AT) return body.length === SLOTTED_AT[type] ? withSlot(body) : null;
   if (LEFT_OUT.has(type)) return null;
   switch (type) {

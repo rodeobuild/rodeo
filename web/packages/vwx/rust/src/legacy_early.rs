@@ -223,6 +223,10 @@ pub fn early_body(typ: u8, body: &[u8]) -> R<Conv> {
     if SLOTTED.contains(&typ) {
         return Ok(opt(with_slot(body)?));
     }
+    // a line type already in the 2018+ shape keeps its dashes in it (Vectorworks 2019 saves them so)
+    if typ == 96 && body.len() == crate::legacy_late::LINE_TYPE_NEW {
+        return Ok(Conv::Bytes(body.to_vec()));
+    }
     if LEFT_OUT.contains(&typ) {
         return Ok(Conv::Null);
     }

@@ -26,7 +26,7 @@ function squeeze(ctx: CanvasRenderingContext2D, font: string | undefined): numbe
   let k = squeezes.get(font);
   if (k === undefined) {
     ctx.save();
-    ctx.font = `100px "${font}", ${FONT}`;
+    ctx.font = `100px ${families(font)}`;
     const own = ctx.measureText(SQUEEZE_SAMPLE).width;
     ctx.font = `100px ${FONT}`;
     const fallback = ctx.measureText(SQUEEZE_SAMPLE).width;
@@ -37,9 +37,18 @@ function squeeze(ctx: CanvasRenderingContext2D, font: string | undefined): numbe
   return k;
 }
 
+/**
+ * The CSS family list for a font name (quotes taken out). The editor's bundled Inter is registered
+ * as "Inter Variable" (tokens.css), so a canvas asking for "Inter" would miss it and draw Arial.
+ */
+export function families(name: string | undefined): string {
+  if (!name) return FONT;
+  return `${name === "Inter" ? `"Inter Variable", "Inter"` : `"${name}"`}, ${FONT}`;
+}
+
 /** The CSS font a text like `shape` is drawn in at `size`, its font named `name` (quotes taken out). */
 function cssFont(shape: Shape, size: number, name: string | undefined): string {
-  return `${shape.italic ? "italic " : ""}${shape.bold ? "bold " : ""}${size}px ${name ? `"${name}", ${FONT}` : FONT}`;
+  return `${shape.italic ? "italic " : ""}${shape.bold ? "bold " : ""}${size}px ${families(name)}`;
 }
 
 /** How far `line` runs, in world units, set as a text like `shape` (its size, font, bold, italic). */

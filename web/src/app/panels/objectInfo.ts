@@ -61,7 +61,7 @@ import { openContextMenu } from "../menu.ts";
 import { isDerivedId } from "../scene.ts";
 import { CORNER_TYPES, type CornerType, chooseCornerType, clampDiameter, cornerTypeOf, diametersAfterResize, diametersForEdit, sameDiameters } from "./roundRectCorners.ts";
 import { layerInfo, setViz, store } from "../state.ts";
-import { H_ALIGN, MM_PER_PT, V_ALIGN, followClassStyle, followStyle, fontChoices, fontOf, textStyles } from "../textMenu.ts";
+import { H_ALIGN, INSTALLED_FONT, MM_PER_PT, V_ALIGN, chooseInstalledFonts, followClassStyle, followStyle, fontChoices, fontOf, installedFontOption, textStyles } from "../textMenu.ts";
 import { textureRows } from "../textureMapping.ts";
 import { formatArea, formatLength, parseLength } from "@rodeo.build/vwx/units";
 import { markerList, markerText, mils, sameMarker, thicknessList } from "../optionLists.ts";
@@ -1434,6 +1434,7 @@ function textSection(o: ObjectInfo, shape: Shape): HTMLElement {
   const fonts = [
     ...(font ? [] : [{ value: "", label: "Unknown font", disabled: true }]),
     ...[...own, ...common].map((f) => ({ value: f, label: f })),
+    ...installedFontOption(),
   ];
   const styles = textStyles();
   const byClass = followClassStyle(o);
@@ -1464,7 +1465,7 @@ function textSection(o: ObjectInfo, shape: Shape): HTMLElement {
                 ),
               ]
             : []),
-          wide(field("Font", selectInput(fonts, font ?? "", (v) => style("Text font", { font: v })))),
+          wide(field("Font", selectInput(fonts, font ?? "", (v) => (v === INSTALLED_FONT ? void chooseInstalledFonts() : style("Text font", { font: v }))))),
           grid(
             flag("Bold", !!shape.bold, (bold) => ({ bold })),
             flag("Italic", !!shape.italic, (italic) => ({ italic })),
