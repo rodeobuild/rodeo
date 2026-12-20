@@ -42,6 +42,7 @@ pub mod retaining_shapes;
 pub mod road_shapes;
 pub mod sea_outline;
 pub mod shadow_grid;
+pub mod soil_triangle;
 pub mod ground_study;
 pub mod site_model;
 pub mod soil_profile;
@@ -102,6 +103,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         31 => wind_rose::call(own, &input),
         32 => climate_chart::call(own, &input),
         33 => ground_block::call(own, &input),
+        34 => soil_triangle::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
