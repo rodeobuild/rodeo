@@ -11,6 +11,7 @@ import { TOOL_ICON, UI_ICON } from "../../app/icons.ts";
 import { QUICK_PREFS } from "../../app/quickPrefs.ts";
 import { shortcutText, type Row } from "../../app/menu.ts";
 import { allMenus } from "../../app/menubar.ts";
+import { readingMenus } from "../../app/picturesWarm.ts";
 import { savedViews } from "../../app/panels/views.ts";
 import { store } from "../../app/state.ts";
 import { allTools } from "../../app/toolbar.ts";
@@ -71,7 +72,9 @@ export function commandItems(): Item[] {
         if (LIST_MENUS.has(path)) continue;
         let sub: readonly Row[];
         try {
-          sub = typeof row.items === "function" ? row.items() : row.items;
+          // read for the list, not opened: the Bitmap submenu's raster warm-up waits for real picture work
+          const items = row.items;
+          sub = typeof items === "function" ? readingMenus(items) : items;
         } catch {
           continue;
         }

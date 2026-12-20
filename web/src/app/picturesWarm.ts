@@ -10,10 +10,12 @@ import { warmFormat } from "./formatWarm.ts";
 export const PICTURE_TOOLS: ReadonlySet<string> = new Set(["pxselect", "paint", "pxcrop"]);
 
 let started = false;
+/** Above 0 while code reads menu rows without a person opening them (search's command list): no warm-up then. */
+let reading = 0;
 
 /** Starts raster's warm-up, once per page. */
 export function warmPictures(): void {
-  if (started) return;
+  if (started || reading > 0) return;
   started = true;
   void warmFormat("raster");
 }
@@ -21,4 +23,14 @@ export function warmPictures(): void {
 /** Whether a drawing holds a picture (an image object) on any layer: the drawing shown with one starts the warm-up. */
 export function holdsPictures(doc: VwxDocument): boolean {
   return doc.layers().some((l) => doc.objects(l.id).some((o) => doc.object(o.id)?.shape?.kind === "image"));
+}
+
+/** Runs `read` without starting the warm-up: for walks over the menus (the Bitmap submenu builds its rows on reading). */
+export function readingMenus<T>(read: () => T): T {
+  reading++;
+  try {
+    return read();
+  } finally {
+    reading--;
+  }
 }
