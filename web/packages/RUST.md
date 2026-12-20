@@ -1547,3 +1547,73 @@ Where the time goes: a profile of tideChart and shadowPlan with the modules load
 ### Studies: the draw and kit maths (site module 30, ops 3001 to 3006, sitekit, 2026-12-20)
 draw.ts and kit.ts's number work moved to `site/rust/src/draw_kit.rs`: `arcPoints` (3001), kit's `sector` (3002), the point box that `bounds` ends with (3003, `boxOf`), a text's four corners (3004, the corners only; the width and height stay in TypeScript), moonDisc's limb and terminator (3005, `moonLimb`) and sunDisc's twelve rays (3006, `sunRays`). Each TypeScript body is kept as `...Ts` (arcPointsTs, sectorTs, boxOfTs, moonLimbTs, sunRaysTs). Labels, pens and fills stay in TypeScript. Check: `site/src/drawKitWasm.check.ts`, 17,510 comparisons against main's bodies frozen in `drawKitMain.ref.ts` (boundsMain, sectorMain, moonLimbMain, sunRaysMain, arcPointsMain): 1,500 arcs and limbs, 800 point boxes with non-finite points, 400 seeded drawings of every item kind, each with the module in use and with it off, and each module answer also asked with wasm.strict; 0 failures. The degenerate cases (zero and NaN sweeps, zero radius, an empty drawing, an infinite sweep, which throws a RangeError in main and in the module's hand-back) agree.
 Timing (after the port, same method as the before numbers above, 120 frames of default settings, best of 2, astro and site modules loaded): sunSection 0.13 ms a frame (16 ms per 120), tideForces 0.62, tideLevels 1.38, tideChart 12.05, climateChart 0.10, moonPhases 0.79, daylight 0.65, moonPath 0.86, windRose 0.09, groundSection 1.15, groundBlock 1.01, soilTexture 0.15, shadowPlan 31.46 (3,775 ms per 120). The before numbers were within 10 percent of these, so the routed helpers cost nothing measurable on the heavy kinds, and they do not speed them up either. Warm, best of 3 (drawKitWasm.check.ts): an arc of 360 degrees (91 points) TypeScript 10.4 ms and module 11.8 ms per 2,000 calls; bounds of 60 items main's TypeScript 0.7 ms and routed 1.4 ms per 500. Weak points: each call copies its numbers in and out, so one arc or one box is slower on the module; `bounds` now gathers every point in a list before the box op, which copies the whole list. Not routed yet: the per-kind geometry of the study kinds (the next part of this team's brief).
+## Theatre scenes: scene transitions (team U, 2026-12-20; stage module 53, ops 5301 to 5308)
+
+`transitions.ts` moved into `stage/src/transitions.ts` (the whole file, with its `...Ts` bodies). The editor's
+`features/theatre/scenes/transitions.ts` is now a one-line re-export. Rust: `stage/rust/src/transitions.rs`.
+- Ops: posesAt 5301 (one entry per id, in TypeScript's union order), footprint 5302, overlap 5303, clashesAt 5304 (one
+  scrub step), sweep 5305 (the whole change, all samples, in one call; the TypeScript keys the pairs by id as before),
+  moveMatrix 5306, spikes 5307 (scene a's pieces on stage, with the stage frame), rectangleOf 5308 (null when not a rectangle).
+  The pieces go across as one table of 15 numbers a piece (footprint, base pose, scene a's pose, scene b's pose).
+- Checks: `stage/src/transitionsWasm.check.ts`: 206,994 comparisons, 101,828 answers from the module (52,301 clashes among
+  them), 0 differences against `transitionsTs` (the `...Ts` bodies) and `transitionsMain.ref.ts` (main's file, frozen).
+  Seeded inputs: overlapping, touching and disjoint pieces, quarter and odd turns, zero, negative and NaN sizes, 40 pieces,
+  ids missing from one scene, ids that are not pieces, flown-out poses, NaN coordinates, sweeps at steps 0, 1, 2, 2.5, 10,
+  24 and NaN. The editor's `transitions.check.ts` passes.
+- Timings (best of three warm, Node): sweep of 40 pieces TypeScript 7,326 µs, module 792 µs; one scrub step (clashesAt, 40
+  pieces) 280 against 32 µs; spikes of 40 pieces 7.6 against 7.8 µs; posesAt of 40 pieces 3.9 against 6.7 µs; overlap of
+  two quads 0.30 against 0.73 µs.
+- Weak points: posesAt and overlap are slower in the module than in TypeScript: each call crosses a table, and the
+  arithmetic is a few dozen operations. The editor calls overlap from nowhere (only the check does); the scrub step runs
+  clashesAt, which does its overlap tests inside the module. posesAt is one call a scrub step beside clashesAt; a later
+  port could fold posesAt into clashesAt.
+- Left as TypeScript: sceneDiff (it words the shift plot's rows through the caller's `format`), spikeLegs, isStill,
+  crewEstimate and the turn and distance helpers. They are a few lines each and build strings.
+- Not handled: a piece id that is an inherited key of a plain object ("constructor", "toString") reads the inherited
+  value in the TypeScript bodies, and the table reads it as NaN. The checks use no such ids.
+
+## Theatre patch: DMX sums (team U, 2026-12-20; stage module 54, ops 5401 to 5405)
+
+`dmxPatch.ts` moved into `stage/src/dmxPatch.ts` with its `...Ts` bodies, and the helpers it needs (`UNIVERSE_SIZE`,
+`spanOf`, `isPatched`, `compareText`) moved with it: the editor's `patch.ts` imports and re-exports them, and the editor's
+`dmxPatch.ts` is a one-line re-export. Rust: `stage/rust/src/dmx_patch.rs`.
+- Ops: patchIssues 5401 (the problems, in the order the TypeScript adds them), universeCells 5402 (each address's state),
+  patchRun 5403 (each row's channel number, universe and address, and the devices it lands on), freeStart 5404, and
+  nextConflict 5405 (the scan; patch order is sorted in TypeScript). Strings stay in TypeScript: a channel's trimmed text and
+  an id each cross as a code, so duplicate ids find the same row a Map of the rows finds (the last one).
+- Left as TypeScript: patchOrder and the sorts (they compare channels with `naturalCompare`, which is localeCompare with
+  ICU options, not portable to Rust), unpatched, nextChannel, universeCells' id lists (strings), patchRun's row objects
+  (the spreads keep each row's keys in order).
+- Checks: `stage/src/dmxPatchWasm.check.ts`: 20,848 comparisons, 10,424 module answers (7,990 problems and 97 landed
+  devices among them), 0 differences against `dmxPatchTs` bodies and main's `dmxPatchMain.ref.ts` (frozen, with the four
+  helpers it used). Seeded rows: unpatched devices (universe or address 0 or NaN), addresses on both sides of 512,
+  footprints of 0 to 600 and fractions, channels with spaces, blanks and duplicates, repeated ids, runs with every field
+  choice and odd starts and increments, missing ids, skip sets, spans of 0, fractions and NaN. The editor's
+  `dmxPatch.check.ts` and `patch.check.ts` pass.
+- Timings (2,000 rows, best of three warm): patchIssues 561 µs TypeScript against 791 µs module; universeCells 142 against
+  150 µs; nextConflict 5,245 against 5,307 µs (both dominated by the TypeScript sort); freeStart 59 against 84 µs.
+- Weak points: patchIssues and freeStart are slower in the module. patchIssues' work is small (the inner loop stops at the
+  first device past the address), and the module's events come back to be replayed into Sets in TypeScript, which costs
+  as much as the pairs did. freeStart builds a 514-entry table per universe in the module as the TypeScript does, and its
+  call crosses the rows. nextConflict's module part is a scan over flags; the sort decides its time.
+
+## Theatre docs: the Magic Sheet (team U, 2026-12-20; stage module 55, ops 5501 to 5504)
+
+`magicSheet.ts` moved into `stage/src/magicSheet.ts` (the whole file; it already imported only stage modules). The
+editor's `features/theatre/docs/magicSheet.ts` is a one-line re-export. Rust: `stage/rust/src/magic_sheet.rs`.
+- Ops: dotsOf 5501 (each channel's mean stage point, from the members' focus or hanging point), clearSpot 5502, boxCore
+  5503 (boxOf's numbers: the bubbles placed, pushed apart, the clear spots, the box's size and each bubble's centre) and
+  packRows 5504 (magicLayout's row offsets and the sheet's right and bottom edges). boxOf and magicLayout compose these;
+  they have no operation of their own.
+- Left as TypeScript: the grouping (systemsOf, its names and the colour words), mostColour, wrap, the legend, the colour
+  chips, the drawing's objects and the page's centring transform. They are strings or a sort.
+- Checks: `stage/src/magicSheetWasm.check.ts`: 4,593 comparisons, 2,244 module answers over 8,366 made-up fixtures, 0
+  differences against the TypeScript bodies (dotsOfTs, clearSpotTs, boxCoreTs, packRowsTs), against main's magicSheet.ts
+  (`magicSheetMain.ref.ts`, frozen; its clearSpot, dotsOf and boxOf exported for the check), and with the module handed back
+  (the whole sheet on the TypeScript path, against main). Seeded fixtures: channels on one point and spread over 16 m, blank,
+  spaced and repeated channels, unchanneled instruments, focus and hanging points, NaN focus, all three groupings, pages of
+  120 to 800 mm, bubbles of 3 to 12 mm, frames at the quarter turns and odd angles, sheets of 0 to 80 fixtures. The
+  editor's `magicSheet.check.ts` passes.
+- Timing, a magic sheet of 500 fixtures (best of three warm, Node): module 832 µs, TypeScript 3,666 µs.
+- Weak points: none measured. clearSpot runs only inside boxCore's module path, so on its own (one call) it is a
+  crossing for a few hundred operations; its TypeScript body is not timed separately.
