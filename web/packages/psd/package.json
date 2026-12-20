@@ -24,6 +24,7 @@
     "LICENSE-*"
   ],
   "dependencies": {
+    "@rodeo.build/format": "0.2.1",
     "@rodeo.build/raster": "0.1.0",
     "polygon-clipping": "0.15.7"
   },

@@ -1,0 +1,21 @@
+[package]
+name = "rodeo-psd"
+version = "0.1.0"
+description = "@rodeo.build/psd in Rust: the PSD and PSB writer, the render layer writer, and (in progress) the reader, built to WebAssembly as psd.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); a crate using this one as a library takes
+# rodeo-psd = { path = "../../psd/rust", default-features = false }
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
+rodeo-raster = { path = "../../raster/rust", default-features = false }

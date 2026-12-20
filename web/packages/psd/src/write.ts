@@ -7,6 +7,8 @@ import { blendInfo } from "@rodeo.build/raster/blend";
 import { compositeLayers } from "./composite.ts";
 import type { PsdDoc, PsdLayer } from "./types.ts";
 import { packRow } from "./packbits.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export interface WriteOptions {
   /** write the large-document format (PSB) even when the picture is small */
@@ -328,7 +330,7 @@ function mergedPicture(rgba: Uint8ClampedArray, w: number, h: number, channels: 
  * The bytes of a PSD (or PSB) file for `doc`. The merged picture is `doc.composite` when given,
  * else the layers flattened (composite.ts). Throws when a side is too large for the format.
  */
-export function writePsd(doc: PsdDoc, opts: WriteOptions = {}): Uint8Array {
+export function writePsdTs(doc: PsdDoc, opts: WriteOptions = {}): Uint8Array {
   const w = doc.width;
   const h = doc.height;
   if (!(w >= 1 && h >= 1)) throw new Error("the picture has no size");
@@ -400,4 +402,64 @@ export function writePsd(doc: PsdDoc, opts: WriteOptions = {}): Uint8Array {
   // merged picture
   out.bytes(mergedPicture(composite, w, h, channels, big));
   return out.finish();
+}
+
+/**
+ * The bytes of a PSD (or PSB) file for `doc`: written by psd.wasm (write.rs) once the program hands it the module, else
+ * (or where the module hands the document over, as it does for a size the TypeScript refuses) by writePsdTs. The same
+ * bytes either way.
+ */
+export function writePsd(doc: PsdDoc, opts: WriteOptions = {}): Uint8Array {
+  const wire = wireDoc(doc);
+  if (wire === null) return writePsdTs(doc, opts);
+  const out = wasm.call(1, [wire, { big: opts.big === true }]);
+  return out === NO_WASM ? writePsdTs(doc, opts) : (out as Uint8Array);
+}
+
+/** The document as the module reads it: plain values, each layer's pixels as bytes; null when a picture is not bytes. */
+export function wireDoc(doc: PsdDoc): Record<string, unknown> | null {
+  const composite = doc.composite === null || doc.composite === undefined ? null : bytesOf(doc.composite);
+  if (doc.composite !== null && doc.composite !== undefined && composite === null) return null;
+  const layers: Record<string, unknown>[] = [];
+  for (const l of doc.layers) {
+    const wire = wireLayer(l);
+    if (wire === null) return null;
+    layers.push(wire);
+  }
+  return { width: doc.width, height: doc.height, ppi: doc.ppi, layers, composite };
+}
+
+function wireLayer(l: PsdLayer): Record<string, unknown> | null {
+  const rgba = l.kind === "group" ? undefined : bytesOf(l.rgba);
+  if (l.kind !== "group" && rgba === null) return null;
+  const children: Record<string, unknown>[] = [];
+  for (const c of l.children ?? []) {
+    const wire = wireLayer(c);
+    if (wire === null) return null;
+    children.push(wire);
+  }
+  return {
+    kind: l.kind,
+    name: l.name,
+    top: l.top,
+    left: l.left,
+    width: l.width,
+    height: l.height,
+    rgba,
+    blend: l.blend,
+    opacity: l.opacity,
+    fill: l.fill,
+    clipped: !!l.clipped,
+    hidden: !!l.hidden,
+    locked: !!l.locked,
+    closed: !!l.closed,
+    passThrough: !!l.passThrough,
+    children,
+  };
+}
+
+/** A typed array of bytes as a Uint8Array over the same memory, or null for anything else. */
+function bytesOf(x: ArrayLike<number>): Uint8Array | null {
+  if (x instanceof Uint8Array || x instanceof Uint8ClampedArray) return new Uint8Array(x.buffer, x.byteOffset, x.length);
+  return null;
 }

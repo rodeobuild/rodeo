@@ -463,6 +463,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-psd"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+ "rodeo-raster",
+]
+
+[[package]]
 name = "rodeo-qr"
 version = "0.1.0"
 dependencies = [

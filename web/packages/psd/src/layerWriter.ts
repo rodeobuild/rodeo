@@ -4,7 +4,9 @@
 // reads. Layers are packed as they are added, so a writer holds packed bytes, never a layer's pixels.
 // Adobe's "Photoshop File Formats Specification" describes the sections. No three.js and no DOM here.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { packBits, unpackBitsExact } from "./packbits.ts";
+import { wasm } from "./wasm.ts";
 
 /** PackBits for the layer writer's channels (the reader's and the merged picture's are in packbits.ts). */
 export { packBits };
@@ -66,6 +68,28 @@ class Out {
   zeros(n: number): void {
     if (n > 0) this.bytes(new Uint8Array(n));
   }
+
+  /** The bytes written so far. */
+  finish(): Uint8Array {
+    return concatBytes(this.parts);
+  }
+}
+
+/** The parts laid end to end. */
+function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** The bytes of a typed array of bytes (its view), or null for any other list, which the TypeScript packs. */
+function bytesView(x: ArrayLike<number>): Uint8Array | null {
+  if (x instanceof Uint8Array || x instanceof Uint8ClampedArray) return new Uint8Array(x.buffer, x.byteOffset, x.length);
+  return null;
 }
 
 /**
@@ -75,9 +99,10 @@ class Out {
 export class PsdWriter {
   readonly width: number;
   readonly height: number;
-  private readonly records: Out[] = [];
-  /** each layer's packed channels, in record order */
-  private readonly channels: Uint8Array[][] = [];
+  /** each layer's record, as bytes */
+  private readonly records: Uint8Array[] = [];
+  /** each layer's packed channels, in record order, as one run of bytes */
+  private readonly channels: Uint8Array[] = [];
   /** one row of one channel, then that row packed (the worst case: a header byte every 128) */
   private readonly row: Uint8Array;
   private readonly packed: Uint8Array;
@@ -96,6 +121,17 @@ export class PsdWriter {
   add(layer: PsdLayer): void {
     const { width, height } = this;
     if (layer.rgba.length !== width * height * 4) throw new Error(`layer "${layer.name}" has ${layer.rgba.length} bytes, not ${width * height * 4}`);
+    const pixels = bytesView(layer.rgba);
+    if (pixels) {
+      // the module packs the layer's record and channels (layer.rs); a blend mode it has no key for is the TypeScript's
+      const out = wasm.call(2, [width, height, { name: layer.name, rgba: pixels, blend: layer.blend, hidden: layer.hidden === true }]);
+      if (out !== NO_WASM) {
+        const { record, data } = out as { record: Uint8Array; data: Uint8Array };
+        this.records.push(record);
+        this.channels.push(data);
+        return;
+      }
+    }
     const data = CHANNELS.map((c) => this.packChannel(layer.rgba, c === -1 ? 3 : c, 4, true));
     const r = new Out();
     // the layer covers the whole picture: top, left, bottom, right
@@ -121,8 +157,8 @@ export class PsdWriter {
     unicodeName(extra, layer.name);
     r.u32(extra.length);
     for (const p of extra.parts) r.bytes(p);
-    this.records.push(r);
-    this.channels.push(data);
+    this.records.push(r.finish());
+    this.channels.push(concatBytes(data));
   }
 
   /**
@@ -148,21 +184,27 @@ export class PsdWriter {
     // the layers: their count, their records, then each one's channels
     let info = 2;
     for (const r of this.records) info += r.length;
-    for (const layer of this.channels) for (const c of layer) info += c.length;
+    for (const c of this.channels) info += c.length;
     const infoPadded = info + (info % 2);
     out.u32(4 + infoPadded + 4);
     out.u32(infoPadded);
     out.i16(this.records.length);
-    for (const r of this.records) for (const p of r.parts) out.bytes(p);
-    for (const layer of this.channels) for (const c of layer) out.bytes(c);
+    for (const r of this.records) out.bytes(r);
+    for (const c of this.channels) out.bytes(c);
     out.zeros(infoPadded - info);
     out.u32(0); // no global layer mask
 
-    // the merged picture: one compression for all three channels, every row's count, then the rows
-    const planes = [0, 1, 2].map((c) => this.packChannel(merged, c, 4, false));
-    out.u16(PACKBITS);
-    for (const p of planes) out.bytes(p.subarray(0, 2 * height));
-    for (const p of planes) out.bytes(p.subarray(2 * height));
+    // the merged picture: one compression for all three channels, every row's count, then the rows (layer.rs)
+    const pixels = bytesView(merged);
+    const picture = pixels ? wasm.call(3, [width, height, pixels]) : NO_WASM;
+    if (picture !== NO_WASM) {
+      out.bytes(picture as Uint8Array);
+    } else {
+      const planes = [0, 1, 2].map((c) => this.packChannel(merged, c, 4, false));
+      out.u16(PACKBITS);
+      for (const p of planes) out.bytes(p.subarray(0, 2 * height));
+      for (const p of planes) out.bytes(p.subarray(2 * height));
+    }
     return new Blob(out.parts as BlobPart[], { type: "image/vnd.adobe.photoshop" });
   }
 
