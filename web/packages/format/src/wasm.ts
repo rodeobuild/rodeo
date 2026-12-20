@@ -793,29 +793,37 @@ const MAX_KEY_RECORDS = 1 << 16;
 let epoch = 0;
 let keyCount = 0;
 
-// The shapes written in this encode, by their key numbers joined with commas (one key list has one shape, and the
-// numbers are the list's: a key list of n keys is n numbers, so the join is the list). A Written is the shape's own, so
-// its compiled writer is made once and used by every object of the shape.
-let shapeByIds = new Map<string, Written>();
+// The shapes, by their first key (a bucket each: the shapes whose key lists start with it). A Written is a key list's
+// own, kept from one encode to the next: its key records (the numbers its keys have in the message being written) and its
+// compiled writer are made once, and a shape's number is the message's, given when the message's header first names it
+// (`epoch` is the message that gave it `shape`). Bounded by MAX_CACHED_SHAPES, cleared between messages.
+let shapeCache = new Map<string, Written[]>();
+let cachedShapes = 0;
+const MAX_CACHED_SHAPES = 1 << 13;
+// the shapes the message being written has numbered so far
 let shapes = 0;
 
-// The key numbers of the object whose header is being written (putHeader's scratch).
-const idStack: number[] = [];
-// the key records of that object's keys, in the same order
-const recStack: KeyRecord[] = [];
-
-/** A shape written in this encode: its keys, its number, and how its objects' values are written. */
+/** A shape: its keys, their key records, its number in the message that last wrote it, and how its objects' values are written. */
 interface Written {
   readonly keys: readonly string[];
-  readonly shape: number;
-  /** how many of its objects this encode has written key by key */
+  /** each key's record (keyRecords), in the key list's order */
+  readonly recs: readonly KeyRecord[];
+  /** the encode (epoch) that wrote this shape's header last, and its number there */
+  epoch: number;
+  shape: number;
+  /** how many of its objects have been written (see COMPILE_AFTER) */
   uses: number;
   /** its compiled writer; null until it is made, undefined when it can't be (a __proto__ key, or no eval) */
   write: ((v: Record<string, unknown>) => void) | null | undefined;
 }
 
-/** By its first key, the last shape written that starts with it (putObject's fast path). */
-let recentShape = new Map<string, Written>();
+/** Whether two key lists are the same keys in the same order. */
+function sameKeys(a: readonly string[], b: readonly string[]): boolean {
+  const n = b.length;
+  if (a.length !== n) return false;
+  for (let i = 0; i < n; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 /**
  * The compiled writers of the shapes encodes have met often, by their key lists (JSON): each reads the shape's keys by
@@ -887,69 +895,69 @@ function putHeader(keys: string[]): Written | null {
     return null;
   }
   headerWritten = true;
-  // the last shape written whose first key is this one: when its keys are these, in this order, it is this object's
-  // shape (a key list has one shape number), and no key need be looked up
-  const recent = recentShape.get(keys[0]!);
-  if (recent !== undefined && recent.keys.length === n) {
-    let i = 1;
-    while (i < n && recent.keys[i] === keys[i]) i++;
-    if (i === n) {
-      buf[pos] = 19;
-      dv.setUint32(pos + 1, recent.shape, true);
-      pos += 5;
-      return recent;
+  // the shape of this key list, if it was met before (any message): its bucket is by the first key
+  let bucket = shapeCache.get(keys[0]!);
+  let s: Written | undefined;
+  if (bucket !== undefined) {
+    for (let j = 0; j < bucket.length; j++) {
+      if (sameKeys(bucket[j]!.keys, keys)) {
+        s = bucket[j];
+        break;
+      }
     }
   }
-  // the keys' numbers (-1 for a key not yet written: the list is then a new shape)
-  idStack.length = 0;
-  recStack.length = 0;
-  let known = true;
-  for (let i = 0; i < n; i++) {
-    const k = keys[i]!;
-    let rec = keyRecords.get(k);
-    if (rec === undefined) {
-      rec = { epoch: -1, id: -1 };
-      keyRecords.set(k, rec);
-    }
-    recStack.push(rec);
-    if (rec.epoch === epoch) idStack.push(rec.id);
-    else {
-      known = false;
-      idStack.push(-1);
-    }
+  // written already in this message: its number, with no keys
+  if (s !== undefined && s.epoch === epoch) {
+    buf[pos] = 19;
+    dv.setUint32(pos + 1, s.shape, true);
+    pos += 5;
+    return s;
   }
-  // the shape, if this key list was written before
-  if (known) {
-    const s = shapeByIds.get(idStack.join(","));
-    if (s !== undefined) {
-      buf[pos] = 19;
-      dv.setUint32(pos + 1, s.shape, true);
-      pos += 5;
-      recentShape.set(keys[0]!, s);
-      return s;
+  if (s === undefined) {
+    // the bounds, checked as a shape is added (not once a message): past MAX_CACHED_SHAPES the shapes are let go, and
+    // past MAX_KEY_RECORDS the key records with them. A message that met a shape it had let go writes its header again
+    // (a new number, its keys' numbers still its own), so the bytes decode the same; they differ only past a bound.
+    if (cachedShapes >= MAX_CACHED_SHAPES || keyRecords.size + n > MAX_KEY_RECORDS) {
+      if (keyRecords.size + n > MAX_KEY_RECORDS) keyRecords = new Map();
+      shapeCache = new Map();
+      cachedShapes = 0;
+      bucket = undefined;
     }
+    // the key records (each key's number in every message, see keyRecords), kept with the shape
+    const recs: KeyRecord[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const k = keys[i]!;
+      let rec = keyRecords.get(k);
+      if (rec === undefined) {
+        rec = { epoch: -1, id: -1 };
+        keyRecords.set(k, rec);
+      }
+      recs[i] = rec;
+    }
+    s = { keys, recs, epoch: -1, shape: -1, uses: 0, write: null };
+    if (bucket === undefined) shapeCache.set(keys[0]!, [s]);
+    else bucket.push(s);
+    cachedShapes++;
   }
+  // the header: a shape number, then each key's text where this message first names it, else its number
   buf[pos] = 18;
   dv.setUint32(pos + 1, n, true);
   pos += 5;
+  const recs = s.recs;
   for (let i = 0; i < n; i++) {
-    let id = idStack[i]!;
-    if (id < 0) {
-      const rec = recStack[i]!;
-      id = keyCount++;
-      rec.epoch = epoch;
-      rec.id = id;
-      putStr(keys[i]!);
-      idStack[i] = id;
-    } else {
+    const rec = recs[i]!;
+    if (rec.epoch === epoch) {
       room(4);
-      dv.setUint32(pos, 0x80000000 | id, true);
+      dv.setUint32(pos, 0x80000000 | rec.id, true);
       pos += 4;
+    } else {
+      rec.id = keyCount++;
+      rec.epoch = epoch;
+      putStr(keys[i]!);
     }
   }
-  const s: Written = { keys, shape: shapes++, uses: 0, write: null };
-  shapeByIds.set(idStack.join(","), s);
-  recentShape.set(keys[0]!, s);
+  s.shape = shapes++;
+  s.epoch = epoch;
   return s;
 }
 
@@ -1010,14 +1018,11 @@ function encodeScratch(v: unknown): number {
     // a new epoch: every key is unnumbered until this encode writes it (keyRecords' records are then stale)
     epoch++;
     keyCount = 0;
-    if (keyRecords.size > MAX_KEY_RECORDS) keyRecords = new Map();
-    shapeByIds.clear();
+    // the shapes' bounds are checked where a shape is added (putHeader)
     shapes = 0;
-    recentShape.clear();
     headerWritten = false;
   }
   depth = 0;
-  idStack.length = 0;
   if (!putFlat(v)) put(v);
   return pos;
 }
@@ -1112,6 +1117,11 @@ function copyMessage(r: Running, p: number): void {
   if (pos <= 64 && p + pos <= mem.length) {
     for (let i = 0; i < pos; i++) mem[p + i] = buf[i]!;
   } else mem.set(buf.subarray(0, pos), p);
+}
+
+/** What the encoder keeps between values: its shapes and its key records (for checks: the bounds hold them). */
+export function encoderTables(): { shapes: number; keys: number } {
+  return { shapes: cachedShapes, keys: keyRecords.size };
 }
 
 /** A value as bytes, as the crates read them. */

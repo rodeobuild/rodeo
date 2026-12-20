@@ -617,6 +617,28 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   check(slot.call(0, 1) === NO_WASM, "use(null) goes back to the TypeScript");
 }
 
+// ---- an answer kept across calls: the module's answer room is reused (answers up to 1 MB), so no answer may view it ----
+// Op 0 echoes its input, so each answer is the input again, through the one room the module writes answers into. The
+// answer A is kept, then calls B (same sizes, other bytes, so each overwrites the room where A sat) run; A must be the
+// same as when it was kept. Both decode modes are tried (oneBuffer shares a buffer among a call's typed arrays).
+{
+  await slot.use(bytes);
+  const snap = (v: unknown): string => JSON.stringify(v instanceof Uint8Array || ArrayBuffer.isView(v) ? [v.constructor.name, Array.from(v as unknown as ArrayLike<number>)] : v);
+  for (const oneBuffer of [false, true]) {
+    const f64 = Float64Array.from({ length: 10_000 }, (_, i) => Math.sin(i) * 1e6);
+    const u8 = Uint8Array.from({ length: 300_000 }, (_, i) => (i * 31) & 255);
+    const mk = (k: number) => ({ f: Float64Array.from({ length: 10_000 }, (_, i) => k + i), u: Uint8Array.from({ length: 300_000 }, (_, i) => (i + k) & 255), s: `call ${k}` });
+    const a1 = slot.strict(0, [f64, u8, "a"], { oneBuffer });
+    const aSnap = snap(a1);
+    const a2 = slot.strict(0, mk(7), { oneBuffer });
+    const a3 = slot.strict(0, [new Int32Array(3000).fill(-5), new Uint16Array(4000).fill(9)], { oneBuffer });
+    const a4 = slot.strict(0, "x".repeat(400_000), { oneBuffer });
+    check(snap(a1) === aSnap, `oneBuffer ${oneBuffer}: an answer kept is unchanged by later calls (the room is reused)`);
+    check(differ(a1, [f64, u8, "a"]) === "", `oneBuffer ${oneBuffer}: the kept answer is the input it echoed`);
+    check(differ(a2, mk(7)) === "" && differ(a3, [new Int32Array(3000).fill(-5), new Uint16Array(4000).fill(9)]) === "" && a4 === "x".repeat(400_000), `oneBuffer ${oneBuffer}: the later answers are their inputs`);
+  }
+}
+
 // ---- renewal: a module that holds something keeps its instance past 64 MB ----------------------------------------
 
 {

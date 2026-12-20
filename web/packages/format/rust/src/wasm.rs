@@ -44,6 +44,7 @@ pub fn is_to_typescript(message: &str) -> bool {
 #[cfg(target_arch = "wasm32")]
 mod doubling {
     use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::UnsafeCell;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     pub struct Doubling;
@@ -101,26 +102,120 @@ mod doubling {
         RESERVING.store(false, Ordering::Relaxed);
     }
 
+    /// Blocks of up to SMALL_MAX bytes (align 16 or less) are of size classes of 16 bytes, and a freed one is kept on its
+    /// class's free list (its first word links the next), up to POOL_CAP bytes in all; a class's next block is then a pop,
+    /// not dlmalloc's malloc. dlmalloc's malloc and free were a fifth of a small call's time (a building door: the input's
+    /// 17 key texts, its objects and their Vecs, the answer's buffer). Past POOL_CAP a freed block goes back to dlmalloc, so
+    /// its bytes can serve a big allocation (a chunked pool held 130 MB of freed 100-byte blocks, and a 100 MB block then
+    /// grew the memory to 465 MB; this one, 131 MB). Single-threaded (wasm32 without threads), so the pools are one cell.
+    const SMALL_MAX: usize = 256;
+    const CLASS_SHIFT: usize = 4;
+    const CLASSES: usize = SMALL_MAX >> CLASS_SHIFT;
+    const POOL_CAP: usize = 2 << 20;
+
+    struct Pools {
+        /// each class's free list: the address of its first block, 0 when it is empty
+        free: [usize; CLASSES + 1],
+        /// the bytes the free lists hold
+        pooled: usize,
+    }
+
+    struct PoolCell(UnsafeCell<Pools>);
+    // SAFETY: a wasm32 module without threads runs one thread; nothing here is shared across threads
+    unsafe impl Sync for PoolCell {}
+
+    static POOLS: PoolCell = PoolCell(UnsafeCell::new(Pools { free: [0; CLASSES + 1], pooled: 0 }));
+
+    #[inline]
+    fn is_small(size: usize, align: usize) -> bool {
+        size <= SMALL_MAX && align <= 16
+    }
+
+    /// The size class of a block of `size` bytes (1 to CLASSES; a zero size is class 1).
+    #[inline]
+    fn class_of(size: usize) -> usize {
+        (size.max(1) + (1 << CLASS_SHIFT) - 1) >> CLASS_SHIFT
+    }
+
+    #[inline]
+    unsafe fn small_alloc(c: usize) -> *mut u8 {
+        let pools = &mut *POOLS.0.get();
+        let head = pools.free[c];
+        if head != 0 {
+            pools.free[c] = *(head as *const usize);
+            pools.pooled -= c << CLASS_SHIFT;
+            return head as *mut u8;
+        }
+        let before = pages();
+        let p = System.alloc(Layout::from_size_align_unchecked(c << CLASS_SHIFT, 16));
+        double(before);
+        p
+    }
+
+    #[inline]
+    unsafe fn small_free(p: *mut u8, c: usize) {
+        let pools = &mut *POOLS.0.get();
+        let bytes = c << CLASS_SHIFT;
+        if pools.pooled + bytes <= POOL_CAP {
+            *(p as *mut usize) = pools.free[c];
+            pools.free[c] = p as usize;
+            pools.pooled += bytes;
+        } else {
+            System.dealloc(p, Layout::from_size_align_unchecked(bytes, 16));
+        }
+    }
+
     unsafe impl GlobalAlloc for Doubling {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            if is_small(l.size(), l.align()) {
+                return small_alloc(class_of(l.size()));
+            }
             let before = pages();
             let p = System.alloc(l);
             double(before);
             p
         }
         unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+            if is_small(l.size(), l.align()) {
+                let c = class_of(l.size());
+                let p = small_alloc(c);
+                if !p.is_null() {
+                    core::ptr::write_bytes(p, 0, c << CLASS_SHIFT);
+                }
+                return p;
+            }
             let before = pages();
             let p = System.alloc_zeroed(l);
             double(before);
             p
         }
         unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-            System.dealloc(p, l)
+            if is_small(l.size(), l.align()) {
+                small_free(p, class_of(l.size()));
+            } else {
+                System.dealloc(p, l)
+            }
         }
         unsafe fn realloc(&self, p: *mut u8, l: Layout, size: usize) -> *mut u8 {
-            let before = pages();
-            let q = System.realloc(p, l, size);
-            double(before);
+            let align = l.align();
+            let old_small = is_small(l.size(), align);
+            let new_small = is_small(size, align);
+            if old_small && new_small && class_of(l.size()) == class_of(size) {
+                return p;
+            }
+            if !old_small && !new_small {
+                let before = pages();
+                let q = System.realloc(p, l, size);
+                double(before);
+                return q;
+            }
+            // between a small block and a big one: a block of the new size, the bytes copied, the old one given back
+            let nl = Layout::from_size_align_unchecked(size, align);
+            let q = self.alloc(nl);
+            if !q.is_null() {
+                core::ptr::copy_nonoverlapping(p, q, l.size().min(size));
+                self.dealloc(p, l);
+            }
             q
         }
     }
@@ -148,6 +243,8 @@ const RESERVE_PER_BYTE: usize = 4;
 const MAX_RESERVE: usize = 256 << 20;
 /// Inputs from this many bytes reserve room before the call; smaller ones do not (see `call`).
 const RESERVE_FROM: usize = 4096;
+/// An answer's room up to this many bytes is kept from one call to the next and written into again (call); bigger is let go.
+const KEEP_ANSWER_ROOM: usize = 1 << 20;
 
 thread_local! {
     /// the bytes of the rooms a call's message gave over (take_room), in this call
@@ -226,7 +323,7 @@ pub unsafe fn free(p: *mut u8, len: usize) {
 pub unsafe fn call(op: u32, p: *mut u8, len: usize, f: fn(u32, Value) -> Result<Value, String>) -> u32 {
     EXTERNAL.with(|x| x.set(0));
     let input = Vec::from_raw_parts(p, len, len.max(1));
-    let parsed = value::from_message(&input).map(unpacked);
+    let parsed = value::from_message_unpacked(&input);
     drop(input);
     // the room is reserved for the whole input, its byte arrays included (they were the input's bytes, and the reader
     // scans them): reserving only the scratch's bytes made a 287 MB file's first call about 18% slower (ac28jp). A small
@@ -239,30 +336,27 @@ pub unsafe fn call(op: u32, p: *mut u8, len: usize, f: fn(u32, Value) -> Result<
             doubling::reserve(total.saturating_mul(RESERVE_PER_BYTE).min(MAX_RESERVE));
         }
     }
-    // the last result's room goes first, so a big model's bytes are not held twice
-    OUT.with(|o| *o.borrow_mut() = Vec::new());
+    // the last result's room goes first, so a big model's bytes are not held twice; a small one is kept, and this answer is
+    // written into it (a call's answer is small most times: its room is reused rather than freed and taken again)
+    let mut room = OUT.with(|o| std::mem::take(&mut *o.borrow_mut()));
+    if room.capacity() > KEEP_ANSWER_ROOM {
+        room = Vec::new();
+    }
     ENCODED.with(|e| *e.borrow_mut() = None);
     let answer = parsed.and_then(|v| f(op, v));
     let pre = ENCODED.with(|e| e.borrow_mut().take());
     let (status, bytes) = match answer {
         // an answer the operation encoded itself (`encoded`): its bytes are the answer
         Ok(_) if pre.is_some() => (0, pre.unwrap_or_default()),
-        Ok(v) => (0, value::to_bytes(&v)),
+        Ok(v) => {
+            value::to_bytes_into(&v, &mut room);
+            (0, room)
+        }
         Err(message) if is_to_typescript(&message) => (2, message.as_bytes()[TO_TYPESCRIPT.len()..].to_vec()),
         Err(message) => (1, message.into_bytes()),
     };
     OUT.with(|o| *o.borrow_mut() = bytes);
     status
-}
-
-/// The input as an operation reads it. wasm.ts sends a plain number[] packed (Nums, one f64 each), so an argument list
-/// of numbers alone (`[sides, faces]`) would read as no array at all, and `input.at(i)` as undefined: the top-level
-/// value is given as an array of numbers instead. A nested number[] stays packed (read it with `Value::nums`).
-fn unpacked(v: Value) -> Value {
-    match v {
-        Value::Nums(n) => Value::Arr(n.into_iter().map(Value::Num).collect()),
-        other => other,
-    }
 }
 
 pub fn out_ptr() -> *const u8 {
