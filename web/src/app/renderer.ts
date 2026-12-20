@@ -31,6 +31,7 @@ import {
   withContainers,
 } from "@rodeo.build/vwx";
 import { prefs } from "./prefs.ts";
+import { graphicsOf, type Graphics, withGraphic } from "./viewportOverrides.ts";
 import { store } from "./state.ts";
 import { hiddenVersion } from "./hiddenObjects.ts";
 import { lockedVersion } from "./lockedObjects.ts";
@@ -119,6 +120,8 @@ const GRID_MAX_LINES = 4000;
 const GHOST_ALPHA = 0.3;
 /** how strongly the pre-selected object is outlined, against the selection's full accent */
 const PRESELECT_ALPHA = 0.45;
+/** a viewport with no class overrides */
+const NO_GRAPHICS: Graphics = new Map();
 /** grips are bigger under a finger (coarse pointers); read once, when the module loads */
 const COARSE_POINTER = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 export const HANDLE_PX = COARSE_POINTER ? 12 : 7;
@@ -515,6 +518,7 @@ export class Renderer {
     ctx.globalAlpha = 1;
     const selected = scene.expand(store.selection);
     this.drawSelection(selected, move);
+    this.drawViewportOutlines(store.selection, move);
     // what a click of the Selection tool would select, fainter (Preferences > Interactive)
     const pre = store.preselect;
     if (pre && store.tool === "select" && !store.selection.has(pre)) {
@@ -1219,6 +1223,7 @@ export class Renderer {
     if (!vp.uncropped) clipTo(ctx, vp.clip);
     ctx.transform(vp.m.a, vp.m.b, vp.m.c, vp.m.d, vp.m.e, vp.m.f);
     const shadows = new Set<DropShadow>();
+    const graphics: Graphics = scene.document ? graphicsOf(scene.document, vp.id) : NO_GRAPHICS;
     for (const layer of vp.layers) {
       if (layer.visibility === "hidden") continue;
       const layerAlpha = alpha * (layer.visibility === "grayed" || own === "grayed" ? GHOST_ALPHA : 1);
@@ -1262,8 +1267,10 @@ export class Renderer {
           shadows.add(o.shadow);
           this.drawShadow(objects, i, null, vp.scale, vp.styles);
         }
-        // the viewport's scale sets line-type dash lengths, as a design layer's own scale does
-        this.drawObject(o, shape, null, vp.scale, vp.styles?.get(o.id));
+        // the viewport's scale sets line-type dash lengths, as a design layer's own scale does; a class override
+        // sets the colours, weight and opacity the viewport draws it with
+        const override = graphics.get(o.classIndex);
+        this.drawObject(override ? withGraphic(o, override) : o, shape, null, vp.scale, vp.styles?.get(o.id));
       }
       if (via) ctx.restore();
     }
@@ -1614,6 +1621,44 @@ export class Renderer {
       }
       ctx.restore();
     }
+  }
+
+  /**
+   * A selected sheet viewport's outline in the selection colour: its crop on the sheet, or its box when it
+   * has none. A viewport has no shape of its own, so drawSelection finds only what it holds (its annotations).
+   */
+  private drawViewportOutlines(ids: ReadonlySet<string>, move: MoveDelta | null): void {
+    const doc = this.scene.document;
+    if (!doc || ids.size === 0) return;
+    const { ctx, view } = this;
+    const cull = this.cullRect();
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = 2 / view.scale;
+    for (const id of ids) {
+      const obj = doc.object(id);
+      if (!obj || obj.shape) continue;
+      const vp = doc.viewport(id);
+      if (!vp) continue;
+      const dx = move && move.ids.has(id) ? move.dx : 0;
+      const dy = move && move.ids.has(id) ? move.dy : 0;
+      if (!touches(vp.box, dx, dy, cull)) continue;
+      const pts = vp.crop ?? [
+        { x: vp.box.x0, y: vp.box.y0 },
+        { x: vp.box.x1, y: vp.box.y0 },
+        { x: vp.box.x1, y: vp.box.y1 },
+        { x: vp.box.x0, y: vp.box.y1 },
+      ];
+      ctx.save();
+      ctx.translate(dx, dy);
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   /**

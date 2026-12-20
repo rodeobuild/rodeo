@@ -570,6 +570,8 @@ const CARRIED: ReadonlySet<number> = new Set([...MOVABLE, GENERIC_SOLID, MESH_FA
 const COPIED: ReadonlySet<number> = new Set([...MOVABLE, ...TURNABLE, LIGHT, VIEWPORT]);
 /** What the clipboard takes into another drawing as an object outside any 3D object's frame. */
 const TRANSFERRED: ReadonlySet<number> = new Set([...MOVABLE, VIEWPORT]);
+/** the record format a sheet viewport keeps its class overrides in (Rodeo's own; its name is in src/app/viewportOverrides.ts) */
+const VIEWPORT_OVERRIDES = "Rodeo Viewport Overrides";
 /** What a symbol holds: shapes, plug-in objects and lights (walls and slabs not yet). */
 const SYMBOL_PARTS: ReadonlySet<number> = new Set([...MOVABLE, PLUGIN, LIGHT]);
 
@@ -6968,7 +6970,9 @@ export class Session implements EditSession {
     const tpl = this.doc.recChunks.find((r) => r.type === VIEWPORT && viewportScaleAt(r.data) !== null && viewportIsPlan(r.data) && viewportListAt(r.data) !== null);
     if (!tpl) return builtinViewportShell();
     const inside = new Set(tpl.children.filter((c) => c.type === 11).flatMap((g) => objectChildren(g)));
-    return templateOf(tpl, (r) => inside.has(r));
+    // a new viewport starts without the class overrides of the one it is copied from (web/src/app/viewportOverrides.ts)
+    const overrides = (r: Rec): boolean => r.type === RECORD && this.doc.names.get(recordFormat(r.data)) === VIEWPORT_OVERRIDES;
+    return templateOf(tpl, (r) => inside.has(r) || overrides(r));
   }
 
   setViewportLayer(id: string, layerId: string, v: Visibility): void {

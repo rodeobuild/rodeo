@@ -9,6 +9,7 @@
 
 import type { DatabaseColumnSpec, DatabaseRowSpec, EditSession, LayerInfo, NewSheetCell, NewWorksheet, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { millimetresPerUnit } from "@rodeo.build/vwx/unitSize";
+import { isInternalRecord } from "@rodeo.build/vwx/viewportGraphics";
 
 /** What the presets read of a drawing: its units, its plug-in and data record formats and their fields. */
 export interface ScheduleSource {
@@ -325,7 +326,7 @@ export function scheduleSourceOf(doc: VwxDocument): ScheduleSource {
   return {
     units: doc.info.units,
     hasPluginFormat: (name) => doc.hasPluginFormat(name),
-    recordFormats: () => doc.recordFormats(),
+    recordFormats: () => doc.recordFormats().filter((f) => !isInternalRecord(f.name)),
     recordFormatFields: (format) => doc.recordFormatFields(format),
     pluginFieldNames(name) {
       let found = names.get(name);
