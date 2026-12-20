@@ -1785,9 +1785,19 @@ export class Session implements EditSession {
   }
 
   private noneClass(): number {
-    const i = this.doc.classIndexByName(NONE_CLASS);
+    const i = this.noneClassOrNull();
     if (i === null) throw new Error('document has no "None" class');
     return i;
+  }
+
+  /** The None class: by its name, else the first class. A localised Vectorworks names it in its own language (一般 in a
+   * Japanese file, Ninguna in a Spanish one); it is the lowest class index in every sample (index 2, name index 2). */
+  private noneClassOrNull(): number | null {
+    const named = this.doc.classIndexByName(NONE_CLASS);
+    if (named !== null) return named;
+    let low: number | null = null;
+    for (const i of this.doc.classRecs.keys()) if (low === null || i < low) low = i;
+    return low;
   }
 
   // ---- layers -------------------------------------------------------------------
@@ -5320,7 +5330,7 @@ export class Session implements EditSession {
 
   /** Classes no record, viewport or style uses and no record names as text, other than "None". */
   private unusedClasses(): number[] {
-    const none = this.doc.classIndexByName(NONE_CLASS);
+    const none = this.noneClassOrNull();
     const used = new Set<number>();
     for (const r of this.doc.recChunks) {
       if (r.type !== 94 && r.type !== 55) used.add(r.classIndex);
