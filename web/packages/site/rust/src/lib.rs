@@ -57,6 +57,7 @@ pub mod wind_rose;
 pub mod climate_chart;
 pub mod ground_block;
 pub mod daylight_frame;
+pub mod moon_calendar;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -106,6 +107,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         33 => ground_block::call(own, &input),
         34 => soil_triangle::call(own, &input),
         35 => daylight_frame::call(own, &input),
+        36 => moon_calendar::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
