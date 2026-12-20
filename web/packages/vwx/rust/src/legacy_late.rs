@@ -198,12 +198,19 @@ pub fn dash_table(body: &[u8]) -> R<Vec<(Js, Vec<u8>)>> {
 
 /// The 2018+ body (from +0x50) for a 2017 record of type `typ` whose body (from its +0x48) is `body`; Null to leave the
 /// record out, Undefined when the type isn't one read here.
+/// A line type (96) in the 2018+ shape: 274 bytes, dashes inside (Vectorworks 2019 saves them so).
+pub const LINE_TYPE_NEW: usize = 274;
+
 pub fn late_body(typ: u8, body: &[u8]) -> R<Conv> {
     if SAME.contains(&typ) {
         return Ok(Conv::Bytes(body.to_vec()));
     }
     if SLOTTED.contains(&typ) {
         return Ok(opt(with_slot(body)?));
+    }
+    // a line type already in the 2018+ shape keeps its dashes in it (line_type_bodies does the 18-byte ones)
+    if typ == 96 && body.len() == LINE_TYPE_NEW {
+        return Ok(Conv::Bytes(body.to_vec()));
     }
     if let Some(&(_, len)) = SLOTTED_AT.iter().find(|(t, _)| *t == typ) {
         return Ok(if body.len() == len { opt(with_slot(body)?) } else { Conv::Null });

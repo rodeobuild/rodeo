@@ -10,6 +10,7 @@ import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { type PreviewSize, previewPngs, previewSizes } from "./resourcePreview.ts";
 import { store } from "./state.ts";
+import { families } from "./textPaint.ts";
 import { H_ALIGN, V_ALIGN, fontChoices } from "./textMenu.ts";
 import "./resourceEditor.css";
 
@@ -21,7 +22,7 @@ const PREVIEW_PITCH = 0.32;
 const PREVIEW_EM = 0.8;
 
 function cssFont(px: number, font: string): string {
-  return `${px}px "${font.replace(/"/g, "")}", Arial, sans-serif`;
+  return `${px}px ${families(font)}`;
 }
 
 /** Paints the sample lines centred in `font`, as large as the canvas holds them. */

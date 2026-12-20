@@ -21,7 +21,7 @@
 // Record data (48) keeps its 2018 body (no per-field bytes), read as 2018+'s reader reads a count of 0.
 import type { BodyConversion } from "./legacy.ts";
 import { encodeUtf16, readUtf16, setF64, setU16, setU32, u16, u32 } from "./bytes.ts";
-import { DASH_DATA_SIZE, lateBody, pluginBody, symbolDefinitionBody } from "./legacyLate.ts";
+import { DASH_DATA_SIZE, LINE_TYPE_NEW, lateBody, pluginBody, symbolDefinitionBody } from "./legacyLate.ts";
 
 const SLOT_AT = 0x38;
 const SLOT = 4;
@@ -236,6 +236,8 @@ export function earlyDashes(body: Uint8Array): Map<string, Uint8Array> {
 export function earlyBody(type: number, body: Uint8Array): BodyConversion {
   if (SAME.has(type)) return body;
   if (SLOTTED.has(type)) return withSlot(body);
+  // a line type saved in the 2018+ shape (274 bytes, its dashes in it; no dash table): Vectorworks 2019 writes these
+  if (type === 96 && body.length === LINE_TYPE_NEW) return body;
   if (LEFT_OUT.has(type)) return null;
   // mesh faces and the 2017 rule's sized types (rounded rectangles, symbols, sweeps, lights)
   if (type === 41 || type === 13 || type === 15 || type === 34 || type === 81) return lateBody(type, body);
