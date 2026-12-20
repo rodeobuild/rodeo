@@ -89,6 +89,7 @@ import {
   swingBolt,
   swingBoltStep,
   swingEyeBolt,
+  swingEyeBoltStep,
   swingEyeProblem,
   swingEyeSizes,
   swingProblem,
@@ -1611,6 +1612,15 @@ export class SwingEyeBoltTool extends BoltTool {
     const s = this.swing();
     this.problem = swingEyeProblem(s);
     return this.problem ? null : swingEyeBolt(s, view, beyond);
+  }
+
+  /** The swing eye bolt placed in one call (machine op 2303, swingEyeBoltStep). */
+  protected override step(view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing | null | undefined {
+    const s = this.swing();
+    this.problem = swingEyeProblem(s);
+    if (this.problem) return null;
+    startMachineWasm();
+    return swingEyeBoltStep(s, view, beyond, at, angle);
   }
 
   override solid(): Solid | null {

@@ -579,6 +579,16 @@ export function swingEyeBoltTs(s: SwingEyeBolt, view: BoltView, beyond: number |
   return { ...d, locus: c };
 }
 
+/** A swing eye bolt placed at `at` turned by `angle` (module op 2303, swingEyeBoltStep). */
+export function swingEyeBoltStepTs(s: SwingEyeBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt(swingEyeBoltTs(s, view, beyond), at, angle);
+}
+
+export function swingEyeBoltStep(s: SwingEyeBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [...shankNumbers(s.shank), s.inside, s.outside, s.thickness, VIEWS.indexOf(view)];
+  return boltStep(2303, numbers, beyond, at, angle, () => swingEyeBoltStepTs(s, view, beyond, at, angle));
+}
+
 // ---- T-bolts --------------------------------------------------------------------------------
 
 /** A T-bolt: a square head `head` across and `thickness` high. */
