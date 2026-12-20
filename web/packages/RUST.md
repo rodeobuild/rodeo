@@ -583,7 +583,7 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
 
 **Still TypeScript in the editor (scout, 2026-12-20 evening), by hot path × size.** Under way: screen dimension layout and
 measureShape (team dims), theatre scene transitions, DMX patch and magic sheet (theatrescenes), site draw/kit helpers and
-the study kinds (sitekit), timelapse GIF (gif). Not started:
+the study kinds (sitekit; studykinds, 2026-12-20: daylight, moonPhases, moonPath, groundSection, sunSection, with windRose, climateChart, groundBlock and soilTriangle before them, in site modules 31 to 39; still TypeScript: tideForces (its picture is label placement over the sea outline), tideLevels, tideChart and shadowPlan (astro's grid and tide calls are most of their time, the frames small)), timelapse GIF (gif). Not started:
 - **3D view index building** (app/view3d.ts: fillIndex, lightTriangles, flatRuns, positionsOf, faceNormals, lineDistances):
   the lighter frame's triangle pick runs every redraw; time lightTriangles during orbit first. The rest is tied to THREE.
 - **Site model redraw assembly** (app/siteModel.ts: planParts, solidParts, contourCurves, stripes, automaticStations): the
