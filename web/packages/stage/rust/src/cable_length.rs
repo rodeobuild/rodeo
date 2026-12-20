@@ -50,15 +50,15 @@ pub fn gap_between(a: &[Pt], b: &[Pt]) -> f64 {
 }
 
 /// A rack on the drawing: its middle and its outline (cableLengthShapes.ts's RackFoot).
-struct Rack {
-    mid: Pt,
-    ring: Vec<Pt>,
+pub(crate) struct Rack {
+    pub(crate) mid: Pt,
+    pub(crate) ring: Vec<Pt>,
 }
 
 /// alongRacks(racks, from, to, near) by index (-1 or out of range: the rack is not one of the racks). Dijkstra over the
 /// racks side by side, in the TypeScript's order: the nodes are kept in the order they were first reached (a Map's order),
 /// the next one taken is the first of the least distance, and a rack is done once it is taken.
-fn along_racks(racks: &[Rack], from: i64, to: i64, near: f64) -> Option<f64> {
+pub(crate) fn along_racks(racks: &[Rack], from: i64, to: i64, near: f64) -> Option<f64> {
     let n = racks.len();
     if from < 0 || to < 0 || from as usize >= n || to as usize >= n {
         return None;

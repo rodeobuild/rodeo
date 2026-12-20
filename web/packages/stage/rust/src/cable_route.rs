@@ -243,12 +243,12 @@ fn network_op(input: &Value) -> Result<Value, String> {
 }
 
 /// nodesNear: the corners within `within` of p on the drawing (plan distance), in order.
-fn nodes_near(nodes: &[P3], p: P2, within: f64) -> Vec<usize> {
+pub(crate) fn nodes_near(nodes: &[P3], p: P2, within: f64) -> Vec<usize> {
     nodes.iter().enumerate().filter(|(_, q)| flat((q.0, q.1), p) <= within).map(|(k, _)| k).collect()
 }
 
 /// nodesAt: the corners inside the outline or within `within` of its sides, in order.
-fn nodes_at(nodes: &[P3], ring: &[P2], within: f64) -> Vec<usize> {
+pub(crate) fn nodes_at(nodes: &[P3], ring: &[P2], within: f64) -> Vec<usize> {
     nodes
         .iter()
         .enumerate()
@@ -288,11 +288,11 @@ fn nodes_inside_op(input: &Value) -> Result<Value, String> {
 }
 
 /// A network for the routes: its node count, its edges (a, b, length), and the joins at either end as Maps in order.
-struct Net {
-    count: usize,
-    edges: Vec<(usize, usize, f64)>,
-    from: Vec<(usize, f64)>,
-    to: Vec<(usize, f64)>,
+pub(crate) struct Net {
+    pub(crate) count: usize,
+    pub(crate) edges: Vec<(usize, usize, f64)>,
+    pub(crate) from: Vec<(usize, f64)>,
+    pub(crate) to: Vec<(usize, f64)>,
 }
 
 /// Reads the route wire: [count, edges (a, b, length) flat, from pairs flat, to pairs flat] (and k for shortestRoutes).
@@ -345,7 +345,7 @@ impl OrdMap {
 }
 
 /// shortestRoute: (the length, the edges by index), or None.
-fn shortest_route(net: &Net) -> Option<(f64, Vec<usize>)> {
+pub(crate) fn shortest_route(net: &Net) -> Option<(f64, Vec<usize>)> {
     let mut near: HashMap<usize, Vec<(usize, usize, f64)>> = HashMap::new();
     for (k, &(a, b, len)) in net.edges.iter().enumerate() {
         near.entry(a).or_default().push((b, k, len));
@@ -517,7 +517,7 @@ fn search(arcs: &HashMap<usize, Vec<Arc>>, start: usize, goal: usize, ban_arcs: 
 }
 
 /// shortestRoutes: up to k ways (Yen's way), shortest first, each as its length and its edges.
-fn shortest_routes(net: &Net, k: usize) -> Vec<(f64, Vec<usize>)> {
+pub(crate) fn shortest_routes(net: &Net, k: usize) -> Vec<(f64, Vec<usize>)> {
     let start = net.count;
     let goal = start + 1;
     let mut arcs: HashMap<usize, Vec<Arc>> = HashMap::new();

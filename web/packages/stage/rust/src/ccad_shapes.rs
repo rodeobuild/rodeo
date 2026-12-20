@@ -36,6 +36,8 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         6 => loop_arc_op(input),
         // rowSlots: (from; to; looped 1 or 0; then the slots taken on the side)
         7 => row_slots_op(input),
+        // circuitRedraw: (the redraw's numbers, see circuit_redraw.rs)
+        8 => crate::circuit_redraw::redraw_op(input),
         _ => Err(format!("no operation {own} in ccad_shapes")),
     }
 }
@@ -202,7 +204,7 @@ fn along_op(input: &Value) -> Result<Value, String> {
 }
 
 /// ccadShapes.ts's simplify: takes out repeated points and the middle of three in a line.
-fn simplify_pts(pts: &[P]) -> Vec<P> {
+pub(crate) fn simplify_pts(pts: &[P]) -> Vec<P> {
     let mut out: Vec<P> = Vec::with_capacity(pts.len());
     for &p in pts {
         if let Some(&last) = out.last() {
@@ -230,7 +232,7 @@ fn simplify_op(input: &Value) -> Result<Value, String> {
 }
 
 /// ccadShapes.ts's crossings: where run b's straight pieces cross run a's, as piece, x, y triples.
-fn crossings_pts(a: &[P], b: &[P]) -> Vec<f64> {
+pub(crate) fn crossings_pts(a: &[P], b: &[P]) -> Vec<f64> {
     let mut out: Vec<f64> = Vec::new();
     for i in 1..a.len() {
         let p = a[i - 1];
@@ -258,16 +260,16 @@ fn crossings_op(input: &Value) -> Result<Value, String> {
     Ok(Value::F64s(crossings_pts(&a, &b)))
 }
 
-struct Hop {
-    piece: f64,
-    at: P,
-    radius: f64,
-    down: bool,
+pub(crate) struct Hop {
+    pub(crate) piece: f64,
+    pub(crate) at: P,
+    pub(crate) radius: f64,
+    pub(crate) down: bool,
 }
 
 /// ccadShapes.ts's hopped: the run drawn with a hop over each crossing in `hops`; the points and their kind codes. Refused
 /// (handed) when a sort key is not a number, as the TypeScript's comparator would give NaN.
-fn hopped_pts(pts: &[P], hops: &[Hop]) -> Result<(Vec<P>, Vec<f64>), String> {
+pub(crate) fn hopped_pts(pts: &[P], hops: &[Hop]) -> Result<(Vec<P>, Vec<f64>), String> {
     let mut out: Vec<P> = vec![pts[0]];
     let mut kinds: Vec<f64> = vec![CORNER];
     for i in 1..pts.len() {
