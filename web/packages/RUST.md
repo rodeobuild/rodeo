@@ -602,9 +602,10 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
 - **The whole object index in the module (op 1136):** measured and not routed, by Cal's choice (vwx.md, Open questions).
 - **siteModel:** its editor-level checks can't run under Node (the interface text needs the browser's i18n).
 - **ConnectCAD redraw, what is not ported:** drawCircuit's shape assembly (the drawn() batch, attributes, text and
-  polygons), planOf's joins (joined, endOf, describe), cornersText and pointsText, circuitDrawn's fingerprint, autoHop, and
-  the cable routing pass in cableRouting.ts (circuitRouter, prime and way, which read the network and equipment). The
-  routing pass is the next whole part to port.
+  polygons), planOf's joins (joined, endOf, describe), cornersText and pointsText, circuitDrawn's fingerprint, and autoHop
+  (its hop lists are read and written as text by cornersText, so it waits on those). The cable routing pass is ported
+  (cableWays.ts, 2026-12-20; see the next ConnectCAD note).
+- ConnectCAD cable routing (cableWays.ts, module 17 ops 1711 to 1714, 2026-12-20): the whole pass is routed (the editor reads the drawing into plain data, circuitRouter keeps prime's state). The module sends the network and racks on every call, so it is slower: 250 cable paths, 400 circuits, ways after prime TypeScript 38.6 to 50.3 ms against module 112 to 193 ms; prime TypeScript 761 to 808 ms against module 794 to 879 ms. Likely cost: the wire copy of the network per call; a held network in the module would cut it. Checks: cableWaysWasm.check.ts (900 drawings, 8,247 ways, 54,000 betweens, 0 mismatches, handed cases checked), src/features/theatre/connectcad/cableRouting.check.ts (700 drawings against the frozen main reference, 0 mismatches). autoHop is not ported (it reads and writes hop lists as text through cornersText).
 - **Teams queued and not run:** redraw-whole (the redraw's scene walk in one call), building-flat (building objects'
   meshes as flat arrays), raster-first (the raster tools ahead of the rest).
 

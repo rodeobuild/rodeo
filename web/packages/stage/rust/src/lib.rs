@@ -43,6 +43,7 @@ pub mod sightline_rake;
 pub mod sightline_masking;
 pub mod sightline_seats;
 pub mod cable_route;
+pub mod cable_ways;
 pub mod ccad_shapes;
 pub mod circuit_redraw;
 pub mod gdt_shapes;
@@ -115,7 +116,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         14 => cable_sheet::call(own, &input),
         15 => ccad_shapes::call(own, &input),
         16 => hop_over::call(own, &input),
-        17 => cable_route::call(own, &input),
+        17 => match own {
+            11..=14 => cable_ways::call(own, &input),
+            _ => cable_route::call(own, &input),
+        },
         18 => reroute_shapes::call(own, &input),
         19 => panel_shapes::call(own, &input),
         20 => photometer_shapes::call(own, &input),
