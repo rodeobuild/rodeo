@@ -2,12 +2,16 @@
 // passes through, and its end. Its layers are bands between two radii, stood from the same build-ups as
 // a straight wall, and its openings are cut through every layer. The first layer is on the left of the
 // way the wall runs (outside, when it is drawn clockwise round a building); FlipSides puts it on the right.
+// The cuts across the ends, the solids and the plan are built by @rodeo.build/building/curvedWallShapes (building.wasm's ops
+// 2802 and 2801 when in use).
 
 import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import { paler } from "@rodeo.build/vwx/wallLayers";
+import { curvedArcPoint, curvedCutsOf, curvedWallGeometry } from "@rodeo.build/building/curvedWallShapes";
 import { registerBuilding } from "../engine.ts";
-import { bool, choice, hidden, info, length, text, type BuildContext, type BuildingKind, type Values } from "../kind.ts";
-import { dist, planLine, planPoly, planText, prism, pt, volume, type Built, type Face, type PlanItem, type SolidPart } from "../kit.ts";
+import { startBuildingWasm } from "../../../app/buildingWasm.ts";
+import { bool, choice, hidden, info, length, text, type BuildingKind, type Values } from "../kind.ts";
+import { dist, pt, volume, type Built, type SolidPart } from "../kit.ts";
 import { layersThickness, parseLayers, type Layer } from "../layers.ts";
 import { materialOf } from "../materials.ts";
 import { WALL_BUILD_UPS } from "../wallBuildUps.ts";
@@ -34,13 +38,6 @@ interface Arc {
   readonly r: number;
   readonly a0: number;
   readonly sweep: number;
-}
-
-/** A piece of the centre line between two marks, from `sa` to `sb` along it (mm), and the opening it is in, if any. */
-interface Interval {
-  readonly sa: number;
-  readonly sb: number;
-  readonly cut: Opening | null;
 }
 
 /**
@@ -79,7 +76,6 @@ export interface Ready {
   readonly bottom: number;
   /** +1 when the first layer is on the outside of the arc, -1 when it is on the inside */
   readonly side: number;
-  readonly intervals: readonly Interval[];
   readonly cuts: WallCuts;
 }
 
@@ -158,114 +154,6 @@ export function formatCut(c: Cut): string {
   return [c.p.x, c.p.y, c.d.x, c.d.y].map(String).join(",");
 }
 
-/** How far `q` lies on the wall's side of a cut's line: 0 on it, more on the kept side. */
-const sideOf = (c: Cut, q: Pt): number => c.d.x * (q.y - c.p.y) - c.d.y * (q.x - c.p.x);
-
-/** Within this many mm of a line a point counts as on it: float noise, not a side. */
-const ON_LINE = 1e-9;
-
-/**
- * The ring cut along a line, keeping the side the wall is on (Sutherland-Hodgman, one half-plane). A point on the line
- * is kept as itself and a crossing is added only where a corner lies clearly on each side, so no point is written twice.
- */
-function clipRing(ring: readonly Pt[], c: Cut): Pt[] {
-  const out: Pt[] = [];
-  const push = (q: Pt): void => {
-    const last = out[out.length - 1];
-    if (!last || Math.abs(last.x - q.x) > ON_LINE || Math.abs(last.y - q.y) > ON_LINE) out.push(q);
-  };
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i];
-    const b = ring[(i + 1) % ring.length];
-    const fa = sideOf(c, a);
-    const fb = sideOf(c, b);
-    if (fa >= -ON_LINE) push(a);
-    if ((fa > ON_LINE && fb < -ON_LINE) || (fa < -ON_LINE && fb > ON_LINE)) {
-      const t = fa / (fa - fb);
-      push(pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
-    }
-  }
-  return out;
-}
-
-/** A ring with the wall's end cuts applied; an empty array when nothing of it is left. Without cuts, the ring itself. */
-function clipped(ring: Pt[], cuts: WallCuts): Pt[] {
-  let out = ring;
-  for (const c of [cuts.start, cuts.end]) {
-    if (c && out.length >= 3) out = clipRing(out, c);
-  }
-  return out.length >= 3 ? out : [];
-}
-
-/**
- * Where a cut's line crosses the arc at radius r, as mm along the centre line from the start. It is searched from the
- * inside of the wall (0 for the end, the length for the start) out past the end, and it is null when the wall is on
- * the far side at the inside already, or the line is not crossed within `cap` mm beyond the end.
- */
-function crossing(arc: Arc, len: number, c: Cut, r: number, dir: 1 | -1, cap: number): number | null {
-  const from = dir > 0 ? 0 : len;
-  const reach = dir > 0 ? len + cap : -cap;
-  const f = (s: number): number => sideOf(c, arcPoint(arc, len, r, s));
-  if (f(from) < 0) return null;
-  const steps = 400;
-  let prev = from;
-  for (let k = 1; k <= steps; k++) {
-    const s = from + (reach - from) * (k / steps);
-    if (f(s) < 0) {
-      let a = prev;
-      let b = s;
-      for (let i = 0; i < 60; i++) {
-        const m = (a + b) / 2;
-        if (f(m) >= 0) a = m;
-        else b = m;
-      }
-      return (a + b) / 2;
-    }
-    prev = s;
-  }
-  return null;
-}
-
-/**
- * Where a cut meets a radius of the arc, as crossing() gives it; and when the edge at that radius runs out on the kept side
- * (the end lies inside the cut's span), the edge's end stands in for the crossing: the clip of the ring trims the rest.
- * Null when the edge starts on the far side of the cut.
- */
-function meetOrEnd(arc: Arc, len: number, c: Cut, r: number, dir: 1 | -1, cap: number): number | null {
-  const x = crossing(arc, len, c, r, dir, cap);
-  if (x !== null) return x;
-  const from = dir > 0 ? 0 : len;
-  if (sideOf(c, arcPoint(arc, len, r, from)) < 0) return null;
-  return dir > 0 ? len : 0;
-}
-
-/**
- * The cuts across the ends, worked out. A cut that does not reach the wall at all (or leaves none of it) is ignored
- * (null), and the end is then radial, as it was before the join.
- */
-function cutsOf(arc: Arc, len: number, thickness: number, side: number, startSrc: string, endSrc: string): WallCuts {
-  const cap = 3 * thickness;
-  const radii = [arc.r, arc.r + side * (thickness / 2), arc.r - side * (thickness / 2)];
-  let out: WallCuts = { start: null, end: null, startS: 0, endS: len, extStart: 0, extEnd: 0 };
-  const endCut = parseCut(endSrc);
-  if (endCut) {
-    const at = radii.map((r) => meetOrEnd(arc, len, endCut, r, 1, cap));
-    if (at.every((c) => c !== null)) {
-      const [c0, c1, c2] = at as number[];
-      out = { ...out, end: endCut, endS: c0, extEnd: Math.max(0, c1 - len, c2 - len) };
-    }
-  }
-  const startCut = parseCut(startSrc);
-  if (startCut) {
-    const at = radii.map((r) => meetOrEnd(arc, len, startCut, r, -1, cap));
-    if (at.every((c) => c !== null)) {
-      const [c0, c1, c2] = at as number[];
-      out = { ...out, start: startCut, startS: c0, extStart: Math.max(0, -c1, -c2) };
-    }
-  }
-  return out;
-}
-
 /** The layers' top and bottom offsets, the sides of the openings and the pieces of the arc, worked out, or why the settings can't be drawn. */
 export function readyOf(v: Values): Ready | string {
   const pts = threePoints(v);
@@ -285,7 +173,7 @@ export function readyOf(v: Values): Ready | string {
   const len = Math.abs(arc.sweep) * arc.r;
   const thickness = layersThickness(layers);
   const side = v.bool("FlipSides") ? Math.sign(arc.sweep) : -Math.sign(arc.sweep);
-  const cuts = cutsOf(arc, len, thickness, side, v.text("StartCut"), v.text("EndCut"));
+  const cuts = curvedCutsOf(arc, len, thickness, side, parseCut(v.text("StartCut")), parseCut(v.text("EndCut")));
   const sorted = [...ops].sort((a, b) => a.at - b.at);
   for (let i = 0; i < sorted.length; i++) {
     const o = sorted[i];
@@ -295,40 +183,11 @@ export function readyOf(v: Values): Ready | string {
     if (cuts.start && o.at - cuts.startS < o.width + 100) return "An opening is too close to a cut end of the wall.";
     if (i && o.at - o.width / 2 < sorted[i - 1].at + sorted[i - 1].width / 2 - 1e-6) return "Two openings overlap.";
   }
-  // marks along the centre line: evenly spaced pieces no longer than Smooth (8 to 128 of them), and the sides of every opening
-  // the arc runs past a radial end to reach a cut: the pieces run from its start to its end, past both
-  const lo = cuts.extStart > 0 ? -cuts.extStart : 0;
-  const hi = len + cuts.extEnd;
-  const smooth = Math.max(1, v.num("Smooth"));
-  const n = Math.min(128, Math.max(8, Math.ceil(len / smooth)));
-  const raw = [lo, hi];
-  for (let i = 1; i < n; i++) raw.push(lo + ((hi - lo) * i) / n);
-  for (const o of ops) raw.push(o.at - o.width / 2, o.at + o.width / 2);
-  const clampd = raw.map((s) => Math.min(hi, Math.max(lo, s))).sort((a, b) => a - b);
-  const marks: number[] = [];
-  for (const s of clampd) if (!marks.length || s - marks[marks.length - 1] > 0.01) marks.push(s);
-  if (marks[marks.length - 1] < hi) marks.push(hi);
-  const intervals: Interval[] = [];
-  for (let i = 0; i + 1 < marks.length; i++) {
-    const [sa, sb] = [marks[i], marks[i + 1]];
-    const mid = (sa + sb) / 2;
-    const cut = ops.find((o) => mid > o.at - o.width / 2 && mid < o.at + o.width / 2) ?? null;
-    intervals.push({ sa, sb, cut });
-  }
-  return { arc, len, layers, thickness, openings: ops, height, bottom: v.num("Bottom"), side, intervals, cuts };
-}
-
-/** The radius `u` mm across the wall from the first layer's face (u = 0); the centre line is at half the thickness. */
-const radiusAt = (w: Ready, u: number): number => w.arc.r + w.side * (w.thickness / 2 - u);
-
-/** The point at radius `r` on the arc `s` mm along the centre line from the start (past either end when s runs outside it). */
-function arcPoint(arc: Arc, len: number, r: number, s: number): Pt {
-  const a = arc.a0 + (arc.sweep * s) / len;
-  return pt(arc.c.x + r * Math.cos(a), arc.c.y + r * Math.sin(a));
+  return { arc, len, layers, thickness, openings: ops, height, bottom: v.num("Bottom"), side, cuts };
 }
 
 export function pointAt(w: Ready, r: number, s: number): Pt {
-  return arcPoint(w.arc, w.len, r, s);
+  return curvedArcPoint(w.arc, w.len, r, s);
 }
 
 /** The unit direction the centre line runs in at `s` mm along it (the way the wall is drawn, from its start). */
@@ -347,78 +206,6 @@ export function along(w: Ready, at: Pt): number {
   if (t <= sweep) return (t * w.arc.r);
   // past an end: the nearer end by angle
   return t - sweep < TAU - t ? sweep * w.arc.r : 0;
-}
-
-/** Each layer's band between its two radii, from the outside (ro) to the inside (ri). */
-function bandOf(w: Ready, layerIndex: number): { ro: number; ri: number } {
-  let u = 0;
-  for (let i = 0; i < layerIndex; i++) u += w.layers[i].thickness;
-  const a = radiusAt(w, u);
-  const b = radiusAt(w, u + w.layers[layerIndex].thickness);
-  return { ro: Math.max(a, b), ri: Math.min(a, b) };
-}
-
-/** The solids: one part per layer, its pieces between the openings and above and below them. */
-function solidsOf(w: Ready): SolidPart[] {
-  return w.layers.map((layer, li) => {
-    const zb = w.bottom + layer.bottomOffset;
-    const zt = w.bottom + w.height - layer.topOffset;
-    const { ro, ri } = bandOf(w, li);
-    const faces: Face[] = [];
-    for (const iv of w.intervals) {
-      const ring = clipped([pointAt(w, ro, iv.sa), pointAt(w, ro, iv.sb), pointAt(w, ri, iv.sb), pointAt(w, ri, iv.sa)], w.cuts);
-      if (ring.length < 3) continue;
-      if (!iv.cut) {
-        faces.push(...prism(ring, zb, zt));
-        continue;
-      }
-      // the layer is left out from the sill to the head of the opening: what is below and above it stays
-      const sill = w.bottom + iv.cut.sill;
-      const head = sill + iv.cut.height;
-      const lowTop = Math.min(zt, sill);
-      if (lowTop > zb) faces.push(...prism(ring, zb, lowTop));
-      const highBottom = Math.max(zb, head);
-      if (zt > highBottom) faces.push(...prism(ring, highBottom, zt));
-    }
-    return { role: layer.name, material: layer.material, faces };
-  });
-}
-
-/** The plan: each layer's band with an outline and a paler fill, broken at doorways; windows drawn whole, with their sides and glass. */
-function planOf(w: Ready, mark: string, ctx: BuildContext): PlanItem[] {
-  const plan: PlanItem[] = [];
-  w.layers.forEach((layer, li) => {
-    const { ro, ri } = bandOf(w, li);
-    const ink = { weight: 0.25, fill: paler(materialOf(layer.material).color) };
-    const runs: number[][] = [];
-    let run: number[] | null = null;
-    for (const iv of w.intervals) {
-      if (iv.cut && iv.cut.sill === 0) {
-        if (run) runs.push(run);
-        run = null;
-        continue;
-      }
-      if (!run) run = [iv.sa];
-      run.push(iv.sb);
-    }
-    if (run) runs.push(run);
-    for (const marks of runs) {
-      const ring = clipped([...marks.map((s) => pointAt(w, ro, s)), ...[...marks].reverse().map((s) => pointAt(w, ri, s))], w.cuts);
-      if (ring.length >= 3) plan.push(planPoly(ring, true, ink));
-    }
-  });
-  const wallOuter = Math.max(radiusAt(w, 0), radiusAt(w, w.thickness));
-  const wallInner = Math.min(radiusAt(w, 0), radiusAt(w, w.thickness));
-  for (const o of w.openings) {
-    if (o.sill === 0) continue;
-    const [s1, s2] = [o.at - o.width / 2, o.at + o.width / 2];
-    plan.push(planLine(pointAt(w, wallInner, s1), pointAt(w, wallOuter, s1), { weight: 0.13 }));
-    plan.push(planLine(pointAt(w, wallInner, s2), pointAt(w, wallOuter, s2), { weight: 0.13 }));
-    const glass = [...new Set(w.intervals.flatMap((iv) => [iv.sa, iv.sb]))].filter((s) => s >= s1 - 1e-6 && s <= s2 + 1e-6).sort((a, b) => a - b);
-    plan.push(planPoly(glass.map((s) => pointAt(w, w.arc.r, s)), false, { weight: 0.13 }));
-  }
-  if (mark) plan.push(planText(pointAt(w, wallOuter + 5 * ctx.scale, w.len / 2), mark, 2.5 * ctx.scale));
-  return plan;
 }
 
 export const curvedWall: BuildingKind = {
@@ -467,14 +254,28 @@ export const curvedWall: BuildingKind = {
     return typeof ready === "string" ? ready : null;
   },
   build(v, ctx): Built {
+    startBuildingWasm();
     const ready = readyOf(v);
     if (typeof ready === "string") throw new Error(ready);
-    const solids = solidsOf(ready);
-    const plan = planOf(ready, v.text("Mark").trim(), ctx);
+    const g = curvedWallGeometry({
+      arc: ready.arc,
+      len: ready.len,
+      thickness: ready.thickness,
+      height: ready.height,
+      bottom: ready.bottom,
+      side: ready.side,
+      layers: ready.layers.map((l) => ({ thickness: l.thickness, topOffset: l.topOffset, bottomOffset: l.bottomOffset, fill: paler(materialOf(l.material).color) })),
+      openings: ready.openings,
+      cuts: ready.cuts,
+      smooth: Math.max(1, v.num("Smooth")),
+      scale: ctx.scale,
+      mark: v.text("Mark").trim(),
+    });
+    const solids: SolidPart[] = ready.layers.map((layer, li) => ({ role: layer.name, material: layer.material, faces: g.solids[li] }));
     const openingArea = ready.openings.reduce((sum, o) => sum + o.width * Math.max(0, Math.min(o.sill + o.height, ready.height) - o.sill), 0);
     const total = solids.reduce((sum, p) => sum + volume(p.faces), 0);
     return {
-      plan,
+      plan: g.plan,
       solids,
       data: {
         Length: ctx.len(ready.len),
