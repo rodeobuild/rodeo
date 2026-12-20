@@ -563,7 +563,7 @@ function showDone(modal: Modal, entry: OwnEntry): void {
 async function unpublish(modal: Modal, entry: OwnEntry): Promise<void> {
   const ok = await confirmDialog(
     "Unpublish",
-    `Take “${entry.title}” out of the gallery? Its page goes at once. Forks stay theirs.`,
+    `Take “${entry.title}” out of the gallery? Its page goes at once.`,
     "Unpublish",
   );
   if (!ok) return;

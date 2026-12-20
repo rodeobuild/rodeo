@@ -59,7 +59,7 @@ export class PanelConnectorTool extends BaseTool {
 
   hint(): string {
     if (this.start) return `Click to place the ${this.mode === "grid" ? "grid" : "line"} of connectors · Esc cancels`;
-    if (this.mode === "single") return "Click a panel layout to add a connector, or elsewhere to start one";
+    if (this.mode === "single") return "Click a layout to add a connector, or elsewhere to start one";
     return `Click where the ${this.mode === "grid" ? "grid" : "line"} of connectors starts`;
   }
 

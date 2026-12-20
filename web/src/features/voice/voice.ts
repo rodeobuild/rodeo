@@ -20,7 +20,7 @@ import { appServer } from "../../platform/shellNet.ts";
 import { config as accountConfig, onConfig } from "../account/config.ts";
 import { askAgent, agentGate, forgetVoiceThread, replyText, type AskInput, type AskSubject } from "./agent.ts";
 import type { Pin, Word } from "./command.ts";
-import { costLine, creditTermsOf, micTip, privacyLines, readiness, speechHints, transcribeOn, type Engine, type Readiness } from "./engine.ts";
+import { costLine, creditTermsOf, introNote, micTip, readiness, speechHints, transcribeOn, type Engine, type Readiness } from "./engine.ts";
 import { installGesture } from "./gesture.ts";
 import { Listener, onDeviceStatus, warmMicrophone, type Heard } from "./listen.ts";
 import { pointingLines, readWords, splitWords, type WordOptions } from "./parse.ts";
@@ -703,7 +703,7 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
 
   // ---- the first-use card and the mic ---------------------------------------------------------
 
-  /** The first-use card: what voice does, where the speech goes, and whether to turn it on. */
+  /** The first-use card: how to talk, one line on where the speech goes, and whether to turn it on. */
   function showIntro(eng: Engine): void {
     state = "intro";
     const s = voiceSettings();
@@ -716,18 +716,18 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
             ? "Tap the mic and speak. Tap the drawing to point: “move this here”."
             : "Tap the mic and speak. Click to point: “move this here”."
           : `Hold ${keyLabel(s.key)} and speak. Click to point: “move this here”.`;
-      const terms = creditTermsOf(cfg);
-      const lines = privacyLines({
+      const note = introNote({
         browser: support.browser,
         engine: eng,
         onDevice,
         by: cfg?.voice?.by ?? null,
-        under: terms ? formatCredit(0.01, terms.currency) : null,
+        under: null,
         app: inMobileShell(),
+        credit: creditTermsOf(cfg) !== null,
       });
       const tip = micTip(support.browser, eng);
-      ui.intro("Talk to Rodeo", [first, ...lines, ...(tip ? [tip] : [])], [
-        { label: "Turn on voice", primary: true, run: () => void turnOn() },
+      ui.intro("Talk to Rodeo", first, [...note, ...(tip ? [tip] : [])], [
+        { label: "Turn on", primary: true, run: () => void turnOn() },
         { label: "Not now", run: notNow },
       ]);
     });

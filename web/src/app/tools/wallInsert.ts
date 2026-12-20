@@ -89,7 +89,7 @@ export class WallInsertTool extends BaseTool {
             { kind: "length", key: "height", label: "Height", value: s.height },
             { kind: "length", key: "sill", label: "Sill Height", value: s.sill },
           ],
-      this.id === "door" ? "A new door is drawn with these settings, in any straight wall." : "A new window is drawn with these settings, in any straight wall.",
+      this.id === "door" ? "New doors use these settings, in any straight wall." : "New windows use these settings, in any straight wall.",
     );
     if (!v) return;
     this.settings = { config: v.choice("config"), width: v.num("width"), height: v.num("height"), sill: v.num("sill") };

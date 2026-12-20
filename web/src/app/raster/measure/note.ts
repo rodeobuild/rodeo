@@ -46,7 +46,7 @@ export class NoteTool extends BaseTool {
     const g = canvasGrid();
     if (!g) {
       if (!store.session) return;
-      toast("Notes go on a picture: this drawing has none to put them on.");
+      toast("Notes need a picture: this drawing has none.");
       return;
     }
     const at = toPixel(g.box, g.w, g.h, p.raw);

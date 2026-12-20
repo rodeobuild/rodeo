@@ -140,7 +140,7 @@ function clear(): void {
 function clicked(hit: FaceHit | null, _shift: boolean, e: MouseEvent): void {
   if (!active) return;
   if (!hit) {
-    toast("That click met no face: click a face of the object to align.", "info");
+    toast("No face there: click a face to align.", "info");
     return;
   }
   const ids = objectsFor(hit.objectId);

@@ -630,7 +630,7 @@ export class SteelSectionTool extends PlaceTool {
         ...this.moreFields(),
       ],
       shape === "i"
-        ? "The flanges' inner faces slope 1 in 6. Drawn without root fillets."
+        ? "The flanges' inner faces slope 1 in 6."
         : shape === "z"
           ? "Drawn without root fillets."
           : "Both legs are the web's thickness.",
@@ -813,7 +813,7 @@ export class NailTool extends FastenerTool {
   readonly id = "nail";
   protected readonly label = "Nail";
   protected diameter = NAIL_MM;
-  protected readonly note = "A flat-headed nail: the line runs from the head to the point.";
+  protected readonly note = "A flat-headed nail.";
   protected readonly least = 3;
   protected side = nailSide;
 }
@@ -1021,7 +1021,7 @@ export class StippleTool extends TwoPointTool {
     const v = await toolPrefs(
       "Stipple Preferences",
       [{ kind: "number", key: "density", label: "Density", value: this.density, min: 1, max: 200, unit: "per cm²" }],
-      "Dots per square centimetre on paper. A gradient thins them out.",
+      "Dots per square centimetre on paper.",
     );
     if (v) this.density = v.num("density");
   }

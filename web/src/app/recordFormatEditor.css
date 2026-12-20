@@ -15,7 +15,7 @@
 .rf-head,
 .rf-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) 104px minmax(0, 1fr) 24px 24px 24px;
+  grid-template-columns: minmax(0, 1.4fr) 104px minmax(0, 1fr) 28px 28px 28px;
   align-items: center;
   gap: 4px 8px;
 }
@@ -45,7 +45,7 @@
 .rf-kind {
   width: 100%;
   min-width: 0;
-  height: var(--ctl-h-sm);
+  height: var(--ctl-h);
   font: inherit;
 }
 
@@ -63,10 +63,10 @@
   margin: 0 4px;
 }
 
-/* a row's move and remove buttons: small and quiet */
+/* a row's move and remove buttons: small and quiet, square, as tall as the fields beside them */
 .rf-btn {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: none;
   border-radius: var(--r-sm);
@@ -98,6 +98,6 @@
 @media (max-width: 520px) {
   .rf-head,
   .rf-row {
-    grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr) 24px 24px 24px;
+    grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr) 28px 28px 28px;
   }
 }

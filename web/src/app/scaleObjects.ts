@@ -78,7 +78,7 @@ async function ask(units: string | undefined): Promise<Ask | null> {
   const pickBtn = h("button", {
     cls: "btn",
     text: "Pick",
-    attrs: { type: "button", title: "Click two points in the drawing to measure the Current Distance" },
+    attrs: { type: "button", title: "Click two points to measure" },
   });
   // Pick sends the dialog through its own submit, which reads the fields without checking them (the Current Distance may be empty)
   pickBtn.addEventListener("click", () => {

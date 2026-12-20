@@ -401,7 +401,7 @@ export function outputTab(): HTMLElement {
       } else if (pictureSize && layersFileFor(p.layersFile, pictureSize.width, pictureSize.height) !== p.layersFile) {
         layersText = `A picture over ${(MAX_PSD_PIXELS / 1e6).toFixed(1)} MP saves its layers as PNG files in a zip.`;
       } else {
-        layersText = p.layersFile === "psd" ? "One PSD, layers hidden. Turn on the ones you want." : "A zip of PNG files, one a layer, each the picture's size.";
+        layersText = p.layersFile === "psd" ? "One PSD, layers hidden." : "A zip of PNG files, one a layer, each the picture's size.";
       }
     }
     setNote(layersNote, layersText, layersWarn);

@@ -69,7 +69,7 @@ export async function selectCoincidentDialog(ids: readonly string[]): Promise<vo
   const r = await showDialog<string[]>({
     title: "Select",
     okLabel: "OK",
-    body: [h("p", { cls: "muted", text: "The objects at that point, topmost first. Those picked are selected." }), list],
+    body: [h("p", { cls: "muted", text: "The objects at that point, topmost first." }), list],
     check: () => (chosen().length ? { value: chosen() } : { error: "Pick an object.", focus: list }),
   });
   if (r) {

@@ -198,7 +198,7 @@ function browse(spec: { clientId: string; save: boolean; defaultName: string; fa
       const folder = crumbs.at(-1);
       const named = drawingName(nameBox.value, spec.fallback);
       if (!folder) {
-        error.textContent = "OneDrive is still loading. Try again in a moment.";
+        error.textContent = "OneDrive is still loading. Try again.";
         error.hidden = false;
         return;
       }

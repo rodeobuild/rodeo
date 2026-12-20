@@ -184,7 +184,7 @@ export function create3DObjectFrom2D(): void {
   const env = toolEnv;
   if (!parts.length || !env) {
     setSelection([]);
-    toast("Nothing selected has a 3D version. Select 2D machine parts first.", "info");
+    toast("No 3D version. Select 2D machine parts first.", "info");
     return;
   }
   const problems: string[] = [];

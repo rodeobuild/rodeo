@@ -27,7 +27,7 @@ export async function purgeDialog(): Promise<void> {
   if (!found) return;
   const count = (k: PurgeKind): number => found.value[k].length;
   if (KINDS.every((k) => count(k.kind) === 0)) {
-    toast("Nothing to purge. Everything is in use, and no object is duplicated.", "info");
+    toast("Nothing to purge: nothing is unused or duplicated.", "info");
     return;
   }
   const boxes = KINDS.map((k) => {

@@ -55,7 +55,7 @@ async function chooseList(title: string, files: boolean): Promise<ListSource | n
   if (!doc) return null;
   const sheets = doc.resources().filter((r) => r.kind === "worksheet");
   if (!sheets.length && !files) {
-    toast("This drawing has no worksheet: make one with a report command first.", "info");
+    toast("No worksheet. Make one with a report command first.", "info");
     return null;
   }
   const select = h(
@@ -71,7 +71,7 @@ async function chooseList(title: string, files: boolean): Promise<ListSource | n
     okLabel: "OK",
     body: [
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Worksheet" }), select),
-      ...(files ? [h("p", { cls: "muted", text: "Columns are found by their headings, as the circuit reports write them." })] : []),
+      ...(files ? [h("p", { cls: "muted", text: "Columns are found by their headings." })] : []),
     ],
     check: () => ({ value: select.value }),
   });
@@ -149,7 +149,7 @@ async function assignColumns(src: ListSource): Promise<{ header: number; assigne
       const at = Number(header.value);
       const names = columnNames(rows, at);
       const assigned = selects.map((sel, i): Assignment => (sel.value === NONE ? { kind: "none" } : sel.value === RECORD ? { kind: "record", field: names[i] } : { kind: "device", field: sel.value as (typeof DEVICE_COLUMNS)[number] }));
-      if (!assigned.some((a) => a.kind === "device" && (a.field === "Make" || a.field === "Model"))) return { error: "Assign a column to Make or Model: a row's devices are found by them.", focus: selects[0] ?? header };
+      if (!assigned.some((a) => a.kind === "device" && (a.field === "Make" || a.field === "Model"))) return { error: "Assign a column to Make or Model.", focus: selects[0] ?? header };
       return { value: { header: at, assigned } };
     },
   });

@@ -85,7 +85,7 @@ const dotOf = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b
 
 function status(tool: Tool): string {
   if (tool === "offsetedge") {
-    if (offsetting) return "Move onto or off the face and click, or type an offset and press Enter";
+    if (offsetting) return "Move onto or off the face and click, or type an offset, then Enter";
     return settings.loop ? "Click a flat face near the loop of edges to offset" : "Click a flat face near the edge to offset";
   }
   if (armed) return "Move to set the distance, then click. Or type it and press Enter";

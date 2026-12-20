@@ -165,7 +165,7 @@ function askSettings(paperOf: (area: Area) => PaperSize, scale: number, viewOk: 
     alpha.disabled = !canAlpha(type.value as ImageType, color.value as ImageColor);
     quality.disabled = type.value !== "jpeg";
     // TIFF and BMP are written uncompressed, so the file is far bigger than the same picture as a PNG
-    kindNote.textContent = type.value === "tiff" || type.value === "bmp" ? `${type.value === "tiff" ? "TIFF" : "BMP"} files are not compressed and large. PNG is much smaller.` : "";
+    kindNote.textContent = type.value === "tiff" || type.value === "bmp" ? `${type.value === "tiff" ? "TIFF" : "BMP"} is uncompressed and large. PNG is much smaller.` : "";
     const d = typedDpi();
     if (d === null) {
       size.textContent = `Type a resolution of ${MIN_DPI} to ${MAX_DPI} dpi.`;

@@ -91,16 +91,22 @@
   gap: 8px;
 }
 
+/* a checkbox row is a scale height (20), not the 19 its box and text leave */
+.export-check {
+  min-height: 20px;
+}
+
 .export-label {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-/* a drop-down: sized to its row; the base's field and chevron */
+/* a drop-down: sized to its row; the base's field and chevron. As wide as the shell's wide select, so
+   "Layer size (sheets: their page)" is not cut off and the two drop-downs share one edge */
 .export-select {
   flex: none;
-  width: 150px;
-  height: var(--ctl-h-sm);
+  width: 232px;
+  height: var(--ctl-h);
 }
 
 .export-hint {

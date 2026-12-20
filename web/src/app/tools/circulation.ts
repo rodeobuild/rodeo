@@ -282,7 +282,7 @@ export class RampTool extends PlaceTool {
         { kind: "length", key: "rail", label: "Rail W", value: r.railWidth },
         { kind: "choice", key: "arrow", label: "Arrows (2D view)", value: r.arrow, options: ARROWS },
       ],
-      `The bottom's middle goes on the click, the ramp rises toward the drag.`,
+      `Click sets the bottom's middle, drag sets the ramp.`,
     );
     if (!v) return;
     const slope = ratio(v.choice("slope"));

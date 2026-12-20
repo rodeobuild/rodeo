@@ -59,7 +59,7 @@ export function printDocument(html: string): void {
         win.focus();
         win.print();
       } catch {
-        toast("The sheet can't be printed here. Export the HTML and print that.", "error");
+        toast("Can't print here. Export the HTML and print that.", "error");
       }
       release();
     },
@@ -70,7 +70,7 @@ export function printDocument(html: string): void {
     started = true;
     frame.remove();
     URL.revokeObjectURL(url);
-    toast("The print sheet did not load in time, so nothing was printed.", "error");
+    toast("The print sheet didn't load in time.", "error");
   }, LOAD_MS);
   document.body.append(frame);
 }

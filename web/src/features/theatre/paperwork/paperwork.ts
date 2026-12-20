@@ -307,7 +307,7 @@ function problemsTab(): HTMLElement {
 function exportAll(): void {
   const list = fixtures();
   if (list.length === 0) {
-    toast("Nothing to export: the drawing has no lighting instruments yet.", "info");
+    toast("Nothing to export: no lighting instruments yet.", "info");
     return;
   }
   const shop = shopOrder(list);

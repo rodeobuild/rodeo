@@ -578,7 +578,7 @@ const driver: PluginDriver = {
         const r = s ? recOf(s.doc, id) : null;
         const t = r ? clamp(num(r.value(F.time)), 0, 100) / 100 : 0;
         const q = addKeyframe(p, t);
-        if (!q) return "The camera is on a keyframe: move Time to where the new one goes.";
+        if (!q) return "The camera is on a keyframe: move Time first.";
         return { path: q, selected: keyAt(q, t) ?? selected };
       });
     } else if (widget === DELETE_KEY) {

@@ -121,7 +121,7 @@ export async function projectSharingDialog(): Promise<void> {
       okLabel: "OK",
       body: [
         h("p", {
-          text: "Project Sharing works in a drawing kept in the cloud: save it with File > Save to Cloud…, invite people with File > Share > People and Links…, and each editor can check layers out here, to change them alone while the others work live on the rest.",
+          text: "Project Sharing needs a cloud drawing: File > Save to Cloud…, then File > Share > People and Links…",
         }),
       ],
       check: () => ({ value: true }),
@@ -189,7 +189,7 @@ export async function projectSharingDialog(): Promise<void> {
         h("p", {
           cls: "muted",
           text: canEdit
-            ? "Check a layer out to change it alone: the others can still see it, but can't change it until you release it. Layers no one holds stay open to every editor."
+            ? "Check a layer out to change it alone. Others see it but can't change it until you release it."
             : "You can view this drawing; editors check layers out to change them alone.",
         }),
         list,

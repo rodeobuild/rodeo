@@ -16,11 +16,12 @@
   max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px);
   max-height: calc(100dvh - 16px);
-  padding: 14px 16px 12px;
+  padding: 20px;
   overflow: hidden;
   resize: both;
 }
 
+/* the top row: the title and its two controls, all on the scale's 28 px norm and centred on one line */
 .vg-top {
   display: flex;
   flex: none;
@@ -31,17 +32,19 @@
 
 .menu-dialog .vg-title {
   margin: 0 8px 0 0;
-  font-size: var(--fs-md);
+  font-size: var(--fs-lg);
   font-weight: var(--fw-semi);
 }
 
 .menu-dialog .vg-search {
   width: 200px;
+  height: var(--ctl-h);
   text-align: left;
 }
 
 .menu-dialog .vg-sheet {
   width: 200px;
+  height: var(--ctl-h);
 }
 
 .vg-note {
@@ -371,3 +374,15 @@
 /* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
    file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
 html:root[data-look] .menu-dialog.vg-dialog { padding: 14px 16px 12px; }
+
+/* the Classes / Design Layers switch sits in the top row at the same 28 px as the filter and sheet fields */
+.vg-top .vg-tabs {
+  padding: 0;
+}
+
+.vg-top .vg-tabs .seg-btn {
+  height: var(--ctl-h);
+}
+
+/* Work Like: the box padding again under the look, as the shell sets it */
+html:root[data-look] .menu-dialog.vg-dialog { padding: 20px; }

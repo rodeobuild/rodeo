@@ -169,7 +169,9 @@ function place(el: HTMLElement, box: DOMRect, beside: boolean, wide: boolean): v
     el.style.left = "";
   } else {
     let left = beside ? box.right - 2 : box.left;
-    if (left + w > window.innerWidth - gap) left = beside ? box.left - w + 2 : window.innerWidth - w - gap;
+    // a menu with no room to open rightwards from its button hangs from the button's right edge instead
+    // (a submenu opens on its row's other side), and only then is held inside the window
+    if (left + w > window.innerWidth - gap) left = beside ? box.left - w + 2 : Math.min(box.right - w, window.innerWidth - w - gap);
     el.style.left = `${Math.max(gap, left)}px`;
   }
 }

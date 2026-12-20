@@ -58,7 +58,7 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 
 function status(): string {
   if (settings.mode === "proximity") return first ? "Click the second solid, surface, curve or 3D locus" : "Click a solid, surface, curve or 3D locus";
-  return subject ? "Move along it to see how it bends, and click for its properties" : "Click a curve or surface";
+  return subject ? "Move along it, then click for its properties" : "Click a curve or surface";
 }
 
 const hintText = (): string => `${status()} · Esc starts over · Drag to orbit`;
@@ -329,7 +329,7 @@ function interrogate(hit: FaceHit | null, e: MouseEvent): void {
   const under = curveUnder(e, candidates);
   if (under) {
     subject = { id: under.candidate.id, curve: under.candidate, surface: null, lines: segmentsOf(under.candidate.curve) };
-    toast("Curve chosen. Move along it to see its curvature. Click for Curve Properties.", "info");
+    toast("Curve chosen. Click for Curve Properties.", "info");
     return;
   }
   const tris = hit ? trianglesAt(hit.objectId) : null;

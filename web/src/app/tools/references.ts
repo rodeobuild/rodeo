@@ -122,7 +122,7 @@ export class GridLineTool extends BaseTool {
     if (this.mode === "parallel") return n ? `Click or release at its end · Shift ${GRID_STEP_DEG}° from the last grid line` : `Drag a grid line or click its start · ${keys}`;
     if (this.mode === "radial") return n === 0 ? `Click the centre · ${keys}` : n === 1 ? "Click where the line starts, at its bubble" : "Click where it ends, along the ray from the centre";
     if (this.mode === "polyline") return n ? "Click the next corner · double-click or Enter ends it" : `Click the grid line's start · ${keys}`;
-    return this.last ? `Click where the copy goes · ${keys}` : "Draw a grid line first: Duplicate copies the last one drawn";
+    return this.last ? `Click where the copy goes · ${keys}` : "Draw a grid line first";
   }
 
   down(p: PointerInfo): void {
@@ -140,7 +140,7 @@ export class GridLineTool extends BaseTool {
       if (fresh) this.points.push(pos);
       if (p.detail >= 2 && this.points.length >= 2) this.finish(this.points, null);
     } else if (!this.last) {
-      toast("Draw a grid line first: Duplicate copies the last one drawn.", "info");
+      toast("Draw a grid line first.", "info");
     } else {
       const copy = this.copy(pos);
       this.finish(copy?.path ?? null, copy?.centre ?? null);
@@ -311,7 +311,7 @@ export class ReferenceMarkerTool extends TwoPointTool {
         { kind: "number", key: "markerAngle", label: "Marker Angle", value: this.markerDeg, min: -90, max: 90, unit: "°" },
         { kind: "number", key: "scale", label: "Marker Scale Factor", value: this.markerScale, min: 0.1, max: 20 },
       ],
-      "Sizes are on paper. Without a leader a click places the marker.",
+      "Sizes are on paper.",
     );
     if (!v) return;
     this.number = v.choice("number");

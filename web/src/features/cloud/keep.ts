@@ -60,7 +60,7 @@ function make(): void {
     art: ICON,
     artKind: "icon",
     title: "Keep this drawing in the cloud",
-    text: "A free account saves it online, so you can open it on any device, share a link and go back through its versions.",
+    text: "A free account keeps it online: any device, share links, versions.",
     action: "Save to Cloud",
     refuse: "Not now",
     wanted: applies,

@@ -296,7 +296,7 @@ export class DeviceBuilderTool extends BaseTool {
   private open = false;
 
   hint(): string {
-    return "Click where its top left goes, then describe it in the Device Builder";
+    return "Click its top left, then describe it in Device Builder";
   }
 
   async preferences(): Promise<void> {

@@ -20,7 +20,7 @@
 .option-list-head,
 .option-list-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 84px 72px 72px auto auto;
+  grid-template-columns: minmax(0, 1fr) 84px 72px 72px 28px 28px;
   gap: 8px;
   align-items: center;
 }
@@ -29,7 +29,7 @@
   color: var(--text-2);
   font-size: var(--fs-xs);
   font-weight: var(--fw-semi);
-  padding: 0 4px;
+  padding: 0;
 }
 
 /* names and styles read from the left, numbers from the right, as their fields do */
@@ -55,8 +55,11 @@
   min-width: 0;
 }
 
+/* the move and remove buttons are icons: square, the height of the fields beside them */
 .option-list-row .btn {
-  padding: 2px 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
 }
 
 .option-list-unit {
@@ -67,3 +70,5 @@
   display: flex;
   gap: 8px;
 }
+
+html:root[data-look] .option-list-row .btn { height: 28px; }

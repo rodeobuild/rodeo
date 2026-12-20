@@ -22,7 +22,7 @@ import { BaseTool, strokeScreen, type Painter, type PointerInfo } from "../tools
 import { layerScale } from "./detailing.ts";
 
 const UNSUPPORTED = "HopOver works on lines and open polygons and polylines.";
-const NOTHING = "Nothing crosses the straight piece here. Click where a line crosses it.";
+const NOTHING = "Nothing crosses here. Click where a line crosses it.";
 /** a hop's radius on paper, mm */
 const RADIUS_MM = 1.5;
 

@@ -422,7 +422,7 @@ function sliceFromGuides(): void {
     else if (b.x1 - b.x0 < 1e-6) xs.push(pixelOf(c, { x: b.x0, y: 0 }).x);
   }
   if (xs.length + ys.length === 0) {
-    toast("There are no guides to slice along. Make a straight guide (Modify › Guides › Make Guide).", "info");
+    toast("No guides to slice along. Make a straight guide (Modify › Guides › Make Guide).", "info");
     return;
   }
   const grid = gridFromCuts(xs, ys, c.w, c.h);

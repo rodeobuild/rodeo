@@ -10,7 +10,7 @@
 .array-select {
   flex: none;
   width: 170px;
-  height: var(--ctl-h-sm);
+  height: var(--ctl-h);
 }
 
 .menu-dialog-input.array-name {

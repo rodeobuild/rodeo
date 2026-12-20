@@ -25,7 +25,7 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
  * The Revit reader is built with WebAssembly SIMD (Cal, 2026-12-18: no plain copy), which Safari before 16.4 can't
  * compile. Checked before its 12 MB download, so such a browser hears why at once instead of after three failed tries.
  */
-export const SIMD_MISSING = "Revit files need a newer browser: Safari 16.4 or later, or a current Chrome, Edge or Firefox.";
+export const SIMD_MISSING = "Revit files need Safari 16.4 or later, or a current Chrome, Edge or Firefox.";
 
 /** A one-function module that uses a SIMD instruction (i8x16.splat): valid only where SIMD compiles. */
 const SIMD_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);

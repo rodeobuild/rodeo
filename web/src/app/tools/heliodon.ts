@@ -57,7 +57,7 @@ export class HeliodonTool extends BaseTool {
   }
 
   hint(): string {
-    return "Click to place a Heliodon · Preferences set its latitude, date, time";
+    return "Click to place a Heliodon";
   }
 
   move(p: PointerInfo): void {

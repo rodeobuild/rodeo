@@ -122,7 +122,7 @@ export async function cablePullReport(): Promise<void> {
     cables.push({ from: w.route.joins[0], to: w.route.joins[1], way: [...w.route.edges].sort((a, b) => a - b).join(), cable: facts.get(id)?.cable.trim() ?? "", mm: w.mm });
   }
   if (!cables.length) {
-    toast("Cable Pull Report: no cables on the cable paths. Analyze Cable Routes says why.", "info");
+    toast("No cables on the cable paths. Analyze Cable Routes says why.", "info");
     return;
   }
   await report("Cable Pull Report", cablePullRows(cables, (mm) => lengthText(s, mm)));
@@ -358,7 +358,7 @@ async function editCabling(s: EditSession, title: string, listed: readonly Cabli
       note,
       h("p", {
         cls: "muted",
-        text: `Double-click a row to show its route. OK makes the spare cables on the ${SPARE_LAYER} layer.`,
+        text: `OK makes the spare cables on the ${SPARE_LAYER} layer.`,
       }),
     );
   };

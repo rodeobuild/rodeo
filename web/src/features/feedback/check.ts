@@ -110,8 +110,7 @@ function show(b: Brought): void {
   close.addEventListener("click", () => answer("closed"));
 
   const title = `Does ${b.name} look right?`;
-  const text =
-    "Rodeo is new, and some files don't come in perfectly yet. If anything is missing or looks off, one click opens a report with a screenshot and the file attached, so we can fix it.";
+  const text = "If anything looks off, one click opens a report with a screenshot and the file.";
   card = h(
     "section",
     { cls: "fb-check", attrs: { role: "status", "aria-label": title } },

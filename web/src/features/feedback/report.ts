@@ -24,7 +24,7 @@ import { captureWorkspace } from "./capture.ts";
 
 const KINDS: readonly { kind: FeedbackKind; label: string; prompt: string }[] = [
   { kind: "bug", label: "Bug", prompt: "What went wrong, and what did you expect?" },
-  { kind: "idea", label: "Feature idea", prompt: "What would you like Rodeo to do, and what would it help you with?" },
+  { kind: "idea", label: "Feature idea", prompt: "What would you like Rodeo to do?" },
   { kind: "other", label: "Other", prompt: "Tell us anything." },
 ];
 

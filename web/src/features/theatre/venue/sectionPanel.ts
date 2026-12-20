@@ -78,7 +78,7 @@ function flagLines(r: SectionResult): HTMLElement[] {
   const lines: HTMLElement[] = [];
   if (r.flags.length === 0) lines.push(h("p", { cls: "th-note", text: "No flags." }));
   for (const f of r.flags) lines.push(noteLine(f, "th-warn"));
-  if (r.unfocused > 0) lines.push(noteLine(`${r.unfocused} ${r.unfocused === 1 ? "instrument has" : "instruments have"} no focus, so no beam is drawn for ${r.unfocused === 1 ? "it" : "them"}.`));
+  if (r.unfocused > 0) lines.push(noteLine(`${r.unfocused} ${r.unfocused === 1 ? "instrument has" : "instruments have"} no focus, so no beam is drawn.`));
   return lines;
 }
 

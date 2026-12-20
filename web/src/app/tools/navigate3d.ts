@@ -193,7 +193,7 @@ export class WalkthroughTool extends ViewingTool<WalkMode> {
     const v = await toolPrefs(
       "Walkthrough Preferences",
       [{ kind: "length", key: "height", label: "Viewer Height", value: settings.viewerHeight, zero: true }],
-      "Where the eye starts above the active layer's plane, looking level.",
+      "Eye height above the active layer's plane.",
     );
     if (v) settings.viewerHeight = v.num("height");
   }

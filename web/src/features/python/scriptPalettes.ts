@@ -333,7 +333,7 @@ function copyToMine(paletteName: string, s: Script): void {
   p.open = true;
   save();
   showScriptPalette(p.name);
-  toast(`${name} is copied to ${p.name}: double-click it to run it or edit it there.`, "info");
+  toast(`${name} copied to ${p.name}: double-click it to run or edit.`, "info");
 }
 
 function drawingScriptRows(paletteName: string, s: Script): Row[] {
@@ -360,7 +360,7 @@ function drawingSections(list: HTMLElement): void {
     for (const s of group.scripts) {
       const row = h(
         "div",
-        { cls: "row sp-script sp-kept-script", attrs: { tabindex: "0", role: "button", "aria-label": `Run ${s.name}` }, title: "Double-click (or Enter) to run on the drawing; right-click for more" },
+        { cls: "row sp-script sp-kept-script", attrs: { tabindex: "0", role: "button", "aria-label": `Run ${s.name}` }, title: "Double-click (or Enter) to run; right-click for more" },
         h("span", { cls: "sp-lang", text: s.language === "vectorscript" ? "VS" : "Py" }),
         h("span", { cls: "name", text: s.name }),
       );
@@ -390,7 +390,7 @@ function render(): void {
   body.replaceChildren(h("div", { cls: "toolbar" }, add), list);
   drawingSections(list);
   if (palettes.length === 0) {
-    if (list.childElementCount === 0) list.append(h("div", { cls: "empty", text: "No script palettes yet. Make one, then add scripts." }));
+    if (list.childElementCount === 0) list.append(h("div", { cls: "empty", text: "No script palettes yet." }));
     return;
   }
   for (const p of palettes) {
@@ -419,7 +419,7 @@ function render(): void {
     for (const s of p.scripts) {
       const row = h(
         "div",
-        { cls: "row sp-script", attrs: { tabindex: "0", role: "button", "aria-label": `Run ${s.name}` }, title: "Double-click (or Enter) to run on the drawing; right-click to edit" },
+        { cls: "row sp-script", attrs: { tabindex: "0", role: "button", "aria-label": `Run ${s.name}` }, title: "Double-click (or Enter) to run; right-click to edit" },
         h("span", { cls: "sp-lang", text: s.language === "vectorscript" ? "VS" : "Py" }),
         h("span", { cls: "name", text: s.name }),
       );
@@ -488,7 +488,7 @@ export async function addScript(language: Language, code: string, suggested: str
   p.scripts.push({ name, language, code });
   save();
   showScriptPalette(p.name);
-  toast(`${name} is in the script palette ${p.name}: double-click it to run it.`, "info");
+  toast(`${name} is in ${p.name}: double-click it to run it.`, "info");
   return true;
 }
 

@@ -74,7 +74,7 @@ export async function createRoom(): Promise<void> {
       ...lookFields(d.floor, "f"),
       { kind: "check", key: "deleteShape", label: "Delete the shape after", value: d.deleteShape },
     ],
-    "The shape is the room's inside. Walls stand outside it.",
+    "Walls stand outside the shape.",
   );
   if (!v || store.session !== s) return;
   const set: RoomSettings = {

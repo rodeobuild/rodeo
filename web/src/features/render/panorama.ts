@@ -83,7 +83,7 @@ export async function exportPanoramaDialog(): Promise<void> {
         ],
       },
     ],
-    "A 360° view from the 3D view's eye, with the Render palette's settings.",
+    "A 360° view from the 3D view's eye, using the Render palette.",
   );
   if (!v) return;
   const mode = (["shaded", "realistic", "pathtraced"] as const).find((m) => m === v.choice("mode")) ?? "realistic";

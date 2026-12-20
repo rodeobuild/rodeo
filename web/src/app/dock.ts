@@ -143,6 +143,8 @@ interface BarPlace {
 interface Layout {
   palettes: Record<string, Placement>;
   width: Record<DockSide, number>;
+  /** the dock's width is the user's own to narrow: a layout kept from before it could be has been widened once to what it was drawn at (keepDrawnWidth) */
+  widthFree: Record<DockSide, boolean>;
   /** each docking bar's height while a palette in it is unrolled */
   shelf: Record<Shelf, number>;
   /** each dock's columns' widths, left to right, when its palettes stand in two or more side by side (the width is the rail's and theirs) */
@@ -197,6 +199,8 @@ const STORAGE_KEY = "openvwx.palettes.v2";
 /** a dock's width, its rail included */
 const DEFAULT_WIDTH: Record<DockSide, number> = { left: 280, right: 280 };
 const MIN_WIDTH = 160;
+/** the right dock's width while it could not be narrower than the top bar's end (keepDrawnWidth) */
+const FORMER_RIGHT_WIDTH = 329;
 /** a column of a dock with two or more: at least this wide */
 const MIN_COL_WIDTH = 124;
 /** most columns one dock takes */
@@ -326,6 +330,7 @@ function defaults(specs: readonly PaletteSpec[]): Layout {
   return {
     palettes,
     width: { ...DEFAULT_WIDTH },
+    widthFree: { left: false, right: false },
     shelf: { top: DEFAULT_SHELF_H, bottom: DEFAULT_SHELF_H },
     columns: { left: [], right: [] },
     away: false,
@@ -369,6 +374,7 @@ function parse(specs: readonly PaletteSpec[], raw: unknown): Layout {
     }
     const w = saved.width?.[side];
     if (typeof w === "number" && Number.isFinite(w)) layout.width[side] = clamp(w, MIN_WIDTH, MAX_WIDTH * Math.max(1, layout.columns[side].length));
+    if (saved.widthFree?.[side] === true) layout.widthFree[side] = true;
     if (typeof saved.folded?.[side] === "boolean") layout.folded[side] = saved.folded[side];
     // an auto-hidden dock is a folded one
     if (saved.autoHide?.[side] === true) layout.autoHide[side] = layout.folded[side] = true;
@@ -1057,6 +1063,20 @@ export class Palettes {
   /** Whether a dock is down to its rail: folded, or with no palette open in it. */
   isNarrow(side: DockSide): boolean {
     return this.narrow(side);
+  }
+
+  /**
+   * Once for each dock: a layout kept while an open dock could not be narrower than the top bar's end
+   * over it keeps the width it was drawn at (`px`), which from now on is the user's to narrow.
+   */
+  keepDrawnWidth(side: DockSide, px: number): void {
+    if (this.layout.widthFree[side]) return;
+    this.layout.widthFree[side] = true;
+    // the right dock was drawn 329 px wide whatever its kept width (the top bar's end then), and its
+    // palettes were laid out for that: a top bar whose end has since narrowed does not narrow the dock
+    const was = side === "right" ? Math.max(px, FORMER_RIGHT_WIDTH) : px;
+    if (this.layout.columns[side].length < 2 && was > this.layout.width[side]) this.layout.width[side] = Math.min(Math.ceil(was), MAX_WIDTH);
+    this.commit();
   }
 
   /** Keeps an open dock at least `px` wide, so the top bar's end over it lines up with it. */
@@ -2328,12 +2348,25 @@ export class Palettes {
     for (const [id, el] of this.topGroups) el.hidden = id === "menus" ? !this.layout.top.menus || this.phoneQuery.matches : !this.layout.top[id] && !this.phoneQuery.matches;
   }
 
-  /** A bar rolled up or not, and moved where its place has it (none of this on a phone). */
+  /** The bars again, after the layout they sit in changed (View › Work Like). */
+  placeBars(): void {
+    for (const id of this.barBoxes.keys()) this.placeBar(id);
+  }
+
+  /**
+   * Whether the bars are fixed strips round the drawing (Rodeo's own layout, frame.css) and not cards
+   * over it: fixed, a bar is neither rolled up nor moved, and its place waits for a layout that floats it.
+   */
+  private barsFixed(): boolean {
+    return !document.documentElement.dataset.look && !this.phoneQuery.matches;
+  }
+
+  /** A bar rolled up or not, and moved where its place has it (none of this on a phone, or with the bars fixed). */
   private placeBar(id: BarId): void {
     const box = this.barBoxes.get(id);
     if (!box) return;
     const place = this.layout.barPlaces[id];
-    box.classList.toggle("hud-rolled", place.rolled && !this.phoneQuery.matches);
+    box.classList.toggle("hud-rolled", place.rolled && !this.phoneQuery.matches && !this.barsFixed());
     // the Mode bar fits its modes again to its width
     box.dispatchEvent(new Event("barroll"));
     this.fitBar(id);
@@ -2347,7 +2380,7 @@ export class Palettes {
     const area = box.closest<HTMLElement>(".stage");
     // a drawer covers the drawing's right edge: the bars keep clear of it
     const cover = this.drawer && !this.sheet.hidden ? this.sheet.offsetWidth : 0;
-    if (this.phoneQuery.matches || !area || (place.dx === 0 && place.dy === 0 && cover === 0)) {
+    if (this.phoneQuery.matches || this.barsFixed() || !area || (place.dx === 0 && place.dy === 0 && cover === 0)) {
       box.style.transform = "";
       this.barShift.delete(id);
       return;

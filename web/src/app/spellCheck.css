@@ -50,7 +50,7 @@
   flex-wrap: wrap;
   gap: 4px;
   min-height: var(--ctl-h-sm);
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 /* a suggestion: a pill-shaped chip */

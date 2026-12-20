@@ -251,7 +251,7 @@ function pieceRows(d: SceneData): HTMLElement[] {
           render();
         },
         false,
-        "Takes this piece off the set; its object stays in the drawing",
+        "Take off the set; the object stays",
       );
       return h("div", { cls: "scenes-piece" }, name, take);
     }),
@@ -262,11 +262,11 @@ function pieceRows(d: SceneData): HTMLElement[] {
 function render(): void {
   const d = sceneData();
   const cur = currentScene(d);
-  status.textContent = d.pieces.length || d.scenes.length ? `${plural(d.pieces.length, "piece")} · ${plural(d.scenes.length, "scene")}` : "A set has pieces and scenes. Start by adding the pieces.";
+  status.textContent = d.pieces.length || d.scenes.length ? `${plural(d.pieces.length, "piece")} · ${plural(d.scenes.length, "scene")}` : "Start by adding the pieces.";
   list.replaceChildren(
     ...(d.scenes.length
       ? d.scenes.map((sc, i) => sceneRow(sc, i, d, cur?.id === sc.id))
-      : [h("p", { cls: "scenes-empty", text: "No scenes yet. New Scene records where the pieces are." })]),
+      : [h("p", { cls: "scenes-empty", text: "No scenes yet." })]),
   );
   warnings.replaceChildren(...warningLines(d));
   pieces.replaceChildren(...pieceRows(d));

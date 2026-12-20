@@ -144,7 +144,7 @@ export function openSignIn(reason: string, onClose?: () => void, start: SignInSt
     area.replaceChildren(
       h("p", { cls: "acct-status", text: "Check your inbox for a sign-in link" }),
       h("p", { cls: "acct-note", text: `We sent it to ${address}. The link works for 15 minutes.` }),
-      h("p", { cls: "acct-note", text: "Open it in this browser. Your drawing stays as it is." }),
+      h("p", { cls: "acct-note", text: "Open it in this browser." }),
       h("div", { cls: "acct-row" }, resend(address), other),
     );
   };

@@ -11,7 +11,7 @@
 
 .tl-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 236px;
+  grid-template-columns: minmax(0, 1fr) 256px;
   gap: 16px;
   align-items: start;
 }
@@ -62,8 +62,14 @@
   min-width: 0;
 }
 
+/* as wide as the longest choice ("Visible design layers") needs, so none is cut off. The shell's
+   frameDialogs.css sets every choice of a field to 128 px; this outranks it (the choices are not .wide) */
+html:root:not([data-look]) .menu-dialog.tl-dialog .tl-field > .tl-select.menu-dialog-select {
+  width: 172px;
+}
+
 .tl-select {
-  width: 136px;
+  width: 172px;
   text-align: left;
 }
 

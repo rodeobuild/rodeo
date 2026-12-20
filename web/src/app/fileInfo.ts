@@ -129,7 +129,7 @@ export async function fileInfoDialog(untitled: boolean): Promise<void> {
     cls: "props-dialog",
     body: [
       h("div", { cls: "props-holder" }, list),
-      h("p", { cls: "muted", text: "The versions are the ones the file names; saving it here keeps them." }),
+      h("p", { cls: "muted", text: "Saving keeps the versions the file names." }),
     ],
     check: () => ({ value: true }),
   });

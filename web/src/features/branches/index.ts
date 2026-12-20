@@ -123,7 +123,7 @@ async function newBranch(): Promise<void> {
     try {
       await ctx.save();
     } catch (err) {
-      toast(`The branch was not started, because the drawing was not saved: ${errorMessage(err)}`);
+      toast(`The branch wasn't started. The drawing wasn't saved: ${errorMessage(err)}`);
       return;
     }
   }

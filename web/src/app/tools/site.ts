@@ -62,7 +62,7 @@ export class HardscapeTool extends OutlineTool {
         { kind: "length", key: "spacing", label: "Joint spacing", value: this.spacing },
         { kind: "number", key: "angle", label: "Joint angle", value: this.angle, min: -180, max: 180, unit: "°" },
       ],
-      "The border runs inside the outline. Joints line up with neighbouring areas.",
+      "The border runs inside the outline.",
     );
     if (!v) return;
     this.border = v.num("border");
@@ -313,7 +313,7 @@ export class PilasterTool extends PlaceTool {
         { kind: "text", key: "columnId", label: "Column ID", value: this.columnId },
         { kind: "check", key: "showId", label: "Display Column ID", value: this.showId },
       ],
-      "Click the shaft's middle on the wall's face. It stands out from the wall.",
+      "Click the shaft's middle on the wall's face.",
     );
     if (!v) return;
     this.baseSize = { width: v.num("baseWidth"), depth: v.num("baseDepth") };

@@ -411,7 +411,7 @@ export class PipeLadderTool extends TwoPointTool {
 
   hint(): string {
     if (this.start()) return super.hint();
-    return this.mode === "rect" ? "Drag the ladder's rectangle, or click a corner" : "Drag from the ladder's middle along its face, or click its middle";
+    return this.mode === "rect" ? "Drag the ladder's rectangle, or click a corner" : "Drag from the ladder's middle along its face";
   }
 
   protected shapes(a: Pt, b: Pt): Part[] | null {
@@ -607,7 +607,7 @@ export class HoistOriginTool extends PlaceTool {
 
   protected placeProblem(): string | null {
     if (!this.name) return "Give the hoist origin a Name: hoists find it by its name.";
-    return nameTaken(this.name) ? `"${this.name}" is already taken. Give the hoist origin its own Name.` : null;
+    return nameTaken(this.name) ? `"${this.name}" is already taken. Use another Name.` : null;
   }
 
   protected objectName(): string {
@@ -801,7 +801,7 @@ export class MotherGridTool extends ClicksTool {
     const v = await toolPrefs(
       "Mother Grid Preferences",
       [...sectionFields(t), { kind: "length", key: "interval", label: "Connection Interval", value: t.interval }, { kind: "length", key: "spacing", label: "Ladder Bar Spacing", value: t.ladderSpacing }],
-      `Click the start and end, a hoist at each, then the connection point.`,
+      `Click the start and end, then the connection point.`,
     );
     if (!v) return;
     this.t = { ...sectionFrom(v), interval: v.num("interval"), ladderSpacing: v.num("spacing"), direction: false };
@@ -938,7 +938,7 @@ export class RiggingLoadTool extends PathTool {
     const imperial = imperialUnits(store.session?.doc.info.units);
     const point = v.choice("point");
     const spread = v.choice("spread");
-    if (parseWeight(point, imperial) === null) toast("Point Load Weight: give a number, lb or kg if you like. It's kept as it was.", "info");
+    if (parseWeight(point, imperial) === null) toast("Point Load Weight: give a number, lb or kg. It's kept as it was.", "info");
     else this.pointWeight = point;
     if (typeof distributedWeights(spread, false, 1, store.session?.doc.info.units) === "string")
       toast("Distributed Load Weight: give a weight, or weight / length (500/10). It's kept as it was.", "info");

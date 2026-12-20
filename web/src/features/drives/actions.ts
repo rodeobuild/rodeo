@@ -38,7 +38,7 @@ async function run(job: () => Promise<void>): Promise<void> {
 
 function context(): AppContext {
   const c = appContext();
-  if (!c) throw new Error("The editor is still starting. Try again in a moment.");
+  if (!c) throw new Error("The editor is still starting. Try again.");
   return c;
 }
 

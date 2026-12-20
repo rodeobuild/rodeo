@@ -277,7 +277,7 @@ async function scheduleFormatting(start: Readonly<Record<ScheduleId, ScheduleFor
       heading("Page Formatting"),
       checkRow(headBold, "Column Headers bold"),
       checkRow(bodyBold, "Body bold"),
-      h("p", { cls: "menu-dialog-text muted", text: "The font and its size are those of the worksheets the drawing has." }),
+      h("p", { cls: "menu-dialog-text muted", text: "Font and size match the drawing's worksheets." }),
     ],
     check: () => {
       const empty = SCHEDULES.find((s) => formats[s.id].columns.length === 0);
@@ -429,7 +429,7 @@ export async function generatePaperwork(): Promise<void> {
   const session = store.session;
   if (!session) return;
   if (fixtures().length === 0) {
-    toast("This drawing has no lighting instruments to make paperwork of.", "info");
+    toast("No lighting instruments to make paperwork of.", "info");
     return;
   }
   const settings = await generateDialog(load());

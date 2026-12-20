@@ -49,7 +49,7 @@ export async function toggleBeams(): Promise<void> {
     return;
   }
   use(v);
-  if (groups.size === 0) toast("No instrument has a focus yet, so there are no beams to draw.", "info");
+  if (groups.size === 0) toast("No instrument has a focus yet.", "info");
   else v.fit();
 }
 

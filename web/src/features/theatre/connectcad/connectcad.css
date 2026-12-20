@@ -1,6 +1,12 @@
 /* ConnectCAD's Edit Sockets: a device's sockets in a dense table that scrolls, the one clicked marked. */
 
+/* the ConnectCAD dialogs: wide enough that a title like "Calculate Cable Lengths" stays on one line and
+   the settings tabs fit on one row */
 .menu-dialog.ccad-dialog {
+  width: min(560px, 100%);
+}
+
+.menu-dialog.ccad-dialog:has(.ccad-table) {
   width: min(860px, calc(100vw - 32px));
 }
 

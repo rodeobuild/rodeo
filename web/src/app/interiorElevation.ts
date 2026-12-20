@@ -140,7 +140,7 @@ export async function createInteriorElevationDialog(): Promise<void> {
       { kind: "check", key: "beyond", label: "Display extents beyond cut plane", value: true },
       { kind: "check", key: "label", label: "Use drawing label", value: true },
     ],
-    `Each look takes the nearest faces straight out from the ${room.isShape ? "shape's middle, the shape's sides bounding it across" : "marker's middle"}, ${EYE_MM / 1000} m above its layer.`,
+    `Each look takes the nearest faces straight out from the ${room.isShape ? "shape's middle" : "marker's middle"}, ${EYE_MM / 1000} m above its layer.`,
   );
   if (!v || store.session !== session) return;
   const chosen = v.choice("sheet");

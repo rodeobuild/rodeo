@@ -57,7 +57,7 @@ export async function createMultipleViewportsDialog(): Promise<void> {
       { kind: "heading", key: "views", label: "Views" },
       ...ORTHO_VIEWS.map((view) => ({ kind: "check" as const, key: view, label: view === "iso" ? "Isometric" : viewName(view, "first"), value: on(view) })),
     ],
-    `The views are centred on ${active?.kind === "sheet" ? `the sheet layer ${active.name}` : "a new sheet layer"}. Redraw them with View › Update Selected Viewports.`,
+    `Centred on ${active?.kind === "sheet" ? `the sheet layer ${active.name}` : "a new sheet layer"}. Redraw with View › Update Selected Viewports.`,
   );
   if (!v || store.session !== session) return;
   const views = ORTHO_VIEWS.filter((view) => v.flag(view));

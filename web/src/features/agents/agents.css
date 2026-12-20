@@ -31,9 +31,23 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 6px 6px 8px;
+  padding: 8px;
   border-bottom: 1px solid var(--divider);
   flex: none;
+}
+
+/* compact: its rows are 26 (the controls' compact height) with 6 above and below */
+html:root[data-density="compact"] .ag-head {
+  padding: 6px 8px;
+}
+
+html:root[data-density="compact"] .ag-head .ag-title {
+  height: 26px;
+}
+
+html:root[data-density="compact"] .ag-head .ag-icon {
+  width: 26px;
+  height: 26px;
 }
 
 .ag-title {
@@ -42,8 +56,8 @@
   gap: 4px;
   min-width: 0;
   max-width: 100%;
-  min-height: 24px;
-  padding: 2px 6px;
+  height: 28px;
+  padding: 0 6px;
   border: 0;
   border-radius: var(--r-sm);
   background: none;
@@ -268,7 +282,7 @@
   overscroll-behavior: contain;
   /* the panel keeps the newest line in view itself (panel.ts follow) */
   overflow-anchor: none;
-  padding: 12px 12px 4px;
+  padding: 8px 8px 4px;
 }
 
 /* back to the newest line, shown while the reader has scrolled up */
@@ -309,7 +323,7 @@
 /* ---- empty state ---- */
 
 .ag-empty {
-  padding: 20px 4px 8px;
+  padding: 16px 0 8px;
   color: var(--text-2);
 }
 
@@ -353,7 +367,7 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
+  gap: 4px;
 }
 
 .ag .btn.ag-sugg {
@@ -1051,7 +1065,7 @@
 
 .ag-model {
   min-width: 0;
-  padding: 2px 6px;
+  padding: 2px 4px;
   color: var(--text-soft);
   font: var(--fs-xs) var(--font);
   overflow: hidden;
@@ -1148,3 +1162,9 @@
 html:root[data-look] .ag-setup .acct-buttons .btn { height: 28px; }
 html:root[data-look] .ag-error .acct-buttons .btn { height: 28px; }
 html:root[data-look] .ag .btn.ag-sugg { height: auto; padding: 8px 12px; }
+
+/* Rodeo's own layout: a suggestion is 28 tall in one line; Work Like keeps the padding it had */
+html:root:not([data-look]) .ag .btn.ag-sugg {
+  min-height: 28px;
+  padding: 6px 10px;
+}

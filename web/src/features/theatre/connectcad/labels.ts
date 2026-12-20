@@ -409,7 +409,7 @@ export async function createLabels(): Promise<void> {
   if (!doc) return;
   const sheets = worksheetsIn(doc);
   if (!sheets.length) {
-    toast("This drawing has no worksheet. Make one with a ConnectCAD report first.", "info");
+    toast("No worksheet. Make one with a ConnectCAD report first.", "info");
     return;
   }
   const sheetLayers = doc.layers().filter((l) => l.kind === "sheet");

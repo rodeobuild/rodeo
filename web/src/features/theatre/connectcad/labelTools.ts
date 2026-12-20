@@ -35,7 +35,7 @@ abstract class LabelItemTool extends BaseTool {
   hint(): string {
     const s = store.session;
     const cell = s && this.pointer && store.activeLayerId ? labelCellAt(s.doc, store.activeLayerId, this.pointer) : null;
-    return cell ? `Click to add ${this.what} of column ${labelToolSettings.column} to every label here` : `Click in a label of a label format to add ${this.what} of a worksheet column`;
+    return cell ? `Click to add ${this.what} of column ${labelToolSettings.column} to every label here` : `Click in a label to add ${this.what} of a worksheet column`;
   }
 
   move(p: PointerInfo): void {
@@ -101,7 +101,7 @@ export class ColorCodedTextTool extends LabelItemTool {
         { kind: "length", key: "width", label: "Width", value: k.codeWidth },
         { kind: "length", key: "height", label: "Height", value: k.codeHeight },
       ],
-      "Each digit is shown in its resistor colour. Sizes are on paper.",
+      "Each digit is shown in its resistor colour.",
     );
     if (!v) return;
     k.column = Math.max(1, Math.round(v.num("column")));
@@ -125,7 +125,7 @@ export class LinkedQrTool extends LabelItemTool {
 
   async preferences(): Promise<void> {
     const k = labelToolSettings;
-    const v = await toolPrefs("Linked QR Code Preferences", [this.columnField(), { kind: "length", key: "size", label: "Draw Size", value: k.qrSize }], "The QR code holds the column's value. Sizes are on paper.");
+    const v = await toolPrefs("Linked QR Code Preferences", [this.columnField(), { kind: "length", key: "size", label: "Draw Size", value: k.qrSize }], "The QR code holds the column's value.");
     if (!v) return;
     k.column = Math.max(1, Math.round(v.num("column")));
     k.qrSize = Math.max(2, v.num("size"));

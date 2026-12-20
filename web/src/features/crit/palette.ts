@@ -107,7 +107,7 @@ export function critPalette(): HTMLElement {
       b.btn.textContent = `${b.label} ${counts[b.id]}`;
     }
     const shown = all.filter((t) => crit.filter === "all" || (crit.filter === "resolved") === t.root.resolved);
-    if (all.length === 0) status.textContent = "No comments yet. Pin or redline the drawing to start the review.";
+    if (all.length === 0) status.textContent = "No comments yet.";
     else if (shown.length === 0) status.textContent = crit.filter === "resolved" ? "No resolved threads." : "No open threads.";
     else status.textContent = "";
     list.replaceChildren(...shown.map(row));

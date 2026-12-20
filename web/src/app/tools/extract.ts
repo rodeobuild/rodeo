@@ -88,7 +88,7 @@ function load(id: string | null): boolean {
   if (id === picking.id && id !== null) return true;
   const s = store.session;
   if (!id || !s) {
-    toast("That isn't a solid or surface. Click one, such as an extrude or mesh.", "info");
+    toast("That isn't a solid or surface. Click one.", "info");
     return false;
   }
   try {
@@ -349,7 +349,7 @@ export class ExtractTool extends BaseTool {
         { kind: "check", key: "all", label: "Select All Entities", value: settings.all },
         { kind: "check", key: "planar", label: "Create Planar Objects", value: settings.planar },
       ],
-      "Create Planar Objects makes closed 3D polygons in Extract Surface.",
+      "Makes closed 3D polygons.",
     );
     if (!v) return;
     settings.tangent = v.flag("tangent");

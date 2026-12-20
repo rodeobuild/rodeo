@@ -43,7 +43,7 @@ export async function editAdapterSlots(id: string): Promise<void> {
   const k = adapterSlotSettings;
   let face = slotFace(s, id, k.side);
   if (!face) {
-    toast("Adapter Slot: adapter slots go in equipment items, not rack frames.", "info");
+    toast("Adapter slots go in equipment items, not rack frames.", "info");
     return;
   }
   const units = s.doc.info.units;
@@ -211,9 +211,9 @@ export async function editAdapterSlots(id: string): Promise<void> {
     const shown = slotShown(s!, id, q);
     const device = face!.name;
     pickStatus.textContent = !face!.linked
-      ? `${device || "This equipment"} isn't linked to a device, so the slot shows its Adapter Type.`
+      ? `${device || "This equipment"} isn't linked to a device.`
       : !shown.linked
-        ? `No socket of ${device} is named ${q.name || "that"}: the slot shows its Adapter Type.`
+        ? `No socket of ${device} is named ${q.name || "that"}.`
         : shown.cross || !shown.text || shown.text === q.type.trim()
           ? `Stands for socket ${q.name} of ${device}, which has no adapter.`
           : `Stands for socket ${q.name} of ${device}, which has adapter ${shown.text}.`;

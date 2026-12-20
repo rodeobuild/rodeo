@@ -38,7 +38,7 @@ function reasonOf(reason: string): string {
 
 /** The sign-in line for forking one drawing: the box opens again when the reader is back. */
 function signInToFork(e: GalleryEntry): void {
-  openSignIn(`Sign in to fork “${e.title}”. It goes into your drawings, yours to change.`, `${e.path}?fork=1`);
+  openSignIn(`Sign in to fork “${e.title}”. It goes into your drawings.`, `${e.path}?fork=1`);
 }
 
 /**
@@ -206,7 +206,7 @@ function remixesOf(d: EntryDetail): HTMLElement {
     section.append(h("p", { cls: "gal-muted", text: `and ${d.privateForks} private ${d.privateForks === 1 ? "fork" : "forks"}` }));
   }
   if (d.remixes.length === 0 && d.privateForks === 0) {
-    section.append(h("p", { cls: "gal-muted", text: "No remixes yet. Fork it and publish yours." }));
+    section.append(h("p", { cls: "gal-muted", text: "No remixes yet." }));
   }
   return section;
 }
@@ -345,7 +345,7 @@ function unpublishDialog(e: GalleryEntry): void {
         err.textContent = errorMessage(caught);
       });
   });
-  m.body.append(h("p", { text: "Take it out of the gallery? Its page goes at once. Forks stay theirs." }), err, footRow(m.close, go));
+  m.body.append(h("p", { text: "Take it out of the gallery? Its page goes at once." }), err, footRow(m.close, go));
 }
 
 /** The admin's Hide box: the reason is required, and the owner is emailed it. */

@@ -193,7 +193,7 @@ export class SwitchTool extends IndicatorTool {
         { kind: "text", key: "label", label: "Config Label", value: this.s.label },
         ...commonFields(this.common),
       ],
-      `${NOTE} A regular switch's $ stands just off the wall, its label low beside it.`,
+      `${NOTE} A regular switch's $ stands just off the wall.`,
     );
     if (!v) return;
     this.s = { config: pick(SWITCH_CONFIGS, v.choice("config"), "regular"), label: v.choice("label") };

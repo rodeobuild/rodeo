@@ -273,7 +273,7 @@ interface Group {
 export function mountResources(root: HTMLElement, setTool: (id: ToolId) => void): void {
   const search = h("input", {
     cls: "search",
-    attrs: { type: "search", placeholder: "Search resources", "aria-label": "Search resources" },
+    attrs: { type: "search", placeholder: "Search", "aria-label": "Search resources" },
   });
   const kindSelect = h("select", { cls: "res-kind", attrs: { "aria-label": "Resource kind" } });
   // New Resource: each kind is made from a built-in template when the drawing has none to copy, so all work in a new drawing

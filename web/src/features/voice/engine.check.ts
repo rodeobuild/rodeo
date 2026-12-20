@@ -8,6 +8,7 @@ import {
   chooseEngine,
   costLine,
   creditTermsOf,
+  introNote,
   micTip,
   privacyLines,
   readiness,
@@ -96,6 +97,14 @@ export function checkEngine(): number {
   expect("privacy: the server names who turns speech into text", !!serverLines[0]?.includes("(Google, through OpenRouter)"), serverLines[0]);
   expect("privacy: the server's cost is under the stated amount", !!serverLines[1]?.endsWith("usually under £0.01."), serverLines[1]);
   expect("privacy: the server is free with no amount", !!privacyLines({ ...serverIn, under: null })[1]?.endsWith("It's free on this server."));
+
+  // the first-use card's one line: where the voice goes, then the credit where the agent costs any
+  const chromeNote = introNote({ ...chrome, credit: true });
+  expect("intro: chrome names Google, then the credit", chromeNote.length === 2 && !!chromeNote[0]?.includes("Google") && chromeNote[1] === "Uses AI credit.", chromeNote.join(" | "));
+  expect("intro: no credit line when the agent is free", introNote({ ...chrome, credit: false }).length === 1);
+  expect("intro: on this computer", introNote({ ...chrome, onDevice: true, credit: false })[0] === "Your voice stays on this computer.");
+  const serverNote = introNote({ ...serverIn, credit: true })[0] ?? "";
+  expect("intro: the server names who turns speech into text, and keeps nothing", serverNote.includes("(Google, through OpenRouter)") && serverNote.endsWith("keeps no recording."), serverNote);
 
   const fmt = (n: number, c: string): string => `${c}:${n.toFixed(4)}`;
   // speech, agent, currency, the line

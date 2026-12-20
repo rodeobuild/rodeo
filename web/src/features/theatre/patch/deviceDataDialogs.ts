@@ -103,7 +103,7 @@ function setsRow(names: () => string[], load: (name: string) => void, save: (nam
 export async function exportDeviceDataDialog(): Promise<void> {
   const list = fixtures();
   if (!list.length) {
-    toast("There are no lighting instruments in this drawing to export.", "info");
+    toast("No lighting instruments to export.", "info");
     return;
   }
   const saved = readStore<ExportSaved>(EXPORT_KEY, { user: FIRST_SET, headings: true, sets: {} });

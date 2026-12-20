@@ -458,7 +458,7 @@ export class TappedHoleTool extends PlaceTool {
   }
 
   protected refusal(): string {
-    return "The thread can't run deeper than its tap drill: change the Preferences.";
+    return "The thread can't run deeper than its tap drill. Change Preferences.";
   }
 }
 
@@ -529,7 +529,7 @@ export class SlotTool extends BaseTool {
     this.reset();
     const parts = this.parts(a, b, 2 * offLine(p.pos, a, b));
     if (!parts) {
-      toast("A slot must be longer than it is wide. Click further from its line.", "info");
+      toast("A slot must be longer than it is wide. Click further out.", "info");
       return;
     }
     addPieces("Slot", [parts]);
@@ -751,7 +751,7 @@ export class ScrewThreadTool extends PlaceTool {
         },
         { kind: "check", key: "centre", label: "Show center line", value: this.centreLine },
       ],
-      "ISO metric proportions. The thread runs from the end.",
+      "ISO metric proportions.",
     );
     if (!v) return;
     this.diameter = v.num("diameter");
@@ -780,7 +780,7 @@ export class ScrewThreadTool extends PlaceTool {
   }
 
   protected refusal(): string {
-    return "The thread must be no longer than the whole length, and longer than its chamfer.";
+    return "The thread must be no longer than the length, and longer than its chamfer.";
   }
 }
 
@@ -929,8 +929,8 @@ export class KeywayTool extends PlaceTool {
 
   protected refusal(): string {
     return this.recommended
-      ? `The ${this.standard === "metric" ? "DIN 6885" : "ASME B17.1"} keys don't cover that shaft. Turn off Use recommended key size and set the key.`
-      : "The key must be narrower than the shaft and shallower than its middle.";
+      ? `No ${this.standard === "metric" ? "DIN 6885" : "ASME B17.1"} key fits that shaft. Turn off Use recommended key size and set the key.`
+      : "Key must be narrower than the shaft and shallower than its middle.";
   }
 }
 
@@ -1321,7 +1321,7 @@ export class LinearChainTool extends PlaceTool {
   private startPin = true;
 
   hint(): string {
-    return `Click to place the chain, or press and drag along it · ${this.links} links, ${ref(this.links * this.chain.pitch)} mm`;
+    return `Click to place the chain, or drag along it · ${this.links} links, ${ref(this.links * this.chain.pitch)} mm`;
   }
 
   async preferences(): Promise<void> {
@@ -1362,7 +1362,7 @@ export class CircularChainTool extends PlaceTool {
   private locus = false;
 
   hint(): string {
-    return "Click the sprocket's centre to place the chain, or drag to turn it";
+    return "Click the sprocket's centre, or drag to turn it";
   }
 
   async preferences(): Promise<void> {
@@ -1386,7 +1386,7 @@ export class CircularChainTool extends PlaceTool {
         { kind: "check", key: "pin", label: "Start with Pin Link", value: this.startPin },
         { kind: "check", key: "locus", label: "Place Locus at Center", value: this.locus },
       ],
-      `Now: pitch diameter ${ref(sprocketPitchDiameter(this.chain, this.teeth))} mm. Links past the teeth are left off.`,
+      `Now: pitch diameter ${ref(sprocketPitchDiameter(this.chain, this.teeth))} mm.`,
     );
     if (!v) return;
     this.chain = chainOf(v.choice("chain"));
@@ -1844,7 +1844,7 @@ export class LockNutTool extends TwoViewBearingTool {
         { kind: "check", key: "washer", label: "Show Washer", value: this.washer },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      "KM nuts (DIN 981). Show Washer adds the MB tab washer.",
+      "KM nuts (DIN 981).",
     );
     if (!v) return;
     this.size = LOCK_NUTS.find((n) => n.id === v.choice("size")) ?? LOCK_NUTS[4];
@@ -2018,7 +2018,7 @@ export class KeyTool extends KeyViewTool {
         { kind: "length", key: "height", label: "Height", value: this.height },
         { kind: "length", key: "length", label: "Length", value: this.length },
       ],
-      "Size picks the standard. Choose Custom to set Width and Height.",
+      "Size picks the standard.",
     );
     if (!v) return;
     this.size = v.choice("size");

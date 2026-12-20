@@ -137,7 +137,7 @@ export class ElectricalComponentTool extends PlaceTool {
         { kind: "number", key: "sx", label: "Scale X", value: this.sx, min: 0.01, max: 100 },
         { kind: "number", key: "sy", label: "Scale Y", value: this.sy, min: 0.01, max: 100 },
       ],
-      `Keys 1 to 5 pick the component. Click to place, drag to turn.`,
+      `Keys 1 to 5 pick the component.`,
     );
     if (!v) return;
     this.sx = v.num("sx");

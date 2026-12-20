@@ -50,6 +50,13 @@
   overflow-wrap: anywhere;
 }
 
+/* with no records the one line sits in the middle of the box, not at its top */
+.cr-fields:has(> .muted) {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+}
+
 .cr-fields .muted {
-  margin: 8px 0;
+  margin: 0;
 }

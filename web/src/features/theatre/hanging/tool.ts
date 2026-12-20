@@ -66,7 +66,7 @@ export class HangingPositionTool extends BaseTool {
 
   hint(): string {
     const symbol = this.chosen();
-    if (!symbol) return store.session && symbolDefsOf(store.session.doc).length ? "Choose the position's symbol in Preferences, or pick one in Resources" : NO_SYMBOL;
+    if (!symbol) return store.session && symbolDefsOf(store.session.doc).length ? "Choose a symbol in Preferences or Resources" : NO_SYMBOL;
     return this.from ? "Click to set the rotation · Shift 15° · Esc cancels" : `Click to place a position showing ${symbol.name}`;
   }
 

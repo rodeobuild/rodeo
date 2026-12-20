@@ -30,6 +30,15 @@
   font-size: var(--fs-xs);
 }
 
+/* the Result column: its heading and its light centred over the 24 px light */
+.fh-test > .fh-bubble {
+  justify-self: center;
+}
+
+.fh-head > span:last-child {
+  justify-self: center;
+}
+
 .fh-name {
   overflow: hidden;
   text-overflow: ellipsis;

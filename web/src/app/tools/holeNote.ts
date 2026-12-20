@@ -116,7 +116,7 @@ export class HoleNoteTool extends BaseTool {
   }
 
   hint(): string {
-    return this.press ? "Release where the leader meets the shoulder" : "Click to place, or press at the arrow and drag to the shoulder";
+    return this.press ? "Release where the leader meets the shoulder" : "Click to place, or drag to the shoulder";
   }
 
   down(p: PointerInfo): void {

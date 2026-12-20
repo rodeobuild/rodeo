@@ -28,7 +28,7 @@ registerTopBar(forkedChip, "right");
 registerWelcome(galleryLink, "foot");
 
 registerUrlHandler("forked", () => {
-  toast("This copy is yours to change. The original stays as it was.", "info");
+  toast("This copy is yours to change.", "info");
   dropParams("forked");
 });
 

@@ -22,7 +22,7 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
-    "2026-12-20T12:02:00Z",
+    "2026-12-20T12:03:00Z",
     "faster-site-gif-panorama",
     "Faster site models, timelapses and panoramas",
     `More of the editor now runs as compiled code, with the same results.
@@ -31,6 +31,17 @@ export const RELEASES: readonly Release[] = [
 - 360° panoramas unroll three times faster.
 - Dimensions, Push/Pull, Solid Edit, scene transitions, magic sheets, DMX patch sums and the sun and moon studies run in compiled code.`,
     "speed",
+  ),
+  release(
+    "2026-12-20T12:02:00Z",
+    "more-room",
+    "More room for the drawing",
+    `Rodeo's own layout is tighter: the panels sit flush against the drawing and nothing floats over it.
+- The layer and class controls moved up beside the drawing's tabs, and the tool's modes, the cursor position and snapping are one status bar along the bottom.
+- Bars, panels, menus and dialogs share one set of sizes and spacing, on a phone too.
+- The side panels drag down much narrower than before.
+- Talk to Rodeo's first card and about 250 notes are shorter.`,
+    "workspace",
   ),
   release(
     "2026-12-20T12:01:00Z",

@@ -183,7 +183,7 @@ function driverFor(kind: Kind): PluginDriver {
     resets: false,
     note: NOTE,
     label: (field) => LABELS[field],
-    tip: (field) => (field === "IDLabel" ? `The ${kind.toLowerCase()}'s Mark. A new one takes the next number.` : undefined),
+    tip: (field) => (field === "IDLabel" ? `The ${kind.toLowerCase()}'s Mark` : undefined),
     readOnly: () => false,
     choices: (field) => choicesOf(kind, field)?.map((value) => ({ value, label: value })),
     suggestions: (field) => suggestionsOf(field),

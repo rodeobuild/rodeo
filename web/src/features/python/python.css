@@ -383,6 +383,11 @@
   gap: 1px;
 }
 
+/* the empty note sits 8 in, as a script's name does (the list's 4 and the note's 4) */
+.sp-body .list > .empty {
+  padding: 4px;
+}
+
 .sp-head,
 .sp-none {
   display: flex;

@@ -392,8 +392,8 @@ const INDICATOR: readonly { readonly id: string; readonly label: string }[] = [
   { id: "visible", label: "Arc Indicator Visible" },
   { id: "invisible", label: "Arc Indicator Invisible" },
 ];
-const NOT_ARC = "Arc length measures circles and arcs: click its line where it starts.";
-const TOO_CLOSE = "Chord witness lines can't reach that close to the centre. Place it further out.";
+const NOT_ARC = "Arc length measures circles and arcs: click one.";
+const TOO_CLOSE = "Chord lines can't reach that close to the centre. Move it out.";
 
 /** A circle or circular arc with the stretch it covers: from `start` counter-clockwise through `sweep`, radians; a circle's sweep is a whole turn. */
 interface ArcGeom extends CircleGeom {
@@ -424,7 +424,7 @@ export class ArcLengthTool extends BaseTool {
   hint(): string {
     const step =
       this.ends.length === 0
-        ? "click on the line of a circle or arc where the dimension starts"
+        ? "click a circle or arc where the dimension starts"
         : this.ends.length === 1
           ? "click where it ends"
           : "click to place the dimension";

@@ -216,6 +216,15 @@
   text-align: right;
 }
 
+/* the options dialog: its times, numbers and format drop-down share one 128 px column, so their left
+   edges line up (the bar above keeps its own sizes) */
+.sunstudy-dialog .sunstudy-time,
+.sunstudy-dialog .sunstudy-num,
+.sunstudy-dialog .menu-dialog-select {
+  width: 128px;
+  height: var(--ctl-h);
+}
+
 .sunstudy-progress {
   width: min(340px, 100%);
 }

@@ -1,0 +1,319 @@
+/* Rodeo's own layout (no data-look): the insides of the side panels, tightened to the flush frame
+   (frame.css). Every rule starts html:root:not([data-look]) so a Work Like layout keeps its own, and
+   every rule that targets a shared class (a row, a note, a toolbar, a section) also says `.pal`, so it
+   reaches only what a palette holds and never a dialog or a popover. */
+
+/* ---- one inset: content sits 8 px in from the panel's edge; a list row's own rounded highlight sits
+   4 px in, its text on the same 8 px. A section or toolbar has 8 px above and below, so the gap between
+   two sections (one hairline) is the same 16 px everywhere. Compact keeps its own rows and fields. */
+
+/* the title row: one height (36), its buttons 4 px in from the end (as a tab's highlight is 4 px in from
+   the start), and the palettes' tabs (Navigation | Resources | Agents) fit it at 243 px */
+html:root:not([data-look]):not([data-density="compact"]) .pal-head {
+  gap: 0;
+  padding: 0 4px 0 8px;
+}
+
+html:root:not([data-look]):not([data-density="compact"]) .pal.tabbed .pal-head {
+  padding-left: 4px;
+}
+
+html:root:not([data-look]):not([data-density="compact"]) .pal.tabbed .pal-title {
+  gap: 0;
+}
+
+html:root:not([data-look]):not([data-density="compact"]) .pal-htab {
+  padding: 0 4px;
+}
+
+/* the second tab row of a palette: 24 px tabs, 8 px under the title row (as every palette's first row sits)
+   and 4 px above what follows; its tabs' highlights 4 px in and their names 8 px in, as the title's tabs */
+html:root:not([data-look]):not([data-density="compact"]) .pal-tabs {
+  gap: 0;
+  padding: 8px 4px 4px;
+}
+
+html:root:not([data-look]):not([data-density="compact"]) .pal-tab {
+  padding: 0 4px;
+}
+
+/* a palette's tabs stay on one line, the More tabs menu taking the ones with no room (compact too) */
+html:root:not([data-look]) .pal .pal-tabs {
+  flex-wrap: nowrap;
+}
+
+/* sections, headings and toolbars */
+html:root:not([data-look]):not([data-density="compact"]) .pal .info-head,
+html:root:not([data-look]):not([data-density="compact"]) .pal .info-section,
+html:root:not([data-look]):not([data-density="compact"]) .pal .toolbar {
+  padding: 8px;
+}
+
+html:root:not([data-look]):not([data-density="compact"]) .pal .info {
+  padding-bottom: 0;
+}
+
+html:root:not([data-look]):not([data-density="compact"]) .pal .note,
+html:root:not([data-look]):not([data-density="compact"]) .pal .empty {
+  padding: 8px;
+}
+
+html:root:not([data-look]):not([data-density="compact"]) .pal .list {
+  padding: 4px 4px 8px;
+}
+
+/* a list row: its highlight 4 px in, its text 8 px in */
+html:root:not([data-look]):not([data-density="compact"]) .pal .row {
+  padding: 2px 4px;
+}
+
+html:root:not([data-look]):not([data-density="compact"]) .pal .list-head {
+  padding: 8px 8px 4px;
+}
+
+/* a section or toolbar that ends a palette above another palette: the hairline between them is the
+   next palette's own, so this one drops its bottom edge rather than doubling it */
+html:root:not([data-look]):not([data-density="compact"]) .pal:not(:last-child) :is(.panel-body, .pal-tab-body, .pal-body) > :last-child:is(.info-section, .toolbar) {
+  border-bottom: none;
+}
+
+/* a label and its value on one line: the value ends in an ellipsis instead of breaking letter by letter */
+html:root:not([data-look]) .pal .field > .value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+/* Layers: Scale and Elevation, each a label and its field, share one line at 243 px (compact too).
+   Narrower, each pair wraps as a whole onto its own line; the pairs never split. */
+html:root:not([data-look]) .pal .toolbar.sub:has(> .scale-field) {
+  gap: 4px;
+  justify-content: flex-start;
+  container-type: inline-size;
+}
+
+/* wide, the Elevation pair (its label and field) ends at the field edge the other fields end at; the Scale pair stays by its label */
+html:root:not([data-look]) .pal .toolbar.sub:has(> .scale-field) > .muted:nth-child(3) {
+  margin-left: auto;
+}
+
+html:root:not([data-look]) .pal .toolbar.sub:has(> .scale-field) .num {
+  width: 56px;
+}
+
+@container (max-width: 215px) {
+  html:root:not([data-look]) .pal .toolbar.sub:has(> .scale-field) > .muted:nth-child(3) {
+    flex-basis: 100%;
+  }
+
+  html:root:not([data-look]) .pal .toolbar.sub:has(> .scale-field) > .muted:nth-child(3) {
+    margin-left: 0;
+  }
+}
+
+/* a field pair with an empty child (its trailing span) keeps the gap after the input: that child goes, so the input ends on the line */
+html:root:not([data-look]) .pal .scale-field > span:empty {
+  display: none;
+}
+
+/* Layer options: the drop-down takes its own line under its label */
+html:root:not([data-look]) .pal .display-options .select {
+  flex-basis: 100%;
+}
+
+/* the sizes a pointer uses (a finger keeps the sizes it has on a touch screen: tablet, phone) */
+@media (pointer: fine) {
+  /* a foldable section's heading: a 24 px row (the controls' height), its chevron at the fields' end (8 px in) */
+  html:root:not([data-look]):not([data-density="compact"]) .pal .info-section.foldable > h3 {
+    min-height: 24px;
+    box-sizing: border-box;
+  }
+
+  html:root:not([data-look]):not([data-density="compact"]) .pal .info-section.foldable > h3::after {
+    margin-right: 0;
+  }
+
+  /* the tool grids: buttons 28 px tall, the columns share the width, so every gap is the grid's 2 px in both
+     directions and the first and last columns sit 8 px in. A rule between two groups runs the same 8 px.
+     Named tool rows (data-tool-display) keep their own layout. */
+  html:root:not([data-look]):not([data-density="compact"]):not([data-tool-display="named"]):not([data-tool-display="small"]) .pal .pal-tools,
+  html:root:not([data-look]):not([data-density="compact"]):not([data-tool-display="named"]):not([data-tool-display="small"]) .pal .tool-grid:not(.toolset-strip) {
+    grid-template-columns: repeat(auto-fill, minmax(28px, 1fr));
+    gap: 2px;
+    padding: 8px;
+  }
+
+  html:root:not([data-look]):not([data-density="compact"]):not([data-tool-display="named"]):not([data-tool-display="small"]) .pal .tool-grid .tool {
+    height: 28px;
+  }
+
+  html:root:not([data-look]):not([data-density="compact"]) .pal .pal-tools [role="separator"] {
+    margin: 4px 0;
+  }
+
+  /* Snapping: its eight toggles fill one row (the footer of three sits under them), so the grid is eight
+     columns of the same width and no empty ninth column leaves a gap at the end of the row */
+  html:root:not([data-look]):not([data-density="compact"]):not([data-tool-display="named"]):not([data-tool-display="small"]) .pal .tool-grid[aria-label="Snapping"] {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    justify-content: stretch;
+  }
+
+  html:root:not([data-look]):not([data-density="compact"]):not([data-tool-display="named"]):not([data-tool-display="small"]) .pal .tool-grid[aria-label="Snapping"] .tool {
+    width: auto;
+  }
+
+  /* Tool Sets: the set buttons on a row of their own, 28 px tall, 2 px apart, as the grid */
+  html:root:not([data-look]):not([data-density="compact"]) .pal .toolset-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(28px, 1fr));
+    gap: 2px;
+    padding: 8px 8px 0;
+  }
+
+  html:root:not([data-look]):not([data-density="compact"]) .pal .toolset-strip > .tool {
+    height: 28px;
+  }
+
+  /* Resources' tiles: each tile on the 4 px line, its thumbnail and name on the 8 px line (the tiles were centred in
+   their columns, so the first one started 10 px in). The list view keeps its own rows. */
+html:root:not([data-look]):not([data-density="compact"]):not([data-res-view="list"]) .pal .res-grid {
+  justify-items: start;
+  padding: 4px 0 8px;
+}
+
+html:root:not([data-look]):not([data-density="compact"]):not([data-res-view="list"]) .pal .res-tile {
+  align-items: flex-start;
+  padding: 3px 3px 4px;
+  text-align: left;
+}
+
+/* a check box or slider in a section, and a label of check boxes: a 24 px row, as the fields */
+  html:root:not([data-look]):not([data-density="compact"]) .pal .viz-check,
+  html:root:not([data-look]):not([data-density="compact"]) .pal .class-style-item {
+    min-height: 24px;
+  }
+
+  html:root:not([data-look]):not([data-density="compact"]) .pal .info-section > .field {
+    min-height: 24px;
+  }
+
+  /* the dock rail's pin and fold: the same square as its icons */
+  html:root:not([data-look]) .dock .dock-rail > .pal-btn {
+    width: var(--rail-btn);
+    height: var(--rail-btn);
+  }
+}
+
+/* the active plane's line and the palettes' notes: 8 px in, as the text is */
+html:root:not([data-look]):not([data-density="compact"]) .pal .working-plane-info,
+html:root:not([data-look]):not([data-density="compact"]) .pal .viz-note {
+  margin: 0;
+  padding: 8px;
+}
+
+/* a check box in a label: its box lines up with the label's 8 px, not 4 px in */
+html:root:not([data-look]):not([data-density="compact"]) .pal .viz-check > input {
+  margin-left: 0;
+}
+
+/* the camera list: its rows' highlight reaches 4 px past the content, their text stays on the 8 px */
+html:root:not([data-look]):not([data-density="compact"]) .pal .viz-cameras {
+  margin: 0 -4px;
+}
+
+/* a note inside a section already has the section's 8 px */
+html:root:not([data-look]):not([data-density="compact"]) .pal .info-section > .viz-note {
+  padding: 0;
+}
+
+/* the Resources toolbar: the search box gives way to the kind filter and New before the row wraps */
+html:root:not([data-look]):not([data-density="compact"]) .pal .toolbar:has(> .res-new) > .search {
+  min-width: 60px;
+}
+
+/* a list row's parts: 4 px apart (not 8), so the row's name, badge and count fit a narrow dock */
+html:root:not([data-look]):not([data-density="compact"]) .pal .row {
+  gap: 4px;
+}
+
+/* a section narrower than about 180 px: each field's label stacks over its field, so the field keeps its width */
+html:root:not([data-look]):not([data-density="compact"]) .pal .info-section {
+  container-type: inline-size;
+}
+
+@container (max-width: 180px) {
+  html:root:not([data-look]):not([data-density="compact"]) .pal .info-section > .field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  html:root:not([data-look]):not([data-density="compact"]) .pal .viz-readout {
+    width: auto;
+  }
+}
+
+/* an opacity row: its number field is wide enough for the placeholder "From template" (the slider gives up the room) */
+html:root:not([data-look]):not([data-density="compact"]) .pal .attr-opacity .attr-num {
+  width: 120px;
+}
+
+/* a title row too narrow for its tabs' names shows their icons instead (as Tab Style › Icons does), so no
+   name is cut to "Re…": three tabs or more below 215 px of title row, two below 150 px */
+html:root:not([data-look]) .pal.tabbed .pal-head {
+  container: palhead / inline-size;
+}
+
+@container palhead (max-width: 215px) {
+  html:root:not([data-look]) .pal.tabbed .pal-title:has(> .pal-htab:nth-child(3)) .pal-htab .tab-label {
+    display: none;
+  }
+
+  html:root:not([data-look]) .pal.tabbed .pal-title:has(> .pal-htab:nth-child(3)) .pal-htab .tab-icon {
+    display: inline-flex;
+  }
+
+  html:root:not([data-look]) .pal.tabbed .pal-title:has(> .pal-htab:nth-child(3)) .pal-htab {
+    flex-shrink: 0;
+    justify-content: center;
+    min-width: 28px;
+    padding: 0 6px;
+  }
+}
+
+@container palhead (max-width: 150px) {
+  html:root:not([data-look]) .pal.tabbed .pal-title .pal-htab .tab-label {
+    display: none;
+  }
+
+  html:root:not([data-look]) .pal.tabbed .pal-title .pal-htab .tab-icon {
+    display: inline-flex;
+  }
+
+  html:root:not([data-look]) .pal.tabbed .pal-title .pal-htab {
+    flex-shrink: 0;
+    justify-content: center;
+    min-width: 28px;
+    padding: 0 6px;
+  }
+}
+
+/* a list of layers in a narrow panel: the name matters most, so below 190 px the scale badge goes, and
+   below 150 px the object count and the reorder grip too (all are in Object Info and the layer's dialog) */
+html:root:not([data-look]) .pal .list {
+  container: pallist / inline-size;
+}
+
+@container pallist (max-width: 190px) {
+  html:root:not([data-look]) .pal .layer-row > .badge {
+    display: none;
+  }
+}
+
+@container pallist (max-width: 150px) {
+  html:root:not([data-look]) .pal .layer-row > .count,
+  html:root:not([data-look]) .pal .layer-row > .grip {
+    display: none;
+  }
+}

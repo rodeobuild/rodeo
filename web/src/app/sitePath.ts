@@ -445,7 +445,7 @@ async function editLongitudinal(id: string): Promise<void> {
   const r = await tableDialog({
     title: "Longitudinal Profile",
     columns: ["Distance", "Elevation"],
-    note: `The path is ${formatLength(length, units)} long. Heights go straight from one row to the next.`,
+    note: `The path is ${formatLength(length, units)} long.`,
     rows: profileOf(p).map((q) => [formatLengthValue(q.at, units), formatLengthValue(q.z, units)]),
     lockEnds: true,
     fewest: 2,

@@ -196,9 +196,9 @@ function summaryLines(): HTMLElement[] {
   return [
     para(`${seats}. The average seat sees ${pct(st.average)} of the stage; the worst sees ${pct(st.worst)}.`),
     para(`${pct(st.everyone)} of the stage is seen by every counted seat, ${pct(st.underHalf)} by under half.`),
-    para(`Masking: ${masks.length ? masks.join(" and ") : "none yet"}. ${edges ? "Clear Masking removes the selected edges." : "Select objects and press Use Selection as Masking to mask the view with their edges."}`),
+    para(`Masking: ${masks.length ? masks.join(" and ") : "none yet"}. ${edges ? "Clear Masking removes the selected edges." : "Select objects and press Use Selection as Masking."}`),
     noteLine(
-      venue() ? "Plan only: seats' heights and the rake aren't tested. Click a seat to see from it in 3D." : "No venue is set, so the stage is a default 14 m by 10 m. New Venue… sets the real one.",
+      venue() ? "Plan only: seats' heights and the rake aren't tested." : "No venue is set, so the stage is a default 14 m by 10 m. New Venue… sets the real one.",
       venue() ? undefined : "th-warn",
     ),
   ];

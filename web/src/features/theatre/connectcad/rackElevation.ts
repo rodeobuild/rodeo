@@ -142,7 +142,7 @@ export async function createEquipmentDetailView(): Promise<void> {
     toast("Create Equipment Detail View: select equipment or rack frames first.", "info");
     return;
   }
-  const note = items.length > 1 ? "Each piece of equipment gets its own views, its name after the name." : undefined;
+  const note = items.length > 1 ? "Each piece of equipment gets its own views, named after it." : undefined;
   await faceViews("Create Equipment Detail View", items, (i) => i.name || "Equipment", `Equipment Detail ${items[0].name}`.trim(), "Equipment Detail", detailSettings, note, (session, item, side) => {
     const faces = equipmentFaces(session, item.id, side) ?? { name: item.name, pieces: [] };
     const front = equipmentFaces(session, item.id, "Front")?.pieces ?? [];

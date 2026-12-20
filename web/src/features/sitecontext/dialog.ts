@@ -556,7 +556,7 @@ class SiteContextDialog {
         this.showRect(area);
       } else {
         this.hideRect();
-        if (this.areaText) this.areaText.textContent = "No area yet. Find a place, then drag Draw Area over the map.";
+        if (this.areaText) this.areaText.textContent = "No area yet. Drag Draw Area over the map.";
       }
       if (this.drawButton) this.drawButton.textContent = area ? "Redraw Area" : "Draw Area";
     }

@@ -150,7 +150,7 @@ export async function pasteAsBitmap(view: View): Promise<void> {
     }
     const copied = copiedPicture();
     if (copied === null) {
-      toast("The clipboard holds no picture, and nothing has been copied here.", "info");
+      toast("The clipboard holds no picture.", "info");
       return;
     }
     if (copied === "changed") {

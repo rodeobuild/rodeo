@@ -22,7 +22,7 @@ export const LOOKS_PALETTE = "stageLooks";
 /** the fade a new look starts with, in seconds */
 const NEW_FADE_SECONDS = 3;
 
-const NOTE = "Go fades to a look over its fade time. A slider you move takes effect at once.";
+const NOTE = "Go fades to a look over its fade time.";
 
 /** A channel to set, with the purpose and colour of the first instrument on it. */
 interface Channel {

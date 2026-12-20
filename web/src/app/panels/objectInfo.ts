@@ -597,7 +597,7 @@ const LIGHT_KINDS: readonly Choice[] = [
  * beam. One a plug-in places is redrawn from the plug-in's parameters.
  */
 function lightSection(id: string, l: Light3D): HTMLElement {
-  if (l.placedBy === "plugin" && !l.device) return section("Light", note("A plug-in places this light, and redraws it from its parameters."));
+  if (l.placedBy === "plugin" && !l.device) return section("Light", note("A plug-in places and redraws this light."));
   const set = (label: string, change: LightChange): boolean => tryEdit(label, (s) => s.setLight(id, change));
   const degrees = (rad: number): number => Math.round(((rad * 180) / Math.PI) * 10) / 10;
   const radians = (deg: number): number => (deg * Math.PI) / 180;
@@ -1514,7 +1514,7 @@ function imageSection(id: string, shape: Shape): HTMLElement {
 
 /** Image Effects…: the dialog for the selected images, this one among them. */
 function imageEffectsButton(id: string): HTMLElement {
-  const btn = h("button", { cls: "btn small", text: "Image Effects…", attrs: { type: "button", title: "Exposure, contrast, colour, blur and more, worked into the picture" } });
+  const btn = h("button", { cls: "btn small", text: "Image Effects…", attrs: { type: "button", title: "Exposure, contrast, colour and blur" } });
   btn.addEventListener("click", () => void import("../imageEffects.ts").then((m) => m.editImageEffectsDialog(id)));
   return h("div", { cls: "row-end" }, btn);
 }

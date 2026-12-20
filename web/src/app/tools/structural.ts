@@ -123,7 +123,7 @@ export class ShaftBreakTool extends PlaceTool {
     const s = await shaftBreakPrefs(
       "Shaft Break Preferences",
       this.size,
-      "Click on the shaft's axis where it breaks off. Drag to turn the axis.",
+      "Click on the shaft's axis where it breaks off.",
     );
     if (s) this.size = s;
   }

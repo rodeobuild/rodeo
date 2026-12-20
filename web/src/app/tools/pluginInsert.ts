@@ -99,11 +99,11 @@ export class PluginInsertTool extends BaseTool {
     if (!c) return "Nothing to place. Install a plug-in, or place one with its own tool";
     const d = c.driver;
     if (d?.shape === "path") {
-      if (this.path) return `Click the next corner of a ${d.name} · Enter ends it · Esc cancels`;
+      if (this.path) return `Click the next corner of a ${d.name} · Enter ends · Esc cancels`;
       return `Click each corner of a ${d.name}, or drag for a straight one`;
     }
     if (d?.shape === "linear") return this.start ? `Release at the end of the ${d.name} · Shift ${ANGLE_STEP_DEG}°` : `Drag from the start of a ${d.name} to its end`;
-    if (d?.shape === "rect") return this.start ? `Release at the opposite corner` : `Drag across a ${d.name}'s rectangle · Preferences picks the plug-in`;
+    if (d?.shape === "rect") return this.start ? `Release at the opposite corner` : `Drag across a ${d.name}'s rectangle`;
     if (this.start) return `Release where it faces · Shift ${ANGLE_STEP_DEG}°`;
     return `Click to place a ${c.kind?.name ?? d?.name}, or drag to turn it`;
   }

@@ -35,7 +35,7 @@
 }
 
 .voice-bubble.is-intro {
-  width: 340px;
+  width: 360px;
 }
 
 .voice-row {
@@ -301,9 +301,16 @@
 }
 
 .voice-intro-line {
-  margin: 6px 0 0;
-  color: var(--text-2);
+  margin: 4px 0 0;
+  color: var(--text-soft);
   font-size: var(--fs-sm);
+}
+
+/* where the voice goes: one quiet line under it */
+.voice-intro-note {
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
 }
 
 /* ---- pins on the drawing --------------------------------------------------- */

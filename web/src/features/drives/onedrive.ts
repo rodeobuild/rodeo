@@ -85,7 +85,7 @@ function signInFailure(err: unknown): DriveError {
   const code = typeof err === "object" && err !== null && "errorCode" in err ? String(err.errorCode) : "";
   const text = err instanceof Error ? err.message : String(err);
   if (code === "popup_window_error" || code === "empty_window_error" || code === "block_nested_popups") {
-    return new DriveError("The Microsoft sign-in window was blocked. Allow pop-ups for this site, then try again.");
+    return new DriveError("The Microsoft sign-in window was blocked. Allow pop-ups, then try again.");
   }
   if (code === "user_cancelled") return new DriveError("Microsoft sign-in was cancelled.");
   if (/AADSTS65004|access_denied/i.test(`${code} ${text}`)) {

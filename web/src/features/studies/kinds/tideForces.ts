@@ -270,7 +270,7 @@ function dateView(v: Values, ctx: BuildContext): Item[] {
     if (near) {
       const days = Math.round((t0 - near.ms) / DAY);
       const when = days === 0 ? `on the day of ${near.kind === "perigee" ? "perigee" : "apogee"}` : `${Math.abs(days)} day${Math.abs(days) > 1 ? "s" : ""} ${days > 0 ? "after" : "before"} ${near.kind}`;
-      notes.push(`Moon ${kmText(p.km)} km away, ${when}: the moon's pull is ${near.kind === "perigee" ? "stronger" : "weaker"} than average.`);
+      notes.push(`Moon ${kmText(p.km)} km away, ${when}: ${near.kind === "perigee" ? "stronger" : "weaker"} than average.`);
     } else notes.push(`Moon ${kmText(p.km)} km away.`);
     const next = phaseEvents(t0, t0 + 35 * DAY).find((e) => e.ms > t0 && (e.quarter === 0 || e.quarter === 2));
     if (next) {

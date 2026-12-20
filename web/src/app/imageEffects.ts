@@ -164,7 +164,7 @@ export async function editImageEffectsDialog(under?: string): Promise<void> {
       h("div", { cls: "fx-buttons" }, h("label", { cls: "menu-dialog-check" }, invert, "Invert Colors"), auto, reset),
       h("p", {
         cls: "muted",
-        text: `${n > 1 ? `The ${n} images selected take the same effects; the first is previewed. ` : ""}Effects can't be turned off later. Undo brings them back.`,
+        text: `${n > 1 ? `The ${n} images selected take the same effects; the first is previewed. ` : ""}Effects can't be turned off later.`,
       }),
     ],
     check: () => {

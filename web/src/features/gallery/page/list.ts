@@ -167,7 +167,7 @@ export function showList(main: HTMLElement, params: URLSearchParams): void {
   const emptyText = (): string => {
     if (view.reported) return "Nothing is reported or hidden.";
     if (view.q) return `No drawings match “${view.q}”.`;
-    if (!filtered) return "Nothing here yet. Publish a cloud drawing to be first.";
+    if (!filtered) return "Nothing here yet.";
     return "No drawings here yet.";
   };
   const setHeading = (): void => {

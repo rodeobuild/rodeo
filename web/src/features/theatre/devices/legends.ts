@@ -87,7 +87,7 @@ async function editLegend(title: string, legend: Legend, others: readonly string
     cls: "ccad-dialog",
     body: [
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Legend Name" }), name),
-      h("label", { cls: "menu-dialog-check" }, nonRotating, "Non-Rotating: the labels stay where they are as the device turns"),
+      h("label", { cls: "menu-dialog-check" }, nonRotating, "Non-Rotating: labels stay put as the device turns"),
       h("div", { cls: "ccad-scroll" }, h("table", { cls: "ccad-table" }, h("thead", {}, h("tr", {}, ...["Use", "#", "Attribute", "Position", "Container", "Right-Reading", "Size %"].map((t) => h("th", { text: t })))), h("tbody", {}, ...body))),
     ],
     check: () => {

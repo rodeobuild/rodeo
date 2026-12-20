@@ -275,7 +275,7 @@ export class HvacVerticalDuctTool extends FittingTool {
         { kind: "choice", key: "symbol", label: "Plan Symbol", value: this.symbol, options: [{ value: "cross", label: "Cross (supply)" }, { value: "diagonal", label: "Single diagonal (return)" }] },
         ...noteFields(this.duct).filter((f) => f.key !== "showTag"),
       ],
-      "A click places its centre. It rises from Bottom Elevation by Rise.",
+      "A click places its centre.",
     );
     if (!v) return;
     this.duct = { ...readDuct(v), showTag: false };
@@ -354,7 +354,7 @@ export class HvacTransitionTool extends FittingTool {
         elevationField(this.duct),
         ...noteFields(this.duct),
       ],
-      "It starts at the click. The label gives its start's size.",
+      "It starts at the click.",
     );
     if (!v) return;
     this.duct = readDuct(v);

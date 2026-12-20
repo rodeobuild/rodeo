@@ -413,7 +413,7 @@ async function equipmentWorksheet(shown: readonly EquipmentRow[], library: reado
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Worksheet Name" }), name),
       h("label", { cls: "menu-dialog-check" }, vendor, "Show vendor information"),
       h("label", { cls: "menu-dialog-check" }, sources, "Include assigned sources column"),
-      h("p", { cls: "muted", text: vendor.disabled ? "Shows when everything comes from one inventory in use with a vendor." : `Vendor: ${single?.vendor}` }),
+      h("p", { cls: "muted", text: vendor.disabled ? "Only when all sources are one inventory with a vendor." : `Vendor: ${single?.vendor}` }),
     ],
     check: () => (name.value.trim() ? { value: { name: name.value.trim(), vendor: vendor.checked, sources: sources.checked } } : { error: "Enter the worksheet's name.", focus: name }),
   });

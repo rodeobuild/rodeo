@@ -461,15 +461,18 @@
   flex-direction: column;
   min-height: 0;
   gap: 8px;
-  padding: 8px 12px 12px;
+  padding: 8px;
 }
 
 .crit-filter {
-  align-self: flex-start;
+  align-self: stretch;
   flex-wrap: wrap;
 }
 
+/* the three filters share the row's width */
 .crit-filter .seg-btn {
+  flex: 1 1 0;
+  justify-content: center;
   height: var(--ctl-h-sm);
   font-size: var(--fs-xs);
 }

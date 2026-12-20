@@ -375,7 +375,7 @@ export class VoiceUi {
   }
 
   /** The first-use card: a title, lines of text and buttons. It stays until a button or Escape closes it. */
-  intro(title: string, lines: readonly string[], actions: readonly UiAction[]): void {
+  intro(title: string, lead: string, note: readonly string[], actions: readonly UiAction[]): void {
     this.clearTimers();
     // the first-use card is not tied to a press, so it sits over the drawing's foot
     this.anchor = null;
@@ -387,14 +387,15 @@ export class VoiceUi {
     this.textEl = null;
     this.previewEl = null;
     this.keysEl = null;
-    const paragraphs = lines.map((line) => {
-      const p = h("p", { cls: "voice-intro-line" });
-      keyed(p, line);
-      return p;
-    });
+    const how = h("p", { cls: "voice-intro-line" });
+    keyed(how, lead);
+    // the note's sentences run on in one quiet line, each its own piece of text (so each translates)
+    const small = h("p", { cls: "voice-intro-note" });
+    note.forEach((sentence, i) => small.append(...(i > 0 ? [" "] : []), h("span", { text: sentence })));
     root.replaceChildren(
       h("div", { cls: "voice-intro-title", text: title }),
-      ...paragraphs,
+      how,
+      ...(note.length > 0 ? [small] : []),
       h("div", { cls: "voice-actions" }, ...actions.map((a) => this.button(a))),
     );
     this.show();

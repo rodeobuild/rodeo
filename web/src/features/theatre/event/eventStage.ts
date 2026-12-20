@@ -326,7 +326,7 @@ export async function createStair(): Promise<void> {
       { kind: "length", key: "height", label: "Stage Height (where no stage is found)", value: d.height },
       ...lookFields(d),
     ],
-    `Click where the steps meet the stage's edge, then the way they come down. Risers go up to ${formatLength(180, s.doc.info.units)}.`,
+    `Click where the steps meet the edge, then their way down. Risers up to ${formatLength(180, s.doc.info.units)}.`,
   );
   if (!v || store.session !== s) return;
   const set: StairSettings = { width: v.num("width"), style: STYLES.find((o) => o.value === v.choice("style"))?.value ?? "simple", height: v.num("height"), ...lookFrom(v) };

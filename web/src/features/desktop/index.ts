@@ -127,7 +127,7 @@ async function checkByHand(): Promise<void> {
   }
   const got = await fetchReleases();
   if (got === null) {
-    toast("Rodeo couldn't check for updates just now. Try again later.", "info");
+    toast("Couldn't check for updates. Try again later.", "info");
     return;
   }
   const newer = newestDesktopRelease(got.list, here.version);
@@ -143,7 +143,7 @@ async function checkByHand(): Promise<void> {
     title: `Rodeo ${newer.version} is available`,
     okLabel: here.updates ? "Update" : "Open Download Page",
     cancelLabel: "Not Now",
-    body: [h("p", { cls: "menu-dialog-text", text: `You have ${here.version}. Updating is your choice: this version keeps working.` })],
+    body: [h("p", { cls: "menu-dialog-text", text: `You have ${here.version}. This version keeps working.` })],
     check: () => ({ value: true }),
   });
   if (go !== true) return;
@@ -208,7 +208,7 @@ if (inMobileShell()) {
           href: DESKTOP_RELEASES,
           target: "_blank",
           rel: "noopener",
-          title: "Rodeo for Mac, Windows and Linux. Works offline.",
+          title: "Rodeo for Mac, Windows and Linux",
         },
       }),
     "foot",

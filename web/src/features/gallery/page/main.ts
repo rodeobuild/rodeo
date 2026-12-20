@@ -256,7 +256,7 @@ function layout(): void {
 async function boot(): Promise<void> {
   const cfg = await serverConfig();
   if (!cfg) {
-    root.replaceChildren(notice("The gallery needs the Rodeo server.", "This copy of Rodeo has no server, so there is nothing to show here."));
+    root.replaceChildren(notice("The gallery needs the Rodeo server.", "This copy of Rodeo has no server."));
     return;
   }
   config = cfg;

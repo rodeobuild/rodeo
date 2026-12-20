@@ -169,7 +169,7 @@ function showResults(): void {
     { cls: "sightlines-summary" },
     h("p", { text: `Critical seat: ${lengthText(f.seatAcross)} off CL and ${lengthText(f.seatDown)} into the house, its front-row eye ${lengthText(f.frontEye)} above the stage floor. ${sol.legs.length} leg pair${sol.legs.length === 1 ? "" : "s"} and ${sol.borders.length} border${sol.borders.length === 1 ? "" : "s"}; ${flagged ? `${flagged} need${flagged === 1 ? "s" : ""} a look (see Flags).` : "nothing is flagged."}` }),
     f.performingWidth > f.prosWidth ? noteLine("The performing width is wider than the proscenium. Check the legs.", "th-warn") : null,
-    noteLine("Approximate. Lengths are from the audience's centre line and the plaster line."),
+    noteLine("Approximate. Measured from CL and the plaster line."),
   );
   results?.close();
   results = openPanel({

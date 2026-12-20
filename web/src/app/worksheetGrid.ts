@@ -83,7 +83,7 @@ export function savedFormulaHint(f: { kept: boolean; note: string | null }): { r
   if (f.kept)
     return {
       readOnly: false,
-      hint: "Formula kept by Rodeo. It is saved as its value, not the formula.",
+      hint: "Formula kept. It is saved as its value, not the formula.",
     };
   return { readOnly: false, hint: "Formula: worked out again whenever the drawing changes." };
 }

@@ -66,7 +66,7 @@ export function addMagicSheet(s: EditSession, layerId: string, parts: readonly P
 export async function openMagicSheet(): Promise<void> {
   if (!store.session) return;
   if (fixtures().length === 0) {
-    toast("This drawing has no lighting instruments to put on a magic sheet.", "info");
+    toast("No lighting instruments to put on a magic sheet.", "info");
     return;
   }
   const v = await toolPrefs(

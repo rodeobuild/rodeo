@@ -638,7 +638,7 @@ export class ParkingAlongPathTool extends PathTool {
     const v = await toolPrefs(
       "Parking Along Path Preferences",
       [...stallFields(this.stalls), { kind: "check", key: "left", label: "Spaces on Left of Poly", value: this.left }, { kind: "check", key: "right", label: "Spaces on Right of Poly", value: this.right }],
-      `Stalls stand square to each straight run. Up to ${MAX_PARKING_STALLS} spaces.`,
+      `Up to ${MAX_PARKING_STALLS} spaces.`,
     );
     if (!v) return;
     this.stalls = stallsFrom(v);

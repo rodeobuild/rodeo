@@ -4,7 +4,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px;
+  padding: 8px;
   color: var(--text);
   font-size: var(--fs-sm);
 }
@@ -28,11 +28,14 @@
 }
 
 .looks-tools {
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
 }
 
-.looks-tools .btn {
-  flex: 1 1 auto;
+/* the three short actions share a row; the wide one below takes the whole width */
+.looks-tools .btn:nth-child(n + 4) {
+  grid-column: 1 / -1;
 }
 
 /* a section's name over its list: quiet text, not a shouting label */
@@ -186,7 +189,10 @@
 
 .looks-foot {
   display: flex;
-  justify-content: flex-end;
+}
+
+.looks-foot .btn {
+  flex: 1 1 auto;
 }
 
 .looks-matrix {
@@ -305,9 +311,17 @@
   line-height: 1;
 }
 
+/* the Add rows of the Gel and Paint Matrix: every control on the one 28 px norm, centred on one line */
 .looks-add {
   flex: none;
   flex-wrap: wrap;
+  align-items: center;
+}
+
+.looks-add > input:not([type="color"]),
+.looks-add > select,
+.looks-add > .btn {
+  height: var(--ctl-h);
 }
 
 .looks-add-label {
@@ -317,7 +331,7 @@
 
 .looks-colour {
   width: 40px;
-  height: 26px;
+  height: var(--ctl-h);
   padding: 0;
   background: none;
   border: 1px solid var(--border);
@@ -340,3 +354,6 @@
    file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
 html:root[data-look] .looks-palette .btn { padding: 3px 8px; font-size: var(--fs-xs); }
 html:root[data-look] .looks-row-top .btn { height: 22px; padding: 0; }
+
+/* Work Like: the Add rows' button height again under the look */
+html:root[data-look] .looks-add > .btn { height: var(--ctl-h); }
