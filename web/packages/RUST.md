@@ -583,6 +583,7 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
 
 - (Render layers' unpremultiply is in raster.wasm, op 1906 (picture_pass.rs), routed from raster's `unpremultiply.ts` and used by render/passes.ts; `unpremultiplyWasm.check.ts`: 1,500 made-up pictures and the hand cases equal to the bit between the module, `unpremultiplyTs` and main's frozen copy; 716 changed; 1024 × 768 TypeScript 1.95 ms, module 0.77 ms. Not routed: `cubeOf` is one colour's scalar step and `hashColour` one string's hash, neither a loop over a picture, so a call would cost more than the arithmetic.)
 - (Light coverage map's heat-map picture is in stage.wasm, op 306 (coverage_image.rs), from `coverageImage.ts`; the editor's coverageMap.ts puts the bytes on its canvas. `coverageImageWasm.check.ts`: 1,200 made-up lux grids (sizes 1 × 1 to 96 × 64, zeros, negatives, NaN, infinities, tops from zero to NaN) equal to the bit between the module, `coverageRgbaTs` and main's frozen copy (`coverageImageMain.ref.ts`), none handed over. 96 × 64 map: TypeScript 0.25 ms, module 0.06 ms.)
+- (Building's SVG pictures are in building.wasm, module 34: op 3401 planSvg and op 3402 solidsSvg (picture_svg.rs), from `packages/building/src/pictureSvg.ts`; the editor's features/building/picture.ts looks each part's material up and calls them. `pictureSvgWasm.check.ts`: 1,000 plans (every shape kind, odd pens, fills, weights, NaN coordinates, empty plans) and 1,000 solids (faces of 0 to 14 corners, colours that are not hex, clear and solid, all five views, widths 1 to 1,200) equal to the byte between the module, planSvgTs/solidsSvgTs and main's frozen copy (pictureSvgMain.ref.ts); none handed over. engine.check.ts still passes.)
 - **Shop cut list (shopcuts, 2026-12-20).** cutStock, nestSheets, costOf, flatParts, platformParts (with legPositions,
   joistCount and sheetPieces) are in stage.wasm (module 52, ops 5201 to 5209), and cutListOf (5204) does the whole list in
   one call. The app still asks cutStock, nestSheets and costOf one at a time: cutListWindow.ts's cost lines come from the
@@ -651,6 +652,8 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   meshes as flat arrays), raster-first (the raster tools ahead of the rest).
 
 ## Weak points (parity first, 2026-12-18)
+
+- **Building pictures (picture_svg.rs, 2026-12-20):** 40-item plan, TypeScript 0.040 ms, module 0.045 ms (warm, best of three, mean of 20): the module is a little slower, the copies of the plan cost about what the text does; kept for parity. A 200-face solid is faster: 0.308 ms against 0.189 ms.
 
 Cal's direction (2026-12-18): port whole features to Rust for parity first, routed with a TypeScript fallback and no
 speed gate, and write down where the module is slower; optimise once a feature is all in Rust, since a fix to one
