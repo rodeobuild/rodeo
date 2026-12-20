@@ -41,6 +41,7 @@ pub mod source;
 pub mod read;
 pub mod johab;
 pub mod layout;
+pub mod lisp_dxf;
 pub mod leader;
 pub mod mline;
 pub mod shapes;
@@ -238,6 +239,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             walk::drawing_flat(&s, &walk::Sources::default(), &ordered::Ordered::default())
         }
         152..=160 => layout::call(op, &input),
+        170..=175 => lisp_dxf::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
