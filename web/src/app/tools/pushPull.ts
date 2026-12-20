@@ -13,7 +13,8 @@ import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
 import { isFlatRing } from "@rodeo.build/geom/powerPackShapes";
-import { faceSlab, faceSlabLines, healed, inwardOfSide, meshVolume, movedFace, movedFaceLines, nestedRings, offsetRim, onFacePlane, rimSideAt, ringSlab, solidFace, splitFaceRing, type SolidFace } from "@rodeo.build/geom/solidOps";
+import { faceSlab, faceSlabLines, healed, inwardOfSide, meshVolume, movedFace, movedFaceLines, offsetRim, onFacePlane, rimSideAt, ringSlab, solidFace, splitFaceRing, type SolidFace } from "@rodeo.build/geom/solidOps";
+import { aboveLayer, ringLines, ringSlabsOf } from "@rodeo.build/geom/solidTools";
 import { store } from "../state.ts";
 import { editBars } from "../symbolEdit.ts";
 import { toast } from "../toast.ts";
@@ -47,7 +48,7 @@ interface Armed {
   /** where the pointer's distance is measured from, and which way */
   readonly at: Vec3;
   readonly along: Vec3;
-  readonly lines: (distance: number) => readonly number[];
+  readonly lines: (distance: number) => Iterable<number>;
   /** makes the change, giving the new object's id */
   readonly make: (distance: number) => string;
 }
@@ -152,9 +153,9 @@ function armFace(id: string, tris: number[], face: SolidFace): void {
 /** The slabs a set of closed rings on a face make, holes cut out. */
 function ringSlabs(rings: readonly (readonly Vec3[])[], normal: Vec3, distance: number): number[][] {
   const out: number[][] = [];
-  for (const { outer, holes } of nestedRings(rings, normal)) {
-    const made = (ring: readonly Vec3[]): number[] => {
-      const slab = ringSlab(ring, normal, distance);
+  // each shape's outer slab and its holes' slabs (geom makes them in one call); the boolean cuts the holes out here
+  for (const { outer, holes } of ringSlabsOf(rings, normal, distance)) {
+    const made = (slab: number[] | string): number[] => {
       if (typeof slab === "string") throw new Error(slab);
       return slab;
     };
@@ -164,20 +165,6 @@ function ringSlabs(rings: readonly (readonly Vec3[])[], normal: Vec3, distance: 
       if (!cut) throw new Error(tooMany);
       out.push([...cut.triangles]);
     }
-  }
-  return out;
-}
-
-/** Lines of a ring and its copy `distance` along the normal. */
-function ringLines(rings: readonly (readonly Vec3[])[], normal: Vec3, distance: number): number[] {
-  const off = (p: Vec3): Vec3 => [p[0] + normal[0] * distance, p[1] + normal[1] * distance, p[2] + normal[2] * distance];
-  const out: number[] = [];
-  for (const ring of rings) {
-    ring.forEach((p, i) => {
-      const q = ring[(i + 1) % ring.length];
-      out.push(...p, ...q, ...off(p), ...off(q));
-      if (ring.length <= 8 || i % Math.ceil(ring.length / 8) === 0) out.push(...p, ...off(p));
-    });
   }
   return out;
 }
@@ -220,23 +207,14 @@ function armSubFace(id: string, tris: number[], face: SolidFace): void {
   };
 }
 
-/** Faces in the model as heights above the active layer. */
-function aboveLayer(triangles: ArrayLike<number>): number[][] {
-  const base = store.session?.doc.layers().find((l) => l.id === store.activeLayerId)?.elevation ?? 0;
-  const faces: number[][] = [];
-  for (let i = 0; i + 8 < triangles.length; i += 9) {
-    const f: number[] = [];
-    for (let k = 0; k < 9; k++) f.push(triangles[i + k] - (k % 3 === 2 ? base : 0));
-    faces.push(f);
-  }
-  return faces;
-}
+/** The active layer's elevation: the faces made above it read as heights above the layer. */
+const layerElevation = (): number => store.session?.doc.layers().find((l) => l.id === store.activeLayerId)?.elevation ?? 0;
 
 /** The slabs as their own object beside the solid, in its class and look. */
 function addSeparate(id: string, slabs: readonly (readonly number[])[]): string {
   const s = store.session!;
   const obj = s.doc.object(id)!;
-  const faces = aboveLayer(slabs.flat());
+  const faces = aboveLayer(slabs.flat(), layerElevation());
   return s.addMeshes(obj.layerId, [faces], obj.classIndex, obj.attrs ?? undefined)[0];
 }
 
@@ -293,7 +271,7 @@ function armCurve(c: Candidate): void {
         }
         const slab = ringSlab(ring, along, d);
         if (typeof slab === "string") throw new Error(slab);
-        const made = s.addMeshes(obj.layerId, [aboveLayer(slab)], obj.classIndex, obj.attrs ?? undefined)[0];
+        const made = s.addMeshes(obj.layerId, [aboveLayer(slab, layerElevation())], obj.classIndex, obj.attrs ?? undefined)[0];
         s.deleteObjects([c.id]);
         return made;
       });

@@ -1582,7 +1582,7 @@ fn moved_face(f: &Face, distance: f64) -> Result<Value, String> {
 }
 
 /// ringSlab(ring, normal, distance): the closed solid on a flat ring; a tagged answer
-fn ring_slab(ring: &[V3], normal: V3, distance: f64) -> Value {
+pub(crate) fn ring_slab(ring: &[V3], normal: V3, distance: f64) -> Value {
     let way = dot(turning_of(ring), normal);
     if way.abs() < 1e-6 {
         return refusal("That curve has no area on this face.");
@@ -1695,7 +1695,7 @@ fn inside_ring(p: V3, ring: &[V3], normal: V3) -> bool {
 }
 
 /// nestedRings(rings, normal): per shape, its outer ring and its holes (indices into rings), in the TypeScript's order.
-fn nested_rings(rings: &[Vec<V3>], normal: V3) -> Vec<(usize, Vec<usize>)> {
+pub(crate) fn nested_rings(rings: &[Vec<V3>], normal: V3) -> Vec<(usize, Vec<usize>)> {
     let count = rings.len();
     let depth: Vec<usize> = (0..count).map(|i| (0..count).filter(|&j| j != i && inside_ring(rings[i][0], &rings[j], normal)).count()).collect();
     let mut out = Vec::new();
