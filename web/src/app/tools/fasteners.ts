@@ -57,6 +57,8 @@ import {
   largeHead,
   rivet,
   rivetProblem,
+  rivetProblemWords,
+  rivetStep,
   setAllowance,
   smallHead,
   TUBULAR_DIN,
@@ -65,6 +67,7 @@ import {
   type FastenerDrawing,
   type Head,
   type HeadType,
+  type RivetFamily,
   type RivetView,
   type TubularForm,
   type TubularView,
@@ -172,6 +175,7 @@ import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { PlaceTool, type Part } from "./detailing.ts";
 import { CENTRE_BEYOND_MM, drawingParts, hiddenParts } from "./machine.ts";
+import { startMachineWasm } from "../machineWasm.ts";
 
 type View<T extends string> = { readonly id: T; readonly label: string };
 
@@ -612,6 +616,8 @@ abstract class SolidRivetTool extends PinTool<RivetView> {
   protected readonly noun = "rivet";
   protected view: RivetView = "front";
   protected readonly views = RIVET_VIEWS;
+  /** the family whose heads and sizes the one-call step builds (machine op 1003) */
+  protected abstract readonly family: RivetFamily;
   protected abstract readonly sizes: readonly RivetSize[];
   protected abstract readonly heads: readonly HeadChoice[];
   protected abstract size: RivetSize;
@@ -644,6 +650,31 @@ abstract class SolidRivetTool extends PinTool<RivetView> {
     this.centreLines = v.flag("centre");
   }
 
+  /** The rivet's parts at `at`, turned by `angle`: the module builds its heads, checks it and places its drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    this.problem = null;
+    startMachineWasm();
+    const beyond = this.centreLines ? CENTRE_BEYOND_MM * scale : null;
+    const step = rivetStep(this.family, this.size.mm, this.length, this.head, this.second, this.view, beyond, at, angle);
+    if (step.status === 1) {
+      // no head of that size: headOf keeps the reason (the head first, then the second) as drawing() does
+      if (this.headOf(this.head, this.size.mm) && this.second) this.headOf(this.second, this.size.mm);
+      return null;
+    }
+    if (step.status === 2) {
+      this.problem = rivetProblemWords(step.code, step.sunk);
+      return null;
+    }
+    const d = step.drawing;
+    return [
+      ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+      ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+      ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+    ];
+  }
+
   protected drawing(view: RivetView, beyond: number | null): HoleDrawing | null {
     this.problem = null;
     const d = this.size.mm;
@@ -671,6 +702,7 @@ export class LargeRivetTool extends SolidRivetTool {
     { value: "countersunk", label: "Flat Countersunk Head" },
     { value: "oval", label: "Oval Countersunk Head" },
   ];
+  protected readonly family = "large";
   protected size = LARGE_RIVETS[2];
   protected length = 2 * INCH;
   protected head: HeadType = "button";
@@ -697,6 +729,7 @@ export class SmallRivetTool extends SolidRivetTool {
     { value: "truss", label: "Truss Head" },
     { value: "countersunk", label: "Flat Countersunk Head" },
   ];
+  protected readonly family = "small";
   protected size = SMALL_RIVETS[6];
   protected length = INCH;
   protected head: HeadType = "button";
@@ -723,6 +756,7 @@ export class RivetDinTool extends SolidRivetTool {
   protected readonly label = "Rivet (DIN)";
   protected readonly sizes = DIN_RIVETS;
   protected readonly heads = DIN_HEADS;
+  protected readonly family = "din";
   protected size = DIN_RIVETS[8];
   protected length = 12;
   protected head: HeadType = "round";

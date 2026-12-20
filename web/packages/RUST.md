@@ -595,6 +595,13 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   its 2023 → 2022 component step and 2022 undetermined types for a save to an older year (year_export.rs), its
   hidden-layer and R12 sheet-viewport notes in the DXF writer (dxf_write, dxf_held.rs), and the viewport `crop` outline
   in the gathered viewport info (model_gather.rs). Checked against the TypeScript like the rest.
+- **Fastener plug-in redraws (fasteners.ts, 2,664 lines), the rest:** only the three rivet kinds (Large Rivet, Small
+  Rivet, Rivet (DIN)) are whole in the module (op 1003). Still built per part in TypeScript with one module call per
+  outline, line or circle: clevis pins (inch, metric, DIN), dowel, parallel, taper and cotter pins, the tubular rivet,
+  acorn, hex cap and knurled nuts, wing nuts (DIN and types A to D), retaining rings and washers, the bolt family (eye,
+  swing, T, U, J), thumb screw, carriage, lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
+  are TypeScript too. fasteners.ts does not load under Node (i18n.ts uses Vite's import.meta.glob), so its Part mapping
+  is checked by the typecheck and in the browser only.
 - **Editor features not started:** X-ray, Compare, the undo diff, and the object index (that team stopped). The raster
   filters and paint tools (`src/app/raster`). The search snapshot build.
 - **IFC curve stage:** composites and frames are not gathered for the module yet. It is 183 ms against TypeScript's 175 on
@@ -856,8 +863,13 @@ when its fix lands.
   against 0.39 µs, clevis pin 2.49 against 0.23, wing nut 3.63 against 1.06, parallel key 2.07 against 0.38, spur gear
   side 3.23 against 1.61, sprocket side 3.86 against 1.88, linear chain 12.95 against 8.05, spoke openings 11.79 against
   6.75, lock nut front 10.75 against 8.22, bellevilleSide 2.73 against 0.36, a simple spring 3.03 against 1.94 µs. The
-  plug-in redraw that calls them builds parts from the drawing in TypeScript; porting that step would let one call
-  give the parts.
+  Rivets are now one call (fastener team G, op 1003, rivetShapes.ts `rivetStep`): a rivet's family, size, length,
+  heads, view, beyond and placement in, its placed outlines, lines and circles out, the heads and the check built in
+  Rust. The redraw in fasteners.ts then makes its Parts from that answer, not one call per outline, line or circle.
+  Timed per redraw with the module in use (rivetStepOld.check.ts): large 19.05 mm button 4.27 µs on the old module
+  path against 2.85 µs in one call (TypeScript 1.77); small 4.76 mm countersunk 2.08 against 1.45 (TypeScript 0.28);
+  DIN 6 mm round 4.04 against 2.73 (TypeScript 1.83). The module call still costs more than the TypeScript for these
+  small parts; the gain is the crossings saved. The hidden (dashed) lines are not in a rivet's drawing, so none cross.
 - Bugs fixed in both bodies (d12b07a4b, each now a check case): a bearing lock nut with its washer on and a slot
   under 0.5 mm grew its tab count until memory ran out (tabs now at most 360); a thread pitch of zero or less, or over
   2,000 turns, made a shaft's detailed and schematic displays loop for ever (refused with a message); a spring of zero
