@@ -590,8 +590,10 @@ the study kinds (sitekit), timelapse GIF (gif). Not started:
   reshape's picks, split's `wallCrossings` and `sideOfShape`'s core are ported.
 - **3D view index building** (app/view3d.ts: fillIndex, lightTriangles, flatRuns, positionsOf, faceNormals, lineDistances):
   the lighter frame's triangle pick runs every redraw; time lightTriangles during orbit first. The rest is tied to THREE.
-- **Site model redraw assembly** (app/siteModel.ts: planParts, solidParts, contourCurves, stripes, automaticStations): the
-  terrain maths is already site.wasm; the lift arithmetic and part lists could come back flat from site.
+- **Site model redraw assembly** (done by siteattr, 2026-12-20, site module 50, ops 5001 to 5006): planParts' contours and
+  bands, solidParts, stripes, figures and contourCurves' lines are lists from site.wasm (see the section at the end). Still TypeScript
+  in siteModel.ts: planParts' flow arrows (flowArrows, 2,500 arrows at most) and border rings, the texture beds (drapedFaces)
+  and the label work (linesAt, labelPlace, nearestOnContours in the label tools).
 - **Solid-face tools' local meshes** (tools/pushPull.ts withSlab/ringSlabs/ringLines, solidEdit.ts shapeShell/applySheets/
   sheetLines, deform.ts mapFor/previewBase, analysis.ts trianglesAt/creaseLines): per drag tick, around solidOps calls.
 - **2D tool hit tests** (tools/reshape.ts nearest/edgeAt/vertexAt, split.ts crossings/wallCrossings, select.ts
@@ -1714,3 +1716,31 @@ editor's `features/theatre/docs/magicSheet.ts` is a one-line re-export. Rust: `s
 - Timing, a magic sheet of 500 fixtures (best of three warm, Node): module 832 µs, TypeScript 3,666 µs.
 - Weak points: none measured. clearSpot runs only inside boxCore's module path, so on its own (one call) it is a
   crossing for a few hundred operations; its TypeScript body is not timed separately.
+
+## Site model redraw assembly (site module 50, ops 5001 to 5006, siteattr, 2026-12-20)
+
+siteModelParts.ts holds the pure lists the site model's redraw draws; siteModel.ts turns them into shapes and looks.
+Ops: 5001 contourPlan (one surface's contour lines at each level, smoothed or not, gapped by their labels, with the
+labels' places: label stations automatic, by hand or none), 5002 planBands (elevation bands, slope bands, cut and fill,
+triangle outlines, in drawing order), 5003 solidParts (the mesh, grid, columns, layer cake and skirt faces grouped by
+slot, the 3D contour lines and the mesh's raise; `none` when the cut and fill has no area), 5004 stripeParts (the
+border's rings and stripes), 5005 figureNumbers (areas, volumes, cut and fill), 5006 contourLevelLines (the Rhino file's
+curves). rust/src/site_model_parts.rs is the port; terrain_chain.rs's nearest_on and edge_loops are now crate-visible
+for it. Output slots: elevation band b is 100 + b, slope band b 200 + b, terrain 300, skirt 301.
+
+Checks: `siteModelPartsWasm.check.ts`: 200 cases over flat, steep, holes, rolling, one point, empty and random
+surfaces, with NaN levels, borders, every label mode, smoothing, faint, and every 3D style. Each case compares the
+TypeScript body, main's transcribed code (`siteModelPartsMain.ref.ts`, check-only) and the module through wasm.strict:
+equal to the bit. 195 answered by the module, 5 handed to the TypeScript (the one-point and empty cases). All 53 site
+checks pass. Node cannot run siteModel.ts itself (it needs i18n in the browser), so the editor's wiring is checked by
+the typecheck and by these lists.
+
+Timing, a 200 by 200 terrain (40,401 points, 80,000 triangles), best of three warm, Node, TypeScript against module:
+contourPlan 94.5 ms against 31.7; planBands (elevation, slope, cut and fill, both surfaces) 442.2 against 244.1;
+solidParts (grid with contours) 87.8 against 39.1; stripeParts 72.3 against 9.3; figureNumbers 52.3 against 44.6;
+contourLevelLines 36.0 against 16.4. Whole redraw: 2,363 ms TypeScript against 861 ms module.
+
+Weak points: figureNumbers is nearly the same (52 against 45 ms). Its cost is the crossing: two surfaces of 40,000 points
+and 80,000 triangles each go into the module, and cut and fill's 65,536 ground reads are small arithmetic. Not moved
+further; the fix is to hold the surfaces in the module the way held_ground does.
+

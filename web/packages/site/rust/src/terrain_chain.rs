@@ -274,15 +274,15 @@ fn proj_t(p: P, a: P, dx: f64, dy: f64) -> f64 {
     js::min(1.0, js::max(0.0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / den))
 }
 
-struct Near {
-    run: f64,
-    off: f64,
-    segment: usize,
-    t: f64,
+pub(crate) struct Near {
+    pub(crate) run: f64,
+    pub(crate) off: f64,
+    pub(crate) segment: usize,
+    pub(crate) t: f64,
 }
 
 /// nearestOn: where a point falls nearest on a line of points.
-fn nearest_on(p: P, line: &[P], closed: bool) -> Near {
+pub(crate) fn nearest_on(p: P, line: &[P], closed: bool) -> Near {
     let mut best = Near { run: 0.0, off: f64::INFINITY, segment: 0, t: 0.0 };
     let mut run = 0.0;
     let count = if closed { line.len() } else { line.len().saturating_sub(1) };
@@ -539,7 +539,7 @@ fn edited_points(surface: &Surf, ground: &Ground, edits: &[&Modf]) -> Result<Vec
 
 /// siteModelShapes' edgeLoops: each edge only one triangle has, as loops of point indices. The TypeScript's Set and Map
 /// keep insertion order, so the same ordered structures are kept here: an ordered list with a lookup beside it.
-fn edge_loops(triangles: &[usize]) -> Vec<Vec<usize>> {
+pub(crate) fn edge_loops(triangles: &[usize]) -> Vec<Vec<usize>> {
     let mut seen: Vec<Option<(usize, usize)>> = Vec::new();
     let mut seen_at: HashMap<(usize, usize), usize> = HashMap::new();
     let mut t = 0;

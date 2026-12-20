@@ -10,7 +10,9 @@
 //! studies' sun curves (sunCurves, op 2401) and the Sun Chart's sky sweep (sunSweep, op 2402), module 25 the Soil
 //! Profile's boundaries (soilBoundaries' boundaries, op 2501), module 26 the Moon Path's nights, the sun's track and the
 //! moon's sky at instants (moonTrack.ts, ops 2601 to 2603), module 28 the whole terrain chain (siteModelShapes'
-//! terrainChain, op 2801: the source, its crop, the edits and the outlines, one call).
+//! terrainChain, op 2801: the source, its crop, the edits and the outlines, one call), module 50 the redraw
+//! assembly of a site model (site_model_parts.rs: ops 5001 to 5006, the
+//! contour plan, the plan's bands, the 3D parts, the stripes, the figures and the contour lines).
 
 pub mod clip;
 pub mod daylight;
@@ -44,6 +46,7 @@ pub mod sea_outline;
 pub mod shadow_grid;
 pub mod ground_study;
 pub mod site_model;
+pub mod site_model_parts;
 pub mod soil_profile;
 pub mod sun_curves;
 pub mod tide_series;
@@ -96,6 +99,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         28 => terrain_chain::call(own, &input),
         29 => held_ground::call(own, &input),
         30 => draw_kit::call(own, &input),
+        50 => site_model_parts::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
