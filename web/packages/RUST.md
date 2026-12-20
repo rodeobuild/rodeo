@@ -1427,3 +1427,58 @@ Weak points: every one is slower on the module, because each call crosses its te
 arithmetic is a few dozen operations. Routed anyway for parity; a caller that asks for a colour per entity pays the crossing each
 time. entToDxf, dxfToNew, dxfTypeOf, lookOf and plainMtext (a regex pass over MTEXT) stay in TypeScript: they read the editor's
 objects or are string work the module would only copy.
+## Render maths: the sky (astro module 5, ops 501 and 502, 2026-12-20, team M)
+
+- **Sky pixels and the sun in them** (astro `sky.ts`, `rust/src/sky.rs`): `skyPixels` (op 501: the physical sky, gradient,
+  colour and studio, with the ground under the horizon, per texel) and `skyWithSunPixels` (op 502: the sun's disc laid into
+  a sky, per texel acos) run whole in one call each. The editor's `features/render/sky.ts` keeps the sun's place and colour
+  and the three.js textures; the pixels come from the module once `astro` is in use (`withWasm`, started by skyTexture).
+  Checks: `packages/astro/src/skyWasm.check.ts` (1,628 cases: 500 seeded skies over every kind and widths 1 to 100, sun
+  directions above, below, on the horizon, at the zenith and nadir, non-finite inputs, 300 suns over skies) and
+  `features/render/skyMain.check.ts` against main's sky frozen as `skyMain.ref.ts` (722 cases: skyTexture and skyWithSun
+  over sunState for the year, latitudes from the poles to the equator), all 0 differences. `sky.check.ts` still passes.
+  Timing, warm, best of five in Node: a 512-column physical sky, TypeScript 32 ms, module 46 ms; the sun laid into it
+  (radius 3), TypeScript 1.9 to 2.0 ms, module 2.2 to 2.3 ms.
+  **Weak points:** the physical sky is slower in the module (46 against 32 ms): each texel calls exp, pow and acos through
+  js:: (the engine's own Math, reached as imports), and the crossing and the Float32 stores add to it. The sun laid into it
+  is slower too, by about 10%. Likely cost: the per-call import into the engine's Math. Not optimised yet (parity first).
+
+## Render maths: the panorama unroll (geom module 22, op 2201, 2026-12-20, team M)
+
+- **Panorama rows** (geom `panorama.ts`, `rust/src/panorama.rs`): `unrollRows` fills a range of rows of an equirectangular
+  picture from six cube sides, each pixel bilinear between its four nearest and rounded as a Uint8ClampedArray stores it.
+  The editor's `unroll` (features/render/panorama.ts) packs the six sides into one run of bytes and sets the module's rows
+  into the picture; exportPanorama's slices are one call each. Checks: `packages/geom/src/panoramaWasm.check.ts` (400 seeded
+  cases over sides of 1 to 33 px with flat, 0-to-3 noisy and full-range bytes, panoramas 2 to 128 px wide, odd heights,
+  headings in two turns, empty, one-row and sliced ranges, NaN and infinite headings; 804 cases in all with the fixed ones),
+  and `features/render/panoramaMain.check.ts` against main's unroll frozen as `panoramaMain.ref.ts` (201 cases, 0 differences).
+  `panorama.ts` itself loads the app's CSS and dialogs, so Node cannot import it; its routed glue is repeated in the check.
+  Timing, best of three: the export's 32 slices of 64 rows (4096 × 2048, sides of 1024 px), TypeScript 1,145 ms, module
+  348 ms; the whole picture in one call, 1,155 ms against 338 ms. The slices re-send the six sides each time (24 MB), which
+  is inside the module time above. Not a weak point.
+- site embeds geom (site/rust depends on rodeo-geom), so site.wasm was rebuilt with geom's; its bytes did not change.
+
+## Render maths: the camera paths (geom module 23, ops 2301 to 2313, 2026-12-20, team M)
+
+- **Camera paths** (geom `animationPath.ts`, `rust/src/anim_path.rs`): along, pointAt, locate, spanTime, spanDistance,
+  cameraAt, cameraAtMany (a list of times in one call), keyAt, arcDegrees (arc's points and keyframes), orbitPath, walkPath,
+  routeTooClose and runsThrough. A path crosses as its type code, its points (Float64Array, x y z a vertex) and its keys
+  (seven numbers a key, a target flag included). A path with fewer than two keys, or a key not at a whole vertex, stays in
+  the TypeScript. The editor's `features/render/animationPath.ts` keeps the keyframe edits, spin, saved views and the record's
+  text, and re-exports the maths from geom. Checks: `packages/geom/src/animationPathWasm.check.ts` (5,506 cases, 0 differences:
+  500 seeded paths with coincident points, closed loops, keys none to six, speeds and angles beyond their ranges, NaN speeds,
+  times from below 0 to above 1 and NaN; 300 arcs, orbits, walkthroughs and route clearances; non-finite points) and
+  `features/render/animationPathMain.check.ts` against main's animationPath frozen as `animationPathMain.ref.ts` (4,801
+  cases over cameraAt, keyAt, keyTime, add, delete and set keyframe, orbit, walk, route, spin, fit, views and the record's
+  text, 0 differences). `animationPath.check.ts` still passes.
+  Timing, warm, best of three in Node, 300 points and 40 keys: cameraAt over 10,000 times one call at a time, TypeScript 74 ms,
+  module 172 ms; cameraAtMany over the same times in one call, 77 ms.
+  **Weak points:** one call at a time is slower in the module (172 against 74 ms): each call crosses the path (300 points,
+  40 keys) and walks it again in Rust, and the crossing of the path dominates. The batch is level with the TypeScript. Next
+  step if it matters: keep the path in the module (a held path, as held geom edges) so a call sends only the time.
+  **Fixed TypeScript accident (rule 8):** runsThrough and routeTooClose cut each segment into `ceil(length / 100)` pieces, which
+  for an infinite length never ends (k < Infinity). The TypeScript and the module now take an infinite count as one piece
+  and NaN as none, as NaN already gave (`pieces` in animationPath.ts and anim_path.rs).
+- Module numbers: the panorama is geom module 22 (op 2201) and the camera paths are module 23 (ops 2301 to 2313), since
+  modules 20 and 21 are taken on the integration branch (the LISP curves and Make 2D).
+- **Not yet routed:** spinPath and fitDistance (still TypeScript in the editor; each is a few lines).

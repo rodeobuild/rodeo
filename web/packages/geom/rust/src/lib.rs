@@ -5,10 +5,11 @@
 //! Module 0 is sectionCut (the section cuts of meshes), module 1 geom (the polyline and ring maths), module 2 cutting
 //! (the cutting, trimming and joining of paths), module 3 boundaryGraph (the planar graph of outlines and its faces),
 //! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 90 trimPlan (the Trim tool's hover plan, op 9001), module 15 surfaceBooleans (the union, intersection and difference of outlines, ops 1500 to 1502).
-//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 60 snapGrid, module 80 hatchLines (the redraw's visible hatch lines, op 8000, and the Hatch tool's clipped cut, op 8001), module 81 hatchLines' tile cells (op 8100), module 20 lispCurves (the CAD plug-in LISP curve maths, ops 2000 to 2010).
+//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 60 snapGrid, module 80 hatchLines (the redraw's visible hatch lines, op 8000, and the Hatch tool's clipped cut, op 8001), module 81 hatchLines' tile cells (op 8100), module 20 lispCurves (the CAD plug-in LISP curve maths, ops 2000 to 2010), module 21 unseenParts (Make 2D, op 2101), module 22 the panorama's unroll (op 2201, panorama.rs), module 23 the camera paths (ops 2301 to 2313, anim_path.rs).
 
 pub mod align;
 pub mod analysis;
+pub mod anim_path;
 pub mod app_maths;
 pub mod auto;
 pub mod bounds;
@@ -31,6 +32,7 @@ pub mod mesh_solid;
 pub mod model_build;
 pub mod render_build;
 pub mod pack;
+pub mod panorama;
 pub mod pack_faces;
 pub mod power;
 pub mod project;
@@ -89,6 +91,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         19 => covered_lines::call(own, input),
         20 => lisp_curves::call(own, input),
         21 => unseen_parts::call(own, &input),
+        22 => panorama::call(own, input),
+        23 => anim_path::call(own, &input),
         40 => mesh_pick::call(own, input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),

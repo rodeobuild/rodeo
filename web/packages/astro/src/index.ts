@@ -3,3 +3,4 @@
 export { wasm } from "./wasm.ts";
 export * from "./astro.ts";
 export * from "./tide.ts";
+export * from "./sky.ts";
