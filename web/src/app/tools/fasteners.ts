@@ -52,7 +52,7 @@ import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 import { axisProfile, bored, circleOutline, lathe, onEdge, onLayer, prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { as3D } from "./solidTool.ts";
 import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, type Wing, type WingSize, type WingView } from "@rodeo.build/machine/wingShapes";
-import { ACORN_INCH, acornNut, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, KNURLED_DIN, KNURLED_INCH, knurledNut, type CrownStyle, type HexView, type KnurledSize } from "@rodeo.build/machine/nutShapes";
+import { ACORN_INCH, acornNut, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, hexCapNutStep, KNURLED_DIN, KNURLED_INCH, knurledNut, type CrownStyle, type HexView, type KnurledSize } from "@rodeo.build/machine/nutShapes";
 import {
   DIN_HEAD_STANDARD,
   DIN_RIVET_SIZES,
@@ -882,6 +882,15 @@ const HEX_VIEWS: readonly View<HexView>[] = [
 ];
 const HEX_NOTE = "Front looks across the corners, Side across the flats.";
 
+/** A placed nut drawing's Parts: its outlines, lines and circles (from one module call). */
+function placedParts(d: FastenerDrawing): Part[] {
+  return [
+    ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+    ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+    ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+  ];
+}
+
 export class AcornNutTool extends PinTool<HexView> {
   override solid(): Solid {
     return crownedNutSolid(acornNut(this.size, this.style));
@@ -920,6 +929,14 @@ export class AcornNutTool extends PinTool<HexView> {
 export class HexCapNutTool extends PinTool<HexView> {
   override solid(): Solid {
     return crownedNutSolid(hexCapNut(this.size));
+  }
+
+  /** The nut placed in one call (machine op 2101, hexCapNutStep). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    startMachineWasm();
+    return placedParts(hexCapNutStep(this.size, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle));
   }
 
   readonly id = "hexcapnut";

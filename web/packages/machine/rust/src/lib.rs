@@ -36,6 +36,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         10 => rivet_shapes::call(own, &input),
         11 => pin_shapes::call(own, &input),
         12 => nut_shapes::call(own, &input),
+        21 => nut_shapes::call_step(own, &input),
         14 => fastener_shapes::call(own, &input),
         16 => ring_shapes::call(own, &input),
         17 => wing_shapes::call(own, &input),

@@ -598,7 +598,7 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
 - **Fastener plug-in redraws (fasteners.ts, 2,664 lines), the rest:** only the three rivet kinds (Large Rivet, Small
   Rivet, Rivet (DIN)) are whole in the module (op 1003). Still built per part in TypeScript with one module call per
   outline, line or circle: dowel, parallel, taper and cotter pins, the tubular rivet,
-  acorn, hex cap and knurled nuts, wing nuts (DIN and types A to D), retaining rings and washers, the bolt family (eye,
+  acorn and knurled nuts, wing nuts (DIN and types A to D), retaining rings and washers, the bolt family (eye,
   swing, T, U, J), thumb screw, carriage, lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
   are TypeScript too. fasteners.ts does not load under Node (i18n.ts uses Vite's import.meta.glob), so its Part mapping
   is checked by the typecheck and in the browser only.
@@ -867,6 +867,10 @@ when its fix lands.
   Rivets are now one call (fastener team G, op 1003, rivetShapes.ts `rivetStep`): a rivet's family, size, length,
   heads, view, beyond and placement in, its placed outlines, lines and circles out, the heads and the check built in
   Rust. The redraw in fasteners.ts then makes its Parts from that answer, not one call per outline, line or circle.
+  Hex cap nut (DIN) is one call too (machine op 2101, nutShapes.ts `hexCapNutStep`): its crown, body and
+  placement in Rust. Timed per redraw with the module in use (hexCapNutStepOld.check.ts), M10 front with centre lines: the
+  old module path 8.98 µs, one call 6.64 µs, TypeScript step 7.62 µs. The call beats the old path, not the TypeScript yet
+  (the crown and hex are the bulk of the work, so the crossing is a smaller share).
   Timed per redraw with the module in use (rivetStepOld.check.ts): large 19.05 mm button 4.27 µs on the old module
   path against 2.85 µs in one call (TypeScript 1.77); small 4.76 mm countersunk 2.08 against 1.45 (TypeScript 0.28);
   DIN 6 mm round 4.04 against 2.73 (TypeScript 1.83). The module call still costs more than the TypeScript for these

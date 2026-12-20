@@ -14,7 +14,7 @@ use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 
 use crate::machine_shapes::P;
-use crate::rivet_shapes::arc;
+use crate::rivet_shapes::{acorn, arc, dome};
 
 fn p(x: f64, y: f64) -> P {
     P { x, y }
@@ -286,5 +286,98 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             Ok(drawing_value(&d))
         }
         _ => Err(format!("no nutShapes operation {own}")),
+    }
+}
+
+/// The drawing placed at `at` turned by `angle`, as the TypeScript's placedDrawing places it (the same operations in the
+/// same order), in the drawing's flat form.
+fn placed_value(d: &D, at: P, angle: f64) -> Value {
+    let (c, s) = (js::cos(angle), js::sin(angle));
+    let place = |q: &P| p(at.x + q.x * c - q.y * s, at.y + q.x * s + q.y * c);
+    let placed = D {
+        outlines: d.outlines.iter().map(|r| r.iter().map(place).collect()).collect(),
+        lines: d.lines.iter().map(|r| r.iter().map(place).collect()).collect(),
+        circles: d.circles.iter().map(|(q, r)| (place(q), *r)).collect(),
+    };
+    drawing_value(&placed)
+}
+
+/// hexCapNut's crown (nutShapes.ts): a hemisphere on a short band, or a flatter cap where the dome is lower than its
+/// radius, raised by the hex's height. The arc has the TypeScript arc's default 16 steps.
+fn hex_cap_crown(dome_mm: f64, height: f64, hex: f64) -> Vec<P> {
+    let big_r = dome_mm / 2.0;
+    let rise = height - hex;
+    let profile = if rise >= big_r {
+        let mut v = arc(p(0.0, rise - big_r), big_r, PI / 2.0, 0.0, 16);
+        v.push(p(big_r, 0.0));
+        v
+    } else {
+        dome((big_r * big_r + rise * rise) / (2.0 * rise), rise, big_r)
+    };
+    profile.into_iter().map(|q| p(q.x, q.y + hex)).collect()
+}
+
+/// hexCapNutStep(s, view, beyond, at, angle): the hex cap nut placed. Inputs: [dome, height, hex, flats, view, beyond,
+/// at x, at y, angle].
+fn hex_cap_step(input: &Value) -> Result<Value, String> {
+    let dome_mm = num(input, 0)?;
+    let height = num(input, 1)?;
+    let hex = num(input, 2)?;
+    let flats = num(input, 3)?;
+    let beyond = match input.at(5) {
+        Value::Null => None,
+        _ => Some(num(input, 5)?),
+    };
+    let crown = hex_cap_crown(dome_mm, height, hex);
+    let d = crowned_nut(flats, hex, dome_mm, height, &crown, word(input, 4), beyond);
+    Ok(placed_value(&d, p(num(input, 6)?, num(input, 7)?), num(input, 8)?))
+}
+
+/// acornNutStep(size, style, view, beyond, at, angle): the acorn nut placed. Inputs: [flats, across, height, hex, nose,
+/// body, view, beyond, at x, at y, angle]; the crown is acorn(across / 2, height - hex, body, nose) raised by the hex.
+fn acorn_step(input: &Value) -> Result<Value, String> {
+    let flats = num(input, 0)?;
+    let across = num(input, 1)?;
+    let height = num(input, 2)?;
+    let hex = num(input, 3)?;
+    let nose = num(input, 4)?;
+    let body = num(input, 5)?;
+    let beyond = match input.at(7) {
+        Value::Null => None,
+        _ => Some(num(input, 7)?),
+    };
+    let crown: Vec<P> = acorn(across / 2.0, height - hex, body, nose).into_iter().map(|q| p(q.x, q.y + hex)).collect();
+    let d = crowned_nut(flats, hex, across, height, &crown, word(input, 6), beyond);
+    Ok(placed_value(&d, p(num(input, 8)?, num(input, 9)?), num(input, 10)?))
+}
+
+/// knurledNutStep(s, view, detail, beyond, at, angle): the knurled thumb nut placed. Inputs: [knurl, thread, pitch,
+/// collar, height, head, view, detail, beyond, at x, at y, angle].
+fn knurled_step(input: &Value) -> Result<Value, String> {
+    let beyond = match input.at(8) {
+        Value::Null => None,
+        _ => Some(num(input, 8)?),
+    };
+    let d = knurled_nut(
+        num(input, 0)?,
+        num(input, 1)?,
+        num(input, 2)?,
+        num(input, 3)?,
+        num(input, 4)?,
+        num(input, 5)?,
+        word(input, 6) == "top",
+        num(input, 7)? != 0.0,
+        beyond,
+    );
+    Ok(placed_value(&d, p(num(input, 9)?, num(input, 10)?), num(input, 11)?))
+}
+
+/// The nut steps' operations (module 21, ops 2101 to 2103; the module is op / 100, see lib.rs).
+pub fn call_step(own: u32, input: &Value) -> Result<Value, String> {
+    match own {
+        1 => hex_cap_step(input),
+        2 => acorn_step(input),
+        3 => knurled_step(input),
+        _ => Err(format!("no nut step operation {own}")),
     }
 }
