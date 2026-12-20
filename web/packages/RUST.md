@@ -582,6 +582,7 @@ What the Rust port has not reached yet, written down when opt-wire-raw went to m
 side (ported but slower, or paying for its crossings) is the Weak points list below. Take a line out when its port lands.
 
 - (Render layers' unpremultiply is in raster.wasm, op 1906 (picture_pass.rs), routed from raster's `unpremultiply.ts` and used by render/passes.ts; `unpremultiplyWasm.check.ts`: 1,500 made-up pictures and the hand cases equal to the bit between the module, `unpremultiplyTs` and main's frozen copy; 716 changed; 1024 × 768 TypeScript 1.95 ms, module 0.77 ms. Not routed: `cubeOf` is one colour's scalar step and `hashColour` one string's hash, neither a loop over a picture, so a call would cost more than the arithmetic.)
+- (Light coverage map's heat-map picture is in stage.wasm, op 306 (coverage_image.rs), from `coverageImage.ts`; the editor's coverageMap.ts puts the bytes on its canvas. `coverageImageWasm.check.ts`: 1,200 made-up lux grids (sizes 1 × 1 to 96 × 64, zeros, negatives, NaN, infinities, tops from zero to NaN) equal to the bit between the module, `coverageRgbaTs` and main's frozen copy (`coverageImageMain.ref.ts`), none handed over. 96 × 64 map: TypeScript 0.25 ms, module 0.06 ms.)
 - **Shop cut list (shopcuts, 2026-12-20).** cutStock, nestSheets, costOf, flatParts, platformParts (with legPositions,
   joistCount and sheetPieces) are in stage.wasm (module 52, ops 5201 to 5209), and cutListOf (5204) does the whole list in
   one call. The app still asks cutStock, nestSheets and costOf one at a time: cutListWindow.ts's cost lines come from the

@@ -18,6 +18,7 @@ import { levelOf, onLevels } from "../levels.ts";
 import { fromStage, toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
 import { lengthText, stageFrame } from "../stageTool.ts";
 import { coverage, poolOutline, type LuxGrid, type Photometric } from "@rodeo.build/stage/photometry";
+import { COVERAGE_ALPHA as ALPHA, COVERAGE_FADE as FADE, COVERAGE_RAMP as RAMP, coverageRgba } from "@rodeo.build/stage/coverageImage";
 import { openPanel, type OpenPanel } from "../ui.ts";
 
 /** the heat map's cells across and up the area, and the coarser grid its values are printed on */
@@ -26,17 +27,6 @@ const ROWS = 64;
 const LABEL_COLS = 12;
 const LABEL_ROWS = 8;
 const LUX_PER_FOOTCANDLE = 10.764;
-/** the colour ramp, from the floor (0, transparent) up to the most lux on the map (1) */
-const RAMP: readonly { readonly at: number; readonly rgb: readonly [number, number, number] }[] = [
-  { at: 0, rgb: [31, 59, 255] },
-  { at: 0.35, rgb: [22, 179, 100] },
-  { at: 0.7, rgb: [255, 214, 10] },
-  { at: 1, rgb: [255, 59, 31] },
-];
-/** the share of the most lux over which the floor fades in, and the heat's opacity */
-const FADE = 0.05;
-const ALPHA = 0.7;
-
 interface Options {
   readonly plane: number;
   /** the whole stage from the pools' extent, else a box of an across and up size from CL and PL */
@@ -211,19 +201,6 @@ function compute(o: Options): Heat | string {
   };
 }
 
-/** The ramp's colour at t, 0 to 1. */
-function rampAt(t: number): [number, number, number] {
-  for (let i = 1; i < RAMP.length; i++) {
-    const hi = RAMP[i];
-    if (t <= hi.at) {
-      const lo = RAMP[i - 1];
-      const k = (t - lo.at) / (hi.at - lo.at);
-      return [lo.rgb[0] + (hi.rgb[0] - lo.rgb[0]) * k, lo.rgb[1] + (hi.rgb[1] - lo.rgb[1]) * k, lo.rgb[2] + (hi.rgb[2] - lo.rgb[2]) * k];
-    }
-  }
-  return [...RAMP[RAMP.length - 1].rgb];
-}
-
 /** The grid as an image, one pixel a cell: row 0 at the area's downstage edge, as the grid has it. */
 function paint(grid: LuxGrid): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
@@ -232,15 +209,8 @@ function paint(grid: LuxGrid): HTMLCanvasElement {
   const ctx = canvas.getContext("2d");
   if (!ctx) return canvas;
   const img = ctx.createImageData(grid.cols, grid.rows);
-  const top = grid.stats.max;
-  for (let i = 0; i < grid.lux.length; i++) {
-    const t = top > 0 ? grid.lux[i] / top : 0;
-    const [r, g, b] = rampAt(t);
-    img.data[i * 4] = r;
-    img.data[i * 4 + 1] = g;
-    img.data[i * 4 + 2] = b;
-    img.data[i * 4 + 3] = t > 0 ? Math.round(255 * ALPHA * Math.min(1, t / FADE)) : 0;
-  }
+  // the heat's colours, one call for the whole map (stage's coverageImage.ts)
+  img.data.set(coverageRgba(grid.lux, grid.stats.max));
   ctx.putImageData(img, 0, 0);
   return canvas;
 }
