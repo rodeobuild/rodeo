@@ -1767,7 +1767,7 @@ fn facing_one_way(tris: &[[usize; 3]]) -> Option<Vec<[usize; 3]>> {
 
 /// thickenedSurface(triangles, thickness, inside): the closed shell (614), flat, or a sentence for what can't be
 /// thickened. Hands off a surface with a coordinate that is not finite.
-fn thickened_surface(flat: &[f64], thickness: f64, inside: bool) -> Result<Result<Vec<f64>, String>, String> {
+pub(crate) fn thickened_surface(flat: &[f64], thickness: f64, inside: bool) -> Result<Result<Vec<f64>, String>, String> {
     let (_, points, tris) = stitched(flat)?;
     if tris.is_empty() {
         return Ok(Err("That surface has no faces to thicken.".into()));

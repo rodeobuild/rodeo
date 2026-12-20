@@ -52,6 +52,7 @@ pub mod calculator_maths;
 pub mod dimension_layout;
 pub mod tool_hits;
 pub mod lisp_commands;
+pub mod solid_tools;
 
 use rodeo_format::Value;
 
@@ -108,6 +109,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         50 => bounds::call(own, input),
         30 => match own {
             2 => mesh_place::call(own, input),
+            3..=9 => solid_tools::call(own, input),
             _ => frame_boxes::call(own, input),
         },
         60 => snapgrid::call(own, input),

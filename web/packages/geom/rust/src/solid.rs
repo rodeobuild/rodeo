@@ -1582,7 +1582,7 @@ fn moved_face(f: &Face, distance: f64) -> Result<Value, String> {
 }
 
 /// ringSlab(ring, normal, distance): the closed solid on a flat ring; a tagged answer
-fn ring_slab(ring: &[V3], normal: V3, distance: f64) -> Value {
+pub(crate) fn ring_slab(ring: &[V3], normal: V3, distance: f64) -> Value {
     let way = dot(turning_of(ring), normal);
     if way.abs() < 1e-6 {
         return refusal("That curve has no area on this face.");
@@ -1695,7 +1695,7 @@ fn inside_ring(p: V3, ring: &[V3], normal: V3) -> bool {
 }
 
 /// nestedRings(rings, normal): per shape, its outer ring and its holes (indices into rings), in the TypeScript's order.
-fn nested_rings(rings: &[Vec<V3>], normal: V3) -> Vec<(usize, Vec<usize>)> {
+pub(crate) fn nested_rings(rings: &[Vec<V3>], normal: V3) -> Vec<(usize, Vec<usize>)> {
     let count = rings.len();
     let depth: Vec<usize> = (0..count).map(|i| (0..count).filter(|&j| j != i && inside_ring(rings[i][0], &rings[j], normal)).count()).collect();
     let mut out = Vec::new();
@@ -2355,4 +2355,37 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         }
         _ => Err(format!("no solidOps operation {own}")),
     }
+}
+
+/// pickedEdges (module 30, op 3006, solid_tools.rs): the edges a click on a solid picks, by the Edge Select mode: 0 every
+/// convex edge ("all"), 1 the edges round the face clicked ("faces"), 2 the nearest edge ("edge"), 3 the nearest edge's
+/// tangent chain ("tangent"). The same steps as solidOps' nearestEdge, faceEdges and tangentChain.
+pub(crate) fn picked_edges(flat: &[f64], mode: u32, point: V3, normal: V3) -> Result<Vec<usize>, String> {
+    let edges = edges_of(flat);
+    if mode == 0 {
+        // the 19th number of each edge is its convex flag (1 or 0)
+        return Ok((0..edges.len()).filter(|&i| flat[i * 19 + 18] != 0.0).collect());
+    }
+    let tol = js::max(1.0, length(point) * 1e-5);
+    if mode == 1 {
+        return Ok(edges.iter().enumerate().filter(|(_, e)| on_face(e, point, normal, tol)).map(|(i, _)| i).collect());
+    }
+    // nearestEdge: the nearest edge on the clicked face, or none
+    let mut best: Option<usize> = None;
+    let mut best_d = f64::INFINITY;
+    for (i, e) in edges.iter().enumerate() {
+        if !on_face(e, point, normal, tol) {
+            continue;
+        }
+        let d = dist_seg(point, e.a, e.b);
+        if d < best_d {
+            best_d = d;
+            best = Some(i);
+        }
+    }
+    Ok(match best {
+        None => Vec::new(),
+        Some(i) if mode == 3 => tangent_chain(&edges, i),
+        Some(i) => vec![i],
+    })
 }

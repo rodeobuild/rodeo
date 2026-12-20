@@ -10,10 +10,10 @@ import { subtractMeshes, MAX_CSG_TRIANGLES } from "@rodeo.build/vwx/csg";
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
-import { pieces } from "@rodeo.build/geom/extractShapes";
 import type { Point3 } from "@rodeo.build/geom/loftShapes";
 import { isFlatRing, ringSheet, thickenedSurface } from "@rodeo.build/geom/powerPackShapes";
-import { edgeCuts, edgeProblem, faceEdges, faceOutline, healed, isClosedMesh, meshVolume, nearestEdge, shellCopies, solidEdges, tangentChain, tangentFaces, taperedFace, type FacePick, type SolidEdge } from "@rodeo.build/geom/solidOps";
+import { edgeCuts, edgeProblem, faceOutline, healed, isClosedMesh, meshVolume, shellCopies, solidEdges, tangentFaces, taperedFace, type FacePick, type SolidEdge } from "@rodeo.build/geom/solidOps";
+import { aboveLayer, pickedEdges, sheetLines } from "@rodeo.build/geom/solidTools";
 import { store } from "../state.ts";
 import { editBars } from "../symbolEdit.ts";
 import { errorMessage, toast } from "../toast.ts";
@@ -145,19 +145,9 @@ function load(id: string | null): boolean {
   return true;
 }
 
+/** The edges the click picks, by Edge Select (geom's pickedEdges: one call). */
 function edgesAt(hit: FaceHit): number[] {
-  const { edges } = picking;
-  switch (settings.select) {
-    case "all":
-      return edges.flatMap((e, i) => (e.convex ? [i] : []));
-    case "faces":
-      return faceEdges(edges, hit.point, hit.normal);
-    default: {
-      const i = nearestEdge(edges, hit.point, hit.normal);
-      if (i === null) return [];
-      return settings.select === "tangent" ? tangentChain(edges, i) : [i];
-    }
-  }
+  return pickedEdges(picking.edges, settings.select, hit.point, hit.normal);
 }
 
 function clickEdges(hit: FaceHit, shift: boolean): void {
@@ -324,9 +314,7 @@ function shapeShell(s: NonNullable<typeof store.session>, id: string, triangles:
   const o = s.doc.object(id);
   if (!o) throw new Error("that shape has gone");
   const base = s.doc.layers().find((l) => l.id === o.layerId)?.elevation ?? 0;
-  const faces: number[][] = [];
-  for (let i = 0; i + 8 < triangles.length; i += 9) faces.push(triangles.slice(i, i + 9).map((v, k) => (k % 3 === 2 ? v - base : v)));
-  const [made] = s.addMeshes(o.layerId, [faces], o.classIndex, o.attrs ?? undefined);
+  const [made] = s.addMeshes(o.layerId, [aboveLayer(triangles, base)], o.classIndex, o.attrs ?? undefined);
   s.deleteObjects([id]);
   return made;
 }
@@ -389,20 +377,10 @@ function show(): void {
   const lines = [...p.chosen].flatMap((i) => [...p.edges[i].a, ...p.edges[i].b]);
   if (p.faces.length) lines.push(...faceOutline(p.tris, p.faces));
   lines.push(...p.referenceLines);
-  for (const sheet of p.sheets) lines.push(...sheetLines(sheet));
+  for (const sheet of p.sheets) lines.push(...sheetLines(sheet.tris, settings.shellsolid, !settings.outside));
   const shapes = tool === "shellsolid" && store.view3d ? flatShapes().flatMap((c) => segmentsOf(c.curve)) : [];
   drawn = lines.length > 0 || shapes.length > 0;
   appContext()?.view3d()?.setHighlightLines(tool && drawn ? lines : null, shapes);
-}
-
-/** The shell a surface would make, to show which way it grows; the surface's own edges if it won't. */
-function sheetLines(sheet: Sheet): number[] {
-  const thick = thickenedSurface(sheet.tris, settings.shellsolid, !settings.outside);
-  try {
-    return pieces(typeof thick === "string" ? sheet.tris : healed(thick)).flatMap((e) => [...e.a, ...e.b]);
-  } catch {
-    return [];
-  }
 }
 
 /** Puts the bar over the drawing, and has the tools take the 3D view's clicks while one's in use. */
