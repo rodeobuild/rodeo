@@ -18,7 +18,8 @@ type Ctx = Parameters<BuildingKind["build"]>[1];
 
 export type { StairLayout } from "@rodeo.build/building/stairShapes";
 
-const warn = (v: Values): string | null => (v.num("Width") < 400 ? "A stair's Width can't be under 400 mm." : v.num("Height") < 300 ? "A stair's Height can't be under 300 mm." : v.num("Going") < 100 ? "A stair's Going can't be under 100 mm." : null);
+const warn = (v: Values): string | null =>
+  v.num("Width") < 400 ? "A stair's Width can't be under 400 mm." : v.num("Height") < 300 ? "A stair's Height can't be under 300 mm." : v.num("Going") < 100 ? "A stair's Going can't be under 100 mm." : v.text("Infill") === "Spindles" && v.num("SpindleGap") < 20 ? "A stair's Spindle Gap can't be under 20 mm." : null;
 
 export const stair: BuildingKind = {
   name: "Rodeo Stair",

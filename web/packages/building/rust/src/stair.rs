@@ -494,6 +494,10 @@ fn plan_of(p: P3) -> P {
 
 /** stair(settings): the stair's geometry, or the TypeScript's hand-off. */
 fn stair(a: &In) -> Result<Value, String> {
+    // spindles are counted as ceil(length / gap): a gap that is not a finite number above zero has no count, so the TypeScript refuses it
+    if a.infill == 0 && !(a.spindle_gap > 0.0 && a.spindle_gap < f64::INFINITY) {
+        return Err(to_typescript("a stair's spindle gap is not a number above zero"));
+    }
     let (w, h, g, nn) = (a.w, a.h, a.g, a.nn);
     let (tt, rt, s, sd) = (a.tt, a.rt, a.s, a.sd);
     let (rh, rs, ns, cut_h) = (a.rh, a.rs, a.ns, a.cut);

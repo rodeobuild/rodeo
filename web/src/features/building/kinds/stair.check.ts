@@ -119,6 +119,10 @@ const refuses = (given: Given): boolean => {
 };
 check(refuses({ Width: 300 }) && refuses({ Height: 200 }) && refuses({ Going: 50 }), "a Width under 400, a Height under 300 and a Going under 100 are refused");
 check(!refuses({}), "the starting settings are not refused");
+// a Spindle Gap under 20 mm is a problem with spindles (a zero gap would freeze the spindle count); with Glass no gap is counted
+check(stair.problem?.(valuesOf(stair, { SpindleGap: 0 })) === "A stair's Spindle Gap can't be under 20 mm.", "Spindle Gap 0 with spindles gives the Spindle Gap problem");
+check(refuses({ SpindleGap: 0 }) && refuses({ SpindleGap: 19 }) && !refuses({ SpindleGap: 20 }), "a Spindle Gap under 20 mm is refused with spindles, 20 mm is not");
+check(!refuses({ Infill: "Glass", SpindleGap: 0 }), "with Glass the Spindle Gap is not counted, so 0 is not refused");
 
 // round 2: rails, landing, strings, glass, spindles
 const layoutOfGiven = (given: Given) => stairLayout(valuesOf(stair, given), ctx);

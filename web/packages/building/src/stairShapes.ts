@@ -166,6 +166,8 @@ function ccw(ring: Pt[]): Pt[] {
 
 /** The stair's geometry, built in TypeScript: the reference the module is checked against to the bit. */
 export function stairGeometryTs(v: StairInput): StairGeometry {
+  // spindles are counted as ceil(length / gap): a gap that is not a finite number above zero has no count (the module hands over)
+  if (v.infill === 0 && !(v.spindleGap > 0 && v.spindleGap < Infinity)) throw new Error("a stair's spindle gap is not a number above zero");
   const W = v.W, H = v.H, G = v.G, N = v.N;
   const TT = v.TT, RT = v.RT, S = v.S, SD = v.SD;
   const RH = v.RH, RS = v.RS, NS = v.NS, CUT = v.CUT;

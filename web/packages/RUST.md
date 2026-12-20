@@ -925,9 +925,11 @@ when its fix lands.
   on 240 seeded settings each against the frozen main reference (kinds/stairReference.ts), 0 differences. Timing,
   TypeScript / module, best of 3 x 300 in Node: typical straight stair 0.195 / 0.335 ms; U landing with glass
   0.142 / 0.239 ms. Weak points: the module answer is rebuilt into objects in TypeScript (parts, plan, rails,
-  flights, newels), so a small stair is slower on the module; the spindle gap is only checked from 40 mm up, since a
-  gap of zero or a few mm makes the TypeScript count a near-infinite run of spindles (the main code has no bound,
-  and the module does the same work, so it is not bounded either).
+  flights, newels), so a small stair is slower on the module. The spindle gap is not bounded in the maths: with
+  spindles, the count is ceil(length / gap), so a gap that is not a finite number above zero is refused by both
+  bodies (TypeScript throws, the module hands over), and the kind refuses a gap under 20 mm (the Spindle Gap
+  problem). With Glass no gap is counted. A gap of 0.5 is built by both bodies, the same to the bit, as thousands
+  of spindles.
 - `js::` maths calls back into the engine (each `Math.sin`, `Math.hypot` with two arguments via `js::hypot2`) to stay
   bit-identical; trig-heavy builders (vegetation cloud) pay a call per value. A pure-Rust version would differ from
   some engines' last bit.
