@@ -80,7 +80,10 @@ import type { ReportCircuit, ReportDevice } from "./ccadReports.ts";
 import { routeLetter, routeRank } from "@rodeo.build/stage/cableRouteShapes";
 import { ADAPTER_WIDTH, adapterCorner, adapterNames, adapterNear, adapterRefusal, adapterSockets } from "@rodeo.build/stage/adapterShapes";
 import { busCorners, busSteps, offsetPath } from "@rodeo.build/stage/rerouteShapes";
-import { circuitRedraw, type CircuitRedraw, type CircuitRedrawInput } from "@rodeo.build/stage/circuitRedraw";
+import { circuitRedraw, type CircuitRedrawInput } from "@rodeo.build/stage/circuitRedraw";
+import { circuitDrawn as drawShapes, type CircuitDrawn } from "@rodeo.build/stage/circuitDrawn";
+import { autoHopChanges, cornersOf, cornersText, pointsOf, pointsText, type TextHop } from "@rodeo.build/stage/circuitText";
+import { circuitDrawnFingerprint, endText, socketEnd, type DrawnEnd } from "@rodeo.build/stage/circuitJoins";
 import { DA_DEFAULTS, DA_WIDTH, daCarries, daDescription, daSockets, daTypeOf, nearestOnPath, outputCount, type DaType } from "@rodeo.build/stage/daShapes";
 import { afterPort, connectorPort, connectorSockets, groupOf, linkedThrough, MAX_PORTS, nextConnectorPorts, nextPorts, PANEL_PREFIX, panelPlaceOf, rowsLost, PANEL_WIDTH, panelCarries, panelName, panelSockets, panelSize, panelTag, panelTypeOf, panelTypes, portKey, portsIn, type PanelKind, type PanelType, type PortPlace } from "@rodeo.build/stage/panelShapes";
 import { arrayNames, arrayPlaces, EXTERNAL_WIDTH, externalOutline, externalSockets, FACINGS, type ExternalField, type ExternalFields, type Facing } from "@rodeo.build/stage/externalShapes";
@@ -186,8 +189,6 @@ export type CircuitType = (typeof CIRCUIT_TYPES)[number];
 const RACK_WIDTHS = ["Full", "Half", "Non-rack"];
 /** watts to BTU an hour, as Vectorworks reckons it */
 const BTU_PER_WATT = 3.41;
-/** a circuit's line, mils */
-const CIRCUIT_MILS = 7;
 
 /** what the tools place next */
 export const ccadSettings = {
@@ -327,8 +328,7 @@ export const toLocal = (d: Device, p: Pt): Pt => turn({ x: p.x - d.at.x, y: p.y 
 
 /** Where a circuit leaves a device's socket, on the drawing. */
 export function endOf(d: Device, socket: Socket): End {
-  const e = slotEnd(d.box, socket.side, socket.slot, d.pitch);
-  return { tip: toWorld(d, e.tip), out: turn(e.out, d.angle) };
+  return socketEnd({ box: d.box, side: socket.side, slot: socket.slot, pitch: d.pitch, at: d.at, angle: d.angle });
 }
 
 /** The device under a point on a layer, topmost first, and its socket there if any. */
@@ -1468,41 +1468,8 @@ export function circuitsAt(s: EditSession, deviceId: string, socketId?: number):
   );
 }
 
-const pointsOf = (text: string): Pt[] => {
-  try {
-    const raw: unknown = JSON.parse(text || "[]");
-    return Array.isArray(raw) ? raw.flatMap((p): Pt[] => (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? [{ x: Number(p[0]), y: Number(p[1]) }] : [])) : [];
-  } catch {
-    return [];
-  }
-};
-const rounded = (p: Pt): [number, number] => [Math.round(p.x * 1e4) / 1e4, Math.round(p.y * 1e4) / 1e4];
-const pointsText = (points: readonly Pt[]): string => JSON.stringify(points.map(rounded));
-/** A circuit it hops: that circuit, the hop's radius, and whether it bows down. */
-interface HopOf {
-  readonly id: string;
-  readonly radius: number;
-  readonly down: boolean;
-}
-/** A circuit's Corners: its corners, then its breakout nodes, each ["node", x, y], and the circuits it hops, each ["hop", id, radius, 0 or 1] (pointsOf passes them by). */
-const cornersText = (corners: readonly Pt[], nodes: readonly Pt[] = [], hops: readonly HopOf[] = []): string =>
-  JSON.stringify([...corners.map(rounded), ...nodes.map((p) => ["node", ...rounded(p)]), ...hops.map((h) => ["hop", h.id, Math.round(h.radius * 1e4) / 1e4, h.down ? 1 : 0])]);
-const hopsOf = (text: string): HopOf[] => {
-  try {
-    const raw: unknown = JSON.parse(text || "[]");
-    return Array.isArray(raw) ? raw.flatMap((p): HopOf[] => (Array.isArray(p) && p[0] === "hop" && typeof p[1] === "string" && Number(p[2]) > 0 ? [{ id: p[1], radius: Number(p[2]), down: p[3] === 1 }] : [])) : [];
-  } catch {
-    return [];
-  }
-};
-const nodesOf = (text: string): Pt[] => {
-  try {
-    const raw: unknown = JSON.parse(text || "[]");
-    return Array.isArray(raw) ? raw.flatMap((p): Pt[] => (Array.isArray(p) && p[0] === "node" && Number.isFinite(p[1]) && Number.isFinite(p[2]) ? [{ x: Number(p[1]), y: Number(p[2]) }] : [])) : [];
-  } catch {
-    return [];
-  }
-};
+/** A circuit's Corners and Path text: the stage package reads and writes them (circuitText.ts). */
+const hopsOf = (text: string): TextHop[] => [...cornersOf(text).hops];
 
 interface Joined {
   readonly device: Device;
@@ -1539,9 +1506,10 @@ function planOf(s: EditSession, c: CircuitRec, devices: Devices) {
   };
   const source = joined(s, devices, str(c.value(CIR.sourceId)), num(c.value(CIR.sourceSocket)));
   const destination = joined(s, devices, str(c.value(CIR.destinationId)), num(c.value(CIR.destinationSocket)));
-  const corners = pointsOf(str(c.value(CIR.corners))).map(world);
-  const nodes = nodesOf(str(c.value(CIR.corners))).map(world);
-  const hops = hopsOf(str(c.value(CIR.corners)));
+  const cc = cornersOf(str(c.value(CIR.corners)));
+  const corners = cc.corners.map(world);
+  const nodes = cc.nodes.map(world);
+  const hops = cc.hops;
   const last = pointsOf(str(c.value(CIR.path))).map(world);
   const pitch = pitchOn(c.layerId);
   const type: CircuitType = str(c.value(CIR.type)) === "Arrow" ? "Arrow" : "Polyline";
@@ -1573,13 +1541,31 @@ function runOf(c: CircuitRec): Pt[] {
   });
 }
 
-/** A circuit's redraw from its plan, on the circuit as it stands now: the runs of the circuits it hops are read off the drawing. */
-function redrawOf(s: EditSession, c: CircuitRec, p: ReturnType<typeof planOf>): CircuitRedraw {
+/** A circuit's redraw input from its plan, on the circuit as it stands now: the runs of the circuits it hops are read off the drawing. */
+function redrawInputOf(s: EditSession, c: CircuitRec, p: ReturnType<typeof planOf>): CircuitRedrawInput {
   const hops = p.hops.map((h) => {
     const other = circuitOf(s, h.id);
     return { radius: h.radius, down: h.down, run: other && other.layerId === c.layerId ? runOf(other) : [] };
   });
-  return circuitRedraw({ ...p.input, hops, frame: { at: c.at, angle: c.angle } });
+  return { ...p.input, hops, frame: { at: c.at, angle: c.angle } };
+}
+
+/** Adds a circuit's drawn shapes and looks (circuitDrawn, in the stage package) to the session's open batch: base puts the drawing attributes first, and each colour goes through the ink. */
+function drawnShapes(s: EditSession, id: string, layerId: string, d: CircuitDrawn): void {
+  startStageWasm();
+  const classIndex = s.doc.object(id)?.classIndex ?? store.activeClassIndex;
+  const ink = inkOf();
+  const looks = d.looks.map((l): Partial<Attributes> => {
+    const { base, penFore, fillFore, fillBack, ...rest } = l;
+    return {
+      ...(base ? store.drawAttrs : {}),
+      ...rest,
+      ...(penFore !== undefined ? { penFore: ink(penFore) } : {}),
+      ...(fillFore !== undefined ? { fillFore: ink(fillFore) } : {}),
+      ...(fillBack !== undefined ? { fillBack: ink(fillBack) } : {}),
+    };
+  });
+  s.setPluginDrawing(id, s.addObjects(layerId, d.shapes as unknown as NewShape[], classIndex, looks));
 }
 
 /** The device an end is on, and its socket's name: an adapter's socket by its device's socket and its own (IN1-R). */
@@ -1588,20 +1574,27 @@ const endSocket = (j: Joined, tags = false): string => {
   const own = tags ? j.socket.tag || j.socket.name : j.socket.name;
   return j.host ? [tags ? j.host.socket.tag || j.host.socket.name : j.host.socket.name, own].filter(Boolean).join("-") : own;
 };
-const describe = (j: Joined | null): string => (j ? `${endDevice(j).name} : ${endSocket(j)}` : "(not connected)");
+const describe = (j: Joined | null): string => (j ? endText({ device: endDevice(j).name, socket: j.socket.name, hostSocket: j.host ? j.host.socket.name : null }) : "(not connected)");
 const shortName = (j: Joined | null): string => (j ? `${endDevice(j).tag} ${endSocket(j, true)}` : "?");
 
-/** A fingerprint of everything a circuit is drawn from, rounded so that moving its insertion back doesn't change it. */
+/** A fingerprint of everything a circuit is drawn from, rounded so that moving its insertion back doesn't change it (circuitDrawnFingerprint, in the stage package). */
 function circuitDrawn(s: EditSession, c: CircuitRec, devices: Devices): string {
   const p = planOf(s, c, devices);
-  const r = (v: number): number => Math.round(v * 1000) / 1000;
-  const pts = (list: readonly Pt[]): number[] => list.flatMap((q) => [r(q.x), r(q.y)]);
-  const end = (j: Joined | null) => (j ? [pts([j.end.tip, j.end.out]), j.device.tag, j.device.name, j.socket.name, j.socket.tag, j.host ? [j.host.device.tag, j.host.device.name, j.host.socket.name, j.host.socket.tag] : null] : null);
-  const hopTargets = p.hops.map((h) => {
-    const other = circuitOf(s, h.id);
-    return [h.id, h.radius, h.down, pts(other ? runOf(other) : [])];
+  const drawnEnd = (j: Joined | null): DrawnEnd | null =>
+    j ? { tip: j.end.tip, out: j.end.out, tag: j.device.tag, name: j.device.name, socketName: j.socket.name, socketTag: j.socket.tag, host: j.host ? { tag: j.host.device.tag, name: j.host.device.name, socketName: j.host.socket.name, socketTag: j.host.socket.tag } : null } : null;
+  return circuitDrawnFingerprint({
+    source: drawnEnd(p.source),
+    destination: drawnEnd(p.destination),
+    corners: p.corners,
+    points: p.points,
+    nodes: p.nodes,
+    hops: p.hops.map((h) => {
+      const other = circuitOf(s, h.id);
+      return { id: h.id, radius: h.radius, down: h.down, run: other ? runOf(other) : [] };
+    }),
+    pitch: p.pitch,
+    texts: [CIR.number, CIR.cable, CIR.signal, CIR.type, CIR.display].map((f) => str(c.value(f))),
   });
-  return fingerprint([end(p.source), end(p.destination), pts(p.corners), pts(p.points), ...(p.nodes.length ? [pts(p.nodes)] : []), ...(hopTargets.length ? [hopTargets] : []), p.pitch, [CIR.number, CIR.cable, CIR.signal, CIR.type, CIR.display].map((f) => str(c.value(f)))]);
 }
 
 /** Draws circuit `id` again, at its source socket, in the session's open batch. */
@@ -1616,42 +1609,25 @@ function drawCircuit(s: EditSession, id: string, devices: Devices = new Map()): 
     c = circuitOf(s, id)!;
   }
   const here = c;
-  const r = redrawOf(s, here, p);
-  const ink = inkOf();
   const signal = str(c.value(CIR.signal));
-  const pen: Partial<Attributes> = { ...store.drawAttrs, penFore: ink(signalInk(signal)), fillPattern: 0, lineStyle: 2, lineWeight: CIRCUIT_MILS };
-  const writing: Partial<Attributes> = { penFore: ink("#1f2328"), fillPattern: 0 };
-  const filled = (hex: string): Partial<Attributes> => ({ penFore: ink("#1f2328"), fillPattern: 1, fillFore: ink(hex), fillBack: ink(hex), fillOpacity: 100 });
   const height = LABEL_MM * layerScaleOf(c.layerId);
   const number = str(c.value(CIR.number)).trim();
   const cable = str(c.value(CIR.cable)).trim();
-  drawn(s, id, c.layerId, (add) => {
-    if (p.type === "Arrow") {
-      for (const a of r.arrows) {
-        const other = a.side === "source" ? p.destination : p.source;
-        add({ kind: "line", a: a.line[0], b: a.line[1] }, pen);
-        add({ kind: "polygon", points: [...a.head], closed: true }, { ...pen, fillPattern: 1, fillFore: pen.penFore, fillBack: pen.penFore, fillOpacity: 100 });
-        add(text(a.note.at, [number, shortName(other)].filter(Boolean).join("\r"), height, a.note.hAlign, a.note.vAlign), writing);
-      }
-    } else if (r.run) {
-      // hopping the circuits it hops where they cross it (the run is hopped in the redraw)
-      add({ kind: "polyline", points: [...r.run.points], closed: false, vertices: [...r.run.vertices], radii: r.run.vertices.map(() => 0) } as NewShape, pen);
-      // breakout nodes: a dot where it joins and leaves a bus
-      for (const ring of r.dots) add({ kind: "polygon", points: [...ring], closed: true }, { ...pen, lineStyle: 2, fillPattern: 1, fillFore: pen.penFore, fillBack: pen.penFore, fillOpacity: 100 });
-      for (const w of r.numbers) add(text(w.at, number, height, w.hAlign, w.vAlign), writing);
-      if (r.cable) add(text({ x: r.cable.x, y: r.cable.y - 0.15 * p.pitch }, cable, height, 2, 1), writing);
-    }
-    // a loose end: a warning triangle
-    for (const w of r.warnings) {
-      add({ kind: "polygon", points: [...w.triangle], closed: true }, filled("#f2c94c"));
-      add(text(w.mark, "!", height, 2, 3), writing);
-    }
+  // the shapes, their looks and the redraw's path, corners and nodes for the texts: the stage package's drawn step (circuitDrawn)
+  const d = drawShapes({
+    redraw: redrawInputOf(s, here, p),
+    number,
+    cable,
+    arrowNames: { source: shortName(p.destination), destination: shortName(p.source) },
+    height,
+    ink: signalInk(signal),
   });
+  drawnShapes(s, id, c.layerId, d);
   const set = (field: string, value: RecordValue): void => {
     if (here.value(field) !== value) s.setRecordField(id, here.format, field, value);
   };
-  set(CIR.corners, cornersText(r.corners, r.nodes, p.hops));
-  set(CIR.path, pointsText(r.path));
+  set(CIR.corners, cornersText(d.corners, d.nodes, p.hops));
+  set(CIR.path, pointsText(d.path));
   if (p.source) set(CIR.source, describe(p.source));
   if (p.destination) set(CIR.destination, describe(p.destination));
   set(CIR.drawn, circuitDrawn(s, circuitOf(s, id)!, devices));
@@ -1674,31 +1650,18 @@ function autoHop(s: EditSession, id: string, devices: Devices): void {
   const at = all.findIndex((c) => c.id === id);
   if (at < 0) return;
   const me = all[at];
-  const run = runOf(me);
-  const radius = AUTO_HOP_MM * layerScaleOf(me.layerId);
-  const changed: string[] = [];
-  const setHops = (c: CircuitRec, hops: readonly HopOf[]): void => {
-    const was = str(c.value(CIR.corners));
-    const now = cornersText(pointsOf(was), nodesOf(was), hops);
-    if (now === was) return;
-    s.setRecordField(c.id, c.format, CIR.corners, now);
-    changed.push(c.id);
-  };
-  const own = hopsOf(str(me.value(CIR.corners)));
-  const mine: HopOf[] = [];
-  all.forEach((o, i) => {
-    if (i === at) return;
-    const cross = crossings(run, runOf(o)).length > 0;
-    const theirs = hopsOf(str(o.value(CIR.corners)));
-    const hopsMe = theirs.some((h) => h.id === id);
-    if (i < at) {
-      if (cross) mine.push(own.find((h) => h.id === o.id) ?? { id: o.id, radius, down: false });
-      if (hopsMe) setHops(o, theirs.filter((h) => h.id !== id));
-    } else if (cross && !hopsMe) setHops(o, [...theirs, { id, radius, down: false }]);
-    else if (!cross && hopsMe) setHops(o, theirs.filter((h) => h.id !== id));
+  // the changed Corners texts, worked out in the stage package (autoHopChanges); each is written, then drawn again
+  const changes = autoHopChanges({
+    radius: AUTO_HOP_MM * layerScaleOf(me.layerId),
+    index: at,
+    circuits: all.map((c) => ({ id: c.id, corners: str(c.value(CIR.corners)), run: runOf(c) })),
   });
-  // hops of circuits elsewhere (another layer, an arrow) stay
-  setHops(me, [...mine, ...own.filter((h) => !all.some((o) => o.id === h.id))]);
+  const changed: string[] = [];
+  for (const ch of changes) {
+    const c = all.find((o) => o.id === ch.id)!;
+    s.setRecordField(c.id, c.format, CIR.corners, ch.corners);
+    changed.push(c.id);
+  }
   hopping = true;
   try {
     for (const c of changed) drawCircuit(s, c, devices);

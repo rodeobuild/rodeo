@@ -46,6 +46,8 @@ pub mod cable_route;
 pub mod cable_ways;
 pub mod ccad_shapes;
 pub mod circuit_redraw;
+pub mod circuit_text;
+pub mod circuit_joins;
 pub mod gdt_shapes;
 pub mod hop_over;
 pub mod hole_note;

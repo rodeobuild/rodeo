@@ -38,19 +38,25 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         7 => row_slots_op(input),
         // circuitRedraw: (the redraw's numbers, see circuit_redraw.rs)
         8 => crate::circuit_redraw::redraw_op(input),
+        // circuitText: pointsText, cornersText, pointsOf, cornersOf and autoHopChanges (circuit_text.rs)
+        9..=13 => crate::circuit_text::call(own, input),
+        // circuitJoins: socketEnd, endText and circuitDrawnFingerprint (circuit_joins.rs)
+        14..=16 => crate::circuit_joins::call(own, input),
+        // circuitDrawn: the redraw and the drawn shapes and looks in one call (circuit_redraw.rs)
+        17 => crate::circuit_redraw::drawn_op(input),
         _ => Err(format!("no operation {own} in ccad_shapes")),
     }
 }
 
 /// slotEnd's answer: the tip on the box's edge and the way out, in the device's frame.
 #[derive(Clone, Copy)]
-struct End {
-    tip: P,
-    out: P,
+pub(crate) struct End {
+    pub(crate) tip: P,
+    pub(crate) out: P,
 }
 
 /// ccadShapes.ts's slotEnd, step for step (side 0 L, 1 R, 2 T, anything else B).
-fn slot_end(width: f64, height: f64, side: u8, slot: f64, pitch: f64) -> End {
+pub(crate) fn slot_end(width: f64, height: f64, side: u8, slot: f64, pitch: f64) -> End {
     let y = -(1.0 + slot + 0.5) * pitch;
     let x = (slot + 0.5) * pitch;
     match side {

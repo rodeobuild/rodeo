@@ -615,11 +615,11 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   filters and paint tools (`src/app/raster`). The search snapshot build.
 - **The whole object index in the module (a later op, not 1136):** measured and not routed, by Cal's choice (vwx.md, Open questions). Op 1136 is File X-ray (below).
 - **siteModel:** its editor-level checks can't run under Node (the interface text needs the browser's i18n).
-- **ConnectCAD redraw, what is not ported:** drawCircuit's shape assembly (the drawn() batch, attributes, text and
-  polygons), planOf's joins (joined, endOf, describe), cornersText and pointsText, circuitDrawn's fingerprint, and autoHop
-  (its hop lists are read and written as text by cornersText, so it waits on those). The cable routing pass is ported
-  (cableWays.ts, 2026-12-20; see the next ConnectCAD note).
-- ConnectCAD cable routing (cableWays.ts, module 17 ops 1711 to 1714, 2026-12-20): the whole pass is routed (the editor reads the drawing into plain data, circuitRouter keeps prime's state). The module sends the network and racks on every call, so it is slower: 250 cable paths, 400 circuits, ways after prime TypeScript 38.6 to 50.3 ms against module 112 to 193 ms; prime TypeScript 761 to 808 ms against module 794 to 879 ms. Likely cost: the wire copy of the network per call; a held network in the module would cut it. Checks: cableWaysWasm.check.ts (900 drawings, 8,247 ways, 54,000 betweens, 0 mismatches, handed cases checked), src/features/theatre/connectcad/cableRouting.check.ts (700 drawings against the frozen main reference, 0 mismatches). autoHop is not ported (it reads and writes hop lists as text through cornersText).
+- **ConnectCAD redraw, what is not ported:** joined stays in schematic.ts (it reads the devices and sockets off the session), and
+  so do the record writes and the drawing calls, which only turn the step's plain shapes into records. The redraw, its drawn
+  shapes and looks (circuitDrawn, op 1517), the Corners and Path text, autoHop, endOf and describe and the fingerprint are
+  ported (2026-12-20; see the ConnectCAD notes below). The cable routing pass is ported too (cableWays.ts, see the next note).
+- ConnectCAD cable routing (cableWays.ts, module 17 ops 1711 to 1714, 2026-12-20): the whole pass is routed (the editor reads the drawing into plain data, circuitRouter keeps prime's state). The module sends the network and racks on every call, so it is slower: 250 cable paths, 400 circuits, ways after prime TypeScript 38.6 to 50.3 ms against module 112 to 193 ms; prime TypeScript 761 to 808 ms against module 794 to 879 ms. Likely cost: the wire copy of the network per call; a held network in the module would cut it. Checks: cableWaysWasm.check.ts (900 drawings, 8,247 ways, 54,000 betweens, 0 mismatches, handed cases checked), src/features/theatre/connectcad/cableRouting.check.ts (700 drawings against the frozen main reference, 0 mismatches). autoHop is ported since (circuitText, see below).
 - **Teams queued and not run:** redraw-whole (the redraw's scene walk in one call), building-flat (building objects'
   meshes as flat arrays), raster-first (the raster tools ahead of the rest).
 
@@ -977,7 +977,41 @@ when its fix lands.
   seeded circuits of devices, sockets, crossings, hops, buses and bad input, 0 mismatches to the bit; 2 handed, a 45 degree
   tie and non-finite inputs, with the same throw), and src/features/theatre/connectcad/circuitRedraw.check.ts (3,938
   circuits against main's own geometry frozen as circuitRedrawMain.ref.ts, 0 mismatches). schematic.ts's drawCircuit
-  calls the step; its shape assembly stays in TypeScript.
+  calls the step; its shape assembly is op 1517 (ConnectCAD drawn shapes, below).
+- ConnectCAD circuit text and automatic hopover (circuitText.ts, stage.wasm ops 1509 to 1513, rust/src/circuit_text.rs; 2026-12-20):
+  pointsText, cornersText, pointsOf, cornersOf (the corners, nodes and hops read at once) and autoHopChanges, which works out
+  the Corners texts that a circuit's hopover changes (the editor writes them and draws them again). Timings: reading 400
+  Corners texts TypeScript 1.12 ms against module 1.57 ms (main's code 1.41 ms); one circuit's autoHop on a 400-circuit
+  layer TypeScript 3.15 ms, module 2.01 ms (main's code 2.31 ms, it calls the module's crossings). The module pays for the
+  text it parses and builds on every call, and the editor reads each circuit's Corners again on every redraw; a flat
+  reading kept by the caller would cut it. Checks: circuitTextWasm.check.ts (5,931 seeded inputs, 0 mismatches to the bit,
+  92 handed: texts with unpaired surrogates, hop radii that are arrays or objects, non-finite runs), and
+  src/features/theatre/connectcad/circuitText.check.ts (1,500 seeded texts and 600 layers of crossing circuits against
+  main's code frozen as circuitTextMain.ref.ts, 1,437 changed texts, 0 mismatches; both ways of hopover on a layer, one
+  circuit at a time and hopAllCircuits in turn).
+- ConnectCAD circuit ends and fingerprint (circuitJoins.ts, stage.wasm ops 1514 to 1516, rust/src/circuit_joins.rs;
+  2026-12-20): endOf as socketEnd, describe as endText, and circuitDrawn's fingerprint (the FNV-1a hash of the JSON of the
+  circuit's drawn facts, as building's fingerprint). Timings: one socket end, main 0.08 µs, module 1.28 µs, TypeScript
+  0.12 µs; one circuit's fingerprint (4 points, 2 hops), main 5.81 µs, module 10.08 µs, TypeScript 5.84 µs. The module is
+  slower on both: endOf runs for every joined socket, so a call's wire cost is most of it, and the editor should keep the
+  TypeScript for single ends. Checks: circuitJoinsWasm.check.ts (2,500 socket ends on every side, 1,500 end names, 1,500
+  fingerprints, 5,500 inputs, 0 mismatches to the bit, none handed), and src/features/theatre/connectcad/circuitJoins.check.ts
+  (2,000 ends, 598 of them with an adapter's host, 2,000 names and 1,500 circuits against circuitJoinsMain.ref.ts, 0
+  mismatches).
+- ConnectCAD drawn shapes (circuitDrawn.ts, stage.wasm op 1517, rust/src/circuit_redraw.rs drawn_op; 2026-12-20): drawCircuit's
+  shape assembly, whole. The step runs the redraw (the same Rust as op 1508, in the module, without a second call) and
+  gives the shapes (lines, polygons, the hopped polyline, texts) and their looks in drawing order, plus the path, corners and
+  nodes for the texts. Its colours are hex, and the editor's ink and drawing attributes are applied in schematic.ts's
+  drawnShapes. The signal's ink is passed in (signalInk is computed by the editor). Timings, quiet machine: typical circuit
+  TypeScript 8.43 µs with stage.wasm on (its helpers in the module) and 6.12 µs with it off, against module 10.16 µs; 3,000
+  circuits, TypeScript 21.9 ms (module helpers on) and 15.6 ms (off), against module 34.4 ms. The module is slower: the answer
+  is an object per shape and per point, converted to JavaScript on the way back. Likely cost: the object build and the
+  conversion; flat arrays out and a decode in the editor would cut it. Checks: circuitDrawnWasm.check.ts (2,000 seeded
+  circuits of devices, sockets, crossings, hops, buses, dots, numbers, cables and warnings, with made-up texts, inks and
+  heights, 1,817 through the module, 0 mismatches to the bit; 187 handed (unpaired surrogates, a non-finite height or
+  input, a non-ASCII ink) and the 45 degree tie that throws alike), and src/features/theatre/connectcad/circuitDrawn.check.ts
+  (3,938 circuits against main's drawn batch frozen as circuitDrawnMain.ref.ts, its shapes, looks, path, corners and nodes,
+  0 mismatches).
 - building sheetBorder 44.6 against 2.2 µs and gridLine 4.9 against 0.2 µs: the answer comes back as many small objects;
   flat arrays out would cut most of it.
 - Per-item crossings undone (a routed scalar called once per object; each op stays for its check): renderer drawsPen
