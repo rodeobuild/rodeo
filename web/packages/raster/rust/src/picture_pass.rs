@@ -6,6 +6,8 @@
 //!   1904 writeStraight(premul): filters/convolve.ts's writeStraight: the straight colour as RGBA bytes, with the
 //!        Uint8ClampedArray rules (NaN and below go to 0, above 255 to 255, halves to the even whole number).
 //!   1905 invert(mask): select/ops.ts's invert: 255 minus each byte.
+//!   1906 unpremultiply(rgba): render/passes.ts's unpremultiply: straight colours of premultiplied RGBA bytes, in a new
+//!        array (the TypeScript rewrites its array in place). Pixels with alpha 0 or 255 stay as they are.
 //! Only whole sizes and offsets are routed (the TypeScript checks that). The answer is the TypeScript's, to the bit.
 
 use rodeo_format::Value;
@@ -102,6 +104,23 @@ pub fn write_straight(buf: &[f32]) -> Vec<u8> {
     d
 }
 
+/// unpremultiply (render/passes.ts): each colour times 255 over its alpha, for pixels whose alpha is not 0 or 255, stored
+/// with the Uint8ClampedArray rules.
+pub fn unpremultiply(s: &[u8]) -> Vec<u8> {
+    let mut d = s.to_vec();
+    for i in (0..s.len()).step_by(4) {
+        let a = s[i + 3];
+        if a == 0 || a == 255 {
+            continue;
+        }
+        let k = 255.0 / a as f64;
+        d[i] = clamp8(s[i] as f64 * k);
+        d[i + 1] = clamp8(s[i + 1] as f64 * k);
+        d[i + 2] = clamp8(s[i + 2] as f64 * k);
+    }
+    d
+}
+
 /// invert (select/ops.ts): 255 minus each mask byte.
 pub fn invert(m: &[u8]) -> Vec<u8> {
     m.iter().map(|&v| 255 - v).collect()
@@ -165,6 +184,13 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         5 => {
             let m = bytes_of(input.at(0))?;
             Ok(Value::Bytes(invert(m)))
+        }
+        6 => {
+            let s = bytes_of(input.at(0))?;
+            if s.len() % 4 != 0 {
+                return Err("unpremultiply: the picture is not whole pixels".into());
+            }
+            Ok(Value::Bytes(unpremultiply(s)))
         }
         _ => Err(format!("no operation {own} in picture passes")),
     }
