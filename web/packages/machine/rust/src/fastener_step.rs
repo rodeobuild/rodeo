@@ -4,6 +4,10 @@
 //! the same steps as its `...StepTs` body in ../../src (the same float operations in the same order), and a refusal comes
 //! back as a code the TypeScript maps to the same words.
 //!
+//! Op 2201 retainingRingStep 1: a retaining ring or washer (see ring_shapes.rs). Arguments: the ring's arguments as module 16
+//! takes them (its form, the flag, five figures and the view, word 8), then atX, atY and angle. A status 1 answer carries the
+//! code ring_problem_code gave (1 to 5, the words ringProblemWords maps).
+//!
 //! Op 2200 wingStep 0: a wing nut (see wing_shapes.rs for its drawing). Arguments: [spread, height, thickness, between,
 //! boss, bossHeight, thread, form, view, beyond, atX, atY, angle, dash, period, dashed (1 when the document's dashed line
 //! type is in use: no dashes then)]. A status 1 answer carries code 1 (its wings must stand higher than its boss) or 2
@@ -14,6 +18,7 @@ use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 
 use crate::machine_shapes::P;
+use crate::ring_shapes;
 use crate::wing_shapes::{self, opt_num, num, runs, word, Wing};
 
 /// Most steps the hidden lines' dashing takes in one call (the same limit as geom's DASH_STEP_LIMIT).
@@ -26,6 +31,7 @@ fn p(x: f64, y: f64) -> P {
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         0 => wing_step(input),
+        1 => ring_step(input),
         _ => Err(format!("no fastener step operation {own}")),
     }
 }
@@ -143,5 +149,41 @@ fn wing_step(input: &Value) -> Result<Value, String> {
             .set("hidden", Value::F64s(flat_hidden))
             .set("hiddenLens", Value::Nums(hidden_lens))
             .set("dashes", Value::F64s(dashes)),
+    ))
+}
+
+/// retainingRingStep(ring, view, at, angle): the ring's drawing placed in one answer (see the module's notes).
+fn ring_step(input: &Value) -> Result<Value, String> {
+    let ring = ring_shapes::ring_of(input)?;
+    let code = ring_shapes::ring_problem_code(&ring);
+    if code != 0 {
+        return Ok(refused(code as f64));
+    }
+    let d = ring_shapes::retaining_ring(&ring, word(input, 8));
+    let at = p(num(input, 9)?, num(input, 10)?);
+    let angle = num(input, 11)?;
+    let (c, s) = (js::cos(angle), js::sin(angle));
+    let place = |q: &P| p(at.x + q.x * c - q.y * s, at.y + q.x * s + q.y * c);
+    let outlines: Vec<Vec<P>> = d.outlines.iter().map(|r| r.iter().map(place).collect()).collect();
+    let lines: Vec<Vec<P>> = d.lines.iter().map(|r| r.iter().map(place).collect()).collect();
+    let mut circles = Vec::with_capacity(d.circles.len() * 3);
+    for (q, radius) in &d.circles {
+        let o = place(q);
+        circles.extend_from_slice(&[o.x, o.y, *radius]);
+    }
+    let (flat_outlines, outline_lens) = runs(&outlines);
+    let (flat_lines, line_lens) = runs(&lines);
+    Ok(Value::from(
+        Obj::new()
+            .set("status", Value::from(0.0))
+            .set("code", Value::from(0.0))
+            .set("outlines", Value::F64s(flat_outlines))
+            .set("outlineLens", Value::Nums(outline_lens))
+            .set("lines", Value::F64s(flat_lines))
+            .set("lineLens", Value::Nums(line_lens))
+            .set("circles", Value::F64s(circles))
+            .set("hidden", Value::F64s(Vec::new()))
+            .set("hiddenLens", Value::Nums(Vec::new()))
+            .set("dashes", Value::F64s(Vec::new())),
     ))
 }

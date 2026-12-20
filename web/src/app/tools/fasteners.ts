@@ -75,7 +75,7 @@ import {
   type TubularForm,
   type TubularView,
 } from "@rodeo.build/machine/rivetShapes";
-import { ASME_RINGS, DIN_RINGS, RETAINING_WASHERS, retainingRing, ringProblem, type Ring, type RingSize, type RingView } from "@rodeo.build/machine/ringShapes";
+import { ASME_RINGS, DIN_RINGS, RETAINING_WASHERS, retainingRing, retainingRingStep, ringProblem, ringProblemWords, type Ring, type RingSize, type RingView } from "@rodeo.build/machine/ringShapes";
 import {
   BOLT_THREADS,
   boltThreadLength,
@@ -1265,8 +1265,26 @@ abstract class RingTool extends PinTool<RingView> {
     return d && prism([d.outlines[0], ...d.circles.map((c) => circleOutline(c.center, c.radius, 16))], 0, this.size.ring.thickness);
   }
 
+  /** The ring's parts at `at`, turned by `angle`: the module places its drawing in one call (machine op 2201). */
+  private placedRing(at: Pt, angle: number): Part[] | null {
+    if (this.scale() === null) return null;
+    this.problem = null;
+    startMachineWasm();
+    const step = retainingRingStep(this.size.ring, this.view, at, angle);
+    if (step.status === 1) {
+      this.problem = ringProblemWords(step.code);
+      return null;
+    }
+    const d = step.drawing;
+    return [
+      ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+      ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+      ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+    ];
+  }
+
   protected shapes(at: Pt, angle: number): Part[] | null {
-    const parts = super.shapes(at, angle);
+    const parts = this.placedRing(at, angle);
     return parts && this.locus ? [...parts, { kind: "locus", at }] : parts;
   }
 }
