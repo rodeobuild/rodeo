@@ -21,7 +21,7 @@ use crate::ccad_shapes::{along_at, crossings_pts, hopped_pts, path_length_of, si
 use crate::hop_over::P;
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
-use rodeo_format::Value;
+use rodeo_format::{Key, Value};
 
 /// ccadShapes.ts's EPS
 const EPS: f64 = 1e-6;
@@ -442,4 +442,245 @@ pub fn redraw_op(input: &Value) -> Result<Value, String> {
         Some(out) => Ok(Value::F64s(out)),
         None => Err(hand("a redraw the module does not take")),
     }
+}
+
+// circuitDrawn (module 15, op 17; ../../src/circuitDrawn.ts): the redraw above, then the shapes and looks drawCircuit adds,
+// in drawing order. Its input is {redraw: the redraw's numbers, number, cable, arrowNames {source, destination}, height, ink};
+// it answers {shapes, looks}: each shape an object as the editor's NewShape (line, polygon, polyline or text), each look
+// {base, penFore, ...} with its colours as the hex the TypeScript gives. The redraw's answer is read here straight from
+// redraw(), without leaving the module. Anything the TypeScript would read differently (a non-number, a non-string, a
+// non-finite number, a count past the answer) is handed to it.
+
+/// ccadShapes.ts's writing colour and the warning fill (circuitDrawn.ts's CIRCUIT_WRITING_INK and CIRCUIT_WARNING_INK)
+const WRITING_INK: &str = "#1f2328";
+const WARNING_INK: &str = "#f2c94c";
+/// circuitDrawn.ts's CIRCUIT_MILS
+const CIRCUIT_MILS: f64 = 7.0;
+
+/// an object of the given keys and values, in order
+fn o(fields: Vec<(&'static str, Value)>) -> Value {
+    Value::Obj(fields.into_iter().map(|(k, v)| (Key::from(k), v)).collect())
+}
+
+fn s(text: &str) -> Value {
+    Value::Str(text.to_string())
+}
+
+fn pt_v(p: P) -> Value {
+    o(vec![("x", Value::Num(p.0)), ("y", Value::Num(p.1))])
+}
+
+fn pts_v(ps: &[P]) -> Value {
+    Value::Arr(ps.iter().map(|p| pt_v(*p)).collect())
+}
+
+/// the text the module writes for a text value: a string or a string with unpaired surrogates
+fn text_of(v: &Value) -> Result<Vec<u16>, String> {
+    match v {
+        Value::Str(t) => Ok(t.encode_utf16().collect()),
+        Value::Str16(u) => Ok(u.clone()),
+        _ => Err(hand("a text")),
+    }
+}
+
+/// [a, b].filter(Boolean).join("\r") over UTF-16 units
+fn joined(parts: &[&[u16]]) -> Vec<u16> {
+    let mut out: Vec<u16> = Vec::new();
+    for p in parts.iter().filter(|p| !p.is_empty()) {
+        if !out.is_empty() {
+            out.push(13);
+        }
+        out.extend_from_slice(p);
+    }
+    out
+}
+
+fn text_shape(at: P, text: &[u16], height: f64, h_align: f64, v_align: f64) -> Value {
+    o(vec![
+        ("kind", s("text")),
+        ("at", pt_v(at)),
+        ("text", js::string_from_utf16(text)),
+        ("height", Value::Num(height)),
+        ("hAlign", Value::Num(h_align)),
+        ("vAlign", Value::Num(v_align)),
+        ("angle", Value::Num(0.0)),
+    ])
+}
+
+/// the redraw's answer, read back out of redraw()'s numbers the way circuitRedraw.ts's decode reads them
+struct Answer {
+    path: Vec<P>,
+    corners: Vec<P>,
+    nodes: Vec<P>,
+    run: Option<(Vec<P>, Vec<&'static str>)>,
+    dots: Vec<Vec<P>>,
+    numbers: Vec<(P, f64, f64)>,
+    cable: Option<P>,
+    warnings: Vec<([P; 3], P)>,
+    arrows: Vec<(bool, [P; 2], [P; 3], (P, f64, f64))>,
+}
+
+struct Cursor<'a> {
+    v: &'a [f64],
+    k: usize,
+}
+
+impl Cursor<'_> {
+    fn num(&mut self) -> Option<f64> {
+        let x = *self.v.get(self.k)?;
+        self.k += 1;
+        Some(x)
+    }
+    fn count(&mut self) -> Option<usize> {
+        let n = self.num()?;
+        if n < 0.0 || n.fract() != 0.0 {
+            return None;
+        }
+        Some(n as usize)
+    }
+    fn pt(&mut self) -> Option<P> {
+        Some((self.num()?, self.num()?))
+    }
+    fn pts(&mut self, n: usize) -> Option<Vec<P>> {
+        (0..n).map(|_| self.pt()).collect()
+    }
+    fn counted(&mut self) -> Option<Vec<P>> {
+        let n = self.count()?;
+        self.pts(n)
+    }
+    fn tri(&mut self) -> Option<[P; 3]> {
+        let t = self.pts(3)?;
+        Some([t[0], t[1], t[2]])
+    }
+}
+
+fn read_answer(out: &[f64]) -> Option<Answer> {
+    let mut c = Cursor { v: out, k: 0 };
+    c.counted()?; // points
+    let path = c.counted()?;
+    let corners = c.counted()?;
+    let nodes = c.counted()?;
+    let run = if c.num()? == 1.0 {
+        let rp = c.counted()?;
+        let mut kinds = Vec::with_capacity(rp.len());
+        for _ in 0..rp.len() {
+            kinds.push(if c.num()? == 3.0 { "through" } else { "corner" });
+        }
+        Some((rp, kinds))
+    } else {
+        None
+    };
+    let mut dots = Vec::new();
+    for _ in 0..c.count()? {
+        dots.push(c.pts(12)?);
+    }
+    let mut numbers = Vec::new();
+    for _ in 0..c.count()? {
+        numbers.push((c.pt()?, c.num()?, c.num()?));
+    }
+    let cable = if c.num()? == 1.0 { Some(c.pt()?) } else { None };
+    let mut warnings = Vec::new();
+    for _ in 0..c.count()? {
+        c.num()?; // side
+        warnings.push((c.tri()?, c.pt()?));
+    }
+    let mut arrows = Vec::new();
+    for _ in 0..c.count()? {
+        let source = c.num()? == 0.0;
+        let line = [c.pt()?, c.pt()?];
+        let head = c.tri()?;
+        arrows.push((source, line, head, (c.pt()?, c.num()?, c.num()?)));
+    }
+    Some(Answer { path, corners, nodes, run, dots, numbers, cable, warnings, arrows })
+}
+
+/// circuitDrawn's shapes and looks, in drawing order (assembleDrawn in ../../src/circuitDrawn.ts).
+pub fn drawn_op(input: &Value) -> Result<Value, String> {
+    let v = input.get("redraw").nums().ok_or_else(|| hand("the redraw's numbers"))?;
+    if v.len() < 2 || v.iter().any(|x| !x.is_finite()) {
+        return Err(hand("finite numbers"));
+    }
+    let number = text_of(input.get("number"))?;
+    let cable = text_of(input.get("cable"))?;
+    let names = input.get("arrowNames");
+    let source_name = text_of(names.get("source"))?;
+    let destination_name = text_of(names.get("destination"))?;
+    let height = input.get("height").as_f64().filter(|h| h.is_finite()).ok_or_else(|| hand("a finite height"))?;
+    let ink = match input.get("ink").as_str() {
+        Some(t) if t.is_ascii() => t.to_string(),
+        _ => return Err(hand("a colour")),
+    };
+    let out = redraw(&v).ok_or_else(|| hand("a redraw the module does not take"))?;
+    let r = read_answer(&out).ok_or_else(|| hand("a redraw the module does not take"))?;
+    let arrow = v[0] == 1.0;
+    let pitch = v[1];
+
+    let pen = || o(vec![("base", Value::Bool(true)), ("penFore", s(&ink)), ("fillPattern", Value::Num(0.0)), ("lineStyle", Value::Num(2.0)), ("lineWeight", Value::Num(CIRCUIT_MILS))]);
+    let filled_pen = || {
+        o(vec![
+            ("base", Value::Bool(true)),
+            ("penFore", s(&ink)),
+            ("fillPattern", Value::Num(1.0)),
+            ("lineStyle", Value::Num(2.0)),
+            ("lineWeight", Value::Num(CIRCUIT_MILS)),
+            ("fillFore", s(&ink)),
+            ("fillBack", s(&ink)),
+            ("fillOpacity", Value::Num(100.0)),
+        ])
+    };
+    let writing = || o(vec![("base", Value::Bool(false)), ("penFore", s(WRITING_INK)), ("fillPattern", Value::Num(0.0))]);
+    let warning = || {
+        o(vec![
+            ("base", Value::Bool(false)),
+            ("penFore", s(WRITING_INK)),
+            ("fillPattern", Value::Num(1.0)),
+            ("fillFore", s(WARNING_INK)),
+            ("fillBack", s(WARNING_INK)),
+            ("fillOpacity", Value::Num(100.0)),
+        ])
+    };
+    let polygon = |ps: &[P]| o(vec![("kind", s("polygon")), ("points", pts_v(ps)), ("closed", Value::Bool(true))]);
+
+    let mut shapes: Vec<Value> = Vec::new();
+    let mut looks: Vec<Value> = Vec::new();
+    if arrow {
+        for (source, line, head, (note_at, h_align, v_align)) in &r.arrows {
+            let name: &[u16] = if *source { source_name.as_slice() } else { destination_name.as_slice() };
+            shapes.push(o(vec![("kind", s("line")), ("a", pt_v(line[0])), ("b", pt_v(line[1]))]));
+            looks.push(pen());
+            shapes.push(polygon(head));
+            looks.push(filled_pen());
+            shapes.push(text_shape(*note_at, &joined(&[number.as_slice(), name]), height, *h_align, *v_align));
+            looks.push(writing());
+        }
+    } else if let Some((rp, kinds)) = &r.run {
+        shapes.push(o(vec![
+            ("kind", s("polyline")),
+            ("points", pts_v(rp)),
+            ("closed", Value::Bool(false)),
+            ("vertices", Value::Arr(kinds.iter().map(|k| s(k)).collect())),
+            ("radii", Value::Arr(kinds.iter().map(|_| Value::Num(0.0)).collect())),
+        ]));
+        looks.push(pen());
+        for ring in &r.dots {
+            shapes.push(polygon(ring));
+            looks.push(filled_pen());
+        }
+        for (at, h_align, v_align) in &r.numbers {
+            shapes.push(text_shape(*at, &number, height, *h_align, *v_align));
+            looks.push(writing());
+        }
+        if let Some(c) = r.cable {
+            shapes.push(text_shape((c.0, c.1 - 0.15 * pitch), &cable, height, 2.0, 1.0));
+            looks.push(writing());
+        }
+    }
+    let bang: Vec<u16> = "!".encode_utf16().collect();
+    for (tri, mark) in &r.warnings {
+        shapes.push(polygon(tri));
+        looks.push(warning());
+        shapes.push(text_shape(*mark, &bang, height, 2.0, 3.0));
+        looks.push(writing());
+    }
+    Ok(o(vec![("shapes", Value::Arr(shapes)), ("looks", Value::Arr(looks)), ("path", pts_v(&r.path)), ("corners", pts_v(&r.corners)), ("nodes", pts_v(&r.nodes))]))
 }

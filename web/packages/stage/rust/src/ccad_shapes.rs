@@ -42,6 +42,8 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         9..=13 => crate::circuit_text::call(own, input),
         // circuitJoins: socketEnd, endText and circuitDrawnFingerprint (circuit_joins.rs)
         14..=16 => crate::circuit_joins::call(own, input),
+        // circuitDrawn: the redraw and the drawn shapes and looks in one call (circuit_redraw.rs)
+        17 => crate::circuit_redraw::drawn_op(input),
         _ => Err(format!("no operation {own} in ccad_shapes")),
     }
 }

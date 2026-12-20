@@ -80,7 +80,8 @@ import type { ReportCircuit, ReportDevice } from "./ccadReports.ts";
 import { routeLetter, routeRank } from "@rodeo.build/stage/cableRouteShapes";
 import { ADAPTER_WIDTH, adapterCorner, adapterNames, adapterNear, adapterRefusal, adapterSockets } from "@rodeo.build/stage/adapterShapes";
 import { busCorners, busSteps, offsetPath } from "@rodeo.build/stage/rerouteShapes";
-import { circuitRedraw, type CircuitRedraw, type CircuitRedrawInput } from "@rodeo.build/stage/circuitRedraw";
+import { circuitRedraw, type CircuitRedrawInput } from "@rodeo.build/stage/circuitRedraw";
+import { circuitDrawn as drawShapes, type CircuitDrawn } from "@rodeo.build/stage/circuitDrawn";
 import { autoHopChanges, cornersOf, cornersText, pointsOf, pointsText, type TextHop } from "@rodeo.build/stage/circuitText";
 import { circuitDrawnFingerprint, endText, socketEnd, type DrawnEnd } from "@rodeo.build/stage/circuitJoins";
 import { DA_DEFAULTS, DA_WIDTH, daCarries, daDescription, daSockets, daTypeOf, nearestOnPath, outputCount, type DaType } from "@rodeo.build/stage/daShapes";
@@ -188,8 +189,6 @@ export type CircuitType = (typeof CIRCUIT_TYPES)[number];
 const RACK_WIDTHS = ["Full", "Half", "Non-rack"];
 /** watts to BTU an hour, as Vectorworks reckons it */
 const BTU_PER_WATT = 3.41;
-/** a circuit's line, mils */
-const CIRCUIT_MILS = 7;
 
 /** what the tools place next */
 export const ccadSettings = {
@@ -1542,13 +1541,31 @@ function runOf(c: CircuitRec): Pt[] {
   });
 }
 
-/** A circuit's redraw from its plan, on the circuit as it stands now: the runs of the circuits it hops are read off the drawing. */
-function redrawOf(s: EditSession, c: CircuitRec, p: ReturnType<typeof planOf>): CircuitRedraw {
+/** A circuit's redraw input from its plan, on the circuit as it stands now: the runs of the circuits it hops are read off the drawing. */
+function redrawInputOf(s: EditSession, c: CircuitRec, p: ReturnType<typeof planOf>): CircuitRedrawInput {
   const hops = p.hops.map((h) => {
     const other = circuitOf(s, h.id);
     return { radius: h.radius, down: h.down, run: other && other.layerId === c.layerId ? runOf(other) : [] };
   });
-  return circuitRedraw({ ...p.input, hops, frame: { at: c.at, angle: c.angle } });
+  return { ...p.input, hops, frame: { at: c.at, angle: c.angle } };
+}
+
+/** Adds a circuit's drawn shapes and looks (circuitDrawn, in the stage package) to the session's open batch: base puts the drawing attributes first, and each colour goes through the ink. */
+function drawnShapes(s: EditSession, id: string, layerId: string, d: CircuitDrawn): void {
+  startStageWasm();
+  const classIndex = s.doc.object(id)?.classIndex ?? store.activeClassIndex;
+  const ink = inkOf();
+  const looks = d.looks.map((l): Partial<Attributes> => {
+    const { base, penFore, fillFore, fillBack, ...rest } = l;
+    return {
+      ...(base ? store.drawAttrs : {}),
+      ...rest,
+      ...(penFore !== undefined ? { penFore: ink(penFore) } : {}),
+      ...(fillFore !== undefined ? { fillFore: ink(fillFore) } : {}),
+      ...(fillBack !== undefined ? { fillBack: ink(fillBack) } : {}),
+    };
+  });
+  s.setPluginDrawing(id, s.addObjects(layerId, d.shapes as unknown as NewShape[], classIndex, looks));
 }
 
 /** The device an end is on, and its socket's name: an adapter's socket by its device's socket and its own (IN1-R). */
@@ -1592,42 +1609,25 @@ function drawCircuit(s: EditSession, id: string, devices: Devices = new Map()): 
     c = circuitOf(s, id)!;
   }
   const here = c;
-  const r = redrawOf(s, here, p);
-  const ink = inkOf();
   const signal = str(c.value(CIR.signal));
-  const pen: Partial<Attributes> = { ...store.drawAttrs, penFore: ink(signalInk(signal)), fillPattern: 0, lineStyle: 2, lineWeight: CIRCUIT_MILS };
-  const writing: Partial<Attributes> = { penFore: ink("#1f2328"), fillPattern: 0 };
-  const filled = (hex: string): Partial<Attributes> => ({ penFore: ink("#1f2328"), fillPattern: 1, fillFore: ink(hex), fillBack: ink(hex), fillOpacity: 100 });
   const height = LABEL_MM * layerScaleOf(c.layerId);
   const number = str(c.value(CIR.number)).trim();
   const cable = str(c.value(CIR.cable)).trim();
-  drawn(s, id, c.layerId, (add) => {
-    if (p.type === "Arrow") {
-      for (const a of r.arrows) {
-        const other = a.side === "source" ? p.destination : p.source;
-        add({ kind: "line", a: a.line[0], b: a.line[1] }, pen);
-        add({ kind: "polygon", points: [...a.head], closed: true }, { ...pen, fillPattern: 1, fillFore: pen.penFore, fillBack: pen.penFore, fillOpacity: 100 });
-        add(text(a.note.at, [number, shortName(other)].filter(Boolean).join("\r"), height, a.note.hAlign, a.note.vAlign), writing);
-      }
-    } else if (r.run) {
-      // hopping the circuits it hops where they cross it (the run is hopped in the redraw)
-      add({ kind: "polyline", points: [...r.run.points], closed: false, vertices: [...r.run.vertices], radii: r.run.vertices.map(() => 0) } as NewShape, pen);
-      // breakout nodes: a dot where it joins and leaves a bus
-      for (const ring of r.dots) add({ kind: "polygon", points: [...ring], closed: true }, { ...pen, lineStyle: 2, fillPattern: 1, fillFore: pen.penFore, fillBack: pen.penFore, fillOpacity: 100 });
-      for (const w of r.numbers) add(text(w.at, number, height, w.hAlign, w.vAlign), writing);
-      if (r.cable) add(text({ x: r.cable.x, y: r.cable.y - 0.15 * p.pitch }, cable, height, 2, 1), writing);
-    }
-    // a loose end: a warning triangle
-    for (const w of r.warnings) {
-      add({ kind: "polygon", points: [...w.triangle], closed: true }, filled("#f2c94c"));
-      add(text(w.mark, "!", height, 2, 3), writing);
-    }
+  // the shapes, their looks and the redraw's path, corners and nodes for the texts: the stage package's drawn step (circuitDrawn)
+  const d = drawShapes({
+    redraw: redrawInputOf(s, here, p),
+    number,
+    cable,
+    arrowNames: { source: shortName(p.destination), destination: shortName(p.source) },
+    height,
+    ink: signalInk(signal),
   });
+  drawnShapes(s, id, c.layerId, d);
   const set = (field: string, value: RecordValue): void => {
     if (here.value(field) !== value) s.setRecordField(id, here.format, field, value);
   };
-  set(CIR.corners, cornersText(r.corners, r.nodes, p.hops));
-  set(CIR.path, pointsText(r.path));
+  set(CIR.corners, cornersText(d.corners, d.nodes, p.hops));
+  set(CIR.path, pointsText(d.path));
   if (p.source) set(CIR.source, describe(p.source));
   if (p.destination) set(CIR.destination, describe(p.destination));
   set(CIR.drawn, circuitDrawn(s, circuitOf(s, id)!, devices));
