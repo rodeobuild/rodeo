@@ -10,7 +10,10 @@
 
 import { readFileSync } from "node:fs";
 import { wasm } from "./wasm.ts";
-import { aboveLayer, aboveLayerTs, ringLines, ringLinesTs, ringSlabsOf, ringSlabsOfTs } from "./solidTools.ts";
+import { HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
+import { aboveLayer, aboveLayerTs, pickedEdges, pickedEdgesTs, ringLines, ringLinesTs, ringSlabsOf, ringSlabsOfTs, sheetLines, sheetLinesTs } from "./solidTools.ts";
+import { healedTs, solidEdgesTs } from "./solidOps.ts";
+import { thickenedSurfaceTs } from "./powerPackShapes.ts";
 import * as main from "./solidToolsMain.ref.ts";
 import type { Vec3 } from "@rodeo.build/vwx";
 
@@ -30,10 +33,28 @@ console.log(`geom.wasm starts (${bytes.length.toLocaleString("en")} bytes)`);
 const callWasm = wasm as unknown as { call: (op: number, input: unknown) => unknown };
 const realCall = callWasm.call;
 const moduleCalls = new Map<number, number>();
+// a call the module hands to TypeScript (a coordinate that is not finite) is counted and answered by the TypeScript body
+const handoffs = new Map<number, number>();
+/** traps the module met: each one fails the check */
+const traps: string[] = [];
+/** Waits for the module to be started again after a trap (its renewal is asynchronous). */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 4000 && !wasm.inUse(); i++) await new Promise((r) => setTimeout(r, 5));
+}
 callWasm.call = (op: number, input: unknown): unknown => {
-  if (op >= 3003 && op <= 3005 && wasm.inUse()) {
+  if (op >= 3003 && op <= 3007 && wasm.inUse()) {
     moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
-    return wasm.strict(op, input);
+    try {
+      return wasm.strict(op, input);
+    } catch (err) {
+      if (err instanceof HandedToTypeScript) {
+        handoffs.set(op, (handoffs.get(op) ?? 0) + 1);
+        return NO_WASM;
+      }
+      // a trap: the module is started again (asynchronously), the call is answered by TypeScript, and the trap is a failure
+      traps.push(`op ${op}: ${String(err).slice(0, 80)}`);
+      return NO_WASM;
+    }
   }
   return realCall(op, input);
 };
@@ -200,6 +221,144 @@ for (let k = 0; k < 3000; k++) {
 console.log(`above layer: ${layerCases} cases`);
 check(layerCases >= 3000, "above layer has at least 3,000 compared cases");
 
+// ---- solids and sheets for the edge pick (3006) and the shell's edges (3007) ----------------------------------------------
+/** A closed prism over a made-up polygon (convex, or with corners pulled in), capped by fans; 9 numbers a triangle. */
+function prismTris(): number[] {
+  const n = int(3, 14);
+  const r = pick([10, 1e-3, 1e3, 50]) * (rnd() < 0.5 ? 1 : 1 + rnd());
+  const h = pick([5, -5, 1e-4, 80]) * (rnd() < 0.8 ? 1 : 1 + rnd());
+  const ox = num(100);
+  const oy = num(100);
+  const poly: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * i) / n;
+    const k = rnd() < 0.2 ? 0.4 : 1;
+    poly.push([ox + r * k * Math.cos(a), oy + r * k * Math.sin(a)]);
+  }
+  const tris: number[] = [];
+  const tri = (a: number[], b: number[], c: number[]): void => {
+    tris.push(...a, ...b, ...c);
+  };
+  for (let i = 0; i < n; i++) {
+    const [p, q] = [poly[i], poly[(i + 1) % n]];
+    const [p0, q0] = [[p[0], p[1], 0], [q[0], q[1], 0]];
+    const [p1, q1] = [[p[0], p[1], h], [q[0], q[1], h]];
+    tri(p0, q0, q1);
+    tri(p0, q1, p1);
+  }
+  for (let i = 1; i + 1 < n; i++) {
+    tri([poly[0][0], poly[0][1], 0], [poly[i][0], poly[i][1], 0], [poly[i + 1][0], poly[i + 1][1], 0]);
+    tri([poly[0][0], poly[0][1], h], [poly[i + 1][0], poly[i + 1][1], h], [poly[i][0], poly[i][1], h]);
+  }
+  if (rnd() < 0.1) tris[int(0, tris.length - 1)] = NaN;
+  return tris;
+}
+
+/** An open sheet: a grid of cells, each cell two triangles, wavy or flat, sometimes with a degenerate or NaN corner. */
+function sheetTris(): number[] {
+  const nx = int(1, 7);
+  const ny = int(1, 7);
+  const size = pick([10, 1e-3, 1e4, 200]);
+  const wave = rnd() < 0.5 ? size * 0.3 : 0;
+  const z = (x: number, y: number): number => wave * Math.sin(x * 0.7) * Math.cos(y * 0.5);
+  const tris: number[] = [];
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ny; j++) {
+      const [x0, x1] = [(i * size) / nx, ((i + 1) * size) / nx];
+      const [y0, y1] = [(j * size) / ny, ((j + 1) * size) / ny];
+      const p = (x: number, y: number): number[] => [x, y, z(x, y)];
+      tris.push(...p(x0, y0), ...p(x1, y0), ...p(x1, y1));
+      tris.push(...p(x0, y0), ...p(x1, y1), ...p(x0, y1));
+    }
+  }
+  if (rnd() < 0.05) tris[int(0, tris.length - 1)] = NaN;
+  if (rnd() < 0.05) tris.push(0, 0, 0, 0, 0, 0, 0, 0, 0);
+  return tris;
+}
+
+/**
+ * Whether a body answers for these triangles. A made-up near-coincident input can run solidOps' stitch division past the
+ * stack in both bodies alike (the TypeScript and the module, which would then drop the module for the whole run): such a
+ * case is skipped and counted, not handed to the module. Any other exception is left to stop the check.
+ */
+function answers(f: () => unknown): boolean {
+  try {
+    f();
+    return true;
+  } catch (err) {
+    if (err instanceof RangeError) return false;
+    throw err;
+  }
+}
+let overflowSkips = 0;
+
+// ---- pickedEdges (op 3006): 3,000 picks on closed solids and open sheets, every mode, edges from solidEdgesTs --------------
+let pickCases = 0;
+let pickFound = 0;
+const MODES = ["all", "faces", "edge", "tangent"] as const;
+for (let k = 0; pickCases < 3000; k++) {
+  await settle();
+  const tris = rnd() < 0.7 ? prismTris() : sheetTris();
+  const live = wasm.inUse();
+  if (!answers(() => solidEdgesTs(tris)) || (live && !wasm.inUse())) {
+    overflowSkips++;
+    await settle();
+    continue;
+  }
+  const edges = solidEdgesTs(tris);
+  // a point near an edge's end, or made up; the normal of a face or a random one
+  const e = edges.length && rnd() < 0.7 ? pick(edges) : null;
+  const point: Vec3 = e && rnd() < 0.8 ? [e.a[0] + (e.b[0] - e.a[0]) * rnd(), e.a[1] + (e.b[1] - e.a[1]) * rnd(), e.a[2] + (e.b[2] - e.a[2]) * rnd()] : [num(100), num(100), num(100)];
+  const normal: Vec3 = e && rnd() < 0.7 ? (rnd() < 0.5 ? e.n1 : e.n2) : normalOf();
+  const select = pick([...MODES]);
+  const before = calls(3006);
+  const got = pickedEdges(edges, select, point, normal);
+  check(calls(3006) === before + 1, `pickedEdges case ${k} reached the module`);
+  const ts = pickedEdgesTs(edges, select, point, normal);
+  const ref = main.pickedEdges(edges, select, point, normal);
+  check(same(got, ts) && same(got, ref), `pickedEdges case ${k} (${select}, ${edges.length} edges)`);
+  if (got.length) pickFound++;
+  pickCases++;
+}
+console.log(`edge picks: ${pickCases} cases, ${pickFound} picking at least one edge`);
+check(pickCases >= 3000, "edge picks have at least 3,000 compared cases");
+check(pickFound > 500, "edge picks include hits");
+
+// ---- sheetLines (op 3007): 3,000 shells' edges, closed solids and open sheets, both sides, NaN and 0 thickness ----------
+let sheetCases = 0;
+let sheetEdges = 0;
+const THICKNESSES = [25.4, -25.4, 1, 0, NaN, 1e6, 1e-6, 80];
+for (let k = 0; sheetCases < 3000; k++) {
+  await settle();
+  const tris = rnd() < 0.5 ? prismTris() : sheetTris();
+  const thickness = rnd() < 0.8 ? pick(THICKNESSES) : num(50);
+  const inside = rnd() < 0.5;
+  const live = wasm.inUse();
+  // the shell's welding in both bodies: where it runs past the stack, the case is skipped before the module sees it
+  const shellOk = answers(() => {
+    const shell = thickenedSurfaceTs(tris, thickness, inside);
+    if (typeof shell !== "string") healedTs(shell);
+  });
+  if (!shellOk || (live && !wasm.inUse())) {
+    overflowSkips++;
+    await settle();
+    continue;
+  }
+  const before = calls(3007);
+  const got = sheetLines(tris, thickness, inside);
+  check(calls(3007) === before + 1, `sheetLines case ${k} reached the module`);
+  const ts = sheetLinesTs(tris, thickness, inside);
+  const ref = main.sheetLines(tris, thickness, inside);
+  check(same(got, ts) && same(got, ref), `sheetLines case ${k} (${tris.length} numbers, thickness ${thickness}, inside ${inside})`);
+  sheetEdges += got.length / 6;
+  sheetCases++;
+}
+console.log(`sheet lines: ${sheetCases} cases, ${sheetEdges} edges drawn; ${overflowSkips} made-up inputs skipped in total (the shared stitch recursion runs past the stack, in TypeScript, for near-coincident shells)`);
+console.log(`hand-offs to TypeScript by op: ${[...handoffs.entries()].map(([op, c]) => `${op}:${c}`).join(" ") || "none"}`);
+console.log(`traps: ${traps.length}${traps.length ? ` (first: ${traps[0]})` : ""}`);
+check(traps.length === 0, "the module traps on no made-up input");
+check(sheetCases >= 3000, "sheet lines have at least 3,000 compared cases");
+
 // ---- timing: a 64-corner ring with a hole, 5,000 faces; TypeScript against the module, warm, best of three --------------
 const bigOuter = circle(64, 500, 0, 0, false);
 const bigHole = circle(32, 200, 0, 0, false);
@@ -224,6 +383,28 @@ const layerTs = bestOf(() => aboveLayerTs(timedTris, 20), 200);
 const layerWasm = bestOf(() => aboveLayer(timedTris, 20), 200);
 console.log(`timing per call, ms (TypeScript / module): ringLines 64+32 corners ${lineTs.toFixed(4)} / ${lineWasm.toFixed(4)}; ` +
   `ringSlabsOf ${slabTs.toFixed(4)} / ${slabWasm.toFixed(4)}; aboveLayer 5,000 faces ${layerTs.toFixed(4)} / ${layerWasm.toFixed(4)}`);
+// a 28-sided prism's edges picked by a face and by a tangent chain, and a 12 by 12 open sheet's shell edges
+const sideTris: number[] = [];
+for (let i = 0; i < 28; i++) {
+  const a = (2 * Math.PI * i) / 28;
+  const b = (2 * Math.PI * (i + 1)) / 28;
+  const p = (ang: number, z: number): number[] => [50 * Math.cos(ang), 50 * Math.sin(ang), z];
+  sideTris.push(...p(a, 0), ...p(b, 0), ...p(b, 40), ...p(a, 0), ...p(b, 40), ...p(a, 40));
+}
+const prismEdges = solidEdgesTs(sideTris);
+const sheetGrid: number[] = [];
+for (let i = 0; i < 12; i++) {
+  for (let j = 0; j < 12; j++) {
+    const p = (x: number, y: number): number[] => [x * 10, y * 10, Math.sin(x) * 3];
+    sheetGrid.push(...p(i, j), ...p(i + 1, j), ...p(i + 1, j + 1), ...p(i, j), ...p(i + 1, j + 1), ...p(i, j + 1));
+  }
+}
+const pickTs = bestOf(() => pickedEdgesTs(prismEdges, "tangent", [50, 0, 40], [1, 0, 0]), ITER);
+const pickWasm = bestOf(() => pickedEdges(prismEdges, "tangent", [50, 0, 40], [1, 0, 0]), ITER);
+const sheetTs = bestOf(() => sheetLinesTs(sheetGrid, 2, true), 50);
+const sheetWasm = bestOf(() => sheetLines(sheetGrid, 2, true), 50);
+console.log(`timing per call, ms (TypeScript / module): pickedEdges tangent on a 28-sided prism ${pickTs.toFixed(4)} / ${pickWasm.toFixed(4)}; ` +
+  `sheetLines 288-triangle sheet ${sheetTs.toFixed(4)} / ${sheetWasm.toFixed(4)}`);
 
 console.log(failures ? `${failures} FAILED` : "solid tools: 0 differences");
 process.exit(failures ? 1 : 0);

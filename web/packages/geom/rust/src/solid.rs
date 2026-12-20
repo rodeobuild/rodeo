@@ -2356,3 +2356,36 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         _ => Err(format!("no solidOps operation {own}")),
     }
 }
+
+/// pickedEdges (module 30, op 3006, solid_tools.rs): the edges a click on a solid picks, by the Edge Select mode: 0 every
+/// convex edge ("all"), 1 the edges round the face clicked ("faces"), 2 the nearest edge ("edge"), 3 the nearest edge's
+/// tangent chain ("tangent"). The same steps as solidOps' nearestEdge, faceEdges and tangentChain.
+pub(crate) fn picked_edges(flat: &[f64], mode: u32, point: V3, normal: V3) -> Result<Vec<usize>, String> {
+    let edges = edges_of(flat);
+    if mode == 0 {
+        // the 19th number of each edge is its convex flag (1 or 0)
+        return Ok((0..edges.len()).filter(|&i| flat[i * 19 + 18] != 0.0).collect());
+    }
+    let tol = js::max(1.0, length(point) * 1e-5);
+    if mode == 1 {
+        return Ok(edges.iter().enumerate().filter(|(_, e)| on_face(e, point, normal, tol)).map(|(i, _)| i).collect());
+    }
+    // nearestEdge: the nearest edge on the clicked face, or none
+    let mut best: Option<usize> = None;
+    let mut best_d = f64::INFINITY;
+    for (i, e) in edges.iter().enumerate() {
+        if !on_face(e, point, normal, tol) {
+            continue;
+        }
+        let d = dist_seg(point, e.a, e.b);
+        if d < best_d {
+            best_d = d;
+            best = Some(i);
+        }
+    }
+    Ok(match best {
+        None => Vec::new(),
+        Some(i) if mode == 3 => tangent_chain(&edges, i),
+        Some(i) => vec![i],
+    })
+}

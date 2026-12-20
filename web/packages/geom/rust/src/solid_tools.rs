@@ -5,7 +5,9 @@
 
 use rodeo_format::Value;
 
-use crate::solid::{nested_rings, ring_slab};
+use crate::extract::pieces;
+use crate::power::thickened_surface;
+use crate::solid::{healed, nested_rings, picked_edges, ring_slab};
 
 type V3 = [f64; 3];
 
@@ -118,6 +120,52 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             };
             Ok(Value::F64s(above_layer(tris, num(input.at(1)))))
         }
+        // pickedEdges(flat edges, mode, point, normal): the indices (solid.rs picked_edges)
+        6 => {
+            let flat = match input.at(0) {
+                Value::F64s(f) => f,
+                _ => return Err("the edges must be a Float64Array".into()),
+            };
+            let point = match input.at(2) {
+                Value::F64s(f) if f.len() == 3 => [f[0], f[1], f[2]],
+                _ => return Err("the point must be a Float64Array of 3".into()),
+            };
+            let normal = normal_arg_at(&input, 3)?;
+            let mode = num(input.at(1)) as u32;
+            Ok(Value::Nums(picked_edges(flat, mode, point, normal)?.into_iter().map(|i| i as f64).collect()))
+        }
+        // sheetLines(triangles, thickness, inside): the edges of the shell a surface would make, 6 numbers each
+        7 => {
+            let tris = match input.at(0) {
+                Value::F64s(f) => f,
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            Ok(Value::F64s(sheet_lines(tris, num(input.at(1)), num(input.at(2)) != 0.0)?))
+        }
         _ => Err(format!("no operation {own}")),
     }
+}
+
+fn normal_arg_at(input: &Value, i: usize) -> Result<V3, String> {
+    match input.at(i) {
+        Value::F64s(f) if f.len() == 3 => Ok([f[0], f[1], f[2]]),
+        _ => Err("the normal must be a Float64Array of 3".into()),
+    }
+}
+
+/// sheetLines: the edges of the shell a surface would make (or of the surface itself when it can't be thickened), 6
+/// numbers an edge; nothing when the shell can't be read. A thickening that errs passes its error on, as the TypeScript does.
+pub fn sheet_lines(tris: &[f64], thickness: f64, inside: bool) -> Result<Vec<f64>, String> {
+    let thick = thickened_surface(tris, thickness, inside)?;
+    let source = match thick {
+        Ok(shell) => match healed(&shell) {
+            Ok(h) => h,
+            Err(_) => return Ok(Vec::new()),
+        },
+        Err(_) => tris.to_vec(),
+    };
+    Ok(match pieces(&source) {
+        Ok(edges) => edges.iter().flat_map(|e| e.a.iter().chain(e.b.iter()).copied().collect::<Vec<f64>>()).collect(),
+        Err(_) => Vec::new(),
+    })
 }

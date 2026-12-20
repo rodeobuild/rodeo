@@ -8,7 +8,9 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { Vec3 } from "@rodeo.build/vwx";
-import { nestedRingsTs, ringSlabTs } from "./solidOps.ts";
+import { faceEdgesTs, healedTs, nearestEdgeTs, nestedRingsTs, ringSlabTs, tangentChainTs, type SolidEdge } from "./solidOps.ts";
+import { thickenedSurfaceTs } from "./powerPackShapes.ts";
+import { piecesTs } from "./extractShapes.ts";
 import { wasm } from "./wasm.ts";
 
 /** A shape of closed rings on a face: its outer ring's slab, and each hole's slab (a string says why there's none). */
@@ -99,4 +101,50 @@ export function aboveLayerTs(triangles: ArrayLike<number>, base: number): number
     faces.push(f);
   }
   return faces;
+}
+
+/** Edge Select's modes as the module takes them. */
+export type EdgeSelect = "all" | "faces" | "edge" | "tangent";
+const EDGE_MODE: Record<EdgeSelect, number> = { all: 0, faces: 1, edge: 2, tangent: 3 };
+
+/** The solid's edges as geom.wasm reads them: 19 numbers an edge (see solidOps' edgesArg). */
+const edgesArg = (edges: readonly SolidEdge[]): Float64Array =>
+  Float64Array.from(edges.flatMap((e) => [...e.a, ...e.b, ...e.n1, ...e.n2, ...e.d1, ...e.d2, e.convex ? 1 : 0]));
+
+/**
+ * The edges a click on a solid picks (Chamfer Edge and Fillet Edge): every convex edge for "all", the edges round the
+ * face clicked for "faces", else the nearest edge on the face, or its tangent chain for "tangent". The indices, in order.
+ * One call to the module (op 3006).
+ */
+export function pickedEdges(edges: readonly SolidEdge[], select: EdgeSelect, point: Vec3, normal: Vec3): number[] {
+  const out = wasm.call(3006, [edgesArg(edges), EDGE_MODE[select], Float64Array.from(point), Float64Array.from(normal)]);
+  return out !== NO_WASM ? (out as number[]) : pickedEdgesTs(edges, select, point, normal);
+}
+
+/** pickedEdges in TypeScript alone (the body that geom.wasm's op 3006 ports). */
+export function pickedEdgesTs(edges: readonly SolidEdge[], select: EdgeSelect, point: Vec3, normal: Vec3): number[] {
+  if (select === "all") return edges.flatMap((e, i) => (e.convex ? [i] : []));
+  if (select === "faces") return faceEdgesTs(edges, point, normal);
+  const i = nearestEdgeTs(edges, point, normal);
+  if (i === null) return [];
+  return select === "tangent" ? tangentChainTs(edges, i) : [i];
+}
+
+/**
+ * The edges of the shell a surface would make when thickened (Shell Solid's preview: the shell, or the surface's own
+ * edges where it can't be thickened), 6 numbers an edge. One call to the module (op 3007).
+ */
+export function sheetLines(tris: ArrayLike<number>, thickness: number, inside: boolean): Float64Array | number[] {
+  const out = wasm.call(3007, [Float64Array.from(tris), thickness, inside ? 1 : 0]);
+  return out !== NO_WASM ? (out as Float64Array) : sheetLinesTs(tris, thickness, inside);
+}
+
+/** sheetLines in TypeScript alone (the body that geom.wasm's op 3007 ports). */
+export function sheetLinesTs(tris: ArrayLike<number>, thickness: number, inside: boolean): number[] {
+  const thick = thickenedSurfaceTs(tris, thickness, inside);
+  try {
+    return piecesTs(typeof thick === "string" ? tris : healedTs(thick)).flatMap((e) => [...e.a, ...e.b]);
+  } catch {
+    return [];
+  }
 }

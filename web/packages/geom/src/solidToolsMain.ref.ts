@@ -3,7 +3,9 @@
 // which main's ringSlab and nestedRings are. The boolean (subtractMeshes) stays in the editor and is not here.
 // The check compares geom.wasm and solidTools.ts with these. Never imported by the app.
 
-import { nestedRingsTs, ringSlabTs } from "./solidOps.ts";
+import { faceEdgesTs, healedTs, nearestEdgeTs, nestedRingsTs, ringSlabTs, tangentChainTs, type SolidEdge } from "./solidOps.ts";
+import { thickenedSurfaceTs } from "./powerPackShapes.ts";
+import { piecesTs } from "./extractShapes.ts";
 import type { Vec3 } from "@rodeo.build/vwx";
 
 /** Lines of a ring and its copy `distance` along the normal. */
@@ -37,4 +39,29 @@ export function aboveLayer(triangles: ArrayLike<number>, base: number): number[]
     faces.push(f);
   }
   return faces;
+}
+
+/** main's edgesAt (Chamfer Edge and Fillet Edge's edge choice), with the solidOps TypeScript bodies it calls. */
+export function pickedEdges(edges: readonly SolidEdge[], select: "all" | "faces" | "edge" | "tangent", point: Vec3, normal: Vec3): number[] {
+  switch (select) {
+    case "all":
+      return edges.flatMap((e, i) => (e.convex ? [i] : []));
+    case "faces":
+      return faceEdgesTs(edges, point, normal);
+    default: {
+      const i = nearestEdgeTs(edges, point, normal);
+      if (i === null) return [];
+      return select === "tangent" ? tangentChainTs(edges, i) : [i];
+    }
+  }
+}
+
+/** main's sheetLines (Shell Solid's preview of a surface's shell). */
+export function sheetLines(tris: ArrayLike<number>, thickness: number, inside: boolean): number[] {
+  const thick = thickenedSurfaceTs(tris, thickness, inside);
+  try {
+    return piecesTs(typeof thick === "string" ? tris : healedTs(thick)).flatMap((e) => [...e.a, ...e.b]);
+  } catch {
+    return [];
+  }
 }
