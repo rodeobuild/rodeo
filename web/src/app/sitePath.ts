@@ -5,25 +5,22 @@
 // and the profiles are edited as tables of figures, where Vectorworks has a profile editing mode.
 
 import "./sitePath.css";
-import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
+import type { Attributes, EditSession, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { registerModifierSource, registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
 import { slopeLabel } from "@rodeo.build/site/gradeShapes";
 import { showDialog } from "./menubar.ts";
 import { placeAtNextClick } from "./placeAt.ts";
-import { modelsIn, modifierClass, nearColour, pen, surfaceHeightAt, terrainOf, updateSiteModels } from "./siteModel.ts";
+import { modelsIn, modifierClass, nearColour, pen, solid, surfaceHeightAt, terrainOf, updateSiteModels } from "./siteModel.ts";
 import type { Pt3, SiteModifier } from "@rodeo.build/site/siteModelShapes";
 import {
   boundarySections,
   fittedProfile,
-  gridFaces,
   halves,
   pathGrid,
   pathOutline,
   pathwaySections,
-  profileBreaks,
-  profileHeight,
   realigned,
   scaledCrosses,
   scaledProfile,
@@ -36,6 +33,12 @@ import {
   type ProfilePoint,
   type Section,
 } from "@rodeo.build/site/sitePathShapes";
+import {
+  PATH_LABEL_ELEVATION,
+  PATH_LABEL_SLOPE,
+  sitePathRedraw,
+  type PathLook,
+} from "@rodeo.build/site/sitePathRedraw";
 import { layerScaleOf } from "./spaces.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -161,124 +164,58 @@ registerModifierSource((doc, modelLayer, scope): SiteModifier[] => {
   return out;
 });
 
-/** The plug-in's plan drawing, in its own frame. */
-function plan(s: EditSession, p: PathObject): { shapes: NewShape[]; looks: Look[] } {
-  const units = s.doc.info.units;
+/** The label text the plan's figures get: a length in the drawing's units, a slope as a percentage, a transverse profile's name. */
+const labelsOf = (units: VwxDocument["info"]["units"], crosses: readonly CrossProfile[]) => (kind: number, value: number): string =>
+  kind === PATH_LABEL_ELEVATION ? formatLength(value, units) : kind === PATH_LABEL_SLOPE ? slopeLabel(value, "Percent", 2) : crosses[value].name;
+
+/** A plan's look as the drawing takes it. */
+const lookOf = (l: PathLook): Look => (l.kind === "pen" ? pen(l.colour, l.mils, l.style) : l.kind === "text" ? { fillPattern: 0, penFore: l.colour } : solid(l.colour));
+
+/** Draws the path again: its figures, its plan and its 3D surface, the plan and surface made in one call (sitePathRedraw). */
+function redraw(s: EditSession, id: string): void {
+  const p = pathById(s.doc, id);
+  if (!p) return;
   const sections = sectionsOf(p);
-  const profile = profileOf(p);
   const crosses = crossesOf(p);
   const colour = nearColour(s.doc);
-  const main = colour(COLOUR);
-  const textPoints = Number(p.value(FIELD.textPoints)) || 8;
-  const textHeight = textPoints * (25.4 / 72) * layerScaleOf(p.layerId);
-  const turned = s.pluginAngle(p.id);
-  const shapes: NewShape[] = [];
-  const looks: Look[] = [];
-  const add = (shape: NewShape, look: Look): void => {
-    shapes.push(shape);
-    looks.push(look);
-  };
-  const upright = (deg: number): number => {
-    const world = (((deg + turned + 180) % 360) + 360) % 360 - 180;
-    return world > 90 || world <= -90 ? deg + 180 : deg;
-  };
-  const text = (at: Pt, value: string, angle: number, colourIndex = main): void => add({ kind: "text", at, text: value, height: textHeight, hAlign: 2, vAlign: 3, angle: upright(angle) } as NewShape, { fillPattern: 0, penFore: colourIndex });
-  const directionAt = (at: number): { x: number; y: number } => {
-    const [a, b] = [sectionAt(sections, Math.max(0, at - 1)).c, sectionAt(sections, Math.min(sectionsLength(sections), at + 1)).c];
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    return { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
-  };
-  add({ kind: "polygon", points: pathOutline(sections), closed: true } as NewShape, pen(main, 7));
-  if (p.value(FIELD.showLine) === true) {
-    const dashed = s.doc.lineTypes().find((x) => x.dashes.length > 0)?.style;
-    add({ kind: "polygon", points: sections.map((x) => x.c), closed: false } as NewShape, pen(main, 5, dashed ?? 2));
-    const labelled = profileBreaks(profile, textHeight * 8);
-    for (let i = 0; i < labelled.length; i++) {
-      const point = labelled[i];
-      const here = sectionAt(sections, point.at);
-      const d = directionAt(point.at);
-      const angle = (Math.atan2(d.y, d.x) * 180) / Math.PI;
-      const up = textHeight * 0.9;
-      if (p.value(FIELD.showElevation) === true) text({ x: here.c.x - d.y * up, y: here.c.y + d.x * up }, formatLength(point.z, units), angle);
-      const next = labelled[i + 1];
-      if (!next || next.at <= point.at) continue;
-      const midAt = (point.at + next.at) / 2;
-      const mid = sectionAt(sections, midAt);
-      const m = directionAt(midAt);
-      const midAngle = (Math.atan2(m.y, m.x) * 180) / Math.PI;
-      if (p.value(FIELD.showSlopes) === true) text({ x: mid.c.x - m.y * up, y: mid.c.y + m.x * up }, slopeLabel(Math.abs(next.z - point.z) / (next.at - point.at), "Percent", 2), midAngle);
-      if (p.value(FIELD.showSlopes) === true && p.value(FIELD.arrow) === true && next.z !== point.z) {
-        // along the line, its head at the low end
-        const way = next.z < point.z ? 1 : -1;
-        const half = textHeight * 1.5;
-        const [from, to] = [{ x: mid.c.x - m.x * way * half + m.y * up, y: mid.c.y - m.y * way * half - m.x * up }, { x: mid.c.x + m.x * way * half + m.y * up, y: mid.c.y + m.y * way * half - m.x * up }];
-        const head = textHeight * 0.6;
-        add({ kind: "line", a: from, b: to } as NewShape, pen(main, 5));
-        add({ kind: "polygon", points: [to, { x: to.x - m.x * way * head - m.y * head * 0.4, y: to.y - m.y * way * head + m.x * head * 0.4 }, { x: to.x - m.x * way * head + m.y * head * 0.4, y: to.y - m.y * way * head - m.x * head * 0.4 }], closed: true } as NewShape, { ...store.drawAttrs, fillPattern: 1, fillFore: main, fillBack: main, fillOpacity: 100, lineStyle: 0 });
-      }
-    }
-  }
-  const selected = Number(p.value(FIELD.index)) || 0;
-  crosses.forEach((c, i) => {
-    const here = sectionAt(sections, c.at);
-    const look = i === selected ? colour(HIGHLIGHT) : main;
-    add({ kind: "line", a: here.left, b: here.right } as NewShape, pen(look, i === selected ? 10 : 5));
-    const [dx, dy] = [here.left.x - here.right.x, here.left.y - here.right.y];
-    const len = Math.hypot(dx, dy) || 1;
-    const [ux, uy] = [dx / len, dy / len];
-    const angle = (Math.atan2(uy, ux) * 180) / Math.PI;
-    if (p.value(FIELD.showNames) === true) text({ x: here.left.x + ux * textHeight, y: here.left.y + uy * textHeight }, c.name, angle, look);
-    const sorted = [...c.points].sort((a, b) => a.off - b.off);
-    const z = profileHeight(profile, c.at);
-    if (p.value(FIELD.showElevation) === true) {
-      for (const q of sorted) text({ x: here.c.x + ux * q.off - uy * textHeight * 0.9, y: here.c.y + uy * q.off + ux * textHeight * 0.9 }, formatLength(z + q.rise, units), angle, look);
-    }
-    if (p.value(FIELD.showSlopes) === true) {
-      for (let k = 0; k + 1 < sorted.length; k++) {
-        const [a, b] = [sorted[k], sorted[k + 1]];
-        if (b.off <= a.off) continue;
-        const off = (a.off + b.off) / 2;
-        text({ x: here.c.x + ux * off + uy * textHeight * 0.9, y: here.c.y + uy * off - ux * textHeight * 0.9 }, slopeLabel(Math.abs(b.rise - a.rise) / (b.off - a.off), "Percent", 2), angle, look);
-      }
-    }
-  });
-  return { shapes, looks };
-}
-
-/** Start, End and Slope as the profile has them, and the chosen profile's name. */
-function setFigures(s: EditSession, p: PathObject): void {
-  const profile = profileOf(p);
-  const crosses = crossesOf(p);
-  const length = sectionsLength(sectionsOf(p));
+  const dashed = s.doc.lineTypes().find((x) => x.dashes.length > 0)?.style;
+  const d = sitePathRedraw(
+    {
+      sections,
+      profile: profileOf(p),
+      crosses,
+      textPoints: Number(p.value(FIELD.textPoints)) || 8,
+      layerScale: layerScaleOf(p.layerId),
+      turned: s.pluginAngle(p.id),
+      main: colour(COLOUR),
+      highlight: colour(HIGHLIGHT),
+      dashed: dashed ?? 2,
+      showLine: p.value(FIELD.showLine) === true,
+      showElevation: p.value(FIELD.showElevation) === true,
+      showNames: p.value(FIELD.showNames) === true,
+      showSlopes: p.value(FIELD.showSlopes) === true,
+      arrow: p.value(FIELD.arrow) === true,
+      selected: Number(p.value(FIELD.index)) || 0,
+      show3d: p.value(FIELD.show3d) === true,
+      layerElevation: s.doc.layers().find((l) => l.id === p.layerId)?.elevation ?? 0,
+    },
+    labelsOf(s.doc.info.units, crosses),
+  );
   const set = (field: string, value: RecordValue): void => s.setRecordField(p.id, p.format, field, value);
-  const [first, last] = [profile[0], profile[profile.length - 1]];
-  if (first && last) {
-    set(FIELD.start, first.z);
-    set(FIELD.end, last.z);
-    set(FIELD.slope, length > 0 ? Math.round(((last.z - first.z) / length) * 100000) / 1000 : 0);
+  const f = d.figures;
+  if ("start" in f) {
+    set(FIELD.start, f.start as number);
+    set(FIELD.end, f.end as number);
+    set(FIELD.slope, f.slope as number);
   }
-  const index = Math.min(crosses.length - 1, Math.max(0, Number(p.value(FIELD.index)) || 0));
-  set(FIELD.index, Math.max(0, index));
-  set(FIELD.profile, crosses.length ? `${crosses[index].name} (${index + 1} of ${crosses.length})` : "None");
-}
-
-function redraw(s: EditSession, id: string): void {
-  const first = pathById(s.doc, id);
-  if (!first) return;
-  setFigures(s, first);
-  const p = pathById(s.doc, id) as PathObject;
-  const sections = sectionsOf(p);
+  set(FIELD.index, f.index);
+  set(FIELD.profile, f.count ? `${crosses[f.index].name} (${f.index + 1} of ${f.count})` : "None");
   if (sections.length < 2) return;
   const classIndex = s.doc.object(id)?.classIndex ?? store.activeClassIndex;
-  const d = plan(s, p);
-  const ids = d.shapes.length ? s.addObjects(p.layerId, d.shapes, classIndex, d.looks) : [];
-  if (p.value(FIELD.show3d) === true) {
-    // the layer's elevation is added as it's made, and a plug-in's drawing is lifted by it again when shown
-    // and a little over the ground, which it would otherwise fight with
-    const lift = Math.max(sectionsLength(sections) / 500, 10) - (s.doc.layers().find((l) => l.id === p.layerId)?.elevation ?? 0);
-    const main = nearColour(s.doc)(COLOUR);
-    ids.push(...s.addMeshes(p.layerId, [gridFaces(pathGrid(sections, profileOf(p), crossesOf(p)), lift)], classIndex, { ...store.drawAttrs, fillPattern: 1, fillFore: main, fillBack: main, fillOpacity: 100, lineStyle: 0 }));
-  }
+  const ids = d.shapes.length ? s.addObjects(p.layerId, d.shapes, classIndex, d.looks.map(lookOf)) : [];
+  // the layer's elevation is added as it's made, and a plug-in's drawing is lifted by it again when shown
+  // and a little over the ground, which it would otherwise fight with
+  if (d.faces) ids.push(...s.addMeshes(p.layerId, [d.faces], classIndex, solid(colour(COLOUR))));
   s.setPluginDrawing(id, ids);
 }
 

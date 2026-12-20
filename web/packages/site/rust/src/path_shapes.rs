@@ -50,7 +50,7 @@ fn mix(a: P, b: P, t: f64) -> P {
     P { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
 }
 
-fn hand_off<T>(what: &str) -> Result<T, String> {
+pub(crate) fn hand_off<T>(what: &str) -> Result<T, String> {
     Err(to_typescript(what))
 }
 
@@ -65,7 +65,7 @@ fn num(v: &Value) -> Result<f64, String> {
     }
 }
 
-fn nums_of(v: &Value) -> Result<Vec<f64>, String> {
+pub(crate) fn nums_of(v: &Value) -> Result<Vec<f64>, String> {
     v.nums().ok_or_else(|| to_typescript("expected a list of numbers"))
 }
 
@@ -77,7 +77,7 @@ fn finite_all(xs: &[f64]) -> Result<(), String> {
     }
 }
 
-fn sections_in(v: &Value) -> Result<Vec<Sec>, String> {
+pub(crate) fn sections_in(v: &Value) -> Result<Vec<Sec>, String> {
     let n = nums_of(v)?;
     if n.len() % 7 != 0 {
         return hand_off("the sections come in sevens");
@@ -88,7 +88,7 @@ fn sections_in(v: &Value) -> Result<Vec<Sec>, String> {
         .collect())
 }
 
-fn pairs_in(v: &Value) -> Result<Vec<[f64; 2]>, String> {
+pub(crate) fn pairs_in(v: &Value) -> Result<Vec<[f64; 2]>, String> {
     let n = nums_of(v)?;
     if n.len() % 2 != 0 {
         return hand_off("the pairs come in twos");
@@ -583,6 +583,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         }
         13 => Ok(Value::Num(length(&pts(input.at(0))?))),
         14 => Ok(Value::Num(section_spacing(&sections_in(input.at(0))?))),
+        15 => crate::path_plan::redraw(input),
         _ => Err(format!("no site path operation {own}")),
     }
 }
