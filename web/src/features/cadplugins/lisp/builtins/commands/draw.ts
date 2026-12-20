@@ -4,7 +4,7 @@
 
 import { sysvar, type V3 } from "../../host.ts";
 import { LispError } from "../../types.ts";
-import { arcWithRadius, sweepCcw } from "@rodeo.build/geom/lispCommands";
+import { arcThrough, arcWithRadius, ringFaces, sweepCcw } from "@rodeo.build/geom/lispCommands";
 import {
   Cx,
   add,
@@ -19,7 +19,6 @@ import {
   pointOf,
   radOf,
   textOf,
-  turn2,
   type Answer,
   type Want,
 } from "./engine.ts";
@@ -143,18 +142,6 @@ function emitCircle(cx: Cx, centre: V3, radius: number): void {
 }
 
 // ---- ARC --------------------------------------------------------------------------------------
-
-/** The arc through three points: its centre, radius, start and sweep (degrees, counter-clockwise). */
-function arcThrough(s: V3, b: V3, e: V3): { c: V3; r: number; start: number; sweep: number } | null {
-  const c = circumcentre(s, b, e);
-  if (c === null) return null;
-  const a1 = angleRad(c, s);
-  const a2 = angleRad(c, b);
-  const a3 = angleRad(c, e);
-  const sw = turn2(a3 - a1);
-  if (turn2(a2 - a1) < sw) return { c, r: dist2(c, s), start: degOf(a1), sweep: degOf(sw) };
-  return { c, r: dist2(c, s), start: degOf(a3), sweep: degOf(turn2(a1 - a3)) };
-}
 
 defCommand("ARC", [], async function* (cx) {
   const a = yield { prompt: "Specify start point of arc or [Center]:", points: true, keywords: [["Center", "C"]] };
@@ -317,27 +304,6 @@ defCommand("ELLIPSE", [], async function* (cx) {
 });
 
 // ---- DONUT ------------------------------------------------------------------------------------
-
-/** Triangle faces (mm) of a disc, or of a ring between two circles, flat x y z lists. */
-function ringFaces(centre: V3, inner: number, outer: number, segments = 48): number[][] {
-  const faces: number[][] = [];
-  const pt = (r: number, i: number): number[] => {
-    const t = (2 * Math.PI * i) / segments;
-    return [centre[0] + r * Math.cos(t), centre[1] + r * Math.sin(t), centre[2]];
-  };
-  for (let i = 0; i < segments; i++) {
-    const o0 = pt(outer, i);
-    const o1 = pt(outer, i + 1);
-    if (inner <= 0) {
-      faces.push([...centre, ...o0, ...o1]);
-    } else {
-      const i0 = pt(inner, i);
-      const i1 = pt(inner, i + 1);
-      faces.push([...o0, ...o1, ...i1], [...o0, ...i1, ...i0]);
-    }
-  }
-  return faces;
-}
 
 defCommand("DONUT", [], async function* (cx) {
   const din = numberOf(yield { prompt: "Specify inside diameter of donut <0.5000>:", numbers: true }) ?? 0.5;
