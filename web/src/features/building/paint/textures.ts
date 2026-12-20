@@ -13,7 +13,7 @@ import { buildingOf, drawBuilding, registerPartDresser } from "../engine.ts";
 import type { Material } from "../materials.ts";
 import { OVERALL } from "@rodeo.build/vwx";
 import { materialOf } from "../materials.ts";
-import { registerWallDresser } from "../wallTypes.ts";
+import { dressWall, registerWallDresser, wallTypeOf } from "../wallTypes.ts";
 import { dressParts, preparedTexture, setPreparedTexture, textureIndex, wantsPhoto } from "./paint.ts";
 
 /** the longest side a photo is kept at, pixels */
@@ -147,15 +147,49 @@ function waitFor(m: Material, id: string): void {
     });
 }
 
-// A wall of a type takes each layer's photo on that layer, when Photo Textures is on and the photo has been read
-// (AEC > Texture Building Materials reads them all first).
-registerWallDresser((s, _id, groups, layers) => {
+/** the walls waiting for each material's photo, dressed again when it is ready */
+const waitingWalls = new Map<string, Set<string>>();
+
+/** Dresses again the walls that were waiting for `label`'s photo, as one follow-on step where the drawing allows it. */
+function dressWaitingWalls(label: string): void {
+  const ids = [...(waitingWalls.get(label) ?? [])];
+  waitingWalls.delete(label);
+  const s = store.session;
+  if (!s || !ids.length) return;
+  const live = ids.filter((id) => wallTypeOf(s, id));
+  if (!live.length) return;
+  if (typeof s.followOn === "function") {
+    try {
+      s.followOn(() => live.forEach((id) => dressWall(s, id)));
+    } catch (err) {
+      toast(errorMessage(err));
+    }
+  } else {
+    attempt("Material Textures", (s2) => s2.batch(() => live.forEach((id) => dressWall(s2, id))));
+  }
+}
+
+// A wall of a type takes each layer's photo on that layer, when Photo Textures is on. A wall drawn before
+// the photo is read (the first wall of a material, unless AEC > Texture Building Materials read them all
+// first) waits for it and is dressed again once it is ready.
+registerWallDresser((s, id, groups, layers) => {
   layers.forEach((layer, i) => {
     const m = materialOf(layer.material);
     if (!wantsPhoto(m)) return;
     const spec = preparedTexture(m.label);
     if (!spec) {
-      void prepareTexture(m).catch(() => failed.add(m.label));
+      if (failed.has(m.label)) return;
+      let set = waitingWalls.get(m.label);
+      if (!set) waitingWalls.set(m.label, (set = new Set()));
+      const first = set.size === 0;
+      set.add(id);
+      if (first)
+        prepareTexture(m)
+          .then(() => dressWaitingWalls(m.label))
+          .catch(() => {
+            failed.add(m.label);
+            waitingWalls.delete(m.label);
+          });
       return;
     }
     s.setObjectTexture(groups[i], OVERALL, { texture: textureIndex(s, m, spec) });
