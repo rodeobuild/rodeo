@@ -31,13 +31,10 @@ import {
   dimensionLayout,
   dimensionValue,
   diameterLayout,
-  frameLayout,
   linearDrawing,
-  ordinateDrawing,
   ordinateFrame,
-  ordinateLength,
+  placedDrawings,
   radialLayout,
-  seriesLayouts,
   withoutCovered,
   type CircleGeom,
   type DimensionDrawing,
@@ -267,21 +264,8 @@ export class DimensionTool extends BaseTool {
 
   /** The dimensions the points make, placed: one for linear, one per span for a chain or baseline, one per point for ordinates. */
   private drawings(points: readonly Pt[], placed: { at: Pt; frame: DimensionFrame }): DimensionDrawing[] {
-    const scale = this.scale();
-    const { at, frame } = placed;
-    switch (this.mode) {
-      case "ordinate": {
-        const origin = points[0];
-        return points.map((q) => ordinateDrawing(q, at, frame, scale, this.value(ordinateLength(origin, q, frame))));
-      }
-      case "chain":
-      case "baseline":
-        return seriesLayouts(points, this.mode, at, frame, scale).map((l) => linearDrawing(l, this.value(l.length)));
-      default: {
-        const layout = points.length >= 2 ? frameLayout(points[0], points[1], at, frame, scale) : null;
-        return layout ? [linearDrawing(layout, this.value(layout.length))] : [];
-      }
-    }
+    const mode = this.mode === "ordinate" || this.mode === "chain" || this.mode === "baseline" ? this.mode : "linear";
+    return placedDrawings(mode, points, placed.at, placed.frame, this.scale(), (length) => this.value(length));
   }
 
   /** Makes the placed dimensions and starts afresh. */

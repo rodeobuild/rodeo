@@ -61,7 +61,7 @@ fn normalized(v: P) -> P {
     }
 }
 
-fn unit_vector(a: P, b: P) -> P {
+pub fn unit_vector(a: P, b: P) -> P {
     normalized(sub(b, a))
 }
 
@@ -170,7 +170,7 @@ pub fn offset_side(p: P, pts: &[P], closed: bool) -> f64 {
 }
 
 /// Intersection of the lines p + s·pd and q + t·qd, or None when they are parallel (intersectLines).
-fn intersect_lines(p: P, pd: P, q: P, qd: P) -> Option<P> {
+pub fn intersect_lines(p: P, pd: P, q: P, qd: P) -> Option<P> {
     let den = cross(pd, qd);
     let scale = js::hypot(&[pd.x, pd.y]) * js::hypot(&[qd.x, qd.y]);
     if !(den.abs() > 1e-12 * scale) {
