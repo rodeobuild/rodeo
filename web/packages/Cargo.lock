@@ -466,6 +466,7 @@ dependencies = [
 name = "rodeo-psd"
 version = "0.1.0"
 dependencies = [
+ "rodeo-codecs",
  "rodeo-format",
  "rodeo-raster",
 ]

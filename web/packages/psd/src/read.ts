@@ -2,6 +2,8 @@
 // mode, layers as a tree, and the merged picture. Follows Adobe's "Photoshop File Formats
 // Specification". Pure bytes in, plain data out: no DOM here.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import type { PsdDoc, PsdLayer } from "./types.ts";
 import { Reader, LONG_KEYS } from "./bytes.ts";
 import { inflate, rowBytesOf, unpackBits, unpredict } from "./packbits.ts";
@@ -87,8 +89,32 @@ async function readComposite(
   return toRgba(ctx.mode, planes.slice(0, cc), n > cc ? planes[cc] : null, ctx.palette, w, h);
 }
 
-/** Reads a PSD or PSB file. Throws an Error with a plain reason when it cannot read the file. */
+/**
+ * Reads a PSD or PSB file. Throws an Error with a plain reason when it cannot read the file. The module (psd.wasm, read.rs)
+ * reads it once a program hands it the module; the TypeScript (readPsdTs) does it until then, or where the module hands the
+ * file over. The same document either way: the pixels come out as Uint8ClampedArray views of the module's bytes.
+ */
 export async function readPsd(bytes: Uint8Array): Promise<PsdDoc> {
+  const out = wasm.call(4, bytes);
+  if (out === NO_WASM) return readPsdTs(bytes);
+  return docFromWire(out as Record<string, unknown>) as unknown as PsdDoc;
+}
+
+/** The module's plain values as a PsdDoc: each byte array (a picture, a layer's pixels, a fill mask) as its clamped view. */
+function docFromWire(doc: Record<string, unknown>): Record<string, unknown> {
+  const clamp = (x: unknown): unknown => (x instanceof Uint8Array ? new Uint8ClampedArray(x.buffer, x.byteOffset, x.byteLength) : x);
+  const layer = (l: Record<string, unknown>): void => {
+    l.rgba = clamp(l.rgba);
+    if (l.fillMask !== undefined) l.fillMask = clamp(l.fillMask);
+    for (const c of l.children as Record<string, unknown>[]) layer(c);
+  };
+  for (const l of doc.layers as Record<string, unknown>[]) layer(l);
+  doc.composite = clamp(doc.composite);
+  return doc;
+}
+
+/** Reads a PSD or PSB file in TypeScript: the reference reader the module must match to the bit. */
+export async function readPsdTs(bytes: Uint8Array): Promise<PsdDoc> {
   const r = new Reader(bytes);
   if (bytes.length < 26 || r.sig("signature") !== "8BPS") throw new Error("not a Photoshop file (no 8BPS header)");
   const version = r.u16("version");

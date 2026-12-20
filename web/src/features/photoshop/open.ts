@@ -20,6 +20,7 @@ import type { DrawnGradient } from "@rodeo.build/vwx/building";
 import type { Attributes, EditSession, GradientStop, NewShape, Pt } from "@rodeo.build/vwx";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
+import { withWasm } from "../../app/formatWasm.ts";
 import type { View } from "../../app/view.ts";
 import { readPsd } from "@rodeo.build/psd/read";
 import type { PsdDoc, PsdLayer } from "@rodeo.build/psd/types";
@@ -344,6 +345,8 @@ function namesInUse(): Set<string> {
 /** Places the layers of the PSD or PSB `file` in the open drawing. Throws when it can't be read. */
 export async function importPsd(file: File, view: View): Promise<void> {
   void view;
+  // the module reads the file (psd.wasm); until it is started, or where it hands a file over, the TypeScript does
+  await withWasm(import("@rodeo.build/psd/wasm"), "psd").catch(() => undefined);
   const doc: PsdDoc = await readPsd(new Uint8Array(await file.arrayBuffer()));
   const skipped: { count: number; effects?: number } = { count: 0 };
   const w = doc.width;
