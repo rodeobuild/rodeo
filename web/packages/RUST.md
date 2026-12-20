@@ -560,6 +560,13 @@ function can be wasted by how the next one uses it. A port is not reverted or ga
 TypeScript against the module (Node warm unless said), and the likely cost. Add to it as ports land; take a line out
 when its fix lands.
 
+- geom render scene sloping test (module 86, op 8603, 2026-12-19): the made-up 1,000,000-triangle scene, grid 48, best of
+  three warm (renderBuildWasm.check.ts): before, TypeScript 758 ms against the module 558 ms; after, TypeScript 773 ms
+  against 49 ms. The module painted each triangle's grid cells one by one (several hundred a triangle there); it now
+  makes four sparse-block updates a triangle, pushed down once (Lows in rust/src/render_build.rs, grids up to 64 cells a
+  side; the cell loop beyond), with the three-corner min and max inlined. Native, the Rust alone went 433 to 37 ms. Left:
+  about 20 ms of the module time is the crossing (the corners encoded into the call, in format's encoder), and the
+  per-triangle arithmetic, which must stay in the same order to the bit.
 - vwx texcoords capOf (op 112, 2026-12-19): each call crosses the whole triangle list again, and model3d's TypeScript
   build calls it per face, so a build of n triangles crosses n lists (O(n²) bytes). Routed for parity; the lever is one
   call per build (a new op over every face's cap, from Rust or a resident list), not a gate.

@@ -174,6 +174,55 @@ function sameArray(a: ArrayLike<number> | null, b: ArrayLike<number> | null): bo
   console.log(`8603 sloping: 1000 cases, ${trueCount} sloping`);
 }
 
+// ---- 8603 again: the grid's paths (the sparse blocks up to 64 cells a side, the cell loop beyond), with NaN corners,
+// vertical and flat faces, a box whose maxX is below its minX, and rules set near the level's edge, so the answer turns
+// on the cells' lows. 1,000 seeded scenes; the module must agree with the TypeScript on every one.
+{
+  const rnd = generator(86031);
+  const grids = [1, 2, 3, 5, 7, 8, 13, 16, 33, 48, 63, 64, 65, 100];
+  let trueCount = 0;
+  let falseCount = 0;
+  for (let c = 0; c < 1000; c++) {
+    const scale = SCALES[Math.floor(rnd() * SCALES.length)];
+    const parts: SlopePart[] = [];
+    const np = 1 + Math.floor(rnd() * 4);
+    for (let p = 0; p < np; p++) {
+      const verts = Math.floor(rnd() * 120);
+      const pos = f32s(rnd, 3 * verts, scale);
+      // a vertical face (x or y shared by its corners) or a flat one (z shared), a few corners NaN
+      const shape = rnd();
+      for (let v = 0; v < verts; v++) {
+        if (shape < 0.15) pos[3 * v] = pos[0];
+        else if (shape < 0.3) pos[3 * v + 1] = pos[1];
+        else if (shape < 0.45) pos[3 * v + 2] = pos[2];
+        if (rnd() < 0.02) pos[3 * v + (Math.floor(rnd() * 3))] = NaN;
+      }
+      degenerate(rnd, pos, 3 * verts);
+      let index: Uint32Array | null = null;
+      if (rnd() < 0.5) {
+        const m = Math.floor(rnd() * 240);
+        index = new Uint32Array(m);
+        for (let i = 0; i < m; i++) index[i] = verts > 0 ? Math.floor(rnd() * verts) : 0;
+      }
+      const matrix = rnd() < 0.3 ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, (rnd() * 2 - 1) * scale, 1] : null;
+      parts.push({ pos: rnd() < 0.05 ? null : pos, index, matrix });
+    }
+    const minX = (rnd() * 2 - 1) * scale;
+    const minY = (rnd() * 2 - 1) * scale;
+    const reversed = rnd() < 0.05;
+    const box: FootprintBox = { minX, minY, maxX: reversed ? minX - rnd() * scale : minX + rnd() * scale, maxY: minY + rnd() * scale };
+    const n = grids[Math.floor(rnd() * grids.length)];
+    // cover small enough that most scenes reach the level test (the cell lows decide the answer), not the cover test
+    const rule: SlopeRule = { cover: rnd() * 0.25, level: rnd(), tolerance: rnd() * 0.01, toleranceMm: rnd() * 100 };
+    const want = isSlopingTs(parts, box, n, rule);
+    const got = slopingOf(parts, box, n, rule);
+    check(want === got, `8603 sloping paths case ${c} (parts ${np}, grid ${n}) TS ${want} module ${got}`);
+    if (want) trueCount++;
+    else falseCount++;
+  }
+  console.log(`8603 sloping paths: 1000 cases, ${trueCount} sloping, ${falseCount} not`);
+}
+
 // ---- 8604: trianglesRun -----------------------------------------------------------------------------------------
 {
   const rnd = generator(8604);
