@@ -52,6 +52,7 @@ pub mod terrain;
 pub mod terrain_chain;
 pub mod tree_shapes;
 pub mod vegetation_shapes;
+pub mod wind_rose;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -96,6 +97,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         28 => terrain_chain::call(own, &input),
         29 => held_ground::call(own, &input),
         30 => draw_kit::call(own, &input),
+        31 => wind_rose::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
