@@ -51,6 +51,7 @@ pub mod unseen_parts;
 pub mod calculator_maths;
 pub mod dimension_layout;
 pub mod tool_hits;
+pub mod lisp_commands;
 
 use rodeo_format::Value;
 
@@ -99,6 +100,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         24 => calculator_maths::call(own, &input),
         25 => dimension_layout::call(own, input),
         26 => tool_hits::call(own, input),
+        28 => lisp_commands::call(own, input),
         40 => mesh_pick::call(own, input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),

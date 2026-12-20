@@ -22,6 +22,7 @@ import { prin1, princ } from "../printer.ts";
 import { readOne } from "../reader.ts";
 import type { Interp } from "../eval.ts";
 import { emitText } from "./files.ts";
+import { intersectPts } from "@rodeo.build/geom/lispCommands";
 
 /** Wraps an INT to 32 bits. */
 function wrap(x: bigint): bigint {
@@ -127,20 +128,6 @@ function boole(op: bigint, a: bigint, b: bigint): bigint {
     res |= bit << i;
   }
   return wrap(res);
-}
-
-/** Intersection of the lines p1p2 and p3p4; with a segment check when onSeg is set. */
-function intersect(p1: number[], p2: number[], p3: number[], p4: number[], onSeg: boolean): [number, number] | null {
-  const [x1, y1] = p1;
-  const [x2, y2] = p2;
-  const [x3, y3] = p3;
-  const [x4, y4] = p4;
-  const den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
-  if (den === 0) return null;
-  const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den;
-  const u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / den;
-  if (onSeg && (t < 0 || t > 1 || u < 0 || u > 1)) return null;
-  return [x1 + t * (x2 - x1), y1 + t * (y2 - y1)];
 }
 
 function gcd(a: bigint, b: bigint): bigint {
@@ -400,7 +387,7 @@ export function install(it: Interp): void {
     checkArgs(a, 4, 5);
     const pts = a.slice(0, 4).map((v) => point(v));
     const onSeg = a.length === 5 && isTrue(a[4]);
-    const hit = intersect(pts[0], pts[1], pts[2], pts[3], onSeg);
+    const hit = intersectPts(pts[0]!, pts[1]!, pts[2]!, pts[3]!, onSeg);
     if (hit === null) return null;
     const flat = a.slice(0, 4).every((v) => listLength(v) === 2);
     return flat ? fromArray([hit[0], hit[1]]) : pointVal([hit[0], hit[1], 0]);

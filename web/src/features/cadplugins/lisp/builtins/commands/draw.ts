@@ -4,6 +4,7 @@
 
 import { sysvar, type V3 } from "../../host.ts";
 import { LispError } from "../../types.ts";
+import { arcThrough, arcWithRadius, ringFaces, sweepCcw } from "@rodeo.build/geom/lispCommands";
 import {
   Cx,
   add,
@@ -18,7 +19,6 @@ import {
   pointOf,
   radOf,
   textOf,
-  turn2,
   type Answer,
   type Want,
 } from "./engine.ts";
@@ -142,36 +142,6 @@ function emitCircle(cx: Cx, centre: V3, radius: number): void {
 }
 
 // ---- ARC --------------------------------------------------------------------------------------
-
-/** Start and sweep (degrees) of the counter-clockwise arc from s to e about c. */
-function sweepCcw(c: V3, s: V3, e: V3): { start: number; sweep: number } {
-  const a1 = angleRad(c, s);
-  return { start: degOf(a1), sweep: degOf(turn2(angleRad(c, e) - a1)) };
-}
-
-/** The arc through three points: its centre, radius, start and sweep (degrees, counter-clockwise). */
-function arcThrough(s: V3, b: V3, e: V3): { c: V3; r: number; start: number; sweep: number } | null {
-  const c = circumcentre(s, b, e);
-  if (c === null) return null;
-  const a1 = angleRad(c, s);
-  const a2 = angleRad(c, b);
-  const a3 = angleRad(c, e);
-  const sw = turn2(a3 - a1);
-  if (turn2(a2 - a1) < sw) return { c, r: dist2(c, s), start: degOf(a1), sweep: degOf(sw) };
-  return { c, r: dist2(c, s), start: degOf(a3), sweep: degOf(turn2(a1 - a3)) };
-}
-
-/** The arc from s to e of radius r whose centre lies to the left of s to e (the minor arc counter-clockwise). */
-function arcWithRadius(s: V3, e: V3, r: number): { c: V3; start: number; sweep: number } | null {
-  const h = dist2(s, e) / 2;
-  if (h <= 0 || h > r + 1e-9) return null;
-  const d = Math.sqrt(Math.max(0, r * r - h * h));
-  const len = dist2(s, e);
-  const nx = -(e[1] - s[1]) / len;
-  const ny = (e[0] - s[0]) / len;
-  const c: V3 = [(s[0] + e[0]) / 2 + nx * d, (s[1] + e[1]) / 2 + ny * d, s[2]];
-  return { c, ...sweepCcw(c, s, e) };
-}
 
 defCommand("ARC", [], async function* (cx) {
   const a = yield { prompt: "Specify start point of arc or [Center]:", points: true, keywords: [["Center", "C"]] };
@@ -334,27 +304,6 @@ defCommand("ELLIPSE", [], async function* (cx) {
 });
 
 // ---- DONUT ------------------------------------------------------------------------------------
-
-/** Triangle faces (mm) of a disc, or of a ring between two circles, flat x y z lists. */
-function ringFaces(centre: V3, inner: number, outer: number, segments = 48): number[][] {
-  const faces: number[][] = [];
-  const pt = (r: number, i: number): number[] => {
-    const t = (2 * Math.PI * i) / segments;
-    return [centre[0] + r * Math.cos(t), centre[1] + r * Math.sin(t), centre[2]];
-  };
-  for (let i = 0; i < segments; i++) {
-    const o0 = pt(outer, i);
-    const o1 = pt(outer, i + 1);
-    if (inner <= 0) {
-      faces.push([...centre, ...o0, ...o1]);
-    } else {
-      const i0 = pt(inner, i);
-      const i1 = pt(inner, i + 1);
-      faces.push([...o0, ...o1, ...i1], [...o0, ...i1, ...i0]);
-    }
-  }
-  return faces;
-}
 
 defCommand("DONUT", [], async function* (cx) {
   const din = numberOf(yield { prompt: "Specify inside diameter of donut <0.5000>:", numbers: true }) ?? 0.5;

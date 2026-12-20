@@ -597,8 +597,9 @@ the study kinds (sitekit), timelapse GIF (gif). Not started:
 - **2D tool hit tests** (tools/reshape.ts nearest/edgeAt/vertexAt, split.ts crossings/wallCrossings, select.ts
   polygonSelect/marqueeSelect/planBounds, poly.ts boundaryAt): O(n) screen-mapped scans per pointer move, no index.
 - **Attribute-map UV maths** (geom/src/attrmap3dMath.ts has no Rust; tools/attrmap3d.ts, attrmap.ts per drag move).
-- **LISP command geometry** (cadplugins/lisp/builtins/commands/modify.ts offsetShape/joinPieces/cornerOf/trimLine, draw.ts
-  arcThrough/arcWithRadius/ringFaces, extra.ts hitsOnLine/linePieces): beside the LISP curves in geom module 20.
+- **LISP command geometry, part 2 (team lispcmds, 2026-12-20):** the pure maths is in geom module 28 (ops 2800 to 2813) and
+  routed from modify.ts, draw.ts, extra.ts and core.ts. Still TypeScript: extra.ts edgesOf (reads the object's fields into
+  edges; small), pathOf (the path of a polyline or arc for the trim and break), quad and newLength (small arithmetic).
 - **Writers on generate/import** (app/buildingWrite.ts writeBuilding, slabRing, boxUvs; sitecontext/writer.ts): big, one-off.
 - **Theatre 3D beams** (looks/beamShape.ts is pure; beams3d.ts rebuilds on each drawing change with a JSON signature).
 - Smaller: machine.ts residue (holeParts, slotParts, springParts, trapezoidFlats), engineeringProperties.ts section
@@ -681,6 +682,9 @@ the study kinds (sitekit), timelapse GIF (gif). Not started:
 ## Weak points (parity first, 2026-12-18)
 
 - **Split's wall crossings (geom module 26, op 2603, 2026-12-20, team hittests):** slower on the module than in TypeScript and main: 5,000 walls 0.035 ms against 0.010 (main 0.05); 50,000 walls 0.495 against 0.095 (main 0.41). The call copies the whole wall list in each time, and the crossings are a few multiplies each. Kept for parity, not gated; a held handle for the walls is the fix.
+- **LISP command maths, single calls (geom module 28, 2026-12-20, team lispcmds):** sideOf called one pair at a time, 20,000 calls,
+  TypeScript 0.31 ms against module 10.4 ms. Each call copies three points in and a number out. Use the batch distsToSegments
+  for loops; a loop of single sideOf calls stays slow until the caller passes its segments in one go.
 - **Dimension layout (geom module 25, ops 2501 to 2511, 2026-12-20):** one call per layout, warm, best of three, 20,000 calls (TypeScript against module): dimensionLayout 2.70 against 17.00 ms; frameLayout 2.03 against 16.89; ordinateDrawing 0.89 against 16.00; radialLayout 2.45 against 17.43; diameterLayout 2.13 against 17.50; angularLayout 12.68 against 25.92; angleArc 4.15 against 20.54; arcLengthLayout 8.76 against 21.87; seriesLayouts of 8 points 1.56 against 4.85; pathLength of 10 points 3.09 against 11.09. The layouts are a few dozen multiplies, so the cost is the crossing: the input numbers copied in and the Float64Array decoded into the objects the editor keeps. The layouts stay routed for parity, slower or not, as the brief asks; the fix to try later is to keep the frame or the preview's points in the module so a pointer move crosses fewer numbers. measureShape: 10,000 rectangles one call a shape, TypeScript 5.59 ms against module 6.69; measureShapes batch 4.39 ms; 10,000 mixed arcs and polylines TypeScript 50.72 ms, module 37.10 ms, batch 33.73 ms (the module wins on arcs and the Simpson integration, the batch makes the calls cheaper). Not gated; left as they are.
 - **Calculator maths (geom module 24, 2026-12-20):** one call on warm, best of three, mean of 20,000 (TypeScript against module): beltCenter 245 ns against 282 ns; chainCenter 7.9 ns against 311 ns; solveTriangle sss 94 ns against 978 ns. The dialogs call these once per click, and the copies of the arguments cost more than the arithmetic, so they stay on the module for parity.
 
@@ -1441,6 +1445,37 @@ segments again for every parameter (as the TypeScript does), so a batch of many 
 that rebuild; computing the segments once per batch is the first thing to try. A single call on a line is dominated by the copy.
 The LISP functions call one parameter at a time, so the routed single calls pay the crossing each time; the batch forms are there
 for a caller that loops.
+
+## Editor maths in geom: the CAD plug-in LISP command geometry (module 28, team lispcmds, 2026-12-20)
+
+The pure geometry of the LISP commands (features/cadplugins/lisp/builtins/commands/modify.ts and draw.ts) moved to geom's
+lispCommands.ts: sideOf (which side of a directed segment), distToSegment, trimLine (the line cut at a point, keeping the
+part that holds the pick), sweepCcw and arcWithRadius (the arc's start and sweep, and the arc through a radius). Each export
+runs in rust/src/lisp_commands.rs (module 28, ops 2800 to 2805) and falls back to its ...Ts body until the module is handed
+over or on a non-finite input. The batch form distsToSegments (op 2805) gives the distance from one point to every segment
+of a polyline in one call; offsetShape's polyline loop uses it. The editor files keep their parsing, guest document and
+messages; the editor's own sideOf, distToSegment and trimLine copies are gone, and draw.ts keeps arcThrough, which needs
+circumcentre (still TypeScript). Main's copies are frozen in lispCommandsMain.ref.ts (check-only).
+
+Checks: packages/geom/src/lispCommandsWasm.check.ts, 1,500 seeded cases of each of sideOf, distToSegment, sweepCcw,
+arcWithRadius and trimLine (lines, zero-length segments, collinear and parallel points, radii too small or exact,
+huge, tiny and signed-zero coordinates), 60 batches of up to 40 segments, and 5 non-finite cases handed to the TypeScript:
+15,072 checks, 0 differences against the TypeScript and against main. Every cadplugins check passes (31 files, the log of
+the run is in the scratchpad lispcmds-checks.log).
+
+Timing, warm, best of three (lispCommandsWasm.check.ts): distsToSegments over 2,000 segments, TypeScript 0.08 to 0.23 ms
+against module 0.11 to 0.12 ms (noisy at this size); sideOf 20,000 calls, TypeScript 0.31 to 0.36 ms against module 10.4 ms.
+Part 2 (2026-12-20, same team): arcThrough (with its circumcentre, op 2806), offsetShape (op 2807, the parallel of a line,
+circle, arc or polyline; the object's guards stay in the editor), joinChains (op 2808, the pieces joined onto the first, with a
+group per object so a picked object joins once), corner (op 2809, the meeting point and the two unit directions), ringFaces
+(op 2810), hitsOnLine (op 2811, one call over every edge of the cutting set), linePieces (op 2812) and intersectPts (op 2813,
+core.ts's INTERSECT with its segment flag). Checks: lispCommandsWasm.check.ts now 36,672 checks, 0 differences against the
+TypeScript and against lispCommandsMain.ref.ts, with 1,200 seeded cases of each new command (collinear and parallel points,
+closed and open polylines, zero-length pieces, too-small radii, duplicate picks, huge and tiny coordinates); 125 closed joins
+and 175 null offsets among them. All checks in the LISP command set pass (command, extra, core, kit, and the rest).
+
+The single-call forms are about 30 times slower on the module, because each call copies its numbers in and out for a
+few multiplies; the editor calls sideOf once per offset, so the cost is small in use. The batch is the fix to keep to.
 
 ## Editor maths in dxf: the CAD plug-in LISP colours and angles (dxf 170 to 175)
 

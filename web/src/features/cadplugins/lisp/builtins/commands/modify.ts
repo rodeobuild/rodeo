@@ -5,10 +5,10 @@
 import { sysvar, type V3 } from "../../host.ts";
 import { turnAbout, type Ent, type GuestDoc, type NewEnt } from "../../../guestDoc.ts";
 import { LispError } from "../../types.ts";
+import { corner, joinChains, offsetShape as offsetGeo, trimLine as trimLineOf, type Shape2 } from "@rodeo.build/geom/lispCommands";
 import {
   Cx,
   angleRad,
-  crossLines,
   defCommand,
   degOf,
   dist2,
@@ -188,86 +188,31 @@ defCommand("MIRROR", [], async function* (cx) {
 
 // ---- OFFSET -----------------------------------------------------------------------------------
 
-/** The side of a directed segment a point lies on: +1 left, -1 right. */
-function sideOf(a: readonly number[], b: readonly number[], p: readonly number[]): number {
-  const dx = (b[0] ?? 0) - (a[0] ?? 0);
-  const dy = (b[1] ?? 0) - (a[1] ?? 0);
-  const cross = dx * ((p[1] ?? 0) - (a[1] ?? 0)) - dy * ((p[0] ?? 0) - (a[0] ?? 0));
-  return cross >= 0 ? 1 : -1;
-}
-
-function distToSegment(p: readonly number[], a: readonly number[], b: readonly number[]): number {
-  const dx = (b[0] ?? 0) - (a[0] ?? 0);
-  const dy = (b[1] ?? 0) - (a[1] ?? 0);
-  const l2 = dx * dx + dy * dy;
-  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, (((p[0] ?? 0) - (a[0] ?? 0)) * dx + ((p[1] ?? 0) - (a[1] ?? 0)) * dy) / l2));
-  return Math.hypot((a[0] ?? 0) + t * dx - (p[0] ?? 0), (a[1] ?? 0) + t * dy - (p[1] ?? 0));
+/** The shape an object offsets as (its guards here: the kinds offset, with the fields they need); null when it has none. */
+function shapeOfEnt(e: Ent): Shape2 | null {
+  if (e.kind === "line" && e.a && e.b) return { kind: "line", a: e.a, b: e.b };
+  if (e.kind === "circle" && e.center && e.radius !== undefined) return { kind: "circle", center: e.center, radius: e.radius };
+  if (e.kind === "arc" && e.center && e.radius !== undefined) return { kind: "arc", center: e.center, radius: e.radius, start: e.start ?? 0, sweep: e.sweep ?? 360 };
+  if (e.kind === "polyline" && e.points && e.points.length >= 2) return { kind: "polyline", points: e.points, closed: !!e.closed };
+  return null;
 }
 
 /** The parallel of an object at distance d (mm) on the side of `side` (mm), as a new object's shape; null when the kind isn't offset. */
 function offsetShape(e: Ent, d: number, side: V3): NewEnt | null {
-  if (e.kind === "line" && e.a && e.b) {
-    const [a, b] = [e.a, e.b];
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const len = Math.hypot(dx, dy);
-    if (len === 0) return null;
-    const nx = -dy / len;
-    const ny = dx / len;
-    const s = (side[0] - a[0]) * nx + (side[1] - a[1]) * ny >= 0 ? 1 : -1;
-    const ox = nx * d * s;
-    const oy = ny * d * s;
-    return { kind: "line", a: [a[0] + ox, a[1] + oy, a[2]], b: [b[0] + ox, b[1] + oy, b[2]] };
+  const shape = shapeOfEnt(e);
+  if (shape === null) return null;
+  const out = offsetGeo(shape, d, side);
+  if (out === null) return null;
+  switch (out.kind) {
+    case "line":
+      return { kind: "line", a: out.a, b: out.b };
+    case "circle":
+      return { kind: "circle", center: out.center, radius: out.radius };
+    case "arc":
+      return { kind: "arc", center: out.center, radius: out.radius, start: out.start, sweep: out.sweep };
+    case "polyline":
+      return { kind: "polyline", points: out.points, closed: out.closed };
   }
-  if ((e.kind === "circle" || e.kind === "arc") && e.center && e.radius !== undefined) {
-    const inside = dist2(side, e.center) < e.radius;
-    const r = inside ? e.radius - d : e.radius + d;
-    if (r <= 0) return null;
-    if (e.kind === "circle") return { kind: "circle", center: e.center, radius: r };
-    return { kind: "arc", center: e.center, radius: r, start: e.start ?? 0, sweep: e.sweep ?? 360 };
-  }
-  if (e.kind === "polyline" && e.points && e.points.length >= 2) {
-    const pts = e.points;
-    const n = pts.length;
-    const closed = !!e.closed;
-    const segs = closed ? n : n - 1;
-    // the side is the one of the segment nearest the side point
-    let best = Infinity;
-    let s = 1;
-    for (let i = 0; i < segs; i++) {
-      const p = pts[i] as V3;
-      const q = pts[(i + 1) % n] as V3;
-      const dd = distToSegment(side, p, q);
-      if (dd < best) {
-        best = dd;
-        s = sideOf(p, q, side);
-      }
-    }
-    const dirs: { p: V3; ux: number; uy: number; nx: number; ny: number }[] = [];
-    for (let i = 0; i < segs; i++) {
-      const p = pts[i] as V3;
-      const q = pts[(i + 1) % n] as V3;
-      const len = dist2(p, q);
-      if (len === 0) return null;
-      const ux = (q[0] - p[0]) / len;
-      const uy = (q[1] - p[1]) / len;
-      dirs.push({ p, ux, uy, nx: -uy * s, ny: ux * s });
-    }
-    const out: V3[] = [];
-    for (let i = 0; i < n; i++) {
-      const prev = closed ? dirs[(i - 1 + segs) % segs] : dirs[i - 1];
-      const next = closed ? dirs[i % segs] : dirs[i];
-      const at = pts[i] as V3;
-      if (!prev && next) out.push([at[0] + next.nx * d, at[1] + next.ny * d, at[2]]);
-      else if (prev && !next) out.push([at[0] + prev.nx * d, at[1] + prev.ny * d, at[2]]);
-      else if (prev && next) {
-        const x = crossLines([at[0] + prev.nx * d, at[1] + prev.ny * d, at[2]], [prev.ux, prev.uy, 0], [at[0] + next.nx * d, at[1] + next.ny * d, at[2]], [next.ux, next.uy, 0]);
-        out.push(x ?? [at[0] + next.nx * d, at[1] + next.ny * d, at[2]]);
-      }
-    }
-    return { kind: "polyline", points: out, closed };
-  }
-  return null;
 }
 
 defCommand("OFFSET", [], async function* (cx) {
@@ -448,7 +393,6 @@ function setClosed(cx: Cx, id: string, closed: boolean): string {
 
 /** Joins the open pieces (lines, open polylines) whose ends meet into one polyline on the target; its id. */
 function joinPieces(cx: Cx, target: string, others: readonly string[]): string {
-  const TOL = 1e-6;
   const pieceOf = (id: string): { id: string; pts: V3[] } | null => {
     const e = cx.doc.get(id);
     if (e === null) return null;
@@ -459,31 +403,12 @@ function joinPieces(cx: Cx, target: string, others: readonly string[]): string {
   const first = pieceOf(target);
   if (first === null) return target;
   const pool = others.map(pieceOf).filter((p): p is { id: string; pts: V3[] } => p !== null && p.id !== target);
-  let chain = first.pts;
-  const used: string[] = [];
-  const near = (p: V3, q: V3): boolean => dist2(p, q) <= TOL;
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const p of pool) {
-      if (used.includes(p.id)) continue;
-      const s = chain[0] as V3;
-      const t = chain[chain.length - 1] as V3;
-      const ps = p.pts[0] as V3;
-      const pe = p.pts[p.pts.length - 1] as V3;
-      if (near(t, ps)) chain = [...chain, ...p.pts.slice(1)];
-      else if (near(t, pe)) chain = [...chain, ...p.pts.slice(0, -1).reverse()];
-      else if (near(s, pe)) chain = [...p.pts.slice(0, -1), ...chain];
-      else if (near(s, ps)) chain = [...p.pts.slice(1).reverse(), ...chain];
-      else continue;
-      used.push(p.id);
-      grew = true;
-    }
-  }
-  if (used.length === 0) return target;
-  const closed = chain.length > 2 && near(chain[0] as V3, chain[chain.length - 1] as V3);
-  const points = closed ? chain.slice(0, -1) : chain;
-  const made = cx.doc.reshape(target, { kind: "polyline", points, closed });
+  // the same object picked twice is one piece: its copies share a group, and it joins once
+  const groups = pool.map((p) => pool.findIndex((q) => q.id === p.id));
+  const joined = joinChains(first.pts, pool.map((p) => p.pts), groups);
+  if (joined.used.length === 0) return target;
+  const used = joined.used.map((k) => (pool[k] as { id: string }).id);
+  const made = cx.doc.reshape(target, { kind: "polyline", points: joined.points, closed: joined.closed });
   cx.doc.erase(used);
   return made;
 }
@@ -557,26 +482,14 @@ function cornerOf(cx: Cx, idA: string, idB: string, pickA: V3, pickB: V3): Corne
   if (!ea || !eb || ea.kind !== "line" || eb.kind !== "line" || !ea.a || !ea.b || !eb.a || !eb.b) throw new LispError("FILLET and CHAMFER: pick two lines");
   const l1 = { id: idA, a: ea.a, b: ea.b };
   const l2 = { id: idB, a: eb.a, b: eb.b };
-  const i = crossLines(l1.a, sub(l1.b, l1.a), l2.a, sub(l2.b, l2.a));
-  if (i === null) throw new LispError("FILLET and CHAMFER: those lines don't meet");
-  const dir = (l: { a: V3; b: V3 }, pick: V3): V3 => {
-    const d = sub(l.b, l.a);
-    const len = Math.hypot(d[0], d[1]);
-    const u: V3 = [d[0] / len, d[1] / len, 0];
-    const side = (pick[0] - i[0]) * u[0] + (pick[1] - i[1]) * u[1];
-    return side >= 0 ? u : [-u[0], -u[1], 0];
-  };
-  const u1 = dir(l1, pickA);
-  const u2 = dir(l2, pickB);
-  return { i, u1, u2, l1, l2, p1: pickA, p2: pickB };
+  const c = corner(l1.a, l1.b, l2.a, l2.b, pickA, pickB);
+  if (c === null) throw new LispError("FILLET and CHAMFER: those lines don't meet");
+  return { i: c.i, u1: c.u1, u2: c.u2, l1, l2, p1: pickA, p2: pickB };
 }
 
 /** The line (a, b) cut at point t, keeping the part that holds the pick point. */
 function trimLine(l: { a: V3; b: V3 }, t: V3, pick: V3): { a: V3; b: V3 } {
-  const d = sub(l.b, l.a);
-  const len2 = d[0] * d[0] + d[1] * d[1];
-  const param = (p: V3): number => ((p[0] - l.a[0]) * d[0] + (p[1] - l.a[1]) * d[1]) / len2;
-  return param(pick) > param(t) ? { a: t, b: l.b } : { a: l.a, b: t };
+  return trimLineOf(l.a, l.b, t, pick);
 }
 
 defCommand("FILLET", [], async function* (cx) {
