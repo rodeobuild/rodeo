@@ -128,7 +128,7 @@ function under(path: string, base: string): boolean {
 function isSitePage(path: string, prefixes: readonly string[]): boolean {
   // the landing page in another language (/de) is the site's, not the editor's
   if (isLandingPath(path)) return true;
-  if (under(path, "/gallery") || under(path, "/guide") || under(path, "/learn") || under(path, "/forum") || under(path, "/send") || under(path, "/blog")) return true;
+  if (under(path, "/gallery") || under(path, "/guide") || under(path, "/learn") || under(path, "/forum") || under(path, "/send") || under(path, "/blog") || under(path, "/privacy")) return true;
   if (prefixes.some((p) => under(path, `${p}/convert`) || under(path, `${p}/viewer`))) return true;
   return path === "/sitemap.xml" || /^\/sitemap-[^/]*\.xml$/.test(path) || path === "/llms.txt";
 }
