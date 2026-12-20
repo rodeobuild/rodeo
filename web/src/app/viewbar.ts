@@ -7,6 +7,7 @@
 import { canFitToPage, fitToPage, normalScale, redo, setActiveClass, setActiveLayer, undo, zoomBy, zoomToSelection, ZOOM_STEP } from "./commands.ts";
 import { hasNextView, hasPreviousView, nextView, PREVIOUS_VIEW_TIP, previousView } from "./viewHistory.ts";
 import { byId, h } from "./dom.ts";
+import { classMenuItems, hierarchyOn, onClassHierarchy } from "./classTree.ts";
 import { TOOL_ICON, UI_ICON, visibilityIcon } from "./icons.ts";
 import { menuButton, type Row } from "./menu.ts";
 import { STEP, need, whyIn, whyNot } from "./menuReasons.ts";
@@ -507,14 +508,18 @@ export function mountViewBar(deps: ViewBarDeps): void {
   };
   const syncClasses = (): void => {
     const doc = store.session?.doc;
+    // the classes in tree order when the hierarchy is on: a folder is a disabled entry above its classes
     classSelect.replaceChildren(
-      ...(doc?.classes() ?? []).map((c) => h("option", { text: c.name, attrs: c.name === "None" ? { value: String(c.index) } : { translate: "no", value: String(c.index) } })),
+      ...classMenuItems(doc?.classes() ?? [], hierarchyOn()).map((o) =>
+        h("option", { text: o.label, attrs: { value: o.value, ...(o.own ? { translate: "no" } : {}), ...(o.disabled ? { disabled: "" } : {}) } }),
+      ),
     );
     classSelect.value = String(store.activeClassIndex);
     classSelect.disabled = !doc;
   };
   store.on(["session", "layer"], syncLayers);
   store.on(["session", "class"], syncClasses);
+  onClassHierarchy(syncClasses);
 
   const pressed = (btn: HTMLButtonElement, on: boolean): void => {
     btn.classList.toggle("active", on);

@@ -1,19 +1,23 @@
 // Navigation > Design Layers and Sheet Layers: each kind listed in layers()
 // order with visibility cycling, inline rename, drag to reorder, a context menu
 // (for a design layer, its story too), and create / delete (and, for design
-// layers, scale and elevation) controls.
+// layers, scale and elevation) controls. Cmd/Ctrl-click and Shift-click pick several
+// layers; their menu sets visibility for all, and Edit Layers… (design) or Page Setup…
+// (sheets) for all of them at once.
 
-import type { LayerInfo } from "@rodeo.build/vwx";
+import type { LayerInfo, Visibility } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer } from "../commands.ts";
 import { editInline, h } from "../dom.ts";
 import { extensionLayerMarks, extensionLayerRows } from "../ext.ts";
 import { openContextMenu, type Row } from "../menu.ts";
 import { DISPLAY_MODES } from "../displayModes.ts";
-import { confirmDialog } from "../menubar.ts";
+import { confirmDialog, showDialog } from "../menubar.ts";
+import { clickPicks, contextPicks, type Picks } from "../rowSelection.ts";
 import { store, type DisplayMode } from "../state.ts";
 import { toast } from "../toast.ts";
+import { pageSetup } from "../pageSetup.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
-import { NEXT_VISIBILITY, freeName, visibilityButton, visibilityRows } from "./common.ts";
+import { NEXT_VISIBILITY, freeName, visibilityButton, visibilityLabel } from "./common.ts";
 import { storyRows } from "./stories.ts";
 import { reorderDrag } from "../reorderDrag.ts";
 
@@ -38,6 +42,17 @@ export function displayOptionsRow(key: "layerMode" | "classMode", noun: "layer" 
   });
   const text = noun === "layer" ? "Layer options" : "Class options";
   return h("div", { cls: "toolbar sub display-options" }, h("span", { cls: "muted", text }), select);
+}
+
+/** What a list of one kind's rows needs of its panel: its picks, and redrawing. */
+interface LayerPanel {
+  readonly list: HTMLElement;
+  readonly render: () => void;
+  /** the layers of this kind in the order shown, for a Shift range */
+  order: string[];
+  picks: Picks<string>;
+  /** the picked layers of this kind, in the order shown */
+  pickedLayers(): LayerInfo[];
 }
 
 /** Fills `root` with the list and controls for the layers of one kind. */
@@ -78,12 +93,30 @@ export function mountLayers(root: HTMLElement, kind: LayerInfo["kind"]): void {
     list,
   );
 
+  const panel: LayerPanel = {
+    list,
+    render: () => render(),
+    order: [],
+    picks: { picked: new Set(), anchor: null },
+    pickedLayers: () => {
+      const s = store.session;
+      return (s ? s.doc.layers() : []).filter((l) => l.kind === kind && panel.picks.picked.has(l.id));
+    },
+  };
+
   const render = (): void => {
     const s = store.session;
     const all = s ? s.doc.layers() : [];
     const layers = all.filter((l) => l.kind === kind);
     const active = layers.find((l) => l.id === store.activeLayerId);
-    list.replaceChildren(...layers.map((l) => layerRow(l, l.id === active?.id, list, render)));
+    // a layer gone (undone, deleted) is no longer picked
+    const ids = new Set(layers.map((l) => l.id));
+    panel.picks = {
+      picked: new Set([...panel.picks.picked].filter((id) => ids.has(id))),
+      anchor: panel.picks.anchor !== null && ids.has(panel.picks.anchor) ? panel.picks.anchor : null,
+    };
+    panel.order = layers.map((l) => l.id);
+    list.replaceChildren(...layers.map((l) => layerRow(l, l.id === active?.id, panel)));
     if (layers.length === 0) list.append(h("div", { cls: "empty", text: design ? "No design layers" : "No sheet layers" }));
     btnNew.disabled = !s;
     btnDelete.disabled = !active || all.length <= 1;
@@ -136,7 +169,8 @@ function activeLayer(): LayerInfo | undefined {
   return s.doc.layers().find((l) => l.id === store.activeLayerId);
 }
 
-function layerRow(layer: LayerInfo, active: boolean, list: HTMLElement, render: () => void): HTMLElement {
+function layerRow(layer: LayerInfo, active: boolean, panel: LayerPanel): HTMLElement {
+  const { list } = panel;
   const names = h("div", { cls: "names", title: "Double-click to rename" }, h("div", { cls: "name", text: layer.name, attrs: { translate: "no" } }));
   if (layer.kind === "sheet") {
     names.append(h("div", { cls: "sub", text: layer.title || "Untitled sheet" }));
@@ -152,22 +186,25 @@ function layerRow(layer: LayerInfo, active: boolean, list: HTMLElement, render: 
   // what features say of the layer (who has it checked out, in a shared drawing)
   const marks = extensionLayerMarks(layer.id).map((m) => h("span", { cls: `layer-mark${m.cls ? ` ${m.cls}` : ""}`, html: m.html, title: m.title }));
   const grip = h("span", { cls: "grip", text: "⋮⋮", title: "Drag to reorder" });
-  const row = h(
-    "div",
-    { cls: active ? "row layer-row active" : "row layer-row", attrs: { "data-id": layer.id } },
-    grip,
-    vis,
-    names,
-    ...marks,
-    badge,
-    count,
-  );
+  const classes = ["row", "layer-row"];
+  if (active) classes.push("active");
+  if (panel.picks.picked.has(layer.id)) classes.push("selected");
+  const row = h("div", { cls: classes.join(" "), attrs: { "data-id": layer.id } }, grip, vis, names, ...marks, badge, count);
 
-  row.addEventListener("click", () => setActiveLayer(layer.id));
-  names.addEventListener("dblclick", () => editLayer(names, layer, render));
+  row.addEventListener("click", (e) => {
+    const toggle = e.metaKey || e.ctrlKey;
+    const range = e.shiftKey;
+    // a plain click makes the layer active; Cmd/Ctrl and Shift only pick it (the active layer stays)
+    if (!toggle && !range) setActiveLayer(layer.id);
+    panel.picks = clickPicks(panel.order, panel.picks, layer.id, { toggle, range });
+    panel.render();
+  });
+  names.addEventListener("dblclick", () => editLayer(names, layer, panel.render));
   row.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    openContextMenu(layerMenu(layer, names, list, render), e.clientX, e.clientY);
+    panel.picks = contextPicks(panel.picks, layer.id);
+    panel.render();
+    openContextMenu(layerMenu(layer, names, panel), e.clientX, e.clientY);
   });
 
   // pointer drag, not HTML5 drag and drop, which does not work in the Windows desktop app
@@ -183,21 +220,50 @@ function layerRow(layer: LayerInfo, active: boolean, list: HTMLElement, render: 
   return row;
 }
 
-/** A right-click on a layer's row. */
-function layerMenu(layer: LayerInfo, names: HTMLElement, list: HTMLElement, render: () => void): Row[] {
+/** Visibility rows for several layers: the common state checked, none when they differ. */
+function visibilityItems(current: Visibility | null, set: (v: Visibility) => void): Row[] {
+  return (["visible", "grayed", "hidden"] as const).map((v) => ({
+    label: visibilityLabel(v),
+    checked: () => current === v,
+    run: () => {
+      if (v !== current) set(v);
+    },
+  }));
+}
+
+/** A right-click on a layer's row: its own menu, or for several picked layers the menu they share. */
+function layerMenu(layer: LayerInfo, names: HTMLElement, panel: LayerPanel): Row[] {
   const s = store.session;
-  return [
-    { label: "Make Active", checked: () => store.activeLayerId === layer.id, run: () => setActiveLayer(layer.id) },
-    "-",
-    ...visibilityRows(layer.visibility, (v) => attempt("Change visibility", (x) => x.setLayerVisibility(layer.id, v))),
-    "-",
-    ...(layer.kind === "design" ? ([{ label: "Story", items: () => storyRows(layer) }, "-"] as const) : []),
-    { label: "Rename", run: () => editLayer(names, layer, render) },
-    { label: layer.kind === "design" ? "New Design Layer" : "New Sheet Layer", run: () => newLayer(layer.kind, list, render) },
-    { label: "Duplicate", run: () => duplicateLayer(layer, list, render) },
-    { label: "Delete", enabled: () => (s?.doc.layers().length ?? 0) > 1, run: () => void deleteLayer(layer) },
-    ...withSeparator(extensionLayerRows(layer.id)),
-  ];
+  const picked = panel.pickedLayers();
+  const many = picked.length > 1 && picked.some((l) => l.id === layer.id);
+  const targets = many ? picked : [layer];
+  const current = targets.every((l) => l.visibility === targets[0].visibility) ? targets[0].visibility : null;
+  const setVisibility = (v: Visibility): void => {
+    attempt("Change visibility", (x) =>
+      x.batch(() => {
+        for (const l of targets) if (l.visibility !== v) x.setLayerVisibility(l.id, v);
+      }),
+    );
+  };
+  const head: Row[] = many ? [] : [{ label: "Make Active", checked: () => store.activeLayerId === layer.id, run: () => setActiveLayer(layer.id) }, "-"];
+  // the design layers' picks share a scale; a sheet's page is set the same way
+  const shared: Row[] =
+    layer.kind === "sheet"
+      ? [{ label: "Page Setup…", run: () => void pageSetup(targets.map((l) => l.id)) }, "-"]
+      : many
+        ? [{ label: "Edit Layers…", run: () => void editScales(targets) }, "-"]
+        : [];
+  const single: Row[] = many
+    ? []
+    : [
+        ...(layer.kind === "design" ? ([{ label: "Story", items: () => storyRows(layer) }, "-"] as Row[]) : []),
+        { label: "Rename", run: () => editLayer(names, layer, panel.render) },
+        { label: layer.kind === "design" ? "New Design Layer" : "New Sheet Layer", run: () => newLayer(layer.kind, panel.list, panel.render) },
+        { label: "Duplicate", run: () => duplicateLayer(layer, panel.list, panel.render) },
+        { label: "Delete", enabled: () => (s?.doc.layers().length ?? 0) > 1, run: () => void deleteLayer(layer) },
+        ...withSeparator(extensionLayerRows(layer.id)),
+      ];
+  return [...head, ...visibilityItems(current, setVisibility), "-", ...shared, ...single];
 }
 
 function withSeparator(rows: Row[]): Row[] {
@@ -219,6 +285,43 @@ function editLayer(host: HTMLElement, layer: LayerInfo, render: () => void): voi
     }
     render();
   });
+}
+
+/**
+ * The scale of several design layers at once: a field they differ in shows "Varies", and a blank
+ * one keeps each. Resolves to the scale to set on all (null: keep each), or null when cancelled.
+ */
+export function layerScaleDialog(scales: readonly number[]): Promise<{ scale: number | null } | null> {
+  const shared = scales.every((v) => v === scales[0]) ? scales[0] : null;
+  const input = h("input", {
+    cls: "menu-dialog-input",
+    value: shared === null ? "" : String(shared),
+    attrs: { type: "number", min: "0.001", step: "any", "aria-label": "Scale", placeholder: shared === null ? "Varies" : "" },
+  });
+  return showDialog<{ scale: number | null }>({
+    title: "Scale",
+    okLabel: "OK",
+    body: [h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Scale (1:n)" }), input)],
+    check: () => {
+      const t = input.value.trim();
+      if (t === "") return { value: { scale: null } };
+      const v = Number(t);
+      if (!(v > 0)) return { error: "Scale must be a positive number.", focus: input };
+      return { value: { scale: v } };
+    },
+  });
+}
+
+/** Edit Layers…: the scale of the picked design layers, in one undo step. */
+async function editScales(layers: readonly LayerInfo[]): Promise<void> {
+  const r = await layerScaleDialog(layers.map((l) => l.scale));
+  if (!r || r.scale === null) return;
+  const scale = r.scale;
+  attempt("Set scale", (s) =>
+    s.batch(() => {
+      for (const l of layers) if (l.scale !== scale) s.setLayerScale(l.id, scale);
+    }),
+  );
 }
 
 function reorder(from: string, to: string, after: boolean): void {

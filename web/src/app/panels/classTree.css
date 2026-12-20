@@ -1,0 +1,66 @@
+/* Class lists as a tree: a disclosure triangle per folder or parent class, an empty slot where
+   there is none, the indent of each level, and a folder whose classes differ shown faded. */
+
+.tree-twist {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-soft);
+  cursor: default;
+}
+
+.tree-twist svg {
+  width: 14px;
+  height: 14px;
+  transition: transform var(--dur-1) ease;
+}
+
+.tree-twist[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+/* the space a triangle or a radio takes where a row has none */
+.tree-gap {
+  flex: none;
+  width: 14px;
+}
+
+/* a folder's empty slot where a class's radio is */
+.tree-gap.radio-gap {
+  width: 13px;
+}
+
+.folder-name {
+  font-weight: var(--fw-medium);
+}
+
+.icon-btn.vis.mixed {
+  opacity: 0.5;
+}
+
+/* a folder's name in the Organization dialog, indented by its level */
+.org-tree-name {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding-left: calc(var(--depth, 0) * 14px);
+}
+
+.org-tree-name .org-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.org-folder-name {
+  overflow: hidden;
+  font-weight: var(--fw-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

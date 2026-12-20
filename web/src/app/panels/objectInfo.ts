@@ -46,6 +46,7 @@ import type {
 import { TEXT_STYLE_BY_CLASS, TEXTURE_BY_CLASS, TEXTURE_NONE } from "@rodeo.build/vwx";
 import { isLightingDevice } from "@rodeo.build/vwx/lightingDevice";
 import { attempt, moveObjects, setActiveClass, setSelection } from "../commands.ts";
+import { classMenuItems, hierarchyOn } from "../classTree.ts";
 import { toast } from "../toast.ts";
 import { dimensionValue, measureShape } from "../dimension.ts";
 import { showTab, tabbed } from "../dock.ts";
@@ -275,7 +276,7 @@ function layerLabel(l: LayerInfo): string {
 function classField(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement {
   const ids = objs.map((o) => o.id);
   const current = shared(objs.map((o) => o.classIndex));
-  const options = classOptions(doc);
+  const options = classMenuItems(doc.classes(), hierarchyOn());
   if (current === null) options.unshift({ value: "", label: MIXED });
   const control = selectInput(options, current === null ? "" : String(current), (v) => {
     const r = attempt("Set class", (s) => s.setObjectClass(ids, Number(v)));
@@ -340,7 +341,7 @@ function emptyPanel(doc: VwxDocument): HTMLElement {
       field("Layer", h("span", { cls: "value", text: layerText, attrs: layer?.kind === "design" && layer !== open?.layer ? { translate: "no" } : undefined })),
       field(
         "Class",
-        selectInput(classOptions(doc), String(store.activeClassIndex), (v) => setActiveClass(Number(v))),
+        selectInput(classMenuItems(doc.classes(), hierarchyOn()), String(store.activeClassIndex), (v) => setActiveClass(Number(v))),
       ),
     ),
     // what features add with nothing selected (the Rhino look's Viewport and Layout properties)
@@ -2079,6 +2080,8 @@ const ATTR_KEYS: readonly AttrKey[] = [
 interface AttrTarget {
   /** true for the new-object defaults, where a field can go back to "From template" */
   readonly canClear: boolean;
+  /** what a field shows where the targets differ (default: mixed) */
+  readonly mixedLabel?: string;
   /**
    * The value across the targets: a number, null when they differ, undefined
    * when unset. `norm` maps each raw value first (e.g. every positive line style is Solid).
@@ -2187,19 +2190,25 @@ function attributeControls(doc: VwxDocument, t: AttrTarget): HTMLElement {
 }
 
 /**
- * The attribute controls over a class's attributes, as Tools > Organization… edits them: `values`
- * changes in place as the controls do.
+ * The attribute controls over classes' attributes, as Tools > Organization… and Edit Class edit
+ * them: each of `values` changes in place as the controls do. Several classes show a value the
+ * same in all of them, and "mixed" where they differ.
  */
-export function classAttributeControls(doc: VwxDocument, values: Attributes): HTMLElement {
+export function classAttributeControls(doc: VwxDocument, values: readonly Attributes[]): HTMLElement {
   const host = h("div", { cls: "class-attrs" });
   const target: AttrTarget = {
     canClear: false,
-    get: (key, norm) => (norm ? norm(values[key]) : values[key]),
+    mixedLabel: "Varies",
+    get: (key, norm) => {
+      const shown = values.map((v) => (norm ? norm(v[key]) : v[key]));
+      return shown.every((v) => v === shown[0]) ? shown[0] : null;
+    },
     set: (_label, patch) => {
-      for (const key of ATTR_KEYS) {
-        const v = patch[key];
-        if (v !== undefined) values[key] = v;
-      }
+      for (const v of values)
+        for (const key of ATTR_KEYS) {
+          const x = patch[key];
+          if (x !== undefined) v[key] = x;
+        }
       host.replaceChildren(attributeControls(doc, target));
     },
   };
@@ -2447,7 +2456,7 @@ function selectValue(v: number | null | undefined): string {
 
 /** Leading options for mixed values and for "From template". */
 function placeholders(t: AttrTarget, v: number | null | undefined): { value: string; label: string }[] {
-  if (v === null) return [{ value: "", label: MIXED }];
+  if (v === null) return [{ value: "", label: t.mixedLabel ?? MIXED }];
   if (t.canClear) return [{ value: TEMPLATE, label: FROM_TEMPLATE }];
   return [];
 }
@@ -2565,7 +2574,7 @@ function opacityField(t: AttrTarget, key: "penOpacity" | "fillOpacity", label: s
   const show = (v: number | null | undefined): void => {
     slider.value = String(typeof v === "number" ? v : 100);
     readout.value = typeof v === "number" ? fmt(v) : "";
-    readout.placeholder = v === null ? MIXED : v === undefined ? FROM_TEMPLATE : "";
+    readout.placeholder = v === null ? (t.mixedLabel ?? MIXED) : v === undefined ? FROM_TEMPLATE : "";
   };
   const v = t.get(key);
   show(v);

@@ -31,7 +31,8 @@ const PRESETS: readonly (PageSize & { name: string })[] = [
   { name: "Tabloid (17 × 11 in)", width: 17 * IN, height: 11 * IN },
 ];
 const CUSTOM = "custom";
-const ALL_SHEETS = "all";
+/** the Sheet layer choice that is every sheet picked */
+export const ALL_SHEETS = "all";
 /** sizes this close (mm) count as a preset's */
 const SAME_MM = 0.05;
 
@@ -57,15 +58,22 @@ function presetOf(page: PageSize): number | null {
   return i < 0 ? null : i;
 }
 
-export async function pageSetup(): Promise<void> {
+export interface SheetPage {
+  readonly ids: string[];
+  readonly page: PageSize;
+}
+
+/**
+ * Page Setup's dialog over `list` (sheets), opening on the sheet `first` names (ALL_SHEETS: every
+ * one of them; default: the active sheet). Resolves to the sheets and page picked, or null when
+ * cancelled. Nothing is changed here, so the Organization dialog can keep it until OK.
+ */
+export async function pickSheetPage(list: readonly LayerInfo[], first?: string): Promise<SheetPage | null> {
   const session = store.session;
-  const list = sheets();
-  if (!session || list.length === 0) {
-    toast("Page Setup needs a sheet layer, and this drawing has none.", "info");
-    return;
-  }
+  if (!session || list.length === 0) return null;
   const units = session.doc.info.units;
-  const start = list.find((l) => l.id === store.activeLayerId) ?? list[0];
+  const start = list.find((l) => l.id === (first ?? store.activeLayerId)) ?? list[0];
+  const everySheet = list.length === sheets().length;
 
   const field = (label: string, input: HTMLElement): HTMLElement =>
     h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: label }), input);
@@ -76,9 +84,9 @@ export async function pageSetup(): Promise<void> {
 
   const target = select("Sheet layer", [
     ...list.map((l) => ({ value: l.id, label: l.title ? `${l.name} ${l.title}` : l.name })),
-    ...(list.length > 1 ? [{ value: ALL_SHEETS, label: "All sheet layers" }] : []),
+    ...(list.length > 1 ? [{ value: ALL_SHEETS, label: everySheet ? "All sheet layers" : "All selected sheets" }] : []),
   ]);
-  target.value = start.id;
+  target.value = first === ALL_SHEETS ? ALL_SHEETS : start.id;
   const size = select("Size", [...PRESETS.map((p, i) => ({ value: String(i), label: p.name })), { value: CUSTOM, label: "Custom" }]);
   const orientation = select("Orientation", [
     { value: "landscape", label: "Landscape" },
@@ -137,7 +145,7 @@ export async function pageSetup(): Promise<void> {
     });
   }
 
-  const value = await showDialog<{ ids: string[]; page: PageSize }>({
+  return showDialog<SheetPage>({
     title: "Page Setup",
     okLabel: "OK",
     body: [
@@ -156,6 +164,16 @@ export async function pageSetup(): Promise<void> {
       return { value: { ids, page: { width: w, height: hh } } };
     },
   });
+}
+
+/** File > Page Setup…, or the sheets a menu picked: sets the page of the sheets `ids` name, in one undo step. */
+export async function pageSetup(ids?: readonly string[]): Promise<void> {
+  const list = ids ? sheets().filter((l) => ids.includes(l.id)) : sheets();
+  if (!store.session || list.length === 0) {
+    toast("Page Setup needs a sheet layer, and this drawing has none.", "info");
+    return;
+  }
+  const value = await pickSheetPage(list, ids && list.length > 1 ? ALL_SHEETS : undefined);
   if (!value) return;
   attempt("Page Setup", (s) => s.batch(() => value.ids.forEach((id) => s.setSheetPage(id, value.page))));
 }
