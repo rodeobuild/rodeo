@@ -590,6 +590,17 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   its 2023 → 2022 component step and 2022 undetermined types for a save to an older year (year_export.rs), its
   hidden-layer and R12 sheet-viewport notes in the DXF writer (dxf_write, dxf_held.rs), and the viewport `crop` outline
   in the gathered viewport info (model_gather.rs). Checked against the TypeScript like the rest.
+- **Ported (roof dormers, building module 32, ops 3201 to 3203, 2026-12-20):** dormers.ts's pure logic moved to
+  `dormerShapes.ts` and `rust/src/dormer.rs`: `buildDormers` (all of a roof's dormers in one call: their faces by role, plan
+  lines, roof tops and the main roof cut open, or the message), `parseDormers` (the Dormers text, row by row, the messages as
+  codes), `siteOf` (one row's place on the ring). The roof comes in as plain data, its build stays in roof.ts. The TypeScript
+  is kept as `buildDormersTs`, `parseDormersTs` and `siteOfTs`; `dormers.ts` only re-exports. Check:
+  `packages/building/src/dormersWasm.check.ts`: 252 seeded roofs (square and L outlines, gabled edges, pitches 20 to 40
+  degrees), 1 to 4 dormers each, half placed to fit and half wild (off the outline, on gables, zero and huge widths, non-finite
+  numbers, overlaps): 246 dormer sets, 21 of them cut roofs, the rest refused with their messages; 601 sites on the outline
+  and 26 off it; 32 bad texts and 120 junk texts; 1,280 cases, equal to the bit between the module, the TypeScript body and
+  the frozen main copy (`dormersMain.ref.ts`, HEAD's dormers.ts: main has no dormers.ts yet). Four dormers on a made roof:
+  TypeScript 0.18 ms, module 0.14 ms (warm, best of 3 x 60).
 - **Ported (branches merge, vwx.wasm ops 1462 and 1463):** `mergeDocuments` (branches/merge.ts) and `keepOnly` (units.ts),
   with writeDocument, identityPlan, renumberNames and the renumber helpers, in branch_merge.rs on compare_units' Units. The
   TypeScript is kept as `mergeDocumentsTs` and `keepOnlyTs`; `keepOnly` reads the drawing's bytes now (Units.source). Only
