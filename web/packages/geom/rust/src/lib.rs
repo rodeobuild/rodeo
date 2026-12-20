@@ -44,6 +44,7 @@ pub mod solid;
 pub mod solids3d;
 pub mod surface;
 pub mod trim_plan;
+pub mod unseen_parts;
 
 use rodeo_format::Value;
 
@@ -85,6 +86,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         17 => custom_shape_math::call(own, input),
         18 => hidden_dashes::call(own, input),
         19 => covered_lines::call(own, input),
+        20 => unseen_parts::call(own, &input),
         40 => mesh_pick::call(own, input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),
