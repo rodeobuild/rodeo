@@ -15,7 +15,8 @@ import type { EditSession, ObjectInfo, Pt, RecordValue } from "@rodeo.build/vwx"
 import { buildFrom, fieldsOf, getterOf, withMark, defaultsOf, type Get, type Kind } from "../../app/doorWindowDraw.ts";
 import { buildingOf, buildingsIn, editBuilding } from "./engine.ts";
 import { valuesOf } from "./kind.ts";
-import { along, curvedWall, formatOpenings, pointAt, readyOf, tangentAt, type Opening, type Ready } from "./kinds/curvedWall.ts";
+import { curvedWall, formatOpenings, readyOf, type Opening, type Ready } from "./kinds/curvedWall.ts";
+import { doorRefresh, doorSpot, type DoorLost, type DoorRow, type Frame as DoorFrame } from "@rodeo.build/building/curvedJoinsShapes";
 
 const EPS_MM = 0.01;
 
@@ -36,12 +37,7 @@ function recordOf(doc: EditSession["doc"], id: string): { kind: Kind; fields: { 
   return rec ? { kind: rec.name as Kind, fields: rec.fields } : null;
 }
 
-/** A frame in the drawing: an origin and the turn of its x axis, radians. */
-interface Frame {
-  readonly x: number;
-  readonly y: number;
-  readonly t: number;
-}
+type Frame = DoorFrame;
 
 export const frameOf = (o: ObjectInfo): Frame => ({ x: o.insertion?.x ?? 0, y: o.insertion?.y ?? 0, t: ((o.turned ?? 0) * Math.PI) / 180 });
 export const toWorld = (f: Frame, q: Pt): Pt => ({ x: f.x + q.x * Math.cos(f.t) - q.y * Math.sin(f.t), y: f.y + q.x * Math.sin(f.t) + q.y * Math.cos(f.t) });
@@ -62,23 +58,6 @@ const syncKeyOf = (o: ObjectInfo, path: string): string => {
 function openingOf(kind: Kind, get: Get, thickness: number): { x0: number; x1: number; z0: number; z1: number; mid: number } {
   const op = buildFrom(kind, get, thickness).drawn.opening;
   return { ...op, mid: (op.x0 + op.x1) / 2 };
-}
-
-/**
- * The door's pose for its row's middle at `a` along the arc: its origin on the centre line, and its turn (radians) to
- * the tangent there, turned a half round when it is flipped (its side the other way).
- */
-function poseAt(wall: Frame, r: Ready, a: number, flipped: boolean, mid: number): { origin: Pt; turn: number } {
-  const s0 = a - (flipped ? -1 : 1) * mid;
-  const local = pointAt(r, r.arc.r, s0);
-  const tl = tangentAt(r, s0);
-  return { origin: toWorld(wall, local), turn: wall.t + Math.atan2(tl.y, tl.x) + (flipped ? Math.PI : 0) };
-}
-
-/** Whether a door turned `turn` (radians, in the drawing) faces the other way from the wall's tangent at `s` (flipped). */
-function flippedAt(wall: Frame, r: Ready, s: number, turn: number): boolean {
-  const tl = tangentAt(r, s);
-  return Math.cos(turn - wall.t - Math.atan2(tl.y, tl.x)) < 0;
 }
 
 /** The wall object `id` when it is a Curved Wall, with its settings worked out, else null. */
@@ -169,17 +148,13 @@ function openingsText(existing: readonly Opening[], row: Opening): string {
   return [formatOpenings(existing), formatOpenings([row])].filter((t) => t !== "").join("; ");
 }
 
-/** Where a click at `at` lies on the curved wall: its position along the arc, and the pose for a door whose middle is there. */
-function spotOf(c: NonNullable<ReturnType<typeof curvedOf>>, at: Pt, op: { mid: number }): { s0: number; pose: { origin: Pt; turn: number } } {
-  const wall = frameOf(c.o);
-  const local = toLocal(wall, at);
-  const s0 = along(c.r, local);
-  // the side clicked is the side it opens to: the right of the wall's way of travel is the flipped side
-  const tl = tangentAt(c.r, s0);
-  const q = pointAt(c.r, c.r.arc.r, s0);
-  const flipped = tl.x * (local.y - q.y) - tl.y * (local.x - q.x) < 0;
-  // the opening's middle is at the click: the door's origin lies half-way back along the arc from it, by the opening's own offset
-  return { s0, pose: poseAt(wall, c.r, s0, flipped, op.mid) };
+/**
+ * Where a click at `at` lies on the curved wall: its position along the arc, and the pose for a door whose middle is there
+ * (curvedJoinsShapes' doorSpot, building.wasm's op 3106).
+ */
+export function spotOf(c: NonNullable<ReturnType<typeof curvedOf>>, at: Pt, op: { mid: number }): { s0: number; pose: { origin: Pt; turn: number } } {
+  const sp = doorSpot(frameOf(c.o), c.r.arc, c.r.len, at, op.mid);
+  return { s0: sp.s0, pose: { origin: sp.origin, turn: sp.turn } };
 }
 
 /**
@@ -203,7 +178,10 @@ export function keepCurvedDoors(s: EditSession): string[] {
   return notes;
 }
 
-/** One wall: a wall moved or reshaped puts its doors on its arc; otherwise each door's row follows the door. Returns what to tell the person. */
+/**
+ * One wall: a wall moved or reshaped puts its doors on its arc; otherwise each door's row follows the door. Returns what to
+ * tell the person. The arithmetic for the whole wall is curvedJoinsShapes' doorRefresh (building.wasm's op 3105), in one call.
+ */
 function keepWall(s: EditSession, wallId: string): string[] {
   const c = curvedOf(s, wallId);
   if (!c) return [];
@@ -225,58 +203,74 @@ function keepWall(s: EditSession, wallId: string): string[] {
       // a key that doesn't read is no old frame: the wall's own frame is used
     }
   }
-  const rows: Opening[] = [];
-  const moves: { id: string; origin: Pt; turn: number }[] = [];
-  const notes: string[] = [];
+  // the doors this wall names get slots (the module answers with slots): a row without one is a plain opening (slot -1)
+  const ids: string[] = [];
+  const slotOf = (id: string): number => {
+    const k = ids.indexOf(id);
+    if (k >= 0) return k;
+    ids.push(id);
+    return ids.length - 1;
+  };
+  const none: DoorFrame = { x: 0, y: 0, t: 0 };
+  const noOpening = { width: 0, height: 0, sill: 0, mid: 0 };
+  const rowsIn: DoorRow[] = [];
   for (const op of r.openings) {
     if (op.door === undefined) {
-      rows.push(op);
+      rowsIn.push({ slot: -1, present: false, at: op.at, width: op.width, height: op.height, sill: op.sill, frame: none, turn: 0, od: noOpening });
       continue;
     }
     const d = s.doc.object(op.door);
     const rec = d ? recordOf(s.doc, op.door) : null;
+    const slot = slotOf(op.door);
     // a door gone from the drawing takes its row with it
-    if (!d || !rec) continue;
-    const od = openingOf(rec.kind, getterOf(rec.kind, Object.fromEntries(rec.fields.map((f) => [f.name, f.value]))), r.thickness);
-    if (wallMoved) {
-      // the wall moved or was reshaped: the door stays at its row's place along the arc, on the side it faced
-      const flipped = flippedAt(old.wall, old.r, op.at, (d.turned ?? 0) * (Math.PI / 180));
-      rows.push(op);
-      const p = poseAt(wall, r, op.at, flipped, od.mid);
-      moves.push({ id: op.door, origin: p.origin, turn: p.turn });
+    if (!d || !rec) {
+      rowsIn.push({ slot, present: false, at: op.at, width: op.width, height: op.height, sill: op.sill, frame: none, turn: 0, od: noOpening });
       continue;
     }
-    // the door as it stands: where its origin lies along the arc, and which side it faces
-    const f = frameOf(d);
-    const sd = along(r, toLocal(wall, { x: f.x, y: f.y }));
-    const flipped = flippedAt(wall, r, sd, f.t);
-    const a = sd + (flipped ? -1 : 1) * od.mid;
-    rows.push({ at: a, width: od.x1 - od.x0, height: od.z1 - od.z0, sill: od.z0, door: op.door });
-    const p = poseAt(wall, r, a, flipped, od.mid);
-    moves.push({ id: op.door, origin: p.origin, turn: p.turn });
+    const od = openingOf(rec.kind, getterOf(rec.kind, Object.fromEntries(rec.fields.map((f) => [f.name, f.value]))), r.thickness);
+    rowsIn.push({
+      slot,
+      present: true,
+      at: op.at,
+      width: op.width,
+      height: op.height,
+      sill: op.sill,
+      frame: frameOf(d),
+      turn: (d.turned ?? 0) * (Math.PI / 180),
+      od: { width: od.x1 - od.x0, height: od.z1 - od.z0, sill: od.z0, mid: od.mid },
+    });
   }
-  // a door whose row was typed out goes back in its wall, where it stands
-  const watched = watches.get(s);
-  for (const id of watched?.lost.get(wallId) ?? []) {
+  const lostIn: DoorLost[] = [];
+  for (const id of watches.get(s)?.lost.get(wallId) ?? []) {
     const d = s.doc.object(id);
     const rec = d ? recordOf(s.doc, id) : null;
-    if (!d || !rec || rows.some((op) => op.door === id)) continue;
+    if (!d || !rec) {
+      lostIn.push({ present: false, slot: slotOf(id), frame: none, od: noOpening });
+      continue;
+    }
     const od = openingOf(rec.kind, getterOf(rec.kind, Object.fromEntries(rec.fields.map((f) => [f.name, f.value]))), r.thickness);
-    const f = frameOf(d);
-    const sd = along(r, toLocal(wall, { x: f.x, y: f.y }));
-    const flipped = flippedAt(wall, r, sd, f.t);
-    const a = sd + (flipped ? -1 : 1) * od.mid;
-    rows.push({ at: a, width: od.x1 - od.x0, height: od.z1 - od.z0, sill: od.z0, door: id });
-    moves.push({ id, origin: poseAt(wall, r, a, flipped, od.mid).origin, turn: poseAt(wall, r, a, flipped, od.mid).turn });
-    notes.push("A door or window was set in its curved wall again.");
+    lostIn.push({ present: true, slot: slotOf(id), frame: frameOf(d), od: { width: od.x1 - od.x0, height: od.z1 - od.z0, sill: od.z0, mid: od.mid } });
   }
+  const answer = doorRefresh({
+    frame: wall,
+    arc: r.arc,
+    len: r.len,
+    moved: wallMoved,
+    old: { frame: old.wall, arc: old.r.arc, len: old.r.len },
+    rows: rowsIn,
+    lost: lostIn,
+  });
+  const notes: string[] = [];
+  const watched = watches.get(s);
+  for (let k = 0; k < answer.restored; k++) notes.push("A door or window was set in its curved wall again.");
   watched?.lost.delete(wallId);
+  const rows: Opening[] = answer.rows.map((o) => (o.slot < 0 ? { at: o.at, width: o.width, height: o.height, sill: o.sill } : { at: o.at, width: o.width, height: o.height, sill: o.sill, door: ids[o.slot] }));
   const text = formatOpenings(rows);
   if (text !== String(c.values.Openings ?? "") || wallMoved) {
     // a row the wall refuses (a door resized past an end, say) throws: the doors stay as they are, and the person is told
     editBuilding(s, wallId, { Openings: text, Synced: key });
   }
-  for (const m of moves) setPose(s, m.id, m.origin, m.turn);
+  for (const m of answer.moves) setPose(s, ids[m.slot], m.origin, m.turn);
   return notes;
 }
 

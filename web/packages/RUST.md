@@ -582,6 +582,7 @@ What the Rust port has not reached yet, written down when opt-wire-raw went to m
 side (ported but slower, or paying for its crossings) is the Weak points list below. Take a line out when its port lands.
 
 - (Stair and curved wall are routed again, with main's geometry, 2026-12-20: building ops 2301, 2801 and 2802.)
+- (Curved joins and curved doors are routed too, 2026-12-20: building ops 3101 to 3106, curved_joins.rs. Taken out of the list.)
 - **Messages in Rust copies.** Main's text sweep shortened about 35 messages that Rust ports keep: in building, geom,
   site and stage. They were matched by hand at this merge. A message changed in TypeScript must be changed in its Rust copy
   too. A check that lists Rust message literals with no TypeScript match would catch that. One was run by hand at this merge.
@@ -631,6 +632,7 @@ function can be wasted by how the next one uses it. A port is not reverted or ga
 TypeScript against the module (Node warm unless said), and the likely cost. Add to it as ports land; take a line out
 when its fix lands.
 
+- building curved joins and curved doors (ops 3101 to 3106, 2026-12-20, rust/src/curved_joins.rs and curvedJoinsShapes.ts): the join of a curved end to a straight wall (straightJoin, op 3101) and its side join (op 3102), the whole mitre pass of the curved ends in one call (op 3103) and the whole side pass in one call (op 3104), a wall's door refresh in one call per wall (op 3105) and a door's pose at a click (op 3106). Checks: packages/building/src/curvedJoinsWasm.check.ts, 5,431 cases (1,500 straight and 1,500 side joins, 400 seeded sets of 2 to 11 curved ends, 800 walls with doors refreshed moved or not with lost doors and clicks, degenerate input), 0 mismatches, 32 non-finite cases handed to the TypeScript; src/features/building/curvedJoinsRoute.check.ts, 3,600 routed editor cases against main's maths frozen in curvedJoinsMain.ref.ts and curvedDoorsMain.ref.ts, with curvedJoins.check.ts and curvedDoors.check.ts run with the module in use, all passing. Timing, warm, best of 3: a join pass of 12 curved ends (the mitres and the side pass) TypeScript 7.1 µs, module 10.9 µs; a door refresh of a wall with two doors TypeScript 0.4 µs, module 1.6 µs. Weak points: the module is slower on a single small join or door, because each call copies its numbers in and its answer out and the arithmetic is a few hundred operations; the passes run on every wall edit, so they stay on the module for parity. The ends' joins and the drawing's reads and writes stay in the editor (curvedJoins.ts keeps the walls and undo steps). Not routed: poseAt and flippedAt (used inside the refresh and the spot only).
 - building curved wall (op 2801 the whole wall, op 2802 the cuts across the ends, 2026-12-20): routed again with main's
   geometry (doors and windows, joins, the paler fills, the marks), checked to the bit against main's kind
   (curvedWallRoute.check.ts, 600 settings, 374 built) and against the TypeScript body (curvedWallWasm.check.ts, 1,499
