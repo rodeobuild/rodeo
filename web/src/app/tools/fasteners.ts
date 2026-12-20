@@ -25,19 +25,27 @@ import {
   COTTER_INCH,
   cotterPin,
   cotterProblem,
+  cotterProblemWords,
+  cotterStep,
   DOWEL_INCH,
   dowelPin,
   dowelProblem,
+  dowelProblemWords,
+  dowelStep,
   dinTaper,
   inchTaper,
   nearestLength,
   PARALLEL_DIN,
   parallelPin,
   parallelProblem,
+  parallelProblemWords,
+  parallelStep,
   TAPER_DIN,
   TAPER_INCH,
   taperPin,
   taperProblem,
+  taperProblemWords,
+  taperStep,
   type ClevisHead,
   type ClevisPin,
   type ClevisView,
@@ -47,6 +55,7 @@ import {
   type ParallelForm,
   type PinEndView,
   type PinSideView,
+  type PinStep,
 } from "@rodeo.build/machine/pinShapes";
 import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 import { axisProfile, bored, circleOutline, lathe, onEdge, onLayer, prism, type Solid } from "@rodeo.build/geom/solids3d";
@@ -262,6 +271,21 @@ function clevisParts(pin: ClevisPin, view: ClevisView, beyond: number | null, at
   };
 }
 
+/** A pin step's Parts, placed by the module in one call; a refusal's words come from `words` (the check's code and value). */
+function pinStepParts(step: PinStep, words: (code: number, value: number) => string | null): { readonly parts: Part[] | null; readonly problem: string | null } {
+  startMachineWasm();
+  if (step.status === 1) return { parts: null, problem: words(step.code, step.value) };
+  const d = step.drawing;
+  return {
+    parts: [
+      ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+      ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+      ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+    ],
+    problem: null,
+  };
+}
+
 export class ClevisPinInchTool extends PinTool<ClevisView> {
   override solid(): Solid | null {
     return this.turned("side", "x");
@@ -437,6 +461,16 @@ export class CotterPinTool extends PinTool<CotterView> {
     this.bendBottom = v.num("bottom");
   }
 
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const pin = { type: this.type, size: this.size, length: this.length, grip: this.grip, bendTop: this.bendTop, bendBottom: this.bendBottom };
+    const r = pinStepParts(cotterStep(pin, this.view, at, angle), cotterProblemWords);
+    this.problem = r.problem;
+    return r.parts;
+  }
+
   protected drawing(view: CotterView): HoleDrawing | null {
     const pin = { type: this.type, size: this.size, length: this.length, grip: this.grip, bendTop: this.bendTop, bendBottom: this.bendBottom };
     this.problem = cotterProblem(pin);
@@ -500,6 +534,16 @@ export class DowelPinTool extends PinTool<PinSideView> {
     this.centreLines = v.flag("centre");
   }
 
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const pin = { type: this.type, size: this.size, length: this.length };
+    const r = pinStepParts(dowelStep(pin, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle), dowelProblemWords);
+    this.problem = r.problem;
+    return r.parts;
+  }
+
   protected drawing(view: PinSideView, beyond: number | null): HoleDrawing | null {
     const pin = { type: this.type, size: this.size, length: this.length };
     this.problem = dowelProblem(pin);
@@ -547,6 +591,16 @@ export class ParallelPinTool extends PinTool<PinEndView> {
     this.centreLines = v.flag("centre");
   }
 
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const pin = { diameter: this.size.diameter, chamfer: this.size.chamfer, form: this.form, length: this.increments ? nearestLength(this.length) : this.length };
+    const r = pinStepParts(parallelStep(pin, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle), parallelProblemWords);
+    this.problem = r.problem;
+    return r.parts;
+  }
+
   protected drawing(view: PinEndView, beyond: number | null): HoleDrawing | null {
     const pin = { diameter: this.size.diameter, chamfer: this.size.chamfer, form: this.form, length: this.increments ? nearestLength(this.length) : this.length };
     this.problem = parallelProblem(pin);
@@ -584,6 +638,16 @@ export class TaperPinInchTool extends PinTool<PinSideView> {
     this.range = v.flag("range");
     this.length = v.num("length");
     this.centreLines = v.flag("centre");
+  }
+
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const length = this.range ? Math.min(Math.max(this.length, 0.25 * INCH), 8 * INCH) : this.length;
+    const r = pinStepParts(taperStep(inchTaper(this.size.large, length), this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle), taperProblemWords);
+    this.problem = r.problem;
+    return r.parts;
   }
 
   protected drawing(view: PinSideView, beyond: number | null): HoleDrawing | null {
@@ -628,6 +692,17 @@ export class TaperPinDinTool extends PinTool<PinEndView> {
     this.range = v.flag("range");
     this.length = v.num("length");
     this.centreLines = v.flag("centre");
+  }
+
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const s = this.size;
+    const pin = dinTaper(s.diameter, s.a, this.range ? nearestLength(this.length, s.min, s.max) : this.length);
+    const r = pinStepParts(taperStep(pin, this.view === "side" ? "side" : "left", this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle), taperProblemWords);
+    this.problem = r.problem;
+    return r.parts;
   }
 
   protected drawing(view: PinEndView, beyond: number | null): HoleDrawing | null {

@@ -22,10 +22,10 @@ fn p(x: f64, y: f64) -> P {
 
 /// A pin's drawing, as pinShapes.ts's Drawing (its keys in the TypeScript's order, arcs never used).
 #[derive(Default)]
-struct D {
-    outlines: Vec<Vec<P>>,
-    lines: Vec<Vec<P>>,
-    circles: Vec<(P, f64)>,
+pub(crate) struct D {
+    pub(crate) outlines: Vec<Vec<P>>,
+    pub(crate) lines: Vec<Vec<P>>,
+    pub(crate) circles: Vec<(P, f64)>,
 }
 
 /// A number argument; a missing or non-finite one is handed to the TypeScript.
@@ -103,7 +103,7 @@ fn cross(d: &mut D, r: f64, beyond: Option<f64>, at: P) {
 
 /// A domed end's points on the profile's upper half: the sphere `s` across meeting a cylinder of radius `r` whose end is
 /// at `x`, bulging left (`left`) or right; and how far it bulges.
-fn dome(x: f64, r: f64, s: f64, left: bool) -> (Vec<P>, f64) {
+pub(crate) fn dome(x: f64, r: f64, s: f64, left: bool) -> (Vec<P>, f64) {
     let rise = s - js::max(0.0, s * s - r * r).sqrt();
     let theta = js::asin(js::min(1.0, r / s));
     let dir = if left { -1.0 } else { 1.0 };
@@ -227,7 +227,7 @@ fn clevis_pin(c: &Clevis, view: &str, beyond: Option<f64>) -> D {
 /// either end, or from above or below. The extended prong is the lower leg of a square cut pin and the upper of a
 /// hammer lock, whose end is turned down.
 #[allow(clippy::too_many_arguments)]
-fn cotter_pin(hammer: bool, shank: f64, width: f64, eye: f64, prong: f64, length: f64, grip: f64, bend_top: f64, bend_bottom: f64, view: &str) -> D {
+pub(crate) fn cotter_pin(hammer: bool, shank: f64, width: f64, eye: f64, prong: f64, length: f64, grip: f64, bend_top: f64, bend_bottom: f64, view: &str) -> D {
     let mut d = D::default();
     let t = shank / 2.0;
     let xe = 2.0 * eye;
@@ -345,14 +345,14 @@ fn cotter_pin(hammer: bool, shank: f64, width: f64, eye: f64, prong: f64, length
 }
 
 /// The dowel pin's ends: the left's crown (machine pins) or corner, the right's chamfer, along the axis and in from the surface.
-struct DowelEnds {
-    crown: f64,
-    corner: f64,
-    chamfer_length: f64,
-    chamfer_depth: f64,
+pub(crate) struct DowelEnds {
+    pub(crate) crown: f64,
+    pub(crate) corner: f64,
+    pub(crate) chamfer_length: f64,
+    pub(crate) chamfer_depth: f64,
 }
 
-fn dowel_ends(kind: &str, diameter: f64, point: f64, crown_height: f64) -> DowelEnds {
+pub(crate) fn dowel_ends(kind: &str, diameter: f64, point: f64, crown_height: f64) -> DowelEnds {
     let r = diameter / 2.0;
     if kind == "machine" {
         let depth = r - point / 2.0;
@@ -368,7 +368,7 @@ fn dowel_ends(kind: &str, diameter: f64, point: f64, crown_height: f64) -> Dowel
 
 /// dowelPin(p, view, beyond): from the side (a machine pin's crowned end at the left, its pointed end at the right), or
 /// end on at either end.
-fn dowel_pin(kind: &str, diameter: f64, point: f64, crown_height: f64, length: f64, view: &str, beyond: Option<f64>) -> D {
+pub(crate) fn dowel_pin(kind: &str, diameter: f64, point: f64, crown_height: f64, length: f64, view: &str, beyond: Option<f64>) -> D {
     let mut d = D::default();
     let r = diameter / 2.0;
     let e = dowel_ends(kind, diameter, point, crown_height);
@@ -423,7 +423,7 @@ fn dowel_pin(kind: &str, diameter: f64, point: f64, crown_height: f64, length: f
 }
 
 /// parallelPin(p, view, beyond): from the side (form A domed at the left, both chamfered on form B) or end on.
-fn parallel_pin(diameter: f64, chamfer: f64, form_a: bool, length: f64, view: &str, beyond: Option<f64>) -> D {
+pub(crate) fn parallel_pin(diameter: f64, chamfer: f64, form_a: bool, length: f64, view: &str, beyond: Option<f64>) -> D {
     let mut d = D::default();
     let r = diameter / 2.0;
     let depth = chamfer * js::tan(rad(15.0));
@@ -454,7 +454,7 @@ fn parallel_pin(diameter: f64, chamfer: f64, form_a: bool, length: f64, view: &s
 
 /// taperPin(p, view, beyond): from the side, its large end at the left, or end on: the large end alone, or the small end
 /// within the large.
-fn taper_pin(large: f64, small: f64, length: f64, dome0: f64, dome1: f64, view: &str, beyond: Option<f64>) -> D {
+pub(crate) fn taper_pin(large: f64, small: f64, length: f64, dome0: f64, dome1: f64, view: &str, beyond: Option<f64>) -> D {
     let mut d = D::default();
     let big_r = large / 2.0;
     let r = small / 2.0;

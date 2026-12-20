@@ -597,7 +597,7 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   in the gathered viewport info (model_gather.rs). Checked against the TypeScript like the rest.
 - **Fastener plug-in redraws (fasteners.ts, 2,664 lines), the rest:** only the three rivet kinds (Large Rivet, Small
   Rivet, Rivet (DIN)) are whole in the module (op 1003). Still built per part in TypeScript with one module call per
-  outline, line or circle: dowel, parallel, taper and cotter pins, the tubular rivet,
+  outline, line or circle: the tubular rivet,
   acorn, hex cap and knurled nuts, the bolt family (eye,
   swing, T, U, J), thumb screw, carriage, lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
   are TypeScript too. fasteners.ts does not load under Node (i18n.ts uses Vite's import.meta.glob), so its Part mapping
@@ -883,6 +883,14 @@ when its fix lands.
   path against 2.85 µs in one call (TypeScript 1.77); small 4.76 mm countersunk 2.08 against 1.45 (TypeScript 0.28);
   DIN 6 mm round 4.04 against 2.73 (TypeScript 1.83). The module call still costs more than the TypeScript for these
   small parts; the gain is the crossings saved. The hidden (dashed) lines are not in a rivet's drawing, so none cross.
+  Dowel, parallel, taper and cotter pins are one call each (fastener team G, ops 2202 to 2205, pinShapes.ts `dowelStep`, `parallelStep`,
+  `taperStep`, `cotterStep`, rust/src/fastener_step.rs module 22): the pin's arguments, placement and angle in, its check and
+  placed drawing out (a refusal's code and value, the words stay TypeScript's). Timed per redraw with the module in use
+  (StepOld.check.ts): 3/8 in machine dowel side 3.54 µs on the old module path against 3.45 in one call (TypeScript 2.48);
+  6 mm form A parallel side 4.18 against 3.82 (TypeScript 2.40); 1/4 in inch taper side 14.57 against 4.44 (TypeScript
+  4.38); 1/4 in square cut cotter front 4.43 against 4.03 (TypeScript 5.19). Per call alone (StepWasm.check.ts): dowel
+  TypeScript 1.87 µs, module 3.58; parallel 2.27 against 3.72; taper 4.26 against 4.39; cotter 4.83 against 4.12. The step
+  is no faster than the TypeScript for these small drawings: the crossing costs about what the drawing does.
 - Bugs fixed in both bodies (d12b07a4b, each now a check case): a bearing lock nut with its washer on and a slot
   under 0.5 mm grew its tab count until memory ran out (tabs now at most 360); a thread pitch of zero or less, or over
   2,000 turns, made a shaft's detailed and schematic displays loop for ever (refused with a message); a spring of zero

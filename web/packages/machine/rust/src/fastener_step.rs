@@ -12,12 +12,21 @@
 //! boss, bossHeight, thread, form, view, beyond, atX, atY, angle, dash, period, dashed (1 when the document's dashed line
 //! type is in use: no dashes then)]. A status 1 answer carries code 1 (its wings must stand higher than its boss) or 2
 //! (its wings must spread wider than its boss).
+//!
+//! Op 2202 dowelStep 2, op 2203 parallelStep 3, op 2204 taperStep 4, op 2205 cotterStep 5: a dowel, parallel, taper or cotter
+//! pin (see pin_shapes.rs for its drawing): its check, then its drawing placed at a point turned by an angle. Arguments: the pin
+//! as pinShapes.ts gives its check and drawing (dowel: [type, diameter, point, crownHeight, length, view, beyond]; parallel:
+//! [diameter, chamfer, form, length, view, beyond]; taper: [large, small, length, dome0, dome1, view, beyond]; cotter: [type,
+//! shank, width, eye, prong, length, grip, bendTop, bendBottom, view]), then atX, atY and angle. A status 1 answer carries the
+//! check code and value the TypeScript words (dowel and parallel: code 1, the ends in mm; taper: 1 to 3; cotter: 1 to 3).
+//! A parallel form that is neither a nor b is handed to the TypeScript.
 
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 
 use crate::machine_shapes::P;
+use crate::pin_shapes;
 use crate::ring_shapes;
 use crate::wing_shapes::{self, opt_num, num, runs, word, Wing};
 
@@ -32,6 +41,10 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         0 => wing_step(input),
         1 => ring_step(input),
+        2 => dowel_step(input),
+        3 => parallel_step(input),
+        4 => taper_step(input),
+        5 => cotter_step(input),
         _ => Err(format!("no fastener step operation {own}")),
     }
 }
@@ -186,4 +199,142 @@ fn ring_step(input: &Value) -> Result<Value, String> {
             .set("hiddenLens", Value::Nums(Vec::new()))
             .set("dashes", Value::F64s(Vec::new())),
     ))
+}
+
+/// A pin step's answer that draws nothing: status 1 with a check's code and value (the TypeScript words the refusal).
+fn pin_refused(code: f64, value: f64) -> Value {
+    Value::from(
+        Obj::new()
+            .set("status", Value::from(1.0))
+            .set("code", Value::from(code))
+            .set("value", Value::from(value))
+            .set("outlines", Value::F64s(Vec::new()))
+            .set("outlineLens", Value::Nums(Vec::new()))
+            .set("lines", Value::F64s(Vec::new()))
+            .set("lineLens", Value::Nums(Vec::new()))
+            .set("circles", Value::F64s(Vec::new())),
+    )
+}
+
+/// A pin's drawing placed at input[first] and input[first + 1] (x, y), turned by input[first + 2] (the angle): status 0
+/// with its runs and circles, placed as the TypeScript places them.
+fn pin_placed(input: &Value, first: usize, d: &pin_shapes::D) -> Result<Value, String> {
+    let at = p(num(input, first)?, num(input, first + 1)?);
+    let angle = num(input, first + 2)?;
+    let (c, s) = (js::cos(angle), js::sin(angle));
+    let place = |q: &P| p(at.x + q.x * c - q.y * s, at.y + q.x * s + q.y * c);
+    let outlines: Vec<Vec<P>> = d.outlines.iter().map(|r| r.iter().map(place).collect()).collect();
+    let lines: Vec<Vec<P>> = d.lines.iter().map(|r| r.iter().map(place).collect()).collect();
+    let mut circles = Vec::with_capacity(d.circles.len() * 3);
+    for (q, radius) in &d.circles {
+        let o = place(q);
+        circles.extend_from_slice(&[o.x, o.y, *radius]);
+    }
+    let (flat_outlines, outline_lens) = runs(&outlines);
+    let (flat_lines, line_lens) = runs(&lines);
+    Ok(Value::from(
+        Obj::new()
+            .set("status", Value::from(0.0))
+            .set("code", Value::from(0.0))
+            .set("value", Value::from(0.0))
+            .set("outlines", Value::F64s(flat_outlines))
+            .set("outlineLens", Value::Nums(outline_lens))
+            .set("lines", Value::F64s(flat_lines))
+            .set("lineLens", Value::Nums(line_lens))
+            .set("circles", Value::F64s(circles)),
+    ))
+}
+
+/// dowelStep(p, view, beyond, at, angle), op 2202: dowelCheck (code 1, the ends in mm) then dowelPin, placed.
+/// Arguments: [type, diameter, point, crownHeight, length, view, beyond, atX, atY, angle].
+fn dowel_step(input: &Value) -> Result<Value, String> {
+    let kind = word(input, 0);
+    let diameter = num(input, 1)?;
+    let point = num(input, 2)?;
+    let crown = num(input, 3)?;
+    let length = num(input, 4)?;
+    let e = pin_shapes::dowel_ends(kind, diameter, point, crown);
+    let ends = if kind == "machine" {
+        e.crown + e.chamfer_length
+    } else if kind == "production" {
+        2.0 * e.corner
+    } else {
+        2.0 * e.chamfer_length
+    };
+    if !(length > ends) {
+        return Ok(pin_refused(1.0, ends));
+    }
+    let d = pin_shapes::dowel_pin(kind, diameter, point, crown, length, word(input, 5), opt_num(input, 6)?);
+    pin_placed(input, 7, &d)
+}
+
+/// parallelStep(p, view, beyond, at, angle), op 2203: parallelCheck (code 1, the ends in mm) then parallelPin, placed.
+/// Arguments: [diameter, chamfer, form, length, view, beyond, atX, atY, angle].
+fn parallel_step(input: &Value) -> Result<Value, String> {
+    let diameter = num(input, 0)?;
+    let chamfer = num(input, 1)?;
+    // the TypeScript draws a form that is neither a nor b with no centre line across it: it is handed over, not guessed
+    let form = word(input, 2);
+    if form != "a" && form != "b" {
+        return Err(to_typescript("a parallel pin form that is not a or b"));
+    }
+    let form_a = form == "a";
+    let length = num(input, 3)?;
+    let ends = chamfer + if form_a { pin_shapes::dome(0.0, diameter / 2.0, diameter, true).1 } else { chamfer };
+    if !(length > ends) {
+        return Ok(pin_refused(1.0, ends));
+    }
+    let d = pin_shapes::parallel_pin(diameter, chamfer, form_a, length, word(input, 4), opt_num(input, 5)?);
+    pin_placed(input, 6, &d)
+}
+
+/// taperStep(p, view, beyond, at, angle), op 2204: taperCheck (codes 1 to 3, with the value its message needs) then
+/// taperPin, placed. Arguments: [large, small, length, dome0, dome1, view, beyond, atX, atY, angle].
+fn taper_step(input: &Value) -> Result<Value, String> {
+    let large = num(input, 0)?;
+    let small = num(input, 1)?;
+    let length = num(input, 2)?;
+    let dome0 = num(input, 3)?;
+    let dome1 = num(input, 4)?;
+    if !(length > 0.0) {
+        return Ok(pin_refused(1.0, 0.0));
+    }
+    if !(small > large / 2.0) {
+        return Ok(pin_refused(2.0, 24.0 * large));
+    }
+    let rise = pin_shapes::dome(0.0, large / 2.0, dome0, true).1 + pin_shapes::dome(0.0, small / 2.0, dome1, false).1;
+    if !(length > rise) {
+        return Ok(pin_refused(3.0, rise));
+    }
+    let d = pin_shapes::taper_pin(large, small, length, dome0, dome1, word(input, 5), opt_num(input, 6)?);
+    pin_placed(input, 7, &d)
+}
+
+/// cotterStep(p, view, at, angle), op 2205: cotterCheck (codes 1 to 3, no value) then cotterPin, placed.
+/// Arguments: [type, shank, width, eye, prong, length, grip, bendTop, bendBottom, view, atX, atY, angle].
+fn cotter_step(input: &Value) -> Result<Value, String> {
+    let hammer = word(input, 0) == "hammer";
+    let shank = num(input, 1)?;
+    let width = num(input, 2)?;
+    let eye = num(input, 3)?;
+    let prong = num(input, 4)?;
+    let length = num(input, 5)?;
+    let grip = num(input, 6)?;
+    let bend_top = num(input, 7)?;
+    let bend_bottom = num(input, 8)?;
+    let view = word(input, 9);
+    let code = if !(length > 0.0) {
+        1.0
+    } else if !(bend_top >= 0.0 && bend_top <= 180.0) || !(bend_bottom >= 0.0 && bend_bottom <= 180.0) {
+        2.0
+    } else if (bend_top > 0.0 || bend_bottom > 0.0) && !(grip > 0.0 && grip < length) {
+        3.0
+    } else {
+        0.0
+    };
+    if code != 0.0 {
+        return Ok(pin_refused(code, 0.0));
+    }
+    let d = pin_shapes::cotter_pin(hammer, shank, width, eye, prong, length, grip, bend_top, bend_bottom, view);
+    pin_placed(input, 10, &d)
 }
