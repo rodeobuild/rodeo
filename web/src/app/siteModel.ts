@@ -368,6 +368,7 @@ export interface Terrain {
 
 /** terrainOf's last answer per model. It is kept while the model's three inputs are the same strings, so any edit to the
  * source, the border or the modifiers builds it again; the surface's height grid and the chain are built once per answer. */
+const TERRAIN_MEMO_SIZE = 8;
 const terrainMemo = new Map<string, { source: string; border: string; applied: string; terrain: Terrain }>();
 
 export function terrainOf(m: Model): Terrain {
@@ -377,7 +378,10 @@ export function terrainOf(m: Model): Terrain {
   const had = terrainMemo.get(m.id);
   if (had && had.source === source && had.border === border && had.applied === applied) return had.terrain;
   const terrain = buildTerrain(source, border, applied);
+  terrainMemo.delete(m.id);
   terrainMemo.set(m.id, { source, border, applied, terrain });
+  // a few models' terrains at most: a deleted model's or another drawing's goes once newer ones are built
+  if (terrainMemo.size > TERRAIN_MEMO_SIZE) terrainMemo.delete(terrainMemo.keys().next().value!);
   return terrain;
 }
 
