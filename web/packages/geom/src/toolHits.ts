@@ -5,6 +5,7 @@
 // per move and the module maps and scans in one call. The values, and the first hit on a tie, are the same to the bit.
 
 import { NO_WASM } from "@rodeo.build/format";
+import type { Pt } from "@rodeo.build/vwx";
 import { wasm } from "./wasm.ts";
 
 const NEAREST_OP = 2601;
@@ -133,4 +134,95 @@ export function nearestEdgeTs(view: FlatView, reach: number, screen: readonly [n
     }
   }
   return best;
+}
+
+// ---- split: the walls a cut line crosses, and the side of a shape ----
+
+const WALL_CROSS_OP = 2603;
+const SIDE_OP = 2604;
+const SIDE_EPS = 1e-9;
+
+/** A wall the line crosses: its index in the list and the point where they cross. */
+export type WallCross = readonly [wall: number, x: number, y: number];
+
+/**
+ * The walls (4 numbers each: start x, y, end x, y) that the line from a to b crosses strictly within both (t in (0, 1),
+ * u in [0, 1]), in list order, with the crossing point. A wall parallel to the line (den 0) is never crossed.
+ */
+export function wallCrossings(a: Pt, b: Pt, segs: Float64Array): WallCross[] {
+  const input = new Float64Array(4 + segs.length);
+  input.set([a.x, a.y, b.x, b.y]);
+  input.set(segs, 4);
+  const out = wasm.call(WALL_CROSS_OP, input);
+  if (out === NO_WASM) return wallCrossingsTs(a, b, segs);
+  const o = out as ArrayLike<number>;
+  const hits: WallCross[] = [];
+  for (let i = 0; i < o.length; i += 3) hits.push([o[i], o[i + 1], o[i + 2]]);
+  return hits;
+}
+
+export function wallCrossingsTs(a: Pt, b: Pt, segs: Float64Array): WallCross[] {
+  const lx = b.x - a.x;
+  const ly = b.y - a.y;
+  const out: WallCross[] = [];
+  for (let i = 0; i < segs.length / 4; i++) {
+    const sx = segs[4 * i];
+    const sy = segs[4 * i + 1];
+    const dx = segs[4 * i + 2] - sx;
+    const dy = segs[4 * i + 3] - sy;
+    const den = dx * ly - dy * lx;
+    if (den === 0) continue;
+    const t = ((a.x - sx) * ly - (a.y - sy) * lx) / den;
+    const u = ((a.x - sx) * dy - (a.y - sy) * dx) / den;
+    if (t > 0 && t < 1 && u >= 0 && u <= 1) out.push([i, sx + dx * t, sy + dy * t]);
+  }
+  return out;
+}
+
+/**
+ * Which side of the line a to b a piece lies on (split's sideOfShape, from the outline's points: x, y pairs, and closed):
+ * the average of a closed outline's points, or the middle of an open one's length. 0 for no points.
+ */
+export function sideOfOutline(a: Pt, b: Pt, pts: Float64Array, closed: boolean): number {
+  const input = new Float64Array(5 + pts.length);
+  input.set([a.x, a.y, b.x, b.y, closed ? 1 : 0]);
+  input.set(pts, 5);
+  const out = wasm.call(SIDE_OP, input);
+  return out !== NO_WASM ? (out as number) : sideOfOutlineTs(a, b, pts, closed);
+}
+
+export function sideOfOutlineTs(a: Pt, b: Pt, pts: Float64Array, closed: boolean): number {
+  const n = pts.length / 2;
+  if (n === 0) return 0;
+  if (closed) {
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0; i < n; i++) {
+      cx = cx + pts[2 * i] / n;
+      cy = cy + pts[2 * i + 1] / n;
+    }
+    return sideOfPoint(cx, cy, a, b);
+  }
+  let total = 0;
+  for (let i = 1; i < n; i++) total += Math.hypot(pts[2 * (i - 1)] - pts[2 * i], pts[2 * (i - 1) + 1] - pts[2 * i + 1]);
+  let left = total / 2;
+  for (let i = 1; i < n; i++) {
+    const px = pts[2 * (i - 1)];
+    const py = pts[2 * (i - 1) + 1];
+    const d = Math.hypot(px - pts[2 * i], py - pts[2 * i + 1]);
+    if (d >= left && d > 0) {
+      const t = left / d;
+      return sideOfPoint(px + (pts[2 * i] - px) * t, py + (pts[2 * i + 1] - py) * t, a, b);
+    }
+    left -= d;
+  }
+  return sideOfPoint(pts[2 * (n - 1)], pts[2 * (n - 1) + 1], a, b);
+}
+
+/** geom's sideOf: which side of the line a to b the point (px, py) lies on, 0 on it (within EPS). */
+function sideOfPoint(px: number, py: number, a: Pt, b: Pt): number {
+  const len = Math.hypot(a.x - b.x, a.y - b.y);
+  if (len <= SIDE_EPS) return 0;
+  const offset = ((b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x)) / len;
+  return offset > SIDE_EPS ? 1 : offset < -SIDE_EPS ? -1 : 0;
 }

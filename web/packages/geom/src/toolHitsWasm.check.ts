@@ -13,8 +13,11 @@
 import { readFileSync } from "node:fs";
 import type { Pt } from "@rodeo.build/vwx";
 import { wasm } from "./wasm.ts";
-import { nearestEdge, nearestEdgeTs, nearestPoint, nearestPointTs, type FlatTargets, type FlatView, type ToolHit } from "./toolHits.ts";
-import { mainEdgeAt, mainNearest, viewToScreen, type MainTarget } from "./toolHitsMain.ref.ts";
+import {
+  nearestEdge, nearestEdgeTs, nearestPoint, nearestPointTs, sideOfOutline, sideOfOutlineTs, wallCrossings, wallCrossingsTs,
+  type FlatTargets, type FlatView, type ToolHit,
+} from "./toolHits.ts";
+import { mainEdgeAt, mainNearest, mainSideOfOutline, mainWallCrossings, viewToScreen, type MainTarget } from "./toolHitsMain.ref.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -33,7 +36,7 @@ const callWasm = wasm as unknown as { call: (op: number, input: unknown) => unkn
 const realCall = callWasm.call;
 const moduleCalls = new Map<number, number>();
 callWasm.call = (op: number, input: unknown): unknown => {
-  if ((op === 2601 || op === 2602) && wasm.inUse()) {
+  if (op >= 2601 && op <= 2604 && wasm.inUse()) {
     moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
     return wasm.strict(op, input);
   }
@@ -127,6 +130,7 @@ let nearestCases = 0;
 let edgeCases = 0;
 let hits = 0;
 const callsBefore = { n: calls(2601), e: calls(2602) };
+const splitBefore = { w: calls(2603), s: calls(2604) };
 for (let c = 0; c < 1500; c++) {
   const k = randomCase();
   const toScreen = viewToScreen(k.view);
@@ -193,6 +197,56 @@ check(calls(2601) - callsBefore.n === nearestCases + fixed.length, `every neares
 check(calls(2602) - callsBefore.e === edgeCases + fixed.length, `every edge case reached the module (${calls(2602) - callsBefore.e} of ${edgeCases + fixed.length})`);
 console.log(`hit tests: ${nearestCases} nearest and ${edgeCases} edge cases, ${hits} with a hit; module answered ${calls(2601) - callsBefore.n} nearest and ${calls(2602) - callsBefore.e} edge calls`);
 
+// split: the walls a cut line crosses, and the side of an outline. Each answered by the module, the TypeScript body
+// and main's frozen copy. The lines run from random points, sometimes to themselves (a == b), with NaN now and then;
+// the walls are random, with degenerate walls (start == end), walls parallel to the line, and walls on it. The outlines
+// are open and closed, 0 to 12 points, with duplicates and points on a common line.
+const sameTriples = (x: readonly (readonly number[])[], y: readonly (readonly number[])[]): boolean =>
+  x.length === y.length && x.every((t, i) => t.length === y[i].length && t.every((v, j) => Object.is(v, y[i][j])));
+let splitWall = 0;
+let splitSide = 0;
+let splitHits = 0;
+for (let c = 0; c < 800; c++) {
+  const a = { x: range(-100, 100), y: range(-100, 100) };
+  const b = pick([{ x: range(-100, 100), y: range(-100, 100) }, { ...a }, { x: a.x + range(-1, 1), y: a.y }]);
+  if (rnd() < 0.03) a.x = NaN;
+  const n = pick([0, 1, 2, 3, 8, 20]);
+  const walls = Array.from({ length: n }, () => ({
+    start: { x: range(-120, 120), y: range(-120, 120) },
+    end: { x: range(-120, 120), y: range(-120, 120) },
+  }));
+  if (n && rnd() < 0.2) walls[0].end = { ...walls[0].start };
+  if (n && rnd() < 0.15) walls[n - 1] = { start: { x: 0, y: 0 }, end: { x: 10, y: 0 } };
+  if (n && rnd() < 0.15) walls[0] = { start: { x: a.x - 5, y: a.y }, end: { x: a.x + 5, y: a.y } };
+  const segs = Float64Array.from(walls.flatMap((w) => [w.start.x, w.start.y, w.end.x, w.end.y]));
+  const mod = wallCrossings(a, b, segs);
+  const ts = wallCrossingsTs(a, b, segs);
+  const main = mainWallCrossings(a, b, walls);
+  check(sameTriples(mod, ts), `wall crossings module vs TS, case ${c}`);
+  check(sameTriples(ts, main), `wall crossings TS vs main, case ${c}`);
+  splitWall++;
+  if (mod.length) splitHits++;
+
+  const m = pick([0, 1, 2, 3, 5, 12]);
+  const pts = Array.from({ length: m }, () => {
+    const roll = rnd();
+    if (roll < 0.1) return { x: 3, y: 3 }; // repeated points: zero-length pieces
+    if (roll < 0.25) return { x: 0, y: range(-5, 5) }; // points on one line
+    return { x: range(-50, 50), y: range(-50, 50) };
+  });
+  const closed = rnd() < 0.5;
+  const flat = Float64Array.from(pts.flatMap((p) => [p.x, p.y]));
+  const ms = sideOfOutline(a, b, flat, closed);
+  const ts2 = sideOfOutlineTs(a, b, flat, closed);
+  const main2 = mainSideOfOutline(pts, closed, a, b);
+  check(Object.is(ms, ts2), `side module vs TS, case ${c}: ${ms} ${ts2}`);
+  check(Object.is(ts2, main2), `side TS vs main, case ${c}: ${ts2} ${main2}`);
+  splitSide++;
+}
+check(calls(2603) - splitBefore.w === splitWall, `every wall case reached the module (${calls(2603) - splitBefore.w} of ${splitWall})`);
+check(calls(2604) - splitBefore.s === splitSide, `every side case reached the module (${calls(2604) - splitBefore.s} of ${splitSide})`);
+console.log(`split: ${splitWall} wall-crossing cases (${splitHits} with a crossing), ${splitSide} side cases`);
+
 // timing: a pointer moving over a made-up polyline. "held" reuses one flat list made before the moves (the module's
 // call still copies it into its message, so held saves the flattening, not the copy); "made each move" flattens each time.
 function timeIt(label: string, moves: number, fn: (m: number) => unknown): number {
@@ -223,6 +277,16 @@ for (const n of [5000, 50000]) {
   timeIt(`${n} edge main`, moves, (m) => mainEdgeAt(toScreen, 7.5, [target], { x: at(m)[0], y: at(m)[1] }));
   timeIt(`${n} edge TS body, held`, moves, (m) => nearestEdgeTs(view, 7.5, at(m), flat, edges));
   timeIt(`${n} edge module, held`, moves, (m) => nearestEdge(view, 7.5, at(m), flat, edges));
+  // split: a cut line over n walls (one per 0.5 units along a band), and the side of an outline of n points
+  const walls = Array.from({ length: n }, (_, i) => ({ start: { x: i * 0.5, y: Math.sin(i) * 100 }, end: { x: i * 0.5 + 1, y: Math.cos(i) * 100 } }));
+  const segs = Float64Array.from(walls.flatMap((w) => [w.start.x, w.start.y, w.end.x, w.end.y]));
+  const cut = (m: number): [Pt, Pt] => [{ x: 40 + (m % 50) * 3, y: -90 }, { x: 40 + (m % 50) * 3 + 0.3, y: 90 }];
+  timeIt(`${n} walls cut main`, moves, (m) => mainWallCrossings(cut(m)[0], cut(m)[1], walls));
+  timeIt(`${n} walls cut TS, held`, moves, (m) => wallCrossingsTs(cut(m)[0], cut(m)[1], segs));
+  timeIt(`${n} walls cut module, held`, moves, (m) => wallCrossings(cut(m)[0], cut(m)[1], segs));
+  timeIt(`${n} side main`, moves, (m) => mainSideOfOutline(verts, false, cut(m)[0], cut(m)[1]));
+  timeIt(`${n} side TS, held`, moves, (m) => sideOfOutlineTs(cut(m)[0], cut(m)[1], flat.xy, false));
+  timeIt(`${n} side module, held`, moves, (m) => sideOfOutline(cut(m)[0], cut(m)[1], flat.xy, false));
 }
 
 if (failures) {

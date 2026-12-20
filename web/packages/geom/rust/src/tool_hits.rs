@@ -104,6 +104,8 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         1 => Ok(nearest(&v)),
         2 => Ok(edge(&v)),
+        3 => Ok(wall_crossings(&v)),
+        4 => Ok(Value::Num(side_of_outline(&v))),
         _ => Err(format!("no operation {}", 2600 + own)),
     }
 }
@@ -153,5 +155,82 @@ fn hit(best: Option<(usize, usize)>) -> Value {
     match best {
         Some((t, i)) => Value::Nums(vec![t as f64, i as f64]),
         None => Value::Nums(vec![-1.0, -1.0]),
+    }
+}
+
+/// split's wallCrossings (op 2603): input [ax, ay, bx, by, then each wall's start x, y and end x, y]. The answer is
+/// three numbers a wall the line crosses: its index, and the point where they cross (t in (0, 1), u in [0, 1]), in
+/// list order. A wall parallel to the line (den 0) is never crossed; NaN fails the tests, as in the TypeScript.
+fn wall_crossings(v: &[f64]) -> Value {
+    let (ax, ay) = (n(v, 0), n(v, 1));
+    let (lx, ly) = (n(v, 2) - ax, n(v, 3) - ay);
+    let mut out = Vec::new();
+    for i in 0..(v.len() - 4) / 4 {
+        let s = 4 + 4 * i;
+        let (sx, sy) = (v[s], v[s + 1]);
+        let (dx, dy) = (v[s + 2] - sx, v[s + 3] - sy);
+        let den = dx * ly - dy * lx;
+        if den == 0.0 {
+            continue;
+        }
+        let t = ((ax - sx) * ly - (ay - sy) * lx) / den;
+        let u = ((ax - sx) * dy - (ay - sy) * dx) / den;
+        if t > 0.0 && t < 1.0 && u >= 0.0 && u <= 1.0 {
+            out.extend([i as f64, sx + dx * t, sy + dy * t]);
+        }
+    }
+    Value::Nums(out)
+}
+
+/// split's sideOfShape from an outline (op 2604): input [ax, ay, bx, by, closed (0 or 1), then the outline's x, y
+/// pairs]. A closed outline is judged by the average of its points, an open one by the middle of its length (the
+/// TypeScript's sideOfOutlineTs). No points give 0.
+fn side_of_outline(v: &[f64]) -> f64 {
+    let a = (n(v, 0), n(v, 1));
+    let b = (n(v, 2), n(v, 3));
+    let closed = n(v, 4) != 0.0;
+    let pts = &v[5..];
+    let count = pts.len() / 2;
+    if count == 0 {
+        return 0.0;
+    }
+    if closed {
+        let (mut cx, mut cy) = (0.0, 0.0);
+        for i in 0..count {
+            cx = cx + pts[2 * i] / count as f64;
+            cy = cy + pts[2 * i + 1] / count as f64;
+        }
+        return side_of_point(cx, cy, a, b);
+    }
+    let mut total = 0.0;
+    for i in 1..count {
+        total += js::hypot(&[pts[2 * (i - 1)] - pts[2 * i], pts[2 * (i - 1) + 1] - pts[2 * i + 1]]);
+    }
+    let mut left = total / 2.0;
+    for i in 1..count {
+        let (px, py) = (pts[2 * (i - 1)], pts[2 * (i - 1) + 1]);
+        let d = js::hypot(&[px - pts[2 * i], py - pts[2 * i + 1]]);
+        if d >= left && d > 0.0 {
+            let t = left / d;
+            return side_of_point(px + (pts[2 * i] - px) * t, py + (pts[2 * i + 1] - py) * t, a, b);
+        }
+        left -= d;
+    }
+    side_of_point(pts[2 * (count - 1)], pts[2 * (count - 1) + 1], a, b)
+}
+
+/// geom's sideOf: which side of the line a to b the point lies on, 0 on it (within 1e-9).
+fn side_of_point(px: f64, py: f64, a: (f64, f64), b: (f64, f64)) -> f64 {
+    let len = js::hypot(&[a.0 - b.0, a.1 - b.1]);
+    if len <= 1e-9 {
+        return 0.0;
+    }
+    let offset = ((b.0 - a.0) * (py - a.1) - (b.1 - a.1) * (px - a.0)) / len;
+    if offset > 1e-9 {
+        1.0
+    } else if offset < -1e-9 {
+        -1.0
+    } else {
+        0.0
     }
 }
