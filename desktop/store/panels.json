@@ -1,0 +1,97 @@
+{
+  "sets": {
+    "ios-phone": { "canvas": [1320, 2868], "device": "iphone", "raw": "iphone" },
+    "ios-ipad": { "canvas": [2752, 2064], "device": "ipad", "raw": "ipad" },
+    "play-phone": { "canvas": [1440, 2880], "device": "android", "raw": "android", "layout": { "screenW": 850, "bottom": 64, "padTop": 104 } },
+    "play-tablet7": { "canvas": [1920, 1200], "device": "atablet", "raw": "atablet", "layout": { "screenW": 2180, "bottom": -60, "padTop": 100, "titleSize": 116 } },
+    "play-tablet10": { "canvas": [2560, 1600], "device": "atablet", "raw": "atablet", "layout": { "screenW": 2180, "bottom": -60, "padTop": 100, "titleSize": 116 } }
+  },
+  "panels": [
+    {
+      "id": "hero",
+      "theme": "night",
+      "brand": true,
+      "title": "CAD,\nset loose.",
+      "sub": "Draw, model and render. Anywhere.",
+      "screen": { "all": "house-hero" }
+    },
+    {
+      "id": "formats",
+      "theme": "ember",
+      "title": "Opens what\nthey send you.",
+      "chips": [".dwg", ".rvt", ".skp", ".3dm", ".ifc", ".vwx", ".pln", ".step", ".dxf", ".blend", ".fbx", ".glb", ".pdf", "+ more"],
+      "chipsWide": [".dwg", ".rvt", ".skp", ".3dm", ".ifc", ".vwx", ".pln", ".step", ".blend", "+ more"],
+      "screen": { "all": "start" }
+    },
+    {
+      "id": "big",
+      "theme": "night",
+      "title": "Huge files.\nSmall screen.",
+      "titleWide": "Huge files. No waiting.",
+      "sub": "All of Lower Manhattan, from a Rhino file.",
+      "dim": "374 MB · 70,176 objects",
+      "screen": { "all": "nyc" }
+    },
+    {
+      "id": "draft",
+      "theme": "paper",
+      "title": "Draw to the\nmillimetre.",
+      "sub": "Walls, dimensions, rooms and tags.",
+      "screen": { "all": "house-plan" }
+    },
+    {
+      "id": "model",
+      "sets": ["ios-phone", "ios-ipad"],
+      "theme": "cobalt",
+      "title": "Model real\nbuildings.",
+      "sub": "Walls, doors, windows, roofs and stairs.",
+      "screen": { "iphone": "house-above", "ipad": "house-selected" }
+    },
+    {
+      "id": "render",
+      "theme": "night",
+      "title": "Render it\non the spot.",
+      "sub": "Sun, sky and shadows as you work.",
+      "screen": { "all": "render" }
+    },
+    {
+      "id": "ai",
+      "theme": "ember",
+      "title": "Say it.\nIt draws.",
+      "sub": "AI agents and voice, built in.",
+      "screen": { "all": "agents-chat" }
+    },
+    {
+      "id": "both",
+      "sets": ["ios-phone"],
+      "theme": "paper",
+      "title": "Plan and 3D,\nside by side.",
+      "sub": "Change one and the other follows.",
+      "screen": { "all": "stage-split" }
+    },
+    {
+      "id": "stage",
+      "theme": "night",
+      "title": "Light\nthe show.",
+      "sub": "Truss, instruments and beams.",
+      "screen": { "iphone": "stage-hero", "android": "stage-hero", "all": "stage-front" }
+    },
+    {
+      "id": "out",
+      "sets": ["ios-phone", "ios-ipad", "play-phone"],
+      "theme": "cobalt",
+      "title": "Send it back\nin their format.",
+      "sub": "Rhino, SketchUp, IFC, DXF, STEP and PDF.",
+      "layout": { "landscape": { "titleSize": 112 } },
+      "screen": { "all": "export" }
+    },
+    {
+      "id": "worklike",
+      "sets": ["ios-ipad", "play-tablet7", "play-tablet10"],
+      "theme": "paper",
+      "title": "Laid out like your CAD.",
+      "sub": "Menus and shortcuts in their place.",
+      "screen": { "all": "look-autocad" }
+    }
+  ]
+}

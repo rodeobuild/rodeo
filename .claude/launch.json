@@ -8,6 +8,12 @@
       "port": 5173
     },
     {
+      "name": "rodeo-store",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "web", "run", "dev", "--", "--port", "5391", "--strictPort"],
+      "port": 5391
+    },
+    {
       "name": "openvwx-viewer",
       "runtimeExecutable": "python3",
       "runtimeArgs": ["-m", "openvwx", "serve", "samples/sample.vwx", "--no-browser", "--port", "8765"],

@@ -65,6 +65,13 @@ Also on Cloudflare, turn on Rules › Settings › Managed Transforms › Add vi
 location headers, so the admin panel's globes show each visitor's city (rounded
 to about 10 km) rather than their country's middle.
 
+For the phone and tablet apps' store reviews: the reviewers must be able to
+sign in, and cannot read a mailbox. Set `STORE_REVIEW_EMAIL` to an address of
+your choosing and `STORE_REVIEW_CODE` to six digits. A code asked for that
+address is then that code, and no mail is sent; wrong codes, limits and single
+use work as for any code. Give the two values in each store's review notes,
+and take them out of the server's settings when no review is open.
+
 ## 3. Sign in with Google, Microsoft, GitHub (optional)
 
 Each provider needs a redirect URI of the form

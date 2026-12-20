@@ -9,6 +9,7 @@ import { NEEDS_INTERNET, online, onOnlineChange } from "../../app/online.ts";
 import { dayLabel, hourLabel, sunPlace, type Viz3D } from "../../app/heliodon.ts";
 import { setViz, store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
+import { inMobileShell } from "../../platform/shell.ts";
 import { bearing, clampHour, daylight, hourRange, SEASONS } from "./sun.ts";
 import "./sunstudy.css";
 import { capturePointer } from "../../app/pointerCapture.ts";
@@ -277,6 +278,9 @@ function build(): Ui {
 
   const place = h("span", { cls: "sunstudy-place" });
   const locate = h("button", { cls: "btn small", text: "Use My Location", attrs: { type: "button" } });
+  // The phone and tablet apps declare no location permission (the stores ask a reason for each one), so the
+  // system would refuse the request: the button is left out there, and the place is searched for or typed.
+  locate.hidden = inMobileShell();
   const find = h("button", { cls: "btn small", text: "Find…", title: "Find a place by name", attrs: { type: "button", "aria-expanded": "false" } });
   const query = h("input", {
     cls: "menu-dialog-input sunstudy-query",

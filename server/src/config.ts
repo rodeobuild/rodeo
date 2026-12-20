@@ -59,6 +59,17 @@ if (appHost && siteHost !== "localhost") {
 const dataDir = resolve(env("DATA_DIR") ?? "/data");
 const smtpUrl = env("SMTP_URL") ?? null;
 
+/**
+ * The address and six-digit code the app stores' reviewers sign in with (STORE_REVIEW_EMAIL, STORE_REVIEW_CODE):
+ * they cannot read a mailbox, so a code asked for this address is this one and no mail is sent. Null unless
+ * both are set and well formed.
+ */
+function storeReviewFromEnv(): { readonly email: string; readonly code: string } | null {
+  const email = env("STORE_REVIEW_EMAIL")?.trim().toLowerCase() ?? "";
+  const code = (env("STORE_REVIEW_CODE") ?? "").replace(/\s+/g, "");
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) && /^\d{6}$/.test(code) ? { email, code } : null;
+}
+
 /** Cloudflare Email Sending's HTTPS API, used instead of SMTP_URL when set (Hetzner Cloud blocks outgoing 465 and 25). */
 export interface MailApi {
   readonly accountId: string;
@@ -463,6 +474,8 @@ export const config = {
   mailFrom: env("MAIL_FROM") ?? "Rodeo <noreply@localhost>",
   /** email sign-in is offered when mail can be sent (the API or SMTP), or in development (the links go to the log) */
   emailAuth: mailApi !== null || smtpUrl !== null || !production,
+  /** the app stores' reviewers' sign-in: a fixed code for one address, no mail sent (null when not set) */
+  storeReview: storeReviewFromEnv(),
   oauth,
   stripe,
   drives: {

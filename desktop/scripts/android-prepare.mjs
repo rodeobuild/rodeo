@@ -5,11 +5,13 @@
 //     and documents (VIEW with a content address, so Rodeo is offered for them);
 //   - the microphone permissions the voice commands need (the web view records audio);
 //   - no cloud backup of the application (the kept sign-in must not leave the device).
+//   - the upload key Google Play asks a release to be signed with, when its settings are on this machine.
 // The XML edits are between markers, so a run replaces what an earlier run wrote and never duplicates it.
 // Safe to run again.
 //
 //   node scripts/android-prepare.mjs        (npm run android:init runs it after `tauri android init`)
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -77,6 +79,38 @@ if (!/android:allowBackup=/.test(manifest)) {
 
 writeFileSync(manifestPath, manifest);
 
+// The upload key for Google Play. Gradle signs the release bundle when the key's settings are found: a
+// properties file kept outside the repository (storeFile, storePassword, keyAlias, keyPassword), named by
+// RODEO_ANDROID_KEYSTORE or at ~/.config/rodeo/android/keystore.properties. Without it a release is unsigned.
+const gradlePath = join(gen, "app", "build.gradle.kts");
+const K_BEGIN = "// rodeo:begin";
+const K_END = "// rodeo:end";
+let gradle = readFileSync(gradlePath, "utf8").replace(new RegExp(`[ \\t]*${K_BEGIN}[\\s\\S]*?${K_END}[ \\t]*\\n?`, "g"), "");
+const keySettings = process.env.RODEO_ANDROID_KEYSTORE || join(homedir(), ".config", "rodeo", "android", "keystore.properties");
+const signed = existsSync(keySettings);
+if (signed) {
+  const signing = [
+    `    ${K_BEGIN}`,
+    `    val uploadKey = Properties().apply { file(${JSON.stringify(keySettings)}).inputStream().use { load(it) } }`,
+    "    signingConfigs {",
+    "        create(\"release\") {",
+    "            storeFile = file(uploadKey.getProperty(\"storeFile\"))",
+    "            storePassword = uploadKey.getProperty(\"storePassword\")",
+    "            keyAlias = uploadKey.getProperty(\"keyAlias\")",
+    "            keyPassword = uploadKey.getProperty(\"keyPassword\")",
+    "        }",
+    "    }",
+    `    ${K_END}`,
+  ].join("\n");
+  if (!/\n    buildTypes \{/.test(gradle) || !/getByName\("release"\) \{\n/.test(gradle)) {
+    console.error("android-prepare: build.gradle.kts has no buildTypes or release block to sign.");
+    process.exit(1);
+  }
+  gradle = gradle.replace(/\n    buildTypes \{/, (whole) => `\n${signing}${whole}`);
+  gradle = gradle.replace(/getByName\("release"\) \{\n/, (whole) => `${whole}            ${K_BEGIN}\n            signingConfig = signingConfigs.getByName("release")\n            ${K_END}\n`);
+}
+writeFileSync(gradlePath, gradle);
+
 // launcher icons: every file under src-tauri/icons/android goes to the same place under res/
 const icons = join(tauri, "icons", "android");
 let copied = 0;
@@ -99,4 +133,4 @@ if (existsSync(icons) && existsSync(res)) {
   console.warn(`android-prepare: no icons in ${icons}; Tauri's icons stay.`);
 }
 
-console.log(`android-prepare: manifest updated, ${copied} icon files copied into ${res}`);
+console.log(`android-prepare: manifest updated, ${copied} icon files copied into ${res}; release ${signed ? "signed with the upload key" : "unsigned (no upload key settings)"}`);

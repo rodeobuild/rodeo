@@ -1,7 +1,7 @@
 // Checks the six-digit code that comes with an emailed sign-in link (auth.ts): the database upgrade
 // from the version before it, the mail's text, a code signing in with its session cookie, single use,
 // the link and the code refusing each other, the other address's code, the five-try spend, an expired
-// link, the rate limit and the format. Real HTTP against a server started here; mail is read from the
+// link, the rate limit, the format and the app stores' reviewers' fixed code. Real HTTP against a server started here; mail is read from the
 // development log line. Prints an ok line per check; exits 1 on any failure.
 //
 // Run: cd server && node src/emailCode.check.ts
@@ -21,6 +21,9 @@ const dir = mkdtempSync(join(tmpdir(), "email-code-"));
 process.env.DATA_DIR = dir;
 process.env.PUBLIC_URL = "http://127.0.0.1";
 process.env.NODE_ENV = "development";
+// the app stores' reviewers' sign-in (check 11)
+process.env.STORE_REVIEW_EMAIL = "Review@Example.com";
+process.env.STORE_REVIEW_CODE = "424 242";
 
 const { config } = await import("./config.ts");
 const { MIGRATIONS, database, get, openDatabase, run } = await import("./db.ts");
@@ -223,6 +226,28 @@ try {
   expect("the first ten codes for an address are answered (400)", leeAnswers.every((s) => s === 400), leeAnswers.join(","));
   const eleventh = await call("POST", "/api/auth/email/code", { email: "lee@example.com", code: lee.code });
   expect("the eleventh code within an hour answers 429 rate_limited", eleventh.status === 429 && eleventh.body.code === "rate_limited", `${eleventh.status} ${JSON.stringify(eleventh.body)}`);
+
+  // 11. The app stores' reviewers: the address set for them gets the code set for it and no mail; a wrong code
+  // fails as any does; the code is no use to another address; and the link alone is asked for as before.
+  expect("the review address and code are read, lower-cased and unspaced", config.storeReview?.email === "review@example.com" && config.storeReview.code === "424242");
+  const mailsBefore = mails.length;
+  const asked = await call("POST", "/api/auth/email", { email: "review@example.com", redirect: "/", code: true });
+  expect("a code asked for the review address is answered ok and nothing is mailed", asked.status === 200 && mails.length === mailsBefore, `${asked.status} ${mails.length - mailsBefore}`);
+  expect("its waiting link holds the hash of the set code", rowOf("review@example.com")?.code_hash === sha256Hex("review@example.com:424242"));
+  const reviewWrong = await call("POST", "/api/auth/email/code", { email: "review@example.com", code: "424243" });
+  expect("a wrong code for the review address is refused", reviewWrong.status === 400 && reviewWrong.body.code === "bad_code");
+  const reviewIn = await call("POST", "/api/auth/email/code", { email: "review@example.com", code: "424 242" });
+  const reviewCookie = reviewIn.cookies.map((c) => c.split(";")[0]).join("; ");
+  const reviewMe = await call("GET", "/api/me", undefined, reviewCookie);
+  expect("the set code signs the review address in", reviewIn.status === 200 && reviewMe.body.user?.email === "review@example.com", `${reviewIn.status} ${JSON.stringify(reviewMe.body).slice(0, 80)}`);
+  const reviewAgain = await call("POST", "/api/auth/email/code", { email: "review@example.com", code: "424242" });
+  expect("the same code does not sign in twice without being asked for again", reviewAgain.status === 400);
+  const noor = await sendLink("noor@example.com");
+  expect("another address still gets a mail with a code of its own", noor.status === 200 && /^\d{6}$/.test(noor.code));
+  const noorWithReview = await call("POST", "/api/auth/email/code", { email: "noor@example.com", code: "424242" });
+  expect("the review code is no use to another address", noor.code === "424242" || noorWithReview.status === 400);
+  const linkOnly = await call("POST", "/api/auth/email", { email: "review@example.com", redirect: "/" });
+  expect("a link without a code for the review address is mailed as any is", linkOnly.status === 200 && mails.slice(-1)[0]?.startsWith("[mail] to review@example.com:") === true);
 } catch (err) {
   console.error(err);
   failures++;

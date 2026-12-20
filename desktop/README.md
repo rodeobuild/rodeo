@@ -72,7 +72,7 @@ npm run ios:init                  # once: writes the Xcode project to src-tauri/
 npm run ios -- "iPad Pro 11-inch (M5)"
 ```
 
-`npm run ios` is `tauri ios dev`: a dev build that loads the editor from `desktop/app` through `scripts/serve-app.mjs` on this Mac in place of files built into the app (the command starts that server; run without a terminal it ends once the app is up and can leave the server running). The app is then small and quick to build, and a new `npm run stage` shows at the next launch with no native build. A build with the editor inside it (`tauri ios build`) is what a release will be; in a debug build its Rust library alone was 1.3 GB (the 360 MB of web files, uncompressed, more than once), and it has not been finished here.
+`npm run ios` is `tauri ios dev`: a dev build that loads the editor from `desktop/app` through `scripts/serve-app.mjs` on this Mac in place of files built into the app (the command starts that server; run without a terminal it ends once the app is up and can leave the server running). The app is then small and quick to build, and a new `npm run stage` shows at the next launch with no native build. A build with the editor inside it (`tauri ios build`) is what a release is; in a debug build its Rust library alone was 1.3 GB (the web files, uncompressed, more than once), and a release build is 138 MB (see "Not checked" below).
 
 `npm run ios:test` adds the test bridge (`testhook`). The Simulator shares the Mac's loopback, so the bridge of "Testing it" below drives the app there too:
 
@@ -88,7 +88,7 @@ Not checked, or not there yet:
 - **A real device.** The Simulator does not hold an app to its sandbox, so the grants (security-scoped access, bookmarks) ran but were never needed. They must be tried on an iPad before anything else is believed.
 - **Memory.** An iPhone's or iPad's page is ended far sooner than a Mac's; nothing was measured.
 - A file handed over by another app's share sheet, the other formats tapped in Files (`.rodeo` is Rodeo's own type and Rodeo offers itself for any file, `tauri.ios.conf.json`; untried), iCloud Drive, another app's storage, a file changed elsewhere while open.
-- A release build (`tauri ios build`, the editor inside the app). Started once here and stopped: beside other builds it took this Mac's last disk. It needs to be run alone, then looked at for size and start-up time.
+- A signed release build on a device. An unsigned one for the Simulator was made on 20 December 2026 (`npx tauri ios build --target aarch64-sim --no-sign`, after `npm run stage`): the app is 138 MB with the editor inside it (the 405 MB of staged files are compressed into the library), starts in the iPad Simulator in about three seconds, opens a new drawing and shows the plan and the 3D view. The build leaves about 5.5 GB in `src-tauri/target`, and its last step (the library, with the editor's files in it) takes several minutes. Not yet measured: start-up time and memory on a real iPhone or iPad.
 - Signing, an App Store record, review: see "Publishing to the stores".
 
 ## Publishing to the stores
@@ -98,14 +98,18 @@ What is in the repository for it, and what each store will ask.
 **In place**
 
 - One identifier for both apps, `build.rodeo.app` (`tauri.ios.conf.json`, `tauri.android.conf.json`). It is a placeholder until the first upload, and permanent after it.
-- iOS: the privacy manifest (`src-tauri/ios/PrivacyInfo.xcprivacy`: no tracking, the two system calls Apple asks a reason for), copied into the Xcode project with the icons by `scripts/ios-prepare.mjs`; `ITSAppUsesNonExemptEncryption` is false (only the system's TLS); the microphone's words; document types (Rodeo drawings as their owner, any file as an alternate); no purchases and no pointers to any; no self-update (`update_mobile.rs`); email-only sign-in.
+- iOS: the privacy manifest (`src-tauri/ios/PrivacyInfo.xcprivacy`: no tracking, what a signed-in account's use collects, the two system calls Apple asks a reason for), copied into the Xcode project with the icons by `scripts/ios-prepare.mjs`; `ITSAppUsesNonExemptEncryption` is false (only the system's TLS); the microphone's words; document types (Rodeo drawings as their owner, any file as an alternate); no purchases and no pointers to any; no self-update (`update_mobile.rs`); email-only sign-in.
 - Accounts can be deleted from inside the app (the account button › Account… › Delete Account…), which both stores require of an app that makes accounts.
+- A sign-in for the stores' reviewers, who cannot read a mailbox: with `STORE_REVIEW_EMAIL` and `STORE_REVIEW_CODE` (six digits) set on the server, a code asked for that address is that code and no mail is sent (`server/src/auth.ts`; tries, limits and single use as for any code).
+- Sun Study's "Use My Location" is left out of the phone and tablet apps: they declare no location permission.
 
 **What the listings must say about data** (the same answers for App Store privacy and Play's data safety form)
 
-- Signed out: nothing leaves the device.
-- Signed in: the email address and name (account), the text of agent chats and, with voice, a recording of each spoken command, sent to Rodeo's server and passed to the model provider to be answered; error reports without drawing content (`web/src/app/reports.ts`); a count of visits that names no one (`web/src/app/visits.ts`). None of it is used to follow people across apps, and none is sold.
-- A public privacy policy address is needed by both stores.
+- [store/listing/privacy-answers.md](store/listing/privacy-answers.md) is the list, row by row, with the two stores' forms filled in from it; the iOS privacy manifest declares the same types. Change the three together.
+- In short: signed out, nothing goes to Rodeo's server (a place search, Site Context and a plug-in still reach the hosts they name). Signed in: the account's email and name; what an agent, voice command or AI render is asked to work on, passed to the model provider and not kept; drawings saved to the account; error reports and visits kept with the account's id (30 and 400 days); feedback when it is sent. None of it is used to follow people across apps, and none is sold.
+- A public privacy policy address is needed by both stores, and Play asks for an address where an account's deletion can be asked for.
+
+**The listings themselves** are in [store/](store/README.md): the text for both stores, the pictures (the editor's own screens, captured at each device's size and framed by `store/tools/compose.cjs`), and how to make them again.
 
 **Still to do, each needing the owner**
 
@@ -139,6 +143,8 @@ Two things Android does differently, which cost a save each until found:
 
 - Tauri's Android bridge carries a command's bytes as JSON, not raw: `write_chunk` takes them as base64 there (`init.js`, `files.rs`).
 - `std::io::copy` from the copy to the document (both on the shared storage) never returned: the document is written with a plain read and write loop (`android.rs`).
+
+A release build was made on 20 December 2026 (`npx tauri android build --apk --target aarch64`): 139 MB, unsigned, asking for the network and the microphone and nothing else; it was not run. `scripts/android-prepare.mjs` gives the release Google Play's upload key when its settings are on the machine (`~/.config/rodeo/android/keystore.properties`, or the file `RODEO_ANDROID_KEYSTORE` names: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`).
 
 Not yet checked on a real device: the emulator's picker and browser stand in for the system's; the share sheet's completion is not known (the chooser is shown, and the export counts as sent); documents from providers that cannot persist a grant last only while the app runs; a write that fails part way through a provider's truncation (`wt`) can leave the document empty, while the copy keeps the work.
 

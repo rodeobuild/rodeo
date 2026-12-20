@@ -514,7 +514,10 @@ export function registerAuth(app: Hono): void {
     const token = newToken();
     // A code goes with the link only where there is a field to type it into (the sign-in page the
     // apps and agents use asks for one); the editor's own sign-in has none, and its mail does not name one.
-    const code = body.code === true ? newCode() : null;
+    // The app stores' reviewers cannot read a mailbox: their address's code is the one set for it, and nothing is
+    // mailed. Tries, limits and single use are the same as for any code; the link alone never signs that address in.
+    const review = config.storeReview !== null && body.code === true && email === config.storeReview.email ? config.storeReview : null;
+    const code = body.code === true ? (review?.code ?? newCode()) : null;
     run(
       "INSERT INTO magic_links (token_hash, email, redirect, created_at, expires_at, source, code_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
       sha256Hex(token),
@@ -526,6 +529,7 @@ export function registerAuth(app: Hono): void {
       code === null ? null : codeHashOf(email, code),
     );
     const link = `${config.publicUrl}/api/auth/email/callback?token=${token}`;
+    if (review) return c.json({ ok: true });
     try {
       await sendMail(
         email,
