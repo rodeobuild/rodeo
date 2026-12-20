@@ -656,6 +656,7 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
 
 ## Weak points (parity first, 2026-12-18)
 
+- **Dimension layout (geom module 25, ops 2501 to 2511, 2026-12-20):** one call per layout, warm, best of three, 20,000 calls (TypeScript against module): dimensionLayout 2.70 against 17.00 ms; frameLayout 2.03 against 16.89; ordinateDrawing 0.89 against 16.00; radialLayout 2.45 against 17.43; diameterLayout 2.13 against 17.50; angularLayout 12.68 against 25.92; angleArc 4.15 against 20.54; arcLengthLayout 8.76 against 21.87; seriesLayouts of 8 points 1.56 against 4.85; pathLength of 10 points 3.09 against 11.09. The layouts are a few dozen multiplies, so the cost is the crossing: the input numbers copied in and the Float64Array decoded into the objects the editor keeps. The layouts stay routed for parity, slower or not, as the brief asks; the fix to try later is to keep the frame or the preview's points in the module so a pointer move crosses fewer numbers. measureShape: 10,000 rectangles one call a shape, TypeScript 5.59 ms against module 6.69; measureShapes batch 4.39 ms; 10,000 mixed arcs and polylines TypeScript 50.72 ms, module 37.10 ms, batch 33.73 ms (the module wins on arcs and the Simpson integration, the batch makes the calls cheaper). Not gated; left as they are.
 - **Calculator maths (geom module 24, 2026-12-20):** one call on warm, best of three, mean of 20,000 (TypeScript against module): beltCenter 245 ns against 282 ns; chainCenter 7.9 ns against 311 ns; solveTriangle sss 94 ns against 978 ns. The dialogs call these once per click, and the copies of the arguments cost more than the arithmetic, so they stay on the module for parity.
 
 - **Building pictures (picture_svg.rs, 2026-12-20):** 40-item plan, TypeScript 0.040 ms, module 0.045 ms (warm, best of three, mean of 20): the module is a little slower, the copies of the plan cost about what the text does; kept for parity. A 200-face solid is faster: 0.308 ms against 0.189 ms.
@@ -1492,3 +1493,30 @@ objects or are string work the module would only copy.
 - Module numbers: the panorama is geom module 22 (op 2201) and the camera paths are module 23 (ops 2301 to 2313), since
   modules 20 and 21 are taken on the integration branch (the LISP curves and Make 2D).
 - **Not yet routed:** spinPath and fitDistance (still TypeScript in the editor; each is a few lines).
+
+## Editor maths in geom: dimension layout (module 25, ops 2501 to 2511, 2026-12-20, team dims)
+
+The dimension layout and the Object Info measures moved from the editor's `src/app/dimension.ts` into geom as
+`src/dimensionLayout.ts`, the Rust in `rust/src/dimension_layout.rs`. Each layout is one call (ops 2501 dimensionLayout,
+2502 frameLayout, 2503 seriesLayouts, 2504 ordinateDrawing, 2505 radialLayout, 2506 diameterLayout, 2507 angularLayout, 2508
+angleArc, 2509 arcLengthLayout), answered as a Float64Array that the package turns into the same objects, key order and all;
+measureShape goes one shape a call (2510), measureShapes is the batch (2510 over many shapes), pathLength is 2511. The
+TypeScript bodies stay as `...Ts`. Text formatting stays in the editor: `dimensionValue` (units) is in
+`web/src/app/dimension.ts`, which re-exports the package; the package sends the module the value's character count only.
+`tools/dimension.ts`'s `drawings` calls the package's `placedDrawings` (the value formatter passed in).
+
+Kept in TypeScript, not routed on their own (each is a few multiplies, the crossing costs more): constrainedAxis,
+dimensionFrame, normalOf, ordinateFrame, ordinateLength, angleValue (a `toFixed`), linearDrawing (objects only),
+ellipsePerimeter (the module has its own inside the measure batch). withoutCovered uses module 19 (`keptSegments`),
+already routed. The module's ellipseArcLength (Simpson, 512 steps) is inside the measure batch.
+
+Not reused: `packages/dxf/src/dxfDimension.ts` lays out a DXF DIMENSION entity's groups from a document's facts, a
+different computation, so nothing in it was shared and no DXF output changed.
+
+Checks: `dimensionLayoutWasm.check.ts` (42,001 seeded cases: every layout kind, coincident and collinear points, zero-length
+and parallel lines, a cursor at the centre, zero and whole-turn sweeps, huge and tiny coordinates, scales of 0, negative, NaN
+and Infinity, texts of several lengths including astral characters, 4,000 measured shapes of each kind, 2,000 path lengths),
+every case run strictly so each routed op reaches the module, 0 differences against the TypeScript bodies and against main's
+frozen pure functions (`dimensionLayoutMain.ref.ts`, check-only, copied from the base 8a81afc33; main has since moved to a
+layout without packages, its withoutCovered inlines the same covers test). Existing checks still pass: `src/export/dxf.check.ts`,
+`src/app/exteriorDims.check.ts`, `packages/dxf/src/dxfLayoutWasm.check.ts`. Timings are in Weak points.
