@@ -31,7 +31,23 @@ pub mod transform;
 pub mod trace;
 pub mod trim;
 
+use rodeo_format::wasm::encoded;
 use rodeo_format::Value;
+
+/// An answer of `n` bytes (a Uint8Array, or a picture's or mask's bytes), written by `fill` straight into the answer's
+/// encoding (tag 8, a u32 length, then the bytes, as value.rs writes it) when in the module, so it is not copied again on
+/// the way out. A library build (not wasm32) gets `Value::Bytes` of a copy.
+pub(crate) fn bytes_answer(n: usize, fill: impl FnOnce(&mut [u8])) -> Value {
+    let mut out = vec![0u8; n + 5];
+    out[0] = 8;
+    out[1..5].copy_from_slice(&(n as u32).to_le_bytes());
+    fill(&mut out[5..]);
+    if cfg!(target_arch = "wasm32") {
+        encoded(out)
+    } else {
+        Value::Bytes(out[5..].to_vec())
+    }
+}
 
 /// The module's operations: op / 100 is the module (convolve 0, select 1, resample 2, inpaint 3, tone 4), op % 100 its operation.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {

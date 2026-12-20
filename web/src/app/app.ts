@@ -51,6 +51,7 @@ import { note, reportFailure } from "./reports.ts";
 import { isOutOfMemoryError } from "./rejection.ts";
 import { askPdfOptions, printPdf } from "./exportDialog.ts";
 import { dropDrawingReads, noteFormatOpened, warmDrawingReads, warmFormat, warmFormatOf, warmRecentFormats } from "./formatWarm.ts";
+import { holdsPictures, warmPictures } from "./picturesWarm.ts";
 import { importDgnFile, importDroppedDwg, importDroppedDxf, importDwgFile, importDxfFile, type ImportOptions, openDwgBytes } from "./dxfImport.ts";
 import { installCrosshair } from "./crosshair.ts";
 import { drawRulers, installRulers } from "./rulers.ts";
@@ -3414,6 +3415,8 @@ export class App {
     documentChanged(d.session, d.source);
     // vwx.wasm readied for this drawing's reads in idle moments once it is drawn, and again once its edits stop
     warmDrawingReads(d.session, () => this.shown === d);
+    // a drawing with a picture in it starts raster's warm-up (picturesWarm.ts: once per page)
+    if (holdsPictures(d.session.doc)) warmPictures();
   }
 
   /** Copies what the window shows of the front drawing (its name, file, layer, class, selection and view) into its tab. */

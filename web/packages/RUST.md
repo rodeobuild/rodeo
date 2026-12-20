@@ -617,13 +617,20 @@ when its fix lands.
   compiles 45.7 KB of the module, not 57.0. The rest of the first call is format's value writer and reader and dlmalloc, which
   every module pays. (dwfPathRoute was this too:
   2026-12-19 its first call went from 2.70 to 1.8 ms, the gate from 16,000 to 8,000 characters; see the dwf row.)
-- raster (the editor's image maths, @rodeo.build/raster, 2048² in Node): desaturate 53 against 97 ms (slower); lutRgb
-  8.6 both. sampleRaster stays one point a call in TypeScript, so transform, imageMath and contentMove (which sample
+- raster (the editor's image maths, @rodeo.build/raster, 2048² in Node): desaturate was 64 against 25 ms in the module
+  (the per-pixel max and min went through the float helpers); now whole integers and the answer written in place: 8 to
+  10 against 22 to 27 ms warm (2026-12-19, fresh Node, load about 9). Its first call still loses at 2048² without a
+  warm-up (22 to 43 against 28 to 33 ms; the fresh pages of the module's copies), and the warm-up it has (warmWith) is
+  not run by the editor yet. lutRgb 8.6 both. sampleRaster stays one point a call in TypeScript, so transform, imageMath and contentMove (which sample
   every pixel through it) are still TypeScript: port them as whole-image operations. Most of adjust/colour and
   adjust/tone (equalize, levels, hue/saturation, channel mixer and the rest) and the callback-driven selection tools
   (grow, similar, colour range, brushes) are not ported yet.
-- raster transformRaster 558 against 610 ms and turnRaster 287 against 300 at 2048²: the kernel is matched per pixel
-  through an enum and the output copied; a tap table per axis would fix it. geom nearestHit (100k triangles) 4.1
+- raster transformRaster and turnRaster (2026-12-19, fresh Node, load about 9): were 817 to 1,111 and 454 to 614 ms at
+  2048² in the module; now 631 to 775 and 390 to 440 against TypeScript's 704 to 922 and 435 to 454 (cold and warm). The
+  weights per tap were worked out per pair of taps (a sample's x weights and y weights once each per point now), and the
+  premultiplied channel is a table (c × a ÷ 255, the same expression), not a division per tap; the answer is written
+  in place. A per-axis tap table per output column does not apply: the source point depends on both coordinates
+  (rotation and skew). transformRaster at 512² is level with TypeScript warm (49 to 50 against 52 to 53). geom nearestHit (100k triangles) 4.1
   against 8.5 ms and pointInPolygon 0.019 against 0.042 ms: one call copies the whole mesh or ring in, so keep the
   mesh in the module across picks. vwx cameraDrawing 4 against 59 ms over 20,000 calls (small calls).
 - Not a speed point but a known gap: vwx plainFacesOk (op 1281) reads a sparse array's holes as numbers, so it answers
@@ -631,9 +638,49 @@ when its fix lands.
 
 - raster scalar colour helpers (ops 901 to 906: rgbToHsl, hslToRgb, rangeWeights, chromaOf, smoothstep, noiseAt)
   0.86 against 0.02 µs a call: any per-pixel caller that still calls them from TypeScript pays that for every pixel,
-  so the adjustments are being moved into whole-picture ops (raster part 5). raster at 2048² polygonMask (200 points)
+  so the adjustments are being moved into whole-picture ops (raster part 5). They already are: hueSaturation,
+  colorBalance, blackAndWhite, photoFilter, selectiveColor, gradientMap and equalize are module ops (406-411, 414, 418),
+  parity-checked, and 2026-12-19 measured (2048², warm, fresh Node, load about 9): hueSaturation 142-191 against
+  1,141-1,357 ms, selectiveColor 460-700 against 3,170-4,650, blackAndWhite 412-500 against 1,420-1,950, photoFilter
+  54-57 against 385-475, colorBalance 61-75 against 89-106, equalize 77-90 against 105-114, gradientMap 47-53 against
+  64-74. The first call in a fresh process still loses for equalize (150-174 against 113-119), gradientMap (123-156
+  against 74-82) and colorBalance (120-144 against 113-120); those are fresh pages of the module. 2026-12-19 (step 2):
+  raster is in formatWarm.ts's PACKAGES (warm.ts is its warm-up: one warmWith listing every routed op) and picturesWarm.ts
+  starts it with warmFormat, once per page, the first time picture work is likely (a drawing with an image in it, a picture
+  selected, the Bitmap menu or a picture tool opened, the Photoshop look chosen), so the warm-up runs hot in a worker and once here. Its first calls then win at 512² for every op,
+  and at 2048² for gradientOf, transform and turn; equalize, gradientMap and colorBalance still lose (RUST-COVERAGE.md
+  has the numbers). raster at 2048² polygonMask (200 points)
   33.6 against 32.0 ms, brushDab 13.4 against 11.9, sampled colorRange 141 against 116, the lasso's gradientOf 128
-  against 106: copies in and out dominate.
+  against 106: copies in and out dominate. 2026-12-19 (fresh Node, load about 9, 2048², module now against TypeScript):
+  polygonMask warm 26 to 28 against 32 to 37 ms, first call 67 to 81 against 40 to 45 (polygon's coverage was one f64 per
+  pixel of the picture, 32 MB fresh on each call; now one row, and the answer written in place); colorRange warm 65 to 68
+  against 61 to 86, first 103 to 124 against 84 to 98; gradientOf warm 129 to 170 against 155 to 195, first 172 to 196
+  against 149 to 182; brushDab 2048² warm 59 to 63 against 53 to 70, first 63 to 72 against 56 to 72 (it copies the 4 MB
+  mask in and out per dab, now held: see the step 3 note below). The first calls still lose (fresh pages in the module). The
+  per-pixel Math.hypot is now format's js::hypot (V8's algorithm in Rust) in raster's colorRange and gradientOf, not the
+  engine's: 2026-12-19, 2048² warm, gradientOf 33 to 38 ms against 149 to 185 TypeScript (was 129 to 170 against
+  155 to 195), colorRange 57 to 81 against 62 to 84. Bit-equal to Node's Math.hypot over 20,000,000 pairs and triples
+  (hypotWasm.check.ts --full; 200,000 by default). Safari's Math.hypot can differ in its last bit from V8's; the module
+  now follows V8, so a Safari run of colorRange or gradientOf may differ from its TypeScript in that bit.
+  2026-12-19, step 3 (brushDab): the brush stroke's mask is held in the module between its dabs (BrushStroke in
+  select/ops.ts; ops 813 to 816 in mask.rs; a dab sends its centre, radius and value, and the tool reads the mask back
+  once per flush). 2048², per dab: 0.02 ms held, against 0.07 TypeScript and 0.73 for the per-dab module call (op 807,
+  which copied the whole mask each dab); first dab 0.23 to 0.28 against 0.40 to 0.48 TypeScript; a 200-dab stroke with
+  its read-back 7.4 to 7.8 ms against 14.4 to 15.2. The stroke's construction (one copy into the module) is not in these
+  numbers. Dropped by end() (the pointer's up), and when the stroke is collected without it (a FinalizationRegistry);
+  with no module, or one that stops answering, the stroke replays on a TypeScript copy (brushStrokeWasm.check.ts: 171
+  checks, the module gone mid-stroke included).
+  2026-12-19, step 4 (first calls): what lost the first call was the compiled code, not the copies. A big loop's first
+  call runs the baseline code (V8 optimises in the background, and a running call does not switch over), so the warm-up
+  must run long enough for the optimised code to exist: 20 ms (the default) left equalize's first call at 175 ms
+  against 91 after 1.5 s of warm-up (its warm median 84). formatWarm.ts's HOT_MS gives raster 2 s in the worker
+  (off the page's thread). 2026-12-19, step 5 (lazy): the warm-up no longer starts on every editor load. In real Chromium
+  (Playwright, dev server, the lazy warm-up finished at 2.0 to 2.1 s, first call at 2048²): desaturate 14 ms against
+  TypeScript's 23.8, equalize 75 against 83, gradientMap 43 against 42 (level). HOT_MS stays at 2 s. With that, at 2048² every first call wins or ties against TypeScript (colorBalance 61-64
+  against 80, gradientMap 38-40 against 52-53, gradientOf 34-38 against 145-155, equalize 83-95 against 83-97 level).
+  The three whole-picture ops also write their answers straight into the answer (colour.rs: map_rgb_into,
+  remap_luma_into, gradient_map_into, equalize_into, colour_balance_into): one picture copy fewer each; that did not
+  show in the first call (the tier-up did) but it is one less 16 MB copy a call.
 - vwx part 8 small calls, per call: countOf 1.10 against 0.30 µs, cloudToMeshFile (40 points) 12.2 against 1.9,
   sheetEntriesFilled 0.45 against 0.04, moduleReadsNodes 0.40 against 0.01, growBoxFaces 2.5 against 1.7; whole
   calls: flatParts (20 parts) 1.56 against 0.88 ms, sourceDataProblems (400 polygons) 2.21 against 1.57 ms;

@@ -14,7 +14,11 @@
 //! Every number is a finite f64 of at most 1e12 and every size a whole positive count; the TypeScript checks that
 //! before it calls, so an out-of-range input never reaches here as a number that would overflow a sort.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use rodeo_format::js;
+use rodeo_format::wasm::{held_changed, release};
 use rodeo_format::Value;
 
 use crate::blend::{blend_pixel, mode_of};
@@ -51,13 +55,22 @@ pub fn rect_mask(w: usize, h: usize, x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<
 /// of each pixel when not). `pts` are the points in order, the last joined back to the first.
 pub fn polygon_mask(w: usize, h: usize, pts: &[(f64, f64)], anti_alias: bool) -> Vec<u8> {
     let mut out = vec![0u8; w * h];
+    polygon_fill(w, h, pts, anti_alias, &mut out);
+    out
+}
+
+/// polygonMask into `out` (w × h, zeroed). Each sub-sample row of a pixel row only touches that pixel row, so the
+/// coverage is summed in one row's buffer (the same additions, in the same order, into each pixel as before), not one
+/// f64 per pixel of the whole picture.
+pub fn polygon_fill(w: usize, h: usize, pts: &[(f64, f64)], anti_alias: bool, out: &mut [u8]) {
     if pts.len() < 3 {
-        return out;
+        return;
     }
     let sub = if anti_alias { 4usize } else { 1 };
-    let mut acc = vec![0f64; w * h];
+    let mut acc = vec![0f64; w];
     let mut xs: Vec<f64> = Vec::new();
     for y in 0..h {
+        acc.iter_mut().for_each(|a| *a = 0.0);
         for s in 0..sub {
             let yy = y as f64 + (s as f64 + 0.5) / sub as f64;
             xs.clear();
@@ -77,7 +90,7 @@ pub fn polygon_mask(w: usize, h: usize, pts: &[(f64, f64)], anti_alias: bool) ->
                 if !anti_alias {
                     let mut x = js::max(0.0, (xa - 0.5).ceil());
                     while x < w as f64 && x + 0.5 < xb {
-                        acc[y * w + x as usize] += 1.0;
+                        acc[x as usize] += 1.0;
                         x += 1.0;
                     }
                 } else {
@@ -85,7 +98,7 @@ pub fn polygon_mask(w: usize, h: usize, pts: &[(f64, f64)], anti_alias: bool) ->
                     while x < w as f64 && x < xb {
                         let cover = js::min(xb, x + 1.0) - js::max(xa, x);
                         if cover > 0.0 {
-                            acc[y * w + x as usize] += cover;
+                            acc[x as usize] += cover;
                         }
                         x += 1.0;
                     }
@@ -93,11 +106,10 @@ pub fn polygon_mask(w: usize, h: usize, pts: &[(f64, f64)], anti_alias: bool) ->
                 k += 2;
             }
         }
+        for (o, a) in out[y * w..(y + 1) * w].iter_mut().zip(acc.iter()) {
+            *o = to255((a / sub as f64) * 255.0);
+        }
     }
-    for p in 0..out.len() {
-        out[p] = to255((acc[p] / sub as f64) * 255.0);
-    }
-    out
 }
 
 /// ellipseMask: the polygon of an ellipse inscribed in the box, with 96 to 4096 points by its larger radius.
@@ -175,7 +187,7 @@ pub fn quick_dab(src: &[u8], w: usize, h: usize, mask: &mut [u8], cx: f64, cy: f
                 continue;
             }
             let i = (y as usize * w + x as usize) * 4;
-            spread += js::hypot3(src[i] as f64 - mr, src[i + 1] as f64 - mg, src[i + 2] as f64 - mb);
+            spread += v8_hypot3(src[i] as f64 - mr, src[i + 1] as f64 - mg, src[i + 2] as f64 - mb);
         }
     }
     let tol = clamp(14.0 + 2.0 * (spread / n), 14.0, 70.0);
@@ -232,7 +244,7 @@ pub fn brush_dab(mask: &mut [u8], w: usize, h: usize, cx: f64, cy: f64, radius: 
     let fall = js::max(1e-6, r - solid);
     for y in js::max(0.0, (cy - r).floor()) as i64..=js::min((h as f64) - 1.0, (cy + r).ceil()) as i64 {
         for x in js::max(0.0, (cx - r).floor()) as i64..=js::min((w as f64) - 1.0, (cx + r).ceil()) as i64 {
-            let d = js::hypot2(x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
+            let d = v8_hypot2(x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
             if d > r {
                 continue;
             }
@@ -307,8 +319,7 @@ pub fn hue_distance(a: f64, c: f64) -> f64 {
 /// colorRange (ops.ts): how much of each pixel is in the range `kind` (its index in RANGE_KINDS: 0 sampled, 1 reds,
 /// 2 yellows, 3 greens, 4 cyans, 5 blues, 6 magentas, 7 highlights, 8 midtones, 9 shadows, 10 skin), with `fuzz`
 /// (0 to 200) widening the band. Sampled measures from `sample`. Pixels under half alpha are never in it.
-pub fn color_range(src: &[u8], w: usize, h: usize, kind: usize, fuzz: f64, sample: [f64; 3]) -> Vec<u8> {
-    let mut out = vec![0u8; w * h];
+pub fn color_range(src: &[u8], w: usize, h: usize, kind: usize, fuzz: f64, sample: [f64; 3], out: &mut [u8]) {
     let f = clamp01(fuzz, 0.0, 200.0);
     let hue_band = |c: f64, width: f64, hue: f64, s: f64| clamp01(1.0 - hue_distance(hue, c) / width, 0.0, 1.0) * clamp01(s / 0.1, 0.0, 1.0);
     for p in 0..w * h {
@@ -322,7 +333,7 @@ pub fn color_range(src: &[u8], w: usize, h: usize, kind: usize, fuzz: f64, sampl
         let (hue, s, l) = hsl(r, g, b);
         let m = match kind {
             0 => {
-                let d = js::hypot3(r - sample[0], g - sample[1], b - sample[2]);
+                let d = v8_hypot3(r - sample[0], g - sample[1], b - sample[2]);
                 clamp01(1.0 - d / (12.0 + f * 1.2), 0.0, 1.0)
             }
             1 => hue_band(0.0, 30.0 + f * 0.35, hue, s),
@@ -345,24 +356,56 @@ pub fn color_range(src: &[u8], w: usize, h: usize, kind: usize, fuzz: f64, sampl
         };
         out[p] = to255(m * 255.0);
     }
-    out
 }
 
 /// gradientOf (ops.ts): each pixel's gradient strength, the luma's central differences across it, Float32 stores.
-pub fn gradient_of(d: &[u8], w: usize, h: usize) -> Vec<f32> {
+/// gradientOf's answer, a Float32Array (tag 10, a u32 count, the items), written straight into it. Luma is worked out
+/// three rows at a time (the row above, this one, the row below, clamped at the edges as the TypeScript clamps), the
+/// same values, so no whole-picture luma array is made.
+pub fn gradient_answer(d: &[u8], w: usize, h: usize) -> Value {
     let n = w * h;
-    let l: Vec<f32> = (0..n)
-        .map(|p| (0.299 * d[p * 4] as f64 + 0.587 * d[p * 4 + 1] as f64 + 0.114 * d[p * 4 + 2] as f64) as f32)
-        .collect();
-    let mut g = vec![0f32; n];
-    for y in 0..h {
-        for x in 0..w {
-            let gx = l[y * w + (x + 1).min(w - 1)] as f64 - l[y * w + x.saturating_sub(1)] as f64;
-            let gy = l[(y + 1).min(h - 1) * w + x] as f64 - l[y.saturating_sub(1) * w + x] as f64;
-            g[y * w + x] = js::hypot2(gx, gy) as f32;
-        }
+    let mut out = vec![0u8; 5 + 4 * n];
+    out[0] = 10;
+    out[1..5].copy_from_slice(&(n as u32).to_le_bytes());
+    if n == 0 {
+        return bytes_to_value(out);
     }
-    g
+    let lum_row = |y: usize, row: &mut [f32]| {
+        for (x, v) in row.iter_mut().enumerate() {
+            let p = (y * w + x) * 4;
+            *v = (0.299 * d[p] as f64 + 0.587 * d[p + 1] as f64 + 0.114 * d[p + 2] as f64) as f32;
+        }
+    };
+    let mut prev = vec![0f32; w];
+    let mut cur = vec![0f32; w];
+    let mut next = vec![0f32; w];
+    lum_row(0, &mut cur);
+    for y in 0..h {
+        if y + 1 < h {
+            lum_row(y + 1, &mut next);
+        }
+        let up: &[f32] = if y == 0 { &cur } else { &prev };
+        let down: &[f32] = if y + 1 == h { &cur } else { &next };
+        for x in 0..w {
+            let gx = cur[(x + 1).min(w - 1)] as f64 - cur[x.saturating_sub(1)] as f64;
+            let gy = down[x] as f64 - up[x] as f64;
+            let o = 5 + 4 * (y * w + x);
+            out[o..o + 4].copy_from_slice(&(v8_hypot2(gx, gy) as f32).to_le_bytes());
+        }
+        std::mem::swap(&mut prev, &mut cur);
+        std::mem::swap(&mut cur, &mut next);
+    }
+    bytes_to_value(out)
+}
+
+/// An encoded answer's bytes as the module's answer (see rodeo_format's `encoded`); a library build gets no answer of this
+/// kind, so it is decoded back to the typed array.
+fn bytes_to_value(out: Vec<u8>) -> Value {
+    if cfg!(target_arch = "wasm32") {
+        rodeo_format::wasm::encoded(out)
+    } else {
+        Value::F32s(out[5..].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+    }
 }
 
 fn bytes_of(v: &Value) -> Result<&[u8], String> {
@@ -378,6 +421,73 @@ fn flag(v: &Value) -> bool {
 
 fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
+}
+
+/// A brush stroke's mask, held in the module between its dabs (ops 813 to 816): each dab then sends its centre and radius,
+/// not the whole mask. Keyed by the caller's key; the module keeps each one until it is dropped (rodeo_held counts them).
+struct HeldMask {
+    w: usize,
+    h: usize,
+    data: Vec<u8>,
+}
+
+thread_local! {
+    static HELD_MASKS: RefCell<HashMap<u32, HeldMask>> = RefCell::new(HashMap::new());
+}
+
+/// Holds a copy of `data` (w × h bytes) under `key`, replacing any copy under it (op 813).
+fn hold_mask(key: u32, w: usize, h: usize, data: &[u8]) -> Result<Value, String> {
+    if data.len() != w * h {
+        return Err("hold: the mask is not w × h bytes".into());
+    }
+    HELD_MASKS.with(|m| {
+        let mut m = m.borrow_mut();
+        let before = m.len();
+        m.insert(key, HeldMask { w, h, data: data.to_vec() });
+        held_changed(before, m.len());
+    });
+    Ok(Value::Bool(true))
+}
+
+/// One brush dab on the held mask under `key` (op 814): brush_dab's arithmetic, on the copy the module keeps.
+fn held_dab(key: u32, cx: f64, cy: f64, radius: f64, value: f64, hardness: f64) -> Result<Value, String> {
+    HELD_MASKS.with(|m| {
+        let mut m = m.borrow_mut();
+        let held = m.get_mut(&key).ok_or("brushDab: no held mask under that key")?;
+        brush_dab(&mut held.data, held.w, held.h, cx, cy, radius, value, hardness);
+        Ok(Value::Bool(true))
+    })
+}
+
+/// A copy of the held mask under `key` (op 815), as the answer's bytes.
+fn held_read(key: u32) -> Result<Value, String> {
+    HELD_MASKS.with(|m| {
+        let m = m.borrow();
+        let held = m.get(&key).ok_or("brushDab: no held mask under that key")?;
+        Ok(crate::bytes_answer(held.data.len(), |out| out.copy_from_slice(&held.data)))
+    })
+}
+
+/// Drops the held mask under `key` (op 816), if there is one.
+fn held_drop(key: u32) -> Value {
+    HELD_MASKS.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.remove(&key).is_some() {
+            release(1);
+        }
+    });
+    Value::Bool(true)
+}
+
+/// Math.hypot of two and of three, as V8 computes it (format's js::hypot, pure Rust). colorRange's and gradientOf's
+/// per-pixel distances use these, so the module does not cross into the engine for each pixel. Safari's Math.hypot may
+/// differ in its last bit (format's js.rs says so); the check in raster/src/select/hypotWasm.check.ts pins V8's bits.
+fn v8_hypot2(a: f64, b: f64) -> f64 {
+    js::hypot(&[a, b])
+}
+
+fn v8_hypot3(a: f64, b: f64, c: f64) -> f64 {
+    js::hypot(&[a, b, c])
 }
 
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
@@ -405,13 +515,15 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         3 => {
             let xy = input.at(2).nums().unwrap_or_default();
             let pts: Vec<(f64, f64)> = xy.chunks_exact(2).map(|c| (c[0], c[1])).collect();
-            Ok(Value::Bytes(polygon_mask(w, h, &pts, flag(input.at(3)))))
+            let anti_alias = flag(input.at(3));
+            Ok(crate::bytes_answer(w * h, |out| polygon_fill(w, h, &pts, anti_alias, out)))
         }
         4 => {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
             let src = bytes_of(input.at(0))?;
             let sample = [num(input.at(5)), num(input.at(6)), num(input.at(7))];
-            Ok(Value::Bytes(color_range(src, w, h, num(input.at(3)) as usize, num(input.at(4)), sample)))
+            let (kind, fuzz) = (num(input.at(3)) as usize, num(input.at(4)));
+            Ok(crate::bytes_answer(w * h, |out| color_range(src, w, h, kind, fuzz, sample, out)))
         }
         5 => {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
@@ -425,15 +537,21 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         6 => {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
             let src = bytes_of(input.at(0))?;
-            let mut mask = bytes_of(input.at(3))?.to_vec();
-            quick_dab(src, w, h, &mut mask, num(input.at(4)), num(input.at(5)), num(input.at(6)), flag(input.at(7)));
-            Ok(Value::Bytes(mask))
+            let start = bytes_of(input.at(3))?;
+            let (cx, cy, radius, add) = (num(input.at(4)), num(input.at(5)), num(input.at(6)), flag(input.at(7)));
+            Ok(crate::bytes_answer(start.len(), |mask| {
+                mask.copy_from_slice(start);
+                quick_dab(src, w, h, mask, cx, cy, radius, add);
+            }))
         }
         7 => {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
-            let mut mask = bytes_of(input.at(0))?.to_vec();
-            brush_dab(&mut mask, w, h, num(input.at(3)), num(input.at(4)), num(input.at(5)), num(input.at(6)), num(input.at(7)));
-            Ok(Value::Bytes(mask))
+            let start = bytes_of(input.at(0))?;
+            let (cx, cy, radius, value, hardness) = (num(input.at(3)), num(input.at(4)), num(input.at(5)), num(input.at(6)), num(input.at(7)));
+            Ok(crate::bytes_answer(start.len(), |mask| {
+                mask.copy_from_slice(start);
+                brush_dab(mask, w, h, cx, cy, radius, value, hardness);
+            }))
         }
         8 => {
             let src = match input.at(0) {
@@ -441,15 +559,18 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 _ => None,
             };
             let (w, h) = (num(input.at(2)) as usize, num(input.at(3)) as usize);
-            let mut dst = bytes_of(input.at(1))?.to_vec();
+            let start = bytes_of(input.at(1))?;
             let coverage = match input.at(4) {
                 Value::Bytes(b) => Some(b.as_slice()),
                 _ => None,
             };
             let rgb = [num(input.at(5)), num(input.at(6)), num(input.at(7))];
             let mode = mode_of(num(input.at(9)) as usize).ok_or("solidFill's mode is not a blend mode the module runs")?;
-            solid_fill(src, &mut dst, w * h, coverage, rgb, num(input.at(8)), mode);
-            Ok(Value::Bytes(dst))
+            let opacity = num(input.at(8));
+            Ok(crate::bytes_answer(start.len(), |dst| {
+                dst.copy_from_slice(start);
+                solid_fill(src, dst, w * h, coverage, rgb, opacity, mode);
+            }))
         }
         9 => {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
@@ -458,8 +579,23 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         }
         10 => {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
-            Ok(Value::F32s(gradient_of(bytes_of(input.at(0))?, w, h)))
+            Ok(gradient_answer(bytes_of(input.at(0))?, w, h))
         }
+        // 811 and 812: Math.hypot of each pair (811) or triple (812) of a flat list, for hypotWasm.check.ts.
+        11 => Ok(Value::F64s(input.at(0).nums().unwrap_or_default().chunks_exact(2).map(|c| v8_hypot2(c[0], c[1])).collect())),
+        12 => Ok(Value::F64s(input.at(0).nums().unwrap_or_default().chunks_exact(3).map(|c| v8_hypot3(c[0], c[1], c[2])).collect())),
+        // 813 to 816: a brush stroke's held mask (hold, dab, read, drop), keyed by input 0 (see HeldMask)
+        13 => hold_mask(num(input.at(0)) as u32, num(input.at(1)) as usize, num(input.at(2)) as usize, bytes_of(input.at(3))?),
+        14 => held_dab(
+            num(input.at(0)) as u32,
+            num(input.at(1)),
+            num(input.at(2)),
+            num(input.at(3)),
+            num(input.at(4)),
+            num(input.at(5)),
+        ),
+        15 => held_read(num(input.at(0)) as u32),
+        16 => Ok(held_drop(num(input.at(0)) as u32)),
         _ => Err(format!("no operation {own} in mask")),
     }
 }

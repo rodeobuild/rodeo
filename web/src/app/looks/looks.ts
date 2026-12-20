@@ -31,6 +31,7 @@ import { lookButton, refreshButtons, runCommand, setGlyphs, setLookDeps } from "
 import { setLookView } from "./viewLook.ts";
 import { mountTray } from "./tray.ts";
 import type { Command, LookId, LookSpec } from "./types.ts";
+import { warmPictures } from "../picturesWarm.ts";
 
 /** The looks in the menu's order: Rodeo, then the others by name. */
 export const LOOKS: readonly { readonly id: LookId; readonly name: string; readonly load: () => Promise<LookSpec> }[] = [
@@ -463,6 +464,8 @@ function arrangementOf(look: LookSpec): unknown {
 
 /** Changes the look: keeps the one left's arrangement, theme and panes, and brings the new one's (or its start). */
 export function setLook(id: LookId): Promise<void> {
+  // the Photoshop look is picture work: it starts raster's warm-up (picturesWarm.ts: once per page)
+  if (id === "photoshop") warmPictures();
   switching = switching.then(async () => {
     if (!host || id === current) return;
     const entry = LOOKS.find((l) => l.id === id);

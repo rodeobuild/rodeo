@@ -93,7 +93,20 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   // the Allplan reader's module and its warm-up (index.ts: parseAllplan on warm.ts's made-up drawing), so a small .ndw read
   // after the file is chosen doesn't pay the first call's compile (cold, under about 10 prisms, the module lost about 1 ms)
   allplan: () => import("@rodeo.build/allplan"),
+  // the raster module's warm-up (warm.ts: one made-up call per routed adjustment and selection op: desaturate, equalize,
+  // gradient map, colour balance, polygon, colour range, gradientOf, transform, turn), so the first Adjustment or
+  // selection on a picture runs compiled code
+  raster: () => import("@rodeo.build/raster/warm"),
 };
+
+/**
+ * How long a package's warm-up runs hot in its worker (warmModule's ms), where it is longer than the default (format's
+ * WARM_HOT_MS, 20 ms). raster's whole-picture ops are large loops: V8 optimises them in the background, and a call that
+ * starts before it has finished runs the compiled code. Measured 2026-12-19, 2048², Node: equalize's first call 175 ms
+ * after 20 ms of warm-up, 91 ms after 1.5 s (its warm median 84 to 89); gradientMap 109 after 1 s, 67 after 2 s (against
+ * the TypeScript's 75 to 79). The worker's time is off the page's thread; inWorker's wait is 10 s.
+ */
+const HOT_MS: Readonly<Record<string, number>> = { raster: 2000 };
 
 /**
  * The readers whose modules are only fetched and compiled ahead (formatWasm.ts's prepareModule: no warm-up calls, the
@@ -188,7 +201,7 @@ function idle(): Promise<void> {
 }
 
 /** Runs the warm-up calls on a worker's instance of `module`: whether they all ran. */
-function inWorker(module: WebAssembly.Module, calls: [number, Uint8Array][]): Promise<boolean> {
+function inWorker(module: WebAssembly.Module, calls: [number, Uint8Array][], ms?: number): Promise<boolean> {
   if (typeof Worker !== "function") return Promise.resolve(false);
   return new Promise((resolve) => {
     let worker: Worker;
@@ -206,7 +219,7 @@ function inWorker(module: WebAssembly.Module, calls: [number, Uint8Array][]): Pr
     const timer = setTimeout(() => done(false), WORKER_WAIT_MS);
     worker.onmessage = (e: MessageEvent<WarmReply>) => done(e.data.ran);
     worker.onerror = () => done(false);
-    const request: WarmRequest = { module, calls };
+    const request: WarmRequest = ms === undefined ? { module, calls } : { module, calls, ms };
     worker.postMessage(request);
   });
 }
@@ -237,7 +250,7 @@ export function warmFormat(name: string): Promise<boolean> {
       if (!slot || !module) return false;
       await idle();
       const calls = slot.warmCalls();
-      if (calls.length === 0 || !(await inWorker(module, calls))) return false;
+      if (calls.length === 0 || !(await inWorker(module, calls, HOT_MS[name]))) return false;
       slot.markWarm(module, true);
       await idle();
       slot.warmHere();
