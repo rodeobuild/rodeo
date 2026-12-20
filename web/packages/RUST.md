@@ -649,6 +649,8 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   Adler-32 trailer or trailing bytes, and gunzip doesn't check gzip's CRC-32 or ISIZE, so the two agree. Only the engine's
   DecompressionStream rejects such streams; psd and pdf, whose TypeScript reads through it, check the trailer in their crates
   to match. Left as is on purpose: a stricter codecs would refuse damaged files that open today.
+- **Raster op 1906 is taken** (render layers' unpremultiply, leftovers team, 2026-12-20): the raster package is the
+  integration session's lane; this one op was added from the editor port. Use another number for new raster ops.
 - **Teams queued and not run:** redraw-whole (the redraw's scene walk in one call), building-flat (building objects'
   meshes as flat arrays), raster-first (the raster tools ahead of the rest).
 
