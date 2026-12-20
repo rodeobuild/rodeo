@@ -173,7 +173,7 @@ fn circle_meeting(a: P, ra: f64, b: P, rb: f64) -> Option<P> {
 }
 
 /// The high button (acorn) head: a small top round, its sides arcs of the larger radius down to the rim.
-fn acorn(big_r: f64, k: f64, big: f64, small: f64) -> Vec<P> {
+pub fn acorn(big_r: f64, k: f64, big: f64, small: f64) -> Vec<P> {
     let top = p(0.0, k - small);
     let foot = p(big_r, 0.0);
     let side = match circle_meeting(foot, big, top, big - small) {

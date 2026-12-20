@@ -415,6 +415,43 @@ export function uBolt(u: UBolt, view: BoltView, beyond: number | null): BoltDraw
   return out !== NO_WASM ? boltDrawingOf(out) : uBoltTs(u, view, beyond);
 }
 
+// The one-call steps (module 23, ops 2301 to 2306, rust/src/bolt_shapes.rs's call_step): each takes its bolt and view, the
+// beyond option and the placement, and gives the drawing placed: the outlines, lines, circles and locus placed, the hidden
+// lines still in the drawing's own frame, for the redraw to dash and place. `…StepTs` is the same step in TypeScript.
+
+/** A bolt drawing placed at `at` turned by `angle` (the operations of drawingParts); its hidden lines are left unplaced. */
+export function placedBolt(d: BoltDrawing, at: Pt, angle: number): BoltDrawing {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const place = (p: Pt): Pt => ({ x: at.x + p.x * c - p.y * s, y: at.y + p.x * s + p.y * c });
+  return {
+    outlines: d.outlines.map((run) => run.map(place)),
+    lines: d.lines.map((run) => run.map(place)),
+    circles: d.circles.map((k) => ({ center: place(k.center), radius: k.radius })),
+    arcs: [],
+    hidden: d.hidden,
+    locus: place(d.locus),
+  };
+}
+
+/** A step's answer: the module's drawing when its inputs are finite and it takes them, else the TypeScript step. */
+function boltStep(op: number, numbers: readonly number[], beyond: number | null, at: Pt, angle: number, ts: () => BoltDrawing): BoltDrawing {
+  const all = [...numbers, at.x, at.y, angle, ...(beyond === null ? [] : [beyond])];
+  if (!all.every(Number.isFinite)) return ts();
+  const out = wasm.call(op, [...numbers, beyond, at.x, at.y, angle]);
+  return out !== NO_WASM ? boltDrawingOf(out) : ts();
+}
+
+/** An eye bolt placed at `at` (module op 2301). */
+export function eyeBoltStepTs(e: EyeBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt(eyeBoltTs(e, view, beyond), at, angle);
+}
+
+export function eyeBoltStep(e: EyeBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [EYE_TYPES.indexOf(e.type), ...shankNumbers(e.shank), e.inside, e.section, e.shoulder, e.shoulderHeight, VIEWS.indexOf(view)];
+  return boltStep(2301, numbers, beyond, at, angle, () => eyeBoltStepTs(e, view, beyond, at, angle));
+}
+
 // ---- swing bolts and swing eye bolts ------------------------------------------------------------
 
 /** A swing bolt: a flat head `width` across and `thickness` thick, round over its pin hole (half its width across) `shoulder` above the bearing face. */
@@ -455,6 +492,16 @@ export function swingBoltTs(s: SwingBolt, view: BoltView, beyond: number | null)
     d.lines.push(vertical(0, top + beyond, -s.shank.length - beyond), horizontal(s.shoulder, -h, h));
   }
   return { ...d, locus: hole };
+}
+
+/** A swing bolt placed at `at` turned by `angle` (module op 2302, swingBoltStep). */
+export function swingBoltStepTs(s: SwingBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt(swingBoltTs(s, view, beyond), at, angle);
+}
+
+export function swingBoltStep(s: SwingBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [...shankNumbers(s.shank), s.width, s.shoulder, s.thickness, VIEWS.indexOf(view)];
+  return boltStep(2302, numbers, beyond, at, angle, () => swingBoltStepTs(s, view, beyond, at, angle));
 }
 
 /** A swing eye bolt (DIN 444): a flat round eye `outside` across and `thickness` thick, its hole `inside`, on the shank. */
@@ -532,6 +579,16 @@ export function swingEyeBoltTs(s: SwingEyeBolt, view: BoltView, beyond: number |
   return { ...d, locus: c };
 }
 
+/** A swing eye bolt placed at `at` turned by `angle` (module op 2303, swingEyeBoltStep). */
+export function swingEyeBoltStepTs(s: SwingEyeBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt(swingEyeBoltTs(s, view, beyond), at, angle);
+}
+
+export function swingEyeBoltStep(s: SwingEyeBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [...shankNumbers(s.shank), s.inside, s.outside, s.thickness, VIEWS.indexOf(view)];
+  return boltStep(2303, numbers, beyond, at, angle, () => swingEyeBoltStepTs(s, view, beyond, at, angle));
+}
+
 // ---- T-bolts --------------------------------------------------------------------------------
 
 /** A T-bolt: a square head `head` across and `thickness` high. */
@@ -560,6 +617,16 @@ export function tBoltTs(b: TBolt, view: BoltView, beyond: number | null): BoltDr
     if (beyond !== null) d.lines.push(vertical(0, b.thickness + beyond, -b.shank.length - beyond));
   }
   return { ...d, locus: { x: 0, y: 0 } };
+}
+
+/** A T-bolt placed at `at` turned by `angle` (module op 2304, tBoltStep). */
+export function tBoltStepTs(b: TBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt(tBoltTs(b, view, beyond), at, angle);
+}
+
+export function tBoltStep(b: TBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [...shankNumbers(b.shank), b.head, b.thickness, VIEWS.indexOf(view)];
+  return boltStep(2304, numbers, beyond, at, angle, () => tBoltStepTs(b, view, beyond, at, angle));
 }
 
 // ---- U-bolts --------------------------------------------------------------------------------
@@ -618,6 +685,16 @@ export function uBoltTs(u: UBolt, view: BoltView, beyond: number | null): BoltDr
   return { ...d, locus: O };
 }
 
+/** A U-bolt placed at `at` turned by `angle` (module op 2305, uBoltStep). */
+export function uBoltStepTs(u: UBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt(uBoltTs(u, view, beyond), at, angle);
+}
+
+export function uBoltStep(u: UBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [u.thread.diameter, u.thread.pitch, u.length, u.threadLength, DISPLAYS.indexOf(u.display), u.inside, VIEWS.indexOf(view)];
+  return boltStep(2305, numbers, beyond, at, angle, () => uBoltStepTs(u, view, beyond, at, angle));
+}
+
 const NUTS: readonly JNut[] = ["none", "hex", "square"];
 const WASHERS: readonly JWasher[] = ["none", "narrow", "regular", "wide"];
 
@@ -627,6 +704,16 @@ export function jBolt(j: JBolt, view: BoltView, beyond: number | null): BoltDraw
   if (!numbers.every(Number.isFinite) || (beyond !== null && !Number.isFinite(beyond))) return jBoltTs(j, view, beyond);
   const out = wasm.call(1306, [...numbers, beyond]);
   return out !== NO_WASM ? boltDrawingOf(out) : jBoltTs(j, view, beyond);
+}
+
+/** A J-bolt placed at `at` turned by `angle` (module op 2306, jBoltStep). */
+export function jBoltStepTs(j: JBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt(jBoltTs(j, view, beyond), at, angle);
+}
+
+export function jBoltStep(j: JBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [j.thread.diameter, j.thread.pitch, j.length, j.threadLength, DISPLAYS.indexOf(j.display), j.bend, j.anchor, j.right ? 1 : 0, NUTS.indexOf(j.nut), j.lockWasher ? 1 : 0, WASHERS.indexOf(j.washer), j.bearing, VIEWS.indexOf(view)];
+  return boltStep(2306, numbers, beyond, at, angle, () => jBoltStepTs(j, view, beyond, at, angle));
 }
 
 // ---- J-bolts --------------------------------------------------------------------------------
@@ -1133,6 +1220,16 @@ export function thumbScrewTs(type: ThumbType, s: ThumbSize, length: number, poin
   d.outlines.push([...sh.edge, ...mirror(up), ...[...over].reverse(), ...[...up].reverse()]);
   if (beyond !== null) d.lines.push(vertical(0, k + beyond, -length - beyond));
   return d;
+}
+
+/** A thumb screw placed at `at` turned by `angle` (module op 2307, thumbScrewStep); its hidden lines are left in the drawing's own frame. */
+export function thumbScrewStepTs(type: ThumbType, s: ThumbSize, length: number, point: ThumbPoint, display: ThreadDisplay, view: ThumbView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt({ ...thumbScrewTs(type, s, length, point, display, view, beyond), locus: { x: 0, y: 0 } }, at, angle);
+}
+
+export function thumbScrewStep(type: ThumbType, s: ThumbSize, length: number, point: ThumbPoint, display: ThreadDisplay, view: ThumbView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [THUMB_TYPES.indexOf(type), VIEWS.indexOf(view), s.thread.diameter, s.thread.pitch, s.head, s.height, s.thickness, s.middle ?? s.thickness, s.shoulder ?? s.thread.diameter, length, THUMB_POINTS.indexOf(point), DISPLAYS.indexOf(display)];
+  return boltStep(2307, numbers, beyond, at, angle, () => thumbScrewStepTs(type, s, length, point, display, view, beyond, at, angle));
 }
 
 /** A thumb screw: its head the front view's as a plate as thick as the head, its shank turned. */

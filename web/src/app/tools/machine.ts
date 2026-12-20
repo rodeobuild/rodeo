@@ -2841,10 +2841,10 @@ export class BellevilleSpringTool extends PlaceTool {
 const HIDDEN_DASH_MM = 3;
 const HIDDEN_GAP_MM = 1.5;
 
-/** Hidden lines at `at`, turned by `angle`: in the drawing's first dashed line type, or cut into dashes `scale` sizes up when it has none. */
-export function hiddenParts(lines: readonly Pt[][], scale: number, at: Pt, angle: number): Part[] {
+/** Hidden lines at `at`, turned by `angle`: in the drawing's first dashed line type, or cut into dashes `scale` sizes up when it has none. `place` turns the points (the module by default, TypeScript for a step that is placed in one call). */
+export function hiddenParts(lines: readonly Pt[][], scale: number, at: Pt, angle: number, place: typeof placed = placed): Part[] {
   const dashed = store.session?.doc.lineTypes().find((t) => t.dashes.length > 0);
-  if (dashed) return lines.map((points): Part => ({ shape: { kind: "polyline", points: placed(points, at, angle), closed: false }, attrs: { lineStyle: dashed.style } }));
+  if (dashed) return lines.map((points): Part => ({ shape: { kind: "polyline", points: place(points, at, angle), closed: false }, attrs: { lineStyle: dashed.style } }));
   // every line's dashes in one call to geom (hiddenDashes.ts); each piece is its start and end
   const dash = HIDDEN_DASH_MM * scale;
   const period = dash + HIDDEN_GAP_MM * scale;
@@ -2855,7 +2855,7 @@ export function hiddenParts(lines: readonly Pt[][], scale: number, at: Pt, angle
       { x: pieces[i], y: pieces[i + 1] },
       { x: pieces[i + 2], y: pieces[i + 3] },
     ];
-    out.push({ kind: "polyline", points: placed(ends, at, angle), closed: false });
+    out.push({ kind: "polyline", points: place(ends, at, angle), closed: false });
   }
   return out;
 }

@@ -613,9 +613,14 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
 =======
 - **Fastener plug-in redraws (fasteners.ts, 2,664 lines), the rest:** only the three rivet kinds (Large Rivet, Small
   Rivet, Rivet (DIN)) are whole in the module (op 1003). Still built per part in TypeScript with one module call per
+<<<<<<< HEAD
   outline, line or circle:
   acorn, hex cap and knurled nuts, the bolt family (eye,
   swing, T, U, J), thumb screw, carriage, lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
+=======
+  outline, line or circle: dowel, parallel, taper and cotter pins, the tubular rivet,
+  wing nuts (DIN and types A to D), retaining rings and washers, the bolt family (eye, swing, swing eye, T, U and J are whole, ops 2301 to 2306), carriage, lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
+>>>>>>> rust-fast-bolts
   are TypeScript too. fasteners.ts does not load under Node (i18n.ts uses Vite's import.meta.glob), so its Part mapping
   is checked by the typecheck and in the browser only.
 - **Editor features not started:** X-ray, Compare, the undo diff, and the object index (that team stopped). The raster
@@ -897,6 +902,7 @@ when its fix lands.
   Rivets are now one call (fastener team G, op 1003, rivetShapes.ts `rivetStep`): a rivet's family, size, length,
   heads, view, beyond and placement in, its placed outlines, lines and circles out, the heads and the check built in
   Rust. The redraw in fasteners.ts then makes its Parts from that answer, not one call per outline, line or circle.
+<<<<<<< HEAD
   Retaining rings and washers are one call (fastener team G, op 2201, ringShapes.ts `retainingRingStep`): the ring's
   arguments, placement and angle in, its placed outlines, lines and circles out, or the ringProblem code (1 to 5) for a
   refusal, from rust/src/fastener_step.rs module 22 and ring_shapes.rs's `ring_of` and `ring_problem_code`. Timed per
@@ -909,6 +915,38 @@ when its fix lands.
   9.22); stamped front 7.64 against 5.64 (TypeScript 9.42); solid top 4.41 against 4.84 (TypeScript 1.74). Per call alone
   (wingStepWasm.check.ts), solid front with dashes TypeScript 3.13 µs, module 5.89. The one call trades the crossings
   for the module's own dashing, so it is no faster than the TypeScript for the small nut's top view.
+=======
+  Hex cap nut (DIN) is one call too (machine op 2101, nutShapes.ts `hexCapNutStep`): its crown, body and
+  placement in Rust. Timed per redraw with the module in use (hexCapNutStepOld.check.ts), M10 front with centre lines: the
+  old module path 8.98 µs, one call 6.64 µs, TypeScript step 7.62 µs. The call beats the old path, not the TypeScript yet
+  (the crown and hex are the bulk of the work, so the crossing is a smaller share).
+  Acorn nut (Inch) is one call too (machine op 2102, `acornNutStep`, both crown styles): its crown from rivet_shapes' acorn.
+  Timed (acornNutStepOld.check.ts), 5/16 in low crown front: old module path 11.51 µs, one call 7.56 µs, TypeScript 9.16 µs.
+  Knurled thumb nut (DIN and Inch) is one call too (machine op 2103, `knurledNutStep`, the detail and centre lines included).
+  Timed (knurledNutStepOld.check.ts), DIN 466 M2.5 front with detail: old module path 7.85 µs, one call 6.04 µs, TypeScript 3.50 µs,
+  so the TypeScript is the fastest of the three here; the call still saves the crossings.
+  Eye bolt is one call too (machine op 2301, boltShapes.ts `eyeBoltStep`; module 23, bolt_shapes.rs `call_step`): the eye's
+  drawing and its placement in Rust. Its hidden lines stay in the drawing's own frame and are dashed and placed in
+  TypeScript (one geom call, the placement no longer one call a piece). Timed (eyeBoltStepOld.check.ts), ASME 1/2-13 shoulder
+  eye, side with centre lines: old module path 20.95 µs, one call 17.29 µs, TypeScript 24.18 µs (one run, not best of three).
+  Swing bolt is one call too (machine op 2302, boltShapes.ts `swingBoltStep`; checks swingBoltStepWasm.check.ts, 1,902 steps,
+  0 differences, and swingBoltStepOld.check.ts, 4,152 bolts, 0 differences). Timed (swingBoltStepOld.check.ts), 1/2-13 UNC
+  side with centre lines: old module path 23.08 µs, one call 20.53 µs, TypeScript 25.95 µs (one run).
+  Swing eye bolt is one call too (machine op 2303, boltShapes.ts `swingEyeBoltStep`; checks swingEyeBoltStepWasm.check.ts, 2,145
+  steps, 0 differences, and swingEyeBoltStepOld.check.ts, 4,552 bolts, 0 differences). Timed (swingEyeBoltStepOld.check.ts), M12 x 1.75
+  DIN 444 eye, side with centre lines: old module path 21.97 µs, one call 18.14 µs, TypeScript 28.06 µs (one run).
+  T-bolt, U-bolt and J-bolt are one call each too (machine ops 2304, 2305, 2306; boltShapes.ts `tBoltStep`, `uBoltStep`,
+  `jBoltStep`). Checks, each with a Wasm and an Old check: tBoltStepWasm.check.ts 2,316 steps, 0 differences, and
+  tBoltStepOld.check.ts 4,850 bolts, 0 differences; uBoltStepWasm.check.ts 2,350 steps, 0 differences, and
+  uBoltStepOld.check.ts 4,808 bolts, 0 differences; jBoltStepWasm.check.ts 954 steps, 0 differences, and jBoltStepOld.check.ts
+  2,552 bolts, 0 differences. Timed (one run each, old module path / one call / TypeScript): T-bolt 1/2-13 UNC front with
+  centre lines 22.17 / 18.71 / 25.13 µs; U-bolt 1/2-13 UNC side 22.11 / 19.32 / 25.79 µs; J-bolt 1/2-13 UNC side with a hex nut
+  57.07 / 54.06 / 173.16 µs. The J-bolt's TypeScript is the slow one (its nut and washer stack); the module is the faster here.
+  Thumb screw is one call too (machine op 2307, boltShapes.ts `thumbScrewStep`, fasteners.ts ThumbScrewTool.shapes): all four types,
+  every size, five points, the front, side and top views. Checks: thumbScrewStepWasm.check.ts, 3,744 steps, 0 differences (4 handed
+  to the TypeScript), and thumbScrewStepOld.check.ts, 5,858 screws, 0 differences. Timed (one run), #6-32 type A regular, side with
+  centre lines: old module path 5.30 µs, one call 5.01 µs, TypeScript 7.26 µs.
+>>>>>>> rust-fast-bolts
   Timed per redraw with the module in use (rivetStepOld.check.ts): large 19.05 mm button 4.27 µs on the old module
   path against 2.85 µs in one call (TypeScript 1.77); small 4.76 mm countersunk 2.08 against 1.45 (TypeScript 0.28);
   DIN 6 mm round 4.04 against 2.73 (TypeScript 1.83). The module call still costs more than the TypeScript for these

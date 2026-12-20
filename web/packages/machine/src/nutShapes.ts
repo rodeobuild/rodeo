@@ -346,3 +346,52 @@ export function knurledNut(s: KnurledSize, view: "front" | "top", detail: boolea
   const out = wasm.call(1202, [s.knurl, s.thread, s.pitch, s.collar, s.height, s.head, view, detail ? 1 : 0, beyond]);
   return out !== NO_WASM ? nutDrawingOf(out) : knurledNutTs(s, view, detail, beyond);
 }
+
+// The one-call steps (module 21, ops 2101 to 2103, rust/src/nut_shapes.rs's call_step): each takes its size and view, the
+// centre lines' reach and the placement, and gives the drawing already placed, so the redraw makes its Parts from one
+// answer. `…StepTs` is the same steps in TypeScript, the same values to the bit.
+
+/** A drawing turned by `angle` about the origin and moved to `at`: the operations of drawingParts, in the same order. */
+function placedDrawing(d: FastenerDrawing, at: Pt, angle: number): FastenerDrawing {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const place = (p: Pt): Pt => ({ x: at.x + p.x * c - p.y * s, y: at.y + p.x * s + p.y * c });
+  return {
+    outlines: d.outlines.map((run) => run.map(place)),
+    lines: d.lines.map((run) => run.map(place)),
+    circles: d.circles.map((k) => ({ center: place(k.center), radius: k.radius })),
+    arcs: [],
+    hidden: [],
+  };
+}
+
+/** A hex cap nut placed at `at` (module op 2101): its crown and body, from the front, side or top. */
+export function hexCapNutStepTs(s: CapNutSize, view: HexView, beyond: number | null, at: Pt, angle: number): FastenerDrawing {
+  return placedDrawing(crownedNutTs(hexCapNut(s), view, beyond), at, angle);
+}
+
+export function hexCapNutStep(s: CapNutSize, view: HexView, beyond: number | null, at: Pt, angle: number): FastenerDrawing {
+  const out = wasm.call(2101, [s.dome, s.height, s.hex, s.flats, view, beyond, at.x, at.y, angle]);
+  return out !== NO_WASM ? nutDrawingOf(out) : hexCapNutStepTs(s, view, beyond, at, angle);
+}
+
+/** An acorn nut in one crown style placed at `at` (module op 2102). */
+export function acornNutStepTs(s: AcornSize, style: CrownStyle, view: HexView, beyond: number | null, at: Pt, angle: number): FastenerDrawing {
+  return placedDrawing(crownedNutTs(acornNut(s, style), view, beyond), at, angle);
+}
+
+export function acornNutStep(s: AcornSize, style: CrownStyle, view: HexView, beyond: number | null, at: Pt, angle: number): FastenerDrawing {
+  const c = s[style];
+  const out = wasm.call(2102, [s.flats, s.crown, c.height, c.hex, c.nose, c.body, view, beyond, at.x, at.y, angle]);
+  return out !== NO_WASM ? nutDrawingOf(out) : acornNutStepTs(s, style, view, beyond, at, angle);
+}
+
+/** A knurled thumb nut placed at `at` (module op 2103), from the front or the top. */
+export function knurledNutStepTs(s: KnurledSize, view: "front" | "top", detail: boolean, beyond: number | null, at: Pt, angle: number): FastenerDrawing {
+  return placedDrawing(knurledNutTs(s, view, detail, beyond), at, angle);
+}
+
+export function knurledNutStep(s: KnurledSize, view: "front" | "top", detail: boolean, beyond: number | null, at: Pt, angle: number): FastenerDrawing {
+  const out = wasm.call(2103, [s.knurl, s.thread, s.pitch, s.collar, s.height, s.head, view, detail ? 1 : 0, beyond, at.x, at.y, angle]);
+  return out !== NO_WASM ? nutDrawingOf(out) : knurledNutStepTs(s, view, detail, beyond, at, angle);
+}

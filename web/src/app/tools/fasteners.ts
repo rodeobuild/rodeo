@@ -60,8 +60,13 @@ import {
 import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 import { axisProfile, bored, circleOutline, lathe, onEdge, onLayer, prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { as3D } from "./solidTool.ts";
+<<<<<<< HEAD
 import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, wingProblemWords, wingStep, type Wing, type WingSize, type WingView } from "@rodeo.build/machine/wingShapes";
 import { ACORN_INCH, acornNut, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, KNURLED_DIN, KNURLED_INCH, knurledNut, type CrownStyle, type HexView, type KnurledSize } from "@rodeo.build/machine/nutShapes";
+=======
+import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, type Wing, type WingSize, type WingView } from "@rodeo.build/machine/wingShapes";
+import { ACORN_INCH, acornNut, acornNutStep, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, hexCapNutStep, KNURLED_DIN, KNURLED_INCH, knurledNut, knurledNutStep, type CrownStyle, type HexView, type KnurledSize } from "@rodeo.build/machine/nutShapes";
+>>>>>>> rust-fast-bolts
 import {
   DIN_HEAD_STANDARD,
   DIN_RIVET_SIZES,
@@ -98,7 +103,13 @@ import {
   jBoltProblem,
   SWING_EYE_THREADS,
   swingBolt,
+  swingBoltStep,
   swingEyeBolt,
+  swingEyeBoltStep,
+  tBoltStep,
+  thumbScrewStep,
+  jBoltStep,
+  uBoltStep,
   swingEyeProblem,
   swingEyeSizes,
   swingProblem,
@@ -127,6 +138,7 @@ import {
   type ThumbView,
   type UBolt,
   eyeBoltSolid,
+  eyeBoltStep,
   jBoltSolid,
   swingBoltSolid,
   swingEyeSolid,
@@ -134,7 +146,7 @@ import {
   thumbScrewSolid,
   uBoltSolid,
 } from "@rodeo.build/machine/boltShapes";
-import { placed } from "@rodeo.build/stage/detailShapes";
+import { placed, placedTs } from "@rodeo.build/stage/detailShapes";
 import { lockProblem, lockWasher, nut, nutBody, nutProblem, plainWasher, washerProblem, type FastenerStandard, type FastenerView, type NutSize, type NutType, type PlainWasher, type WasherType } from "@rodeo.build/machine/fastenerShapes";
 import { LOCK_TYPES, NUT_TYPES, WASHER_TYPES } from "../fastenerTables.ts";
 import { combination, combinationProblem, combinationSolid, itemHeight, screw, screwProblem, underHead, type Combination, type Screw, type ScrewHead, type StackItem } from "@rodeo.build/machine/screwShapes";
@@ -982,9 +994,26 @@ const HEX_VIEWS: readonly View<HexView>[] = [
 ];
 const HEX_NOTE = "Front looks across the corners, Side across the flats.";
 
+/** A placed nut drawing's Parts: its outlines, lines and circles (from one module call). */
+function placedParts(d: FastenerDrawing): Part[] {
+  return [
+    ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+    ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+    ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+  ];
+}
+
 export class AcornNutTool extends PinTool<HexView> {
   override solid(): Solid {
     return crownedNutSolid(acornNut(this.size, this.style));
+  }
+
+  /** The nut placed in one call (machine op 2102, acornNutStep). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    startMachineWasm();
+    return placedParts(acornNutStep(this.size, this.style, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle));
   }
 
   readonly id = "acornnut";
@@ -1020,6 +1049,14 @@ export class AcornNutTool extends PinTool<HexView> {
 export class HexCapNutTool extends PinTool<HexView> {
   override solid(): Solid {
     return crownedNutSolid(hexCapNut(this.size));
+  }
+
+  /** The nut placed in one call (machine op 2101, hexCapNutStep). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    startMachineWasm();
+    return placedParts(hexCapNutStep(this.size, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle));
   }
 
   readonly id = "hexcapnut";
@@ -1091,6 +1128,14 @@ abstract class KnurledNutTool extends PinTool<"front" | "top"> {
 
   protected drawing(view: "front" | "top", beyond: number | null): HoleDrawing {
     return knurledNut(this.size, view, this.detail, beyond);
+  }
+
+  /** The nut placed in one call (machine op 2103, knurledNutStep), for both the DIN and the inch sizes. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    startMachineWasm();
+    return placedParts(knurledNutStep(this.size, this.view, this.detail, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle));
   }
 }
 
@@ -1547,10 +1592,33 @@ abstract class BoltTool extends PinTool<BoltView> {
     return d;
   }
 
+  /** The bolt placed at `at` in one call (a routed step, machine op 23xx), null where it has no drawing; undefined where the bolt has no step yet. */
+  protected step(_view: BoltView, _beyond: number | null, _at: Pt, _angle: number): BoltDrawing | null | undefined {
+    return undefined;
+  }
+
   protected shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const stepped = this.step(this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle);
+    if (stepped !== undefined) {
+      if (stepped === null) return null;
+      const parts = steppedParts(stepped, scale, at, angle);
+      return this.hasLocus && this.locus ? [...parts, { kind: "locus", at: stepped.locus }] : parts;
+    }
     const parts = super.shapes(at, angle);
     return parts && this.hasLocus && this.locus ? [...parts, { kind: "locus", at: placed([this.centre], at, angle)[0] }] : parts;
   }
+}
+
+/** A bolt step's drawing as Parts: its outlines, lines and circles placed already, its hidden lines dashed and placed here. */
+function steppedParts(d: BoltDrawing, scale: number, at: Pt, angle: number): Part[] {
+  return [
+    ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+    ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+    ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+    ...hiddenParts(d.hidden, scale, at, angle, placedTs),
+  ];
 }
 
 const SHANK_FIELDS: readonly BoltField[] = [
@@ -1606,6 +1674,15 @@ export class EyeBoltTool extends BoltTool {
     return this.problem ? null : eyeBolt(e, view, beyond);
   }
 
+  /** The eye bolt placed in one call (machine op 2301, eyeBoltStep). */
+  protected override step(view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing | null | undefined {
+    const e = this.eye();
+    this.problem = eyeProblem(e);
+    if (this.problem) return null;
+    startMachineWasm();
+    return eyeBoltStep(e, view, beyond, at, angle);
+  }
+
   override solid(): Solid | null {
     const e = this.eye();
     return eyeProblem(e) ? null : onLayer(eyeBoltSolid(e));
@@ -1644,6 +1721,15 @@ export class SwingBoltTool extends BoltTool {
     return this.problem ? null : swingBolt(s, view, beyond);
   }
 
+  /** The swing bolt placed in one call (machine op 2302, swingBoltStep). */
+  protected override step(view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing | null | undefined {
+    const s = this.swing();
+    this.problem = swingProblem(s);
+    if (this.problem) return null;
+    startMachineWasm();
+    return swingBoltStep(s, view, beyond, at, angle);
+  }
+
   override solid(): Solid | null {
     const s = this.swing();
     return swingProblem(s) ? null : onLayer(swingBoltSolid(s));
@@ -1675,6 +1761,15 @@ export class SwingEyeBoltTool extends BoltTool {
     const s = this.swing();
     this.problem = swingEyeProblem(s);
     return this.problem ? null : swingEyeBolt(s, view, beyond);
+  }
+
+  /** The swing eye bolt placed in one call (machine op 2303, swingEyeBoltStep). */
+  protected override step(view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing | null | undefined {
+    const s = this.swing();
+    this.problem = swingEyeProblem(s);
+    if (this.problem) return null;
+    startMachineWasm();
+    return swingEyeBoltStep(s, view, beyond, at, angle);
   }
 
   override solid(): Solid | null {
@@ -1711,6 +1806,15 @@ export class TBoltTool extends BoltTool {
     return this.problem ? null : tBolt(b, view, beyond);
   }
 
+  /** The T-bolt placed in one call (machine op 2304, tBoltStep). */
+  protected override step(view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing | null | undefined {
+    const b = this.tee();
+    this.problem = tBoltProblem(b);
+    if (this.problem) return null;
+    startMachineWasm();
+    return tBoltStep(b, view, beyond, at, angle);
+  }
+
   override solid(): Solid | null {
     const b = this.tee();
     return tBoltProblem(b) ? null : onLayer(tBoltSolid(b));
@@ -1741,6 +1845,15 @@ export class UBoltTool extends BoltTool {
     const u = this.u();
     this.problem = uBoltProblem(u);
     return this.problem ? null : uBolt(u, view, beyond);
+  }
+
+  /** The U-bolt placed in one call (machine op 2305, uBoltStep). */
+  protected override step(view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing | null | undefined {
+    const u = this.u();
+    this.problem = uBoltProblem(u);
+    if (this.problem) return null;
+    startMachineWasm();
+    return uBoltStep(u, view, beyond, at, angle);
   }
 
   override solid(): Solid | null {
@@ -1819,6 +1932,15 @@ export class JBoltTool extends BoltTool {
     return this.problem ? null : jBolt(j, view, beyond);
   }
 
+  /** The J-bolt placed in one call (machine op 2306, jBoltStep). */
+  protected override step(view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing | null | undefined {
+    const j = this.j();
+    this.problem = jBoltProblem(j);
+    if (this.problem) return null;
+    startMachineWasm();
+    return jBoltStep(j, view, beyond, at, angle);
+  }
+
   override solid(): Solid | null {
     const j = this.j();
     return jBoltProblem(j) ? null : onLayer(jBoltSolid(j));
@@ -1892,6 +2014,18 @@ export class ThumbScrewTool extends PinTool<ThumbView> {
     const length = this.increments ? thumbLength(this.size, this.length) : this.length;
     this.problem = thumbProblem(this.size, length, this.point);
     return this.problem ? null : thumbScrew(this.type, this.size, length, this.point, this.display, view, beyond);
+  }
+
+  /** The thumb screw's Parts at `at`, placed in one call (machine op 2307, thumbScrewStep). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const length = this.increments ? thumbLength(this.size, this.length) : this.length;
+    this.problem = thumbProblem(this.size, length, this.point);
+    if (this.problem) return null;
+    startMachineWasm();
+    const beyond = this.centreLines ? CENTRE_BEYOND_MM * scale : null;
+    return steppedParts(thumbScrewStep(this.type, this.size, length, this.point, this.display, this.view, beyond, at, angle), scale, at, angle);
   }
 
   override solid(): Solid | null {
