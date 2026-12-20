@@ -15,6 +15,7 @@ pub mod bounds;
 pub mod bvh_build;
 pub mod boundary;
 pub mod chain;
+pub mod covered_lines;
 pub mod cutting;
 pub mod deform;
 pub mod extract;
@@ -83,6 +84,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         16 => beam_hits::call(own, input),
         17 => custom_shape_math::call(own, input),
         18 => hidden_dashes::call(own, input),
+        19 => covered_lines::call(own, input),
         40 => mesh_pick::call(own, input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),
