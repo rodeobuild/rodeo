@@ -26,6 +26,7 @@ export const RELEASES: readonly Release[] = [
     "classes-any-language",
     "Classes in drawings from any language",
     `Drawings saved by Vectorworks in Spanish, Japanese and other languages now take new classes, renamed and deleted classes and copied layers.
+- DWG files with thousands of copies of the same 3D solid open, where before they ran out of memory.
 - Photoshop files open and save faster.
 - Fasteners, ConnectCAD schematics, curved walls, dormers and the shop cut list redraw in compiled code.`,
     "language",
