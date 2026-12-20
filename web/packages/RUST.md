@@ -1296,3 +1296,19 @@ geom's customShapeMath.ts keeps its TypeScript bodies (paintOverTs, segmentsCros
 
 
 **Simplify, section contours and wall openings (vwx, 2026-12-20).** simplifyMesh (decimate.ts, op 120), contourAt (contours.ts, op 918) and the wall rework (wallCutPlan.ts reworkPlan, op 1450: a wall's holes closed then cut in one call) are routed to vwx.wasm, each with its TypeScript kept as the fallback and reference (simplifyMeshTs, contourAtTs, reworkPlanTs). Checks: decimateWasm.check.ts (1,210 made-up meshes), contoursWasm.check.ts (1,663 made-up lists), wallCutPlanRework.check.ts (2,902 made-up walls): all 0 differences. A final sweep of all 305 vwx and dependent checks passed. Timings, warm: simplify on a 190k-triangle grid at keep 0.5, TypeScript 1,199 ms, module 369 ms; contours on a 920k-triangle grid, TypeScript 54 ms, module 19 ms; a wall of 50 openings (cut), TypeScript 2.1 ms, module 1.7 ms, closed 2.6 against 1.1 ms. The wall timing is small; the old quadratic cost grows with the parts. Not reached: a document-level editor check with the module on and off (vwx has no Node editor harness for Simplify Mesh or a section; the routed-versus-TypeScript checks cover the maths).
+
+## Render maths: the sky (astro module 5, ops 501 and 502, 2026-12-20, team M)
+
+- **Sky pixels and the sun in them** (astro `sky.ts`, `rust/src/sky.rs`): `skyPixels` (op 501: the physical sky, gradient,
+  colour and studio, with the ground under the horizon, per texel) and `skyWithSunPixels` (op 502: the sun's disc laid into
+  a sky, per texel acos) run whole in one call each. The editor's `features/render/sky.ts` keeps the sun's place and colour
+  and the three.js textures; the pixels come from the module once `astro` is in use (`withWasm`, started by skyTexture).
+  Checks: `packages/astro/src/skyWasm.check.ts` (1,628 cases: 500 seeded skies over every kind and widths 1 to 100, sun
+  directions above, below, on the horizon, at the zenith and nadir, non-finite inputs, 300 suns over skies) and
+  `features/render/skyMain.check.ts` against main's sky frozen as `skyMain.ref.ts` (722 cases: skyTexture and skyWithSun
+  over sunState for the year, latitudes from the poles to the equator), all 0 differences. `sky.check.ts` still passes.
+  Timing, warm, best of five in Node: a 512-column physical sky, TypeScript 32 ms, module 46 ms; the sun laid into it
+  (radius 3), TypeScript 1.9 to 2.0 ms, module 2.2 to 2.3 ms.
+  **Weak points:** the physical sky is slower in the module (46 against 32 ms): each texel calls exp, pow and acos through
+  js:: (the engine's own Math, reached as imports), and the crossing and the Float32 stores add to it. The sun laid into it
+  is slower too, by about 10%. Likely cost: the per-call import into the engine's Math. Not optimised yet (parity first).
