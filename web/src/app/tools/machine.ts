@@ -48,6 +48,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
+import { dashPieces } from "@rodeo.build/geom/hiddenDashes";
 import { placed } from "@rodeo.build/stage/detailShapes";
 import {
   drilledHole,
@@ -2844,24 +2845,17 @@ const HIDDEN_GAP_MM = 1.5;
 export function hiddenParts(lines: readonly Pt[][], scale: number, at: Pt, angle: number): Part[] {
   const dashed = store.session?.doc.lineTypes().find((t) => t.dashes.length > 0);
   if (dashed) return lines.map((points): Part => ({ shape: { kind: "polyline", points: placed(points, at, angle), closed: false }, attrs: { lineStyle: dashed.style } }));
+  // every line's dashes in one call to geom (hiddenDashes.ts); each piece is its start and end
   const dash = HIDDEN_DASH_MM * scale;
   const period = dash + HIDDEN_GAP_MM * scale;
+  const pieces = dashPieces(lines, dash, period);
   const out: Part[] = [];
-  for (const line of lines) {
-    let along = 0;
-    for (let i = 1; i < line.length; i++) {
-      const a = line[i - 1];
-      const b = line[i];
-      const len = dist(a, b);
-      const at2 = (t: number): Pt => ({ x: a.x + ((b.x - a.x) * t) / len, y: a.y + ((b.y - a.y) * t) / len });
-      // dashes start every period along the whole line
-      for (let t = -(along % period); t < len; t += period) {
-        const from = Math.max(0, t);
-        const to = Math.min(len, t + dash);
-        if (to - from > 1e-9) out.push({ kind: "polyline", points: placed([at2(from), at2(to)], at, angle), closed: false });
-      }
-      along += len;
-    }
+  for (let i = 0; i < pieces.length; i += 4) {
+    const ends = [
+      { x: pieces[i], y: pieces[i + 1] },
+      { x: pieces[i + 2], y: pieces[i + 3] },
+    ];
+    out.push({ kind: "polyline", points: placed(ends, at, angle), closed: false });
   }
   return out;
 }

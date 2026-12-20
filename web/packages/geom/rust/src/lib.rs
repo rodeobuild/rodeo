@@ -21,6 +21,7 @@ pub mod extract;
 pub mod frame_boxes;
 pub mod geom;
 pub mod hatch_lines;
+pub mod hidden_dashes;
 pub mod loft;
 pub mod mesh_pick;
 pub mod mesh_place;
@@ -81,6 +82,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         15 => surface_booleans::call(own, input),
         16 => beam_hits::call(own, input),
         17 => custom_shape_math::call(own, input),
+        18 => hidden_dashes::call(own, input),
         40 => mesh_pick::call(own, input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),
