@@ -44,6 +44,7 @@ pub mod sightline_masking;
 pub mod sightline_seats;
 pub mod cable_route;
 pub mod ccad_shapes;
+pub mod circuit_redraw;
 pub mod gdt_shapes;
 pub mod hop_over;
 pub mod hole_note;

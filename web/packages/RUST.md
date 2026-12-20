@@ -601,6 +601,10 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   the largest public sample.
 - **The whole object index in the module (op 1136):** measured and not routed, by Cal's choice (vwx.md, Open questions).
 - **siteModel:** its editor-level checks can't run under Node (the interface text needs the browser's i18n).
+- **ConnectCAD redraw, what is not ported:** drawCircuit's shape assembly (the drawn() batch, attributes, text and
+  polygons), planOf's joins (joined, endOf, describe), cornersText and pointsText, circuitDrawn's fingerprint, autoHop, and
+  the cable routing pass in cableRouting.ts (circuitRouter, prime and way, which read the network and equipment). The
+  routing pass is the next whole part to port.
 - **Teams queued and not run:** redraw-whole (the redraw's scene walk in one call), building-flat (building objects'
   meshes as flat arrays), raster-first (the raster tools ahead of the rest).
 
@@ -868,8 +872,19 @@ when its fix lands.
 - stage ConnectCAD small calls (TypeScript then module, µs): hopped 2.0 / 2.8, straightPieces 0.22 / 1.37, hopArc 1.16 /
   1.56, network 5.0 / 9.2, shortestRoute 1.29 / 4.15, cablingMarks 6.95 / 9.95, loopArc 1.39 / 1.86, rowSlots 0.30 /
   1.58, busSteps 5.6 / 6.8, nextPorts 1.97 / 5.88, nextConnectorPorts 0.62 / 3.22. Each is once per object or per
-  edit; the schematic's redraw that calls them is the step to port whole. along and pathLength run TypeScript at their
-  callers (once per cable label) since d00626845.
+  edit; the schematic's circuit redraw that calls them is ported whole now (circuitRedraw, op 1508; see the next
+  bullet). along and pathLength run TypeScript at their callers (once per cable label) since d00626845.
+- ConnectCAD circuit redraw, whole (circuitRedraw.ts, stage.wasm op 1508, rust/src/circuit_redraw.rs; 2026-12-20): a
+  circuit's run between its ends (route, with manhattan), hops, breakout dots, number, cable mid, warnings and arrow stubs,
+  in one call per circuit. Its answer is many small objects, decoded in TypeScript, so the module does not win on the
+  whole step: typical circuit (4 points, 2 hops) TypeScript 4.9 µs with stage.wasm off against module 5.9 µs; 3,000
+  circuits redrawn in turn, TypeScript 14.3 ms (stage.wasm off) against module 22.9 ms (its routed helpers in the module
+  as well: TypeScript 21.8 ms). Likely cost: encoding the input as numbers and building an object per point on the way
+  back; flat arrays out and a decode only of what the editor reads would cut it. Checks: circuitRedrawWasm.check.ts (2,500
+  seeded circuits of devices, sockets, crossings, hops, buses and bad input, 0 mismatches to the bit; 2 handed, a 45 degree
+  tie and non-finite inputs, with the same throw), and src/features/theatre/connectcad/circuitRedraw.check.ts (3,938
+  circuits against main's own geometry frozen as circuitRedrawMain.ref.ts, 0 mismatches). schematic.ts's drawCircuit
+  calls the step; its shape assembly stays in TypeScript.
 - building sheetBorder 44.6 against 2.2 µs and gridLine 4.9 against 0.2 µs: the answer comes back as many small objects;
   flat arrays out would cut most of it.
 - Per-item crossings undone (a routed scalar called once per object; each op stays for its check): renderer drawsPen

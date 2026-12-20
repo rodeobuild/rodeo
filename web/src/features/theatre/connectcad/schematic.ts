@@ -34,14 +34,12 @@ import { store } from "../../../app/state.ts";
 import { rotationAbout } from "../../../app/tools/rotate.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
 import {
-  arrowEnd,
   boxFor,
   canReceive,
   canSource,
   circuitEnds,
   cleanLoops,
   crossings,
-  hopped,
   connectorsFor,
   DEFAULT_ROWS,
   DEFAULT_WIDTH,
@@ -52,7 +50,6 @@ import {
   loopPlan,
   nextName,
   NUMBER_DISPLAYS,
-  numberPlaces,
   PASSIVE,
   PITCH_MM,
   route,
@@ -83,6 +80,7 @@ import type { ReportCircuit, ReportDevice } from "./ccadReports.ts";
 import { routeLetter, routeRank } from "@rodeo.build/stage/cableRouteShapes";
 import { ADAPTER_WIDTH, adapterCorner, adapterNames, adapterNear, adapterRefusal, adapterSockets } from "@rodeo.build/stage/adapterShapes";
 import { busCorners, busSteps, offsetPath } from "@rodeo.build/stage/rerouteShapes";
+import { circuitRedraw, type CircuitRedraw, type CircuitRedrawInput } from "@rodeo.build/stage/circuitRedraw";
 import { DA_DEFAULTS, DA_WIDTH, daCarries, daDescription, daSockets, daTypeOf, nearestOnPath, outputCount, type DaType } from "@rodeo.build/stage/daShapes";
 import { afterPort, connectorPort, connectorSockets, groupOf, linkedThrough, MAX_PORTS, nextConnectorPorts, nextPorts, PANEL_PREFIX, panelPlaceOf, rowsLost, PANEL_WIDTH, panelCarries, panelName, panelSockets, panelSize, panelTag, panelTypeOf, panelTypes, portKey, portsIn, type PanelKind, type PanelType, type PortPlace } from "@rodeo.build/stage/panelShapes";
 import { arrayNames, arrayPlaces, EXTERNAL_WIDTH, externalOutline, externalSockets, FACINGS, type ExternalField, type ExternalFields, type Facing } from "@rodeo.build/stage/externalShapes";
@@ -1533,7 +1531,7 @@ function boundsOf(d: Device): Bounds {
   return { lo: { x: Math.min(...xs), y: Math.min(...ys) }, hi: { x: Math.max(...xs), y: Math.max(...ys) } };
 }
 
-/** What a circuit is drawn from: its two ends (null when gone), its corners and last run on the drawing. */
+/** A circuit's plan: its two ends (null when gone), its corners and last run on the drawing, and the inputs its redraw takes (circuitRedraw, in the stage package). */
 function planOf(s: EditSession, c: CircuitRec, devices: Devices) {
   const world = (p: Pt): Pt => {
     const q = turn(p, c.angle);
@@ -1547,14 +1545,24 @@ function planOf(s: EditSession, c: CircuitRec, devices: Devices) {
   const last = pointsOf(str(c.value(CIR.path))).map(world);
   const pitch = pitchOn(c.layerId);
   const type: CircuitType = str(c.value(CIR.type)) === "Arrow" ? "Arrow" : "Polyline";
-  let points: Pt[];
-  if (source && destination) points = type === "Arrow" ? [source.end.tip, destination.end.tip] : route(source.end, destination.end, corners, pitch, [boundsOf(source.device), boundsOf(destination.device)]);
-  else {
-    points = last.length >= 2 ? [...last] : [c.at, c.at];
-    if (source) points[0] = source.end.tip;
-    if (destination) points[points.length - 1] = destination.end.tip;
-  }
-  return { source, destination, corners, nodes, hops, points, pitch, type };
+  const display = (NUMBER_DISPLAYS as readonly string[]).includes(str(c.value(CIR.display))) ? (str(c.value(CIR.display)) as NumberDisplay) : "Auto";
+  const input: CircuitRedrawInput = {
+    arrow: type === "Arrow",
+    pitch,
+    origin: c.at,
+    frame: { at: c.at, angle: c.angle },
+    display,
+    number: str(c.value(CIR.number)).trim() !== "",
+    cable: str(c.value(CIR.cable)).trim() !== "",
+    source: source?.end ?? null,
+    destination: destination?.end ?? null,
+    boxes: source && destination && type !== "Arrow" ? [boundsOf(source.device), boundsOf(destination.device)] : [],
+    corners,
+    nodes,
+    last,
+    hops: [],
+  };
+  return { source, destination, corners, nodes, hops, points: [...circuitRedraw(input).points], pitch, type, input };
 }
 
 /** A circuit's last run on the drawing. */
@@ -1565,12 +1573,13 @@ function runOf(c: CircuitRec): Pt[] {
   });
 }
 
-/** The hops of a circuit's run over the circuits it hops, where their last runs cross it. */
-function hopsOn(s: EditSession, layerId: string, points: readonly Pt[], hops: readonly HopOf[]) {
-  return hops.flatMap((h) => {
+/** A circuit's redraw from its plan, on the circuit as it stands now: the runs of the circuits it hops are read off the drawing. */
+function redrawOf(s: EditSession, c: CircuitRec, p: ReturnType<typeof planOf>): CircuitRedraw {
+  const hops = p.hops.map((h) => {
     const other = circuitOf(s, h.id);
-    return other && other.layerId === layerId ? crossings(points, runOf(other)).map((x) => ({ ...x, radius: h.radius, down: h.down })) : [];
+    return { radius: h.radius, down: h.down, run: other && other.layerId === c.layerId ? runOf(other) : [] };
   });
+  return circuitRedraw({ ...p.input, hops, frame: { at: c.at, angle: c.angle } });
 }
 
 /** The device an end is on, and its socket's name: an adapter's socket by its device's socket and its own (IN1-R). */
@@ -1607,7 +1616,7 @@ function drawCircuit(s: EditSession, id: string, devices: Devices = new Map()): 
     c = circuitOf(s, id)!;
   }
   const here = c;
-  const local = (q: Pt): Pt => turn({ x: q.x - here.at.x, y: q.y - here.at.y }, -here.angle);
+  const r = redrawOf(s, here, p);
   const ink = inkOf();
   const signal = str(c.value(CIR.signal));
   const pen: Partial<Attributes> = { ...store.drawAttrs, penFore: ink(signalInk(signal)), fillPattern: 0, lineStyle: 2, lineWeight: CIRCUIT_MILS };
@@ -1616,46 +1625,33 @@ function drawCircuit(s: EditSession, id: string, devices: Devices = new Map()): 
   const height = LABEL_MM * layerScaleOf(c.layerId);
   const number = str(c.value(CIR.number)).trim();
   const cable = str(c.value(CIR.cable)).trim();
-  const points = p.points.map(local);
   drawn(s, id, c.layerId, (add) => {
     if (p.type === "Arrow") {
-      for (const [j, other, source] of [
-        [p.source, p.destination, true],
-        [p.destination, p.source, false],
-      ] as const) {
-        if (!j) continue;
-        const e = { tip: local(j.end.tip), out: turn(j.end.out, -here.angle) };
-        const a = arrowEnd(e, p.pitch, source);
+      for (const a of r.arrows) {
+        const other = a.side === "source" ? p.destination : p.source;
         add({ kind: "line", a: a.line[0], b: a.line[1] }, pen);
-        add({ kind: "polygon", points: a.head, closed: true }, { ...pen, fillPattern: 1, fillFore: pen.penFore, fillBack: pen.penFore, fillOpacity: 100 });
+        add({ kind: "polygon", points: [...a.head], closed: true }, { ...pen, fillPattern: 1, fillFore: pen.penFore, fillBack: pen.penFore, fillOpacity: 100 });
         add(text(a.note.at, [number, shortName(other)].filter(Boolean).join("\r"), height, a.note.hAlign, a.note.vAlign), writing);
       }
-    } else if (points.length >= 2) {
-      // hopping the circuits it hops where they cross it
-      const run = hopped(p.points, hopsOn(s, c.layerId, p.points, p.hops));
-      add({ kind: "polyline", points: run.points.map(local), closed: false, vertices: run.vertices, radii: run.vertices.map(() => 0) } as NewShape, pen);
+    } else if (r.run) {
+      // hopping the circuits it hops where they cross it (the run is hopped in the redraw)
+      add({ kind: "polyline", points: [...r.run.points], closed: false, vertices: [...r.run.vertices], radii: r.run.vertices.map(() => 0) } as NewShape, pen);
       // breakout nodes: a dot where it joins and leaves a bus
-      for (const n of p.nodes) add({ kind: "polygon", points: Array.from({ length: 12 }, (_, i) => ({ x: local(n).x + 0.15 * p.pitch * Math.cos((i * Math.PI) / 6), y: local(n).y + 0.15 * p.pitch * Math.sin((i * Math.PI) / 6) })), closed: true }, { ...pen, lineStyle: 2, fillPattern: 1, fillFore: pen.penFore, fillBack: pen.penFore, fillOpacity: 100 });
-      if (number) for (const w of numberPlaces(points, (NUMBER_DISPLAYS as readonly string[]).includes(str(c.value(CIR.display))) ? (str(c.value(CIR.display)) as NumberDisplay) : "Auto", p.pitch)) add(text(w.at, number, height, w.hAlign, w.vAlign), writing);
-      if (cable) {
-        const mid = along(points, pathLength(points) / 2).at;
-        add(text({ x: mid.x, y: mid.y - 0.15 * p.pitch }, cable, height, 2, 1), writing);
-      }
+      for (const ring of r.dots) add({ kind: "polygon", points: [...ring], closed: true }, { ...pen, lineStyle: 2, fillPattern: 1, fillFore: pen.penFore, fillBack: pen.penFore, fillOpacity: 100 });
+      for (const w of r.numbers) add(text(w.at, number, height, w.hAlign, w.vAlign), writing);
+      if (r.cable) add(text({ x: r.cable.x, y: r.cable.y - 0.15 * p.pitch }, cable, height, 2, 1), writing);
     }
-    for (const [j, at] of [
-      [p.source, points[0]],
-      [p.destination, points[points.length - 1]],
-    ] as const) {
-      if (j || !at) continue;
-      add({ kind: "polygon", points: warningTriangle(at, p.pitch), closed: true }, filled("#f2c94c"));
-      add(text({ x: at.x, y: at.y - 0.05 * p.pitch }, "!", height, 2, 3), writing);
+    // a loose end: a warning triangle
+    for (const w of r.warnings) {
+      add({ kind: "polygon", points: [...w.triangle], closed: true }, filled("#f2c94c"));
+      add(text(w.mark, "!", height, 2, 3), writing);
     }
   });
   const set = (field: string, value: RecordValue): void => {
     if (here.value(field) !== value) s.setRecordField(id, here.format, field, value);
   };
-  set(CIR.corners, cornersText(p.corners.map(local), p.nodes.map(local), p.hops));
-  set(CIR.path, pointsText(points));
+  set(CIR.corners, cornersText(r.corners, r.nodes, p.hops));
+  set(CIR.path, pointsText(r.path));
   if (p.source) set(CIR.source, describe(p.source));
   if (p.destination) set(CIR.destination, describe(p.destination));
   set(CIR.drawn, circuitDrawn(s, circuitOf(s, id)!, devices));
