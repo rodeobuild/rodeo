@@ -4,6 +4,7 @@
 
 import { sysvar, type V3 } from "../../host.ts";
 import { LispError } from "../../types.ts";
+import { arcWithRadius, sweepCcw } from "@rodeo.build/geom/lispCommands";
 import {
   Cx,
   add,
@@ -143,12 +144,6 @@ function emitCircle(cx: Cx, centre: V3, radius: number): void {
 
 // ---- ARC --------------------------------------------------------------------------------------
 
-/** Start and sweep (degrees) of the counter-clockwise arc from s to e about c. */
-function sweepCcw(c: V3, s: V3, e: V3): { start: number; sweep: number } {
-  const a1 = angleRad(c, s);
-  return { start: degOf(a1), sweep: degOf(turn2(angleRad(c, e) - a1)) };
-}
-
 /** The arc through three points: its centre, radius, start and sweep (degrees, counter-clockwise). */
 function arcThrough(s: V3, b: V3, e: V3): { c: V3; r: number; start: number; sweep: number } | null {
   const c = circumcentre(s, b, e);
@@ -159,18 +154,6 @@ function arcThrough(s: V3, b: V3, e: V3): { c: V3; r: number; start: number; swe
   const sw = turn2(a3 - a1);
   if (turn2(a2 - a1) < sw) return { c, r: dist2(c, s), start: degOf(a1), sweep: degOf(sw) };
   return { c, r: dist2(c, s), start: degOf(a3), sweep: degOf(turn2(a1 - a3)) };
-}
-
-/** The arc from s to e of radius r whose centre lies to the left of s to e (the minor arc counter-clockwise). */
-function arcWithRadius(s: V3, e: V3, r: number): { c: V3; start: number; sweep: number } | null {
-  const h = dist2(s, e) / 2;
-  if (h <= 0 || h > r + 1e-9) return null;
-  const d = Math.sqrt(Math.max(0, r * r - h * h));
-  const len = dist2(s, e);
-  const nx = -(e[1] - s[1]) / len;
-  const ny = (e[0] - s[0]) / len;
-  const c: V3 = [(s[0] + e[0]) / 2 + nx * d, (s[1] + e[1]) / 2 + ny * d, s[2]];
-  return { c, ...sweepCcw(c, s, e) };
 }
 
 defCommand("ARC", [], async function* (cx) {

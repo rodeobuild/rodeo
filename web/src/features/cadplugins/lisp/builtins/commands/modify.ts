@@ -5,6 +5,7 @@
 import { sysvar, type V3 } from "../../host.ts";
 import { turnAbout, type Ent, type GuestDoc, type NewEnt } from "../../../guestDoc.ts";
 import { LispError } from "../../types.ts";
+import { distsToSegments, sideOf, trimLine as trimLineOf } from "@rodeo.build/geom/lispCommands";
 import {
   Cx,
   angleRad,
@@ -188,22 +189,6 @@ defCommand("MIRROR", [], async function* (cx) {
 
 // ---- OFFSET -----------------------------------------------------------------------------------
 
-/** The side of a directed segment a point lies on: +1 left, -1 right. */
-function sideOf(a: readonly number[], b: readonly number[], p: readonly number[]): number {
-  const dx = (b[0] ?? 0) - (a[0] ?? 0);
-  const dy = (b[1] ?? 0) - (a[1] ?? 0);
-  const cross = dx * ((p[1] ?? 0) - (a[1] ?? 0)) - dy * ((p[0] ?? 0) - (a[0] ?? 0));
-  return cross >= 0 ? 1 : -1;
-}
-
-function distToSegment(p: readonly number[], a: readonly number[], b: readonly number[]): number {
-  const dx = (b[0] ?? 0) - (a[0] ?? 0);
-  const dy = (b[1] ?? 0) - (a[1] ?? 0);
-  const l2 = dx * dx + dy * dy;
-  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, (((p[0] ?? 0) - (a[0] ?? 0)) * dx + ((p[1] ?? 0) - (a[1] ?? 0)) * dy) / l2));
-  return Math.hypot((a[0] ?? 0) + t * dx - (p[0] ?? 0), (a[1] ?? 0) + t * dy - (p[1] ?? 0));
-}
-
 /** The parallel of an object at distance d (mm) on the side of `side` (mm), as a new object's shape; null when the kind isn't offset. */
 function offsetShape(e: Ent, d: number, side: V3): NewEnt | null {
   if (e.kind === "line" && e.a && e.b) {
@@ -234,10 +219,14 @@ function offsetShape(e: Ent, d: number, side: V3): NewEnt | null {
     // the side is the one of the segment nearest the side point
     let best = Infinity;
     let s = 1;
+    const dds = distsToSegments(
+      side,
+      Array.from({ length: segs }, (_, i) => [(pts[i] as V3)[0], (pts[i] as V3)[1], (pts[(i + 1) % n] as V3)[0], (pts[(i + 1) % n] as V3)[1]]),
+    );
     for (let i = 0; i < segs; i++) {
       const p = pts[i] as V3;
       const q = pts[(i + 1) % n] as V3;
-      const dd = distToSegment(side, p, q);
+      const dd = dds[i] as number;
       if (dd < best) {
         best = dd;
         s = sideOf(p, q, side);
@@ -573,10 +562,7 @@ function cornerOf(cx: Cx, idA: string, idB: string, pickA: V3, pickB: V3): Corne
 
 /** The line (a, b) cut at point t, keeping the part that holds the pick point. */
 function trimLine(l: { a: V3; b: V3 }, t: V3, pick: V3): { a: V3; b: V3 } {
-  const d = sub(l.b, l.a);
-  const len2 = d[0] * d[0] + d[1] * d[1];
-  const param = (p: V3): number => ((p[0] - l.a[0]) * d[0] + (p[1] - l.a[1]) * d[1]) / len2;
-  return param(pick) > param(t) ? { a: t, b: l.b } : { a: l.a, b: t };
+  return trimLineOf(l.a, l.b, t, pick);
 }
 
 defCommand("FILLET", [], async function* (cx) {
