@@ -16,7 +16,7 @@ import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
-import { nextName, UNKNOWN, type Socket } from "./ccadShapes.ts";
+import { nextName, UNKNOWN, type Socket } from "@rodeo.build/stage/ccadShapes";
 import { natural } from "./ccadReports.ts";
 import {
   appendConnectors,
@@ -37,9 +37,10 @@ import {
   type PanelConnector,
   type PanelSpec,
   type PortEnd,
-} from "./panelLayoutShapes.ts";
-import { panelTypeOf } from "./panelShapes.ts";
+} from "@rodeo.build/stage/panelLayoutShapes";
+import { panelTypeOf } from "@rodeo.build/stage/panelShapes";
 import { addDevice, allConnectors, deviceNames, deviceRackOf, devicesOn, deviceTypeOf, isPanel, renameDevice, reportFacts, setSockets } from "./schematic.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const PANEL_LAYOUT = "Rodeo Panel Layout";
 
@@ -242,6 +243,7 @@ const circle = (at: Pt, r: number): Pt[] => Array.from({ length: 24 }, (_, k) =>
 
 /** Draws layout `id` from its fields, in the session's open batch. */
 function drawLayout(s: EditSession, id: string): void {
+  startStageWasm();
   const l = layoutOf(s.doc, id);
   if (!l) throw new Error("That isn't a panel layout.");
   const black = ink("#000000");

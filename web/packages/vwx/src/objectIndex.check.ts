@@ -10,6 +10,7 @@
 
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
+import { ObjectIndex } from "./objectIndex.ts";
 import type { NewShape, ObjectInfo, VwxDocument } from "./types.ts";
 
 let failures = 0;
@@ -116,6 +117,119 @@ step("duplicate a mesh", () => s.duplicateObjects([meshes[1]], 50, 50), { layer:
 step("delete a mesh", () => s.deleteObjects([meshes[1]]), { layer: a, changed: 0 });
 step("undo the delete", () => s.undo());
 check(count(walls) === before + 2 * (1 + 2), `after the copy and the undo, two meshes of two faces in the class (${count(walls) - before})`);
+
+// edits on both layers between two reads: the index is patched layer by layer, and reads as the file reopened
+{
+  const topA = tops(a);
+  const topB = tops(b);
+  s.addObjects(a, shapes(900, 3));
+  s.moveObjects([topB[1].id], 7, 2);
+  s.addObjects(b, shapes(950, 2));
+  s.moveObjects([topA[3].id], 1, 1);
+  s.deleteObjects([topB[0].id]);
+  check(read(s.doc) === read(openVwx(s.doc.toBytes(), "across.vwx").doc), "edits on both layers with no read between: reads as the file reopened");
+  const kept = tops(a).filter((o) => topA.some((t) => t.id === o.id)).length;
+  check(kept >= topA.length - 1, `edits on both layers with no read between: ${kept} of ${topA.length} top-level objects on the first layer kept`);
+}
+
+// records outside the layers (the class names an object's className comes from) changed: alone, and with edits on both
+// layers between two reads; the objects read their class's new name, as in the file reopened
+{
+  const meshClass = s.doc.classes().find((c) => c.name === "Meshes")!.index;
+  step("a class renamed", () => s.renameClass(meshClass, "Meshes renamed"));
+  check(s.doc.object(meshes[0])?.className === "Meshes renamed", "a class renamed: its object reads the new name");
+  const topA = tops(a);
+  const topB = tops(b);
+  s.moveObjects([topA[2].id], 2, 2);
+  s.renameClass(meshClass, "Meshes again");
+  s.moveObjects([topB[1].id], 3, 1);
+  check(read(s.doc) === read(openVwx(s.doc.toBytes(), "across-names.vwx").doc), "a class renamed between edits on both layers, no read between: reads as the file reopened");
+  check(s.doc.object(meshes[0])?.className === "Meshes again", "a class renamed between edits on both layers: its object reads the new name");
+}
+
+// an object renamed (Session.setObjectName) again: only the name table changed, so each object's name is patched in place
+// and the index is not built whole; it reads as the file reopened. (The first name of an unnamed object is built whole: its
+// name is a new key of the object, which the patch does not add.)
+{
+  const proto = ObjectIndex.prototype as unknown as Record<string, Function>;
+  const counts = { whole: 0, patched: 0 };
+  const whole = proto.whole;
+  const patch = proto.patch;
+  proto.whole = function (...args: unknown[]) {
+    counts.whole++;
+    return whole.apply(this, args);
+  };
+  proto.patch = function (...args: unknown[]) {
+    const out = patch.apply(this, args);
+    if (out) counts.patched++;
+    return out;
+  };
+  try {
+    const t = openVwx(blankDrawing("mm"), "rename.vwx");
+    const layer = t.doc.layers()[0].id;
+    t.addObjects(layer, shapes(0, 12));
+    const top = t.doc.objects(layer).filter((o) => o.parentId === null);
+    t.setObjectName(top[2].id, "First name");
+    t.setObjectName(top[5].id, "Other first");
+    t.doc.objects(layer);
+    counts.whole = 0;
+    counts.patched = 0;
+    t.setObjectName(top[2].id, "Second name");
+    t.setObjectName(top[5].id, "Other name");
+    t.setObjectName(top[8].id, "First of an unnamed object");
+    const got = t.doc.object(top[2].id)?.name;
+    const { whole: wholes, patched } = counts;
+    check(got === "Second name" && t.doc.object(top[5].id)?.name === "Other name" && t.doc.object(top[8].id)?.name === "First of an unnamed object", "an object renamed twice, and one named for the first time: each reads its new name");
+    check(read(t.doc) === read(openVwx(t.doc.toBytes(), "rename-again.vwx").doc), "an object renamed twice, and one named for the first time: reads as the file reopened");
+    const reopened = openVwx(t.doc.toBytes(), "rename-keys.vwx").doc.object(top[8].id) as unknown as Record<string, unknown>;
+    const now = t.doc.object(top[8].id) as unknown as Record<string, unknown>;
+    check(json(Object.keys(now)) === json(Object.keys(reopened)), "a first name: the object's keys come in the order the file reopened gives");
+    check(wholes === 0 && patched >= 1, `an object renamed twice, and one named for the first time: the index patched (${patched}), not built whole (${wholes})`);
+  } finally {
+    proto.whole = whole;
+    proto.patch = patch;
+  }
+}
+
+// a big plan batch (thousands of objects in one batch, on a layer that is already there) then one object moved: the index is
+// patched, not built whole, and every object reads the same field by field as the file reopened
+{
+  const proto = ObjectIndex.prototype as unknown as Record<string, Function>;
+  const counts = { whole: 0, patched: 0 };
+  const whole = proto.whole;
+  const patch = proto.patch;
+  proto.whole = function (...args: unknown[]) {
+    counts.whole++;
+    return whole.apply(this, args);
+  };
+  proto.patch = function (...args: unknown[]) {
+    const out = patch.apply(this, args);
+    if (out) counts.patched++;
+    return out;
+  };
+  try {
+    const t = openVwx(blankDrawing("mm"), "plan.vwx");
+    const layer = t.doc.layers()[0].id;
+    t.addObjects(layer, shapes(0, 24));
+    t.doc.objects(layer);
+    counts.whole = 0;
+    counts.patched = 0;
+    t.batch(() => t.addObjects(layer, shapes(2000, 3000)));
+    t.moveObjects([t.doc.objects(layer).filter((o) => o.parentId === null)[7].id], 3, 4);
+    const got = t.doc.objects(layer);
+    // the reads of the index as the edits left it (the file reopened is built whole, and counted below as not this drawing's)
+    const { whole: wholes, patched } = counts;
+    const reopened = openVwx(t.doc.toBytes(), "plan-again.vwx").doc.objects(layer);
+    check(got.length === reopened.length, `a big batch and one move: ${got.length} objects, as many as the file reopened`);
+    const fields = got.every((o, i) => Object.keys(reopened[i]).every((k) => json((o as unknown as Record<string, unknown>)[k]) === json((reopened[i] as unknown as Record<string, unknown>)[k])));
+    check(fields && Object.keys(got[0] ?? {}).length === Object.keys(reopened[0] ?? {}).length, "a big batch and one move: every object's fields read as the file reopened");
+    check(read(t.doc) === read(openVwx(t.doc.toBytes(), "plan-read.vwx").doc), "a big batch and one move: reads as the file reopened");
+    check(wholes === 0 && patched >= 1, `a big batch and one move: the index patched (${patched}), not built whole (${wholes})`);
+  } finally {
+    proto.whole = whole;
+    proto.patch = patch;
+  }
+}
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

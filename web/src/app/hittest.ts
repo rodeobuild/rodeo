@@ -9,15 +9,19 @@ import type { View } from "./view.ts";
 import {
   bboxInside,
   bboxIntersects,
-  bboxOfPoints,
-  distToPolyline,
-  ellipsePoints,
-  pointInPolygon,
-  segmentTouchesBBox,
-} from "./geom.ts";
+  // The per-object helpers below run their TypeScript bodies: a call into geom.wasm costs more than the work (see
+  // packages/geom/src/geom.ts, and the Done table in per-item-crossings.md). The module versions stay for other callers.
+  bboxOfPointsTs as bboxOfPoints,
+  distToPolylineTs as distToPolyline,
+  ellipsePointsTs as ellipsePoints,
+  pointInPolygonTs as pointInPolygon,
+  segmentTouchesBBoxTs as segmentTouchesBBox,
+} from "@rodeo.build/geom/geom";
+import { pickMask, rectMask } from "@rodeo.build/geom/boundsIndex";
 import { prefs } from "./prefs.ts";
 import { LIGHT_RING_PX } from "./renderer.ts";
-import { isClosedShape, outlineOf, type Geom } from "./shapes.ts";
+import { isClosedShape, outlineOf } from "@rodeo.build/geom/appShapes";
+import type { Geom } from "./shapePaths.ts";
 
 /** How near the pointer (CSS px) an object must be to be clicked: half the selection box (Preferences > Interactive). */
 export function pickPx(): number {
@@ -57,11 +61,12 @@ function pickInLayer(
   const p = view.toWorld(screen.x, screen.y);
   const tol = pickPx() / view.scale;
   const objects = scene.index(layerId).objects;
+  const near = candidatesOf(scene, layerId, p, tol, view);
   // a Space covers the walls it is kept to (its gross boundary runs to their middles), so under a
   // click on a wall the Space is passed over for the wall, and wins only where nothing else is
   let space: ObjectInfo | null = null;
   for (let i = objects.length - 1; i >= 0; i--) {
-    if (!hitsObject(scene, view, objects[i], p, tol, accept, anyClass)) continue;
+    if (!hitsObject(scene, view, objects[i], p, tol, accept, anyClass, near[i] === 1)) continue;
     if (objects[i].type !== PLUGIN_TYPE || scene.document?.pluginNameOf(objects[i].id) !== "Space") return objects[i];
     space ??= objects[i];
   }
@@ -78,24 +83,43 @@ export function pickAllObjects(scene: Scene, view: View, screen: Pt, layerIds: r
   const out: ObjectInfo[] = [];
   for (const layerId of layerIds) {
     const objects = scene.index(layerId).objects;
-    for (let i = objects.length - 1; i >= 0; i--) if (hitsObject(scene, view, objects[i], p, tol, accept, false)) out.push(objects[i]);
+    const near = candidatesOf(scene, layerId, p, tol, view);
+    for (let i = objects.length - 1; i >= 0; i--) if (hitsObject(scene, view, objects[i], p, tol, accept, false, near[i] === 1)) out.push(objects[i]);
   }
   return out;
 }
 
-/** Whether a click at world point `p`, `tol` away at most, hits `obj`. */
-function hitsObject(scene: Scene, view: View, obj: ObjectInfo, p: Pt, tol: number, accept: ((obj: ObjectInfo) => boolean) | undefined, anyClass: boolean): boolean {
+/**
+ * Per object of `layerId`, 1 where the click at `p` is not out of reach of its clip or its geometry's box (boundsIndex's
+ * pickMask over scene.pickBounds). A light's mark is drawn round its point, a fixed size on screen, so it reaches further.
+ */
+function candidatesOf(scene: Scene, layerId: string, p: Pt, tol: number, view: View): ArrayLike<number> {
+  const bounds = scene.pickBounds(layerId);
+  return pickMask(bounds.boxes, bounds.flags, p.x, p.y, tol, tol + LIGHT_RING_PX / view.scale, bounds.key);
+}
+
+/**
+ * Whether a click at world point `p`, `tol` away at most, hits `obj`. `near` is the bounds pass's answer (candidatesOf): a
+ * viewport's contents are cropped to its box, and a shape is hit only within its box, so out of reach is a miss.
+ */
+function hitsObject(
+  scene: Scene,
+  view: View,
+  obj: ObjectInfo,
+  p: Pt,
+  tol: number,
+  accept: ((obj: ObjectInfo) => boolean) | undefined,
+  anyClass: boolean,
+  near: boolean,
+): boolean {
   if ((!obj.shape && !obj.planLines) || !(anyClass ? scene.isClassVisible(obj.classIndex) : scene.isClassPickable(obj.classIndex)) || scene.isHidden(obj) || scene.isLocked(obj)) return false;
   if (accept && !accept(obj)) return false;
-  // a viewport's contents are cropped to its box, so nothing outside the box is hit
-  if (obj.clip && outside(p, obj.clip, tol)) return false;
+  if (!near) return false;
   if (!obj.shape) return obj.planLines !== undefined && onPlanLines(obj.planLines, obj.planPlace, p, tol);
   const geom = scene.geometry(obj);
   if (!geom) return false;
   // a light object's mark is drawn round its point, a fixed size on screen
   const reach = obj.shape.kind === "light" ? tol + LIGHT_RING_PX / view.scale : tol;
-  const b = geom.bbox;
-  if (b && outside(p, b, reach)) return false;
   return hitsShape(obj, geom, p, reach);
 }
 
@@ -174,12 +198,32 @@ export function topIdsInRect(
 ): string[] {
   const out: string[] = [];
   // entry bounds are already cropped to the viewports their objects sit in (see scene.topLevelEntries)
-  for (const e of scene.topLevelEntries(layerId, scope)) {
+  const entries = scene.topLevelEntries(layerId, scope);
+  const hits = rectMaskOf(entries, rect, crossing);
+  for (let i = 0; i < entries.length; i++) if (hits[i] === 1) out.push(entries[i].id);
+  return withRectOpenings(scene, layerId, scope, out, rect, crossing);
+}
+
+/** The entries the rectangle takes (boundsIndex's rectMask over their visible flags and bounds). */
+function rectMaskOf(entries: readonly { readonly visible: boolean; readonly bbox: BBox | null }[], rect: BBox, crossing: boolean): ArrayLike<number> {
+  const { boxes, ok } = packEntries(entries);
+  return rectMask(boxes, ok, rect, crossing);
+}
+
+/** Four numbers each of the entries' bounds, and 1 where an entry is visible and has bounds (topIdsInRect's test). */
+function packEntries(entries: readonly { readonly visible: boolean; readonly bbox: BBox | null }[]): { boxes: Float64Array; ok: Float64Array } {
+  const boxes = new Float64Array(entries.length * 4);
+  const ok = new Float64Array(entries.length);
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
     if (!e.visible || !e.bbox) continue;
-    const hit = crossing ? bboxIntersects(e.bbox, rect) : bboxInside(e.bbox, rect);
-    if (hit) out.push(e.id);
+    ok[i] = 1;
+    boxes[4 * i] = e.bbox.x0;
+    boxes[4 * i + 1] = e.bbox.y0;
+    boxes[4 * i + 2] = e.bbox.x1;
+    boxes[4 * i + 3] = e.bbox.y1;
   }
-  return withOpenings(scene, layerId, scope, out, (b) => (crossing ? bboxIntersects(b, rect) : bboxInside(b, rect)));
+  return { boxes, ok };
 }
 
 /**
@@ -190,6 +234,19 @@ function withOpenings(scene: Scene, layerId: string, scope: string | null, ids: 
   const walls = new Set(ids);
   for (const o of scene.openingEntries(layerId, scope)) {
     if (!o.visible || !o.bbox || walls.has(o.wall) || !catches(o.bbox)) continue;
+    ids.push(o.id);
+  }
+  return ids;
+}
+
+/** withOpenings for a rectangle (topIdsInRect): the openings whose bounds the rectangle takes, by rectMask. */
+function withRectOpenings(scene: Scene, layerId: string, scope: string | null, ids: string[], rect: BBox, crossing: boolean): string[] {
+  const walls = new Set(ids);
+  const openings = scene.openingEntries(layerId, scope);
+  const hits = rectMaskOf(openings, rect, crossing);
+  for (let i = 0; i < openings.length; i++) {
+    const o = openings[i];
+    if (hits[i] !== 1 || walls.has(o.wall)) continue;
     ids.push(o.id);
   }
   return ids;

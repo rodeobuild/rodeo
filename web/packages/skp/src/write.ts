@@ -24,6 +24,11 @@
 import { create, createVff, SkpWriteError, type Matrix3x3, type Point3, type SkpBuilder, type UvPair, type VffComponentDefinitionBuilder } from "openskp";
 import type { ModelTreeGroup, ModelTreeInstance, ModelTreeNode, ModelTreePiece, Pt, VwxDocument } from "@rodeo.build/vwx/types";
 import { ringsOf, type FlatObject } from "@rodeo.build/vwx/scene3d";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+import { CLASSIC_OP, classicWarmInput, ClassicRecorder } from "./classicRecord.ts";
+import { VFF_OP, VffRecorder, vffWarmInput, type Shadow } from "./vffRecord.ts";
+import { ZIP_OP, zipWarmInput } from "./zipRust.ts";
 
 const MM_PER_INCH = 25.4;
 /** faces closer in angle than this have the edge between them softened and smoothed (20°, SketchUp's own default) */
@@ -60,7 +65,7 @@ export type SkpVersion = (typeof SKP_VERSIONS)[number];
 export const SKP_DEFAULT: SkpVersion = "2017";
 
 /** Where an instance or group goes and what it is on, as both of openskp's writers take it. */
-interface Placing {
+export interface Placing {
   name?: string;
   layer?: number;
   translation?: Point3;
@@ -68,7 +73,7 @@ interface Placing {
 }
 
 /** What the export asks of a component or group it writes into, in either of openskp's writers (D: their definition). */
-interface Into<D> {
+export interface Into<D> {
   addFace(points: readonly Point3[], options?: { material?: number; backMaterial?: number; layer?: number; frontUv?: UvPair[]; holes?: Point3[][] }): void;
   addPolyline(points: readonly Point3[], options?: { closed?: boolean }): void;
   addCircle(center: Point3, normal: Point3, radius: number): void;
@@ -78,7 +83,7 @@ interface Into<D> {
 }
 
 /** What the export asks of the file it writes, in either of openskp's writers. */
-interface Builder<D> {
+export interface Builder<D> {
   addMaterial(name: string, rgba: readonly number[], opacity?: number): number;
   addTextureMaterial(name: string, image: Uint8Array, texturePath: string, appliedHeight: number, appliedWidth: number, opacity?: number): number;
   addLayer(name: string, options: { hidden: boolean }): number;
@@ -94,7 +99,7 @@ interface Builder<D> {
  * the order its loops run (each by its ends, as written, and whether it is soft); returns whether the
  * face drew those and no others.
  */
-type Flagger<D> = (target: D, fresh: readonly (readonly [Point3, Point3, boolean])[]) => () => boolean;
+export type Flagger<D> = (target: D, fresh: readonly (readonly [Point3, Point3, boolean])[]) => () => boolean;
 
 /** A SketchUp file written, with what went into it. */
 export interface SkpFile {
@@ -258,7 +263,7 @@ function edgeFlags<D>(skp: SkpBuilder): Flagger<D> {
  * by its two vertices. It may turn a hole round before drawing it, so an edge's flags are found by its
  * ends rather than by the order it comes in.
  */
-function vffEdgeFlags(): Flagger<VffComponentDefinitionBuilder> {
+export function vffEdgeFlags(): Flagger<VffComponentDefinitionBuilder> {
   type Editor = {
     edges: Map<string, unknown>;
     addVertex(point: Point3): number;
@@ -309,13 +314,127 @@ function vffEdgeFlags(): Flagger<VffComponentDefinitionBuilder> {
  * `version` (SKP_VERSIONS; SKP_DEFAULT when not given).
  */
 export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>, flat: readonly FlatObject[] = [], version: SkpVersion = SKP_DEFAULT): SkpFile {
-  if (version === "2025") return writeSkp(createVff(), vffEdgeFlags(), doc, layerIds, flat);
+  if (version === "2025") {
+    const attempt = routedWrite2025(doc, layerIds, flat);
+    if (attempt.file) {
+      routes.routed2025++;
+      return attempt.file;
+    }
+    routes.fallback2025++;
+    // the GUIDs the attempt drew (its createVff's and its definitions') are replayed, so openskp draws the ones it would alone
+    return replayingGuids(attempt.draws, () => writeSkp(createVff(), vffEdgeFlags(), doc, layerIds, flat, false));
+  }
   const skp = create();
-  return writeSkp(skp, edgeFlags(skp), doc, layerIds, flat);
+  const { file, draws } = routedWrite(skp, doc, layerIds, flat);
+  if (file) {
+    routes.routed++;
+    return file;
+  }
+  routes.fallback++;
+  // the GUIDs the module's attempt drew are replayed into openskp's random source, so openskp draws the ones it would alone
+  return replayingGuids(draws, () => writeSkp(skp, edgeFlags(skp), doc, layerIds, flat, true));
 }
 
-/** exportSkp through one of openskp's writers, `flags` its way of setting each edge's soft and smooth flags. */
-function writeSkp<D extends Into<D>>(skp: Builder<D>, flags: Flagger<D>, doc: VwxDocument, layerIds: ReadonlySet<string>, flat: readonly FlatObject[]): SkpFile {
+/**
+ * The drawing written by the module (classic.rs) from the calls write.ts makes, recorded by ClassicRecorder; `file` is null
+ * when the module is not in use or warm (its code run once, see the warm-up below), or the drawing has a call it does not
+ * take (or openskp would refuse it), and the export goes to openskp. `draws` are the GUIDs the attempt drew (for the
+ * fallback to replay). Nothing is written to `skp` here, so its fallback is the same export it always was.
+ */
+/** Export SketchUp 2025 through the Rust definitions writer (vffRecord.ts, op 8) when the drawing is one it takes (openskp otherwise) */
+export const ROUTE_2025 = true;
+
+/**
+ * The 2025 file written by the module from the calls write.ts makes: the recorder stands in for openskp's builder, openskp's own
+ * createVff is the shadow that takes the material and layer calls and writes the zip around the module's model.dat. `file` is null
+ * when the module is not in use or warm, or the drawing has a call it does not take (NotRouted); `draws` are the random bytes the
+ * attempt took (for a fallback to replay).
+ */
+function routedWrite2025(doc: VwxDocument, layerIds: ReadonlySet<string>, flat: readonly FlatObject[]): { file: SkpFile | null; draws: Uint8Array[] } {
+  if (!ROUTE_2025 || !wasm.inUse() || !wasm.warm(VFF_OP)) return { file: null, draws: [] };
+  const { value, draws } = capturingGuids((): SkpFile | string => {
+    try {
+      const rec = new VffRecorder(createVff() as unknown as Shadow);
+      // the recorder stands in for openskp's builder: its definitions are RecordedDefinition handles, typed here as openskp's
+      const builder = rec as unknown as Builder<VffComponentDefinitionBuilder>;
+      return writeSkp(builder, rec.flagger() as unknown as Flagger<VffComponentDefinitionBuilder>, doc, layerIds, flat, false);
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  });
+  if (typeof value === "string") {
+    routes.reasons[value] = (routes.reasons[value] ?? 0) + 1;
+    return { file: null, draws };
+  }
+  return { file: value, draws };
+}
+
+/** Runs `fn` and returns its value with the bytes crypto.getRandomValues gave, in order (a fallback replays them) */
+function capturingGuids<T>(fn: () => T): { value: T; draws: Uint8Array[] } {
+  const cr = (globalThis as unknown as { crypto: { getRandomValues(a: ArrayBufferView): ArrayBufferView } }).crypto;
+  const real = cr.getRandomValues;
+  const draws: Uint8Array[] = [];
+  cr.getRandomValues = (a: ArrayBufferView): ArrayBufferView => {
+    real.call(cr, a);
+    draws.push(new Uint8Array(a.buffer.slice(a.byteOffset, a.byteOffset + a.byteLength)));
+    return a;
+  };
+  try {
+    return { value: fn(), draws };
+  } finally {
+    cr.getRandomValues = real;
+  }
+}
+
+/** Export SketchUp 2017 through the Rust classic writer when the drawing is one it takes (openskp otherwise, as before) */
+export const ROUTE_2017 = true;
+
+function routedWrite(skp: SkpBuilder, doc: VwxDocument, layerIds: ReadonlySet<string>, flat: readonly FlatObject[]): { file: SkpFile | null; draws: readonly Uint8Array[] } {
+  if (!ROUTE_2017 || !wasm.inUse() || !wasm.warm(CLASSIC_OP)) return { file: null, draws: [] };
+  const rec = new ClassicRecorder(skp);
+  try {
+    return { file: writeSkp(rec, rec.flagger(), doc, layerIds, flat, true), draws: rec.draws };
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    routes.reasons[why] = (routes.reasons[why] ?? 0) + 1;
+    return { file: null, draws: rec.draws };
+  }
+}
+
+/**
+ * Runs `fn` with crypto.getRandomValues answering `draws` first (16 bytes each, in the order they were drawn), then the
+ * source as it was: a fallback to openskp after the module drew GUIDs writes the same bytes as openskp alone.
+ */
+function replayingGuids<T>(draws: readonly Uint8Array[], fn: () => T): T {
+  if (draws.length === 0) return fn();
+  const cr = (globalThis as unknown as { crypto: { getRandomValues(a: ArrayBufferView): ArrayBufferView } }).crypto;
+  const real = cr.getRandomValues;
+  let next = 0;
+  cr.getRandomValues = (a: ArrayBufferView): ArrayBufferView => {
+    if (next < draws.length && draws[next].length === a.byteLength) {
+      new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(draws[next++]);
+      return a;
+    }
+    return real.call(cr, a);
+  };
+  try {
+    return fn();
+  } finally {
+    cr.getRandomValues = real;
+  }
+}
+
+/**
+ * How many exports went through the routed writer, and how many stayed on openskp (2017; 2025 is counted apart), for the
+ * checks to report; `reasons` counts why each of the latter stayed.
+ */
+export const routes = { routed: 0, fallback: 0, routed2025: 0, fallback2025: 0, reasons: {} as Record<string, number> };
+
+/**
+ * exportSkp through one of openskp's writers, `flags` its way of setting each edge's soft and smooth flags. `classic` is the
+ * 2017 writer, which adds a layer (a tag) only before any definition, so its tags are all made first.
+ */
+function writeSkp<D extends Into<D>>(skp: Builder<D>, flags: Flagger<D>, doc: VwxDocument, layerIds: ReadonlySet<string>, flat: readonly FlatObject[], classic: boolean): SkpFile {
   const tree = doc.model3dTree();
   const shown = new Set(doc.model3d().map((m) => m.objectId));
   const objects = tree.objects.filter((o) => layerIds.has(o.layerId) && shown.has(o.id));
@@ -412,6 +531,14 @@ function writeSkp<D extends Into<D>>(skp: Builder<D>, flags: Flagger<D>, doc: Vw
     const list = byClass.get(cls);
     if (list) pushAll(list, chains);
     else byClass.set(cls, chains);
+  }
+
+  // the 2D loci's classes' tags too, before any definition is written (the 2017 writer adds a layer only before the
+  // definitions); made here in the order the loci are, after the linework's, as the loci's own tags were made last
+  if (classic) {
+    for (const f of flat) {
+      if (f.shape.kind === "locus" && f.shape.points[0]) tagOf(classIndex.get(f.className) ?? none);
+    }
   }
 
   const defName = namer();
@@ -526,6 +653,236 @@ function instanceOptions(i: ModelTreeInstance, layer: number | undefined) {
  * triangles joined into faces, the edges between faces closer than 20° softened. `own` is the class
  * of what holds them, whose tag their faces don't repeat. Returns how many faces were written.
  */
+/** write.rs's operation 5: a node's geometry (writeNode's faces and lines) flat. */
+const NODE_OP = 5;
+
+/** A node's geometry as write.rs gives it: corners in inches (3 each), each edge's softened and used-by-a-loop flags, faces and lines flat. */
+interface RoutedGeometry {
+  pts: Float64Array;
+  soft: number[];
+  inby: number[];
+  faces: number[];
+  lines: number[];
+}
+
+/** A node's routed geometry, with each piece's material, tag and whether its look is textured (emitRouted reads them by piece). */
+interface RoutedNode {
+  geo: RoutedGeometry;
+  material: number[];
+  tag: (number | undefined)[];
+  textured: boolean[];
+}
+
+/**
+ * A node's geometry from the module (write.rs's operation 5), or NO_WASM when the module isn't in use: the pieces
+ * (in the order writeNode reads them, with their looks and tags asked the same way), their triangles, uvs, faces and
+ * lines flat.
+ */
+function routeNode(n: ModelTreeNode, own: number, lookOf: (p: ModelTreePiece) => Look, tagOf: (classIndex: number) => number | undefined): RoutedNode | typeof NO_WASM {
+  if (!wasm.inUse() || !wasm.warm(NODE_OP)) return NO_WASM;
+  const meta: number[] = [];
+  const tris: Float64Array[] = [];
+  const uvs: Float64Array[] = [];
+  const faces: number[] = [];
+  const faceUv: number[] = [];
+  const faceMeta: number[] = [];
+  const lines: number[] = [];
+  const material: number[] = [];
+  const tag: (number | undefined)[] = [];
+  const textured: boolean[] = [];
+  let triAt = 0;
+  let uvAt = 0;
+  for (const p of n.pieces) {
+    const draws = p.triangles.length >= 9;
+    const look = draws ? lookOf(p) : undefined;
+    const tx = !!look?.texture;
+    const t = draws ? (p.classIndex === own ? undefined : tagOf(p.classIndex)) : undefined;
+    material.push(look?.material ?? 0);
+    tag.push(t);
+    textured.push(tx);
+    // per piece: draws, faceCount, faceStart, triOff, triLen, uvOff, uvLen, textured, material, tile, tag, lineOff, lineLen
+    const m = [draws ? 1 : 0, -1, 0, 0, 0, -1, -1, tx ? 1 : 0, look?.material ?? 0, look?.texture?.tile ?? 0, t ?? -1, -1, -1];
+    if (draws && p.faces) {
+      m[1] = p.faces.length;
+      m[2] = faceMeta.length / 4;
+      for (const f of p.faces) {
+        faceMeta.push(faces.length, f.corners.length, f.uvs ? faceUv.length : -1, f.uvs ? f.uvs.length : -1);
+        for (const x of f.corners) faces.push(x);
+        if (f.uvs) for (const x of f.uvs) faceUv.push(x);
+      }
+    } else if (draws) {
+      m[3] = triAt;
+      m[4] = p.triangles.length;
+      tris.push(p.triangles);
+      triAt += p.triangles.length;
+      if (tx && p.uvs) {
+        m[5] = uvAt;
+        m[6] = p.uvs.length;
+        uvs.push(p.uvs);
+        uvAt += p.uvs.length;
+      }
+    }
+    if (p.line) {
+      m[11] = lines.length;
+      m[12] = p.line.length;
+      for (const x of p.line) lines.push(x);
+    }
+    for (const x of m) meta.push(x);
+  }
+  const tri = new Float64Array(triAt);
+  let at = 0;
+  for (const t of tris) {
+    tri.set(t, at);
+    at += t.length;
+  }
+  const uv = new Float64Array(uvAt);
+  at = 0;
+  for (const u of uvs) {
+    uv.set(u, at);
+    at += u.length;
+  }
+  const geo = wasm.call(NODE_OP, { pieces: meta, tri, uv, faces, faceUv, faceMeta, lines });
+  if (geo === NO_WASM) return NO_WASM;
+  return { geo: geo as RoutedGeometry, material, tag, textured };
+}
+
+/**
+ * The warm-up (format's WasmSlot.warmWith) for both operations the writer runs: the classic writer's stream of a tiny
+ * made-up drawing (operation 6, classicRecord.ts) and a made-up node's geometry (operation 5, routeNode's layout: a plain
+ * triangle piece, and a textured one with its uvs), so each one's usual code runs once the module is warm.
+ */
+function nodeWarmInput(): Record<string, unknown> {
+  const pieces = [
+    [1, -1, 0, 0, 9, -1, -1, 0, 0, 0, -1, -1, -1],
+    [1, -1, 0, 9, 9, 0, 6, 1, 1, 400, -1, -1, -1],
+  ].flat();
+  return {
+    pieces,
+    tri: Float64Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0, 0, 3, 0, 0, 2, 1, 0]),
+    uv: Float64Array.from([0, 0, 1, 0, 0, 1]),
+    faces: [],
+    faceUv: [],
+    faceMeta: [],
+    lines: [],
+  };
+}
+// the location read (operation 0, skpGeo.ts) runs on a file with no location too: its scans compile here
+wasm.warmWith(() => [
+  [CLASSIC_OP, classicWarmInput()],
+  [NODE_OP, nodeWarmInput()],
+  [0, new Uint8Array(64)],
+  [VFF_OP, vffWarmInput()],
+  [ZIP_OP, zipWarmInput()],
+]);
+
+/** The UV pins of three corners laid out as write.rs gives them: corner, u, v, three times over, from `at`. */
+function pinsAt(pts: Float64Array, a: readonly number[], at: number): UvPair[] {
+  const out: UvPair[] = [];
+  for (let i = 0; i < 3; i++) {
+    const k = a[at + 3 * i];
+    out.push([[pts[3 * k], pts[3 * k + 1], pts[3 * k + 2]], [a[at + 3 * i + 1], a[at + 3 * i + 2]]]);
+  }
+  return out;
+}
+
+/**
+ * writeNode's faces and lines from a node's routed geometry, in the order writeNode writes them: each face's
+ * outside is written when openskp takes it, its edges' flags as the TypeScript's do, and a refused face's triangles
+ * are written one by one. Returns how many faces were written.
+ */
+function emitRouted<D extends Into<D>>(target: D, r: RoutedNode, flags: Flagger<D>): number {
+  const { pts, soft, inby, faces, lines } = r.geo;
+  const pt = (k: number): Point3 => [pts[3 * k], pts[3 * k + 1], pts[3 * k + 2]];
+  // an edge's soft flag; a refused face's triangles are soft where no face of the node has them as a loop's edge
+  const softOf = new Uint8Array(soft.length);
+  const triSoftOf = new Uint8Array(soft.length);
+  for (let e = 0; e < soft.length; e++) {
+    softOf[e] = soft[e] ? 1 : 0;
+    triSoftOf[e] = soft[e] || !inby[e] ? 1 : 0;
+  }
+  const drawn = new Uint8Array(soft.length);
+  let count = 0;
+  const put = (loops: number[][], ids: number[][], flag: Uint8Array, uv: UvPair[] | undefined, piece: number): boolean => {
+    const next: [Point3, Point3, boolean][] = [];
+    const fresh: number[] = [];
+    for (let li = 0; li < loops.length; li++) {
+      const loop = loops[li];
+      const edges = ids[li];
+      for (let i = 0; i < loop.length; i++) {
+        const e = edges[i];
+        if (drawn[e] || fresh.includes(e)) continue;
+        fresh.push(e);
+        next.push([pt(loop[i]), pt(loop[(i + 1) % loop.length]), flag[e] === 1]);
+      }
+    }
+    const done = flags(target, next);
+    const material = r.material[piece];
+    const tag = r.tag[piece];
+    try {
+      target.addFace(
+        loops[0].map((k) => pt(k)),
+        {
+          material,
+          ...(uv ? { frontUv: uv } : { backMaterial: material }),
+          ...(tag !== undefined ? { layer: tag } : {}),
+          ...(loops.length > 1 ? { holes: loops.slice(1).map((l) => l.map((k) => pt(k))) } : {}),
+        },
+      );
+    } catch (err) {
+      done();
+      if (err instanceof SkpWriteError) return false;
+      throw err;
+    }
+    done();
+    fresh.forEach((e) => (drawn[e] = 1));
+    count++;
+    return true;
+  };
+  let at = 0;
+  while (at < faces.length) {
+    const piece = faces[at++];
+    const loopCount = faces[at++];
+    const loops: number[][] = [];
+    const ids: number[][] = [];
+    for (let l = 0; l < loopCount; l++) {
+      const len = faces[at++];
+      loops.push(faces.slice(at, at + len));
+      at += len;
+      ids.push(faces.slice(at, at + len));
+      at += len;
+    }
+    const triCount = faces[at++];
+    const tris: number[][] = [];
+    const triIds: number[][] = [];
+    for (let t = 0; t < triCount; t++) {
+      tris.push(faces.slice(at, at + 3));
+      triIds.push(faces.slice(at + 3, at + 6));
+      at += 6;
+    }
+    let facePins: UvPair[] | undefined;
+    const triPins: UvPair[][] = [];
+    if (r.textured[piece]) {
+      facePins = pinsAt(pts, faces, at);
+      at += 9;
+      for (let t = 0; t < triCount; t++) {
+        triPins.push(pinsAt(pts, faces, at));
+        at += 9;
+      }
+    }
+    if (put(loops, ids, softOf, facePins, piece)) continue;
+    // refused (a corner off its plane by openskp's measure): its triangles, soft between themselves
+    for (let t = 0; t < triCount; t++) put([tris[t]], [triIds[t]], triSoftOf, triPins[t], piece);
+  }
+  at = 0;
+  while (at < lines.length) {
+    const len = lines[at++];
+    const ks = lines.slice(at, at + len);
+    at += len;
+    target.addPolyline(ks.map((k) => pt(k)));
+  }
+  return count;
+}
+
 function writeNode<D extends Into<D>>(
   target: D,
   n: ModelTreeNode,
@@ -534,6 +891,8 @@ function writeNode<D extends Into<D>>(
   tagOf: (classIndex: number) => number | undefined,
   flags: Flagger<D>,
 ): number {
+  const routed = routeNode(n, own, lookOf, tagOf);
+  if (routed !== NO_WASM) return emitRouted(target, routed, flags);
   const c = new Corners();
   const list: Face[] = [];
   for (const p of n.pieces) {

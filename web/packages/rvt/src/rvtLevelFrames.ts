@@ -18,6 +18,12 @@
 // 3100 mm at the offset rvtRecordLevels.ts's layouts read; the frame is taken (that file says why), and those
 // layouts only for a level whose frame does not read (levelsOfPartitions).
 
+// The module (rvt.wasm, ../rust: levels.rs's find_level_frames and read_level_frame, grids.rs's places_of) reads these
+// when it is in use; the TypeScript below is the fallback and what the module is checked against (rvtFileWasm.check.ts).
+
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** How far after a census id the level's name may sit, in bytes (the id-to-name distance, searched). */
 const NAME_AFTER_ID_MIN = 20;
 const NAME_AFTER_ID_MAX = 150;
@@ -33,7 +39,6 @@ const COPY_LATE_MAX_SHIFT = 265;
 /** The shortest and longest names read (a counted UTF-16 string of printable ASCII, no angle brackets). */
 const MIN_NAME_CHARACTERS = 3;
 const MAX_NAME_CHARACTERS = 60;
-
 /** One level read from its datum frame. Elevations are feet, as the record holds them. */
 export interface LevelFrame {
   id: number;
@@ -51,15 +56,20 @@ export interface LevelFrame {
 /** Whether a horizontal datum frame has its X axis at `q`: two unit vectors in plan at right angles. */
 function horizontalFrameAt(dv: DataView, q: number): boolean {
   if (q < 24 || q + 48 > dv.byteLength) return false;
-  const x = [0, 1, 2].map((k) => dv.getFloat64(q + 8 * k, true));
-  const y = [0, 1, 2].map((k) => dv.getFloat64(q + 24 + 8 * k, true));
-  if (!x.concat(y).every(Number.isFinite)) return false;
+  // scalars, not arrays: this runs for every position of every window the search looks at (findLevelFramesTs). The two
+  // z components come first: most positions fail there, and every test is a pure read, so the order gives the same answer.
+  const x2 = dv.getFloat64(q + 16, true);
+  const y2 = dv.getFloat64(q + 40, true);
+  if (!(Math.abs(x2) < 1e-9 && Math.abs(y2) < 1e-9)) return false;
+  const x0 = dv.getFloat64(q, true);
+  const x1 = dv.getFloat64(q + 8, true);
+  const y0 = dv.getFloat64(q + 24, true);
+  const y1 = dv.getFloat64(q + 32, true);
+  if (!(Number.isFinite(x0) && Number.isFinite(x1) && Number.isFinite(y0) && Number.isFinite(y1))) return false;
   return (
-    Math.abs(Math.hypot(x[0], x[1], x[2]) - 1) < 1e-9 &&
-    Math.abs(Math.hypot(y[0], y[1], y[2]) - 1) < 1e-9 &&
-    Math.abs(x[0] * y[0] + x[1] * y[1] + x[2] * y[2]) < 1e-9 &&
-    Math.abs(x[2]) < 1e-9 &&
-    Math.abs(y[2]) < 1e-9
+    Math.abs(Math.hypot(x0, x1, x2) - 1) < 1e-9 &&
+    Math.abs(Math.hypot(y0, y1, y2) - 1) < 1e-9 &&
+    Math.abs(x0 * y0 + x1 * y1 + x2 * y2) < 1e-9
   );
 }
 
@@ -99,6 +109,12 @@ function nameAt(dv: DataView, p: number): string | null {
  * per id: on the Core Interior (185 MB of partitions, 74 Level ids) that was 12 s per pass.
  */
 export function placesOf(part: Uint8Array, ids: ReadonlySet<number>): Map<number, number[]> {
+  // not routed: the module (probe op 20) is slower on a 69 MB partition (1294 ms against 923 ms), so this is the TypeScript
+  return placesOfTs(part, ids);
+}
+
+/** placesOf in TypeScript (the module's fallback, and what it is checked against). */
+export function placesOfTs(part: Uint8Array, ids: ReadonlySet<number>): Map<number, number[]> {
   const places = new Map<number, number[]>();
   if (!ids.size || part.length < 4) return places;
   const dv = new DataView(part.buffer, part.byteOffset, part.byteLength);
@@ -122,6 +138,12 @@ export function placesOf(part: Uint8Array, ids: ReadonlySet<number>): Map<number
  * finds the name from a census id (findLevelFrames).
  */
 export function readLevelFrame(part: Uint8Array, nameStart: number): { name: string; elevation_feet: number; frame: number } | null {
+  // not routed: a per-element helper, probe op 25 only
+  return readLevelFrameTs(part, nameStart);
+}
+
+/** readLevelFrame in TypeScript (the module's fallback, and what it is checked against). */
+export function readLevelFrameTs(part: Uint8Array, nameStart: number): { name: string; elevation_feet: number; frame: number } | null {
   const dv = new DataView(part.buffer, part.byteOffset, part.byteLength);
   const name = nameAt(dv, nameStart);
   if (name === null) return null;
@@ -136,18 +158,70 @@ export function readLevelFrame(part: Uint8Array, nameStart: number): { name: str
   return null;
 }
 
+/** Every position in `part` that starts a horizontal datum frame with its copy, ascending (the positions readLevelFrameTs tests). */
+function framesOf(dv: DataView): number[] {
+  const out: number[] = [];
+  for (let q = 24; q + 48 <= dv.byteLength; q++) if (horizontalFrameAt(dv, q) && copyAgrees(dv, q)) out.push(q);
+  return out;
+}
+
+/** The first of `frames` (ascending) at or after `from`, or -1. */
+function firstFrom(frames: number[], from: number): number {
+  let lo = 0;
+  let hi = frames.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (frames[mid] < from) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < frames.length ? frames[lo] : -1;
+}
+
 /**
  * Every level in `part` found from the census ids: each id's bytes are searched for, and a name a distance after
  * it (20 to 150 bytes) with a datum frame that reads is a candidate. The file's distance is the one most ids give
  * (ties, the nearer one); each id keeps its first candidate at that distance. Sorted by elevation, then id.
  */
-export function findLevelFrames(part: Uint8Array, ids: ReadonlySet<number>, places: Map<number, number[]> = placesOf(part, ids)): LevelFrame[] {
+export function findLevelFrames(part: Uint8Array, ids: ReadonlySet<number>, places?: Map<number, number[]>): LevelFrame[] {
+  // the module searches the partition for the ids itself, so it is used only when no search is handed in
+  if (places === undefined) {
+    const out = wasm.call(21, [part, [...ids]]);
+    if (out !== NO_WASM) return out as LevelFrame[];
+  }
+  return findLevelFramesTs(part, ids, places);
+}
+
+/** findLevelFrames in TypeScript (the module's fallback, and what it is checked against). `places` is placesOf(part, ids). */
+export function findLevelFramesTs(part: Uint8Array, ids: ReadonlySet<number>, places: Map<number, number[]> = placesOfTs(part, ids)): LevelFrame[] {
   const candidates: LevelFrame[] = [];
+  const dv = new DataView(part.buffer, part.byteOffset, part.byteLength);
+  // The frame a name reads is the first position from FRAME_MIN to FRAME_MAX after it that starts a frame with its copy
+  // (readLevelFrameTs). Those positions are the same wherever the name is, so they are listed once per partition, when
+  // the first name is found (framesOf), and each name takes the first listed position from its FRAME_MIN on.
+  // The counted names are listed once, ascending (nameAt is non-null only at them), and each id's places walk the list in
+  // step: a place's names sit NAME_AFTER_ID_MIN to NAME_AFTER_ID_MAX after it, and a place list is ascending.
+  const namesAt: number[] = [];
+  const nameText: string[] = [];
+  for (let p = 4; p + 2 <= part.length; p++) {
+    const text = nameAt(dv, p);
+    if (text !== null) {
+      namesAt.push(p);
+      nameText.push(text);
+    }
+  }
+  let frames: number[] | null = null;
   for (const id of ids) {
+    let first = 0;
     for (const at of places.get(id) ?? []) {
-      for (let delta = NAME_AFTER_ID_MIN; delta <= NAME_AFTER_ID_MAX; delta++) {
-        const r = readLevelFrame(part, at + delta);
-        if (r) candidates.push({ id, name: r.name, elevation_feet: r.elevation_feet, offset: at + delta, delta, frame: r.frame });
+      while (first < namesAt.length && namesAt[first] < at + NAME_AFTER_ID_MIN) first++;
+      for (let k = first; k < namesAt.length && namesAt[k] <= at + NAME_AFTER_ID_MAX; k++) {
+        const start = namesAt[k];
+        frames ??= framesOf(dv);
+        const q = firstFrom(frames, start + FRAME_MIN);
+        if (q < 0 || q > start + FRAME_MAX) continue;
+        const elevation_feet = dv.getFloat64(q - 8, true);
+        if (!Number.isFinite(elevation_feet) || Math.abs(elevation_feet) > 100_000) continue;
+        candidates.push({ id, name: nameText[k], elevation_feet, offset: start, delta: start - at, frame: q });
       }
     }
   }

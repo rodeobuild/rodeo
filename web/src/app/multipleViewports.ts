@@ -12,7 +12,7 @@ import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { showLoading } from "./loading.ts";
 import { layOut, ORTHO_VIEWS, orthoFrame, seenBox, viewName, type Method, type OrthoView } from "./orthoViews.ts";
-import { sectionView, type SectionDrawing } from "./sectionCut.ts";
+import { sectionView, type SectionDrawing } from "@rodeo.build/geom/sectionCut";
 import { addSectionViewport, sectionHalves, sectionMeshes } from "./sectionViewport.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";

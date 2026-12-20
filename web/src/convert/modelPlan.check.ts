@@ -12,6 +12,7 @@ import { openVwx } from "@rodeo.build/vwx";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { exportPdf } from "@rodeo.build/pdf/write";
 import { exportSvg } from "@rodeo.build/svg/write";
+import { flatFaces } from "@rodeo.build/format";
 import { placeMesh } from "./place.ts";
 
 let failures = 0;
@@ -35,7 +36,7 @@ function box(x: number, y: number, size: number): number[][] {
 
 // twelve boxes and, among them, the one curve round them all
 const model: MeshFile = {
-  parts: Array.from({ length: 12 }, (_, i) => ({ name: `Block ${i + 1}`, faces: box((i % 4) * 3000, Math.floor(i / 4) * 3000, 2000), color: { r: 0.4, g: 0.6, b: 0.5 } })),
+  parts: Array.from({ length: 12 }, (_, i) => ({ name: `Block ${i + 1}`, ...flatFaces(box((i % 4) * 3000, Math.floor(i / 4) * 3000, 2000)), color: { r: 0.4, g: 0.6, b: 0.5 } })),
   shapes: [{ shape: { kind: "polygon", points: [{ x: -500, y: -500 }, { x: 12000, y: -500 }, { x: 12000, y: 9000 }, { x: -500, y: 9000 }], closed: true }, color: { r: 1, g: 0, b: 0 } }],
   skipped: {},
 };

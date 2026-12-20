@@ -21,6 +21,7 @@ import type { NewShape } from "@rodeo.build/vwx/types";
 import type { MeshFile, MeshTreeGroup } from "@rodeo.build/vwx/meshFile";
 import type { MeshLine, MeshPart } from "@rodeo.build/format";
 import { parseXml, type XmlNode } from "@rodeo.build/codecs";
+import { FacesBuilder } from "@rodeo.build/format";
 
 type Shapes = NonNullable<MeshFile["shapes"]>;
 
@@ -76,6 +77,8 @@ const MEET = 0.01;
 const SPIRAL_MEET = 0.05;
 /** The spacing, in the file's units, of the points a spiral or an alignment's path is sampled at. */
 const STEP = 0.5;
+/** The most points one clothoid or arc is sampled at: a longer one is drawn as chords or a coarser path, not a huge array. */
+const MAX_SAMPLES = 10_000_000;
 
 /** The element's name without its namespace prefix ("gml:posList" is "posList"). */
 function local(name: string): string {
@@ -164,7 +167,7 @@ function unitsOf(root: XmlNode, warnings: string[]): { mm: number; label: string
   const el = metric ?? imperial;
   const table = metric ? METRIC_MM : IMPERIAL_MM;
   const label = el?.attrs.linearUnit ?? (metric ? "meter" : "foot");
-  const mm = table[label];
+  const mm = Object.hasOwn(table, label) ? table[label] : undefined;
   if (mm === undefined) {
     warnings.push(`linear unit "${label}" is not one Rodeo knows: metres assumed`);
     return { mm: 1000, label: "metre" };
@@ -301,7 +304,7 @@ function segmentsOf(cg: XmlNode, byId: Map<string, Pt3>, byName: Map<string, Pt3
       const kE = re === Infinity ? 0 : sign / re;
       const head = Math.atan2(pi.y - start.y, pi.x - start.x);
       const total = length ?? null;
-      if (total !== null && total > 0) {
+      if (total !== null && total > 0 && Math.ceil(total / STEP) <= MAX_SAMPLES) {
         const pts = clothoidPath(start, head, total, kS, kE);
         const last = pts[pts.length - 1];
         if (!givenEnd || dist(last, givenEnd) <= SPIRAL_MEET) {
@@ -360,7 +363,7 @@ function pathOf(segs: Seg[]): { pts: Pt3[]; cum: number[] } {
     else if (seg.kind === "Spiral") piece = seg.path;
     else {
       const arc = arcOf(seg);
-      if (arc) piece = arcPoints(arc, Math.max(2, Math.ceil((arc.radius * Math.abs(arc.sweepAngle) * Math.PI) / 180 / STEP) + 1));
+      if (arc) piece = arcPoints(arc, Math.min(MAX_SAMPLES, Math.max(2, Math.ceil((arc.radius * Math.abs(arc.sweepAngle) * Math.PI) / 180 / STEP) + 1)));
     }
     if (!piece) continue;
     for (const p of piece) {
@@ -498,9 +501,9 @@ export function parseLandXml(text: string): MeshFile {
   if (!SUPPORTED.has(version)) throw new Error(`LandXML version ${version} is not one Rodeo reads (1.0, 1.1, 1.2 and 2.0)`);
 
   const warnings: string[] = [`LandXML ${version}`];
-  const skipped: Record<string, number> = {};
+  const skipped = new Map<string, number>();
   const skip = (kind: string, n = 1): void => {
-    skipped[kind] = (skipped[kind] ?? 0) + n;
+    skipped.set(kind, (skipped.get(kind) ?? 0) + n);
   };
   const { mm: k, label } = unitsOf(root, warnings);
   warnings.push(`linear unit ${label} (1 unit = ${k} mm)`);
@@ -563,7 +566,7 @@ export function parseLandXml(text: string): MeshFile {
       const pt = pointOfText(p.text);
       if (pt && p.attrs.id !== undefined) own.set(p.attrs.id, pt);
     }
-    const faces: number[][] = [];
+    const faces = new FacesBuilder();
     for (const f of every(def, "F")) {
       if (isTrue(f.attrs.i)) {
         skip("invisible face");
@@ -579,11 +582,21 @@ export function parseLandXml(text: string): MeshFile {
         skip("face with an unknown point");
         continue;
       }
-      const at = (c: Pt3 | undefined): number[] => (c ? [c.x, c.y, c.z] : []);
-      if (corners === 3) faces.push([...at(pts[0]), ...at(pts[1]), ...at(pts[2])]);
-      else faces.push([...at(pts[0]), ...at(pts[1]), ...at(pts[2]), ...at(pts[0]), ...at(pts[2]), ...at(pts[3])]);
+      // a triangle, or a quad as its two triangles (0 1 2, then 0 2 3), each corner written straight into the faces
+      const put = (c: Pt3 | undefined): void => {
+        if (c) faces.corner(c.x, c.y, c.z);
+      };
+      faces.face();
+      put(pts[0]);
+      put(pts[1]);
+      put(pts[2]);
+      if (corners !== 3) {
+        put(pts[0]);
+        put(pts[2]);
+        put(pts[3]);
+      }
     }
-    if (faces.length) parts.push({ name, faces, tag: "Surface" });
+    if (faces.faces) parts.push({ name, ...faces.done(), tag: "Surface" });
     else warnings.push(`surface ${name} has no faces`);
   });
 
@@ -633,7 +646,7 @@ export function parseLandXml(text: string): MeshFile {
           worstJoin = Math.max(worstJoin, s.gap);
         }
       }
-      segs.push(...own);
+      for (const s of own) segs.push(s);
       drawSegments(own, name, "Alignment");
     }
     // the profiles, along this alignment's path from its staStart
@@ -643,7 +656,7 @@ export function parseLandXml(text: string): MeshFile {
     if (!path.pts.length || total <= 0) continue;
     const onGroup = (ls: MeshLine[]): void => {
       const held = profileLines.get(name);
-      if (held) held.push(...ls);
+      if (held) for (const l of ls) held.push(l);
       else profileLines.set(name, ls);
     };
     for (const pr of every(al, "Profile")) {
@@ -660,7 +673,12 @@ export function parseLandXml(text: string): MeshFile {
         // a sample every metre (at least), with the ends of each vertical curve in it
         const step = Math.max((to - from) / 3000, 1000 / k);
         const stations: number[] = [];
-        for (let s = from; s <= to; s += step) stations.push(s);
+        for (let s = from; s <= to; ) {
+          stations.push(s);
+          const next = s + step;
+          if (next === s) break;
+          s = next;
+        }
         for (const v of vertices) {
           if (v.len > 0) for (const s of [v.sta - v.len / 2, v.sta + v.len / 2]) if (s > from && s < to) stations.push(s);
         }
@@ -804,9 +822,9 @@ export function parseLandXml(text: string): MeshFile {
     maxY = Math.max(maxY, y);
   };
   const profileAll: MeshLine[] = [];
-  for (const ls of profileLines.values()) profileAll.push(...ls);
-  for (const p of parts) for (const f of p.faces) for (let i = 0; i + 2 < f.length; i += 3) see(f[i], f[i + 1]);
-  for (const l of [...lines, ...profileAll]) for (let i = 0; i + 2 < l.points.length; i += 3) see(l.points[i], l.points[i + 1]);
+  for (const ls of profileLines.values()) for (const l of ls) profileAll.push(l);
+  for (const p of parts) for (let i = 0; i + 2 < p.xyz.length; i += 3) see(p.xyz[i], p.xyz[i + 1]);
+  for (const l of lines.concat(profileAll)) for (let i = 0; i + 2 < l.points.length; i += 3) see(l.points[i], l.points[i + 1]);
   for (const p of points) see(p.at[0], p.at[1]);
   for (const s of shapes) for (const q of shapeEnds(s.shape)) see(q.x / k, q.y / k);
   if (minX !== Infinity) {
@@ -822,7 +840,7 @@ export function parseLandXml(text: string): MeshFile {
     }
   }
 
-  const out: MeshFile = { parts: [], skipped, frame: { mm: k, yUp: false }, warnings };
+  const out: MeshFile = { parts: [], skipped: Object.fromEntries(skipped), frame: { mm: k, yUp: false }, warnings };
   if (lines.length || points.length || profileLines.size) {
     // the import takes a tree's 2D objects from its nodes, not from the file: each alignment's, parcel's and
     // plan feature's in a group named after it, as the flat path groups them; a profile's lines sit in its alignment's group

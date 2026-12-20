@@ -15,6 +15,8 @@
 // for this reading. The sign has not been checked against a SketchUp save with a set north.
 
 import { unzip } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** What a file's shadow settings say, in the units the file keeps them in (degrees, hours, radians). */
 export interface SkpLocation {
@@ -64,6 +66,13 @@ const VFF_LAST = 26016;
 
 /** The location and shadow settings a SketchUp file carries, or null when it has none it can read. */
 export function readSkpLocation(bytes: Uint8Array): SkpLocation | null {
+  // skp.wasm reads it once a program hands the module over (wasm.ts); the TypeScript below otherwise, and the same to the bit
+  const loc = wasm.call(0, bytes);
+  return loc === NO_WASM ? readSkpLocationTs(bytes) : (loc as SkpLocation | null);
+}
+
+/** readSkpLocation in TypeScript: the reader skp.wasm is checked against (skpWasm.check.ts). */
+export function readSkpLocationTs(bytes: Uint8Array): SkpLocation | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // the shared header: the text "SketchUp Model", then the version such as "{26.2.0}"
   const head = utf16At(bytes, view, 0);

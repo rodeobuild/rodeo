@@ -8,7 +8,7 @@ import type { Row } from "../menu.ts";
 import { showDialog } from "../menubar.ts";
 import { toast } from "../toast.ts";
 import { store } from "../state.ts";
-import { BLEND_MODES, type BlendMode } from "./blend.ts";
+import { BLEND_MODES, type BlendMode } from "@rodeo.build/raster/blend";
 import { fieldRow, numberBox, readNumber, selectBox } from "./imageForm.ts";
 import { layerPropsOf, setLayerProps } from "./layerProps.ts";
 import { flattenImage, layerViaCopy, mergeDown, mergeVisible, newPixelLayer, rasterize, selectedDrawn, visibleImages } from "./layerOps.ts";

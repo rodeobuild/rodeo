@@ -9,7 +9,7 @@ import type { BBox } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { confirmDialog } from "./menubar.ts";
 import { appContext } from "./ext.ts";
-import { unionBBox } from "./geom.ts";
+import { unionBBox } from "@rodeo.build/geom/geom";
 import { glide } from "./glide.ts";
 import { ACCENT } from "./renderer.ts";
 import type { Scene } from "./scene.ts";

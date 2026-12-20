@@ -12,6 +12,7 @@ import { basename, join } from "node:path";
 import { readTekla, sweepSection } from "./read.ts";
 import { readTeklaContainer } from "./tekla-container.ts";
 import { teklaSection, earClip } from "./tekla-profile.ts";
+import { facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -112,7 +113,7 @@ if (samples) {
     try {
       const bytes = new Uint8Array(readFileSync(p));
       const m = readTekla(bytes, basename(p));
-      const faces = m.parts.flatMap((x) => x.faces);
+      const faces = m.parts.flatMap((x) => facesOf(x));
       const b = boxOf(faces);
       const tris = faces.length;
       const bbox = tris ? `${(b.x1 - b.x0).toFixed(0)} x ${(b.y1 - b.y0).toFixed(0)} x ${(b.z1 - b.z0).toFixed(0)} from ${b.x0.toFixed(0)},${b.y0.toFixed(0)},${b.z0.toFixed(0)}` : "none";
@@ -121,7 +122,7 @@ if (samples) {
       let v = 0;
       for (const part of m.parts) {
         lines.push(`o ${part.name.replace(/\s+/g, "_")}`);
-        for (const f of part.faces) {
+        for (const f of facesOf(part)) {
           const ids: number[] = [];
           for (let i = 0; i < f.length; i += 3) {
             lines.push(`v ${f[i]} ${f[i + 1]} ${f[i + 2]}`);

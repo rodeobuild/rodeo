@@ -7,7 +7,9 @@
 
 import polygonClipping, { type Pair, type Polygon } from "polygon-clipping";
 import type { Pt } from "@rodeo.build/vwx/types";
+import { NO_WASM } from "@rodeo.build/format";
 import { ringArea, straightened } from "./prism.ts";
+import { wasm } from "./wasm.ts";
 
 type Vec = [number, number, number];
 
@@ -44,9 +46,64 @@ const MOST_UNION = 500;
  * Corners are matched by their exact coordinates, as the 3D view's triangles share them. Its outline is the sides
  * no triangle runs back along; a flat sliver (three corners in a line) is a triangle like any other, so a corner
  * the triangulation passed over on a straight run still closes it. Where triangles overlap (a path's strip folding
- * over itself at a sharp bend), the outline is that of their union instead.
+ * over itself at a sharp bend), the outline is that of their union instead. rhino.wasm's flat_nums (operation 61)
+ * once a program hands it the module, which gives the same surface to the bit; else flatOfTs.
  */
 export function flatOf(t: Float32Array, most = MOST_REGIONS): Flat | null {
+  const r = wasm.call(61, [t, most]);
+  if (r === NO_WASM) return flatOfTs(t, most);
+  return r === null ? null : flatFromNums(r as number[]);
+}
+
+/**
+ * A Flat from rhino.wasm's flat numbers (flat_nums): origin, u, v, n, the parts, each its outline and holes, a ring its
+ * count and five numbers a point (plan x, y, then its model position). The model position of each point is kept by the
+ * point's object, as flatOfTs's `own` Map does, and a point the map does not have is the plane's.
+ */
+export function flatFromNums(a: number[]): Flat {
+  let i = 0;
+  const vec = (): Vec => {
+    const v: Vec = [a[i], a[i + 1], a[i + 2]];
+    i += 3;
+    return v;
+  };
+  const origin = vec();
+  const u = vec();
+  const v = vec();
+  const n = vec();
+  const at = new Map<Pt, Vec>();
+  const ring = (): Pt[] => {
+    const count = a[i++];
+    const out: Pt[] = [];
+    for (let k = 0; k < count; k++) {
+      const p: Pt = { x: a[i], y: a[i + 1] };
+      at.set(p, [a[i + 2], a[i + 3], a[i + 4]]);
+      i += 5;
+      out.push(p);
+    }
+    return out;
+  };
+  const regions: FlatRegion[] = [];
+  const parts = a[i++];
+  for (let k = 0; k < parts; k++) {
+    const outer = ring();
+    const holeCount = a[i++];
+    const holes: Pt[][] = [];
+    for (let h = 0; h < holeCount; h++) holes.push(ring());
+    regions.push({ outer, holes });
+  }
+  return {
+    origin,
+    u,
+    v,
+    n,
+    regions,
+    at: (p) => at.get(p) ?? [origin[0] + p.x * u[0] + p.y * v[0], origin[1] + p.x * u[1] + p.y * v[1], origin[2] + p.x * u[2] + p.y * v[2]],
+  };
+}
+
+/** flatOf in TypeScript (what the module is checked against). */
+export function flatOfTs(t: Float32Array, most = MOST_REGIONS): Flat | null {
   const count = Math.floor(t.length / 9);
   if (count < 1) return null;
   let big = 0;

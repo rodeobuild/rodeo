@@ -114,12 +114,14 @@ export function nurbsLines(input: NurbsInput): (CurveLine | null)[] {
   input.counts.forEach((nv, i) => {
     const k = input.order[i] ?? 4;
     // a file with no knots at all gets clamped uniform ones for each curve (a default this reader chose)
-    const kn = input.knots.length ? input.knots.slice(kOff, kOff + nv + k) : clampedUniform(nv, k);
     const ctrl = input.points.slice(pOff, pOff + nv);
-    const w = Array.from({ length: nv }, (_, j) => input.weights[pOff + j] ?? 1);
+    // a curve whose order or vertex count doesn't fit makes no knots or weights (its count can be far past the file's)
+    const fits = !(nv < k || k < 1 || ctrl.length < nv);
+    const kn = !fits ? [] : input.knots.length ? input.knots.slice(kOff, kOff + nv + k) : clampedUniform(nv, k);
+    const w = !fits ? [] : Array.from({ length: nv }, (_, j) => input.weights[pOff + j] ?? 1);
     kOff += input.knots.length ? nv + k : 0;
     pOff += nv;
-    if (nv < k || k < 1 || kn.length < nv + k || ctrl.length < nv) {
+    if (!fits || kn.length < nv + k) {
       out.push(null);
       return;
     }

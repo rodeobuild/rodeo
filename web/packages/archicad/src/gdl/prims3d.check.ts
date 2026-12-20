@@ -59,6 +59,8 @@ function makeRuntime(state: DrawState = defaultState()): { rt: Runtime; model: M
   const warnings: string[] = [];
   const rt: Runtime = {
     script: "3d",
+    spend: () => {},
+    room: () => Infinity,
     space,
     model,
     plan,

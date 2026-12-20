@@ -8,8 +8,15 @@
 
 import { ATTR_END, BY_CLASS, CLASS_TEXT_STYLE, CLASS_TEXTURE, byClassGroups, colorOf, readAttrs, readClassAttrs, readColorNames, readColorTable, readLineTypes, readPalette, resolveAttrs } from "./attrs.ts";
 import { f64, i16, i32, readAscii, readUtf16, u16, u32 } from "./bytes.ts";
-import { findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
+import { type Container, findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
 import { madeHeader } from "./yearExport.ts";
+import { hasNextOf } from "./nextRec.ts";
+import { HeldMirror, splicedFrom } from "./heldModel.ts";
+import { countDataFlat, countFlat } from "./listStats.ts";
+import { noteRuns } from "./recordRuns.ts";
+import { Chunked } from "./chunked.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { anyHeld } from "./held.ts";
 import {
   FILL_MAPPING,
@@ -69,19 +76,23 @@ import { mirrorMarkers, readMarkers } from "./markers.ts";
 import { readLayerView } from "./layerView.ts";
 import { readDropShadow } from "./shadow.ts";
 import { planLinesBox } from "./planLines.ts";
-import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
+import { meshPlanLines } from "./meshPlanLines.ts";
+import { csgLimit } from "./csg.ts";
+import { HEIGHTS_OP, SYMBOL_PLAN_OP, TREE_OP, heightsOfAnswer, planOfAnswer, showsNothing } from "./modelReads.ts";
+import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswersOf } from "./model3d.ts";
+import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
 import { type AddObject, type Index, type IndexSource, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
-import { pluginLightGeneration } from "./lightingDevice.ts";
-import { parasolidGeneration } from "./parasolid.ts";
+import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
+import { parasolidGeneration, queueXt, xtFaces } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
-import type { Splice } from "./splice.ts";
-import { pictureColour, pictureImage, PREVIEW_TYPE, RESOURCE_TYPES, readResources } from "./resources.ts";
+import { joinSpans, type Run, type Span, type Splice } from "./splice.ts";
+import { RESOURCE_TYPES, collationRanksOf, pictureColour, pictureImage, PREVIEW_TYPE, readResources, sortResources, withHeldPreviews, withTiles } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
-import { Rec, TYPE_NAMES, buildTree, joinRecords, rehang, splitRecords } from "./records.ts";
+import { Rec, TYPE_NAMES, adoptList, adoptSameLayout, buildTree, joinRecordChunks, rehang, rehangSpliced, splitRecords, type Rehung } from "./records.ts";
 import { type AnyDimensionFacts, dimensionFactsOf, dimensionTicks } from "./vwxDimension.ts";
 import { NURBS_CURVE } from "./vwxNurbs.ts";
 import { OVERALL, OVERRIDE_PARTS, OVERRIDE_TYPES, TAKES_TEXTURE, facePartOf, isTextureDict, partName, readTextureParts, rebuildsExactly, textureDict } from "./texmap.ts";
@@ -94,8 +105,12 @@ import {
   type WorksheetGrid,
   readWorksheet,
   readWorksheetContents,
+  sheetEntriesFilled,
   readWorksheetImage,
   DATABASE_BLOCK,
+  SHEET_COUNTS,
+  SHEET_TABLE,
+  gridAt,
 } from "./worksheet.ts";
 import { databaseRowProblem, formulaCheck, readLive, type DatabaseRowSpec, type WorksheetLive } from "./worksheetLive.ts";
 import { objectIndex as databaseIndex, type ObjectIndex as DatabaseIndex } from "./formula/database.ts";
@@ -136,6 +151,7 @@ import type {
   Visibility,
   VwxDocument,
   WorksheetContents,
+  SheetCell,
   RecordField,
   StoryInfo,
   TexturePart,
@@ -158,7 +174,7 @@ const MAX_LAYER_SHIFT = 64;
 
 const layerShiftCache = new WeakMap<Uint8Array, number>();
 
-function layerTailFits(d: Uint8Array, s: number): boolean {
+export function layerTailFits(d: Uint8Array, s: number): boolean {
   const kind = d[LAYER_KIND_BASE + s];
   if (kind < 1 || kind > 3) return false;
   const a = LAYER_NAME_BASE + s;
@@ -170,7 +186,7 @@ function layerTailFits(d: Uint8Array, s: number): boolean {
 }
 
 /** Whether the kind byte is valid at shift `s` and a name fits there, its title not needed (a damaged record's title). */
-function layerNameFits(d: Uint8Array, s: number): boolean {
+export function layerNameFits(d: Uint8Array, s: number): boolean {
   const kind = d[LAYER_KIND_BASE + s];
   if (kind < 1 || kind > 3) return false;
   const a = LAYER_NAME_BASE + s;
@@ -179,7 +195,7 @@ function layerNameFits(d: Uint8Array, s: number): boolean {
   return n > 0 && n % 2 === 0 && a + 4 + n <= d.length;
 }
 
-function layerShift(d: Uint8Array): number {
+export function layerShift(d: Uint8Array): number {
   let s = layerShiftCache.get(d);
   if (s === undefined) {
     // a record whose name and title fit is read where they fit; one damaged so that none does
@@ -195,7 +211,7 @@ function layerShift(d: Uint8Array): number {
 }
 
 /** Whether a field of `size` bytes at `off` lies inside `d`. */
-function fits(d: Uint8Array, off: number, size: number): boolean {
+export function fits(d: Uint8Array, off: number, size: number): boolean {
   return off >= 0 && off + size <= d.length;
 }
 
@@ -257,12 +273,12 @@ export function pageOf(d: Uint8Array): { page?: { width: number; height: number 
 
 export const VIS_CODE: Record<Visibility, number> = { visible: 0, hidden: -1, grayed: 2 };
 
-function viewOf(d: Uint8Array): { view?: LayerView } {
+export function viewOf(d: Uint8Array): { view?: LayerView } {
   const view = readLayerView(d);
   return view ? { view } : {};
 }
 
-function visibility(code: number): Visibility {
+export function visibility(code: number): Visibility {
   return code === -1 ? "hidden" : code === 2 ? "grayed" : "visible";
 }
 
@@ -286,7 +302,7 @@ const SLAB_STYLE_RESOURCE = 102;
 
 /** The layers a build-up's layer records give, when usable: each one thick, each starting where the one before ends, and
  * the total the element's thickness (within 1e-6). Otherwise undefined, so the element is written as it was before layers. */
-function usableLayers(layers: readonly StyleLayer[] | null, thickness: number): BuildLayer[] | undefined {
+export function usableLayers(layers: readonly StyleLayer[] | null, thickness: number): BuildLayer[] | undefined {
   if (!layers || layers.length === 0) return undefined;
   const chained = layers.every((l, i) => l.thickness > 0 && (i === 0 || Math.abs(layers[i - 1].end - l.start) < 1e-6));
   const total = layers.reduce((n, l) => n + l.thickness, 0);
@@ -341,7 +357,7 @@ const SHOWS_ITS_OWN_PLAN: ReadonlySet<number> = new Set([16, 15, 86]);
 const MESH_PLAN_CREASE = Math.cos((20 * Math.PI) / 180);
 
 /** A 3D object's plan bounds, placed by m, for picking and moving it where plan draws little or nothing of it. */
-function placedBounds(r: Rec, m: Affine): { bounds?: BBox } {
+export function placedBounds(r: Rec, m: Affine): { bounds?: BBox } {
   const b = planBounds(r.data, r.type);
   if (!b) return {};
   const corners = [
@@ -354,7 +370,7 @@ function placedBounds(r: Rec, m: Affine): { bounds?: BBox } {
 }
 
 /** Part of a 3D solid (an extrude's profile, say), which Top/Plan draws as wireframe. */
-function inSolid(r: Rec): boolean {
+export function inSolid(r: Rec): boolean {
   for (let p = r.parent; p; p = p.parent) if (SOLIDS.has(p.type)) return true;
   return false;
 }
@@ -378,7 +394,7 @@ export function guidOf(r: Rec): string {
 const meshPlanCache = new WeakMap<Uint8Array, Float64Array | null>();
 
 /** A mesh as Top/Plan shows it, from above, four numbers a line (ObjectInfo.planLines): its rims, sharp folds and the edges where it turns away. */
-function meshPlan(r: Rec): Float64Array | null {
+export function meshPlan(r: Rec): Float64Array | null {
   const cached = meshPlanCache.get(r.data);
   if (cached !== undefined) return cached;
   const lines = meshPlanThrough(r, null);
@@ -395,7 +411,7 @@ type Placement3 = readonly number[];
 const IDENTITY3: Placement3 = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
 
 /** A symbol instance's 3D placement: its matrix, each axis scaled by the instance's own scale. */
-function instancePlacement3(d: Uint8Array): Placement3 {
+export function instancePlacement3(d: Uint8Array): Placement3 {
   if (d.length < SYMBOL_MATRIX + 96) return IDENTITY3;
   const [sx, sy, sz] = instanceScale(d);
   const k = [sx, sx, sx, sy, sy, sy, sz, sz, sz, 1, 1, 1];
@@ -403,7 +419,7 @@ function instancePlacement3(d: Uint8Array): Placement3 {
 }
 
 /** `inner` then `outer`: a point placed by inner, then by outer. */
-function composePlacement3(outer: Placement3, inner: Placement3): Placement3 {
+export function composePlacement3(outer: Placement3, inner: Placement3): Placement3 {
   const out: number[] = [];
   // each of inner's rows (its axes, then its origin) carried by outer's axes; the origin also moved by outer's
   for (let row = 0; row < 4; row++) {
@@ -420,7 +436,7 @@ const placedMeshPlans = new WeakMap<Uint8Array, Map<string, Float64Array | null>
  * z upright (turned about z, moved, scaled or mirrored) is its own plan, in its own frame (`upright`: the plan
  * placement of `p` takes it to its place), shared by every such instance; one tilted is seen from above anew, placed.
  */
-function placedMeshPlan(r: Rec, p: Placement3): { lines: Float64Array; upright: boolean } | null {
+export function placedMeshPlan(r: Rec, p: Placement3): { lines: Float64Array; upright: boolean } | null {
   const size = Math.max(Math.hypot(p[0], p[1], p[2]), Math.hypot(p[3], p[4], p[5]), Math.hypot(p[6], p[7], p[8]));
   const tol = 1e-9 * (size || 1);
   if (Math.abs(p[2]) <= tol && Math.abs(p[5]) <= tol && Math.abs(p[6]) <= tol && Math.abs(p[7]) <= tol && Math.abs(p[8]) > tol) {
@@ -436,81 +452,31 @@ function placedMeshPlan(r: Rec, p: Placement3): { lines: Float64Array; upright: 
 }
 
 /** meshPlan's lines with the mesh's points placed by `place` first (none: as stored). */
-function meshPlanThrough(r: Rec, place: Placement3 | null): Float64Array | null {
-  const d = r.data;
-  const n = d.length >= 0xd4 ? u32(d, 0xd0) : 0;
-  let lines: Float64Array | null = null;
-  if (n > 0 && 0xd4 + 28 * n <= d.length) {
-    const at = (i: number): [number, number, number] => {
-      const o = 0xd4 + 28 * i;
-      const [x, y, z] = [f64(d, o), f64(d, o + 8), f64(d, o + 16)];
-      if (!place) return [x, y, z];
-      const m = place;
-      return [x * m[0] + y * m[3] + z * m[6] + m[9], x * m[1] + y * m[4] + z * m[7] + m[10], x * m[2] + y * m[5] + z * m[8] + m[11]];
-    };
-    // points at one place are one point, or a seam in a smooth mesh would read as its rim
-    const places = new Map<string, number>();
-    const placeOf = (i: number): number => {
-      const [x, y, z] = at(i);
-      const key = `${Math.round(x * 1000)},${Math.round(y * 1000)},${Math.round(z * 1000)}`;
-      const known = places.get(key);
-      if (known !== undefined) return known;
-      places.set(key, i);
-      return i;
-    };
-    const sides = new Map<string, { p: number; q: number; normals: [number, number, number][] }>();
-    for (const f of r.children) {
-      if (f.type !== MESH_FACE || f.data.length < 0xce) continue;
-      const k = u16(f.data, 0xcc);
-      if (k < 3 || 0xce + 4 * k > f.data.length) continue;
-      const stored: number[] = [];
-      for (let i = 0; i < k; i++) stored.push(u32(f.data, 0xce + 4 * i) - 1);
-      if (stored.some((c) => c < 0 || c >= n)) continue;
-      const corners = stored.map(placeOf);
-      // its normal, by Newell's method
-      let [nx, ny, nz] = [0, 0, 0];
-      for (let i = 0; i < k; i++) {
-        const [a, b] = [at(corners[i]), at(corners[(i + 1) % k])];
-        nx += (a[1] - b[1]) * (a[2] + b[2]);
-        ny += (a[2] - b[2]) * (a[0] + b[0]);
-        nz += (a[0] - b[0]) * (a[1] + b[1]);
-      }
-      const size = Math.hypot(nx, ny, nz) || 1;
-      const normal: [number, number, number] = [nx / size, ny / size, nz / size];
-      for (let i = 0; i < k; i++) {
-        const [p, q] = [corners[i], corners[(i + 1) % k]];
-        if (p === q) continue;
-        const key = p < q ? `${p},${q}` : `${q},${p}`;
-        const side = sides.get(key);
-        if (side) side.normals.push(normal);
-        else sides.set(key, { p, q, normals: [normal] });
-      }
-    }
-    const ends: number[] = [];
-    for (const { p, q, normals } of sides.values()) {
-      if (normals.length === 2) {
-        const [a, b] = normals;
-        const sharp = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) < MESH_PLAN_CREASE;
-        if (!sharp && a[2] * b[2] > 0) continue;
-      }
-      const [from, to] = [at(p), at(q)];
-      ends.push(from[0], from[1], to[0], to[1]);
-    }
-    lines = Float64Array.from(ends);
-  }
-  return lines;
+export function meshPlanThrough(r: Rec, place: Placement3 | null): Float64Array | null {
+  return meshPlanLines(r.data, r.children, place, MESH_PLAN_CREASE);
 }
 
-/** Whether what holds a mesh leaves Top/Plan to show it: not a symbol or plug-in, or a group with a plan drawing of its own. */
-function meshShowsInPlan(r: Rec): boolean {
+/**
+ * Whether what holds a mesh leaves Top/Plan to show it: not a symbol or plug-in, or a group with a plan drawing of its own.
+ * `drawn` keeps drawsPlan's answer for each group asked about while the records stay as they are (one walk of the object
+ * index): without it, each of a group's meshes read all its members again, so a group of 30,000 meshes took 900 million reads.
+ */
+export function meshShowsInPlan(r: Rec, drawn?: Map<Rec, boolean>): boolean {
   for (let p = r.parent; p; p = p.parent) {
     if (SHOWS_ITS_OWN_PLAN.has(p.type)) return false;
-    if (p.type === 11 && drawsPlan(p)) return false;
+    if (p.type === 11 && drawsPlan(p, drawn)) return false;
   }
   return true;
 }
 
-const drawsPlan = (group: Rec): boolean => group.children.some((c) => (c.type === 11 ? drawsPlan(c) : !SOLIDS.has(c.type) && shapeOf(c) !== null));
+export const drawsPlan = (group: Rec, drawn?: Map<Rec, boolean>): boolean => {
+  let known = drawn?.get(group);
+  if (known === undefined) {
+    known = group.children.some((c) => (c.type === 11 ? drawsPlan(c, drawn) : !SOLIDS.has(c.type) && shapeOf(c) !== null));
+    drawn?.set(group, known);
+  }
+  return known;
+};
 
 export function shapeOf(r: Rec): Shape | null {
   let s = shapeCache.get(r.data);
@@ -529,7 +495,7 @@ export function shapeOf(r: Rec): Shape | null {
  * Shape of a record placed by `m` (symbol contents). Rectangles and arcs that
  * `m` would skew are traced as polygons.
  */
-function placedShape(r: Rec, m: Affine, upright = false): Shape | null {
+export function placedShape(r: Rec, m: Affine, upright = false): Shape | null {
   const s = shapeOf(r);
   if (!s || isIdentity(m)) return s;
   if (s.kind === "text") return upright ? uprightText(placedText(s, m), r, m) : placedText(s, m);
@@ -543,7 +509,7 @@ function placedShape(r: Rec, m: Affine, upright = false): Shape | null {
 }
 
 /** A shape's outline (an arc sampled) carried through m, as a polygon. */
-function outlineThrough(s: Shape, m: Affine): Shape {
+export function outlineThrough(s: Shape, m: Affine): Shape {
   let pts = s.points;
   if (s.kind === "arc" && s.center) {
     const sweep = s.sweepAngle ?? 360;
@@ -575,7 +541,7 @@ interface Held {
 
 const HELD_NONE: Held = { fill: 1, pen: 1 };
 
-function hold(info: ObjectInfo, held: Held): void {
+export function hold(info: ObjectInfo, held: Held): void {
   if (held.shadow) info.shadow = held.shadow;
   const a = info.attrs;
   if (a && (held.fill < 1 || held.pen < 1)) {
@@ -589,7 +555,7 @@ export function withContainers(own: Visibility, obj: ObjectInfo, vis: (index: nu
 }
 
 /** Hidden if any is, else grayed if any is, else visible. */
-function strictest(vs: readonly (Visibility | undefined)[]): Visibility {
+export function strictest(vs: readonly (Visibility | undefined)[]): Visibility {
   return vs.includes("hidden") ? "hidden" : vs.includes("grayed") ? "grayed" : "visible";
 }
 
@@ -621,7 +587,7 @@ export function mapShape(s: Shape, m: Affine): Shape {
  * Text placed by `m`: unlike the Scale command, which keeps text sizes, a scaled
  * symbol or a viewport's drawing shows its text scaled with it.
  */
-function placedText(s: Shape, m: Affine): Shape {
+export function placedText(s: Shape, m: Affine): Shape {
   const k = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
   const b = s.bbox;
   const corners = b
@@ -645,7 +611,7 @@ function placedText(s: Shape, m: Affine): Shape {
  * Text in a plug-in reads the right way up, as Vectorworks draws it: placed turned past 90° (up to
  * 270°), as a tag on a plug-in turned half a turn is, it turns half a turn about its box's centre.
  */
-function uprightText(t: Shape, r: Rec, m: Affine): Shape {
+export function uprightText(t: Shape, r: Rec, m: Affine): Shape {
   const turn = (((t.textAngle ?? 0) % 360) + 360) % 360;
   if (turn <= 90 + 1e-6 || turn > 270 + 1e-6 || !t.anchor) return t;
   const corners = textCorners(readTextFrame(r.data, t.text ?? "")).map((p) => applyAffine(m, p));
@@ -661,7 +627,7 @@ export function upsideDownText(r: Rec): { x: number; y: number } | null {
   return { x: (t.anchor.x + u.anchor.x) / 2, y: (t.anchor.y + u.anchor.y) / 2 };
 }
 
-function unionShapeBox(box: BBox | null, s: Shape): BBox | null {
+export function unionShapeBox(box: BBox | null, s: Shape): BBox | null {
   const b = s.bbox ?? bboxOfPoints(s.points);
   if (!b) return box;
   if (!box) return { ...b };
@@ -671,13 +637,13 @@ function unionShapeBox(box: BBox | null, s: Shape): BBox | null {
 // ---- worksheet images -------------------------------------------------------
 
 /** A worksheet image's ObjectInfo.worksheet, when its record can be read. */
-function worksheetOf(r: Rec): { worksheet?: number } {
+export function worksheetOf(r: Rec): { worksheet?: number } {
   const placed = readWorksheetImage(r.data);
   return placed ? { worksheet: placed.worksheet } : {};
 }
 
 /** How a worksheet image's cell fills draw: solid, with no pen. */
-const WORKSHEET_FILL: Attributes = {
+export const WORKSHEET_FILL: Attributes = {
   lineStyle: 2,
   lineWeight: 0,
   fillPattern: 1,
@@ -690,17 +656,17 @@ const WORKSHEET_FILL: Attributes = {
 };
 /** Palette index of black, which cell texts are drawn in (their own colour isn't decoded). */
 const BLACK = 255;
-const WORKSHEET_TEXT: Attributes = { ...WORKSHEET_FILL, fillPattern: 0, penFore: BLACK, penOpacity: 100 };
+export const WORKSHEET_TEXT: Attributes = { ...WORKSHEET_FILL, fillPattern: 0, penFore: BLACK, penOpacity: 100 };
 /** Space between a cell's edge and its text, points. */
 const CELL_PAD = 3;
 /** Average character width of the worksheet font in ems, for wrapping text to a cell. */
 const CHAR_WIDTH = 0.5;
 
-function mapBox(m: Affine, b: BBox): BBox | null {
+export function mapBox(m: Affine, b: BBox): BBox | null {
   return bboxOfPoints([applyAffine(m, { x: b.x0, y: b.y0 }), applyAffine(m, { x: b.x1, y: b.y1 })]);
 }
 
-function rectShape(x0: number, y0: number, x1: number, y1: number, m: Affine): Shape {
+export function rectShape(x0: number, y0: number, x1: number, y1: number, m: Affine): Shape {
   const points = [
     { x: x0, y: y0 },
     { x: x1, y: y0 },
@@ -711,7 +677,7 @@ function rectShape(x0: number, y0: number, x1: number, y1: number, m: Affine): S
 }
 
 /** Words of `text` in lines of at most `width` characters (a longer word gets a line to itself). */
-function wrapText(text: string, width: number): string[] {
+export function wrapText(text: string, width: number): string[] {
   const out: string[] = [];
   for (const para of text.split(/\r\n|\r|\n/)) {
     let line = "";
@@ -727,7 +693,7 @@ function wrapText(text: string, width: number): string[] {
 }
 
 /** A cell's text, justified in the cell (x0..x1, y0..y1 on the sheet before `m`) as its format says. */
-function worksheetText(cell: WorksheetCell, x0: number, y0: number, x1: number, y1: number, k: number, m: Affine): Shape {
+export function worksheetText(cell: WorksheetCell, x0: number, y0: number, x1: number, y1: number, k: number, m: Affine): Shape {
   const size = cell.size * k;
   const pad = CELL_PAD * k;
   const hAlign = cell.align === "center" ? 2 : cell.align === "right" ? 3 : 1;
@@ -776,7 +742,220 @@ function worksheetText(cell: WorksheetCell, x0: number, y0: number, x1: number, 
 // vectors as symbol matrices are.
 
 /** A viewport's box on the sheet. */
-function viewportBox(d: Uint8Array): BBox | null {
+/** model_gather.rs's viewportIds operation (a held drawing's viewport GUIDs, one list per layer id asked for). */
+const VIEWPORT_IDS_OP = 1106;
+/** model_resources_list.rs's resources (1110), model_gather.rs's lineTypes (1104), model_viewports.rs's viewports (1100)
+ * the first build of each cached list, on a held drawing whose tree is built (heldFirst). viewportStyles (1101) answers
+ * every sheet of the drawing at its first call (see viewportStyles). */
+const RESOURCES_OP = 1110;
+/** model_resources_list.rs's resources in record order (1121, sorted here for a non-ASCII name table) and formatDef (1122). */
+const RESOURCES_IN_RECORD_ORDER_OP = 1121;
+const FORMAT_DEF_OP = 1122;
+/** model_resources_list.rs's recordFormats before its sort (1123): the plain record formats of the held drawing, in record order. */
+const RECORD_FORMATS_OP = 1123;
+const LINE_TYPES_OP = 1104;
+/** held_reads.rs: textureUses(index) (1124), stories (1125), symbolDefs sorted as localeCompare sorts printable ASCII names (1126)
+ * and in record order for the TypeScript to sort (1127). */
+const TEXTURE_USES_OP = 1124;
+const STORIES_OP = 1125;
+const SYMBOL_DEFS_ASCII_OP = 1126;
+const SYMBOL_DEFS_OP = 1127;
+/** held_reads.rs: lights3d (1128), the plain lights of a drawing with no plug-in light or lighting device holding one. */
+const LIGHTS3D_OP = 1128;
+/**
+ * held_reads.rs: worksheetRows (1129) of a worksheet, read from the held records (worksheet.rs's read_worksheet_flat
+ * walk, any worksheet: the module wins first and warm with a database row too). (Its worksheetContents as objects, 1130,
+ * is checked and not routed: an object a cell costs more to cross than readWorksheetContents takes here. The flat answer,
+ * 1132, is routed: WORKSHEET_CONTENTS_FLAT_OP.)
+ */
+const WORKSHEET_ROWS_OP = 1129;
+/**
+ * The filled table entries (worksheet.ts's sheetEntriesFilled) from which worksheetContents is read in the module (op
+ * 1132). Timed 2026-12-18 on opt-held-floor, TypeScript / module µs, warm (two runs each, one process per sheet):
+ * 36 (Ladybug sample's sheet) 4.2 / 4.0 and 3.6 / 3.8 (a tie), 210 14.1 / 8.9 and 24.2 / 15.4, 240 23.6 / 16.6 and
+ * 18.0 / 13.0, 765 74.2 / 34.8 and 63.0 / 30.2, made-up 4 columns of 4 rows (25 entries) 5.2 / 3.8 and 5.1 / 3.7,
+ * 8 rows (45) 10.5 / 5.7 and 11.1 / 6.0, 12 rows (65) 14.5 / 6.9 and 17.7 / 8.4. First call after warmHere, fresh
+ * processes, TypeScript / module µs: 36 508 to 617 / 72 to 201, 210 660 to 975 / 110 to 160, 240 711 to 770 / 129 to
+ * 189, 765 1055 to 1173 / 161 to 243, 25 424 to 520 / 133 to 154, 45 549 to 725 / 84 to 109, 65 620 to 699 / 124 to
+ * 149. Below 20 entries the module's fixed cost per call (about 0.45 µs of crossing) is more than the TypeScript walk
+ * (10 to 15 entries were 1.1 to 1.9 times slower warm in the earlier runs; not re-timed in this table).
+ */
+const WORKSHEET_CONTENTS_MIN_ENTRIES = 20;
+/** held_reads.rs: the camera records' indexes (1131), for cameras' walk. */
+const CAMERA_RECS_OP = 1131;
+/**
+ * Records from which cameras' walk goes to the module (after the editor's warm-up, first call TypeScript / module: 284
+ * records 0.14 / 0.22 ms, 526 records 0.71 / 0.21, 18,240 0.72 / 0.41, 147,423 8.1 / 2.8).
+ */
+const CAMERA_RECS_MIN_RECORDS = 512;
+/** The records from which textureUses, stories and lights3d are read on the module's copy. Below it (the sample Entertainment
+ * Modeling, 75 records, and BeamAngles, 87) the call's own cost is more than the TypeScript walk: textureUses 1.15 µs
+ * against 0.96 µs warm... measured on the held copy 2026-12-15 (RUST-COVERAGE.md). A drawing's first read is the TypeScript's there. */
+const HELD_READS_MIN_RECORDS = 256;
+/** resources() goes to the module from this many records. The module's fixed cost per call (about 2 µs for the call and the
+ * held read, and about 1 µs per resource to build and decode each answer object, the TypeScript's own cost per resource) is
+ * paid in full on the module's path, while the TypeScript's walk costs about 12 ns a record. Measured 2026-12-16 in fresh
+ * Node processes, TypeScript against the module path: 284 records and 1 resource 3.4 against 5.0 µs; 718 and 16 resources
+ * 14.4 against 26.6; 914 and 16, 15.8 against 26.4; bedlam-v2 (18,240 records, 319 resources) 438 against 465; 26,345
+ * records and 45 resources 287 against 70; 35,142 and 147, 473 against 205; 147,423 and 116, 1,759 against 1,079. */
+const RESOURCES_HELD_MIN_RECORDS = 2048;
+/** formatDef goes to the module from this many records (its table is what the TypeScript builds on the first call):
+ * 284 records 1.9 µs against the module's 5.1, 526 records 42 against 11 (fresh Node processes, 2026-12-16). */
+const FORMAT_DEF_HELD_MIN_RECORDS = 512;
+const VIEWPORTS_OP = 1100;
+const VIEWPORT_STYLES_OP = 1101;
+/** model_gather.rs's holdsParts (1108): whether any record of a held drawing holds a part still in its file. */
+const HOLDS_PARTS_OP = 1108;
+/** The records from which holdsParts is read on the module's copy (below it the TypeScript's scan is the faster). */
+const HOLDS_PARTS_MIN_RECORDS = 512;
+/** A body op 941's walk met undecoded (model3d_walk.rs's queued_value): its record, its Parasolid section's range, box and area. */
+interface WalkQueued {
+  index: number;
+  start: number;
+  end: number;
+  box: { min: number[]; max: number[] };
+  area: number;
+}
+
+/**
+ * held_reads.rs's op 1132: worksheetContents (op 1130's answer) flat, decoded by contentsOfFlat: one object a cell cost
+ * more to cross than readWorksheetContents takes.
+ */
+export const WORKSHEET_CONTENTS_FLAT_OP = 1132;
+
+/** Op 1132's answer as readWorksheetContents gives it (worksheet.rs's read_worksheet_contents_flat has its layout). */
+export function contentsOfFlat(answer: unknown): WorksheetContents | null {
+  if (!Array.isArray(answer)) return null;
+  const [n, text] = answer as [Float64Array, string];
+  let p = n[3]!;
+  const name = text.slice(0, p);
+  const rows = n[4]!;
+  const database: boolean[] = [];
+  for (let r = 0; r < rows; r++) database.push(n[5 + r] === 1);
+  let k = 5 + rows;
+  const count = n[k++]!;
+  const cells: SheetCell[] = [];
+  for (let i = 0; i < count; i++, k += 6) {
+    const len = n[k + 5]!;
+    cells.push({ row: n[k]!, col: n[k + 1]!, kind: SHEET_KINDS[n[k + 2]!]!, display: text.slice(p, p + len), value: n[k + 3] ? n[k + 4]! : null });
+    p += len;
+  }
+  return { index: n[0]!, name, cols: n[1]!, rows: n[2]!, database, cells };
+}
+
+/**
+ * held_reads.rs's op 1133: readWorksheet's grid flat (worksheet.rs's read_worksheet_flat), decoded by gridOfFlat: one object
+ * a cell cost more to cross than readWorksheet takes.
+ */
+export const WORKSHEET_GRID_FLAT_OP = 1133;
+
+/** The aligns by op 1133's align number */
+const GRID_ALIGNS = ["left", "center", "right"] as const;
+
+/** Op 1133's answer as readWorksheet's WorksheetGrid (null for null). */
+export function gridOfFlat(answer: unknown): WorksheetGrid | null {
+  if (!Array.isArray(answer)) return null;
+  const [n, text] = answer as [Float64Array, string];
+  const cols = n[0]!;
+  const rows = n[1]!;
+  const colWidths: number[] = [];
+  for (let c = 0; c < cols; c++) colWidths.push(n[2 + c]!);
+  const rowHeights: number[] = [];
+  for (let r = 0; r < rows; r++) rowHeights.push(n[2 + cols + r]!);
+  let k = 2 + cols + rows;
+  let p = n[k++]!;
+  const name = text.slice(0, p);
+  const count = n[k++]!;
+  const cells: WorksheetCell[] = [];
+  for (let i = 0; i < count; i++, k += 9) {
+    const len = n[k + 8]!;
+    const flags = n[k + 6]!;
+    const fill = n[k + 7]!;
+    cells.push({
+      row: n[k]!,
+      col: n[k + 1]!,
+      rowSpan: n[k + 2]!,
+      colSpan: n[k + 3]!,
+      text: text.slice(p, p + len),
+      align: GRID_ALIGNS[n[k + 4]!]!,
+      size: n[k + 5]!,
+      bold: (flags & 1) !== 0,
+      italic: (flags & 2) !== 0,
+      wrap: (flags & 4) !== 0,
+      fill: fill < 0 ? null : fill,
+    });
+    p += len;
+  }
+  return { name, colWidths, rowHeights, cells };
+}
+
+/**
+ * model_resources_list.rs's op 1134: Model.formulaRecords before its sort, flat (formula_records_flat has its layout):
+ * the TypeScript walks every record for the record formats on each call.
+ */
+const FORMULA_RECORDS_OP = 1134;
+
+/** held_reads.rs's op 1135: symbolShapes on the held drawing. */
+const SYMBOL_SHAPES_OP = 1135;
+
+/** model_recalc.rs's op 1184: Model.checkWorksheetFormula on the held drawing. */
+const CHECK_FORMULA_OP = 1184;
+
+/** Op 1134's answer as formulaRecords' list, in record order. */
+function formulaRecordsOfFlat(answer: unknown): { name: string; plugin: boolean; fields: string[] }[] {
+  const [n, text] = answer as [Float64Array, string];
+  const out: { name: string; plugin: boolean; fields: string[] }[] = [];
+  let k = 1;
+  let p = 0;
+  for (let i = 0; i < n[0]!; i++) {
+    const plugin = n[k++] === 1;
+    const len = n[k++]!;
+    const name = text.slice(p, p + len);
+    p += len;
+    const count = n[k++]!;
+    const fields: string[] = [];
+    for (let f = 0; f < count; f++) {
+      const fl = n[k++]!;
+      fields.push(text.slice(p, p + fl));
+      p += fl;
+    }
+    out.push({ name, plugin, fields });
+  }
+  return out;
+}
+
+/** SheetCell's kinds by op 1132's kind number */
+const SHEET_KINDS = ["text", "number", "formula"] as const;
+
+/** A model_reads.rs answer with bodies that wait for their Parasolid faces ({a, q}); without any, the answer comes alone. */
+function isWaiting(out: unknown): out is { a: unknown; q: WalkQueued[] } {
+  return out !== null && typeof out === "object" && "q" in out;
+}
+
+/** model3d_walk.rs's op 941: the design layers' 3D walked in the module, kept by object (model3dInModule) */
+const BUILD_KEPT_OP = 941;
+/** model_recalc.rs's recalcWorksheets operation (the session's recalculateWorksheets on a held drawing). */
+const RECALC_WORKSHEETS_OP = 1093;
+const WORKSHEET_LIVE_OP = 1183;
+/** pdf_write/gather.rs's exportPdf operation (the pdf package's exportPdf on a held drawing). */
+const EXPORT_PDF_OP = 1113;
+/** held_doc.rs's writeHeld (707): the .vwx file of a held drawing, written from the module's copy of its records */
+const WRITE_HELD_OP = 707;
+/** svg_held.rs's exportSvgParts operation (the svg package's exportSvgParts on a held drawing). */
+const EXPORT_SVG_OP = 1114;
+/** dxf_held.rs's exportDxfParts operation (the dxf package's exportDxfParts on a held drawing, phase 1). */
+/** dxf_held.rs's op 1117: op 1115's export, with the bodies its 3D walk met undecoded for the editor to queue */
+const EXPORT_DXF_OP = 1117;
+/** model_index.rs's op 1092: builds and keeps the object index of every layer of a held drawing, answering its counts */
+const INDEX_COUNTS_OP = 1092;
+/** gather.rs's op 1095: builds and keeps the PDF export's index of every layer (exportPdf and layersPage warm this, not 1092) */
+const PDF_INDEX_COUNTS_OP = 1095;
+/** One step of an export's warm-up, for an idle moment of its own, and the step after it (none when it was the last). */
+export type WarmStep = () => WarmStep | undefined;
+/** pdf_write/gather.rs's layersPage operation (the pdf package's layersPage, the Export EPSF and metafile page, on a held drawing). */
+const LAYERS_PAGE_OP = 1116;
+
+export function viewportBox(d: Uint8Array): BBox | null {
   if (d.length < VIEWPORT_BOX + 32) return null;
   const [top, left, bottom, right] = [0, 8, 16, 24].map((k) => f64(d, VIEWPORT_BOX + k));
   if (![top, left, bottom, right].every(Number.isFinite)) return null;
@@ -784,7 +963,7 @@ function viewportBox(d: Uint8Array): BBox | null {
 }
 
 /** How a viewport places its drawing (m) and its annotations and crop (sheet), and its box. */
-function viewportPlacement(r: Rec): { m: Affine; sheet: Affine; clip: BBox } | null {
+export function viewportPlacement(r: Rec): { m: Affine; sheet: Affine; clip: BBox } | null {
   const d = r.data;
   const scale = viewportScale(d);
   const clip = viewportBox(d);
@@ -802,7 +981,7 @@ function viewportPlacement(r: Rec): { m: Affine; sheet: Affine; clip: BBox } | n
  * What a viewport's drawing is cropped to: its box, narrowed to the outline of its crop object
  * (placed on the sheet by `sheet`) when it has one.
  */
-function viewportCrop(r: Rec, sheet: Affine, box: BBox): Clip {
+export function viewportCrop(r: Rec, sheet: Affine, box: BBox): Clip {
   for (const g of objectChildren(r)) {
     if (!isViewportCrop(g)) continue;
     for (const c of objectChildren(g)) {
@@ -864,12 +1043,12 @@ export function isDesignLayerViewport(r: Rec): boolean {
 }
 
 /** The name indexes of the layers a design-layer viewport has entries for. */
-function dlvpLayerNames(r: Rec): number[] {
+export function dlvpLayerNames(r: Rec): number[] {
   return r.children.filter((c) => c.type === DLVP_LAYER && c.data.length >= DLVP_LAYER_NAME + 4).map((c) => u32(c.data, DLVP_LAYER_NAME));
 }
 
 /** A design-layer viewport's layer and class list, by name index (raw visibility codes); empty when it has none. */
-function dlvpList(r: Rec): { layers: Map<number, number>; classes: Map<number, number> } {
+export function dlvpList(r: Rec): { layers: Map<number, number>; classes: Map<number, number> } {
   const out = { layers: new Map<number, number>(), classes: new Map<number, number>() };
   const d = r.children.find((c) => c.type === AUX && readAscii(c.data, 0x50, 0x54) === DLVP_LIST_TAG)?.data;
   if (!d || d.length < DLVP_LIST_ENTRIES) return out;
@@ -883,12 +1062,12 @@ function dlvpList(r: Rec): { layers: Map<number, number>; classes: Map<number, n
   return out;
 }
 
-function unionBox(a: BBox, b: BBox): BBox {
+export function unionBox(a: BBox, b: BBox): BBox {
   return { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
 }
 
 /** What two viewports, one inside the other, make of a layer they both show. */
-function bothShow(a: Visibility, b: Visibility): Visibility {
+export function bothShow(a: Visibility, b: Visibility): Visibility {
   return a === "hidden" || b === "hidden" ? "hidden" : a === "grayed" || b === "grayed" ? "grayed" : "visible";
 }
 
@@ -900,7 +1079,7 @@ function bothShow(a: Visibility, b: Visibility): Visibility {
 export function auxCount(parent: Rec): number {
   const ch = parent.children;
   for (let i = 0; i < ch.length; i++) {
-    if (!ch[i].hasNext) return ch[i].type === 0 ? 0 : i + 1;
+    if (!hasNextOf(ch[i])) return ch[i].type === 0 ? 0 : i + 1;
   }
   return 0;
 }
@@ -914,6 +1093,33 @@ const DRAWN = new Set([2, 3, 5, 6, 10, 11, 14, 15, 21, 86]);
 export function objectChildren(parent: Rec): Rec[] {
   const k = auxCount(parent);
   return parent.children.filter((c, i) => c.type !== 0 && (i >= k || DRAWN.has(c.type)));
+}
+
+/**
+ * objectChildren(parent) of those at the records [from, to), found by where they are among its children. Null when the
+ * child that ends the aux part (auxCount) is not before the record `stable`: an edit from there on could have moved
+ * where the aux part ends, and so which of the children outside [from, to) are objects.
+ */
+export function objectChildrenIn(parent: Rec, from: number, to: number, stable = Infinity): Rec[] | null {
+  const ch = parent.children;
+  let e = 0;
+  while (e < ch.length && ch[e].hasNext) e++;
+  if (e >= ch.length || ch[e].index >= stable) return null;
+  let i = 0;
+  let hi = ch.length;
+  while (i < hi) {
+    const mid = (i + hi) >>> 1;
+    if (ch[mid].index < from) i = mid + 1;
+    else hi = mid;
+  }
+  const out: Rec[] = [];
+  if (i >= ch.length || ch[i].index >= to) return out;
+  const k = ch[e].type === 0 ? 0 : e + 1;
+  for (; i < ch.length && ch[i].index < to; i++) {
+    const c = ch[i];
+    if (c.type !== 0 && (i >= k || DRAWN.has(c.type))) out.push(c);
+  }
+  return out;
 }
 
 /** The record and its object descendants (skipping aux data and terminators). */
@@ -935,7 +1141,7 @@ export function readStr(d: Uint8Array, off: number): [string, number] {
 }
 
 /** readStr, or null when the string doesn't fit in the record `d`. */
-function fitStr(d: Uint8Array, off: number): [string, number] | null {
+export function fitStr(d: Uint8Array, off: number): [string, number] | null {
   if (off < 0 || off + 4 > d.length) return null;
   const n = u32(d, off);
   if (off + 4 + n > d.length) return null;
@@ -956,18 +1162,18 @@ export function layerTexts(d: Uint8Array): { name: string | null; title: string;
 }
 
 /** How far a plug-in object is turned, degrees. */
-function turnOf(r: Rec): number {
+export function turnOf(r: Rec): number {
   const own = r.type === PLUGIN ? readPluginMatrix(r.data) : readInstanceMatrix(r.data);
   return (Math.atan2(own.b, own.a) * 180) / Math.PI;
 }
 
 /** Where a symbol instance's or plug-in object's insertion point lies, its matrix's offset placed by `m`. */
-function insertionOf(r: Rec, m: Affine): Pt {
+export function insertionOf(r: Rec, m: Affine): Pt {
   const own = r.type === PLUGIN ? readPluginMatrix(r.data) : readInstanceMatrix(r.data);
   return applyAffine(m, { x: own.e, y: own.f });
 }
 
-function kindOf(type: number, shape: Shape | null): ObjectInfo["kind"] {
+export function kindOf(type: number, shape: Shape | null): ObjectInfo["kind"] {
   // a 3D polygon's plan outline isn't a 2D polygon to edit as one, nor a NURBS curve's (111) a polyline
   if (shape && !SOLIDS.has(type) && type !== NURBS_CURVE) return shape.kind;
   if (type === 11) return "group";
@@ -977,14 +1183,99 @@ function kindOf(type: number, shape: Shape | null): ObjectInfo["kind"] {
 
 /** Model.rebuild's stamp, two a rebuild (Rec.mark: placed by it, or one more for children found again) */
 let rebuildStamp = 0;
+/** The version each rebuild gives its record list (Model.recsVersion): a number no other list has, in any Model. */
+let listVersions = 0;
+
+/** A layersPage's page as the module gives it: the pdf package's DrawnPage (its fields and their types), which this package doesn't import. */
+export interface LayersPageHeld {
+  width: number;
+  height: number;
+  content: string;
+  states: ReadonlyMap<string, string>;
+  images: number;
+  fonts: ReadonlyMap<string, unknown>;
+  unwritten: number;
+  pictures: ReadonlyMap<string, Uint8Array>;
+}
+
+/** Whether the records either side of each splice, and the first and the last of the `w` records `get` reads, are where `datas` has them. */
+function boundariesFit(get: (i: number) => Rec | undefined, w: number, datas: Chunked<Uint8Array>, splices: readonly Splice[]): boolean {
+  if (w > 0 && (get(0)!.data !== datas.get(0)! || get(w - 1)!.data !== datas.get(w - 1)!)) return false;
+  let net = 0;
+  for (const s of splices) {
+    const at = s.start + net;
+    if ((at > 0 && get(at - 1)!.data !== datas.get(at - 1)!) || (at + s.add < w && get(at + s.add)!.data !== datas.get(at + s.add)!)) return false;
+    net += s.add - s.del;
+  }
+  return true;
+}
 
 export class Model implements VwxDocument {
   /** the file header (settings block included): replaced, never changed in place, by patchHeader */
   header: Uint8Array;
   readonly fileName: string;
   private meta: Omit<DocumentInfo, "records" | "fileName">;
-  datas: Uint8Array[];
-  recs: Rec[] = [];
+  /** the record bytes, in stream order, as the edit path holds them (dataList) */
+  private recordBytes: Chunked<Uint8Array> = Chunked.of([]);
+  /** a flat copy of recordBytes for a cold reader (datas), and the list it is a copy of: built once per list */
+  private flatBytes: Uint8Array[] = [];
+  private flatBytesOf: Chunked<Uint8Array> | null = null;
+  /**
+   * The record bytes in stream order, as a flat array: built once per list for the cold readers (panels, exports, checks).
+   * The edit path reads dataList instead, which builds nothing.
+   */
+  get datas(): readonly Uint8Array[] {
+    if (this.flatBytesOf !== this.recordBytes) {
+      countDataFlat(this.recordBytes.length);
+      this.flatBytes = this.recordBytes.toArray();
+      this.flatBytesOf = this.recordBytes;
+    }
+    return this.flatBytes;
+  }
+  set datas(v: readonly Uint8Array[]) {
+    this.dataList = Chunked.of(v);
+  }
+  /** the record bytes as a Chunked list; setting it is a change of the records (beforeChange's functions run first) */
+  get dataList(): Chunked<Uint8Array> {
+    return this.recordBytes;
+  }
+  set dataList(v: Chunked<Uint8Array>) {
+    this.changing();
+    this.rev++;
+    this.recordBytes = v;
+  }
+  /** functions to run before the records next change (beforeChange) */
+  private beforeChanges: (() => void)[] = [];
+  /** the records in order, as a Chunked list (rebuild makes it current with adoptList): what the edit path reads */
+  private recList: Chunked<Rec> = Chunked.of([]);
+  /** a flat copy of recList for a cold reader (recs), built once per version */
+  private flatRecs: Rec[] = [];
+  private flatRecsOf = -1;
+  /** the version of `recs`, new with each rebuild: what is read from the records is kept against it (a cache keyed on this number) */
+  private listVersion = 0;
+  get recsVersion(): number {
+    return this.listVersion;
+  }
+  /**
+   * The records in order, as a flat array: built once per version for the cold readers (panels, exports, checks). The
+   * edit path reads recList (chunk by chunk, or by find, filter and some), which builds nothing.
+   */
+  get recs(): Rec[] {
+    if (this.flatRecsOf !== this.listVersion) {
+      countFlat(this.recList.length);
+      this.flatRecs = this.recList.toArray();
+      this.flatRecsOf = this.listVersion;
+    }
+    return this.flatRecs;
+  }
+  /** the records as a Chunked list, for the readers that walk the list by chunk */
+  get recChunks(): Chunked<Rec> {
+    return this.recList;
+  }
+  /** the record at `i` (undefined past the end), read without a flat copy */
+  recAt(i: number): Rec | undefined {
+    return this.recList.get(i);
+  }
   roots: Rec[] = [];
   /**
    * This drawing's Rec for each record's bytes, kept across rebuilds. Not shared with other
@@ -993,6 +1284,12 @@ export class Model implements VwxDocument {
    * Rec would leave the live drawing reading and editing at the other drawing's positions.
    */
   private recByData = new WeakMap<Uint8Array, Rec>();
+  /**
+   * Whether recByData holds the Recs of recList. A first build makes its Recs without it (there is nothing to find in
+   * it yet, and a drawing of 600,000 records paid 50 ms to fill it): byData() fills it from recList the first time a
+   * later rebuild wants it, which is the same map, since recList is then still the list the first build made.
+   */
+  private recByDataSeeded = false;
   layerRecs: Rec[] = [];
   names = new Map<number, string>();
   private lineTypeList: LineType[] | null = null;
@@ -1018,6 +1315,8 @@ export class Model implements VwxDocument {
   private meshes: Mesh3D[] | null = null;
   /** each object's meshes as model3d() last built them, kept for the objects an edit didn't reach (model3d.ts KeptModel) */
   private meshParts: KeptModel | null = null;
+  /** how many records make meshes (meshRecordCount), counted when first asked and kept until the records change */
+  private meshRecords: number | null = null;
   /** model3d(): the layers' meshes (`meshes`) with the open definition's after them, while one is open */
   private withOpen: Mesh3D[] | null = null;
   /** the 3D conversion resolution the meshes were built at (turnStepsGeneration) */
@@ -1038,13 +1337,21 @@ export class Model implements VwxDocument {
   classList: Rec | null = null;
   classRecs = new Map<number, Rec>();
   symbols = new Map<number, Rec>();
+  /** the record formats (type RECORD_FORMAT) by name index, the first of each in record order: what a scan of `recs` finds, kept in step by rebuild as symbols are */
+  formatRecs = new Map<number, Rec>();
   /** worksheets (type 18) by name index */
   worksheets = new Map<number, Rec>();
-  private liveIndex: { datas: Uint8Array[]; index: DatabaseIndex } | null = null;
+  private liveIndex: { datas: Chunked<Uint8Array>; index: DatabaseIndex } | null = null;
   private palette: string[] = [];
   private colorTable: string[] = [];
   private colorNames: string[] = [];
   private idx: Index | null = null;
+  /**
+   * The revision (revision()): goes up on every change that can alter what objects() or an object's fields read. Set
+   * by invalidate (the index reset), by the records' setter, by patchHeader and by rebuild (through invalidate), so every
+   * edit, undo and redo, and every open or close of a symbol or annotations, goes up. Reads never change it.
+   */
+  private rev = 0;
   /** builds idx, keeping what an edit left alone */
   private readonly objectIndex = new ObjectIndex();
   /** plan viewports by sheet layer id, design-layer viewports by design layer id, read when first drawn */
@@ -1057,34 +1364,100 @@ export class Model implements VwxDocument {
   private planParts = new WeakMap<Uint8Array, boolean>();
   /** plug-ins that draw in plan besides their selection group (notInPlan) */
   private planBesides = new WeakMap<Uint8Array, boolean>();
-  /** record formats by name index, read when first asked for */
+  /** record formats by name index: the whole table, read in TypeScript when the module's copy is not built */
   private formatDefs: Map<number, FormatDef> | null = null;
+  /** record formats the module's copy answered, by name index (null: no such format); cleared with formatDefs */
+  private formatDefKept = new Map<number, FormatDef | null>();
   /** the font list's names, read when first asked for */
   private fontNames: string[] | null = null;
   /** symbolDefs(), stories() and recordFormats(), read when first asked for and kept while an edit leaves their records be */
   private symbolList: SymbolInfo[] | null = null;
   private storyList: StoryInfo[] | null = null;
   private formatList: { format: number; name: string }[] | null = null;
+  /** formulaRecords' list, sorted, for the records it was read from */
+  private formulaList: { datas: Chunked<Uint8Array>; list: { name: string; plugin: boolean; fields: string[] }[] } | null = null;
   /** the 3D conversion resolution symbolList was read at (a solid's plan shape follows it) */
   private symbolsAt = 0;
   /** the camera plug-ins (cameras()) in record order, found again after an edit only among what it changed */
   private cameraRecs: Rec[] | null = null;
+  /** the module's copy of `datas` (heldModel.ts), opened by heldMirror() and kept in step by rebuild; null when not held */
+  private mirror: HeldMirror | null = null;
+  /** the `datas` list a mirror was refused for (too big): not asked again while the records are that list */
+  private mirrorRefused: Chunked<Uint8Array> | null = null;
+  /** the record list (dataList) the module handed model3d()'s first build back for: built here while the records are that list */
+  private model3dRefused: Chunked<Uint8Array> | null = null;
+  /**
+   * Where the records `to` (this.recs) can differ from `from`, those the object index was last built from: the same
+   * records outside [s, eb) of `from` and [s, ea) of `to`, hung where they hung (rehangSpliced). Null when not known.
+   */
+  private idxSpan: (Span & { from: Chunked<Rec>; to: Chunked<Rec> }) | null = null;
+  /** the `datas` list `recs` were last built from (rebuild) */
+  private builtFrom: Chunked<Uint8Array> | null = null;
 
-  /** A drawing from its file's bytes, or from its container already read (readContainerStream). */
-  constructor(file: Uint8Array | OpenedContainer, fileName: string) {
+  /** A drawing from its file's bytes, or from its container already read (readContainer, or readContainerStream's records). */
+  constructor(file: Uint8Array | OpenedContainer | Container, fileName: string) {
     const c = file instanceof Uint8Array ? readContainer(file) : file;
     // a drawing Rodeo started before 2026-12-05 gets the Vectorworks 2026 header it should have had (format 0 named no layout)
     this.header = madeHeader(c.header) ?? c.header;
     this.fileName = fileName;
     this.meta = { createdWith: c.createdWith, savedWith: c.savedWith, build: c.build, units: c.units, converted: c.converted };
     if ("raw" in c) {
-      const recs = splitRecords(c.raw);
+      // a container read here from the file's bytes is this drawing's alone, so its records are views of its stream
+      const views = file instanceof Uint8Array;
+      const recs = splitRecords(c.raw, views);
       for (const r of recs) this.recByData.set(r.data, r);
+      this.recByDataSeeded = true;
       this.datas = recs.map((r) => r.data);
+      // (cut by their size fields, back to back: one run)
+      if (views && recs.length) noteRuns(this.dataList.chunkArrays(), [0]);
     } else {
       this.datas = c.records;
+      if (c.runs) noteRuns(this.dataList.chunkArrays(), c.runs);
     }
     this.rebuild();
+  }
+
+  /**
+   * Calls `fn` before the records next change, once: the first set of `datas` or the first rebuild, whichever comes
+   * first. The records read as they were until then, so a Session can make what an open drawing starts with (the
+   * names and addresses it allots, the templates it copies) from them, and leave it undone for a drawing never changed.
+   */
+  beforeChange(fn: () => void): void {
+    this.beforeChanges.push(fn);
+  }
+
+  /**
+   * recByData, filled (once) with the Recs of recList when it was not yet: called only where recList is still the list
+   * the Recs were made for (the start of a rebuild, before it is replaced).
+   */
+  private byData(): WeakMap<Uint8Array, Rec> {
+    if (!this.recByDataSeeded) {
+      this.recByDataSeeded = true;
+      for (const chunk of this.recList.chunkArrays()) for (const r of chunk) this.recByData.set(r.data, r);
+    }
+    return this.recByData;
+  }
+
+  /**
+   * The drawing's revision: a number that goes up on every change that can alter what objects() or any object's fields
+   * read (an edit, undo, redo, a rebuild, opening or closing a symbol or annotations). It never goes down, and reads
+   * never change it, so a cache can keep what it read against it.
+   */
+  revision(): number {
+    return this.rev;
+  }
+
+  /** Drops the object index (built again on the next read) and goes up the revision: the one place an index reset passes. */
+  private invalidate(): void {
+    this.rev++;
+    this.idx = null;
+  }
+
+  private changing(): void {
+    if (this.beforeChanges.length === 0) return;
+    const fns = this.beforeChanges;
+    this.beforeChanges = [];
+    for (const fn of fns) fn();
   }
 
   /**
@@ -1092,11 +1465,13 @@ export class Model implements VwxDocument {
    * knows: in order, each start where it is in the records before any applies.
    */
   rebuild(splices?: readonly Splice[]): void {
-    const before = this.recs;
+    this.changing();
+    const before = this.recList;
     const roots = this.roots;
     const classKids = this.classList?.children;
-    const datas = this.datas;
-    const byData = this.recByData;
+    const datas = this.dataList;
+    // null for a first build (see recByDataSeeded): it makes its Recs and finds none
+    const byData = before.length > 0 || this.recByDataSeeded ? this.byData() : null;
     let stamp = (rebuildStamp += 2);
     // The Recs in order: a record still in its place is kept, one that left it is gone, one that
     // took a place is fresh (a record moved is both). An import commits a thousand times to a
@@ -1107,7 +1482,10 @@ export class Model implements VwxDocument {
     const gone: Rec[] = [];
     const fresh: Rec[] = [];
     let local = before.length > 0;
-    let recs = local && splices ? this.splicedRecs(before, splices, gone, fresh, stamp) : null;
+    let recs: Chunked<Rec> | null = local && splices ? this.splicedRecs(before, splices, gone, fresh, stamp) : null;
+    const bySplices = recs !== null;
+    // the whole walk's list as a flat array (buildTree takes one)
+    let walkedFlat: Rec[] | null = null;
     if (!recs) {
       if (local && splices) {
         // splices that don't fit the records: found again by walking the lists
@@ -1116,37 +1494,56 @@ export class Model implements VwxDocument {
       }
       // the old list and the new walked in step (mapped, not filled in: a long `new Array(n)` is
       // a slower kind of array)
+      countFlat(datas.length);
       let i = 0;
-      recs = datas.map((d) => {
+      const walked: Rec[] = [];
+      // the old records in order, read by a cursor (it walks the old chunks forward)
+      const was = before.monotone();
+      // (chunk by chunk: a Chunked list's iterator goes item by item through a generator)
+      for (const chunk of datas.chunkArrays()) for (const d of chunk) {
         let r: Rec | undefined;
-        if (i < before.length && before[i].data === d) r = before[i++];
-        else {
-          r = byData.get(d);
+        const b = i < before.length ? was(i) : undefined;
+        if (b && b.data === d) {
+          r = b;
+          i++;
+        } else {
+          r = byData?.get(d);
           if (!r) {
             r = new Rec(d);
-            byData.set(d, r);
+            byData?.set(d, r);
             fresh.push(r);
-          } else if (r.index > i && r.index < before.length && before[r.index] === r && r.mark < stamp) {
+          } else if (r.index > i && r.index < before.length && before.get(r.index) === r && r.mark < stamp) {
             // kept, after records that are gone
-            while (i < r.index) gone.push(before[i++]);
+            while (i < r.index) gone.push(was(i++)!);
             i++;
           } else fresh.push(r);
         }
         if (r.mark >= stamp) local = false;
         r.mark = stamp;
-        return r;
-      });
-      while (i < before.length) gone.push(before[i++]);
+        walked.push(r);
+      }
+      walkedFlat = walked;
+      recs = Chunked.of(walked);
+      while (i < before.length) gone.push(was(i++)!);
     }
     local &&= gone.length + fresh.length <= MOST * Math.max(before.length, recs.length);
     // made while the old records still hang as they did
     const change = local ? new RecChange(before, recs, { gone, fresh }) : new RecChange(before, recs);
-    this.recs = recs;
-    this.roots = local ? rehang(recs, gone, fresh, stamp) : buildTree(recs);
+    this.recList = recs;
+    this.listVersion = ++listVersions;
+    // with the splices known, the tree is walked again only where it can have changed. The walks read the old indexes,
+    // so the records' chunks take their new starts (adoptList) only after them.
+    const rehung = local && bySplices && splices ? rehangSpliced(recs, roots, gone, fresh, stamp, splices) : null;
+    this.roots = rehung ? rehung.roots : local ? rehang(recs, gone, fresh, stamp) : buildTree(walkedFlat ?? recs!.toArray());
+    // a list the splices kept the length of (a move, a replacement) needs only its new records pointed at their places
+    if (!(local && bySplices && splices && adoptSameLayout(recs, before, splices, fresh))) adoptList(recs);
+    this.noteIndexSpan(before, recs, rehung);
     this.layerRecs = this.roots.filter((r) => r.type === LAYER);
     // what is read from the top-level records, the class list and the symbols is read again only
     // when they changed (records are never changed in place: the same Rec is the same bytes)
-    const sameRoots = local && this.roots.length === roots.length && this.roots.every((r, k) => r === roots[k]);
+    // the colour table and palette are read from the NDCD record and the palette record only, so a new name table (a name made
+    // or changed: each setObjectName) leaves them as they are
+    const sameRoots = local && this.roots.length === roots.length && this.roots.every((r, k) => r === roots[k] || (r.type === 55 && roots[k]!.type === 55));
     const nameTable = this.roots.find((r) => r.type === 55) ?? null;
     if (!local || nameTable !== this.nameTable) this.names = nameTable ? readNameTable(nameTable) : new Map();
     this.nameTable = nameTable;
@@ -1162,10 +1559,17 @@ export class Model implements VwxDocument {
     if (!local || gone.some(listed) || fresh.some(listed)) {
       this.symbols = new Map();
       this.worksheets = new Map();
-      for (const r of this.recs) {
+      // (chunk by chunk: a Chunked list's iterator makes a result object per record)
+      for (const chunk of this.recList.chunkArrays()) for (const r of chunk) {
         if (r.type === 16) this.symbols.set(r.nameIndex, r);
         else if (r.type === WORKSHEET) this.worksheets.set(r.nameIndex, r);
       }
+    }
+    // the record formats, found by name: kept while the edit left the formats where they were (as the symbols are)
+    const formatted = (r: Rec): boolean => r.type === RECORD_FORMAT;
+    if (!local || gone.some(formatted) || fresh.some(formatted)) {
+      this.formatRecs = new Map();
+      for (const chunk of this.recList.chunkArrays()) for (const r of chunk) if (r.type === RECORD_FORMAT && !this.formatRecs.has(r.nameIndex)) this.formatRecs.set(r.nameIndex, r);
     }
     if (!sameRoots) {
       this.palette = readPalette(this.roots.find((r) => r.type === 80));
@@ -1184,7 +1588,10 @@ export class Model implements VwxDocument {
     // a symbol's plan reads its plug-ins' records (a Landmark plant's Poly Display) through their formats
     if (names || formats || change.reaches((r) => r.type === 16 || r.type === FOLDER)) this.symbolList = null;
     if (names || change.changes((r) => r.type === LAYER || isStory(r))) this.storyList = null;
-    if (formats) this.formatDefs = null;
+    if (formats) {
+      this.formatDefs = null;
+      this.formatDefKept.clear();
+    }
     if (names || formats) this.formatList = null;
     this.cameraRecs = names || formats ? null : this.camerasAfter(change);
     // a layer's lights follow what it holds, the symbols it places and the plug-ins it has (a lighting
@@ -1198,10 +1605,11 @@ export class Model implements VwxDocument {
     this.wallStyles = null;
     this.slabStyles = null;
     this.meshes = null;
+    this.meshRecords = null;
     this.meshParts = keptAfter(this.meshParts, change);
     this.withOpen = null;
     this.lights = null;
-    this.idx = null;
+    this.invalidate();
     this.planViews.clear();
     // the design-layer viewports on each layer are as they were unless the edit changed one (or its layer entries), or a layer's own record
     if (!reached || !change.within((r) => r.type === LAYER) || change.changes((r) => r.type === LAYER || r.type === DLVP_LAYER || isDesignLayerViewport(r))) this.dlvps = null;
@@ -1209,6 +1617,72 @@ export class Model implements VwxDocument {
     this.planParts = new WeakMap();
     this.planBesides = new WeakMap();
     this.fontNames = null;
+    this.builtFrom = datas;
+    // the module's copy follows the records (heldModel.ts); a copy it can't follow is dropped, and a routed call opens it again
+    if (this.mirror && !this.mirror.sync(this.dataList, splices)) this.dropMirror();
+  }
+
+  /**
+   * The module's copy of this drawing's records (heldModel.ts), opened the first time a routed call asks and kept in step
+   * with each rebuild; null while the module isn't in use, or the records are too big to hold (MIRROR_MAX_BYTES).
+   */
+  /** Whether the module's copy of this drawing's records is open now (heldMirror opened it, or the idle steps did): asking opens nothing. */
+  mirrorHeld(): boolean {
+    return this.mirror !== null;
+  }
+
+  heldMirror(): HeldMirror | null {
+    if (this.mirror) return this.mirror;
+    if (this.mirrorRefused === this.dataList) return null;
+    this.mirror = HeldMirror.open(this.dataList);
+    if (!this.mirror && wasm.inUse()) this.mirrorRefused = this.dataList;
+    return this.mirror;
+  }
+
+  /**
+   * Opens the module's copy of this drawing a piece at a time (HeldMirror.opening, pieces of about `stepBytes`), for idle
+   * moments: the editor's warm-up after a drawing is shown, when the drawing has reads that win in the module once it holds
+   * it (marionette.ts). Each `step()` sends one piece: undefined while there is more, then true when
+   * the copy is open (as heldMirror would have opened it, and kept in step from then on), false when it can't be (the
+   * module refused it, or the drawing is past MIRROR_MAX_BYTES). Records changed in between are caught up when the last
+   * piece is in. `cancel()` lets go of the pieces sent. Null when there is nothing to do: no module, or the copy was
+   * refused for these records before.
+   */
+  heldMirrorInSteps(stepBytes: number): { step(): boolean | undefined; cancel(): void } | null {
+    if (this.mirror) return { step: () => true, cancel: () => undefined };
+    if (this.mirrorRefused === this.dataList) return null;
+    const datas = this.dataList;
+    const opening = HeldMirror.opening(datas, stepBytes);
+    if (!opening) return null;
+    const step = (): boolean | undefined => {
+      if (this.mirror) {
+        opening.cancel();
+        return true;
+      }
+      const m = opening.step();
+      if (m === undefined) return undefined;
+      // the records may have changed while the pieces went over: sync sends the difference (nothing when there is none)
+      if (!m?.sync(this.dataList)) {
+        m?.close();
+        if (wasm.inUse()) this.mirrorRefused = datas;
+        return false;
+      }
+      this.mirror = m;
+      return true;
+    };
+    return { step, cancel: opening.cancel };
+  }
+
+  /** The module's copy when it is already open, else null: for reads routed to the module only when it holds the drawing (never opened for them alone). */
+  heldMirrorIfOpen(): HeldMirror | null {
+    return this.mirror;
+  }
+
+  /** Lets go of the module's copy (a routed call found it gone, or a change it couldn't follow); the next heldMirror opens it again. */
+  dropMirror(): void {
+    const m = this.mirror;
+    this.mirror = null;
+    m?.close();
   }
 
   /**
@@ -1216,17 +1690,18 @@ export class Model implements VwxDocument {
    * gone, those they put in fresh (marked as rehang wants them). Null should the splices not fit
    * the records, or a record come twice.
    */
-  private splicedRecs(before: readonly Rec[], splices: readonly Splice[], gone: Rec[], fresh: Rec[], stamp: number): Rec[] | null {
-    const datas = this.datas;
-    const byData = this.recByData;
+  private splicedRecs(before: Chunked<Rec>, splices: readonly Splice[], gone: Rec[], fresh: Rec[], stamp: number): Chunked<Rec> | null {
+    const datas = this.dataList;
+    const byData = this.byData();
     const n = before.length;
+    const was = before.monotone();
     let net = 0;
     let end = 0;
     for (const s of splices) {
       if (s.start < end || s.start + s.del > n) return null;
       end = s.start + s.del;
       for (let k = s.start; k < end; k++) {
-        const r = before[k];
+        const r = was(k)!;
         r.mark = stamp;
         gone.push(r);
       }
@@ -1235,13 +1710,15 @@ export class Model implements VwxDocument {
     if (datas.length !== n + net) return null;
     net = 0;
     for (const s of splices) {
+      // the records put in, as they are in the list (a native copy: a read per record is slower on a big list)
+      const got = datas.slice(s.start + net, s.start + net + s.add);
       for (let k = 0; k < s.add; k++) {
-        const d = datas[s.start + net + k];
+        const d = got[k]!;
         let r = byData.get(d);
         if (!r) {
           r = new Rec(d);
           byData.set(d, r);
-        } else if (r.mark === stamp + 1 || (r.mark !== stamp && before[r.index] === r)) {
+        } else if (r.mark === stamp + 1 || (r.mark !== stamp && before.get(r.index) === r)) {
           // placed twice, or kept where it was as well
           return null;
         }
@@ -1250,8 +1727,23 @@ export class Model implements VwxDocument {
       }
       net += s.add - s.del;
     }
-    // as Plan.build: one list as long as it can get, filled and cut to length
-    const out = fresh.length ? before.concat(fresh) : before.slice();
+    // the records the splices made (noteSpliced, when datas was made from `before` by them): before's list with each
+    // splice's records put in, sharing every chunk the splices leave alone
+    if (splices.length <= 4096 && this.builtFrom?.length === n && splicedFrom(datas, this.builtFrom, splices)) {
+      const runs: Run<Rec>[] = [];
+      let f = 0;
+      for (const s of splices) {
+        runs.push({ start: s.start, del: s.del, add: fresh.slice(f, f + s.add) });
+        f += s.add;
+      }
+      const out = before.spliceRuns(runs);
+      return boundariesFit((i) => out.get(i), out.length, datas, splices) ? out : null;
+    }
+    // a list the splices don't fit (or that wasn't made by them): put together flat, each kept record moved along (and
+    // checked against datas as it moves)
+    const flat = before.toArray();
+    const read = datas.monotone();
+    const out: Rec[] = fresh.length ? flat.concat(fresh) : flat.slice();
     let w = 0;
     let i = 0;
     let f = 0;
@@ -1260,8 +1752,8 @@ export class Model implements VwxDocument {
       if (w === i) w = i = s.start;
       else {
         for (; i < s.start; i++, w++) {
-          if (before[i].data !== datas[w]) return null;
-          out[w] = before[i];
+          if (flat[i].data !== read(w)) return null;
+          out[w] = flat[i];
         }
       }
       for (let k = 0; k < s.add; k++) out[w++] = fresh[f++];
@@ -1270,19 +1762,29 @@ export class Model implements VwxDocument {
     if (w === i) w = n;
     else {
       for (; i < n; i++, w++) {
-        if (before[i].data !== datas[w]) return null;
-        out[w] = before[i];
+        if (flat[i].data !== read(w)) return null;
+        out[w] = flat[i];
       }
     }
     out.length = w;
-    // the records either side of each splice are where datas has them (those moved along are checked as they move)
-    net = 0;
-    for (const s of splices) {
-      const at = s.start + net;
-      if ((at > 0 && out[at - 1].data !== datas[at - 1]) || (at + s.add < w && out[at + s.add].data !== datas[at + s.add])) return null;
-      net += s.add - s.del;
+    if (!boundariesFit((k) => out[k], w, datas, splices)) return null;
+    countFlat(out.length);
+    return Chunked.of(out);
+  }
+
+  /**
+   * Keeps idxSpan after a rebuild from `before` to `recs`: where rehangSpliced says the tree can have changed, added to
+   * what changed since the object index was built (when it isn't built for `before`). Not known after a whole rebuild.
+   */
+  private noteIndexSpan(before: Chunked<Rec>, recs: Chunked<Rec>, r: Rehung | null): void {
+    // what changed from the records the index was built from up to `before` (nothing, when it is built for them)
+    const n = before.length;
+    const h = this.idx ? { from: before, to: before, s: n, eb: n, ea: n } : this.idxSpan;
+    if (!r || !h || h.to !== before) {
+      this.idxSpan = null;
+      return;
     }
-    return out;
+    this.idxSpan = { ...joinSpans(h, { s: r.from, eb: r.was, ea: r.to }), from: h.from, to: recs };
   }
 
   /** The camera plug-ins after an edit that left the record formats and names be: those it didn't reach, and any it did. */
@@ -1290,14 +1792,14 @@ export class Model implements VwxDocument {
     const reached = change.reached();
     if (!this.cameraRecs || !reached) return null;
     const out = this.cameraRecs.filter((r) => !reached.has(r));
-    for (const r of reached) if (this.recs[r.index] === r && this.pluginName(r) === CAMERA_PLUGIN) out.push(r);
+    for (const r of reached) if (this.recList.get(r.index) === r && this.pluginName(r) === CAMERA_PLUGIN) out.push(r);
     return out.sort((a, b) => a.index - b.index);
   }
 
   // ---- VwxDocument --------------------------------------------------------
 
   get info(): DocumentInfo {
-    return { fileName: this.fileName, records: this.datas.length, ...this.meta };
+    return { fileName: this.fileName, records: this.dataList.length, ...this.meta };
   }
 
   layers(): LayerInfo[] {
@@ -1357,6 +1859,68 @@ export class Model implements VwxDocument {
     return this.index().byLayer.get(layerId) ?? [];
   }
 
+  /**
+   * Whether objects(l.id) lists anything for some layer l of layers(), without building the object index when it isn't
+   * built: what the held exports' gates ask (the pdf and svg packages' bigEnoughToHold), which on a drawing just opened
+   * built the index only to learn this (about 80 ms of the largest public sample's warm-up, 300 of 100,000 made-up
+   * objects'). A layer lists an object for each object directly on it that the index lists (indexSource's visitor: all
+   * but a design-layer viewport's layer entries and what notInPlan and unlistedPath leave out), whatever that object
+   * holds; a layer id two layers share lists the last one's objects, as the index keeps them. Read from the index when it
+   * is built, or when an open symbol definition or viewport annotations are indexed beside the layers. heldGates.check.ts
+   * holds the answers equal to the old gate's over the public samples and made-up drawings.
+   */
+  hasObjects(): boolean {
+    if (this.openDef !== null || this.openAnno !== null) {
+      for (const r of this.layerRecs) if (this.objects(guidOf(r)).length > 0) return true;
+      return false;
+    }
+    // built, the index lists exactly the layers' ids, each with the list objects() gives
+    if (this.idx) {
+      for (const list of this.idx.byLayer.values()) if (list.length > 0) return true;
+      return false;
+    }
+    return this.layerRecsHoldObjects();
+  }
+
+  /**
+   * hasObjects without the index: whether a layer record holds an object the index would list. Its own function, so a
+   * gate on a built index doesn't compile it on its first call (level with the old gate's 0.024 to 0.034 ms there).
+   */
+  private layerRecsHoldObjects(): boolean {
+    const seen = new Set<string>();
+    for (let i = this.layerRecs.length - 1; i >= 0; i--) {
+      const layer = this.layerRecs[i];
+      const id = guidOf(layer);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      // objectChildren(layer), stopping at the first that is listed
+      const kids = layer.children;
+      const aux = auxCount(layer);
+      for (let k = 0; k < kids.length; k++) {
+        const c = kids[k];
+        if (c.type === 0 || (k < aux && !DRAWN.has(c.type))) continue;
+        if (c.type === DLVP_LAYER || (c.type === MESH_FACE && layer.type === MESH) || this.notInPlan(layer, c) || this.unlistedPath(layer, c)) continue;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** The ids of layers() in its order, read from the layer records alone (layers() builds the object index for its counts). */
+  layerIds(): string[] {
+    return this.layerRecs.map(guidOf);
+  }
+
+  /** The index, name, visibility and attributes of each of classes(), read from the class records alone (classes() builds the object index for its counts). */
+  classRefs(): { index: number; name: string; visibility: Visibility; attrs: Attributes | null }[] {
+    return [...this.classRecs.values()].map((r) => ({
+      index: r.nameIndex,
+      name: this.names.get(r.nameIndex) ?? `#${r.nameIndex}`,
+      visibility: visibility(i16(r.data, CLASS_VIS)),
+      attrs: readClassAttrs(r.data),
+    }));
+  }
+
   object(id: string): ObjectInfo | null {
     return this.index().objects.get(id) ?? null;
   }
@@ -1376,17 +1940,98 @@ export class Model implements VwxDocument {
 
   lineTypes(): LineType[] {
     // they sit beside the classes (under the type-57 list) in the sample; search everywhere
-    this.lineTypeList ??= readLineTypes(this.recs, this.names);
+    this.lineTypeList ??= (this.heldFirst(LINE_TYPES_OP, (id) => [id]) as LineType[] | null) ?? readLineTypes(this.recChunks, this.names);
     return this.lineTypeList.map((t) => ({ ...t, dashes: [...t.dashes] }));
+  }
+
+  /**
+   * The first build of one of this Model's cached lists (lineTypes, resources, a sheet's viewports and view styles) read
+   * by the module when the held copy's tree is built: the list is then cached here as before, so every later call is
+   * the TypeScript's. Null when there is no copy, its tree isn't built (the read builds nothing for this alone), or the
+   * module hands the read back (a name it doesn't take, a data visualisation it styles through the object index).
+   * Measured (RUST-COVERAGE.md, vwx, 2026-12-15: fresh processes, the real Model method): line types 0.12 / 1.1 / 3.9 ms in
+   * TypeScript against 0.05 / 0.12 / 0.67 in the module once compiled (small / bedlam-v2 / Ladybug 2018); a sheet's viewports
+   * 0.18 / 3.4 / 3.1 against 0.08 / 0.32 / 0.21; viewportStyles 0.25 / 3.4 / 19.0 against 0.03 / 0.74 / 6.1 (all sheets, first
+   * call). resources is routed only when the name table is printable ASCII (its own note). The tree itself costs 0.9 / 2.2 /
+   * 7.8 ms, which the editor's warm-up pays in an idle moment.
+   */
+  /**
+   * A worksheet read (held_reads.rs's 1129 or 1132) on the module's copy, when it is built from the records as they are now
+   * (no edit since its last build); null to read it here. The record's index goes too, where it is the record's place in
+   * the list (the module checks the record there is that worksheet, else finds it by name).
+   */
+  private heldInStep(op: number, index: number, rec: Rec): unknown {
+    if (this.builtFrom !== this.dataList) return null;
+    const at = this.recList.get(rec.index) === rec ? rec.index : -1;
+    return this.heldFirst(op, (id) => [id, index, this.meta.units, at]);
+  }
+
+  /**
+   * A 3D read of one record (modelReads.ts) on the module's copy, when it is built from the records as they are now and the
+   * record is at its place there; undefined to read it here (null is an answer).
+   */
+  private heldOfRec(op: number, rec: Rec): unknown {
+    const held = this.mirror;
+    if (!held || !held.built || this.builtFrom !== this.dataList || this.recList.get(rec.index) !== rec) return undefined;
+    return this.heldAnswered(op, [held.id, rec.index, csgLimit(), currentTurnSteps()]);
+  }
+
+  /**
+   * A read of the held copy that walks the 3D model (model_reads.rs's ops), `lead` its numbers, sent packed: its answer, or
+   * undefined when the module hands it back. The bodies the walk met without Parasolid faces come back with it; those
+   * decoded here go back with their answers (one more call), the rest are queued for the decoder, as the walk here does.
+   */
+  private heldAnswered(op: number, lead: number[]): unknown {
+    const held = this.mirror!;
+    let out = held.read(op, lead);
+    if (out === NO_WASM) return undefined;
+    if (!isWaiting(out)) return out;
+    const known: { i: number; f: Float64Array | null }[] = [];
+    for (const q of out.q) {
+      const f = xtFaces(this.recAt(q.index)!.data);
+      if (f !== undefined) known.push({ i: q.index, f });
+    }
+    if (known.length) {
+      out = held.read(op, [...lead, known]);
+      if (out === NO_WASM) return undefined;
+      if (!isWaiting(out)) return out;
+    }
+    this.queueWalked(out.q);
+    return out.a;
+  }
+
+
+  private heldFirst(op: number, args: (id: number) => unknown[], options?: { oneBuffer?: boolean }): unknown {
+    const held = this.mirror;
+    if (!held || !held.built) return null;
+    const out = held.read(op, args(held.id), options);
+    return out === NO_WASM ? null : out;
   }
 
   toBytes(): Uint8Array {
     if (this.holdsParts()) throw new Error("this drawing is too large to write out at once: parts of it are still in its file");
-    return writeContainer(this.header, joinRecords(this.recs));
+    // the module's copy of the records writes the file itself when it is in step with them (built from the records as they
+    // are: no change since the last rebuild): the records don't cross (held_doc.rs's write_held_op, the same bytes)
+    const held = this.mirror;
+    if (held && this.builtFrom === this.dataList) {
+      const out = wasm.call(WRITE_HELD_OP, [held.id, this.header]);
+      if (out !== NO_WASM) return out as Uint8Array;
+    }
+    return writeContainer(this.header, joinRecordChunks(this.recChunks.chunkArrays()));
   }
 
   holdsParts(): boolean {
-    return anyHeld(this.datas);
+    // on the module's copy when its tree is built (model_gather.rs's op 1108 reads the held records in place: nothing crosses).
+    // Read on the module only from HOLDS_PARTS_MIN_RECORDS records up: on the sample Entertainment (small) the module's
+    // warm call is slower (0.37 against 0.17 us), while bedlam-v2 (warm 0.050 against 0.116 ms first 0.34 against 2.2 ms)
+    // and Ladybug (warm 0.26 against 1.25 ms) gain.
+    const held = this.mirror;
+    if (held && held.built && this.dataList.length >= HOLDS_PARTS_MIN_RECORDS) {
+      const out = held.read(HOLDS_PARTS_OP, [held.id]);
+      if (out !== NO_WASM) return out as boolean;
+    }
+    for (const chunk of this.dataList.chunkArrays()) if (anyHeld(chunk)) return true;
+    return false;
   }
 
   write(sink: VwxSink, options?: WriteOptions): Promise<Written> {
@@ -1399,6 +2044,7 @@ export class Model implements VwxDocument {
     const before = this.header.slice(at, at + bytes.length);
     const h = this.header.slice();
     h.set(bytes, at);
+    this.rev++;
     this.header = h;
     this.meta = { ...this.meta, units: findUnits(h) };
     return before;
@@ -1420,7 +2066,7 @@ export class Model implements VwxDocument {
     const next = def ? index : null;
     if (next !== this.openDef) {
       this.openDef = next;
-      this.idx = null;
+      this.invalidate();
       // the 3D model holds the open definition's meshes: the layers' stay as they were built
       this.withOpen = null;
     }
@@ -1447,7 +2093,7 @@ export class Model implements VwxDocument {
     if (next !== this.openAnno || crop !== this.openCropPart) {
       this.openAnno = next;
       this.openCropPart = crop;
-      this.idx = null;
+      this.invalidate();
     }
     return group ? guidOf(group) : null;
   }
@@ -1458,9 +2104,9 @@ export class Model implements VwxDocument {
     return group && guidOf(group) === id ? group : null;
   }
 
-  /** The annotation group (or, with `crop`, the crop object) of sheet viewport `viewportId`; null when there is none. */
+  /** The annotation group (or, with `crop`, the crop object) of sheet viewport `viewportId`, found among the records (the index may hold it as a layer); null when there is none. */
   private partOf(viewportId: string, crop: boolean): Rec | null {
-    const vp = this.recs.find((r) => r.type === VIEWPORT && guidOf(r) === viewportId);
+    const vp = this.recChunks.find((r) => r.type === VIEWPORT && guidOf(r) === viewportId);
     if (!vp || viewportScale(vp.data) === null) return null;
     const part = crop ? isViewportCrop : isViewportAnnotations;
     return vp.children.find((g) => g.type === 11 && part(g)) ?? null;
@@ -1491,12 +2137,14 @@ export class Model implements VwxDocument {
     // so are a viewport's open annotations, in their own coordinates (sheet × scale), and left out of their sheet
     const notes = this.openAnno === null ? null : this.partOf(this.openAnno, this.openCropPart);
     if (notes) layers.push({ rec: notes, id: guidOf(notes), counted: true });
-    this.idx = this.objectIndex.update(this.indexSource(layers, notes));
+    this.idx = this.objectIndex.update(this.indexSource(layers, notes, this.idxSpan));
     return this.idx;
   }
 
   /** A symbol definition indexed as a layer on its own (symbolObjects), for the records and generation it was built from. */
-  private defIdx: { def: Rec; recs: readonly Rec[]; context: number; id: string; idx: Index } | null = null;
+  private symbolShapesFor: { datas: Chunked<Uint8Array>; at: number; lists: Map<number, Shape[]> } | null = null;
+
+  private defIdx: { def: Rec; version: number; context: number; id: string; idx: Index } | null = null;
 
   /** Symbol definition `index` indexed as a layer by itself, as openSymbol indexes it, leaving the drawing's index as it is. */
   private definitionIndex(index: number): { id: string; idx: Index } | null {
@@ -1504,10 +2152,10 @@ export class Model implements VwxDocument {
     if (!def) return null;
     const context = turnStepsGeneration();
     const known = this.defIdx;
-    if (known && known.def === def && known.recs === this.recs && known.context === context) return known;
+    if (known && known.def === def && known.version === this.listVersion && known.context === context) return known;
     const id = guidOf(def);
     const idx = new ObjectIndex().update(this.indexSource([{ rec: def, id, counted: false }], null));
-    this.defIdx = { def, recs: this.recs, context, id, idx };
+    this.defIdx = { def, version: this.listVersion, context, id, idx };
     return this.defIdx;
   }
 
@@ -1524,8 +2172,10 @@ export class Model implements VwxDocument {
   }
 
   /** What the object index is built from: the drawing's records, with `layers` walked as its layers; `notes` (open viewport annotations) are left off their sheet. */
-  private indexSource(layers: IndexSource["layers"], notes: Rec | null): IndexSource {
+  private indexSource(layers: IndexSource["layers"], notes: Rec | null, changed: IndexSource["changed"] = null): IndexSource {
     const visitor = (layer: Rec, layerId: string, add: AddObject) => {
+      // drawsPlan's answers for this walk (meshShowsInPlan)
+      const drawn = new Map<Rec, boolean>();
       // m places the objects (viewport contents are drawn at the viewport's scale), clip crops them;
       // a viewport's annotations and crop take `sheet` instead, as they sit on the sheet without its
       // shift, and are cropped to its box only, where its drawing is cropped to its crop object
@@ -1546,6 +2196,8 @@ export class Model implements VwxDocument {
         unlisted: boolean,
         only?: Rec,
       ) => {
+        // most objects hold nothing: no list of kids (nor the held, class and shadow values only kids read) is made for them
+        if (!only && parent.children.length === 0) return;
         const kids = only ? [only] : parent.type === VIEWPORT ? viewportDrawOrder(objectChildren(parent)) : objectChildren(parent);
         for (const c of kids) {
           // a design-layer viewport's layer entries are data; what it shows is drawn as a viewport (viewports)
@@ -1565,7 +2217,7 @@ export class Model implements VwxDocument {
           // a plug-in's light objects are its 3D part (a Heliodon's sun): only its own drawing shows in plan
           const shape = upright && c.type === LIGHT ? null : isIdentity(m) ? shapeOf(c) : placedShape(c, m, upright);
           const info = this.info_(c, id, layerId, parentId, shape, m);
-          if (c.type === MESH && isIdentity(m) && meshShowsInPlan(c)) {
+          if (c.type === MESH && isIdentity(m) && meshShowsInPlan(c, drawn)) {
             const planLines = meshPlan(c);
             if (planLines?.length) info.planLines = planLines;
           }
@@ -1575,9 +2227,12 @@ export class Model implements VwxDocument {
           hold(info, held);
           // a plug-in's opacity fades its whole drawing, which casts its shadow; a group's shadow is cast by its parts
           const fade = c.type === PLUGIN && info.attrs ? { fill: info.attrs.fillOpacity / 100, pen: info.attrs.penOpacity / 100 } : held;
-          const gives: Held = { shadow: info.shadow, fill: fade.fill, pen: fade.pen };
-          const follows = OPEN_CONTAINERS.has(c.type) || (outer.length > 0 && this.names.get(c.classIndex) === NONE_CLASS);
-          const inner = follows ? outer : [...outer, c.classIndex];
+          // what a symbol's, worksheet's or container's parts take from the way down (only those visit or hold); a leaf
+          // object takes none, so it is given the ones it has and no new list or object is made for it
+          const holds = c.children.length > 0 || c.type === 15 || c.type === WORKSHEET_IMAGE;
+          const gives: Held = holds ? { shadow: info.shadow, fill: fade.fill, pen: fade.pen } : held;
+          const follows = holds && (OPEN_CONTAINERS.has(c.type) || (outer.length > 0 && this.names.get(c.classIndex) === NONE_CLASS));
+          const inner = !holds ? outer : follows ? outer : [...outer, c.classIndex];
           // its faces count in their classes with it (AddObject)
           add(info, c, c.type === MESH ? objectChildren(c).filter((f) => f.type === MESH_FACE) : undefined, hidden);
           // a linear dimension's two ticks are not stored: they are made from its record (vwxDimension.ts) and
@@ -1621,7 +2276,15 @@ export class Model implements VwxDocument {
       };
       return (top: Rec) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, false, top);
     };
-    return { recs: this.recs, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, visitor };
+    return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor, names: { map: this.names, fixed: this.fixedNames() } };
+  }
+
+  /** the name indexes of the top-level records other than the name table, and of the classes: a rename of one of them is built whole (objectIndex's names) */
+  private fixedNames(): Set<number> {
+    const out = new Set<number>();
+    for (const r of this.roots) if (r.type !== 55) out.add(r.nameIndex);
+    for (const r of this.classRecs.values()) out.add(r.nameIndex);
+    return out;
   }
 
   /** A dimension's facts for the DXF writer's DIMENSION (linear, angular, radius or diameter, by its kind), or null for any other object. */
@@ -1641,7 +2304,10 @@ export class Model implements VwxDocument {
     const fill = map && readFillMapping(map.data);
     const marks = readMarkers(r);
     const shadow = readDropShadow(r);
-    return {
+    // the keys are set in the order an object literal would list them (an object's keys are read in that order, by
+    // the dumps and the checks), without a spread of an empty object for each optional key; shape and attrs follow
+    // the name, so they are set after it, and the literal is cast until then
+    const info = {
       id,
       type: r.type,
       typeName: r.typeName,
@@ -1650,23 +2316,26 @@ export class Model implements VwxDocument {
       parentId,
       classIndex: r.classIndex,
       className: this.names.get(r.classIndex) ?? "",
-      ...(r.nameIndex && this.names.get(r.nameIndex) ? { name: this.names.get(r.nameIndex) } : {}),
-      shape,
-      attrs: this.attrsOf(r),
-      ...(r.data.length >= ATTR_END ? { byClass: byClassGroups(u16(r.data, BY_CLASS)) } : {}),
-      ...(r.type === 15 ? { symbol: u16(r.data, 0x8e) } : {}),
-      ...(r.type === 15 || r.type === PLUGIN ? { insertion: insertionOf(r, m) } : {}),
-      ...(r.type === 15 || r.type === PLUGIN ? { turned: turnOf(r) } : {}),
-      ...(r.type === WORKSHEET_IMAGE ? worksheetOf(r) : {}),
-      ...(inSolid(r) || r.type === POLY3D || r.type === LOCUS3D ? { wireframe: true } : {}),
-      ...(MOVABLE_3D.has(r.type) ? placedBounds(r, m) : {}),
-      // a viewport covers its box, whatever annotations it holds
-      ...(r.type === VIEWPORT && viewportBox(r.data) ? { bounds: viewportBox(r.data)! } : {}),
-      ...(fill ? { fillMap: { origin: applyAffine(m, fill.points[0]), u: applyAffine(m, fill.points[1]), v: applyAffine(m, fill.points[2]), shape: fill.shape } } : {}),
-      // a mirroring placement (a flipped symbol) turns slashes the other way
-      ...(marks ? { markers: m.a * m.d - m.b * m.c < 0 ? mirrorMarkers(marks) : marks } : {}),
-      ...(shadow ? { shadow } : {}),
-    };
+    } as ObjectInfo;
+    if (r.nameIndex && this.names.get(r.nameIndex)) info.name = this.names.get(r.nameIndex);
+    info.shape = shape;
+    info.attrs = this.attrsOf(r);
+    if (r.data.length >= ATTR_END) info.byClass = byClassGroups(u16(r.data, BY_CLASS));
+    if (r.type === 15) info.symbol = u16(r.data, 0x8e);
+    if (r.type === 15 || r.type === PLUGIN) {
+      info.insertion = insertionOf(r, m);
+      info.turned = turnOf(r);
+    }
+    if (r.type === WORKSHEET_IMAGE) Object.assign(info, worksheetOf(r));
+    if (inSolid(r) || r.type === POLY3D || r.type === LOCUS3D) info.wireframe = true;
+    if (MOVABLE_3D.has(r.type)) Object.assign(info, placedBounds(r, m));
+    // a viewport covers its box, whatever annotations it holds
+    if (r.type === VIEWPORT && viewportBox(r.data)) info.bounds = viewportBox(r.data)!;
+    if (fill) info.fillMap = { origin: applyAffine(m, fill.points[0]), u: applyAffine(m, fill.points[1]), v: applyAffine(m, fill.points[2]), shape: fill.shape };
+    // a mirroring placement (a flipped symbol) turns slashes the other way
+    if (marks) info.markers = m.a * m.d - m.b * m.c < 0 ? mirrorMarkers(marks) : marks;
+    if (shadow) info.shadow = shadow;
+    return info;
   }
 
   /** Drawables of a symbol definition placed by the instance's matrix.
@@ -1869,6 +2538,15 @@ export class Model implements VwxDocument {
     if (this.symbolsAt !== turnStepsGeneration()) this.symbolList = null;
     this.symbolsAt = turnStepsGeneration();
     if (!this.symbolList) {
+      // the module's list on a held drawing (held_reads.rs): sorted there when every name is printable ASCII, else in record
+      // order and sorted here with localeCompare, as below
+      const ascii = [...this.names.values()].every((s) => /^[\x20-\x7e]*$/.test(s));
+      // (a drawing with no symbol definitions has nothing for the module to read: the TypeScript's empty list is as quick)
+      const held = this.symbols.size > 0 ? (this.heldFirst(ascii ? SYMBOL_DEFS_ASCII_OP : SYMBOL_DEFS_OP, (id) => [id]) as SymbolInfo[] | null) : null;
+      if (held) {
+        this.symbolList = ascii ? held : held.sort((a, b) => a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
+        return this.symbolList.map((d) => ({ ...d, ...(d.folders ? { folders: [...d.folders] } : {}), bbox: d.bbox && { ...d.bbox } }));
+      }
       const out: SymbolInfo[] = [];
       for (const [index, r] of this.symbols) {
         let bbox: BBox | null = null;
@@ -1885,7 +2563,20 @@ export class Model implements VwxDocument {
 
   symbolShapes(index: number): Shape[] {
     const r = this.symbols.get(index);
-    return r ? this.symbolDrawables(r, IDENTITY, 0).map((f) => f.shape) : [];
+    if (!r) return [];
+    // kept per definition for the records and 3D resolution they were read at (as symbolDefs keeps its list), each call
+    // a new array of the same shapes: the walk already hands back shapeOf's kept shape for a part at the identity
+    if (this.symbolShapesFor?.datas !== this.dataList || this.symbolShapesFor.at !== turnStepsGeneration()) {
+      this.symbolShapesFor = { datas: this.dataList, at: turnStepsGeneration(), lists: new Map() };
+    }
+    let list = this.symbolShapesFor.lists.get(index);
+    if (!list) {
+      // in the module (held_reads.rs's op 1135, model_index.rs's symbol_drawables), else the walk here
+      const held = this.heldFirst(SYMBOL_SHAPES_OP, (id) => [id, index]);
+      list = held ? (held as Shape[]) : this.symbolDrawables(r, IDENTITY, 0).map((f) => f.shape);
+      this.symbolShapesFor.lists.set(index, list);
+    }
+    return list.slice();
   }
 
   /**
@@ -1895,6 +2586,8 @@ export class Model implements VwxDocument {
   symbolPlan(index: number): Shape[] {
     const r = this.symbols.get(index);
     if (!r) return [];
+    const held = this.heldOfRec(SYMBOL_PLAN_OP, r);
+    if (held !== undefined) return planOfAnswer(held);
     const flat: number[] = [];
     for (const c of objectChildren(r)) for (const { triangles: t } of objectTriangles(this, c)) for (let i = 0; i + 2 < t.length; i += 3) flat.push(t[i], t[i + 1]);
     const tri = (a: Pt, b: Pt, c: Pt, closed = true): Shape => ({ kind: "polygon", points: [a, b, c], closed, bbox: { x0: Math.min(a.x, b.x, c.x), y0: Math.min(a.y, b.y, c.y), x1: Math.max(a.x, b.x, c.x), y1: Math.max(a.y, b.y, c.y) } });
@@ -1928,7 +2621,10 @@ export class Model implements VwxDocument {
     const cached = this.planViews.get(layerId);
     if (cached) return cached;
     const layer = this.layerRec(layerId);
-    const out = !layer ? [] : layer.data[layerKindAt(layer.data)] === SHEET_KIND ? this.sheetViews(layer) : this.designViews(layer);
+    // a sheet's viewports need no boxes from the object index (the module needs them for design layers only, which stay here)
+    const sheet = !!layer && layer.data[layerKindAt(layer.data)] === SHEET_KIND;
+    const held = sheet ? (this.heldFirst(VIEWPORTS_OP, (id) => [id, [layerId], null]) as ViewportView[][] | null) : null;
+    const out = held ? held[0] : !layer ? [] : sheet ? this.sheetViews(layer) : this.designViews(layer);
     this.planViews.set(layerId, out);
     return out;
   }
@@ -2031,7 +2727,7 @@ export class Model implements VwxDocument {
   private dlvpsOn(layer: Rec): Rec[] {
     if (!this.dlvps) {
       this.dlvps = new Map();
-      for (const r of this.recs) {
+      for (const r of this.recChunks) {
         if (!isDesignLayerViewport(r)) continue;
         let p = r.parent;
         while (p && p.type === GROUP) p = p.parent;
@@ -2077,7 +2773,18 @@ export class Model implements VwxDocument {
    */
   viewportStyles(layerId: string): ReadonlyMap<string, StyleOverride> | null {
     if (this.cachedViewStyles.has(layerId)) return this.cachedViewStyles.get(layerId)!;
-    this.vizs ??= readDataViz(this.recs);
+    // The first call on a held drawing answers every sheet at once in the module (op 1101: the data visualisations are read
+    // once there, and each sheet is walked on the module's copy). A sheet with no section or detail that holds data
+    // visualisations is null there, and one that has them is handed over (the TypeScript below styles it). Each layer is
+    // cached here as the TypeScript caches it, so a later call is the TypeScript's.
+    // Only the sheet asked for is walked in the module (2026-12-15: answering every sheet at once cost 2.7 ms against the
+    // TypeScript's 2.0 ms on Ladybug, which has sheets the caller never reads); the others come on their own calls.
+    const held = this.layerIds().includes(layerId) ? (this.heldFirst(VIEWPORT_STYLES_OP, (id) => [id, [layerId]]) as (ReadonlyMap<string, StyleOverride> | null)[] | null) : null;
+    if (held && held.length === 1) {
+      this.cachedViewStyles.set(layerId, held[0]);
+      return held[0];
+    }
+    this.vizs ??= readDataViz(this.recChunks);
     const idx = this.index();
     const out = new Map<string, StyleOverride>();
     const sheet = this.layerRec(layerId);
@@ -2106,12 +2813,18 @@ export class Model implements VwxDocument {
 
   worksheetContents(index: number): WorksheetContents | null {
     const rec = this.worksheets.get(index);
-    return rec ? readWorksheetContents(rec, this.names, this.meta.units) : null;
+    if (!rec) return null;
+    // on the module's copy when it is in step and the sheet is big enough to repay the call (op 1132's flat answer)
+    if (this.mirror?.built && sheetEntriesFilled(rec.data) >= WORKSHEET_CONTENTS_MIN_ENTRIES) {
+      const held = this.heldInStep(WORKSHEET_CONTENTS_FLAT_OP, index, rec);
+      if (held !== null) return contentsOfFlat(held);
+    }
+    return readWorksheetContents(rec, this.names, this.meta.units);
   }
 
   /** The drawing's objects as database rows search them, read once per state of the drawing. */
   databaseIndex(): DatabaseIndex {
-    if (this.liveIndex?.datas !== this.datas) this.liveIndex = { datas: this.datas, index: databaseIndex(this) };
+    if (this.liveIndex?.datas !== this.dataList) this.liveIndex = { datas: this.dataList, index: databaseIndex(this) };
     return this.liveIndex.index;
   }
 
@@ -2131,7 +2844,214 @@ export class Model implements VwxDocument {
     };
   }
 
+  /**
+   * The session's recalculateWorksheets worked out in the module on its copy of the drawing (op 1093), its context
+   * built there from the records: the records it changes (by index, with their new bytes) and the worksheets that
+   * changed, in the order they first changed. Null when the TypeScript works it out: no worksheet to work out, no module,
+   * no copy, an open
+   * symbol definition or viewport annotations (indexed as layers of their own), no units, or anything the module hands
+   * over (an object a database row lists without a name index, which the TypeScript allots one).
+   */
+  recalcWorksheetsHeld(kept: ReadonlyMap<number, ReadonlyMap<string, string>>, only?: readonly number[]): { sets: [number, Uint8Array][]; changed: number[] } | null {
+    if (this.openDef !== null || this.openAnno !== null) return null;
+    let bytes = 0;
+    for (const [index, r] of this.worksheets) if (!only || only.includes(index)) bytes += r.data.length;
+    // (the module wins at every size since an edit patches its copy rather than letting it go, held_doc.rs's patch_doc
+    // and shift_doc: vwxRecalcWasm.check.ts's timings)
+    if (bytes === 0) return null;
+    const units = this.info.units;
+    if (typeof units !== "string") return null;
+    const held = this.heldMirror();
+    if (!held) return null;
+    const keptIn = [...kept].map(([index, cells]) => [index, [...cells].map(([key, text]) => [...key.split(",").map(Number), text])]);
+    const out = held.read(RECALC_WORKSHEETS_OP, [held.id, units, keptIn, only ? [...only] : null] as never);
+    return out === NO_WASM ? null : (out as { sets: [number, Uint8Array][]; changed: number[] });
+  }
+
+  /**
+   * The pdf package's exportPdf made from the module's copy of the drawing (pdf_write/gather.rs): the file, and what its
+   * notes are made of (pages scaled, characters written as ?, the kind of each picture left out). Null when the
+   * TypeScript makes it: no module or copy, an open symbol definition or viewport annotations (indexed as layers of
+   * their own), no units, or anything the module hands over. `opts` are exportPdf's, the version settled.
+   */
+  exportPdfHeld(opts: {
+    version: string;
+    layerIds?: readonly string[];
+    views?: readonly unknown[];
+    includeHiddenClasses?: boolean;
+    pageSize?: { width: number; height: number };
+    title?: string;
+    /** the gate: the module answers only from an object index it has built or can patch (no copy yet means none) */
+    warmOnly?: boolean;
+    /** the ids hidden in the drawing as the export sees it (hiddenObjects.ts's withoutHidden): left out, with their children */
+    hidden?: readonly string[];
+  }): { bytes: Uint8Array; scaled: number; unwritten: number; leftOut: string[] } | null {
+    if (this.openDef !== null || this.openAnno !== null) return null;
+    const units = this.info.units;
+    if (typeof units !== "string") return null;
+    // A drawing with no copy open has no index in the module, so the gate turns it away: opening the copy (the whole
+    // records in) for that cost the unwarmed export 40 to 110% more than the TypeScript's (2026-12-15, the small sheet
+    // 12.7 against 9.1 ms, a 1.3 MB sample 156 against 72)
+    if (opts.warmOnly === true && !this.mirror) return null;
+    const held = this.heldMirror();
+    if (!held) return null;
+    const out = held.read(EXPORT_PDF_OP, [held.id, units, opts] as never);
+    return out === NO_WASM ? null : (out as { bytes: Uint8Array; scaled: number; unwritten: number; leftOut: string[] });
+  }
+
+  /**
+   * The svg package's exportSvgParts made from the module's copy of the drawing (svg_held.rs, with svg_write.rs, the
+   * writer svg.wasm runs): the parts of the file's text for those layers. `warmOnly` leaves a drawing whose object index
+   * the module hasn't built (or can't patch) to the TypeScript. Null when the TypeScript makes it: no module or copy, an
+   * open symbol definition or viewport annotations, no units, or anything the module hands over.
+   */
+  exportSvgHeld(layerIds: readonly string[], warmOnly: boolean): string[] | null {
+    if (this.openDef !== null || this.openAnno !== null) return null;
+    const units = this.info.units;
+    if (typeof units !== "string") return null;
+    const held = this.heldMirror();
+    if (!held) return null;
+    const out = held.read(EXPORT_SVG_OP, [held.id, units, [...layerIds], warmOnly] as never);
+    return out === NO_WASM ? null : (out as string[]);
+  }
+
+  /**
+   * The pdf package's layersPage made from the module's copy of the drawing (pdf_write/gather.rs, operation 1116): the
+   * page of the layers' drawings at 1:`scale`, its pictures and extra fonts as the TypeScript gives them. `warmOnly`
+   * leaves a drawing whose object index the module hasn't built (or can't patch) to the TypeScript. Undefined when the
+   * TypeScript makes it (no module or copy, an open symbol definition or viewport annotations, no units, or anything the
+   * module hands over); null when nothing is drawn, as layersPage gives.
+   */
+  layersPageHeld(layerIds: readonly string[], scale: number, warmOnly: boolean, hidden: readonly string[] = []): LayersPageHeld | null | undefined {
+    if (this.openDef !== null || this.openAnno !== null) return undefined;
+    const units = this.info.units;
+    if (typeof units !== "string") return undefined;
+    // no copy open, no index in the module for warmOnly to find (see exportPdfHeld): the copy is not opened for it
+    if (warmOnly && !this.mirror) return undefined;
+    const held = this.heldMirror();
+    if (!held) return undefined;
+    // `hidden`: the ids hidden in the drawing as the export sees it (hiddenObjects.ts), left out of the page by the module
+    const out = held.read(LAYERS_PAGE_OP, [held.id, units, [...layerIds], scale, warmOnly, [...hidden]] as never);
+    return out === NO_WASM ? undefined : (out as LayersPageHeld | null);
+  }
+
+  /**
+   * The dxf package's exportDxfParts made from the module's copy of the drawing (dxf_held.rs, with the writer dxf_write
+   * holds, the one dxf.wasm runs): the parts of the file, and the report's counts. `opts` are DxfOptions with the version
+   * settled (the default R12 written out). `warmOnly` leaves a drawing whose object index the module hasn't built (or
+   * can't patch) to the TypeScript. Null when the TypeScript writes it: no module or copy, an open symbol definition or
+   * viewport annotations, no units, or anything the module hands over (symbol definitions, 3D, lights: see dxf_held.rs).
+   */
+  exportDxfHeld(opts: { version: string; layerIds?: readonly string[]; layersFrom: string; symbols: string }, warmOnly: boolean): { parts: string[]; notes: [string, number][] } | null {
+    if (this.openDef !== null || this.openAnno !== null) return null;
+    const units = this.info.units;
+    if (typeof units !== "string") return null;
+    const held = this.heldMirror();
+    if (!held) return null;
+    // lightPlugins: the plug-ins whose parameters make a light here (registered by the editor), which the module gates on
+    // the 3D model's inputs, as the editor's model3d() reads them: the turn steps, the triangle limit and the Parasolid answers
+    // collation: localeCompare's order of the resource names, for the module's resource sort when a name is not ASCII (null when all are)
+    const options = { version: opts.version, layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom, symbols: opts.symbols, lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this), collation: collationRanksOf(this.resources()) };
+    const out = held.read(EXPORT_DXF_OP, [held.id, units, options, warmOnly] as never);
+    if (out === NO_WASM) return null;
+    const [parts, notes, queued] = out as [string[], [string, number][], WalkQueued[]];
+    this.queueWalked(queued);
+    return { parts, notes };
+  }
+
+  /** queueXt(data, xt, box, facesArea(tris), owner) for each body a walk in the module met undecoded, in the order it met them. */
+  private queueWalked(queued: readonly WalkQueued[]): void {
+    for (const q of queued) {
+      const data = this.recAt(q.index)!.data;
+      queueXt(data, data.subarray(q.start, q.end), { min: [q.box.min[0], q.box.min[1], q.box.min[2]], max: [q.box.max[0], q.box.max[1], q.box.max[2]] }, q.area, this);
+    }
+  }
+
+  /**
+   * Readies exportPdfHeld, exportSvgHeld, layersPageHeld or exportDxfHeld before it is asked: the module's copy of the drawing opened and
+   * its index built and kept (the PDF export's index for exportPdf and layersPage, op 1095; the object index for DXF, op 1092), so an
+   * export soon after goes to the module whole (its warmOnly gate). Meant
+   * for a moment the user is choosing, such as an export dialog: built during the export, the index and V8's collection
+   * of the memory it grows cost more than the TypeScript's whole export. For SVG an export of every layer is made there
+   * and dropped, which also builds and keeps what a first export would (the line types, hatches and fonts,
+   * model_gather.rs's tables; the lookups by id, pdf_write/gather.rs) and grows the module's memory to what the export
+   * takes: a first SVG export of a public sample came to 19 ms with it, 49 without (a PDF export made and dropped took 200
+   * to 700 ms of the dialog's time on 100,000 objects for a few ms of the export's, so PDF builds the index alone). For the
+   * page of Export EPSF (`page`) every layer is drawn there and dropped, which keeps the same tables and lookups for the
+   * page's first call (a first call came 0.5 to 1.6 ms slower than a warm one on public samples without them).
+   * Nothing when there is no module or copy, or what exportPdfHeld turns away (an open symbol definition or viewport
+   * annotations, no units); what the module hands over is dropped too. Edits after it patch the index or let it go.
+   * Answers a next step when there is one, for the caller to run in a later idle moment (DXF, below).
+   */
+  warmHeldExport(kind: "pdf" | "svg" | "page" | "dxf", layerIds?: readonly string[]): WarmStep | undefined {
+    if (this.openDef !== null || this.openAnno !== null) return;
+    const units = this.info.units;
+    if (typeof units !== "string" || !wasm.inUse()) return;
+    if (kind === "pdf" || kind === "page") {
+      // Three steps, each after a paint (the editor's warmWhileAsking), so the dialog the user is reading paints first: the
+      // copy opened, the index built, then one export (or the page) made and dropped. For the PDF the export made is a
+      // sample of the drawing (warmSample: the first object of each kind, shape and feature, gather.rs's warm_sample), which
+      // reaches the same code as a whole export and so compiles it, at a few ms instead of the whole drawing's 116 to 267 ms
+      // at 100,000 to 200,000 objects (2026-12-17). The page is a sample too (warmSample, op 1116's seventh input), for the
+      // same reason: the whole drawing's page took 67 to 120 ms at 100,000 objects and 137 to 288 ms at 200,000 (2026-12-17).
+      const made = (held: HeldMirror): undefined => {
+        if (this.mirror !== held || !wasm.inUse()) return undefined;
+        if (kind === "pdf") held.read(EXPORT_PDF_OP, [held.id, units, { version: "1.6", warmSample: true, ...(layerIds ? { layerIds: [...layerIds] } : {}) }] as never);
+        else held.read(LAYERS_PAGE_OP, [held.id, units, this.layerIds(), 1, false, [], true] as never);
+        return undefined;
+      };
+      const index = (held: HeldMirror): WarmStep => () => {
+        if (this.mirror !== held || !wasm.inUse()) return undefined;
+        held.read(PDF_INDEX_COUNTS_OP, [held.id, units] as never);
+        return () => made(held);
+      };
+      return () => {
+        const held = this.heldMirror();
+        return held ? index(held) : undefined;
+      };
+    }
+    const held = this.heldMirror();
+    if (!held) return;
+    // DXF: one export made and dropped, which builds the index and what a first export would (the colour and line type
+    // tables, the resource and name tables: about 4 ms on a first call of 1 to 300 objects, against 0.2 to 0.8 warm)
+    // the resource list (this.resources(), which the collation ranks read) is built here too, so the first export does not build it
+    // A drawing with a body the decoder may not have answered (a Parasolid section) is warmed in steps, each no longer than
+    // the warm-up was when it handed such a drawing over at its 3D walk: this call ends before the walk (op 1117's stop 1),
+    // the next step (a later idle moment) builds the object index (op 1092), which the export's warm gate needs, and the
+    // one after walks the layers' 3D (stop 2: ended at the first walk that queues a body, its bodies queued here); the
+    // export makes the rest. Bedlam v2: 22, 22 and 88 ms, against 113 when it was handed over (the same run), and 466 with the whole export
+    // made in one call. A drawing with a lighting device is handed over at the gate, as before the gate looked under the
+    // device (its index alone can take longer than handing over did).
+    if (kind === "dxf") {
+      const call = (stop: 1 | 2): boolean => {
+        if (this.mirror !== held || !wasm.inUse()) return false;
+        const out = held.read(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this), collation: collationRanksOf(this.resources()) }, false, stop] as never);
+        if (out === NO_WASM) return false;
+        const [parts, , queued] = out as [string[] | null, [string, number][] | null, WalkQueued[]];
+        this.queueWalked(queued);
+        return parts === null;
+      };
+      if (!call(1)) return undefined;
+      return () => {
+        if (this.mirror !== held || !wasm.inUse()) return undefined;
+        held.read(INDEX_COUNTS_OP, [held.id, units] as never);
+        return () => {
+          call(2);
+          return undefined;
+        };
+      };
+    }
+    if (kind === "svg") held.read(EXPORT_SVG_OP, [held.id, units, this.layerIds(), false] as never);
+    return undefined;
+  }
+
   checkWorksheetFormula(text: string, row: number, col: number): { error: string } | { why: string | null } {
+    // in the module (model_recalc.rs's op 1184), its parse context read once per state of the drawing (formulaContext
+    // here reads every name each call); not inside an open definition or viewport annotations, as the recalculation
+    if (this.openDef === null && this.openAnno === null) {
+      const held = this.heldFirst(CHECK_FORMULA_OP, (id) => [id, text, row, col]);
+      if (held) return held as { error: string } | { why: string | null };
+    }
     return formulaCheck(text, this.formulaContext(), { row, col });
   }
 
@@ -2141,8 +3061,17 @@ export class Model implements VwxDocument {
   }
 
   formulaRecords(): { name: string; plugin: boolean; fields: string[] }[] {
+    // read once per state of the records (each call a copy): the list sorted is most of a warm call's time
+    if (this.formulaList?.datas !== this.dataList) this.formulaList = { datas: this.dataList, list: this.formulaRecordsRead() };
+    return this.formulaList.list.map((r) => ({ name: r.name, plugin: r.plugin, fields: r.fields.slice() }));
+  }
+
+  private formulaRecordsRead(): { name: string; plugin: boolean; fields: string[] }[] {
+    // the module's list in record order (op 1134, flat) is sorted here by localeCompare, as the TypeScript sorts it
+    const held = this.heldFirst(FORMULA_RECORDS_OP, (id) => [id]);
+    if (held) return formulaRecordsOfFlat(held).sort((a, b) => a.name.localeCompare(b.name));
     const out: { name: string; plugin: boolean; fields: string[] }[] = [];
-    for (const r of this.recs) {
+    for (const r of this.recChunks) {
       if (r.type !== RECORD_FORMAT || !r.nameIndex) continue;
       const def = this.formatDef(r.nameIndex);
       const name = this.names.get(r.nameIndex);
@@ -2161,11 +3090,29 @@ export class Model implements VwxDocument {
 
   worksheetLive(index: number, kept?: ReadonlyMap<string, string>): WorksheetLive | null {
     const rec = this.worksheets.get(index);
-    return rec ? readLive(rec, this.databaseIndex(), kept) : null;
+    if (!rec) return null;
+    // readLive's first step (readSheet's grid, a few bytes read): a worksheet it can't read is null, without a call
+    if (!gridAt(rec.data, SHEET_COUNTS, SHEET_TABLE)) return null;
+    // in the module (model_recalc.rs's op 1183) on the held copy in step, with recalcWorksheetsHeld's object index (built
+    // there only for a worksheet with a database row); not inside an open definition or viewport annotations, whose index
+    // is not the layers'
+    // (an edit patches the module's copy, held_doc.rs's patch_doc and shift_doc, so the first read after one is not a
+    // read of the whole copy again)
+    const held = this.mirror;
+    const units = this.info.units;
+    if (held && this.builtFrom === this.dataList && this.openDef === null && this.openAnno === null && typeof units === "string") {
+      const cells = kept ? [...kept].map(([key, text]) => [...key.split(",").map(Number), text]) : [];
+      const out = held.read(WORKSHEET_LIVE_OP, [held.id, units, index, cells] as never);
+      if (out !== NO_WASM) return out as WorksheetLive | null;
+    }
+    return readLive(rec, this.databaseIndex(), kept);
   }
 
   worksheetRows(index: number): string[][] | null {
     const rec = this.worksheets.get(index);
+    if (!rec) return null;
+    const held = this.heldInStep(WORKSHEET_ROWS_OP, index, rec) as string[][] | null;
+    if (held) return held;
     const grid = rec && readWorksheet(rec, this.names, this.meta.units);
     if (!grid) return null;
     const rows = grid.rowHeights.map(() => grid.colWidths.map(() => ""));
@@ -2175,11 +3122,31 @@ export class Model implements VwxDocument {
 
   worksheetGrid(index: number): WorksheetGrid | null {
     const rec = this.worksheets.get(index);
-    return (rec && readWorksheet(rec, this.names, this.meta.units)) || null;
+    if (!rec) return null;
+    // on the module's copy when it is in step (op 1133's flat answer)
+    const held = this.heldInStep(WORKSHEET_GRID_FLAT_OP, index, rec);
+    if (held !== null) return gridOfFlat(held);
+    return readWorksheet(rec, this.names, this.meta.units) || null;
   }
 
   resources(): ResourceInfo[] {
-    this.resourceList ??= readResources(this.recs, this.names, (index) => this.formatDef(index));
+    // The module sorts names by the printable-ASCII table only (localeCompare beyond it is not ported), and hands a drawing
+    // with another character back after reading every resource. So a drawing whose name table holds one (Ladybug's and
+    // the onoken sample's Japanese names) is read here at once: the module's attempt was 1.6 ms of its own on Ladybug.
+    if (!this.resourceList) {
+      const ascii = [...this.names.values()].every((s) => /^[\x20-\x7e]*$/.test(s));
+      // the module's list in record order (1121) is sorted here, and its tiles completed (withTiles); null when either can't be
+      // (below RESOURCES_HELD_MIN_RECORDS the module's fixed cost per call is more than the walk: 0.05 ms against 0.025 on a 526-record drawing)
+      // (the answer's typed arrays come in one buffer: one allocation, not one per resource's tile, which was most of the decode)
+      // each preview is read here from its record (withHeldPreviews: the answer names the record, it doesn't carry the bytes)
+      const heldList = this.dataList.length < RESOURCES_HELD_MIN_RECORDS ? null : ascii
+        ? (this.heldFirst(RESOURCES_OP, (id) => [id], { oneBuffer: true }) as ResourceInfo[] | null)
+        : (this.heldFirst(RESOURCES_IN_RECORD_ORDER_OP, (id) => [id], { oneBuffer: true }) as ResourceInfo[] | null);
+      const held = heldList && withHeldPreviews(heldList, (i) => this.dataList.get(i));
+      const list = !held || ascii ? held : withTiles(held, this.recChunks, this.names);
+      this.resourceList = list && (ascii ? list : sortResources(list));
+      this.resourceList ??= readResources(this.recChunks, this.names, (index) => this.formatDef(index));
+    }
     return this.resourceList;
   }
 
@@ -2205,14 +3172,16 @@ export class Model implements VwxDocument {
   }
 
   textureShaders(index: number): TextureShader[] {
-    const tex = this.recs.find((r) => r.type === TEXTURE && r.nameIndex === index);
+    const tex = this.recChunks.find((r) => r.type === TEXTURE && r.nameIndex === index);
     if (!tex) throw new Error(`no texture #${index}`);
     return textureShaderList(tex, (i) => this.formatDef(i));
   }
 
   textureUses(index: number): { objects: number; classes: number } {
+    const held = this.dataList.length >= HELD_READS_MIN_RECORDS ? (this.heldFirst(TEXTURE_USES_OP, (id) => [id, index]) as { objects: number; classes: number } | null) : null;
+    if (held) return held;
     let objects = 0;
-    for (const r of this.recs) {
+    for (const r of this.recChunks) {
       if (isTextureDict(r) && readTextureParts(r.data, r.parent?.type ?? -1).some((p) => p.texture === index)) objects++;
     }
     const classes = [...this.classRecs.values()].filter((c) => c.data.length >= CLASS_TEXTURE + 4 && i32(c.data, CLASS_TEXTURE) === index).length;
@@ -2227,7 +3196,7 @@ export class Model implements VwxDocument {
    * component pieces are tested one by one, each by its own material.
    */
   private vizStyles(guids: readonly string[], layers: readonly Rec[]): Map<string, StyleOverride> | null {
-    this.vizs ??= readDataViz(this.recs);
+    this.vizs ??= readDataViz(this.recChunks);
     const vizs = guids.map((g) => this.vizs!.get(g)).filter((v): v is DataViz => !!v);
     if (vizs.length === 0) return null;
     return this.stylesOf(vizs, layers);
@@ -2362,7 +3331,7 @@ export class Model implements VwxDocument {
   /** An object's material: the u32 at +0x88 of the types that have one, a material resource's name index (0 for none). */
   private ownMaterial(r: Rec): string | null {
     if (!MATERIAL_TYPES.has(r.type) || r.data.length < MATERIAL_AT + 4) return null;
-    this.materials ??= new Set(this.recs.filter((x) => x.type === MATERIAL_RESOURCE).map((x) => x.nameIndex));
+    this.materials ??= new Set(this.recChunks.filter((x) => x.type === MATERIAL_RESOURCE).map((x) => x.nameIndex));
     const n = u32(r.data, MATERIAL_AT);
     return n !== 0 && this.materials.has(n) ? (this.names.get(n) ?? null) : null;
   }
@@ -2426,6 +3395,19 @@ export class Model implements VwxDocument {
   }
 
   viewportIds(layerId: string): string[] {
+    // read in the module when it already holds this drawing (model_gather.rs, op 1106: it keeps the drawing's tree between
+    // calls, so it beats walking the layer here); never opened for this alone. A module that hands the read back (the
+    // drawing closed there) leaves it to the walk below, which gives the same answer.
+    const held = this.mirror;
+    if (held) {
+      const out = held.read(VIEWPORT_IDS_OP, [held.id, [layerId]]);
+      if (out !== NO_WASM) return (out as string[][])[0];
+    }
+    return this.walkViewportIds(layerId);
+  }
+
+  /** viewportIds read here: the viewports objectWalk reaches from the layer (what the module's op 1106 is checked against). */
+  private walkViewportIds(layerId: string): string[] {
     const sheet = this.layerRec(layerId);
     return sheet ? [...objectWalk(sheet)].filter((r) => r.type === VIEWPORT).map(guidOf) : [];
   }
@@ -2486,14 +3468,14 @@ export class Model implements VwxDocument {
 
   /** The wall style record (type 127) a wall follows, or null when it names none of the drawing's. */
   private wallStyleRec(r: Rec): Rec | null {
-    this.wallStyles ??= new Map(this.recs.filter((x) => x.type === WALL_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
+    this.wallStyles ??= new Map(this.recChunks.filter((x) => x.type === WALL_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
     const n = u32(r.data, WALL_STYLE);
     return n !== 0 ? (this.wallStyles.get(n) ?? null) : null;
   }
 
   /** The slab style record (type 102) a slab follows (+0x104), or null when it names none of the drawing's. */
   private slabStyleRec(r: Rec): Rec | null {
-    this.slabStyles ??= new Map(this.recs.filter((x) => x.type === SLAB_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
+    this.slabStyles ??= new Map(this.recChunks.filter((x) => x.type === SLAB_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
     const n = r.data.length >= SLAB_STYLE_AT + 4 ? u32(r.data, SLAB_STYLE_AT) : 0;
     return n !== 0 ? (this.slabStyles.get(n) ?? null) : null;
   }
@@ -2556,7 +3538,7 @@ export class Model implements VwxDocument {
   }
 
   dataVizs(): readonly DataViz[] {
-    return [...(this.vizs ??= readDataViz(this.recs)).values()];
+    return [...(this.vizs ??= readDataViz(this.recChunks)).values()];
   }
 
   pluginPath(id: string): string | null {
@@ -2574,6 +3556,10 @@ export class Model implements VwxDocument {
   heightsOf(id: string): { min: number; max: number } | null {
     const r = this.rec(id);
     if (!r) return null;
+    // a record the walk finds nothing in (modelReads.ts showsNothing, model_reads.rs's same test) has no heights
+    if (showsNothing(r)) return null;
+    const held = this.heldOfRec(HEIGHTS_OP, r);
+    if (held !== undefined) return heightsOfAnswer(held);
     let min = Infinity;
     let max = -Infinity;
     for (const { triangles: t } of objectTriangles(this, r)) {
@@ -2616,7 +3602,14 @@ export class Model implements VwxDocument {
 
   cameras(): CameraInfo[] {
     const out: CameraInfo[] = [];
-    this.cameraRecs ??= this.recs.filter((r) => this.pluginName(r) === CAMERA_PLUGIN);
+    // the records by their chunks in order (the Chunked list's filter costs 8.6 ms on the 147,000-record Ladybug sample, 3.1 on bedlam-v2)
+    // on a held copy in step with the records, the module finds them (held_reads.rs, 1131): its Doc has the record formats
+    // pluginName needs, which the walk here builds on its first call (8 ms of its 8.3 on Ladybug)
+    if (!this.cameraRecs && this.dataList.length >= CAMERA_RECS_MIN_RECORDS && this.builtFrom === this.dataList) {
+      const at = this.heldFirst(CAMERA_RECS_OP, (id) => [id]) as Uint32Array | null;
+      if (at) this.cameraRecs = Array.from(at, (i) => this.recList.get(i)!);
+    }
+    this.cameraRecs ??= this.recChunks.chunkArrays().flatMap((chunk) => chunk.filter((r) => r.type === PLUGIN && this.pluginName(r) === CAMERA_PLUGIN));
     for (const r of this.cameraRecs) {
       let layer: Rec | null = null;
       let viewport: Rec | null = null;
@@ -2655,8 +3648,13 @@ export class Model implements VwxDocument {
 
   stories(): StoryInfo[] {
     if (!this.storyList) {
+      // the module's list on a held drawing (held_reads.rs, 1125): the same list, sorted by elevation there
+      const held = this.dataList.length >= HELD_READS_MIN_RECORDS ? (this.heldFirst(STORIES_OP, (id) => [id]) as StoryInfo[] | null) : null;
+      if (held) this.storyList = held;
+    }
+    if (!this.storyList) {
       const out: StoryInfo[] = [];
-      for (const r of this.recs) {
+      for (const r of this.recChunks) {
         const story = isStory(r) ? readStory(r.data) : null;
         const name = this.names.get(r.nameIndex);
         if (!story || name === undefined) continue;
@@ -2677,17 +3675,23 @@ export class Model implements VwxDocument {
 
   /** The record of the story with name index `index`, or null. */
   storyRec(index: number): Rec | null {
-    return this.recs.find((r) => r.nameIndex === index && isStory(r)) ?? null;
+    return this.recChunks.find((r) => r.nameIndex === index && isStory(r)) ?? null;
   }
 
   recordFormats(): { format: number; name: string }[] {
     if (!this.formatList) {
-      const out: { format: number; name: string }[] = [];
-      for (const r of this.recs) {
-        if (r.type !== RECORD_FORMAT || !r.nameIndex || this.formatDef(r.nameIndex)?.parametric !== false) continue;
-        out.push({ format: r.nameIndex, name: this.names.get(r.nameIndex) ?? `#${r.nameIndex}` });
+      // the module's list in record order (1123) is sorted here by localeCompare, as the TypeScript sorts it
+      const held = this.heldFirst(RECORD_FORMATS_OP, (id) => [id]) as { format: number; name: string }[] | null;
+      if (held) {
+        this.formatList = held.sort((a, b) => a.name.localeCompare(b.name));
+      } else {
+        const out: { format: number; name: string }[] = [];
+        for (const r of this.recChunks) {
+          if (r.type !== RECORD_FORMAT || !r.nameIndex || this.formatDef(r.nameIndex)?.parametric !== false) continue;
+          out.push({ format: r.nameIndex, name: this.names.get(r.nameIndex) ?? `#${r.nameIndex}` });
+        }
+        this.formatList = out.sort((a, b) => a.name.localeCompare(b.name));
       }
-      this.formatList = out.sort((a, b) => a.name.localeCompare(b.name));
     }
     return this.formatList.map((f) => ({ ...f }));
   }
@@ -2695,17 +3699,31 @@ export class Model implements VwxDocument {
   recordFormatFields(format: number): RecordField[] | null {
     const fmt = this.formatDef(format);
     if (!fmt || fmt.parametric) return null;
-    const defaults = this.recs.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format)?.children.find((c) => c.type === RECORD);
+    const defaults = this.recChunks.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format)?.children.find((c) => c.type === RECORD);
     return defaults ? readValues(defaults.data, fmt) : null;
   }
 
   /** Field layout of the record format with this name index. */
   formatDef(index: number): FormatDef | null {
-    if (!this.formatDefs) {
-      this.formatDefs = new Map();
-      for (const r of this.recs) if (r.type === RECORD_FORMAT && r.nameIndex) this.formatDefs.set(r.nameIndex, readFormat(r.data));
+    if (this.formatDefs) return this.formatDefs.get(index) ?? null;
+    // the module's table (1122 looks one format up in the copy of the drawing it built): each format is asked for once and
+    // kept; without the copy the whole table is read here, as before
+    const kept = this.formatDefKept.get(index);
+    if (kept !== undefined) return kept;
+    const held = this.dataList.length >= FORMAT_DEF_HELD_MIN_RECORDS ? (this.heldFirst(FORMAT_DEF_OP, (id) => [id, index]) as FormatDef[] | null) : null;
+    if (held) {
+      const def = held[0] ?? null;
+      this.formatDefKept.set(index, def);
+      return def;
     }
+    this.formatDefs = new Map();
+    for (const chunk of this.recChunks.chunkArrays()) for (const r of chunk) if (r.type === RECORD_FORMAT && r.nameIndex) this.formatDefs.set(r.nameIndex, readFormat(r.data));
     return this.formatDefs.get(index) ?? null;
+  }
+
+  /** The number of records that make meshes (model3d.ts countMeshRecords), kept until the records change: model3dRouted asks it of drawings up to 60,000 records. */
+  meshRecordCount(): number {
+    return (this.meshRecords ??= countMeshRecords(this));
   }
 
   model3d(): Mesh3D[] {
@@ -2713,8 +3731,15 @@ export class Model implements VwxDocument {
     if (this.meshesAt !== turnStepsGeneration() || this.meshesXt !== parasolidGeneration()) this.meshes = this.withOpen = this.meshParts = null;
     this.meshesAt = turnStepsGeneration();
     this.meshesXt = parasolidGeneration();
-    if (!this.meshes) this.withOpen = null;
-    this.meshes ??= buildModel3d(this, (this.meshParts ??= newKeptModel()));
+    if (!this.meshes) {
+      this.withOpen = null;
+      // a first build (nothing kept) goes to the module where the gate sends it; an edit's build keeps what it can here
+      const kept = this.meshParts?.objects.size ? null : this.model3dInModule();
+      if (kept) {
+        this.meshes = kept.meshes;
+        this.meshParts = kept.kept;
+      } else this.meshes = buildModel3d(this, (this.meshParts ??= newKeptModel()));
+    }
     // the open symbol definition (openSymbol) is drawn too, as the layer it is edited as; opening
     // or leaving one builds only its meshes, not the layers' again
     const open = this.openDef === null ? undefined : this.symbols.get(this.openDef);
@@ -2723,7 +3748,41 @@ export class Model implements VwxDocument {
     return this.withOpen;
   }
 
+  /**
+   * buildModel3d(this, newKeptModel()) in the module (op 941 on the mirror): the same meshes, and the same KeptModel for the
+   * builds after an edit, made from its answer (keptFromWalk), the bodies it met undecoded queued as the walk here queues
+   * them. Null leaves the build here: no module, the gate (model3dRouted) says the walk here is as quick, no mirror (past
+   * its cap), or the module handed the build back or trapped (then not asked again while the records are these).
+   *
+   * The answer is decoded straight from the module's memory (the walk sends it already encoded, format's `encoded`), its
+   * typed arrays copied out into one new buffer (oneBuffer: GC per buffer made was most of the decode), so nothing
+   * decoded is a view into the module's memory, which a later call's growth would detach: nothing transfers a mesh's arrays or reads their buffer whole, and the buffer lives while any mesh kept from
+   * this build does.
+   */
+  private model3dInModule(): { meshes: Mesh3D[]; kept: KeptModel } | null {
+    if (!wasm.inUse() || this.model3dRefused === this.dataList || !model3dRouted(this)) return null;
+    const held = this.heldMirror();
+    if (!held) return null;
+    const out = wasm.call(BUILD_KEPT_OP, [held.id, csgLimit(), currentTurnSteps(), xtAnswersOf(this)], { oneBuffer: true });
+    if (out === NO_WASM) {
+      this.model3dRefused = this.dataList;
+      return null;
+    }
+    const walk = out as WalkAnswer & { queued: WalkQueued[] };
+    // queueXt as bodyGeometry calls it, in the order the walk met the bodies
+    this.queueWalked(walk.queued);
+    return keptFromWalk(this, walk);
+  }
+
   model3dTree(): ModelTree {
+    // whole in the module (model_reads.rs's op 1182, the walk's memo shared with the 3D build's) on the held copy
+    // (whether or not the module's copy is read since the last edit: reading it, 2 to 7 ms on the largest public drawings, is
+    // far less than the walk's gain)
+    const held = this.mirror;
+    if (held && this.builtFrom === this.dataList) {
+      const tree = this.heldAnswered(TREE_OP, [held.id, csgLimit(), currentTurnSteps()]);
+      if (tree !== undefined) return tree as ModelTree;
+    }
     return buildModelTree(this);
   }
 
@@ -2753,6 +3812,12 @@ export class Model implements VwxDocument {
     this.lightsAt = turnStepsGeneration();
     this.lightsXt = parasolidGeneration();
     this.lightsPlugin = pluginLightGeneration();
+    if (!this.lights) {
+      // the module's lights on a held drawing (held_reads.rs, 1128): the plain ones, in layer order; a drawing with a
+      // registered plug-in light or a lighting device with a light is read here, by the editor's own readers
+      const held = this.dataList.length >= HELD_READS_MIN_RECORDS ? (this.heldFirst(LIGHTS3D_OP, (id) => [id, pluginLightNames()]) as Light3D[] | null) : null;
+      if (held) this.lights = held;
+    }
     if (!this.lights) {
       this.layerLights = buildLights3d(this, this.layerLights ?? undefined);
       this.lights = [...this.layerLights.values()].flat();

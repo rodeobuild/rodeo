@@ -8,7 +8,7 @@
 
 import { h } from "./dom.ts";
 import { checkRow, numberText, placeTextAtClick, propertyList, propertyText, unitSelect, writeTextFile, type PropertyLine, type Unit } from "./engineeringProperties.ts";
-import { massProperties, type MassSystem, type Solid } from "./meshSolid.ts";
+import { massProperties, type MassSystem, type Solid } from "@rodeo.build/geom/meshSolid";
 import { showDialog } from "./menubar.ts";
 import { toast } from "./toast.ts";
 import { measureSelected, placeCentreLocus } from "./volumetricProperties.ts";

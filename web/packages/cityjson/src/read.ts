@@ -6,8 +6,11 @@
 // as @rodeo.build/citygml colours them; a surface with no semantic kind is classed by its normal for a building and by its type
 // otherwise. Only the highest LoD of each object is read. Geometry instances are placed by their transformation matrix
 // and reference point. Textures are counted, not read. An object's attributes go in the part's Object Info set.
+// The Rust port (../rust, built to ../cityjson.wasm) reads the same file to the bit. Where a value has the wrong type
+// (a coordinate that is not a number, a list that is not a list, an object that is null), both readers take it as
+// absent, or as NaN, as this file says, never as JavaScript's coercion or a crash.
 
-import { treeTop, type MeshModel, type MeshLine, type MeshPart } from "@rodeo.build/format";
+import { treeTop, type MeshModel, type MeshLine, type MeshPart, FacesBuilder } from "@rodeo.build/format";
 import { BUILDING_LIKE, classByNormal, cleanRing, COLOUR, newell, type Ring, triangulate, unit } from "@rodeo.build/citygml";
 import { isCityJsonText } from "./info.ts";
 
@@ -90,18 +93,34 @@ interface Bucket {
   group: string;
   tag: string;
   color?: Rgb;
-  faces: number[][];
+  /** the triangles, built flat as they are added */
+  faces: FacesBuilder;
   extras?: unknown;
 }
 
 const EARTH_RADIUS = 6378137;
 
 /** The nesting depth of a geometry's surfaces: a MultiSurface's list is of surfaces, a Solid's of shells of surfaces. */
-const SURFACE_DEPTH: Readonly<Record<string, number>> = { MultiSurface: 1, CompositeSurface: 1, Solid: 2, MultiSolid: 3, CompositeSolid: 3 };
+const SURFACE_DEPTH: Readonly<Record<string, number>> = Object.assign(Object.create(null), { MultiSurface: 1, CompositeSurface: 1, Solid: 2, MultiSolid: 3, CompositeSolid: 3 });
+
+/** A JSON object (not an array, not null): the only thing whose fields the reader reads. */
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+/** A JSON list, or an empty one when the value is not a list. */
+const arrOf = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
+/** A coordinate of a list: its number, or NaN when it is not one. */
+const numAt = (a: unknown, i: number): number => (Array.isArray(a) && typeof a[i] === "number" ? (a[i] as number) : NaN);
+/** A transform's scale or translate: exactly three numbers, else the default. */
+const triple = (v: unknown, d: number[]): number[] => (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number") ? (v as number[]) : d);
+/** A key or a message's text from the file with its unpaired surrogates as U+FFFD: what the output can hold as text. */
+const wellFormed = (s: string): string => s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "�");
+/** Adds n to a count under a key from the file, in a null-prototype record (a key is never a property of Object.prototype). */
+const countOf = (rec: Record<string, number>, key: string, n: number): void => {
+  rec[key] = (rec[key] ?? 0) + n;
+};
 
 /** The highest LoD of a geometry as a number (a LoD is written as "2.1" or as 2); a geometry with none is -1. */
 function lodOf(g: CjGeometry): number {
-  const n = typeof g.lod === "number" ? g.lod : Number.parseFloat(String(g.lod ?? ""));
+  const n = typeof g.lod === "number" ? g.lod : typeof g.lod === "string" ? Number.parseFloat(g.lod) : NaN;
   return Number.isFinite(n) ? n : -1;
 }
 
@@ -119,13 +138,14 @@ function leavesOf(b: unknown, v: unknown, depth: number, out: { at: unknown; val
 }
 
 /** The theme of a geometry's material or texture to use: the appearance's default when the file names one that exists, else the first. */
-function themeOf(map: Record<string, { values?: unknown; value?: unknown }> | undefined, preferred: string | undefined): unknown {
-  if (!map) return undefined;
+function themeOf(map: unknown, preferred: unknown): unknown {
+  if (!isObj(map)) return undefined;
   const names = Object.keys(map);
-  const name = preferred !== undefined && names.includes(preferred) ? preferred : names[0];
+  const name = preferred !== undefined && names.includes(preferred as string) ? preferred : names[0];
   if (name === undefined) return undefined;
-  const t = map[name];
-  return t?.values ?? t?.value;
+  const t = map[name as string];
+  if (!isObj(t)) return undefined;
+  return t.values ?? t.value;
 }
 
 /** A JSON value as Object Info properties: a number, boolean or string is one property; an object's keys are dotted names. */
@@ -151,7 +171,8 @@ function jsonProps(value: unknown, path: string, out: Prop[]): void {
 function rootOf(id: string, objects: Map<string, CjObject>): string {
   let cur = id;
   for (let depth = 0; depth < 32; depth++) {
-    const p = objects.get(cur)?.parents?.[0];
+    const parents = objects.get(cur)?.parents;
+    const p = Array.isArray(parents) && typeof parents[0] === "string" ? parents[0] : undefined;
     if (p === undefined || !objects.has(p)) return cur;
     cur = p;
   }
@@ -162,6 +183,13 @@ function rootOf(id: string, objects: Map<string, CjObject>): string {
 function nameOf(id: string, obj: CjObject): string {
   const n = obj.attributes?.name;
   return typeof n === "string" && n.trim() !== "" ? n.trim() : id;
+}
+
+/** The city objects of a document, as [id, object] pairs in the file's order: none when CityObjects is not an object, and a null object is an empty one. */
+function cityObjectsOf(d: CjDoc): [string, CjObject][] {
+  const co: unknown = d.CityObjects;
+  if (!isObj(co)) return [];
+  return Object.entries(co).map(([id, o]) => [id, (isObj(o) ? o : {}) as CjObject]);
 }
 
 /** The file's documents: one CityJSON document, or a CityJSONSeq's header and its features, each read with the header's transform. */
@@ -181,9 +209,15 @@ function documentsOf(text: string): { docs: CjDoc[]; seq: boolean } {
     if (h && typeof h === "object" && h.type === "CityJSON" && s && typeof s === "object" && s.type === "CityJSONFeature") {
       const docs: CjDoc[] = [h];
       for (const l of lines.slice(1)) {
-        const f = JSON.parse(l) as CjDoc;
-        if (f.type !== "CityJSONFeature") throw new Error(`a CityJSONSeq line is a "${String(f.type)}", not a CityJSONFeature`);
-        docs.push(f);
+        let f: unknown;
+        try {
+          f = JSON.parse(l);
+        } catch {
+          throw new Error("it isn't CityJSON: a CityJSONSeq line isn't JSON");
+        }
+        const t = isObj(f) ? f.type : undefined;
+        if (t !== "CityJSONFeature") throw new Error(`a CityJSONSeq line has type ${typeof t === "string" ? `"${wellFormed(t)}"` : "missing"}, not CityJSONFeature`);
+        docs.push(f as CjDoc);
       }
       return { docs, seq: true };
     }
@@ -191,18 +225,17 @@ function documentsOf(text: string): { docs: CjDoc[]; seq: boolean } {
   let doc: unknown;
   try {
     doc = JSON.parse(text);
-  } catch (e) {
-    throw new Error(`it isn't CityJSON: ${e instanceof Error ? e.message : "its text isn't JSON"}`);
+  } catch {
+    throw new Error("it isn't CityJSON: its text isn't JSON");
   }
-  if (typeof doc !== "object" || doc === null || Array.isArray(doc)) throw new Error("it isn't CityJSON: the file is not a JSON object");
-  const d = doc as CjDoc;
-  if (d.type !== "CityJSON") throw new Error(`it isn't CityJSON: its type is ${typeof d.type === "string" ? `"${d.type}"` : "missing"}`);
-  return { docs: [d], seq: false };
+  if (!isObj(doc)) throw new Error("it isn't CityJSON: the file is not a JSON object");
+  if (doc.type !== "CityJSON") throw new Error(`it isn't CityJSON: its type is ${typeof doc.type === "string" ? `"${wellFormed(doc.type)}"` : "missing"}`);
+  return { docs: [doc as CjDoc], seq: false };
 }
 
-/** The version a CityJSON header names, "unknown" when none. */
-function versionOf(v: string | undefined): string {
-  return v === "1.0" || v === "1.1" || v === "2.0" ? v : v !== undefined ? v : "unknown";
+/** The version a CityJSON header names, "unknown" when none (a version that is not text is none). */
+function versionOf(v: unknown): string {
+  return typeof v === "string" ? v : "unknown";
 }
 
 /**
@@ -216,18 +249,20 @@ export function readCityJson(text: string): CityJsonRead {
   const warnings: string[] = [seq ? `CityJSON ${version} (CityJSONSeq, ${docs.length - 1} feature(s))` : version === "unknown" ? "CityJSON (no version named)" : `CityJSON ${version}`];
 
   // The CRS: a geographic one (EPSG 4000 to 4999, 6697 or 4979) is in degrees and converted to metres about the first vertex.
-  const crs = header.metadata?.referenceSystem ?? "";
+  const rs: unknown = header.metadata?.referenceSystem;
+  const crs = typeof rs === "string" ? rs : "";
   const epsg = /EPSG[:/]+(?:\d+[:/]+)?(\d{4,5})/i.exec(crs)?.[1];
   const code = epsg !== undefined ? Number(epsg) : undefined;
   const geographic = code !== undefined && ((code >= 4000 && code < 5000) || code === 6697 || code === 4979);
-  const scale = header.transform?.scale ?? [1, 1, 1];
-  const translate = header.transform?.translate ?? [0, 0, 0];
+  const tr = isObj(header.transform) ? header.transform : undefined;
+  const scale = triple(tr?.scale, [1, 1, 1]);
+  const translate = triple(tr?.translate, [0, 0, 0]);
 
   // Every vertex after the transform (the raw coordinates as CRS units), the first of them the origin of a geographic CRS.
   const allRaw: Vertex[] = [];
   const featureVerts: Vertex[][] = [];
   for (const d of docs) {
-    const raw = (d.vertices ?? []).map((v) => [v[0] * scale[0] + translate[0], v[1] * scale[1] + translate[1], v[2] * scale[2] + translate[2]]);
+    const raw = arrOf(d.vertices).map((v) => [numAt(v, 0) * scale[0] + translate[0], numAt(v, 1) * scale[1] + translate[1], numAt(v, 2) * scale[2] + translate[2]]);
     featureVerts.push(raw);
     for (const v of raw) allRaw.push(v);
   }
@@ -243,19 +278,19 @@ export function readCityJson(text: string): CityJsonRead {
   if (!crs) warnings.push("no referenceSystem: coordinates read as metres, projected");
   else if (geographic) warnings.push(`CRS ${crs} is geographic (degrees): converted to metres about the first vertex, an equirectangular approximation good to a few kilometres`);
   else warnings.push(`CRS ${crs}: read as easting then northing, in metres`);
-  if (header.transform) warnings.push(`transform: scale ${scale.join(", ")}, translate ${translate.join(", ")}`);
+  if (tr) warnings.push(`transform: scale ${scale.join(", ")}, translate ${translate.join(", ")}`);
   else warnings.push("no transform: the vertices are read as they are");
 
   // The objects of every document, by id, for the parents chains.
   const objects = new Map<string, CjObject>();
-  for (const d of docs) for (const [id, o] of Object.entries(d.CityObjects ?? {})) objects.set(id, o);
+  for (const d of docs) for (const [id, o] of cityObjectsOf(d)) objects.set(id, o);
 
   const stats: CityJsonStats = {
     version,
     seq,
-    objectsByType: {},
-    surfacesByKind: {},
-    semanticKinds: {},
+    objectsByType: Object.create(null),
+    surfacesByKind: Object.create(null),
+    semanticKinds: Object.create(null),
     vertices: allRaw.length,
     bbox: null,
     instances: 0,
@@ -266,17 +301,16 @@ export function readCityJson(text: string): CityJsonRead {
   };
   if (allRaw.length) {
     const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (const v of allRaw) for (let k = 0; k < 3; k++) {
-      bb[k] = Math.min(bb[k], v[k]);
-      bb[k + 3] = Math.max(bb[k + 3], v[k]);
-    }
+    for (const v of allRaw)
+      for (let k = 0; k < 3; k++) {
+        bb[k] = Math.min(bb[k], v[k]);
+        bb[k + 3] = Math.max(bb[k + 3], v[k]);
+      }
     stats.bbox = bb;
   }
   const extensions = new Set<string>();
-  const skipped: Record<string, number> = {};
-  const skip = (kind: string, n = 1): void => {
-    skipped[kind] = (skipped[kind] ?? 0) + n;
-  };
+  const skipped: Record<string, number> = Object.create(null);
+  const skip = (kind: string, n = 1): void => countOf(skipped, wellFormed(kind), n);
 
   const buckets = new Map<string, Bucket>();
   const points: { at: number[]; tag?: string }[] = [];
@@ -290,11 +324,11 @@ export function readCityJson(text: string): CityJsonRead {
     templateSemantics: CjGeometry["semantics"],
     materialSource: CjGeometry,
     materials: Rgb[],
-    defaultTheme: string | undefined,
+    defaultTheme: unknown,
   ): void => {
-    const type = g.type ?? "";
+    const type = typeof g.type === "string" ? g.type : "";
     const sem = templateSemantics ?? g.semantics;
-    const semanticSurfaces = sem?.surfaces ?? [];
+    const semanticSurfaces = arrOf(sem?.surfaces);
     if (type === "MultiPoint") {
       const idx: unknown[] = Array.isArray(g.boundaries) ? g.boundaries : [];
       for (const i of idx) {
@@ -343,41 +377,46 @@ export function readCityJson(text: string): CityJsonRead {
         return;
       }
       const semIndex = typeof leaf.value === "number" ? leaf.value : null;
-      const semType = semIndex !== null ? semanticSurfaces[semIndex]?.type : undefined;
+      const semRaw = semIndex !== null ? semanticSurfaces[semIndex] : undefined;
+      const semType = isObj(semRaw) && typeof semRaw.type === "string" ? semRaw.type : undefined;
       const kind = semType ?? (BUILDING_LIKE.has(obj.cls) ? classByNormal(unit(newell(outer))[2]) : obj.cls);
       const matIndex = matLeaves[n] && typeof matLeaves[n].value === "number" ? (matLeaves[n].value as number) : null;
       const color = (matIndex !== null ? materials[matIndex] : undefined) ?? COLOUR[kind];
-      stats.surfacesByKind[kind] = (stats.surfacesByKind[kind] ?? 0) + 1;
-      if (semType !== undefined) stats.semanticKinds[semType] = (stats.semanticKinds[semType] ?? 0) + 1;
+      countOf(stats.surfacesByKind, wellFormed(kind), 1);
+      if (semType !== undefined) countOf(stats.semanticKinds, wellFormed(semType), 1);
       stats.triangles += faces.length;
       const key = `${obj.top}\u0001${obj.own}\u0001${kind}\u0001${color ? `${color.r},${color.g},${color.b}` : ""}`;
-      const bucket = buckets.get(key) ?? { name: `${obj.own} ${kind}`, group: obj.top, tag: kind, ...(color ? { color } : {}), ...(obj.extras !== undefined ? { extras: obj.extras } : {}), faces: [] };
-      bucket.faces.push(...faces);
+      const bucket = buckets.get(key) ?? { name: `${obj.own} ${kind}`, group: obj.top, tag: kind, ...(color ? { color } : {}), ...(obj.extras !== undefined ? { extras: obj.extras } : {}), faces: new FacesBuilder() };
+      for (const f of faces) bucket.faces.add(f);
       buckets.set(key, bucket);
     });
   };
 
   // Every object of every document: its highest LoD's geometries, read into its group (its root's name).
-  for (const d of docs) {
-    const dv = featureVerts[docs.indexOf(d)] ?? [];
-    const templates = d["geometry-templates"]?.templates ?? header["geometry-templates"]?.templates ?? [];
-    const templateVerts = (d["geometry-templates"] ?? header["geometry-templates"])?.["vertices-templates"] ?? [];
-    const materials: Rgb[] = (header.appearance?.materials ?? []).map((m) => {
-      const c = m.diffuseColor ?? [];
-      return { r: c[0] ?? 0.8, g: c[1] ?? 0.8, b: c[2] ?? 0.8 };
+  for (let di = 0; di < docs.length; di++) {
+    const d = docs[di];
+    const dv = featureVerts[di] ?? [];
+    const templates = arrOf(d["geometry-templates"]?.templates ?? header["geometry-templates"]?.templates);
+    const templateVerts = arrOf((d["geometry-templates"] ?? header["geometry-templates"])?.["vertices-templates"]);
+    const materials: Rgb[] = arrOf(header.appearance?.materials).map((m) => {
+      const c = arrOf(isObj(m) ? m.diffuseColor : undefined);
+      const part = (x: unknown): number => (typeof x === "number" ? x : 0.8);
+      return { r: part(c[0]), g: part(c[1]), b: part(c[2]) };
     });
     const defaultTheme = header.appearance?.["default-theme-material"];
-    for (const [id, obj] of Object.entries(d.CityObjects ?? {})) {
-      const cls = obj.type ?? "";
-      stats.objectsByType[cls] = (stats.objectsByType[cls] ?? 0) + 1;
+    for (const [id, obj] of cityObjectsOf(d)) {
+      const cls = typeof obj.type === "string" ? obj.type : "";
+      countOf(stats.objectsByType, wellFormed(cls), 1);
       if (cls.startsWith("+") && !extensions.has(cls)) extensions.add(cls);
       const own = nameOf(id, obj);
-      const top = nameOf(rootOf(id, objects), objects.get(rootOf(id, objects)) ?? obj);
+      const root = rootOf(id, objects);
+      const top = nameOf(root, objects.get(root) ?? obj);
       const props: Prop[] = [];
       jsonProps(obj.attributes ?? {}, "", props);
       const extras = props.length ? { ifc: { psets: { "CityJSON attributes": props } } } : undefined;
-      const geoms = obj.geometry ?? [];
-      const top1 = geoms.length ? Math.max(...geoms.map(lodOf)) : -1;
+      const geoms = arrOf(obj.geometry).map((g) => (isObj(g) ? (g as CjGeometry) : ({} as CjGeometry)));
+      let top1 = geoms.length ? lodOf(geoms[0]) : -1;
+      for (const g of geoms) top1 = Math.max(top1, lodOf(g));
       for (const g of geoms) {
         if (lodOf(g) !== top1) {
           stats.lowerLod++;
@@ -386,20 +425,21 @@ export function readCityJson(text: string): CityJsonRead {
         if (g.texture) stats.textures++;
         const info = { cls, own, top, extras };
         if (g.type === "GeometryInstance") {
-          const tmpl = templates[g.template ?? -1];
+          const tmplRaw = templates[typeof g.template === "number" ? g.template : -1];
           const ref = Array.isArray(g.boundaries) && typeof g.boundaries[0] === "number" ? dv[g.boundaries[0]] : undefined;
-          if (!tmpl || !ref) {
+          if (!tmplRaw || !ref) {
             skip("geometry instance with no template or reference point");
             continue;
           }
-          const m = Array.isArray(g.transformationMatrix) ? (g.transformationMatrix as number[]) : [];
+          const tmpl = (isObj(tmplRaw) ? tmplRaw : {}) as CjGeometry;
+          const m = Array.isArray(g.transformationMatrix) ? g.transformationMatrix.map((x) => (typeof x === "number" ? x : NaN)) : [];
           const M = m.length === 16 ? m : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
           const placed = (i: number): Vertex | undefined => {
             const t = templateVerts[i];
             if (!t) return undefined;
-            const x = M[0] * t[0] + M[1] * t[1] + M[2] * t[2] + M[3];
-            const y = M[4] * t[0] + M[5] * t[1] + M[6] * t[2] + M[7];
-            const z = M[8] * t[0] + M[9] * t[1] + M[10] * t[2] + M[11];
+            const x = M[0] * numAt(t, 0) + M[1] * numAt(t, 1) + M[2] * numAt(t, 2) + M[3];
+            const y = M[4] * numAt(t, 0) + M[5] * numAt(t, 1) + M[6] * numAt(t, 2) + M[7];
+            const z = M[8] * numAt(t, 0) + M[9] * numAt(t, 1) + M[10] * numAt(t, 2) + M[11];
             return conv([x + ref[0], y + ref[1], z + ref[2]]);
           };
           stats.instances++;
@@ -414,7 +454,7 @@ export function readCityJson(text: string): CityJsonRead {
 
   const parts: MeshPart[] = [...buckets.values()].map((b) => ({
     name: b.name,
-    faces: b.faces,
+    ...b.faces.done(),
     tag: b.tag,
     group: b.group,
     ...(b.color ? { color: b.color } : {}),
@@ -442,7 +482,7 @@ export function readCityJson(text: string): CityJsonRead {
     maxX = Math.max(maxX, x);
     maxY = Math.max(maxY, y);
   };
-  for (const p of parts) for (const f of p.faces) for (let i = 0; i + 2 < f.length; i += 3) see(f[i], f[i + 1]);
+  for (const p of parts) for (let i = 0; i + 2 < p.xyz.length; i += 3) see(p.xyz[i], p.xyz[i + 1]);
   for (const l of lines) for (let i = 0; i + 2 < l.points.length; i += 3) see(l.points[i], l.points[i + 1]);
   for (const p of points) see(p.at[0], p.at[1]);
   if (minX !== Infinity) {
@@ -456,13 +496,16 @@ export function readCityJson(text: string): CityJsonRead {
     }
   }
 
-  const mesh: MeshModel = { parts: [], skipped, frame: { mm: 1000, yUp: false }, warnings };
+  const mesh: MeshModel = { parts: [], skipped: { ...skipped }, frame: { mm: 1000, yUp: false }, warnings };
   if (lines.length || points.length) {
     const top = treeTop(parts, []);
     mesh.tree = { symbols: [], top: { ...top, ...(lines.length ? { lines } : {}), ...(points.length ? { points } : {}) } };
   } else {
     mesh.parts = parts;
   }
+  stats.objectsByType = { ...stats.objectsByType };
+  stats.surfacesByKind = { ...stats.surfacesByKind };
+  stats.semanticKinds = { ...stats.semanticKinds };
   return { mesh, stats };
 }
 

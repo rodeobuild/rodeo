@@ -4,7 +4,7 @@
 // pivot along the screen's own axes.
 
 import type { Affine, BBox, Pt } from "@rodeo.build/vwx";
-import { clamp } from "./geom.ts";
+import { clamp } from "@rodeo.build/geom/geom";
 
 const MIN_SCALE = 1e-6;
 const MAX_SCALE = 1e6;

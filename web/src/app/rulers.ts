@@ -4,12 +4,12 @@
 // edges each frame (an overlay, so exports leave them out), not in 3D; the bars over the drawing
 // move clear of them while they show. Kept per browser.
 
-import { niceStep } from "./geom.ts";
+import { niceStep } from "@rodeo.build/geom/geom";
 import { appContext } from "./ext.ts";
 import { ACCENT } from "./renderer.ts";
 import { store } from "./state.ts";
 import type { Painter } from "./tools.ts";
-import { formatLengthValue, lengthSuffix, millimetresPerUnit } from "@rodeo.build/vwx/units";
+import { formatLengthValues, lengthSuffix, millimetresPerUnit } from "@rodeo.build/vwx/units";
 
 const KEY = "openvwx.rulers";
 /** a ruler's breadth, CSS px (styles.css moves the bars by as much) */
@@ -81,15 +81,33 @@ function steps(units: string | undefined, scale: number): { major: number; minor
   return { major, minor };
 }
 
-/** A labelled tick's text: feet or inches for feet and inches, else the number in the unit. */
-function label(mm: number, units: string | undefined): string {
-  if (lengthSuffix(units) === "") {
-    const feet = mm / (12 * MM_PER_INCH);
-    if (Math.abs(feet - Math.round(feet)) < 1e-6 && Math.round(feet) !== 0) return `${Math.round(feet)}'`;
-    return formatLengthValue(mm, "Inches");
+/**
+ * The labelled ticks' text, for each of `mms` in order: feet or inches for feet and inches, else the number in the
+ * unit. The unit's suffix is worked out once, and the inches are formatted in one call (formatLengthValues).
+ */
+function labels(mms: readonly number[], units: string | undefined): string[] {
+  const out: string[] = new Array(mms.length);
+  if (lengthSuffix(units) !== "") {
+    const per = millimetresPerUnit(units);
+    mms.forEach((mm, i) => {
+      out[i] = String(Number((mm / per).toPrecision(10)));
+    });
+    return out;
   }
-  const v = mm / millimetresPerUnit(units);
-  return String(Number(v.toPrecision(10)));
+  const inchAt: number[] = [];
+  const inchMm: number[] = [];
+  mms.forEach((mm, i) => {
+    const feet = mm / (12 * MM_PER_INCH);
+    if (Math.abs(feet - Math.round(feet)) < 1e-6 && Math.round(feet) !== 0) out[i] = `${Math.round(feet)}'`;
+    else {
+      inchAt.push(i);
+      inchMm.push(mm);
+    }
+  });
+  formatLengthValues(inchMm, "Inches").forEach((text, j) => {
+    out[inchAt[j]!] = text;
+  });
+  return out;
 }
 
 /** The CSS colour `name`, or `fallback`. */
@@ -124,6 +142,9 @@ export function drawRulers(p: Painter): void {
   ctx.strokeStyle = ink;
   ctx.textBaseline = "top";
   const ticks = new Path2D();
+  // the labelled ticks: where each label goes, and its value, all formatted in one go below
+  const xLabels: { sx: number; at: number }[] = [];
+  const yLabels: { sy: number; at: number }[] = [];
   // along x: world x grows to the right
   const x0 = Math.ceil(-origin.x / scale / minor);
   const x1 = Math.floor((W - origin.x) / scale / minor);
@@ -134,7 +155,7 @@ export function drawRulers(p: Painter): void {
     const labelled = Math.abs(at / major - Math.round(at / major)) < 1e-6;
     ticks.moveTo(sx, labelled ? 2 : SIZE - (Math.abs((2 * at) / major - Math.round((2 * at) / major)) < 1e-6 ? 7 : 4));
     ticks.lineTo(sx, SIZE);
-    if (labelled) ctx.fillText(label(at, units), sx + 3, 2);
+    if (labelled) xLabels.push({ sx, at });
   }
   // along y: world y grows upward, the labels read up the ruler
   const y0 = Math.ceil((origin.y - H) / scale / minor);
@@ -146,13 +167,18 @@ export function drawRulers(p: Painter): void {
     const labelled = Math.abs(at / major - Math.round(at / major)) < 1e-6;
     ticks.moveTo(labelled ? 2 : SIZE - (Math.abs((2 * at) / major - Math.round((2 * at) / major)) < 1e-6 ? 7 : 4), sy);
     ticks.lineTo(SIZE, sy);
-    if (!labelled) continue;
-    ctx.save();
-    ctx.translate(2, sy - 3);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillText(label(at, units), 0, 0);
-    ctx.restore();
+    if (labelled) yLabels.push({ sy, at });
   }
+  // one call for every label's text (the x labels first, then the y labels)
+  const texts = labels([...xLabels.map((l) => l.at), ...yLabels.map((l) => l.at)], units);
+  xLabels.forEach((l, i) => ctx.fillText(texts[i]!, l.sx + 3, 2));
+  yLabels.forEach((l, i) => {
+    ctx.save();
+    ctx.translate(2, l.sy - 3);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(texts[xLabels.length + i]!, 0, 0);
+    ctx.restore();
+  });
   ctx.stroke(ticks);
   // the pointer
   const c = store.cursor;

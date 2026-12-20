@@ -1,9 +1,9 @@
 // Run with: npx tsx src/app/rigSolids.check.ts
 import assert from "node:assert/strict";
-import { curvedTrussMembers, curvedTrussSolid, junctionSolid, pipeSolid, plateSolid, sectionMembers, straightTrussMembers, straightTrussSolid, towerSolid } from "./rigSolids.ts";
-import { basePlate, bayStations, junction, tower, type StraightTruss, type TrussSection, type CurvedTruss } from "./rigShapes.ts";
-import type { Solid } from "./solids3d.ts";
-import type { MarkerDrawing } from "./markerShapes.ts";
+import { curvedTrussMembers, curvedTrussSolid, junctionSolid, pipeSolid, plateSolid, sectionMembers, straightTrussMembers, straightTrussSolid, towerSolid } from "@rodeo.build/stage/rigSolids";
+import { basePlate, bayStations, junction, tower, type StraightTruss, type TrussSection, type CurvedTruss } from "@rodeo.build/stage/rigShapes";
+import type { Solid } from "@rodeo.build/geom/solids3d";
+import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 
 /** a plan that must have been drawn */
 const drawn = (d: MarkerDrawing | string): MarkerDrawing => {
@@ -53,11 +53,11 @@ assert.equal(sectionMembers(ladder, 1000, 500, (s, y, z) => [s, y, z], 1).length
 assert.equal(sectionMembers(none, 1000, 500, (s, y, z) => [s, y, z], 1).length, 4 + 3 * 2);
 
 // a straight truss 6 m long at a 3 m interval: two sections of 30 members each
-assert.equal(straightTrussMembers(straight, 6000, 6000).length, 60);
+assert.equal(straightTrussMembers(straight, 6000, 6000)?.length, 60);
 // a drag a hair short of 6 m is still two equal sections, not a short last one
-assert.equal(straightTrussMembers(straight, 5999.8, 6000).length, 60);
+assert.equal(straightTrussMembers(straight, 5999.8, 6000)?.length, 60);
 // its last short section drawn only past a chord's width
-assert.equal(straightTrussMembers(straight, 3000 + 40, 6000).length, 30);
+assert.equal(straightTrussMembers(straight, 3000 + 40, 6000)?.length, 30);
 
 // the solid sits at its height, its underside and top at the section's width, x along the truss
 const s1 = straightTrussSolid(straight, 6000, 6000);
@@ -71,7 +71,7 @@ assert.ok(Math.abs(b1.lo[1] + 145) < 26 && Math.abs(b1.hi[1] - 145) < 26, `y ${b
 const c1 = bounds(curvedTrussSolid(curved, 4000) as Solid);
 assert.ok(c1.hi[1] > 2990 && c1.hi[1] < 3010 && c1.lo[1] > -30, `curved y ${c1.lo[1]}..${c1.hi[1]}`);
 assert.ok(c1.lo[2] > 3900 && c1.hi[2] < 4300, `curved z ${c1.lo[2]}..${c1.hi[2]}`);
-assert.ok(curvedTrussMembers(curved, 0).length > 0);
+assert.ok((curvedTrussMembers(curved, 0)?.length ?? 0) > 0);
 
 // too many members is refused, not drawn
 const huge = { ...straight, interval: 3000, ladderSpacing: 50 };

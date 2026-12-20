@@ -327,7 +327,7 @@ function readViewpointRefs(ctx: Context, root: XmlNode, topic: XmlNode): Viewpoi
   const entries: XmlNode[] = [];
   for (const c of containers) {
     if (attr(c, "Guid") !== undefined) entries.push(c);
-    else entries.push(...kids(c, "ViewPoint"));
+    else for (const v of kids(c, "ViewPoint")) entries.push(v);
   }
   const refs: ViewpointRef[] = [];
   for (const e of entries) {
@@ -377,7 +377,8 @@ function readVisualization(ctx: Context, vi: XmlNode): Omit<BcfViewpoint, "guid"
   if (components) {
     // 2.1 and 3.0: Selection, Visibility and Coloring elements
     const selection = kid(components, "Selection");
-    if (selection) out.selected.push(...guidsOf(componentsIn(selection)));
+    // a loop, not push(...list): a spread of a very long list throws RangeError
+    if (selection) for (const g of guidsOf(componentsIn(selection))) out.selected.push(g);
     const visibility = kid(components, "Visibility");
     if (visibility) {
       const defaultVisible = flag(attr(visibility, "DefaultVisibility")) ?? false;
@@ -398,7 +399,7 @@ function readVisualization(ctx: Context, vi: XmlNode): Omit<BcfViewpoint, "guid"
     // otherwise the components marked Visible="false" are the exceptions to a default of visible.
     const direct = kids(components, "Component");
     if (direct.length && !selection && !visibility) {
-      out.selected.push(...guidsOf(direct.filter((c) => flag(attr(c, "Selected")) === true)));
+      for (const g of guidsOf(direct.filter((c) => flag(attr(c, "Selected")) === true))) out.selected.push(g);
       const shown = direct.filter((c) => flag(attr(c, "Visible")) === true);
       const hidden = direct.filter((c) => flag(attr(c, "Visible")) === false);
       if (shown.length) out.visibility = { defaultVisible: false, exceptions: guidsOf(shown) };
@@ -408,7 +409,10 @@ function readVisualization(ctx: Context, vi: XmlNode): Omit<BcfViewpoint, "guid"
         const color = attr(c, "Color");
         const g = attr(c, "IfcGuid");
         if (color === undefined || !g) continue;
-        byColor.set(color, [...(byColor.get(color) ?? []), g]);
+        // appended in place: copying the list for each component made this quadratic in the components of a colour
+        const list = byColor.get(color);
+        if (list) list.push(g);
+        else byColor.set(color, [g]);
       }
       for (const [color, guids] of byColor) out.colorings.push({ color, guids });
     }
@@ -514,7 +518,7 @@ function readDocuments(ctx: Context, folder: string, topic: XmlNode): BcfDocumen
   const refs = [...kids(topic, "DocumentReference")];
   for (const d of kids(topic, "DocumentReferences")) {
     const inner = kids(d, "DocumentReference");
-    if (inner.length) refs.push(...inner);
+    if (inner.length) for (const r of inner) refs.push(r);
     else if (d.children.length) refs.push(d);
   }
   const out: BcfDocument[] = [];

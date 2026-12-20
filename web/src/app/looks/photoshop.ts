@@ -16,7 +16,7 @@ import { commandChecked, lookIcon, runCommand } from "./commands.ts";
 import { copiesPixels, copyPixels, dropPixelClip, hasPixelClip, pastePixels } from "../raster/clipboard.ts";
 import { defaultColors, swapColors } from "../raster/colors.ts";
 import { targetImage } from "../raster/pixels.ts";
-import { pixelSelection } from "../raster/selection.ts";
+import { pixelSelection } from "@rodeo.build/raster/selection";
 import { quickMaskOn, toggleQuickMask } from "../raster/quickMask.ts";
 import { nextScreenMode, screenMode, setScreenMode, toggleRightPanels, togglePanels, type ScreenMode } from "./screenMode.ts";
 import { letterTools, showTool, shownTool, slotTools } from "./toolSlots.ts";

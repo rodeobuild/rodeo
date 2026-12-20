@@ -4,6 +4,8 @@
 
 import type { DxfVersion } from "./write.ts";
 import type { Pt } from "@rodeo.build/vwx/types";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The $ACADVER marker each version writes. R12 is handled by dxf.ts and keeps AC1009. */
 export const MARKERS: Readonly<Record<Exclude<DxfVersion, "r12">, string>> = {
@@ -33,7 +35,14 @@ export function encodeChar(ch: string, version: DxfVersion): string {
 }
 
 /** The longest prefix of s whose stored form is at most max characters long, never cut inside an escape. */
+/** The longest prefix of s within max characters, as the version stores it (dxf.wasm's operation 159). */
 export function encodedPrefix(s: string, version: DxfVersion, max: number): string {
+  const got = wasm.call(159, [s, version, max]);
+  return got === NO_WASM ? encodedPrefixTs(s, version, max) : (got as string);
+}
+
+/** encodedPrefix in TypeScript (the module's operation 159 is the same steps, rust/src/layout.rs). */
+export function encodedPrefixTs(s: string, version: DxfVersion, max: number): string {
   let out = "";
   for (const ch of s) {
     const piece = encodeChar(ch, version);
@@ -45,7 +54,8 @@ export function encodedPrefix(s: string, version: DxfVersion, max: number): stri
 
 /** Group 1 text as the version stores it: no control characters or line breaks, at most 255 characters. */
 export function fitText(s: string, version: DxfVersion): string {
-  return encodedPrefix(s.replace(/[\u0000-\u001f\u007f]/g, " "), version, MAX_STRING);
+  // per text string: the TypeScript body (encodedPrefix's module op 159 is kept for its check)
+  return encodedPrefixTs(s.replace(/[\u0000-\u001f\u007f]/g, " "), version, MAX_STRING);
 }
 
 /** The DXF limit on a group 1 string (and so on a layer or linetype name, which is a group 2 string). */
@@ -58,12 +68,25 @@ const FORBIDDEN_NAME = /[<>/\\":;?*|=`\u0000-\u001f\u007f]/g;
  * A symbol-table name for raw: forbidden characters become underscores, it is capped at 255 characters
  * as the version stores it, and it is unique (case-insensitively) among the names in taken.
  */
+/**
+ * A symbol-table name for raw, unique among taken; the name is added to taken as modernNameTs adds it.
+ *
+ * TypeScript on purpose: the writer names every layer, class, block and layout, and the routed call (operation 160)
+ * copied the whole taken set into the module on every call, so the names cost a quadratic copy and a crossing each
+ * (5,000 names: 934 ms routed against 4.7 ms here). Operation 160 stays for dxfLayoutWasm.check.ts, which keeps the two
+ * equal.
+ */
 export function modernName(raw: string, taken: Set<string>, version: DxfVersion): string {
+  return modernNameTs(raw, taken, version);
+}
+
+/** modernName in TypeScript (the module's operation 160 is the same steps, rust/src/layout.rs). */
+export function modernNameTs(raw: string, taken: Set<string>, version: DxfVersion): string {
   const clean = raw.replace(FORBIDDEN_NAME, "_") || "LAYER";
-  let name = encodedPrefix(clean, version, MAX_STRING);
+  let name = encodedPrefixTs(clean, version, MAX_STRING);
   for (let n = 2; taken.has(name.toLowerCase()); n++) {
     const suffix = `_${n}`;
-    name = encodedPrefix(clean, version, MAX_STRING - suffix.length) + suffix;
+    name = encodedPrefixTs(clean, version, MAX_STRING - suffix.length) + suffix;
   }
   taken.add(name.toLowerCase());
   return name;

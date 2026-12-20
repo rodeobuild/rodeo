@@ -11,13 +11,14 @@ import { toast } from "../../../app/toast.ts";
 import type { Painter } from "../../../app/tools.ts";
 import type { EditSession } from "@rodeo.build/vwx";
 import { readShow, writeShow } from "../show.ts";
-import { fromStage, type StagePoint } from "../stage.ts";
+import { fromStage, type StagePoint } from "@rodeo.build/stage/stageFrame";
 import { stageFrame } from "../stageTool.ts";
 import { dataTable, noteLine, openPanel, type Column, type OpenPanel } from "../ui.ts";
 import { audience } from "./audienceWindow.ts";
-import { coverageGrid, coverageStats, MAX_SEATS, wallsOf, type Coverage, type StageRect, type Wall } from "./coverage.ts";
-import { seatCount, seatsOf, type Seat } from "./seats.ts";
+import { coverageGrid, coverageStats, MAX_SEATS, wallsOf, type Coverage, type StageRect, type Wall } from "@rodeo.build/stage/sightlineCoverage";
+import { seatCount, seatsOf, type Seat } from "@rodeo.build/stage/sightlineSeats";
 import { venue } from "./shared.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import "./sightlines.css";
 
 /** The show key for the masking the selection gives, as stage-terms walls. */
@@ -116,6 +117,7 @@ function watch(s: EditSession): void {
 
 /** The map for the drawing as it stands (worked out again when it changed), or null without seats. */
 function current(): Map | null {
+  startStageWasm();
   const s = store.session;
   if (!s) return null;
   watch(s);

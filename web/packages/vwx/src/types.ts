@@ -4,6 +4,7 @@
 
 import type { DataViz } from "./dataviz.ts";
 import type { VwxSink, WriteOptions, Written } from "./container.ts";
+import type { FlatFaces } from "@rodeo.build/format";
 
 export interface Pt {
   x: number;
@@ -1191,8 +1192,11 @@ export type TexturePartChange = Partial<Pick<TexturePart,
 
 /** One container's contents in a model brought in whole (addMeshModel): meshes, groups and placed symbols. */
 export interface MeshNode {
-  /** meshes, each a list of faces (flat x, y, z triples in mm, as addMeshes takes them) */
-  readonly parts?: readonly (readonly (readonly number[])[])[];
+  /**
+   * meshes, each held flat as format's FlatFaces: `xyz` each face's corners as x, y, z triples in mm, one face after
+   * another, and `starts` where each face begins in it (one more at the end)
+   */
+  readonly parts?: readonly FlatFaces[];
   /** each part's attributes */
   readonly attrs?: readonly (Partial<Attributes> | undefined)[];
   /** each part's class */
@@ -1226,8 +1230,8 @@ export interface MeshGroupNode extends MeshNode {
 /** A symbol an import makes of meshes (EditSession.addMeshSymbols). */
 export interface MeshSymbolSpec {
   name: string;
-  /** meshes, each a list of faces in the symbol's own frame (flat x, y, z triples in mm, as addMeshes takes them) */
-  parts: readonly (readonly (readonly number[])[])[];
+  /** meshes, each held flat (FlatFaces: x, y, z triples in mm, one face after another, and where each face starts) in the symbol's own frame */
+  parts: readonly FlatFaces[];
   /** each part's attributes */
   attrs?: readonly (Partial<Attributes> | undefined)[];
   /** its meshes' class, else None */
@@ -1240,8 +1244,8 @@ export interface MeshSymbolSpec {
 /** An element of a model import (EditSession.addMeshElements): its own meshes, or a symbol placed. */
 export type MeshElement =
   | {
-      /** meshes, each a list of faces (flat x, y, z triples in mm, z above the layer) */
-      parts: readonly (readonly (readonly number[])[])[];
+      /** meshes, each held flat (FlatFaces: x, y, z triples in mm, z above the layer, one face after another) */
+      parts: readonly FlatFaces[];
       attrs?: readonly (Partial<Attributes> | undefined)[];
       classIndex?: number;
       /** each part's texture where it shows one by `uvs`, as MeshNode's */
@@ -1464,6 +1468,10 @@ export interface VwxDocument {
   readonly header: Uint8Array;
   layers(): LayerInfo[];
   classes(): ClassInfo[];
+  /** The ids of layers(), in its order, without the object index (layers() builds it for the counts). */
+  layerIds?(): string[];
+  /** The index and name of each of classes(), without the object index. */
+  classRefs?(): { index: number; name: string; visibility: Visibility; attrs: Attributes | null }[];
   /** Drawable objects of a layer (groups expanded; containers listed too, shape=null). */
   objects(layerId: string): ObjectInfo[];
   object(id: string): ObjectInfo | null;
@@ -1489,6 +1497,13 @@ export interface VwxDocument {
    * is no such viewport.
    */
   openCrop(viewportId: string | null): string | null;
+
+  /**
+   * A number that goes up on every change that can alter what objects() or an object's fields read (an edit, undo, redo,
+   * a rebuild, opening or closing a symbol or annotations, a change of the header or the records). It never goes down,
+   * and reads never change it: a cache keeps what it read against it.
+   */
+  revision(): number;
   /** CSS colour for a palette index ("#000000" if unknown). */
   color(index: number): string;
   /** Dash styles defined in the document; Attributes.lineStyle < 0 selects one. */
@@ -1640,6 +1655,8 @@ export interface VwxDocument {
   recordFormatFields(format: number): RecordField[] | null;
   /** Serialise to .vwx bytes. Throws when parts of it were left in its file as it opened (holdsParts): write() writes those. */
   toBytes(): Uint8Array;
+  /** Calls `fn` once, before the records next change: the first set of the records or the first rebuild. Their bytes are as they were until then. */
+  beforeChange(fn: () => void): void;
   /** Whether parts of it are still in the file it was opened from, or another (held.ts): only write() can write it out. */
   holdsParts(): boolean;
   /** Writes it out as .vwx to `sink` a slice at a time, held parts and all: the bytes toBytes() gives. */
@@ -2144,6 +2161,12 @@ export interface EditSession {
   setObjectClass(ids: string[], classIndex: number): void;
   /** Names an object (a viewport's name too); "" takes its name away. Names are unique in a document. */
   setObjectName(id: string, name: string): void;
+  /**
+   * setObjectName for each of `names`, in order, in one change: the name table is written once, not once a name (a
+   * drawing of thousands of named groups). Each name is checked as setObjectName checks it; one that fails is left
+   * out, and the others are made. Returns whether each one was made.
+   */
+  setObjectNames(names: readonly { readonly id: string; readonly name: string }[]): boolean[];
   /** Moves objects to design layer `layerId`, each as high above it as it was above its own layer. */
   setObjectLayer(ids: string[], layerId: string): void;
   /** Values set this way are the objects' own: groups they took from their class no longer do. */

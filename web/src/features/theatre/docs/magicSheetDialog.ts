@@ -11,7 +11,7 @@ import type { Part } from "../../../app/tools/detailing.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import type { EditSession, NewShape } from "@rodeo.build/vwx";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { fixtures } from "../instrument.ts";
 import { stageFrame } from "../stageTool.ts";
 import { magicLayout, type Grouping, type MagicOptions, type MagicSheet } from "./magicSheet.ts";

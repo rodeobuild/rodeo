@@ -5,7 +5,7 @@
 // on the first corner. What would be placed follows the pointer, drawn from the tool's settings, which
 // Preferences edits and Create Similar Object copies from an object.
 
-import { snapAngle } from "../../app/geom.ts";
+import { snapAngle } from "@rodeo.build/geom/geom";
 import { ACCENT } from "../../app/renderer.ts";
 import { store, type ToolId } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";

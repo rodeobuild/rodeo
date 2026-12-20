@@ -9,10 +9,10 @@ import type { Row } from "../../../app/menu.ts";
 import { store } from "../../../app/state.ts";
 import type { Painter } from "../../../app/tools.ts";
 import type { Pt } from "@rodeo.build/vwx";
-import { colorOf } from "../gels.ts";
+import { colorOf } from "@rodeo.build/stage/gels";
 import { fixtures } from "../instrument.ts";
 import { levelOf } from "../levels.ts";
-import { poolOutline } from "./photometry.ts";
+import { poolOutline } from "@rodeo.build/stage/photometry";
 
 export type PoolMode = "off" | "selected" | "all";
 

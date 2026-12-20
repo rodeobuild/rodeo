@@ -4,9 +4,9 @@
 // scales are round and cover the data, every bar and temperature point stays inside the plot, and
 // the example places have the facts their climates imply.
 
-import { bounds, sound, type Box, type Item } from "../draw.ts";
+import { bounds, sound, type Box, type Item } from "@rodeo.build/site/draw";
 import { renderStudy } from "../engine.ts";
-import { LOOKS, PALETTES, palette } from "../style.ts";
+import { LOOKS, PALETTES, palette } from "@rodeo.build/site/style";
 import { EXAMPLES, climateChart, monthsOf, parseSeries, rainScale, summaryOf, tempScale } from "./climateChart.ts";
 
 let failures = 0;

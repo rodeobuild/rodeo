@@ -5,11 +5,11 @@
 // mm with y up, as drawings are; the caller puts the result on a sheet layer at scale 1. Stage left is at the
 // right and upstage at the top, as the audience sees the stage.
 
-import type { MarkerDrawing, MarkerText } from "../../../app/markerShapes.ts";
+import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
 import type { Pt } from "@rodeo.build/vwx";
-import { naturalCompare, type Fixture } from "../fixture.ts";
-import { colorOf, type Rgb } from "../gels.ts";
-import { toStage, type StageFrame } from "../stage.ts";
+import { naturalCompare, type Fixture } from "@rodeo.build/stage/fixture";
+import { colorOf, type Rgb } from "@rodeo.build/stage/gels";
+import { toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
 
 export type Grouping = "purposeColour" | "colour" | "position";
 

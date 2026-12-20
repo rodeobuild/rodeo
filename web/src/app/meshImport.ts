@@ -37,15 +37,11 @@ import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
-import { decodeText as objText, treeFaces, treeLines, type MeshPart, type MeshTexture, type MeshView } from "@rodeo.build/format";
-import { parse3ds, parse3dsZip } from "@rodeo.build/3ds";
-import { parseGltf } from "@rodeo.build/gltf";
-import { parseObj, parseObjZip } from "@rodeo.build/obj";
-import { parseStl } from "@rodeo.build/stl";
+import { decodeText as objText, treeFaces, treeLines, type MeshPart, type MeshTexture, type MeshView, uvsOfPart } from "@rodeo.build/format";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
 import type { Read3dmStep } from "@rodeo.build/rhino/read";
-import { parseUsd, type UsdFile } from "@rodeo.build/usd";
+import type { UsdFile } from "@rodeo.build/usd";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { appContext, fileIn } from "./ext.ts";
 import { h, nextPaint } from "./dom.ts";
@@ -61,6 +57,11 @@ import { errorMessage, toast } from "./toast.ts";
 import { formatLength, parseLength } from "@rodeo.build/vwx/units";
 import type { View } from "./view.ts";
 import { lazWasm } from "./lazLoader.ts";
+import { withWasm } from "./formatWasm.ts";
+import { warmFormat } from "./formatWarm.ts";
+import { classRefsOf } from "./classRefs.ts";
+import { alphaMaskPixels, averageOf, colorizePixels } from "@rodeo.build/raster/textureMaths";
+import { facesAt, placeCorners, type CornerPlacing } from "@rodeo.build/geom/meshPlace";
 
 /** A layer's paper scale (1 for 1:1), from the size a point takes on it. */
 const layerScale = (layerId: string): number => mmPerPt(layerId) / (25.4 / 72);
@@ -384,6 +385,10 @@ function ready(format: Format): boolean {
  */
 export function importMeshFile(format: Format, scene: Scene, view: View, imported?: (file: File) => void): void {
   if (!ready(format)) return;
+  // cityjson.wasm warmed while the user chooses (formatWarm.ts), so its first read pays no compiling
+  if (format === "cityjson") void warmFormat("cityjson");
+  // skp.wasm warmed while the user chooses: its location read (skpGeo.ts) and the writer, so the first import pays no compiling
+  if (format === "skp") void warmFormat("skp");
   // an OBJ is picked with its .mtl libraries and pictures, or as a zip of them; a 3DS or PLY with its pictures; a .gltf with its .bin and pictures; a VRML or X3D file with its Inlines and pictures
   const withOthers = format === "obj" || format === "3ds" || format === "ply" || format === "gltf" || format === "wrl" || format === "ndw";
   const input = h("input", { attrs: { type: "file", accept: ACCEPT[format], ...(withOthers ? { multiple: "" } : {}) }, hidden: true });
@@ -535,20 +540,20 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       // the Inlines, EXTERNPROTOs and pictures a VRML or X3D file names, picked or dropped beside it, by lower-case base name
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(wrl|wrz|x3d|x3dv|x3dz|png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
-      return (await import("@rodeo.build/vrml")).parseVrml(bytes, files, name);
+      return (await withWasm(import("@rodeo.build/vrml"), "vrml")).parseVrml(bytes, files, name);
     }
     case "amf":
-      return (await import("@rodeo.build/amf")).parseAmf(bytes);
+      return (await withWasm(import("@rodeo.build/amf"), "amf")).parseAmf(bytes);
     // a survey's or a city's model, in its map's coordinates, moved near the origin (the toast says from where)
     case "landxml":
-      return nearOrigin((await import("@rodeo.build/landxml")).parseLandXml(new TextDecoder().decode(bytes)));
+      return nearOrigin((await withWasm(import("@rodeo.build/landxml"), "landxml")).parseLandXml(new TextDecoder().decode(bytes)));
     case "citygml":
-      return nearOrigin((await import("@rodeo.build/citygml")).parseCityGml(new TextDecoder().decode(bytes)));
+      return nearOrigin((await withWasm(import("@rodeo.build/citygml"), "citygml")).parseCityGml(new TextDecoder().decode(bytes)));
     case "cityjson":
-      return nearOrigin((await import("@rodeo.build/cityjson")).parseCityJson(new TextDecoder().decode(bytes)));
+      return nearOrigin((await withWasm(import("@rodeo.build/cityjson"), "cityjson")).parseCityJson(new TextDecoder().decode(bytes)));
     // an energy model's surfaces and openings; Revit writes it in UTF-16
     case "gbxml": {
-      const { decodeGbXml, parseGbXml } = await import("@rodeo.build/gbxml");
+      const { decodeGbXml, parseGbXml } = await withWasm(import("@rodeo.build/gbxml"), "gbxml");
       return nearOrigin(parseGbXml(decodeGbXml(bytes)));
     }
     // a scan's points, as 3D loci (at most 100,000, evenly through the file), a class per LAS classification
@@ -558,11 +563,12 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return nearOrigin(cloudToMeshFile(await readLasFile(bytes, lazWasm())));
     }
     case "e57": {
-      const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([import("@rodeo.build/e57"), import("@rodeo.build/vwx/pointcloud")]);
+      const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([withWasm(import("@rodeo.build/e57"), "e57"), import("@rodeo.build/vwx/pointcloud")]);
       return nearOrigin(cloudToMeshFile(parseE57(bytes)));
     }
     case "obj": {
       // a zip of the .obj with its .mtl and pictures, or the .obj with those picked or dropped beside it
+      const { parseObj, parseObjZip } = await withWasm(import("@rodeo.build/obj"), "obj");
       if (/\.zip$/i.test(name)) return parseObjZip(bytes);
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(mtl|png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
@@ -572,17 +578,18 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       // a .gltf's buffers (.bin) and pictures, picked or dropped beside it, by lower-case base name
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(bin|png|jpe?g|gif|webp|bmp)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
-      return parseGltf(bytes, files);
+      return (await withWasm(import("@rodeo.build/gltf"), "gltf")).parseGltf(bytes, files);
     }
     case "3ds": {
       // a zip of the .3ds and its pictures, or the .3ds with the pictures its materials map picked or dropped beside it, as an OBJ's are
-      if (/\.zip$/i.test(name)) return parse3dsZip(bytes);
+      const threeds = await withWasm(import("@rodeo.build/3ds"), "3ds");
+      if (/\.zip$/i.test(name)) return threeds.parse3dsZip(bytes);
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
-      return parse3ds(bytes, files);
+      return threeds.parse3ds(bytes, files);
     }
     case "stl":
-      return parseStl(bytes, base);
+      return (await withWasm(import("@rodeo.build/stl"), "stl")).parseStl(bytes, base);
     // the readers that are WebAssembly are let go of after each file: their memory grows to hold it, and stays that size while they live
     case "ifc": {
       const reader = await ifcReader();
@@ -593,9 +600,10 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       }
     }
     case "usd":
-      return parseUsd(bytes);
+      return (await withWasm(import("@rodeo.build/usd"), "usd")).parseUsd(bytes);
     case "3dm": {
-      const [{ read3dm }, rhino] = await Promise.all([import("@rodeo.build/rhino/read"), rhinoLib()]);
+      // rhino.wasm reads the chunks rhino3dm does not give (pages, properties, linetypes, mappings), beside rhino3dm
+      const [{ read3dm }, rhino] = await Promise.all([import("@rodeo.build/rhino/read"), rhinoLib(), withWasm(import("@rodeo.build/rhino/wasm"), "rhino")]);
       let meshing = false;
       try {
         return await stepThrough(read3dm(bytes, rhino, name), c?.card ? rhinoWatch(c, c.card, bytes.length) : undefined, async (step) => {
@@ -611,60 +619,61 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       }
     }
     case "fbx":
-      return (await import("@rodeo.build/fbx/read")).parseFbx(bytes);
+      return (await withWasm(import("@rodeo.build/fbx"), "fbx")).parseFbx(bytes);
     case "dae": {
-      const { decodeCollada, parseCollada, parseKmz, parseZae } = await import("@rodeo.build/collada");
+      const { decodeCollada, parseColladaFiles, parseKmz, parseZae } = await withWasm(import("@rodeo.build/collada"), "collada");
       // a .zae is a Collada package (its manifest names the .dae); a file's own encoding (UTF-16 too) is kept
       if (/\.zae$/i.test(name)) return parseZae(bytes);
       if (/\.kmz$/i.test(name)) return parseKmz(bytes);
       // a plain .dae's pictures, picked or dropped beside it, found by their file's base name in any case
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
-      return parseCollada(decodeCollada(bytes), (path) => files.get((path.split(/[\\/]/).pop() ?? path).toLowerCase()));
+      return parseColladaFiles(decodeCollada(bytes), files);
     }
     case "blend":
-      return (await import("@rodeo.build/blend")).parseBlend(bytes);
+      return (await withWasm(import("@rodeo.build/blend"), "blend")).parseBlend(bytes);
     case "ply": {
       // the picture its texture coordinates map, picked or dropped beside it
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
-      return (await import("@rodeo.build/ply")).parsePly(bytes, base, files);
+      return (await withWasm(import("@rodeo.build/ply"), "ply")).parsePly(bytes, base, files);
     }
     case "3mf":
-      return (await import("@rodeo.build/3mf")).parse3mf(bytes);
+      return (await withWasm(import("@rodeo.build/3mf"), "3mf")).parse3mf(bytes);
     case "nwd":
-      return (await import("@rodeo.build/navisworks")).navisworksModel(bytes, name);
+      return (await withWasm(import("@rodeo.build/navisworks"), "navisworks")).navisworksModel(bytes, name);
     case "maya":
-      return (await import("@rodeo.build/maya")).parseMaya(bytes, name);
+      return (await withWasm(import("@rodeo.build/maya"), "maya")).parseMaya(bytes, name);
     case "jt":
-      return (await import("@rodeo.build/jt")).parseJt(bytes);
+      return (await withWasm(import("@rodeo.build/jt"), "jt")).parseJt(bytes);
     case "max":
-      return (await import("@rodeo.build/max")).readMax(bytes, name);
+      return (await withWasm(import("@rodeo.build/max"), "max")).readMax(bytes, name);
     case "tekla":
-      return (await import("@rodeo.build/tekla")).readTekla(bytes, name);
+      return (await withWasm(import("@rodeo.build/tekla"), "tekla")).readTekla(bytes, name);
     case "sh3d":
-      return (await import("@rodeo.build/sh3d")).readSh3d(bytes, name);
+      return (await withWasm(import("@rodeo.build/sh3d"), "sh3d")).readSh3d(bytes, name);
     case "c4d":
-      return (await import("@rodeo.build/c4d")).readC4d(bytes, name);
+      return (await withWasm(import("@rodeo.build/c4d"), "c4d")).readC4d(bytes, name);
     case "abc":
-      return (await import("@rodeo.build/alembic")).readAbc(bytes, name);
+      return (await withWasm(import("@rodeo.build/alembic"), "alembic")).readAbc(bytes, name);
     case "off":
-      return (await import("@rodeo.build/off")).readOff(bytes, name);
+      return (await withWasm(import("@rodeo.build/off"), "off")).readOff(bytes, name);
     case "vox":
-      return (await import("@rodeo.build/vox")).readVox(bytes, name);
+      return (await withWasm(import("@rodeo.build/vox"), "vox")).readVox(bytes, name);
     case "ac":
     case "x":
     case "ms3d": {
       // the model's pictures, picked or dropped beside it, found by base name
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
-      if (format === "ac") return (await import("@rodeo.build/ac3d")).readAc3d(bytes, name, files);
-      if (format === "x") return (await import("@rodeo.build/directx")).readDirectX(bytes, name, files);
-      return (await import("@rodeo.build/ms3d")).readMs3d(bytes, name, files);
+      if (format === "ac") return (await withWasm(import("@rodeo.build/ac3d"), "ac3d")).readAc3d(bytes, name, files);
+      if (format === "x") return (await withWasm(import("@rodeo.build/directx"), "directx")).readDirectX(bytes, name, files);
+      return (await withWasm(import("@rodeo.build/ms3d"), "ms3d")).readMs3d(bytes, name, files);
     }
     case "3dtiles": {
       // a zip of a tileset's folder, or a tileset.json or a tile with the files it names picked or dropped beside it
-      const tiles = await import("@rodeo.build/3dtiles");
+      // 3D Tiles' module reads the tiles' glTF too
+      const tiles = await withWasm(import("@rodeo.build/3dtiles"), "3dtiles");
       if (/\.zip$/i.test(name)) return tiles.readTiles3dZip(bytes, name);
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(b3dm|i3dm|pnts|cmpt|glb|gltf|bin|json|png|jpe?g|webp|ktx2)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
@@ -677,31 +686,35 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       // the object's pictures, picked or dropped beside it, found by base name
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
-      return (await import("@rodeo.build/lwo")).readLwo(bytes, name, files);
+      return (await withWasm(import("@rodeo.build/lwo"), "lwo")).readLwo(bytes, name, files);
     }
     case "houdini":
-      return (await import("@rodeo.build/houdini")).readHoudiniGeo(bytes, name);
+      return (await withWasm(import("@rodeo.build/houdini"), "houdini")).readHoudiniGeo(bytes, name);
     case "rvm": {
       // the attribute file (.att) beside it, picked or dropped with it, found by its base name in any case
       const att = siblings.find((f) => /\.att$/i.test(f.name) && f.name.replace(/\.att$/i, "").toLowerCase() === base.toLowerCase());
-      return (await import("@rodeo.build/rvm")).readRvm(bytes, name, att ? new Uint8Array(await att.arrayBuffer()) : undefined);
+      return (await withWasm(import("@rodeo.build/rvm"), "rvm")).readRvm(bytes, name, att ? new Uint8Array(await att.arrayBuffer()) : undefined);
     }
     case "u3d": {
       // a U3D file, or a PDF's 3D model (its U3D streams); PDFs opened or dropped stay 2D drawings
-      const u3d = await import("@rodeo.build/u3d");
+      const u3d = await withWasm(import("@rodeo.build/u3d"), "u3d");
       const pdf = bytes.length > 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
       return pdf ? u3d.parsePdf3d(bytes, name) : u3d.parseU3d(bytes);
     }
     case "gdtf":
-      return (await import("@rodeo.build/gdtf")).parseGdtf(bytes).mesh;
+      return (await withWasm(import("@rodeo.build/gdtf"), "gdtf")).parseGdtf(bytes).mesh;
     case "ndw": {
       // the project folder's animation.cfg, picked or dropped with the drawing, names the body colours
       const cfg = siblings.find((f) => /^animation\.cfg$/i.test(f.name));
-      const colours = cfg ? (await import("@rodeo.build/allplan/allplanColours")).readColourTable(new Uint8Array(await cfg.arrayBuffer())) : undefined;
-      return (await import("@rodeo.build/allplan/read")).parseAllplan(bytes, colours);
+      const allplan = await withWasm(import("@rodeo.build/allplan"), "allplan");
+      const colours = cfg ? allplan.readColourTable(new Uint8Array(await cfg.arrayBuffer())) : undefined;
+      return allplan.parseAllplan(bytes, colours);
     }
     case "skp":
-      return (await import("@rodeo.build/skp")).parseSkp(bytes);
+      // skp.wasm reads the file's location settings (skpGeo.ts) once started; the TypeScript did it before (30 ms on the 2017 theater)
+      // skp.wasm reads the file's location settings (skpGeo.ts) once started; the TypeScript did it before (30 ms on the 2017 theater)
+      // skp.wasm reads the file's location settings (skpGeo.ts) once started; the TypeScript did it before (30 ms on the 2017 theater)
+      return (await withWasm(import("@rodeo.build/skp"), "skp")).parseSkp(bytes);
     case "step":
     case "iges":
     case "brep": {
@@ -842,17 +855,9 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
     const t = turnUp(p);
     return [t[0] * mm + dx, t[1] * mm + dy, t[2] * mm + dz];
   };
-  const parts = model.parts.map((p) =>
-    p.faces.map((f) => {
-      const out = new Array<number>(f.length);
-      for (let i = 0; i < f.length; i += 3) {
-        out[i] = f[i] * mm + dx;
-        out[i + 1] = (yUp ? -f[i + 2] : f[i + 1]) * mm + dy;
-        out[i + 2] = (yUp ? f[i + 1] : f[i + 2]) * mm + dz;
-      }
-      return out;
-    }),
-  );
+  // each part's corners placed in one pass, then cut back into its faces (the parts' faces come out as before)
+  const cornerPlacing: CornerPlacing = { mm, yUp, offset: [dx, dy, dz] };
+  const parts = model.parts.map((p) => facesAt(p.starts, placeCorners(p.xyz, cornerPlacing)));
   const shapes = model.shapes ?? [];
   // textured parts (a glTF's, an OBJ's, a 3MF's) come in through the tree, the path that makes the drawing's
   // textures: the parts as they now stand, in millimetres and z up, in groups as the file holds them. A model
@@ -1072,12 +1077,12 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
       // each container in millimetres, its tags as classes, its images as textures; a matrix's
       // offset scales, its axes don't
       const node = (n: MeshTreeNode): MeshNode => ({
-        parts: n.parts.map((p) => p.faces.map((f) => f.map((v) => v * mm))),
+        parts: n.parts.map((p) => ({ xyz: p.xyz.map((v) => v * mm), starts: p.starts })),
         attrs: n.parts.map(attrsOf),
         classes: n.parts.map((p) => classOf(p.tag)),
         ...(named ? { names: n.parts.map((p) => p.name) } : {}),
         textures: n.parts.map((p) => (p.texture === undefined ? undefined : textureOf(p.texture))),
-        uvs: n.parts.map((p) => p.uvs),
+        uvs: n.parts.map((p) => uvsOfPart(p)),
         // a line with a colour, weight or dashes of its own (a Rhino curve in 3D) takes them as a 2D object does
         lines: (n.lines ?? []).map((q) => ({
           points: q.points.map((v) => v * mm),
@@ -1326,17 +1331,9 @@ async function alphaMask(bitmap: ImageBitmap, cutoff?: number): Promise<ImageTex
   if (!g) return undefined;
   g.drawImage(bitmap, 0, 0);
   const px = g.getImageData(0, 0, width, height);
-  const d = px.data;
-  // the alpha at or above which a pixel is kept: 255 for a plain mask (any see-through pixel counts), the cutoff's otherwise
-  const keep = cutoff === undefined ? 255 : Math.max(0, Math.min(255, Math.round(cutoff * 255)));
-  let clear = false;
-  for (let i = 3; i < d.length && !clear; i += 4) clear = d[i] < keep;
-  if (!clear) return undefined;
-  for (let i = 0; i < d.length; i += 4) {
-    const a = d[i + 3];
-    d[i] = d[i + 1] = d[i + 2] = cutoff === undefined ? a : a >= keep ? 255 : 0;
-    d[i + 3] = 255;
-  }
+  const mask = alphaMaskPixels(px.data, cutoff);
+  if (!mask) return undefined;
+  px.data.set(mask);
   g.putImageData(px, 0, 0);
   const blob = await new Promise<Blob | null>((done) => c.toBlob(done, "image/png"));
   return blob ? { image: new Uint8Array(await blob.arrayBuffer()), mime: "image/png", width, height } : undefined;
@@ -1362,70 +1359,20 @@ async function colorized(bitmap: ImageBitmap, mime: ImageTextureSpec["mime"], ho
   const g = c.getContext("2d", { willReadFrequently: true })!;
   g.drawImage(bitmap, 0, 0);
   const data = g.getImageData(0, 0, width, height);
-  const px = data.data;
-  const [th, tl, ts] = hls(...how.color);
-  const [ah, al, as] = hls(...averageColor(bitmap));
-  for (let i = 0; i < px.length; i += 4) {
-    const [ph, pl, ps] = hls(px[i], px[i + 1], px[i + 2]);
-    const l = clamp01(pl + tl - al);
-    const [r, gg, b] = how.by === "tint" ? rgb(th, l, ts) : rgb(ph + th - ah, l, clamp01(ps + ts - as));
-    px[i] = r;
-    px[i + 1] = gg;
-    px[i + 2] = b;
-  }
+  data.data.set(colorizePixels(data.data, how, averageColor(bitmap)));
   g.putImageData(data, 0, 0);
   const blob = await new Promise<Blob | null>((done) => c.toBlob(done, mime, 0.92));
   if (!blob) throw new Error("the recoloured texture couldn't be encoded");
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
-/** 0..255 channels as hue (0..1, round), lightness and saturation (0..1) */
-function hls(r: number, g: number, b: number): [number, number, number] {
-  r /= 255;
-  g /= 255;
-  b /= 255;
-  const hi = Math.max(r, g, b);
-  const lo = Math.min(r, g, b);
-  const l = (hi + lo) / 2;
-  const d = hi - lo;
-  if (d === 0) return [0, l, 0];
-  const s = l > 0.5 ? d / (2 - hi - lo) : d / (hi + lo);
-  const hue = hi === r ? (g - b) / d + (g < b ? 6 : 0) : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [hue / 6, l, s];
-}
-
-/** hls's inverse, the hue taken round */
-function rgb(hue: number, l: number, s: number): [number, number, number] {
-  hue -= Math.floor(hue);
-  if (s === 0) return [l * 255, l * 255, l * 255];
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  const channel = (t: number): number => {
-    t -= Math.floor(t);
-    const v = t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
-    return Math.round(v * 255);
-  };
-  return [channel(hue + 1 / 3), channel(hue), channel(hue - 1 / 3)];
-}
-
-/** An image's average colour, from it drawn 16 pixels across, its see-through pixels counting for less. */
+/** An image's average colour, from it drawn 16 pixels across (averageOf), its see-through pixels counting for less. */
 function averageColor(bitmap: ImageBitmap): [number, number, number] {
   const c = h("canvas", { attrs: { width: "16", height: "16" } });
   const g = c.getContext("2d", { willReadFrequently: true })!;
   g.imageSmoothingQuality = "high";
   g.drawImage(bitmap, 0, 0, 16, 16);
-  const px = g.getImageData(0, 0, 16, 16).data;
-  const sum = [0, 0, 0, 0];
-  for (let i = 0; i < px.length; i += 4) {
-    const a = px[i + 3];
-    for (let k = 0; k < 3; k++) sum[k] += px[i + k] * a;
-    sum[3] += a;
-  }
-  return sum[3] ? [sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]] : [128, 128, 128];
+  return averageOf(g.getImageData(0, 0, 16, 16).data);
 }
 
 /**
@@ -1435,7 +1382,7 @@ function averageColor(bitmap: ImageBitmap): [number, number, number] {
  */
 function textureMaker(s: NonNullable<typeof store.session>, textures: readonly MeshTexture[], specs: readonly (ImageTextureSpec | null)[]): ((k: number) => number | undefined) & { made(): number } {
   const done = new Map<number, number | undefined>();
-  const taken = new Set([...s.doc.layers().map((l) => l.name), ...s.doc.classes().map((c) => c.name), ...s.doc.resources().map((r) => r.name)]);
+  const taken = new Set([...s.doc.layers().map((l) => l.name), ...classRefsOf(s.doc).map((c) => c.name), ...s.doc.resources().map((r) => r.name)]);
   const of = (k: number): number | undefined => {
     if (done.has(k)) return done.get(k);
     const spec = specs[k];
@@ -1476,7 +1423,7 @@ function tagClasses(s: NonNullable<typeof store.session>): ((tag: string | undef
   const made = new Map<string, number>();
   const of = (tag: string | undefined): number => {
     if (!tag) return store.activeClassIndex;
-    let index = known.get(tag) ?? s.doc.classes().find((c) => c.name.toLowerCase() === tag.toLowerCase())?.index;
+    let index = known.get(tag) ?? classRefsOf(s.doc).find((c) => c.name.toLowerCase() === tag.toLowerCase())?.index;
     if (index === undefined) {
       try {
         index = s.createClass(tag);
@@ -1505,7 +1452,7 @@ function fileTags(
     const index = classOf(name);
     if (!color || classOf.made(name) !== index) continue;
     const penFore = colorOf(color);
-    if (s.doc.classes().find((c) => c.index === index)?.attrs?.penFore !== penFore) s.setClassAttributes(index, { penFore });
+    if (classRefsOf(s.doc).find((c) => c.index === index)?.attrs?.penFore !== penFore) s.setClassAttributes(index, { penFore });
   }
 }
 
@@ -1514,7 +1461,7 @@ function fileTags(
  * last one, so in a drawing with only None the last is made first and stays last, the rest going in before it.
  */
 function fileOrder<T>(s: NonNullable<typeof store.session>, tags: readonly T[]): readonly T[] {
-  return s.doc.classes().length <= 1 && tags.length > 1 ? [tags[tags.length - 1], ...tags.slice(0, -1)] : tags;
+  return classRefsOf(s.doc).length <= 1 && tags.length > 1 ? [tags[tags.length - 1], ...tags.slice(0, -1)] : tags;
 }
 
 /** "#rrggbb" for a file's colour (channels 0..1). */

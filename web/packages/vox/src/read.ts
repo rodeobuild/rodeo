@@ -19,7 +19,7 @@
 // Axes: MagicaVoxel is z up, right-handed, one voxel is one unit, so the points are not turned: `frame` is z up with a
 // voxel a metre (Rodeo's import asks the unit; its converter takes this).
 
-import type { MeshModel, MeshPart } from "@rodeo.build/format";
+import { flatPart, type MeshModel, type MeshPartDraft } from "@rodeo.build/format";
 
 const SHIFT = 1 << 15;
 const STRIDE = 1 << 16;
@@ -185,7 +185,8 @@ export function readVox(bytes: Uint8Array, name: string, _files?: ReadonlyMap<st
         break;
       case "XYZI": {
         if (!pendingSize) throw new Error("an XYZI chunk has no SIZE before it");
-        const n = dv.getInt32(c.start, true);
+        // only the voxels the chunk holds: four bytes each after its count, so every byte read is in the file
+        const n = Math.min(dv.getInt32(c.start, true), Math.floor((c.end - c.start - 4) / 4));
         const voxels: number[] = [];
         for (let i = 0; i < n; i++) {
           const q = c.start + 4 + i * 4;
@@ -352,8 +353,8 @@ export function readVox(bytes: Uint8Array, name: string, _files?: ReadonlyMap<st
       }
   }
 
-  const parts = new Map<number, MeshPart>();
-  const partFor = (c: number): MeshPart => {
+  const parts = new Map<number, MeshPartDraft>();
+  const partFor = (c: number): MeshPartDraft => {
     let p = parts.get(c);
     if (!p) {
       const rgba = palette ? palette[c - 1] : DEFAULT_PALETTE[c];
@@ -420,5 +421,5 @@ export function readVox(bytes: Uint8Array, name: string, _files?: ReadonlyMap<st
   const out = [...parts.values()].sort((p, q) => Number(p.name.split(" ").pop()) - Number(q.name.split(" ").pop()));
   if (out.length === 0) throw new Error("the MagicaVoxel file has no visible voxels");
   const warnings = looks.size ? [`${[...looks].join(", ")} materials are drawn as their plain colours`] : [];
-  return { parts: out, skipped, frame: { mm: 1000, yUp: false }, ...(warnings.length ? { warnings } : {}) };
+  return { parts: out.map(flatPart), skipped, frame: { mm: 1000, yUp: false }, ...(warnings.length ? { warnings } : {}) };
 }

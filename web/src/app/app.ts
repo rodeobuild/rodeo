@@ -4,7 +4,7 @@
 import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type Mesh3D, type VwxDocument } from "@rodeo.build/vwx";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { inShell } from "../platform/shell.ts";
-import { exportDxfParts, type DxfVersion } from "@rodeo.build/dxf/write";
+import { exportDxfParts, type DxfVersion, warmExportDxf } from "@rodeo.build/dxf/write";
 import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD } from "@rodeo.build/dxf/dxfLights";
 import type { ColladaVersion } from "@rodeo.build/collada";
 import type { FbxVersion } from "@rodeo.build/fbx/write";
@@ -13,10 +13,11 @@ import type { RhinoVersion } from "@rodeo.build/rhino/write";
 import type { SkpVersion } from "@rodeo.build/skp";
 import { exportForYear, fileYear } from "@rodeo.build/vwx/yearExport";
 import { askVersion, askVwxYear, fileVersion, keepFileVersion, lastVersion } from "./exportVersion.ts";
+import { withWasm } from "./formatWasm.ts";
 import { pageEmf } from "@rodeo.build/emf/write";
 import { pageEps } from "@rodeo.build/eps/write";
-import { layersPage, paperScale, exportPdf as toPdf, type DrawnPage } from "@rodeo.build/pdf/write";
-import { exportSvgParts } from "@rodeo.build/svg/write";
+import { layersPage, paperScale, exportPdf as toPdf, warmExportPdf, warmLayersPage, type DrawnPage } from "@rodeo.build/pdf/write";
+import { exportSvgParts, warmExportSvg } from "@rodeo.build/svg/write";
 import { exportIfcParts, type IfcVersion } from "@rodeo.build/ifc/write";
 import { isIfcJsonHead } from "@rodeo.build/ifc/read";
 import { exportObjFile, exportObjParts } from "@rodeo.build/obj";
@@ -49,6 +50,8 @@ import { isUntitledAs, isVectorworksName, keptAs, namedAs, type NamedFile } from
 import { note, reportFailure } from "./reports.ts";
 import { isOutOfMemoryError } from "./rejection.ts";
 import { askPdfOptions, printPdf } from "./exportDialog.ts";
+import { dropDrawingReads, noteFormatOpened, warmDrawingReads, warmFormat, warmFormatOf, warmRecentFormats } from "./formatWarm.ts";
+import { holdsPictures, warmPictures } from "./picturesWarm.ts";
 import { importDgnFile, importDroppedDwg, importDroppedDxf, importDwgFile, importDxfFile, type ImportOptions, openDwgBytes } from "./dxfImport.ts";
 import { installCrosshair } from "./crosshair.ts";
 import { drawRulers, installRulers } from "./rulers.ts";
@@ -1774,6 +1777,8 @@ export class App {
 
   private async openPicker(): Promise<void> {
     let picked: PickedFile | null = null;
+    // the readers of the formats the user opens warmed while the picker is open (formatWarm.ts)
+    warmRecentFormats();
     try {
       picked = await pickFile(false, true);
       if (picked) await this.openPicked(picked);
@@ -1812,6 +1817,10 @@ export class App {
   private async openNamed(file: Blob, name: string, handle: FileSystemFileHandle | null, source: DocumentSource | null, siblings: readonly File[], inPlace = false): Promise<boolean> {
     const f = file instanceof File ? file : new File([file], name, { type: file.type });
     if (refuseTooSmall(f, name)) return false;
+    // the file's format is known from its name, before any of its bytes are read: its reader warms now (formatWarm.ts),
+    // so the read below runs warm if the warm-up has finished, and the cold route if not
+    warmFormatOf(name);
+    noteFormatOpened(name);
     const head = await headOf(f);
     if (looksLikeVectorworks(head) || looksLikeMcd(head) || (/\.(vwx|sta)$/i.test(name) && !pictureKindOf(head))) {
       const opened = await this.openDocument(f, name, handle, inPlace, source);
@@ -2193,6 +2202,8 @@ export class App {
    */
   private async openDropped(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[]): Promise<void> {
     const keep = this.keepImported();
+    warmFormatOf(file.name);
+    noteFormatOpened(file.name);
     await this.openFile(file, handle, all);
     if (/\.(dwg|dgn|svgz?|plt|hpgl|hpg|hgl|dwfx?)$/i.test(file.name) || (importsIntoDrawing(file.name) && !isWorksheetFile(file.name))) keep(file);
   }
@@ -3532,6 +3543,10 @@ export class App {
     if (multiPane() && !this.view3d?.visible) void this.applyPanes();
     store.emit("session", "file", "layer", "class", "selection");
     documentChanged(d.session, d.source);
+    // vwx.wasm readied for this drawing's reads in idle moments once it is drawn, and again once its edits stop
+    warmDrawingReads(d.session, () => this.shown === d);
+    // a drawing with a picture in it starts raster's warm-up (picturesWarm.ts: once per page)
+    if (holdsPictures(d.session.doc)) warmPictures();
   }
 
   /** Copies what the window shows of the front drawing (its name, file, layer, class, selection and view) into its tab. */
@@ -3596,6 +3611,8 @@ export class App {
     drawingClosed(d.ref, null);
     // its bodies still waiting for Parasolid faces are not wanted
     stopDecodingXt(d.session.doc);
+    // the module's copy of it (an export's, or warmDrawingReads') is let go
+    dropDrawingReads(d.session.doc);
     this.autosave?.forget(d.session);
     if (d !== this.shown) {
       this.redrawTabs();
@@ -4097,6 +4114,8 @@ export class App {
   async exportDxf(ask = true, out: FileOut = download, given?: string): Promise<boolean> {
     const session = store.session;
     if (!session) return false;
+    // the module's copy and object index readied while the version is asked (exportDxfParts' held route, warmExportDxf)
+    if (ask) warmWhileAsking(session, warmExportDxf);
     const version = ask ? await askVersion("dxf", "Export DXF") : (given ?? lastVersion("dxf"));
     if (version === null || store.session !== session) return false;
     try {
@@ -4151,10 +4170,13 @@ export class App {
   async exportSvg(out: FileOut = download, ask = true): Promise<boolean> {
     const session = store.session;
     if (!session) return false;
+    if (ask) warmWhileAsking(session, warmExportSvg);
     if (ask && (await askVersion("svg", "Export SVG")) === null) return false;
     if (store.session !== session) return false;
     const layerIds = this.scene.drawnLayers(store.activeLayerId).map((l) => l.id);
     try {
+      // a drawing with many hatched objects is written in svg.wasm (moduleWritesSvg), fetched the first time
+      await withWasm(import("@rodeo.build/svg"), "svg");
       const parts = await withHeldImages(session.doc, () => exportSvgParts(withoutHidden(session.doc), layerIds));
       await out(`${baseOf(store.fileName)}.svg`, partsBlob(parts, "image/svg+xml"));
       return true;
@@ -4190,10 +4212,14 @@ export class App {
    */
   async exportEps(out: FileOut = download, ask = true): Promise<boolean> {
     try {
+      const session = store.session;
+      if (ask && session) warmWhileAsking(session, warmLayersPage);
       if (ask && (await askVersion("eps", "Export EPSF")) === null) return false;
       const page = this.exportPage();
       if (!page) return false;
       const name = baseOf(store.fileName);
+      // written in eps.wasm (its pictures about 5 times faster), fetched the first time, or by the TypeScript if it doesn't start
+      await withWasm(import("@rodeo.build/eps"), "eps");
       const eps = pageEps(page, name);
       await out(`${name}.eps`, partsBlob(eps.parts, "application/postscript"));
       this.imagesLeftOut(`${name}.eps`, eps.imagesLeftOut, "CMYK JPEGs aren't written");
@@ -4211,6 +4237,8 @@ export class App {
       const page = this.exportPage();
       if (!page) return false;
       const name = baseOf(store.fileName);
+      // written in emf.wasm (about 3 times faster), fetched the first time, or by the TypeScript if it doesn't start
+      await withWasm(import("@rodeo.build/emf"), "emf");
       const emf = pageEmf(page, name);
       await out(`${name}.emf`, new Blob([emf.bytes], { type: "image/emf" }));
       this.imagesLeftOut(`${name}.emf`, emf.imagesLeftOut, "progressive JPEGs and very large pictures aren't written");
@@ -4239,7 +4267,9 @@ export class App {
       toast(format === "3dm" || format === "skp" ? "No 3D objects or 2D linework on the visible design layers." : "No 3D objects on the visible design layers.", "info");
       return false;
     }
-    // the formats written in more than one version ask which; the others answer at once
+    // the formats written in more than one version ask which; the others answer at once. The writers with a module
+    // warm it while that asks (formatWarm.ts)
+    if (ask && (format === "ply" || format === "glb" || format === "ifc" || format === "dae" || format === "skp")) void warmFormat(format === "ply" ? "ply" : format === "ifc" ? "ifc" : format === "dae" ? "collada" : format === "skp" ? "skp" : "gltf");
     const version = ask ? await askVersion(format, `Export ${MODEL_FORMAT_NAMES[format]}`) : (given ?? lastVersion(format));
     if (version === null || store.session !== session) return false;
     const done = format === "3dm" ? showLoading("Writing the Rhino file…") : format === "skp" ? showLoading("Writing the SketchUp file…") : () => {};
@@ -4247,12 +4277,19 @@ export class App {
       await nextPaint();
       const name = baseOf(store.fileName);
       if (format === "obj") {
+        await withWasm(import("@rodeo.build/obj"), "obj");
         // a textured drawing downloads as a zip of the .obj, its .mtl and the images; written over a file (Save As), it is the plain .obj
         const o = out === download ? exportObjFile(doc, layers, name) : { name: `${name}.obj`, parts: exportObjParts(doc, layers) };
         await out(o.name, "zip" in o ? new Blob([o.zip as BlobPart], { type: "application/zip" }) : partsBlob(o.parts, "model/obj"));
       }
-      else if (format === "ifc") await out(`${name}.ifc`, partsBlob(exportIfcParts(doc, layers, store.fileName, undefined, version as IfcVersion | undefined), "application/x-step"));
-      else if (format === "3ds") await out(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
+      else if (format === "ifc") {
+        await withWasm(import("@rodeo.build/ifc/wasm"), "ifc");
+        await out(`${name}.ifc`, partsBlob(exportIfcParts(doc, layers, store.fileName, undefined, version as IfcVersion | undefined), "application/x-step"));
+      }
+      else if (format === "3ds") {
+        await withWasm(import("@rodeo.build/3ds"), "3ds");
+        await out(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
+      }
       else if (format === "3dm") {
         const [{ export3dm, rhinoTexturesOf }, { rhinoOver }, rhino] = await Promise.all([import("@rodeo.build/rhino/write"), import("./rhinoSource.ts"), rhinoLib()]);
         const names = new Map(doc.layers().map((l) => [l.id, l.name]));
@@ -4267,16 +4304,16 @@ export class App {
         }
         if (version !== undefined && Number(version) < 5) toast(`Rhino ${version} has no extrusion objects, so extruded solids went as meshes.`, "info");
       } else if (format === "fbx") {
-        const { exportFbx } = await import("@rodeo.build/fbx/write");
+        const [{ exportFbx }] = await Promise.all([import("@rodeo.build/fbx/write"), withWasm(import("@rodeo.build/fbx/wasm"), "fbx")]);
         await out(`${name}.fbx`, new Blob([exportFbx(modelOf(doc, layers, true), undefined, version as FbxVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "dae") {
-        const { colladaModelOf, exportColladaParts } = await import("@rodeo.build/collada");
+        const { colladaModelOf, exportColladaParts } = await withWasm(import("@rodeo.build/collada"), "collada");
         await out(`${name}.dae`, partsBlob(exportColladaParts(colladaModelOf(modelOf(doc, layers, true), doc), undefined, version as ColladaVersion | undefined), "model/vnd.collada+xml"));
       } else if (format === "ply") {
-        const { exportPly } = await import("@rodeo.build/ply");
+        const { exportPly } = await withWasm(import("@rodeo.build/ply"), "ply");
         await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "3mf") {
-        const { export3mf } = await import("@rodeo.build/3mf");
+        const { export3mf } = await withWasm(import("@rodeo.build/3mf"), "3mf");
         const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
         await out(`${name}.3mf`, new Blob([export3mf(modelOf(doc, layers, true), (i) => textures.get(i)) as BlobPart], { type: "model/3mf" }));
       } else if (format === "skp") {
@@ -4303,6 +4340,9 @@ export class App {
   async exportPdf(out: FileOut = download): Promise<boolean> {
     const session = store.session;
     if (!session) return false;
+    // the layers the dialog checks at first: the active one (exportDialog's default), so its first export is warm too
+    const active = store.activeLayerId;
+    warmWhileAsking(session, (doc) => warmExportPdf(doc, active === null ? undefined : [active]));
     const options = await askPdfOptions(session.doc, {
       title: "Export PDF",
       okLabel: "Export",
@@ -4327,6 +4367,8 @@ export class App {
   async print(): Promise<void> {
     const session = store.session;
     if (!session) return;
+    const active = store.activeLayerId;
+    warmWhileAsking(session, (doc) => warmExportPdf(doc, active === null ? undefined : [active]));
     const options = await askPdfOptions(session.doc, {
       title: "Print",
       okLabel: "Print",
@@ -4361,4 +4403,27 @@ function applyTurnSteps(): boolean {
   turnStepsSet = steps;
   setTurnSteps(steps);
   return true;
+}
+
+/**
+ * Readies vwx.wasm for an export of `session`'s drawing once the dialog asking its options has painted (warmExportPdf,
+ * warmExportSvg): its object index built while the user chooses, so the export that follows is made in the module from
+ * the first. The drawing as the export sees it (withoutHidden), so one with hidden objects, which the TypeScript makes,
+ * isn't warmed. A warm-up that answers a next step (warmExportDxf, for a drawing with Parasolid bodies the decoder may not
+ * have answered) has each run after the next paint, so none blocks longer than the warm-up did before it was split.
+ */
+function warmWhileAsking(session: EditSession, warm: (doc: VwxDocument) => unknown): void {
+  const step = (run: () => unknown): void => {
+    void nextPaint().then(() => {
+      if (store.session !== session) return;
+      let next: unknown;
+      try {
+        next = run();
+      } catch {
+        // the export is made in the TypeScript, as without this
+      }
+      if (typeof next === "function") step(next as () => unknown);
+    });
+  };
+  step(() => warm(withoutHidden(session.doc)));
 }

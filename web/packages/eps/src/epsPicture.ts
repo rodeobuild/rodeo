@@ -9,6 +9,20 @@
 
 import { adam7Rows, unfilterRows } from "@rodeo.build/codecs";
 import { inflate } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
+/** The PostScript-ready picture for the bytes of a PNG or JPEG, or null: read in eps.wasm once a program hands it the module, else in TypeScript. */
+export function psPicture(bytes: Uint8Array): PsPicture | null {
+  const pic = wasm.call(2, [bytes]);
+  return pic === NO_WASM ? psPictureTs(bytes) : (pic as PsPicture | null);
+}
+
+/** The ASCII85 text of bytes (see ascii85Ts): read in eps.wasm once a program hands it the module, else in TypeScript. */
+export function ascii85(bytes: Uint8Array): string {
+  const text = wasm.call(3, [bytes]);
+  return text === NO_WASM ? ascii85Ts(bytes) : (text as string);
+}
 
 /** A picture ready for PostScript: its size, its colour components (1 grey, 3 RGB) and its data. */
 export interface PsPicture {
@@ -24,7 +38,7 @@ export interface PsPicture {
 const MAX_SAMPLES = 16 * 1024 * 1024;
 
 /** The PostScript-ready picture for the bytes of a PNG or JPEG, or null when it can't be written. */
-export function psPicture(bytes: Uint8Array): PsPicture | null {
+export function psPictureTs(bytes: Uint8Array): PsPicture | null {
   try {
     if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return pngPicture(bytes);
     if (bytes[0] === 0xff && bytes[1] === 0xd8) return jpegPicture(bytes);
@@ -35,7 +49,7 @@ export function psPicture(bytes: Uint8Array): PsPicture | null {
 }
 
 /** The ASCII85 text of bytes, with the `~>` end mark, in lines of 72 characters. */
-export function ascii85(bytes: Uint8Array): string {
+export function ascii85Ts(bytes: Uint8Array): string {
   const lines: string[] = [];
   let line = "";
   const put = (group: string): void => {

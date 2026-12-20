@@ -5,15 +5,15 @@
 // saves the pictures around these.
 
 import type { BBox, Pt } from "@rodeo.build/vwx";
-import { BLEND_MODES, type BlendMode } from "./blend.ts";
-import type { Grid } from "./imageMath.ts";
+import { BLEND_MODES, type BlendMode } from "@rodeo.build/raster/blend";
+import type { Grid } from "@rodeo.build/raster/imageMath";
 import { PAINT_MODES } from "./paint/modes.ts";
 import type { OptValue, PaintMode, StrokeCtx } from "./paint/mode.ts";
 import { spacingPx, walkLine } from "./paint/stroke.ts";
 import type { Param, Values } from "./run.ts";
-import { contract, expand, feather, solidFill } from "./select/ops.ts";
-import type { PixelSelection } from "./selection.ts";
-import { cloneRaster, maskBounds, newMask, type Mask, type PixelRect, type Raster, type Rgb } from "./types.ts";
+import { contract, expand, feather, solidFill } from "@rodeo.build/raster/select/ops";
+import type { PixelSelection } from "@rodeo.build/raster/selection";
+import { cloneRaster, maskBounds, newMask, type Mask, type PixelRect, type Raster, type Rgb } from "@rodeo.build/raster/types";
 
 // ---- coordinates -------------------------------------------------------------------
 

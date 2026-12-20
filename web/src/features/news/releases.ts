@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-20T12:00:00Z",
+    "rust-engine",
+    "A faster engine under big drawings",
+    `Much of Rodeo's drawing and file maths now runs as compiled code in your browser, with the same results to the last digit.
+- Big drawings snap, trim and hover faster: a 10,000-object layer answers each mouse move in a fraction of the time.
+- Large 3D scenes, terrain, surface booleans and hidden-line views build faster.
+- Exports of big drawings to PDF, SVG and DXF are quicker.
+- Opening files reads more of them in compiled code, so large files open sooner.`,
+    "speed",
+  ),
+  release(
     "2026-12-19T12:02:00Z",
     "less-to-read",
     "Less to read",

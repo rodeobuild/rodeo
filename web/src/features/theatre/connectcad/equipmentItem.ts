@@ -14,20 +14,21 @@ import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValu
 import { attempt, setActiveLayer, setSelection, turnAbout } from "../../../app/commands.ts";
 import { followEdits, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../../app/ext.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
-import { RACK_UNIT } from "../../../app/rackRulerShapes.ts";
+import { RACK_UNIT } from "@rodeo.build/stage/rackRulerShapes";
 import { layerScaleOf } from "../../../app/spaces.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
 import { store } from "../../../app/state.ts";
 import { errorMessage } from "../../../app/toast.ts";
-import type { Solid } from "../../../app/solids3d.ts";
-import { readSlots, slotLabel, slotRect, slotsText, type AdapterSlot } from "./adapterSlotShapes.ts";
+import type { Solid } from "@rodeo.build/geom/solids3d";
+import { readSlots, slotLabel, slotRect, slotsText, type AdapterSlot } from "@rodeo.build/stage/adapterSlotShapes";
 import type { RackEntry } from "./ccadReports.ts";
-import type { FacePiece } from "./rackElevationShapes.ts";
-import { nextName } from "./ccadShapes.ts";
+import type { FacePiece } from "@rodeo.build/stage/rackElevationShapes";
+import { nextName } from "@rodeo.build/stage/ccadShapes";
 import { rackNamed, rackPlace, racked, rackUnder } from "./equipmentRack.ts";
 import { roomIdAt } from "./layoutRoom.ts";
-import { EAR, equipmentSolid, firstFreeSlot, firstFreeUnit, FRAME_TYPES, frameFront, frameSolid, mountFace, MOUNTINGS, PSU_SIDES, runRect, SLOT_DIRECTIONS, slotRun, slotsSolid, unitAt, type FaceRect, type FrameType, type Mounting, type PsuSide, type SlotDirection } from "./rackShapes.ts";
+import { EAR, equipmentSolid, firstFreeSlot, firstFreeUnit, FRAME_TYPES, frameFront, frameSolid, mountFace, MOUNTINGS, PSU_SIDES, runRect, SLOT_DIRECTIONS, slotRun, slotsSolid, unitAt, type FaceRect, type FrameType, type Mounting, type PsuSide, type SlotDirection } from "@rodeo.build/stage/rackShapes";
 import { devicesNamed, devicesOn, equipmentFor, renameDevice, setDeviceData, slotSocket, socketNamesOf } from "./schematic.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const EQUIPMENT_ITEM = "Rodeo Equipment Item";
 export const RACK_FRAME = "Rodeo Rack Frame";
@@ -292,6 +293,7 @@ function freeAt(doc: VwxDocument, rackId: string, mounting: Mounting, u: number,
 
 /** Where an item with values `v` goes in rack `rack` (its object), or stands alone at its own pose. */
 function placementOf(doc: VwxDocument, id: string, v: Values, rack: string | null): Placement {
+  startStageWasm();
   const o = doc.object(id);
   const pose = o ? poseOf(o) : { at: { x: 0, y: 0 }, angle: 0 };
   const width = numOf(v(FIELD.width));
@@ -495,6 +497,7 @@ function carry(s: EditSession, frameId: string, modules: readonly Item[], wasU: 
 
 /** Draws an item where it's placed, keeping where that is, in the session's open batch. */
 function drawItem(s: EditSession, i: Item, p: Placement): void {
+  startStageWasm();
   const depth = numOf(i.value(FIELD.depth));
   const type = FRAME_TYPES.find((t) => t === i.value(FIELD.frameType)) ?? "Frame";
   // a frame's walls or tray, its ears, power supplies and door; or a piece's body and front panel
@@ -699,6 +702,7 @@ export function addEquipmentFor(s: EditSession, layerId: string, name: string, a
 
 /** What's in a rack (its object), for its contents worksheet: its Rack ID, its units and the equipment, frames and modules in it. */
 export function rackContents(doc: VwxDocument, rack: string): { rackId: string; units: number; entries: RackEntry[] } | null {
+  startStageWasm();
   const place = rackPlace(doc, rack);
   if (!place) return null;
   const entries = itemsIn(doc)
@@ -759,6 +763,7 @@ function faceOf(doc: VwxDocument, i: Item): { name: string; p: Placement; kind: 
  * right seen from that side), up from its foot; null for none.
  */
 export function equipmentFaces(s: EditSession, id: string, side: Mounting): { name: string; pieces: FacePiece[] } | null {
+  startStageWasm();
   const doc = s.doc;
   const i = itemOf(doc, id);
   if (!i) return null;
@@ -787,6 +792,7 @@ export function equipmentFaces(s: EditSession, id: string, side: Mounting): { na
  * rack, left out.
  */
 export function rackFronts(s: EditSession, rack: string, mounting: Mounting): FacePiece[] {
+  startStageWasm();
   const doc = s.doc;
   const place = rackPlace(doc, rack);
   if (!place?.rackId || rackNamed(doc, place.rackId) !== rack) return [];
@@ -950,6 +956,7 @@ export function placeEquipmentItem(layerId: string, at: Pt): void {
 
 /** Where the Equipment Item tool (or with `frame`, the Rack Frame tool) would put what it makes for a click at `p`: its outline on the drawing. */
 export function itemPreview(doc: VwxDocument, p: Pt, frame = false): Pt[] {
+  startStageWasm();
   const k = frame ? { ...frameSettings, width: 482.6, rackWidth: "Full" as RackWidth } : itemSettings;
   const rack = rackUnder(doc, p);
   const place = rack ? rackPlace(doc, rack) : null;

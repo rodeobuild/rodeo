@@ -2,7 +2,15 @@
 // writer always puts there. Kept apart from the reader so the format specs (info.ts) can tell their files without loading it.
 
 import { isCompoundFile, readCompoundFile, unzip } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
 import type { CadFormat } from "./read.ts";
+import { wasm } from "./wasm.ts";
+
+/** Why a file's bytes are not the format's, or null when they may be: sniffed in mcad.wasm once it has the module, else here. */
+export function sniffOf(format: CadFormat, bytes: Uint8Array): string | null {
+  const out = wasm.call(0, [format, bytes]);
+  return out === NO_WASM ? sniffOfTs(format, bytes) : (out as string | null);
+}
 
 /**
  * Why a file's bytes are not the format's, or null when they may be (the sniff before its module is loaded).
@@ -11,7 +19,7 @@ import type { CadFormat } from "./read.ts";
  * ZIP packages (eDrawings, Creo View) must hold their structure member (eModel, a .pvs). The other formats
  * are told apart by their readers, which is what they were before, so they always pass here.
  */
-export function sniffOf(format: CadFormat, bytes: Uint8Array): string | null {
+export function sniffOfTs(format: CadFormat, bytes: Uint8Array): string | null {
   switch (format) {
     case "solidedge":
     case "ironcad":

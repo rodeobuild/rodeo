@@ -9,11 +9,11 @@
 import type { EditSession, NewShape, ObjectInfo, Pt, Shape, VertexKind, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { pluginDriver } from "../ext.ts";
-import { dist, distToSegment, normalizeRect } from "../geom.ts";
+import { dist, distToSegment, normalizeRect } from "@rodeo.build/geom/geom";
 import { pickObject } from "../hittest.ts";
 import { ACCENT, HANDLE_PX } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";
-import { deleteVertices, insertVertex, moveVertices, setVertexKind } from "../shapes.ts";
+import { deleteVertices, insertVertex, moveVertices, setVertexKind } from "@rodeo.build/geom/appShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { BaseTool, modeForKey, type Painter, type PointerInfo, type ToolEnv, type ToolModes } from "../tools.ts";

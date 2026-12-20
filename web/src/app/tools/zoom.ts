@@ -5,7 +5,7 @@
 // changes only the view, never the drawing, and the tool stays active afterwards.
 
 import type { BBox, Pt } from "@rodeo.build/vwx";
-import { dist, normalizeRect } from "../geom.ts";
+import { dist, normalizeRect } from "@rodeo.build/geom/geom";
 import { glide } from "../glide.ts";
 import type { View } from "../view.ts";
 import { ALT_KEY, BaseTool, modeForKey, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";

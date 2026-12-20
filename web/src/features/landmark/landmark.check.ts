@@ -10,9 +10,9 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { PluginFieldSpec, RecordValue } from "@rodeo.build/vwx";
 import { addRodeoPlant } from "./rodeoPlant.ts";
-import { areaUnit, EXISTING_TREE, LAUBWERK, paramsOf, PLANT, PLANT_RECORD } from "./read.ts";
-import { areaQuantities, plantSchedule, scheduleCsv, treeSchedule } from "./scheduleRows.ts";
-import { bedFace, canopyFaces, perimeter, prismFaces, signedArea } from "./shapes.ts";
+import { areaUnit, EXISTING_TREE, LAUBWERK, paramsOf, PLANT, PLANT_RECORD } from "@rodeo.build/site/landmarkRead";
+import { areaQuantities, plantSchedule, scheduleCsv, treeSchedule } from "@rodeo.build/site/landmarkScheduleRows";
+import { bedFace, canopyFaces, perimeter, prismFaces, signedArea } from "@rodeo.build/site/landmarkShapes";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

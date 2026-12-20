@@ -17,16 +17,18 @@
 // text, as occt gives none), so the layers come in as classes.
 
 import { type MeshFile, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
-import { type MeshLine, type MeshPart } from "@rodeo.build/format";
+import { decodeLatin1, NO_WASM, type MeshLine, type MeshPart, flatFaces, type MeshPartDraft, flatPart } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "@rodeo.build/brep";
 import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type IgesLevelled, type UnitCorrection } from "./igesRead.ts";
 import { textShapesOf, wireOfBytes, type IgesWire } from "./igesWire.ts";
-import { srgbEncode, styledColours } from "./stepColours.ts";
+import { srgbEncode } from "./stepColours.ts";
 import { splitStepWithShapes, withoutFaceUsages, type ProductShapes } from "./stepSplit.ts";
-import { boxOfPositions, layerOfMesh, layersOfStep, type Box as Box2, type StepLayers } from "./stepLayers.ts";
-import { layerOfPlacedBox, placedHitOf, placedOnOf, placedSolidsOf, type PlacedFile, type PlacedSolid } from "./stepAssembly.ts";
-import { graphicalPmiOf, graphicalPmiSurfacesOf, pmiKeyOf, pmiSetsOf, type PmiLine, type PmiSets, type PmiSurface } from "./stepPmi.ts";
-import { pmiClassesOf, savedViewsOf, shownInOf, type StepView } from "./stepViews.ts";
+import { batchTextOf, batchTextTs, tessNodeOf, type Skip } from "./stepBatch.ts";
+import { boxOfPositions, layerOfMeshIn, type Box as Box2, type LayerTable } from "./stepLayers.ts";
+import { layerOfPlacedBox, placedHitOf, placedOnOf, type PlacedSolid } from "./stepAssembly.ts";
+import { pmiKeyOf, type PmiLine, type PmiSets, type PmiSurface } from "./stepPmi.ts";
+import { pmiClassesOf, type StepView } from "./stepViews.ts";
 import { gunzip } from "@rodeo.build/codecs";
 import { unzip } from "@rodeo.build/codecs";
 
@@ -57,19 +59,42 @@ export interface ReadOptions {
  * fresh one for each batch of a big file. Throws with a plain reason when none can be read.
  */
 export async function readStep(bytes: Uint8Array, load: OcctLoader, options: ReadOptions = {}): Promise<MeshFile> {
+  // the text OpenCascade reads, in batches, and the schema note (stepBodyOf: step.wasm when it is in use, else stepBodyTs)
+  const { said, batches: all, shapes } = stepBodyOf(bytes, options.batch ?? BATCH_BYTES);
+  const file = await readShapes("STEP", all, (occt, b, p) => occt.ReadStepFile(b, p), load, options.progress, null, shapes);
+  // the import says which application protocol the file's header names, so a model that reads oddly can be traced to it
+  return said ? { ...file, warnings: [...(file.warnings ?? []), said] } : file;
+}
+
+/** What readStep reads of the file's text before OpenCascade: the batches, the whole file's product shapes when batched, and the schema note. */
+export interface StepBody {
+  readonly said: string | null;
+  readonly batches: Uint8Array[];
+  readonly shapes: ProductShapes | null;
+}
+
+/**
+ * readStep's text side (stepBodyTs) through step.wasm once a program hands it the module (op 0 of ../rust); the same batches and note to the
+ * bit either way. A Set crosses as an array and is rebuilt here.
+ */
+export function stepBodyOf(bytes: Uint8Array, batch: number): StepBody {
+  const r = wasm.call(0, [bytes, batch]);
+  if (r === NO_WASM) return stepBodyTs(bytes, batch);
+  const o = r as { said: string | null; batches: Uint8Array[]; shapes: { groups: number[]; compound: number[] } | null };
+  return { said: o.said, batches: o.batches, shapes: o.shapes ? { groups: new Set(o.shapes.groups), compound: new Set(o.shapes.compound) } : null };
+}
+
+/** The TypeScript of stepBodyOf (the fallback, and what the module is checked against). */
+export function stepBodyTs(bytes: Uint8Array, batch: number): StepBody {
   const text = stepTextBytes(bytes);
   // the usages OpenCascade refuses are left out of the text it reads (stepSplit.ts); the header and the schema note are the file's own
   const body = withoutFaceUsages(text);
-  const batch = options.batch ?? BATCH_BYTES;
   // a batched read names and groups its solids as the whole read does, from the whole file's product shapes, which the
   // split reads from the same parse (splitStepWithShapes)
   const split = body.length > batch ? splitStepWithShapes(body, batch) : null;
   const all = split?.batches ?? [body];
   const shapes = split && all.length > 1 ? split.shapes : null;
-  const file = await readShapes("STEP", all, (occt, b, p) => occt.ReadStepFile(b, p), load, options.progress, null, shapes);
-  // the import says which application protocol the file's header names, so a model that reads oddly can be traced to it
-  const said = schemaNote(text);
-  return said ? { ...file, warnings: [...(file.warnings ?? []), said] } : file;
+  return { said: schemaNote(text), batches: all, shapes };
 }
 
 /**
@@ -126,7 +151,7 @@ const PROTOCOL_OF_SCHEMA: [RegExp, string][] = [
 
 /** A note naming the file's schema from its header (FILE_SCHEMA) and the protocol it stands for; null when the header names none. */
 export function schemaNote(text: Uint8Array): string | null {
-  const head = new TextDecoder("latin1").decode(text.subarray(0, 65536));
+  const head = decodeLatin1(text.subarray(0, 65536));
   const schema = /FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'/.exec(head)?.[1];
   if (schema === undefined) return null;
   const protocol = PROTOCOL_OF_SCHEMA.find(([re]) => re.test(schema))?.[1];
@@ -140,13 +165,16 @@ export function schemaNote(text: Uint8Array): string | null {
  */
 export async function readIges(bytes: Uint8Array, load: OcctLoader, options: ReadOptions = {}): Promise<MeshFile> {
   let corrected: UnitCorrection | null = null;
-  const levels = levelsOfIges(bytes);
+  // the text read once in step.wasm (operation 55) when the program has handed it the module, else three times here
+  const side = wasm.call(55, [bytes]) as IgesTextSide | typeof NO_WASM;
+  const levels = side === NO_WASM ? levelsOfIges(bytes) : side.levels;
   // the file's own curves, points and notes, which occt does not mesh (igesWire.ts): beside its shapes, or alone when occt reads none
-  const wire = wireOfBytes(bytes);
+  const wire = side === NO_WASM ? wireOfBytes(bytes) : side.wire;
+  const sizes: (b: Uint8Array) => IgesSizes | null = side === NO_WASM ? sizesOfIges : () => (side.readable ? { raw: side.raw, unitMm: side.unitMm as number } : null);
   const hasWire = wire !== null && wire.lines.length + wire.points.length + wire.texts.length > 0;
   let file: MeshFile;
   try {
-    file = await readShapes("IGES", [bytes], (occt, b, p) => unitScaled(occt.ReadIgesFile(b, p), b, (c) => (corrected = c)), load, options.progress, levels);
+    file = await readShapes("IGES", [bytes], (occt, b, p) => unitScaled(occt.ReadIgesFile(b, p), () => sizes(b), (c) => (corrected = c)), load, options.progress, levels);
   } catch (e) {
     if (!hasWire) throw e;
     return withWire({ parts: [], skipped: {}, frame: { mm: 1, yUp: false }, tree: { symbols: [], top: { parts: [], groups: [], instances: [] } } }, wire, true);
@@ -196,6 +224,33 @@ interface IgesLevels {
   names: ReadonlyMap<number, string>;
 }
 
+/** What unitScaled reads from an IGES file's text: its extent in its own units (rawDiagonal) and its unit in millimetres. */
+interface IgesSizes {
+  raw: number | null;
+  unitMm: number;
+}
+
+/** readIges's text side as step.wasm's operation 55 gives it from one reading of the text (igesprobe.rs text_side). */
+interface IgesTextSide {
+  /** whether the text reads (unitScaled leaves occt's result as it is when it doesn't) */
+  readable: boolean;
+  levels: IgesLevels | null;
+  wire: IgesWire | null;
+  raw: number | null;
+  unitMm: number | null;
+}
+
+/** An IGES file's sizes for unitScaled (null when the bytes are not a file Rodeo can read itself). */
+function sizesOfIges(bytes: Uint8Array): IgesSizes | null {
+  let file: IgesFile;
+  try {
+    file = readIgesText(new TextDecoder("latin1").decode(bytes));
+  } catch {
+    return null;
+  }
+  return { raw: rawDiagonal(file), unitMm: unitMillimetresOf(file.global) };
+}
+
 /** The levels of an IGES file's solids and trimmed surfaces, in millimetres (null when the bytes are not a file Rodeo can read itself). */
 function levelsOfIges(bytes: Uint8Array): IgesLevels | null {
   try {
@@ -218,15 +273,11 @@ function unitWord(mm: number): string {
  * Global section (igesRead.ts): its own extent in its own units is set against occt's, and a ratio that is one
  * unit's factor (and not the file's) is taken out. A file Rodeo can't read itself is left as occt gives it.
  */
-function unitScaled(r: OcctResult, bytes: Uint8Array, said: (c: UnitCorrection) => void): OcctResult {
+function unitScaled(r: OcctResult, sizesOf: () => IgesSizes | null, said: (c: UnitCorrection) => void): OcctResult {
   if (!r.success) return r;
-  let file: IgesFile;
-  try {
-    file = readIgesText(new TextDecoder("latin1").decode(bytes));
-  } catch {
-    return r;
-  }
-  const raw = rawDiagonal(file);
+  const sizes = sizesOf();
+  if (!sizes) return r;
+  const raw = sizes.raw;
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (const m of r.meshes) {
@@ -238,7 +289,7 @@ function unitScaled(r: OcctResult, bytes: Uint8Array, said: (c: UnitCorrection) 
   }
   if (raw === null || !Number.isFinite(lo[0])) return r;
   const seen = Math.hypot(...[0, 1, 2].map((k) => (hi[k] as number) - (lo[k] as number)));
-  const correction = unitCorrection(seen, raw, unitMillimetresOf(file.global));
+  const correction = unitCorrection(seen, raw, sizes.unitMm);
   const { factor } = correction;
   if (factor !== 1) said(correction);
   if (factor !== 1) for (const m of r.meshes) for (let i = 0; i < m.attributes.position.array.length; i++) m.attributes.position.array[i] = (m.attributes.position.array[i] as number) * factor;
@@ -246,14 +297,11 @@ function unitScaled(r: OcctResult, bytes: Uint8Array, said: (c: UnitCorrection) 
 }
 
 
-/** A STEP piece's text that may hold more than B-rep solids and layers: tessellated geometry, PMI or its values. */
-const STEP_MORE = /TESSELLATED|TRIANGULATED|COORDINATES_LIST|PRESENTATION_LAYER_ASSIGNMENT|ANNOTATION_|PROPERTY_DEFINITION|GEOMETRIC_TOLERANCE|DIMENSIONAL_SIZE|POLYLINE|CAMERA_MODEL_D3/;
-
 /** The meshes of the piece being read, what was left out, and the piece's layers (a STEP piece's; null for IGES). */
 interface Walk {
   meshes: readonly OcctMesh[];
   readonly skipped: Record<string, number>;
-  layers: StepLayers | null;
+  layers: LayerTable | null;
   /** the file's B-rep solids placed in the top frame, with their layers (null when the piece has no layers or no metric unit) */
   placed: readonly PlacedSolid[] | null;
   /** a STEP piece's PMI values by product name (its Object Info sets), null when it has none */
@@ -313,51 +361,45 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
     const got: OcctResult | null = r && r.success ? r : null;
     const ok = got !== null;
     if (!ok && all.length > 1) walk.skipped["unread part"] = (walk.skipped["unread part"] ?? 0) + 1;
-    // occt gives no layers, and none of a STEP file's tessellated geometry or PMI: those are read from the piece's own
-    // text (stepLayers.ts, stepTessellated.ts, stepPmi.ts). Only a piece that holds them reads its entities (a parse)
-    const text = format === "STEP" ? new TextDecoder("latin1").decode(bytes) : "";
-    const more = format === "STEP" && STEP_MORE.test(text);
-    // a batched read also places its solids (for the names and groups a whole read gives them), so it reads the layers of every batch
-    const layers = more || shapes !== null ? layersOfStep(text) : null;
-    walk.layers = layers && text.includes("PRESENTATION_LAYER_ASSIGNMENT") ? layers : null;
-    // the solids as the file places them: a mesh takes the layer of the solid it is, by where it sits, and its product's PMI
-    const placed: PlacedFile | null = layers ? placedSolidsOf(layers) : null;
-    walk.placed = placed ? placed.solids.filter((s) => s.kind === "brep") : null;
-    walk.products = layers ? pmiSetsOf(layers, walk.skipped) : null;
+    // occt gives no layers, and none of a STEP file's tessellated geometry or PMI: those are read from the piece's own text
+    // (stepBatch.ts: step.wasm's op 1 for the batch when it is in use, else the TypeScript of it). Only a STEP piece holds them
+    const side = format === "STEP" ? batchTextOf(bytes, shapes !== null) : batchTextTs(new Uint8Array(0), false);
+    walk.layers = side.layers;
+    walk.placed = side.placed;
+    walk.products = side.products;
     for (const sets of walk.products?.values() ?? []) allPmiSets.push(sets);
+    applySkips(walk.skipped, side.pmiSkipped);
     walk.meshes = got ? got.meshes : [];
     const piece: MeshTreeNode = { parts: [], groups: [], instances: [] };
     if (got) collect(got.root, piece, walk);
-    const tess = placed ? tessellatedTreeOf(placed, text, walk.skipped, walk.products) : { node: null, count: 0 };
-    if (tess.node) mergeInto(piece, tess.node);
+    if (side.tess) applySkips(walk.skipped, side.tess.skipped);
+    const tessNode = side.tess ? tessNodeOf(side.tess.bodies, walk.products) : null;
+    const tessCount = side.tess ? side.tess.count : 0;
+    if (tessNode) mergeInto(piece, tessNode);
     // an annotation's lines and surfaces are read from every batch: the skeleton keeps a surface in each batch, but its
     // annotation's holder is in one, so each batch gives what it links, and one taken from an earlier batch is not taken again.
     // The skips are counted from the first batch only, as they were before batches
-    if (layers) {
-      const skips: Record<string, number> = {};
-      const lines = graphicalPmiOf(layers, skips).filter((l) => takeNew(seenPmi, lineKey(l), here));
-      const surfaces = graphicalPmiSurfacesOf(layers, skips).filter((x) => takeNew(seenPmi, surfaceKey(x), here));
-      if (i === 0) for (const [why, n] of Object.entries(skips)) walk.skipped[why] = (walk.skipped[why] ?? 0) + n;
-      pmiLines.push(...lines);
-      pmiSurfaces.push(...surfaces);
-      const found = savedViewsOf(layers, i === 0 ? walk.skipped : {});
-      for (const v of found) {
-        const key = `${v.name}|${v.location.join(",")}|${v.direction.join(",")}`;
-        if (seenViews.has(key)) continue;
-        seenViews.add(key);
-        views.push(v);
-      }
-      const models = found.flatMap((v) => (v.draughtingModel !== undefined ? [v.draughtingModel] : []));
-      for (const [o, at] of shownInOf(layers, models)) {
-        const into = shownIn.get(o);
-        if (into) for (const m of at) into.add(m);
-        else shownIn.set(o, at);
-      }
+    pmiLines.push(...side.lines.filter((l) => takeNew(seenPmi, lineKey(l), here)));
+    pmiSurfaces.push(...side.surfaces.filter((x) => takeNew(seenPmi, surfaceKey(x), here)));
+    if (i === 0) {
+      applySkips(walk.skipped, side.graphSkipped);
+      applySkips(walk.skipped, side.viewSkipped);
+    }
+    for (const v of side.views) {
+      const key = `${v.name}|${v.location.join(",")}|${v.direction.join(",")}`;
+      if (seenViews.has(key)) continue;
+      seenViews.add(key);
+      views.push(v);
+    }
+    for (const [o, at] of side.shownIn) {
+      const into = shownIn.get(o);
+      if (into) for (const m of at) into.add(m);
+      else shownIn.set(o, new Set(at));
     }
     for (const key of here) seenPmi.add(key);
     here.clear();
-    if (!ok && all.length === 1 && tess.count === 0) throw refusal;
-    meshCount += (got ? got.meshes.length : 0) + tess.count;
+    if (!ok && all.length === 1 && tessCount === 0) throw refusal;
+    meshCount += (got ? got.meshes.length : 0) + tessCount;
     mergeInto(top, piece);
   }
   if (meshCount === 0) throw refusal;
@@ -434,6 +476,11 @@ function countPmiHeldByNoPart(top: MeshTreeNode, sets: readonly PmiSets[], skipp
   }
 }
 
+/** Adds a batch's counts to the skipped record, in the order given (`skipped[reason] = (skipped[reason] ?? 0) + n`). */
+function applySkips(into: Record<string, number>, list: readonly Skip[]): void {
+  for (const [why, n] of list) into[why] = (into[why] ?? 0) + n;
+}
+
 /**
  * Adds a piece's tree to `into`: its parts to its parts, and each of its groups to the group of the same name
  * `into` already holds (a group named as one an earlier piece had is the same group), else as it is.
@@ -463,7 +510,7 @@ function collect(node: OcctNode, into: MeshTreeNode, walk: Walk): void {
     const on = walk.placed && box ? placedOnOf(walk.placed, mesh.attributes.position.array) : undefined;
     // a mesh takes its solid's layer where its place settles it, else the layer of its product's name
     const placedLayer = on ? on.layer : walk.placed && box ? layerOfPlacedBox(walk.placed, box) : undefined;
-    const layer = placedLayer !== undefined ? placedLayer : walk.layers && box ? layerOfMesh(walk.layers, name, box) : walk.levelOf && box ? walkLevel(walk.levelOf(name, box), walk.levelNames) : undefined;
+    const layer = placedLayer !== undefined ? placedLayer : walk.layers && box ? layerOfMeshIn(walk.layers, name, box) : walk.levelOf && box ? walkLevel(walk.levelOf(name, box), walk.levelNames) : undefined;
     // the product the mesh's solid is (by its place), else the mesh's own name: its PMI values go on its parts
     const hit = on ?? (walk.placed && box ? placedHitOf(walk.placed, box) ?? placedNearOf(walk.placed, box) : undefined);
     const sets = walk.products?.get(hit ? pmiKeyOf(hit.product, hit.definition) : name);
@@ -534,7 +581,7 @@ function partsOf(mesh: OcctMesh, name: string, walk: Walk): MeshPart[] {
     const c = rgb(face.color);
     for (let t = Math.max(0, face.first); t <= Math.min(face.last, triangles - 1); t++) colour[t] = c;
   }
-  const parts = new Map<string, MeshPart>();
+  const parts = new Map<string, MeshPartDraft>();
   for (let t = 0; t < triangles; t++) {
     const [a, b, c] = [idx[3 * t], idx[3 * t + 1], idx[3 * t + 2]];
     if (a === b || b === c || a === c || !(a < vertices && b < vertices && c < vertices)) {
@@ -550,7 +597,7 @@ function partsOf(mesh: OcctMesh, name: string, walk: Walk): MeshPart[] {
     }
     part.faces.push([...corner(pos, a), ...corner(pos, b), ...corner(pos, c)]);
   }
-  return [...parts.values()];
+  return [...parts.values()].map(flatPart);
 }
 
 /** The x, y, z of a vertex. */
@@ -563,49 +610,6 @@ function rgb(c: readonly [number, number, number]): Rgb {
   const clamp = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
   const srgb = (v: number): number => srgbEncode(clamp(v));
   return { r: srgb(c[0]), g: srgb(c[1]), b: srgb(c[2]) };
-}
-
-/** The tessellated bodies of a placed file as a tree (each body in the groups its products make), its triangles placed, and how many triangles it holds. */
-function tessellatedTreeOf(file: PlacedFile, text: string, skipped: Record<string, number>, products: ReadonlyMap<string, PmiSets> | null): { node: MeshTreeNode | null; count: number } {
-  for (const [reason, n] of Object.entries(file.skipped)) skipped[reason] = (skipped[reason] ?? 0) + n;
-  if (file.copies > 0) skipped["tessellated copy of a solid"] = (skipped["tessellated copy of a solid"] ?? 0) + file.copies;
-  const bodies = file.solids.filter((s) => s.kind === "tessellated");
-  if (bodies.length === 0) return { node: null, count: 0 };
-  // a colour the file gives a body or one of its faces, as written (sRGB), by the entity it styles
-  const colours = new Map<number, Rgb>();
-  for (const c of styledColours(text)) colours.set(c.item, { r: c.color[0], g: c.color[1], b: c.color[2] });
-  const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
-  let count = 0;
-  for (const body of bodies) {
-    let into = top;
-    for (const name of body.path) {
-      let group = into.groups.find((g) => g.name === name);
-      if (!group) {
-        group = { name, parts: [], groups: [], instances: [] };
-        into.groups.push(group);
-      }
-      into = group;
-    }
-    const name = body.product || "Body";
-    const sets = products?.get(pmiKeyOf(body.product, body.definition));
-    const extras = sets ? { extras: { step: { sets } } } : {};
-    const parts = new Map<string, MeshPart>();
-    for (const face of body.faces ?? []) {
-      const c = colours.get(face.id) ?? colours.get(body.shape);
-      const key = c ? `${c.r},${c.g},${c.b}` : "";
-      let part = parts.get(key);
-      if (!part) {
-        part = { name, faces: [], ...(c ? { color: c } : {}), ...(body.layer ? { tag: body.layer } : {}), ...extras };
-        parts.set(key, part);
-      }
-      for (const t of face.triangles) {
-        part.faces.push(t);
-        count++;
-      }
-    }
-    into.parts.push(...parts.values());
-  }
-  return { node: top, count };
 }
 
 /**
@@ -623,6 +627,6 @@ function pmiGroupOf(lines: readonly PmiLine[], surfaces: readonly PmiSurface[], 
   };
   for (const { occurrence, ...l } of lines) groupOf(l.tag ?? "PMI").lines!.push({ ...l, tag: classOf.get(occurrence) ?? "PMI" });
   // a triangulated surface is a part of its PMI class, named for its annotation, in the group of the plane it is drawn on
-  for (const s of surfaces) groupOf(s.tag).parts.push({ name: s.name || "PMI surface", faces: s.triangles, tag: classOf.get(s.occurrence) ?? "PMI" });
+  for (const s of surfaces) groupOf(s.tag).parts.push({ name: s.name || "PMI surface", ...flatFaces(s.triangles), tag: classOf.get(s.occurrence) ?? "PMI" });
   return { name: "PMI", parts: [], groups: [...byName.values()], instances: [], tag: "PMI" };
 }

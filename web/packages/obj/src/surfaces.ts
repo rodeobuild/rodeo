@@ -109,6 +109,9 @@ function setupSurface(
   if (!(pu >= 1) || !(pv >= 1)) return null;
   const range = [surf.s0, surf.s1, surf.t0, surf.t1];
   if (!range.every(Number.isFinite) || !(surf.s1 > surf.s0) || !(surf.t1 > surf.t0)) return null;
+  // a bezier's point count is its degree plus one in each direction: a degree the vertices cannot fill is refused before
+  // its knots are laid out (a huge degree would take the memory it asks for; the count check below refuses it anyway)
+  if (kind === "bezier" && (pu + 1) * (pv + 1) !== surf.refs.length) return null;
   const du = directionOf(kind, pu, knotsU);
   const dv = directionOf(kind, pv, knotsV);
   if (!du || !dv) return null;

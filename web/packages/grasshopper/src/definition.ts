@@ -97,7 +97,7 @@ const LABEL_TYPES: Record<string, string> = {
 /** The type a persistent item is stored as: its GH label, or "integer" for an int32 "number". */
 function valueType(item: GhItem): string {
   if (item.name === "number" && item.code === 3) return "integer";
-  return LABEL_TYPES[item.name] ?? item.name;
+  return Object.hasOwn(LABEL_TYPES, item.name) ? LABEL_TYPES[item.name] : item.name;
 }
 
 function text(c: GhChunk, name: string, fallback = ""): string {

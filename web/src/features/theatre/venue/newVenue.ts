@@ -11,10 +11,11 @@ import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../../../app/toolPrefs.ts";
 import { writeShowIn } from "../show.ts";
-import { AUDIENCE_KEY, VENUE_KEY, type VenueInfo } from "../showTypes.ts";
-import { STAGE_KEY } from "../stage.ts";
+import { AUDIENCE_KEY, VENUE_KEY, type VenueInfo } from "@rodeo.build/stage/showTypes";
+import { STAGE_KEY } from "@rodeo.build/stage/stageFrame";
 import { hasStageFrame, stageFrame } from "../stageTool.ts";
-import { audienceOf, DEFAULT_VENUE, VENUE_KINDS, venueParts, type VenueSpec } from "./venueShapes.ts";
+import { audienceOf, DEFAULT_VENUE, VENUE_KINDS, venueParts, type VenueSpec } from "@rodeo.build/stage/venueShapes";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import { activeScale, addSketch, classIndexOf, drawingOf, LABEL_PAPER_MM, midGrey } from "./venueDraw.ts";
 
 /** what New Venue last drew with, so the next one starts from it */
@@ -93,6 +94,7 @@ export async function newVenue(): Promise<void> {
     return;
   }
   const frame = stageFrame();
+  startStageWasm();
   const parts = venueParts(spec, LABEL_PAPER_MM * scale);
   const sets = [
     { name: "Venue-Walls", sketch: parts.walls, fill: midGrey() },

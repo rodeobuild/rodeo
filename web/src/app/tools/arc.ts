@@ -12,7 +12,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
-import { clamp, dist, ellipsePoints } from "../geom.ts";
+import { clamp, dist, ellipsePoints } from "@rodeo.build/geom/geom";
 import { ACCENT } from "../renderer.ts";
 import { ALT_KEY, BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolEnv, type ToolModes } from "../tools.ts";
 import { degLabel, drawLabel, drawMarker } from "./rotate.ts";

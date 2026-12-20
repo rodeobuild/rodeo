@@ -1,0 +1,20 @@
+# The format packages' Rust: each package that has been ported keeps its crate in <package>/rust (rodeo-<package>),
+# built to WebAssembly as <package>/<package>.wasm by `npx tsx scripts/rust.ts build` (from web/). format/rust is
+# rodeo-format, what every crate shares: JavaScript's own number and text rules, earcut, the values passed to and
+# from the TypeScript, and the WebAssembly entry points (format/rust/probe puts them to format/src/wasm.check.ts).
+# vwx/rust (the drawing helpers) is a member; vwx/rust/csg (the booleans) is built on its own, by its build.mjs.
+[workspace]
+resolver = "2"
+members = ["*/rust", "format/rust/probe"]
+exclude = ["vwx/rust/csg"]
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.85"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

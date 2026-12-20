@@ -7,15 +7,19 @@
 // spare cable between the two drop points it names; and what stands in the way when there's none.
 
 import type { EditSession, Pt } from "@rodeo.build/vwx";
-import { alongRacks, cableLength, endAllowance, type CableEnd, type LengthOptions } from "./cableLengthShapes.ts";
+import { alongRacks, cableLength, cableLengths, endAllowance, type CableEnd, type CableRun, type LengthOptions } from "@rodeo.build/stage/cableLengthShapes";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import { cableNetwork, dropPointsIn } from "./cableRoute.ts";
-import { ATTACH, joinAtDrop, joinAtOutline, nodesNear, routeLetter, shortestRoute, shortestRoutes, type Network } from "./cableRouteShapes.ts";
+import { ATTACH, joinAtDrop, joinAtOutline, nodesNear, routeLetter, shortestRoute, shortestRoutes, type Network } from "@rodeo.build/stage/cableRouteShapes";
 import type { Severity } from "./ccadChecks.ts";
 import { equipmentSpots, type EquipmentSpot } from "./equipmentItem.ts";
 import { rackFeet, rackPlace } from "./equipmentRack.ts";
 import { cableEndsOf, routeChoiceOf, type CableDevice, type circuitsIn } from "./schematic.ts";
 
 type Circuit = ReturnType<typeof circuitsIn>[number];
+
+/** thrown by prime's collecting pass once a circuit's ends are known, so the rest of its way is not worked out */
+const COLLECTED = Symbol("cable lengths collected");
 
 export interface Problem {
   readonly severity: Severity;
@@ -52,10 +56,45 @@ export function circuitRouter(s: EditSession): {
   routes(c: Circuit, o: LengthOptions): RouteChoice[];
   /** the ways between two drop points, by name, shortest first: `k` at most */
   between(a: string, b: string, k?: number): RouteChoice[];
+  /** finds every circuit's length in racks in one call, so the ways read them back (the same numbers as without it) */
+  prime(circuits: readonly Circuit[], o: LengthOptions): void;
 } {
   const spots = equipmentSpots(s.doc);
   const feet = rackFeet(s.doc);
   const rackName = (id: string): string => rackPlace(s.doc, id)?.rackId || "(no Rack ID)";
+  // the lengths in racks that prime found, by circuit, for the options it was given; while priming, the ends are collected instead
+  let primed: { o: LengthOptions; lengths: Map<string, number | null> } | null = null;
+  let collecting: { runs: CableRun[]; ids: string[] } | null = null;
+  const sameOptions = (x: LengthOptions, y: LengthOptions): boolean => x.swanNeck === y.swanNeck && x.tail === y.tail && x.floor === y.floor;
+  /** a circuit's length in racks: from prime's answer for these options, else worked out here */
+  function lengthInRacks(c: Circuit, a: CableEnd, b: CableEnd, o: LengthOptions): number | null {
+    if (collecting) {
+      collecting.runs.push({ a, b });
+      collecting.ids.push(c.id);
+      throw COLLECTED;
+    }
+    if (primed && sameOptions(primed.o, o) && primed.lengths.has(c.id)) return primed.lengths.get(c.id)!;
+    return cableLength(a, b, a.rack === b.rack ? 0 : alongRacks(feet, a.rack, b.rack), o);
+  }
+  function prime(circuits: readonly Circuit[], o: LengthOptions): void {
+    startStageWasm();
+    collecting = { runs: [], ids: [] };
+    for (const c of circuits) {
+      try {
+        // the ends are worked out as way() works them out, up to the lengths in racks, which then stop the work
+        endsOf(c, o, []);
+      } catch (err) {
+        if (err !== COLLECTED) {
+          collecting = null;
+          throw err;
+        }
+      }
+    }
+    const { runs, ids } = collecting;
+    collecting = null;
+    const lengths = cableLengths(feet, runs, o);
+    primed = { o: { ...o }, lengths: new Map(ids.map((id, i) => [id, lengths[i]!])) };
+  }
   // the cable network and its drop points, found when a circuit first needs them
   let network: Network | null = null;
   const net = (): Network => (network ??= cableNetwork(s.doc));
@@ -126,7 +165,7 @@ export function circuitRouter(s: EditSession): {
     const b = where(ends.destination, "destination");
     if (!a || !b) return none();
     // in one rack or racks side by side, as the allowances say; otherwise along the cable paths
-    const inRacks = a.rack && b.rack ? cableLength(a, b, a.rack === b.rack ? 0 : alongRacks(feet, a.rack, b.rack), o) : null;
+    const inRacks = a.rack && b.rack ? lengthInRacks(c, a, b, o) : null;
     if (inRacks !== null) return none(true, inRacks);
     if (!net().edges.length) {
       // with no cable paths, only racks side by side find the way
@@ -158,5 +197,5 @@ export function circuitRouter(s: EditSession): {
 
   const choices = (e: Ends, k?: number): RouteChoice[] => ("way" in e ? [] : shortestRoutes(net(), e.from.at, e.to.at, k).map((r) => ({ mm: r.length + e.extra, edges: r.edges, joins: [e.from.by, e.to.by] as const })));
 
-  return { net, way, routes: (c, o) => choices(endsOf(c, o, [])), between: (a, b, k) => choices(dropEnds([a, b], []), k) };
+  return { net, way, prime, routes: (c, o) => choices(endsOf(c, o, [])), between: (a, b, k) => choices(dropEnds([a, b], []), k) };
 }

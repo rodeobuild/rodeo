@@ -13,9 +13,10 @@
 // target, Towards Reference Marker the target then the marker.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist } from "../geom.ts";
-import { gridLine, nextGridLabel, offsetPath, radialPath, sideOf, turnedPath, type BubbleEnds } from "../gridLineShapes.ts";
-import { referenceMarker, type LeaderKind, type ReferenceLeader } from "../markerShapes.ts";
+import { dist } from "@rodeo.build/geom/geom";
+import { gridLine, nextGridLabel, offsetPath, radialPath, sideOf, turnedPath, type BubbleEnds } from "@rodeo.build/building/gridLineShapes";
+import { referenceMarker, type LeaderKind, type ReferenceLeader } from "@rodeo.build/stage/markerShapes";
+import { startBuildingWasm } from "../buildingWasm.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, modeForKey, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
@@ -218,6 +219,7 @@ export class GridLineTool extends BaseTool {
   }
 
   private parts(path: readonly Pt[]): Part[] | null {
+    startBuildingWasm();
     const scale = layerScale(this.env);
     if (scale === null) return null;
     const d = gridLine(path, {

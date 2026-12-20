@@ -7,10 +7,11 @@
 // shows, hides or colours, its lines, clipping planes and snapshot are counted in the message and left out:
 // they name components by IfcGuid, which Rodeo's objects do not keep yet.
 
-import { readBcf, type BcfFile } from "@rodeo.build/bcf";
+import type { BcfFile } from "@rodeo.build/bcf";
 import { bcfRows, bcfViews, freeName } from "@rodeo.build/bcf";
 import { countOf } from "@rodeo.build/vwx/meshFile";
 import { attempt } from "./commands.ts";
+import { withWasm } from "./formatWasm.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { savedViews } from "./panels/views.ts";
@@ -65,7 +66,8 @@ export async function importBcf(file: File): Promise<void> {
   if (!s) return;
   let bcf: BcfFile;
   try {
-    bcf = readBcf(new Uint8Array(await file.arrayBuffer()), file.name);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    bcf = (await withWasm(import("@rodeo.build/bcf"), "bcf")).readBcf(bytes, file.name);
   } catch (err) {
     toast(`Could not read ${file.name}: ${errorMessage(err)}`);
     return;

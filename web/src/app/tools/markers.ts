@@ -34,7 +34,7 @@
 
 import type { NewShape, ObjectInfo, Pt, Shape } from "@rodeo.build/vwx";
 import { pickObject } from "../hittest.ts";
-import { dist, signedArea } from "../geom.ts";
+import { dist, signedArea } from "@rodeo.build/geom/geom";
 import { isDerivedId } from "../scene.ts";
 import { toast } from "../toast.ts";
 import { formatArea, formatLength, formatLengthValue, millimetresPerUnit } from "@rodeo.build/vwx/units";
@@ -56,12 +56,13 @@ import {
   type Look,
   type MarkerDrawing,
   type SlopeStyle,
-} from "../markerShapes.ts";
-import { CHARACTERISTICS, featureControlFrame, type FeatureControl, type MaterialCondition } from "../gdtShapes.ts";
+} from "@rodeo.build/stage/markerShapes";
+import { CHARACTERISTICS, featureControlFrame, type FeatureControl, type MaterialCondition } from "@rodeo.build/stage/gdtShapes";
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField } from "../toolPrefs.ts";
 import { ALT_KEY, BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
 import { addPieces, drawn, layerScale, nextNumber, PlaceTool, TwoPointTool, type Part } from "./detailing.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** a bubble's diameter on paper, mm, until Preferences change it */
 export const BUBBLE_MM = 10;
@@ -661,6 +662,7 @@ export class FeatureControlFrameTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startStageWasm();
     const scale = this.scale();
     const d = scale === null ? null : featureControlFrame(this.frame, at, angle, this.textMm * scale);
     return d ? markerParts(d) : null;

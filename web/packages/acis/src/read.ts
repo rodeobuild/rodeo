@@ -10,6 +10,7 @@
 // are not checked against a file.
 
 import type { BrepBody, BrepCoedge, BrepCurve, BrepEdge, BrepFace, BrepLoop, BrepShell, BrepSurface, V3 } from "@rodeo.build/brep";
+import { decodeLatin1 } from "@rodeo.build/format";
 
 /**
  * Keywords of SAT text that stand for a flag, with the value SAB writes them as. The flag's value is
@@ -158,7 +159,7 @@ function latin1(data: Uint8Array, start: number, length: number): string {
  * a subtype's block.
  */
 function tokenizeSat(data: Uint8Array): AcisFile {
-  const text = new TextDecoder("latin1").decode(data);
+  const text = decodeLatin1(data);
   const lines = text.split("\n");
   const head = lines[0].trim().split(/\s+/).map(Number);
   if (head.length < 4 || head.slice(0, 4).some((n) => !Number.isFinite(n))) throw new AcisError("SAT header line is not four numbers");
@@ -218,6 +219,8 @@ function tokenizeSat(data: Uint8Array): AcisFile {
         if (!m) throw new AcisError(`bad string near ${JSON.stringify(source.slice(at, at + 12))}`);
         const start = stringHead.lastIndex;
         const length = Number(m[1]);
+        // a string that runs past the text is refused: the records after it would be read from nothing
+        if (start + length > source.length) throw new AcisError(`the SAT string of ${length} characters at byte ${start} runs past the end of the text`);
         values.push({ kind: "str", value: source.slice(start, start + length) });
         at = start + length;
       } else {
@@ -641,12 +644,15 @@ function readKnotVector(f: Fields, distinct: number, degree: number): { knots: n
     if (m < 1) throw new AcisError("knot multiplicity below 1");
     mults.push(m);
   }
+  const total = mults.reduce((sum, m) => sum + m, 0);
+  const count = total - degree + 1;
+  if (degree < 1 || count < degree + 1) throw new AcisError("B-spline knots do not fit their degree");
+  // each control point takes at least one value, so a count past the values left cannot be read: refused before the knots are expanded
+  if (count > f.left()) throw new AcisError("B-spline control points do not fit their record");
   const inner: number[] = [];
   values.forEach((v, i) => {
     for (let k = 0; k < mults[i]; k++) inner.push(v);
   });
-  const count = inner.length - degree + 1;
-  if (degree < 1 || count < degree + 1) throw new AcisError("B-spline knots do not fit their degree");
   return { knots: [values[0], ...inner, values[values.length - 1]], count };
 }
 
@@ -744,10 +750,17 @@ class Reader {
     this.place = scaled(transform < 0 ? IDENTITY : this.transform(transform), this.scale);
     const colour = this.colourOf(f.attribute);
     const shells: BrepShell[] = [];
+    const seenLumps = new Set<number>();
     for (let l = lump; l >= 0; ) {
+      // a chain that comes back to a lump it has read would never end: refused
+      if (seenLumps.has(l)) throw new AcisError(`lump chain of body ${index} loops back to lump ${l}`);
+      seenLumps.add(l);
       const lf = this.open(l, "lump", true);
       const next = lf.ptr();
+      const seenShells = new Set<number>();
       for (let s = lf.ptr(); s >= 0; ) {
+        if (seenShells.has(s)) throw new AcisError(`shell chain of lump ${l} loops back to shell ${s}`);
+        seenShells.add(s);
         const r = this.shell(s);
         shells.push(r.shell);
         s = r.next;
@@ -823,6 +836,7 @@ class Reader {
     const faces: BrepFace[] = [];
     const seen = new Set<number>();
     for (let fi = firstFace; fi >= 0; ) {
+      if (seen.has(fi)) throw new AcisError(`face chain of shell ${index} loops back to face ${fi}`);
       const r = this.face(fi);
       faces.push(r.face);
       seen.add(fi);
@@ -873,7 +887,10 @@ class Reader {
     if (surface < 0) throw new AcisError(`face ${index} has no surface`);
     const read = this.surfaceOf(surface);
     const loops: BrepLoop[] = [];
+    const seenLoops = new Set<number>();
     for (let li = loop; li >= 0; ) {
+      if (seenLoops.has(li)) throw new AcisError(`loop chain of face ${index} loops back to loop ${li}`);
+      seenLoops.add(li);
       const r = this.loop(li);
       loops.push(r.loop);
       li = r.next;

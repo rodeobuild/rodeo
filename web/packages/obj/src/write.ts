@@ -7,6 +7,8 @@ import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 import { layerName, meshName, shadedMeshes } from "@rodeo.build/vwx/meshExport";
 import { joinParts } from "@rodeo.build/codecs";
 import { zipFiles } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 const M_PER_MM = 0.001;
 
@@ -79,6 +81,61 @@ export interface ObjOutput {
  * textured mesh is the plain form, with no `mtllib`, and no files.
  */
 export function objFiles(meshes: readonly ObjMesh[], names: ObjNames, base?: string): ObjOutput {
+  const lib = fileBase(base ?? "model");
+  const textured = base !== undefined && meshes.some((m) => textureOf(m, names) !== undefined);
+  return objFilesWasm(meshes, names, lib, textured) ?? objFilesTs(meshes, names, base);
+}
+
+/**
+ * objFiles' pure step in obj.wasm (write.rs, op 3): the names, colours and pictures are resolved here, the lines are
+ * made there. Undefined when no module is in use, so the TypeScript writes the file.
+ */
+function objFilesWasm(meshes: readonly ObjMesh[], names: ObjNames, lib: string, textured: boolean): ObjOutput | undefined {
+  if (!wasm.inUse()) return undefined;
+  const layerNames: string[] = [];
+  const layerStarts: number[] = [];
+  const objectNames: string[] = [];
+  const colours: number[] = [];
+  const keys: string[] = [];
+  const opacities: number[] = [];
+  const textures: number[] = [];
+  const exts: number[] = [];
+  const triangles: Float32Array[] = [];
+  const uvs: Float32Array[] = [];
+  const pictures = new Map<number, { ext: "png" | "jpg"; image: Uint8Array }>();
+  let layer = "";
+  for (const m of meshes) {
+    const start = m.layerId !== layer;
+    if (start) layer = m.layerId;
+    layerNames.push(start ? names.layer(layer) : "");
+    layerStarts.push(start ? 1 : 0);
+    objectNames.push(names.object(m.objectId));
+    const [r, g, b] = rgb(m.color);
+    colours.push(r, g, b);
+    const tex = textured ? textureOf(m, names) : undefined;
+    keys.push(tex ? `t${tex.index}|${m.opacity}` : `${m.color.toLowerCase()}|${m.opacity}`);
+    opacities.push(m.opacity);
+    textures.push(tex ? tex.index : 0);
+    exts.push(tex ? (tex.ext === "png" ? 1 : 2) : 0);
+    if (tex && !pictures.has(tex.index)) pictures.set(tex.index, { ext: tex.ext, image: tex.image });
+    triangles.push(m.triangles);
+    uvs.push(tex && m.uvs ? m.uvs : new Float32Array());
+  }
+  const out = wasm.call(3, [textured, lib, layerNames, layerStarts, objectNames, colours, keys, opacities, textures, exts, triangles, uvs]);
+  if (out === NO_WASM) return undefined;
+  const r = out as { parts: string[]; mtl: string; images: number[] };
+  const files: [string, Uint8Array][] = [];
+  if (textured) {
+    files.push([`${lib}.mtl`, new TextEncoder().encode(r.mtl)]);
+    for (const index of r.images) {
+      const p = pictures.get(index)!;
+      files.push([`tex${index}.${p.ext}`, p.image]);
+    }
+  }
+  return { obj: `${lib}.obj`, parts: r.parts, files: textured ? files : [] };
+}
+
+function objFilesTs(meshes: readonly ObjMesh[], names: ObjNames, base?: string): ObjOutput {
   const lib = fileBase(base ?? "model");
   const textured = base !== undefined && meshes.some((m) => textureOf(m, names) !== undefined);
   const out: string[] = ["# Rodeo 3D model", "# units: metres, y up"];

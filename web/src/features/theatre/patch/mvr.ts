@@ -7,9 +7,9 @@
 // instrument's mode, footprint, power, weight and beam. Left out: trusses and other scene objects, the meshes, and
 // any colour finer than the gel's approximate one.
 
-import { DEFAULT_TYPE, fixtureType, type Fixture } from "../fixture.ts";
-import { colorOf } from "../gels.ts";
-import type { StageFrame } from "../stage.ts";
+import { DEFAULT_TYPE, fixtureType, type Fixture } from "@rodeo.build/stage/fixture";
+import { colorOf } from "@rodeo.build/stage/gels";
+import type { StageFrame } from "@rodeo.build/stage/stageFrame";
 import { parseGdtf, parseXml, unescapeXml, type GdtfFixture, type GdtfMode, type XmlElement } from "@rodeo.build/gdtf";
 import { GDTF_MANUFACTURER, gdtfFile, gdtfFileName, type GdtfType } from "@rodeo.build/gdtf";
 import { absoluteOf, inOrder, isPatched } from "./patch.ts";

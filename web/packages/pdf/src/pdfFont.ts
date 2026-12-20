@@ -87,7 +87,7 @@ export function parseFontProgram(b: Uint8Array): FontProgram | null {
 
 /** A Type 1 font's encoding, from the cleartext part before `eexec`; null when it names none. */
 function type1Names(b: Uint8Array): (string | null)[] | null {
-  const all = String.fromCharCode(...b.subarray(0, Math.min(b.length, 1 << 20)));
+  const all = latin1Of(b.subarray(0, Math.min(b.length, 1 << 20)));
   const clear = all.slice(0, Math.max(0, all.indexOf("eexec")) || all.length);
   const at = clear.indexOf("/Encoding");
   if (at < 0) return null;
@@ -106,6 +106,13 @@ function type1Names(b: Uint8Array): (string | null)[] | null {
 }
 
 // ---- CFF ---------------------------------------------------------------------------------------
+
+/** The Latin-1 text of some bytes, in pieces: one call taking every byte as an argument throws past about 110,000 of them. */
+function latin1Of(b: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+  return s;
+}
 
 /** A CFF INDEX at `off`: its items and the offset just past it. */
 function cffIndex(b: Uint8Array, off: number): { items: Uint8Array[]; end: number } {
@@ -181,7 +188,7 @@ function cffNames(b: Uint8Array): { names: (string | null)[] | null; glyphs: (st
   const sidName = (sid: number): string | null => {
     if (sid < CFF_STANDARD_STRINGS.length) return CFF_STANDARD_STRINGS[sid];
     const s = strings.items[sid - CFF_STANDARD_STRINGS.length];
-    return s ? String.fromCharCode(...s) : null;
+    return s ? latin1Of(s) : null;
   };
   const csOff = dict.get(17)?.[0] ?? 0;
   const glyphCount = cffIndex(b, csOff).items.length;
@@ -268,12 +275,15 @@ function cmapMap(t: Uint8Array, off: number): Map<number, number> | null {
     const starts = ends + 2 * segs + 2;
     const deltas = starts + 2 * segs;
     const ranges = deltas + 2 * segs;
+    // a valid table maps each code once, so 0x10000 steps cover it: a corrupt one that overlaps its segments stops there
+    let steps = 0;
     for (let s = 0; s < segs; s++) {
       const end = v.getUint16(ends + 2 * s);
       const start = v.getUint16(starts + 2 * s);
       const delta = v.getInt16(deltas + 2 * s);
       const ro = v.getUint16(ranges + 2 * s);
-      for (let c = start; c <= end && c < 0xffff; c++) {
+      for (let c = start; c <= end && c < 0xffff && steps < 0x10000; c++) {
+        steps++;
         let g: number;
         if (ro === 0) g = (c + delta) & 0xffff;
         else {
@@ -293,11 +303,17 @@ function cmapMap(t: Uint8Array, off: number): Map<number, number> | null {
     }
   } else if (format === 12) {
     const groups = v.getUint32(12);
+    // a valid table maps each code once, so its steps are the map's size and this cap is the one above; a corrupt one
+    // whose groups overlap (steps that set no new code) stops after as many steps
+    let steps = 0;
     for (let i = 0; i < groups && map.size < 0x20000; i++) {
       const start = v.getUint32(16 + 12 * i);
       const end = v.getUint32(20 + 12 * i);
       const g = v.getUint32(24 + 12 * i);
-      for (let c = start; c <= end && map.size < 0x20000; c++) map.set(c, g + c - start);
+      for (let c = start; c <= end && map.size < 0x20000 && steps < 0x20000; c++) {
+        steps++;
+        map.set(c, g + c - start);
+      }
     }
   } else return null;
   return map;

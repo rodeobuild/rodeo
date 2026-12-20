@@ -19,7 +19,7 @@
 // Axes: MilkShape is y up. A file does not say its units, so `frame` is left unset; the points come in as they are.
 // The handedness is checked against the other Wuson models in the public samples (docs/formats/ms3d.md).
 
-import { baseKey, type MeshModel, type MeshPart, type MeshTexture } from "@rodeo.build/format";
+import { baseKey, decodeLatin1, type MeshModel, type MeshPart, type MeshTexture, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 import { pictureOf } from "@rodeo.build/codecs";
 
 const HEADER = "MS3D000000";
@@ -30,7 +30,7 @@ const MATERIAL_SIZE = 361;
 function cstring(bytes: Uint8Array, at: number, len: number): string {
   let end = at;
   while (end < at + len && bytes[end] !== 0) end++;
-  return new TextDecoder("latin1").decode(bytes.subarray(at, end));
+  return decodeLatin1(bytes.subarray(at, end));
 }
 
 export function readMs3d(bytes: Uint8Array, _name: string, files?: ReadonlyMap<string, Uint8Array>): MeshModel {
@@ -143,7 +143,7 @@ export function readMs3d(bytes: Uint8Array, _name: string, files?: ReadonlyMap<s
 
   const parts: MeshPart[] = [];
   groups.forEach((g, gi) => {
-    const part: MeshPart = { name: g.name || `group ${gi + 1}`, faces: [] };
+    const part: MeshPartDraft = { name: g.name || `group ${gi + 1}`, faces: [] };
     const mat = g.material >= 0 && g.material < materials.length ? materials[g.material] : undefined;
     if (mat) {
       part.color = { r: mat.diffuse[0], g: mat.diffuse[1], b: mat.diffuse[2] };
@@ -167,7 +167,7 @@ export function readMs3d(bytes: Uint8Array, _name: string, files?: ReadonlyMap<s
       part.faces.push([...pts[0]!, ...pts[1]!, ...pts[2]!]);
       if (part.uvs) part.uvs.push([t.s[0], t.t[0], t.s[1], t.t[1], t.s[2], t.t[2]]);
     }
-    if (part.faces.length) parts.push(part);
+    if (part.faces.length) parts.push(flatPart(part));
   });
 
   if (parts.length === 0) throw new Error("the MilkShape 3D file has no triangles to draw");

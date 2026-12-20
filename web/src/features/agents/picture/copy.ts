@@ -5,9 +5,9 @@
 
 import { commitEdit } from "../../../app/raster/layerOps.ts";
 import { imageBox, nextLayerName, readRaster } from "../../../app/raster/pixels.ts";
-import { pickPixels, rectBox, trimRect } from "../../../app/raster/imageMath.ts";
+import { pickPixels, rectBox, trimRect } from "@rodeo.build/raster/imageMath";
 import { boxInCanvas, cropRaster } from "../../../app/raster/scripted.ts";
-import { maskFor, setPixelSelection } from "../../../app/raster/selection.ts";
+import { maskFor, setPixelSelection } from "@rodeo.build/raster/selection";
 import { canvasOf, gridOf, layerArg, layerName, writable, type Args } from "./common.ts";
 
 const ALL_SIDES = { top: true, bottom: true, left: true, right: true };

@@ -10,7 +10,7 @@ import type { ObjectInfo, Pt, Vec3 } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { ACCENT, LIGHT_RING_PX } from "../renderer.ts";
 import { store } from "../state.ts";
-import { CEILING, MEASURE_LIMIT, defaultLightElevation, layerTop } from "../lightHeight.ts";
+import { CEILING, MEASURE_LIMIT, defaultLightElevation, layerTop } from "@rodeo.build/stage/lightHeight";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolEnv, type ToolModes } from "../tools.ts";
 

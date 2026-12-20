@@ -9,6 +9,9 @@
 import type { Pt } from "@rodeo.build/vwx/types";
 import type { DxfEntity, DxfShape, DxfStyle } from "@rodeo.build/dxf/read";
 import type { XmlNode } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { pathDataOfFlat, type FlatPathData } from "./dwfFlat.ts";
+import { wasm } from "./wasm.ts";
 
 /** An affine map [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f (the SVG and XPS MatrixTransform convention). */
 export type Affine = readonly [number, number, number, number, number, number];
@@ -51,6 +54,22 @@ export interface SubPath {
 
 /** The XPS mini-language's commands turned into sub-paths. Curves and arcs are sampled. */
 export function parsePathData(data: string): { subpaths: SubPath[]; evenOdd: boolean; unknown: number } {
+  // from WASM_MIN_PATH_CHARS (about 300 commands) dwf.wasm's flat answer is faster, first call and warm (dwfPathRoute.check.ts,
+  // 2026-12-19, after the module read numbers and wrote its answer flat without a Value tree: 6,439 characters (250 commands)
+  // wins by 3% on the first call, 6,988 (275) ties, 8,360 (300) wins by 21% and 9,100 (350) by 10%, 10,610 (400) by 20%,
+  // 16,592 (600) by 33%; warm the module wins from 50 commands); the same subpaths either way
+  if (data.length >= WASM_MIN_PATH_CHARS) {
+    const r = wasm.call(3, [data]);
+    if (r !== NO_WASM) return pathDataOfFlat(r as FlatPathData);
+  }
+  return parsePathDataTs(data);
+}
+
+/** The character count from which parsePathData goes to dwf.wasm (see there). */
+export const WASM_MIN_PATH_CHARS = 8_000;
+
+/** parsePathData in TypeScript, the same answer (dwf.wasm's operation 2 gives the same objects, as its check shows). */
+export function parsePathDataTs(data: string): { subpaths: SubPath[]; evenOdd: boolean; unknown: number } {
   const out: { pts: Pt[]; closed: boolean }[] = [];
   let cur: { pts: Pt[]; closed: boolean } | null = null;
   let pos = 0;
@@ -65,9 +84,12 @@ export function parsePathData(data: string): { subpaths: SubPath[]; evenOdd: boo
   const skipWs = (): void => {
     while (pos < n && /[\s,]/.test(data[pos]!)) pos++;
   };
+  // sticky: the number at pos, read in full however long it is (a window would cut a long one short)
+  const numberAt = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/y;
   const num = (): number | null => {
     skipWs();
-    const m = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/.exec(data.slice(pos, pos + 64));
+    numberAt.lastIndex = pos;
+    const m = numberAt.exec(data);
     if (!m) return null;
     pos += m[0].length;
     return Number(m[0]);
@@ -149,7 +171,7 @@ export function parsePathData(data: string): { subpaths: SubPath[]; evenOdd: boo
       const v: number[] = [];
       for (let i = 0; i < arity; i++) {
         const x = num();
-        if (x === null) { v.length = -1; break; }
+        if (x === null) break;
         v.push(x);
       }
       if (v.length !== arity) { unknown++; break; }

@@ -15,6 +15,7 @@ import { decodeGbXml, parseGbXml } from "./read.ts";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
 import { parseXml, type XmlNode } from "@rodeo.build/codecs";
+import { faceCount, facesOf, facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -37,7 +38,7 @@ function throwsWith(f: () => unknown, text: string): boolean {
 /** The area of a part's triangles, in the file's squared units (or mm² where the part holds mm). */
 function areaOf(p: MeshPart | undefined): number {
   let total = 0;
-  for (const f of p?.faces ?? []) {
+  for (const f of facesOfMaybe(p) ?? []) {
     for (let t = 0; t + 8 < f.length; t += 9) {
       const ax = f[t + 3] - f[t];
       const ay = f[t + 4] - f[t + 1];
@@ -189,7 +190,7 @@ ${rect([0, 0, 0], 0, 90, 10, 8)}
   const win = f.parts.find((p) => p.tag === "FixedWindow");
   check(!!wall && near(areaOf(wall), 30 - 2), `a rectangle-only wall with a rectangle-only opening: 30 - 2 m² (got ${areaOf(wall)})`);
   check(!!win && near(areaOf(win), 2), `the opening given in its surface's axes is 2 m² (got ${areaOf(win)})`);
-  const xs = wall ? wall.faces.flat().filter((_, i) => i % 3 === 0) : [];
+  const xs = wall ? facesOf(wall).flat().filter((_, i) => i % 3 === 0) : [];
   check(xs.length > 0 && Math.min(...xs) >= -10 - 1e-9 && Math.max(...xs) <= 1e-9, "the wall runs west from its corner (x from -10 to 0)");
 }
 
@@ -373,7 +374,7 @@ if (dir) {
       let openings = 0;
       let faces = 0;
       for (const p of f.parts) {
-        faces += p.faces.length;
+        faces += faceCount(p);
         const isOpening = (p.extras as { ifc?: { psets?: Record<string, unknown> } } | undefined)?.ifc?.psets?.["gbXML Opening"] !== undefined;
         if (isOpening) openings++;
         else surfaces[p.tag ?? "?"] = (surfaces[p.tag ?? "?"] ?? 0) + 1;

@@ -6,12 +6,12 @@
 import { h } from "../../../app/dom.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import { naturalCompare } from "../fixture.ts";
-import { colorOf, hexOf } from "../gels.ts";
+import { naturalCompare } from "@rodeo.build/stage/fixture";
+import { colorOf, hexOf } from "@rodeo.build/stage/gels";
 import { fixtures } from "../instrument.ts";
 import { levelOf, onLevels, setLevels } from "../levels.ts";
 import { readShow, writeShow } from "../show.ts";
-import { LOOKS_KEY, type Look } from "../showTypes.ts";
+import { LOOKS_KEY, type Look } from "@rodeo.build/stage/showTypes";
 import { downloadText } from "../ui.ts";
 import { easeInOut, levelsBetween } from "./crossfade.ts";
 import { cueListAsc } from "./cues.ts";

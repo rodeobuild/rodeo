@@ -16,6 +16,8 @@ import { DIM_FIELDS, DIM_HANDLE_CODES, DIM_ENTRY_FLAG, DIM_TEXT_FIELDS, dimStyle
 import { dimensionData, dimensionFlags, dimensionParts, dimensionTypeOf, measurementOf } from "./dwgDimension.ts";
 import { DWG_HEADER_DEFAULTS } from "./dwgHeaderDefaults.ts";
 import { VIEWPORT_DEFAULTS, type ViewportFields, viewportData, viewportHandles } from "./dwgViewport.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 const DEG = Math.PI / 180;
 const MARKER = "AC1015";
@@ -231,10 +233,12 @@ function objectMapBytes(entries: readonly [number, number][]): Uint8Array {
   let prevHandle = 0;
   let prevAt = 0;
   for (const [handle, at] of entries) {
-    const steps = [...unsignedStep(handle - prevHandle), ...signedStep(at - prevAt)];
+    let steps = [...unsignedStep(handle - prevHandle), ...signedStep(at - prevAt)];
     if (body.length + steps.length > 2030) {
       run(body);
       body = [];
+      // each run counts its steps from handle 0 at place 0, as the reader (and AutoCAD's files) count them
+      steps = [...unsignedStep(handle), ...signedStep(at)];
     }
     body.push(...steps);
     prevHandle = handle;
@@ -967,8 +971,44 @@ export function exportDwg(doc: VwxDocument): { bytes: Uint8Array; report: DwgWri
   return { bytes: out.bytes, report: { ...out.report, skipped } };
 }
 
-/** The DWG 2000 file of an AutoCAD 2000 DXF text (what exportDxf writes with version "2000"). */
+/**
+ * What the file takes from outside the text: the save time (Date.now()) and the drawing's two GUIDs (version 4, in
+ * braces, upper case). The module has no clock or randomness, so the caller gathers them here and passes them on.
+ */
+export interface WriteEnv {
+  readonly now: number;
+  readonly fingerprint: string;
+  readonly version: string;
+}
+
+/** The save time and the two GUIDs now (the fingerprint first, then the version, as the header has them). */
+export function writeEnvironment(): WriteEnv {
+  // a random version 4 GUID in braces, as randomUUID makes it (from the random bytes the package may use)
+  const guid = (): string => {
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6]! & 0x0f) | 0x40;
+    b[8] = (b[8]! & 0x3f) | 0x80;
+    const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+    return `{${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}}`.toUpperCase();
+  };
+  const now = Date.now();
+  const fingerprint = guid();
+  return { now, fingerprint, version: guid() };
+}
+
+/**
+ * The DWG 2000 file of an AutoCAD 2000 DXF text (what exportDxf writes with version "2000"). The module (wasm.ts) writes
+ * it once a program hands it over; dwgFromDxfTs is the TypeScript the file falls back to, with the same save time and GUIDs.
+ */
 export function dwgFromDxf(text: string): { bytes: Uint8Array; report: DwgWriteReport } {
+  const env = writeEnvironment();
+  const out = wasm.call(2, [text, env.now, env.fingerprint, env.version]);
+  if (out !== NO_WASM) return out as { bytes: Uint8Array; report: DwgWriteReport };
+  return dwgFromDxfTs(text, env);
+}
+
+/** dwgFromDxf in TypeScript, for a given save time and GUIDs (the module gives the same file from them). */
+export function dwgFromDxfTs(text: string, env: WriteEnv): { bytes: Uint8Array; report: DwgWriteReport } {
   const enc = new Encoder();
   const dxf = parseDxf(text);
   const tables = tablesOf(dxf);
@@ -1013,11 +1053,13 @@ export function dwgFromDxf(text: string): { bytes: Uint8Array; report: DwgWriteR
     // an anonymous block (a dimension's *D block) has group 70's bit 1, as the DXF gives it
     d.bit(num(r, 70) & 1 ? 1 : 0); // anonymous
     d.bit(0); // has attributes
-    d.bit(0); // xref
-    d.bit(0); // overlaid
+    // an external reference's block (its BLOCK's group 70 bit 4, bit 8 when overlaid) keeps its file's path (its group 1)
+    const xflags = parts ? num(parts.block, 70) : 0;
+    d.bit(xflags & 4 ? 1 : 0); // xref
+    d.bit(xflags & 8 ? 1 : 0); // overlaid
     d.bit(0); // xref loaded (sample_2000's block records have it 0)
     d.bd3({ x: 0, y: 0, z: 0 });
-    d.tv(""); // xref path
+    d.tv(parts && xflags & 4 ? (first(parts.block, 1) ?? "") : ""); // xref path
     // the R2000 tail: one non-zero RC for each INSERT that places the block, then a 0 terminator, the description (empty)
     // and the preview size (0, no preview bytes)
     for (let k = 0; k < inserts.length; k++) d.rc(1);
@@ -1041,7 +1083,7 @@ export function dwgFromDxf(text: string): { bytes: Uint8Array; report: DwgWriteR
   writeDictionaries(dxf, enc, fresh);
   // what stage 1 leaves out is counted by type, in the model space, the paper space and the blocks
   for (const list of [modelEntities, paperEntities, ...[...blocks.values()].map((b) => b.entities)]) countSkips(list, blockHandles, enc);
-  return assemble(dxf, enc, tables, fresh.vpEntHdr);
+  return assemble(dxf, enc, tables, fresh.vpEntHdr, env);
 }
 
 /** The handles of the symbol tables and their records, by table name and by entry name. */
@@ -1850,7 +1892,7 @@ function classesData(): Uint8Array {
 // ---- the file ----------------------------------------------------------------------------------------
 
 /** The header variables' values: the sample's defaults, the DXF's where it gives them, and the handles this file holds. */
-function headerValues(dxf: DxfParts, handseed: number, handles: ReadonlyMap<string, number>): Map<string, unknown> {
+function headerValues(dxf: DxfParts, handseed: number, handles: ReadonlyMap<string, number>, env: WriteEnv): Map<string, unknown> {
   const out = new Map<string, unknown>(Object.entries(DWG_HEADER_DEFAULTS));
   const point = (name: string): Vec3 | undefined => {
     const ps = dxf.header.get(name);
@@ -1875,7 +1917,7 @@ function headerValues(dxf: DxfParts, handseed: number, handles: ReadonlyMap<stri
   out.set("HANDSEED", handseed);
   // the drawing is made and saved now, it has been open no time, and it is a drawing of its own: its fingerprint and
   // version GUIDs are new (the sample's would make every written file look like the one drawing to AutoCAD)
-  const now = Date.now();
+  const now = env.now;
   for (const t of ["TDCREATE", "TDUPDATE"]) {
     out.set(`${t}_DAYS`, Math.floor(now / 86400000) + 2440588);
     out.set(`${t}_MS`, now % 86400000);
@@ -1884,16 +1926,8 @@ function headerValues(dxf: DxfParts, handseed: number, handles: ReadonlyMap<stri
     out.set(`${t}_DAYS`, 0);
     out.set(`${t}_MS`, 0);
   }
-  // a random version 4 GUID in braces, as randomUUID makes it (from the random bytes the package may use)
-  const guid = (): string => {
-    const b = crypto.getRandomValues(new Uint8Array(16));
-    b[6] = (b[6]! & 0x0f) | 0x40;
-    b[8] = (b[8]! & 0x3f) | 0x80;
-    const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
-    return `{${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}}`.toUpperCase();
-  };
-  out.set("FINGERPRINTGUID", guid());
-  out.set("VERSIONGUID", guid());
+  out.set("FINGERPRINTGUID", env.fingerprint);
+  out.set("VERSIONGUID", env.version);
   for (const [name, h] of handles) out.set(name, h);
   return out;
 }
@@ -1971,7 +2005,7 @@ function headerData(items: readonly HeaderItem[], values: ReadonlyMap<string, un
 }
 
 /** The file: its fixed header with the locators, the second copy of the header, the preview, the header, the classes, the objects, the object map and the measurement. */
-function assemble(dxf: DxfParts, enc: Encoder, tables: Tables, vpEntHdr: number): { bytes: Uint8Array; report: DwgWriteReport } {
+function assemble(dxf: DxfParts, enc: Encoder, tables: Tables, vpEntHdr: number, env: WriteEnv): { bytes: Uint8Array; report: DwgWriteReport } {
   let maxHandle = 0;
   for (const h of enc.objects.keys()) maxHandle = Math.max(maxHandle, h);
   const seedText = dxf.header.get("$HANDSEED")?.find((p) => p.code === 5)?.value;
@@ -2002,9 +2036,9 @@ function assemble(dxf: DxfParts, enc: Encoder, tables: Tables, vpEntHdr: number)
   handles.set("BLOCK_RECORD_MODEL_SPACE", spaces.map((r) => (first(r, 2) === "*Model_Space" ? handle(r, 5) : 0)).find((h) => h !== 0) ?? 0);
   handles.set("BLOCK_RECORD_PAPER_SPACE", spaces.map((r) => (first(r, 2) === "*Paper_Space" ? handle(r, 5) : 0)).find((h) => h !== 0) ?? 0);
 
-  const headerSection = sectionBytes(SENTINEL.headerStart, headerData(headerItemsFor(1015), headerValues(dxf, handseed, handles)).finish(), SENTINEL.headerEnd);
+  const headerSection = sectionBytes(SENTINEL.headerStart, headerData(headerItemsFor(1015), headerValues(dxf, handseed, handles, env)).finish(), SENTINEL.headerEnd);
   const classes = sectionBytes(SENTINEL.classesStart, classesData(), SENTINEL.classesEnd);
-  const second = secondHeader();
+  const second = secondHeader(env.now);
   const preview = new Uint8Array([...SENTINEL.imageStart, 1, 0, 0, 0, 0]);
 
   const headerAt = SECOND_AT + second.length + preview.length;
@@ -2068,9 +2102,8 @@ function putLong(b: Uint8Array, at: number, v: number): void {
 }
 
 /** The sample's second header (AC1015 sample_2000.dwg, bytes 0x61 to 0xdc), with its two date pairs set to the save time. */
-function secondHeader(): Uint8Array {
+function secondHeader(now: number): Uint8Array {
   const bytes = Uint8Array.from(SECOND_HEADER_HEX.match(/../g) ?? [], (h) => parseInt(h, 16));
-  const now = Date.now();
   const pair = new Uint8Array(8);
   putLong(pair, 0, Math.floor(now / 86400000) + 2440588);
   putLong(pair, 4, now % 86400000);

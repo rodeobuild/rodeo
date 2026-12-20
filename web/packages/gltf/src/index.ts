@@ -3,15 +3,48 @@
 // a binary glTF (.glb) from the drawing's 3D model. No DOM and no Node APIs: it runs the same in a browser, a worker,
 // Node, Deno or Bun.
 
-import type { FormatLib, MeshModel } from "@rodeo.build/format";
+import { NO_WASM, type FormatLib, type MeshModel } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { gltfSpec } from "./info.ts";
-import { parseGltf } from "./read.ts";
+import { parseGltf as parseGltfTs } from "./read.ts";
+import { decodeExponential as decodeExponentialTs, decodeMeshopt as decodeMeshoptTs, decodeOctahedral as decodeOctahedralTs, decodeQuaternion as decodeQuaternionTs, type MeshoptMode } from "./meshopt.ts";
+import { wasm } from "./wasm.ts";
 import { exportGlb } from "./write.ts";
 
 export { gltfSpec } from "./info.ts";
-export { parseGltf } from "./read.ts";
-export { exportGlb } from "./write.ts";
+export { exportGlb, glbFlat, moduleWritesGlb, writeGlb } from "./write.ts";
+export { wasm } from "./wasm.ts";
+
+/**
+ * A .glb, or a .gltf whose buffers are data: URIs or files given beside it (`files`, by lower-case base name). Read in
+ * gltf.wasm once `wasm` has the module, else in TypeScript (read.ts); the same model either way. A refusal is a plain
+ * Error with the same message either way.
+ */
+export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>, facesOnly = false): MeshModel {
+  const model = wasm.call(0, [bytes, files ?? null, facesOnly]);
+  return model === NO_WASM ? parseGltfTs(bytes, files, facesOnly) : (model as MeshModel);
+}
+
+/** The meshopt decoders (meshopt.ts), read in gltf.wasm once `wasm` has the module, else in TypeScript; the same bytes either way. */
+export function decodeMeshopt(mode: MeshoptMode, count: number, stride: number, src: Uint8Array): Uint8Array {
+  const out = wasm.call(1, [mode, count, stride, src]);
+  return out === NO_WASM ? decodeMeshoptTs(mode, count, stride, src) : (out as Uint8Array);
+}
+
+export function decodeExponential(bytes: Uint8Array): Uint8Array {
+  const out = wasm.call(2, [bytes]);
+  return out === NO_WASM ? decodeExponentialTs(bytes) : (out as Uint8Array);
+}
+
+export function decodeOctahedral(bytes: Uint8Array, stride: number): Uint8Array {
+  const out = wasm.call(3, [bytes, stride]);
+  return out === NO_WASM ? decodeOctahedralTs(bytes, stride) : (out as Uint8Array);
+}
+
+export function decodeQuaternion(bytes: Uint8Array): Uint8Array {
+  const out = wasm.call(4, [bytes]);
+  return out === NO_WASM ? decodeQuaternionTs(bytes) : (out as Uint8Array);
+}
 
 /** The format with its reader (a MeshModel of the scene, with its tree of parts and symbols) and writer (every layer of the drawing's 3D model as a .glb). */
 export const gltf: FormatLib<MeshModel, VwxDocument> = {

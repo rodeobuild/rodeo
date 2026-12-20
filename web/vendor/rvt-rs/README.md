@@ -7,6 +7,9 @@ model's levels, elements, geometry and parameters with it, in the import's worke
 (`src/app/revitImport.worker.ts`) in the browser and directly under Node in the checks.
 
 - Version: v0.27.0 (commit 72b8b6d8), `rvt-wasm` crate, release profile, no wasm-opt.
+- Inflate: flate2 on its zlib-rs backend (pure Rust, `default-features = false`) instead of miniz_oxide. The
+  patch's Cargo.toml hunk makes that change; it is about 4 to 5% off the read on a 57 MB file, and the 695-file hash
+  pass (JSON, glTF, IFC) matches the miniz build.
 - Upstream now does what Rodeo's patch did on v0.15.0 for: saved graphics on Revit 2015 to 2022,
   external symbols with no `m_GRepId`, flip controls (GBiFlipControl), curved edges whose fixed
   parameter drifts, cylinders with two loops, trims that are not the rectangle of their
@@ -54,7 +57,13 @@ model's levels, elements, geometry and parameters with it, in the import's worke
     them, and kept where the whole fills its box or ends at the top its records give it (the top
     of its path plus its type's highest rail).
 - Built with rustc 1.97.1 and wasm-bindgen 0.2.118 (`--target web --out-name rvt`).
-- `rvt_bg.wasm` sha256 `b2918b3da3cf915a47764271cf698aecb9a16c6a060f3e4ae9ad970b1212f9a0`.
+- WebAssembly SIMD (`+simd128`, from the patch's `.cargo/config.toml`): memchr's substring search, which every
+  research pass runs, takes its packed-pair path instead of the scalar fallback. The open of a 57 MB Revit 2026
+  file (Node, fresh process, three runs each) went from 4.7 to 5.1 s to 4.1 to 4.6 s, with the same JSON and glTF bytes.
+  Needs WebAssembly SIMD: every current browser has it (Safari from 16.4).
+- `rvt_bg.wasm` sha256 `aab0bb1860c70a88b040b009f8e39dda9a57667792f03e2f33daa5f482b83b8c`. The 0xff-run memo (`RevitFile::ff_run_starts`): each partition's runs of `0xff` are found once per open, not once per Level scan. The same JSON and glTF bytes as the previous build on omar and on the public samples rst 2014, 2016, 2017, 2018, 2022, 2024 and 2026, rme 2025, magnetar 2023 and rac 2023.
+- `savedProvenance: false` (the editor's open path) leaves out each saved element's `source` JSON and its record's
+  body digest, which the open never reads (about 70 ms of body_sha256 per open on omar). Default true.
 - `vendor/rvt-rs-detail`, the slow last pass the import's worker runs once the drawing is open,
   is still v0.15.0 (its own README).
 

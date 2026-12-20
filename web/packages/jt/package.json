@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/jt",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Read Siemens JT (.jt) files, versions 8 to 10: the scene graph with its transforms, names and colours, and the tri-strip shapes, plain or packed. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -13,19 +13,21 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./jt.wasm": "./jt.wasm"
   },
   "files": [
     "dist/",
+    "jt.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",
     "NOTICES.md"
   ],
   "dependencies": {
-    "@rodeo.build/codecs": "0.1.0",
-    "@rodeo.build/format": "0.1.0",
-    "@rodeo.build/vwx": "0.2.0"
+    "@rodeo.build/codecs": "0.1.1",
+    "@rodeo.build/format": "0.2.1",
+    "@rodeo.build/vwx": "0.2.1"
   },
   "homepage": "https://rodeo.build",
   "repository": {

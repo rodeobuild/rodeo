@@ -11,6 +11,11 @@ import type { Pt } from "@rodeo.build/vwx/types";
 import type { DxfEntity, DxfShape, Pair } from "./read.ts";
 
 const DEG = Math.PI / 180;
+/** A group's value as a number: Number(value.trim()), with an empty value not a number (Number("") would be 0). */
+function numText(value: string): number {
+  const t = value.trim();
+  return t === "" ? NaN : Number(t);
+}
 /** Angle step when an arc that crosses the boundary is cut, in degrees. */
 const ARC_STEP_DEG = 4;
 
@@ -26,12 +31,12 @@ const ARC_STEP_DEG = 4;
 export function clipOf(pairs: readonly Pair[]): Pt[] | null {
   const num = (code: number, fallback: number): number => {
     const p = pairs.find((q) => q.code === code);
-    const n = p ? Number(p.value.trim()) : NaN;
+    const n = p ? numText(p.value) : NaN;
     return Number.isFinite(n) ? n : fallback;
   };
   if (num(71, 1) === 0) return null;
-  const xs = pairs.filter((p) => p.code === 10).map((p) => Number(p.value.trim()));
-  const ys = pairs.filter((p) => p.code === 20).map((p) => Number(p.value.trim()));
+  const xs = pairs.filter((p) => p.code === 10).map((p) => numText(p.value));
+  const ys = pairs.filter((p) => p.code === 20).map((p) => numText(p.value));
   let pts: Pt[] = [];
   for (let i = 0; i < Math.min(xs.length, ys.length); i++) if (Number.isFinite(xs[i]) && Number.isFinite(ys[i])) pts.push({ x: xs[i], y: ys[i] });
   if (pts.length === 2) {
@@ -44,7 +49,7 @@ export function clipOf(pairs: readonly Pair[]): Pt[] | null {
     ];
   }
   if (pts.length < 3) return null;
-  const forties = pairs.filter((p) => p.code === 40).map((p) => Number(p.value.trim()));
+  const forties = pairs.filter((p) => p.code === 40).map((p) => numText(p.value));
   if (forties.length >= 24 && forties.every(Number.isFinite)) {
     const toBlock = forties.slice(-24, -12);
     const toFrame = inverse(forties.slice(-12));

@@ -6,9 +6,9 @@
 
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
-import { keyDrawing, keyRows, type KeyCorner, type KeyOptions } from "../../../app/equipmentKeyShapes.ts";
+import { keyDrawing, keyRows, type KeyCorner, type KeyOptions } from "@rodeo.build/stage/equipmentKeyShapes";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../../app/ext.ts";
-import { lightingDevice } from "../../../app/lightingDeviceShapes.ts";
+import { lightingDevice } from "@rodeo.build/stage/lightingDeviceShapes";
 import { showDialog } from "../../../app/menubar.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
@@ -17,10 +17,11 @@ import { placedDrawing } from "../../../app/tools/circulation.ts";
 import { markerParts } from "../../../app/tools/markers.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
 import type { EditSession, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
-import { colorOf } from "../gels.ts";
-import { INSTRUMENT } from "../fixture.ts";
+import { colorOf } from "@rodeo.build/stage/gels";
+import { INSTRUMENT } from "@rodeo.build/stage/fixture";
 import { fixtures } from "../instrument.ts";
 import { SHOW_DATA } from "../show.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const EQUIPMENT_KEY = "Equipment Summary Key";
 
@@ -178,6 +179,7 @@ function drawInto(s: EditSession, id: string): void {
 
 /** Places a key at `at`, listing one position's equipment if it's given, and selects it. */
 export function placeKey(layerId: string, at: Pt, angle = 0, position?: string): void {
+  startStageWasm();
   const r = attempt(EQUIPMENT_KEY, (s) =>
     s.batch(() => {
       const specs = fields().map((f) => (position && f.name === FIELD.position ? { ...f, value: position } : f));

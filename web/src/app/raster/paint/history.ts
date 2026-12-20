@@ -2,7 +2,7 @@
 // session (before any of its strokes). Only the last few pictures are kept; the oldest is forgotten
 // first. Pictures are copies, so a stroke never changes them.
 
-import { cloneRaster, type Raster } from "../types.ts";
+import { cloneRaster, type Raster } from "@rodeo.build/raster/types";
 
 /** How many pictures keep their history. */
 const KEEP = 8;

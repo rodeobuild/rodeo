@@ -12,7 +12,7 @@
 
 import type { Attributes, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
-import { bearingText, constrainedEnd, drawingToGeo, eastNorth, formatDegrees, geodesic, geoToDrawing, graticuleLines, graticuleProblem, greatCirclePath, parseDegrees, type DegreeStyle, type Georef, type Graticule } from "../geoShapes.ts";
+import { bearingText, constrainedEnd, drawingToGeo, eastNorth, formatDegrees, geodesic, geoToDrawing, graticuleLines, graticuleProblem, greatCirclePath, parseDegrees, type DegreeStyle, type Georef, type Graticule } from "@rodeo.build/site/geoShapes";
 import { documentGeoref, ensureGeoref, setDocumentGeoref, surveyPointSetup } from "../georef.ts";
 import { colorMatcher } from "../pdfImport.ts";
 import { store } from "../state.ts";

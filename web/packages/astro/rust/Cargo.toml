@@ -1,0 +1,20 @@
+[package]
+name = "rodeo-astro"
+version = "0.1.0"
+description = "@rodeo.build/astro in Rust: the sun, moon and tide maths of the studies, built to WebAssembly as astro.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); a crate using this one as a library takes
+# rodeo-astro = { path = "../../astro/rust", default-features = false }
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }

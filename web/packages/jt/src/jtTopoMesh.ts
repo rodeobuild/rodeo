@@ -17,6 +17,19 @@ const CDP_ARITHMETIC = 3;
 const CDP_CHOPPER = 4;
 const CDP_MOVE_TO_FRONT = 5;
 
+/** The longest run of one value a zero-width BITLENGTH codetext may give (its values read no bits). */
+const MAX_UNIFORM_RUN = 1 << 24;
+
+/** How deep a chopper or move-to-front packet may nest its own packets: real files nest one or two. */
+const MAX_CDP_DEPTH = 32;
+
+/** The most slots a dual mesh may hold, and the most one record may have. */
+const MAX_MESH_SLOTS = 1 << 27;
+const MAX_RECORD_SLOTS = 1 << 24;
+
+/** The largest magnitude a stream symbol may have: the NULL codec gives 32 bits, so this admits every real one. */
+const MAX_SYMBOL = 2 ** 32;
+
 // ---------------------------------------------------------------------------------------------------------------
 // Bits and bytes
 // ---------------------------------------------------------------------------------------------------------------
@@ -32,6 +45,7 @@ export class MsbBits {
   /** The next `n` bits as an unsigned number; `n` below 1 reads nothing. */
   u(n: number): number {
     if (n < 1) return 0;
+    if (n > 32) throw new Error("a JT topology field wider than 32 bits");
     if (this.pos + n > this.end) throw new Error("a JT topology codetext runs past its bit length");
     let v = 0;
     for (let i = 0; i < n; i++) {
@@ -87,6 +101,7 @@ export function decodeBitlength2(codeText: Uint8Array, bitLength: number, expect
     const minSymbol = b.i(minBits);
     const maxSymbol = b.i(maxBits);
     const width = bitFieldWidth(maxSymbol - minSymbol);
+    if (width === 0 && expected > MAX_UNIFORM_RUN) throw new Error("a JT bitlength codetext of zero width runs too long");
     while (out.length < expected) out.push(b.u(width) + minSymbol);
   } else {
     const mean = b.i(32);
@@ -96,12 +111,15 @@ export function decodeBitlength2(codeText: Uint8Array, bitLength: number, expect
     const incr = 2 ** (valBits - 1) - 1;
     let curWidth = 0;
     for (let i = 0; i < expected; ) {
+      const before = b.pos;
       let delta: number;
       do {
         delta = b.i(valBits);
         curWidth += delta;
       } while (delta === decr || delta === incr);
       const run = b.u(lenBits);
+      // a run of nothing that reads no bits would loop for ever: the stream is damaged
+      if (run === 0 && b.pos === before) throw new Error("a JT bitlength codetext makes no progress");
       for (let j = 0; j < run; j++) out.push(b.i(curWidth) + mean);
       i += run;
     }
@@ -133,6 +151,7 @@ export function decodeBitlength3(codeText: Uint8Array, bitLength: number, expect
     const minSymbol = nibbler();
     const maxSymbol = nibbler();
     const width = bitFieldWidth(maxSymbol - minSymbol);
+    if (width === 0 && expected > MAX_UNIFORM_RUN) throw new Error("a JT bitlength codetext of zero width runs too long");
     while (out.length < expected) out.push(b.u(width) + minSymbol);
   } else {
     const mean = nibbler();
@@ -225,7 +244,8 @@ function readMk2(s: CdpSource): ProbEntry[][] {
  * The two differ in the codecs allowed, the chopper's shortcut, the probability table, and whether a table's
  * out-of-band values are always or only when it has them.
  */
-export function readCdp(s: CdpSource, major: 9 | 10): number[] {
+export function readCdp(s: CdpSource, major: 9 | 10, depth = 0): number[] {
+  if (depth > MAX_CDP_DEPTH) throw new Error("a JT topology packet nests too deep");
   const valueCount = takeI32(s);
   if (valueCount <= 0) return [];
   const codec = takeU8(s);
@@ -233,16 +253,16 @@ export function readCdp(s: CdpSource, major: 9 | 10): number[] {
   if (!allowed.includes(codec)) throw new Error(`the JT ${major} codec type ${codec} is not read`);
   if (codec === CDP_CHOPPER) {
     const chopBits = takeU8(s);
-    if (major === 9 && chopBits === 0) return readCdp(s, major);
+    if (major === 9 && chopBits === 0) return readCdp(s, major, depth + 1);
     const valueBias = takeI32(s);
     const valueSpanBits = takeU8(s);
-    const msb = readCdp(s, major);
-    const lsb = readCdp(s, major);
+    const msb = readCdp(s, major, depth + 1);
+    const lsb = readCdp(s, major, depth + 1);
     return msb.map((m, i) => (lsb[i] | (m << (valueSpanBits - chopBits))) + valueBias);
   }
   if (codec === CDP_MOVE_TO_FRONT) {
-    const values = readCdp(s, major);
-    const offsets = readCdp(s, major);
+    const values = readCdp(s, major, depth + 1);
+    const offsets = readCdp(s, major, depth + 1);
     return moveToFront(values, offsets);
   }
   if (codec === CDP_NULL) {
@@ -265,11 +285,11 @@ export function readCdp(s: CdpSource, major: 9 | 10): number[] {
   if (codec === CDP_ARITHMETIC) {
     if (major === 9) {
       tables = readMk2(s);
-      oob = readCdp(s, major);
+      oob = readCdp(s, major, depth + 1);
     } else {
       const mk3 = readMk3(s);
       tables = mk3.tables;
-      if (mk3.hasOutOfBand) oob = readCdp(s, major);
+      if (mk3.hasOutOfBand) oob = readCdp(s, major, depth + 1);
     }
     if (codeTextLength === 0 && oob.length === valueCount) return oob;
   }
@@ -331,11 +351,20 @@ export class DualVFMesh {
   private readonly vf: number[] = [];
   private readonly fv: number[] = [];
 
+  /** Slots the mesh has taken so far, in both rings: a corrupt count must not allocate without limit. */
+  private slots = 0;
+
+  private reserve(n: number): void {
+    if (n > MAX_RECORD_SLOTS || this.slots + n > MAX_MESH_SLOTS) throw new Error("a JT topology asks for too many slots");
+    this.slots += n;
+  }
+
   newVtx(valence: number): number {
     const id = this.vtx.length;
     const r: VtxRec = { cVal: 0, iVFI: -1, grp: -1, flags: 0 };
     this.vtx.push(r);
     if (valence !== 0) {
+      this.reserve(valence);
       r.cVal = valence;
       r.iVFI = this.vf.length;
       for (let k = 0; k < valence; k++) this.vf.push(-1);
@@ -344,6 +373,7 @@ export class DualVFMesh {
   }
 
   newFace(cDeg: number): number {
+    this.reserve(cDeg);
     const id = this.face.length;
     this.face.push({ cDeg, cEmpty: cDeg, iFVI: this.fv.length });
     for (let k = 0; k < cDeg; k++) this.fv.push(-1);
@@ -375,11 +405,14 @@ export class DualVFMesh {
   }
 
   setVtxFace(v: number, s: number, f: number): void {
-    this.vf[this.vtx[v].iVFI + s] = f;
+    const idx = this.vtx[v].iVFI + s;
+    if (idx >= MAX_MESH_SLOTS) throw new Error("a JT topology writes past its slots");
+    this.vf[idx] = f;
   }
 
   setFaceVtx(f: number, s: number, v: number): void {
     const idx = this.face[f].iFVI + s;
+    if (idx >= MAX_MESH_SLOTS) throw new Error("a JT topology writes past its slots");
     if (this.fv[idx] !== v) this.face[f].cEmpty -= 1;
     this.fv[idx] = v;
   }
@@ -731,6 +764,13 @@ class MeshDecoder {
  * Returns the rings of coordinate indices, and the number of coordinates the topology uses.
  */
 export function decodeTopology(t: TopoStreams): { rings: number[][]; vertexCount: number } {
+  // Every symbol is a whole number of modest size: the decoder indexes its slots with them (checked here, once).
+  const streams: number[][] = [...t.degrees, t.valences, t.groups, t.flags, ...t.masks30, t.masks30Next, t.masks4, t.highMasks, t.splitFaces, t.splitPositions];
+  for (const list of streams) {
+    for (const x of list) {
+      if (!Number.isInteger(x) || Math.abs(x) > MAX_SYMBOL) throw new Error("a JT topology symbol is not a whole number of a sane size");
+    }
+  }
   const mesh = new MeshDecoder(t).run();
   const rings: number[][] = [];
   for (let v = 0; v < mesh.vtx.length; v++) {

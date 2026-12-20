@@ -4,12 +4,12 @@
 // through commitEdit (layerOps.ts). The canvas is the bottom picture's box and pixel size.
 
 import type { BBox, ObjectInfo } from "@rodeo.build/vwx";
-import { anchoredBox, extensionColour, flipRaster, intersectBox, layGrid, placeRaster, rectBox, resampleTo, trimRect, turnBox, turnRaster, unionBox, type Extension, type Grid, type Rgba, type TrimBased, type TrimSides } from "./imageMath.ts";
+import { anchoredBox, extensionColour, flipRaster, intersectBox, layGrid, placeRaster, rectBox, resampleTo, trimRect, turnBox, turnRaster, unionBox, type Extension, type Grid, type Rgba, type TrimBased, type TrimSides } from "@rodeo.build/raster/imageMath";
 import { commitEdit, canvasOf, guarded, type PictureEdit } from "./layerOps.ts";
-import { type ResampleMethod } from "./resample.ts";
+import { type ResampleMethod } from "@rodeo.build/raster/resample";
 import { imageBox, layerImages, ppiOf, readRaster, type DocCanvas } from "./pixels.ts";
-import { pixelSelection, setPixelSelection } from "./selection.ts";
-import { maskBounds, type Raster, type Rgb } from "./types.ts";
+import { pixelSelection, setPixelSelection } from "@rodeo.build/raster/selection";
+import { maskBounds, type Raster, type Rgb } from "@rodeo.build/raster/types";
 import { toast } from "../toast.ts";
 
 /** A picture's grid: its box and pixel size. */

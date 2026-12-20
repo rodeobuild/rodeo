@@ -20,4 +20,6 @@ A Stop hook (`.claude/hooks/format-ledger-reminder.mjs`) reminds you once when a
 
 Formats are moving one by one into packages others can use, in `web/packages/<name>` (`@rodeo.build/<name>`); [web/packages/README.md](web/packages/README.md) has the contract and the recipe for moving one. A package's code imports nothing from the editor, the DOM or Node; its versions live in its `src/info.ts` (not versions.ts). After changing one, run `npx tsx scripts/packages.ts check` from `web/` (and `write` when its versions changed).
 
+The packages are being ported to Rust one at a time, each keeping its TypeScript: [web/packages/RUST.md](web/packages/RUST.md) has the layout, the porting rules (same values to the bit) and the checks. After changing a package's Rust, rebuild its `.wasm` (`npx tsx scripts/rust.ts build <name>`) in the same commit.
+
 This repository is public: never name, quote or describe a private sample file, its layers, text or client in the ledger or anywhere else; call it "a private sample".

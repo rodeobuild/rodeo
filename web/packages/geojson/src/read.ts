@@ -180,7 +180,8 @@ function featureRecords(f: unknown, tally: Tally): GeoRecord[] {
   if (typeof f !== "object" || f === null || Array.isArray(f)) throw new Error("a feature in a GeoJSON file isn't an object");
   const o = f as Record<string, unknown>;
   if (o.type !== "Feature") throw new Error(`a GeoJSON feature has the type "${String(o.type)}" instead of "Feature"`);
-  const props: Record<string, unknown> = {};
+  // without a prototype, so a property named "__proto__" is a key like any other (Object.assign into {} would lose it)
+  const props: Record<string, unknown> = Object.create(null);
   if (o.properties !== null && o.properties !== undefined) {
     if (typeof o.properties !== "object" || Array.isArray(o.properties)) throw new Error("a feature's properties aren't an object");
     Object.assign(props, o.properties);
@@ -189,11 +190,17 @@ function featureRecords(f: unknown, tally: Tally): GeoRecord[] {
   return recordsOf(props, geometryParts(o.geometry, tally));
 }
 
+/**
+ * The message for text that is not JSON. It is fixed here (not the engine's own JSON.parse wording, which differs by
+ * engine), so the Rust reader in geojson.wasm gives the same message.
+ */
+const NOT_JSON = "it isn't GeoJSON: its text isn't JSON";
+
 /** The text of a file as its JSON objects: one object, or one per record (text sequences and newline-delimited files). */
 function documents(text: string): unknown[] {
   try {
     return [JSON.parse(text)];
-  } catch (whole) {
+  } catch {
     // one JSON text per line (RFC 8142's text sequences use the record separator, 0x1E, and a line end)
     const pieces = text
       .split(/[\x1e\n]/)
@@ -204,10 +211,10 @@ function documents(text: string): unknown[] {
       try {
         out.push(JSON.parse(piece));
       } catch {
-        throw new Error(`it isn't GeoJSON: ${whole instanceof Error ? whole.message : "its text isn't JSON"}`);
+        throw new Error(NOT_JSON);
       }
     }
-    if (!out.length) throw new Error(`it isn't GeoJSON: ${whole instanceof Error ? whole.message : "its text isn't JSON"}`);
+    if (!out.length) throw new Error(NOT_JSON);
     return out;
   }
 }

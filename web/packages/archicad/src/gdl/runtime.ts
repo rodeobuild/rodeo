@@ -136,14 +136,18 @@ export class Space {
 
   /** DEL n; DEL n, begin (from the begin-th, 1-based, counted from the bottom of the running script) */
   del(n = 1, begin?: number): void {
-    n = Math.max(0, Math.min(Math.round(n), this.stack.length - this.base));
+    // NaN removes none (a NaN length throws in JavaScript); an absurd count is capped by the stack
+    const count = Number.isNaN(n) ? 0 : Math.max(0, Math.min(Math.round(n), this.stack.length - this.base));
     if (begin === undefined) {
-      this.stack.length -= n;
-      this.products.length -= n;
+      this.stack.length -= count;
+      this.products.length -= count;
       return;
     }
-    const from = this.base + Math.max(0, Math.round(begin) - 1);
-    this.stack.splice(from, n);
+    // begin counts from 1 at the running script's first push; NaN is the first, and a begin past the stack's end
+    // removes none (it used to grow `products` with holes, or splice from 0)
+    const first = Number.isNaN(begin) ? 0 : Math.max(0, Math.round(begin) - 1);
+    const from = this.base + Math.min(first, this.stack.length - this.base);
+    this.stack.splice(from, count);
     this.rebuild(from);
   }
 
@@ -212,7 +216,32 @@ export function arcSegments(state: DrawState, radius: number, angle: number): nu
   if (state.toler !== null && state.toler > 0 && radius > state.toler) n = Math.PI / Math.acos(1 - state.toler / radius);
   else if (state.radius) n = radius <= state.radius.min ? 6 : radius >= state.radius.max ? 36 : 6 + (30 * (radius - state.radius.min)) / (state.radius.max - state.radius.min);
   else n = Math.max(3, state.resol);
-  return Math.max(1, Math.ceil(n * turn));
+  const count = Math.max(1, Math.ceil(n * turn));
+  // An infinite count (an infinite radius with TOLER, or an infinite RESOL) is no arc to divide: one segment. The loops
+  // over the segments would otherwise never end. A finite count past MAX_ARC_SEGMENTS (a huge RESOL, or an arc of
+  // millions of degrees) is cut to it: no drawing has an arc of that many segments, and the points would run out of memory.
+  if (count === Infinity) return 1;
+  return Math.min(count, MAX_ARC_SEGMENTS);
+}
+
+/** The most segments one arc is divided into (see arcSegments). */
+export const MAX_ARC_SEGMENTS = 1 << 20;
+
+/**
+ * The share of a triangulation's quadratic work charged to the budget: a polygon of n corners is charged n² / this,
+ * rounded up (whole charges, so the TypeScript and the Rust, which sum them in different orders, count alike). Ear
+ * clipping's inner step is far cheaper than an instruction, so a profile of tens of thousands of corners (a few seconds)
+ * still draws while one of hundreds of thousands (minutes) is cut short.
+ */
+export const TRIANGULATE_SHARE = 64;
+
+/**
+ * A count cut to what the budget has room for: the least of `n` and the room left at `perUnit` charged each (at least
+ * one unit, so a command that has no room left still makes its smallest body; the budget warning follows at the next
+ * instruction). A NaN count stays NaN, as Math.min leaves it.
+ */
+export function fitCount(room: number, n: number, perUnit = 1): number {
+  return Math.min(n, Math.max(1, Math.floor(room / Math.max(1, perUnit))));
 }
 
 // ---- 3D output -------------------------------------------------------------------------------------
@@ -343,6 +372,13 @@ export class PartMaterials {
   private readonly textures = new Map<string, { index: number; mask: number }>();
   private readonly masks: number[] = [];
 
+  /** The materials of a run the module made (its defined materials in their order, from BASE), for get: no names or textures, which a finished run doesn't read. */
+  static fromDefined(list: readonly DefinedMaterial[]): PartMaterials {
+    const m = new PartMaterials();
+    m.list.push(...list);
+    return m;
+  }
+
   define(name: string, m: DefinedMaterial): number {
     const index = PartMaterials.BASE + this.list.length;
     this.list.push(m);
@@ -410,6 +446,16 @@ export interface Runtime {
   attributeIndex(kind: "material" | "texture" | "fill" | "lineType" | "pen" | "style" | "profile" | "buildingMaterial" | "buildingMaterialSurface", name: string): number;
   /** something the interpreter didn't do (an unknown command, a bad argument): counted, not thrown */
   warn(what: string): void;
+  /**
+   * Charges the budget for arc points made: the segments an arc is divided into (arcSegments' count).
+   * A count that is not finite charges nothing.
+   */
+  spend(n: number): void;
+  /**
+   * The budget left: instructions the run has yet to spend. A command that makes points or faces caps its counts by it
+   * (fitCount) before it makes them, so a script past its budget gets a body cut short, never an out-of-memory.
+   */
+  room(): number;
   /** the running part's binary 3D model, for BINARY (absent or null when it has none) */
   readonly binary?: () => Binary3d | null;
 }
@@ -426,4 +472,9 @@ export function registerCommands(table: Record<string, Command>): void {
 
 export function commandOf(name: string): Command | undefined {
   return commands.get(name);
+}
+
+/** Every registered command's name, upper case, in registration order (the Rust port's list: gdl/ts_commands.rs). */
+export function commandNames(): string[] {
+  return [...commands.keys()];
 }

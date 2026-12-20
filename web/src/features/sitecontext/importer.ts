@@ -5,13 +5,13 @@
 // the terrain's points and contours, the buildings' bases) are exported for check.ts.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { pixelOf, terrainGridSize, terrainZoom, tilesCovering, type GeoBox, type GeoPoint } from "./geo.ts";
-import { clipFeatures, type Rect } from "./clip.ts";
-import { featuresFromOverpass, OSM_KINDS, overpassQuery, type OsmKind } from "./osm.ts";
-import type { Pt3, SiteCategory, SiteFeature, SiteTerrain } from "./model.ts";
+import { pixelOf, terrainGridSize, terrainZoom, tilesCovering, type GeoBox, type GeoPoint } from "@rodeo.build/site/geo";
+import { clipFeatures, type Rect } from "@rodeo.build/site/clip";
+import { featuresFromOverpass, OSM_KINDS, overpassQuery, type OsmKind } from "@rodeo.build/site/osm";
+import type { Pt3, SiteCategory, SiteFeature, SiteTerrain } from "@rodeo.build/site/model";
 import { fetchOverpass, fetchTerrainTile } from "./services.ts";
-import { contours, gridHeightAt, Mosaic, sampleGrid, simplifyContour } from "./terrain.ts";
-import { polygonCentroid } from "./shapes.ts";
+import { contours, gridHeightAt, Mosaic, sampleGrid, simplifyContour } from "@rodeo.build/site/terrain";
+import { polygonCentroid } from "@rodeo.build/site/shapes";
 
 /** The terrain grid's frame: how many samples across and up, over a rectangle of the drawing (mm). */
 export interface GridFrame {

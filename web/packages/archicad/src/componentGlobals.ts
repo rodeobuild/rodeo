@@ -101,6 +101,9 @@ const unit = (p: Vec2): Vec2 => {
   const l = Math.hypot(p.x, p.y);
   return { x: p.x / l, y: p.y / l };
 };
+/** A per-GUID record's number for a key of its own: Object.hasOwn, so a key that names an Object.prototype member gives nothing. */
+const ownNumber = (record: Readonly<Record<string, number>>, key: string): number | undefined =>
+  Object.hasOwn(record, key) ? record[key] : undefined;
 const median = (v: readonly number[]): number => {
   const s = [...v].sort((a, b) => a - b);
   const m = s.length >> 1;
@@ -237,7 +240,8 @@ function partsOfStair(read: ArchicadRead, stair: Stair): StairParts {
 
 /** The stair's typical rise (between distinct tread levels) and going (between step lines), or null when the stair has none. */
 function stairDefaults(steps: readonly { a: Vec2; b: Vec2 }[], treads: readonly PlacedObject[]): { rise: number; going: number } | null {
-  const levels = [...new Set(treads.map((t) => Math.round(t.position.z * 1e4)))].sort((a, b) => a - b).map((v) => v / 1e4);
+  // A level that is not finite is left out: the sort's comparator gives NaN for it, so it would move the other levels.
+  const levels = [...new Set(treads.map((t) => Math.round(t.position.z * 1e4)).filter(Number.isFinite))].sort((a, b) => a - b).map((v) => v / 1e4);
   const rises = levels.slice(1).map((z, i) => z - levels[i]).filter((d) => d > 0.01);
   const mids = steps.map((l) => ({ x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 }));
   const spacing = mids.slice(1).map((m, i) => Math.hypot(m.x - mids[i].x, m.y - mids[i].y)).filter((d) => d > EPS);
@@ -343,7 +347,7 @@ function treadGlobals(stair: Stair, guid: string, steps: readonly { a: Vec2; b: 
   };
   const frame = treadFrame(steps, origin, angle);
   if (!frame) return placeholder();
-  const thickness = stair.treadThickness[guid];
+  const thickness = ownNumber(stair.treadThickness, guid);
   if (thickness !== undefined) out.set("TREAD_THICKNESS", thickness);
   if (schemeTread(stair, steps, origin, frame, out)) return;
   const lines = linesFrom(steps, origin, frame);
@@ -509,9 +513,9 @@ function riserGlobals(
   const rise = riserRise(treads, steps, origin);
   const height = rise ?? defaults?.rise;
   if (height !== undefined) out.set("RISER_HEIGHT", height);
-  const thickness = stair.riserThickness[guid];
+  const thickness = ownNumber(stair.riserThickness, guid);
   if (thickness !== undefined) out.set("RISER_THICKNESS", thickness);
-  const slant = stair.riserSlant[guid];
+  const slant = ownNumber(stair.riserSlant, guid);
   if (slant !== undefined) out.set("RISER_SLANT_ANGLE", slant);
 }
 
@@ -559,7 +563,7 @@ function stringerGlobals(stair: Stair, steps: readonly { a: Vec2; b: Vec2 }[], p
   local.forEach((p, i) => {
     const rise = i + 1 < local.length ? local[i + 1].z - p.z : i > 0 ? p.z - local[i - 1].z : 0;
     const tread = treadAt[i];
-    const thick = tread?.owner ? (stair.treadThickness[tread.owner.guid] ?? 0) : 0;
+    const thick = tread?.owner ? (ownNumber(stair.treadThickness, tread.owner.guid) ?? 0) : 0;
     geometry.push(p.x, p.y, p.z, 0, riserSlant, 0, Math.max(0, rise), thick, 0);
   });
   const n = local.length;

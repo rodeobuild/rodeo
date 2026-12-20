@@ -4,7 +4,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { ACCENT } from "../renderer.ts";
 import { labelLevels, labelWork, onContoursAt, setPlacedLabels, siteContourAt, takeLabelStart, type LabelWork } from "../siteModel.ts";
-import { labelsAlong } from "../siteModelShapes.ts";
+import { labelsAlong } from "@rodeo.build/site/siteModelShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { modeForKey, type Painter, type PointerInfo, type ToolEnv, type ToolModes } from "../tools.ts";

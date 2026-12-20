@@ -4,7 +4,7 @@
 
 import type { Row } from "../../menu.ts";
 import type { CommandSpec } from "../run.ts";
-import type { Raster } from "../types.ts";
+import type { Raster } from "@rodeo.build/raster/types";
 import { targetImage } from "../pixels.ts";
 
 /** Off unless one image is selected: the reason says what to do. */
@@ -44,7 +44,7 @@ function nowRow(label: string, title: string, load: () => Promise<(src: Raster, 
 /** Modify › Bitmap › Adjustments (the rows the Photoshop look places in Image › Adjustments). */
 export function ADJUST_ROWS(): Row[] {
   const specs = () => import("./specs.ts");
-  const tone = () => import("./tone.ts");
+  const tone = () => import("@rodeo.build/raster/adjust/tone");
   return [
     dialogRow("Brightness/Contrast…", () => specs().then((s) => s.brightnessSpec())),
     dialogRow("Levels…", () => specs().then((s) => s.levelsSpec())),
@@ -75,7 +75,7 @@ export function ADJUST_ROWS(): Row[] {
 /** Modify › Bitmap › Mode: Bitmap…, Grayscale, Indexed Color… and RGB Color. */
 export function MODE_ROWS(): Row[] {
   const specs = () => import("./specs.ts");
-  const tone = () => import("./tone.ts");
+  const tone = () => import("@rodeo.build/raster/adjust/tone");
   return [
     dialogRow("Bitmap…", () => specs().then((s) => s.bitmapSpec())),
     nowRow("Grayscale", "Grayscale", () => tone().then((t) => t.grayscale)),
@@ -87,7 +87,7 @@ export function MODE_ROWS(): Row[] {
 
 /** Modify › Bitmap › Auto Tone, Auto Contrast and Auto Color. */
 export function AUTO_ROWS(): Row[] {
-  const tone = () => import("./tone.ts");
+  const tone = () => import("@rodeo.build/raster/adjust/tone");
   return [
     nowRow("Auto Tone", "Auto Tone", () => tone().then((t) => t.autoTone)),
     nowRow("Auto Contrast", "Auto Contrast", () => tone().then((t) => t.autoContrast)),

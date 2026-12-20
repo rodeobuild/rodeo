@@ -4,7 +4,8 @@
 import { appContext } from "../../../app/ext.ts";
 import { store } from "../../../app/state.ts";
 import type { BBox, EditSession, ObjectInfo, Pt, VwxDocument } from "@rodeo.build/vwx";
-import { NUMBER_DIRECTIONS, positionUnder, type NumberDirection } from "./numbering.ts";
+import { NUMBER_DIRECTIONS, positionUnder, type NumberDirection } from "@rodeo.build/stage/hangingNumbering";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const HANGING_POSITION = "Hanging Position";
 
@@ -90,5 +91,6 @@ export function hangingPositions(): readonly HangingPosition[] {
 
 /** The position a load placed at `p` goes on, or null. */
 export function positionAt(p: Pt): HangingPosition | null {
+  startStageWasm();
   return positionUnder(hangingPositions(), p, ATTACH_MM);
 }

@@ -8,7 +8,7 @@
 import binaryUrl from "@mediapipe/tasks-vision/vision_wasm_internal.wasm?url";
 import loaderUrl from "@mediapipe/tasks-vision/vision_wasm_internal.js?url";
 import type { ImageSegmenter, InteractiveSegmenterLegacy, MPMask } from "@mediapipe/tasks-vision";
-import type { Mask, Raster } from "../types.ts";
+import type { Mask, Raster } from "@rodeo.build/raster/types";
 import { bilinear, modelSize, sumClasses, toMask } from "./maths.ts";
 
 /** The parts of a person the selfie model tells apart. "person" is everything but the background. */

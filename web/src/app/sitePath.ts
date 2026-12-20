@@ -9,11 +9,11 @@ import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { registerModifierSource, registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
-import { slopeLabel } from "./gradeShapes.ts";
+import { slopeLabel } from "@rodeo.build/site/gradeShapes";
 import { showDialog } from "./menubar.ts";
 import { placeAtNextClick } from "./placeAt.ts";
 import { modelsIn, modifierClass, nearColour, pen, surfaceHeightAt, terrainOf, updateSiteModels } from "./siteModel.ts";
-import type { Pt3, SiteModifier } from "./siteModelShapes.ts";
+import type { Pt3, SiteModifier } from "@rodeo.build/site/siteModelShapes";
 import {
   boundarySections,
   fittedProfile,
@@ -35,7 +35,7 @@ import {
   type CrossProfile,
   type ProfilePoint,
   type Section,
-} from "./sitePathShapes.ts";
+} from "@rodeo.build/site/sitePathShapes";
 import { layerScaleOf } from "./spaces.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";

@@ -13,7 +13,9 @@
 // ISO 10303-28 form buildingSMART publishes with IFC4_ADD2_TC1.xsd (element per entity, attributes for
 // simple values, child elements for entities and lists, `ref` and `id`, lowercase enumerations).
 import * as lib from "web-ifc";
+import { NO_WASM } from "@rodeo.build/format";
 import { IFC_KINDS } from "./ifcKinds.ts";
+import { wasm } from "./wasm.ts";
 
 /** One attribute of an entity: its name as the schema spells it, and its kind (see ifcKinds.ts). */
 interface AttrInfo {
@@ -446,7 +448,17 @@ function schemaOf(name: string): SchemaIndex {
 }
 
 /** The IFC-JSON text as SPF, with the notes for what was not written (inverse attributes). */
+/**
+ * The IFC-JSON text as SPF, with the notes for what was not written (inverse attributes). Read in ifc.wasm (../rust/src/text.rs)
+ * once the program hands the module over; the TypeScript below gives the same text and notes either way.
+ */
 export function ifcJsonToSpfWithNotes(text: string): Output {
+  // the module holds the schema tables (rust/src/schema_tables.bin, schemaTablesBlob's); the TypeScript asks web-ifc itself
+  const out = wasm.inUse() ? wasm.call(30, [text]) : NO_WASM;
+  return out === NO_WASM ? ifcJsonToSpfWithNotesTs(text) : (out as Output);
+}
+
+export function ifcJsonToSpfWithNotesTs(text: string): Output {
   let root: unknown;
   try {
     root = JSON.parse(text);
@@ -715,7 +727,15 @@ function entityName(s: SchemaIndex, name: string): string {
 }
 
 /** IFC-XML as SPF text: what `parseIfc` reads. Throws an Error naming what it cannot read. */
+/** The IFC-XML text as SPF, with its notes: read in ifc.wasm once handed over, else as ifcXmlToSpfWithNotesTs. */
 export function ifcXmlToSpfWithNotes(text: string): Output {
+  // the module holds the schema tables (rust/src/schema_tables.bin, schemaTablesBlob's); the TypeScript asks web-ifc itself
+  const out = wasm.inUse() ? wasm.call(31, [text]) : NO_WASM;
+  return out === NO_WASM ? ifcXmlToSpfWithNotesTs(text) : (out as Output);
+}
+
+export function ifcXmlToSpfWithNotesTs(text: string): Output {
+  autoIds = 0; // the ids the reader gives entities count within one file, so a file's output does not depend on the files before it
   const doc = parseXml(text);
   const root = doc.children[0];
   if (!root) throw new Error("it isn't IFC-XML: it has no element");
@@ -747,4 +767,88 @@ export function ifcXmlToSpfWithNotes(text: string): Output {
 /** IFC-XML as SPF text: what `parseIfc` reads. Throws an Error naming what it cannot read. */
 export function ifcXmlToSpf(text: string): string {
   return ifcXmlToSpfWithNotes(text).spf;
+}
+
+let schemaTablesCache: unknown;
+/**
+ * What ifc.wasm needs of the three schemas, once: `[table(IFC2X3), table(IFC4), table(IFC4X3)]`, each table
+ * `[entities, types]`. An entity is `[name, [attr, kind, attr, kind, …]]` with the attributes in web-ifc's order and
+ * each kind resolved (entitiesOf's own); a type is `[name, kind]`, kind its basic type's code or "list" (basicType's
+ * answer). Every upper-case name web-ifc exports is listed, so any name the converter asks about gets the same answer.
+ */
+export function schemaTables(): unknown {
+  if (schemaTablesCache !== undefined) return schemaTablesCache;
+  const exp = lib as unknown as Record<string, unknown>;
+  const out = ([1, 2, 3] as const).map((s) => {
+    const entities = [...entitiesOf(s).values()].map((e) => [e.name, e.attrs.flatMap((a) => [a.name, a.kind])]);
+    const types: [string, number | "list"][] = [];
+    for (const key of Object.keys(exp)) {
+      const code = exp[key];
+      if (typeof code !== "number" || key !== key.toUpperCase()) continue;
+      const init = runtime.TypeInitialisers[s]?.[code];
+      if (!init) continue;
+      let kind: number | "list";
+      try {
+        kind = init(0).type;
+      } catch {
+        kind = "list";
+      }
+      types.push([key, kind]);
+    }
+    return [entities, types];
+  });
+  schemaTablesCache = out;
+  return out;
+}
+
+/**
+ * schemaTables as the bytes ifc.wasm is built with (rust/src/schema_tables.bin, written by rust/schema_tables_gen.ts and
+ * checked against this by ifcWasm.check.ts), so the module needs no tables at run time: building them walks every type
+ * web-ifc has (65 to 70 ms on a first call) and their encoding is 525 KB. Every string once (a count, then each as a
+ * length byte and its UTF-8), then for each schema its entities (a count, then the name's string, the attribute count,
+ * and each attribute's name and kind strings, all u16 little-endian) and its types (a count, then the name's string and
+ * the kind, an i16 with -1 for "list").
+ */
+export function schemaTablesBlob(tables = schemaTables() as [[string, string[]][], [string, number | "list"][]][]): Uint8Array {
+  const strings: string[] = [];
+  const at = new Map<string, number>();
+  const id = (t: string): number => {
+    let i = at.get(t);
+    if (i === undefined) {
+      i = strings.length;
+      strings.push(t);
+      at.set(t, i);
+    }
+    return i;
+  };
+  const body: number[] = [];
+  const u16 = (n: number): void => {
+    if (!Number.isInteger(n) || n < 0 || n > 0xffff) throw new Error(`schemaTablesBlob: ${n} does not fit a u16`);
+    body.push(n & 0xff, n >> 8);
+  };
+  for (const [entities, types] of tables) {
+    u16(entities.length);
+    for (const [name, flat] of entities) {
+      u16(id(name));
+      if (flat.length / 2 > 0xff) throw new Error(`schemaTablesBlob: ${name} has ${flat.length / 2} attributes`);
+      body.push(flat.length / 2);
+      for (const t of flat) u16(id(t));
+    }
+    u16(types.length);
+    for (const [name, kind] of types) {
+      u16(id(name));
+      const k = kind === "list" ? -1 : kind;
+      if (!Number.isInteger(k) || k < -0x8000 || k > 0x7fff) throw new Error(`schemaTablesBlob: ${name}'s kind ${kind} does not fit an i16`);
+      u16(k & 0xffff);
+    }
+  }
+  const text = new TextEncoder();
+  const head: number[] = [];
+  head.push(strings.length & 0xff, strings.length >> 8);
+  for (const t of strings) {
+    const b = text.encode(t);
+    if (b.length > 0xff) throw new Error(`schemaTablesBlob: a name of ${b.length} bytes`);
+    head.push(b.length, ...b);
+  }
+  return Uint8Array.from([...head, ...body]);
 }

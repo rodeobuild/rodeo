@@ -11,7 +11,7 @@ import { errorMessage, toast } from "../toast.ts";
 import { store } from "../state.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolEnv, type ToolModes, type ToolSetting, type ToolSettingValue } from "../tools.ts";
 import { imageBox, layerImages, ppiOf, readRaster, targetImage, toPixel } from "./pixels.ts";
-import { setPixelSelection } from "./selection.ts";
+import { setPixelSelection } from "@rodeo.build/raster/selection";
 import { TypeEntryEditor } from "./typeMaskEditor.ts";
 import {
   alphaMask,

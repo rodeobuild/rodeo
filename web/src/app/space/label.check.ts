@@ -7,8 +7,8 @@
 
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type NewShape, type Pt } from "@rodeo.build/vwx";
-import { drawSpace } from "./draw.ts";
-import { LABEL_FORMAT, extraFields, labelLines, labelParts, setExtraFields } from "./label.ts";
+import { drawSpace } from "@rodeo.build/building/spaceDraw";
+import { LABEL_FORMAT, extraFields, labelLines, labelParts, setExtraFields } from "@rodeo.build/building/spaceLabel";
 import { addSpace } from "./make.ts";
 import { F, figuresOf, setSpaceValues, spaceOf, type Space } from "@rodeo.build/vwx/space";
 import { formatArea, formatLength } from "@rodeo.build/vwx/units";

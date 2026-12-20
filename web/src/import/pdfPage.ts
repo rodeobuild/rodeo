@@ -8,6 +8,8 @@ import type { Attributes, NewShape, Pt, TextStyle } from "@rodeo.build/vwx";
 import { opacityPercent, type PdfColor, type PdfPage, type PdfPicture } from "@rodeo.build/pdf/read";
 import { pendingGradient, type PendingGradient } from "@rodeo.build/pdf/pdfGradient";
 import { clipShape, isConvexRing } from "@rodeo.build/pdf/pageClip";
+import { placeTidy, placeTidyTs, type PageMap, type PathJob } from "@rodeo.build/pdf/pageWorld";
+import { composeCut, maskRgba } from "@rodeo.build/pdf/pictureCompose";
 import { decodePicture, drawPicture } from "@rodeo.build/vwx/pictureRaster";
 import { pictureShow } from "@rodeo.build/vwx/pictureFit";
 import { encodePng } from "@rodeo.build/codecs";
@@ -20,25 +22,12 @@ export function pdfHex(c: PdfColor): string {
   return "#" + [c.r, c.g, c.b].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0")).join("");
 }
 
-/** The points without repeats, and without the closing point a closed ring repeats. */
-export function tidy(pts: readonly Pt[], closed: boolean): Pt[] {
-  const out: Pt[] = [];
-  for (const p of pts) {
-    const q = out[out.length - 1];
-    if (!q || Math.abs(q.x - p.x) > 1e-9 || Math.abs(q.y - p.y) > 1e-9) out.push(p);
-  }
-  if (closed && out.length > 2) {
-    const a = out[0];
-    const z = out[out.length - 1];
-    if (Math.abs(a.x - z.x) < 1e-9 && Math.abs(a.y - z.y) < 1e-9) out.pop();
-  }
-  return out;
-}
-
 /** Where a page goes in the drawing, and what is placed from it. */
 export interface PagePlacement {
   /** page points (y up, as the reader gives them) to world units */
   readonly world: (p: Pt) => Pt;
+  /** the same map as data: when given, the paths are placed in one call of the module (pageWorld.ts's placeTidy) */
+  readonly map?: PageMap;
   /** world units per page point, for text heights */
   readonly k: number;
   /** the paths are placed (lines and fills) */
@@ -153,8 +142,7 @@ async function pictureOf(p: PdfPicture): Promise<{ bytes: Uint8Array; mime: "ima
       const { width: aw, height: ah, bytes: alpha } = p.alpha;
       // the transparency as the alpha channel of a mask the size of the mask
       const mask = new OffscreenCanvas(aw, ah);
-      const maskPixels = new Uint8ClampedArray(aw * ah * 4);
-      for (let i = 0; i < alpha.length; i++) maskPixels[i * 4 + 3] = alpha[i];
+      const maskPixels = maskRgba(alpha, aw, ah);
       context(mask).putImageData(new ImageData(maskPixels, aw, ah), 0, 0);
       // destination-in keeps the picture where the mask is opaque, scaling the mask to the whole picture
       ctx.globalCompositeOperation = "destination-in";
@@ -186,36 +174,8 @@ function pictureWithoutCanvas(p: PdfPicture): { bytes: Uint8Array; mime: "image/
   const y0 = p.cut ? Math.min(height - 1, Math.max(0, Math.round(p.cut.y * sy))) : 0;
   const cw = p.cut ? Math.max(1, Math.min(width - x0, Math.round(p.cut.width * sx))) : width;
   const ch = p.cut ? Math.max(1, Math.min(height - y0, Math.round(p.cut.height * sy))) : height;
-  const mask = p.alpha;
-  const out = new Uint8Array(cw * ch * 4);
-  for (let y = 0; y < ch; y++) {
-    for (let x = 0; x < cw; x++) {
-      const i = ((y0 + y) * width + x0 + x) * 4;
-      const o = (y * cw + x) * 4;
-      out[o] = rgba[i];
-      out[o + 1] = rgba[i + 1];
-      out[o + 2] = rgba[i + 2];
-      const own = rgba[i + 3];
-      out[o + 3] = mask ? Math.round((own * sampleMask(mask, x0 + x, y0 + y, width, height)) / 255) : own;
-    }
-  }
+  const out = composeCut(rgba, width, height, x0, y0, cw, ch, p.alpha);
   return { bytes: encodePng(cw, ch, 4, out), mime: "image/png", width: cw, height: ch };
-}
-
-/** The mask's value (0 to 255) at picture pixel (x, y) of a width by height picture, the mask stretched over the whole picture. */
-function sampleMask(mask: { width: number; height: number; bytes: Uint8Array }, x: number, y: number, width: number, height: number): number {
-  const { width: mw, height: mh, bytes } = mask;
-  const fx = Math.min(mw - 1, Math.max(0, ((x + 0.5) * mw) / width - 0.5));
-  const fy = Math.min(mh - 1, Math.max(0, ((y + 0.5) * mh) / height - 0.5));
-  const ax = Math.floor(fx);
-  const ay = Math.floor(fy);
-  const bx = Math.min(mw - 1, ax + 1);
-  const by = Math.min(mh - 1, ay + 1);
-  const tx = fx - ax;
-  const ty = fy - ay;
-  const top = bytes[ay * mw + ax] * (1 - tx) + bytes[ay * mw + bx] * tx;
-  const bottom = bytes[by * mw + ax] * (1 - tx) + bytes[by * mw + bx] * tx;
-  return top * (1 - ty) + bottom * ty;
 }
 
 function context(c: OffscreenCanvas): OffscreenCanvasRenderingContext2D {
@@ -286,6 +246,31 @@ export async function pageShapes(page: PdfPage, p: PagePlacement): Promise<PageS
   const noPen: Partial<Attributes> = { lineStyle: 0 };
   const noFill: Partial<Attributes> = { fillPattern: 0 };
 
+  // every subpath's points placed and tidied in one call: a pen takes its subpath's own closed flag, a fill's ring is
+  // closed; penAt and ringAt give each subpath's job (a closed subpath's pen and ring share one)
+  const jobs: PathJob[] = [];
+  const penAt: number[][] = [];
+  const ringAt: number[][] = [];
+  if (p.lines) {
+    for (const path of page.paths) {
+      const pen: number[] = [];
+      const ring: number[] = [];
+      for (const s of path.subpaths) {
+        pen.push(jobs.length);
+        jobs.push({ points: s.points, closed: s.closed });
+        if (!path.fill) ring.push(-1);
+        else if (s.closed) ring.push(pen[pen.length - 1]);
+        else {
+          ring.push(jobs.length);
+          jobs.push({ points: s.points, closed: true });
+        }
+      }
+      penAt.push(pen);
+      ringAt.push(ring);
+    }
+  }
+  const placedJobs = p.lines ? (p.map ? placeTidy(jobs, p.map) : placeTidyTs(jobs, world)) : [];
+
   if (p.lines) {
     for (const [i, path] of page.paths.entries()) {
       picturesTo(i);
@@ -297,8 +282,8 @@ export async function pageShapes(page: PdfPage, p: PagePlacement): Promise<PageS
       // a gradient fill keeps the shape's middle colour in `fill` and takes its gradient in the batch below
       const grad = path.gradient ? pendingGradient(path.gradient, world) : undefined;
       const strokes = (): void => {
-        for (const s of path.subpaths) {
-          const pts = tidy(s.points.map(world), s.closed);
+        for (const [j, s] of path.subpaths.entries()) {
+          const pts = placedJobs[penAt[i][j]];
           if (pts.length === 2 && !s.closed) add({ kind: "line", a: pts[0], b: pts[1] }, { ...pen, ...noFill }, path.layer, dash);
           else if (pts.length >= 2) add({ kind: "polygon", points: pts, closed: s.closed && pts.length >= 3 }, { ...pen, ...noFill }, path.layer, dash);
         }
@@ -307,7 +292,7 @@ export async function pageShapes(page: PdfPage, p: PagePlacement): Promise<PageS
         strokes();
         continue;
       }
-      const rings = path.subpaths.map((s) => tidy(s.points.map(world), true)).filter((r) => r.length >= 3);
+      const rings = path.subpaths.map((_s, j) => placedJobs[ringAt[i][j]]).filter((r) => r.length >= 3);
       const polys = p.fillRings(rings);
       // a pen would draw the cuts that join a hole to its outline, so holed fills take their outlines apart
       const holed = path.stroke !== null && polys.some((q) => q.holes);

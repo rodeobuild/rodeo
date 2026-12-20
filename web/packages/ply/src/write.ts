@@ -5,7 +5,8 @@
 // the same, so a piece keeps its own colour. Triangles squashed to a line or a point are left out, as
 // in STL. Opacity, names and layers are left out: PLY holds none of them.
 
-import type { Model3D } from "@rodeo.build/format";
+import { NO_WASM, type Model3D } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The forms exportPly writes PLY 1.0 in: text, or binary little endian. */
 export const PLY_VERSIONS = ["ascii", "binary"] as const;
@@ -13,9 +14,143 @@ export type PlyVersion = (typeof PLY_VERSIONS)[number];
 /** The form written when none is asked for. */
 export const PLY_DEFAULT: PlyVersion = "binary";
 
-/** The model as a PLY file, binary little endian or text: metres, z up, each vertex in its piece's colour. */
+/**
+ * The gate (moduleWritesPly). Measured in fresh Node processes (plyExportRoute.check.ts, 2026-12-14, which fails on any
+ * routed loss), each first call the median of three, warm the best batch after 400 ms.
+ *
+ * On a module nothing has warmed: the binary file from MODULE_BINARY_MIN_NUMBERS numbers (the triangles' floats, nine a
+ * triangle), the text from MODULE_ASCII_MIN_NUMBERS. A fresh instance's first call pays for compiling the code it reaches
+ * (V8 compiles a module's functions as they are first called, about 1.3 to 1.5 ms here), which the TypeScript's whole
+ * first call on a small model is less than.
+ *
+ * Once operation 2 has run on the module (`wasm.warm(2)`: the editor warms ply.wasm when File › Export opens and while
+ * Export PLY asks, web/src/app/formatWarm.ts) or its warm-up has run long enough to be optimised (`wasm.hot(2)`): the
+ * binary file and the text from three triangles (MODULE_BINARY_WARM_MIN_NUMBERS, MODULE_ASCII_WARM_MIN_NUMBERS: 27
+ * numbers). Headless Chromium 156 (2026-12-15, gates/ scratch, a fresh page on a cached module, best of 3; warm is the
+ * best batch after 400 ms): unwarmed, both forms cross near 2,000 triangles (1,600: binary 2.50 ms against TypeScript's
+ * 2.32, text 3.71 against 3.30; 2,222: binary 2.62 against 2.87, text 4.28 against 4.47), so the unwarmed floors stay at
+ * 20,000 numbers. Warmed the module's first call wins at every size measured, from one triangle: binary 0.055 ms against
+ * TypeScript's 0.23 (1 triangle), 0.20 against 0.72 (256), 0.78 against 1.63 (1,024), 1.40 against 2.87 (2,222); text
+ * 0.05 against 0.21 (1), 0.36 against 1.09 (256), 1.48 against 2.22 (1,024). The warm call itself is level at one or two
+ * triangles (Chromium: 1.4 and 1.6 µs against 1.6 and 1.9; Node loses by 20%), so the warm floor is three triangles; from
+ * there warm calls win (Chromium, 16 triangles binary 3.4 µs against 7.1; 256 text 0.10 ms against 0.21).
+ *
+ * The text, warm or not, only where the pieces average MODULE_ASCII_NUMBERS_PER_PIECE numbers or more (pieces with
+ * triangles always do): since rodeo-format's push_num prints a float32's shortest text about nine times faster than V8
+ * (RUST.md, Printing numbers), pieces of one triangle win too (100 triangles: 0.044 ms warm against 0.11), and the text
+ * gates came down from 30,000 / 180 / 36 a piece (2026-12-14, fresh Node and fresh headless Chromium 156 both: 2,223
+ * triangles in pieces of one, unwarmed, 4.0 ms against 4.7 in Chromium; two triangles warm are level in Node and kept).
+ */
+export const MODULE_BINARY_MIN_NUMBERS = 20_000;
+export const MODULE_BINARY_WARM_MIN_NUMBERS = 27;
+export const MODULE_ASCII_MIN_NUMBERS = 20_000;
+export const MODULE_ASCII_WARM_MIN_NUMBERS = 27;
+export const MODULE_ASCII_NUMBERS_PER_PIECE = 9;
+
+/** The numbers (floats) of the pieces' triangles. */
+function numbersOf(pieces: readonly { triangles: Float32Array }[]): number {
+  let numbers = 0;
+  for (const p of pieces) numbers += p.triangles.length;
+  return numbers;
+}
+
+/**
+ * Whether ply.wasm writes a model (operation 2) of `numbers` floats in `pieces` pieces, as text (`ascii`) or binary, the
+ * module warm (`warm`, by default whether operation 2 has run on it) or hot (`hot`) or neither: the gate above.
+ */
+export function moduleWritesPly(numbers: number, pieces: number, ascii: boolean, warm = wasm.warm(2), hot = wasm.hot(2)): boolean {
+  const ready = warm || hot;
+  if (!ascii) return numbers >= (ready ? MODULE_BINARY_WARM_MIN_NUMBERS : MODULE_BINARY_MIN_NUMBERS);
+  return numbers >= (ready ? MODULE_ASCII_WARM_MIN_NUMBERS : MODULE_ASCII_MIN_NUMBERS) && numbers >= MODULE_ASCII_NUMBERS_PER_PIECE * pieces;
+}
+
+/** Whether ply.wasm writes a model's text (moduleWritesPly for "ascii"). */
+export function moduleWritesAscii(pieces: readonly { triangles: Float32Array }[], warm = wasm.warm(2), hot = wasm.hot(2)): boolean {
+  return moduleWritesPly(numbersOf(pieces), pieces.length, true, warm, hot);
+}
+
+/** plyFlat sends each piece's triangles as they are, not copied into one array, where the pieces average this many numbers. */
+const FLAT_COPY_MAX_PER_PIECE = 4096;
+
+/**
+ * The pieces as ply.wasm's operation 2 takes them, flat (a piece of a few triangles crossing as a Float32Array of its
+ * own costs more than the module's work on it): every piece's triangles in one Float32Array, or the list of each one's
+ * where they average FLAT_COPY_MAX_PER_PIECE numbers or more, and four numbers a piece in a Float64Array, its number of
+ * floats and its colour's three bytes.
+ */
+export function plyFlat(pieces: readonly { triangles: Float32Array; color: string }[]): [Float32Array | Float32Array[], Float64Array] {
+  const numbers = numbersOf(pieces);
+  const counts = new Float64Array(4 * pieces.length);
+  const each = numbers >= FLAT_COPY_MAX_PER_PIECE * pieces.length;
+  const triangles = each ? ([] as Float32Array[]) : new Float32Array(numbers);
+  let at = 0;
+  // a model's pieces share a few colours: each one's bytes read once
+  const seen = new Map<string, [number, number, number]>();
+  for (const [k, p] of pieces.entries()) {
+    let rgb = seen.get(p.color);
+    if (!rgb) seen.set(p.color, (rgb = bytesOf(p.color)));
+    const [r, g, b] = rgb;
+    counts[4 * k] = p.triangles.length;
+    counts[4 * k + 1] = r;
+    counts[4 * k + 2] = g;
+    counts[4 * k + 3] = b;
+    if (Array.isArray(triangles)) triangles.push(p.triangles);
+    else triangles.set(p.triangles, at);
+    at += p.triangles.length;
+  }
+  return [triangles, counts];
+}
+
+/**
+ * The model as a PLY file, binary little endian or text: metres, z up, each vertex in its piece's colour. Made in ply.wasm
+ * (write.rs, operation 2) once a program hands this slot the module and moduleWritesPly says so, else here. The same
+ * bytes either way.
+ */
 export function exportPly(model: Model3D, version: PlyVersion = PLY_DEFAULT): Uint8Array {
   if (!PLY_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PLY ${String(version)} (it writes ${PLY_VERSIONS.join(", ")})`);
+  const pieces = model.layers.flatMap((layer) => layer.objects.flatMap((obj) => obj.pieces));
+  if (wasm.module() && pieces.every((p) => p.triangles instanceof Float32Array) && moduleWritesPly(numbersOf(pieces), pieces.length, version === "ascii")) {
+    const out = wasm.call(2, [...plyFlat(pieces), version]);
+    if (out !== NO_WASM) return out as Uint8Array;
+  }
+  return exportPlyTs(model, version);
+}
+
+// the module's warm-up (format's WasmSlot.warmWith): two made-up pieces of 8 triangles in two colours, one with a
+// squashed triangle and a shared corner, written as text and as binary (operation 2; here plyFlat too), and a made-up
+// text file read (operation 0, parsePly), so each one's usual code runs
+const warmPieces = (): { triangles: Float32Array; color: string }[] => {
+  const piece = (dx: number): Float32Array => {
+    const t: number[] = [];
+    for (let i = 0; i < 8; i++) t.push(dx + i, 0, 0, dx + i + 1, 0, 0.25, dx + i, 1.5, i === 3 ? 0 : 0.75);
+    t.splice(27, 9, dx + 3, 0, 0, dx + 3, 0, 0, dx + 3, 0, 0);
+    return Float32Array.from(t);
+  };
+  return [
+    { triangles: piece(0), color: "#c08040" },
+    { triangles: piece(10), color: "#4080c0" },
+  ];
+};
+const WARM_TEXT = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0 255 0 0\n1 0 0 0 255 0\n0 1 0.5 0 0 255\n3 0 1 2\n";
+wasm.warmWith(
+  () => [
+    [2, [...plyFlat(warmPieces()), "ascii"]],
+    [2, [...plyFlat(warmPieces()), "binary"]],
+    [0, [new TextEncoder().encode(WARM_TEXT), "warm.ply", undefined]],
+  ],
+  () => {
+    for (const version of PLY_VERSIONS) wasm.call(2, [...plyFlat(warmPieces()), version]);
+    wasm.call(0, [new TextEncoder().encode(WARM_TEXT), "warm.ply", undefined]);
+  },
+);
+
+/** A float32 at `at`, little-endian; a NaN is written as the canonical quiet NaN, whatever the engine would give. */
+function setF32(dv: DataView, at: number, v: number): void {
+  if (Number.isNaN(v)) dv.setUint32(at, 0x7fc00000, true);
+  else dv.setFloat32(at, v, true);
+}
+
+function exportPlyTs(model: Model3D, version: PlyVersion): Uint8Array {
   // metres, the vertices' positions; 0..255 bytes, their colours; vertex indices, three to a triangle
   const xyz: number[] = [];
   const rgb: number[] = [];
@@ -81,9 +216,9 @@ export function exportPly(model: Model3D, version: PlyVersion = PLY_DEFAULT): Ui
   const dv = new DataView(out.buffer);
   let at = head.length;
   for (let v = 0; v < nv; v++, at += 15) {
-    dv.setFloat32(at, xyz[3 * v], true);
-    dv.setFloat32(at + 4, xyz[3 * v + 1], true);
-    dv.setFloat32(at + 8, xyz[3 * v + 2], true);
+    setF32(dv, at, xyz[3 * v]);
+    setF32(dv, at + 4, xyz[3 * v + 1]);
+    setF32(dv, at + 8, xyz[3 * v + 2]);
     dv.setUint8(at + 12, rgb[3 * v]);
     dv.setUint8(at + 13, rgb[3 * v + 1]);
     dv.setUint8(at + 14, rgb[3 * v + 2]);

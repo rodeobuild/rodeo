@@ -9,7 +9,7 @@
 // types against Vectorworks' own 2026 files. Whether Vectorworks 2026 opens it is not confirmed.
 
 import { BLANK_2026_BASE64 } from "./blankTemplate.ts";
-import { readContainer, writeContainer } from "./container.ts";
+import { type Container, findUnits, readContainer, writeContainer } from "./container.ts";
 import { joinRecords, newGuid, splitRecords } from "./records.ts";
 import { unitsPatch } from "./settings.ts";
 import { setF64 } from "./bytes.ts";
@@ -21,15 +21,22 @@ const PAGE_HEIGHT = 0x198;
 const LAYER_SCALE = 0xf8;
 const LAYER = 31;
 
-let template: { header: Uint8Array; raw: Uint8Array } | null = null;
+let template: Container | null = null;
 
-/** The template's header and record stream, read once. */
-function blank(): { header: Uint8Array; raw: Uint8Array } {
-  if (!template) {
-    const c = readContainer(Uint8Array.from(atob(BLANK_2026_BASE64), (ch) => ch.charCodeAt(0)));
-    template = { header: c.header, raw: c.raw };
-  }
+/** The template as read (its header and record stream), once. */
+function blank(): Container {
+  template ??= readContainer(Uint8Array.from(atob(BLANK_2026_BASE64), (ch) => ch.charCodeAt(0)));
   return template;
+}
+
+/**
+ * The blank template as read, its header in the given units (as blankDrawing's), its records as the template has them
+ * (their GUIDs not made new, the layer's scale not set): for a drawing made in place and never saved or put beside another
+ * (vwx's warm-up, warm.ts), without blankDrawing's write and the read of it again.
+ */
+export function blankTemplate(units: "mm" | "ftin"): Container {
+  const h = header(units === "mm");
+  return { ...blank(), header: h, units: findUnits(h) };
 }
 
 /** Container header: the template's, with the units and page written over it. */

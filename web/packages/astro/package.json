@@ -1,0 +1,46 @@
+{
+  "name": "@rodeo.build/astro",
+  "version": "0.1.0",
+  "description": "Sun, moon and tide maths for the editor's studies, with no DOM and no Node APIs: the sun's and moon's positions, rising and setting, the seasons and moon phases, and the tide model, the same in a browser, a worker, Node, Deno or Bun.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    },
+    "./astro.wasm": "./astro.wasm"
+  },
+  "files": [
+    "dist/",
+    "astro.wasm",
+    "README.md",
+    "LICENSE",
+    "LICENSE-*",
+    "NOTICES.md"
+  ],
+  "dependencies": {
+    "@rodeo.build/format": "0.2.1"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/astro"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "astronomy",
+    "sun",
+    "moon",
+    "tide",
+    "sunrise",
+    "equation of time",
+    "sidereal time"
+  ]
+}

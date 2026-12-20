@@ -29,6 +29,7 @@ import { unzip } from "@rodeo.build/codecs";
 
 const unzipNames = (bytes: Uint8Array): string[] => [...unzip(bytes).keys()];
 import { readCrate } from "./usdc.ts";
+import { faceCount, facesOf, facesOfMaybe, uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -54,15 +55,15 @@ const doc = {
 const scene = usdScene(doc, [mesh("a", "L1", box, "#ff0000"), mesh("b", "L2", tri, "#0000ff")], { organization: "layer", combine: false, records: false, textures: false });
 const back = parseUsda(scene.text);
 check(back.metersPerUnit === 1 && back.upAxis === "Y", "Export USD's metres and y up read back");
-check(back.parts.length === 2 && back.parts.map((p) => p.faces.length).join() === "2,1", "two parts, two faces and one");
+check(back.parts.length === 2 && back.parts.map((p) => faceCount(p)).join() === "2,1", "two parts, two faces and one");
 check(back.parts[0].group === "Ground" && back.parts[1].group === "Roof", "grouped by the layer Xforms under the default prim");
 check(!!back.parts[0].color && near(back.parts[0].color.r, 1) && near(back.parts[0].color.b, 0) && !!back.parts[1].color && near(back.parts[1].color.b, 1), "each part's material colour");
 // the triangle's corners, y up in metres: (4, 0, 0), (5, 0, 0), (5, 1, 0)
-const f = back.parts[1].faces[0];
+const f = facesOf(back.parts[1])[0];
 check(f.length === 9 && [4, 0, 0, 5, 0, 0, 5, 1, 0].every((v, i) => near(f[i], v)), "the corners where they were written");
 const pkg = usdzPackage([["scene.usda", new TextEncoder().encode(scene.text)]]);
 const fromPkg = parseUsd(pkg);
-check(fromPkg.parts.length === 2 && fromPkg.parts[1].faces[0].every((v, i) => near(v, f[i])), "the same from a .usdz");
+check(fromPkg.parts.length === 2 && facesOf(fromPkg.parts[1])[0].every((v, i) => near(v, f[i])), "the same from a .usdz");
 
 // ---- what other tools write ---------------------------------------------------------------------
 
@@ -224,17 +225,17 @@ const byName = (n: string) => hand.parts.filter((p) => p.name === n);
 check(hand.parts.map((p) => p.name).sort().join() === "Box,Here,Left,Quad,Quad,Quad_Blue,Quad_Blue", `the parts: ${hand.parts.map((p) => p.name).sort().join()}`);
 const quad = byName("Quad")[0];
 // scaled 2, turned 90° about z, moved 100 along x: (1, 0, 0) goes to (100, 2, 0)
-check(quad.faces.length === 1 && [100, 0, 0, 100, 2, 0, 98, 2, 0, 98, 0, 0].every((v, i) => near(quad.faces[0][i], v)), "translate, rotateXYZ and scale, in xformOpOrder");
+check(faceCount(quad) === 1 && [100, 0, 0, 100, 2, 0, 98, 2, 0, 98, 0, 0].every((v, i) => near(facesOf(quad)[0][i], v)), "translate, rotateXYZ and scale, in xformOpOrder");
 check(!!quad.color && near(quad.color.r, 1) && near(quad.color.g, 0), "the bound material's colour wins over displayColor");
 const blue = byName("Quad_Blue")[0];
-check(blue.faces.length === 1 && !!blue.color && near(blue.color.b, 1), "the GeomSubset's face, in its own material");
+check(faceCount(blue) === 1 && !!blue.color && near(blue.color.b, 1), "the GeomSubset's face, in its own material");
 const cube = byName("Box")[0];
-check(cube.faces.length === 6 && cube.faces.every((face) => face.length === 12) && Math.min(...cube.faces.flat().filter((_, i) => i % 3 === 0)) === 8 && Math.max(...cube.faces.flat().filter((_, i) => i % 3 === 2)) === 32, "a Cube of size 4 through a matrix's translation (10, 20, 30)");
+check(faceCount(cube) === 6 && facesOf(cube).every((face) => face.length === 12) && Math.min(...facesOf(cube).flat().filter((_, i) => i % 3 === 0)) === 8 && Math.max(...facesOf(cube).flat().filter((_, i) => i % 3 === 2)) === 32, "a Cube of size 4 through a matrix's translation (10, 20, 30)");
 const left = byName("Left")[0];
-check([-4, 0, 0, -5, 1, 0, -5, 0, 0].every((v, i) => near(left.faces[0][i], v)), "an inverted translate, and a left-handed face's corners reversed");
+check([-4, 0, 0, -5, 1, 0, -5, 0, 0].every((v, i) => near(facesOf(left)[0][i], v)), "an inverted translate, and a left-handed face's corners reversed");
 const copies = byName("Quad");
-check(copies.length === 2 && near(copies[1].faces[0][1], 500), "a reference inside the layer brings the prim's meshes, moved by its own transform");
-check(byName("Here").length === 1 && near(byName("Here")[0].faces[0][0], 0), "resetXformStack ignores the parents' transforms");
+check(copies.length === 2 && near(facesOf(copies[1])[0][1], 500), "a reference inside the layer brings the prim's meshes, moved by its own transform");
+check(byName("Here").length === 1 && near(facesOf(byName("Here")[0])[0][0], 0), "resetXformStack ignores the parents' transforms");
 check(!hand.parts.some((p) => p.name === "Off" || p.name === "Hidden" || p.name === "InVariant"), "inactive, invisible and variant prims left out");
 check(hand.skipped.curve === undefined && !hand.tree, "an empty BasisCurves prim (no curveVertexCounts) comes in as nothing, not counted");
 
@@ -265,7 +266,7 @@ const orderLayer = Object.keys(rotateOrders)
 const orders = parseUsda(`#usda 1.0\n${orderLayer}\n`);
 // the parts come in the order the layer lists the orders
 Object.entries(rotateOrders).forEach(([op, want], i) => {
-  const got = orders.parts[i]?.faces[0] ?? [];
+  const got = facesOfMaybe(orders.parts[i])[0] ?? [];
   check(got.length === 9 && want.every((v, k) => near(got[k], v, 1e-5)), `${op}: the x and y corners where pxr puts them`);
 });
 check(orders.parts.length === 6, "a part for each of the six orders");
@@ -359,10 +360,10 @@ const tp = (n: string) => pkgTex.parts.find((p) => p.name === n);
 check(pkgTex.textures?.length === 1 && pkgTex.textures[0].mime === "image/png" && pkgTex.textures[0].image.every((b, i) => b === fakePng[i]), "the package's PNG comes in as one texture, its bytes as they are");
 check(near(pkgTex.textures?.[0].size ?? 0, 1), "a texture is one metre across: 1 file unit, the layer being in metres");
 const vertexPart = tp("Vertex");
-check(vertexPart?.texture === 0 && vertexPart.uvs?.[0].join() === "0,0,1,0,1,1,0,1", `vertex coordinates per corner: ${vertexPart?.uvs?.[0].join()}`);
+check(vertexPart?.texture === 0 && uvsOfPart(vertexPart)?.[0].join() === "0,0,1,0,1,1,0,1", `vertex coordinates per corner: ${uvsOfPart(vertexPart)?.[0].join()}`);
 check(near(vertexPart?.opacity ?? 1, 0.25) && !!vertexPart?.color && near(vertexPart.color.r, 0.5) && near(vertexPart.color.b, 0.125), "the constant opacity and the texture's fallback colour");
 const cornerPart = tp("Corners");
-check(cornerPart?.uvs?.[0].join() === "0,1,1,1,1,0,0,0", `faceVarying coordinates through their indices: ${cornerPart?.uvs?.[0].join()}`);
+check(uvsOfPart(cornerPart)?.[0].join() === "0,1,1,1,1,0,0,0", `faceVarying coordinates through their indices: ${uvsOfPart(cornerPart)?.[0].join()}`);
 const loose = tp("Loose");
 check(loose?.texture === undefined && loose?.opacity === undefined, "an image that is not a PNG or JPEG leaves its part without a texture, and opacity 1 is no opacity");
 check(pkgTex.skipped["texture image type"] === 1, "the EXR counted as left out");
@@ -437,7 +438,7 @@ def Xform "Plate"
 const uvPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9]);
 const uvOf = (layer: string) => {
   const f = parseUsd(usdzPackage([["plate.usda", new TextEncoder().encode(layer)], ["tex.png", uvPng]]));
-  return { f, uv: f.parts[0]?.uvs?.[0] ?? [], skipped: f.skipped };
+  return { f, uv: uvsOfPart(f.parts[0])?.[0] ?? [], skipped: f.skipped };
 };
 const clampRun = uvOf(uvLayer("clamp"));
 check(clampRun.uv.length === 8 && [0.5, 0, 1, 0, 1, 4, 0.5, 4].every((v, i) => near(clampRun.uv[i], v)), `UsdTransform2d then clamp: ${clampRun.uv.join()}`);
@@ -464,9 +465,9 @@ def Xform "Defaulted"
     def Cube "Box" { double size = 2 }
 }
 `);
-const xmin = (f: { faces: number[][] }) => Math.min(...f.faces.flat().filter((_, i) => i % 3 === 0));
+const xmin = (f: { starts: Uint32Array; xyz: Float64Array }) => Math.min(...facesOf(f).flat().filter((_, i) => i % 3 === 0));
 const sBox = sampled.parts.filter((p) => p.group === "Sampled" || p.name === "Box");
-check(sBox.length === 2 && near(xmin(sBox[0]), 0) && near(Math.max(...sBox[0].faces.flat().filter((_, i) => i % 3 === 1)), 3), `time samples: the earliest sample (1, 2, 3) places the box, min x ${xmin(sBox[0])}`);
+check(sBox.length === 2 && near(xmin(sBox[0]), 0) && near(Math.max(...facesOf(sBox[0]).flat().filter((_, i) => i % 3 === 1)), 3), `time samples: the earliest sample (1, 2, 3) places the box, min x ${xmin(sBox[0])}`);
 check(sBox.length === 2 && near(xmin(sBox[1]), 9), `a default beats the samples: min x ${xmin(sBox[1])}`);
 
 // variants: the one each prim selects comes in; a set with no selection leaves its variants out
@@ -566,14 +567,14 @@ if (blender) {
     writeFileSync(join(dir, "make.py"), script);
     execFileSync(blender, ["-b", "--factory-startup", "--python", join(dir, "make.py")], { stdio: "ignore" });
     const a = parseUsd(readFileSync(join(dir, "b.usda")));
-    const faces = a.parts.reduce((n, p) => n + p.faces.length, 0);
-    console.log("     Blender's usda:", JSON.stringify({ parts: a.parts.map((p) => [p.name, p.faces.length, p.color ? [p.color.r, p.color.g, p.color.b].map((c) => Math.round(c * 100) / 100) : null]), units: a.metersPerUnit, up: a.upAxis, skipped: a.skipped }));
+    const faces = a.parts.reduce((n, p) => n + faceCount(p), 0);
+    console.log("     Blender's usda:", JSON.stringify({ parts: a.parts.map((p) => [p.name, faceCount(p), p.color ? [p.color.r, p.color.g, p.color.b].map((c) => Math.round(c * 100) / 100) : null]), units: a.metersPerUnit, up: a.upAxis, skipped: a.skipped }));
     // a cube's 6 faces and a UV sphere's 32 × 16 rings: 512 faces
     check(faces === 6 + 512, `Blender's cube and sphere: ${faces} faces`);
     const red = a.parts.find((p) => p.color && near(p.color.r, 1, 1e-3) && near(p.color.b, 0, 1e-3));
     const blueParts = a.parts.find((p) => p.color && near(p.color.b, 1, 1e-3) && near(p.color.r, 0, 1e-3));
-    check(red?.faces.length === 5 && blueParts?.faces.length === 1, "the cube's two materials, five faces red and one blue");
-    const xs = red ? red.faces.flat().filter((_, i) => i % 3 === 0) : [];
+    check(facesOfMaybe(red).length === 5 && facesOfMaybe(blueParts).length === 1, "the cube's two materials, five faces red and one blue");
+    const xs = red ? facesOf(red).flat().filter((_, i) => i % 3 === 0) : [];
     check(xs.length > 0 && near(Math.min(...xs), 2, 1e-4) && near(Math.max(...xs), 4, 1e-4), "the cube where Blender put it, x from 2 to 4");
     // the same scene in binary, alone and packed into a .usdz
     for (const name of ["b.usdc", "b.usdz"]) {
@@ -586,7 +587,7 @@ if (blender) {
         b.upAxis === a.upAxis &&
         b.parts.every((p) => {
           const q = named.get(p.name);
-          return !!q && p.name === q.name && p.faces.length === q.faces.length && p.faces.every((f, j) => f.length === q.faces[j].length && f.every((v, k) => near(v, q.faces[j][k], 1e-4))) && JSON.stringify(p.color) === JSON.stringify(q.color);
+          return !!q && p.name === q.name && faceCount(p) === faceCount(q) && facesOf(p).every((f, j) => f.length === facesOf(q)[j].length && f.every((v, k) => near(v, facesOf(q)[j][k], 1e-4))) && JSON.stringify(p.color) === JSON.stringify(q.color);
         });
       check(same, `Blender's ${name} read the same as its .usda`);
     }
@@ -712,15 +713,15 @@ if (blender || pxrPython) {
         fromBinary.metersPerUnit === fromText.metersPerUnit &&
         fromBinary.upAxis === fromText.upAxis &&
         JSON.stringify(fromBinary.skipped) === JSON.stringify(fromText.skipped) &&
-        fromBinary.parts.every((p, i) => p.name === fromText.parts[i].name && same(p.faces, fromText.parts[i].faces) && JSON.stringify(p.color) === JSON.stringify(fromText.parts[i].color));
-      check(sameScene, `crate ${written}: the scene reads the same as USD's own text of it (${fromBinary.parts.map((p) => `${p.name} ${p.faces.length}`).join(", ")}; left out ${JSON.stringify(fromBinary.skipped)})`);
+        fromBinary.parts.every((p, i) => p.name === fromText.parts[i].name && same(facesOf(p), facesOf(fromText.parts[i])) && JSON.stringify(p.color) === JSON.stringify(fromText.parts[i].color));
+      check(sameScene, `crate ${written}: the scene reads the same as USD's own text of it (${fromBinary.parts.map((p) => `${p.name} ${faceCount(p)}`).join(", ")}; left out ${JSON.stringify(fromBinary.skipped)})`);
       const grid = fromBinary.parts.find((p) => p.name === "Grid");
-      const gx = grid ? grid.faces.flat().filter((_, i) => i % 3 === 0) : [];
-      const gy = grid ? grid.faces.flat().filter((_, i) => i % 3 === 1) : [];
-      check(grid?.faces.length === 1600 && near(Math.min(...gx), 20.5, 1e-3) && near(Math.max(...gx), 100.5, 1e-3) && near(Math.min(...gy), 0, 1e-3) && near(Math.max(...gy), 80, 1e-3), `crate ${written}: the grid turned a quarter about z, doubled and moved`);
+      const gx = grid ? facesOf(grid).flat().filter((_, i) => i % 3 === 0) : [];
+      const gy = grid ? facesOf(grid).flat().filter((_, i) => i % 3 === 1) : [];
+      check(facesOfMaybe(grid).length === 1600 && near(Math.min(...gx), 20.5, 1e-3) && near(Math.max(...gx), 100.5, 1e-3) && near(Math.min(...gy), 0, 1e-3) && near(Math.max(...gy), 80, 1e-3), `crate ${written}: the grid turned a quarter about z, doubled and moved`);
       check(fromBinary.metersPerUnit === 0.001 && fromBinary.upAxis === "Z", `crate ${written}: millimetres and z up`);
       // the box moved by a time sample with no default: its first sample (1, 2, 3) places it, size 4
-      const moved = fromBinary.parts.filter((p) => p.name === "Box").map((p) => Math.min(...p.faces.flat().filter((_, i) => i % 3 === 0)));
+      const moved = fromBinary.parts.filter((p) => p.name === "Box").map((p) => Math.min(...facesOf(p).flat().filter((_, i) => i % 3 === 0)));
       check(moved.some((x) => near(x, -1, 1e-4)), `crate ${written}: a time-sampled translate with no default reads its first sample (${moved.join()})`);
       check(fromBinary.parts.some((p) => p.name === "InVariant") && fromText.parts.some((p) => p.name === "InVariant"), `crate ${written}: the variant the stage selects comes in, binary and text`);
     }
@@ -756,7 +757,7 @@ if (pxrPython) {
     const names = unzipNames(readFileSync(pkgPath));
     const f = parseUsd(new Uint8Array(readFileSync(pkgPath)));
     const brick = f.parts.find((p) => p.name === "Brick");
-    const bx = brick ? Math.min(...brick.faces.flat().filter((_, i) => i % 3 === 0)) : NaN;
+    const bx = brick ? Math.min(...facesOf(brick).flat().filter((_, i) => i % 3 === 0)) : NaN;
     check(!!brick && near(bx, 4, 1e-4), `a binary layer in a package references its binary neighbour: Brick from x 4 (${names.join(", ")}; ${bx})`);
   } catch (err) {
     check(false, `binary reference in a package: ${String(err).slice(0, 200)}`);
@@ -913,7 +914,7 @@ if (samples) {
         continue;
       }
       const file = parseUsd(new Uint8Array(bytes));
-      const faces = file.parts.reduce((n, p) => n + p.faces.length, 0);
+      const faces = file.parts.reduce((n, p) => n + faceCount(p), 0);
       const textured = file.parts.filter((p) => p.texture !== undefined).length;
       const opaque = file.parts.filter((p) => p.opacity !== undefined).length;
       const head = bytes.subarray(0, 8).toString("latin1").replace(/\0/g, "");

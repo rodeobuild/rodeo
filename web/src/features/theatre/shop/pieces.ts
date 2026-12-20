@@ -4,7 +4,7 @@
 
 import type { EditSession } from "@rodeo.build/vwx";
 import { readShow, writeShowIn } from "../show.ts";
-import { SHOP_KEY, type ShopPiece } from "../showTypes.ts";
+import { SHOP_KEY, type ShopPiece } from "@rodeo.build/stage/showTypes";
 import type { ShopSpec } from "./flats.ts";
 
 export const SPECS_KEY = "shop.specs";

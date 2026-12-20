@@ -5,7 +5,7 @@
 // unchanged; the drawing saves and reads back with both. A paste into another drawing takes the
 // layers its list shows by name, or is refused when that drawing lacks one. Nothing is drawn.
 
-import { shapeBBox } from "./shapes.ts";
+import { shapeBBox } from "@rodeo.build/geom/appShapes";
 import { VIEWPORT_SHIFT } from "@rodeo.build/vwx/geometry";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { f64 } from "@rodeo.build/vwx/bytes";

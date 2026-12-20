@@ -14,6 +14,7 @@ import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
 import { parseXml, type XmlNode } from "@rodeo.build/codecs";
+import { flatFaces, faceCount } from "@rodeo.build/format";
 
 type V3 = number[];
 
@@ -336,7 +337,7 @@ export function parseGbXml(text: string): MeshFile {
 
   // The units: the file's own lengthUnit, in millimetres; a file without a known one is read as metres, and said so.
   const lengthUnit = root.attrs.lengthUnit ?? "";
-  let mm = MM_PER_UNIT[lengthUnit];
+  let mm = Object.hasOwn(MM_PER_UNIT, lengthUnit) ? MM_PER_UNIT[lengthUnit] : undefined;
   if (mm === undefined) {
     mm = 1000;
     warnings.push(lengthUnit ? `lengthUnit "${lengthUnit}" is not a gbXML length unit: read as metres` : "no lengthUnit: read as metres");
@@ -383,7 +384,7 @@ export function parseGbXml(text: string): MeshFile {
   const undrawn = UNDRAWN.map((k) => [k, every(root, k).length] as const).filter(([, n]) => n > 0).map(([k, n]) => `${n.toLocaleString("en")} ${k}`);
 
   const parts: MeshPart[] = [];
-  const kindCounts: Record<string, number> = {};
+  const kindCounts: Record<string, number> = Object.create(null);
   let openingCount = 0;
   const surfaces = every(root, "Surface");
 
@@ -433,7 +434,7 @@ export function parseGbXml(text: string): MeshFile {
       if (wt) {
         oSets["gbXML Window Type"] = [prop("Name", "text", nameOf(wt, oWin ?? "")), prop("id", "text", oWin ?? ""), ...numProp(kid(wt, "U-value"), "U-value", "number"), ...numProp(kid(wt, "SolarHeatGainCoeff"), "Solar heat gain coefficient", "number"), ...numProp(kid(wt, "Transmittance"), "Transmittance", "number"), prop("Glazing layers", "integer", kids(wt, "Glaze").length)];
       }
-      openingParts.push({ name: nameOf(o, oType), faces: oTri.faces, group, tag: oType, extras: { ifc: { psets: oSets } } });
+      openingParts.push({ name: nameOf(o, oType), ...flatFaces(oTri.faces), group, tag: oType, extras: { ifc: { psets: oSets } } });
     }
 
     // the surface itself, with the holes its openings make; its openings are parts whether or not it has an outline
@@ -463,7 +464,7 @@ export function parseGbXml(text: string): MeshFile {
         ];
         if (s.attrs.exposedToSun !== undefined) sets["gbXML Surface"].push(prop("Exposed to sun", "boolean", s.attrs.exposedToSun === "true"));
         Object.assign(sets, constructionSets(cId, lk, mm));
-        parts.push({ name, faces: tri.faces, group, tag: type, extras: { ifc: { psets: sets } } });
+        parts.push({ name, ...flatFaces(tri.faces), group, tag: type, extras: { ifc: { psets: sets } } });
       }
     }
     parts.push(...openingParts);
@@ -497,7 +498,7 @@ export function parseGbXml(text: string): MeshFile {
         }
         shells++;
         kindCounts[tag] = (kindCounts[tag] ?? 0) + 1;
-        parts.push({ name: `${sname} ${tag}`, faces: t.faces, group: sname, tag, extras: { ifc: { psets: { "gbXML Surface": [prop("surfaceType", "text", tag), prop("Space", "text", sname), prop("Area", "area", areaOfFaces(t.faces) * mm * mm)] } } } });
+        parts.push({ name: `${sname} ${tag}`, ...flatFaces(t.faces), group: sname, tag, extras: { ifc: { psets: { "gbXML Surface": [prop("surfaceType", "text", tag), prop("Space", "text", sname), prop("Area", "area", areaOfFaces(t.faces) * mm * mm)] } } } });
       }
     }
     if (shells) warnings.push(`no Surface elements: ${shells} polygon(s) read from the spaces' shells or floor outlines`);
@@ -509,8 +510,8 @@ export function parseGbXml(text: string): MeshFile {
   warnings.push(`${buildings} building(s), ${storeys} storey(s), ${lk.spaces.size} space(s)${buildingList.length ? `: ${buildingList.join("; ")}` : ""}`);
   if (undrawn.length) warnings.push(`not drawn: ${undrawn.join(", ")}`);
   if (filled) warnings.push(`${filled.toLocaleString("en")} surface(s) filled by their openings: each drawn whole, its opening a part over it`);
-  const faceCount = parts.reduce((n, p) => n + p.faces.length, 0);
-  warnings.push(`${faceCount.toLocaleString("en")} triangle(s) in ${parts.length} part(s)`);
+  const nFaces = parts.reduce((n, p) => n + faceCount(p), 0);
+  warnings.push(`${nFaces.toLocaleString("en")} triangle(s) in ${parts.length} part(s)`);
 
   const out: MeshFile = { parts, skipped, frame: { mm, yUp: false }, warnings };
   if (campusName) out.title = campusName;

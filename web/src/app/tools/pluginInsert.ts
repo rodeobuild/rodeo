@@ -16,7 +16,7 @@
 import type { ObjectInfo, PluginKind, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { pluginDriver, pluginDrivers, takePreferredDriver, type PluginDriver } from "../ext.ts";
-import { dist, snapAngle } from "../geom.ts";
+import { dist, snapAngle } from "@rodeo.build/geom/geom";
 import { pickObject } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";

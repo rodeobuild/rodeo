@@ -37,7 +37,9 @@ export function readNurbsCurves(d: Uint8Array): NurbsCurve[] | null {
     const n = u32(d, at);
     const k = u32(d, at + 4);
     const degree = u32(d, at + 8);
-    if (n < 2 || degree < 1 || k !== n + degree + 1 || at + 16 + 32 * n + 8 * k > d.length) return null;
+    // a degree below the point count: de Boor's algorithm reads the points and knots from p to n - 1 (a degree past it
+    // read past the points and gave NaN, packages/RUST.md rule 8)
+    if (n < 2 || degree < 1 || degree >= n || k !== n + degree + 1 || at + 16 + 32 * n + 8 * k > d.length) return null;
     at += 16;
     const points: NurbsCurve["points"] = [];
     const weights: number[] = [];

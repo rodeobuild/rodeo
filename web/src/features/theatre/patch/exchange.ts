@@ -11,7 +11,7 @@ import { errorMessage, toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { zipFiles } from "@rodeo.build/codecs";
 import { unzip } from "@rodeo.build/codecs";
-import type { FixtureEdit } from "../fixture.ts";
+import type { FixtureEdit } from "@rodeo.build/stage/fixture";
 import { fixtures, placeInstrument } from "../instrument.ts";
 import { stageFrame } from "../stageTool.ts";
 import { downloadText, csvText } from "../ui.ts";

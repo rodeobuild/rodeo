@@ -18,12 +18,13 @@ import { concat } from "@rodeo.build/vwx/bytes";
 import type { NewShape } from "@rodeo.build/vwx/types";
 import type { PropertySets, Property } from "@rodeo.build/vwx/building";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
-import type { MeshPart, MeshTexture } from "@rodeo.build/format";
-import { applyFrame, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, parseIndexedSegments, refId, type Curve, type CurveReader, type Frame, type IndexedSegment } from "./ifcCurves.ts";
-import { surfaceArea, type SpaceBoundaryRead } from "./ifcBoundaries.ts";
+import type { MeshTexture } from "@rodeo.build/format";
+import { applyFrame, applyFrames, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, parseIndexedSegments, refId, type Curve, type CurveReader, type Frame, type IndexedSegment } from "./ifcCurves.ts";
+import { LoopAreas, surfaceArea, type SpaceBoundaryRead } from "./ifcBoundaries.ts";
 import { describeTransform, isUnitTransform, pictureOf, pixelTexturePng, textureTransformOf, triangleUvs, urlNames, binaryBytes, type PictureRead } from "./ifcTextures.ts";
 import { unzip } from "@rodeo.build/codecs";
 import { IFC2X2_READ_AS, IFC2X2_SCHEMA } from "./ifc2x2.ts";
+import { type MeshPartDraft, flatPart } from "@rodeo.build/format";
 
 type WebIfc = typeof import("web-ifc");
 
@@ -583,13 +584,22 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     // a line web-ifc has no constructor for (IFC4X2's IfcSlabStandardCase, in slab-openings.ifc) makes web-ifc
     // throw on GetLine; its attributes are read as none (its class still comes from its type), and it is counted
     const unreadLines = new Set<number>();
+    // each line is read once: web-ifc builds a JavaScript object for every GetLine, and the passes over a file read the same
+    // lines again (Clinic_A: 155,666 calls for 118,622 lines, about half of parseIfc's time). Nothing writes to a line's
+    // attributes, so the one object is given to each reader.
+    const lineCache = new Map<number, Line>();
     const line = (id: number): Line => {
+      const known = lineCache.get(id);
+      if (known) return known;
+      let out: Line;
       try {
-        return api.GetLine(model, id) as Line;
+        out = api.GetLine(model, id) as Line;
       } catch {
         unreadLines.add(id);
-        return {};
+        out = {};
       }
+      lineCache.set(id, out);
+      return out;
     };
     const ids = (type: number, inherited = false): number[] => {
       const v = api.GetLineIDsWithType(model, type, inherited);
@@ -632,7 +642,16 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       mmPerLength: scales.length,
       radPerAngle: (scales.angle * Math.PI) / 180,
       segmentsOf,
+      line,
     });
+    // the file's circles, ellipses, trimmed curves and indexed poly curves read ahead, so their points are computed in one call per
+    // flush (not one per curve); a composite curve, and anything not read ahead, is read as the walk meets it, as before
+    curves.gather([
+      ...ids(lib.IFCCIRCLE),
+      ...ids(lib.IFCELLIPSE),
+      ...ids(lib.IFCTRIMMEDCURVE),
+      ...ids(lib.IFCINDEXEDPOLYCURVE),
+    ]);
 
     // what holds what: an element's spatial container, and a part's whole
     const container = new Map<number, number>();
@@ -819,6 +838,15 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     const areasOf = new Map<number, Map<string, { mm2: number; measured: number; unmeasured: number }>>();
     const boundarySkips = new Map<string, number>();
     const boundariesRead: SpaceBoundaryRead[] = [];
+    // the loops of every boundary's surface are measured in two batches (ifcBoundaries.ts LoopAreas): a first pass
+    // records them, then the reading pass below takes their areas in the order they were recorded
+    const loopAreas = new LoopAreas();
+    for (const id of ids(lib.IFCRELSPACEBOUNDARY, true)) {
+      const cg = ref(line(id).ConnectionGeometry);
+      const collected = cg === null ? null : ref(line(cg).SurfaceOnRelatingElement);
+      if (collected !== null) surfaceArea(collected, line, className, curves, scales.length, loopAreas);
+    }
+    loopAreas.measure(curves);
     for (const id of ids(lib.IFCRELSPACEBOUNDARY, true)) {
       const rel = line(id);
       const space = ref(rel.RelatingSpace);
@@ -838,7 +866,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       boundariesOf.set(space, bs);
       const cg = ref(rel.ConnectionGeometry);
       const surface = cg === null ? null : ref(line(cg).SurfaceOnRelatingElement);
-      const area = surface === null ? { unmeasured: "no surface" } : surfaceArea(surface, line, className, curves, scales.length);
+      const area = surface === null ? { unmeasured: "no surface" } : surfaceArea(surface, line, className, curves, scales.length, loopAreas);
       boundariesRead.push({
         rel: id,
         space,
@@ -1134,7 +1162,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     // representations, and a product without one draws what web-ifc gives it, as before
     const bodies = bodyGeometry(line, ids(lib.IFCPRODUCT, true));
 
-    const parts: MeshPart[] = [];
+    const parts: MeshPartDraft[] = [];
     // an element's parts: its pieces split by colour (an IfcIndexedColourMap's colour for each triangle,
     // else the colour web-ifc gives the piece), one part a colour
     // the products that got a part of their own (their triangles), so the rest can be counted as having no body
@@ -1147,7 +1175,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       const extras: IfcExtras = { type, globalId: text(element.GlobalId), name: text(element.Name), psets, ...(groups ? { groups } : {}), ...moreOf(id), ...identityOf(element, scales.length), ...wholeField(id) };
       const tag = tagFor(type, element);
       const body = bodies.get(id);
-      const byColour = new Map<string, MeshPart>();
+      const byColour = new Map<string, MeshPartDraft>();
       let added = 0;
       for (let i = 0; i < placed.size(); i++) {
         const pg = placed.get(i);
@@ -1174,17 +1202,28 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
             const z = v[6 * k + 2];
             out.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
           };
+          // each triangle's colour (the piece's, or its colour map's row) and whether it has the texture, by a code
+          // (row * 2 + textured; row 0 the piece's colour): the colour and its key made once a code, not once a triangle
+          // (the key's string was most of the TypeScript's own time in an import: 2026-12-12)
+          const looks = new Map<number, { rgba: number[]; key: string }>();
           for (let t = 0; t + 2 < index.length; t += 3) {
             // the face set's triangles come in the order of its CoordIndex, so triangle k is face k
-            let rgba = [c.x, c.y, c.z, c.w];
+            let row = 0;
             if (map) {
               const idx = map.index[t / 3];
-              const rgb = idx !== undefined && Number.isInteger(idx) && idx >= 1 ? map.colours[idx - 1] : undefined;
-              if (rgb) rgba = [rgb[0], rgb[1], rgb[2], map.opacity ?? c.w];
+              if (idx !== undefined && Number.isInteger(idx) && idx >= 1 && map.colours[idx - 1]) row = idx;
             }
             const uv = picture !== null && tmapFits ? tmap.uvs[t / 3] : null;
             const tex = uv ? picture : null;
-            const key = `${rgba.map((n) => Math.round(n * 255)).join(",")}|${tex ?? -1}`;
+            const code = row * 2 + (tex !== null ? 1 : 0);
+            let look = looks.get(code);
+            if (!look) {
+              const rgb = row ? map!.colours[row - 1]! : null;
+              const rgba = rgb ? [rgb[0], rgb[1], rgb[2], map!.opacity ?? c.w] : [c.x, c.y, c.z, c.w];
+              look = { rgba, key: `${rgba.map((n) => Math.round(n * 255)).join(",")}|${tex ?? -1}` };
+              looks.set(code, look);
+            }
+            const { rgba, key } = look;
             let part = byColour.get(key);
             if (!part) {
               part = {
@@ -1313,7 +1352,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         ...(unread ? {} : wholeField(product)),
       };
       const tag = tagFor(productClass, line(product));
-      const byColour = new Map<string, MeshPart>();
+      const byColour = new Map<string, MeshPartDraft>();
       const tris = Array.isArray(tl.CoordIndex) ? (tl.CoordIndex as unknown[]) : [];
       tris.forEach((row, k) => {
         const corners = (Array.isArray(row) ? row : []).map(numberOf);
@@ -1631,7 +1670,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         continue;
       }
       polyShape(
-        local.map((p) => applyFrame(frame, p)),
+        applyFrames(frame, local),
         groupOf(owner),
         "IfcAlignment",
       );
@@ -1734,7 +1773,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     // storey by storey as the file lists them (web-ifc streams by kind), then the rest; a part
     // whose triangles were all slivers goes
     const rank = new Map([...storeys.values()].map((name, i) => [name, i]));
-    const kept = parts.filter((p) => p.faces.length).sort((a, b) => (rank.get(a.group ?? "") ?? rank.size) - (rank.get(b.group ?? "") ?? rank.size));
+    const kept = parts.filter((p) => p.faces.length).map(flatPart).sort((a, b) => (rank.get(a.group ?? "") ?? rank.size) - (rank.get(b.group ?? "") ?? rank.size));
     // web-ifc's geometry is metres and y up; its own length unit (the file's) is already applied
     // spaces are the rooms' volumes: they come in on a hidden class, so they don't hide the building
     const hasSpaces = kept.some((p) => p.tag === "IfcSpace");

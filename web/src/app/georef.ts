@@ -6,7 +6,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { moveBy, selectionBounds } from "./commands.ts";
 import { h } from "./dom.ts";
-import { destination, drawingToGeo, formatDegrees, geoToDrawing, parseDegrees, georefThrough, systemName, systemOfEpsg, unprojected, type GeoSystem, type Georef, type LatLon } from "./geoShapes.ts";
+import { destination, drawingToGeo, formatDegrees, geoToDrawing, parseDegrees, georefThrough, systemName, systemOfEpsg, unprojected, type GeoSystem, type Georef, type LatLon } from "@rodeo.build/site/geoShapes";
 import { showDialog } from "./menubar.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";

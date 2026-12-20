@@ -5,7 +5,8 @@
 // Object Info shows (length, area, perimeter, arc length), which are plain maths too.
 
 import type { Pt, Shape } from "@rodeo.build/vwx";
-import { degToRad, dist, intersectLines, signedArea, unitVector, type LineSeg } from "./geom.ts";
+import { degToRad, dist, intersectLines, signedArea, unitVector, type LineSeg } from "@rodeo.build/geom/geom";
+import { keptSegments } from "@rodeo.build/geom/coveredLines";
 import { formatLength, unitLabel } from "@rodeo.build/vwx/units";
 
 /** clearance between a measured point and its extension line, paper mm */
@@ -298,20 +299,9 @@ export function ordinateDrawing(p: Pt, cursor: Pt, frame: DimensionFrame, scale:
  * extension lines at its first point, which each longer one runs along.
  */
 export function withoutCovered(lines: readonly LineSeg[]): LineSeg[] {
-  const covers = (big: LineSeg, small: LineSeg): boolean => {
-    const len = dist(big.a, big.b);
-    if (!(len > MIN_WORLD)) return false;
-    const ux = (big.b.x - big.a.x) / len;
-    const uy = (big.b.y - big.a.y) / len;
-    const tol = len * 1e-9 + 1e-6;
-    return [small.a, small.b].every((q) => {
-      const along = (q.x - big.a.x) * ux + (q.y - big.a.y) * uy;
-      const across = (q.x - big.a.x) * -uy + (q.y - big.a.y) * ux;
-      return Math.abs(across) <= tol && along >= -tol && along <= len + tol;
-    });
-  };
-  // of two equal lines the first stays
-  return lines.filter((l, i) => !lines.some((o, j) => j !== i && covers(o, l) && !(covers(l, o) && j > i)));
+  // the covers test runs in geom (coveredLines.ts, one call); of two equal lines the first stays
+  const kept = keptSegments(lines.flatMap((l) => [l.a.x, l.a.y, l.b.x, l.b.y]));
+  return lines.filter((_, i) => kept[i] === 1);
 }
 
 /** An architectural tick: a slash 45 degrees to a line running along `u`, centred on `p`. */

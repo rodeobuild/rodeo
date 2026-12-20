@@ -5,12 +5,13 @@
 // from each new and full moon so the lag to the springs (the tide's age) can be read off.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { apsides, moonPhase, phaseEvents } from "../astro.ts";
-import { circle, fill, line, polygon, polyline, pt, text, textWidth, type Item, type Pen } from "../draw.ts";
+import { apsides, moonPhase, phaseEvents } from "@rodeo.build/astro/astro";
+import { circle, fill, line, polygon, polyline, pt, text, textWidth, type Item, type Pen } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import { placeFields, placeOf, type BuildContext, type FieldDef, type StudyKind, type Values } from "../kind.ts";
-import { axes, clock, dateLabel, dateShort, finish, heavier, instant, localParts, moonDisc, placeLabel, plot, zoneLabel, type Plot, type Tick } from "../kit.ts";
-import { defaultMeanLevel, tideHeight, tideLevels, tideTurns, type TideModel, type TideTurn } from "../tide.ts";
+import { placeFields, placeOf, type BuildContext, type FieldDef, type StudyKind, type Values } from "@rodeo.build/site/kind";
+import { axes, clock, dateLabel, dateShort, finish, heavier, instant, localParts, moonDisc, placeLabel, plot, zoneLabel, type Plot, type Tick } from "@rodeo.build/site/kit";
+import { defaultMeanLevel, tideHeightMany, tideLevels, tideTurns, type TideModel, type TideTurn } from "@rodeo.build/astro/tide";
+import { curveXY, heightRange as heightRangeOf } from "@rodeo.build/site/tideSeries";
 
 const DAY_MS = 86_400_000;
 /** Points in one run of the curve. 148, so a run's fill (its points and two bottom corners) stays within 150. */
@@ -58,23 +59,21 @@ export function sampleMinutes(days: number): number {
 export function curveSamples(from: number, days: number, latitude: number, longitude: number, m: TideModel): Sample[] {
   const step = sampleMinutes(days) * 60_000;
   const n = Math.round((days * DAY_MS) / step);
-  return Array.from({ length: n + 1 }, (_, i) => ({ day: (i * step) / DAY_MS, height: tideHeight(from + i * step, latitude, longitude, m) }));
+  const times = Array.from({ length: n + 1 }, (_, i) => from + i * step);
+  const heights = tideHeightMany(times, latitude, longitude, m);
+  return times.map((_, i) => ({ day: (i * step) / DAY_MS, height: heights[i] }));
 }
 
 /** The plot's height range: a round half metre outside the model's year-round extremes and the samples. */
 export function heightRange(m: TideModel, samples: readonly Sample[]): { readonly min: number; readonly max: number } {
-  let lo = m.meanLevel - 0.62 * m.springRange;
-  let hi = m.meanLevel + 0.62 * m.springRange;
-  for (const s of samples) {
-    lo = Math.min(lo, s.height);
-    hi = Math.max(hi, s.height);
-  }
-  return { min: Math.floor(lo * 2) / 2, max: Math.ceil(hi * 2) / 2 };
+  return heightRangeOf(m.meanLevel, m.springRange, Float64Array.from(samples, (s) => s.height));
 }
 
 /** The curve as runs of points on the plot. Each run is at most RUN long, and each shares its end point with the next. */
 export function curveRuns(samples: readonly Sample[], p: Plot): Pt[][] {
-  const pts = samples.map((s) => pt(p.x(s.day), p.y(s.height)));
+  const xy = curveXY(Float64Array.from(samples, (s) => s.day), Float64Array.from(samples, (s) => s.height), p);
+  const pts: Pt[] = [];
+  for (let i = 0; i < samples.length; i++) pts.push(pt(xy[2 * i], xy[2 * i + 1]));
   const runs: Pt[][] = [];
   for (let i = 0; i < pts.length - 1; i += RUN - 1) runs.push(pts.slice(i, Math.min(i + RUN, pts.length)));
   return runs;

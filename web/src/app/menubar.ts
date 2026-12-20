@@ -86,6 +86,8 @@ import { canExportWorksheet, exportWorksheetDialog } from "./worksheetExport.ts"
 import { sourcesOf } from "./drawingSources.ts";
 import { importWorksheetFile } from "./worksheetImport.ts";
 import { exportShapefileDialog } from "./shapefileExport.ts";
+import { warmExports } from "./formatWarm.ts";
+import { warmPictures } from "./picturesWarm.ts";
 import { set3dViewDialog } from "./set3dView.ts";
 import { rotate3dViewDialog } from "./rotate3dView.ts";
 import { planOnScreen, threeDOnScreen } from "./viewTargets.ts";
@@ -681,6 +683,9 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
         {
           label: "Export",
           enabled: hasDoc,
+          // the model writers with a WebAssembly module start warming as the submenu opens (formatWarm.ts): Export
+          // glTF asks nothing before it writes
+          onOpen: warmExports,
           items: [
             { label: "Export PDF…", enabled: hasDoc, run: () => actions.exportPdf() },
             { label: "Export Image File…", enabled: hasDoc, run: () => actions.exportImage() },
@@ -982,7 +987,8 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
         { label: "Edit Crop…", why: whyIn("Select an image or a site model first"), enabled: () => canEditCrop() || siteModelSelected(), run: () => (siteModelSelected() ? editSiteCrop() : void editCropDialog()) },
         { label: "Trace Bitmap…", why: whyIn("Select one image first"), enabled: canTraceBitmap, run: () => void traceBitmapDialog() },
         // painting, adjusting, filtering and selecting an image's pixels (raster/): what the Photoshop look's Image, Layer, Select and Filter menus hold
-        { label: "Bitmap", enabled: hasDoc, items: bitmapMenuRows() },
+        // the rows are made when the submenu opens (menus are built at start-up): opening it starts raster's warm-up
+        { label: "Bitmap", enabled: hasDoc, items: () => (warmPictures(), bitmapMenuRows()) },
         {
           label: "Poly Smoothing",
           why: need.polyline,

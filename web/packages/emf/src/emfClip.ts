@@ -7,6 +7,8 @@
 import polygonClipping, { type MultiPolygon, type Pair } from "polygon-clipping";
 import type { Pt } from "@rodeo.build/vwx/types";
 import type { PdfSubpath } from "@rodeo.build/pdf/read";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type Region = MultiPolygon;
 
@@ -341,6 +343,12 @@ function signedArea(ring: Pair[]): number {
  * polygon-clipping can't take adds nothing.
  */
 export function nonzeroRegion(figures: readonly (readonly Pt[])[]): Region {
+  const region = wasm.call(4, [figures.map((f) => f.flatMap((p) => [p.x, p.y]))]);
+  return region === NO_WASM ? nonzeroRegionTs(figures) : (region as Region);
+}
+
+/** nonzeroRegion in TypeScript (the module's op 4 gives the same region; it is the fallback). */
+export function nonzeroRegionTs(figures: readonly (readonly Pt[])[]): Region {
   let plus: Region = [];
   let minus: Region = [];
   for (const f of figures) {

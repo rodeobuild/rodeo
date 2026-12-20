@@ -5,7 +5,8 @@
 // .NOTDEFINED.)). The model's own data does not carry these ids (rvt-rs's global_ids.elements is empty
 // on the public samples), so the IFC text is where they are.
 //
-// Used by rvtRecords.check.ts; the import doesn't read it yet.
+// Used by rvtRecords.check.ts; the import doesn't read it yet. Both readers go through rvt.wasm once it is in use
+// (../rust/src/global_ids.rs); the TypeScript below is the fallback and what the module is checked against.
 
 /** The IFC GlobalId alphabet: 64 characters, in the order IFC's compressed GUIDs use. */
 const IFC64 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
@@ -27,6 +28,12 @@ export interface IfcGlobalId {
  * so the export's own line breaks must be kept (modelToIfcStep keeps them).
  */
 export function ifcGlobalIds(ifc: string): Map<string, IfcGlobalId> {
+  // not routed: the module (probe op 30) is slower than this on the largest IFC text, so the TypeScript reads it
+  return ifcGlobalIdsTs(ifc);
+}
+
+/** ifcGlobalIds in TypeScript (the module's fallback, and what it is checked against). */
+export function ifcGlobalIdsTs(ifc: string): Map<string, IfcGlobalId> {
   const ids = new Map<string, IfcGlobalId>();
   for (const line of ifc.split("\n")) {
     const m = /^#\d+=(IFC[A-Z0-9]+)\('([^']*)',/.exec(line);
@@ -44,6 +51,12 @@ export function ifcGlobalIds(ifc: string): Map<string, IfcGlobalId> {
  * 128th are zero.
  */
 export function globalIdHex(id: string): string {
+  // not routed: a small helper, probe op 31 only (checked, never routed)
+  return globalIdHexTs(id);
+}
+
+/** globalIdHex in TypeScript (the module's fallback, and what it is checked against). */
+export function globalIdHexTs(id: string): string {
   if (!GLOBAL_ID.test(id)) throw new Error(`not an IFC GlobalId: ${id}`);
   let bits = 0n;
   for (const ch of id) bits = (bits << 6n) | BigInt(IFC64.indexOf(ch));

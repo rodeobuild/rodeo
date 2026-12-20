@@ -7,7 +7,7 @@
 // sharing the page's width by their Wide, Medium or Narrow. Pure, so Node can check it.
 
 import type { NewSheetCell, NewWorksheet } from "@rodeo.build/vwx";
-import { naturalCompare, patchText, type Fixture } from "../fixture.ts";
+import { naturalCompare, patchText, type Fixture } from "@rodeo.build/stage/fixture";
 import { colorCuts, goboPull, shopOrder } from "./reports.ts";
 
 export type FieldId = "position" | "unit" | "type" | "watts" | "purpose" | "color" | "gobo" | "channel" | "dimmer" | "circuit" | "patch" | "accessory" | "notes" | "weight";

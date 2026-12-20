@@ -39,6 +39,7 @@ const PLAIN_NUMBER = /^[-+]?(0|[1-9]\d*)?(\.\d+)?(e[-+]?\d+)?$/i;
  * number with more than 15 significant digits stays text: a spreadsheet keeps 15, so a long code
  * (a 20-digit account number) would come back with its tail changed.
  */
+// probe-only: worksheet.wasm's op 13 gives the same answers (worksheetFormatWasm.check.ts) but is slower: 238 ms against 20 for 100,000 strings
 export function isPlainNumber(v: string): boolean {
   const t = v.trim();
   if (!/\d/.test(t) || !PLAIN_NUMBER.test(t) || !Number.isFinite(Number(t))) return false;
@@ -46,12 +47,30 @@ export function isPlainNumber(v: string): boolean {
   return digits.length <= 15;
 }
 
+/**
+ * The rows as one text, for worksheet.wasm's flat writers (operations 17 to 19): each row's cells joined by NUL, the rows
+ * joined by U+0001, and each row's cell count. A stray NUL or U+0001 in a cell is refused by the module, which gives the
+ * TypeScript the rows instead.
+ */
+export function flatRows(rows: readonly (readonly string[])[]): { text: string; cells: number[] } {
+  const parts: string[] = new Array(rows.length);
+  const cells: number[] = new Array(rows.length);
+  for (let i = 0; i < rows.length; i++) {
+    parts[i] = rows[i].join("\u0000");
+    cells[i] = rows[i].length;
+  }
+  return { text: parts.join("\u0001"), cells };
+}
+
 /** The rows up to the last that holds a value, and how many columns the widest of them has. */
 function trimmed(rows: readonly (readonly string[])[]): { rows: readonly (readonly string[])[]; cols: number } {
   let end = rows.length;
   while (end > 0 && rows[end - 1].every((v) => v === "")) end--;
   const kept = rows.slice(0, end);
-  return { rows: kept, cols: Math.max(0, ...kept.map((r) => r.length)) };
+  // a loop, not Math.max(...spread): a spread of 300,000 rows overflows the stack (a RangeError)
+  let cols = 0;
+  for (const r of kept) if (r.length > cols) cols = r.length;
+  return { rows: kept, cols };
 }
 
 /** Text on one line: line breaks and tabs made spaces. */

@@ -15,6 +15,7 @@ import { exportSkp, SKP_DEFAULT, type SkpVersion } from "./write.ts";
 
 export { skpSpec } from "./info.ts";
 export { parseSkp } from "./read.ts";
+export { wasm } from "./wasm.ts";
 export { readSkpLocation, skpGeoreference, type SkpLocation } from "./skpGeo.ts";
 export { exportSkp, SKP_DEFAULT, SKP_VERSIONS, type SkpFile, type SkpVersion } from "./write.ts";
 

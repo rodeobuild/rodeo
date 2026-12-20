@@ -10,11 +10,12 @@ import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField } from "../../../app/toolPrefs.ts";
 import { addPieces, type Part } from "../../../app/tools/detailing.ts";
 import { readShow, writeShow } from "../show.ts";
-import { fromStage, type StagePoint } from "../stage.ts";
+import { fromStage, type StagePoint } from "@rodeo.build/stage/stageFrame";
 import { lengthText, stageFrame } from "../stageTool.ts";
 import { dataTable, noteLine, openPanel, type Column, type OpenPanel } from "../ui.ts";
-import { LINESETS_KEY, type Lineset } from "../showTypes.ts";
-import { solveMasking, type MaskingInput, type Solution } from "./masking.ts";
+import { LINESETS_KEY, type Lineset } from "@rodeo.build/stage/showTypes";
+import { solveMasking, type MaskingInput, type Solution } from "@rodeo.build/stage/sightlineMasking";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import { activeScale, fitBox, sketch, svgDot, svgLine, svgPoly, svgText, venue, type Px } from "./shared.ts";
 import "./sightlines.css";
 
@@ -152,6 +153,7 @@ const COLUMNS: Column<Piece>[] = [
 /** Opens the results for the inputs last given (replacing any open ones). */
 function showResults(): void {
   if (!form) return;
+  startStageWasm();
   const f = form;
   const sol = solveMasking(toInput(f));
   const pieces: Piece[] = [

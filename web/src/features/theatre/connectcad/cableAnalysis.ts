@@ -21,9 +21,9 @@ import { BaseTool, strokeScreen, type Painter, type PointerInfo } from "../../..
 import { formatLength } from "@rodeo.build/vwx/units";
 import { lengthOptions } from "./cableLengths.ts";
 import { cablePathsIn, dropPointsIn, routeTarget, setCableCounts } from "./cableRoute.ts";
-import { routeLetter, spareNumber, type Network } from "./cableRouteShapes.ts";
+import { routeLetter, spareNumber, type Network } from "@rodeo.build/stage/cableRouteShapes";
 import { circuitRouter, type CircuitWay, type RouteChoice } from "./cableRouting.ts";
-import { settingsNow } from "./ccadShapes.ts";
+import { settingsNow } from "@rodeo.build/stage/ccadShapes";
 import { ringAround, type Issue } from "./ccadChecks.ts";
 import { report } from "./reports.ts";
 import { cablePullRows, type PulledCable, type ReportRow } from "./ccadReports.ts";
@@ -37,7 +37,9 @@ const MAX_DROPS = 60;
 /** Every circuit's way through the drawing as it is, by circuit, the network they take, and how many run along each cable path. */
 export function analyzeRoutes(s: EditSession): { ways: Map<string, CircuitWay>; net: Network; counts: Map<string, number>; router: CircuitRouter } {
   const router = circuitRouter(s);
-  const ways = new Map(circuitsIn(s).map((c) => [c.id, router.way(c, lengthOptions())]));
+  const circuits = circuitsIn(s);
+  router.prime(circuits, lengthOptions());
+  const ways = new Map(circuits.map((c) => [c.id, router.way(c, lengthOptions())]));
   const net = router.net();
   const counts = new Map<string, number>();
   for (const w of ways.values()) {

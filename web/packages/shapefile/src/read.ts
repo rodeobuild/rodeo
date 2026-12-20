@@ -558,17 +558,21 @@ function memoBlockOf(raw: Uint8Array): number | null {
 function memoText(memo: MemoFile, block: number, dbase4: boolean, decode: (b: Uint8Array) => string): string | null {
   const b = memo.bytes;
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  // a memo file too short to hold the header it is read by has no text to read
   if (memo.kind === "fpt") {
+    if (b.length < 8) return null;
     const size = v.getUint16(6, false) || 64;
     const at = block * size;
     if (at + 8 > b.length || v.getUint32(at, false) !== 1) return null;
     const len = v.getUint32(at + 4, false);
     return decode(trimNuls(b.subarray(at + 8, Math.min(b.length, at + 8 + len))));
   }
+  if (dbase4 && b.length < 22) return null;
   const size = dbase4 ? v.getUint16(20, true) || 512 : 512;
   const at = block * size;
   if (at >= b.length) return null;
   if (dbase4) {
+    if (at + 8 > b.length) return null;
     const len = v.getUint32(at + 4, true);
     return decode(b.subarray(Math.min(b.length, at + 8), Math.min(b.length, Math.max(at + 8, at + len))));
   }
@@ -602,7 +606,8 @@ export function parseDbf(bytes: Uint8Array, cpg: string | null, memo: MemoFile |
   // which fields hold a memo's block number (a B field of eight bytes is a double instead)
   const memoFields: boolean[] = [];
   const ascii = (a: number, b: number): string => String.fromCharCode(...bytes.subarray(a, b));
-  for (let at = 32; at + 32 <= headerSize && bytes[at] !== 0x0d; at += 32) {
+  // the header's fields are the bytes there are: a header that runs past the file ends where the file does
+  for (let at = 32; at + 32 <= Math.min(headerSize, bytes.length) && bytes[at] !== 0x0d; at += 32) {
     const raw = bytes.subarray(at, at + 11);
     const nul = raw.indexOf(0);
     const letter = String.fromCharCode(bytes[at + 11]).toUpperCase();
@@ -616,7 +621,8 @@ export function parseDbf(bytes: Uint8Array, cpg: string | null, memo: MemoFile |
   const rows: DbfValue[][] = [];
   for (let r = 0; r < count; r++) {
     const start = headerSize + r * recordSize;
-    if (start + recordSize > bytes.length) break;
+    // a record of no bytes would never run out of data: the table ends there (no well-formed table has one)
+    if (!recordSize || start + recordSize > bytes.length) break;
     let at = start + 1;
     rows.push(
       fields.map((f, col) => {

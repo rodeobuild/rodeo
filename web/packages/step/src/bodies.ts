@@ -4,6 +4,22 @@
 // faces close round it (every edge run once each way) is a solid. Plain data in and out.
 
 import { facesOf } from "@rodeo.build/vwx/faces3d";
+import type { Model3D } from "@rodeo.build/vwx/scene3d";
+
+/**
+ * The model as plain data for the writers' module (step.wasm's ops 50 and 51): each layer's name and objects, each
+ * object's name and pieces' colours and triangles. The module writes the same file from it as the TypeScript does.
+ */
+export function gatherModel(model: Model3D): {
+  layers: { name: string | undefined; objects: { name: string; pieces: { color: string; triangles: Float32Array }[] }[] }[];
+} {
+  return {
+    layers: model.layers.map((l) => ({
+      name: l.name,
+      objects: l.objects.map((o) => ({ name: o.name, pieces: o.pieces.map((p) => ({ color: p.color, triangles: p.triangles })) })),
+    })),
+  };
+}
 
 /** points this close (mm) are one vertex, as faces3d welds them */
 const WELD = 1e-4;

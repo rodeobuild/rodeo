@@ -9,7 +9,9 @@
 // items from bit 192, the handle stream after the flag, a 1-bit pad, a tail of 9 or 10 bytes, the CRC-16 of
 // bytes 16 up to the content's end, and the end sentinel. See docs/formats/dwg.md for the proof per file.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { headerItemsFor, type HeaderItem } from "./dwgHeader.ts";
+import { wasm } from "./wasm.ts";
 
 /** AutoCAD's version code for R2007 (AC1021). */
 const R2007 = 1021;
@@ -167,6 +169,12 @@ class Cursor {
 
 /** The CRC-16 DWG stores after its sections: reflected polynomial 0xA001, seed 0xC0C1, bytes in order. */
 export function dwgCrc16(bytes: Uint8Array, from: number, to: number): number {
+  const c = wasm.call(100, [bytes, from, to]);
+  return c === NO_WASM ? dwgCrc16Ts(bytes, from, to) : (c as number);
+}
+
+/** dwgCrc16 in TypeScript (the module's op 100 gives the same CRC; it is the fallback). */
+export function dwgCrc16Ts(bytes: Uint8Array, from: number, to: number): number {
   let c = 0xc0c1;
   for (let i = from; i < to; i++) {
     c ^= bytes[i];
@@ -181,6 +189,12 @@ export function dwgCrc16(bytes: Uint8Array, from: number, to: number): number {
  * them. It reads no variable: its positions come from the size fields alone.
  */
 export function r2007HeaderLayout(sec: Uint8Array): R2007HeaderLayout {
+  const out = wasm.call(101, [sec]);
+  return out === NO_WASM ? r2007HeaderLayoutTs(sec) : (out as R2007HeaderLayout);
+}
+
+/** r2007HeaderLayout in TypeScript (the module's op 101 gives the same layout; it is the fallback). */
+export function r2007HeaderLayoutTs(sec: Uint8Array): R2007HeaderLayout {
   const sizeBytes = new Cursor(sec, 16 * 8).le(4);
   const dataSizeBits = new Cursor(sec, DATA_SIZE_BIT).le(4);
   const flag = DATA_SIZE_BIT + dataSizeBits - 1;
@@ -222,6 +236,12 @@ export function r2007HeaderLayout(sec: Uint8Array): R2007HeaderLayout {
  * the reader's when the list is the same. Throws when a read runs past the section.
  */
 export function r2007HeaderMeeting(sec: Uint8Array): R2007HeaderMeeting {
+  const out = wasm.call(104, [sec]);
+  return out === NO_WASM ? r2007HeaderMeetingTs(sec) : (out as R2007HeaderMeeting);
+}
+
+/** r2007HeaderMeeting in TypeScript (the module's op 104 gives the same walk; it is the fallback). */
+export function r2007HeaderMeetingTs(sec: Uint8Array): R2007HeaderMeeting {
   const layout = r2007HeaderLayout(sec);
   const data = new Cursor(sec, DATA_START_BIT);
   const strings = new Cursor(sec, layout.stringStart);

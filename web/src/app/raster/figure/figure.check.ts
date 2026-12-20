@@ -1,9 +1,9 @@
 // Node check for the figure geometry and its pixel mapping: `npx tsx src/app/raster/figure/figure.check.ts`
 // from web/. Prints "ok …" or "FAIL …" per check and exits 1 when one fails.
 
-import { SOLE, figureGeometry, type FigureGeometry } from "./geometry.ts";
+import { SOLE, figureGeometry, type FigureGeometry } from "@rodeo.build/raster/figure/geometry";
 import { figureMapping, landmarkPixels } from "./render.ts";
-import type { FigureBody, FigurePose, FigureView } from "./types.ts";
+import type { FigureBody, FigurePose, FigureView } from "@rodeo.build/raster/figure/types";
 
 let failed = 0;
 const fail = (msg: string): void => {

@@ -16,7 +16,7 @@
 // wall's foot, and its Setback is the front wall's plan distance in from the eave line.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { pointInPolygon } from "../../app/geom.ts";
+import { pointInPolygon } from "@rodeo.build/geom/geom";
 import earcut from "earcut";
 import { planLine, volume, type Face, type PlanItem } from "./kit.ts";
 

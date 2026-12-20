@@ -3,9 +3,11 @@
 // No dependencies but earcut, and no DOM: it runs the same in a browser, a worker, Node, Deno or Bun.
 
 export { head, versionRow, type FormatLib, type FormatSpec, type ReadOptions, type Support, type VersionRow, type WriteOptions } from "./contract.ts";
-export type { MeshLight, MeshLine, MeshModel, MeshPart, MeshTexture, MeshTree, MeshTreeGroup, MeshTreeInstance, MeshTreeNode, MeshView } from "./mesh.ts";
+export type { MeshLight, MeshLine, MeshModel, MeshPart, MeshPartDraft, MeshTexture, MeshTree, MeshTreeGroup, MeshTreeInstance, MeshTreeNode, MeshView } from "./mesh.ts";
 export type { Model3D, ModelLayer, ModelObject, ModelPiece, ModelSymbol } from "./scene.ts";
-export { triangulate, type Point3, type Tri } from "./geometry.ts";
-export { baseKey, decodeText } from "./text.ts";
+export { FacesBuilder, cornerCount, faceAt, faceCount, faceUvsAt, facesOf, facesOfMaybe, flatFaces, flatPart, flatUvs, uvsOf, uvsOfPart, type FlatFaces, type FlatUvs } from "./flatFaces.ts";
+export { triangleRows, triangulate, type Point3, type Tri } from "./geometry.ts";
+export { baseKey, decodeLatin1, decodeText } from "./text.ts";
 export { det3, placementOf, treeFaces, treeLines, treeTop, unfoldTree } from "./tree.ts";
 export type { Property, PropertySets } from "./properties.ts";
+export { decodeValue, differ, encodeValue, HandedToTypeScript, IDLE_RENEW_MS, letGoOfScratch, NO_WASM, WARM_HOT_MS, warmModule, wasmImports, wasmSlot, type DecodeOptions, type WarmCalls, type WasmSlot } from "./wasm.ts";

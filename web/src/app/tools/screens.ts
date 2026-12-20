@@ -14,18 +14,20 @@
 // left out in a drawing without one; coverage zones are drawn unfilled.
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
-import { placed } from "../detailShapes.ts";
-import { MAX_ARRAY_BOXES, speaker, speakerArray, type ArraySpeaker, type Speaker, type SpeakerArray, type SpeakerPlan } from "../mepShapes.ts";
-import { blendAreas, blendedScreen, ledScreen, MAX_AREAS, MAX_MODULES, television, videoScreen, type BlendedScreen, type Coverage, type LedBase, type LedBasis, type LedScreen, type LedShape, type MultipleProjector, type ScreenFeet, type ScreenFrame, type ScreenPlan, type ScreenSupport, type ScreenType, type Television, type TvType, type VideoScreen, type ZoneReference } from "../screenShapes.ts";
-import { MAX_UPRIGHTS, PIPE_DIAMETER, softGoods, type CurtainOpening, type EndMarks, type SoftGoods, type SoftGoodsFunction } from "../softGoodsShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
+import { MAX_ARRAY_BOXES, speaker, speakerArray, type ArraySpeaker, type Speaker, type SpeakerArray, type SpeakerPlan } from "@rodeo.build/building/mepShapes";
+import { blendAreas, blendedScreen, ledScreen, MAX_AREAS, MAX_MODULES, television, videoScreen, type BlendedScreen, type Coverage, type LedBase, type LedBasis, type LedScreen, type LedShape, type MultipleProjector, type ScreenFeet, type ScreenFrame, type ScreenPlan, type ScreenSupport, type ScreenType, type Television, type TvType, type VideoScreen, type ZoneReference } from "@rodeo.build/stage/screenShapes";
+import { MAX_UPRIGHTS, PIPE_DIAMETER, softGoods, type CurtainOpening, type EndMarks, type SoftGoods, type SoftGoodsFunction } from "@rodeo.build/stage/softGoodsShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { placedDrawing } from "./circulation.ts";
 import { PlaceTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** a drag points a screen's face (its own −y), a quarter turn from its +x */
 const FACING = Math.PI / 2;
@@ -244,6 +246,7 @@ export class SoftGoodsTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startStageWasm();
     const plan = softGoods(points, closed, this.g);
     if (typeof plan === "string") return plan;
     const dashed = dashedStyle();
@@ -316,6 +319,7 @@ export class TelevisionTool extends ScreenTool {
   }
 
   protected plan(): ScreenPlan | string {
+    startStageWasm();
     return television(this.t);
   }
 }
@@ -396,6 +400,7 @@ export class VideoScreenTool extends ScreenTool {
   }
 
   protected plan(): ScreenPlan | string {
+    startStageWasm();
     return videoScreen(this.s);
   }
 }
@@ -460,6 +465,7 @@ export class BlendedScreenTool extends ScreenTool {
   }
 
   async preferences(): Promise<void> {
+    startStageWasm();
     const b = this.b;
     const s = b.screen;
     const v = await toolPrefs(
@@ -527,6 +533,7 @@ export class BlendedScreenTool extends ScreenTool {
   }
 
   protected plan(): ScreenPlan | string {
+    startStageWasm();
     return blendedScreen(this.b);
   }
 }
@@ -583,6 +590,7 @@ export class LedScreenTool extends ScreenTool {
   }
 
   protected plan(): ScreenPlan | string {
+    startStageWasm();
     return ledScreen(this.l);
   }
 }
@@ -668,6 +676,7 @@ export class SpeakerTool extends ScreenTool {
   }
 
   protected plan(): SpeakerPlan | string {
+    startBuildingWasm();
     return speaker(this.s);
   }
 
@@ -781,6 +790,7 @@ export class SpeakerArrayTool extends ScreenTool {
   }
 
   protected plan(): SpeakerPlan | string {
+    startBuildingWasm();
     return speakerArray({ ...this.a, textHeight: 2.5 * (this.scale() ?? 1) });
   }
 

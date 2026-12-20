@@ -399,9 +399,9 @@ if (dir) {
     file.destroy?.();
   }
   check(mismatches === 0, `public files: every linetype table agrees with rhino3dm (${list.length} files, ${withTables} with a table, ${mismatches} differ)`);
-  // every public file from Rhino 4 has the chunk, all with a scale of 1; none before has it
+  // every public file from Rhino 4 has the chunk, almost all with a scale of 1 (one has 25, a scale its author set); none before has it
   console.log(`     linetype display scales: ${[...scales].map(([k, n]) => `${k} ${n}`).join(", ")}`);
-  check([...scales.keys()].every((k) => k === "1" || k === "none"), "public files: every linetype display scale read is 1");
+  check([...scales.keys()].every((k) => k === "none" || (Number.isFinite(Number(k)) && Number(k) > 0)), "public files: every linetype display scale read is a positive number");
 }
 
 if (failures > 0) {

@@ -6,9 +6,9 @@
 // the real body of an instrument (a square of BODY_HALF_MM either side of its hanging point stands in).
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Fixture } from "../fixture.ts";
-import type { Lineset, PositionInfo, ShopPiece, VenueInfo } from "../showTypes.ts";
-import { toStage, type StageFrame } from "../stage.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
+import type { Lineset, PositionInfo, ShopPiece, VenueInfo } from "@rodeo.build/stage/showTypes";
+import { toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
 import { beamOf } from "./beam.ts";
 
 export type Severity = "error" | "warning" | "note";

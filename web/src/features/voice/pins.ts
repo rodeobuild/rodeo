@@ -10,7 +10,7 @@ import { store } from "../../app/state.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
 import type { FaceHit } from "../../app/view3d.ts";
 import type { VwxDocument, ObjectInfo } from "@rodeo.build/vwx";
-import { kindName, topLevelId } from "../search/describe.ts";
+import { kindName, topLevelId } from "@rodeo.build/search/describe";
 import type { Pin } from "./command.ts";
 import type { UiPin } from "./ui.ts";
 

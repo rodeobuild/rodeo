@@ -28,6 +28,9 @@
 // is not in the body either: the match above is by extremes, and is a guess until a reference is read.
 // Nothing else in the body is claimed.
 
+import { readCompoundFile } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { inflatePartition } from "./rvtRecordGrids.ts";
 
 /** The head's prologue on Revit 2027 saves. */
@@ -184,12 +187,8 @@ export interface FamilyFile {
  * The FormElems and points of the Revit family `bytes`: the census's classes over ids 0 to maxId, then each
  * partition inflated and read with them. A family with no FormElem gives an empty list.
  */
-export function familyFile(
-  rvt: FamilyParameterReader,
-  bytes: Uint8Array,
-  readStreams: (bytes: Uint8Array) => Map<string, () => Uint8Array>,
-  maxId = 3_000_000,
-): FamilyFile {
+/** The census's classes of the family `bytes`: each ElementId rvt-rs names a class for (the ids 0 to maxId). */
+export function classOfFamily(rvt: FamilyParameterReader, bytes: Uint8Array, maxId = 3_000_000): ClassOf {
   const ids = new Float64Array(maxId + 1);
   for (let i = 0; i <= maxId; i++) ids[i] = i;
   const sp = JSON.parse(rvt.savedParameters(bytes, ids, null)) as { elements?: Record<string, { source_class?: string | null }[]> };
@@ -198,6 +197,40 @@ export function familyFile(
     const cls = params[0]?.source_class;
     if (cls) classOf.set(Number(id), cls);
   }
+  return classOf;
+}
+
+/**
+ * The FormElems and points of the Revit family `bytes`: the census's classes over ids 0 to maxId, then each
+ * partition inflated and read with them. A family with no FormElem gives an empty list. The partitions are read in the
+ * module when the streams are codecs' readCompoundFile (its Rust twin, familyFile in rvt/rust); otherwise, and where the
+ * module gives no answer, familyFileTs.
+ */
+export function familyFile(
+  rvt: FamilyParameterReader,
+  bytes: Uint8Array,
+  readStreams: (bytes: Uint8Array) => Map<string, () => Uint8Array>,
+  maxId = 3_000_000,
+): FamilyFile {
+  const classOf = classOfFamily(rvt, bytes, maxId);
+  if (readStreams === readCompoundFile) {
+    const routed = wasm.call(42, [bytes, classOf]);
+    if (routed !== NO_WASM) return routed as FamilyFile;
+  }
+  return familyFileOf(classOf, bytes, readStreams);
+}
+
+/** familyFile in TypeScript (the module's fallback, and what it is checked against). */
+export function familyFileTs(
+  rvt: FamilyParameterReader,
+  bytes: Uint8Array,
+  readStreams: (bytes: Uint8Array) => Map<string, () => Uint8Array>,
+  maxId = 3_000_000,
+): FamilyFile {
+  return familyFileOf(classOfFamily(rvt, bytes, maxId), bytes, readStreams);
+}
+
+export function familyFileOf(classOf: ClassOf, bytes: Uint8Array, readStreams: (bytes: Uint8Array) => Map<string, () => Uint8Array>): FamilyFile {
   const out: FamilyFile = { classed: classOf.size, formElems: [], points: [], originPoints: 0, zeroLines: 0, partitions: [] };
   for (const [name, read] of readStreams(bytes)) {
     if (!/^Partitions\//.test(name)) continue;

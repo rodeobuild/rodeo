@@ -12,12 +12,12 @@ import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import type { Painter } from "../../../app/tools.ts";
 import type { Pt } from "@rodeo.build/vwx";
-import { FOCUS_PLANE_MM, type Fixture } from "../fixture.ts";
+import { FOCUS_PLANE_MM, type Fixture } from "@rodeo.build/stage/fixture";
 import { fixtures } from "../instrument.ts";
 import { levelOf, onLevels } from "../levels.ts";
-import { fromStage, toStage, type StageFrame } from "../stage.ts";
+import { fromStage, toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
 import { lengthText, stageFrame } from "../stageTool.ts";
-import { coverage, poolOutline, type LuxGrid, type Photometric } from "./photometry.ts";
+import { coverage, poolOutline, type LuxGrid, type Photometric } from "@rodeo.build/stage/photometry";
 import { openPanel, type OpenPanel } from "../ui.ts";
 
 /** the heat map's cells across and up the area, and the coarser grid its values are printed on */

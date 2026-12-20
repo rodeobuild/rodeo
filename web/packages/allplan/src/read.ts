@@ -35,6 +35,7 @@ import earcut from "earcut";
 import type { NewShape } from "@rodeo.build/vwx/types";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart, MeshTreeInstance } from "@rodeo.build/format";
+import { flatFaces } from "@rodeo.build/format";
 
 /** How a drawing file lays out its pages and record headers: the specification's, or Allplan 2027's. */
 interface Layout {
@@ -103,6 +104,7 @@ const MACRO_COLOR: Rgb = { r: 0.78, g: 0.64, b: 0.5 };
 const AUXILIARY_COLOR: Rgb = { r: 0.6, g: 0.76, b: 0.92 };
 
 /** The label and category of an element type (§8.3); undefined for codes not in the table. */
+// Probe-only: allplan.wasm's op 5 gives the same, but a call costs ~2.7 µs there against 0.014 µs here (the check's timings).
 export function elementType(group: number, subtype: number): [string, AllplanCategory] | undefined {
   return ELEMENT_TYPES.get((group << 8) | subtype);
 }
@@ -1080,6 +1082,7 @@ function faceOut(loops: readonly (readonly Vec[])[], flip: boolean, out: number[
 }
 
 /** The class of a visible body: the category of its element type, Other without one (§8.5). */
+// Probe-only: op 4 gives the same, but it encodes the whole drawing per call: ~65 ms there against 0.02 µs here for 30,000 bodies.
 export function categoryOf(drawing: AllplanDrawing, body: AllplanBody): AllplanCategory {
   const code = body.element === null ? null : drawing.elements[body.element].typeCode;
   return (code && elementType(code[0], code[1])?.[1]) || "Other";
@@ -1116,6 +1119,7 @@ function colourOf(body: AllplanBody, colours: ColourTable | undefined, fallback:
  * The model of a drawing file read by readAllplan. A body whose colour number the project folder's colour
  * table (animation.cfg, `colours`) names takes that colour; the others keep the fixed ones.
  */
+// Probe-only: op 3 gives the same, but it encodes the drawing object: ~132 ms there against 5 ms here for 30,000 bodies (parseAllplan, op 0, is the routed path).
 export function allplanModel(drawing: AllplanDrawing, colours?: ColourTable): MeshFile {
   const placed = drawing.placements.filter((p) => typeof p.placed === "object");
   if (drawing.bodies.length === 0 && placed.length === 0 && drawing.lines.length === 0 && drawing.arcs.length === 0 && drawing.texts.length === 0) {
@@ -1125,7 +1129,7 @@ export function allplanModel(drawing: AllplanDrawing, colours?: ColourTable): Me
   const used = new Set<string>();
   const part = (name: string, body: AllplanBody, tag: string, color: Rgb): MeshPart => {
     used.add(tag);
-    return { name, faces: body.faces, color, tag };
+    return { name, ...flatFaces(body.faces), color, tag };
   };
   const top: MeshTreeNode = { parts: [], groups: [], instances: [], shapes: [] };
   for (const body of drawing.bodies) {

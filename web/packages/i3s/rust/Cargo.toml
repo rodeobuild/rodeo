@@ -1,0 +1,21 @@
+[package]
+name = "rodeo-i3s"
+version = "0.1.0"
+description = "@rodeo.build/i3s's Esri I3S scene layer package reader in Rust, built to WebAssembly as i3s.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); off when another crate uses this one as a library
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
+rodeo-codecs = { path = "../../codecs/rust", default-features = false }
+rodeo-3dtiles = { path = "../../3dtiles/rust", default-features = false }

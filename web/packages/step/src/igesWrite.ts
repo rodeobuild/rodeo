@@ -7,9 +7,12 @@
 // out. Each object is named (a Name property, 406 form 15), coloured (a colour definition, 314) and on
 // the level numbered as its layer. Millimetres, z up; curved surfaces flat-faceted as the 3D view draws them.
 
-import { closes, facePlane, objectBodies, sub, type Face, type V3 } from "./bodies.ts";
+import { closes, facePlane, gatherModel, objectBodies, sub, type Face, type V3 } from "./bodies.ts";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { PartsWriter } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+import { stepModelSize } from "./write.ts";
 
 export interface IgesExport {
   /** The file in pieces, which join to `text`; a big model's file is written from these. */
@@ -75,8 +78,63 @@ function wrap(tokens: readonly string[], width: number): string[] {
 
 const seq = (letter: string, n: number): string => letter + String(n).padStart(7);
 
-/** The model as an IGES file whose title is `title` (the file's base name, "drawing" if none); `trimmed` makes each face a trimmed surface of its own. */
+/**
+ * The route's gate (moduleWritesIges). Once operation 51 has run on the module (`wasm.warm(51)`: the warm-up in write.ts,
+ * which the editor runs while Export IGES's options are asked, or an earlier export), every model with a triangle goes to
+ * it (MODULE_IGES_WARM_FLOATS): its code is compiled, and its first export wins from one triangle. In fresh Node 22
+ * processes (2026-12-14, igesExportRoute.check.ts, the median of three) a warmed module's first export of one triangle
+ * takes 0.24 ms against the TypeScript's 1.87, one box 0.33 against 3.10, 30 boxes 3.3 against 14.0; in Chromium 156 (a
+ * fresh browser a sample, the median of five) one box 0.2 against 2.0, three 0.5 against 3.3.
+ *
+ * Until then (a program that hands over the module and never warms it), the module writes a model of at least this many
+ * mesh numbers: its first call compiles the code it reaches (V8 compiles each function the first time it runs: about
+ * 125 KB of it, 3 ms of the module's 3.5 on one box), which only a model this big makes up for. What the TypeScript takes
+ * depends on the faces the triangles merge into, not on the numbers alone: boxes win from 9 in Chromium 156 (972 numbers:
+ * 4.5 ms against 5.1; Node from 10), but a public Rhino sample of 1,116 numbers loses in Node (3.6 against 2.9), and a
+ * flat grid, whose triangles all merge into one face, is level at 20 by 20 squares in Chromium (7,200 numbers: 4.0
+ * against 4.1) and wins from 24 by 24 (10,368: 4.2 against 4.6). So the gate is 12,000, above the worst. Warm, the module
+ * wins at every size from one triangle (2.1 to 2.9 times the TypeScript's speed on a box or more).
+ */
+export const MODULE_IGES_FLOATS = 12_000;
+
+/** The gate once the module is warm (`wasm.warm(51)`): every model with a triangle (an empty one is 3 µs quicker in the TypeScript). */
+export const MODULE_IGES_WARM_FLOATS = 9;
+
+/**
+ * The route's gate: whether step.wasm writes an IGES file of a model with `floats` mesh numbers, warm or big enough
+ * (igesExportRoute.check.ts times both writers either side of it, unwarmed and warmed, each first call in a fresh process).
+ */
+export function moduleWritesIges(floats: number): boolean {
+  return floats >= (wasm.warm(51) ? MODULE_IGES_WARM_FLOATS : MODULE_IGES_FLOATS);
+}
+
+/**
+ * The model as an IGES file whose title is `title` (the file's base name, "drawing" if none); `trimmed` makes each face a
+ * trimmed surface of its own. Routed: a model the gate sends to step.wasm (op 51, the same text to the bit, stepWriteWasm.check)
+ * is written there, the rest by exportIgesTs.
+ */
 export function exportIges(model: Model3D, trimmed: boolean, base: string, now = new Date()): IgesExport {
+  if (wasm.inUse() && moduleWritesIges(stepModelSize(model).floats)) {
+    const out = exportIgesWasm(model, trimmed, base, now);
+    if (out !== NO_WASM) return out;
+  }
+  return exportIgesTs(model, trimmed, base, now);
+}
+
+/**
+ * exportIges written by step.wasm whatever the model's size (op 51, the model gathered as plain data by gatherModel), or
+ * NO_WASM when no module is in use or it handed the model back.
+ */
+export function exportIgesWasm(model: Model3D, trimmed: boolean, base: string, now: Date): IgesExport | typeof NO_WASM {
+  if (!wasm.inUse()) return NO_WASM;
+  const out = wasm.call(51, [gatherModel(model), trimmed, base, now.getTime()]);
+  if (out === NO_WASM) return NO_WASM;
+  const o = out as { parts: string[]; solids: number; surfaces: number; faces: number };
+  return { parts: o.parts, get text() { return o.parts.join(""); }, solids: o.solids, surfaces: o.surfaces, faces: o.faces };
+}
+
+/** exportIges in the TypeScript alone (the writer the route falls back to; igesExportRoute.check.ts compares the two). */
+export function exportIgesTs(model: Model3D, trimmed: boolean, base: string, now = new Date()): IgesExport {
   const ents: Entity[] = [];
   /** Adds an entity, returning its directory entry's number (its pointer); `props` are property entities it carries. */
   const add = (type: number, params: readonly (string | number)[], o: { form?: number; status?: string; level?: number; color?: number } = {}, props: readonly number[] = []): number => {

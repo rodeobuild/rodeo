@@ -6,11 +6,12 @@ import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValu
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { registerModifierSource, registerPluginDrivers, registerSurfaceSender, type PluginDriver, type PluginWidget } from "./ext.ts";
-import { floorUsages, grossArea, limitsRing, massing, shadowRings } from "./massingShapes.ts";
+import { floorUsages, grossArea, limitsRing, massing, shadowRings } from "@rodeo.build/building/massingShapes";
+import { startBuildingWasm } from "./buildingWasm.ts";
 import { showDialog } from "./menubar.ts";
-import type { EaveProfile } from "./roofShapes.ts";
+import type { EaveProfile } from "@rodeo.build/building/roofShapes";
 import { nearColour, pen, surfaceHeightAt, uniqueName, type Look } from "./siteModel.ts";
-import type { SiteModifier } from "./siteModelShapes.ts";
+import type { SiteModifier } from "@rodeo.build/site/siteModelShapes";
 import { layerScaleOf } from "./spaces.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -215,6 +216,7 @@ export function redraw(s: EditSession, b: Building): void {
   const corners = cornersOf(b);
   const object = doc.object(b.id);
   const layer = doc.layers().find((l) => l.id === b.layerId);
+  startBuildingWasm();
   const shell = massing({
     outline: corners,
     // the layer's elevation is added as they're made, and a plug-in object's drawing is lifted by it again when shown

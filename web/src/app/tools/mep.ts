@@ -9,7 +9,7 @@
 // click; on the ceiling or floor (and a switch's ceiling pull) its circle is centred there.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { placed } from "../detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import {
   commDevice,
   fixture,
@@ -27,12 +27,13 @@ import {
   type ReceptacleType,
   type Switch,
   type SwitchConfig,
-} from "../mepShapes.ts";
+} from "@rodeo.build/building/mepShapes";
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { placedDrawing } from "./circulation.ts";
 import { PlaceTool, type Part } from "./detailing.ts";
 import { BLACK, markerParts } from "./markers.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 
 /** a drag points an indicator's stem off the wall: its own +y, a quarter turn from its +x */
 const UP = Math.PI / 2;
@@ -118,6 +119,7 @@ const commonFrom = (v: PrefValues): Common => ({ factor: v.num("factor"), rotate
  * (placedDrawing), so it ends at its point instead, running away from the symbol as before.
  */
 function indicatorParts(d: IndicatorDrawing, at: Pt, turn: number, rotateLabel: boolean): Part[] {
+  startBuildingWasm();
   const ink = store.drawAttrs.penFore ?? BLACK;
   const deg = (turn * 180) / Math.PI;
   const own = d.label && (rotateLabel ? d.label : { ...d.label, angle: -deg });

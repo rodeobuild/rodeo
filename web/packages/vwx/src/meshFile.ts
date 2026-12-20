@@ -4,7 +4,8 @@
 // origin), treeTop typed for these shapes, and countOf (what a reader left out, counted in words). No DOM.
 
 import type { NewShape } from "./types.ts";
-import { treeTop as kitTreeTop } from "@rodeo.build/format";
+import { NO_WASM, treeTop as kitTreeTop } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** Millimetres in a point. */
 const MM_PER_POINT = 25.4 / 72;
@@ -93,11 +94,40 @@ const FAR_MM = 10_000_000;
  */
 export function nearOrigin(file: MeshFile): MeshFile {
   const mm = file.frame?.mm ?? 1000;
+  // the extent and the move are the module's (op 1427, mesh_origin.rs) over every point's x and y; the points move here
+  const out = wasm.call(1427, [mm, nearOriginPairs(file)]);
+  if (out === NO_WASM) return nearOriginTs(file);
+  if (out === null) return file;
+  const [dx, dy] = out as number[];
+  return shiftNear(file, mm, dx, dy);
+}
+
+/** Every point of a model as its x and y, in a flat list (x0, y0, x1, y1, ...): the parts, lines and points of each node, each instance's origin, then the file's parts. */
+function nearOriginPairs(file: MeshFile): number[] {
+  const out: number[] = [];
+  const take = (xyz: { length: number; [i: number]: number }): void => {
+    for (let i = 0; i + 1 < xyz.length; i += 3) out.push(xyz[i], xyz[i + 1]);
+  };
+  const visit = (n: MeshTreeNode): void => {
+    for (const p of n.parts) take(p.xyz);
+    for (const l of n.lines ?? []) take(l.points);
+    for (const q of n.points ?? []) take(q.at);
+    for (const i of n.instances) take([i.matrix[9], i.matrix[10], i.matrix[11]]);
+    for (const g of n.groups) visit(g);
+  };
+  visit(file.tree?.top ?? { parts: file.parts, groups: [], instances: [] });
+  if (file.tree) for (const p of file.parts) take(p.xyz);
+  return out;
+}
+
+/** nearOrigin in TypeScript: the fallback, and the extent the module mirrors. */
+export function nearOriginTs(file: MeshFile): MeshFile {
+  const mm = file.frame?.mm ?? 1000;
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
   let y1 = -Infinity;
-  const take = (xyz: readonly number[]): void => {
+  const take = (xyz: { length: number; [i: number]: number }): void => {
     for (let i = 0; i + 1 < xyz.length; i += 3) {
       if (xyz[i] < x0) x0 = xyz[i];
       if (xyz[i] > x1) x1 = xyz[i];
@@ -105,8 +135,8 @@ export function nearOrigin(file: MeshFile): MeshFile {
       if (xyz[i + 1] > y1) y1 = xyz[i + 1];
     }
   };
-  const visit = (n: MeshTreeNode, f: (xyz: number[]) => void, at: (m: number[]) => void): void => {
-    for (const p of n.parts) for (const face of p.faces) f(face);
+  const visit = (n: MeshTreeNode, f: (xyz: { length: number; [i: number]: number }) => void, at: (m: number[]) => void): void => {
+    for (const p of n.parts) f(p.xyz);
     for (const l of n.lines ?? []) f(l.points);
     for (const q of n.points ?? []) f(q.at);
     for (const i of n.instances) at(i.matrix);
@@ -116,7 +146,7 @@ export function nearOrigin(file: MeshFile): MeshFile {
   // a symbol's placing counts by where it puts the symbol's origin
   const origin = (m: number[]): void => take([m[9], m[10], m[11]]);
   visit(top, take, origin);
-  if (file.tree) for (const p of file.parts) for (const face of p.faces) take(face);
+  if (file.tree) for (const p of file.parts) take(p.xyz);
   if (!Number.isFinite(x0)) return file;
   const far = Math.max(Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1)) * mm > FAR_MM;
   if (!far) return file;
@@ -124,7 +154,20 @@ export function nearOrigin(file: MeshFile): MeshFile {
   const metre = 1000 / mm;
   const dx = Math.round((x0 + x1) / 2 / metre) * metre;
   const dy = Math.round((y0 + y1) / 2 / metre) * metre;
-  const shift = (xyz: number[]): void => {
+  return shiftNear(file, mm, dx, dy);
+}
+
+/** A far model moved by (dx, dy) in its own units (mm over the file's unit): its points, instances' origins and 2D objects. */
+function shiftNear(file: MeshFile, mm: number, dx: number, dy: number): MeshFile {
+  const top: MeshTreeNode = file.tree?.top ?? { parts: file.parts, groups: [], instances: [] };
+  const visit = (n: MeshTreeNode, f: (xyz: { length: number; [i: number]: number }) => void, at: (m: number[]) => void): void => {
+    for (const p of n.parts) f(p.xyz);
+    for (const l of n.lines ?? []) f(l.points);
+    for (const q of n.points ?? []) f(q.at);
+    for (const i of n.instances) at(i.matrix);
+    for (const g of n.groups) visit(g, f, at);
+  };
+  const shift = (xyz: { length: number; [i: number]: number }): void => {
     for (let i = 0; i + 1 < xyz.length; i += 3) {
       xyz[i] -= dx;
       xyz[i + 1] -= dy;
@@ -135,7 +178,7 @@ export function nearOrigin(file: MeshFile): MeshFile {
     m[10] -= dy;
   };
   visit(top, shift, shiftAt);
-  if (file.tree) for (const p of file.parts) for (const face of p.faces) shift(face);
+  if (file.tree) for (const p of file.parts) shift(p.xyz);
   // 2D objects are in millimetres, on the file and on the tree's nodes
   const by = { x: -dx * mm, y: -dy * mm };
   const movedShapes = (list: MeshFile["shapes"]): MeshFile["shapes"] => list?.map((s) => ({ ...s, shape: shapeMovedBy(s.shape, by) }));
@@ -249,6 +292,12 @@ function pluralWord(w: string): string {
  * "tessellated copies of a solid"); a kind with nothing said of it has its last word made plural ("annotation or view links").
  */
 export function countOf(kind: string, n: number): string {
+  const out = wasm.call(1409, [kind, n]);
+  return out === NO_WASM ? countOfTs(kind, n) : (out as string);
+}
+
+/** The TypeScript body of countOf: the fallback (no module, or a hand-off). */
+export function countOfTs(kind: string, n: number): string {
   if (n === 1) return `${n.toLocaleString("en")} ${kind}`;
   const said = /^(.+?) (with|without|whose|of|on|in|not|that) /.exec(kind);
   const head = said ? (said[1] as string) : kind;

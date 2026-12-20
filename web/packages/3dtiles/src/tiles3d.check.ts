@@ -11,6 +11,7 @@ import { join, relative } from "node:path";
 import { readTiles3d } from "./read.ts";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -183,12 +184,12 @@ function bounds(f: MeshFile): { min: number[]; max: number[] } {
       max[i] = Math.max(max[i], v);
     }
   };
-  for (const p of faces(f)) for (const fc of p.faces) for (let i = 0; i + 2 < fc.length; i += 3) take(fc[i], fc[i + 1], fc[i + 2]);
+  for (const p of faces(f)) for (const fc of facesOf(p)) for (let i = 0; i + 2 < fc.length; i += 3) take(fc[i], fc[i + 1], fc[i + 2]);
   for (const q of f.tree?.top.points ?? []) take(q.at[0], q.at[1], q.at[2]);
   return { min, max };
 }
 
-const faceCount = (f: MeshFile): number => faces(f).reduce((k, p) => k + p.faces.length, 0);
+const modelFaces = (f: MeshFile): number => faces(f).reduce((k, p) => k + faceCount(p), 0);
 const pointCount = (f: MeshFile): number => f.tree?.top.points?.length ?? 0;
 
 // ---- checks ----
@@ -198,7 +199,7 @@ const box = glbBox(0, 4, 0, 30, 0, 6); // 4 m wide, 30 m tall (glTF y up), 6 m d
 {
   // a b3dm around the box: 12 faces, z-up (the 30 m height runs along z), the box on the origin
   const f = readTiles3d(b3dm(box), "building.b3dm");
-  check(faceCount(f) === 12, `b3dm box: 12 faces (got ${faceCount(f)})`);
+  check(modelFaces(f) === 12, `b3dm box: 12 faces (got ${modelFaces(f)})`);
   const b = bounds(f);
   check(near(b.min[2], 0) && near(b.max[2], 30), `b3dm: height runs along z, 0 to 30 m (got ${b.min[2]}..${b.max[2]})`);
   check(near(b.max[0] - b.min[0], 4) && near(b.max[1] - b.min[1], 6), `b3dm: width 4 along x and depth 6 along y`);
@@ -217,7 +218,7 @@ const box = glbBox(0, 4, 0, 30, 0, 6); // 4 m wide, 30 m tall (glTF y up), 6 m d
   // an i3dm with three instances (no orientation: the model stands up at each place)
   const f = readTiles3d(i3dm(box, [[0, 0, 0], [10, 0, 0], [0, 20, 0]]), "trees.i3dm");
   check(faces(f).length === 3, `i3dm: one copy of the model per instance (got ${faces(f).length} parts)`);
-  check(faceCount(f) === 36, `i3dm: 3 instances of 12 faces (got ${faceCount(f)})`);
+  check(modelFaces(f) === 36, `i3dm: 3 instances of 12 faces (got ${modelFaces(f)})`);
   const b = bounds(f);
   // the box lies from -6 to 0 along y (its depth) and the instance at y 20 reaches 20: the far corner is 14, 20, 30
   check(near(b.max[0], 14) && near(b.max[1], 20) && near(b.max[2], 30), `i3dm: instances placed, the far corner at 14, 20, 30 (got ${b.max})`);
@@ -243,7 +244,7 @@ const box = glbBox(0, 4, 0, 30, 0, 6); // 4 m wide, 30 m tall (glTF y up), 6 m d
 {
   // a pnts with four points and colours
   const f = readTiles3d(pnts([[0, 0, 0], [1, 0, 0], [0, 2, 0], [0, 0, 3]], true), "points.pnts");
-  check(pointCount(f) === 4 && faceCount(f) === 0, `pnts: four points (got ${pointCount(f)})`);
+  check(pointCount(f) === 4 && modelFaces(f) === 0, `pnts: four points (got ${pointCount(f)})`);
   check(f.tree !== undefined && f.parts.length === 0, "pnts: points in the tree, its parts empty");
   const b = bounds(f);
   check(near(b.max[2], 3), `pnts: z is up, the point at 3 m (got ${b.max[2]})`);
@@ -252,7 +253,7 @@ const box = glbBox(0, 4, 0, 30, 0, 6); // 4 m wide, 30 m tall (glTF y up), 6 m d
 {
   // a composite of two tiles: a b3dm and a pnts
   const f = readTiles3d(cmpt([b3dm(box), pnts([[0, 0, 5]])]), "mix.cmpt");
-  check(faceCount(f) === 12 && pointCount(f) === 1, `cmpt: 12 faces and 1 point (got ${faceCount(f)}, ${pointCount(f)})`);
+  check(modelFaces(f) === 12 && pointCount(f) === 1, `cmpt: 12 faces and 1 point (got ${modelFaces(f)}, ${pointCount(f)})`);
 }
 
 {
@@ -275,7 +276,7 @@ const box = glbBox(0, 4, 0, 30, 0, 6); // 4 m wide, 30 m tall (glTF y up), 6 m d
   ]);
   const f = readTiles3d(tilesetLocal, "tileset.json", files);
   // REPLACE: the root's content gives way to its child's, so only box2 is read, moved 10 m east
-  check(faceCount(f) === 12, `tileset REPLACE: only the finest leaf is read (got ${faceCount(f)} faces)`);
+  check(modelFaces(f) === 12, `tileset REPLACE: only the finest leaf is read (got ${modelFaces(f)} faces)`);
   const b = bounds(f);
   check(near(b.min[0], 10), `tileset transform: child moved 10 m along x (got ${b.min[0]})`);
   check(near(b.max[2], 30), `tileset: local frame is kept, z up (max z ${b.max[2]})`);
@@ -288,7 +289,7 @@ const box = glbBox(0, 4, 0, 30, 0, 6); // 4 m wide, 30 m tall (glTF y up), 6 m d
     root: { boundingVolume: { box: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] }, geometricError: 0, refine: "REPLACE", content: { uri: "box.b3dm" }, children: [{ boundingVolume: { box: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] }, geometricError: 0, content: { uri: "missing.b3dm" } }, { boundingVolume: { box: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] }, geometricError: 0, content: { uri: "box.b3dm" } }] },
   });
   const f = readTiles3d(tsMissing, "tileset.json", new Map([["box.b3dm", b3dm(box)]]));
-  check(faceCount(f) === 12 && f.skipped.tile === 1, `tileset: missing tile counted (faces ${faceCount(f)}, skipped ${JSON.stringify(f.skipped)})`);
+  check(modelFaces(f) === 12 && f.skipped.tile === 1, `tileset: missing tile counted (faces ${modelFaces(f)}, skipped ${JSON.stringify(f.skipped)})`);
 }
 
 {
@@ -298,7 +299,7 @@ const box = glbBox(0, 4, 0, 30, 0, 6); // 4 m wide, 30 m tall (glTF y up), 6 m d
     root: { boundingVolume: { box: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] }, geometricError: 0, refine: "ADD", content: { uri: "box.b3dm" }, children: [{ boundingVolume: { box: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] }, geometricError: 0, content: { uri: "box2.b3dm" } }] },
   });
   const f = readTiles3d(tsAdd, "tileset.json", new Map([["box.b3dm", b3dm(box)], ["box2.b3dm", b3dm(box)]]));
-  check(faceCount(f) === 24, `tileset ADD: both levels kept (got ${faceCount(f)})`);
+  check(modelFaces(f) === 24, `tileset ADD: both levels kept (got ${modelFaces(f)})`);
 }
 
 {
@@ -308,7 +309,7 @@ const box = glbBox(0, 4, 0, 30, 0, 6); // 4 m wide, 30 m tall (glTF y up), 6 m d
   const f = readTiles3d(top, "tileset.json", new Map([["sub/tileset.json", nested], ["sub/box.b3dm", b3dm(box)]]));
   const b = bounds(f);
   // the box spans -6..0 along y in the tile's frame; the nested root's transform moves it by +5: -1..5
-  check(faceCount(f) === 12 && near(b.min[1], -1), `nested tileset: its root transform applied (min y ${b.min[1]})`);
+  check(modelFaces(f) === 12 && near(b.min[1], -1), `nested tileset: its root transform applied (min y ${b.min[1]})`);
 }
 
 {
@@ -385,7 +386,7 @@ if (existsSync(SAMPLES)) {
       const b = bounds(f);
       const size = b.min.map((v, i) => (Number.isFinite(v) ? (b.max[i] - v).toFixed(1) : "-"));
       console.log(
-        `${name}: parts ${faces(f).length}, faces ${faceCount(f)}, points ${pointCount(f)}, ` +
+        `${name}: parts ${faces(f).length}, faces ${modelFaces(f)}, points ${pointCount(f)}, ` +
           `size m ${size.join(" x ")}, min ${b.min.map((v) => v.toFixed(1)).join(", ")}, max ${b.max.map((v) => v.toFixed(1)).join(", ")}, ` +
           `skipped ${JSON.stringify(f.skipped)}${f.warnings?.length ? `, warnings ${f.warnings.length}` : ""}`,
       );

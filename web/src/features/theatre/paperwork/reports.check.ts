@@ -2,7 +2,7 @@
 //   npx tsx src/features/theatre/paperwork/reports.check.ts
 
 import assert from "node:assert/strict";
-import { fixtureType, type Fixture } from "../fixture.ts";
+import { fixtureType, type Fixture } from "@rodeo.build/stage/fixture";
 import { channelHookup, colorCuts, cutsPerSheet, dimmerHookup, frameInches, goboPull, problems, shopOrder, unitsText } from "./reports.ts";
 
 /** An instrument as readFixtures makes one from a catalogue type, with `over` set. */

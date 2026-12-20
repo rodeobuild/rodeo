@@ -6,16 +6,16 @@
 
 import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
-import { pointInPolygon } from "../geom.ts";
+import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { pickObject } from "../hittest.ts";
 import { isDerivedId } from "../scene.ts";
 import { addSpaces, layerScaleOf, spacePreferences, WALL, type SpacePath } from "../spaces.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { modeForKey, type PointerInfo, type ToolModes } from "../tools.ts";
-import { wallsAt } from "../space/refit.ts";
-import { wallRooms, type WallRoom } from "../space/walls.ts";
-import { ringArea } from "../wallPolys.ts";
+import { wallsAt } from "@rodeo.build/building/spaceRefit";
+import { wallRooms, type WallRoom } from "@rodeo.build/building/spaceRooms";
+import { ringArea } from "@rodeo.build/building/wallPolys";
 import { OutlineTool } from "./planning.ts";
 
 type WallMode = "inner" | "walls";

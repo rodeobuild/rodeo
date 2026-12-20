@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import type { NewSheetCell } from "@rodeo.build/vwx";
-import { fixtureType, type Fixture } from "../fixture.ts";
+import { fixtureType, type Fixture } from "@rodeo.build/stage/fixture";
 import {
   colorCutSheet,
   columnWidths,

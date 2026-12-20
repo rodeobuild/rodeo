@@ -7,7 +7,7 @@
 
 import { appContext, registerOverlay } from "../ext.ts";
 import type { Painter } from "../tools.ts";
-import { autoSlices, handlePoints, numberLabel, numberSlices, type NumberedSlice, type PxRect } from "./sliceMath.ts";
+import { autoSlices, handlePoints, numberLabel, numberSlices, type NumberedSlice, type PxRect } from "@rodeo.build/raster/sliceMath";
 import { sliceCanvas, sliceView, userSlices, worldOf, type SliceCanvas } from "./sliceStore.ts";
 
 /** A user slice's outline and badge. */

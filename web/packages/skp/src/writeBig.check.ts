@@ -9,6 +9,7 @@
 
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
+import { facesOf, type FlatFaces } from "@rodeo.build/format";
 import { parseSkp } from "./read.ts";
 import { exportSkp, SKP_DEFAULT, SKP_VERSIONS, type SkpVersion } from "./write.ts";
 
@@ -70,12 +71,12 @@ for (const version of versions) {
   check(!!file.tree, `${version}: read back by Rodeo's SketchUp reader`);
   let written = 0;
   let faces = 0;
-  const walk = (n: { parts: { faces: number[][] }[]; groups: unknown[] }): void => {
-    for (const p of n.parts) for (const f of p.faces) {
+  const walk = (n: { parts: FlatFaces[]; groups: unknown[] }): void => {
+    for (const p of n.parts) for (const f of facesOf(p)) {
       faces++;
       written += areaMm2(f);
     }
-    for (const g of n.groups as { parts: { faces: number[][] }[]; groups: unknown[] }[]) walk(g);
+    for (const g of n.groups as { parts: FlatFaces[]; groups: unknown[] }[]) walk(g);
   };
   walk(file.tree!.top as never);
   check(faces === out.faces, `${version}: the read-back faces are the faces written (${faces} of ${out.faces})`);

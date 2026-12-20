@@ -6,8 +6,7 @@
 
 import type { TextureImage } from "@rodeo.build/vwx/building";
 import type { Rgb } from "@rodeo.build/archicad/attributes";
-import { averageOf, imageFileKey, libraryImages } from "@rodeo.build/archicad/imageColors";
-import type { ArchicadRead } from "@rodeo.build/archicad/read";
+import { averageOf } from "@rodeo.build/archicad/imageColors";
 
 /** the longest side a texture's picture keeps; a bigger one is shrunk to it */
 const MAX_TEXTURE = 2048;
@@ -15,13 +14,21 @@ const MAX_TEXTURE = 2048;
 /** the square an image is shrunk to before its pixels are averaged */
 const SAMPLE = 64;
 
-/** Each image fill's image (by imageFileKey) and its average colour, 0–255 a channel, over its opaque pixels. */
-export async function imageFillColors(r: ArchicadRead): Promise<Map<string, Rgb>> {
+/** A picture of the project's library: its bytes and MIME type (the files libraryImages finds). */
+export interface LibraryPicture {
+  bytes: Uint8Array;
+  mime: string;
+}
+
+/** Whether pictures can be decoded here (a canvas: in a page or a worker, not under Node). */
+export function decodesPictures(): boolean {
+  return typeof createImageBitmap === "function" && typeof OffscreenCanvas === "function";
+}
+
+/** Each picture file's (by imageFileKey, the library's image fills' pictures) average colour, 0–255 a channel, over its opaque pixels. */
+export async function imageFillColors(files: ReadonlyMap<string, LibraryPicture>): Promise<Map<string, Rgb>> {
   const out = new Map<string, Rgb>();
-  if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function") return out;
-  const wanted = new Set(r.attributes.fills.filter((f) => f.kind === "image" && f.image).map((f) => imageFileKey(f.image!)));
-  if (!wanted.size) return out;
-  const files = libraryImages(r, wanted);
+  if (!decodesPictures() || !files.size) return out;
   const canvas = new OffscreenCanvas(SAMPLE, SAMPLE);
   const g = canvas.getContext("2d", { willReadFrequently: true });
   if (!g) return out;
@@ -46,12 +53,10 @@ export async function imageFillColors(r: ArchicadRead): Promise<Map<string, Rgb>
  * any other picture the browser opens as a PNG, one over MAX_TEXTURE pixels shrunk to it; with its
  * average colour and its previews.
  */
-export async function surfaceTextureImages(r: ArchicadRead): Promise<Map<string, TextureImage>> {
+export async function surfaceTextureImages(files: ReadonlyMap<string, LibraryPicture>): Promise<Map<string, TextureImage>> {
   const out = new Map<string, TextureImage>();
-  if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function") return out;
-  const wanted = new Set(r.attributes.surfaces.flatMap((s) => (s.texture?.name ? [imageFileKey(s.texture.name)] : [])));
-  if (!wanted.size) return out;
-  for (const [key, f] of libraryImages(r, wanted)) {
+  if (!decodesPictures()) return out;
+  for (const [key, f] of files) {
     try {
       const bitmap = await createImageBitmap(new Blob([f.bytes as BlobPart], { type: f.mime }));
       try {

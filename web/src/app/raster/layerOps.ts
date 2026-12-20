@@ -11,9 +11,9 @@ import { hiddenObjects } from "../hiddenObjects.ts";
 import { layerPropsOf, PLAIN, setLayerProps, type LayerProps } from "./layerProps.ts";
 import { endLive } from "./live.ts";
 import { density, docCanvas, imageBox, layerImages, layerScale, mmPerPixel, nextLayerName, pngOf, readRaster, targetImage, type DocCanvas } from "./pixels.ts";
-import { flattenLayers, mergeLayers, pickPixels, effectiveOpacity, type Layer } from "./imageMath.ts";
-import { maskFor, setPixelSelection } from "./selection.ts";
-import { newRaster, type Raster } from "./types.ts";
+import { flattenLayers, mergeLayers, pickPixels, effectiveOpacity, type Layer } from "@rodeo.build/raster/imageMath";
+import { maskFor, setPixelSelection } from "@rodeo.build/raster/selection";
+import { newRaster, type Raster } from "@rodeo.build/raster/types";
 import { errorMessage, toast } from "../toast.ts";
 import { store } from "../state.ts";
 

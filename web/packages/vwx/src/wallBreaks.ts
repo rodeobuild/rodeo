@@ -61,6 +61,8 @@ export interface WallBreakList {
 const SCAN_FROM = 0x112;
 const MAX_COUNT = 400;
 const MIN_BLOCK = 26;
+/** The steps one wall's search of its half and peak bases may take (listBases); see there. */
+const SEARCH_STEPS = 1_000_000;
 
 const view = (d: Uint8Array) => new DataView(d.buffer, d.byteOffset, d.byteLength);
 
@@ -175,7 +177,7 @@ export function solveBreakSizes(walls: readonly { data: Uint8Array; components69
     for (let at = SCAN_FROM; at + MIN_BLOCK + 2 <= len; at++) {
       if (!isCapAt(data, dv, at + 2) || dv.getUint16(at, true) !== 3) continue;
       const p = at + 2 + cap + 4 + dv.getUint32(at + 2 + 20, true);
-      if (p + MIN_BLOCK > len) continue;
+      if (p < 0 || p + MIN_BLOCK > len) continue;
       let end = -1;
       for (let L = 0; L <= 2000 && end < 0; L++) {
         const e = len - cap - 4 - L;
@@ -278,10 +280,26 @@ function listBases(data: Uint8Array, components: number, sizes: WallBreakSizes):
   const add = (sol: { half: number; peak: number }) => {
     if (!out.some((o) => o.half === sol.half && o.peak === sol.peak)) out.push(sol);
   };
+  // Whether a walk from (p, left) reaches the end does not depend on half and peak (they are only carried along), so
+  // a walk from a position with `left` blocks to go that found no end is remembered and not walked again: a corrupt
+  // tail with many bytes of kind 2 and 3 would otherwise branch 2000 ways at each of its blocks, for minutes.
+  // The budget (SEARCH_STEPS) only stops a wall whose bytes still branch after the memory: a wall of a real drawing
+  // takes far fewer steps, since its blocks only branch where a half or peak base is unknown. Rust takes the same steps.
+  const dead = new Set<number>();
+  let ends = 0;
+  let steps = 0;
   const rec = (p: number, left: number, half: number, peak: number): void => {
-    if (out.length > 1) return;
-    if (left === 0) { if (p === data.length) add({ half, peak }); return; }
-    if (p + MIN_BLOCK > data.length) return;
+    if (out.length > 1 || ++steps > SEARCH_STEPS) return;
+    if (left === 0) { if (p === data.length) { ends++; add({ half, peak }); } return; }
+    // a negative position (a corrupt cap base) is not a block: DataView would throw there
+    if (p < 0 || p + MIN_BLOCK > data.length) return;
+    const key = p * 512 + left;
+    if (dead.has(key)) return;
+    const before = ends;
+    step(p, left, half, peak);
+    if (ends === before) dead.add(key);
+  };
+  const step = (p: number, left: number, half: number, peak: number): void => {
     const kind = data[p + 10];
     const L = dv.getUint32(p + 20, true);
     if (kind === 4) return rec(p + sizes.cap + 4 + L, left - 1, half, peak);
@@ -292,7 +310,7 @@ function listBases(data: Uint8Array, components: number, sizes: WallBreakSizes):
     for (const bb of range) {
       if (kind === 2) rec(p + bb + 4 + L, left - 1, bb, peak);
       else rec(p + bb + 4 + L, left - 1, half, bb);
-      if (out.length > 1) return;
+      if (out.length > 1 || steps > SEARCH_STEPS) return;
     }
   };
   // half/peak start as NaN: a kind seen in the list must take a value, one not seen stays NaN

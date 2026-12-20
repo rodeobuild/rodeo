@@ -8,10 +8,16 @@
 // namedViewsOf, but not offered as a saved view yet (see docs/formats/dgn.md). This module also holds the V7 element walk and the VAX number
 // readers that dgn.ts uses, so the two files share one reading of the bytes.
 
-import type { MeshView } from "@rodeo.build/format";
+import { NO_WASM, type MeshView } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A three-part point or vector. */
 export type Pt3 = [number, number, number];
+
+/** A byte, 0 past the end (the bit operations read the missing byte as 0). */
+export function byte(b: Uint8Array, o: number): number {
+  return b[o] ?? 0;
+}
 
 /** A 16-bit little-endian word. */
 export function u16(b: Uint8Array, o: number): number {
@@ -258,8 +264,10 @@ export function viewNamesOf(b: Uint8Array, elements: readonly Element[]): string
     return true;
   };
   const isName = (o: number): boolean => {
+    // a length byte past the data is not a name: undefined compares false with every bound, so it used to pass
+    // here and name the view "" (a fix: see the ledger)
     const n = b[o];
-    if (n < 1 || n > 40 || o + 1 + n > el.end) return false;
+    if (n === undefined || n < 1 || n > 40 || o + 1 + n > el.end) return false;
     return printable(o + 1, n);
   };
   const names: string[] = [];
@@ -321,6 +329,23 @@ export interface NamedView {
  * tcbViewsOf). An element too short to hold its view record is counted as damaged. Deleted elements are left out.
  */
 export function namedViewsOf(
+  b: Uint8Array,
+  elements: readonly Element[],
+  frame: ViewFrame,
+): { views: NamedView[]; damaged: number } {
+  const r = wasm.call(60, [b, flatElements(elements), [frame.dimension, frame.uorPerMaster, frame.origin[0], frame.origin[1], frame.origin[2]]]);
+  return r === NO_WASM ? namedViewsOfTs(b, elements, frame) : (r as { views: NamedView[]; damaged: number });
+}
+
+/** The elements as dgn.wasm reads them: six numbers each (at, end, type, level, complex, deleted). */
+function flatElements(elements: readonly Element[]): number[] {
+  const flat: number[] = [];
+  for (const e of elements) flat.push(e.at, e.end, e.type, e.level, e.complex ? 1 : 0, e.deleted ? 1 : 0);
+  return flat;
+}
+
+/** namedViewsOf in the TypeScript (what dgn.wasm's operation 60 gives, to the bit). */
+export function namedViewsOfTs(
   b: Uint8Array,
   elements: readonly Element[],
   frame: ViewFrame,
@@ -432,6 +457,12 @@ const ATTACHMENT_FIXED_BYTES = 458;
  * An attachment is the type 5 element on level 9 or the type 66 element on level 5; a deleted one is left out.
  */
 export function attachmentsOf(b: Uint8Array, elements: readonly Element[]): { attachments: DgnAttachment[]; damaged: number } {
+  const r = wasm.call(61, [b, flatElements(elements)]);
+  return r === NO_WASM ? attachmentsOfTs(b, elements) : (r as { attachments: DgnAttachment[]; damaged: number });
+}
+
+/** attachmentsOf in the TypeScript (what dgn.wasm's operation 61 gives, to the bit). */
+export function attachmentsOfTs(b: Uint8Array, elements: readonly Element[]): { attachments: DgnAttachment[]; damaged: number } {
   const attachments: DgnAttachment[] = [];
   let damaged = 0;
   for (const el of elements) {

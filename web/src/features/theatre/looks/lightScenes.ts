@@ -4,7 +4,7 @@
 // channel rising over the end scene's Up Time and falling over its Down Time, in a straight line as a
 // console's timed fade runs. Pure: manageScenes.ts and animateScenes.ts show and play them.
 
-import type { FixtureEdit, Fixture, FocusPoint } from "../fixture.ts";
+import type { FixtureEdit, Fixture, FocusPoint } from "@rodeo.build/stage/fixture";
 
 /** the show data key the scenes are kept under (show.ts) */
 export const LIGHT_SCENES_KEY = "lightScenes";

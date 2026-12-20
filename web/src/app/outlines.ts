@@ -1,10 +1,11 @@
 // Outlines of closed shapes and the area of several outlines together: the pure part of surfaces.ts, with no
 // editor state, so the Node checks can load it (viewportCrop.ts uses it for a crop's outline).
 
-import polygonClipping, { type MultiPolygon, type Pair, type Polygon } from "polygon-clipping";
+import type { MultiPolygon, Pair, Polygon } from "polygon-clipping";
+import { booleanRaw } from "@rodeo.build/geom/surfaceBooleans";
 import type { Pt, Shape } from "@rodeo.build/vwx";
-import { ellipsePoints } from "./geom.ts";
-import { arcRadii, isClosedShape } from "./shapes.ts";
+import { ellipsePoints } from "@rodeo.build/geom/geom";
+import { arcRadii, isClosedShape } from "@rodeo.build/geom/appShapes";
 
 /** Points per full turn when a circle or ellipse becomes an outline. */
 const TURN_STEPS = 96;
@@ -56,14 +57,10 @@ export function region(outline: readonly Pt[]): Polygon {
 
 /** The area covered by any of the outlines. */
 export function unionOf(outlines: readonly Pt[][]): MultiPolygon {
-  if (outlines.length === 0) return [];
-  const [first, ...rest] = outlines.map(region);
-  return polygonClipping.union(first, ...rest);
+  return booleanRaw("union", outlines);
 }
 
 /** The area covered by all of the outlines. */
 export function intersectionOf(outlines: readonly Pt[][]): MultiPolygon {
-  if (outlines.length === 0) return [];
-  const [first, ...rest] = outlines.map(region);
-  return polygonClipping.intersection(first, ...rest);
+  return booleanRaw("intersection", outlines);
 }

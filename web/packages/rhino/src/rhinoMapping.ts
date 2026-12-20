@@ -10,7 +10,9 @@
 // texture coordinates, which Rhino caches with the mapping (rhinoMapping.check.ts); the others are checked against
 // the formulas by hand, and against cached coordinates where a public file has them (see the ledger).
 
+import { NO_WASM } from "@rodeo.build/format";
 import { chunkReader, guarded, type Chunk, type Reader } from "./rhinoSettings.ts";
+import { wasm } from "./wasm.ts";
 
 /** ON_TextureMapping::TYPE, the values saved in the file */
 export const MAPPING_TYPE = { srfp: 1, plane: 2, cylinder: 3, sphere: 4, box: 5, ocs: 9, wcs: 11, wcsBox: 12 } as const;
@@ -72,11 +74,27 @@ export interface RhinoMappings {
  * its chunks don't read as expected. A record or object that is damaged costs only itself.
  */
 export function readMappings(bytes: Uint8Array): RhinoMappings | null {
+  const out = wasm.call(3, [bytes]);
+  return out === NO_WASM ? readMappingsTs(bytes) : (out as RhinoMappings | null);
+}
+
+/** The TypeScript reader behind readMappings (mapping.rs gives the same to the bit once the module is handed over). */
+export function readMappingsTs(bytes: Uint8Array): RhinoMappings | null {
   try {
     return read(bytes);
   } catch {
     return null;
   }
+}
+
+/**
+ * The chunk at `at`, which must move the walk on: a negative length runs back, and a count of such chunks would loop for
+ * minutes, so a chunk that does not advance throws (a file's well-formed chunks always do).
+ */
+function skipChunk(chunk: (at: number) => Chunk, at: number): number {
+  const c = chunk(at);
+  if (c.end <= at) throw new RangeError("a chunk that does not advance");
+  return c.end;
 }
 
 function read(b: Uint8Array): RhinoMappings | null {
@@ -235,16 +253,18 @@ function renderingChannels(
   if (major !== 1 || minor < 1) return [];
   const out: MappingChannel[] = [];
   const materials = r.i32();
-  for (let i = 0; i < materials; i++) r.at = chunk(r.at).end;
+  for (let i = 0; i < materials; i++) r.at = skipChunk(chunk, r.at);
   const mappings = r.i32();
   for (let i = 0; i < mappings; i++) {
-    const ref = chunk(r.at);
+    const refAt = r.at;
+    const ref = chunk(refAt);
     const q = reader(ref.start, ref.body);
     q.i32(); q.i32(); // the reference's version
     q.uuid(); // its plug-in
     const count = q.i32();
     for (let k = 0; k < count; k++) {
-      const ch = chunk(q.at);
+      const chAt = q.at;
+      const ch = chunk(chAt);
       const cq = reader(ch.start, ch.body);
       const cmaj = cq.i32();
       const cmin = cq.i32();
@@ -253,8 +273,10 @@ function renderingChannels(
       const mapping = cq.uuid();
       const xform = cmin >= 1 ? matrix(cq) : null;
       out.push({ channel, mapping, xform });
+      if (ch.end <= chAt) throw new RangeError("a chunk that does not advance");
       q.at = ch.end;
     }
+    if (ref.end <= refAt) throw new RangeError("a chunk that does not advance");
     r.at = ref.end;
   }
   return out;

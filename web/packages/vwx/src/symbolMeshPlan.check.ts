@@ -3,6 +3,7 @@
 // 2D drawing of its own shows only that. Run from web/:
 //   npx tsx packages/vwx/src/symbolMeshPlan.check.ts
 
+import { flatFaces } from "@rodeo.build/format";
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
 import { placedPlanLines } from "./planLines.ts";
@@ -24,8 +25,8 @@ const quarter = (x: number, y: number): number[] => [0, 1, 0, -1, 0, 0, 0, 0, 1,
 const stood = (x: number, y: number): number[] => [1, 0, 0, 0, 0, 1, 0, -1, 0, x, y, 0];
 session.addMeshModel(layer.id, {
   symbols: [
-    { name: "Plate", content: { parts: [plate] } },
-    { name: "Labelled plate", content: { parts: [plate], shapes: [{ shape: { kind: "rect", x0: 0, y0: 0, x1: 4, y1: 4 } }] } },
+    { name: "Plate", content: { parts: [flatFaces(plate)] } },
+    { name: "Labelled plate", content: { parts: [flatFaces(plate)], shapes: [{ shape: { kind: "rect", x0: 0, y0: 0, x1: 4, y1: 4 } }] } },
     { name: "Holder", content: { instances: [{ symbol: 0, matrix: at(0, 50, 0) }] } },
   ],
   top: {

@@ -11,6 +11,8 @@
 import { delimitedText, difText, sylkText, windows1252, type DelimitedFormat } from "@rodeo.build/worksheet";
 import { formattedRows, xlsxWorkbook } from "@rodeo.build/worksheet";
 import { downloadBlob } from "./fileio.ts";
+import { withWasm } from "./formatWasm.ts";
+import { warmFormat } from "./formatWarm.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
@@ -57,6 +59,11 @@ function selectedWorksheet(): number | null {
 }
 
 /** Opens Export Worksheet and saves the file. */
+/** The cells in a sheet's rows. */
+function cellsIn(rows: readonly (readonly string[])[]): number {
+  return rows.reduce((n, r) => n + r.length, 0);
+}
+
 export async function exportWorksheetDialog(): Promise<void> {
   const doc = store.session?.doc;
   const sheets = worksheets();
@@ -64,6 +71,8 @@ export async function exportWorksheetDialog(): Promise<void> {
     toast("This drawing has no worksheet to export.", "info");
     return;
   }
+  // the writers' module, compiled while the user chooses (formatWarm.ts): then every size is written there
+  void warmFormat("worksheet");
   const select = (label: string): HTMLSelectElement => h("select", { cls: "menu-dialog-input menu-dialog-select wide", attrs: { "aria-label": label } });
   const sheet = select("Worksheet");
   for (const [index, name] of sheets) sheet.append(h("option", { attrs: { translate: "no" }, value: String(index), text: name }));
@@ -104,11 +113,15 @@ export async function exportWorksheetDialog(): Promise<void> {
   if (v.format === "xlsx") {
     const type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     const grid = (store.session?.doc ?? doc).worksheetGrid(v.index);
+    // worksheet.wasm formats and writes a big sheet faster; a small one isn't worth fetching it for
+    if (cellsIn(v.rows) >= 60_000) await withWasm(import("@rodeo.build/worksheet"), "worksheet");
     const { rows, merges } = grid ? formattedRows(v.rows, grid) : { rows: v.rows, merges: [] };
     downloadBlob(`${file}.xlsx`, new Blob([xlsxWorkbook(name, rows, merges) as BlobPart], { type }));
     return;
   }
   if (v.format === "dif" || v.format === "sylk") {
+    // worksheet.wasm writes a big DIF or SYLK sheet faster (index.ts routes them from a few thousand rows)
+    if (v.rows.length >= 2_500) await withWasm(import("@rodeo.build/worksheet"), "worksheet");
     const text = v.format === "dif" ? difText(v.rows, name) : sylkText(v.rows);
     const { bytes, lost } = windows1252(text);
     downloadBlob(`${file}.${v.format === "dif" ? "dif" : "slk"}`, new Blob([bytes as BlobPart], { type: "application/octet-stream" }));
@@ -117,6 +130,8 @@ export async function exportWorksheetDialog(): Promise<void> {
   }
   const ext = v.format === "tab" ? "txt" : "csv";
   const type = v.format === "tab" ? "text/plain" : "text/csv";
+  // worksheet.wasm writes a big sheet faster (index.ts routes it from 80,000 cells cold, every size warm)
+  if (cellsIn(v.rows) >= 80_000) await withWasm(import("@rodeo.build/worksheet"), "worksheet");
   downloadBlob(`${file}.${ext}`, new Blob([BOM + delimitedText(v.rows, v.format)], { type: `${type};charset=utf-8` }));
 }
 

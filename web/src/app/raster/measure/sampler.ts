@@ -9,7 +9,7 @@ import { attempt } from "../../commands.ts";
 import { toast } from "../../toast.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolSetting, type ToolSettingValue } from "../../tools.ts";
 import { canvasObject, coveringImages, loadSampleOptions, sampleOptions, samplersOn, saveSampleOptions, writeSamplers } from "./samplerData.ts";
-import { SAMPLE_SIZES } from "./samplerMath.ts";
+import { SAMPLE_SIZES } from "@rodeo.build/raster/measure/samplerMath";
 
 /** Photoshop's limit on colour samplers in one picture. */
 export const MAX_SAMPLERS = 10;

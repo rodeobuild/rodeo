@@ -13,8 +13,10 @@
 // exactly one combination by its GUID (in every sample). That is the one read here. Saved views can use
 // other combinations, so the drawing of a section may differ from the model where combinations differ.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { readGdlParamsAt, type GdlParam } from "./libparts.ts";
 import { type ObjectsByClass, u16, u32 } from "./objects.ts";
+import { wasm } from "./wasm.ts";
 
 /** A saved Model View Options combination. */
 export const MVO_CLASS = "c684523bb4086247aafdb16f994b6aa6";
@@ -25,8 +27,14 @@ export const MODEL_VIEW_OPTIONS_CLASSES: readonly string[] = [MVO_CLASS, CURRENT
 /** Each library-global part's stored parameters, by the part's name in lower case. */
 export type ModelViewOptions = ReadonlyMap<string, readonly GdlParam[]>;
 
-/** The blocks of one combination object. */
+/** The blocks of one combination object (modelViewOptions.rs gives the same Map to the bit, see wasm.ts). */
 export function readCombination(d: Uint8Array): Map<string, GdlParam[]> {
+  const out = wasm.call(5, d);
+  return out === NO_WASM ? readCombinationTs(d) : (out as Map<string, GdlParam[]>);
+}
+
+/** readCombination in TypeScript (the module's fallback, and the reference its check compares with). */
+export function readCombinationTs(d: Uint8Array): Map<string, GdlParam[]> {
   const out = new Map<string, GdlParam[]>();
   for (let p = 0; p + 8 <= d.length; p++) {
     if (u16(d, p) !== 3 || u16(d, p + 2) !== 1) continue;
@@ -54,8 +62,18 @@ export function readCombination(d: Uint8Array): Map<string, GdlParam[]> {
   return out;
 }
 
-/** The combination the project uses; empty when the file names none it keeps. */
+/**
+ * The combination the project uses; empty when the file names none it keeps. Read in TypeScript: the module's read
+ * (modelViewOptions.rs, operation 4) gives the same Map to the bit but costs more than TypeScript's on every public
+ * project (0.2 to 0.9 ms against 0 to 0.3 on the five small ones; 0.04 against 0.02 on Pavilion), so the editor
+ * doesn't route it. The module's operations stay for the checks that compare them.
+ */
 export function readModelViewOptions(objects: ObjectsByClass): ModelViewOptions {
+  return readModelViewOptionsTs(objects);
+}
+
+/** readModelViewOptions in TypeScript (the module's fallback, and the reference its check compares with). */
+export function readModelViewOptionsTs(objects: ObjectsByClass): ModelViewOptions {
   const combos = objects.get(MVO_CLASS) ?? [];
   if (!combos.length) return new Map();
   const current = objects.get(CURRENT_VIEW_SETTINGS_CLASS) ?? [];
@@ -65,7 +83,7 @@ export function readModelViewOptions(objects: ObjectsByClass): ModelViewOptions 
     const named = combos.filter((c) => indexOfGuid(d, c.guid) >= 0);
     if (named.length === 1) chosen = named[0];
   }
-  return chosen ? readCombination(chosen.data) : new Map();
+  return chosen ? readCombinationTs(chosen.data) : new Map();
 }
 
 /** Where the GUID (hex as an object keeps it) sits in `d` as its 16 stored bytes, or -1. */

@@ -7,7 +7,7 @@
 // Enter ends it.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { ANGLE_STEP_DEG, clamp, dist, polarOf, snapAngle } from "../geom.ts";
+import { ANGLE_STEP_DEG, clamp, dist, polarOf, snapAngle } from "@rodeo.build/geom/geom";
 import { ACCENT } from "../renderer.ts";
 import { store } from "../state.ts";
 import { BaseTool, modeForKey, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";

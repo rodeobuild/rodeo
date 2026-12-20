@@ -14,7 +14,7 @@ import "../convert/node.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { allplanModel, ARC_CLASS, AUXILIARY_CLASS, LINE_CLASS, MACRO_CLASS, parseAllplan, readAllplan, TEXT_CLASS, type AllplanBody, type AllplanDrawing } from "@rodeo.build/allplan/read";
-import { treeFaces, unfoldTree } from "@rodeo.build/format";
+import { treeFaces, unfoldTree, facesOf } from "@rodeo.build/format";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { ColourTable } from "@rodeo.build/allplan/allplanColours";
 import { ALLPLAN_2027, builders, IDENTITY, MOVE, put, SPEC, TURN, u16, u32, type V3 } from "./allplan.fixture.ts";
@@ -141,8 +141,8 @@ for (const L of [SPEC, ALLPLAN_2027]) {
 
     const model = allplanModel(d);
     const parts = model.tree!.top.parts;
-    const visible = parts.filter((p) => p.tag !== AUXILIARY_CLASS).flatMap((p) => p.faces);
-    const auxiliary = parts.filter((p) => p.tag === AUXILIARY_CLASS).flatMap((p) => p.faces);
+    const visible = parts.filter((p) => p.tag !== AUXILIARY_CLASS).flatMap((p) => facesOf(p));
+    const auxiliary = parts.filter((p) => p.tag === AUXILIARY_CLASS).flatMap((p) => facesOf(p));
     check(
       same(
         model.tags!.map((t) => t.name),
@@ -391,7 +391,7 @@ for (const L of [SPEC, ALLPLAN_2027]) {
     );
     // the placed parts: the drawing's own surface first, then each instance's three
     const unfolded = unfoldTree(tree);
-    const box = (i: number) => unfolded[1 + 3 * i].faces;
+    const box = (i: number) => facesOf(unfolded[1 + 3 * i]);
     check(extentIs(box(0), [10000, 0, 0], [11000, 200, 3000]) && outward(box(0)), `${tag} moved (${show(box(0))})`);
     check(extentIs(box(1), [-200, 5000, 0], [0, 6000, 3000]) && outward(box(1)), `${tag} turned 90° about z (${show(box(1))})`);
     check(extentIs(box(2), [19000, 0, 0], [20000, 200, 3000]) && outward(box(2)), `${tag} mirrored, still facing outwards (${show(box(2))})`);

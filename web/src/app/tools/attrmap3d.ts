@@ -20,7 +20,7 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { claimHighlight, textureRows } from "../textureMapping.ts";
 import type { TextureHit, View3D, ViewDrawer } from "../view3d.ts";
-import * as G from "./attrmap3dMath.ts";
+import * as G from "@rodeo.build/geom/attrmap3dMath";
 
 /** how near (CSS px) a press must come to a handle to take it */
 const GRAB_PX = HANDLE_PX / 2 + 4;

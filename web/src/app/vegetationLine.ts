@@ -7,12 +7,14 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { attempt, selectionEntries, setSelection } from "./commands.ts";
 import { appContext } from "./ext.ts";
-import { ellipsePoints } from "./geom.ts";
+import { ellipsePoints } from "@rodeo.build/geom/geom";
 import { store } from "./state.ts";
-import { closedOutline, unionOf } from "./surfaces.ts";
+import { closedOutline } from "./surfaces.ts";
+import { booleanRaw } from "@rodeo.build/geom/surfaceBooleans";
 import { toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";
-import { vegetationCloud, type VegetationCloud } from "./vegetationShapes.ts";
+import { startSiteWasm } from "./siteWasm.ts";
+import { vegetationCloud, type VegetationCloud } from "@rodeo.build/site/vegetationShapes";
 
 /** points round a symbol's ellipse */
 const SYMBOL_STEPS = 48;
@@ -64,7 +66,8 @@ export async function vegetationLineDialog(): Promise<void> {
     return;
   }
   // the outer edge of each mass: a gap inside one isn't part of its line
-  const edges = unionOf(rings).map((polygon) => polygon[0].slice(0, -1).map(([x, y]): Pt => ({ x, y })));
+  const edges = booleanRaw("union", rings).map((polygon) => polygon[0].slice(0, -1).map(([x, y]): Pt => ({ x, y })));
+  startSiteWasm();
   const points = edges.map((edge) => (last.cloudy ? vegetationCloud(edge, last.cloud) : edge)).filter((p): p is Pt[] => p !== null && p.length >= 3);
   if (points.length === 0) {
     toast("Those objects have no area to go round.", "info");

@@ -9,6 +9,7 @@ import { behindRefusal, type AppContext, type DrawingRef } from "../../app/ext.t
 import { downloadBlob } from "../../app/fileio.ts";
 import { SAVE_FORMATS, baseOf } from "../../app/saveFormats.ts";
 import { documentBlob } from "../../app/writeOut.ts";
+import { withWasm } from "../../app/formatWasm.ts";
 import type { Row } from "../../app/menu.ts";
 import { allMenus } from "../../app/menubar.ts";
 import { store, type ToolId } from "../../app/state.ts";
@@ -20,15 +21,16 @@ import { boundsOfAll, dispatch, plain, type CallEnv, type Effects } from "../plu
 import { installed, newRecord, removePlugin, runPlugin, grantsFor, savePluginRecord, setEnabled, displayName } from "../plugins/host.ts";
 import { PluginWorker } from "../plugins/worker.ts";
 import { docsFor, methodNames, members, searchDocs } from "./apidocs.ts";
-import { BUILD_REFERENCE, buildParts } from "./build.ts";
-import { checkSolids, closureVerdict } from "./check3d.ts";
+import { BUILD_REFERENCE, buildParts } from "@rodeo.build/agent/build";
+import { checkSolids, closureVerdict } from "@rodeo.build/agent/check3d";
 import { HANDLE_LENGTH, UUID } from "./history.ts";
-import { findAxes, readDrawn, unprojectIso, type IsoModel, type IsoSegment } from "./iso.ts";
+import { findAxes, readDrawnAll, unprojectIso, type IsoModel, type IsoSegment } from "@rodeo.build/agent/iso";
 import type { ToolSpec } from "./llm.ts";
 import { blobPicture, lookModel, lookPlan, renderLook, type Picture } from "./look.ts";
 import { pictureTool } from "./pictureTool.ts";
-import { placeParts } from "./place.ts";
-import { readPlan, wallPaths, type PlanInput } from "./plan.ts";
+import { placeParts } from "@rodeo.build/agent/place";
+import { readPlan, wallPaths, type PlanInput } from "@rodeo.build/agent/plan";
+import { startAgentWasm } from "./agentWasm.ts";
 
 export interface OutFile {
   readonly name: string;
@@ -456,13 +458,13 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: partsBlob(exportDxfParts(doc, layerIds.length ? { layerIds } : {}), "application/dxf") };
     }
     case "ifc": {
-      const { exportIfcParts } = await import("@rodeo.build/ifc/write");
+      const [{ exportIfcParts }] = await Promise.all([import("@rodeo.build/ifc/write"), withWasm(import("@rodeo.build/ifc/wasm"), "ifc")]);
       const { partsBlob } = await import("@rodeo.build/codecs");
       return { name: file, blob: partsBlob(exportIfcParts(doc, new Set(exportLayers(d, layerIds, ["design"])), file), "application/x-step") };
     }
     case "obj": {
       // as File > Export: a textured drawing is a zip of the .obj, its .mtl and the images; else the plain .obj
-      const { exportObjFile } = await import("@rodeo.build/obj");
+      const { exportObjFile } = await withWasm(import("@rodeo.build/obj"), "obj");
       const { partsBlob } = await import("@rodeo.build/codecs");
       const o = exportObjFile(doc, new Set(exportLayers(d, layerIds, ["design"])), name);
       return "zip" in o ? { name: o.name, blob: new Blob([o.zip as BlobPart], { type: "application/zip" }) } : { name: o.name, blob: partsBlob(o.parts, "text/plain") };
@@ -472,11 +474,11 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: new Blob([exportGlb(doc, new Set(exportLayers(d, layerIds, ["design"])))], { type: "model/gltf-binary" }) };
     }
     case "3ds": {
-      const { export3ds } = await import("@rodeo.build/3ds");
+      const { export3ds } = await withWasm(import("@rodeo.build/3ds"), "3ds");
       return { name: file, blob: new Blob([export3ds(doc, new Set(exportLayers(d, layerIds, ["design"]))) as Uint8Array<ArrayBuffer>], { type: "application/x-3ds" }) };
     }
     case "stl": {
-      const { exportStlBinary, stlMeshes } = await import("@rodeo.build/stl");
+      const { exportStlBinary, stlMeshes } = await withWasm(import("@rodeo.build/stl"), "stl");
       const meshes = stlMeshes(doc, new Set(exportLayers(d, layerIds, ["design"])));
       return { name: file, blob: new Blob([exportStlBinary(meshes) as Uint8Array<ArrayBuffer>], { type: "model/stl" }) };
     }
@@ -501,21 +503,21 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       }
     }
     case "fbx": {
-      const [{ exportFbx }, { modelOf }] = await Promise.all([import("@rodeo.build/fbx/write"), import("@rodeo.build/vwx/scene3d")]);
+      const [{ exportFbx }, { modelOf }] = await Promise.all([import("@rodeo.build/fbx/write"), import("@rodeo.build/vwx/scene3d"), withWasm(import("@rodeo.build/fbx/wasm"), "fbx")]);
       const bytes = exportFbx(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" }) };
     }
     case "dae": {
-      const [{ colladaModelOf, exportColladaParts }, { modelOf }, { partsBlob }] = await Promise.all([import("@rodeo.build/collada"), import("@rodeo.build/vwx/scene3d"), import("@rodeo.build/codecs")]);
+      const [{ colladaModelOf, exportColladaParts }, { modelOf }, { partsBlob }] = await Promise.all([withWasm(import("@rodeo.build/collada"), "collada"), import("@rodeo.build/vwx/scene3d"), import("@rodeo.build/codecs")]);
       return { name: file, blob: partsBlob(exportColladaParts(colladaModelOf(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true), doc)), "model/vnd.collada+xml") };
     }
     case "ply": {
-      const [{ exportPly }, { modelOf }] = await Promise.all([import("@rodeo.build/ply"), import("@rodeo.build/vwx/scene3d")]);
+      const [{ exportPly }, { modelOf }] = await Promise.all([withWasm(import("@rodeo.build/ply"), "ply"), import("@rodeo.build/vwx/scene3d")]);
       const bytes = exportPly(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"]))));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" }) };
     }
     case "3mf": {
-      const [{ export3mf }, { modelOf }] = await Promise.all([import("@rodeo.build/3mf"), import("@rodeo.build/vwx/scene3d")]);
+      const [{ export3mf }, { modelOf }] = await Promise.all([withWasm(import("@rodeo.build/3mf"), "3mf"), import("@rodeo.build/vwx/scene3d")]);
       const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
       const bytes = export3mf(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true), (i) => textures.get(i));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "model/3mf" }) };
@@ -1350,8 +1352,13 @@ const TOOLS: Tool[] = [
       if (!axes) return { text: `${layer.name}'s lines${ids(a.ids).length ? " among those objects" : ""} don't run along three directions, so they can't be measured as an axonometric drawing`, error: true };
       const deg = (p: { x: number; y: number }): number => Math.round(((Math.atan2(p.y, p.x) * 180) / Math.PI + 360) % 360 * 10) / 10;
       const readings: unknown[] = [];
+      // the readings are taken in one call once the lines are gathered (readDrawnAll), in the same order and up to the same 300
+      const queued: { at: number; extra: Record<string, unknown>; from: { x: number; y: number }; to: { x: number; y: number } }[] = [];
       const read = (from: { x: number; y: number }, to: { x: number; y: number }, extra: Record<string, unknown>): void => {
-        if (readings.length < 300) readings.push({ ...extra, from, to, ...readDrawn(axes, from, to) });
+        if (readings.length < 300) {
+          queued.push({ at: readings.length, extra, from, to });
+          readings.push(null);
+        }
       };
       for (const id of ids(a.lines)) {
         const o = s.doc.object(id);
@@ -1367,6 +1374,10 @@ const TOOLS: Tool[] = [
       for (const q of Array.isArray(a.pairs) ? a.pairs : []) {
         if (Array.isArray(q) && q.length === 4 && q.every((v) => typeof v === "number" && Number.isFinite(v))) read({ x: q[0], y: q[1] }, { x: q[2], y: q[3] }, {});
       }
+      const drawn = readDrawnAll(axes, queued.map((q) => [q.from, q.to] as const));
+      queued.forEach((q, i) => {
+        readings[q.at] = { ...q.extra, from: q.from, to: q.to, ...drawn[i] };
+      });
       return {
         text: toText(
           rounded({
@@ -1585,6 +1596,7 @@ const IN_DRAWINGS: readonly Tool[] = TOOLS.map((t) => {
 
 /** The tools a planner (with delegate) or a subagent gets. */
 export function toolsFor(planner: boolean): readonly Tool[] {
+  startAgentWasm();
   return planner ? [...IN_DRAWINGS, DELEGATE] : IN_DRAWINGS;
 }
 

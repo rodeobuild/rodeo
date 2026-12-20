@@ -4,9 +4,9 @@
 // accessories are symbols of their own, moved and edited in an accessory edit mode, and shown in 3D).
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Fixture } from "../../features/theatre/fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { editFixtures, fixtures } from "../../features/theatre/instrument.ts";
-import { ACCESSORIES, accessoryNames, accessoryWeight, withAccessory, withoutAccessory } from "../lightingDeviceShapes.ts";
+import { ACCESSORIES, accessoryNames, accessoryWeight, withAccessory, withoutAccessory } from "@rodeo.build/stage/lightingDeviceShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

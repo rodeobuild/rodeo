@@ -3,7 +3,7 @@
 // liveSource). Once the change is saved (pixels.ts commitRaster) the canvas is kept until the
 // object's new picture has been decoded, so the drawing never shows the old one or a blank.
 
-import type { PixelRect, Raster } from "./types.ts";
+import type { PixelRect, Raster } from "@rodeo.build/raster/types";
 
 interface Live {
   readonly canvas: HTMLCanvasElement;

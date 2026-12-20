@@ -5,8 +5,8 @@
 
 import type { Param } from "../run.ts";
 import { h } from "../../dom.ts";
-import { clamp } from "./color.ts";
-import type { Groups } from "./colour.ts";
+import { clamp } from "@rodeo.build/raster/adjust/color";
+import type { Groups } from "@rodeo.build/raster/adjust/colour";
 import "./adjust.css";
 
 /** A slider's number box and range: its label, range, step, value and unit. */

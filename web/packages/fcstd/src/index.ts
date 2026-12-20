@@ -11,6 +11,7 @@ import { readFcstd } from "./read.ts";
 
 export { fcstdSpec } from "./info.ts";
 export { readFcstd, type FcstdOutcome } from "./read.ts";
+export { wasm } from "./wasm.ts";
 
 /** What the FreeCAD reader is given besides the bytes: OpenCascade's loader (a fresh instance for each batch of shapes). */
 export interface FcstdReadOptions extends ReadOptions {

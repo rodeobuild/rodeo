@@ -15,9 +15,10 @@ import { colorMatcher } from "../../../app/pdfImport.ts";
 import { layerScaleOf } from "../../../app/spaces.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
-import { dropName, nearestOnPath, network, pathLength3, splitPath, type Network, type Pt3 } from "./cableRouteShapes.ts";
+import { dropName, nearestOnPath, network, pathLength3, splitPath, type Network, type Pt3 } from "@rodeo.build/stage/cableRouteShapes";
 import { dropPoints } from "./equipmentItem.ts";
 import { roomIdAt } from "./layoutRoom.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const CABLE_PATH = "Rodeo Cable Path";
 export const DROP_POINT = "Rodeo Drop Point";
@@ -117,6 +118,7 @@ const ink = (hex: string): number => colorMatcher()({ r: parseInt(hex.slice(1, 3
 
 /** Draws path `r` from its corners, in the session's open batch. */
 function drawPath(s: EditSession, r: Rec): void {
+  startStageWasm();
   const corners = localCorners(r);
   if (corners.length < 2) throw new Error("A cable path takes two corners or more.");
   const scale = layerScaleOf(r.layerId);
@@ -250,6 +252,7 @@ export function cableNetwork(doc: VwxDocument): Network {
 
 /** Draws drop point `r`, in the session's open batch, its Location and Connected Equipment written first. */
 function drawDrop(s: EditSession, r: Rec): void {
+  startStageWasm();
   write(s, r, heldBy(s.doc, r));
   const scale = layerScaleOf(r.layerId);
   const classIndex = s.doc.object(r.id)?.classIndex ?? store.activeClassIndex;

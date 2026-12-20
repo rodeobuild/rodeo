@@ -3,8 +3,8 @@
 // bilinearly. Undefined areas repeat the edge, wrap round, or stay clear, as the setting says.
 
 import type { CommandSpec } from "../run.ts";
-import type { Raster } from "../types.ts";
-import { num, pick, sampleInto, toPremul, writeStraight, type Buf, type Edge } from "./convolve.ts";
+import type { Raster } from "@rodeo.build/raster/types";
+import { num, pick, sampleInto, toPremul, writeStraight, type Buf, type Edge } from "@rodeo.build/raster/filters/convolve";
 import { choice, slider } from "./params.ts";
 
 /** Where output pixel (x, y) comes from: writes the source position into p[0], p[1]; false leaves it clear. */

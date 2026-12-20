@@ -10,6 +10,8 @@
 
 import { subtractMeshes } from "@rodeo.build/vwx/csg";
 import type { Body } from "@rodeo.build/vwx/building";
+import { flatFaces, NO_WASM, triangleRows, type FlatFaces } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A STEP argument: a number, a string, an entity reference (#id), an enumeration (.NAME.), $ (null), or a list. */
 type StepArg = number | string | null | { ref: number } | { enum: string } | StepArg[] | { typed: string; value: StepArg };
@@ -98,6 +100,8 @@ function argValue(p: { s: string; i: number }): StepArg {
   }
   if (c === ".") {
     const end = p.s.indexOf(".", p.i + 1);
+    // no closing dot: the position would go back to the start of the text and read it forever
+    if (end < 0) throw new Error("STEP enumeration not closed");
     const value = p.s.slice(p.i + 1, end);
     p.i = end + 1;
     return { enum: value };
@@ -189,13 +193,17 @@ function placement2(ents: Map<number, StepEntity>, arg: StepArg | undefined): { 
   return { o: [ox ?? 0, oy ?? 0], x: [r[0] / l, r[1] / l] };
 }
 
+/** The deepest chain of local placements read: a loop of references (or a made-up chain) stops here rather than running away. */
+const MAX_PLACEMENT_DEPTH = 500;
+
 /** The frame of a local placement: its own placement in its parent's (the chain up to the building's). */
-function localFrame(ents: Map<number, StepEntity>, arg: StepArg | undefined, memo: Map<number, Frame>): Frame {
+function localFrame(ents: Map<number, StepEntity>, arg: StepArg | undefined, memo: Map<number, Frame>, depth = 0): Frame {
   if (!arg || typeof arg !== "object" || !("ref" in arg)) return WORLD;
   const known = memo.get(arg.ref);
   if (known) return known;
+  if (depth > MAX_PLACEMENT_DEPTH) throw new Error("IFC placements nest too deep");
   const e = get(ents, arg, "IFCLOCALPLACEMENT");
-  const parent = localFrame(ents, e.args[0], memo);
+  const parent = localFrame(ents, e.args[0], memo, depth + 1);
   const own = placement3(ents, e.args[1]);
   const f = framePoints(parent, own);
   memo.set(arg.ref, f);
@@ -236,6 +244,12 @@ const elementOf = (name: string): string => {
  * (an opening whose shape is not a rectangle extruded, or whose references are missing). Mm, world z up.
  */
 export function ifcOpenings(text: string): { openings: IfcOpening[]; skipped: number } {
+  const routed = wasm.call(45, [text]);
+  return routed === NO_WASM ? ifcOpeningsTs(text) : (routed as { openings: IfcOpening[]; skipped: number });
+}
+
+/** ifcOpenings in TypeScript (the module's fallback, and what it is checked against). */
+export function ifcOpeningsTs(text: string): { openings: IfcOpening[]; skipped: number } {
   const ents = parseStep(text);
   const memo = new Map<number, Frame>();
   const hostOf = new Map<number, number>();
@@ -427,12 +441,30 @@ export function outlineIn(frame: WallFrame, o: IfcOpening): WallBox {
   return { a0, a1, n0, n1, z0, z1 };
 }
 
-/** A polygon face list as triangles, nine numbers each (fanned from its first corner). */
+/**
+ * A polygon face list as triangles, nine numbers each (fanned from its first corner). A face whose length is not a
+ * whole number of corners is left out: the fan would push undefined for the numbers it lacks.
+ */
 export function triangulate(faces: readonly number[][]): number[] {
   const out: number[] = [];
   for (const f of faces) {
+    if (f.length % 3 !== 0) continue;
     const n = f.length / 3;
     for (let k = 1; k + 1 < n; k++) out.push(f[0], f[1], f[2], f[3 * k], f[3 * k + 1], f[3 * k + 2], f[3 * k + 3], f[3 * k + 4], f[3 * k + 5]);
+  }
+  return out;
+}
+
+/** triangulate for a body's faces held flat: the same triangles, read straight from its xyz and starts. */
+export function triangulateBody(b: FlatFaces): number[] {
+  const { xyz, starts } = b;
+  const out: number[] = [];
+  for (let i = 0; i + 1 < starts.length; i++) {
+    const at = starts[i];
+    const len = starts[i + 1] - at;
+    if (len % 3 !== 0) continue;
+    const n = len / 3;
+    for (let k = 1; k + 1 < n; k++) out.push(xyz[at], xyz[at + 1], xyz[at + 2], xyz[at + 3 * k], xyz[at + 3 * k + 1], xyz[at + 3 * k + 2], xyz[at + 3 * k + 3], xyz[at + 3 * k + 4], xyz[at + 3 * k + 5]);
   }
   return out;
 }
@@ -574,7 +606,7 @@ export interface BodyWallCuts {
  */
 export function cutBodyWall(bodies: readonly Body[], frame: WallFrame, openings: readonly OpeningInWall[]): BodyWallCuts {
   const out: BodyWallCuts = { bodies: [...bodies], holed: 0, cut: 0, fromIfc: 0, failed: 0, partly: 0 };
-  const parts = bodies.map((b) => triangulate(b.faces));
+  const parts = bodies.map((b) => triangulateBody(b));
   const solid: OpeningInWall[] = [];
   for (const o of openings) {
     const rays = holeRays(parts.flat(), frame, o.box);
@@ -584,7 +616,7 @@ export function cutBodyWall(bodies: readonly Body[], frame: WallFrame, openings:
   }
   if (!solid.length) return out;
   const next = cutParts(bodies, parts, solid.flatMap((o) => boxTriangles(frame, o.cutter)));
-  if (!next || solid.some((o) => holeRays(next.flatMap((b) => triangulate(b.faces)), frame, o.box).some((r) => r !== 0))) {
+  if (!next || solid.some((o) => holeRays(next.flatMap((b) => triangulateBody(b)), frame, o.box).some((r) => r !== 0))) {
     out.failed = solid.length;
     return out;
   }
@@ -599,7 +631,7 @@ export function cutBodyWall(bodies: readonly Body[], frame: WallFrame, openings:
  * does for a wall; null when a part can't be cut (open, or too big for csg.ts). Used for a floor's or roof's void.
  */
 export function subtractFrom(bodies: readonly Body[], cutter: number[]): Body[] | null {
-  return cutParts(bodies, bodies.map((b) => triangulate(b.faces)), cutter);
+  return cutParts(bodies, bodies.map((b) => triangulateBody(b)), cutter);
 }
 
 /** Each body with the cutter taken from every part it reaches; null when a part can't be cut (open, or too big for csg.ts). */
@@ -617,9 +649,8 @@ function cutParts(bodies: readonly Body[], parts: readonly number[][], cutter: n
       if (!isClosed(tris)) throw new CutFailed();
       const result = subtractMeshes(tris, [cutter]);
       if (!result) throw new CutFailed();
-      const faces: number[][] = [];
-      for (let i = 0; i + 8 < result.triangles.length; i += 9) faces.push(Array.from(result.triangles.subarray(i, i + 9)));
-      if (faces.length) next.push({ ...body, faces });
+      const faces = triangleRows(result.triangles);
+      if (faces.length) next.push({ ...body, ...flatFaces(faces) });
     }
   } catch (err) {
     if (err instanceof CutFailed) return null;

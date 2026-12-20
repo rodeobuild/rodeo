@@ -6,9 +6,10 @@
 
 import type { NewShape, Pt as PlanPt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { MATERIALS } from "../features/building/materials.ts";
-import { DOOR_CONFIGS, WINDOW_CONFIGS, checkedDoor, checkedWindow, drawDoor, drawWindow, type Drawn, type PartRole, type PlanShape, type Solid } from "./doorWindowShapes.ts";
-import { DOOR_FIELDS, WINDOW_FIELDS, doorParams, windowParams, type FieldDefault } from "./doorWindowFields.ts";
+import { DOOR_CONFIGS, WINDOW_CONFIGS, checkedDoor, checkedWindow, drawDoor, drawWindow, type Drawn, type PartRole, type PlanShape, type Solid } from "@rodeo.build/building/doorWindowShapes";
+import { DOOR_FIELDS, WINDOW_FIELDS, doorParams, windowParams, type FieldDefault } from "@rodeo.build/building/doorWindowFields";
 import type { PluginWidget } from "./ext.ts";
+import { startBuildingWasm } from "./buildingWasm.ts";
 
 const PLUGIN = 86;
 
@@ -43,6 +44,7 @@ export interface Built {
 
 /** the door or window drawn from the parameters read by `get`, in a wall of `wallThickness` (mm) */
 export function buildFrom(kind: Kind, get: Get, wallThickness: number): Built {
+  startBuildingWasm();
   if (kind === DOOR) {
     const c = checkedDoor(doorParams(get, wallThickness));
     return { params: c.params, notes: c.notes, drawn: drawDoor(c.params) };

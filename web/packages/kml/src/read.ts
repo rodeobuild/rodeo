@@ -139,12 +139,13 @@ function textOf(node: XmlNode, name: string): string | null {
 
 /** A Placemark's attributes: its name, description, folder path and styleUrl, then its ExtendedData's values. */
 function attributesOf(pm: XmlNode, folders: readonly string[]): Record<string, unknown> {
-  const props: Record<string, unknown> = {
+  // without a prototype, so a key named "__proto__" (from ExtendedData) is an ordinary key, not the prototype
+  const props: Record<string, unknown> = Object.assign(Object.create(null), {
     name: textOf(pm, "name"),
     description: textOf(pm, "description"),
     folder: folders.length ? folders.join(" / ") : null,
     styleUrl: textOf(pm, "styleUrl"),
-  };
+  });
   for (const ext of kids(pm, "ExtendedData")) {
     for (const d of kids(ext, "Data")) {
       const key = d.attrs.name;

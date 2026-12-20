@@ -5,12 +5,13 @@
 // Vectorworks makes plug-in objects.
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
-import { placed } from "../detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import { polygonSection } from "../engineeringProperties.ts";
-import { dist } from "../geom.ts";
-import { BULB_FLATS, bulbAngle, bulbFlatOutline, bulbFlatProblem, shaftBreakLines, shaftBreakProblem, type BulbFlat, type ShaftBreak, type ShaftBreakKind } from "../structuralShapes.ts";
+import { dist } from "@rodeo.build/geom/geom";
+import { BULB_FLATS, bulbAngle, bulbFlatOutline, bulbFlatProblem, shaftBreakLines, shaftBreakProblem, type BulbFlat, type ShaftBreak, type ShaftBreakKind } from "@rodeo.build/building/structuralShapes";
 import { toolPrefs } from "../toolPrefs.ts";
 import { PlaceTool, TwoPointTool } from "./detailing.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 
 /** a section's figures to four places, as the Preferences note lists them */
 const figure = (v: number): string => Number(v.toPrecision(4)).toLocaleString("en");
@@ -57,6 +58,7 @@ export class BulbFlatTool extends PlaceTool {
 
   /** The section's figures in millimetres, as Vectorworks shows a metric shape's. */
   private properties(s: BulbFlat): string {
+    startBuildingWasm();
     const pts = bulbFlatOutline(s);
     const sec = pts && polygonSection(pts);
     if (!sec) return `${s.id} doesn't make a section: ${bulbFlatProblem(s)}.`;
@@ -68,6 +70,7 @@ export class BulbFlatTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): NewShape[] | null {
+    startBuildingWasm();
     const s = this.current();
     const pts = s && bulbFlatOutline(s);
     const sec = pts && polygonSection(pts);
@@ -126,6 +129,7 @@ export class ShaftBreakTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): NewShape[] | null {
+    startBuildingWasm();
     const pts = shaftBreakLines(this.size);
     return pts ? lines(pts.map((p) => placed(p, at, angle))) : null;
   }
@@ -155,6 +159,7 @@ export class ShaftBreak2Tool extends TwoPointTool {
   }
 
   protected shapes(a: Pt, b: Pt): NewShape[] | null {
+    startBuildingWasm();
     const pts = shaftBreakLines(this.size);
     if (!pts || dist(a, b) < this.size.width) return null;
     const angle = Math.atan2(b.y - a.y, b.x - a.x);

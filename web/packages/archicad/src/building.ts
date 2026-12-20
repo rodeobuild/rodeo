@@ -30,6 +30,8 @@
 import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
 import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Slab, type Storey, type TextureImage, type Wall } from "@rodeo.build/vwx/building";
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
+import { facesOf, faceCount, flatFaces, NO_WASM, type FlatFaces } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import type { PropertyDefinition } from "./properties.ts";
 import { dashesOfLineType, type DashedLine } from "./lineTypes.ts";
 import { laySymbols, pathOf, symbolStyleOf, symbolUnit, type SymbolStyle } from "./symbolLines.ts";
@@ -41,12 +43,13 @@ import earcut from "earcut";
 import { cutOpening } from "@rodeo.build/vwx/wallCut3d";
 import { subtractMeshes } from "@rodeo.build/vwx/csg";
 import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
-import type { DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
+import type { Drafting, DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import { type DrawOrder, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
+import { routedRuns } from "./gdlRoute.ts";
 import "./gdl/commands.ts";
 import { partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
-import { SUBTYPE, type GdlParam, type WallOpening } from "./libparts.ts";
+import { SUBTYPE, type GdlParam, type PlacedObject, type Skylight, type WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import { railingPartBodies } from "./railingParts.ts";
 import { onUprightSegment, railingLine, staleRailProfile } from "./railingGlobals.ts";
@@ -58,9 +61,32 @@ import { unusedStairSlot } from "./componentGlobals.ts";
 // is then drawn as its plan symbol and nothing else, instead of stretching the model to the stars. Measured from the
 // part's frame, not the origin, so a project drawn far from its origin keeps its parts.
 const SANE_MM = 1e6;
-function partBodiesOf(...a: Parameters<typeof partBodies>): ReturnType<typeof partBodies> {
+export function partBodiesOf(...a: Parameters<typeof partBodies>): ReturnType<typeof partBodies> {
   const o = a[1].o;
-  return partBodies(...a).filter((b) => b.faces.every((f) => f.every((v, k) => Math.abs(v - o[k % 3]) < SANE_MM)));
+  return partBodies(...a).filter((b) => b.xyz.every((v, k) => Math.abs(v - o[k % 3]) < SANE_MM));
+}
+
+/** The key a door's or window's run is shared by (archicadDoorsWindows): its library part's file and parameters, its thickness, width and height (mm), its sides; null with no library part. */
+export function openingRunKey(o: WallOpening, t: number, width: number, height: number): string | null {
+  // the library part's parameters as JSON.stringify makes them (the module takes that text), then the key's parts in Rust
+  const key = wasm.call(500, { libPart: !!o.libPart, fileName: o.libPart?.fileName, params: o.libPart ? JSON.stringify(o.params) : undefined, t, width, height, mirrored: o.mirrored, otherSide: o.otherSide });
+  return key === NO_WASM ? openingRunKeyTs(o, t, width, height) : (key as string | null);
+}
+
+/** openingRunKey in TypeScript (the module's op 500 gives the same key; it is the fallback). */
+export function openingRunKeyTs(o: WallOpening, t: number, width: number, height: number): string | null {
+  return o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}|${round(t)}|${round(width)}|${round(height)}|${o.mirrored}|${o.otherSide}` : null;
+}
+
+/** The key an object's or lamp's run is shared by: its library part's file and parameters; null with no library part. */
+export function objectRunKey(o: PlacedObject): string | null {
+  const key = wasm.call(501, { libPart: !!o.libPart, fileName: o.libPart?.fileName, params: o.libPart ? JSON.stringify(o.params) : undefined });
+  return key === NO_WASM ? objectRunKeyTs(o) : (key as string | null);
+}
+
+/** objectRunKey in TypeScript (the module's op 501 gives the same key; it is the fallback). */
+export function objectRunKeyTs(o: PlacedObject): string | null {
+  return o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}` : null;
 }
 
 /** Millimetres in a metre. */
@@ -158,12 +184,11 @@ function ranClean(run: PartRun): boolean {
 }
 
 /**
- * The building model of an Archicad file. `imageColors` holds the average colour of the images its
- * image fills show (imageFillColors, by imageFileKey); an image fill not in it is drawn as its background.
- * `textureImages` holds its surfaces' pictures (surfaceTextureImages); a surface whose picture isn't
- * in it is its colour alone.
+ * The setup stage of archicadBuilding: the project's storeys, layers (categories), surfaces (materials), pens,
+ * line types and symbol lines, and the gradient fills, as the stages after it read them. Its state is returned as
+ * one object (ArchicadSetup); archicadBuilding destructures it and goes on as before.
  */
-export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>, textureImages?: ReadonlyMap<string, TextureImage>): ArchicadModel {
+export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
   const a = r.attributes;
   const skipped: Record<string, number> = {};
   const skip = (kind: string, n = 1): void => {
@@ -353,21 +378,50 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     };
   };
 
-  const walls: Wall[] = [];
-  const slabs: Slab[] = [];
-  const openings: Opening[] = [];
-  const objects: BuildingObject[] = [];
-  const drawing: ArchicadDrawingItem[] = [];
-  // each drafting item gets its element's drawing order (level and sequence) while its loop runs
-  let pendingOrder: DrawOrder | null = null;
-  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine, symbol?: true): void => {
-    const item: ArchicadDrawingItem = { storey, category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) };
-    drawing.push(item);
-    if (pendingOrder) setDrawOrder(item, pendingOrder);
+  return {
+    skipped,
+    skip,
+    approximated,
+    approx,
+    classified,
+    storeys,
+    byFloor,
+    moduleFloors,
+    storeyOf,
+    elevation,
+    categories,
+    categoryOf,
+    materials,
+    buildingMaterials,
+    composites,
+    materialOfSurface,
+    materialOfBuilding,
+    paintOf,
+    componentsOf,
+    typeOf,
+    penOf,
+    lineCounts,
+    lineOf,
+    putLined,
+    colorOfPen,
+    hexOfPen,
+    gradientOf,
+    symbolBudget,
   };
-  const outlineAttrs: Partial<Attributes> = { fillPattern: 0 };
+}
 
-  // ---- walls -------------------------------------------------------------------------------------
+/** The state archicadSetup returns. */
+export type ArchicadSetup = ReturnType<typeof archicadSetup>;
+
+/**
+ * The walls stage of archicadBuilding, after archicadSetup: a straight, upright wall of one thickness is a wall (`walls`),
+ * and the host its openings are cut in (`hosts`); any other wall is its bodies, added to `objects`; a hotlinked module's own
+ * copies are left out (`moduleCopyWalls`). `setup` is archicadSetup's state.
+ */
+export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[]) {
+  const { skip, approx, classified, storeyOf, elevation, categoryOf, typeOf, materialOfSurface, materialOfBuilding, paintOf, componentsOf, moduleFloors, buildingMaterials, composites } = setup;
+  const a = r.attributes;
+  const walls: Wall[] = [];
   const c = r.construction;
   // a wall whose top is linked to a story reaches that story's level (its stored height is stale)
   const levels = new Map([...a.stories, ...a.modules.flatMap((m) => m.stories)].map((s) => [s.guid, s.level]));
@@ -459,7 +513,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     ];
     const along = leaning ? (w.arcAngle ? arcPoints(line[0], line[1], w.arcAngle) : line) : [];
     const faces = leaning ? along.slice(1).flatMap((p, k) => memberSection(along[k], p, leaning, [])) : flatPrism(outline[0], outline.slice(1), bottom, bottom + height);
-    objects.push({ ...element, bodies: [{ faces, ...paintOf(sideSurface) }] });
+    objects.push({ ...element, bodies: [{ ...flatFaces(faces), ...paintOf(sideSurface) }] });
     hosts.set(w.guid, { ...host, body: bodyOf(w, bottom, !slanted) });
   }
 
@@ -506,12 +560,28 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       if (!rings[0] || rings[0].length < 3) continue;
       const faces = line.slice(1).flatMap((p, k) => memberSection(line[k], p, rings[0], rings.slice(1)));
       const surface = buildingMaterials.get(part.buildingMaterial)?.surface;
-      if (faces.length) bodies.push({ faces, ...(materialOfSurface(surface) !== undefined ? paintOf(surface) : paintOf(w.surfaces[0].index)) });
+      if (faces.length) bodies.push({ ...flatFaces(faces), ...(materialOfSurface(surface) !== undefined ? paintOf(surface) : paintOf(w.surfaces[0].index)) });
     }
     return bodies.length ? bodies : null;
   }
 
-  // ---- slabs, roofs, meshes, morphs ----------------------------------------------------------------
+  return { walls, hosts, moduleCopyWalls };
+}
+
+/** What archicadSlabs makes: the slabs, and where each slab's openings are measured from (its lowest vertex, mm). */
+export interface SlabStage {
+  slabs: Slab[];
+  slabAt: Map<string, { slab: number; origin: Pt }>;
+}
+
+/**
+ * The slabs stage of archicadBuilding, after archicadWalls: each slab on a story as a slab (its outline, holes, bottom,
+ * thickness and material); `slabAt` gives each one's place and the corner its openings are measured from.
+ */
+export function archicadSlabs(r: ArchicadRead, setup: ArchicadSetup): SlabStage {
+  const { skip, classified, storeyOf, elevation, categoryOf, typeOf, materialOfSurface, materialOfBuilding, componentsOf } = setup;
+  const c = r.construction;
+  const slabs: Slab[] = [];
   /** each slab's place in `slabs`, and the corner its openings are measured from (its lowest vertex id), mm */
   const slabAt = new Map<string, { slab: number; origin: Pt }>();
   for (const s of c.slabs) {
@@ -540,8 +610,25 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const first = s.outline.contours[0][ids.length ? ids.indexOf(Math.min(...ids)) : 0];
     if (first) slabAt.set(s.guid, { slab: slabs.length - 1, origin: { x: first.x * M, y: first.y * M } });
   }
+  return { slabs, slabAt };
+}
 
-  // ---- openings: holes of their own (Archicad 26 on) cut through their walls and slabs ---------------
+/**
+ * The openings stage of archicadBuilding, after archicadWalls and archicadSlabs: an opening's outline is cut into the wall
+ * (`cutOuts`), slab or body it stands in, and the slabs are cut in place. The roofs' openings are returned by the roof's guid,
+ * to be cut once the roofs are made (archicadRoofs).
+ */
+export function archicadOpenings(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  walls: ReturnType<typeof archicadWalls>["walls"],
+  hosts: ReturnType<typeof archicadWalls>["hosts"],
+  slabs: Slab[],
+  slabAt: SlabStage["slabAt"],
+  objects: BuildingObject[],
+): Map<string, Vec[][]> {
+  const { skip } = setup;
+  const c = r.construction;
   const wallCuts = new Map<number, ClipPolygon[]>();
   const slabCuts = new Map<number, ClipPolygon[]>();
   /** An opening's outline (along the wall from its start, up from its foot) cut into wall k where they meet; false when they don't. */
@@ -566,7 +653,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const n: Vec = [-host.u.y, host.u.x, 0];
     const across: number[] = [];
     for (const b of body.bodies)
-      for (const f of b.faces) for (let i = 0; i + 2 < f.length; i += 3) across.push((f[i] - host.start.x) * n[0] + (f[i + 1] - host.start.y) * n[1]);
+      for (let i = 0; i + 2 < b.xyz.length; i += 3) across.push((b.xyz[i] - host.start.x) * n[0] + (b.xyz[i + 1] - host.start.y) * n[1]);
     if (!across.length) return false;
     const ring: Vec[] = pts.map((p): Vec => [host.start.x + host.u.x * p.x * M, host.start.y + host.u.y * p.x * M, host.bottom + p.z * M]);
     const prism = sweptRing(ring, n, Math.min(...across) - M, Math.max(...across) + M);
@@ -651,7 +738,22 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       else slabs.push(piece);
     });
   }
+  return roofCutters;
+}
 
+/**
+ * The roofs stage of archicadBuilding, after archicadOpenings: each roof is a body (its underside rising from its pivot
+ * line, cut by its openings), added to `objects`, and its outline is drawn through `drawOutline`.
+ */
+export function archicadRoofs(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  objects: BuildingObject[],
+  roofCutters: Map<string, Vec[][]>,
+  drawOutline: (storey: number, category: number, shape: NewShape) => void,
+): void {
+  const { skip, approx, storeyOf, elevation, categoryOf, typeOf, classified, paintOf, materialOfBuilding } = setup;
+  const c = r.construction;
   for (const roof of c.roofs) {
     const storey = storeyOf(roof.floor, roof.story);
     if (storey === null) continue;
@@ -675,7 +777,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const faces = prismFaces(outline[0], outline.slice(1), under, (p) => under(p) + depth);
     // its openings (a skylight's shaft) are taken out through the whole roof, as a slab's are through its thickness
     const cutters = roofCutters.get(roof.guid);
-    let bodies: Body[] = [{ faces, ...paintOf(roof.surfaces[0].index) }];
+    let bodies: Body[] = [{ ...flatFaces(faces), ...paintOf(roof.surfaces[0].index) }];
     if (cutters?.length) {
       const heights = faces.flatMap((f) => f.filter((_, i) => i % 3 === 2));
       const [lo, hi] = [Math.min(...heights), Math.max(...heights)];
@@ -693,9 +795,17 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       material: roof.structure === "basic" ? materialOfBuilding(roof.buildingMaterial) : undefined,
       bodies,
     });
-    draw(storey, category, { kind: "polygon", points: outline[0], closed: true }, outlineAttrs);
+    drawOutline(storey, category, { kind: "polygon", points: outline[0], closed: true });
   }
+}
 
+/**
+ * The meshes and morphs of archicadBuilding, after archicadRoofs: a mesh is its terrain's faces, and a morph a body per
+ * surface (or its edges as lines), each added to `objects`.
+ */
+export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[]): void {
+  const { skip, approx, storeyOf, elevation, categoryOf, classified, paintOf } = setup;
+  const c = r.construction;
   for (const m of c.meshes) {
     const storey = storeyOf(m.floor, m.story);
     if (storey === null) continue;
@@ -718,7 +828,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       name: m.id,
       type: "Mesh",
       properties: { "Archicad Mesh": [text("Element ID", m.id), length("Level", m.level), length("Skirt", m.skirt)], ...classified(m.guid) },
-      bodies: [{ faces, ...paintOf(m.surfaces[0]) }],
+      bodies: [{ ...flatFaces(faces), ...paintOf(m.surfaces[0]) }],
     });
   }
 
@@ -755,10 +865,18 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       name: m.id,
       type: "Morph",
       properties: { "Archicad Morph": [text("Element ID", m.id)], ...classified(m.guid) },
-      bodies: [...bySurfaceFaces].map(([s, faces]) => ({ faces, ...paintOf(s >= 0 ? s : undefined) })),
+      bodies: [...bySurfaceFaces].map(([s, faces]) => ({ ...flatFaces(faces), ...paintOf(s >= 0 ? s : undefined) })),
     });
   }
-  for (const sh of c.shells) {
+}
+
+/**
+ * The shells of archicadBuilding, after the meshes and morphs and before the beams: a revolved shell on a story is a body
+ * of its profile turned about its axis; an extruded or ruled one, or one on no story, is skipped.
+ */
+export function archicadShells(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[]): void {
+  const { skip, approx, storeyOf, elevation, categoryOf, typeOf, classified, materialOfBuilding, paintOf } = setup;
+  for (const sh of r.construction.shells) {
     const storey = storeyOf(sh.floor, sh.story);
     const faces = storey === null ? null : revolvedFaces(sh, elevation(storey));
     if (storey === null || !faces?.length) {
@@ -773,13 +891,26 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       type: typeOf(sh.structure, sh.buildingMaterial, sh.composite),
       properties: { "Archicad Shell": [text("Element ID", sh.id), length("Thickness", sh.thickness)], ...classified(sh.guid) },
       material: sh.structure === "basic" ? materialOfBuilding(sh.buildingMaterial) : undefined,
-      bodies: [{ faces, ...paintOf(sh.surfaces[0].index) }],
+      bodies: [{ ...flatFaces(faces), ...paintOf(sh.surfaces[0].index) }],
     });
   }
+}
 
-  // ---- beams, columns, curtain walls, stairs, railings ---------------------------------------------
+/** The draw of the stages after the walls: a drawing item, as archicadBuilding's `draw` makes it. */
+export type DrawFn = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>) => void;
+
+/** The attributes of a plan outline (archicadBuilding's outlineAttrs). */
+const OUTLINE_ATTRS: Partial<Attributes> = { fillPattern: 0 };
+
+/**
+ * The beams and columns of archicadBuilding, after the shells: a beam is a body of its section along its centre line (a
+ * curved one along its arc), a column a body along its axis (a leaning one along its cache's axis), and a column's
+ * section is drawn in plan through `draw`.
+ */
+export function archicadBeamsColumns(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[], draw: DrawFn): void {
+  const { skip, approx, storeyOf, elevation, categoryOf, classified, byFloor, paintOf, materialOfSurface, materialOfBuilding, buildingMaterials } = setup;
   const st = r.structure;
-  const profiles = new Map(a.profiles.map((p) => [p.index, p]));
+  const profiles = new Map(r.attributes.profiles.map((p) => [p.index, p]));
   /** a member's bodies: its section along `from` → `to`, a complex profile part by part in their materials; a profile not in the file is the see-through box of its bounds */
   const memberBodies = (from: Vec, to: Vec, seg: (typeof st.beams)[number]["segments"][number] | undefined, turnBy: number): Body[] | null => {
     const section = seg?.section ?? null;
@@ -797,9 +928,9 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         const bodies = parts
           .map((rings, k): Body => {
             const moved = rings.map((ring) => cleanRing(ring.map((p) => ({ x: p.x - cx, y: p.y - cy }))));
-            return { faces: memberSection(from, to, moved[0] ?? [], moved.slice(1), turnBy), ...paintOf(buildingMaterials.get(profile!.parts[k].buildingMaterial)?.surface) };
+            return { ...flatFaces(memberSection(from, to, moved[0] ?? [], moved.slice(1), turnBy)), ...paintOf(buildingMaterials.get(profile!.parts[k].buildingMaterial)?.surface) };
           })
-          .filter((b) => b.faces.length);
+          .filter((b) => faceCount(b) > 0);
         if (bodies.length) return bodies;
       }
     }
@@ -882,8 +1013,18 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     });
     // its section in plan
     const plan = sectionOutline(section, seg?.bounds ?? null, o, col.rotation);
-    if (plan) draw(storey, category, { kind: "polygon", points: plan, closed: true }, outlineAttrs);
+    if (plan) draw(storey, category, { kind: "polygon", points: plan, closed: true }, OUTLINE_ATTRS);
   }
+}
+
+
+/**
+ * The stairs and railings of archicadBuilding in plan, after the beams and columns: a stair's step lines, outline and walking
+ * line, a railing's reference line; the number of stairs drawn is returned for archicadBuilding's note.
+ */
+export function archicadStairsRailings(r: ArchicadRead, setup: ArchicadSetup, draw: DrawFn): { stairsDrawn: number } {
+  const { skip, approx, storeyOf, categoryOf } = setup;
+  const st = r.structure;
 
 
   let stairsDrawn = 0;
@@ -897,8 +1038,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const place = placer(s.placement);
     const category = categoryOf(s.layer);
     for (const l of s.stepLines) draw(storey, category, { kind: "line", a: place(l.a), b: place(l.b) });
-    if (s.outline.length >= 3) draw(storey, category, { kind: "polygon", points: s.outline.map(place), closed: true }, outlineAttrs);
-    if (s.walkingLine.length >= 2) draw(storey, category, { kind: "polygon", points: s.walkingLine.map(place), closed: false }, outlineAttrs);
+    if (s.outline.length >= 3) draw(storey, category, { kind: "polygon", points: s.outline.map(place), closed: true }, OUTLINE_ATTRS);
+    if (s.walkingLine.length >= 2) draw(storey, category, { kind: "polygon", points: s.walkingLine.map(place), closed: false }, OUTLINE_ATTRS);
     stairsDrawn++;
   }
 
@@ -917,62 +1058,26 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     railingsDrawn++;
   }
   if (railingsDrawn) approx("railings are their reference lines in plan, their rails, posts and panels at the heights the file gives (1 m where it gives none)");
+  return { stairsDrawn };
+}
 
-  // ---- doors, windows, skylights, objects, lamps ---------------------------------------------------
-  const lp = r.libparts;
-  // Each placed part is drawn by its own GDL scripts when the project carries its library part; a part
-  // whose scripts draw nothing, or that isn't in the project, is the see-through box of its size.
-  const lib: Library | null = r.library ? makeLibrary(r, r.library) : null;
-  const look: SurfaceLook = (material) => {
-    const i = materialOfSurface(material);
-    if (i === undefined) return {};
-    const m = materials[i];
-    return { color: m.color, material: i, ...(m.transparency ? { opacity: Math.round(100 * (1 - m.transparency)) } : {}) };
-  };
-  const fillKinds = new Map(a.fills.map((f) => [f.index, f.kind]));
-  const planLook: PlanLook = {
-    pen: penOf,
-    // a hatch is drawn as its background, a solid fill in its pen, as the drafting's fills are
-    fill: (pattern, pen, background) => {
-      const kind = fillKinds.get(pattern) ?? "solid";
-      const c = kind === "solid" ? colorOfPen(pen) : background >= 0 ? colorOfPen(background) : undefined;
-      return c === undefined ? null : { fillPattern: 1, fillFore: c, fillBack: c };
-    },
-    textHeight: 2 * PLAN_SCALE,
-  };
-  // parts alike in their library part and parameters draw alike: each such part is run once, unless its
-  // run drew random numbers (RND, seeded by the placed part), which each placing draws its own way
-  const runs = new Map<string, PartRun | null>();
-  const randomKeys = new Set<string>();
-  let boxed = 0;
-  const runOf = (part: Placeable, key: string | null): PartRun | null => {
-    if (!lib) return null;
-    if (key !== null && randomKeys.has(key)) key = null;
-    if (key !== null && runs.has(key)) return runs.get(key)!;
-    let run: PartRun | null = null;
-    try {
-      run = runPart(lib, part);
-    } catch {
-      run = null;
-    }
-    if (run && !run.bodies.length && !run.plan.length && !ranClean(run)) run = null;
-    if (key !== null && run?.random) randomKeys.add(key);
-    else if (key !== null) runs.set(key, run);
-    return run;
-  };
-  const objectFrame = (o: { angle: number; mirrored: boolean }, origin: Vec, run: PartRun | null): PartFrame => {
-    // the run's own placement turns a stair part by its stair's step line; otherwise the part's angle
-    const m = run?.place;
-    const x: [number, number] = m ? [m[0], m[4]] : [Math.cos(o.angle) * (o.mirrored ? -1 : 1), Math.sin(o.angle) * (o.mirrored ? -1 : 1)];
-    const y: [number, number] = m ? [m[1], m[5]] : [-Math.sin(o.angle), Math.cos(o.angle)];
-    return { o: origin, x, y };
-  };
-  const gdlSet = (name: string | undefined, params: readonly GdlParam[]): PropertySets => {
-    const props = params.map(gdlProperty).filter((p) => p !== null);
-    return props.length ? { [`${name?.trim() || "Library Part"}`]: props } : {};
-  };
-  // curtain walls, after the parts' runs are set up: a panel its own library part makes is that part
-  const panelPart = new Map(lp.objects.filter((o) => o.owner?.kind === "curtain wall panel").map((o) => [o.owner!.guid, o]));
+
+/** A curtain wall's segment, as the structure read gives it. */
+type CurtainSegment = ArchicadRead["structure"]["curtainWalls"][number]["segments"][number];
+
+/**
+ * The curtain walls of archicadBuilding, after the parts' runs are set up: each one's frames and panels as boxes and sheets.
+ * A panel its own library part makes is `ownPanel`'s (the caller runs that part); the panels so made are returned (`panelPartsDrawn`).
+ */
+export function archicadCurtainWalls(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  objects: BuildingObject[],
+  ownParts: ReadonlyMap<string, PlacedObject>,
+  ownPanel: (own: PlacedObject, corners: readonly { x: number; y: number; z: number }[] | null, seg: CurtainSegment | undefined, storey: number) => BuildingObject | null,
+): Set<string> {
+  const { skip, approx, storeyOf, categoryOf, classified } = setup;
+  const st = r.structure;
   const panelPartsDrawn = new Set<string>();
   for (const cw of st.curtainWalls) {
     const storey = storeyOf(cw.floor, cw.story);
@@ -1009,13 +1114,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     for (const p of cw.panels) {
       // a panel its own library part makes (a CW Window): that part, run on the panel where it stands
       // (frames that don't close round it: the rectangle they span)
-      const own = panelPart.get(p.guid);
+      const own = ownParts.get(p.guid);
       const corners = own ? (p.polygon ?? panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]))) : null;
-      const ownRun = own && corners ? runOf(own, own.libPart ? `${own.libPart.fileName}|${JSON.stringify(own.params)}` : null) : null;
       const seg = segments.get(p.segments[0]) ?? cw.segments[0];
-      const ownBodies = own && ownRun && ownRun.via !== "builtin" && corners && seg ? panelPartBodies(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, look) : [];
-      if (own && ownBodies.length) {
-        objects.push({ storey, category: categoryOf(own.layer), name: own.id, type: own.libPart?.name ?? "", properties: { ...gdlSet(own.libPart?.name, own.params), ...classified(own.guid) }, bodies: ownBodies });
+      const made = own ? ownPanel(own, corners, seg, storey) : null;
+      if (own && made) {
+        objects.push(made);
         panelPartsDrawn.add(own.guid);
         continue;
       }
@@ -1033,16 +1137,48 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     }
     if (open) approx("some curtain wall panels couldn't be placed");
     const bodies: Body[] = [];
-    if (frames.length) bodies.push({ faces: frames, color: FRAME });
-    if (panels.length) bodies.push({ faces: panels, color: GLASS });
+    if (frames.length) bodies.push({ ...flatFaces(frames), color: FRAME });
+    if (panels.length) bodies.push({ ...flatFaces(panels), color: GLASS });
     if (!bodies.length) {
       skip("curtain walls with no frames or panels");
       continue;
     }
     objects.push({ storey, category: categoryOf(cw.layer), name: cw.id, type: "Curtain Wall", properties: { "Archicad Curtain Wall": [text("Element ID", cw.id)], ...classified(cw.guid) }, bodies });
   }
+  return panelPartsDrawn;
+}
 
-  // the doors and windows in walls that are bodies, cut out of them once all are known
+/** A placed part's run (archicadObjects' cache of each part's run by key; null when the part has none). */
+export type RunOf = ((part: Placeable, key: string | null | (() => string | null)) => PartRun | null) & {
+  /** Whether the project has a library (`r.library`): the stair and railing parts ask it, whether or not a run has built the TypeScript's copy yet. */
+  hasLibrary(): boolean;
+};
+/** The GDL parameter sets a placed part's properties are read into (archicadObjects' gdlSet). */
+type GdlSetOf = (name: string | undefined, params: readonly GdlParam[]) => PropertySets;
+
+/**
+ * The doors and windows of archicadObjects: each is placed in its host wall (`hosts`, `moduleCopyWalls`), drawn by its
+ * library part's scripts (`runOf`, `look`, `planLook`, `gdlSet`) or as a box of its size, its plan symbol or footprint
+ * goes through `draw`, and the holes it cuts in walls that are bodies are cut once all are known. Its openings are pushed
+ * onto `openings`; returns how many were drawn as boxes (archicadObjects says so at the end).
+ */
+export function archicadDoorsWindows(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  objects: BuildingObject[],
+  draw: DrawFn,
+  outlineAttrs: Partial<Attributes>,
+  hosts: ReturnType<typeof archicadWalls>["hosts"],
+  moduleCopyWalls: ReturnType<typeof archicadWalls>["moduleCopyWalls"],
+  runOf: RunOf,
+  look: SurfaceLook,
+  planLook: PlanLook,
+  gdlSet: GdlSetOf,
+  openings: Opening[]
+): number {
+  const { skip, approx, classified, byFloor, elevation, categoryOf } = setup;
+  const lp = r.libparts;
+  let boxed = 0;
   const bodyCuts = new Map<number, { start: Pt; u: Pt; cuts: { a0: number; a1: number; z0: number; z1: number }[] }>();
   for (const [kind, list] of [
     ["door", lp.doors],
@@ -1076,7 +1212,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       const category = o.layer > 0 ? categoryOf(o.layer) : host.category;
       // its scripts' frame: x along the wall (reversed when mirrored), y out of the face it opens to, z up,
       // the origin on that face at the middle of its foot
-      const run = runOf(o, o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}|${round(t)}|${round(width)}|${round(height)}|${o.mirrored}|${o.otherSide}` : null);
+      const run = runOf(o, openingRunKeyTs(o, t, width, height));
       const out = o.otherSide ? { x: -n.x, y: -n.y } : n;
       const frame: PartFrame = { o: [at.x + (out.x * t) / 2, at.y + (out.y * t) / 2, sill], x: [dir.x * (o.mirrored ? -1 : 1), dir.y * (o.mirrored ? -1 : 1)], y: [out.x, out.y] };
       const bodies = run ? partBodiesOf(run, frame, look) : [];
@@ -1095,7 +1231,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         width: round(width),
         height: round(height),
         sill: round(sill),
-        bodies: bodies.length || empty ? bodies : [{ faces: boxFaces(corner, [dir.x * width, dir.y * width, 0], [n.x * t, n.y * t, 0], [0, 0, height]), box: true }],
+        bodies: bodies.length || empty ? bodies : [{ ...flatFaces(boxFaces(corner, [dir.x * width, dir.y * width, 0], [n.x * t, n.y * t, 0], [0, 0, height])), box: true }],
         ...(bodies.length && o.libPart ? { typeKey: partKey(o.libPart.fileName, o.params), placement: { at: { x: frame.o[0], y: frame.o[1], z: frame.o[2] }, turn: Math.atan2(frame.x[1], frame.x[0]) } } : {}),
       });
       // its plan symbol, or its footprint across the wall
@@ -1110,8 +1246,104 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     if (cut) objects[k] = { ...objects[k], bodies: cut };
     else approx("some doors and windows in walls that are bodies (slanted, profiled, of two thicknesses) aren't cut through them");
   }
+  return boxed;
+}
 
-  for (const s of lp.skylights) {
+/**
+ * The doors, windows, skylights, objects and lamps of archicadBuilding, after its beams, stairs and curtain walls. Each part
+ * is drawn by its library part's GDL scripts when the project carries it (one whose scripts draw nothing, or that isn't in the
+ * project, is the see-through box of its size); placed bodies cut the holes in the walls that are bodies (`hosts` and
+ * `moduleCopyWalls` are archicadWalls'); the plan symbols and views go through `draw`. Returns the openings, the parts drawn in
+ * views and the zone stamps, and the run helpers the drafting after it uses.
+ */
+/**
+ * archicadObjects' runOf: a placed part's run through its library part's scripts, shared by its key (`key`: the library part and
+ * the parameters, and for a door or window its size and sides, as openingRunKey and objectRunKey make them; null: not shared).
+ * A part the module ran (`routed`, every part's run from one call) takes its run from there, a part it hands over, and every part
+ * when no module is in use (`routed` null), runs in TypeScript through the library, made on the first such run.
+ */
+export function runOfMaker(r: ArchicadRead, routed: Map<Placeable, PartRun | null | "ts"> | null): RunOf {
+  let lib: Library | null | undefined;
+  const tsLibrary = (): Library | null => (lib === undefined ? (lib = r.library ? makeLibrary(r, r.library) : null) : lib);
+  const runs = new Map<string, PartRun | null>();
+  const randomKeys = new Set<string>();
+  // the key is made only where a library exists: a file without one gives null for every part, so its keys (JSON.stringify of
+  // each part's parameters) are never made
+  const fn = (part: Placeable, keyOf: string | null | (() => string | null)): PartRun | null => {
+    if (!r.library) return null;
+    let key = typeof keyOf === "function" ? keyOf() : keyOf;
+    if (key !== null && randomKeys.has(key)) key = null;
+    if (key !== null && runs.has(key)) return runs.get(key)!;
+    let run: PartRun | null = null;
+    const done = routed?.get(part);
+    if (done !== undefined && done !== "ts") run = done;
+    else {
+      const library = tsLibrary();
+      try {
+        run = library ? runPart(library, part) : null;
+      } catch {
+        run = null;
+      }
+    }
+    if (run && !run.bodies.length && !run.plan.length && !ranClean(run)) run = null;
+    if (key !== null && run?.random) randomKeys.add(key);
+    else if (key !== null) runs.set(key, run);
+    return run;
+  };
+  return Object.assign(fn, { hasLibrary: (): boolean => !!r.library });
+}
+
+/**
+ * archicadDoorsWindows on its own, with the looks, plan looks and property rows archicadObjects makes and the TypeScript's own
+ * runs (runOfMaker with no module), for archicadDoorsWindowsWasm.check.ts. Its draws go to `draw`; returns its openings and boxes.
+ */
+export function archicadDoorsStage(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  objects: BuildingObject[],
+  draw: DrawFn,
+  hosts: ReturnType<typeof archicadWalls>["hosts"],
+  moduleCopyWalls: ReturnType<typeof archicadWalls>["moduleCopyWalls"]
+): { openings: Opening[]; boxed: number } {
+  const { materials, materialOfSurface, penOf, colorOfPen } = setup;
+  const a = r.attributes;
+  const fillKinds = new Map(a.fills.map((f) => [f.index, f.kind]));
+  const look: SurfaceLook = (material) => {
+    const i = materialOfSurface(material);
+    if (i === undefined) return {};
+    const m = materials[i];
+    return { color: m.color, material: i, ...(m.transparency ? { opacity: Math.round(100 * (1 - m.transparency)) } : {}) };
+  };
+  const planLook: PlanLook = {
+    pen: penOf,
+    fill: (pattern, pen, background) => {
+      const kind = fillKinds.get(pattern) ?? "solid";
+      const c = kind === "solid" ? colorOfPen(pen) : background >= 0 ? colorOfPen(background) : undefined;
+      return c === undefined ? null : { fillPattern: 1, fillFore: c, fillBack: c };
+    },
+    textHeight: 2 * PLAN_SCALE,
+  };
+  const gdlSet = (name: string | undefined, params: readonly GdlParam[]): PropertySets => {
+    const props = params.map(gdlProperty).filter((p) => p !== null);
+    return props.length ? { [`${name?.trim() || "Library Part"}`]: props } : {};
+  };
+  const openings: Opening[] = [];
+  const boxed = archicadDoorsWindows(r, setup, objects, draw, { fillPattern: 0 }, hosts, moduleCopyWalls, runOfMaker(r, null), look, planLook, gdlSet, openings);
+  return { openings, boxed };
+}
+
+/**
+ * The skylights of archicadObjects (after its doors and windows): each is a window in its story, a pane across its roof's pitch
+ * rising along its azimuth, boxed; one with no size is skipped, one on no story is left out. Pushed onto `openings`.
+ */
+export function skylightOpenings(
+  setup: ArchicadSetup,
+  skylights: readonly Skylight[],
+  gdlSet: (name: string | undefined, params: readonly GdlParam[]) => PropertySets,
+  openings: Opening[]
+): void {
+  const { skip, classified, storeyOf, elevation, categoryOf } = setup;
+  for (const s of skylights) {
     const storey = storeyOf(s.floor);
     if (storey === null) continue;
     const width = s.width * M;
@@ -1136,10 +1368,64 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       width: round(width),
       height: round(height),
       sill: round(z),
-      bodies: [{ faces: boxFaces(o, u, v, [0, 0, 50]), box: true }],
+      bodies: [{ ...flatFaces(boxFaces(o, u, v, [0, 0, 50])), box: true }],
     });
   }
+}
 
+/**
+ * The skylights on their own, after archicadDoorsStage's doors on the same setup (archicadObjects' order), for
+ * archicadDoorsWindowsWasm.check.ts: the openings they push.
+ */
+export function archicadSkylightsStage(r: ArchicadRead, setup: ArchicadSetup): Opening[] {
+  const gdlSet = (name: string | undefined, params: readonly GdlParam[]): PropertySets => {
+    const props = params.map(gdlProperty).filter((p) => p !== null);
+    return props.length ? { [`${name?.trim() || "Library Part"}`]: props } : {};
+  };
+  const openings: Opening[] = [];
+  skylightOpenings(setup, r.libparts.skylights, gdlSet, openings);
+  return openings;
+}
+
+/**
+ * The placed objects of archicadObjects (its loop over the library's objects and lamps): each is a stair or railing part
+ * drawn from its scripts or its stair's or railing's data, a curtain wall panel or a section's marker set aside, a zone's
+ * stamp kept for its zone, a drawing title left out, an object in a view kept for that view, and any other part drawn by
+ * its scripts (its bodies, its plan symbol) or as the box of its size, its grid marker on each story it shows on. The
+ * bodies go onto `objects`, the draws through `draw`, the skips and approximations on the setup. Returns what the loop fills:
+ * the owned parts that drew nothing (by owner kind), the markers of each section or elevation, the parts in views, the zone
+ * stamps, the stair parts drawn from their stair's data, and the boxes.
+ */
+export interface PlacedStage {
+  owned: Map<string, number>;
+  markers: Map<string, PlacedObject[]>;
+  inViews: { o: PlacedObject; kind: DatabaseKind }[];
+  stamps: Map<string, PlacedObject>;
+  stairPartsDrawn: number;
+  boxed: number;
+}
+
+/** archicadObjects' objectFrame: a placed part's frame from its origin, angle and mirroring (or its run's own placement). */
+type ObjectFrameOf = (o: { angle: number; mirrored: boolean }, origin: Vec, run: PartRun | null) => PartFrame;
+
+export function archicadPlacedObjects(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  objects: BuildingObject[],
+  draw: DrawFn,
+  outlineAttrs: Partial<Attributes>,
+  runOf: RunOf,
+  look: SurfaceLook,
+  planLook: PlanLook,
+  gdlSet: GdlSetOf,
+  objectFrame: ObjectFrameOf,
+  gridMarker: (o: PlacedObject, scale: number) => ReturnType<typeof gridMarkerShapes>,
+  panelPartsDrawn: ReadonlySet<string>
+): PlacedStage {
+  const { skip, approx, classified, storeys, storeyOf, elevation, categoryOf } = setup;
+  const st = r.structure;
+  const lp = r.libparts;
+  let boxed = 0;
   const owned = new Map<string, number>();
   /** the built-in markers each section or elevation places on the plan, by the section's GUID */
   const markers = new Map<string, (typeof lp.objects)[number][]>();
@@ -1171,7 +1457,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     if (o.owner) {
       // a stair's or railing's part: drawn in 3D by its scripts from what its stair or railing gives it;
       // its stair or railing draws the plan
-      if (/stair|rail|tread|riser|stringer|post|panel|baluster|curtain/i.test(o.owner.kind) && lib && !onUprightSegment(r, o)) {
+      if (/stair|rail|tread|riser|stringer|post|panel|baluster|curtain/i.test(o.owner.kind) && runOf.hasLibrary() && !onUprightSegment(r, o)) {
         // a railing's part is on its railing's story: its Symb's floor is often the ground floor's
         // (Water Educational Center's first-floor railings, Jooste House's lower-ground ones)
         const ownRailing = railingOfPart.get(o.owner.guid);
@@ -1214,7 +1500,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
           if (bodies.length) {
             // a railing's part stands on its railing's reference line, which climbs a stair with its nodes
             const line = /rail|post|panel|baluster|connection|finish/.test(o.owner.kind) ? railingLine(r, o) : null;
-            if (line) bodies = bodies.map((b) => ({ ...b, faces: b.faces.map((f) => f.map((v, i) => (i % 3 === 2 ? v + line(f[i - 2] / M, f[i - 1] / M) * M : v))) }));
+            if (line) bodies = bodies.map((b) => ({ ...b, ...flatFaces(facesOf(b).map((f) => f.map((v, i) => (i % 3 === 2 ? v + line(f[i - 2] / M, f[i - 1] / M) * M : v)))) }));
             objects.push({ storey, category: categoryOf(o.layer), name: o.id, type: o.libPart?.name ?? "", properties: { ...gdlSet(o.libPart?.name, o.params), ...classified(o.guid) }, bodies });
             continue;
           }
@@ -1256,7 +1542,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const u: Vec = [dir.x * a2 * sx, dir.y * a2 * sx, 0];
     const v: Vec = [n.x * b2, n.y * b2, 0];
     const category = categoryOf(o.layer);
-    const run = runOf(o, o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}` : null);
+    const run = runOf(o, () => objectRunKeyTs(o));
     // a grid line's marker whose script is in Archicad's own library: its line and bubbles drawn from its parameters
     const grid = !run ? gridMarker(o, PLAN_SCALE) : null;
     if (grid) {
@@ -1287,13 +1573,87 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       name: o.id,
       type: o.libPart?.name ?? "",
       properties: { [`Archicad ${"on" in o ? "Lamp" : "Object"}`]: [text("Element ID", o.id), text("Library Part", o.libPart?.name ?? ""), length("A", o.a), length("B", o.b), length("Height", o.height ?? 0)], ...gdlSet(o.libPart?.name, o.params), ...classified(o.guid) },
-      bodies: bodies.length ? bodies : [{ faces: boxFaces(corner, u, v, [0, 0, Math.max(h, 10)]), box: true }],
+      bodies: bodies.length ? bodies : [{ ...flatFaces(boxFaces(corner, u, v, [0, 0, Math.max(h, 10)])), box: true }],
       ...(bodies.length && o.libPart ? { typeKey: partKey(o.libPart.fileName, o.params), placement: { at: { x: frame.o[0], y: frame.o[1], z: frame.o[2] }, turn: Math.atan2(frame.x[1], frame.x[0]) } } : {}),
     });
     const symbol = run ? partPlan(run, frame, planLook) : [];
     if (symbol.length) for (const it of symbol) draw(storey, category, it.shape, it.attrs);
     else if (sized) draw(storey, category, { kind: "polygon", points: footprint(corner, { x: u[0] / (a2 || 1), y: u[1] / (a2 || 1) }, n, a2, b2), closed: true }, outlineAttrs);
   }
+  return { owned, markers, inViews, stamps, stairPartsDrawn, boxed };
+}
+
+export function archicadObjects(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  objects: BuildingObject[],
+  draw: DrawFn,
+  outlineAttrs: Partial<Attributes>,
+  hosts: ReturnType<typeof archicadWalls>["hosts"],
+  moduleCopyWalls: ReturnType<typeof archicadWalls>["moduleCopyWalls"],
+  stairsDrawn: number
+) {
+  const { skip, approx, classified, storeys, categoryOf, materials, materialOfSurface, penOf, colorOfPen } = setup;
+  const a = r.attributes;
+  const openings: Opening[] = [];
+  const lp = r.libparts;
+  // Each placed part is drawn by its own GDL scripts when the project carries its library part; a part
+  // whose scripts draw nothing, or that isn't in the project, is the see-through box of its size.
+  // every placed part's run: the module runs them all in one call (gdlRoute.ts); a part it hands over, and every part when
+  // no module is in use, runs in TypeScript through the library, made on the first such run
+  const routed = r.library ? routedRuns(r, r.library, [...lp.doors, ...lp.windows, ...lp.objects, ...lp.lamps]) : null;
+  const look: SurfaceLook = (material) => {
+    const i = materialOfSurface(material);
+    if (i === undefined) return {};
+    const m = materials[i];
+    return { color: m.color, material: i, ...(m.transparency ? { opacity: Math.round(100 * (1 - m.transparency)) } : {}) };
+  };
+  const fillKinds = new Map(a.fills.map((f) => [f.index, f.kind]));
+  const planLook: PlanLook = {
+    pen: penOf,
+    // a hatch is drawn as its background, a solid fill in its pen, as the drafting's fills are
+    fill: (pattern, pen, background) => {
+      const kind = fillKinds.get(pattern) ?? "solid";
+      const c = kind === "solid" ? colorOfPen(pen) : background >= 0 ? colorOfPen(background) : undefined;
+      return c === undefined ? null : { fillPattern: 1, fillFore: c, fillBack: c };
+    },
+    textHeight: 2 * PLAN_SCALE,
+  };
+  const gridMarker = (o: PlacedObject, scale: number) => gridMarkerShapes(o, scale, penOf);
+  const sectionMarks = (group: readonly PlacedObject[], scale: number) => sectionMarkShapes(group, scale, penOf);
+  // parts alike in their library part and parameters draw alike: each such part is run once, unless its
+  // run drew random numbers (RND, seeded by the placed part), which each placing draws its own way (runOfMaker)
+  let boxed = 0;
+  const runOf = runOfMaker(r, routed);
+  const objectFrame = (o: { angle: number; mirrored: boolean }, origin: Vec, run: PartRun | null): PartFrame => {
+    // the run's own placement turns a stair part by its stair's step line; otherwise the part's angle
+    const m = run?.place;
+    const x: [number, number] = m ? [m[0], m[4]] : [Math.cos(o.angle) * (o.mirrored ? -1 : 1), Math.sin(o.angle) * (o.mirrored ? -1 : 1)];
+    const y: [number, number] = m ? [m[1], m[5]] : [-Math.sin(o.angle), Math.cos(o.angle)];
+    return { o: origin, x, y };
+  };
+  const gdlSet = (name: string | undefined, params: readonly GdlParam[]): PropertySets => {
+    const props = params.map(gdlProperty).filter((p) => p !== null);
+    return props.length ? { [`${name?.trim() || "Library Part"}`]: props } : {};
+  };
+  // curtain walls, after the parts' runs are set up: a panel its own library part makes is that part
+  const panelPart = new Map(lp.objects.filter((o) => o.owner?.kind === "curtain wall panel").map((o) => [o.owner!.guid, o]));
+  const panelPartsDrawn = archicadCurtainWalls(r, setup, objects, panelPart, (own, corners, seg, storey) => {
+    const ownRun = corners ? runOf(own, () => objectRunKeyTs(own)) : null;
+    const ownBodies = ownRun && ownRun.via !== "builtin" && corners && seg ? panelPartBodies(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, look) : [];
+    if (!ownBodies.length) return null;
+    return { storey, category: categoryOf(own.layer), name: own.id, type: own.libPart?.name ?? "", properties: { ...gdlSet(own.libPart?.name, own.params), ...classified(own.guid) }, bodies: ownBodies };
+  });
+
+  // the doors and windows in walls that are bodies, cut out of them once all are known (archicadDoorsWindows)
+  boxed += archicadDoorsWindows(r, setup, objects, draw, outlineAttrs, hosts, moduleCopyWalls, runOf, look, planLook, gdlSet, openings);
+
+  skylightOpenings(setup, lp.skylights, gdlSet, openings);
+
+  const placed = archicadPlacedObjects(r, setup, objects, draw, outlineAttrs, runOf, look, planLook, gdlSet, objectFrame, gridMarker, panelPartsDrawn);
+  const { owned, markers, inViews, stamps, stairPartsDrawn } = placed;
+  boxed += placed.boxed;
+
   // parts Archicad generates for stairs and railings are placed by their element's scripts, not where they stand
   let parts = 0;
   for (const [kind, n] of owned)
@@ -1317,8 +1677,99 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   if (stairsDrawn) approx(stairPartsDrawn ? "stairs are their outline, step lines and walking line in plan; their treads, risers and stringers are drawn plainly from the stair's data where their scripts are in Archicad's own library" : "stairs are their outline, step lines and walking line in plan, with no 3D");
   if (boxed) approx("doors, windows and objects whose library part isn't in the project, or whose scripts drew nothing, are boxes of their size");
 
-  // ---- drafting: on its story's plan, or in its view (a layer of its own) ---------------------------
-  const d = r.drafting;
+  return { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker };
+}
+
+/**
+ * A grid line's marker (Archicad's Standard grid marker, not in the project), from its parameters: its line from
+ * where it stands along its angle for AC_Length (an arc of AC_Radius through AC_Angle for an arc grid), in its line
+ * pen, and at each end AC_MarkerStart and AC_MarkerEnd ask for, a circle AC_MarkerSize across on paper (at
+ * `scale`) just past the end, with its AC_MarkerText_1 centred in it at AC_TextSize_1. Null for any other part.
+ */
+export function gridMarkerShapes(o: PlacedObject, scale: number, penOf: (pen: number) => Partial<Attributes>): { shape: NewShape; attrs?: Partial<Attributes> }[] | null {
+  if (!/grid marker/i.test(o.libPart?.fileName ?? "") && o.libPart?.subtype?.toUpperCase() !== GRID_MARKER) return null;
+  const param = (name: string): unknown => o.params.find((q) => q.name.toLowerCase() === name.toLowerCase())?.value;
+  const num = (name: string, or: number): number => (typeof param(name) === "number" && Number.isFinite(param(name)) ? (param(name) as number) : or);
+  const length = num("AC_Length", 0) * M;
+  if (!(length > 0)) return null;
+  const start = { x: o.position.x * M, y: o.position.y * M };
+  const dir = { x: Math.cos(o.angle), y: Math.sin(o.angle) };
+  const end = { x: start.x + dir.x * length, y: start.y + dir.y * length };
+  const out: { shape: NewShape; attrs?: Partial<Attributes> }[] = [{ shape: { kind: "line", a: start, b: end }, attrs: penOf(num("AC_LinePen", 1)) }];
+  const r = (num("AC_MarkerSize", 6) * scale) / 2;
+  const label = String(param("AC_MarkerText_1") ?? "");
+  const text = num("AC_TextSize_1", 2.5) * scale;
+  for (const [at, away, wanted] of [
+    [start, -1, param("AC_MarkerStart")],
+    [end, 1, param("AC_MarkerEnd")],
+  ] as const) {
+    if (wanted === false || wanted === 0) continue;
+    const c = { x: at.x + dir.x * r * away, y: at.y + dir.y * r * away };
+    out.push({ shape: { kind: "arc", center: c, radius: r, startAngle: 0, sweepAngle: 360 }, attrs: { ...penOf(num("AC_MarkerPen", 1)), fillPattern: 0 } });
+    if (label) out.push({ shape: { kind: "text", at: c, text: label, height: text, hAlign: 2, vAlign: 3 }, attrs: penOf(num("AC_TextPen_1", 1)) });
+  }
+  return out;
+}
+
+/**
+ * A section's or elevation's markers drawn plainly. A section's markers stand along its line: its first
+ * (not mirrored) at its start, one at each break, its last (mirrored) at its end, so its line runs
+ * through them in order along it. An elevation's marker stands on its own.
+ */
+export function sectionMarkShapes(group: readonly PlacedObject[], scale: number, penOf: (pen: number) => Partial<Attributes>): { shape: NewShape; attrs?: Partial<Attributes> }[] {
+  const out: { shape: NewShape; attrs?: Partial<Attributes> }[] = [];
+  const param = (o: PlacedObject, name: string): unknown => o.params.find((q) => q.name === name)?.value;
+  const num = (o: PlacedObject, name: string, or: number): number => (typeof param(o, name) === "number" && Number.isFinite(param(o, name)) ? (param(o, name) as number) : or);
+  const at = (o: PlacedObject): Pt => ({ x: o.position.x * M, y: o.position.y * M });
+  const bubble = (o: PlacedObject, c: Pt): void => {
+    const r = (num(o, "AC_MarkerSize", 6) * scale) / 2;
+    out.push({ shape: { kind: "arc", center: c, radius: r, startAngle: 0, sweepAngle: 360 }, attrs: { ...penOf(num(o, "AC_MarkerPen", 1)), fillPattern: 0 } });
+    const label = String(param(o, "AC_MarkerText_1") ?? "");
+    if (label) out.push({ shape: { kind: "text", at: c, text: label, height: num(o, "AC_TextSize_1", 2.5) * scale, hAlign: 2, vAlign: 3 }, attrs: penOf(num(o, "AC_TextPen_1", 1)) });
+  };
+  const sections = group.filter((o) => /section/i.test(o.libPart?.name ?? ""));
+  const elevations = group.filter((o) => !/section/i.test(o.libPart?.name ?? ""));
+  for (const o of elevations) bubble(o, at(o));
+  if (sections.length >= 2) {
+    const start = sections.find((o) => !o.mirrored) ?? sections[0];
+    const end = [...sections].reverse().find((o) => o.mirrored && o !== start) ?? sections.find((o) => o !== start)!;
+    const a = at(start);
+    const b = at(end);
+    const u = { x: b.x - a.x, y: b.y - a.y };
+    const len2 = u.x * u.x + u.y * u.y;
+    if (len2 > 0) {
+      const line = sections.map(at).sort((p, q) => ((p.x - a.x) * u.x + (p.y - a.y) * u.y) / len2 - ((q.x - a.x) * u.x + (q.y - a.y) * u.y) / len2);
+      out.push({ shape: { kind: "polyline", points: line, closed: false }, attrs: { ...penOf(num(start, "AC_LinePen", num(start, "AC_MarkerPen", 1))), fillPattern: 0 } });
+      bubble(start, a);
+      bubble(end, b);
+    }
+  }
+  return out;
+}
+
+/**
+ * The building model of an Archicad file. `imageColors` holds the average colour of the images its
+ * image fills show (imageFillColors, by imageFileKey); an image fill not in it is drawn as its background.
+ * `textureImages` holds its surfaces' pictures (surfaceTextureImages); a surface whose picture isn't
+ * in it is its colour alone.
+ */
+/** A drafting's drawing: the draw function (the plan's items, storey by storey) and the drawing order each item gets while its loop runs. */
+export type DraftDraw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine, symbol?: true) => void;
+
+/** A drafting point in millimetres, from the metres the file stores. */
+const draftPoint = (x: number, y: number): Pt => ({ x: x * M, y: y * M });
+
+/** A drafting element's drawing order: its level and sequence, or null when it has none. */
+const draftOrder = (p: DraftPlacement): DrawOrder | null => (p.order === null || p.sequence === null ? null : [p.order, p.sequence]);
+
+/** The views and sinks of one drafting: where each element is drawn (its story's plan, or its view), made as the elements need them. */
+export interface DraftingSinks {
+  readonly views: Map<string, ArchicadView>;
+  readonly sinkOf: (p: DraftPlacement) => Sink | null;
+}
+
+export function draftingSinks(setup: ArchicadSetup, draw: DraftDraw, order: { pending: DrawOrder | null }): DraftingSinks {
+  const { storeyOf } = setup;
   const views = new Map<string, ArchicadView>();
   const viewCount = new Map<string, number>();
   const planSinks = new Map<number, Sink>();
@@ -1341,7 +1792,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         put: (category, shape, attrs, gradient, line, symbol) => {
           const item: ArchicadView["items"][number] = { category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) };
           items.push(item);
-          if (pendingOrder) setDrawOrder(item, pendingOrder);
+          if (order.pending) setDrawOrder(item, order.pending);
         },
       };
     }
@@ -1351,37 +1802,50 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     if (!sink) planSinks.set(storey, (sink = { scale: PLAN_SCALE, put: (category, shape, attrs, gradient, line, symbol) => draw(storey, category, shape, attrs, gradient, line, symbol) }));
     return sink;
   };
-  const pt = (x: number, y: number): Pt => ({ x: x * M, y: y * M });
-  const orderOf = (p: DraftPlacement): DrawOrder | null => (p.order === null || p.sequence === null ? null : [p.order, p.sequence]);
+  return { views, sinkOf };
+}
 
+/** The drafting's lines, arcs, polylines and splines, each in its line type (putLined) on the sink its element is drawn on. */
+export function draftingLines(d: Drafting, setup: ArchicadSetup, sinkOf: DraftingSinks["sinkOf"], order: { pending: DrawOrder | null }): void {
+  const { categoryOf, penOf, putLined } = setup;
   for (const l of d.lines) {
     const out = sinkOf(l);
-    pendingOrder = orderOf(l);
-    if (out) putLined(out, categoryOf(l.layer), { kind: "line", a: pt(l.begin.x, l.begin.y), b: pt(l.end.x, l.end.y) }, penOf(l.pen), l.lineType);
+    order.pending = draftOrder(l);
+    if (out) putLined(out, categoryOf(l.layer), { kind: "line", a: draftPoint(l.begin.x, l.begin.y), b: draftPoint(l.end.x, l.end.y) }, penOf(l.pen), l.lineType);
   }
   for (const arc of d.arcs) {
     const out = sinkOf(arc);
-    pendingOrder = orderOf(arc);
+    order.pending = draftOrder(arc);
     if (out) putLined(out, categoryOf(arc.layer), arcShape(arc), penOf(arc.pen), arc.lineType);
   }
   for (const pl of d.polylines) {
     const out = sinkOf(pl);
-    pendingOrder = orderOf(pl);
+    order.pending = draftOrder(pl);
     if (!out) continue;
     const runs = draftRings(pl.shape, !pl.closed);
     for (const run of runs) if (run.length >= 2) putLined(out, categoryOf(pl.layer), { kind: "polygon", points: run, closed: pl.closed }, { ...penOf(pl.pen), fillPattern: 0 }, pl.lineType);
   }
   for (const sp of d.splines) {
     const out = sinkOf(sp);
-    pendingOrder = orderOf(sp);
+    order.pending = draftOrder(sp);
     if (out && sp.points.length >= 4) putLined(out, categoryOf(sp.layer), { kind: "polygon", points: splinePoints(sp.points, sp.handles), closed: false }, { ...penOf(sp.pen), fillPattern: 0 }, sp.lineType);
   }
-  const fills = new Map(a.fills.map((f) => [f.index, f]));
+}
+
+/**
+ * archicadDrafting's fills, texts, dimensions, level dimensions and hotspots (after its lines, arcs, polylines and splines):
+ * each element on the sink its element is drawn on (sinkOf), in its drawing order (`order.pending`), with the approximations
+ * the loops make. `attributeFills` are the file's fill definitions, `palette` gives an image fill's colour index from its
+ * picture's average colour (`imageColors`, by imageFileKey).
+ */
+export function draftingMarks(d: Drafting, setup: ArchicadSetup, attributeFills: readonly ArchicadFill[], sinkOf: DraftingSinks["sinkOf"], order: { pending: DrawOrder | null }, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>): void {
+  const { approx, categoryOf, penOf, colorOfPen, gradientOf, lineOf } = setup;
+  const fills = new Map(attributeFills.map((f) => [f.index, f]));
   let hatched = 0;
   let averaged = 0;
   for (const f of d.fills) {
     const out = sinkOf(f);
-    pendingOrder = orderOf(f);
+    order.pending = draftOrder(f);
     if (!out) continue;
     const contours = draftRings(f.shape, false).filter((ring) => ring.length >= 3);
     if (!contours.length) continue;
@@ -1417,24 +1881,24 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   if (averaged) approx("image fills are their image's average colour");
   for (const t of d.texts) {
     const out = sinkOf(t);
-    pendingOrder = orderOf(t);
+    order.pending = draftOrder(t);
     if (!out || !t.content.trim()) continue;
     const run = t.runs[0];
     const justify = t.paragraphs[0]?.justify;
     out.put(
       categoryOf(t.layer),
-      { kind: "text", at: pt(t.point.x, t.point.y), text: t.content, height: Math.max(1, (run?.size ?? 2.5) * out.scale), angle: deg(t.angle), hAlign: justify === "center" ? 2 : justify === "right" ? 3 : 1 },
+      { kind: "text", at: draftPoint(t.point.x, t.point.y), text: t.content, height: Math.max(1, (run?.size ?? 2.5) * out.scale), angle: deg(t.angle), hAlign: justify === "center" ? 2 : justify === "right" ? 3 : 1 },
       run ? penOf(run.pen) : undefined,
     );
   }
   for (const dim of d.dimensions) {
     const out = sinkOf(dim);
-    pendingOrder = orderOf(dim);
+    order.pending = draftOrder(dim);
     if (!out) continue;
     const on = dim.points.map((p) => p.onLine).filter((p) => p !== null);
     if (on.length < 2) continue;
     const category = categoryOf(dim.layer);
-    const line = on.map((p) => pt(p.x, p.y));
+    const line = on.map((p) => draftPoint(p.x, p.y));
     out.put(category, { kind: "line", a: line[0], b: line.at(-1)! });
     const tick = 1.25 * out.scale;
     const len = Math.hypot(dim.direction.x, dim.direction.y) || 1;
@@ -1443,7 +1907,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       if (!p.onLine) continue;
       const q = line[on.indexOf(p.onLine)];
       // its witness line from the measured point, when that is known, and a tick
-      if (!p.element && (p.point.x || p.point.y)) out.put(category, { kind: "line", a: pt(p.point.x, p.point.y), b: q });
+      if (!p.element && (p.point.x || p.point.y)) out.put(category, { kind: "line", a: draftPoint(p.point.x, p.point.y), b: q });
       out.put(category, { kind: "line", a: { x: q.x - ((u.x - u.y) * tick) / 2, y: q.y - ((u.y + u.x) * tick) / 2 }, b: { x: q.x + ((u.x - u.y) * tick) / 2, y: q.y + ((u.y + u.x) * tick) / 2 } });
     }
     for (let k = 1; k < line.length; k++) {
@@ -1463,20 +1927,48 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   if (d.dimensions.length) approx("dimensions are lines and texts");
   for (const lv of d.levelDimensions) {
     const out = sinkOf(lv);
-    pendingOrder = orderOf(lv);
+    order.pending = draftOrder(lv);
     if (!out) continue;
-    const at = pt(lv.point.x, lv.point.y);
+    const at = draftPoint(lv.point.x, lv.point.y);
     out.put(categoryOf(lv.layer), { kind: "locus", at });
     if (lv.level !== null) out.put(categoryOf(lv.layer), { kind: "text", at: { x: at.x + out.scale, y: at.y + out.scale }, text: `${lv.level >= 0 ? "+" : ""}${lv.level.toFixed(2)}`, height: 2 * out.scale });
   }
   for (const h of d.hotspots) {
     const out = sinkOf(h);
-    pendingOrder = orderOf(h);
-    if (out) out.put(categoryOf(h.layer), { kind: "locus", at: pt(h.point.x, h.point.y) });
+    order.pending = draftOrder(h);
+    if (out) out.put(categoryOf(h.layer), { kind: "locus", at: draftPoint(h.point.x, h.point.y) });
   }
+}
+
+/**
+ * The drafting of archicadBuilding (after archicadObjects): every drafting item on its story's plan, or in its view, with its
+ * pens and line types, its fills, texts, dimensions, level dimensions, hotspots and zones, the objects in views, the cameras,
+ * and the textures of the materials drawn (`order` holds the drawing order each item gets while its loop runs).
+ */
+export function archicadDrafting(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  parts: { walls: ReturnType<typeof archicadWalls>["walls"]; slabs: ReturnType<typeof archicadSlabs>["slabs"]; objects: BuildingObject[] },
+  stage: ReturnType<typeof archicadObjects>,
+  draw: DraftDraw,
+  order: { pending: DrawOrder | null },
+  outlineAttrs: Partial<Attributes>,
+  palette: PaletteOf,
+  imageColors?: ReadonlyMap<string, Rgb255>,
+  textureImages?: ReadonlyMap<string, TextureImage>,
+): { views: ArchicadView[]; cameras: ArchicadCamera[]; textures: TextureImage[]; textured: boolean } {
+  const { approx, categoryOf, materials } = setup;
+  const a = r.attributes;
+  const { walls, slabs, objects } = parts;
+  const { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker } = stage;
+  // ---- drafting: on its story's plan, or in its view (a layer of its own) ---------------------------
+  const d = r.drafting;
+  const { views, sinkOf } = draftingSinks(setup, draw, order);
+  draftingLines(d, setup, sinkOf, order);
+  draftingMarks(d, setup, a.fills, sinkOf, order, palette, imageColors);
   for (const z of d.zones) {
     const out = sinkOf(z);
-    pendingOrder = orderOf(z);
+    order.pending = draftOrder(z);
     if (!out) continue;
     const contours = draftRings(z.shape, false).filter((ring) => ring.length >= 3);
     if (!contours.length) continue;
@@ -1484,7 +1976,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, outlineAttrs);
     // its stamp's plan symbol where the stamp draws one, else the zone's name, number and area
     const stamp = z.stamp ? stamps.get(z.stamp) : undefined;
-    const run = stamp ? runOf(stamp, stamp.libPart ? `${stamp.libPart.fileName}|${JSON.stringify(stamp.params)}` : null) : null;
+    const run = stamp ? runOf(stamp, () => objectRunKeyTs(stamp)) : null;
     const symbol = stamp && run ? partPlan(run, objectFrame(stamp, [stamp.position.x * M, stamp.position.y * M, 0], run), planLook) : [];
     for (const it of symbol) out.put(categoryOf(stamp!.layer), it.shape, it.attrs);
     if (symbol.some((it) => it.shape.kind === "text")) continue;
@@ -1493,14 +1985,14 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const m2 = (Math.abs(area2(contours[0])) - contours.slice(1).reduce((s, h2) => s + Math.abs(area2(h2)), 0)) / 2 / 1e6;
     out.put(category, { kind: "text", at: c0, text: `${label}${label ? "\r" : ""}${m2.toFixed(2)} m²`, height: 2.5 * out.scale, hAlign: 2 });
   }
-  pendingOrder = null;
+  order.pending = null;
   // objects in a view: their plan symbol there, or their footprint
   for (const { o, kind } of inViews) {
     const out = sinkOf({ guid: o.guid, story: null, layer: o.layer, order: null, sequence: null, owner: o.database, ownerKind: kind, floor: null, group: o.group });
     if (!out) continue;
     const category = categoryOf(o.layer);
     const corner: Vec = [o.position.x * M, o.position.y * M, 0];
-    const run = runOf(o, o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}` : null);
+    const run = runOf(o, () => objectRunKeyTs(o));
     const symbol = run ? partPlan(run, objectFrame(o, corner, run), planLook) : [];
     const grid = !run ? gridMarker(o, out.scale) : null;
     if (symbol.length) for (const it of symbol) out.put(category, it.shape, it.attrs);
@@ -1516,86 +2008,6 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     .map((cam) => ({ name: cam.name.trim() || "Camera", eye: [cam.eye.x * M, cam.eye.y * M, cam.eye.z * M], target: [cam.target.x * M, cam.target.y * M, cam.target.z * M], viewCone: cam.viewCone }));
   if (cameras.length) approx("cameras are saved views, each opening in 3D through its camera");
 
-  /**
-   * A grid line's marker (Archicad's Standard grid marker, not in the project), from its parameters: its line from
-   * where it stands along its angle for AC_Length (an arc of AC_Radius through AC_Angle for an arc grid), in its line
-   * pen, and at each end AC_MarkerStart and AC_MarkerEnd ask for, a circle AC_MarkerSize across on paper (at
-   * `scale`) just past the end, with its AC_MarkerText_1 centred in it at AC_TextSize_1. Null for any other part.
-   */
-  function gridMarker(o: (typeof lp.objects)[number], scale: number): { shape: NewShape; attrs?: Partial<Attributes> }[] | null {
-    if (!/grid marker/i.test(o.libPart?.fileName ?? "") && o.libPart?.subtype?.toUpperCase() !== GRID_MARKER) return null;
-    const param = (name: string): unknown => o.params.find((q) => q.name.toLowerCase() === name.toLowerCase())?.value;
-    const num = (name: string, or: number): number => (typeof param(name) === "number" && Number.isFinite(param(name)) ? (param(name) as number) : or);
-    const length = num("AC_Length", 0) * M;
-    if (!(length > 0)) return null;
-    const start = { x: o.position.x * M, y: o.position.y * M };
-    const dir = { x: Math.cos(o.angle), y: Math.sin(o.angle) };
-    const end = { x: start.x + dir.x * length, y: start.y + dir.y * length };
-    const out: { shape: NewShape; attrs?: Partial<Attributes> }[] = [{ shape: { kind: "line", a: start, b: end }, attrs: penOf(num("AC_LinePen", 1)) }];
-    const r = (num("AC_MarkerSize", 6) * scale) / 2;
-    const label = String(param("AC_MarkerText_1") ?? "");
-    const text = num("AC_TextSize_1", 2.5) * scale;
-    for (const [at, away, wanted] of [
-      [start, -1, param("AC_MarkerStart")],
-      [end, 1, param("AC_MarkerEnd")],
-    ] as const) {
-      if (wanted === false || wanted === 0) continue;
-      const c = { x: at.x + dir.x * r * away, y: at.y + dir.y * r * away };
-      out.push({ shape: { kind: "arc", center: c, radius: r, startAngle: 0, sweepAngle: 360 }, attrs: { ...penOf(num("AC_MarkerPen", 1)), fillPattern: 0 } });
-      if (label) out.push({ shape: { kind: "text", at: c, text: label, height: text, hAlign: 2, vAlign: 3 }, attrs: penOf(num("AC_TextPen_1", 1)) });
-    }
-    return out;
-  }
-
-  /**
-   * A section's or elevation's markers drawn plainly. A section's markers stand along its line: its first
-   * (not mirrored) at its start, one at each break, its last (mirrored) at its end, so its line runs
-   * through them in order along it. An elevation's marker stands on its own.
-   */
-  function sectionMarks(group: readonly (typeof lp.objects)[number][], scale: number): { shape: NewShape; attrs?: Partial<Attributes> }[] {
-    const out: { shape: NewShape; attrs?: Partial<Attributes> }[] = [];
-    const param = (o: (typeof group)[number], name: string): unknown => o.params.find((q) => q.name === name)?.value;
-    const num = (o: (typeof group)[number], name: string, or: number): number => (typeof param(o, name) === "number" && Number.isFinite(param(o, name)) ? (param(o, name) as number) : or);
-    const at = (o: (typeof group)[number]): Pt => ({ x: o.position.x * M, y: o.position.y * M });
-    const bubble = (o: (typeof group)[number], c: Pt): void => {
-      const r = (num(o, "AC_MarkerSize", 6) * scale) / 2;
-      out.push({ shape: { kind: "arc", center: c, radius: r, startAngle: 0, sweepAngle: 360 }, attrs: { ...penOf(num(o, "AC_MarkerPen", 1)), fillPattern: 0 } });
-      const label = String(param(o, "AC_MarkerText_1") ?? "");
-      if (label) out.push({ shape: { kind: "text", at: c, text: label, height: num(o, "AC_TextSize_1", 2.5) * scale, hAlign: 2, vAlign: 3 }, attrs: penOf(num(o, "AC_TextPen_1", 1)) });
-    };
-    const sections = group.filter((o) => /section/i.test(o.libPart?.name ?? ""));
-    const elevations = group.filter((o) => !/section/i.test(o.libPart?.name ?? ""));
-    for (const o of elevations) bubble(o, at(o));
-    if (sections.length >= 2) {
-      const start = sections.find((o) => !o.mirrored) ?? sections[0];
-      const end = [...sections].reverse().find((o) => o.mirrored && o !== start) ?? sections.find((o) => o !== start)!;
-      const a = at(start);
-      const b = at(end);
-      const u = { x: b.x - a.x, y: b.y - a.y };
-      const len2 = u.x * u.x + u.y * u.y;
-      if (len2 > 0) {
-        const line = sections.map(at).sort((p, q) => ((p.x - a.x) * u.x + (p.y - a.y) * u.y) / len2 - ((q.x - a.x) * u.x + (q.y - a.y) * u.y) / len2);
-        out.push({ shape: { kind: "polyline", points: line, closed: false }, attrs: { ...penOf(num(start, "AC_LinePen", num(start, "AC_MarkerPen", 1))), fillPattern: 0 } });
-        bubble(start, a);
-        bubble(end, b);
-      }
-    }
-    return out;
-  }
-
-  // ---- notes -------------------------------------------------------------------------------------
-  const notes = [...approximated.keys()];
-  // a file can keep every layer that holds model elements turned off (a sample project saved with only a
-  // layer of 2D drawing showing); its 3D would open empty, so those layers start shown
-  const used = new Set<number>([...walls, ...slabs, ...openings, ...objects].map((e) => e.category));
-  const usedCategories = [...used].map((i) => categories[i]).filter(Boolean);
-  if (usedCategories.length && usedCategories.every((c) => c.hidden)) {
-    for (const c of usedCategories) c.hidden = undefined;
-    notes.push("Every layer with model elements was hidden in the file; they're shown");
-  }
-  const problems = Object.values({ ...a.problems, ...c.problems, ...st.problems, ...d.problems, ...lp.problems }).reduce((s, n) => s + n, 0);
-  if (problems) notes.push(`${problems.toLocaleString("en")} of the file's records couldn't be read`);
-
   // the textures of the materials drawn (surfaces are materials one for one), each picture once
   const textures: TextureImage[] = [];
   if (textureImages?.size) {
@@ -1610,12 +2022,112 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       if (!imageAt.has(key)) imageAt.set(key, textures.push(image) - 1);
       materials[m!].texture = { image: imageAt.get(key)!, width: round(t.width * M), height: round(t.height * M), rotation: t.rotation };
     }
-    if (textures.length) notes.push("surface textures are laid on each face from its plan or elevation, not as Archicad's texture placement sets them");
   }
 
-  sortByDrawOrder(drawing);
+  const textured = textures.length > 0;
+
   for (const v of views.values()) sortByDrawOrder(v.items);
 
+  return { views: [...views.values()].filter((v) => v.items.length), cameras, textures, textured };
+}
+
+export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>, textureImages?: ReadonlyMap<string, TextureImage>): ArchicadModel {
+  const setup = archicadSetup(r, palette);
+  const { skipped, approximated, storeys, categories, materials, lineCounts } = setup;
+  const a = r.attributes;
+  const objects: BuildingObject[] = [];
+  const drawing: ArchicadDrawingItem[] = [];
+  // each drafting item gets its element's drawing order (level and sequence) while its loop runs
+  const order: { pending: DrawOrder | null } = { pending: null };
+  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine, symbol?: true): void => {
+    const item: ArchicadDrawingItem = { storey, category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) };
+    drawing.push(item);
+    if (order.pending) setDrawOrder(item, order.pending);
+  };
+  const outlineAttrs: Partial<Attributes> = { fillPattern: 0 };
+
+  // ---- walls: archicadWalls, above (its walls, the openings' hosts and the module copies' walls) ----
+  const c = r.construction;
+  const { walls, hosts, moduleCopyWalls } = archicadWalls(r, setup, objects);
+
+  // ---- slabs, roofs, meshes, morphs, and the openings that cut them (after the walls) ---------------
+  const { slabs, slabAt } = archicadSlabs(r, setup);
+  const roofCutters = archicadOpenings(r, setup, walls, hosts, slabs, slabAt, objects);
+  archicadRoofs(r, setup, objects, roofCutters, (storey, category, shape) => draw(storey, category, shape, outlineAttrs));
+  archicadMeshesMorphs(r, setup, objects);
+  archicadShells(r, setup, objects);
+
+  // ---- beams and columns, stairs and railings (their plan), after the shells ---------------------
+  const st = r.structure;
+  archicadBeamsColumns(r, setup, objects, draw);
+  const { stairsDrawn } = archicadStairsRailings(r, setup, draw);
+
+  // ---- doors, windows, skylights, objects, lamps: archicadObjects (its GDL runs, placed bodies and the holes cut in walls)
+  const lp = r.libparts;
+  const { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker } = archicadObjects(r, setup, objects, draw, outlineAttrs, hosts, moduleCopyWalls, stairsDrawn);
+
+  const d = r.drafting;
+  const { views, cameras, textures, textured } = archicadDrafting(r, setup, { walls, slabs, objects }, { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker }, draw, order, outlineAttrs, palette, imageColors, textureImages);
+
+  // ---- notes -------------------------------------------------------------------------------------
+  const notes = archicadNotes(approximated, categories, [walls, slabs, openings, objects], [a.problems, c.problems, st.problems, d.problems, lp.problems], textured);
+
+  sortByDrawOrder(drawing);
+
+  return archicadModelOf(fileName, { storeys, categories, materials, textures, walls, slabs, openings, objects, drawing, skipped, notes, views, cameras, lineCounts });
+}
+
+/**
+ * archicadBuilding's notes, from the setup's approximations, its categories, the elements (walls, slabs, openings and objects),
+ * the reads' problems (attributes, construction, structure, drafting, library parts) and whether textures were laid. A file can
+ * keep every layer that holds model elements turned off (a sample project saved with only a layer of 2D drawing showing); its 3D
+ * would open empty, so those layers start shown (`categories` is changed). buildingRoute.ts makes them from the module's answer.
+ */
+export function archicadNotes(
+  approximated: ReadonlyMap<string, unknown>,
+  categories: readonly Category[],
+  elements: readonly (readonly { readonly category: number }[])[],
+  problemsByRead: readonly Readonly<Record<string, number>>[],
+  textured: boolean,
+): string[] {
+  // the module makes the notes and names the categories to show; the layers' hidden flags are cleared here
+  const out = wasm.call(505, {
+    approximated: [...approximated.keys()],
+    hidden: categories.map((c) => !!c.hidden),
+    used: elements.flatMap((list) => list.map((e) => e.category)),
+    problemKeys: problemsByRead.flatMap((r) => Object.keys(r)),
+    problemValues: problemsByRead.flatMap((r) => Object.values(r)),
+    textured,
+  }) as { notes: string[]; unhide: number[] } | typeof NO_WASM;
+  if (out === NO_WASM) return archicadNotesTs(approximated, categories, elements, problemsByRead, textured);
+  for (const i of out.unhide) categories[i]!.hidden = undefined;
+  return out.notes;
+}
+
+/** archicadNotes in TypeScript (the module's op 505 gives the same notes; it is the fallback). */
+export function archicadNotesTs(
+  approximated: ReadonlyMap<string, unknown>,
+  categories: readonly Category[],
+  elements: readonly (readonly { readonly category: number }[])[],
+  problemsByRead: readonly Readonly<Record<string, number>>[],
+  textured: boolean,
+): string[] {
+  const notes = [...approximated.keys()];
+  const used = new Set<number>(elements.flatMap((list) => list.map((e) => e.category)));
+  const usedCategories = [...used].map((i) => categories[i]).filter(Boolean);
+  if (usedCategories.length && usedCategories.every((c) => c.hidden)) {
+    for (const c of usedCategories) c.hidden = undefined;
+    notes.push("Every layer with model elements was hidden in the file; they're shown");
+  }
+  const problems = Object.values(Object.assign({}, ...problemsByRead) as Record<string, number>).reduce((s, n) => s + n, 0);
+  if (problems) notes.push(`${problems.toLocaleString("en")} of the file's records couldn't be read`);
+  if (textured) notes.push("surface textures are laid on each face from its plan or elevation, not as Archicad's texture placement sets them");
+  return notes;
+}
+
+/** archicadBuilding's answer from its parts (buildingRoute.ts makes it from the module's answer too). */
+export function archicadModelOf(fileName: string, m: Omit<ArchicadModel, "name" | "units" | "textures"> & { textures: TextureImage[] }): ArchicadModel {
+  const { storeys, categories, materials, textures, walls, slabs, openings, objects, drawing, skipped, notes, views, cameras, lineCounts } = m;
   return {
     name: fileName.replace(/\.[^.]+$/, ""),
     units: "mm",
@@ -1630,7 +2142,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     drawing,
     skipped,
     notes,
-    views: [...views.values()].filter((v) => v.items.length),
+    views,
     cameras,
     lineCounts,
   };
@@ -1667,7 +2179,7 @@ function area(name: string, rings: readonly Pt[][]): Property {
 }
 
 /** A GDL parameter as a property; null for titles, separators, dictionaries and arrays. */
-function gdlProperty(p: GdlParam): Property | null {
+export function gdlProperty(p: GdlParam): Property | null {
   const v = p.value;
   if (v === null || Array.isArray(v) || !p.name) return null;
   switch (p.type) {
@@ -1704,12 +2216,12 @@ const open = (ring: readonly [number, number][]): Pt[] => {
 
 /** The parts of `a` inside `b` (none when they don't meet or can't be clipped). */
 /** A wall's direction along its line, from its start. */
-function unitAlong(w: { start: Pt; end: Pt }): Pt {
+export function unitAlong(w: { start: Pt; end: Pt }): Pt {
   const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y) || 1;
   return { x: (w.end.x - w.start.x) / len, y: (w.end.y - w.start.y) / len };
 }
 
-function clipTo(a: ClipPolygon, b: ClipPolygon): ClipPolygon[] {
+export function clipTo(a: ClipPolygon, b: ClipPolygon): ClipPolygon[] {
   try {
     return polygonClipping.intersection(a, b).filter((poly) => Math.abs(area2(poly[0].map(([x, y]) => ({ x, y })))) > 1);
   } catch {
@@ -1717,7 +2229,7 @@ function clipTo(a: ClipPolygon, b: ClipPolygon): ClipPolygon[] {
   }
 }
 
-function unionOf(polys: ClipPolygon[]): ClipPolygon[] {
+export function unionOf(polys: ClipPolygon[]): ClipPolygon[] {
   try {
     return polygonClipping.union(polys[0], ...polys.slice(1));
   } catch {
@@ -1726,7 +2238,7 @@ function unionOf(polys: ClipPolygon[]): ClipPolygon[] {
 }
 
 /** A construction polygon's contours, arcs made points, in mm: the outline then holes. */
-function rings(poly: ConstructionPolygon): Pt[][] {
+export function rings(poly: ConstructionPolygon): Pt[][] {
   return poly.contours
     .map((contour, k) => {
       const arcs = new Map(poly.arcs.filter((a) => a.contour === k).map((a) => [a.edge, a.angle]));
@@ -1743,7 +2255,7 @@ function rings(poly: ConstructionPolygon): Pt[][] {
  * for most fills). Each hatch line family runs from its origin at its angle, the next line one spacing
  * across and one offset along, its dashes and gaps repeating along it.
  */
-function hatchStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number): [Pt, Pt][] | null {
+export function hatchStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number): [Pt, Pt][] | null {
   const [m00, m10, m01, m11] = placed.matrix;
   const c = Math.cos(def.angle);
   const s = Math.sin(def.angle);
@@ -1773,6 +2285,15 @@ function hatchStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { reado
   return families.length ? (patternStrokes(rings, families)?.filter(([a, b]) => Math.hypot(b.x - a.x, b.y - a.y) > 1e-3) ?? null) : null;
 }
 
+/** The most steps one arc of a symbol fill's motif may take (bodies.ts's MAX_ARC_SEGMENTS). */
+const MAX_ARC_STEPS = 65536;
+/** The most cells a symbol fill may take over an outline (see symbolStrokes). */
+const MAX_SYMBOL_CELLS = 1e6;
+/** The most work a symbol fill may take: its cells times the motif's strokes and the outline's edges, which each cell runs (see symbolStrokes). */
+const MAX_SYMBOL_WORK = 1e8;
+/** The furthest a symbol fill's cell index may lie from zero (see symbolStrokes). */
+const MAX_CELL_INDEX = 1e9;
+
 /**
  * A symbol fill's motif repeated over contours (millimetres, even-odd): the motif and its two cell axes
  * are placed like a hatch's pattern (spacing times `unit`, turned by the fill's angle, mapped by the
@@ -1780,7 +2301,7 @@ function hatchStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { reado
  * segment cut to the outline; and its filled shapes, cut to the outline, each an outline and its holes.
  * Null when the motif has nothing to draw.
  */
-function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number, dot: number): { strokes: [Pt, Pt][]; filled: Pt[][][] } | null {
+export function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number, dot: number): { strokes: [Pt, Pt][]; filled: Pt[][][] } | null {
   const sym = def.symbol;
   if (!sym) return null;
   const [m00, m10, m01, m11] = placed.matrix;
@@ -1798,7 +2319,9 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
   const motif: [number, number, number, number][] = sym.lines.map(([p, q]) => [p.x, p.y, q.x, q.y]);
   for (const arc of sym.arcs) {
     const r = Math.hypot(arc.from.x - arc.centre.x, arc.from.y - arc.centre.y);
-    if (!(r > 0) || !arc.angle) continue;
+    // an arc past MAX_ARC_STEPS (about 2,000 full turns, no arc of a drawing) would run the motif on for as many
+    // segments as its angle says, forever for an infinite one: it is no arc
+    if (!(r > 0) || !arc.angle || !(Math.ceil(Math.abs(arc.angle) / (Math.PI / 16)) <= MAX_ARC_STEPS)) continue;
     const a0 = Math.atan2(arc.from.y - arc.centre.y, arc.from.x - arc.centre.x);
     const rw = r * Math.sqrt(Math.abs(a * d - b * cc));
     const step = dot / 5 < rw ? 2 * Math.acos(1 - dot / 5 / rw) : Math.PI / 2;
@@ -1854,6 +2377,14 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
       i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j);
     }
   }
+  // not drawn when the cells are past where `i++` still moves (a loop that never ends), or more than MAX_SYMBOL_CELLS
+  // (the motif's cells over the outline): a corrupt coordinate would make either
+  if (!(Math.abs(i0) <= MAX_CELL_INDEX && Math.abs(i1) <= MAX_CELL_INDEX && Math.abs(j0) <= MAX_CELL_INDEX && Math.abs(j1) <= MAX_CELL_INDEX)) return null;
+  const cells = (Math.ceil(i1) - Math.floor(i0) + 1) * (Math.ceil(j1) - Math.floor(j0) + 1);
+  if (!(cells <= MAX_SYMBOL_CELLS)) return null;
+  // and no more work than MAX_SYMBOL_WORK: each cell runs the motif's strokes and the inside test over every edge of the
+  // outline (a huge outline with a motif is not drawn, though its cells are few enough)
+  if (!(cells * (motif.length + edges.length) <= MAX_SYMBOL_WORK)) return null;
   const inside = (p: Pt): boolean => {
     let odd = false;
     for (const [e0, e1] of edges) if (e0.y > p.y !== e1.y > p.y && p.x < e0.x + ((p.y - e0.y) * (e1.x - e0.x)) / (e1.y - e0.y)) odd = !odd;
@@ -1868,7 +2399,9 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
     y1: Math.max(...motifCorners.map((p) => p.y)) - oy,
   };
   // the outline's edges in a grid of squares about a cell's size, to find those near a cell quickly
-  const size = Math.max(box0.x1 - box0.x0, box0.y1 - box0.y0, 1e-6);
+  // (no square smaller than a 256th of the outline's box: a tiny motif over a big outline would make more squares than a
+  // Map holds, which throws; the squares only find the edges near a cell, so their size changes no stroke)
+  const size = Math.max(box0.x1 - box0.x0, box0.y1 - box0.y0, 1e-6, (wx1 - wx0) / 256, (wy1 - wy0) / 256);
   const grid = new Map<string, number[]>();
   edges.forEach(([e0, e1], k) => {
     for (let gx = Math.floor(Math.min(e0.x, e1.x) / size); gx <= Math.floor(Math.max(e0.x, e1.x) / size); gx++) {
@@ -1983,7 +2516,7 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
   return { strokes: out.filter(([p, q]) => Math.hypot(q.x - p.x, q.y - p.y) > 1e-3), filled: filled.filter((sh) => sh.length) };
 }
 
-function draftRings(poly: DraftPolygon, open: boolean): Pt[][] {
+export function draftRings(poly: DraftPolygon, open: boolean): Pt[][] {
   const out: Pt[][] = [];
   const arcs = new Map<number, number>();
   for (let i = 0; i + 2 < poly.arcs.length; i += 3) arcs.set(poly.arcs[i], poly.arcs[i + 2]);
@@ -2005,7 +2538,7 @@ function draftRings(poly: DraftPolygon, open: boolean): Pt[][] {
 
 /** An Archicad arc or circle as a Rodeo arc, or as points when it is a turned ellipse. */
 /** Whether a part's bodies have any extent: some face point stands apart from the first. */
-function hasSize(bodies: readonly { readonly faces: readonly { readonly pts: readonly (readonly number[])[] }[] }[]): boolean {
+export function hasSize(bodies: readonly { readonly faces: readonly { readonly pts: readonly (readonly number[])[] }[] }[]): boolean {
   let first: readonly number[] | null = null;
   for (const b of bodies)
     for (const f of b.faces)
@@ -2055,7 +2588,7 @@ export function revolvedFaces(sh: Pick<ArchicadShell, "matrix" | "revolved">, z0
   return faces;
 }
 
-function arcShape(a: { center: { x: number; y: number }; radius: number; axisAngle: number; ratio: number; beginAngle: number; endAngle: number; reflected: boolean; whole: boolean }): NewShape {
+export function arcShape(a: { center: { x: number; y: number }; radius: number; axisAngle: number; ratio: number; beginAngle: number; endAngle: number; reflected: boolean; whole: boolean }): NewShape {
   const center = { x: a.center.x * M, y: a.center.y * M };
   const r = a.radius * M;
   let sweep = a.whole ? 360 : deg(a.endAngle - a.beginAngle);
@@ -2080,7 +2613,7 @@ function arcShape(a: { center: { x: number; y: number }; radius: number; axisAng
 }
 
 /** A spline's Bézier runs as points, mm: handles per point are its length before, after, and direction. */
-function splinePoints(points: Float64Array, handles: Float64Array): Pt[] {
+export function splinePoints(points: Float64Array, handles: Float64Array): Pt[] {
   const n = points.length / 2;
   const out: Pt[] = [];
   for (let i = 0; i + 1 < n; i++) {
@@ -2104,7 +2637,7 @@ function splinePoints(points: Float64Array, handles: Float64Array): Pt[] {
 }
 
 /** The centre of a plan outline (by area), mm. */
-function centroid(ring: readonly Pt[]): Pt {
+export function centroid(ring: readonly Pt[]): Pt {
   let a = 0;
   let cx = 0;
   let cy = 0;
@@ -2199,13 +2732,13 @@ const OPENING_SYMBOL = "1069F1B5";
 /** a layout's drawing title */
 const DRAWING_TITLE = "E861C53A";
 
-function footprint(corner: Vec, dir: Pt, n: Pt, a: number, b: number): Pt[] {
+export function footprint(corner: Vec, dir: Pt, n: Pt, a: number, b: number): Pt[] {
   const o = { x: corner[0], y: corner[1] };
   return [o, { x: o.x + dir.x * a, y: o.y + dir.y * a }, { x: o.x + dir.x * a + n.x * b, y: o.y + dir.y * a + n.y * b }, { x: o.x + n.x * b, y: o.y + n.y * b }];
 }
 
 /** Where along its wall an opening's middle is, metres from the wall's begin: `along` places its middle, or an edge when the anchor says so. */
-function openingCentre(o: WallOpening): number {
+export function openingCentre(o: WallOpening): number {
   return o.along + (o.anchor < 0 ? o.width / 2 : o.anchor > 0 ? -o.width / 2 : 0);
 }
 
@@ -2223,14 +2756,14 @@ interface BodyWall {
 }
 
 /** A flat roof's lowest-numbered outline corner (Archicad's vertex ids), mm: where its openings are measured from. */
-function lowestCorner(poly: ConstructionPolygon): Pt | null {
+export function lowestCorner(poly: ConstructionPolygon): Pt | null {
   const ids = poly.vertexIds[0] ?? [];
   const p = poly.contours[0]?.[ids.length ? ids.indexOf(Math.min(...ids)) : 0];
   return p ? { x: p.x * M, y: p.y * M } : null;
 }
 
 /** A point `d` mm along a wall's reference line (an arc when it is curved), and the direction there. */
-function alongWall(w: ArchicadWall): (d: number) => { p: Pt; dir: Pt } {
+export function alongWall(w: ArchicadWall): (d: number) => { p: Pt; dir: Pt } {
   const b = { x: w.begin.x * M, y: w.begin.y * M };
   const e = { x: w.end.x * M, y: w.end.y * M };
   if (w.arcAngle && w.centre) {
@@ -2252,7 +2785,7 @@ function alongWall(w: ArchicadWall): (d: number) => { p: Pt; dir: Pt } {
  * Whether a straight wall's cached footprint lies along it: every point within its thickness and
  * reference offset (and 5 cm) of its reference line, between its ends. Curved walls' are taken as they are.
  */
-function footprintOnWall(w: ArchicadWall, footprint: ConstructionPolygon): boolean {
+export function footprintOnWall(w: ArchicadWall, footprint: ConstructionPolygon): boolean {
   if (w.arcAngle) return true;
   const dx = w.end.x - w.begin.x;
   const dy = w.end.y - w.begin.y;
@@ -2269,7 +2802,7 @@ function footprintOnWall(w: ArchicadWall, footprint: ConstructionPolygon): boole
 }
 
 /** A wall's plan outline from its reference line and faces, mm, for a wall Archicad cached none for. */
-function wallOutline(w: ArchicadWall): Pt[][] | null {
+export function wallOutline(w: ArchicadWall): Pt[][] | null {
   const b = { x: w.begin.x * M, y: w.begin.y * M };
   const e = { x: w.end.x * M, y: w.end.y * M };
   const len = Math.hypot(e.x - b.x, e.y - b.y);
@@ -2362,7 +2895,7 @@ export function arcPoints(from: Vec, to: Vec, angle: number): Vec[] {
 }
 
 /** Local to world, mm, for a stair's or railing's plan points. */
-function placer(pl: { origin: { x: number; y: number; z: number }; matrix: readonly number[] }): (p: { x: number; y: number }) => Pt {
+export function placer(pl: { origin: { x: number; y: number; z: number }; matrix: readonly number[] }): (p: { x: number; y: number }) => Pt {
   const m = pl.matrix;
   return (p) => ({ x: (pl.origin.x + m[0] * p.x + m[1] * p.y) * M, y: (pl.origin.y + m[3] * p.x + m[4] * p.y) * M });
 }
@@ -2371,22 +2904,22 @@ type Section = { kind: "rectangular"; width: number; height: number } | { kind: 
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
 
 /** A member's body: its section along `from` → `to`; a profiled one is the box of its profile, drawn see-through. */
-function memberBody(from: Vec, to: Vec, section: Section | null, bounds: Bounds | null, turnBy: number): Body | null {
-  if (section?.kind === "rectangular" && section.width > 0 && section.height > 0) return { faces: memberBox(from, to, section.width * M, section.height * M, turnBy) };
-  if (section?.kind === "circular" && section.diameter > 0) return { faces: memberCylinder(from, to, section.diameter * M) };
-  if (bounds && bounds.maxX > bounds.minX && bounds.maxY > bounds.minY) return { faces: memberBox(from, to, (bounds.maxX - bounds.minX) * M, (bounds.maxY - bounds.minY) * M, turnBy), box: true };
+export function memberBody(from: Vec, to: Vec, section: Section | null, bounds: Bounds | null, turnBy: number): Body | null {
+  if (section?.kind === "rectangular" && section.width > 0 && section.height > 0) return { ...flatFaces(memberBox(from, to, section.width * M, section.height * M, turnBy)) };
+  if (section?.kind === "circular" && section.diameter > 0) return { ...flatFaces(memberCylinder(from, to, section.diameter * M)) };
+  if (bounds && bounds.maxX > bounds.minX && bounds.maxY > bounds.minY) return { ...flatFaces(memberBox(from, to, (bounds.maxX - bounds.minX) * M, (bounds.maxY - bounds.minY) * M, turnBy)), box: true };
   return null;
 }
 
 /** "Rectangular 300 × 500", "Round Ø 400", "Profile". */
-function sectionName(s: Section | null): string {
+export function sectionName(s: Section | null): string {
   if (s?.kind === "rectangular") return `Rectangular ${Math.round(s.width * M)} × ${Math.round(s.height * M)}`;
   if (s?.kind === "circular") return `Round Ø ${Math.round(s.diameter * M)}`;
   return s ? "Profile" : "";
 }
 
 /** A column's section in plan about its origin, turned by `rotation`; mm. */
-function sectionOutline(s: Section | null, bounds: Bounds | null, o: Pt, rotation: number): Pt[] | null {
+export function sectionOutline(s: Section | null, bounds: Bounds | null, o: Pt, rotation: number): Pt[] | null {
   const [c, sn] = [Math.cos(rotation), Math.sin(rotation)];
   const at = (x: number, y: number): Pt => ({ x: o.x + x * c - y * sn, y: o.y + x * sn + y * c });
   if (s?.kind === "circular" && s.diameter > 0) {
@@ -2398,15 +2931,28 @@ function sectionOutline(s: Section | null, bounds: Bounds | null, o: Pt, rotatio
   return [at(-w / 2, -h / 2), at(w / 2, -h / 2), at(w / 2, h / 2), at(-w / 2, h / 2)];
 }
 
-function cross(a: Vec, b: Vec): Vec {
+export function cross(a: Vec, b: Vec): Vec {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
+/**
+ * Triangles (nine numbers a triangle, as cutOpening and subtractMeshes give them) held flat: the same corners, one face a
+ * triangle, a last run shorter than nine left out (as before, when a face was made of each whole triangle).
+ */
+function flatTriangles(tris: ArrayLike<number>): FlatFaces {
+  const count = Math.floor(tris.length / 9);
+  const xyz = new Float64Array(count * 9);
+  for (let i = 0; i < xyz.length; i++) xyz[i] = tris[i]!;
+  const starts = new Uint32Array(count + 1);
+  for (let i = 0; i <= count; i++) starts[i] = 9 * i;
+  return { xyz, starts };
+}
+
 /** A body's faces as triangles, 9 numbers each: each face laid flat on the plane it most faces and cut up. */
-function facesToTriangles(faces: readonly number[][]): number[] {
+export function facesToTriangles(faces: readonly number[][]): number[] {
   const out: number[] = [];
   for (const f of faces) {
-    const n = f.length / 3;
+    const n = Math.floor(f.length / 3); // whole corners: a count that is not a multiple of 3 read past the face's end
     if (n < 3) continue;
     // its normal (Newell's), to choose the plane it is laid on
     let nx = 0;
@@ -2451,18 +2997,28 @@ export function sweptRing(ring: readonly Vec[], dir: Vec, lo: number, hi: number
   return out;
 }
 
+/** The largest coordinate a cut is made of (mm, a thousand kilometres): csg never finishes a cut of anything past it. */
+const MAX_CUT_MM = 1e12;
+function cuttable(xs: ArrayLike<number>): boolean {
+  for (let i = 0; i < xs.length; i++) if (!(Math.abs(xs[i]) <= MAX_CUT_MM)) return false;
+  return true;
+}
+
 /**
  * The bodies with each prism taken away (core's subtractMeshes, the triangles of each body); null when a cut
  * can't be made (too many triangles), so the element is kept whole.
  */
 export function cutPrisms(bodies: readonly Body[], prisms: number[][]): Body[] | null {
+  // a NaN, an infinity or a coordinate past MAX_CUT_MM has no place in the booleans: csg never finishes a cut of one (it ran the heap out), so the
+  // element is kept whole, as for a cut that can't be made
+  if (!prisms.every(cuttable)) return null;
   const out: Body[] = [];
   for (const b of bodies) {
-    const r = subtractMeshes(facesToTriangles(b.faces), [...prisms]);
+    const tris = facesToTriangles(facesOf(b));
+    if (!cuttable(tris)) return null;
+    const r = subtractMeshes(tris, [...prisms]);
     if (!r) return null;
-    const faces: number[][] = [];
-    for (let i = 0; i + 8 < r.triangles.length; i += 9) faces.push(Array.from({ length: 9 }, (_, k) => r.triangles[i + k]));
-    out.push({ ...b, faces });
+    out.push({ ...b, ...flatTriangles(r.triangles) });
   }
   return out;
 }
@@ -2475,15 +3031,13 @@ export function cutPrisms(bodies: readonly Body[], prisms: number[][]): Body[] |
 export function cutBodies(bodies: readonly Body[], frame: { start: Pt; u: Pt }, cuts: readonly { a0: number; a1: number; z0: number; z1: number }[]): Body[] | null {
   const out: Body[] = [];
   for (const b of bodies) {
-    let tris: ArrayLike<number> = facesToTriangles(b.faces);
+    let tris: ArrayLike<number> = facesToTriangles(facesOf(b));
     for (const c of cuts) {
       const r = cutOpening(tris, frame, c);
       if (!r) return null;
       tris = r.triangles;
     }
-    const faces: number[][] = [];
-    for (let i = 0; i + 8 < tris.length; i += 9) faces.push(Array.from({ length: 9 }, (_, k) => tris[i + k]));
-    out.push({ ...b, faces });
+    out.push({ ...b, ...flatTriangles(tris) });
   }
   return out;
 }

@@ -5,7 +5,7 @@
 // and meshes come from chainExtrudeShapes.ts. The shapes selected stay where they are.
 
 import { attempt, setEditGroup } from "../commands.ts";
-import { chainPath, chainPlan, chainSections, chainSolids, type ChainDatum, type ChainOptions, type ChainProfile } from "../chainExtrudeShapes.ts";
+import { chainPath, chainPlan, chainSections, chainSolids, type ChainDatum, type ChainOptions, type ChainProfile } from "@rodeo.build/geom/chainExtrudeShapes";
 import { appContext, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../ext.ts";
 import { isDerivedId } from "../scene.ts";
 import { store } from "../state.ts";

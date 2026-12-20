@@ -6,13 +6,13 @@
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import type { Part } from "../../../app/tools/detailing.ts";
 import { markerParts } from "../../../app/tools/markers.ts";
-import type { MarkerDrawing, MarkerText } from "../../../app/markerShapes.ts";
+import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
 import { placeAtNextClick } from "../../../app/placeAt.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import type { EditSession, Pt } from "@rodeo.build/vwx";
-import type { ShopPiece } from "../showTypes.ts";
+import type { ShopPiece } from "@rodeo.build/stage/showTypes";
 import { lengthText } from "../stageTool.ts";
 import { elevation, flatParts, isFlat, moved, noteLines, planMark, platformParts, platformWarnings, STOCK, type FlatSpec, type PlatformSpec, type ShopPart, type ShopSpec } from "./flats.ts";
 import { addPieceIn, newPieceId } from "./pieces.ts";

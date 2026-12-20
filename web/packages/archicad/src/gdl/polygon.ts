@@ -7,7 +7,7 @@
 // with status -1 closes a contour and starts a hole: its coordinates repeat the contour's first
 // point, so the closing point is dropped. Every contour after the first is a hole.
 
-import { arcSegments, type DrawState, type Vec2 } from "./runtime.ts";
+import { arcSegments, TRIANGULATE_SHARE, type DrawState, type Vec2 } from "./runtime.ts";
 
 /** Bit 8 of a status: the point's side face is present (the edge it starts is a wall of the body). */
 export const SIDE_BIT = 8;
@@ -82,10 +82,27 @@ function decode(status: number): { kind: Kind; bits: number } {
 /**
  * The contours of a GDL polygon list, the outline first and then the holes, each oriented
  * (outline counter-clockwise, holes clockwise) with its arcs divided by arcSegments. `onWarn`
- * hears about a status it does not know; such a point is drawn as a plain vertex.
+ * hears about a status it does not know; such a point is drawn as a plain vertex. `spend` is
+ * charged the segments of each arc whose points are made (a count that is not finite is not charged). `room` is the
+ * budget left (Runtime.room): an arc's segments are cut to it before its points are made.
  */
-export function contours(points: readonly PolyPoint[], state: DrawState, onWarn?: (what: string) => void): Contour[] {
+export function contours(points: readonly PolyPoint[], state: DrawState, onWarn?: (what: string) => void, spend?: (n: number) => void, room?: () => number): Contour[] {
   const out: Contour[] = [];
+  // The points the arcs of this call have made: triangulating them is quadratic in their number, so the charge for the
+  // arcs is the square of the total over TRIANGULATE_SHARE (each arc pays the growth of that) and an arc keeps within the
+  // room left.
+  let made = 0;
+  const arcCount = (want: number): number => {
+    const r = room ? room() : Infinity;
+    const cap = Number.isFinite(r) ? Math.floor(Math.sqrt(made * made + Math.max(0, r) * TRIANGULATE_SHARE) - made) : Infinity;
+    const n = Math.max(1, Math.min(want, cap));
+    charge(Math.ceil((n * (2 * made + n)) / TRIANGULATE_SHARE));
+    made += n;
+    return n;
+  };
+  const charge = (n: number): void => {
+    if (spend && Number.isFinite(n)) spend(n);
+  };
   let cur: { p: Vec2; bits: number; tag: number }[] = [];
   let centre: Vec2 | null = null;
   /** the direction of travel at the last point, for tangential arcs and tangent-length segments */
@@ -128,7 +145,7 @@ export function contours(points: readonly PolyPoint[], state: DrawState, onWarn?
     const first = cur[cur.length - 1];
     first.bits = bits;
     first.tag = tag;
-    const n = arcSegments(state, r, (Math.abs(sweep) * 180) / Math.PI);
+    const n = arcCount(arcSegments(state, r, (Math.abs(sweep) * 180) / Math.PI));
     for (let k = 1; k < n; k++) {
       const a = a0 + (sweep * k) / n;
       add([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)], bits, tag);
@@ -257,7 +274,7 @@ export function contours(points: readonly PolyPoint[], state: DrawState, onWarn?
         const c = centre;
         if (pt.x > EPS && Math.abs(pt.y - 360) < 1e-6) {
           // A full circle of radius x about the centre, a contour of its own.
-          const n = arcSegments(state, pt.x, 360);
+          const n = arcCount(arcSegments(state, pt.x, 360));
           const pts: Vec2[] = [];
           for (let k = 0; k < n; k++) {
             const a = (TWO_PI * k) / n;
@@ -335,7 +352,17 @@ export function triangulate(cs: readonly (readonly Vec2[])[]): number[][] {
   if (!rings.length || rings[0].length < 3) return [];
   const outer = orientRing(rings[0], pts, 1);
   const holes = rings.slice(1).filter((r) => r.length >= 3).map((r) => orientRing(r, pts, -1));
-  holes.sort((a, b) => maxX(b, pts) - maxX(a, pts));
+  // Holes sort by their largest x, rightmost first. A NaN x sorts as -Infinity: a comparator that gives NaN would leave the
+  // order to each engine's own sort (the holes' order decides the bridges), so the comparator is a total order.
+  const top = (r: number[]): number => {
+    const m = maxX(r, pts);
+    return Number.isNaN(m) ? -Infinity : m;
+  };
+  holes.sort((a, b) => {
+    const x = top(b);
+    const y = top(a);
+    return x > y ? 1 : x < y ? -1 : 0;
+  });
   let ring = outer;
   for (const h of holes) ring = bridge(ring, h, pts);
   return earClip(ring, pts);

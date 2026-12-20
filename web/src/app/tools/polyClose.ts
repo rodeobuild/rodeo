@@ -2,7 +2,7 @@
 // first vertex is offered as a snap, when a click closes the shape, and the polyline that is committed.
 // They live here, with no UI imports, so a Node check can load them.
 
-import { dist } from "../geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import type { Pt, VertexKind } from "@rodeo.build/vwx";
 
 /**

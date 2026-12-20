@@ -18,6 +18,20 @@ import { chunksOf, firstChunk, readChunks, u32, unwrapStream, utf16, type MaxChu
 import { ControllerReader, identityMat, keyZeroRef, objectOffset } from "./maxControllers.ts";
 import { MODIFIER_SUPER, PRIMITIVES, extrudeCurves, liftOf, primitiveMesh, primitiveParameters } from "./maxPrimitives.ts";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import { FacesBuilder, type FlatFaces } from "@rodeo.build/format";
+
+/** Triangles (nine numbers each: the corners' x, y, z) placed by the 3 by 4 matrix `w`, as a part's flat faces. */
+function placedFaces(tris: readonly (readonly number[])[], w: readonly number[]): FlatFaces {
+  const b = new FacesBuilder();
+  for (const t of tris) {
+    b.face();
+    for (let c = 0; c < 3; c++) {
+      const x = t[c * 3], y = t[c * 3 + 1], z = t[c * 3 + 2];
+      b.corner(w[0]! * x! + w[1]! * y! + w[2]! * z! + w[3]!, w[4]! * x! + w[5]! * y! + w[6]! * z! + w[7]!, w[8]! * x! + w[9]! * y! + w[10]! * z! + w[11]!);
+    }
+  }
+  return b.done();
+}
 
 /** One entry of the class table: the class's id (a 64-bit value), its superclass and its name as the file says it. */
 export interface MaxClass {
@@ -391,14 +405,24 @@ function textGlyphs(root: readonly MaxChunk[]): { string: string; glyphs: Map<nu
   let bytes = str.data.subarray(4, 4 + n);
   while (bytes.length && bytes[bytes.length - 1] === 0) bytes = bytes.subarray(0, bytes.length - 1);
   let string = "";
-  if (bytes.every((b) => b < 0x80)) string = String.fromCharCode(...bytes);
+  if (bytes.every((b) => b < 0x80)) string = latin1(bytes);
   else {
-    try { string = new TextDecoder("gbk", { fatal: true }).decode(bytes); } catch { string = String.fromCharCode(...bytes); }
+    try { string = new TextDecoder("gbk", { fatal: true }).decode(bytes); } catch { string = latin1(bytes); }
   }
   // a string none of whose characters has a glyph (an encoding not read) is laid out in glyph order instead
   if (![...string].some((ch) => glyphs.has(ch.codePointAt(0)!))) string = [...glyphs.keys()].map((c) => String.fromCodePoint(c)).join("");
   const advances = [...glyphs.values()].map((g) => g.advance);
   return { string, glyphs, space: advances.reduce((a, b) => a + b, 0) / advances.length / 2, lineHeight: (tallest || 1) * 1.25 };
+}
+
+/**
+ * The Latin-1 string of bytes, built in chunks: `String.fromCharCode(...bytes)` passes every byte as an argument, and the
+ * engine refuses a call with more than about a hundred thousand of them (a Text's string is as long as the file says).
+ */
+function latin1(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return s;
 }
 
 /** A spline's knots as points: each span from a knot to the next is a cubic Bezier through their out and in handles, or a line. */
@@ -448,7 +472,8 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
   if (!sceneRoot) throw new Error(`${name}'s Scene stream holds no scene`);
   const kids = sceneRoot.children;
 
-  const skipped: Record<string, number> = {};
+  // a class named "constructor" or "__proto__" is a key of its own, not a name the object already has
+  const skipped = Object.create(null) as Record<string, number>;
   const warnings: string[] = [];
   const classOf = (i: number): MaxClass | null => {
     const k = kids[i];
@@ -635,16 +660,9 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
       if (lift) {
         const tris = extrudeCurves(sp.curves.filter((c) => c.points.length >= 6), lift.height, lift.capStart, lift.capEnd);
         if (tris.length > 0) {
-          const faces = tris.map((t) => {
-            const o: number[] = [];
-            for (let c = 0; c < 3; c++) {
-              const x = t[c * 3], y = t[c * 3 + 1], z = t[c * 3 + 2];
-              o.push(w[0] * x + w[1] * y + w[2] * z + w[3], w[4] * x + w[5] * y + w[6] * z + w[7], w[8] * x + w[9] * y + w[10] * z + w[11]);
-            }
-            return o;
-          });
+          const faces = placedFaces(tris, w);
           const diffuse = n.material !== null ? standardDiffuse(n.material) : null;
-          parts.push({ name: n.name || `Node ${n.index}`, faces, ...(diffuse && diffuse !== "legacy" ? { color: diffuse } : {}) });
+          parts.push({ name: n.name || `Node ${n.index}`, ...faces, ...(diffuse && diffuse !== "legacy" ? { color: diffuse } : {}) });
           lifted.set(className(lifter), (lifted.get(className(lifter)) ?? 0) + 1);
           if (lift.outlined) outlinedBevels++;
           continue;
@@ -669,18 +687,11 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
     if (!tris || tris.length === 0) continue;
     // BlenderMax: the object's vertices go through its object offset, then the node's world matrix
     const w = mul(worldOf(n.index), n.pivot);
-    const faces = tris.map((tri) => {
-      const out: number[] = [];
-      for (let c = 0; c < 3; c++) {
-        const x = tri[c * 3], y = tri[c * 3 + 1], z = tri[c * 3 + 2];
-        out.push(w[0] * x + w[1] * y + w[2] * z + w[3], w[4] * x + w[5] * y + w[6] * z + w[7], w[8] * x + w[9] * y + w[10] * z + w[11]);
-      }
-      return out;
-    });
+    const faces = placedFaces(tris, w);
     const diffuse = n.material !== null ? standardDiffuse(n.material) : null;
     if (diffuse === "legacy") legacyColours++;
     else if (diffuse) colours++;
-    parts.push({ name: n.name || `Node ${n.index}`, faces, ...(diffuse && diffuse !== "legacy" ? { color: diffuse } : {}) });
+    parts.push({ name: n.name || `Node ${n.index}`, ...faces, ...(diffuse && diffuse !== "legacy" ? { color: diffuse } : {}) });
   }
 
   if (colours > 0) warnings.push(`${colours} part(s) take their node's Standard diffuse or Physical base colour (a Multi/Sub-Object material's sub-materials are not read)`);

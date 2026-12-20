@@ -8,7 +8,7 @@
 import { attempt, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
-import { aligned, birailRings, loftFaces, loftProblem, loftRings, loftWires, oneRailRings, shareNearest, type LoftCurve, type Point3 } from "../loftShapes.ts";
+import { aligned, birailRings, loftFaces, loftProblem, loftRings, loftWires, oneRailRings, shareNearest, type LoftCurve, type Point3 } from "@rodeo.build/geom/loftShapes";
 import { showDialog } from "../menubar.ts";
 import { store } from "../state.ts";
 import { editBars } from "../symbolEdit.ts";

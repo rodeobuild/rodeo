@@ -11,7 +11,7 @@ import type { EditSession, NewShape, ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { pickObject } from "../hittest.ts";
 import { foreground } from "../raster/colors.ts";
-import { hexOf } from "../raster/types.ts";
+import { hexOf } from "@rodeo.build/raster/types";
 import { TypeEntryEditor } from "../raster/typeMaskEditor.ts";
 import { fontCss, TYPE_FAMILIES, type VAlign } from "../raster/typeMaskLayout.ts";
 import { store } from "../state.ts";

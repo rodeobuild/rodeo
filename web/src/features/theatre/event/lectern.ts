@@ -10,19 +10,20 @@
 import { TEXTURE_BY_CLASS, TEXTURE_NONE, planLinesBox } from "@rodeo.build/vwx";
 import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
-import { placed } from "../../../app/detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import { h } from "../../../app/dom.ts";
 import { appContext } from "../../../app/ext.ts";
 import { showDialog } from "../../../app/menubar.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { placeAtNextClick } from "../../../app/placeAt.ts";
-import { mapSolid, type Point3 } from "../../../app/solids3d.ts";
+import { mapSolid, type Point3 } from "@rodeo.build/geom/solids3d";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import type { Part } from "../../../app/tools/detailing.ts";
 import { rotationAbout } from "../../../app/tools/rotate.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
-import { facing, highestAt, LECTERNS, lecternNamed, lecternSize, planOutlines, viewFaces, type LecternKind, type LecternRole, type PreviewView } from "./lecternShapes.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
+import { facing, highestAt, LECTERNS, lecternNamed, lecternSize, planOutlines, viewFaces, type LecternKind, type LecternRole, type PreviewView } from "@rodeo.build/stage/lecternShapes";
 
 /** A stage this far above the layer at most is stood on (a truss overhead isn't), mm */
 const STAND_LIMIT = 3000;
@@ -133,6 +134,7 @@ function lecternInstance(s: EditSession, { kind, custom }: LecternChoice, layerI
  * there, up to STAND_LIMIT above the layer; null over the bare floor.
  */
 export function stageTop(layerId: string, at: Pt, ground: number): number | null {
+  startStageWasm();
   const ctx = appContext();
   const s = store.session;
   if (!ctx || !s) return null;
@@ -170,6 +172,7 @@ const LABEL = 16;
 
 /** The lectern from the front, the side and above, one scale for all three, as SVG. */
 function previewSvg(kind: LecternKind, fill: (role: LecternRole) => string, pen: string): string {
+  startStageWasm();
   const views = VIEWS.map((v) => ({ ...v, faces: viewFaces(kind, v.view) }));
   const boxes = views.map((v) => {
     const pts = v.faces.flatMap((f) => f.points);
@@ -196,6 +199,7 @@ function previewSvg(kind: LecternKind, fill: (role: LecternRole) => string, pen:
 
 /** The Create Lectern dialog; null when cancelled. */
 async function lecternDialog(): Promise<LecternChoice | null> {
+  startStageWasm();
   const doc = store.session?.doc;
   if (!doc) return null;
   const units = doc.info.units;

@@ -9,7 +9,7 @@ import type { BBox, EditSession, ObjectInfo } from "@rodeo.build/vwx";
 import { appContext } from "../ext.ts";
 import { store } from "../state.ts";
 import { docCanvas, layerImages, toPixel, toWorld } from "./pixels.ts";
-import { type PxRect } from "./sliceMath.ts";
+import { type PxRect } from "@rodeo.build/raster/sliceMath";
 
 /** The record format the user slices are kept in, and its one field. */
 const FORMAT = "Photoshop Slices";

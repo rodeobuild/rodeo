@@ -1,0 +1,22 @@
+[package]
+name = "rodeo-site"
+version = "0.1.0"
+description = "@rodeo.build/site in Rust: the site surface, its heights and contours, the grading of pads and slopes, the terrarium tiles and the site features' clipping, built to WebAssembly as site.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); a crate using this one as a library takes
+# rodeo-site = { path = "../../site/rust", default-features = false }
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
+rodeo-geom = { path = "../../geom/rust", default-features = false }
+rodeo-astro = { path = "../../astro/rust", default-features = false }

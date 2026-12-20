@@ -13,7 +13,7 @@
 // out as a hole, so the window and its wall share no area. CityJSON is a different encoding, read by @rodeo.build/cityjson.
 
 import earcut from "earcut";
-import { treeTop, type MeshModel, type MeshLine, type MeshPart } from "@rodeo.build/format";
+import { treeTop, type MeshModel, type MeshLine, type MeshPart, faceCount, FacesBuilder } from "@rodeo.build/format";
 import { parseXml, type XmlNode } from "@rodeo.build/codecs";
 
 type Rgb = { r: number; g: number; b: number };
@@ -55,7 +55,7 @@ const OPENINGS = new Set(["Window", "Door"]);
 const POLYGONS = new Set(["Polygon", "Triangle"]);
 
 /** Default colours by tag (0..1), used when the file's appearance gives none. */
-export const COLOUR: Readonly<Record<string, Rgb>> = {
+export const COLOUR: Readonly<Record<string, Rgb>> = Object.assign(Object.create(null), {
   RoofSurface: { r: 0.6, g: 0.3, b: 0.22 },
   WallSurface: { r: 0.85, g: 0.85, b: 0.85 },
   GroundSurface: { r: 0.35, g: 0.35, b: 0.35 },
@@ -70,7 +70,7 @@ export const COLOUR: Readonly<Record<string, Rgb>> = {
   WaterBody: { r: 0.2, g: 0.45, b: 0.75 },
   WaterSurface: { r: 0.2, g: 0.45, b: 0.75 },
   ReliefFeature: { r: 0.55, g: 0.5, b: 0.4 },
-};
+});
 
 const EARTH_RADIUS = 6378137;
 
@@ -129,7 +129,10 @@ export function classByNormal(nz: number): string {
   return "WallSurface";
 }
 
-/** Newell's normal of a ring, not normalised. */
+/**
+ * Newell's normal of a ring, not normalised. Probe-only: citygml.wasm's op 2 gives the same values, but per call it is
+ * slower (2.2 µs against 0.06 µs for a 12-point ring: the crossing costs more than the sum), so it is not routed.
+ */
 export function newell(ring: Vertex[]): [number, number, number] {
   let x = 0;
   let y = 0;
@@ -154,6 +157,8 @@ export const unit = (a: number[]): number[] => {
 /**
  * A polygon's outer ring and holes as triangles, each face flat x, y, z corners. The triangles are wound as
  * the outer ring's normal says (flipped when `flip`), and triangulated in the ring's own plane by earcut.
+ * Probe-only: citygml.wasm's op 1 gives the same triangles, but is slower per ring (5.6 µs against 3.9 µs for a 12-point
+ * ring with a hole) and on 5,000 made-up rings (59 ms against 45 ms), so it is not routed.
  */
 export function triangulate(ring: Ring, flip: boolean): number[][] {
   const n = unit(newell(ring.outer));
@@ -203,7 +208,8 @@ function positionElements(el: XmlNode): XmlNode[] {
 function positionsOf(el: XmlNode, conv: (raw: number[]) => Vertex): Vertex[] {
   const out: Vertex[] = [];
   for (const p of positionElements(el)) {
-    const dim = Number(p.attrs.srsDimension) || 3;
+    const d = Number(p.attrs.srsDimension);
+    const dim = Number.isFinite(d) && Number.isInteger(d) && d >= 1 ? d : 3;
     const n = numbersOf(p.text);
     for (let i = 0; i + dim - 1 < n.length; i += dim) out.push(conv(n.slice(i, i + dim)));
   }
@@ -255,7 +261,8 @@ interface Bucket {
   color?: Rgb;
   /** the object's attributes, as an Object Info set */
   extras?: unknown;
-  faces: number[][];
+  /** the triangles, built flat as they are added */
+  faces: FacesBuilder;
 }
 
 /** One Object Info property, as the importer reads a part's sets. */
@@ -307,7 +314,7 @@ function holeOn(outer: Vertex[], cut: Vertex[]): Vertex[] | null {
   let size = 0;
   for (const p of outer) for (const c of p) size = Math.max(size, Math.abs(c));
   const tol = size * 1e-9 + 1e-9;
-  const ext = (k: number): number => Math.max(...poly2.map((q) => q[k])) - Math.min(...poly2.map((q) => q[k]));
+  const ext = (k: number): number => poly2.reduce((m, q) => Math.max(m, q[k]), -Infinity) - poly2.reduce((m, q) => Math.min(m, q[k]), Infinity);
   const depthTol = 0.25 * Math.min(ext(0), ext(1));
   for (const p of cut) if (Math.abs(dot(n, [p[0] - o[0], p[1] - o[1], p[2] - o[2]])) > depthTol) return null;
   const projected = cut.map((p) => {
@@ -398,8 +405,8 @@ function emitPolygon(ctx: Ctx, poly: XmlNode, flip: boolean, tag: string | null,
   const color = (id !== undefined ? ctx.colourOf.get(id) : undefined) ?? (surface !== undefined ? ctx.colourOf.get(surface) : undefined) ?? COLOUR[kind];
   const key = `${top}\u0001${own}\u0001${kind}\u0001${color ? `${color.r},${color.g},${color.b}` : ""}`;
   const extras = ctx.extrasOf.get(`${top}\u0001${own}`);
-  const bucket = ctx.buckets.get(key) ?? { name: `${own} ${kind}`, group: top, tag: kind, ...(color ? { color } : {}), ...(extras !== undefined ? { extras } : {}), faces: [] };
-  bucket.faces.push(...faces);
+  const bucket = ctx.buckets.get(key) ?? { name: `${own} ${kind}`, group: top, tag: kind, ...(color ? { color } : {}), ...(extras !== undefined ? { extras } : {}), faces: new FacesBuilder() };
+  for (const f of faces) bucket.faces.add(f);
   ctx.buckets.set(key, bucket);
 }
 
@@ -457,10 +464,10 @@ const NOT_ATTRIBUTES = new Set([
 /** Code-list values (a building's class, function and usage) stay text even when they look like numbers. */
 const CODES = new Set(["class", "function", "usage", "roofType"]);
 /** Generic attribute elements, CityGML 1 and 2 (lower case, the name an attribute) and 3 (upper case, the name a child), to the kind they hold. */
-const GENERIC: Readonly<Record<string, Prop["kind"]>> = {
+const GENERIC: Readonly<Record<string, Prop["kind"]>> = Object.assign(Object.create(null), {
   stringAttribute: "text", intAttribute: "number", doubleAttribute: "number", dateAttribute: "text", uriAttribute: "text", measureAttribute: "number",
   StringAttribute: "text", IntAttribute: "number", DoubleAttribute: "number", DateAttribute: "text", UriAttribute: "text", MeasureAttribute: "number", CodeAttribute: "text",
-};
+});
 const MAX_ATTRIBUTES = 200;
 
 /** Whether an element holds geometry, an object or an appearance anywhere inside it. */
@@ -752,8 +759,8 @@ export function parseCityGml(text: string): MeshModel {
     points: [],
     lines: [],
     used: new Set(),
-    skipped: {},
-    counts: {},
+    skipped: Object.create(null),
+    counts: Object.create(null),
     conv,
     geographic,
     textures: 0,
@@ -780,9 +787,9 @@ export function parseCityGml(text: string): MeshModel {
   if (ctx.cut) warnings.push(`${ctx.cut} opening(s) cut out of their walls: a window or door and its wall share no area`);
 
   // The parts, grouped by the object that holds them (the top-level one for a nested part).
-  const parts: MeshPart[] = [...ctx.buckets.values()].map((b) => ({ name: b.name, faces: b.faces, tag: b.tag, group: b.group, ...(b.color ? { color: b.color } : {}), ...(b.extras !== undefined ? { extras: b.extras } : {}) }));
-  const faceCount = parts.reduce((n, p) => n + p.faces.length, 0);
-  warnings.push(`${faceCount.toLocaleString("en")} triangle(s) in ${parts.length} part(s)`);
+  const parts: MeshPart[] = [...ctx.buckets.values()].map((b) => ({ name: b.name, ...b.faces.done(), tag: b.tag, group: b.group, ...(b.color ? { color: b.color } : {}), ...(b.extras !== undefined ? { extras: b.extras } : {}) }));
+  const nFaces = parts.reduce((n, p) => n + faceCount(p), 0);
+  warnings.push(`${nFaces.toLocaleString("en")} triangle(s) in ${parts.length} part(s)`);
 
   // Where the model lies: the lower-left corner in metres, and the offset that would bring it to the origin.
   let minX = Infinity;
@@ -795,7 +802,7 @@ export function parseCityGml(text: string): MeshModel {
     maxX = Math.max(maxX, x);
     maxY = Math.max(maxY, y);
   };
-  for (const p of parts) for (const f of p.faces) for (let i = 0; i + 2 < f.length; i += 3) see(f[i], f[i + 1]);
+  for (const p of parts) for (let i = 0; i + 2 < p.xyz.length; i += 3) see(p.xyz[i], p.xyz[i + 1]);
   for (const l of ctx.lines) for (let i = 0; i + 2 < l.points.length; i += 3) see(l.points[i], l.points[i + 1]);
   for (const p of ctx.points) see(p.at[0], p.at[1]);
   if (minX !== Infinity) {
@@ -813,7 +820,7 @@ export function parseCityGml(text: string): MeshModel {
     }
   }
 
-  const out: MeshModel = { parts: [], skipped: ctx.skipped, frame: { mm, yUp: false }, warnings };
+  const out: MeshModel = { parts: [], skipped: { ...ctx.skipped }, frame: { mm, yUp: false }, warnings };
   if (ctx.lines.length || ctx.points.length) {
     const top = treeTop(parts, []);
     out.tree = { symbols: [], top: { ...top, ...(ctx.lines.length ? { lines: ctx.lines } : {}), ...(ctx.points.length ? { points: ctx.points } : {}) } };

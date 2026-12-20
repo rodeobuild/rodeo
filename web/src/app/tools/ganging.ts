@@ -4,13 +4,14 @@
 // object, so this draws the two-fer's lines and label, grouped in the active class. Esc cancels.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { twoFer, type Gang, type GangBy, type GangCorner } from "../gangingShapes.ts";
+import { twoFer, type Gang, type GangBy, type GangCorner } from "@rodeo.build/stage/gangingShapes";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../tools.ts";
 import { addPieces, layerScale, preview } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { ClickedPath } from "./paths.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 const CORNERS: readonly { readonly value: GangCorner; readonly label: string }[] = [
   { value: "square", label: "Square" },
@@ -73,6 +74,7 @@ export class GangingTool extends BaseTool {
   }
 
   down(p: PointerInfo): void {
+    startStageWasm();
     if (this.devices) {
       const devices = this.devices;
       // the third press of the double-click that ended the devices isn't the label's click
@@ -108,6 +110,7 @@ export class GangingTool extends BaseTool {
   }
 
   overlay(g: Painter): void {
+    startStageWasm();
     const at = this.cursorAt;
     if (!at) return;
     if (this.devices) {

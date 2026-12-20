@@ -13,7 +13,7 @@ import { changeHidden, hiddenObjects, onHiddenChange } from "../../hiddenObjects
 import { isLockedObject, lockedObjects, onLockedChange, setObjectsLocked } from "../../lockedObjects.ts";
 import { menuButton, type Row } from "../../menu.ts";
 import { bitmapMenuRows } from "../../raster/menu.ts";
-import { BLEND_MODES, type BlendMode } from "../../raster/blend.ts";
+import { BLEND_MODES, type BlendMode } from "@rodeo.build/raster/blend";
 import { layerPropsOf, PLAIN, setLayerProps, type LayerProps } from "../../raster/layerProps.ts";
 import { isImage, layerImages, newPixelLayer, readRaster } from "../../raster/pixels.ts";
 

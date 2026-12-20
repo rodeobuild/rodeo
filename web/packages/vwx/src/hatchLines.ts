@@ -34,6 +34,9 @@ export interface FamilyStrokes {
 /** Most line segments written for one object's hatch when no cap is given: a dense hatch over a big shape stops here. */
 export const MAX_HATCH_SEGMENTS = 50000;
 
+/** Most steps (lines visited, and dashes tested) one family takes inside a box: past it the family is cut short. */
+export const MAX_HATCH_STEPS = 1000000;
+
 /**
  * Whether a fill mapping lays its hatch over a shape with bounding box `b`: its u end is set, and the shape is not
  * more than twice its own size away from the origin. Otherwise the canvas lays the hatch from the origin with no map.
@@ -118,7 +121,14 @@ export function familyStrokes(fam: HatchFamily, b: BBox, max: number = MAX_HATCH
   }
   const segments: [Pt, Pt][] = [];
   let capped = false;
-  for (let j = Math.ceil(lo); j <= hi; j++) {
+  // A hatch over an infinite or enormous coordinate ends rather than spinning: its lines' range is no range, and a line
+  // whose extent overflows to ±Infinity is left out, as the loops stop where a count stops stepping by one (past 2^53).
+  // A finite drawing has none of these, so it is drawn as before. Also a family takes at most MAX_HATCH_STEPS steps (lines and
+  // dashes), so a line range of 2^53 lines that draws nothing ends too, cut short and reported capped.
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return { segments, capped: false };
+  let steps = 0;
+  for (let j = Math.ceil(lo); j <= hi && Number.isSafeInteger(j); j++) {
+    if (++steps > MAX_HATCH_STEPS) return { segments, capped: true };
     const q = { x: base.x + j * offset.x, y: base.y + j * offset.y };
     // the line's extent inside the box, along it from q
     let t0 = Infinity;
@@ -128,6 +138,7 @@ export function familyStrokes(fam: HatchFamily, b: BBox, max: number = MAX_HATCH
       t0 = Math.min(t0, t);
       t1 = Math.max(t1, t);
     }
+    if (!Number.isFinite(t0) || !Number.isFinite(t1)) continue;
     const at = (t: number): Pt => ({ x: q.x + u.x * t, y: q.y + u.y * t });
     if (on >= period) {
       if (segments.length >= max) return { segments, capped: true };
@@ -135,7 +146,8 @@ export function familyStrokes(fam: HatchFamily, b: BBox, max: number = MAX_HATCH
       continue;
     }
     if (!(on > 0)) continue;
-    for (let n = Math.floor(t0 / period); n * period <= t1; n++) {
+    for (let n = Math.floor(t0 / period); n * period <= t1 && Number.isSafeInteger(n); n++) {
+      if (++steps > MAX_HATCH_STEPS) return { segments, capped: true };
       const a = Math.max(t0, n * period);
       const e = Math.min(t1, n * period + on);
       if (e <= a) continue;

@@ -11,7 +11,7 @@ import { store } from "../../../app/state.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../../../app/tools.ts";
 import { addConnectors, addPanelLayout, layoutSockets, panelLayoutsOn } from "./panelLayout.ts";
-import { arrayAlong, arrayGrid, footprint, nextTags } from "./panelLayoutShapes.ts";
+import { arrayAlong, arrayGrid, footprint, nextTags } from "@rodeo.build/stage/panelLayoutShapes";
 import { allConnectors } from "./schematic.ts";
 
 export const connectorSettings = { socket: "", tag: "1", connector: "XLR3", spacing: 27 };

@@ -10,13 +10,14 @@
 // Enter ending it open, a click on the first corner closing it into a ring.
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
-import { placed } from "../detailShapes.ts";
-import { dist } from "../geom.ts";
-import { curvedRoad, polyRoad, straightRoad, teeRoad, type RoadPlan } from "../roadShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
+import { dist } from "@rodeo.build/geom/geom";
+import { curvedRoad, polyRoad, straightRoad, teeRoad, type RoadPlan } from "@rodeo.build/site/roadShapes";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { PlaceTool, TwoPointTool, type Part } from "./detailing.ts";
 import { PathTool } from "./paths.ts";
+import { startSiteWasm } from "../siteWasm.ts";
 
 /** A road plan's parts placed at `at`, turned by `angle`: the paving under its curbs, edges and joints (in the drawing's first dashed line type when it has one), and its arcs' loci. */
 function roadParts(r: RoadPlan, at: Pt, angle: number): Part[] {
@@ -64,6 +65,7 @@ export class RoadStraightTool extends TwoPointTool {
   }
 
   protected shapes(a: Pt, b: Pt): Part[] | null {
+    startSiteWasm();
     const r = straightRoad(dist(a, b), this.paving, this.curb, this.joints);
     return r ? roadParts(r, a, Math.atan2(b.y - a.y, b.x - a.x)) : null;
   }
@@ -109,6 +111,7 @@ export class RoadCurvedTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const r = curvedRoad(this.radius, this.width, this.curb, this.sweep, this.joints);
     return r ? roadParts(r, at, angle) : null;
   }
@@ -156,6 +159,7 @@ export class RoadTeeTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const r = teeRoad(this.radius, this.throat, this.gutter, this.curb, this.gutterCurb, this.joints);
     return r ? roadParts(r, at, angle) : null;
   }
@@ -193,6 +197,7 @@ export class RoadPolyTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startSiteWasm();
     const r = polyRoad(points, closed, this.paving, this.curb, this.joints);
     return r ? roadParts(r, { x: 0, y: 0 }, 0) : "The path turns too tightly. Draw wider corners or change the Roadway (Poly) Preferences.";
   }

@@ -6,8 +6,8 @@
 import type { EditSession, ObjectInfo, Pt, RecordFieldSpec, RecordValue } from "@rodeo.build/vwx";
 import { store } from "../../state.ts";
 import { imageBox, layerImages, readRaster, targetImage, toPixel, toWorld } from "../pixels.ts";
-import type { Raster, Rgb } from "../types.ts";
-import { averageAt, over, pixelAt, type Rgba, sideOf } from "./samplerMath.ts";
+import type { Raster, Rgb } from "@rodeo.build/raster/types";
+import { averageAt, over, pixelAt, type Rgba, sideOf } from "@rodeo.build/raster/measure/samplerMath";
 
 /** The record format the samplers are saved in, and its one field. */
 export const SAMPLER_FORMAT = "Photoshop Color Samplers";

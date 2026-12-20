@@ -5,7 +5,7 @@
 // back on it placed at 1/scale when closed; an edit to a design layer meanwhile keeps both right;
 // undo takes a new annotation away, and the drawing saves and reopens with it. Nothing is drawn.
 
-import { shapeBBox } from "./shapes.ts";
+import { shapeBBox } from "@rodeo.build/geom/appShapes";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { BBox } from "@rodeo.build/vwx/types";

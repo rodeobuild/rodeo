@@ -35,7 +35,9 @@ export function contourPoints(c: ArchicadContour): { x: number; y: number }[] {
     out.push({ x: p.x, y: p.y });
     const q = c.points[i + 1];
     const angle = angles.get(i);
-    if (!q || angle === undefined || Math.abs(angle) < 1e-9) return;
+    // an arc turns at most once: one past a full turn (or not a number) is drawn as its chord, since a file's junk
+    // angle would otherwise divide into a count that never ends
+    if (!q || angle === undefined || !(Math.abs(angle) >= 1e-9 && Math.abs(angle) <= 2 * Math.PI)) return;
     const dx = q.x - p.x;
     const dy = q.y - p.y;
     if (Math.hypot(dx, dy) < 1e-12) return;

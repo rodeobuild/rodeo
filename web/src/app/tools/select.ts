@@ -21,7 +21,7 @@ import {
   setSelection,
 } from "../commands.ts";
 import { pluginDriver } from "../ext.ts";
-import { dist, ellipsePoints, normalizeRect, unionBBox } from "../geom.ts";
+import { dist, ellipsePoints, normalizeRect, unionBBox } from "@rodeo.build/geom/geom";
 import { followHyperlink, isHyperlink } from "../hyperlink.ts";
 import { boundsInFrame, pickObject, pickViewport, topIdsInFrame, topIdsInPolygon, topIdsInRect } from "../hittest.ts";
 import { isDerivedId, type Scene } from "../scene.ts";
@@ -31,7 +31,7 @@ import { prefs } from "../prefs.ts";
 import { store } from "../state.ts";
 import { annotatableViewport, editAnnotations, editSymbol } from "../symbolEdit.ts";
 import { editWorksheet } from "../worksheetEditor.ts";
-import { deleteVertex, insertVertex, reshape, textLines } from "../shapes.ts";
+import { deleteVertex, insertVertex, reshape, textLines } from "@rodeo.build/geom/appShapes";
 import { ACCENT, HANDLE_PX } from "../renderer.ts";
 import { toast } from "../toast.ts";
 import { escapeLeavesGroup } from "../exitGroup.ts";

@@ -1,0 +1,21 @@
+[package]
+name = "rodeo-pdf"
+version = "0.1.0"
+description = "@rodeo.build/pdf's picture decoders and security handler in Rust (fax, JBIG2, JPEG 2000, icc, standard encryption), built to WebAssembly as pdf.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); off when another crate uses this one as a library
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
+rodeo-codecs = { path = "../../codecs/rust", default-features = false }
+rodeo-vwx = { path = "../../vwx/rust", default-features = false }

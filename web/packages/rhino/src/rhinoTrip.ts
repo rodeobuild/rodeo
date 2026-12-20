@@ -11,7 +11,9 @@
 import { meshPieces } from "@rodeo.build/vwx/edit";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { NewShape, Pt, Shape } from "@rodeo.build/vwx/types";
-import type { FlatObject, Model3D, ModelObject } from "@rodeo.build/vwx/scene3d";
+import type { FlatObject, Model3D, ModelObject, ModelPiece } from "@rodeo.build/vwx/scene3d";
+import { faceCount, facesOf, NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** What a Rhino file's top-level object was as it came in, in the drawing's millimetres, to know it by later. */
 export interface RhinoPrint {
@@ -60,13 +62,15 @@ export interface RhinoPrints {
  */
 export function rhinoPrints(file: MeshFile, options: { shapesStay?: boolean } = {}): RhinoPrints {
   const mm = file.frame?.mm ?? 1;
-  const objects: RhinoPrint[] = [];
+  // every group of faces (a part's, a symbol's) is cut into its pieces here, then printed in one call (printGroups)
+  const list: PieceGroups = { flat: [], lens: [], groups: [] };
+  // an object's faces wait for their group's print, and keep their place among the rest
+  const objects: (RhinoPrint | FacesWait)[] = [];
   const walk = (n: MeshTreeNode): void => {
     for (const p of n.parts) {
-      if (!p.source || !p.faces.length) continue;
-      const { box, area } = facesPrint(p.faces, mm);
-      if (!Number.isFinite(box[0])) continue;
-      objects.push({ id: p.source, kind: "faces", box, size: area, ...(p.color ? { color: hexOf(p.color) } : {}), ...(p.tag ? { tag: p.tag } : {}) });
+      if (!p.source || !faceCount(p)) continue;
+      const group = addGroup(list, facesOf(p), mm);
+      objects.push({ group, id: p.source, color: p.color ? hexOf(p.color) : undefined, tag: p.tag });
     }
     // 2D shapes are in millimetres already
     for (const s of n.shapes ?? []) {
@@ -83,12 +87,89 @@ export function rhinoPrints(file: MeshFile, options: { shapesStay?: boolean } = 
     n.groups.forEach(walk);
   };
   if (file.tree) walk(file.tree.top);
-  const symbols = (file.tree?.symbols ?? []).map((s): RhinoSymbolPrint => {
-    const parts = s.content.parts.filter((p) => p.faces.length);
-    const own = parts.length ? facesPrint(parts.flatMap((p) => p.faces), mm) : null;
-    return { id: s.source ?? "", name: s.name, box: own?.box ?? null, area: own?.area ?? 0, parts: parts.length };
+  const blocks = (file.tree?.symbols ?? []).map((s) => {
+    const parts = s.content.parts.filter((p) => faceCount(p));
+    return { s, parts: parts.length, group: parts.length ? addGroup(list, parts.flatMap((p) => facesOf(p)), mm) : -1 };
   });
-  return { objects, symbols };
+  const reach = printGroups(list);
+  const out: RhinoPrint[] = [];
+  for (const o of objects) {
+    if (!("group" in o)) {
+      out.push(o);
+      continue;
+    }
+    const { box, area } = reach[o.group]!;
+    if (!Number.isFinite(box[0])) continue;
+    out.push({ id: o.id, kind: "faces", box, size: area, ...(o.color ? { color: o.color } : {}), ...(o.tag ? { tag: o.tag } : {}) });
+  }
+  const symbols = blocks.map(({ s, parts, group }): RhinoSymbolPrint => {
+    const own = group >= 0 ? reach[group]! : null;
+    return { id: s.source ?? "", name: s.name, box: own ? own.box : null, area: own ? own.area : 0, parts };
+  });
+  return { objects: out, symbols };
+}
+
+/** A face object waiting for its group's print: its group (an index into PieceGroups.groups) and what it is by. */
+interface FacesWait {
+  readonly group: number;
+  readonly id: string;
+  readonly color: string | undefined;
+  readonly tag: string | undefined;
+}
+
+/**
+ * The pieces of every group of faces a Rhino file makes, laid end to end for printGroups: each piece's coordinates
+ * (mm, as meshPieces leaves them), its float count, and each group's piece count.
+ */
+export interface PieceGroups {
+  readonly flat: number[];
+  readonly lens: number[];
+  readonly groups: number[];
+}
+
+/** Adds a group of faces (each cut into the pieces a mesh object keeps, as the import does) to `list`; its index. */
+function addGroup(list: PieceGroups, faces: readonly (readonly number[])[], mm: number): number {
+  let count = 0;
+  for (const f of faces) {
+    for (const piece of meshPieces(f.map((v) => v * mm))) {
+      for (const v of piece) list.flat.push(v);
+      list.lens.push(piece.length);
+      count++;
+    }
+  }
+  list.groups.push(count);
+  return list.groups.length - 1;
+}
+
+/**
+ * Each group's reach and area, in one call (operation 73, rust/src/trip.rs's print_groups_value); printGroupsTs is the
+ * TypeScript it is checked against, and the fallback when no module is in use.
+ */
+function printGroups(list: PieceGroups): { box: number[]; area: number }[] {
+  const out = wasm.call(73, [list.flat, list.lens, list.groups]);
+  const rows = out === NO_WASM ? printGroupsTs(list) : (out as number[][]);
+  return rows.map((r) => ({ box: r.slice(0, 6), area: r[6]! }));
+}
+
+/**
+ * printGroups in TypeScript: each group's pieces, each rounded to single precision (Math.fround), their reach and the
+ * area of their fans, as seven numbers (the reach's six, then the area). Pieces are taken in order, group by group.
+ */
+export function printGroupsTs(list: PieceGroups): number[][] {
+  let at = 0;
+  let piece = 0;
+  return list.groups.map((count) => {
+    const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    let area = 0;
+    for (let k = 0; k < count; k++) {
+      const n = list.lens[piece++]!;
+      const c = list.flat.slice(at, at + n).map(Math.fround);
+      at += n;
+      for (let i = 0; i + 2 < c.length; i += 3) widen(box, c[i]!, c[i + 1]!, c[i + 2]!);
+      for (let i = 3; i + 5 < c.length; i += 3) area += triangleArea(c, 0, i, i + 3);
+    }
+    return [...box, area];
+  });
 }
 
 /** Which of a drawing's objects are still the Rhino file's, and what of the file is gone. */
@@ -101,6 +182,219 @@ export interface RhinoMatch {
   readonly blocks: readonly (string | null)[];
 }
 
+/** A print's kind as the module numbers it (rust/src/trip.rs). */
+const KIND_CODE: Record<RhinoPrint["kind"], number> = { faces: 0, path: 1, arc: 2, text: 3, point: 4, instance: 5 };
+
+/**
+ * matchRhino run in the module (op 66, rust/src/trip.rs): everything the match reads is flattened here once (the
+ * prints, the drawing's objects and the symbols' pieces, their triangles copied into one array), the strings are
+ * numbers, and the module makes the whole match in one call. matchRhinoTs is the TypeScript it is checked against,
+ * and the fallback when no module is in use or a matrix is not twelve numbers long.
+ */
+export function matchRhino(prints: RhinoPrints, model: Model3D, flat: readonly FlatObject[]): RhinoMatch {
+  const f = flattenMatch(prints, model, flat);
+  if (!f) return matchRhinoTs(prints, model, flat);
+  const out = wasm.call(66, f.args);
+  if (out === NO_WASM) return matchRhinoTs(prints, model, flat);
+  return assembleMatch(prints, f.ids, out);
+}
+
+/** The module's answer (op 66's match, gone and blocks, by index) as a RhinoMatch, with the query ids in order. */
+export function assembleMatch(prints: RhinoPrints, ids: readonly string[], out: unknown): RhinoMatch {
+  const r = out as { match: ArrayLike<number>; gone: ArrayLike<number>; blocks: ArrayLike<number> };
+  const kept = new Map<string, RhinoPrint>();
+  for (let q = 0; q < ids.length; q++) {
+    const idx = r.match[q];
+    if (idx >= 0) kept.set(ids[q], prints.objects[idx]);
+  }
+  return {
+    gone: Array.from(r.gone, (i) => prints.objects[i].id),
+    kept,
+    blocks: Array.from(r.blocks, (i) => (i >= 0 ? prints.symbols[i].id : null)),
+  };
+}
+
+/**
+ * The match's inputs for the module (rust/src/trip.rs lists them by position), with the query ids in order; null when
+ * a matrix is not twelve numbers long (matchRhinoTs then makes the match).
+ */
+export function flattenMatch(prints: RhinoPrints, model: Model3D, flat: readonly FlatObject[]): { args: unknown[]; ids: string[] } | null {
+  const codes = new Map<string, number>();
+  const code = (s: string): number => {
+    let c = codes.get(s);
+    if (c === undefined) {
+      c = codes.size;
+      codes.set(s, c);
+    }
+    return c;
+  };
+  const twelve = (m: readonly number[] | undefined): boolean => !m || m.length === 12;
+  if (!prints.objects.every((p) => twelve(p.matrix))) return null;
+  // the pieces the module reads a box and area of, in groups (one per object or symbol), and their triangles in one array
+  const groups: ModelPiece[][] = [];
+  const groupPieces: number[] = [];
+  const group = (pieces: ModelPiece[]): number => {
+    groups.push(pieces);
+    groupPieces.push(pieces.length);
+    return groups.length - 1;
+  };
+  const symbols = model.symbols ?? [];
+  // the drawing's objects, in the order the match visits them (layers, then 2D objects)
+  const ids: string[] = [];
+  const qKind: number[] = [];
+  const qBox: number[] = [];
+  const qSize: number[] = [];
+  const qMore: number[] = [];
+  const qText: number[] = [];
+  const qTag: number[] = [];
+  const qSym: number[] = [];
+  const qMatrix: number[] = [];
+  const qGroup: number[] = [];
+  const qFlags: number[] = [];
+  const query = (
+    id: string,
+    className: string,
+    kind: number,
+    box: readonly number[],
+    size: number,
+    more: number,
+    text: number,
+    sym: number,
+    matrix: readonly number[] | undefined,
+    grp: number,
+  ): void => {
+    ids.push(id);
+    qKind.push(kind);
+    for (let k = 0; k < 6; k++) qBox.push(box[k] ?? NaN);
+    qSize.push(size);
+    qMore.push(more);
+    qText.push(text);
+    qTag.push(code(className));
+    qSym.push(sym);
+    for (let k = 0; k < 12; k++) qMatrix.push(matrix ? matrix[k] : 0);
+    qGroup.push(grp);
+    qFlags.push(matrix ? 1 : 0);
+  };
+  for (const l of model.layers ?? []) {
+    for (const o of l.objects) {
+      if (o.instance) {
+        const m = o.instance.matrix;
+        if (!twelve(m)) return null;
+        // a block index the model has, else -1 (undefined to the match)
+        const s = o.instance.symbol;
+        const sym = Number.isInteger(s) && s >= 0 && s < symbols.length ? s : -1;
+        query(o.id, o.className, 5, [m[9], m[10], m[11], m[9], m[10], m[11]], 0, NaN, -3, sym, m, -1);
+      } else if (o.pieces.length) {
+        query(o.id, o.className, 0, [0, 0, 0, 0, 0, 0], 0, NaN, -3, -1, undefined, group(o.pieces));
+      }
+    }
+  }
+  for (const f of flat) {
+    if (!f.id) continue;
+    const print = shapePrint(f.shape);
+    if (!print) continue;
+    const more = typeof print.more === "number" ? print.more : NaN;
+    const text = typeof print.more === "string" ? code(print.more) : -3;
+    query(f.id, f.className, KIND_CODE[print.kind], print.box, print.size, more, text, -1, undefined, -1);
+  }
+  // the file's prints
+  const pKind: number[] = [];
+  const pBox: number[] = [];
+  const pSize: number[] = [];
+  const pMore: number[] = [];
+  const pTag: number[] = [];
+  const pText: number[] = [];
+  const pSym: number[] = [];
+  const pMatrix: number[] = [];
+  const pFlags: number[] = [];
+  for (const p of prints.objects) {
+    pKind.push(KIND_CODE[p.kind]);
+    for (let k = 0; k < 6; k++) pBox.push(p.box[k] ?? NaN);
+    pSize.push(p.size);
+    pMore.push(typeof p.more === "number" ? p.more : NaN);
+    pTag.push(code(p.tag ?? "None"));
+    pText.push(typeof p.more === "string" ? code(p.more) : -3);
+    const sym = p.kind === "instance" ? prints.symbols[p.symbol!] : undefined;
+    pSym.push(p.kind === "instance" ? (sym === undefined ? -2 : code(sym.id)) : -2);
+    for (let k = 0; k < 12; k++) pMatrix.push(p.matrix ? p.matrix[k] : 0);
+    const eligible = !p.stays && (p.kind !== "instance" || !!prints.symbols[p.symbol!]?.box);
+    pFlags.push((p.matrix ? 1 : 0) | (eligible ? 2 : 0));
+  }
+  // the file's blocks
+  const sBox: number[] = [];
+  const sHasBox: number[] = [];
+  const sArea: number[] = [];
+  const sParts: number[] = [];
+  const sName: number[] = [];
+  const sIdOk: number[] = [];
+  const sIdCode: number[] = [];
+  for (const s of prints.symbols) {
+    for (let k = 0; k < 6; k++) sBox.push(s.box?.[k] ?? 0);
+    sHasBox.push(s.box ? 1 : 0);
+    sArea.push(s.area);
+    sParts.push(s.parts);
+    sName.push(code(s.name));
+    sIdOk.push(s.id ? 1 : 0);
+    sIdCode.push(code(s.id));
+  }
+  // the model's blocks: the pieces of each symbol's parts (symbolBlock's), a group of none where it has no parts
+  const mGroup: number[] = [];
+  const mParts: number[] = [];
+  const mName: number[] = [];
+  for (const s of symbols) {
+    const parts = s.objects.filter((o) => !o.instance && o.pieces.length);
+    mGroup.push(parts.length ? group(parts.flatMap((o) => o.pieces)) : -1);
+    mParts.push(parts.length);
+    mName.push(code(s.name));
+  }
+  const total = groups.reduce((sum, g) => sum + g.reduce((s, p) => s + p.triangles.length, 0), 0);
+  const tri = new Float64Array(total);
+  const pieceEnd: number[] = [];
+  let at = 0;
+  for (const g of groups) {
+    for (const p of g) {
+      tri.set(p.triangles, at);
+      at += p.triangles.length;
+      pieceEnd.push(at);
+    }
+  }
+  const args = [
+    tri,
+    Int32Array.from(pieceEnd),
+    Int32Array.from(groupPieces),
+    Int32Array.from(pKind),
+    Float64Array.from(pBox),
+    Float64Array.from(pSize),
+    Float64Array.from(pMore),
+    Int32Array.from(pTag),
+    Int32Array.from(pText),
+    Int32Array.from(pSym),
+    Float64Array.from(pMatrix),
+    Int32Array.from(pFlags),
+    Float64Array.from(sBox),
+    Int32Array.from(sHasBox),
+    Float64Array.from(sArea),
+    Int32Array.from(sParts),
+    Int32Array.from(sName),
+    Int32Array.from(sIdOk),
+    Int32Array.from(sIdCode),
+    Int32Array.from(mGroup),
+    Int32Array.from(mParts),
+    Int32Array.from(mName),
+    Int32Array.from(qKind),
+    Float64Array.from(qBox),
+    Float64Array.from(qSize),
+    Float64Array.from(qMore),
+    Int32Array.from(qText),
+    Int32Array.from(qTag),
+    Int32Array.from(qSym),
+    Float64Array.from(qMatrix),
+    Int32Array.from(qGroup),
+    Int32Array.from(qFlags),
+  ];
+  return { args, ids };
+}
+
 /**
  * The drawing's objects matched to the Rhino file's they came from: `model` its 3D (modelOf with symbols) and
  * `flat` every 2D object on the same layers (flatOf with `every`), both as the export sees them. An object
@@ -109,7 +403,7 @@ export interface RhinoMatch {
  * each print matches one object at most. A file's object is gone when it is a kind the drawing shows (faces,
  * curves, points, text, instances of a block with faces) and nothing matched it.
  */
-export function matchRhino(prints: RhinoPrints, model: Model3D, flat: readonly FlatObject[]): RhinoMatch {
+export function matchRhinoTs(prints: RhinoPrints, model: Model3D, flat: readonly FlatObject[]): RhinoMatch {
   const blocks = (model.symbols ?? []).map((s) => symbolBlock(prints, s.name, s.objects));
   // the file's prints by kind, each sorted by where it starts in x
   const byKind = new Map<RhinoPrint["kind"], RhinoPrint[]>();
@@ -216,24 +510,6 @@ function closeArea(a: number, b: number): boolean {
 function slack(v: number): number {
   const x = Math.abs(v);
   return x > 0 ? 4 * 2 ** (Math.floor(Math.log2(x)) - 23) + 1e-6 : 1e-6;
-}
-
-/**
- * Faces' reach and area as the drawing holds them: each face cut into the pieces a mesh object keeps (meshPieces,
- * as the import does, so a quad out of its plane splits as it does there), each piece a fan from its first corner,
- * in millimetres (`mm` to a file unit) at single precision, as the 3D view has them.
- */
-function facesPrint(faces: readonly (readonly number[])[], mm: number): { box: number[]; area: number } {
-  const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-  let area = 0;
-  for (const f of faces) {
-    for (const piece of meshPieces(f.map((v) => v * mm))) {
-      const c = piece.map(Math.fround);
-      for (let i = 0; i + 2 < c.length; i += 3) widen(box, c[i], c[i + 1], c[i + 2]);
-      for (let i = 3; i + 5 < c.length; i += 3) area += triangleArea(c, 0, i, i + 3);
-    }
-  }
-  return { box, area };
 }
 
 /** An object's pieces' reach and area. */

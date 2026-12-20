@@ -1,0 +1,20 @@
+[package]
+name = "rodeo-codecs"
+version = "0.1.0"
+description = "@rodeo.build/codecs in Rust: inflate and deflate, gzip, zip, compound files, XML, PNG, JPEG, TGA, BMP and TIFF, built to WebAssembly as codecs.wasm and used by the other crates as a library"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); a crate using this one as a library takes
+# rodeo-codecs = { path = "../../codecs/rust", default-features = false }
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }

@@ -6,6 +6,7 @@ import { rodeoInMemory, type RodeoSourceInput } from "@rodeo.build/vwx/rodeoFile
 import { exportDxfParts } from "@rodeo.build/dxf/write";
 import { pageEmf } from "@rodeo.build/emf/write";
 import { pageEps } from "@rodeo.build/eps/write";
+import { withWasm } from "../app/formatWasm.ts";
 import { encodeParts } from "@rodeo.build/codecs";
 import { layersPage, exportPdf, paperScale } from "@rodeo.build/pdf/write";
 import { designShown, exportSvgParts } from "@rodeo.build/svg/write";
@@ -100,6 +101,7 @@ async function writeBytes(
     case "pdf":
       return exportPdf(doc, { ...(ids ? { layerIds: ids } : {}), version: version as PdfVersion | undefined, notes, title: baseOf(doc.info.fileName) });
     case "svg":
+      await withWasm(import("@rodeo.build/svg"), "svg");
       return encodeParts(exportSvgParts(doc, ids ?? designShown(doc)));
     case "dxf": {
       const fromCad = drawing.from === "dwg" || drawing.from === "dxf";
@@ -117,11 +119,13 @@ async function writeBytes(
       const page = layersPage(doc, shown, first ? paperScale(first) : 1);
       if (!page) throw new Error("nothing is drawn on the layers chosen");
       if (id === "eps") {
+        await withWasm(import("@rodeo.build/eps"), "eps");
         const eps = pageEps(page, base);
         if (eps.imagesLeftOut > 0) notes.push(`${counted(eps.imagesLeftOut, "image")} left out`);
         if (eps.charactersLeftOut > 0) notes.push(`${counted(eps.charactersLeftOut, "character")} of text left out`);
         return encodeParts(eps.parts);
       }
+      await withWasm(import("@rodeo.build/emf"), "emf");
       const emf = pageEmf(page, base);
       if (emf.imagesLeftOut > 0) notes.push(`${counted(emf.imagesLeftOut, "image")} left out`);
       return emf.bytes;
@@ -196,7 +200,7 @@ async function model3dBytes(
 
   switch (id) {
     case "ifc": {
-      const { exportIfcParts } = await import("@rodeo.build/ifc/write");
+      const [{ exportIfcParts }] = await Promise.all([import("@rodeo.build/ifc/write"), withWasm(import("@rodeo.build/ifc/wasm"), "ifc")]);
       return encodeParts(exportIfcParts(doc, set, name, undefined, version as import("@rodeo.build/ifc/write").IfcVersion | undefined));
     }
     case "glb": {
@@ -204,33 +208,33 @@ async function model3dBytes(
       return exportGlb(doc, set);
     }
     case "obj": {
-      const { exportObjParts } = await import("@rodeo.build/obj");
+      const { exportObjParts } = await withWasm(import("@rodeo.build/obj"), "obj");
       return encodeParts(exportObjParts(doc, set));
     }
     case "stl": {
-      const { exportStlAsciiParts, exportStlBinary, stlMeshes } = await import("@rodeo.build/stl");
+      const { exportStlAsciiParts, exportStlBinary, stlMeshes } = await withWasm(import("@rodeo.build/stl"), "stl");
       // "ascii" is the text form, which some slicers and scripts want; binary is a fifth of its size
       return version === "ascii" ? encodeParts(exportStlAsciiParts(stlMeshes(doc, set), base)) : exportStlBinary(stlMeshes(doc, set));
     }
     case "ply": {
-      const { exportPly } = await import("@rodeo.build/ply");
+      const { exportPly } = await withWasm(import("@rodeo.build/ply"), "ply");
       return exportPly(scene3d.modelOf(doc, set), version as import("@rodeo.build/ply").PlyVersion | undefined);
     }
     case "3mf": {
-      const { export3mf } = await import("@rodeo.build/3mf");
+      const { export3mf } = await withWasm(import("@rodeo.build/3mf"), "3mf");
       const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
       return export3mf(scene3d.modelOf(doc, set, true), (i) => textures.get(i));
     }
     case "3ds": {
-      const { export3ds } = await import("@rodeo.build/3ds");
+      const { export3ds } = await withWasm(import("@rodeo.build/3ds"), "3ds");
       return export3ds(doc, set);
     }
     case "fbx": {
-      const { exportFbx } = await import("@rodeo.build/fbx/write");
+      const [{ exportFbx }] = await Promise.all([import("@rodeo.build/fbx/write"), withWasm(import("@rodeo.build/fbx/wasm"), "fbx")]);
       return exportFbx(scene3d.modelOf(doc, set, true), undefined, version as import("@rodeo.build/fbx/write").FbxVersion | undefined);
     }
     case "dae": {
-      const { colladaModelOf, exportColladaParts } = await import("@rodeo.build/collada");
+      const { colladaModelOf, exportColladaParts } = await withWasm(import("@rodeo.build/collada"), "collada");
       return encodeParts(exportColladaParts(colladaModelOf(scene3d.modelOf(doc, set, true), doc), undefined, version as import("@rodeo.build/collada").ColladaVersion | undefined));
     }
     case "3dm": {
@@ -255,17 +259,17 @@ async function model3dBytes(
       return skp.bytes;
     }
     case "step": {
-      const { exportStep } = await import("@rodeo.build/step/write");
+      const [{ exportStep }] = await Promise.all([import("@rodeo.build/step/write"), withWasm(import("@rodeo.build/step"), "step")]);
       const stepVersion = version as import("@rodeo.build/step/write").StepVersion | undefined;
       if (stepVersion === "ap203") notes.push("AP203 has no colours or layers: the solids are written without them");
       return encodeParts(exportStep(scene3d.modelOf(doc, set), false, baseOf(name), undefined, stepVersion).parts);
     }
     case "iges": {
-      const { exportIges } = await import("@rodeo.build/step/igesWrite");
+      const [{ exportIges }] = await Promise.all([import("@rodeo.build/step/igesWrite"), withWasm(import("@rodeo.build/step"), "step")]);
       return encodeParts(exportIges(scene3d.modelOf(doc, set), false, baseOf(name)).parts);
     }
     case "usdz": {
-      const { usdScene, usdzPackage } = await import("@rodeo.build/usd");
+      const { usdScene, usdzPackage } = await withWasm(import("@rodeo.build/usd"), "usd");
       const scene = usdScene(doc, doc.model3d().filter((m) => set.has(m.layerId)), { organization: "layer", combine: false, records: true, textures: true }, base);
       if (scene.texturesLeftOut > 0) notes.push(`${counted(scene.texturesLeftOut, "texture")} written as colour`);
       const files: (readonly [string, Uint8Array])[] = [[`${base}.usda`, encodeParts(scene.parts)], ...scene.files];

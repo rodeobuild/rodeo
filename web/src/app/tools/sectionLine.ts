@@ -7,7 +7,7 @@
 // markers (markerShapes.ts). Esc cancels.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { sectionLine, type Look, type SectionConfig } from "../markerShapes.ts";
+import { sectionLine, type Look, type SectionConfig } from "@rodeo.build/stage/markerShapes";
 import { toolPrefs } from "../toolPrefs.ts";
 import { modeForKey, type ToolModes } from "../tools.ts";
 import { layerScale, type Part } from "./detailing.ts";

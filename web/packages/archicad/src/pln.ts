@@ -86,8 +86,9 @@ export function qlzHeader(b: Uint8Array, o: number): { csize: number; dsize: num
   const flags = b[o];
   const long = (flags & 2) !== 0;
   return {
-    csize: long ? u32(b, o + 1) : b[o + 1],
-    dsize: long ? u32(b, o + 5) : b[o + 2],
+    // past the end a size reads as 0, as the module reads it
+    csize: long ? u32(b, o + 1) : (b[o + 1] ?? 0),
+    dsize: long ? u32(b, o + 5) : (b[o + 2] ?? 0),
     hlen: long ? 9 : 3,
     packed: (flags & 1) !== 0,
     level: (flags >> 2) & 3,
@@ -158,6 +159,8 @@ export function qlzInto(b: Uint8Array, o: number, out: Uint8Array, limit = Infin
         length = (fetch & 0xf) + 2;
         src += 2;
       } else {
+        // the length byte must lie in the chunk (past its end it read undefined, and the match ran on with NaN)
+        if (src + 2 >= end) throw new Error("QuickLZ chunk ends early");
         length = b[src + 2];
         src += 3;
       }
@@ -249,7 +252,10 @@ export function allocationPayload(b: Uint8Array, at: number, limit = Infinity): 
   let d = 0;
   while (d < want && p < l.data + l.stored) {
     d += qlzInto(b, p, out.subarray(d), want - d);
-    p += qlzHeader(b, p).csize;
+    const step = qlzHeader(b, p).csize;
+    // a chunk naming no next chunk stops the walk where the data does (it would turn here for ever)
+    if (!(step > 0)) break;
+    p += step;
   }
   if (d < want) throw new Error("an allocation's QuickLZ chunks end early");
   return out.length === want ? out : out.subarray(0, want);
@@ -270,7 +276,8 @@ export function expandGroup(b: Uint8Array, at: number): Uint8Array {
   const out = new Uint8Array(size);
   let p = at + 32;
   let d = 0;
-  for (let i = 0; i < count; i++) {
+  // a count that runs past the data expands nothing more (the chunk reads would be of nothing, count times over)
+  for (let i = 0; i < count && p < b.length; i++) {
     d += qlzInto(b, p + 4, out.subarray(Math.min(d, size)));
     p += 4 + u32(b, p);
   }
@@ -279,9 +286,9 @@ export function expandGroup(b: Uint8Array, at: number): Uint8Array {
 }
 
 /** The bytes a group held in memory takes, padding included. */
-function groupBytes(b: Uint8Array, at: number): number {
+export function groupBytes(b: Uint8Array, at: number): number {
   let p = at + 32;
-  for (let i = u32(b, at + 24); i > 0; i--) p += 4 + u32(b, p);
+  for (let i = u32(b, at + 24); i > 0 && p < b.length; i--) p += 4 + u32(b, p);
   return Math.ceil(p / 16) * 16 - at;
 }
 
@@ -289,7 +296,7 @@ function groupBytes(b: Uint8Array, at: number): number {
 export async function groupLength(read: Windowed, at: number): Promise<number> {
   const head = await read.at(at, 32);
   let p = at + 32;
-  for (let i = u32(head, 24); i > 0; i--) p += 4 + u32(await read.at(p, 4), 0);
+  for (let i = u32(head, 24); i > 0 && p < read.size; i--) p += 4 + u32(await read.at(p, 4), 0);
   return Math.ceil(p / 16) * 16 - at;
 }
 
@@ -391,10 +398,18 @@ export async function readPln(read: ReadRange, size: number, progress?: (fractio
     }
   }
   progress?.(1);
-  const metas = found.get(META_CLASS)!.map(planMeta).filter((m) => m !== null);
+  return decodePln(found.get(PREVIEW_CLASS)!, found.get(META_CLASS)!, found.get(INFO_CLASS)!);
+}
+
+/**
+ * The pure part of readPln: what the payloads the walk found say, given the payloads of each class in the file's order
+ * (the last preview, meta information and Project Info that decode are the ones read). The module decodes them too.
+ */
+export function decodePln(previewPayloads: readonly Uint8Array[], metaPayloads: readonly Uint8Array[], infoPayloads: readonly Uint8Array[]): PlnInfo {
+  const metas = metaPayloads.map((m) => planMeta(m)).filter((m) => m !== null);
   const meta = metas.sort((a, b) => (a.saved?.getTime() ?? 0) - (b.saved?.getTime() ?? 0)).at(-1) ?? null;
-  const previews = found.get(PREVIEW_CLASS)!.map(previewPng).filter((p) => p !== null);
-  const infos = found.get(INFO_CLASS)!.map(projectInfo).filter((f) => f !== null);
+  const previews = previewPayloads.map((p) => previewPng(p)).filter((p) => p !== null);
+  const infos = infoPayloads.map((f) => projectInfo(f)).filter((f) => f !== null);
   return {
     savedWith: meta?.savedWith ?? null,
     startedIn: meta?.startedIn ?? null,

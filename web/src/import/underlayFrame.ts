@@ -10,21 +10,9 @@ import type { Pt } from "@rodeo.build/vwx/types";
 import type { PdfPage } from "@rodeo.build/pdf/read";
 import type { DxfUnderlayFrame } from "@rodeo.build/dxf/read";
 import { pageShapes, type PageShapes } from "./pdfPage.ts";
+import { POINTS_PER_UNIT, pageMapWorld, pageWorld, type PageMap } from "@rodeo.build/pdf/pageWorld";
 
-/** PDF points in one underlay unit. */
-export const POINTS_PER_UNIT = 72;
-
-/** Page points (y up, as the PDF reader gives them) to world units (millimetres): the frame's origin, x and y axes. */
-export function pageWorld(frame: DxfUnderlayFrame, mmPerUnit: number): (p: Pt) => Pt {
-  return (p: Pt): Pt => {
-    const u = p.x / POINTS_PER_UNIT;
-    const v = p.y / POINTS_PER_UNIT;
-    return {
-      x: (frame.origin.x + u * frame.ex.x + v * frame.ey.x) * mmPerUnit,
-      y: (frame.origin.y + u * frame.ex.y + v * frame.ey.y) * mmPerUnit,
-    };
-  };
-}
+export { POINTS_PER_UNIT, pageWorld };
 
 /** The clip boundary in world units (millimetres), or null when the underlay is not clipped. */
 export function clipWorld(frame: DxfUnderlayFrame, mmPerUnit: number): Pt[] | null {
@@ -67,8 +55,10 @@ export async function framePageShapes(
   options: { lines: boolean; text: boolean; pictures: boolean },
 ): Promise<PageShapes> {
   const clip = clipWorld(frame, mmPerUnit);
+  const map: PageMap = { kind: "frame", frame, mm: mmPerUnit };
   return pageShapes(page, {
-    world: pageWorld(frame, mmPerUnit),
+    world: pageMapWorld(map),
+    map,
     k: pointScale(frame, mmPerUnit),
     lines: options.lines,
     text: options.text,

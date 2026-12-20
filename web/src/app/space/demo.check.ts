@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openVwx, type EditSession, type Pt, type VwxDocument } from "@rodeo.build/vwx";
-import { drawSpace, reshapeSpace } from "./draw.ts";
+import { drawSpace, reshapeSpace } from "@rodeo.build/building/spaceDraw";
 import { allSpaces, boundaryOf, cleanRing, F, measured, netBoundaryOf, signedArea, spaceOf, type Space } from "@rodeo.build/vwx/space";
 
 const DEMOS = fileURLToPath(new URL("../../../../samples/demos/", import.meta.url));

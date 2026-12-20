@@ -13,7 +13,7 @@ import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { formatArea } from "@rodeo.build/vwx/units";
-import { ringArea, wallPolys } from "./wallPolys.ts";
+import { ringArea, wallPolys } from "@rodeo.build/building/wallPolys";
 
 /** Vectorworks' wall object type */
 const WALL = 68;

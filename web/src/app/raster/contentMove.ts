@@ -11,14 +11,14 @@ import { setSelection } from "../commands.ts";
 import { store } from "../state.ts";
 import { errorMessage, toast } from "../toast.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolEnv, type ToolModes, type ToolSetting, type ToolSettingValue } from "../tools.ts";
-import { compositeRaster } from "./blend.ts";
+import { compositeRaster } from "@rodeo.build/raster/blend";
 import { endLive, showLive } from "./live.ts";
 import { commitRaster, imageBox, layerImages, readRaster, targetImage, toPixel } from "./pixels.ts";
-import { maskFor, pixelSelection, setPixelSelection, type PixelSelection } from "./selection.ts";
+import { maskFor, pixelSelection, setPixelSelection, type PixelSelection } from "@rodeo.build/raster/selection";
 import { antsRedraw } from "./select/ants.ts";
-import { combine, polygonMask, sampleOnGrid, type SelOp } from "./select/ops.ts";
-import { maskRect, movePicture, shiftMask } from "./contentMoveMath.ts";
-import { cloneRaster, newRaster, type Mask, type PixelRect, type Raster } from "./types.ts";
+import { combine, polygonMask, sampleOnGrid, type SelOp } from "@rodeo.build/raster/select/ops";
+import { maskRect, movePicture, shiftMask } from "@rodeo.build/raster/contentMoveMath";
+import { cloneRaster, newRaster, type Mask, type PixelRect, type Raster } from "@rodeo.build/raster/types";
 
 const OP_OPTIONS = [
   { id: "new", label: "New Selection" },

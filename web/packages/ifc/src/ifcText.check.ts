@@ -17,6 +17,7 @@ import { join, basename } from "node:path";
 import type { IfcAPI } from "web-ifc";
 import { parseIfc, releaseIfc, type IfcMeshFile, type IfcReader } from "./read.ts";
 import { ifcJsonToSpf, ifcJsonToSpfWithNotes, ifcXmlToSpf, ifcXmlToSpfWithNotes, realText, stepString } from "./ifcText.ts";
+import { facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -396,7 +397,7 @@ function summary(f: IfcMeshFile): string[] {
     .map((p) => {
       const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
       let tris = 0;
-      for (const face of p.faces) {
+      for (const face of facesOf(p)) {
         for (let c = 0; c + 2 < face.length; c += 3) {
           tris++;
           for (let k = 0; k < 3; k++) {

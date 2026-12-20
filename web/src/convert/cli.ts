@@ -166,8 +166,16 @@ function siblingOf(path: string): (name: string) => Promise<Uint8Array | null> {
     if (!found) return null;
     const at = join(dirname(path), found);
     const info = await statOrNull(at);
-    return info?.isFile() && info.size < TWO_GB ? readFile(at) : null;
+    return info?.isFile() && info.size < TWO_GB ? plain(await readFile(at)) : null;
   };
+}
+
+/**
+ * A file's bytes as a plain Uint8Array over Node's Buffer, as a browser gives a reader: a Buffer's slice is a view, not a
+ * copy, so a reader that slices bytes and writes into the slice would change the file's own bytes.
+ */
+function plain(b: Buffer): Uint8Array {
+  return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
 }
 
 /** The progress line a long read draws on stderr when the terminal shows it, else nothing. */
@@ -204,7 +212,7 @@ async function readInput(path: string): Promise<Uint8Array> {
     throw err;
   }
   if (size >= TWO_GB) throw new Error("it's over 2 GB, more than Node reads in one piece");
-  return readFile(path);
+  return plain(await readFile(path));
 }
 
 /**

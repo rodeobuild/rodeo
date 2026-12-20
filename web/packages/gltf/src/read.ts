@@ -6,6 +6,7 @@
 import { imageMime } from "@rodeo.build/codecs";
 import type { MeshLight, MeshLine, MeshModel, MeshPart, MeshTexture, MeshTree, MeshTreeInstance, MeshTreeNode, MeshView, Property, PropertySets } from "@rodeo.build/format";
 import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, type MeshoptMode } from "./meshopt.ts";
+import { facesOf, type MeshPartDraft, flatFaces, flatPart } from "@rodeo.build/format";
 
 
 interface Gltf {
@@ -61,7 +62,7 @@ interface GltfNode {
 }
 
 interface GltfPrimitive {
-  attributes: Record<string, number>;
+  attributes?: Record<string, number>;
   /** morph targets: each names the accessors that move the primitive's attributes; POSITION is the only one read */
   targets?: { POSITION?: number }[];
   indices?: number;
@@ -151,6 +152,8 @@ const LINE_LOOP = 2;
 const TRIANGLES = 4;
 const TRIANGLE_STRIP = 5;
 const TRIANGLE_FAN = 6;
+/** the most values an accessor with no buffer view may have: it is all zeros, so nothing in its bytes bounds it */
+const MAX_ZERO_VALUES = 1 << 24;
 /** the most colours one primitive's vertex colours (COLOR_0) may have before they are not split (the Blender rule) */
 const MAX_VERTEX_COLOURS = 64;
 /** glTF's sampler wrap values: repeat, and the two that Rodeo does not keep */
@@ -158,6 +161,8 @@ const REPEAT = 10497;
 const WRAP_NAMES: Readonly<Record<number, string>> = { 33071: "CLAMP_TO_EDGE", 33648: "MIRRORED_REPEAT" };
 /** deepest node nesting followed */
 const MAX_DEPTH = 64;
+/** the most nodes one walk of the tree places or counts: a real file's tree is far smaller; a cycle or shared children are cut here */
+const MAX_NODE_VISITS = 1 << 22;
 /** the extensions a file may require and this reader applies or ignores; any other required one is refused */
 const ACCEPTED_REQUIRED = new Set(["KHR_materials_unlit", "KHR_texture_transform", "KHR_mesh_quantization", "EXT_mesh_gpu_instancing", "EXT_meshopt_compression", "KHR_meshopt_compression"]);
 /** the meshopt compression a buffer view may carry: its accessors read the decoded bytes (meshopt.ts) */
@@ -204,6 +209,8 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     json = readJson(new TextDecoder().decode(bytes));
   }
   if (!json || typeof json !== "object" || !json.asset) throw new Error("it isn't a glTF file");
+  fitPath.length = 0;
+  fit(json, GLTF_SHAPE);
   if (json.asset.version && !json.asset.version.startsWith("2")) throw new Error(`it is a glTF ${json.asset.version} file; only glTF 2 is read`);
   const needs = (json.extensionsRequired ?? []).filter((e) => !ACCEPTED_REQUIRED.has(e));
   if (needs.length) throw new Error(`it needs ${needs.join(", ")} (compressed or extended geometry), which isn't read yet`);
@@ -271,6 +278,8 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     const a = json.accessors?.[index];
     if (!a) throw new Unreadable("unreadable primitive");
     const normalized = a.normalized === true;
+    // an accessor with no buffer view is all zeros, which nothing bounds but its count: past MAX_ZERO_VALUES it is refused, not made
+    if (a.bufferView === undefined && a.count * size > MAX_ZERO_VALUES) throw new Error(`an accessor with no buffer view has ${a.count * size} values, more than can be read`);
     const out =
       a.bufferView !== undefined
         ? readValues(a.bufferView, a.byteOffset ?? 0, a.componentType, a.count, size, json.bufferViews?.[a.bufferView]?.byteStride ?? 0, normalized)
@@ -449,7 +458,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
    */
   const drawMesh = (node: GltfNode, mesh: GltfMesh, places: () => number[][], own: boolean, placeFaces = true): MeshPart[] => {
     const note = own ? (_kind: string): void => undefined : skip;
-    const byKey = new Map<string, MeshPart>();
+    const byKey = new Map<string, MeshPartDraft>();
     for (const prim of mesh.primitives ?? []) {
       const mode = prim.mode ?? TRIANGLES;
       // modes 0 to 3 are the file's points and lines; 4 to 6 are triangles (a strip and a fan are split into them)
@@ -476,7 +485,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
       }
       let got: { p: number[]; idx: number[]; uv: number[] | null; vc: number[] | null; vcSize: number };
       try {
-        const pos = prim.attributes.POSITION;
+        const pos = prim.attributes?.POSITION;
         const acc = pos === undefined ? undefined : json.accessors?.[pos];
         if (pos === undefined || !acc || acc.type !== "VEC3") throw new Unreadable("unreadable primitive");
         // a Draco primitive's accessors have no bytes of their own: those bytes are compressed, so none is made up as zeros
@@ -492,11 +501,11 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
           for (let k = 0; k < p.length && k < d.length; k++) p[k] += w * d[k];
         });
         const idx = prim.indices !== undefined ? read(prim.indices, 1) : Array.from({ length: p.length / 3 }, (_, i) => i);
-        const uvAttr = uvSet !== undefined ? prim.attributes[`TEXCOORD_${uvSet}`] : undefined;
+        const uvAttr = uvSet !== undefined ? prim.attributes?.[`TEXCOORD_${uvSet}`] : undefined;
         const uvAcc = uvAttr === undefined ? undefined : json.accessors?.[uvAttr];
         const uv = uvAttr !== undefined && uvAcc?.type === "VEC2" ? read(uvAttr, 2) : null;
         // the vertex colours (COLOR_0), VEC3 or VEC4 (the alpha is not used)
-        const colAttr = faces ? prim.attributes.COLOR_0 : undefined;
+        const colAttr = faces ? prim.attributes?.COLOR_0 : undefined;
         const colAcc = colAttr === undefined ? undefined : json.accessors?.[colAttr];
         const vcSize = colAcc?.type === "VEC4" ? 4 : colAcc?.type === "VEC3" ? 3 : 0;
         const vc = colAttr !== undefined && vcSize ? read(colAttr, vcSize) : null;
@@ -575,7 +584,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
       }
       // the parts a face goes in: one per colour, texture, opacity and material (a material's name, props and extensions are its part's)
       const extras = partExtras(node, mesh, material);
-      const partFor = (colour: { r: number; g: number; b: number } | undefined): MeshPart => {
+      const partFor = (colour: { r: number; g: number; b: number } | undefined): MeshPartDraft => {
         const shown = colour ?? materialColour;
         const key = `${shown ? `${shown.r},${shown.g},${shown.b}` : ""}|${texture ?? ""}|${opacity ?? ""}|${matIndex ?? ""}`;
         let part = byKey.get(key);
@@ -592,13 +601,15 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
         }
         return part;
       };
-      const triParts: MeshPart[] = [];
+      const triParts: MeshPartDraft[] = [];
       for (let t = 0; t + 2 < tris.length; t += 3) triParts.push(partFor(faceColours[t / 3]));
       // the coordinates after KHR_texture_transform (scale, then turn, then move), with v counted up from the lower left
       const uvAt = (i: number): number[] => {
         if (!uv) return [0, 0];
-        let u = uv[2 * i];
-        let v = uv[2 * i + 1];
+        // a corner whose index is not one of the primitive's (a fraction, a negative number, NaN) has no coordinates: NaN, as its
+        // position is, not undefined
+        let u = uv[2 * i] ?? NaN;
+        let v = uv[2 * i + 1] ?? NaN;
         if (transform) {
           const [sx, sy] = transform.scale ?? [1, 1];
           const r = transform.rotation ?? 0;
@@ -624,7 +635,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
         }
       }
     }
-    return [...byKey.values()].filter((part) => part.faces.length > 0);
+    return [...byKey.values()].filter((part) => part.faces.length > 0).map(flatPart);
   };
 
   // the tree's symbols: a mesh placed by two or more nodes (or instances) is drawn once in its own frame, and each placement is an
@@ -633,7 +644,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     if (!symbolable.has(index)) return -1;
     const known = symbolOf.get(index);
     if (known !== undefined) return known;
-    const content = drawMesh(node, mesh, () => [IDENTITY], true).map((p) => ({ ...p, faces: p.faces.map(turnPoints) }));
+    const content = drawMesh(node, mesh, () => [IDENTITY], true).map((p) => ({ ...p, ...flatFaces(facesOf(p).map(turnPoints)) }));
     if (!content.length) {
       symbolOf.set(index, -1);
       return -1;
@@ -654,8 +665,13 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     return out;
   };
 
-  const place = (node: GltfNode, parent: number[], depth: number): void => {
+  // a node within its own children is a cycle (refused); the budget stops a tree too wide to place
+  let placeVisits = 0;
+  const place = (node: GltfNode, parent: number[], depth: number, path: Set<GltfNode>): void => {
     if (depth > MAX_DEPTH) return;
+    if (path.has(node)) return skip("a node within its own children");
+    if (++placeVisits > MAX_NODE_VISITS) return skip("a node past the tree's limit");
+    path.add(node);
     const m = multiply(parent, localMatrix(node));
     const mesh = node.mesh !== undefined ? json.meshes?.[node.mesh] : undefined;
     const camera = node.camera !== undefined ? json.cameras?.[node.camera] : undefined;
@@ -689,8 +705,9 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     }
     for (const c of node.children ?? []) {
       const child = json.nodes?.[c];
-      if (child) place(child, m, depth + 1);
+      if (child) place(child, m, depth + 1, path);
     }
+    path.delete(node);
   };
 
   const scene = json.scenes?.[json.scene ?? 0];
@@ -701,8 +718,10 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
   // stays copies, as its extras are its node's (the symbol would lose them). Morph targets stay copies too, as each node's weights
   // would change the symbol. A reader that takes only parts (facesOnly) gets no symbols.
   const placed = new Map<number, { times: number; extras: boolean }>();
-  const census = (node: GltfNode, depth: number): void => {
-    if (depth > MAX_DEPTH) return;
+  let censusVisits = 0;
+  const census = (node: GltfNode, depth: number, path: Set<GltfNode>): void => {
+    if (depth > MAX_DEPTH || path.has(node) || ++censusVisits > MAX_NODE_VISITS) return;
+    path.add(node);
     if (node.mesh !== undefined) {
       const at = placed.get(node.mesh) ?? { times: 0, extras: false };
       at.times += instanceCountOf(node);
@@ -711,13 +730,14 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     }
     for (const c of node.children ?? []) {
       const child = json.nodes?.[c];
-      if (child) census(child, depth + 1);
+      if (child) census(child, depth + 1, path);
     }
+    path.delete(node);
   };
   if (!facesOnly) {
     for (const i of roots) {
       const node = json.nodes?.[i];
-      if (node) census(node, 0);
+      if (node) census(node, 0, new Set());
     }
     for (const [index, at] of placed) {
       const mesh = json.meshes?.[index];
@@ -726,7 +746,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
   }
   for (const i of roots) {
     const node = json.nodes?.[i];
-    if (node) place(node, IDENTITY, 0);
+    if (node) place(node, IDENTITY, 0, new Set());
   }
   // skins and animations are counted as left out: a skinned mesh is drawn at its bind pose (its POSITION values), and no animation is played
   if (json.skins?.length) skipped.skin = json.skins.length;
@@ -739,7 +759,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     // `parts` is empty, as for every tree: every reader of a glTF takes the tree when there is one (meshImport, tiles3d, the converter).
     const tags = [...lineTags].map(([name, color]) => ({ name, ...(color ? { color } : {}) }));
     const top: MeshTreeNode = {
-      parts: topParts.map((part) => ({ ...part, faces: part.faces.map(turnPoints) })),
+      parts: topParts.map((part) => ({ ...part, ...flatFaces(facesOf(part).map(turnPoints)) })),
       groups: [],
       instances,
       ...(lines.length ? { lines: lines.map((l) => ({ ...l, points: turnPoints(l.points) })) } : {}),
@@ -882,10 +902,209 @@ function readJson(text: string): Gltf {
 function dataUri(uri: string): Uint8Array | null {
   const m = /^data:[^,]*;base64,(.*)$/s.exec(uri);
   if (!m) return null;
-  const s = atob(m[1]);
-  const out = new Uint8Array(s.length);
-  for (let k = 0; k < s.length; k++) out[k] = s.charCodeAt(k);
+  return base64Bytes(m[1]);
+}
+
+const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/**
+ * The bytes of base64 text, as atob reads it (the HTML standard's forgiving base64: ASCII whitespace dropped, one or two
+ * trailing "=" dropped where the length is a multiple of 4), but a refusal says what it is rather than engine's own
+ * DOMException, which differs between engines.
+ */
+function base64Bytes(text: string): Uint8Array {
+  let s = text.replace(/[\t\n\f\r ]/g, "");
+  if (s.length % 4 === 0) s = s.replace(/==?$/, "");
+  if (s.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(s)) throw new Error("a data: URI's base64 is not valid");
+  const out = new Uint8Array(Math.floor((s.length * 3) / 4));
+  let bits = 0;
+  let n = 0;
+  let o = 0;
+  for (let i = 0; i < s.length; i++) {
+    bits = ((bits << 6) | BASE64.indexOf(s[i])) & 0xffffff;
+    n += 6;
+    if (n >= 8) {
+      n -= 8;
+      out[o++] = (bits >> n) & 0xff;
+    }
+  }
   return out;
+}
+
+/*
+ * The shape the reader reads a glTF's JSON in. Every field it uses is listed with its type, and a field a file leaves out is
+ * absent (req: it must be there). Before any of it is read, a field of another type is dropped as if the file had left it out
+ * (fit), and a required one is refused by name: the reader's arithmetic, indexing and method calls then see only the types
+ * here, never a null or a text where a number is meant (which JavaScript would coerce or throw on). Fields the reader only
+ * passes on, or checks itself, are `any`.
+ */
+type Shape =
+  | { k: "num" | "int" | "nat" | "str" | "bool" | "any" }
+  | { k: "obj"; f: Readonly<Record<string, Shape>> }
+  | { k: "list"; of: Shape }
+  | { k: "map"; of: Shape }
+  | { k: "req"; of: Shape };
+
+const num: Shape = { k: "num" };
+const int: Shape = { k: "int" };
+const nat: Shape = { k: "nat" };
+const str: Shape = { k: "str" };
+const bool: Shape = { k: "bool" };
+const any: Shape = { k: "any" };
+const obj = (f: Record<string, Shape>): Shape => ({ k: "obj", f });
+const list = (of: Shape): Shape => ({ k: "list", of });
+const map = (of: Shape): Shape => ({ k: "map", of });
+const req = (of: Shape): Shape => ({ k: "req", of });
+
+const TEXTURE_INFO = obj({ index: int, texCoord: int, extensions: obj({ KHR_texture_transform: obj({ offset: list(num), rotation: num, scale: list(num), texCoord: int }) }) });
+const MESHOPT_VIEW = obj({ buffer: int, byteOffset: nat, byteLength: nat, byteStride: nat, count: nat, mode: str, filter: str, fallback: any });
+const GLTF_SHAPE = obj({
+  asset: req(obj({ version: str })),
+  scene: int,
+  scenes: list(obj({ nodes: list(int) })),
+  nodes: list(
+    obj({
+      name: str,
+      mesh: int,
+      weights: list(num),
+      camera: int,
+      children: list(int),
+      matrix: list(num),
+      translation: list(num),
+      rotation: list(num),
+      scale: list(num),
+      extras: any,
+      extensions: obj({ EXT_mesh_gpu_instancing: obj({ attributes: map(int) }), KHR_lights_punctual: obj({ light: int }) }),
+    }),
+  ),
+  meshes: list(
+    obj({
+      name: str,
+      extras: any,
+      weights: list(num),
+      primitives: list(
+        obj({ attributes: map(int), targets: list(obj({ POSITION: int })), indices: int, mode: any, material: int, extensions: obj({}) }),
+      ),
+    }),
+  ),
+  skins: list(any),
+  animations: list(any),
+  samplers: list(obj({ wrapS: int, wrapT: int })),
+  cameras: list(
+    obj({
+      name: str,
+      type: str,
+      perspective: obj({ yfov: num, aspectRatio: num, znear: num }),
+      orthographic: obj({ xmag: num, ymag: num, znear: num }),
+    }),
+  ),
+  accessors: list(
+    obj({
+      bufferView: int,
+      byteOffset: nat,
+      componentType: int,
+      normalized: bool,
+      count: req(nat),
+      type: str,
+      sparse: obj({
+        count: req(nat),
+        indices: req(obj({ bufferView: int, byteOffset: nat, componentType: int })),
+        values: req(obj({ bufferView: int, byteOffset: nat })),
+      }),
+    }),
+  ),
+  bufferViews: list(
+    obj({
+      buffer: int,
+      byteOffset: nat,
+      byteLength: nat,
+      byteStride: nat,
+      extensions: obj({ EXT_meshopt_compression: MESHOPT_VIEW, KHR_meshopt_compression: MESHOPT_VIEW }),
+    }),
+  ),
+  buffers: list(obj({ uri: str, extensions: obj({}) })),
+  materials: list(
+    obj({
+      name: str,
+      alphaMode: str,
+      alphaCutoff: num,
+      pbrMetallicRoughness: obj({ baseColorFactor: list(num), baseColorTexture: TEXTURE_INFO }),
+      extensions: obj({ KHR_materials_pbrSpecularGlossiness: obj({ diffuseFactor: list(num), diffuseTexture: TEXTURE_INFO }) }),
+    }),
+  ),
+  textures: list(obj({ name: str, source: int, sampler: int, extensions: obj({ EXT_texture_webp: obj({ source: int }) }) })),
+  images: list(obj({ name: str, uri: str, mimeType: str, bufferView: int })),
+  extensionsRequired: list(str),
+  extensions: obj({ KHR_lights_punctual: obj({ lights: list(obj({ name: str, type: str, color: list(num), intensity: num, spot: obj({ innerConeAngle: num, outerConeAngle: num }) })) }) }),
+});
+
+/** The path of the field being fitted, for a refusal's message: object keys, and list indices as numbers. */
+const fitPath: (string | number)[] = [];
+
+function fitPathText(): string {
+  let s = "";
+  for (const p of fitPath) s = typeof p === "number" ? `${s}[${p}]` : s ? `${s}.${p}` : p;
+  return s;
+}
+
+/**
+ * Fits `v` to its shape. Within it, a field or a map's entry whose type is not its shape's is deleted, as if the file had left
+ * it out, and a list with an element that doesn't fit is deleted whole; a required field that is missing or doesn't fit refuses
+ * the file by name. Returns what is wrong with `v` itself ("" when it fits), for its parent to delete it.
+ */
+function fit(v: unknown, s: Shape): string {
+  switch (s.k) {
+    case "req": {
+      if (v === undefined) throw new Error(`the glTF's ${fitPathText()} is missing`);
+      const wrong = fit(v, s.of);
+      if (wrong) throw new Error(`the glTF's ${fitPathText()} ${wrong}`);
+      return "";
+    }
+    case "any":
+      return "";
+    case "num":
+      return typeof v === "number" ? "" : "is not a number";
+    case "int":
+      return Number.isInteger(v) ? "" : "is not a whole number";
+    case "nat":
+      return Number.isInteger(v) && (v as number) >= 0 ? "" : "is not a whole number of 0 or more";
+    case "str":
+      return typeof v === "string" ? "" : "is not text";
+    case "bool":
+      return typeof v === "boolean" ? "" : "is not true or false";
+    case "obj": {
+      if (typeof v !== "object" || v === null || Array.isArray(v)) return "is not an object";
+      const o = v as Record<string, unknown>;
+      for (const k of Object.keys(s.f)) {
+        const x = Object.hasOwn(o, k) ? o[k] : undefined;
+        if (x === undefined && s.f[k].k !== "req") continue;
+        fitPath.push(k);
+        if (fit(x, s.f[k])) delete o[k];
+        fitPath.pop();
+      }
+      return "";
+    }
+    case "map": {
+      if (typeof v !== "object" || v === null || Array.isArray(v)) return "is not an object";
+      const o = v as Record<string, unknown>;
+      for (const k of Object.keys(o)) {
+        fitPath.push(k);
+        if (fit(o[k], s.of)) delete o[k];
+        fitPath.pop();
+      }
+      return "";
+    }
+    case "list": {
+      if (!Array.isArray(v)) return "is not a list";
+      for (let i = 0; i < v.length; i++) {
+        fitPath.push(i);
+        const wrong = fit(v[i], s.of);
+        fitPath.pop();
+        if (wrong) return "has an element that doesn't fit";
+      }
+      return "";
+    }
+  }
 }
 
 /** one component at `at`, as a number: a normalised integer is scaled to 0..1 (unsigned) or -1..1 (signed) */

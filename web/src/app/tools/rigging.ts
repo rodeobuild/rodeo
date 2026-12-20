@@ -16,8 +16,8 @@
 // a click (a press dragged turns them): a junction block, a plate on the layer, a tower standing on one.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
-import { pathLength } from "../cableShapes.ts";
+import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
+import { pathLength } from "@rodeo.build/stage/cableShapes";
 import { colorMatcher } from "../pdfImport.ts";
 import {
   alongLine,
@@ -59,21 +59,22 @@ import {
   type TrussPlan,
   type TrussProfile,
   type TrussSection,
-} from "../rigShapes.ts";
+} from "@rodeo.build/stage/rigShapes";
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { toast } from "../toast.ts";
 import { BaseTool, modeForKey, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
-import { countOn } from "../lightingDeviceShapes.ts";
+import { countOn } from "@rodeo.build/stage/lightingDeviceShapes";
 import { placedDrawing } from "./circulation.ts";
 import { addHybrid } from "./solidTool.ts";
 import { addPieces, CLICK_PX, layerScale, PlaceTool, preview, TwoPointTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";
-import { curvedTrussSolid, pipeSolid, junctionSolid, plateSolid, straightTrussSolid, towerSolid } from "../rigSolids.ts";
-import { placedSolid } from "../solids3d.ts";
-import type { MarkerDrawing } from "../markerShapes.ts";
+import { curvedTrussSolid, pipeSolid, junctionSolid, plateSolid, straightTrussSolid, towerSolid } from "@rodeo.build/stage/rigSolids";
+import { placedSolid } from "@rodeo.build/geom/solids3d";
+import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** a click puts a curved truss's middle up the screen: its own +y, a quarter turn from its +x */
 const UP = Math.PI / 2;
@@ -202,6 +203,7 @@ export class StraightTrussTool extends TwoPointTool {
   }
 
   protected shapes(a: Pt, b: Pt): Part[] | null {
+    startStageWasm();
     const plan = straightTruss(this.t, dist(a, b));
     if (typeof plan === "string") {
       this.problem = plan;
@@ -211,6 +213,7 @@ export class StraightTrussTool extends TwoPointTool {
   }
 
   protected refusal(): string {
+    startStageWasm();
     return this.problem || (straightTrussProblem(this.t, 1) ?? "Drag a longer truss.");
   }
 
@@ -259,12 +262,14 @@ export class CurvedTrussTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startStageWasm();
     this.last = { at, angle };
     const plan = curvedTruss(this.t);
     return typeof plan === "string" ? null : trussParts(plan, at, angle - UP);
   }
 
   protected refusal(): string {
+    startStageWasm();
     const plan = curvedTruss(this.t);
     return typeof plan === "string" ? plan : "The curved truss can't be drawn.";
   }
@@ -328,6 +333,7 @@ export class LightingPipeTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startStageWasm();
     const plan = lightingPipe(points, closed, this.p);
     if (typeof plan === "string") return plan;
     const dashed = dashedStyle();
@@ -409,6 +415,7 @@ export class PipeLadderTool extends TwoPointTool {
   }
 
   protected shapes(a: Pt, b: Pt): Part[] | null {
+    startStageWasm();
     const plan = this.mode === "rect" ? flatLadder(a, b, this.l) : standingLadder(this.width, this.l);
     if (typeof plan === "string") {
       this.problem = plan;
@@ -454,6 +461,7 @@ export class RiggingPointTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startStageWasm();
     const plan = riggingPoint(this.size, this.showLabel ? [this.name, this.pointId] : []);
     return typeof plan === "string" ? null : markerParts(placedDrawing(plan, at, angle));
   }
@@ -520,6 +528,7 @@ export class HoistTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startStageWasm();
     const units = store.session?.doc.info.units;
     const x = at.x - this.originAt.x;
     const y = at.y - this.originAt.y;
@@ -591,6 +600,7 @@ export class HoistOriginTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startStageWasm();
     const plan = hoistOrigin(this.size, this.showLabel ? this.name : "", { x: this.labelX, y: this.labelY });
     return typeof plan === "string" ? null : markerParts(placedDrawing(plan, at, angle));
   }
@@ -737,6 +747,7 @@ export class BridleTool extends ClicksTool {
   }
 
   protected parts(points: Pt[], final: boolean): Part[] | string {
+    startStageWasm();
     const scale = layerScale(this.env);
     if (scale === null) return "Make a design layer active to place a bridle.";
     const reversed = this.type === "reversed";
@@ -806,6 +817,7 @@ export class MotherGridTool extends ClicksTool {
   }
 
   protected parts(points: Pt[], final: boolean): Part[] | string {
+    startStageWasm();
     const [a, b, c] = points;
     const angle = Math.atan2(b.y - a.y, b.x - a.x);
     const plan = straightTruss(this.t, dist(a, b));
@@ -897,6 +909,7 @@ export class RiggingLoadTool extends PathTool {
   }
 
   async preferences(): Promise<void> {
+    startStageWasm();
     const v = await toolPrefs(
       "Rigging Load Preferences",
       [
@@ -1006,6 +1019,7 @@ export class RiggingLoadTool extends PathTool {
 
   /** A point load hung at `at` on rigging running `rig` radians, or why it can't be. */
   private pointParts(at: Pt, rig: number): Part[] | string {
+    startStageWasm();
     const scale = layerScale(this.env);
     if (scale === null) return "Make a design layer active to place a load.";
     const imperial = imperialUnits(store.session?.doc.info.units);
@@ -1023,6 +1037,7 @@ export class RiggingLoadTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startStageWasm();
     const scale = layerScale(this.env);
     if (scale === null) return "Make a design layer active to place a load.";
     const units = store.session?.doc.info.units;
@@ -1081,12 +1096,14 @@ export class TrussJunctionTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startStageWasm();
     this.last = { at, angle };
     const plan = junction(this.kind, this.width, this.chord);
     return typeof plan === "string" ? null : markerParts(placedDrawing(plan, at, angle));
   }
 
   protected refusal(): string {
+    startStageWasm();
     const plan = junction(this.kind, this.width, this.chord);
     return typeof plan === "string" ? plan : "The junction can't be drawn.";
   }
@@ -1126,6 +1143,7 @@ export class BasePlateTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startStageWasm();
     this.last = { at, angle };
     const plan = basePlate(this.size);
     return typeof plan === "string" ? null : markerParts(placedDrawing(plan, at, angle));
@@ -1183,6 +1201,7 @@ export class TrussTowerTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startStageWasm();
     this.last = { at, angle };
     const plate = basePlate(this.plateSize);
     const frame = tower(this.t);
@@ -1191,6 +1210,7 @@ export class TrussTowerTool extends PlaceTool {
   }
 
   protected refusal(): string {
+    startStageWasm();
     const frame = tower(this.t);
     return typeof frame === "string" ? frame : "Set the plate's Size over 0.";
   }

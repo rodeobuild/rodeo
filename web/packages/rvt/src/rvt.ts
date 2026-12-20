@@ -23,6 +23,8 @@
 
 import { inflate } from "@rodeo.build/codecs";
 import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type RevitKind = "project" | "family" | "project template" | "family template";
 
@@ -88,8 +90,22 @@ export function isRevitModelName(name: string): boolean {
   return /\.rvt$/i.test(name);
 }
 
-/** What a Revit file says about itself. `name`, the file's name, tells templates apart. Throws when it isn't a Revit file. */
-export function readRevit(bytes: Uint8Array, name = ""): RevitFile {
+/**
+ * The streams readRevit reads, as the module is handed them (rust/src/file.rs): each null where the file has no such
+ * stream or it can't be read. The module reads only these five, so nothing else of the file is copied in.
+ */
+export interface RevitStreams {
+  readonly basic: Uint8Array | null;
+  /** PartAtom: a family's Atom, plain */
+  readonly partAtom: Uint8Array | null;
+  /** ProjectInformation: a project's Atom, zipped */
+  readonly projectInfo: Uint8Array | null;
+  readonly transmission: Uint8Array | null;
+  readonly preview: Uint8Array | null;
+}
+
+/** The streams of a Revit file, read as readRevit reads them. Throws when the file isn't a Revit one. */
+export function revitStreamsOf(bytes: Uint8Array): RevitStreams {
   if (!isCompoundFile(bytes)) throw new Error("this isn't a Revit file");
   const streams = readCompoundFile(bytes);
   const stream = (path: string): Uint8Array | null => {
@@ -107,12 +123,45 @@ export function readRevit(bytes: Uint8Array, name = ""): RevitFile {
   // release the file doesn't give.
   const older = !basic && streams.has("Global/ElemTable") && [...streams.keys()].some((k) => k.startsWith("Partitions/"));
   if (!basic && !older) throw new Error("this isn't a Revit file");
-  const info: BasicInfo = basic ? basicFileInfo(basic) : { release: null, streamVersion: null, build: null, lines: new Map() };
+  return {
+    basic,
+    partAtom: stream("PartAtom"),
+    projectInfo: stream("ProjectInformation"),
+    transmission: stream("TransmissionData"),
+    preview: stream("RevitPreview4.0"),
+  };
+}
 
-  const partAtom = stream("PartAtom");
+/**
+ * What a Revit file says about itself. `name`, the file's name, tells templates apart. Throws when it isn't a Revit file.
+ * The module (op 41) reads the answer from the five streams once it is warm (warm.ts: its code compiled ahead, so the
+ * first call costs no more than the next); until then, and if it ever gives no answer, the TypeScript reads them.
+ */
+export function readRevit(bytes: Uint8Array, name = ""): RevitFile {
+  return revitFileOf(revitStreamsOf(bytes), name);
+}
+
+/** readRevit's answer from the streams: the module's when it is warm, else the TypeScript's (revitFileTs). */
+export function revitFileOf(streams: RevitStreams, name: string): RevitFile {
+  if (wasm.warm(41)) {
+    const routed = wasm.call(41, [name, streams.basic, streams.partAtom, streams.projectInfo, streams.transmission, streams.preview]);
+    if (routed !== NO_WASM) return routed as RevitFile;
+  }
+  return revitFileTs(streams, name);
+}
+
+/** readRevit in TypeScript (the module's fallback, and what it is checked against). */
+export function readRevitTs(bytes: Uint8Array, name = ""): RevitFile {
+  return revitFileTs(revitStreamsOf(bytes), name);
+}
+
+/** readRevit's answer from the streams in TypeScript (the fallback, and what the module is checked against). */
+export function revitFileTs(streams: RevitStreams, name: string): RevitFile {
+  const info: BasicInfo = streams.basic ? basicFileInfo(streams.basic) : { release: null, streamVersion: null, build: null, lines: new Map() };
+
   // a family saved by Revit 2011 or earlier has no PartAtom, so its name says it is one
-  const family = partAtom !== null || /\.rfa$/i.test(name);
-  const atomBytes = partAtom ?? zipEntry(stream("ProjectInformation"));
+  const family = streams.partAtom !== null || /\.rfa$/i.test(name);
+  const atomBytes = streams.partAtom ?? zipEntry(streams.projectInfo);
   const atom = atomBytes ? parseXml(new TextDecoder().decode(atomBytes)) : null;
   const entry = atom ? child(atom, "entry") : null;
 
@@ -130,8 +179,8 @@ export function readRevit(bytes: Uint8Array, name = ""): RevitFile {
     info: entry ? featureParams(entry) : [],
     category: entry ? familyCategory(entry) : null,
     types: entry ? familyTypes(entry) : [],
-    links: links(stream("TransmissionData")),
-    preview: preview(stream("RevitPreview4.0")),
+    links: links(streams.transmission),
+    preview: preview(streams.preview),
   };
 }
 

@@ -4,16 +4,23 @@
 // drawing's north, so the diagram reads straight onto the plan it sits beside.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { seasons, solarSky, sunDay, sunPosition, sunSky, utc } from "../astro.ts";
-import { circle, compass, fill, line, pen, polygon, polyline, pt, text, type Item } from "../draw.ts";
+import { seasons, sunDay, sunPosition, sunSky, utc } from "@rodeo.build/astro/astro";
+import { circle, compass, fill, line, pen, polygon, polyline, pt, text, type Item } from "@rodeo.build/site/draw";
+import { sunCurves, type SunCurve, type SunProjection } from "@rodeo.build/site/sunCurves";
 import { registerStudy } from "../engine.ts";
-import { placeFields, placeOf, type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";
-import { clock, dateLabel, dateShort, deg, finish, heavier, instant, legend, placeLabel, span, sunDisc, zoneLabel, type LegendRow } from "../kit.ts";
-import { ramp } from "../style.ts";
+import { placeFields, placeOf, type BuildContext, type DateParts, type StudyKind, type Values } from "@rodeo.build/site/kind";
+import { clock, dateLabel, dateShort, deg, finish, heavier, instant, legend, placeLabel, span, sunDisc, zoneLabel, type LegendRow } from "@rodeo.build/site/kit";
+import { ramp } from "@rodeo.build/site/style";
+import { startSiteWasm } from "../../../app/siteWasm.ts";
 
-type Projection = "stereographic" | "equidistant" | "orthographic";
+type Projection = SunProjection;
 
-/** How far from the centre an altitude falls, as a fraction of the horizon's radius. */
+/** The sun's declination on a date, at noon UTC. */
+function declinationOn(d: DateParts): number {
+  return sunPosition(utc(d.year, d.month, d.day, 12)).dec;
+}
+
+/** How far from the centre an altitude falls, as a fraction of the horizon's radius (the sky's grid and labels). */
 function radial(projection: Projection, altitude: number): number {
   const a = Math.max(0, Math.min(90, altitude));
   if (projection === "equidistant") return (90 - a) / 90;
@@ -21,22 +28,15 @@ function radial(projection: Projection, altitude: number): number {
   return Math.tan((((90 - a) / 2) * Math.PI) / 180);
 }
 
-/** The sun's declination on a date, at noon UTC. */
-function declinationOn(d: DateParts): number {
-  return sunPosition(utc(d.year, d.month, d.day, 12)).dec;
-}
-
-/** The sun's path on a day of declination `dec` as points from rising to setting, in solar time; empty when it stays down. */
-function dayPath(dec: number, latitude: number, place: (altitude: number, azimuth: number) => Pt): Pt[] {
-  const out: Pt[] = [];
-  for (let h = 0; h <= 24 + 1e-9; h += 1 / 12) {
-    const s = solarSky(dec, h, latitude);
-    if (s.altitude >= 0) out.push(place(s.altitude, s.azimuth));
-  }
-  return out;
+/** The sun's path on a day of declination `dec`, in solar time: the hours 0 to 24 by 1/12, as one curve. */
+function dayCurve(dec: number): SunCurve {
+  const hours: number[] = [];
+  for (let h = 0; h <= 24 + 1e-9; h += 1 / 12) hours.push(h);
+  return { decs: hours.map(() => dec), hours };
 }
 
 function build(v: Values, ctx: BuildContext): Item[] {
+  startSiteWasm();
   const st = ctx.style;
   const place = placeOf(v);
   const date = v.date("Date");
@@ -63,9 +63,23 @@ function build(v: Values, ctx: BuildContext): Item[] {
   }
   const today = declinationOn(date);
 
+  // every curve of the diagram in one call (the Rust in site, or its TypeScript): the wash's two edges, each path, the
+  // chosen day and, when they are drawn, the hour lines and the sun each hour is named at
+  const hourLines = v.bool("HourLines") && st.grid;
+  const hourDecs: number[] = [];
+  for (let dec = -23.44; dec <= 23.44 + 1e-9; dec += 23.44 / 12) hourDecs.push(dec);
+  const curves: SunCurve[] = [dayCurve(23.44 * (north ? 1 : -1)), dayCurve(-23.44 * (north ? 1 : -1)), ...paths.map((p) => dayCurve(p.dec)), dayCurve(today)];
+  const hourFirst = curves.length;
+  if (hourLines) {
+    for (let h = 4; h <= 20; h++) curves.push({ decs: hourDecs, hours: hourDecs.map(() => h) });
+    for (let h = 4; h <= 20; h++) curves.push({ decs: [23.44 * (north ? 1 : -1)], hours: [h] });
+  }
+  const drawn = sunCurves(projection, R, ctx.north, place.latitude, curves);
+  const pathFirst = 2;
+
   // the wash between the highest and lowest paths: the part of the sky the sun ever crosses
-  const hi = dayPath(23.44 * (north ? 1 : -1), place.latitude, at);
-  const lo = dayPath(-23.44 * (north ? 1 : -1), place.latitude, at);
+  const hi = drawn.points[0]!;
+  const lo = drawn.points[1]!;
   if (hi.length > 2) {
     // from one path's end round the horizon to the other's, the short way
     const along = (a: Pt, b: Pt): Pt[] => {
@@ -100,16 +114,12 @@ function build(v: Values, ctx: BuildContext): Item[] {
   }
 
   // the solar hours: where the sun stands at each hour through the year
-  if (v.bool("HourLines") && st.grid) {
+  if (hourLines) {
     for (let h = 4; h <= 20; h++) {
-      const pts: Pt[] = [];
-      for (let dec = -23.44; dec <= 23.44 + 1e-9; dec += 23.44 / 12) {
-        const s = solarSky(dec, h, place.latitude);
-        if (s.altitude >= 0) pts.push(at(s.altitude, s.azimuth));
-      }
+      const pts = drawn.points[hourFirst + h - 4]!;
       if (pts.length > 1) items.push(polyline(pts, h === 12 ? st.thin : st.hair));
       // each hour named beside the high end of its line
-      const top = solarSky(23.44 * (north ? 1 : -1), h, place.latitude);
+      const top = drawn.sky[hourFirst + 17 + h - 4]![0]!;
       if (st.labels && top.altitude > 4) {
         const p = at(top.altitude, top.azimuth);
         const out = Math.hypot(p.x, p.y) || 1;
@@ -120,11 +130,11 @@ function build(v: Values, ctx: BuildContext): Item[] {
 
   // the paths, then the chosen day's over them
   const weight = st.look === "abstract" ? 1.6 : 1;
-  for (const p of paths) {
-    const pts = dayPath(p.dec, place.latitude, at);
+  paths.forEach((p, i) => {
+    const pts = drawn.points[pathFirst + i]!;
     if (pts.length > 1) items.push(polyline(pts, pen(p.color, 0.4 * st.weight * weight)));
-  }
-  const todayPts = dayPath(today, place.latitude, at);
+  });
+  const todayPts = drawn.points[pathFirst + paths.length]!;
   if (todayPts.length > 1) items.push(polyline(todayPts, heavier(st.data, 1.3 * weight)));
 
   // the sun at the date and clock time

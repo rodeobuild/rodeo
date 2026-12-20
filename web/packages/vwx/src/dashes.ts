@@ -2,7 +2,9 @@
 // line types, PDF dashes, a Rhino or other model file's linetypes). No DOM and nothing else imported, so a small
 // module can make line types without loading a reader.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { EditSession } from "./index.ts";
+import { wasm } from "./wasm.ts";
 
 /** A dot in a line type, in paper inches, when it becomes a Rodeo line type. */
 const DOT = 0.01;
@@ -13,8 +15,56 @@ const MAX_PAIRS = 5;
  * A line type's pattern, as DXF writes one (dashes positive, gaps negative, dots 0) as a Rodeo line type's:
  * alternating dash and gap lengths in paper inches (`k` per file unit), from a dash, neighbours of
  * one kind run together and a dot a short dash; at most MAX_PAIRS pairs. Null when it has no gap.
+ * Runs in Rust (dashes.rs, op 1400) once the module is in use.
  */
 export function paperDashes(pattern: readonly number[], k: number): number[] | null {
+  const out = wasm.call(1400, [pattern, k]);
+  return out === NO_WASM ? paperDashesTs(pattern, k) : (out as number[] | null);
+}
+
+/**
+ * paperDashes for many patterns at one scale, in one module call (op 1429, dashes.rs): one result per pattern, in order.
+ * dashesCache gathers a file's patterns into one of these.
+ */
+export function paperDashesMany(patterns: readonly (readonly number[])[], k: number): (number[] | null)[] {
+  const out = wasm.call(1429, [patterns, k]);
+  return out === NO_WASM ? patterns.map((p) => paperDashesTs(p, k)) : (out as (number[] | null)[]);
+}
+
+/**
+ * The paperDashes results of one scale, kept by pattern. `prime` takes a file's patterns and works out the ones not yet
+ * kept in one module call (paperDashesMany); `of` answers from the kept results, or one call for a pattern not primed.
+ */
+export function dashesCache(k: number): { prime(patterns: readonly (readonly number[])[]): void; of(pattern: readonly number[]): number[] | null } {
+  const kept = new Map<string, number[] | null>();
+  return {
+    prime(patterns) {
+      const seen = new Set<string>();
+      const todo: (readonly number[])[] = [];
+      for (const p of patterns) {
+        const key = p.join(",");
+        if (kept.has(key) || seen.has(key)) continue;
+        seen.add(key);
+        todo.push(p);
+      }
+      if (todo.length === 0) return;
+      const got = paperDashesMany(todo, k);
+      todo.forEach((p, i) => kept.set(p.join(","), got[i]));
+    },
+    of(pattern) {
+      const key = pattern.join(",");
+      return kept.has(key) ? kept.get(key)! : paperDashes(pattern, k);
+    },
+  };
+}
+
+/** A style maker: the line style of one item (a line type, or a pattern), and `prime` to gather a list's patterns first. */
+export interface StyleMaker<T> {
+  (item: T): number;
+  prime(items: readonly T[]): void;
+}
+
+export function paperDashesTs(pattern: readonly number[], k: number): number[] | null {
   const runs: { dash: boolean; len: number }[] = [];
   for (const d of pattern) {
     const dash = d >= 0;
@@ -49,10 +99,11 @@ export function lineStyleMaker(
   mmPerUnit: number,
   layerScale: number,
   previews: (dashes: readonly number[]) => ReadonlyMap<number, Uint8Array> = () => new Map(),
-): (lt: NamedDashes | null) => number {
+): StyleMaker<NamedDashes | null> {
   const made = new Map<string, number>();
-  return (lt) => {
-    const dashes = lt ? paperDashes(lt.dashes, mmPerUnit / 25.4 / (layerScale > 0 ? layerScale : 1)) : null;
+  const dashesOf = dashesCache(mmPerUnit / 25.4 / (layerScale > 0 ? layerScale : 1));
+  const styleOf = (lt: NamedDashes | null): number => {
+    const dashes = lt ? dashesOf.of(lt.dashes) : null;
     if (!lt || !dashes) return 2;
     const key = `${lt.name}|${dashes.join(",")}`;
     const known = made.get(key);
@@ -62,7 +113,7 @@ export function lineStyleMaker(
     let style = same?.style ?? 2;
     if (!same) {
       const taken = (n: string): boolean =>
-        s.doc.classes().some((c) => c.name === n) || s.doc.layers().some((l) => l.name === n) || s.doc.resources().some((r) => r.name === n);
+        (s.doc.classRefs ? s.doc.classRefs() : s.doc.classes()).some((c) => c.name === n) || s.doc.layers().some((l) => l.name === n) || s.doc.resources().some((r) => r.name === n);
       const name = [lt.name, ...[2, 3, 4, 5, 6, 7, 8, 9].map((k) => `${lt.name} ${k}`)].find((n) => !taken(n));
       try {
         if (name) style = -s.createLineType(name, dashes, previews(dashes));
@@ -73,4 +124,7 @@ export function lineStyleMaker(
     made.set(key, style);
     return style;
   };
+  return Object.assign(styleOf, {
+    prime: (lts: readonly (NamedDashes | null)[]) => dashesOf.prime(lts.flatMap((lt) => (lt ? [lt.dashes] : []))),
+  });
 }

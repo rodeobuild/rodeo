@@ -15,7 +15,7 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { BaseTool, type PointerInfo, type Painter, type ToolModes, type ToolSetting, type ToolSettingValue } from "../tools.ts";
 import "./sliceOverlay.ts";
-import { autoSlices, aspectRect, clampRect, containsPoint, defaultSliceName, divideRect, gridFromCuts, handleAt, moveRect, numberLabel, type PxPoint, type PxRect, resizeRect, type SliceHandle, type SliceStyle, sizeOf, sizeRect, snapRect, uniqueNames } from "./sliceMath.ts";
+import { autoSlices, aspectRect, clampRect, containsPoint, defaultSliceName, divideRect, gridFromCuts, handleAt, moveRect, numberLabel, type PxPoint, type PxRect, resizeRect, type SliceHandle, type SliceStyle, sizeOf, sizeRect, snapRect, uniqueNames } from "@rodeo.build/raster/sliceMath";
 import {
   fileBaseName,
   newSliceId,

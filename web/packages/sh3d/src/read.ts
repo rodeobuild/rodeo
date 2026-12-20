@@ -20,9 +20,11 @@
 
 import earcut from "earcut";
 import { outward, subtractMeshes } from "@rodeo.build/vwx/csg";
-import { parseCollada, parseKmz } from "@rodeo.build/collada";
-import { baseKey, decodeText as objText, unfoldTree, type MeshPart, type MeshTexture } from "@rodeo.build/format";
-import { parse3ds } from "@rodeo.build/3ds";
+import { parseCollada, parseKmzYUp } from "@rodeo.build/collada";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+import { baseKey, decodeText as objText, triangleRows, unfoldTree, type MeshPart, type MeshTexture, facesOf, flatFaces, type MeshPartDraft, flatPart, uvsOfPart } from "@rodeo.build/format";
+import { parse3dsYUp } from "@rodeo.build/3ds";
 import { parseObj, parseObjZip } from "@rodeo.build/obj";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
 import { pathOutlines, prismTriangles, type Pt } from "./sh3dOutline.ts";
@@ -111,6 +113,20 @@ function num(s: string | undefined, fallback: number): number {
   if (s === undefined || s.trim() === "") return fallback;
   const v = Number(s);
   return Number.isFinite(v) ? v : fallback;
+}
+
+/** Math.min over a list, by a loop: a spread of a long outline's points passes too many arguments for the engine. */
+function minOf(xs: readonly number[]): number {
+  let m = Infinity;
+  for (const x of xs) m = Math.min(m, x);
+  return m;
+}
+
+/** Math.max over a list, by a loop (see minOf). */
+function maxOf(xs: readonly number[]): number {
+  let m = -Infinity;
+  for (const x of xs) m = Math.max(m, x);
+  return m;
 }
 
 /** A material colour as Sweet Home 3D takes it: undefined when its ARGB's alpha byte is zero (HomePieceOfFurniture3D). */
@@ -402,7 +418,7 @@ function frontOutline(parts: readonly MeshPart[], R: readonly number[]): Pt[][] 
   const polys: Polygon[] = [];
   let corners = 0;
   for (const p of parts) {
-    for (const f of p.faces) {
+    for (const f of facesOf(p)) {
       corners += f.length / 3;
       if (corners >= FRONT_OUTLINE_CORNERS) return undefined;
       const flat: number[] = [];
@@ -536,9 +552,7 @@ function cutterMeshes(o: Opening, t: number): number[][] {
 function carve(faces: number[][], cuts: number[][]): number[][] | undefined {
   const res = subtractMeshes(faces.flat(), cuts);
   if (!res) return undefined;
-  const out: number[][] = [];
-  for (let i = 0; i + 8 < res.triangles.length; i += 9) out.push(Array.from(res.triangles.subarray(i, i + 9)));
-  return out;
+  return triangleRows(res.triangles);
 }
 
 /**
@@ -674,29 +688,104 @@ function modelKind(bytes: Uint8Array): "3ds" | "zip" | "collada" | "obj" | null 
   return null;
 }
 
+// the module's warm-up (op 2 here, ops 0 and 1 on a made-up home) is given to the slot in index.ts
+
 /**
  * A Collada model's faces as parts in y up, the frame a furniture model is placed in. A file with lines (a SketchUp
  * model's edges) comes back as a tree whose faces sit on the tree, not in its parts, so the tree is unfolded
  * through its instances first; the result is z up (a z-up file, or any tree), and it is turned to y up by
  * (x, y, z) to (x, z, -y), a rotation, so each face keeps its winding. The lines are not drawn.
+ * In TypeScript; yUpModel (below) is the same model, its corners turned in sh3d.wasm when the module is in use.
  */
-export function yUpModel(file: MeshFile): MeshFile {
+export function yUpModelTs(file: MeshFile): MeshFile {
   const z = file.frame?.yUp === false || file.tree !== undefined;
   if (!z) return file;
   const flat = file.tree ? unfoldTree(file.tree) : file.parts;
-  const turn = (f: number[]): number[] => {
-    const out = new Array<number>(f.length);
-    for (let i = 0; i + 2 < f.length; i += 3) {
-      out[i] = f[i];
-      out[i + 1] = f[i + 2];
-      out[i + 2] = -f[i + 1];
-    }
-    return out;
-  };
   const { tree: _tree, ...rest } = file;
   return {
     ...rest,
-    parts: flat.map((p) => ({ ...p, faces: p.faces.map(turn) })),
+    parts: flat.map(turnFlatPart),
+    frame: { mm: file.frame?.mm ?? 1, yUp: true },
+  };
+}
+
+/**
+ * A flat part with each face turned (x, y, z) to (x, z, -y), its other keys where they are. A face whose length is not a
+ * multiple of 3 (no reader gives one) ends in 0s, not holes, as model.rs's y_up has it. The corners are turned in one
+ * Float64Array, face by face, with no array a face (y_up_flat.rs turns the same numbers).
+ */
+function turnFlatPart(p: MeshPart): MeshPart {
+  const { starts, xyz: src } = p;
+  const n = starts.length - 1;
+  const xyz = new Float64Array(starts[n]!);
+  for (let f = 0; f < n; f++) {
+    const e = starts[f + 1]!;
+    let i = starts[f]!;
+    for (; i + 2 < e; i += 3) {
+      xyz[i] = src[i]!;
+      xyz[i + 1] = src[i + 2]!;
+      xyz[i + 2] = -src[i + 1]!;
+    }
+    for (; i < e; i++) xyz[i] = 0;
+  }
+  return { ...p, xyz, starts };
+}
+
+/**
+ * yUpModel: the model in y up, the same to the bit as yUpModelTs. With sh3d.wasm in use, only the corners cross: one
+ * Float64Array of every part's corners end to end and the faces' starts over them, turned in the module (operation 2,
+ * y_up.rs), and each part takes its subarray of the answer. Routed without a size gate: it wins at every size measured
+ * (RUST-COVERAGE.md).
+ */
+// Unrouted: the module's operation 2 (yUpModelInModule) is measured slower than this on every size up to 300,000 corners
+// and on the first call at every size (RUST-COVERAGE, 2026-12-16), so the reader keeps the TypeScript turn.
+export function yUpModel(file: MeshFile): MeshFile {
+  return yUpModelTs(file);
+}
+
+/** yUpModel in sh3d.wasm (operation 2): strict throws when the module is not in use or hands the model over, else NO_WASM. */
+export function yUpModelInModule(file: MeshFile, strict: boolean): MeshFile | typeof NO_WASM {
+  const z = file.frame?.yUp === false || file.tree !== undefined;
+  if (!z) return file;
+  const flat = file.tree ? unfoldTree(file.tree) : file.parts;
+  // the corners end to end, each part's starts as they are (counted in its own corners), and where each part's corners
+  // and starts begin: the module turns the faces, JavaScript runs no loop over them
+  let total = 0;
+  let runs = 0;
+  for (const p of flat) {
+    total += p.starts[p.starts.length - 1]!;
+    runs += p.starts.length;
+  }
+  const xyz = new Float64Array(total);
+  const starts = new Uint32Array(runs);
+  const bases = new Uint32Array(flat.length);
+  const sat = new Uint32Array(flat.length + 1);
+  let base = 0;
+  let s = 0;
+  for (let i = 0; i < flat.length; i++) {
+    const p = flat[i]!;
+    const n = p.starts[p.starts.length - 1]!;
+    xyz.set(p.xyz.length === n ? p.xyz : p.xyz.subarray(0, n), base);
+    starts.set(p.starts, s);
+    bases[i] = base;
+    sat[i] = s;
+    base += n;
+    s += p.starts.length;
+  }
+  sat[flat.length] = runs;
+  const turned = strict ? wasm.strict(2, [xyz, starts, bases, sat], { oneBuffer: true }) : wasm.call(2, [xyz, starts, bases, sat], { oneBuffer: true });
+  if (turned === NO_WASM) return NO_WASM;
+  const out = turned as Float64Array;
+  const { tree: _tree, ...rest } = file;
+  let at = 0;
+  return {
+    ...rest,
+    parts: flat.map((p) => {
+      const n = p.starts[p.starts.length - 1]!;
+      const xyzOut = out.subarray(at, at + n);
+      at += n;
+      return { ...p, xyz: xyzOut };
+    }),
     frame: { mm: file.frame?.mm ?? 1, yUp: true },
   };
 }
@@ -816,7 +905,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       try {
         let file: MeshFile | null = null;
         // a 3DS model is z up in its file: Max3DSLoader turns it by rotX(-PI/2) before the piece is sized and placed
-        if (kind === "3ds") file = yUpModel({ ...parse3ds(bytes, siblings), frame: { mm: 1, yUp: false } });
+        if (kind === "3ds") file = yUpModel(parse3dsYUp(bytes, siblings));
         else if (kind === "obj") file = parseObj(objText(bytes), siblings, path.split("/").pop()?.replace(/\.obj$/i, ""));
         else if (kind === "collada") {
           // a picture is named relative to the model's folder, in its own subfolder too (a model/ folder beside
@@ -832,7 +921,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
         } else if (kind === "zip") {
           const inner = unzip(bytes);
           const innerNames = [...inner.keys()];
-          if (innerNames.some((p) => /\.dae$/i.test(p))) file = yUpModel(parseKmz(bytes));
+          if (innerNames.some((p) => /\.dae$/i.test(p))) file = yUpModel(parseKmzYUp(bytes));
           else if (innerNames.some((p) => /\.obj$/i.test(p))) file = parseObjZip(bytes);
         }
         result = file ? { path, kind: kind ?? "", bytes, file } : "unknown model format";
@@ -908,10 +997,10 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       depth: D,
       reach: Math.hypot(W, D) / 2,
       both: el.attrs.wallCutOutOnBothSides === "true",
-      lx0: Math.min(...lxs),
-      lx1: Math.max(...lxs),
-      zLo: Math.min(...zs),
-      zHi: Math.max(...zs),
+      lx0: minOf(lxs),
+      lx1: maxOf(lxs),
+      zLo: minOf(zs),
+      zHi: maxOf(zs),
       outline,
       unread,
     };
@@ -957,6 +1046,12 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     const h0 = num(w.attrs.height, wallHeight);
     const h1 = num(w.attrs.heightAtEnd, h0);
     const arc = num(w.attrs.arcExtent, 0);
+    // no wall sweeps more than two turns (Sweet Home 3D's own limit is one): a longer arc would be sampled into millions of
+    // segments, so it is counted and the wall is left out
+    if (Math.abs(arc) > 4 * Math.PI) {
+      skip("wall with an arc of more than two turns");
+      continue;
+    }
     const zb = lv.elevation;
     // stations along the wall's centre: the sides at each, as plan points (left, right), in centimetres
     let left: [number, number][];
@@ -1032,7 +1127,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
         }
       }
       const colour = colourOf(w.attrs.leftSideColor) ?? colourOf(w.attrs.rightSideColor) ?? colourOf(w.attrs.topColor) ?? GREY;
-      parts.push({ name: w.attrs.id ?? "Wall", faces, color: colour, tag: "Walls", group: groupOf(lv) });
+      parts.push({ name: w.attrs.id ?? "Wall", ...flatFaces(faces), color: colour, tag: "Walls", group: groupOf(lv) });
       continue;
     }
     const top = (i: number): number => zb + h0 + ((h1 - h0) * i) / N;
@@ -1063,8 +1158,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     // the quads above are not wound the same way throughout (a signed volume of the plain arc comes out negative), so the
     // arc is turned outward first: csg.ts turns each connected piece round by its volume
     const turned = outward(faces.flat(), 0.01);
-    const outwardFaces: number[][] = [];
-    for (let i = 0; i + 8 < turned.length; i += 9) outwardFaces.push(Array.from(turned.subarray(i, i + 9)));
+    const outwardFaces = triangleRows(turned);
     let wallFaces = outwardFaces;
     if (curvedCuts.length) {
       const cut = carve(outwardFaces, curvedCuts.flatMap((o) => cutterMeshes(o, t)));
@@ -1077,7 +1171,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       }
     }
     const colour = colourOf(w.attrs.leftSideColor) ?? colourOf(w.attrs.rightSideColor) ?? colourOf(w.attrs.topColor) ?? GREY;
-    parts.push({ name: w.attrs.id ?? "Wall", faces: wallFaces, color: colour, tag: "Walls", group: groupOf(lv) });
+    parts.push({ name: w.attrs.id ?? "Wall", ...flatFaces(wallFaces), color: colour, tag: "Walls", group: groupOf(lv) });
   }
 
   // ---- stairs: the cut-outs that open the floors and ceilings above them (Room3D.getVisibleStaircases) ----
@@ -1174,8 +1268,8 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     // ceilingVisible and floorVisible default to true (SweetHome3D.dtd): drawn unless the home says false
     if (r.attrs.floorVisible !== "false") slab(triangles(floorCuts), lv.elevation, floorFaces, true);
     if (r.attrs.ceilingVisible !== "false") slab(triangles(ceilCuts), ceilZ, ceilFaces, false);
-    if (floorFaces.length) parts.push({ name: r.attrs.name ?? "Floor", faces: floorFaces, color: floorColour, tag: "Floors", group });
-    if (ceilFaces.length) parts.push({ name: r.attrs.name ?? "Ceiling", faces: ceilFaces, color: ceilColour, tag: "Ceilings", group });
+    if (floorFaces.length) parts.push({ name: r.attrs.name ?? "Floor", ...flatFaces(floorFaces), color: floorColour, tag: "Floors", group });
+    if (ceilFaces.length) parts.push({ name: r.attrs.name ?? "Ceiling", ...flatFaces(ceilFaces), color: ceilColour, tag: "Ceilings", group });
   }
 
   // ---- models ----
@@ -1312,7 +1406,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     const lo: V = [Infinity, Infinity, Infinity];
     const hi: V = [-Infinity, -Infinity, -Infinity];
     for (const p of use.file.parts) {
-      for (const f of p.faces) {
+      for (const f of facesOf(p)) {
         for (let i = 0; i + 2 < f.length; i += 3) {
           const r = rotate([f[i], f[i + 1], f[i + 2]]);
           for (let k = 0; k < 3; k++) {
@@ -1361,7 +1455,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       return ltr ? [sx * (r[0] - lo[0]), ty * (r[1] - lo[1]) + tz * (lo[2] + size[2] - r[2])] : [sx * r[0], ty * r[1] - tz * r[2]];
     };
     const generatedUvs = (p: MeshPart, spec: TextureSpec): number[][] =>
-      p.faces.map((f) => {
+      facesOf(p).map((f) => {
         const out: number[] = [];
         for (let i = 0; i + 2 < f.length; i += 3) {
           const r = rotate([f[i], f[i + 1], f[i + 2]]);
@@ -1371,7 +1465,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
         return out;
       });
     for (const p of use.file.parts) {
-      const faces = p.faces.map((f) => {
+      const faces = facesOf(p).map((f) => {
         const out: number[] = [];
         for (let i = 0; i + 2 < f.length; i += 3) out.push(...place(rotate([f[i], f[i + 1], f[i + 2]])));
         return out;
@@ -1385,7 +1479,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
         if (split) extraTexture = (split.extraBase ?? 0) + p.texture;
         else texture = p.texture + m.textureBase;
       }
-      let uvs = texture !== undefined || extraTexture !== undefined ? p.uvs : undefined;
+      let uvs = texture !== undefined || extraTexture !== undefined ? uvsOfPart(p) : undefined;
       // the material this part uses: an OBJ read by material gives it (materialOf); a Collada or 3DS part carries its own
       // (no second read, as the parts are the model's own). A material child of that name colours or textures the part:
       // a colour replaces the part's colour and texture; a texture replaces its texture, and a shininess alone changes
@@ -1404,10 +1498,10 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
           texture = undefined;
           extraTexture = index;
           color = undefined;
-          uvs = p.uvs !== undefined && p.texture !== undefined ? p.uvs.map((face) => ownUvs(face, spec)) : generatedUvs(p, spec);
+          uvs = p.uvs !== undefined && p.texture !== undefined ? (uvsOfPart(p) ?? []).map((face) => ownUvs(face, spec)) : generatedUvs(p, spec);
         }
       }
-      const part: MeshPart = {
+      const part: MeshPartDraft = {
         name,
         faces,
         color,
@@ -1417,8 +1511,9 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
         tag,
         group,
       };
-      parts.push(part);
-      if (extraTexture !== undefined) deferred.push({ part, extra: extraTexture });
+      const done = flatPart(part);
+      parts.push(done);
+      if (extraTexture !== undefined) deferred.push({ part: done, extra: extraTexture });
     }
   };
 

@@ -3,7 +3,7 @@
 // Solids are drawn as their plan outlines (their top faces, in their colour).
 
 import type { Pt } from "@rodeo.build/vwx";
-import { bounds, type Box, type Item, type Pen } from "./draw.ts";
+import { bounds, type Box, type Item, type Pen } from "@rodeo.build/site/draw";
 
 /** A smooth curve through `points` (a Catmull-Rom spline as beziers), closed or open. */
 function smoothPath(g: CanvasRenderingContext2D, points: readonly Pt[], closed: boolean): void {

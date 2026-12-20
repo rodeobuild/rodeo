@@ -1,7 +1,7 @@
 // Hand-worked checks for transitions.ts. Run: npx tsx src/features/theatre/scenes/transitions.check.ts
 
 import assert from "node:assert/strict";
-import { DEFAULT_STAGE } from "../stage.ts";
+import { DEFAULT_STAGE } from "@rodeo.build/stage/stageFrame";
 import { clashesAt, crewEstimate, footprint, isStill, moveMatrix, normDeg, overlap, posesAt, rectangleOf, sceneDiff, type Piece, type Scene, shiftSeconds, spikeLegs, spikes, sweep, turnBetween } from "./transitions.ts";
 
 const sq = (x0: number, y0: number, x1: number, y1: number) => [

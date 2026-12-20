@@ -13,7 +13,7 @@
 import type { Pt } from "@rodeo.build/vwx/types";
 import { helveticaWidth } from "@rodeo.build/vwx/helvetica";
 import type { PdfColor, PdfPage, PdfPath, PdfPicture, PdfSubpath, PdfText } from "@rodeo.build/pdf/read";
-import { type Rgb, type SrcRect, maskAlpha, pngRgb, readDib } from "@rodeo.build/codecs";
+import { type Rgb, type SrcRect, darkMaskAlpha, keyedMaskAlpha, pngRgb, readDib } from "@rodeo.build/codecs";
 import { PlusPlayer, plusOnlyFile } from "./emfPlus.ts";
 import { type ClipOp, type Region, clipFill, clipStroke, combine, moveRegion, pathRegion, rectRegion, rectsRegion, regionBox } from "./emfClip.ts";
 import { pictureShow } from "@rodeo.build/vwx/pictureFit";
@@ -24,6 +24,8 @@ export const PT_PER_MM = 72 / 25.4;
 const BEZIER_STEPS = 12;
 /** straight pieces a whole ellipse becomes */
 const ELLIPSE_STEPS = 64;
+/** The most straight pieces an AngleArc record's sweep may become: 2^22 (65,536 turns), past any drawing a sweep means. */
+const MAX_ARC_STEPS = 1 << 22;
 /** an em as a share of a font's cell height (a positive LOGFONT height), and its ascent and descent */
 const EM_PER_CELL = 1 / 1.15;
 export const ASCENT = 0.905;
@@ -1051,7 +1053,7 @@ export class Player {
 
   angleArc(c: Pt, radius: number, startDeg: number, sweepDeg: number): void {
     const pts: Pt[] = [];
-    const n = Math.max(2, Math.ceil((Math.abs(sweepDeg) / 360) * ELLIPSE_STEPS));
+    const n = Math.min(MAX_ARC_STEPS, Math.max(2, Math.ceil((Math.abs(sweepDeg) / 360) * ELLIPSE_STEPS)));
     // its angles run anticlockwise as the picture shows them
     const sign = this.yUp() ? 1 : -1;
     for (let i = 0; i <= n; i++) {
@@ -1221,7 +1223,7 @@ export class Player {
       return;
     }
     if (rop === SRCPAINT) {
-      if (mask && Player.sameBox(mask.dest, dest)) this.placePicture(dest, px, maskAlpha(mask.px, px.width, px.height, dark));
+      if (mask && Player.sameBox(mask.dest, dest)) this.placePicture(dest, px, darkMaskAlpha(mask.px, px.width, px.height));
       else this.skip("bitmap raster operations");
       return;
     }
@@ -1253,7 +1255,7 @@ export class Player {
       this.skip(`bitmaps not read: ${m}`);
       return;
     }
-    this.placePicture(dest, px, maskAlpha(m, px.width, px.height, dark));
+    this.placePicture(dest, px, darkMaskAlpha(m, px.width, px.height));
   }
 
   /** TransparentBlt: the picture drawn into `dest`, with the pixels of the colour `key` (a COLORREF) see-through. */
@@ -1268,7 +1270,7 @@ export class Player {
       return;
     }
     const [kr, kg, kb] = [key & 0xff, (key >>> 8) & 0xff, (key >>> 16) & 0xff];
-    this.placePicture(dest, px, maskAlpha(px, px.width, px.height, (r, g, b) => r !== kr || g !== kg || b !== kb));
+    this.placePicture(dest, px, keyedMaskAlpha(px, px.width, px.height, [kr, kg, kb]));
   }
 
   /** OffsetWindowOrg and OffsetViewportOrg: the origin moved by a logical offset. */
@@ -1413,11 +1415,6 @@ function rgbaOf(px: Rgb, alpha?: Uint8Array): Uint8Array {
     out[4 * i + 3] = alpha ? alpha[i] : 255;
   }
   return out;
-}
-
-/** A pixel is dark (opaque in a mask): its channels' mean is under half. */
-function dark(r: number, g: number, b: number): boolean {
-  return r + g + b < 384;
 }
 
 /** A gradient's vertex: a logical point and its colour. */

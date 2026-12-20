@@ -8,7 +8,7 @@ import { h } from "../dom.ts";
 import { showDialog } from "../menubar.ts";
 import { ACCENT } from "../renderer.ts";
 import { addSurfaceEdit, setSiteEditOnExisting, siteEditOnExisting, siteEditSurface } from "../siteModel.ts";
-import { surfaceElement, type SwaleProfile } from "../siteModelShapes.ts";
+import { surfaceElement, type SwaleProfile } from "@rodeo.build/site/siteModelShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

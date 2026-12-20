@@ -21,6 +21,7 @@ import type { MeshPart } from "@rodeo.build/format";
 import { C4dWalkError, findChunk, walkC4d, type C4dItem, type C4dNode } from "./c4dWalk.ts";
 import { c4dPrimitives, placePoint, primitiveTris, type C4dParams } from "./c4dPrimitives.ts";
 import { c4dMaterials, c4dWrapperColours } from "./c4dMaterials.ts";
+import { FacesBuilder } from "@rodeo.build/format";
 
 const flagValue = (p: C4dParams, id: number) => {
   const v = p.get(id);
@@ -153,38 +154,39 @@ export function readC4d(bytes: Uint8Array, name: string): MeshFile {
       continue;
     }
     if (flagValue(prim.params, 1107)) filleted++;
-    const faces = tris.map((t) => t.flatMap((p) => placePoint(p, prim)));
+    // Cinema 4D's axes are left-handed (x right, y up, z away from the viewer in its front view): z is negated, and each
+    // triangle's corners reversed so it still faces out, before the import's y-up turn, so right stays right and the
+    // front stays the front. Made as each corner goes into the part's flat faces.
+    const faces = new FacesBuilder();
+    for (const t of tris) {
+      faces.face();
+      for (let j = 2; j >= 0; j--) {
+        const [x, y, z] = placePoint(t[j]!, prim);
+        faces.corner(x, y, -z);
+      }
+    }
     const color = wrapperColour.get(prim.wrapper);
-    parts.push({ name: prim.name || prim.kind, faces, ...(color ? { color } : {}) });
+    parts.push({ name: prim.name || prim.kind, ...faces.done(), ...(color ? { color } : {}) });
   }
   for (const [label, n] of prims.other) skipped[label] = (skipped[label] ?? 0) + n;
   for (const o of objects) {
-    const faces: number[][] = [];
+    const faces = new FacesBuilder();
     for (const [a, b, c, d] of o.polygons) {
       const tris: [number, number, number][] = c === d ? [[a, b, c]] : [[a, b, c], [a, c, d]];
       for (const t of tris) {
-        const face: number[] = [];
-        for (const idx of t) {
-          if (idx < 0 || idx >= o.points.length) throw new Error(`${name}: polygon index ${idx} past ${o.points.length} points`);
-          face.push(...o.points[idx]);
+        for (const idx of t) if (idx < 0 || idx >= o.points.length) throw new Error(`${name}: polygon index ${idx} past ${o.points.length} points`);
+        // the same flip as the primitives': reversed corners, z negated
+        faces.face();
+        for (let j = 2; j >= 0; j--) {
+          const p = o.points[t[j]!]!;
+          faces.corner(p[0]!, p[1]!, -p[2]!);
         }
-        faces.push(face);
       }
     }
     const color = wrapperColour.get(o.wrapper);
-    parts.push({ name: o.name || `Object ${o.at}`, faces, ...(color ? { color } : {}) });
+    parts.push({ name: o.name || `Object ${o.at}`, ...faces.done(), ...(color ? { color } : {}) });
   }
   if (unread > 0) skipped["polygon object"] = unread;
-  // Cinema 4D's axes are left-handed (x right, y up, z away from the viewer in its front view): z is negated, and each
-  // triangle's corners reversed so it still faces out, before the import's y-up turn, so right stays right and the
-  // front stays the front
-  for (const part of parts) {
-    part.faces = part.faces.map((f) => {
-      const out: number[] = [];
-      for (let i = f.length - 3; i >= 0; i -= 3) out.push(f[i], f[i + 1], -f[i + 2]);
-      return out;
-    });
-  }
   const warnings = filleted ? [`${filleted === 1 ? "1 cube is" : `${filleted} cubes are`} drawn without its fillet (rounded edges)`] : [];
   return { parts, skipped, frame: { mm: 10, yUp: true }, ...(warnings.length ? { warnings } : {}) };
 }

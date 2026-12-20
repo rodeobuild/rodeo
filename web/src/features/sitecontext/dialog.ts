@@ -15,21 +15,22 @@ import { attempt, setActiveLayer } from "../../app/commands.ts";
 import { h } from "../../app/dom.ts";
 import { t, tJoined } from "../../app/i18n.ts";
 import { documentGeoref, setDocumentGeoref } from "../../app/georef.ts";
-import { drawingToGeo, geoToDrawing, georefThrough, type Georef } from "../../app/geoShapes.ts";
+import { drawingToGeo, geoToDrawing, georefThrough, type Georef } from "@rodeo.build/site/geoShapes";
 import { addSiteModelFrom } from "../../app/siteModel.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
 import { ANCHOR_FIELD, ANCHOR_FORMAT, anchorOf, anchorText, AREA_FIELD, areaOfText, areaText } from "./anchor.ts";
-import { boxCentre, boxFromCorners, boxSizeM, boxTooLarge, MAX_SIDE_M, MAX_SIGNED_IN_M, partsOf, type GeoBox } from "./geo.ts";
+import { boxCentre, boxFromCorners, boxSizeM, boxTooLarge, MAX_SIDE_M, MAX_SIGNED_IN_M, partsOf, type GeoBox } from "@rodeo.build/site/geo";
 import { runImport, type ImportResult, type Placement } from "./importer.ts";
-import type { SiteCategory } from "./model.ts";
-import { DEFAULT_BUILDING_M } from "./osm.ts";
+import type { SiteCategory } from "@rodeo.build/site/model";
+import { DEFAULT_BUILDING_M } from "@rodeo.build/site/osm";
 import { BusyError, searchPlaces, type Place } from "./services.ts";
 import { joinReports, writeSiteContext, type WriteReport } from "./writer.ts";
 import { requireSignIn } from "../account/signin.ts";
 import { currentUser, onUser, refreshUser } from "../../platform/api.ts";
 import type { EditSession, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { capturePointer, releasePointer } from "../../app/pointerCapture.ts";
+import { startSiteWasm } from "../../app/siteWasm.ts";
 
 /** The kinds of context, in the order the checklist lists them. */
 const KINDS: readonly { cat: SiteCategory; label: string }[] = [
@@ -75,6 +76,7 @@ let remembered: Omit<Settings, "area"> | null = null;
 
 /** Opens the dialog; resolves when it closes. */
 export function openSiteContextDialog(): Promise<void> {
+  startSiteWasm();
   return new Promise((resolve) => {
     const dialog = new SiteContextDialog(() => resolve());
     dialog.open();

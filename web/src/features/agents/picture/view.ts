@@ -4,12 +4,12 @@
 // an agent can see what a cut-out took before it copies or clears it.
 
 import { layerOf, visibleImages } from "../../../app/raster/layerOps.ts";
-import { flattenLayers, type Grid } from "../../../app/raster/imageMath.ts";
-import { resampleRaster } from "../../../app/raster/resample.ts";
+import { flattenLayers, type Grid } from "@rodeo.build/raster/imageMath";
+import { resampleRaster } from "@rodeo.build/raster/resample";
 import { gridStep } from "../../../app/raster/scripted.ts";
-import { sampleOnGrid } from "../../../app/raster/select/ops.ts";
-import { pixelSelection } from "../../../app/raster/selection.ts";
-import { newRaster, type Raster } from "../../../app/raster/types.ts";
+import { sampleOnGrid } from "@rodeo.build/raster/select/ops";
+import { pixelSelection } from "@rodeo.build/raster/selection";
+import { newRaster, type Raster } from "@rodeo.build/raster/types";
 import type { Picture } from "../look.ts";
 import type { ToolOutput } from "../tools.ts";
 import { canvasOf, gridOf, layerArg, layerName, open, optNum, rect4, type Args } from "./common.ts";

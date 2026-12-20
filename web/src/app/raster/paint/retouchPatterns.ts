@@ -1,7 +1,7 @@
 // The patterns the Pattern Stamp Tool paints with, made in code from the foreground and background
 // colours: Checkerboard, Stripes, Dots, Bricks and Noise, each a small tile that repeats. Pure.
 
-import { newRaster, type Raster, type Rgb } from "../types.ts";
+import { newRaster, type Raster, type Rgb } from "@rodeo.build/raster/types";
 import { hash01 } from "./retouchStamp.ts";
 
 /** The pattern names the Pattern Stamp offers, in the menu's order. */

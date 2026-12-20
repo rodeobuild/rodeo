@@ -6,7 +6,9 @@
 // and its LAS twin give the same points. The decoder's script and WebAssembly load only when a LAZ file is
 // first opened, and each file gets a fresh decoder: one that has aborted on a file cannot be used again.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { VlrRecord } from "./lasVlr.ts";
+import { wasm } from "./wasm.ts";
 
 /** The LASzip VLR's user ID and record ID: it says how the points are compressed. */
 const LASZIP_USER = "laszip encoded";
@@ -55,14 +57,26 @@ function laszipData(bytes: Uint8Array): Uint8Array | undefined {
 
 /** Whether a LAS file's point data is compressed: bit 7 of its point data format byte, or a LASzip record. */
 export function isLaz(bytes: Uint8Array): boolean {
+  const r = wasm.call(1, [bytes]);
+  return r === NO_WASM ? isLazTs(bytes) : (r as boolean);
+}
+
+/** isLaz in TypeScript (the reference las.wasm's operation 1 is checked against). */
+export function isLazTs(bytes: Uint8Array): boolean {
   if (bytes.length < 227) return false;
   return (bytes[104] & 0x80) !== 0 || laszipData(bytes) !== undefined;
 }
 
 /** The LASzip record of a compressed file, as it says how the points are compressed. */
 export function laszipOf(bytes: Uint8Array): LaszipInfo | undefined {
+  const r = wasm.call(2, [bytes]);
+  return r === NO_WASM ? laszipOfTs(bytes) : (r as LaszipInfo | undefined);
+}
+
+/** laszipOf in TypeScript (the reference las.wasm's operation 2 is checked against). */
+export function laszipOfTs(bytes: Uint8Array): LaszipInfo | undefined {
   const data = laszipData(bytes);
-  return data ? laszipInfo(data) : undefined;
+  return data ? laszipInfoTs(data) : undefined;
 }
 
 /** The text of `bytes` at `at`, up to `len` bytes, with its NUL and space padding taken off. */
@@ -74,6 +88,12 @@ function textOf(bytes: Uint8Array, at: number, len: number): string {
 
 /** The LASzip VLR's data as what it says: how the points are compressed, and in which items. */
 export function laszipInfo(data: Uint8Array): LaszipInfo {
+  const r = wasm.call(3, [data]);
+  return r === NO_WASM ? laszipInfoTs(data) : (r as LaszipInfo);
+}
+
+/** laszipInfo in TypeScript (the reference las.wasm's operation 3 is checked against). */
+export function laszipInfoTs(data: Uint8Array): LaszipInfo {
   const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const items: LaszipInfo["items"] = [];
   // The layout: compressor, coder, version (major, minor, revision), options, chunk size, the special EVLR

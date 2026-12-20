@@ -3,7 +3,7 @@
 // text or from a zip of the .obj, its .mtl and pictures. OBJ keeps no units; its points come in as the file gives them.
 
 import { pictureOf, unzip } from "@rodeo.build/codecs";
-import { baseKey, decodeText as objText, type MeshModel, type MeshPart, type MeshTexture, type MeshTreeNode } from "@rodeo.build/format";
+import { baseKey, decodeText as objText, type MeshModel, type MeshPart, type MeshTexture, type MeshTreeNode, flatPart } from "@rodeo.build/format";
 import { evalObjCurve, type ObjCurve } from "./curves.ts";
 import { evalObjSurface, evalObjSurfaceCut, surfaceTriangles, type ObjSurface, type ObjTrimCurve, type ObjTrimGroup, type ObjTrimPiece } from "./surfaces.ts";
 
@@ -121,7 +121,8 @@ const UNREAD_MTL: Readonly<Record<string, string>> = {
 function unreadKind(head: string, words: readonly string[]): string | null {
   if (head.startsWith("map_") && head !== "map_Kd") return "other material map";
   if (head === "Ke") return words.slice(0, 3).some((w) => Number(w) > 0) ? "emissive colour" : null;
-  return UNREAD_MTL[head] ?? null;
+  // an own key only: a line headed `constructor` or `__proto__` is not one of the table's (Object.prototype has them)
+  return Object.hasOwn(UNREAD_MTL, head) ? UNREAD_MTL[head] : null;
 }
 
 /**
@@ -217,7 +218,8 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
   const libraries: string[] = [];
   for (const s of statements) {
     const { head, rest } = split(s);
-    if (head === "mtllib") libraries.push(...libraryNames(rest));
+    // a push per name, not a spread: a spread of more names than the engine takes arguments would throw
+    if (head === "mtllib") for (const n of libraryNames(rest)) libraries.push(n);
   }
   const readLibrary = (name: string): boolean => {
     const bytes = byBase.get(baseKey(name));
@@ -343,11 +345,12 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
   for (const s of statements) {
     const { head, rest, words } = split(s);
     if (head === "v") {
-      const [x, y, z, r, g, b] = words.slice(0, 6).map(Number);
+      // Number(undefined) is NaN: a v line with fewer numbers gives NaN in its missing places, never undefined
+      const [x, y, z, r, g, b] = [0, 1, 2, 3, 4, 5].map((i) => Number(words[i]));
       verts.push(x, y, z);
       rawColors.push(words.length >= 6 && [r, g, b].every(Number.isFinite) ? { r, g, b } : undefined);
     } else if (head === "vt") {
-      const [u, v] = words.slice(0, 2).map(Number);
+      const [u, v] = [Number(words[0]), Number(words[1])];
       uvs.push(u, words.length >= 2 ? v : 0);
     } else if (head === "vn") {
       normals++;
@@ -427,7 +430,7 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
       else if (words[0] === "v") knotsV = words.slice(1).map(Number);
     } else if (head === "vp") {
       // u, then v (0 for a curve's one-dimensional vp); a third value (a weight) is read past, as the curves here are not rational
-      const [u, v] = words.slice(0, 2).map(Number);
+      const [u, v] = [Number(words[0]), Number(words[1])];
       vps.push([u, words.length >= 2 ? v : 0]);
     } else if (head === "curv2") {
       // the next number, from 1 in file order; its vp references are read against the vp count so far
@@ -480,13 +483,13 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
     const mat = b.material ? materials.get(b.material) : undefined;
     const color = b.rawColor ? colourOf(b.rawColor) : b.texture < 0 ? mat?.color : undefined;
     const opacity = mat?.opacity !== undefined && mat.opacity < 1 ? mat.opacity : undefined;
-    parts.push({
+    parts.push(flatPart({
       name,
       faces: b.faces,
       ...(color ? { color } : {}),
       ...(opacity !== undefined ? { opacity } : {}),
       ...(b.texture >= 0 && b.uvs ? { texture: b.texture, uvs: b.uvs } : {}),
-    });
+    }));
   }
 
   const warningsOut = warnings.length ? { warnings } : {};

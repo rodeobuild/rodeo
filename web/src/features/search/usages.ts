@@ -5,7 +5,7 @@
 // viewports on sheet layers that override its visibility. Pure: no DOM.
 
 import type { ObjectInfo, ResourceInfo, VwxDocument } from "@rodeo.build/vwx";
-import { anchorId, isDerivedId, labelOf, namesOf, type Names } from "./describe.ts";
+import { anchorId, isDerivedId, labelOf, namesOf, type Names } from "@rodeo.build/search/describe";
 
 /** Something a usage search looks for. */
 export type UsageTarget =

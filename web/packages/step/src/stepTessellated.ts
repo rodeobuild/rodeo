@@ -7,7 +7,9 @@
 // POLYLINE) for stepPmi.ts. Values are read by a small parser of the argument text, so nested lists and references
 // come out as the file wrote them.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { Statement } from "./stepLayers.ts";
+import { wasm } from "./wasm.ts";
 
 /** A reference to another entity, `#n`. */
 export interface Ref {
@@ -43,6 +45,12 @@ export const TESSELLATED_SURFACE = new Set(["COMPLEX_TRIANGULATED_SURFACE_SET", 
 
 /** Whether an entity type is tessellated geometry a shape can be (a body or a face). */
 export function isTessellatedBody(type: string): boolean {
+  const b = wasm.call(56, type);
+  return b === NO_WASM ? isTessellatedBodyTs(type) : (b as boolean);
+}
+
+/** isTessellatedBody in TypeScript (the reference the module is checked against). */
+export function isTessellatedBodyTs(type: string): boolean {
   return TESSELLATED_BODY.has(type);
 }
 
@@ -323,13 +331,27 @@ const LINE_HOLDERS = new Set(["TESSELLATED_GEOMETRIC_SET", "TESSELLATED_ANNOTATI
  * entities, each followed the same way.
  */
 export function linesOf(ctx: TessContext, id: number, depth = 0): number[][] {
-  const e = ctx.ents.get(id);
-  return e ? linesOfStatement(ctx, e, depth) : [];
+  return linesOfId(ctx, id, depth, { left: 8 * ctx.ents.size + 1024 });
 }
 
-function linesOfStatement(ctx: TessContext, e: Statement, depth: number): number[][] {
+/**
+ * One call's budget of entities to visit: a set followed from each place it is named may be visited again, so a real file's
+ * count is a few times its entities; a set that fans out past this (shared references nested four deep) stops there, with a skip.
+ */
+function linesOfId(ctx: TessContext, id: number, depth: number, budget: { left: number }): number[][] {
+  const e = ctx.ents.get(id);
+  return e ? linesOfStatement(ctx, e, depth, budget) : [];
+}
+
+function linesOfStatement(ctx: TessContext, e: Statement, depth: number, budget: { left: number }): number[][] {
   if (depth > 4) return [];
-  if (e.type === "") return subsOf(e.args).flatMap((sub) => linesOfStatement(ctx, sub, depth + 1));
+  if (budget.left <= 0) {
+    if (budget.left === 0) skip(ctx, "tessellated lines past the visit cap");
+    budget.left = -1;
+    return [];
+  }
+  budget.left--;
+  if (e.type === "") return subsOf(e.args).flatMap((sub) => linesOfStatement(ctx, sub, depth + 1, budget));
   const v = valuesOf(e.args);
   if (e.type === "TESSELLATED_CURVE_SET") {
     const pts = typeof v[1] === "object" && v[1] !== null && "ref" in (v[1] as object) ? pointsOf(ctx, (v[1] as Ref).ref) : null;
@@ -363,7 +385,7 @@ function linesOfStatement(ctx: TessContext, e: Statement, depth: number): number
   const kids = e.type === "TESSELLATED_GEOMETRIC_SET" || e.type === "GEOMETRIC_SET" || e.type === "GEOMETRIC_CURVE_SET" ? listOf(v.find((x) => Array.isArray(x))) : [v[2]];
   return kids.flatMap((k) => {
     const r = (k as Ref | undefined)?.ref;
-    return r === undefined ? [] : linesOf(ctx, r, depth + 1);
+    return r === undefined ? [] : linesOfId(ctx, r, depth + 1, budget);
   });
 }
 

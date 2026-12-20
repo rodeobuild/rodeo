@@ -23,6 +23,13 @@ export interface ObjectAccess {
 export interface Env {
   /** a cell of the same worksheet, 0-based; absent where there is none to read */
   cell?(row: number, col: number): Value;
+  /**
+   * The cells of a range (0-based, inclusive, the corners in either order) that may hold a number or an error, in
+   * row-major order: a superset of those, so a range of 4 billion cells reads only the cells that exist. Every other
+   * cell of the range is empty or holds text or a truth value, and SUM, AVERAGE, MIN and MAX skip those (an empty
+   * cell adds nothing to any of them, so none is walked). Without it a range is walked cell by cell.
+   */
+  cellsIn?(r0: number, c0: number, r1: number, c1: number): readonly (readonly [number, number])[];
   /** another worksheet's cell by the worksheet's name, 0-based */
   sheetCell?(sheet: string, row: number, col: number): Value;
   /** the row and column of the cell holding the formula, 0-based (a sheet reference is kept relative to it) */
@@ -293,6 +300,13 @@ function concat(args: readonly Node[], env: Env): Value {
   return out;
 }
 
+/** every cell of a range, row-major: for an env without cellsIn (a test's own cell function) */
+function walk(r0: number, c0: number, r1: number, c1: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) out.push([r, c]);
+  return out;
+}
+
 /** SUM, AVERAGE, MIN, MAX: over numbers, ranges (whose nulls and text are skipped) and nested values */
 function aggregate(fn: number, args: readonly Node[], env: Env): Value {
   const nums: number[] = [];
@@ -303,12 +317,13 @@ function aggregate(fn: number, args: readonly Node[], env: Env): Value {
       const r1 = Math.max(a.a.row, a.b.row);
       const c0 = Math.min(a.a.col, a.b.col);
       const c1 = Math.max(a.a.col, a.b.col);
-      for (let r = r0; r <= r1; r++) {
-        for (let c = c0; c <= c1; c++) {
-          const v = env.cell(r, c);
-          if (isError(v)) return v;
-          if (typeof v === "number") nums.push(v);
-        }
+      // the cells that exist in the range, row-major (a range can be 4 billion cells long)
+      const cell = env.cell;
+      const at = env.cellsIn ? env.cellsIn(r0, c0, r1, c1) : walk(r0, c0, r1, c1);
+      for (const [r, c] of at) {
+        const v = cell(r, c);
+        if (isError(v)) return v;
+        if (typeof v === "number") nums.push(v);
       }
     } else {
       const v = evaluate(a, env);
@@ -493,10 +508,27 @@ function firstReason(reasons: readonly (string | null)[]): string | null {
 export function evaluateSheet(
   cells: ReadonlyMap<string, Node>,
   base: (row: number, col: number) => Value,
-  envFor: (row: number, col: number) => Omit<Env, "cell" | "at">,
+  envFor: (row: number, col: number) => Omit<Env, "cell" | "cellsIn" | "at">,
+  held: readonly (readonly [number, number])[],
 ): Map<string, Value> {
   const done = new Map<string, Value>();
   const active = new Set<string>();
+  // the cells that may hold a number or an error: the formula cells and the base's `held` cells, row-major
+  const seen = new Set<string>();
+  const occupied: (readonly [number, number])[] = [];
+  const add = (r: number, c: number): void => {
+    if (seen.has(`${r},${c}`)) return;
+    seen.add(`${r},${c}`);
+    occupied.push([r, c]);
+  };
+  for (const key of cells.keys()) {
+    const [r, c] = key.split(",").map(Number) as [number, number];
+    add(r, c);
+  }
+  for (const [r, c] of held) add(r, c);
+  occupied.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const cellsIn = (r0: number, c0: number, r1: number, c1: number): readonly (readonly [number, number])[] =>
+    occupied.filter(([r, c]) => r >= r0 && r <= r1 && c >= c0 && c <= c1);
   const valueAt = (row: number, col: number): Value => {
     const key = `${row},${col}`;
     const known = done.get(key);
@@ -505,7 +537,7 @@ export function evaluateSheet(
     if (node === undefined) return base(row, col);
     if (active.has(key)) return err(ERRORS.CVAL);
     active.add(key);
-    const v = evaluate(node, { ...envFor(row, col), cell: valueAt, at: { row, col } });
+    const v = evaluate(node, { ...envFor(row, col), cell: valueAt, cellsIn, at: { row, col } });
     active.delete(key);
     done.set(key, v);
     return v;

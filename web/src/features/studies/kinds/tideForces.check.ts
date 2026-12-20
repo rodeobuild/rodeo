@@ -5,11 +5,11 @@
 // the captions at known dates, the labels never overlapping, and that every look, palette, hand-drawn
 // and hard setting draws a sound picture.
 
-import { apsides, moonPhase, utc } from "../astro.ts";
-import { bounds, sound, type Item } from "../draw.ts";
+import { apsides, moonPhase, utc } from "@rodeo.build/astro/astro";
+import { bounds, sound, type Item } from "@rodeo.build/site/draw";
 import { renderStudy } from "../engine.ts";
-import { LOOKS, PALETTES } from "../style.ts";
-import { tidalPull } from "../tide.ts";
+import { LOOKS, PALETTES } from "@rodeo.build/site/style";
+import { tidalPull } from "@rodeo.build/astro/tide";
 import { combined, EARTH_OVER_SEA, pullsAt, rangeShare, seaFactor, seaOutline, tideForces } from "./tideForces.ts";
 
 let failures = 0;

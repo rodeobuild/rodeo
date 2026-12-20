@@ -3,14 +3,15 @@
 // Preferences sets. Esc cancels.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist, snapAngle, ANGLE_STEP_DEG } from "../geom.ts";
+import { dist, snapAngle, ANGLE_STEP_DEG } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";
 import { placeVideoCamera, videoCameraSettings } from "../videoCamera.ts";
-import { BODIES, focalOn, FORMATS, LENSES, lensNamed, STANDS, type Stand } from "../videoCameraShapes.ts";
+import { BODIES, focalOn, FORMATS, LENSES, lensNamed, STANDS, type Stand } from "@rodeo.build/stage/videoCameraShapes";
 import { layerScale, preview } from "./detailing.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** a press dragged at least this far is a drag to the turn, not a click */
 const CLICK_PX = 4;
@@ -25,6 +26,7 @@ export class VideoCameraTool extends BaseTool {
   private cursorAt: Pt | null = null;
 
   async preferences(): Promise<void> {
+    startStageWasm();
     const k = videoCameraSettings;
     const v = await toolPrefs("Video Camera Preferences", [
       { kind: "choice", key: "lens", label: "Lens", value: k.lens, options: options(LENSES.map((l) => l.name)), wide: true },

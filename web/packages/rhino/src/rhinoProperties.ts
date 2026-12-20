@@ -7,6 +7,8 @@
 // so it is found where a zlib header begins and inflates to exactly the bits' size (the public files put it 61 bytes in).
 // The bitmap is returned as a PNG (24 and 32 bits per pixel; an 8 bit palette bitmap is not decoded).
 import { crc32, deflate, inflate } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A file's notes: the text, whether it is HTML, whether the notes window is shown, and whether it is locked. */
 export interface RhinoNotes {
@@ -47,6 +49,12 @@ const same = (code: number, want: number): boolean => ((code >>> 0) & ~CRC) === 
  * record is not there, or the bytes don't read; this never throws.
  */
 export function readProperties(bytes: Uint8Array): RhinoProperties {
+  const out = wasm.call(1, [bytes]);
+  return out === NO_WASM ? readPropertiesTs(bytes) : (out as RhinoProperties);
+}
+
+/** The TypeScript reader behind readProperties (properties.rs gives the same to the bit once the module is handed over). */
+export function readPropertiesTs(bytes: Uint8Array): RhinoProperties {
   try {
     return read(bytes);
   } catch {

@@ -49,6 +49,9 @@ export function onHiddenChange(f: () => void): void {
 export function withoutHidden(doc: VwxDocument): VwxDocument {
   const hidden = hiddenObjects();
   if (hidden.size === 0) return doc;
+  // the module's PDF exports read its own copy of the drawing, hidden objects and all: the ids go with the call, and the module
+  // leaves them out (pdf_write/gather.rs). SVG, DXF and the rest stay with the TypeScript, which reads objects() below.
+  const hiddenIds = [...hidden];
   const known = new Map<string, boolean>();
   const isHidden = (o: ObjectInfo): boolean => {
     let v = known.get(o.id);
@@ -63,6 +66,21 @@ export function withoutHidden(doc: VwxDocument): VwxDocument {
     get(target, prop) {
       if (prop === "objects") return (layerId: string) => target.objects(layerId).filter((o) => !isHidden(o));
       if (prop === "model3d") return () => target.model3d().filter((m) => !hidden.has(m.objectId));
+      if (prop === "exportPdfHeld") {
+        const f = Reflect.get(target, prop, target) as ((opts: object) => unknown) | undefined;
+        return typeof f === "function" ? (opts: object) => f.call(target, { ...opts, hidden: hiddenIds }) : undefined;
+      }
+      if (prop === "layersPageHeld") {
+        const f = Reflect.get(target, prop, target) as ((ids: readonly string[], scale: number, warmOnly: boolean, hidden: readonly string[]) => unknown) | undefined;
+        return typeof f === "function" ? (ids: readonly string[], scale: number, warmOnly: boolean) => f.call(target, ids, scale, warmOnly, hiddenIds) : undefined;
+      }
+      // the warm-up of the PDF and page exports holds no hidden objects' answer, so it is the same with or without them
+      if (prop === "warmHeldExport") {
+        const f = Reflect.get(target, prop, target) as ((kind: string, layerIds?: readonly string[]) => unknown) | undefined;
+        return typeof f === "function" ? (kind: string, layerIds?: readonly string[]) => (kind === "pdf" || kind === "page" ? f.call(target, kind, layerIds) : undefined) : undefined;
+      }
+      // the DXF and SVG held exports are not routed for a drawing with hidden objects: the TypeScript makes them
+      if (prop === "exportSvgHeld" || prop === "exportDxfHeld") return undefined;
       const v: unknown = Reflect.get(target, prop, target);
       return typeof v === "function" ? v.bind(target) : v;
     },

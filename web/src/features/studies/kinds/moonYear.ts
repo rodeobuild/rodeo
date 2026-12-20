@@ -5,11 +5,13 @@
 // the base of the upper chart, and the marked date is a line through both.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { apsides, daysInMonth, moonPassage, moonPosition, phaseEvents, sunDay } from "../astro.ts";
-import { circle, fill, line, pen, polygon, polyline, pt, text, textWidth, type Item } from "../draw.ts";
+import { apsides, daysInMonth, moonPassage, moonPosition, moonPositionMany, phaseEvents } from "@rodeo.build/astro/astro";
+import { noonAltitudes } from "@rodeo.build/site/daylight";
+import { startSiteWasm } from "../../../app/siteWasm.ts";
+import { circle, fill, line, pen, polygon, polyline, pt, text, textWidth, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import { placeFields, placeOf, type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";
-import { axes, dateShort, deg, finish, instant, legend, localParts, MONTHS, MONTHS_SHORT, moonDisc, placeLabel, plot, zoneLabel, type LegendRow, type Tick } from "../kit.ts";
+import { placeFields, placeOf, type BuildContext, type DateParts, type StudyKind, type Values } from "@rodeo.build/site/kind";
+import { axes, dateShort, deg, finish, instant, legend, localParts, MONTHS, MONTHS_SHORT, moonDisc, placeLabel, plot, zoneLabel, type LegendRow, type Tick } from "@rodeo.build/site/kit";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -52,17 +54,19 @@ export function fullMoonsOfYear(year: number, latitude: number, longitude: numbe
 
 /** The sun's highest point of each day's noon (clamped at 0 for the polar night), sampled every `stepDays` days of a year. */
 export function sunNoonAltitudes(year: number, latitude: number, longitude: number, zone: number, stepDays = 5): { readonly ms: number; readonly altitude: number }[] {
+  startSiteWasm();
   const days = (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / DAY_MS;
   // every stepDays days, and always the last day of the year so the curve reaches the chart's edge
   const offsets: number[] = [];
   for (let d = 0; d < days; d += stepDays) offsets.push(d);
   if (offsets[offsets.length - 1] !== days - 1) offsets.push(days - 1);
-  return offsets.map((d) => {
+  const locals = offsets.map((d) => {
     const day = new Date(Date.UTC(year, 0, 1 + d));
-    const local = { year: day.getUTCFullYear(), month: day.getUTCMonth() + 1, day: day.getUTCDate() };
-    const sun = sunDay(local.year, local.month, local.day, latitude, longitude, zone);
-    return { ms: instant(local, 12, zone), altitude: Math.max(0, sun.noonAltitude) };
+    return { year: day.getUTCFullYear(), month: day.getUTCMonth() + 1, day: day.getUTCDate() };
   });
+  // every day's sun in one call (noonAltitudes), then each day's instant at noon
+  const altitudes = noonAltitudes(latitude, longitude, zone, locals);
+  return locals.map((local, i) => ({ ms: instant(local, 12, zone), altitude: altitudes[i]! }));
 }
 
 /**
@@ -168,10 +172,9 @@ function build(v: Values, ctx: BuildContext): Item[] {
     items.push(...axes(st, low, boundaries, distTicks, { y: st.numbers ? undefined : "Distance (1,000 km)" }));
     const step = 12 * HOUR_MS;
     const count = Math.round((end - start) / step);
-    const curve: Pt[] = Array.from({ length: count + 1 }, (_, i) => {
-      const ms = start + i * step;
-      return pt(x(ms), low.y(moonPosition(ms).km));
-    });
+    const times = Array.from({ length: count + 1 }, (_, i) => start + i * step);
+    const places = moonPositionMany(times);
+    const curve: Pt[] = times.map((ms, i) => pt(x(ms), low.y(places[i].km)));
     for (let i = 0; i < curve.length - 1; i += 149) items.push(polyline(curve.slice(i, i + 150), pen(st.pal.soft, 0.3 * st.weight)));
     for (const a of apsides(start, end)) items.push(circle(pt(x(a.ms), low.y(a.km)), 0.006 * W, { fill: fill(st.pal.soft) }));
     for (const f of fulls) {

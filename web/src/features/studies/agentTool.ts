@@ -5,7 +5,7 @@
 
 import type { EditSession, RecordValue } from "@rodeo.build/vwx";
 import { editStudy, placeStudy, studiesIn, studyKinds, studyOf } from "./engine.ts";
-import { allFields, type FieldDef, type StudyKind } from "./kind.ts";
+import { allFields, type FieldDef, type StudyKind } from "@rodeo.build/site/kind";
 
 export interface StudyCall {
   readonly kind?: unknown;

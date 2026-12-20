@@ -9,11 +9,11 @@
 
 import type { Affine, BBox, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
-import { pathOf } from "./cutting.ts";
+import { pathOf } from "@rodeo.build/geom/cutting";
 import { h } from "./dom.ts";
-import { degToRad } from "./geom.ts";
+import { degToRad } from "@rodeo.build/geom/geom";
 import { showDialog } from "./menubar.ts";
-import { spotsAlong, walkOf, type Spacing, type Spot } from "./pathWalk.ts";
+import { spotsAlong, walkOf, type Spacing, type Spot } from "@rodeo.build/geom/pathWalk";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
@@ -130,8 +130,8 @@ export async function duplicateAlongPathDialog(scene: Scene): Promise<void> {
   const r = attempt("Duplicate along path", (s) =>
     s.batch(() => {
       const made: string[] = [];
-      for (const d of spots) {
-        const spot = walk.at(d);
+      // every spot at once: the walk is pure, so the copies go where one at a time would put them
+      for (const spot of walk.atMany(spots)) {
         const copies = s.duplicateObjects(ids, 0, 0);
         s.transformObjects(copies, placing(centre, spot, result.tangent));
         made.push(...copies);

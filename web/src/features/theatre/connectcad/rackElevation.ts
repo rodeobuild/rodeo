@@ -17,8 +17,8 @@ import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { equipmentFaces, rackFronts } from "./equipmentItem.ts";
 import { rackView } from "./equipmentRack.ts";
-import { detailScale, equipmentDetail, rackElevation, rackRows, viewNames, type ElevationPart, type RackElevation } from "./rackElevationShapes.ts";
-import type { Mounting } from "./rackShapes.ts";
+import { detailScale, equipmentDetail, rackElevation, rackRows, viewNames, type ElevationPart, type RackElevation } from "@rodeo.build/stage/rackElevationShapes";
+import type { Mounting } from "@rodeo.build/stage/rackShapes";
 
 /** on paper, mm: the margin round each view, the gap between views, and the names' writing at most in a rack elevation and a detail view */
 const MARGIN_MM = 10;

@@ -55,13 +55,14 @@ import {
   type UnitCourse,
   type WeldKind,
   type WeldSide,
-} from "../detailShapes.ts";
-import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
+} from "@rodeo.build/stage/detailShapes";
+import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
 import { partNote, registerTwin, type PartTwin } from "./partRecord.ts";
 import { store, type ToolId } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolEnv, type ToolModes } from "../tools.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** pointer travel (CSS px) below which a press is a click, not a drag */
 export const CLICK_PX = 4;
@@ -96,6 +97,7 @@ const shapeOf = (p: Part): NewShape => ("shape" in p ? p.shape : p);
 
 /** Adds one part to a layer in the drawing's attributes and active class, or its own. */
 export function addPart(s: EditSession, layerId: string, part: Part): string {
+  startStageWasm();
   const own = "shape" in part ? part : null;
   const attrs = { ...store.drawAttrs, ...own?.attrs };
   const id = s.addObject(layerId, shapeOf(part), own?.classIndex ?? store.activeClassIndex, own?.byClass || Object.keys(attrs).length === 0 ? undefined : attrs);

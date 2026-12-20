@@ -6,7 +6,7 @@ import type { Item, Row } from "../../menu.ts";
 import { errorMessage, toast } from "../../toast.ts";
 import { targetImage } from "../pixels.ts";
 import { hasLastCommand, lastCommandTitle, rememberFilter, runDialog, runLastCommand, runNow, type CommandSpec } from "../run.ts";
-import type { Raster } from "../types.ts";
+import type { Raster } from "@rodeo.build/raster/types";
 
 /** True when an image is selected: every filter needs one. */
 function hasTarget(): boolean {

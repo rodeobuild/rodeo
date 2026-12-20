@@ -2,12 +2,12 @@
 // layer in canvas pixels, as one undo step. The maths is in app/raster/transform.ts; this reads the
 // layer and canvas, turns the agent's arguments into a spec, and saves the result with commitEdit.
 
-import { rectBox } from "../../../app/raster/imageMath.ts";
+import { rectBox } from "@rodeo.build/raster/imageMath";
 import { commitEdit } from "../../../app/raster/layerOps.ts";
 import { imageBox } from "../../../app/raster/pixels.ts";
 import { boxInCanvas } from "../../../app/raster/scripted.ts";
-import { RESAMPLE_METHODS, type ResampleMethod } from "../../../app/raster/resample.ts";
-import { transformRaster, type CanvasRect, type TransformSpec } from "../../../app/raster/transform.ts";
+import { RESAMPLE_METHODS, type ResampleMethod } from "@rodeo.build/raster/resample";
+import { transformRaster, type CanvasRect, type TransformSpec } from "@rodeo.build/raster/transform";
 import { canvasOf, gridOf, gridOfLayer, layerArg, layerName, num, oneOf, open, pt, rect4, writable, type Args } from "./common.ts";
 
 /** A percent given as a number, or as text a model sent for one ("200", "50%"). */

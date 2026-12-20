@@ -3,7 +3,7 @@
 // The side clicked is the side it opens to. Create Similar Object copies a door's or window's settings into the tool.
 
 import type { ObjectInfo, Pt, RecordValue } from "@rodeo.build/vwx";
-import { DOOR_CONFIGS, WINDOW_CONFIGS, type Pt as PlanPt } from "../doorWindowShapes.ts";
+import { DOOR_CONFIGS, WINDOW_CONFIGS, type Pt as PlanPt } from "@rodeo.build/building/doorWindowShapes";
 import { buildFrom, DOOR, getterOf, type Kind } from "../doorWindowDraw.ts";
 import { placeInWall } from "../doorWindow.ts";
 import { placeInCurvedWall, previewInCurvedWall, toWorld } from "../../features/building/curvedDoors.ts";
@@ -17,7 +17,7 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolEnv } from "../tools.ts";
-import { doorParams, windowParams } from "../doorWindowFields.ts";
+import { doorParams, windowParams } from "@rodeo.build/building/doorWindowFields";
 
 const WALL = 68;
 /** the arc of a casement or a swing, sampled for the hover preview */

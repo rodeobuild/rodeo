@@ -70,7 +70,7 @@ function meshModelOf(session: ReturnType<typeof openVwx>, file: MeshFile): MeshM
   const mm = file.frame?.mm ?? 1;
   const hex = (c: { r: number; g: number; b: number }): string => "#" + [c.r, c.g, c.b].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
   const node = (n: MeshTreeNode): MeshNode => ({
-    parts: n.parts.map((p) => p.faces.map((f) => f.map((v) => v * mm))),
+    parts: n.parts.map((p) => ({ xyz: p.xyz.map((v) => v * mm), starts: p.starts })),
     attrs: n.parts.map((p) => {
       if (!p.color) return undefined;
       const c = session.addColors([hex(p.color)])[0];

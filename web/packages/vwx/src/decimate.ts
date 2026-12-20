@@ -17,6 +17,9 @@
 // triangle left is one of the triangles given with its corners moved, and keeps its part and the
 // turn of its corners.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** points this close (mm) are one point */
 const WELD = 1e-4;
 /** how much more a border's plane weighs than a triangle's, by the square of the edge's length */
@@ -47,8 +50,30 @@ export interface Simplified {
   readonly given: number;
 }
 
-/** `m` with about `keep` (0–1) of its triangles. */
+/** `m` with about `keep` (0–1) of its triangles: vwx.wasm's op 120 (decimate.rs), else simplifyMeshTs. */
 export function simplifyMesh(m: MeshData, keep: number): Simplified {
+  const out = wasm.call(120, [wireMesh(m), keep]);
+  if (out === NO_WASM) return simplifyMeshTs(m, keep);
+  const s = out as { points: Float64Array; carried: Float64Array; triangles: Float64Array; parts: Float64Array; given: number };
+  return { points: Array.from(s.points), carried: Array.from(s.carried), triangles: Array.from(s.triangles), parts: Array.from(s.parts), given: s.given };
+}
+
+/**
+ * m as the module reads it: its arrays of numbers as numbers or as a typed array the module has a list for (a
+ * Uint8Array, which it has none for, goes as a Float64Array of the same values).
+ */
+export function wireMesh(m: MeshData): MeshData {
+  const list = (a: ArrayLike<number>): ArrayLike<number> => (ArrayBuffer.isView(a) && !(a instanceof Float64Array) && !(a instanceof Float32Array) && !(a instanceof Int32Array) && !(a instanceof Uint32Array) && !(a instanceof Uint16Array) ? Float64Array.from(a as ArrayLike<number>) : a);
+  return {
+    points: list(m.points),
+    ...(m.carried ? { carried: { values: list(m.carried.values), size: m.carried.size } } : {}),
+    triangles: list(m.triangles),
+    parts: list(m.parts),
+  };
+}
+
+/** simplifyMesh in TypeScript: the reference the module is checked against (decimateWasm.check.ts). */
+export function simplifyMeshTs(m: MeshData, keep: number): Simplified {
   const size = m.carried?.size ?? 0;
   // ends move onto ends when there are values to keep exact
   const onto = size > 0;

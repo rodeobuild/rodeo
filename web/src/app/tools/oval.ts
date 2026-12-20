@@ -9,7 +9,7 @@
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { addAndSelect, inPlan } from "../commands.ts";
 import { dataBar, FIELD_DX, FIELD_DY, FIELD_X, FIELD_Y, typedPoint, type BarStage, type BarValues } from "../databar.ts";
-import { dist, ellipsePoints } from "../geom.ts";
+import { dist, ellipsePoints } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { ALT_KEY, BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../tools.ts";

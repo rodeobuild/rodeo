@@ -10,6 +10,7 @@
 // weights, the fill as one outline round its hole. Then the model is written into a blank drawing,
 // saved and opened again. The end-to-end run on real files is app/archicadImport.check.ts.
 
+import { facesOf, facesOfMaybe, flatFaces } from "@rodeo.build/format";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { writeBuilding } from "../../app/buildingWrite.ts";
@@ -440,14 +441,14 @@ const w = model.walls.find((x) => x.name === "WALL");
 check(near(w?.start.y, -150) && near(w?.end.x, 5000) && near(w?.thickness, 300), "a wall drawn on its outside face sits on its centreline at its thickness");
 check(near(w?.bottom, 3100) && near(w?.height, 2700) && w?.storey === 1, "the wall stands from its foot above its story to its height");
 check(
-  model.objects.some((o) => o.name === "CURVE" && o.bodies[0].faces.length > 0),
+  model.objects.some((o) => o.name === "CURVE" && facesOf(o.bodies[0]).length > 0),
   "a curved wall is a body of its outline",
 );
-const profiled = model.objects.find((o) => o.name === "PROFILED")?.bodies[0].faces.flat() ?? [];
+const profiled = facesOfMaybe(model.objects.find((o) => o.name === "PROFILED")?.bodies[0]).flat() ?? [];
 const ys = profiled.filter((_, i) => i % 3 === 1);
 check(profiled.length > 0 && near(Math.min(...ys), 9700) && near(Math.max(...ys), 10000), "a profiled wall with no cached outline gets one from its reference line and faces");
 {
-  const f = model.objects.find((o) => o.name === "LEANING")?.bodies[0].faces.flat() ?? [];
+  const f = facesOfMaybe(model.objects.find((o) => o.name === "LEANING")?.bodies[0]).flat() ?? [];
   const at = (k: number) => f.filter((_, i) => i % 3 === k);
   const run = 2000 / Math.tan((80 * Math.PI) / 180);
   check(f.length > 0 && near(Math.min(...at(1)), 30000 - run) && near(Math.max(...at(1)), 30200) && near(Math.max(...at(2)) - Math.min(...at(2)), 2000), `a slanted wall leans by its angle, toward its outside face under 90° (y ${Math.min(...at(1)).toFixed(1)}..${Math.max(...at(1)).toFixed(1)})`);
@@ -455,11 +456,11 @@ check(profiled.length > 0 && near(Math.min(...ys), 9700) && near(Math.max(...ys)
 }
 {
   const g = model.objects.find((o) => o.name === "GABLE");
-  const f = g?.bodies.flatMap((b) => b.faces.flat()) ?? [];
+  const f = g?.bodies.flatMap((b) => facesOf(b).flat()) ?? [];
   const at = (k: number) => f.filter((_, i) => i % 3 === k);
   check(g?.bodies.length === 1 && near(Math.min(...at(1)), 16115) && near(Math.max(...at(1)), 20115) && near(Math.min(...at(2)), 3000 + 100 - 1000) && near(Math.max(...at(2)), 3000 + 100 + 2000) && near(Math.max(...at(0)), 2000), `a profile wall is its own profile along its line, from its outside face, up from its foot (y ${Math.min(...at(1))}..${Math.max(...at(1))}, z ${Math.min(...at(2))}..${Math.max(...at(2))})`);
 }
-const drifted = model.objects.find((o) => o.name === "DRIFTED")?.bodies[0].faces.flat() ?? [];
+const drifted = facesOfMaybe(model.objects.find((o) => o.name === "DRIFTED")?.bodies[0]).flat() ?? [];
 const dxs = drifted.filter((_, i) => i % 3 === 0);
 check(drifted.length > 0 && near(Math.min(...dxs), 0) && near(Math.max(...dxs), 5000), "a wall whose cached outline has drifted off it is drawn from its reference line");
 check(!model.walls.some((x) => x.name === "MODULE") && !Object.keys(model.skipped).some((k) => k.includes("module")), "a hotlinked module's own copy isn't drawn or reported as left out");
@@ -489,12 +490,12 @@ check(near(slab?.bottom, -250) && near(slab?.thickness, 250) && slab?.holes?.len
 }
 
 const roof = model.objects.find((o) => o.name === "ROOF");
-const zs = roof?.bodies[0].faces.flatMap((f) => f.filter((_, i) => i % 3 === 2)) ?? [];
+const zs = facesOfMaybe(roof?.bodies[0]).flatMap((f) => f.filter((_, i) => i % 3 === 2)) ?? [];
 const under = 3000 + Math.tan(Math.PI / 6) * 5000;
 check(near(Math.min(...zs), 3000) && near(Math.max(...zs), under + 200 / Math.cos(Math.PI / 6)), "a roof's underside rises from its pivot line at its slope");
 
 {
-  const plane = model.objects.find((o) => o.name === "PLANE")?.bodies[0].faces.flatMap((f) => f.filter((_, i) => i % 3 === 2)) ?? [];
+  const plane = facesOfMaybe(model.objects.find((o) => o.name === "PLANE")?.bodies[0]).flatMap((f) => f.filter((_, i) => i % 3 === 2)) ?? [];
   check(plane.length > 0 && model.notes.includes("roofs of no thickness are 1 mm thick") && !model.skipped["roofs with no outline"], "a roof of no thickness comes in a millimetre thick, and is said so");
 }
 // openings in the hosts with a body of their own: a flat roof's and a straight wall drawn as bodies are cut through
@@ -520,7 +521,7 @@ check(near(Math.min(...zs), 3000) && near(Math.max(...zs), under + 200 / Math.co
   // a body's triangles (its faces are convex, fanned from their first corner)
   const triangles = (m: typeof cut, name: string): number[][][] =>
     (m.objects.find((o) => o.name === name)?.bodies ?? []).flatMap((b) =>
-      b.faces.flatMap((f) => {
+      facesOf(b).flatMap((f) => {
         const out: number[][][] = [];
         const n = f.length / 3;
         for (let k = 1; k + 1 < n; k++) out.push([[f[0], f[1], f[2]], [f[3 * k], f[3 * k + 1], f[3 * k + 2]], [f[3 * k + 3], f[3 * k + 4], f[3 * k + 5]]]);
@@ -563,16 +564,16 @@ check(near(Math.min(...zs), 3000) && near(Math.max(...zs), under + 200 / Math.co
 }
 
 const column = model.objects.find((o) => o.name === "COLUMN");
-const cz = column?.bodies[0].faces.flatMap((f) => f.filter((_, i) => i % 3 === 2)) ?? [];
+const cz = facesOfMaybe(column?.bodies[0]).flatMap((f) => f.filter((_, i) => i % 3 === 2)) ?? [];
 {
-  const xs = (name: string, axis: number) => model.objects.find((o) => o.name === name)?.bodies[0].faces.flatMap((f) => f.filter((_, i) => i % 3 === axis)) ?? [];
+  const xs = (name: string, axis: number) => facesOfMaybe(model.objects.find((o) => o.name === name)?.bodies[0]).flatMap((f) => f.filter((_, i) => i % 3 === axis)) ?? [];
   const [lx, lz] = [xs("LEAN", 0), xs("LEAN", 2)];
   check(near(Math.max(...lz) - Math.min(...lz), 4000 + 200 * Math.cos(Math.atan2(4, 3)), 1) && near(Math.max(...lx), 11000 + 100 * Math.sin(Math.atan2(4, 3)), 1), `a leaning column runs along its cached axis (x to ${Math.max(...lx).toFixed(0)}, ${(Math.max(...lz) - Math.min(...lz)).toFixed(0)} tall)`);
   const px = xs("POST", 0);
   check(near(Math.max(...px) - Math.min(...px), 80, 1) && !model.notes.some((n) => n.includes("slanted columns")), "one that keeps a slant but stands upright in Archicad stands upright, with no note");
 }
 {
-  const faces = model.objects.find((o) => o.name === "ARCBEAM")?.bodies.flatMap((b) => b.faces) ?? [];
+  const faces = model.objects.find((o) => o.name === "ARCBEAM")?.bodies.flatMap((b) => facesOf(b)) ?? [];
   const ys = faces.flatMap((f) => f.filter((_, i) => i % 3 === 1));
   const xs = faces.flatMap((f) => f.filter((_, i) => i % 3 === 0));
   check(faces.length > 0 && near(Math.min(...ys), 28000 - 100, 2) && near(Math.max(...ys), 30000, 10) && near(Math.min(...xs), -100, 1) && !model.notes.some((n) => n.includes("curved beams")), `a curved beam runs round its arc (y from ${Math.min(...ys).toFixed(0)}, x from ${Math.min(...xs).toFixed(0)})`);
@@ -664,7 +665,7 @@ check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1
   const run = { bodies: [{ closed: false, faces: [{ material: 1, pts: [[0, 0, -0.04], [0.6, 0, -0.04], [0.6, 1.45, -0.04], [0, 1.45, -0.04]] as [number, number, number][] }] }] };
   const panel = [{ x: 0.6, y: 0.035, z: 1 }, { x: 0, y: 0.035, z: 1 }, { x: 0, y: 0.035, z: 2.45 }, { x: 0.6, y: 0.035, z: 2.45 }];
   const span = (b: ReturnType<typeof panelPartBodies>) => {
-    const v = b.flatMap((x) => x.faces.flat());
+    const v = b.flatMap((x) => facesOf(x).flat());
     return [0, 1, 2].map((k) => v.filter((_, i) => i % 3 === k)).map((a) => `${Math.round(Math.min(...a))}..${Math.round(Math.max(...a))}`).join(" ");
   };
   const ahead = span(panelPartBodies(run, panel, { x: 0, y: 0 }, { x: 1, y: 0 }, () => ({})));
@@ -676,8 +677,8 @@ check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1
   // a window cut through a leaning wall: 4 m long, 200 thick, 3 m high, leaning 600 over its height; a 1 × 1.2 m hole
   const faces = memberSection([0, 0, 0], [4000, 0, 0], [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 800, y: 3000 }, { x: 600, y: 3000 }], []);
   const whole = solidVolume(facesTriangles(faces));
-  const cut = cutBodies([{ faces }], { start: { x: 0, y: 0 }, u: { x: 1, y: 0 } }, [{ a0: 1000, a1: 2000, z0: 900, z1: 2100 }]);
-  const left = cut ? solidVolume(cut[0].faces.flat()) : NaN;
+  const cut = cutBodies([{ ...flatFaces(faces) }], { start: { x: 0, y: 0 }, u: { x: 1, y: 0 } }, [{ a0: 1000, a1: 2000, z0: 900, z1: 2100 }]);
+  const left = cut ? solidVolume(facesOf(cut[0]).flat()) : NaN;
   check(near(whole, 4000 * 200 * 3000, 1) && near(whole - left, 1000 * 1200 * 200, 1000), `a window is cut through a leaning wall, as through an upright one (${(whole / 1e9).toFixed(3)} → ${(left / 1e9).toFixed(3)} m³)`);
 }
 {
@@ -687,10 +688,10 @@ check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1
   const out = railingPartsOnTheirLine({ objects: [at("railing post", 0, 3.2), at("railing post", 5, 3.2), at("tread", 0, 3.2)] } as unknown as LibParts).objects;
   check(out[0].position.z === 0 && out[1].position.z === 0 && out[2].position.z === 3.2, "a railing part loses its stored height, at the plan's origin or placed; a stair's part keeps its");
 }
-check(model.skipped["walls of no thickness"] === 1 && !model.walls.some((x) => near(x.start.y, 50000)) && !model.objects.some((o) => o.bodies.some((b) => b.faces.some((f) => f.some((v, i) => i % 3 === 1 && near(v, 50000))))), `a wall of no thickness and no outline is left out and counted, not made (${JSON.stringify(model.skipped)})`);
+check(model.skipped["walls of no thickness"] === 1 && !model.walls.some((x) => near(x.start.y, 50000)) && !model.objects.some((o) => o.bodies.some((b) => facesOf(b).some((f) => f.some((v, i) => i % 3 === 1 && near(v, 50000))))), `a wall of no thickness and no outline is left out and counted, not made (${JSON.stringify(model.skipped)})`);
 check(model.skipped["story markers"] === 2 && !model.skipped["objects of no size"], `a story marker of no size that draws nothing is counted as one (with a section's, which is drawn in its view) (${JSON.stringify(model.skipped)})`);
 {
-  const beam = model.objects.find((o) => o.name === "OWNPROFILE")?.bodies.flatMap((x) => x.faces.flat()) ?? [];
+  const beam = model.objects.find((o) => o.name === "OWNPROFILE")?.bodies.flatMap((x) => facesOf(x).flat()) ?? [];
   const bz = beam.filter((_, i) => i % 3 === 2);
   check(beam.length > 0 && near(Math.max(...bz) - Math.min(...bz), 240) && !model.skipped["beams with no section"], "a beam whose profile the project no longer has is drawn from its segment's own copy");
 }

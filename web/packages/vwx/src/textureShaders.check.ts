@@ -64,7 +64,10 @@ function shaderData(index: number, types: readonly number[], values: readonly nu
 function texture(children: Rec[]): Rec {
   const tex = new Rec(new Uint8Array(0x62), 0);
   tex.data[0x19] = 97;
+  tex.rekey();
   setU16(tex.data, 0x1a, TEXTURE_NAME);
+  // a new list: a Rec starts with the shared, frozen NO_CHILDREN (records.ts), which takes no push
+  tex.children = [];
   for (const c of children) {
     c.parent = tex;
     tex.children.push(c);
@@ -81,6 +84,7 @@ function plainTexture(shaders: readonly { format: number; types: readonly number
     formats.set(s.format, fmt);
     const rec = new Rec(shaderData(s.format, s.types, s.values), 0);
     rec.data[0x19] = 48;
+    rec.rekey();
     children.push(rec);
   }
   return { tex: texture(children), formats };
@@ -132,7 +136,9 @@ check(shaderKind(4, 40) === "#40", "bump has no prototype 40: #40");
   td.records.forEach((r, i) => {
     if (r.parent >= 0) {
       recs[i].parent = recs[r.parent];
-      recs[r.parent].children.push(recs[i]);
+      const p = recs[r.parent];
+      if (Object.isFrozen(p.children)) p.children = [];
+      p.children.push(recs[i]);
     }
   });
   const tex = recs[0];

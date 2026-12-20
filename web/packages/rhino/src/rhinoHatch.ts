@@ -8,8 +8,10 @@
 // opennurbs_hatch.cpp writes them (ON_HatchPattern::WriteV5 for archives below 60, WriteV8 from 60 on; ON_HatchLine
 // in both). The caller matches a record to its hatch object and decides what to draw.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { patternStrokes, type PatternLine } from "@rodeo.build/dxf/read";
 import { componentAttributes } from "./rhinoLinetype.ts";
+import { wasm } from "./wasm.ts";
 import type { Pt } from "@rodeo.build/vwx/types";
 
 /** A loop of a hatch: its boundary sampled in plan (file units), and whether it is an outer boundary or a hole. */
@@ -99,6 +101,8 @@ const NURBS_CLASSES = new Set(["4ed7d4dd-e947-11d3-bfe5-0010830122f0", "5eaf1119
 
 /** an arc's samples are at most this far apart, in radians (5 degrees) */
 const ARC_STEP = Math.PI / 36;
+/** An arc sampled at more points than this is left out (the module's MAX_ARC_SAMPLES; see curve()). */
+const MAX_ARC_SAMPLES = 100000;
 /** a loop count above this is a damaged record, not a hatch */
 const MAX_LOOPS = 100000;
 /** a pattern line's dash count above this is a damaged record */
@@ -113,6 +117,12 @@ const MODEL_ATTRIBUTES = 0x40008002;
  * file's chunks don't read as expected (an old or damaged file); one hatch that doesn't read is left out alone.
  */
 export function readHatchRecords(bytes: Uint8Array): HatchRecord[] {
+  const out = wasm.call(48, [bytes]);
+  return out === NO_WASM ? readHatchRecordsTs(bytes) : (out as HatchRecord[]);
+}
+
+/** readHatchRecords in TypeScript (what the module is checked against). */
+export function readHatchRecordsTs(bytes: Uint8Array): HatchRecord[] {
   try {
     return read(bytes);
   } catch {
@@ -136,6 +146,13 @@ export function readHatchPatternNames(bytes: Uint8Array): string[] {
  * table is missing or the file does not read.
  */
 export function readHatchPatterns(bytes: Uint8Array): HatchPattern[] {
+  // not routed: hatch.rs (rhino.wasm's op 49) gives the same value to the bit (rhinoGeomWasm.check.ts), but on the largest
+  // public file it takes 0.7 ms against the TypeScript's under 0.1 (the file's bytes cross into the module for a few records)
+  return readHatchPatternsTs(bytes);
+}
+
+/** readHatchPatterns in TypeScript (what the module is checked against). */
+export function readHatchPatternsTs(bytes: Uint8Array): HatchPattern[] {
   try {
     return readPatterns(bytes);
   } catch {
@@ -448,6 +465,8 @@ function curve(w: Walker, id: string, data: Chunk): [number, number][] | null {
     const a1 = c.f64();
     const sweep = a1 - a0;
     const n = Math.max(2, Math.ceil(Math.abs(sweep) / ARC_STEP));
+    // a sweep of thousands of radians is a damaged record: left out, as an unreadable class is (the module does the same)
+    if (n > MAX_ARC_SAMPLES) return null;
     const pts: [number, number][] = [];
     for (let i = 0; i <= n; i++) {
       const a = a0 + (sweep * i) / n;
@@ -528,6 +547,16 @@ const MAX_FAMILY_LINES = 20000;
  * whose lines would be more than MAX_FAMILY_LINES across the hatch is left out, counted in `tooFine`.
  */
 export function hatchStrokes(
+  rec: HatchRecord,
+  lines: readonly HatchPatternLine[],
+): { segments: [Pt, Pt][]; tooFine: number } {
+  // one call per hatch (rhino.wasm's op 50): the whole cutting runs in the module
+  const out = wasm.call(50, [rec, lines]);
+  return out === NO_WASM ? hatchStrokesTs(rec, lines) : (out as { segments: [Pt, Pt][]; tooFine: number });
+}
+
+/** hatchStrokes in TypeScript (what the module is checked against). */
+export function hatchStrokesTs(
   rec: HatchRecord,
   lines: readonly HatchPatternLine[],
 ): { segments: [Pt, Pt][]; tooFine: number } {

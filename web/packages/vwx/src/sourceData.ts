@@ -6,7 +6,9 @@
 // across a grid line count as apart). Points repeated in a row are counted by the caller with
 // Simplify Polys' own rule, which is also how they are taken out.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { SourceDataReport } from "./types.ts";
+import { wasm } from "./wasm.ts";
 
 /** What sourceDataProblems finds: all of Validate 3D Data's report but the points repeated in a row. */
 export type SourceDataProblems = Omit<SourceDataReport, "repeated">;
@@ -23,6 +25,12 @@ export const SOURCE_TOLERANCE = 0.001;
 
 /** The problems in `polys` (backmost first). */
 export function sourceDataProblems(polys: readonly SourcePoly[], tol = SOURCE_TOLERANCE): SourceDataProblems {
+  const out = wasm.call(1419, [polys, tol]);
+  return out === NO_WASM ? sourceDataProblemsTs(polys, tol) : (out as SourceDataProblems);
+}
+
+/** The TypeScript body of sourceDataProblems: the fallback (no module, or a hand-off). */
+export function sourceDataProblemsTs(polys: readonly SourcePoly[], tol = SOURCE_TOLERANCE): SourceDataProblems {
   const grid = (v: number): number => Math.round(v / tol);
   const same = (a: readonly number[], b: readonly number[]): boolean => [0, 1, 2].every((k) => grid(a[k]) === grid(b[k]));
   let points = 0;

@@ -6,7 +6,7 @@
 import { openVwx } from "@rodeo.build/vwx";
 import type { NewCanvas } from "../looks/types.ts";
 import { pngOf } from "./pixels.ts";
-import { newRaster } from "./types.ts";
+import { newRaster } from "@rodeo.build/raster/types";
 
 /** `blank` with a white `canvas` centred on the origin of its first design layer, at the canvas's resolution on that layer's paper. */
 export async function withNewCanvas(blank: Uint8Array, canvas: NewCanvas): Promise<Uint8Array> {

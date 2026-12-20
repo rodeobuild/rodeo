@@ -8,14 +8,15 @@
 
 import type { EditSession, LayerInfo, NewShape, NewSheetCell, Pt } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
+import { startBuildingWasm } from "./buildingWasm.ts";
 import { confirmDialog } from "./menubar.ts";
 import { colorMatcher } from "./pdfImport.ts";
-import { prism, type Solid } from "./solids3d.ts";
+import { prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
 import { formatArea, formatLength, millimetresPerUnit } from "@rodeo.build/vwx/units";
-import { countPieces, frameWall, LUMBER, PIECE_LABEL, pieceLength, wallInfo, type ClassOptions, type Lumber, type Opening, type Piece, type PieceKind } from "./wallFramerShapes.ts";
+import { countPieces, frameWall, LUMBER, PIECE_LABEL, pieceLength, wallInfo, type ClassOptions, type Lumber, type Opening, type Piece, type PieceKind } from "@rodeo.build/building/wallFramerShapes";
 
 /** Vectorworks' wall and plug-in object types */
 const WALL = 68;
@@ -280,6 +281,7 @@ function worksheets(s: EditSession, frames: readonly Frame[], model: string): vo
 
 /** AEC > Framing > Wall Framer…: the framing model's layers and the wall classes' options, then the framing. */
 export async function wallFramerDialog(): Promise<void> {
+  startBuildingWasm();
   const s = store.session;
   if (!s) return;
   const { layers, classes } = framable(s);

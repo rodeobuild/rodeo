@@ -1,0 +1,105 @@
+//! @rodeo.build/geom in Rust: each module ports one of ../src's modules step for step (packages/RUST.md), so it gives
+//! the TypeScript's values exactly. Built to WebAssembly as ../geom.wasm.
+//!
+//! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them).
+//! Module 0 is sectionCut (the section cuts of meshes), module 1 geom (the polyline and ring maths), module 2 cutting
+//! (the cutting, trimming and joining of paths), module 3 boundaryGraph (the planar graph of outlines and its faces),
+//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 90 trimPlan (the Trim tool's hover plan, op 9001), module 15 surfaceBooleans (the union, intersection and difference of outlines, ops 1500 to 1502).
+//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 60 snapGrid, module 80 hatchLines (the redraw's visible hatch lines, op 8000, and the Hatch tool's clipped cut, op 8001), module 81 hatchLines' tile cells (op 8100).
+
+pub mod align;
+pub mod analysis;
+pub mod app_maths;
+pub mod auto;
+pub mod bounds;
+pub mod bvh_build;
+pub mod boundary;
+pub mod chain;
+pub mod covered_lines;
+pub mod cutting;
+pub mod deform;
+pub mod extract;
+pub mod frame_boxes;
+pub mod geom;
+pub mod hatch_lines;
+pub mod hidden_dashes;
+pub mod loft;
+pub mod mesh_pick;
+pub mod mesh_place;
+pub mod mesh_solid;
+pub mod model_build;
+pub mod render_build;
+pub mod pack;
+pub mod pack_faces;
+pub mod power;
+pub mod project;
+pub mod section;
+pub mod snap;
+pub mod surface_booleans;
+pub mod beam_hits;
+pub mod custom_shape_math;
+pub mod snapheld;
+pub mod snapgrid;
+pub mod solid;
+pub mod solids3d;
+pub mod surface;
+pub mod trim_plan;
+
+use rodeo_format::Value;
+
+/// The module's operations: op / 100 is the module (section 0, geom 1, cutting 2, boundary 3, loft 4, solid 5, power 6, analysis 7, solids3d 10), op % 100 its own operation.
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    let own = op % 100;
+    match op / 100 {
+        0 => section::call(own, input),
+        1 => geom::call(own, input),
+        2 => cutting::call(own, input),
+        3 => boundary::call(own, input),
+        4 => loft::call(own, input),
+        5 => solid::call(own, input),
+        6 => power::call(own, input),
+        7 => analysis::call(own, input),
+        8 => match own {
+            51..=99 => auto::call(own, input),
+            _ => extract::call(own, input),
+        },
+        9 => match own {
+            1 => chain::call(own, input),
+            _ => surface::call(own, input),
+        },
+        10 => solids3d::call(own, input),
+        14 => match own {
+            0 => snap::edge_snap(&input),
+            1..=9 => snapheld::call(own, &input),
+            _ => Err(format!("no operation {op}")),
+        },
+        31 => pack_faces::call(own, input),
+        13 => match own {
+            3..=5 => align::call(own, input),
+            6..=10 => project::call(own, input),
+            _ => deform::call(own, input),
+        },
+        11 | 12 => app_maths::call(op, input),
+        15 => surface_booleans::call(own, input),
+        16 => beam_hits::call(own, input),
+        17 => custom_shape_math::call(own, input),
+        18 => hidden_dashes::call(own, input),
+        19 => covered_lines::call(own, input),
+        40 => mesh_pick::call(own, input),
+        85 => model_build::call(own, input),
+        86 => render_build::call(own, input),
+        95 => bvh_build::call(own, input),
+        50 => bounds::call(own, input),
+        30 => match own {
+            2 => mesh_place::call(own, input),
+            _ => frame_boxes::call(own, input),
+        },
+        60 => snapgrid::call(own, input),
+        90 => trim_plan::call(own, input),
+        80 => hatch_lines::call(own, input),
+        81 => hatch_lines::call_tiles(own, input),
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+rodeo_format::exports!(call);

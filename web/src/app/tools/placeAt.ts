@@ -2,7 +2,7 @@
 // Taken up by the command alone; it hands back to the tool before it when clicked, and Esc gives up.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { ANGLE_STEP_DEG, snapAngle } from "../geom.ts";
+import { ANGLE_STEP_DEG, snapAngle } from "@rodeo.build/geom/geom";
 import { endPlace, placeJob } from "../placeAt.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";
 import { preview } from "./detailing.ts";

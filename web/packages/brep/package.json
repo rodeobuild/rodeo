@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/brep",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A neutral boundary-representation model (bodies of shells of faces, each a surface with loops of oriented edges) that CAD readers fill, and OpenCascade (occt-import-js, WebAssembly) to mesh STEP, IGES and BREP files into triangles. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -9,16 +9,19 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./brep.wasm": "./brep.wasm"
   },
   "files": [
     "dist/",
+    "brep.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"
   ],
   "dependencies": {
-    "@rodeo.build/codecs": "0.1.0",
+    "@rodeo.build/codecs": "0.1.1",
+    "@rodeo.build/format": "0.2.1",
     "occt-import-js": "0.0.23"
   },
   "homepage": "https://rodeo.build",

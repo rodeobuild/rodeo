@@ -11,7 +11,7 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { BBox, NewShape, Shape } from "@rodeo.build/vwx/types";
 import { shapeBounds } from "@rodeo.build/vwx/bounds";
-import { ellipsePoints } from "./geom.ts";
+import { ellipsePoints } from "@rodeo.build/geom/geom";
 
 // the scene builds a Path2D per shape, which Node lacks; bounds don't need one
 (globalThis as { Path2D?: unknown }).Path2D ??= class {
@@ -23,7 +23,7 @@ import { ellipsePoints } from "./geom.ts";
   addPath(): void {}
 };
 const { Scene } = await import("./scene.ts");
-const { shapeBBox } = await import("./shapes.ts");
+const { shapeBBox } = await import("@rodeo.build/geom/appShapes");
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

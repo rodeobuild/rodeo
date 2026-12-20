@@ -8,11 +8,12 @@
 import type { HatchFill, Pt, Shape } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
-import { ellipsePoints } from "./geom.ts";
+import { ellipsePoints } from "@rodeo.build/geom/geom";
+import { clippedHatchLines, packHatchFamilies } from "@rodeo.build/geom/hatchLines";
 import { hatchPreviews } from "./hatchEditor.ts";
 import { showDialog } from "./menubar.ts";
 import { isDerivedId } from "./scene.ts";
-import { isFullArc } from "./shapes.ts";
+import { isFullArc } from "@rodeo.build/geom/appShapes";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 
@@ -90,65 +91,24 @@ export function hasHatches(): boolean {
  * then to its dashes. Null when there would be more than `max` pieces.
  */
 export function hatchSegments(outline: readonly Pt[], hatch: HatchFill, origin: Pt, angle: number, scale: number, max: number): HatchSegment[] | null {
-  const t = (angle * Math.PI) / 180;
-  const cos = Math.cos(t);
-  const sin = Math.sin(t);
-  const turn = (p: Pt): Pt => ({ x: (p.x * cos - p.y * sin) * scale, y: (p.x * sin + p.y * cos) * scale });
+  const flat = new Float64Array(2 * outline.length);
+  outline.forEach((p, i) => {
+    flat[2 * i] = p.x;
+    flat[2 * i + 1] = p.y;
+  });
+  // the cut itself is geom's clippedHatchLines (the same maths the Hatch tool always ran)
+  const cut = clippedHatchLines(flat, packHatchFamilies(hatch.lines), origin, angle, scale, max);
+  if (!cut) return null;
   const out: HatchSegment[] = [];
-  const m = outline.length;
-  for (const fam of hatch.lines) {
-    const along = turn(fam.period);
-    const period = Math.hypot(along.x, along.y);
-    if (!(period > 0) || !(fam.dash > 0)) continue;
-    const u = { x: along.x / period, y: along.y / period };
-    const n = { x: -u.y, y: u.x };
-    const off = turn(fam.offset);
-    // how far apart the lines lie, across them
-    const step = off.x * n.x + off.y * n.y;
-    if (!(Math.abs(step) > 1e-9)) continue;
-    const base = turn(fam.base);
-    const p0 = { x: origin.x + base.x, y: origin.y + base.y };
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const q of outline) {
-      const k = ((q.x - p0.x) * n.x + (q.y - p0.y) * n.y) / step;
-      lo = Math.min(lo, k);
-      hi = Math.max(hi, k);
-    }
-    if (Math.floor(hi) - Math.ceil(lo) > max) return null;
-    const dash = Math.min(1, fam.dash) * period;
-    for (let k = Math.ceil(lo); k <= Math.floor(hi); k++) {
-      // line k runs through q along u; its dashes start at q
-      const q = { x: p0.x + k * off.x, y: p0.y + k * off.y };
-      const at: number[] = [];
-      for (let i = 0; i < m; i++) {
-        const a = outline[i];
-        const b = outline[(i + 1) % m];
-        const sa = (a.x - q.x) * n.x + (a.y - q.y) * n.y;
-        const sb = (b.x - q.x) * n.x + (b.y - q.y) * n.y;
-        // an edge crosses when its ends lie on different sides (a point on the line counts as below it)
-        if (sa > 0 === sb > 0) continue;
-        const f = sa / (sa - sb);
-        at.push((a.x + (b.x - a.x) * f - q.x) * u.x + (a.y + (b.y - a.y) * f - q.y) * u.y);
-      }
-      at.sort((x, y) => x - y);
-      const piece = (s0: number, s1: number): boolean => {
-        if (!(s1 - s0 > 1e-9)) return true;
-        if (out.length >= max) return false;
-        out.push({ a: { x: q.x + u.x * s0, y: q.y + u.y * s0 }, b: { x: q.x + u.x * s1, y: q.y + u.y * s1 }, color: fam.color, weight: fam.weight });
-        return true;
-      };
-      for (let j = 0; j + 1 < at.length; j += 2) {
-        const [s0, s1] = [at[j], at[j + 1]];
-        if (fam.dash >= 1) {
-          if (!piece(s0, s1)) return null;
-          continue;
-        }
-        for (let c = Math.floor(s0 / period); c * period < s1; c++) {
-          if (!piece(Math.max(s0, c * period), Math.min(s1, c * period + dash))) return null;
-        }
-      }
-    }
+  for (let s = 0; s < cut.family.length; s++) {
+    const fam = hatch.lines[cut.family[s]];
+    const o = 4 * s;
+    out.push({
+      a: { x: cut.ends[o], y: cut.ends[o + 1] },
+      b: { x: cut.ends[o + 2], y: cut.ends[o + 3] },
+      color: fam.color,
+      weight: fam.weight,
+    });
   }
   return out;
 }

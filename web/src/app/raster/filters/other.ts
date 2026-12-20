@@ -3,8 +3,8 @@
 // shapes run one such pass per row of the disc.
 
 import type { CommandSpec, Param } from "../run.ts";
-import type { Raster } from "../types.ts";
-import { clamp255, clampInt, fromPremul, gaussianBlur, num, pick, toPremul } from "./convolve.ts";
+import type { Raster } from "@rodeo.build/raster/types";
+import { clamp255, clampInt, fromPremul, gaussianBlur, num, pick, toPremul } from "@rodeo.build/raster/filters/convolve";
 import { choice, slider } from "./params.ts";
 
 /** The 5×5 grid of a Custom filter, row by row, with the centre weight 1 (an unchanged picture). */

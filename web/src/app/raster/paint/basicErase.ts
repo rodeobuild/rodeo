@@ -2,11 +2,11 @@
 // what is like the colour under its tip) and Magic Eraser (one click clears a same-colour region).
 // Pure: see mode.ts.
 
-import { floodMask, near } from "../flood.ts";
+import { floodMask, near } from "@rodeo.build/raster/flood";
 import { markDirty } from "./dab.ts";
 import { buildUp, coverOf, eachTip, flagOpt, numOpt, percent, numberSetting, pickOpt, pickSetting, pixelIn, sizeSetting, toggle, type Rgba, type Tip } from "./basicCommon.ts";
 import type { PaintMode, StrokeCtx } from "./mode.ts";
-import type { Raster } from "../types.ts";
+import type { Raster } from "@rodeo.build/raster/types";
 
 /**
  * Takes pixel `i` back to what it was at the stroke's start with its alpha lowered by `c` (0–1);

@@ -142,7 +142,6 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 | Bentley Pointools | .pod | closed binary | closed |  |
 | CADWorx | .dcf | DWG | closed |  |
 | Carlson | .crd | closed | closed |  |
-| CityJSON | .city.json | JSON | published | 2 |
 | DDS-CAD | .dds | closed | closed |  |
 | EnergyPlus (IDF and epJSON) | .epjson .idf | text | published | 2 |
 | eQUEST | .bdl .inp .pd2 | text | partial |  |

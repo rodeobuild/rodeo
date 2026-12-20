@@ -7,6 +7,7 @@
 // A beam ends where its axis first meets the model (surfaceReaches), else where it leaves the model's box.
 
 import * as THREE from "three";
+import { firstHits, type HitMesh } from "@rodeo.build/geom/beamHits";
 
 /** A spot as a beam: where it is and points (scene units), its full angles (radians), colour and strength. */
 export interface BeamLight {
@@ -31,7 +32,6 @@ const NEAR = 0.5;
 /** a beam's shortest reach, metres */
 const MIN_REACH = 1;
 /** what lies this near the lamp along its axis (mm: its own lens, the bar it hangs from) doesn't stop the beam */
-const NEAR_MISS = 300;
 const SEGMENTS = 40;
 
 const VERTEX = /* glsl */ `
@@ -116,7 +116,7 @@ export function surfaceReaches(rays: readonly { readonly at: readonly number[]; 
   const key = (r: (typeof rays)[number]): string => `${r.at.map(Math.round).join(",")} ${r.aim.map((n) => n.toFixed(4)).join(",")} ${Math.round(r.far)}`;
   const todo = rays.filter((r) => !found.hits.has(key(r)));
   if (todo.length) {
-    const hits = firstHits(todo, geometries, counts);
+    const hits = firstHits(todo, geometries.map((g, gi): HitMesh => ({ pos: g.attributes.position.array, index: g.index?.array ?? null, count: counts[gi] })));
     todo.forEach((r, i) => found.hits.set(key(r), hits[i]));
   }
   return rays.map((r) => found.hits.get(key(r)) ?? null);
@@ -125,67 +125,6 @@ export function surfaceReaches(rays: readonly { readonly at: readonly number[]; 
 function drawn(g: THREE.BufferGeometry): number {
   const all = g.index ? g.index.count : g.attributes.position.count;
   return Math.min(g.drawRange.count, all) - (Math.min(g.drawRange.count, all) % 3);
-}
-
-/** One pass over the triangles for every ray, each ray's box shrinking to its nearest hit so far. */
-function firstHits(rays: readonly { readonly at: readonly number[]; readonly aim: readonly number[]; readonly far: number }[], geometries: readonly THREE.BufferGeometry[], counts: readonly number[]): (number | null)[] {
-  const n = rays.length;
-  const best = new Float64Array(n);
-  const lo = new Float64Array(n * 3);
-  const hi = new Float64Array(n * 3);
-  const box = (r: number): void => {
-    const { at, aim } = rays[r];
-    for (let k = 0; k < 3; k++) {
-      const a = at[k] + aim[k] * NEAR_MISS;
-      const b = at[k] + aim[k] * best[r];
-      lo[r * 3 + k] = Math.min(a, b);
-      hi[r * 3 + k] = Math.max(a, b);
-    }
-  };
-  for (let r = 0; r < n; r++) {
-    best[r] = rays[r].far;
-    box(r);
-  }
-  geometries.forEach((g, gi) => {
-    const pos = g.attributes.position.array as ArrayLike<number>;
-    const index = g.index?.array as ArrayLike<number> | undefined;
-    const count = counts[gi];
-    for (let k = 0; k < count; k += 3) {
-      const a = (index ? index[k] : k) * 3;
-      const b = (index ? index[k + 1] : k + 1) * 3;
-      const c = (index ? index[k + 2] : k + 2) * 3;
-      const ax = pos[a], ay = pos[a + 1], az = pos[a + 2];
-      const bx = pos[b], by = pos[b + 1], bz = pos[b + 2];
-      const cx = pos[c], cy = pos[c + 1], cz = pos[c + 2];
-      const x0 = Math.min(ax, bx, cx), x1 = Math.max(ax, bx, cx);
-      const y0 = Math.min(ay, by, cy), y1 = Math.max(ay, by, cy);
-      const z0 = Math.min(az, bz, cz), z1 = Math.max(az, bz, cz);
-      for (let r = 0; r < n; r++) {
-        const o = r * 3;
-        if (x1 < lo[o] || x0 > hi[o] || y1 < lo[o + 1] || y0 > hi[o + 1] || z1 < lo[o + 2] || z0 > hi[o + 2]) continue;
-        // Möller–Trumbore
-        const { at, aim } = rays[r];
-        const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
-        const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
-        const px = aim[1] * e2z - aim[2] * e2y, py = aim[2] * e2x - aim[0] * e2z, pz = aim[0] * e2y - aim[1] * e2x;
-        const det = e1x * px + e1y * py + e1z * pz;
-        if (Math.abs(det) < 1e-12) continue;
-        const inv = 1 / det;
-        const tx = at[0] - ax, ty = at[1] - ay, tz = at[2] - az;
-        const u = (tx * px + ty * py + tz * pz) * inv;
-        if (u < 0 || u > 1) continue;
-        const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
-        const v = (aim[0] * qx + aim[1] * qy + aim[2] * qz) * inv;
-        if (v < 0 || u + v > 1) continue;
-        const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
-        if (t > NEAR_MISS && t < best[r]) {
-          best[r] = t;
-          box(r);
-        }
-      }
-    }
-  });
-  return rays.map((ray, r) => (best[r] < ray.far ? best[r] : null));
 }
 
 /** Frees the beams' geometry and materials. */

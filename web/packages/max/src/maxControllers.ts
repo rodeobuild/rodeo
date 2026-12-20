@@ -10,7 +10,9 @@
 // time. A controller class not listed is counted by the caller and its part of the placement is left as identity.
 //
 // The matrices are row-major 4 x 4 with column vectors, as in max.ts.
+import { NO_WASM } from "@rodeo.build/format";
 import { firstChunk, u32, type MaxChunk } from "./maxChunks.ts";
+import { wasm } from "./wasm.ts";
 
 export type Mat = number[];
 export type Quat = [number, number, number, number]; // w, x, y, z
@@ -50,7 +52,14 @@ const FLOAT_KEYS: [number, number, number][] = [[0x2525, 28, 1], [0x2516, 20, 1]
 
 export const identityMat = (): Mat => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
+/** a * b, in max.wasm (operation 4) when `wasm` has the module, else in TypeScript; the same values to the bit. */
 export function mulMat(a: Mat, b: Mat): Mat {
+  const o = wasm.call(4, [a, b]);
+  return o === NO_WASM ? mulMatTs(a, b) : (o as Mat);
+}
+
+/** mulMat in TypeScript (the reference the module is checked against). */
+export function mulMatTs(a: Mat, b: Mat): Mat {
   const o = new Array<number>(16).fill(0);
   for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) for (let k = 0; k < 4; k++) o[r * 4 + c] += a[r * 4 + k] * b[k * 4 + c];
   return o;
@@ -62,7 +71,14 @@ function transposeMat(a: Mat): Mat {
   return o;
 }
 
+/** The translation matrix of t, in max.wasm (operation 5) when `wasm` has the module, else in TypeScript. */
 export function translationMat(t: number[]): Mat {
+  const m = wasm.call(5, [t]);
+  return m === NO_WASM ? translationMatTs(t) : (m as Mat);
+}
+
+/** translationMat in TypeScript (the reference the module is checked against). */
+export function translationMatTs(t: number[]): Mat {
   const m = identityMat();
   m[3] = t[0]; m[7] = t[1]; m[11] = t[2];
   return m;
@@ -133,7 +149,7 @@ export function scaleMat(values: number[]): Mat {
   const axis: Quat = [values[6], values[3], values[4], values[5]];
   if (axis.reduce((t, c) => t + c * c, 0) <= FLOAT32_EPS) return s;
   const a = quatToMat(normQuat(axis));
-  return mulMat(mulMat(transposeMat(a), s), a);
+  return mulMatTs(mulMatTs(transposeMat(a), s), a);
 }
 
 // --- controller reading ---------------------------------------------------------------------------------------------
@@ -330,7 +346,7 @@ export class ControllerReader {
     const t = this.positionAt(refs[0] ?? -1);
     const r = this.rotationAt(refs[1] ?? -1);
     const s = this.scaleAt(refs[2] ?? -1);
-    return mulMat(mulMat(translationMat(t), quatToMat(r)), s);
+    return mulMatTs(mulMatTs(translationMatTs(t), quatToMat(r)), s);
   }
 }
 
@@ -342,7 +358,7 @@ export function objectOffset(node: MaxChunk): Mat {
   const tt = (t && floatsOf(t.data, 3)) || [0, 0, 0];
   const qq = (q && floatsOf(q.data, 4)) || [0, 0, 0, 1];
   const ss = s ? floatsOf(s.data, Math.min(7, Math.floor(s.data.length / 4))) : null;
-  return mulMat(mulMat(translationMat(tt), quatToMat(maxQuat(qq))), scaleMat(ss ?? [1, 1, 1]));
+  return mulMatTs(mulMatTs(translationMatTs(tt), quatToMat(maxQuat(qq))), scaleMat(ss ?? [1, 1, 1]));
 }
 
 /** The 0x2035 reference of a node or controller, key 0 (the transform controller) when present. */

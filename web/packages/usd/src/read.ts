@@ -20,7 +20,7 @@
 // "USD layer" set on the file. Variants are indexed by path, nested selections are applied, and the
 // UsdPreviewSurface inputs beyond the colour come in as a "USD material" set on each part.
 
-import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance } from "@rodeo.build/format";
+import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, flatPart } from "@rodeo.build/format";
 import { treeTop, type MeshFile, type MeshTree, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { basisLine, nurbsLines, triplesOf } from "./usdCurves.ts";
@@ -240,7 +240,7 @@ class Parser {
     const start = this.i;
     try {
       this.expect("{");
-      const out: Record<string, Value> = {};
+      const out: Record<string, Value> = Object.create(null); // no prototype: a key like "__proto__" is a key
       while (!this.is("}")) {
         if (this.is(";") || this.is(",")) {
           this.next();
@@ -279,7 +279,12 @@ class Parser {
       const items: Value[] = [];
       while (!this.is("]")) {
         if (this.is(",")) this.next();
-        else items.push(one());
+        else {
+          const at = this.i;
+          items.push(one());
+          // a reference that takes no token would loop here forever
+          if (this.i === at) throw new Error(`unexpected ${this.peek()?.v ?? "end of file"}`);
+        }
       }
       this.next();
       return items;
@@ -1123,7 +1128,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
     }) : undefined;
     // the bound material's colour wins over the mesh's displayColor
     const surfaceColour = surface.color ?? colour;
-    sink.parts.push({
+    sink.parts.push(flatPart({
       name,
       faces: out,
       ...(surfaceColour ? { color: surfaceColour } : {}),
@@ -1131,7 +1136,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
       ...(texIndex !== undefined && faceUv ? { texture: texIndex, uvs: faceUv } : {}),
       ...(group ? { group } : {}),
       ...(surface.props ? { extras: { ifc: { psets: { "USD material": surface.props } } } } : {}),
-    });
+    }));
   };
 
   /**
@@ -1262,7 +1267,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
       const bound = pathOf(body.attrs.get("material:binding")) ?? binding;
       // the prim under the default one (a layer) groups what it holds
       const g = depth === 1 && body.children.length > 0 ? body.name : group;
-      const kind = SKIPPED_TYPES[body.type];
+      const kind = Object.prototype.hasOwnProperty.call(SKIPPED_TYPES, body.type) ? SKIPPED_TYPES[body.type] : undefined;
       if (kind) skip(kind);
       else if (LIGHT_TYPES.has(body.type)) {
         const made = lightOf(body, m, skip);

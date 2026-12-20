@@ -11,7 +11,7 @@ import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { dataBar, FIELD_RADIUS, type BarStage, type BarValues } from "../databar.ts";
 import { filletRadius, setFilletRadius } from "../filletRadius.ts";
-import { ellipsePoints, filletLines, linesParallel, type LineSeg } from "../geom.ts";
+import { ellipsePoints, filletLines, linesParallel, type LineSeg } from "@rodeo.build/geom/geom";
 import { pickObject } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";

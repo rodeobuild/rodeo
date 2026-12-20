@@ -5,8 +5,8 @@
 // as 1), and the gap is spare addresses left after each one. Left out: DMX merges, a console's own cue
 // numbering and remote devices.
 
-import { naturalCompare, type Fixture } from "../fixture.ts";
-import { DEFAULT_STAGE, toStage, type StageFrame } from "../stage.ts";
+import { naturalCompare, type Fixture } from "@rodeo.build/stage/fixture";
+import { DEFAULT_STAGE, toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
 
 /** Addresses in one DMX universe. */
 export const UNIVERSE_SIZE = 512;

@@ -20,7 +20,7 @@ import {
   type BarValues,
   typedPoint,
 } from "../databar.ts";
-import { ANGLE_STEP_DEG, dist, normalizeRect, polar, polarOf, snapAngle } from "../geom.ts";
+import { ANGLE_STEP_DEG, dist, normalizeRect, polar, polarOf, snapAngle } from "@rodeo.build/geom/geom";
 import { store, type ToolId } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";

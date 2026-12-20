@@ -7,6 +7,8 @@
 // gdtfFile zips the description; read.ts reads it back.
 
 import { zipFiles } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** What a GDTF is written from: an instrument type as the drawing has it. */
 export interface GdtfType {
@@ -38,6 +40,11 @@ const BODY: Record<string, readonly [number, number, number]> = {
 };
 /** a mover's parts, metres */
 const MOVER = { base: [0.4, 0.32, 0.14], yoke: [0.36, 0.1, 0.34], head: [0.26, 0.26, 0.36] } as const;
+
+/** a kind's body; a kind the table lacks is an ellipsoidal (own keys only, so "constructor" is none) */
+function bodyOf(glyph: string): readonly [number, number, number] {
+  return Object.hasOwn(BODY, glyph) ? BODY[glyph] : BODY.ellipsoidal;
+}
 
 /** A number as GDTF writes them: plain, to six places at most. */
 function num(n: number): string {
@@ -94,7 +101,7 @@ function modelsXml(t: GdtfType): { xml: string; beamZ: number; top: string; beam
       beamParent: "Head",
     };
   }
-  const body = BODY[t.glyph] ?? BODY.ellipsoidal;
+  const body = bodyOf(t.glyph);
   const lens = Math.min(body[0], body[1]) * 0.8;
   return { xml: [model("Body", "Conventional1_1", body), model("Beam", "Cylinder", [lens, lens, 0.01])].join(""), beamZ: body[2] / 2, top: "Body", beamParent: "Body" };
 }
@@ -112,7 +119,7 @@ function geometriesXml(t: GdtfType, m: ReturnType<typeof modelsXml>): string {
     const yoke = `<Axis Name="Yoke" Model="Yoke" Position="${down(MOVER.base[2] / 2 + MOVER.yoke[2] / 2)}">${head}</Axis>`;
     return `<Geometries><Geometry Name="Base" Model="Base" Position="${down(MOVER.base[2] / 2)}">${yoke}</Geometry></Geometries>`;
   }
-  const body = BODY[t.glyph] ?? BODY.ellipsoidal;
+  const body = bodyOf(t.glyph);
   return `<Geometries><Geometry Name="Body" Model="Body" Position="${down(body[2] / 2)}">${beamXml(t, m.beamZ)}</Geometry></Geometries>`;
 }
 
@@ -132,8 +139,45 @@ function attributesOf(footprint: number): string[] {
   return Array.from({ length: n }, (_, i) => (i === 0 ? "Dimmer" : `Control${i}`));
 }
 
-/** The description.xml of a GDTF for the type; `date` is the revision's, as GDTF writes dates (2026-12-06T12:00:00). */
+/**
+ * The description.xml of a GDTF for the type; `date` is the revision's, as GDTF writes dates (2026-12-06T12:00:00).
+ * The module's op 2 writes it once op 3 has run on the page (`wasm.warm(3)`: the warm-up below, which compiles the same
+ * writer) for a type of GDTF_XML_MIN_CHANNELS channels or more; else the TypeScript. Chromium, 2026-12-17, after the
+ * writer went into one String (module against TypeScript, warm µs): warmed 1 channel 5.5 to 6.3 against 5.5 to 6.5,
+ * 2 channels 6.3 to 7.9 against 6.9 to 7.1, 4 channels 6.1 to 8.4 against 6.9 to 7.5 (up to 12% behind), 16 channels
+ * 11.2 against 11.7, 64 channels 25.5 against 34.0, 512 channels 133 against 217; first call warmed 0.0 against 0.1 ms;
+ * unwarmed, the first call loses at every size (2.1 to 2.5 against 0.4 to 0.7 ms). Nothing in the editor calls it
+ * (gdtfFile writes through op 3).
+ */
 export function gdtfXml(t: GdtfType, date: string): string {
+  if (wasm.inUse() && wasm.warm(3) && Math.floor(t.footprint) >= GDTF_XML_MIN_CHANNELS) {
+    const out = wasm.call(2, [gdtfPlan(t), date]);
+    if (out !== NO_WASM) return out as string;
+  }
+  return gdtfXmlTs(t, date);
+}
+
+/** From this many DMX channels gdtfXml is the module's once it is warm (the figures on gdtfXml). */
+export const GDTF_XML_MIN_CHANNELS = 64;
+
+/** A type as gdtf.wasm writes it: its fields, and the key its uuid is made from (the TypeScript's JSON of the type). */
+function gdtfPlan(t: GdtfType): Record<string, unknown> {
+  return {
+    name: t.name,
+    key: t.key,
+    glyph: t.glyph,
+    footprint: t.footprint,
+    watts: t.watts,
+    weightKg: t.weightKg,
+    beamDeg: t.beamDeg,
+    fieldDeg: t.fieldDeg,
+    lumens: t.lumens,
+    uuidKey: `gdtf:${JSON.stringify(t)}`,
+  };
+}
+
+/** gdtfXml in TypeScript: the reference the module is checked against, and what runs with no module in use. */
+function gdtfXmlTs(t: GdtfType, date: string): string {
   const attributes = attributesOf(t.footprint);
   const controls = attributes.slice(1);
   const m = modelsXml(t);
@@ -163,13 +207,52 @@ export function gdtfXml(t: GdtfType, date: string): string {
   ].join("\n");
 }
 
-/** A .gdtf file for the type: a zip holding its description.xml. */
+/**
+ * gdtfFile is the module's whenever it is in use (op 3), warm or not, at every size: since the writer went into one
+ * String (2026-12-17) it wins in Chromium cold and warm. Module against TypeScript, first call on a fresh page with the
+ * module instantiated and nothing run, ms: 1 channel 1.3 against 2.4, 4 channels 1.2 against 2.5, 16 channels 1.2
+ * against 2.4, 64 channels 1.4 against 2.8, 512 channels 3.5 against 5.7; warmed first call 0.1 to 0.2 against 0.2 to
+ * 0.4 (512 channels 1.6 against 3.8); warm µs 1 channel 48 to 51 against 52 to 58, 4 channels 57 to 68 against 65 to
+ * 68, 512 channels 1,333 to 1,500 against 1,733 to 1,817. (Before, 2026-12-15, its first call lost below 64 channels,
+ * and it was gated there.)
+ */
+
+// the module's warm-up (format's WasmSlot.warmWith): a made-up type's file, its plan and the op run here (warmHere), so
+// the module's code for op 3 is compiled before a user's export waits on it, and op 0 (parseGdtf, the reader) runs on the
+// file just written, so its code is compiled before a user's import waits on it (index.ts's parseGdtf routes once warm)
+const WARM_TYPE: GdtfType = { name: "Warm", key: "", glyph: "par", footprint: 1, watts: 100, weightKg: 1, beamDeg: 20, fieldDeg: 30, lumens: 1000 };
+/** The made-up file the reader's warm-up reads: WARM_TYPE's description in a zip (the TypeScript writes it). */
+function warmFile(): Uint8Array {
+  return zipFiles([["description.xml", new TextEncoder().encode(gdtfXmlTs(WARM_TYPE, "2026-12-15T12:00:00"))]]);
+}
+wasm.warmWith(
+  () => [
+    [3, [gdtfPlan(WARM_TYPE), "2026-12-15T12:00:00", 0, 0]],
+    [0, [warmFile()]],
+  ],
+  () => {
+    gdtfFile(WARM_TYPE, "2026-12-15T12:00:00");
+    wasm.call(3, [gdtfPlan(WARM_TYPE), "2026-12-15T12:00:00", 0, 0]);
+    wasm.call(0, [warmFile()]);
+  },
+);
+
+/** A .gdtf file for the type: a zip holding its description.xml (the module's when it is in use, see above). */
 export function gdtfFile(t: GdtfType, date: string): Uint8Array {
-  return zipFiles([["description.xml", new TextEncoder().encode(gdtfXml(t, date))]]);
+  if (wasm.inUse()) {
+    // the zip's dates are the clock's, as zipFiles takes them
+    const now = new Date();
+    const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    const zipDate = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    const out = wasm.call(3, [gdtfPlan(t), date, time, zipDate]);
+    if (out !== NO_WASM) return out as Uint8Array;
+  }
+  return zipFiles([["description.xml", new TextEncoder().encode(gdtfXmlTs(t, date))]]);
 }
 
 /** A GDTF date for a moment: its UTC time to the second, as 2026-12-06T12:00:00. */
 export function gdtfDate(at: Date): string {
+  // gdtf.wasm's op 4 gives the same text (the check compares them), but one date is not worth a call into the module
   return at.toISOString().slice(0, 19);
 }
 

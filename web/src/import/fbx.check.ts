@@ -24,7 +24,7 @@ import { fbxRecords, HIDDEN_TAG, parseFbx, uvReader } from "@rodeo.build/fbx/rea
 import { tessellateNurbsCurve, tessellateNurbsSurface } from "@rodeo.build/fbx/fbxNurbs";
 import { readdirSync, statSync } from "node:fs";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
-import { treeLines, unfoldTree, type MeshPart } from "@rodeo.build/format";
+import { treeLines, unfoldTree, type MeshPart, faceCount, facesOf, facesOfMaybe, uvsOfPart } from "@rodeo.build/format";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
 
 let failures = 0;
@@ -153,7 +153,7 @@ function boundsOf(faces: V3[][]): [V3, V3] {
 
 /** The mesh's parts of one name, as faces (flat corner lists). */
 function facesNamed(mesh: MeshFile, name: string): number[][] {
-  return mesh.parts.filter((p) => p.name === name).flatMap((p) => p.faces);
+  return mesh.parts.filter((p) => p.name === name).flatMap((p) => facesOf(p));
 }
 
 // ---- round trip ---------------------------------------------------------------------------
@@ -186,7 +186,7 @@ const grouped = exportFbx(
 const gb = parseFbx(grouped);
 const text = new TextDecoder("latin1").decode(grouped);
 check(gb.parts.map((p) => p.name).join(",") === "Sink,Hob" && text.includes("Kitchen\x00\x01Model") && text.includes("Cooking\x00\x01Model"), `groups: Sink and Hob read back by name, Kitchen and Cooking models hold them (${gb.parts.map((p) => p.name)})`);
-const hob = zupFaces(gb.parts[1]?.faces ?? [], gb.frame!);
+const hob = zupFaces(facesOfMaybe(gb.parts[1]) ?? [], gb.frame!);
 const hobWant = drawing.layers[1].objects[0].pieces[0].triangles;
 check(
   hob.length === hobWant.length / 9 && hob.every((f, t) => f.every((c, k) => c.every((v, a) => near(v, hobWant[9 * t + 3 * k + a], 1e-3)))),
@@ -207,14 +207,14 @@ let positions = true;
 const expected = [drawing.layers[0].objects[0].pieces[0], drawing.layers[0].objects[0].pieces[1], drawing.layers[0].objects[1].pieces[0], drawing.layers[1].objects[0].pieces[0]];
 back.parts.forEach((part, k) => {
   const want = expected[k].triangles;
-  const got = zupFaces(part.faces, frame);
+  const got = zupFaces(facesOf(part), frame);
   if (got.length !== want.length / 9) positions = false;
   got.forEach((f, t) => {
     for (let c = 0; c < 3; c++) for (let a = 0; a < 3; a++) if (!near(f[c][a], want[9 * t + 3 * c + a], 1e-3)) positions = false;
   });
 });
 check(positions, "every triangle's corners match the drawing (z up, mm)");
-check(back.parts[0].faces.length === 6 && back.parts[1].faces.length === 6 && back.parts[2].faces.length === 12 && back.parts[3].faces.length === 12, "face counts: 6, 6, 12, 12");
+check(faceCount(back.parts[0]) === 6 && faceCount(back.parts[1]) === 6 && faceCount(back.parts[2]) === 12 && faceCount(back.parts[3]) === 12, "face counts: 6, 6, 12, 12");
 
 const volumes = [
   ["Cube", 1e9],
@@ -318,13 +318,13 @@ const quadBlue = ascii.parts.find((p) => p.name === "Quad" && p.color?.b === 1);
 const wantRed = [2, 0, 0, 2, 1, 0, 1, 1, 0, 1, 0, 0];
 const wantBlue = [2, 0, 0, 2, 1, 0, 2, 0, 1];
 const fits = (got: number[] | undefined, want: number[]): boolean => !!got && got.length === want.length && got.every((v, i) => near(v, want[i], 1e-6));
-check(ascii.parts.length === 2 && fits(quadRed?.faces[0], wantRed), "ASCII: quad placed by translation and rotation, red");
-check(fits(quadBlue?.faces[0], wantBlue), "ASCII: triangle placed, blue (material index 1)");
+check(ascii.parts.length === 2 && fits(facesOfMaybe(quadRed)[0], wantRed), "ASCII: quad placed by translation and rotation, red");
+check(fits(facesOfMaybe(quadBlue)[0], wantBlue), "ASCII: triangle placed, blue (material index 1)");
 
 // declared left-handed: the same place, the faces turned round
 const mirrored = parseFbx(new TextEncoder().encode(asciiFbx(1)));
 const turned = mirrored.parts.find((p) => p.name === "Quad" && p.color?.r === 1);
-check(!!turned && fits(turned.faces[0], reverseCorners(wantRed)), "ASCII: left-handed frame keeps the places and turns the faces round");
+check(!!turned && fits(facesOf(turned)[0], reverseCorners(wantRed)), "ASCII: left-handed frame keeps the places and turns the faces round");
 
 // lights: a spot under a model turned 90 degrees about x (its -Y aim becomes -z), a directional light under no turn
 // (aim -Y), a light switched off by CastLight, and an area light (counted). Intensity is a percentage; the cone is in
@@ -403,7 +403,7 @@ check(!!sunL && fits(sunL.direction, [0, -1, 0]) && sunL.on === false && fits(su
 const turnedBy = (extra: string): number[] => {
   const text = asciiFbx(-1).replace('P: "Lcl Rotation", "Lcl Rotation", "", "A",0,0,90', `P: "Lcl Rotation", "Lcl Rotation", "", "A",30,40,50${extra}`);
   const quad = parseFbx(new TextEncoder().encode(text)).parts.find((p) => p.name === "Quad" && p.color?.r === 1);
-  return quad?.faces[0] ?? [];
+  return facesOfMaybe(quad)[0] ?? [];
 };
 const xyzTurn = turnedBy("");
 const zyxNoFlag = turnedBy('\n\t\t\tP: "RotationOrder", "enum", "", "",5');
@@ -483,7 +483,7 @@ Connections:  {
 `));
   const probe = chain.parts.find((p) => p.name === "Probe22");
   const want = [3, 3, 0, 5, 3, 0, 3, 4, 0];
-  check(!!probe && probe.faces[0].length === 9 && want.every((v, i) => near(probe.faces[0][i], v, 1e-9)), `InheritType 1, 0 and 2 on a chain: the triangle's corners at (3,3,0), (5,3,0), (3,4,0) as ufbx places them`);
+  check(!!probe && facesOf(probe)[0].length === 9 && want.every((v, i) => near(facesOf(probe)[0][i], v, 1e-9)), `InheritType 1, 0 and 2 on a chain: the triangle's corners at (3,3,0), (5,3,0), (3,4,0) as ufbx places them`);
 }
 
 // ---- binary and FBX 6 files built here ---------------------------------------------------
@@ -676,10 +676,10 @@ for (const version of [7400, 7500]) {
     if (!hand) continue;
     const [red, blue, hidden] = hand.parts;
     check(hand.frame?.mm === 10 && hand.frame.yUp, `${label}: no unit record, so centimetres and y up`);
-    check(hand.parts.length === 3 && red?.faces.length === 1 && blue?.faces.length === 1, `${label}: one face in each material (${hand.parts.length} parts)`);
-    check(redOk(red) && fits3(red.faces[0], [0, 0, 0, 1, 0, 0, 1, 1, 0]), `${label}: Red's triangle, zlib corners, colour 1 0 0, opacity 0.5, texture 0`);
-    check(!!blue && fits3(blue.faces[0], [0, 0, 0, 1, 1, 0, 0, 1, 0]) && colourOk(blue.color, PURE_BLUE) && blue.opacity === 0.75 && blue.texture === undefined, `${label}: Blue's triangle, colour 0 0 1, opacity 0.75 from TransparencyFactor, no texture`);
-    check(!!red?.uvs && red.uvs.length === 1 && red.uvs[0].every((v, i) => near(v, [0, 0, 1, 0, 1, 1][i], 1e-9)), `${label}: Red's UVs per corner (${red?.uvs?.[0]})`);
+    check(hand.parts.length === 3 && facesOfMaybe(red).length === 1 && facesOfMaybe(blue).length === 1, `${label}: one face in each material (${hand.parts.length} parts)`);
+    check(redOk(red) && fits3(facesOf(red)[0], [0, 0, 0, 1, 0, 0, 1, 1, 0]), `${label}: Red's triangle, zlib corners, colour 1 0 0, opacity 0.5, texture 0`);
+    check(!!blue && fits3(facesOf(blue)[0], [0, 0, 0, 1, 1, 0, 0, 1, 0]) && colourOk(blue.color, PURE_BLUE) && blue.opacity === 0.75 && blue.texture === undefined, `${label}: Blue's triangle, colour 0 0 1, opacity 0.75 from TransparencyFactor, no texture`);
+    check(!!uvsOfPart(red) && uvsOfPart(red)!.length === 1 && uvsOfPart(red)![0].every((v, i) => near(v, [0, 0, 1, 0, 1, 1][i], 1e-9)), `${label}: Red's UVs per corner (${uvsOfPart(red)?.[0]})`);
     const tex = hand.textures?.[0];
     check(hand.textures?.length === 1 && tex?.name === "Tex" && tex.mime === "image/png" && tex.size === 100 && tex.image.length === PNG_BYTES.length && tex.image.every((v, i) => v === PNG_BYTES[i]), `${label}: one PNG texture, embedded bytes, 1 m across (${tex?.size})`);
     check(!!hidden && hidden.tag === HIDDEN_TAG && !red?.tag && !blue?.tag && !!hand.hiddenTags?.includes(HIDDEN_TAG), `${label}: the hidden model's part is tagged and its class hidden`);
@@ -723,7 +723,7 @@ Connections:  {
 `;
 const sixMesh = parseFbx(new TextEncoder().encode(six));
 const cube = sixMesh.parts.find((p) => p.name === "Cube");
-check(sixMesh.parts.length === 2 && !!cube && cube.faces.length === 1 && fits3(cube.faces[0], [1, 0, 0, 2, 0, 0, 2, 1, 0, 1, 1, 0]), "FBX 6.1 text: the Cube's quad, moved 1 along x, from its Model's own Vertices");
+check(sixMesh.parts.length === 2 && !!cube && faceCount(cube) === 1 && fits3(facesOf(cube)[0], [1, 0, 0, 2, 0, 0, 2, 1, 0, 1, 1, 0]), "FBX 6.1 text: the Cube's quad, moved 1 along x, from its Model's own Vertices");
 check(!!cube && colourOk(cube.color, PURE_GREEN) && cube.opacity === 0.5, "FBX 6.1 text: Diffuse from Properties60 and Opacity 0.5");
 check(sixMesh.parts.find((p) => p.name === "Hidden")?.tag === HIDDEN_TAG, "FBX 6.1 text: a model with Hidden True is tagged hidden");
 
@@ -802,7 +802,7 @@ Connections:  {
 }
 `;
   const patch = parseFbx(new TextEncoder().encode(surfaceFile("Open")));
-  const patchFaces = patch.parts.reduce((n, p) => n + p.faces.length, 0);
+  const patchFaces = patch.parts.reduce((n, p) => n + faceCount(p), 0);
   check(patchFaces === 8 && !patch.skipped["surface not read"] && !patch.skipped["curve or surface"], `NURBS surface in an ASCII file: ${patchFaces} triangles, nothing skipped`);
   const closed = parseFbx(new TextEncoder().encode(surfaceFile("Closed")));
   check(closed.skipped["surface not read"] === 1 && closed.parts.length === 0, "NURBS surface with a Closed form is counted as not read");
@@ -892,7 +892,7 @@ if (samples) {
   for (const [rel, tol] of [["7500_ascii/maya_nurbs_surface_sphere_7500_ascii.fbx", 1e-3], ["7500_ascii/maya_nurbs_low_sphere_7500_ascii.fbx", 0.06]] as const) {
     const sphere = parseFbx(new Uint8Array(readFileSync(join(samples, rel))));
     let worst = 0;
-    for (const part of sphere.parts) for (const f of part.faces) for (let i = 0; i < f.length; i += 3) worst = Math.max(worst, Math.abs(Math.hypot(f[i], f[i + 1], f[i + 2]) - 1));
+    for (const part of sphere.parts) for (const f of facesOf(part)) for (let i = 0; i < f.length; i += 3) worst = Math.max(worst, Math.abs(Math.hypot(f[i], f[i + 1], f[i + 2]) - 1));
     check(sphere.parts.length === 1 && worst < tol, `${rel}: NURBS sphere, every corner within ${tol} of radius 1 (worst ${worst.toFixed(5)})`);
   }
   // three.js's NURBS file: five curves (open, closed, open, periodic, periodic) that come in as the tree's lines. Their
@@ -973,7 +973,7 @@ if (samples) {
     const version = binary ? String(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(23, true)) : String(fbxRecords(bytes).find((n) => n.name === "FBXHeaderExtension")?.children.find((c) => c.name === "FBXVersion")?.props[0] ?? "?");
     try {
       const mesh = parseFbx(bytes);
-      const faces = mesh.parts.reduce((n, p) => n + p.faces.length, 0);
+      const faces = mesh.parts.reduce((n, p) => n + faceCount(p), 0);
       const skipped = Object.entries(mesh.skipped).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
       const records = fbxRecords(bytes).find((n) => n.name === "Objects")?.children.map((c) => c.name) ?? [];
       const seeing = [
@@ -1004,7 +1004,7 @@ if (samples) {
   ];
   const summary = (path: string): { faces: number; volume: number; lo: V3; hi: V3 } => {
     const m = parseFbx(new Uint8Array(readFileSync(join(samples, path))));
-    const faces = zupFaces(m.parts.flatMap((p) => p.faces), m.frame!);
+    const faces = zupFaces(m.parts.flatMap((p) => facesOf(p)), m.frame!);
     const [lo, hi] = boundsOf(faces);
     return { faces: faces.length, volume: volumeOf(faces), lo, hi };
   };
@@ -1056,7 +1056,7 @@ print("JSON " + json.dumps(out))
         const name = path.slice(samples.length + 1);
         let ours = "refused";
         try {
-          ours = String(parseFbx(new Uint8Array(readFileSync(path))).parts.reduce((n, p) => n + p.faces.length, 0));
+          ours = String(parseFbx(new Uint8Array(readFileSync(path))).parts.reduce((n, p) => n + faceCount(p), 0));
         } catch {
           // a refusal is shown as "refused" in the row above
         }
@@ -1254,7 +1254,7 @@ print("JSON " + json.dumps(out))
         check(near(v, w.volume, Math.max(1e-6, Math.abs(w.volume) * 1e-4)), `Blender ${label}: ${name} volume ${v.toFixed(4)} m³ (Blender ${w.volume.toFixed(4)})`);
         for (const [i, slot] of (w.slots as { colour: number[]; faces: number }[]).entries()) {
           const got = mesh.parts.filter((p) => p.name === name && p.color && near(p.color.r, slot.colour[0], 1e-4) && near(p.color.g, slot.colour[1], 1e-4) && near(p.color.b, slot.colour[2], 1e-4));
-          const count = got.reduce((n, p) => n + p.faces.length, 0);
+          const count = got.reduce((n, p) => n + faceCount(p), 0);
           if (w.slots.length > 1) check(count === slot.faces, `Blender ${label}: ${name} slot ${i} colour ${slot.colour.map((c: number) => c.toFixed(1)).join(",")} has ${slot.faces} faces (${count})`);
         }
       }
@@ -1310,7 +1310,7 @@ print("JSON " + json.dumps(out))
     check(crates.every((i) => i.name?.startsWith("Crate")) && dt?.top.parts.length === 1 && dt.top.parts[0].name === "Loner", "Blender linked duplicates: each instance named after its object, the lone cube a mesh");
     for (const want of dupes as { name: string; min: V3; max: V3 }[]) {
       const i = crates.find((x) => x.name === want.name);
-      const faces = dt && i ? unfoldTree({ symbols: dt.symbols, top: { parts: [], groups: [], instances: [i] } }).flatMap((p) => p.faces) : dt?.top.parts.find((p) => p.name === want.name)?.faces ?? [];
+      const faces = dt && i ? unfoldTree({ symbols: dt.symbols, top: { parts: [], groups: [], instances: [i] } }).flatMap((p) => facesOf(p)) : facesOfMaybe(dt?.top.parts.find((p) => p.name === want.name)) ?? [];
       const mm = dupesBack.frame!.mm;
       const zf = faces.map((f) => Array.from({ length: f.length / 3 }, (_, k): V3 => [f[3 * k] * mm, f[3 * k + 1] * mm, f[3 * k + 2] * mm]));
       const [lo, hi] = boundsOf(zf);

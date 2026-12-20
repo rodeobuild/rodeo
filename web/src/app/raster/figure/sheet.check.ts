@@ -4,9 +4,9 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { SOLE, figureGeometry, type FigureGeometry } from "./geometry.ts";
+import { SOLE, figureGeometry, type FigureGeometry } from "@rodeo.build/raster/figure/geometry";
 import { figureMapping, landmarkPixels, toPixels } from "./render.ts";
-import type { FigureBody, FigurePose, FigureView } from "./types.ts";
+import type { FigureBody, FigurePose, FigureView } from "@rodeo.build/raster/figure/types";
 
 const dir = process.env.FIGURE_OUT;
 if (!dir) {

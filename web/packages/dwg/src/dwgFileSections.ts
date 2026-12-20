@@ -4,6 +4,8 @@
 // ODA's 5.4.2 text adds). AcDb:XrefManifest is in no ODA text; its layout is read from the one public file
 // that has it. Each reader returns undefined, rather than throwing, when the bytes do not hold the layout it
 // expects, so a drawing with a section that reads oddly still opens.
+import { decodeLatin1, NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The save count and the times the AuxHeader gives (section 27: RL at 7 and 103, TD at 63 and 71, RL at 79). */
 export interface DwgAuxTimes {
@@ -98,7 +100,8 @@ export function templateMeasurement(template: Uint8Array): number | undefined {
 export function fileDepsOf(list: Uint8Array, version: number): DwgFileDep[] | undefined {
   const dv = new DataView(list.buffer, list.byteOffset, list.byteLength);
   const wide = version >= 1021;
-  const decoder = new TextDecoder(wide ? "utf-16le" : "windows-1252");
+  // windows-1252 as browsers decode it (Node's TextDecoder gives control characters for 0x80 to 0x9f)
+  const decoder: { decode(b: Uint8Array): string } = wide ? new TextDecoder("utf-16le") : { decode: (b) => decodeLatin1(b) };
   let at = 0;
   const need = (n: number): void => {
     if (at + n > list.length) throw new RangeError("the file list runs past its end");
@@ -155,6 +158,12 @@ export function fileDepsOf(list: Uint8Array, version: number): DwgFileDep[] | un
 
 /** The seconds in a FileDepList timestamp as a date (UTC), for a timestamp of -1 or less undefined. */
 export function timestampDate(seconds: number): string | undefined {
+  const iso = wasm.call(103, [seconds]);
+  return iso === NO_WASM ? timestampDateTs(seconds) : (iso as string | undefined);
+}
+
+/** timestampDate in TypeScript (the module's op 103 gives the same text; it is the fallback). */
+export function timestampDateTs(seconds: number): string | undefined {
   if (seconds < 0) return undefined;
   return new Date((seconds + SECONDS_1970_TO_1980) * 1000).toISOString();
 }

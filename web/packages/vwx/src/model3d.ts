@@ -105,16 +105,17 @@
 // +0xd0, then (x, y, z) f64 triples from +0xd2; +0x8d is 1 when closed. Open
 // ones (contour lines) are edges only.
 
+import { runsOf } from "./recordRuns.ts";
 import earcut from "earcut";
 import { CLASS_TEXTURE, readAttrs } from "./attrs.ts";
 import { f64, i32, setF64, setU16, u16, u32 } from "./bytes.ts";
-import { outward, subtractMeshes, unionMeshes } from "./csg.ts";
+import { csgLimit, outward, subtractMeshes, unionMeshes } from "./csg.ts";
 import { simplifyMesh } from "./decimate.ts";
 import { BODY_IN_PARENT, LOCUS, bodySections, instanceScale, translateRecord } from "./encode.ts";
 import { LIGHT, LIGHT_AT, LIGHT_KIND, LIGHT_KINDS, LIGHT_ON, decodeShape, lightAim, rectFrameIn } from "./geometry.ts";
 import { axisOf, isLightingDevice, pluginLightReader, readDeviceLight, type PluginLightReader } from "./lightingDevice.ts";
 import { guidOf, layerElevationOf, layerKindAt, objectChildren, type Model } from "./model.ts";
-import { type Box, facesArea, onXtFaces, queueXt, xtFaces } from "./parasolid.ts";
+import { type Box, facesArea, onXtFaces, queueXt, xtAnswered, xtFaces } from "./parasolid.ts";
 import type { RecChange } from "./recChange.ts";
 import type { Rec } from "./records.ts";
 import { capOf, mapUvs } from "./texcoords.ts";
@@ -187,7 +188,7 @@ type Xf = Float64Array;
 
 const IDENTITY: Xf = Float64Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0);
 
-function readXf(d: Uint8Array, rows: number, offset: number): Xf | null {
+export function readXf(d: Uint8Array, rows: number, offset: number): Xf | null {
   if (offset + 24 > d.length) return null;
   const m = new Float64Array(12);
   for (let i = 0; i < 9; i++) m[i] = f64(d, rows + 8 * i);
@@ -196,7 +197,7 @@ function readXf(d: Uint8Array, rows: number, offset: number): Xf | null {
 }
 
 /** Where a symbol instance places its definition in 3D: its scale (instanceScale), then its matrix. */
-function instanceXf(d: Uint8Array): Xf | null {
+export function instanceXf(d: Uint8Array): Xf | null {
   const m = readXf(d, INSTANCE_MATRIX, INSTANCE_MATRIX + 72);
   if (!m) return null;
   instanceScale(d).forEach((k, row) => {
@@ -206,7 +207,7 @@ function instanceXf(d: Uint8Array): Xf | null {
 }
 
 /** a after b: p -> a(b(p)). */
-function compose(a: Xf, b: Xf): Xf {
+export function compose(a: Xf, b: Xf): Xf {
   const m = new Float64Array(12);
   for (let r = 0; r < 4; r++) {
     const x = b[3 * r];
@@ -218,7 +219,7 @@ function compose(a: Xf, b: Xf): Xf {
 }
 
 /** A plug-in object's matrix (+0xf0, laid out as a symbol instance's), or none when it is flat or unreadable. */
-function pluginXf(r: Rec): Xf {
+export function pluginXf(r: Rec): Xf {
   const m = readXf(r.data, PLUGIN_MATRIX, PLUGIN_MATRIX + 72);
   if (!m) return IDENTITY;
   const det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
@@ -226,12 +227,12 @@ function pluginXf(r: Rec): Xf {
 }
 
 /** The determinant of m's 3 × 3 part: below 0 when it mirrors. */
-function det3(m: Xf): number {
+export function det3(m: Xf): number {
   return m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
 }
 
 /** Each triangle's last two corners swapped (`n` numbers a corner), so it faces the other way. */
-function rewind(a: Float32Array | Float64Array, n: number): void {
+export function rewind(a: Float32Array | Float64Array, n: number): void {
   for (let t = 0; t + 3 * n <= a.length; t += 3 * n) {
     for (let k = 0; k < n; k++) {
       const v = a[t + n + k];
@@ -241,7 +242,7 @@ function rewind(a: Float32Array | Float64Array, n: number): void {
   }
 }
 
-function apply(m: Xf, src: ArrayLike<number>, out: Float32Array | Float64Array): void {
+export function apply(m: Xf, src: ArrayLike<number>, out: Float32Array | Float64Array): void {
   for (let i = 0; i + 2 < src.length; i += 3) {
     const x = src[i];
     const y = src[i + 1];
@@ -294,7 +295,7 @@ const MERGE = 0.01;
 /** Steps per unit of a plane normal's components when finding planes that are one. */
 const NORMAL_STEPS = 1e4;
 
-function readWire(d: Uint8Array): Wire | null {
+export function readWire(d: Uint8Array): Wire | null {
   const secs = bodySections(d);
   const ptsSec = secs?.get(SEC_POINTS);
   if (!secs || !ptsSec) return null;
@@ -416,14 +417,34 @@ export function bodyGeometry(r: Rec, owner: Model | null): BodyGeometry | null {
   return g;
 }
 
+/**
+ * The Parasolid answers the walk takes for a drawing (op 940's fourth input): each body record the decoder has answered,
+ * with xtFaces' answer for it (its faces, or null when refused). A body with a Parasolid section that has none here is one
+ * not decoded yet, which the module queues: so its sections aren't read here (on the 50 MB public Ladybug sample that was
+ * 3.9 ms of the module's first build).
+ */
+export function xtAnswersOf(doc: Model): { i: number; f: Float64Array | null | undefined }[] {
+  const out: { i: number; f: Float64Array | null | undefined }[] = [];
+  // nothing decoded yet (a drawing's first build, as a rule): no body has an answer
+  if (xtAnswered() === 0) return out;
+  const recs = doc.recs;
+  for (let i = 0; i < recs.length; i++) {
+    const r = recs[i];
+    if (r.type !== BODY) continue;
+    const f = xtFaces(r.data);
+    if (f !== undefined) out.push({ i, f });
+  }
+  return out;
+}
+
 /** The bytes of a body's section `id`, or null when it has none. */
-function sectionOf(d: Uint8Array, id: number): Uint8Array | null {
+export function sectionOf(d: Uint8Array, id: number): Uint8Array | null {
   const at = bodySections(d)?.get(id);
   return at && at[1] > at[0] ? d.subarray(at[0], at[1]) : null;
 }
 
 /** The box of a body's section-0 points in its own frame, or null without any. */
-function pointsBox(d: Uint8Array): Box | null {
+export function pointsBox(d: Uint8Array): Box | null {
   const at = bodySections(d)?.get(SEC_POINTS);
   if (!at) return null;
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
@@ -442,7 +463,7 @@ function pointsBox(d: Uint8Array): Box | null {
  * Whether every edge of the wire is a side of some triangle built from it (planarFaces and
  * ruledFaces take their corners from the wire's own points, so the corners key back to them).
  */
-function edgesCovered(w: Wire, tris: number[]): boolean {
+export function edgesCovered(w: Wire, tris: number[]): boolean {
   if (!tris.length) return false;
   const { pts, edges } = w;
   const nv = pts.length / 3;
@@ -488,16 +509,17 @@ onXtFaces((bodies) => {
 
 /** Plane offsets within this distance (mm) are the same plane. */
 const PLANE_TOL = 0.05;
-/** Skip pairs at vertices with more edges than this (dense meshes). */
-const MAX_PAIR_DEGREE = 24;
 
-interface Plane {
+export interface Plane {
   n: [number, number, number];
   d: number;
   seeds: number[];
 }
 
-function planarFaces(w: Wire, out: number[]): void {
+/** Skip pairs at vertices with more edges than this (dense meshes). */
+const MAX_PAIR_DEGREE = 24;
+
+export function planarFaces(w: Wire, out: number[]): void {
   const { pts, edges } = w;
   const nv = pts.length / 3;
   const ne = edges.length / 2;
@@ -608,7 +630,7 @@ interface Cycle {
   component: number;
 }
 
-function facesInPlane(w: Wire, p: Plane, list: number[], out: number[]): void {
+export function facesInPlane(w: Wire, p: Plane, list: number[], out: number[]): void {
   const { pts, edges } = w;
   // project by dropping the normal's largest axis, keeping orientation seen from +n
   const ax = Math.abs(p.n[0]);
@@ -722,7 +744,7 @@ function facesInPlane(w: Wire, p: Plane, list: number[], out: number[]): void {
 }
 
 /** A point just inside a counter-clockwise ring (left of its first long edge). */
-function interiorPoint(xy: number[]): [number, number] {
+export function interiorPoint(xy: number[]): [number, number] {
   const n = xy.length / 2;
   let best = 0;
   let bestLen = -1;
@@ -740,7 +762,7 @@ function interiorPoint(xy: number[]): [number, number] {
   return [mx - dy * step, my + dx * step];
 }
 
-function pointInRing(pt: [number, number], xy: number[]): boolean {
+export function pointInRing(pt: [number, number], xy: number[]): boolean {
   const [x, y] = pt;
   const n = xy.length / 2;
   let inside = false;
@@ -755,7 +777,7 @@ function pointInRing(pt: [number, number], xy: number[]): boolean {
 }
 
 /** Side faces between curves that are translated copies of each other (extruded arcs and circles). */
-function ruledFaces(w: Wire, out: number[]): void {
+export function ruledFaces(w: Wire, out: number[]): void {
   const { pts, curves } = w;
   const byCount = new Map<number, Uint32Array[]>();
   for (const c of curves) {
@@ -784,7 +806,7 @@ function ruledFaces(w: Wire, out: number[]): void {
   }
 }
 
-function translated(pts: Float64Array, a: Uint32Array, b: Uint32Array): boolean {
+export function translated(pts: Float64Array, a: Uint32Array, b: Uint32Array): boolean {
   const tx = pts[3 * b[0]] - pts[3 * a[0]];
   const ty = pts[3 * b[0] + 1] - pts[3 * a[0] + 1];
   const tz = pts[3 * b[0] + 2] - pts[3 * a[0] + 2];
@@ -803,12 +825,12 @@ function translated(pts: Float64Array, a: Uint32Array, b: Uint32Array): boolean 
 
 // ---- round bodies from their meridians -------------------------------------------
 
+/** meridians a body may have to be swept round */
+const MAX_MERIDIANS = 64;
 /** samples along each meridian, pole to pole */
 const MERIDIAN_SAMPLES = 16;
 /** steps round the axis from one meridian to the next */
 const MERIDIAN_TURNS = 6;
-/** meridians a body may have to be swept round */
-const MAX_MERIDIANS = 64;
 
 /**
  * A round body whose edges are three or more meridians from one pole to another and, besides
@@ -916,15 +938,15 @@ export function meridianFaces(w: Wire, out: number[]): boolean {
   return true;
 }
 
-function minusOf(p: Vec3, q: Vec3): Vec3 {
+export function minusOf(p: Vec3, q: Vec3): Vec3 {
   return [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
 }
 
-function dotOf(p: Vec3, q: Vec3): number {
+export function dotOf(p: Vec3, q: Vec3): number {
   return p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
 }
 
-function crossOf(p: Vec3, q: Vec3): Vec3 {
+export function crossOf(p: Vec3, q: Vec3): Vec3 {
   return [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
 }
 
@@ -961,7 +983,7 @@ interface FaceTexture {
  * the faces themselves as well. `faceTextures` gives each face (by its position among all the mesh's
  * faces) its texture part, which a face with a texture of its own overrides.
  */
-function meshGeometry(doc: Model, r: Rec, inherited: number, uvs: Float64Array | null, keepFaces = false, faceTextures?: readonly (FaceTexture | undefined)[], clamp?: { readonly u: boolean; readonly v: boolean }): Map<Rec, BodyGeometry> {
+export function meshGeometry(doc: Model, r: Rec, inherited: number, uvs: Float64Array | null, keepFaces = false, faceTextures?: readonly (FaceTexture | undefined)[], clamp?: { readonly u: boolean; readonly v: boolean }): Map<Rec, BodyGeometry> {
   const out = new Map<Rec, BodyGeometry>();
   const d = r.data;
   if (d.length < MESH_VERTS) return out;
@@ -1033,7 +1055,7 @@ function meshGeometry(doc: Model, r: Rec, inherited: number, uvs: Float64Array |
 }
 
 /** A 3D locus shows as a small cross, with no faces. */
-function locus3dGeometry(r: Rec): BodyGeometry | null {
+export function locus3dGeometry(r: Rec): BodyGeometry | null {
   const d = r.data;
   if (d.length < 0x7e) return null;
   const [x, y, z] = [f64(d, 0x66), f64(d, 0x6e), f64(d, 0x76)];
@@ -1042,7 +1064,7 @@ function locus3dGeometry(r: Rec): BodyGeometry | null {
   return { triangles: new Float64Array(), edges: Float64Array.from([x - a, y, z, x + a, y, z, x, y - a, z, x, y + a, z, x, y, z - a, x, y, z + a]) };
 }
 
-function poly3dGeometry(r: Rec): BodyGeometry | null {
+export function poly3dGeometry(r: Rec): BodyGeometry | null {
   const d = r.data;
   if (d.length < POLY3D_VERTS) return null;
   const n = u16(d, POLY3D_COUNT);
@@ -1092,7 +1114,8 @@ let resolutionGeneration = 0;
  * resolution): points per full turn of a circle or ellipse profile. Drawings build their 3D again.
  */
 export function setTurnSteps(steps: number): void {
-  const next = Math.max(8, Math.round(steps));
+  // a preference that is not a finite number keeps the default: NaN gave curves no points, Infinity never ends the loops
+  const next = Number.isFinite(steps) ? Math.max(8, Math.round(steps)) : 48;
   if (next === turnSteps) return;
   turnSteps = next;
   resolutionGeneration++;
@@ -1100,6 +1123,11 @@ export function setTurnSteps(steps: number): void {
   sweepCache = new WeakMap();
   loftCache = new WeakMap();
   subtractionCache = new WeakMap();
+}
+
+/** The points per full turn currently in use (setTurnSteps' normalised value). */
+export function currentTurnSteps(): number {
+  return turnSteps;
 }
 
 /** Which resolution the 3D was built at, for documents to tell when theirs is out of date. */
@@ -1136,7 +1164,7 @@ export function ovalRing(rec: Rec, steps: number): number[] | null {
 }
 
 /** A flat xy ring turning anticlockwise (`turn` 1) or clockwise (−1) seen from above: as it is, or its points reversed. */
-function ringTurning(ring: readonly number[], turn: 1 | -1): number[] {
+export function ringTurning(ring: readonly number[], turn: 1 | -1): number[] {
   let area2 = 0;
   const n = ring.length / 2;
   for (let i = 0; i < n; i++) {
@@ -1154,7 +1182,7 @@ function ringTurning(ring: readonly number[], turn: 1 | -1): number[] {
  * counts as closed, as Vectorworks fills it and extrudes it; lines, open arcs and text are no
  * profile.
  */
-function profileRing(rec: Rec): number[] | null {
+export function profileRing(rec: Rec): number[] | null {
   if (rec.type === OVAL) return ovalRing(rec, turnSteps);
   const s = decodeShape(rec);
   if (!s) return null;
@@ -1188,7 +1216,7 @@ let extrudeCache = new WeakMap<Uint8Array, { z0: number; z1: number; holes: Uint
  * The segments (by start index) of a flat ring [x0, y0, x1, y1, …] that the ring also walks the other way: the bridges
  * joinHoles makes to reach a hole. Null for a ring with no point twice, which has none (the usual case, found cheaply).
  */
-function bridgesOf(ring: readonly number[]): Set<number> | null {
+export function bridgesOf(ring: readonly number[]): Set<number> | null {
   const n = ring.length / 2;
   const key = (i: number): string => `${ring[2 * (i % n)]},${ring[2 * (i % n) + 1]}`;
   const seen = new Set<string>();
@@ -1206,7 +1234,7 @@ function bridgesOf(ring: readonly number[]): Set<number> | null {
   return out.size ? out : null;
 }
 
-function extrudeGeometry(r: Rec): BodyGeometry | null {
+export function extrudeGeometry(r: Rec): BodyGeometry | null {
   const profile = r.children.find((c) => !NOT_GEOMETRY.has(c.type));
   if (!profile || r.data.length < OWN_BOX + 48) return null;
   const z1 = f64(r.data, OWN_BOX + 16);
@@ -1308,7 +1336,7 @@ let sweepCache = new WeakMap<Uint8Array, { arc: number; segment: number; axis: n
  * export of the public rosetta case spatial.sweep.asym (start 12.5, arc 287.5, pitch 4.25) starts its cap at
  * (x0 + r sin 12.5, 2.5, r cos 12.5) and ends it 3.39 higher at 300 degrees.
  */
-function sweepGeometry(r: Rec): BodyGeometry | null {
+export function sweepGeometry(r: Rec): BodyGeometry | null {
   // after the aux records, among which a bodied sweep keeps its body
   const parts = objectChildren(r);
   const profile = parts.find((c) => !NOT_GEOMETRY.has(c.type) && c.type !== LOCUS);
@@ -1389,7 +1417,7 @@ const MAX_TWIST_SEARCH = 512;
 
 let loftCache = new WeakMap<Uint8Array, { profiles: Uint8Array[]; g: BodyGeometry | null }>();
 
-function signedArea(xy: number[]): number {
+export function signedArea(xy: number[]): number {
   let a = 0;
   for (let i = 0; i < xy.length; i += 2) {
     const j = (i + 2) % xy.length;
@@ -1399,7 +1427,7 @@ function signedArea(xy: number[]): number {
 }
 
 /** Splits a ring's longest edges in half until it has `n` points, keeping its shape. */
-function splitTo(xy: number[], n: number): number[] {
+export function splitTo(xy: number[], n: number): number[] {
   const out = xy.slice();
   while (out.length / 2 < n) {
     let best = 0;
@@ -1416,7 +1444,7 @@ function splitTo(xy: number[], n: number): number[] {
 }
 
 /** `ring` turned to start at the point that pairs with `base` with the least twist, about their centres. */
-function leastTwist(base: number[], ring: number[]): number[] {
+export function leastTwist(base: number[], ring: number[]): number[] {
   const n = ring.length / 2;
   if (n > MAX_TWIST_SEARCH) return ring;
   const centre = (xy: number[]): [number, number] => {
@@ -1445,7 +1473,7 @@ function leastTwist(base: number[], ring: number[]): number[] {
  * frame, the first at the low z of its own box and the last at the high z, evenly between. Each
  * profile's points pair with the next one's, turned to the same winding and the least twist.
  */
-function multiExtrudeGeometry(r: Rec): BodyGeometry | null {
+export function multiExtrudeGeometry(r: Rec): BodyGeometry | null {
   if (r.data.length < OWN_BOX + 48) return null;
   const kids = r.children.filter((c) => !NOT_GEOMETRY.has(c.type) && c.type !== MULTI_PLACEHOLDER);
   const profiles = kids.map((c) => c.data);
@@ -1509,7 +1537,7 @@ const SOLID_SUBTRACT = 3;
 let subtractionCache = new WeakMap<Uint8Array, { parts: Uint8Array[]; g: BodyGeometry | null }>();
 
 /** Every record's data below `r`, to tell when anything a solid holds has changed. */
-function heldData(r: Rec): Uint8Array[] {
+export function heldData(r: Rec): Uint8Array[] {
   const out: Uint8Array[] = [];
   const stack = [...r.children];
   while (stack.length) {
@@ -1520,7 +1548,7 @@ function heldData(r: Rec): Uint8Array[] {
   return out;
 }
 
-function joined(runs: { triangles: Float64Array }[]): Float64Array {
+export function joined(runs: { triangles: Float64Array }[]): Float64Array {
   const out = new Float64Array(runs.reduce((n, o) => n + o.triangles.length, 0));
   let at = 0;
   for (const o of runs) {
@@ -1536,9 +1564,25 @@ function joined(runs: { triangles: Float64Array }[]): Float64Array {
  * into the volume they make first (overlapping, when that is too detailed).
  */
 function operandTriangles(doc: Model, op: Rec): Float64Array {
-  const runs = objectTriangles(doc, op);
+  return operandOf(op, objectTriangles(doc, op));
+}
+
+/**
+ * An operand's triangles from the runs its object gives (objectTriangles): see operandTriangles. Pure, so the probe
+ * (rust/src/model3d_solids.rs, operandOf) takes the runs as data.
+ */
+export function operandOf(op: Rec, runs: { triangles: Float64Array }[], max = csgLimit()): Float64Array {
   if (runs.length < 2 || op.type !== SOLID_ADDITION || op.data[SOLID_KIND] === SOLID_SUBTRACT) return joined(runs);
-  return unionMeshes(runs.map((o) => o.triangles))?.triangles ?? joined(runs);
+  return unionMeshes(runs.map((o) => o.triangles), max)?.triangles ?? joined(runs);
+}
+
+/**
+ * A subtraction's geometry from its operands' triangles (in objectChildren order): the first with the others taken
+ * away. Null when there are none, or when the operands are too detailed to cut. Pure: see subtractionGeometry.
+ */
+export function subtractionOf(operands: Float64Array[], max = csgLimit()): BodyGeometry | null {
+  const [first, ...rest] = operands;
+  return first ? subtractMeshes(first, rest, max) : null;
 }
 
 /**
@@ -1549,8 +1593,7 @@ function subtractionGeometry(doc: Model, r: Rec): BodyGeometry | null {
   const parts = heldData(r);
   const hit = subtractionCache.get(r.data);
   if (hit && hit.parts.length === parts.length && hit.parts.every((d, i) => d === parts[i])) return hit.g;
-  const [first, ...rest] = objectChildren(r).map((op) => operandTriangles(doc, op));
-  const g = first ? subtractMeshes(first, rest) : null;
+  const g = subtractionOf(objectChildren(r).map((op) => operandTriangles(doc, op)));
   subtractionCache.set(r.data, { parts, g });
   return g;
 }
@@ -1562,7 +1605,7 @@ const TIN_DATA = 0x58;
 const TIN_POINT_SIZES = [32, 40, 24];
 const TIN_TRIANGLE = 51;
 
-function auxTag(d: Uint8Array): string {
+export function auxTag(d: Uint8Array): string {
   return d.length < AUX_TAG + 4 ? "" : String.fromCharCode(d[AUX_TAG], d[AUX_TAG + 1], d[AUX_TAG + 2], d[AUX_TAG + 3]);
 }
 
@@ -1622,7 +1665,7 @@ export function isWallHoleGroup(r: Rec): boolean {
  * A plug-in object's group that is not part of what it shows: its profile group or its path draped
  * on the terrain (a few corners left at 0 where draping failed).
  */
-function isSourceGroup(r: Rec): boolean {
+export function isSourceGroup(r: Rec): boolean {
   return isProfileGroup(r) || (r.type === GROUP && tdmdRec(r, DRAPED_PATH) !== null);
 }
 
@@ -1631,7 +1674,7 @@ const SHOWS_3D = new Set([24, 25, 34, 38, 40, 83, 84, 114, 15]);
 const shows3d = new WeakMap<Rec, boolean>();
 
 /** Whether a plug-in shows 3D outside its source and selection groups, so its selection group is left out of 3D. */
-function selectionHidden3d(plugin: Rec): boolean {
+export function selectionHidden3d(plugin: Rec): boolean {
   let has = shows3d.get(plugin);
   if (has === undefined) {
     const any = (r: Rec): boolean => r.children.some((c) => c.type !== AUX && !isSourceGroup(c) && !isSelectionGroup(c) && !isWallHoleGroup(c) && (SHOWS_3D.has(c.type) || any(c)));
@@ -1641,7 +1684,7 @@ function selectionHidden3d(plugin: Rec): boolean {
   return has;
 }
 
-function tinGeometry(owner: Rec): BodyGeometry | null {
+export function tinGeometry(owner: Rec): BodyGeometry | null {
   let pts: Uint8Array | null = null;
   let tris: Uint8Array | null = null;
   let heights: Uint8Array | null = null;
@@ -1682,7 +1725,7 @@ function tinGeometry(owner: Rec): BodyGeometry | null {
 // ---- textures ----------------------------------------------------------------
 
 /** First i32 under `key` in the object's TDMD record of the given kind, or null. */
-function tdmdInt(owner: Rec, kind: string, key: number): number | null {
+export function tdmdInt(owner: Rec, kind: string, key: number): number | null {
   for (const c of owner.children) {
     const d = c.data;
     if (c.type !== AUX || auxTag(d) !== TDMD || d.length < TDMD_BASE) continue;
@@ -1702,13 +1745,13 @@ const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 /** `a` scaled to length 1, or null when it has (almost) none. */
-function unit(a: Vec3): Vec3 | null {
+export function unit(a: Vec3): Vec3 | null {
   const len = Math.hypot(a[0], a[1], a[2]);
   return len > 1e-9 ? [a[0] / len, a[1] / len, a[2] / len] : null;
 }
 
 /** The object's TDMD record of the given kind (its 4CC as stored), or null. */
-function tdmdRec(owner: Rec, kind: string): Uint8Array | null {
+export function tdmdRec(owner: Rec, kind: string): Uint8Array | null {
   for (const c of owner.children) {
     const d = c.data;
     if (c.type !== AUX || auxTag(d) !== TDMD || d.length < TDMD_BASE) continue;
@@ -1718,7 +1761,7 @@ function tdmdRec(owner: Rec, kind: string): Uint8Array | null {
 }
 
 /** The values under `key` in a TDMD record: their type, count and where the first starts; null when it has none. */
-function tdmdValues(d: Uint8Array, key: number): { type: number; count: number; at: number } | null {
+export function tdmdValues(d: Uint8Array, key: number): { type: number; count: number; at: number } | null {
   const n = u16(d, TDMD_DIR);
   for (let i = 0; i < n && TDMD_BASE + 6 * i + 6 <= d.length; i++) {
     if (u16(d, TDMD_BASE + 6 * i) !== key) continue;
@@ -1733,13 +1776,13 @@ function tdmdValues(d: Uint8Array, key: number): { type: number; count: number; 
 }
 
 /** The i32s under `key` in a TDMD record (one per texture part), or []. */
-function tdmdInts(d: Uint8Array, key: number): number[] {
+export function tdmdInts(d: Uint8Array, key: number): number[] {
   const v = tdmdValues(d, key);
   return v?.type === TD_I32 ? Array.from({ length: v.count }, (_, i) => i32(d, v.at + 4 * i)) : [];
 }
 
 /** The f64s under `key` in a TDMD record, or []. */
-function tdmdF64s(d: Uint8Array, key: number): number[] {
+export function tdmdF64s(d: Uint8Array, key: number): number[] {
   const v = tdmdValues(d, key);
   return v?.type === TD_F64 ? Array.from({ length: v.count }, (_, i) => f64(d, v.at + 8 * i)) : [];
 }
@@ -1749,7 +1792,7 @@ function tdmdF64s(d: Uint8Array, key: number): number[] {
  * it has none. `faceParts` is each face's front texture part id from the map's key 3, in the mesh's
  * face order, or null when the key doesn't hold two ids per face.
  */
-function meshUvMap(r: Rec): { texture: number; uvs: Float64Array; faceParts: number[] | null; clamp?: { readonly u: boolean; readonly v: boolean } } | null {
+export function meshUvMap(r: Rec): { texture: number; uvs: Float64Array; faceParts: number[] | null; clamp?: { readonly u: boolean; readonly v: boolean } } | null {
   const ttwr = tdmdRec(r, "ttwr");
   const teme = tdmdRec(r, "eMeT");
   if (!ttwr || !teme) return null;
@@ -1772,7 +1815,7 @@ function meshUvMap(r: Rec): { texture: number; uvs: Float64Array; faceParts: num
  * Texture coordinates for a 3D polygon's triangles (in its own frame, as poly3dGeometry gives them)
  * when its own texture is mapped by plane and has an image of known size (see Textures above); else null.
  */
-function planeUvs(ctx: Ctx, r: Rec, tris: Float64Array): Float64Array | null {
+export function planeUvs(ctx: Ctx, r: Rec, tris: Float64Array): Float64Array | null {
   const ttwr = tdmdRec(r, "ttwr");
   if (!ttwr || !tris.length || tdmdInts(ttwr, MAPPING_KEY)[0] !== PLANE_MAPPING) return null;
   const res = ctx.textures.get(textureOf(ctx.doc, r, -1));
@@ -1800,13 +1843,13 @@ function planeUvs(ctx: Ctx, r: Rec, tris: Float64Array): Float64Array | null {
 }
 
 /** True when a 3D polygon shows its parent's texture mapped to fit (an image prop's panel without a mapping of its own). */
-function fitsParent(doc: Model, parent: Rec, r: Rec): boolean {
+export function fitsParent(doc: Model, parent: Rec, r: Rec): boolean {
   const ttwr = tdmdRec(parent, "ttwr");
   return ttwr !== null && tdmdInts(ttwr, MAPPING_KEY)[0] === FIT_MAPPING && textureOf(doc, parent, -1) > 0 && textureOf(doc, r, -1) < 0;
 }
 
 /** Texture coordinates spreading the image once over a 3D polygon's triangles, across and up its own frame; null when it has none. */
-function fitUvs(r: Rec, tris: Float64Array): Float64Array | null {
+export function fitUvs(r: Rec, tris: Float64Array): Float64Array | null {
   const f = polyFrame(r);
   if (!f || !tris.length) return null;
   const out = new Float64Array((tris.length / 3) * 2);
@@ -1882,7 +1925,7 @@ export function boxMappedUvs(tris: Float64Array, place: PartPlacement, imageSize
 }
 
 /** The lower corner (least x, y and z) of a triangle soup, the origin the surface mappings measure from. */
-function lowerCornerOf(tris: Float64Array): [number, number, number] {
+export function lowerCornerOf(tris: Float64Array): [number, number, number] {
   const lo: [number, number, number] = [Infinity, Infinity, Infinity];
   for (let i = 0; i + 2 < tris.length; i += 3) {
     lo[0] = Math.min(lo[0], tris[i]);
@@ -1893,7 +1936,7 @@ function lowerCornerOf(tris: Float64Array): [number, number, number] {
 }
 
 /** The upper corner (greatest x, y and z) of a triangle soup: the far corner the surface mappings measure from. */
-function upperCornerOf(tris: Float64Array): [number, number, number] {
+export function upperCornerOf(tris: Float64Array): [number, number, number] {
   const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i + 2 < tris.length; i += 3) {
     hi[0] = Math.max(hi[0], tris[i]);
@@ -1913,24 +1956,24 @@ function upperCornerOf(tris: Float64Array): [number, number, number] {
  * The clamp a part's repeat flags give its faces: Rodeo reads a part with repeat off as showing the
  * image once, its edge pixels running on beyond it. Undefined when it repeats both ways.
  */
-function clampOf(part: TexturePart): { readonly u: boolean; readonly v: boolean } | undefined {
+export function clampOf(part: TexturePart): { readonly u: boolean; readonly v: boolean } | undefined {
   return part.repeatH && part.repeatV ? undefined : { u: !part.repeatH, v: !part.repeatV };
 }
 
 /** `textureClamp` for a body whose uvs the part gave, as an object spread: nothing where it repeats both ways. */
-function clampFields(part: TexturePart | undefined): { textureClamp?: { readonly u: boolean; readonly v: boolean } } {
+export function clampFields(part: TexturePart | undefined): { textureClamp?: { readonly u: boolean; readonly v: boolean } } {
   const clamp = part ? clampOf(part) : undefined;
   return clamp ? { textureClamp: clamp } : {};
 }
 
 /** A record's whole-object texture part, or undefined when it has none. */
-function overallPart(r: Rec): TexturePart | undefined {
+export function overallPart(r: Rec): TexturePart | undefined {
   const dict = textureDict(r);
   return dict ? readTextureParts(dict.data, r.type).find((p) => p.part === OVERALL) : undefined;
 }
 
 /** Extends the mapping box of the record being measured (Ctx.boxOf) with the corners of `tris`. */
-function noteBox(ctx: Ctx, c: Rec, tris: Float64Array): void {
+export function noteBox(ctx: Ctx, c: Rec, tris: Float64Array): void {
   const box = ctx.boxOf;
   if (!box || box.rec !== c) return;
   for (let i = 0; i + 2 < tris.length; i += 3) {
@@ -1941,7 +1984,7 @@ function noteBox(ctx: Ctx, c: Rec, tris: Float64Array): void {
   }
 }
 
-function partUvs(ctx: Ctx, part: TexturePart, texture: number, tris: Float64Array, boxMin: readonly number[], boxMax: readonly number[], outline = false): Float64Array | null {
+export function partUvs(ctx: Ctx, part: TexturePart, texture: number, tris: Float64Array, boxMin: readonly number[], boxMax: readonly number[], outline = false): Float64Array | null {
   if (!tris.length) return null;
   const res = ctx.textures.get(texture);
   if (!res?.imageSize || !res.imagePixels) return null;
@@ -1972,7 +2015,7 @@ function partUvs(ctx: Ctx, part: TexturePart, texture: number, tris: Float64Arra
  * The texture a part other than the whole object's shows: its own when it has one; the owner's
  * class's when it is "by class" and the class has one; else the whole object's (`overall`).
  */
-function resolvePart(ctx: Ctx, owner: Rec, part: TexturePart, overall: number): number {
+export function resolvePart(ctx: Ctx, owner: Rec, part: TexturePart, overall: number): number {
   if (part.texture > TEXTURE_NONE) return part.texture;
   if (part.texture === TEXTURE_BY_CLASS) {
     const t = classTextureOf(ctx.doc, owner);
@@ -1986,7 +2029,7 @@ function resolvePart(ctx: Ctx, owner: Rec, part: TexturePart, overall: number): 
  * mesh's face order); undefined when the mesh's texture record doesn't hold one of those parts, so
  * the whole mesh keeps its UV map's texture.
  */
-function meshFaceTextures(ctx: Ctx, c: Rec, ids: readonly number[], overall: number): (FaceTexture | undefined)[] | undefined {
+export function meshFaceTextures(ctx: Ctx, c: Rec, ids: readonly number[], overall: number): (FaceTexture | undefined)[] | undefined {
   const dict = textureDict(c);
   if (!dict) return undefined;
   const byId = new Map(readTextureParts(dict.data, MESH).map((p) => [p.part, p] as const));
@@ -2008,7 +2051,7 @@ function meshFaceTextures(ctx: Ctx, c: Rec, ids: readonly number[], overall: num
  * its corners run: an extrude's bottom cap is emitted facing up (its corners run as the top's do).
  * A level face at another height takes capOf's sign.
  */
-function partOfCap(tris: Float64Array, t: number, zlo: number, zhi: number): number {
+export function partOfCap(tris: Float64Array, t: number, zlo: number, zhi: number): number {
   const cap = capOf(tris, t);
   if (cap === 0) return 6;
   const eps = 1e-6 * Math.max(1, zhi - zlo);
@@ -2025,7 +2068,7 @@ function partOfCap(tris: Float64Array, t: number, zlo: number, zhi: number): num
  * being left to emit), its part id and its own texture coordinates; the edges go with the first
  * piece. Returns the geometry alone when the record holds no whole-object part.
  */
-function texturedPieces(ctx: Ctx, c: Rec, g: BodyGeometry): BodyGeometry[] {
+export function texturedPieces(ctx: Ctx, c: Rec, g: BodyGeometry): BodyGeometry[] {
   noteBox(ctx, c, g.triangles);
   const dict = textureDict(c);
   const parts = dict ? readTextureParts(dict.data, c.type) : [];
@@ -2088,7 +2131,7 @@ function texturedPieces(ctx: Ctx, c: Rec, g: BodyGeometry): BodyGeometry[] {
  * from the record it is drawn with, with that part's texture coordinates; the body unchanged where
  * the part gives none.
  */
-function overallUvs(ctx: Ctx, c: Rec, g: BodyGeometry): BodyGeometry {
+export function overallUvs(ctx: Ctx, c: Rec, g: BodyGeometry): BodyGeometry {
   noteBox(ctx, c, g.triangles);
   const look = ctx.look ?? c;
   const dict = textureDict(look);
@@ -2103,7 +2146,7 @@ function overallUvs(ctx: Ctx, c: Rec, g: BodyGeometry): BodyGeometry {
  * A 3D polygon's texture coordinates from its own texture record's whole-object part, when that part
  * is not mapped by plane (planeUvs and fitUvs place those); null otherwise.
  */
-function polyPartUvs(ctx: Ctx, c: Rec, tris: Float64Array): Float64Array | null {
+export function polyPartUvs(ctx: Ctx, c: Rec, tris: Float64Array): Float64Array | null {
   noteBox(ctx, c, tris);
   const look = ctx.look ?? c;
   const dict = textureDict(look);
@@ -2114,7 +2157,7 @@ function polyPartUvs(ctx: Ctx, c: Rec, tris: Float64Array): Float64Array | null 
 }
 
 /** A 3D polygon's own frame: its first vertex, x along its first edge, y against its normal, z up its face; null when it has none. */
-function polyFrame(r: Rec): { o: Vec3; x: Vec3; y: Vec3; z: Vec3 } | null {
+export function polyFrame(r: Rec): { o: Vec3; x: Vec3; y: Vec3; z: Vec3 } | null {
   const d = r.data;
   const n = u16(d, POLY3D_COUNT);
   const p = (i: number): Vec3 => [f64(d, POLY3D_VERTS + 24 * i), f64(d, POLY3D_VERTS + 24 * i + 8), f64(d, POLY3D_VERTS + 24 * i + 16)];
@@ -2137,19 +2180,19 @@ function polyFrame(r: Rec): { o: Vec3; x: Vec3; y: Vec3; z: Vec3 } | null {
 }
 
 /** The object's own texture: a name index, TEXTURE_BY_CLASS for the class's, TEXTURE_NONE for none; null when it has no texture record. */
-function ownTexture(r: Rec): number | null {
+export function ownTexture(r: Rec): number | null {
   return tdmdInt(r, "ttwr", TEXTURE_KEY);
 }
 
 
 /** The texture of the class an object is in (0 when it has none). */
-function classTextureOf(doc: Model, r: Rec): number {
+export function classTextureOf(doc: Model, r: Rec): number {
   const cls = doc.classRecs.get(r.classIndex);
   return cls && cls.data.length >= CLASS_TEXTURE + 4 ? i32(cls.data, CLASS_TEXTURE) : 0;
 }
 
 /** The texture an object shows: its own, its class's when set "by class", else `inherited`. */
-function textureOf(doc: Model, r: Rec, inherited: number): number {
+export function textureOf(doc: Model, r: Rec, inherited: number): number {
   const own = ownTexture(r);
   if (own !== null && own > TEXTURE_NONE) return own;
   if (own === TEXTURE_BY_CLASS) {
@@ -2242,7 +2285,7 @@ interface TreeCtx {
 }
 
 /** The colour untextured faces show: the fill as Top/Plan paints it (see Colours above). */
-function fillColour(ctx: Ctx, a: Attributes | null): string {
+export function fillColour(ctx: Ctx, a: Attributes | null): string {
   if (!a || a.fillPattern === 0) return DEFAULT_COLOR;
   if (a.fillPattern > 0) return ctx.doc.color(a.fillBack);
   const res = ctx.fills.get(-a.fillPattern);
@@ -2269,7 +2312,7 @@ const SIMPLER_CREASE = Math.cos((40 * Math.PI) / 180);
 const SYMBOL_DEFINITION = 16;
 
 /** How many times each symbol definition is placed: an instance in a definition counts once for each time that one is placed. */
-function placementsOf(doc: Model): Map<Rec, number> {
+export function placementsOf(doc: Model): Map<Rec, number> {
   const uses = new Map<Rec, (Rec | null)[]>();
   for (const r of doc.recs) {
     if (r.type !== SYMBOL_INSTANCE) continue;
@@ -2296,18 +2339,36 @@ function placementsOf(doc: Model): Map<Rec, number> {
   return out;
 }
 
-/** simpler geometry by the record it belongs to and which of its geometries it is */
-let simplerCache = new WeakMap<Uint8Array, Map<string, BodyGeometry>>();
+/**
+ * simpler geometry by the record it belongs to and which of its geometries it is; each key lists the geometries it was
+ * made from, and a hit must be made from the same corners, uvs, texture and clamp (sameSource): two meshes that share
+ * their size and first corner are not the same part.
+ */
+let simplerCache = new WeakMap<Uint8Array, Map<string, { from: BodyGeometry; simpler: BodyGeometry }[]>>();
+
+/** Whether two geometries are the same source for forRepeat: the same corners, uvs, texture, texture part and clamp. */
+function sameSource(a: BodyGeometry, b: BodyGeometry): boolean {
+  if (a.triangles.length !== b.triangles.length || a.texture !== b.texture || a.texturePart !== b.texturePart) return false;
+  if (a.edges.length !== b.edges.length) return false;
+  for (let i = 0; i < a.triangles.length; i++) if (!Object.is(a.triangles[i], b.triangles[i])) return false;
+  if (!a.uvs !== !b.uvs) return false;
+  if (a.uvs && b.uvs) {
+    if (a.uvs.length !== b.uvs.length) return false;
+    for (let i = 0; i < a.uvs.length; i++) if (!Object.is(a.uvs[i], b.uvs[i])) return false;
+  }
+  if (!a.textureClamp !== !b.textureClamp) return false;
+  return !a.textureClamp || (a.textureClamp.u === b.textureClamp!.u && a.textureClamp.v === b.textureClamp!.v);
+}
 
 /** `g` as drawn where it is placed `ctx.repeat` times: itself, or simpler when that would take too many triangles. */
-function forRepeat(ctx: Ctx, g: BodyGeometry, owner: Rec): BodyGeometry {
+export function forRepeat(ctx: Ctx, g: BodyGeometry, owner: Rec): BodyGeometry {
   const n = g.triangles.length / 9;
   if (ctx.raw || ctx.repeat <= 1 || n <= REPEAT_FLOOR || n * ctx.repeat <= REPEAT_BUDGET) return g;
   const keep = Math.max(REPEAT_FLOOR, Math.floor(REPEAT_BUDGET / ctx.repeat));
   const key = `${n} ${g.triangles[0]} ${g.triangles[1]} ${g.triangles[2]} ${keep} ${g.texture ?? ""} ${g.texturePart ?? ""}`;
   let cache = simplerCache.get(owner.data);
-  const hit = cache?.get(key);
-  if (hit) return hit;
+  const hit = cache?.get(key)?.find((e) => sameSource(e.from, g));
+  if (hit) return hit.simpler;
   const corners = n * 3;
   const uvs = g.uvs && g.uvs.length === corners * 2 ? g.uvs : undefined;
   const s = simplifyMesh(
@@ -2332,12 +2393,12 @@ function forRepeat(ctx: Ctx, g: BodyGeometry, owner: Rec): BodyGeometry {
   };
   if (uvs) simpler.uvs = Float64Array.from(s.triangles.flatMap((v) => [s.carried[2 * v], s.carried[2 * v + 1]]));
   if (!cache) simplerCache.set(owner.data, (cache = new Map()));
-  cache.set(key, simpler);
+  cache.set(key, [...(cache.get(key) ?? []), { from: g, simpler }]);
   return simpler;
 }
 
 /** The edges of a mesh (vertex points, three vertex numbers a triangle) that are open or where it turns, as pairs of points. */
-function creases(points: readonly number[], triangles: readonly number[]): Float64Array {
+export function creases(points: readonly number[], triangles: readonly number[]): Float64Array {
   const at = (v: number): string => `${points[3 * v]},${points[3 * v + 1]},${points[3 * v + 2]}`;
   const normals: number[][] = [];
   const sides = new Map<string, { a: number; b: number; tris: number[] }>();
@@ -2415,7 +2476,7 @@ function emit(ctx: Ctx, given: BodyGeometry, m: Xf, owner: Rec, topId: string): 
 }
 
 /** A face's opacity: its fill's, lowered to its texture's where the texture is more transparent. */
-function opacityOf(a: Attributes | null, shade: Shade | undefined): number {
+export function opacityOf(a: Attributes | null, shade: Shade | undefined): number {
   const fill = a ? Math.max(0, Math.min(1, a.fillOpacity / 100)) : 1;
   return shade?.opacity !== undefined ? Math.min(fill, shade.opacity) : fill;
 }
@@ -3051,7 +3112,7 @@ function deviceLights(doc: Model, device: Rec, parent: Xf, frame: Xf, lights: re
  * and each texture's plain colour (when it has no image) and transparency: a Plain transparency's
  * opacity is its percent over 100.
  */
-function walkResources(doc: Model): Pick<Ctx, "fills" | "textures" | "shades"> {
+export function walkResources(doc: Model): Pick<Ctx, "fills" | "textures" | "shades"> {
   const fills = new Map<number, ResourceInfo>();
   const textures = new Map<number, ResourceInfo>();
   const shades = new Map<number, Shade>();
@@ -3086,6 +3147,169 @@ export function buildModel3d(doc: Model, kept?: KeptModel): Mesh3D[] {
     kept.placements = placements;
   }
   return out;
+}
+
+/**
+ * What the module's build of the children of the design layers gives (op 941, model3d_walk.rs), flat: child i is the record
+ * `index[i]`, `outside[i]` is 1 when it shows other layers, its meshes are the next `meshCount[i]` of `meshes` (all of them
+ * in the order the build makes them), and `placedCount[i]` is the count of its [definition record index, how often the
+ * drawing places it] pairs in `placed` (0xffffffff: null, none).
+ */
+export interface WalkAnswer {
+  index: Uint32Array;
+  outside: Uint8Array;
+  meshCount: Uint32Array;
+  placedCount: Uint32Array;
+  placed: Float64Array;
+  meshes: Mesh3D[];
+  placements: [number, number][];
+}
+
+/** placedCount of a child that places nothing (model3d_walk.rs's NO_PLACED) */
+const NO_PLACED = 0xffffffff;
+
+/**
+ * What buildModel3d(doc, kept) gives when the module walked the drawing (op 941): the meshes, in the order the build makes
+ * them, and the KeptModel the build would leave (the children walkLayer keeps, by record, and the placements). Records
+ * are doc.recs by index (read with recAt: no flat copy of the records is made for them).
+ */
+export function keptFromWalk(doc: Model, walk: WalkAnswer): { meshes: Mesh3D[]; kept: KeptModel } {
+  const now = new Map<Rec, KeptObject>();
+  let at = 0;
+  let pair = 0;
+  for (let i = 0; i < walk.index.length; i++) {
+    const count = walk.meshCount[i];
+    const placedCount = walk.placedCount[i];
+    const from = at;
+    at += count;
+    const placed = placedCount === NO_PLACED ? null : new Map<Rec, number>();
+    if (placed) {
+      for (let k = 0; k < placedCount; k++, pair += 2) placed.set(doc.recAt(walk.placed[pair])!, walk.placed[pair + 1]);
+    }
+    if (walk.outside[i]) continue;
+    // (the slice only for what is kept: most children make no mesh and place nothing, and an empty slice each was most of
+    // this loop's time on the Ladybug sample's 14,860)
+    now.set(doc.recAt(walk.index[i])!, count === 0 && !placed ? NOTHING_KEPT : { meshes: walk.meshes.slice(from, at), placed });
+  }
+  return { meshes: walk.meshes, kept: { objects: now, placements: new Map(walk.placements.map(([d, n]) => [doc.recAt(d)!, n] as const)) } };
+}
+
+/** The record kinds whose own geometry the walk turns into meshes (walkChildren's extrudes, sweeps, locus, polyface and mesh objects, and solid additions). */
+const MESH_MAKING = new Set([9, EXTRUDE, 25, SWEEP, MULTI_EXTRUDE, MESH, SOLID_ADDITION]);
+
+/**
+ * How many records make meshes in the design layers, counted before a build (model.ts's meshRecordCount keeps it until the
+ * records change): walkChildren's kinds (MESH_MAKING, and any record holding a body: a body is the owner's whole result),
+ * over each design layer's objects as the walk reaches them, a symbol's definition once for each placement (to the walk's
+ * depth). Layers that are not design layers, and a viewport's layers, are left out as the walk leaves them out.
+ */
+export function countMeshRecords(doc: Model): number {
+  let n = 0;
+  const count = (parent: Rec, depth: number): void => {
+    for (const c of parent.children) {
+      if (MESH_MAKING.has(c.type) || (c.type !== BODY && c.children.some((k) => k.type === BODY))) n++;
+      if (c.type === SYMBOL_INSTANCE && depth < MAX_SYMBOL_DEPTH) {
+        const def = doc.symbols.get(u16(c.data, 0x8e));
+        if (def) count(def, depth + 1);
+      }
+      // the walk goes on into groups, walls and solid additions (their operands and parts), not into an object's own body or profile
+      if (c.type === GROUP || c.type === WALL || c.type === SOLID_ADDITION) count(c, depth);
+    }
+  };
+  for (const layer of doc.layerRecs) {
+    if (layer.data[layerKindAt(layer.data)] !== 1) continue;
+    count(layer, 0);
+  }
+  return n;
+}
+
+/**
+ * Past ROUTE_COUNTED_RECORDS, a drawing whose design layers hold few objects directly still goes to the module when at least
+ * one record in this many makes a mesh (a drawing of extrusions in groups: 20,000 in groups of 100 is one in 5, and the
+ * module's first build was 216 ms against the TypeScript's 233). The public and private drawings past 60,000 records make a
+ * mesh in one record of 88 or more, and stay as they were.
+ */
+const ROUTE_MESH_SHARE = 16;
+/** meshShareReached gives up once it has seen this many objects and fewer than one in ROUTE_MESH_SHARE of them made meshes. */
+const ROUTE_MESH_PROBE = 1024;
+
+/**
+ * Whether at least `need` records make meshes, walked as countMeshRecords walks them and stopped early: yes once `need` are
+ * found, no once ROUTE_MESH_PROBE objects or more are seen with too few among them (the Ladybug sample: 106 of 73,000
+ * grouped objects, so the gate costs it under two thousand steps, not the whole walk). It only ever says yes on a count it has made.
+ */
+function meshShareReached(doc: Model, need: number): boolean {
+  let n = 0;
+  let seen = 0;
+  const STOP = -1;
+  const count = (parent: Rec, depth: number): number => {
+    for (const c of parent.children) {
+      seen++;
+      if (MESH_MAKING.has(c.type) || (c.type !== BODY && c.children.some((k) => k.type === BODY))) n++;
+      if (n >= need) return STOP;
+      if (seen >= ROUTE_MESH_PROBE && n * ROUTE_MESH_SHARE < seen) return STOP;
+      if (c.type === SYMBOL_INSTANCE && depth < MAX_SYMBOL_DEPTH) {
+        const def = doc.symbols.get(u16(c.data, 0x8e));
+        if (def && count(def, depth + 1) === STOP) return STOP;
+      }
+      if ((c.type === GROUP || c.type === WALL || c.type === SOLID_ADDITION) && count(c, depth) === STOP) return STOP;
+    }
+    return 0;
+  };
+  for (const layer of doc.layerRecs) {
+    if (layer.data[layerKindAt(layer.data)] !== 1) continue;
+    if (count(layer, 0) === STOP) break;
+  }
+  return n >= need;
+}
+
+/** A drawing of fewer records builds here: the module's call costs more than the walk (measured on the public samples). */
+const ROUTE_MIN_RECORDS = 200;
+/** Up to this many records the gate counts the records that make meshes (countMeshRecords: about 1 ms at 20,000). */
+const ROUTE_COUNTED_RECORDS = 60_000;
+/** Past ROUTE_COUNTED_RECORDS, the share of the records the design layers must hold directly (1 / this) to go to the module. */
+const ROUTE_TOP_SHARE = 6;
+/**
+ * The same share for a drawing whose records the module takes a run at a time (runsCopied: as a file's records come,
+ * recordRuns.ts), whose copy in and tree cost about a third of a copy record by record: the Ladybug sample (14,860 of
+ * 147,423 on its design layers, 1 in 9.9) then builds faster in the module, first call and warm (2026-12-18).
+ */
+const ROUTE_TOP_SHARE_RUNS = 12;
+/** The share of the records that must be in chunks with known runs (runsOf) for ROUTE_TOP_SHARE_RUNS. */
+const ROUTE_RUNS_SHARE = 0.9;
+
+/** Whether most of the drawing's records (ROUTE_RUNS_SHARE) are in chunks whose runs are known, so the module copies them in by runs. */
+function runsCopied(doc: Model): boolean {
+  let known = 0;
+  for (const c of doc.dataList.chunkArrays()) if (runsOf(c)) known += c.length;
+  return known >= ROUTE_RUNS_SHARE * doc.dataList.length;
+}
+
+/**
+ * Whether model3d()'s first build goes to the module (model.ts model3dInModule), from counts that cost little
+ * (vwxModel3dRoute.check.ts holds it to its measurements, slice 9l7). The module's walk is faster than this one on every
+ * object, 2D ones too (20,000 rectangles: 3 ms against 16), but it first copies every record in and builds its tree, about
+ * 0.12 µs a record record by record, about a third of that a run at a time (a drawing as read from its file: runsCopied):
+ * so a drawing with nothing on its design layers, or (past 60,000 records) one whose layers hold few of its records
+ * directly (fewer than 1 in ROUTE_TOP_SHARE, or 1 in ROUTE_TOP_SHARE_RUNS when its records go by runs: the 50 MB public
+ * Ladybug sample, 14,860 of 147,423, went record by record at 33 ms against 27 and goes by runs at about 28 against 32),
+ * builds here, as does a small drawing with nothing that makes a mesh (a few objects: 0.6 ms against 0.2). Past 60,000
+ * records, a drawing whose objects sit in groups goes too when one record in ROUTE_MESH_SHARE makes a mesh
+ * (meshShareReached), and any drawing whose copy in the module is open already (Model.mirrorHeld: the copy is then not
+ * this build's to pay for).
+ */
+export function model3dRouted(doc: Model): boolean {
+  // (the count of the chunked list: doc.recs would make a flat copy of every record, 4 ms on a 147,000-record drawing)
+  const records = doc.recChunks.length;
+  if (records < ROUTE_MIN_RECORDS) return false;
+  let top = 0;
+  for (const l of doc.layerRecs) if (l.data[layerKindAt(l.data)] === 1) top += l.children.length;
+  if (top === 0) return false;
+  if (records <= ROUTE_COUNTED_RECORDS) return doc.meshRecordCount() > 0;
+  // with the module's copy of the records open already (the editor's idle steps open it), the copy in is not this
+  // build's: what is left, the walk and its answer, wins (the Ladybug sample: about 23 ms against 37 to 48)
+  if (doc.mirrorHeld()) return true;
+  return top * (runsCopied(doc) ? ROUTE_TOP_SHARE_RUNS : ROUTE_TOP_SHARE) >= records || meshShareReached(doc, Math.ceil(records / ROUTE_MESH_SHARE));
 }
 
 /**
@@ -3124,5 +3348,39 @@ export function buildSymbolModel3d(doc: Model, def: Rec, layerId = ""): Mesh3D[]
   // drawn in full, as an export writes it once
   const ctx: Ctx = { doc, ...walkResources(doc), layerId, out, depth: 0, texture: -1, recessed: false, repeat: 1 };
   walk(ctx, def, IDENTITY, null);
+  return out;
+}
+
+/**
+ * Probe (vwxModel3dBuildWasm.check.ts, model3d_walk.rs op 965): one object of a layer walked as buildModel3d walks the
+ * layer (its texture set by the layer, its layer's id, the drawing's placements and resources).
+ */
+const probeBase = new WeakMap<Model, ReturnType<typeof walkResources> & { placements: Map<Rec, number> }>();
+
+/** The resources and placements the probes share for a drawing (computed once for each drawing). */
+function probeBaseOf(doc: Model): ReturnType<typeof walkResources> & { placements: Map<Rec, number> } {
+  let base = probeBase.get(doc);
+  if (!base) probeBase.set(doc, (base = { ...walkResources(doc), placements: placementsOf(doc) }));
+  return base;
+}
+
+export function walkObject3d(doc: Model, layer: Rec, c: Rec): Mesh3D[] {
+  const out: Mesh3D[] = [];
+  const base = probeBaseOf(doc);
+  const ctx: Ctx = { doc, fills: base.fills, textures: base.textures, shades: base.shades, layerId: guidOf(layer), out, depth: 0, texture: -1, recessed: false, placements: base.placements, repeat: 1 };
+  ctx.texture = textureOf(doc, layer, -1);
+  walkChildren(ctx, layer, IDENTITY, null, c);
+  return out;
+}
+
+/**
+ * Probe (model3d_walk.rs op 966): one geometry emitted as the walk emits it, its owner the record it belongs to, with the
+ * drawing's resources and no placements.
+ */
+export function emitOne(doc: Model, owner: Rec, g: BodyGeometry, m: Xf): Mesh3D[] {
+  const out: Mesh3D[] = [];
+  const base = probeBaseOf(doc);
+  const ctx: Ctx = { doc, fills: base.fills, textures: base.textures, shades: base.shades, layerId: "", out, depth: 0, texture: -1, recessed: false, repeat: 1 };
+  emit(ctx, g, m, owner, "probe");
   return out;
 }

@@ -6,137 +6,33 @@
 // of the moon's path from high to low shows.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { moonPassage, moonPhase, moonSky, phaseEvents, seasons, sunPassage, sunSky, utc, type MoonPhase, type SkyPlace } from "../astro.ts";
-import { circle, compass, fill, line, pen, polyline, pt, rect, strokes, text, textWidth, type Item } from "../draw.ts";
+import { phaseEvents, seasons, sunPassage, utc } from "@rodeo.build/astro/astro";
+import { circle, compass, fill, line, pen, polyline, pt, rect, strokes, text, textWidth, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import { placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "../kind.ts";
-import { clock, dateLabel, dateShort, deg, finish, instant, legend, localParts, moonDisc, placeLabel, zoneLabel, type LegendRow } from "../kit.ts";
-import { ground, ramp } from "../style.ts";
+import { placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "@rodeo.build/site/kind";
+import { clock, dateLabel, dateShort, deg, finish, instant, legend, localParts, moonDisc, placeLabel, zoneLabel, type LegendRow } from "@rodeo.build/site/kit";
+import { ground, ramp } from "@rodeo.build/site/style";
+import { moonNights, moonSkyMany, noonBefore, pieces, sunTrack, type MoonNight, type TrackPoint } from "@rodeo.build/site/moonTrack";
+import { startSiteWasm } from "../../../app/siteWasm.ts";
+
+export { noonBefore, pieces, type MoonNight, type TrackPoint, type TrackRun } from "@rodeo.build/site/moonTrack";
+
+/** The moon's night from a local noon: its track in the 24 hours and its highest point (one call, moonNights). */
+export function moonNight(noon: number, latitude: number, longitude: number): MoonNight {
+  return moonNights(latitude, longitude, [noon])[0]!;
+}
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
-/** the track is sampled every ten minutes; each crossing of the horizon is found to the second */
-const STEP_MS = 600_000;
 /** the sun this far below the horizon, or further, makes the sky dark */
 const DARK_BELOW = -6;
 /** the nights either side of the date that Compare: month uses, in days from it (0 is the date's own night) */
 const MONTH_OFFSETS = [-12, -8, -4, 0, 4, 8, 12, 16];
 
-/** One sample of a track: its instant, its place in the sky, and whether the sky is dark then. */
-export interface TrackPoint {
-  readonly ms: number;
-  readonly altitude: number;
-  readonly azimuth: number;
-  readonly dark: boolean;
-}
-
-/** A stretch of a track above the horizon. `rise` and `set` say it begins at a rising and ends at a setting inside the span (not at its edge). */
-export interface TrackRun {
-  readonly points: readonly TrackPoint[];
-  readonly rise: boolean;
-  readonly set: boolean;
-}
-
-/** A night: the 24 hours from a local noon, the moon's track over it, and its highest point with the phase then. */
-export interface MoonNight {
-  readonly noon: number;
-  readonly runs: readonly TrackRun[];
-  readonly transit: TrackPoint;
-  readonly phase: MoonPhase;
-}
-
 /** The moon's altitude from the place's stereographic dome: the zenith at the centre, the horizon at 1. */
 function radial(altitude: number): number {
   const a = Math.max(0, Math.min(90, altitude));
   return Math.tan((((90 - a) / 2) * Math.PI) / 180);
-}
-
-/** The instant between `a` and `b` where the body's altitude crosses the horizon (to a fraction of a second). */
-function crossing(sky: (ms: number) => SkyPlace, a: number, b: number): number {
-  const below = sky(a).altitude < 0;
-  let lo = a;
-  let hi = b;
-  for (let i = 0; i < 30; i++) {
-    const m = (lo + hi) / 2;
-    if ((sky(m).altitude < 0) === below) lo = m;
-    else hi = m;
-  }
-  return (lo + hi) / 2;
-}
-
-/** The runs of a body above the horizon from `from` to `to`, with the exact instants they rise and set. */
-function sweep(sky: (ms: number) => SkyPlace, dark: (ms: number) => boolean, from: number, to: number): TrackRun[] {
-  const at = (ms: number): TrackPoint => {
-    const s = sky(ms);
-    return { ms, altitude: s.altitude, azimuth: s.azimuth, dark: dark(ms) };
-  };
-  const runs: TrackRun[] = [];
-  let run: TrackPoint[] | null = sky(from).altitude >= 0 ? [at(from)] : null;
-  let rise = false;
-  let up = run !== null;
-  for (let t0 = from; t0 < to; ) {
-    const t1 = Math.min(to, t0 + STEP_MS);
-    const upNow = sky(t1).altitude >= 0;
-    if (upNow !== up) {
-      const tc = crossing(sky, t0, t1);
-      if (upNow) {
-        run = [at(tc)];
-        rise = true;
-      } else if (run) {
-        run.push(at(tc));
-        runs.push({ points: run, rise, set: true });
-        run = null;
-        rise = false;
-      }
-    }
-    if (upNow && run) run.push(at(t1));
-    up = upNow;
-    t0 = t1;
-  }
-  if (run) runs.push({ points: run, rise, set: false });
-  return runs;
-}
-
-interface Piece {
-  readonly dark: boolean;
-  readonly points: readonly TrackPoint[];
-}
-
-/** A run cut where the sky changes between dark and light; the cut points belong to both pieces. */
-function pieces(points: readonly TrackPoint[]): Piece[] {
-  const out: Piece[] = [];
-  let cur: TrackPoint[] = [points[0]];
-  let flag = points[0].dark;
-  for (const p of points.slice(1)) {
-    cur.push(p);
-    if (p.dark !== flag) {
-      out.push({ dark: flag, points: cur });
-      cur = [p];
-      flag = p.dark;
-    }
-  }
-  out.push({ dark: flag, points: cur });
-  return out.filter((q) => q.points.length > 1);
-}
-
-/** The moon's night from a local noon: its track in the 24 hours and its highest point. */
-export function moonNight(noon: number, latitude: number, longitude: number): MoonNight {
-  const pass = moonPassage(noon, latitude, longitude);
-  const sun = (ms: number): SkyPlace => sunSky(ms, latitude, longitude);
-  const runs = sweep((ms) => moonSky(ms, latitude, longitude), (ms) => sun(ms).altitude < DARK_BELOW, noon, noon + DAY_MS);
-  const at = pass.transit;
-  return {
-    noon,
-    runs,
-    transit: { ms: at, altitude: pass.transitAltitude, azimuth: moonSky(at, latitude, longitude).azimuth, dark: sun(at).altitude < DARK_BELOW },
-    phase: moonPhase(at),
-  };
-}
-
-/** The local noon at or before an instant, by a clock `zone` hours ahead of UTC. */
-export function noonBefore(ms: number, zone: number): number {
-  const noon = instant(localParts(ms, zone), 12, zone);
-  return noon > ms ? noon - DAY_MS : noon;
 }
 
 /**
@@ -156,9 +52,9 @@ export function seasonFullMoons(year: number, latitude: number, longitude: numbe
     { name: "Summer", ms: nearest(north ? s.june : s.december) },
     { name: "Autumn", ms: nearest(north ? s.september : s.march) },
   ];
-  return picks
-    .sort((a, b) => a.ms - b.ms)
-    .map((p) => ({ ...p, night: moonNight(noonBefore(p.ms, zone), latitude, longitude) }));
+  const sorted = picks.sort((a, b) => a.ms - b.ms);
+  const nights = moonNights(latitude, longitude, sorted.map((p) => noonBefore(p.ms, zone)));
+  return sorted.map((p, i) => ({ ...p, night: nights[i]! }));
 }
 
 /** How far a Compare: month night's track is across the ramp, from light (the earliest) to dark. */
@@ -191,6 +87,7 @@ function riseSetNote(night: MoonNight, zone: number): string {
 }
 
 function build(v: Values, ctx: BuildContext): Item[] {
+  startSiteWasm();
   const st = ctx.style;
   const place = placeOf(v);
   const { latitude: lat, longitude: lon, zone } = place;
@@ -202,14 +99,13 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const items: Item[] = [];
   const at = (altitude: number, azimuth: number): Pt => compass(c, R * radial(altitude), azimuth, ctx.north);
   const pos = (p: TrackPoint): Pt => at(p.altitude, p.azimuth);
-  const moonAt = (ms: number): Pt => {
-    const s = moonSky(ms, lat, lon);
-    return at(s.altitude, s.azimuth);
-  };
   const hm = (ms: number): string => clock(localParts(ms, zone).hours);
   const disc = (p: Pt, r: number, angle: number): Item[] => moonDisc(p, r, angle, st, { southern: lat < 0 });
   const noon = instant(date, 12, zone);
-  const mine = moonNight(noon, lat, lon);
+  // the date's night, and with Compare: month, the other nights of the month, all in one call
+  const monthOthers = MONTH_OFFSETS.filter((d) => d !== 0);
+  const nights = moonNights(lat, lon, mode === "month" ? [noon, ...monthOthers.map((d) => noon + d * DAY_MS)] : [noon]);
+  const mine = nights[0]!;
   const transitWords = mine.transit.altitude >= 0 ? `${hm(mine.transit.ms)} · ${deg(mine.transit.altitude)}` : "";
   const seasonal = mode === "year" ? seasonFullMoons(date.year, lat, lon, zone) : [];
   const SEASON: Record<string, string> = { Winter: st.pal.cool, Spring: st.pal.third, Summer: st.pal.warm, Autumn: st.pal.second };
@@ -238,15 +134,14 @@ function build(v: Values, ctx: BuildContext): Item[] {
   // the sun's track of the day before the night (local midnight to midnight of the date)
   if (v.bool("ShowSun")) {
     const midnight = instant(date, 0, zone);
-    const sunRuns = sweep((ms) => sunSky(ms, lat, lon), () => false, midnight, midnight + DAY_MS);
+    const sunRuns = sunTrack(lat, lon, midnight, midnight + DAY_MS);
     for (const run of sunRuns) items.push(polyline(run.points.map(pos), pen(st.pal.warm, 0.3 * st.weight)));
   }
 
   // the other nights of the month, dark hours only, each with its highest point
   if (mode === "month") {
-    for (const d of MONTH_OFFSETS) {
-      if (d === 0) continue;
-      const night = moonNight(noon + d * DAY_MS, lat, lon);
+    for (const [k, d] of monthOthers.entries()) {
+      const night = nights[k + 1]!;
       const colour = ramp(st.pal, monthTone(d));
       for (const run of night.runs) for (const piece of pieces(run.points)) if (piece.dark) items.push(polyline(piece.points.map(pos), pen(colour, 0.25 * st.weight)));
       if (night.transit.altitude >= 0) items.push(...disc(pos(night.transit), 0.02 * size, night.phase.angle));
@@ -299,15 +194,17 @@ function build(v: Values, ctx: BuildContext): Item[] {
       // the highest point's disc and its words, which the hour names keep clear of
       const discAt = mine.transit.altitude >= 0 ? pos(mine.transit) : null;
       const wordsBox = discAt && st.labels ? { x: discAt.x, y: discAt.y + 0.045 * size + st.small * 1.1, hw: textWidth(transitWords, st.small) / 2 + st.small * 0.4, hh: st.small * 0.7 } : null;
+      // the moon at each whole hour, a minute either side of it (the track's direction), and the sun then: one call
+      const sky = moonSkyMany(lat, lon, Array.from({ length: 69 }, (_, j) => noon + (Math.floor(j / 3) + 1) * HOUR_MS + ((j % 3) - 1) * 60_000));
       for (let k = 1; k < 24; k++) {
         const ms = noon + k * HOUR_MS;
-        const s = moonSky(ms, lat, lon);
-        if (s.altitude < 0 || sunSky(ms, lat, lon).altitude >= DARK_BELOW) continue;
+        const s = sky[3 * (k - 1) + 1]!;
+        if (s.altitude < 0 || s.sunAltitude >= DARK_BELOW) continue;
         const p = at(s.altitude, s.azimuth);
         // the clean look names every second hour and ticks only those; the scientific look ticks every hour
         if (st.labels && !st.numbers && Math.round(localParts(ms, zone).hours) % 2 !== 0) continue;
-        const a = moonAt(ms - 60_000);
-        const b = moonAt(ms + 60_000);
+        const a = at(sky[3 * (k - 1)]!.altitude, sky[3 * (k - 1)]!.azimuth);
+        const b = at(sky[3 * (k - 1) + 2]!.altitude, sky[3 * (k - 1) + 2]!.azimuth);
         const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
         const nx = -(b.y - a.y) / len;
         const ny = (b.x - a.x) / len;

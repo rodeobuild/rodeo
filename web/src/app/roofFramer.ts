@@ -8,10 +8,11 @@
 import type { Attributes, EditSession, NewSheetCell } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { colorMatcher } from "./pdfImport.ts";
-import { frameRoof, roofTakeOff, type RidgeElevation, type RoofFramerSpec, type RoofMember, type RoofMemberKind, type Surface } from "./roofFramerShapes.ts";
+import { frameRoof, roofTakeOff, type RidgeElevation, type RoofFramerSpec, type RoofMember, type RoofMemberKind, type Surface } from "@rodeo.build/building/roofFramerShapes";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
+import { startBuildingWasm } from "./buildingWasm.ts";
 import { formatLength, millimetresPerUnit } from "@rodeo.build/vwx/units";
 
 const TIMBER = { r: 0.82, g: 0.68, b: 0.47 };
@@ -266,6 +267,7 @@ function selectedRoofs(): Roof[] {
 
 /** AEC > Framing > Roof Framer…. */
 export async function roofFramerDialog(): Promise<void> {
+  startBuildingWasm();
   const session = store.session;
   if (!session) return;
   if (!selectedRoofs().length) {

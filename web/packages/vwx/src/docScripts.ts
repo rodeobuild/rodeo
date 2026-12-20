@@ -44,7 +44,8 @@ function textOf(r: Rec): string | null {
   return text.includes("\u0000") ? null : text;
 }
 
-const cache = new WeakMap<Rec[], readonly DocumentScript[]>();
+/** the scripts read from each drawing, with the records' version they were read at (Model.recsVersion) */
+const cache = new WeakMap<Model, { version: number; scripts: readonly DocumentScript[] }>();
 
 /**
  * Every script the drawing keeps in a script palette, palette by palette in the class list's order.
@@ -52,8 +53,19 @@ const cache = new WeakMap<Rec[], readonly DocumentScript[]>();
  * kept while the drawing's records stay the same.
  */
 export function documentScripts(model: Model): readonly DocumentScript[] {
-  const cached = cache.get(model.recs);
-  if (cached) return cached;
+  const version = model.recsVersion;
+  const cached = cache.get(model);
+  if (cached && cached.version === version) return cached.scripts;
+  const out = scriptsHere(model);
+  cache.set(model, { version, scripts: out });
+  return out;
+}
+
+/**
+ * documentScripts read afresh, not kept (what vwx.wasm's op 1164 is checked and timed against: the module is not used,
+ * since the TypeScript reads only the class list's palettes and wins every call; see RUST-COVERAGE.md).
+ */
+export function scriptsHere(model: Model): DocumentScript[] {
   const out: DocumentScript[] = [];
   for (const palette of model.classList?.children ?? []) {
     if (palette.type !== PALETTE) continue;
@@ -65,6 +77,5 @@ export function documentScripts(model: Model): readonly DocumentScript[] {
       out.push({ id: guidOf(r), name: model.names.get(r.nameIndex) || "Script", palette: paletteName, text });
     }
   }
-  cache.set(model.recs, out);
   return out;
 }

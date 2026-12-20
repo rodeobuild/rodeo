@@ -7,6 +7,7 @@
 // nothing made, even after groups that could, and nothing made means no undo step.
 
 import { blankDrawing } from "./blank.ts";
+import { setQuickPlacing } from "./edit.ts";
 import { openVwx } from "./index.ts";
 import type { EditSession, NewShape, ObjectGroup } from "./types.ts";
 
@@ -54,6 +55,9 @@ const shapes = (dx: number, n: number): NewShape[] =>
 function fresh(): { s: EditSession; a: string; b: string; walls: number; doors: number } {
   seed = 1;
   spread = 7;
+  // new GUIDs come from a pool of random bytes drawn 64 KB at a time (edit.ts guidPool): empty it, or this drawing takes
+  // the last one's leftover bytes rather than the reseeded source's
+  setQuickPlacing(true);
   const s = openVwx(blankDrawing("mm"), "groups-check.vwx");
   const a = s.doc.layers()[0].id;
   const b = s.createLayer("Second", "design", 50);

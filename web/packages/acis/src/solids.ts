@@ -4,7 +4,7 @@
 // triangles are placed as meshes like the drawing's other 3D objects. Data that several inserts place
 // (one block's solid) is read and meshed once. A solid that gives no triangles is counted as skipped.
 
-import { parseAcis } from "./read.ts";
+import { parseAcis } from "./route.ts";
 import { meshBreps } from "@rodeo.build/brep";
 import { placeFlat, surfaceFill, type DxfDrawing, type DxfMesh } from "@rodeo.build/dxf/read";
 import type { Occt } from "@rodeo.build/brep";

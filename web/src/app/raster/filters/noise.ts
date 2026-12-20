@@ -3,8 +3,8 @@
 // run repeats exactly. The median is a sliding histogram, so big radii stay affordable.
 
 import type { CommandSpec } from "../run.ts";
-import type { Raster } from "../types.ts";
-import { clamp255, gauss01, hash01, num, pick, flag } from "./convolve.ts";
+import type { Raster } from "@rodeo.build/raster/types";
+import { clamp255, gauss01, hash01, num, pick, flag } from "@rodeo.build/raster/filters/convolve";
 import { check, choice, slider } from "./params.ts";
 
 /**

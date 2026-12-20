@@ -3,6 +3,7 @@
 
 import { dxfCodePage, dxfTextDecoder, isBinaryDxf } from "@rodeo.build/dxf/read";
 import { h } from "./dom.ts";
+import { warmFormatsOfTypes, warmRecentFormats } from "./formatWarm.ts";
 import { inMobileShell, shell, type Shell, type ShellFile, type ShellFilter } from "../platform/shell.ts";
 import { asHandle, fileFor, picked, ShellHandle, shellFilters } from "./shellFiles.ts";
 import { toast } from "./toast.ts";
@@ -508,7 +509,12 @@ export function installFileDrop(onFile: (file: File, handle: Promise<FileSystemF
   };
   window.addEventListener("dragenter", (e) => {
     if (!carriesFiles(e)) return;
-    depth++;
+    // files coming in: the readers of the formats the user opens, and of the types the files say they are, are warmed while
+    // they drag (formatWarm.ts)
+    if (depth++ === 0) {
+      warmRecentFormats();
+      warmFormatsOfTypes(Array.from(e.dataTransfer?.items ?? [], (item) => item.type));
+    }
     setOverlay(true);
   });
   window.addEventListener("dragleave", (e) => {
@@ -539,7 +545,10 @@ export function installFileDrop(onFile: (file: File, handle: Promise<FileSystemF
   if (!sh) return;
   // in the desktop app the shell says when files are dragged over the window, and hands over the
   // files a double click, a drop on the icon or a second launch names
-  sh.on("drag", (on) => setOverlay(on));
+  sh.on("drag", (on) => {
+    if (on) warmRecentFormats();
+    setOverlay(on);
+  });
   const deliver = async (refs: readonly ShellFile[]): Promise<void> => {
     const got: { name: string; file: File; handle: FileSystemFileHandle }[] = [];
     for (const ref of refs) {

@@ -4,8 +4,8 @@
 
 import { background, foreground } from "../colors.ts";
 import type { CommandSpec } from "../run.ts";
-import type { Raster, Rgb } from "../types.ts";
-import { clamp255, clampInt, hash01, num, pick, flag, lumaAt } from "./convolve.ts";
+import type { Raster, Rgb } from "@rodeo.build/raster/types";
+import { clamp255, clampInt, hash01, num, pick, flag, lumaAt } from "@rodeo.build/raster/filters/convolve";
 import { check, choice, slider } from "./params.ts";
 
 /** Diffuse…: each pixel takes the colour of a random neighbour (Darken/Lighten Only take the darker/brighter of four). */

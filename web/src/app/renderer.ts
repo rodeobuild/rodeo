@@ -21,8 +21,11 @@ import {
   type TileFill,
   type StyleOverride,
   type ViewportView,
-  drawsPen,
-  fillPatternBits,
+  // TypeScript on purpose: the canvas repaints call these once per object per frame, and a crossing
+  // into vwx.wasm (1 to 3 µs) cost more than the bit test and lookup they do. The module's ops 1240
+  // and 1241 stay for attrsWasm.check.ts, which keeps the two equal.
+  drawsPenTs,
+  fillPatternBitsTs,
   markerPaths,
   shadowOffset,
   withContainers,
@@ -35,15 +38,33 @@ import type { Scene } from "./scene.ts";
 import type { View } from "./view.ts";
 import type { FillPreview, MoveDelta, Painter, ToolOverlay } from "./tools.ts";
 import { gridStep } from "./snap.ts";
-import { bboxOfPoints, unionBBox } from "./geom.ts";
-import { buildGeom, fillsShape, outlineOf, type Geom } from "./shapes.ts";
+import { bboxOfPoints, unionBBox } from "@rodeo.build/geom/geom";
+import { touchMask } from "@rodeo.build/geom/boundsIndex";
+import { buildGeom, type Geom } from "./shapePaths.ts";
+
+/**
+ * A hatch tile's motif strokes, by motif. The motifs are the same shapes on every redraw (shapes are replaced, not edited,
+ * when they change, as scene.geometry relies on), so the stroke is built once per shape. The points, hidden edges, closed
+ * flag and vertices it reads are kept with it, and a stroke is made again when any of them is another object.
+ */
+const motifStrokes = new WeakMap<Shape, { points: Shape["points"]; hidden: Shape["hidden"]; closed: boolean; vertices: Shape["vertices"]; stroke: Path2D | null }>();
+
+function motifStroke(m: Shape): Path2D | null {
+  const hit = motifStrokes.get(m);
+  if (hit && hit.points === m.points && hit.hidden === m.hidden && hit.closed === m.closed && hit.vertices === m.vertices) return hit.stroke;
+  const stroke = buildGeom(m).stroke;
+  motifStrokes.set(m, { points: m.points, hidden: m.hidden, closed: m.closed, vertices: m.vertices, stroke });
+  return stroke;
+}
+import { fillsShape, outlineOf } from "@rodeo.build/geom/appShapes";
+import { MAX_HATCH_SEGMENTS, packHatchFamilies, tileCellOrigins, visibleHatchLines } from "@rodeo.build/geom/hatchLines";
 import { FONT, paintText } from "./textPaint.ts";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { t } from "./i18n.ts";
 import { lookCanvas, onLookCanvas } from "./looks/canvasLook.ts";
 import { liveSource, liveVersion, onLiveChange } from "./raster/live.ts";
 import { layerPropsOf } from "./raster/layerProps.ts";
-import { blendInfo } from "./raster/blend.ts";
+import { blendInfo } from "@rodeo.build/raster/blend";
 
 /**
  * The selection's colour, its handles' and the tools' previews; with PRESELECT and SNAP_COLOR set by
@@ -124,12 +145,8 @@ const LIGHT_OFF_ALPHA = 0.45;
 const LIGHT_INK = "#c47f00";
 /** hatch lines packed closer than this (CSS px) are left out; the ground colour reads as the fill */
 const MIN_HATCH_GAP_PX = 2;
-/** most hatch segments drawn for one object in one frame */
-const MAX_HATCH_SEGMENTS = 20000;
 /** tiles whose repeat is under this many CSS px on screen, in either direction, are not drawn */
 const MIN_TILE_PX = 3;
-/** most tile repeats drawn for one object in one frame */
-const MAX_TILE_CELLS = 4000;
 /** a picture fill whose repeat is under this many CSS px on screen is its average colour, as pattern noise is slower and uglier */
 const MIN_PICTURE_PX = 2;
 /** bounds this far (CSS px) outside the canvas still count as visible, so a thick stroke at the edge does not pop in */
@@ -801,12 +818,13 @@ export class Renderer {
       // what the other viewports draw from their caches is restyled by their data visualisations
       // a design layer's objects take the Colour Spaces view setting, if it is on
       const styles = layer.kind === "sheet" ? (scene.viewportStyles(layer.id) ?? undefined) : layer.kind === "design" ? (scene.designLayerStyles(layer.id) ?? undefined) : undefined;
-      const { objects, boxes } = scene.cullIndex(layer.id);
+      const { objects, boxes, key } = scene.cullIndex(layer.id);
+      const touching = touchMask(boxes, grown, key);
       for (let i = 0; i < objects.length; i++) {
         const k = 4 * i;
         const obj = objects[i];
         // a drag lists every object it moves, which it can take anywhere
-        if (!boxTouches(boxes, k, 0, 0, grown) && !split?.moving.has(obj)) continue;
+        if (!touching[i] && !split?.moving.has(obj)) continue;
         const shape = obj.shape;
         if (!shape) {
           if (obj.planLines) {
@@ -860,7 +878,7 @@ export class Renderer {
   private drawPlanLines(obj: ObjectInfo, lines: Float64Array, off: MoveDelta | null, layerScale: number): void {
     const { ctx } = this;
     const attrs = obj.attrs;
-    if (!drawsPen(attrs)) return;
+    if (!drawsPenTs(attrs)) return;
     const alpha = ctx.globalAlpha;
     if (attrs) ctx.globalAlpha = alpha * Math.min(1, attrs.penOpacity / 100);
     ctx.strokeStyle = this.scene.isLocked(obj) ? LOCKED_PEN : attrs ? this.scene.color(attrs.penFore) : PEN_DEFAULT;
@@ -935,7 +953,7 @@ export class Renderer {
         const hatch = this.scene.hatch(attrs.fillPattern);
         const fillMap = this.fillDrag?.id === obj.id ? this.fillDrag.map : obj.fillMap;
         const back = style?.fillBack ?? this.scene.color(attrs.fillBack);
-        const bits = attrs.fillPattern > 1 ? fillPatternBits(attrs.fillPattern) : null;
+        const bits = attrs.fillPattern > 1 ? fillPatternBitsTs(attrs.fillPattern) : null;
         // a picture fill paints its picture's average colour, as the SVG path does
         const picture = this.scene.pictureColour(attrs.fillPattern);
         // a picture fill tiles its picture at its mapping; the average colour is drawn until it is decoded
@@ -975,7 +993,7 @@ export class Renderer {
       ctx.lineWidth = attrs && store.zoomLineThickness ? Math.max(1 / this.px, attrs.lineWeight * 0.0254 * layerScale) : weightPx / this.px;
       const dash = attrs ? this.visibleDash(attrs.lineStyle, layerScale) : null;
       if (dash) ctx.setLineDash(dash);
-      const outlined = drawsPen(attrs);
+      const outlined = drawsPenTs(attrs);
       if (geom.stroke && outlined) ctx.stroke(geom.stroke);
       if (dash) ctx.setLineDash([]);
       if (obj.markers && outlined) this.drawMarkers(shape, obj.markers, pen, layerScale);
@@ -1146,12 +1164,13 @@ export class Renderer {
       clipTo(ctx, clip);
     };
     const own = new Set([viewportId]);
-    const { objects, boxes } = scene.cullIndex(sheetId);
+    const { objects, boxes, key } = scene.cullIndex(sheetId);
+    const touching = touchMask(boxes, cull, key);
     for (let i = 0; i < objects.length; i++) {
       const o = objects[i];
       const shape = o.shape;
       const k4 = 4 * i;
-      if (!shape || o.id === viewportId || !boxTouches(boxes, k4, 0, 0, cull)) continue;
+      if (!shape || o.id === viewportId || !touching[i]) continue;
       const mine = scene.within(o, own);
       if (!mine && !others) continue;
       if (tooSmall(shape, (boxes[k4 + 2] - boxes[k4]) * px, (boxes[k4 + 3] - boxes[k4 + 1]) * px, px)) continue;
@@ -1215,10 +1234,11 @@ export class Renderer {
       }
       this.px = lpx;
       this.cull = lcull;
-      const { objects, boxes } = scene.cullIndex(layer.id);
+      const { objects, boxes, key } = scene.cullIndex(layer.id);
+      const touching = touchMask(boxes, lcull, key);
       for (let i = 0; i < objects.length; i++) {
         const k = 4 * i;
-        if (!boxTouches(boxes, k, 0, 0, lcull)) continue;
+        if (!touching[i]) continue;
         const o = objects[i];
         const shape = o.shape;
         // a mesh shows in a plan viewport as it does in Top/Plan: as its plan lines
@@ -1301,57 +1321,24 @@ export class Renderer {
     const frame = hatchFrame(map && mappingFits(map, b) ? map : undefined, k);
     const box = sourceBox(frame, visible);
     if (!box) return;
-    const corners = [box.x0, box.y0, box.x1, box.y0, box.x1, box.y1, box.x0, box.y1];
     // CSS px per hatch unit
     const s = this.px * k;
+    // the segments, family by family (geom's visibleHatchLines): each family's ends, and its count (-1: left out)
+    const hatched = visibleHatchLines(box, packHatchFamilies(hatch.lines), s, MIN_HATCH_GAP_PX, MAX_HATCH_SEGMENTS);
     const paths = new Map<number, Path2D>();
     let segs = 0;
-    for (const h of hatch.lines) {
-      const len = Math.hypot(h.period.x, h.period.y);
-      if (!(len > 0)) continue;
-      const ux = h.period.x / len;
-      const uy = h.period.y / len;
-      // spacing between neighbouring lines, across them
-      const gap = h.offset.y * ux - h.offset.x * uy;
-      if (Math.abs(gap) * s < MIN_HATCH_GAP_PX) continue;
-      // lines j whose across-coordinate falls inside the visible box
-      let lo = Infinity;
-      let hi = -Infinity;
-      for (let i = 0; i < 8; i += 2) {
-        const v = ((corners[i + 1] - h.base.y) * ux - (corners[i] - h.base.x) * uy) / gap;
-        lo = Math.min(lo, v);
-        hi = Math.max(hi, v);
-      }
+    hatch.lines.forEach((h, f) => {
+      const count = hatched.counts[f];
+      if (count < 0) return;
       let path = paths.get(h.color);
       if (!path) paths.set(h.color, (path = new Path2D()));
-      const on = h.dash * len;
-      for (let j = Math.ceil(lo); j <= hi && segs < MAX_HATCH_SEGMENTS; j++) {
-        const px = h.base.x + j * h.offset.x;
-        const py = h.base.y + j * h.offset.y;
-        let t0 = Infinity;
-        let t1 = -Infinity;
-        for (let i = 0; i < 8; i += 2) {
-          const t = (corners[i] - px) * ux + (corners[i + 1] - py) * uy;
-          t0 = Math.min(t0, t);
-          t1 = Math.max(t1, t);
-        }
-        if (h.dash >= 1) {
-          path.moveTo(px + t0 * ux, py + t0 * uy);
-          path.lineTo(px + t1 * ux, py + t1 * uy);
-          segs++;
-          continue;
-        }
-        if (on <= 0) continue;
-        for (let n = Math.floor(t0 / len); n * len <= t1 && segs < MAX_HATCH_SEGMENTS; n++) {
-          const a = Math.max(t0, n * len);
-          const e = Math.min(t1, n * len + on);
-          if (e <= a) continue;
-          path.moveTo(px + a * ux, py + a * uy);
-          path.lineTo(px + e * ux, py + e * uy);
-          segs++;
-        }
+      for (let q = 0; q < count; q++) {
+        const o = 4 * (segs + q);
+        path.moveTo(hatched.ends[o], hatched.ends[o + 1]);
+        path.lineTo(hatched.ends[o + 2], hatched.ends[o + 3]);
       }
-    }
+      segs += count;
+    });
     if (segs === 0) return;
     const { ctx } = this;
     ctx.save();
@@ -1451,44 +1438,26 @@ export class Renderer {
     if (visible.x0 >= visible.x1 || visible.y0 >= visible.y1) return;
     const box = sourceBox(frame, visible);
     if (!box) return;
-    // cell indices of the visible corners: solve p = i·u + j·v with the inverse of [u v]
-    const corners = [box.x0, box.y0, box.x1, box.y0, box.x1, box.y1, box.x0, box.y1];
-    let i0 = Infinity;
-    let i1 = -Infinity;
-    let j0 = Infinity;
-    let j1 = -Infinity;
-    for (let n = 0; n < 8; n += 2) {
-      const i = (v.y * corners[n] - v.x * corners[n + 1]) / det;
-      const j = (u.x * corners[n + 1] - u.y * corners[n]) / det;
-      i0 = Math.min(i0, i);
-      i1 = Math.max(i1, i);
-      j0 = Math.min(j0, j);
-      j1 = Math.max(j1, j);
-    }
     // each motif's outline as drawn, in its own coordinates (hidden polyline edges left out)
     const motifs: Path2D[] = [];
     for (const m of tile.shapes) {
-      const outline = buildGeom(m).stroke;
+      const outline = motifStroke(m);
       if (outline) motifs.push(outline);
     }
     if (motifs.length === 0) return;
-    // one cell more each way, for motifs that overhang their repeat
+    // the origins of the repeats that cover the visible part, one cell more each way for motifs that overhang
+    // their repeat (geom's tileCellOrigins: the cell indices of the box's corners, capped at its MAX_TILE_CELLS)
+    const origins = tileCellOrigins(box, u, v, frame);
+    if (origins.length === 0) return;
     const path = new Path2D();
     // the frame moved to the current repeat, reused for every cell; the path is in shape
     // coordinates so the hairline stays one pixel however the frame stretches
     const place = { ...frame };
-    let cells = 0;
-    for (let i = Math.floor(i0) - 1; i <= Math.ceil(i1) + 1 && cells < MAX_TILE_CELLS; i++) {
-      for (let j = Math.floor(j0) - 1; j <= Math.ceil(j1) + 1 && cells < MAX_TILE_CELLS; j++) {
-        cells++;
-        const sx = i * u.x + j * v.x;
-        const sy = i * u.y + j * v.y;
-        place.e = frame.e + frame.a * sx + frame.c * sy;
-        place.f = frame.f + frame.b * sx + frame.d * sy;
-        for (const outline of motifs) path.addPath(outline, place);
-      }
+    for (let q = 0; q < origins.length; q += 2) {
+      place.e = origins[q];
+      place.f = origins[q + 1];
+      for (const outline of motifs) path.addPath(outline, place);
     }
-    if (cells === 0) return;
     const { ctx } = this;
     ctx.save();
     ctx.clip(area.path, area.rule);

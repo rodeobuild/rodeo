@@ -15,6 +15,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseUsd, parseUsda, type UsdFile } from "./read.ts";
+import { faceCount, facesOf, facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -189,7 +190,7 @@ check(close(placed[1].matrix, [1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0.5, 7]), "a plain
 const moved = inst.tree?.top.groups.flatMap((g) => g.instances).find((i) => i.symbol === 1);
 check(!!moved && moved.symbol === 1 && close(moved.matrix.slice(9, 12), [11, 0, 0]), "under a prim moved 10 along x, the instance at (1, 0, 0) lands at (11, 0, 0)");
 const protoParts = inst.tree?.symbols[0].content.parts ?? [];
-check(protoParts.length === 1 && protoParts[0].faces.length === 6, "the prototype's cube is the symbol's content");
+check(protoParts.length === 1 && faceCount(protoParts[0]) === 6, "the prototype's cube is the symbol's content");
 
 // ---- material inputs --------------------------------------------------------------------------------
 
@@ -335,21 +336,21 @@ def Plane "PZ"
 }
 `);
 const cap = prims.parts.find((p) => p.name === "Cap");
-const capAll = cap?.faces.flat() ?? [];
+const capAll = facesOfMaybe(cap).flat() ?? [];
 const [clo, chi] = bounds(capAll);
 check(!!cap && close(clo, [-1, -1, -2], 1e-9) && close(chi, [1, 1, 2], 1e-9), `a capsule of radius 1 and height 2 (its caps round to 3 units along z): ${clo.join()} to ${chi.join()}`);
 check(!prims.skipped.capsule && !prims.skipped.plane, "capsules and planes are drawn, not counted");
 const planeOf = (n: string) => prims.parts.find((p) => p.name === n);
-const pxAll = planeOf("PX")?.faces.flat() ?? [];
+const pxAll = facesOfMaybe(planeOf("PX")).flat() ?? [];
 const [pxl, pxh] = bounds(pxAll);
 check(close(pxl, [0, -1, -2], 1e-9) && close(pxh, [0, 1, 2], 1e-9), `pxr's extents for an X plane: its width along z, length along y: ${pxl.join()} to ${pxh.join()}`);
-const [pyl, pyh] = bounds(planeOf("PY")?.faces.flat() ?? []);
+const [pyl, pyh] = bounds(facesOfMaybe(planeOf("PY")).flat() ?? []);
 check(close(pyl, [-2, 0, -1], 1e-9) && close(pyh, [2, 0, 1], 1e-9), "pxr's extents for a Y plane: width along x, length along z");
-const [pzl, pzh] = bounds(planeOf("PZ")?.faces.flat() ?? []);
+const [pzl, pzh] = bounds(facesOfMaybe(planeOf("PZ")).flat() ?? []);
 check(close(pzl, [-2, -1, 0], 1e-9) && close(pzh, [2, 1, 0], 1e-9), "pxr's extents for a Z plane: width along x, length along y");
-const nZ = faceNormal(planeOf("PZ")!.faces[0]);
-const nY = faceNormal(planeOf("PY")!.faces[0]);
-const nX = faceNormal(planeOf("PX")!.faces[0]);
+const nZ = faceNormal(facesOf(planeOf("PZ")!)[0]);
+const nY = faceNormal(facesOf(planeOf("PY")!)[0]);
+const nX = faceNormal(facesOf(planeOf("PX")!)[0]);
 check(nZ[2] > 0 && nY[1] > 0 && nX[0] > 0, `each plane's normal points along its axis: ${nX.map((v) => v.toFixed(1))}, ${nY.map((v) => v.toFixed(1))}, ${nZ.map((v) => v.toFixed(1))}`);
 
 // ---- layer values and sublayers ---------------------------------------------------------------------
@@ -409,7 +410,7 @@ def SkelRoot "Rig"
 }
 `);
 const body = rig.parts.find((p) => p.name === "Body");
-check(!!body && near(bounds(body.faces.flat())[0][0], 5), "a skinned mesh at its bind pose: its geomBindTransform moves its points to the skeleton's space");
+check(!!body && near(bounds(facesOf(body).flat())[0][0], 5), "a skinned mesh at its bind pose: its geomBindTransform moves its points to the skeleton's space");
 check(rig.skipped.skeleton === 1 && rig.skipped.animation === 1, `a skeleton and an animation counted: ${JSON.stringify(rig.skipped)}`);
 
 // ---- public files (USD_SAMPLES) ----------------------------------------------------------------------

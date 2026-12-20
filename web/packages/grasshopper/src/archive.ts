@@ -19,6 +19,8 @@
 //   parsing .gh and .ghx pairs to the same tree (see gh.ts and the scratch census notes).
 
 import { inflate as inflateZlib } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** Item type codes as the files write them (type_code in .ghx, the int32 after an item name in .gh). */
 export const TYPE_NAMES: Record<number, string> = {
@@ -118,8 +120,14 @@ export function itemOf(chunk: GhChunk, name: string, index?: number): GhItem | u
   return chunk.items.find((i) => i.name === name && (index === undefined || i.index === index));
 }
 
-/** Deep equality of two archive trees: names, indexes, type codes, values and order. */
+/** Deep equality of two archive trees: names, indexes, type codes, values and order. grasshopper.wasm's operation 1 (archive.rs's same_chunk) when the module is in use, else sameChunkTs. */
 export function sameChunk(a: GhChunk, b: GhChunk): boolean {
+  const same = wasm.call(1, [a, b]);
+  return same === NO_WASM ? sameChunkTs(a, b) : (same as boolean);
+}
+
+/** sameChunk in TypeScript (the module's operation 1 gives the same answer). */
+export function sameChunkTs(a: GhChunk, b: GhChunk): boolean {
   if (a.name !== b.name || a.index !== b.index) return false;
   if (a.items.length !== b.items.length || a.chunks.length !== b.chunks.length) return false;
   for (let i = 0; i < a.items.length; i++) {
@@ -127,7 +135,7 @@ export function sameChunk(a: GhChunk, b: GhChunk): boolean {
     const y = b.items[i];
     if (x.name !== y.name || x.index !== y.index || x.code !== y.code || !sameValue(x.value, y.value)) return false;
   }
-  for (let i = 0; i < a.chunks.length; i++) if (!sameChunk(a.chunks[i], b.chunks[i])) return false;
+  for (let i = 0; i < a.chunks.length; i++) if (!sameChunkTs(a.chunks[i], b.chunks[i])) return false;
   return true;
 }
 

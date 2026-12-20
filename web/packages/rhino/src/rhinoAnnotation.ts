@@ -9,6 +9,8 @@
 // measurement; the decimal places are not in rhino3dm's API, so two are used.
 
 import type { NewShape, Pt } from "@rodeo.build/vwx/types";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A point in the file's units, as rhino3dm gives it (its X, Y and Z); z is dropped in plan. */
 export interface AnnotationPoint {
@@ -63,6 +65,59 @@ const DISPLAY_MM: readonly (number | null)[] = [
 /** The millimetres one display unit is for a length display index, or null for the model's own units. */
 export function displayMmOf(index: number): number | null {
   return DISPLAY_MM[index] ?? null;
+}
+
+/** An annotation's kind, as the module numbers it (rust/src/annotation.rs's job_shapes). */
+export const ANNOTATION_KIND = { linear: 0, radial: 1, angular: 2, ordinate: 3, leader: 4 } as const;
+export type AnnotationKind = keyof typeof ANNOTATION_KIND;
+
+/**
+ * One annotation's drawing job, for annotationShapes: its kind, its points (a leader's are a list, the others' named),
+ * its plane (only a linear dimension reads it), its style without displayMm, the length display's index (the style's
+ * displayMm, displayMmOf of it), the file's millimetres per unit and its text (a leader's, or a dimension's own text).
+ */
+export interface AnnotationJob {
+  readonly kind: AnnotationKind;
+  readonly points: AnnotationPoints | readonly AnnotationPoint[];
+  readonly plane: { x: V2; y: V2 };
+  readonly style: Omit<AnnotationStyle, "displayMm">;
+  readonly display: number;
+  readonly mm: number;
+  readonly text: string;
+}
+
+/** A job's shapes by the TypeScript: its kind's function (linearShapes and the rest), the fallback and the oracle. */
+export function annotationJobTs(job: AnnotationJob): NewShape[] {
+  const style: AnnotationStyle = { ...job.style, displayMm: displayMmOf(job.display) };
+  const points = job.points as AnnotationPoints;
+  switch (job.kind) {
+    case "linear":
+      return linearShapes(points, job.plane, style, job.mm, job.text);
+    case "radial":
+      return radialShapes(points, style, job.mm, job.text);
+    case "angular":
+      return angularShapes(points, style, job.mm, job.text);
+    case "ordinate":
+      return ordinateShapes(points, style, job.mm, job.text);
+    case "leader":
+      return leaderShapes(job.points as readonly AnnotationPoint[], job.text, style, job.mm);
+  }
+}
+
+/** A job as the module takes it: [kind, points, plane, style (with its display index), mm, text]. */
+export function annotationJobArgs(job: AnnotationJob): unknown[] {
+  return [ANNOTATION_KIND[job.kind], job.points, job.plane, { ...job.style, display: job.display }, job.mm, job.text];
+}
+
+/**
+ * Every job of a file in one call (op 68, rust/src/annotation.rs's jobs_value): the shapes of each job, in the jobs'
+ * order. annotationJobTs is the TypeScript it is checked against, and the fallback when no module is in use.
+ */
+export function annotationShapes(jobs: readonly AnnotationJob[]): NewShape[][] {
+  if (jobs.length === 0) return [];
+  const out = wasm.call(68, [jobs.map(annotationJobArgs)]);
+  if (out === NO_WASM) return jobs.map(annotationJobTs);
+  return out as NewShape[][];
 }
 
 /** Decimal places a measurement is written with (the file's own precision is not in rhino3dm's API). */

@@ -10,7 +10,7 @@
 import { parse3ds } from "@rodeo.build/3ds";
 import { parseGltf } from "@rodeo.build/gltf";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
-import { type MeshPart } from "@rodeo.build/format";
+import { type FlatFaces, type MeshPart, faceAt, faceCount, flatFaces } from "@rodeo.build/format";
 import { unzip } from "@rodeo.build/codecs";
 
 /** An element of a parsed XML document: its name, attributes, child elements and the text directly in it. */
@@ -254,20 +254,21 @@ function mul(a: readonly number[], b: readonly number[]): number[] {
   return r;
 }
 
-/** Faces (runs of x, y, z triples) with every point taken through a row-major matrix. */
-function transformFaces(m: readonly number[], faces: readonly number[][]): number[][] {
-  return faces.map((face) => {
-    const out = new Array<number>(face.length);
-    for (let i = 0; i + 2 < face.length; i += 3) {
-      const x = face[i];
-      const y = face[i + 1];
-      const z = face[i + 2];
-      out[i] = m[0] * x + m[1] * y + m[2] * z + m[3];
-      out[i + 1] = m[4] * x + m[5] * y + m[6] * z + m[7];
-      out[i + 2] = m[8] * x + m[9] * y + m[10] * z + m[11];
+/** Faces (flat runs of x, y, z triples) with every point taken through a row-major matrix, as new flat faces. */
+function transformFaces(m: readonly number[], faces: FlatFaces): FlatFaces {
+  const xyz = new Float64Array(faces.xyz.length);
+  for (let w = 0; w < faceCount(faces); w++) {
+    const end = faces.starts[w + 1];
+    for (let i = faces.starts[w]; i + 2 < end; i += 3) {
+      const x = faces.xyz[i];
+      const y = faces.xyz[i + 1];
+      const z = faces.xyz[i + 2];
+      xyz[i] = m[0] * x + m[1] * y + m[2] * z + m[3];
+      xyz[i + 1] = m[4] * x + m[5] * y + m[6] * z + m[7];
+      xyz[i + 2] = m[8] * x + m[9] * y + m[10] * z + m[11];
     }
-    return out;
-  });
+  }
+  return { xyz, starts: faces.starts.slice() };
 }
 
 /** A geometry element and the children it holds, as the tree. */
@@ -330,8 +331,8 @@ function modeOf(el: XmlElement): GdtfMode {
 }
 
 /** Whether a faces list has no points (a model with no geometry in it). */
-function empty(faces: readonly number[][]): boolean {
-  return faces.every((f) => f.length === 0);
+function empty(faces: FlatFaces): boolean {
+  return faces.xyz.length === 0;
 }
 
 /**
@@ -339,22 +340,29 @@ function empty(faces: readonly number[][]): boolean {
  * no matter the scaling and ratio of the mesh file. The mesh is explicitly scaled to this dimension" (the spec, under
  * Model), its Length along x, Width along y and Height along z. Each axis is scaled about the model's own origin, which
  * is where its geometry turns. An axis the description gives no size (0) takes the mean scale of the others; a model
- * with none given, or a file with no extent, keeps the file's size.
+ * with none given, or a file with no extent, keeps the file's size. The parts are scaled together, their faces read and
+ * scaled in the order they stand; the faces are scaled in place (each number by its place in its own face).
  */
-function fitSize(model: GdtfModel, faces: readonly number[][]): number[][] {
+function fitSize(model: GdtfModel, parts: readonly FlatFaces[]): void {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
-  for (const f of faces) for (let i = 0; i + 2 < f.length; i += 3) for (let k = 0; k < 3; k++) {
-    lo[k] = Math.min(lo[k], f[i + k]);
-    hi[k] = Math.max(hi[k], f[i + k]);
+  for (const p of parts) for (let w = 0; w < faceCount(p); w++) {
+    const face = faceAt(p, w);
+    for (let i = 0; i + 2 < face.length; i += 3) for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], face[i + k]);
+      hi[k] = Math.max(hi[k], face[i + k]);
+    }
   }
   const extent = hi.map((h, k) => (Number.isFinite(h - lo[k]) ? h - lo[k] : 0));
   const declared = [model.length, model.width, model.height];
   const given = [0, 1, 2].filter((k) => declared[k] > 0 && extent[k] > 1e-12);
-  if (!given.length) return faces.map((f) => [...f]);
+  if (!given.length) return;
   const mean = given.reduce((n, k) => n + declared[k] / extent[k], 0) / given.length;
   const scale = [0, 1, 2].map((k) => (given.includes(k) ? declared[k] / extent[k] : mean));
-  return faces.map((f) => f.map((v, i) => v * scale[i % 3]));
+  for (const p of parts) for (let w = 0; w < faceCount(p); w++) {
+    const face = faceAt(p, w);
+    for (let i = 0; i < face.length; i++) face[i] = face[i] * scale[i % 3];
+  }
 }
 
 /** The faces of a box from 0 to height up, centred in plan, with its length along x and its width along y. */
@@ -425,11 +433,11 @@ function loadModel(
   lower: ReadonlyMap<string, string>,
   warnings: string[],
   skipped: Record<string, number>,
-): { faces: number[][]; color?: MeshPart["color"] }[] {
-  const fallback = (): { faces: number[][] }[] => {
-    const faces = primitiveFaces(model, warnings);
-    if (faces.length === 0 && !model.primitive) skipped["model without a file or primitive"] = (skipped["model without a file or primitive"] ?? 0) + 1;
-    return faces.length === 0 ? [] : [{ faces }];
+): { faces: FlatFaces; color?: MeshPart["color"] }[] {
+  const fallback = (): { faces: FlatFaces }[] => {
+    const rows = primitiveFaces(model, warnings);
+    if (rows.length === 0 && !model.primitive) skipped["model without a file or primitive"] = (skipped["model without a file or primitive"] ?? 0) + 1;
+    return rows.length === 0 ? [] : [{ faces: flatFaces(rows) }];
   };
   if (!model.file) return fallback();
   const stem = model.file.toLowerCase();
@@ -446,15 +454,18 @@ function loadModel(
   const read = files.get(found);
   try {
     const bytes = read ? read() : new Uint8Array();
-    let parts: { faces: number[][]; color?: MeshPart["color"] }[];
+    let parts: { faces: FlatFaces; color?: MeshPart["color"] }[];
     if (/\.3ds$/i.test(found)) {
       // the pictures a material maps, by their file names (macOS's resource-fork copies left out)
       const pictures = new Map<string, Uint8Array>();
       for (const [path, get] of files) if (!path.endsWith("/") && !path.startsWith("__MACOSX/")) pictures.set(path.split(/[\\/]/).pop() ?? path, get());
-      parts = parse3ds(bytes, pictures).parts.map((p) => ({ faces: p.faces, color: p.color }));
+      parts = parse3ds(bytes, pictures).parts.map((p) => ({ faces: { xyz: p.xyz, starts: p.starts }, color: p.color }));
     } else {
       // glTF is y up, metres; GDTF is z up
-      parts = parseGltf(bytes, undefined, true).parts.map((p) => ({ faces: p.faces.map((f) => zUpFace(f)), color: p.color }));
+      parts = parseGltf(bytes, undefined, true).parts.map((p) => {
+        zUpFaces({ xyz: p.xyz, starts: p.starts });
+        return { faces: { xyz: p.xyz, starts: p.starts }, color: p.color };
+      });
     }
     return fitParts(model, parts);
   } catch (err) {
@@ -464,26 +475,21 @@ function loadModel(
 }
 
 /** A model's parts scaled together to its description's size (fitSize over all of them, so they keep their places to each other). */
-function fitParts(model: GdtfModel, parts: { faces: number[][]; color?: MeshPart["color"] }[]): { faces: number[][]; color?: MeshPart["color"] }[] {
-  const counts = parts.map((p) => p.faces.length);
-  const all = fitSize(model, parts.flatMap((p) => p.faces));
-  let at = 0;
-  return parts.map((p, i) => {
-    const faces = all.slice(at, at + counts[i]);
-    at += counts[i];
-    return { faces, ...(p.color ? { color: p.color } : {}) };
-  });
+function fitParts(model: GdtfModel, parts: { faces: FlatFaces; color?: MeshPart["color"] }[]): { faces: FlatFaces; color?: MeshPart["color"] }[] {
+  fitSize(model, parts.map((p) => p.faces));
+  return parts;
 }
 
-/** A flat run of x, y, z triples with the y-up axes turned to z up: (x, y, z) to (x, -z, y). */
-function zUpFace(face: readonly number[]): number[] {
-  const out = new Array<number>(face.length);
-  for (let i = 0; i + 2 < face.length; i += 3) {
-    out[i] = face[i];
-    out[i + 1] = -face[i + 2];
-    out[i + 2] = face[i + 1];
+/** Every face of a part with the y-up axes turned to z up, in place: (x, y, z) to (x, -z, y). */
+function zUpFaces(faces: FlatFaces): void {
+  for (let w = 0; w < faceCount(faces); w++) {
+    const face = faceAt(faces, w);
+    for (let i = 0; i + 2 < face.length; i += 3) {
+      const y = face[i + 1];
+      face[i + 1] = -face[i + 2];
+      face[i + 2] = y;
+    }
   }
-  return out;
 }
 
 /** The archive's description.xml, found at its root (or, failing that, any folder in the archive, by name in any case). */
@@ -589,8 +595,8 @@ function buildMesh(
   const lower = new Map<string, string>();
   for (const path of files.keys()) lower.set(path.toLowerCase(), path);
   const byName = new Map(models.map((m) => [m.name, m] as const));
-  const loaded = new Map<string, { faces: number[][]; color?: MeshPart["color"] }[]>();
-  const modelFaces = (name: string): { faces: number[][]; color?: MeshPart["color"] }[] | undefined => {
+  const loaded = new Map<string, { faces: FlatFaces; color?: MeshPart["color"] }[]>();
+  const modelFaces = (name: string): { faces: FlatFaces; color?: MeshPart["color"] }[] | undefined => {
     const hit = loaded.get(name);
     if (hit) return hit;
     const model = byName.get(name);
@@ -633,7 +639,7 @@ function buildMesh(
           if (empty(p.faces)) continue;
           parts.push({
             name: g.name || g.model,
-            faces: transformFaces(m, p.faces),
+            ...transformFaces(m, p.faces),
             ...(p.color ? { color: p.color } : {}),
             ...(g.kind === "Beam" ? { tag: "Beam" } : {}),
           });

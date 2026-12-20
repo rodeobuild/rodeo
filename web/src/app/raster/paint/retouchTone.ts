@@ -1,7 +1,7 @@
 // The tone and detail brushes: Blur, Sharpen, Smudge, Dodge, Burn and Sponge. Each changes the
 // colour under the tip a little per dab, so a stroke builds up its effect. Pure: see mode.ts.
 
-import { blendColor, type BlendMode } from "../blend.ts";
+import { blendColor, type BlendMode } from "@rodeo.build/raster/blend";
 import { flagOpt, numOpt, percent, pickOpt, pickSetting, pixelIn, sizeSetting, toggle } from "./basicCommon.ts";
 import { forDab } from "./dab.ts";
 import type { PaintMode, StrokeCtx } from "./mode.ts";

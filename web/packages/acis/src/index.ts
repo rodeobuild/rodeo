@@ -11,6 +11,7 @@ import type { OcctLoader } from "@rodeo.build/brep";
 export { satSpec } from "./info.ts";
 export { parseSat } from "./satFile.ts";
 export { meshSolids } from "./solids.ts";
+export { wasm } from "./wasm.ts";
 
 /** What reading an ACIS file takes besides its bytes: OpenCascade, through its loader (the same one for the whole file). */
 export interface AcisReadOptions {

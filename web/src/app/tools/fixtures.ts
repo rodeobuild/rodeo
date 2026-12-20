@@ -11,8 +11,8 @@
 // Only shapes.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { pathLength } from "../cableShapes.ts";
-import { backsplashLine, countertopProblem, focusPoint } from "../fixtureShapes.ts";
+import { pathLength } from "@rodeo.build/stage/cableShapes";
+import { backsplashLine, countertopProblem, focusPoint } from "@rodeo.build/building/fixtureShapes";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, modeForKey, type PointerInfo, type ToolModes } from "../tools.ts";
@@ -21,6 +21,8 @@ import { placedDrawing } from "./circulation.ts";
 import { addPieces, layerScale, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";
+import { startStageWasm } from "../stageWasm.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 
 /** a countertop's fillet radius and backsplash, until Preferences change them, mm */
 const FILLET = 50;
@@ -95,6 +97,8 @@ export class CountertopTool extends PathTool {
 
   /** The countertop clicked: its outline (always closed) and its backsplash line. */
   private made(points: Pt[]): { outline: ReturnType<typeof bentPolyline>; splash: Part[] } | string {
+    startStageWasm();
+    startBuildingWasm();
     const problem = countertopProblem(points);
     if (problem) return problem;
     const edges = Math.min(this.splashEdges, points.length);
@@ -163,6 +167,7 @@ export class FocusPointTool extends BaseTool {
       return;
     }
     const octagon = this.shape === "hybrid" || this.shape === "2d";
+    startBuildingWasm();
     const drawing = placedDrawing(focusPoint(FOCUS_MM * scale, octagon, this.showName ? name : "", FOCUS_TEXT_MM * scale), at, 0);
     addPieces("Focus Point", [[...(octagon ? [] : [{ kind: "locus", at } as const]), ...markerParts(drawing)]]);
     this.name = nextName(name);

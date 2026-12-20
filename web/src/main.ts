@@ -20,9 +20,18 @@ import { renderStatus } from "./features/render/bridge.ts";
 import { patchRender, renderSettings } from "./features/render/settings.ts";
 import { inShell } from "./platform/shell.ts";
 import { loadCsgWasm } from "./app/csgWasm.ts";
+import { withWasm } from "./app/formatWasm.ts";
+import { warmFormat, warmStartFormats } from "./app/formatWarm.ts";
 
 // the booleans' WebAssembly (solid cuts, joins, wall openings in 3D), started now so it is in before the first one
 void loadCsgWasm();
+// @rodeo.build/codecs' WebAssembly (zlib, gzip, XML), which most imports use, started now too, and its XML reads warmed
+// when idle (they go to the module only once warm)
+void warmFormat("codecs");
+// @rodeo.build/vwx's WebAssembly (the .vwx container: Snappy chunks in and out), which every open and save uses
+void withWasm(import("@rodeo.build/vwx/wasm"), "vwx").catch(() => undefined);
+// @rodeo.build/geom's WebAssembly (section cuts, polyline maths, shape cutting), started now so the first redraw or cut runs in it
+void withWasm(import("@rodeo.build/geom/wasm"), "geom").catch(() => undefined);
 
 // the desktop app: links and window.open leave for the system's browser, and the window stays on the editor
 if (inShell()) installShellLinks();
@@ -30,6 +39,8 @@ if (inShell()) installShellLinks();
 // the interface's language first, so the editor isn't seen in English before it
 void startLanguage().then(() => {
   new App().start();
+  // the start screen is up: the readers of the recent formats (or vwx, dwg and dxf) warm at idle, before a file is dropped
+  warmStartFormats();
   // The desktop app's test bridge and the measuring scripts drive the editor through this; nothing
   // sets __rodeoTest in a normal run.
   if ((globalThis as { __rodeoTest?: boolean }).__rodeoTest === true) {

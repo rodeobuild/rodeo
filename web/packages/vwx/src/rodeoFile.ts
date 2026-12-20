@@ -4,8 +4,10 @@
 // (`extras/<id>/<key>.json`), and the manifest `rodeo.json` last. Written a piece at a time to a sink that
 // can go back and patch (a file, or parts in memory), read by range (each entry is one run of bytes). No DOM.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { crc32, crc32Update, setU16, setU32, u16, u32 } from "./bytes.ts";
 import type { ByteSource, VwxSink } from "./container.ts";
+import { wasm } from "./wasm.ts";
 
 /** The extension a Rodeo file is given. */
 export const RODEO_EXT = "rodeo";
@@ -51,7 +53,11 @@ export interface RodeoManifest {
   readonly app: string;
   /** when, ISO 8601 */
   readonly saved: string;
-  readonly model: { readonly path: string; readonly encoding: string; readonly size: number };
+  readonly model: {
+    readonly path: string;
+    readonly encoding: string;
+    readonly size: number;
+  };
   readonly sources: readonly RodeoSourceInfo[];
 }
 
@@ -170,7 +176,11 @@ function x2nModP(n: number, k: number): number {
 }
 
 /** The CRC-32 of A followed by B, from A's CRC, B's CRC and B's length. */
-export function crc32Combine(crcA: number, crcB: number, lengthB: number): number {
+export function crc32Combine(
+  crcA: number,
+  crcB: number,
+  lengthB: number,
+): number {
   return (multModP(x2nModP(lengthB, 3), crcA) ^ crcB) >>> 0;
 }
 
@@ -188,7 +198,10 @@ function getU64le(b: Uint8Array, at: number): number {
 function dosTime(d: Date): { time: number; date: number } {
   return {
     time: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1),
-    date: ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(),
+    date:
+      ((Math.max(1980, d.getFullYear()) - 1980) << 9) |
+      ((d.getMonth() + 1) << 5) |
+      d.getDate(),
   };
 }
 
@@ -199,7 +212,7 @@ export function entryName(name: string): string {
 }
 
 /** An entry written, for the central directory. */
-interface Written {
+export interface RodeoWrittenEntry {
   readonly name: Uint8Array;
   readonly local: number;
   readonly size: number;
@@ -208,48 +221,142 @@ interface Written {
   readonly zip64: boolean;
 }
 
+/** An entry's local header; with ZIP64 sizes its 32-bit sizes are FULL32 and the extra field holds them. */
+export function rodeoLocalHeader(
+  name: Uint8Array,
+  crc: number,
+  size: number,
+  zip64: boolean,
+  time: number,
+  date: number,
+): Uint8Array {
+  const h = new Uint8Array(30 + name.length + (zip64 ? 20 : 0));
+  setU32(h, 0, LOCAL);
+  setU16(h, 4, zip64 ? NEEDS : 20);
+  setU16(h, 6, UTF8);
+  setU16(h, 8, 0);
+  setU16(h, 10, time);
+  setU16(h, 12, date);
+  setU32(h, 14, crc);
+  setU32(h, 18, zip64 ? FULL32 : size);
+  setU32(h, 22, zip64 ? FULL32 : size);
+  setU16(h, 26, name.length);
+  setU16(h, 28, zip64 ? 20 : 0);
+  h.set(name, 30);
+  if (zip64) {
+    const e = 30 + name.length;
+    setU16(h, e, ZIP64_TAG);
+    setU16(h, e + 2, 16);
+    setU64le(h, e + 4, size);
+    setU64le(h, e + 12, size);
+  }
+  return h;
+}
+
+/**
+ * The central directory of the entries written, then the ZIP64 end record, its locator and the classic end, as one run
+ * of bytes for a file whose directory starts at `directoryAt`.
+ */
+export function rodeoDirectory(
+  entries: readonly RodeoWrittenEntry[],
+  time: number,
+  date: number,
+  directoryAt: number,
+): Uint8Array {
+  const records: Uint8Array[] = [];
+  let directorySize = 0;
+  for (const e of entries) {
+    const extra = e.zip64 ? 28 : 0;
+    const c = new Uint8Array(46 + e.name.length + extra);
+    setU32(c, 0, CENTRAL);
+    setU16(c, 4, (3 << 8) | (e.zip64 ? NEEDS : 20));
+    setU16(c, 6, e.zip64 ? NEEDS : 20);
+    setU16(c, 8, UTF8);
+    setU16(c, 10, 0);
+    setU16(c, 12, time);
+    setU16(c, 14, date);
+    setU32(c, 16, e.crc);
+    setU32(c, 20, e.zip64 ? FULL32 : e.size);
+    setU32(c, 24, e.zip64 ? FULL32 : e.size);
+    setU16(c, 28, e.name.length);
+    setU16(c, 30, extra);
+    // external attributes: a regular file, rw-r--r--
+    setU32(c, 38, (0o100644 << 16) >>> 0);
+    setU32(c, 42, e.zip64 ? FULL32 : e.local);
+    c.set(e.name, 46);
+    if (e.zip64) {
+      const x = 46 + e.name.length;
+      setU16(c, x, ZIP64_TAG);
+      setU16(c, x + 2, 24);
+      setU64le(c, x + 4, e.size);
+      setU64le(c, x + 12, e.size);
+      setU64le(c, x + 20, e.local);
+    }
+    records.push(c);
+    directorySize += c.length;
+  }
+  const end64At = directoryAt + directorySize;
+  const out = new Uint8Array(directorySize + 56 + 20 + 22);
+  let at = 0;
+  for (const c of records) {
+    out.set(c, at);
+    at += c.length;
+  }
+  const end64 = out.subarray(at, at + 56);
+  setU32(end64, 0, END64);
+  setU64le(end64, 4, 44);
+  setU16(end64, 12, (3 << 8) | NEEDS);
+  setU16(end64, 14, NEEDS);
+  setU64le(end64, 24, entries.length);
+  setU64le(end64, 32, entries.length);
+  setU64le(end64, 40, directorySize);
+  setU64le(end64, 48, directoryAt);
+  const locator = out.subarray(at + 56, at + 76);
+  setU32(locator, 0, LOCATOR64);
+  setU64le(locator, 8, end64At);
+  setU32(locator, 16, 1);
+  // the classic end: its own values where they fit (readers that don't know ZIP64 still list a small file)
+  const end = out.subarray(at + 76, at + 98);
+  setU32(end, 0, END);
+  setU16(end, 8, Math.min(entries.length, 0xffff));
+  setU16(end, 10, Math.min(entries.length, 0xffff));
+  setU32(end, 12, directorySize < FULL32 ? directorySize : FULL32);
+  setU32(end, 16, directoryAt < FULL32 ? directoryAt : FULL32);
+  return out;
+}
+
 /**
  * Writes a Rodeo file to `sink`: `mimetype`, the model as `plan.model` writes it, each source read a piece at a
  * time, their extras, then the manifest and the directory. Nothing is held in memory but a piece at a time and
  * the model's first piece. Throws when the signal aborts, a source can't be read, or a model patch goes
  * past its first piece.
  */
-export async function writeRodeo<T>(sink: RodeoSink, plan: RodeoPlan<T>): Promise<RodeoWritten<T>> {
+export async function writeRodeo<T>(
+  sink: RodeoSink,
+  plan: RodeoPlan<T>,
+): Promise<RodeoWritten<T>> {
   const now = plan.now ?? new Date();
   const { time, date } = dosTime(now);
-  const entries: Written[] = [];
+  const entries: RodeoWrittenEntry[] = [];
   let at = 0;
   const put = async (bytes: Uint8Array): Promise<void> => {
     await sink.write(bytes);
     at += bytes.length;
   };
 
-  /** a local header; with ZIP64 sizes its 32-bit sizes are FULL32 and the extra field holds them */
-  const localHeader = (name: Uint8Array, crc: number, size: number, zip64: boolean): Uint8Array => {
-    const h = new Uint8Array(30 + name.length + (zip64 ? 20 : 0));
-    setU32(h, 0, LOCAL);
-    setU16(h, 4, zip64 ? NEEDS : 20);
-    setU16(h, 6, UTF8);
-    setU16(h, 8, 0);
-    setU16(h, 10, time);
-    setU16(h, 12, date);
-    setU32(h, 14, crc);
-    setU32(h, 18, zip64 ? FULL32 : size);
-    setU32(h, 22, zip64 ? FULL32 : size);
-    setU16(h, 26, name.length);
-    setU16(h, 28, zip64 ? 20 : 0);
-    h.set(name, 30);
-    if (zip64) {
-      const e = 30 + name.length;
-      setU16(h, e, ZIP64_TAG);
-      setU16(h, e + 2, 16);
-      setU64le(h, e + 4, size);
-      setU64le(h, e + 12, size);
-    }
-    return h;
-  };
+  const localHeader = (
+    name: Uint8Array,
+    crc: number,
+    size: number,
+    zip64: boolean,
+  ): Uint8Array => rodeoLocalHeader(name, crc, size, zip64, time, date);
   /** patches an entry's CRC and sizes into its local header, once they are known */
-  const patchLocal = async (local: number, nameLength: number, crc: number, size: number): Promise<void> => {
+  const patchLocal = async (
+    local: number,
+    nameLength: number,
+    crc: number,
+    size: number,
+  ): Promise<void> => {
     const c = new Uint8Array(4);
     setU32(c, 0, crc);
     await sink.patch(local + 14, c);
@@ -259,7 +366,11 @@ export async function writeRodeo<T>(sink: RodeoSink, plan: RodeoPlan<T>): Promis
     await sink.patch(local + 30 + nameLength + 4, s);
   };
   /** an entry whose bytes are all here */
-  const whole = async (path: string, data: Uint8Array, zip64 = true): Promise<RodeoEntry> => {
+  const whole = async (
+    path: string,
+    data: Uint8Array,
+    zip64 = true,
+  ): Promise<RodeoEntry> => {
     plan.signal?.throwIfAborted();
     const name = encoder.encode(path);
     const crc = crc32(data);
@@ -293,7 +404,8 @@ export async function writeRodeo<T>(sink: RodeoSink, plan: RodeoPlan<T>): Promis
       await put(bytes);
     },
     patch: async (p, bytes) => {
-      if (!first || p < 0 || p + bytes.length > first.length) throw new Error("the drawing's writer patched past its first piece");
+      if (!first || p < 0 || p + bytes.length > first.length)
+        throw new Error("the drawing's writer patched past its first piece");
       first.set(bytes, p);
       await sink.patch(modelAt + p, bytes);
     },
@@ -303,15 +415,29 @@ export async function writeRodeo<T>(sink: RodeoSink, plan: RodeoPlan<T>): Promis
   const head: Uint8Array | null = first;
   const modelCrc = head ? crc32Combine(crc32(head), restCrc, restLength) : 0;
   await patchLocal(modelLocal, modelName.length, modelCrc, modelSize);
-  entries.push({ name: modelName, local: modelLocal, size: modelSize, crc: modelCrc, zip64: true });
-  const model: RodeoEntry = { path: RODEO_MODEL_PATH, at: modelAt, size: modelSize, crc32: modelCrc };
+  entries.push({
+    name: modelName,
+    local: modelLocal,
+    size: modelSize,
+    crc: modelCrc,
+    zip64: true,
+  });
+  const model: RodeoEntry = {
+    path: RODEO_MODEL_PATH,
+    at: modelAt,
+    size: modelSize,
+    crc32: modelCrc,
+  };
 
   // the sources, a piece at a time, and their extras
   const sources = new Map<string, RodeoEntry>();
   const infos: RodeoSourceInfo[] = [];
   const ids = new Set<string>();
   for (const s of plan.sources ?? []) {
-    if (!/^[A-Za-z0-9_-]+$/.test(s.id) || ids.has(s.id)) throw new Error(`a kept file's id "${s.id}" isn't one id of letters and digits`);
+    if (!/^[A-Za-z0-9_-]+$/.test(s.id) || ids.has(s.id))
+      throw new Error(
+        `a kept file's id "${s.id}" isn't one id of letters and digits`,
+      );
     ids.add(s.id);
     const path = `sources/${s.id}/${entryName(s.name)}`;
     const name = encoder.encode(path);
@@ -326,13 +452,18 @@ export async function writeRodeo<T>(sink: RodeoSink, plan: RodeoPlan<T>): Promis
     } else {
       for (let o = 0; o < expected; o += PIECE) {
         plan.signal?.throwIfAborted();
-        const piece = new Uint8Array(await s.data.slice(o, Math.min(expected, o + PIECE)).arrayBuffer());
+        const piece = new Uint8Array(
+          await s.data.slice(o, Math.min(expected, o + PIECE)).arrayBuffer(),
+        );
         crc = crc32Update(crc, piece);
         await put(piece);
       }
     }
     const size = at - start;
-    if (size !== expected) throw new Error(`${s.name} changed while it was being kept (${size} bytes read of ${expected})`);
+    if (size !== expected)
+      throw new Error(
+        `${s.name} changed while it was being kept (${size} bytes read of ${expected})`,
+      );
     await patchLocal(local, name.length, crc, size);
     entries.push({ name, local, size, crc, zip64: true });
     const entry: RodeoEntry = { path, at: start, size, crc32: crc };
@@ -343,7 +474,18 @@ export async function writeRodeo<T>(sink: RodeoSink, plan: RodeoPlan<T>): Promis
       await whole(extraPath, encoder.encode(JSON.stringify(value)));
       extras[key] = extraPath;
     }
-    infos.push({ id: s.id, name: s.name, format: s.format, role: s.role, at: s.at, edited: s.edited, path, size, crc32: crc, extras });
+    infos.push({
+      id: s.id,
+      name: s.name,
+      format: s.format,
+      role: s.role,
+      at: s.at,
+      edited: s.edited,
+      path,
+      size,
+      crc32: crc,
+      extras,
+    });
   }
 
   const manifest: RodeoManifest = {
@@ -351,67 +493,20 @@ export async function writeRodeo<T>(sink: RodeoSink, plan: RodeoPlan<T>): Promis
     version: RODEO_VERSION,
     app: plan.app,
     saved: now.toISOString(),
-    model: { path: RODEO_MODEL_PATH, encoding: RODEO_MODEL_ENCODING, size: modelSize },
+    model: {
+      path: RODEO_MODEL_PATH,
+      encoding: RODEO_MODEL_ENCODING,
+      size: modelSize,
+    },
     sources: infos,
   };
-  await whole(RODEO_MANIFEST_PATH, encoder.encode(JSON.stringify(manifest, null, 2)));
+  await whole(
+    RODEO_MANIFEST_PATH,
+    encoder.encode(JSON.stringify(manifest, null, 2)),
+  );
 
-  // the central directory
-  const directoryAt = at;
-  for (const e of entries) {
-    const extra = e.zip64 ? 28 : 0;
-    const c = new Uint8Array(46 + e.name.length + extra);
-    setU32(c, 0, CENTRAL);
-    setU16(c, 4, (3 << 8) | (e.zip64 ? NEEDS : 20));
-    setU16(c, 6, e.zip64 ? NEEDS : 20);
-    setU16(c, 8, UTF8);
-    setU16(c, 10, 0);
-    setU16(c, 12, time);
-    setU16(c, 14, date);
-    setU32(c, 16, e.crc);
-    setU32(c, 20, e.zip64 ? FULL32 : e.size);
-    setU32(c, 24, e.zip64 ? FULL32 : e.size);
-    setU16(c, 28, e.name.length);
-    setU16(c, 30, extra);
-    // external attributes: a regular file, rw-r--r--
-    setU32(c, 38, (0o100644 << 16) >>> 0);
-    setU32(c, 42, e.zip64 ? FULL32 : e.local);
-    c.set(e.name, 46);
-    if (e.zip64) {
-      const x = 46 + e.name.length;
-      setU16(c, x, ZIP64_TAG);
-      setU16(c, x + 2, 24);
-      setU64le(c, x + 4, e.size);
-      setU64le(c, x + 12, e.size);
-      setU64le(c, x + 20, e.local);
-    }
-    await put(c);
-  }
-  const directorySize = at - directoryAt;
-  const end64At = at;
-  const end64 = new Uint8Array(56);
-  setU32(end64, 0, END64);
-  setU64le(end64, 4, 44);
-  setU16(end64, 12, (3 << 8) | NEEDS);
-  setU16(end64, 14, NEEDS);
-  setU64le(end64, 24, entries.length);
-  setU64le(end64, 32, entries.length);
-  setU64le(end64, 40, directorySize);
-  setU64le(end64, 48, directoryAt);
-  await put(end64);
-  const locator = new Uint8Array(20);
-  setU32(locator, 0, LOCATOR64);
-  setU64le(locator, 8, end64At);
-  setU32(locator, 16, 1);
-  await put(locator);
-  // the classic end: its own values where they fit (readers that don't know ZIP64 still list a small file)
-  const end = new Uint8Array(22);
-  setU32(end, 0, END);
-  setU16(end, 8, Math.min(entries.length, 0xffff));
-  setU16(end, 10, Math.min(entries.length, 0xffff));
-  setU32(end, 12, directorySize < FULL32 ? directorySize : FULL32);
-  setU32(end, 16, directoryAt < FULL32 ? directoryAt : FULL32);
-  await put(end);
+  // the central directory and the end records
+  await put(rodeoDirectory(entries, time, date, at));
   return { size: at, manifest, model, sources, modelResult };
 }
 
@@ -429,7 +524,8 @@ export class MemorySink implements RodeoSink {
   }
 
   async patch(at: number, bytes: Uint8Array): Promise<void> {
-    if (at < 0 || at + bytes.length > this.size) throw new Error("a patch past what was written");
+    if (at < 0 || at + bytes.length > this.size)
+      throw new Error("a patch past what was written");
     // the last piece starting at or before `at`, then on through the pieces it spans
     let lo = 0;
     let hi = this.starts.length - 1;
@@ -462,7 +558,9 @@ export class MemorySink implements RodeoSink {
 }
 
 /** A Rodeo file written in memory. */
-export async function rodeoInMemory<T>(plan: RodeoPlan<T>): Promise<{ readonly sink: MemorySink; readonly written: RodeoWritten<T> }> {
+export async function rodeoInMemory<T>(
+  plan: RodeoPlan<T>,
+): Promise<{ readonly sink: MemorySink; readonly written: RodeoWritten<T> }> {
   const sink = new MemorySink();
   const written = await writeRodeo(sink, plan);
   return { sink, written };
@@ -472,36 +570,58 @@ export async function rodeoInMemory<T>(plan: RodeoPlan<T>): Promise<{ readonly s
 export function looksLikeRodeo(head: Uint8Array): boolean {
   const mime = encoder.encode(RODEO_MIME);
   if (head.length < 38 + mime.length || u32(head, 0) !== LOCAL) return false;
-  if (u16(head, 26) !== 8 || decoder.decode(head.subarray(30, 38)) !== "mimetype") return false;
+  if (
+    u16(head, 26) !== 8 ||
+    decoder.decode(head.subarray(30, 38)) !== "mimetype"
+  )
+    return false;
   const at = 30 + 8 + u16(head, 28);
   if (head.length < at + mime.length) return false;
-  for (let i = 0; i < mime.length; i++) if (head[at + i] !== mime[i]) return false;
+  for (let i = 0; i < mime.length; i++)
+    if (head[at + i] !== mime[i]) return false;
   return true;
 }
 
 /** Whether a file name is a Rodeo file's. */
 export function isRodeoName(name: string): boolean {
+  const out = wasm.call(1415, [name]);
+  return out === NO_WASM ? isRodeoNameTs(name) : (out as boolean);
+}
+
+/** The TypeScript body of isRodeoName: the fallback (no module, or a hand-off). */
+export function isRodeoNameTs(name: string): boolean {
   return new RegExp(`\\.${RODEO_EXT}$`, "i").test(name);
 }
 
 /** `src` from `at`, `size` bytes long, as a ByteSource of its own (a Rodeo file's model, read as a drawing is). */
-export function sliceSource(src: ByteSource, at: number, size: number): ByteSource {
+export function sliceSource(
+  src: ByteSource,
+  at: number,
+  size: number,
+): ByteSource {
   return {
     size,
-    read: (start, end) => src.read(at + Math.max(0, start), at + Math.min(size, end)),
+    read: (start, end) =>
+      src.read(at + Math.max(0, start), at + Math.min(size, end)),
     blob: src.blob ? src.blob.slice(at, at + size) : undefined,
   };
 }
 
 /** The error for an entry whose bytes aren't the ones its directory's CRC-32 is of. */
 function damaged(entry: RodeoEntry): Error {
-  return new Error(`${entry.path} in this Rodeo file is damaged: its bytes don't match the CRC-32 kept for it`);
+  return new Error(
+    `${entry.path} in this Rodeo file is damaged: its bytes don't match the CRC-32 kept for it`,
+  );
 }
 
 /** An entry's bytes, checked against its CRC-32 (throws naming the entry when they differ). */
-export async function readEntry(src: ByteSource, entry: RodeoEntry): Promise<Uint8Array> {
+export async function readEntry(
+  src: ByteSource,
+  entry: RodeoEntry,
+): Promise<Uint8Array> {
   const bytes = await src.read(entry.at, entry.at + entry.size);
-  if (bytes.length !== entry.size || crc32(bytes) !== entry.crc32) throw damaged(entry);
+  if (bytes.length !== entry.size || crc32(bytes) !== entry.crc32)
+    throw damaged(entry);
   return bytes;
 }
 
@@ -509,15 +629,112 @@ export async function readEntry(src: ByteSource, entry: RodeoEntry): Promise<Uin
  * Reads an entry through, a piece at a time, and throws naming it when its bytes don't match its CRC-32 (for an
  * entry kept as a slice of the file rather than read into memory).
  */
-export async function checkEntry(src: ByteSource, entry: RodeoEntry, signal?: AbortSignal): Promise<void> {
+export async function checkEntry(
+  src: ByteSource,
+  entry: RodeoEntry,
+  signal?: AbortSignal,
+): Promise<void> {
   let crc = 0;
   for (let o = 0; o < entry.size; o += PIECE) {
     signal?.throwIfAborted();
-    const piece = await src.read(entry.at + o, entry.at + Math.min(entry.size, o + PIECE));
+    const piece = await src.read(
+      entry.at + o,
+      entry.at + Math.min(entry.size, o + PIECE),
+    );
     if (piece.length !== Math.min(PIECE, entry.size - o)) throw damaged(entry);
     crc = crc32Update(crc, piece);
   }
   if (crc !== entry.crc32) throw damaged(entry);
+}
+
+/** Where a ZIP's end record says its directory is, from the file's last bytes (the end record and the comment after it). */
+export interface RodeoEnd {
+  readonly count: number;
+  readonly directorySize: number;
+  readonly directoryAt: number;
+  /** where the ZIP64 end record is, when a locator comes before the end record */
+  readonly end64At: number | null;
+}
+
+/** The end record found in a file's last bytes (searched from the end), or null when there is none. */
+export function rodeoEnd(tail: Uint8Array): RodeoEnd | null {
+  for (let p = tail.length - 22; p >= 0; p--) {
+    if (u32(tail, p) !== END) continue;
+    const end64At =
+      p >= 20 && u32(tail, p - 20) === LOCATOR64
+        ? getU64le(tail, p - 20 + 8)
+        : null;
+    return {
+      count: u16(tail, p + 10),
+      directorySize: u32(tail, p + 12),
+      directoryAt: u32(tail, p + 16),
+      end64At,
+    };
+  }
+  return null;
+}
+
+/** An entry as the central directory lists it, ZIP64 values read. */
+export interface RodeoListed {
+  readonly path: string;
+  readonly method: number;
+  readonly crc: number;
+  readonly compressed: number;
+  readonly size: number;
+  readonly local: number;
+}
+
+/**
+ * The first `count` entries of a central directory, in order; `damaged` when a record that should be there isn't, and
+ * `error` what a read past the directory's end threw (the entries before either are listed, so a reader meets their
+ * faults first).
+ */
+export function rodeoListing(
+  dir: Uint8Array,
+  count: number,
+): {
+  readonly entries: RodeoListed[];
+  readonly damaged: boolean;
+  readonly error?: unknown;
+} {
+  const entries: RodeoListed[] = [];
+  let p = 0;
+  for (let i = 0; i < count; i++) {
+    try {
+      if (p + 46 > dir.length || u32(dir, p) !== CENTRAL)
+        return { entries, damaged: true };
+      const method = u16(dir, p + 10);
+      const crc = u32(dir, p + 16);
+      let compressed = u32(dir, p + 20);
+      let size = u32(dir, p + 24);
+      const nameLength = u16(dir, p + 28);
+      const extraLength = u16(dir, p + 30);
+      const commentLength = u16(dir, p + 32);
+      let local = u32(dir, p + 42);
+      const path = decoder.decode(dir.subarray(p + 46, p + 46 + nameLength));
+      // ZIP64 values: only the fields whose 32-bit value is FULL32, in this order
+      for (
+        let x = p + 46 + nameLength;
+        x + 4 <= p + 46 + nameLength + extraLength;
+      ) {
+        const tag = u16(dir, x);
+        const length = u16(dir, x + 2);
+        if (tag === ZIP64_TAG) {
+          let v = x + 4;
+          if (size === FULL32) ((size = getU64le(dir, v)), (v += 8));
+          if (compressed === FULL32)
+            ((compressed = getU64le(dir, v)), (v += 8));
+          if (local === FULL32) local = getU64le(dir, v);
+        }
+        x += 4 + length;
+      }
+      p += 46 + nameLength + extraLength + commentLength;
+      entries.push({ path, method, crc, compressed, size, local });
+    } catch (error) {
+      return { entries, damaged: false, error };
+    }
+  }
+  return { entries, damaged: false };
 }
 
 /**
@@ -526,65 +743,48 @@ export async function checkEntry(src: ByteSource, entry: RodeoEntry, signal?: Ab
  * listed twice, or one whose manifest is damaged (its CRC-32 differs).
  */
 export async function readRodeoIndex(src: ByteSource): Promise<RodeoIndex> {
-  const notOne = (why: string): Error => new Error(`this isn't a Rodeo file Rodeo can read: ${why}`);
+  const notOne = (why: string): Error =>
+    new Error(`this isn't a Rodeo file Rodeo can read: ${why}`);
   const tailFrom = Math.max(0, src.size - (22 + 0xffff + 20));
-  const tail = await src.read(tailFrom, src.size);
-  let endAt = -1;
-  for (let p = tail.length - 22; p >= 0; p--) {
-    if (u32(tail, p) === END) {
-      endAt = p;
-      break;
-    }
-  }
-  if (endAt < 0) throw notOne("it isn't a ZIP archive");
-  let count = u16(tail, endAt + 10);
-  let directorySize = u32(tail, endAt + 12);
-  let directoryAt = u32(tail, endAt + 16);
-  if (endAt >= 20 && u32(tail, endAt - 20) === LOCATOR64) {
-    const end64At = getU64le(tail, endAt - 20 + 8);
-    const end64 = await src.read(end64At, end64At + 56);
-    if (end64.length < 56 || u32(end64, 0) !== END64) throw notOne("its ZIP64 directory record is missing");
+  const end = rodeoEnd(await src.read(tailFrom, src.size));
+  if (!end) throw notOne("it isn't a ZIP archive");
+  let { count, directorySize, directoryAt } = end;
+  if (end.end64At !== null) {
+    const end64 = await src.read(end.end64At, end.end64At + 56);
+    if (end64.length < 56 || u32(end64, 0) !== END64)
+      throw notOne("its ZIP64 directory record is missing");
     count = getU64le(end64, 32);
     directorySize = getU64le(end64, 40);
     directoryAt = getU64le(end64, 48);
   }
   const dir = await src.read(directoryAt, directoryAt + directorySize);
-  if (dir.length < directorySize) throw notOne("its directory runs past its end");
+  if (dir.length < directorySize)
+    throw notOne("its directory runs past its end");
+  const listing = rodeoListing(dir, count);
   const entries = new Map<string, RodeoEntry>();
-  let p = 0;
-  for (let i = 0; i < count; i++) {
-    if (p + 46 > dir.length || u32(dir, p) !== CENTRAL) throw notOne("its directory is damaged");
-    const method = u16(dir, p + 10);
-    const crc = u32(dir, p + 16);
-    let compressed = u32(dir, p + 20);
-    let size = u32(dir, p + 24);
-    const nameLength = u16(dir, p + 28);
-    const extraLength = u16(dir, p + 30);
-    const commentLength = u16(dir, p + 32);
-    let local = u32(dir, p + 42);
-    const path = decoder.decode(dir.subarray(p + 46, p + 46 + nameLength));
-    // ZIP64 values: only the fields whose 32-bit value is FULL32, in this order
-    for (let x = p + 46 + nameLength; x + 4 <= p + 46 + nameLength + extraLength; ) {
-      const tag = u16(dir, x);
-      const length = u16(dir, x + 2);
-      if (tag === ZIP64_TAG) {
-        let v = x + 4;
-        if (size === FULL32) (size = getU64le(dir, v)), (v += 8);
-        if (compressed === FULL32) (compressed = getU64le(dir, v)), (v += 8);
-        if (local === FULL32) local = getU64le(dir, v);
-      }
-      x += 4 + length;
-    }
-    p += 46 + nameLength + extraLength + commentLength;
+  for (const {
+    path,
+    method,
+    crc,
+    compressed,
+    size,
+    local,
+  } of listing.entries) {
     if (path.endsWith("/")) continue;
-    if (method !== 0 || compressed !== size) throw notOne(`${path} is compressed in it (was it zipped again by another program?)`);
+    if (method !== 0 || compressed !== size)
+      throw notOne(
+        `${path} is compressed in it (was it zipped again by another program?)`,
+      );
     const lh = await src.read(local, local + 30);
-    if (lh.length < 30 || u32(lh, 0) !== LOCAL) throw notOne(`${path}'s entry is damaged`);
+    if (lh.length < 30 || u32(lh, 0) !== LOCAL)
+      throw notOne(`${path}'s entry is damaged`);
     const at = local + 30 + u16(lh, 26) + u16(lh, 28);
     if (at + size > src.size) throw notOne(`${path} runs past the file's end`);
     if (entries.has(path)) throw notOne(`${path} is in it twice`);
     entries.set(path, { path, at, size, crc32: crc });
   }
+  if (listing.error !== undefined) throw listing.error;
+  if (listing.damaged) throw notOne("its directory is damaged");
   const manifestEntry = entries.get(RODEO_MANIFEST_PATH);
   if (!manifestEntry) throw notOne("it has no rodeo.json");
   const manifestBytes = await readEntry(src, manifestEntry);
@@ -594,22 +794,40 @@ export async function readRodeoIndex(src: ByteSource): Promise<RodeoIndex> {
   } catch {
     throw notOne("its rodeo.json isn't JSON");
   }
-  if (manifest.format !== "rodeo") throw notOne("its rodeo.json isn't a Rodeo manifest");
+  if (manifest.format !== "rodeo")
+    throw notOne("its rodeo.json isn't a Rodeo manifest");
   if (!(manifest.version >= 1)) throw notOne("its rodeo.json has no version");
-  if (manifest.version > RODEO_VERSION) throw new Error(`it was saved by a newer Rodeo (Rodeo file version ${manifest.version}; this Rodeo reads up to ${RODEO_VERSION}): update Rodeo to open it`);
+  if (manifest.version > RODEO_VERSION)
+    throw new Error(
+      `it was saved by a newer Rodeo (Rodeo file version ${manifest.version}; this Rodeo reads up to ${RODEO_VERSION}): update Rodeo to open it`,
+    );
   const model = entries.get(manifest.model?.path ?? "");
   if (!model) throw notOne("its drawing is missing");
-  if (manifest.model.encoding !== RODEO_MODEL_ENCODING) throw new Error(`its drawing is written as "${manifest.model.encoding}", which this Rodeo doesn't read: update Rodeo to open it`);
-  for (const s of manifest.sources ?? []) if (!entries.has(s.path)) throw notOne(`the kept file ${s.name} is missing from it`);
-  return { manifest: { ...manifest, sources: manifest.sources ?? [] }, entries, model };
+  if (manifest.model.encoding !== RODEO_MODEL_ENCODING)
+    throw new Error(
+      `its drawing is written as "${manifest.model.encoding}", which this Rodeo doesn't read: update Rodeo to open it`,
+    );
+  for (const s of manifest.sources ?? [])
+    if (!entries.has(s.path))
+      throw notOne(`the kept file ${s.name} is missing from it`);
+  return {
+    manifest: { ...manifest, sources: manifest.sources ?? [] },
+    entries,
+    model,
+  };
 }
 
 /** A source's extras, read back as the JSON values written. */
-export async function readExtras(src: ByteSource, index: RodeoIndex, source: RodeoSourceInfo): Promise<Record<string, unknown>> {
+export async function readExtras(
+  src: ByteSource,
+  index: RodeoIndex,
+  source: RodeoSourceInfo,
+): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const [key, path] of Object.entries(source.extras ?? {})) {
     const entry = index.entries.get(path);
-    if (entry) out[key] = JSON.parse(decoder.decode(await readEntry(src, entry)));
+    if (entry)
+      out[key] = JSON.parse(decoder.decode(await readEntry(src, entry)));
   }
   return out;
 }

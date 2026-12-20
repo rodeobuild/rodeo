@@ -7,9 +7,9 @@
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
-import { dist, normalizeRect } from "../geom.ts";
+import { dist, normalizeRect } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
-import { closedOutline, differenceOf, intersectionOf, resultShapes } from "../surfaces.ts";
+import { booleanOf, closedOutline } from "../surfaces.ts";
 import { toast } from "../toast.ts";
 import { clipViewportCrop } from "../viewportCrop.ts";
 import { BaseTool, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
@@ -107,14 +107,14 @@ export class ClipTool extends BaseTool {
           if (done.note) note = done.note;
         }
         for (const t of targets) {
-          if (intersectionOf([t.outline, rect]).length === 0) {
+          if (booleanOf("intersection", [t.outline, rect]).polygons === 0) {
             kept.push(t.id);
             continue;
           }
           cut = true;
           const shapes: NewShape[] = [];
-          if (mode !== "inclusion") shapes.push(...resultShapes(differenceOf(t.outline, rect)));
-          if (mode !== "exclusion") shapes.push(...resultShapes(intersectionOf([t.outline, rect])));
+          if (mode !== "inclusion") shapes.push(...booleanOf("difference", [t.outline, rect]).shapes);
+          if (mode !== "exclusion") shapes.push(...booleanOf("intersection", [t.outline, rect]).shapes);
           if (shapes.length === 0) s.deleteObjects([t.id]);
           else kept.push(...s.replaceObjects([t.id], shapes));
         }

@@ -8,6 +8,8 @@
 import type { Pt } from "@rodeo.build/vwx/types";
 import type { AnyDimensionFacts, AngularDimensionFacts, DimensionFacts, RadialDimensionFacts } from "@rodeo.build/vwx/vwxDimension";
 import { preciseNum } from "./dxfBlocks.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type { AnyDimensionFacts, AngularDimensionFacts, DimensionFacts, RadialDimensionFacts };
 
@@ -107,7 +109,14 @@ export type AnyDimensionLayout = DimensionLayout | AngularLayout | RadialLayout 
  * The layout of a linear dimension from its facts. `text` is where the value's text sits (the middle of its drawn
  * text), or null to put it at the middle of the dimension line.
  */
+/** A linear dimension's layout (dxf.wasm's operation 155), or dimensionLayoutTs's where no module is in use. */
 export function dimensionLayout(f: DimensionFacts, text: Pt | null): DimensionLayout {
+  const got = wasm.call(155, [f.a.x, f.a.y, f.b.x, f.b.y, f.u.x, f.u.y, f.offset, text ? 1 : 0, text ? text.x : 0, text ? text.y : 0]);
+  return got === NO_WASM ? dimensionLayoutTs(f, text) : (got as DimensionLayout);
+}
+
+/** dimensionLayout in TypeScript (operation 155 is the same steps, rust/src/layout.rs). */
+export function dimensionLayoutTs(f: DimensionFacts, text: Pt | null): DimensionLayout {
   const n = { x: -f.u.y, y: f.u.x };
   const line = { x: f.a.x + n.x * f.offset, y: f.a.y + n.y * f.offset };
   const dx = f.b.x - f.a.x;
@@ -124,7 +133,14 @@ export function dimensionLayout(f: DimensionFacts, text: Pt | null): DimensionLa
 }
 
 /** A three-point angular dimension's layout: its points as the record gives them, the angle between its two lines. */
+/** An angular dimension's layout (dxf.wasm's operation 156), or angularLayoutTs's where no module is in use. */
 export function angularLayout(f: AngularDimensionFacts, text: Pt | null): AngularLayout {
+  const got = wasm.call(156, [f.a.x, f.a.y, f.b.x, f.b.y, f.vertex.x, f.vertex.y, f.arc.x, f.arc.y, text ? 1 : 0, text ? text.x : 0, text ? text.y : 0]);
+  return got === NO_WASM ? angularLayoutTs(f, text) : (got as AngularLayout);
+}
+
+/** angularLayout in TypeScript (operation 156 is the same steps, rust/src/layout.rs). */
+export function angularLayoutTs(f: AngularDimensionFacts, text: Pt | null): AngularLayout {
   const p = { x: f.a.x - f.vertex.x, y: f.a.y - f.vertex.y };
   const q = { x: f.b.x - f.vertex.x, y: f.b.y - f.vertex.y };
   const cos = (p.x * q.x + p.y * q.y) / (Math.hypot(p.x, p.y) * Math.hypot(q.x, q.y));
@@ -134,14 +150,28 @@ export function angularLayout(f: AngularDimensionFacts, text: Pt | null): Angula
 }
 
 /** A radius's or diameter's layout: its two points and the distance between them. */
+/** A radial dimension's layout (dxf.wasm's operation 157), or radialLayoutTs's where no module is in use. */
 export function radialLayout(f: RadialDimensionFacts, text: Pt | null): RadialLayout {
+  const got = wasm.call(157, [f.diameter ? 1 : 0, f.a.x, f.a.y, f.b.x, f.b.y, text ? 1 : 0, text ? text.x : 0, text ? text.y : 0]);
+  return got === NO_WASM ? radialLayoutTs(f, text) : (got as RadialLayout);
+}
+
+/** radialLayout in TypeScript (operation 157 is the same steps, rust/src/layout.rs). */
+export function radialLayoutTs(f: RadialDimensionFacts, text: Pt | null): RadialLayout {
   const length = Math.hypot(f.b.x - f.a.x, f.b.y - f.a.y);
   const mid = { x: (f.a.x + f.b.x) / 2, y: (f.a.y + f.b.y) / 2 };
   return { kind: "radial", diameter: f.diameter, a: f.a, b: f.b, text: text ?? mid, length };
 }
 
 /** An ordinate's layout from its facts. Without a text point, its text is put at the middle of the feature and the leader's end. */
+/** An ordinate dimension's layout (dxf.wasm's operation 158), or ordinateLayoutTs's where no module is in use. */
 export function ordinateLayout(f: OrdinateFacts, text: Pt | null): OrdinateLayout {
+  const got = wasm.call(158, [f.origin.x, f.origin.y, f.feature.x, f.feature.y, f.leader.x, f.leader.y, f.xType ? 1 : 0, f.measurement, text ? 1 : 0, text ? text.x : 0, text ? text.y : 0]);
+  return got === NO_WASM ? ordinateLayoutTs(f, text) : (got as OrdinateLayout);
+}
+
+/** ordinateLayout in TypeScript (operation 158 is the same steps, rust/src/layout.rs). */
+export function ordinateLayoutTs(f: OrdinateFacts, text: Pt | null): OrdinateLayout {
   const mid = { x: (f.feature.x + f.leader.x) / 2, y: (f.feature.y + f.leader.y) / 2 };
   return { kind: "ordinate", origin: f.origin, feature: f.feature, leader: f.leader, text: text ?? mid, xType: f.xType, measurement: f.measurement };
 }

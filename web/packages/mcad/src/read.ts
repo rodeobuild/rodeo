@@ -23,7 +23,9 @@ import { readFcstd } from "@rodeo.build/fcstd";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { OcctLoader } from "@rodeo.build/brep";
 import { readStep } from "@rodeo.build/step/read";
+import { NO_WASM, type FlatFaces } from "@rodeo.build/format";
 import { sniffOf } from "./sniff.ts";
+import { wasm } from "./wasm.ts";
 
 export { sniffOf } from "./sniff.ts";
 
@@ -191,9 +193,16 @@ export async function readNative(bytes: Uint8Array, name: string, convert: CadCo
 /**
  * A Solid Edge file's Parasolid transmit streams (any `.X_B` stream in its PARASOLID storage; its sketches are
  * partitions, `.P_B`, and are not taken), each from the PS signature after the text header that ends at
- * END_OF_HEADER, in path order. None for a file that isn't a compound file or holds no such stream.
+ * END_OF_HEADER, in path order. None for a file that isn't a compound file or holds no such stream. Scanned in
+ * transmit.rs once `wasm` has the module, else in solidEdgeTransmitStreamsTs.
  */
 export function solidEdgeTransmitStreams(bytes: Uint8Array): Uint8Array[] {
+  const out = wasm.call(3, [bytes]);
+  return out === NO_WASM ? solidEdgeTransmitStreamsTs(bytes) : (out as Uint8Array[]);
+}
+
+/** The TypeScript scan (solidEdgeTransmitStreams' fallback). */
+export function solidEdgeTransmitStreamsTs(bytes: Uint8Array): Uint8Array[] {
   if (!isCompoundFile(bytes)) return [];
   let streams: Map<string, () => Uint8Array>;
   try {
@@ -225,6 +234,19 @@ function indexOfText(bytes: Uint8Array, text: string, from: number): number {
 }
 
 /**
+ * A mesher's triangles (nine numbers a triangle, its corners' x, y, z) as a part's flat faces: the same numbers, one face
+ * per whole triangle, as triangleRows then flatFaces gave them, without an array a face.
+ */
+function triangleFlat(t: ArrayLike<number>): FlatFaces {
+  const n = Math.floor(t.length / 9);
+  const xyz = new Float64Array(9 * n);
+  for (let i = 0; i < xyz.length; i++) xyz[i] = t[i]!;
+  const starts = new Uint32Array(n + 1);
+  for (let i = 0; i <= n; i++) starts[i] = 9 * i;
+  return { xyz, starts };
+}
+
+/**
  * A Solid Edge file read from its Parasolid transmit streams: one part a stream that meshed, on the top of its
  * tree, z up, in millimetres, titled as its module's read would be. Null when it has no such stream, none meshes, or the mesher
  * can't run, so the caller refuses the file as before.
@@ -241,9 +263,7 @@ async function fromTransmitStreams(bytes: Uint8Array, name: string, kind: "part"
   const base = name.replace(/\.[^.]+$/, "") || "Solid Edge";
   const parts = meshed.flatMap((t, i) => {
     if (!t || t.length < 9) return [];
-    const faces: number[][] = [];
-    for (let k = 0; k + 9 <= t.length; k += 9) faces.push(Array.from(t.subarray(k, k + 9)));
-    return [{ name: meshed.length > 1 ? `${base} ${i + 1}` : base, faces }];
+    return [{ name: meshed.length > 1 ? `${base} ${i + 1}` : base, ...triangleFlat(t) }];
   });
   if (!parts.length) return null;
   // a tree, as a STEP read gives one, so the part comes in as the module's reads do

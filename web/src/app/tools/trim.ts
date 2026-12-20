@@ -10,16 +10,15 @@ import { attempt } from "../commands.ts";
 import {
   cutPieces,
   distanceToPath,
-  intersections,
   keepOutside,
-  nearestParam,
   pathOf,
   pathOutline,
   shapeOutline,
-  trimRange,
   type CutPath,
-} from "../cutting.ts";
+} from "@rodeo.build/geom/cutting";
+import { HeldTrimBoundaries, trimPlanTs, type BoundaryList } from "@rodeo.build/geom/trimPlan";
 import { pickObject, pickPx } from "../hittest.ts";
+import { hiddenVersion } from "../hiddenObjects.ts";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";
 import { store } from "../state.ts";
@@ -48,6 +47,8 @@ export class TrimTool extends BaseTool {
 
   /** the object under the pointer and what a click would do to it */
   private target: Plan | null = null;
+  /** The active layer's boundaries, kept in the module between pointer moves (see HeldTrimBoundaries). */
+  private readonly held = new HeldTrimBoundaries();
 
   hint(): string {
     return "Click the part to cut away";
@@ -96,8 +97,7 @@ export class TrimTool extends BaseTool {
   private plan(obj: ObjectInfo, at: Pt): Plan {
     const path = obj.shape ? pathOf(obj.shape) : null;
     if (!path) return { path: null, cut: [], keep: [], reason: UNSUPPORTED };
-    const hits = intersections(path, this.boundaries(obj.id));
-    const range = trimRange(path, nearestParam(path, at), hits);
+    const range = this.rangeOf(path, at, obj.id);
     if (!range) return { path, cut: [], keep: [], reason: NEEDS_TWO };
     return {
       path,
@@ -107,7 +107,38 @@ export class TrimTool extends BaseTool {
     };
   }
 
-  /** Paths of the other visible objects on the active layer: what a trim cuts against. */
+  /** The trim range over the active layer's other objects: held in the module while the layer is the same, else TypeScript. */
+  private rangeOf(path: CutPath, at: Pt, skip: string): { readonly t0: number; readonly t1: number } | null {
+    const layerId = store.activeLayerId;
+    if (layerId) {
+      const held = this.held.plan(this.layerSignature(layerId), () => this.allBoundaries(layerId), path, at, skip);
+      if (held !== undefined) return held;
+    }
+    return trimPlanTs(path, at, this.boundaries(skip));
+  }
+
+  /** What the layer's boundary list depends on: the drawing's revision, the hidden objects and the class visibilities. */
+  private layerSignature(layerId: string): string {
+    const scene = this.env.scene;
+    return [layerId, scene.revision, hiddenVersion(), ...scene.classes().map((c) => `${c.index}:${c.visibility}`)].join(" ");
+  }
+
+  /** Every visible boundary of the active layer with its object's id, in order (the held list; the object skipped is left out by position). */
+  private allBoundaries(layerId: string): BoundaryList {
+    const scene = this.env.scene;
+    const ids: string[] = [];
+    const paths: CutPath[] = [];
+    for (const o of scene.index(layerId).objects) {
+      if (!o.shape || isDerivedId(o.id) || !scene.isObjectVisible(o)) continue;
+      const path = pathOf(o.shape);
+      if (!path) continue;
+      ids.push(o.id);
+      paths.push(path);
+    }
+    return { ids, paths };
+  }
+
+  /** Paths of the other visible objects on the active layer: what a trim cuts against (the TypeScript fallback). */
   private boundaries(skip: string): CutPath[] {
     const layerId = store.activeLayerId;
     if (!layerId) return [];

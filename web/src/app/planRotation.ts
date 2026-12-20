@@ -8,7 +8,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { appContext } from "./ext.ts";
-import { setAngleBase } from "./geom.ts";
+import { setAngleBase } from "@rodeo.build/geom/geom";
 import { glide } from "./glide.ts";
 import { store, type ToolId } from "./state.ts";
 import { toast } from "./toast.ts";

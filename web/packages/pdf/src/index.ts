@@ -9,6 +9,7 @@ import { openPdf, type PdfFile } from "./read.ts";
 import { exportPdf, type PdfVersion } from "./write.ts";
 
 export { pdfSpec } from "./info.ts";
+export { wasm } from "./wasm.ts";
 export { openPdf, type PdfFile, type PdfPage } from "./read.ts";
 export { exportPdf, PDF_DEFAULT, PDF_VERSIONS, type PdfOptions, type PdfVersion, type PdfView } from "./write.ts";
 

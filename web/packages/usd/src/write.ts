@@ -12,12 +12,20 @@
 
 import { crc32 } from "@rodeo.build/vwx/bytes";
 import { joinParts } from "@rodeo.build/codecs";
-import type { Mesh3D, RecordValue, ResourceInfo, VwxDocument } from "@rodeo.build/vwx/types";
+import { NO_WASM } from "@rodeo.build/format";
+import type { Mesh3D, ObjectRecord, RecordValue, ResourceInfo, VwxDocument, LayerInfo } from "@rodeo.build/vwx/types";
+import { wasm } from "./wasm.ts";
 
 const M_PER_MM = 0.001;
 /** the size an image is tiled at when its texture doesn't say, as the 3D view takes it (mm) */
 const DEFAULT_IMAGE_MM = 1000;
 const IMAGE_EXT: Readonly<Record<string, string>> = { "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg" };
+
+/** The extension an image's MIME type is written with; own keys only, so "constructor" is no type. */
+function imageExt(mime: string): string | undefined {
+  const key = mime.toLowerCase();
+  return Object.hasOwn(IMAGE_EXT, key) ? IMAGE_EXT[key] : undefined;
+}
 
 export type UsdOrganization = "layer" | "texture";
 
@@ -44,6 +52,12 @@ export interface UsdScene {
 
 /** A USD identifier from any name: letters, digits and underscores, not starting with a digit. */
 export function usdIdent(name: string): string {
+  const s = wasm.call(4, name);
+  return s === NO_WASM ? usdIdentTs(name) : (s as string);
+}
+
+/** usdIdent in TypeScript (the reference the module is checked against; it also takes names with characters NFKD changes). */
+export function usdIdentTs(name: string): string {
   const t = name.normalize("NFKD").replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
   return !t ? "_" : /^[0-9]/.test(t) ? `_${t}` : t;
 }
@@ -52,7 +66,7 @@ export function usdIdent(name: string): string {
 function namer(): (name: string) => string {
   const used = new Map<string, number>();
   return (name) => {
-    const base = usdIdent(name);
+    const base = usdIdentTs(name);
     const n = (used.get(base) ?? 0) + 1;
     used.set(base, n);
     return n === 1 ? base : `${base}_${n}`;
@@ -216,7 +230,7 @@ function objectAttrs(doc: VwxDocument, id: string, records: boolean): string[] {
   const seen = new Set<string>();
   for (const r of doc.records(id)) {
     for (const f of r.fields) {
-      const name = `vw:record:${usdIdent(r.name)}:${usdIdent(f.name)}`;
+      const name = `vw:record:${usdIdentTs(r.name)}:${usdIdentTs(f.name)}`;
       if (seen.has(name)) continue;
       seen.add(name);
       out.push(`custom ${attrType(f.value)} ${name} = ${attrValue(f.value)}`);
@@ -228,8 +242,148 @@ function objectAttrs(doc: VwxDocument, id: string, records: boolean): string[] {
 const attrType = (v: RecordValue): string => (typeof v === "number" ? "double" : typeof v === "boolean" ? "bool" : "string");
 const attrValue = (v: RecordValue): string => (typeof v === "number" ? (Number.isFinite(v) ? String(v) : "0") : typeof v === "boolean" ? (v ? "1" : "0") : str(v));
 
-/** The usda scene of `meshes` (the 3D view's, of the layers and objects to export) and the images it refers to. */
+/** The plain data usd.wasm writes a scene from (usdPlan), with the images, which stay here, by texture. */
+interface UsdPlan {
+  readonly data: Record<string, unknown>;
+  readonly images: readonly (Uint8Array | undefined)[];
+  /** the record texts kept here as their literals (str), which the module's parts name by number (litLengths in data) */
+  readonly lits: readonly string[];
+}
+
+/**
+ * A record text this long or longer stays here: the module writes its line without it and usdScene puts its literal in.
+ * Crossing it in (as UTF-8) and its line back out cost more than the TypeScript's joining of the same string, so a drawing
+ * whose records hold long texts (a public sample's 18,133-character names) was 2.6 times slower in the module.
+ */
+const LIT_MIN = 24;
+
+/**
+ * What usdScene reads from the document, gathered as plain data: the layers' and objects' names as identifiers
+ * (their normalization is the engine's), the objects' attributes and records, the textures used, and each shaded mesh
+ * with its triangles. usd.wasm does the rest (write.rs), and reads the same data the same way.
+ */
+function usdPlan(doc: VwxDocument, meshes: readonly Mesh3D[], options: UsdOptions, title: string): UsdPlan {
+  const shaded = meshes.filter((m) => m.triangles.length >= 9);
+  const lits: string[] = [];
+  const litAt = new Map<string, number>();
+  const lit = (s: string): number => {
+    let k = litAt.get(s);
+    if (k === undefined) {
+      k = lits.length;
+      litAt.set(s, k);
+      lits.push(str(s));
+    }
+    return k;
+  };
+  const resources = new Map<number, ResourceInfo>();
+  for (const r of doc.resources()) if (r.kind === "texture") resources.set(r.index, r);
+  const layers: LayerInfo[] = doc.layers();
+  const layerNames: string[] = [];
+  const layerAt = new Map<string, number>();
+  const objects: Record<string, unknown>[] = [];
+  const objectAt = new Map<string, number>();
+  const textures: Record<string, unknown>[] = [];
+  const textureAt = new Map<number, number>();
+  const images: (Uint8Array | undefined)[] = [];
+  const meshData: Record<string, unknown>[] = [];
+  for (const m of shaded) {
+    let layer = layerAt.get(m.layerId);
+    if (layer === undefined) {
+      layer = layerNames.length;
+      layerAt.set(m.layerId, layer);
+      layerNames.push(usdIdentTs(layers.find((l) => l.id === m.layerId)?.name || "Layer"));
+    }
+    let object = objectAt.get(m.objectId);
+    if (object === undefined) {
+      object = objects.length;
+      objectAt.set(m.objectId, object);
+      objects.push(usdObjectPlan(doc, layers, m.objectId, options.records, lit));
+    }
+    let texture = -1;
+    const res = options.textures && m.texture >= 0 ? resources.get(m.texture) : undefined;
+    if (res) {
+      let t = textureAt.get(res.index);
+      if (t === undefined) {
+        t = textures.length;
+        textureAt.set(res.index, t);
+        const ext = res.image?.length ? imageExt(res.imageMime ?? "") : undefined;
+        textures.push({
+          base: usdIdentTs(res.name),
+          ext: ext ?? null,
+          hasImage: !!res.image?.length,
+          size: typeof res.imageSize === "number" ? res.imageSize : Number.NaN,
+        });
+        images.push(res.image);
+      }
+      texture = t;
+    }
+    const opacity = Math.min(1, Math.max(0, m.opacity));
+    const plain = `Color_${m.color.replace("#", "").slice(0, 6)}${opacity < 1 ? `_${Math.round(opacity * 100)}` : ""}`;
+    meshData.push({
+      layer,
+      object,
+      texture,
+      tri: m.triangles,
+      uvs: m.uvs ?? null,
+      color: m.color,
+      plain: usdIdentTs(plain),
+      opacity: m.opacity,
+      clampU: !!m.textureClamp?.u,
+      clampV: !!m.textureClamp?.v,
+    });
+  }
+  return {
+    data: { title, layer: options.organization === "layer", combine: options.combine, layers: layerNames, objects, textures, meshes: meshData, litLengths: lits.map((l) => l.length) },
+    images,
+    lits,
+  };
+}
+
+/** An object's gathered data for usdPlan: exists false where the document has none (its attributes are then left out). */
+function usdObjectPlan(doc: VwxDocument, layers: readonly LayerInfo[], id: string, records: boolean, lit: (s: string) => number): Record<string, unknown> {
+  const o = doc.object(id);
+  if (!o) return { exists: false, base: "Object", name: null, type: "", uuid: "", class: "", layer: "", records: [] };
+  const value = (v: RecordValue): unknown => (typeof v === "string" && v.length >= LIT_MIN ? { lit: lit(v) } : v);
+  const recordData = (r: ObjectRecord) => ({ base: usdIdentTs(r.name), fields: r.fields.map((f) => ({ base: usdIdentTs(f.name), v: value(f.value) })) });
+  return {
+    exists: true,
+    base: usdIdentTs(`${o.name || o.typeName || "Object"}`),
+    name: o.name ? o.name : null,
+    type: o.typeName,
+    uuid: o.id,
+    class: o.className,
+    layer: layers.find((l) => l.id === o.layerId)?.name ?? "",
+    records: records ? doc.records(id).map(recordData) : [],
+  };
+}
+
+/**
+ * The usda scene of `meshes` (the 3D view's, of the layers and objects to export) and the images it refers to. The
+ * text is written by usd.wasm from usdPlan's data when a module is in use, else here: the same text either way.
+ */
 export function usdScene(doc: VwxDocument, meshes: readonly Mesh3D[], options: UsdOptions, title = "Rodeo"): UsdScene {
+  if (wasm.inUse()) {
+    const plan = usdPlan(doc, meshes, options, title);
+    const out = wasm.call(2, [plan.data]);
+    if (out !== NO_WASM) {
+      const r = out as { parts: (string | (string | number)[])[]; files: [string, number][]; leftOut: number };
+      // a piece that is a list puts in the literals it names by number (the long record texts kept here)
+      const parts = r.parts.map((p) => (typeof p === "string" ? p : p.map((x) => (typeof x === "number" ? plan.lits[x]! : x)).join("")));
+      return {
+        parts,
+        get text() {
+          return parts.join("");
+        },
+        files: r.files.map(([path, t]): readonly [string, Uint8Array] => [path, plan.images[t]!]),
+        texturesLeftOut: r.leftOut,
+      };
+    }
+  }
+  return usdSceneTs(doc, meshes, options, title);
+}
+
+/** usdScene in TypeScript: the reference the module is checked against, and what runs with no module in use. */
+function usdSceneTs(doc: VwxDocument, meshes: readonly Mesh3D[], options: UsdOptions, title: string): UsdScene {
   const resources = new Map<number, ResourceInfo>();
   for (const r of doc.resources()) if (r.kind === "texture") resources.set(r.index, r);
   const materials = new Map<string, Material>();
@@ -239,7 +393,7 @@ export function usdScene(doc: VwxDocument, meshes: readonly Mesh3D[], options: U
   const leftOut = new Set<number>();
   const materialOf = (m: Mesh3D): Material => {
     const res = options.textures && m.texture >= 0 ? resources.get(m.texture) : undefined;
-    const ext = res?.image?.length ? IMAGE_EXT[(res.imageMime ?? "").toLowerCase()] : undefined;
+    const ext = res?.image?.length ? imageExt(res.imageMime ?? "") : undefined;
     if (res?.image?.length && !ext) leftOut.add(res.index);
     const textured = res && ext ? res : undefined;
     const opacity = Math.min(1, Math.max(0, m.opacity));
@@ -363,6 +517,10 @@ export function usdScene(doc: VwxDocument, meshes: readonly Mesh3D[], options: U
  * starting on a 64-byte boundary (an extra field pads the header), as USDZ readers require.
  */
 export function usdzPackage(files: readonly (readonly [string, Uint8Array])[]): Uint8Array {
+  if (wasm.inUse()) {
+    const out = wasm.call(3, [files]);
+    if (out !== NO_WASM) return out as Uint8Array;
+  }
   const parts: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;

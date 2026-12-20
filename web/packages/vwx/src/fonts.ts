@@ -3,7 +3,9 @@
 // file to file for the same font. Layout: u16 count at +0x50, then 518-byte entries from +0x52,
 // each u16 0, u16 font id, the name in UTF-16LE (NUL-terminated, zero-padded), u16, u8 1, u8.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { setU16, setU64, u16 } from "./bytes.ts";
+import { wasm } from "./wasm.ts";
 
 export const FONT_LIST = 74;
 
@@ -35,6 +37,12 @@ export function readFontList(d: Uint8Array): string[] {
 
 /** The font list with `name` added at the end, under an id no entry has yet. */
 export function withFont(d: Uint8Array, name: string): Uint8Array {
+  const out = wasm.call(1417, [d, name]);
+  return out === NO_WASM ? withFontTs(d, name) : (out as Uint8Array);
+}
+
+/** The TypeScript body of withFont: the fallback (no module, or a hand-off). */
+export function withFontTs(d: Uint8Array, name: string): Uint8Array {
   if (name.length === 0 || 2 * name.length >= NAME_BYTES) throw new Error("font names are 1 to 254 characters");
   const n = u16(d, COUNT);
   let id = 0;

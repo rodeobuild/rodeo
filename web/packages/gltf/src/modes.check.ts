@@ -9,6 +9,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MeshModel, MeshPart } from "@rodeo.build/format";
 import { parseGltf } from "./read.ts";
+import { faceCount } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -149,7 +150,7 @@ const SQUARE = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
   const tree = parseGltf(bytes);
   const flat = parseGltf(bytes, undefined, true);
   check(!!tree.tree && tree.parts.length === 0, "with lines, the file is a tree");
-  check(!flat.tree && flat.parts.length === 1 && flat.parts[0].faces.length === 1, `facesOnly keeps the flat part (${flat.parts.length} parts)`);
+  check(!flat.tree && flat.parts.length === 1 && faceCount(flat.parts[0]) === 1, `facesOnly keeps the flat part (${flat.parts.length} parts)`);
   check(flat.skipped["line primitive"] === 1 && flat.skipped["point primitive"] === 1, `facesOnly counts the line and the points as left out (${JSON.stringify(flat.skipped)})`);
 }
 {
@@ -163,14 +164,14 @@ const SQUARE = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
     ],
   });
   const f = parseGltf(bytes);
-  const faces = f.parts.reduce((n, p) => n + p.faces.length, 0);
+  const faces = f.parts.reduce((n, p) => n + faceCount(p), 0);
   check(faces === 4 && Object.keys(f.skipped).length === 0, `a strip and a fan of four vertices are four triangles (${faces})`);
 }
 {
   // a primitive of no known mode is counted, and does not stop the file
   const bytes = oneMesh({ positions: TRI, primitives: () => [{ attributes: { POSITION: 0 }, mode: 9 }, { attributes: { POSITION: 0 } }] });
   const f = parseGltf(bytes);
-  check(f.skipped["primitive of an unknown mode"] === 1 && f.parts.reduce((n, p) => n + p.faces.length, 0) === 1, "an unknown mode is counted and the rest read");
+  check(f.skipped["primitive of an unknown mode"] === 1 && f.parts.reduce((n, p) => n + faceCount(p), 0) === 1, "an unknown mode is counted and the rest read");
 }
 
 // ---- vertex colours -----------------------------------------------------------------------------------
@@ -197,7 +198,7 @@ const srgbQ = (linear: number): number => {
   const want = [srgbQ(2 / 3), 0, srgbQ(1 / 3)];
   check(!!mix && near(mix.color!.r, want[0], 1e-6) && near(mix.color!.g, 0, 1e-6) && near(mix.color!.b, want[2], 1e-6), `a face takes its corners' average in linear light, quantised (${want.map((v) => v.toFixed(3)).join(", ")})`);
   const green = f.parts.find((p) => p.color && p.color.g > 0.9 && p.color.r < 0.01);
-  check(!!green && green.faces.length === 1, "a face of one colour is a part of its own");
+  check(!!green && faceCount(green) === 1, "a face of one colour is a part of its own");
 }
 {
   // more than 64 colours: each colour a distinct pair of sRGB levels (the linear values are their inverses), so none is shared
@@ -327,7 +328,7 @@ const srgbQ = (linear: number): number => {
 
 function summary(f: MeshModel): string {
   const top = f.tree?.top;
-  const faces = (top ? [...f.parts, ...top.parts] : f.parts).reduce((n, p) => n + p.faces.length, 0);
+  const faces = (top ? [...f.parts, ...top.parts] : f.parts).reduce((n, p) => n + faceCount(p), 0);
   const lines = top?.lines?.length ?? 0;
   const points = top?.points?.length ?? 0;
   const skipped = Object.entries(f.skipped).map(([k, v]) => `${k} ${v}`).join("; ");

@@ -12,7 +12,9 @@
 // Not opened in Vectorworks: the rules give Vectorworks' own exports record for record on the
 // public rosetta corpus (github.com/lkraider/vwx-rosetta), which is as far as they can be checked
 // without it.
+import { NO_WASM } from "@rodeo.build/format";
 import { readContainer, writeContainer } from "./container.ts";
+import { wasm } from "./wasm.ts";
 
 /** where the header keeps its format number, a u16 big-endian (232 for Vectorworks 2027) */
 const FORMAT_AT = 0x36;
@@ -479,6 +481,16 @@ function counted(n: number, word: string): string {
  * sentences without a full stop.
  */
 export function exportForYear(bytes: Uint8Array, year: number): { bytes: Uint8Array; notes: string[] } {
+  const from = VWX_EXPORT_YEARS.includes(year) ? fileYear(bytes) : null;
+  if (from !== null && from <= NEWEST && from > year) {
+    const out = wasm.call(1140, [bytes, year]);
+    if (out !== NO_WASM) return out as { bytes: Uint8Array; notes: string[] };
+  }
+  return exportForYearTs(bytes, year);
+}
+
+/** exportForYear in TypeScript: the same bytes and notes as vwx.wasm's (operation 1140, year_export.rs). */
+export function exportForYearTs(bytes: Uint8Array, year: number): { bytes: Uint8Array; notes: string[] } {
   if (!VWX_EXPORT_YEARS.includes(year)) throw new Error(`Rodeo doesn't write Vectorworks ${year} files (it writes ${VWX_EXPORT_YEARS.join(", ")})`);
   const from = fileYear(bytes);
   if (from === null) throw new Error("this drawing doesn't say which Vectorworks saved it, so it can't be saved for an older one");

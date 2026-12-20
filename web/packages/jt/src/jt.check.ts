@@ -10,6 +10,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { censusJt, jtUnitFactorMm, parseJt, readJtFile, readTriStripJt8 } from "./read.ts";
 import { CDP_BITLENGTH, CDP_HUFFMAN, CDP_NULL, JtBitReader, decodeBitlength, readCdp, unpackResiduals } from "./jtCodecs.ts";
+import { faceCount } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -172,7 +173,7 @@ if (folder) {
       const bytes = new Uint8Array(readFileSync(f));
       const census = censusJt(readJtFile(bytes));
       const m = parseJt(bytes);
-      const tris = m.parts.reduce((a, p) => a + p.faces.length, 0);
+      const tris = m.parts.reduce((a, p) => a + faceCount(p), 0);
       const seg = census.segments.map((t) => `type ${t.type} x${t.count} (${Object.keys(t.compressed).join("/")})`).join("; ");
       const els = Object.entries(census.elements).map(([k, v]) => `${k} x${v.count}`).join("; ");
       console.log(`row  ${name} | JT ${census.version} | segments: ${seg} | elements: ${els} | parts ${m.parts.length} | triangles ${tris} | skipped ${JSON.stringify(m.skipped)} | units ${m.frame?.mm ?? "none"} mm | warnings ${(m.warnings ?? []).length} | lzma segments ${census.lzmaSegments}`);

@@ -3,7 +3,7 @@
 //   npx tsx src/features/theatre/docs/focusCardHtml.check.ts
 
 import assert from "node:assert/strict";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { cardOf, type FocusCard } from "./focusCards.ts";
 import { cardHtml, esc, gridHtml, planSvg, pagesHtml, qrSvg, sheetDocument } from "./focusCardHtml.ts";
 

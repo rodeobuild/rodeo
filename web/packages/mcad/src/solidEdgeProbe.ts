@@ -6,6 +6,8 @@
 // read here from the public files and are not documented by cadmpeg.
 
 import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The document kind a Solid Edge root storage's class id names (solidedge.md §1.1). */
 export type SolidEdgeKind = "part" | "sheet metal" | "assembly" | "family of assemblies";
@@ -126,10 +128,16 @@ function parasolidStreamOf(path: string, data: Uint8Array): ParasolidStream {
 }
 
 /**
- * A Solid Edge file's kind, root streams, version declarations and Parasolid streams. Throws when the file isn't a
- * compound file. A stream that won't read is left out of the list it belongs to, not thrown.
+ * A Solid Edge file's kind, root streams, version declarations and Parasolid streams, read in solid_edge.rs once `wasm`
+ * has the module, else in probeSolidEdgeTs. Throws when the file isn't a compound file.
  */
 export function probeSolidEdge(bytes: Uint8Array): SolidEdgeProbe {
+  const out = wasm.call(2, [bytes]);
+  return out === NO_WASM ? probeSolidEdgeTs(bytes) : (out as SolidEdgeProbe);
+}
+
+/** The TypeScript reading (probeSolidEdge's fallback). A stream that won't read is left out of the list it belongs to, not thrown. */
+export function probeSolidEdgeTs(bytes: Uint8Array): SolidEdgeProbe {
   if (!isCompoundFile(bytes)) throw new Error("this isn't a compound file, so it isn't a Solid Edge file");
   const streams = readCompoundFile(bytes);
   const read = (path: string): Uint8Array | null => {

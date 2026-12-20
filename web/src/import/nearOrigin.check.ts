@@ -4,7 +4,7 @@
 
 import { parseCityGml } from "@rodeo.build/citygml";
 import { nearOrigin, type MeshFile } from "@rodeo.build/vwx/meshFile";
-import { type MeshPart } from "@rodeo.build/format";
+import { type MeshPart, facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -31,7 +31,7 @@ function allParts(f: MeshFile): MeshPart[] {
   if (f.tree) walk(f.tree.top);
   return out;
 }
-const xs = (f: MeshFile): number[] => allParts(f).find((p) => p.tag === "GroundSurface")?.faces.flatMap((face) => face.filter((_, i) => i % 3 === 0)) ?? [];
+const xs = (f: MeshFile): number[] => facesOfMaybe(allParts(f).find((p) => p.tag === "GroundSurface")).flatMap((face) => face.filter((_, i) => i % 3 === 0)) ?? [];
 
 const far = parseCityGml(ground(512345.6, 5812345.2));
 check(Math.min(...xs(far)) === 512345.6, "the reader keeps the coordinates as they are");

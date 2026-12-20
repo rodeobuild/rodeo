@@ -291,7 +291,8 @@ export function holdsParts(d: Uint8Array): boolean {
 export function partLike(d: Uint8Array): { flag: number; mapping: number } | null {
   const pe = partEntries(d);
   const flag = pe?.e.get(K_FLAG);
-  if (!pe || pe.n !== 1 || !flag || flag.type !== BYTE || flag.count !== 1 || i32(d, pe.e.get(K_PART)!.at) !== OVERALL) return null;
+  // the flag byte must lie inside the record: past its end d[at] is undefined, not a flag (packages/RUST.md rule 8)
+  if (!pe || pe.n !== 1 || !flag || flag.type !== BYTE || flag.count !== 1 || flag.at + flag.count > d.length || i32(d, pe.e.get(K_PART)!.at) !== OVERALL) return null;
   return { flag: d[flag.at], mapping: i32(d, pe.e.get(K_MAPPING)!.at) };
 }
 
@@ -341,8 +342,9 @@ export function writeTexturePart(d: Uint8Array, part: number, change: TexturePar
     }
   }
   if (mapping) {
+    // the flags must lie inside the record: past its end `d[...]` is undefined and the write is lost (packages/RUST.md rule 8)
     const k4 = e.get(K_FLAG);
-    if (!k4 || k4.type !== BYTE || k4.count !== n) throw new Error("this texture record has no flags to write");
+    if (!k4 || k4.type !== BYTE || k4.count !== n || k4.at + n > d.length) throw new Error("this texture record has no flags to write");
     let flag = d[k4.at + i];
     const bit = (b: number, on: boolean): void => {
       flag = on ? flag | (1 << b) : flag & ~(1 << b);

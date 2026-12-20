@@ -6,7 +6,7 @@
 // leaving that group makes the auto hybrid again with its plan drawn afresh.
 
 import type { Attributes, ByClassGroup, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
-import { keyhole, nested, hybridPlan, type HybridPlan } from "./autoHybridShapes.ts";
+import { keyhole, nested, hybridPlan, type HybridPlan } from "@rodeo.build/geom/autoHybridShapes";
 import { attempt, setEditGroup } from "./commands.ts";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
 import { isDerivedId } from "./scene.ts";

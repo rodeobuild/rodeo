@@ -19,6 +19,7 @@ import { type CadConvert, readNative } from "@rodeo.build/mcad/read";
 import type { OcctLoader } from "@rodeo.build/brep";
 import { occtLib } from "../app/occtLib.ts";
 import { readBrep } from "@rodeo.build/step/read";
+import { facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -112,7 +113,7 @@ function placed(f: MeshFile): { path: string[]; part: MeshPart }[] {
 function extentOf(parts: readonly MeshPart[]): { lo: number[]; hi: number[] } {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
-  for (const p of parts) for (const f of p.faces) for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
+  for (const p of parts) for (const f of facesOf(p)) for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
     lo[k] = Math.min(lo[k], f[i + k]);
     hi[k] = Math.max(hi[k], f[i + k]);
   }
@@ -120,7 +121,7 @@ function extentOf(parts: readonly MeshPart[]): { lo: number[]; hi: number[] } {
 }
 
 const near = (a: readonly number[], b: readonly number[]): boolean => a.every((v, k) => Math.abs(v - (b[k] ?? NaN)) < 1e-3);
-const triangles = (p: MeshPart): number => p.faces.reduce((a, f) => a + f.length / 9, 0);
+const triangles = (p: MeshPart): number => facesOf(p).reduce((a, f) => a + f.length / 9, 0);
 
 const occt = await occtLib();
 const load: OcctLoader = async () => occt;

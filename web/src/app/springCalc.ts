@@ -4,7 +4,7 @@
 // Vectorworks gives it; the spring index and Wahl factor besides. The ends count the coils as the Compression
 // Spring tools do (springShapes.ts). Lengths in mm, the modulus in N/mm² (MPa). Pure.
 
-import { activeFromSolid, compressionCoils, MAX_COILS, type SpringEnds } from "./springShapes.ts";
+import { activeFromSolid, compressionCoils, MAX_COILS, type SpringEnds } from "@rodeo.build/machine/springShapes";
 
 /** What is known: a diameter (outside or mean), the wire, and the coils (by solid height or as a count). */
 export type SpringMethod = "outsideSolid" | "meanActive" | "outsideActive" | "meanSolid";

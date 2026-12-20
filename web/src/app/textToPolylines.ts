@@ -12,7 +12,7 @@ import { joinHoles } from "./surfaces.ts";
 import { fontOf, selectedTexts } from "./textMenu.ts";
 import { paintText } from "./textPaint.ts";
 import { toast } from "./toast.ts";
-import { traceOutlines } from "./trace.ts";
+import { traceOutlines } from "@rodeo.build/raster/trace";
 
 /** pixels to the em the characters are drawn at to be traced */
 const PX_PER_EM = 256;

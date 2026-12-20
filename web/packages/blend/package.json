@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/blend",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Read Blender .blend files, 2.4x to 5.x: meshes with their materials, textures, lights and views, compressed or not. No DOM, no Node APIs.",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -13,19 +13,21 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./blend.wasm": "./blend.wasm"
   },
   "files": [
     "dist/",
+    "blend.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",
     "NOTICES.md"
   ],
   "dependencies": {
-    "@rodeo.build/codecs": "0.1.0",
-    "@rodeo.build/format": "0.1.0",
-    "@rodeo.build/vwx": "0.2.0",
+    "@rodeo.build/codecs": "0.1.1",
+    "@rodeo.build/format": "0.2.1",
+    "@rodeo.build/vwx": "0.2.1",
     "earcut": "3.0.1",
     "fzstd": "^0.1.1"
   },

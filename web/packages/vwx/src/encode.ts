@@ -986,7 +986,7 @@ function transformPt(d: Uint8Array, off: number, m: Affine): void {
   writePt(d, off, applyAffine(m, { x: f64(d, off + 8), y: f64(d, off) }));
 }
 
-function writeRectFrame(d: Uint8Array, r: RectFrame): void {
+export function writeRectFrame(d: Uint8Array, r: RectFrame): void {
   writeBBox(d, bboxOf(rectCorners(r)));
   writePt(d, 0x8c, r.o);
   setF64(d, 0x9c, clean(r.u.y));
@@ -1520,6 +1520,8 @@ function charWidth(ch: string): number {
 
 export function readText(d: Uint8Array): string {
   const n = u16(d, TEXT_COUNT);
+  // a count that runs past the record: its characters are not there (a negative start would read from the end)
+  if (2 * n > d.length) throw new RangeError("Offset is outside the bounds of the DataView");
   return readUtf16(d, d.length - 2 * n, 2 * n);
 }
 

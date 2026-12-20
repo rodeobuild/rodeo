@@ -13,6 +13,9 @@
 // is an error. Rows and Columns come from the parms; for a picture the stream's Height and Width stand in
 // when the parms leave them out (faxParms).
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** The decoding parameters of a CCITTFaxDecode filter, with Table 11's defaults filled in. */
 export interface FaxParms {
   /** below 0: pure two-dimensional (Group 4); 0: one-dimensional (Group 3); above 0: mixed, with a tag bit per line */
@@ -285,7 +288,7 @@ function packLine(changes: readonly number[], columns: number, blackBit: number,
 }
 
 /** The rows of the data, with how the decoding ended (see FaxDecoded). */
-export function ccittFaxDetail(data: Uint8Array, parms: FaxParms): FaxDecoded {
+export function ccittFaxDetailTs(data: Uint8Array, parms: FaxParms): FaxDecoded {
   const columns = Math.floor(parms.Columns);
   if (!(columns >= 1)) throw new Error("the fax picture has no columns");
   const rowBytes = Math.ceil(columns / 8);
@@ -334,8 +337,8 @@ export function ccittFaxDetail(data: Uint8Array, parms: FaxParms): FaxDecoded {
 }
 
 /** The packed 1-bit rows of a CCITT fax stream, as the PDF filter gives them (see FaxDecoded for the damage rules). */
-export function ccittFax(data: Uint8Array, parms: FaxParms): Uint8Array {
-  return ccittFaxDetail(data, parms).bits;
+export function ccittFaxTs(data: Uint8Array, parms: FaxParms): Uint8Array {
+  return ccittFaxDetailTs(data, parms).bits;
 }
 
 /**
@@ -343,7 +346,7 @@ export function ccittFax(data: Uint8Array, parms: FaxParms): Uint8Array {
  * `picture` gives the stream's Width and Height: Columns defaults to the Width (the picture's rows must be
  * its width, where the table's 1728 would not be) and Rows to the Height.
  */
-export function faxParms(o: FaxOptions | null, picture: { width: number; height: number } | null): FaxParms {
+export function faxParmsTs(o: FaxOptions | null, picture: { width: number; height: number } | null): FaxParms {
   const int = (v: unknown, dflt: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : dflt);
   const flag = (v: unknown, dflt: boolean): boolean => (typeof v === "boolean" ? v : dflt);
   return {
@@ -358,13 +361,50 @@ export function faxParms(o: FaxOptions | null, picture: { width: number; height:
   };
 }
 
+/** The rows of a CCITT fax stream with how the decoding ended (ccittFaxDetailTs): read in pdf.wasm once a program hands it the module. */
+export function ccittFaxDetail(data: Uint8Array, parms: FaxParms): FaxDecoded {
+  const d = wasm.call(0, [data, parms]);
+  return d === NO_WASM ? ccittFaxDetailTs(data, parms) : (d as FaxDecoded);
+}
+
+/** The packed 1-bit rows of a CCITT fax stream (ccittFaxTs): read in pdf.wasm once a program hands it the module. */
+export function ccittFax(data: Uint8Array, parms: FaxParms): Uint8Array {
+  const bits = wasm.call(1, [data, parms]);
+  return bits === NO_WASM ? ccittFaxTs(data, parms) : (bits as Uint8Array);
+}
+
+/** The filter's parameters from a DecodeParms dictionary (faxParmsTs): read in pdf.wasm once a program hands it the module. */
+export function faxParms(o: FaxOptions | null, picture: { width: number; height: number } | null): FaxParms {
+  const parms = wasm.call(2, [o, picture]);
+  return parms === NO_WASM ? faxParmsTs(o, picture) : (parms as FaxParms);
+}
+
 /** Every code of a colour as a bit string: the terminating, the make-up and the extended make-up codes; for the checks. */
 export function faxCodeStrings(black: boolean): string[] {
   return [...(black ? BLACK_TERMINATING : WHITE_TERMINATING), ...(black ? BLACK_MAKEUP : WHITE_MAKEUP), ...EXTENDED_MAKEUP];
 }
 
 /** The code for one run of a colour, as its bit string (a make-up code then a terminating one for a long run); for the checks. */
+/**
+ * The code words of one run (pdf.wasm's operation 253 gives each word as a table and an index; the words are read here from
+ * the tables), or faxRunCodesTs's where no module is in use.
+ */
 export function faxRunCodes(run: number, black: boolean): string[] {
+  const term = black ? BLACK_TERMINATING : WHITE_TERMINATING;
+  const makeup = black ? BLACK_MAKEUP : WHITE_MAKEUP;
+  const got = wasm.call(253, [run, black ? 1 : 0, term.length, makeup.length, EXTENDED_MAKEUP.length]);
+  if (got === NO_WASM) return faxRunCodesTs(run, black);
+  const pairs = Array.from(got as ArrayLike<number>);
+  const out: string[] = [];
+  for (let k = 0; k < pairs.length; k += 2) {
+    const i = pairs[k + 1]!;
+    out.push(pairs[k] === 0 ? EXTENDED_MAKEUP[i]! : pairs[k] === 1 ? makeup[i]! : term[i]!);
+  }
+  return out;
+}
+
+/** faxRunCodes in TypeScript (the module's operation 253 is the same steps, rust/src/small.rs). */
+export function faxRunCodesTs(run: number, black: boolean): string[] {
   const term = black ? BLACK_TERMINATING : WHITE_TERMINATING;
   const makeup = black ? BLACK_MAKEUP : WHITE_MAKEUP;
   const out: string[] = [];
@@ -385,4 +425,9 @@ export function faxRunCodes(run: number, black: boolean): string[] {
   }
   out.push(term[left]);
   return out;
+}
+
+/** The lengths of the tables faxRunCodes reads (terminating, makeup, extended makeup), for the module's call (operation 253). */
+export function faxTableLengths(black: boolean): number[] {
+  return [(black ? BLACK_TERMINATING : WHITE_TERMINATING).length, (black ? BLACK_MAKEUP : WHITE_MAKEUP).length, EXTENDED_MAKEUP.length];
 }

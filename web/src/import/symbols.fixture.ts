@@ -4,7 +4,7 @@
 // whether a file read back holds one Chair placed twice where it was. Only the checks import it.
 
 import { bakeSymbol, type Model3D, type ModelPiece } from "@rodeo.build/vwx/scene3d";
-import { unfoldTree, type MeshTreeInstance } from "@rodeo.build/format";
+import { unfoldTree, type MeshTreeInstance, faceCount, facesOf } from "@rodeo.build/format";
 import { type MeshFile, type MeshTree, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 
 type V3 = [number, number, number];
@@ -134,15 +134,15 @@ export function checkSymbolTrip(label: string, file: MeshFile, check: (ok: boole
     `${label}: the Chair places the Leg twice, where its legs were`,
   );
   const seat = content?.parts.find((p) => p.color && near(p.color.r, 0xd6 / 255, 1e-3) && near(p.color.g, 0x28 / 255, 1e-3) && near(p.color.b, 0x28 / 255, 1e-3));
-  check(!!seat && sameBox(boundsOf(seat.faces, mm), [[0, 0, 400], [500, 500, 450]]), `${label}: the Chair holds its Seat, in its own frame, coloured exactly`);
+  check(!!seat && sameBox(boundsOf(facesOf(seat), mm), [[0, 0, 400], [500, 500, 450]]), `${label}: the Chair holds its Seat, in its own frame, coloured exactly`);
 
   for (const [i, m, what] of [[turned, TURNED, "turned"], [mirrored, MIRRORED, "mirrored"]] as const) {
     if (!i) continue;
-    const faces = unfoldTree({ symbols: tree.symbols, top: { parts: [], groups: [], instances: [i] } }).flatMap((p) => p.faces);
+    const faces = unfoldTree({ symbols: tree.symbols, top: { parts: [], groups: [], instances: [i] } }).flatMap((p) => facesOf(p));
     check(sameBox(boundsOf(faces, mm), bakedBounds(1, m)), `${label}: the ${what} Chair stands where it did`);
     const v = volumeOf(faces, mm);
     check(near(v, CHAIR_VOLUME, CHAIR_VOLUME * 1e-4), `${label}: the ${what} Chair's faces face out (volume ${Math.round(v)} of ${CHAIR_VOLUME})`);
   }
   const loose = unfoldTree({ symbols: tree.symbols, top: { ...tree.top, instances: [], groups: tree.top.groups.map((g) => ({ ...g, instances: [] })) } });
-  check(loose.length === 1 && sameBox(boundsOf(loose[0].faces, mm), [[3000, 0, 0], [4000, 800, 750]]), `${label}: the Table beside them, not a symbol (${loose.map((p) => `${p.name} ${p.faces.length} ${boundsOf(p.faces, mm).flat().map((v) => Math.round(v))}`)})`);
+  check(loose.length === 1 && sameBox(boundsOf(facesOf(loose[0]), mm), [[3000, 0, 0], [4000, 800, 750]]), `${label}: the Table beside them, not a symbol (${loose.map((p) => `${p.name} ${faceCount(p)} ${boundsOf(facesOf(p), mm).flat().map((v) => Math.round(v))}`)})`);
 }

@@ -15,6 +15,7 @@
 // (the app keeps it in the drawing, in a Rodeo data object) and the cell is saved as its value,
 // so Vectorworks reads a plain, correct cell.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { f64, i32, readUtf16, u16, u32 } from "./bytes.ts";
 import { FormulaError, isError, type Node, type Value } from "./formula/ast.ts";
 import { databaseRow, matchCriteria, type ColumnDef, type IndexedObject, type ObjectIndex } from "./formula/database.ts";
@@ -24,6 +25,7 @@ import { decode, encode, unwritable } from "./formula/tokens.ts";
 import type { Rec } from "./records.ts";
 import { DATABASE_BLOCK, DATABASE_OBJECTS, DATABASE_ORDER, FORMAT_SIZE, KIND_FORMULA, KIND_NUMBER, KIND_TEXT, RESULT_INT, RESULT_REAL, RESULT_SIZE, ROW_DATABASE } from "./worksheet.ts";
 import { readDatabaseRows, type DatabaseBlockRecords, type DatabaseRow } from "./worksheetDb.ts";
+import { wasm } from "./wasm.ts";
 import {
   buildBlock,
   laySheet,
@@ -155,7 +157,7 @@ export function sheetBlocks(rec: SheetRecord): Map<number, DatabaseBlockRecords>
 }
 
 /** A formula cell's tokens, or null when the item isn't a formula cell. */
-function tokensOf(item: Uint8Array | null): Uint8Array | null {
+export function tokensOf(item: Uint8Array | null): Uint8Array | null {
   if (!item || item.length < FORMAT_SIZE + 6 + RESULT_SIZE || item[FORMAT_SIZE] !== KIND_FORMULA) return null;
   const at = FORMAT_SIZE + 6 + RESULT_SIZE;
   const len = u32(item, FORMAT_SIZE + 2);
@@ -172,7 +174,7 @@ function decoded(tokens: Uint8Array | null): Node | null {
 }
 
 /** A cell's value as the record holds it: its text, its number, or a formula's cached number (null for a text result, which a cell doesn't hold). */
-function storedValue(item: Uint8Array | null): Value {
+export function storedValue(item: Uint8Array | null): Value {
   if (!item || item.length < FORMAT_SIZE + 6 + RESULT_SIZE) return null;
   const kind = item[FORMAT_SIZE];
   const result = FORMAT_SIZE + 6;
@@ -188,6 +190,17 @@ function storedValue(item: Uint8Array | null): Value {
     return Number.isFinite(v) ? v : null;
   }
   return null;
+}
+
+/** The cells of a worksheet that hold a number, row-major: the only base cells a range reads into a SUM, AVERAGE, MIN or MAX. */
+function numbersHeld(s: SheetItems): [number, number][] {
+  const out: [number, number][] = [];
+  for (let r = 0; r < s.rows; r++) {
+    for (let c = 0; c < s.cols; c++) {
+      if (typeof storedValue(s.cells[r]?.[c]?.item ?? null) === "number") out.push([r, c]);
+    }
+  }
+  return out;
 }
 
 /** Which functions of the drawing a plain cell may call: =COUNT(criteria). */
@@ -212,7 +225,7 @@ function columnFlags(c: { summarize?: boolean; sort?: string; precedence?: numbe
 }
 
 /** The engine's column definitions of a database row, null where a header cell is empty or can't be read. */
-function engineColumns(s: SheetItems, row: DatabaseRow): { defs: (ColumnDef | null)[]; constant: boolean[] } {
+export function engineColumns(s: SheetItems, row: DatabaseRow): { defs: (ColumnDef | null)[]; constant: boolean[] } {
   const constant: boolean[] = [];
   const defs = row.columns.map((col, c): ColumnDef | null => {
     const item = s.cells[row.row]?.[c]?.item ?? null;
@@ -445,6 +458,7 @@ export function recalcSheet(rec: SheetRecord, ctx: RecalcContext, kept: KeptForm
       nodes,
       (r, c) => storedValue(sheet.cells[r]?.[c]?.item ?? null),
       () => env,
+      numbersHeld(sheet),
     );
     for (const [key, v] of values) {
       if (isError(v) && v.error === NO_RULE) continue;
@@ -553,6 +567,11 @@ function evaluatePlain(rec: SheetRecord, ctx: RecalcContext, kept: KeptFormulas,
   }
   for (const [key, n] of formulas) nodes.set(key, n);
   const env = plainEnv(ctx);
+  const held = numbersHeld(s);
+  for (const key of values.keys()) {
+    const [r, c] = key.split(",").map(Number) as [number, number];
+    held.push([r, c]);
+  }
   return evaluateSheet(
     nodes,
     (r, c) => {
@@ -560,6 +579,7 @@ function evaluatePlain(rec: SheetRecord, ctx: RecalcContext, kept: KeptFormulas,
       return values.has(key) ? values.get(key)! : storedValue(s.cells[r]?.[c]?.item ?? null);
     },
     () => env,
+    held,
   );
 }
 
@@ -691,6 +711,12 @@ export function emptyBlock(block: number, cols: number): BlockBuild {
 
 /** True when plain cell (row, col) of the worksheet record holds a formula. */
 export function isFormulaCell(data: Uint8Array, row: number, col: number): boolean {
+  const out = wasm.call(1412, [data, row, col]);
+  return out === NO_WASM ? isFormulaCellTs(data, row, col) : (out as boolean);
+}
+
+/** The TypeScript body of isFormulaCell: the fallback (no module, or a hand-off). */
+export function isFormulaCellTs(data: Uint8Array, row: number, col: number): boolean {
   const s = readSheet(data);
   return !!s && tokensOf(s.cells[row]?.[col]?.item ?? null) !== null;
 }

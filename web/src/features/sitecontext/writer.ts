@@ -9,11 +9,12 @@
 // and every such change is counted for the report.
 
 import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
-import { heightLookup, surfaceOf } from "../../app/siteModelShapes.ts";
-import type { Rect } from "./clip.ts";
-import { groundFaces, groundOf, LIFT, treeParts, treeSpots, type Face } from "./ground3d.ts";
-import type { Pt3, SiteCategory, SiteFeature, SiteTerrain } from "./model.ts";
-import { keyhole, offsetLine } from "./shapes.ts";
+import { flatFaces } from "@rodeo.build/format";
+import { heightLookup, surfaceOf } from "@rodeo.build/site/siteModelShapes";
+import type { Rect } from "@rodeo.build/site/clip";
+import { groundFaces, groundOf, LIFT, treeParts, treeSpots, type Face } from "@rodeo.build/site/ground3d";
+import type { Pt3, SiteCategory, SiteFeature, SiteTerrain } from "@rodeo.build/site/model";
+import { keyhole, offsetLine } from "@rodeo.build/site/shapes";
 
 /** The class each kind of context goes into; created when the drawing has none of that name. */
 export const CLASS_NAME: Readonly<Record<SiteCategory, string>> = {
@@ -510,7 +511,7 @@ export function writeSiteContext(s: EditSession, features: readonly SiteFeature[
     if (treeSymbol === null) {
       const { trunk, crown } = treeParts();
       try {
-        treeSymbol = s.addMeshSymbols([{ name: TREE_SYMBOL, parts: [trunk, crown], attrs: [attrs3d(TRUNK), attrs3d(CROWN)], classIndex: cls }])[0] ?? null;
+        treeSymbol = s.addMeshSymbols([{ name: TREE_SYMBOL, parts: [flatFaces(trunk), flatFaces(crown)], attrs: [attrs3d(TRUNK), attrs3d(CROWN)], classIndex: cls }])[0] ?? null;
       } catch {
         treeSymbol = null;
       }

@@ -1,0 +1,20 @@
+[package]
+name = "rodeo-dwg"
+version = "0.1.0"
+description = "@rodeo.build/dwg's file layer in Rust (AutoCAD DWG: sections, decompression, the header, the bit stream), built to WebAssembly as dwg.wasm"
+license = "AGPL-3.0-only"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); off when another crate uses this one as a library
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
+rodeo-dxf = { path = "../../dxf/rust", default-features = false }

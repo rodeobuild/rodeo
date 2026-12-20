@@ -43,6 +43,7 @@ function area2(ring: readonly Pt[]): number {
  * the outer ring is unusable.
  */
 export function polygonOf(rings: readonly Pt[][], tally: Tally): { outer: Pt[]; holes: Pt[][] } | null {
+  // probe-only (shapefile.wasm op 9): the module is slower here; one run, 0.006 to 28 ms TypeScript against 0.04 to 190 ms module (30 to 300,000 corners)
   const usable = rings.map((r, i) => {
     let pts = r;
     const first = r[0];
@@ -71,6 +72,7 @@ export function polygonOf(rings: readonly Pt[][], tally: Tally): { outer: Pt[]; 
  * that kind, and a feature with members of several kinds gives one record per kind.
  */
 export function recordsOf(props: Record<string, unknown>, parts: readonly ShapeGeometry[]): GeoRecord[] {
+  // probe-only (shapefile.wasm op 8): the module is slower here; one run, 0.00 to 7 ms TypeScript against 0.05 to 366 ms module at 10 to 100,000 records
   const points: Pt[] = [];
   const lines: Pt[][] = [];
   const polygons: { outer: Pt[]; holes: Pt[][] }[] = [];
@@ -114,6 +116,7 @@ function decimalsOf(n: number): number {
  * boolean, and otherwise text (nested values as JSON). A key nothing has a value for is text.
  */
 export function fieldsOf(records: readonly GeoRecord[]): { fields: DbfField[]; rows: DbfValue[][] } {
+  // probe-only (shapefile.wasm op 7): the module is slower here; one run, 0.03 to 109 ms TypeScript against 0.07 to 416 ms module at 10 to 100,000 records
   const keys: string[] = [];
   const seen = new Set<string>();
   for (const r of records) {
@@ -175,6 +178,7 @@ function boundsOf(features: readonly (ShapeGeometry | null)[]): Shapefile["bbox"
  * that order), named `<name> points` and so on, each with the attributes of its own records.
  */
 export function shapefileSets(name: string, records: readonly GeoRecord[], crs: CoordinateSystem | null): Shapefile[] {
+  // probe-only (shapefile.wasm op 10): the module is slower here; one run, 0.04 to 155 ms TypeScript against 0.09 to 620 ms module at 10 to 100,000 records
   const out: Shapefile[] = [];
   const kinds: { kind: ShapeGeometry["kind"]; word: string }[] = [
     { kind: "point", word: "points" },

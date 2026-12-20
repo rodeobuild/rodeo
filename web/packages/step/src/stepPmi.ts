@@ -48,7 +48,7 @@ export type PmiLine = MeshLine & { readonly occurrence: number };
 const MM_PER_PREFIX: Record<string, number> = { $: 1000, ".MILLI.": 1, ".CENTI.": 10, ".DECI.": 100, ".KILO.": 1e6, ".MICRO.": 0.001, ".NANO.": 1e-6 };
 
 /** The planes each annotation is drawn on, by the annotation's entity number: the ANNOTATION_PLANE's name, followed through its callouts (three levels). */
-function annotationPlanesOf(ents: StepLayers["ents"]): Map<number, string> {
+export function annotationPlanesOf(ents: StepLayers["ents"]): Map<number, string> {
   const planeOf = new Map<number, string>();
   for (const e of ents.values()) {
     if (e.type !== "ANNOTATION_PLANE") continue;
@@ -127,7 +127,7 @@ export function graphicalPmiSurfacesOf(layers: StepLayers, ctxSkipped: Record<st
 }
 
 /** The entities of a file's DATA as simple instances: a complex instance's entities are each one of them. */
-function simpleEntities(layers: StepLayers): Statement[] {
+export function simpleEntities(layers: StepLayers): Statement[] {
   const out: Statement[] = [];
   for (const e of layers.ents.values()) {
     if (e.type !== "") out.push(e);
@@ -146,7 +146,7 @@ export function pmiKeyOf(name: string, definition: number): string {
 }
 
 /** The product definition a definition or shape stands for, with its product's name ("" when it has none): a PRODUCT_DEFINITION, a PRODUCT_DEFINITION_SHAPE's, or a SHAPE_ASPECT's of_shape's. */
-function productOf(layers: StepLayers, id: number, depth = 0): { definition: number; name: string } | null {
+export function productOf(layers: StepLayers, id: number, depth = 0): { definition: number; name: string } | null {
   const e = layers.ents.get(id);
   if (!e || depth > 2) return null;
   if (e.type === "PRODUCT_DEFINITION") return { definition: id, name: productNameOfDefinition(layers.ents, id) ?? "" };
@@ -171,7 +171,7 @@ function productOf(layers: StepLayers, id: number, depth = 0): { definition: num
 }
 
 /** A measure's value in the file's units as an Object Info property: lengths, areas and volumes in millimetres, angles in degrees. */
-function measureProperty(name: string, measure: string, scale: number): Property | null {
+export function measureProperty(name: string, measure: string, scale: number): Property | null {
   const m = /([A-Z_]+_MEASURE)\(\s*([-+0-9.Ee]+)\s*\)/.exec(measure);
   if (!m) return null;
   const v = Number(m[2]);
@@ -202,7 +202,7 @@ interface Measure {
  * The MEASURE_WITH_UNIT of an entity (a simple LENGTH_MEASURE_WITH_UNIT, or a complex instance holding a MEASURE_WITH_UNIT), or
  * null when it has none. The name is the item's own (REPRESENTATION_ITEM's), "" when it has none.
  */
-function measureOf(ents: StepLayers["ents"], id: number): Measure | null {
+export function measureOf(ents: StepLayers["ents"], id: number): Measure | null {
   const e = ents.get(id);
   if (!e) return null;
   const parts = e.type === "" ? subsOf(e.args) : [e];
@@ -219,7 +219,7 @@ function measureOf(ents: StepLayers["ents"], id: number): Measure | null {
  * Millimetres per unit of a unit entity: an SI metre with its prefix, or a CONVERSION_BASED_UNIT (an inch) times the length
  * its conversion factor measures in its own unit. Null when the unit is none of these (a non-metric unit with no factor).
  */
-function mmPerUnitOf(ents: StepLayers["ents"], id: number, depth = 0): number | null {
+export function mmPerUnitOf(ents: StepLayers["ents"], id: number, depth = 0): number | null {
   if (depth > 3) return null;
   const e = ents.get(id);
   if (!e) return null;
@@ -241,7 +241,7 @@ function mmPerUnitOf(ents: StepLayers["ents"], id: number, depth = 0): number | 
  * A length measure as an Object Info length in millimetres, in the unit the measure names; a measure with no unit uses the
  * file's length unit. Null when its unit is not one mmPerUnitOf reads, or the measure is not a length.
  */
-function lengthOf(ents: StepLayers["ents"], m: Measure, fileScale: number, name: string): Property | null {
+export function lengthOf(ents: StepLayers["ents"], m: Measure, fileScale: number, name: string): Property | null {
   // a length measure, or one of its subtypes (POSITIVE_LENGTH_MEASURE, as a tolerance's magnitude often is)
   if (!/(^|_)LENGTH_MEASURE$/.test(m.type)) return null;
   const mm = m.unit === undefined ? fileScale : mmPerUnitOf(ents, m.unit);
@@ -250,7 +250,7 @@ function lengthOf(ents: StepLayers["ents"], m: Measure, fileScale: number, name:
 }
 
 /** The datums a datum reference (a DATUM, a DATUM_REFERENCE_COMPARTMENT, a DATUM_SYSTEM) names, by their identification letters in order. */
-function datumsOf(ents: StepLayers["ents"], id: number, depth = 0): string[] {
+export function datumsOf(ents: StepLayers["ents"], id: number, depth = 0): string[] {
   if (depth > 3) return [];
   const e = ents.get(id);
   if (!e) return [];
@@ -263,7 +263,7 @@ function datumsOf(ents: StepLayers["ents"], id: number, depth = 0): string[] {
 }
 
 /** The kind of a geometric tolerance: its subtype's name, as the file writes it (POSITION_TOLERANCE gives "position"). */
-function toleranceKindOf(subs: readonly Statement[]): string | null {
+export function toleranceKindOf(subs: readonly Statement[]): string | null {
   const sub = subs.find((s) => /_TOLERANCE$/.test(s.type) && !/GEOMETRIC_TOLERANCE$/.test(s.type));
   return sub ? sub.type.replace(/_TOLERANCE$/, "").replace(/_/g, " ").toLowerCase() : null;
 }
@@ -277,7 +277,7 @@ const MODIFIER_SYMBOL: Record<string, string> = {
   SEPARATE_REQUIREMENT: "SEP",
 };
 
-function modifiersOf(sub: Statement | undefined): { symbols: string[]; unread: number } {
+export function modifiersOf(sub: Statement | undefined): { symbols: string[]; unread: number } {
   if (!sub) return { symbols: [], unread: 0 };
   // the modifiers are the enumerations after the name and description strings (those are quoted, so they are taken out first)
   const enums = [...sub.args.replace(/'[^']*'/g, "").matchAll(/\.([A-Z_]+)\./g)].map((m) => m[1] ?? "");
@@ -292,7 +292,7 @@ function modifiersOf(sub: Statement | undefined): { symbols: string[]; unread: n
 }
 
 /** A number as a signed string for a plus-minus limit: "+0.1", "−0.05" (a true minus sign), "+0" for zero. */
-function signedOf(n: number): string {
+export function signedOf(n: number): string {
   const digits = String(Math.round(Math.abs(n) * 1e6) / 1e6);
   return n < 0 ? `−${digits}` : `+${digits}`;
 }
@@ -302,7 +302,7 @@ function signedOf(n: number): string {
  * millimetres ("+0.1/−0.05"); a LIMITS_AND_FITS(form, zone, grade, source) becomes "fit" and its non-empty strings ("fit G6 hole").
  * Null when the range is neither, or a length is not read.
  */
-function plusMinusTextOf(layers: StepLayers, range: number, scale: number): string | null {
+export function plusMinusTextOf(layers: StepLayers, range: number, scale: number): string | null {
   const { ents } = layers;
   const e = ents.get(range);
   if (!e) return null;
@@ -328,7 +328,7 @@ function plusMinusTextOf(layers: StepLayers, range: number, scale: number): stri
 }
 
 /** A length property's value as text in millimetres ("0.2032 mm"), or null when there is none. */
-function mmText(p: Property | null): string | null {
+export function mmText(p: Property | null): string | null {
   return p && typeof p.value === "number" ? `${Math.round(p.value * 1e6) / 1e6} mm` : null;
 }
 
@@ -550,7 +550,7 @@ const PMI_ELEMENT = /^(DIMENSIONAL_SIZE|DIMENSIONAL_LOCATION|DATUM_FEATURE|PLACE
  * property, is not. A callout with no element behind it is an annotation only. `linkedTo` maps a presentation to the definitions of the
  * associations that name it, and `calloutOf` maps an annotation occurrence to the callouts that hold it.
  */
-function calloutLinkOf(layers: StepLayers, link: number, linkedTo: ReadonlyMap<number, readonly number[]>, calloutOf: ReadonlyMap<number, readonly number[]>): { name: string; elements: number; product: { definition: number; name: string } | null } {
+export function calloutLinkOf(layers: StepLayers, link: number, linkedTo: ReadonlyMap<number, readonly number[]>, calloutOf: ReadonlyMap<number, readonly number[]>): { name: string; elements: number; product: { definition: number; name: string } | null } {
   const { ents } = layers;
   const item = refsOf(ents.get(link)?.args ?? "")[0];
   const itemE = item === undefined ? undefined : ents.get(item);

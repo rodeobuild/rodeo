@@ -7,10 +7,14 @@
 // classes, symbol definitions, worksheets) and the file header. When every record that changed
 // since the last build lies inside one layer's objects, the other layers keep their lists, and
 // the changed layer keeps the ObjectInfo of every top-level object before and after the change.
+// When the changes lie inside several layers' objects (patchAcross), each is patched alone, as
+// long as every record between the layers that the changes reach is the same record as before.
 // Only the top-level objects the change touches are indexed again, and the lookups by id are
 // patched. Anything else is indexed whole, as before.
 
 import type { Rec } from "./records.ts";
+import { changedSpan, type Span } from "./splice.ts";
+import { type ListOf, itemAt } from "./chunked.ts";
 import type { ObjectInfo } from "./types.ts";
 
 export interface Index {
@@ -32,7 +36,7 @@ export type AddObject = (info: ObjectInfo, rec: Rec | null, parts?: readonly Rec
 
 /** What the index is built from. */
 export interface IndexSource {
-  readonly recs: readonly Rec[];
+  readonly recs: ListOf<Rec>;
   readonly header: Uint8Array;
   /** whatever else the objects are read with: nothing is kept across a change of it */
   readonly context: number;
@@ -43,6 +47,20 @@ export interface IndexSource {
   readonly layers: readonly { readonly rec: Rec; readonly id: string; readonly counted: boolean }[];
   /** the objects directly on a layer */
   kids(layer: Rec): readonly Rec[];
+  /** kids(layer) of those at the records [from, to); null unless which children are objects is settled before `stable` */
+  kidsIn?(layer: Rec, from: number, to: number, stable: number): readonly Rec[] | null;
+  /**
+   * Where `to` (these records) can differ from `from`: outside [s, eb) of `from` and [s, ea) of `to` the records are
+   * the same and hang where they hung. Null when not known.
+   */
+  readonly changed?: (Span & { readonly from: ListOf<Rec>; readonly to: ListOf<Rec> }) | null;
+  /**
+   * The name table the objects read their names from, and `fixed`: the name indexes of the top-level records (layers,
+   * classes, symbols, worksheets) and of the class list. A change that is only to the name table, outside the layers,
+   * and renames no name in `fixed` is patched into the objects' `name` in place (patchNames); any other change to a
+   * name is built whole, as the objects of every layer may read it.
+   */
+  readonly names?: { readonly map: ReadonlyMap<number, string>; readonly fixed: ReadonlySet<number> } | null;
   /** what indexes an object directly on `layer`, with everything it holds, through `add` */
   visitor(layer: Rec, layerId: string, add: AddObject): (top: Rec) => void;
 }
@@ -63,7 +81,7 @@ interface Layer {
 }
 
 interface Built {
-  readonly recs: readonly Rec[];
+  readonly recs: ListOf<Rec>;
   readonly header: Uint8Array;
   readonly context: number;
   readonly idx: Index;
@@ -72,6 +90,8 @@ interface Built {
 
 /** Records a change to the records inside a symbol definition or a worksheet reaches beyond its layer. */
 const SYMBOL_DEF = 16;
+/** the name table: the root record whose entries the objects' names and the classes' names are read from */
+const NAME_TABLE = 55;
 const WORKSHEET = 18;
 
 /** The last record in `rec`'s subtree. */
@@ -100,6 +120,8 @@ function derived(id: string): boolean {
 
 export class ObjectIndex {
   private built: Built | null = null;
+  /** the name table the built index read its names from (IndexSource.names), null when not known */
+  private namesSeen: ReadonlyMap<number, string> | null = null;
   /** ids more than one object has: looking one up finds the last indexed, as it always did */
   private dupIds = new Set<string>();
   /** the records of the objects with those ids */
@@ -117,7 +139,94 @@ export class ObjectIndex {
   update(src: IndexSource): Index {
     const prev = this.built;
     this.built = (prev && this.patch(prev, src)) || this.whole(src);
+    // the name table the objects now read their names from (null when the source does not say: the next change is built whole)
+    this.namesSeen = src.names?.map ?? null;
     return this.built.idx;
+  }
+
+  /**
+   * The change [s, eb) is only to name-table records (the root record of type 55) outside every layer, so no object's
+   * records, class or layer changed: only the names read from the name table, which patchNames gives the objects.
+   */
+  private namesOnly(prev: Built, src: IndexSource, s: number, eb: number): boolean {
+    for (const p of prev.layers) if (p.start < eb && s <= p.end) return false;
+    for (let i = s; i < eb; i++) {
+      const b = itemAt(prev.recs, i)!;
+      const a = itemAt(src.recs, i)!;
+      if (b === a) continue;
+      if (b.type !== NAME_TABLE || a.type !== NAME_TABLE) return false;
+    }
+    return true;
+  }
+
+  /**
+   * The objects read the renamed names (`renamed`) into their `name`. An object that had a name is changed in place, and
+   * keeps its key order. An object with no name yet gets a new key, so it is built afresh (a copy with `name` after
+   * `className`, where info_ sets it) and put in the old one's place in every structure that holds it. Null (built whole)
+   * when an object has no name now, or has no className to put it after.
+   */
+  private patchNames(prev: Built, src: IndexSource, map: ReadonlyMap<number, string>, renamed: ReadonlySet<number>): Built | null {
+    const todo: [ObjectInfo, string][] = [];
+    const fresh: [string, ObjectInfo, string][] = [];
+    for (const [id, rec] of prev.idx.recs) {
+      if (!renamed.has(rec.nameIndex)) continue;
+      const info = prev.idx.objects.get(id);
+      const name = map.get(rec.nameIndex);
+      if (!info || !name) return null;
+      if ("name" in info) todo.push([info, name]);
+      else if ("className" in info) fresh.push([id, info, name]);
+      else return null;
+    }
+    for (const [info, name] of todo) info.name = name;
+    for (const [id, old, name] of fresh) {
+      const next: Record<string, unknown> = {};
+      for (const k of Object.keys(old)) {
+        next[k] = (old as unknown as Record<string, unknown>)[k];
+        if (k === "className") next.name = name;
+      }
+      this.replaceInfo(prev, id, old, next as unknown as ObjectInfo);
+    }
+    return { recs: src.recs, header: src.header, context: src.context, idx: prev.idx, layers: prev.layers };
+  }
+
+  /**
+   * Whether the name table changed only by creating names (what a first name does: a new entry, which no object read
+   * before, and none of the top-level records' or classes' names), so a change to the records of one object may come
+   * with it.
+   */
+  private onlyNewNames(src: IndexSource): boolean {
+    if (!src.names || !this.namesSeen) return false;
+    const renamed = renamedBetween(this.namesSeen, src.names.map);
+    if (renamed.size === 0 || renamedFixed(renamed, src.names.fixed)) return false;
+    for (const k of renamed) if (this.namesSeen.has(k)) return false;
+    return true;
+  }
+
+  /**
+   * `next` takes the place of `old` (object `id`) in the by-id map, in its layer's list and shown list (and the
+   * layer's entry in byLayer, when that is another array), and keeps what was known of `old` by identity: unlisted,
+   * its parts' classes and its duplicate record.
+   */
+  private replaceInfo(prev: Built, id: string, old: ObjectInfo, next: ObjectInfo): void {
+    const { objects, byLayer } = prev.idx;
+    objects.set(id, next);
+    const arrays = new Set<ObjectInfo[]>();
+    const layer = prev.layers.find((l) => l.id === old.layerId);
+    if (layer) {
+      arrays.add(layer.list);
+      arrays.add(layer.shown);
+    }
+    const shown = byLayer.get(old.layerId);
+    if (shown) arrays.add(shown);
+    for (const list of arrays) {
+      const at = list.indexOf(old);
+      if (at >= 0) list[at] = next;
+    }
+    if (this.unlisted.has(old)) this.unlisted.add(next);
+    const pairs = this.partClasses.get(old);
+    if (pairs) this.partClasses.set(next, pairs);
+    const rec = this.dupRecs.get(old);
+    if (rec) this.dupRecs.set(next, rec);
   }
 
   private whole(src: IndexSource): Built {
@@ -192,18 +301,17 @@ export class ObjectIndex {
     if (this.bail || src.header !== prev.header || src.context !== prev.context || src.layers.length !== prev.layers.length) return null;
     const before = prev.recs;
     const after = src.recs;
+    // where the records and the tree can have changed, when the source knows
+    const known = src.changed && src.changed.from === before && src.changed.to === after ? src.changed : null;
     // the records that changed: [s, eb) before, [s, ea) after
-    const n = Math.min(before.length, after.length);
-    let s = 0;
-    while (s < n && before[s] === after[s]) s++;
-    let eb = before.length;
-    let ea = after.length;
-    while (eb > s && ea > s && before[eb - 1] === after[ea - 1]) {
-      eb--;
-      ea--;
-    }
+    const { s, eb, ea } = changedSpan(before, after, known);
     const delta = ea - eb;
     const changed = eb > s || ea > s;
+    // only the name table changed (outside the layers): the objects' names are patched in place
+    if (changed && src.names && delta === 0 && this.namesSeen) {
+      const renamed = renamedBetween(this.namesSeen, src.names.map);
+      if (!renamedFixed(renamed, src.names.fixed) && this.namesOnly(prev, src, s, eb)) return this.patchNames(prev, src, src.names.map, renamed);
+    }
     // the one layer whose objects held and hold every changed record (an open definition is not one)
     let at = -1;
     if (changed) {
@@ -214,15 +322,16 @@ export class ObjectIndex {
           break;
         }
       }
-      if (at < 0) return null;
+      // no one layer holds the whole change (reads since the last build spanned two layers): each layer it reaches is patched alone
+      if (at < 0) return this.patchAcross(prev, src, s, eb, ea, this.onlyNewNames(src));
       // a layer held inside another (a viewport's annotations open on their sheet) is indexed whole after a change in it
       for (let k = 0; k < prev.layers.length; k++) {
         const p = prev.layers[k];
         if (k !== at && p.start <= Math.max(eb - 1, s) && p.end >= s) return null;
       }
-      for (let i = s; i < eb; i++) if (before[i].type === SYMBOL_DEF || before[i].type === WORKSHEET) return null;
+      for (let i = s; i < eb; i++) if (itemAt(before, i)!.type === SYMBOL_DEF || itemAt(before, i)!.type === WORKSHEET) return null;
       for (let i = s; i < ea; i++) {
-        for (let r: Rec | null = after[i]; r; r = r.parent) if (r.type === SYMBOL_DEF || r.type === WORKSHEET) return null;
+        for (let r: Rec | null = itemAt(after, i)!; r; r = r.parent) if (r.type === SYMBOL_DEF || r.type === WORKSHEET) return null;
       }
     }
     const idx: Index = { byLayer: new Map(), objects: prev.idx.objects, recs: prev.idx.recs, classCounts: prev.idx.classCounts };
@@ -237,7 +346,7 @@ export class ObjectIndex {
       let next: Layer | null;
       if (k === at) {
         if (start !== p.start || end !== p.end + delta || Math.max(ea - 1, s) > end) return null;
-        next = this.patchLayer(p, l, src, idx, recheck, s, ea, delta);
+        next = this.patchLayer(p, l, src, idx, recheck, s, ea, delta, known);
       } else {
         // wholly before the change, or wholly after it
         const shift = p.start >= eb && changed ? delta : 0;
@@ -252,8 +361,85 @@ export class ObjectIndex {
   }
 
   /**
+   * The index after an edit whose changed records (the span [s, eb) before, [s, ea) after) lie across
+   * more than one layer: the layers the span reaches are patched one at a time, each with the part of
+   * the change inside it (patchChanged); the layers wholly before or after it keep their lists, moved
+   * along as in patch. Null when it must be built whole.
+   */
+  private patchAcross(prev: Built, src: IndexSource, s: number, eb: number, ea: number, newNames: boolean): Built | null {
+    const before = prev.recs;
+    const after = src.recs;
+    // a layer held inside another is built whole, as in patch
+    for (let k = 0; k < prev.layers.length; k++) {
+      const p = prev.layers[k];
+      for (let j = 0; j < k; j++) {
+        const q = prev.layers[j];
+        if (p.start <= q.end && q.start <= p.end) return null;
+      }
+    }
+    for (let i = s; i < eb; i++) if (itemAt(before, i)!.type === SYMBOL_DEF || itemAt(before, i)!.type === WORKSHEET) return null;
+    for (let i = s; i < ea; i++) {
+      for (let r: Rec | null = itemAt(after, i)!; r; r = r.parent) if (r.type === SYMBOL_DEF || r.type === WORKSHEET) return null;
+    }
+    // the records outside the layers that the span reaches unchanged, the very same records: a name, a class or any
+    // record between the layers is read by objects of every layer, so a change to one is built whole (as patch builds
+    // whole a change outside one layer)
+    if (!gapsKept(prev.layers, src.layers.map((l) => ({ start: l.rec.index, end: lastOf(l.rec) })), before, after, s, eb, ea, newNames)) return null;
+    const idx: Index = { byLayer: new Map(), objects: prev.idx.objects, recs: prev.idx.recs, classCounts: prev.idx.classCounts };
+    const recheck = new Set<string>();
+    const layers: Layer[] = [];
+    for (let k = 0; k < src.layers.length; k++) {
+      const l = src.layers[k];
+      const p = prev.layers[k];
+      if (l.id !== p.id) return null;
+      const start = l.rec.index;
+      const end = lastOf(l.rec);
+      let next: Layer | null;
+      if (p.end < s || p.start >= eb) {
+        // wholly before the change, or wholly after it: its records are the same, moved along by the change
+        const shift = p.start >= eb ? ea - eb : 0;
+        next = start === p.start + shift && end === p.end + shift ? (shift ? { ...p, start, end } : p) : null;
+      } else {
+        if (!l.counted) return null;
+        next = this.patchChanged(prev, p, l, src, idx, recheck, start, end);
+      }
+      if (!next || this.bail) return null;
+      layers.push(next);
+      idx.byLayer.set(l.id, next.shown);
+    }
+    if (recheck.size && !this.relink(layers, recheck, idx)) return null;
+    return { recs: after, header: src.header, context: src.context, idx, layers };
+  }
+
+  /**
+   * Layer `p` (now at [start, end] in the records) after the change inside it: the part of its records that
+   * differ, found by comparing them from both ends, is patched as patchLayer does it. Records of the layer the
+   * change left alone are kept as they are, so a layer the change only moved is patched with nothing to do.
+   */
+  private patchChanged(prev: Built, p: Layer, l: IndexSource["layers"][number], src: IndexSource, idx: Index, recheck: Set<string>, start: number, end: number): Layer | null {
+    const before = prev.recs;
+    const after = src.recs;
+    const oldLen = p.end - p.start + 1;
+    const newLen = end - start + 1;
+    const n = Math.min(oldLen, newLen);
+    let i = 0;
+    while (i < n && itemAt(before, p.start + i)! === itemAt(after, start + i)!) i++;
+    // the layer's own record changed (renamed, its settings): patchLayer works inside a layer's objects, so build whole
+    if (i === 0) return null;
+    if (i === oldLen && oldLen === newLen) return start === p.start ? p : { ...p, start, end };
+    let j = 0;
+    while (j < n - i && itemAt(before, p.end - j)! === itemAt(after, end - j)!) j++;
+    // the layer now as its records are: its runs are relative to its start, so moving the start moves nothing in them
+    const moved: Layer = { ...p, start, end: p.end + (start - p.start) };
+    return this.patchLayer(moved, l, src, idx, recheck, start + i, end - j + 1, newLen - oldLen, null);
+  }
+
+  /**
    * Layer `p` after an edit to the records [s, ea) (as they now are) inside it, which moved what
-   * follows by `delta`: the top-level objects on either side keep their objects.
+   * follows by `delta`: the top-level objects on either side keep their objects. With `known`
+   * (IndexSource.changed), only the objects around it are looked at: those wholly before `s` are
+   * the old ones (found in the old runs), and so are those from where the records hang as they
+   * hung (known.eb), moved along; the objects between are found among the layer's children.
    */
   private patchLayer(
     p: Layer,
@@ -264,53 +450,97 @@ export class ObjectIndex {
     s: number,
     ea: number,
     delta: number,
+    known: Span | null,
   ): Layer | null {
     const start = p.start;
-    const kids = src.kids(l.rec);
     const runs = p.runs;
     const m = runs.length / 3;
-    // the objects before the change, as they were
+    // the layer's objects now: the first `a` as they were, then `nk` of `kids` from `ko`, then the old ones from `tail`
+    // on, moved along
     let a = 0;
-    for (; a < kids.length && a < m; a++) {
-      const c = kids[a];
-      const e = lastOf(c);
-      if (e >= s || runs[3 * a] !== c.index - start || runs[3 * a + 1] !== e - start) break;
+    let tail = m;
+    let kids: readonly Rec[] | null = null;
+    let ko = 0;
+    if (known && src.kidsIn) {
+      // the objects wholly before s
+      let hi = m;
+      while (a < hi) {
+        const mid = (a + hi) >>> 1;
+        if (runs[3 * mid + 1] + start < s) a = mid + 1;
+        else hi = mid;
+      }
+      // and from where the records hang as they hung
+      tail = a;
+      hi = m;
+      while (tail < hi) {
+        const mid = (tail + hi) >>> 1;
+        if (runs[3 * mid] + start < known.eb) tail = mid + 1;
+        else hi = mid;
+      }
+      // the last before s ends where it ended (a record put in after it could hang in it), and those after are past the change
+      const last = a > 0 ? itemAt(src.recs, runs[3 * (a - 1)] + start)! : null;
+      if ((!last || lastOf(last) === runs[3 * (a - 1) + 1] + start) && (tail === m || runs[3 * tail] + start + delta >= ea)) {
+        kids = src.kidsIn(l.rec, last ? runs[3 * (a - 1) + 1] + start + 1 : start + 1, tail < m ? runs[3 * tail] + start + delta : Infinity, s);
+      }
     }
-    // and after it, moved along
-    let b = 0;
-    for (; b < kids.length - a && b < m - a; b++) {
-      const c = kids[kids.length - 1 - b];
+    if (!kids) {
+      const all = src.kids(l.rec);
+      // the objects before the change, as they were
+      a = 0;
+      for (; a < all.length && a < m; a++) {
+        const c = all[a];
+        const e = lastOf(c);
+        if (e >= s || runs[3 * a] !== c.index - start || runs[3 * a + 1] !== e - start) break;
+      }
+      tail = m;
+      kids = all;
+      ko = a;
+    }
+    const nk = kids.length - ko;
+    const count = a + nk + (m - tail);
+    // where object k (from a on) starts and ends now
+    const startOf = (k: number): number => (k < a + nk ? kids[ko + k - a].index : runs[3 * (tail + k - a - nk)] + start + delta);
+    const endOf = (k: number): number => (k < a + nk ? lastOf(kids[ko + k - a]) : runs[3 * (tail + k - a - nk) + 1] + start + delta);
+    // and after it, moved along (those from `tail` on are)
+    let b = m - tail;
+    for (; b < count - a && b < m - a; b++) {
+      const c = kids[ko + count - 1 - b - a];
       const r = 3 * (m - 1 - b);
       if (c.index < ea || runs[r] + delta !== c.index - start || runs[r + 1] + delta !== lastOf(c) - start) break;
     }
     // every changed record is, and was, in the objects between: not the layer's own (its aux data)
     const eb = ea - delta;
-    if (ea > s && (a >= kids.length - b || s < kids[a].index || ea - 1 > lastOf(kids[kids.length - b - 1]))) return null;
+    if (ea > s && (a >= count - b || s < startOf(a) || ea - 1 > endOf(count - b - 1))) return null;
     if (eb > s && (a >= m - b || s < runs[3 * a] + start || eb - 1 > runs[3 * (m - b - 1) + 1] + start)) return null;
     const from = a < m ? runs[3 * a + 2] : p.list.length;
     const to = b > 0 ? runs[3 * (m - b) + 2] : p.list.length;
     for (let i = from; i < to; i++) this.drop(p.list[i], idx, l.counted, recheck);
     const mid: ObjectInfo[] = [];
     const visit = src.visitor(l.rec, l.id, this.adder(idx, mid, l.counted, recheck));
-    const out = new Int32Array(kids.length * 3);
+    const out = new Int32Array(count * 3);
     out.set(runs.subarray(0, 3 * a));
-    for (let k = a; k < kids.length - b; k++) {
-      const c = kids[k];
+    for (let k = a; k < count - b; k++) {
+      const c = kids[ko + k - a];
       out[3 * k] = c.index - start;
       out[3 * k + 1] = lastOf(c) - start;
       out[3 * k + 2] = from + mid.length;
       visit(c);
     }
     const moved = from + mid.length - to;
-    for (let t = 0; t < b; t++) {
-      const r = 3 * (m - b + t);
-      const w = 3 * (kids.length - b + t);
-      out[w] = runs[r] + delta;
-      out[w + 1] = runs[r + 1] + delta;
-      out[w + 2] = runs[r + 2] + moved;
+    if (delta === 0 && moved === 0) out.set(runs.subarray(3 * (m - b)), 3 * (count - b));
+    else {
+      for (let t = 0; t < b; t++) {
+        const r = 3 * (m - b + t);
+        const w = 3 * (count - b + t);
+        out[w] = runs[r] + delta;
+        out[w + 1] = runs[r + 1] + delta;
+        out[w + 2] = runs[r + 2] + moved;
+      }
     }
     const list = from === 0 && to === p.list.length ? mid : p.list.slice(0, from).concat(mid, p.list.slice(to));
-    return { id: p.id, start, end: p.end + delta, list, shown: this.shownOf(list), runs: out };
+    // a layer with no unlisted objects has none now unless one is among those just indexed
+    const shown = p.shown === p.list && !mid.some((o) => this.unlisted.has(o)) ? list : this.shownOf(list);
+    return { id: p.id, start, end: p.end + delta, list, shown, runs: out };
   }
 
   /** `list` less its unlisted objects; `list` itself when it has none, as nearly every layer has. */
@@ -359,4 +589,54 @@ export class ObjectIndex {
     }
     return true;
   }
+}
+
+/**
+ * Whether each run of records outside the layers that the change's span reaches ([s, eb) before, [s, ea) after) is the
+ * same records, in the same number, before and after. `was` and `now` are the layers' extents, paired by position.
+ */
+/** The name indexes whose text differs between two name tables. */
+function renamedBetween(was: ReadonlyMap<number, string>, now: ReadonlyMap<number, string>): Set<number> {
+  const out = new Set<number>();
+  if (was === now) return out;
+  for (const [k, v] of now) if (was.get(k) !== v) out.add(k);
+  for (const k of was.keys()) if (!now.has(k)) out.add(k);
+  return out;
+}
+
+function renamedFixed(renamed: ReadonlySet<number>, fixed: ReadonlySet<number>): boolean {
+  for (const k of renamed) if (fixed.has(k)) return true;
+  return false;
+}
+
+function gapsKept(
+  was: readonly { readonly start: number; readonly end: number }[],
+  now: readonly { readonly start: number; readonly end: number }[],
+  before: ListOf<Rec>,
+  after: ListOf<Rec>,
+  s: number,
+  eb: number,
+  ea: number,
+  newNames: boolean,
+): boolean {
+  if (was.length !== now.length) return false;
+  const order = was.map((_, k) => k).sort((a, b) => was[a].start - was[b].start);
+  // the gaps: before the first layer, between each two, after the last
+  for (let g = 0; g <= order.length; g++) {
+    const b0 = g === 0 ? 0 : was[order[g - 1]].end + 1;
+    const b1 = g === order.length ? before.length : was[order[g]].start;
+    const a0 = g === 0 ? 0 : now[order[g - 1]].end + 1;
+    const a1 = g === order.length ? after.length : now[order[g]].start;
+    if (b1 < b0 || a1 < a0) return false;
+    const reached = (b0 < eb && s < b1) || (a0 < ea && s < a1);
+    if (!reached) continue;
+    if (b1 - b0 !== a1 - a0) return false;
+    for (let i = 0; i < b1 - b0; i++) {
+      const b = itemAt(before, b0 + i)!;
+      const a = itemAt(after, a0 + i)!;
+      // the name table may differ where names were created (onlyNewNames): no object read one before
+      if (b !== a && !(newNames && b.type === NAME_TABLE && a.type === NAME_TABLE)) return false;
+    }
+  }
+  return true;
 }

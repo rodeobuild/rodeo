@@ -30,7 +30,7 @@ function decodeEntities(src: string, s: string, base: number): string {
       if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) throw new GhFormatError(`the .ghx has a bad character reference at line ${lineOf(src, base)}`);
       return String.fromCodePoint(code);
     }
-    if (body in ENTITIES) return ENTITIES[body];
+    if (Object.hasOwn(ENTITIES, body)) return ENTITIES[body];
     throw new GhFormatError(`the .ghx has an unknown entity &${body}; at line ${lineOf(src, base)}`);
   });
 }

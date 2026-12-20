@@ -31,8 +31,8 @@
 import earcut from "earcut";
 import type { PropertySets } from "@rodeo.build/vwx/building";
 import type { MeshFile, MeshTreeGroup, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
-import type { MeshLine, MeshPart } from "@rodeo.build/format";
-import { triangulate } from "@rodeo.build/format";
+import type { MeshLine } from "@rodeo.build/format";
+import { triangulate, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 
 /** A tree group read from an RVM file, with the attributes its .att group gives (its name's). */
 export interface RvmGroup extends MeshTreeGroup {
@@ -98,6 +98,11 @@ const DEFAULT_COLOUR = 0x787878;
 const SAG_MM = 0.5;
 const MIN_SAMPLES = 3;
 const MAX_SAMPLES = 720;
+/**
+ * The most rings a sphere-based shape may have, as many as a ring's samples: a sphere has at most MAX_SAMPLES / 2 (360,
+ * one over about 30 m across), a dish more only when it is over twice as tall as wide; a corrupt scale can ask for millions.
+ */
+const MAX_RINGS = MAX_SAMPLES;
 const MAX_DEPTH = 256;
 const TWO_PI = 2 * Math.PI;
 const PI = Math.PI;
@@ -114,7 +119,7 @@ interface Build {
   name: string;
   colour: number;
   transparency: number;
-  parts: Map<string, MeshPart>;
+  parts: Map<string, MeshPartDraft>;
   lines: MeshLine[];
   groups: Build[];
 }
@@ -181,6 +186,8 @@ function quad(a: V3, b: V3, c: V3, d: V3): Tri[] {
 function zip(a: readonly V3[], b: readonly V3[], out: Tri[]): void {
   const na = a.length;
   const nb = b.length;
+  // a ring with no points (a corrupt radius gives one) makes no triangles: with no point to take, zipping would read nothing
+  if (na === 0 || nb === 0) return;
   let i = 0;
   let j = 0;
   while (i < na || j < nb) {
@@ -299,7 +306,8 @@ function sphereShape(radius: number, arcIn: number, shift: number, scaleZIn: num
   const S = arcSegments(TWO_PI, radius, scale);
   const isSphere = arcIn >= PI - 1e-3;
   const arc = isSphere ? PI : arcIn;
-  const rings = Math.max(3, Math.floor((scaleZ * S * arc) / TWO_PI));
+  const count = Math.floor((scaleZ * S * arc) / TWO_PI);
+  const rings = Math.min(MAX_RINGS, Math.max(3, Number.isFinite(count) ? count : 0));
   const ringPts: V3[][] = [];
   for (let r = 0; r < rings; r++) {
     const th = (arc * r) / (rings - 1);
@@ -452,7 +460,11 @@ export function parseRvmAtt(text: string): Map<string, Record<string, string>> {
       const key = seg.slice(0, at).trim();
       let value = seg.slice(at + 2).trim();
       if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1);
-      if (top && key) top[key] = value;
+      // a plain assignment to __proto__ would set the prototype (a string does nothing), so the key is defined as an own one
+      if (top && key) {
+        if (key === "__proto__") Object.defineProperty(top, key, { value, enumerable: true, writable: true, configurable: true });
+        else top[key] = value;
+      }
     }
   }
   return groups;
@@ -799,7 +811,7 @@ function shapeOf(kind: number, p: number[], scale: number): Tri[] {
 /** The tree from the root: each group with its parts, lines and children, attributes from its .att group, empty groups left out. */
 function finish(b: Build, attrs: Map<string, Record<string, string>>, matched: Set<string>): RvmGroup | null {
   const groups = b.groups.map((g) => finish(g, attrs, matched)).filter((g): g is RvmGroup => g !== null);
-  const parts = [...b.parts.values()].filter((p) => p.faces.length > 0);
+  const parts = [...b.parts.values()].filter((p) => p.faces.length > 0).map(flatPart);
   if (!parts.length && !b.lines.length && !groups.length) return null;
   const node: RvmGroup = { name: b.name, parts, groups, instances: [] };
   if (b.lines.length) node.lines = b.lines;
@@ -829,7 +841,7 @@ export function readRvm(bytes: Uint8Array, name: string, att?: Uint8Array | stri
   const matched = new Set<string>();
   const top = reader.root;
   const groups = top.groups.map((g) => finish(g, attrs, matched)).filter((g): g is RvmGroup => g !== null);
-  const node: MeshTreeNode = { parts: [...top.parts.values()].filter((p) => p.faces.length > 0), groups, instances: [] };
+  const node: MeshTreeNode = { parts: [...top.parts.values()].filter((p) => p.faces.length > 0).map(flatPart), groups, instances: [] };
   if (top.lines.length) node.lines = top.lines;
   const warnings = [...reader.warnings];
   if (att !== undefined) {

@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/amf",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read AMF files (Additive Manufacturing File Format, ISO/ASTM 52915), plain or zipped. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -13,17 +13,19 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./amf.wasm": "./amf.wasm"
   },
   "files": [
     "dist/",
+    "amf.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"
   ],
   "dependencies": {
-    "@rodeo.build/codecs": "0.1.0",
-    "@rodeo.build/format": "0.1.0"
+    "@rodeo.build/codecs": "0.1.1",
+    "@rodeo.build/format": "0.2.1"
   },
   "homepage": "https://rodeo.build",
   "repository": {

@@ -4,7 +4,7 @@
 // paths say they should: the full moon stands high when the sun stands low, the 24 December 2026
 // full moon is a supermoon, and every plotted point lies inside its chart.
 
-import { bounds, sound, type Item } from "../draw.ts";
+import { bounds, sound, type Item } from "@rodeo.build/site/draw";
 import { renderStudy } from "../engine.ts";
 import { fullMoonsOfYear, moonYear, sunNoonAltitudes, sunWash } from "./moonYear.ts";
 

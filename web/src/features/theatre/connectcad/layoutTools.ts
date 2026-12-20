@@ -9,16 +9,16 @@ import type { Pt, VwxDocument } from "@rodeo.build/vwx";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField } from "../../../app/toolPrefs.ts";
-import { RACK_UNIT } from "../../../app/rackRulerShapes.ts";
+import { RACK_UNIT } from "@rodeo.build/stage/rackRulerShapes";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../../../app/tools.ts";
 import { OutlineTool } from "../../../app/tools/planning.ts";
 import { adapterSlotSettings, editAdapterSlots } from "./adapterSlots.ts";
-import { SLOT_MODES, type SlotMode } from "./adapterSlotShapes.ts";
+import { SLOT_MODES, type SlotMode } from "@rodeo.build/stage/adapterSlotShapes";
 import { equipmentAt, frameSettings, itemPreview, itemSettings, placeEquipmentItem, placeRackFrame, RACK_WIDTHS, type RackWidth } from "./equipmentItem.ts";
 import { newRackSize, placeEquipmentRack, rackSettings } from "./equipmentRack.ts";
 import { layoutRoomSettings, placeLayoutRoom } from "./layoutRoom.ts";
 import { makeRackWorksheet } from "./rackWorksheet.ts";
-import { FRAME_TYPES, MOUNTINGS, PSU_SIDES, RACK_OPENINGS, RACK_STYLES, rackOverall, SLOT_DIRECTIONS, type FrameType, type Mounting, type PsuSide, type RackStyle, type SlotDirection } from "./rackShapes.ts";
+import { FRAME_TYPES, MOUNTINGS, PSU_SIDES, RACK_OPENINGS, RACK_STYLES, rackOverall, SLOT_DIRECTIONS, type FrameType, type Mounting, type PsuSide, type RackStyle, type SlotDirection } from "@rodeo.build/stage/rackShapes";
 
 export class LayoutRoomTool extends OutlineTool {
   readonly id = "cclayoutroom";

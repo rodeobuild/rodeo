@@ -39,8 +39,21 @@ function jsonOf(bytes: Uint8Array): Json {
   return JSON.parse(decoder.decode(bytes)) as Json;
 }
 
-/** the byte size of an I3S value type */
-const TYPE_BYTES: Record<string, number> = { Float32: 4, Float64: 8, UInt8: 1, UInt16: 2, UInt32: 4, UInt64: 8, Int16: 2, Int32: 4, Int64: 8 };
+/**
+ * the byte size of an I3S value type; a type the file names that is not one of these (constructor, toString) reads as
+ * unknown, not as an Object.prototype member (which would add a function to a size)
+ */
+const TYPE_BYTES: Record<string, number> = Object.assign(Object.create(null) as Record<string, number>, {
+  Float32: 4,
+  Float64: 8,
+  UInt8: 1,
+  UInt16: 2,
+  UInt32: 4,
+  UInt64: 8,
+  Int16: 2,
+  Int32: 4,
+  Int64: 8,
+});
 
 /** the EPSG code at the end of a CRS URL ("http://www.opengis.net/def/crs/EPSG/0/4326"), or 0 */
 function wkidOf(crs: unknown): number {
@@ -92,10 +105,16 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
   const pagesMode = entries.has("nodepages/0.json") || entries.has("nodepages/0.json.gz");
   const headerBytes = ((schema.header as Json[] | undefined) ?? []).reduce((n, h) => n + (TYPE_BYTES[String(h.type)] ?? 0), 0);
   const warnings: string[] = [];
-  const skipped: Record<string, number> = {};
+  // a record with no prototype: a kind the file names (a point encoding) is a key of its own, even "__proto__"
+  const skipped: Record<string, number> = Object.create(null) as Record<string, number>;
   // a layer's type says what its geometry is: points, or triangles (IntegratedMesh, 3DObject and their buildings)
   if (layerType !== "PointCloud" && layerType !== "IntegratedMesh" && layerType !== "3DObject") warnings.push(`layer type ${layerType || "unknown"} read as a mesh layer`);
 
+  // the highest page the package holds (nodepages/N.json, or its .gz): the pages past it are missing, so their nodes are too
+  const lastPage = [...entries.keys()].reduce((top, name) => {
+    const m = /^nodepages\/(\d+)\.json(\.gz)?$/.exec(name);
+    return m ? Math.max(top, Number(m[1])) : top;
+  }, -1);
   const pageCache = new Map<number, Json[]>();
   const docCache = new Map<string, Json | null>();
   const nodeAt = (key: string): Json | null => {
@@ -126,7 +145,15 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
         return String(c);
       });
     }
-    if (node.childCount && pagesMode) return Array.from({ length: Number(node.childCount) }, (_, k) => String(Number(node.firstChild) + k));
+    if (node.childCount && pagesMode) {
+      // a child whose page the package does not hold has no node, so only the children on the pages it holds are named:
+      // a count past them would run for minutes (or out of memory) on a file that gives a huge childCount
+      if (!(perPage > 0) || !Number.isFinite(perPage)) return [];
+      const reach = (lastPage + 1) * perPage - Number(node.firstChild);
+      const held = Number.isNaN(reach) ? 0 : Math.max(0, Math.ceil(reach));
+      const count = Math.max(0, Math.min(Math.floor(Number(node.childCount)), held));
+      return Array.from({ length: Number.isNaN(count) ? 0 : count }, (_, k) => String(Number(node.firstChild) + k));
+    }
     return [];
   };
 
@@ -149,7 +176,8 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
 
   // the root's frame: a geographic layer's root centre (lon, lat degrees and height), and east-north-up there
   const root = nodeAt(rootKey);
-  const rootCentre = (root && centreOf(root)) ?? centreOf(leaves[0].node);
+  // (a root that is not a node, false or 0 for instance, gives no centre: `root && ...` would leave the false itself)
+  const rootCentre: number[] | null = (root ? centreOf(root) : null) ?? centreOf(leaves[0].node);
   let L: Mat | null = null;
   if (geographic && rootCentre) L = enuMatrix(ecefOf((rootCentre[0] * Math.PI) / 180, (rootCentre[1] * Math.PI) / 180, rootCentre[2]));
   // Web Mercator stretches plan sizes by 1 / cos(latitude): a Mercator layer's x and y are scaled about the root's centre
@@ -185,20 +213,23 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
       }
       const position = (schema.vertexAttributes as Json | undefined)?.position as Json | undefined;
       const count = Number((node.vertexCount as number | undefined) ?? 0);
-      const bytesOf = Number(TYPE_BYTES[String(position?.valueType ?? "Float64")] ?? 8);
+      const valueType = String(position?.valueType ?? "Float64");
       const data = resourceOf(entries, `nodes/${node.resourceId ?? key}/geometries/0.bin`);
       if (!data || count === 0) {
         skip(skipped, "node without geometry");
         continue;
       }
+      // the positions are read as the type the layer names (Float32 or Float64; each coordinate is one read of that size)
+      if (valueType !== "Float64" && valueType !== "Float32") {
+        skip(skipped, `${valueType}-typed point positions`);
+        continue;
+      }
       const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      const bytesOf = valueType === "Float32" ? 4 : 8;
+      const coord = (at: number): number => (bytesOf === 4 ? dv.getFloat32(at, true) : dv.getFloat64(at, true));
       const stride = bytesOf * 3;
       for (let k = 0; k < count && k * stride + stride <= data.length; k++) {
-        const q = at(
-          dv.getFloat64(k * stride, true),
-          dv.getFloat64(k * stride + bytesOf, true),
-          dv.getFloat64(k * stride + 2 * bytesOf, true),
-        );
+        const q = at(coord(k * stride), coord(k * stride + bytesOf), coord(k * stride + 2 * bytesOf));
         points.push({ at: q });
       }
       continue;
@@ -222,7 +253,7 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
       offset = Number(buffer.offset ?? 0);
       // the node's count, or the buffer's own header when the node has none (some 1.8 leaves)
       const headerCount = data && data.length >= 4 ? new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(0, true) : 0;
-      vertexCount = Number(geo.vertexCount ?? 0) || headerCount;
+      vertexCount = Math.floor(Number(geo.vertexCount ?? 0) || headerCount);
       // a Draco-compressed file starts with the "DRAC" magic (a 1.8 file can hold only that, under an uncompressed definition)
       if (data && data.length >= 4 && String.fromCharCode(...data.subarray(0, 4)) === "DRAC") {
         skip(skipped, "Draco-compressed node");
@@ -241,20 +272,24 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
       continue;
     }
     const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
-    if (offset + vertexCount * 12 > data.length || vertexCount < 3) {
+    // an offset that is not a number (NaN reads from 0 in a DataView) or is negative is a short geometry, as is one past the data
+    if (!(offset >= 0) || offset + vertexCount * 12 > data.length || vertexCount < 3) {
       skip(skipped, "node with a short geometry");
       continue;
     }
-    const v: number[] = new Array(vertexCount * 3);
+    const v = new Float64Array(vertexCount * 3);
     for (let k = 0; k < vertexCount; k++) {
       const q = at(dv.getFloat32(offset + k * 12, true), dv.getFloat32(offset + k * 12 + 4, true), dv.getFloat32(offset + k * 12 + 8, true));
       v[k * 3] = q[0];
       v[k * 3 + 1] = q[1];
       v[k * 3 + 2] = q[2];
     }
-    const faces: number[][] = [];
-    for (let t = 0; t + 2 < vertexCount; t += 3) faces.push(v.slice(t * 3, t * 3 + 9));
-    parts.push({ name: `node ${key}`, faces });
+    // a face is v's numbers 9f to 9f + 9 (the triangle of each three vertices), so the part's corners are v's first run
+    let nf = 0;
+    for (let t = 0; t + 2 < vertexCount; t += 3) nf++;
+    const starts = new Uint32Array(nf + 1);
+    for (let f = 0; f <= nf; f++) starts[f] = f * 9;
+    parts.push({ name: `node ${key}`, xyz: v.slice(0, nf * 9), starts });
   }
 
   if (Object.keys(skipped).length) warnings.push(`left out: ${Object.entries(skipped).map(([k, n]) => `${n} ${k}`).join(", ")}`);
@@ -264,7 +299,7 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
   else if (!geographic && wkid) warnings.push(`projected layer (wkid ${wkid}): coordinates are the layer's own, in metres`);
   if (!parts.length && !points.length) throw new Error(`${name}: no geometry could be read (${Object.entries(skipped).map(([k, n]) => `${n} ${k}`).join(", ") || "none"})`);
   const frame = { mm: 1000, yUp: false };
-  const common = { skipped, frame, warnings };
+  const common = { skipped: { ...skipped }, frame, warnings };
   if (points.length) return { ...common, parts: [], tree: { symbols: [], top: { parts, groups: [], instances: [], points } } };
   return { ...common, parts };
 }

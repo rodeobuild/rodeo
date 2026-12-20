@@ -15,6 +15,7 @@ import { exportIges } from "./igesWrite.ts";
 export { brepSpec, igesSpec, stepSpec } from "./info.ts";
 export { readBrep, readIges, readStep, BATCH_BYTES, schemaNote, stepTextBytes, type ReadOptions } from "./read.ts";
 export { exportIges, type IgesExport } from "./igesWrite.ts";
+export { wasm } from "./wasm.ts";
 export { exportStep, STEP_DEFAULT, STEP_VERSIONS, type StepExport, type StepVersion } from "./write.ts";
 
 /** What the STEP, IGES and BREP readers are given besides the bytes: OpenCascade's loader (a fresh instance for each batch of a big file), and where progress goes. */

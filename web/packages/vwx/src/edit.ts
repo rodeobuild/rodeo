@@ -136,9 +136,9 @@ import { viewportDataViz } from "./dataviz.ts";
 import { LINE_MARKERS, MARKED_TYPES, NEW_MARKERS, readMarkers, writeMarkers } from "./markers.ts";
 import { writeLayerView } from "./layerView.ts";
 import { writeNameTable } from "./names.ts";
-import { RECORD, RECORD_FORMAT, encodeFormat, encodePluginFormat, encodeRecord, readFormat, readValues, recordFormat, writeValue, writeValues, type FormatDef } from "./params.ts";
+import { RECORD, RECORD_FORMAT, WriteBatch, encodeFormat, encodePluginFormat, encodeRecord, readFormat, readValues, recordFormat, writeValue, writeValues, type FormatDef } from "./params.ts";
 import { NEXT_MARK, Rec, newGuid } from "./records.ts";
-import { FAMILY_NUMBER, HOLDER_SIZE_AT, IMAGE_HOLDER, TEXTURE_SIZE_AT, checkShaderValue, channelScale, f64At, firstOf, parseRgb, shaderEntries, withF64, writeShaderField, type ShaderEntry } from "./textureEdit.ts";
+import { FAMILY_NUMBER, HOLDER_SIZE_AT, IMAGE_HOLDER, TEXTURE_SIZE_AT, checkShaderValue, channelScale, f64At, firstOf, parseRgb, shaderEntries, withF64s, writeShaderField, type ShaderEntry } from "./textureEdit.ts";
 import { PLAIN_COLOR_LAYOUT, PLAIN_TRANSPARENCY_LAYOUT, IMAGE_COLOR_LAYOUT, sameLayout, shaderKind } from "./textureShaders.ts";
 import { DATABASE_BLOCK, DATABASE_OBJECTS, DATABASE_ORDER, IMAGE_BOUNDS, IMAGE_FRAME, MM_PER_POINT, SHEET_COUNTS, SHEET_PLACED, SHEET_PLACED_BIT, WORKSHEET_IMAGE, newWorksheetRecord, readWorksheet, readWorksheetImage, writeWorksheetCell, writeWorksheetImage } from "./worksheet.ts";
 import { blankWorksheetTemplate, blockTemplate } from "./worksheetNew.ts";
@@ -195,8 +195,11 @@ import {
 } from "./texmap.ts";
 import { RESOURCE_TYPES, TEXT_STYLE_TYPE, newGradient, newTextStyle, previewSize, readTextStyle, writeGradient, writeHatch, writePreview, writeTextStyle } from "./resources.ts";
 import { DROP_SHADOW, NEW_SHADOW, SHADOW_BYTES, readDropShadow, writeDropShadow } from "./shadow.ts";
-import { isStory, isStoryList, newStory, readStory, writeStory } from "./stories.ts";
-import { applyRuns, transformRuns, type Splice } from "./splice.ts";
+import { isStory, isStoryList, newStory, readStory, writeStories, writeStory } from "./stories.ts";
+import { changedSpan, joinSpans, spanOfRuns, transformRuns, type ListLike, type Span, type Splice } from "./splice.ts";
+import { Chunked } from "./chunked.ts";
+import { countFlat } from "./listStats.ts";
+import { noteSpliced } from "./heldModel.ts";
 import { defaultSheetPage, unitsPatch } from "./settings.ts";
 import { HELIODON, HELIODON_INPUTS, heliodonFields, heliodonLight, readHeliodonSun } from "./sun.ts";
 import type {
@@ -259,7 +262,10 @@ import type {
   ViewportEntry,
   WallTemplate,
 } from "./types.ts";
-import { anyHeld, expandRecords } from "./held.ts";
+import { anyHeld, expandRecords, expansion, heldPart } from "./held.ts";
+import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } from "./meshPlace.ts";
+import { NO_WASM, flatFaces, type FlatFaces } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { wallProfile } from "./wallProfile.ts";
 
 interface Step {
@@ -277,7 +283,7 @@ interface Step {
 }
 
 /** Whether two header patches change any of the same bytes. */
-function headersOverlap(a: { at: number; bytes: Uint8Array }, b: { at: number; after: Uint8Array }): boolean {
+export function headersOverlap(a: { at: number; bytes: Uint8Array }, b: { at: number; after: Uint8Array }): boolean {
   return a.at < b.at + b.after.length && b.at < a.at + a.bytes.length;
 }
 
@@ -289,17 +295,22 @@ class Plan {
   /** a symbol definition's contents changed, so every instance draws differently */
   symbolsChanged = false;
 
-  constructor(private readonly datas: Uint8Array[]) {}
+  constructor(private readonly datas: Chunked<Uint8Array>) {}
+
+  /** the records the plan changes */
+  get base(): Chunked<Uint8Array> {
+    return this.datas;
+  }
 
   cur(i: number): Uint8Array {
-    return this.replaced.get(i) ?? this.datas[i];
+    return this.replaced.get(i) ?? this.datas.get(i)!;
   }
 
   /** Writable copy of record i (copied once per plan). */
   mut(i: number): Uint8Array {
     let d = this.replaced.get(i);
     if (!d) {
-      d = this.datas[i].slice();
+      d = this.datas.get(i)!.slice();
       this.replaced.set(i, d);
     }
     return d;
@@ -328,86 +339,91 @@ class Plan {
   /** Where the last build changed the records: in order, each start where it is in the records before any applies (none: the same records). */
   runs: Splice[] = [];
 
-  build(): Uint8Array[] {
+  build(): Chunked<Uint8Array> {
     const datas = this.datas;
     const n = datas.length;
     // the places the plan changes, in order: records put in before one, one taken out, one replaced by other bytes
     const at = new Set<number>(this.inserts.keys());
     for (const i of this.removed) at.add(i);
-    for (const [i, d] of this.replaced) if (d !== datas[i]) at.add(i);
+    for (const [i, d] of this.replaced) if (d !== datas.get(i)) at.add(i);
     const points = [...at].sort((a, b) => a - b);
-    // One list as long as it can get, filled and cut to length: slice and concat make it in one
-    // piece, where pushing a record at a time copies the list each time it grows (and a long
-    // `new Array(n)` is a slow kind of array). An import commits a thousand times to a drawing of
-    // up to a million records.
-    let added: Uint8Array[] | null = null;
-    for (const ins of this.inserts.values()) {
-      for (const d of ins) (added ??= []).push(d);
-    }
-    const out = added ? datas.concat(added) : datas.slice();
-    const runs: Splice[] = [];
-    let w = 0;
-    let i = 0;
+    // The changes as runs, each with the records it puts in, looked at only where the plan changes them: the new list is
+    // made by spliceRuns, which shares every chunk the runs leave alone (chunked.ts). An import commits a thousand
+    // times to a drawing of up to a million records, so nothing here walks the records the plan leaves alone.
+    const pieces: { start: number; del: number; add: Uint8Array[] }[] = [];
     for (const p of points) {
-      // the records up to p are kept, moved along by what went in or out before them
-      if (w === i) w = i = p;
-      else while (i < p) out[w++] = datas[i++];
-      const from = w;
+      // the records put in before p, then p itself: taken out, replaced by other bytes, or kept
       let del = 0;
+      const add: Uint8Array[] = [];
       const ins = this.inserts.get(p);
-      if (ins) for (const d of ins) out[w++] = d;
-      if (p < n) {
-        i = p + 1;
-        if (this.removed.has(p)) del = 1;
-        else {
-          const d = this.replaced.get(p) ?? datas[p];
-          if (d !== datas[p]) del = 1;
-          out[w++] = d;
+      if (ins) for (const d of ins) add.push(d);
+      if (p < n && !this.removed.has(p)) {
+        const d = this.replaced.get(p) ?? datas.get(p)!;
+        if (d !== datas.get(p)) {
+          del = 1;
+          add.push(d);
         }
-      }
+      } else if (p < n) del = 1;
       // a record kept after those put in before it is not part of the run
-      const add = w - from - (p < n && !del ? 1 : 0);
-      if (!del && !add) continue;
-      const last = runs.at(-1);
-      if (last && last.start + last.del === p) runs[runs.length - 1] = { start: last.start, del: last.del + del, add: last.add + add };
-      else runs.push({ start: p, del, add });
+      if (!del && !add.length) continue;
+      const last = pieces.at(-1);
+      if (last && last.start + last.del === p) {
+        last.del += del;
+        for (const d of add) last.add.push(d);
+      } else pieces.push({ start: p, del, add });
     }
-    if (w === i) w = n;
-    else while (i < n) out[w++] = datas[i++];
-    out.length = w;
     // a run that puts back the very records it takes out (one moved a place along) changed nothing
-    let net = 0;
-    this.runs = runs.filter((r) => {
-      let same = r.del === r.add;
-      for (let k = 0; same && k < r.del; k++) same = out[r.start + net + k] === datas[r.start + k];
-      net += r.add - r.del;
-      return !same;
+    const kept = pieces.filter((r) => {
+      if (r.del !== r.add.length) return true;
+      for (let k = 0; k < r.del; k++) if (r.add[k] !== datas.get(r.start + k)) return true;
+      return false;
     });
-    return out;
+    this.runs = kept.map((r) => ({ start: r.start, del: r.del, add: r.add.length }));
+    const after = datas.spliceRuns(kept);
+    // a mirror in the module follows `after` by its runs alone (heldModel.ts)
+    noteSpliced(after, datas, this.runs);
+    return after;
   }
 }
 
-/** `list` with the `count` items from `start` replaced by `items`; no spread, as a step can span most of a drawing. */
-function spliced<T>(list: readonly T[], start: number, count: number, items: readonly T[]): T[] {
-  return list.slice(0, start).concat(items, list.slice(start + count));
+/** The records of `list` with the `count` from `start` replaced by `items`, as a new Chunked sharing the chunks the change leaves alone. */
+export function splicedChunked(list: Chunked<Uint8Array>, start: number, count: number, items: readonly Uint8Array[]): Chunked<Uint8Array> {
+  const out = list.spliceRuns([{ start, del: count, add: items }]);
+  // a mirror in the module follows `out` (an undo's or a redo's records) by this one run (heldModel.ts)
+  noteSpliced(out, list, [{ start, del: count, add: items.length }]);
+  return out;
 }
 
-function packStr(s: string): Uint8Array {
+/** `list` with the `count` items from `start` replaced by `items`; no spread, as a step can span most of a drawing. */
+export function spliced<T>(list: readonly T[], start: number, count: number, items: readonly T[]): T[] {
+  let out: T[];
+  if (count === items.length && Number.isInteger(start) && start >= 0 && start + count <= list.length) {
+    // as many put back as taken out (a move, its undo): one copy, written over in place
+    out = list.slice();
+    for (let k = 0; k < count; k++) out[start + k] = items[k];
+  } else out = list.slice(0, start).concat(items, list.slice(start + count));
+  countFlat(out.length);
+  // a mirror in the module follows `out` (an undo's or a redo's records) by this one run (heldModel.ts)
+  noteSpliced(out, list, [{ start, del: count, add: items.length }]);
+  return out;
+}
+
+export function packStr(s: string): Uint8Array {
   const body = encodeUtf16(s);
   const head = new Uint8Array(4);
   setU32(head, 0, body.length);
   return concat([head, body]);
 }
 
-function setOwner(d: Uint8Array, v: bigint): void {
+export function setOwner(d: Uint8Array, v: bigint): void {
   setU64(d, 0x26, v);
 }
 
-function setNext(d: Uint8Array, v: boolean): void {
+export function setNext(d: Uint8Array, v: boolean): void {
   setU64(d, 0x08, v ? NEXT_MARK : 0n);
 }
 
-function translation(dx: number, dy: number): Affine {
+export function translation(dx: number, dy: number): Affine {
   return { a: 1, b: 0, c: 0, d: 1, e: dx, f: dy };
 }
 
@@ -432,7 +448,7 @@ const COMPONENT_PENS = Array.from({ length: COMPONENT_SIZE - 3 }, (_, i) => i);
  * flags and attribute block, and one has no aux records, so nothing else is needed. Its GUID is a
  * placeholder that instantiate() replaces, and addObjects writes its class and point.
  */
-function blankLocus(): Template {
+export function blankLocus(): Template {
   const d = new Uint8Array(LOCUS_LENGTH);
   setU64(d, 0, BigInt(LOCUS_LENGTH));
   d[0x19] = LOCUS;
@@ -442,8 +458,9 @@ function blankLocus(): Template {
   return { recs: [d], parent: [-1] };
 }
 
-function hasGuid(d: Uint8Array): boolean {
-  for (let i = 0x38; i < 0x48; i++) if (d[i] !== 0) return true;
+export function hasGuid(d: Uint8Array): boolean {
+  // a byte past the record's end is not a non-zero byte (undefined !== 0 used to count as one)
+  for (let i = 0x38; i < 0x48 && i < d.length; i++) if (d[i] !== 0) return true;
   return false;
 }
 
@@ -454,7 +471,7 @@ function hasGuid(d: Uint8Array): boolean {
  */
 const LAST_LISTED_NAME = 0xefff;
 
-function templateOf(rec: Rec, skip?: (r: Rec, depth: number) => boolean): Template {
+export function templateOf(rec: Rec, skip?: (r: Rec, depth: number) => boolean): Template {
   const t: Template = { recs: [], parent: [] };
   const visit = (r: Rec, parent: number, depth: number) => {
     const me = t.recs.length;
@@ -467,21 +484,21 @@ function templateOf(rec: Rec, skip?: (r: Rec, depth: number) => boolean): Templa
 }
 
 /** True when two boxes are the same to within a millionth of their size. */
-function sameBox(a: BBox | null, b: BBox | null): boolean {
+export function sameBox(a: BBox | null, b: BBox | null): boolean {
   if (!a || !b) return false;
   const tol = 1e-6 * Math.max(1, a.x1 - a.x0, a.y1 - a.y0, b.x1 - b.x0, b.y1 - b.y0);
   return Math.abs(a.x0 - b.x0) <= tol && Math.abs(a.y0 - b.y0) <= tol && Math.abs(a.x1 - b.x1) <= tol && Math.abs(a.y1 - b.y1) <= tol;
 }
 
 /** A text character: what may run on from either end of a name inside a longer string. */
-function textUnit(d: Uint8Array, at: number): boolean {
+export function textUnit(d: Uint8Array, at: number): boolean {
   if (at < 0 || at + 1 >= d.length) return false;
   const c = d[at] | (d[at + 1] << 8);
   return (c >= 0x20 && c < 0x7f) || (c >= 0xc0 && c < 0x250);
 }
 
 /** True when `d` holds the UTF-16 text `text` as a whole string, not as part of a longer one. */
-function holdsText(d: Uint8Array, text: Uint8Array): boolean {
+export function holdsText(d: Uint8Array, text: Uint8Array): boolean {
   if (text.length === 0) return false;
   for (let at = d.indexOf(text[0]); at >= 0 && at + text.length <= d.length; at = d.indexOf(text[0], at + 1)) {
     let k = 1;
@@ -495,7 +512,7 @@ function holdsText(d: Uint8Array, text: Uint8Array): boolean {
 const CONTENT_HEAD = [0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25];
 
 /** A hash of what `rec` and everything in it are, leaving out ids, addresses and names. */
-function contentHash(rec: Rec): number {
+export function contentHash(rec: Rec): number {
   let h = 0x811c9dc5;
   const mix = (v: number): void => {
     h = Math.imul(h ^ v, 0x01000193);
@@ -511,7 +528,7 @@ function contentHash(rec: Rec): number {
 }
 
 /** True when `a` and `b` are the same object byte for byte, apart from ids, addresses and names. */
-function sameContent(a: Rec, b: Rec): boolean {
+export function sameContent(a: Rec, b: Rec): boolean {
   const x = [...a.walk()];
   const y = [...b.walk()];
   if (x.length !== y.length) return false;
@@ -540,7 +557,7 @@ const MESH_FACE = 41;
  * attributes, each drawing with its own, and they all share one id (a zero GUID), so they can
  * only be reached through their mesh.
  */
-function withFaces(r: Rec): Rec[] {
+export function withFaces(r: Rec): Rec[] {
   return r.type === MESH ? [r, ...r.children.filter((c) => c.type === MESH_FACE)] : [r];
 }
 /** Objects the clipboard carries as they are inside a 3D object (see childrenMoveWith). */
@@ -578,7 +595,12 @@ const WALL_END_TOLERANCE = 1;
  * nothing set in it (doors, windows, symbols), and its drawing and 3D all lie on the cross lines
  * through its ends (square ends: no joins or caps that stretching would pull out of shape).
  */
-function stretchableWall(doc: Model, r: Rec): [number, number] | null {
+export function stretchableWall(doc: Model, r: Rec): [number, number] | null {
+  return stretchableWallOf(r, () => objectTriangles(doc, r).map((x) => x.triangles));
+}
+
+/** stretchableWall with the wall's triangles (one array per owner, objectTriangles' order) given by `triangles`, read only once the plan fits. */
+export function stretchableWallOf(r: Rec, triangles: () => ArrayLike<number>[]): [number, number] | null {
   const w = readWall(r.data);
   if (!w) return null;
   const length = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y);
@@ -605,7 +627,7 @@ function stretchableWall(doc: Model, r: Rec): [number, number] | null {
   // the plan first: it rules out most walls without building their 3D
   if (!square || !(hi > lo)) return null;
   let drawn = false;
-  for (const { triangles: t } of objectTriangles(doc, r)) {
+  for (const t of triangles()) {
     for (let i = 0; i + 2 < t.length; i += 3) at(t[i], t[i + 1]);
     drawn ||= t.length > 0;
   }
@@ -618,7 +640,7 @@ const MIN_TEE_SINE = Math.sin((15 * Math.PI) / 180);
 /** A wall's control line and how far its plan drawing reaches across it, left of it positive; null for one with no length. */
 
 /** The sizes a drawing with no styled walls can start a wall in, not copied from anything: inches or millimetres, a storey high. */
-function plainWalls(units: string | undefined): WallTemplate[] {
+export function plainWalls(units: string | undefined): WallTemplate[] {
   const imperial = /feet|foot|inch|yard|mile/i.test(units ?? "");
   const height = imperial ? 2438.4 : 2700;
   const sizes = imperial ? [4, 6, 8, 12].map((inches) => inches * 25.4) : [100, 150, 200, 300];
@@ -626,12 +648,12 @@ function plainWalls(units: string | undefined): WallTemplate[] {
 }
 
 /** A plain wall's plan drawing and group, in its class. */
-function classPlainWall(copies: readonly Uint8Array[], cls: number): void {
+export function classPlainWall(copies: readonly Uint8Array[], cls: number): void {
   for (const part of copies) if (part[0x19] === 5 || part[0x19] === 11) setU32(part, 0x20, cls);
 }
 
 
-function wallPlan(r: Rec): { start: Pt; end: Pt; u: Pt; length: number; lo: number; hi: number } | null {
+export function wallPlan(r: Rec): { start: Pt; end: Pt; u: Pt; length: number; lo: number; hi: number } | null {
   const w = readWall(r.data);
   if (!w) return null;
   const length = pointGap(w.start, w.end);
@@ -680,8 +702,13 @@ const SLAB_PARTS: ReadonlySet<number> = new Set([2, 5, 11, 17, 21, 71]);
  * polygons, polylines, loci, groups, slab pieces and solid additions with bare frames, and its 3D
  * within the outline in plan (an edge standing out past it would stretch with it).
  */
-function stretchableSlab(doc: Model, r: Rec): { corner: Pt; u: Pt; v: Pt } | null {
-  if (doc.pluginName(r) !== "Slab" || r.data.length < PLUGIN_MATRIX + 96 || !keepsFrame(readPluginMatrix(r.data))) return null;
+export function stretchableSlab(doc: Model, r: Rec): { corner: Pt; u: Pt; v: Pt } | null {
+  return stretchableSlabOf(r, doc.pluginName(r), () => objectTriangles(doc, r).map((x) => x.triangles));
+}
+
+/** stretchableSlab with the plug-in's name and its triangles (objectTriangles' order) given as data. */
+export function stretchableSlabOf(r: Rec, pluginName: string | null | undefined, triangles: () => ArrayLike<number>[]): { corner: Pt; u: Pt; v: Pt } | null {
+  if (pluginName !== "Slab" || r.data.length < PLUGIN_MATRIX + 96 || !keepsFrame(readPluginMatrix(r.data))) return null;
   for (const o of objectWalk(r)) {
     if (o === r) continue;
     if (o.type === SOLID ? objectChildren(o).length || !bareFrame(o.data) : !SLAB_PARTS.has(o.type)) return null;
@@ -703,7 +730,7 @@ function stretchableSlab(doc: Model, r: Rec): { corner: Pt; u: Pt; v: Pt } | nul
   const du = { x: (m.a * u.x + m.c * u.y) / lu, y: (m.b * u.x + m.d * u.y) / lu };
   const dv = { x: (m.a * v.x + m.c * v.y) / lv, y: (m.b * v.x + m.d * v.y) / lv };
   let drawn = false;
-  for (const { triangles: t } of objectTriangles(doc, r)) {
+  for (const t of triangles()) {
     for (let i = 0; i + 2 < t.length; i += 3) {
       const along = (t[i] - o.x) * du.x + (t[i + 1] - o.y) * du.y;
       const across = (t[i] - o.x) * dv.x + (t[i + 1] - o.y) * dv.y;
@@ -716,11 +743,11 @@ function stretchableSlab(doc: Model, r: Rec): { corner: Pt; u: Pt; v: Pt } | nul
 
 /** True when Duplicate could copy `r`: everything that moves with it moves or turns. */
 /** True for a plug-in object or symbol set in a wall (a door, a window): it lies in the wall's opening. */
-function isWallInsert(r: Rec): boolean {
+export function isWallInsert(r: Rec): boolean {
   return (r.type === PLUGIN || r.type === SYMBOL_INSTANCE) && r.parent?.type === WALL;
 }
 
-function copyable(r: Rec): boolean {
+export function copyable(r: Rec): boolean {
   for (const o of movedWalk(r)) if (!COPIED.has(o.type)) return false;
   return true;
 }
@@ -730,7 +757,7 @@ function copyable(r: Rec): boolean {
  * with the viewport's scale: they sit at sheet position times the scale, apart from its shift, so a
  * move or a copy offsets them by the offset times the scale.
  */
-function sheetHeld(rec: Rec): Map<Rec, number> {
+export function sheetHeld(rec: Rec): Map<Rec, number> {
   const out = new Map<Rec, number>();
   for (const vp of objectWalk(rec)) {
     const s = vp.type === VIEWPORT ? viewportScale(vp.data) : null;
@@ -754,12 +781,12 @@ type Side = "start" | "between" | "end";
 /** a wall's control line: its start and end, (y, x) each */
 const WALL_LINE = 0x9e;
 
-function unitVec(a: Pt, b: Pt): Pt {
+export function unitVec(a: Pt, b: Pt): Pt {
   const l = Math.hypot(b.x - a.x, b.y - a.y);
   return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
 }
 
-function pointGap(a: Pt, b: Pt): number {
+export function pointGap(a: Pt, b: Pt): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
@@ -774,7 +801,7 @@ type WallCut = { k: number; m: number };
 const SQUARE_CUT: WallCut = { k: 0, m: 0 };
 
 /** The cut a wall's points at `end` lie on (a least-squares line, every point within WALL_END_TOLERANCE of it), else null. */
-function wallEndCut(g: { length: number; points: Pt[]; along: (q: Pt) => number; across: (q: Pt) => number; pointSide: (a: number) => Side }, end: WallEnd): WallCut | null {
+export function wallEndCut(g: { length: number; points: Pt[]; along: (q: Pt) => number; across: (q: Pt) => number; pointSide: (a: number) => Side }, end: WallEnd): WallCut | null {
   const e0 = end === "start" ? 0 : g.length;
   const at = g.points.filter((q) => g.pointSide(g.along(q)) === end).map((q) => ({ a: g.along(q) - e0, c: g.across(q) }));
   const n = at.length;
@@ -794,7 +821,7 @@ function wallEndCut(g: { length: number; points: Pt[]; along: (q: Pt) => number;
  * wall's terms. Square, as joinWalls leaves it, for a straight run, a turn past MAX_MITRE_TURN, or
  * a cut reaching past a wall's middle.
  */
-function mitreCuts(a: { lo: number; hi: number }, la: WallLine, ea: WallEnd, b: { lo: number; hi: number }, lb: WallLine, eb: WallEnd): [WallCut, WallCut] {
+export function mitreCuts(a: { lo: number; hi: number }, la: WallLine, ea: WallEnd, b: { lo: number; hi: number }, lb: WallLine, eb: WallEnd): [WallCut, WallCut] {
   const square: [WallCut, WallCut] = [SQUARE_CUT, SQUARE_CUT];
   const ua = unitVec(la.start, la.end);
   const ub = unitVec(lb.start, lb.end);
@@ -830,7 +857,7 @@ function mitreCuts(a: { lo: number; hi: number }, la: WallLine, ea: WallEnd, b: 
 }
 
 /** The map that lays the line s0-e0 onto s-e: stretched along it, as it is across it. */
-function stretchOnto(s0: Pt, e0: Pt, s: Pt, e: Pt): Affine {
+export function stretchOnto(s0: Pt, e0: Pt, s: Pt, e: Pt): Affine {
   const l0 = Math.hypot(e0.x - s0.x, e0.y - s0.y);
   const l = Math.hypot(e.x - s.x, e.y - s.y);
   const u0 = { x: (e0.x - s0.x) / l0, y: (e0.y - s0.y) / l0 };
@@ -877,7 +904,7 @@ interface LinearDimension {
  * it, on the side the dimension line is, to `over` past that line), the dimension line's runs past
  * the extension lines, and the dimension line itself, in the order Vectorworks keeps them.
  */
-function dimensionLines(a: Pt, b: Pt, u: Pt, offset: number, gap: number, over: number, ext: number): [Pt, Pt][] {
+export function dimensionLines(a: Pt, b: Pt, u: Pt, offset: number, gap: number, over: number, ext: number): [Pt, Pt][] {
   const n = { x: -u.y, y: u.x };
   const along = (p: Pt, d: Pt, k: number): Pt => ({ x: p.x + d.x * k, y: p.y + d.y * k });
   const foot = (p: Pt): Pt => along(a, u, (p.x - a.x) * u.x + (p.y - a.y) * u.y);
@@ -897,7 +924,7 @@ function dimensionLines(a: Pt, b: Pt, u: Pt, offset: number, gap: number, over: 
  * drawing where its fields put it (dimensionLines): none with extension lines dragged off their
  * points, chains' shared lines or record data attached.
  */
-function linearDimension(r: Rec): LinearDimension | null {
+export function linearDimension(r: Rec): LinearDimension | null {
   if (r.type !== DIMENSION || r.data.length !== DIM_LENGTH) return null;
   const ownData = (o: Rec): boolean => o.children.slice(0, auxCount(o)).every((c) => c.type === AUX_RECORD);
   if (!ownData(r)) return null;
@@ -927,7 +954,7 @@ function linearDimension(r: Rec): LinearDimension | null {
 }
 
 /** The angle text along direction `u` reads at, degrees in (-90, 90]: left to right, or upwards. */
-function readableAngle(u: Pt): number {
+export function readableAngle(u: Pt): number {
   const deg = (Math.atan2(u.y, u.x) * 180) / Math.PI;
   return deg > 90 ? deg - 180 : deg <= -90 ? deg + 180 : deg;
 }
@@ -939,13 +966,21 @@ function readableAngle(u: Pt): number {
  * the change gives none of axes, origin and radius; `current` is the part's mapping now, if it has one.
  */
 function defaultRadialMapping(doc: Model, r: Rec, current: TexturePart | undefined, change: TexturePartChange): TexturePartChange {
+  return radialMappingOf(change, current?.mapType, () => mappingBox(doc, r));
+}
+
+/** defaultRadialMapping with the part's mapping now (`currentType`) and the object's mapping box (`box`, read once it is needed) as data. */
+export function radialMappingOf(
+  change: TexturePartChange,
+  currentType: string | undefined,
+  box: () => { min: [number, number, number]; max: [number, number, number] } | null,
+): TexturePartChange {
   if (change.mapType !== "cylinder" && change.mapType !== "sphere") return change;
-  if (current?.mapType === change.mapType) return change;
+  if (currentType === change.mapType) return change;
   if (change.axes !== undefined || change.origin !== undefined || change.radius !== undefined) return change;
-  const box = mappingBox(doc, r);
-  if (!box) return change;
-  const [x0, y0, z0] = box.min;
-  const [x1, y1, z1] = box.max;
+  const b = box();
+  if (!b) return change;
+  const { min: [x0, y0, z0], max: [x1, y1, z1] } = b;
   const cx = (x0 + x1) / 2;
   const cy = (y0 + y1) / 2;
   const cz = change.mapType === "cylinder" ? z0 : (z0 + z1) / 2;
@@ -976,35 +1011,77 @@ export class Session implements EditSession {
   /** true while the drawing as it stands has never been saved (a recovered copy): it counts as changed whatever its steps */
   private neverSaved = false;
   private listeners = new Set<(e: ChangeEvent) => void>();
-  private templates = new Map<number, Template>();
+  /** the templates by type; read through `templates`, which settles them first */
+  private templateSet = new Map<number, Template>();
   /** an aux record's header per type, as the file has one (null: it has none) */
   private auxHeaders = new Map<number, Uint8Array | null>();
-  private nextAddr = 0n;
-  private nextName = 0;
+  /** the next address and name index a new object takes, settled before first read or written (settleOpen) */
+  private nextAddrValue = 0n;
+  private nextNameValue = 0;
+  /** true until settleOpen has made the derivations an open drawing starts with */
+  private opening = true;
   /** this open drawing as clipboard data names it (ClipboardData.drawing) */
   private readonly drawing = newGuid();
   /** textures and record formats by name, for the record list they were read from (textureLookup) */
-  private named: { recs: readonly Rec[]; textures: Map<number, Rec>; formats: Map<string, Rec> } | null = null;
+  private named: { version: number; textures: Map<number, Rec>; formats: Map<string, Rec> } | null = null;
   /** set while batch() runs: commits apply at once and are recorded as one step at the end */
-  private batching: { kinds: Set<ChangeKind>; ids: string[] } | null = null;
+  private batching: { kinds: Set<ChangeKind>; ids: string[]; span: Span | null; at: Chunked<Uint8Array> } | null = null;
   /** changes applyRemote made within remoteBatch, rebuilt and told once it ends */
   private remoteHeld: { kinds: Set<ChangeKind>; ids: string[]; unnamed: boolean } | null = null;
   private stepListeners = new Set<(op: SpliceOp) => void>();
   private layerGuard: ((layerIds: readonly string[]) => string | null) | null = null;
   /** the plug-in objects a new one can copy, for the record list they were found in */
-  private plugKinds: { recs: readonly Rec[]; list: PluginKind[] } | null = null;
+  private plugKinds: { version: number; list: PluginKind[] } | null = null;
   /** the slabs a new slab can copy, for the record list they were found in */
-  private slabKinds: { recs: readonly Rec[]; list: SlabTemplate[] } | null = null;
+  private slabKinds: { version: number; list: SlabTemplate[] } | null = null;
   /** the linear dimension a new one copies (dimensionTemplate), for the record list it was found in */
-  private dimKind: { recs: readonly Rec[]; id: string | null } | null = null;
+  private dimKind: { version: number; id: string | null } | null = null;
   /** the walls a new wall can copy, for the record list they were found in */
-  private wallKinds: { recs: readonly Rec[]; list: WallTemplate[] } | null = null;
+  private wallKinds: { version: number; list: WallTemplate[] } | null = null;
   /** the doors and windows a new one can copy, for the record list they were found in */
 
   constructor(doc: Model) {
     this.doc = doc;
-    this.reseat();
+    // what an open drawing starts with (reseat, harvestTemplates) reads the records as they were opened: it is made
+    // when first needed, or before the records first change, so a drawing that is only read never pays for it
+    doc.beforeChange(() => this.settleOpen());
+  }
+
+  /**
+   * Makes what an open drawing starts with: the fresh names and addresses past the records' own, and the templates
+   * copied from the drawing. Runs once; the accessors that read those (`nextName`, `nextAddr`, `templates`) and every
+   * change of the records make it first, so the answers are those of the drawing as opened. Exposed for checks.
+   */
+  settleOpen(): void {
+    if (!this.opening) return;
+    this.opening = false;
+    this.reseatNow();
     this.harvestTemplates();
+  }
+
+  private get nextAddr(): bigint {
+    this.settleOpen();
+    return this.nextAddrValue;
+  }
+
+  private set nextAddr(v: bigint) {
+    this.settleOpen();
+    this.nextAddrValue = v;
+  }
+
+  private get nextName(): number {
+    this.settleOpen();
+    return this.nextNameValue;
+  }
+
+  private set nextName(v: number) {
+    this.settleOpen();
+    this.nextNameValue = v;
+  }
+
+  private get templates(): Map<number, Template> {
+    this.settleOpen();
+    return this.templateSet;
   }
 
   /**
@@ -1012,9 +1089,14 @@ export class Session implements EditSession {
    * block above them, so collaborators adding containers at the same moment don't pick the same one.
    */
   private reseat(): void {
+    this.settleOpen();
+    this.reseatNow();
+  }
+
+  private reseatNow(): void {
     let maxName = 0;
     let maxAddr = 0n;
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       maxName = Math.max(maxName, r.nameIndex);
       const o = r.owner;
       const p = u64(r.data, 0x10);
@@ -1048,7 +1130,7 @@ export class Session implements EditSession {
     if (!top) return;
     this.guardSplice(top.start, top.start + top.added.length, top.removed.length);
     const s = this.undoStack.pop()!;
-    this.doc.datas = spliced(this.doc.datas, s.start, s.added.length, s.removed);
+    this.doc.dataList = splicedChunked(this.doc.dataList, s.start, s.added.length, s.removed);
     if (s.header) this.doc.patchHeader(s.header.at, s.header.before);
     this.doc.rebuild([{ start: s.start, del: s.added.length, add: s.removed.length }]);
     this.redoStack.push(s);
@@ -1062,7 +1144,7 @@ export class Session implements EditSession {
     if (!top) return;
     this.guardSplice(top.start, top.start + top.removed.length, top.added.length);
     const s = this.redoStack.pop()!;
-    this.doc.datas = spliced(this.doc.datas, s.start, s.removed.length, s.added);
+    this.doc.dataList = splicedChunked(this.doc.dataList, s.start, s.removed.length, s.added);
     if (s.header) this.doc.patchHeader(s.header.at, s.header.after);
     this.doc.rebuild([{ start: s.start, del: s.removed.length, add: s.added.length }]);
     this.undoStack.push(s);
@@ -1075,17 +1157,13 @@ export class Session implements EditSession {
     this.layerGuard = guard;
   }
 
-  /** Throws the layer guard's refusal of changing the drawing from `before` (the drawing as it is now) to `after`. */
-  private guardChange(before: readonly Uint8Array[], after: readonly Uint8Array[]): void {
+  /**
+   * Throws the layer guard's refusal of changing the drawing from `before` (the drawing as it is now) to `after`;
+   * `within`: where they can differ, when known (changedSpan).
+   */
+  private guardChange(before: ListLike<Uint8Array>, after: ListLike<Uint8Array>, within?: Span | null): void {
     if (!this.layerGuard) return;
-    let s = 0;
-    while (s < before.length && s < after.length && before[s] === after[s]) s++;
-    let eb = before.length;
-    let ea = after.length;
-    while (eb > s && ea > s && before[eb - 1] === after[ea - 1]) {
-      eb--;
-      ea--;
-    }
+    const { s, eb, ea } = changedSpan(before, after, within);
     if (s === eb && s === ea) return;
     this.guardSplice(s, eb, ea - s);
   }
@@ -1102,12 +1180,12 @@ export class Session implements EditSession {
     const touched = new Set<Rec>();
     // a layer's own record (its settings), or what it holds
     for (let i = start; i < end; i++) {
-      const l = layerOf(this.doc.recs[i]);
+      const l = layerOf(this.doc.recAt(i));
       if (l) touched.add(l);
     }
     // records put in go into the list the record now at `start` is in (a layer's terminator when they
     // go at its end); before a layer's own record they go between layers, into none
-    const at = this.doc.recs[start];
+    const at = this.doc.recAt(start);
     if (added > 0 && at && !layers.has(at)) {
       const l = layerOf(at);
       if (l) touched.add(l);
@@ -1135,7 +1213,7 @@ export class Session implements EditSession {
     const held = this.remoteHeld;
     const undoFailed = this.restorer(false);
     try {
-      this.doc.datas = applyRuns(this.doc.datas, runs);
+      this.doc.dataList = this.doc.dataList.applyRuns(runs);
       if (op.header) this.doc.patchHeader(op.header.at, op.header.bytes);
       if (!held) this.doc.rebuild();
     } catch (err) {
@@ -1199,12 +1277,13 @@ export class Session implements EditSession {
    * starts now (applyRemote moves them), and the redo list. The model is rebuilt from what is put back.
    */
   private restorer(steps: boolean): () => void {
-    const { datas: records, header: headBytes } = this.doc;
+    const records = this.doc.dataList;
+    const headBytes = this.doc.header;
     const undo = steps ? this.undoStack.slice() : null;
     const starts = undo?.map((s) => s.start);
     const redoList = this.redoStack;
     return () => {
-      this.doc.datas = records;
+      this.doc.dataList = records;
       this.doc.patchHeader(0, headBytes);
       if (undo && starts) {
         for (let i = 0; i < undo.length; i++) undo[i]!.start = starts[i]!;
@@ -1237,7 +1316,7 @@ export class Session implements EditSession {
   }
 
   private plan(): Plan {
-    return new Plan(this.doc.datas);
+    return new Plan(this.doc.dataList);
   }
 
   /** `made`: the ids are of objects the plan adds, which the drawing doesn't have yet. */
@@ -1246,18 +1325,23 @@ export class Session implements EditSession {
     // up before the commit (looking would build the whole object index at every add of an import)
     if (kind === "objects" && (plan.symbolsChanged || (!made && ids.some((id) => this.insideSymbol(id))))) kind = "all";
     const after = plan.build();
-    this.guardChange(this.doc.datas, after);
+    // where the records change, when the plan is of the drawing as it is: only around there are they compared
+    const span = plan.base === this.doc.dataList ? spanOfRuns(plan.runs, plan.base.length) : null;
+    this.guardChange(this.doc.dataList, after, span);
     if (this.batching) {
       if (!plan.runs.length) return;
-      this.doc.datas = after;
+      const acc = this.batching;
+      acc.span = acc.span && span && acc.at === this.doc.dataList ? joinSpans(acc.span, span) : null;
+      this.doc.dataList = after;
+      acc.at = after;
       this.doc.rebuild(plan.runs);
       this.batching.kinds.add(kind);
       // one at a time: an import's ids can be too many arguments for a spread
       for (const id of ids) this.batching.ids.push(id);
       return;
     }
-    if (this.record(this.doc.datas, after, kind, ids)) {
-      this.doc.datas = after;
+    if (this.record(this.doc.dataList, after, kind, ids, span)) {
+      this.doc.dataList = after;
       this.doc.rebuild(plan.runs);
       this.announceTop();
       this.emit(kind, ids);
@@ -1271,16 +1355,9 @@ export class Session implements EditSession {
     if (s) this.announce({ start: s.start, del: s.removed.length, add: s.added, removed: s.removed, kind: s.kind, ids: s.ids, header });
   }
 
-  /** Push the undo step that turns `before` into `after`; false when nothing changed. */
-  private record(before: Uint8Array[], after: Uint8Array[], kind: ChangeKind, ids: string[]): boolean {
-    let s = 0;
-    while (s < before.length && s < after.length && before[s] === after[s]) s++;
-    let eb = before.length;
-    let ea = after.length;
-    while (eb > s && ea > s && before[eb - 1] === after[ea - 1]) {
-      eb--;
-      ea--;
-    }
+  /** Push the undo step that turns `before` into `after`; false when nothing changed. `within`: where they can differ, when known (changedSpan). */
+  private record(before: Chunked<Uint8Array>, after: Chunked<Uint8Array>, kind: ChangeKind, ids: string[], within?: Span | null): boolean {
+    const { s, eb, ea } = changedSpan(before, after, within);
     if (s === eb && s === ea) return false;
     this.undoStack.push({ start: s, removed: before.slice(s, eb), added: after.slice(s, ea), kind, ids, serial: ++this.recorded });
     this.redoStack = [];
@@ -1289,16 +1366,17 @@ export class Session implements EditSession {
 
   batch<T>(fn: () => T): T {
     if (this.batching) return fn();
-    const before = this.doc.datas;
-    const acc = { kinds: new Set<ChangeKind>(), ids: [] as string[] };
+    const before = this.doc.dataList;
+    // `span`: where the batch's commits changed the records, from `before` to `at` (null once not known)
+    const acc = { kinds: new Set<ChangeKind>(), ids: [] as string[], span: { s: before.length, eb: before.length, ea: before.length } as Span | null, at: before };
     this.batching = acc;
     let out: T;
     try {
       out = fn();
     } catch (err) {
       this.batching = null;
-      if (this.doc.datas !== before) {
-        this.doc.datas = before;
+      if (this.doc.dataList !== before) {
+        this.doc.dataList = before;
         this.doc.rebuild();
         this.emit("all", []);
       }
@@ -1306,7 +1384,7 @@ export class Session implements EditSession {
     }
     this.batching = null;
     const kind: ChangeKind = acc.kinds.size === 1 ? [...acc.kinds][0] : "all";
-    if (this.record(before, this.doc.datas, kind, acc.ids)) {
+    if (this.record(before, this.doc.dataList, kind, acc.ids, acc.at === this.doc.dataList ? acc.span : null)) {
       this.announceTop();
       this.emit(kind, acc.ids);
     }
@@ -1316,13 +1394,13 @@ export class Session implements EditSession {
   followOn<T>(fn: () => T): T {
     const top = this.undoStack.at(-1);
     if (!top || top.header || this.batching) return this.batch(fn);
-    const before = spliced(this.doc.datas, top.start, top.added.length, top.removed);
+    const before = splicedChunked(this.doc.dataList, top.start, top.added.length, top.removed);
     const out = this.batch(fn);
     const joined = this.undoStack.at(-1);
     if (joined && joined !== top && !joined.header) {
       this.undoStack.splice(-2, 2);
       // the joined step is the first one's, under its name
-      if (this.record(before, this.doc.datas, top.kind === joined.kind ? top.kind : "all", [...top.ids, ...joined.ids]) && top.name) this.undoStack.at(-1)!.name = top.name;
+      if (this.record(before, this.doc.dataList, top.kind === joined.kind ? top.kind : "all", [...top.ids, ...joined.ids]) && top.name) this.undoStack.at(-1)!.name = top.name;
     }
     return out;
   }
@@ -1350,13 +1428,13 @@ export class Session implements EditSession {
     const steps = this.undoStack.slice(depth);
     if (steps.some((s) => s.header)) return;
     // the records as they were before the first of the steps: each turned back, newest first
-    let before: Uint8Array[] = this.doc.datas;
-    for (let i = steps.length - 1; i >= 0; i--) before = spliced(before, steps[i].start, steps[i].added.length, steps[i].removed);
+    let before: Chunked<Uint8Array> = this.doc.dataList;
+    for (let i = steps.length - 1; i >= 0; i--) before = splicedChunked(before, steps[i].start, steps[i].added.length, steps[i].removed);
     // peers and step listeners already have each step; only this session's undo changes, as in followOn
     this.undoStack.splice(depth);
     const kind = steps.every((s) => s.kind === steps[0].kind) ? steps[0].kind : "all";
     const name = steps.find((s) => s.name)?.name;
-    if (this.record(before, this.doc.datas, kind, steps.flatMap((s) => s.ids)) && name) this.undoStack.at(-1)!.name = name;
+    if (this.record(before, this.doc.dataList, kind, steps.flatMap((s) => s.ids)) && name) this.undoStack.at(-1)!.name = name;
   }
 
   get recordedSteps(): number {
@@ -1432,7 +1510,8 @@ export class Session implements EditSession {
 
   /** Copies of a template with new GUIDs, addresses and aux pointers.
    *  The root gets `owner` and next != 0. */
-  private instantiate(t: Template, owner: bigint): Uint8Array[] {
+  private instantiate(t: Template, owner: bigint, own = false): Uint8Array[] {
+    if (quickPlacing) return this.instantiateQuickly(t, owner, own);
     const addr = new Map<number, bigint>();
     return t.recs.map((src, i) => {
       const d = src.slice();
@@ -1450,6 +1529,36 @@ export class Session implements EditSession {
       }
       if (u64(d, 0x10) !== 0n) setU64(d, 0x10, this.freshAddr());
       if (hasGuid(d)) recOfData(d).guid = newGuid();
+      return d;
+    });
+  }
+
+  /**
+   * instantiate, to the byte, without a GUID's text made and read back for each record: each GUID's random bytes
+   * come from guidPool (the bytes newGuid's calls would draw, in the same order) and are written as the record keeps
+   * them; owners and addresses are written from their bytes. `own`: the template's
+   * records are its own, made for this call (plainMeshRecords's), so they are changed in place, not copied.
+   */
+  private instantiateQuickly(t: Template, owner: bigint, own: boolean): Uint8Array[] {
+    const recs = t.recs;
+    const ownerBytes = u64Bytes(owner);
+    const addr = new Map<number, Uint8Array>();
+    return recs.map((src, i) => {
+      const d = own ? src : src.slice();
+      const p = t.parent[i];
+      if (p < 0) {
+        putU64(d, 0x26, ownerBytes, owner);
+        setNext(d, true);
+      } else {
+        let a = addr.get(p);
+        if (a === undefined) {
+          a = u64Bytes(this.freshAddr());
+          addr.set(p, a);
+        }
+        putU64(d, 0x26, a);
+      }
+      if (d.length >= 0x18 ? d[0x10] | d[0x11] | d[0x12] | d[0x13] | d[0x14] | d[0x15] | d[0x16] | d[0x17] : u64(d, 0x10) !== 0n) setU64(d, 0x10, this.freshAddr());
+      if (hasGuid(d)) setNewGuid(d);
       return d;
     });
   }
@@ -1483,7 +1592,7 @@ export class Session implements EditSession {
     };
     // objects on layers first, then anything else (e.g. inside symbol definitions)
     for (const layer of this.doc.layerRecs) for (const r of objectWalk(layer)) consider(r, 0);
-    for (const r of this.doc.recs) if (r.parent && r.parent.type !== 31) consider(r, 100);
+    for (const r of this.doc.recChunks) if (r.parent && r.parent.type !== 31) consider(r, 100);
     for (const [type, { rec }] of best) this.templates.set(type, templateOf(rec));
     if (!this.templates.has(LOCUS)) this.templates.set(LOCUS, blankLocus());
     for (const [type, t] of builtinTemplates()) if (want.has(type) && !this.templates.has(type)) this.templates.set(type, t);
@@ -1615,7 +1724,7 @@ export class Session implements EditSession {
       writeBBox(next, box);
       p.set(def.index, next);
     }
-    const instances = this.doc.recs.filter(
+    const instances = this.doc.recChunks.filter(
       (r) => r.type === SYMBOL_INSTANCE && u16(r.data, 0x8e) === def.nameIndex && !p.isRemoved(r.index),
     );
     const moved: Rec[] = [];
@@ -1809,10 +1918,14 @@ export class Session implements EditSession {
 
   /** Each story level at a design layer named by a key of `layers` is at its value instead ("" for none). */
   private renameStoryLevels(p: Plan, layers: ReadonlyMap<string, string>): void {
-    for (const r of this.doc.recs) {
-      if (!isStory(r) || !readStory(r.data)?.levels.some((l) => layers.has(l.layer))) continue;
-      p.set(r.index, writeStory(p.cur(r.index), { layers }));
+    // the stories to write, then all of them written in one call (writeStories); a plan's set changes only its own record
+    const hit: number[] = [];
+    for (const r of this.doc.recChunks) {
+      if (isStory(r) && readStory(r.data)?.levels.some((l) => layers.has(l.layer))) hit.push(r.index);
     }
+    if (!hit.length) return;
+    const outs = writeStories(hit.map((i) => p.cur(i)), { layers });
+    hit.forEach((index, k) => p.set(index, outs[k]));
   }
 
   setLayerView(layerId: string, view: LayerView): void {
@@ -1895,7 +2008,7 @@ export class Session implements EditSession {
     const first = layers[0].index;
     const last = subtreeEnd(layers[layers.length - 1]);
     const block: Uint8Array[] = [];
-    for (const l of ordered) for (let i = l.index; i <= subtreeEnd(l); i++) block.push(this.doc.datas[i]);
+    for (const l of ordered) for (let i = l.index; i <= subtreeEnd(l); i++) block.push(this.doc.dataList.get(i)!);
     if (block.length !== last - first + 1) throw new Error("layers are not stored contiguously");
     const p = this.plan();
     p.remove(first, last);
@@ -1914,7 +2027,7 @@ export class Session implements EditSession {
   createStory(name: string, suffix: string, elevation: number): number {
     if (!Number.isFinite(elevation)) throw new Error("elevation must be a number");
     this.checkName(name);
-    const list = this.doc.recs.find((r) => isStoryList(r));
+    const list = this.doc.recChunks.find((r) => isStoryList(r));
     if (!list) throw new Error("this drawing has no story list");
     const first = list.children[0] ?? null;
     if (first && !isStory(first)) throw new Error("this drawing's story list holds something else");
@@ -1922,7 +2035,7 @@ export class Session implements EditSession {
     const index = this.freshName();
     setU16(d, 0x1a, index);
     setU64(d, 0x10, 0n);
-    recOfData(d).guid = newGuid();
+    setNewGuid(d);
     const p = this.plan();
     if (first) {
       // before the first, so the list's end stays where it is
@@ -2085,7 +2198,7 @@ export class Session implements EditSession {
     if (index === none) throw new Error('the "None" class can\'t be deleted');
     if (into !== undefined && (into === index || !this.doc.classRecs.has(into))) throw new Error(`no class #${into} to merge into`);
     const p = this.plan();
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r !== rec && r.type !== 55 && r.classIndex === index) setU32(p.mut(r.index), 0x20, into ?? none);
     }
     p.remove(rec.index, subtreeEnd(rec));
@@ -2118,7 +2231,7 @@ export class Session implements EditSession {
     const rec = this.doc.classRecs.get(index);
     if (!rec) throw new Error(`no class #${index}`);
     if (rec.data.length < CLASS_TEXTURE + 4) throw new Error("this class's record has no texture field");
-    if (texture !== 0 && !this.doc.recs.some((r) => r.type === TEXTURE && r.nameIndex === texture)) throw new Error(`no texture #${texture}`);
+    if (texture !== 0 && !this.doc.recChunks.some((r) => r.type === TEXTURE && r.nameIndex === texture)) throw new Error(`no texture #${texture}`);
     if (i32(rec.data, CLASS_TEXTURE) === texture) return;
     const p = this.plan();
     setI32(p.mut(rec.index), CLASS_TEXTURE, texture);
@@ -2149,7 +2262,7 @@ export class Session implements EditSession {
     const usualOf = (type: number): [number, number] => {
       if (!usual.has(type)) {
         const counts = new Map<string, number>();
-        for (const o of this.doc.recs) {
+        for (const o of this.doc.recChunks) {
           if (o.type !== type) continue;
           const like = textureDict(o);
           const l = like && partLike(like.data);
@@ -2281,7 +2394,7 @@ export class Session implements EditSession {
 
   heliodonTemplate(): string | null {
     const layers = new Set(this.doc.layers().flatMap((l) => (l.kind === "design" ? [this.doc.layerRec(l.id)] : [])));
-    const r = this.doc.recs.find((x) => x.type === PLUGIN && !!x.parent && layers.has(x.parent) && this.doc.pluginName(x) === HELIODON && copyable(x) && !!this.doc.heliodon(guidOf(x)));
+    const r = this.doc.recChunks.find((x) => x.type === PLUGIN && !!x.parent && layers.has(x.parent) && this.doc.pluginName(x) === HELIODON && copyable(x) && !!this.doc.heliodon(guidOf(x)));
     return r ? guidOf(r) : null;
   }
 
@@ -2485,14 +2598,14 @@ export class Session implements EditSession {
   }
 
   wallTemplates(): WallTemplate[] {
-    if (this.wallKinds?.recs !== this.doc.recs) this.wallKinds = { recs: this.doc.recs, list: this.findWallTemplates() };
+    if (this.wallKinds?.version !== this.doc.recsVersion) this.wallKinds = { version: this.doc.recsVersion, list: this.findWallTemplates() };
     return this.wallKinds.list;
   }
 
   private findWallTemplates(): WallTemplate[] {
     const kinds = new Map<string, WallTemplate>();
     const layers = new Set(this.doc.layers().flatMap((l) => (l.kind === "design" ? [this.doc.layerRec(l.id)] : [])));
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== WALL || !r.parent || !layers.has(r.parent)) continue;
       const id = guidOf(r);
       const w = this.doc.wall(id);
@@ -2511,14 +2624,14 @@ export class Session implements EditSession {
   }
 
   pluginKinds(): PluginKind[] {
-    if (this.plugKinds?.recs !== this.doc.recs) this.plugKinds = { recs: this.doc.recs, list: this.findPluginKinds() };
+    if (this.plugKinds?.version !== this.doc.recsVersion) this.plugKinds = { version: this.doc.recsVersion, list: this.findPluginKinds() };
     return this.plugKinds.list;
   }
 
   private findPluginKinds(): PluginKind[] {
     const kinds = new Map<string, PluginKind>();
     const layers = new Set(this.doc.layers().flatMap((l) => (l.kind === "design" ? [this.doc.layerRec(l.id)] : [])));
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== PLUGIN || !r.parent || !layers.has(r.parent)) continue;
       const name = this.doc.pluginName(r);
       if (!name || NOT_INSERTED.has(name)) continue;
@@ -2586,7 +2699,7 @@ export class Session implements EditSession {
     return this.batch(() => {
       const format = this.pluginFormat(name, fields);
       const fmt = this.doc.formatDef(format)!;
-      const defaults = this.doc.recs.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format)?.children.find((c) => c.type === RECORD);
+      const defaults = this.doc.formatRecs.get(format)?.children.find((c) => c.type === RECORD);
       const was = defaults ? readValues(defaults.data, fmt) : null;
       if (!defaults || !was) throw new Error(`the plug-in format "${name}" has no default values Rodeo can read`);
       const { owner, at: slot } = this.slot(layer);
@@ -2596,12 +2709,19 @@ export class Session implements EditSession {
       const p = this.plan();
       p.insert(slot, [d, term]);
       const id = recOfData(d).guid;
-      this.commit(p, "objects", [id]);
+      // a new object: no object of the drawing has its id, so the commit needn't look it up (insideSymbol)
+      this.commit(p, "objects", [id], true);
       // its parameters: the format's defaults, with the values given
       const q = this.plan();
       const body = encodeRecord(defaults.data, fmt, fmt.fields.map((f, i) => (Object.hasOwn(values, f.name) ? values[f.name] : was[i].value))).subarray(0x50);
-      this.addAux(q, this.object(id), this.newAux(RECORD, body));
-      this.commit(q, "objects", [id]);
+      // the object just put in is the record at its slot: no id lookup, which settles the object index
+      const put = this.doc.recAt(slot);
+      const rec = put && put.type === PLUGIN && guidOf(put) === id ? put : this.object(id);
+      this.addAux(q, rec, this.newAux(RECORD, body));
+      // what insideSymbol(id) would say of it, read from its record: an object in an open definition redraws its instances
+      let inside = false;
+      for (let r: Rec | null = rec; r; r = r.parent) if (r.type === 16) inside = true;
+      this.commit(q, inside ? "all" : "objects", [id], true);
       return id;
     });
   }
@@ -2645,7 +2765,7 @@ export class Session implements EditSession {
    */
   private growPluginFormat(format: number, name: string, fields: readonly PluginFieldSpec[]): void {
     if (!name.startsWith("Rodeo ")) return;
-    const rec = this.doc.recs.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
+    const rec = this.doc.formatRecs.get(format);
     const old = this.doc.formatDef(format);
     if (!rec || !old || old.fields.some((f) => !f.kind)) return;
     const missing = fields.filter((f) => !old.fields.some((g) => g.name === f.name));
@@ -2653,7 +2773,7 @@ export class Session implements EditSession {
     const defaults = rec.children.find((c) => c.type === RECORD);
     const was = defaults ? readValues(defaults.data, old) : null;
     if (!defaults || !was) return;
-    const records = this.doc.recs.filter((r) => r.type === RECORD && recordFormat(r.data) === format);
+    const records = this.doc.recChunks.filter((r) => r.type === RECORD && recordFormat(r.data) === format);
     const kept = records.map((r) => readValues(r.data, old));
     if (kept.some((v) => !v)) return;
     const specs: PluginFieldSpec[] = [...old.fields.map((f, i) => ({ name: f.name, type: f.type, value: was[i].value })), ...missing];
@@ -2733,21 +2853,21 @@ export class Session implements EditSession {
       const p = this.plan();
       // the 84-byte record that marks a path group: a header and its tag, as stored
       this.addAux(p, this.object(group), this.newAux(AUX_RECORD, new Uint8Array([0x67, 0x74, 0x61, 0x70])));
-      this.commit(p, "objects", [group]);
+      this.commit(p, "objects", [group], true);
       // in with what it holds already, all of which stays
       this.setPluginDrawing(id, [group], Number.MAX_SAFE_INTEGER);
     });
   }
 
   slabTemplates(): SlabTemplate[] {
-    if (this.slabKinds?.recs !== this.doc.recs) this.slabKinds = { recs: this.doc.recs, list: this.findSlabTemplates() };
+    if (this.slabKinds?.version !== this.doc.recsVersion) this.slabKinds = { version: this.doc.recsVersion, list: this.findSlabTemplates() };
     return this.slabKinds.list;
   }
 
   private findSlabTemplates(): SlabTemplate[] {
     const kinds = new Map<string, SlabTemplate>();
     const layers = new Set(this.doc.layers().flatMap((l) => (l.kind === "design" ? [this.doc.layerRec(l.id)] : [])));
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== PLUGIN || !r.parent || !layers.has(r.parent) || !stretchableSlab(this.doc, r)) continue;
       const id = guidOf(r);
       const field = this.doc.records(id).find((x) => x.parametric)?.fields.find((f) => f.name === "Style");
@@ -2848,7 +2968,7 @@ export class Session implements EditSession {
   }
 
   dimensionTemplate(): string | null {
-    if (this.dimKind?.recs !== this.doc.recs) this.dimKind = { recs: this.doc.recs, id: this.findDimensionTemplate() };
+    if (this.dimKind?.version !== this.doc.recsVersion) this.dimKind = { version: this.doc.recsVersion, id: this.findDimensionTemplate() };
     return this.dimKind.id;
   }
 
@@ -2857,7 +2977,7 @@ export class Session implements EditSession {
     // the first of the text size most share, on design layers if any are there (else in annotations
     // and plug-ins): the drawing's usual dimension standard
     const bySize = new Map<string, { id: string; count: number; onDesign: boolean }>();
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== DIMENSION) continue;
       const dim = linearDimension(r);
       const id = dim ? guidOf(r) : "";
@@ -4037,7 +4157,7 @@ export class Session implements EditSession {
       setOwner,
       refit: (p: PlanLike, recs: Rec[]) => self.refitGroups(p as Plan, recs),
       idOf: (d: Uint8Array) => recOfData(d).guid,
-      meshRecords: (owner: bigint, cls: number, faces: readonly (readonly number[])[]) => self.meshBlock(self.meshShell(), cls, owner, [faces], undefined, 0).block,
+      meshRecords: (owner: bigint, cls: number, faces: readonly (readonly number[])[]) => self.meshBlock(self.meshShell(), cls, owner, flatParts([faces]), undefined, 0).block,
     }))(this);
 
   wallInsertPlace(id: string): WallInsertPlace | null {
@@ -4546,7 +4666,7 @@ export class Session implements EditSession {
   }
 
   createSymbol(ids: string[], name: string, insertion?: Pt): string {
-    if (!this.doc.recs.some((r) => r.type === 54)) {
+    if (!this.doc.recChunks.some((r) => r.type === 54)) {
       return this.batch(() => {
         this.addSymbolLibrary();
         return this.createSymbol(ids, name, insertion);
@@ -4632,7 +4752,7 @@ export class Session implements EditSession {
       // with none gets a list of its own, the mapping alone in it with no next (a rectangle's in the
       // rosetta gradient sample ends with its last aux record, no terminator), under a new owner
       // right after the object, which opens it (records.ts)
-      const tpl = this.doc.recs.find((x) => x.type === FILL_MAPPING);
+      const tpl = this.doc.recChunks.find((x) => x.type === FILL_MAPPING);
       const first = r.children[0];
       const [d] = this.instantiate(tpl ? templateOf(tpl) : fillMappingTemplate(), first ? first.owner : this.freshAddr());
       writeFillMapping(d, points, map.shape);
@@ -4751,47 +4871,61 @@ export class Session implements EditSession {
   recalculateWorksheets(kept: ReadonlyMap<number, ReadonlyMap<string, string>> = new Map(), only?: readonly number[]): number {
     return this.batch(() => {
       const p = this.plan();
-      const ctx = this.recalcContext(p);
-      const changed = new Set<number>();
-      // a worksheet as the plan has it now
-      const view = (r: Rec): Rec => {
-        const v = new Rec(p.cur(r.index), r.index);
-        v.children = r.children.map(view);
-        return v;
-      };
-      const withBody = (old: Uint8Array, body: Uint8Array): Uint8Array => {
-        const d = concat([old.subarray(0, 0x50), body]);
-        setU64(d, 0, BigInt(d.length));
-        return d;
-      };
-      /** Works one worksheet out into the plan; true when it reads other worksheets' cells. */
-      const apply = (index: number, rec: Rec): boolean => {
-        const res = recalcSheet(view(rec), ctx, kept.get(index));
-        if (res.data) {
-          p.set(rec.index, res.data);
-          changed.add(index);
-        }
-        for (const [block, build] of res.blocks) {
-          const b = rec.children.find((c) => c.type === DATABASE_BLOCK && c.nameIndex === block);
-          const order = b?.children.find((c) => c.type === DATABASE_ORDER);
-          const objects = b?.children.find((c) => c.type === DATABASE_OBJECTS);
-          if (!b || !order || !objects) continue;
-          p.set(b.index, withBody(p.cur(b.index), build.body));
-          p.set(order.index, withBody(p.cur(order.index), build.order));
-          p.set(objects.index, withBody(p.cur(objects.index), build.objects));
-          changed.add(index);
-        }
-        return res.readsSheets;
-      };
-      const sheets = [...this.doc.worksheets].filter(([index]) => !only || only.includes(index));
-      // those that read other worksheets go again, once the others hold their new values
-      const again = sheets.filter(([index, rec]) => apply(index, rec));
-      for (const [index, rec] of again) apply(index, rec);
-      if (!changed.size) return 0;
+      // worked out in the module on its copy of the drawing (op 1093) when it can, else here
+      const held = this.doc.recalcWorksheetsHeld(kept, only);
+      let changed: readonly number[];
+      if (held) {
+        for (const [index, data] of held.sets) p.set(index, data);
+        changed = held.changed;
+      } else {
+        changed = this.recalcInPlan(p, kept, only);
+      }
+      if (!changed.length) return 0;
       this.commit(p, "all", []);
       for (const index of changed) this.fitWorksheetImages(index);
-      return changed.size;
+      return changed.length;
     });
+  }
+
+  /** recalculateWorksheets worked out here into `p`: the worksheets that changed, in the order they first changed. */
+  private recalcInPlan(p: Plan, kept: ReadonlyMap<number, ReadonlyMap<string, string>>, only?: readonly number[]): number[] {
+    const ctx = this.recalcContext(p);
+    const changed = new Set<number>();
+    // a worksheet as the plan has it now
+    const view = (r: Rec): Rec => {
+      const v = new Rec(p.cur(r.index), r.index);
+      v.children = r.children.map(view);
+      return v;
+    };
+    const withBody = (old: Uint8Array, body: Uint8Array): Uint8Array => {
+      const d = concat([old.subarray(0, 0x50), body]);
+      setU64(d, 0, BigInt(d.length));
+      return d;
+    };
+    /** Works one worksheet out into the plan; true when it reads other worksheets' cells. */
+    const apply = (index: number, rec: Rec): boolean => {
+      const res = recalcSheet(view(rec), ctx, kept.get(index));
+      if (res.data) {
+        p.set(rec.index, res.data);
+        changed.add(index);
+      }
+      for (const [block, build] of res.blocks) {
+        const b = rec.children.find((c) => c.type === DATABASE_BLOCK && c.nameIndex === block);
+        const order = b?.children.find((c) => c.type === DATABASE_ORDER);
+        const objects = b?.children.find((c) => c.type === DATABASE_OBJECTS);
+        if (!b || !order || !objects) continue;
+        p.set(b.index, withBody(p.cur(b.index), build.body));
+        p.set(order.index, withBody(p.cur(order.index), build.order));
+        p.set(objects.index, withBody(p.cur(objects.index), build.objects));
+        changed.add(index);
+      }
+      return res.readsSheets;
+    };
+    const sheets = [...this.doc.worksheets].filter(([index]) => !only || only.includes(index));
+    // those that read other worksheets go again, once the others hold their new values
+    const again = sheets.filter(([index, rec]) => apply(index, rec));
+    for (const [index, rec] of again) apply(index, rec);
+    return [...changed];
   }
 
   /** Resizes the worksheet images that show worksheet `index` to its grid as it is now, their top left corners staying. */
@@ -4801,7 +4935,7 @@ export class Session implements EditSession {
     if (!grid) return;
     const p = this.plan();
     let any = false;
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== WORKSHEET_IMAGE) continue;
       const img = readWorksheetImage(r.data);
       if (!img || img.worksheet !== index) continue;
@@ -4982,7 +5116,7 @@ export class Session implements EditSession {
     const text = encodeUtf16(name);
     // the records of `own`'s subtree go with it, so what they say doesn't count
     const [from, to] = own ? [own.index, subtreeEnd(own)] : [-1, -2];
-    return this.doc.recs.filter((r) => r.type !== 55 && !(r.index >= from && r.index <= to) && holdsText(r.data, text)).length;
+    return this.doc.recChunks.filter((r) => r.type !== 55 && !(r.index >= from && r.index <= to) && holdsText(r.data, text)).length;
   }
 
   /** Throws when a record other than the name table (and `own`'s subtree, deleted with it) holds `name` as text. */
@@ -4995,7 +5129,7 @@ export class Session implements EditSession {
 
   renameResource(index: number, name: string): void {
     const old = this.doc.names.get(index);
-    const res = this.doc.recs.find((r) => r.nameIndex === index && RESOURCE_TYPES.has(r.type));
+    const res = this.doc.recChunks.find((r) => r.nameIndex === index && RESOURCE_TYPES.has(r.type));
     if (old === undefined || !res) throw new Error(`no resource #${index}`);
     if (old === name) return;
     if (res.type === RECORD_FORMAT && readFormat(res.data).parametric) {
@@ -5039,7 +5173,7 @@ export class Session implements EditSession {
       } else if (r.kind === "story") {
         this.story(r.index);
       } else {
-        const res = this.doc.recs.find((x) => x.nameIndex === r.index && RESOURCE_TYPES.has(x.type));
+        const res = this.doc.recChunks.find((x) => x.nameIndex === r.index && RESOURCE_TYPES.has(x.type));
         if (old === undefined || !res) throw new Error(`no resource #${r.index}`);
         if (old !== r.name && res.type === RECORD_FORMAT && readFormat(res.data).parametric) {
           throw new Error(`"${old}" holds a plug-in's parameters and is named after the plug-in, so it can't be renamed`);
@@ -5091,7 +5225,7 @@ export class Session implements EditSession {
     const def = this.doc.symbols.get(index);
     if (!def) throw new Error(`no symbol definition #${index}`);
     const name = this.doc.names.get(index) ?? `Symbol ${index}`;
-    const placed = this.doc.recs.filter((r) => r.type === SYMBOL_INSTANCE && u16(r.data, 0x8e) === index).length;
+    const placed = this.doc.recChunks.filter((r) => r.type === SYMBOL_INSTANCE && u16(r.data, 0x8e) === index).length;
     if (placed) throw new Error(`"${name}" is placed ${placed === 1 ? "once" : `${placed} times`}; delete its instances first`);
     this.refuseNamed(name, "deleting");
     const p = this.plan();
@@ -5159,7 +5293,7 @@ export class Session implements EditSession {
   private unusedSymbols(): number[] {
     // the definitions placed inside each definition, and those placed outside any (null)
     const inside = new Map<number | null, Set<number>>();
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== SYMBOL_INSTANCE) continue;
       let host: number | null = null;
       for (let p = r.parent; p; p = p.parent) {
@@ -5188,12 +5322,12 @@ export class Session implements EditSession {
   private unusedClasses(): number[] {
     const none = this.doc.classIndexByName(NONE_CLASS);
     const used = new Set<number>();
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== 94 && r.type !== 55) used.add(r.classIndex);
       if (r.type === VIEWPORT) for (const e of viewportLists(r.data)?.classes ?? []) used.add(e.name);
     }
     // where a style keeps a class isn't known: any 16-bit value in one counts as a use
-    for (const style of this.doc.recs) {
+    for (const style of this.doc.recChunks) {
       if (!STYLE_TYPES.has(style.type)) continue;
       for (const r of style.walk()) for (let o = 0x50; o + 1 < r.data.length; o++) used.add(u16(r.data, o));
     }
@@ -5245,7 +5379,7 @@ export class Session implements EditSession {
     };
     gone.forEach(walk);
     if (!free.size) return;
-    for (const r of this.doc.recs) if (!doomed.has(r)) free.delete(r.nameIndex);
+    for (const r of this.doc.recChunks) if (!doomed.has(r)) free.delete(r.nameIndex);
     if (!free.size) return;
     const names = new Map(this.doc.names);
     for (const n of free) names.delete(n);
@@ -5601,7 +5735,7 @@ export class Session implements EditSession {
     const now = at ? (this.doc.names.get(at) ?? "") : "";
     if (next === now) return;
     // an entry another record names itself by too is left alone: this one gets its own
-    const shared = at !== 0 && this.doc.recs.some((o) => o !== r && o.nameIndex === at);
+    const shared = at !== 0 && this.doc.recChunks.some((o) => o !== r && o.nameIndex === at);
     const names = new Map(this.doc.names);
     const p = this.plan();
     if (next === "") {
@@ -5618,6 +5752,43 @@ export class Session implements EditSession {
     }
     this.writeNames(p, names);
     this.commit(p, "objects", [id]);
+  }
+
+  /**
+   * setObjectName for objects with no name yet, each in turn, as one change (see types.ts): a name is made as
+   * setObjectName makes it, the names' table is written once, and a name that can't be made (taken, a layer's name,
+   * empty, an object that is not there or is named already) is left out.
+   */
+  setObjectNames(list: readonly { readonly id: string; readonly name: string }[]): boolean[] {
+    const made: boolean[] = [];
+    const p = this.plan();
+    const names = new Map(this.doc.names);
+    const ids: string[] = [];
+    const used = new Set(names.values());
+    const taken = (name: string): boolean => used.has(name) || this.doc.layerRecs.some((l) => this.doc.layerName(l) === name);
+    for (const { id, name } of list) {
+      let ok = false;
+      try {
+        const r = this.object(id);
+        const next = name.trim();
+        if (r.nameIndex === 0 && next !== "" && !taken(next)) {
+          const index = this.freshName();
+          names.set(index, next);
+          used.add(next);
+          setU16(p.mut(r.index), 0x1a, index);
+          ids.push(id);
+          ok = true;
+        }
+      } catch {
+        // an object that is not there is left unnamed, as the rest are made
+      }
+      made.push(ok);
+    }
+    if (ids.length) {
+      this.writeNames(p, names);
+      this.commit(p, "objects", ids);
+    }
+    return made;
   }
 
   setObjectLayer(ids: string[], layerId: string): void {
@@ -5700,9 +5871,7 @@ export class Session implements EditSession {
     const name = this.doc.names.get(format) ?? `#${format}`;
     if (!fmt || fmt.parametric) throw new Error(`"${name}" is not a data record format`);
     // a format's own record holds its default values: an attached record starts as a copy of it
-    const defaults = this.doc.recs
-      .find((r) => r.type === RECORD_FORMAT && r.nameIndex === format)
-      ?.children.find((c) => c.type === RECORD);
+    const defaults = this.doc.formatRecs.get(format)?.children.find((c) => c.type === RECORD);
     if (!defaults) throw new Error(`the record format "${name}" has no default values`);
     const p = this.plan();
     const done: string[] = [];
@@ -5718,8 +5887,7 @@ export class Session implements EditSession {
 
   attachRecords(entries: readonly { id: string; format: number; fields: Readonly<Record<string, RecordValue>> }[]): void {
     // each format's definition and the defaults a new record copies, found once
-    const formatRecs = new Map<number, Rec>();
-    for (const r of this.doc.recs) if (r.type === RECORD_FORMAT && !formatRecs.has(r.nameIndex)) formatRecs.set(r.nameIndex, r);
+    const formatRecs = this.doc.formatRecs;
     const formats = new Map<number, { fmt: FormatDef; defaults: Uint8Array }>();
     const formatOf = (format: number): { fmt: FormatDef; defaults: Uint8Array } => {
       let f = formats.get(format);
@@ -5737,19 +5905,36 @@ export class Session implements EditSession {
     const byObject = new Map<string, Map<number, Record<string, RecordValue>>>();
     for (const { id, format, fields } of entries) {
       const mine = byObject.get(id) ?? byObject.set(id, new Map()).get(id)!;
-      mine.set(format, { ...mine.get(format), ...fields });
+      // a format's first entry for an object is taken as it is; a second one is merged into a copy (the same keys, in order)
+      const had = mine.get(format);
+      mine.set(format, had ? { ...had, ...fields } : fields);
     }
     const p = this.plan();
     const done: string[] = [];
+    // every record's values written in one batch (one call into the module when it is in use), then attached object by object
+    const batch = new WriteBatch();
+    const hadAt: (number | undefined)[] = [];
+    const objs: Rec[] = [];
     for (const [id, mine] of byObject) {
       const r = this.object(id);
-      const fresh: Uint8Array[] = [];
+      objs.push(r);
       for (const [format, fields] of mine) {
         const { fmt, defaults } = formatOf(format);
         const had = r.children.find((c) => c.type === RECORD && recordFormat(c.data) === format);
-        let data = had ? p.cur(had.index) : this.newAux(RECORD, defaults.subarray(0x50));
-        data = writeValues(data, fmt, fields);
-        if (had) p.set(had.index, data);
+        batch.add(had ? p.cur(had.index) : this.newAux(RECORD, defaults.subarray(0x50)), fmt, fields);
+        hadAt.push(had?.index);
+      }
+    }
+    const written = batch.run();
+    let k = 0;
+    let o = 0;
+    for (const [id, mine] of byObject) {
+      const r = objs[o++];
+      const fresh: Uint8Array[] = [];
+      for (let f = 0; f < mine.size; f++, k++) {
+        const data = written[k];
+        const had = hadAt[k];
+        if (had !== undefined) p.set(had, data);
         else fresh.push(data);
       }
       // with the other aux records, ahead of a drop shadow, which Vectorworks keeps last
@@ -5763,7 +5948,7 @@ export class Session implements EditSession {
     if (fields.some((f) => f.from !== undefined)) throw new Error("a new record format has no fields to keep");
     // a data record format with only its defaults under it: other children (a choice list) aren't copied;
     // a texture shader's format is not a template, so a drawing's own format stays out of the shader list
-    const tpl = this.doc.recs.find(
+    const tpl = this.doc.recChunks.find(
       (r) => r.type === RECORD_FORMAT && formatList(r) !== SHADER_LIST && !readFormat(r.data).parametric && r.children.length === 1 && r.children[0].type === RECORD,
     );
     // none to copy: a new one, first in the class list so that list's end stays as it is
@@ -5788,7 +5973,7 @@ export class Session implements EditSession {
   }
 
   editRecordFormat(format: number, fields: readonly RecordFieldSpec[]): void {
-    const rec = this.doc.recs.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
+    const rec = this.doc.recChunks.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
     const name = this.doc.names.get(format) ?? `#${format}`;
     if (!rec) throw new Error(`no record format #${format}`);
     const old = readFormat(rec.data);
@@ -5799,7 +5984,7 @@ export class Session implements EditSession {
     const p = this.plan();
     p.set(rec.index, data);
     const defaults = rec.children.find((c) => c.type === RECORD);
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== RECORD || recordFormat(r.data) !== format) continue;
       // the format's own record takes the defaults; an object's keeps its values for the kept fields
       const own = r === defaults;
@@ -5842,7 +6027,7 @@ export class Session implements EditSession {
   }
 
   deleteRecordFormat(format: number): void {
-    const rec = this.doc.recs.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
+    const rec = this.doc.recChunks.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
     const name = this.doc.names.get(format) ?? `#${format}`;
     if (!rec) throw new Error(`no record format #${format}`);
     if (readFormat(rec.data).parametric) throw new Error(`"${name}" holds a plug-in's parameters, which go with the plug-in`);
@@ -5850,7 +6035,7 @@ export class Session implements EditSession {
     const defaults = rec.children.find((c) => c.type === RECORD);
     const p = this.plan();
     // its records go from the objects that hold them
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== RECORD || r === defaults || recordFormat(r.data) !== format) continue;
       if (!r.parent || !this.dropRecord(p, r.parent, format)) throw new Error(`a record of "${name}" isn't held by an object, so the format can't be deleted`);
     }
@@ -5860,7 +6045,7 @@ export class Session implements EditSession {
 
   /** A data record format's own record, definition and default values; throws for a plug-in's parameters or a field openvwx can't read. */
   private dataFormat(format: number): { name: string; fmt: FormatDef; defaults: RecordField[]; own: Rec } {
-    const rec = this.doc.recs.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
+    const rec = this.doc.recChunks.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
     const name = this.doc.names.get(format) ?? `#${format}`;
     if (!rec) throw new Error(`no record format #${format}`);
     const fmt = readFormat(rec.data);
@@ -5876,7 +6061,7 @@ export class Session implements EditSession {
   private heldRecords(format: number): { record: Rec; holder: Rec }[] {
     const { name, own } = this.dataFormat(format);
     const out: { record: Rec; holder: Rec }[] = [];
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== RECORD || r === own || recordFormat(r.data) !== format) continue;
       if (!r.parent) throw new Error(`a record of "${name}" isn't held by an object`);
       out.push({ record: r, holder: r.parent });
@@ -5960,7 +6145,7 @@ export class Session implements EditSession {
     const rec = this.doc.worksheets.get(index);
     const name = this.doc.names.get(index) ?? `#${index}`;
     if (!rec) throw new Error(`no worksheet #${index}`);
-    const placed = this.doc.recs.filter((r) => r.type === WORKSHEET_IMAGE && readWorksheetImage(r.data)?.worksheet === index).length;
+    const placed = this.doc.recChunks.filter((r) => r.type === WORKSHEET_IMAGE && readWorksheetImage(r.data)?.worksheet === index).length;
     if (placed) throw new Error(`"${name}" is on ${placed === 1 ? "a sheet" : `sheets ${placed} times`}; delete it there first`);
     // its own cells may hold its name, as a title
     this.refuseNamed(name, "deleting", rec);
@@ -5973,17 +6158,17 @@ export class Session implements EditSession {
 
   /** The drawing's textures by name index and record formats by name, read again after a change. */
   private textureLookup(): { textures: Map<number, Rec>; formats: Map<string, Rec> } {
-    if (this.named?.recs !== this.doc.recs) {
+    if (this.named?.version !== this.doc.recsVersion) {
       const textures = new Map<number, Rec>();
       const formats = new Map<string, Rec>();
-      for (const r of this.doc.recs) {
+      for (const r of this.doc.recChunks) {
         if (r.type === TEXTURE && r.nameIndex) textures.set(r.nameIndex, r);
         else if (r.type === RECORD_FORMAT && r.nameIndex) {
           const name = this.doc.names.get(r.nameIndex);
           if (name !== undefined && !formats.has(name)) formats.set(name, r);
         }
       }
-      this.named = { recs: this.doc.recs, textures, formats };
+      this.named = { version: this.doc.recsVersion, textures, formats };
     }
     return this.named;
   }
@@ -6141,12 +6326,15 @@ export class Session implements EditSession {
     const old = f64(tex.data, TEXTURE_SIZE_AT);
     const inches = mm / 25.4;
     const p = this.plan();
-    p.set(tex.index, withF64(tex.data, TEXTURE_SIZE_AT, inches));
-    // the images that show the old size show the new one
+    // the images that show the old size show the new one: the texture and those images written in one call (withF64s)
+    const holders: Rec[] = [];
     for (const r of tex.walk()) {
       if (r === tex || r.type !== IMAGE_HOLDER) continue;
-      if (Math.abs(f64At(r.data, HOLDER_SIZE_AT) - old) <= 1e-9 * Math.abs(old)) p.set(r.index, withF64(r.data, HOLDER_SIZE_AT, inches));
+      if (Math.abs(f64At(r.data, HOLDER_SIZE_AT) - old) <= 1e-9 * Math.abs(old)) holders.push(r);
     }
+    const outs = withF64s([tex.data, ...holders.map((r) => r.data)], [TEXTURE_SIZE_AT, ...holders.map(() => HOLDER_SIZE_AT)], inches);
+    p.set(tex.index, outs[0]);
+    holders.forEach((r, k) => p.set(r.index, outs[k + 1]));
     this.commit(p, "all", []);
   }
 
@@ -6327,7 +6515,7 @@ export class Session implements EditSession {
 
   /** The resource record of `type` with name index `index`; `what` names the kind in the error. */
   private resource(type: number, index: number, what: string): Rec {
-    const r = this.doc.recs.find((x) => x.type === type && x.nameIndex === index);
+    const r = this.doc.recChunks.find((x) => x.type === type && x.nameIndex === index);
     if (!r) throw new Error(`no ${what} #${index}`);
     return r;
   }
@@ -6408,7 +6596,7 @@ export class Session implements EditSession {
     }
     const classes = [...this.doc.classRecs.values()].filter((c) => c.data.length >= classAt + bytes && read(c.data, classAt) === want).length;
     let components = 0;
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== COMPONENTS || r.data.length < COMPONENT_BLOCKS) continue;
       for (let i = 0, n = u16(r.data, COMPONENT_COUNT); i < n; i++) {
         const b = COMPONENT_BLOCKS + i * COMPONENT_SIZE;
@@ -6421,7 +6609,7 @@ export class Session implements EditSession {
       components && `${components} wall, slab or roof component${components === 1 ? "" : "s"}`,
     ].filter(Boolean);
     if (uses.length) throw new Error(`${uses.join(" and ")} ${doing} "${name}"; give them ${instead} first`);
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (!STYLE_TYPES.has(r.type)) continue;
       for (const q of r.walk()) {
         if (q.type === COMPONENTS || q.type === PREVIEW) continue;
@@ -6434,7 +6622,7 @@ export class Session implements EditSession {
   }
 
   createHatch(name: string, hatch: HatchFill, previews: ReadonlyMap<number, Uint8Array>, like?: number): number {
-    const tpl = like === undefined ? this.doc.recs.find((r) => r.type === HATCH && r.nameIndex !== 0) : this.resource(HATCH, like, "hatch");
+    const tpl = like === undefined ? this.doc.recChunks.find((r) => r.type === HATCH && r.nameIndex !== 0) : this.resource(HATCH, like, "hatch");
     if (!tpl) return this.addBuiltinResource(hatchTemplate(), name, (d) => writeHatch(d, hatch), previews);
     return this.copyResource(tpl, name, (d) => writeHatch(d, hatch), previews, like !== undefined);
   }
@@ -6454,10 +6642,10 @@ export class Session implements EditSession {
 
   createGradient(name: string, stops: readonly GradientStop[], previews: ReadonlyMap<number, Uint8Array>, like?: number): number {
     if (like !== undefined) return this.copyResource(this.resource(GRADIENT, like, "gradient"), name, (d) => writeGradient(d, stops), previews, true);
-    const gradient = this.doc.recs.find((r) => r.type === GRADIENT && r.nameIndex !== 0);
+    const gradient = this.doc.recChunks.find((r) => r.type === GRADIENT && r.nameIndex !== 0);
     if (gradient) return this.copyResource(gradient, name, (d) => writeGradient(d, stops), previews, false);
     // a drawing with none yet: a hatch's header and previews (the same two sizes) around the stops
-    const hatch = this.doc.recs.find((r) => r.type === HATCH && r.nameIndex !== 0);
+    const hatch = this.doc.recChunks.find((r) => r.type === HATCH && r.nameIndex !== 0);
     if (!hatch) return this.addBuiltinResource(hatchTemplate(), name, (d) => newGradient(d, stops), previews);
     return this.copyResource(hatch, name, (d) => newGradient(d, stops), previews, false);
   }
@@ -6476,7 +6664,7 @@ export class Session implements EditSession {
   }
 
   createLineType(name: string, dashes: readonly number[], previews: ReadonlyMap<number, Uint8Array>, like?: number): number {
-    const tpl = like === undefined ? this.doc.recs.find((r) => r.type === LINE_TYPE && r.nameIndex !== 0) : this.resource(LINE_TYPE, like, "line type");
+    const tpl = like === undefined ? this.doc.recChunks.find((r) => r.type === LINE_TYPE && r.nameIndex !== 0) : this.resource(LINE_TYPE, like, "line type");
     if (!tpl) return this.addBuiltinResource(lineTypeTemplate(), name, (d) => writeLineType(d, dashes), previews);
     return this.copyResource(tpl, name, (d) => writeLineType(d, dashes), previews, like !== undefined);
   }
@@ -6499,7 +6687,7 @@ export class Session implements EditSession {
   /** Text records that follow the text style `index`: by name, or as their class's text style. */
   private textsFollowing(index: number): Rec[] {
     const byClass = new Set([...this.doc.classRecs.values()].filter((c) => c.data.length >= CLASS_TEXT_STYLE + 4 && i32(c.data, CLASS_TEXT_STYLE) === index).map((c) => c.nameIndex));
-    return this.doc.recs.filter((r) => {
+    return this.doc.recChunks.filter((r) => {
       if (r.type !== 10) return false;
       const style = shapeOf(r)?.textStyle;
       return style === index || (style === TEXT_STYLE_BY_CLASS && byClass.has(r.classIndex));
@@ -6514,10 +6702,10 @@ export class Session implements EditSession {
     if (like !== undefined) {
       return this.copyResource(this.resource(TEXT_STYLE_TYPE, like, "text style"), name, (d, p) => writeTextStyle(d, this.textStyleDef(p, style)), previews, true);
     }
-    const first = this.doc.recs.find((r) => r.type === TEXT_STYLE_TYPE && r.nameIndex !== 0);
+    const first = this.doc.recChunks.find((r) => r.type === TEXT_STYLE_TYPE && r.nameIndex !== 0);
     if (first) return this.copyResource(first, name, (d, p) => writeTextStyle(d, this.textStyleDef(p, style)), previews, false);
     // a drawing with none yet: a hatch's or gradient's header and previews (the same two sizes)
-    const tpl = this.doc.recs.find((r) => (r.type === HATCH || r.type === GRADIENT) && r.nameIndex !== 0);
+    const tpl = this.doc.recChunks.find((r) => (r.type === HATCH || r.type === GRADIENT) && r.nameIndex !== 0);
     if (!tpl) return this.addBuiltinResource(hatchTemplate(), name, (d, p) => newTextStyle(d, this.textStyleDef(p, style)), previews);
     return this.copyResource(tpl, name, (d, p) => newTextStyle(d, this.textStyleDef(p, style)), previews, false);
   }
@@ -6554,7 +6742,7 @@ export class Session implements EditSession {
   deleteTextStyle(index: number): void {
     const rec = this.resource(TEXT_STYLE_TYPE, index, "text style");
     const name = this.doc.names.get(index) ?? `#${index}`;
-    const texts = this.doc.recs.filter((r) => r.type === 10 && shapeOf(r)?.textStyle === index).length;
+    const texts = this.doc.recChunks.filter((r) => r.type === 10 && shapeOf(r)?.textStyle === index).length;
     const classes = [...this.doc.classRecs.values()].filter((c) => c.data.length >= CLASS_TEXT_STYLE + 4 && i32(c.data, CLASS_TEXT_STYLE) === index).length;
     const uses = [texts && `${texts} text${texts === 1 ? "" : "s"}`, classes && `${classes} class${classes === 1 ? "" : "es"}`].filter(Boolean);
     if (uses.length) throw new Error(`${uses.join(" and ")} follow "${name}"; give them another text style first`);
@@ -6767,7 +6955,7 @@ export class Session implements EditSession {
 
   /** The records a new viewport is made from: a plan viewport of the drawing's with its annotations and crop taken out, or built-in ones. */
   private viewportShell(): Template {
-    const tpl = this.doc.recs.find((r) => r.type === VIEWPORT && viewportScaleAt(r.data) !== null && viewportIsPlan(r.data) && viewportListAt(r.data) !== null);
+    const tpl = this.doc.recChunks.find((r) => r.type === VIEWPORT && viewportScaleAt(r.data) !== null && viewportIsPlan(r.data) && viewportListAt(r.data) !== null);
     if (!tpl) return builtinViewportShell();
     const inside = new Set(tpl.children.filter((c) => c.type === 11).flatMap((g) => objectChildren(g)));
     return templateOf(tpl, (r) => inside.has(r));
@@ -6882,7 +7070,7 @@ export class Session implements EditSession {
     const d = new Uint8Array(0x50 + body.length);
     let like = this.auxHeaders.get(type);
     if (like === undefined) {
-      like = this.doc.recs.find((r) => r.type === type)?.data.slice(0, 0x50) ?? null;
+      like = this.doc.recChunks.find((r) => r.type === type)?.data.slice(0, 0x50) ?? null;
       this.auxHeaders.set(type, like);
     }
     if (like) {
@@ -6895,7 +7083,7 @@ export class Session implements EditSession {
     setU64(d, 0x10, 0n);
     d.fill(0, 0x48, 0x50);
     d.set(body, 0x50);
-    recOfData(d).guid = newGuid();
+    setNewGuid(d);
     return d;
   }
 
@@ -7175,8 +7363,8 @@ export class Session implements EditSession {
 
   /** The symbol definition new ones are cloned from: one at the top of the resource library, best one with no records attached and no geometry kept among its aux records. */
   private symbolTemplate(): { tpl: Rec | null; sibling: Rec } {
-    const lib = this.doc.recs.find((r) => r.type === 54);
-    const defs = this.doc.recs.filter((r) => r.type === 16);
+    const lib = this.doc.recChunks.find((r) => r.type === 54);
+    const defs = this.doc.recChunks.filter((r) => r.type === 16);
     if (!lib) throw new Error("this file has no resource library");
     const sibling = lib.children.find((c) => c.type === 16 || c.type === 92) ?? lib.children.at(-1);
     if (!sibling) throw new Error("the resource library has no end");
@@ -7189,7 +7377,7 @@ export class Session implements EditSession {
 
   /** A drawing's first symbol: an empty resource library among the root's document data, before its classes. */
   private addSymbolLibrary(): void {
-    const classes = this.doc.recs.find((r) => r.type === 57);
+    const classes = this.doc.recChunks.find((r) => r.type === 57);
     if (!classes) throw new Error("this file has no class list to put a resource library beside");
     const p = this.plan();
     p.insert(classes.index, this.instantiate(symbolLibraryTemplate(), classes.owner));
@@ -7201,7 +7389,12 @@ export class Session implements EditSession {
     for (const layer of this.doc.layerRecs) {
       for (const r of objectWalk(layer)) {
         // one with a record attached would pass it on to the new group
-        if (r.type === 11 && r.children.at(-1)?.type === 0 && (!best || auxCount(r) < auxCount(best)) && !r.children.slice(0, auxCount(r)).some((c) => c.type === RECORD)) best = r;
+        if (r.type === 11 && r.children.at(-1)?.type === 0 && (!best || auxCount(r) < auxCount(best)) && !r.children.slice(0, auxCount(r)).some((c) => c.type === RECORD)) {
+          best = r;
+          // no group has fewer aux records than none, and the first with none is the one the walk keeps: stop there
+          // (a drawing of a million records is walked whole otherwise, for every group a change makes)
+          if (auxCount(r) === 0) return this.shellOf(r);
+        }
       }
     }
     if (!best) return builtinTemplates().get(11)!;
@@ -7218,7 +7411,7 @@ export class Session implements EditSession {
     }
     const p = this.plan();
     const id = this.groupIn(p, ids);
-    this.commit(p, "objects", [id]);
+    this.commit(p, "objects", [id], true);
     return id;
   }
 
@@ -7692,7 +7885,7 @@ export class Session implements EditSession {
     if (!readClipboard(data, this.drawing).length) throw new Error("the symbol is empty");
     this.addClassesFor(data);
     // a new definition goes at the top level of the resource library, cloned from one already there
-    if (!this.doc.recs.some((r) => r.type === 54)) this.addSymbolLibrary();
+    if (!this.doc.recChunks.some((r) => r.type === 54)) this.addSymbolLibrary();
     const { tpl, sibling } = this.symbolTemplate();
     const shell = this.instantiate(tpl ? this.shellOf(tpl) : symbolDefinitionTemplate(), sibling.owner);
     const index = this.freshName();
@@ -7821,8 +8014,8 @@ export class Session implements EditSession {
   /** A 3D polygon's record of the drawing's up to its points, to make new ones with; the built-in one when it has none. */
   private poly3dHead(): Uint8Array {
     const tpl =
-      this.doc.recs.find((r) => r.type === POLY3D && r.data.length >= POLY3D_VERTS && r.data[POLY3D_CLOSED] === 1) ??
-      this.doc.recs.find((r) => r.type === POLY3D && r.data.length >= POLY3D_VERTS);
+      this.doc.recChunks.find((r) => r.type === POLY3D && r.data.length >= POLY3D_VERTS && r.data[POLY3D_CLOSED] === 1) ??
+      this.doc.recChunks.find((r) => r.type === POLY3D && r.data.length >= POLY3D_VERTS);
     return tpl ? tpl.data.slice(0, POLY3D_VERTS) : builtinPoly3dHead();
   }
 
@@ -8096,7 +8289,7 @@ export class Session implements EditSession {
     for (const c of typeof cls === "number" ? [cls] : cls) if (!this.doc.classRecs.has(c)) throw new Error(`no class #${c}`);
     const { owner, at } = this.slot(layer);
     const naming = this.newNames();
-    const { block, roots } = this.meshBlock(this.meshShell(), cls, owner, parts, attrs, layerElevationOf(layer), undefined, names && ((i) => naming.index(names[i])));
+    const { block, roots } = this.meshBlock(this.meshShell(), cls, owner, flatParts(parts), attrs, layerElevationOf(layer), undefined, names && ((i) => naming.index(names[i])));
     if (!roots.length) throw new Error("none of the parts has a face");
     const p = this.plan();
     p.insert(at, block);
@@ -8183,7 +8376,7 @@ export class Session implements EditSession {
     for (const set of sets) {
       const g = this.instantiate(groupTpl, inner(outer));
       const names = set.names;
-      const { block, roots } = this.meshBlock(shell, set.classes ?? cls, inner(g), set.parts, set.attrs, layerElevationOf(layer), undefined, names && ((i) => naming.index(names[i])));
+      const { block, roots } = this.meshBlock(shell, set.classes ?? cls, inner(g), flatParts(set.parts), set.attrs, layerElevationOf(layer), undefined, names && ((i) => naming.index(names[i])));
       if (!roots.length) continue;
       count += roots.length;
       made.push({ recs: wrap(g, block, roots, set.name), root: g[0] });
@@ -8221,7 +8414,7 @@ export class Session implements EditSession {
     options: { loose?: boolean } = {},
   ): { id: string; ids: string[]; meshes: number; instances: number; lines: number; loci: number; flat: number; symbols: number[] } {
     // a drawing's first symbols need a resource library to go in
-    if (model.symbols.length && !this.doc.recs.some((r) => r.type === 54)) {
+    if (model.symbols.length && !this.doc.recChunks.some((r) => r.type === 54)) {
       return this.batch(() => {
         this.addSymbolLibrary();
         return this.addMeshModel(layerId, model, classIndex, options);
@@ -8296,7 +8489,7 @@ export class Session implements EditSession {
         for (const r of made.block) recs.push(r);
         for (const r of made.roots) roots.push(r);
         meshes += made.roots.length;
-        for (const part of n.parts) for (const f of part) box = growBox3(box, f);
+        box = growBoxParts(box, n.parts);
       }
       for (const q of n.lines ?? []) {
         if (q.points.length < 6 || q.points.length % 3 !== 0 || !q.points.every(Number.isFinite)) continue;
@@ -8438,6 +8631,11 @@ export class Session implements EditSession {
     };
     const { owner, at } = this.slot(layer);
     const elevation = layerElevationOf(layer);
+    // the whole call's plain parts made in one op (vwx.wasm's 925), before any record is drawn: they draw no GUIDs
+    // each element's parts held flat, once: the op and meshBlock both read them so
+    const flat = new Map<MeshElement, readonly PartFaces[]>();
+    for (const e of elements) if (!("symbol" in e)) flat.set(e, e.parts);
+    const plain = quickPlacing && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS ? plainCallParts(shell, elements, none, elevation, flat) : null;
     const block: Uint8Array[] = [];
     const tops: Uint8Array[] = [];
     const ids = elements.map((e) => {
@@ -8463,7 +8661,7 @@ export class Session implements EditSession {
       }
       const g = e.parts.length > 1 && groupTpl ? this.instantiate(groupTpl, owner) : null;
       const term = g?.[g.length - 1];
-      const made = this.meshBlock(shell, cls, term ? u64(term, 0x26) : owner, e.parts, e.attrs, elevation, e);
+      const made = this.meshBlock(shell, cls, term ? u64(term, 0x26) : owner, flat.get(e)!, e.attrs, elevation, e, undefined, plain?.get(e));
       if (!made.roots.length) return "";
       let top: Uint8Array;
       if (!g || !term || made.roots.length === 1) {
@@ -8502,7 +8700,7 @@ export class Session implements EditSession {
   addMeshSymbols(defs: readonly MeshSymbolSpec[]): number[] {
     if (!defs.length) return [];
     // a drawing's first symbols need a resource library to go in
-    if (!this.doc.recs.some((r) => r.type === 54)) {
+    if (!this.doc.recChunks.some((r) => r.type === 54)) {
       return this.batch(() => {
         this.addSymbolLibrary();
         return this.addMeshSymbols(defs);
@@ -8550,11 +8748,12 @@ export class Session implements EditSession {
     shell: MeshShell,
     cls: number | readonly number[],
     owner: bigint,
-    parts: readonly (readonly (readonly number[])[])[],
+    parts: readonly PartFaces[],
     attrs: Partial<Attributes> | readonly (Partial<Attributes> | undefined)[] | undefined,
     elevation: number,
     maps?: Pick<MeshNode, "textures" | "uvs">,
     nameOf?: (part: number) => number,
+    plain?: readonly (Template | null | undefined)[],
   ): { block: Uint8Array[]; roots: Uint8Array[] } {
     const block: Uint8Array[] = [];
     const roots: Uint8Array[] = [];
@@ -8565,19 +8764,36 @@ export class Session implements EditSession {
       if (a) writeAttrs(like, a);
       const texture = maps?.textures?.[i];
       const uvs = texture !== undefined && texture > 0 ? maps?.uvs?.[i] : undefined;
+      const partCls = typeof cls === "number" ? cls : cls[i];
+      if (quickPlacing && !uvs && !faces.nested && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS) {
+        // a part without a texture: its records made in one pass (meshPlace.ts), the same bytes
+        // raised to the layer's elevation as it is made (liftRecord's); the call's own made in one op where it sent them (plainCallParts)
+        const sent = plain?.[i];
+        const t = sent !== undefined ? sent : plainMeshRecords(shell, partCls, like, faces, meshPieces, elevation);
+        if (!t) continue;
+        const made = this.instantiate(t, owner, true);
+        if (nameOf) setU16(made[0], 0x1a, nameOf(i));
+        for (const rec of made) block.push(rec);
+        roots.push(made[0]);
+        continue;
+      }
       const pieces: { like: Uint8Array; corners: number[]; uvs?: number[] }[] = [];
-      faces.forEach((f, k) => {
-        if (f.length % 3 !== 0 || !f.every(Number.isFinite)) return;
+      // a face's corners as an array, for meshPieces and the texture places (the quick way above never makes one): the
+      // caller's own array where the part came as arrays (a hole in one is skipped as forEach skipped it)
+      const nFaces = faces.nested ? faces.nested.length : faces.starts.length - 1;
+      for (let k = 0; k < nFaces; k++) {
+        const f = faces.nested ? faces.nested[k] : Array.from(faces.xyz.subarray(faces.starts[k], faces.starts[k + 1]));
+        if (f === undefined || f.length % 3 !== 0 || !f.every(Number.isFinite)) continue;
         const at = uvs?.[k];
         const mapped = at && at.length === (2 * f.length) / 3 && at.every(Number.isFinite) ? at : undefined;
         // a piece's corners are some of its face's, each with the face's (u, v) there
         for (const corners of meshPieces([...f])) pieces.push(mapped ? { like, corners, uvs: cornerUvs(f, mapped, corners) } : { like, corners });
-      });
+      }
       if (!pieces.length) continue;
       const made = this.instantiate(
         meshRecords(
           shell,
-          typeof cls === "number" ? cls : cls[i],
+          partCls,
           like,
           pieces,
           uvs ? { texture: texture!, aux: (body) => this.newAux(AUX_RECORD, body) } : undefined,
@@ -8604,8 +8820,8 @@ export class Session implements EditSession {
 
   canCreateSymbols(): boolean {
     try {
-      if (this.doc.recs.some((r) => r.type === 54)) this.symbolTemplate();
-      else if (!this.doc.recs.some((r) => r.type === 57)) return false;
+      if (this.doc.recChunks.some((r) => r.type === 54)) this.symbolTemplate();
+      else if (!this.doc.recChunks.some((r) => r.type === 57)) return false;
       this.template(SYMBOL_INSTANCE);
       return true;
     } catch {
@@ -8619,7 +8835,7 @@ export class Session implements EditSession {
    */
   private meshShell(): MeshShell {
     const plainFace = (r: Rec): Rec | undefined => objectChildren(r).find((c) => c.type === MESH_FACE && c.data.length >= FACE_CORNERS && u64(c.data, 0x10) === 0n);
-    const tpl = this.doc.recs.find((r) => r.type === MESH && r.data.length >= MESH_VERTS && r.children.at(-1)?.type === 0 && plainFace(r));
+    const tpl = this.doc.recChunks.find((r) => r.type === MESH && r.data.length >= MESH_VERTS && r.children.at(-1)?.type === 0 && plainFace(r));
     if (!tpl) return builtinMeshShell();
     return { head: tpl.data.slice(0, MESH_VERTS), face: plainFace(tpl)!.data.slice(0, FACE_CORNERS), term: tpl.children.at(-1)!.data.slice() };
   }
@@ -9130,7 +9346,7 @@ export class Session implements EditSession {
   private extrudeShell(): Template {
     const tdmd = (c: Rec): boolean => c.type === AUX_RECORD && c.data.length >= 0x54 && String.fromCharCode(...c.data.subarray(0x50, 0x54)) === "TDMD";
     const plain = (r: Rec): boolean => r.children.slice(0, auxCount(r)).every(tdmd);
-    const all = this.doc.recs.filter((r) => r.type === EXTRUDE && r.children.at(-1)?.type === 0);
+    const all = this.doc.recChunks.filter((r) => r.type === EXTRUDE && r.children.at(-1)?.type === 0);
     const bodiless = all.filter((r) => !r.children.some((c) => c.type === BODY));
     const tpl = bodiless.find(plain) ?? all.find(plain) ?? bodiless[0] ?? all[0];
     if (!tpl) return builtinExtrudeShell();
@@ -9206,7 +9422,7 @@ const FILL_KINDS: ReadonlySet<string> = new Set(["hatch", "tile", "gradient", "i
 type Box3 = readonly number[];
 
 /** `box` grown to take in flat x, y, z triples. */
-function growBox3(box: Box3 | null, xyz: ArrayLike<number>): Box3 | null {
+export function growBox3(box: Box3 | null, xyz: ArrayLike<number>): Box3 | null {
   if (xyz.length < 3) return box;
   const b = box ? [...box] : [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (let i = 0; i + 2 < xyz.length; i += 3) {
@@ -9218,13 +9434,111 @@ function growBox3(box: Box3 | null, xyz: ArrayLike<number>): Box3 | null {
   return b;
 }
 
-function unionBox3(a: Box3 | null, b: Box3 | null): Box3 | null {
+/**
+ * growBox3 over every face of a part held flat, face by face (each face's whole corners): the same box as growing it
+ * by each face in turn, with no array a face is made for.
+ */
+export function growBoxFaces(box: Box3 | null, part: FlatFaces): Box3 | null {
+  const out = wasm.call(1416, [box, part]);
+  return out === NO_WASM ? growBoxFacesTs(box, part) : (out as Box3 | null);
+}
+
+/** The TypeScript body of growBoxFaces: the fallback (no module, or a hand-off). */
+export function growBoxFacesTs(box: Box3 | null, part: FlatFaces): Box3 | null {
+  let b: number[] | null = box ? [...box] : null;
+  const xyz = part.xyz;
+  const starts = part.starts;
+  for (let fi = 0; fi + 1 < starts.length; fi++) {
+    for (let i = starts[fi]; i + 2 < starts[fi + 1]; i += 3) {
+      if (!b) b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (let k = 0; k < 3; k++) {
+        b[k] = Math.min(b[k], xyz[i + k]);
+        b[k + 3] = Math.max(b[k + 3], xyz[i + k]);
+      }
+    }
+  }
+  return b;
+}
+
+/**
+ * growBoxFaces over every part of a node in turn: the same box as growing it by each part in order, but one call for the
+ * lot (op 1430, small_logic.rs) instead of one per part. The parts go as flat arrays with each part's offsets, so each is
+ * grown on its own points and face starts exactly as growBoxFaces grows it. A part whose face starts are not unsigned
+ * 32-bit integers, or a drawing whose points don't fit 32-bit offsets, goes the TypeScript way.
+ */
+export function growBoxParts(box: Box3 | null, parts: readonly FlatFaces[]): Box3 | null {
+  const input = growBoxInput(parts);
+  if (!input) return growBoxPartsTs(box, parts);
+  const out = wasm.call(1430, [box, input.xyz, input.starts, input.xyzAt, input.startsAt]);
+  return out === NO_WASM ? growBoxPartsTs(box, parts) : (out as Box3 | null);
+}
+
+/** The TypeScript body of growBoxParts: growBoxFacesTs for each part in turn (the fallback, and the oracle). */
+export function growBoxPartsTs(box: Box3 | null, parts: readonly FlatFaces[]): Box3 | null {
+  let b = box;
+  for (const part of parts) b = growBoxFacesTs(b, part);
+  return b;
+}
+
+/** The parts as growBoxParts's module input: their points and face starts end to end, and where each part's begin; null where they can't cross. */
+export function growBoxInput(parts: readonly FlatFaces[]): { xyz: Float64Array; starts: Uint32Array; xyzAt: Uint32Array; startsAt: Uint32Array } | null {
+  let nx = 0;
+  let ns = 0;
+  for (const p of parts) {
+    nx += p.xyz.length;
+    ns += p.starts.length;
+  }
+  if (nx > 0xffffffff || ns > 0xffffffff) return null;
+  const xyz = new Float64Array(nx);
+  const starts = new Uint32Array(ns);
+  const xyzAt = new Uint32Array(parts.length + 1);
+  const startsAt = new Uint32Array(parts.length + 1);
+  let x = 0;
+  let s = 0;
+  for (let k = 0; k < parts.length; k++) {
+    const p = parts[k]!;
+    for (let i = 0; i < p.starts.length; i++) {
+      const v = p.starts[i]!;
+      if (!Number.isInteger(v) || v < 0 || v > 0xffffffff) return null;
+      starts[s + i] = v;
+    }
+    xyz.set(p.xyz, x);
+    x += p.xyz.length;
+    s += p.starts.length;
+    xyzAt[k + 1] = x;
+    startsAt[k + 1] = s;
+  }
+  return { xyz, starts, xyzAt, startsAt };
+}
+
+/**
+ * A part as meshBlock reads it: its faces flat. A part given as arrays (addMeshes and its kin take them so) with a hole
+ * or a value that is not a number keeps its arrays in `nested` and goes the nested way, as before (its holes can't be
+ * held flat); every other part is plain flat faces, and the quick way makes it.
+ */
+export type PartFaces = FlatFaces & { readonly nested?: readonly (readonly number[] | undefined)[] };
+
+/** A call's parts, each given as one array a face (addMeshes and its kin take them so), held as meshBlock reads them. */
+export function flatParts(parts: readonly (readonly (readonly number[])[])[]): PartFaces[] {
+  const out = wasm.call(1420, [parts]);
+  return out === NO_WASM ? flatPartsTs(parts) : (out as PartFaces[]);
+}
+
+/** The TypeScript body of flatParts: the fallback (no module, or a hand-off). */
+export function flatPartsTs(parts: readonly (readonly (readonly number[])[])[]): PartFaces[] {
+  return parts.map((p): PartFaces => {
+    const flat = flatFaces(p);
+    return plainFacesOk(p) ? flat : { xyz: flat.xyz, starts: flat.starts, nested: p };
+  });
+}
+
+export function unionBox3(a: Box3 | null, b: Box3 | null): Box3 | null {
   if (!a || !b) return a ?? b;
   return [0, 1, 2, 3, 4, 5].map((k) => (k < 3 ? Math.min(a[k], b[k]) : Math.max(a[k], b[k])));
 }
 
 /** The box round `box`'s corners carried by m (rows: the x, y and z axes' images, then the offset). */
-function placeBox3(box: Box3 | null, m: readonly number[]): Box3 | null {
+export function placeBox3(box: Box3 | null, m: readonly number[]): Box3 | null {
   if (!box) return null;
   const corners: number[] = [];
   for (const x of [box[0], box[3]]) {
@@ -9239,7 +9553,7 @@ function placeBox3(box: Box3 | null, m: readonly number[]): Box3 | null {
  * How a symbol instance's or plug-in's 4 × 3 matrix at `at` places what it holds in z: the height
  * it raises it by (0 for none) when it neither tilts nor stretches it, else null.
  */
-function placementIn3D(d: Uint8Array, at: number): number | null {
+export function placementIn3D(d: Uint8Array, at: number): number | null {
   if (d.length < at + 96) return 0;
   const m = (row: number, col: number): number => f64(d, at + 24 * row + 8 * col);
   const flat = [m(0, 2), m(1, 2), m(2, 0), m(2, 1), m(2, 2) - 1].every((v) => Math.abs(v) <= 1e-12);
@@ -9248,7 +9562,7 @@ function placementIn3D(d: Uint8Array, at: number): number | null {
 }
 
 /** A camera's parameter record with its eye and look-to point taken through m in plan (see carryCamera). */
-function cameraRecordThrough(d: Uint8Array, fmt: FormatDef, m: Affine): Uint8Array {
+export function cameraRecordThrough(d: Uint8Array, fmt: FormatDef, m: Affine): Uint8Array {
   const fields = readValues(d, fmt) ?? [];
   const get = (name: string): number | null => {
     const v = fields.find((f) => f.name === name)?.value;
@@ -9259,7 +9573,7 @@ function cameraRecordThrough(d: Uint8Array, fmt: FormatDef, m: Affine): Uint8Arr
 }
 
 /** Points entry k of a viewport's list (its layers, then its classes) at name index `name`. */
-function setViewportListName(d: Uint8Array, k: number, name: number): void {
+export function setViewportListName(d: Uint8Array, k: number, name: number): void {
   const list = viewportListAt(d);
   if (list && k < list.layers + list.classes) setU16(d, viewportEntryAt(list.at, k) + VIEWPORT_ENTRY_NAME, name);
 }
@@ -9269,7 +9583,7 @@ function setViewportListName(d: Uint8Array, k: number, name: number): void {
  * may come from the system clipboard, so every record must be well formed and
  * the parent links must describe a pre-order tree.
  */
-function readClipboard(data: ClipboardData, drawing: string): PasteItem[] {
+export function readClipboard(data: ClipboardData, drawing: string): PasteItem[] {
   if (data?.format !== CLIPBOARD_FORMAT || !Array.isArray(data.records)) throw new Error("clipboard holds no Rodeo objects");
   // copied from the drawing it goes into, which numbers everything in it the same way
   const here = data.drawing === drawing;
@@ -9341,7 +9655,7 @@ const AUX_RECORD = 76;
 /** the kind of list shader settings' record formats sit in (formatList) */
 const SHADER_LIST = "76 TMFH";
 /** sin and cos of an angle in degrees, exact at multiples of 90 so right-angle turns stay exact. */
-function exactSinCos(deg: number): { s: number; c: number } {
+export function exactSinCos(deg: number): { s: number; c: number } {
   const r = ((deg % 360) + 360) % 360;
   if (r === 0) return { s: 0, c: 1 };
   if (r === 90) return { s: 1, c: 0 };
@@ -9361,7 +9675,7 @@ const EXTRUDE_MATERIAL = 0x88;
  * `low` to `height` over `box`, taking `r`'s class, attributes and material and none of the
  * template's textures.
  */
-function standExtrude(made: Uint8Array[], r: Rec, box: BBox, height: number, low = 0): void {
+export function standExtrude(made: Uint8Array[], r: Rec, box: BBox, height: number, low = 0): void {
   const d = made[0];
   setU16(d, 0x1a, 0);
   setU32(d, 0x20, r.classIndex);
@@ -9391,7 +9705,7 @@ const SWEEP_REF = 0x160;
  * about the upright through its left edge (model3d's sweepGeometry). The 3D box and plan box fit
  * what `arc` degrees of turning sweeps out.
  */
-function standSweep(made: Uint8Array[], r: Rec, box: BBox, arc: number): void {
+export function standSweep(made: Uint8Array[], r: Rec, box: BBox, arc: number): void {
   standExtrude(made, r, box, 0);
   const d = made[0];
   const cy = (box.y0 + box.y1) / 2;
@@ -9413,7 +9727,7 @@ function standSweep(made: Uint8Array[], r: Rec, box: BBox, arc: number): void {
 }
 
 /** A closed 2D shape Model > Extrude takes as a profile: a rectangle, rounded rectangle, polygon, polyline, or a whole circle or ellipse. */
-function extrudable(r: Rec): boolean {
+export function extrudable(r: Rec): boolean {
   if (r.type !== 3 && r.type !== 13 && r.type !== 5 && r.type !== 21 && r.type !== 6) return false;
   const s = decodeShape(r);
   if (!s?.bbox) return false;
@@ -9431,7 +9745,7 @@ const POLY3D_VERTS = 0xd2;
  * and 3D box at +0x9c (highs, then lows) fitted.
  */
 /** A new 3D locus's record: laid out as the demos' are (FORMAT.md), in the class asked for. */
-function locus3dRecord(x: number, y: number, z: number, classIndex: number): Uint8Array {
+export function locus3dRecord(x: number, y: number, z: number, classIndex: number): Uint8Array {
   const d = new Uint8Array(LOCUS3D_LENGTH);
   setU64(d, 0, BigInt(LOCUS3D_LENGTH));
   d[0x19] = LOCUS3D;
@@ -9443,7 +9757,7 @@ function locus3dRecord(x: number, y: number, z: number, classIndex: number): Uin
   return d;
 }
 
-function poly3dRecord(head: Uint8Array, face: readonly number[], like: { readonly classIndex: number; readonly data: Uint8Array }, closed = true): Uint8Array {
+export function poly3dRecord(head: Uint8Array, face: readonly number[], like: { readonly classIndex: number; readonly data: Uint8Array }, closed = true): Uint8Array {
   const n = face.length / 3;
   const d = new Uint8Array(POLY3D_VERTS + 24 * n);
   d.set(head);
@@ -9504,7 +9818,7 @@ interface MeshShell {
  * mapped by UV, a vertex for each distinct corner, (u, v) and face normal, and `map.aux` making
  * the UV map and texture settings records from their bodies.
  */
-function meshRecords(
+export function meshRecords(
   shell: MeshShell,
   cls: number,
   like: Uint8Array,
@@ -9584,7 +9898,7 @@ function meshRecords(
 }
 
 /** A face's unit normal (Newell's method), [0, 0, 1] for one with no area. */
-function faceNormal(corners: readonly number[]): number[] {
+export function faceNormal(corners: readonly number[]): number[] {
   const n = corners.length / 3;
   const nrm = [0, 0, 0];
   for (let i = 0; i < n; i++) {
@@ -9599,7 +9913,7 @@ function faceNormal(corners: readonly number[]): number[] {
 }
 
 /** (u, v) at each of `piece`'s corners, each one of `face`'s, whose (u, v) are `uvs`. */
-function cornerUvs(face: readonly number[], uvs: readonly number[], piece: readonly number[]): number[] {
+export function cornerUvs(face: readonly number[], uvs: readonly number[], piece: readonly number[]): number[] {
   const out: number[] = [];
   for (let i = 0; i < piece.length; i += 3) {
     let k = 0;
@@ -9615,7 +9929,7 @@ function cornerUvs(face: readonly number[], uvs: readonly number[], piece: reado
  * is cut into fans that size; another into triangles, turned as the face is.
  */
 /** Cut 3D Section's plane: upright through `a`, along (ux, uy); `side` 1 keeps what lies left of it, -1 what lies right. */
-interface SectionFrame {
+export interface SectionFrame {
   a: Pt;
   ux: number;
   uy: number;
@@ -9626,7 +9940,7 @@ interface SectionFrame {
 const ON_PLANE = 1e-7;
 
 /** Whether `p` is inside the loop (u, z pairs), by the even-odd rule. */
-function insideLoop(p: readonly number[], loop: readonly number[]): boolean {
+export function insideLoop(p: readonly number[], loop: readonly number[]): boolean {
   let inside = false;
   for (let i = 0, j = loop.length - 2; i < loop.length; j = i, i += 2) {
     const [xi, yi, xj, yj] = [loop[i], loop[i + 1], loop[j], loop[j + 1]];
@@ -9640,7 +9954,7 @@ function insideLoop(p: readonly number[], loop: readonly number[]): boolean {
  * crossing it cut there, and the cut closed: where the plane cuts the part, filled (a loop inside
  * another a hole in it, one inside that filled again), facing the side given up.
  */
-function keptPart(tris: ArrayLike<number>, f: SectionFrame): number[] {
+export function keptPart(tris: ArrayLike<number>, f: SectionFrame): number[] {
   const out: number[] = [];
   const across = (i: number): number => (tris[i + 1] - f.a.y) * f.ux - (tris[i] - f.a.x) * f.uy;
   for (let t = 0; t + 8 < tris.length; t += 9) {
@@ -9712,7 +10026,7 @@ function keptPart(tris: ArrayLike<number>, f: SectionFrame): number[] {
 }
 
 /** A closed 2D shape's outline as flat xy, wound counter-clockwise, without a repeated closing point; a circle or ellipse in 48 sides. */
-function profileRingOf(r: Rec): number[] | null {
+export function profileRingOf(r: Rec): number[] | null {
   const s = decodeShape(r);
   if (!s) return null;
   const xy: number[] = [];
@@ -9740,7 +10054,7 @@ function profileRingOf(r: Rec): number[] | null {
  * A counter-clockwise ring with each side moved `d` inward (outward when negative), its corners
  * mitred: the top of a tapered extrude. Null when a side turns round or the ring crosses itself.
  */
-function insetRing(ring: number[], d: number): number[] | null {
+export function insetRing(ring: number[], d: number): number[] | null {
   const n = ring.length / 2;
   const x = (i: number): number => ring[2 * ((i + n) % n)];
   const y = (i: number): number => ring[2 * ((i + n) % n) + 1];
@@ -9783,7 +10097,7 @@ function insetRing(ring: number[], d: number): number[] | null {
  * circle's in steps of at most 7.5°, a rectangle's, polygon's or polyline's corners (curves as
  * drawn), each at the layer's elevation `z`, or a 3D polygon's points. Null for anything else.
  */
-function pathPointsOf(r: Rec, z: number): { points: number[][]; closed: boolean } | null {
+export function pathPointsOf(r: Rec, z: number): { points: number[][]; closed: boolean } | null {
   let points: number[][] = [];
   let closed = false;
   // a one-point path, which nothing that needs a line can take
@@ -9822,7 +10136,7 @@ function pathPointsOf(r: Rec, z: number): { points: number[][]; closed: boolean 
 }
 
 /** The convex hull of `points`, counter-clockwise, without points in line (Andrew's monotone chain); fewer than 3 points when they have no area. */
-function convexHull(points: readonly Pt[]): Pt[] {
+export function convexHull(points: readonly Pt[]): Pt[] {
   const ps = points.filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y)).sort((a, b) => a.x - b.x || a.y - b.y);
   if (ps.length < 3) return [];
   const turn = (o: Pt, a: Pt, b: Pt): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
@@ -9845,7 +10159,7 @@ const CONTOUR_TYPES = new Set([2, 3, 5, 6, 13, 21]);
 const CURVED_CONTOURS = new Set([6, 13, 21]);
 
 /** Where a polyline has corners: its corner vertices, which its flattened outline passes through. */
-function cornersOf(r: Rec): { x: number; y: number }[] {
+export function cornersOf(r: Rec): { x: number; y: number }[] {
   const s = decodeShape(r);
   return r.type === 21 && s?.vertices ? s.vertices.filter((v) => v.kind === "corner").map((v) => v.p) : [];
 }
@@ -9855,7 +10169,7 @@ function cornersOf(r: Rec): { x: number; y: number }[] {
  * outline has run that far since the last one kept, and at every corner and an open run's ends.
  * It only takes points out, so a length shorter than the flattening's own steps leaves it as it is.
  */
-function segmented(points: number[][], closed: boolean, length: number, corners: readonly { x: number; y: number }[]): number[][] {
+export function segmented(points: number[][], closed: boolean, length: number, corners: readonly { x: number; y: number }[]): number[][] {
   const corner = (q: number[]): boolean => corners.some((c) => Math.hypot(c.x - q[0], c.y - q[1]) <= 1e-6);
   const out = [points[0]];
   let run = 0;
@@ -9884,7 +10198,7 @@ const turn3 = (v: number[], axis: number[], c: number, s: number): number[] => {
 };
 
 /** The diagonal of the box round a list of triangles' corners. */
-function boxSize(tris: ArrayLike<number>): number {
+export function boxSize(tris: ArrayLike<number>): number {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < tris.length; i++) {
@@ -9895,7 +10209,7 @@ function boxSize(tris: ArrayLike<number>): number {
 }
 
 /** The average of a face's corners (x y z triples): inside it when it is convex. */
-function centreOf(corners: number[]): number[] {
+export function centreOf(corners: number[]): number[] {
   const n = corners.length / 3;
   const c = [0, 0, 0];
   for (let i = 0; i < corners.length; i++) c[i % 3] += corners[i] / n;
@@ -9903,7 +10217,7 @@ function centreOf(corners: number[]): number[] {
 }
 
 /** Whether `p` lies on one of the triangles, within `eps`. */
-function onTriangles(p: number[], tris: ArrayLike<number>, eps: number): boolean {
+export function onTriangles(p: number[], tris: ArrayLike<number>, eps: number): boolean {
   for (let i = 0; i + 8 < tris.length; i += 9) {
     const a = [tris[i], tris[i + 1], tris[i + 2]];
     const b = [tris[i + 3], tris[i + 4], tris[i + 5]];
@@ -9922,7 +10236,7 @@ function onTriangles(p: number[], tris: ArrayLike<number>, eps: number): boolean
 }
 
 /** Whether (x, y) is inside the flat ring of [x, y] points, or within `tol` of its edge. */
-function insideRing(x: number, y: number, ring: number[][], tol: number): boolean {
+export function insideRing(x: number, y: number, ring: number[][], tol: number): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, yi] = ring[i];
@@ -9943,7 +10257,7 @@ function insideRing(x: number, y: number, ring: number[][], tol: number): boolea
  * solid seen square to it (Vectorworks has the sectioning surface larger than the solid), or
  * leaves all of it or none.
  */
-function halfSpaceBox(poly: number[][], reverse: boolean, solid: ArrayLike<number>): Float64Array | string {
+export function halfSpaceBox(poly: number[][], reverse: boolean, solid: ArrayLike<number>): Float64Array | string {
   const nrm = [0, 0, 0];
   poly.forEach((a, i) => {
     const b = poly[(i + 1) % poly.length];
@@ -10005,7 +10319,7 @@ interface PathFrames {
  * run before's when it is upright), and its up. With `lockPlane` every run is set out so; otherwise
  * the first is, and each after it is carried round the bend from the one before, so it may twist.
  */
-function pathFrames(path: number[][], closed: boolean, lockPlane: boolean): PathFrames {
+export function pathFrames(path: number[][], closed: boolean, lockPlane: boolean): PathFrames {
   const m = path.length;
   const segs = closed ? m : m - 1;
   const dirs = Array.from({ length: segs }, (_, j) => unit3(sub3(path[(j + 1) % m], path[j])));
@@ -10032,7 +10346,7 @@ function pathFrames(path: number[][], closed: boolean, lockPlane: boolean): Path
 }
 
 /** The normal of the plane that mitres point `i` of a path with runs `dirs`: square to it at an open path's ends. */
-function mitreOf(dirs: number[][], closed: boolean, i: number): number[] {
+export function mitreOf(dirs: number[][], closed: boolean, i: number): number[] {
   const segs = dirs.length;
   const inn = closed ? (i + segs - 1) % segs : Math.max(0, i - 1);
   const out = closed ? i % segs : Math.min(segs - 1, i);
@@ -10052,7 +10366,7 @@ const HELIX_STEPS = 48;
  * planes that mitre its ends, so the coil meets itself at each corner. A message when the path turns
  * back too sharply or the coil needs too many points.
  */
-function helixPoints(path: number[][], closed: boolean, turns: number, r0: number, r1: number, startAngle: number, reverse: boolean): number[][] | string {
+export function helixPoints(path: number[][], closed: boolean, turns: number, r0: number, r1: number, startAngle: number, reverse: boolean): number[][] | string {
   const m = path.length;
   const { segs, dirs, frames, lengths, total } = pathFrames(path, closed, true);
   const runs = Array.from({ length: segs }, (_, j) => Math.hypot(...sub3(path[(j + 1) % m], path[j])));
@@ -10090,7 +10404,9 @@ function helixPoints(path: number[][], closed: boolean, turns: number, r0: numbe
  * through the path; otherwise it is carried round each bend, so it may twist. A message when the
  * path folds back on itself.
  */
-function sweepFaces(ring: number[], path: number[][], closed: boolean, scale: number, lockPlane: boolean): number[][] | string {
+export function sweepFaces(ring: number[], path: number[][], closed: boolean, scale: number, lockPlane: boolean): number[][] | string {
+  // no points, or one point of an open path, has no run to sweep along (it threw on starts[0] and on the empty frame list)
+  if (path.length === 0 || (!closed && path.length < 2)) return "a path needs at least two points to sweep along";
   const m = path.length;
   const { segs, dirs, frames, lengths, total } = pathFrames(path, closed, lockPlane);
   const n = ring.length / 2;
@@ -10161,30 +10477,50 @@ export function meshPieces(face: number[]): number[][] {
   const n = face.length / 3;
   if (n < 3) return [];
   const at = (i: number): number[] => face.slice(3 * (i % n), 3 * (i % n) + 3);
-  // the face's normal (Newell's method)
+  // the face's normal (Newell's method); corner i's x, y, z are face[k], face[k + 1], face[k + 2] with k = 3 * (i % n),
+  // read in place: no slice per corner (the same arithmetic in the same order as the corners' arrays gave)
   const nrm = [0, 0, 0];
   for (let i = 0; i < n; i++) {
-    const [a, b] = [at(i), at(i + 1)];
-    nrm[0] += (a[1] - b[1]) * (a[2] + b[2]);
-    nrm[1] += (a[2] - b[2]) * (a[0] + b[0]);
-    nrm[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    const a = 3 * (i % n);
+    const b = 3 * ((i + 1) % n);
+    nrm[0] += (face[a + 1] - face[b + 1]) * (face[a + 2] + face[b + 2]);
+    nrm[1] += (face[a + 2] - face[b + 2]) * (face[a] + face[b]);
+    nrm[2] += (face[a] - face[b]) * (face[a + 1] + face[b + 1]);
   }
   // a quad twisted evenly, its two lobes cancelling out, faces no one way: its 0-1-2, 0-2-3 split, as Rhino draws it
-  if (!(Math.hypot(...nrm) > 0)) return n === 4 ? [[...at(0), ...at(1), ...at(2)], [...at(0), ...at(2), ...at(3)]].filter(hasArea) : [];
+  const len = Math.hypot(...nrm);
+  if (!(len > 0)) return n === 4 ? [[...at(0), ...at(1), ...at(2)], [...at(0), ...at(2), ...at(3)]].filter(hasArea) : [];
   const turn = (a: number[], b: number[], c: number[]): number => {
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const v = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
     const t = (u[1] * v[2] - u[2] * v[1]) * nrm[0] + (u[2] * v[0] - u[0] * v[2]) * nrm[1] + (u[0] * v[1] - u[1] * v[0]) * nrm[2];
-    return t / (Math.hypot(...nrm) * Math.max(Math.hypot(...u) * Math.hypot(...v), 1e-300));
+    return t / (len * Math.max(Math.hypot(...u) * Math.hypot(...v), 1e-300));
+  };
+  // turn(at(i), at(i + 1), at(i + 2)), read in place
+  const turnAt = (i: number): number => {
+    const a = 3 * (i % n);
+    const b = 3 * ((i + 1) % n);
+    const c = 3 * ((i + 2) % n);
+    const u0 = face[b] - face[a];
+    const u1 = face[b + 1] - face[a + 1];
+    const u2 = face[b + 2] - face[a + 2];
+    const v0 = face[c] - face[b];
+    const v1 = face[c + 1] - face[b + 1];
+    const v2 = face[c + 2] - face[b + 2];
+    const t = (u1 * v2 - u2 * v1) * nrm[0] + (u2 * v0 - u0 * v2) * nrm[1] + (u0 * v1 - u1 * v0) * nrm[2];
+    return t / (len * Math.max(Math.hypot(u0, u1, u2) * Math.hypot(v0, v1, v2), 1e-300));
   };
   let convex = true;
-  for (let i = 0; i < n && convex; i++) convex = turn(at(i), at(i + 1), at(i + 2)) >= -1e-9;
+  for (let i = 0; i < n && convex; i++) convex = turnAt(i) >= -1e-9;
   if (convex) {
     const out: number[][] = [];
     for (let s = 1; s < n - 1; ) {
       const e = Math.min(s + MAX_FACE_CORNERS - 2, n - 1);
-      const piece = [...at(0)];
-      for (let i = s; i <= e; i++) piece.push(...at(i));
+      const piece = [face[0], face[1], face[2]];
+      for (let i = s; i <= e; i++) {
+        const k = 3 * (i % n);
+        piece.push(face[k], face[k + 1], face[k + 2]);
+      }
       out.push(piece);
       s = e;
     }
@@ -10206,7 +10542,7 @@ export function meshPieces(face: number[]): number[][] {
 }
 
 /** Whether a triangle (its corners as x, y, z each) has any area. */
-function hasArea(t: readonly number[]): boolean {
+export function hasArea(t: readonly number[]): boolean {
   const u = [t[3] - t[0], t[4] - t[1], t[5] - t[2]];
   const v = [t[6] - t[0], t[7] - t[1], t[8] - t[2]];
   return Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) > 0;
@@ -10222,7 +10558,7 @@ interface TextureRecs {
 }
 
 /** The kind of list a record format sits in: the list's type, with its tag for a type-76 list. */
-function formatList(r: Rec): string {
+export function formatList(r: Rec): string {
   const p = r.parent;
   if (!p) return "";
   return p.type === 76 && p.data.length >= 0x54 ? `76 ${String.fromCharCode(...p.data.subarray(0x50, 0x54))}` : String(p.type);
@@ -10233,13 +10569,13 @@ function formatList(r: Rec): string {
  * left out: records hold values by place, and one file's shader formats can carry another
  * language's names for the same fields.
  */
-function formatSignature(d: Uint8Array): string {
+export function formatSignature(d: Uint8Array): string {
   const f = readFormat(d);
   return JSON.stringify([f.parametric, f.fields.map((x) => [x.type, x.off])]);
 }
 
 /** Records in pre-order (bytes and parent position) as a template, the first of type `root`. */
-function readTree(list: TextureData["records"], root: number): Template {
+export function readTree(list: TextureData["records"], root: number): Template {
   const damaged = (): Error => new Error("texture data is damaged");
   if (!list.length) throw damaged();
   const t: Template = { recs: [], parent: [] };
@@ -10256,7 +10592,7 @@ function readTree(list: TextureData["records"], root: number): Template {
   return t;
 }
 
-function readTexture(data: TextureData): TextureRecs {
+export function readTexture(data: TextureData): TextureRecs {
   const recs = readTree(data.records, TEXTURE);
   const formats = data.formats.map((f) => ({ name: f.name, list: f.list, recs: readTree(f.records, RECORD_FORMAT) }));
   const formatOf = data.records.map((r) => r.format);
@@ -10267,7 +10603,7 @@ function readTexture(data: TextureData): TextureRecs {
 }
 
 /** The copied records that can hold a part left in a file (held.ts): bodies and pictures, by their type, read from the start of each. */
-function mayHold(data: ClipboardData): Uint8Array[] {
+export function mayHold(data: ClipboardData): Uint8Array[] {
   const out: Uint8Array[] = [];
   for (const r of data.records) {
     const type = fromBase64(r.data.slice(0, 36))[0x19];
@@ -10283,19 +10619,92 @@ export function clipboardHolds(data: ClipboardData): boolean {
 
 /** A copy with the held parts in it put back (held.ts), for a copy that leaves this window. */
 export async function expandClipboard(data: ClipboardData): Promise<ClipboardData> {
+  return expandWith(data, (held) => putBackAll(held, false));
+}
+
+/** One held record as expandWith reads it: its expansion, and its held part's bytes. */
+type HeldRecord = { x: ReturnType<typeof expansion>; bytes: Uint8Array };
+
+/**
+ * Every held record's text put back at once (1431, what clipboard.rs answers): each record's before, part and after
+ * end to end, with their three lengths. Where the module hands over, each text is made here (putBackTs).
+ */
+function putBackAll(held: readonly HeldRecord[], strict: boolean): (string | null)[] {
+  if (!held.length) return [];
+  const total = held.reduce((n, h) => n + h.x.before.length + h.bytes.length + h.x.after.length, 0);
+  const pieces = new Uint8Array(total);
+  const lens = new Uint32Array(3 * held.length);
+  let at = 0;
+  held.forEach((h, k) => {
+    for (const [j, piece] of [h.x.before, h.bytes, h.x.after].entries()) {
+      pieces.set(piece, at);
+      lens[3 * k + j] = piece.length;
+      at += piece.length;
+    }
+  });
+  const out = strict ? (wasm.strict(PUT_BACK_OP, [pieces, lens]) as string[]) : wasm.call(PUT_BACK_OP, [pieces, lens]);
+  return out === NO_WASM ? held.map(putBackTs) : (out as string[]);
+}
+
+/** One held record's text: its bytes before the token, the part and the bytes after, as base64 (the fallback of 1431). */
+function putBackTs(h: HeldRecord): string {
+  const out = new Uint8Array(h.x.size);
+  out.set(h.x.before);
+  out.set(h.bytes, h.x.before.length);
+  out.set(h.x.after, h.x.before.length + h.x.entry.length);
+  return toBase64(out);
+}
+
+/** expandClipboard read here, all of it (what the module is checked and timed against). */
+async function expandHere(data: ClipboardData): Promise<ClipboardData> {
   const records = data.records.map((r) => fromBase64(r.data));
   if (!anyHeld(records)) return data;
   const full = await expandRecords(records);
   return { ...data, records: data.records.map((r, i) => (full[i] === records[i] ? r : { ...r, data: toBase64(full[i]) })) };
 }
 
-function toBase64(d: Uint8Array): string {
+/** vwx.wasm's expandClipboard (clipboard.rs): the copied records' held parts (1167, checked, not used), every held record put back at once (1431; 1168 is one record). */
+const PUT_BACK_OP = 1431;
+
+/**
+ * expandClipboard with each held record's text made by `putBack` from its bytes before the token (its size and a
+ * body's sections moved, expansion's), the part and its bytes after; made here where `putBack` gives null. The records
+ * are read and their parts found here, as expandHere does, so that a damaged copy throws as it does there.
+ */
+async function expandWith(data: ClipboardData, putBack: (held: readonly HeldRecord[]) => (string | null)[]): Promise<ClipboardData> {
+  const records = data.records.map((r) => fromBase64(r.data));
+  if (!anyHeld(records)) return data;
+  // every held record is read first (the reads are async), then all their texts are put back together
+  const got = await Promise.all(
+    records.map(async (d): Promise<HeldRecord | null> => {
+      const part = heldPart(d);
+      if (!part) return null;
+      const x = expansion(d, part);
+      return { x, bytes: await x.entry.read() };
+    }),
+  );
+  const texts = putBack(got.filter((h): h is HeldRecord => h !== null));
+  let k = 0;
+  const per = got.map((h) => (h ? texts[k++] : null));
+  return { ...data, records: data.records.map((r, i) => (per[i] == null ? r : { ...r, data: per[i] as string })) };
+}
+
+/** For the checks: expandClipboard read here, and with the module's put-back strict (a hand-off throws). */
+export const clipboardFlat = {
+  expandHere,
+  expandStrict: (data: ClipboardData): Promise<ClipboardData> => expandWith(data, (held) => putBackAll(held, true)),
+  /** For the checks: every held record's text put back with the module strict (1431), and by the TypeScript body alone. */
+  putBackStrict: (held: readonly HeldRecord[]): (string | null)[] => putBackAll(held, true),
+  putBackHere: (held: readonly HeldRecord[]): string[] => held.map(putBackTs),
+};
+
+export function toBase64(d: Uint8Array): string {
   let s = "";
   for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000));
   return btoa(s);
 }
 
-function fromBase64(s: string): Uint8Array {
+export function fromBase64(s: string): Uint8Array {
   let bin: string;
   try {
     bin = atob(s);
@@ -10307,7 +10716,7 @@ function fromBase64(s: string): Uint8Array {
   return out;
 }
 
-function unionBox(a: BBox | null, b: BBox | null): BBox | null {
+export function unionBox(a: BBox | null, b: BBox | null): BBox | null {
   if (!a) return b;
   if (!b) return a;
   return { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
@@ -10318,7 +10727,7 @@ function unionBox(a: BBox | null, b: BBox | null): BBox | null {
  * when empty, and the 3D box at +0x9c (x1, y1, z, x0, y0, z) when the group
  * keeps one.
  */
-function writeGroupBox(d: Uint8Array, box: BBox | null): void {
+export function writeGroupBox(d: Uint8Array, box: BBox | null): void {
   const want = box ? [box.y1, box.x0, box.y0, box.x1] : [-Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE, -Number.MAX_VALUE];
   want.forEach((v, i) => setF64(d, 0x68 + 8 * i, v));
   if (box && Math.abs(f64(d, 0x9c)) < 1e300) {
@@ -10331,7 +10740,7 @@ function writeGroupBox(d: Uint8Array, box: BBox | null): void {
 
 
 /** A camera's eye and look-to parameters (`get` reads them) through m in plan and raised by dz. */
-function cameraPointsThrough(get: (name: string) => number | null, m: Affine, dz: number): Record<string, number> {
+export function cameraPointsThrough(get: (name: string) => number | null, m: Affine, dz: number): Record<string, number> {
   const out: Record<string, number> = {};
   for (const point of ["__Point3DCamera", "__Point3DLookTo"]) {
     const x = get(point + "X");
@@ -10351,7 +10760,128 @@ function recOfData(d: Uint8Array): Rec {
   return new Rec(d);
 }
 
-function typeLabel(type: number): string {
+/**
+ * Whether new objects' records are made the quick way (instantiateQuickly, plainMeshRecords) or as they were;
+ * both give the same bytes, which importPlace.check.ts (here and in web/src/convert) holds them to; only those checks turn it off.
+ */
+let quickPlacing = true;
+export function setQuickPlacing(on: boolean): void {
+  quickPlacing = on;
+  guidTaken = guidPool.length;
+}
+
+/**
+ * The plain parts of one addMeshElements call, made in one vwx op (925) before any record is: each element's parts that
+ * meshBlock makes the quick way (no texture, faces the op reads), as plainMeshRecords would make them, by part: the
+ * template, null when it makes no records. A part the op isn't sent is left undefined (meshBlock makes it itself). Null
+ * when vwx.wasm is not in use, or the call has under PLAIN_CALL_MIN_FACES faces: the op's own cost per call is then more
+ * than the TypeScript's (measured in Node: 16 faces a call is the crossover, 50 faces a part is 2x faster).
+ */
+const PLAIN_CALL_MIN_FACES = 32;
+function plainCallParts(shell: MeshShell, elements: readonly MeshElement[], none: number, elevation: number, flat: ReadonlyMap<MeshElement, readonly PartFaces[]>): Map<MeshElement, (Template | null | undefined)[]> | null {
+  const list: { cls: number; like: Uint8Array; faces: PartFaces }[] = [];
+  const where: [MeshElement, number][] = [];
+  let faceCount = 0;
+  for (const e of elements) {
+    if ("symbol" in e) continue;
+    const cls = e.classIndex ?? none;
+    for (const [i, faces] of flat.get(e)!.entries()) {
+      const texture = e.textures?.[i];
+      const uvs = texture !== undefined && texture > 0 ? e.uvs?.[i] : undefined;
+      // a part with a hole, or a value that is not a number, is left to meshBlock as it always was
+      if (uvs || faces.nested) continue;
+      // the part's like, as meshBlock makes it
+      const like = shell.head.slice();
+      const a = Array.isArray(e.attrs) ? (e.attrs as readonly (Partial<Attributes> | undefined)[])[i] : (e.attrs as Partial<Attributes> | undefined);
+      if (a) writeAttrs(like, a);
+      list.push({ cls, like, faces });
+      where.push([e, i]);
+      faceCount += faces.starts.length - 1;
+    }
+  }
+  if (faceCount < PLAIN_CALL_MIN_FACES) return null;
+  // each part's faces, already flat, as the op takes them (after the threshold, so a small call makes none)
+  const parts: PlainPart[] = list.map(({ cls, like, faces }) => ({ cls, like, xyz: faces.xyz, starts: faces.starts }));
+  const out = plainMeshRecordsCall(shell, parts, elevation);
+  if (!out) return null;
+  const made = new Map<MeshElement, (Template | null | undefined)[]>();
+  where.forEach(([e, i], k) => {
+    let parts = made.get(e);
+    if (!parts) made.set(e, (parts = []));
+    parts[i] = out[k];
+  });
+  return made;
+}
+
+/**
+ * Random bytes for new GUIDs, drawn 65,536 at a time (the most getRandomValues fills a call) rather than 16 a GUID: a
+ * call each was 0.6 s of placing 600,000 faces. Taken 16 at a time in order, they are the bytes newGuid's calls
+ * would have drawn from the same source, which importPlace.check.ts's seeded source relies on (setQuickPlacing
+ * empties the pool).
+ */
+const guidPool = new Uint8Array(65536);
+let guidTaken = guidPool.length;
+
+/**
+ * `recOfData(d).guid = newGuid()`: a new random GUID written into the record. Quickly, from guidPool: newGuid's
+ * version 4 bits, then the first three groups turned as the record keeps them (Rec's guid setter), with no text made
+ * and read back.
+ */
+function setNewGuid(d: Uint8Array): void {
+  if (!quickPlacing) {
+    recOfData(d).guid = newGuid();
+    return;
+  }
+  const b = guidPool;
+  const o = guidBytesAt();
+  b[o + 6] = (b[o + 6] & 0x0f) | 0x40;
+  b[o + 8] = (b[o + 8] & 0x3f) | 0x80;
+  // a record too short for one throws as the setter does
+  if (d.length < 0x48) d.set(b.subarray(o, o + 16), 0x38);
+  // the bytes in the record's order (its first three groups turned, swapGuidGroups): 3 2 1 0 5 4 7 6, then 8 to 15 as they are
+  d[0x38] = b[o + 3];
+  d[0x39] = b[o + 2];
+  d[0x3a] = b[o + 1];
+  d[0x3b] = b[o];
+  d[0x3c] = b[o + 5];
+  d[0x3d] = b[o + 4];
+  d[0x3e] = b[o + 7];
+  d[0x3f] = b[o + 6];
+  for (let k = 8; k < 16; k++) d[0x38 + k] = b[o + k];
+}
+
+/** Where the next GUID's 16 random bytes are in guidPool. */
+function guidBytesAt(): number {
+  if (guidTaken + 16 > guidPool.length) {
+    crypto.getRandomValues(guidPool);
+    guidTaken = 0;
+  }
+  const at = guidTaken;
+  guidTaken += 16;
+  return at;
+}
+
+/** A u64's eight bytes, little-endian, as setU64 writes it. */
+function u64Bytes(v: bigint): Uint8Array {
+  const b = new Uint8Array(8);
+  setU64(b, 0, v);
+  return b;
+}
+
+/** setU64(d, off, v) from v's bytes; past the record's end, setU64 itself (which throws as before). */
+function putU64(d: Uint8Array, off: number, bytes: Uint8Array, v?: bigint): void {
+  if (off + 8 > d.length) return setU64(d, off, v ?? new DataView(bytes.buffer).getBigUint64(0, true));
+  d[off] = bytes[0];
+  d[off + 1] = bytes[1];
+  d[off + 2] = bytes[2];
+  d[off + 3] = bytes[3];
+  d[off + 4] = bytes[4];
+  d[off + 5] = bytes[5];
+  d[off + 6] = bytes[6];
+  d[off + 7] = bytes[7];
+}
+
+export function typeLabel(type: number): string {
   const names: Record<number, string> = {
     2: "line",
     3: "rectangle",
@@ -10385,7 +10915,7 @@ function typeLabel(type: number): string {
 }
 
 /** `dir` in the drawing's frame as a plug-in object's own (its matrix's turn undone); throws when it has none or `dir` is 0. */
-function ownDirection(d: Uint8Array, dir: Vec3): Vec3 {
+export function ownDirection(d: Uint8Array, dir: Vec3): Vec3 {
   if (!(dir.length === 3 && dir.every(Number.isFinite) && Math.hypot(...dir) > 0)) throw new Error("a light's direction is three numbers, not all 0");
   if (d.length < PLUGIN_MATRIX + 72) return [dir[0], dir[1], dir[2]];
   // the rows are where the object's own x, y and z go: world = x row0 + y row1 + z row2
@@ -10404,8 +10934,9 @@ function ownDirection(d: Uint8Array, dir: Vec3): Vec3 {
 }
 
 /** A visibility's code as stored, or an error naming the ones there are. */
-function visibilityCode(v: Visibility): number {
-  const code = (VIS_CODE as Record<string, number | undefined>)[v];
+export function visibilityCode(v: Visibility): number {
+  // own keys only: "toString" is not a visibility (Object.prototype's keys would read as codes)
+  const code = Object.hasOwn(VIS_CODE, v) ? (VIS_CODE as Record<string, number>)[v] : undefined;
   if (code === undefined) throw new Error(`no visibility "${String(v)}": it is "visible", "hidden" or "grayed"`);
   return code;
 }

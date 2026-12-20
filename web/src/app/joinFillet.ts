@@ -9,9 +9,9 @@
 
 import type { NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
-import { pathOf } from "./cutting.ts";
+import { pathOf } from "@rodeo.build/geom/cutting";
 import { filletRadius, filletRadiusChosen, setFilletRadius } from "./filletRadius.ts";
-import { dist, filletLines, intersectLines, unitVector, type Fillet, type LineSeg } from "./geom.ts";
+import { dist, filletLines, intersectLines, unitVector, type Fillet, type LineSeg } from "@rodeo.build/geom/geom";
 import { isDerivedId } from "./scene.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";

@@ -7,6 +7,8 @@
 // leave applying them to the caller's records. Ids for added parts are the caller's to make.
 
 import polygonClipping, { type MultiPolygon, type Pair, type Polygon } from "polygon-clipping";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export interface PlanPart {
   /** the caller's key for the record */
@@ -33,6 +35,42 @@ const MIN_PIECE = 0.5;
 const POLY_Y_AGREE = 1;
 /** How far two lines may be apart in y to join along the wall (mm). */
 const LINE_Y_AGREE = 0.5;
+
+/** A plan part with the id it is drawn like at the start of a rework (its root). */
+export type ReworkPart = PlanPart & { like: string };
+/** A hole: where it starts and ends along the wall. */
+export interface ReworkHole {
+  a0: number;
+  a1: number;
+}
+
+/**
+ * The parts of a wall after its holes are closed (`closes`, each with `trim`) and then cut (`cuts`), each change applied
+ * to the parts as the last one left them: vwx.wasm's op 1450 (rust/src/wall_rework.rs), else reworkPlanTs.
+ */
+export function reworkPlan(parts: readonly ReworkPart[], closes: readonly ReworkHole[], cuts: readonly ReworkHole[], trim = 60): ReworkPart[] {
+  const out = wasm.call(1450, [parts, closes, cuts, trim]);
+  return out === NO_WASM ? reworkPlanTs(parts, closes, cuts, trim) : (out as ReworkPart[]);
+}
+
+/** reworkPlan in TypeScript: the reference the module is checked against (wallCutPlanRework.check.ts). */
+export function reworkPlanTs(parts0: readonly ReworkPart[], closes: readonly ReworkHole[], cuts: readonly ReworkHole[], trim = 60): ReworkPart[] {
+  let parts: ReworkPart[] = parts0.map((q) => ({ ...q }));
+  let made = 0;
+  const apply = (changes: PlanChange[]): void => {
+    for (const c of changes) {
+      if (c.op === "set") parts = parts.map((q) => (q.id === c.id ? { ...q, points: c.points } : q));
+      else if (c.op === "remove") parts = parts.filter((q) => q.id !== c.id);
+      else {
+        const like = parts.find((q) => q.id === c.like);
+        if (like) parts.push({ id: `new${made++}`, kind: c.kind, group: like.group, points: c.points, like: like.like });
+      }
+    }
+  };
+  for (const h of closes) apply(closePlanOpening(parts, h.a0, h.a1, trim));
+  for (const h of cuts) apply(cutPlanOpening(parts, h.a0, h.a1));
+  return parts;
+}
 
 /** Cuts an opening from x = a0 to a1 through the plan parts. */
 export function cutPlanOpening(parts: readonly PlanPart[], a0: number, a1: number): PlanChange[] {

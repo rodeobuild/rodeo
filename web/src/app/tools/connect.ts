@@ -21,7 +21,7 @@ import {
   pointAt,
   shapeOutline,
   type CutPath,
-} from "../cutting.ts";
+} from "@rodeo.build/geom/cutting";
 import { pickObject } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";

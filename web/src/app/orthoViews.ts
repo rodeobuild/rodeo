@@ -8,7 +8,7 @@
 // the corner the three usual views leave empty (top right in third angle, bottom right in first).
 
 import type { BBox, Pt } from "@rodeo.build/vwx";
-import type { SectionFrame } from "./sectionCut.ts";
+import type { SectionFrame } from "@rodeo.build/geom/sectionCut";
 
 type V = readonly [number, number, number];
 

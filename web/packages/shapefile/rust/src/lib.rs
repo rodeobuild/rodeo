@@ -1,0 +1,104 @@
+//! @rodeo.build/shapefile in Rust: the ESRI Shapefile reader (../src/read.ts) and geo.ts's helpers, step for step, so
+//! they give the TypeScript's values to the bit, faster. Built to WebAssembly as ../shapefile.wasm, where the
+//! operations below are called; as an rlib, the GeoJSON and KML crates use `geo` and `read` directly.
+//!
+//! Operations (read.ts's names, the TypeScript sorting the sets by name with localeCompare, which the module does not
+//! do): 0 readShapefiles([files]) (a Map of name to bytes), 1 parseShp([bytes]), 2 parseDbf([bytes, cpg, memo]),
+//! 3 parsePrj([wkt]), 4 checkIndex([shx, records]), 5 shapefileSet, 6 dbfTable (write.rs; probes), 7 fieldsOf([records]),
+//! 8 recordsOf(props, parts), 9 polygonOf([rings]) (its tally comes back as pairs), 10 shapefileSets(name, records, crs),
+//! 11 projectionFile(epsg).
+
+pub mod geo;
+pub mod jsx;
+pub mod read;
+pub mod text;
+pub mod write;
+
+use geo::{crs_value, field_value, Patch};
+use rodeo_format::{Obj, Value};
+
+/// The module's operations, for @rodeo.build/format's wasm.ts (the numbers are listed in this file's head).
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    match op {
+        0 => {
+            let files: Vec<(String, &[u8])> = input.at(0).entries().into_iter().map(|(k, v)| (k.as_str().unwrap_or("").to_string(), v.as_bytes().unwrap_or(&[]))).collect();
+            let sets = read::read_shapefiles(&files)?;
+            Ok(read::sets_value(&sets))
+        }
+        1 => {
+            let r = read::parse_shp(input.at(0).as_bytes().unwrap_or(&[]))?;
+            Ok(shp_value(&r))
+        }
+        2 => {
+            let memo_value = input.at(2);
+            let bytes = memo_value.get("bytes").as_bytes();
+            let memo = match memo_value {
+                Value::Obj(_) => Some(read::MemoFile { bytes: bytes.unwrap_or(&[]), dbt: memo_value.get("kind").as_str() == Some("dbt") }),
+                _ => None,
+            };
+            let cpg = input.at(1).as_str().map(|s| s.to_string());
+            let d = read::parse_dbf(input.at(0).as_bytes().unwrap_or(&[]), cpg.as_deref(), memo.as_ref())?;
+            Ok(Obj::new()
+                .set("fields", Value::Arr(d.fields.iter().map(field_value).collect()))
+                .set("rows", Value::Arr(d.rows.into_iter().map(Value::Arr).collect()))
+                .set("version", d.version as f64)
+                .set("codePage", d.code_page.as_str())
+                .set("memo", Obj::new().set("fields", d.memo_fields).set("read", d.memo_read))
+                .into())
+        }
+        3 => Ok(crs_value(&read::parse_prj(input.at(0).as_str().unwrap_or("")))),
+        4 => {
+            let records: Vec<(usize, usize)> = match input.at(1) {
+                Value::Arr(items) => items.iter().map(|r| (r.get("offset").as_f64().unwrap_or(0.0) as usize, r.get("length").as_f64().unwrap_or(0.0) as usize)).collect(),
+                _ => Vec::new(),
+            };
+            let notes = read::check_index(input.at(0).as_bytes().unwrap_or(&[]), &records);
+            Ok(Value::Arr(notes.into_iter().map(Value::Str).collect()))
+        }
+        5 => write::set_op(input.at(0)),
+        6 => write::dbf_op(input.at(0)),
+        7 => geo::fields_op(&input),
+        8 => geo::records_op(&input),
+        9 => geo::polygon_op(&input),
+        10 => geo::sets_op(&input),
+        11 => write::projection_op(&input),
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+/// What parseShp gives, as read.ts's ShpRead object.
+fn shp_value(r: &read::ShpRead) -> Value {
+    let features = geo::features_flat(&r.features);
+    let patches = Value::Arr(
+        r.patches
+            .iter()
+            .map(|p: &Patch| {
+                Obj::new()
+                    .set("feature", p.feature)
+                    .set("faces", Value::Arr(p.faces.iter().map(|f| Value::Nums(f.to_vec())).collect()))
+                    .into()
+            })
+            .collect(),
+    );
+    let records = Value::Arr(
+        r.records
+            .iter()
+            .map(|&(offset, length)| Obj::new().set("offset", offset).set("length", length).into())
+            .collect(),
+    );
+    let measures = Value::Arr(r.measures.iter().map(|m| m.map_or(Value::Null, Value::Num)).collect());
+    Obj::new()
+        .set("features", features)
+        .set("skipped", r.skipped)
+        .set("patches", patches)
+        .set("records", records)
+        .set("measures", measures)
+        .set("empty", r.empty)
+        .set("damaged", r.damaged)
+        .set("varyingM", r.varying_m)
+        .set("shortParts", r.short_parts)
+        .set("zShapes", r.z_shapes)
+        .into()
+}
+
+rodeo_format::exports!(call);

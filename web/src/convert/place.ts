@@ -4,7 +4,7 @@
 // app/meshImport.ts: when one of those changes its placing, change the matching placer too.
 
 import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt, TextStyle } from "@rodeo.build/vwx";
-import { dxfPlacements, paperDashes, type DxfDrawing, type DxfMesh, type DxfPlacement } from "@rodeo.build/dxf/read";
+import { dashesCache, dxfPlacements, type DxfDrawing, type DxfMesh, type DxfPlacement, type StyleMaker } from "@rodeo.build/dxf/read";
 import { lineStyleMaker, type NamedDashes } from "@rodeo.build/vwx/dashes";
 import { shapeAttrs } from "../import/shapeAttrs.ts";
 import { pictureFit, pictureOpacity, pictureShow, type PictureBox } from "@rodeo.build/vwx/pictureFit";
@@ -14,8 +14,9 @@ import { pictureSize } from "@rodeo.build/svg/svgImage";
 import { MAX_NESTED_SUBPATHS, type PdfPage } from "@rodeo.build/pdf/read";
 import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
 import { pageShapes } from "../import/pdfPage.ts";
+import { pageMapWorld, type PageMap } from "@rodeo.build/pdf/pageWorld";
 import { type MeshFile, type MeshTree, type MeshTreeNode, shapeOnLayer } from "@rodeo.build/vwx/meshFile";
-import { type MeshPart, treeFaces, treeLines } from "@rodeo.build/format";
+import { type FlatFaces, type MeshPart, treeFaces, treeLines, faceCount } from "@rodeo.build/format";
 
 const MM_PER_PT = 25.4 / 72;
 /** Pen weights are in mils, a thousandth of an inch: per millimetre and per point. */
@@ -251,6 +252,7 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
     };
     // dashed line types made as the editor makes them (no resource-browser previews here)
     const lineStyleOf = lineStyleMaker(s, drawing.mmPerUnit, s.doc.layers().find((l) => l.id === layerId)?.scale ?? 1);
+    lineStyleOf.prime(placements.map((p) => p.style.lineType));
     const attrsOf = (p: DxfPlacement): Partial<Attributes> => {
       const color = paletteOf(p.style.color);
       // a see-through entity keeps its transparency as its opacity, in per cent
@@ -377,8 +379,10 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
  */
 export async function placePage(s: EditSession, layerId: string, page: PdfPage, scale: number): Promise<{ count: number; skipped: Record<string, number>; pictures: number }> {
   const k = MM_PER_PT * scale;
+  const map: PageMap = { kind: "scale", k };
   const placed = await pageShapes(page, {
-    world: (p: Pt): Pt => ({ x: p.x * k, y: p.y * k }),
+    world: pageMapWorld(map),
+    map,
     k,
     lines: true,
     text: s.canAdd("text"),
@@ -416,6 +420,7 @@ export async function placePage(s: EditSession, layerId: string, page: PdfPage, 
     const byHex = new Map(unique.map((c, i) => [c, added[i]] as const));
     const palette = coarse.map((c) => byHex.get(c) ?? 0);
     const styleOf = pdfLineStyles(s, paperInchesPerPoint);
+    styleOf.prime(placed.dashes.flatMap((d) => (d ? [d] : [])));
     const looks = placed.attrs.map((a, i) => {
       if (!a) return a;
       const c: Partial<Attributes> = { ...a };
@@ -477,10 +482,11 @@ function textFaces(s: EditSession, ids: readonly string[], faces: ReadonlyMap<nu
  * of the drawing's line types with the same dashes on paper, or a new one named after the pattern. Made without the
  * editor's previews, as lineStyleMaker makes a DXF's line types here.
  */
-function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): (pattern: readonly number[]) => number {
+function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): StyleMaker<readonly number[]> {
   const made = new Map<string, number>();
-  return (pattern) => {
-    const dashes = paperDashes(pattern, paperInchesPerPoint);
+  const dashesOf = dashesCache(paperInchesPerPoint);
+  const styleOf = (pattern: readonly number[]): number => {
+    const dashes = dashesOf.of(pattern);
     if (!dashes) return 2;
     const key = dashes.join(",");
     const known = made.get(key);
@@ -501,6 +507,7 @@ function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): (pattern: r
     made.set(key, style);
     return style;
   };
+  return Object.assign(styleOf, { prime: (patterns: readonly (readonly number[])[]) => dashesOf.prime(patterns) });
 }
 
 /**
@@ -570,20 +577,22 @@ function stylesOf(s: EditSession, scale: number): Styles {
 /** The model of a flat file: its parts and 2D objects, each group's in one node, or a top node with the groups in it. Null when there is nothing to place. */
 function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp: boolean }, named: boolean, none: number, scale: number): { model: MeshModel; faces: number; twoD: number } | null {
   const { mm, yUp } = settings;
-  // y up turns into z up: (x, y, z) to (x, −z, y)
-  const parts = model.parts.map((p) =>
-    p.faces.map((f) => {
-      const out = new Array<number>(f.length);
-      for (let i = 0; i < f.length; i += 3) {
-        out[i] = f[i] * mm;
-        out[i + 1] = (yUp ? -f[i + 2] : f[i + 1]) * mm;
-        out[i + 2] = (yUp ? f[i + 1] : f[i + 2]) * mm;
-      }
-      return out;
-    }),
-  );
+  // y up turns into z up: (x, y, z) to (x, −z, y), and each millimetre scale. One pass over each part's corners into a
+  // new xyz, its starts as the reader gave them: no array for a face (vwx's MeshNode holds each part flat).
+  const parts = model.parts.map((p): FlatFaces => {
+    const xyz = new Float64Array(p.xyz.length);
+    for (let k = 0; k + 2 < p.xyz.length; k += 3) {
+      const x = p.xyz[k]!;
+      const y = p.xyz[k + 1]!;
+      const z = p.xyz[k + 2]!;
+      xyz[k] = x * mm;
+      xyz[k + 1] = (yUp ? -z : y) * mm;
+      xyz[k + 2] = (yUp ? y : z) * mm;
+    }
+    return { xyz, starts: p.starts };
+  });
   const shapes = model.shapes ?? [];
-  const faces = parts.reduce((n, p) => n + p.length, 0);
+  const faces = parts.reduce((n, p) => n + faceCount(p), 0);
   if (faces === 0 && shapes.length === 0) return null;
 
   // parts and 2D objects by what holds them in the file (IFC storeys, USD prims, Rhino layers, SketchUp groups), in the file's order
@@ -594,7 +603,7 @@ function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp:
     return g;
   };
   parts.forEach((p, i) => {
-    if (p.length) groupOf(model.parts[i].group ?? "").parts.push(i);
+    if (faceCount(p)) groupOf(model.parts[i].group ?? "").parts.push(i);
   });
   shapes.forEach((sh, i) => groupOf(sh.group ?? "").shapes.push(i));
 
@@ -644,7 +653,7 @@ function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boole
   const styles = stylesOf(s, scale);
   // each container in millimetres, its tags as classes; a matrix's offset scales, its axes don't
   const node = (n: MeshTreeNode): MeshNode => ({
-    parts: n.parts.map((p) => p.faces.map((f) => f.map((v) => v * mm))),
+    parts: n.parts.map((p): FlatFaces => ({ xyz: p.xyz.map((v) => v * mm), starts: p.starts })),
     attrs: n.parts.map((p) => attrsOf(p)),
     classes: n.parts.map((p) => classOf(p.tag)),
     ...(nameParts ? { names: n.parts.map((p) => p.name) } : {}),

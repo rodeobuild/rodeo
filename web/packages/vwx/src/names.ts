@@ -36,4 +36,5 @@ export function writeNameTable(rec: Rec, names: Map<number, string>): void {
   const data = concat(parts);
   setU64(data, 0, BigInt(data.length));
   rec.data = data;
+  rec.rekey();
 }

@@ -22,7 +22,7 @@ import type { Expr } from "./ast.ts";
 import { functions, type Fn } from "./functions.ts";
 import { triangulate } from "./polygon.ts";
 import { signedVolume } from "./prisms.ts";
-import { apply, det, registerCommands, type Body, type Command, type Face, type Mat, type Model3, type Runtime, type Value, type Vec2, type Vec3 } from "./runtime.ts";
+import { apply, det, registerCommands, TRIANGULATE_SHARE, type Body, type Command, type Face, type Mat, type Model3, type Runtime, type Value, type Vec2, type Vec3 } from "./runtime.ts";
 import { intersectMeshes, subtractMeshes, trimmedMesh, unionMeshes } from "@rodeo.build/vwx/csg";
 
 /** Distances this small, in metres, are on the plane. */
@@ -43,6 +43,10 @@ const unit = (a: readonly number[]): Vec3 => {
   return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0];
 };
 const lerp = (a: readonly number[], b: readonly number[], t: number): Vec3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+/** The corners a triangulation may take with the room left: its quadratic work (corners² / TRIANGULATE_SHARE) fits in it. */
+const cornerCap = (room: number): number => Math.max(3, Math.floor(Math.sqrt(Math.max(0, room) * TRIANGULATE_SHARE)));
+/** What a triangulation of n corners is charged to the budget. */
+const triangulateCost = (n: number): number => Math.ceil((n * n) / TRIANGULATE_SHARE);
 const keyOf = (p: readonly number[]): string => `${Math.round(p[0] * 1e6)},${Math.round(p[1] * 1e6)},${Math.round(p[2] * 1e6)}`;
 
 /** The normal of a planar polygon by Newell's method: counter-clockwise seen from its front. */
@@ -58,7 +62,7 @@ function newell(pts: readonly (readonly number[])[]): Vec3 {
 }
 
 /** The inverse of a 3×4 affine matrix (the identity when it is singular). */
-function invAffine(m: Mat): Mat {
+export function invAffine(m: Mat): Mat {
   const d = det(m);
   if (!d) return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
   const c = [
@@ -130,6 +134,10 @@ interface State {
   warn: (what: string) => void;
   /** counter for the handles of groups that functions make */
   seq: number;
+  /** charges the budget (Runtime.spend) for the work a cut or boolean does */
+  spend: (n: number) => void;
+  /** the budget left (Runtime.room) */
+  room: () => number;
 }
 
 /** One state per model, so each part's cuts and groups stay its own. */
@@ -145,12 +153,16 @@ function stateOf(rt: Runtime): State {
       hook: (b) => applyCuts(made, b),
       warn: (w) => rt.warn(w),
       seq: 0,
+      spend: (n) => rt.spend(n),
+      room: () => rt.room(),
     };
     st = made;
     states.set(rt.model, made);
     rt.model.cut = made.hook;
   }
   st.warn = (w) => rt.warn(w);
+  st.spend = (n) => rt.spend(n);
+  st.room = () => rt.room();
   return st;
 }
 
@@ -166,8 +178,8 @@ function applyCuts(st: State, body: Body): Body[] {
 
 function cutOne(st: State, c: Cut, b: Body): Body[] {
   try {
-    if (c.kind === "plane") return planeBody(b, c);
-    if (c.kind === "convex") return c.pieces.reduce<Body[]>((bs, piece) => bs.flatMap((x) => subtractConvex(x, piece)), [b]);
+    if (c.kind === "plane") return planeBody(b, c, st.spend);
+    if (c.kind === "convex") return c.pieces.reduce<Body[]>((bs, piece) => bs.flatMap((x) => subtractConvex(x, piece, st.spend)), [b]);
     return subtractPyramid(b, c, st);
   } catch (err) {
     st.warn(`cut: ${(err as Error).message}`);
@@ -213,13 +225,13 @@ function extremesOf(n: Vec3, bb: { min: Vec3; max: Vec3 }): { lo: number; hi: nu
 }
 
 /** A plane cut, with the body's box decided first: a body the plane misses is kept as it is, one wholly removed goes. */
-function planeBody(b: Body, c: PlaneCut): Body[] {
+export function planeBody(b: Body, c: PlaneCut, charge: (n: number) => void): Body[] {
   const bb = boundsOf(b.faces);
   if (!bb) return [];
   const e = extremesOf(c.n, bb);
   if (e.hi <= c.k + EPS) return [b];
   if (e.lo > c.k + EPS) return [];
-  return clipPlane(b, c);
+  return clipPlane(b, c, charge);
 }
 
 /**
@@ -227,7 +239,7 @@ function planeBody(b: Body, c: PlaneCut): Body[] {
  * turn, the part outside h (of what is left inside the earlier ones) is a piece of the result, and
  * what is left is clipped to h's inside. The pieces never overlap, and each stays closed.
  */
-function subtractConvex(body: Body, piece: ConvexPiece): Body[] {
+export function subtractConvex(body: Body, piece: ConvexPiece, charge: (n: number) => void): Body[] {
   const bb = boundsOf(body.faces);
   if (!bb) return [];
   let inside = true;
@@ -240,8 +252,8 @@ function subtractConvex(body: Body, piece: ConvexPiece): Body[] {
   const out: Body[] = [];
   let rest: Body[] = [body];
   for (const h of piece) {
-    out.push(...rest.flatMap((b) => clipPlane(b, { kind: "plane", n: scale(h.n, -1), k: -h.k })));
-    rest = rest.flatMap((b) => clipPlane(b, { kind: "plane", n: h.n, k: h.k }));
+    out.push(...rest.flatMap((b) => clipPlane(b, { kind: "plane", n: scale(h.n, -1), k: -h.k }, charge)));
+    rest = rest.flatMap((b) => clipPlane(b, { kind: "plane", n: h.n, k: h.k }, charge));
     if (!rest.length) break;
   }
   stats.convexCuts++;
@@ -254,7 +266,8 @@ function subtractConvex(body: Body, piece: ConvexPiece): Body[] {
  * the body stays closed. A face lying on the plane is kept only when it faces the kept side, as the
  * top of what is left.
  */
-function clipPlane(body: Body, c: PlaneCut): Body[] {
+export function clipPlane(body: Body, c: PlaneCut, charge: (n: number) => void): Body[] {
+  charge(body.faces.length);
   const { n, k } = c;
   const onPlane = (p: readonly number[]): boolean => Math.abs(dot(n, p) - k) <= EPS;
   const faces: Face[] = [];
@@ -307,7 +320,7 @@ function clipPlane(body: Body, c: PlaneCut): Body[] {
       }
       if (loop.length >= 3) loops.push(loop);
     }
-    faces.push(...capFaces(loops, n, body.faces[0]?.material ?? 0));
+    faces.push(...capFaces(loops, n, body.faces[0]?.material ?? 0, charge));
   }
   stats.planeCuts++;
   return faces.length ? [{ faces, closed: body.closed }] : [];
@@ -337,7 +350,7 @@ function inside2(p: Vec2, r: readonly Vec2[]): boolean {
  * Faces that close the section of a cut: loops that run counter-clockwise about n are outlines, the
  * clockwise ones holes, each hole going to the smallest outline round it; the faces face along n.
  */
-function capFaces(loops: Vec3[][], n: Vec3, material: number): Face[] {
+export function capFaces(loops: Vec3[][], n: Vec3, material: number, charge: (n: number) => void): Face[] {
   if (!loops.length) return [];
   const a: Vec3 = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
   const u = unit(cross(n, a));
@@ -369,13 +382,14 @@ function capFaces(loops: Vec3[][], n: Vec3, material: number): Face[] {
     }
     const p3 = [...o.p3, ...o.holes.flatMap((h) => h.p3)];
     const rings = [o.p2, ...o.holes.map((h) => h.p2)];
+    charge(triangulateCost(p3.length));
     for (const [i, j, k] of triangulate(rings)) faces.push({ pts: [p3[i], p3[j], p3[k]], material });
   }
   return faces;
 }
 
 /** The triangles of a face list, fanned from each face's first corner. */
-function trisOf(faces: readonly Face[]): Float64Array {
+export function trisOf(faces: readonly Face[]): Float64Array {
   const out: number[] = [];
   for (const f of faces) {
     for (let i = 1; i + 1 < f.pts.length; i++) {
@@ -403,7 +417,7 @@ function planeKey(n: readonly number[], p: readonly number[]): string | null {
  * Faces of a triangle soup from a boolean: each triangle takes the material of the operand face on
  * its plane, or `fallback` where the boolean made a new face.
  */
-function meshFaces(tris: ArrayLike<number>, sets: readonly (readonly Face[])[], fallback: number): Face[] {
+export function meshFaces(tris: ArrayLike<number>, sets: readonly (readonly Face[])[], fallback: number): Face[] {
   const mats = new Map<string, number>();
   for (const set of sets) {
     for (const f of set) {
@@ -439,9 +453,10 @@ function subtractPyramid(body: Body, c: PyramidCut, st: State): Body[] {
     for (const q of corners(bb.min, bb.max)) far = Math.max(far, len(apply(inv, q)));
     apex = scale(c.dir, 2 * far + 1);
   }
-  const tris = worldTris(pyramidFaces(c.base, apex), c.m);
+  const tris = worldTris(pyramidFaces(c.base, apex, st.spend), c.m);
   if (!tris.length) return [body];
   const own = trisOf(body.faces);
+  st.spend((own.length + tris.length) / 9);
   const res = body.closed ? subtractMeshes(own, [tris]) : trimmedMesh(own, tris, false);
   if (!res) {
     st.warn("cut: over the CSG limit, the body is left uncut");
@@ -459,7 +474,7 @@ interface Frame {
   readonly w: Vec3;
 }
 
-function frameOf(dir: readonly number[]): Frame {
+export function frameOf(dir: readonly number[]): Frame {
   const w = unit(dir);
   const a: Vec3 = Math.abs(w[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
   const u = unit(sub(a, scale(w, dot(a, w))));
@@ -514,7 +529,8 @@ function mergeAcross(p: readonly number[], q: readonly number[]): number[] | nul
  * across a shared diagonal whenever the joined piece stays convex (Hertel and Mehlhorn). A convex
  * section, the usual slot, is one piece, so a cut by it takes 2 + its sides' planes, not 3 per triangle.
  */
-function convexPieces(section: readonly Vec2[]): number[][] {
+export function convexPieces(section: readonly Vec2[], charge: (n: number) => void): number[][] {
+  charge(triangulateCost(section.length));
   const pieces: number[][] = triangulate([section]).map((t) => [...t]);
   let joined = true;
   while (joined) {
@@ -538,9 +554,9 @@ function convexPieces(section: readonly Vec2[]): number[][] {
  * piece has its side planes, and end planes at hi and lo along the axis where the prism is finite
  * (null leaves that end open).
  */
-function prismPieces(section: readonly Vec2[], lo: number | null, hi: number | null, f: Frame, m: Mat): ConvexPiece[] {
+export function prismPieces(section: readonly Vec2[], lo: number | null, hi: number | null, f: Frame, m: Mat, charge: (n: number) => void): ConvexPiece[] {
   const out: ConvexPiece[] = [];
-  for (const idx of convexPieces(section)) {
+  for (const idx of convexPieces(section, charge)) {
     const ring = idx.map((k) => section[k]);
     let area = 0;
     for (let k = 0; k < ring.length; k++) area += ring[k][0] * ring[(k + 1) % ring.length][1] - ring[(k + 1) % ring.length][0] * ring[k][1];
@@ -563,7 +579,8 @@ function prismPieces(section: readonly Vec2[], lo: number | null, hi: number | n
 }
 
 /** A pyramid from the section in the local x-y plane to the apex, closed, faces outward. */
-function pyramidFaces(section: readonly Vec2[], apex: Vec3): Face[] {
+export function pyramidFaces(section: readonly Vec2[], apex: Vec3, charge: (n: number) => void): Face[] {
+  charge(triangulateCost(section.length));
   const tris = triangulate([section]);
   const B = (i: number): Vec3 => [section[i][0], section[i][1], 0];
   const faces: Face[] = [];
@@ -639,7 +656,7 @@ function planeOf(rt: Runtime, name: string, nums: readonly number[], form: "plai
 function prismCut(rt: Runtime, section: readonly Vec2[], lo: number | null, hi: number | null, dir: readonly number[]): Cut | null {
   if (section.length < 3 || !(len(dir) > 0)) return null;
   if (lo !== null && hi !== null && !(hi > lo)) return null;
-  const pieces = prismPieces(section, lo, hi, frameOf(dir), rt.space.current);
+  const pieces = prismPieces(section, lo, hi, frameOf(dir), rt.space.current, (n) => rt.spend(n));
   return pieces.length ? { kind: "convex", pieces } : null;
 }
 
@@ -674,7 +691,7 @@ const cutPoly: Command = (rt, args) =>
   openCut(rt, "CUTPOLY", () => {
     const nums = rt.numbers(args);
     const n = Math.round(nums[0] ?? 0);
-    const pts = rowsAt(nums, 1, n, 2);
+    const pts = rowsAt(nums, 1, Math.min(n, cornerCap(rt.room())), 2);
     const dir = nums.length >= 1 + 2 * n + 3 ? nums.slice(1 + 2 * n, 4 + 2 * n) : [0, 0, 1];
     return prismCut(rt, pts, null, null, dir);
   });
@@ -685,7 +702,7 @@ const cutPolyA: Command = (rt, args) =>
     const nums = rt.numbers(args);
     const n = Math.round(nums[0] ?? 0);
     const d = nums[2] ?? 0;
-    const pts = rowsAt(nums, 3, n, 3);
+    const pts = rowsAt(nums, 3, Math.min(n, cornerCap(rt.room())), 3);
     const dir = nums.length >= 3 + 3 * n + 3 ? nums.slice(3 + 3 * n, 6 + 3 * n) : [0, 0, 1];
     const [lo, hi]: [number | null, number | null] = d === 0 ? [null, null] : [Math.min(0, d), Math.max(0, d)];
     return prismCut(rt, pts, lo, hi, dir);
@@ -714,7 +731,7 @@ const cutForm: Command = (rt, args) =>
     const r: Vec3 = [nums[3] ?? 0, nums[4] ?? 0, nums[5] ?? 0];
     const d = nums[6] ?? 0;
     const width = status & 256 ? 4 : 3;
-    const section = rowsAt(nums, 7, n, width);
+    const section = rowsAt(nums, 7, Math.min(n, cornerCap(rt.room())), width);
     // status bits 8 and 16 set the limit: both clear finite (0 to d), 16 alone semi-infinite (back to -INF), both infinite
     const j4 = (status & 8) !== 0, j5 = (status & 16) !== 0;
     // a null end is open: infinite leaves both, semi-infinite only the end at d
@@ -863,6 +880,7 @@ function booleanBodies(st: State, op: Op, b1: Body[], b2: Body[], materialId: nu
   };
   const s1 = soupOf(b1), s2 = soupOf(b2);
   if (!s1 || !s2) return fallback();
+  st.spend((s1.length + s2.length) / 9);
   let res: { triangles: Float64Array } | null;
   try {
     res = op === "add" ? unionMeshes([s1, s2]) : op === "sub" ? subtractMeshes(s1, [s2]) : intersectMeshes([s1, s2]);

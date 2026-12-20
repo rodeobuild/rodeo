@@ -14,7 +14,7 @@ import { showDialog } from "../../../app/menubar.ts";
 import { groupByFolder, symbolDefsOf } from "../../../app/panels/resources.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import { FIELD, FIXTURE_TYPES, INSTRUMENT } from "../fixture.ts";
+import { FIELD, FIXTURE_TYPES, INSTRUMENT } from "@rodeo.build/stage/fixture";
 import { fixtures, placeInstrument, replaceDevices } from "../instrument.ts";
 import { aimOfTurn, typeForName } from "./deviceShapes.ts";
 

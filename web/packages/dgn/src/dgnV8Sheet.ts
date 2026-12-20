@@ -6,10 +6,10 @@
 // offset in the inflated header, and the import does not use it yet (see the Sheet layouts line in dgn.md).
 //
 // The header is zlib data from its first byte (the Dgn~H stream has a 20-byte prefix; this one does not). It is
-// inflated with the platform's DecompressionStream, as dgnV8Header.ts does for Dgn~H.
+// inflated with codecs' inflate, as dgnV8Header.ts does for Dgn~H.
 
-import { readCompoundFile } from "@rodeo.build/codecs";
-import { inflatedReader } from "./dgnV8Header.ts";
+import { inflate, readCompoundFile } from "@rodeo.build/codecs";
+import { decodeLatin1 } from "@rodeo.build/format";
 
 /** A plot-area candidate: the two doubles that matched the TxDOT sheets' values (in UORs, at 1000 to the master unit) */
 const PLOT_AREA = [1374.99725, 874.99825] as const;
@@ -53,7 +53,7 @@ export async function sheetHeadersOf(bytes: Uint8Array): Promise<SheetHeader[]> 
     if (!m) continue;
     let inflated: Uint8Array;
     try {
-      inflated = await inflateAll(read());
+      inflated = inflate(read());
     } catch {
       out.push({ storage: m[1], length: 0, paper: null, plotArea: [], scale: [] });
       continue;
@@ -65,7 +65,8 @@ export async function sheetHeadersOf(bytes: Uint8Array): Promise<SheetHeader[]> 
 
 /** The fields of one inflated header: its paper name and the candidate doubles, by offset. */
 export function headerOf(storage: string, inflated: Uint8Array): SheetHeader {
-  const text = new TextDecoder("latin1").decode(inflated);
+  // windows-1252, as browsers' "latin1" decoder gives it (Node's TextDecoder keeps the C1 controls instead)
+  const text = decodeLatin1(inflated);
   const paper = PAPER.exec(text)?.[0] ?? null;
   const view = new DataView(inflated.buffer, inflated.byteOffset, inflated.byteLength);
   const plotArea: SheetDouble[] = [];
@@ -79,32 +80,3 @@ export function headerOf(storage: string, inflated: Uint8Array): SheetHeader {
   return { storage, length: inflated.length, paper, plotArea, scale };
 }
 
-/**
- * The whole of a zlib stream, inflated. A stream whose data ends before the padding is read as its data (the
- * padding is an error for a decompressor, once reached); damage before the data ends throws.
- */
-async function inflateAll(zlib: Uint8Array): Promise<Uint8Array> {
-  const reader = inflatedReader(zlib);
-  const parts: Uint8Array[] = [];
-  let got = 0;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      parts.push(value);
-      got += value.length;
-    }
-  } catch (err) {
-    // the padding after the zlib end is the error, so the data read before it is the header
-    if (got === 0) throw err;
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
-  const out = new Uint8Array(got);
-  let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.length;
-  }
-  return out;
-}

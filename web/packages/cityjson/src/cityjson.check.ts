@@ -11,6 +11,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { MeshModel, MeshPart } from "@rodeo.build/format";
 import { isCityJson, parseCityJson, readCityJson } from "./read.ts";
+import { facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -44,7 +45,7 @@ function allParts(f: MeshModel): MeshPart[] {
 /** The area of a part's triangles, in the file's squared units. */
 function areaOf(p: MeshPart | undefined): number {
   let total = 0;
-  for (const f of p?.faces ?? []) {
+  for (const f of facesOfMaybe(p) ?? []) {
     for (let t = 0; t + 8 < f.length; t += 9) {
       const ax = f[t + 3] - f[t];
       const ay = f[t + 4] - f[t + 1];
@@ -60,7 +61,7 @@ function areaOf(p: MeshPart | undefined): number {
 
 /** The normal of a part's first triangle (not normalised), to see which way its faces point. */
 function firstNormal(p: MeshPart | undefined): number[] {
-  const f = p?.faces[0];
+  const f = facesOfMaybe(p)[0];
   if (!f) return [0, 0, 0];
   const ax = f[3] - f[0];
   const ay = f[4] - f[1];
@@ -174,7 +175,7 @@ const inst = parseCityJson(
   }),
 );
 const instPart = byTag(inst, "SolitaryVegetationObject");
-const instXs = (instPart?.faces ?? []).flatMap((f) => f.filter((_, i) => i % 3 === 0));
+const instXs = (facesOfMaybe(instPart) ?? []).flatMap((f) => f.filter((_, i) => i % 3 === 0));
 check(near(areaOf(instPart), 4), "instance: the template's 1 m square placed at 2 m is 4 m2");
 check(Math.min(...instXs) === 5 && Math.max(...instXs) === 7, "instance: the square sits from the reference point (x 5 to 7)");
 check(readCityJson(doc({ type: "CityJSON", version: "2.0", CityObjects: { T1: { type: "SolitaryVegetationObject", geometry: [{ type: "GeometryInstance", template: 0, boundaries: [0] }] } }, vertices: [[5, 6, 1]], "geometry-templates": { templates: [{ type: "MultiSurface", lod: 2, boundaries: [[[0, 1, 2, 3]]] }], "vertices-templates": [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]] } })).stats.instances === 1, "instance: counted in the stats");
@@ -233,7 +234,7 @@ const geo = readCityJson(
 const geoExtent = geo.stats.bbox ?? [0, 0, 0, 0, 0, 0];
 check(geo.mesh.warnings?.some((w) => w.includes("is geographic (degrees)")) === true, "CRS: a geographic EPSG code is said to be converted");
 check(geoExtent[0] === 52 && geoExtent[1] === 5, "CRS: the bounding box before conversion is the file's degrees (the reader keeps them in stats)");
-const geoYs = (geo.mesh.parts[0]?.faces ?? []).flatMap((f) => f.filter((_, i) => i % 3 === 1));
+const geoYs = (facesOfMaybe(geo.mesh.parts[0]) ?? []).flatMap((f) => f.filter((_, i) => i % 3 === 1));
 check(Math.abs(Math.max(...geoYs) - 111.319) < 0.6 && Math.min(...geoYs) === 0, "CRS: 0.001 degree of latitude is about 111.3 m north of the first vertex");
 
 // 8. A CityJSONSeq: a header and two features, each with its own vertices, read as one file.

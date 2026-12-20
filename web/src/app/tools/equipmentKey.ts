@@ -2,7 +2,7 @@
 // at the click. features/theatre/docs/equipmentKey.ts draws it and counts the equipment.
 
 import { keySettings, placeKey } from "../../features/theatre/docs/equipmentKey.ts";
-import type { KeyCorner } from "../equipmentKeyShapes.ts";
+import type { KeyCorner } from "@rodeo.build/stage/equipmentKeyShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

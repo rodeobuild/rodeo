@@ -11,7 +11,7 @@
 // shifted by eight bits), and every node's parent list is read in full. The block layouts are from ECMA-363 4th edition.
 
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
-import type { MeshPart } from "@rodeo.build/format";
+import { decodeLatin1, type MeshPart, flatFaces } from "@rodeo.build/format";
 import { inflate } from "@rodeo.build/codecs";
 import { C_SHADING, U3dBits, U3dDecoder } from "./u3dBits.ts";
 import { parsePrc } from "./prc.ts";
@@ -135,6 +135,8 @@ interface State {
   failed: number;
   /** the file's units scaling factor, in metres per unit, when the profile defines the units */
   unitsMetres?: number;
+  /** how deep the modifier chain being read sits inside others */
+  chainDepth: number;
 }
 
 const MAX_FACES = 1 << 20;
@@ -144,8 +146,24 @@ function skip(st: State, what: string, n = 1): void {
   st.skipped[what] = (st.skipped[what] ?? 0) + n;
 }
 
+/**
+ * How deep a modifier chain may sit inside another: the spec has no nested chains, so a file that nests them is a corrupt
+ * one, and the cap keeps a corrupt file from running out of call stack.
+ */
+const MAX_CHAIN_DEPTH = 8;
+
 /** the chain's own name, then its modifiers (a chain block's data: its name, flags, bounds, and its modifier blocks) */
 function readChain(data: Uint8Array, st: State): void {
+  if (st.chainDepth >= MAX_CHAIN_DEPTH) throw new Error("chains nested too deep");
+  st.chainDepth++;
+  try {
+    readChainBody(data, st);
+  } finally {
+    st.chainDepth--;
+  }
+}
+
+function readChainBody(data: Uint8Array, st: State): void {
   const b = new U3dBits(data);
   const name = b.str();
   b.u32(); // type
@@ -503,18 +521,29 @@ function mul4(a: number[], b: number[]): number[] {
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
-/** the world transform of a node (column-major): its parents' world times its own */
+/**
+ * The world transform of a node (column-major): its parents' world times its own, up the first parent of each node. Walked
+ * as a loop rather than by recursion, so a long chain of parents cannot run out of call stack; a node whose parent is
+ * missing, or already on the way up, takes the identity for that parent (as before).
+ */
 function worldOf(name: string, st: State, seen: Set<string>): number[] {
-  const node = st.nodes.get(name);
-  if (!node || seen.has(name)) return IDENTITY;
-  seen.add(name);
-  let out = IDENTITY;
-  if (node.parents.length > 0) {
+  const added: string[] = [];
+  const frames: number[][] = [];
+  let cur = name;
+  for (;;) {
+    const node = st.nodes.get(cur);
+    if (!node || seen.has(cur)) break;
+    seen.add(cur);
+    added.push(cur);
+    if (node.parents.length === 0) break;
     const p = node.parents[0];
-    const parentWorld = p.name ? worldOf(p.name, st, seen) : IDENTITY;
-    out = mul4(parentWorld, toMatrix(p.m));
+    frames.push(toMatrix(p.m));
+    if (!p.name) break;
+    cur = p.name;
   }
-  seen.delete(name);
+  let out = IDENTITY;
+  for (let i = frames.length - 1; i >= 0; i--) out = mul4(out, frames[i]);
+  for (const n of added) seen.delete(n);
   return out;
 }
 
@@ -552,6 +581,7 @@ function partsOf(model: NodeRec, st: State, out: MeshPart[]): void {
     const tri: number[] = [];
     for (const idx of face.pos) {
       const p = base.positions[idx];
+      if (!p) throw new Error("a face's position is not in its mesh");
       const x = p[0];
       const y = p[1];
       const z = p[2];
@@ -562,7 +592,7 @@ function partsOf(model: NodeRec, st: State, out: MeshPart[]): void {
   }
   for (const [mi, faces] of byMaterial) {
     const mat = materialFor(st, chainName, mi);
-    const part: MeshPart = { name: model.name, faces };
+    const part: MeshPart = { name: model.name, ...flatFaces(faces) };
     if (mat?.diffuse) part.color = { r: mat.diffuse[0], g: mat.diffuse[1], b: mat.diffuse[2] };
     if (mat?.opacity !== undefined && mat.opacity < 1) part.opacity = mat.opacity;
     out.push(part);
@@ -589,6 +619,7 @@ export function parseU3d(bytes: Uint8Array): MeshFile {
     warnings: [],
     read: 0,
     failed: 0,
+    chainDepth: 0,
   };
   let at = 0;
   for (;;) {
@@ -636,7 +667,7 @@ export interface Pdf3dStream {
  * FlateDecode filter undone. A stream with another filter, or one that will not inflate, is left out.
  */
 export function pdf3dStreams(bytes: Uint8Array): Pdf3dStream[] {
-  const s = new TextDecoder("latin1").decode(bytes);
+  const s = decodeLatin1(bytes);
   const out: Pdf3dStream[] = [];
   const subtype = /\/Subtype\s*\/(U3D|PRC)\b/g;
   let m: RegExpExecArray | null;
@@ -690,7 +721,7 @@ export function parsePdf3d(bytes: Uint8Array, name: string): MeshFile {
   const warnings: string[] = [];
   for (const st of streams) {
     const f = st.subtype === "U3D" ? parseU3d(st.data) : parsePrc(st.data);
-    parts.push(...f.parts);
+    for (const part of f.parts) parts.push(part);
     for (const [k, v] of Object.entries(f.skipped)) skipped[k] = (skipped[k] ?? 0) + v;
     if (f.warnings) warnings.push(...f.warnings);
   }

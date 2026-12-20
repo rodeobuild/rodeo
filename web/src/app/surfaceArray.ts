@@ -9,12 +9,12 @@ import type { ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";
-import { capTriangles, type Point3 } from "./loftShapes.ts";
+import { capTriangles, type Point3 } from "@rodeo.build/geom/loftShapes";
 import { showDialog } from "./menubar.ts";
 import { isDerivedId } from "./scene.ts";
-import { isClosedMesh } from "./solidOps.ts";
+import { isClosedMesh } from "@rodeo.build/geom/solidOps";
 import { store } from "./state.ts";
-import { arrayLayout, baseSurface, cellLines, itemBox, itemMapper, newArrayOptions, rimLines, trimmer, type ArrayLayout, type ArrayOptions, type BaseSurface, type EdgeCondition, type Repeat } from "./surfaceArrayShapes.ts";
+import { arrayLayout, baseSurface, cellLines, itemBox, itemMapper, newArrayOptions, rimLines, trimmer, type ArrayLayout, type ArrayOptions, type BaseSurface, type EdgeCondition, type Repeat } from "@rodeo.build/geom/surfaceArrayShapes";
 import { toast } from "./toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 

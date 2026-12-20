@@ -48,6 +48,8 @@ interface Ctx {
   /** the tileset says its glTF is z-up (asset.gltfUpAxis "Z"), so glTF content is not turned */
   upZ: boolean;
   depth: number;
+  /** the nested tilesets being walked, by their key in `files`: one found again inside itself is not walked again */
+  walking: string[];
 }
 
 function skip(ctx: Ctx, kind: string, n = 1): void {
@@ -151,15 +153,24 @@ function jsonOf(bytes: Uint8Array): Record<string, unknown> {
 const SIZES = { f32: 4, u16: 2, u8: 1 } as const;
 
 /**
+ * A count the feature table gives (INSTANCES_LENGTH, POINTS_LENGTH): a whole number, no less than zero. A fraction or a
+ * negative count would read past the table's columns and push undefined, so it is cut to what the table can hold.
+ */
+function countOf(x: number): number {
+  return Number.isNaN(x) || x < 0 ? 0 : Math.floor(x);
+}
+
+/**
  * A feature-table semantic's values from its binary section: `comps` values of `type` per item, from the byte offset
  * the table's JSON gives it, or null when the table does not hold it.
  */
 function column(ft: Record<string, unknown>, name: string, dv: DataView, n: number, type: keyof typeof SIZES, comps: number): Float64Array | null {
   const spec = ft[name] as { byteOffset?: number } | undefined;
   if (!spec || typeof spec !== "object") return null;
-  const base = spec.byteOffset ?? 0;
+  // a byteOffset that is not a number (a string would concatenate below) or is negative cannot be read: it runs past
+  const base = Number(spec.byteOffset ?? 0);
   const size = SIZES[type];
-  if (base + n * comps * size > dv.byteLength) throw new Error(`${name} runs past the feature table`);
+  if (!(base >= 0) || base + n * comps * size > dv.byteLength) throw new Error(`${name} runs past the feature table`);
   const out = new Float64Array(n * comps);
   for (let i = 0; i < n * comps; i++) {
     const at = base + i * size;
@@ -230,6 +241,12 @@ function joinPath(dir: string, uri: string): string {
 
 /** a file by its path within the tileset, or by its name among the files given beside it (as glTF's external files are) */
 function lookup(files: ReadonlyMap<string, Uint8Array> | undefined, path: string): Uint8Array | null {
+  const key = lookupKey(files, path);
+  return key === null ? null : (files?.get(key) ?? null);
+}
+
+/** The key in `files` a path finds: the path as written, lower-cased, or its file name; null when none is there. */
+function lookupKey(files: ReadonlyMap<string, Uint8Array> | undefined, path: string): string | null {
   if (!files) return null;
   let decoded = path;
   try {
@@ -238,7 +255,8 @@ function lookup(files: ReadonlyMap<string, Uint8Array> | undefined, path: string
     // a malformed escape is taken as written
   }
   const base = (decoded.split("/").pop() ?? decoded).toLowerCase();
-  return files.get(decoded) ?? files.get(decoded.toLowerCase()) ?? files.get(base) ?? null;
+  for (const key of [decoded, decoded.toLowerCase(), base]) if (files.get(key) !== undefined) return key;
+  return null;
 }
 
 // ---- contents ----
@@ -293,7 +311,7 @@ function readI3dm(bytes: Uint8Array, path: string, m: Mat, ctx: Ctx): void {
   const bodyStart = ftBin + fbn + bj + bb;
   if (bodyStart > bytes.length) throw new Error(`${path}: the i3dm's sections run past its end`);
   const ft = jsonOf(bytes.subarray(ftStart, ftBin));
-  const n = Number(ft.INSTANCES_LENGTH ?? 0);
+  const n = countOf(Number(ft.INSTANCES_LENGTH ?? 0));
   const dv = new DataView(bytes.buffer, bytes.byteOffset + ftBin, fbn);
   const rtc = vec3(ft.RTC_CENTER) ?? [0, 0, 0];
   const enu = ft.EAST_NORTH_UP === true;
@@ -394,7 +412,7 @@ function readPnts(bytes: Uint8Array, path: string, m: Mat, ctx: Ctx): void {
   const ftBin = ftStart + fj;
   if (ftBin + fbn > bytes.length) throw new Error(`${path}: the pnts's feature table runs past its end`);
   const ft = jsonOf(bytes.subarray(ftStart, ftBin));
-  const n = Number(ft.POINTS_LENGTH ?? 0);
+  const n = countOf(Number(ft.POINTS_LENGTH ?? 0));
   const dv = new DataView(bytes.buffer, bytes.byteOffset + ftBin, fbn);
   const rtc = vec3(ft.RTC_CENTER) ?? [0, 0, 0];
   const pos = column(ft, "POSITION", dv, n, "f32", 3);
@@ -508,18 +526,28 @@ function leavesOf(tile: Record<string, unknown>, parentM: Mat, parentRefine: str
   for (const uri of contentUris(tile)) {
     const path = joinPath(dir, uri);
     if (path.toLowerCase().endsWith(".json")) {
-      const sub = lookup(ctx.files, path);
-      if (!sub) {
+      const key = lookupKey(ctx.files, path);
+      const sub = key === null ? null : (ctx.files?.get(key) ?? null);
+      if (key === null || !sub) {
         skip(ctx, "tile");
         ctx.warnings.push(`${path} is not among the files`);
         continue;
       }
+      // a tileset found again inside itself (by its path, or by its name standing in for a missing one) is walked once:
+      // walking it again would repeat it to the depth limit, many times over when it has more than one such content
+      if (ctx.walking.includes(key)) {
+        skip(ctx, "tile");
+        ctx.warnings.push(`${path} is a tileset within itself`);
+        continue;
+      }
+      ctx.walking.push(key);
       ctx.depth++;
       try {
         const root = jsonOf(sub).root as Record<string, unknown> | undefined;
         if (root) leavesOf(root, m, refine, dirOf(path), ctx, own);
       } finally {
         ctx.depth--;
+        ctx.walking.pop();
       }
     } else own.push({ path, m });
   }
@@ -539,7 +567,8 @@ function leavesOf(tile: Record<string, unknown>, parentM: Mat, parentRefine: str
 function frameOf(root: Record<string, unknown>, rootM: Mat): { geo: boolean; ref: number[] | undefined } {
   const bv = (root.boundingVolume ?? {}) as Record<string, unknown>;
   if (Array.isArray(bv.region) && bv.region.length >= 6) {
-    const r = bv.region as number[];
+    // Number on each: a string would add (or concatenate) where the sum of two numbers is meant
+    const r = (bv.region as unknown[]).map(Number);
     const lon = (r[0] + r[2]) / 2;
     const lat = (r[1] + r[3]) / 2;
     const h = (r[4] + r[5]) / 2;
@@ -568,10 +597,11 @@ function finish(ctx: Ctx, name: string): MeshFile {
       let y1 = -Infinity;
       let z1 = -Infinity;
       for (const p of ctx.pieces)
-        for (const part of p.parts)
-          for (const f of part.faces)
-            for (let i = 0; i + 2 < f.length; i += 3) {
-              const w = applyPoint(p.m, f[i], f[i + 1], f[i + 2]);
+        for (const part of p.parts) {
+          const { xyz, starts } = part;
+          for (let f = 0; f + 1 < starts.length; f++)
+            for (let i = starts[f]; i + 2 < starts[f + 1]; i += 3) {
+              const w = applyPoint(p.m, xyz[i], xyz[i + 1], xyz[i + 2]);
               x0 = Math.min(x0, w[0]);
               y0 = Math.min(y0, w[1]);
               z0 = Math.min(z0, w[2]);
@@ -579,6 +609,7 @@ function finish(ctx: Ctx, name: string): MeshFile {
               y1 = Math.max(y1, w[1]);
               z1 = Math.max(z1, w[2]);
             }
+        }
       if (Number.isFinite(x0)) ref = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
     }
     if (ref) L = enuMatrix(ref);
@@ -587,8 +618,13 @@ function finish(ctx: Ctx, name: string): MeshFile {
   const points: { at: number[]; tag?: string }[] = [];
   for (const p of ctx.pieces) {
     const M = L ? mul(L, p.m) : p.m;
-    for (const part of p.parts)
-      parts.push({ ...part, faces: part.faces.map((f) => xformFlat(f, M)) });
+    for (const part of p.parts) {
+      // the corners placed in one array, the faces' starts kept as they are (a copy, the part's own is left alone)
+      const { xyz, starts } = part;
+      const placed = new Float64Array(xyz.length).fill(NaN);
+      for (let f = 0; f + 1 < starts.length; f++) xformInto(placed, xyz, starts[f], starts[f + 1], M);
+      parts.push({ ...part, xyz: placed, starts: starts.slice() });
+    }
     for (const q of p.points) points.push({ at: applyPoint(M, q.at[0], q.at[1], q.at[2]), ...(q.tag !== undefined ? { tag: q.tag } : {}) });
   }
   if (parts.length === 0 && points.length === 0) throw new Error(`${name}: no tile could be read (${Object.entries(ctx.skipped).map(([k, v]) => `${v} ${k}`).join(", ")})`);
@@ -603,15 +639,14 @@ function finish(ctx: Ctx, name: string): MeshFile {
   return { ...common, parts };
 }
 
-function xformFlat(f: number[], m: Mat): number[] {
-  const o = new Array<number>(f.length);
-  for (let i = 0; i + 2 < f.length; i += 3) {
-    const w = applyPoint(m, f[i], f[i + 1], f[i + 2]);
-    o[i] = w[0];
-    o[i + 1] = w[1];
-    o[i + 2] = w[2];
+/** A face's corners (xyz from `from` to `to`) through a placement, written to the same places in `out`. */
+function xformInto(out: Float64Array, xyz: Float64Array, from: number, to: number, m: Mat): void {
+  for (let i = from; i + 2 < to; i += 3) {
+    const w = applyPoint(m, xyz[i], xyz[i + 1], xyz[i + 2]);
+    out[i] = w[0];
+    out[i + 1] = w[1];
+    out[i + 2] = w[2];
   }
-  return o;
 }
 
 /** a lone tile's RTC_CENTER, read from its feature table without decoding the content */
@@ -636,7 +671,7 @@ function rtcOf(bytes: Uint8Array): number[] | null {
  * the tileset (or by their name). Earth-centred tiles come in at their centre, z up, in metres.
  */
 export function readTiles3d(bytes: Uint8Array, name: string, files?: ReadonlyMap<string, Uint8Array>): MeshFile {
-  const ctx: Ctx = { files, pieces: [], textures: [], skipped: {}, warnings: [], geo: false, ref: undefined, upZ: false, depth: 0 };
+  const ctx: Ctx = { files, pieces: [], textures: [], skipped: {}, warnings: [], geo: false, ref: undefined, upZ: false, depth: 0, walking: [] };
   const magic = magicOf(bytes);
   if (["b3dm", "i3dm", "pnts", "cmpt", "glTF"].includes(magic)) {
     const rtc = rtcOf(bytes);

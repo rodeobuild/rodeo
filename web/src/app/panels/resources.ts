@@ -14,7 +14,7 @@
 import type { BBox, ResourceInfo, ResourceKind, Shape, SymbolInfo, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { h } from "../dom.ts";
-import { unionBBox } from "../geom.ts";
+import { unionBBox } from "@rodeo.build/geom/geom";
 import { menuButton, openContextMenu, type Row } from "../menu.ts";
 import { confirmDialog, showDialog } from "../menubar.ts";
 import { editSymbol } from "../symbolEdit.ts";
@@ -27,7 +27,8 @@ import { canEditLineType, duplicateLineType, editLineType, newLineType } from ".
 import { canEditTextStyle, duplicateTextStyle, editTextStyle, newTextStyle } from "../textStyleEditor.ts";
 import { importResources } from "../resourceImport.ts";
 import { setResourceLocator } from "../locateResource.ts";
-import { buildGeom, shapeBBox } from "../shapes.ts";
+import { buildGeom } from "../shapePaths.ts";
+import { shapeBBox } from "@rodeo.build/geom/appShapes";
 import { store, type ToolId } from "../state.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
 import "./resources.css";

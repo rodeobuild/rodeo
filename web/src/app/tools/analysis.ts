@@ -5,12 +5,12 @@
 // Surface Properties, which give the numbers and can add those to the drawing. Sums in analysisShapes.ts.
 
 import { attempt, setSelection } from "../commands.ts";
-import { closest, circlePoints, curveBend, curveCrossings, curvesMeet, meshCrossing, surfaceBend, surfaceData, tooMany, type CurveBend, type SurfaceBend, type SurfaceData, type Thing } from "../analysisShapes.ts";
+import { closest, circlePoints, curveBend, curveCrossings, curvesMeet, meshCrossing, surfaceBend, surfaceData, tooMany, type CurveBend, type SurfaceBend, type SurfaceData, type Thing } from "@rodeo.build/geom/analysisShapes";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
-import { pieces, type Curve, type Point } from "../extractShapes.ts";
+import { pieces, type Curve, type Point } from "@rodeo.build/geom/extractShapes";
 import { showDialog } from "../menubar.ts";
-import { healed, isClosedMesh } from "../solidOps.ts";
+import { healed, isClosedMesh } from "@rodeo.build/geom/solidOps";
 import { store } from "../state.ts";
 import { editBars } from "../symbolEdit.ts";
 import { errorMessage, toast } from "../toast.ts";

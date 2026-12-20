@@ -5,7 +5,7 @@
 // from end to end, a flex duct click by click, and the others by a click (a press dragged turns them).
 
 import type { Pt } from "@rodeo.build/vwx";
-import { placed } from "../detailShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import {
   damper,
   damperSolid,
@@ -43,9 +43,9 @@ import {
   type Splitter,
   type Transition,
   type TransitionAlign,
-} from "../hvacShapes.ts";
-import { upright } from "../parkingShapes.ts";
-import { placedSolid, type Solid } from "../solids3d.ts";
+} from "@rodeo.build/building/hvacShapes";
+import { upright } from "@rodeo.build/site/parkingShapes";
+import { placedSolid, type Solid } from "@rodeo.build/geom/solids3d";
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { toast } from "../toast.ts";
@@ -54,6 +54,7 @@ import { PlaceTool, TwoPointTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";
 import { addHybrid } from "./solidTool.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 
 const SHAPES: readonly { readonly value: DuctShape; readonly label: string }[] = [
   { value: "rect", label: "Rectangular" },
@@ -138,6 +139,7 @@ function notes(d: Duct, along: number, half: number, scale: number, at: Pt, angl
 
 /** A drawing's parts at a place. */
 function drawingParts(d: HvacDrawing, at: Pt, angle: number): Part[] {
+  startBuildingWasm();
   return markerParts({
     outlines: d.outlines.map((o) => placed(o, at, angle)),
     lines: d.lines.map((l) => placed(l, at, angle)),
@@ -199,6 +201,7 @@ export class HvacStraightDuctTool extends TwoPointTool {
   }
 
   protected override add(pieces: readonly (readonly Part[])[], a: Pt, b: Pt): void {
+    startBuildingWasm();
     const solid = straightDuctSolid(Math.hypot(b.x - a.x, b.y - a.y), this.duct.section, this.duct.elevation);
     addHybrid(this.label, pieces.flat(), placedSolid(solid, a, Math.atan2(b.y - a.y, b.x - a.x)));
   }
@@ -246,6 +249,7 @@ export class HvacElbowTool extends FittingTool {
   }
 
   protected body(): Solid | null {
+    startBuildingWasm();
     return elbowProblem(this.elbow()) ? null : elbowSolid(this.elbow(), this.duct.elevation);
   }
 
@@ -285,6 +289,7 @@ export class HvacVerticalDuctTool extends FittingTool {
   }
 
   protected body(): Solid | null {
+    startBuildingWasm();
     return this.drawing() && verticalDuctSolid(this.duct.section, this.duct.elevation, this.rise);
   }
 
@@ -321,6 +326,7 @@ export class HvacFlexDuctTool extends PathTool {
   }
 
   protected override finish(points: Pt[]): void {
+    startBuildingWasm();
     const parts = this.parts(points);
     if (typeof parts === "string") toast(parts, "info");
     else addHybrid(this.label, parts, flexDuctSolid(flexPath(points), this.diameter, this.elevation));
@@ -367,6 +373,7 @@ export class HvacTransitionTool extends FittingTool {
   }
 
   protected body(): Solid | null {
+    startBuildingWasm();
     return transitionProblem(this.transition()) ? null : transitionSolid(this.transition(), this.duct.elevation);
   }
 
@@ -453,6 +460,7 @@ export class HvacDamperTool extends FittingTool {
   }
 
   protected body(): Solid | null {
+    startBuildingWasm();
     return this.drawing() && damperSolid(this.duct.section, this.length, this.duct.elevation);
   }
 
@@ -491,6 +499,7 @@ export class HvacDiffuserTool extends FittingTool {
   }
 
   protected body(): Solid | null {
+    startBuildingWasm();
     return diffuserProblem(this.unit) ? null : diffuserSolid(this.unit, this.elevation);
   }
 
@@ -528,6 +537,7 @@ export class HvacOutletTool extends FittingTool {
   }
 
   protected body(): Solid | null {
+    startBuildingWasm();
     return outletProblem(this.unit) ? null : outletSolid(this.unit, this.elevation);
   }
 

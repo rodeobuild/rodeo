@@ -6,10 +6,10 @@
 // still while its parts move. It is pure; animateWindow.ts plays and exports what it gives.
 
 import type { RecordValue } from "@rodeo.build/vwx";
-import { sunDay } from "./astro.ts";
-import { bounds, type Box, type Item } from "./draw.ts";
+import { sunDay } from "@rodeo.build/astro/astro";
+import { bounds, type Box, type Item } from "@rodeo.build/site/draw";
 import { renderStudy, valuesProblem, type StudyEnv } from "./engine.ts";
-import { allFields, isoDate, parseDate, parseTime, valuesOf, type DateParts, type StudyKind, type Sweep, type Values } from "./kind.ts";
+import { allFields, isoDate, parseDate, parseTime, valuesOf, type DateParts, type StudyKind, type Sweep, type Values } from "@rodeo.build/site/kind";
 
 const DAY_MS = 86_400_000;
 /** Settings that make no animation worth having: the figure's size, and where its place's clock stands. */

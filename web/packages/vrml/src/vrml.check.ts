@@ -17,6 +17,7 @@ import { join, extname } from "node:path";
 import { parseVrml } from "./read.ts";
 import { crc32, deflate } from "@rodeo.build/codecs";
 import type { MeshModel, MeshPart, MeshTreeNode } from "@rodeo.build/format";
+import { faceCount, facesOf, uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -44,7 +45,7 @@ function treeNodeParts(n: MeshTreeNode): MeshPart[] {
 
 /** Every face of a file, from its flat parts and from its tree. */
 function faces(file: MeshModel): number[][] {
-  return [...file.parts, ...(file.tree ? treeNodeParts(file.tree.top) : [])].flatMap((p) => p.faces);
+  return [...file.parts, ...(file.tree ? treeNodeParts(file.tree.top) : [])].flatMap((p) => facesOf(p));
 }
 
 /** The unit normal of a face's first three corners (the winding's direction, by the right-hand rule). */
@@ -98,8 +99,8 @@ Transform { translation 1 2 3 children [
     geometry IndexedFaceSet { coord Coordinate { point [0 0 0, 1 0 0, 1 1 0, 0 1 0] } coordIndex [0 1 2 3 -1] } } ] }`),
   );
   const p = f.parts[0];
-  check(f.parts.length === 1 && p.faces.length === 1, "IndexedFaceSet under Transform: one part, one face");
-  const c = corners(p.faces[0]);
+  check(f.parts.length === 1 && faceCount(p) === 1, "IndexedFaceSet under Transform: one part, one face");
+  const c = corners(facesOf(p)[0]);
   check(c.length === 4 && near(c[0][0], 1) && near(c[0][1], 2) && near(c[0][2], 3) && near(c[2][0], 2) && near(c[2][1], 3), "the face sits at the translation (1 2 3) and (2 3 3) is its far corner");
   check(p.color !== undefined && near(p.color.r, 1) && near(p.color.g, 0) && p.opacity !== undefined && near(p.opacity, 0.75), "diffuseColor and transparency 0.25 give colour (1 0 0) and opacity 0.75");
   check(f.frame?.mm === 1000 && f.frame?.yUp === true, "VRML frame: metres (1000 mm) and y up");
@@ -125,7 +126,7 @@ Transform { translation -10 0 0 children [ USE Cube ] }`),
 Transform { rotation 0 0 1 1.5707963267948966 children [
   Shape { geometry IndexedFaceSet { coord Coordinate { point [1 0 0, 2 0 0, 2 1 0] } coordIndex [0 1 2 -1] } } ] }`),
   );
-  const c = corners(f.parts[0].faces[0]);
+  const c = corners(facesOf(f.parts[0])[0]);
   check(near(c[0][0], 0, 1e-9) && near(c[0][1], 1, 1e-9) && near(c[1][1], 2, 1e-9), "a quarter turn about z takes (1 0 0) to (0 1 0) and (2 0 0) to (0 2 0)");
 }
 
@@ -138,7 +139,7 @@ Shape { appearance Appearance { material Material { diffuseColor 0 0 0 } } geome
   coord Coordinate { point [0 0 0, 1 0 0, 1 1 0, 0 1 0] } coordIndex [0 1 2 -1 0 2 3 -1] } }`),
   );
   const colours = perFace.parts.map((p) => p.color && [p.color.r, p.color.g]);
-  check(perFace.parts.length === 2 && perFace.parts[0].faces.length === 1 && perFace.parts[1].faces.length === 1, "colorPerVertex FALSE gives each face its own colour: two parts, one face each");
+  check(perFace.parts.length === 2 && faceCount(perFace.parts[0]) === 1 && faceCount(perFace.parts[1]) === 1, "colorPerVertex FALSE gives each face its own colour: two parts, one face each");
   check(colours.some((c) => c && near(c[0], 1)) && colours.some((c) => c && near(c[1], 1)), "the parts are red (face 0) and green (face 1)");
   const perVertex = parseVrml(
     enc(`#VRML V2.0 utf8
@@ -199,7 +200,7 @@ Shape { geometry Box { size 1 2 3 } }`;
 </X3D>`;
   const a = parseVrml(enc(classic));
   const b = parseVrml(enc(xml));
-  const same = JSON.stringify(a.parts.map((p) => [p.name, p.color, p.faces])) === JSON.stringify(b.parts.map((p) => [p.name, p.color, p.faces]));
+  const same = JSON.stringify(a.parts.map((p) => [p.name, p.color, facesOf(p)])) === JSON.stringify(b.parts.map((p) => [p.name, p.color, facesOf(p)]));
   check(same && a.parts.length > 0, "the X3D XML file and the classic text of one scene give the same parts, faces and colours");
 }
 
@@ -222,7 +223,7 @@ Separator {
 Separator { Coordinate3 { point [5 5 5] } }`),
   );
   const p = f.parts[0];
-  check(f.parts.length === 1 && near(corners(p.faces[0])[0][0], 1) && near(corners(p.faces[0])[1][0], 2), "VRML 1.0: the Separator's translation places its face set (x from 1 to 2)");
+  check(f.parts.length === 1 && near(corners(facesOf(p)[0])[0][0], 1) && near(corners(facesOf(p)[0])[1][0], 2), "VRML 1.0: the Separator's translation places its face set (x from 1 to 2)");
   check(p.color !== undefined && near(p.color.b, 1), "VRML 1.0: the Material's diffuseColor colours it blue");
   check(f.frame?.mm === 1000, "VRML 1.0 frame: metres");
 }
@@ -249,7 +250,7 @@ Shape { appearance Appearance { texture ImageTexture { url "wood.png" } }
   const t = f.textures?.[0];
   check(t !== undefined && t.mime === "image/png" && t.image[1] === 0x50 && t.image[2] === 0x4e, "a PixelTexture's pixels are written as a PNG texture");
   const textured = f.parts.filter((p) => p.texture !== undefined);
-  check(textured.length === 1 && textured[0].uvs !== undefined && textured[0].uvs.length === 1 && textured[0].uvs[0].length === 6, "the textured part carries its (u, v) per corner");
+  check(textured.length === 1 && uvsOfPart(textured[0]) !== undefined && uvsOfPart(textured[0])!.length === 1 && uvsOfPart(textured[0])![0].length === 6, "the textured part carries its (u, v) per corner");
   check(f.parts.length === 2 && f.warnings?.some((w) => w.includes("wood.png") && w.includes("not in the import")) === true, "the URL texture with no file beside the scene leaves its face plain and says it is not in the import");
 }
 
@@ -280,12 +281,12 @@ ROUTE Clock.fraction_changed TO Pick.set_whichChoice`),
 Separator { ShapeHints { vertexOrdering CLOCKWISE } Coordinate3 { point [0 0 0, 1 0 0, 0 1 0] } DEF Cw IndexedFaceSet { coordIndex [0 1 2 -1] } }
 Separator { Coordinate3 { point [0 0 0, 1 0 0, 0 1 0] } DEF Plain IndexedFaceSet { coordIndex [0 1 2 -1] } }
 Separator { ShapeHints { vertexOrdering COUNTERCLOCKWISE } Coordinate3 { point [0 0 0, 1 0 0, 0 1 0] } DEF Ccw IndexedFaceSet { coordIndex [0 1 2 -1] } }`));
-  const nz = (name: string): number => normalOf(f1.parts.find((p) => p.name === name)!.faces[0])[2];
+  const nz = (name: string): number => normalOf(facesOf(f1.parts.find((p) => p.name === name)!)[0])[2];
   check(nz("Cw") < 0 && nz("Plain") > 0 && nz("Ccw") > 0, "VRML 1.0 ShapeHints CLOCKWISE turns its faces; the next Separator's plain faces and COUNTERCLOCKWISE are not turned");
   const f2 = parseVrml(enc(`#VRML V2.0 utf8
 DEF Flipped Shape { geometry IndexedFaceSet { ccw FALSE ${tri} coordIndex [0 1 2 -1] } }
 DEF Kept Shape { geometry IndexedFaceSet { ${tri} coordIndex [0 1 2 -1] } }`));
-  const nz2 = (name: string): number => normalOf(f2.parts.find((p) => p.name === name)!.faces[0])[2];
+  const nz2 = (name: string): number => normalOf(facesOf(f2.parts.find((p) => p.name === name)!)[0])[2];
   check(nz2("Flipped") < 0, "VRML97 ccw FALSE turns its faces (normal -z)");
   check(nz2("Kept") > 0, "a face list with the default ccw TRUE keeps its winding");
 }
@@ -355,8 +356,8 @@ Ext { size 3 3 3 }`));
   // a Sphere takes the picture too, with (u, v) in 0..1 at each corner
   const ball = parseVrml(enc("#VRML V2.0 utf8\nShape { appearance Appearance { texture ImageTexture { url \"pic.png\" } } geometry Sphere { } }"), new Map([["pic.png", png]]));
   const bp = ball.parts[0];
-  const uvs = (bp.uvs ?? []).flat();
-  const perFace = (bp.uvs ?? []).length === bp.faces.length && (bp.uvs ?? []).every((u, i) => u.length === (bp.faces[i].length / 3) * 2);
+  const uvs = (uvsOfPart(bp) ?? []).flat();
+  const perFace = (uvsOfPart(bp) ?? []).length === faceCount(bp) && (uvsOfPart(bp) ?? []).every((u, i) => u.length === (facesOf(bp)[i].length / 3) * 2);
   check(ball.parts.length === 1 && bp.texture === 0 && perFace && uvs.length > 0 && uvs.every((v) => v >= -1e-9 && v <= 1 + 1e-9), "a Sphere carries the picture: (u, v) at every corner of every face, within 0..1");
   // X3D XML: a LineProperties before the Material does not hide the material
   const xml = parseVrml(enc('<X3D version="3.3"><Scene><Shape><Appearance><LineProperties linewidthScaleFactor="2"/><Material diffuseColor="1 0 0"/></Appearance><Box/></Shape></Scene></X3D>'));

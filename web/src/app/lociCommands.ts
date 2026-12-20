@@ -13,7 +13,7 @@ import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { addStakeGroups, newStakeSettings, STAKE_LABELS, STAKE_STYLES, stakeParts, type StakeLabel } from "./tools/paths.ts";
 import type { Part } from "./tools/detailing.ts";
-import type { StakeStyle } from "./stakeShapes.ts";
+import type { StakeStyle } from "@rodeo.build/site/stakeShapes";
 
 const POLY3D = 25;
 const LOCUS3D = 9;

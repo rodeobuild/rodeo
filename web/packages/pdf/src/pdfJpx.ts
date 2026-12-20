@@ -18,6 +18,9 @@
 // (the public and generated lossless files all do), and an irreversible one matches OpenJPEG to within 1 for 8 bits
 // and within 2 for 16 bits.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** The decoded picture: `planes` hold each output channel as unsigned integers of `bits[c]` bits, interleaved on request. */
 export interface JpxPlanes {
   readonly width: number;
@@ -93,6 +96,35 @@ class BitReader {
     let v = 0;
     for (let i = 0; i < n; i++) v = v * 2 + this.bit();
     return v;
+  }
+
+  /** Whether every bit from here on reads as 0 (the reader is past the end of its bytes). */
+  zeroTail(): boolean {
+    return this.p > this.b.length || (this.left === 0 && this.p >= this.b.length);
+  }
+
+  /** Skips k bits that are all zero (only when zeroTail): the state bit() would leave after reading them. */
+  skipZeros(k: number): void {
+    if (k <= this.left) {
+      this.left -= k;
+      return;
+    }
+    k -= this.left;
+    this.left = 0;
+    // the first byte fetched: seven bits after a 0xFF, else eight; a zero byte is never 0xFF
+    const first = this.prevFF ? 7 : 8;
+    this.prevFF = false;
+    this.cur = 0;
+    if (k <= first) {
+      this.p++;
+      this.left = first - k;
+      return;
+    }
+    k -= first;
+    this.p++;
+    const bytes = Math.ceil(k / 8);
+    this.p += bytes;
+    this.left = bytes * 8 - k;
   }
 
   /** The position after the bits read, skipping the stuffed byte a 0xFF at the end leaves. */
@@ -258,19 +290,23 @@ function zeroContext(orient: number, h: number, v: number, d: number): number {
   return d >= 2 ? 2 : d === 1 ? 1 : 0;
 }
 
+/** The sign of a significant sample's flags: +1 or -1, 0 when it is not significant. */
+function signOf(f: number): number {
+  return f & SIG ? (f & NEG ? -1 : 1) : 0;
+}
+
 /**
  * The significant neighbours of padded index i, as the zero coding and sign contexts count them: h and v hold the
  * horizontal and vertical counts, d the diagonal count; hs and vs sum the neighbours' signs (+1 or -1). When
  * `below` is set (a vertically causal sample on a stripe's last row) the row under i is not counted.
  */
 function neighbours(flags: Uint8Array, W: number, i: number, below: boolean): number {
-  const sb = (j: number): number => flags[j] & SIG;
-  const sg = (j: number): number => (flags[j] & SIG ? (flags[j] & NEG ? -1 : 1) : 0);
-  const h = sb(i - 1) + sb(i + 1);
-  const v = sb(i - W) + (below ? 0 : sb(i + W));
-  const d = (sb(i - W - 1) + sb(i - W + 1) + (below ? 0 : sb(i + W - 1) + sb(i + W + 1)));
-  const hs = sg(i - 1) + sg(i + 1);
-  const vs = sg(i - W) + (below ? 0 : sg(i + W));
+  // plain reads, not closures: this runs for every coefficient, and a function made per call costs more than its reads
+  const h = (flags[i - 1] & SIG) + (flags[i + 1] & SIG);
+  const v = (flags[i - W] & SIG) + (below ? 0 : flags[i + W] & SIG);
+  const d = (flags[i - W - 1] & SIG) + (flags[i - W + 1] & SIG) + (below ? 0 : (flags[i + W - 1] & SIG) + (flags[i + W + 1] & SIG));
+  const hs = signOf(flags[i - 1]) + signOf(flags[i + 1]);
+  const vs = signOf(flags[i - W]) + (below ? 0 : signOf(flags[i + W]));
   // packed: counts in bits 0-7 (h), 8-15 (v), 16-23 (d); sign sums clamped to -1..1 in 24-31 (H) and 32-39 (V)
   return h | (v << 8) | (d << 16) | ((Math.max(-1, Math.min(1, hs)) + 1) << 24) | ((Math.max(-1, Math.min(1, vs)) + 1) << 28);
 }
@@ -505,6 +541,13 @@ class TagTree {
       if (low > lv.low[i]) lv.low[i] = low;
       else low = lv.low[i];
       while (low < threshold && low < lv.val[i]) {
+        if (br.zeroTail()) {
+          // every bit from here reads 0, so each one only raises low: the same state, in one step
+          const target = Math.min(threshold, lv.val[i]);
+          br.skipZeros(target - low);
+          low = target;
+          break;
+        }
         if (br.bit()) lv.val[i] = low;
         else low++;
       }
@@ -517,6 +560,9 @@ class TagTree {
     return this.levels[0].val[y * this.levels[0].w + x];
   }
 }
+
+/** The most bits a code-block segment's length may take: a segment's bytes fit well inside 2^40 (no file is that big). */
+const MAX_LENGTH_BITS = 40;
 
 /** The number of coding passes a packet header codes (B.10.6). */
 function passCount(br: BitReader): number {
@@ -581,7 +627,9 @@ function readPacket(data: Uint8Array, pos: number, cod: CodingParams, layer: num
           let q = p;
           while (q < end && segmentOf(q, cod.style) === sid) q++;
           const n = q - p;
-          const len = br.bits(cb.lblock + (31 - Math.clz32(n)));
+          const bits = cb.lblock + (31 - Math.clz32(n));
+          if (bits > MAX_LENGTH_BITS) throw new Error("JPEG 2000: a code-block segment is longer than the decoder reads");
+          const len = br.bits(bits);
           added.push({ cb, sid, len });
           p = q;
         }
@@ -1009,18 +1057,29 @@ function reconstruct(tc: TileComp): Float32Array {
   return prev;
 }
 
-/** Tile packet order: the packets of a tile in the order its progression gives, as the packet keys sort them. */
-interface PacketRef {
-  readonly l: number;
-  readonly r: number;
+/** A precinct of a tile: its component and resolution, its index, and its origin on the reference grid. */
+interface PrecinctRef {
   readonly c: number;
+  readonly r: number;
   readonly pi: number;
   readonly x: number;
   readonly y: number;
 }
 
-function packetOrder(progression: number, layers: number, comps: TileComp[], tx0: number, ty0: number): PacketRef[] {
-  const refs: PacketRef[] = [];
+/** A packet of a tile: its layer and its precinct. */
+interface PacketRef extends PrecinctRef {
+  readonly l: number;
+}
+
+/**
+ * Tile packet order: the packets of a tile in the order its progression gives (B.12), one at a time. The precincts
+ * sort by the progression's key without the layer, and the layers run inside them (or outside, for the orders that
+ * put the layer first). Each precinct's full key is unique, so this is the order the full keys sort to. It is built
+ * lazily: a packet takes at least one byte, so a reader stops once the data is spent and a corrupt layer count builds
+ * nothing past it.
+ */
+function* packetOrder(progression: number, layers: number, comps: TileComp[], tx0: number, ty0: number): Generator<PacketRef> {
+  const entries: PrecinctRef[] = [];
   comps.forEach((tc, c) => {
     tc.levels.forEach((lev, r) => {
       const s = tc.sp.levels - r;
@@ -1029,28 +1088,47 @@ function packetOrder(progression: number, layers: number, comps: TileComp[], tx0
           // the precinct's origin on the reference grid, the first precinct clipped to the tile's start
           const x = Math.max(tx0, (lev.gx0 + i) * 2 ** (lev.ppx + s));
           const y = Math.max(ty0, (lev.gy0 + j) * 2 ** (lev.ppy + s));
-          for (let l = 0; l < layers; l++) refs.push({ l, r, c, pi: j * lev.npx + i, x, y });
+          entries.push({ c, r, pi: j * lev.npx + i, x, y });
         }
       }
     });
   });
-  // the progression key of each order, most significant first (B.12)
-  const key = (p: PacketRef): number[] => {
-    switch (progression) {
-      case 0: return [p.l, p.r, p.c, p.pi];
-      case 1: return [p.r, p.l, p.c, p.pi];
-      case 2: return [p.r, p.y, p.x, p.c, p.l];
-      case 3: return [p.y, p.x, p.c, p.r, p.l];
-      case 4: return [p.c, p.y, p.x, p.r, p.l];
-      default: throw new Error(`JPEG 2000: the progression order ${progression} is not one the standard has`);
+  if (layers <= 0 || entries.length === 0) return;
+  // the progression key of each order without its layer, most significant first (B.12)
+  let byKey: (a: PrecinctRef, b: PrecinctRef) => number;
+  switch (progression) {
+    case 0:
+    case 1:
+      byKey = (a, b) => a.r - b.r || a.c - b.c || a.pi - b.pi;
+      break;
+    case 2:
+      byKey = (a, b) => a.r - b.r || a.y - b.y || a.x - b.x || a.c - b.c;
+      break;
+    case 3:
+      byKey = (a, b) => a.y - b.y || a.x - b.x || a.c - b.c || a.r - b.r;
+      break;
+    case 4:
+      byKey = (a, b) => a.c - b.c || a.y - b.y || a.x - b.x || a.r - b.r;
+      break;
+    default:
+      throw new Error(`JPEG 2000: the progression order ${progression} is not one the standard has`);
+  }
+  entries.sort(byKey);
+  const n = entries.length;
+  const packet = (l: number, e: PrecinctRef): PacketRef => ({ l, r: e.r, c: e.c, pi: e.pi, x: e.x, y: e.y });
+  if (progression === 0) {
+    for (let l = 0; l < layers; l++) for (const e of entries) yield packet(l, e);
+  } else if (progression === 1) {
+    for (let s = 0; s < n; ) {
+      const r = entries[s].r;
+      let t = s;
+      while (t < n && entries[t].r === r) t++;
+      for (let l = 0; l < layers; l++) for (let k = s; k < t; k++) yield packet(l, entries[k]);
+      s = t;
     }
-  };
-  const keyed = refs.map((p) => ({ p, k: key(p) }));
-  keyed.sort((a, b) => {
-    for (let i = 0; i < a.k.length; i++) if (a.k[i] !== b.k[i]) return a.k[i] - b.k[i];
-    return 0;
-  });
-  return keyed.map((e) => e.p);
+  } else {
+    for (const e of entries) for (let l = 0; l < layers; l++) yield packet(l, e);
+  }
 }
 
 /** A decoded codestream: the picture's size and its components as unsigned integers of their precision. */
@@ -1325,7 +1403,7 @@ function readJp2(b: Uint8Array): Jp2 {
  * a JP2 file applied (unless `palette` is false, which leaves each palette channel's raw index), the opacity
  * channel named. Throws an Error naming the part when it is not read.
  */
-export function decodeJpxPlanes(data: Uint8Array, palette = true): JpxPlanes {
+export function decodeJpxPlanesTs(data: Uint8Array, palette = true): JpxPlanes {
   let cs: Uint8Array;
   let jp2: Jp2 | null = null;
   if (data.length >= 2 && data[0] === 0xff && data[1] === 0x4f) cs = data;
@@ -1403,8 +1481,8 @@ function toByte(v: number, bits: number): number {
  * Decodes a JPEG 2000 picture to 8-bit samples, interleaved, for the PDF reader: the same colour-space and SMask
  * path a DCT picture takes. A signed component is offset to unsigned before scaling.
  */
-export function decodeJpx(data: Uint8Array): JpxImage {
-  const p = decodeJpxPlanes(data);
+export function decodeJpxTs(data: Uint8Array): JpxImage {
+  const p = decodeJpxPlanesTs(data);
   const n = p.planes.length;
   const size = p.width * p.height;
   const samples = new Uint8Array(size * n);
@@ -1435,8 +1513,8 @@ export interface JpxSplit {
  * A one-component JPEG 2000 picture's samples as palette indices for a PDF Indexed colour space, which takes the
  * place of the file's own palette (pclr): each raw value as it is (not scaled to 8 bits), clamped to 0 to 255.
  */
-export function splitJpxIndex(data: Uint8Array): { readonly width: number; readonly height: number; readonly samples: Uint8Array } {
-  const p = decodeJpxPlanes(data, false);
+export function splitJpxIndexTs(data: Uint8Array): { readonly width: number; readonly height: number; readonly samples: Uint8Array } {
+  const p = decodeJpxPlanesTs(data, false);
   if (p.planes.length !== 1) throw new Error("JPEG 2000: an Indexed picture with more than one component is not read");
   const src = p.planes[0];
   const samples = new Uint8Array(src.length);
@@ -1444,8 +1522,8 @@ export function splitJpxIndex(data: Uint8Array): { readonly width: number; reado
   return { width: p.width, height: p.height, samples };
 }
 
-export function splitJpx(data: Uint8Array): JpxSplit {
-  const img = decodeJpx(data);
+export function splitJpxTs(data: Uint8Array): JpxSplit {
+  const img = decodeJpxTs(data);
   const n = img.components;
   const colourIdx: number[] = [];
   for (let c = 0; c < n; c++) if (c !== img.alpha) colourIdx.push(c);
@@ -1477,4 +1555,30 @@ export function splitJpx(data: Uint8Array): JpxSplit {
     for (let i = 0; i < size; i++) alpha[i] = img.samples[i * n + img.alpha];
   }
   return { width: img.width, height: img.height, colour: want, channels: nc as 1 | 3 | 4, samples, alpha, premultiplied: img.premultiplied };
+}
+
+// the routed names: pdf.wasm decodes the picture whole (ops 20 to 23, pdf/rust/src/jpx); the TypeScript above is the
+// fallback without it, or once the module has trapped
+/** The integer planes of a JPEG 2000 picture (decodeJpxPlanesTs). */
+export function decodeJpxPlanes(data: Uint8Array, palette = true): JpxPlanes {
+  const planes = wasm.call(20, [data, palette]);
+  return planes === NO_WASM ? decodeJpxPlanesTs(data, palette) : (planes as JpxPlanes);
+}
+
+/** A JPEG 2000 picture as 8-bit samples (decodeJpxTs). */
+export function decodeJpx(data: Uint8Array): JpxImage {
+  const img = wasm.call(21, [data]);
+  return img === NO_WASM ? decodeJpxTs(data) : (img as JpxImage);
+}
+
+/** A one-component picture's raw palette indices (splitJpxIndexTs). */
+export function splitJpxIndex(data: Uint8Array): { readonly width: number; readonly height: number; readonly samples: Uint8Array } {
+  const idx = wasm.call(22, [data]);
+  return idx === NO_WASM ? splitJpxIndexTs(data) : (idx as { width: number; height: number; samples: Uint8Array });
+}
+
+/** A picture split as a PDF takes it (splitJpxTs). */
+export function splitJpx(data: Uint8Array): JpxSplit {
+  const split = wasm.call(23, [data]);
+  return split === NO_WASM ? splitJpxTs(data) : (split as JpxSplit);
 }

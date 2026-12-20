@@ -4,7 +4,7 @@
 import type { NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { h } from "../dom.ts";
 import { addAndSelect } from "../commands.ts";
-import { clamp } from "../geom.ts";
+import { clamp } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { H_ALIGN, V_ALIGN } from "../textMenu.ts";
 import type { View } from "../view.ts";

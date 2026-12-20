@@ -10,8 +10,10 @@
 // record format in the drawing to copy settings from, as New Record Format does. One undo step.
 
 import type { Attributes, NewShape, Pt, RecordFieldSpec, RecordValue } from "@rodeo.build/vwx";
-import { readShapefiles, type DbfField, type DbfValue, type ShapeGeometry, type Shapefile } from "@rodeo.build/shapefile";
+import type { DbfField, DbfValue, ShapeGeometry, Shapefile } from "@rodeo.build/shapefile";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
+import { withWasm } from "./formatWasm.ts";
+import { warmFormat } from "./formatWarm.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import type { Scene } from "./scene.ts";
@@ -40,6 +42,8 @@ const UNITS: readonly { readonly label: string; readonly metres: number }[] = [
 /** File > Import > Import Shapefile…: asks for the files, then imports them. */
 export function importShapefileFiles(scene: Scene, view: View): void {
   if (!store.session) return;
+  // geojson.wasm warmed while the user chooses (formatWarm.ts), so a small GeoJSON file is read in it from the first
+  void warmFormat("geojson");
   const input = h("input", { attrs: { type: "file", accept: ACCEPT, multiple: "" }, hidden: true });
   document.body.append(input);
   input.addEventListener("change", () => {
@@ -85,9 +89,9 @@ export function isGeoName(name: string): boolean {
 /** A GeoJSON, KML or KMZ file read into sets as the shapefile reader gives them, or null for a file of neither (a shapefile's part). */
 async function readGeoFile(name: string, data: Uint8Array): Promise<{ sets: Shapefile[]; notes: string[] } | null> {
   const stem = name.replace(/\.[^.]+$/, "") || name;
-  if (/\.kmz$/i.test(name)) return (await import("@rodeo.build/kml")).readKmz(data, stem);
-  if (/\.kml$/i.test(name)) return (await import("@rodeo.build/kml")).readKml(new TextDecoder().decode(data), stem);
-  if (/\.(geojson|geojsonl|geojsons|json)$/i.test(name)) return (await import("@rodeo.build/geojson")).readGeoJson(new TextDecoder().decode(data), stem);
+  if (/\.kmz$/i.test(name)) return (await withWasm(import("@rodeo.build/kml"), "kml")).readKmz(data, stem);
+  if (/\.kml$/i.test(name)) return (await withWasm(import("@rodeo.build/kml"), "kml")).readKml(new TextDecoder().decode(data), stem);
+  if (/\.(geojson|geojsonl|geojsons|json)$/i.test(name)) return (await withWasm(import("@rodeo.build/geojson"), "geojson")).readGeoJson(new TextDecoder().decode(data), stem);
   return null;
 }
 
@@ -109,7 +113,7 @@ export async function importShapefiles(files: readonly File[], scene: Scene, vie
         notes.push(...read.notes);
       } else bytes.set(f.name, data);
     }
-    sets = [...geoSets, ...(bytes.size ? readShapefiles(bytes) : [])];
+    sets = [...geoSets, ...(bytes.size ? (await withWasm(import("@rodeo.build/shapefile"), "shapefile")).readShapefiles(bytes) : [])];
     // what the shapefile reader found amiss (an index that disagrees, records it left out)
     for (const set of sets) notes.push(...(set.notes ?? []));
   } catch (err) {

@@ -5,7 +5,7 @@
 
 import type { Expr } from "./ast.ts";
 import { contours, type PolyPoint } from "./polygon.ts";
-import { apply, arcSegments, registerCommands, rotationZ, textBlockSizes, type Body, type Plan2, type PlanItem, type Runtime, type Vec2, type Vec3 } from "./runtime.ts";
+import { apply, arcSegments, fitCount, registerCommands, rotationZ, textBlockSizes, type Body, type Plan2, type PlanItem, type Runtime, type Vec2, type Vec3 } from "./runtime.ts";
 
 // ---- the 3D source for PROJECT2 ------------------------------------------------------------------
 
@@ -168,7 +168,8 @@ function rect2(rt: Runtime, args: readonly Expr[]): void {
  * part's coordinates and then mapped, so a mirrored or turned arc stays a true arc.
  */
 function arcRing(rt: Runtime, cx: number, cy: number, r: number, a0: number, sweep: number): Vec2[] {
-  const n = arcSegments(rt.state, r, sweep);
+  const n = fitCount(rt.room(), arcSegments(rt.state, r, sweep));
+  rt.spend(n);
   const ring: Vec2[] = [];
   for (let k = 0; k <= n; k++) {
     const a = ((a0 + (sweep * k) / n) * Math.PI) / 180;
@@ -244,7 +245,7 @@ function polygon(rt: Runtime, args: readonly Expr[], lay: PolyLayout): void {
     const i = lay.header + k * lay.stride;
     points.push({ x: n[i], y: n[i + 1], status: lay.stride === 3 ? Math.round(n[i + 2]) : 1 });
   }
-  const cs = contours(points, rt.state, (what) => rt.warn(`${lay.name}: status not drawn as such (${what})`));
+  const cs = contours(points, rt.state, (what) => rt.warn(`${lay.name}: status not drawn as such (${what})`), (n) => rt.spend(n), () => rt.room());
   if (!cs.length) return;
   const drawn = (method & 1) !== 0;
   const closed = (method & 4) !== 0;

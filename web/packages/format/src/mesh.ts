@@ -1,15 +1,20 @@
-// A 3D model as the readers give it: parts (named lists of flat faces in the file's own units and axes, each with its
-// colour, opacity, texture and the tag it is on), the textures they show, the lights and cameras the file places, and
-// what was left out. A file whose repeated parts are blocks or components comes as a tree of symbols instead. Every
-// reader of a 3D format returns one, so a program can take any of them the same way.
+// A 3D model as the readers give it: parts (each a name and its faces, held flat as FlatFaces: every face's corners in
+// the file's own units and axes, each part with its colour, opacity, texture and the tag it is on), the textures they
+// show, the lights and cameras the file places, and what was left out. A file whose repeated parts are blocks or
+// components comes as a tree of symbols instead. Every reader of a 3D format returns one, so a program can take any of
+// them the same way.
 //
 // `S` is the type of the 2D objects a tree node may hold besides faces (lines, arcs and text, for a program that keeps
 // 2D drawings); a reader that gives none leaves it `never`.
 
-export interface MeshPart {
+import type { FlatFaces } from "./flatFaces.ts";
+
+export interface MeshPart extends FlatFaces {
   name: string;
-  /** each face's corners, x, y, z triples, in the file's units and axes */
-  faces: number[][];
+  /**
+   * the faces: `xyz` holds each face's corners, x, y, z triples, in the file's units and axes, one face after another,
+   * and `starts` where each face begins in it (see flatFaces.ts; faceAt, facesOf read them)
+   */
   /** 0..1 channels */
   color?: { r: number; g: number; b: number };
   /** what holds it in the file (an IFC building storey), to group it with the rest held there */
@@ -20,8 +25,13 @@ export interface MeshPart {
   opacity?: number;
   /** the texture its faces show, an index into MeshModel.textures, placed on each face by `uvs` */
   texture?: number;
-  /** with `texture`: for each face, (u, v) at each corner, as fractions of the image across and up from its lower left */
-  uvs?: number[][];
+  /**
+   * with `texture`: (u, v) at each corner, one face after another, as fractions of the image across and up from its
+   * lower left (corner k's are uvs[2k], uvs[2k + 1]); `uvStarts`, where a face's places do not follow its corners,
+   * gives where each face begins in it (see FlatUvs in flatFaces.ts; faceUvsAt, uvsOf read them)
+   */
+  uvs?: Float64Array;
+  uvStarts?: Uint32Array;
   /** a glTF part's node's own extras, as the file gives them (rvt-rs puts its element's index there) */
   extras?: unknown;
   /** the id of the file's object it is (a Rhino object's), for a writer that writes the file back over itself */
@@ -32,6 +42,12 @@ export interface MeshPart {
    */
   material?: string;
 }
+
+/**
+ * A part as a reader builds it, its faces and texture places one array each (number[][]), until it is done: flatPart
+ * (flatFaces.ts) makes it a MeshPart, with the same numbers.
+ */
+export type MeshPartDraft = Omit<MeshPart, keyof FlatFaces | "uvs" | "uvStarts"> & { faces: number[][]; uvs?: number[][] };
 
 /** An image textured parts show. */
 export interface MeshTexture {

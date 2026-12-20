@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/cityjson",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read CityJSON 1.0, 1.1 and 2.0 city models and CityJSONSeq. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -13,17 +13,19 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./cityjson.wasm": "./cityjson.wasm"
   },
   "files": [
     "dist/",
+    "cityjson.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"
   ],
   "dependencies": {
-    "@rodeo.build/citygml": "0.1.0",
-    "@rodeo.build/format": "0.1.0"
+    "@rodeo.build/citygml": "0.1.1",
+    "@rodeo.build/format": "0.2.1"
   },
   "homepage": "https://rodeo.build",
   "repository": {

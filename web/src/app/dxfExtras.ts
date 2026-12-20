@@ -13,6 +13,33 @@ import type { DxfDrawing, DxfLight, XDataPair } from "@rodeo.build/dxf/read";
  * loses the members and gains the groups. Returns how many groups were made.
  */
 export function placeGroups(s: EditSession, drawing: DxfDrawing, idsOf: (entity: number) => readonly string[], ids: string[]): number {
+  // the groups in order, each with the members no earlier group took, and its name (none for an unnamed one)
+  const taken = new Set<string>();
+  const top = new Set(ids);
+  const sets: { members: string[]; name: string | undefined }[] = [];
+  for (const g of drawing.groups ?? []) {
+    const members = [...new Set(g.entities.flatMap(idsOf))].filter((id) => top.has(id) && !taken.has(id));
+    if (members.length < 2) continue;
+    for (const id of members) taken.add(id);
+    sets.push({ members, name: g.name && !g.name.startsWith("*") ? g.name : undefined });
+  }
+  // every group in one change, then the names in one more: a change per group (and per name) costs a rebuild each, and the
+  // names' table is written whole, so a drawing of thousands of groups took seconds. If the change is refused, the groups are
+  // made one at a time, as they were.
+  let groups: string[];
+  try {
+    groups = s.groupEach(sets.map((x) => x.members));
+  } catch {
+    return placeGroupsOneByOne(s, drawing, idsOf, ids);
+  }
+  const want = sets.flatMap((x, k) => (x.name ? [{ id: groups[k]!, name: x.name }] : []));
+  if (want.length) s.setObjectNames(want);
+  if (groups.length > 0) ids.splice(0, ids.length, ...ids.filter((id) => !taken.has(id)), ...groups);
+  return groups.length;
+}
+
+/** placeGroups one group at a time: a group whose change is refused is left out, and its members stay free for the next. */
+function placeGroupsOneByOne(s: EditSession, drawing: DxfDrawing, idsOf: (entity: number) => readonly string[], ids: string[]): number {
   const taken = new Set<string>();
   const top = new Set(ids);
   const made: string[] = [];

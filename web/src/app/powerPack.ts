@@ -8,7 +8,7 @@ import { attempt, setSelection } from "./commands.ts";
 import { SOLID_OPERANDS } from "./compose.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";
-import { loftFaces, loftWires, type LoftCurve, type Point3 } from "./loftShapes.ts";
+import { loftFaces, loftWires, type LoftCurve, type Point3 } from "@rodeo.build/geom/loftShapes";
 import { showDialog } from "./menubar.ts";
 import {
   drapeFaces,
@@ -26,9 +26,9 @@ import {
   type ExtendKind,
   type FilletOptions,
   type FilletSection,
-} from "./powerPackShapes.ts";
+} from "@rodeo.build/geom/powerPackShapes";
 import { isDerivedId } from "./scene.ts";
-import { isClosedMesh } from "./solidOps.ts";
+import { isClosedMesh } from "@rodeo.build/geom/solidOps";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";

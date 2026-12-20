@@ -11,8 +11,9 @@ import { colorMatcher } from "../../../app/pdfImport.ts";
 import { layerScaleOf } from "../../../app/spaces.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage } from "../../../app/toast.ts";
-import { LEGEND_TEXT_MM, LEGEND_TITLE_MM, legendLayout, legendRows, type LegendRow } from "./legendShapes.ts";
+import { LEGEND_TEXT_MM, LEGEND_TITLE_MM, legendLayout, legendRows, type LegendRow } from "@rodeo.build/stage/legendShapes";
 import { circuitsIn } from "./schematic.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const LEGEND = "Rodeo ConnectCAD Legend";
 
@@ -69,6 +70,7 @@ const text = (at: Pt, value: string, height: number, hAlign: number): NewShape =
 
 /** Draws legend `id` from the rows it keeps, in the session's open batch. */
 function drawLegend(s: EditSession, id: string): void {
+  startStageWasm();
   const l = legendOf(s, id);
   if (!l) throw new Error("That isn't a ConnectCAD legend.");
   const match = colorMatcher();

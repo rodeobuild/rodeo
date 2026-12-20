@@ -14,10 +14,10 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { BaseTool, type Painter, type PointerInfo, type MoveDelta, type ToolSetting, type ToolSettingValue } from "../tools.ts";
 import { isImage, pngOf } from "./pixels.ts";
-import { beside, boardAt, boardName, boardSize, BOARD_PRESETS, type BoardRect, type BoardSide, dragBoard, nextBoardNumber, oriented, rightOf, sidePixels } from "./artboardMath.ts";
+import { beside, boardAt, boardName, boardSize, BOARD_PRESETS, type BoardRect, type BoardSide, dragBoard, nextBoardNumber, oriented, rightOf, sidePixels } from "@rodeo.build/raster/artboardMath";
 import { sliceCanvas, pixelOf, worldOf, type SliceCanvas } from "./sliceStore.ts";
 import type { BBox, EditSession } from "@rodeo.build/vwx";
-import { newRaster } from "./types.ts";
+import { newRaster } from "@rodeo.build/raster/types";
 
 /** The record format a board's size is kept in, and its fields. */
 const FORMAT = "Photoshop Artboard";

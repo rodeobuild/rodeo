@@ -25,7 +25,7 @@
 // `frame` is then { mm: 1000, yUp: true }: the .x format has no unit, so metres are assumed, as LightWave's are.
 // Texture coordinates are DirectX's (v down from the top); each is written as 1 - v, up from the lower left.
 
-import { baseKey, triangulate, type MeshModel, type MeshPart, type MeshTexture, type Point3 as Pt } from "@rodeo.build/format";
+import { baseKey, triangulate, type MeshModel, type MeshPart, type MeshTexture, type Point3 as Pt, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 import { pictureOf } from "@rodeo.build/codecs";
 
 type Tok = { k: "name" | "str" | "num" | "sym"; v: string | number };
@@ -272,23 +272,32 @@ export function readDirectX(bytes: Uint8Array, name: string, files?: ReadonlyMap
     let p = 0;
     const nV = n[p++] ?? 0;
     const verts: Pt[] = [];
+    // each count stops where the numbers run out, so a made-up count can't loop past the data
     for (let i = 0; i < nV; i++) {
+      if (n[p] === undefined || n[p + 1] === undefined || n[p + 2] === undefined) break;
       verts.push(transform(world, n[p]!, n[p + 1]!, n[p + 2]!));
       p += 3;
     }
     const nF = n[p++] ?? 0;
     const faces: number[][] = [];
     for (let f = 0; f < nF; f++) {
+      if (n[p] === undefined) break;
       const c = n[p++] ?? 0;
       faces.push(n.slice(p, p + c));
       p += c;
+      if (p > n.length) break; // the face ran past the data: keep what there is, and stop
     }
     // texture coordinates, per vertex
     const uvOf = new Map<number, [number, number]>();
     const tc = mesh.kids.find((k) => k.type === "MeshTextureCoords");
     if (tc) {
       const nT = tc.nums[0] ?? 0;
-      for (let i = 0; i < nT; i++) uvOf.set(i, [tc.nums[1 + 2 * i]!, 1 - tc.nums[2 + 2 * i]!]);
+      for (let i = 0; i < nT; i++) {
+        const u = tc.nums[1 + 2 * i];
+        const v = tc.nums[2 + 2 * i];
+        if (u === undefined || v === undefined) break;
+        uvOf.set(i, [u, 1 - v]);
+      }
     }
     // materials: one part per material index
     const ml = mesh.kids.find((k) => k.type === "MeshMaterialList");
@@ -302,7 +311,7 @@ export function readDirectX(bytes: Uint8Array, name: string, files?: ReadonlyMap
         else if (k.type === "ref") matNodes.push(materials.get(k.name));
       }
     }
-    const buckets = new Map<number, MeshPart>();
+    const buckets = new Map<number, MeshPartDraft>();
     faces.forEach((idx, f) => {
       const mi = faceMat.length === faces.length ? faceMat[f]! : faceMat.length === 1 ? faceMat[0]! : 0;
       let part = buckets.get(mi);
@@ -341,7 +350,7 @@ export function readDirectX(bytes: Uint8Array, name: string, files?: ReadonlyMap
         }
       }
     });
-    for (const part of buckets.values()) if (part.faces.length) parts.push(part);
+    for (const part of buckets.values()) if (part.faces.length) parts.push(flatPart(part));
   };
 
   const SKIP_KEY: Record<string, string> = { AnimationSet: "animation set", Animation: "animation", SkinWeights: "skin weights" };

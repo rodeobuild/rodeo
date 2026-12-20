@@ -4,7 +4,7 @@
 // they're chosen to move with the device. Everything else (type, colour, channel, accessories, focus and
 // so on) goes with it. Plain data in and out.
 
-import type { Fixture, FixtureEdit } from "../fixture.ts";
+import type { Fixture, FixtureEdit } from "@rodeo.build/stage/fixture";
 
 /** Which of the optional fields move with the device; those not ticked stay where it hangs. */
 export interface SwapOptions {

@@ -1,0 +1,52 @@
+{
+  "name": "@rodeo.build/site",
+  "version": "0.1.0",
+  "description": "The editor's site and terrain maths, with no DOM and no Node APIs: the triangulated site surface and its height lookups, contour lines, the grading of pads and slopes against the ground, the terrarium terrain tiles and their grids and contours, and the clipping and ground faces of site features, the same in a browser, a worker, Node, Deno or Bun.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    },
+    "./site.wasm": "./site.wasm"
+  },
+  "files": [
+    "dist/",
+    "site.wasm",
+    "README.md",
+    "LICENSE",
+    "LICENSE-*",
+    "NOTICES.md"
+  ],
+  "dependencies": {
+    "@rodeo.build/astro": "0.1.0",
+    "@rodeo.build/format": "0.2.1",
+    "@rodeo.build/geom": "0.1.0",
+    "@rodeo.build/stage": "0.1.0",
+    "@rodeo.build/vwx": "0.2.1",
+    "@rodeo.build/worksheet": "0.1.2",
+    "earcut": "3.0.1",
+    "polygon-clipping": "0.15.7"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/site"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "terrain",
+    "site",
+    "contours",
+    "grading",
+    "terrarium",
+    "triangulation"
+  ]
+}

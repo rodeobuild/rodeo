@@ -18,6 +18,7 @@ import type { BuildLayer, Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 import { parseIfc } from "@rodeo.build/ifc/read";
 import { exportIfc } from "@rodeo.build/ifc/write";
 import { validationResult } from "./ifcValidate.ts";
+import { facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -152,7 +153,7 @@ for (const version of ["2x3", "4"] as const) {
   // read back: each wall's faces are where the walls are: wall A x 0 to 4 m, y -0.15 to 0.15 m; wall B x -0.15 to 0.15 m, y 6 to 10 m (so -y -10 to -6)
   const mf = parseIfc(new TextEncoder().encode(text), { lib, api });
   const wallParts = mf.parts.filter((p) => (p.extras as { ifc?: { type?: string } } | undefined)?.ifc?.type?.toUpperCase().startsWith("IFCWALL"));
-  const boxes = wallParts.map((p) => boundsOf(p.faces));
+  const boxes = wallParts.map((p) => boundsOf(facesOf(p)));
   const near = (b: number[], want: number[]) => b.every((v, i) => Math.abs(v - want[i]) < 1e-6);
   check(boxes.some((b) => near(b, [0, 4, -0.15, 0.15])), `wall A reads back where it stands (${boxes.map((b) => b.map((v) => v.toFixed(3)).join(" ")).join(" | ")})`);
   check(boxes.some((b) => near(b, [-0.15, 0.15, -10, -6])), `wall B reads back where it stands`);

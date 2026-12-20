@@ -156,6 +156,11 @@ for (const s of slowest.sort((a, b) => b.ms - a.ms).slice(0, 8)) console.log(`  
 const sized = sizeChecks.filter((c) => c.ok).length;
 console.log(`\nopening sizes: ${sized}/${sizeChecks.length} within 10% of A x B`);
 { const by = new Map<string, number[]>(); for (const c of sizeChecks) { const k = c.what.split(":")[0]; const v = by.get(k) ?? by.set(k, [0, 0]).get(k)!; v[c.ok ? 0 : 1]++; } for (const [k, [ok, bad]] of [...by].sort((a, b) => b[1][1] - a[1][1]).slice(0, 14)) console.log(`     ${k}: ${ok} ok, ${bad} off`); for (const c of sizeChecks.filter((c) => !c.ok).slice(0, 4)) console.log(`     ${c.what}`); }
+// None of the named projects is in this folder (they are not among the public samples): say so and exit 0, as the other checks do.
+if (stats.length === 0) {
+  console.log(`skipped: none of ${PROJECTS.join(", ")} is in ${SAMPLES}`);
+  process.exit(0);
+}
 check(stats.length > 0, "some placed parts were run");
 check(sizeChecks.length === 0 || sized / sizeChecks.length >= 0.9, `door and window bodies span their A x B (${sized}/${sizeChecks.length})`);
 

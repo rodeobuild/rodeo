@@ -10,7 +10,34 @@
 // (millimetres). A file whose length unit is not metric (stepLayers.ts's unit rule) gives no boxes.
 
 import { boxOfPositions, boxOfShape, extremesOfShape, layersOfStep, refsOf, stringsOf, type Box, type StepLayers } from "./stepLayers.ts";
-import { bodyFaces, isTessellatedBody, placedTriangles, tessContext, type TessFace } from "./stepTessellated.ts";
+import { bodyFaces, isTessellatedBodyTs as isTessellatedBody, placedTriangles, tessContext, type TessContext, type TessFace } from "./stepTessellated.ts";
+
+/** A list of a map's entry, made (and kept in the map) when it has none: appended to in place, not copied for each item. */
+function listAt<K, V>(m: Map<K, V[]>, k: K): V[] {
+  let list = m.get(k);
+  if (!list) {
+    list = [];
+    m.set(k, list);
+  }
+  return list;
+}
+
+/**
+ * Takes one of the placements a file may walk: an occurrence the walk reaches or a mapped item it follows. A product used
+ * under several parents, or a map nested with repeats, reaches the same solids by every path, so a file can ask for more
+ * than it holds; past a million (more solids than the editor opens) the rest is left out, and counted as a skip once.
+ */
+function takeWork(work: { left: number }, tctx: TessContext): boolean {
+  if (work.left > 0) {
+    work.left--;
+    return true;
+  }
+  if (work.left === 0) {
+    work.left = -1;
+    tctx.skipped["assembly placements past the cap"] = (tctx.skipped["assembly placements past the cap"] ?? 0) + 1;
+  }
+  return false;
+}
 
 /** A rigid placement: a rotation (nine numbers, row by row) and a translation in millimetres. */
 export interface Placement {
@@ -160,8 +187,8 @@ export function placedSolidsOf(layers: StepLayers): PlacedFile | null {
   const shapeOfDefinition = new Map<number, number>();
   const linked = new Map<number, number[]>();
   const link = (a: number, b: number): void => {
-    linked.set(a, [...(linked.get(a) ?? []), b]);
-    linked.set(b, [...(linked.get(b) ?? []), a]);
+    listAt(linked, a).push(b);
+    listAt(linked, b).push(a);
   };
   const usages: { parent: number; child: number; nauo: number }[] = [];
   const placementOf = new Map<number, Placement>();
@@ -210,16 +237,18 @@ export function placedSolidsOf(layers: StepLayers): PlacedFile | null {
   const childIds = new Set<number>();
   for (const u of usages) {
     childIds.add(u.child);
-    children.set(u.parent, [...(children.get(u.parent) ?? []), { child: u.child, placement: placementOf.get(u.nauo) ?? IDENTITY }]);
+    listAt(children, u.parent).push({ child: u.child, placement: placementOf.get(u.nauo) ?? IDENTITY });
   }
   const out: PlacedSolid[] = [];
   const onPath = new Set<number>();
+  const work = { left: 1_000_000 };
   // a representation's solids, placed by `acc` (its own axis placement applies first). A MAPPED_ITEM places the
   // solids of its REPRESENTATION_MAP's mapped representation: the map's origin goes to the item's target frame, so a
   // point of the mapped representation goes to target(origin^-1(p)). The map is followed to a depth of 8.
   const solidsIn = (rep: number, acc: Placement, depth: number): void => {
     const e = ents.get(rep);
     if (!e || !/SHAPE_REPRESENTATION$/.test(e.type) || depth > 8) return;
+    if (!takeWork(work, tctx)) return;
     // a representation's own axis placement puts its solids in its frame (occt applies it too)
     const items = refsOf(e.args).slice(0, -1);
     const axis = items.map((i) => ents.get(i)).findIndex((it) => it?.type === "AXIS2_PLACEMENT_3D");
@@ -256,6 +285,7 @@ export function placedSolidsOf(layers: StepLayers): PlacedFile | null {
   // product is the last, and its groups are the names between (the top product's and its own are not groups, as occt's tree has none)
   const walk = (definition: number, acc: Placement, chain: readonly string[]): void => {
     if (onPath.has(definition) || onPath.size > 64) return;
+    if (!takeWork(work, tctx)) return;
     onPath.add(definition);
     const rep = repOfDefinition.get(definition);
     if (rep !== undefined) {

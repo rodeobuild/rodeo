@@ -190,7 +190,7 @@ Code: `web/packages/vwx/src/model3d.ts`, `web/packages/vwx/src/csg.ts`, `web/pac
 - [ ] 🟡 **Solid addition (84) combine code** — 2023 on — Rodeo: reads, writes — +0x17d: 1 adds the operands, 3 takes the later ones from the first, 26 none (generic solids); a two-operand 1 spans both operands' bounds in 23 of 2023's; 8, 9, 16, 17 and 19 not identified
 - [ ] 🟡 **Solid drawn without a body** — 2023 on — Rodeo: reads — additions as their operands; subtractions by BSP cut of the first with the rest (`csg.ts`, at most 300,000 triangles, past that the first is left uncut); matches the body's box for 57 of 58 additions in 2023
 - [ ] 🟡 **Scaled and turned 3D parts** — all — Rodeo: writes — turns and mirrors go through the matrix; scale is refused for a sweep lying down or with an uneven scale; scaling an extrude keeps its height and plane rules (see `model3d.ts`)
-- [ ] 🟡 **Mesh (40) and mesh face (41)** — 2023 on — Rodeo: reads, writes — see Object types above; drawn face by face with each face's own colour and texture
+- [ ] 🟡 **Mesh (40) and mesh face (41)** — 2023 on — Rodeo: reads, writes — see Object types above; drawn face by face with each face's own colour and texture. An import writes an untextured mesh's records in one pass (`meshPlace.ts`'s plainMeshRecords, 2026-12-14: the same bytes as meshPieces then meshRecords, vertices numbered by first use with 0 and -0 one vertex, as the text of their numbers made them), and its plan lines are found without text keys (`meshPlanLines.ts`); `importPlace.check.ts` (vwx and web/src/convert) holds both to the code they replaced
 - [ ] 🟡 **Roof faces and slabs in 3D** — 2023 on — Rodeo: reads — a roof face's body and each component slab carry a TDMD `dcep` aux record with key 0 an i32 index; bodies with the same index are one layer; see Slabs and roofs
 
 ### Walls (68, 69, 127, breaks, openings)
@@ -399,7 +399,10 @@ Code: `web/src/app/space/fieldTable.ts`, `web/packages/vwx/src/model.ts`, `web/s
 
 ### Marionette networks (plug-in `MarionetteNode`, `MarionetteObject2D`)
 
-Code: `web/packages/vwx/src/marionette.ts`, `web/packages/vwx/src/marionette.check.ts`
+Code: `web/packages/vwx/src/marionette.ts`, `web/packages/vwx/src/marionette.check.ts`; in Rust (2026-12-14) `web/packages/vwx/rust/src/marionette.rs` (ops 1160 to 1163 on the held drawing, checked to the bit by `vwxMarionetteWasm.check.ts`; wires and networks of 100 nodes or more routed, `vwxMarionetteRoute.check.ts`). Since the editor warms vwx.wasm after a drawing opens and, for a drawing with Marionette formats, gives it the drawing and builds its tree in idle moments (`web/packages/vwx/src/warm.ts`, `web/src/app/formatWarm.ts`), all four go to the module once warm with the tree built: nodes from 4,000 records, nodeAt from 25,000, wires and networks from 10 nodes; the tree is built again in idle time once edits stop for 500 ms, so they go back to the module after an edit too (`vwxWarmRoute.check.ts`; the numbers in web/packages/RUST-COVERAGE.md)
+
+- The node JSON is long: the public 2018 Ladybug sample's 1,366 nodes hold 1.2 M UTF-16 units of `NodeDef_DataPorts` and 0.7 M of `NodeDef_OIPControls`, mostly `description` texts written as `\uXXXX` escapes, tab-indented, beside `name`, `locName`, `valSize` and `input`; one node's controls run to 43,309 units.
+- A `data` entry that is `null` (or another non-object) used to stop the whole read with a TypeError; since 2026-12-14 it counts as an entry with no fields (a port with no name, an output; a control with no name, type 0 and no value).
 
 - [ ] 🟡 **Node and wrapper** — 2023 on — Rodeo: reads — a plug-in object whose type-48 child has the format `MarionetteNode` (127 in the 2023 demo) or `MarionetteObject2D` (62, wrappers); 189 plug-in objects in that demo
 - [ ] 🟡 **Node parameters** — 2023 on — Rodeo: reads — `NodeType`, `NodeName`, `NodeWidth`, `NodeDef_DataPorts` and `NodeDef_OIPControls` (JSON with a `data` list), `ParametricWrapper`; port counts equal `NumPortsIn` and `NumPortsOut` in 189 of 189
@@ -411,10 +414,10 @@ Code: `web/packages/vwx/src/marionette.ts`, `web/packages/vwx/src/marionette.che
 
 ### Scripts kept in the drawing (palette 51, script 49)
 
-Code: `web/packages/vwx/src/docScripts.ts`
+Code: `web/packages/vwx/src/docScripts.ts`; in Rust (2026-12-14) `web/packages/vwx/rust/src/doc_scripts.rs` (op 1164 on the held drawing, checked to the bit by `vwxDocScriptsWasm.check.ts`, not routed: the TypeScript reads only the palettes and wins every call). Two public drawings keep a script: the Ladybug `Node_List` files for 2018 and 2022 (one Python script each, in the first of two palettes; the second palette is empty)
 
-- [ ] 🟡 **Script palette (51, in the class list)** — 2023 on — Rodeo: reads — name index +0x1a; owner +0x26 (class list); body 0x80 bytes with no text; children are its scripts; read only in this layout (older files' palettes do not parse here)
-- [ ] 🟡 **Script (49)** — 2023 on — Rodeo: reads — name index +0x1a; owner +0x26 (the palette's child list); aux-list pointer +0x10; u64 length +0x50 (text length + 1); flag byte +0x58 (0x5f in the one sample, meaning not known); 8-bit text from +0x59, LF line ends, read as UTF-8
+- [ ] 🟡 **Script palette (51, in the class list)** — 2018 on (the public Node_List_v2018 has one, read the same way) — Rodeo: reads — name index +0x1a; owner +0x26 (class list); body 0x80 bytes with no text; children are its scripts; read only in this layout (older files' palettes do not parse here)
+- [ ] 🟡 **Script (49)** — 2018 on — Rodeo: reads — name index +0x1a; owner +0x26 (the palette's child list); aux-list pointer +0x10; u64 length +0x50 (text length + 1); flag byte +0x58 (0x5f in the one sample, meaning not known); 8-bit text from +0x59, LF line ends, read as UTF-8
 - [ ] 🟡 **Script aux records (type 59 × 5, type 76 `TDMD`)** — 2023 on — Rodeo: keeps — 162 bytes, body zero (layout confirmed, meaning unknown); TDMD 124 bytes
 - [ ] 🟡 **Language of a script** — 2023 on — Rodeo: reads — a Python script has `import vs` near its top; the flag byte's meaning is a guess; no Vectorscript sample known
 - [ ] ⬜ **Saving a script or palette into the .vwx** — 2023 on — Rodeo: — — writing scripts or palettes into the file is not done (PARITY)

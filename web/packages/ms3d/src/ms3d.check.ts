@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readMs3d } from "./read.ts";
 import type { MeshModel } from "@rodeo.build/format";
+import { faceCount, facesOf, uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -16,12 +17,12 @@ function check(ok: boolean, what: string): void {
   if (!ok) failures++;
 }
 const near = (a: number, b: number, tol = 1e-5) => Math.abs(a - b) <= tol;
-const triCount = (r: MeshModel) => r.parts.reduce((a, p) => a + p.faces.length, 0);
+const triCount = (r: MeshModel) => r.parts.reduce((a, p) => a + faceCount(p), 0);
 function bounds(r: MeshModel): [number, number][] {
   return [0, 1, 2].map((ax) => {
     let lo = Infinity;
     let hi = -Infinity;
-    for (const p of r.parts) for (const f of p.faces) for (let i = ax; i < f.length; i += 3) {
+    for (const p of r.parts) for (const f of facesOf(p)) for (let i = ax; i < f.length; i += 3) {
       lo = Math.min(lo, f[i]!);
       hi = Math.max(hi, f[i]!);
     }
@@ -80,7 +81,7 @@ check(v4.parts[0]!.name === "body", "version 4: part named by its group");
 check(bounds(v4).every(([lo, hi], i) => near(lo, 0) && near(hi, [1, 2, 0][i]!)), "version 4: bounds 0..1, 0..2, 0");
 check(v4.parts[0]!.color?.r === 1 && v4.parts[0]!.color?.g === 0, "version 4: diffuse red");
 check(near(v4.parts[0]!.opacity ?? -1, 0.25), `version 4: opacity is the material's transparency field, 0.25 (got ${v4.parts[0]!.opacity})`);
-check(v4.parts[0]!.texture === 0 && v4.parts[0]!.uvs?.[0]?.[2] === 1 && v4.parts[0]!.uvs?.[0]?.[5] === 1, "version 4: texture found, corner uvs read from s and t");
+check(v4.parts[0]!.texture === 0 && uvsOfPart(v4.parts[0]!)?.[0]?.[2] === 1 && uvsOfPart(v4.parts[0]!)?.[0]?.[5] === 1, "version 4: texture found, corner uvs read from s and t");
 check(v4.textures?.length === 1 && v4.textures[0]!.name === "paint", "version 4: texture named by its base name");
 check(v4.frame === undefined, "version 4: frame unset (no units in the file)");
 

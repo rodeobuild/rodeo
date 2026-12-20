@@ -4,10 +4,10 @@
 
 import type { Param } from "../run.ts";
 import { h } from "../../dom.ts";
-import { clamp, histogramOf } from "./color.ts";
-import { autoLevelSet, channelIndex, LEVELS_IDENTITY, type ChannelId, type LevelSet, type LevelsState } from "./tone.ts";
+import { clamp, histogramOf } from "@rodeo.build/raster/adjust/color";
+import { autoLevelSet, channelIndex, LEVELS_IDENTITY, type ChannelId, type LevelSet, type LevelsState } from "@rodeo.build/raster/adjust/tone";
 import { sliderRow } from "./ui.ts";
-import type { Raster } from "../types.ts";
+import type { Raster } from "@rodeo.build/raster/types";
 import { capturePointer } from "../../pointerCapture.ts";
 
 const CHANNELS: readonly { readonly id: ChannelId; readonly label: string }[] = [

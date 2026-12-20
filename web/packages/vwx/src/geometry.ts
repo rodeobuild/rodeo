@@ -919,6 +919,10 @@ function clearWhite(png: Uint8Array): Uint8Array {
     at += 12 + len;
   }
   if (plte < 0) return png;
+  // a PLTE chunk that runs past the file is not one this can clear: its end is checked before the entries are
+  // counted (a corrupt length would otherwise loop for minutes and write past the picture)
+  const end = plte + 12 + u32be(png, plte);
+  if (end > png.length) return png;
   const entries = Math.floor(u32be(png, plte) / 3);
   const alpha: number[] = [];
   for (let k = 0; k < entries; k++) {
@@ -933,7 +937,6 @@ function clearWhite(png: Uint8Array): Uint8Array {
   chunk.set([0x74, 0x52, 0x4e, 0x53], 4);
   chunk.set(alpha.slice(0, last + 1), 8);
   setU32be(chunk, 8 + last + 1, crc32(chunk.subarray(4, 8 + last + 1)));
-  const end = plte + 12 + u32be(png, plte);
   const out = new Uint8Array(png.length + chunk.length);
   out.set(png.subarray(0, end));
   out.set(chunk, end);

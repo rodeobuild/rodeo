@@ -1,7 +1,7 @@
 // Checks for gelMatrix.ts, with each expected figure worked out by hand in the comments.
 
 import assert from "node:assert/strict";
-import { colorOf } from "../gels.ts";
+import { colorOf } from "@rodeo.build/stage/gels";
 import { cellOf, hueOf, luminance, matrix, type Paint } from "./gelMatrix.ts";
 
 const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`);

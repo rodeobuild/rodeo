@@ -6,18 +6,20 @@
 // packages/dwg/src/read.ts decodes a .dwg file into the same entries, and drawingOf walks them for both.
 
 import type { Affine, GradientStop, NewShape, Pt } from "@rodeo.build/vwx/types";
+import { rememberXrefFile } from "./xrefFiles.ts";
 import type { DrawnGradient } from "@rodeo.build/vwx/building";
 import { clipEntities, clipOf } from "./xclip.ts";
 import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
 import { TEXT_ASCENT } from "@rodeo.build/vwx/geometry";
-import { helveticaWidth } from "@rodeo.build/vwx/helvetica";
-import { paperDashes } from "@rodeo.build/vwx/dashes";
+import { helveticaWidths } from "@rodeo.build/vwx/helvetica";
+import { dashesCache, paperDashes, type StyleMaker } from "@rodeo.build/vwx/dashes";
 import { thickenedFaces } from "./dxfThick.ts";
 import { hexBytes, oleFrameCorners, olePictureOf } from "./olePicture.ts";
 import { JohabDecoder, johabChar } from "./dxfJohab.ts";
 
-export { paperDashes };
+export { dashesCache, paperDashes, type StyleMaker };
 import type { MeshView } from "@rodeo.build/format";
+import { decodeLatin1 } from "@rodeo.build/format";
 
 /**
  * Most objects one drawing may expand to, blocks and arrays included. A drawing of 300,000
@@ -715,7 +717,7 @@ export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSou
   const { blocks, xrefs } = blocksOf(withMlineStyles(withClips(withAcis(entriesOf(sections.get("BLOCKS") ?? []), acds), objects), objects));
   const tables = entriesOf(sections.get("TABLES") ?? []);
   const entityList = entriesOf(sections.get("ENTITIES") ?? []);
-  return {
+  const source: XrefSource = {
     entities: leadersNamed(withMlineStyles(withClips(withAcis(withImages(withUnderlays(withProxyGraphics(inDrawOrder(entityList, objects)), objects), objects), acds), objects), objects), tables),
     blocks,
     tables: tablesOf(tables, headerNum(header, "$LTSCALE", 40, 1)),
@@ -726,6 +728,9 @@ export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSou
     paper: paperSourceOf(objects, tables, entityList, blocks, header),
     materials: materialsOf(objects),
   };
+  // the file, for a read with xref files in dxf.wasm or dwg.wasm (xrefFiles.ts); pieces of text are not kept
+  if (typeof text === "string" || text instanceof Uint8Array) rememberXrefFile(source, ["dxf", text]);
+  return source;
 }
 
 /** How much of a file's start is searched for its header's $DWGCODEPAGE. */
@@ -741,7 +746,7 @@ export const JOHAB = "johab";
  * dxfJohab knows (the DOS pages), and the caller then takes windows-1252.
  */
 export function dxfCodePage(head: Uint8Array): string | null {
-  const text = new TextDecoder("windows-1252").decode(head.subarray(0, HEADER_SCAN));
+  const text = decodeLatin1(head.subarray(0, HEADER_SCAN));
   const m = /\$DWGCODEPAGE\r?\n\s*3\r?\n\s*(\S+)/.exec(text);
   return m ? (CODE_PAGES[m[1].toUpperCase()] ?? null) : null;
 }
@@ -751,6 +756,9 @@ export function dxfCodePage(head: Uint8Array): string | null {
  * decode(bytes, { stream }) the same way, so a file read a piece at a time reads the same.
  */
 export function dxfTextDecoder(encoding: string, fatal = false): { decode(input?: Uint8Array, options?: { stream?: boolean }): string } {
+  // Windows-1252 is format's decodeLatin1 (every byte one character, the same in every engine: Node's TextDecoder
+  // gives other characters for 0x80 to 0x9f than browsers do)
+  if (encoding === "windows-1252") return { decode: (input) => decodeLatin1(input ?? new Uint8Array(0)) };
   return encoding === JOHAB ? new JohabDecoder() : new TextDecoder(encoding, fatal ? { fatal: true } : undefined);
 }
 
@@ -931,7 +939,7 @@ function isShownViewport(e: Entry): boolean {
  * (a 67 entity's owner, or the named *Paper_Space block's entries). The layout "Model" is not a sheet. A file with no
  * LAYOUT objects (R12 and older) has one paper space, if it holds anything, as a sheet "Paper space" sized by $PLIMMIN and $PLIMMAX.
  */
-function paperSourceOf(objects: ReadonlyMap<string, Entry>, tables: readonly Entry[], entities: readonly Entry[], blocks: ReadonlyMap<string, Block>, header: readonly Pair[] | undefined): PaperSource {
+export function paperSourceOf(objects: ReadonlyMap<string, Entry>, tables: readonly Entry[], entities: readonly Entry[], blocks: ReadonlyMap<string, Block>, header: readonly Pair[] | undefined): PaperSource {
   const blockNames = new Map<string, string>();
   const layerNames = new Map<string, string>();
   for (const t of tables) {
@@ -1095,7 +1103,7 @@ export function isBinaryDxf(head: Uint8Array): boolean {
  * ASCII), its text, or its text in pieces. A binary file given as pieces must be decoded as Windows-1252,
  * which maps each byte to one character; windows1252Bytes takes the bytes back.
  */
-function readPairs(input: string | Iterable<string> | Uint8Array): Pair[] {
+export function readPairs(input: string | Iterable<string> | Uint8Array): Pair[] {
   if (input instanceof Uint8Array) return isBinaryDxf(input) ? binaryPairs(input) : textPairs([textOf(input)]);
   const pieces = typeof input === "string" ? [input] : input;
   const rest = pieces[Symbol.iterator]();
@@ -1123,7 +1131,7 @@ function* prepend(first: string, rest: Iterator<string>): Generator<string> {
 }
 
 /** An ASCII or UTF-8 DXF file's text: UTF-8 when its bytes are valid, else the code page its header names. */
-function textOf(bytes: Uint8Array): string {
+export function textOf(bytes: Uint8Array): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
@@ -1138,8 +1146,7 @@ let windows1252Map: Map<number, number> | null = null;
 function windows1252Bytes(text: string): Uint8Array {
   if (windows1252Map === null) {
     const map = new Map<number, number>();
-    const decoder = new TextDecoder("windows-1252");
-    for (let b = 0; b < 256; b++) map.set(decoder.decode(Uint8Array.of(b)).charCodeAt(0), b);
+    for (let b = 0; b < 256; b++) map.set(decodeLatin1(Uint8Array.of(b)).charCodeAt(0), b);
     windows1252Map = map;
   }
   const out = new Uint8Array(text.length);
@@ -1320,7 +1327,7 @@ function isMarker(p: Pair, name: string): boolean {
 }
 
 /** The pairs of each SECTION, by name (HEADER, BLOCKS, ENTITIES, ...). */
-function sectionsOf(pairs: readonly Pair[]): Map<string, Pair[]> {
+export function sectionsOf(pairs: readonly Pair[]): Map<string, Pair[]> {
   const out = new Map<string, Pair[]>();
   for (let i = 0; i + 1 < pairs.length; i++) {
     if (!isMarker(pairs[i], "SECTION") || pairs[i + 1].code !== 2) continue;
@@ -1334,7 +1341,7 @@ function sectionsOf(pairs: readonly Pair[]): Map<string, Pair[]> {
 }
 
 /** Splits a section's pairs into entries, each starting at a group code 0. */
-function entriesOf(pairs: readonly Pair[]): Entry[] {
+export function entriesOf(pairs: readonly Pair[]): Entry[] {
   const out: Entry[] = [];
   for (const p of pairs) {
     if (p.code === 0) out.push({ type: p.value.trim().toUpperCase(), pairs: [] });
@@ -1348,7 +1355,7 @@ function entriesOf(pairs: readonly Pair[]): Entry[] {
  * xref blocks, which are kept by name: their objects are in their own file. A BLOCK is an xref when
  * its flags (70) have 4 (xref) or 8 (overlay), and its path is in group 1.
  */
-function blocksOf(list: readonly Entry[]): { blocks: Map<string, Block>; xrefs: XrefDef[] } {
+export function blocksOf(list: readonly Entry[]): { blocks: Map<string, Block>; xrefs: XrefDef[] } {
   const blocks = new Map<string, Block>();
   const xrefs: XrefDef[] = [];
   let name = "";
@@ -1404,7 +1411,7 @@ function viewOf(e: Entry, name: string): DxfView {
  * distance at which the view's height spans the angle its lens gives (a 36 mm film, so the half angle is atan(18 / lens)).
  * The view's up is world z made square to the direction (the y axis in a plan view), turned by its twist.
  */
-function meshViewOf(v: DxfView, mm: number): MeshView {
+export function meshViewOf(v: DxfView, mm: number): MeshView {
   const len = Math.hypot(...v.direction) || 1;
   const d = v.direction.map((x) => x / len) as [number, number, number];
   // the up: z made square to the direction, or y where the direction is z itself (a plan view)
@@ -1482,7 +1489,7 @@ export function dxfMlineStyles(text: string | Iterable<string> | Uint8Array): Ma
 }
 
 /** The OBJECTS section's entries by handle (upper-case hex). */
-function objectsByHandle(list: readonly Entry[]): Map<string, Entry> {
+export function objectsByHandle(list: readonly Entry[]): Map<string, Entry> {
   const out = new Map<string, Entry>();
   for (const e of list) {
     const h = (rawOf(e, 5) ?? "").trim().toUpperCase();
@@ -1495,7 +1502,7 @@ function objectsByHandle(list: readonly Entry[]): Map<string, Entry> {
  * The GROUP objects, by the ACAD_GROUP dictionary the root dictionary names: each entry's name (3) and the group's
  * handle (350), and the group's members (its 340 handles). A name whose handle is not a GROUP is left out.
  */
-function groupDefsOf(objects: ReadonlyMap<string, Entry>): DxfGroupDef[] {
+export function groupDefsOf(objects: ReadonlyMap<string, Entry>): DxfGroupDef[] {
   let dictHandle = "";
   for (const d of objects.values()) {
     dictHandle = entryHandle(d, "ACAD_GROUP");
@@ -1517,7 +1524,7 @@ function groupDefsOf(objects: ReadonlyMap<string, Entry>): DxfGroupDef[] {
 }
 
 /** A SUN object as a light: its status, intensity, colour, and the date (91) and time of day (92) it is for. */
-function sunOf(e: Entry): DxfLight {
+export function sunOf(e: Entry): DxfLight {
   const aci = Math.round(numOf(e, 63, 0));
   const color = hasCode(e, 421) ? numOf(e, 421) & 0xffffff : aci >= 1 && aci <= 255 ? aciColor(aci) : undefined;
   return {
@@ -1537,16 +1544,17 @@ function sunOf(e: Entry): DxfLight {
  * The groups keep their order, and a nested list's braces (1002) are groups like any other. A string (1000 to 1009) keeps
  * its spaces, which are part of its value; a number is trimmed.
  */
-function xdataOf(e: Entry): Record<string, XDataPair[]> | undefined {
+export function xdataOf(e: Entry): Record<string, XDataPair[]> | undefined {
   let out: Record<string, XDataPair[]> | undefined;
   let app: string | null = null;
   for (const p of e.pairs) {
     if (p.code === 1001) {
       app = p.value.trim();
-      out = out ?? {};
-      out[app] = out[app] ?? [];
+      const into: Record<string, XDataPair[]> = out ?? Object.create(null);
+      into[app] = into[app] ?? [];
+      out = into;
     } else if (app !== null && out && p.code >= 1000 && p.code <= 1071) {
-      out[app].push({ code: p.code, value: p.code <= 1009 ? p.value : p.value.trim() });
+      (out[app] as XDataPair[]).push({ code: p.code, value: p.code <= 1009 ? p.value : p.value.trim() });
     }
   }
   return out;
@@ -1585,7 +1593,7 @@ function entryHandle(dict: Entry | undefined, name: string): string {
  * and the page, sheet or model name (group 2), as a group of its own, as withImages does for an IMAGE. An underlay
  * with no definition keeps no name.
  */
-function withUnderlays(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+export function withUnderlays(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
   return list.map((e) => {
     if (!UNDERLAY_TYPES.has(e.type)) return e;
     const def = objects.get((rawOf(e, 340) ?? "").trim().toUpperCase());
@@ -1607,7 +1615,7 @@ const UNDERLAY_DEFINITION_TYPES = new Set(["PDFDEFINITION", "DWFDEFINITION", "DG
  * Gives each IMAGE the file name its IMAGEDEF names (group 1 of the object its 340 points at), as a group 1
  * of its own, so the walk can find the picture by name. An IMAGE with no IMAGEDEF keeps no name.
  */
-function withImages(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+export function withImages(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
   return list.map((e) => {
     if (e.type !== "IMAGE") return e;
     const def = objects.get((rawOf(e, 340) ?? "").trim().toUpperCase());
@@ -1623,7 +1631,7 @@ const PROXY_OWN_CODES = new Set([6, 8, 48, 60, 62, 67, 370, 420]);
  * The proxy graphics stream of an ACAD_PROXY_ENTITY: the 310 lines between its graphics size (160, or 92 before
  * R2010) and its object data size (161, or 93). The object data after those is not drawing, so it is left out.
  */
-function proxyGraphicHex(pairs: readonly Pair[]): string {
+export function proxyGraphicHex(pairs: readonly Pair[]): string {
   let inGraphic = false;
   let hex = "";
   for (const p of pairs) {
@@ -1640,7 +1648,7 @@ function proxyGraphicHex(pairs: readonly Pair[]): string {
  * in its colour unless the graphic sets one (as dwg.ts does for DWG proxies). A proxy with no graphic, or one
  * the decoder refuses, stays as it is, so the walk counts it as skipped.
  */
-function withProxyGraphics(list: readonly Entry[]): Entry[] {
+export function withProxyGraphics(list: readonly Entry[]): Entry[] {
   const out: Entry[] = [];
   for (const e of list) {
     const hex = e.type === "ACAD_PROXY_ENTITY" ? proxyGraphicHex(e.pairs) : "";
@@ -1656,7 +1664,7 @@ function withProxyGraphics(list: readonly Entry[]): Entry[] {
 }
 
 /** The key a picture file is found by: its base name in upper case, so a path from another machine still matches. */
-function imageKey(path: string): string {
+export function imageKey(path: string): string {
   return (path.split(/[\\/]/).pop() ?? "").trim().toUpperCase();
 }
 
@@ -1667,7 +1675,7 @@ function imageKey(path: string): string {
  * handles ascend in the file. With no table the file order is the draw order. The sort is stable, so entities
  * with equal keys keep their file order.
  */
-function inDrawOrder(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+export function inDrawOrder(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
   const sortOf = new Map<string, string>();
   for (const o of objects.values()) {
     if (o.type !== "SORTENTSTABLE") continue;
@@ -1692,7 +1700,7 @@ function inDrawOrder(list: readonly Entry[], objects: ReadonlyMap<string, Entry>
     .map((x) => x.e);
 }
 
-function withClips(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+export function withClips(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
   if (objects.size === 0) return list as Entry[];
   return list.map((e) => {
     if (e.type !== "INSERT") return e;
@@ -1708,7 +1716,7 @@ function withClips(list: readonly Entry[], objects: ReadonlyMap<string, Entry>):
 }
 
 /** Gives each MLINE its MLINESTYLE (the object its 340 names, see Entry.mlineStyle); the other entries pass through. */
-function withMlineStyles(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+export function withMlineStyles(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
   return list.map((e) => {
     if (e.type !== "MLINE") return e;
     const style = objects.get((rawOf(e, 340) ?? "").trim().toUpperCase());
@@ -1717,7 +1725,7 @@ function withMlineStyles(list: readonly Entry[], objects: ReadonlyMap<string, En
 }
 
 /** Gives each solid, region and body its ACIS data (see Entry.data); the other entries pass through. */
-function withAcis(list: readonly Entry[], acds: ReadonlyMap<string, Uint8Array>): Entry[] {
+export function withAcis(list: readonly Entry[], acds: ReadonlyMap<string, Uint8Array>): Entry[] {
   return list.map((e) => {
     if (!ACIS_TYPES.has(e.type)) return e;
     const data = acisOf(e, acds);
@@ -1760,7 +1768,7 @@ function satBytes(pairs: readonly Pair[]): Uint8Array {
  * The ACIS data of each ACDSDATA record (R2013 on), by its entity's handle: the bytes of its
  * ASM_Data column, which are the 310 lines of hex that follow the column's 94 byte count.
  */
-function acdsOf(records: readonly Entry[]): Map<string, Uint8Array> {
+export function acdsOf(records: readonly Entry[]): Map<string, Uint8Array> {
   const out = new Map<string, Uint8Array>();
   for (const r of records) {
     if (r.type !== "ACDSRECORD") continue;
@@ -1778,19 +1786,19 @@ function acdsOf(records: readonly Entry[]): Map<string, Uint8Array> {
 }
 
 /** The bytes of a run of hex digit pairs. */
-function fromHex(hex: string): Uint8Array {
+export function fromHex(hex: string): Uint8Array {
   const out = new Uint8Array(hex.length >> 1);
   for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(hex.slice(2 * i, 2 * i + 2), 16);
   return out;
 }
 
 /** $INSUNITS from the HEADER section; 0 when it is not set. */
-function insUnits(header: readonly Pair[] | undefined): number {
+export function insUnits(header: readonly Pair[] | undefined): number {
   return Math.round(headerNum(header, "$INSUNITS", 70, 0));
 }
 
 /** A header variable's number in group `code`; the fallback when it is not set. */
-function headerNum(header: readonly Pair[] | undefined, name: string, code: number, fallback: number): number {
+export function headerNum(header: readonly Pair[] | undefined, name: string, code: number, fallback: number): number {
   if (!header) return fallback;
   for (let i = 0; i < header.length; i++) {
     if (header[i].code !== 9 || header[i].value.trim().toUpperCase() !== name) continue;
@@ -1803,7 +1811,7 @@ function headerNum(header: readonly Pair[] | undefined, name: string, code: numb
 }
 
 /** The LAYER and LTYPE records of the TABLES section. */
-function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
+export function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
   const layers = new Map<string, DxfLayer>();
   const lineTypes = new Map<string, DxfLineType>();
   const styles = new Map<string, DxfTextStyle>();
@@ -1867,22 +1875,22 @@ function parseNum(text: string): number {
 }
 
 /** The value of the first pair with this group code, or undefined. */
-function rawOf(e: Entry, code: number): string | undefined {
+export function rawOf(e: Entry, code: number): string | undefined {
   return e.pairs.find((p) => p.code === code)?.value;
 }
 
-function hasCode(e: Entry, code: number): boolean {
+export function hasCode(e: Entry, code: number): boolean {
   return e.pairs.some((p) => p.code === code);
 }
 
 /** A number from the first pair with this group code; the fallback when it is missing or not a number. */
-function numOf(e: Entry, code: number, fallback = 0): number {
+export function numOf(e: Entry, code: number, fallback = 0): number {
   const n = parseNum(rawOf(e, code) ?? "");
   return Number.isFinite(n) ? n : fallback;
 }
 
 /** The point in group codes x and x + 10 (y), or null when either is missing. */
-function pointOf(e: Entry, code: number): Pt | null {
+export function pointOf(e: Entry, code: number): Pt | null {
   if (!hasCode(e, code) || !hasCode(e, code + 10)) return null;
   const x = parseNum(rawOf(e, code) ?? "");
   const y = parseNum(rawOf(e, code + 10) ?? "");
@@ -1952,7 +1960,7 @@ function repeatArray(items: readonly Entry[], end: Entry, w: Walk, place: Place)
 }
 
 /** The entries of one kind that follow an entity, and the index after them (and after their SEQEND). */
-function takeKids(list: readonly Entry[], from: number, kind: string): { kids: Entry[]; next: number } {
+export function takeKids(list: readonly Entry[], from: number, kind: string): { kids: Entry[]; next: number } {
   const kids: Entry[] = [];
   let j = from;
   while (j < list.length && list[j].type === kind) kids.push(list[j++]);
@@ -2333,7 +2341,7 @@ function skip(w: Walk, type: string): void {
  * Adds a drawn entity. Its handle and extended data are the ids of `ids` when given (an attribute's own, from its entry),
  * else those of the entry being read (w.current), so an entity made from an INSERT's own groups takes the INSERT's.
  */
-function push(w: Walk, type: string, layer: string, shape: DxfShape | null, style: DxfStyle, attribute?: DxfAttribute, ids?: IdsOf): void {
+export function push(w: Walk, type: string, layer: string, shape: DxfShape | null, style: DxfStyle, attribute?: DxfAttribute, ids?: IdsOf): void {
   if (!shape) {
     skip(w, type);
     return;
@@ -2400,7 +2408,7 @@ function materialField(raw: string | undefined): { material?: string } {
  * setting in its flags and not by a handle. Checked against the DXF reference's 347 (the MATERIAL the entity names) and
  * AutoCAD's ByLayer and ByBlock rules, as the rest of the entity's settings are resolved here (styleOf).
  */
-function materialOf(e: Entry, own: DxfLayer | undefined, place: Place, w: Walk): DxfMaterial | undefined {
+export function materialOf(e: Entry, own: DxfLayer | undefined, place: Place, w: Walk): DxfMaterial | undefined {
   const named = (rawOf(e, 347) ?? "").trim().toUpperCase();
   if (named === "BYBLOCK") return place.byBlock.material;
   let m = named ? w.materials.get(named) : undefined;
@@ -2412,7 +2420,7 @@ function materialOf(e: Entry, own: DxfLayer | undefined, place: Place, w: Walk):
 }
 
 /** Every MATERIAL object in the OBJECTS section, by upper-case handle. */
-function materialsOf(objects: ReadonlyMap<string, Entry>): Map<string, DxfMaterial> {
+export function materialsOf(objects: ReadonlyMap<string, Entry>): Map<string, DxfMaterial> {
   const out = new Map<string, DxfMaterial>();
   for (const [handle, e] of objects) if (e.type === "MATERIAL") out.set(handle, materialOfEntry(e));
   return out;
@@ -2471,7 +2479,7 @@ export function opacityOfXdata(xdata: XData | undefined): number | undefined {
 }
 
 /** The named line type at this scale (times $LTSCALE); null for a continuous or unknown one, or one with no dashes. */
-function lineTypeOf(w: Walk, name: string, scale: number): DxfLineType | null {
+export function lineTypeOf(w: Walk, name: string, scale: number): DxfLineType | null {
   const lt = w.tables.lineTypes.get(name.trim().toUpperCase());
   if (!lt || !lt.dashes.some((d) => d !== 0)) return null;
   const k = w.tables.ltscale * (scale > 0 ? scale : 1);
@@ -2486,7 +2494,7 @@ function lineTypeOf(w: Walk, name: string, scale: number): DxfLineType | null {
  * the xref's file the same way, in its own scope (see enterXref), scaled from its units; one with no
  * file to draw, or that may not be drawn here, is counted as "XREF".
  */
-function insert(w: Walk, place: Place, m: Affine, e: Entry, layer: string, attribs: readonly Entry[], style: DxfStyle): void {
+export function insert(w: Walk, place: Place, m: Affine, e: Entry, layer: string, attribs: readonly Entry[], style: DxfStyle): void {
   const name = (rawOf(e, 2) ?? "").trim().toUpperCase();
   const block = w.blocks.get(name);
   const def = block ? undefined : w.xrefs.get(name);
@@ -2650,7 +2658,7 @@ export interface PatternLine {
  * stays the fallback, see hatchGradient); otherwise its pattern's lines cut to its loops (even-odd)
  * and to their dashes. Its loops and pattern are in its OCS, at the size and angle it was drawn with.
  */
-function hatch(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+export function hatch(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   let read: { rings: Pt[][]; lines: PatternLine[] } | null;
   try {
     read = hatchOf(e);
@@ -2703,7 +2711,7 @@ const GRADIENT_KINDS: Readonly<Record<string, { shape: "linear" | "band" | "radi
  * gradient for its name. Not applied: the shift (461: 0 the Centered option, 1 shifted up and left), read and
  * left as the file has it.
  */
-function hatchGradient(e: Entry, rings: readonly (readonly Pt[])[], m: Affine, own: number): DrawnGradient | null {
+export function hatchGradient(e: Entry, rings: readonly (readonly Pt[])[], m: Affine, own: number): DrawnGradient | null {
   const named = (e.pairs.find((p) => p.code === 470)?.value ?? "").trim().toUpperCase() || "LINEAR";
   const kind = GRADIENT_KINDS[named];
   if (!kind) return null;
@@ -2758,7 +2766,7 @@ function hatchGradient(e: Entry, rings: readonly (readonly Pt[])[], m: Affine, o
 }
 
 /** A colour (0xRRGGBB) moved toward white by `tint` (0 to 1): 0 is the colour, 1 is white. */
-function tinted(c: number, tint: number): number {
+export function tinted(c: number, tint: number): number {
   const t = Math.min(1, Math.max(0, tint));
   const mix = (shift: number): number => {
     const v = (c >> shift) & 255;
@@ -2772,7 +2780,7 @@ function tinted(c: number, tint: number): number {
  * 1 for the second): the 421 true colour, else the 63 index colour, read up to the next colour, loop or
  * name group. Null when the block has neither.
  */
-function gradientColorAt(e: Entry, position: number): number | null {
+export function gradientColorAt(e: Entry, position: number): number | null {
   const from = e.pairs.findIndex((p) => p.code === 463 && parseNum(p.value) === position);
   let index: number | null = null;
   for (let i = from + 1; from >= 0 && i < e.pairs.length && ![463, 470, 91].includes(e.pairs[i].code); i++) {
@@ -2790,7 +2798,7 @@ function gradientColorAt(e: Entry, position: number): number | null {
  * splines (4). A clockwise arc's angles are stored mirrored (360 minus each). Throws when the
  * groups are not in the order a HATCH has them.
  */
-function hatchOf(e: Entry): { rings: Pt[][]; lines: PatternLine[] } {
+export function hatchOf(e: Entry): { rings: Pt[][]; lines: PatternLine[] } {
   const ps = e.pairs;
   let i = ps.findIndex((p) => p.code === 91);
   if (i < 0) throw new Error("no loops");
@@ -2895,7 +2903,7 @@ function hatchOf(e: Entry): { rings: Pt[][]; lines: PatternLine[] } {
 }
 
 /** An arc edge's points: c + u cos t + v sin t from `from` to `to` (degrees), counter-clockwise, or clockwise when `ccw` is false. */
-function edgeArc(c: Pt, u: Pt, v: Pt, from: number, to: number, ccw: boolean): Pt[] {
+export function edgeArc(c: Pt, u: Pt, v: Pt, from: number, to: number, ccw: boolean): Pt[] {
   let span = ccw ? to - from : from - to;
   span = ((span % 360) + 360) % 360;
   if (span === 0) span = 360;
@@ -2909,7 +2917,7 @@ function edgeArc(c: Pt, u: Pt, v: Pt, from: number, to: number, ccw: boolean): P
 }
 
 /** A loop's edges joined end to end, each turned round when its far end is the one that meets the last. */
-function chain(pieces: readonly Pt[][]): Pt[] {
+export function chain(pieces: readonly Pt[][]): Pt[] {
   const d2 = (a: Pt, b: Pt): number => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
   const out: Pt[] = [];
   pieces.forEach((piece, k) => {
@@ -2931,12 +2939,22 @@ function chain(pieces: readonly Pt[][]): Pt[] {
 }
 
 /**
+ * The most work one hatch pattern may cost: its lines, its dash steps and its strokes, each counted once. A fine spacing
+ * over a long loop (a line every 0.25 units across a 1,400 unit loop, dashed at 0.1) would otherwise make tens of millions
+ * of strokes that no drawing can hold, so such a pattern is not drawn (the hatch is skipped, as one with no strokes is).
+ * Four million is far past what drawings draw (the largest pattern among the public samples costs 43,784) and short of
+ * the millions of strokes that would run a tab out of memory.
+ */
+export const MAX_PATTERN_WORK = 4_000_000;
+
+/**
  * A hatch pattern's lines over loops (even-odd), cut to their dashes: each line family runs
  * through its base point at its angle, the next line one offset on, and its dashes repeat from
- * where each line starts. A dot (a 0 dash) is a short dash. Null when there would be more than `max`.
+ * where each line starts. A dot (a 0 dash) is a short dash. Null when it would cost more than MAX_PATTERN_WORK.
  */
 export function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLine[]): [Pt, Pt][] | null {
   const out: [Pt, Pt][] = [];
+  let work = 0;
   for (const fam of lines) {
     const u = { x: Math.cos(fam.angle * DEG), y: Math.sin(fam.angle * DEG) };
     const n = { x: -u.y, y: u.x };
@@ -2955,6 +2973,7 @@ export function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLi
     const period = fam.dashes.reduce((sum, d) => sum + Math.abs(d), 0);
     const dot = period / 50;
     for (let k = Math.ceil(lo); k <= Math.floor(hi); k++) {
+      if (++work > MAX_PATTERN_WORK) return null;
       const q = { x: fam.base.x + k * fam.offset.x, y: fam.base.y + k * fam.offset.y };
       const along = (t: number): Pt => ({ x: q.x + u.x * t, y: q.y + u.y * t });
       // where line k crosses the loops, along it from q
@@ -2977,15 +2996,20 @@ export function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLi
         const t1 = at[j + 1];
         if (!(t1 > t0)) continue;
         if (!(period > 0) || !fam.dashes.some((d) => d < 0)) {
+          if (++work > MAX_PATTERN_WORK) return null;
           out.push([along(t0), along(t1)]);
         } else {
           for (let s0 = Math.floor(t0 / period) * period; s0 < t1; s0 += period) {
+            if (++work > MAX_PATTERN_WORK) return null;
             let d0 = s0;
             for (const d of fam.dashes) {
               if (d >= 0) {
                 const a = Math.max(d0, t0);
                 const b = Math.min(d0 + (d === 0 ? dot : d), t1);
-                if (b > a) out.push([along(a), along(b)]);
+                if (b > a) {
+                  if (++work > MAX_PATTERN_WORK) return null;
+                  out.push([along(a), along(b)]);
+                }
               }
               d0 += Math.abs(d);
             }
@@ -3004,7 +3028,7 @@ export function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLi
  * (63, 421), handle and extended data are kept beside them, so the text takes what the attribute gives it. A definition's
  * text is its tag, as a single-line definition is drawn. Null when the entry has no 101 marker.
  */
-function embeddedMtextOf(e: Entry, attribute: DxfAttribute | undefined): Entry | null {
+export function embeddedMtextOf(e: Entry, attribute: DxfAttribute | undefined): Entry | null {
   const at = e.pairs.findIndex((p) => p.code === 101);
   if (at < 0) return null;
   const isXdata = (p: Pair): boolean => p.code >= 1000 && p.code <= 1071;
@@ -3020,7 +3044,7 @@ function embeddedMtextOf(e: Entry, attribute: DxfAttribute | undefined): Entry |
  * The text of a multi-line attribute's embedded MTEXT (its group 1 after the 101 marker), or "" when it has none. A
  * multi-line definition's default value is this text, as its own group 1 is left empty.
  */
-function boxTextOf(e: Entry): string {
+export function boxTextOf(e: Entry): string {
   const at = e.pairs.findIndex((p) => p.code === 101);
   return at < 0 ? "" : (e.pairs.slice(at + 1).find((p) => p.code === 1)?.value ?? "");
 }
@@ -3030,7 +3054,7 @@ function boxTextOf(e: Entry): string {
  * embedded MTEXT. Its 10, 40, 71 to 73 and 1 after the marker are the MTEXT's, so the attribute's own tag, flags, field
  * length and prompt are read from these groups only.
  */
-function ownOf(e: Entry): Entry {
+export function ownOf(e: Entry): Entry {
   const at = e.pairs.findIndex((p) => p.code === 101);
   return at < 0 ? e : { type: e.type, pairs: e.pairs.slice(0, at) };
 }
@@ -3040,7 +3064,7 @@ function ownOf(e: Entry): Entry {
  * facts of an ATTRIB or ATTDEF the text belongs to (see attributeOf), kept on the entity. A multi-line attribute's text is
  * its embedded MTEXT, drawn as an MTEXT is (embeddedMtextOf).
  */
-function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, attribute?: DxfAttribute): void {
+export function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, attribute?: DxfAttribute): void {
   if (e.type === "MTEXT") {
     mtextEntity(w, m, e, layer, style);
     return;
@@ -3066,7 +3090,7 @@ function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, a
 }
 
 /** The text style a TEXT or MTEXT names (group 7, STANDARD when none), or null when the drawing has no such style. */
-function styleFace(w: Walk, e: Entry): DxfTextStyle | null {
+export function styleFace(w: Walk, e: Entry): DxfTextStyle | null {
   return w.tables.styles.get((rawOf(e, 7) ?? "STANDARD").trim().toUpperCase()) ?? null;
 }
 
@@ -3078,7 +3102,7 @@ function styleFace(w: Walk, e: Entry): DxfTextStyle | null {
  * at the renderer's line pitch from the attachment's top, middle or bottom row. Only the runs' positions along a line
  * are estimates; their colour and height are as the file gives them.
  */
-function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, attribute?: DxfAttribute, ids?: IdsOf): void {
+export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, attribute?: DxfAttribute, ids?: IdsOf): void {
   const at = pointOf(e, 10);
   if (!at) {
     skip(w, e.type);
@@ -3109,7 +3133,7 @@ function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
   }
   // the attachment's row: the block's top lies at the anchor (top row), half a block above it (middle) or a block above it (bottom)
   const ownSize = face && face.height > 0 ? face.height : numOf(e, 40);
-  const lineSizes = lines.map((line) => (line.length > 0 ? Math.max(...line.map(sizeOf)) : ownSize));
+  const lineSizes = lines.map((line) => (line.length > 0 ? line.reduce((top, r) => Math.max(top, sizeOf(r)), Number.NEGATIVE_INFINITY) : ownSize));
   // line pitch: group 44's factor of AutoCAD's 3-on-5 spacing, 5/3 of the cap height (ezdxf's leading()). Group 73 is 2 for
   // exact spacing (the pitch is the MTEXT's own height's, taller runs do not open it) and 1 for at least (a taller run on a
   // line opens it, the pitch never drops below the MTEXT's own height). Sizes are cap heights, the DXF's, as the pitch is.
@@ -3121,9 +3145,13 @@ function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
   // the text's own x axis and the axis above it, in the entity's frame
   const u = { x: Math.cos(rotation * DEG), y: Math.sin(rotation * DEG) };
   const above = { x: -u.y, y: u.x };
+  // each run as wide as Helvetica sets it (the reader has no font to measure with; Rodeo's sans serif is near it), all of
+  // the text's runs in one module call
+  const runWidths = helveticaWidths(lines.flatMap((line) => line.map((r) => r.text)));
+  let fromRun = 0;
   lines.forEach((line, k) => {
-    // each run as wide as Helvetica sets it (the reader has no font to measure with; Rodeo's sans serif is near it)
-    const widths = line.map((r) => (helveticaWidth(r.text) * sizeOf(r)) / CAP_HEIGHT);
+    const widths = line.map((r, j) => (runWidths[fromRun + j] * sizeOf(r)) / CAP_HEIGHT);
+    fromRun += line.length;
     const total = widths.reduce((sum, x) => sum + x, 0);
     let along = hAlign === 1 ? 0 : hAlign === 2 ? -total / 2 : -total;
     // the runs of a line share its baseline, an ascent of its largest em below the line's top
@@ -3146,14 +3174,14 @@ function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
  * An MTEXT's own colour: 421 (true colour) or 63 (index colour) replaces the colour the style gives it.
  * Colour changes inside the text (\C) are not split out, as one text object has one colour.
  */
-function mtextStyle(e: Entry, style: DxfStyle): DxfStyle {
+export function mtextStyle(e: Entry, style: DxfStyle): DxfStyle {
   if (hasCode(e, 421)) return { ...style, color: numOf(e, 421) & 0xffffff, index: undefined };
   const index = Math.round(numOf(e, 63, 0));
   return index >= 1 && index <= 255 ? { ...style, color: aciColor(index), index } : style;
 }
 
 /** Whether a pixel coordinate is within a thousandth of a pixel of 0. */
-function near0(v: number): boolean {
+export function near0(v: number): boolean {
   return Math.abs(v) < 1e-3;
 }
 
@@ -3163,7 +3191,7 @@ function near0(v: number): boolean {
  * the picture's top-left corner (as ezdxf and GDAL read it): x + 0.5 across, height - y - 0.5 up. Two points
  * (a rectangular boundary, 71 = 1) are opposite corners of a rectangle.
  */
-function clipBoundary(e: Entry, height: number): Pt[] {
+export function clipBoundary(e: Entry, height: number): Pt[] {
   const raw = repeatedPoints(e, 14);
   const pts = raw.length === 2 ? [raw[0], { x: raw[1].x, y: raw[0].y }, raw[1], { x: raw[0].x, y: raw[1].y }] : raw;
   return pts.map((p) => ({ x: p.x + 0.5, y: height - p.y - 0.5 }));
@@ -3176,7 +3204,7 @@ function clipBoundary(e: Entry, height: number): Pt[] {
  * name its IMAGEDEF gives. Otherwise its outline (the boundary, or the rectangle) is drawn and the file name
  * is listed in missingImages, and the IMAGE counts as skipped. An image that is switched off (70 bit 1 clear) is skipped.
  */
-function imageEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+export function imageEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   const at = pointOf(e, 10);
   const u = pointOf(e, 11);
   const v = pointOf(e, 12);
@@ -3216,7 +3244,7 @@ function imageEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
  * The points of a group 11 and 21 pair list in order: a PDFUNDERLAY's clip boundary (in its own units, with the
  * page's origin at 10) and a SECTIONOBJECT's boundary points (drawing units). A pair with no number is left out.
  */
-function pairPoints(e: Entry): Pt[] {
+export function pairPoints(e: Entry): Pt[] {
   const out: Pt[] = [];
   let x: number | null = null;
   for (const p of e.pairs) {
@@ -3237,7 +3265,7 @@ function pairPoints(e: Entry): Pt[] {
  * clipping off the page's size is not in the file, so nothing is). The file name (group 1, from its PDFDEFINITION)
  * goes to `underlays`, and the underlay counts as skipped until its page is drawn, as an IMAGE without its picture does.
  */
-function underlay(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+export function underlay(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   const file = (rawOf(e, 1) ?? "").trim();
   if (file !== "") w.underlays.add(file);
   skip(w, e.type);
@@ -3278,7 +3306,7 @@ function underlay(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle):
  * A SECTIONOBJECT (a live section, AutoCAD 2018 on): its boundary's points (11 and 21) drawn as a line, or a polyline
  * when it has more than two, on a class named "Section". Its plane's depth and its other data are not read.
  */
-function sectionObject(w: Walk, m: Affine, e: Entry, style: DxfStyle): void {
+export function sectionObject(w: Walk, m: Affine, e: Entry, style: DxfStyle): void {
   const shape = polylineShape(m, pairPoints(e), false);
   push(w, e.type, "Section", shape, style);
 }
@@ -3289,7 +3317,7 @@ function sectionObject(w: Walk, m: Affine, e: Entry, style: DxfStyle): void {
  * clipping is on (280 1), or its image's rectangle (13 the size in pixels) when it is off or has no boundary.
  * Whether it is shown is its display flags' bit 1 (70, 7 in AutoCAD's files); a WIPEOUT with that bit clear is skipped.
  */
-function wipeout(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+export function wipeout(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   const at = pointOf(e, 10);
   const u = pointOf(e, 11);
   const v = pointOf(e, 12);
@@ -3314,7 +3342,7 @@ const SHX_SIGNS: Readonly<Record<number, string>> = { 127: "°", 128: "±", 129:
  * signs of AutoCAD's SHX fonts (pre-R13 dimension texts write "90%%127" and "%%1292.0000"), the others the character
  * of that code (Latin-1 above 159; a control character is dropped).
  */
-function textCodes(raw: string): string {
+export function textCodes(raw: string): string {
   return unicodeEscapes(raw).replace(/%%(\d{3}|[cdpuo%])/gi, (_, code: string) => {
     if (/^\d/.test(code)) {
       const n = Number(code);
@@ -3345,7 +3373,7 @@ const ESCAPE = /\\(?:M\+([1-5])([0-9A-Fa-f]{4})|U\+([0-9A-Fa-f]{4,8}))/g;
 const ESCAPE_AT = /(?:M\+([1-5])([0-9A-Fa-f]{4})|U\+([0-9A-Fa-f]{4,8}))/y;
 
 /** The character a multibyte escape names, or null when the code page has no decoder here or the code names none. */
-function multibyteChar(page: string, code: string): string | null {
+export function multibyteChar(page: string, code: string): string | null {
   if (page === "4") return johabChar(parseInt(code.slice(0, 2), 16), parseInt(code.slice(2), 16));
   const label = MULTIBYTE_PAGES[page];
   if (!label) return null;
@@ -3367,14 +3395,14 @@ const decoders = new Map<string, TextDecoder>();
  * their value is (ezdxf writes eight, with leading zeros; AutoCAD's five-digit form is not in a public file here); any
  * other run takes its first four digits as the character and keeps the rest as typed.
  */
-function codePointEscape(hex: string): string {
+export function codePointEscape(hex: string): string {
   const value = parseInt(hex, 16);
   if (hex.length > 4 && value > 0xffff && value <= 0x10ffff) return String.fromCodePoint(value);
   return String.fromCharCode(parseInt(hex.slice(0, 4), 16)) + hex.slice(4);
 }
 
 /** \U+XXXX and \M+nXXXX escapes as the characters they name; one that names none is left as typed. */
-function unicodeEscapes(raw: string): string {
+export function unicodeEscapes(raw: string): string {
   return raw.replace(ESCAPE, (whole: string, page: string | undefined, code: string | undefined, uni: string | undefined) => {
     if (uni !== undefined) return codePointEscape(uni);
     return multibyteChar(page ?? "", code ?? "") ?? whole;
@@ -3403,7 +3431,7 @@ interface MFormat {
  * \U+ and \M+ are one character each (so \U+005C is a backslash), and the other codes that take a value (font,
  * width, tracking, obliquing, paragraph) are dropped with their value up to the ';'. Braces are not text.
  */
-function mtextRuns(raw: string, base: MFormat): MRun[][] {
+export function mtextRuns(raw: string, base: MFormat): MRun[][] {
   const lines: MRun[][] = [[]];
   const groups: MFormat[] = [];
   let format: MFormat = base;
@@ -3466,7 +3494,7 @@ function mtextRuns(raw: string, base: MFormat): MRun[][] {
 }
 
 /** The format after an MTEXT height (\H, a multiple of the current one when it ends in x), index colour (\C) or true colour (\c) code. */
-function formatWith(format: MFormat, code: string, value: string): MFormat {
+export function formatWith(format: MFormat, code: string, value: string): MFormat {
   if (code === "H") {
     const n = parseFloat(value);
     if (!Number.isFinite(n)) return format;
@@ -3479,7 +3507,7 @@ function formatWith(format: MFormat, code: string, value: string): MFormat {
 }
 
 /** The vertices of an LWPOLYLINE: each group 10 starts one, with its group 20 and bulge (42). */
-function lwVertices(e: Entry, widths = false): Vertex[] {
+export function lwVertices(e: Entry, widths = false): Vertex[] {
   const pts: { x: number; y: number }[] = [];
   const bulges: number[] = [];
   const starts: (number | undefined)[] = [];
@@ -3518,7 +3546,7 @@ const OCS_ELEVATION = new Set(["ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "TEXT"
  * else the z (30) of its first point (a circle's centre, a text's or insert's point, a hatch's elevation
  * point, a polyline's elevation); 0 for an entity whose points mix world and object systems (dimensions).
  */
-function ocsElevation(e: Entry): number {
+export function ocsElevation(e: Entry): number {
   if (!OCS_ELEVATION.has(e.type)) return 0;
   if (hasCode(e, 38)) return numOf(e, 38);
   return hasCode(e, 30) ? numOf(e, 30) : 0;
@@ -3531,7 +3559,7 @@ function ocsElevation(e: Entry): number {
  * plan is the extrusion's x and y times the elevation (nothing for a mirrored object, whose
  * extrusion is straight down).
  */
-function ocsOf(e: Entry): Affine | null {
+export function ocsOf(e: Entry): Affine | null {
   if (!hasCode(e, 230)) return null;
   const nx = numOf(e, 210);
   const ny = numOf(e, 220);
@@ -3547,7 +3575,7 @@ function ocsOf(e: Entry): Affine | null {
   return { a: ax.x, b: ax.y, c: ay.x, d: ay.y, e: z * n.x, f: z * n.y };
 }
 
-function unit(v: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+export function unit(v: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
   const l = Math.hypot(v.x, v.y, v.z);
   return { x: v.x / l, y: v.y / l, z: v.z / l };
 }
@@ -3568,7 +3596,7 @@ const NO_POINT3: Pt3 = { x: NaN, y: NaN, z: NaN };
  * are AutoCAD's x and y axes and the extrusion (the arbitrary axis rule ocsOf takes its plan view by).
  * Null for the usual +z.
  */
-function ocs3Of(e: Entry): Affine3 | null {
+export function ocs3Of(e: Entry): Affine3 | null {
   if (!hasCode(e, 230)) return null;
   const nx = numOf(e, 210);
   const ny = numOf(e, 220);
@@ -3583,7 +3611,7 @@ function ocs3Of(e: Entry): Affine3 | null {
 }
 
 /** m applied after n: n first, then m (both 3D). */
-function compose3(m: Affine3, n: Affine3): Affine3 {
+export function compose3(m: Affine3, n: Affine3): Affine3 {
   const out: number[] = [];
   for (let i = 0; i < 3; i++) {
     for (let j = 0; j < 3; j++) out.push(m[4 * i] * n[j] + m[4 * i + 1] * n[4 + j] + m[4 * i + 2] * n[8 + j]);
@@ -3592,7 +3620,7 @@ function compose3(m: Affine3, n: Affine3): Affine3 {
   return out;
 }
 
-function translate3(x: number, y: number, z: number): Affine3 {
+export function translate3(x: number, y: number, z: number): Affine3 {
   return [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z];
 }
 
@@ -3641,7 +3669,7 @@ export function pushMesh(w: Walk, place: Place, type: string, layer: string, fac
  * The 3D point of an object-coordinate point p at elevation z, in the entity's frame: o is the entity's
  * object system (ocs3Of), null for the usual +z, where the point is only lifted to z.
  */
-function ocsPt3(o: Affine3 | null, p: Pt, z: number): Pt3 {
+export function ocsPt3(o: Affine3 | null, p: Pt, z: number): Pt3 {
   if (!o) return { x: p.x, y: p.y, z };
   return { x: o[0] * p.x + o[1] * p.y + o[2] * z, y: o[4] * p.x + o[5] * p.y + o[6] * z, z: o[8] * p.x + o[9] * p.y + o[10] * z };
 }
@@ -3650,7 +3678,7 @@ function ocsPt3(o: Affine3 | null, p: Pt, z: number): Pt3 {
  * Points along the circle c + r(cos t, sin t) from t0 over span radians, in object coordinates, every
  * STEP_DEG. A full turn gives its points once each (no repeated end point).
  */
-function arcSamples(c: Pt, r: number, t0: number, span: number): Pt[] {
+export function arcSamples(c: Pt, r: number, t0: number, span: number): Pt[] {
   const full = span >= TWO_PI - 1e-9;
   const steps = Math.max(1, Math.ceil(span / (STEP_DEG * DEG)));
   const out: Pt[] = [];
@@ -3668,7 +3696,7 @@ function arcSamples(c: Pt, r: number, t0: number, span: number): Pt[] {
  * the extrusion (o's z column, +z for none). The faces go into the drawing's meshes like a 3DFACE's, in
  * the entity's layer and colour, and the flat shape in plan is drawn as before.
  */
-function thicken(w: Walk, place: Place, e: Entry, layer: string, style: DxfStyle, base: readonly Pt3[], closed: boolean, plan: readonly Pt[] | null, o: Affine3 | null): void {
+export function thicken(w: Walk, place: Place, e: Entry, layer: string, style: DxfStyle, base: readonly Pt3[], closed: boolean, plan: readonly Pt[] | null, o: Affine3 | null): void {
   const t = numOf(e, 39);
   if (!(t !== 0) || base.length < 2 || !base.every(finite3)) return;
   const up = o ? { x: t * o[2], y: t * o[6], z: t * o[10] } : { x: 0, y: 0, z: t };
@@ -3676,23 +3704,23 @@ function thicken(w: Walk, place: Place, e: Entry, layer: string, style: DxfStyle
   if (faces.length > 0) pushMesh(w, place, e.type, layer, faces, style);
 }
 
-function finite3(p: Pt3): boolean {
+export function finite3(p: Pt3): boolean {
   return Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
 }
 
-function same3(a: Pt3, b: Pt3): boolean {
+export function same3(a: Pt3, b: Pt3): boolean {
   return Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9 && Math.abs(a.z - b.z) < 1e-9;
 }
 
 /** The point in group codes x, x + 10 and x + 20, with z 0 when it has none; NaN when x or y is missing. */
-function point3Of(e: Entry, code: number): Pt3 {
+export function point3Of(e: Entry, code: number): Pt3 {
   const p = pointOf(e, code);
   if (!p) return NO_POINT3;
   return { x: p.x, y: p.y, z: hasCode(e, code + 20) ? numOf(e, code + 20) : 0 };
 }
 
 /** The numbers of every pair with this group code, in order (NaN where one is not a number). */
-function valuesOf(e: Entry, code: number): number[] {
+export function valuesOf(e: Entry, code: number): number[] {
   return e.pairs.filter((p) => p.code === code).map((p) => parseNum(p.value));
 }
 
@@ -3702,7 +3730,7 @@ function valuesOf(e: Entry, code: number): number[] {
  * negative number is a corner whose edge is hidden and 0 is no corner. A face that names a missing
  * position is left out.
  */
-function polyfaceFaces(kids: readonly Entry[]): number[][] {
+export function polyfaceFaces(kids: readonly Entry[]): number[][] {
   const positions: Pt3[] = [];
   const records: number[][] = [];
   for (const v of kids) {
@@ -3730,14 +3758,15 @@ function polyfaceFaces(kids: readonly Entry[]): number[][] {
  * 32). A smoothed mesh (75) is drawn from its fitted vertices, all but the frame control points (flag
  * 16), which make a grid of its surface densities (73 by 74). Nothing when the vertices do not fit.
  */
-function polygonFaces(e: Entry, kids: readonly Entry[]): number[][] {
+export function polygonFaces(e: Entry, kids: readonly Entry[]): number[][] {
   const flags = numOf(e, 70);
   const verts = kids.filter((v) => (numOf(v, 70) & 16) === 0).map((v) => point3Of(v, 10));
   const grids = [
     [numOf(e, 71), numOf(e, 72)],
     [numOf(e, 73), numOf(e, 74)],
   ];
-  const grid = grids.find(([m, n]) => m >= 2 && n >= 2 && m * n === verts.length);
+  // M and N are whole numbers: a grid of fractional counts is no grid (its corners run off the vertices and throw)
+  const grid = grids.find(([m, n]) => Number.isInteger(m) && Number.isInteger(n) && m >= 2 && n >= 2 && m * n === verts.length);
   if (!grid) return [];
   const [M, N] = grid;
   const at = (m: number, n: number): Pt3 => verts[m * N + n];
@@ -3759,7 +3788,7 @@ function polygonFaces(e: Entry, kids: readonly Entry[]): number[][] {
  * vertices are the 10, 20 and 30 groups, not the 92 count: a DXF MESH may carry a proxy graphic's
  * byte count under 92 as well. A face with a missing or out-of-range corner is left out.
  */
-function subdFaces(e: Entry): number[][] {
+export function subdFaces(e: Entry): number[][] {
   const xs = valuesOf(e, 10);
   const ys = valuesOf(e, 20);
   const zs = valuesOf(e, 30);
@@ -3784,7 +3813,7 @@ function subdFaces(e: Entry): number[][] {
  * A SPLINE as a sampled polyline: through its control points (10/20, with weights 41 when rational)
  * and knots (40) when it has them, otherwise a smooth curve through its fit points (11/21).
  */
-function splineShape(m: Affine, e: Entry, z3: Affine3 | null = null): DxfShape | null {
+export function splineShape(m: Affine, e: Entry, z3: Affine3 | null = null): DxfShape | null {
   const ctrl = repeatedPoints(e, 10);
   const fit = repeatedPoints(e, 11);
   const closed = (numOf(e, 70) & 1) === 1;
@@ -3864,7 +3893,7 @@ export function helixFields(e: Entry): HelixFields | null {
  * The cubic B-spline AutoCAD draws through fit points: knots at the running chord length, the end
  * tangents where given (unit vectors) or else no curvature at that end, sampled like any other.
  */
-function fitPoints(fit: readonly Pt[], startTangent: Pt | null, endTangent: Pt | null): Pt[] | null {
+export function fitPoints(fit: readonly Pt[], startTangent: Pt | null, endTangent: Pt | null): Pt[] | null {
   const q = fit.filter((pt, i) => i === 0 || !same(pt, fit[i - 1]));
   const n = q.length - 1;
   if (n < 1) return null;
@@ -3916,7 +3945,7 @@ function fitPoints(fit: readonly Pt[], startTangent: Pt | null, endTangent: Pt |
 }
 
 /** The cubic basis functions N(span-3)..N(span-1) at t, where t is the knot that starts the span (the fourth is zero there). */
-function cubicBasis(knots: readonly number[], span: number, t: number): [number, number, number] {
+export function cubicBasis(knots: readonly number[], span: number, t: number): [number, number, number] {
   const N = [1, 0, 0, 0];
   const left = [0, 0, 0, 0];
   const right = [0, 0, 0, 0];
@@ -3935,7 +3964,7 @@ function cubicBasis(knots: readonly number[], span: number, t: number): [number,
 }
 
 /** The points of a repeated group: each x (code) starts one, completed by its y (code + 10). */
-function repeatedPoints(e: Entry, code: number): Pt[] {
+export function repeatedPoints(e: Entry, code: number): Pt[] {
   const out: Pt[] = [];
   let x = NaN;
   for (const p of e.pairs) {
@@ -3964,7 +3993,7 @@ const SPLINE_TOLERANCE = 1e-4;
  * holding t is the last k with knots[k] <= t < knots[k + 1], kept inside p..n-1 (so t at the end is on the last span).
  * Null where the weights sum to zero.
  */
-function deBoor(ctrl: readonly Pt3[], knots: readonly number[], w: readonly number[], p: number, t: number): Pt3 | null {
+export function deBoor(ctrl: readonly Pt3[], knots: readonly number[], w: readonly number[], p: number, t: number): Pt3 | null {
   const n = ctrl.length;
   let k = p;
   while (k < n - 1 && knots[k + 1] <= t) k++;
@@ -4002,7 +4031,7 @@ function deBoor(ctrl: readonly Pt3[], knots: readonly number[], w: readonly numb
  * old sampling, which then is not within the tolerance). Null when the knots do not fit the control points and
  * degree, or are not in order.
  */
-function nurbsPoints(ctrl: readonly Pt[], knots: readonly number[], weights: readonly number[], degree: number): Pt[] | null {
+export function nurbsPoints(ctrl: readonly Pt[], knots: readonly number[], weights: readonly number[], degree: number): Pt[] | null {
   const out = nurbsSamples(
     ctrl.map((c) => ({ x: c.x, y: c.y, z: 0 })),
     knots,
@@ -4016,7 +4045,7 @@ function nurbsPoints(ctrl: readonly Pt[], knots: readonly number[], weights: rea
  * nurbsPoints with each control point's height: the samples carry the curve's z, which is found at the same parameters
  * as x and y (the spacing decisions use the plan only, so a curve's plan is the same whatever its heights).
  */
-function nurbsSamples(ctrl: readonly Pt3[], knots: readonly number[], weights: readonly number[], degree: number): Pt3[] | null {
+export function nurbsSamples(ctrl: readonly Pt3[], knots: readonly number[], weights: readonly number[], degree: number): Pt3[] | null {
   const n = ctrl.length;
   const p = Math.min(degree, n - 1);
   if (knots.length !== n + p + 1 || knots.some((k) => !Number.isFinite(k))) return null;
@@ -4125,7 +4154,7 @@ function nurbsSamples(ctrl: readonly Pt3[], knots: readonly number[], weights: r
 }
 
 /** A smooth curve through points (Catmull-Rom, 8 steps a segment), closing back to the first when asked. */
-function throughPoints(pts: readonly Pt[], closed: boolean): Pt[] {
+export function throughPoints(pts: readonly Pt[], closed: boolean): Pt[] {
   const n = pts.length;
   const at = (i: number): Pt => (closed ? pts[((i % n) + n) % n] : pts[Math.max(0, Math.min(n - 1, i))]);
   const out: Pt[] = [pts[0]];
@@ -4148,7 +4177,7 @@ function throughPoints(pts: readonly Pt[], closed: boolean): Pt[] {
 }
 
 /** m applied after n: n first, then m. */
-function compose(m: Affine, n: Affine): Affine {
+export function compose(m: Affine, n: Affine): Affine {
   return {
     a: m.a * n.a + m.c * n.b,
     b: m.b * n.a + m.d * n.b,
@@ -4159,16 +4188,16 @@ function compose(m: Affine, n: Affine): Affine {
   };
 }
 
-function applyPt(m: Affine, p: Pt): Pt {
+export function applyPt(m: Affine, p: Pt): Pt {
   return { x: m.a * p.x + m.c * p.y + m.e, y: m.b * p.x + m.d * p.y + m.f };
 }
 
 /** The linear part of m on a vector: a direction or a radius, which the translation does not move. */
-function applyVec(m: Affine, v: Pt): Pt {
+export function applyVec(m: Affine, v: Pt): Pt {
   return { x: m.a * v.x + m.c * v.y, y: m.b * v.x + m.d * v.y };
 }
 
-function same(a: Pt, b: Pt): boolean {
+export function same(a: Pt, b: Pt): boolean {
   return Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9;
 }
 
@@ -4176,7 +4205,7 @@ function same(a: Pt, b: Pt): boolean {
  * A 3D point's height in world file units: the place's 3D transform applied to it. Only the z of the
  * point matters here, so the inserts' rotation and move up the drawing count as they should.
  */
-function zIn(m3: Affine3, p: Pt3): number {
+export function zIn(m3: Affine3, p: Pt3): number {
   return m3[8] * p.x + m3[9] * p.y + m3[10] * p.z + m3[11];
 }
 
@@ -4184,7 +4213,7 @@ function zIn(m3: Affine3, p: Pt3): number {
  * The shape with its heights, when the file gives any that are not zero (a flat drawing keeps none). The
  * heights must be one per point of a polyline; a line takes two and a point one.
  */
-function withZ(shape: DxfShape | null, heights: readonly number[]): DxfShape | null {
+export function withZ(shape: DxfShape | null, heights: readonly number[]): DxfShape | null {
   if (!shape || heights.every((z) => z === 0)) return shape;
   if (shape.kind === "line" && heights.length === 2) return { ...shape, z: [heights[0], heights[1]] };
   if (shape.kind === "point" && heights.length === 1) return { ...shape, z: heights[0] };
@@ -4192,7 +4221,7 @@ function withZ(shape: DxfShape | null, heights: readonly number[]): DxfShape | n
   return shape;
 }
 
-function lineShape(m: Affine, a: Pt, b: Pt): DxfShape | null {
+export function lineShape(m: Affine, a: Pt, b: Pt): DxfShape | null {
   if (same(a, b)) return null;
   return { kind: "line", a: applyPt(m, a), b: applyPt(m, b) };
 }
@@ -4203,7 +4232,7 @@ function lineShape(m: Affine, a: Pt, b: Pt): DxfShape | null {
  * (taperOutline). The other segments are kept as polylines, one for each run of them, at the pen weight. A polyline with
  * no widths is one polyline, as before. Empty when it has no segment.
  */
-function polylineParts(m: Affine, verts: readonly Vertex[], closed: boolean, unit: number, banded: boolean): { parts: DxfShape[]; width?: number } {
+export function polylineParts(m: Affine, verts: readonly Vertex[], closed: boolean, unit: number, banded: boolean): { parts: DxfShape[]; width?: number } {
   const n = verts.length;
   if (n < 2) return { parts: [] };
   const tapered = (v: Vertex): boolean => (v.start ?? 0) > 0 || (v.end ?? 0) > 0;
@@ -4255,7 +4284,7 @@ function polylineParts(m: Affine, verts: readonly Vertex[], closed: boolean, uni
 const BAND_ABOVE_MM = 0.25;
 
 /** The millimetres one of the drawing's units is, from its $INSUNITS (1 when none is given). */
-function unitMm(w: Walk): number {
+export function unitMm(w: Walk): number {
   return MM_PER_INSUNITS[w.insunits] ?? 1;
 }
 
@@ -4266,7 +4295,7 @@ function unitMm(w: Walk): number {
  * ends are square. A closed one is two rings, the outer edge and the inner one, which the fill leaves open as a hole.
  * Null when the centre line has no length.
  */
-function bandOutline(m: Affine, pts: readonly Pt[], closed: boolean, half: number): DxfShape | null {
+export function bandOutline(m: Affine, pts: readonly Pt[], closed: boolean, half: number): DxfShape | null {
   const pl: Pt[] = [];
   for (const p of pts) if (pl.length === 0 || !same(pl[pl.length - 1], p)) pl.push(p);
   if (closed && pl.length > 1 && same(pl[0], pl[pl.length - 1])) pl.pop();
@@ -4318,7 +4347,7 @@ function bandOutline(m: Affine, pts: readonly Pt[], closed: boolean, half: numbe
  * A tapered segment's outline: its centre line's points (an arc's, sampled), each edge offset to half the width there. The
  * width runs from `start` at the first point to `end` at the last, by distance along the line. Null when it has no length.
  */
-function taperOutline(m: Affine, pts: readonly Pt[], start: number, end: number): DxfShape | null {
+export function taperOutline(m: Affine, pts: readonly Pt[], start: number, end: number): DxfShape | null {
   const along = [0];
   for (let i = 1; i < pts.length; i++) along.push(along[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
   const total = along[along.length - 1];
@@ -4342,7 +4371,7 @@ function taperOutline(m: Affine, pts: readonly Pt[], start: number, end: number)
 }
 
 /** Pushes a polyline's parts: a filled outline takes the entity's colour with no line type, a line its style. */
-function pushPolyline(w: Walk, e: Entry, layer: string, { parts, width }: { parts: readonly DxfShape[]; width?: number }, given: DxfStyle): void {
+export function pushPolyline(w: Walk, e: Entry, layer: string, { parts, width }: { parts: readonly DxfShape[]; width?: number }, given: DxfStyle): void {
   // a width the same all along is the pen weight, unless the entity has a weight (370) of its own
   const style = width !== undefined && numOf(e, 370, -1) < 0 ? { ...given, weight: width } : given;
   if (parts.length === 0) {
@@ -4352,13 +4381,13 @@ function pushPolyline(w: Walk, e: Entry, layer: string, { parts, width }: { part
   for (const shape of parts) push(w, e.type, layer, shape, shape.kind === "fill" ? { ...style, lineType: null } : style);
 }
 
-function polylineShape(m: Affine, pts: readonly Pt[], closed: boolean): DxfShape | null {
+export function polylineShape(m: Affine, pts: readonly Pt[], closed: boolean): DxfShape | null {
   if (pts.length < 2) return null;
   return { kind: "polyline", points: pts.map((p) => applyPt(m, p)), closed: closed && pts.length >= 3 };
 }
 
 /** The curve c + u cos t + v sin t, for t from t0 over span radians, transformed by m. */
-function curveOn(m: Affine, c: Pt, u: Pt, v: Pt, t0: number, span: number): DxfShape | null {
+export function curveOn(m: Affine, c: Pt, u: Pt, v: Pt, t0: number, span: number): DxfShape | null {
   return curveShape(applyPt(m, c), applyVec(m, u), applyVec(m, v), t0, span);
 }
 
@@ -4367,7 +4396,7 @@ function curveOn(m: Affine, c: Pt, u: Pt, v: Pt, t0: number, span: number): DxfS
  * ellipse whose axes are at right angles and turned by a quarter turn (or any angle, for a circle),
  * as the arc shape can draw; any other ellipse is a sampled polyline. Null when it has no size.
  */
-function curveShape(c: Pt, u: Pt, v: Pt, t0: number, span: number): DxfShape | null {
+export function curveShape(c: Pt, u: Pt, v: Pt, t0: number, span: number): DxfShape | null {
   const lu = Math.hypot(u.x, u.y);
   const lv = Math.hypot(v.x, v.y);
   if (!(lu > 0) || !(lv > 0) || !(span > 0)) return null;
@@ -4428,7 +4457,7 @@ interface Bounds {
  * The bounds of every shape drawn so far, grown by a tenth of their size on each side so a line drawn to them
  * reaches past the drawing's edges; null when nothing is drawn yet.
  */
-function extentsOf(list: readonly DxfEntity[]): Bounds | null {
+export function extentsOf(list: readonly DxfEntity[]): Bounds | null {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
@@ -4478,7 +4507,7 @@ function extentsOf(list: readonly DxfEntity[]): Bounds | null {
  * The part of a line from `a` along `d` inside `box`: from `a` on for a ray (`ray`), both ways for a
  * construction line. Null when the line misses the box (or, for a ray, the box lies behind its start).
  */
-function clipLine(a: Pt, d: Pt, box: Bounds, ray: boolean): [Pt, Pt] | null {
+export function clipLine(a: Pt, d: Pt, box: Bounds, ray: boolean): [Pt, Pt] | null {
   let t0 = ray ? 0 : -Infinity;
   let t1 = Infinity;
   for (const [p, v, lo, hi] of [
@@ -4508,7 +4537,7 @@ function clipLine(a: Pt, d: Pt, box: Bounds, ray: boolean): [Pt, Pt] | null {
  * everything else drawn (grown by a tenth of its size, see extentsOf). One that misses those bounds is
  * counted as skipped. Their true length is infinite, so the drawing has to bound them.
  */
-function drawRays(w: Walk): void {
+export function drawRays(w: Walk): void {
   if (w.rays.length === 0) return;
   const box = extentsOf(w.entities);
   for (const r of w.rays) {
@@ -4615,7 +4644,7 @@ export interface MlinePart {
  * elements also give the fill, the miter lines at the joints, and the caps: a square line across, a round
  * half-circle, and the inner arcs between the inner elements. Caps are not drawn on a closed multiline.
  */
-function mlineShapes(m: Affine, e: Entry, style: MlineStyle | undefined): MlinePart[] {
+export function mlineShapes(m: Affine, e: Entry, style: MlineStyle | undefined): MlinePart[] {
   interface MVertex {
     p: Pt;
     dir: Pt;
@@ -4653,7 +4682,9 @@ function mlineShapes(m: Affine, e: Entry, style: MlineStyle | undefined): MlineP
   }
   if (verts.length < 2) return [];
   const closed = (numOf(e, 71) & 2) !== 0;
-  const count = Math.max(0, ...verts.map((vt) => vt.elements.length));
+  // the most elements on any vertex (a loop: a spread of every vertex would overflow the call stack on a large multiline)
+  let count = 0;
+  for (const vt of verts) count = Math.max(count, vt.elements.length);
   // element j's point at vertex i
   const at = (j: number, i: number): Pt => {
     const vt = verts[i];
@@ -4669,7 +4700,9 @@ function mlineShapes(m: Affine, e: Entry, style: MlineStyle | undefined): MlineP
 
   // the elements from the outermost inwards by offset (read at the first vertex, where the offset is the same all along)
   const offsetOf = (j: number): number => verts[0].elements[j]?.[0] ?? 0;
-  const order = Array.from({ length: count }, (_, j) => j).sort((a, b) => offsetOf(a) - offsetOf(b));
+  // NaN offsets (corrupt values) go last: a comparator that gives NaN leaves the order to the engine's sort
+  const compareOffsets = (x: number, y: number): number => (Number.isNaN(x) ? (Number.isNaN(y) ? 0 : 1) : Number.isNaN(y) ? -1 : x < y ? -1 : x > y ? 1 : 0);
+  const order = Array.from({ length: count }, (_, j) => j).sort((a, b) => compareOffsets(offsetOf(a), offsetOf(b)));
   const lo = order[0];
   const hi = order[count - 1];
   const add = (pts: readonly Pt[]): void => {
@@ -4710,7 +4743,7 @@ function mlineShapes(m: Affine, e: Entry, style: MlineStyle | undefined): MlineP
  * BYBLOCK as for any entity, a colour of 256 being the entity's own), the fill its fill colour and no line type, and a
  * cap, joint or arc the entity's own style. Without a style every part is the entity's.
  */
-function mlinePartStyle(w: Walk, e: Entry, place: Place, own: DxfStyle, sty: MlineStyle | undefined, part: number): DxfStyle {
+export function mlinePartStyle(w: Walk, e: Entry, place: Place, own: DxfStyle, sty: MlineStyle | undefined, part: number): DxfStyle {
   if (!sty) return own;
   if (part === MLINE_FILL) return { ...mlineColourStyle(sty.fillColour, place, own), lineType: null };
   const el = part >= 0 ? sty.elements[part] : undefined;
@@ -4719,7 +4752,7 @@ function mlinePartStyle(w: Walk, e: Entry, place: Place, own: DxfStyle, sty: Mli
 }
 
 /** The colour a multiline's colour gives: a true colour, the insert's (0), an index, or the entity's own (256 and others). */
-function mlineColourStyle(colour: MlineColour, place: Place, own: DxfStyle): DxfStyle {
+export function mlineColourStyle(colour: MlineColour, place: Place, own: DxfStyle): DxfStyle {
   if (colour.rgb !== null) return { ...own, color: colour.rgb, index: undefined };
   if (colour.aci === 0) return { ...own, color: place.byBlock.color, index: place.byBlock.index };
   if (colour.aci >= 1 && colour.aci <= 255) return { ...own, color: aciColor(colour.aci), index: colour.aci };
@@ -4727,7 +4760,7 @@ function mlineColourStyle(colour: MlineColour, place: Place, own: DxfStyle): Dxf
 }
 
 /** The line type a multiline element names, as styleOf names an entity's: its own by layer, the insert's by block. */
-function mlineLineType(name: string, w: Walk, e: Entry, place: Place, own: DxfStyle): DxfLineType | null {
+export function mlineLineType(name: string, w: Walk, e: Entry, place: Place, own: DxfStyle): DxfLineType | null {
   const key = name.trim().toUpperCase();
   if (key === "" || key === "BYLAYER") return own.lineType;
   if (key === "BYBLOCK") return place.byBlock.lineType;
@@ -4742,7 +4775,7 @@ const CAP_STEPS = 12;
  * The half-circle from a to b on the side `outward` points to, as points from a to b: the round cap of a
  * multiline's ends, or an inner arc between two inner elements. Its diameter is a to b.
  */
-function capArcPoints(a: Pt, b: Pt, outward: Pt): Pt[] {
+export function capArcPoints(a: Pt, b: Pt, outward: Pt): Pt[] {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len = Math.hypot(dx, dy);
@@ -4772,7 +4805,7 @@ function capArcPoints(a: Pt, b: Pt, outward: Pt): Pt[] {
  * is 2.5 file units, the usual DIMTXT, since the file gives none on the entity; the box is estimated from
  * the text's length, so the cells are not drawn one by one.
  */
-function toleranceShapes(m: Affine, e: Entry): DxfShape[] {
+export function toleranceShapes(m: Affine, e: Entry): DxfShape[] {
   const at = pointOf(e, 10);
   if (!at) return [];
   const raw = textCodes(rawOf(e, 1) ?? "")
@@ -4794,7 +4827,7 @@ function toleranceShapes(m: Affine, e: Entry): DxfShape[] {
   return [box, text].filter((s): s is DxfShape => s !== null);
 }
 
-function textShape(m: Affine, at: Pt, text: string, height: number, rotation: number, hAlign: number, vAlign: number, face: DxfTextStyle | null): DxfShape | null {
+export function textShape(m: Affine, at: Pt, text: string, height: number, rotation: number, hAlign: number, vAlign: number, face: DxfTextStyle | null): DxfShape | null {
   if (!(height > 0) || text.trim() === "") return null;
   const dir = applyVec(m, { x: Math.cos(rotation * DEG), y: Math.sin(rotation * DEG) });
   const turn = Math.atan2(dir.y, dir.x) / DEG;
@@ -4813,7 +4846,7 @@ function textShape(m: Affine, at: Pt, text: string, height: number, rotation: nu
 }
 
 /** The points a polyline passes through, with its bulge arcs sampled; the closing point is left out when closed. */
-function tracePoints(verts: readonly Vertex[], closed: boolean): Pt[] {
+export function tracePoints(verts: readonly Vertex[], closed: boolean): Pt[] {
   if (verts.length === 0) return [];
   const n = verts.length;
   const out: Pt[] = [verts[0].p];
@@ -4827,7 +4860,7 @@ function tracePoints(verts: readonly Vertex[], closed: boolean): Pt[] {
  * Adds the points of the arc from a to b with this bulge (the tangent of a quarter of its included
  * angle; positive turns counter-clockwise), ending with b.
  */
-function bulgeTo(out: Pt[], a: Pt, b: Pt, bulge: number): void {
+export function bulgeTo(out: Pt[], a: Pt, b: Pt, bulge: number): void {
   const chord = Math.hypot(b.x - a.x, b.y - a.y);
   if (bulge === 0 || chord === 0) {
     out.push(b);
@@ -4862,7 +4895,7 @@ interface Nested {
  * Splits a run of groups at the markers of its sub-sections: `open` (300, 302 or 304) starts one and
  * `close` (301, 303 or 305) ends it. A sub-section keeps its own sub-sections' groups, to be split in turn.
  */
-function nestedIn(pairs: readonly Pair[], open: number, close: number): Nested {
+export function nestedIn(pairs: readonly Pair[], open: number, close: number): Nested {
   const own: Pair[] = [];
   const inner: Pair[][] = [];
   let section: Pair[] | null = null;
@@ -4883,7 +4916,7 @@ function nestedIn(pairs: readonly Pair[], open: number, close: number): Nested {
  * A MULTILEADER's groups by level: its own, its context's own (CONTEXT_DATA{ outside its leaders)
  * and the groups of each leader (LEADER{, which holds its LEADER_LINE{s).
  */
-function leaderGroups(e: Entry): { top: Entry; context: Entry; leaders: Pair[][] } {
+export function leaderGroups(e: Entry): { top: Entry; context: Entry; leaders: Pair[][] } {
   const top = nestedIn(e.pairs, 300, 301);
   const context = nestedIn(top.inner[0] ?? [], 302, 303);
   return { top: { type: e.type, pairs: top.own }, context: { type: e.type, pairs: context.own }, leaders: context.inner };
@@ -4896,7 +4929,7 @@ function leaderGroups(e: Entry): { top: Entry; context: Entry; leaders: Pair[][]
  * blocks, the MULTILEADER's own (342) and each leader line's (341 in LEADER_LINE{), are given by
  * name in place of their handles, as leaderArrows does for DWG.
  */
-function leadersNamed(entities: readonly Entry[], tables: readonly Entry[]): Entry[] {
+export function leadersNamed(entities: readonly Entry[], tables: readonly Entry[]): Entry[] {
   const names = new Map<string, string>();
   for (const r of tables) {
     const handle = (rawOf(r, 5) ?? "").trim().toUpperCase();
@@ -4937,7 +4970,7 @@ export function leaderArrows(pairs: readonly Pair[], blockOf: (handle: string) =
  * the content: MText, or the block named by its group 2. A line whose type is 0 is invisible, with
  * its arrowhead; a spline leader is drawn straight.
  */
-function multileader(w: Walk, place: Place, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+export function multileader(w: Walk, place: Place, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   const { top, context, leaders } = leaderGroups(e);
   // the MULTILEADER's own leader type (170); the dogleg is on unless its switch (291) is off
   const pathType = numOf(top, 170, 1);
@@ -5002,12 +5035,12 @@ function multileader(w: Walk, place: Place, m: Affine, e: Entry, layer: string, 
  * A leader line's setting: its own value at `code` when its override flags (93) include `flag`
  * (1 type, 16 arrowhead size, 32 arrowhead), else the MULTILEADER's `fallback`.
  */
-function lineSetting(line: Entry, flag: number, code: number, fallback: number): number {
+export function lineSetting(line: Entry, flag: number, code: number, fallback: number): number {
   return (numOf(line, 93) & flag) !== 0 ? numOf(line, code, fallback) : fallback;
 }
 
 /** The x and y groups of a point at `code` (and code + 10), or none when there is no point. */
-function pairsAt(code: number, p: Pt | null): Pair[] {
+export function pairsAt(code: number, p: Pt | null): Pair[] {
   return p ? [{ code, value: String(p.x) }, { code: code + 10, value: String(p.y) }] : [];
 }
 
@@ -5017,7 +5050,7 @@ function pairsAt(code: number, p: Pt | null): Pair[] {
  * unit long with its tip at the origin and its back along -x), and otherwise, as for a leader that
  * names no block, AutoCAD's default closed filled arrow.
  */
-function leaderArrow(w: Walk, place: Place, m: Affine, e: Entry, layer: string, style: DxfStyle, tip: Pt, toward: Pt, size: number, block: string): void {
+export function leaderArrow(w: Walk, place: Place, m: Affine, e: Entry, layer: string, style: DxfStyle, tip: Pt, toward: Pt, size: number, block: string): void {
   const name = block.trim().toUpperCase();
   if (!(size > 0) || name === "_NONE") return;
   if (name !== "" && w.blocks.has(name)) {
@@ -5034,7 +5067,7 @@ function leaderArrow(w: Walk, place: Place, m: Affine, e: Entry, layer: string, 
  * AutoCAD's default arrowhead, a closed filled one: its tip at a leader line's first point, its back
  * along the first segment toward `toward`, `size` long and a third as wide. Null when it has no size.
  */
-function arrowheadShape(m: Affine, tip: Pt, toward: Pt, size: number): DxfShape | null {
+export function arrowheadShape(m: Affine, tip: Pt, toward: Pt, size: number): DxfShape | null {
   const len = Math.hypot(toward.x - tip.x, toward.y - tip.y);
   if (!(size > 0) || !(len > 0)) return null;
   const ux = (toward.x - tip.x) / len;
@@ -5049,7 +5082,7 @@ function arrowheadShape(m: Affine, tip: Pt, toward: Pt, size: number): DxfShape 
 }
 
 /** The dogleg from a leader's last point along its dogleg vector (11), for its length (40); null when either is missing. */
-function doglegShape(m: Affine, from: Pt, leader: Entry): DxfShape | null {
+export function doglegShape(m: Affine, from: Pt, leader: Entry): DxfShape | null {
   const v = pointOf(leader, 11);
   const length = numOf(leader, 40);
   const n = v ? Math.hypot(v.x, v.y) : 0;
@@ -5101,7 +5134,9 @@ export function dxfFontFamily(file: string | undefined): string | undefined {
   const stem = m?.[1] ?? "";
   const ext = (m?.[3] ?? "").toLowerCase();
   if (!stem || ext === "shx" || (!ext && /^(txt|simplex|romans|romand|romant|romanc|complex|italic|isocp\d?|iso|gdt|monotxt|scriptc|scripts|greeks|greekc|syastro|symap|symath|symeteo|symusic|bigfont|extfont\d?|gbcbig|gbenor|gbeitc|chineset|whgtxt|whgdtxt|whtgtxt|whtmtxt|hztxt)$/i.test(stem))) return undefined;
-  const known = FONT_FILES[stem.toLowerCase()];
+  // an own key only: a stem named "constructor" or "__proto__" is not a font
+  const key = stem.toLowerCase();
+  const known = Object.hasOwn(FONT_FILES, key) ? FONT_FILES[key] : undefined;
   if (known) return known;
   // a family name as written ("Arial Unicode MS"), else the file's name in title case
   return /\s/.test(stem) ? stem : stem.charAt(0).toUpperCase() + stem.slice(1).toLowerCase();
@@ -5207,7 +5242,7 @@ export function dxfPlacements(drawing: DxfDrawing, scale: number): DxfPlacement[
 export type DxfHeaderValue = number | string | { readonly x: number; readonly y: number; readonly z: number };
 
 /** Whether a group code holds a number in a HEADER variable: the reals and integers of the DXF reference's code ranges. */
-function numericCode(code: number): boolean {
+export function numericCode(code: number): boolean {
   return (code >= 10 && code <= 59) || (code >= 60 && code <= 99) || (code >= 140 && code <= 149) || (code >= 170 && code <= 179) || (code >= 210 && code <= 239) || (code >= 270 && code <= 299) || (code >= 160 && code <= 169) || (code >= 370 && code <= 389) || (code >= 400 && code <= 409);
 }
 

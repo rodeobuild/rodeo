@@ -4,13 +4,14 @@
 // its columns, ticks and labels as plain objects grouped in the active class. Esc cancels.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { rackRuler } from "../rackRulerShapes.ts";
+import { rackRuler } from "@rodeo.build/stage/rackRulerShapes";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { formatLengthValue, unitLabel } from "@rodeo.build/vwx/units";
 import { placedDrawing } from "./circulation.ts";
 import { TwoPointTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** two clicks this close stand the ruler up the screen */
 const TURN_MIN = 1e-6;
@@ -52,6 +53,7 @@ export class RackRulerTool extends TwoPointTool {
       return null;
     }
     const units = store.session?.doc.info.units;
+    startStageWasm();
     const d = rackRuler({
       units: this.units,
       baseOffset: this.baseOffset,

@@ -1,0 +1,37 @@
+//! @rodeo.build/agent in Rust: each module ports one of ../src's modules step for step (packages/RUST.md), so it gives
+//! the TypeScript's values exactly. Built to WebAssembly as ../agent.wasm.
+//!
+//! Operations, by range: plan 1 to 199, iso 201 to 399, check3d 401 to 449, place 451 to 499, history 501 to 549 (not
+//! ported: its module imports the editor's llm.ts types), build 601 to 999. Each module's own call lists its operations
+//! (the operation less the range's start, as its own number).
+
+pub mod build;
+pub mod check3d;
+pub mod grid;
+pub mod iso;
+pub mod place;
+pub mod plan;
+pub mod solids;
+pub mod read;
+pub mod readplan;
+pub mod unproject;
+pub mod wallpaths;
+pub mod walls;
+pub mod elements;
+pub mod roofs;
+
+use rodeo_format::Value;
+
+/// The module's operations, by range (see the module doc).
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    match op {
+        1..=199 => plan::call(op, &input),
+        201..=399 => iso::call(op - 200, &input),
+        401..=449 => check3d::call(op - 400, &input),
+        451..=499 => place::call(op - 450, &input),
+        601..=999 => build::call(op - 600, &input),
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+rodeo_format::exports!(call);

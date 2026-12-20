@@ -4,7 +4,7 @@
 import { nearColour } from "../../app/siteModel.ts";
 import type { EditSession } from "@rodeo.build/vwx";
 import type { LandmarkKind } from "./kinds.ts";
-import { RODEO_PLANT, type Params } from "./read.ts";
+import { RODEO_PLANT, type Params } from "@rodeo.build/site/landmarkRead";
 import { PLANT_CANOPY, drawRodeoPlant } from "./rodeoPlant.ts";
 
 function redraw(s: EditSession, p: Params): void {

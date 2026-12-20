@@ -30,11 +30,21 @@ export function truthy(v: Value): boolean {
   return true;
 }
 
+/**
+ * The deepest nesting copyValue copies. A value nested deeper is refused (the copy throws, and the
+ * interpreter counts it as an error) rather than recursed into until the stack runs out, which came
+ * at a depth that depended on the engine. No script nests anywhere near this far. The bound is well
+ * under what the module's output decoder (format's wasm.ts, which recurses once per level) can take:
+ * a value 999 levels deep overflowed the JavaScript stack there.
+ */
+export const MAX_VALUE_DEPTH = 100;
+
 /** A copy of a value for assignment: arrays and dictionaries are copied member by member, so a copy never shares storage. */
-export function copyValue(v: Value): Value {
+export function copyValue(v: Value, depth = 0): Value {
   if (typeof v !== "object") return v;
-  if (v.kind === "array") return { kind: "array", rows: v.rows, cols: v.cols, data: v.data.map(copyValue), dynamic: v.dynamic };
-  return { kind: "dict", map: new Map([...v.map].map(([k, x]) => [k, copyValue(x)])) };
+  if (depth >= MAX_VALUE_DEPTH) throw new RangeError("a value nested past the module's limit");
+  if (v.kind === "array") return { kind: "array", rows: v.rows, cols: v.cols, data: v.data.map((x) => copyValue(x, depth + 1)), dynamic: v.dynamic };
+  return { kind: "dict", map: new Map([...v.map].map(([k, x]) => [k, copyValue(x, depth + 1)])) };
 }
 
 /** A numeric result, with NaN and infinities (a root of a negative, a tangent of a right angle) given as 0. */
@@ -50,12 +60,15 @@ function store(rt: Runtime, e: Expr | undefined, v: Value): void {
 const argNum = (rt: Runtime, args: readonly Expr[], i: number, dflt = 0): number => (i < args.length ? rt.number(args[i]) : dflt);
 const argStr = (rt: Runtime, args: readonly Expr[], i: number, dflt = ""): string => (i < args.length ? rt.string(args[i]) : dflt);
 
+/** The widest a formatted number is padded to: a width past it (STR(x, 1e9)) pads to this, not to the allocation it asks for. */
+const MAX_FORMAT_WIDTH = 65536;
+
 /** A number with its width (padded on the left) and fraction digits. */
 function formatNumber(x: number, width: number | null, precision: number | null, zeroPad: boolean): string {
   let s: string;
   if (precision === null) s = str(x);
   else s = x.toFixed(Math.min(20, Math.max(0, Math.round(precision))));
-  if (width !== null && s.length < width) s = s.padStart(Math.round(width), zeroPad ? "0" : " ");
+  if (width !== null && s.length < width) s = s.padStart(Math.min(MAX_FORMAT_WIDTH, Math.round(width)), zeroPad ? "0" : " ");
   return s;
 }
 
@@ -219,13 +232,14 @@ def(["ACS"], mathOne((x) => Math.acos(x) / D));
 def(["ATN"], mathOne((x) => Math.atan(x) / D));
 def(["PI"], () => Math.PI);
 def(["RND"], (rt, args) => random() * argNum(rt, args, 0));
+// A reduce, not Math.min(...xs): a spread list past the engine's argument limit throws on a long array.
 def(["MIN"], (rt, args) => {
   const xs = rt.numbers(args);
-  return xs.length ? Math.min(...xs) : 0;
+  return xs.length ? xs.reduce((a, b) => Math.min(a, b)) : 0;
 });
 def(["MAX"], (rt, args) => {
   const xs = rt.numbers(args);
-  return xs.length ? Math.max(...xs) : 0;
+  return xs.length ? xs.reduce((a, b) => Math.max(a, b)) : 0;
 });
 
 // Bits are counted from 0 here; the reference's examples do not settle the numbering (see the report).

@@ -4,12 +4,12 @@
 // and the chosen date's place marked on the orbit.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { moonPhase, phaseEvents, phaseName, SYNODIC_DAYS, type MoonPhase, type PhaseName } from "../astro.ts";
-import { arcPoints, circle, fill, line, pen, polar, polygon, pt, text, type Item } from "../draw.ts";
+import { moonPhase, phaseEvents, phaseName, SYNODIC_DAYS, type MoonPhase, type PhaseName } from "@rodeo.build/astro/astro";
+import { arcPoints, circle, fill, line, pen, polar, polygon, pt, text, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import { lunarMonthSweep, type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";
-import { arrow, clock, dateLabel, dateShort, finish, instant, localParts, moonDisc, sunDisc } from "../kit.ts";
-import type { Style } from "../style.ts";
+import { lunarMonthSweep, type BuildContext, type DateParts, type StudyKind, type Values } from "@rodeo.build/site/kind";
+import { arrow, clock, dateLabel, dateShort, finish, instant, localParts, moonDisc, sunDisc } from "@rodeo.build/site/kit";
+import type { Style } from "@rodeo.build/site/style";
 
 /** The orbit's radius, the ring of faces, and the sizes of the discs, as fractions of Size. */
 const ORBIT = 0.27;

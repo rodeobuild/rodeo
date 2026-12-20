@@ -10,11 +10,91 @@
 //
 // Pure and dependency-free: the collaboration server imports this file as is.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
+// The splices' arithmetic has a Rust port (../rust/src/splice.rs, ops 1220 to 1227). Each export runs there once a program
+// hands the module to wasm.ts, and its ...Ts body (the TypeScript) until then, or when the module hands a value over. Same
+// values to the bit. changedSpan, changedRuns, applyRuns and invertRuns stay TypeScript: they compare records by identity.
+
 /** `del` records from `start` replaced by `add` new ones. */
 export interface Splice {
   readonly start: number;
   readonly del: number;
   readonly add: number;
+}
+
+/** Where two lists differ: the same items before `s`, and after `eb` in the first and `ea` in the second (as many). */
+export interface Span {
+  readonly s: number;
+  readonly eb: number;
+  readonly ea: number;
+}
+
+/** A list read by index, length and iteration (a Chunked, chunked.ts, is one): what the edit path reads its lists through. */
+export interface ListLike<T> extends Iterable<T> {
+  readonly length: number;
+  get(i: number): T | undefined;
+}
+
+/**
+ * Where `before` and `after` differ: their longest common start, then the longest common end of the rest, so the items
+ * [s, eb) of `before` became [s, ea) of `after`. `within`, when known, is a Span they can differ in (the same items
+ * outside it): only from its edges is looked, and the answer is the same.
+ */
+export function changedSpan<T>(before: ListLike<T> | readonly T[], after: ListLike<T> | readonly T[], within?: Span | null): Span {
+  // a flat array is read as a list too (the check files and the object index's records still are flat)
+  const get = (l: ListLike<T> | readonly T[], i: number): T | undefined => (Array.isArray(l) ? (l as readonly T[])[i] : (l as ListLike<T>).get(i));
+  const n = Math.min(before.length, after.length);
+  let s = within ? Math.min(within.s, n) : 0;
+  while (s < n && get(before, s) === get(after, s)) s++;
+  let eb = before.length;
+  let ea = after.length;
+  if (within) {
+    // the ends from `within`'s on are the same; looking from the ends stops at `s`
+    const same = before.length - within.eb;
+    if (same >= n - s) {
+      eb -= n - s;
+      ea -= n - s;
+      return { s, eb, ea };
+    }
+    eb = within.eb;
+    ea = within.ea;
+  }
+  while (eb > s && ea > s && get(before, eb - 1) === get(after, ea - 1)) {
+    eb--;
+    ea--;
+  }
+  return { s, eb, ea };
+}
+
+/** The Span `runs` (in order, each where it starts before any applies) change in a list of `n` items. */
+export function spanOfRuns(runs: readonly Splice[], n: number): Span {
+  const out = wasm.call(1220, [runs, n]);
+  return out === NO_WASM ? spanOfRunsTs(runs, n) : (out as Span);
+}
+
+export function spanOfRunsTs(runs: readonly Splice[], n: number): Span {
+  if (!runs.length) return { s: n, eb: n, ea: n };
+  let net = 0;
+  for (const r of runs) net += r.add - r.del;
+  const last = runs[runs.length - 1];
+  const eb = last.start + last.del;
+  return { s: runs[0].start, eb, ea: eb + net };
+}
+
+/** A Span for two changes one after the other: `a` from a first list to a second, `b` from the second to a third. */
+export function joinSpans(a: Span, b: Span): Span {
+  const out = wasm.call(1221, [a, b]);
+  return out === NO_WASM ? joinSpansTs(a, b) : (out as Span);
+}
+
+export function joinSpansTs(a: Span, b: Span): Span {
+  if (a.s >= a.eb && a.s >= a.ea) return b;
+  if (b.s >= b.eb && b.s >= b.ea) return a;
+  // past `end` in the second list, the first is moved along by a's difference and the third by b's
+  const end = Math.max(a.ea, b.eb);
+  return { s: Math.min(a.s, b.s), eb: end - a.ea + a.eb, ea: end - b.eb + b.ea };
 }
 
 /** `del` records from `start` replaced by the records `add`. */
@@ -50,6 +130,11 @@ function priorFirst(op: Splice, prior: Splice, opFirst: boolean): boolean | null
  * index go in priority order: `opFirst` puts `op`'s records before `prior`'s.
  */
 export function transformSplice(op: Splice, prior: Splice, opFirst: boolean): Splice | null {
+  const out = wasm.call(1222, [op, prior, opFirst]);
+  return out === NO_WASM ? transformSpliceTs(op, prior, opFirst) : (out as Splice | null);
+}
+
+export function transformSpliceTs(op: Splice, prior: Splice, opFirst: boolean): Splice | null {
   const first = priorFirst(op, prior, opFirst);
   if (first === null) return null;
   return first ? { ...op, start: op.start + prior.add - prior.del } : op;
@@ -60,12 +145,22 @@ export function transformSplice(op: Splice, prior: Splice, opFirst: boolean): Sp
  * change's runs always are; the server refuses others.
  */
 export function inOrder(runs: readonly Splice[]): boolean {
+  const out = wasm.call(1223, [runs]);
+  return out === NO_WASM ? inOrderTs(runs) : (out as boolean);
+}
+
+export function inOrderTs(runs: readonly Splice[]): boolean {
   for (let i = 1; i < runs.length; i++) if (runs[i].start < runs[i - 1].start + runs[i - 1].add) return false;
   return true;
 }
 
 /** In-order runs with each start where it is in the list before any of them applies. */
 export function based(runs: readonly Splice[]): Splice[] {
+  const out = wasm.call(1224, [runs]);
+  return out === NO_WASM ? basedTs(runs) : (out as Splice[]);
+}
+
+export function basedTs(runs: readonly Splice[]): Splice[] {
   let net = 0;
   return runs.map((r) => {
     const b = { start: r.start - net, del: r.del, add: r.add };
@@ -76,6 +171,11 @@ export function based(runs: readonly Splice[]): Splice[] {
 
 /** In-order runs given with each start where it is in the list before any of them applies, at the positions the runs before each leave. */
 export function sequenced(runs: readonly Splice[]): Splice[] {
+  const out = wasm.call(1225, [runs]);
+  return out === NO_WASM ? sequencedTs(runs) : (out as Splice[]);
+}
+
+export function sequencedTs(runs: readonly Splice[]): Splice[] {
   let net = 0;
   return runs.map((r) => {
     const s = { start: r.start + net, del: r.del, add: r.add };
@@ -86,8 +186,13 @@ export function sequenced(runs: readonly Splice[]): Splice[] {
 
 /** Two in-order changes of the same list that touch different records, as one change in order. */
 export function joinRuns(a: readonly Splice[], b: readonly Splice[]): Splice[] {
+  const out = wasm.call(1226, [a, b]);
+  return out === NO_WASM ? joinRunsTs(a, b) : (out as Splice[]);
+}
+
+export function joinRunsTs(a: readonly Splice[], b: readonly Splice[]): Splice[] {
   // at one place, an insertion goes before what is taken out there
-  return sequenced([...based(a), ...based(b)].sort((x, y) => x.start - y.start || x.del - y.del));
+  return sequencedTs([...basedTs(a), ...basedTs(b)].sort((x, y) => x.start - y.start || x.del - y.del));
 }
 
 /**
@@ -96,8 +201,13 @@ export function joinRuns(a: readonly Splice[], b: readonly Splice[]): Splice[] {
  * each it is transformSplice.
  */
 export function transformRuns(op: readonly Splice[], prior: readonly Splice[], opFirst: boolean): Splice[] | null {
-  const o = based(op);
-  const p = based(prior);
+  const out = wasm.call(1227, [op, prior, opFirst]);
+  return out === NO_WASM ? transformRunsTs(op, prior, opFirst) : (out as Splice[] | null);
+}
+
+export function transformRunsTs(op: readonly Splice[], prior: readonly Splice[], opFirst: boolean): Splice[] | null {
+  const o = basedTs(op);
+  const p = basedTs(prior);
   const out: Splice[] = [];
   // the prior runs before the current one of op (a prefix, as both are in order) and what they add
   let k = 0;

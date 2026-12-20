@@ -23,7 +23,7 @@ import { crc32, setU32be } from "@rodeo.build/vwx/bytes";
 import type { BBox, Pt } from "@rodeo.build/vwx/types";
 import { STANDARD_ENCODINGS, STANDARD_WIDTHS } from "./pdfStandard.ts";
 import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, type TrueTypeProgram } from "./pdfFont.ts";
-import { collectionCharacters, embeddedCMap, predefinedCMap, rawOf, type CMap } from "./pdfCMap.ts";
+import { collectionCharacters, embeddedCMap, predefinedCMap, predefinedCMapText, rawOf, type CMap } from "./pdfCMap.ts";
 import { iccColor, iccCmykColor, labToSrgbFrom, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
 import { decodeJpegSamples, type JpegSamples } from "@rodeo.build/codecs";
 import { splitJpx, splitJpxIndex, type JpxSplit } from "./pdfJpx.ts";
@@ -33,6 +33,8 @@ import { decryptWith, openStandard, type CryptMethod, type StandardSecurity } fr
 import { axialStrip, bandCount, boxOfPoints, boxesMeet, clipToConvex, discPolygon, FIT_SAMPLES, fitStops, mapPoints, STRIP_REACH, totalVariation } from "./pdfShading.ts";
 import { meshPatches, meshTriangles, readMeshPatches, readMeshTriangles, type MeshLayout, type MeshPiece, type RgbOf } from "./pdfMesh.ts";
 import { pictureShow } from "@rodeo.build/vwx/pictureFit";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** 0 to 1 each */
 export interface PdfColor {
@@ -96,7 +98,14 @@ export interface PdfGradient {
 }
 
 /** A path's or text's opacity (0 to 1, absent when opaque) as a drawing attribute's percentage. */
+/** The opacity as a whole percent (pdf.wasm's operation 251), or opacityPercentTs's where no module is in use. */
 export function opacityPercent(opacity: number | undefined): number {
+  const got = wasm.call(251, [opacity === undefined ? 0 : 1, opacity ?? 0]);
+  return got === NO_WASM ? opacityPercentTs(opacity) : (got as number);
+}
+
+/** opacityPercent in TypeScript (the module's operation 251 is the same steps, rust/src/small.rs). */
+export function opacityPercentTs(opacity: number | undefined): number {
   return opacity === undefined ? 100 : Math.round(Math.max(0, Math.min(1, opacity)) * 100);
 }
 
@@ -294,26 +303,26 @@ export const MAX_NESTED_SUBPATHS = 200;
 
 // ---- objects -------------------------------------------------------------------------------
 
-class Name {
+export class Name {
   constructor(readonly v: string) {}
 }
-class Ref {
+export class Ref {
   constructor(
     readonly num: number,
     readonly gen: number,
   ) {}
 }
-class Op {
+export class Op {
   constructor(readonly v: string) {}
 }
-class Stream {
+export class Stream {
   constructor(
     readonly dict: Dict,
     readonly raw: Uint8Array,
   ) {}
 }
-type Dict = Map<string, Obj>;
-type Obj = null | boolean | number | Name | Uint8Array | Obj[] | Dict | Ref | Stream;
+export type Dict = Map<string, Obj>;
+export type Obj = null | boolean | number | Name | Uint8Array | Obj[] | Dict | Ref | Stream;
 
 const isDict = (o: unknown): o is Dict => o instanceof Map;
 const nameOf = (o: Obj | undefined): string | null => (o instanceof Name ? o.v : null);
@@ -328,7 +337,7 @@ for (const c of "()<>[]{}/%") DELIM[c.charCodeAt(0)] = 1;
 
 const hexValue = (c: number): number => (c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1);
 
-class Lexer {
+export class Lexer {
   constructor(
     readonly b: Uint8Array,
     public pos = 0,
@@ -502,7 +511,7 @@ class Lexer {
 
 // ---- filters -------------------------------------------------------------------------------
 
-function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+export function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
   let n = 0;
   for (const p of parts) n += p.length;
   const out = new Uint8Array(n);
@@ -515,7 +524,7 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
 }
 
 /** Flate: a zlib stream (or a bare deflate one); a damaged one gives what came out before the damage. */
-async function inflate(data: Uint8Array): Promise<Uint8Array> {
+export async function inflate(data: Uint8Array): Promise<Uint8Array> {
   const zlib = data.length >= 2 && (data[0] & 0x0f) === 8 && ((data[0] << 8) | data[1]) % 31 === 0;
   const ds = new DecompressionStream(zlib ? "deflate" : "deflate-raw");
   const writer = ds.writable.getWriter();
@@ -535,7 +544,7 @@ async function inflate(data: Uint8Array): Promise<Uint8Array> {
   return concatBytes(parts);
 }
 
-function lzw(data: Uint8Array, earlyChange: number): Uint8Array {
+export function lzw(data: Uint8Array, earlyChange: number): Uint8Array {
   const out: number[] = [];
   let table: Uint8Array[] = [];
   const reset = (): void => {
@@ -576,7 +585,7 @@ function lzw(data: Uint8Array, earlyChange: number): Uint8Array {
   return Uint8Array.from(out);
 }
 
-function asciiHex(data: Uint8Array): Uint8Array {
+export function asciiHex(data: Uint8Array): Uint8Array {
   const out: number[] = [];
   let hi = -1;
   for (const c of data) {
@@ -593,7 +602,7 @@ function asciiHex(data: Uint8Array): Uint8Array {
   return Uint8Array.from(out);
 }
 
-function ascii85(data: Uint8Array): Uint8Array {
+export function ascii85(data: Uint8Array): Uint8Array {
   const out: number[] = [];
   const group: number[] = [];
   let i = 0;
@@ -620,7 +629,7 @@ function ascii85(data: Uint8Array): Uint8Array {
   return Uint8Array.from(out);
 }
 
-function runLength(data: Uint8Array): Uint8Array {
+export function runLength(data: Uint8Array): Uint8Array {
   const out: number[] = [];
   for (let i = 0; i < data.length; ) {
     const n = data[i++];
@@ -635,7 +644,7 @@ function runLength(data: Uint8Array): Uint8Array {
   return Uint8Array.from(out);
 }
 
-function unpredict(data: Uint8Array, parms: Dict | null): Uint8Array {
+export function unpredict(data: Uint8Array, parms: Dict | null): Uint8Array {
   const predictor = num(parms?.get("Predictor"), 1);
   if (predictor < 2) return data;
   const colors = num(parms?.get("Colors"), 1);
@@ -645,6 +654,8 @@ function unpredict(data: Uint8Array, parms: Dict | null): Uint8Array {
   const row = Math.ceil((columns * colors * bpc) / 8);
   if (predictor === 2) {
     if (bpc !== 8) return data;
+    // a row of no bytes would loop forever (r += row never moves): no picture, no change
+    if (row < 1) return data;
     const out = data.slice();
     for (let r = 0; r + row <= out.length; r += row) for (let i = bpp; i < row; i++) out[r + i] = (out[r + i] + out[r + i - bpp]) & 255;
     return out;
@@ -678,7 +689,7 @@ function unpredict(data: Uint8Array, parms: Dict | null): Uint8Array {
   return out;
 }
 
-class UnsupportedFilter extends Error {}
+export class UnsupportedFilter extends Error {}
 
 const ascii = (s: string): Uint8Array => Uint8Array.from(s, (c) => c.charCodeAt(0));
 const OBJ = ascii("obj");
@@ -688,7 +699,7 @@ const OBJSTM = ascii("/ObjStm");
 const XREF = ascii("/XRef");
 
 /** Where `pat` first occurs in `b` from `from` up to `to`, or −1. */
-function indexOf(b: Uint8Array, pat: Uint8Array, from = 0, to = b.length): number {
+export function indexOf(b: Uint8Array, pat: Uint8Array, from = 0, to = b.length): number {
   const last = Math.min(to, b.length) - pat.length;
   outer: for (let i = Math.max(0, from); i <= last; i++) {
     if (b[i] !== pat[0]) continue;
@@ -699,7 +710,7 @@ function indexOf(b: Uint8Array, pat: Uint8Array, from = 0, to = b.length): numbe
 }
 
 /** Where `pat` last occurs in `b`, or −1. */
-function lastIndexOf(b: Uint8Array, pat: Uint8Array): number {
+export function lastIndexOf(b: Uint8Array, pat: Uint8Array): number {
   outer: for (let i = b.length - pat.length; i >= 0; i--) {
     for (let k = 0; k < pat.length; k++) if (b[i + k] !== pat[k]) continue outer;
     return i;
@@ -711,7 +722,7 @@ const isDigit = (c: number): boolean => c >= 48 && c <= 57;
 const isLetter = (c: number): boolean => (c | 32) >= 97 && (c | 32) <= 122;
 
 /** Each "n g obj" in the file, as [n, where its object starts, g], in file order. */
-function scanObjects(b: Uint8Array): [number, number, number][] {
+export function scanObjects(b: Uint8Array): [number, number, number][] {
   const out: [number, number, number][] = [];
   for (let i = indexOf(b, OBJ); i >= 0; i = indexOf(b, OBJ, i + 3)) {
     const after = b[i + 3];
@@ -780,7 +791,7 @@ const PERMISSION_BITS: [number, string][] = [
 
 const bytesOf = (o: Obj | undefined): Uint8Array => (o instanceof Uint8Array ? o : new Uint8Array(0));
 
-class Reader {
+export class Reader {
   private readonly at = new Map<number, number>();
   /** the generation number each object is defined with, from its "n g obj" line */
   private readonly gens = new Map<number, number>();
@@ -1233,22 +1244,27 @@ const GREEK_NAMES = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta"
 const GREEK_LOWER = "αβγδεζηθικλμνξοπρστυφχψω";
 const GREEK_UPPER = "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ";
 
-function glyphChar(name: string): string | null {
+export function glyphChar(name: string): string | null {
   if (name.length === 1) return name;
   const greek = GREEK_NAMES.indexOf(name.toLowerCase());
   if (greek >= 0) return name === name.toLowerCase() ? GREEK_LOWER[greek] : GREEK_UPPER[greek];
-  const g = GLYPHS[name];
+  // GLYPHS is a plain object: only its own keys name a glyph (an inherited "constructor" is no glyph)
+  const g = Object.prototype.hasOwnProperty.call(GLYPHS, name) ? GLYPHS[name] : undefined;
   if (g) return g;
   // the Adobe Glyph List, then ZapfDingbats' a1 to a191 (their names are in no other list)
   const listed = aglCodePoint(name) ?? dingbatCodePoint(name);
   if (listed !== undefined) return String.fromCodePoint(listed);
   const uni = /^uni([0-9A-Fa-f]{4,6})$/.exec(name) ?? /^u([0-9A-Fa-f]{4,6})$/.exec(name);
-  if (uni) return String.fromCodePoint(parseInt(uni[1], 16));
+  // past U+10FFFF there is no character (String.fromCodePoint would throw)
+  if (uni) {
+    const cp = parseInt(uni[1], 16);
+    return cp <= 0x10ffff ? String.fromCodePoint(cp) : null;
+  }
   return null;
 }
 
 /** The box a text run covers on the page: from its start to its end along the baseline, and one font size up. */
-function runBox(start: Pt, end: Pt, angle: number, size: number): BBox {
+export function runBox(start: Pt, end: Pt, angle: number, size: number): BBox {
   const th = (angle * Math.PI) / 180;
   const up = { x: -Math.sin(th) * size, y: Math.cos(th) * size };
   const pts = [start, end, { x: start.x + up.x, y: start.y + up.y }, { x: end.x + up.x, y: end.y + up.y }];
@@ -1261,7 +1277,7 @@ function runBox(start: Pt, end: Pt, angle: number, size: number): BBox {
 }
 
 /** A WinAnsi character, the encoding a simple font without its own falls back on here. */
-function winAnsi(code: number): string {
+export function winAnsi(code: number): string {
   if (code >= 128 && code < 160) return WIN_ANSI_HIGH[code - 128];
   return String.fromCharCode(code);
 }
@@ -1279,7 +1295,7 @@ interface Font {
 }
 
 /** A ToUnicode CMap's code-to-text map. */
-function readCMap(data: Uint8Array): Map<number, string> {
+export function readCMap(data: Uint8Array): Map<number, string> {
   const map = new Map<number, string>();
   const lex = new Lexer(data);
   const value = (b: Uint8Array): number => b.reduce((v, x) => v * 256 + x, 0);
@@ -1306,11 +1322,12 @@ function readCMap(data: Uint8Array): Map<number, string> {
         const dst = lex.object();
         if (!(hi instanceof Uint8Array)) break;
         const a = value(lo);
+        // a code is counted up from the range's start: the 0xffff codes at most (a start too big to step gives one code)
         const z = Math.min(value(hi), a + 0xffff);
         if (dst instanceof Uint8Array) {
           const base = utf16(dst);
           const last = base.charCodeAt(base.length - 1);
-          for (let c = a; c <= z; c++) map.set(c, base.slice(0, -1) + String.fromCharCode(last + (c - a)));
+          for (let i = 0; i <= z - a; i++) map.set(a + i, base.slice(0, -1) + String.fromCharCode(last + i));
         } else if (Array.isArray(dst)) {
           dst.forEach((d, i) => {
             if (d instanceof Uint8Array && a + i <= z) map.set(a + i, utf16(d));
@@ -1322,7 +1339,7 @@ function readCMap(data: Uint8Array): Map<number, string> {
   return map;
 }
 
-async function loadFont(r: Reader, font: Dict): Promise<Font> {
+export async function loadFont(r: Reader, font: Dict): Promise<Font> {
   const subtype = nameOf(r.get(font.get("Subtype")));
   let toUnicode: Map<number, string> | null = null;
   const tu = r.get(font.get("ToUnicode"));
@@ -1476,7 +1493,7 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
 }
 
 /** The codes of a string of one-byte or two-byte codes. */
-function byteCodes(s: Uint8Array, twoByte: boolean): number[] {
+export function byteCodes(s: Uint8Array, twoByte: boolean): number[] {
   const out: number[] = [];
   const step = twoByte ? 2 : 1;
   for (let i = 0; i + step <= s.length; i += step) out.push(twoByte ? (s[i] << 8) | s[i + 1] : s[i]);
@@ -1484,9 +1501,9 @@ function byteCodes(s: Uint8Array, twoByte: boolean): number[] {
 }
 
 /** A character code's text through a TrueType font's Unicode cmap: the character its glyph stands for, "" when none. */
-function cmapText(tt: TrueTypeProgram | null, code: number): string {
+export function cmapText(tt: TrueTypeProgram | null, code: number): string {
   const cp = tt?.unicode(tt.glyph(code)) ?? null;
-  return cp === null ? "" : String.fromCodePoint(cp);
+  return cp === null || cp > 0x10ffff ? "" : String.fromCodePoint(cp);
 }
 
 /** The embedded font program of a simple font's FontDescriptor (FontFile, FontFile2 or FontFile3), or null when it has none or it doesn't parse. */
@@ -1507,7 +1524,7 @@ async function fontProgram(r: Reader, font: Dict): Promise<FontProgram | null> {
 }
 
 /** The Core 14 face a font's BaseFont names, by family and style (a subset tag is ignored); null for any other font. */
-function standardFace(base: string | null): { family: string; key: string } | null {
+export function standardFace(base: string | null): { family: string; key: string } | null {
   if (!base) return null;
   const n = base.replace(/^[A-Z]{6}\+/, "").toLowerCase();
   const bold = /bold|black|heavy|demi/.test(n);
@@ -1525,7 +1542,7 @@ function standardFace(base: string | null): { family: string; key: string } | nu
 
 const widthTables = new Map<string, Map<string, number>>();
 /** A Core 14 face's glyph advances by name, parsed once from the table. */
-function standardWidthTable(key: string): Map<string, number> {
+export function standardWidthTable(key: string): Map<string, number> {
   let t = widthTables.get(key);
   if (!t) {
     t = new Map();
@@ -1543,7 +1560,7 @@ type BaseEncoding = keyof typeof STANDARD_ENCODINGS;
  * or inherits (`/Encoding` as a name, or `/BaseEncoding` in a dictionary), else the font's own built-in
  * one for Symbol and ZapfDingbats, else `fallback`; then its /Differences on top.
  */
-function encodingNames(r: Reader, enc: Obj, family: string | null, fallback: BaseEncoding, builtIn: readonly (string | null)[] | null): (string | null)[] {
+export function encodingNames(r: Reader, enc: Obj, family: string | null, fallback: BaseEncoding, builtIn: readonly (string | null)[] | null): (string | null)[] {
   const named = (n: string | null): BaseEncoding | null => {
     if (n === "StandardEncoding" || n === "MacExpertEncoding") return "StandardEncoding";
     if (n === "MacRomanEncoding" || n === "WinAnsiEncoding") return n;
@@ -1606,13 +1623,13 @@ const FUNCTION_SAMPLES = 32;
 const SHADING_SAMPLES = 128;
 
 /** The numbers of a PDF array (through references), or null when it isn't an array. */
-function numbersOf(r: Reader, o: Obj | undefined): number[] | null {
+export function numbersOf(r: Reader, o: Obj | undefined): number[] | null {
   const v = r.get(o);
   return Array.isArray(v) ? v.map((x) => num(r.get(x))) : null;
 }
 
 /** Reads `bits` bits at bit position `at` of `b`, first bit most significant; null past the end. */
-function bitsAt(b: Uint8Array, at: number, bits: number): number | null {
+export function bitsAt(b: Uint8Array, at: number, bits: number): number | null {
   if (at + bits > b.length * 8) return null;
   let v = 0;
   for (let i = 0; i < bits; i++) {
@@ -1628,7 +1645,7 @@ type PsTok = number | string | PsTok[];
 const psCache = new WeakMap<Stream, PsTok[] | null>();
 
 /** A type 4 function's program, parsed once from its stream; null when it doesn't parse. */
-function psProgram(f: Stream, data: Uint8Array): PsTok[] | null {
+export function psProgram(f: Stream, data: Uint8Array): PsTok[] | null {
   const cached = psCache.get(f);
   if (cached !== undefined) return cached;
   let prog: PsTok[] | null = null;
@@ -1659,21 +1676,27 @@ function psProgram(f: Stream, data: Uint8Array): PsTok[] | null {
  * (arithmetic, relations, booleans and bit shifts, the stack operators, and if and ifelse). The
  * outputs are the `outs` values left on top of the stack, or null when the program fails.
  */
-function runPs(prog: PsTok[], inputs: readonly number[], outs: number): number[] | null {
+export function runPs(prog: PsTok[], inputs: readonly number[], outs: number): number[] | null {
   type V = number | boolean | PsTok[];
   const st: V[] = [...inputs];
   let steps = 0;
   const pop = (): V | undefined => st.pop();
   const num = (v: V | undefined): number | null => (typeof v === "number" ? v : typeof v === "boolean" ? (v ? 1 : 0) : null);
-  const run = (body: PsTok[]): boolean => {
+  // the operand stack holds at most 100 items (the PDF's limit), or the inputs when there are more; nested procedures
+  // run at most 1000 deep, so a program that nests on and on stops rather than overflowing the stack
+  const cap = Math.max(100, inputs.length);
+  const run = (body: PsTok[], depth = 0): boolean => {
+    if (depth > 1000) return false;
     for (const t of body) {
       if (++steps > 100_000) return false;
       if (typeof t === "number") {
         st.push(t);
+        if (st.length > cap) return false;
         continue;
       }
       if (Array.isArray(t)) {
         st.push(t);
+        if (st.length > cap) return false;
         continue;
       }
       const un = (f: (a: number) => number): boolean => {
@@ -1778,21 +1801,21 @@ function runPs(prog: PsTok[], inputs: readonly number[], outs: number): number[]
           const proc = pop();
           const c = pop();
           if (!Array.isArray(proc) || typeof c !== "boolean" && num(c) === null) return false;
-          if ((typeof c === "boolean" ? c : c !== 0) && !run(proc)) return false;
+          if ((typeof c === "boolean" ? c : c !== 0) && !run(proc, depth + 1)) return false;
           break;
         }
         case "ifelse": {
           const f = pop();
           const p = pop();
           const c = pop();
-          if (!Array.isArray(p) || !Array.isArray(f)) return false;
-          if (!run((typeof c === "boolean" ? c : c !== 0) ? p : f)) return false;
+          if (!Array.isArray(p) || !Array.isArray(f) || (typeof c !== "boolean" && num(c) === null)) return false;
+          if (!run((typeof c === "boolean" ? c : c !== 0) ? p : f, depth + 1)) return false;
           break;
         }
         default:
           return false;
       }
-      if (!ok) return false;
+      if (!ok || st.length > cap) return false;
     }
     return true;
   };
@@ -1809,7 +1832,7 @@ type FunctionStreams = Map<Stream, Uint8Array>;
  * names. A stream that won't decode is left out, so its function reads as null. Filled ahead of time, so that
  * evaluating the function afterwards is synchronous (see evalFunctionSync).
  */
-async function decodeFunctionStreams(r: Reader, o: Obj, into: FunctionStreams, depth = 0): Promise<void> {
+export async function decodeFunctionStreams(r: Reader, o: Obj, into: FunctionStreams, depth = 0): Promise<void> {
   if (depth > 8) return;
   const f = r.get(o);
   if (Array.isArray(f)) {
@@ -1838,7 +1861,7 @@ async function decodeFunctionStreams(r: Reader, o: Obj, into: FunctionStreams, d
  * (sampled, one or two inputs), 2 (exponential), 3 (stitching) and 4 (the PostScript calculator). Null for any
  * other type, a damaged function, or one whose stream is missing.
  */
-function evalFunctionSync(r: Reader, o: Obj, x: readonly number[], streams: FunctionStreams, depth = 0): number[] | null {
+export function evalFunctionSync(r: Reader, o: Obj, x: readonly number[], streams: FunctionStreams, depth = 0): number[] | null {
   if (depth > 8) return null;
   const f = r.get(o);
   const dict = f instanceof Stream ? f.dict : f;
@@ -1848,7 +1871,7 @@ function evalFunctionSync(r: Reader, o: Obj, x: readonly number[], streams: Func
   const range = numbersOf(r, dict.get("Range"));
   const clampOut = (ys: number[]): number[] =>
     range ? ys.map((y, i) => Math.max(range[2 * i] ?? -Infinity, Math.min(range[2 * i + 1] ?? Infinity, y))) : ys;
-  if (domain.length < 2 || x.length < 1) return null;
+  if (domain.length < 2 || domain.length % 2 !== 0 || x.length < 1) return null;
   const inputs = domain.length / 2;
   const t0 = Math.max(domain[0], Math.min(domain[1], x[0]));
   if (type === 2) {
@@ -1871,7 +1894,7 @@ function evalFunctionSync(r: Reader, o: Obj, x: readonly number[], streams: Func
     const t = hi === lo ? e0 : e0 + ((t0 - lo) * (e1 - e0)) / (hi - lo);
     return evalFunctionSync(r, fns[Math.min(i, fns.length - 1)], [t], streams, depth + 1);
   }
-  if (type === 4 && f instanceof Stream && range && x.length >= inputs) {
+  if (type === 4 && f instanceof Stream && range && range.length % 2 === 0 && x.length >= inputs) {
     // a PostScript calculator: its outputs are the top of the stack, clamped to the range
     const bytes = streams.get(f);
     const prog = bytes ? psProgram(f, bytes) : null;
@@ -1885,8 +1908,8 @@ function evalFunctionSync(r: Reader, o: Obj, x: readonly number[], streams: Func
     const size = numbersOf(r, dict.get("Size")) ?? [];
     const bps = num(r.get(dict.get("BitsPerSample")));
     const outs = range ? range.length / 2 : 0;
-    if (!(f instanceof Stream) || !range || size.length < inputs || outs < 1 || ![1, 2, 4, 8, 12, 16, 24, 32].includes(bps)) return null;
-    if (size.slice(0, inputs).some((n) => !(n >= 1))) return null;
+    if (!(f instanceof Stream) || !range || range.length % 2 !== 0 || size.length < inputs || outs < 1 || ![1, 2, 4, 8, 12, 16, 24, 32].includes(bps)) return null;
+    if (size.slice(0, inputs).some((n) => !(Number.isInteger(n) && n >= 1))) return null;
     // the dimensions with more than one sample; a cell has 2 corners in each, so their number is capped
     const live: number[] = [];
     for (let k = 0; k < inputs; k++) if (size[k] > 1) live.push(k);
@@ -1941,7 +1964,7 @@ function evalFunctionSync(r: Reader, o: Obj, x: readonly number[], streams: Func
 }
 
 /** A function's value at `x`, decoding its streams first. Null as for evalFunctionSync. */
-async function evalFunction(r: Reader, o: Obj, x: readonly number[]): Promise<number[] | null> {
+export async function evalFunction(r: Reader, o: Obj, x: readonly number[]): Promise<number[] | null> {
   const streams: FunctionStreams = new Map();
   await decodeFunctionStreams(r, o, streams);
   return evalFunctionSync(r, o, x, streams);
@@ -1952,7 +1975,7 @@ async function evalFunction(r: Reader, o: Obj, x: readonly number[]): Promise<nu
  * a colour synchronously, through ColorSpace.rgb) can run its tint transform later. An array of functions gives
  * one output each, as for a shading (functionOutputs). Null when the function is missing.
  */
-async function prepareFunctionOutputs(r: Reader, fo: Obj): Promise<((x: readonly number[]) => number[] | null) | null> {
+export async function prepareFunctionOutputs(r: Reader, fo: Obj): Promise<((x: readonly number[]) => number[] | null) | null> {
   const v = r.get(fo);
   if (v === null || v === undefined) return null;
   const streams: FunctionStreams = new Map();
@@ -1977,7 +2000,7 @@ async function prepareFunctionOutputs(r: Reader, fo: Obj): Promise<((x: readonly
  * array of functions with one output each (one a colour component), which is read output by output.
  * Null when any of them fails.
  */
-async function functionOutputs(r: Reader, fo: Obj, x: readonly number[]): Promise<number[] | null> {
+export async function functionOutputs(r: Reader, fo: Obj, x: readonly number[]): Promise<number[] | null> {
   const v = r.get(fo);
   if (!Array.isArray(v)) return evalFunction(r, fo, x);
   const out: number[] = [];
@@ -1995,7 +2018,7 @@ async function functionOutputs(r: Reader, fo: Obj, x: readonly number[]): Promis
  * vertex's parameter. Vertices are byte-aligned in type 4 and patches in types 6 and 7; a lattice (type 5)
  * is read as it comes. Null when the mesh has no colour to read.
  */
-async function meshAverage(r: Reader, sh: Stream, type: number, cs: ColorSpace, fn: Obj | null): Promise<number[] | null> {
+export async function meshAverage(r: Reader, sh: Stream, type: number, cs: ColorSpace, fn: Obj | null): Promise<number[] | null> {
   const d = sh.dict;
   const bpcoord = num(r.get(d.get("BitsPerCoordinate")));
   const bpcomp = num(r.get(d.get("BitsPerComponent")));
@@ -2072,7 +2095,7 @@ interface Plane {
  * The paint of a stencil mask's samples, one byte a sample in rows of whole bytes: 255 where the sample is
  * the one that paints (0 under the default Decode, 1 under [1 0]), else 0. Null when the data is too short.
  */
-function stencilPaint(data: Uint8Array, width: number, height: number, paintBit: number): Uint8Array | null {
+export function stencilPaint(data: Uint8Array, width: number, height: number, paintBit: number): Uint8Array | null {
   const rowBits = Math.ceil(width / 8);
   if (data.length < rowBits * height) return null;
   const out = new Uint8Array(width * height);
@@ -2120,7 +2143,7 @@ function profileCmyk(r: Reader, s: Stream): Promise<IccCmykColor | null> {
 }
 
 /** An image's colour space as the picture reader takes it; null for one it doesn't (CMYK, Lab, separations, patterns). */
-async function imageSpace(r: Reader, o: Obj | undefined, res: Dict | null): Promise<ImageSpace | null> {
+export async function imageSpace(r: Reader, o: Obj | undefined, res: Dict | null): Promise<ImageSpace | null> {
   const v = r.get(o);
   const name = nameOf(v);
   if (name === "DeviceGray" || name === "G" || name === "CalGray") return { channels: 1, lookup: null };
@@ -2199,9 +2222,15 @@ const INLINE_SPACES: Record<string, string> = { G: "DeviceGray", RGB: "DeviceRGB
 /** The abbreviated filter names an inline picture may use (Table 94), in full. */
 const INLINE_FILTERS: Record<string, string> = { AHx: "ASCIIHexDecode", A85: "ASCII85Decode", LZW: "LZWDecode", Fl: "FlateDecode", RL: "RunLengthDecode", CCF: "CCITTFaxDecode", DCT: "DCTDecode" };
 
+/**
+ * An abbreviation of an inline picture: its full name when the table has the key as its own (`Object.hasOwn`: a name
+ * such as `constructor` or `toString` read from the file must not find Object.prototype's members), else the name itself.
+ */
+const ownAbbrev = (table: Record<string, string>, key: string): string => (Object.hasOwn(table, key) ? table[key] : key);
+
 /** An inline picture's colour space with its abbreviations spelt out, its base space of an Indexed space too. */
 function expandInlineSpace(o: Obj): Obj {
-  const full = (x: Obj): Obj => (x instanceof Name ? new Name(INLINE_SPACES[x.v] ?? x.v) : x);
+  const full = (x: Obj): Obj => (x instanceof Name ? new Name(ownAbbrev(INLINE_SPACES, x.v)) : x);
   if (Array.isArray(o)) return o.map((x, i) => (i <= 1 ? full(x) : x));
   return full(o);
 }
@@ -2210,12 +2239,12 @@ function expandInlineSpace(o: Obj): Obj {
 function inlineFilterNames(dict: Dict): string[] {
   const f = dict.get("Filter");
   const names = Array.isArray(f) ? f : f === undefined ? [] : [f];
-  return names.map((x) => (x instanceof Name ? (INLINE_FILTERS[x.v] ?? x.v) : "")).filter((x) => x !== "");
+  return names.map((x) => (x instanceof Name ? ownAbbrev(INLINE_FILTERS, x.v) : "")).filter((x) => x !== "");
 }
 
 /** The colour channels of a colour space an inline picture names directly, or null when it names a resource. */
 function inlineChannels(o: Obj | undefined): number | null {
-  const n = o instanceof Name ? (INLINE_SPACES[o.v] ?? o.v) : null;
+  const n = o instanceof Name ? ownAbbrev(INLINE_SPACES, o.v) : null;
   if (n === "DeviceGray" || n === "Indexed") return 1;
   if (n === "DeviceRGB") return 3;
   if (n === "DeviceCMYK") return 4;
@@ -2227,7 +2256,7 @@ function inlineChannels(o: Obj | undefined): number | null {
  * Unfiltered data has a known length, which is taken when the EI follows it; otherwise the data runs to
  * the first EI that has white space or a delimiter on both sides. Null when the picture is not well formed.
  */
-function inlineImage(b: Uint8Array, from: number): { dict: Dict; data: Uint8Array; end: number } | null {
+export function inlineImage(b: Uint8Array, from: number): { dict: Dict; data: Uint8Array; end: number } | null {
   const lex = new Lexer(b, from);
   const dict: Dict = new Map();
   for (;;) {
@@ -2239,7 +2268,7 @@ function inlineImage(b: Uint8Array, from: number): { dict: Dict; data: Uint8Arra
     if (!(k instanceof Name)) return null;
     const v = lex.object();
     if (v === undefined || v instanceof Op) return null;
-    const key = INLINE_KEYS[k.v] ?? k.v;
+    const key = ownAbbrev(INLINE_KEYS, k.v);
     dict.set(key, key === "ColorSpace" ? expandInlineSpace(v) : v);
   }
   let start = lex.pos + 1;
@@ -2283,7 +2312,12 @@ function textFollows(b: Uint8Array, at: number): boolean {
 
 const PNG_SIGNATURE = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
 
-/** zlib data (RFC 1950) of `data`, by the browser's or Node's deflate stream. */
+/**
+ * zlib data (RFC 1950) of `data`, by the browser's or Node's deflate stream. Its bytes are the engine's own zlib's, so a
+ * PNG's bytes differ between engines (its pixels do not); it is kept for speed: on a 23 MB picture it takes 0.64 s where
+ * @rodeo.build/codecs' deflate takes 1.1 s in its module and 1.5 s in TypeScript. The module's pngOf (pdf.wasm's probe 75)
+ * deflates with codecs' Rust, so pdfColourWasm.check.ts compares the PNGs' chunks with their image data inflated.
+ */
 async function zlib(data: Uint8Array): Promise<Uint8Array> {
   const cs = new CompressionStream("deflate");
   const writer = cs.writable.getWriter();
@@ -2300,7 +2334,7 @@ async function zlib(data: Uint8Array): Promise<Uint8Array> {
 }
 
 /** A PNG of `px`, RGBA pixels `width` by `height`; its alpha channel is written only when `alpha` is set. */
-async function pngOf(px: Uint8Array, width: number, height: number, alpha: boolean): Promise<Uint8Array> {
+export async function pngOf(px: Uint8Array, width: number, height: number, alpha: boolean): Promise<Uint8Array> {
   const ch = alpha ? 4 : 3;
   const row = width * ch + 1;
   // each row starts with its filter type, 0 for none
@@ -2336,7 +2370,7 @@ type M6 = [number, number, number, number, number, number];
 const IDENTITY: M6 = [1, 0, 0, 1, 0, 0];
 
 /** `m` then `n` */
-function mul(m: M6, n: M6): M6 {
+export function mul(m: M6, n: M6): M6 {
   return [
     m[0] * n[0] + m[1] * n[2],
     m[0] * n[1] + m[1] * n[3],
@@ -2349,7 +2383,7 @@ function mul(m: M6, n: M6): M6 {
 
 const apply = (m: M6, x: number, y: number): Pt => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
 
-interface ColorSpace {
+export interface ColorSpace {
   /** components a colour takes */
   readonly n: number;
   /** the colour it starts with when chosen: black, or full tint */
@@ -2410,14 +2444,14 @@ function iccSpace(n: 1 | 3, icc: IccColor): ColorSpace {
 
 // ---- clipping, dashes, colour and layers --------------------------------------------------
 
-const boxMeet = (a: BBox, b: BBox): BBox => ({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
-const boxEmpty = (b: BBox): boolean => !(b.x1 > b.x0 && b.y1 > b.y0);
+export const boxMeet = (a: BBox, b: BBox): BBox => ({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
+export const boxEmpty = (b: BBox): boolean => !(b.x1 > b.x0 && b.y1 > b.y0);
 
 /**
  * The pixels of a picture that a clip lets through: `vis` is the visible part of `box`, the box the
  * picture fills, and the result is those pixels (row 0 at the top) and the box they fill once cut.
  */
-function pictureCut(box: BBox, vis: BBox, width: number, height: number): PictureCut {
+export function pictureCut(box: BBox, vis: BBox, width: number, height: number): PictureCut {
   const bw = box.x1 - box.x0;
   const bh = box.y1 - box.y0;
   const x = Math.max(0, Math.floor(((vis.x0 - box.x0) / bw) * width + 1e-9));
@@ -2436,7 +2470,7 @@ const inBox = (p: Pt, b: BBox): boolean => p.x >= b.x0 && p.x <= b.x1 && p.y >= 
 const sameAt = (a: Pt, b: Pt): boolean => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
 
 /** The points without repeats in a row, and without the closing point that repeats the first. */
-function uniquePoints(points: readonly Pt[]): Pt[] {
+export function uniquePoints(points: readonly Pt[]): Pt[] {
   const out: Pt[] = [];
   for (const p of points) if (!out.length || !sameAt(out[out.length - 1], p)) out.push(p);
   if (out.length > 1 && sameAt(out[0], out[out.length - 1])) out.pop();
@@ -2444,7 +2478,7 @@ function uniquePoints(points: readonly Pt[]): Pt[] {
 }
 
 /** The rectangle a clip path is when it is one axis-aligned rectangle; null for anything else. */
-function rectOf(subs: readonly PdfSubpath[]): BBox | null {
+export function rectOf(subs: readonly PdfSubpath[]): BBox | null {
   if (subs.length !== 1) return null;
   const pts = uniquePoints(subs[0].points);
   if (pts.length !== 4) return null;
@@ -2458,7 +2492,7 @@ function rectOf(subs: readonly PdfSubpath[]): BBox | null {
 }
 
 /** A polygon cut to a rectangle, one edge of the rectangle at a time (Sutherland and Hodgman). */
-function cutPolygon(pts: readonly Pt[], r: BBox): Pt[] {
+export function cutPolygon(pts: readonly Pt[], r: BBox): Pt[] {
   const halve = (ps: readonly Pt[], inside: (p: Pt) => boolean, cut: (a: Pt, b: Pt) => Pt): Pt[] => {
     const out: Pt[] = [];
     for (let i = 0; i < ps.length; i++) {
@@ -2483,7 +2517,7 @@ function cutPolygon(pts: readonly Pt[], r: BBox): Pt[] {
 }
 
 /** The part of the segment a to b inside a rectangle (Liang and Barsky), or null when none is. */
-function cutSegment(a: Pt, b: Pt, r: BBox): [Pt, Pt] | null {
+export function cutSegment(a: Pt, b: Pt, r: BBox): [Pt, Pt] | null {
   let t0 = 0;
   let t1 = 1;
   const dx = b.x - a.x;
@@ -2509,7 +2543,7 @@ function cutSegment(a: Pt, b: Pt, r: BBox): [Pt, Pt] | null {
 }
 
 /** The pieces of an open polyline (or a closed one's outline) that lie inside a rectangle. */
-function cutPolyline(pts: readonly Pt[], closed: boolean, r: BBox): Pt[][] {
+export function cutPolyline(pts: readonly Pt[], closed: boolean, r: BBox): Pt[][] {
   const runs: Pt[][] = [];
   let run: Pt[] | null = null;
   const n = pts.length;
@@ -2530,7 +2564,7 @@ function cutPolyline(pts: readonly Pt[], closed: boolean, r: BBox): Pt[][] {
 }
 
 /** A painted path's subpaths cut to a clip rectangle: a filled outline as a polygon, a stroke as lines. */
-function clipSubpaths(subs: readonly PdfSubpath[], r: BBox, filled: boolean): PdfSubpath[] {
+export function clipSubpaths(subs: readonly PdfSubpath[], r: BBox, filled: boolean): PdfSubpath[] {
   const out: PdfSubpath[] = [];
   for (const s of subs) {
     if (s.points.every((p) => inBox(p, r))) {
@@ -2549,7 +2583,7 @@ function clipSubpaths(subs: readonly PdfSubpath[], r: BBox, filled: boolean): Pd
  * The outlines a shading covers under a clip: the clip rectangle as one outline, or the one clip path that
  * isn't a rectangle (cut to the rectangle too, when there is one). Null when the clip has no single outline.
  */
-function clipRings(clip: Clip): Pt[][] | null {
+export function clipRings(clip: Clip): Pt[][] | null {
   if (clip.shaped) {
     if (!clip.shape) return null;
     const rings = clip.shape.map((q) => (clip.rect ? cutPolygon(q.points, clip.rect) : q.points));
@@ -2564,7 +2598,7 @@ function clipRings(clip: Clip): Pt[][] | null {
  * A PDF dash array (user units, a dash then a gap, repeated when its length is odd) as a line type in
  * points: a dash positive, a gap negative, a dot 0, as the DXF reader gives them. Empty when solid.
  */
-function lineDashes(pattern: readonly number[], k: number): number[] {
+export function lineDashes(pattern: readonly number[], k: number): number[] {
   const arr = pattern.length % 2 ? [...pattern, ...pattern] : [...pattern];
   if (!arr.some((v) => v > 0)) return [];
   return arr.map((v, i) => {
@@ -2598,7 +2632,7 @@ function labSpace(r: Reader, o: Obj | undefined): ColorSpace {
 }
 
 /** A PDF text string as text: UTF-16BE behind a byte order mark, else Latin-1. */
-function textOf(o: Obj | undefined): string | undefined {
+export function textOf(o: Obj | undefined): string | undefined {
   if (!(o instanceof Uint8Array)) return undefined;
   if (o[0] === 0xfe && o[1] === 0xff) {
     let s = "";
@@ -2612,7 +2646,7 @@ function textOf(o: Obj | undefined): string | undefined {
 const refNum = (o: Obj | undefined): number | null => (o instanceof Ref ? o.num : null);
 
 /** The object numbers of the references in an array (or of one reference), resolved through the reader. */
-function refsIn(r: Reader, o: Obj | undefined): number[] {
+export function refsIn(r: Reader, o: Obj | undefined): number[] {
   const v = r.get(o);
   const list: Obj[] = Array.isArray(v) ? v : o === undefined || o === null ? [] : [o];
   return list.map(refNum).filter((n): n is number => n !== null);
@@ -2627,7 +2661,7 @@ interface OptionalContent {
 const NO_CONTENT: OptionalContent = { names: new Map(), off: new Set() };
 
 /** Reads /OCProperties: the groups' names, and which are off by the default configuration /D. */
-function optionalContent(r: Reader, root: Dict): OptionalContent {
+export function optionalContent(r: Reader, root: Dict): OptionalContent {
   const props = r.get(root.get("OCProperties"));
   if (!isDict(props)) return NO_CONTENT;
   const names = new Map<number, string>();
@@ -2658,7 +2692,7 @@ function optionalContent(r: Reader, root: Dict): OptionalContent {
  * The clip in force: a rectangle in page points (null when nothing clips), and whether a clip that
  * isn't a rectangle has been set (it is noted, not applied).
  */
-interface Clip {
+export interface Clip {
   rect: BBox | null;
   shaped: boolean;
   /** the outline of the one clip that isn't a rectangle, when it is the only one in force (a shading is painted through it) */
@@ -2701,7 +2735,7 @@ interface GState {
 }
 
 /** The graphics state a page or an annotation starts with, under `ctm`: black, solid and unclipped. */
-function startState(ctm: M6): GState {
+export function startState(ctm: M6): GState {
   return {
     ctm,
     strokeSpace: DEVICE_GRAY,
@@ -2745,7 +2779,7 @@ interface FormInfo {
  * A widget's text field: its full name, value and default appearance, each inherited down the /Parent chain.
  * Null when the field is not a text field (/FT /Tx).
  */
-function formText(r: Reader, a: Dict): { name: string; value: string | null; da: string | null } | null {
+export function formText(r: Reader, a: Dict): { name: string; value: string | null; da: string | null } | null {
   const up = (key: string): Obj | undefined => {
     let d: Dict | null = a;
     for (let depth = 0; d && depth < 32; depth++) {
@@ -2776,7 +2810,7 @@ function formText(r: Reader, a: Dict): { name: string; value: string | null; da:
  * The resources a field's text is drawn with: the form's /DR fonts, and Helvetica under the name the default
  * appearance gives when the form has no such font.
  */
-function formResources(r: Reader, dr: Dict | null, font: string): Dict {
+export function formResources(r: Reader, dr: Dict | null, font: string): Dict {
   const fonts: Dict = new Map();
   const listed = dr ? r.get(dr.get("Font")) : null;
   if (isDict(listed)) for (const [k, v] of listed) fonts.set(k, v);
@@ -2794,7 +2828,104 @@ function formResources(r: Reader, dr: Dict | null, font: string): Dict {
   return new Map<string, Obj>([["Font", fonts]]);
 }
 
-class Painter {
+/** The colour space an object names (Painter.colorSpace): device names, a resource name, or an array. */
+export async function colorSpaceOf(r: Reader, o: Obj, res: Dict | null): Promise<ColorSpace> {
+  let v = r.get(o);
+  const n = nameOf(v);
+  if (n === "DeviceGray" || n === "G" || n === "CalGray") return DEVICE_GRAY;
+  if (n === "DeviceRGB" || n === "RGB" || n === "CalRGB") return DEVICE_RGB;
+  if (n === "DeviceCMYK" || n === "CMYK") return DEVICE_CMYK;
+  if (n === "Pattern") return PATTERN;
+  if (n !== null) {
+    const named = res ? r.get(res.get("ColorSpace")) : null;
+    v = isDict(named) ? r.get(named.get(n)) : null;
+    if (v === null) return DEVICE_GRAY;
+    if (nameOf(v)) return colorSpaceOf(r, v, null);
+  }
+  if (!Array.isArray(v) || v.length === 0) return DEVICE_GRAY;
+  const family = nameOf(r.get(v[0]));
+  switch (family) {
+    case "ICCBased": {
+      const s = r.get(v[1]);
+      const comps = s instanceof Stream ? num(r.get(s.dict.get("N")), 3) : 3;
+      if (comps === 4) {
+        // a CMYK profile whose A2B0 table Rodeo reads converts through it; otherwise the device CMYK rule
+        const cmyk = s instanceof Stream ? await profileCmyk(r, s) : null;
+        return cmyk ? cmykIccSpace(cmyk) : DEVICE_CMYK;
+      }
+      const icc = s instanceof Stream ? await profileColor(r, s) : null;
+      // a profile Rodeo reads gives its own colours, converted to sRGB; one it doesn't takes its /Alternate space, else the device space of its components
+      if (!icc && s instanceof Stream && s.dict.has("Alternate")) return colorSpaceOf(r, s.dict.get("Alternate") ?? null, res);
+      if (comps === 1) return icc ? iccSpace(1, icc) : DEVICE_GRAY;
+      return icc ? iccSpace(3, icc) : DEVICE_RGB;
+    }
+    case "CalRGB":
+      return DEVICE_RGB;
+    case "Lab":
+      return labSpace(r, v[1]);
+    case "CalGray":
+      return DEVICE_GRAY;
+    case "Indexed":
+    case "I": {
+      const base = await colorSpaceOf(r, v[1] ?? null, res);
+      const hival = num(r.get(v[2]));
+      const lookup = r.get(v[3]);
+      const table = lookup instanceof Uint8Array ? lookup : null;
+      return {
+        n: 1,
+        initial: [0],
+        rgb: (c) => {
+          const i = Math.max(0, Math.min(hival, Math.round(c[0] ?? 0)));
+          if (!table) return gray(0);
+          // a table byte is 0 to 255 across its base component's range (0 to 1 but for Lab: ISO 32000-1, 8.6.6.3)
+          return base.rgb(Array.from({ length: base.n }, (_, k) => {
+            const lo = base.range?.[2 * k] ?? 0;
+            const hi = base.range?.[2 * k + 1] ?? 1;
+            return lo + ((table[i * base.n + k] ?? 0) / 255) * (hi - lo);
+          }));
+        },
+      };
+    }
+    case "Separation":
+    case "DeviceN": {
+      // the colorants: a Separation names one, a DeviceN names each of its components
+      const names = r.get(v[1]);
+      const colorants = family === "DeviceN" && Array.isArray(names) ? names.map((x) => nameOf(r.get(x)) ?? "") : [nameOf(names) ?? ""];
+      const comps = colorants.length;
+      const ones = Array.from({ length: comps }, () => 1);
+      // the spec's two special names: None paints nothing, and All is every ink at the tint (black at full tint)
+      if (colorants.every((x) => x === "None")) return { n: comps, initial: ones, rgb: () => null };
+      if (colorants[0] === "All" && comps === 1) return { n: 1, initial: [1], rgb: (c) => gray(1 - clamp01(c[0] ?? 0)) };
+      const alt = await colorSpaceOf(r, v[2] ?? null, res);
+      const tint = await prepareFunctionOutputs(r, v[3] ?? null);
+      // a tint transform Rodeo can't read leaves the colour as the tint alone: full tint black, a tint t gray at 1 - t
+      const fallback = (c: readonly number[]): PdfColor => gray(1 - clamp01(Math.max(...c.slice(0, comps), 0)));
+      if (!tint || alt.n === 0) return { n: comps, initial: ones, rgb: fallback };
+      // the tint transform runs on each colour, cached by its tints to 1/4096 (a colour is set once per fill, not per pixel)
+      const cache = new Map<string, PdfColor | null>();
+      return {
+        n: comps,
+        initial: ones,
+        rgb: (c) => {
+          const input = Array.from({ length: comps }, (_, k) => clamp01(c[k] ?? 0));
+          const key = input.map((x) => Math.round(x * 4096)).join(",");
+          const hit = cache.get(key);
+          if (hit !== undefined) return hit;
+          const out = tint(input);
+          const colour = out && out.length >= alt.n ? alt.rgb(out.slice(0, alt.n)) : fallback(input);
+          if (cache.size > 65536) cache.clear();
+          cache.set(key, colour);
+          return colour;
+        },
+      };
+    }
+    case "Pattern":
+      return PATTERN;
+    default:
+      return DEVICE_GRAY;
+  }
+}
+export class Painter {
   readonly paths: PdfPath[] = [];
   readonly texts: PdfText[] = [];
   readonly pictures: PdfPicture[] = [];
@@ -3301,9 +3432,11 @@ class Painter {
       if (!colour) continue;
       let weight = 1;
       if (path.fill) {
+        // the extent by a loop: Math.max(...xs) throws a RangeError past about 100,000 points, which a big cell can have
         const xs = path.subpaths.flatMap((q) => q.points.map((pt) => pt.x));
         const ys = path.subpaths.flatMap((q) => q.points.map((pt) => pt.y));
-        weight = Math.max(1e-9, (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)));
+        const extent = (vs: number[]): number => vs.reduce((hi, v) => Math.max(hi, v), -Infinity) - vs.reduce((lo, v) => Math.min(lo, v), Infinity);
+        weight = Math.max(1e-9, extent(xs) * extent(ys));
       }
       acc[0] += colour.r * weight;
       acc[1] += colour.g * weight;
@@ -3417,7 +3550,7 @@ class Painter {
     if (turned ? Math.abs(a * d - b * c) < 1e-9 : Math.abs(a) < 1e-9 || Math.abs(d) < 1e-9) return;
     const width = num(r.get(s.dict.get("Width")));
     const height = num(r.get(s.dict.get("Height")));
-    if (!(width >= 1 && height >= 1)) {
+    if (!(width >= 1 && height >= 1) || !Number.isInteger(width) || !Number.isInteger(height)) {
       this.skip("unreadable streams");
       return;
     }
@@ -3752,7 +3885,7 @@ class Painter {
     const r = this.r;
     const width = num(r.get(s.dict.get("Width")));
     const height = num(r.get(s.dict.get("Height")));
-    if (!(width >= 1 && height >= 1) || width * height > MAX_PICTURE_PIXELS) return null;
+    if (!(width >= 1 && height >= 1) || !Number.isInteger(width) || !Number.isInteger(height) || width * height > MAX_PICTURE_PIXELS) return null;
     if (r.get(s.dict.get("ImageMask")) !== true || isJpeg(r.filtersOf(s).at(-1))) return null;
     const dec = r.get(s.dict.get("Decode"));
     const paintBit = Array.isArray(dec) && num(r.get(dec[0])) === 1 ? 1 : 0;
@@ -3795,7 +3928,7 @@ class Painter {
     const r = this.r;
     const width = num(r.get(s.dict.get("Width")));
     const height = num(r.get(s.dict.get("Height")));
-    if (!(width >= 1 && height >= 1) || width * height > MAX_PICTURE_PIXELS) return null;
+    if (!(width >= 1 && height >= 1) || !Number.isInteger(width) || !Number.isInteger(height) || width * height > MAX_PICTURE_PIXELS) return null;
     // a JPEG 2000 mask is decoded here too (pdfJpx.ts), to 8 bits whatever its own depth
     const jpxMask = r.filtersOf(s).at(-1) === "JPXDecode";
     if (num(r.get(s.dict.get("BitsPerComponent")), 8) !== 8 && !jpxMask) return null;
@@ -3852,102 +3985,8 @@ class Painter {
     return split;
   }
 
-  private async colorSpace(o: Obj, res: Dict | null): Promise<ColorSpace> {
-    const r = this.r;
-    let v = r.get(o);
-    const n = nameOf(v);
-    if (n === "DeviceGray" || n === "G" || n === "CalGray") return DEVICE_GRAY;
-    if (n === "DeviceRGB" || n === "RGB" || n === "CalRGB") return DEVICE_RGB;
-    if (n === "DeviceCMYK" || n === "CMYK") return DEVICE_CMYK;
-    if (n === "Pattern") return PATTERN;
-    if (n !== null) {
-      const named = res ? r.get(res.get("ColorSpace")) : null;
-      v = isDict(named) ? r.get(named.get(n)) : null;
-      if (v === null) return DEVICE_GRAY;
-      if (nameOf(v)) return this.colorSpace(v, null);
-    }
-    if (!Array.isArray(v) || v.length === 0) return DEVICE_GRAY;
-    const family = nameOf(r.get(v[0]));
-    switch (family) {
-      case "ICCBased": {
-        const s = r.get(v[1]);
-        const comps = s instanceof Stream ? num(r.get(s.dict.get("N")), 3) : 3;
-        if (comps === 4) {
-          // a CMYK profile whose A2B0 table Rodeo reads converts through it; otherwise the device CMYK rule
-          const cmyk = s instanceof Stream ? await profileCmyk(r, s) : null;
-          return cmyk ? cmykIccSpace(cmyk) : DEVICE_CMYK;
-        }
-        const icc = s instanceof Stream ? await profileColor(r, s) : null;
-        // a profile Rodeo reads gives its own colours, converted to sRGB; one it doesn't takes its /Alternate space, else the device space of its components
-        if (!icc && s instanceof Stream && s.dict.has("Alternate")) return this.colorSpace(s.dict.get("Alternate") ?? null, res);
-        if (comps === 1) return icc ? iccSpace(1, icc) : DEVICE_GRAY;
-        return icc ? iccSpace(3, icc) : DEVICE_RGB;
-      }
-      case "CalRGB":
-        return DEVICE_RGB;
-      case "Lab":
-        return labSpace(r, v[1]);
-      case "CalGray":
-        return DEVICE_GRAY;
-      case "Indexed":
-      case "I": {
-        const base = await this.colorSpace(v[1] ?? null, res);
-        const hival = num(r.get(v[2]));
-        const lookup = r.get(v[3]);
-        const table = lookup instanceof Uint8Array ? lookup : null;
-        return {
-          n: 1,
-          initial: [0],
-          rgb: (c) => {
-            const i = Math.max(0, Math.min(hival, Math.round(c[0] ?? 0)));
-            if (!table) return gray(0);
-            // a table byte is 0 to 255 across its base component's range (0 to 1 but for Lab: ISO 32000-1, 8.6.6.3)
-            return base.rgb(Array.from({ length: base.n }, (_, k) => {
-              const lo = base.range?.[2 * k] ?? 0;
-              const hi = base.range?.[2 * k + 1] ?? 1;
-              return lo + ((table[i * base.n + k] ?? 0) / 255) * (hi - lo);
-            }));
-          },
-        };
-      }
-      case "Separation":
-      case "DeviceN": {
-        // the colorants: a Separation names one, a DeviceN names each of its components
-        const names = r.get(v[1]);
-        const colorants = family === "DeviceN" && Array.isArray(names) ? names.map((x) => nameOf(r.get(x)) ?? "") : [nameOf(names) ?? ""];
-        const comps = colorants.length;
-        const ones = Array.from({ length: comps }, () => 1);
-        // the spec's two special names: None paints nothing, and All is every ink at the tint (black at full tint)
-        if (colorants.every((x) => x === "None")) return { n: comps, initial: ones, rgb: () => null };
-        if (colorants[0] === "All" && comps === 1) return { n: 1, initial: [1], rgb: (c) => gray(1 - clamp01(c[0] ?? 0)) };
-        const alt = await this.colorSpace(v[2] ?? null, res);
-        const tint = await prepareFunctionOutputs(r, v[3] ?? null);
-        // a tint transform Rodeo can't read leaves the colour as the tint alone: full tint black, a tint t gray at 1 - t
-        const fallback = (c: readonly number[]): PdfColor => gray(1 - clamp01(Math.max(...c.slice(0, comps), 0)));
-        if (!tint || alt.n === 0) return { n: comps, initial: ones, rgb: fallback };
-        // the tint transform runs on each colour, cached by its tints to 1/4096 (a colour is set once per fill, not per pixel)
-        const cache = new Map<string, PdfColor | null>();
-        return {
-          n: comps,
-          initial: ones,
-          rgb: (c) => {
-            const input = Array.from({ length: comps }, (_, k) => clamp01(c[k] ?? 0));
-            const key = input.map((x) => Math.round(x * 4096)).join(",");
-            const hit = cache.get(key);
-            if (hit !== undefined) return hit;
-            const out = tint(input);
-            const colour = out && out.length >= alt.n ? alt.rgb(out.slice(0, alt.n)) : fallback(input);
-            if (cache.size > 65536) cache.clear();
-            cache.set(key, colour);
-            return colour;
-          },
-        };
-      }
-      case "Pattern":
-        return PATTERN;
-      default:
-        return DEVICE_GRAY;
-    }
+  private colorSpace(o: Obj, res: Dict | null): Promise<ColorSpace> {
+    return colorSpaceOf(this.r, o, res);
   }
 
   /**
@@ -4696,7 +4735,7 @@ function scanPages(r: Reader): PageRef[] {
  * A PDF text string as text: UTF-16BE behind its byte-order mark, UTF-8 behind its own, and otherwise
  * Latin-1, which is PDFDocEncoding for the characters a title or a name has. Empty text is null.
  */
-function textString(o: Obj | undefined): string | null {
+export function textString(o: Obj | undefined): string | null {
   if (!(o instanceof Uint8Array)) return null;
   let s: string;
   if (o[0] === 0xfe && o[1] === 0xff) {
@@ -4779,8 +4818,65 @@ function catalogueOf(r: Reader, root: Dict | null): PdfCatalogue {
   return out;
 }
 
-/** Opens a PDF file's bytes; throws when it can't be read. */
+/**
+ * Opens a PDF file's bytes; throws when it can't be read. pdf.wasm (../rust) keeps the file open and draws each page asked
+ * for, fetching a predefined CMap its fonts name when the page needs it (its text from the CMap source, null for one it
+ * can't give). A page the module hands over, or whose file it no longer holds, is read by openPdfTs, which opens the file
+ * the first time one is needed. Either way the values are the same.
+ */
 export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
+  // the module keeps up to four files in its own memory, which never shrinks: a very large file is read by the TypeScript
+  if (bytes.length > MODULE_HOLDS) return openPdfTs(bytes);
+  // the module's name for this file: a random number, so a module started again never answers for another file
+  const id = 1 + Math.floor(Math.random() * 2 ** 52);
+  const opened = wasm.call(161, [bytes, null, null, id]);
+  if (opened === NO_WASM) return openPdfTs(bytes);
+  const { file } = opened as { file: Pick<PdfFile, "pages" | "info" | "catalogue" | "encryption"> };
+  const sent = new Map<string, string | null>();
+  let ts: Promise<PdfFile> | null = null;
+  return {
+    pages: file.pages,
+    info: file.info,
+    catalogue: file.catalogue,
+    encryption: file.encryption,
+    page: async (n, options) => {
+      const got = await pageFromModule(id, n, options, sent);
+      if (got !== NO_WASM) return got;
+      ts ??= openPdfTs(bytes);
+      return (await ts).page(n, options);
+    },
+  };
+}
+
+/** The largest file the module is given to keep open (256 MiB). */
+const MODULE_HOLDS = 256 * 2 ** 20;
+
+/**
+ * page(n) from the module's open file: the CMap texts it asks for are fetched and given (each name once per file, a null
+ * for one the source can't give), and the page is asked again. NO_WASM when the module hands the page over or no longer
+ * holds the file.
+ */
+async function pageFromModule(id: number, n: number, options: PageOptions | undefined, sent: Map<string, string | null>): Promise<PdfPage | typeof NO_WASM> {
+  const gradients = options?.gradients ?? true;
+  let given = new Map<string, string | null>();
+  for (;;) {
+    const got = wasm.call(162, [id, n, { gradients }, given]);
+    if (got === NO_WASM || typeof got !== "object" || got === null) return NO_WASM;
+    if (!("needs" in got)) return got as PdfPage;
+    const needs = (got as { needs: string[] }).needs;
+    // the module asks again for a CMap it already has: it is out of step with this file, so the TypeScript reads the page
+    if (needs.length === 0 || needs.some((name) => sent.has(name))) return NO_WASM;
+    given = new Map();
+    for (const name of needs) {
+      const text = await predefinedCMapText(name);
+      sent.set(name, text);
+      given.set(name, text);
+    }
+  }
+}
+
+/** Opens a PDF file's bytes in TypeScript, without the module; throws when it can't be read. */
+export async function openPdfTs(bytes: Uint8Array): Promise<PdfFile> {
   const r = new Reader(bytes);
   const root = await r.open();
   const info = await docInfo(r, root);

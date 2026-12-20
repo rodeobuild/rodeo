@@ -5,7 +5,7 @@
 
 import { attempt, selectionEntries } from "../../../app/commands.ts";
 import { appContext } from "../../../app/ext.ts";
-import { unionBBox } from "../../../app/geom.ts";
+import { unionBBox } from "@rodeo.build/geom/geom";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import type { Affine, BBox, EditSession } from "@rodeo.build/vwx";

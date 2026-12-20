@@ -12,11 +12,11 @@
 import type { NewShape, ObjectInfo, Pt, Shape, ShapeKind } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { dataBar, type BarField, type BarStage, type BarValues } from "../databar.ts";
-import { distToPolyline, ellipsePoints, offsetPolyline, offsetRadius, offsetSide, dist } from "../geom.ts";
+import { distToPolyline, ellipsePoints, offsetPolyline, offsetRadius, offsetSide, dist } from "@rodeo.build/geom/geom";
 import { pickObject } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";
-import { arcRadii, isClosedShape } from "../shapes.ts";
+import { arcRadii, isClosedShape } from "@rodeo.build/geom/appShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

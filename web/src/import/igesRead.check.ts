@@ -18,6 +18,7 @@ import type { MeshPart } from "@rodeo.build/format";
 import type { MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { occtLib } from "../app/occtLib.ts";
 import { curveSamples, fieldsOf, levelledOf, levelNamesOf, notesOf, polylinesOf, rawDiagonal, readIgesText, solidsOf, trimmedOf, unitCorrection, unitFlagMillimetres, unitMillimetresOf, type IgesFile } from "@rodeo.build/step/igesRead";
+import { facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -77,7 +78,7 @@ const corners = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((i) => key([i & 1 ? 1000 : 
   const parts = (n: MeshTreeNode): MeshPart[] => [...n.parts, ...n.groups.flatMap(parts)];
   const read = await readIges(bytesOf(inches), async () => occt);
   const top = parts(read.tree!.top);
-  const hi = Math.max(...top.flatMap((p) => p.faces.flatMap((f) => f.filter((_, i) => i % 3 === 0))));
+  const hi = Math.max(...top.flatMap((p) => facesOf(p).flatMap((f) => f.filter((_, i) => i % 3 === 0))));
   check(Math.abs(hi - 25.4 * 4000) < 1, `IGES units: occt reads the same file in inches at 25.4 mm (largest x ${hi.toFixed(0)} mm)`);
 }
 
@@ -204,7 +205,7 @@ if (dir && existsSync(dir)) {
       const occtParts = (x: MeshTreeNode): MeshPart[] => [...x.parts, ...x.groups.flatMap(occtParts)];
       const oo = [Infinity, Infinity, Infinity];
       const oh = [-Infinity, -Infinity, -Infinity];
-      for (const p of occtParts(read.tree!.top)) for (const fc of p.faces) for (let i = 0; i < fc.length; i += 3) for (let k = 0; k < 3; k++) { oo[k] = Math.min(oo[k] as number, fc[i + k] as number); oh[k] = Math.max(oh[k] as number, fc[i + k] as number); }
+      for (const p of occtParts(read.tree!.top)) for (const fc of facesOf(p)) for (let i = 0; i < fc.length; i += 3) for (let k = 0; k < 3; k++) { oo[k] = Math.min(oo[k] as number, fc[i + k] as number); oh[k] = Math.max(oh[k] as number, fc[i + k] as number); }
       const out = Math.hypot(...[0, 1, 2].map((k) => (oh[k] as number) - (oo[k] as number)));
       // any curve or surface: its control points reach past the geometry, and an arc or ruled surface has no exact corners
       const curvedTypes = new Set([100, 102, 104, 108, 112, 114, 118, 120, 122, 124, 126, 128, 130, 140, 141, 142, 143, 144]);

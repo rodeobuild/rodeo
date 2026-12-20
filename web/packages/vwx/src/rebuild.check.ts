@@ -1,4 +1,5 @@
-// Model.rebuild finds the tree again only where an edit changed it (rehang). After every edit of a
+// Model.rebuild finds the tree again only where an edit changed it (rehang, and rehangSpliced where the edit says
+// where it changed: the tree is walked from there until it hangs as it hung). After every edit of a
 // long seeded run (adds in batches and one at a time, deletes, moves, copies, reorders, layers,
 // classes, symbols, worksheets, undo and redo, which bring back records an edit took out), the
 // model's records, parents, children and top-level records, and the names, classes, symbols,
@@ -6,7 +7,8 @@
 // (buildTree). Every edit, undo and redo hands the rebuild the splices it made, which fit; splices
 // that don't fit are found by walking the lists. An add to one layer keeps the other layers' lists
 // of children (the tree was not built whole), and a change past a quarter of the records is built
-// whole.
+// whole. The record formats by name (formatRecs, which the import path reads instead of scanning the records) are the first
+// of each in record order, as a scan finds them, after every one of those edits, undo and redo.
 // Run: node --import tsx packages/vwx/src/rebuild.check.ts [drawing.vwx]
 
 import { readFileSync } from "node:fs";
@@ -15,7 +17,8 @@ import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
 import type { Model } from "./model.ts";
 import { readNameTable } from "./names.ts";
-import { Rec, buildTree } from "./records.ts";
+import { RECORD_FORMAT } from "./params.ts";
+import { Rec, buildTree, rehangTuning } from "./records.ts";
 import type { NewShape } from "./types.ts";
 
 let failures = 0;
@@ -59,6 +62,11 @@ function differs(model: Model): string | null {
   }
   if (mapAt(model.symbols) !== mapAt(symbols)) return "other symbols";
   if (mapAt(model.worksheets) !== mapAt(sheets)) return "other worksheets";
+  // the record formats by name: the first of each in record order, as a scan of the records finds it (entries sorted by name, as a kept map's order is not the records')
+  const formats = new Map<number, Rec>();
+  for (const r of whole) if (r.type === RECORD_FORMAT && !formats.has(r.nameIndex)) formats.set(r.nameIndex, r);
+  const sorted = (m: ReadonlyMap<number, Rec>): string => JSON.stringify([...m].sort((a, b) => a[0] - b[0]).map(([k, r]) => [k, r.index]));
+  if (sorted(model.formatRecs) !== sorted(formats)) return `other record formats (${sorted(model.formatRecs)} against ${sorted(formats)})`;
   const m = model as unknown as { palette: string[]; colorTable: string[]; colorNames: string[] };
   const colours = JSON.stringify([readPalette(roots.find((r) => r.type === 80)), readColorTable(roots), readColorNames(roots)]);
   if (JSON.stringify([m.palette, m.colorTable, m.colorNames]) !== colours) return "other colours";
@@ -77,6 +85,19 @@ const spliced = { fit: 0, misfit: 0 };
     const out = own.apply(this, a);
     spliced[out ? "fit" : "misfit"]++;
     return out;
+  };
+}
+
+// every edit walked around its splices however many there are (rehangSpliced's choice of rehang for many is only for speed)
+rehangTuning.walkCost = 0;
+// how often the tree was walked only around the splices (rehangSpliced), and how often whole
+const walked = { around: 0, whole: 0 };
+{
+  const m = model as unknown as { noteIndexSpan: (before: unknown, recs: unknown, rehung: unknown) => void };
+  const own = m.noteIndexSpan;
+  m.noteIndexSpan = function (this: unknown, before: unknown, recs: unknown, rehung: unknown) {
+    walked[rehung ? "around" : "whole"]++;
+    own.call(this, before, recs, rehung);
   };
 }
 
@@ -130,6 +151,9 @@ const ops: [string, () => unknown][] = [
   ["symbol", () => s.createSymbol(anyObjects(2), `Symbol ${Math.floor(rand() * 1e9)}`)],
   ["place symbol", () => s.insertSymbol(pick(design()), pick(s.doc.symbolDefs()).index, { x: num(), y: num() })],
   ["worksheet", () => s.createWorksheet({ name: `Sheet ${Math.floor(rand() * 1e9)}`, widths: [72, 72], rowHeight: 18, rows: [[{ value: "Door" }, { value: 2 }], [null, { value: 0.9 }]] })],
+  ["record format", () => s.createRecordFormat(`Check format ${Math.floor(rand() * 1e9)}`, [{ name: "Count", kind: "integer", value: 2 }, { name: "Name", kind: "text", value: "door" }])],
+  ["attach record", () => s.attachRecord(anyObjects(2), pick([...model.names].filter(([, n]) => n.startsWith("Check format")).map(([i]) => i)))],
+  ["heliodon", () => s.makeHeliodon(pick(design()), { x: num(), y: num() })],
   ["undo", () => s.undo()],
   ["undo twice", () => { s.undo(); s.undo(); }],
   ["redo", () => s.redo()],
@@ -149,6 +173,16 @@ for (let step = 0; step < 600 && !first; step++) {
 }
 check(first === null, first ?? `600 edits hang as built whole (${[...tried].map(([k, v]) => `${k} ${v}`).join(", ")})`);
 check(tried.size === ops.length, `every kind of edit was made (${ops.filter(([k]) => !tried.has(k)).map(([k]) => k).join(", ") || "all"})`);
+
+// an edit with a splice every few records (every object on the layers moved) is hung again whole, for speed, and
+// hangs as built whole
+{
+  rehangTuning.walkCost = 128;
+  const whole = walked.whole;
+  s.moveObjects(design().flatMap(objectsOn).filter((id) => !id.includes("/")), 5, 5);
+  check(walked.whole > whole && differs(model) === null, "moving every object walks the tree whole and hangs as built whole");
+  rehangTuning.walkCost = 0;
+}
 
 // a change past a quarter of the records is built whole: no list is kept
 {
@@ -172,6 +206,8 @@ check(tried.size === ops.length, `every kind of edit was made (${ops.filter(([k]
 }
 
 check(spliced.misfit === 0 && spliced.fit > 500, `every edit, undo and redo gave its rebuild splices that fit (${spliced.fit} fit, ${spliced.misfit} didn't)`);
+// (a change past a quarter of this small drawing's records is built whole)
+check(walked.around > walked.whole * 3, `most rebuilds walked the tree only around their splices (${walked.around} around, ${walked.whole} whole)`);
 
 // splices that don't fit the records are found again by walking the lists
 {
@@ -181,8 +217,9 @@ check(spliced.misfit === 0 && spliced.fit > 500, `every edit, undo and redo gave
   const datas = model.datas;
   const last = model.recs.length - 1;
   // a record replaced by a copy of its bytes, with splices that say nothing changed beside it
-  model.datas = datas.slice();
-  model.datas[last - 1] = datas[last - 1].slice();
+  const copy = datas.slice();
+  copy[last - 1] = datas[last - 1].slice();
+  model.datas = copy;
   model.rebuild([{ start: last, del: 0, add: 0 }]);
   const same = differs(model) === null && model.recs[last - 1].data === model.datas[last - 1];
   // and splices longer than the drawing

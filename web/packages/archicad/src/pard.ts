@@ -120,6 +120,8 @@ function recordAt(p: Uint8Array, dv: DataView, r: number): boolean {
 function layout(p: Uint8Array, dv: DataView): { start: number; count: number; mm: boolean } {
   const mm = p[4] === 0x6d && p[5] === 0x6d;
   for (const at of mm ? [0x70, COUNT_AT] : [COUNT_AT, 0x70]) {
+    // a section too short for this count has none (it read past the end before: a RangeError)
+    if (at + 4 > p.length) continue;
     const n = dv.getUint32(at, true);
     const start = at + 16;
     if (n === 0 || !recordAt(p, dv, start)) continue;
@@ -165,6 +167,8 @@ export function readPard(file: Uint8Array, gsm: GsmFile | null = readGsm(file)):
     const d2 = dv.getUint32(r + 8, true);
     // The data pointer for this record sits in the 16 bytes before it.
     // WW records keep their data pointer in the 16 bytes before them, mm records inside (+0x38).
+    // an "mm" record whose pointer runs past the section ends the list (it read past the end before: a RangeError)
+    if (mm && r + 0x38 + 4 > p.length) break;
     const dataAt = mm ? dv.getUint32(r + 0x38, true) : dv.getUint32(r - 16, true);
         const real = REAL_CODES.has(code);
     const block = dataAt + BLOCK_PREFIX;
@@ -197,7 +201,9 @@ export function readPard(file: Uint8Array, gsm: GsmFile | null = readGsm(file)):
         else elems.push(dv.getInt32(o, true));
       }
     }
-    while (elems.length < count) elems.push(code === 12 ? "" : 0);
+    // the values ran out before the dims filled: this record doesn't read, so the list ends here (the rest used to be
+    // padded with 0 or "", which let a count from the file run to billions of elements)
+    if (elems.length < count) break;
     const value: GdlArray = d2 > 0 ? { kind: "array", rows: d1, cols: d2, data: elems, dynamic: false } : { kind: "array", rows: d1, cols: 0, data: elems, dynamic: false };
     out.push({ name, type, value, flags });
   }

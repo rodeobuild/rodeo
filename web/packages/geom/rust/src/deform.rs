@@ -1,0 +1,340 @@
+//! deformShapes.ts in Rust (module 13, ops 1301 and 1302): the Deform tool's sums. A solid is its triangles: each is cut
+//! small enough to take the curve, with its neighbours cut to match so no crack opens, and then every point is moved.
+//! Each port runs the TypeScript's operations in the same order with the same float operations, so its values are the
+//! same to the bit (Math.hypot is rodeo_format's js::hypot3, Math.cos and Math.sin its trigonometry, Math.min and
+//! Math.max its JavaScript semantics). The cut's Map keyed by a side's two corners becomes a HashMap of the same
+//! lookups; its points keep the order they were pushed in.
+//!
+//! Ops: 1301 deformed(flat triangles, params, longest): stitched, cut, mapped, flat triangles out.
+//! 1302 deformedAround(flat points, flat triangles, changing flags, params, longest): the cut of a face's neighbours,
+//! the points next to them mapped, the rest kept.
+//! The params are 26 numbers: 0 kind (0 twist, 1 twistFace, 2 taper, 3 bulge, 4 bend), 1 to 9 the frame's centre,
+//! axis and across, 10 far, 11 amount, 12 symmetric (taper, bulge); 13 to 21 a bend's start, along and toward, 22
+//! length, 23 degrees, 24 its symmetric, 25 its finite.
+
+use crate::solid::stitched;
+use rodeo_format::js;
+use rodeo_format::Value;
+use std::collections::HashMap;
+
+type V3 = [f64; 3];
+const PI: f64 = std::f64::consts::PI;
+/// Most triangles a deformed solid is cut into (MOST_TRIANGLES)
+const MOST_TRIANGLES: usize = 16000;
+
+fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn add(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+fn scale(a: V3, k: f64) -> V3 {
+    [a[0] * k, a[1] * k, a[2] * k]
+}
+fn dot(a: V3, b: V3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: V3, b: V3) -> V3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+fn length(a: V3) -> f64 {
+    js::hypot3(a[0], a[1], a[2])
+}
+
+/// A deformation read from its params (see the header)
+struct Spec {
+    kind: u32,
+    center: V3,
+    axis: V3,
+    across: V3,
+    far: f64,
+    amount: f64,
+    symmetric: bool,
+    start: V3,
+    along: V3,
+    toward: V3,
+    length: f64,
+    degrees: f64,
+    bend_symmetric: bool,
+    finite: bool,
+}
+
+fn v3(p: &[f64], at: usize) -> V3 {
+    [p[at], p[at + 1], p[at + 2]]
+}
+
+fn spec_of(p: &[f64]) -> Result<Spec, String> {
+    if p.len() != 26 {
+        return Err("the deformation's params are 26 numbers".into());
+    }
+    let kind = p[0];
+    if !(kind == 0.0 || kind == 1.0 || kind == 2.0 || kind == 3.0 || kind == 4.0) {
+        return Err("no such deformation".into());
+    }
+    Ok(Spec {
+        kind: kind as u32,
+        center: v3(p, 1),
+        axis: v3(p, 4),
+        across: v3(p, 7),
+        far: p[10],
+        amount: p[11],
+        symmetric: p[12] != 0.0,
+        start: v3(p, 13),
+        along: v3(p, 16),
+        toward: v3(p, 19),
+        length: p[22],
+        degrees: p[23],
+        bend_symmetric: p[24] != 0.0,
+        finite: p[25] != 0.0,
+    })
+}
+
+/// the point turned about an axis by an angle (turned)
+fn turned(v: V3, axis: V3, angle: f64) -> V3 {
+    let (c, s) = (js::cos(angle), js::sin(angle));
+    add(add(scale(v, c), scale(cross(axis, v), s)), scale(axis, dot(axis, v) * (1.0 - c)))
+}
+
+/// a point scaled out from the axis through the centre (scaledAcross)
+fn scaled_across(sp: &Spec, q: V3, k: f64) -> V3 {
+    let up = scale(sp.axis, dot(q, sp.axis));
+    let flat = sub(q, up);
+    if sp.symmetric {
+        return add(sp.center, add(up, scale(flat, k)));
+    }
+    let way = scale(sp.across, dot(flat, sp.across));
+    add(sp.center, add(up, add(sub(flat, way), scale(way, k))))
+}
+
+/// where a bend moves a point (bendMap; identity when the bend turns by nothing)
+fn bend_point(sp: &Spec, p: V3) -> V3 {
+    let whole = (sp.degrees * PI) / 180.0;
+    if whole.abs() < 1e-9 {
+        return p;
+    }
+    let radius = sp.length / whole;
+    let q = sub(p, sp.start);
+    let s = dot(q, sp.along);
+    if s <= 0.0 && !sp.bend_symmetric {
+        return p;
+    }
+    let way = if s < 0.0 { scale(sp.along, -1.0) } else { sp.along };
+    let run = s.abs();
+    let w = dot(q, sp.toward);
+    let rest = sub(sub(q, scale(sp.along, s)), scale(sp.toward, w));
+    let angle = (if sp.finite { js::min(run, sp.length) } else { run }) / radius;
+    let beyond = if sp.finite { js::max(0.0, run - sp.length) } else { 0.0 };
+    let out = sub(scale(way, js::sin(angle)), scale(sp.toward, js::cos(angle)));
+    let ahead = add(scale(way, js::cos(angle)), scale(sp.toward, js::sin(angle)));
+    let at = add(scale(sp.toward, radius), scale(out, radius - w));
+    add(sp.start, add(add(at, scale(ahead, beyond)), rest))
+}
+
+/// the point moved by the deformation (mapOf's maps, one point)
+fn map_point(sp: &Spec, p: V3) -> V3 {
+    match sp.kind {
+        4 => bend_point(sp, p),
+        _ => {
+            let q = sub(p, sp.center);
+            let whole = (sp.amount * PI) / 180.0;
+            match sp.kind {
+                0 => {
+                    // twist
+                    let turn = (whole * dot(q, sp.axis)) / sp.far;
+                    add(sp.center, turned(q, sp.axis, turn))
+                }
+                1 => {
+                    // twistFace
+                    let share = 1.0 - js::min(1.0, js::max(0.0, dot(q, sp.axis) / sp.far));
+                    add(sp.center, turned(q, sp.axis, whole * share))
+                }
+                2 => {
+                    // taper
+                    let share = dot(q, sp.axis) / sp.far;
+                    scaled_across(sp, q, js::max(0.01, 1.0 + (sp.amount - 1.0) * share))
+                }
+                _ => {
+                    // bulge
+                    let share = dot(q, sp.axis) / sp.far;
+                    scaled_across(sp, q, js::max(0.01, 1.0 + (sp.amount - 1.0) * (1.0 - share * share)))
+                }
+            }
+        }
+    }
+}
+
+/// A mesh being cut: its points, its triangles, and which triangles are changed
+#[derive(Clone)]
+struct Pieces {
+    points: Vec<V3>,
+    tris: Vec<[usize; 3]>,
+    changing: Vec<bool>,
+}
+
+fn edge_key(p: usize, q: usize) -> (usize, usize) {
+    if p < q {
+        (p, q)
+    } else {
+        (q, p)
+    }
+}
+
+fn push_all(next: &mut Vec<[usize; 3]>, flags: &mut Vec<bool>, flag: bool, list: &[[usize; 3]]) {
+    for t in list {
+        next.push(*t);
+        flags.push(flag);
+    }
+}
+
+/// the mesh with its long sides cut, each triangle's neighbours cut to match (cutSmall); stops growing past `most`
+fn cut_small(mut mesh: Pieces, longest: f64, most: usize) -> Pieces {
+    for _pass in 0..12 {
+        let mut cuts: HashMap<(usize, usize), usize> = HashMap::new();
+        for (i, t) in mesh.tris.iter().enumerate() {
+            if !mesh.changing[i] {
+                continue;
+            }
+            for k in 0..3 {
+                let (p, q) = (t[k], t[(k + 1) % 3]);
+                if length(sub(mesh.points[p], mesh.points[q])) <= longest {
+                    continue;
+                }
+                let key = edge_key(p, q);
+                if !cuts.contains_key(&key) {
+                    cuts.insert(key, mesh.points.len());
+                    let mid = scale(add(mesh.points[p], mesh.points[q]), 0.5);
+                    mesh.points.push(mid);
+                }
+            }
+        }
+        if cuts.is_empty() || mesh.tris.len() > most {
+            break;
+        }
+        let mut next: Vec<[usize; 3]> = Vec::new();
+        let mut flags: Vec<bool> = Vec::new();
+        for (i, t) in mesh.tris.iter().enumerate() {
+            let flag = mesh.changing[i];
+            let mids: [Option<usize>; 3] = [0, 1, 2].map(|k| cuts.get(&edge_key(t[k], t[(k + 1) % 3])).copied());
+            let count = mids.iter().filter(|m| m.is_some()).count();
+            match count {
+                0 => push_all(&mut next, &mut flags, flag, &[*t]),
+                3 => {
+                    let (ab, bc, ca) = (mids[0].unwrap(), mids[1].unwrap(), mids[2].unwrap());
+                    push_all(
+                        &mut next,
+                        &mut flags,
+                        flag,
+                        &[[t[0], ab, ca], [ab, t[1], bc], [ca, bc, t[2]], [ab, bc, ca]],
+                    );
+                }
+                1 => {
+                    let k = mids.iter().position(|m| m.is_some()).unwrap();
+                    let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+                    let m = mids[k].unwrap();
+                    push_all(&mut next, &mut flags, flag, &[[a, m, c], [m, b, c]]);
+                }
+                _ => {
+                    // the side not cut comes last
+                    let free = mids.iter().position(|m| m.is_none()).unwrap();
+                    let k = (free + 1) % 3;
+                    let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+                    let (m, n) = (mids[k].unwrap(), mids[(k + 1) % 3].unwrap());
+                    push_all(&mut next, &mut flags, flag, &[[m, b, n], [a, m, n], [a, n, c]]);
+                }
+            }
+        }
+        mesh.tris = next;
+        mesh.changing = flags;
+    }
+    mesh
+}
+
+/// the triangles' corners as flat x, y, z (flatOf)
+fn flat_of(points: &[V3], tris: &[[usize; 3]]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(tris.len() * 9);
+    for t in tris {
+        for &v in t {
+            out.extend_from_slice(&points[v]);
+        }
+    }
+    out
+}
+
+fn floats(v: &Value) -> Result<Vec<f64>, String> {
+    v.nums().ok_or_else(|| "expected a list of numbers".to_string())
+}
+
+fn num(v: &Value) -> Result<f64, String> {
+    v.as_f64().ok_or_else(|| "expected a number".to_string())
+}
+
+fn to_v3s(flat: &[f64]) -> Result<Vec<V3>, String> {
+    if flat.len() % 3 != 0 {
+        return Err("the points come in triples".into());
+    }
+    Ok(flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect())
+}
+
+fn to_tris(flat: &[f64]) -> Result<Vec<[usize; 3]>, String> {
+    if flat.len() % 3 != 0 {
+        return Err("the triangles come in threes".into());
+    }
+    let mut out = Vec::with_capacity(flat.len() / 3);
+    for c in flat.chunks_exact(3) {
+        let mut t = [0usize; 3];
+        for k in 0..3 {
+            if !(c[k].is_finite() && c[k] >= 0.0 && c[k].fract() == 0.0) {
+                return Err("a corner index is not a whole number".into());
+            }
+            t[k] = c[k] as usize;
+        }
+        out.push(t);
+    }
+    Ok(out)
+}
+
+/// The module's operations of this file (see the header).
+pub fn call(own: u32, input: Value) -> Result<Value, String> {
+    match own {
+        1 => {
+            // 1301 deformed(flat triangles, params, longest): every point mapped, the triangles cut to no longer than longest
+            let flat = floats(input.at(0))?;
+            let sp = spec_of(&floats(input.at(1))?)?;
+            let longest = num(input.at(2))?;
+            let (_tol, points, tris) = stitched(&flat)?;
+            let n = tris.len();
+            let cut = cut_small(Pieces { points, tris, changing: vec![true; n] }, longest, MOST_TRIANGLES);
+            let mapped: Vec<V3> = cut.points.iter().map(|&p| map_point(&sp, p)).collect();
+            Ok(Value::Nums(flat_of(&mapped, &cut.tris)))
+        }
+        2 => {
+            // 1302 deformedAround(flat points, flat triangles, changing flags, params, longest)
+            let points = to_v3s(&floats(input.at(0))?)?;
+            let tris = to_tris(&floats(input.at(1))?)?;
+            let flags = floats(input.at(2))?;
+            if flags.len() != tris.len() {
+                return Err("one changing flag for each triangle".into());
+            }
+            let sp = spec_of(&floats(input.at(3))?)?;
+            let longest = num(input.at(4))?;
+            let changing: Vec<bool> = flags.iter().map(|&f| f != 0.0).collect();
+            let cut = cut_small(Pieces { points, tris, changing }, longest, MOST_TRIANGLES);
+            let mut moving = vec![false; cut.points.len()];
+            for (i, t) in cut.tris.iter().enumerate() {
+                if cut.changing[i] {
+                    for &v in t {
+                        moving[v] = true;
+                    }
+                }
+            }
+            let mapped: Vec<V3> = cut
+                .points
+                .iter()
+                .enumerate()
+                .map(|(v, &p)| if moving[v] { map_point(&sp, p) } else { p })
+                .collect();
+            Ok(Value::Nums(flat_of(&mapped, &cut.tris)))
+        }
+        _ => Err(format!("no operation 13{:02}", own)),
+    }
+}

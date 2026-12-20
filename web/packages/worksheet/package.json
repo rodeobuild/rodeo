@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/worksheet",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Read and write spreadsheet tables: CSV, TSV, DIF and SYLK (text), and XLSX workbooks (read and written), with the numbers, dates and text cells a spreadsheet keeps. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -9,17 +9,20 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./worksheet.wasm": "./worksheet.wasm"
   },
   "files": [
     "dist/",
+    "worksheet.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"
   ],
   "dependencies": {
-    "@rodeo.build/codecs": "0.1.0",
-    "@rodeo.build/vwx": "0.2.0"
+    "@rodeo.build/codecs": "0.1.1",
+    "@rodeo.build/format": "0.2.1",
+    "@rodeo.build/vwx": "0.2.1"
   },
   "homepage": "https://rodeo.build",
   "repository": {

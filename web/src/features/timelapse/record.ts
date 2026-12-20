@@ -33,10 +33,23 @@ function serial(work: () => Promise<void>): Promise<void> {
 }
 
 /** One opening of a drawing, recorded. */
+/** Runs `fn` once the editor is idle (after the drawing has shown), or soon after when the browser has no idle time. */
+function whenIdle(fn: () => void): void {
+  if ("requestIdleCallback" in window) window.requestIdleCallback(fn, { timeout: 2000 });
+  else setTimeout(fn, 0);
+}
+
 class Sitting {
   readonly started = Date.now();
   /** every change this sitting made, in order: ops[i] is the history's op base + i */
   readonly ops: HistoryOp[] = [];
+  /**
+   * the opening bytes, taken by snapshot(): before the records first change (the drawing as it was opened), or once
+   * the drawing has shown, whichever comes first; null until then
+   */
+  private start: Uint8Array | null = null;
+  /** the sitting was not recorded after all (its drawing is too big, or could not be written out): nothing is kept */
+  private dropped = false;
   /** the stored history, once the opening bytes are matched to it */
   private historyId: string | null = null;
   /** the history's position of ops[0] */
@@ -55,10 +68,7 @@ class Sitting {
   private readonly unlisten: () => void;
   private readonly restoreApply: () => void;
 
-  constructor(
-    readonly session: EditSession,
-    readonly startBytes: Uint8Array,
-  ) {
+  constructor(readonly session: EditSession) {
     this.unlisten = session.onStep((op) => this.push(op));
     const apply = session.applyRemote;
     session.applyRemote = (op: SpliceOp): void => {
@@ -68,17 +78,61 @@ class Sitting {
     this.restoreApply = () => {
       session.applyRemote = apply;
     };
+    // the opening bytes are written out before the records first change: they are the drawing as it was opened
+    session.doc.beforeChange(() => void this.snapshot());
   }
 
   private push(op: SpliceOp): void {
     if (!this.closed) this.ops.push(historyOp(op, Date.now()));
   }
 
+  /**
+   * The opening bytes, taken once (snapshot). Asked for before any change, they are the drawing as it was opened:
+   * a change to the records runs snapshot first (beforeChange), so none is in them. Null when not recorded.
+   */
+  openingBytes(): Uint8Array | null {
+    return this.snapshot();
+  }
+
+  /**
+   * Takes the opening bytes (the drawing written out, a full serialisation that a drawing's first frame does not
+   * need) and matches them to a history. A drawing that cannot be written out, or is over RECORD_LIMIT, is not recorded.
+   */
+  private snapshot(): Uint8Array | null {
+    if (this.start) return this.start;
+    if (this.dropped) return null;
+    let bytes: Uint8Array;
+    try {
+      bytes = this.session.doc.toBytes();
+    } catch {
+      this.drop();
+      return null;
+    }
+    if (bytes.length > RECORD_LIMIT) {
+      this.drop();
+      return null;
+    }
+    this.start = bytes;
+    this.attach();
+    return bytes;
+  }
+
+  /** Stops recording this sitting: nothing more is kept or stored, and the session is left as it was. */
+  private drop(): void {
+    this.dropped = true;
+    this.closed = true;
+    this.unlisten();
+    this.restoreApply();
+    if (current === this) current = null;
+    if (sittings.get(this.session) === this) sittings.delete(this.session);
+  }
+
   /** Matches the opening bytes to a history; from then on the ops are stored as they come. */
-  attach(): void {
+  private attach(): void {
+    const startBytes = this.start!;
     void serial(async () => {
-      const hash = await sha256Hex(this.startBytes);
-      const found = await db.openHistory(hash, this.startBytes, store.fileName);
+      const hash = await sha256Hex(startBytes);
+      const found = await db.openHistory(hash, startBytes, store.fileName);
       this.historyId = found.id;
       this.base = found.base;
       await this.store();
@@ -115,10 +169,6 @@ class Sitting {
   /** The editor saved. Once it is idle, the saved bytes are hashed, unless a change came after the save. */
   saved(): void {
     const at = this.ops.length;
-    const whenIdle = (fn: () => void): void => {
-      if ("requestIdleCallback" in window) window.requestIdleCallback(fn, { timeout: 2000 });
-      else setTimeout(fn, 0);
-    };
     whenIdle(() => {
       if (this.closed || this.ops.length !== at || this.session.dirty) return;
       let bytes: Uint8Array;
@@ -157,7 +207,8 @@ let current: Sitting | null = null;
 /** The changes made to the open drawing since it was opened, and its opening bytes (null: not recorded). */
 export function sessionRecording(): { readonly start: Uint8Array; readonly ops: readonly HistoryOp[]; readonly created: number } | null {
   const s = current;
-  return s ? { start: s.startBytes, ops: s.ops.slice(), created: s.started } : null;
+  const start = s?.openingBytes();
+  return s && start ? { start, ops: s.ops.slice(), created: s.started } : null;
 }
 
 /**
@@ -196,18 +247,12 @@ export function attach(session: EditSession | null): void {
     return;
   }
   if (store.fileSize > RECORD_LIMIT) return;
-  let startBytes: Uint8Array;
-  try {
-    startBytes = session.doc.toBytes();
-  } catch {
-    return;
-  }
-  if (startBytes.length > RECORD_LIMIT) return;
-  const s = new Sitting(session, startBytes);
+  const s = new Sitting(session);
   s.lastDirty = session.dirty;
   sittings.set(session, s);
   current = s;
-  s.attach();
+  // the opening bytes are written out once the drawing has shown (or before its first change, whichever comes first)
+  whenIdle(() => void s.openingBytes());
 }
 
 // File > Save: the editor emits "session" after markSaved(), so dirty going false is a save

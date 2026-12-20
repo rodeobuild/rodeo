@@ -61,7 +61,8 @@ function columnLetters(col: number): string {
 
 /** a cell as the formula text writes it: A1, $A$1 */
 export function cellText(row: number, col: number, absRow = false, absCol = false): string {
-  if (row < 0 || col < 0) throw new FormulaError("a sheet reference points off the sheet");
+  // an infinite column has no letters (columnLetters would never end): it is off the sheet too
+  if (row < 0 || col < 0 || col === Infinity) throw new FormulaError("a sheet reference points off the sheet");
   return `${absCol ? "$" : ""}${columnLetters(col)}${absRow ? "$" : ""}${row + 1}`;
 }
 

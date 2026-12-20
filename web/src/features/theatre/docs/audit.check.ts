@@ -6,8 +6,8 @@
 // the 4000), and one of 5000 × 6000 mm doesn't, as its 5000 mm side is over the 4000.
 
 import assert from "node:assert/strict";
-import type { Fixture } from "../fixture.ts";
-import type { Lineset, PositionInfo, ShopPiece, VenueInfo } from "../showTypes.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
+import type { Lineset, PositionInfo, ShopPiece, VenueInfo } from "@rodeo.build/stage/showTypes";
 import { auditShow, nameOf, type AuditInput, type Finding, type ScenicPiece } from "./audit.ts";
 
 const frame = { x: 0, y: 0, upDeg: 90 };

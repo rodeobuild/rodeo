@@ -2,8 +2,8 @@
 //   npx tsx src/features/theatre/patch/patch.check.ts
 
 import assert from "node:assert/strict";
-import type { Fixture } from "../fixture.ts";
-import { DEFAULT_STAGE } from "../stage.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
+import { DEFAULT_STAGE } from "@rodeo.build/stage/stageFrame";
 import { absoluteOf, addressOf, compareText, conflicts, describeFixture, isPatched, numberChannels, numberUnits, planPatch, spanOf, universeMap, universeOf } from "./patch.ts";
 
 const base: Fixture = {

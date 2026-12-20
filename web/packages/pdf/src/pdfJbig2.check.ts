@@ -18,7 +18,15 @@
 // refinement, and the largest streams (a 2480 by 3506 page is timed by hand; see the report).
 
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { ArithDecoder, NLPS, NMPS, QE, SWITCH, jbig2, jbig2Detail } from "./pdfJbig2.ts";
+import { wasm } from "./wasm.ts";
+
+// the routed names (jbig2, jbig2Detail) run in pdf.wasm, the Rust in ../rust: the decoder is checked through them
+const wasmBytes = readFileSync(new URL("../pdf.wasm", import.meta.url));
+await wasm.use(wasmBytes);
+console.log(`pdf.wasm (${wasmBytes.length.toLocaleString("en")} bytes): ${wasm.inUse() ? "in use" : "NOT in use"}`);
+if (!wasm.inUse()) process.exit(1);
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

@@ -1,7 +1,11 @@
 // SVG export of design layers. Document coordinates are y-up and SVG is y-down,
 // so every y is negated. Geometry stays in world millimetres, whatever the document's units.
+//
+// The writer works in two steps. gatherSvg reads the document (its layers, objects, viewports, colours, fonts,
+// hatches and gradients) into plain data (SvgGather), and svgFromGather writes the file from that data alone. The
+// Rust module (rust/src/write.rs) does the second step too, so the module and this file give the same text.
 
-import { drawsPen, fillPatternBits, mixByBits } from "@rodeo.build/vwx/attrs";
+import { drawsPenTs, fillPatternBitsTs, mixByBits } from "@rodeo.build/vwx/attrs";
 import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { textBaselines } from "@rodeo.build/vwx/geometry";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
@@ -13,7 +17,9 @@ import { shadowOffset } from "@rodeo.build/vwx/shadow";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { joinParts } from "@rodeo.build/codecs";
 import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
-import type { Affine, Attributes, BBox, ClassInfo, Clip, DropShadow, FillMapping, GradientStop, HatchFill, LayerInfo, LineType, ObjectInfo, Pt, Shape, StyleOverride, VwxDocument } from "@rodeo.build/vwx/types";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+import type { Affine, Attributes, BBox, ClassInfo, Clip, DropShadow, FillMapping, GradientStop, HatchFill, LineMarkers, LineType, ObjectInfo, PictureImage, Pt, Shape, StyleOverride, VwxDocument } from "@rodeo.build/vwx/types";
 
 /** The design layers not hidden, or every design layer when none is shown: what a format draws by default. */
 export function designShown(doc: VwxDocument): string[] {
@@ -33,25 +39,742 @@ const ARC_SAMPLES = 64;
 const PAPER_INCH_MM = 25.4;
 
 /**
- * Standalone SVG document of the given layers, in the order given. Each layer is an
- * Inkscape layer group holding one <g data-class> per class. Objects of hidden classes
- * are skipped; grayed classes are drawn at 30% opacity. Dashed line types become explicit
- * dash geometry in document units (see dashPattern), and line markers keep their paper size
- * the same way. Fills are what the canvas paints (a solid fill is the fill background colour, a
- * hatch its ground, a bitmap pattern the mix of its two colours) and a line is as thick as its weight
- * says on paper, in drawing units: both match Export PDF. Objects inside a viewport are cropped to its box with a clipPath; a plan
- * viewport's design layers are carried onto the sheet. Drop shadows are blurred copies of
- * what the export draws (outlines and text), made by a filter on the objects that cast one.
+ * One object as the writer draws it: its shape already in the page's coordinates (a viewport's objects are mapped by
+ * the viewport), and every document value its look reads, resolved. `scale` is the paper scale it is drawn at: the
+ * layer's, or a viewport's paper scale.
  */
+export interface SvgEntry {
+  /** the object's class index, and the class's name (the object's own when it has no class) */
+  classIndex: number;
+  className: string;
+  /** whether its class is grayed */
+  classGrayed: boolean;
+  /** the object's shape, in the page's coordinates */
+  shape: Shape;
+  /** paper millimetres in a drawing millimetre (1 / the layer's scale for a sheet's own objects) */
+  scale: number;
+  /** the line type index as the object or its style sets it (negative selects a dash style) */
+  lineStyle: number | undefined;
+  /** the object's attributes; null when it has none */
+  attrs: Attributes | null;
+  wireframe: boolean;
+  /** the viewport's (or section's cache's) style for the object, if any */
+  style: StyleOverride | undefined;
+  /** a hole of a polyline: its fill is not painted */
+  hole: boolean;
+  /** the object has a parent (a group or symbol): text is filled only there */
+  nested: boolean;
+  /** the placed points of each hole of the object that is a polyline-like shape */
+  holes: Pt[][];
+  /** the object's fill mapping (a gradient's layout) and the same mapping as the hatch lines take it, in the page */
+  fillMap: FillMapping | undefined;
+  hatchMap: FillMapping | undefined;
+  patternScale: number | undefined;
+  markers: LineMarkers | undefined;
+  /** the crop the object is drawn in (a viewport's box and outline), if any */
+  clip: Clip | undefined;
+  /** the object's drop shadow: its index in SvgGather.shadows (one index per shadow object, so two objects share one only when they share the shadow) */
+  shadow: number | undefined;
+  /** a viewport's object grayed by the viewport, the host or the layer it is on */
+  fade: boolean;
+  /** a sheet's own object (its gradients are written in the defs); a viewport's are flat */
+  own: boolean;
+}
+
+/** One layer's objects in the order the writer draws them: the layer's own, then those of its viewports. */
+export interface SvgLayer {
+  name: string;
+  title: string;
+  entries: SvgEntry[];
+  /** the layer's meshes as Top/Plan draws them (planLinesSvg), written by the TypeScript (svg.wasm doesn't draw them yet) */
+  meshes?: SvgMesh[];
+}
+
+/** A mesh's plan lines, drawn in its class group. */
+export interface SvgMesh {
+  classIndex: number;
+  className: string;
+  classGrayed: boolean;
+  svg: string;
+  box: BBox;
+  clip?: Clip;
+  scale: number;
+}
+
+/** The document's data the writer reads, as plain values. */
+export interface SvgGather {
+  layers: SvgLayer[];
+  /** the drop shadows the entries cast, each object once (an entry's shadow is its index here) */
+  shadows: DropShadow[];
+  /** the colour of every palette index the writer reads (a colour the table does not have is #000000) */
+  colors: { index: number; css: string }[];
+  lineTypes: { style: number; dashes: number[] }[];
+  fonts: string[];
+  hatches: { index: number; hatch: HatchFill }[];
+  stops: { index: number; stops: GradientStop[] }[];
+  /** each picture fill an entry paints with: its average colour and its image (written by the TypeScript: svg.wasm doesn't paint them yet) */
+  pictures?: { index: number; colour: string | null; image: PictureImage | null }[];
+}
+
+/**
+ * Reads what the writer draws from the document: each layer's objects with their looks resolved, the colours,
+ * fonts, hatches and gradients they use. Objects that draw nothing are left out here only when the document hides
+ * them (the writer skips the rest itself, as the look decides).
+ */
+export function gatherSvg(doc: VwxDocument, layerIds: string[]): SvgGather {
+  const layers = doc.layers();
+  const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
+  const colourIndexes = new Set<number>();
+  const shadows: DropShadow[] = [];
+  const shadowIndex = new Map<DropShadow, number>();
+  const shadowRef = (s: DropShadow | undefined): number | undefined => {
+    if (!s) return undefined;
+    let i = shadowIndex.get(s);
+    if (i === undefined) {
+      i = shadows.length;
+      shadows.push(s);
+      shadowIndex.set(s, i);
+    }
+    return i;
+  };
+  const hatches = doc.resources().flatMap((r): { index: number; hatch: HatchFill }[] => (r.hatch ? [{ index: r.index, hatch: r.hatch }] : []));
+  const stops = doc.resources().flatMap((r): { index: number; stops: GradientStop[] }[] =>
+    r.kind === "gradient" && r.gradient && r.gradient.length > 0 ? [{ index: r.index, stops: r.gradient }] : [],
+  );
+  for (const h of hatches) {
+    colourIndexes.add(h.hatch.background);
+    for (const line of h.hatch.lines) colourIndexes.add(line.color);
+  }
+  const out: SvgLayer[] = [];
+
+  for (const layerId of layerIds) {
+    const layer = findLayer(layers, layerId);
+    const entries: SvgEntry[] = [];
+    const add = (e: SvgEntry): void => {
+      entries.push(e);
+      if (e.attrs) {
+        colourIndexes.add(e.attrs.penFore);
+        colourIndexes.add(e.attrs.fillBack);
+        colourIndexes.add(e.attrs.fillFore);
+      }
+      if (e.shadow !== undefined) colourIndexes.add(shadows[e.shadow].color);
+    };
+    // sections and details draw from their caches, which their data visualisations can restyle
+    const styles = layer.kind === "sheet" ? doc.viewportStyles(layer.id) : null;
+    const ownObjects = doc.objects(layer.id);
+    const ownKids = childrenByParent(ownObjects);
+    const meshes: SvgMesh[] = [];
+    for (const obj of ownObjects) {
+      const shape = obj.shape;
+      if (!shape && !obj.planLines) continue;
+      const style = styles?.get(obj.id);
+      const lineStyle = style?.lineStyle ?? obj.attrs?.lineStyle;
+      const cls = classes.get(obj.classIndex);
+      if (withContainers(cls?.visibility ?? "visible", obj, (i) => classes.get(i)?.visibility) === "hidden") continue;
+      if (!shape) {
+        // a mesh, as Top/Plan shows it: its plan lines in its pen
+        const pen = meshPen(doc, obj, style, layer.scale);
+        const plan = pen ? planLinesSvg(obj, pen, null) : null;
+        if (plan) meshes.push({ classIndex: obj.classIndex, className: cls?.name ?? obj.className, classGrayed: cls?.visibility === "grayed", svg: plan.svg, box: plan.box, clip: obj.clip, scale: layer.scale });
+        continue;
+      }
+      const hole = obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId));
+      add({
+        classIndex: obj.classIndex,
+        className: cls?.name ?? obj.className,
+        classGrayed: cls?.visibility === "grayed",
+        shape,
+        scale: layer.scale,
+        lineStyle,
+        attrs: obj.attrs,
+        wireframe: !!obj.wireframe,
+        style,
+        hole,
+        nested: obj.parentId !== null,
+        holes: placedHoles(holesOf(obj, ownKids.get(obj.id)), (s) => s),
+        fillMap: obj.fillMap,
+        hatchMap: obj.fillMap,
+        patternScale: obj.patternScale,
+        markers: obj.markers,
+        clip: obj.clip,
+        shadow: shadowRef(obj.shadow),
+        fade: false,
+        own: true,
+      });
+    }
+    // plan viewports draw the design layers they list, and design-layer viewports the layers they
+    // show, with their own class visibility
+    for (const vp of doc.viewports(layer.id)) {
+      const host = vp.uncropped ? doc.object(vp.id) : null;
+      const hostVisibility = host ? withContainers(classes.get(host.classIndex)?.visibility ?? "visible", host, (i) => classes.get(i)?.visibility) : "visible";
+      if (hostVisibility === "hidden") continue;
+      // a plan viewport's shapes land on the sheet, so dashes and markers are paper sized
+      const paper = vp.uncropped ? layer.scale : 1;
+      const crop = vp.uncropped ? undefined : vp.clip;
+      for (const shown of vp.layers) {
+        if (shown.visibility === "hidden") continue;
+        const vpClasses = shown.via?.classes ?? vp.classes;
+        const m = shown.via ? composeAffine(vp.m, shown.via.m) : vp.m;
+        const shownObjects = doc.objects(shown.id);
+        const kids = childrenByParent(shownObjects);
+        for (const obj of shownObjects) {
+          // a data visualisation can change the pen
+          const style = vp.styles?.get(obj.id);
+          const lineStyle = style?.lineStyle ?? obj.attrs?.lineStyle;
+          if (!obj.shape) continue;
+          const cls = classes.get(obj.classIndex);
+          const own = vpClasses.get(obj.classIndex) ?? cls?.visibility ?? "visible";
+          const visibility = withContainers(own, obj, (i) => vpClasses.get(i) ?? classes.get(i)?.visibility);
+          if (visibility === "hidden") continue;
+          const place = (s: Shape): Shape => mapShape(s, m);
+          const hole = obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId));
+          add({
+            classIndex: obj.classIndex,
+            className: cls?.name ?? obj.className,
+            classGrayed: cls?.visibility === "grayed",
+            shape: place(obj.shape),
+            scale: paper,
+            lineStyle,
+            attrs: obj.attrs,
+            wireframe: !!obj.wireframe,
+            style,
+            hole,
+            nested: obj.parentId !== null,
+            holes: placedHoles(holesOf(obj, kids.get(obj.id)), place),
+            fillMap: obj.fillMap,
+            hatchMap: obj.fillMap ? mapFill(obj.fillMap, m) : undefined,
+            patternScale: obj.patternScale,
+            markers: obj.markers,
+            clip: crop,
+            shadow: shadowRef(obj.shadow),
+            fade: visibility === "grayed" || shown.visibility === "grayed" || hostVisibility === "grayed",
+            own: false,
+          });
+        }
+      }
+    }
+    out.push(meshes.length ? { name: layer.name, title: layer.title, entries, meshes } : { name: layer.name, title: layer.title, entries });
+  }
+
+  const colors = [...colourIndexes].map((index) => ({ index, css: doc.color(index) }));
+  const lineTypes = doc.lineTypes().map((t: LineType) => ({ style: t.style, dashes: [...t.dashes] }));
+  // a picture fill: a negative fill pattern that names no hatch and has a picture record (pictureFill)
+  const hatched = new Set(hatches.map((h) => h.index));
+  const pictures: NonNullable<SvgGather["pictures"]> = [];
+  const seenPictures = new Set<number>();
+  for (const l of out) {
+    for (const e of l.entries) {
+      const fp = e.wireframe || !e.attrs ? 0 : (e.style?.fillPattern ?? e.attrs.fillPattern);
+      if (fp >= 0 || hatched.has(-fp) || seenPictures.has(-fp)) continue;
+      seenPictures.add(-fp);
+      const colour = doc.pictureFill(-fp);
+      const image = doc.pictureImage(-fp);
+      if (colour !== null || image !== null) pictures.push({ index: -fp, colour, image });
+    }
+  }
+  const g: SvgGather = { layers: out, shadows, colors, lineTypes, fonts: [...doc.fonts()], hatches, stops };
+  if (pictures.length) g.pictures = pictures;
+  return g;
+}
+
+/** The placed points of each hole that is a polyline-like shape (an arc is not a hole's fill). */
+function placedHoles(holes: readonly ObjectInfo[], place: (s: Shape) => Shape): Pt[][] {
+  return holes.flatMap((h) => (h.shape && "points" in h.shape ? [(place(h.shape) as Shape & { points: Pt[] }).points] : []));
+}
+
+/** Standalone SVG document of the given layers, in the order given. */
 export function exportSvg(doc: VwxDocument, layerIds: string[]): string {
   return exportSvgParts(doc, layerIds).join("");
 }
 
-/** The SVG document in pieces, which join to the text exportSvg gives; a big drawing's file is written from these. */
+/**
+ * The fewest objects a drawing has for svg.wasm (op 40, the flat wire) to write it. Measured in svgExportRoute.check.ts
+ * (2026-12-18, solo, fresh processes, ROUTE_FIRSTS=9; the module's first call after warmHere, as the editor has it, and
+ * warm): from 7 objects the module wins both (a 7-object drawing 0.30 against 1.17 ms first, 0.23 against 1.04 warm; 43
+ * objects 0.60 to 0.72 against 0.68 to 0.87 first, 0.42 to 0.45 against 0.56 to 0.91 warm), and every public sample
+ * above it wins (1,242 to 4,924 objects). 0 and 1 objects lose (0.10 to 0.11 against 0.06 to 0.07 ms first), so the gate is 7.
+ */
+export const MODULE_SVG_MIN_ENTRIES = 7;
+
+/** The objects a gathered drawing draws, every layer's. */
+export function svgEntries(g: SvgGather): number {
+  let n = 0;
+  for (const l of g.layers) n += l.entries.length;
+  return n;
+}
+
+/**
+ * The objects lookOf draws a hatch's lines in: filled (not a wireframe solid, not a hole, opaque at all) with a fill that
+ * names a hatch the drawing has. The writer's own reading of an object's fill, counted once over the gathered objects.
+ */
+export function svgHatched(g: SvgGather): number {
+  const have = new Set(g.hatches.map((h) => h.index));
+  let n = 0;
+  for (const l of g.layers) {
+    for (const e of l.entries) {
+      const a = e.attrs;
+      if (!a || e.wireframe || e.hole || a.fillOpacity <= 0) continue;
+      const fill = e.style?.fillPattern ?? a.fillPattern;
+      if (fill < 0 && have.has(-fill)) n++;
+    }
+  }
+  return n;
+}
+
+/** The route's gate: whether svg.wasm writes this gathered drawing (see MODULE_SVG_MIN_ENTRIES). */
+export function moduleWritesSvg(g: SvgGather): boolean {
+  return svgEntries(g) >= MODULE_SVG_MIN_ENTRIES && !g.pictures?.length && !g.layers.some((l) => l.meshes?.length);
+}
+
+/**
+ * Whether the drawing has what only the TypeScript writer draws: a mesh's plan lines (planLinesSvg) or a picture fill
+ * (its average colour and tiles). vwx.wasm's held export and svg.wasm don't draw them yet, so such a drawing is written here.
+ */
+function needsTypeScript(doc: VwxDocument): boolean {
+  return doc.layers().some((l) => doc.objects(l.id).some((o) => (!o.shape && !!o.planLines) || (!!o.attrs && o.attrs.fillPattern < 0 && (doc.pictureFill(-o.attrs.fillPattern) !== null || doc.pictureImage(-o.attrs.fillPattern) !== null))));
+}
+
+/** A mesh's pen as lookOf gives an object's: its line weight on paper times `scale`, never thinner than a hairline. */
+function meshPen(doc: VwxDocument, obj: ObjectInfo, style: StyleOverride | undefined, scale: number): Pen | null {
+  const a = obj.attrs;
+  if (!drawsPenTs(a)) return null;
+  const ink = xmlEscape(style?.pen ?? (a ? doc.color(a.penFore) : DEFAULT_STROKE));
+  return { color: ink, width: Math.max(a ? a.lineWeight * MM_PER_MIL : 0, MIN_LINE_MM) * scale, opacity: a ? Math.min(1, Math.max(0, a.penOpacity / 100)) : 1 };
+}
+
+/**
+ * The SVG document in pieces, which join to the text exportSvg gives; a big drawing's file is written from these. A
+ * drawing whose module holds it ready is written there whole (exportSvgHeld). Else a drawing moduleWritesSvg takes is
+ * written by svg.wasm when the program has handed the slot the module (the same text; a case the module hands back,
+ * such as a lone surrogate, is written here).
+ */
 export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
-  const layers = doc.layers();
-  const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
-  const lineTypes = new Map(doc.lineTypes().map((t): [number, LineType] => [t.style, t]));
+  const held = needsTypeScript(doc) ? null : exportSvgHeld(doc, layerIds);
+  if (held) return held;
+  const g = gatherSvg(doc, layerIds);
+  if (wasm.inUse() && moduleWritesSvg(g)) {
+    const out = wasm.call(40, flatGather(g));
+    if (out !== NO_WASM) return out as string[];
+  }
+  return svgFromGather(g);
+}
+
+/**
+ * The flat wire for op 40 (svg_write.rs's flat_entries reads it): each layer's objects as typed rows, the shapes' points
+ * as one Float64Array, the class and text strings as a string table. An object a row can't say exactly (a style, clip,
+ * holes, fill mapping, markers, a shape kind or key outside the flat kinds (IGNORED_KEYS aside), an attribute or flag of
+ * the wrong type) goes whole in `rest`, as Entry::from_value reads it, so the module's Entry is the TypeScript's for
+ * every object. Row slots are read by flat_entry in svg_write.rs; keep the two in step.
+ */
+export const FLAT_W = 40;
+const FLAT_KINDS = ["line", "rect", "polygon", "polyline", "locus", "arc", "text"] as const;
+const FL_GRAYED = 1;
+const FL_WIREFRAME = 2;
+const FL_HOLE = 4;
+const FL_NESTED = 8;
+const FL_FADE = 16;
+const FL_OWN = 32;
+const FL_LINE_STYLE = 64;
+const FL_SHADOW = 128;
+const FL_PATTERN_SCALE = 256;
+/** the object has a crop: its clip's offset is in row slot 38 of the layer's clips */
+const FL_CLIP = 512;
+const FL_BBOX = 1024;
+const FL_CLOSED = 2048;
+const FL_REST = 4096;
+const TXF_STYLE = 1;
+const TXF_BOLD = 2;
+const TXF_BOLD_ON = 4;
+const TXF_ITALIC = 8;
+const TXF_ITALIC_ON = 16;
+const TXF_UNDERLINE = 32;
+const TXF_UNDERLINE_ON = 64;
+/** the text has a font index (row slot 34); without it the fixed family is drawn */
+const TXF_FONT = 128;
+const BASE_KEYS = ["kind", "points", "closed", "bbox"];
+const ARC_KEYS = ["center", "rx", "ry", "startAngle", "sweepAngle"];
+const TEXT_KEYS = ["text", "anchor", "textSize", "textAngle", "hAlign", "vAlign", "fontIndex", "textStyle", "bold", "italic", "underline"];
+/**
+ * Shape keys the writer never reads: a polyline's vertices (its points are its outline), a rounded rectangle's roundRect
+ * (its points are the rounded outline), a text's lines (the writer lays text out from its text and anchor). An object
+ * carrying them is flat all the same, and the writer draws it as it draws the rest (checked on the drawings of
+ * svgExportRoute.check.ts). Measured on made-up drawings: without them 43% of the objects went to the generic wire.
+ */
+const IGNORED_KEYS = ["vertices", "roundRect", "lines"];
+
+const isNum = (v: unknown): v is number => typeof v === "number";
+const isBool = (v: unknown): v is boolean => typeof v === "boolean";
+const absent = (v: unknown): boolean => v === undefined || v === null;
+/**
+ * Whether `p` is a point the writer reads: an object whose x and y are numbers. The writer reads no other key of a point,
+ * so a point with more keys is drawn the same, and the flat gather need not count a point's keys (a for-in per point).
+ */
+const isPt = (p: unknown): boolean => {
+  if (typeof p !== "object" || p === null) return false;
+  const q = p as { x?: unknown; y?: unknown };
+  return isNum(q.x) && isNum(q.y);
+};
+
+type Pt2 = { x: number; y: number };
+const BASE_SHAPE_KEYS: readonly string[] = BASE_KEYS;
+const ARC_SHAPE_KEYS: readonly string[] = [...BASE_KEYS, ...ARC_KEYS];
+const TEXT_SHAPE_KEYS: readonly string[] = [...BASE_KEYS, ...TEXT_KEYS];
+
+/**
+ * The flat kind code of an object's shape (its index in FLAT_KINDS), or -1 when the shape needs the generic wire: a kind
+ * outside the flat kinds, a key the writer doesn't have (IGNORED_KEYS aside), or a field of the wrong type. The checks
+ * read the shape without making its copy (flatLayer reads the fields it writes).
+ */
+function flatCode(s: unknown): number {
+  if (typeof s !== "object" || s === null) return -1;
+  const o = s as Record<string, unknown>;
+  const code = FLAT_KINDS.indexOf(o.kind as (typeof FLAT_KINDS)[number]);
+  if (code < 0 || !Array.isArray(o.points) || !o.points.every(isPt)) return -1;
+  if (!(o.closed === undefined || isBool(o.closed))) return -1;
+  const allowed = code === 5 ? ARC_SHAPE_KEYS : code === 6 ? TEXT_SHAPE_KEYS : BASE_SHAPE_KEYS;
+  for (const k in o) {
+    if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
+    if (!allowed.includes(k) && !IGNORED_KEYS.includes(k)) return -1;
+  }
+  if (!absent(o.bbox)) {
+    const b = o.bbox as Record<string, unknown>;
+    if (typeof b !== "object" || !isNum(b.x0) || !isNum(b.y0) || !isNum(b.x1) || !isNum(b.y1)) return -1;
+  }
+  if (code === 5) {
+    if (!isPt(o.center) || !isNum(o.rx) || !isNum(o.ry) || !isNum(o.startAngle) || !isNum(o.sweepAngle)) return -1;
+  } else if (code === 6) {
+    if (typeof o.text !== "string" || !isPt(o.anchor)) return -1;
+    if (!isNum(o.textSize) || !isNum(o.textAngle) || !isNum(o.hAlign) || !isNum(o.vAlign)) return -1;
+    // a text with no font index is drawn in the fixed family (familyOf): the flat row says so with TXF_FONT
+    if (!(absent(o.fontIndex) || isNum(o.fontIndex))) return -1;
+    if (!(absent(o.textStyle) || isNum(o.textStyle))) return -1;
+    if (!(absent(o.bold) || isBool(o.bold)) || !(absent(o.italic) || isBool(o.italic)) || !(absent(o.underline) || isBool(o.underline))) return -1;
+  }
+  return code;
+}
+
+/** A text's optional flag as the row reads it: undefined when absent, else the boolean. */
+function optBool(v: unknown): boolean | undefined {
+  return absent(v) ? undefined : (v as boolean);
+}
+
+/** One layer's objects as the flat wire has them (see flatGather). Plain loops and no per-object copies: the flat gather is the module's whole crossing cost. */
+export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Float64Array; pts: Float64Array; clips: Float64Array; strs: string[]; rest: unknown[] } {
+  const entries = l.entries;
+  const rows = new Float64Array(entries.length * FLAT_W);
+  const pts: number[] = [];
+  // each distinct crop once (by its object): x0 y0 x1 y1, then its outline's point count (-1 when it has none) and the points
+  const clips: number[] = [];
+  const clipAt = new Map<object, number>();
+  const strs: string[] = [];
+  const strIndex = new Map<string, number>();
+  const intern = (s: string): number => {
+    let i = strIndex.get(s);
+    if (i === undefined) {
+      i = strs.length;
+      strs.push(s);
+      strIndex.set(s, i);
+    }
+    return i;
+  };
+  const rest: unknown[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]!;
+    const o = i * FLAT_W;
+    const code = flatCode(e.shape);
+    const a = e.attrs as unknown as Record<string, unknown> | null;
+    const flat =
+      code >= 0 &&
+      isNum(e.classIndex) && isNum(e.scale) && typeof e.className === "string" &&
+      isBool(e.classGrayed) && isBool(e.wireframe) && isBool(e.hole) && isBool(e.nested) && isBool(e.fade) && isBool(e.own) &&
+      absent(e.style) && (absent(e.clip) || isFlatClip(e.clip)) && absent(e.fillMap) && absent(e.hatchMap) && absent(e.markers) &&
+      (absent(e.holes) || (Array.isArray(e.holes) && e.holes.length === 0)) &&
+      (absent(e.lineStyle) || isNum(e.lineStyle)) && (absent(e.shadow) || isNum(e.shadow)) && (absent(e.patternScale) || isNum(e.patternScale)) &&
+      typeof a === "object" && a !== null &&
+      isNum(a.lineStyle) && isNum(a.lineWeight) && isNum(a.penFore) && isNum(a.fillBack) && isNum(a.fillFore) && isNum(a.fillPattern) && isNum(a.fillOpacity) && isNum(a.penOpacity);
+    if (!flat) {
+      rows[o + 1] = FL_REST;
+      rest.push([i, e]);
+      continue;
+    }
+    const s = e.shape as unknown as Record<string, unknown>;
+    const pl = s.points as Pt2[];
+    const hasBox = !absent(s.bbox);
+    let flags = 0;
+    if (e.classGrayed) flags |= FL_GRAYED;
+    if (e.wireframe) flags |= FL_WIREFRAME;
+    if (e.hole) flags |= FL_HOLE;
+    if (e.nested) flags |= FL_NESTED;
+    if (e.fade) flags |= FL_FADE;
+    if (e.own) flags |= FL_OWN;
+    if (!absent(e.lineStyle)) flags |= FL_LINE_STYLE;
+    if (!absent(e.shadow)) flags |= FL_SHADOW;
+    if (!absent(e.patternScale)) flags |= FL_PATTERN_SCALE;
+    if (hasBox) flags |= FL_BBOX;
+    if (s.closed === true) flags |= FL_CLOSED;
+    if (!absent(e.clip)) {
+      const c = e.clip as unknown as { x0: number; y0: number; x1: number; y1: number; outline?: readonly Pt2[] | null };
+      let at = clipAt.get(c);
+      if (at === undefined) {
+        at = clips.length;
+        clipAt.set(c, at);
+        clips.push(c.x0, c.y0, c.x1, c.y1, absent(c.outline) ? -1 : c.outline!.length);
+        if (!absent(c.outline)) for (const p of c.outline!) clips.push(p.x, p.y);
+      }
+      flags |= FL_CLIP;
+      rows[o + 38] = at;
+    }
+    rows[o] = e.classIndex;
+    rows[o + 1] = flags;
+    rows[o + 2] = e.scale;
+    rows[o + 3] = (e.lineStyle as number | undefined) ?? 0;
+    rows[o + 4] = (e.shadow as number | undefined) ?? 0;
+    rows[o + 5] = (e.patternScale as number | undefined) ?? 0;
+    rows[o + 6] = a.lineStyle as number;
+    rows[o + 7] = a.lineWeight as number;
+    rows[o + 8] = a.penFore as number;
+    rows[o + 9] = a.fillBack as number;
+    rows[o + 10] = a.fillFore as number;
+    rows[o + 11] = a.fillPattern as number;
+    rows[o + 12] = a.fillOpacity as number;
+    rows[o + 13] = a.penOpacity as number;
+    rows[o + 14] = code;
+    rows[o + 15] = pts.length / 2;
+    rows[o + 16] = pl.length;
+    for (let k = 0; k < pl.length; k++) pts.push(pl[k]!.x, pl[k]!.y);
+    if (hasBox) {
+      const b = s.bbox as { x0: number; y0: number; x1: number; y1: number };
+      rows[o + 17] = b.x0;
+      rows[o + 18] = b.y0;
+      rows[o + 19] = b.x1;
+      rows[o + 20] = b.y1;
+    }
+    rows[o + 21] = intern(e.className);
+    if (code === 5) {
+      const c = s.center as Pt2;
+      rows[o + 22] = c.x;
+      rows[o + 23] = c.y;
+      rows[o + 24] = s.rx as number;
+      rows[o + 25] = s.ry as number;
+      rows[o + 26] = s.startAngle as number;
+      rows[o + 27] = s.sweepAngle as number;
+    } else if (code === 6) {
+      const at = s.anchor as Pt2;
+      rows[o + 28] = at.x;
+      rows[o + 29] = at.y;
+      rows[o + 30] = s.textSize as number;
+      rows[o + 31] = s.textAngle as number;
+      rows[o + 32] = s.hAlign as number;
+      rows[o + 33] = s.vAlign as number;
+      rows[o + 34] = (s.fontIndex as number | undefined) ?? 0;
+      const style = absent(s.textStyle) ? undefined : (s.textStyle as number);
+      const bold = optBool(s.bold);
+      const italic = optBool(s.italic);
+      const underline = optBool(s.underline);
+      rows[o + 35] = style ?? 0;
+      rows[o + 36] = intern(s.text as string);
+      let tf = 0;
+      if (!absent(s.fontIndex)) tf |= TXF_FONT;
+      if (style !== undefined) tf |= TXF_STYLE;
+      if (bold !== undefined) tf |= TXF_BOLD;
+      if (bold) tf |= TXF_BOLD_ON;
+      if (italic !== undefined) tf |= TXF_ITALIC;
+      if (italic) tf |= TXF_ITALIC_ON;
+      if (underline !== undefined) tf |= TXF_UNDERLINE;
+      if (underline) tf |= TXF_UNDERLINE_ON;
+      rows[o + 37] = tf;
+    }
+  }
+  return { name: l.name, title: l.title, rows, pts: Float64Array.from(pts), clips: Float64Array.from(clips), strs, rest };
+}
+
+/** A crop the flat row can carry: its four numbers, and an outline (when it has one) of points. */
+function isFlatClip(c: unknown): boolean {
+  if (typeof c !== "object" || c === null) return false;
+  const q = c as Record<string, unknown>;
+  if (!(isNum(q.x0) && isNum(q.y0) && isNum(q.x1) && isNum(q.y1))) return false;
+  return absent(q.outline) || (Array.isArray(q.outline) && q.outline.every(isPt));
+}
+
+/** The gather as op 40 takes it: every layer in the flat wire, the rest of the gather as it is. */
+export function flatGather(g: SvgGather): Omit<SvgGather, "layers"> & { layers: ReturnType<typeof flatLayer>[] } {
+  return { ...g, layers: g.layers.map(flatLayer) };
+}
+
+/**
+ * svg.wasm's writer warm-up (format's WasmSlot.warmWith; the editor runs it when File > Export opens, formatWarm.ts's
+ * warmExports): one of each flat kind (a rectangle, a line, an arc, a text) written by op 40, so the writer's code and the
+ * flat reader are compiled before the first Export SVG. Made up here, from no drawing.
+ */
+const WARM_ATTRS = { lineStyle: 2, lineWeight: 25, penFore: 0, fillBack: 0, fillFore: 0, fillPattern: 0, fillOpacity: 100, penOpacity: 100 };
+const WARM_BOX = { x0: 0, y0: 0, x1: 100, y1: 50 };
+const warmEntry = (shape: unknown): SvgEntry => ({
+  classIndex: 0,
+  className: "Warm",
+  classGrayed: false,
+  shape: shape as Shape,
+  scale: 1,
+  lineStyle: undefined,
+  attrs: WARM_ATTRS as unknown as Attributes,
+  wireframe: false,
+  style: undefined,
+  hole: false,
+  nested: false,
+  holes: [],
+  fillMap: undefined,
+  hatchMap: undefined,
+  patternScale: undefined,
+  markers: undefined,
+  clip: undefined,
+  shadow: undefined,
+  fade: false,
+  own: false,
+});
+const WARM_GATHER: SvgGather = {
+  layers: [
+    {
+      name: "Warm",
+      title: "",
+      entries: [
+        warmEntry({ kind: "rect", points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 50 }], closed: true, bbox: WARM_BOX }),
+        warmEntry({ kind: "line", points: [{ x: 0, y: 0 }, { x: 100, y: 50 }], closed: false, bbox: WARM_BOX }),
+        warmEntry({ kind: "polygon", points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 40 }], closed: true, bbox: WARM_BOX }),
+        warmEntry({ kind: "polyline", points: [{ x: 0, y: 0 }, { x: 30, y: 40 }, { x: 100, y: 10 }], closed: false, bbox: WARM_BOX }),
+        warmEntry({ kind: "locus", points: [{ x: 10, y: 10 }], closed: false, bbox: WARM_BOX }),
+        warmEntry({ kind: "arc", points: [], closed: false, bbox: WARM_BOX, center: { x: 50, y: 25 }, rx: 25, ry: 25, startAngle: 0, sweepAngle: 360 }),
+        warmEntry({ kind: "text", points: [], closed: false, bbox: WARM_BOX, text: "Warm", anchor: { x: 0, y: 0 }, textSize: 2, textAngle: 0, hAlign: 0, vAlign: 0, fontIndex: 0 }),
+      ],
+    },
+  ],
+  shadows: [],
+  colors: [],
+  lineTypes: [],
+  fonts: ["Arial"],
+  hatches: [],
+  stops: [],
+};
+wasm.warmWith(() => [[40, flatGather(WARM_GATHER)]]);
+export { wasm };
+
+/** A document whose module can write the SVG itself (the vwx package's Model). */
+interface HoldsSvg {
+  exportSvgHeld(layerIds: readonly string[], warmOnly: boolean): string[] | null;
+  warmHeldExport(kind: "pdf" | "svg" | "page" | "dxf"): void;
+}
+
+/**
+ * The fewest objects a drawing has for exportSvgParts to go to its module: any drawing with something in it. Warmed,
+ * the module is faster at every size measured (svgHeldExport.check.ts; from 1 object, 0.0025 against 0.0028 ms warm and
+ * 0.07 to 0.12 against 0.96 on the first export), so there is no size gate; a drawing with no objects has nothing for it.
+ */
+export const SVG_HELD_MIN_OBJECTS = 1;
+
+/**
+ * Whether `doc` has SVG_HELD_MIN_OBJECTS objects, counted over its layers until it has. At one object a Model answers without
+ * building its TypeScript object index (Model.hasObjects: from the layer records, the same drawings), which the held
+ * route stays off: on a drawing just opened, reading layers() and objects() here built it, about half of the warm-up
+ * (2026-12-14, fresh processes, median of 5: the largest public sample's 151 to 165 ms now 59 to 76, 100,000 made-up
+ * objects' 516 to 566 now 212 to 250; vwx's heldGates.check.ts holds the gate to the old one).
+ */
+function bigEnoughToHold(doc: VwxDocument): boolean {
+  const has = (doc as unknown as Partial<{ hasObjects(): boolean }>).hasObjects;
+  if (SVG_HELD_MIN_OBJECTS === 1 && typeof has === "function") return has.call(doc);
+  let n = 0;
+  for (const l of doc.layers()) if ((n += doc.objects(l.id).length) >= SVG_HELD_MIN_OBJECTS) return true;
+  return false;
+}
+
+/**
+ * exportSvgParts made in one call by vwx.wasm from its own copy of the drawing (vwx's rust/src/svg_held.rs, then the
+ * writer svg.wasm runs too, svg_write.rs): the same parts, with nothing gathered crossing over. It goes there only when
+ * the module has the drawing's object index built, or kept from before an edit and patched (warmExportSvg builds it
+ * while the Export SVG dialog is open), and the drawing has SVG_HELD_MIN_OBJECTS objects. `always` sends it whatever
+ * the drawing (the checks). Null when the TypeScript writes it: a document that isn't a Model, or anything the module
+ * hands over.
+ */
+export function exportSvgHeld(doc: VwxDocument, layerIds: readonly string[], always = false): string[] | null {
+  const holds = doc as unknown as Partial<HoldsSvg>;
+  if (typeof holds.exportSvgHeld !== "function") return null;
+  if (!always && !bigEnoughToHold(doc)) return null;
+  return holds.exportSvgHeld(layerIds, !always);
+}
+
+/**
+ * Readies the module for exportSvgParts on `doc` while the user chooses (the Export SVG dialog): its copy of the
+ * drawing and object index made now, which exportSvgHeld's gate then finds built. Nothing for a drawing exportSvgHeld
+ * leaves to the TypeScript anyway (not a Model, under SVG_HELD_MIN_OBJECTS). The index is the one Export PDF uses, kept
+ * for the drawing's later exports.
+ */
+export function warmExportSvg(doc: VwxDocument): void {
+  const holds = doc as unknown as Partial<HoldsSvg>;
+  if (typeof holds.warmHeldExport !== "function" || !bigEnoughToHold(doc)) return;
+  holds.warmHeldExport("svg");
+}
+
+/** exportSvgParts in the TypeScript alone, whatever the gate says (the route check compares the two). */
+export function exportSvgPartsTs(doc: VwxDocument, layerIds: string[]): string[] {
+  return svgFromGather(gatherSvg(doc, layerIds));
+}
+
+/** The SVG document in pieces from what gatherSvg read. Each layer is an Inkscape layer group holding one <g data-class> per class. */
+export function svgFromGather(g: SvgGather): string[] {
+  // with the module in use, the walk's paths are one call (operation 44), not one each; a drawing that holds the
+  // placeholder's character itself is written as before (each path a call), so a placeholder is never mistaken for text
+  if (!wasm.inUse() || holdsPathMark(g)) return svgFromGatherWalk(g);
+  const reqs: PathRequest[] = [];
+  deferred = reqs;
+  let parts: string[];
+  try {
+    parts = svgFromGatherWalk(g);
+  } finally {
+    deferred = null;
+  }
+  if (reqs.length === 0) return parts;
+  const text = pathTexts(reqs);
+  return parts.map((part) => (part.includes(PATH_OPEN) ? part.replace(PATH_SLOT, (_, k: string) => text[Number(k)]) : part));
+}
+
+/** Whether a gathered drawing holds the placeholder's character anywhere (its strings; typed arrays hold no text). */
+function holdsPathMark(v: unknown): boolean {
+  if (typeof v === "string") return v.includes(PATH_OPEN);
+  if (v === null || typeof v !== "object" || ArrayBuffer.isView(v)) return false;
+  if (v instanceof Map) {
+    for (const [k, x] of v) if (holdsPathMark(k) || holdsPathMark(x)) return true;
+    return false;
+  }
+  for (const x of Object.values(v)) if (holdsPathMark(x)) return true;
+  return false;
+}
+
+/** Every deferred path's text, in request order: svg.wasm's operation 44 (or the TypeScript, where it gives no answer). */
+function pathTexts(reqs: PathRequest[]): string[] {
+  const hdr: number[] = [];
+  const flat: number[] = [];
+  for (const r of reqs) {
+    hdr.push(r.hidden ? 1 : 0, r.closed ? 1 : 0, r.points.length, r.hidden ? r.hidden.length : 0);
+    if (r.hidden) for (const h of r.hidden) hdr.push(h);
+    for (const p of r.points) flat.push(p.x, p.y);
+  }
+  pathBatchCalls++;
+  pathBatchPaths += reqs.length;
+  const got = wasm.call(44, [hdr, flat]);
+  return reqs.map((r, k) => {
+    if (got !== NO_WASM && Array.isArray(got) && typeof got[k] === "string") return got[k] as string;
+    return (r.hidden ? visiblePathDataTs(r.points, r.hidden, r.closed) : pathDataTs(r.points, r.closed)) as string;
+  });
+}
+
+/** The walk that writes a drawing's file from its gathered data (svgFromGather defers its paths; see there). */
+function svgFromGatherWalk(g: SvgGather): string[] {
+  const colour = new Map(g.colors.map((c): [number, string] => [c.index, c.css]));
+  const cx: Ctx = {
+    colour: (i) => colour.get(i) ?? "#000000",
+    dashes: new Map(g.lineTypes.map((t): [number, number[]] => [t.style, t.dashes])),
+    fonts: g.fonts,
+    hatches: new Map(g.hatches.map((h): [number, HatchFill] => [h.index, h.hatch])),
+    shadows: g.shadows,
+    pictures: new Map((g.pictures ?? []).map((p): [number, { colour: string | null; image: PictureImage | null }] => [p.index, p])),
+  };
   const usedIds = new Set<string>();
   const boxes: BBox[] = [];
   const clips = new Map<string, ClipDef>();
@@ -60,15 +783,14 @@ export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
     ids: new Map(),
     defs: [],
     used: usedIds,
-    stops: new Map(doc.resources().flatMap((r): [number, GradientStop[]][] => (r.kind === "gradient" && r.gradient && r.gradient.length > 0 ? [[r.index, r.gradient]] : []))),
+    stops: new Map(g.stops.map((s): [number, GradientStop[]] => [s.index, s.stops])),
   };
   const groups: string[][] = [];
 
-  for (const layerId of layerIds) {
-    const layer = findLayer(layers, layerId);
+  for (const layer of g.layers) {
     const id = uniqueId(sanitizeId(layer.name), usedIds);
     const label = layer.title ? `${layer.name} (${layer.title})` : layer.name;
-    const body = renderLayer(doc, layer, classes, lineTypes, boxes, clips, filters, usedIds, paints);
+    const body = renderLayer(layer.entries, cx, boxes, clips, filters, usedIds, paints, layer.meshes);
     const group = [`<g id="${id}" inkscape:groupmode="layer" inkscape:label="${xmlEscape(label)}">`];
     for (const piece of body) group.push(piece);
     group.push("</g>\n");
@@ -106,6 +828,17 @@ export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
   return joinParts(out, "");
 }
 
+/** The writer's document data by name: colours, dash styles, hatches and fonts, as the pure step reads them. */
+interface Ctx {
+  shadows: readonly DropShadow[];
+  colour: (index: number) => string;
+  dashes: ReadonlyMap<number, number[]>;
+  fonts: readonly string[];
+  hatches: ReadonlyMap<number, HatchFill>;
+  /** each picture fill's average colour and image, as gathered */
+  pictures: ReadonlyMap<number, { colour: string | null; image: PictureImage | null }>;
+}
+
 /** One object's drawing in its class group, with the shadow it casts there. */
 interface Frag {
   svg: string;
@@ -122,109 +855,51 @@ interface ClipDef {
 }
 
 function renderLayer(
-  doc: VwxDocument,
-  layer: LayerInfo,
-  classes: Map<number, ClassInfo>,
-  lineTypes: Map<number, LineType>,
+  entries: readonly SvgEntry[],
+  cx: Ctx,
   boxes: BBox[],
   clips: Map<string, ClipDef>,
   filters: string[],
   usedIds: Set<string>,
   paints: Paints,
+  meshes: readonly SvgMesh[] = [],
 ): string[] {
   const byClass = new Map<number, { name: string; grayed: boolean; frags: Frag[] }>();
-  // sections and details draw from their caches, which their data visualisations can restyle
-  const styles = layer.kind === "sheet" ? doc.viewportStyles(layer.id) : null;
-  const hatches = hatchesOf(doc);
-  const ownObjects = doc.objects(layer.id);
-  const ownKids = childrenByParent(ownObjects);
-  for (const obj of ownObjects) {
-    const shape = obj.shape;
-    if (!shape && !obj.planLines) continue;
-    const style = styles?.get(obj.id);
-    const lineStyle = style?.lineStyle ?? obj.attrs?.lineStyle;
-    const cls = classes.get(obj.classIndex);
-    if (withContainers(cls?.visibility ?? "visible", obj, (i) => classes.get(i)?.visibility) === "hidden") continue;
-    if (!shape) {
-      // a mesh, as Top/Plan shows it: its plan lines in its pen
-      const pen = lookOf(doc, obj, style, layer.scale, hatches, false, [], (s) => s, (f) => f, null).pen;
-      const plan = pen ? planLinesSvg(obj, pen, null) : null;
-      if (!plan) continue;
-      let group = byClass.get(obj.classIndex);
-      if (!group) {
-        group = { name: cls?.name ?? obj.className, grayed: cls?.visibility === "grayed", frags: [] };
-        byClass.set(obj.classIndex, group);
-      }
-      boxes.push(plan.box);
-      group.frags.push({ svg: obj.clip ? cropped(plan.svg, obj.clip, clips, usedIds) : plan.svg, shadow: undefined, perInch: PAPER_INCH_MM * layer.scale, box: plan.box });
-      continue;
-    }
-    const look = lookOf(doc, obj, style, layer.scale, hatches, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, ownKids.get(obj.id)), (s) => s, (f) => f, paints);
-    if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
-    const dash = dashPattern(lineStyle, lineTypes, layer.scale);
-    const outline = shapeSvg(shape, look, dash, doc.fonts(), paints);
-    if (outline === null) continue;
-    const frag = outline + (look.pen ? markersSvg(obj, shape, look.pen, layer.scale) : "");
-    let group = byClass.get(obj.classIndex);
+  for (const m of meshes) {
+    let group = byClass.get(m.classIndex);
     if (!group) {
-      group = { name: cls?.name ?? obj.className, grayed: cls?.visibility === "grayed", frags: [] };
-      byClass.set(obj.classIndex, group);
+      group = { name: m.className, grayed: m.classGrayed, frags: [] };
+      byClass.set(m.classIndex, group);
     }
-    const b = shownBounds(shape, obj.clip);
-    if (b) boxes.push(b);
-    const svg = obj.clip ? cropped(frag, obj.clip, clips, usedIds) : frag;
-    group.frags.push({ svg, shadow: obj.shadow, perInch: PAPER_INCH_MM * layer.scale, box: b });
+    boxes.push(m.box);
+    group.frags.push({ svg: m.clip ? cropped(m.svg, m.clip, clips, usedIds) : m.svg, shadow: undefined, perInch: PAPER_INCH_MM * m.scale, box: m.box });
   }
-  // plan viewports draw the design layers they list, and design-layer viewports the layers they
-  // show, with their own class visibility
-  for (const vp of doc.viewports(layer.id)) {
-    const host = vp.uncropped ? doc.object(vp.id) : null;
-    const hostVisibility = host ? withContainers(classes.get(host.classIndex)?.visibility ?? "visible", host, (i) => classes.get(i)?.visibility) : "visible";
-    if (hostVisibility === "hidden") continue;
-    // a plan viewport's shapes land on the sheet, so dashes and markers are paper sized
-    const paper = vp.uncropped ? layer.scale : 1;
-    const crop = vp.uncropped ? undefined : vp.clip;
-    for (const shown of vp.layers) {
-      if (shown.visibility === "hidden") continue;
-      const vpClasses = shown.via?.classes ?? vp.classes;
-      const m = shown.via ? composeAffine(vp.m, shown.via.m) : vp.m;
-      const shownObjects = doc.objects(shown.id);
-      const kids = childrenByParent(shownObjects);
-      for (const obj of shownObjects) {
-        // a data visualisation can change the pen
-        const style = vp.styles?.get(obj.id);
-        const lineStyle = style?.lineStyle ?? obj.attrs?.lineStyle;
-        if (!obj.shape) continue;
-        const cls = classes.get(obj.classIndex);
-        const own = vpClasses.get(obj.classIndex) ?? cls?.visibility ?? "visible";
-        const visibility = withContainers(own, obj, (i) => vpClasses.get(i) ?? classes.get(i)?.visibility);
-        if (visibility === "hidden") continue;
-        const shape = mapShape(obj.shape, m);
-        // a gradient's layout is in the drawing's own coordinates, so a viewport's objects keep the flat colour
-        const look = lookOf(doc, obj, style, paper, hatches, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, kids.get(obj.id)), (s) => mapShape(s, m), (f) => mapFill(f, m), null);
-        if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
-        const outline = shapeSvg(shape, look, dashPattern(lineStyle, lineTypes, paper), doc.fonts(), paints);
-        if (outline === null) continue;
-        const frag = outline + (look.pen ? markersSvg(obj, shape, look.pen, paper) : "");
-        let group = byClass.get(obj.classIndex);
-        if (!group) {
-          group = { name: cls?.name ?? obj.className, grayed: cls?.visibility === "grayed", frags: [] };
-          byClass.set(obj.classIndex, group);
-        }
-        const grayed = (visibility === "grayed" || shown.visibility === "grayed" || hostVisibility === "grayed") && !group.grayed;
-        const faded = grayed ? `<g opacity="${GRAYED_OPACITY}">${frag}</g>` : frag;
-        const svg = crop ? cropped(faded, crop, clips, usedIds) : faded;
-        const b = shownBounds(shape, crop);
-        if (b) boxes.push(b);
-        group.frags.push({ svg, shadow: obj.shadow, perInch: PAPER_INCH_MM * paper, box: b });
-      }
+  for (const e of entries) {
+    const shape = e.shape;
+    const look = lookOf(e, cx, e.own ? paints : null);
+    if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
+    // per entity: the TypeScript body (dashPattern's module op 43 is kept for its check; a call crosses for ~3 µs)
+    const dash = dashPatternTs(e.lineStyle, cx.dashes, e.scale);
+    const outline = shapeSvg(shape, look, dash, cx, paints);
+    if (outline === null) continue;
+    const frag = outline + (look.pen ? markersSvg(e.markers, shape, look.pen, e.scale) : "");
+    let group = byClass.get(e.classIndex);
+    if (!group) {
+      group = { name: e.className, grayed: e.classGrayed, frags: [] };
+      byClass.set(e.classIndex, group);
     }
+    const grayed = e.fade && !group.grayed;
+    const faded = grayed ? `<g opacity="${GRAYED_OPACITY}">${frag}</g>` : frag;
+    const svg = e.clip ? cropped(faded, e.clip, clips, usedIds) : faded;
+    const b = shownBounds(shape, e.clip);
+    if (b) boxes.push(b);
+    group.frags.push({ svg, shadow: e.shadow === undefined ? undefined : cx.shadows[e.shadow], perInch: PAPER_INCH_MM * e.scale, box: b });
   }
   const out: string[] = [];
   for (const g of byClass.values()) {
     const opacity = g.grayed ? ` opacity="${GRAYED_OPACITY}"` : "";
     out.push(`<g data-class="${xmlEscape(g.name)}"${opacity}>`);
-    for (const piece of shadowed(doc, g.frags, filters, usedIds)) out.push(piece);
+    for (const piece of shadowed(g.frags, cx, filters, usedIds)) out.push(piece);
     out.push("</g>");
   }
   return out;
@@ -234,7 +909,7 @@ function renderLayer(
  * Frags joined, each run of consecutive ones with the same shadow (the parts of one plug-in or
  * group) in a group that casts it once, so overlapping parts don't darken it twice.
  */
-function shadowed(doc: VwxDocument, frags: Frag[], filters: string[], usedIds: Set<string>): string[] {
+function shadowed(frags: Frag[], cx: Ctx, filters: string[], usedIds: Set<string>): string[] {
   const out: string[] = [];
   for (let i = 0; i < frags.length; ) {
     const { shadow, perInch } = frags[i];
@@ -246,7 +921,7 @@ function shadowed(doc: VwxDocument, frags: Frag[], filters: string[], usedIds: S
       j++;
     } while (shadow && j < frags.length && frags[j].shadow === shadow && frags[j].perInch === perInch);
     const box = unionBounds(boxes);
-    if (shadow && box) out.push(`<g filter="url(#${shadowFilter(doc, shadow, perInch, box, filters, usedIds)})">`);
+    if (shadow && box) out.push(`<g filter="url(#${shadowFilter(cx, shadow, perInch, box, filters, usedIds)})">`);
     for (let k = i; k < j; k++) out.push(frags[k].svg);
     if (shadow && box) out.push("</g>");
     i = j;
@@ -259,7 +934,7 @@ function shadowed(doc: VwxDocument, frags: Frag[], filters: string[], usedIds: S
  * Gaussian of half the blur radius, as a canvas draws it, and the filter region is the
  * source's bounds grown by as far as the shadow reaches. Y is negated, as the drawing is.
  */
-function shadowFilter(doc: VwxDocument, s: DropShadow, perInch: number, box: BBox, filters: string[], usedIds: Set<string>): string {
+function shadowFilter(cx: Ctx, s: DropShadow, perInch: number, box: BBox, filters: string[], usedIds: Set<string>): string {
   const id = uniqueId("shadow", usedIds);
   const v = shadowOffset(s, perInch);
   const sigma = (s.blur * perInch) / 2;
@@ -269,7 +944,7 @@ function shadowFilter(doc: VwxDocument, s: DropShadow, perInch: number, box: BBo
     `<filter id="${id}" filterUnits="userSpaceOnUse" ${region} color-interpolation-filters="sRGB">` +
       `<feGaussianBlur in="SourceAlpha" stdDeviation="${num(sigma)}"/>` +
       `<feOffset dx="${num(v.x)}" dy="${num(-v.y)}" result="blur"/>` +
-      `<feFlood flood-color="${xmlEscape(doc.color(s.color))}" flood-opacity="${num(s.opacity / 100)}"/>` +
+      `<feFlood flood-color="${xmlEscape(cx.colour(s.color))}" flood-opacity="${num(s.opacity / 100)}"/>` +
       `<feComposite in2="blur" operator="in"/>` +
       `<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>` +
       `</filter>`,
@@ -340,9 +1015,47 @@ interface Look {
   textFill?: { corners: Pt[]; fill: Fill };
 }
 
-/** The hatch resources, by resource index: each one's ground colour and its line families. */
-function hatchesOf(doc: VwxDocument): Map<number, HatchFill> {
-  return new Map(doc.resources().flatMap((r): [number, HatchFill][] => (r.hatch ? [[r.index, r.hatch]] : [])));
+/**
+ * What `e` draws with, as the canvas does: a line `lineWeight` mils thick on paper (`scale` times
+ * that in the drawing, never thinner than a hairline), and a solid fill in its fill background
+ * colour, a hatch in its ground and a bitmap pattern in the mix of its two colours. A data
+ * visualisation's `style` changes them; a wireframe solid and a hole of a polyline are not filled.
+ */
+function lookOf(e: SvgEntry, cx: Ctx, paints: Paints | null): Look {
+  const base = e.attrs;
+  const style = e.style;
+  const a: Attributes | null = base ? { ...base, fillPattern: e.wireframe ? 0 : (style?.fillPattern ?? base.fillPattern), lineStyle: style?.lineStyle ?? base.lineStyle } : null;
+  const ink = xmlEscape(style?.pen ?? (a ? cx.colour(a.penFore) : DEFAULT_STROKE));
+  const pen: Pen | null = drawsPenTs(a)
+    ? { color: ink, width: Math.max(a ? a.lineWeight * MM_PER_MIL : 0, MIN_LINE_MM) * e.scale, opacity: a ? Math.min(1, Math.max(0, a.penOpacity / 100)) : 1 }
+    : null;
+  let fill: Fill | null = null;
+  let hatch = "";
+  if (a && a.fillPattern !== 0 && !e.hole && a.fillOpacity > 0) {
+    const lines = a.fillPattern < 0 ? cx.hatches.get(-a.fillPattern) : undefined;
+    const ground = lines?.background;
+    const bits = a.fillPattern > 1 ? fillPatternBitsTs(a.fillPattern) : null;
+    const back = style?.fillBack ?? cx.colour(a.fillBack);
+    // a picture fill paints its picture's average colour, not the object's own background (which these files leave black)
+    const picture = a.fillPattern < 0 && !lines ? (cx.pictures.get(-a.fillPattern) ?? null) : null;
+    const color = ground !== undefined ? cx.colour(ground) : (picture?.colour ?? (bits ? mixByBits(style?.fillFore ?? cx.colour(a.fillFore), back, bits) : back));
+    const open = e.holes;
+    // a picture fill tiles its picture at the object's fill mapping, and a gradient fill with its layout is the
+    // gradient element; a flat colour is the fallback
+    const tile = paints && picture?.image && e.hatchMap ? picturePaintOf(paints, picture.image, -a.fillPattern, e.hatchMap) : null;
+    const paint = tile ?? (paints && a.fillPattern < 0 && e.fillMap ? gradientPaint(paints, -a.fillPattern, e.fillMap) : null);
+    fill = { color: xmlEscape(color), opacity: Math.min(1, a.fillOpacity / 100), holes: open, ...(paint ? { paint } : {}) };
+    const rings = fillRings(e.shape, open);
+    if (lines && rings) {
+      // the hatch's lines, in the object's fill mapping (a viewport's mapped with it) at the layer's scale on a page hatch
+      const k = lines.page ? e.scale : (e.patternScale ?? 1);
+      hatch = hatchLinesSvg(cx, lines, rings, e.hatchMap, k, e.scale, Math.min(1, a.fillOpacity / 100));
+    }
+  }
+  // a text on a layer with a fill is painted over its frame in the fill's back colour, as the canvas paints it
+  const text = e.shape.kind === "text" && a && a.fillOpacity > 0 && textIsFilled(a.fillPattern, e.nested) ? textFillCorners(e.shape) : null;
+  const textFill = a && text ? { corners: text, fill: { color: xmlEscape(style?.fillBack ?? cx.colour(a.fillBack)), opacity: Math.min(1, a.fillOpacity / 100), holes: [] } } : null;
+  return { pen, fill, ink, hatch, ...(textFill ? { textFill } : {}) };
 }
 
 /** A fill mapping laid by an affine (a viewport's placement): its origin and axis points mapped, the rest kept. */
@@ -350,65 +1063,6 @@ function mapFill(f: FillMapping, m: Affine): FillMapping {
   return { ...f, origin: applyAffine(m, f.origin), u: applyAffine(m, f.u), v: applyAffine(m, f.v) };
 }
 
-/**
- * What `obj` draws with, as the canvas does: a line `lineWeight` mils thick on paper (`scale` times
- * that in the drawing, never thinner than a hairline), and a solid fill in its fill background
- * colour, a hatch in its ground and a bitmap pattern in the mix of its two colours. A data
- * visualisation's `style` changes them; a wireframe solid and a hole of a polyline are not filled.
- */
-function lookOf(
-  doc: VwxDocument,
-  obj: ObjectInfo,
-  style: StyleOverride | undefined,
-  scale: number,
-  hatches: ReadonlyMap<number, HatchFill>,
-  hole: boolean,
-  holes: readonly ObjectInfo[],
-  place: (s: Shape) => Shape,
-  placeFill: (f: FillMapping) => FillMapping,
-  paints: Paints | null,
-): Look {
-  const base = obj.attrs;
-  const a: Attributes | null = base ? { ...base, fillPattern: obj.wireframe ? 0 : (style?.fillPattern ?? base.fillPattern), lineStyle: style?.lineStyle ?? base.lineStyle } : null;
-  const ink = xmlEscape(style?.pen ?? (a ? doc.color(a.penFore) : DEFAULT_STROKE));
-  const pen: Pen | null = drawsPen(a)
-    ? { color: ink, width: Math.max(a ? a.lineWeight * MM_PER_MIL : 0, MIN_LINE_MM) * scale, opacity: a ? Math.min(1, Math.max(0, a.penOpacity / 100)) : 1 }
-    : null;
-  let fill: Fill | null = null;
-  let hatch = "";
-  if (a && a.fillPattern !== 0 && !hole && a.fillOpacity > 0) {
-    const lines = a.fillPattern < 0 ? hatches.get(-a.fillPattern) : undefined;
-    const ground = lines?.background;
-    const bits = a.fillPattern > 1 ? fillPatternBits(a.fillPattern) : null;
-    const back = style?.fillBack ?? doc.color(a.fillBack);
-    // a picture fill paints its picture's average colour, not the object's own background (which these files leave black)
-    const picture = a.fillPattern < 0 && !lines ? doc.pictureFill(-a.fillPattern) : null;
-    const color = ground !== undefined ? doc.color(ground) : picture ?? (bits ? mixByBits(style?.fillFore ?? doc.color(a.fillFore), back, bits) : back);
-    const open = holes.flatMap((h) => (h.shape && "points" in h.shape ? [place(h.shape).points] : []));
-    // a picture fill tiles its picture at the object's fill mapping, and a gradient fill with its layout is the
-    // gradient element; a flat colour is the fallback
-    const tile = paints && a.fillPattern < 0 && !lines && obj.fillMap ? picturePaint(paints, doc, -a.fillPattern, placeFill(obj.fillMap)) : null;
-    const paint = tile ?? (paints && a.fillPattern < 0 && obj.fillMap ? gradientPaint(paints, -a.fillPattern, obj.fillMap) : null);
-    fill = { color: xmlEscape(color), opacity: Math.min(1, a.fillOpacity / 100), holes: open, ...(paint ? { paint } : {}) };
-    const rings = obj.shape ? fillRings(place(obj.shape), open) : null;
-    if (lines && rings) {
-      // the hatch's lines, in the object's fill mapping (a viewport's mapped with it) at the layer's scale on a page hatch
-      const map = obj.fillMap ? placeFill(obj.fillMap) : undefined;
-      const k = lines.page ? scale : (obj.patternScale ?? 1);
-      hatch = hatchLinesSvg(doc, lines, rings, map, k, scale, Math.min(1, a.fillOpacity / 100));
-    }
-  }
-  // a text on a layer with a fill is painted over its frame in the fill's back colour, as the canvas paints it
-  const text = obj.shape?.kind === "text" && a && a.fillOpacity > 0 && textIsFilled(a.fillPattern, obj.parentId !== null) ? textFillCorners(place(obj.shape)) : null;
-  const textFill = a && text ? { corners: text, fill: { color: xmlEscape(style?.fillBack ?? doc.color(a.fillBack)), opacity: Math.min(1, a.fillOpacity / 100), holes: [] } } : null;
-  return { pen, fill, ink, hatch, ...(textFill ? { textFill } : {}) };
-}
-
-/**
- * The url of the gradient element for a gradient resource laid by `map`, made the first time it is asked
- * for. A linear gradient runs from the map's origin to its u end; a radial one is centred on the origin and
- * reaches u (its v axis is not drawn). Null when the gradient has no stops or no length: the flat colour is used.
- */
 /** The colour half way between two #rrggbb colours; a colour that is not one is taken as the first. */
 function halfway(a: string, b: string): string {
   if (!/^#[0-9a-f]{6}$/i.test(a) || !/^#[0-9a-f]{6}$/i.test(b)) return a;
@@ -418,6 +1072,11 @@ function halfway(a: string, b: string): string {
   return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
 }
 
+/**
+ * The url of the gradient element for a gradient resource laid by `map`, made the first time it is asked
+ * for. A linear gradient runs from the map's origin to its u end; a radial one is centred on the origin and
+ * reaches u (its v axis is not drawn). Null when the gradient has no stops or no length: the flat colour is used.
+ */
 export function gradientPaint(paints: Paints, index: number, map: FillMapping): string | null {
   const stops = paints.stops.get(index);
   const linear = map.shape !== 2;
@@ -461,6 +1120,11 @@ export function gradientPaint(paints: Paints, index: number, map: FillMapping): 
  */
 export function picturePaint(paints: Paints, doc: VwxDocument, index: number, map: FillMapping): string | null {
   const image = doc.pictureImage(index);
+  return image ? picturePaintOf(paints, image, index, map) : null;
+}
+
+/** picturePaint with the picture's image given. */
+function picturePaintOf(paints: Paints, image: PictureImage, index: number, map: FillMapping): string | null {
   const o = map.origin;
   const ux = map.u.x - o.x;
   const uy = map.u.y - o.y;
@@ -538,7 +1202,7 @@ function fillOf(fill: Fill): string {
   return `fill="${fill.paint ?? fill.color}"${fill.opacity < 1 ? ` fill-opacity="${num(fill.opacity)}"` : ""}${fill.holes.length ? ' fill-rule="evenodd"' : ""} stroke="none"`;
 }
 
-function shapeSvg(s: Shape, look: Look, dash: number[] | null, fonts: readonly string[] = [], paints?: Paints): string | null {
+function shapeSvg(s: Shape, look: Look, dash: number[] | null, cx: Ctx, paints: Paints | null): string | null {
   switch (s.kind) {
     case "line":
     case "rect":
@@ -564,7 +1228,7 @@ function shapeSvg(s: Shape, look: Look, dash: number[] | null, fonts: readonly s
       return arcSvg(s, look, dash);
     case "text": {
       const under = look.textFill ? shapeFill(look.textFill.corners, look.textFill.fill) : "";
-      const chars = textSvg(s, look.ink, fonts);
+      const chars = textSvg(s, look.ink, cx.fonts);
       return chars === null ? null : under + chars;
     }
     case "image":
@@ -594,20 +1258,12 @@ function fillRings(s: Shape, holes: Pt[][]): Pt[][] | null {
  * pen's: never thinner than a hairline, scaled as the object's lines are) and the fill's opacity. Each segment is one
  * move and one line, in the document's y-up coordinates negated as the rest of the file has them.
  */
-function hatchLinesSvg(
-  doc: VwxDocument,
-  hatch: HatchFill,
-  rings: Pt[][],
-  map: FillMapping | undefined,
-  k: number,
-  scale: number,
-  opacity: number,
-): string {
+function hatchLinesSvg(cx: Ctx, hatch: HatchFill, rings: Pt[][], map: FillMapping | undefined, k: number, scale: number, opacity: number): string {
   let out = "";
   for (const { family, segments } of hatchStrokes(hatch, map, rings, k)) {
     const d = segments.map(([p, q]) => `M${num(p.x)} ${num(-p.y)}L${num(q.x)} ${num(-q.y)}`).join("");
     const width = Math.max(family.weight * MM_PER_MIL, MIN_LINE_MM) * scale;
-    out += `<path d="${d}" fill="none" stroke="${xmlEscape(doc.color(family.color))}" stroke-width="${num(width)}"${opacity < 1 ? ` stroke-opacity="${num(opacity)}"` : ""}/>`;
+    out += `<path d="${d}" fill="none" stroke="${xmlEscape(cx.colour(family.color))}" stroke-width="${num(width)}"${opacity < 1 ? ` stroke-opacity="${num(opacity)}"` : ""}/>`;
   }
   return out;
 }
@@ -624,10 +1280,10 @@ function shapeFill(points: Pt[], fill: Fill): string {
  * An object's line markers, drawn at the ends of `shape` in the pen colour: arrows and dots
  * filled, slashes stroked. Their sizes are paper inches, `scale` times larger in the drawing.
  */
-function markersSvg(obj: ObjectInfo, shape: Shape, pen: Pen, scale: number): string {
-  if (!obj.markers) return "";
+function markersSvg(markers: LineMarkers | undefined, shape: Shape, pen: Pen, scale: number): string {
+  if (!markers) return "";
   const at = (p: Pt) => `${num(p.x)} ${num(-p.y)}`;
-  return markerPaths(shape, obj.markers, PAPER_INCH_MM * scale)
+  return markerPaths(shape, markers, PAPER_INCH_MM * scale)
     .map((m) => {
       if (m.kind === "polygon") return `<path d="M${m.points.map(at).join(" L")} Z" fill="${pen.color}" stroke="none"/>`;
       if (m.kind === "circle") return `<circle cx="${num(m.center.x)}" cy="${num(-m.center.y)}" r="${num(m.r)}" fill="${pen.color}" stroke="none"/>`;
@@ -636,14 +1292,65 @@ function markersSvg(obj: ObjectInfo, shape: Shape, pen: Pen, scale: number): str
     .join("");
 }
 
-function pathData(points: Pt[], closed: boolean): string | null {
+/**
+ * The path requests of a walk that runs with the module in use. svgFromGather defers them: the walk writes a placeholder
+ * for each path (PATH_OPEN, the request's number, PATH_SHUT), whether it is null is decided in TypeScript (the same test
+ * as pathDataTs and visiblePathDataTs), and one call (svg.wasm's operation 44) gives every path's text at the end.
+ */
+interface PathRequest {
+  closed: boolean;
+  points: Pt[];
+  /** the hidden segment indexes of a visible-only path, or null for the whole path */
+  hidden: number[] | null;
+}
+let deferred: PathRequest[] | null = null;
+const PATH_OPEN = "﷐";
+const PATH_SHUT = "﷑";
+const PATH_SLOT = new RegExp(`${PATH_OPEN}(\\d+)${PATH_SHUT}`, "g");
+let pathBatchCalls = 0;
+let pathBatchPaths = 0;
+
+/** The batched path calls made so far, and the paths they carried (for the checks). */
+export function pathBatchStats(): { calls: number; paths: number } {
+  return { calls: pathBatchCalls, paths: pathBatchPaths };
+}
+
+function deferPath(req: PathRequest): string {
+  deferred!.push(req);
+  return `${PATH_OPEN}${deferred!.length - 1}${PATH_SHUT}`;
+}
+
+/** The path of a list of points (svg.wasm's operation 41), or pathDataTs's where no module is in use. */
+export function pathData(points: Pt[], closed: boolean): string | null {
+  if (deferred) return points.length < 2 ? null : deferPath({ closed, points, hidden: null });
+  const got = wasm.call(41, [closed ? 1 : 0, points.flatMap((p) => [p.x, p.y])]);
+  return got === NO_WASM ? pathDataTs(points, closed) : (got as string | null);
+}
+
+/** pathData in TypeScript (the module's operation 41 is the same steps, rust/src/path_text.rs). */
+export function pathDataTs(points: Pt[], closed: boolean): string | null {
   if (points.length < 2) return null;
   const d = "M" + points.map((p) => `${num(p.x)} ${num(-p.y)}`).join(" L");
   return closed ? `${d} Z` : d;
 }
 
 /** Path data for the edges of a polyline that are not hidden, one subpath per run. */
-function visiblePathData(points: Pt[], hidden: number[], closed: boolean): string | null {
+/** The visible segments of a path (svg.wasm's operation 42), or visiblePathDataTs's where no module is in use. */
+export function visiblePathData(points: Pt[], hidden: number[], closed: boolean): string | null {
+  if (deferred) {
+    // null exactly when no segment is drawn (visiblePathDataTs's d is then empty)
+    const skip = new Set(hidden);
+    const segs = closed ? points.length : points.length - 1;
+    let drawn = 0;
+    for (let i = 0; i < segs; i++) if (!skip.has(i)) drawn++;
+    return drawn === 0 ? null : deferPath({ closed, points, hidden: [...hidden] });
+  }
+  const got = wasm.call(42, [closed ? 1 : 0, [...hidden], points.flatMap((p) => [p.x, p.y])]);
+  return got === NO_WASM ? visiblePathDataTs(points, hidden, closed) : (got as string | null);
+}
+
+/** visiblePathData in TypeScript (the module's operation 42 is the same steps, rust/src/path_text.rs). */
+export function visiblePathDataTs(points: Pt[], hidden: number[], closed: boolean): string | null {
   const skip = new Set(hidden);
   const n = points.length;
   const segs = closed ? n : n - 1;
@@ -669,22 +1376,35 @@ function visiblePathData(points: Pt[], hidden: number[], closed: boolean): strin
  * Dashes are written as geometry rather than stroke-dasharray: with vector-effect
  * non-scaling-stroke, Chrome reads the dash array in screen pixels, ignoring the scale.
  */
-function dashPattern(
-  lineStyle: number | undefined,
-  lineTypes: Map<number, LineType>,
-  scale: number,
-): number[] | null {
+/** The dash lengths of a line style at a scale (svg.wasm's operation 43), or dashPatternTs's where no module is in use. */
+export function dashPattern(lineStyle: number | undefined, dashes: ReadonlyMap<number, number[]>, scale: number): number[] | null {
+  const needed = lineStyle !== undefined && !(lineStyle >= 0);
+  const list0 = needed ? (dashes.get(lineStyle!) ?? []) : [];
+  const got = wasm.call(43, [needed ? 1 : 0, scale, [...list0]]);
+  return got === NO_WASM ? dashPatternTs(lineStyle, dashes, scale) : (got as number[] | null);
+}
+
+/** dashPattern in TypeScript (the module's operation 43 is the same steps, rust/src/path_text.rs). */
+export function dashPatternTs(lineStyle: number | undefined, dashes: ReadonlyMap<number, number[]>, scale: number): number[] | null {
   if (lineStyle === undefined || lineStyle >= 0) return null;
-  const dashes = lineTypes.get(lineStyle)?.dashes ?? [];
+  const list0 = dashes.get(lineStyle) ?? [];
   // An odd-length list is repeated, as SVG does, so the dash and gap alternation stays exact.
-  const list = dashes.length % 2 === 1 ? [...dashes, ...dashes] : dashes;
+  const list = list0.length % 2 === 1 ? [...list0, ...list0] : list0;
   const pattern = list.map((d) => d * PAPER_INCH_MM * scale);
   if (!pattern.every((d) => Number.isFinite(d) && d >= 0) || !pattern.some((d) => d > 0)) return null;
   return pattern;
 }
 
+/** The most dash cycles a line is cut into; a longer one (or one of infinite length) is drawn solid, as cutting it would not end. */
+const MAX_DASH_CYCLES = 1_000_000;
+
 /** Splits an open polyline into the runs drawn by a dash, gap, dash, ... pattern starting on. */
 function dashPolyline(pts: Pt[], pattern: number[]): Pt[][] {
+  let total = 0;
+  for (let s = 0; s + 1 < pts.length; s++) total += Math.hypot(pts[s + 1].x - pts[s].x, pts[s + 1].y - pts[s].y);
+  let cycle = 0;
+  for (const d of pattern) cycle += d;
+  if (total === Infinity || total / cycle > MAX_DASH_CYCLES) return [pts];
   const runs: Pt[][] = [];
   let run: Pt[] = [pts[0]];
   let on = true;
@@ -717,7 +1437,7 @@ function dashPolyline(pts: Pt[], pattern: number[]): Pt[][] {
 }
 
 /** The dash runs of a polyline as one path. A closed shape repeats its first point. */
-function dashedSvg(points: Pt[], closed: boolean, pattern: number[], pen: Pen): string | null {
+export function dashedSvg(points: Pt[], closed: boolean, pattern: number[], pen: Pen): string | null {
   if (points.length < 2) return null;
   const pts = closed ? [...points, points[0]] : points;
   const d = dashPolyline(pts, pattern)
@@ -727,9 +1447,14 @@ function dashedSvg(points: Pt[], closed: boolean, pattern: number[], pen: Pen): 
   return d === "" ? null : `<path d="${d}" ${strokeOf(pen)}/>`;
 }
 
+/** The most points an arc is sampled with. */
+const MAX_ARC_SAMPLES = 65536;
+
 /** Points along an arc or full ellipse, at most half a degree apart. */
 function arcSamples(c: Pt, rx: number, ry: number, a0: number, sweep: number): Pt[] {
-  const n = Math.max(ARC_SAMPLES, Math.ceil(Math.abs(sweep) * 2));
+  const n0 = Math.max(ARC_SAMPLES, Math.ceil(Math.abs(sweep) * 2));
+  // a sweep of more than MAX_ARC_SAMPLES / 2 degrees goes round the same ellipse again and again: it is cut at that
+  const n = n0 > MAX_ARC_SAMPLES ? MAX_ARC_SAMPLES : n0;
   const pts: Pt[] = [];
   for (let i = 0; i <= n; i++) pts.push(arcPoint(c, rx, ry, a0 + (sweep * i) / n));
   return pts;
@@ -805,7 +1530,7 @@ function familyOf(s: Shape, fonts: readonly string[]): string {
  * at the same size is one element, so a picture placed more than once keeps one copy of its data. Without `paints`
  * (no defs to put it in) the picture is written in place.
  */
-function imageSvg(s: Shape, paints?: Paints): string | null {
+function imageSvg(s: Shape, paints: Paints | null): string | null {
   const b = s.bbox;
   if (!b || !s.image || s.image.length === 0) return null;
   const mime = xmlEscape(s.imageMime ?? sniffMime(s.image));
@@ -867,7 +1592,7 @@ function viewBox(b: BBox): string {
 }
 
 /** Up to 3 decimals, trailing zeros stripped. */
-function num(v: number): string {
+export function num(v: number): string {
   if (!Number.isFinite(v)) return "0";
   let s = v.toFixed(3);
   if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, "");
@@ -877,7 +1602,7 @@ function num(v: number): string {
 // XML 1.0 forbids these control characters even as character references.
 const INVALID_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g;
 
-function xmlEscape(s: string): string {
+export function xmlEscape(s: string): string {
   return s
     .replace(INVALID_XML_CHARS, "")
     .replace(/&/g, "&amp;")
@@ -887,13 +1612,30 @@ function xmlEscape(s: string): string {
     .replace(/'/g, "&apos;");
 }
 
-function sanitizeId(name: string): string {
+export function sanitizeId(name: string): string {
   return name.replace(/[^A-Za-z0-9_-]/g, "_") || "layer";
 }
 
-function uniqueId(base: string, used: Set<string>): string {
-  let id = base;
-  for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+/**
+ * Each used set's next number to try for each base. Ids are never released, so every number below a base's cursor is
+ * taken: the cursor saves walking from 2 each time (a thousand clips was a million steps), the same ids in the same order.
+ */
+const nextIds = new WeakMap<Set<string>, Map<string, number>>();
+
+export function uniqueId(base: string, used: Set<string>): string {
+  if (!used.has(base)) {
+    used.add(base);
+    return base;
+  }
+  let next = nextIds.get(used);
+  if (!next) {
+    next = new Map();
+    nextIds.set(used, next);
+  }
+  let n = next.get(base) ?? 2;
+  while (used.has(`${base}-${n}`)) n++;
+  const id = `${base}-${n}`;
   used.add(id);
+  next.set(base, n + 1);
   return id;
 }

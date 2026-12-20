@@ -247,6 +247,13 @@ export const str = (p: IgesParam | undefined): string => (typeof p === "string" 
 /** Three parameters from `at` as a point. */
 export const point = (params: readonly IgesParam[], at: number): [number, number, number] => [num(params[at]), num(params[at + 1]), num(params[at + 2])];
 
+/**
+ * Whether `params[at]` is a parameter the entity has: a whole number from 0 to the last. Where a count in the file runs
+ * past the parameters, the readers below stop there (they used to read zeros for ever, which for a corrupt count is
+ * minutes of work and a list of empty entries).
+ */
+export const hasParam = (params: readonly IgesParam[], at: number): boolean => Number.isInteger(at) && at >= 0 && at < params.length;
+
 /** A 110 line's two ends. */
 export function lineEnds(e: IgesEntity): [[number, number, number], [number, number, number]] | null {
   return e.type === 110 ? [point(e.params, 0), point(e.params, 3)] : null;
@@ -260,7 +267,10 @@ export function curvePoints(e: IgesEntity): [number, number, number][] | null {
   // K, M, PROP1 to PROP4, then the knots (K + M + 2), the weights (K + 1), then the points (K + 1 triples)
   const pointsAt = 6 + (k + m + 2) + (k + 1);
   const out: [number, number, number][] = [];
-  for (let i = 0; i <= k; i++) out.push(point(e.params, pointsAt + 3 * i));
+  for (let i = 0; i <= k; i++) {
+    if (!hasParam(e.params, pointsAt + 3 * i)) break;
+    out.push(point(e.params, pointsAt + 3 * i));
+  }
   return out;
 }
 
@@ -330,10 +340,21 @@ export function curveSamples(e: IgesEntity, steps = 64): [number, number, number
   if (!pts || e.type !== 126) return null;
   const k = num(e.params[0]);
   const deg = num(e.params[1]);
+  // a degree that is not a whole number from 0 to K, or points the data does not have, is no curve (the reader used
+  // to read past its points there, to a TypeError or NaN points)
+  if (!(Number.isInteger(deg) && deg >= 0 && deg <= k)) return null;
+  if (pts.length !== (k >= 0 ? Math.floor(k) + 1 : 0)) return null;
   const knots: number[] = [];
-  for (let i = 0; i < k + deg + 2; i++) knots.push(num(e.params[6 + i]));
+  for (let i = 0; i < k + deg + 2; i++) {
+    if (!hasParam(e.params, 6 + i)) return null;
+    knots.push(num(e.params[6 + i]));
+  }
   const weightsAt = 6 + knots.length;
-  const weights = pts.map((_, i) => num(e.params[weightsAt + i]));
+  const weights: number[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    if (!hasParam(e.params, weightsAt + i)) return null;
+    weights.push(num(e.params[weightsAt + i]));
+  }
   const lo = knots[deg] as number;
   const hi = knots[k + 1] as number;
   if (!(hi > lo)) return null;
@@ -387,8 +408,18 @@ export function patchCorners(e: IgesEntity): [number, number, number][] | null {
 export function vertexList(e: IgesEntity): [number, number, number][] {
   const n = num(e.params[0]);
   const out: [number, number, number][] = [];
-  for (let i = 0; i < n; i++) out.push(point(e.params, 1 + 3 * i));
+  for (let i = 0; i < n; i++) {
+    if (!hasParam(e.params, 1 + 3 * i)) break;
+    out.push(point(e.params, 1 + 3 * i));
+  }
   return out;
+}
+
+/** vertexList(e)[j]: the vertex a 504 or 508 index names (1-based, so j is the index less one), without the whole list. */
+export function vertexAt(e: IgesEntity, j: number): [number, number, number] | undefined {
+  const n = num(e.params[0]);
+  if (!(Number.isInteger(j) && j >= 0 && j < n) || !hasParam(e.params, 1 + 3 * j)) return undefined;
+  return point(e.params, 1 + 3 * j);
 }
 
 /** A 504 edge list's edges: the curve's pointer, and each end as a vertex list pointer and a 1-based index into it. */
@@ -397,9 +428,18 @@ export function edgeList(e: IgesEntity): { curve: number; start: number; startIn
   const out: { curve: number; start: number; startIndex: number; end: number; endIndex: number }[] = [];
   for (let i = 0; i < n; i++) {
     const at = 1 + 5 * i;
+    if (!hasParam(e.params, at)) break;
     out.push({ curve: num(e.params[at]), start: num(e.params[at + 1]), startIndex: num(e.params[at + 2]), end: num(e.params[at + 3]), endIndex: num(e.params[at + 4]) });
   }
   return out;
+}
+
+/** edgeList(e)[j], without the whole list: the edge a 508 loop's index names (j is the index less one). */
+export function edgeAt(e: IgesEntity, j: number): { curve: number; start: number; startIndex: number; end: number; endIndex: number } | undefined {
+  const n = num(e.params[0]);
+  if (!(Number.isInteger(j) && j >= 0 && j < n) || !hasParam(e.params, 1 + 5 * j)) return undefined;
+  const at = 1 + 5 * j;
+  return { curve: num(e.params[at]), start: num(e.params[at + 1]), startIndex: num(e.params[at + 2]), end: num(e.params[at + 3]), endIndex: num(e.params[at + 4]) };
 }
 
 /**
@@ -412,8 +452,12 @@ export function loopEdges(e: IgesEntity): { list: number; index: number; forward
   const out: { list: number; index: number; forward: boolean }[] = [];
   let at = 1;
   for (let i = 0; i < n; i++) {
+    if (!hasParam(e.params, at)) break;
     out.push({ list: num(e.params[at + 1]), index: num(e.params[at + 2]), forward: num(e.params[at + 3]) === 1 });
-    at += 5 + 2 * num(e.params[at + 4]);
+    // an entry that does not move the next one on (a count below -2 in a corrupt loop) ends the list, or it never would
+    const step = 5 + 2 * num(e.params[at + 4]);
+    if (!(step > 0)) break;
+    at += step;
   }
   return out;
 }
@@ -439,7 +483,10 @@ export function propertiesAt(e: IgesEntity, at: number): number[] {
   const assoc = num(e.params[at]);
   const count = num(e.params[at + 1 + assoc]);
   const out: number[] = [];
-  for (let i = 0; i < count; i++) out.push(num(e.params[at + 2 + assoc + i]));
+  for (let i = 0; i < count; i++) {
+    if (!hasParam(e.params, at + 2 + assoc + i)) break;
+    out.push(num(e.params[at + 2 + assoc + i]));
+  }
   return out;
 }
 
@@ -452,12 +499,12 @@ function loopPoints(f: IgesFile, loop: IgesEntity): [number, number, number][] {
   for (const use of loopEdges(loop)) {
     const list = f.entities.get(use.list);
     if (!list || list.type !== 504) return [];
-    const edge = edgeList(list)[use.index - 1];
+    const edge = edgeAt(list, use.index - 1);
     if (!edge) return [];
     const from = f.entities.get(edge.start);
     const to = f.entities.get(edge.end);
     if (!from || !to || from.type !== 502 || to.type !== 502) return [];
-    const at = use.forward ? vertexList(from)[edge.startIndex - 1] : vertexList(to)[edge.endIndex - 1];
+    const at = use.forward ? vertexAt(from, edge.startIndex - 1) : vertexAt(to, edge.endIndex - 1);
     if (at) out.push(at);
   }
   return out;
@@ -482,6 +529,7 @@ export function solidsOf(f: IgesFile): IgesSolid[] {
     const faces: IgesSolid["faces"][number][] = [];
     const n = num(shell.params[0]);
     for (let i = 0; i < n; i++) {
+      if (!hasParam(shell.params, 1 + 2 * i)) break; // the shell's faces are past its data: none are left
       const face = f.entities.get(num(shell.params[1 + 2 * i]));
       if (!face || face.type !== 510) continue;
       const loop = f.entities.get(num(face.params[3]));
@@ -556,7 +604,7 @@ export interface IgesNote {
  */
 export function notesOf(f: IgesFile): IgesNote[] {
   const out: IgesNote[] = [];
-  for (const e of f.entities.values()) out.push(...notesOfEntity(e));
+  for (const e of f.entities.values()) for (const n of notesOfEntity(e)) out.push(n);
   return out;
 }
 
@@ -567,6 +615,7 @@ export function notesOfEntity(e: IgesEntity): IgesNote[] {
   const strings = Math.max(1, num(e.params[0]));
   for (let i = 0; i < strings; i++) {
     const s = 1 + 12 * i;
+    if (!hasParam(e.params, s)) break; // a block past the data is empty, and left out
     const text = str(e.params[s + 11]);
     if (text === "" && num(e.params[s]) === 0) continue;
     out.push({
@@ -603,9 +652,15 @@ export function polylinesOf(f: IgesFile): IgesPolyline[] {
     const points: [number, number, number][] = [];
     if (e.form === 11) {
       const zt = num(e.params[2]);
-      for (let i = 0; i < n; i++) points.push([num(e.params[3 + 2 * i]), num(e.params[4 + 2 * i]), zt]);
+      for (let i = 0; i < n; i++) {
+        if (!hasParam(e.params, 3 + 2 * i)) break;
+        points.push([num(e.params[3 + 2 * i]), num(e.params[4 + 2 * i]), zt]);
+      }
     } else {
-      for (let i = 0; i < n; i++) points.push(point(e.params, 2 + 3 * i));
+      for (let i = 0; i < n; i++) {
+        if (!hasParam(e.params, 2 + 3 * i)) break;
+        points.push(point(e.params, 2 + 3 * i));
+      }
     }
     out.push({ pointer: e.pointer, level: e.level, points });
   }

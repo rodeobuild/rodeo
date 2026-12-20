@@ -92,12 +92,20 @@ function table(rows: number, cols: number, values: readonly number[]): GdlArray 
   return { kind: "array", rows, cols, data: [...values], dynamic: false };
 }
 
+/**
+ * A per-GUID record's value for a key of its own: Object.hasOwn, so a key that names an Object.prototype member gives
+ * nothing (the same fix as componentGlobals.ts's ownNumber; a GUID the file gives is hex, but a malformed one must not
+ * read as a segment).
+ */
+export const ownValue = <T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined =>
+  record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined;
+
 /** The railing whose parts include the part's owner element (or one of whose nodes owns it), or null. */
 function railingOf(read: ArchicadRead, part: PlacedObject): Railing | null {
   const owner = part.owner;
   if (!owner) return null;
   return (
-    read.structure.railings.find((r) => r.componentSegment[owner.guid] !== undefined || r.nodeParts?.[owner.guid] !== undefined || Object.values(r.parts).some((list) => list.includes(owner.guid))) ?? null
+    read.structure.railings.find((r) => ownValue(r.componentSegment, owner.guid) !== undefined || ownValue(r.nodeParts, owner.guid) !== undefined || Object.values(r.parts).some((list) => list.includes(owner.guid))) ?? null
   );
 }
 
@@ -111,7 +119,7 @@ function railingOf(read: ArchicadRead, part: PlacedObject): Railing | null {
 export function staleRailProfile(part: PlacedObject): boolean {
   if (part.owner?.kind !== "rail") return false;
   const p = part.params.find((q) => q.name === "ac_railProfileID");
-  return !!p && typeof p.value === "number" && p.value <= 1;
+  return !!p && typeof p.value === "number" && Number.isFinite(p.value) && p.value <= 1;
 }
 
 /**
@@ -124,7 +132,7 @@ export function onUprightSegment(read: ArchicadRead, part: PlacedObject): boolea
   const owner = part.owner?.guid;
   if (!owner || !/^(rail|railing panel|baluster)$/.test(part.owner?.kind ?? "")) return false;
   const r = railingOf(read, part);
-  const k = r?.componentSegment[owner];
+  const k = ownValue(r?.componentSegment, owner);
   if (!r || k === undefined) return false;
   const a = r.nodes[k];
   const b = r.nodes[k + 1];
@@ -143,7 +151,7 @@ export function railingLine(read: ArchicadRead, part: PlacedObject): ((x: number
   const owner = part.owner?.guid;
   const r = owner ? railingOf(read, part) : null;
   if (!r || !owner) return null;
-  const k = r.componentSegment[owner];
+  const k = ownValue(r.componentSegment, owner);
   if (k !== undefined) {
     const line = segmentLine(r, k);
     if (!line) return null;
@@ -151,7 +159,7 @@ export function railingLine(read: ArchicadRead, part: PlacedObject): ((x: number
     const up = r.segmentRaises?.[k] ?? 0;
     return up ? (x, y) => line(x, y) + up : line;
   }
-  const n = r.nodeParts?.[owner];
+  const n = ownValue(r.nodeParts, owner);
   const node = n !== undefined ? r.nodes[n] : null;
   // a node's rail end or connection, on the segment it ends (else the one it starts)
   const up = n !== undefined ? (r.segmentRaises?.[n - 1] ?? r.segmentRaises?.[n] ?? 0) : 0;
@@ -191,9 +199,9 @@ export function partHeight(r: Railing, part: PlacedObject): number {
 
 /** A railing component's height above its reference line, by its GUID (see partHeight). */
 export function componentHeight(r: Railing, guid: string | undefined): number {
-  const own = guid ? r.railHeights?.[guid] : undefined;
+  const own = guid ? ownValue(r.railHeights, guid) : undefined;
   if (own !== undefined) return own;
-  const k = guid ? r.componentSegment[guid] : undefined;
+  const k = guid ? ownValue(r.componentSegment, guid) : undefined;
   const seg = k !== undefined ? r.segmentHeights?.[k] : null;
   return seg ?? r.segmentHeights?.find((h) => h !== null) ?? RAIL_HEIGHT;
 }
@@ -216,7 +224,7 @@ function railingTop(r: Railing, part: PlacedObject): number | null {
  */
 function segmentOf(r: Railing, part: PlacedObject): { k: number; a: Point3; b: Point3 } | null {
   const owner = part.owner;
-  const k = owner ? r.componentSegment[owner.guid] : undefined;
+  const k = owner ? ownValue(r.componentSegment, owner.guid) : undefined;
   if (k === undefined) return null;
   const a = r.nodes[k];
   const b = r.nodes[k + 1];
@@ -405,13 +413,13 @@ export function panelShare(part: PlacedObject, all: readonly PlacedObject[], a: 
   const along = (q: PlacedObject): number => (len2 > 0 ? Math.min(1, Math.max(0, ((q.position.x - a.x) * dx + (q.position.y - a.y) * dy) / len2)) : 0);
   const placed = all.filter(placedAt);
   const t = along(part);
-  const next = Math.min(1, ...placed.map(along).filter((u) => u > t + 1e-6));
+  const next = placed.map(along).filter((u) => u > t + 1e-6).reduce((m, u) => Math.min(m, u), 1);
   return placed.length > 1 && next > t ? [t, next] : [0, 1];
 }
 
 /** The parts of the same railing segment that are built-in, of the same kind, in file order. */
 function siblings(read: ArchicadRead, part: PlacedObject, r: Railing, k: number): PlacedObject[] {
-  return read.libparts.objects.filter((q) => q.owner?.kind === part.owner?.kind && q.libPart?.fileName === part.libPart?.fileName && (r.componentSegment[q.owner!.guid] === k));
+  return read.libparts.objects.filter((q) => q.owner?.kind === part.owner?.kind && q.libPart?.fileName === part.libPart?.fileName && (ownValue(r.componentSegment, q.owner!.guid) === k));
 }
 
 /**

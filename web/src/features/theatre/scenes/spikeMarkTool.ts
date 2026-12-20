@@ -9,8 +9,8 @@ import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { addPieces, preview, type Part } from "../../../app/tools/detailing.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../../../app/tools.ts";
 import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx";
-import { colorOf } from "../gels.ts";
-import { fromStage, stageText, toStage, type StagePoint } from "../stage.ts";
+import { colorOf } from "@rodeo.build/stage/gels";
+import { fromStage, stageText, toStage, type StagePoint } from "@rodeo.build/stage/stageFrame";
 import { lengthText, stageFrame, stageHint } from "../stageTool.ts";
 import { currentScene, sceneData } from "./scenesData.ts";
 

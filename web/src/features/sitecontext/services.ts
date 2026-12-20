@@ -1,9 +1,9 @@
 // The network side of Site Context: Nominatim place search, the Overpass API, and AWS terrarium
 // terrain tiles, decoded on an offscreen canvas. Each call takes an AbortSignal, so Cancel stops it.
 
-import { TILE_PX, type GeoBox } from "./geo.ts";
-import type { OverpassResponse } from "./osm.ts";
-import { decodeTerrarium } from "./terrain.ts";
+import { TILE_PX, type GeoBox } from "@rodeo.build/site/geo";
+import type { OverpassResponse } from "@rodeo.build/site/osm";
+import { decodeTerrarium } from "@rodeo.build/site/terrain";
 
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 const OVERPASS_URL = "https://overpass-api.de/api/interpreter";

@@ -8,8 +8,10 @@
 // loops covers its whole surface, and STEP wants a bound, so those are meshed here as parametric grids.
 
 import { stepString } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
 import type { BrepBody, BrepCurve, BrepEdge, BrepFace, BrepLoop, BrepSurface, V3 } from "./index.ts";
 import type { Occt, OcctParams, OcctResult } from "./index.ts";
+import { wasm } from "./wasm.ts";
 
 /** A STEP real, written as given: always with a point, and an exponent for the very small or large. */
 function real(v: number): string {
@@ -49,8 +51,193 @@ function knotRuns(knots: readonly number[]): { values: string; mults: string } {
   return { values: values.map(real).join(","), mults: mults.join(",") };
 }
 
-/** The STEP file for `bodies` (millimetres, as given), how many faces it left out and how many it wrote. */
-export function writeBrep(bodies: readonly BrepBody[]): { text: string; skipped: number; written: number } {
+/** A STEP file's text, how many faces writeBrep left out and how many it wrote. */
+export interface BrepText {
+  text: string;
+  skipped: number;
+  written: number;
+}
+
+/** Thrown inside packBrep where a value is not one the module reads: the TypeScript then writes the file. */
+class Unpacked extends Error {}
+
+const numOf = (x: unknown): number => {
+  if (typeof x !== "number") throw new Unpacked();
+  return x;
+};
+const v3Into = (p: unknown, out: number[]): void => {
+  if (!Array.isArray(p) || p.length !== 3) throw new Unpacked();
+  out.push(numOf(p[0]), numOf(p[1]), numOf(p[2]));
+};
+const v3sInto = (ps: unknown, out: number[]): void => {
+  if (!Array.isArray(ps)) throw new Unpacked();
+  out.push(ps.length);
+  for (const p of ps) v3Into(p, out);
+};
+const numsInto = (xs: unknown, out: number[]): void => {
+  if (!Array.isArray(xs)) throw new Unpacked();
+  out.push(xs.length);
+  for (const x of xs) out.push(numOf(x));
+};
+/** The weights: a flag (0 for a null or missing one, as the TypeScript's `!weights`), then the weights when there are some. */
+const weightsInto = (w: unknown, out: number[]): void => {
+  if (w === null || w === undefined) out.push(0);
+  else {
+    out.push(1);
+    numsInto(w, out);
+  }
+};
+
+/** An edge's curve code (see rust/src/model.rs): 0 none, 1 line, 2 ellipse, 3 nurbs, 4 kind "unknown", 5 any other kind. */
+function curveCode(c: BrepCurve | null): number {
+  if (c === null) return 0;
+  if (typeof c !== "object" || c === undefined) throw new Unpacked();
+  switch (c.kind) {
+    case "line":
+      return 1;
+    case "ellipse":
+      return 2;
+    case "nurbs":
+      return 3;
+    case "unknown":
+      return 4;
+    default:
+      return 5;
+  }
+}
+
+/** A surface's code (see rust/src/model.rs): 0 any other kind, 1 plane, 2 cone, 3 sphere, 4 torus, 5 nurbs. */
+function surfaceCode(s: BrepSurface): number {
+  if (typeof s !== "object" || s === undefined) throw new Unpacked();
+  switch (s.kind) {
+    case "plane":
+      return 1;
+    case "cone":
+      return 2;
+    case "sphere":
+      return 3;
+    case "torus":
+      return 4;
+    case "nurbs":
+      return 5;
+    default:
+      return 0;
+  }
+}
+
+/** The model as wasm/brep's Rust reads it (rust/src/model.rs): one flat list of numbers. The unique edges come first, each
+ * once (so an edge two coedges share is one entry), then the bodies, each loop as its coedges' codes (the edge's index
+ * times two, plus one when the coedge runs backwards). Null where a value is not one the module reads (writeBrep then
+ * writes the file in TypeScript, as it always did). */
+export function packBrep(bodies: readonly BrepBody[], stamp: string): { stamp: string; nums: Float64Array } | null {
+  const out: number[] = [];
+  const edges: BrepEdge[] = [];
+  const index = new Map<BrepEdge, number>();
+  try {
+    for (const body of bodies)
+      for (const shell of body.shells)
+        for (const face of shell.faces)
+          for (const loop of face.loops)
+            for (const c of loop.coedges) {
+              if (!index.has(c.edge)) {
+                index.set(c.edge, edges.length);
+                edges.push(c.edge);
+              }
+            }
+    out.push(edges.length);
+    for (const e of edges) {
+      const code = curveCode(e.curve);
+      out.push(code, e.reversed ? 1 : 0);
+      v3Into(e.start, out);
+      v3Into(e.end, out);
+      const c = e.curve;
+      if (c === null) continue;
+      if (c.kind === "line") {
+        v3Into(c.origin, out);
+        v3Into(c.dir, out);
+      } else if (c.kind === "ellipse") {
+        v3Into(c.center, out);
+        v3Into(c.normal, out);
+        v3Into(c.major, out);
+        out.push(numOf(c.ratio));
+      } else if (c.kind === "nurbs") {
+        out.push(numOf(c.degree));
+        numsInto(c.knots, out);
+        v3sInto(c.points, out);
+        weightsInto(c.weights, out);
+      }
+    }
+    if (!Array.isArray(bodies)) throw new Unpacked();
+    out.push(bodies.length);
+    for (const body of bodies) {
+      if (!Array.isArray(body.shells)) throw new Unpacked();
+      out.push(body.shells.length);
+      for (const shell of body.shells) {
+        if (!Array.isArray(shell.faces)) throw new Unpacked();
+        out.push(shell.faces.length);
+        for (const face of shell.faces) {
+          const s = face.surface;
+          out.push(surfaceCode(s), face.reversed ? 1 : 0);
+          if (s.kind === "plane") {
+            v3Into(s.origin, out);
+            v3Into(s.normal, out);
+            v3Into(s.uDir, out);
+          } else if (s.kind === "cone") {
+            v3Into(s.origin, out);
+            v3Into(s.axis, out);
+            v3Into(s.major, out);
+            out.push(numOf(s.ratio), numOf(s.sinHalf), numOf(s.cosHalf));
+          } else if (s.kind === "sphere") {
+            v3Into(s.center, out);
+            out.push(numOf(s.radius));
+            v3Into(s.uDir, out);
+            v3Into(s.pole, out);
+          } else if (s.kind === "torus") {
+            v3Into(s.center, out);
+            v3Into(s.axis, out);
+            out.push(numOf(s.major), numOf(s.minor));
+            v3Into(s.uDir, out);
+          } else if (s.kind === "nurbs") {
+            out.push(numOf(s.degreeU), numOf(s.degreeV), numOf(s.countU), numOf(s.countV));
+            numsInto(s.knotsU, out);
+            numsInto(s.knotsV, out);
+            v3sInto(s.points, out);
+            weightsInto(s.weights, out);
+          }
+          if (!Array.isArray(face.loops)) throw new Unpacked();
+          out.push(face.loops.length);
+          for (const loop of face.loops) {
+            if (!Array.isArray(loop.coedges)) throw new Unpacked();
+            out.push(loop.coedges.length);
+            for (const c of loop.coedges) out.push(index.get(c.edge)! * 2 + (c.reversed ? 1 : 0));
+          }
+        }
+      }
+    }
+  } catch (e) {
+    if (e instanceof Unpacked) return null;
+    throw e;
+  }
+  return { stamp, nums: Float64Array.from(out) };
+}
+
+/** The STEP file for `bodies` (millimetres, as given), how many faces it left out and how many it wrote: wasm/brep's Rust once a program hands it the module, else writeBrepTs; the same text either way. `stamp` is the FILE_NAME's time. */
+export function writeBrep(bodies: readonly BrepBody[], stamp: string = stampNow()): BrepText {
+  if (wasm.inUse()) {
+    const packed = packBrep(bodies, stamp);
+    const out = packed ? wasm.call(0, packed) : NO_WASM;
+    if (out !== NO_WASM) return out as BrepText;
+  }
+  return writeBrepTs(bodies, stamp);
+}
+
+/** The FILE_NAME time: the UTC time to the second, as ISO 8601. */
+export function stampNow(): string {
+  return new Date().toISOString().slice(0, 19);
+}
+
+/** writeBrep in TypeScript: the reference the Rust in rust/src/step.rs matches to the byte. */
+export function writeBrepTs(bodies: readonly BrepBody[], stamp: string = stampNow()): BrepText {
   const lines: string[] = [];
   const add = (entity: string): string => {
     lines.push(`#${lines.length + 1}=${entity};`);
@@ -274,7 +461,6 @@ export function writeBrep(bodies: readonly BrepBody[]): { text: string; skipped:
   if (solids.length) add(`SHAPE_REPRESENTATION_RELATIONSHIP('','',${root},${add(`ADVANCED_BREP_SHAPE_REPRESENTATION('',(${[frame, ...solids].join(",")}),${ctx})`)})`);
   if (surfaces.length) add(`SHAPE_REPRESENTATION_RELATIONSHIP('','',${root},${add(`MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(${[frame, ...surfaces].join(",")}),${ctx})`)})`);
 
-  const stamp = new Date().toISOString().slice(0, 19);
   const text = ["ISO-10303-21;", "HEADER;", "FILE_DESCRIPTION(('Rodeo B-rep solids'),'2;1');", `FILE_NAME('solids.stp','${stamp}',(''),(''),'Rodeo','Rodeo','');`,"FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));", "ENDSEC;", "DATA;", ...lines, "ENDSEC;", "END-ISO-10303-21;", ""].join("\n");
   return { text, skipped, written };
 }

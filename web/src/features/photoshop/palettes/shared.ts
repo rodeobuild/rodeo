@@ -5,7 +5,7 @@
 import { onColors } from "../../../app/raster/colors.ts";
 import { bitmapMenuRows } from "../../../app/raster/menu.ts";
 import { readRaster, targetImage } from "../../../app/raster/pixels.ts";
-import type { Raster } from "../../../app/raster/types.ts";
+import type { Raster } from "@rodeo.build/raster/types";
 import type { Row } from "../../../app/menu.ts";
 import type { ObjectInfo } from "@rodeo.build/vwx";
 import { store, type Topic } from "../../../app/state.ts";

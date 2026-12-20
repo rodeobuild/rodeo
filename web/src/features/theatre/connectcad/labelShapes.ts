@@ -6,7 +6,8 @@
 // apart so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { hyperlinkQr } from "../../../app/hyperlinkShapes.ts";
+import { hyperlinkQr } from "@rodeo.build/qr/hyperlinkShapes";
+import { startQrWasm } from "../../../app/qrWasm.ts";
 
 export const LABEL_TYPES = ["Cable", "Equipment", "Device", "Lighting Device"] as const;
 export type LabelType = (typeof LABEL_TYPES)[number];
@@ -178,6 +179,7 @@ export function labelMarks(items: readonly LabelItem[], row: readonly string[]):
       if (text) out.push({ kind: "text", x: it.x, y: it.y, size: it.size, text, align: it.align, bold: it.bold, ink: "#000000" });
     } else if (it.kind === "qr") {
       const value = row[it.column - 1]?.trim() ?? "";
+      if (value) startQrWasm();
       const qr = value ? hyperlinkQr(value, it.size) : null;
       if (!qr || typeof qr === "string" || !qr.qr) continue;
       // centred on the origin, y up, to the label's top-left frame

@@ -9,14 +9,15 @@ import { h } from "../../../app/dom.ts";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget, type PluginWidgetStates } from "../../../app/ext.ts";
 import { showDialog } from "../../../app/menubar.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
-import { DEFAULT_THRESHOLDS, gridNormal, gridPoints, gridProblem, illumText, illumUnit, inDrawing, offsetOfTilt, readingParts, thresholdColour, tiltOfOffset, type PhotoGridSpec, type PhotoThresholds } from "../../../app/photometerShapes.ts";
+import { DEFAULT_THRESHOLDS, gridNormal, gridPoints, gridProblem, illumText, illumUnit, inDrawing, offsetOfTilt, readingParts, thresholdColour, tiltOfOffset, type PhotoGridSpec, type PhotoThresholds } from "@rodeo.build/stage/photometerShapes";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
 import type { EditSession, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { fixtures } from "../instrument.ts";
 import { levelOf } from "../levels.ts";
-import { luxOn } from "./photometry.ts";
+import { luxOn } from "@rodeo.build/stage/photometry";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const PHOTOMETER = "Photometer";
 export const PHOTO_GRID = "Photometric Grid";
@@ -192,6 +193,7 @@ function drawInto(s: EditSession, id: string): void {
 
 /** Places a photometer at `at`, turned `angle`, and selects it. */
 export function placePhotometer(layerId: string, at: Pt, angle: number): void {
+  startStageWasm();
   const r = attempt(PHOTOMETER, (s) =>
     s.batch(() => {
       const specs = meterFields();
@@ -205,6 +207,7 @@ export function placePhotometer(layerId: string, at: Pt, angle: number): void {
 
 /** Places a grid about `center`, turned `angle`, and selects it. */
 export function placePhotoGrid(layerId: string, center: Pt, angle: number, widthX: number, widthY: number): void {
+  startStageWasm();
   const r = attempt(PHOTO_GRID, (s) =>
     s.batch(() => {
       const specs = gridFields(widthX, widthY);

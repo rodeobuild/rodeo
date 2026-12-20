@@ -7,6 +7,7 @@
 // A click without dragging takes the whole window.
 
 import { exportSvg as toSvg } from "@rodeo.build/svg/write";
+import { unmixedData } from "@rodeo.build/raster/unmixed";
 import { canvasBlob, svgToCanvas, svgViewing } from "../export/png.ts";
 import { showProgress } from "../features/render/progress.ts";
 import { attempt, setEditGroup } from "./commands.ts";
@@ -240,16 +241,6 @@ export async function renderViewArea(box: { left: number; top: number; right: nu
 /** A picture's colours and alpha from it drawn on black and on white. */
 export function unmixed(black: ImageData, white: ImageData): ImageData {
   const out = new ImageData(black.width, black.height);
-  const b = black.data;
-  const w = white.data;
-  const o = out.data;
-  for (let i = 0; i < b.length; i += 4) {
-    // a pixel shows a part `1 - alpha` of the background: white less black is that part of 255
-    const shown = (w[i] - b[i] + w[i + 1] - b[i + 1] + w[i + 2] - b[i + 2]) / 3;
-    const alpha = Math.max(0, Math.min(255, 255 - shown));
-    o[i + 3] = Math.round(alpha);
-    if (alpha < 1) continue;
-    for (let c = 0; c < 3; c++) o[i + c] = Math.max(0, Math.min(255, Math.round((b[i + c] * 255) / alpha)));
-  }
+  out.data.set(unmixedData(black, white));
   return out;
 }

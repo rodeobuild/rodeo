@@ -6,7 +6,7 @@
 import type { ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { isDerivedId } from "./scene.ts";
-import { isClosedShape, outlineOf } from "./shapes.ts";
+import { isClosedShape, outlineOf } from "@rodeo.build/geom/appShapes";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";

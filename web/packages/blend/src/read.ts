@@ -26,9 +26,55 @@
 import { decompress } from "fzstd";
 import { inflate } from "@rodeo.build/codecs";
 import { treeTop, type MeshFile } from "@rodeo.build/vwx/meshFile";
-import { type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshView } from "@rodeo.build/format";
+import { FacesBuilder, type MeshLight, type MeshLine, type MeshPart, type MeshPartDraft, type MeshTexture, type MeshView } from "@rodeo.build/format";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { bevelReversed, curveProfileSegments, fillFaces, PROF_SAMPLE_EVEN_LENGTHS, PROF_SAMPLE_STRAIGHT_EDGES, solidSweep, type BevelFill, type ProfilePoint } from "./blendBevel.ts";
+
+/** A texture's places as the reader goes: each face's (u, v) pairs one after another, with where each face starts. */
+class UvsBuilder {
+  private vals: number[] = [];
+  private starts: number[] = [0];
+
+  /** Adds a face's places, (u, v) pairs one after another. */
+  add(pairs: readonly number[]): void {
+    for (const v of pairs) this.vals.push(v);
+    this.starts.push(this.vals.length);
+  }
+
+  /**
+   * The places flat (flatUvs's form): `uvStarts` only where a face's places do not follow its corners, which are at
+   * `faceStarts` (counted in numbers, multiples of 3).
+   */
+  done(faceStarts: Uint32Array): { uvs: Float64Array; uvStarts?: Uint32Array } {
+    const uvs = Float64Array.from(this.vals);
+    const starts = Uint32Array.from(this.starts);
+    let follows = starts.length === faceStarts.length;
+    for (let i = 0; follows && i < starts.length; i++) follows = starts[i] === (faceStarts[i]! / 3) * 2;
+    return follows ? { uvs } : { uvs, uvStarts: starts };
+  }
+}
+
+/** A part as the reader builds it: its faces and places as builders, its other keys as they are set. */
+type PartDraft = Omit<MeshPartDraft, "faces" | "uvs"> & { faces: FacesBuilder; uvs?: UvsBuilder };
+
+/** The reader's part made flat: faces (xyz, starts) and places (uvs, uvStarts) where the draft has them, keys in its order. */
+function finishPart(p: PartDraft): MeshPart {
+  const f = p.faces.done();
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(p)) {
+    if (k === "faces") {
+      out.xyz = f.xyz;
+      out.starts = f.starts;
+    } else if (k === "uvs") {
+      if (p.uvs) {
+        const u = p.uvs.done(f.starts);
+        out.uvs = u.uvs;
+        if (u.uvStarts) out.uvStarts = u.uvStarts;
+      }
+    } else out[k] = (p as unknown as Record<string, unknown>)[k];
+  }
+  return out as unknown as MeshPart;
+}
 
 const UTF8 = new TextDecoder();
 const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd];
@@ -257,7 +303,7 @@ interface ColourLayer {
 
 interface Item {
   holder: string;
-  parts: MeshPart[];
+  parts: PartDraft[];
 }
 
 /** Reads a .blend file into mesh parts; throws a short clause for what it can't read. */
@@ -433,7 +479,7 @@ class Reader {
     for (const it of items) {
       for (const p of it.parts) {
         if (holders.size > 1 && it.holder) p.group = it.holder;
-        parts.push(p);
+        parts.push(finishPart(p));
       }
     }
     const frame = { mm: this.mmPerUnit(), yUp: false };
@@ -948,7 +994,7 @@ class Reader {
 
     const slots = this.slots(ob, me);
     const name = this.nameOf(ob);
-    const byKey = new Map<string, MeshPart>();
+    const byKey = new Map<string, PartDraft>();
     // the mesh's UV map is read once, and only when a slot's picture needs it
     let uv: Float64Array | null | undefined;
     const uvMap = (): Float64Array | null => {
@@ -976,7 +1022,7 @@ class Reader {
       const corners: number[] = [];
       let ok = true;
       for (let c = a; c < z; c++) {
-        const v = c < m.corners.length ? m.corners[c] : -1;
+        const v = c >= 0 && c < m.corners.length ? m.corners[c] : -1;
         if (v < 0 || v >= m.nv) {
           ok = false;
           break;
@@ -991,13 +1037,13 @@ class Reader {
         part = this.partOf(name, key, uvMap, own);
         byKey.set(pk, part);
       }
-      part.faces.push(corners);
+      part.faces.add(corners);
       // a textured part's (u, v) at each corner, in the face's corner order
       if (part.uvs) {
         const map = uvMap();
         const pairs: number[] = [];
         if (map) for (let c = a; c < z; c++) pairs.push(map[2 * c], map[2 * c + 1]);
-        part.uvs.push(pairs);
+        part.uvs.add(pairs);
       }
     }
     // an object hidden in Blender is counted once, whether it comes in as parts, lines or both
@@ -1135,7 +1181,7 @@ class Reader {
    * coloured by the material's base colour (or by the face colour `colour` a colour attribute gives), with its
    * see-through share when the file gives one.
    */
-  private partOf(name: string, key: bigint, uvMap: () => Float64Array | null, colour?: RGB | null): MeshPart {
+  private partOf(name: string, key: bigint, uvMap: () => Float64Array | null, colour?: RGB | null): PartDraft {
     const surf = this.surfaceOf(key);
     const texture = surf.image !== undefined ? this.textureOf(surf.image) : -1;
     const textured = texture >= 0 && uvMap() !== null;
@@ -1143,9 +1189,9 @@ class Reader {
     // an opaque material is drawn solid whatever its Alpha says; the others keep their see-through share
     const seeThrough = surf.opacity !== undefined && surf.opacity < 1 && surf.blend !== "opaque";
     const opacity = seeThrough ? { opacity: surf.opacity } : {};
-    if (textured) return { name, faces: [], texture, uvs: [], ...opacity };
+    if (textured) return { name, faces: new FacesBuilder(), texture, uvs: new UvsBuilder(), ...opacity };
     const own = colour ?? surf.color;
-    return { name, faces: [], ...(own ? { color: own } : {}), ...opacity };
+    return { name, faces: new FacesBuilder(), ...(own ? { color: own } : {}), ...opacity };
   }
 
   /** Whether a material's faces take its picture: it has one that is read, and the mesh has a UV map to place it. */
@@ -1260,7 +1306,7 @@ class Reader {
             const [x, y, z] = [f[i], f[i + 1], f[i + 2]];
             for (let r = 0; r < 3; r++) placed.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
           }
-          part.faces.push(placed);
+          part.faces.add(placed);
         }
         if (hidden) part.tag = HIDDEN_TAG;
         out.push({ holder, parts: [part] });
@@ -1375,16 +1421,15 @@ class Reader {
       }
     }
     if (faces.length === 0) return null;
-    const placedFaces = faces.map((f) => {
+    const part = this.partOf(this.nameOf(ob), this.surfaceKey(ob, cu), () => null, null);
+    for (const f of faces) {
       const placed: number[] = [];
       for (let i = 0; i < f.length; i += 3) {
         const [x, y, z] = [f[i], f[i + 1], f[i + 2]];
         for (let r = 0; r < 3; r++) placed.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
       }
-      return placed;
-    });
-    const part = this.partOf(this.nameOf(ob), this.surfaceKey(ob, cu), () => null, null);
-    part.faces.push(...placedFaces);
+      part.faces.add(placed);
+    }
     if (hidden) {
       part.tag = HIDDEN_TAG;
       this.hiddenCount++;
@@ -1447,7 +1492,7 @@ class Reader {
         const [x, y, z] = [f[i], f[i + 1], f[i + 2]];
         for (let r = 0; r < 3; r++) placed.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
       }
-      part.faces.push(placed);
+      part.faces.add(placed);
     }
     if (hidden) {
       part.tag = HIDDEN_TAG;
@@ -1643,11 +1688,11 @@ class Reader {
             const [x, y, z] = [g.xyz[p], g.xyz[p + 1], g.xyz[p + 2]];
             for (let r = 0; r < 3; r++) corners.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
           }
-          part.faces.push(corners);
+          part.faces.add(corners);
         }
       }
     }
-    if (part.faces.length === 0) return;
+    if (part.faces.faces === 0) return;
     if (hidden) {
       part.tag = HIDDEN_TAG;
       this.hiddenCount++;
@@ -1862,8 +1907,10 @@ class Reader {
       const dw = this.ptr(d, ["dw"]);
       const total = this.num(d, ["totweight"]);
       for (let j = 0; j < total; j++) {
+        // a count past the data's end finds no entry, and none after it: the loop stops there (rule 8)
         const e = this.arrayAt(dw, "MDeformWeight", j);
-        if (e && this.num(e, ["def_nr"]) === index) out[v] = this.num(e, ["weight"]);
+        if (!e) break;
+        if (this.num(e, ["def_nr"]) === index) out[v] = this.num(e, ["weight"]);
       }
     }
     return out;
@@ -2228,7 +2275,7 @@ class Reader {
       const sum = [0, 0, 0];
       let n = 0;
       for (let c = a; c < z; c++) {
-        const i = layer.domain === "point" ? (c < m.corners.length ? m.corners[c] : -1) : layer.domain === "corner" ? c : f;
+        const i = layer.domain === "point" ? (c >= 0 && c < m.corners.length ? m.corners[c] : -1) : layer.domain === "corner" ? c : f;
         if (i < 0 || i >= count) {
           n = 0;
           break;
@@ -2278,7 +2325,7 @@ class Reader {
       }
     } else {
       // a 2.9x mesh keeps its edges in the edge layer of type 3 (CD_MEDGE) when it has no medge array
-      const medge = this.optPtr(me, ["medge"]) ?? this.layerPtrOfType(me, ["edge_data", "edata"], CD_MEDGE);
+      const medge = this.optPtr(me, ["medge"]) || this.layerPtrOfType(me, ["edge_data", "edata"], CD_MEDGE) || 0n;
       // a mesh whose edge data is empty (a placeholder with no faces either) has no loose edges to read
       if (!medge) return m.corners.length === 0 ? [] : null;
       for (let e = 0; e < ne; e++) {
@@ -2314,7 +2361,7 @@ class Reader {
       for (const e of this.ints(ce, nl)) if (e >= 0 && e < ne) used[e] = 1;
     } else {
       // a 2.9x mesh keeps its loops in the loop layer of type 26 (CD_MLOOP) when it has no mloop array
-      const mloop = this.optPtr(me, ["mloop"]) ?? this.layerPtrOfType(me, ["corner_data", "ldata"], CD_MLOOP);
+      const mloop = this.optPtr(me, ["mloop"]) || this.layerPtrOfType(me, ["corner_data", "ldata"], CD_MLOOP) || 0n;
       // no loops (a mesh of edges alone) uses no edge; a loop array the file has no data for is not read
       if (!mloop && nl !== 0) return null;
       for (let c = 0; c < nl; c++) {

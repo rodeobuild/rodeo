@@ -4,7 +4,7 @@
 
 import { h } from "../../../app/dom.ts";
 import { registerPalette } from "../../../app/ext.ts";
-import type { Raster } from "../../../app/raster/types.ts";
+import type { Raster } from "@rodeo.build/raster/types";
 import { live, targetRaster, sensed } from "./shared.ts";
 import "./palettes.css";
 

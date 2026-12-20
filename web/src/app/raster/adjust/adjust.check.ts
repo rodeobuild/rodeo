@@ -3,8 +3,8 @@
 // each curve land where they should, colour shifts go the right way, the counts of levels and colours
 // come out, and no command touches alpha.
 import assert from "node:assert/strict";
-import { hslToRgb, identityLut, lutAll, rgbToHsl, lumaOf } from "./color.ts";
-import { blackAndWhite, channelMixer, colorBalance, hueSaturation, photoFilter, replaceColor, selectiveColor, shadowsHighlights, vibrance, type Groups } from "./colour.ts";
+import { hslToRgb, identityLut, lutAll, rgbToHsl, lumaOf } from "@rodeo.build/raster/adjust/color";
+import { blackAndWhite, channelMixer, colorBalance, hueSaturation, photoFilter, replaceColor, selectiveColor, shadowsHighlights, vibrance, type Groups } from "@rodeo.build/raster/adjust/colour";
 import { bitmapDiffusion, bitmapHalftone, bitmapPattern, bitmapThreshold, indexedColor } from "./mode.ts";
 import {
   autoColor,
@@ -27,8 +27,8 @@ import {
   threshold,
   type CurvesState,
   type LevelsState,
-} from "./tone.ts";
-import { newRaster, type Raster } from "../types.ts";
+} from "@rodeo.build/raster/adjust/tone";
+import { newRaster, type Raster } from "@rodeo.build/raster/types";
 
 /** A raster from rows of [r, g, b] or [r, g, b, a]. */
 function pic(rows: number[][][]): Raster {

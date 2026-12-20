@@ -1,0 +1,20 @@
+[package]
+name = "rodeo-blend"
+version = "0.1.0"
+description = "@rodeo.build/blend's Blender reader in Rust, built to WebAssembly as blend.wasm"
+license = "AGPL-3.0-only"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); blend when another crate uses this one as a library
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
+rodeo-codecs = { path = "../../codecs/rust", default-features = false }

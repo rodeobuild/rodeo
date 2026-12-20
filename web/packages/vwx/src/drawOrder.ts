@@ -4,6 +4,9 @@
 // together and never writes across a change of level; an item with no order is written as before. Kept apart from the
 // Archicad reader so the shared writer doesn't load it.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** A drafting item's drawing order: its stacking level, then its sequence number within the level. */
 export type DrawOrder = readonly [level: number, sequence: number];
 
@@ -24,6 +27,15 @@ export function drawOrderOf(item: object): DrawOrder | undefined {
  * relative to each other), in the places those items already hold; the items with none keep theirs.
  */
 export function sortByDrawOrder<T extends object>(items: T[]): void {
+  const keys = items.map((item) => orders.get(item) ?? null);
+  const out = wasm.call(1350, [keys]);
+  if (out === NO_WASM) return sortByDrawOrderTs(items);
+  const { slots, from } = out as { slots: number[]; from: number[] };
+  const orig = items.slice();
+  slots.forEach((slot, j) => (items[slot] = orig[from[j]]));
+}
+
+export function sortByDrawOrderTs<T extends object>(items: T[]): void {
   const slots: number[] = [];
   const keyed: { item: T; at: number; key: DrawOrder }[] = [];
   items.forEach((item, i) => {

@@ -1,0 +1,23 @@
+[package]
+name = "rodeo-gdtf"
+version = "0.1.0"
+description = "@rodeo.build/gdtf's GDTF lighting fixture reader in Rust, built to WebAssembly as gdtf.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); off when another crate uses this one as a library
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
+rodeo-codecs = { path = "../../codecs/rust", default-features = false }
+rodeo-3ds = { path = "../../3ds/rust", default-features = false }
+rodeo-gltf = { path = "../../gltf/rust", default-features = false }
+rodeo-3dtiles = { path = "../../3dtiles/rust", default-features = false }

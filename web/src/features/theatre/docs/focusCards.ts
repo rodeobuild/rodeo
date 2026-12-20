@@ -3,8 +3,8 @@
 // one; sortCards puts a set in position or channel order. The printed layout and the QR code are in
 // focusCardHtml.ts. Pure: lengths in mm, shown by the caller's format.
 
-import { naturalCompare, patchText, type Fixture } from "../fixture.ts";
-import { stageText, toStage, type StageFrame, type StagePoint } from "../stage.ts";
+import { naturalCompare, patchText, type Fixture } from "@rodeo.build/stage/fixture";
+import { stageText, toStage, type StageFrame, type StagePoint } from "@rodeo.build/stage/stageFrame";
 import { beamOf, type Beam } from "./beam.ts";
 
 export type CardOrder = "position" | "channel";

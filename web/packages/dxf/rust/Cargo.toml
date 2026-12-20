@@ -1,0 +1,21 @@
+[package]
+name = "rodeo-dxf"
+version = "0.1.0"
+description = "@rodeo.build/dxf's DXF reader in Rust, built to WebAssembly as dxf.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); dxf when another crate uses this one as a library
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
+rodeo-codecs = { path = "../../codecs/rust", default-features = false }
+rodeo-vwx = { path = "../../vwx/rust", default-features = false }

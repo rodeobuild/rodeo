@@ -18,7 +18,23 @@
 
 import { inflate } from "@rodeo.build/codecs";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
-import type { MeshPart } from "@rodeo.build/format";
+import { decodeLatin1, FacesBuilder, type MeshPart } from "@rodeo.build/format";
+
+/** A part as the reader builds it: its faces as a builder, its other keys as they are set. */
+type PartDraft = Omit<MeshPart, "xyz" | "starts"> & { faces: FacesBuilder };
+
+/** The reader's part made flat where its faces stood (flatPart's key order). */
+function finishPart(p: PartDraft): MeshPart {
+  const f = p.faces.done();
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(p)) {
+    if (k === "faces") {
+      out.xyz = f.xyz;
+      out.starts = f.starts;
+    } else out[k] = (p as unknown as Record<string, unknown>)[k];
+  }
+  return out as unknown as MeshPart;
+}
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 
 const SECTION = "#LcUStream";
@@ -168,7 +184,8 @@ function parseDirectory(d: Uint8Array): NavisworksEntry[] | null {
     need(4);
     const nameLen = v.getInt32(pos, true);
     pos += 4;
-    const padded = (nameLen + 3) & ~3;
+    // the pad in plain arithmetic: `& ~3` wraps a length near 2^31 to a negative pad, and the bytes then run past the data
+    const padded = nameLen + 3 - ((nameLen + 3) % 4);
     if (nameLen < 0 || padded > d.length - pos) throw new Error("a DbCache entry name is out of range");
     const name = new TextDecoder().decode(d.subarray(pos, pos + nameLen));
     pos += padded;
@@ -697,6 +714,12 @@ interface Occurrence {
 }
 
 /** The preorder of the tree: the root first, then every occurrence in stored order, a shared subtree walked at each place. */
+/**
+ * The most occurrences the expanded tree may have. A shared subtree is walked at each place it is named, so a
+ * hierarchy whose nodes share their children can expand exponentially: the limit is checked as each one is added.
+ */
+const OCCURRENCES_MAX = 1 + 4 * 1024 * 1024;
+
 function expandTree(top: HierarchyNode[]): Occurrence[] {
   const out: Occurrence[] = [{ seq: 0, cls: 0, name: "", parent: -1, group: "", tabs: [], material: null }];
   const stack: { node: HierarchyNode; parent: number; group: string }[] = [];
@@ -706,9 +729,9 @@ function expandTree(top: HierarchyNode[]): Occurrence[] {
     const seq = out.length;
     const here = parent === 0 ? node.name : group;
     out.push({ seq, cls: node.cls, name: node.name, parent, group: here, tabs: node.tabs, material: node.material });
+    if (out.length > OCCURRENCES_MAX) throw new Error("the hierarchy is larger than the reader's limit");
     for (let i = node.children.length - 1; i >= 0; i--) stack.push({ node: node.children[i], parent: seq, group: here });
   }
-  if (out.length > 1 + 4 * 1024 * 1024) throw new Error("the hierarchy is larger than the reader's limit");
   return out;
 }
 
@@ -1205,7 +1228,7 @@ function loaderUnit(bytes: Uint8Array, sections: NavisworksSection[]): { mm: num
   if (start < 0) return null;
   let text: string;
   try {
-    text = new TextDecoder("latin1").decode(zlibAt(bytes, start, bytes.length).data);
+    text = decodeLatin1(zlibAt(bytes, start, bytes.length).data);
   } catch {
     return null;
   }
@@ -1308,7 +1331,7 @@ export function parseNavisworks(bytes: Uint8Array, name: string, stats?: Naviswo
   const unitInfo = loaderUnit(bytes, sections);
   if (!unitInfo) warnings.push("the file does not name its length unit, so its coordinates are taken as metres");
 
-  const parts = new Map<string, MeshPart>();
+  const parts = new Map<string, PartDraft>();
   if (stats) {
     stats.chunks = geo.chunks.length;
     stats.fragments = fragments.length;
@@ -1347,7 +1370,7 @@ export function parseNavisworks(bytes: Uint8Array, name: string, stats?: Naviswo
       const parent = leaf ? occurrences[leaf.parent] : undefined;
       part = {
         name: leaf?.name || parent?.name || name,
-        faces: [],
+        faces: new FacesBuilder(),
         color: { r: frag.look.r, g: frag.look.g, b: frag.look.b },
         ...(leaf?.group ? { group: leaf.group } : {}),
         ...(parent?.name ? { tag: parent.name } : {}),
@@ -1369,7 +1392,7 @@ export function parseNavisworks(bytes: Uint8Array, name: string, stats?: Naviswo
       const a = t[i];
       const b = flip ? t[i + 2] : t[i + 1];
       const c = flip ? t[i + 1] : t[i + 2];
-      part.faces.push([
+      part.faces.add([
         placed[3 * a], placed[3 * a + 1], placed[3 * a + 2],
         placed[3 * b], placed[3 * b + 1], placed[3 * b + 2],
         placed[3 * c], placed[3 * c + 1], placed[3 * c + 2],
@@ -1377,7 +1400,7 @@ export function parseNavisworks(bytes: Uint8Array, name: string, stats?: Naviswo
     }
   }
 
-  const out = [...parts.values()].filter((p) => p.faces.length > 0);
+  const out = [...parts.values()].filter((p) => p.faces.faces > 0).map(finishPart);
   const result: MeshFile = {
     parts: out,
     skipped,
@@ -1390,9 +1413,15 @@ export function parseNavisworks(bytes: Uint8Array, name: string, stats?: Naviswo
 
 /** A leaf's property tabs as property sets, by tab name, the way the IFC reader puts its sets (extras.ifc.psets). */
 function psetsOf(tabs: Tab[]): PropertySets {
-  const sets: PropertySets = {};
+  // Tabs are merged by name in a Map, so a tab named `constructor` or `__proto__` is an own key of the sets rather than
+  // a lookup into Object.prototype (which made the read throw, or lost the tab's properties).
+  const merged = new Map<string, Property[]>();
   for (const tab of tabs) {
-    sets[tab.name] = [...(sets[tab.name] ?? []), ...tab.props];
+    merged.set(tab.name, [...(merged.get(tab.name) ?? []), ...tab.props]);
+  }
+  const sets: PropertySets = {};
+  for (const [name, props] of merged) {
+    Object.defineProperty(sets, name, { value: props, enumerable: true, writable: true, configurable: true });
   }
   return sets;
 }
@@ -1423,13 +1452,38 @@ export function readNwf(bytes: Uint8Array): string[] {
   const names: string[] = [];
   for (const entry of entries) {
     if (!/LcOpNwfSceneSet|LcOpNwfPathMap/.test(entry.name)) continue;
-    const text = new TextDecoder("latin1").decode(segmentData(bytes, entry).data);
-    for (const m of text.matchAll(/[\x20-\x7e]+?\.(?:nwc|nwd|nwf)/gi)) {
-      const path = m[0].replace(/\\\\/g, "\\").replace(/^[^\x21-\x7e]+/, "");
+    const text = decodeLatin1(segmentData(bytes, entry).data);
+    for (const m of nwfPaths(text)) {
+      const path = m.replace(/\\\\/g, "\\").replace(/^[^\x21-\x7e]+/, "");
       if (path.length > 0 && !names.includes(path)) names.push(path);
     }
   }
   return names;
+}
+
+/**
+ * The matches of /[\x20-\x7e]+?\.(?:nwc|nwd|nwf)/gi in a text, found in one pass. The regex it replaces ran from each
+ * position and, failing there, from the next, which is quadratic on a long run of printable text with no extension in
+ * it. Here a match starts at the first printable character of a run and ends at the first extension after one of its
+ * characters, the same match the regex takes there; a run that ends with no extension gives nothing, as the regex does.
+ */
+function nwfPaths(text: string): string[] {
+  const out: string[] = [];
+  let start = -1;
+  for (let j = 0; j < text.length; j++) {
+    const c = text.charCodeAt(j);
+    if (c < 0x20 || c > 0x7e) {
+      start = -1;
+      continue;
+    }
+    if (start < 0) start = j;
+    if (j > start && c === 0x2e && /^(?:nwc|nwd|nwf)$/i.test(text.slice(j + 1, j + 4))) {
+      out.push(text.slice(start, j + 4));
+      start = -1;
+      j += 3;
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

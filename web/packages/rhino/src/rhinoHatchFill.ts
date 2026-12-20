@@ -5,7 +5,9 @@
 // loop and every hole are wound opposite ways, so the fill's nonzero rule leaves each hole open. A hole no outer loop
 // holds stays a ring of its own, to be drawn as an outline only.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { HatchLoop } from "./rhinoHatch.ts";
+import { wasm } from "./wasm.ts";
 
 /** One closed ring in plan (file units): its points, the indices whose edge to the next point is hidden, and whether it is an outer loop. */
 export interface HatchRing {
@@ -23,6 +25,12 @@ interface Node {
 
 /** The rings of a hatch's loops: each outer loop with the holes inside it joined to it, then any hole no outer loop holds. */
 export function hatchRings(loops: readonly HatchLoop[]): HatchRing[] {
+  const out = wasm.call(47, [loops]);
+  return out === NO_WASM ? hatchRingsTs(loops) : (out as HatchRing[]);
+}
+
+/** hatchRings in TypeScript (what the module is checked against). */
+export function hatchRingsTs(loops: readonly HatchLoop[]): HatchRing[] {
   const outers = loops.filter((l) => l.outer && l.points.length >= 3);
   const holes = loops.filter((l) => !l.outer && l.points.length >= 3);
   const hosted: Node[][][] = outers.map(() => []);

@@ -14,12 +14,12 @@ import { toast } from "../toast.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolSetting, type ToolSettingValue } from "../tools.ts";
 import { store } from "../state.ts";
 import { hiddenObjects } from "../hiddenObjects.ts";
-import { drawBox } from "./cropMath.ts";
-import { clipToShape, coverMatrix, FRAME_SHAPES, pointInFrame, type FrameShape } from "./frameMath.ts";
-import { warpRaster } from "./perspectiveMath.ts";
+import { drawBox } from "@rodeo.build/raster/cropMath";
+import { clipToShape, coverMatrix, FRAME_SHAPES, pointInFrame, type FrameShape } from "@rodeo.build/raster/frameMath";
+import { warpRaster } from "@rodeo.build/raster/perspectiveMath";
 import { decode, density, docCanvas, imageBox, isImage, mmPerPixel, pngOf, readRaster, targetImage } from "./pixels.ts";
 import { endLive } from "./live.ts";
-import { newRaster, type Raster } from "./types.ts";
+import { newRaster, type Raster } from "@rodeo.build/raster/types";
 
 /** The record format a frame carries: its shape and whether it holds a picture. */
 export const FRAME_FORMAT = "Photoshop Frame";

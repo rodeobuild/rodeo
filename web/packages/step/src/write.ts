@@ -12,10 +12,13 @@
 // and each layer is a presentation layer holding its bodies. Millimetres, z up, as the drawing holds
 // them; all of it one part. Curved surfaces go as the 3D view draws them, flat-faceted.
 
-import { closes, facePlane, objectBodies, sub, len, type Face } from "./bodies.ts";
+import { closes, facePlane, gatherModel, objectBodies, sub, len, type Face, type V3 } from "./bodies.ts";
+import { exportIgesWasm } from "./igesWrite.ts";
 import { stepString } from "@rodeo.build/codecs";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { PartsWriter } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 
 export interface StepExport {
@@ -82,8 +85,115 @@ const PROTOCOL: Record<StepVersion, { context: string; name: string; year: numbe
   ap242: { context: "Managed model based 3d engineering", name: "ap242_managed_model_based_3d_engineering", year: 2011 },
 };
 
-/** The model as a STEP file whose product is named `title` (the file's base name, "drawing" if none); `trimmed` makes each face a body of its own; `version` picks the AP. */
+/** The writer's answer as StepExport (the same shape whichever side wrote it). */
+function stepOut(parts: string[], solids: number, surfaces: number, faces: number): StepExport {
+  return { parts, get text() { return parts.join(""); }, solids, surfaces, faces };
+}
+
+/** The mesh numbers (nine a triangle) and the objects with pieces in a model: what moduleWritesStep judges. */
+export function stepModelSize(model: Model3D): { floats: number; objects: number } {
+  let floats = 0;
+  let objects = 0;
+  for (const layer of model.layers)
+    for (const obj of layer.objects) {
+      objects++;
+      for (const p of obj.pieces) floats += p.triangles.length;
+    }
+  return { floats, objects };
+}
+
+/**
+ * The route's gate (moduleWritesStep). Once operation 50 has run on the module (`wasm.warm(50)`: the warm-up below, which
+ * the editor runs while Export STEP's options are asked, or an earlier export), every model with a triangle goes to it
+ * (MODULE_STEP_WARM_FLOATS): its code is compiled, and its first export wins from one triangle. In fresh Node 22
+ * processes (2026-12-14, stepExportRoute.check.ts, the median of three) a warmed module's first export of one triangle
+ * takes 0.26 ms against the TypeScript's 1.84, one box 0.29 against 2.23, 30 boxes 1.5 against 8.0; in Chromium 156
+ * (a fresh browser a sample, the median of five) one box 0.1 against 1.4, three 0.2 against 1.7.
+ *
+ * Until then (a program that hands over the module and never warms it), the module writes a model of at least this many
+ * mesh numbers: its first call compiles the code it reaches (V8 compiles each function the first time it runs: about
+ * 135 KB of it, 3 ms of the module's 3.5 on one box), which only a model this big makes up for. What the TypeScript
+ * takes depends on the faces the triangles merge into, not on the numbers alone: boxes win from 19 in Chromium 156 (2,052
+ * numbers: 4.5 ms against 4.7; Node from 10), but a flat grid, whose triangles all merge into one face, loses to 24 by 24
+ * squares (10,368 numbers: 4.4 against 4.2) and wins from 32 by 32 (18,432: 4.6 against 6.0; Node from 16 by 16). So the
+ * gate is 20,000, above the worst. Warm, the module wins at every size from one triangle (2.2 to 3.4 times the
+ * TypeScript's speed on a box or more, 3.8 to 4 on a flat grid).
+ */
+export const MODULE_STEP_FLOATS = 20_000;
+
+/** The gate once the module is warm (`wasm.warm(50)`): every model with a triangle (an empty one is 3 µs quicker in the TypeScript). */
+export const MODULE_STEP_WARM_FLOATS = 9;
+
+/**
+ * The route's gate: whether step.wasm writes a model of `floats` mesh numbers, warm or big enough (stepExportRoute.check.ts
+ * times both writers either side of it, unwarmed and warmed, each first call in a fresh process).
+ */
+export function moduleWritesStep(floats: number): boolean {
+  return floats >= (wasm.warm(50) ? MODULE_STEP_WARM_FLOATS : MODULE_STEP_FLOATS);
+}
+
+/**
+ * The model as a STEP file whose product is named `title` (the file's base name, "drawing" if none); `trimmed` makes each
+ * face a body of its own; `version` picks the AP. Routed: a model the gate sends to step.wasm (op 50, the same text to the
+ * bit, stepWriteWasm.check) is written there, the rest by exportStepTs.
+ */
 export function exportStep(model: Model3D, trimmed: boolean, title: string, now = new Date(), version: StepVersion = STEP_DEFAULT): StepExport {
+  if (!STEP_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write STEP ${version} (it writes ${STEP_VERSIONS.join(", ")})`);
+  if (wasm.inUse() && moduleWritesStep(stepModelSize(model).floats)) {
+    const out = exportStepWasm(model, trimmed, title, now, version);
+    if (out !== NO_WASM) return out;
+  }
+  return exportStepTs(model, trimmed, title, now, version);
+}
+
+/**
+ * exportStep written by step.wasm whatever the model's size (op 50, the model gathered as plain data by gatherModel), or
+ * NO_WASM when no module is in use or it handed the model back.
+ */
+export function exportStepWasm(model: Model3D, trimmed: boolean, title: string, now: Date, version: StepVersion): StepExport | typeof NO_WASM {
+  if (!wasm.inUse()) return NO_WASM;
+  const out = wasm.call(50, [gatherModel(model), trimmed, title, now.getTime(), version]);
+  if (out === NO_WASM) return NO_WASM;
+  const o = out as { parts: string[]; solids: number; surfaces: number; faces: number };
+  return stepOut(o.parts, o.solids, o.surfaces, o.faces);
+}
+
+/**
+ * The writers' warm-up model: a box whose top is another colour (a closed solid, styled, with a face of its own colour) and
+ * a lone triangle (an open surface), on one layer. Made up here.
+ */
+function warmModel(): Model3D {
+  const c = (i: number): V3 => [i & 1 ? 1000 : 0, i & 2 ? 800 : 0, i & 4 ? 600 : 0];
+  const quads = [[0, 2, 3, 1], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5], [4, 5, 7, 6]];
+  const tris = (qs: number[][]): Float32Array => Float32Array.from(qs.flatMap(([a, b, d, e]) => [...c(a!), ...c(b!), ...c(d!), ...c(a!), ...c(d!), ...c(e!)]));
+  const box = { id: "a", name: "Box", className: "None", pieces: [{ color: "#c08040", opacity: 1, triangles: tris(quads.slice(0, 5)) }, { color: "#4080c0", opacity: 1, triangles: tris(quads.slice(5)) }] };
+  const sheet = { id: "b", name: "Sheet", className: "None", pieces: [{ color: "#808080", opacity: 1, triangles: Float32Array.from([2000, 0, 0, 3000, 0, 0, 2000, 1000, 500]) }] };
+  return { layers: [{ id: "1", name: "Warm", elevation: 0, objects: [box, sheet] }] } as unknown as Model3D;
+}
+
+// step.wasm's writers' warm-up (format's WasmSlot.warmWith; the editor runs it while Export STEP's or Export IGES's options
+// are asked, web/src/app/formatWarm.ts): the warm-up model written as STEP (operation 50) and as IGES (51, igesWrite.ts),
+// so each writer's usual code runs once. Here (warmHere) through exportStepWasm and exportIgesWasm, so their gathering and
+// the gates' count are compiled too. Registered here, which every writer's importer loads (igesWrite.ts imports this file;
+// a bare import of either would be dropped by a bundler, the package having no side effects)
+wasm.warmWith(
+  () => {
+    const g = gatherModel(warmModel());
+    return [
+      [50, [g, false, "warm", 0, "ap214"]],
+      [51, [g, false, "warm", 0]],
+    ];
+  },
+  () => {
+    const m = warmModel();
+    stepModelSize(m);
+    exportStepWasm(m, false, "warm", new Date(0), "ap214");
+    exportIgesWasm(m, false, "warm", new Date(0));
+  },
+);
+
+/** exportStep in the TypeScript alone (the writer the route falls back to; stepExportRoute.check.ts compares the two). */
+export function exportStepTs(model: Model3D, trimmed: boolean, title: string, now = new Date(), version: StepVersion = STEP_DEFAULT): StepExport {
   if (!STEP_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write STEP ${version} (it writes ${STEP_VERSIONS.join(", ")})`);
   const base = title || "drawing";
   // written as it goes, into pieces (a building's file can be gigabytes)
@@ -235,5 +345,5 @@ export function exportStep(model: Model3D, trimmed: boolean, title: string, now 
   out.line("ENDSEC;");
   out.line("END-ISO-10303-21;");
   const parts = out.done();
-  return { parts, get text() { return parts.join(""); }, solids: solids.length, surfaces: surfaces.length, faces: faceCount };
+  return stepOut(parts, solids.length, surfaces.length, faceCount);
 }

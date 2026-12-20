@@ -15,6 +15,7 @@ import { stopGlide } from "./glide.ts";
 import { prefs } from "./prefs.ts";
 import { SnapLoupe } from "./loupe.ts";
 import { dataBar } from "./databar.ts";
+import { PICTURE_TOOLS, warmPictures } from "./picturesWarm.ts";
 import { t } from "./i18n.ts";
 import { capturePointer } from "./pointerCapture.ts";
 
@@ -546,6 +547,8 @@ export class ToolController implements ToolOverlay {
   setTool(id: ToolId): void {
     const next = this.tools.get(id);
     if (!next || next === this.active) return;
+    // a picture tool chosen starts raster's warm-up (picturesWarm.ts: once per page)
+    if (PICTURE_TOOLS.has(id)) warmPictures();
     this.closeLoupe();
     this.active.cancel();
     this.standIn = null;

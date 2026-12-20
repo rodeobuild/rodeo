@@ -38,9 +38,11 @@
 //                   its bounds, which show only the first rows.
 //   +0xb0  f64      scale (1 draws a point as 1/72 inch)
 
+import { NO_WASM } from "@rodeo.build/format";
 import { concat, f64, i32, readUtf16, setF64, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
 import type { Rec } from "./records.ts";
 import type { BBox, NewWorksheet, SheetCell, WorksheetContents } from "./types.ts";
+import { wasm } from "./wasm.ts";
 
 export const WORKSHEET = 18;
 export const WORKSHEET_IMAGE = 56;
@@ -147,6 +149,26 @@ export function gridAt(d: Uint8Array, counts: number, table: number): Grid | nul
 export function itemAt(g: Grid, i: number): number | null {
   const off = u32(g.d, g.table + 8 * i + 4);
   return off ? g.table - 8 + off : null;
+}
+
+/**
+ * How many of a worksheet record's table entries hold an item (its columns', rows' and cells' entries and the last), or
+ * 0 when it is not a worksheet table: model.ts's gate for reading its contents in the module (a u32 an entry, about a
+ * microsecond for 200 entries).
+ */
+export function sheetEntriesFilled(d: Uint8Array): number {
+  const out = wasm.call(1411, [d]);
+  return out === NO_WASM ? sheetEntriesFilledTs(d) : (out as number);
+}
+
+/** The TypeScript body of sheetEntriesFilled: the fallback (no module, or a hand-off). */
+export function sheetEntriesFilledTs(d: Uint8Array): number {
+  const g = gridAt(d, SHEET_COUNTS, SHEET_TABLE);
+  if (!g) return 0;
+  const n = g.cols + g.rows * (g.cols + 1) + 1;
+  let filled = 0;
+  for (let i = 0; i < n; i++) if (u32(d, g.table + 8 * i + 4)) filled++;
+  return filled;
 }
 
 export function rowAt(g: Grid, r: number): number | null {
@@ -330,7 +352,7 @@ export function readWorksheet(rec: Rec, names: ReadonlyMap<number, string>, unit
   const cells: WorksheetCell[] = [];
   /** display row of each worksheet row's last line */
   const last: number[] = [];
-  const merged: { cell: WorksheetCell; m: NonNullable<Format["merge"]> }[] = [];
+  const merged: { at: number; m: NonNullable<Format["merge"]> }[] = [];
   for (let r = 0; r < g.rows; r++) {
     const head = rowAt(g, r);
     const kind = head === null ? ROW_PLAIN : u16(d, head);
@@ -368,28 +390,72 @@ export function readWorksheet(rec: Rec, names: ReadonlyMap<number, string>, unit
         if (value === "" && f.fill === null) continue;
         const cell = cellOf(at, c, value, f, units, { rowSpan: 1, colSpan: 1 });
         cells.push(cell);
-        if (f.merge && f.merge.top === r + 1 && f.merge.left === c + 1) merged.push({ cell, m: f.merge });
+        if (f.merge && f.merge.top === r + 1 && f.merge.left === c + 1) merged.push({ at: cells.length - 1, m: f.merge });
       }
     }
     last.push(rowHeights.length - 1);
   }
-  // merged ranges cover the cells under them
-  const covered = new Set<string>();
-  for (const { cell, m } of merged) {
+  // merged ranges cover the cells under them, but not their own cell
+  const ranges: { r0: number; r1: number; c0: number; c1: number; origin: number }[] = [];
+  for (const { at, m } of merged) {
+    const cell = cells[at]!;
     const bottom = Math.min(Math.max(m.bottom, m.top), g.rows) - 1;
     const right = Math.min(Math.max(m.right, m.left), g.cols) - 1;
     cell.rowSpan = Math.max(1, last[bottom] - cell.row + 1);
     cell.colSpan = right - cell.col + 1;
-    for (let r = cell.row; r < cell.row + cell.rowSpan; r++) {
-      for (let c = cell.col; c < cell.col + cell.colSpan; c++) if (r !== cell.row || c !== cell.col) covered.add(`${r},${c}`);
-    }
+    ranges.push({ r0: cell.row, r1: cell.row + cell.rowSpan, c0: cell.col, c1: cell.col + cell.colSpan, origin: at });
   }
+  const covered = ranges.length ? coveredCells(cells, ranges, g.cols) : null;
   return {
     name: names.get(rec.nameIndex) ?? "",
     colWidths,
     rowHeights,
-    cells: covered.size ? cells.filter((c) => !covered.has(`${c.row},${c.col}`)) : cells,
+    cells: covered ? cells.filter((_, i) => !covered[i]) : cells,
   };
+}
+
+/**
+ * Which cells the merged ranges cover, other than each range's own cell: the cells as the sweep sees them, with
+ * the ranges' rows [r0, r1) and columns [c0, c1). Laying out every range's cells and collecting them (less each
+ * origin) would walk each range's whole area, which a corrupt file's ranges made quadratic; a sweep over the rows
+ * with a Fenwick tree over the columns counts the ranges over each cell instead, the same set of cells.
+ */
+function coveredCells(
+  cells: readonly { row: number; col: number }[],
+  ranges: readonly { r0: number; r1: number; c0: number; c1: number; origin: number }[],
+  cols: number,
+): boolean[] {
+  const width = cols + 2;
+  const tree = new Array<number>(width + 1).fill(0);
+  const add = (at: number, v: number): void => {
+    for (let i = at + 1; i <= width; i += i & -i) tree[i]! += v;
+  };
+  const prefix = (at: number): number => {
+    let s = 0;
+    for (let i = at + 1; i > 0; i -= i & -i) s += tree[i]!;
+    return s;
+  };
+  // a range is counted from its top row up to its bottom row (exclusive)
+  const events: { row: number; sign: number; k: number }[] = [];
+  ranges.forEach((r, k) => events.push({ row: r.r0, sign: 1, k }, { row: r.r1, sign: -1, k }));
+  events.sort((a, b) => a.row - b.row);
+  const origin = new Array<boolean>(cells.length).fill(false);
+  for (const r of ranges) if (r.origin < cells.length) origin[r.origin] = true;
+  const byRow = cells.map((_, i) => i).sort((a, b) => cells[a]!.row - cells[b]!.row);
+  const out = new Array<boolean>(cells.length).fill(false);
+  let e = 0;
+  for (const i of byRow) {
+    const { row, col } = cells[i]!;
+    while (e < events.length && events[e]!.row <= row) {
+      const { sign, k } = events[e]!;
+      const r = ranges[k]!;
+      add(r.c0, sign);
+      add(r.c1, -sign);
+      e++;
+    }
+    out[i] = prefix(col) - (origin[i] ? 1 : 0) > 0;
+  }
+  return out;
 }
 
 /** A worksheet's cells as stored, with each plain row's text, numbers and formula results. */

@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { combRect, modelBoxSheets, modelPieces, MODEL_SHEETS } from "./modelBox.ts";
-import type { ShopPiece } from "../showTypes.ts";
+import type { ShopPiece } from "@rodeo.build/stage/showTypes";
 
 const size = (outline: readonly { x: number; y: number }[]): [number, number] => [
   Math.round(Math.max(...outline.map((p) => p.x)) * 100) / 100,

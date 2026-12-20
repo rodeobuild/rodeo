@@ -9,7 +9,7 @@
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "./commands.ts";
-import { pathOf } from "./cutting.ts";
+import { pathOf } from "@rodeo.build/geom/cutting";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { isDerivedId } from "./scene.ts";

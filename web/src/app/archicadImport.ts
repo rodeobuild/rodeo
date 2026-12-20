@@ -2,19 +2,23 @@
 // (@rodeo.build/archicad/read), turned into a building model (@rodeo.build/archicad/building) and written
 // into a blank millimetre drawing (buildingWrite.ts), handed back as a .vwx file's bytes. Drafting
 // in views that aren't a story's plan goes on a layer per view after that: a hidden design layer
-// for each detail, worksheet, section and elevation, a sheet layer for each layout. No DOM,
+// for each detail, worksheet, section and elevation, a sheet layer for each layout. A file the
+// module's gate takes (32 to 128 MB: @rodeo.build/archicad/buildingRoute) is read whole and made into
+// the same model in one archicad.wasm call instead, faster on its first call and warm. No DOM,
 // so the worker that runs a whole import off the page (archicadImport.worker.ts, started by
 // plnImport.ts) and the checks share it.
 
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type EditSession } from "@rodeo.build/vwx";
-import { archicadBuilding, type ArchicadCamera, type ArchicadLineCounts, type ArchicadView } from "@rodeo.build/archicad/building";
-import { paletteOf } from "@rodeo.build/archicad/model";
+import { archicadBuilding, type ArchicadCamera, type ArchicadLineCounts, type ArchicadModel, type ArchicadView } from "@rodeo.build/archicad/building";
+import { archicadBuildingOfFile, routesBuilding } from "@rodeo.build/archicad/buildingRoute";
+import { paletteOf, paletteTable } from "@rodeo.build/archicad/model";
+import { imageFillKeys, libraryImages, textureKeys } from "@rodeo.build/archicad/imageColors";
 import type { DashedLine } from "@rodeo.build/archicad/lineTypes";
 import { drawOrderOf } from "@rodeo.build/vwx/drawOrder";
-import { imageFillColors, surfaceTextureImages } from "./archicadPictures.ts";
+import { decodesPictures, imageFillColors, surfaceTextureImages } from "./archicadPictures.ts";
 import { readArchicad } from "@rodeo.build/archicad/read";
-import { lineStyleMaker } from "@rodeo.build/vwx/dashes";
+import { lineStyleMaker, type StyleMaker } from "@rodeo.build/vwx/dashes";
 import { isRof, type ReadRange } from "@rodeo.build/archicad/pln";
 import { addGradientFilled, type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 import type { RangeSource } from "./rangePort.ts";
@@ -35,8 +39,8 @@ export interface ArchicadDrawing {
   lines: ArchicadLineCounts;
 }
 
-/** What the worker is sent (the file, or a port to read it through: rangePort.ts) and answers. */
-export type ArchicadRequest = { source: RangeSource; name: string };
+/** What the worker is sent (the file, or a port to read it through: rangePort.ts, and the modules the page has compiled: formatWasm.ts) and answers. */
+export type ArchicadRequest = { source: RangeSource; name: string; modules?: Record<string, WebAssembly.Module> };
 export type ArchicadReply = { type: "progress"; step: string } | { type: "done"; drawing: ArchicadDrawing } | { type: "error"; message: string };
 
 /**
@@ -73,24 +77,15 @@ export async function archicadDrawing(read: ReadRange, size: number, fileName: s
         : `Saved by Archicad ${version}. Rodeo reads Archicad 17 and later. Save it again there, or as IFC.`,
     );
   }
-  let shown = -1;
-  const r = await readArchicad(
-    read,
-    size,
-    (fraction) => {
-      const percent = Math.floor(fraction * 100);
-      if (percent !== shown) progress?.(`Reading the project (${(shown = percent)}%)`);
-    },
-    progress,
-  );
-  progress?.("Sorting the elements");
-  const imageColors = await imageFillColors(r);
-  const textureImages = await surfaceTextureImages(r);
   const s = openVwx(blankDrawing("mm"));
-  const model = archicadBuilding(r, fileName, paletteOf(s), imageColors, textureImages);
+  const model = (await routedModel(read, size, fileName, s, progress)) ?? (await typeScriptModel(read, size, fileName, s, progress));
   // the dashed line types are made in the drawing first, then each dashed shape takes its style
   const styleOf = lineStylesOf(s);
   const planScale = s.doc.layers().find((l) => l.kind === "design")?.scale ?? 100;
+  styleOf.prime(
+    model.drawing.flatMap((i) => (i.lineType ? [i.lineType] : [])),
+    planScale,
+  );
   for (const item of model.drawing) if (item.lineType) item.attrs = { ...item.attrs, lineStyle: styleOf(item.lineType, planScale) };
   const written = writeBuilding(s, model, progress);
   if (model.views.length) {
@@ -102,19 +97,56 @@ export async function archicadDrawing(read: ReadRange, size: number, fileName: s
 }
 
 /**
+ * The building model from archicad.wasm in one call on the whole file (@rodeo.build/archicad/buildingRoute), for a file its gate
+ * sends there; null for any other, or one the module hands back (the TypeScript then reads it: typeScriptModel).
+ */
+async function routedModel(read: ReadRange, size: number, fileName: string, s: EditSession, progress?: (step: string) => void): Promise<ArchicadModel | null> {
+  if (!routesBuilding(size)) return null;
+  progress?.("Reading the project");
+  const bytes = await read(0, size);
+  progress?.("Sorting the elements");
+  return archicadBuildingOfFile(bytes, fileName, paletteTable(s), decodesPictures() ? { decoder: { imageFillColors, surfaceTextureImages }, paletteOf: paletteOf(s) } : undefined);
+}
+
+/** The building model read by ranges (readArchicad), with its pictures decoded, and made by archicadBuilding. */
+async function typeScriptModel(read: ReadRange, size: number, fileName: string, s: EditSession, progress?: (step: string) => void): Promise<ArchicadModel> {
+  let shown = -1;
+  const r = await readArchicad(
+    read,
+    size,
+    (fraction) => {
+      const percent = Math.floor(fraction * 100);
+      if (percent !== shown) progress?.(`Reading the project (${(shown = percent)}%)`);
+    },
+    progress,
+  );
+  progress?.("Sorting the elements");
+  const imageColors = await imageFillColors(libraryImages(r, imageFillKeys(r)));
+  const textureImages = await surfaceTextureImages(libraryImages(r, textureKeys(r)));
+  return archicadBuilding(r, fileName, paletteOf(s), imageColors, textureImages);
+}
+
+/**
  * The line style of each dashed line type (lineTypes.ts), made in the drawing. A fixed line type's dashes are paper
  * millimetres; a model-scaled one's are model millimetres, laid on paper at the scale the line is drawn at (a plan's
  * or a design view's, 1:scale; a sheet is drawn at 1). The makers are kept per scale, so each line type is made once.
  */
-function lineStylesOf(s: EditSession): (line: DashedLine, scale: number) => number {
+function lineStylesOf(s: EditSession): ((line: DashedLine, scale: number) => number) & { prime(lines: readonly DashedLine[], scale: number): void } {
   const fixed = lineStyleMaker(s, 1, 1);
-  const scaled = new Map<number, (line: DashedLine) => number>();
-  return (line, scale) => {
-    if (!line.scaled) return fixed(line);
+  const scaled = new Map<number, StyleMaker<DashedLine | null>>();
+  const makerAt = (scale: number): StyleMaker<DashedLine | null> => {
     let styleOf = scaled.get(scale);
     if (!styleOf) scaled.set(scale, (styleOf = lineStyleMaker(s, 1, scale)));
-    return styleOf(line);
+    return styleOf;
   };
+  const styleOf = (line: DashedLine, scale: number): number => (line.scaled ? makerAt(scale)(line) : fixed(line));
+  // the patterns of a list of lines, gathered in one module call per maker before they are styled (see dashesCache)
+  styleOf.prime = (lines: readonly DashedLine[], scale: number): void => {
+    fixed.prime(lines.filter((l) => !l.scaled));
+    const scaledLines = lines.filter((l) => l.scaled);
+    if (scaledLines.length) makerAt(scale).prime(scaledLines);
+  };
+  return styleOf;
 }
 
 /** Each view's drafting on a layer of its own, in its categories' classes, as one change; how many objects were made. */

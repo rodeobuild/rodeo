@@ -8,7 +8,7 @@
 
 import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
-import { dist } from "../geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import { symbolGeometry, symbolNameOf } from "../panels/resources.ts";
 import { ACCENT } from "../renderer.ts";
 import { store } from "../state.ts";

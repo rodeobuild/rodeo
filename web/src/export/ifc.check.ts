@@ -33,6 +33,7 @@ import { parseIfc } from "@rodeo.build/ifc/read";
 import { encodePng } from "@rodeo.build/codecs";
 import { exportIfc, IFC_DEFAULT, IFC_VERSIONS, type IfcVersion, ifcGuid } from "@rodeo.build/ifc/write";
 import { validationResult } from "./ifcValidate.ts";
+import { faceCount, facesOfMaybe, uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -686,15 +687,15 @@ for (const version of IFC_VERSIONS) {
   const spaces = mf.parts.filter((p) => p.tag === "IfcSpace");
   check(spaces.length > 0 && (mf.hiddenTags ?? []).includes("IfcSpace"), `the spaces read back on a hidden IfcSpace class (${spaces.length} parts; hidden ${(mf.hiddenTags ?? []).join(", ") || "none"})`);
   const parts = mf.parts.filter((p) => p.tag !== "IfcSpace");
-  const faces = parts.reduce((n, p) => n + p.faces.length, 0);
+  const faces = parts.reduce((n, p) => n + faceCount(p), 0);
   // the textured box (12 triangles) is a part of its own, with the picture as a texture: IFC4 and IFC4X3 only
   const textured = parts.filter((p) => p.texture !== undefined);
   const tp = textured[0];
   if (version === "2x3") {
     check(textured.length === 0, "IFC2X3 writes the textured box in its colour (it has no texture map)");
   } else {
-    const uv = tp?.uvs?.[0] ?? [];
-    check(textured.length === 1 && tp?.faces.length === 12 && tp.uvs?.length === 12 && mf.textures?.length === 1 && mf.textures[0].mime === "image/png", `${version}: the textured box reads back as one part of 12 faces with its picture (${textured.length} textured, ${tp?.faces.length} faces, ${mf.textures?.[0]?.mime})`);
+    const uv = uvsOfPart(tp)?.[0] ?? [];
+    check(textured.length === 1 && facesOfMaybe(tp).length === 12 && uvsOfPart(tp)?.length === 12 && mf.textures?.length === 1 && mf.textures[0].mime === "image/png", `${version}: the textured box reads back as one part of 12 faces with its picture (${textured.length} textured, ${facesOfMaybe(tp).length} faces, ${mf.textures?.[0]?.mime})`);
     check(!!mf.textures?.[0] && mf.textures[0].image.length === picture.length && mf.textures[0].image.every((b, i) => b === picture[i]), `${version}: the picture's PNG bytes are written as the blob's, unchanged`);
     check(uv.length === 6 && [0, 0, 1, 0, 0, 1].every((x, i) => Math.abs(uv[i] - x) < 1e-3), `${version}: each face's (u, v) at its corners read back as written (${uv.join(",")})`);
   }

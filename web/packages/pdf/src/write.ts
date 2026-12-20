@@ -13,7 +13,7 @@
 // fitted to paper scales them with the drawing, as it does text. A saved view's page draws the
 // layers and classes the view shows, cropped to the area it shows.
 
-import { drawsPen, fillPatternBits, mixByBits } from "@rodeo.build/vwx/attrs";
+import { drawsPenTs, fillPatternBitsTs, mixByBits } from "@rodeo.build/vwx/attrs";
 import { isNarrowFont } from "@rodeo.build/vwx/fonts";
 import { textBaselines } from "@rodeo.build/vwx/geometry";
 import { type MarkerPath, markerPaths } from "@rodeo.build/vwx/markers";
@@ -43,6 +43,8 @@ import type {
 } from "@rodeo.build/vwx/types";
 import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { type PdfImage, pdfImage, pictureKindOf } from "./pdfImage.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
 import { infoString, PdfText, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
@@ -220,9 +222,49 @@ interface Page {
   groups: ReadonlySet<string>;
 }
 
+/**
+ * What the drawing reads from the document, gathered once as plain data (gatherDrawData): the colours the items
+ * use, the fonts, the line types, the hatches, the gradients and the layers' groups. The drawing itself reads
+ * nothing else from the document, so drawPagesTs gives the same pages from this data as from the document.
+ */
+export interface DrawData {
+  /** the "#rrggbb" of each palette index the drawing uses (every index its items, hatches and shadows name) */
+  colors: ReadonlyMap<number, string>;
+  /** the document's font names, by index */
+  fonts: readonly string[];
+  lineTypes: readonly LineType[];
+  /** [resource index, ground colour index] for each hatch resource */
+  hatchGrounds: readonly (readonly [number, number])[];
+  /** [resource index, hatch] for each hatch resource */
+  hatches: readonly (readonly [number, HatchFill])[];
+  /** [resource index, colour stops] for each gradient resource with stops */
+  gradients: readonly (readonly [number, GradientStop[]])[];
+  /** every layer's optional content group, in the drawing's layer order */
+  groups: readonly OcGroup[];
+  /** [picture resource index, its average colour or null] for each picture fill an item paints with */
+  pictures?: readonly (readonly [number, string | null])[];
+}
+
+/** A page to draw, gathered from the document: a layer's items (with its box), or a saved view's items and area. */
+export type PageSpec =
+  | { kind: "layer"; layer: LayerInfo; items: Item[]; box: BBox | null }
+  | { kind: "view"; box: BBox; scale: number; items: Item[] };
+
+/** What drawPagesTs draws the pages with: the flags a writer of a page sets (drawPdf's, layersPage's). */
+export interface DrawOptions {
+  shadows: boolean;
+  shadingsOk: boolean;
+  optionalContent: boolean;
+}
+
 /** Caches shared by all pages while drawing. */
 interface Ctx {
-  doc: VwxDocument;
+  /** the palette colour ("#rrggbb") of each index the drawing uses, as DrawData gathered it */
+  colors: ReadonlyMap<number, string>;
+  /** each picture fill's average colour, as DrawData gathered it */
+  pictures: ReadonlyMap<number, string | null>;
+  /** the document's font names, by index */
+  fonts: readonly string[];
   lineTypes: Map<number, LineType>;
   /** hatch name index -> its ground colour index */
   hatchGrounds: Map<number, number>;
@@ -271,49 +313,159 @@ interface Ctx {
  * one: A4, or the paper size when one is given.
  */
 export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
+  // a picture fill paints its picture's average colour here (DrawData.pictures), which vwx.wasm's held export doesn't yet
+  const held = hasPictureFills(doc) ? null : exportPdfHeld(doc, opts);
+  if (held) return held;
+  const [pages, images, title, version, textFonts, groups] = drawPdf(doc, opts);
+  return writePdfTs(pages, images, title, version, textFonts, groups);
+}
+
+/** Whether an object of the drawing fills with a picture (a negative fill pattern with a picture record, pictureFill). */
+function hasPictureFills(doc: VwxDocument): boolean {
+  return doc.layers().some((l) => doc.objects(l.id).some((o) => !!o.attrs && o.attrs.fillPattern < 0 && doc.pictureFill(-o.attrs.fillPattern) !== null));
+}
+
+/** What vwx.wasm gives back for exportPdf made from its copy of the drawing (Model.exportPdfHeld). */
+interface HeldPdf {
+  bytes: Uint8Array;
+  scaled: number;
+  unwritten: number;
+  leftOut: string[];
+}
+
+/** A document whose module can make the PDF itself (the vwx package's Model). */
+interface HoldsPdf {
+  exportPdfHeld(opts: object): HeldPdf | null;
+  warmHeldExport(kind: "pdf" | "svg" | "page", layerIds?: readonly string[]): (() => unknown) | undefined;
+}
+
+/**
+ * Whether `doc` has HELD_MIN_OBJECTS objects, counted over its layers until it has. At one object a Model answers without
+ * building its TypeScript object index (Model.hasObjects: from the layer records, the same drawings), which the held
+ * route stays off: on a drawing just opened, reading layers() and objects() here built it, about half of the warm-up
+ * (2026-12-14, fresh processes, median of 5: the largest public sample's 151 to 165 ms now 59 to 76, 100,000 made-up
+ * objects' 516 to 566 now 212 to 250; vwx's heldGates.check.ts holds the gate to the old one).
+ */
+function bigEnoughToHold(doc: VwxDocument): boolean {
+  const has = (doc as unknown as Partial<{ hasObjects(): boolean }>).hasObjects;
+  if (HELD_MIN_OBJECTS === 1 && typeof has === "function") return has.call(doc);
+  let n = 0;
+  for (const l of doc.layers()) if ((n += doc.objects(l.id).length) >= HELD_MIN_OBJECTS) return true;
+  return false;
+}
+
+/**
+ * Readies the module for exportPdf on `doc` while the user chooses its options (the Export PDF and Print dialogs): its
+ * copy of the drawing and object index made now, which exportPdfHeld's gate then finds built. A first export after
+ * this goes to the module: 163 to 184 ms against the TypeScript's 186 to 274 on 100,000 made-up objects, where the
+ * index built in the export's own call took 430 to 570. Nothing for a drawing exportPdfHeld leaves to the TypeScript
+ * anyway (not a Model, under HELD_MIN_OBJECTS). The index is kept for the drawing's later exports, about 170 MB of the
+ * module's memory for those 100,000 objects.
+ * `layerIds` are the layers the dialog picks (the active layer by default): the warm-up's export is made for them, so
+ * the first export of that list is not the module's first call for it (2026-12-15: 9 ms against 0.7 on the Ladybug sample).
+ */
+export function warmExportPdf(doc: VwxDocument, layerIds?: readonly string[]): (() => unknown) | undefined {
+  const holds = doc as unknown as Partial<HoldsPdf>;
+  if (typeof holds.warmHeldExport !== "function" || !bigEnoughToHold(doc)) return undefined;
+  return holds.warmHeldExport("pdf", layerIds);
+}
+
+/**
+ * Readies the module for layersPage on `doc` while the Export EPSF dialog asks its version: its copy of the drawing, index,
+ * line types, hatches and fonts made now (warmHeldExport's page, which draws every layer and drops the page), so the page
+ * that follows goes to the module from its first call. Nothing for a drawing layersPageHeld leaves to the TypeScript.
+ */
+export function warmLayersPage(doc: VwxDocument): (() => unknown) | undefined {
+  const holds = doc as unknown as Partial<HoldsPdf>;
+  if (typeof holds.warmHeldExport !== "function" || !bigEnoughToHold(doc)) return undefined;
+  return holds.warmHeldExport("page");
+}
+
+/**
+ * The fewest objects a drawing has for exportPdf and layersPage to go to the module: any drawing with something in it.
+ * Warmed (warmExportPdf, warmLayersPage), the module is faster from the first export at every size measured: the
+ * public samples of 1 to 137 objects 0.15 to 1.0 ms against the TypeScript's 1.2 to 13.3 on the first export, and
+ * 1.4 to 1.6 times faster warm from 54 objects; made-up drawings 1.03 to 2.4 times from 300. A drawing with no
+ * objects has nothing for the module to do.
+ */
+const HELD_MIN_OBJECTS = 1;
+
+/**
+ * exportPdf made in one call by vwx.wasm from its own copy of the drawing (rust/src/pdf_write/gather.rs): the same
+ * bytes and notes, with nothing gathered crossing over. It goes there only when that is faster: the module has the
+ * drawing's object index built, or kept from before an edit and patched where the edit was (model_index.rs), and the
+ * drawing has HELD_MIN_OBJECTS objects. Building the index whole costs more than the TypeScript's whole export, whose
+ * index the editor keeps, so a drawing whose index the module never built (just opened) stays in TypeScript. `always` sends it
+ * whatever the drawing (the checks). Null when the TypeScript makes it: a document that isn't a Model, a version it
+ * doesn't write (drawPdf says so), or anything the module hands over.
+ */
+export function exportPdfHeld(doc: VwxDocument, opts: PdfOptions, always = false): Uint8Array | null {
   const version = opts.version ?? PDF_DEFAULT;
-  if (!PDF_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PDF ${version} (it writes ${PDF_VERSIONS.join(", ")})`);
-  const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
-  const explicit = opts.layerIds !== undefined;
-  const includeHidden = opts.includeHiddenClasses === true;
-  const draw = (han: "JP" | "CN"): { ctx: Ctx; pages: Page[] } => {
-    const ctx = newCtx(doc, true, true, hasOptionalContent(version), han);
-    const pages: Page[] = [];
-    for (const layer of pickLayers(doc.layers(), opts.layerIds)) {
-      const { items, box } = collect(doc, layer, classes, includeHidden);
-      if (items.length === 0 && !explicit) continue;
-      pages.push(layerPage(layer, items, box, ctx, opts.pageSize));
-    }
-    for (const view of opts.views ?? []) pages.push(viewPage(doc, view, classes, includeHidden, ctx, opts.pageSize));
-    return { ctx, pages };
-  };
-  // a drawing whose text reads as Chinese is drawn again with its Han lines all in CN (PdfText.wantsCn)
-  let { ctx, pages } = draw("JP");
-  if (ctx.text.wantsCn) ({ ctx, pages } = draw("CN"));
-  if (pages.length === 0) pages.push(blankPage(opts.pageSize));
-  const scaled = hasUserUnit(version) ? 0 : pages.filter((p) => Math.max(p.width, p.height) > MAX_PAGE_PT).length;
+  if (!PDF_VERSIONS.includes(version)) return null;
+  const holds = doc as unknown as Partial<HoldsPdf>;
+  if (typeof holds.exportPdfHeld !== "function") return null;
+  if (!always && !bigEnoughToHold(doc)) return null;
+  // An unknown layer id goes to the module too, which throws drawPdf's error (findLayer's) before reading an object: 0.010
+  // ms warm against drawPdf's 0.003 (2026-12-14), given up so that an export the module makes pays for no check of its
+  // ids in the TypeScript
+  const held = holds.exportPdfHeld({
+    ...(always ? {} : { warmOnly: true }),
+    version,
+    ...(opts.layerIds !== undefined ? { layerIds: opts.layerIds } : {}),
+    ...(opts.views ? { views: opts.views } : {}),
+    ...(opts.includeHiddenClasses === true ? { includeHiddenClasses: true } : {}),
+    ...(opts.pageSize ? { pageSize: opts.pageSize } : {}),
+    ...(opts.title !== undefined ? { title: opts.title } : {}),
+  });
+  if (!held) return null;
+  pushNotes(opts, version, held.scaled, held.unwritten, held.leftOut);
+  return held.bytes;
+}
+
+/** drawPdf's notes: pages scaled to fit, characters written as ?, and the pictures left out (the kind of each). */
+function pushNotes(opts: PdfOptions, version: PdfVersion, scaled: number, unwritten: number, leftOut: readonly string[]): void {
   if (scaled > 0) {
     opts.notes?.push(
       `${scaled === 1 ? "1 page is" : `${scaled} pages are`} larger than 200 inches, which PDF ${version} can't hold: ${scaled === 1 ? "it is" : "they are"} scaled to fit, so ${scaled === 1 ? "it prints" : "they print"} smaller`,
     );
   }
-  if (ctx.text.unwritten > 0) {
-    const n = ctx.text.unwritten;
+  if (unwritten > 0) {
+    const n = unwritten;
     opts.notes?.push(
       `${n === 1 ? "1 character is" : `${n} characters are`} in no font Rodeo writes (such as Arabic, Hebrew or emoji), so ${n === 1 ? "it is" : "they are"} written as ?`,
     );
   }
-  if (ctx.picturesLeftOut.size > 0) {
-    const n = ctx.picturesLeftOut.size;
-    const kinds = [...new Set(ctx.picturesLeftOut.values())].join(", ");
-    opts.notes?.push(
-      `${n === 1 ? "1 picture is" : `${n} pictures are`} left out of the PDF (${kinds})`,
-    );
+  if (leftOut.length > 0) {
+    const n = leftOut.length;
+    const kinds = [...new Set(leftOut)].join(", ");
+    opts.notes?.push(`${n === 1 ? "1 picture is" : `${n} pictures are`} left out of the PDF (${kinds})`);
   }
+}
+
+/** What exportPdf has drawn, as writePdfTs takes it: the pages, the images, the title, the version, the text fonts, the layers. */
+export type PdfParts = [Page[], PdfImage[], string, PdfVersion, TextFonts, OcGroup[]];
+
+/**
+ * The gathering step of exportPdf: the document drawn into pages, images and fonts (the drawing's part, in TypeScript),
+ * as writePdfTs (or pdf.wasm's writePdf, operation 202, from writePdfData) writes them.
+ */
+export function drawPdf(doc: VwxDocument, opts: PdfOptions = {}): PdfParts {
+  const version = opts.version ?? PDF_DEFAULT;
+  if (!PDF_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PDF ${version} (it writes ${PDF_VERSIONS.join(", ")})`);
+  const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
+  const specs = gatherPages(doc, opts, classes, opts.includeHiddenClasses === true, opts.layerIds !== undefined);
+  const data = gatherDrawData(doc, specs);
+  const options: DrawOptions = { shadows: true, shadingsOk: true, optionalContent: hasOptionalContent(version) };
+  // a drawing whose text reads as Chinese is drawn again with its Han lines all in CN (PdfText.wantsCn)
+  let { ctx, pages } = drawPagesTs(data, specs, opts.pageSize, options, "JP");
+  if (ctx.text.wantsCn) ({ ctx, pages } = drawPagesTs(data, specs, opts.pageSize, options, "CN"));
+  if (pages.length === 0) pages.push(blankPage(opts.pageSize));
+  const scaled = hasUserUnit(version) ? 0 : pages.filter((p) => Math.max(p.width, p.height) > MAX_PAGE_PT).length;
+  pushNotes(opts, version, scaled, ctx.text.unwritten, [...ctx.picturesLeftOut.values()]);
   // the layers the pages draw, as PDF layers in the drawing's layer order
   // (PDF 1.4 has no layers: its file has none, as before layers were written, and says nothing of it)
   const groups = [...ctx.usedGroups].map((id) => ctx.groups.get(id)!).sort((a, b) => a.order - b.order);
-  return writePdf(pages, ctx.images, opts.title ?? "", version, ctx.text.finish(), hasOptionalContent(version) ? groups : []);
+  return [pages, ctx.images, opts.title ?? "", version, ctx.text.finish(), hasOptionalContent(version) ? groups : []];
 }
 
 /** Whether a PDF version has /UserUnit, which PDF 1.6 added. */
@@ -331,13 +483,84 @@ function groupName(layer: LayerInfo): string {
   return layer.name || layer.title || "Layer";
 }
 
-function newCtx(doc: VwxDocument, shadows: boolean, shadingsOk: boolean, optionalContent: boolean, han: "JP" | "CN" = "JP"): Ctx {
+/**
+ * The pages of a drawing, gathered from the document: each layer's items (a layer with nothing to draw is left out,
+ * unless its id is asked for), then each saved view's.
+ */
+function gatherPages(doc: VwxDocument, opts: PdfOptions, classes: Map<number, ClassInfo>, includeHidden: boolean, explicit: boolean): PageSpec[] {
+  const specs: PageSpec[] = [];
+  for (const layer of pickLayers(doc.layers(), opts.layerIds)) {
+    const { items, box } = collect(doc, layer, classes, includeHidden);
+    if (items.length === 0 && !explicit) continue;
+    specs.push({ kind: "layer", layer, items, box });
+  }
+  for (const view of opts.views ?? []) specs.push(viewSpec(doc, view, classes, includeHidden));
+  return specs;
+}
+
+/** What the document gives the drawing, gathered as plain data: the colours and fonts and the rest, DrawData. */
+function gatherDrawData(doc: VwxDocument, specs: readonly PageSpec[]): DrawData {
+  const resources = doc.resources();
+  const hatches = resources.flatMap((r): [number, HatchFill][] => (r.hatch ? [[r.index, r.hatch]] : []));
+  // every palette index the drawing can ask for: a hatch's ground and its lines' colours, and each item's pen, fill and shadow
+  const colors = new Map<number, string>();
+  const use = (index: number): void => {
+    if (!colors.has(index)) colors.set(index, doc.color(index));
+  };
+  const pictures = new Map<number, string | null>();
+  for (const [, hatch] of hatches) {
+    use(hatch.background);
+    for (const line of hatch.lines) use(line.color);
+  }
+  for (const spec of specs) {
+    for (const item of spec.items) {
+      if (item.attrs) {
+        use(item.attrs.penFore);
+        use(item.attrs.fillFore);
+        use(item.attrs.fillBack);
+      }
+      if (item.shadow) use(item.shadow.color);
+      if (item.attrs && item.attrs.fillPattern < 0 && !pictures.has(-item.attrs.fillPattern)) pictures.set(-item.attrs.fillPattern, doc.pictureFill(-item.attrs.fillPattern));
+    }
+  }
   return {
-    doc,
-    lineTypes: new Map(doc.lineTypes().map((t): [number, LineType] => [t.style, t])),
-    hatchGrounds: new Map(doc.resources().flatMap((r): [number, number][] => (r.hatch ? [[r.index, r.hatch.background]] : []))),
-    hatches: new Map(doc.resources().flatMap((r): [number, HatchFill][] => (r.hatch ? [[r.index, r.hatch]] : []))),
-    gradients: new Map(doc.resources().flatMap((r): [number, GradientStop[]][] => (r.kind === "gradient" && r.gradient && r.gradient.length > 0 ? [[r.index, r.gradient]] : []))),
+    colors,
+    pictures: [...pictures],
+    fonts: doc.fonts(),
+    lineTypes: doc.lineTypes(),
+    hatchGrounds: hatches.map(([index, hatch]): [number, number] => [index, hatch.background]),
+    hatches,
+    gradients: resources.flatMap((r): [number, GradientStop[]][] => (r.kind === "gradient" && r.gradient && r.gradient.length > 0 ? [[r.index, r.gradient]] : [])),
+    groups: doc.layers().map((l, order): OcGroup => ({ id: l.id, key: `L${order + 1}`, name: groupName(l), order })),
+  };
+}
+
+/** The colour of a palette index the drawing gathered (DrawData.colors); a missing one is a gap in the gathering, not a colour. */
+function colorOf(ctx: Ctx, index: number): string {
+  const css = ctx.colors.get(index);
+  if (css === undefined) throw new Error(`colour ${index} was not gathered for the drawing`);
+  return css;
+}
+
+/**
+ * The pure step: the pages of the gathered specs drawn in one Ctx (with the Han choice `han`), in the order given.
+ * It reads the document through nothing but `data`.
+ */
+function drawPagesTs(data: DrawData, specs: readonly PageSpec[], paper: PaperMm | undefined, options: DrawOptions, han: "JP" | "CN"): { ctx: Ctx; pages: Page[] } {
+  const ctx = newCtx(data, options.shadows, options.shadingsOk, options.optionalContent, han);
+  const pages = specs.map((spec): Page => (spec.kind === "layer" ? layerPage(spec.layer, spec.items, spec.box, ctx, paper) : viewPage(spec, ctx, paper)));
+  return { ctx, pages };
+}
+
+function newCtx(data: DrawData, shadows: boolean, shadingsOk: boolean, optionalContent: boolean, han: "JP" | "CN" = "JP"): Ctx {
+  return {
+    colors: data.colors,
+    pictures: new Map(data.pictures ?? []),
+    fonts: data.fonts,
+    lineTypes: new Map(data.lineTypes.map((t): [number, LineType] => [t.style, t])),
+    hatchGrounds: new Map(data.hatchGrounds),
+    hatches: new Map(data.hatches),
+    gradients: new Map(data.gradients),
     shadingsOk,
     shadings: new Map(),
     rgbs: new Map(),
@@ -350,7 +573,7 @@ function newCtx(doc: VwxDocument, shadows: boolean, shadingsOk: boolean, optiona
     picturesLeftOut: new Map(),
     shadows,
     text: new PdfText(han),
-    groups: new Map(doc.layers().map((l, order): [string, OcGroup] => [l.id, { id: l.id, key: `L${order + 1}`, name: groupName(l), order }])),
+    groups: new Map(data.groups.map((g): [string, OcGroup] => [g.id, g])),
     optionalContent,
     pageGroups: new Set(),
     usedGroups: new Set(),
@@ -381,6 +604,8 @@ export interface DrawnPage {
  * faded; objects of hidden classes are left out, as are drop shadows. Null when nothing is drawn.
  */
 export function layersPage(doc: VwxDocument, layerIds: readonly string[], scale: number): DrawnPage | null {
+  const held = layersPageHeld(doc, layerIds, scale);
+  if (held !== undefined) return held;
   const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
   const layers = doc.layers();
   const boxes: BBox[] = [];
@@ -394,12 +619,12 @@ export function layersPage(doc: VwxDocument, layerIds: readonly string[], scale:
   }
   const box = unionBounds(boxes);
   if (!box) return null;
-  let ctx = newCtx(doc, false, false, false);
-  let page = viewPage(doc, { layers: drawn, classes: new Map(), box, scale }, classes, false, ctx);
-  if (ctx.text.wantsCn) {
-    ctx = newCtx(doc, false, false, false, "CN");
-    page = viewPage(doc, { layers: drawn, classes: new Map(), box, scale }, classes, false, ctx);
-  }
+  const spec = viewSpec(doc, { layers: drawn, classes: new Map(), box, scale }, classes, false);
+  const data = gatherDrawData(doc, [spec]);
+  const options: DrawOptions = { shadows: false, shadingsOk: false, optionalContent: false };
+  let { ctx, pages } = drawPagesTs(data, [spec], undefined, options, "JP");
+  if (ctx.text.wantsCn) ({ ctx, pages } = drawPagesTs(data, [spec], undefined, options, "CN"));
+  const page = pages[0];
   return {
     width: page.width,
     height: page.height,
@@ -410,6 +635,25 @@ export function layersPage(doc: VwxDocument, layerIds: readonly string[], scale:
     unwritten: ctx.text.unwritten,
     pictures: picturesOf(ctx, page.images),
   };
+}
+
+/** A document whose module can draw layersPage's page itself (the vwx package's Model). */
+interface HoldsLayersPage {
+  layersPageHeld(layerIds: readonly string[], scale: number, warmOnly: boolean): DrawnPage | null | undefined;
+}
+
+/**
+ * layersPage made in one call by vwx.wasm from its own copy of the drawing (pdf_write/gather.rs, operation 1116): the
+ * same page, its pictures and fonts too. It goes there only when that is faster: the module has the drawing's object
+ * index built (or kept and patched), and the drawing has HELD_MIN_OBJECTS objects. `always` sends it whatever the
+ * drawing (the checks). Undefined when the TypeScript makes the page: a document that isn't a Model, or anything the
+ * module hands over; null when nothing is drawn, as layersPage gives.
+ */
+export function layersPageHeld(doc: VwxDocument, layerIds: readonly string[], scale: number, always = false): DrawnPage | null | undefined {
+  const holds = doc as unknown as Partial<HoldsLayersPage>;
+  if (typeof holds.layersPageHeld !== "function") return undefined;
+  if (!always && !bigEnoughToHold(doc)) return undefined;
+  return holds.layersPageHeld(layerIds, scale, !always);
 }
 
 /** The specs of the extra fonts a page uses, by resource name (what a writer of another format needs to set them). */
@@ -489,7 +733,7 @@ function collect(
           ...markersOf(obj, shape, perInch),
           ...holeParts(doc, obj, kids, (s) => mapShape(s, m)),
           ...textFillOf(obj, shape, drawnAttrs(obj, style)),
-          ...fillPartsOf(obj, m, vp.uncropped ? paperScale(layer) : 1),
+          ...fillPartsOf(obj, m, vp.uncropped ? paperScaleTs(layer) : 1),
         });
         boxes.push(box);
       }
@@ -521,7 +765,7 @@ function collect(
       ...markersOf(obj, obj.shape, perInch),
       ...holeParts(doc, obj, kids, (s) => s),
       ...textFillOf(obj, obj.shape, drawnAttrs(obj, style)),
-      ...fillPartsOf(obj, null, paperScale(layer)),
+      ...fillPartsOf(obj, null, paperScaleTs(layer)),
     });
     boxes.push(box);
   }
@@ -608,7 +852,14 @@ function drawnAttrs(obj: ObjectInfo, style?: StyleOverride): Attributes | null {
 }
 
 /** The scale a layer is drawn at on paper: its own for a design layer, 1 for sheets (drawn 1:1) and bad values. */
+/** A layer's paper scale (pdf.wasm's operation 252), or paperScaleTs's where no module is in use. */
 export function paperScale(layer: LayerInfo): number {
+  const got = wasm.call(252, [layer.kind === "design" ? 1 : 0, layer.scale]);
+  return got === NO_WASM ? paperScaleTs(layer) : (got as number);
+}
+
+/** paperScale in TypeScript (the module's operation 252 is the same steps, rust/src/small.rs). */
+export function paperScaleTs(layer: LayerInfo): number {
   return layer.kind === "design" && layer.scale > 0 && Number.isFinite(layer.scale) ? layer.scale : 1;
 }
 
@@ -640,10 +891,13 @@ function sheetPage(page: PaperMm, items: Item[], ctx: Ctx): Page {
   return { width, height, content, states: ctx.states, shadings: ctx.shadings, images: ctx.pageImages, fonts: ctx.text.used, groups: ctx.pageGroups };
 }
 
-/** A saved view's page: its layers' objects as its classes show them, cropped to its area. */
-function viewPage(doc: VwxDocument, view: PdfView, classes: Map<number, ClassInfo>, includeHidden: boolean, ctx: Ctx, paper?: PaperMm): Page {
+/**
+ * A saved view, gathered: its layers' objects as its classes show them (a ghosted layer's grayed), with its area and
+ * scale. A view with no area gathers no items, and its page is blank.
+ */
+function viewSpec(doc: VwxDocument, view: PdfView, classes: Map<number, ClassInfo>, includeHidden: boolean): PageSpec {
   const box = view.box;
-  if (!isFiniteBox(box) || !(box.x1 > box.x0 && box.y1 > box.y0)) return blankPage(paper);
+  if (!isFiniteBox(box) || !(box.x1 > box.x0 && box.y1 > box.y0)) return { kind: "view", box, scale: view.scale, items: [] };
   const shown = new Map(classes);
   for (const [index, visibility] of view.classes) {
     const c = shown.get(index);
@@ -656,7 +910,14 @@ function viewPage(doc: VwxDocument, view: PdfView, classes: Map<number, ClassInf
     if (!layer) continue;
     for (const item of collect(doc, layer, shown, includeHidden).items) items.push(ghosted ? { ...item, grayed: true } : item);
   }
-  const scale = view.scale > 0 && Number.isFinite(view.scale) ? view.scale : 1;
+  return { kind: "view", box, scale: view.scale, items };
+}
+
+/** A saved view's page, from its gathered spec: its items cropped to its area. */
+function viewPage(spec: Extract<PageSpec, { kind: "view" }>, ctx: Ctx, paper?: PaperMm): Page {
+  const { box, items } = spec;
+  if (!isFiniteBox(box) || !(box.x1 > box.x0 && box.y1 > box.y0)) return blankPage(paper);
+  const scale = spec.scale > 0 && Number.isFinite(spec.scale) ? spec.scale : 1;
   const { width, height, frame } = layout(box, scale, paper);
   ctx.states = new Map();
   ctx.shadings = new Map();
@@ -849,7 +1110,7 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
     return ops.join("\n");
   }
 
-  const pen = drawsPen(a);
+  const pen = drawsPenTs(a);
   let paint = pen ? "S" : "n";
   let fillAlpha = 1;
   let fillColour: string | null = null;
@@ -868,16 +1129,16 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
       paint = pen ? "B" : "f";
       const ground = ctx.hatchGrounds.get(-a.fillPattern);
       const back = item.style?.fillBack;
-      const bits = a.fillPattern > 1 ? fillPatternBits(a.fillPattern) : null;
+      const bits = a.fillPattern > 1 ? fillPatternBitsTs(a.fillPattern) : null;
       // a picture fill paints its picture's average colour, as the editor and the SVG path do
-      const picture = a.fillPattern < 0 && ground === undefined ? ctx.doc.pictureFill(-a.fillPattern) : null;
+      const picture = a.fillPattern < 0 && ground === undefined ? (ctx.pictures.get(-a.fillPattern) ?? null) : null;
       const colour =
         ground !== undefined
           ? rgb(ctx, ground)
           : picture
             ? rgbOperands(picture)
             : bits
-            ? rgbOperands(mixByBits(item.style?.fillFore ?? ctx.doc.color(a.fillFore), back ?? ctx.doc.color(a.fillBack), bits))
+            ? rgbOperands(mixByBits(item.style?.fillFore ?? colorOf(ctx, a.fillFore), back ?? colorOf(ctx, a.fillBack), bits))
             : back
               ? rgbOperands(back)
               : rgb(ctx, a.fillBack);
@@ -926,7 +1187,7 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
 function textOps(g: Extract<Geom, { kind: "text" }>, f: Frame, ctx: Ctx, counted = true): string[] {
   const fontPt = Math.max(MIN_FONT_PT, g.size * f.k);
   const face: Face = g.bold ? (g.italic ? "F4" : "F2") : g.italic ? "F3" : "F1";
-  const narrow = isNarrowFont(g.fontIndex === undefined ? undefined : ctx.doc.fonts()[g.fontIndex]);
+  const narrow = isNarrowFont(g.fontIndex === undefined ? undefined : ctx.fonts[g.fontIndex]);
   const wide = narrow ? NARROW_SCALE / 100 : 1;
   const ops = ["BT", `/${face} ${num(fontPt)} Tf`, ...(narrow ? [`${NARROW_SCALE} Tz`] : [])];
   let current: string = face;
@@ -974,10 +1235,10 @@ function shadowOps(items: readonly Item[], i: number, perInch: number, f: Frame,
   if (!(alpha > 0)) return "";
   const v = shadowOffset(s, perInch);
   const reach = s.blur * perInch * f.k;
-  const colour = rgbOperands(ctx.doc.color(s.color));
+  const colour = rgbOperands(colorOf(ctx, s.color));
   // by a loop: a run of very many items would overflow the arguments of Math.max(...)
   let pen = MIN_LINE_PT;
-  for (const item of run) if (item.attrs && drawsPen(item.attrs)) pen = Math.max(pen, item.attrs.lineWeight * PT_PER_MIL);
+  for (const item of run) if (item.attrs && drawsPenTs(item.attrs)) pen = Math.max(pen, item.attrs.lineWeight * PT_PER_MIL);
   const filled: string[] = [];
   const outlined: string[] = [];
   const texts: string[] = [];
@@ -986,7 +1247,7 @@ function shadowOps(items: readonly Item[], i: number, perInch: number, f: Frame,
     if (g.kind === "text") pushAll(texts, textOps(g, f, ctx, false));
     else if (g.kind === "image") pushAll(filled, pathOps(boxOutline(g.box), f));
     else if (item.attrs && item.attrs.fillPattern !== 0 && !item.hole && (g.kind === "path" ? g.fills : g.closed)) pushAll(filled, pathOps(counterClockwise(g), f));
-    else if (drawsPen(item.attrs)) pushAll(outlined, pathOps(g, f));
+    else if (drawsPenTs(item.attrs)) pushAll(outlined, pathOps(g, f));
   }
   const ops = ["q", ...clipOps(items[i].clip, f)];
   ops.push(`1 0 0 1 ${num(v.x * f.k)} ${num(v.y * f.k)} cm`, `/${stateName(ctx, alpha, alpha)} gs`, `${colour} rg`, `${colour} RG`, "1 j", "1 J", "2 Tr");
@@ -1284,7 +1545,7 @@ function stateName(ctx: Ctx, stroke: number, fill: number): string {
 function rgb(ctx: Ctx, index: number): string {
   let value = ctx.rgbs.get(index);
   if (value === undefined) {
-    value = rgbOperands(ctx.doc.color(index));
+    value = rgbOperands(colorOf(ctx, index));
     ctx.rgbs.set(index, value);
   }
   return value;
@@ -1298,8 +1559,20 @@ function rgbOperands(css: string): string {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255].map((c) => num(c / 255)).join(" ");
 }
 
-/** Assembles the file: header, objects, cross-reference table and trailer. */
-function writePdf(pages: Page[], images: readonly PdfImage[], title: string, version: PdfVersion, textFonts: TextFonts, groups: readonly OcGroup[]): Uint8Array {
+/** writePdf's input for pdf.wasm (operation 202): the pages, images, text fonts and layers as plain data. */
+export function writePdfData(pages: readonly Page[], images: readonly PdfImage[], title: string, version: PdfVersion, textFonts: TextFonts, groups: readonly OcGroup[]) {
+  return {
+    pages: pages.map((p) => ({ width: p.width, height: p.height, content: p.content, states: p.states, shadings: p.shadings, images: [...p.images], fonts: [...p.fonts], groups: [...p.groups] })),
+    images: images.map((im) => (im.smask ? { dict: im.dict, data: im.data, smask: im.smask } : { dict: im.dict, data: im.data })),
+    title,
+    version,
+    textFonts: { objects: textFonts.objects, roots: textFonts.roots },
+    groups: groups.map((g) => ({ id: g.id, key: g.key, name: g.name })),
+  };
+}
+
+/** writePdf in TypeScript: the file's objects, cross-reference table and trailer. */
+export function writePdfTs(pages: Page[], images: readonly PdfImage[], title: string, version: PdfVersion, textFonts: TextFonts, groups: readonly OcGroup[]): Uint8Array {
   const enc = new TextEncoder();
   // Object numbers: 1 catalog, 2 page tree, 3 font, then page and content for each page, then each
   // image and its soft mask, then the bold, oblique and bold oblique fonts, then the extra text fonts,
@@ -1432,4 +1705,96 @@ function px(f: Frame, x: number): string {
 
 function py(f: Frame, y: number): string {
   return num(y * f.k + f.oy);
+}
+
+// ---- the drawing's pure step as plain data (pdf.wasm's operations 210 and 211 take it) ------------------------
+
+/**
+ * drawPdf's gathering, as the pure step takes it: the data and the specs it reads from the document, and the flags a
+ * drawPdf of this version gives. Nothing here is drawn.
+ */
+export function gatherDrawing(doc: VwxDocument, opts: PdfOptions = {}): { data: DrawData; specs: PageSpec[]; options: DrawOptions } {
+  const version = opts.version ?? PDF_DEFAULT;
+  const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
+  const specs = gatherPages(doc, opts, classes, opts.includeHiddenClasses === true, opts.layerIds !== undefined);
+  return { data: gatherDrawData(doc, specs), specs, options: { shadows: true, shadingsOk: true, optionalContent: hasOptionalContent(version) } };
+}
+
+/**
+ * drawPagesTs's input as plain data, for pdf.wasm's operation 210: the same values, with the two things drawPagesTs
+ * tells apart by identity numbered: each picture's bytes (`ref`, the same number for the same Uint8Array) and each drop
+ * shadow object (`ref`, the same number for the same object).
+ */
+export function drawPagesInput(data: DrawData, specs: readonly PageSpec[], paper: PaperMm | undefined, options: DrawOptions, han: "JP" | "CN"): Record<string, unknown> {
+  const refs = new Map<object, number>();
+  const refOf = (o: object): number => {
+    let r = refs.get(o);
+    if (r === undefined) {
+      r = refs.size + 1;
+      refs.set(o, r);
+    }
+    return r;
+  };
+  const plainGeom = (g: Geom): unknown => (g.kind === "image" ? { kind: "image", box: g.box, bytes: g.bytes, ref: refOf(g.bytes) } : g);
+  // an absent field (undefined or null) is left out: the module reads both alike, and an item has up to 14 keys, most
+  // of them empty, which cost the copy into WebAssembly more than the drawing does
+  const plainItem = (it: Item): Record<string, unknown> => {
+    const o: Record<string, unknown> = { geom: plainGeom(it.geom), grayed: it.grayed, layer: it.layer, hole: it.hole ?? false };
+    if (it.attrs) o.attrs = it.attrs;
+    if (it.clip) o.clip = it.clip;
+    if (it.style) o.style = it.style;
+    if (it.markers) o.markers = it.markers;
+    if (it.shadow) o.shadow = { ref: refOf(it.shadow), ...it.shadow };
+    if (it.holes) o.holes = it.holes.map(plainGeom);
+    if (it.textFill) o.textFill = it.textFill;
+    if (it.fillMap) o.fillMap = it.fillMap;
+    if (it.scales) o.scales = it.scales;
+    return o;
+  };
+  return {
+    data: {
+      colors: data.colors,
+      fonts: data.fonts,
+      lineTypes: data.lineTypes,
+      hatchGrounds: data.hatchGrounds,
+      hatches: data.hatches,
+      gradients: data.gradients,
+      groups: data.groups,
+    },
+    specs: specs.map((s) =>
+      s.kind === "layer"
+        ? { kind: "layer", layer: { kind: s.layer.kind, scale: s.layer.scale, page: s.layer.page ?? null }, items: s.items.map(plainItem), box: s.box ?? null }
+        : { kind: "view", box: s.box, scale: s.scale, items: s.items.map(plainItem) },
+    ),
+    paper: paper ?? null,
+    options: { shadows: options.shadows, shadingsOk: options.shadingsOk, optionalContent: options.optionalContent },
+    han,
+  };
+}
+
+/**
+ * drawPagesTs's result as pdf.wasm's operation 210 gives it: the pages (their sets as arrays, their maps as Maps), the
+ * images, the pictures left out (what each is), the layers used, the unwritten count, wantsCn and the text fonts.
+ */
+export function drawPagesOutput(data: DrawData, specs: readonly PageSpec[], paper: PaperMm | undefined, options: DrawOptions, han: "JP" | "CN"): Record<string, unknown> {
+  const { ctx, pages } = drawPagesTs(data, specs, paper, options, han);
+  const fonts = ctx.text.finish();
+  return {
+    pages: pages.map((p) => ({
+      width: p.width,
+      height: p.height,
+      content: p.content,
+      states: p.states,
+      shadings: p.shadings,
+      images: [...p.images],
+      fonts: [...p.fonts],
+      groups: [...p.groups],
+    })),
+    images: ctx.images,
+    leftOut: [...ctx.picturesLeftOut.values()],
+    usedGroups: [...ctx.usedGroups],
+    unwritten: ctx.text.unwritten,
+    wantsCn: ctx.text.wantsCn,
+    textFonts: { objects: fonts.objects, roots: fonts.roots },
+  };
 }

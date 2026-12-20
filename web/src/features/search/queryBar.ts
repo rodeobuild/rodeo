@@ -11,9 +11,9 @@ import { appContext } from "../../app/ext.ts";
 import type { Painter } from "../../app/tools.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
-import { topLevelId } from "./describe.ts";
+import { topLevelId } from "@rodeo.build/search/describe";
 import { QUERY_ICON } from "./glyphs.ts";
-import { runQuery, type QueryHit } from "./query.ts";
+import { runQuery, type QueryHit } from "@rodeo.build/search/query";
 
 /** How long typing settles before the query runs again. */
 const SETTLE_MS = 120;

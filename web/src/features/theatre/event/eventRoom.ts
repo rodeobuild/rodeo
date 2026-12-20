@@ -9,8 +9,8 @@
 import { TEXTURE_NONE } from "@rodeo.build/vwx";
 import type { EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
-import { offsetPolyline } from "../../../app/geom.ts";
-import { prism } from "../../../app/solids3d.ts";
+import { offsetPolyline } from "@rodeo.build/geom/geom";
+import { prism } from "@rodeo.build/geom/solids3d";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
@@ -18,7 +18,7 @@ import type { Part } from "../../../app/tools/detailing.ts";
 import { wallLabel } from "../../../app/tools/wall.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
 import { addPiece, byClass, imperial, lookAttrs, lookFields, lookFrom, selectedShapes, type Look } from "./eventStage.ts";
-import { roomRing } from "./stageLayout.ts";
+import { roomRing } from "@rodeo.build/stage/stageLayout";
 
 const PLAIN = "plain";
 

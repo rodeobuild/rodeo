@@ -1,7 +1,7 @@
 // A brush tip's dab: which pixels a round tip of a size and hardness covers, and how much, cut to
 // the pixel selection; and marking the pixels a stroke changed. Shared by every painting mode.
 
-import type { PixelRect } from "../types.ts";
+import type { PixelRect } from "@rodeo.build/raster/types";
 import type { StrokeCtx } from "./mode.ts";
 
 /**

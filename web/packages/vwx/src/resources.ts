@@ -45,6 +45,8 @@
 
 import { decodeJpeg, decodePng } from "@rodeo.build/codecs";
 import { readAttrs } from "./attrs.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { concat, f64, setF64, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
 import { decodeShape } from "./geometry.ts";
 import { type FormatDef, recordFormat } from "./params.ts";
@@ -163,12 +165,18 @@ const GRADIENT_TYPE = 120;
 const TILE_U = 0x5a;
 const TILE_V = 0x6a;
 const TILE_GROUP_TYPE = 11;
+const TILE_TYPE = 108;
 const GRADIENT_COUNT = 0x52;
 const GRADIENT_STOPS = 0x54;
 const GRADIENT_STOP_SIZE = 24;
 
 /** A PNG's or JPEG's size in pixels, from its header (a JPEG's frame marker), or null. */
 export function imagePixels(b: Uint8Array, mime: string): { width: number; height: number } | null {
+  const out = wasm.call(1260, [b, mime]);
+  return out === NO_WASM ? imagePixelsTs(b, mime) : (out as { width: number; height: number } | null);
+}
+
+export function imagePixelsTs(b: Uint8Array, mime: string): { width: number; height: number } | null {
   const be16 = (at: number): number => (b[at] << 8) | b[at + 1];
   const be32 = (at: number): number => ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
   if (mime === "image/png") return b.length >= 24 ? { width: be32(16), height: be32(20) } : null;
@@ -195,7 +203,45 @@ function imageAt(d: Uint8Array, i: number): { bytes: Uint8Array; mime: string } 
  * an 8-bit image's colour table too), or else found by their signature near +0xea.
  */
 export function embeddedImage(r: Rec): { bytes: Uint8Array; mime: string } | null {
-  const d = r.data;
+  return embeddedImageOf(r.data);
+}
+
+/**
+ * The module's list (1110, 1121) with each preview read here, from the PREVIEW record it names: the answer does not carry
+ * the bytes (the copy out was most of its cost on bedlam-v2). Where the module has a preview, its `preview` is the record's
+ * stream index (a number) until this replaces it with the picture; no key is added or deleted, so the objects keep the
+ * shape readResources gives. `dataAt` gives a record's bytes. Null when a named record has no picture, so the caller
+ * reads the drawing itself.
+ */
+export function withHeldPreviews(list: ResourceInfo[], dataAt: (i: number) => Uint8Array | undefined): ResourceInfo[] | null {
+  // a texture's mask and image are named the same way; their mime types came with the list
+  const pictureAt = (at: number) => {
+    const d = dataAt(at);
+    return d ? embeddedImageOf(d) : null;
+  };
+  for (const r of list) {
+    const x = r as unknown as { preview: unknown; mask?: unknown; image?: unknown };
+    if (typeof x.preview === "number") {
+      const img = pictureAt(x.preview);
+      if (!img) return null;
+      r.preview = img.bytes;
+      r.previewMime = img.mime;
+    }
+    if (typeof x.mask === "number") {
+      const img = pictureAt(x.mask);
+      if (!img) return null;
+      x.mask = img.bytes;
+    }
+    if (typeof x.image === "number") {
+      const img = pictureAt(x.image);
+      if (!img) return null;
+      x.image = img.bytes;
+    }
+  }
+  return list;
+}
+
+function embeddedImageOf(d: Uint8Array): { bytes: Uint8Array; mime: string } | null {
   const after = d.length >= PREVIEW_DESC + 4 ? imageAt(d, PREVIEW_DESC + u32(d, PREVIEW_DESC)) : null;
   if (after) return after;
   const end = Math.min(d.length - 4, IMAGE_SCAN_END);
@@ -291,7 +337,8 @@ function textureImages(r: Rec, names: ReadonlyMap<number, string>): { image: Emb
         else if (img) image = img;
       }
     }
-    if (c.type !== PREVIEW_TYPE) stack.push(...c.children.map((g) => ({ c: g, shader: name })));
+    // a loop, not a spread: a record with a hundred thousand children would overflow the call's arguments
+    if (c.type !== PREVIEW_TYPE) for (const g of c.children) stack.push({ c: g, shader: name });
   }
   return { image, mask };
 }
@@ -453,7 +500,7 @@ function tileFill(r: Rec): TileFill | null {
   const stack = r.children.filter((c) => c.type === TILE_GROUP_TYPE);
   while (stack.length) {
     const c = stack.pop()!;
-    if (c.type === TILE_GROUP_TYPE) stack.push(...c.children);
+    if (c.type === TILE_GROUP_TYPE) for (const g of c.children) stack.push(g);
     // a shape with a weightless pen frames the repeat cell (the batt tile's rectangle), and the
     // published sheets never draw it
     else if (c.type !== PREVIEW_TYPE && readAttrs(c.data)?.lineWeight !== 0) {
@@ -611,6 +658,60 @@ export function readResources(recs: Iterable<Rec>, names: ReadonlyMap<number, st
     }
     out.push(info);
   }
-  out.sort((a, b) => a.kind.localeCompare(b.kind) || a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
-  return out;
+  return sortResources(out);
+}
+
+/** The order of a drawing's resources: kind, then folder, then name, by localeCompare (the module's list before its sort is sorted here). */
+export function sortResources(list: ResourceInfo[]): ResourceInfo[] {
+  return list.sort((a, b) => a.kind.localeCompare(b.kind) || a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
+}
+
+/**
+ * The module's list before its sort (1121) leaves each tile without its `tile`: tileFill's shapes are decodeShape's objects,
+ * read here. Each tile's name must be held by exactly one tile record, else null (the caller reads the drawing itself).
+ */
+export function withTiles(list: ResourceInfo[], recs: Iterable<Rec>, names: ReadonlyMap<number, string>): ResourceInfo[] | null {
+  const tiles = list.filter((x) => x.kind === "tile");
+  if (!tiles.length) return list;
+  const byIndex = new Map<number, Rec[]>();
+  for (const r of recs) {
+    if (r.type !== TILE_TYPE || !r.nameIndex || !names.get(r.nameIndex)) continue;
+    const at = byIndex.get(r.nameIndex);
+    if (at) at.push(r);
+    else byIndex.set(r.nameIndex, [r]);
+  }
+  for (const t of tiles) {
+    const at = byIndex.get(t.index);
+    if (!at || at.length !== 1 || tiles.filter((x) => x.index === t.index).length !== 1) return null;
+    const tile = tileFill(at[0]);
+    if (tile) t.tile = tile;
+  }
+  return list;
+}
+
+/**
+ * The order localeCompare gives a drawing's resource kinds, folders and names, for the module's resource list (its own
+ * table covers printable ASCII only): each distinct string with a rank, equal ranks for strings that collate equal.
+ * Null when every string is printable ASCII, where the module's table already agrees, so nothing is sent.
+ */
+export function collationRanksOf(items: readonly { kind: string; folder: string; name: string }[]): { strings: string[]; ranks: number[] } | null {
+  const all = new Set<string>();
+  let ascii = true;
+  for (const r of items) {
+    for (const s of [r.kind, r.folder, r.name]) {
+      if (!all.has(s)) {
+        all.add(s);
+        if (ascii && !/^[\x20-\x7e]*$/.test(s)) ascii = false;
+      }
+    }
+  }
+  if (ascii) return null;
+  const strings = [...all].sort((a, b) => a.localeCompare(b));
+  const ranks: number[] = [];
+  let rank = 0;
+  for (let i = 0; i < strings.length; i++) {
+    if (i > 0 && strings[i - 1].localeCompare(strings[i]) !== 0) rank++;
+    ranks.push(rank);
+  }
+  return { strings, ranks };
 }

@@ -31,7 +31,7 @@ import { doorHooks } from "../features/building/curvedDoors.ts";
 import { store } from "./state.ts";
 import { errorMessage } from "./toast.ts";
 import { nearColour } from "./siteModel.ts";
-import type { PartRole } from "./doorWindowShapes.ts";
+import type { PartRole } from "@rodeo.build/building/doorWindowShapes";
 
 export { DOOR, WINDOW, type Kind } from "./doorWindowDraw.ts";
 

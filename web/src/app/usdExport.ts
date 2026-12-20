@@ -8,6 +8,7 @@
 
 import { usdScene, usdzPackage, type UsdOrganization } from "@rodeo.build/usd";
 import { encodeParts } from "@rodeo.build/codecs";
+import { withWasm } from "./formatWasm.ts";
 import { zipFiles } from "@rodeo.build/codecs";
 import { checkRow } from "./engineeringProperties.ts";
 import { h } from "./dom.ts";
@@ -89,6 +90,7 @@ export async function exportUsdDialog(layers3d: ReadonlySet<string>, out: FileOu
   try {
     const doc = withoutHidden(session.doc);
     const meshes = doc.model3d().filter((m) => layers3d.has(m.layerId));
+    await withWasm(import("@rodeo.build/usd"), "usd");
     const scene = usdScene(doc, meshes, { organization: v.organization, combine: v.combine, records: v.records, textures: true }, name);
     const text = encodeParts(scene.parts);
     if (v.format === "usdz") await out(`${name}.usdz`, new Blob([usdzPackage([[`${name}.usda`, text], ...scene.files]) as BlobPart], { type: "model/vnd.usdz+zip" }));

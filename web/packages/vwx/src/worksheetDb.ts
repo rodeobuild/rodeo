@@ -214,18 +214,31 @@ function utf16(d: Uint8Array, at: number, units: number): string {
   return s;
 }
 
-/** the item's end: the next item's start, or the record's end */
-function nextItem(d: Uint8Array, table: number, cols: number, rows: number, p: number): number {
+/**
+ * The starts of a block's items, sorted (every entry's offset, the end entry's included). A raw cell's item ends at the
+ * first start after it, or at the record's end: one sort per block instead of a scan of every entry per raw cell, which
+ * a block of many raw cells made quadratic.
+ */
+function itemStarts(d: Uint8Array, table: number, cols: number, rows: number): number[] {
   const n = cols + rows * (cols + 1) + 1;
-  let end = d.length;
+  const starts: number[] = [];
   for (let i = 0; i < n; i++) {
     const off = u32(d, table + 8 * i + 4);
-    if (off) {
-      const at = table - 8 + off;
-      if (at > p && at < end) end = at;
-    }
+    if (off) starts.push(table - 8 + off);
   }
-  return end;
+  return starts.sort((a, b) => a - b);
+}
+
+/** The first start after p (binary search), or the record's end when no item starts before it. */
+function endAfter(starts: readonly number[], p: number, len: number): number {
+  let lo = 0;
+  let hi = starts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (starts[mid]! <= p) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < starts.length && starts[lo]! < len ? starts[lo]! : len;
 }
 
 /** A block cell at p (its entry flags given), or null when the bytes don't decode. */
@@ -252,6 +265,7 @@ export function readBlock(data: Uint8Array): { blockHead: Uint8Array; columnFlag
   const blockHead = data.slice(RECORD_HEADER, BLOCK_TABLE);
   const columnFlags = Array.from({ length: g.cols }, (_, c) => u32(data, g.table + 8 * c));
   const subrows: DatabaseSubrow[] = [];
+  const starts = itemStarts(data, g.table, g.cols, g.rows);
   for (let s = 0; s < g.rows; s++) {
     const sh = rowAt(g, s);
     if (sh === null || u16(data, sh) !== SUBROW_KIND) return null;
@@ -264,7 +278,7 @@ export function readBlock(data: Uint8Array): { blockHead: Uint8Array; columnFlag
         continue;
       }
       const flags = u32(data, g.table + 8 * (e + 1 + c));
-      cells.push(readCell(data, p, flags, () => nextItem(data, g.table, g.cols, g.rows, p)));
+      cells.push(readCell(data, p, flags, () => endAfter(starts, p, data.length)));
     }
     subrows.push({
       head: data.slice(sh, sh + SUBROW_HEAD),
@@ -303,12 +317,25 @@ export function readDatabaseRows(sheet: Uint8Array, blocks: ReadonlyMap<number, 
   const g = gridAt(sheet, SHEET_COUNTS, SHEET_TABLE);
   if (!g) return [];
   const out: DatabaseRow[] = [];
+  const read = new Map<number, { parsed: ReturnType<typeof readBlock>; order: number[]; objects: DatabaseObject[] }>();
   for (let r = 0; r < g.rows; r++) {
     const head = rowAt(g, r);
     if (head === null || u16(sheet, head) !== ROW_DATABASE) continue;
-    const block = blocks.get(u32(sheet, head + 8));
+    const name = u32(sheet, head + 8);
+    const block = blocks.get(name);
     if (!block) continue;
-    const parsed = readBlock(block.data);
+    // a block several rows hold is read once: its parts are shared by those rows, and none of the readers changes them
+    let memo = read.get(name);
+    if (!memo) {
+      const parsed = readBlock(block.data);
+      memo = {
+        parsed,
+        order: parsed ? (block.order ? readOrder(block.order, parsed.subrows.length) : parsed.subrows.map((_, i) => i)) : [],
+        objects: parsed && block.objects ? readObjects(block.objects) : [],
+      };
+      read.set(name, memo);
+    }
+    const parsed = memo.parsed;
     if (!parsed) continue;
     const e = g.cols + r * (g.cols + 1);
     const columns = Array.from({ length: g.cols }, (_, c) => {
@@ -329,8 +356,8 @@ export function readDatabaseRows(sheet: Uint8Array, blocks: ReadonlyMap<number, 
       rowFlags: u32(sheet, g.table + 8 * e),
       columns,
       subrows: parsed.subrows,
-      order: block.order ? readOrder(block.order, parsed.subrows.length) : parsed.subrows.map((_, i) => i),
-      objects: block.objects ? readObjects(block.objects) : [],
+      order: memo.order,
+      objects: memo.objects,
       blockHead: parsed.blockHead,
       blockColumnFlags: parsed.columnFlags,
     });

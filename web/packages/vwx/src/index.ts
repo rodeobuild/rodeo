@@ -31,7 +31,7 @@ export { savedYear } from "./legacy.ts";
 export { clipboardHolds, expandClipboard } from "./edit.ts";
 export { OVERALL, TEXTURE_BY_CLASS, TEXTURE_NONE } from "./texmap.ts";
 export { arcBounds, type FilletArc, filletArcs, imageBytes, polylineOutline, roundedRectPoints, TEXT_ASCENT, TEXT_LINE_HEIGHT, TEXT_STYLE_BY_CLASS, textTop } from "./geometry.ts";
-export { BY_CLASS_KEYS, drawsPen, fillPatternBits, shownFillColor, solidFillPatch } from "./attrs.ts";
+export { BY_CLASS_KEYS, drawsPen, drawsPenTs, fillPatternBits, fillPatternBitsTs, shownFillColor, solidFillPatch } from "./attrs.ts";
 export { withContainers } from "./model.ts";
 export { placedPlanLines, planLinesBox } from "./planLines.ts";
 export { isNarrowFont } from "./fonts.ts";
@@ -44,6 +44,7 @@ export { fieldKind, MAX_FIELD_NAME, newFieldsProblem } from "./params.ts";
 export { setTurnSteps } from "./model3d.ts";
 export { marionetteNetworks, marionetteNodeAt, marionetteNodes, marionetteWires, type MarionetteControl, type MarionetteNetwork, type MarionetteNode, type MarionettePortRef, type MarionetteWire } from "./marionette.ts";
 export { documentScripts, type DocumentScript } from "./docScripts.ts";
+export { wasm } from "./wasm.ts";
 
 export function openVwx(bytes: Uint8Array, fileName = "untitled.vwx"): EditSession {
   return new Session(new Model(bytes, fileName));

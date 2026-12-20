@@ -6,8 +6,8 @@
 // round. Nothing is drawn on screen.
 
 import { addDays, drawFramesNow, planFrames, planProblem, sweepNumber, sweepsOf, sweepValue } from "./animate.ts";
-import { moonPhase } from "./astro.ts";
-import { bounds, sound } from "./draw.ts";
+import { moonPhase } from "@rodeo.build/astro/astro";
+import { bounds, sound } from "@rodeo.build/site/draw";
 import { studyKind, studyKinds } from "./engine.ts";
 import "./kinds/index.ts";
 

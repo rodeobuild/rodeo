@@ -5,8 +5,8 @@
 
 import { canvasToLayer } from "../../../app/raster/scripted.ts";
 import { PERSON_PARTS, objectAt, personParts, type PersonPart } from "../../../app/raster/segment/index.ts";
-import type { Grid } from "../../../app/raster/imageMath.ts";
-import type { Mask, Raster } from "../../../app/raster/types.ts";
+import type { Grid } from "@rodeo.build/raster/imageMath";
+import type { Mask, Raster } from "@rodeo.build/raster/types";
 import { pt, type Args } from "./common.ts";
 
 /** The mask (in the layer's own pixels, the layer raster's size) for picture select how "object" or "person". */

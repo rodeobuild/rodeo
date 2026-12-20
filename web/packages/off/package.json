@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/off",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read OFF polygon meshes (Geomview, Princeton shape benchmarks): OFF, COFF, NOFF, STOFF and 4OFF. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -13,16 +13,18 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./off.wasm": "./off.wasm"
   },
   "files": [
     "dist/",
+    "off.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"
   ],
   "dependencies": {
-    "@rodeo.build/format": "0.1.0"
+    "@rodeo.build/format": "0.2.1"
   },
   "homepage": "https://rodeo.build",
   "repository": {

@@ -9,11 +9,13 @@
 // Helvetica's advance and the line turned by the font's escapement. Images aren't written; the caller
 // is told how many were left out.
 
-import { helveticaWidth } from "@rodeo.build/vwx/helvetica";
+import { helveticaWidths } from "@rodeo.build/vwx/helvetica";
 import { decodePng } from "@rodeo.build/codecs";
 import { decodeJpeg } from "@rodeo.build/codecs";
 import type { DrawnPage } from "@rodeo.build/pdf/write";
 import { arrayNumbers, onWhite, stateAlpha, stringText, tokens, type Token } from "@rodeo.build/pdf/pageOps";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** Page units a point: hundredths of a millimetre, the unit the header's frame is given in. */
 const UNIT = 2540 / 72;
@@ -190,8 +192,29 @@ export interface Emf {
   readonly imagesLeftOut: number;
 }
 
-/** An EMF file of the page. */
+/**
+ * emf.wasm's page writer warm-up (format's WasmSlot.warmWith; the editor runs it when File > Export opens, formatWarm.ts's
+ * warmExports): a small made-up page written as an EMF (operation 3), so the writer's code is compiled before the first
+ * Export EMF, as eps.wasm's is (eps/src/write.ts).
+ */
+const WARM_EMF_PAGE: DrawnPage = {
+  width: 120,
+  height: 90,
+  content: "q 0.2 0.4 0.6 rg 10 10 40 30 re f Q 0 0 0 RG 2 w 5 5 m 100 70 l S",
+  states: new Map(),
+  images: 0,
+};
+wasm.warmWith(() => [[3, [WARM_EMF_PAGE, "warm"]]]);
+export { wasm };
+
+/** An EMF file of the page: in emf.wasm once a program hands it the module (write.rs), else in TypeScript (pageEmfTs). The same bytes either way. */
 export function pageEmf(page: DrawnPage, title: string): Emf {
+  const r = wasm.call(3, [page, title]);
+  return r === NO_WASM ? pageEmfTs(page, title) : (r as Emf);
+}
+
+/** An EMF file of the page, in TypeScript (see pageEmf). */
+export function pageEmfTs(page: DrawnPage, title: string): Emf {
   const h = Math.max(1, page.height);
   const right = Math.ceil(Math.max(1, page.width) * UNIT);
   const bottom = Math.ceil(h * UNIT);
@@ -382,8 +405,10 @@ export function pageEmf(page: DrawnPage, title: string): Emf {
     const per = st.size * (st.hscale / 100) * k;
     const dx: number[] = [];
     let run = 0;
-    for (const ch of s) {
-      const next = run + helveticaWidth(ch, face.bold) * per;
+    const codePoints = [...s];
+    const advances = helveticaWidths(codePoints, face.bold);
+    for (let i = 0; i < codePoints.length; i++) {
+      const next = run + advances[i] * per;
       dx.push(Math.round(next) - Math.round(run));
       run = next;
     }

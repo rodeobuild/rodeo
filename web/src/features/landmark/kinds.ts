@@ -10,7 +10,7 @@ import { attempt } from "../../app/commands.ts";
 import type { PluginDriver, PluginWidget } from "../../app/ext.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
-import { frameOf, pathOf, paramsOf, type Params } from "./read.ts";
+import { frameOf, pathOf, paramsOf, type Params } from "@rodeo.build/site/landmarkRead";
 
 
 export interface Group {

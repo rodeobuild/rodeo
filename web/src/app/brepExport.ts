@@ -9,6 +9,8 @@ import { modelOf } from "@rodeo.build/vwx/scene3d";
 import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { download } from "./fileio.ts";
+import { withWasm } from "./formatWasm.ts";
+import { warmFormat } from "./formatWarm.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showLoading } from "./loading.ts";
 import { baseOf, type FileOut } from "./saveFormats.ts";
@@ -42,6 +44,8 @@ export async function exportBrepDialog(format: keyof typeof FORMATS, out: FileOu
   }
   // STEP is written for one of three application protocols; IGES, where it has several, for its versions (one shown, disabled, when it has one)
   const version = versionField(format);
+  // step.wasm writes both; it is fetched and warmed while the options are asked (formatWarm.ts)
+  void warmFormat("step");
   const v = await toolPrefs(
     "Export Options",
     [{ kind: "check", key: "trimmed", label: "Export Solid as Trimmed Surfaces", value: false }, ...(version ? [version] : [])],
@@ -50,7 +54,8 @@ export async function exportBrepDialog(format: keyof typeof FORMATS, out: FileOu
   if (!v || store.session !== session) return false;
   const done = showLoading(`Writing the ${f.name} file…`);
   try {
-    await nextPaint();
+    // the module, started when the options were asked: the writers' gates send it the model (TypeScript if it didn't start)
+    await Promise.all([nextPaint(), withWasm(import("@rodeo.build/step"), "step")]);
     const name = baseOf(store.fileName) || "drawing";
     const picked = version ? v.choice("version") : undefined;
     if (picked) keepVersion(format, picked);

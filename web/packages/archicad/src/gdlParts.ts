@@ -6,6 +6,7 @@
 
 import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
 import type { Body, Rgb } from "@rodeo.build/vwx/building";
+import { flatFaces } from "@rodeo.build/format";
 import type { PartRun } from "./gdl/host.ts";
 import type { DefinedMaterial } from "./gdl/runtime.ts";
 import { keyhole } from "./bodies.ts";
@@ -89,7 +90,7 @@ export function partBodies(run: Pick<PartRun, "bodies"> & { materials?: PartRun[
     const own = run.materials?.get(material);
     const l = own ? ownLook(own) : look(material);
     const m = "material" in l ? l.material : undefined;
-    return { faces, ...(l.color ? { color: l.color } : {}), ...(l.opacity !== undefined && l.opacity < 100 ? { opacity: l.opacity } : {}), ...(m !== undefined ? { material: m } : {}) };
+    return { ...flatFaces(faces), ...(l.color ? { color: l.color } : {}), ...(l.opacity !== undefined && l.opacity < 100 ? { opacity: l.opacity } : {}), ...(m !== undefined ? { material: m } : {}) };
   });
 }
 

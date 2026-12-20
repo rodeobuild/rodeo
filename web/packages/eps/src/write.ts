@@ -15,8 +15,10 @@ import { type FontSpec } from "@rodeo.build/pdf/pdfText";
 import { LATIN1_NAMES } from "@rodeo.build/pdf/pdfTextData";
 import { onWhite, stateAlpha, stringText, tokens, type Token } from "@rodeo.build/pdf/pageOps";
 import { joinParts } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
 import { ascii85, psPicture } from "./epsPicture.ts";
 import { epsiPreview, pagePreview } from "./epsPreview.ts";
+import { wasm } from "./wasm.ts";
 
 /** PostScript Level 2 name for each font pdf.ts uses. */
 const FONTS: Readonly<Record<string, string>> = {
@@ -52,8 +54,49 @@ export interface Eps {
   readonly charactersLeftOut: number;
 }
 
-/** An EPS file of the page. */
+/**
+ * An EPS file of the page: in eps.wasm once a program hands it the module (pageEps there takes the page, the title and
+ * the file's date), else in TypeScript (pageEpsTs). The same file either way.
+ */
+/**
+ * eps.wasm's writer warm-up (format's WasmSlot.warmWith; the editor runs it when File > Export opens, formatWarm.ts's
+ * warmExports): a small made-up page written as EPS (operation 4), so the writer's code is compiled before the first
+ * Export EPSF. Without it the first export of a small page lost to the TypeScript (8.7 against 4.6 ms, a 40-object page
+ * 10.0 against 7.1); after one warm call the module wins at every size (fresh processes, the first call after it: 1
+ * object 0.64 to 0.76 against 0.89 to 1.1 ms, 40 objects 1.23 to 1.28 against 2.03, 2,000 objects 14.4 to 16.3 against 20 to 21).
+ */
+const WARM_EPS_PAGE: DrawnPage = {
+  width: 120,
+  height: 90,
+  content: "q 0.2 0.4 0.6 rg 10 10 40 30 re f Q 0 0 0 RG 2 w 5 5 m 100 70 l S",
+  states: new Map(),
+  images: 0,
+};
+wasm.warmWith(() => [[4, [WARM_EPS_PAGE, "warm", "2026-01-01"]]]);
+export { wasm };
+
 export function pageEps(page: DrawnPage, title: string): Eps {
+  const date = new Date().toISOString().slice(0, 10);
+  const r = wasm.call(4, [page, title, date]);
+  if (r === NO_WASM) return pageEpsTs(page, title, date);
+  const got = r as { parts: string[]; imagesLeftOut: number; charactersLeftOut: number };
+  return epsOf(got.parts, got.imagesLeftOut, got.charactersLeftOut);
+}
+
+/** An Eps from its pieces: `text` joins them. */
+function epsOf(parts: string[], imagesLeftOut: number, charactersLeftOut: number): Eps {
+  return {
+    parts,
+    get text() {
+      return parts.join("");
+    },
+    imagesLeftOut,
+    charactersLeftOut,
+  };
+}
+
+/** An EPS file of the page, in TypeScript (see pageEps). `date` is the file's %%CreationDate (YYYY-MM-DD). */
+export function pageEpsTs(page: DrawnPage, title: string, date: string = new Date().toISOString().slice(0, 10)): Eps {
   const out: string[] = [];
   const w = Math.max(1, page.width);
   const h = Math.max(1, page.height);
@@ -69,7 +112,7 @@ export function pageEps(page: DrawnPage, title: string): Eps {
     // a DSC line is at most 255 characters, so a long name is cut short; the comments are ASCII, so other characters become ?
     `%%Title: (${title.replace(/[^\x20-\x7e]/g, "?").replace(/[()\\]/g, "").slice(0, 200)})`,
     "%%Creator: Rodeo (File > Export > Export EPSF)",
-    `%%CreationDate: (${new Date().toISOString().slice(0, 10)})`,
+    `%%CreationDate: (${date})`,
     "%%DocumentNeededResources: font Helvetica Helvetica-Bold Helvetica-Oblique Helvetica-BoldOblique",
     "%%LanguageLevel: 2",
     "%%Pages: 1",
@@ -266,7 +309,8 @@ export function pageEps(page: DrawnPage, title: string): Eps {
           cidLeft += Math.floor(stringText(s.raw).length / 2);
           break;
         }
-        const known = FONTS[st.font] || page.fonts?.has(st.font) ? st.font : "F1";
+        // an own key only: FONTS["constructor"] is Object's function, not a font (the Rust port gives F1 there too)
+        const known = Object.hasOwn(FONTS, st.font) || page.fonts?.has(st.font) ? st.font : "F1";
         const font = `/Rodeo${known} findfont [${num((st.size * st.hscale) / 100)} 0 0 ${num(st.size)} 0 0] makefont setfont`;
         if (st.render === 0) {
           if (!textOpen) out.push(`gsave ${tm ?? "[1 0 0 1 0 0]"} concat 0 0 moveto`);

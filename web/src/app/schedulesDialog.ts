@@ -5,7 +5,7 @@
 import type { BBox, LayerInfo, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
-import { unionBBox } from "./geom.ts";
+import { unionBBox } from "@rodeo.build/geom/geom";
 import { showDialog } from "./menubar.ts";
 import { appContext } from "./ext.ts";
 import { PRESETS, createSchedule, freeScheduleName, placementOn, scheduleSourceOf, scheduleSpec, type SchedulePreset } from "./schedules.ts";

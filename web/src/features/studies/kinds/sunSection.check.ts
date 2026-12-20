@@ -5,11 +5,11 @@
 // window it shades. The sun's dates for the year and place, the beams' places in the room, the labels'
 // boxes, and that every look, palette and hard setting draws sound items.
 
-import { sunSky, utc } from "../astro.ts";
-import { bounds, pt, sound, type Item } from "../draw.ts";
+import { sunSky, utc } from "@rodeo.build/astro/astro";
+import { bounds, pt, sound, type Item } from "@rodeo.build/site/draw";
 import { renderStudy } from "../engine.ts";
-import { instant } from "../kit.ts";
-import { LOOKS, PALETTES } from "../style.ts";
+import { instant } from "@rodeo.build/site/kit";
+import { LOOKS, PALETTES } from "@rodeo.build/site/style";
 import { beamOf, blockedStop, layoutOf, paperOf, profileAngle, sectionOf, seasonDays, shadeOf, sunSection, WALL, type Section } from "./sunSection.ts";
 
 let failures = 0;

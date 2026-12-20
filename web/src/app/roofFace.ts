@@ -11,7 +11,8 @@ import polygonClipping, { type Pair, type Polygon } from "polygon-clipping";
 import type { Attributes, EditSession, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
-import { buildRoofFace, cleanRing, pitchThrough, sideOf, splitHoles, type EaveCut, type HoleCut, type RoofFaceSpec } from "./roofFaceShapes.ts";
+import { buildRoofFace, cleanRing, pitchThrough, sideOf, splitHoles, type EaveCut, type HoleCut, type RoofFaceSpec } from "@rodeo.build/building/roofFaceShapes";
+import { startBuildingWasm } from "./buildingWasm.ts";
 import { store } from "./state.ts";
 import { closedOutline, joinHoles, registerClipTarget } from "./surfaces.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -122,6 +123,7 @@ const choice = (key: string, label: string, value: string, options: readonly str
  * caller hands the clicks to the Roof Face tool.
  */
 export async function roofFaceDialog(): Promise<boolean> {
+  startBuildingWasm();
   const shapes = selectedShapes();
   if (shapes.length !== 1) {
     toast(shapes.length ? "Select one closed shape to make a roof face from." : "Select a closed 2D shape to make a roof face from.", "info");
@@ -191,6 +193,7 @@ const holeOf = (label: RecordValue | undefined): HoleCut => HOLES.find(([name]) 
 
 /** The axis' clicks end the job: the shape becomes the roof face, selected. */
 export function finishRoofFace(a: Pt, b: Pt, c: Pt): void {
+  startBuildingWasm();
   const job = pending;
   pending = null;
   if (!job) return;

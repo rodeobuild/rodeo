@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/acis",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Read ACIS solids, SAT text and SAB binary (Spatial's ACIS and Autodesk's ShapeManager): each body's B-rep, meshed through OpenCascade, which the program loads and passes in. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -14,6 +14,7 @@
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
     },
+    "./acis.wasm": "./acis.wasm",
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
@@ -21,19 +22,20 @@
   },
   "files": [
     "dist/",
+    "acis.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"
   ],
   "dependencies": {
-    "@rodeo.build/brep": "0.1.0",
-    "@rodeo.build/codecs": "0.1.0",
-    "@rodeo.build/dxf": "0.1.1",
-    "@rodeo.build/format": "0.1.0",
-    "@rodeo.build/vwx": "0.2.0"
+    "@rodeo.build/brep": "0.1.1",
+    "@rodeo.build/codecs": "0.1.1",
+    "@rodeo.build/dxf": "0.1.2",
+    "@rodeo.build/format": "0.2.1",
+    "@rodeo.build/vwx": "0.2.1"
   },
   "devDependencies": {
-    "@rodeo.build/dwg": "0.1.1"
+    "@rodeo.build/dwg": "0.1.2"
   },
   "homepage": "https://rodeo.build",
   "repository": {

@@ -13,6 +13,7 @@
 
 import { parseXml, unzip, type XmlNode } from "@rodeo.build/codecs";
 import type { MeshModel, MeshPart, MeshTexture } from "@rodeo.build/format";
+import { type MeshPartDraft, flatPart } from "@rodeo.build/format";
 
 /** How many components deep an object may nest before the rest are left out. */
 const MAX_DEPTH = 16;
@@ -1222,13 +1223,16 @@ export function parse3mf(bytes: Uint8Array): MeshModel {
   const required = (rootModel.required ?? "").split(/\s+/).filter((x) => x !== "");
   if (required.includes("sc")) throw new Error("this 3MF file is secure content (encrypted parts), which isn't read");
   const unitName = (rootModel.unit ?? "millimeter").toLowerCase();
-  const mm = UNIT_MM[unitName] ?? 1;
+  // own keys only: UNIT_MM["constructor"] is Object's constructor, not a unit
+  const knownUnit = Object.hasOwn(UNIT_MM, unitName);
+  const mm = knownUnit ? UNIT_MM[unitName]! : 1;
   const warnings: string[] = [];
-  if (!(unitName in UNIT_MM)) warnings.push(`the file's unit ${rootModel.unit} is not one 3MF names, so its sizes are taken as millimetres`);
+  if (!knownUnit) warnings.push(`the file's unit ${rootModel.unit} is not one 3MF names, so its sizes are taken as millimetres`);
 
-  const skipped: Record<string, number> = {};
+  // the kinds come from the file (an object's type), so they are counted in a Map, never an object's keys
+  const skippedCounts = new Map<string, number>();
   const count = (kind: string, n = 1): void => {
-    if (n > 0) skipped[kind] = (skipped[kind] ?? 0) + n;
+    if (n > 0) skippedCounts.set(kind, (skippedCounts.get(kind) ?? 0) + n);
   };
   // the textures the file's images make, one per image, and the faces it could not texture
   const textures: MeshTexture[] = [];
@@ -1386,7 +1390,7 @@ export function parse3mf(bytes: Uint8Array): MeshModel {
   if (tiled) warnings.push(`${tiled.toLocaleString("en")} ${tiled === 1 ? "triangle has" : "triangles have"} texture coordinates past the image's edge; the file's tile style is not read, so their tiling is not drawn`);
   if (slicedDrawn) warnings.push(`${slicedDrawn.toLocaleString("en")} ${slicedDrawn === 1 ? "object is" : "objects are"} built from slices: drawn from ${slicedDrawn === 1 ? "its" : "their"} own mesh, the slices are not read`);
   const partial: Record<string, string> = { b: "the beam lattice extension (its beams are drawn as struts with their caps, and clipped by a closed clipping mesh)", s: "the slice extension (a slice stack is drawn from its own mesh)", d: "the displacement extension (its maps are not applied)" };
-  for (const prefix of required) if (partial[prefix]) warnings.push(`the file needs ${partial[prefix]}`);
+  for (const prefix of required) if (Object.hasOwn(partial, prefix)) warnings.push(`the file needs ${partial[prefix]}`);
   if (plainCorners) warnings.push(`${plainCorners.toLocaleString("en")} ${plainCorners === 1 ? "triangle's texture is" : "triangles' textures are"} not read, so drawn plain`);
 
   // an object split into several colours names its parts "name 1", "name 2"…
@@ -1402,7 +1406,7 @@ export function parse3mf(bytes: Uint8Array): MeshModel {
       numbered.set(k, n);
       name = `${e.name} ${n}`;
     }
-    const out: MeshPart = { name, faces: e.faces };
+    const out: MeshPartDraft = { name, faces: e.faces };
     if (e.group !== undefined) out.group = e.group;
     if (e.texture !== undefined) {
       out.texture = e.texture;
@@ -1411,11 +1415,11 @@ export function parse3mf(bytes: Uint8Array): MeshModel {
       out.color = { r: e.color.r / 255, g: e.color.g / 255, b: e.color.b / 255 };
       if (e.color.a < 255) out.opacity = e.color.a / 255;
     }
-    return out;
+    return flatPart(out);
   });
   return {
     parts,
-    skipped,
+    skipped: Object.fromEntries(skippedCounts),
     frame: { mm, yUp: false },
     ...(textures.length ? { textures } : {}),
     ...(warnings.length ? { warnings } : {}),

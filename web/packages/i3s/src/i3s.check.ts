@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { readI3s } from "./read.ts";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
+import { faceCount, facesOf, facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -132,9 +133,9 @@ const localPackage = zipOf({
 });
 {
   const f = readI3s(localPackage, "local.slpk");
-  check(f.parts.length === 1 && f.parts[0].faces.length === 12, `local mesh: one leaf, 12 triangles (got ${f.parts.length} parts, ${f.parts[0]?.faces.length} faces)`);
-  const xs = f.parts[0].faces.flatMap((t) => t.filter((_, i) => i % 3 === 0));
-  const zs = f.parts[0].faces.flatMap((t) => t.filter((_, i) => i % 3 === 2));
+  check(f.parts.length === 1 && faceCount(f.parts[0]) === 12, `local mesh: one leaf, 12 triangles (got ${f.parts.length} parts, ${facesOfMaybe(f.parts[0]).length} faces)`);
+  const xs = facesOf(f.parts[0]).flatMap((t) => t.filter((_, i) => i % 3 === 0));
+  const zs = facesOf(f.parts[0]).flatMap((t) => t.filter((_, i) => i % 3 === 2));
   check(near(Math.min(...xs), 1000) && near(Math.max(...xs), 1004), `local mesh: x from the centre, 1000 to 1004 (got ${Math.min(...xs)} to ${Math.max(...xs)})`);
   check(near(Math.min(...zs), 5) && near(Math.max(...zs), 35), `local mesh: z up from the centre, 5 to 35 (got ${Math.min(...zs)} to ${Math.max(...zs)})`);
   check(f.frame?.yUp === false && f.frame?.mm === 1000, "local mesh: frame z up, metres");
@@ -163,7 +164,7 @@ const globalPackage = zipOf({
 });
 {
   const f = readI3s(globalPackage, "global.slpk");
-  const tris = f.parts[0]?.faces ?? [];
+  const tris = facesOfMaybe(f.parts[0]) ?? [];
   const zs = tris.flatMap((t) => t.filter((_, i) => i % 3 === 2));
   const xs = tris.flatMap((t) => t.filter((_, i) => i % 3 === 0));
   const ys = tris.flatMap((t) => t.filter((_, i) => i % 3 === 1));
@@ -253,7 +254,7 @@ if (existsSync(SAMPLES)) {
   for (const name of readdirSync(SAMPLES).filter((n) => n.endsWith(".slpk"))) {
     try {
       const f: MeshFile = readI3s(new Uint8Array(readFileSync(join(SAMPLES, name))), name);
-      const faces = f.parts.reduce((k: number, p: MeshPart) => k + p.faces.length, 0);
+      const faces = f.parts.reduce((k: number, p: MeshPart) => k + faceCount(p), 0);
       console.log(`${name}: parts ${f.parts.length}, faces ${faces}, points ${f.tree?.top.points?.length ?? 0}, skipped ${JSON.stringify(f.skipped)}`);
     } catch (e) {
       console.log(`${name}: ${e instanceof Error ? e.message : String(e)}`);

@@ -5,7 +5,7 @@
 import type { Attributes, EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { colorMatcher } from "../pdfImport.ts";
-import { placedSolid, type Solid } from "../solids3d.ts";
+import { placedSolid, type Solid } from "@rodeo.build/geom/solids3d";
 import { store, type ToolId } from "../state.ts";
 import { toast } from "../toast.ts";
 import type { ToolEnv, ToolModes } from "../tools.ts";

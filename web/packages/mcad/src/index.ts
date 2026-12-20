@@ -13,6 +13,7 @@ import { readNative, type CadConvert, type XtMeshStreams } from "./read.ts";
 export * from "./info.ts";
 export { readNative, candidatesOf, readConverted, answerNative, solidEdgeTransmitStreams, CadReaderMissing, type CadConvert, type CadFormat, type Cadmpeg, type CadmpegConverted, type Converted, type NativeFile, type NativeRequest, type NativeReply, type XtMeshStreams } from "./read.ts";
 export { sniffOf } from "./sniff.ts";
+export { wasm } from "./wasm.ts";
 
 /** What the CAD readers are given besides the bytes: the converter and OpenCascade's loader, and the Parasolid mesher for a Solid Edge part. */
 export interface NativeReadOptions extends ReadOptions {

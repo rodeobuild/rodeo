@@ -5,7 +5,7 @@
 // the same units. Y runs down, as a picture's pixel rows do. Pure, so typeMaskLayout.check.ts covers it.
 
 import { TEXT_LINE_HEIGHT } from "@rodeo.build/vwx";
-import { newMask, type Mask } from "./types.ts";
+import { newMask, type Mask } from "@rodeo.build/raster/types";
 
 /** The fonts the type tools offer (Photoshop's own list is larger; these are the ones every machine has). */
 export const TYPE_FAMILIES: readonly string[] = ["Arial", "Helvetica", "Times New Roman", "Georgia", "Courier New", "Verdana"];

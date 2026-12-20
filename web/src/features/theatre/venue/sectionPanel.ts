@@ -11,12 +11,13 @@ import { toast } from "../../../app/toast.ts";
 import type { Pt } from "@rodeo.build/vwx";
 import { fixtures } from "../instrument.ts";
 import { readShow } from "../show.ts";
-import { AUDIENCE_KEY, LINESETS_KEY, VENUE_KEY, type Audience, type Lineset, type VenueInfo } from "../showTypes.ts";
+import { AUDIENCE_KEY, LINESETS_KEY, VENUE_KEY, type Audience, type Lineset, type VenueInfo } from "@rodeo.build/stage/showTypes";
 import { lengthText, stageFrame } from "../stageTool.ts";
 import { noteLine, openPanel, type OpenPanel } from "../ui.ts";
-import { lightingSection, type SectionResult } from "./section.ts";
+import { lightingSection, type SectionResult } from "@rodeo.build/stage/venueSection";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import { activeScale, LABEL_PAPER_MM } from "./venueDraw.ts";
-import type { Sketch } from "./venueShapes.ts";
+import type { Sketch } from "@rodeo.build/stage/venueShapes";
 
 let flagsPanel: OpenPanel | null = null;
 
@@ -83,6 +84,7 @@ function flagLines(r: SectionResult): HTMLElement[] {
 
 /** Stage > Venue > Lighting Section…: shows the flags, with Place on Drawing to put the section down. */
 export function openLightingSection(): void {
+  startStageWasm();
   const now = sectionNow();
   if (typeof now === "string") {
     toast(now, "info");

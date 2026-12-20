@@ -30,25 +30,27 @@
 import { aciColor } from "./read.ts";
 import { textBaselines } from "@rodeo.build/vwx/geometry";
 import type { Attributes, BBox, Light3D, LayerInfo, LineType, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
-import { type Insert3D, type InsertAt, insertOf, insertOf3d, preciseNum } from "./dxfBlocks.ts";
-import { arcPoint, findLayer, shapeBounds, unionBounds } from "@rodeo.build/vwx/bounds";
+// insertOf runs its TypeScript body per instance (the module's op 152 is kept for its check; a call crosses for ~3 µs).
+// insertOf3d stays routed: its TypeScript measured no faster.
+import { type Insert3D, type InsertAt, insertOf3d, insertOfTs as insertOf, preciseNum } from "./dxfBlocks.ts";
+import { arcPoint, shapeBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { Handles, MARKERS, encodeChar, ellipseFrame, escapesText, fitText, modernName } from "./dxfModern.ts";
 import { type DxfGradient, type Loop, type PatternLineDxf, dxfGradientOf, fillLoops, patternLineOf, roundRectLoop, smoothSpline, solidFill } from "./dxfHatch.ts";
 import { hatchFamilies } from "@rodeo.build/vwx/hatchLines";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
-import { modelOf } from "@rodeo.build/vwx/scene3d";
+import { type Model3D, type ModelObject, modelOf } from "@rodeo.build/vwx/scene3d";
+import { NO_WASM } from "@rodeo.build/format";
+import { addWarmUp, wasm } from "./wasm.ts";
+import { type DxfGather, type DxfOptions, type DxfSource, type DxfVersion, DXF_DEFAULT, DXF_VERSIONS, dxfSourceOf, dxfSourceOfDocument, gatherDxf, pickLayers } from "./dxfGather.ts";
+import { flatDxfGather } from "./dxfGatherFlat.ts";
+import { warmDxfGather } from "./warmWrite.ts";
+export { DXF_DEFAULT, DXF_VERSIONS, type DxfOptions, type DxfVersion } from "./dxfGather.ts";
 import { IDENTITY_PLACEMENT, type Leaf, leavesOf } from "./dxfSymbols3d.ts";
 import { joinParts } from "@rodeo.build/codecs";
 import { type AnyDimensionLayout, type DimensionSource, type WrittenDimensionFacts, anyDimensionLayout, dimensionPairs } from "./dxfDimension.ts";
 import { type PaperViewport, paperViewportsOf } from "./dxfLayouts.ts";
 import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD, dxfLightOf, lightPairs } from "./dxfLights.ts";
-
-/** The DXF versions exportDxf writes, oldest first. */
-export const DXF_VERSIONS = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"] as const;
-export type DxfVersion = (typeof DXF_VERSIONS)[number];
-/** The version written when none is asked for. */
-export const DXF_DEFAULT: DxfVersion = "r12";
 
 const MAX_LAYER_NAME = 31; // R12 symbol-table name limit
 const MAX_TEXT = 255; // R12 limit for group 1 strings
@@ -63,7 +65,7 @@ const MILS_TO_HUNDREDTHS = 2.54; // a mil is 0.0254 mm
 const DEFAULT_PAGE = { width: 297, height: 210 };
 
 /** A pen as DXF writes it: its colour (0xRRGGBB) and its weight in mils (1/1000 inch), when it has one. */
-interface Ink {
+export interface Ink {
   readonly rgb: number;
   readonly mils: number | null;
 }
@@ -72,7 +74,7 @@ interface Ink {
  * What a file of a version after R12 needs as well: the version, the handle counter, and the handle of
  * the *Model_Space block record, which owns every entity.
  */
-interface Ctx {
+export interface Ctx {
   readonly version: Exclude<DxfVersion, "r12">;
   readonly handles: Handles;
   readonly owner: string;
@@ -90,21 +92,160 @@ export function exportDxf(doc: VwxDocument, opts: DxfOptions = {}): string {
  * layer. `version` picks the DXF version written, R12 by default.
  */
 export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[] {
-  const version = opts.version ?? DXF_DEFAULT;
-  if (!DXF_VERSIONS.includes(version)) {
-    throw new Error(`Rodeo doesn't write DXF ${version} (it writes ${DXF_VERSIONS.join(", ")})`);
+  // the module's own copy of the drawing first (vwx's dxf_held.rs): no size gate, only a drawing whose object index the
+  // module holds ready (warmExportDxf) or can patch goes there, and what it hands over is written here
+  const held = exportDxfHeld(doc, opts);
+  if (held) {
+    if (opts.report) for (const [why, n] of held.notes) opts.report[why] = (opts.report[why] ?? 0) + n;
+    return held.parts;
   }
+  const g = gatherDxf(doc, opts);
+  if (moduleWrites(g)) {
+    // dxf.wasm writes the same parts and counts the same report (operation 151, the flat gather); without it, the TypeScript
+    const got = wasm.call(151, [flatDxfGather(g)]);
+    if (got !== NO_WASM) {
+      const [parts, notes] = got as [string[], [string, number][]];
+      if (opts.report) for (const [why, n] of notes) opts.report[why] = (opts.report[why] ?? 0) + n;
+      return parts;
+    }
+  }
+  return dxfFromGather(g, opts.report);
+}
+
+/**
+ * The gate's measure: a drawing whose 3D mesh has at least this many floats per object (on its layers and in its symbols)
+ * is written in dxf.wasm. Below it the gather crossing into the module costs more than the module saves: a drawing of
+ * many plain objects is written in the TypeScript, unchanged. Fitted 2026-12-12 on dxfExportRoute.check.ts's timings of
+ * the public samples: the module wins from 260 floats per object (Entertainment_CatProps, 2.6 ms against 5.5; bedlam-v2
+ * at 469, 311 against 916) and loses at 21 (bedlam's floor-plan, 22 against 18) and on drawings with no mesh (the made-up
+ * 200,000 objects, 1,052 against 598). 100 sits between the two with room either side; refit it there when the writer
+ * or the crossing changes.
+ *
+ * 2026-12-18 (opt-dxf-writer-speed): the module's writer is faster (the toPrecision fast path, one-pass text and no
+ * string per entity header) and its first call too, so the gate comes down to 20. dxfExportRoute.check.ts (solo): the
+ * floor plan (21 floats per object) wins warm 9.7 against 14.9 (2018) and 10.9 against 17.3 (r12), first call 11.1
+ * against 16.2 and 12.4 against 17.0. Ladybug's sample (0.4 per object) still loses (15.8 against 8.2) and onoken loses
+ * (13.1 against 8.4 in r12), so they stay in the TypeScript; the made-up 30,000 objects with no mesh win in r12 (95
+ * against 158) but tie in 2018 (66 against 67) and have no mesh to gate on, so they stay too.
+ */
+export const MODULE_MESH_PER_OBJECT = 20;
+
+/**
+ * And at least this many 3D mesh floats in all. 2026-12-18 (opt-wire-raw: the string table as one list, wire tag 23; op
+ * 151 warmed when File > Export opens, warmWrite.ts), in Chromium as the editor has it (Playwright, a fresh page a run,
+ * nine a side, medians, ms, TypeScript against op 151 after formatWarm's warm-up, first / warm): Entertainment_Modeling
+ * (1 object, 1,548 floats) wins its first call 4.1 / 0.33 against 1.2 / 0.51 but loses warm, so it stays in the
+ * TypeScript; Entertainment_CatProps (82 objects, 21,348 floats) r12 9.8 / 2.7 against 5.9 / 1.6, 2018 8.2 / 2.3
+ * against 4.7 / 1.2; bedlam's floor plan (65,556) r12 22.4 / 11.5 against 21.8 / 8.4, 2018 21.8 / 9.0 against 20.4 /
+ * 7.2; bedlam-v2 2018 386 / 356 against 169 / 130. The drawings with no mesh lose there as in Node, first and warm:
+ * onoken r12 14.4 / 4.7 against 17.6 / 5.9, 2018 16.7 / 5.9 against 18.2 / 7.1; Ladybug 2018 r12 12.2 / 3.8 against
+ * 18.8 / 7.4, 2018 15.3 / 4.5 against 20.6 / 7.2 (the TypeScript writer is about twice as fast warm in Chromium as in
+ * Node), so MODULE_MESH_PER_OBJECT stays: nothing measured between 0 and 21 floats an object, and the made-up drawings
+ * of plain objects that win in Node are not the public ones that lose. The floor sits between the 1,548 that lost warm
+ * and the 21,348 that won.
+ */
+export const MODULE_MIN_MESH = 20_000;
+
+/** What the route's gate reads of a gather: its objects (on its layers and in its symbols) and its 3D mesh's floats. */
+export function gateMeasures(g: DxfGather): { objects: number; mesh: number } {
+  let objects = 0;
+  for (const l of g.objects) objects += l.list.length;
+  for (const s of g.symbols) objects += s.objects.length;
+  let mesh = 0;
+  const add = (list: readonly ModelObject[]): void => {
+    for (const o of list) for (const p of o.pieces) mesh += p.triangles.length;
+  };
+  for (const l of g.model.layers) add(l.objects);
+  for (const s of g.model.symbols ?? []) add(s.objects);
+  return { objects, mesh };
+}
+
+// the writer's warm-up (warmWrite.ts's made-up gather in R12 and 2018, operation 151): the editor runs it when File > Export
+// opens (formatWarm.ts's warmExports, as "dxfWrite"), so a DXF export the held route does not take finds the writer and
+// flatDxfGather compiled; here, by flatDxfGather and the call as exportDxfParts makes them
+addWarmUp(
+  "write",
+  () => [
+    [151, [flatDxfGather(warmDxfGather("r12"))]],
+    [151, [flatDxfGather(warmDxfGather("2018"))]],
+  ],
+  () => {
+    for (const v of ["r12", "2018"] as const) wasm.call(151, [flatDxfGather(warmDxfGather(v))]);
+  },
+);
+
+/** Whether exportDxfParts writes this gather in dxf.wasm (see MODULE_MESH_PER_OBJECT and MODULE_MIN_MESH). */
+export function moduleWrites(g: DxfGather): boolean {
+  const m = gateMeasures(g);
+  return m.mesh >= MODULE_MESH_PER_OBJECT * Math.max(1, m.objects) && m.mesh >= MODULE_MIN_MESH;
+}
+
+/** exportDxfParts by way of the gather: what the document gives (gatherDxf), then the file written from that alone (dxfFromGather). */
+export function exportDxfPartsTs(doc: VwxDocument, opts: DxfOptions = {}): string[] {
+  return dxfFromGather(gatherDxf(doc, opts), opts.report);
+}
+
+/** A document whose module can write the DXF itself (the vwx package's Model). */
+interface HoldsDxf {
+  exportDxfHeld(opts: { version: string; layerIds?: readonly string[]; layersFrom: string; symbols: string }, warmOnly: boolean): { parts: string[]; notes: [string, number][] } | null;
+  warmHeldExport(kind: "pdf" | "svg" | "dxf"): WarmStep | undefined;
+}
+
+/**
+ * exportDxfParts made in one call by vwx.wasm from its own copy of the drawing (vwx's dxf_held.rs, then the writer
+ * dxf_write, the one dxf.wasm runs): the same parts and report. `always` sends it whatever the object index's state
+ * (the checks); by default only a drawing whose index is built or patchable goes there. Null when the TypeScript writes
+ * it: a document that isn't a Model, a version the writer doesn't write (gatherDxf throws), or anything the module hands
+ * over (symbol definitions, 3D, lights).
+ */
+export function exportDxfHeld(doc: VwxDocument, opts: DxfOptions = {}, always = false): { parts: string[]; notes: [string, number][] } | null {
+  const holds = doc as unknown as Partial<HoldsDxf>;
+  if (typeof holds.exportDxfHeld !== "function") return null;
+  const version = opts.version ?? DXF_DEFAULT;
+  if (!DXF_VERSIONS.includes(version)) return null;
+  return holds.exportDxfHeld({ version, layerIds: opts.layerIds, layersFrom: opts.layersFrom === "classes" ? "classes" : "layers", symbols: opts.symbols === "flat" ? "flat" : "blocks" }, !always);
+}
+
+/** One step of the warm-up, for an idle moment of its own, and the step after it (none when it was the last; Model's WarmStep). */
+export type WarmStep = () => WarmStep | undefined;
+
+/**
+ * Readies the module for exportDxfParts on `doc` while the user chooses (the Export DXF and Export DWG dialogs): the
+ * drawing's copy and object index made now, which exportDxfHeld's warm gate then finds built. Nothing when `doc` isn't a Model.
+ * For a drawing with Parasolid bodies the decoder may not have answered, the warm-up is steps: each answers the next, for
+ * the caller to run in a later idle moment (each no longer than the warm-up was when it handed such a drawing over).
+ */
+export function warmExportDxf(doc: VwxDocument): WarmStep | undefined {
+  const holds = doc as unknown as Partial<HoldsDxf>;
+  return typeof holds.warmHeldExport === "function" ? (holds.warmHeldExport("dxf") ?? undefined) : undefined;
+}
+
+/** The file written from a gather (dxfGather.ts): the writer's answers come from the gathered data alone. */
+export function dxfFromGather(g: DxfGather, report?: Record<string, number>): string[] {
+  const o = g.options;
+  return writeDxfParts(dxfSourceOf(g), g.model, { version: o.version, layerIds: o.layerIds ?? undefined, layersFrom: o.layersFrom, symbols: o.symbols, report });
+}
+
+/**
+ * The same file as exportDxfParts, with the writer asking the live document itself rather than a gather. Only the check
+ * uses it, to prove the gather loses nothing; the model is built as the gather builds it.
+ */
+export function exportDxfPartsDirect(doc: VwxDocument, opts: DxfOptions = {}): string[] {
+  const version = opts.version ?? DXF_DEFAULT;
+  if (!DXF_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write DXF ${version} (it writes ${DXF_VERSIONS.join(", ")})`);
+  const model = modelOf(doc, new Set(pickLayers(doc.layers(), opts.layerIds).map((l) => l.id)), opts.symbols !== "flat");
+  return writeDxfParts(dxfSourceOfDocument(doc), model, { ...opts, version });
+}
+
+/** The file's parts, written from what the writer asks of `doc` and the 3D model of its picked layers. */
+function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { version: DxfVersion }): string[] {
+  const version = opts.version;
   const ctx = modernCtx(version);
   const allLayers = doc.layers();
-  const picked = opts.layerIds ? opts.layerIds.map((id) => findLayer(allLayers, id)) : allLayers;
-  const layers = [...new Map(picked.map((l): [string, LayerInfo] => [l.id, l])).values()];
+  const layers = pickLayers(allLayers, opts.layerIds);
   // A design layer hidden in the drawing is still drawn through each sheet viewport that shows it (the viewport's own
   // setting decides), so it is not frozen: a frozen layer draws in no viewport, so its sheet would show nothing of it.
-  const shownInViewport = new Set<string>();
-  for (const sheet of allLayers) {
-    if (sheet.kind !== "sheet") continue;
-    for (const v of doc.viewports(sheet.id)) for (const shown of v.layers) if (shown.visibility !== "hidden") shownInViewport.add(shown.id);
-  }
+  const shownInViewport = new Set(doc.shownInViewport());
   const frozenIn = (layer: LayerInfo): boolean => layer.visibility === "hidden" && !shownInViewport.has(layer.id);
   const byClass = opts.layersFrom === "classes";
   const blockMode = opts.symbols !== "flat";
@@ -334,7 +475,7 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   // Linear, three-point angular, radius, diameter and ordinate dimensions go out as DIMENSION entities when the document
   // gives their facts (DimensionSource); a document that does not gives none, and its dimensions are drawn as their
   // lines and text, as before. The anonymous blocks (*D1, *D2 ...) are numbered across the file, in the order written.
-  const dimSource = typeof (doc as Partial<DimensionSource>).dimensionOf === "function" ? (doc as VwxDocument & DimensionSource) : null;
+  const dimSource = typeof doc.dimensionOf === "function" ? (doc as DxfSource & DimensionSource) : null;
   let dimCount = 0;
 
   // Symbols as BLOCKs. A definition is opened as a layer to read its own objects (in symbol coordinates, a nested
@@ -460,7 +601,7 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
       const layerName = byClass ? classLayer(o.className) : "0";
       if (drawObject(body, o, shape, layerName, scale) && byClass) layers.add(layerName);
     }
-    if (pieces !== doc.symbolShapes(symbol).length) return null;
+    if (pieces !== doc.symbolShapeCount(symbol)) return null;
     for (const d of dimBlocks) blocks.push(d);
     const block: BlockDef = { name, record, body, pieces, layers };
     blocks.push(block);
@@ -590,7 +731,6 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   // beside the object's plan layer. A symbol with 3D parts is a block of its own, the definition's 3D once (block3d), and
   // each placement an INSERT of it on that 3D layer, as a 2D symbol's INSERT is on its plan layer (by class: on 0, its
   // pieces on their class layers); a placement whose matrix is skewed is written flat, counted.
-  const model = modelOf(doc, new Set(layers.map((l) => l.id)), blockMode);
   const blocks3d = new Map<number, string>();
   // the block of a symbol's 3D (an index into model.symbols), made the first time it is placed; nested placements are
   // symbols before it, so a block is only ever made from blocks already made
@@ -703,19 +843,6 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   ];
 }
 
-/**
- * The options exportDxf and exportDxfParts take. `report`, when given, counts what the file leaves out or
- * writes in a simpler form, by reason (the planner reads it in the check and the app's export note).
- */
-interface DxfOptions {
-  layerIds?: string[];
-  layersFrom?: "layers" | "classes";
-  version?: DxfVersion;
-  report?: Record<string, number>;
-  /** symbols go out as BLOCKs and INSERTs ("blocks", the default), or flat, each drawable where it sits ("flat") */
-  symbols?: "blocks" | "flat";
-}
-
 /** A symbol definition written as a BLOCK: its name, its record (from R2000 on), its entities and what they are on. */
 interface BlockDef {
   name: string;
@@ -746,7 +873,7 @@ const MAX_NESTED = 8;
 const MAX_ANCESTORS = 16;
 
 /** An INSERT of a block on a layer: the layer's name, the block's name and where it sits. */
-function insert(w: Writer, name: string, layer: string, at: InsertAt): void {
+export function insert(w: Writer, name: string, layer: string, at: InsertAt): void {
   start(w, "INSERT", layer, null, "AcDbBlockReference")
     .pair(2, name).pair(10, preciseNum(at.x)).pair(20, preciseNum(at.y)).pair(30, "0")
     .pair(41, preciseNum(at.sx)).pair(42, preciseNum(at.sy)).pair(43, "1").pair(50, preciseNum(at.rot));
@@ -757,7 +884,7 @@ function insert(w: Writer, name: string, layer: string, at: InsertAt): void {
  * the point is the world point taken into it), its three scales, its turn about the extrusion and the extrusion (210 to
  * 230). The 2D INSERT leaves the extrusion out, which is the z axis.
  */
-function insert3(w: Writer, name: string, layer: string, at: Insert3D): void {
+export function insert3(w: Writer, name: string, layer: string, at: Insert3D): void {
   w.pen = null;
   start(w, "INSERT", layer, null, "AcDbBlockReference")
     .pair(2, name).pair(10, preciseNum(at.at.x)).pair(20, preciseNum(at.at.y)).pair(30, preciseNum(at.at.z))
@@ -766,14 +893,14 @@ function insert3(w: Writer, name: string, layer: string, at: Insert3D): void {
 }
 
 /** A 3D piece of a leaf as a MESH or polyface mesh on a layer, in its colour. */
-function mesh3d(w: Writer, leaf: Leaf, layer: string): void {
+export function mesh3d(w: Writer, leaf: Leaf, layer: string): void {
   w.pen = { rgb: rgbOf(leaf.color), mils: null };
   meshEntity(w, polyMeshOf(leaf.triangles), layer);
   w.pen = null;
 }
 
 /** The fields a VIEWPORT entity on a layout's paper is written from. */
-interface ViewportSpec {
+export interface ViewportSpec {
   /** 1 for the paper's own viewport, then 2, 3 ... for the sheet's plan viewports */
   id: number;
   /** its centre and size on the sheet, in millimetres from the sheet's centre */
@@ -792,7 +919,7 @@ interface ViewportSpec {
  * A VIEWPORT entity on a layout's paper. It looks square-on from above (direction 0, 0, 1, no twist), so a plan viewport is
  * a plan: its view height sets the scale, and its centre (12, 22) is the model point it looks at.
  */
-function viewportEntity(w: Writer, v: ViewportSpec): void {
+export function viewportEntity(w: Writer, v: ViewportSpec): void {
   w.pen = null; // a viewport has no pen of its own: it must not take the colour and weight of the object before it
   start(w, "VIEWPORT", "0", null, "AcDbViewport");
   w.pair(10, num(v.centre.x)).pair(20, num(v.centre.y)).pair(30, "0")
@@ -831,7 +958,7 @@ function layoutObject(w: Writer, l: LayoutDef, owner: string, block: string): vo
 }
 
 /** A dimension's DIMENSION entity on a layer, naming its anonymous block: the entity's own groups, then dimensionPairs. */
-function dimensionEntity(w: Writer, layer: string, block: string, layout: AnyDimensionLayout): void {
+export function dimensionEntity(w: Writer, layer: string, block: string, layout: AnyDimensionLayout): void {
   start(w, "DIMENSION", layer, null);
   for (const [code, value] of dimensionPairs(layout, block, w.ctx !== null)) w.pair(code, value);
 }
@@ -864,7 +991,7 @@ function modernCtx(version: DxfVersion): Ctx | null {
 }
 
 /** A symbol-table name: R12's rule, or the version's rule for a file after R12. */
-function symbolName(raw: string, taken: Set<string>, ctx: Ctx | null): string {
+export function symbolName(raw: string, taken: Set<string>, ctx: Ctx | null): string {
   return ctx ? modernName(raw, taken, ctx.version) : uniqueName(raw, taken);
 }
 
@@ -1022,7 +1149,7 @@ function modernFile(
  * A layer's colour and weight: colour 7 when it has none. A file after R12 also has the exact colour (420)
  * and the weight (370) when the pen has one.
  */
-function layerInk(w: Writer, ink?: Ink): Writer {
+export function layerInk(w: Writer, ink?: Ink): Writer {
   return ink ? inkPairs(w, ink) : w.pair(62, "7");
 }
 
@@ -1030,7 +1157,7 @@ function layerInk(w: Writer, ink?: Ink): Writer {
  * An entity's or layer's colour and weight. 62 is the nearest AutoCAD index colour in every version;
  * from 2000 on 420 gives the exact colour and 370 the weight, in hundredths of a millimetre.
  */
-function inkPairs(w: Writer, ink: Ink): Writer {
+export function inkPairs(w: Writer, ink: Ink): Writer {
   w.pair(62, String(aciOf(ink.rgb)));
   if (w.ctx) {
     w.pair(420, String(ink.rgb));
@@ -1040,7 +1167,7 @@ function inkPairs(w: Writer, ink: Ink): Writer {
 }
 
 /** A line weight in mils as DXF's weight (370): the nearest weight DXF has, in hundredths of a millimetre. */
-function weightOf(mils: number): number {
+export function weightOf(mils: number): number {
   const want = mils * MILS_TO_HUNDREDTHS;
   return LINE_WEIGHTS.reduce((best, w) => (Math.abs(w - want) < Math.abs(best - want) ? w : best));
 }
@@ -1051,7 +1178,7 @@ const aciCache = new Map<number, number>();
  * The AutoCAD index colour nearest a colour. Index 7 is the colour of paper, black or white by the
  * background, so black and white both take 7 and no other index is picked for them.
  */
-function aciOf(rgb: number): number {
+export function aciOf(rgb: number): number {
   if (rgb === 0 || rgb === 0xffffff) return 7;
   const hit = aciCache.get(rgb);
   if (hit !== undefined) return hit;
@@ -1099,7 +1226,7 @@ function ltypeEntry(w: Writer, handle: string, owner: string, name: string, desc
 }
 
 /** Accumulates DXF group code / value pairs. A file after R12 is given its context. */
-class Writer {
+export class Writer {
   private readonly lines: string[] = [];
 
   /** the pen of the object being written, set before each object is emitted; null when it has none */
@@ -1143,7 +1270,7 @@ class LineTypes {
   private readonly defs = new Map<string, { name: string; label: string; dashes: number[] }>();
   private readonly taken = new Set<string>(["continuous", "bylayer", "byblock"]);
 
-  constructor(doc: VwxDocument, private readonly ctx: Ctx | null) {
+  constructor(doc: Pick<DxfSource, "lineTypes">, private readonly ctx: Ctx | null) {
     this.styles = new Map(doc.lineTypes().map((t): [number, LineType] => [t.style, t]));
   }
 
@@ -1188,7 +1315,7 @@ class LineTypes {
  * Starts an entity: its type, then for a file after R12 its handle, owner and subclass, then its layer, its
  * line type for dashed objects, and its colour and weight when the object has a pen (`pen`).
  */
-function start(w: Writer, type: string, layer: string, ltype: string | null, subclass?: string): Writer {
+export function start(w: Writer, type: string, layer: string, ltype: string | null, subclass?: string): Writer {
   w.pair(0, type);
   if (w.ctx) {
     w.pair(5, w.ctx.handles.next()).pair(330, w.ctx.owner).pair(100, "AcDbEntity");
@@ -1202,12 +1329,12 @@ function start(w: Writer, type: string, layer: string, ltype: string | null, sub
 }
 
 /** A subclass marker (group 100), which only a file after R12 has. */
-function sub(w: Writer, name: string): void {
+export function sub(w: Writer, name: string): void {
   if (w.ctx) w.pair(100, name);
 }
 
 /** Writes one entity for a shape. Returns false when nothing was written. */
-function emit(w: Writer, s: Shape, layer: string, ltype: string | null): boolean {
+export function emit(w: Writer, s: Shape, layer: string, ltype: string | null): boolean {
   switch (s.kind) {
     case "locus": {
       const p = s.points[0];
@@ -1250,7 +1377,7 @@ function emit(w: Writer, s: Shape, layer: string, ltype: string | null): boolean
  * A polyline. `bulges`, when given, is the arc on each edge leaving a vertex (0 for a straight edge): LWPOLYLINE's
  * 42, or a VERTEX's 42 in R12.
  */
-function polyline(w: Writer, pts: readonly Pt[], closed: boolean, layer: string, ltype: string | null, bulges?: readonly number[]): boolean {
+export function polyline(w: Writer, pts: readonly Pt[], closed: boolean, layer: string, ltype: string | null, bulges?: readonly number[]): boolean {
   if (pts.length < 2) return false;
   if (w.ctx) {
     // a file after R12 has LWPOLYLINE: its vertex count, its flags, then one 10/20 pair per vertex (and its bulge)
@@ -1276,7 +1403,7 @@ function polyline(w: Writer, pts: readonly Pt[], closed: boolean, layer: string,
  * A HATCH with a solid fill (from 2000 on), its boundary loops as polyline paths with their bulges. The loop with
  * the outermost flag (92 bit 16) is the outline; the others are holes. The writer puts it before the outline.
  */
-function hatch(w: Writer, loops: readonly Loop[], layer: string): void {
+export function hatch(w: Writer, loops: readonly Loop[], layer: string): void {
   start(w, "HATCH", layer, null, "AcDbHatch")
     .pair(10, "0").pair(20, "0").pair(30, "0")
     .pair(210, "0").pair(220, "0").pair(230, "1")
@@ -1287,7 +1414,7 @@ function hatch(w: Writer, loops: readonly Loop[], layer: string): void {
 }
 
 /** A HATCH's boundary loops (91 and each loop), shared by the solid, pattern and gradient HATCHes. */
-function boundary(w: Writer, loops: readonly Loop[]): void {
+export function boundary(w: Writer, loops: readonly Loop[]): void {
   w.pair(91, String(loops.length));
   for (const loop of loops) {
     // a polyline path (92 bit 2) that is external (bit 1), outermost (bit 16) for the outline; 72 says it has bulges
@@ -1301,7 +1428,7 @@ function boundary(w: Writer, loops: readonly Loop[]): void {
  * the entity at scale 1 and angle 0, in the drawing's own coordinates. Its boundary is the object's loops. `name` is the
  * hatch's name, which AutoCAD does not look up for a user-defined pattern.
  */
-function patternHatch(w: Writer, loops: readonly Loop[], layer: string, name: string, line: PatternLineDxf): void {
+export function patternHatch(w: Writer, loops: readonly Loop[], layer: string, name: string, line: PatternLineDxf): void {
   start(w, "HATCH", layer, null, "AcDbHatch")
     .pair(10, "0").pair(20, "0").pair(30, "0")
     .pair(210, "0").pair(220, "0").pair(230, "1")
@@ -1319,7 +1446,7 @@ function patternHatch(w: Writer, loops: readonly Loop[], layer: string, name: st
  * or 1 with its index (63) and its exact colour (421), its angle in radians (460), and its name (470). The boundary is
  * the object's loops, as the solid HATCH has them; the gradient's groups follow the seed points, where ezdxf and AutoCAD read them.
  */
-function gradientHatch(w: Writer, loops: readonly Loop[], layer: string, g: DxfGradient): void {
+export function gradientHatch(w: Writer, loops: readonly Loop[], layer: string, g: DxfGradient): void {
   const rgb1 = rgbOf(g.colour1.color);
   const rgb2 = rgbOf(g.colour2.color);
   start(w, "HATCH", layer, null, "AcDbHatch")
@@ -1336,7 +1463,7 @@ function gradientHatch(w: Writer, loops: readonly Loop[], layer: string, g: DxfG
 }
 
 /** A hatch's name in the file: its resource's name with letters, digits and "_$-" (AutoCAD's), and "-n" for its nth family. */
-function patternName(raw: string, n: number): string {
+export function patternName(raw: string, n: number): string {
   const base = raw.replace(/[^A-Za-z0-9_$-]/g, "_").slice(0, 200) || "HATCH";
   return n === 0 ? base : `${base}-${n}`;
 }
@@ -1346,7 +1473,7 @@ function patternName(raw: string, n: number): string {
  * as a polyface mesh: a POLYLINE with flag 64, a VERTEX per corner (flags 192) and a face record per triangle
  * (flags 128, with 1-based corner numbers).
  */
-function meshEntity(w: Writer, m: PolyMesh, layer: string): void {
+export function meshEntity(w: Writer, m: PolyMesh, layer: string): void {
   const count = m.xyz.length / 3;
   if (w.ctx && Number(w.ctx.version) >= 2010) {
     start(w, "MESH", layer, null, "AcDbSubDMesh").pair(71, "2").pair(72, "0").pair(91, "0").pair(92, String(count));
@@ -1378,7 +1505,7 @@ function meshEntity(w: Writer, m: PolyMesh, layer: string): void {
  * A smooth open polyline as a SPLINE (from 2000 on): its degree, its knots and its control points, as Rodeo draws
  * the curve (see smoothSpline). A planar spline (70 bit 3 is 8) with no weights.
  */
-function spline(w: Writer, sp: { control: readonly Pt[]; degree: number; knots: readonly number[] }, layer: string, ltype: string | null): boolean {
+export function spline(w: Writer, sp: { control: readonly Pt[]; degree: number; knots: readonly number[] }, layer: string, ltype: string | null): boolean {
   start(w, "SPLINE", layer, ltype, "AcDbSpline")
     .pair(210, "0").pair(220, "0").pair(230, "1")
     .pair(70, "8").pair(71, String(sp.degree)).pair(72, String(sp.knots.length)).pair(73, String(sp.control.length)).pair(74, "0");
@@ -1387,7 +1514,7 @@ function spline(w: Writer, sp: { control: readonly Pt[]; degree: number; knots: 
   return true;
 }
 
-function arc(w: Writer, s: Shape, layer: string, ltype: string | null): boolean {
+export function arc(w: Writer, s: Shape, layer: string, ltype: string | null): boolean {
   const c = s.center;
   if (!c || s.rx === undefined || s.ry === undefined) return false;
   const rx = Math.abs(s.rx);
@@ -1431,7 +1558,7 @@ function arc(w: Writer, s: Shape, layer: string, ltype: string | null): boolean 
   return polyline(w, pts, full, layer, ltype);
 }
 
-function text(w: Writer, s: Shape, layer: string): boolean {
+export function text(w: Writer, s: Shape, layer: string): boolean {
   const laid = textBaselines(s);
   if (laid) {
     // a text with several lines is one MTEXT from 2000 on
@@ -1470,7 +1597,7 @@ function text(w: Writer, s: Shape, layer: string): boolean {
  * middle or bottom row by left, centre or right column) at the anchor, its height (40) as the TEXT's, and its
  * direction (11, 21) from the angle. Its text goes in pieces of 250 characters (groups 3, then 1 for the last).
  */
-function mtext(w: Writer, s: Shape, laid: NonNullable<ReturnType<typeof textBaselines>>, layer: string): boolean {
+export function mtext(w: Writer, s: Shape, laid: NonNullable<ReturnType<typeof textBaselines>>, layer: string): boolean {
   const at = s.anchor;
   if (!at || !laid.lines.some((l) => l.text !== "")) return false;
   const version = w.ctx!.version;
@@ -1495,7 +1622,7 @@ function mtext(w: Writer, s: Shape, laid: NonNullable<ReturnType<typeof textBase
  * MTEXT's text as the version stores it: a brace is written with its backslash (\{ and \}), a backslash as \\ (or
  * \U+005C before 2007, where it is escaped with the rest), and any other character as the version's own form.
  */
-function mtextText(s: string, version: DxfVersion): string {
+export function mtextText(s: string, version: DxfVersion): string {
   let out = "";
   for (const ch of s) {
     if (ch === "{" || ch === "}") out += `\\${ch}`;
@@ -1506,7 +1633,7 @@ function mtextText(s: string, version: DxfVersion): string {
 }
 
 /** One TEXT entity. A file after R12 always gives the alignment point and repeats the subclass marker after it. */
-function textEntity(w: Writer, layer: string, at: Pt, size: number, value: string, angle: number, just: number): void {
+export function textEntity(w: Writer, layer: string, at: Pt, size: number, value: string, angle: number, just: number): void {
   start(w, "TEXT", layer, null, "AcDbText")
     .pair(10, num(at.x)).pair(20, num(at.y)).pair(30, "0")
     .pair(40, num(size)).pair(1, value);
@@ -1517,7 +1644,7 @@ function textEntity(w: Writer, layer: string, at: Pt, size: number, value: strin
 }
 
 /** Layer or line type name for DXF: sanitized, capped, and unique (case-insensitively) within the file. */
-function uniqueName(raw: string, taken: Set<string>): string {
+export function uniqueName(raw: string, taken: Set<string>): string {
   const base = raw.replace(/[^A-Za-z0-9_-]/g, "_") || "LAYER";
   let name = base.slice(0, MAX_LAYER_NAME);
   for (let n = 2; taken.has(name.toLowerCase()); n++) {
@@ -1529,18 +1656,21 @@ function uniqueName(raw: string, taken: Set<string>): string {
 }
 
 /** Group 1 text: no control characters or line breaks, capped at the R12 length. */
-function dxfString(s: string): string {
+export function dxfString(s: string): string {
   return s.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, MAX_TEXT);
 }
 
-function normDeg(d: number): number {
+export function normDeg(d: number): number {
   return ((d % 360) + 360) % 360;
 }
 
 /** Up to 6 decimals, trailing zeros stripped. */
-function num(v: number): string {
+export function num(v: number): string {
   if (!Number.isFinite(v)) return "0";
   let s = v.toFixed(6);
   if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, "");
   return s === "-0" ? "0" : s;
 }
+
+// the slot, for a program that loads only the writer (formatWarm.ts's "dxfWrite" warms the module through it)
+export { wasm };

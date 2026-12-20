@@ -4,7 +4,7 @@
 // runs before mesh.ts does.
 
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
-import type { MeshLight, MeshPart, MeshTexture, MeshView } from "@rodeo.build/format";
+import { decodeLatin1, flatPart, type MeshLight, type MeshPart, type MeshPartDraft, type MeshTexture, type MeshView } from "@rodeo.build/format";
 import { tgaPng } from "@rodeo.build/codecs";
 import { unzip } from "@rodeo.build/codecs";
 
@@ -150,7 +150,7 @@ export function parse3ds(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Arr
   const cstring = (at: number, end: number): { text: string; next: number } => {
     let z = at;
     while (z < end && bytes[z] !== 0) z++;
-    return { text: new TextDecoder("latin1").decode(bytes.subarray(at, z)), next: Math.min(z + 1, end) };
+    return { text: decodeLatin1(bytes.subarray(at, z)), next: Math.min(z + 1, end) };
   };
   const top = chunks(0, Math.min(bytes.length, dv.getUint32(2, true)))[0];
   if (!top) throw new Error("it isn't a 3DS file");
@@ -343,7 +343,7 @@ export function parse3ds(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Arr
           if (f < nf) material[f] = text;
         }
       }
-      const byKey = new Map<string, MeshPart>();
+      const byKey = new Map<string, MeshPartDraft>();
       for (let f = 0; f < nf; f++) {
         const at = fc.body + 2 + 8 * f;
         const [a, b, c] = [dv.getUint16(at, true), dv.getUint16(at + 2, true), dv.getUint16(at + 4, true)];
@@ -381,7 +381,7 @@ export function parse3ds(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Arr
           part.uvs.push([...corner(a), ...corner(b), ...corner(c)]);
         }
       }
-      parts.push(...byKey.values());
+      parts.push(...[...byKey.values()].map(flatPart));
     }
   }
   if (plainFaces) warnings.push(`${plainFaces.toLocaleString("en")} ${plainFaces === 1 ? "face of a textured material has" : "faces of textured materials have"} no texture coordinates, so drawn plain`);

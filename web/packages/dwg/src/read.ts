@@ -6,9 +6,14 @@
 // the Open Design Alliance's freely published "Open Design Specification for .dwg files"; ACadSharp
 // (MIT licence) was the cross-check where the specification is unclear.
 
+import { decodeLatin1, NO_WASM } from "@rodeo.build/format";
 import { proxyGraphic, proxyStyle } from "@rodeo.build/dxf/dwgProxy";
+import { wasm } from "./wasm.ts";
+import { drawingFromFlat } from "./dwgFlat.ts";
+import { warmDwg } from "./warm.ts";
 import type { Pt } from "@rodeo.build/vwx/types";
 import { clipOf } from "@rodeo.build/dxf/xclip";
+import { rememberXrefFile, xrefFilesOf } from "@rodeo.build/dxf/xrefFiles";
 import { OLD_RELEASES, parseDwgOld, readOldDwg } from "./dwgOld.ts";
 import { headerItemsFor } from "./dwgHeader.ts";
 import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
@@ -18,6 +23,7 @@ import {
   aciColor,
   colourOfValue,
   drawingOf,
+  dxfSource,
   leaderArrows,
   mlineStyleOf,
   opacityOfXdata,
@@ -171,11 +177,21 @@ export interface DwgVport {
 
 /** True when the bytes start like a DWG file ("AC10xx"). */
 export function isDwg(bytes: Uint8Array): boolean {
+  const is = wasm.call(102, [bytes]);
+  return is === NO_WASM ? isDwgTs(bytes) : (is as boolean);
+}
+
+/** isDwg in TypeScript (the module's op 102 gives the same answer; it is the fallback). */
+export function isDwgTs(bytes: Uint8Array): boolean {
   return bytes.length > 6 && bytes[0] === 0x41 && bytes[1] === 0x43;
 }
 
 /**
- * Reads a .dwg drawing: its model space, or its paper space when model space holds nothing.
+ * Reads a .dwg drawing: its model space, or its paper space when model space holds nothing (parseDwgTs). The whole read,
+ * strictCrc too, runs in dwg.wasm (operation 3, parseDwgWasm: the drawing with its entities flat, made back into objects
+ * by dwgFlat.ts) once `wasm` has the module and dwgRoutes says so (the drawing's and its xref files' sizes against the
+ * gates below), else in parseDwgTs; the same drawing either way. With xref files, every source given must have been read
+ * by dwgSource or by dxfSource from text or bytes (the module reads each file again, see xrefFiles.ts).
  * Throws when the bytes are not a DWG file, or one of a release it cannot read. `xrefs` gives the
  * files of its external references by upper-case name (see dwgSource); one not given is left out.
  */
@@ -185,10 +201,123 @@ export function parseDwg(
   images: ReadonlyMap<string, Uint8Array> = new Map(),
   options: { readonly strictCrc?: boolean } = {},
 ): DwgDrawing {
+  const files = xrefFilesOf(xrefs, ["dwg", "dxf"]);
+  if (files && dwgRoutes(bytes, files)) {
+    const drawing = wasm.call(3, [bytes, images, files, !!options.strictCrc]);
+    if (drawing !== NO_WASM) {
+      noteXrefsRead(files);
+      return drawingFromFlat(drawing);
+    }
+  }
+  return parseDwgTs(bytes, xrefs, images, options);
+}
+
+/**
+ * parseDwg in dwg.wasm whatever its size (operation 3, the flat answer), when the module is in use and every xref source
+ * was read by dwgSource or dxfSource; else NO_WASM. The same drawing as parseDwgTs's, to the bit (dwgFlatWasm.check.ts).
+ */
+export function parseDwgWasm(
+  bytes: Uint8Array,
+  xrefs: ReadonlyMap<string, XrefSource> = new Map(),
+  images: ReadonlyMap<string, Uint8Array> = new Map(),
+  options: { readonly strictCrc?: boolean } = {},
+): DwgDrawing | typeof NO_WASM {
+  const files = xrefFilesOf(xrefs, ["dwg", "dxf"]);
+  if (!files) return NO_WASM;
+  const drawing = wasm.call(3, [bytes, images, files, !!options.strictCrc]);
+  if (drawing === NO_WASM) return NO_WASM;
+  noteXrefsRead(files);
+  return drawingFromFlat(drawing);
+}
+
+/*
+ * The gates, from fresh first calls (a new Node process or Chromium context each, best of three) and warm loops on every
+ * public DWG sample, made-up AutoCAD 2000 drawings of 0 to 100,000 entities and made-up hosts with a DWG and a DXF xref
+ * (dwgReadRoute.check.ts times the same in one process and fails on any routed loss). Operation 3's flat answer is
+ * rebuilt by dwgFlat.ts; warm it reads every sample from 32 KB in 24 to 71% of parseDwgTs's time.
+ *
+ * Unwarmed (operation 3 never run on this module): 2 MiB. The first call compiles the module's code (5 to 15 ms) and
+ * pays for it only on big files: Dynblocks (2,128 KB) 120 against 235 ms in Node, 106 against 167 in Chromium; 30,000
+ * made-up entities (2,247 KB) 136 against 182 and 98 against 117. Below, 1 MB files lose or are level: sample_AC1014
+ * (1,282 KB) 28 against 36 in Node but 24.9 against 21.8 in Chromium; libredwg-2004-material (1,432 KB) 13.3 against
+ * 6.6 in one process; 3,000 made-up entities (226 KB) 25.0 against 23.5 in Chromium.
+ *
+ * Warmed (after `wasm.warmHere`, warm.ts's 3 KB drawing, or any earlier read): 32 KiB. (2026-12-16: warm means the module
+ * wins from about 8 KB on (public AC1003 3.3 KB 0.91 of parseDwgTs warm, made 9.1 KB 1.01, 32 KB 0.78, 226 KB 0.56),
+ * but a warmed first call loses on 22 to 26 KB drawings (AC1014/v.dwg 0.32 against 0.22 ms; dwgReadRoute.check.ts FAILs
+ * at 8 KiB), and the made-up drawings below 9 KB lose warm (6.9 KB 1.14, 4.7 KB 1.28, an empty drawing 2.3: rodeo-dwg's
+ * allocations, RUST-COVERAGE.md). Zero is the goal and is not reached. (2026-12-16, opt-dwg-small: header variables and
+ * the block order cut allocations, the empty drawing 790 to 326 a native call; paired warm sample_2000 (21.5 KB) 1.49 to
+ * 1.37 and v.dwg (26.2 KB) 1.35 to 1.21 still lose, and AC1032/Line (27 KB) loses its warmed first call (2.4 against
+ * 1.6 ms), so the gate stays here.) Older note, 32 KiB:block_acad2027 (32 KB) 3.8
+ * against 9.0 ms first and 0.72 against 2.05 warm in Chromium; below it v.dwg (26 KB) and sample_2000 (22 KB) lose warm
+ * (0.13 against 0.06 ms), and the made-up 0 and 100 entity drawings lose both ways.
+ *
+ * Xref files: once warm, up to half the drawing's size; unwarmed, none. The module reads each xref file again from its
+ * bytes, where parseDwgTs is handed the sources already read (dwgSource, dxfSource), so each xref byte costs the module
+ * about what a byte of the drawing saves it: with 30,000 made-up entities and xrefs of its size the warm call is 101
+ * against 91 ms in Chromium (a loss; 138 against 146 in Node), at twice its size 149 against 117. At half its size it
+ * wins warmed and warm: 3,000 entities 22.2 against 25.6 ms and 8.7 against 12.0 (Chromium), 30,000 entities 123
+ * against 139 and 80 against 84 (Chromium), 147 against 178 and 95 against 136 (Node). Unwarmed it wins in fresh
+ * programs (30,000 entities, half its size: 129 against 139 in Chromium, 158 against 178 in Node) but not against a
+ * parseDwgTs that has read before (dwgReadRoute.check.ts: 190 against 180 ms at 0.4 times its size), so an unwarmed
+ * read with xref files stays in the TypeScript.
+ */
+/** Operation 3 not yet run on the module: the least size of a drawing the module reads. */
+export const DWG_MIN_BYTES = 2 * 1024 * 1024;
+/**
+ * Operation 3 run on the module (its code compiled): the least size of a drawing the module reads. 0 since 2026-12-17: the
+ * module wins warm at every size (dwgReadRoute.check.ts at 0 passes; the 22 to 26 KB samples and the empty drawing are
+ * level within 0.05 ms, and the pre-R13 ones are below it), so no DWG a warmed module can read stays in TypeScript. Was 32 KiB,
+ * when the smallest drawings lost by about 10 microseconds in the module's fixed costs (RUST-COVERAGE.md's parseDwg row).
+ */
+export const DWG_WARM_MIN_BYTES = 0;
+/** Operation 3 run on the module: the most the xref files may come to, as a share of the drawing's size (before, none). */
+export const XREF_SHARE = 0.5;
+
+/**
+ * Whether parseDwg reads a drawing of these bytes, with these xref files ([name, kind, text or bytes]), in dwg.wasm: the
+ * module is in use, and once operation 3 has run on the module (`wasm.warm(3)`) the drawing is DWG_WARM_MIN_BYTES or
+ * more and its xref files (a DXF's text length, a DWG's bytes) come to at most XREF_SHARE times its size; before, it is
+ * DWG_MIN_BYTES or more and has no xref files. Only the route depends on it; both give the same drawing.
+ */
+export function dwgRoutes(bytes: Uint8Array, files: readonly (readonly [string, string, string | Uint8Array])[]): boolean {
+  if (!wasm.inUse()) return false;
+  const warm = wasm.warm(3);
+  if (!warm && files.length > 0) return false;
+  let xref = 0;
+  // DWG xref files operation 4 read are in the module's cache (xrefCached), and operation 3 takes them without reading them
+  // again, when every one is there: one it must read could put another out of the cache before it is reached
+  // (and the same for DXF ones operation 5 read, in the module's cache of DXF files)
+  const dwgFiles = files.filter((f) => f[1] === "dwg");
+  const cached = dwgFiles.length > 0 && dwgFiles.every((f) => f[2] instanceof Uint8Array && xrefCached(f[2]));
+  const dxfFiles = files.filter((f) => f[1] === "dxf");
+  const dxfCached = dxfFiles.length > 0 && dxfFiles.every((f) => dxfXrefCached(f[2]));
+  for (const f of files) if (!(cached && f[1] === "dwg") && !(dxfCached && f[1] === "dxf")) xref += f[2].length;
+  if (xref > bytes.length * XREF_SHARE) return false;
+  return bytes.length >= (warm ? DWG_WARM_MIN_BYTES : DWG_MIN_BYTES);
+}
+
+// the module's warm-up (warm.ts's made-up drawing, read by parseDwgWasm itself, so dwgFlat.ts's code is compiled too):
+// once it has run, or any read has, operation 3's code is compiled and the module reads from DWG_WARM_MIN_BYTES
+wasm.warmWith(
+  () => [[3, [warmDwg(), new Map(), [], false]]],
+  () => void parseDwgWasm(warmDwg()),
+);
+
+/**
+ * parseDwg in the TypeScript, the same values and errors: the reader dwg.wasm's operations 1 and 3 are checked against.
+ */
+export function parseDwgTs(
+  bytes: Uint8Array,
+  xrefs: ReadonlyMap<string, XrefSource> = new Map(),
+  images: ReadonlyMap<string, Uint8Array> = new Map(),
+  options: { readonly strictCrc?: boolean } = {},
+): DwgDrawing {
   const old = oldCodeOf(bytes);
   if (old) return parseDwgOld(bytes, old);
   if (options.strictCrc) {
-    const bad = crcFailuresOf(bytes);
+    const bad = crcFailuresOfTs(bytes);
     if (bad.length > 0) throw new Error(`the DWG's checksums do not match (${bad.length}; first: ${bad[0]})`);
   }
   const { db, header, release, info } = readDwg(bytes);
@@ -292,11 +421,173 @@ export function dwgSource(bytes: Uint8Array): XrefSource {
   const old = oldCodeOf(bytes);
   if (old) {
     const parts = readOldDwg(bytes, old);
-    return { entities: parts.model, blocks: parts.blocks, tables: parts.tables, insunits: 0, xrefs: [] };
+    const source: XrefSource = { entities: parts.model, blocks: parts.blocks, tables: parts.tables, insunits: 0, xrefs: [] };
+    rememberXrefFile(source, ["dwg", bytes]);
+    return source;
   }
   const { db, header } = readDwg(bytes);
   const parts = partsOf(db, header);
-  return { entities: parts.model, blocks: parts.blocks, tables: parts.tables, insunits: header.insunits, xrefs: parts.xrefs };
+  const source: XrefSource = { entities: parts.model, blocks: parts.blocks, tables: parts.tables, insunits: header.insunits, xrefs: parts.xrefs };
+  rememberXrefFile(source, ["dwg", bytes]);
+  return source;
+}
+
+/**
+ * The DWG xref files operation 4 read into dwg.wasm's cache, oldest first, kept by the rule parse.rs's XREF_CACHE keeps
+ * them (XREF_CACHE_FILES files, XREF_CACHE_BYTES in all; a bigger file is not kept). A file is known by identity here,
+ * where the module compares bytes, so this never says cached when the module would read the file again, short of the
+ * module being started afresh (wasm.ts renews a module past its memory cap), which costs only time.
+ */
+const xrefCache: Uint8Array[] = [];
+const XREF_CACHE_FILES = 2;
+const XREF_CACHE_BYTES = 32 * 1024 * 1024;
+
+/** Whether operation 4 read this DWG xref file into the module's cache, and it is still there. */
+function xrefCached(bytes: Uint8Array): boolean {
+  return xrefCache.includes(bytes);
+}
+
+/** Notes the DWG xref files operation 3 read, in its order (each kept, or found, as operation 4 keeps or finds it). */
+function noteXrefsRead(files: readonly (readonly [string, string, string | Uint8Array])[]): void {
+  for (const f of files) {
+    if (f[1] === "dwg" && f[2] instanceof Uint8Array) noteXrefCached(f[2]);
+    else if (f[1] === "dxf") noteDxfXrefCached(f[2]);
+  }
+}
+
+/** Notes a DWG xref file operation 4 read, as the module keeps it. */
+function noteXrefCached(bytes: Uint8Array): void {
+  if (xrefCached(bytes)) return;
+  if (bytes.length > XREF_CACHE_BYTES) return;
+  let total = xrefCache.reduce((n, b) => n + b.length, 0);
+  while (xrefCache.length > 0 && (xrefCache.length >= XREF_CACHE_FILES || total + bytes.length > XREF_CACHE_BYTES)) total -= xrefCache.shift()!.length;
+  xrefCache.push(bytes);
+}
+
+/**
+ * The DXF xref files operation 5 (or 3) read into dwg.wasm's cache of DXF files (dxf's dxf_xref, which the module links:
+ * the same rule as xrefCache, its sizes in UTF-8 bytes for text, as the module has it). Text is known by its value, as
+ * the module knows it; bytes by identity.
+ */
+const dxfXrefCache: (string | Uint8Array)[] = [];
+
+/** A DXF xref file's size as the module's cache counts it: its bytes, or its text in UTF-8. */
+function dxfKeyLength(file: string | Uint8Array): number {
+  if (typeof file !== "string") return file.length;
+  return /[^\0-\x7f]/.test(file) ? new TextEncoder().encode(file).length : file.length;
+}
+
+/** Whether this DXF xref file is in the module's cache of DXF files. */
+function dxfXrefCached(file: string | Uint8Array): boolean {
+  return dxfXrefCache.includes(file);
+}
+
+/** Notes a DXF xref file the module read, as it keeps it. */
+function noteDxfXrefCached(file: string | Uint8Array): void {
+  if (dxfXrefCached(file)) return;
+  const size = dxfKeyLength(file);
+  if (size > XREF_CACHE_BYTES) return;
+  let total = dxfXrefCache.reduce((n, f) => n + dxfKeyLength(f), 0);
+  while (dxfXrefCache.length > 0 && (dxfXrefCache.length >= XREF_CACHE_FILES || total + size > XREF_CACHE_BYTES)) total -= dxfKeyLength(dxfXrefCache.shift()!);
+  dxfXrefCache.push(file);
+}
+
+/**
+ * dxfSource of a DXF xref file of a DWG drawing read in dwg.wasm (operation 5) into the module's cache of DXF files, so
+ * that parseDwg's operation 3 takes it without reading it again: its xrefs from the module, the rest of the source from
+ * dxfSource only if asked for. NO_WASM when the module is not in use or hands the file back (dxfSource then says why).
+ */
+export function dwgDxfXrefSource(text: string | Uint8Array): XrefSource | typeof NO_WASM {
+  const xrefs = wasm.call(5, [text]);
+  if (xrefs === NO_WASM) return NO_WASM;
+  noteDxfXrefCached(text);
+  let read: XrefSource | undefined;
+  const whole = (): XrefSource => (read ??= dxfSource(text));
+  const source: XrefSource = {
+    xrefs: xrefs as XrefSource["xrefs"],
+    get entities() {
+      return whole().entities;
+    },
+    get blocks() {
+      return whole().blocks;
+    },
+    get tables() {
+      return whole().tables;
+    },
+    get insunits() {
+      return whole().insunits;
+    },
+    get groups() {
+      return whole().groups;
+    },
+    get sun() {
+      return whole().sun;
+    },
+    get paper() {
+      return whole().paper;
+    },
+    get materials() {
+      return whole().materials;
+    },
+  };
+  rememberXrefFile(source, ["dxf", text]);
+  return source;
+}
+
+/**
+ * The source of a DXF xref file (one string, or bytes) of the DWG drawing `main`: read by dwgDxfXrefSource when parseDwg
+ * will read `main` in the module (as xrefSourceFor), else by dxfSource, which remembers the file, so the module can still
+ * read the drawing with it.
+ */
+export function dxfXrefSourceFor(text: string | Uint8Array, main: Uint8Array): XrefSource {
+  if (wasm.inUse() && wasm.warm(3) && main.length >= DWG_WARM_MIN_BYTES && text.length <= XREF_CACHE_BYTES) {
+    const source = dwgDxfXrefSource(text);
+    if (source !== NO_WASM) return source;
+  }
+  return dxfSource(text);
+}
+
+/**
+ * dwgSource read in dwg.wasm (operation 4) into the module's cache, so that parseDwg's operation 3 takes the file without
+ * reading it again: the source's xrefs come from the module, and its entities, blocks, tables and units from dwgSource
+ * only if they are asked for (parseDwgTs, when the drawing is read in the TypeScript after all). NO_WASM when the module
+ * is not in use or hands the file back (it does not read it: dwgSource then says why).
+ */
+export function dwgXrefSource(bytes: Uint8Array): XrefSource | typeof NO_WASM {
+  const xrefs = wasm.call(4, [bytes]);
+  if (xrefs === NO_WASM) return NO_WASM;
+  noteXrefCached(bytes);
+  let read: XrefSource | undefined;
+  const whole = (): XrefSource => (read ??= dwgSource(bytes));
+  const source: XrefSource = {
+    xrefs: xrefs as XrefSource["xrefs"],
+    get entities() {
+      return whole().entities;
+    },
+    get blocks() {
+      return whole().blocks;
+    },
+    get tables() {
+      return whole().tables;
+    },
+    get insunits() {
+      return whole().insunits;
+    },
+  };
+  rememberXrefFile(source, ["dwg", bytes]);
+  return source;
+}
+
+/**
+ * The source of a DWG xref file of the DWG drawing `main`: read by dwgXrefSource when parseDwg will read `main` in the
+ * module (warm, and DWG_WARM_MIN_BYTES or more), which then takes the file from its cache; else by dwgSource.
+ */
+export function xrefSourceFor(bytes: Uint8Array, main: Uint8Array): XrefSource {
+  if (wasm.inUse() && wasm.warm(3) && main.length >= DWG_WARM_MIN_BYTES && bytes.length <= XREF_CACHE_BYTES) {
+    const source = dwgXrefSource(bytes);
+    if (source !== NO_WASM) return source;
+  }
+  return dwgSource(bytes);
 }
 
 /** The version code of a pre-R13 file that dwgOld.ts reads (AC2.10, AC1002, AC1003, AC1004, AC1006, AC1009), else null. */
@@ -322,16 +613,27 @@ function readDwg(bytes: Uint8Array): { db: Db; header: Header; release: string; 
 
 // ---- the file and its sections --------------------------------------------------------
 
-interface DwgFile {
+export interface DwgFile {
   readonly bytes: Uint8Array;
   /** the version as a number: 1012 for AC1012, and so on */
   readonly v: number;
   /** the maintenance release byte, which decides a field in R2010 and R2013 files */
   readonly maint: number;
-  readonly decoder: TextDecoder;
+  readonly decoder: TextDecoderLike;
 }
 
-interface Sections {
+/** The part of TextDecoder the readers use */
+export interface TextDecoderLike {
+  decode(bytes: Uint8Array): string;
+}
+
+/**
+ * windows-1252 as browsers decode it. Node's own TextDecoder gives the raw Latin-1 control characters for 0x80 to 0x9f
+ * instead (the euro sign, the curly quotes and so on are lost), so every windows-1252 read goes through decodeLatin1.
+ */
+export const WINDOWS_1252: TextDecoderLike = { decode: (bytes) => decodeLatin1(bytes) };
+
+export interface Sections {
   readonly header: Uint8Array | null;
   readonly classes: Uint8Array | null;
   readonly handles: Uint8Array;
@@ -343,7 +645,7 @@ interface Sections {
   readonly info: ReadonlyMap<string, Uint8Array>;
 }
 
-function fileOf(bytes: Uint8Array, code: string): DwgFile {
+export function fileOf(bytes: Uint8Array, code: string): DwgFile {
   if (OLDER[code]) {
     // the 2.10 to R11/R12 files go to dwgOld.ts; the releases before 2.10 have a layout Rodeo does not read yet
     throw new Error(`it is an AutoCAD ${OLDER[code]} drawing (${code}); Rodeo reads DWG files from AutoCAD 2.10 to 2018, not this early, so save it as DXF or as a newer DWG`);
@@ -355,16 +657,17 @@ function fileOf(bytes: Uint8Array, code: string): DwgFile {
   if (!RELEASES[code]) throw new Error(`its version (${code}) is not one AutoCAD released`);
   const v = Number(m[1]);
   const page = bytes[0x13] | (bytes[0x14] << 8);
-  let decoder: TextDecoder;
+  let decoder: TextDecoderLike;
   try {
-    decoder = new TextDecoder(CODE_PAGES[page] ?? "windows-1252");
+    const label = CODE_PAGES[page] ?? "windows-1252";
+    decoder = label === "windows-1252" ? WINDOWS_1252 : new TextDecoder(label);
   } catch {
-    decoder = new TextDecoder("windows-1252");
+    decoder = WINDOWS_1252;
   }
   return { bytes, v, maint: bytes[0x0b], decoder };
 }
 
-function sectionsOf(f: DwgFile): Sections {
+export function sectionsOf(f: DwgFile): Sections {
   if (f.v <= 1015) return sections15(f);
   const named = f.v === 1021 ? sections21(f) : sections18(f);
   const handles = named.get("AcDb:Handles");
@@ -591,7 +894,7 @@ function infoText(b: Uint8Array, cur: { pos: number }, v: number): string {
   if (n === 0) return "";
   if (v < 1021) {
     if (cur.pos + n > b.length) throw new RangeError("a section text runs past its end");
-    const text = new TextDecoder("windows-1252").decode(b.subarray(cur.pos, cur.pos + n));
+    const text = WINDOWS_1252.decode(b.subarray(cur.pos, cur.pos + n));
     cur.pos += n;
     return text.replace(/\0/g, "");
   }
@@ -723,9 +1026,10 @@ function deinterleave(src: Uint8Array, out: Uint8Array, blocks: number, block: n
 // ---- decompression -----------------------------------------------------------------
 
 /** The LZ77 variant of R2004 and 2010 on, from src[at] for `size` bytes into out. */
-function decompress18(src: Uint8Array, at: number, size: number, out: Uint8Array): void {
+export function decompress18(src: Uint8Array, at: number, size: number, out: Uint8Array): void {
   let i = at;
-  const end = at + size;
+  // the data ends at the page's size or at the bytes there are, whichever is first: past it the stream reads as its end code
+  const end = Math.min(at + size, src.length);
   let o = 0;
   const next = (): number => (i < end ? src[i++] : 0x11);
   const literal = (n: number): number => {
@@ -833,51 +1137,56 @@ function copyPiece(src: Uint8Array, s: number, out: Uint8Array, d: number, n: nu
 }
 
 /** The compression of R2007 files, from src[at] for `size` bytes into out. */
-function decompress21(src: Uint8Array, at: number, size: number, out: Uint8Array): void {
+export function decompress21(src: Uint8Array, at: number, size: number, out: Uint8Array): void {
   let i = at;
-  const end = at + size;
+  // the data ends at the page's size or at the bytes there are, whichever is first; a read past it means the page is damaged
+  const end = Math.min(at + size, src.length);
+  const byteAt = (k: number): number => {
+    if (k >= end) throw new Error("a compressed page runs past its end");
+    return src[k];
+  };
   let o = 0;
+  if (at + 1 >= end) return;
   let op = src[i++];
   let len = 0;
   let back = 0;
-  if (i >= end) return;
   if ((op & 0xf0) === 0x20) {
     i += 3;
-    len = src[i - 1] & 7;
+    len = byteAt(i - 1) & 7;
   }
   const instruction = (): void => {
     switch (op >> 4) {
       case 0:
         len = (op & 0x0f) + 0x13;
-        back = src[i++];
-        op = src[i++];
+        back = byteAt(i++);
+        op = byteAt(i++);
         len += (op >> 3) & 0x10;
         back += ((op & 0x78) << 5) + 1;
         break;
       case 1:
         len = (op & 0x0f) + 3;
-        back = src[i++];
-        op = src[i++];
+        back = byteAt(i++);
+        op = byteAt(i++);
         back += ((op & 0xf8) << 5) + 1;
         break;
       case 2:
-        back = src[i] | (src[i + 1] << 8);
+        back = byteAt(i) | (byteAt(i + 1) << 8);
         i += 2;
         len = op & 7;
         if ((op & 8) === 0) {
-          op = src[i++];
+          op = byteAt(i++);
           len += op & 0xf8;
         } else {
           back++;
-          len += src[i++] << 3;
-          op = src[i++];
+          len += byteAt(i++) << 3;
+          op = byteAt(i++);
           len += ((op & 0xf8) << 8) + 0x100;
         }
         break;
       default:
         len = op >> 4;
         back = op & 0x0f;
-        op = src[i++];
+        op = byteAt(i++);
         back += ((op & 0xf8) << 1) + 1;
     }
   };
@@ -886,11 +1195,11 @@ function decompress21(src: Uint8Array, at: number, size: number, out: Uint8Array
     if (len === 0) {
       len = op + 8;
       if (len === 0x17) {
-        let n = src[i++];
+        let n = byteAt(i++);
         len += n;
         if (n === 0xff) {
           do {
-            n = src[i] | (src[i + 1] << 8);
+            n = byteAt(i) | (byteAt(i + 1) << 8);
             i += 2;
             len += n;
           } while (n === 0xffff);
@@ -912,14 +1221,14 @@ function decompress21(src: Uint8Array, at: number, size: number, out: Uint8Array
     if (i >= end) break;
     // then copies from earlier output, as long as the instructions run on
     len = 0;
-    op = src[i++];
+    op = byteAt(i++);
     instruction();
     for (;;) {
       if (back > o || o + len > out.length) throw new Error("a compressed page points outside itself");
       for (let k = 0; k < len; k++, o++) out[o] = out[o - back];
       len = op & 7;
       if (len !== 0 || i >= end) break;
-      op = src[i++];
+      op = byteAt(i++);
       if (op >> 4 === 0) break;
       if (op >> 4 === 15) op &= 15;
       instruction();
@@ -1167,7 +1476,7 @@ function stringStream(buf: Uint8Array, flagPos: number, f: DwgFile): Bits | null
  * as the reader reads them. For the checks, which build sections bit by bit; the file path is `headerOf`.
  */
 export function headerVariablesOf(v: number, sec: Uint8Array, maint = 0): { variables: ReadonlyMap<string, DwgHeaderValue>; endBit: number } {
-  const h = headerOf({ bytes: sec, v, maint, decoder: new TextDecoder("windows-1252") }, sec);
+  const h = headerOf({ bytes: sec, v, maint, decoder: WINDOWS_1252 }, sec);
   return { variables: h.variables, endBit: h.endBit };
 }
 
@@ -1189,7 +1498,7 @@ export function dwgHeaderOf(bytes: Uint8Array): { variables: ReadonlyMap<string,
  * not in the data stream the reader reads, so those variables are absent from `variables`, except
  * the text, which is read from the string stream.
  */
-interface Header {
+export interface Header {
   insunits: number;
   ltscale: number;
   readonly variables: Map<string, DwgHeaderValue>;
@@ -1198,7 +1507,7 @@ interface Header {
   section: Uint8Array;
 }
 
-function headerOf(f: DwgFile, sec: Uint8Array): Header {
+export function headerOf(f: DwgFile, sec: Uint8Array): Header {
   const out: Header = { insunits: 0, ltscale: 1, variables: new Map(), endBit: 0, section: sec };
   try {
     readHeader(f, sec, out);
@@ -1309,7 +1618,7 @@ interface DwgClass {
 }
 
 /** The classes section: the object types numbered from 500, by number. A damaged one gives what was read. */
-function classesOf(f: DwgFile, sec: Uint8Array): Map<number, DwgClass> {
+export function classesOf(f: DwgFile, sec: Uint8Array): Map<number, DwgClass> {
   const out = new Map<number, DwgClass>();
   const v = f.v;
   try {
@@ -1352,7 +1661,7 @@ function classesOf(f: DwgFile, sec: Uint8Array): Map<number, DwgClass> {
  * at most 2032 bytes, each a big-endian size, pairs of offsets from the previous handle and place,
  * and a CRC.
  */
-function objectMap(sec: Uint8Array): [number, number][] {
+export function objectMap(sec: Uint8Array): [number, number][] {
   const out: [number, number][] = [];
   let p = 0;
   while (p + 2 <= sec.length) {
@@ -1478,7 +1787,7 @@ interface BlockHeader {
   readonly last: number;
 }
 
-interface Db {
+export interface Db {
   readonly recs: Rec[];
   readonly blocks: Map<number, BlockHeader>;
   readonly layers: Map<number, DwgLayer>;
@@ -1559,8 +1868,8 @@ function text(c: Ctx): string {
   return c.f.v >= 1021 ? (c.t ? c.t.tu() : "") : c.m.tv();
 }
 
-function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
-  const db: Db = { recs: [], tableEed: new Map(), blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map(), appids: new Map(), groups: new Map(), imageDefs: new Map(), underlayDefs: new Map(), suns: [], mlineStyles: new Map(), materials: new Map() };
+export function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
+  const db: Db = { recs: [], tableEed: new Map(), blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: Object.create(null), dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map(), appids: new Map(), groups: new Map(), imageDefs: new Map(), underlayDefs: new Map(), suns: [], mlineStyles: new Map(), materials: new Map() };
   for (const [, at] of map) {
     let name = "";
     try {
@@ -1908,7 +2217,8 @@ function objectHead(c: Ctx): number {
  * come after the record in the file.
  */
 function xdataOfEed(db: Db, eed: readonly Eed[]): XData {
-  const out: Record<string, XDataPair[]> = {};
+  // keyed by an application's name read from the file: a null-prototype record, so an APPID named "constructor" is a key of its own
+  const out: Record<string, XDataPair[]> = Object.create(null);
   for (const x of eed) {
     const app = db.appids.get(x.app) ?? `APPID ${x.app.toString(16).toUpperCase()}`;
     const pairs = x.pairs.map((p): XDataPair => ({ code: p.code, value: p.code === 1003 ? (db.layers.get(parseInt(p.value, 16))?.name ?? p.value) : p.value }));
@@ -2023,6 +2333,7 @@ function groupOf(c: Ctx): DwgGroup {
   const selectable = c.m.bs() !== 0;
   const count = c.m.bl();
   if (count < 0 || count > c.h.buf.length * 8) throw new Error("a group's member count is past its data");
+  c.h.room(count * 8); // each member is a handle, eight bits at least
   const members: number[] = [];
   for (let k = 0; k < count; k++) members.push(c.h.handle(c.handle));
   return { description, unnamed, selectable, members };
@@ -2164,6 +2475,9 @@ function spatialFilter(c: Ctx): Pair[] {
 function sortTableOf(c: Ctx): Map<number, number> {
   const count = c.m.bl();
   if (count > 1 << 20) throw new Error("a sort table is out of range");
+  // each entry is a handle in each stream, eight bits at least, so a damaged count stops where the data does
+  c.m.room(count * 8);
+  c.h.room(count * 8);
   const sorts: number[] = [];
   for (let k = 0; k < count; k++) sorts.push(c.m.handle(0));
   const out = new Map<number, number>();
@@ -2259,7 +2573,7 @@ function vportRecord(c: Ctx, name: string): DwgVport {
  * list leaves out, and every record of a block that has no list (before R2004), follow in file order. A proxy's
  * graphic is several records under one handle, so each handle holds all of its records, in file order.
  */
-function blockOrder(list: readonly Rec[], block: BlockHeader | undefined, links: ReadonlyMap<number, number>): Rec[] {
+export function blockOrder(list: readonly Rec[], block: BlockHeader | undefined, links: ReadonlyMap<number, number>): Rec[] {
   const owned = block && block.owned.length > 0 ? block.owned : chainOf(block, links);
   if (owned.length === 0) return [...list];
   const byHandle = new Map<number, Rec[]>();
@@ -2282,7 +2596,7 @@ function blockOrder(list: readonly Rec[], block: BlockHeader | undefined, links:
  * (R13 to R2000, where the block header gives both ends). A link to an entity the reader does not hold stops the
  * walk there; the entities after it keep file order (see blockOrder).
  */
-function chainOf(block: BlockHeader | undefined, links: ReadonlyMap<number, number>): number[] {
+export function chainOf(block: BlockHeader | undefined, links: ReadonlyMap<number, number>): number[] {
   if (!block || block.first === 0) return [];
   const out: number[] = [];
   const seen = new Set<number>();
@@ -2303,7 +2617,7 @@ function chainOf(block: BlockHeader | undefined, links: ReadonlyMap<number, numb
  * entity with no pair keeps its own handle as its sort handle. The sort is stable, so equal keys keep file order
  * (the same rule dxf.ts applies to a DXF file's entities).
  */
-function inDrawOrder(list: readonly Rec[], table: ReadonlyMap<number, number> | undefined): Rec[] {
+export function inDrawOrder(list: readonly Rec[], table: ReadonlyMap<number, number> | undefined): Rec[] {
   if (!table || table.size === 0) return [...list];
   return list
     .map((r, index) => ({ r, index, key: table.get(r.handle) ?? r.handle }))
@@ -2332,7 +2646,10 @@ function blockHeader(c: Ctx, name: string): BlockHeader {
   const first = v < 1018 && owning ? c.h.handle(c.handle) : 0;
   const last = v < 1018 && owning ? c.h.handle(c.handle) : 0;
   const owned: number[] = [];
-  if (v >= 1018 && owning && ownedCount < 0xf00000) for (let k = 0; k < ownedCount; k++) owned.push(c.h.handle(c.handle));
+  if (v >= 1018 && owning && ownedCount < 0xf00000) {
+    c.h.room(ownedCount * 8); // each owned entity is a handle, eight bits at least
+    for (let k = 0; k < ownedCount; k++) owned.push(c.h.handle(c.handle));
+  }
   return { name, owned, base: { x: base.x, y: base.y }, baseZ: base.z, xref: xref || overlaid, overlay: overlaid, path, first, last };
 }
 
@@ -2471,6 +2788,17 @@ function thicknessPairs(t: number): Pair[] {
 
 /** The surface classes (ACadSharp's PlaneSurface, ExtrudedSurface and the rest), which hold ACIS data as solids do. */
 const SURFACE_CLASSES = new Set(["SURFACE", "PLANESURFACE", "EXTRUDEDSURFACE", "LOFTEDSURFACE", "REVOLVEDSURFACE", "SWEPTSURFACE", "NURBSURFACE"]);
+
+/**
+ * decodeEntity on made-up data streams, for the check (dwgObjectsWasm.check.ts, probe 21): the entity's own data `data`
+ * from bit 0, its handles `handles` from bit 0, its object handle 5 and its version v (no common entity head is read).
+ */
+export function entityProbe(v: number, type: number, className: string, name: string, data: Uint8Array, handles: Uint8Array, decoder: TextDecoderLike): Body | null {
+  const f: DwgFile = { bytes: data, v, maint: 0, decoder };
+  const m = new Bits(data, 0, f);
+  const h = new Bits(handles, 0, f);
+  return decodeEntity({ f, m, h, t: null, handle: 5, end: data.length * 8 }, type, className, name);
+}
 
 /**
  * The entity-specific part of an entity, as the DXF group codes packages/dxf/src/read.ts reads. Types it has
@@ -3450,6 +3778,8 @@ function pictureOf(c: Ctx, type: string): Body {
   const clipMode = c.f.v >= 1024 ? m.bit() : 0;
   const boundary = m.bs();
   const count = m.bl();
+  // each point is two raw doubles, so a damaged count stops where the data does
+  m.room(count * 128);
   const pairs: Pair[] = [
     pair(90, version), ...at3(10, at0), ...at3(11, u), ...at3(12, v), ...at(13, size), pair(70, flags), pair(280, clipping),
     pair(281, brightness), pair(282, contrast), pair(283, fade), pair(290, clipMode), pair(71, boundary), pair(91, count),
@@ -3493,6 +3823,8 @@ function mlineEntity(c: Ctx): Body {
   const lines = m.byte();
   const count = m.bs();
   const pairs: Pair[] = [pair(40, scale), pair(70, justification), ...at(10, base), pair(71, flags), pair(73, lines), pair(72, count), ...extrusion(n)];
+  // each vertex is at least 18 bits, each segment or fill count at least 2, so a damaged count stops where the data does
+  if (count > 0) m.room(count * 18);
   for (let k = 0; k < count; k++) {
     const p = m.bd3();
     const dir = m.bd3();
@@ -3501,9 +3833,11 @@ function mlineEntity(c: Ctx): Body {
     for (let j = 0; j < lines; j++) {
       const segs = m.bs();
       pairs.push(pair(74, segs));
+      if (segs > 0) m.room(segs * 2);
       for (let s = 0; s < segs; s++) pairs.push(pair(41, m.bd()));
       const fills = m.bs();
       pairs.push(pair(75, fills));
+      if (fills > 0) m.room(fills * 2);
       for (let f = 0; f < fills; f++) m.bd();
     }
   }
@@ -3586,7 +3920,8 @@ function lwPolyline(c: Ctx): Body {
   const bulges = (flags & 0x10) !== 0 ? m.bl() : 0;
   const ids = (flags & 0x400) !== 0 ? m.bl() : 0;
   const widths = (flags & 0x20) !== 0 ? m.bl() : 0;
-  m.room(count * 2 + bulges * 2);
+  // each point, bulge, vertex id (BL) and width (two BDs) takes at least this many bits, so a damaged count stops where the data does
+  m.room(count * 2 + bulges * 2 + ids * 2 + widths * 4);
   const pts: Pt[] = [];
   if (c.f.v <= 1014) {
     for (let k = 0; k < count; k++) pts.push(m.rd2());
@@ -4405,6 +4740,8 @@ function acisOfPrototype(b: Uint8Array): Map<number, Uint8Array> {
   const out = new Map<number, Uint8Array>();
   const segmentsAt = u32(b, 24);
   const segmentCount = u32(b, 32);
+  // a count whose records do not fit in the section is refused (the module refuses it too), not read as zeros
+  if (segmentCount * 12 > b.length) throw new Error("the ACIS section's segment index runs past its end");
   const segments: number[] = [];
   for (let i = 0; i < segmentCount; i++) segments.push(u64(b, segmentsAt + SEGMENT_HEADER + 12 * i));
   const segment = (i: number): number => {
@@ -4415,11 +4752,13 @@ function acisOfPrototype(b: Uint8Array): Map<number, Uint8Array> {
   // the schema index: the schemas by their segment, and the property entries by theirs
   let p = segment(u32(b, 36)) + SEGMENT_HEADER;
   const schemaCount = u32(b, p);
+  if (schemaCount * 12 > b.length) throw new Error("the ACIS section's schema index runs past its end");
   p += 8;
   const schemaPointers: { index: number; segment: number }[] = [];
   for (let i = 0; i < schemaCount; i++, p += 12) schemaPointers.push({ index: u32(b, p), segment: u32(b, p + 4) });
   p += 8;
   const propertyCount = u32(b, p);
+  if (propertyCount * 12 > b.length) throw new Error("the ACIS section's property index runs past its end");
   p += 8;
   const propertySegments: number[] = [];
   for (let i = 0; i < propertyCount; i++, p += 12) propertySegments.push(u32(b, p));
@@ -4473,6 +4812,7 @@ function acisOfPrototype(b: Uint8Array): Map<number, Uint8Array> {
   const dataStart = segment(u32(b, 40));
   p = dataStart + SEGMENT_HEADER + 8;
   const entryCount = u32(b, dataStart + SEGMENT_HEADER);
+  if (entryCount * 12 > b.length) throw new Error("the ACIS section's data index runs past its end");
   const bySegment = new Map<number, { offset: number; schema: number }[]>();
   for (let k = 0; k < entryCount; k++, p += 12) {
     const seg = u32(b, p);
@@ -4501,6 +4841,7 @@ function acisOfPrototype(b: Uint8Array): Map<number, Uint8Array> {
 /** A record kept in blob pages: a header, then the segment and size of each page, which joined make the data. */
 function blobOf(b: Uint8Array, at: number, segment: (i: number) => number): Uint8Array {
   const pages = u32(b, at + 8);
+  if (pages * 8 > b.length) throw new Error("the ACIS blob's pages run past the section");
   const parts: Uint8Array[] = [];
   for (let k = 0; k < pages; k++) {
     const start = segment(u32(b, at + 32 + 8 * k));
@@ -4519,6 +4860,14 @@ function blobOf(b: Uint8Array, at: number, segment: (i: number) => number): Uint
 export function dwgAcisObjects(bytes: Uint8Array): AcisObject[] {
   // the releases before R13 keep no ACIS data
   if (oldCodeOf(bytes)) return [];
+  const r = wasm.call(27, bytes);
+  return r === NO_WASM ? dwgAcisObjectsTs(bytes) : (r as AcisObject[]);
+}
+
+/** dwgAcisObjects in TypeScript: what the module (op 27) is checked against, and its fallback. */
+export function dwgAcisObjectsTs(bytes: Uint8Array): AcisObject[] {
+  // the releases before R13 keep no ACIS data
+  if (oldCodeOf(bytes)) return [];
   const f = fileOf(bytes, String.fromCharCode(...bytes.subarray(0, 6)));
   const sections = sectionsOf(f);
   const classes = sections.classes ? classesOf(f, sections.classes) : new Map<number, DwgClass>();
@@ -4531,6 +4880,13 @@ export function dwgAcisObjects(bytes: Uint8Array): AcisObject[] {
  * types named). For the checks: each is compared with its DXF twin's.
  */
 export function dwgMlineStyles(bytes: Uint8Array): Map<string, MlineStyle> {
+  if (oldCodeOf(bytes)) return new Map();
+  const r = wasm.call(29, bytes);
+  return r === NO_WASM ? dwgMlineStylesTs(bytes) : new Map(r as [string, MlineStyle][]);
+}
+
+/** dwgMlineStyles in TypeScript: what the module (op 29) is checked against, and its fallback. */
+export function dwgMlineStylesTs(bytes: Uint8Array): Map<string, MlineStyle> {
   const out = new Map<string, MlineStyle>();
   if (oldCodeOf(bytes)) return out;
   const { db } = readDwg(bytes);
@@ -4547,6 +4903,13 @@ export function dwgMlineStyles(bytes: Uint8Array): Map<string, MlineStyle> {
  * drawing takes them from parseDwg.
  */
 export function dwgAttdefs(bytes: Uint8Array): { block: string; pairs: readonly Pair[] }[] {
+  if (oldCodeOf(bytes)) return [];
+  const r = wasm.call(28, bytes);
+  return r === NO_WASM ? dwgAttdefsTs(bytes) : (r as { block: string; pairs: readonly Pair[] }[]);
+}
+
+/** dwgAttdefs in TypeScript: what the module (op 28) is checked against, and its fallback. */
+export function dwgAttdefsTs(bytes: Uint8Array): { block: string; pairs: readonly Pair[] }[] {
   if (oldCodeOf(bytes)) return [];
   const { db } = readDwg(bytes);
   return db.recs.filter((r) => r.type === "ATTDEF").map((r) => ({ block: r.mode === 0 ? (db.blocks.get(r.owner)?.name ?? "").toUpperCase() : "", pairs: r.pairs }));
@@ -4606,6 +4969,20 @@ function crc16Of(bytes: Uint8Array): number {
  * have a page layout these checks do not cover, so they give none. Read-only: a file this returns problems for still reads.
  */
 export function crcFailuresOf(bytes: Uint8Array): string[] {
+  // dwg.wasm's probe op 15 (classes.rs crc_failures_of) gives the same list: on the public AC1015 samples, 170 KB 0.011 ms
+  // against the TypeScript's 3.8 and 569 KB 0.026 against 14.3 (Node, warm, 2026-12-15)
+  if (wasm.inUse()) {
+    const out = wasm.call(CRC_FAILURES_OP, [bytes]);
+    if (out !== NO_WASM) return out as string[];
+  }
+  return crcFailuresOfTs(bytes);
+}
+
+/** The probe's op for crcFailuresOf. */
+const CRC_FAILURES_OP = 15;
+
+/** crcFailuresOf in the TypeScript: the reference op 15 is checked against, and what parseDwgTs's strictCrc uses. */
+export function crcFailuresOfTs(bytes: Uint8Array): string[] {
   const out: string[] = [];
   if (String.fromCharCode(...bytes.subarray(0, 6)) !== "AC1015") return out;
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

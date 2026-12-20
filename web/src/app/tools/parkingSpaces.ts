@@ -6,13 +6,14 @@
 
 import type { Attributes, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
-import { placed } from "../detailShapes.ts";
-import { parkingSpaces, parkingSpacesSolid, upright, type AisleFill, type AisleSide, type ParkingSpaces, type ParkingSpacesPlan, type SpaceStyle } from "../parkingShapes.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
+import { parkingSpaces, parkingSpacesSolid, upright, type AisleFill, type AisleSide, type ParkingSpaces, type ParkingSpacesPlan, type SpaceStyle } from "@rodeo.build/site/parkingShapes";
 import { colorMatcher } from "../pdfImport.ts";
-import { placedSolid } from "../solids3d.ts";
+import { placedSolid } from "@rodeo.build/geom/solids3d";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { addPart, PlaceTool, type Part } from "./detailing.ts";
+import { startSiteWasm } from "../siteWasm.ts";
 import { markerParts } from "./markers.ts";
 
 const STYLES: readonly { readonly value: SpaceStyle; readonly label: string }[] = [
@@ -128,6 +129,7 @@ export class ParkingSpacesTool extends PlaceTool {
   }
 
   private plan(): ParkingSpacesPlan | null {
+    startSiteWasm();
     const plan = parkingSpaces(this.spaces);
     this.problem = typeof plan === "string" ? plan : null;
     return typeof plan === "string" ? null : plan;

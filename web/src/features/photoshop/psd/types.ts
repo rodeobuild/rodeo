@@ -1,7 +1,7 @@
 // A Photoshop document as Rodeo reads and writes it (read.ts, write.ts): its canvas and its layers
 // as a tree, each layer's pixels as straight RGBA over its own bounds. No DOM here.
 
-import type { BlendMode } from "../../../app/raster/blend.ts";
+import type { BlendMode } from "@rodeo.build/raster/blend";
 import type { PsdEffect } from "./effects.ts";
 import type { PsdVectorMask } from "./vector.ts";
 import type { PsdPaint, PsdStroke } from "./paint.ts";

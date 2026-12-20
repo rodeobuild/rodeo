@@ -10,8 +10,8 @@ import { placeAtNextClick } from "../../../app/placeAt.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
-import { panelTypes } from "./panelShapes.ts";
-import { cableNumbers, connectorsFor, NUMBERING_DIRECTIONS, NUMBERING_SYSTEMS, SIDES, signalNames, SOCKET_TYPES, type NumberingDirection, type NumberingSystem, type Side, type Socket, type SocketType } from "./ccadShapes.ts";
+import { panelTypes } from "@rodeo.build/stage/panelShapes";
+import { cableNumbers, connectorsFor, NUMBERING_DIRECTIONS, NUMBERING_SYSTEMS, SIDES, signalNames, SOCKET_TYPES, type NumberingDirection, type NumberingSystem, type Side, type Socket, type SocketType } from "@rodeo.build/stage/ccadShapes";
 import { labelAt, renamed, renumberOrder, type Labeling } from "./ccadChecks.ts";
 import { allConnectors, ccadSettings, circuitsIn, connectorPanelsOf, deviceArrayOf, setDeviceArray, connectOpposite, connectToDevice, deviceAt, deviceOf, numberingOf, renameDevice, setCircuitNumbers, setSockets } from "./schematic.ts";
 

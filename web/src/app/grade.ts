@@ -7,12 +7,12 @@ import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { afterSiteUpdate, appContext, followEdits, registerModifierSource, registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
-import { closestOn, criticalGrades, endsAt, GRADE_DEFINITIONS, GRADE_PARAMETERS, gradeFigures, networkOf, secondParameters, slopeLabel, solveGrade, type GradeChecks, type GradeDefinition, type GradeLine, type GradeParameter } from "./gradeShapes.ts";
+import { closestOn, criticalGrades, endsAt, GRADE_DEFINITIONS, GRADE_PARAMETERS, gradeFigures, networkOf, secondParameters, slopeLabel, solveGrade, type GradeChecks, type GradeDefinition, type GradeLine, type GradeParameter } from "@rodeo.build/site/gradeShapes";
 import { showDialog } from "./menubar.ts";
 import { colorSwatch } from "./panels/colorPicker.ts";
 import { symbolDefsOf } from "./panels/resources.ts";
 import { modelsIn, nearColour, selectedTop, terrainOf } from "./siteModel.ts";
-import type { SiteModifier } from "./siteModelShapes.ts";
+import type { SiteModifier } from "@rodeo.build/site/siteModelShapes";
 import { layerScaleOf } from "./spaces.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";

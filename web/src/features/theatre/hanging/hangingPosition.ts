@@ -15,9 +15,10 @@ import { errorMessage, toast } from "../../../app/toast.ts";
 import type { BBox, EditSession, ObjectInfo, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { placedPlanLines } from "@rodeo.build/vwx";
 import { placeKey } from "../docs/equipmentKey.ts";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { fixtures, writeFixtures } from "../instrument.ts";
-import { freeName, hungWeight, NUMBER_DIRECTIONS, numberOrder, unitNumbers, within, type NumberDirection } from "./numbering.ts";
+import { freeName, hungWeight, NUMBER_DIRECTIONS, numberOrder, unitNumbers, within, type NumberDirection } from "@rodeo.build/stage/hangingNumbering";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import { ATTACH_MM, boxOf, FIELD, HANGING_POSITION, hangingPositions } from "./positions.ts";
 
 const BOOL = 2;
@@ -90,6 +91,7 @@ function drawInto(s: EditSession, id: string, geometry?: string): void {
   if (!obj) throw new Error("That isn't a hanging position.");
   const format = recordOf(s, id).format;
   const name = String(recordOf(s, id).value(FIELD.name) ?? "").trim();
+  startStageWasm();
   s.setRecordField(id, format, FIELD.weight, hungWeight(devicesOn(name)));
   const rec = recordOf(s, id);
   const ids = geometry ? [geometry] : [];
@@ -273,6 +275,7 @@ function numberDevices(s: EditSession, name: string, start: number, step: number
 
 /** Auto Number Positions: the selected positions, or all of them, each by its own settings. */
 export function autoNumberPositions(): void {
+  startStageWasm();
   const all = hangingPositions();
   const chosen = all.filter((p) => store.selection.has(p.id));
   const going = chosen.length ? chosen : all;

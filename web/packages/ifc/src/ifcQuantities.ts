@@ -1,3 +1,6 @@
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 // The size of an element from its triangles, for the quantity sets that need it (a slab's areas and perimeter, a
 // column's and a beam's surface and volume). The triangles are 9 numbers each (three corners, mm, z up), as Mesh3D
 // has them. The volume is the one the triangles enclose, taken without sign, so it is right for a closed mesh whatever
@@ -21,6 +24,12 @@ export interface Measure {
 
 /** The measure of the triangles of several meshes together (each a flat list of corner triples); all zero for none. */
 export function measureTriangles(meshes: readonly ArrayLike<number>[]): Measure {
+  const out = wasm.inUse() ? wasm.call(0, meshes) : NO_WASM;
+  return out === NO_WASM ? measureTrianglesTs(meshes) : (out as Measure);
+}
+
+/** measureTriangles in TypeScript (the reference the module is checked against). */
+export function measureTrianglesTs(meshes: readonly ArrayLike<number>[]): Measure {
   let lo = [Infinity, Infinity, Infinity];
   let hi = [-Infinity, -Infinity, -Infinity];
   let area = 0;
@@ -36,6 +45,8 @@ export function measureTriangles(meshes: readonly ArrayLike<number>[]): Measure 
         [t[i + 3], t[i + 4], t[i + 5]],
         [t[i + 6], t[i + 7], t[i + 8]],
       ];
+      // a triangle with a NaN or infinite corner is left out of every measure, as the writer leaves it out of the file (rule 8)
+      if (!p.every((c) => c.every(Number.isFinite))) continue;
       for (const c of p) for (let k = 0; k < 3; k++) {
         lo[k] = Math.min(lo[k], c[k]);
         hi[k] = Math.max(hi[k], c[k]);

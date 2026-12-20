@@ -20,6 +20,8 @@
 import { concat, encodeUtf16, f64, setF64, setU32, setU64, u16, u32 } from "./bytes.ts";
 import type { StoryLevelSpec } from "./types.ts";
 import type { Rec } from "./records.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 const AUX = 76;
 const TAG_AT = 0x50;
@@ -166,6 +168,11 @@ function same(a: Uint8Array, b: Uint8Array): boolean {
 
 /** The story a record holds, or null when it can't be read. */
 export function readStory(d: Uint8Array): Story | null {
+  const out = wasm.call(540, [d]);
+  return out === NO_WASM ? readStoryTs(d) : (out as Story | null);
+}
+
+export function readStoryTs(d: Uint8Array): Story | null {
   const t = parse(d);
   if (!t) return null;
   return {
@@ -181,6 +188,20 @@ export function readStory(d: Uint8Array): Story | null {
 
 /** The story record with `change` made, or the same data when nothing changes. */
 export function writeStory(d: Uint8Array, change: StoryChange): Uint8Array {
+  const out = wasm.call(541, [d, change]);
+  return out === NO_WASM ? writeStoryTs(d, change) : (out as Uint8Array);
+}
+
+/**
+ * writeStory for every record in `ds`, with the same change, in one call (1432): the records each as writeStory makes them,
+ * in order. A hand-off, or no module, makes each record here (writeStoryTs).
+ */
+export function writeStories(ds: readonly Uint8Array[], change: StoryChange): Uint8Array[] {
+  const out = wasm.call(1432, [ds, change]);
+  return out === NO_WASM ? ds.map((d) => writeStoryTs(d, change)) : (out as Uint8Array[]);
+}
+
+export function writeStoryTs(d: Uint8Array, change: StoryChange): Uint8Array {
   const t = parse(d);
   if (!t) throw new Error("a story record can't be read");
   let changed = false;
@@ -227,6 +248,11 @@ export function writeStory(d: Uint8Array, change: StoryChange): Uint8Array {
 
 /** True when the record's tree writes back byte for byte (what writeStory relies on). */
 export function storyRoundTrips(d: Uint8Array): boolean {
+  const out = wasm.call(542, [d]);
+  return out === NO_WASM ? storyRoundTripsTs(d) : (out as boolean);
+}
+
+export function storyRoundTripsTs(d: Uint8Array): boolean {
   const t = parse(d);
   if (!t) return false;
   const again = writeNode(t.root);
@@ -238,6 +264,11 @@ export function storyRoundTrips(d: Uint8Array): boolean {
  * tag and the tree. The caller sets its name, owner, next mark and GUID.
  */
 export function newStory(like: Uint8Array, suffix: string, elevation: number): Uint8Array {
+  const out = wasm.call(543, [like, suffix, elevation]);
+  return out === NO_WASM ? newStoryTs(like, suffix, elevation) : (out as Uint8Array);
+}
+
+export function newStoryTs(like: Uint8Array, suffix: string, elevation: number): Uint8Array {
   const count = new Uint8Array(4);
   const tree = writeNode({
     kind: 0,

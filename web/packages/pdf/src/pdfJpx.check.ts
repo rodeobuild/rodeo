@@ -15,6 +15,13 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { decodeJpx, decodeJpxPlanes, splitJpx, splitJpxIndex } from "./pdfJpx.ts";
+import { wasm } from "./wasm.ts";
+
+// the routed names (decodeJpxPlanes and the rest) run in pdf.wasm, the Rust in ../rust: the decoder is checked through them
+const wasmBytes = readFileSync(new URL("../pdf.wasm", import.meta.url));
+await wasm.use(wasmBytes);
+console.log(`pdf.wasm (${wasmBytes.length.toLocaleString("en")} bytes): ${wasm.inUse() ? "in use" : "NOT in use"}`);
+if (!wasm.inUse()) process.exit(1);
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

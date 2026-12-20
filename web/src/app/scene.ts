@@ -22,13 +22,14 @@ import type {
   VwxDocument,
 } from "@rodeo.build/vwx";
 import { imageBytes, planLinesBox, withContainers } from "@rodeo.build/vwx";
-import { unionBBox } from "./geom.ts";
+import { unionBBox } from "@rodeo.build/geom/geom";
 import { composesByPage, pageFactor, scaledBox } from "./pageCompose.ts";
+import { dropHeldLayer, newHeldKey, packShownBoxes, watchHeldLayer, PICK_CLIP, PICK_GEOM, PICK_LIGHT, PICK_SHAPE, PICK_PLAN_LINES } from "@rodeo.build/geom/boundsIndex";
 import { graysOthers, snapsToOthers, store } from "./state.ts";
 import { viewedLayers } from "./viewportDesign.ts";
 import { hiddenObjects } from "./hiddenObjects.ts";
 import { lockedObjects } from "./lockedObjects.ts";
-import { buildGeom, type Geom } from "./shapes.ts";
+import { buildGeom, type Geom } from "./shapePaths.ts";
 import { holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { activeColouring, designLayerStyles } from "./space/colour.ts";
 
@@ -44,11 +45,23 @@ export interface LayerIndex {
   readonly children: ReadonlyMap<string, readonly ObjectInfo[]>;
 }
 
+/** The flags and boxes a click is tested by (see Scene.pickBounds). */
+export interface PickBounds {
+  /** eight numbers an object: its clip box, then its geometry box */
+  readonly boxes: Float64Array;
+  /** the kind bits (PICK_*) of each object */
+  readonly flags: Float64Array;
+  /** the key the module keeps these arrays under (boundsIndex's held layers); dropped when the bounds are rebuilt or go */
+  readonly key: number;
+}
+
 export interface CullIndex {
   /** drawable objects of the layer that have bounds, in draw order */
   readonly objects: readonly ObjectInfo[];
   /** their bounds, four numbers per object: x0, y0, x1, y1 (world mm) */
   readonly boxes: Float64Array;
+  /** the key the module keeps these boxes under (boundsIndex's held layers); dropped when the index is rebuilt or goes */
+  readonly key: number;
 }
 
 export interface TopEntry {
@@ -137,6 +150,7 @@ export class Scene {
   /** by layer id, while the layer's objects are the ones they were made from */
   private readonly indexes = new Map<string, LayerIndex>();
   private readonly culls = new Map<string, { readonly from: readonly ObjectInfo[]; readonly cull: CullIndex }>();
+  private readonly picks = new Map<string, { readonly from: readonly ObjectInfo[]; readonly bounds: PickBounds }>();
   private readonly tops = new Map<string, string>();
   private readonly topEntryCache = new Map<string, { readonly from: readonly ObjectInfo[]; readonly entries: readonly TopEntry[] }>();
   private readonly geoms = new Map<string, Geom>();
@@ -170,7 +184,10 @@ export class Scene {
     this.releaseImages();
     this.clearDerived();
     this.indexes.clear();
+    for (const c of this.culls.values()) dropHeldLayer(c.cull.key);
     this.culls.clear();
+    for (const p of this.picks.values()) dropHeldLayer(p.bounds.key);
+    this.picks.clear();
     this.topEntryCache.clear();
   }
 
@@ -203,10 +220,25 @@ export class Scene {
 
   /** Drops what was kept for layers the document no longer has. */
   private forgetLayers(): void {
-    const ids = new Set(this.layers().map((l) => l.id));
+    // the ids alone: layers() would build the object index for its counts, and nothing here reads an object
+    const ids = new Set(this.doc ? (this.doc.layerIds ? this.doc.layerIds() : this.doc.layers().map((l) => l.id)) : []);
     const open = store.symbolEdit?.layer.id;
     const gone = (key: string): boolean => !ids.has(key.split("|")[0]) && key.split("|")[0] !== open;
-    for (const map of [this.indexes, this.culls, this.topEntryCache]) for (const key of [...map.keys()]) if (gone(key)) map.delete(key);
+    for (const key of [...this.culls.keys()]) {
+      const c = this.culls.get(key);
+      if (gone(key) && c) {
+        dropHeldLayer(c.cull.key);
+        this.culls.delete(key);
+      }
+    }
+    for (const key of [...this.picks.keys()]) {
+      const p = this.picks.get(key);
+      if (gone(key) && p) {
+        dropHeldLayer(p.bounds.key);
+        this.picks.delete(key);
+      }
+    }
+    for (const map of [this.indexes, this.topEntryCache]) for (const key of [...map.keys()]) if (gone(key)) map.delete(key);
   }
 
   layers(): readonly LayerInfo[] {
@@ -515,26 +547,100 @@ export class Scene {
     const all = this.index(layerId).objects;
     const cached = this.culls.get(layerId);
     if (cached?.from === all) return cached.cull;
-    const objects: ObjectInfo[] = [];
-    const boxes = new Float64Array(all.length * 4);
-    for (const obj of all) {
-      const b = this.shownBox(obj);
-      if (!b) continue;
-      const k = objects.length * 4;
-      boxes[k] = b.x0;
-      boxes[k + 1] = b.y0;
-      boxes[k + 2] = b.x1;
-      boxes[k + 3] = b.y1;
-      objects.push(obj);
+    const n = all.length;
+    const has = new Float64Array(n);
+    const boxes = new Float64Array(n * 4);
+    const clipOn = new Float64Array(n);
+    const clips = new Float64Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const obj = all[i];
+      const k = 4 * i;
+      const b = this.rawBox(obj);
+      if (b) {
+        has[i] = 1;
+        boxes[k] = b.x0;
+        boxes[k + 1] = b.y0;
+        boxes[k + 2] = b.x1;
+        boxes[k + 3] = b.y1;
+      }
+      const c = obj.clip;
+      if (c) {
+        clipOn[i] = 1;
+        clips[k] = c.x0;
+        clips[k + 1] = c.y0;
+        clips[k + 2] = c.x1;
+        clips[k + 3] = c.y1;
+      }
     }
-    const out: CullIndex = { objects, boxes: boxes.subarray(0, objects.length * 4) };
+    const packed = packShownBoxes(has, boxes, clipOn, clips);
+    const objects: ObjectInfo[] = [];
+    for (let j = 0; j < packed.kept.length; j++) objects.push(all[packed.kept[j]]);
+    const out: CullIndex = { objects, boxes: packed.boxes, key: newHeldKey() };
+    watchHeldLayer(out, out.key);
+    const prev = this.culls.get(layerId);
+    if (prev) dropHeldLayer(prev.cull.key);
     this.culls.set(layerId, { from: all, cull: out });
     return out;
   }
 
+  /**
+   * The flags and boxes a click is tested by (boundsIndex.pickMask), one per object of the layer: the clip and the
+   * geometry box with what kind of object it is. Packed once per object list, as cullIndex is.
+   */
+  pickBounds(layerId: string): PickBounds {
+    const all = this.index(layerId).objects;
+    const cached = this.picks.get(layerId);
+    if (cached?.from === all) return cached.bounds;
+    const n = all.length;
+    const boxes = new Float64Array(n * 8);
+    const flags = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const obj = all[i];
+      const k = 8 * i;
+      let f = 0;
+      if (obj.shape) {
+        const geom = this.geometry(obj);
+        if (geom) {
+          f = PICK_SHAPE;
+          const b = geom.bbox;
+          if (b) {
+            f |= PICK_GEOM;
+            boxes[k + 4] = b.x0;
+            boxes[k + 5] = b.y0;
+            boxes[k + 6] = b.x1;
+            boxes[k + 7] = b.y1;
+          }
+          if (obj.shape.kind === "light") f |= PICK_LIGHT;
+        }
+      } else if (obj.planLines) {
+        f = PICK_PLAN_LINES;
+      }
+      const c = obj.clip;
+      if (f !== 0 && c) {
+        f |= PICK_CLIP;
+        boxes[k] = c.x0;
+        boxes[k + 1] = c.y0;
+        boxes[k + 2] = c.x1;
+        boxes[k + 3] = c.y1;
+      }
+      flags[i] = f;
+    }
+    const bounds: PickBounds = { boxes, flags, key: newHeldKey() };
+    watchHeldLayer(bounds, bounds.key);
+    const prev = this.picks.get(layerId);
+    if (prev) dropHeldLayer(prev.bounds.key);
+    this.picks.set(layerId, { from: all, bounds });
+    return bounds;
+  }
+
+  /** The box an object's geometry takes, before its viewport crop: its plan lines' or its geometry's; null when it has none. */
+  private rawBox(obj: ObjectInfo): BBox | null {
+    return obj.planLines ? planLinesBox(obj) : (this.geometry(obj)?.bbox ?? null);
+  }
+
   /** Bounds of what is drawn of `obj`: its geometry's, cropped to its viewport; null when nothing shows. */
   private shownBox(obj: ObjectInfo): BBox | null {
-    const b = obj.planLines ? planLinesBox(obj) : (this.geometry(obj)?.bbox ?? null);
+    const b = this.rawBox(obj);
     const c = obj.clip;
     if (!b || !c) return b;
     const x0 = Math.max(b.x0, c.x0);

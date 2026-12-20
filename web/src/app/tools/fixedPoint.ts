@@ -16,8 +16,8 @@
 
 import type { Affine, Pt } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
-import { dist } from "../geom.ts";
-import { isFullArc } from "../shapes.ts";
+import { dist } from "@rodeo.build/geom/geom";
+import { isFullArc } from "@rodeo.build/geom/appShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../tools.ts";

@@ -9,7 +9,8 @@ import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
-import { bearingHeightFor, buildRoof, doubleCutHorizontal, doubleCutVertical, eaveHeightFor, overhangFor, pitchFor, roofOutline, roofProblem, type EaveProfile, type Roof, type RoofSection, type RoofSpec } from "./roofShapes.ts";
+import { startBuildingWasm } from "./buildingWasm.ts";
+import { bearingHeightFor, buildRoof, doubleCutHorizontal, doubleCutVertical, eaveHeightFor, overhangFor, pitchFor, roofOutline, roofProblem, type EaveProfile, type Roof, type RoofSection, type RoofSpec } from "@rodeo.build/building/roofShapes";
 import { store } from "./state.ts";
 import { closedOutline, hasClosedSelection } from "./surfaces.ts";
 import { toast } from "./toast.ts";
@@ -17,7 +18,7 @@ import { buildingKind, placeOnRing } from "../features/building/engine.ts";
 import { addPart, type Part } from "./tools/detailing.ts";
 import { metalAttrs } from "./tools/solidTool.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
-import { wallPolys } from "./wallPolys.ts";
+import { wallPolys } from "@rodeo.build/building/wallPolys";
 
 /** Vectorworks' wall object type */
 const WALL = 68;
@@ -76,6 +77,7 @@ function parsePitch(text: string): number | null {
 
 /** AEC > Create Roof…: the roof's settings and gables, then a roof over each outline. */
 export async function createRoofDialog(): Promise<void> {
+  startBuildingWasm();
   const s = store.session;
   const layerId = store.activeLayerId;
   if (!s || !layerId) return;

@@ -18,6 +18,9 @@
 // A mesh is drawn from its vertex coordinates (tag 2) and its face loops (tag 1). Its normals and parameters are
 // read past (Rodeo's meshes keep no normals or texture coordinates from a DGN).
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** One matrix data element, as cadkit keeps it, with the tag its matrix header gives it. */
 export interface V8MatrixList {
   /** what the list holds, from its matrix header (2 vertex coordinates, 1 face loops to vertices, ...); null when it had no header */
@@ -73,7 +76,7 @@ export function matrixTagOf(bytes: Uint8Array): number | null {
 }
 
 /** A matrix data element's values, or null when its size does not match its count. */
-function valuesOf(list: V8MatrixList): number[] | null {
+export function valuesOf(list: V8MatrixList): number[] | null {
   const width = list.type === 103 ? 8 : 4;
   const b = list.bytes;
   if (b.length < PAYLOAD_AT + TRAILER) return null;
@@ -91,7 +94,7 @@ function valuesOf(list: V8MatrixList): number[] | null {
  * in master units. A face naming a vertex the list does not hold, or of fewer than three corners, is left out and
  * counted in `bad`.
  */
-function facesOf(loops: readonly number[], coords: readonly number[], uorPerMaster: number): { faces: number[][]; bad: number } {
+export function facesOf(loops: readonly number[], coords: readonly number[], uorPerMaster: number): { faces: number[][]; bad: number } {
   const vertices = coords.length / 3;
   const faces: number[][] = [];
   let bad = 0;
@@ -141,4 +144,63 @@ export function readV8MeshSurfaces(meshes: readonly V8MeshElement[], uorPerMaste
     if (faces.length > 0) surfaces.push({ mesh: index, faces });
   });
   return { surfaces, skipped };
+}
+
+/**
+ * The lists' bytes a mesh read takes, the size dgn.wasm's operation 41 is routed from (MODULE_MIN_BYTES; below it the
+ * TypeScript reads the mesh, which is faster on a few small meshes, as dgnV8MeshRoute.check.ts measures).
+ */
+export function listBytesOf(meshes: readonly V8MeshElement[]): number {
+  let n = 0;
+  for (const m of meshes) for (const l of m.lists) n += l.bytes.length;
+  return n;
+}
+
+/**
+ * The smallest list size (bytes) the module reads a mesh at: a start-up gate. The module's first call carries about 1.9 ms
+ * of fixed cost, its code compiled on first use: a 4 x 4 mesh's first call takes 1.92 ms, the same call warm 0.005 ms, and
+ * an empty call 0.9 µs warm, so the warm per-call cost is not what the gate weighs. The gate is the fresh-process first
+ * call, best of three each side (2026-12-16): module against TypeScript at 31,000 bytes (24 x 24) 2.45 against 0.96 ms,
+ * 70,552 bytes (36 x 36) 3.07 against 2.47, 96,376 (42 x 42) 3.47 against 3.26 (6% slower, so below the gate), 126,232
+ * (48 x 48) 4.05 against 3.95 (within 5%, the smallest size taken), 172,312 (56 x 56) 4.83 against 5.11. Warm the module
+ * wins at every size measured (4 x 4 0.86 of TypeScript's time, 8 x 8 0.37, 24 x 24 0.25).
+ *
+ * 2026-12-19 (the flat answer, rebuilt in TypeScript by v8MeshReadOf): fresh processes, median of nine, TypeScript against the
+ * module's first call: 42,392 bytes (28 x 28) 1.77 against 2.09, 48,760 (30 x 30) 2.11 against 2.17 (a tie, below the gate),
+ * 55,576 (32 x 32) 2.52 against 2.28, 62,840 (34 x 34) 2.66 against 2.30, 70,552 (36 x 36) 2.89 against 2.42, 87,320 (40 x 40)
+ * 3.30 against 2.78, 105,880 (44 x 44) 3.65 against 3.12, 126,232 (48 x 48) 4.13 against 3.77. The gate is 55,000: 32 x 32 and up.
+ */
+export const MODULE_MIN_BYTES = 55_000;
+
+/**
+ * Rebuilds a V8MeshRead from operation 41's flat answer (dgn/rust/src/v8.rs flat_answer): five values, the mesh index of each
+ * surface, its face count, each face's corner count, every corner's x, y, z, and skipped. The objects are the TypeScript's:
+ * the same keys in the same order, each face a plain array of its numbers (the bits of each number as the module wrote them).
+ */
+export function v8MeshReadOf(answer: unknown): V8MeshRead {
+  const [meshes, faceCounts, corners, xyz, skipped] = answer as [Uint32Array, Uint32Array, Uint32Array, Float64Array, number];
+  const surfaces: V8Surface[] = [];
+  let face = 0;
+  let at = 0;
+  for (let s = 0; s < meshes.length; s++) {
+    const faces: number[][] = [];
+    for (let f = 0; f < faceCounts[s]; f++, face++) {
+      const n = 3 * corners[face];
+      const corner: number[] = [];
+      for (let j = 0; j < n; j++) corner.push(xyz[at + j]);
+      faces.push(corner);
+      at += n;
+    }
+    surfaces.push({ mesh: meshes[s], faces });
+  }
+  return { surfaces, skipped };
+}
+
+/** readV8MeshSurfaces, read by dgn.wasm's operation 41 for a mesh of MODULE_MIN_BYTES or more (the same surfaces to the bit). */
+export function readV8MeshSurfacesRouted(meshes: readonly V8MeshElement[], uorPerMaster: number): V8MeshRead {
+  if (wasm.inUse() && listBytesOf(meshes) >= MODULE_MIN_BYTES) {
+    const read = wasm.call(41, [meshes, uorPerMaster]);
+    if (read !== NO_WASM) return v8MeshReadOf(read);
+  }
+  return readV8MeshSurfaces(meshes, uorPerMaster);
 }

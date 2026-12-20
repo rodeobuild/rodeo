@@ -12,7 +12,7 @@ import { showDialog } from "../../../app/menubar.ts";
 import { similarScope } from "../../../app/selectSimilar.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import type { Fixture } from "../fixture.ts";
+import type { Fixture } from "@rodeo.build/stage/fixture";
 import { redrawPositions } from "../hanging/hangingPosition.ts";
 import { hangingPositions, type HangingPosition } from "../hanging/positions.ts";
 import { fixture, fixtures, redrawInstruments, writeFixtures } from "../instrument.ts";

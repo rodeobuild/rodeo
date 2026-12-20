@@ -7,7 +7,7 @@
 
 import type { Attributes, FillMapping, GradientStop, ImageTextureSpec, NewShape, Pt } from "./types.ts";
 // Property and PropertySets live in @rodeo.build/format (format readers give them too).
-import type { Property, PropertySets } from "@rodeo.build/format";
+import { flatFaces, type FlatFaces, type Property, type PropertySets } from "@rodeo.build/format";
 export type { Property, PropertySets };
 
 export interface BuildingModel {
@@ -128,9 +128,8 @@ export interface Slab extends Element {
   components?: Component[];
 }
 
-/** A body as faces: flat corner lists, x, y, z triples in mm, absolute z. */
-export interface Body {
-  faces: number[][];
+/** A body: its faces flat (x, y, z corner triples in mm, absolute z; `xyz` and `starts` as format's FlatFaces). */
+export interface Body extends FlatFaces {
   color?: Rgb;
   /** how much of what is behind it is hidden, 0..100 (glass is less than 100); solid when left out */
   opacity?: number;
@@ -138,6 +137,15 @@ export interface Body {
   box?: boolean;
   /** the material it is drawn in, when it has one (its picture, where the material has a texture) */
   material?: number;
+}
+
+/**
+ * A body given with its faces one array a face (a wasm module's answer, which still gives them so): the same numbers made
+ * flat, with its other keys in their order and `xyz`, `starts` where `faces` stood.
+ */
+export function bodyOfFaces(b: { faces: number[][] } & Record<string, unknown>): Body {
+  const { faces, ...rest } = b;
+  return { ...flatFaces(faces), ...rest } as unknown as Body;
 }
 
 /** Where an element's own frame lies: its origin (mm, absolute z) and its turn about z (radians, anticlockwise). */

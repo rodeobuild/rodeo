@@ -11,6 +11,7 @@ import { readIges } from "@rodeo.build/step/read";
 import type { MeshPart } from "@rodeo.build/format";
 import type { MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { occtLib } from "../app/occtLib.ts";
+import { facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -118,7 +119,7 @@ async function readBuilt(text: string): Promise<Read | null> {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   let triangles = 0;
-  for (const p of parts(file.tree!.top)) for (const f of p.faces) {
+  for (const p of parts(file.tree!.top)) for (const f of facesOf(p)) {
     triangles += f.length / 9;
     for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
       lo[k] = Math.min(lo[k] as number, f[i + k] as number);
