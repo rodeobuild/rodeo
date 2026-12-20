@@ -598,7 +598,7 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
 - **Fastener plug-in redraws (fasteners.ts, 2,664 lines), the rest:** only the three rivet kinds (Large Rivet, Small
   Rivet, Rivet (DIN)) are whole in the module (op 1003). Still built per part in TypeScript with one module call per
   outline, line or circle: dowel, parallel, taper and cotter pins, the tubular rivet,
-  wing nuts (DIN and types A to D), retaining rings and washers, the bolt family (eye, swing, swing eye, T, U and J are whole, ops 2301 to 2306), carriage, lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
+  wing nuts (DIN and types A to D), retaining rings and washers, the bolt family (eye, swing, swing eye, T, U and J are whole, ops 2301 to 2306), lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
   are TypeScript too. fasteners.ts does not load under Node (i18n.ts uses Vite's import.meta.glob), so its Part mapping
   is checked by the typecheck and in the browser only.
 - **Editor features not started:** X-ray, Compare, the undo diff, and the object index (that team stopped). The raster
@@ -896,6 +896,11 @@ when its fix lands.
   every size, five points, the front, side and top views. Checks: thumbScrewStepWasm.check.ts, 3,744 steps, 0 differences (4 handed
   to the TypeScript), and thumbScrewStepOld.check.ts, 5,858 screws, 0 differences. Timed (one run), #6-32 type A regular, side with
   centre lines: old module path 5.30 µs, one call 5.01 µs, TypeScript 7.26 µs.
+  Carriage bolt is one call too (machine op 2308, screwShapes.ts `screwStep`, fasteners.ts CarriageBoltTool.shapes): the screw's
+  drawing (combinationTs, no stacks) placed in the call, its hidden lines dashed in TypeScript. Checks: screwStepWasm.check.ts,
+  3,848 steps, 0 differences (4 handed to the TypeScript, 34 the TypeScript refuses and the module hands over), and
+  screwStepOld.check.ts, 5,642 redraws, 0 differences. Timed (one run), 1/4-20 UNC carriage head, side with centre lines: old module
+  path 7.64 µs, one call 7.23 µs, TypeScript 10.67 µs.
   Timed per redraw with the module in use (rivetStepOld.check.ts): large 19.05 mm button 4.27 µs on the old module
   path against 2.85 µs in one call (TypeScript 1.77); small 4.76 mm countersunk 2.08 against 1.45 (TypeScript 0.28);
   DIN 6 mm round 4.04 against 2.73 (TypeScript 1.83). The module call still costs more than the TypeScript for these
