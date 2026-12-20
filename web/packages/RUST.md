@@ -637,6 +637,10 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   shapes and looks (circuitDrawn, op 1517), the Corners and Path text, autoHop, endOf and describe and the fingerprint are
   ported (2026-12-20; see the ConnectCAD notes below). The cable routing pass is ported too (cableWays.ts, see the next note).
 - ConnectCAD cable routing (cableWays.ts, module 17 ops 1711 to 1714, 2026-12-20): the whole pass is routed (the editor reads the drawing into plain data, circuitRouter keeps prime's state). The module sends the network and racks on every call, so it is slower: 250 cable paths, 400 circuits, ways after prime TypeScript 38.6 to 50.3 ms against module 112 to 193 ms; prime TypeScript 761 to 808 ms against module 794 to 879 ms. Likely cost: the wire copy of the network per call; a held network in the module would cut it. Checks: cableWaysWasm.check.ts (900 drawings, 8,247 ways, 54,000 betweens, 0 mismatches, handed cases checked), src/features/theatre/connectcad/cableRouting.check.ts (700 drawings against the frozen main reference, 0 mismatches). autoHop is ported since (circuitText, see below).
+- **codecs inflate skips the zlib Adler-32 trailer** (found by the psd reader's damaged-input check, 2026-12-20):
+  `rodeo_codecs::flate` inflates a stream whose trailer is wrong, where the engine's DecompressionStream (the TypeScript
+  path) rejects it. psd checks the trailer itself and hands a failing stream to the TypeScript; other crates that inflate
+  zlib (zip entries, PNG, the rest) may read damaged files the TypeScript refuses. Fix in codecs, then rerun their damaged-input checks.
 - **Teams queued and not run:** redraw-whole (the redraw's scene walk in one call), building-flat (building objects'
   meshes as flat arrays), raster-first (the raster tools ahead of the rest).
 
