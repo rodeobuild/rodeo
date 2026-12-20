@@ -581,9 +581,7 @@ Then note the port on the format's ledger page in `docs/formats/` (its Rodeo cod
 What the Rust port has not reached yet, written down when opt-wire-raw went to main and the live editor. The speed
 side (ported but slower, or paying for its crossings) is the Weak points list below. Take a line out when its port lands.
 
-- **Curved wall (building op 2801).** Main's curved walls with doors, windows and joins landed in TypeScript after
-  this was ported. The editor runs main's `curvedWall.ts`, so the old port is no longer routed. Port it whole again, then route it.
-  (The stair is routed again: building op 2301, rust/src/stair.rs, 2026-12-20.)
+- (Stair and curved wall are routed again, with main's geometry, 2026-12-20: building ops 2301, 2801 and 2802.)
 - **SVG and PDF writers: picture fills and mesh plan lines.** Picture fills (the picture's average colour, and in SVG
   the tiled picture) and a mesh's plan lines in SVG are drawn only by the TypeScript. `exportSvgParts`
   (`needsTypeScript`, `moduleWritesSvg`) and `exportPdf` (`hasPictureFills`) send such drawings past svg.wasm (op 40)
@@ -612,6 +610,13 @@ function can be wasted by how the next one uses it. A port is not reverted or ga
 TypeScript against the module (Node warm unless said), and the likely cost. Add to it as ports land; take a line out
 when its fix lands.
 
+- building curved wall (op 2801 the whole wall, op 2802 the cuts across the ends, 2026-12-20): routed again with main's
+  geometry (doors and windows, joins, the paler fills, the marks), checked to the bit against main's kind
+  (curvedWallRoute.check.ts, 600 settings, 374 built) and against the TypeScript body (curvedWallWasm.check.ts, 1,499
+  walls and 2,296 cut sets). Warm, typical 90 degree wall (three layers, two openings) TypeScript 0.15 ms against the module
+  0.33 ms; long 340 degree wall 0.44 against 0.95. Likely cost: each call copies its numbers in and the plan's objects out
+  as wire values, and the wall's plan (a few hundred items on a long wall) is built as one Value; the cuts op runs
+  once per validation (readyOf on each keystroke and join pass), so it adds a crossing each time.
 - geom render scene sloping test (module 86, op 8603, 2026-12-19): the made-up 1,000,000-triangle scene, grid 48, best of
   three warm (renderBuildWasm.check.ts): before, TypeScript 758 ms against the module 558 ms; after, TypeScript 773 ms
   against 49 ms. The module painted each triangle's grid cells one by one (several hundred a triangle there); it now
