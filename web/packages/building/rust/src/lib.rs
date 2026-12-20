@@ -38,6 +38,7 @@ pub mod roof_shape;
 pub mod sheet_border;
 pub mod space_label;
 pub mod space_walls;
+pub mod exterior_dims;
 pub mod wall_polys;
 pub mod wall_rooms;
 pub mod wall_framer;
@@ -74,6 +75,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         30 => ramp::call(own, &input),
         31 => curved_joins::call(own, &input),
         32 => dormer::call(own, &input),
+        33 => exterior_dims::call(own, &input),
         4 => space_walls::call(own, &input),
         5 => wall_rooms::call(own, &input),
         6 => space_label::call(own, &input),

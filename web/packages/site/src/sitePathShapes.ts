@@ -11,7 +11,7 @@ import { wasm } from "./wasm.ts";
 // to a section, at and z pairs for a profile, and each transverse profile as its station then off and rise pairs.
 
 /** A section list as seven numbers a section: at, the centre, the left and the right. */
-function flatSections(sections: readonly Section[]): Float64Array {
+export function flatSections(sections: readonly Section[]): Float64Array {
   const f = new Float64Array(sections.length * 7);
   sections.forEach((s, i) => f.set([s.at, s.c.x, s.c.y, s.left.x, s.left.y, s.right.x, s.right.y], i * 7));
   return f;
@@ -25,7 +25,7 @@ function sectionsOf(f: Float64Array): Section[] {
   return out;
 }
 
-function flatProfile(profile: readonly ProfilePoint[]): Float64Array {
+export function flatProfile(profile: readonly ProfilePoint[]): Float64Array {
   const f = new Float64Array(profile.length * 2);
   profile.forEach((p, i) => {
     f[2 * i] = p.at;
@@ -40,7 +40,7 @@ function profileOf(f: Float64Array): ProfilePoint[] {
   return out;
 }
 
-function flatCrosses(crosses: readonly CrossProfile[]): Float64Array[] {
+export function flatCrosses(crosses: readonly CrossProfile[]): Float64Array[] {
   return crosses.map((c) => {
     const f = new Float64Array(1 + c.points.length * 2);
     f[0] = c.at;

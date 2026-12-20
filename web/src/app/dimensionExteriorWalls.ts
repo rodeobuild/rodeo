@@ -7,7 +7,8 @@
 
 import { attempt, setSelection } from "./commands.ts";
 import { frameLayout, linearDrawing, dimensionValue, type DimensionFrame } from "./dimension.ts";
-import { exteriorChains, type ExteriorOptions, type ExteriorWall } from "./exteriorDims.ts";
+import { exteriorChains, type ExteriorOptions, type ExteriorWall } from "@rodeo.build/building/exteriorDims";
+import { startBuildingWasm } from "./buildingWasm.ts";
 import { colorMatcher } from "./pdfImport.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
@@ -86,6 +87,7 @@ export async function dimensionExteriorWalls(): Promise<void> {
     if (!footprint) continue;
     walls.push({ start: w.start, end: w.end, footprint, openings: s.wallOpenings(obj.id) });
   }
+  startBuildingWasm();
   const chains = exteriorChains(walls, o);
   if (typeof chains === "string") {
     toast(`Dimension Exterior Walls: ${chains}.`, "info");

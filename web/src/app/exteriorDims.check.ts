@@ -1,6 +1,6 @@
 // npx tsx src/app/exteriorDims.check.ts
 import type { Pt } from "@rodeo.build/vwx";
-import { exteriorChains, type ExteriorChain, type ExteriorOptions, type ExteriorWall } from "./exteriorDims.ts";
+import { exteriorChains, type ExteriorChain, type ExteriorOptions, type ExteriorWall } from "@rodeo.build/building/exteriorDims";
 
 let failed = 0;
 const ok = (cond: boolean, what: string): void => {
