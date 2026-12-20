@@ -1517,3 +1517,28 @@ objects or are string work the module would only copy.
   crewEstimate and the turn and distance helpers. They are a few lines each and build strings.
 - Not handled: a piece id that is an inherited key of a plain object ("constructor", "toString") reads the inherited
   value in the TypeScript bodies, and the table reads it as NaN. The checks use no such ids.
+
+## Theatre patch: DMX sums (team U, 2026-12-20; stage module 54, ops 5401 to 5405)
+
+`dmxPatch.ts` moved into `stage/src/dmxPatch.ts` with its `...Ts` bodies, and the helpers it needs (`UNIVERSE_SIZE`,
+`spanOf`, `isPatched`, `compareText`) moved with it: the editor's `patch.ts` imports and re-exports them, and the editor's
+`dmxPatch.ts` is a one-line re-export. Rust: `stage/rust/src/dmx_patch.rs`.
+- Ops: patchIssues 5401 (the problems, in the order the TypeScript adds them), universeCells 5402 (each address's state),
+  patchRun 5403 (each row's channel number, universe and address, and the devices it lands on), freeStart 5404, and
+  nextConflict 5405 (the scan; patch order is sorted in TypeScript). Strings stay in TypeScript: a channel's trimmed text and
+  an id each cross as a code, so duplicate ids find the same row a Map of the rows finds (the last one).
+- Left as TypeScript: patchOrder and the sorts (they compare channels with `naturalCompare`, which is localeCompare with
+  ICU options, not portable to Rust), unpatched, nextChannel, universeCells' id lists (strings), patchRun's row objects
+  (the spreads keep each row's keys in order).
+- Checks: `stage/src/dmxPatchWasm.check.ts`: 20,848 comparisons, 10,424 module answers (7,990 problems and 97 landed
+  devices among them), 0 differences against `dmxPatchTs` bodies and main's `dmxPatchMain.ref.ts` (frozen, with the four
+  helpers it used). Seeded rows: unpatched devices (universe or address 0 or NaN), addresses on both sides of 512,
+  footprints of 0 to 600 and fractions, channels with spaces, blanks and duplicates, repeated ids, runs with every field
+  choice and odd starts and increments, missing ids, skip sets, spans of 0, fractions and NaN. The editor's
+  `dmxPatch.check.ts` and `patch.check.ts` pass.
+- Timings (2,000 rows, best of three warm): patchIssues 561 µs TypeScript against 791 µs module; universeCells 142 against
+  150 µs; nextConflict 5,245 against 5,307 µs (both dominated by the TypeScript sort); freeStart 59 against 84 µs.
+- Weak points: patchIssues and freeStart are slower in the module. patchIssues' work is small (the inner loop stops at the
+  first device past the address), and the module's events come back to be replayed into Sets in TypeScript, which costs
+  as much as the pairs did. freeStart builds a 514-entry table per universe in the module as the TypeScript does, and its
+  call crosses the rows. nextConflict's module part is a scan over flags; the sort decides its time.

@@ -5,11 +5,10 @@
 // as 1), and the gap is spare addresses left after each one. Left out: DMX merges, a console's own cue
 // numbering and remote devices.
 
-import { naturalCompare, type Fixture } from "@rodeo.build/stage/fixture";
+import { type Fixture } from "@rodeo.build/stage/fixture";
+import { compareText, isPatched, spanOf, UNIVERSE_SIZE } from "@rodeo.build/stage/dmxPatch";
 import { DEFAULT_STAGE, toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
 
-/** Addresses in one DMX universe. */
-export const UNIVERSE_SIZE = 512;
 
 /** The order a patch or a numbering runs in. */
 export type PatchOrder = "position" | "channel" | "unit";
@@ -74,16 +73,6 @@ export function counted(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 
-/** Addresses an instrument takes: its footprint, and 1 where it has none. */
-export function spanOf(f: Pick<Fixture, "footprint">): number {
-  return Math.max(1, Math.round(f.footprint));
-}
-
-/** Whether an instrument is patched: a universe and an address, neither 0. */
-export function isPatched(f: Pick<Fixture, "universe" | "address">): boolean {
-  return f.universe > 0 && f.address > 0;
-}
-
 /** The absolute DMX address of a universe and address: universe 2 address 10 is 522. */
 export function absoluteOf(universe: number, address: number): number {
   return (universe - 1) * UNIVERSE_SIZE + address;
@@ -97,14 +86,6 @@ export function universeOf(absolute: number): number {
 /** The address within its universe, 1 to 512, of an absolute DMX address. */
 export function addressOf(absolute: number): number {
   return ((absolute - 1) % UNIVERSE_SIZE) + 1;
-}
-
-/** Natural order of two texts, with a blank one after any other: unnamed things go last. */
-export function compareText(a: string, b: string): number {
-  const x = a.trim();
-  const y = b.trim();
-  if (x === "" || y === "") return x === y ? 0 : x === "" ? 1 : -1;
-  return naturalCompare(x, y);
 }
 
 /** What an instrument is called on paper: "Ch 12 · 1st Electric · Unit 3 · Profile 26°". */
@@ -220,3 +201,6 @@ export function universeMap(list: readonly Fixture[]): UniverseInfo[] {
       return { universe, blocks, used, free: UNIVERSE_SIZE - used };
     });
 }
+
+// The four helpers now live in @rodeo.build/stage (dmxPatch.ts), which the DMX sums use too; patch.ts keeps exporting them.
+export { compareText, isPatched, spanOf, UNIVERSE_SIZE };
