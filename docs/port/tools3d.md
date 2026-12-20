@@ -1,0 +1,38 @@
+# 3D modelling tools
+
+Claimed by: —
+Paths: `web/src/app/tools/pushPull.ts` `web/src/app/tools/solidEdit.ts` `web/src/app/tools/deform.ts` `web/src/app/tools/analysis.ts` `web/src/app/tools/attrmap3d.ts` `web/src/app/tools/chainExtrude.ts` `web/src/app/tools/loftSurface.ts` `web/src/app/tools/machine.ts` `web/src/app/tools/fasteners.ts` `web/src/app/tools/extract.ts`
+Crates: geom (30 solid tools, solids3d, solidOps, loft, chain extrude, extract, deform, analysis), machine, building, stage.
+
+## Brief
+
+Push/Pull and Solid Edit run in geom module 30 (ops 3003–3007). Left: attribute mapping on solids (attrmap3dMath, 224 lines, planned for geom module 29), the deform and
+analysis tools' remaining TypeScript, chain extrude's plan preview, and the loft tool's curve pick. Start with
+attrmap3d, then chain extrude.
+
+## Items
+
+- [x] ✅ **Push/Pull** — `web/src/app/tools/pushPull.ts` — geom 30 (3003–3005) — `web/packages/geom/src/solidToolsWasm.check.ts` — ring lines, slabs, above-layer test
+- [x] ✅ **Solid Edit** — `web/src/app/tools/solidEdit.ts` — geom 30 (3006–3007) — `web/packages/geom/src/solidToolsWasm.check.ts` — edge picks, sheet lines; op 3007 hands 220 of 3,000 made-up cases back to TypeScript
+- [ ] ⬜ **Attribute mapping on solids** — `web/src/app/tools/attrmap3d.ts` — — — — `web/packages/geom/src/attrmap3dMath.ts` (224 lines) and the tool's per-face mapping loops; planned geom module 29
+- [ ] 🟡 **Deform** — `web/src/app/tools/deform.ts` — geom deformShapes deformed, deformedAround — `web/packages/geom/src/deformShapesWasm.check.ts` — the tool's own TS not yet read in full
+- [ ] 🟡 **Solid analysis** — `web/src/app/tools/analysis.ts` — geom analysisShapes — `web/packages/geom/src/analysisShapesWasm.check.ts` — the tool's own TS not yet read in full
+- [ ] 🟡 **Chain extrude** — `web/src/app/tools/chainExtrude.ts` — geom chainExtrudeShapes chainSolids 901 — `web/packages/geom/src/chainExtrudeShapesWasm.check.ts` — chainPath, chainPlan, chainSections, chainRibs, ribTriangles (~150 lines) on every plan preview; the face flatten loop
+- [ ] 🟡 **Loft surface** — `web/src/app/tools/loftSurface.ts` — geom loftShapes — `web/packages/geom/src/loftShapesWasm.check.ts` — curveUnder (screen-distance scan over every curve segment per pointer move) and aligned
+- [x] ✅ **Machine parts** — `web/src/app/tools/machine.ts` — machine (13 shape modules), geom solids3d — `web/packages/machine/src/machineShapesWasm.check.ts` — hiddenParts dash loops, shaftOf, small
+- [x] ✅ **Fasteners** — `web/src/app/tools/fasteners.ts` — machine fastenerShapes — `web/packages/machine/src/fastenerShapesWasm.check.ts` — size lookups
+- [x] ✅ **Structural shapes** — `web/src/app/tools/structural.ts` — building structuralShapes — `web/packages/building/src/structuralWasm.check.ts` — small checks
+- [x] ✅ **Rigging** — `web/src/app/tools/rigging.ts` — stage rigShapes, rigSolids — `web/packages/stage/src/rigShapesWasm.check.ts` — counts
+- [x] ✅ **Planning fixtures** — `web/src/app/tools/planning.ts` — site planShapes — `web/packages/site/src/planShapesWasm.check.ts` — area label
+- [x] ✅ **HVAC** — `web/src/app/tools/hvac.ts` — building hvacShapes — `web/packages/building/src/hvacWasm.check.ts` — small
+- [x] ✅ **Align to plane** — `web/src/app/tools/alignPlane.ts` — geom alignPlaneShapes — `web/packages/geom/src/alignPlaneShapesWasm.check.ts` — upOf
+- [x] ✅ **Torus** — `web/src/app/tools/torus.ts` — geom solids3d — `web/packages/geom/src/solids3dWasm.check.ts` — nothing left
+- [x] ✅ **Extract curves and faces** — `web/src/app/tools/extract.ts` — geom extractShapes, solidOps — `web/packages/geom/src/extractShapesWasm.check.ts` — triangle flatten loops
+- [ ] ➖ **Thin 3D tools** — `web/src/app/tools/locus3d.ts`, `web/src/app/tools/poly3d.ts`, `web/src/app/tools/navigate3d.ts`, `web/src/app/tools/camera.ts`, `web/src/app/tools/cylinder.ts`, `web/src/app/tools/solidTool.ts`, `web/src/app/tools/light.ts` — — — — UI, camera, picking, glue over routed calls
+
+## Weak points
+
+## Notes
+
+Team Z found unbounded `divide` recursion in solid.rs and solidOps.ts (Solid Edit's subdivision): bounded in neither
+language; a depth limit needs the same change on both sides.

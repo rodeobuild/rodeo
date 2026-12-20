@@ -1,0 +1,35 @@
+# Render, movies and pictures
+
+Claimed by: —
+Paths: `web/src/features/render`
+Crates: geom (22 panorama, 23 camera paths, render build, BVH, pack faces), astro (5 sky), raster (1906 unpremultiply).
+
+## Brief
+
+The heavy render maths (BVH, scene build, sky, panorama, camera paths) is in Rust. Left: the HDR encoder (a per-pixel
+pass on every HDR still), the scene build's per-triangle owner loop and per-vertex UVs, the pack job's face gather,
+and the camera set-up for spins and movies. Start with the HDR encoder and the scene build loops.
+
+## Items
+
+- [ ] ⬜ **HDR encoder** — `web/src/features/render/hdr.ts` — — — — encodeHdr, HdrWriter.row, encodeChannel: per-pixel RGBE and run-length on HDR still export; ~120 lines
+- [ ] 🟡 **Scene build triangle owners** — `web/src/features/render/sceneBuilder.ts` — geom renderBuild (compactCopy, libraryAttributesOf, runsOfTriangles, slopingOf) — `web/packages/geom/src/renderBuildWasm.check.ts` — TS left: trianglesOwners per-triangle loop and libraryAttributes per-vertex UV and tangent maths; per scene build
+- [ ] 🟡 **Pack job face gather** — `web/src/features/render/pack.ts` — geom packFaces remapFaces — `web/packages/geom/src/packFacesWasm.check.ts` — packFace per-vertex position and UV gather (~25 lines) per pack
+- [ ] 🟡 **Camera paths: spin and fit** — `web/src/features/render/animationPath.ts` — geom 23 (2301–2313) — `web/packages/geom/src/animationPathWasm.check.ts` — spinPath and fitDistance still TS, with the keyframe edits; on edit
+- [ ] 🟡 **Movie orbit and spin set-up** — `web/src/features/render/movie.ts` — — — — selectionBounds parent loop, orbitOf, spinOf, geom cutting pathOf (no Rust); per Create Movie; ~70 lines
+- [x] ✅ **Panorama unroll** — `web/src/features/render/panorama.ts` — geom 22 (2201) — `web/packages/geom/src/panoramaWasm.check.ts` — 4096 × 2048 in 350 ms against 1,150
+- [x] ✅ **Sky texture** — `web/src/features/render/sky.ts` — astro 5 (501, 502) — `web/packages/astro/src/skyWasm.check.ts` — sunColour, skyParams, rgbOf are a few sums
+- [x] ✅ **Render layers' unpremultiply** — `web/src/features/render/passes.ts` — raster 1906 — `web/packages/raster/src/unpremultiplyWasm.check.ts` — farthestAlongView and hashColour are tiny
+- [x] ✅ **Animation path object** — `web/src/features/render/animationPathObject.ts` — geom 23 — `web/packages/geom/src/animationPathWasm.check.ts` — ring and drawInto are drawing glue
+- [x] ✅ **BVH build** — `web/src/features/render/bvh.worker.ts` — geom bvhBuild — `web/packages/geom/src/bvhBuildWasm.check.ts` — worker glue only
+- [ ] ➖ **Finish passes** — `web/src/features/render/finish.ts` — — — — depthNoise, edgeFar, whiteBalance are a few sums
+- [ ] ➖ **GPU engines, viewers and cloud** — `web/src/features/render/gpuEngine.ts`, `web/src/features/render/finalRender.ts`, `web/src/features/render/still.ts` — — — — THREE, shaders, DOM, network: viewer, motion, pathtrace, live, post, ssr, camera, batch, cloud, ai, studio and library UI
+
+## Weak points
+
+- Physical sky, 512 columns: 46 ms in the module against 32 in TypeScript.
+- cameraAt one call at a time over 10,000: 172 ms against 74 (cameraAtMany in one call is level, 77).
+
+## Notes
+
+finalRender.ts was read by function list only.

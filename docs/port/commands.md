@@ -1,0 +1,50 @@
+# Editing commands and calculators
+
+Claimed by: —
+Paths: `web/src/app`
+Crates: geom (21 Make 2D, 24 calculators, loft and Power Pack), building (roofs, spaces, massing, adjacency, framing), site (retaining walls).
+
+## Brief
+
+The menu commands under web/src/app that no other section owns. Most of the big ones route their shapes through
+building, geom and site. Left: per-pixel image effects (every slider change), the PNG quantiser, the engineering
+calculators (beam statics, section properties, conductors, conduits), align and distribute, and the building
+package helpers still in TypeScript (roof solid faces, space drawing, massing rings, adjacency scores). Start with the
+image effects and the quantiser (per-pixel), then the building helpers, then the dialogs' maths.
+
+## Items
+
+- [ ] ⬜ **Image effects** — `web/src/app/imageAdjust.ts` — — — — applyEffects, tone, boxPass, blurred, sharpen, soften: per-pixel loops on each slider change; ~150 lines
+- [ ] ⬜ **PNG colour quantise** — `web/src/app/pngQuantise.ts` — — — — quantise: per-pixel palette reduction on PNG export and compress; ~110 lines
+- [ ] ⬜ **Compress images transparency scans** — `web/src/app/compressImages.ts` — — — — hasClear, mayBeClear scan pixels; each compress run
+- [ ] 🟡 **Roof creation** — `web/src/app/createRoof.ts` — building roofShapes (1–9), wallPolys 453 — `web/packages/building/src/roofShapesWasm.check.ts` — buildRoof's solid-face builder in `web/packages/building/src/roofShapes.ts` (~120 lines) still TS; each follow of the roof spec
+- [ ] 🟡 **Spaces** — `web/src/app/spaces.ts` — building spaceWalls, wallPolys, spaceRooms; vwx space — `web/packages/building/src/spaceRoomsWasm.check.ts` — drawSpace, reshapeSpace, labelPoint in `web/packages/building/src/spaceDraw.ts` (134 lines, no Rust) and the perimeter loop in figuresOf; per command
+- [ ] 🟡 **Massing model** — `web/src/app/massingModel.ts` — building massingShapes (floorLevels 2201) — `web/packages/building/src/massingShapesWasm.check.ts` — massing, limitsRing, shadowRings, floorUsages still TS; when the spec changes
+- [ ] 🟡 **Adjacency diagrams** — `web/src/app/adjacency.ts` — building adjacencyShapes (1501, 1502) — `web/packages/building/src/adjacencyWasm.check.ts` — linkEnds, adjacencyScore, fingerprint still TS; site planShapes spaceOf unconfirmed
+- [ ] 🟡 **Power Pack surfaces** — `web/src/app/powerPack.ts` — geom loftShapes 402–403, powerPackShapes 601–613, solidOps 514 — `web/packages/geom/src/powerPackShapesWasm.check.ts` — openSurface's stitched and rimEdges helpers still TS; per command
+- [ ] 🟡 **Retaining wall** — `web/src/app/retainingWall.ts` — site retainingShapes 1901–1904, sitePathShapes — `web/packages/site/src/retainingShapesWasm.check.ts` — withSlivers, heightBy, movedPart, partHeight are small; on wall edits
+- [x] ✅ **Wall framer** — `web/src/app/wallFramer.ts` — building wallFramerShapes 301–303 — `web/packages/building/src/wallFramerShapesWasm.check.ts` — an opening-bounds loop and pieceLength left, small
+- [x] ✅ **Roof face** — `web/src/app/roofFace.ts` — building roofFaceShapes 101–106 — `web/packages/building/src/roofFaceShapesWasm.check.ts` — dialog and document glue left
+- [x] ✅ **Make 2D** — `web/src/app/make2d.ts` — geom 21 (2101) — `web/packages/geom/src/unseenPartsWasm.check.ts` — hidden-part maths in one call
+- [x] ✅ **Calculators** — `web/src/app/calculators.ts` — geom 24 (2401–2407) — `web/packages/geom/src/calculatorMathsWasm.check.ts` — belts, chains, triangles, areas
+- [ ] ⬜ **Simple beam statics** — `web/src/app/simpleBeam.ts` — — — — loadsOf, supportsOf, solveBeam; each dialog input change; ~130 lines
+- [ ] ⬜ **Section properties** — `web/src/app/engineeringProperties.ts` — — — — polygonSection (moments), ellipseSection, sectionOf; dialog and centroid command; ~80 lines
+- [ ] ⬜ **Conductor sizing** — `web/src/app/conductorSizing.ts` — — — — solveConductor, kAt, approxAwg; each dialog edit
+- [ ] ⬜ **Conduit fill** — `web/src/app/conduitSizing.ts` — — — — suggestedFill, conduitFor; each dialog edit
+- [ ] ⬜ **Align and distribute** — `web/src/app/alignDistribute.ts` — — — — alignAxis, distributeAxis, alignDistributeRows, axisRow; per command; ~180 lines
+- [ ] ⬜ **Align by increment** — `web/src/app/alignIncrement.ts` — — — — incrementMoves; per command
+- [ ] ⬜ **Scale objects maths** — `web/src/app/scaleObjectsMath.ts` — — — — per-point scaling for Scale Objects; not read yet
+- [ ] ⬜ **Building write** — `web/src/app/buildingWrite.ts` — — — — writeBuilding (~415 lines), slabRing, boxUvs, areaOf, alikeCorners: building model to drawing shapes; on generate; one-off but large
+- [ ] ➖ **Command dialogs and glue** — `web/src/app/scaleObjects.ts`, `web/src/app/segments.ts`, `web/src/app/dividingLines.ts`, `web/src/app/coincident.ts`, `web/src/app/modifyByRecord.ts`, `web/src/app/organization.ts`, `web/src/app/detailScrewTables.ts`, `web/src/app/purge.ts`, `web/src/app/multipleViewports.ts` — — — — dialogs, data tables, a few divisions, document walks
+
+## Weak points
+
+- Calculators, per call: beltCenter 245 ns against 282 in TypeScript, chainCenter 8 ns against 311, solveTriangle (sss)
+  94 ns against 978 (the crossing on a one-off dialog sum).
+
+## Notes
+
+Not opened yet (the next survey of this section): createJoists, roofFramer, surfaceArray, stationOnPolyline,
+textAlongPath, duplicateAlongPath, joinFillet, textToPolylines, cutSection, siteView, rotate3d, georef,
+simplifyPolys, simplify3DPolygons, simplifyMesh, boundary, pillar, beams, leaderLines, radiusPolyline, outlines,
+alignDistribute3d, extrudeAlongPath, helixSpiral (all under web/src/app). Each needs a line.

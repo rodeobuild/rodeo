@@ -22,4 +22,9 @@ Formats are moving one by one into packages others can use, in `web/packages/<na
 
 The packages are being ported to Rust one at a time, each keeping its TypeScript: [web/packages/RUST.md](web/packages/RUST.md) has the layout, the porting rules (same values to the bit) and the checks. After changing a package's Rust, rebuild its `.wasm` (`npx tsx scripts/rust.ts build <name>`) in the same commit.
 
+The port's work list is the port ledger, [docs/port/](docs/port/README.md): one page per section, a line per piece of
+work, ticked when it runs in Rust with a check. A session porting anything takes a section there (its `Claimed by:` line),
+follows [docs/port/HANDOFF.md](docs/port/HANDOFF.md), ticks the lines it finishes and runs
+`node web/scripts/port-ledger.ts write` before committing.
+
 This repository is public: never name, quote or describe a private sample file, its layers, text or client in the ledger or anywhere else; call it "a private sample".

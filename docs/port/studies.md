@@ -1,0 +1,46 @@
+# Studies (sun, moon, tide, climate, ground)
+
+Claimed by: —
+Paths: `web/src/features/studies` `web/src/features/sunstudy`
+Crates: site (30 draw kit, 31–39 study kinds; the astro-backed helpers in the dispatcher), astro.
+
+## Brief
+
+Each study kind draws its diagram from astro maths (already Rust) and its own geometry (being moved, one kind per site
+module; nine kinds are in site modules 31–39). Next: tide forces, tide levels, tide chart and shadow plan, then the
+kinds whose astro helpers are routed but whose own drawing is still TypeScript (moon cycle, moon year, soil profile,
+sun chart, sun path). A frame rarely gets faster: the time is in astro.wasm and drawLayer's hatching (Weak points).
+
+## Items
+
+- [x] ✅ **Draw kit** — `web/packages/site/src/draw.ts`, `web/packages/site/src/kit.ts` — site 30 (3001–3006) — `web/packages/site/src/drawKitWasm.check.ts` — arcs, sectors, boxes, text corners, moon limb, sun rays
+- [x] ✅ **Wind rose** — `web/src/features/studies/kinds/windRose.ts` — site 31 (3101) — `web/packages/site/src/studies/windRoseWasm.check.ts` — percentsOf, niceMax, prevailingIndex are tiny
+- [x] ✅ **Climate chart** — `web/src/features/studies/kinds/climateChart.ts` — site 32 (3201) — `web/packages/site/src/studies/climateChartWasm.check.ts` — scales, summary, points and bars moved; rainTicksOf (eight numbers) stays
+- [x] ✅ **Ground block** — `web/src/features/studies/kinds/groundBlock.ts` — site 33 (3301) — `web/packages/site/src/studies/groundBlockWasm.check.ts` — thicknesses and every face's corners moved; drawLayer's hatching is the next line
+- [x] ✅ **Soil triangle and texture** — `web/src/features/studies/kinds/soilTriangle.ts` — site 34 (3401) — `web/packages/site/src/studies/soilTriangleWasm.check.ts` — classes, centres, chord widths, grid and samples moved; labels and colours stay
+- [x] ✅ **Daylight** — `web/src/features/studies/kinds/daylight.ts` — site 35 (3501) — `web/packages/site/src/studies/daylightWasm.check.ts` — own drawing (labels, pens, words) stays in the kind
+- [x] ✅ **Moon phases** — `web/src/features/studies/kinds/moonPhases.ts` — site 36 (3601–3603) — `web/packages/site/src/studies/moonPhasesWasm.check.ts` — own drawing (labels, pens, words) stays in the kind
+- [x] ✅ **Moon path** — `web/src/features/studies/kinds/moonPath.ts` — site 37 (3701) — `web/packages/site/src/studies/moonPathWasm.check.ts` — own drawing (labels, pens, words) stays in the kind
+- [x] ✅ **Ground section** — `web/src/features/studies/kinds/groundSection.ts` — site 38 (3801) — `web/packages/site/src/studies/groundSectionWasm.check.ts` — own drawing (labels, pens, words) stays in the kind
+- [x] ✅ **Sun section** — `web/src/features/studies/kinds/sunSection.ts` — site 39 (3901) — `web/packages/site/src/studies/sunSectionWasm.check.ts` — own drawing (labels, pens, words) stays in the kind
+- [ ] ⬜ **Ground layer hatching** — `web/packages/site/src/ground.ts` — — — — drawLayer's material fills and hatching plus the grass: most of a ground block frame (0.85 ms)
+- [ ] ⬜ **Tide forces** — `web/src/features/studies/kinds/tideForces.ts` — — — — mostly label placement over the sea outline (seaOutline is routed)
+- [ ] ⬜ **Tide levels** — `web/src/features/studies/kinds/tideLevels.ts` — — — — astro tide and site ground are routed; own drawing TS
+- [ ] ⬜ **Tide chart** — `web/src/features/studies/kinds/tideChart.ts` — site tideSeries (routed) — — — 12 ms a frame, almost all in astro's tide calls
+- [ ] ⬜ **Shadow plan** — `web/src/features/studies/kinds/shadowPlan.ts` — site shadowGrid, astro grid (routed) — — — 33 ms a frame, almost all in astro's grid trace
+- [ ] 🟡 **Sun chart** — `web/src/features/studies/kinds/sunChart.ts` — site sunSweep (routed) — `web/packages/site/src/sunSweepWasm.check.ts` — own drawing still TS
+- [ ] 🟡 **Sun path** — `web/src/features/studies/kinds/sunPath.ts` — site sunCurves (routed) — `web/packages/site/src/sunCurvesWasm.check.ts` — own drawing still TS
+- [ ] 🟡 **Moon cycle** — `web/src/features/studies/kinds/moonCycle.ts` — astro moonPhase (routed) — — — own drawing still TS
+- [ ] 🟡 **Moon year** — `web/src/features/studies/kinds/moonYear.ts` — site daylight (routed) — `web/packages/site/src/daylightWasm.check.ts` — own drawing still TS
+- [ ] 🟡 **Soil profile** — `web/src/features/studies/kinds/soilProfile.ts` — site soilBoundaries (routed) — `web/packages/site/src/soilBoundariesWasm.check.ts` — own drawing still TS
+- [ ] ➖ **Study engine, driver and animation** — `web/src/features/studies/engine.ts`, `web/src/features/studies/animate.ts` — — — — driver, animateWindow, gallery, preview (canvas), agentTool; planFrames date loops are tiny
+- [ ] ➖ **Sun study bar** — `web/src/features/sunstudy/sun.ts` — — — — tiny trig; bar.ts UI; record.ts writes its GIF through codecs (ported)
+
+## Weak points
+
+- Per frame, 120 frames each (2026-12-20): tide chart 12.1 ms and shadow plan 33.0 ms, nearly all inside astro.wasm
+  (grid trace, batch sun and tide calls). The lever is in astro, or in not redrawing unchanged frames.
+- Climate chart: 0.066 ms a frame against 0.050 (six input arrays cross per frame). Draw kit: an arc of 360 degrees per
+  2,000 calls 11.8 ms against 10.4; bounds of 60 items 1.4 against 0.7.
+
+## Notes

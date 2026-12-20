@@ -1,0 +1,35 @@
+# Drawing, picking and the 3D view
+
+Claimed by: —
+Paths: `web/src/app/renderer.ts` `web/src/app/scene.ts` `web/src/app/compose.ts` `web/src/app/snap.ts` `web/src/app/hittest.ts` `web/src/app/view3d.ts` `web/src/app/renderBitmap.ts` `web/src/app/hatchEditor.ts` `web/src/app/sectionViewport.ts` `web/src/app/interiorElevation.ts` `web/src/app/rulers.ts` `web/src/app/viewControl.ts` `web/src/app/view.ts`
+Crates: geom (0 section cut, 14 snap core, 40 mesh pick, 60 snap grid, 80–81 hatch, 85 model build, bounds index), vwx (attrs, csg), stage (markers have no Rust yet).
+
+## Brief
+
+The hottest code in the editor: every redraw, pointer move and 3D frame. The big pieces are routed; what's left runs
+per object per frame (the renderer's culls and hatch frames, the snap's candidate packing, hit tests), so it's worth
+porting whole, ideally as one call per redraw rather than per object. Start with the annotation markers (540 lines of
+pure geometry in stage's markerShapes.ts with no Rust, every section redraw), then the snap candidates, then the
+renderer's per-object pass. The redraw's whole scene walk in one call is the end goal (a queued team, "redraw-whole").
+
+## Items
+
+- [ ] ⬜ **Annotation markers** — `web/packages/stage/src/markerShapes.ts` — — — — sectionMarker, sectionLine, interiorElevation, drawingLabel, legendLayout, scaleBar, slopeDimension: ~540 lines of pure geometry with no Rust; every redraw of a section or elevation viewport
+- [ ] 🟡 **Document pass: culls, hatch and tile frames** — `web/src/app/renderer.ts` — geom boundsIndex touchMask, hatchLines (visibleHatchLines, tileCellOrigins), bboxOfPoints — `web/packages/geom/src/hatchLinesWasm.check.ts` — TS left: packHatchFamilies, hatchFrame, tileFrame, sourceBox, boxTouches per-object cull, drawShadow box maths, markerPaths, gradient stops, visibleDash; every redraw, per object
+- [ ] 🟠 **Pen and pattern bit tests** — `web/src/app/renderer.ts` — vwx attrs 1240, 1241 — `web/packages/vwx/src/attrsWasm.check.ts` — drawsPenTs and fillPatternBitsTs kept in TypeScript on measurement (a crossing per object costs more than the lookup); folds into a whole-redraw call
+- [ ] 🟡 **Snap candidates and edge snap** — `web/src/app/snap.ts` — geom 14 (1400), 60 (6000, 6001), snapHeld — `web/packages/geom/src/snapCoreWasm.check.ts` — TS left: flatShape, addFlat, addArc, hitAt, prefer, packEdges, snapHitOf, align and datum logic; every pointer move
+- [ ] 🟡 **Hit testing** — `web/src/app/hittest.ts` — geom boundsIndex pickMask, rectMask; geom distToPolyline, pointInPolygon (TS bodies on purpose) — `web/packages/geom/src/boundsIndexWasm.check.ts` — TS left: onPlanLines, hitsShape, packEntries, polygon and rect-edge tests; per click and hover
+- [ ] 🟡 **Scene cull and pick bounds** — `web/src/app/scene.ts` — geom boundsIndex packShownBoxes, held layers — `web/packages/geom/src/boundsIndexHeldWasm.check.ts` — TS left: per-object fill loops in cullIndex and pickBounds, the child index, vwx holesOf (no Rust), planLinesBox; when a layer's objects change
+- [ ] 🟡 **3D view index and helpers** — `web/src/app/view3d.ts` — geom 40 (4001–4003), 85 (8501–8504) — `web/packages/geom/src/meshPickWasm.check.ts` — TS left: fillIndex (each visibility change), lightTriangles (lighter frame while moving), flatRuns, ownUvs, averageColour, buildLookGrid, nearestLamps; the rest is THREE scene set-up
+- [ ] 🟡 **Section viewport** — `web/src/app/sectionViewport.ts` — geom 0 (sectionView, nearestHit) — `web/packages/geom/src/sectionCutWasm.check.ts` — TS left in the fallback: clipRing, clipLine, straighten, chain; layout glue (sectionMeshes, nextSpot); each section redraw
+- [ ] 🟡 **Interior elevations** — `web/src/app/interiorElevation.ts` — geom 0 — `web/packages/geom/src/sectionCutWasm.check.ts` — triangle extents scan and cutRoom glue; on build and redraw
+- [ ] 🟡 **Compose: join, smooth, booleans** — `web/src/app/compose.ts` — vwx csg (unionMeshes, subtractMeshes), geom solidOps — `web/packages/geom/src/solidOpsWasm.check.ts` — TS left: chainSegments, findJoin, joinPts, sampleArc, edgeLines, polygonOf, bendable, controlVertices, joinedFaces; per command
+- [ ] ⬜ **Hatch editor preview** — `web/src/app/hatchEditor.ts` — — — — paintHatch (~70 lines) re-derives hatch lines in TS; could call hatchLines' visibleHatchLines; each preview paint
+- [x] ✅ **Bitmap and SVG render** — `web/src/app/renderBitmap.ts` — raster unmixed 2001, svg write 40–44 — `web/packages/raster/src/unmixedWasm.check.ts` — canvas glue left; one-off export
+- [ ] ➖ **Rulers** — `web/src/app/rulers.ts` — — — — canvas ticks
+- [ ] ➖ **View control widget** — `web/src/app/viewControl.ts` — — — — SVG and DOM widget
+- [ ] ➖ **View transforms** — `web/src/app/view.ts` — — — — a 2D affine; tiny
+
+## Weak points
+
+## Notes

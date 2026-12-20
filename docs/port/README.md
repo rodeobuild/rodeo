@@ -1,0 +1,77 @@
+# Rust port ledger
+
+How much of Rodeo's TypeScript runs in Rust, section by section, and what is left. It is the work list for the port:
+take a section, port its open lines, tick them, and the index below shows how far the whole port has come.
+
+The aim is speed and memory on import, export, editing and the tools. The rule is **parity first**: port whole features
+to Rust even where a piece comes out slower, write the slow spots down under the section's Weak points, and optimise
+once a feature is ported whole. A piece is never reverted or held back for being slower.
+
+How the code is laid out and the porting rules (same values to the bit, messages as codes, checks) are in
+[web/packages/RUST.md](../../web/packages/RUST.md). The file formats' own ledger is [docs/formats/](../formats/README.md).
+
+## Status marks
+
+| Mark | Meaning |
+|:-:|---|
+| ✅ | **In Rust.** The item's pure work runs in a package's module, routed from the editor, with a `*Wasm.check.ts` comparing it to the TypeScript to the bit. What stays in the editor file is session, DOM or UI glue. |
+| 🟡 | **Partly.** Some of the item's work runs in Rust and some is still TypeScript; the line names what is left. |
+| 🟠 | **Rust not used.** A checked Rust copy exists, but the editor keeps the TypeScript (measured slower, or behind a size gate). |
+| ⬜ | **Not started.** The work is still TypeScript. The line names the functions, how often they run and roughly how big they are. |
+| ➖ | **Stays TypeScript.** Nothing worth porting: UI, DOM, canvas or THREE objects, words, a third-party engine, or a few sums. |
+
+Each line reads:
+
+```
+- [ ] ⬜ **Wall crossings** — `web/src/app/tools/split.ts` — geom 26 (2603) — `web/packages/geom/src/toolHitsWasm.check.ts` — every pointer move; 40 lines
+```
+
+The parts after the name are the files, where it runs in Rust (package, module and ops, or —), its check (or —) and a
+short note. Only ✅ lines are ticked (`[x]`), and a ✅ line names its check.
+
+## Taking a section
+
+1. Pick a section in the index with open lines and no one in **Claimed by**. Put your branch on its page's
+   `Claimed by:` line and commit that first, so two sessions don't take the same section.
+2. Give the session [HANDOFF.md](HANDOFF.md) and the section's page. The page's **Brief** says what to port first.
+3. Port the open lines, best first. For each line you finish: change its mark, tick it, name its check and its module
+   and ops. Each slow spot you measure goes under **Weak points** (what, TypeScript ms against module ms, why).
+4. Run `node web/scripts/port-ledger.ts write`, which checks every page and rewrites the index, and commit the page with
+   the code.
+5. When the section has no open lines, set `Claimed by: —`.
+
+**Unsurveyed** counts files under a section's paths that have real compute (many loops and maths) and that no line
+names yet. Each needs a line, even a ➖ one, so the count of what is left is honest. List them with
+`node web/scripts/port-ledger.ts unsurveyed <section>`.
+
+This repository is public. Never name, quote or describe a private sample file, its layers, its text or its client;
+call it "a private sample".
+
+## Index
+
+<!-- index:start -->
+Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
+
+18 sections, 297 lines: 97 ✅, 77 🟡, 6 🟠, 67 ⬜, 50 ➖. **39% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+
+| Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|---|
+| [Agents' drawing tools](agents.md) | 6 | 1 | 2 | 0 | 0 | 3 | 33% |  |  |
+| [Building objects](building.md) | 22 | 12 | 2 | 0 | 7 | 1 | 57% |  |  |
+| [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 1 | 6 | 0 | 3 | 1 | 10% |  |  |
+| [Editing commands and calculators](commands.md) | 22 | 4 | 6 | 0 | 11 | 1 | 19% |  |  |
+| [Dimensions and measuring](dims.md) | 7 | 2 | 3 | 0 | 0 | 2 | 40% |  |  |
+| [File formats (readers and writers)](formats.md) | 11 | 1 | 0 | 5 | 4 | 1 | 10% |  |  |
+| [Imports, exports and conversion placement](import.md) | 12 | 1 | 6 | 0 | 2 | 3 | 11% |  |  |
+| [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 11 | 6 | 0 | 0 | 2 | 3 | 75% |  |  |
+| [Python scripts](python.md) | 7 | 0 | 0 | 0 | 2 | 5 | 0% |  |  |
+| [Pixel editing (raster)](raster.md) | 12 | 1 | 0 | 0 | 11 | 0 | 8% |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines) |
+| [Drawing, picking and the 3D view](redraw.md) | 15 | 1 | 8 | 1 | 2 | 3 | 8% |  |  |
+| [Render, movies and pictures](render.md) | 12 | 5 | 4 | 0 | 1 | 2 | 50% |  |  |
+| [Site, terrain and site context](site.md) | 8 | 1 | 5 | 0 | 0 | 2 | 17% |  |  |
+| [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 10 | 5 | 0 | 5 | 2 | 50% |  |  |
+| [Theatre and events](theatre.md) | 42 | 10 | 14 | 0 | 11 | 7 | 29% |  |  |
+| [2D drawing tools](tools2d.md) | 48 | 30 | 12 | 0 | 5 | 1 | 64% |  |  |
+| [3D modelling tools](tools3d.md) | 17 | 11 | 4 | 0 | 1 | 1 | 69% |  |  |
+| [Interface (stays TypeScript)](ui.md) | 12 | 0 | 0 | 0 | 0 | 12 | — |  |  |
+<!-- index:end -->

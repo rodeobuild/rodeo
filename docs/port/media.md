@@ -1,0 +1,30 @@
+# Timelapse, embeds, Photoshop, branches and plug-ins
+
+Claimed by: —
+Paths: `web/src/features/timelapse` `web/src/features/embed` `web/src/features/photoshop` `web/src/features/xray` `web/src/features/branches` `web/src/features/landmark` `web/src/features/plugins` `web/src/features/vwplugins` `web/src/features/usdz`
+Crates: codecs (1600–1601 GIF), psd, branches, xray, site (landmark shapes).
+
+## Brief
+
+Mostly done. Left: the USDZ export's scene build (per-vertex bounds, normals and UVs on every export) and the plug-in
+host's mesh digests. Port USDZ first.
+
+## Items
+
+- [ ] ⬜ **USDZ scene build** — `web/src/features/usdz/model.ts` — — — — layerStats, extend, unionOf, fillGroup, unitNormal, boxUv over every vertex; per export; ~200 lines
+- [ ] ⬜ **Plug-in mesh digests** — `web/src/features/plugins/meshes.ts` — — — — hashWords, partDigest, objectDigest, meshDigests over vertex words; per plug-in call; ~80 lines
+- [x] ✅ **Timelapse GIF** — `web/src/features/timelapse/encode.ts` — codecs 1600–1601 — `web/packages/codecs/src/gifWasm.check.ts` — 100 frames 67 s against gifenc's 235; 225 frames peak 215 MB against 318; byte-identical
+- [x] ✅ **Embed turning picture** — `web/src/features/embed/preview.ts` — codecs 1600–1601 — `web/packages/codecs/src/gifWasm.check.ts` — same encoder
+- [x] ✅ **Photoshop open and save** — `web/src/features/photoshop/open.ts` — psd — `web/packages/psd/src/psdWasm.check.ts` — palettes are UI
+- [x] ✅ **Branches compare and merge** — `web/src/features/branches/compare.ts` — branches — `web/src/features/branches/mergeWasm.check.ts` — merge flow, blame view and requests are UI
+- [x] ✅ **X-ray** — `web/src/features/xray/analyse.ts` — xray — `web/src/features/xray/xrayWasm.check.ts` — dialog is UI
+- [x] ✅ **Landmark shapes** — `web/src/features/landmark/areas.ts` — site landmarkShapes, stage detailShapes — `web/packages/site/src/landmarkShapesWasm.check.ts` — tree, plant, massing and schedules wrap routed calls
+- [ ] ➖ **Plug-in host and sandbox** — `web/src/features/plugins/host.ts` — — — — dispatch, bootstrap, worker, editor, manager
+- [ ] ➖ **Workspace plug-ins** — `web/src/features/vwplugins/index.ts` — — — — event loop, runner, tiny pose transforms
+- [ ] ➖ **USDZ export dialog** — `web/src/features/usdz/export.ts` — — — — dialog and text
+
+## Weak points
+
+## Notes
+
+branches/units.ts (19 maths lines) was not read in full.

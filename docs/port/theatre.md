@@ -1,0 +1,71 @@
+# Theatre and events
+
+Claimed by: —
+Paths: `web/src/features/theatre`
+Crates: stage (modules 3 coverage image, 15 circuits, 17 cable ways, 49 photometry, 52 shop, 53 transitions, 54 DMX patch, 55 magic sheet; the rest in the dispatcher), qr.
+
+## Brief
+
+Most theatre maths already runs in stage.wasm. What's left is per-pointer-move hit tests and placement in ConnectCAD
+(equipment, devices), the patch wizard's conflict and universe maps (every wizard change), and one-off report and
+export builders. Start with ConnectCAD equipment placement and the schematic's device hit test, then the patch
+wizard, then the label sheet and checks; reports and MVR/USITT exports last. Some stage modules the editor calls have
+no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): porting their functions moves lines here.
+
+## Items
+
+- [ ] 🟡 **ConnectCAD equipment placement and rack occupancy** — `web/src/features/theatre/connectcad/equipmentItem.ts` — stage rackShapes (firstFreeUnit, firstFreeSlot, frameFront) — `web/packages/stage/src/rackShapesWasm.check.ts` — TS left: equipmentAt (pointer hit test), takenIn, freeAt, freeUnit, slotsTaken, freeSlot, equipmentSpots, belowRack, placementOf; pointer move and edit; ~200 lines
+- [ ] 🟡 **ConnectCAD schematic hit tests and reports** — `web/src/features/theatre/connectcad/schematic.ts` — stage ccadShapes, circuitRedraw 1508, circuitDrawn 1517, circuitText 1509–1513 — `web/packages/stage/src/circuitRedrawWasm.check.ts` — TS left: deviceAt (socket hit test per pointer move), socketUnder, adapterMoves, hostOf (~80 lines per edit), reportFacts, staleIn, usedSockets; the circuit drawing is routed
+- [ ] ⬜ **DMX patch wizard maps** — `web/src/features/theatre/patch/patch.ts` — — — — conflicts (pairwise overlap), universeMap (512 slots per universe), planPatch, inOrder, numberUnits, numberChannels; every wizard change; ~130 lines
+- [ ] ⬜ **ConnectCAD label sheet layout** — `web/src/features/theatre/connectcad/labelShapes.ts` — — — — labelPlaces, labelMarks, colourDigits, sheetProblems; label export and each preview (QR is routed); ~90 lines
+- [ ] 🟡 **ConnectCAD label export placement** — `web/src/features/theatre/connectcad/labels.ts` — — — — drawLabels page outlines and label rectangles; Create/Export Labels; ~70 lines
+- [ ] ⬜ **ConnectCAD Check Drawing and renumber** — `web/src/features/theatre/connectcad/ccadChecks.ts` — — — — findIssues over devices and circuits, ringAround, grown, repeats, statusRows, labelAt, letters, renumberOrder; ~130 lines
+- [ ] 🟡 **ConnectCAD list compare** — `web/src/features/theatre/connectcad/lists.ts` — stage listShapes (no Rust) — — — compareList and endKey in `web/packages/stage/src/listShapes.ts` have no module; per Compare Cable List
+- [ ] ⬜ **ConnectCAD report rows** — `web/src/features/theatre/connectcad/ccadReports.ts` — — — — cablePullRows, rackRows, circuitRows, deviceRows, partRows; one-off per report; ~150 lines
+- [ ] 🟡 **Shop cut list window** — `web/src/features/theatre/shop/cutListWindow.ts` — stage 52 (cutListOf routed) — `web/packages/stage/src/shopCutlistWasm.check.ts` — still asks cutStock, nestSheets and costOf one at a time per refresh; switch it to cutListOf
+- [x] ✅ **Shop flats** — `web/src/features/theatre/shop/flats.ts` — stage 52 — `web/packages/stage/src/shopFlatsWasm.check.ts` — re-exports only
+- [x] ✅ **Scene transitions** — `web/src/features/theatre/scenes/transitions.ts` — stage 53 (5301–5308) — `web/packages/stage/src/transitionsWasm.check.ts` — sweep of 40 pieces 0.79 ms against 7.3; one scrub step 0.03 against 0.28
+- [ ] 🟡 **Scene shift plot diff** — `web/src/features/theatre/scenes/shiftPlot.ts` — stage 53 — `web/packages/stage/src/transitionsWasm.check.ts` — sceneDiff (words rows through the caller's format) stays TS; on opening the shift plot
+- [x] ✅ **DMX patch sums** — `web/src/features/theatre/patch/dmxPatch.ts` — stage 54 (5401–5405) — `web/packages/stage/src/dmxPatchWasm.check.ts` — re-export; patchOrder sorts stay TS (localeCompare)
+- [x] ✅ **Magic sheet** — `web/src/features/theatre/docs/magicSheet.ts` — stage 55 (5501–5504) — `web/packages/stage/src/magicSheetWasm.check.ts` — 500 fixtures 0.83 ms against 3.7; legend and names stay TS
+- [x] ✅ **ConnectCAD cable routing** — `web/src/features/theatre/connectcad/cableRouting.ts` — stage 17 (1711–1714) — `web/packages/stage/src/cableWaysWasm.check.ts` — wrapper only
+- [ ] 🟡 **Beam coverage map** — `web/src/features/theatre/beam/coverageMap.ts` — stage 49 and op 306 — `web/packages/stage/src/photometryWasm.check.ts` — TS left: poolExtent and inStage (~35 lines per redraw)
+- [x] ✅ **Sightline coverage map** — `web/src/features/theatre/sightlines/coverageMap.ts` — stage sightlineCoverage — `web/packages/stage/src/sightlineCoverageWasm.check.ts` — heat and paint are canvas glue
+- [x] ✅ **Masking and rake windows** — `web/src/features/theatre/sightlines/maskingWindow.ts` — stage sightlineMasking, sightlineRake — `web/packages/stage/src/sightlineMaskingWasm.check.ts` — sketches and dialog only; rakeWindow.ts the same
+- [x] ✅ **Audience seats** — `web/src/features/theatre/sightlines/audienceWindow.ts` — stage sightlineSeats — `web/packages/stage/src/sightlineSeatsWasm.check.ts` — block editing and table glue
+- [ ] 🟡 **Hanging position numbering** — `web/src/features/theatre/hanging/hangingPosition.ts` — stage hangingNumbering — `web/packages/stage/src/hangingNumberingWasm.check.ts` — TS left: lowest, planLinesFor, numberDevices (~50 lines per edit)
+- [x] ✅ **Hanging position lookup** — `web/src/features/theatre/hanging/positions.ts` — stage hangingNumbering positionUnder — `web/packages/stage/src/hangingNumberingWasm.check.ts` — wrappers
+- [ ] 🟡 **Power panel phase sums** — `web/src/features/theatre/loads/powerPanel.ts` — stage loadPower (balancePhases) — `web/packages/stage/src/loadPowerWasm.check.ts` — phaseAmps, neutralAmps, serviceAmps, imbalanceOf still TS; per redraw
+- [x] ✅ **Load check** — `web/src/features/theatre/loads/loadCheck.ts` — stage loadBeam, loadPositions — `web/packages/stage/src/loadBeamWasm.check.ts` — SVG charts and tables only
+- [ ] 🟡 **Lectern stage top** — `web/src/features/theatre/event/lectern.ts` — stage lecternShapes — `web/packages/stage/src/lecternShapesWasm.check.ts` — stageTop (~35 lines) and geom solids3d mapSolid (no Rust) per placement
+- [ ] 🟡 **Venue lineset clashes** — `web/src/features/theatre/venue/linesetsUi.ts` — stage venueLinesets — `web/packages/stage/src/venueLinesetsWasm.check.ts` — clashes and the hang-plot layout loop (~30 lines per redraw)
+- [ ] 🟡 **Instrument read and edit** — `web/src/features/theatre/instrument.ts` — stage fixture (no Rust) — — — readFixtures, editValues, instrumentFields in `web/packages/stage/src/fixture.ts`; per instrument read and edit
+- [ ] 🟡 **Numbering** — `web/src/features/theatre/numbering/numbering.ts` — stage numberingShapes — `web/packages/stage/src/numberingShapesWasm.check.ts` — numberInOrder and valuesAt loops per numbering run
+- [ ] ⬜ **Audit** — `web/src/features/theatre/docs/audit.ts` — — — — auditShow fixture, position, shop and venue checks, boxCorners; on Audit; ~160 lines
+- [ ] 🟡 **Focus card pool plan** — `web/src/features/theatre/docs/focusCardHtml.ts` — qr 2 — `web/packages/qr/src/qrCodeWasm.check.ts` — planSvg beam-pool ellipse and projection (~85 lines) per card export
+- [ ] ⬜ **Paperwork report tables** — `web/src/features/theatre/paperwork/reports.ts` — — — — channelHookup, dimmerHookup, colorCuts, goboPull, shopOrder, problems; one-off per export; ~250 lines
+- [ ] ⬜ **Paperwork schedules** — `web/src/features/theatre/paperwork/schedules.ts` — — — — scheduleOrder, columnWidths, scheduleSheet, colorCutSheet; one-off; ~90 lines
+- [ ] ⬜ **MVR export and import** — `web/src/features/theatre/patch/mvr.ts` — — — — fixtureXml, mvrXml, parseMvr, hash32, uuidOf, gdtfTypesOf; on Export/Import MVR; ~150 lines
+- [ ] ⬜ **Device data import and linking** — `web/src/features/theatre/patch/deviceData.ts` — — — — planImport, autoLink, likelyKey, deviceTable, deviceDataText; ~120 lines
+- [ ] ⬜ **USITT and ASCII console patch** — `web/src/features/theatre/patch/usitt.ts` — — — — usittPatch, asciiPatch, patchText, patchRows; one-off export; ~130 lines
+- [ ] ⬜ **3D beams** — `web/src/features/theatre/looks/beamShape.ts`, `web/src/features/theatre/looks/beams3d.ts` — — — — beamShape is pure (cone and pool per fixture); beams3d rebuilds on every drawing change while shown; not read in full
+- [ ] ➖ **Paperwork dialog and settings** — `web/src/features/theatre/paperwork/generatePaperwork.ts` — — — — dialog glue; paperwork.ts the same
+- [ ] ➖ **Venue drawing helpers** — `web/src/features/theatre/venue/venueDraw.ts` — stage venueShapes, venueSection (routed) — — — sketch wrappers; sectionPanel.ts and newVenue.ts are UI
+- [ ] ➖ **Looks, gels and cues** — `web/src/features/theatre/looks/gelMatrixPanel.ts` — — — — gel multiply is tiny; looksPalette, manageScenes, animateScenes, crossfade, cues, lightScenes are UI
+- [ ] ➖ **Scenes overlay, spike sheet, palette** — `web/src/features/theatre/scenes/spikeSheet.ts` — — — — UI and small arithmetic; scenesData, scenesOverlay, spikeMarkTool, scenesPalette
+- [ ] ➖ **Theatre UI, tools and dialogs** — `web/src/features/theatre/ui.ts` — — — — show, levels, registry, stageTool, devices, inventory, controls, panels, event screens, rackElevation.ts and the rest
+- [ ] ➖ **ConnectCAD tools, dialogs and glue over routed calls** — `web/src/features/theatre/connectcad/tools.ts`, `web/src/features/theatre/connectcad/dialogs.ts`, `web/src/features/theatre/connectcad/panelLayout.ts`, `web/src/features/theatre/connectcad/cableRoute.ts`, `web/src/features/theatre/connectcad/cableAnalysis.ts` — stage (routed) — — — UI and orchestration; the heavy sums go through stage; cableAnalysis is a ~10-line tally, panelLayout a short circle loop
+- [ ] ➖ **Theatre documents and patch dialogs** — `web/src/features/theatre/docs/equipmentKey.ts`, `web/src/features/theatre/docs/inventoryDialog.ts`, `web/src/features/theatre/patch/dmxPatchDialog.ts` — stage equipmentKeyShapes (routed) — — — dialogs and data shaping
+
+## Weak points
+
+- DMX patch: patchIssues of 2,000 rows 0.79 ms against 0.56 in TypeScript (the module's events are replayed into Sets in
+  TS); freeStart 0.084 against 0.059 (rows cross); universeCells level.
+- Scene transitions: posesAt of 40 pieces 6.7 µs against 3.9; a single overlap of two quads 0.73 µs against 0.30 (the
+  crossing costs more than the arithmetic; sweep and clashesAt, which call them in bulk, are 9 times faster).
+
+## Notes
+
+Not yet read in full: event/eventStage.ts, docs/inventory.ts, connectcad/layoutRoom.ts, equipmentRack.ts. A piece id
+that is an inherited object key ("constructor") reads the inherited value in TypeScript and NaN in the transitions
+table; no real id is one.
