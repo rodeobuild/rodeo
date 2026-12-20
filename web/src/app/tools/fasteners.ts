@@ -52,7 +52,7 @@ import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 import { axisProfile, bored, circleOutline, lathe, onEdge, onLayer, prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { as3D } from "./solidTool.ts";
 import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, type Wing, type WingSize, type WingView } from "@rodeo.build/machine/wingShapes";
-import { ACORN_INCH, acornNut, acornNutStep, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, hexCapNutStep, KNURLED_DIN, KNURLED_INCH, knurledNut, type CrownStyle, type HexView, type KnurledSize } from "@rodeo.build/machine/nutShapes";
+import { ACORN_INCH, acornNut, acornNutStep, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, hexCapNutStep, KNURLED_DIN, KNURLED_INCH, knurledNut, knurledNutStep, type CrownStyle, type HexView, type KnurledSize } from "@rodeo.build/machine/nutShapes";
 import {
   DIN_HEAD_STANDARD,
   DIN_RIVET_SIZES,
@@ -1016,6 +1016,14 @@ abstract class KnurledNutTool extends PinTool<"front" | "top"> {
 
   protected drawing(view: "front" | "top", beyond: number | null): HoleDrawing {
     return knurledNut(this.size, view, this.detail, beyond);
+  }
+
+  /** The nut placed in one call (machine op 2103, knurledNutStep), for both the DIN and the inch sizes. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    startMachineWasm();
+    return placedParts(knurledNutStep(this.size, this.view, this.detail, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle));
   }
 }
 

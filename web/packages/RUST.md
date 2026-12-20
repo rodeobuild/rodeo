@@ -598,7 +598,7 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
 - **Fastener plug-in redraws (fasteners.ts, 2,664 lines), the rest:** only the three rivet kinds (Large Rivet, Small
   Rivet, Rivet (DIN)) are whole in the module (op 1003). Still built per part in TypeScript with one module call per
   outline, line or circle: dowel, parallel, taper and cotter pins, the tubular rivet,
-  knurled nuts, wing nuts (DIN and types A to D), retaining rings and washers, the bolt family (eye,
+  wing nuts (DIN and types A to D), retaining rings and washers, the bolt family (eye,
   swing, T, U, J), thumb screw, carriage, lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
   are TypeScript too. fasteners.ts does not load under Node (i18n.ts uses Vite's import.meta.glob), so its Part mapping
   is checked by the typecheck and in the browser only.
@@ -873,6 +873,9 @@ when its fix lands.
   (the crown and hex are the bulk of the work, so the crossing is a smaller share).
   Acorn nut (Inch) is one call too (machine op 2102, `acornNutStep`, both crown styles): its crown from rivet_shapes' acorn.
   Timed (acornNutStepOld.check.ts), 5/16 in low crown front: old module path 11.51 µs, one call 7.56 µs, TypeScript 9.16 µs.
+  Knurled thumb nut (DIN and Inch) is one call too (machine op 2103, `knurledNutStep`, the detail and centre lines included).
+  Timed (knurledNutStepOld.check.ts), DIN 466 M2.5 front with detail: old module path 7.85 µs, one call 6.04 µs, TypeScript 3.50 µs,
+  so the TypeScript is the fastest of the three here; the call still saves the crossings.
   Timed per redraw with the module in use (rivetStepOld.check.ts): large 19.05 mm button 4.27 µs on the old module
   path against 2.85 µs in one call (TypeScript 1.77); small 4.76 mm countersunk 2.08 against 1.45 (TypeScript 0.28);
   DIN 6 mm round 4.04 against 2.73 (TypeScript 1.83). The module call still costs more than the TypeScript for these
