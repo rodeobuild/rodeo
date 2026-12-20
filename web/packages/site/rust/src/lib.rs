@@ -20,6 +20,7 @@ pub mod fence_shapes;
 pub mod geo_shapes;
 pub mod grade_shapes;
 pub mod grading;
+pub mod held_ground;
 pub mod ground_shapes;
 pub mod hedgerow_shapes;
 pub mod irrigation_shapes;
@@ -91,6 +92,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         27 if own == 8 => sea_outline::call(&input),
         27 => daylight::call(own, &input),
         28 => terrain_chain::call(own, &input),
+        29 => held_ground::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

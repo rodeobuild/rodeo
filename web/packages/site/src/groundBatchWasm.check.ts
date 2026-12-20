@@ -114,7 +114,8 @@ check(moduleCalls === CASES, "the module answered every surface");
 
 // Timing: a 50,000-point terrain (224 by 224 points, 99,000 triangles) and a made-up wall of 200 sections, 600 ground places.
 const big = gridSurface(prng(0x7e44), 223, 0.5);
-const wall = places(prng(0x2b), 223, 600);
+// finite places only: a non-finite place is handed to the TypeScript, and that would time the hand-off, not the module
+const wall = places(prng(0x2b), 223, 600).map((p) => (Number.isFinite(p.x) && Number.isFinite(p.y) ? p : { x: 100, y: 100 }));
 const best = (run: () => number): number => {
   let b = Number.POSITIVE_INFINITY;
   for (let r = 0; r < 3; r++) {

@@ -41,7 +41,6 @@ import {
   gridCells,
   heightLookup,
   heightRange,
-  heightsAt,
   labelPlace,
   labelStations,
   lineLength,
@@ -64,6 +63,7 @@ import {
   type SiteModifier,
   type Surface,
 } from "@rodeo.build/site/siteModelShapes";
+import { dropHeldGround, heightsAtHeld } from "@rodeo.build/site/heldGround";
 import { layerScaleOf } from "./spaces.ts";
 import { createSnapshot } from "./siteSnapshot.ts";
 import { simplifyPath } from "@rodeo.build/raster/trace";
@@ -379,10 +379,16 @@ export function terrainOf(m: Model): Terrain {
   const had = terrainMemo.get(m.id);
   if (had && had.source === source && had.border === border && had.applied === applied) return had.terrain;
   const terrain = buildTerrain(source, border, applied);
+  // the replaced entry's ground goes from the module with it (asked again, it is held again)
+  if (had) dropHeldGround(had.terrain.proposed);
   terrainMemo.delete(m.id);
   terrainMemo.set(m.id, { source, border, applied, terrain });
   // a few models' terrains at most: a deleted model's or another drawing's goes once newer ones are built
-  if (terrainMemo.size > TERRAIN_MEMO_SIZE) terrainMemo.delete(terrainMemo.keys().next().value!);
+  if (terrainMemo.size > TERRAIN_MEMO_SIZE) {
+    const oldest = terrainMemo.keys().next().value!;
+    dropHeldGround(terrainMemo.get(oldest)!.terrain.proposed);
+    terrainMemo.delete(oldest);
+  }
   return terrain;
 }
 
@@ -1581,7 +1587,7 @@ export function surfaceHeightsAt(doc: VwxDocument, pts: readonly Pt[]): (number 
   let open = pts.map((_, i) => i);
   for (const m of modelsIn(doc)) {
     if (open.length === 0) break;
-    const heights = heightsAt(terrainOf(m).proposed, open.map((i) => pts[i]));
+    const heights = heightsAtHeld(terrainOf(m).proposed, open.map((i) => pts[i]));
     const still: number[] = [];
     open.forEach((i, k) => {
       const z = heights[k];
