@@ -589,7 +589,6 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   its 2023 → 2022 component step and 2022 undetermined types for a save to an older year (year_export.rs), its
   hidden-layer and R12 sheet-viewport notes in the DXF writer (dxf_write, dxf_held.rs), and the viewport `crop` outline
   in the gathered viewport info (model_gather.rs). Checked against the TypeScript like the rest.
-<<<<<<< HEAD
 - **Ported (branches merge, vwx.wasm ops 1462 and 1463):** `mergeDocuments` (branches/merge.ts) and `keepOnly` (units.ts),
   with writeDocument, identityPlan, renumberNames and the renumber helpers, in branch_merge.rs on compare_units' Units. The
   TypeScript is kept as `mergeDocumentsTs` and `keepOnlyTs`; `keepOnly` reads the drawing's bytes now (Units.source). Only
@@ -609,22 +608,11 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   session on most public samples (no "None" class), so classes are covered on the blank copies. Timing, best of 3 warm,
   the largest public sample (15.3 MB) against an edited copy: TypeScript 118 to 135 ms, module 85 to 87 ms; first call in
   a fresh process: module 295 to 311 ms, TypeScript 561 to 598 ms. Not slower, so no Weak points line.
+- **Fastener plug-in redraws (fasteners.ts), the rest:** every kind is one module call per redraw except carriage, lag,
+  wood and sheet metal screws and the bolt-and-nut plates, which are still built per part in TypeScript with one module
+  call per outline, line or circle. The 3D solids are TypeScript for every kind. fasteners.ts does not load under Node
+  (i18n.ts uses Vite's import.meta.glob), so its Part mapping is checked by the typecheck and in the browser only.
 - **Editor features not started:** the undo diff, and the object index (that team stopped). The raster
-=======
-- **Fastener plug-in redraws (fasteners.ts, 2,664 lines), the rest:** only the three rivet kinds (Large Rivet, Small
-  Rivet, Rivet (DIN)) are whole in the module (op 1003). Still built per part in TypeScript with one module call per
-<<<<<<< HEAD
-  outline, line or circle:
-  acorn, hex cap and knurled nuts, the bolt family (eye,
-  swing, T, U, J), thumb screw, carriage, lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
-=======
-  outline, line or circle: dowel, parallel, taper and cotter pins, the tubular rivet,
-  wing nuts (DIN and types A to D), retaining rings and washers, the bolt family (eye, swing, swing eye, T, U and J are whole, ops 2301 to 2306), carriage, lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
->>>>>>> rust-fast-bolts
-  are TypeScript too. fasteners.ts does not load under Node (i18n.ts uses Vite's import.meta.glob), so its Part mapping
-  is checked by the typecheck and in the browser only.
-- **Editor features not started:** X-ray, Compare, the undo diff, and the object index (that team stopped). The raster
->>>>>>> rust-fast-wings
   filters and paint tools (`src/app/raster`). The search snapshot build.
 - **The whole object index in the module (a later op, not 1136):** measured and not routed, by Cal's choice (vwx.md, Open questions). Op 1136 is File X-ray (below).
 - **siteModel:** its editor-level checks can't run under Node (the interface text needs the browser's i18n).
@@ -644,7 +632,6 @@ function can be wasted by how the next one uses it. A port is not reverted or ga
 TypeScript against the module (Node warm unless said), and the likely cost. Add to it as ports land; take a line out
 when its fix lands.
 
-<<<<<<< HEAD
 - building curved wall (op 2801 the whole wall, op 2802 the cuts across the ends, 2026-12-20): routed again with main's
   geometry (doors and windows, joins, the paler fills, the marks), checked to the bit against main's kind
   (curvedWallRoute.check.ts, 600 settings, 374 built) and against the TypeScript body (curvedWallWasm.check.ts, 1,499
@@ -652,9 +639,7 @@ when its fix lands.
   0.33 ms; long 340 degree wall 0.44 against 0.95. Likely cost: each call copies its numbers in and the plan's objects out
   as wire values, and the wall's plan (a few hundred items on a long wall) is built as one Value; the cuts op runs
   once per validation (readyOf on each keystroke and join pass), so it adds a crossing each time.
-=======
 - clevis pin step (machine op 1106, clevisStep, 2026-12-20): one call per redraw. Node warm, one step of a metric 10 mm pin from the top: TypeScript 2.46 us against the module 4.33 us (clevisStepWasm.check.ts); the module answer is flattened and rebuilt as points per call, so the crossing costs more than the small drawing. Optimise later.
->>>>>>> rust-fast-wings
 - geom render scene sloping test (module 86, op 8603, 2026-12-19): the made-up 1,000,000-triangle scene, grid 48, best of
   three warm (renderBuildWasm.check.ts): before, TypeScript 758 ms against the module 558 ms; after, TypeScript 773 ms
   against 49 ms. The module painted each triangle's grid cells one by one (several hundred a triangle there); it now
@@ -902,7 +887,6 @@ when its fix lands.
   Rivets are now one call (fastener team G, op 1003, rivetShapes.ts `rivetStep`): a rivet's family, size, length,
   heads, view, beyond and placement in, its placed outlines, lines and circles out, the heads and the check built in
   Rust. The redraw in fasteners.ts then makes its Parts from that answer, not one call per outline, line or circle.
-<<<<<<< HEAD
   Retaining rings and washers are one call (fastener team G, op 2201, ringShapes.ts `retainingRingStep`): the ring's
   arguments, placement and angle in, its placed outlines, lines and circles out, or the ringProblem code (1 to 5) for a
   refusal, from rust/src/fastener_step.rs module 22 and ring_shapes.rs's `ring_of` and `ring_problem_code`. Timed per
@@ -915,7 +899,6 @@ when its fix lands.
   9.22); stamped front 7.64 against 5.64 (TypeScript 9.42); solid top 4.41 against 4.84 (TypeScript 1.74). Per call alone
   (wingStepWasm.check.ts), solid front with dashes TypeScript 3.13 µs, module 5.89. The one call trades the crossings
   for the module's own dashing, so it is no faster than the TypeScript for the small nut's top view.
-=======
   Hex cap nut (DIN) is one call too (machine op 2101, nutShapes.ts `hexCapNutStep`): its crown, body and
   placement in Rust. Timed per redraw with the module in use (hexCapNutStepOld.check.ts), M10 front with centre lines: the
   old module path 8.98 µs, one call 6.64 µs, TypeScript step 7.62 µs. The call beats the old path, not the TypeScript yet
@@ -946,7 +929,6 @@ when its fix lands.
   every size, five points, the front, side and top views. Checks: thumbScrewStepWasm.check.ts, 3,744 steps, 0 differences (4 handed
   to the TypeScript), and thumbScrewStepOld.check.ts, 5,858 screws, 0 differences. Timed (one run), #6-32 type A regular, side with
   centre lines: old module path 5.30 µs, one call 5.01 µs, TypeScript 7.26 µs.
->>>>>>> rust-fast-bolts
   Timed per redraw with the module in use (rivetStepOld.check.ts): large 19.05 mm button 4.27 µs on the old module
   path against 2.85 µs in one call (TypeScript 1.77); small 4.76 mm countersunk 2.08 against 1.45 (TypeScript 0.28);
   DIN 6 mm round 4.04 against 2.73 (TypeScript 1.83). The module call still costs more than the TypeScript for these

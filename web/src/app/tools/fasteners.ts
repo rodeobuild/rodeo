@@ -60,13 +60,8 @@ import {
 import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 import { axisProfile, bored, circleOutline, lathe, onEdge, onLayer, prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { as3D } from "./solidTool.ts";
-<<<<<<< HEAD
 import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, wingProblemWords, wingStep, type Wing, type WingSize, type WingView } from "@rodeo.build/machine/wingShapes";
-import { ACORN_INCH, acornNut, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, KNURLED_DIN, KNURLED_INCH, knurledNut, type CrownStyle, type HexView, type KnurledSize } from "@rodeo.build/machine/nutShapes";
-=======
-import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, type Wing, type WingSize, type WingView } from "@rodeo.build/machine/wingShapes";
 import { ACORN_INCH, acornNut, acornNutStep, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, hexCapNutStep, KNURLED_DIN, KNURLED_INCH, knurledNut, knurledNutStep, type CrownStyle, type HexView, type KnurledSize } from "@rodeo.build/machine/nutShapes";
->>>>>>> rust-fast-bolts
 import {
   DIN_HEAD_STANDARD,
   DIN_RIVET_SIZES,
