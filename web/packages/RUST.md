@@ -584,10 +584,6 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
 - **Stair and curved wall (building ops 2301 and 2801).** Main's turning-stair handrails, U stair flights and curved
   walls with doors, windows and joins landed in TypeScript after these were ported. The editor runs main's
   `stair.ts` and `curvedWall.ts`, so the old ports are no longer routed. Port both whole again, then route them.
-- **SVG and PDF writers: picture fills and mesh plan lines.** Picture fills (the picture's average colour, and in SVG
-  the tiled picture) and a mesh's plan lines in SVG are drawn only by the TypeScript. `exportSvgParts`
-  (`needsTypeScript`, `moduleWritesSvg`) and `exportPdf` (`hasPictureFills`) send such drawings past svg.wasm (op 40)
-  and vwx.wasm's held exports (ops 1113 and 1114). Port them there and take the gates out.
 - **Messages in Rust copies.** Main's text sweep shortened about 35 messages that Rust ports keep: in building, geom,
   site and stage. They were matched by hand at this merge. A message changed in TypeScript must be changed in its Rust copy
   too. A check that lists Rust message literals with no TypeScript match would catch that. One was run by hand at this merge.
@@ -1027,6 +1023,7 @@ against 2.2.
   whole (10k shapes) 44.4 against 17.8 ms (the 59.4/25.6 ms above did not reproduce); vwx mesh parts' boxes (op 1430,
   2,000 parts) 4.92 against 0.67.
 
+- **SVG picture fills and mesh plan lines (picfills, 2026-12-20).** The module writes them (svg.wasm op 40, vwx.wasm op 1114; the PDF writer's held export op 1113). Timing was measured only on 400 plain rectangles (no picture fill, no mesh): TypeScript writer 1.7 ms, module op 40 with the TypeScript gather 0.6 ms, held op 1114 0.4 ms (best of 5, warm). The picture and mesh paths have no timing yet. Weak point: a picture fill is looked up among every record of the drawing (as model.ts's `recs.find` does), so a drawing with many records pays that walk once per drawing, cached in the held Doc.
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 
 A warmed module's first call pays only for the code its warm-up did not reach. Measured in fresh Node processes

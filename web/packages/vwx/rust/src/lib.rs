@@ -226,6 +226,7 @@ pub mod texcoords;
 pub mod dataviz;
 pub mod parasolid;
 pub mod resources;
+pub mod model_pictures;
 pub mod decimate;
 pub mod encode;
 pub mod encode_probe;

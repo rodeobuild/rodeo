@@ -86,17 +86,17 @@ export interface SvgLayer {
   name: string;
   title: string;
   entries: SvgEntry[];
-  /** the layer's meshes as Top/Plan draws them (planLinesSvg), written by the TypeScript (svg.wasm doesn't draw them yet) */
+  /** the layer's meshes as Top/Plan draws them (planLinesSvg): their lines and pens, drawn by the writer */
   meshes?: SvgMesh[];
 }
 
-/** A mesh's plan lines, drawn in its class group. */
+/** A mesh's plan lines (its lines placed on the layer, four numbers a line) and pen, drawn in its class group. */
 export interface SvgMesh {
   classIndex: number;
   className: string;
   classGrayed: boolean;
-  svg: string;
-  box: BBox;
+  lines: Float64Array;
+  pen: Pen;
   clip?: Clip;
   scale: number;
 }
@@ -112,7 +112,7 @@ export interface SvgGather {
   fonts: string[];
   hatches: { index: number; hatch: HatchFill }[];
   stops: { index: number; stops: GradientStop[] }[];
-  /** each picture fill an entry paints with: its average colour and its image (written by the TypeScript: svg.wasm doesn't paint them yet) */
+  /** each picture fill an entry paints with: its average colour and its image */
   pictures?: { index: number; colour: string | null; image: PictureImage | null }[];
 }
 
@@ -172,10 +172,10 @@ export function gatherSvg(doc: VwxDocument, layerIds: string[]): SvgGather {
       const cls = classes.get(obj.classIndex);
       if (withContainers(cls?.visibility ?? "visible", obj, (i) => classes.get(i)?.visibility) === "hidden") continue;
       if (!shape) {
-        // a mesh, as Top/Plan shows it: its plan lines in its pen
+        // a mesh, as Top/Plan shows it: its plan lines in its pen (drawn by the writer, planLinesSvg)
         const pen = meshPen(doc, obj, style, layer.scale);
-        const plan = pen ? planLinesSvg(obj, pen, null) : null;
-        if (plan) meshes.push({ classIndex: obj.classIndex, className: cls?.name ?? obj.className, classGrayed: cls?.visibility === "grayed", svg: plan.svg, box: plan.box, clip: obj.clip, scale: layer.scale });
+        const lines = placedPlanLines(obj);
+        if (pen && lines) meshes.push({ classIndex: obj.classIndex, className: cls?.name ?? obj.className, classGrayed: cls?.visibility === "grayed", lines, pen, clip: obj.clip, scale: layer.scale });
         continue;
       }
       const hole = obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId));
@@ -323,15 +323,7 @@ export function svgHatched(g: SvgGather): number {
 
 /** The route's gate: whether svg.wasm writes this gathered drawing (see MODULE_SVG_MIN_ENTRIES). */
 export function moduleWritesSvg(g: SvgGather): boolean {
-  return svgEntries(g) >= MODULE_SVG_MIN_ENTRIES && !g.pictures?.length && !g.layers.some((l) => l.meshes?.length);
-}
-
-/**
- * Whether the drawing has what only the TypeScript writer draws: a mesh's plan lines (planLinesSvg) or a picture fill
- * (its average colour and tiles). vwx.wasm's held export and svg.wasm don't draw them yet, so such a drawing is written here.
- */
-function needsTypeScript(doc: VwxDocument): boolean {
-  return doc.layers().some((l) => doc.objects(l.id).some((o) => (!o.shape && !!o.planLines) || (!!o.attrs && o.attrs.fillPattern < 0 && (doc.pictureFill(-o.attrs.fillPattern) !== null || doc.pictureImage(-o.attrs.fillPattern) !== null))));
+  return svgEntries(g) >= MODULE_SVG_MIN_ENTRIES;
 }
 
 /** A mesh's pen as lookOf gives an object's: its line weight on paper times `scale`, never thinner than a hairline. */
@@ -349,7 +341,7 @@ function meshPen(doc: VwxDocument, obj: ObjectInfo, style: StyleOverride | undef
  * such as a lone surrogate, is written here).
  */
 export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
-  const held = needsTypeScript(doc) ? null : exportSvgHeld(doc, layerIds);
+  const held = exportSvgHeld(doc, layerIds);
   if (held) return held;
   const g = gatherSvg(doc, layerIds);
   if (wasm.inUse() && moduleWritesSvg(g)) {
@@ -459,7 +451,7 @@ function optBool(v: unknown): boolean | undefined {
 }
 
 /** One layer's objects as the flat wire has them (see flatGather). Plain loops and no per-object copies: the flat gather is the module's whole crossing cost. */
-export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Float64Array; pts: Float64Array; clips: Float64Array; strs: string[]; rest: unknown[] } {
+export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Float64Array; pts: Float64Array; clips: Float64Array; strs: string[]; rest: unknown[]; meshes: SvgMesh[] } {
   const entries = l.entries;
   const rows = new Float64Array(entries.length * FLAT_W);
   const pts: number[] = [];
@@ -585,7 +577,7 @@ export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Flo
       rows[o + 37] = tf;
     }
   }
-  return { name: l.name, title: l.title, rows, pts: Float64Array.from(pts), clips: Float64Array.from(clips), strs, rest };
+  return { name: l.name, title: l.title, rows, pts: Float64Array.from(pts), clips: Float64Array.from(clips), strs, rest, meshes: l.meshes ?? [] };
 }
 
 /** A crop the flat row can carry: its four numbers, and an outline (when it has one) of points. */
@@ -866,13 +858,15 @@ function renderLayer(
 ): string[] {
   const byClass = new Map<number, { name: string; grayed: boolean; frags: Frag[] }>();
   for (const m of meshes) {
+    const plan = planLinesSvg(m.lines, m.pen);
+    if (!plan) continue;
     let group = byClass.get(m.classIndex);
     if (!group) {
       group = { name: m.className, grayed: m.classGrayed, frags: [] };
       byClass.set(m.classIndex, group);
     }
-    boxes.push(m.box);
-    group.frags.push({ svg: m.clip ? cropped(m.svg, m.clip, clips, usedIds) : m.svg, shadow: undefined, perInch: PAPER_INCH_MM * m.scale, box: m.box });
+    boxes.push(plan.box);
+    group.frags.push({ svg: m.clip ? cropped(plan.svg, m.clip, clips, usedIds) : plan.svg, shadow: undefined, perInch: PAPER_INCH_MM * m.scale, box: plan.box });
   }
   for (const e of entries) {
     const shape = e.shape;
@@ -1163,14 +1157,13 @@ function precise(v: number): string {
 
 /** The attributes of a line drawn with `pen`. */
 /**
- * A mesh as Top/Plan draws it: its plan lines (ObjectInfo.planLines, four numbers a line) as one unfilled
- * path in `pen`, a line that starts where the last one ended carrying it on; mapped by `m` (a viewport's
- * placing) when given. Null when it has none. The PDF writer draws the same lines (planItems).
+ * A mesh as Top/Plan draws it: its plan lines (placed on the layer, four numbers a line) as one unfilled path in `pen`,
+ * a line that starts where the last one ended carrying it on. Null when it has fewer than four numbers or no finite box.
+ * The PDF writer draws the same lines (planItems); svg.wasm draws them too (plan_lines_svg).
  */
-function planLinesSvg(obj: ObjectInfo, pen: Pen, m: Affine | null): { svg: string; box: BBox } | null {
-  const lines = placedPlanLines(obj);
-  if (!lines || lines.length < 4) return null;
-  const at = (x: number, y: number): Pt => (m ? applyAffine(m, { x, y }) : { x, y });
+function planLinesSvg(lines: ArrayLike<number>, pen: Pen): { svg: string; box: BBox } | null {
+  if (lines.length < 4) return null;
+  const at = (x: number, y: number): Pt => ({ x, y });
   const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   const grow = (p: Pt): void => {
     box.x0 = Math.min(box.x0, p.x);
@@ -1181,8 +1174,8 @@ function planLinesSvg(obj: ObjectInfo, pen: Pen, m: Affine | null): { svg: strin
   const parts: string[] = [];
   let last: Pt | null = null;
   for (let i = 0; i + 3 < lines.length; i += 4) {
-    const a = at(lines[i], lines[i + 1]);
-    const b = at(lines[i + 2], lines[i + 3]);
+    const a = at(lines[i]!, lines[i + 1]!);
+    const b = at(lines[i + 2]!, lines[i + 3]!);
     if (!last || last.x !== a.x || last.y !== a.y) parts.push(`M${num(a.x)} ${num(-a.y)}`);
     parts.push(`L${num(b.x)} ${num(-b.y)}`);
     grow(a);

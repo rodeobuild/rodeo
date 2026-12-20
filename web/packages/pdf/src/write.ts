@@ -313,16 +313,10 @@ interface Ctx {
  * one: A4, or the paper size when one is given.
  */
 export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
-  // a picture fill paints its picture's average colour here (DrawData.pictures), which vwx.wasm's held export doesn't yet
-  const held = hasPictureFills(doc) ? null : exportPdfHeld(doc, opts);
+  const held = exportPdfHeld(doc, opts);
   if (held) return held;
   const [pages, images, title, version, textFonts, groups] = drawPdf(doc, opts);
   return writePdfTs(pages, images, title, version, textFonts, groups);
-}
-
-/** Whether an object of the drawing fills with a picture (a negative fill pattern with a picture record, pictureFill). */
-function hasPictureFills(doc: VwxDocument): boolean {
-  return doc.layers().some((l) => doc.objects(l.id).some((o) => !!o.attrs && o.attrs.fillPattern < 0 && doc.pictureFill(-o.attrs.fillPattern) !== null));
 }
 
 /** What vwx.wasm gives back for exportPdf made from its copy of the drawing (Model.exportPdfHeld). */

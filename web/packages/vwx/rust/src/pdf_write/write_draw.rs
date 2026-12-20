@@ -153,6 +153,8 @@ pub struct Data {
     pub fonts: Vec<String>,
     pub line_types: Vec<(f64, Vec<f64>)>,
     pub hatch_grounds: Vec<(f64, f64)>,
+    /// each picture fill's average colour (None when the picture has none), by its index (DrawData.pictures)
+    pub pictures: Vec<(f64, Option<String>)>,
     pub hatches: Vec<(f64, Value)>,
     pub gradients: Vec<(f64, Vec<Stop>)>,
     pub groups: Vec<Group>,
@@ -202,6 +204,7 @@ pub struct Ctx {
     fonts: Vec<String>,
     line_types: HashMap<u64, Vec<f64>>,
     hatch_grounds: HashMap<u64, f64>,
+    pictures: HashMap<u64, Option<String>>,
     hatches: HashMap<u64, Hatch>,
     gradients: HashMap<u64, Vec<Stop>>,
     shadings_ok: bool,
@@ -1274,8 +1277,12 @@ fn draw_item_into(l: &mut Lines, item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<(
                     let ground = ctx.hatch_grounds.get(&key(-a.fill_pattern)).copied();
                     let back: Option<String> = item.style.as_ref().and_then(|s| s.fill_back.clone());
                     let bits = if a.fill_pattern > 1.0 { fill_pattern_bits(a.fill_pattern) } else { None };
+                    // a picture fill paints its picture's average colour, as the editor and the SVG path do
+                    let picture = if a.fill_pattern < 0.0 && ground.is_none() { ctx.pictures.get(&key(-a.fill_pattern)).cloned().flatten() } else { None };
                     let colour = if let Some(gr) = ground {
                         rgb(ctx, gr)?
+                    } else if let Some(p) = picture {
+                        rgb_operands(&p)
                     } else if let Some(bits) = bits {
                         let fore = match item.style.as_ref().and_then(|s| s.fill_fore.clone()) {
                             Some(c) => c,
@@ -1544,6 +1551,10 @@ fn new_ctx(data: &Data, shadows: bool, shadings_ok: bool, optional_content: bool
     for (i, g) in &data.hatch_grounds {
         hatch_grounds.insert(key(*i), *g);
     }
+    let mut pictures = HashMap::new();
+    for (i, c) in &data.pictures {
+        pictures.insert(key(*i), c.clone());
+    }
     let mut hatches = HashMap::new();
     for (i, v) in &data.hatches {
         let page = truthy(v.get("page"));
@@ -1570,6 +1581,7 @@ fn new_ctx(data: &Data, shadows: bool, shadings_ok: bool, optional_content: bool
         fonts: data.fonts.clone(),
         line_types,
         hatch_grounds,
+        pictures,
         hatches,
         gradients,
         shadings_ok,
@@ -1950,6 +1962,17 @@ fn data_of(v: &Value) -> Res<Data> {
         _ => return Err(util::handed()),
     };
     let hatch_grounds = pairs(v.get("hatchGrounds"))?.into_iter().map(|(i, g)| (i, n(&g))).collect();
+    let pictures = match v.get("pictures") {
+        Value::Undefined => Vec::new(),
+        _ => pairs(v.get("pictures"))?
+            .into_iter()
+            .map(|(i, c)| match c {
+                Value::Str(s) => Ok((i, Some(s))),
+                Value::Null => Ok((i, None)),
+                _ => Err(util::handed()),
+            })
+            .collect::<Res<Vec<_>>>()?,
+    };
     let hatches = pairs(v.get("hatches"))?;
     if !hatches.iter().all(|(_, h)| hatch_ok(h)) {
         return Err(util::handed());
@@ -1980,7 +2003,7 @@ fn data_of(v: &Value) -> Res<Data> {
             .collect::<Res<Vec<_>>>()?,
         _ => return Err(util::handed()),
     };
-    Ok(Data { colors, fonts, line_types, hatch_grounds, hatches, gradients, groups })
+    Ok(Data { colors, fonts, line_types, hatch_grounds, pictures, hatches, gradients, groups })
 }
 
 /// The input of operation 210: { data, specs, paper, options: { shadows, shadingsOk, optionalContent }, han }.

@@ -28,7 +28,11 @@ use crate::model_plan::{map_shape_typed, with_containers};
 use crate::model_resources_list::hatch_value;
 use crate::model_viewports::{view_value, Boxes, Views};
 use crate::pdf_write::gather::{class_list, entries, handed, is_hole_shape, is_nullish, map_fill, num, pdf_index_of, shadow_of, str_of, ClassVis, Drawing, Listed, Numbers, Rec};
-use crate::svg_write::{self, clip_of, fields_of, opt_str, present, Attrs, Clip, Entry, Gathered, GatheredLayer, Hatch, NumMap, Stop, Style};
+use crate::model_pictures::{picture_colour_of, picture_image_of};
+use crate::plan_lines::placed_plan_lines;
+use crate::svg_write::{self, MIN_LINE_MM, MM_PER_MIL, clip_of, fields_of, opt_str, present, Attrs, Clip, Entry, Gathered, GatheredLayer, Hatch, Mesh, NumMap, PictureFill, Pen, Stop, Style};
+use crate::attrs::draws_pen;
+use crate::types::Attributes;
 use crate::types::{opt_num, truthy, Affine, DropShadow, FillMapping, LineMarkers, Pt};
 
 type R<T> = Result<T, String>;
@@ -284,13 +288,16 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
         };
         let layer_scale = num(layer.get("scale"));
         let mut list: Vec<Entry> = Vec::new();
+        let mut meshes: Vec<Mesh> = Vec::new();
 
         // sections and details draw from their caches, which their data visualisations can restyle
         let styles = if str_of(layer.get("kind")) == Some("sheet") { entries(&views.viewport_styles(layer_id)?) } else { Vec::new() };
         if let Some(listed) = drawing.listed(layer_id).filter(|_| !doomed) {
             for obj in listed.iter() {
                 let f = fields(listed.value(obj)?);
-                if !truthy(f.shape) {
+                // an object with no shape but plan lines is a mesh, drawn in plan (gatherSvg's mesh branch)
+                let mesh = !truthy(f.shape);
+                if mesh && obj.p.plan_lines.is_none() {
                     continue;
                 }
                 let style = style_for(&styles, &f);
@@ -301,6 +308,36 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
                     continue;
                 }
                 let clip = present(f.clip).map(clip_of);
+                if mesh {
+                    // meshPen: the object's own attributes (not the style's line weight), its pen colour from the style or the palette
+                    let a = present(f.attrs).map(Attrs::from_value);
+                    if draws_pen(a.as_ref().map(|a| Attributes { line_style: a.line_style, line_weight: a.line_weight }).as_ref()) {
+                        let raw = match Style::of(style.and_then(present)).pen {
+                            Some(p) => p,
+                            None => match &a {
+                                Some(a) => doc.color(a.pen_fore),
+                                None => "#1d1d1f".to_string(),
+                            },
+                        };
+                        let pen = Pen {
+                            color: svg_write::xml_escape(&raw),
+                            width: js::max(a.map_or(0.0, |a| a.line_weight * MM_PER_MIL), MIN_LINE_MM) * layer_scale,
+                            opacity: a.map_or(1.0, |a| js::min(1.0, js::max(0.0, a.pen_opacity / 100.0))),
+                        };
+                        if let Some(lines) = placed_plan_lines(obj.p.plan_lines.as_deref(), obj.p.plan_place.as_deref()) {
+                            meshes.push(Mesh {
+                                class_index: f.class_index,
+                                class_name: cls.and_then(|c| c.name.clone()).or_else(|| opt_str(f.class_name)).unwrap_or_default(),
+                                class_grayed: cls.and_then(|c| c.visibility.as_deref()) == Some("grayed"),
+                                lines,
+                                pen,
+                                clip,
+                                scale: layer_scale,
+                            });
+                        }
+                    }
+                    continue;
+                }
                 let e = entry_of(&drawing, listed, obj, &f, None, cls, style, layer_scale, clip, false, &mut collected)?;
                 collected.note(&e);
                 list.push(e);
@@ -368,7 +405,28 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
                 }
             }
         }
-        out.push(GatheredLayer { name: opt_str(layer.get("name")).unwrap_or_default(), title: opt_str(layer.get("title")).unwrap_or_default(), entries: list });
+        out.push(GatheredLayer { name: opt_str(layer.get("name")).unwrap_or_default(), title: opt_str(layer.get("title")).unwrap_or_default(), entries: list, meshes });
+    }
+
+    // each picture fill an entry paints with, once (gatherSvg's pictures): the picture's colour and image, for those named
+    // by a negative fill pattern that no hatch takes
+    let mut pictures: NumMap<PictureFill> = NumMap::default();
+    let mut seen: NumMap<()> = NumMap::default();
+    for l in &out {
+        for e in &l.entries {
+            let fp = match (&e.attrs, e.wireframe) {
+                (Some(a), false) => e.style.fill_pattern.unwrap_or(a.fill_pattern),
+                _ => 0.0,
+            };
+            if fp >= 0.0 || hatches.get(&js::map_key(-fp)).is_some() || seen.insert(js::map_key(-fp), ()).is_some() {
+                continue;
+            }
+            let colour = picture_colour_of(doc, -fp)?;
+            let image = picture_image_of(doc, -fp)?;
+            if colour.is_some() || image.is_some() {
+                pictures.insert(js::map_key(-fp), PictureFill { colour, image });
+            }
+        }
     }
 
     let colours = collected.colour_indexes.iter().map(|&i| (js::map_key(i), doc.color(i))).collect();
@@ -376,7 +434,7 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
     for (style, d) in &tables.line_types {
         dashes.insert(js::map_key(*style), d.clone());
     }
-    Ok(Gathered { layers: out, colours, dashes, fonts: tables.fonts.clone(), hatches, stops, shadows: collected.shadows })
+    Ok(Gathered { layers: out, colours, dashes, fonts: tables.fonts.clone(), hatches, stops, shadows: collected.shadows, pictures })
 }
 
 /// Operation 1114.
