@@ -60,6 +60,7 @@ pub mod daylight_frame;
 pub mod moon_calendar;
 pub mod moon_dome;
 pub mod section_frame;
+pub mod sun_section;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -112,6 +113,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         36 => moon_calendar::call(own, &input),
         37 => moon_dome::call(own, &input),
         38 => section_frame::call(own, &input),
+        39 => sun_section::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
