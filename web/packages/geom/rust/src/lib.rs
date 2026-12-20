@@ -35,6 +35,7 @@ pub mod section;
 pub mod snap;
 pub mod surface_booleans;
 pub mod beam_hits;
+pub mod custom_shape_math;
 pub mod snapheld;
 pub mod snapgrid;
 pub mod solid;
@@ -79,6 +80,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         11 | 12 => app_maths::call(op, input),
         15 => surface_booleans::call(own, input),
         16 => beam_hits::call(own, input),
+        17 => custom_shape_math::call(own, input),
         40 => mesh_pick::call(own, input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),
