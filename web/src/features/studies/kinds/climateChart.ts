@@ -8,14 +8,11 @@ import { registerStudy } from "../engine.ts";
 import type { BuildContext, Choice, StudyKind, Values } from "@rodeo.build/site/kind";
 import { axes, finish, legend, MONTHS, MONTHS_SHORT, plot, type LegendRow, type Tick } from "@rodeo.build/site/kit";
 import { mix } from "@rodeo.build/site/style";
+import { climateFrame, rainTicksOf, summaryOf, type ClimateSeries } from "@rodeo.build/site/studies/climateChart";
 
-/** Twelve monthly figures for one place. Sunshine is null where a place has none. */
-export interface ClimateSeries {
-  readonly highs: readonly number[];
-  readonly lows: readonly number[];
-  readonly rain: readonly number[];
-  readonly sun: readonly number[] | null;
-}
+// the scales, the summary and the months' points come from the package (studies/climateChart.ts)
+export { rainScale, summaryOf, tempScale } from "@rodeo.build/site/studies/climateChart";
+export type { ClimateSeries, ClimateSummary } from "@rodeo.build/site/studies/climateChart";
 
 export interface ClimateExample extends ClimateSeries {
   readonly key: string;
@@ -64,7 +61,6 @@ export const EXAMPLES: readonly ClimateExample[] = [
 ];
 
 const LONDON = EXAMPLES[0];
-const RAIN_NICE = [20, 40, 50, 60, 80, 100, 120, 150, 200, 250, 300, 400, 500, 600, 800, 1000];
 
 /** Numbers in a text, separated by spaces, commas or semicolons; a true minus sign reads as one. */
 export function parseSeries(text: string): number[] {
@@ -80,57 +76,6 @@ export function parseSeries(text: string): number[] {
 export function monthsOf(text: string): number[] | null {
   const nums = parseSeries(text);
   return nums.length >= 12 ? nums.slice(0, 12) : null;
-}
-
-export interface TempScale {
-  readonly min: number;
-  readonly max: number;
-  readonly step: number;
-}
-
-/** The temperature scale: a round step, from a round number at or below the lowest low (at most 0) to one above the highest high. */
-export function tempScale(highs: readonly number[], lows: readonly number[]): TempScale {
-  const hi = Math.max(...highs);
-  const lo = Math.min(...lows);
-  const step = hi - lo <= 25 ? 5 : 10;
-  return { min: Math.min(0, Math.floor(lo / step) * step), max: Math.floor(hi / step) * step + step, step };
-}
-
-/** The rainfall scale: the first round top above 110% of the wettest month, and a tick step giving about eight ticks. */
-export function rainScale(rain: readonly number[]): { readonly top: number; readonly step: number } {
-  const wet = Math.max(0, ...rain);
-  const top = RAIN_NICE.find((n) => n >= wet * 1.1) ?? Math.ceil((wet * 1.1) / 100) * 100;
-  const step = [20, 50, 100, 200, 500, 1000].find((n) => n >= top / 8) ?? Math.ceil(top / 8 / 1000) * 1000;
-  return { top, step };
-}
-
-export interface ClimateSummary {
-  /** the mean temperature of each month: the midpoint of its high and low */
-  readonly means: readonly number[];
-  readonly warmest: number;
-  readonly coldest: number;
-  readonly annualMean: number;
-  readonly totalRain: number;
-  readonly wettest: number;
-  readonly driest: number;
-  readonly totalSun: number | null;
-}
-
-/** What a year of a place comes to: its warmest and coldest months, its mean, its rain and its sunshine. */
-export function summaryOf(s: ClimateSeries): ClimateSummary {
-  const means = s.highs.map((h, i) => (h + (s.lows[i] ?? h)) / 2);
-  const argMax = (xs: readonly number[]): number => xs.indexOf(Math.max(...xs));
-  const argMin = (xs: readonly number[]): number => xs.indexOf(Math.min(...xs));
-  return {
-    means,
-    warmest: argMax(means),
-    coldest: argMin(means),
-    annualMean: means.reduce((a, b) => a + b, 0) / means.length,
-    totalRain: s.rain.reduce((a, b) => a + b, 0),
-    wettest: argMax(s.rain),
-    driest: argMin(s.rain),
-    totalSun: s.sun ? s.sun.reduce((a, b) => a + b, 0) : null,
-  };
 }
 
 const fmt1 = (n: number): string => n.toFixed(1);
@@ -152,11 +97,12 @@ function build(v: Values, ctx: BuildContext): Item[] {
 
   const W = ctx.size;
   const H = W * 0.5;
-  const ts = tempScale(series.highs, series.lows);
-  const rs = rainScale(series.rain);
+  // the scales, the months' points and the bar heights: one call a frame (the package)
+  const frame = climateFrame(series, W, H, sunOn);
+  const ts = frame.tempScale;
+  const rs = frame.rainScale;
   const p = plot(0, 0, W, H, 0, 12, ts.min, ts.max);
   const cx = (i: number): number => p.x(i + 0.5);
-  const ry = (r: number): number => (r / rs.top) * H;
   const tick = st.text * 0.5;
   const colW = W / 12;
   const bar = colW * 0.7;
@@ -178,15 +124,14 @@ function build(v: Values, ctx: BuildContext): Item[] {
   if (comfort) items.push(rect(0, p.y(comfortLo), W, p.y(comfortHi), { fill: fill(st.pal.third, 0.12) }));
 
   // rainfall: a bar a month from the base up, each value named in the bar when the scientific look says numbers
-  series.rain.forEach((r, i) => {
-    const h = ry(r);
+  frame.rainHeights.forEach((h, i) => {
+    const r = series.rain[i]!;
     if (h >= 0.05) items.push(rect(cx(i) - bar / 2, 0, cx(i) + bar / 2, h, { fill: fill(st.pal.water, rainFill) }));
     if (st.numbers) items.push(text(pt(cx(i), st.small * 0.4), String(Math.round(r)), st.small, st.pal.ink, { align: "centre", valign: "bottom" }));
   });
 
   // temperature: the band between the highs and lows, its two edges, the mean and a dot on each month's high and low
-  const highPts = series.highs.map((t, i) => pt(cx(i), p.y(t)));
-  const lowPts = series.lows.map((t, i) => pt(cx(i), p.y(t)));
+  const { highPts, lowPts } = frame;
   items.push(polygon([...highPts, ...[...lowPts].reverse()], { fill: fill(st.pal.warm, Math.min(1, 0.3 + 0.4 * st.fills)) }));
   if (st.grid && ts.min < 0 && series.lows.some((t) => t < 0)) {
     items.push(line(pt(0, p.y(0)), pt(W, p.y(0)), st.thin));
@@ -195,22 +140,20 @@ function build(v: Values, ctx: BuildContext): Item[] {
   items.push(polyline(highPts, st.data));
   items.push(polyline(lowPts, pen(st.pal.cool, st.data.width)));
   if (st.labels) {
-    const means = summaryOf(series).means.map((m, i) => pt(cx(i), p.y(m)));
-    items.push(polyline(means, pen(st.pal.ink, st.thin.width, { dash: [1.2, 0.9] })));
+    items.push(polyline(frame.meanPts,pen(st.pal.ink, st.thin.width, { dash: [1.2, 0.9] })));
     for (const q of highPts) items.push(circle(q, st.small * 0.22, { fill: fill(st.pal.accent) }));
     for (const q of lowPts) items.push(circle(q, st.small * 0.22, { fill: fill(st.pal.cool) }));
   }
   if (comfort && st.numbers) items.push(text(pt(W - st.small * 0.5, p.y(comfortLo) + st.small * 0.4), "comfort 18–24 °C", st.small, st.pal.soft, { align: "right", valign: "bottom" }));
 
   // the rainfall scale on the right, its own
-  const rainTicks: number[] = [];
-  for (let r = 0; r <= rs.top + 1e-9; r += rs.step) rainTicks.push(r);
-  const widest = Math.max(0, ...rainTicks.map((r) => textWidth(String(r), st.small)));
+  const rainTicks = rainTicksOf(rs, H);
+  const widest = Math.max(0, ...rainTicks.map((t) => textWidth(String(t.value), st.small)));
   if (st.grid) {
     if (!st.minor) items.push(line(pt(W, 0), pt(W, H), st.thin));
-    for (const r of rainTicks) {
-      items.push(line(pt(W, ry(r)), pt(W + tick, ry(r)), st.thin));
-      if (st.labels) items.push(text(pt(W + tick + st.small * 0.5, ry(r)), String(r), st.small, st.pal.soft, { align: "left", valign: "middle" }));
+    for (const t of rainTicks) {
+      items.push(line(pt(W, t.height), pt(W + tick, t.height), st.thin));
+      if (st.labels) items.push(text(pt(W + tick + st.small * 0.5, t.height), String(t.value), st.small, st.pal.soft, { align: "left", valign: "middle" }));
     }
   }
   const rightName = W + tick + st.small * 0.5 + widest + st.small * 1.6;
@@ -224,12 +167,12 @@ function build(v: Values, ctx: BuildContext): Item[] {
     const SH = 0.14 * W;
     const stripTop = monthTop - st.small * 2.5;
     const base = stripTop - SH;
-    const sunTop = Math.max(100, Math.ceil((Math.max(...sun) * 1.25) / 100) * 100);
-    const sh = (hours: number): number => (hours / sunTop) * SH;
+    const sunBars = frame.sunHeights ?? [];
     if (st.grid) items.push(line(pt(0, base), pt(W, base), st.thin));
     sun.forEach((hours, i) => {
-      if (sh(hours) >= 0.05) items.push(rect(cx(i) - bar / 2, base, cx(i) + bar / 2, base + sh(hours), { fill: fill(sunColor) }));
-      if (st.numbers) items.push(text(pt(cx(i), base + sh(hours) + st.small * 0.3), String(Math.round(hours)), st.small, st.pal.soft, { align: "centre", valign: "bottom" }));
+      const h = sunBars[i]!;
+      if (h >= 0.05) items.push(rect(cx(i) - bar / 2, base, cx(i) + bar / 2, base + h, { fill: fill(sunColor) }));
+      if (st.numbers) items.push(text(pt(cx(i), base + h + st.small * 0.3), String(Math.round(hours)), st.small, st.pal.soft, { align: "centre", valign: "bottom" }));
     });
     if (st.labels) items.push(text(pt(-tick - st.small * 0.5, base + SH / 2), "Sunshine (h)", st.small, st.pal.soft, { align: "right", valign: "middle" }));
   }
