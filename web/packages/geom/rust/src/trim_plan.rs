@@ -6,8 +6,13 @@
 //! Held boundaries (ops 9002 to 9004): a layer's boundary paths are kept in the module under a key, parsed once, so a
 //! hover sends only the hovered path, the click, and the position in the list of the object to leave out. hold (9002)
 //! keeps the list, drop (9003) lets it go, and planHeld (9004) answers from it, or -1 when the key is not kept.
+//!
+//! A held list also keeps a grid over its boxes (Grid), built once at hold time. planHeld tests only the boundaries
+//! whose boxes share a cell with the hovered path's box (and the loose ones, see Grid), and runs cutting's
+//! intersections over them in list order. Every boundary that overlaps the hovered box is among them, and the overlap
+//! test runs again on each, so the answer is the one the whole list gives, to the bit.
 
-use crate::cutting::{hand_off_nan, intersections, intersections_of, nearest_param, path_from_nums, trim_range, Path};
+use crate::cutting::{bbox_of, hand_off_nan, intersections, intersections_of, nearest_param, path_from_nums, trim_range, BBox, Path, BOX_TOL};
 use crate::geom::P;
 use rodeo_format::wasm::{hold, release, to_typescript};
 use rodeo_format::Value;
@@ -15,8 +20,145 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 thread_local! {
-    /// The boundary paths kept under a key, in list order.
-    static HELD: RefCell<HashMap<u64, Vec<Path>>> = RefCell::new(HashMap::new());
+    /// The boundary lists kept under a key, in list order.
+    static HELD: RefCell<HashMap<u64, Held>> = RefCell::new(HashMap::new());
+}
+
+/// Most cells a side of a boundary grid has (a layer of 65,536 boxes or more gets about one box a cell).
+const GRID_SIDE_MAX: usize = 256;
+
+/// A box that would sit in more cells than this is kept loose instead: a long boundary across the layer would
+/// otherwise be listed in every cell, and it is tested on each ask anyway.
+const GRID_CELLS_MAX: usize = 32;
+
+/// A boundary list as the module keeps it: the paths in list order, and the grid over their boxes.
+struct Held {
+    paths: Vec<Path>,
+    grid: Grid,
+}
+
+/// A grid of cells over a list's boxes. A box goes in every cell its box reaches, widened by `widen` so rounding cannot
+/// drop a touch. A box that is not finite (an empty path, or NaN) or that would cover more than GRID_CELLS_MAX cells is
+/// listed in `loose`, and every ask tests it.
+struct Grid {
+    x0: f64,
+    y0: f64,
+    cell_x: f64,
+    cell_y: f64,
+    side: usize,
+    cells: Vec<Vec<u32>>,
+    loose: Vec<u32>,
+    /// per boundary, the ask that last gathered it: a box in several cells is gathered once
+    seen: Vec<u32>,
+    ask: u32,
+}
+
+fn is_finite_box(b: &BBox) -> bool {
+    b.x0.is_finite() && b.y0.is_finite() && b.x1.is_finite() && b.y1.is_finite()
+}
+
+/// How far a box's side is widened for its cells: well past the rounding of `v`, and the overlap test's tolerance.
+fn widen(v: f64) -> f64 {
+    BOX_TOL * 8.0 + v.abs() * 1e-12
+}
+
+/// The cell of `v` along an axis whose grid starts at `origin` with cells of `size`. Monotone in `v`; a size that is
+/// not a positive finite number puts everything in cell 0.
+fn cell_of(v: f64, origin: f64, size: f64, side: usize) -> usize {
+    if !(size > 0.0 && size.is_finite()) {
+        return 0;
+    }
+    let c = ((v - origin) / size).floor();
+    if c <= 0.0 {
+        0
+    } else if c >= (side - 1) as f64 {
+        side - 1
+    } else {
+        c as usize
+    }
+}
+
+fn build_grid(boxes: &[BBox]) -> Grid {
+    let mut lo = (f64::INFINITY, f64::INFINITY);
+    let mut hi = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut inside = 0usize;
+    for b in boxes.iter().filter(|b| is_finite_box(b)) {
+        inside += 1;
+        lo = (lo.0.min(b.x0), lo.1.min(b.y0));
+        hi = (hi.0.max(b.x1), hi.1.max(b.y1));
+    }
+    let side = if inside == 0 { 1 } else { ((inside as f64).sqrt().ceil() as usize).clamp(1, GRID_SIDE_MAX) };
+    let (x0, y0, cell_x, cell_y) = if inside == 0 {
+        (0.0, 0.0, 0.0, 0.0)
+    } else {
+        (lo.0, lo.1, (hi.0 - lo.0) / side as f64, (hi.1 - lo.1) / side as f64)
+    };
+    let mut grid = Grid {
+        x0,
+        y0,
+        cell_x,
+        cell_y,
+        side,
+        cells: vec![Vec::new(); side * side],
+        loose: Vec::new(),
+        seen: vec![0; boxes.len()],
+        ask: 0,
+    };
+    for (i, b) in boxes.iter().enumerate() {
+        if !is_finite_box(b) {
+            grid.loose.push(i as u32);
+            continue;
+        }
+        let ix0 = cell_of(b.x0 - widen(b.x0), x0, cell_x, side);
+        let ix1 = cell_of(b.x1 + widen(b.x1), x0, cell_x, side);
+        let iy0 = cell_of(b.y0 - widen(b.y0), y0, cell_y, side);
+        let iy1 = cell_of(b.y1 + widen(b.y1), y0, cell_y, side);
+        if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > GRID_CELLS_MAX {
+            grid.loose.push(i as u32);
+            continue;
+        }
+        for iy in iy0..=iy1 {
+            for ix in ix0..=ix1 {
+                grid.cells[iy * side + ix].push(i as u32);
+            }
+        }
+    }
+    grid
+}
+
+impl Held {
+    /// The boundaries that may overlap `bx`, in list order: those sharing a cell with it, and the loose ones. A box that
+    /// is not finite asks every boundary.
+    fn candidates(&mut self, bx: &BBox) -> Vec<u32> {
+        let g = &mut self.grid;
+        if !is_finite_box(bx) {
+            return (0..g.seen.len() as u32).collect();
+        }
+        g.ask = g.ask.wrapping_add(1);
+        if g.ask == 0 {
+            g.seen.iter_mut().for_each(|s| *s = 0);
+            g.ask = 1;
+        }
+        let ask = g.ask;
+        let ix0 = cell_of(bx.x0, g.x0, g.cell_x, g.side);
+        let ix1 = cell_of(bx.x1, g.x0, g.cell_x, g.side);
+        let iy0 = cell_of(bx.y0, g.y0, g.cell_y, g.side);
+        let iy1 = cell_of(bx.y1, g.y0, g.cell_y, g.side);
+        let mut out: Vec<u32> = Vec::new();
+        for iy in iy0..=iy1 {
+            for ix in ix0..=ix1 {
+                for &i in &g.cells[iy * g.side + ix] {
+                    if g.seen[i as usize] != ask {
+                        g.seen[i as usize] = ask;
+                        out.push(i);
+                    }
+                }
+            }
+        }
+        out.extend_from_slice(&g.loose);
+        out.sort_unstable();
+        out
+    }
 }
 
 /// A key: a whole number the TypeScript handed out.
@@ -39,7 +181,9 @@ fn hold_boundaries(input: &Value) -> Result<Value, String> {
         let part = flat.get(lo..hi).ok_or("a boundary's range is in the list")?;
         paths.push(path_from_nums(part)?);
     }
-    let fresh = HELD.with(|h| h.borrow_mut().insert(key, paths).is_none());
+    let boxes: Vec<BBox> = paths.iter().map(bbox_of).collect();
+    let held = Held { grid: build_grid(&boxes), paths };
+    let fresh = HELD.with(|h| h.borrow_mut().insert(key, held).is_none());
     if fresh {
         hold(1);
     }
@@ -73,12 +217,13 @@ fn plan_held(input: &Value) -> Result<Value, String> {
         _ => return Err(to_typescript("the skipped position is a number")),
     };
     HELD.with(|h| -> Result<Value, String> {
-        let map = h.borrow();
-        let paths = match map.get(&key) {
+        let mut map = h.borrow_mut();
+        let held = match map.get_mut(&key) {
             Some(p) => p,
             None => return Ok(Value::Num(-1.0)),
         };
-        let others = paths.iter().enumerate().filter(|(i, _)| *i as f64 != skip).map(|(_, p)| p);
+        let cands = held.candidates(&bbox_of(&path));
+        let others = cands.iter().map(|&i| i as usize).filter(|&i| i as f64 != skip).map(|i| &held.paths[i]);
         let hits = intersections_of(&path, others);
         hand_off_nan(&hits)?;
         let t = nearest_param(&path, at);

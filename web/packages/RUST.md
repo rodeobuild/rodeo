@@ -591,8 +591,14 @@ when its fix lands.
   module, keyed, and a move sends the hovered path, the click and the skipped object's position. 10,000-object layer,
   per move (2026-12-19, one run each): TypeScript 3.26 ms, copying (op 9001) 2.47 ms, held 0.18 ms; before this, copying
   was 4.31 ms against TypeScript 5.74 ms (the whole list rebuilt each move). The held list is dropped when the layer's
-  signature changes (scene revision, hidden objects, class visibility). Still open: the module's bounding-box test per
-  boundary per move; holding the boxes with the paths would cut the held move further.
+  signature changes (scene revision, hidden objects, class visibility). The held list also keeps each boundary's box and
+  a grid over them, built at hold time (rust/src/trim_plan.rs, Grid): a move tests only the boundaries sharing a cell with
+  the hovered box, and sorts them back into list order. A box in more than 32 cells, or not finite, is kept loose and
+  tested each move. Per move, scratch timing (2026-12-20, mean of 300 short hovers and of 50 long ones, best of three),
+  before to after: 10,000 objects short 52.1 to 3.7 µs, long 76.3 to 9.1 µs; 100,000 objects short 511 to 2.5 µs, long
+  726 to 27.5 µs; 10,000 in one 200-unit area short 71 to 21 µs, long 98 to 48 µs. (The 0.18 ms above was another run.)
+  Checks: trimPlanHeldWasm section F (1,000 grid-shaped layers, four asks each, 3,622 with a range); trimPlanWasm
+  unchanged. Next: the grid build's own cost at hold time, not timed yet.
 - grasshopper sameChunk (op 1): 2,000 chunks of 10 items 0.24 against 12.6 ms (53×). Each comparison crosses with two
   chunk trees; compare whole archives in one call instead.
 - vwplugin controlPointsOf (op 1) 0.33 against 2.8 µs, objectShape (op 2) 2.9 against 47 µs: crossing of small inputs

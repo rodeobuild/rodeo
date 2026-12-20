@@ -2,7 +2,8 @@
 // that they serve (HeldTrimBoundaries.plan), against trimPlanTs over the same boundaries without the object skipped, on
 // 1,000 seeded made-up layers: a layer that changes between moves (its signature changes), the hovered object left out
 // or not in the layer, never-held keys, a module started afresh, 1,000 holders held and dropped (wasm.held() back to its
-// base), and 1,000 collected without a drop (needs --expose-gc). Run from web/:
+// base), and 1,000 collected without a drop (needs --expose-gc). F: 1,000 grid-shaped layers (far apart, piled up and
+// overlapping, long boundaries across, empty ones), each asked four times with hovers that cross many boxes. Run from web/:
 //   node --expose-gc --import tsx packages/geom/src/trimPlanHeldWasm.check.ts </dev/null
 
 import { readFileSync } from "node:fs";
@@ -164,5 +165,63 @@ for (let scene = 0; scene < 1000; scene++) {
   }
 }
 
-console.log(failures === 0 ? `all ${cases} cases pass, 0 failures` : `${failures} of ${cases} cases FAILED`);
+// ---- F: 1,000 seeded layers shaped for the grid: boundaries far apart, piled up on one spot and overlapping, a few long
+// ones across the layer, a hovered path crossing many boxes, and empty or one-object layers; four asks each ----
+function segment(rnd: () => number, span: number, len: number): CutPath {
+  const x = rnd() * span;
+  const y = rnd() * span;
+  const a = rnd() * Math.PI * 2;
+  return { kind: "chain", source: "line", pts: [{ x, y }, { x: x + Math.cos(a) * len, y: y + Math.sin(a) * len }], closed: rnd() < 0.2 } as CutPath;
+}
+
+const SPANS = [1e6, 10, 1e4, 10];
+
+function gridLayer(rnd: () => number, kind: number): BoundaryList {
+  const count = kind === 3 ? Math.floor(rnd() * 2) : 1 + Math.floor(rnd() * 150);
+  const ids: string[] = [];
+  const paths: CutPath[] = [];
+  for (let i = 0; i < count; i++) {
+    let path: CutPath;
+    if (kind === 0) path = segment(rnd, SPANS[0]!, 1 + rnd() * 50);
+    else if (kind === 1) path = segment(rnd, SPANS[1]!, 0.5 + rnd() * 8);
+    else if (kind === 2) path = rnd() < 0.1 ? segment(rnd, SPANS[2]!, 2e4) : segment(rnd, SPANS[2]!, 5 + rnd() * 100);
+    else path = segment(rnd, SPANS[3]!, 0.5 + rnd() * 6);
+    ids.push(`o${i}`);
+    paths.push(path);
+  }
+  return { ids, paths };
+}
+
+let fRanges = 0;
+for (let seed = 0; seed < 1000; seed++) {
+  const rnd = prng(0xf00d0000 + seed);
+  const kind = seed % 4;
+  const list = gridLayer(rnd, kind);
+  const holder = new HeldTrimBoundaries();
+  for (let move = 0; move < 4; move++) {
+    const r = rnd();
+    let path: CutPath;
+    if (r < 0.4 && list.paths.length > 0) {
+      // a hover on a boundary: a short path through its first point
+      const p = list.paths[Math.floor(rnd() * list.paths.length)]!;
+      const q = (p as unknown as { pts: { x: number; y: number }[] }).pts[0]!;
+      path = { kind: "chain", source: "line", pts: [{ x: q.x - 3, y: q.y }, { x: q.x + 3, y: q.y + rnd() * 6 }], closed: false } as CutPath;
+    } else if (r < 0.7) {
+      // a long hovered path, crossing many boxes of the layer
+      path = segment(rnd, SPANS[kind]!, SPANS[kind]! * (0.5 + rnd()));
+    } else {
+      path = segment(rnd, SPANS[kind]!, 1 + rnd() * 30);
+    }
+    const at = { x: rnd() * SPANS[kind]!, y: rnd() * SPANS[kind]! };
+    const skip = list.ids.length > 0 && rnd() < 0.7 ? list.ids[Math.floor(rnd() * list.ids.length)]! : "not-in-layer";
+    const got = holder.plan(`f${seed}`, () => list, path, at, skip);
+    if (got) fRanges++;
+    check(got !== undefined, `F ${seed} move ${move}: the module answers`);
+    check(same(got, want(list, path, at, skip)), `F ${seed} move ${move} (kind ${kind}, ${list.ids.length} boundaries): the held plan matches trimPlanTs`);
+  }
+  holder.drop();
+}
+console.log(`F: 4,000 asks over 1,000 grid layers, ${fRanges} with a range`);
+
+console.log(failures === 0 ?`all ${cases} cases pass, 0 failures` : `${failures} of ${cases} cases FAILED`);
 if (failures > 0) process.exitCode = 1;
