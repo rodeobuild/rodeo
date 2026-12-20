@@ -581,6 +581,10 @@ Then note the port on the format's ledger page in `docs/formats/` (its Rodeo cod
 What the Rust port has not reached yet, written down when opt-wire-raw went to main and the live editor. The speed
 side (ported but slower, or paying for its crossings) is the Weak points list below. Take a line out when its port lands.
 
+- **Shop cut list (shopcuts, 2026-12-20).** cutStock, nestSheets, costOf, flatParts, platformParts (with legPositions,
+  joistCount and sheetPieces) are in stage.wasm (module 52, ops 5201 to 5209), and cutListOf (5204) does the whole list in
+  one call. The app still asks cutStock, nestSheets and costOf one at a time: cutListWindow.ts's cost lines come from the
+  cut's counts, so using cutListOf there needs a second pass over the window's refresh. Not done here.
 - (Stair and curved wall are routed again, with main's geometry, 2026-12-20: building ops 2301, 2801 and 2802.)
 - (Curved joins and curved doors are routed too, 2026-12-20: building ops 3101 to 3106, curved_joins.rs. Taken out of the list.)
 - **Messages in Rust copies.** Main's text sweep shortened about 35 messages that Rust ports keep: in building, geom,
@@ -1352,3 +1356,16 @@ geom's customShapeMath.ts keeps its TypeScript bodies (paintOverTs, segmentsCros
 
 
 **Simplify, section contours and wall openings (vwx, 2026-12-20).** simplifyMesh (decimate.ts, op 120), contourAt (contours.ts, op 918) and the wall rework (wallCutPlan.ts reworkPlan, op 1450: a wall's holes closed then cut in one call) are routed to vwx.wasm, each with its TypeScript kept as the fallback and reference (simplifyMeshTs, contourAtTs, reworkPlanTs). Checks: decimateWasm.check.ts (1,210 made-up meshes), contoursWasm.check.ts (1,663 made-up lists), wallCutPlanRework.check.ts (2,902 made-up walls): all 0 differences. A final sweep of all 305 vwx and dependent checks passed. Timings, warm: simplify on a 190k-triangle grid at keep 0.5, TypeScript 1,199 ms, module 369 ms; contours on a 920k-triangle grid, TypeScript 54 ms, module 19 ms; a wall of 50 openings (cut), TypeScript 2.1 ms, module 1.7 ms, closed 2.6 against 1.1 ms. The wall timing is small; the old quadratic cost grows with the parts. Not reached: a document-level editor check with the module on and off (vwx has no Node editor harness for Simplify Mesh or a section; the routed-versus-TypeScript checks cover the maths).
+
+**Scene Shop cut list and flats (shopcuts, 2026-12-20; stage module 52, shop_cutlist.rs and shop_flats.rs).** Checks:
+shopCutlistWasm.check.ts (253 cut cases, 204 also against main's cutlist.ts; 247 nest cases, all against main; costOf and
+cutListOf) and shopFlatsWasm.check.ts (403 flat cases, 388 against main; 405 platform cases, 386 against main; legPositions,
+joistCount, sheetPieces), all equal to the bit with the module answering and none handed to TypeScript. main's files are
+frozen as shopCutlistMain.ref.ts and shopFlatsMain.ref.ts (check-only). Two accidents fixed in TypeScript and noted here:
+a quantity that is not finite, a panel of a non-finite size, and a depth that is not finite used to loop forever; they now
+give no pieces, no sheets and no legs (the module does the same). Timing, warm, best of 3, Node: cutStock of 3,000 pieces
+TypeScript 9.84 ms against module 2.77; nestSheets of 2,000 rectangles 7.09 against 1.20 (module faster). platformParts of
+2,000 platforms TypeScript 3.28 ms against module 11.52; flatParts of 2,000 flats 1.13 against 7.83. The flats are slower
+in the module: each call is one crossing of a small object of strings and numbers, and the answer is a list of objects
+the module writes and JavaScript makes again; the cost is the crossing, not the arithmetic. The likely fix is one call per
+list of pieces (flatParts for every piece in the window at once), not a faster crossing. Not gated; left as it is.
