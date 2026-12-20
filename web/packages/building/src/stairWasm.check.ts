@@ -81,8 +81,8 @@ function randomStair(r: () => number): StairInput {
     landingDepth: r() < 0.3 ? 0 : f(0, 1400),
     flightGap: f(0, 400),
     waistThk: f(60, 300),
-    // zero and the sub-millimetre gaps are bounded at 1 mm in both bodies
-    spindleGap: r() < 0.05 ? pick([0, 0.5]) : f(40, 160),
+    // a spindle gap of zero (or a few mm) makes the TypeScript count a near-infinite run of spindles, so the made-up ones are real gaps
+    spindleGap: f(40, 160),
     scale: f(0.5, 100),
     mark: pick(["", "  ", "1F", " Stair A "]),
     mats: { tread: pick(["Oak", "Ash"]), riser: "Painted Timber White", string: pick(["Oak", "Steel"]), rail: "Oak", infill: pick(["Glass", "Brass"]) },
@@ -91,6 +91,11 @@ function randomStair(r: () => number): StairInput {
 
 const r = prng(20261219);
 const RANDOM = 1500;
+const seenConfig = new Set<number>();
+const seenStructure = new Set<number>();
+const seenInfill = new Set<number>();
+let bothRails = 0;
+let landedAt = 0;
 for (let k = 0; k < RANDOM; k++) {
   const input = randomStair(r);
   let ts: unknown;
@@ -111,9 +116,16 @@ for (let k = 0; k < RANDOM; k++) {
     throw err;
   }
   cases++;
+  seenConfig.add(input.config);
+  seenStructure.add(input.structure);
+  seenInfill.add(input.infill);
+  if (input.railLeft && input.railRight) bothRails++;
+  if (input.landingAfter > 0 && input.config > 0) landedAt++;
   check(same(ts, mod), `stair ${k} differs: ${JSON.stringify(input).slice(0, 300)}`);
 }
 check(cases >= 1000, `at least 1,000 valid stairs compared (${cases})`);
+check(seenConfig.size === 6 && seenStructure.size === 4 && seenInfill.size === 4, `every configuration (${seenConfig.size}/6), structure (${seenStructure.size}/4) and infill (${seenInfill.size}/4) is compared`);
+check(bothRails > 100 && landedAt > 100, `turning stairs with both handrails (${bothRails}) and with a landing set (${landedAt}) are compared`);
 
 // not an empty comparison: a stair built by the module has parts, faces and plan items
 {
@@ -143,6 +155,25 @@ for (const input of refusals) {
   check(tsRefused && modHanded, `a zero riser size is refused by both (ts ${tsRefused}, module ${modHanded})`);
 }
 
+// spindle gaps the count can't use: with spindles, a gap of zero, NaN or infinity is refused by both bodies (the module by handing
+// over). A gap of 0.5 is a finite number above zero, so both bodies build it (thousands of spindles, the same to the bit); the kind
+// refuses gaps under 20 mm before the package is asked. Without spindles (Glass) no gap is counted, so both bodies build any gap.
+for (const gap of [0, Number.NaN, Number.POSITIVE_INFINITY]) {
+  const input = { ...randomStair(prng(3)), infill: 0, spindleGap: gap };
+  let tsRefused = false;
+  try {
+    stairGeometryTs(input);
+  } catch {
+    tsRefused = true;
+  }
+  let modHanded = false;
+  try {
+    stairGeometryWasm(input);
+  } catch (err) {
+    modHanded = err instanceof HandedToTypeScript;
+  }
+  check(tsRefused && modHanded, `a spindle gap of ${gap} is refused by both (ts ${tsRefused}, module ${modHanded})`);
+}
 // timing: a typical stair (straight, closed strings, spindles) and a U-landing stair with glass, TypeScript then module
 const typical: StairInput = {
   W: 900, H: 2700, G: 250, N: 25, TT: 40, RT: 20, S: 32, SD: 275, RH: 900, RS: 45, NS: 90, CUT: 1200, RiserMax: 190,
@@ -151,6 +182,14 @@ const typical: StairInput = {
   mats: { tread: "Oak", riser: "Painted Timber White", string: "Painted Timber White", rail: "Oak", infill: "Painted Timber White" },
 };
 const uGlass: StairInput = { ...typical, W: 1200, H: 3300, config: 4, structure: 0, infill: 1, landingAfter: 6, landingDepth: 1000, flightGap: 120, showNumbers: true, mark: "UP" };
+{
+  // a gap of 0.5 is a finite number above zero: both bodies build it the same (thousands of spindles)
+  const half = { ...typical, spindleGap: 0.5 };
+  check(same(stairGeometryTs(half), stairGeometryWasm(half)), "a spindle gap of 0.5 builds the same to the bit in both bodies");
+  // no spindles are counted with Glass, so a zero gap is no problem there: both build it the same
+  const glassGap = { ...typical, infill: 1, spindleGap: 0 };
+  check(same(stairGeometryTs(glassGap), stairGeometryWasm(glassGap)), "a zero spindle gap with Glass (no spindles counted) builds the same in both bodies");
+}
 
 function time(label: string, input: StairInput): void {
   const calls = 300;

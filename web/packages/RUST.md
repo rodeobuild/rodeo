@@ -581,9 +581,9 @@ Then note the port on the format's ledger page in `docs/formats/` (its Rodeo cod
 What the Rust port has not reached yet, written down when opt-wire-raw went to main and the live editor. The speed
 side (ported but slower, or paying for its crossings) is the Weak points list below. Take a line out when its port lands.
 
-- **Stair and curved wall (building ops 2301 and 2801).** Main's turning-stair handrails, U stair flights and curved
-  walls with doors, windows and joins landed in TypeScript after these were ported. The editor runs main's
-  `stair.ts` and `curvedWall.ts`, so the old ports are no longer routed. Port both whole again, then route them.
+- **Curved wall (building op 2801).** Main's curved walls with doors, windows and joins landed in TypeScript after
+  this was ported. The editor runs main's `curvedWall.ts`, so the old port is no longer routed. Port it whole again, then route it.
+  (The stair is routed again: building op 2301, rust/src/stair.rs, 2026-12-20.)
 - **SVG and PDF writers: picture fills and mesh plan lines.** Picture fills (the picture's average colour, and in SVG
   the tiled picture) and a mesh's plan lines in SVG are drawn only by the TypeScript. `exportSvgParts`
   (`needsTypeScript`, `moduleWritesSvg`) and `exportPdf` (`hasPictureFills`) send such drawings past svg.wasm (op 40)
@@ -918,6 +918,18 @@ when its fix lands.
   9.7 / 17.0, irrigation pipe 1.0 / 3.5, note outlines 0.8–1.2 / 1.8–2.1, parking row 0.5 / 1.3, column plan 0.3 / 1.3,
   desk 0.6 / 1.4. The answers return arrays of small objects: flat arrays out, and the redraw step that calls them
   ported with them, are the levers.
+- Stair, building op 2301 (2026-12-20, the whole of main's geometry: turning-stair handrails, U flights, glass,
+  bars, spindles, cut and concrete structures, plan). Check: packages/building/src/stairWasm.check.ts, 1,500 seeded
+  stairs (every configuration, structure and infill, both handrails on turning stairs, a landing set), 0 differences,
+  and src/features/building/kinds/stair.check.ts, which builds the kind through the module and through its TypeScript
+  on 240 seeded settings each against the frozen main reference (kinds/stairReference.ts), 0 differences. Timing,
+  TypeScript / module, best of 3 x 300 in Node: typical straight stair 0.195 / 0.335 ms; U landing with glass
+  0.142 / 0.239 ms. Weak points: the module answer is rebuilt into objects in TypeScript (parts, plan, rails,
+  flights, newels), so a small stair is slower on the module. The spindle gap is not bounded in the maths: with
+  spindles, the count is ceil(length / gap), so a gap that is not a finite number above zero is refused by both
+  bodies (TypeScript throws, the module hands over), and the kind refuses a gap under 20 mm (the Spindle Gap
+  problem). With Glass no gap is counted. A gap of 0.5 is built by both bodies, the same to the bit, as thousands
+  of spindles.
 - `js::` maths calls back into the engine (each `Math.sin`, `Math.hypot` with two arguments via `js::hypot2`) to stay
   bit-identical; trig-heavy builders (vegetation cloud) pay a call per value. A pure-Rust version would differ from
   some engines' last bit.
