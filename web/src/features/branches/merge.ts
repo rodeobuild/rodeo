@@ -5,7 +5,9 @@
 // both sides that clash are renumbered in the incoming records. A container one side removed, while
 // the other side kept something in it, is one conflict on the container. DOM-free.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { u16 } from "@rodeo.build/vwx/bytes";
+import { wasm } from "@rodeo.build/vwx/wasm";
 import type { BBox } from "@rodeo.build/vwx/types";
 import { type ChangeKind, describeUnit, unitLabel } from "./diff.ts";
 import { holdsUnsafe, NAMES_KEY, type Placed, readUnits, RESOURCE_TYPES, stateOf, type UnitKind, type Units, whatOf, writeDocument } from "./units.ts";
@@ -43,8 +45,17 @@ export interface MergeResult {
 /** What a unit becomes: Main's version, the branch's version, or nothing. */
 type Decision = "ours" | "theirs" | "gone";
 
+/** The op in vwx.wasm that gives mergeDocuments (packages/vwx/rust/src/branch_merge.rs). */
+const MERGE_OP = 1462;
+
 /** Merges `theirs` into `ours`, both descended from `base`. */
 export function mergeDocuments(base: Uint8Array, ours: Uint8Array, theirs: Uint8Array, choices?: ReadonlyMap<string, Choice>): MergeResult {
+  const out = wasm.call(MERGE_OP, [base, ours, theirs, [...(choices ?? [])]]);
+  return out === NO_WASM ? mergeDocumentsTs(base, ours, theirs, choices) : (out as MergeResult);
+}
+
+/** mergeDocuments in TypeScript: the module's fallback. */
+export function mergeDocumentsTs(base: Uint8Array, ours: Uint8Array, theirs: Uint8Array, choices?: ReadonlyMap<string, Choice>): MergeResult {
   return mergeUnits(readUnits(base), readUnits(ours), readUnits(theirs), choices);
 }
 

@@ -162,6 +162,8 @@
 //! 1450: wallInserts.ts's rework of a wall's plan parts (closes then cuts, one call per wall), see wall_rework.rs
 //! 1460: branches' diffDocuments(a, b) (the drawing Compare: added, removed and changed units), see compare_units.rs
 //! 1461: branches' readUnits(bytes), the units' summary the check compares (compare_units.rs)
+//! 1462: branches' mergeDocuments(base, ours, theirs, choices), merge.ts (branch_merge.rs)
+//! 1463: branches' keepOnly(bytes, keep), units.ts (branch_merge.rs)
 
 pub mod affine;
 pub mod edit_free;
@@ -317,6 +319,7 @@ pub mod flat_parts;
 pub mod marionette_gate;
 pub mod clipboard;
 pub mod compare_units;
+pub mod branch_merge;
 pub mod worksheet;
 pub mod worksheet_db;
 pub mod worksheet_items;
@@ -663,6 +666,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         1450 => return wall_rework::call(op, &input),
         1460 | 1461 => return compare_units::call(op, &input),
+        1462 | 1463 => return branch_merge::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)

@@ -589,9 +589,17 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   its 2023 → 2022 component step and 2022 undetermined types for a save to an older year (year_export.rs), its
   hidden-layer and R12 sheet-viewport notes in the DXF writer (dxf_write, dxf_held.rs), and the viewport `crop` outline
   in the gathered viewport info (model_gather.rs). Checked against the TypeScript like the rest.
-- **Compare's merge (branches merge.ts):** next. Compare's units (readUnits, hashSpan, prints, stateOf, whatOf,
-  layerName) and diffDocuments are in Rust now (compare_units.rs, ops 1460 and 1461), so merge.ts can take the same Units;
-  its writers (writeDocument, keepOnly, renumberNames, identityPlan) stay TypeScript until it is ported.
+- **Ported (branches merge, vwx.wasm ops 1462 and 1463):** `mergeDocuments` (branches/merge.ts) and `keepOnly` (units.ts),
+  with writeDocument, identityPlan, renumberNames and the renumber helpers, in branch_merge.rs on compare_units' Units. The
+  TypeScript is kept as `mergeDocumentsTs` and `keepOnlyTs`; `keepOnly` reads the drawing's bytes now (Units.source). Only
+  `mergeUnits` (the editor's retries on split units) stays TypeScript. Check: web/src/features/branches/mergeWasm.check.ts: 13
+  public samples merged three ways from seeded edits, targeted scenarios (moves apart and on the same object, a delete against a
+  move, renames of one object and of two, a class both sides create, adds on both sides, a layer and an object), every conflict
+  settled ours, theirs and mixed, blank drawings in mm and ftin, damaged bytes as base, ours and theirs, and keepOnly of each
+  sample to three object sets: 472 merges and 39 keepOnly sets, all equal to the bit; damaged input threw the TypeScript's
+  message, none handed over. Timing on the largest public sample (15.3 MB), merged with an edited copy: warm best of 3,
+  TypeScript 439 to 448 ms, module 333 to 344 ms; first call in a fresh process, TypeScript 502 ms, module 353 ms. Not slower,
+  so no Weak points line.
 - **Ported at this merge (Compare, vwx.wasm ops 1460 and 1461):** `diffDocuments` (branches/diff.ts) and `readUnits`'s
   work in compare_units.rs, the TypeScript kept as `diffDocumentsTs`. Check: web/src/features/branches/diffWasm.check.ts:
   13 public samples diffed against themselves and against seeded edited copies both ways round, blank drawings in mm and
