@@ -159,6 +159,7 @@
 //! 1210 to 1216: sun.ts (sunPlace, equationOfTime, sunriseSunset, dayOfYear, readHeliodonSun, heliodonFields, heliodonLight), see sun.rs
 //! 1170 to 1179: rodeoFile.ts's bytes (the .rodeo container's headers, directory and listing, crc32Combine, entryName), probe-only,
 //!   see rodeo_file.rs
+//! 1450: wallInserts.ts's rework of a wall's plan parts (closes then cuts, one call per wall), see wall_rework.rs
 
 pub mod affine;
 pub mod edit_free;
@@ -233,6 +234,7 @@ pub mod encode_write;
 pub mod encode_xform;
 pub mod wall_cut_plan;
 pub mod wall_cut3d;
+pub mod wall_rework;
 pub mod texmap;
 pub mod unit_size;
 pub mod vwx_nurbs;
@@ -653,6 +655,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1424..=1426 => return picture_draw::call(op, &input),
         1427 => return mesh_origin::call(op, &input),
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
+        1450 => return wall_rework::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)

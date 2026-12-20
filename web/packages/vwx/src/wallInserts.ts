@@ -20,7 +20,7 @@ import type { Pt } from "./types.ts";
 import { addSymbolBreak, fallbackBreakSizes, moveWallBreak, readWallBreaks, removeWallBreak, solveBreakSizes, symbolBlockFromHead, symbolBreakFlags, wallComponentCount, type WallBreakSizes } from "./wallBreaks.ts";
 import { cutOpening, fillOpening, lastRefusal, solidVolume, type WallFrame } from "./wallCut3d.ts";
 import { fileYear } from "./yearExport.ts";
-import { closePlanOpening, cutPlanOpening, type PlanChange, type PlanPart } from "./wallCutPlan.ts";
+import { reworkPlan, type PlanPart } from "./wallCutPlan.ts";
 
 const WALL = 68;
 const PLUGIN = 86;
@@ -467,20 +467,8 @@ export class WallInserts {
     // the plan drawing: each step works on the parts as the last left them
     const first = this.parts(p, wall, g);
     const recs = new Map(first.map((q) => [q.id, q.rec]));
-    let parts: (PlanPart & { like: string })[] = first.map((q) => ({ id: q.id, kind: q.kind, group: q.group, points: q.points, like: q.id }));
-    let made = 0;
-    const apply = (changes: PlanChange[]): void => {
-      for (const c of changes) {
-        if (c.op === "set") parts = parts.map((q) => (q.id === c.id ? { ...q, points: c.points } : q));
-        else if (c.op === "remove") parts = parts.filter((q) => q.id !== c.id);
-        else {
-          const like = parts.find((q) => q.id === c.like);
-          if (like) parts.push({ id: `new${made++}`, kind: c.kind, group: like.group, points: c.points, like: like.like });
-        }
-      }
-    };
-    for (const h of closes) apply(closePlanOpening(parts, h.a0, h.a1, TRIM));
-    for (const h of cuts) apply(cutPlanOpening(parts, h.a0, h.a1));
+    // the holes closed, then cut, in one call per wall (wallCutPlan.ts's reworkPlan)
+    const parts = reworkPlan(first.map((q) => ({ id: q.id, kind: q.kind, group: q.group, points: q.points, like: q.id })), closes, cuts, TRIM);
     const world = (q: Pt): Pt => ({ x: g.line.start.x + g.u.x * q.x - g.u.y * q.y, y: g.line.start.y + g.u.y * q.x + g.u.x * q.y });
     const shaped = (d: Uint8Array, q: PlanPart): Uint8Array =>
       q.kind === "line" ? writeGeometry(d, { kind: "line", a: world(q.points[0]), b: world(q.points[1]) }) : writeGeometry(d, { kind: "polygon", points: q.points.map(world), closed: true });
