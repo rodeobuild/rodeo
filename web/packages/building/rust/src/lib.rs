@@ -12,7 +12,7 @@
 //! adjacencyShapes matrix and stack (ops 1501 to 1599: matrixDrawing, stackDrawing), module 20 fixtureShapes focusPoint
 //! (ops 2001 to 2099), module 21 framingShapes framingMember (ops 2101 to 2199), module 16 memberShapes linearMember and
 //! columnSection (ops 1601 to 1699), module 17 structuralShapes bulbFlatOutline and shaftBreakLines (ops 1701 to 1799),
-//! module 23 stairShapes stairGeometry (op 2301: a whole stair in one call), module 24 furnitureShapes furniture (op 2401:
+//! module 34 pictureSvg (ops 3401 planSvg and 3402 solidsSvg: the SVG pictures, picture_svg.rs), module 23 stairShapes stairGeometry (op 2301: a whole stair in one call), module 24 furnitureShapes furniture (op 2401:
 //! a whole piece of furniture in one call; kit.rs holds the solids it copies from kit.ts), module 25 kitchen (op 2501: a
 //! whole run of units in one call), module 26 curtain wall (op 2601: a whole wall in one call), module 27 railing build (op 2701: a whole railing in one call), module 28 curved wall (op 2801: a whole curved wall in one call), module 29 spiral stair (op 2901: a whole stair in one call), module 30 ramp (op 3001: a whole ramp in one call), module 31 curved joins (ops 3101 to 3106: straightJoin, sideJoin, mitrePass, sidePass, doorRefresh, doorSpot; curved_joins.rs, curvedJoinsShapes.ts), module 32 dormers (ops 3201 to 3299: buildDormers 3201 the whole roof's dormers in one call, parseDormers 3202, siteOf 3203).
 
@@ -53,6 +53,7 @@ pub mod spiral_stair;
 pub mod ramp;
 pub mod curved_joins;
 pub mod dormer;
+pub mod picture_svg;
 
 use rodeo_format::Value;
 
@@ -76,6 +77,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         31 => curved_joins::call(own, &input),
         32 => dormer::call(own, &input),
         33 => exterior_dims::call(own, &input),
+        34 => picture_svg::call(own, &input),
         4 => space_walls::call(own, &input),
         5 => wall_rooms::call(own, &input),
         6 => space_label::call(own, &input),

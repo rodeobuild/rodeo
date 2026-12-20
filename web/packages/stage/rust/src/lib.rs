@@ -4,7 +4,7 @@
 //! Operations: op / 100 names the module, op % 100 its own operation. Module 0 is detailShapes (ops 1 to 99).
 //! Module 1 is stageShapes (ops 101 to 199: stageDeck, stagePlug, stageSteps, rampFloorLength, stageRamp and
 //! ropeAndStanchion, in stage_shapes.rs). Module 2 is stageLayout (ops 201 to 299), module 3 photometry (ops 301 to 399:
-//! poolRing, statsOf, luxOn, coverage, and planWash at 305 in wash_plan.rs). Module 4 is the lighting devices (401 the
+//! poolRing, statsOf, luxOn, coverage, planWash at 305 in wash_plan.rs, and the light coverage map's picture at 306 in coverage_image.rs). Module 4 is the lighting devices (401 the
 //! outline, 402 lensHeight, in lighting.rs) and module 5 is lightHeight's layerTop (501, in light_height.rs).
 //! Module 7 is rackRulerShapes' rackRuler (701, in rack_ruler.rs; the ConnectCAD shapes start at module 6 for rackShapes).
 //! Module 8 is rackElevationShapes' rackRows, rackElevation and equipmentDetail (801 to 803, in rack_elevation.rs).
@@ -39,6 +39,7 @@
 
 pub mod beam_loads;
 pub mod cable_length;
+pub mod coverage_image;
 pub mod sightline_coverage;
 pub mod numbering_order;
 pub mod power_balance;

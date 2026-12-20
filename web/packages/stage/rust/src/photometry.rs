@@ -382,6 +382,8 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         }
         // planWash, washPlan.ts, in wash_plan.rs
         5 => crate::wash_plan::plan_wash(input),
+        // coverageMap's paint (coverageImage.ts), in coverage_image.rs
+        6 => crate::coverage_image::call(input),
         _ => Err(format!("no operation {own}")),
     }
 }

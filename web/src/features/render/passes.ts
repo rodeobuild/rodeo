@@ -10,6 +10,7 @@
 import * as THREE from "three";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+import { unpremultiply } from "@rodeo.build/raster/unpremultiply";
 import { EDGE_GLSL, OUTLINE_HEIGHT, depthNoise, edgeFar } from "./finish.ts";
 import { GBufferPass } from "./gbuffer.ts";
 import type { LayerId } from "./layers.ts";
@@ -830,18 +831,6 @@ function takeCutout(
 /** The renderer's shadow map settings a layer changes. */
 function pickShadowMap(s: THREE.WebGLShadowMap): Pick<THREE.WebGLShadowMap, "enabled" | "type" | "autoUpdate" | "needsUpdate"> {
   return { enabled: s.enabled, type: s.type, autoUpdate: s.autoUpdate, needsUpdate: s.needsUpdate };
-}
-
-/** Colours premultiplied by their alpha (an average over the sky's clear pixels) made straight again. */
-function unpremultiply(data: Uint8ClampedArray): void {
-  for (let i = 0; i < data.length; i += 4) {
-    const a = data[i + 3];
-    if (a === 0 || a === 255) continue;
-    const k = 255 / a;
-    data[i] = data[i] * k;
-    data[i + 1] = data[i + 1] * k;
-    data[i + 2] = data[i + 2] * k;
-  }
 }
 
 /** How far along the view the farthest corner of `box` lies. */
