@@ -2,10 +2,16 @@
 // outlines of a layer's vector mask with each curve flattened to points, the rings a fill covers (a
 // canvas rectangle when the mask is inverted, the closed outlines with it), and a gradient's map. Pure:
 // no DOM, so the checks run it under Node. open.ts turns these into drawing millimetres.
+//
+// The drawing helpers (outlinesBox, strokeOutlines, gradientMapPx, paintRgba, coverageOf, regionOf) run in psd.wasm
+// (ops 5 to 10, rust/src/draw.rs) once a program hands the slot the module, and in their ...Ts bodies until then or
+// when the module hands the input over; the values are the same either way.
 
+import { NO_WASM } from "@rodeo.build/format";
 import polygonClipping, { type MultiPolygon, type Pair } from "polygon-clipping";
 import type { PsdGradient, PsdPaint, Rgb } from "./paint.ts";
 import type { PsdSubpath, PsdVectorMask } from "./vector.ts";
+import { wasm } from "./wasm.ts";
 
 /** A point in canvas pixels. */
 export interface Px {
@@ -85,6 +91,13 @@ export function canvasRing(w: number, h: number): Px[] {
  * mask covers what the paths leave out of the canvas. Empty when there is no area.
  */
 export function regionOf(vm: PsdVectorMask, w: number, h: number): Px[][][] {
+  const out = wasm.call(10, { subpaths: subpathsFlat(vm.subpaths), inverted: vm.inverted, w, h });
+  if (out === NO_WASM) return regionOfTs(vm, w, h);
+  return (out as Float64Array[][]).map((poly) => poly.map(pxList));
+}
+
+/** The area a vector mask covers: the TypeScript body of regionOf. */
+export function regionOfTs(vm: PsdVectorMask, w: number, h: number): Px[][][] {
   let acc: MultiPolygon | undefined;
   for (const sp of vm.subpaths) {
     const ring: Pair[] = outlineOf({ closed: true, knots: sp.knots, operation: sp.operation }).points.map((p) => [p.x, p.y]);
@@ -111,6 +124,14 @@ export function regionOf(vm: PsdVectorMask, w: number, h: number): Px[][][] {
  * row crosses are sorted and each pair fills the pixels between them.
  */
 export function coverageOf(regions: readonly (readonly (readonly Px[])[])[], left: number, top: number, w: number, h: number): Float32Array {
+  const polys = regions.map((poly) => poly.map(ringFlat));
+  const out = wasm.call(9, { regions: polys, left, top, w, h });
+  if (out === NO_WASM) return coverageOfTs(regions, left, top, w, h);
+  return out as Float32Array;
+}
+
+/** The coverage of a box's pixels: the TypeScript body of coverageOf. */
+export function coverageOfTs(regions: readonly (readonly (readonly Px[])[])[], left: number, top: number, w: number, h: number): Float32Array {
   const out = new Float32Array(w * h);
   const edges: [Px, Px][] = [];
   for (const poly of regions)
@@ -132,6 +153,13 @@ export function coverageOf(regions: readonly (readonly (readonly Px[])[])[], lef
 
 /** The outlines a stroke runs along: every subpath, open or closed. */
 export function strokeOutlines(vm: PsdVectorMask): Outline[] {
+  const out = wasm.call(6, subpathsFlat(vm.subpaths));
+  if (out === NO_WASM) return strokeOutlinesTs(vm);
+  return (out as { closed: boolean; points: Float64Array }[]).map((o) => ({ closed: o.closed, points: pxList(o.points) }));
+}
+
+/** The outlines a stroke runs along: the TypeScript body of strokeOutlines. */
+export function strokeOutlinesTs(vm: PsdVectorMask): Outline[] {
   return vm.subpaths.map(outlineOf).filter((o) => o.points.length >= 2);
 }
 
@@ -145,6 +173,24 @@ export interface Box {
 
 /** The box round a set of outlines' points; undefined when there are none. */
 export function outlinesBox(outlines: readonly Outline[]): Box | undefined {
+  let n = 0;
+  for (const o of outlines) n += o.points.length;
+  const flat = new Float64Array(2 * n);
+  let at = 0;
+  for (const o of outlines)
+    for (const p of o.points) {
+      flat[at++] = p.x;
+      flat[at++] = p.y;
+    }
+  const out = wasm.call(5, flat);
+  if (out === NO_WASM) return outlinesBoxTs(outlines);
+  if (out === undefined) return undefined;
+  const b = out as Float64Array;
+  return { x0: b[0], y0: b[1], x1: b[2], y1: b[3] };
+}
+
+/** The box round a set of outlines' points: the TypeScript body of outlinesBox. */
+export function outlinesBoxTs(outlines: readonly Outline[]): Box | undefined {
   let box: Box | undefined;
   for (const o of outlines)
     for (const p of o.points) box = box ? { x0: Math.min(box.x0, p.x), y0: Math.min(box.y0, p.y), x1: Math.max(box.x1, p.x), y1: Math.max(box.y1, p.y) } : { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
@@ -161,6 +207,14 @@ export function outlinesBox(outlines: readonly Outline[]): Box | undefined {
  * fills of the public files (gradient-fill, adjustment-fillers, masks3 and vector-mask2).
  */
 export function gradientMapPx(g: PsdGradient, box: Box): { origin: Px; u: Px; shape: 1 | 2 } {
+  const out = wasm.call(7, new Float64Array([g.offset.x, g.offset.y, g.angle, g.scale, g.radial ? 1 : 0, box.x0, box.y0, box.x1, box.y1]));
+  if (out === NO_WASM) return gradientMapPxTs(g, box);
+  const r = out as Float64Array;
+  return { origin: { x: r[0], y: r[1] }, u: { x: r[2], y: r[3] }, shape: r[4] === 2 ? 2 : 1 };
+}
+
+/** A gradient's map in canvas pixels: the TypeScript body of gradientMapPx. */
+export function gradientMapPxTs(g: PsdGradient, box: Box): { origin: Px; u: Px; shape: 1 | 2 } {
   const w = box.x1 - box.x0;
   const h = box.y1 - box.y0;
   const cx = box.x0 + w / 2 + (g.offset.x * w) / 100;
@@ -209,10 +263,26 @@ function stopAt(stops: PsdGradient["stops"], t: number): { rgb: Rgb; opacity: nu
  * has a pixel mask). A pattern fill is clear.
  */
 export function paintRgba(paint: PsdPaint, w: number, h: number, alpha?: Uint8ClampedArray): Uint8ClampedArray {
+  const g = paint.kind === "gradient" ? paint.gradient : undefined;
+  const out = wasm.call(8, {
+    kind: paint.kind === "solid" ? 0 : paint.kind === "gradient" ? 1 : 2,
+    rgb: paint.kind === "solid" ? new Float64Array(paint.rgb) : undefined,
+    grad: g ? new Float64Array([g.offset.x, g.offset.y, g.angle, g.scale, g.radial ? 1 : 0, g.reverse ? 1 : 0]) : undefined,
+    stops: g ? stopsFlat(g.stops) : undefined,
+    w,
+    h,
+    alpha: alpha ? new Uint8Array(alpha.buffer, alpha.byteOffset, alpha.byteLength) : undefined,
+  });
+  if (out === NO_WASM) return paintRgbaTs(paint, w, h, alpha);
+  return new Uint8ClampedArray(out as Uint8Array);
+}
+
+/** A fill as pixels over a `w` × `h` canvas: the TypeScript body of paintRgba. */
+export function paintRgbaTs(paint: PsdPaint, w: number, h: number, alpha?: Uint8ClampedArray): Uint8ClampedArray {
   const out = new Uint8ClampedArray(w * h * 4);
   if (paint.kind === "pattern") return out;
   const g = paint.kind === "gradient" ? paint.gradient : undefined;
-  const map = g ? gradientMapPx(g, { x0: 0, y0: 0, x1: w, y1: h }) : undefined;
+  const map = g ? gradientMapPxTs(g, { x0: 0, y0: 0, x1: w, y1: h }) : undefined;
   const dx = map ? map.u.x - map.origin.x : 0;
   const dy = map ? map.u.y - map.origin.y : 0;
   const len2 = dx * dx + dy * dy || 1;
@@ -239,5 +309,64 @@ export function paintRgba(paint: PsdPaint, w: number, h: number, alpha?: Uint8Cl
       out[o + 3] = Math.round(255 * opacity * (alpha ? alpha[i] / 255 : 1));
     }
   }
+  return out;
+}
+
+/** A list of points as Px objects, from a flat list (x, y each). */
+function pxList(flat: Float64Array): Px[] {
+  const out: Px[] = [];
+  for (let i = 0; i + 1 < flat.length; i += 2) out.push({ x: flat[i], y: flat[i + 1] });
+  return out;
+}
+
+/** A ring's points flat (x, y each), for the module. */
+function ringFlat(ring: readonly Px[]): Float64Array {
+  const out = new Float64Array(2 * ring.length);
+  for (let i = 0; i < ring.length; i++) {
+    out[2 * i] = ring[i].x;
+    out[2 * i + 1] = ring[i].y;
+  }
+  return out;
+}
+
+/**
+ * A subpath list as the module reads it: [count, then per subpath: closed (1 or 0), operation, knot count, then six
+ * numbers a knot (preceding, anchor and leaving, x then y each)].
+ */
+function subpathsFlat(subpaths: readonly PsdSubpath[]): Float64Array {
+  let n = 1;
+  for (const sp of subpaths) n += 3 + 6 * sp.knots.length;
+  const out = new Float64Array(n);
+  out[0] = subpaths.length;
+  let at = 1;
+  for (const sp of subpaths) {
+    out[at] = sp.closed ? 1 : 0;
+    out[at + 1] = sp.operation;
+    out[at + 2] = sp.knots.length;
+    at += 3;
+    for (const k of sp.knots) {
+      out[at] = k.preceding[0];
+      out[at + 1] = k.preceding[1];
+      out[at + 2] = k.anchor[0];
+      out[at + 3] = k.anchor[1];
+      out[at + 4] = k.leaving[0];
+      out[at + 5] = k.leaving[1];
+      at += 6;
+    }
+  }
+  return out;
+}
+
+/** A gradient's stops flat: each as at, red, green, blue, opacity, midpoint. */
+function stopsFlat(stops: PsdGradient["stops"]): Float64Array {
+  const out = new Float64Array(6 * stops.length);
+  stops.forEach((s, i) => {
+    out[6 * i] = s.at;
+    out[6 * i + 1] = s.rgb[0];
+    out[6 * i + 2] = s.rgb[1];
+    out[6 * i + 3] = s.rgb[2];
+    out[6 * i + 4] = s.opacity;
+    out[6 * i + 5] = s.midpoint;
+  });
   return out;
 }

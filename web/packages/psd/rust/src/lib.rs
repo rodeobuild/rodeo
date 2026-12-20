@@ -5,13 +5,15 @@
 //!
 //! Operations: 1 writes [doc, options] (writePsd); 2 writes a render layer [width, height, layer] (PsdWriter.add's record
 //! and channel data); 3 packs the merged picture [width, height, rgba] (PsdWriter.finish's picture); 4 reads a file's bytes
-//! (readPsd, the document as plain values). Anything the module
+//! (readPsd, the document as plain values); 5 to 10 are shapes.ts's drawing helpers (draw.rs: outlinesBox, strokeOutlines,
+//! gradientMapPx, paintRgba, coverageOf, regionOf). Anything the module
 //! does not mirror exactly is handed to the TypeScript (to_typescript), which then does the work and throws its own
 //! messages, so the module never words an error itself.
 
 pub mod color;
 pub mod composite;
 pub mod descriptor;
+pub mod draw;
 pub mod effects;
 pub mod layer;
 pub mod layers;
@@ -32,6 +34,12 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1 => write::write_psd(input.at(0), input.at(1)),
         2 => layer::render_layer(input.at(0), input.at(1), input.at(2)),
         3 => layer::render_merged(input.at(0), input.at(1), input.at(2)),
+        5 => draw::outlines_box(&input),
+        6 => draw::stroke_outlines(&input),
+        7 => draw::gradient_map(&input),
+        8 => draw::paint_rgba(&input),
+        9 => draw::coverage(&input),
+        10 => draw::region(&input),
         4 => match input.as_bytes() {
             Some(bytes) => read::read_psd(bytes),
             None => Err(rodeo_format::wasm::to_typescript("the file is not bytes")),
