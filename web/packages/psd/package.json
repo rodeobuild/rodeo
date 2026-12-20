@@ -1,0 +1,44 @@
+{
+  "name": "@rodeo.build/psd",
+  "version": "0.1.0",
+  "description": "Read and write Photoshop files (PSD and PSB): the layers with their masks, groups, blend modes, effects, text, vector masks and guides, the merged picture, and a writer for layered 8-bit RGB PSD. No DOM and no Node APIs.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    },
+    "./psd.wasm": "./psd.wasm"
+  },
+  "files": [
+    "dist/",
+    "psd.wasm",
+    "README.md",
+    "LICENSE",
+    "LICENSE-*"
+  ],
+  "dependencies": {
+    "@rodeo.build/raster": "0.1.0",
+    "polygon-clipping": "0.15.7"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/psd"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "psd",
+    "psb",
+    "photoshop",
+    "layers",
+    "file-format"
+  ]
+}

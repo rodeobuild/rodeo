@@ -8,7 +8,7 @@ import { t } from "../../app/i18n.ts";
 import { zipFiles } from "@rodeo.build/codecs";
 import { FILE_ORDER, LAYER_IDS, LAYERS, RENDER_LAYER_NAME, inFileOrder, layersFileFor, type LayerId, type LayersFile } from "./layers.ts";
 import { LayerPainter } from "./passes.ts";
-import { PsdWriter } from "./psd.ts";
+import { PsdWriter } from "@rodeo.build/psd/layerWriter";
 import type { RenderScene } from "./sceneBuilder.ts";
 
 /** One layer as the viewer shows it. */

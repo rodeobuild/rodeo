@@ -8,7 +8,7 @@
 // readers (ImageMagick, psd-tools, Photoshop) to check.
 
 import { writeFileSync } from "node:fs";
-import { PsdWriter, packBits, unpackBits, type PsdLayer } from "./psd.ts";
+import { PsdWriter, packBits, unpackBits, type PsdLayer } from "@rodeo.build/psd/layerWriter";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

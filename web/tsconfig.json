@@ -16,6 +16,7 @@
     "allowImportingTsExtensions": true,
     // the format packages (packages/<name>), imported by their npm names from their sources
     "paths": {
+      "@rodeo.build/psd/*": ["./packages/psd/src/*.ts"],
       "@rodeo.build/search/*": ["./packages/search/src/*.ts"],
       "@rodeo.build/qr/*": ["./packages/qr/src/*.ts"],
       "@rodeo.build/astro/*": ["./packages/astro/src/*.ts"],

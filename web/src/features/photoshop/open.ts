@@ -21,9 +21,9 @@ import type { Attributes, EditSession, GradientStop, NewShape, Pt } from "@rodeo
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
 import type { View } from "../../app/view.ts";
-import { readPsd } from "./psd/read.ts";
-import type { PsdDoc, PsdLayer } from "./psd/types.ts";
-import type { PsdGradient, PsdPaint, Rgb } from "./psd/paint.ts";
+import { readPsd } from "@rodeo.build/psd/read";
+import type { PsdDoc, PsdLayer } from "@rodeo.build/psd/types";
+import type { PsdGradient, PsdPaint, Rgb } from "@rodeo.build/psd/paint";
 
 /** What placing needs beside the picture: the gradients made so far and the drawing's palette index of a colour. */
 interface Ctx {
@@ -42,7 +42,7 @@ interface Canvas {
 function indexOf(ctx: Ctx, rgb: Rgb): number {
   return ctx.colorOf({ r: rgb[0] / 255, g: rgb[1] / 255, b: rgb[2] / 255 });
 }
-import { canvasRing, gradientMapPx, outlinesBox, paintRgba, regionOf, strokeOutlines, type Box, type Outline, type Px } from "./shapes.ts";
+import { canvasRing, gradientMapPx, outlinesBox, paintRgba, regionOf, strokeOutlines, type Box, type Outline, type Px } from "@rodeo.build/psd/shapes";
 
 /** A vector layer ready to place: its regions in canvas pixels, its fill and its stroke. */
 interface Vector {

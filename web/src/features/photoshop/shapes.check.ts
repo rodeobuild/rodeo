@@ -2,8 +2,8 @@
 // pixels and a gradient's ramp. Pure: no app, no file. Run with: npx tsx src/features/photoshop/shapes.check.ts
 
 import assert from "node:assert/strict";
-import { canvasRing, coverageOf, paintRgba, type Px } from "./shapes.ts";
-import type { PsdGradient, PsdPaint } from "./psd/paint.ts";
+import { canvasRing, coverageOf, paintRgba, type Px } from "@rodeo.build/psd/shapes";
+import type { PsdGradient, PsdPaint } from "@rodeo.build/psd/paint";
 
 const square = (x0: number, y0: number, x1: number, y1: number): Px[] => [
   { x: x0, y: y0 },

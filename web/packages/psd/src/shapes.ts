@@ -4,8 +4,8 @@
 // no DOM, so the checks run it under Node. open.ts turns these into drawing millimetres.
 
 import polygonClipping, { type MultiPolygon, type Pair } from "polygon-clipping";
-import type { PsdGradient, PsdPaint, Rgb } from "./psd/paint.ts";
-import type { PsdSubpath, PsdVectorMask } from "./psd/vector.ts";
+import type { PsdGradient, PsdPaint, Rgb } from "./paint.ts";
+import type { PsdSubpath, PsdVectorMask } from "./vector.ts";
 
 /** A point in canvas pixels. */
 export interface Px {

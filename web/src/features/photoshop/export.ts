@@ -26,7 +26,7 @@ async function exportPsd(): Promise<void> {
   if (choice === null) return;
   try {
     const { gatherPsd } = await import("./gather.ts");
-    const { writePsd } = await import("./psd/write.ts");
+    const { writePsd } = await import("@rodeo.build/psd/write");
     const doc = await gatherPsd();
     if (!doc) {
       toast("There is nothing on the layer to export.", "info");

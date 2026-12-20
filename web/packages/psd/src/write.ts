@@ -6,6 +6,7 @@
 import { blendInfo } from "@rodeo.build/raster/blend";
 import { compositeLayers } from "./composite.ts";
 import type { PsdDoc, PsdLayer } from "./types.ts";
+import { packRow } from "./packbits.ts";
 
 export interface WriteOptions {
   /** write the large-document format (PSB) even when the picture is small */
@@ -92,32 +93,6 @@ class Out {
   finish(): Uint8Array {
     return this.buf.slice(0, this.length);
   }
-}
-
-/** PackBits-encodes one row of bytes. */
-function packRow(row: Uint8Array): Uint8Array {
-  const n = row.length;
-  const out = new Uint8Array(n * 2 + 2);
-  let o = 0;
-  let i = 0;
-  while (i < n) {
-    let run = 1;
-    while (i + run < n && run < 128 && row[i + run] === row[i]) run++;
-    if (run >= 2) {
-      out[o++] = (257 - run) & 255;
-      out[o++] = row[i];
-      i += run;
-      continue;
-    }
-    // a literal run: up to 128 bytes, stopping before a pair of equal bytes
-    let end = i + 1;
-    while (end < n && end - i < 128 && !(end + 1 < n && row[end] === row[end + 1])) end++;
-    out[o++] = end - i - 1;
-    out.set(row.subarray(i, end), o);
-    o += end - i;
-    i = end;
-  }
-  return out.subarray(0, o);
 }
 
 /**

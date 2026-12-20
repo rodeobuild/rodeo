@@ -9,7 +9,7 @@ import { readTySh } from "./descriptor.ts";
 import { effectsOf, legacyEffectsOf } from "./effects.ts";
 import { paintOf, strokeOf, fillEnabledOf } from "./paint.ts";
 import { vectorMaskOf, type PsdVectorMask } from "./vector.ts";
-import { coverageOf, regionOf } from "../shapes.ts";
+import { coverageOf, regionOf } from "./shapes.ts";
 import type { PsdAdjustment, PsdLayer, PsdLayerKind, PsdMask } from "./types.ts";
 
 /** What the layers need from the file as a whole. */

@@ -8,8 +8,8 @@ Photoshop's own layered picture format: a header with the picture's size, depth 
 | Extensions | `.psd`, `.psb` |
 | Versions | docs/VERSIONS.md has no Photoshop row yet. The header's version number tells PSD (1) from PSB (2); see the Versions table below |
 | Byte notes | none in FORMAT.md; the layout is Adobe's "Photoshop File Formats Specification" (not in this repo, and the open-source survey has no PSD entry), with the field names as the reader and writer use them |
-| Rodeo code | read: `web/src/features/photoshop/psd/read.ts` (`readPsd`, the header, colour mode data, image resources, the merged picture), `web/src/features/photoshop/psd/layers.ts` (`readLayerInfo`, layer records, masks, additional information, the tree, shape kinds, adjustment settings), `web/src/features/photoshop/psd/packbits.ts` (`channelRaw`, `unpackBits`, `inflate`, `unpredict`), `web/src/features/photoshop/psd/color.ts` (`rawToPlane`, `toRgba`), `web/src/features/photoshop/psd/descriptor.ts` (`readTySh`, `textOfTySh`, `fontOfEngineData`, `descriptor`), `web/src/features/photoshop/psd/effects.ts` (`effectsOf`, the `lfx2` block), `web/src/features/photoshop/psd/vector.ts` (`vectorMaskOf`, the `vmsk` path records), `web/src/features/photoshop/psd/resources.ts` (`guidesOf` for 1032, `slicesOf` for 1050), `web/src/features/photoshop/psd/bytes.ts` (`Reader`, `LONG_KEYS`); write: `web/src/features/photoshop/psd/write.ts` (`writePsd`, `recordsOf`, `pixelRecord`, `writeRecord`, `mergedPicture`, `rleChannel`), `web/src/features/photoshop/psd/composite.ts` (`compositeLayers`, the merged picture when none is given); callers: `web/src/features/photoshop/open.ts` (File > Open and Import), `web/src/features/photoshop/export.ts`, `web/src/features/photoshop/gather.ts` |
-| Checks | `web/src/features/photoshop/psd/read.check.ts` (PSD and PSB built in memory: masks, groups, empty layers, the merged picture, every compression and depth, CMYK, indexed, bitmap, a text descriptor, the `UnFl` item, text font and bounds from engine data, effects with the master switch, vector mask paths in pixels, guides, slices and a brightness adjustment; a `PSD_CORPUS` folder hook for real files, not in the repo, which prints one row per file and read all 60 public files); `web/src/features/photoshop/shapes.check.ts` (shape outlines with holes, a region's coverage, a solid or gradient fill under its mask, a gradient's ramp); `web/src/features/photoshop/psd/write.check.ts` (writes, reads back, compares every field and pixel; PSB by size; the merged picture built from layers) |
+| Rodeo code | read: `web/packages/psd/src/read.ts` (`readPsd`, the header, colour mode data, image resources, the merged picture), `web/packages/psd/src/layers.ts` (`readLayerInfo`, layer records, masks, additional information, the tree, shape kinds, adjustment settings), `web/packages/psd/src/packbits.ts` (`channelRaw`, `unpackBits`, `inflate`, `unpredict`), `web/packages/psd/src/color.ts` (`rawToPlane`, `toRgba`), `web/packages/psd/src/descriptor.ts` (`readTySh`, `textOfTySh`, `fontOfEngineData`, `descriptor`), `web/packages/psd/src/effects.ts` (`effectsOf`, the `lfx2` block), `web/packages/psd/src/vector.ts` (`vectorMaskOf`, the `vmsk` path records), `web/packages/psd/src/resources.ts` (`guidesOf` for 1032, `slicesOf` for 1050), `web/packages/psd/src/bytes.ts` (`Reader`, `LONG_KEYS`); write: `web/packages/psd/src/write.ts` (`writePsd`, `recordsOf`, `pixelRecord`, `writeRecord`, `mergedPicture`, `rleChannel`), `web/packages/psd/src/composite.ts` (`compositeLayers`, the merged picture when none is given); callers: `web/src/features/photoshop/open.ts` (File > Open and Import), `web/src/features/photoshop/export.ts`, `web/src/features/photoshop/gather.ts` |
+| Checks | `web/packages/psd/src/read.check.ts` (PSD and PSB built in memory: masks, groups, empty layers, the merged picture, every compression and depth, CMYK, indexed, bitmap, a text descriptor, the `UnFl` item, text font and bounds from engine data, effects with the master switch, vector mask paths in pixels, guides, slices and a brightness adjustment; a `PSD_CORPUS` folder hook for real files, not in the repo, which prints one row per file and read all 60 public files); `web/src/features/photoshop/shapes.check.ts` (shape outlines with holes, a region's coverage, a solid or gradient fill under its mask, a gradient's ramp); `web/packages/psd/src/write.check.ts` (writes, reads back, compares every field and pixel; PSB by size; the merged picture built from layers) |
 | References | open-source survey: no PSD or Photoshop entry in `dcc-major.json`, `dcc-other.json`, `viz-engines.json` or the format-knowledge files. Outside the survey, Adobe's specification is the reference (its text is not in the repo). `psd-tools` 1.27 (MIT; installed in a local venv) is the oracle for the 60 public files, and its source was read for the layouts of `lfx2`, `vmsk`, the guides, slices, text and the descriptor types (`UnFl` is a unit, a count and that many doubles). The Rust `psd` crate was not used |
 | Test files | none in the repo (the checks build their files in memory). 60 public PSD and PSB files from the test folder of psd-tools upstream (MIT; not in this repo) are in `openvwx-scratch/version-samples/psd/` with `SOURCES.tsv` (46 PSD, 14 PSB), chosen to cover layers, groups, masks, text, effects, vector masks, adjustments, guides, slices and 8, 16 and 32-bit, grey and CMYK. Adobe's own sample documents are not in the set: none was found under a stated licence |
 | Last swept | 2026-12-07 against `28e0a060` |
@@ -29,7 +29,7 @@ Every part of the file, from the outside in. The status is for the part's unders
 
 ### File header
 
-Code: `web/src/features/photoshop/psd/read.ts` (`readPsd`), `web/src/features/photoshop/psd/write.ts` (`writePsd`)
+Code: `web/packages/psd/src/read.ts` (`readPsd`), `web/packages/psd/src/write.ts` (`writePsd`)
 
 - [x] ✅ **Signature `8BPS`** — PSD and PSB — Rodeo: reads, writes — four bytes at 0x00; anything else is refused ("not a Photoshop file"). All 60 public files open with it, and psd-tools reads the same signature
 - [x] ✅ **Version** — PSD 1, PSB 2 — Rodeo: reads, writes — u16 at 0x04; other values are refused. The writer sets 2 only for a large document (see `big`). Agrees with psd-tools on all 60 public files (46 PSD, 14 PSB)
@@ -38,7 +38,7 @@ Code: `web/src/features/photoshop/psd/read.ts` (`readPsd`), `web/src/features/ph
 
 ### Colour mode data
 
-Code: `web/src/features/photoshop/psd/read.ts` (palette), `web/src/features/photoshop/psd/color.ts`
+Code: `web/packages/psd/src/read.ts` (palette), `web/packages/psd/src/color.ts`
 
 - [ ] 🟡 **Colour mode data length and data** — PSD and PSB — Rodeo: reads, writes — the length is read and the data kept as a sub-reader; the writer writes length 0 (RGB needs none). Duotone's specification and multichannel data are not decoded. The public files checked have none to compare
 - [ ] 🟡 **Indexed palette, 768 bytes** — indexed (mode 2) — Rodeo: reads — 256 entries of R, G and B in three blocks of 256 (`toRgba`); the palette is used only when the length is at least 768; the writer doesn't write indexed files. No indexed file in the public set, so not checked
@@ -46,7 +46,7 @@ Code: `web/src/features/photoshop/psd/read.ts` (palette), `web/src/features/phot
 
 ### Image resources
 
-Code: `web/src/features/photoshop/psd/read.ts` (the resource loop)
+Code: `web/packages/psd/src/read.ts` (the resource loop)
 
 - [ ] 🟠 **Image resource blocks** — PSD and PSB — Rodeo: — — every block is `8BIM`, a u16 id, a Pascal name padded to an even length, a u32 size, and its data, padded to an even size. The reader reads each block's id, name and size, keeps only id 1005, and skips the rest. A block with another signature ends the list
 - [ ] 🟡 **1005 ResolutionInfo** — PSD and PSB — Rodeo: reads, writes — the horizontal resolution (16.16 fixed point, rounded to whole pixels per inch) becomes the file's ppi, 72 when absent. Read: hRes only; the vertical resolution and the unit fields are not read. Written: the same value for both resolutions, with unit fields of 1. Not compared with psd-tools yet
@@ -60,7 +60,7 @@ Code: `web/src/features/photoshop/psd/read.ts` (the resource loop)
 
 ### Layer and mask information
 
-Code: `web/src/features/photoshop/psd/read.ts` (the section), `web/src/features/photoshop/psd/layers.ts` (`readLayerInfo`, `readRec`, `parseMask`, `buildTree`), `web/src/features/photoshop/psd/write.ts` (`layerInfo`, `writeRecord`)
+Code: `web/packages/psd/src/read.ts` (the section), `web/packages/psd/src/layers.ts` (`readLayerInfo`, `readRec`, `parseMask`, `buildTree`), `web/packages/psd/src/write.ts` (`layerInfo`, `writeRecord`)
 
 - [x] ✅ **Layer and mask information length** — PSD (u32) and PSB (u64) — Rodeo: reads, writes — the length of the section; the writer writes it for a document with layers, and 0 for none. Agrees with psd-tools on all 60 files
 - [x] ✅ **Layer info length** — PSD and PSB — Rodeo: reads, writes — the length of the layer info; the writer writes it, padded to an even length. Agrees on all 60 files
@@ -90,7 +90,7 @@ Code: `web/src/features/photoshop/psd/read.ts` (the section), `web/src/features/
 
 ### Layer channel image data
 
-Code: `web/src/features/photoshop/psd/layers.ts` (`readPlanes`, `layerRgba`), `web/src/features/photoshop/psd/packbits.ts` (`channelRaw`), `web/src/features/photoshop/psd/color.ts` (`rawToPlane`, `toRgba`), `web/src/features/photoshop/psd/write.ts` (`rleChannel`, `pixelRecord`)
+Code: `web/packages/psd/src/layers.ts` (`readPlanes`, `layerRgba`), `web/packages/psd/src/packbits.ts` (`channelRaw`), `web/packages/psd/src/color.ts` (`rawToPlane`, `toRgba`), `web/packages/psd/src/write.ts` (`rleChannel`, `pixelRecord`)
 
 - [ ] 🟡 **Channel compression: raw (0)** — PSD and PSB — Rodeo: reads — the bytes are copied for the bounds of the channel; a short channel is refused. 245 raw channels in the public files; the 8-bit and 16-bit ones agree with psd-tools (pixel colour), the 32-bit ones are not compared
 - [ ] 🟡 **Channel compression: PackBits RLE (1)** — PSD and PSB — Rodeo: reads, writes — a row count per row (u16 in PSD, u32 in PSB), then the PackBits rows; a short or over-long row is cut at the row's end. The writer packs each row (runs of two or more equal bytes, then literal runs of up to 128). 601 RLE channels in the public files (PSD and PSB); the 8-bit and 16-bit ones agree with psd-tools (pixel colour), the 32-bit ones are not compared
@@ -107,7 +107,7 @@ Code: `web/src/features/photoshop/psd/layers.ts` (`readPlanes`, `layerRgba`), `w
 
 ### Merged picture
 
-Code: `web/src/features/photoshop/psd/read.ts` (`readComposite`), `web/src/features/photoshop/psd/composite.ts` (`compositeLayers`), `web/src/features/photoshop/psd/write.ts` (`mergedPicture`)
+Code: `web/packages/psd/src/read.ts` (`readComposite`), `web/packages/psd/src/composite.ts` (`compositeLayers`), `web/packages/psd/src/write.ts` (`mergedPicture`)
 
 - [ ] 🟡 **Merged picture compression code** — PSD and PSB — Rodeo: reads, writes — u16 after the layers: 0 raw, 1 RLE, 2 ZIP, 3 ZIP with prediction; any other value is refused. The writer writes 1 (RLE). Not compared with psd-tools' merged picture yet
 - [ ] 🟡 **Merged picture planes** — PSD and PSB — Rodeo: reads, writes — the planes follow each other (colour, then the extra channels), with the same decoders as the layers; the fourth plane is the alpha. The writer writes 3 channels, or 4 when the picture has any pixel below full alpha. Not compared with psd-tools yet
@@ -115,7 +115,7 @@ Code: `web/src/features/photoshop/psd/read.ts` (`readComposite`), `web/src/featu
 
 ### Descriptors (TySh text)
 
-Code: `web/src/features/photoshop/psd/descriptor.ts` (`descriptor`, `value`, `skipRef`, `textOfTySh`)
+Code: `web/packages/psd/src/descriptor.ts` (`descriptor`, `value`, `skipRef`, `textOfTySh`)
 
 - [ ] 🟡 **Action descriptor: name, class and items** — PSD and PSB — Rodeo: reads — the descriptor's name, its class id, then each item's key and type (a key is four letters, or a length and the letters). `TySh` keeps the `Txt `, `EngineData`, warp and bounds it needs; `lfx2` keeps the effects' present and enabled flags. Descriptors read on all public text and effect layers (27 text layers in 8 files, 27 effect layers in 5 files)
 - [ ] 🟡 **Descriptor value types read** — Rodeo: reads — `obj ` (references: `prop`, `Clss`, `Enmr`, `rele`, `Idnt`, `indx`, `name`), `VlLs`, `Objc`, `GlbO`, `ObAr`, `TEXT`, `long`, `comp`, `doub`, `UntF`, `UnFl` (a unit, a count and that many numbers; this was read as one number before the pass that added the effects reader), `bool`, `enum`, `GlbC`, `type`, `Clss`, `tdta` (raw bytes, kept for the engine data), `alis` and `Pth ` are skipped by length. Any other type throws, and the text or effects are then dropped (the public files have no such type)
@@ -132,7 +132,7 @@ Code: none
 
 ### Writer, as a whole
 
-Code: `web/src/features/photoshop/psd/write.ts` (`writePsd`, `recordsOf`, `writeRecord`)
+Code: `web/packages/psd/src/write.ts` (`writePsd`, `recordsOf`, `writeRecord`)
 
 - [ ] 🟡 **Layer kinds on write** — PSD and PSB — Rodeo: writes — every non-group layer is written as a pixel record with its pixels; text, shape, smart object, adjustment and fill layers lose their kind
 - [ ] 🟡 **Groups on write** — PSD and PSB — Rodeo: writes — a bounding divider (type 3, key `norm`), the children bottom first, then the folder record (type 1 open or 2 closed) with its blend key; pass-through groups use `pass`

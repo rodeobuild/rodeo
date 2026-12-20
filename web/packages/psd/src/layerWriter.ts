@@ -4,6 +4,13 @@
 // reads. Layers are packed as they are added, so a writer holds packed bytes, never a layer's pixels.
 // Adobe's "Photoshop File Formats Specification" describes the sections. No three.js and no DOM here.
 
+import { packBits, unpackBitsExact } from "./packbits.ts";
+
+/** PackBits for the layer writer's channels (the reader's and the merged picture's are in packbits.ts). */
+export { packBits };
+/** PackBits undone, `length` bytes from `src` at `at` (the render check reads files back with it). */
+export const unpackBits = unpackBitsExact;
+
 /** How a layer lays over the ones below it. */
 export type PsdBlend = "normal" | "multiply" | "screen";
 
@@ -188,54 +195,6 @@ export class PsdWriter {
     }
     return all;
   }
-}
-
-/**
- * PackBits: a run of 2 to 128 equal bytes is a header 257 − n (−(n − 1) as a signed byte) and the
- * byte; 1 to 128 other bytes are a header n − 1 and the bytes. A literal stops before a run of
- * three, where a run saves a byte. Returns the bytes written to `out`.
- */
-export function packBits(src: Uint8Array, out: Uint8Array): number {
-  const n = src.length;
-  let i = 0;
-  let o = 0;
-  while (i < n) {
-    if (i + 1 < n && src[i] === src[i + 1]) {
-      let run = 2;
-      while (i + run < n && run < 128 && src[i + run] === src[i]) run++;
-      out[o++] = 257 - run;
-      out[o++] = src[i];
-      i += run;
-      continue;
-    }
-    const start = i++;
-    while (i < n && i - start < 128 && !(i + 2 < n && src[i] === src[i + 1] && src[i] === src[i + 2])) i++;
-    out[o++] = i - start - 1;
-    for (let k = start; k < i; k++) out[o++] = src[k];
-  }
-  return o;
-}
-
-/** PackBits undone: `length` bytes from `src` at `at` (psd.check.ts reads files back with it). */
-export function unpackBits(src: Uint8Array, at: number, end: number, length: number): Uint8Array {
-  const out = new Uint8Array(length);
-  let o = 0;
-  let i = at;
-  while (i < end && o < length) {
-    const header = src[i++];
-    if (header < 128) {
-      const n = header + 1;
-      out.set(src.subarray(i, i + n), o);
-      o += n;
-      i += n;
-    } else if (header > 128) {
-      const n = 257 - header;
-      out.fill(src[i++], o, o + n);
-      o += n;
-    }
-  }
-  if (o !== length) throw new Error(`a packed row gave ${o} bytes, not ${length}`);
-  return out;
 }
 
 /**

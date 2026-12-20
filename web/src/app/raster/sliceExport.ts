@@ -42,7 +42,7 @@ export async function exportSlices(): Promise<void> {
   if (choice === null) return;
   try {
     const { gatherPsd } = await import("../../features/photoshop/gather.ts");
-    const { compositeLayers } = await import("../../features/photoshop/psd/composite.ts");
+    const { compositeLayers } = await import("@rodeo.build/psd/composite");
     const doc = await gatherPsd();
     if (!doc || doc.width !== c.w || doc.height !== c.h) {
       toast("The picture could not be flattened for the slices.", "info");

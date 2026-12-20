@@ -134,3 +134,77 @@ export async function channelRaw(
   }
   throw new Error(`picture compression ${comp} is not known`);
 }
+
+/** PackBits-encodes one row of bytes. */
+export function packRow(row: Uint8Array): Uint8Array {
+  const n = row.length;
+  const out = new Uint8Array(n * 2 + 2);
+  let o = 0;
+  let i = 0;
+  while (i < n) {
+    let run = 1;
+    while (i + run < n && run < 128 && row[i + run] === row[i]) run++;
+    if (run >= 2) {
+      out[o++] = (257 - run) & 255;
+      out[o++] = row[i];
+      i += run;
+      continue;
+    }
+    // a literal run: up to 128 bytes, stopping before a pair of equal bytes
+    let end = i + 1;
+    while (end < n && end - i < 128 && !(end + 1 < n && row[end] === row[end + 1])) end++;
+    out[o++] = end - i - 1;
+    out.set(row.subarray(i, end), o);
+    o += end - i;
+    i = end;
+  }
+  return out.subarray(0, o);
+}
+
+/**
+ * PackBits: a run of 2 to 128 equal bytes is a header 257 − n (−(n − 1) as a signed byte) and the
+ * byte; 1 to 128 other bytes are a header n − 1 and the bytes. A literal stops before a run of
+ * three, where a run saves a byte. Returns the bytes written to `out`.
+ */
+export function packBits(src: Uint8Array, out: Uint8Array): number {
+  const n = src.length;
+  let i = 0;
+  let o = 0;
+  while (i < n) {
+    if (i + 1 < n && src[i] === src[i + 1]) {
+      let run = 2;
+      while (i + run < n && run < 128 && src[i + run] === src[i]) run++;
+      out[o++] = 257 - run;
+      out[o++] = src[i];
+      i += run;
+      continue;
+    }
+    const start = i++;
+    while (i < n && i - start < 128 && !(i + 2 < n && src[i] === src[i + 1] && src[i] === src[i + 2])) i++;
+    out[o++] = i - start - 1;
+    for (let k = start; k < i; k++) out[o++] = src[k];
+  }
+  return o;
+}
+
+/** PackBits undone: `length` bytes from `src` at `at` (psd.check.ts reads files back with it). */
+export function unpackBitsExact(src: Uint8Array, at: number, end: number, length: number): Uint8Array {
+  const out = new Uint8Array(length);
+  let o = 0;
+  let i = at;
+  while (i < end && o < length) {
+    const header = src[i++];
+    if (header < 128) {
+      const n = header + 1;
+      out.set(src.subarray(i, i + n), o);
+      o += n;
+      i += n;
+    } else if (header > 128) {
+      const n = 257 - header;
+      out.fill(src[i++], o, o + n);
+      o += n;
+    }
+  }
+  if (o !== length) throw new Error(`a packed row gave ${o} bytes, not ${length}`);
+  return out;
+}
