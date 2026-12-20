@@ -20,6 +20,8 @@ import {
   CLEVIS_METRIC,
   clevisPin,
   clevisProblem,
+  clevisProblemWords,
+  clevisStep,
   COTTER_INCH,
   cotterPin,
   cotterProblem,
@@ -37,6 +39,7 @@ import {
   taperPin,
   taperProblem,
   type ClevisHead,
+  type ClevisPin,
   type ClevisView,
   type CotterType,
   type CotterView,
@@ -243,9 +246,34 @@ const HEAD_STYLES = [
 ];
 const CLEVIS_NOTE = "";
 
+/** A clevis pin's Parts at `at`, placed by the module in one call (machine op 1106); its refusal is kept as drawing() keeps it. */
+function clevisParts(pin: ClevisPin, view: ClevisView, beyond: number | null, at: Pt, angle: number): { readonly parts: Part[] | null; readonly problem: string | null } {
+  startMachineWasm();
+  const step = clevisStep(pin, view, beyond, at, angle);
+  if (step.status === 1) return { parts: null, problem: clevisProblemWords(step.code, step.value) };
+  const d = step.drawing;
+  return {
+    parts: [
+      ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+      ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+      ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+    ],
+    problem: null,
+  };
+}
+
 export class ClevisPinInchTool extends PinTool<ClevisView> {
   override solid(): Solid | null {
     return this.turned("side", "x");
+  }
+
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const r = clevisParts(this.pin(), this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle);
+    this.problem = r.problem;
+    return r.parts;
   }
 
   readonly id = "clevisinch";
@@ -279,8 +307,12 @@ export class ClevisPinInchTool extends PinTool<ClevisView> {
     this.centreLines = v.flag("centre");
   }
 
+  private pin(): ClevisPin {
+    return { size: this.size, length: this.standardLength ? this.size.standardLength! : this.length, head: this.head, holes: true };
+  }
+
   protected drawing(view: ClevisView, beyond: number | null): HoleDrawing | null {
-    const pin = { size: this.size, length: this.standardLength ? this.size.standardLength! : this.length, head: this.head, holes: true };
+    const pin = this.pin();
     this.problem = clevisProblem(pin);
     return this.problem ? null : clevisPin(pin, view, beyond);
   }
@@ -290,6 +322,15 @@ export class ClevisPinInchTool extends PinTool<ClevisView> {
 abstract class MetricClevisTool extends PinTool<ClevisView> {
   override solid(): Solid | null {
     return this.turned("side", "x");
+  }
+
+  /** The module places the pin's drawing in one call. */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const r = clevisParts(this.pin(), this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle);
+    this.problem = r.problem;
+    return r.parts;
   }
 
   protected readonly noun = "clevis pin";
@@ -327,8 +368,12 @@ abstract class MetricClevisTool extends PinTool<ClevisView> {
     this.centreLines = v.flag("centre");
   }
 
+  private pin(): ClevisPin {
+    return { size: this.size, length: this.increments ? nearestLength(this.length) : this.length, head: this.head, holes: this.holes };
+  }
+
   protected drawing(view: ClevisView, beyond: number | null): HoleDrawing | null {
-    const pin = { size: this.size, length: this.increments ? nearestLength(this.length) : this.length, head: this.head, holes: this.holes };
+    const pin = this.pin();
     this.problem = clevisProblem(pin);
     return this.problem ? null : clevisPin(pin, view, beyond);
   }

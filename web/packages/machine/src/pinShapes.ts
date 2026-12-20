@@ -163,17 +163,41 @@ export interface ClevisPin {
   readonly holes: boolean;
 }
 
-/** Why the clevis pin can't be drawn, or null. */
-export function clevisProblem(p: ClevisPin): string | null {
+/** clevisCheck's code: 0 when the pin can be drawn, else 1 (length not above 0), 2 or 3 (length not above its chamfer or chamfers, `value` mm), 4 or 5 (not above its split pin hole or holes, `value` mm). */
+export function clevisCheck(p: ClevisPin): { readonly code: number; readonly value: number } {
   const s = p.size;
-  if (!(p.length > 0)) return "the length must be more than 0";
+  if (!(p.length > 0)) return { code: 1, value: 0 };
   const ends = p.head === "headless" ? 2 : 1;
-  if (!(p.length > ends * s.pointLength)) return `the pin must be longer than its chamfer${ends > 1 ? "s" : ""} (${round2(ends * s.pointLength)} mm)`;
+  if (!(p.length > ends * s.pointLength)) return { code: ends > 1 ? 3 : 2, value: ends * s.pointLength };
   if (p.holes) {
     const need = p.head === "headless" ? 2 * s.holeFromEnd + s.hole : s.holeFromEnd + s.hole / 2;
-    if (!(p.length > need)) return `the pin must be longer than ${round2(need)} mm to take its split pin hole${ends > 1 ? "s" : ""}`;
+    if (!(p.length > need)) return { code: ends > 1 ? 5 : 4, value: need };
   }
-  return null;
+  return { code: 0, value: 0 };
+}
+
+/** The words for a clevisCheck code (null for 0). */
+export function clevisProblemWords(code: number, value: number): string | null {
+  switch (code) {
+    case 1:
+      return "the length must be more than 0";
+    case 2:
+      return `the pin must be longer than its chamfer (${round2(value)} mm)`;
+    case 3:
+      return `the pin must be longer than its chamfers (${round2(value)} mm)`;
+    case 4:
+      return `the pin must be longer than ${round2(value)} mm to take its split pin hole`;
+    case 5:
+      return `the pin must be longer than ${round2(value)} mm to take its split pin holes`;
+    default:
+      return null;
+  }
+}
+
+/** Why the clevis pin can't be drawn, or null. */
+export function clevisProblem(p: ClevisPin): string | null {
+  const c = clevisCheck(p);
+  return clevisProblemWords(c.code, c.value);
 }
 
 /**
@@ -684,4 +708,63 @@ export function parallelPin(p: ParallelPin, view: PinEndView, beyond: number | n
 export function taperPin(p: TaperPin, view: PinSideView, beyond: number | null): Drawing {
   const out = wasm.call(1105, [p.large, p.small, p.length, p.domes[0], p.domes[1], view, beyond]);
   return out !== NO_WASM ? pinDrawingOf(out) : taperPinTs(p, view, beyond);
+}
+
+// The one-call step (module op 1106, rust/src/pin_shapes.rs): a clevis pin's check and drawing, placed at `at` turned by
+// `angle`, in one answer. The plug-in's redraw calls it once a drawing; the TypeScript body does the same steps.
+
+/** A clevis pin's drawing placed on the sheet: its outlines, lines and circles (a centre and a radius). */
+export interface PlacedPin {
+  readonly outlines: Pt[][];
+  readonly lines: Pt[][];
+  readonly circles: { readonly center: Pt; readonly radius: number }[];
+}
+
+/** The outcome of a clevis step: 0 its drawing, 1 a clevisCheck code (with value). */
+export type ClevisStep = { readonly status: 0; readonly drawing: PlacedPin } | { readonly status: 1; readonly code: number; readonly value: number };
+
+/** clevisStep in TypeScript: the same steps, and the same values to the bit, as machine.wasm's op 1106. */
+export function clevisStepTs(p: ClevisPin, view: ClevisView, beyond: number | null, at: Pt, angle: number): ClevisStep {
+  const check = clevisCheck(p);
+  if (check.code !== 0) return { status: 1, code: check.code, value: check.value };
+  const d = clevisPinTs(p, view, beyond);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const place = (q: Pt): Pt => ({ x: at.x + q.x * c - q.y * s, y: at.y + q.x * s + q.y * c });
+  return {
+    status: 0,
+    drawing: {
+      outlines: d.outlines.map((run) => run.map(place)),
+      lines: d.lines.map((run) => run.map(place)),
+      circles: d.circles.map((k) => ({ center: place(k.center), radius: k.radius })),
+    },
+  };
+}
+
+/** A clevis step's answer as machine.wasm returns it: its status, a check's code and value, the placed runs flat. */
+interface FlatClevisStep {
+  readonly status: number;
+  readonly code: number;
+  readonly value: number;
+  readonly outlines: Float64Array;
+  readonly outlineLens: readonly number[];
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly circles: Float64Array;
+}
+
+/** A clevis step's answer from the module. */
+function clevisStepOf(v: unknown): ClevisStep {
+  const f = v as FlatClevisStep;
+  if (f.status === 1) return { status: 1, code: f.code, value: f.value };
+  const circles: PlacedPin["circles"][number][] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return { status: 0, drawing: { outlines: pinRuns(f.outlines, f.outlineLens), lines: pinRuns(f.lines, f.lineLens), circles } };
+}
+
+/** A clevis pin in `view`, placed at `at` turned by `angle`: its check and drawing in one call. */
+export function clevisStep(p: ClevisPin, view: ClevisView, beyond: number | null, at: Pt, angle: number): ClevisStep {
+  const s = p.size;
+  const out = wasm.call(1106, [s.diameter, s.head, s.headHeight, s.headChamfer, s.hole, s.holeFromEnd, s.pointLength, s.pointDepth, p.length, p.head, p.holes ? 1 : 0, view, beyond, at.x, at.y, angle]);
+  return out !== NO_WASM ? clevisStepOf(out) : clevisStepTs(p, view, beyond, at, angle);
 }

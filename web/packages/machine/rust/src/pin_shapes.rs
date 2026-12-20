@@ -1,6 +1,6 @@
 //! pinShapes.ts in Rust, step for step: the same float operations in the same order as the TypeScript bodies (the
 //! `*Ts` functions there, which run without machine.wasm). Module 11: clevisPin 1, cotterPin 2, dowelPin 3,
-//! parallelPin 4, taperPin 5.
+//! parallelPin 4, taperPin 5, clevisStep 6 (the check and drawing placed in one call).
 //!
 //! A drawing crosses as one object of flat lists (outlines and lines as their points in one list each, with the number
 //! of points in each run; circles as (x, y, radius) triples). A number that is not finite, or a word the TypeScript
@@ -476,25 +476,100 @@ fn taper_pin(large: f64, small: f64, length: f64, dome0: f64, dome1: f64, view: 
     d
 }
 
+/// The clevis pin from the inputs clevisPin and clevisStep share (indexes 0 to 10).
+fn clevis_of(input: &Value) -> Result<Clevis, String> {
+    Ok(Clevis {
+        diameter: num(input, 0)?,
+        head: num(input, 1)?,
+        head_height: num(input, 2)?,
+        head_chamfer: num(input, 3)?,
+        hole: num(input, 4)?,
+        hole_from_end: num(input, 5)?,
+        point_length: num(input, 6)?,
+        point_depth: num(input, 7)?,
+        length: num(input, 8)?,
+        kind: word(input, 9).to_string(),
+        holes: num(input, 10)? != 0.0,
+    })
+}
+
+/// clevisCheck(p): the code (0 when it can be drawn; 1 length not above 0; 2 or 3 length not above its chamfer or
+/// chamfers; 4 or 5 not above its split pin hole or holes) and the value its message needs (mm).
+fn clevis_check(c: &Clevis) -> (u32, f64) {
+    if !(c.length > 0.0) {
+        return (1, 0.0);
+    }
+    let headless = c.kind == "headless";
+    let ends = if headless { 2.0 } else { 1.0 };
+    if !(c.length > ends * c.point_length) {
+        return (if headless { 3 } else { 2 }, ends * c.point_length);
+    }
+    if c.holes {
+        let need = if headless { 2.0 * c.hole_from_end + c.hole } else { c.hole_from_end + c.hole / 2.0 };
+        if !(c.length > need) {
+            return (if headless { 5 } else { 4 }, need);
+        }
+    }
+    (0, 0.0)
+}
+
+/// clevisStep(p, view, beyond, at, angle) in one answer: status 0 with the placed runs (outlines, lines, then circles as
+/// centre x, y and radius), or status 1 with clevisCheck's code and value.
+fn clevis_step(input: &Value) -> Result<Value, String> {
+    let c = clevis_of(input)?;
+    let (code, value) = clevis_check(&c);
+    if code != 0 {
+        return Ok(clevis_step_status(1, code, value));
+    }
+    let drawn = clevis_pin(&c, word(input, 11), opt_num(input, 12)?);
+    let at = p(num(input, 13)?, num(input, 14)?);
+    let angle = num(input, 15)?;
+    let (cs, sn) = (js::cos(angle), js::sin(angle));
+    let place = |q: &P| p(at.x + q.x * cs - q.y * sn, at.y + q.x * sn + q.y * cs);
+    let outlines: Vec<Vec<P>> = drawn.outlines.iter().map(|r| r.iter().map(place).collect()).collect();
+    let lines: Vec<Vec<P>> = drawn.lines.iter().map(|r| r.iter().map(place).collect()).collect();
+    let mut circles = Vec::with_capacity(drawn.circles.len() * 3);
+    for (q, radius) in &drawn.circles {
+        let o = place(q);
+        circles.extend_from_slice(&[o.x, o.y, *radius]);
+    }
+    let (flat_outlines, outline_lens) = runs(&outlines);
+    let (flat_lines, line_lens) = runs(&lines);
+    Ok(Value::from(
+        Obj::new()
+            .set("status", Value::from(0.0))
+            .set("code", Value::from(0.0))
+            .set("value", Value::from(0.0))
+            .set("outlines", Value::F64s(flat_outlines))
+            .set("outlineLens", Value::Nums(outline_lens))
+            .set("lines", Value::F64s(flat_lines))
+            .set("lineLens", Value::Nums(line_lens))
+            .set("circles", Value::F64s(circles)),
+    ))
+}
+
+/// A clevis step's answer that draws nothing: its status, a check code and value.
+fn clevis_step_status(status: u32, code: u32, value: f64) -> Value {
+    Value::from(
+        Obj::new()
+            .set("status", Value::from(status as f64))
+            .set("code", Value::from(code as f64))
+            .set("value", Value::from(value))
+            .set("outlines", Value::F64s(Vec::new()))
+            .set("outlineLens", Value::Nums(Vec::new()))
+            .set("lines", Value::F64s(Vec::new()))
+            .set("lineLens", Value::Nums(Vec::new()))
+            .set("circles", Value::F64s(Vec::new())),
+    )
+}
+
 /// The module's operations: op 1 clevisPin, 2 cotterPin, 3 dowelPin, 4 parallelPin, 5 taperPin (op / 100 is the module).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // clevisPin: [diameter, head, headHeight, headChamfer, hole, holeFromEnd, pointLength, pointDepth, length, head
         // kind, holes, view, beyond]
         1 => {
-            let c = Clevis {
-                diameter: num(input, 0)?,
-                head: num(input, 1)?,
-                head_height: num(input, 2)?,
-                head_chamfer: num(input, 3)?,
-                hole: num(input, 4)?,
-                hole_from_end: num(input, 5)?,
-                point_length: num(input, 6)?,
-                point_depth: num(input, 7)?,
-                length: num(input, 8)?,
-                kind: word(input, 9).to_string(),
-                holes: num(input, 10)? != 0.0,
-            };
+            let c = clevis_of(input)?;
             let d = clevis_pin(&c, word(input, 11), opt_num(input, 12)?);
             Ok(drawing_value(&d))
         }
@@ -529,6 +604,8 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let d = taper_pin(num(input, 0)?, num(input, 1)?, num(input, 2)?, num(input, 3)?, num(input, 4)?, word(input, 5), opt_num(input, 6)?);
             Ok(drawing_value(&d))
         }
+        // clevisStep(p, view, beyond, at, angle): the clevis's inputs (as clevisPin's) then at x, at y and angle
+        6 => clevis_step(input),
         _ => Err(format!("no pinShapes operation {own}")),
     }
 }

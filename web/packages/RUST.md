@@ -597,7 +597,7 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   in the gathered viewport info (model_gather.rs). Checked against the TypeScript like the rest.
 - **Fastener plug-in redraws (fasteners.ts, 2,664 lines), the rest:** only the three rivet kinds (Large Rivet, Small
   Rivet, Rivet (DIN)) are whole in the module (op 1003). Still built per part in TypeScript with one module call per
-  outline, line or circle: clevis pins (inch, metric, DIN), dowel, parallel, taper and cotter pins, the tubular rivet,
+  outline, line or circle: dowel, parallel, taper and cotter pins, the tubular rivet,
   acorn, hex cap and knurled nuts, wing nuts (DIN and types A to D), retaining rings and washers, the bolt family (eye,
   swing, T, U, J), thumb screw, carriage, lag, wood and sheet metal screws, and the bolt-and-nut plates. Their 3D solids
   are TypeScript too. fasteners.ts does not load under Node (i18n.ts uses Vite's import.meta.glob), so its Part mapping
@@ -619,6 +619,7 @@ function can be wasted by how the next one uses it. A port is not reverted or ga
 TypeScript against the module (Node warm unless said), and the likely cost. Add to it as ports land; take a line out
 when its fix lands.
 
+- clevis pin step (machine op 1106, clevisStep, 2026-12-20): one call per redraw. Node warm, one step of a metric 10 mm pin from the top: TypeScript 2.46 us against the module 4.33 us (clevisStepWasm.check.ts); the module answer is flattened and rebuilt as points per call, so the crossing costs more than the small drawing. Optimise later.
 - geom render scene sloping test (module 86, op 8603, 2026-12-19): the made-up 1,000,000-triangle scene, grid 48, best of
   three warm (renderBuildWasm.check.ts): before, TypeScript 758 ms against the module 558 ms; after, TypeScript 773 ms
   against 49 ms. The module painted each triangle's grid cells one by one (several hundred a triangle there); it now
