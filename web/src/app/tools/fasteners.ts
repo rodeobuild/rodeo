@@ -52,7 +52,7 @@ import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 import { axisProfile, bored, circleOutline, lathe, onEdge, onLayer, prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { as3D } from "./solidTool.ts";
 import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, type Wing, type WingSize, type WingView } from "@rodeo.build/machine/wingShapes";
-import { ACORN_INCH, acornNut, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, hexCapNutStep, KNURLED_DIN, KNURLED_INCH, knurledNut, type CrownStyle, type HexView, type KnurledSize } from "@rodeo.build/machine/nutShapes";
+import { ACORN_INCH, acornNut, acornNutStep, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, hexCapNutStep, KNURLED_DIN, KNURLED_INCH, knurledNut, type CrownStyle, type HexView, type KnurledSize } from "@rodeo.build/machine/nutShapes";
 import {
   DIN_HEAD_STANDARD,
   DIN_RIVET_SIZES,
@@ -894,6 +894,14 @@ function placedParts(d: FastenerDrawing): Part[] {
 export class AcornNutTool extends PinTool<HexView> {
   override solid(): Solid {
     return crownedNutSolid(acornNut(this.size, this.style));
+  }
+
+  /** The nut placed in one call (machine op 2102, acornNutStep). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    startMachineWasm();
+    return placedParts(acornNutStep(this.size, this.style, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle));
   }
 
   readonly id = "acornnut";
