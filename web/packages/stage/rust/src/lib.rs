@@ -33,6 +33,9 @@
 //! Module 49 is venueLinesets' linesetProblems and newLinesets (4901 and 4902, in venue_linesets.rs).
 //! Module 50 is loadPositions' positionsOf (5001, in load_positions.rs). Module 51 is venueSection's beams (5101, in
 //! venue_section.rs).
+//! Module 52 is the Scene Shop: shop/cutlist.ts's cutStock, nestSheets, costOf and the whole cut list (5201 to 5204, in
+//! shop_cutlist.rs), and shop/flats.ts's flatParts, platformParts, legPositions, joistCount and sheetPieces (5205 to 5209,
+//! in shop_flats.rs).
 
 pub mod beam_loads;
 pub mod cable_length;
@@ -89,6 +92,8 @@ pub mod hanging_numbering;
 pub mod venue_linesets;
 pub mod load_positions;
 pub mod venue_section;
+pub mod shop_cutlist;
+pub mod shop_flats;
 
 use rodeo_format::Value;
 
@@ -148,6 +153,11 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         49 => venue_linesets::call(own, &input),
         50 => load_positions::call(own, &input),
         51 => venue_section::call(own, &input),
+        52 => match own {
+            1..=4 => shop_cutlist::call(own, &input),
+            5..=9 => shop_flats::call(own, &input),
+            _ => Err(format!("no operation {op}")),
+        },
         47 => numbering_order::call(own, &input),
         // linearMaterial (op 2801): linear_material.rs
         33 => cable_length::call(own, &input),
