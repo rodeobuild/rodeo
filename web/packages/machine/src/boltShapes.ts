@@ -494,6 +494,16 @@ export function swingBoltTs(s: SwingBolt, view: BoltView, beyond: number | null)
   return { ...d, locus: hole };
 }
 
+/** A swing bolt placed at `at` turned by `angle` (module op 2302, swingBoltStep). */
+export function swingBoltStepTs(s: SwingBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  return placedBolt(swingBoltTs(s, view, beyond), at, angle);
+}
+
+export function swingBoltStep(s: SwingBolt, view: BoltView, beyond: number | null, at: Pt, angle: number): BoltDrawing {
+  const numbers = [...shankNumbers(s.shank), s.width, s.shoulder, s.thickness, VIEWS.indexOf(view)];
+  return boltStep(2302, numbers, beyond, at, angle, () => swingBoltStepTs(s, view, beyond, at, angle));
+}
+
 /** A swing eye bolt (DIN 444): a flat round eye `outside` across and `thickness` thick, its hole `inside`, on the shank. */
 export interface SwingEyeBolt {
   readonly shank: Shank;
