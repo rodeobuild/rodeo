@@ -96,6 +96,30 @@ const counted = new Proxy(occt, {
     check(near(middleOf(plain), [at[0] + 100, at[1], at[2]]), `the plain box is where its insert puts it (${middleOf(plain)})`);
     check(near(middleOf(mirrored), [-at[0], at[1] + 100, at[2]]), `the mirrored box is mirrored in x (${middleOf(mirrored)})`);
   }
+  // a budget of 30 triangles, a box being 12: two inserts are placed, the other three are counted as skipped, and
+  // nothing past the budget is meshed; a budget of none meshes nothing
+  {
+    const sat = boxText(700).split("\n").filter((line) => line !== "");
+    const inserts: (string | number)[] = [];
+    for (const k of [0, 1, 2, 3, 4]) inserts.push(0, "INSERT", 8, 0, 2, "BOX", 10, k * 200, 20, 0, 30, 0);
+    const text = dxf(
+      0, "SECTION", 2, "BLOCKS",
+      0, "BLOCK", 8, 0, 2, "BOX", 70, 0, 10, 0, 20, 0, 30, 0,
+      0, "3DSOLID", 5, "1A", 8, "PARTS", 62, 3, 100, "AcDbModelerGeometry", 70, 1, ...sat.flatMap((line) => [1, line]),
+      0, "ENDBLK",
+      0, "ENDSEC",
+      0, "SECTION", 2, "ENTITIES",
+      ...inserts,
+      0, "ENDSEC",
+      0, "EOF",
+    );
+    const capped = await meshSolids(parseDxf(text), () => Promise.resolve(counted), undefined, 30);
+    const triangles = capped.meshes.reduce((n, mesh) => n + mesh.faces.length, 0);
+    check(triangles <= 30 && capped.meshes.length === 2 && capped.skipped["3DSOLID"] === 3, `a budget of 30 triangles keeps two boxes and skips three (${capped.meshes.length} meshes, ${triangles} triangles, ${JSON.stringify(capped.skipped)})`);
+    const before = reads;
+    const none = await meshSolids(parseDxf(text), () => Promise.resolve(counted), undefined, 0);
+    check(none.meshes.length === 0 && none.skipped["3DSOLID"] === 5 && reads === before, `a budget of none meshes nothing (${JSON.stringify(none.skipped)})`);
+  }
   const none = parseDxf(dxf(0, "SECTION", 2, "ENTITIES", 0, "LINE", 8, 0, 10, 0, 20, 0, 11, 1, 21, 0, 0, "ENDSEC", 0, "EOF"));
   const same = await meshSolids(none, () => Promise.reject(new Error("OpenCascade should not load")));
   check(same === none, "a drawing with no solids is given back as it is, with no OpenCascade");

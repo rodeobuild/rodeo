@@ -12,31 +12,56 @@ import type { Occt } from "@rodeo.build/brep";
 /** How long meshing runs before it lets the page draw (and a progress bar move), in milliseconds. */
 const SLICE_MS = 50;
 
+/**
+ * Most triangles the placed solids of one drawing take, counted once per insert: a block with a solid, inserted in a
+ * MINSERT array of 1,200, is 1,200 copies of its triangles, and as JS faces each copy costs about 100 bytes. Past this,
+ * the solids that would go over are counted as skipped (their type), and not meshed; the first ones in the file
+ * are kept. A judgment: on a drawing whose repeated solid inserts came to 55 million triangles, a 2 million budget
+ * peaked at 3.2 GB of memory and 1 million at 2.0 GB; raise it if drawings this size turn out to fit.
+ */
+export const MAX_SOLID_TRIANGLES = 1_000_000;
+
 /** The clock and the timer every runtime has, named through globalThis so the package needs no DOM or Node types. */
 const runtime = globalThis as unknown as { performance: { now(): number }; setTimeout(run: (value?: unknown) => void): unknown };
 
 /**
  * The drawing with its solids, regions and bodies as meshes, and none left in `solids`. `occt` loads
- * OpenCascade, and is called only when there are solids; `progress` hears the share done, 0 to 1.
+ * OpenCascade, and is called only when there are solids; `progress` hears the share done, 0 to 1. The placed solids take
+ * at most `maxTriangles` triangles (MAX_SOLID_TRIANGLES by default): one that would go over, and each after it, is counted
+ * as skipped and is not meshed.
  */
-export async function meshSolids<T extends DxfDrawing>(d: T, occt: () => Promise<Occt>, progress: (fraction: number) => void = () => {}): Promise<T> {
+export async function meshSolids<T extends DxfDrawing>(
+  d: T,
+  occt: () => Promise<Occt>,
+  progress: (fraction: number) => void = () => {},
+  maxTriangles: number = MAX_SOLID_TRIANGLES,
+): Promise<T> {
   if (d.solids.length === 0) return d;
   const lib = await occt();
   const meshes: DxfMesh[] = [...d.meshes];
   const skipped: Record<string, number> = { ...d.skipped };
   const meshed = new Map<Uint8Array, Float32Array | null>();
   let slice = runtime.performance.now();
+  let placedTriangles = 0;
   for (const [i, solid] of d.solids.entries()) {
-    let triangles = meshed.get(solid.data);
-    if (triangles === undefined) {
-      triangles = meshOne(lib, solid.data);
-      meshed.set(solid.data, triangles);
-    }
-    const count = triangles ? triangles.length / 9 : 0;
-    if (!triangles || count === 0) {
+    // past the budget nothing more is meshed or placed: the rest of the solids are counted as skipped
+    if (placedTriangles >= maxTriangles) {
       skipped[solid.type] = (skipped[solid.type] ?? 0) + 1;
     } else {
-      meshes.push({ type: solid.type, layer: solid.layer, style: solid.style, faces: placed(triangles, solid.m3), fill: surfaceFill(solid.style) });
+      let triangles = meshed.get(solid.data);
+      if (triangles === undefined) {
+        triangles = meshOne(lib, solid.data);
+        meshed.set(solid.data, triangles);
+      }
+      const count = triangles ? triangles.length / 9 : 0;
+      if (!triangles || count === 0) {
+        skipped[solid.type] = (skipped[solid.type] ?? 0) + 1;
+      } else if (placedTriangles + count > maxTriangles) {
+        skipped[solid.type] = (skipped[solid.type] ?? 0) + 1;
+      } else {
+        placedTriangles += count;
+        meshes.push({ type: solid.type, layer: solid.layer, style: solid.style, faces: placed(triangles, solid.m3), fill: surfaceFill(solid.style) });
+      }
     }
     if (runtime.performance.now() - slice > SLICE_MS) {
       progress((i + 1) / d.solids.length);
