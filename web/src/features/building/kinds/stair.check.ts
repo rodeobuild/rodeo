@@ -6,6 +6,10 @@ import { renderBuilding, contextOf } from "../engine.ts";
 import { valuesOf } from "../kind.ts";
 import { boundsOf, volume, type SolidPart, type PlanItem } from "../kit.ts";
 import { stair, stairLayout } from "./stair.ts";
+import { stair as referenceStair } from "./stairReference.ts";
+import { STAIR_CONFIGS, STAIR_INFILLS, STAIR_STRUCTURES } from "@rodeo.build/building/stairShapes";
+import { wasm } from "@rodeo.build/building/wasm";
+import { readFileSync } from "node:fs";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -390,5 +394,68 @@ for (const cfg of TURNS) {
     check(upperTreads.length > 0 && under.length === 0, `${cfg}: under each upper-flight tread only the floor (${upperTreads.length} upper treads, ${under.length} with a tread below)`);
   }
 }
+// the move changes nothing users see: the kind's built result (the package, through building.wasm and through its TypeScript)
+// equals what main's stair kind built for the same settings, to the bit (stairReference.ts is that kind, frozen)
+{
+  const prng = (seed: number): (() => number) => {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+  /** Two built results the same to the bit: numbers as Object.is, arrays and objects with the same keys in order. */
+  const same = (a: unknown, b: unknown): boolean => {
+    if (typeof a === "number" && typeof b === "number") return Object.is(a, b);
+    if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return a === b;
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    const ka = Object.keys(a), kb = Object.keys(b);
+    if (ka.length !== kb.length || ka.some((k, i) => k !== kb[i])) return false;
+    return ka.every((k) => same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+  };
+  const outcome = (kind: typeof stair): unknown => {
+    try {
+      return kind.build(valuesOf(kind, given), ctx);
+    } catch (err) {
+      return { threw: String(err) };
+    }
+  };
+  let given: Given = {};
+  const rng = prng(20261220);
+  const f = (lo: number, hi: number): number => lo + (hi - lo) * rng();
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rng() * xs.length)];
+  const seeded = (): Given => ({
+    Config: pick(STAIR_CONFIGS), Structure: pick(STAIR_STRUCTURES), Infill: pick(STAIR_INFILLS),
+    Height: Math.round(f(1500, 4000) / 10) * 10, Width: Math.round(f(600, 1500) / 5) * 5, Going: Math.round(f(150, 320)), RiserMax: Math.round(f(150, 230)),
+    Nosing: Math.round(f(0, 40)), TreadThk: Math.round(f(20, 60)), RiserThk: Math.round(f(10, 30)),
+    OpenRisers: rng() < 0.3, RailLeft: rng() < 0.8, RailRight: rng() < 0.8, ShowNumbers: rng() < 0.5, ShowArrow: rng() < 0.7,
+    LandingAfter: rng() < 0.3 ? 0 : Math.floor(f(1, 12)), LandingDepth: rng() < 0.3 ? 0 : Math.round(f(500, 1400)), FlightGap: Math.round(f(50, 400)),
+    StringThk: Math.round(f(20, 50)), StringDepth: Math.round(f(180, 380)), WaistThk: Math.round(f(80, 250)),
+    RailHeight: Math.round(f(800, 1000)), RailSize: Math.round(f(30, 60)), NewelSize: Math.round(f(60, 120)), SpindleGap: Math.round(f(60, 140)),
+    CutHeight: Math.round(f(800, 2000)), Mark: pick(["", "1F", "  Stair A  "]),
+    TreadMat: pick(["Oak", "Ash"]), RiserMat: "Painted Timber White", StringMat: pick(["Oak", "Steel"]), RailMat: "Oak", InfillMat: pick(["Glass", "Brass"]),
+  });
+  const cases = 240;
+  const route = async (label: string): Promise<void> => {
+    let differ = 0;
+    for (let k = 0; k < cases; k++) {
+      given = seeded();
+      if (!same(outcome(stair), outcome(referenceStair))) {
+        differ++;
+        if (differ <= 3) console.log(`  differs (${label}): ${JSON.stringify(given)}`);
+      }
+    }
+    check(differ === 0, `${label}: the kind builds what main's stair built, to the bit, on ${cases} seeded settings (${differ} differ)`);
+  };
+  await wasm.use(readFileSync(new URL("../../../../packages/building/building.wasm", import.meta.url)));
+  check(wasm.inUse(), "building.wasm is in use for the first route");
+  await route("through building.wasm");
+  await wasm.use(null);
+  await route("through the package's TypeScript");
+}
+
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

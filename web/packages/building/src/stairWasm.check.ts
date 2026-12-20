@@ -81,8 +81,8 @@ function randomStair(r: () => number): StairInput {
     landingDepth: r() < 0.3 ? 0 : f(0, 1400),
     flightGap: f(0, 400),
     waistThk: f(60, 300),
-    // zero and the sub-millimetre gaps are bounded at 1 mm in both bodies
-    spindleGap: r() < 0.05 ? pick([0, 0.5]) : f(40, 160),
+    // a spindle gap of zero (or a few mm) makes the TypeScript count a near-infinite run of spindles, so the made-up ones are real gaps
+    spindleGap: f(40, 160),
     scale: f(0.5, 100),
     mark: pick(["", "  ", "1F", " Stair A "]),
     mats: { tread: pick(["Oak", "Ash"]), riser: "Painted Timber White", string: pick(["Oak", "Steel"]), rail: "Oak", infill: pick(["Glass", "Brass"]) },
@@ -91,6 +91,11 @@ function randomStair(r: () => number): StairInput {
 
 const r = prng(20261219);
 const RANDOM = 1500;
+const seenConfig = new Set<number>();
+const seenStructure = new Set<number>();
+const seenInfill = new Set<number>();
+let bothRails = 0;
+let landedAt = 0;
 for (let k = 0; k < RANDOM; k++) {
   const input = randomStair(r);
   let ts: unknown;
@@ -111,9 +116,16 @@ for (let k = 0; k < RANDOM; k++) {
     throw err;
   }
   cases++;
+  seenConfig.add(input.config);
+  seenStructure.add(input.structure);
+  seenInfill.add(input.infill);
+  if (input.railLeft && input.railRight) bothRails++;
+  if (input.landingAfter > 0 && input.config > 0) landedAt++;
   check(same(ts, mod), `stair ${k} differs: ${JSON.stringify(input).slice(0, 300)}`);
 }
 check(cases >= 1000, `at least 1,000 valid stairs compared (${cases})`);
+check(seenConfig.size === 6 && seenStructure.size === 4 && seenInfill.size === 4, `every configuration (${seenConfig.size}/6), structure (${seenStructure.size}/4) and infill (${seenInfill.size}/4) is compared`);
+check(bothRails > 100 && landedAt > 100, `turning stairs with both handrails (${bothRails}) and with a landing set (${landedAt}) are compared`);
 
 // not an empty comparison: a stair built by the module has parts, faces and plan items
 {
