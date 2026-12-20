@@ -1312,3 +1312,18 @@ geom's customShapeMath.ts keeps its TypeScript bodies (paintOverTs, segmentsCros
   **Weak points:** the physical sky is slower in the module (46 against 32 ms): each texel calls exp, pow and acos through
   js:: (the engine's own Math, reached as imports), and the crossing and the Float32 stores add to it. The sun laid into it
   is slower too, by about 10%. Likely cost: the per-call import into the engine's Math. Not optimised yet (parity first).
+
+## Render maths: the panorama unroll (geom module 20, op 2001, 2026-12-20, team M)
+
+- **Panorama rows** (geom `panorama.ts`, `rust/src/panorama.rs`): `unrollRows` fills a range of rows of an equirectangular
+  picture from six cube sides, each pixel bilinear between its four nearest and rounded as a Uint8ClampedArray stores it.
+  The editor's `unroll` (features/render/panorama.ts) packs the six sides into one run of bytes and sets the module's rows
+  into the picture; exportPanorama's slices are one call each. Checks: `packages/geom/src/panoramaWasm.check.ts` (400 seeded
+  cases over sides of 1 to 33 px with flat, 0-to-3 noisy and full-range bytes, panoramas 2 to 128 px wide, odd heights,
+  headings in two turns, empty, one-row and sliced ranges, NaN and infinite headings; 804 cases in all with the fixed ones),
+  and `features/render/panoramaMain.check.ts` against main's unroll frozen as `panoramaMain.ref.ts` (201 cases, 0 differences).
+  `panorama.ts` itself loads the app's CSS and dialogs, so Node cannot import it; its routed glue is repeated in the check.
+  Timing, best of three: the export's 32 slices of 64 rows (4096 × 2048, sides of 1024 px), TypeScript 1,145 ms, module
+  348 ms; the whole picture in one call, 1,155 ms against 338 ms. The slices re-send the six sides each time (24 MB), which
+  is inside the module time above. Not a weak point.
+- site embeds geom (site/rust depends on rodeo-geom), so site.wasm was rebuilt with geom's; its bytes did not change.
