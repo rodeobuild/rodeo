@@ -1150,11 +1150,12 @@ fn placed_drawing(d: &D, at: P, angle: f64) -> D {
     }
 }
 
-/// The screw step (module 23, op 2308): the argument list screw (1502) takes, then at x, at y and angle; the screw's
-/// drawing placed in one call. The beyond option is read where the TypeScript reads it, before the stacks.
+/// The screw step (module 23, op 2308) and the combination step (op 2309, a screw with its washers and nut): the argument
+/// list combination (1502) takes, then at x, at y and angle; the drawing placed in one call. The beyond option is read
+/// where the TypeScript reads it, before the stacks; the placement follows them.
 pub fn call_step(own: u32, input: &Value) -> Result<Value, String> {
     match own {
-        8 => {
+        8 | 9 => {
             let (c, view, beyond, end) = decode_end(input)?;
             let d = combination(&c, view, beyond)?;
             let at = p(num(input, end)?, num(input, end + 1)?);

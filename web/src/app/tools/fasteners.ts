@@ -133,7 +133,7 @@ import {
 import { placed, placedTs } from "@rodeo.build/stage/detailShapes";
 import { lockProblem, lockWasher, nut, nutBody, nutProblem, plainWasher, washerProblem, type FastenerStandard, type FastenerView, type NutSize, type NutType, type PlainWasher, type WasherType } from "@rodeo.build/machine/fastenerShapes";
 import { LOCK_TYPES, NUT_TYPES, WASHER_TYPES } from "../fastenerTables.ts";
-import { combination, combinationProblem, combinationSolid, itemHeight, screw, screwProblem, screwStep, underHead, type Combination, type Screw, type ScrewHead, type StackItem } from "@rodeo.build/machine/screwShapes";
+import { combination, combinationProblem, combinationSolid, itemHeight, screw, screwProblem, screwStep, combinationStep, underHead, type Combination, type Screw, type ScrewHead, type StackItem } from "@rodeo.build/machine/screwShapes";
 import { SCREW_TYPES, screwThread, standardScrewLength, type ScrewSize, type ScrewType } from "../screwTables.ts";
 import {
   SET_POINT_CHOICES,
@@ -2485,6 +2485,16 @@ abstract class BoltAndNutTool extends PinTool<FastenerView> {
   protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
     const combo = this.combo();
     return combo && combination(combo, view, beyond);
+  }
+
+  /** The bolt, washers and nut placed at `at` in one call (machine op 2309, combinationStep). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const combo = this.combo();
+    if (!combo) return null;
+    const d = combinationStep(combo, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle);
+    return [...placedParts(d), ...hiddenParts(d.hidden, scale, at, angle, placedTs)];
   }
 
   override solid(): Solid | null {

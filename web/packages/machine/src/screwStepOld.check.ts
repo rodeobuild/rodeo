@@ -7,7 +7,8 @@
 // by the browser. Run from web/:
 //   npx tsx packages/machine/src/screwStepOld.check.ts </dev/null
 
-import { screw, screwStep, screwStepTs, type HeadKind, type Screw, type ScrewHead, type WoodThread } from "./screwShapes.ts";
+import { combination, combinationStep, combinationStepTs, screw, screwStep, screwStepTs, type Combination, type HeadKind, type Screw, type ScrewHead, type StackItem, type WoodThread } from "./screwShapes.ts";
+import type { NutBody, PlainWasher } from "./fastenerShapes.ts";
 import type { FastenerDrawing } from "./rivetShapes.ts";
 import { readFileSync } from "node:fs";
 import type { Pt } from "@rodeo.build/vwx";
@@ -74,6 +75,7 @@ function pitchOf(r: () => number): number {
 const DISPLAY_NAMES: readonly ThreadDisplay[] = ["asme", "iso", "schematic", "detailed"];
 const VIEW_NAMES: readonly FastenerView[] = ["front", "side", "top", "bottom"];
 const HEAD_KINDS: readonly HeadKind[] = ["hex", "square", "hexFlange", "socket", "flatSocket", "buttonSocket", "flat", "oval", "round", "pan", "truss", "fillister", "carriage", "none"];
+const CHAMFERS = ["none", "top", "both"] as const;
 const POINTS: readonly ThumbPoint[] = ["plain", "cup", "dog", "oval", "cone"];
 
 /** A made-up or tabled thread. */
@@ -128,6 +130,32 @@ function screwOf(r: () => number): Screw {
 }
 
 
+
+/** A stack item: a nut (hex or square, with or without its washer and slots) or a plain or lock washer. */
+function itemOf(r: () => number): StackItem {
+  const k = r();
+  if (k < 0.4) {
+    const nut: NutBody = {
+      shape: r() < 0.5 ? "hex" : "square",
+      major: size(r, 30),
+      minor: size(r, 30),
+      flats: size(r, 40),
+      height: size(r, 15),
+      chamfered: pick(r, CHAMFERS),
+      washer: r() < 0.3 ? { diameter: size(r, 50), height: size(r, 5) } : null,
+      slots: r() < 0.2 ? { width: size(r, 10), floor: size(r, 10), crown: r() < 0.5 ? size(r, 20) : null } : null,
+    };
+    return { kind: "nut", nut };
+  }
+  const w: PlainWasher = { inside: size(r, 20), outside: size(r, 40), thickness: size(r, 8) };
+  return { kind: k < 0.7 ? "washer" : "lock", washer: w };
+}
+
+function combinationOf(r: () => number): Combination {
+  const stack = (): StackItem[] => Array.from({ length: Math.floor(r() * 3) }, () => itemOf(r));
+  return { screw: screwOf(r), top: stack(), bearing: size(r, 60), bottom: stack() };
+}
+
 /** drawingParts' placement, point by point, as the old redraw did it. */
 const placeOld = (points: readonly Pt[], at: Pt, angle: number): Pt[] => {
   const c = Math.cos(angle);
@@ -135,9 +163,8 @@ const placeOld = (points: readonly Pt[], at: Pt, angle: number): Pt[] => {
   return points.map((p) => ({ x: at.x + p.x * c - p.y * s, y: at.y + p.x * s + p.y * c }));
 };
 
-/** The old redraw of one screw: the drawing from screw, placed per part; the hidden lines are the drawing's own. */
-function oldRedraw(s: Screw, view: FastenerView, beyond: number | null, at: Pt, angle: number): FastenerDrawing {
-  const d = screw(s, view, beyond);
+/** The old redraw of a drawing: its parts placed per part (drawingParts); the hidden lines are the drawing's own. */
+function placeDrawing(d: FastenerDrawing, at: Pt, angle: number): FastenerDrawing {
   return {
     outlines: d.outlines.map((points) => placeOld(points, at, angle)),
     lines: d.lines.map((points) => placeOld(points, at, angle)),
@@ -145,6 +172,11 @@ function oldRedraw(s: Screw, view: FastenerView, beyond: number | null, at: Pt, 
     arcs: [],
     hidden: d.hidden,
   };
+}
+
+/** The old redraw of one screw: the drawing from screw, placed per part. */
+function oldRedraw(s: Screw, view: FastenerView, beyond: number | null, at: Pt, angle: number): FastenerDrawing {
+  return placeDrawing(screw(s, view, beyond), at, angle);
 }
 
 const STANDARD: Screw[] = [];
@@ -186,10 +218,34 @@ function compare(label: string): void {
   }
 }
 
+/** Combinations (a screw with its washers and nut, op 2309) against the old redraw of combination, placed per part. */
+function compareCombo(label: string): void {
+  const rc = prng(20262310);
+  for (let i = 0; i < 1500; i++) {
+    const c = combinationOf(rc);
+    const view = pick(rc, VIEW_NAMES);
+    const beyond = beyondOf(rc);
+    const at = { x: rc() * 400 - 200, y: rc() * 400 - 200 };
+    const angle = (rc() - 0.5) * 2 * Math.PI;
+    const tag = `${label} combination ${i} ${view}`;
+    if (throws(() => combination(c, view, beyond))) {
+      skipped++;
+      check(throws(() => combinationStepTs(c, view, beyond, at, angle)) && throws(() => combinationStep(c, view, beyond, at, angle)), `${tag}: the old redraw refuses it, the step must too`);
+      continue;
+    }
+    const old = placeDrawing(combination(c, view, beyond), at, angle);
+    compared++;
+    check(same(combinationStepTs(c, view, beyond, at, angle), old), `${tag}: TypeScript step differs from the old redraw`);
+    check(same(combinationStep(c, view, beyond, at, angle), old), `${tag}: step differs from the old redraw`);
+  }
+}
+
 compare("TypeScript");
+compareCombo("TypeScript");
 await wasm.use(readFileSync(new URL("../machine.wasm", import.meta.url)));
 check(wasm.inUse(), "machine.wasm in use");
 compare("module");
+compareCombo("module");
 
 // timing, module in use: the old redraw against one step call and the TypeScript, a carriage-head screw, side, centre lines
 {
@@ -205,6 +261,16 @@ compare("module");
   const oldUs = time(() => oldRedraw(s, "side", 3, at, 1).outlines.length);
   const newUs = time(() => screwStep(s, "side", 3, at, 1).outlines.length);
   const tsUs = time(() => screwStepTs(s, "side", 3, at, 1).outlines.length);
+  const plate: Combination = {
+    screw: s,
+    top: [{ kind: "washer", washer: { inside: 8.4, outside: 16, thickness: 1.6 } }],
+    bearing: 0,
+    bottom: [{ kind: "nut", nut: { shape: "hex", major: 8, minor: 6.5, flats: 13, height: 6.5, chamfered: "both", washer: null, slots: null } }],
+  };
+  const plateOldUs = time(() => placeDrawing(combination(plate, "side", 3), at, 1).outlines.length);
+  const plateNewUs = time(() => combinationStep(plate, "side", 3, at, 1).outlines.length);
+  const plateTsUs = time(() => combinationStepTs(plate, "side", 3, at, 1).outlines.length);
+  console.log(`time redraw (bolt and nut plate, ${s.thread.id} with a washer and a hex nut, side, centre lines): old module path ${plateOldUs.toFixed(2)} us, one call ${plateNewUs.toFixed(2)} us, TypeScript step ${plateTsUs.toFixed(2)} us`);
   console.log(`time redraw (screw ${s.thread.id}, carriage head, side, centre lines): old module path ${oldUs.toFixed(2)} us, one call ${newUs.toFixed(2)} us, TypeScript step ${tsUs.toFixed(2)} us (sink ${sink > 0})`);
 }
 

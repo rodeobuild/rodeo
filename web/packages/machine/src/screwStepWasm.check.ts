@@ -13,7 +13,8 @@ import { wasm } from "./wasm.ts";
 import { BOLT_THREADS, type BoltThread, type ThumbPoint } from "./boltShapes.ts";
 import type { FastenerView } from "./fastenerShapes.ts";
 import type { ThreadDisplay } from "./shaftShapes.ts";
-import { screwInput, screwStep, screwStepTs, type HeadKind, type Screw, type ScrewHead, type WoodThread } from "./screwShapes.ts";
+import { combinationStep, combinationStepTs, screwInput, screwStep, screwStepTs, type Combination, type HeadKind, type Screw, type ScrewHead, type StackItem, type WoodThread } from "./screwShapes.ts";
+import type { NutBody, PlainWasher } from "./fastenerShapes.ts";
 import type { FastenerDrawing } from "./rivetShapes.ts";
 
 function prng(seed: number): () => number {
@@ -74,6 +75,7 @@ function pitchOf(r: () => number): number {
 const DISPLAY_NAMES: readonly ThreadDisplay[] = ["asme", "iso", "schematic", "detailed"];
 const VIEW_NAMES: readonly FastenerView[] = ["front", "side", "top", "bottom"];
 const HEAD_KINDS: readonly HeadKind[] = ["hex", "square", "hexFlange", "socket", "flatSocket", "buttonSocket", "flat", "oval", "round", "pan", "truss", "fillister", "carriage", "none"];
+const CHAMFERS = ["none", "top", "both"] as const;
 const POINTS: readonly ThumbPoint[] = ["plain", "cup", "dog", "oval", "cone"];
 
 /** A made-up or tabled thread. */
@@ -128,6 +130,32 @@ function screwOf(r: () => number): Screw {
 }
 
 
+
+/** A stack item: a nut (hex or square, with or without its washer and slots) or a plain or lock washer. */
+function itemOf(r: () => number): StackItem {
+  const k = r();
+  if (k < 0.4) {
+    const nut: NutBody = {
+      shape: r() < 0.5 ? "hex" : "square",
+      major: size(r, 30),
+      minor: size(r, 30),
+      flats: size(r, 40),
+      height: size(r, 15),
+      chamfered: pick(r, CHAMFERS),
+      washer: r() < 0.3 ? { diameter: size(r, 50), height: size(r, 5) } : null,
+      slots: r() < 0.2 ? { width: size(r, 10), floor: size(r, 10), crown: r() < 0.5 ? size(r, 20) : null } : null,
+    };
+    return { kind: "nut", nut };
+  }
+  const w: PlainWasher = { inside: size(r, 20), outside: size(r, 40), thickness: size(r, 8) };
+  return { kind: k < 0.7 ? "washer" : "lock", washer: w };
+}
+
+function combinationOf(r: () => number): Combination {
+  const stack = (): StackItem[] => Array.from({ length: Math.floor(r() * 3) }, () => itemOf(r));
+  return { screw: screwOf(r), top: stack(), bearing: size(r, 60), bottom: stack() };
+}
+
 /** One screw step against the TypeScript step, to the bit. The TypeScript refuses some made-up screws (a detailed thread with no pitch): the module must hand those over. */
 function run(label: string, s: Screw, view: FastenerView, beyond: number | null, at: Pt, angle: number): void {
   compared++;
@@ -154,6 +182,32 @@ function run(label: string, s: Screw, view: FastenerView, beyond: number | null,
   check(same(screwStep(s, view, beyond, at, angle), want), `${label} ${view} beyond ${beyond} at ${at.x},${at.y} angle ${angle}: step differs from TypeScript`);
 }
 
+/** One combination step (a screw with its washers and nut) against the TypeScript step, to the bit; a call the module hands over is counted. */
+function runCombo(label: string, c: Combination, view: FastenerView, beyond: number | null, at: Pt, angle: number): void {
+  compared++;
+  let want: FastenerDrawing | null = null;
+  let wantErr = false;
+  try {
+    want = combinationStepTs(c, view, beyond, at, angle);
+  } catch {
+    wantErr = true;
+  }
+  let handed = false;
+  try {
+    wasm.strict(2309, [...screwInput(c, view, beyond), at.x, at.y, angle]);
+  } catch (err) {
+    if (err instanceof HandedToTypeScript) handed = true;
+    else throw err;
+  }
+  if (wantErr) {
+    refused++;
+    check(handed, `${label} ${view}: the TypeScript refuses it, the module must hand it over`);
+    return;
+  }
+  if (handed) handedCount++;
+  check(same(combinationStep(c, view, beyond, at, angle), want), `${label} ${view} beyond ${beyond} at ${at.x},${at.y} angle ${angle}: combination step differs from TypeScript`);
+}
+
 await wasm.use(readFileSync(new URL("../machine.wasm", import.meta.url)));
 check(wasm.inUse(), "machine.wasm in use");
 
@@ -177,6 +231,13 @@ const base = screwOf(prng(7));
 for (const bad of [NaN, Infinity]) {
   run("nonfinite at", base, "front", null, { x: bad, y: 0 }, 0);
   run("nonfinite angle", base, "side", 3, { x: 0, y: 0 }, bad);
+}
+
+// screws with washers and nuts above and below (op 2309), made-up
+const rc = prng(20262309);
+for (let i = 0; i < 1500; i++) {
+  const c = combinationOf(rc);
+  runCombo(`combination ${i}`, c, pick(rc, VIEW_NAMES), beyondOf(rc), { x: rc() * 400 - 200, y: rc() * 400 - 200 }, (rc() - 0.5) * 2 * Math.PI);
 }
 
 console.log(`${compared} screw steps compared, ${handedCount} handed to the TypeScript, ${refused} refused by the TypeScript and handed over`);
