@@ -2860,6 +2860,19 @@ export function hiddenParts(lines: readonly Pt[][], scale: number, at: Pt, angle
   return out;
 }
 
+/** The hidden lines' dashing for a placed step at `scale`: each dash's length, the period it repeats at, and the document's dashed line style when it has one. */
+export function hiddenDashing(scale: number): { readonly dash: number; readonly period: number; readonly dashedStyle: number | null } {
+  const dashed = store.session?.doc.lineTypes().find((t) => t.dashes.length > 0);
+  const dash = HIDDEN_DASH_MM * scale;
+  return { dash, period: dash + HIDDEN_GAP_MM * scale, dashedStyle: dashed ? dashed.style : null };
+}
+
+/** hiddenParts for a step that has placed the hidden lines and their dash ends already (`dashes`, each a two-point run). */
+export function hiddenPartsPlaced(hidden: readonly Pt[][], dashes: readonly Pt[][], dashedStyle: number | null): Part[] {
+  if (dashedStyle !== null) return hidden.map((points): Part => ({ shape: { kind: "polyline", points, closed: false }, attrs: { lineStyle: dashedStyle } }));
+  return dashes.map((points): Part => ({ kind: "polyline", points, closed: false }));
+}
+
 const UNIT_VIEWS: readonly { readonly id: UnitView; readonly label: string }[] = [
   { id: "front", label: "Front" },
   { id: "side", label: "Side" },

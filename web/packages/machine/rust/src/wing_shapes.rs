@@ -22,15 +22,15 @@ const O: P = P { x: 0.0, y: 0.0 };
 
 /// A wing nut's drawing: outlines, lines, circles and hidden lines, as FastenerDrawing's keys (arcs are never used).
 #[derive(Default)]
-struct D {
-    outlines: Vec<Vec<P>>,
-    lines: Vec<Vec<P>>,
-    circles: Vec<(P, f64)>,
-    hidden: Vec<Vec<P>>,
+pub(crate) struct D {
+    pub(crate) outlines: Vec<Vec<P>>,
+    pub(crate) lines: Vec<Vec<P>>,
+    pub(crate) circles: Vec<(P, f64)>,
+    pub(crate) hidden: Vec<Vec<P>>,
 }
 
 /// A number argument; a missing or non-finite one is handed to the TypeScript.
-fn num(input: &Value, i: usize) -> Result<f64, String> {
+pub(crate) fn num(input: &Value, i: usize) -> Result<f64, String> {
     let x = input.at(i).as_f64().unwrap_or(f64::NAN);
     if x.is_finite() {
         Ok(x)
@@ -40,7 +40,7 @@ fn num(input: &Value, i: usize) -> Result<f64, String> {
 }
 
 /// A number argument that may be null: None for null.
-fn opt_num(input: &Value, i: usize) -> Result<Option<f64>, String> {
+pub(crate) fn opt_num(input: &Value, i: usize) -> Result<Option<f64>, String> {
     match input.at(i) {
         Value::Null => Ok(None),
         _ => num(input, i).map(Some),
@@ -48,7 +48,7 @@ fn opt_num(input: &Value, i: usize) -> Result<Option<f64>, String> {
 }
 
 /// A word argument; a missing one reads as "", which no comparison in the TypeScript matches.
-fn word(input: &Value, i: usize) -> &str {
+pub(crate) fn word(input: &Value, i: usize) -> &str {
     input.at(i).as_str().unwrap_or("")
 }
 
@@ -72,16 +72,16 @@ fn bezier(a: P, c: P, b: P, steps: usize) -> Vec<P> {
 }
 
 /// A wing nut's sizes, as the TypeScript's Wing.
-struct Wing {
-    spread: f64,
-    height: f64,
-    thickness: f64,
-    between: f64,
-    boss: f64,
-    boss_height: f64,
-    thread: f64,
-    stamped: bool,
-    hollow: bool,
+pub(crate) struct Wing {
+    pub(crate) spread: f64,
+    pub(crate) height: f64,
+    pub(crate) thickness: f64,
+    pub(crate) between: f64,
+    pub(crate) boss: f64,
+    pub(crate) boss_height: f64,
+    pub(crate) thread: f64,
+    pub(crate) stamped: bool,
+    pub(crate) hollow: bool,
 }
 
 /// The right wing of a solid or die cast nut from the front: its outline, its tip, radius and root.
@@ -145,7 +145,7 @@ fn hidden_hole(d: &mut D, w: &Wing, up: f64) {
 }
 
 /// wingNut(w, view, beyond): a wing nut from the front, side or top, with centre lines `beyond` past it.
-fn wing_nut(w: &Wing, view: &str, beyond: Option<f64>) -> D {
+pub(crate) fn wing_nut(w: &Wing, view: &str, beyond: Option<f64>) -> D {
     let mut d = D::default();
     let t = w.thickness;
     if view == "top" {
@@ -262,7 +262,7 @@ fn drawing_value(d: &D) -> Value {
     )
 }
 
-fn runs(rs: &[Vec<P>]) -> (Vec<f64>, Vec<f64>) {
+pub(crate) fn runs(rs: &[Vec<P>]) -> (Vec<f64>, Vec<f64>) {
     let mut flat = Vec::new();
     let mut lens = Vec::with_capacity(rs.len());
     for r in rs {

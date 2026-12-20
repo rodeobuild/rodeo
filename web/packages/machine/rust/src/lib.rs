@@ -25,6 +25,7 @@ pub mod screw_shapes;
 pub mod mounted_bearing_shapes;
 pub mod worm_shapes;
 pub mod solid_paths;
+pub mod fastener_step;
 
 use rodeo_format::Value;
 
@@ -53,6 +54,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         7 => mounted_bearing_shapes::call(own, &input),
         8 => worm_shapes::call(own, &input),
         20 => solid_paths::call(own, &input),
+        22 => fastener_step::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

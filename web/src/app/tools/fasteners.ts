@@ -51,7 +51,7 @@ import {
 import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 import { axisProfile, bored, circleOutline, lathe, onEdge, onLayer, prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { as3D } from "./solidTool.ts";
-import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, type Wing, type WingSize, type WingView } from "@rodeo.build/machine/wingShapes";
+import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, wingProblemWords, wingStep, type Wing, type WingSize, type WingView } from "@rodeo.build/machine/wingShapes";
 import { ACORN_INCH, acornNut, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, KNURLED_DIN, KNURLED_INCH, knurledNut, type CrownStyle, type HexView, type KnurledSize } from "@rodeo.build/machine/nutShapes";
 import {
   DIN_HEAD_STANDARD,
@@ -177,7 +177,7 @@ import type { ThreadDisplay } from "@rodeo.build/machine/shaftShapes";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { PlaceTool, type Part } from "./detailing.ts";
-import { CENTRE_BEYOND_MM, drawingParts, hiddenParts } from "./machine.ts";
+import { CENTRE_BEYOND_MM, drawingParts, hiddenDashing, hiddenParts, hiddenPartsPlaced } from "./machine.ts";
 import { startMachineWasm } from "../machineWasm.ts";
 
 type View<T extends string> = { readonly id: T; readonly label: string };
@@ -1076,6 +1076,28 @@ abstract class WingNutTool extends PinTool<WingView> {
     const w = this.wing(this.size, this.style);
     this.problem = wingProblem(w);
     return this.problem ? null : wingNut(w, view, beyond);
+  }
+
+  /** The nut's parts at `at`, turned by `angle`, its hidden lines dashed: the module places them all in one call (machine op 2200). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    this.problem = null;
+    startMachineWasm();
+    const hd = hiddenDashing(scale);
+    const beyond = this.centreLines ? CENTRE_BEYOND_MM * scale : null;
+    const step = wingStep(this.wing(this.size, this.style), this.view, beyond, at, angle, { dash: hd.dash, period: hd.period, dashed: hd.dashedStyle !== null });
+    if (step.status === 1) {
+      this.problem = wingProblemWords(step.code);
+      return null;
+    }
+    const d = step.drawing;
+    return [
+      ...d.outlines.map((points): Part => ({ kind: "polygon", points, closed: true })),
+      ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
+      ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
+      ...hiddenPartsPlaced(d.hidden, step.dashes, hd.dashedStyle),
+    ];
   }
 
   override solid(): Solid | null {
