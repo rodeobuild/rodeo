@@ -436,6 +436,8 @@ As the Rust port reads them (checked against the TypeScript on every public samp
 
 - **Dimension records the linear reader refuses (2026-12-12, slice 12e).** Of the type-63 records in the public samples, two of 848 bytes (one sample) have five lines drawn as the package's own `dimensionLines` lays them out (extension lines, arrows, dimension line), but the dimension line lies at minus the stored offset (+495.9 along the left normal) and the extension lines start on the other side, so `linearDimension`'s gap comes out negative and it refuses them. Four of 844 bytes (another sample) read as nonsense measured points (1e-58 to 1e83): another layout, refused at the length check. Open: whether the offset field's sign (a reader error for every linear dimension) or the drawn lines (moved after the dimension was made) is the truth. A Vectorworks save of a dimension with a known offset would settle it. Until then `linearDimension` stays as it is, and the public samples have no dimension template for `addDimension`, so the dimension writer is compared on nothing.
 
+- **Viewport class graphic overrides: where Vectorworks keeps them is unknown (2026-12-20).** The 8-byte list entry of a viewport holds the class visibility only. The fill and pen colour, line weight and opacity a viewport sets for a class (Vectorworks' class overrides) are not found in the bytes. Rodeo keeps its own in a record attached to the viewport object ("Rodeo Viewport Overrides", one text field, web/src/app/viewportOverrides.ts), so they save and reload in .vwx and .rodeo.
+
 ## Next
 
 

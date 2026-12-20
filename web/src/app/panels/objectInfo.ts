@@ -67,6 +67,7 @@ import { markerList, markerText, mils, sameMarker, thicknessList } from "../opti
 import { closeColorPicker, colorSwatch } from "./colorPicker.ts";
 import { measureTotals } from "./measureTotals.ts";
 import { groupByFolder, symbolDefsOf } from "./resources.ts";
+import { graphicsOf } from "../viewportOverrides.ts";
 import { foldAll, foldingSection } from "./sections.ts";
 import { keepFocus, noteTabKey } from "./keepFocus.ts";
 import { onActivePane } from "../viewPanes.ts";
@@ -1653,11 +1654,11 @@ function readOnly(text: string): HTMLElement {
   return h("span", { cls: "value", text });
 }
 
-/** A compact row: the name on the left, its control on the right. */
-function infoRow(name: string, control: Node): HTMLElement {
+/** A compact row: the name on the left, its control on the right. `cls` adds a row variant (a narrow control: info-row-vp). */
+function infoRow(name: string, control: Node, cls = ""): HTMLElement {
   // a drop-down inside a label is named by its chosen option too ("Cable CAT6"): name it by the row, so it is found by that
   if ((control instanceof HTMLSelectElement || control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement) && !control.hasAttribute("aria-label")) control.setAttribute("aria-label", name);
-  return h("label", { cls: "info-row" }, h("span", { cls: "info-name", text: name, title: name }), control);
+  return h("label", { cls: `info-row${cls ? ` ${cls}` : ""}` }, h("span", { cls: "info-name", text: name, title: name }), control);
 }
 
 /** "Layers (4 of 42 visible)", plus how many rows a filter leaves when it hides some. */
@@ -1747,6 +1748,7 @@ function viewportSection(doc: VwxDocument, id: string, vp: ViewportInfo): HTMLEl
     el: infoRow(
       l.name,
       visibilitySelect(l.visibility, (v) => tryEdit("Set layer visibility", (s) => s.setViewportLayer(id, l.id, v))),
+      "info-row-vp",
     ),
     internal: false,
   }));
@@ -1759,13 +1761,27 @@ function viewportSection(doc: VwxDocument, id: string, vp: ViewportInfo): HTMLEl
 
   // a viewport lists only the classes it overrides; the rest of the document's classes can be added
   const names = new Map(doc.classes().map((c): [number, string] => [c.index, c.name]));
+  const graphics = graphicsOf(doc, id);
   const classRows: ListRow[] = vp.classes.map((c) => {
     const name = names.get(c.index) ?? `Class #${c.index}`;
+    const graphic = graphics.get(c.index);
+    const style = h("button", {
+      cls: `btn small${graphic ? " vp-set" : ""}`,
+      text: "Style",
+      attrs: { type: "button", title: graphic ? `${name}: overridden in this viewport` : `${name}: colours, weight and opacity here` },
+    });
+    style.addEventListener("click", () => void import("../viewportGraphicsDialog.ts").then((m) => m.classGraphicsDialog(id, c.index, name)));
     return {
       name,
       el: infoRow(
         name,
-        visibilitySelect(c.visibility, (v) => tryEdit("Set class visibility", (s) => s.setViewportClass(id, c.index, v))),
+        h(
+          "span",
+          { cls: "info-vis-pair" },
+          visibilitySelect(c.visibility, (v) => tryEdit("Set class visibility", (s) => s.setViewportClass(id, c.index, v))),
+          style,
+        ),
+        "info-row-vp",
       ),
       internal: false,
     };

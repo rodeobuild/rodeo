@@ -2311,6 +2311,26 @@ code {
   min-width: 0;
 }
 
+/* a viewport's layer and class rows: the control is as wide as it needs, so the name keeps the rest */
+.info-row.info-row-vp {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.info-row-vp > .select,
+.info-vis-pair > .select {
+  width: auto;
+}
+
+.info-vis-pair {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.info-vis-pair > .btn.vp-set {
+  color: var(--accent);
+}
+
 /* an installed plug-in's own layout of its parameters: dividers, buttons, indents, greyed and hidden rows */
 .info-divider {
   display: flex;
