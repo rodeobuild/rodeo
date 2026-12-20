@@ -160,6 +160,8 @@
 //! 1170 to 1179: rodeoFile.ts's bytes (the .rodeo container's headers, directory and listing, crc32Combine, entryName), probe-only,
 //!   see rodeo_file.rs
 //! 1450: wallInserts.ts's rework of a wall's plan parts (closes then cuts, one call per wall), see wall_rework.rs
+//! 1460: branches' diffDocuments(a, b) (the drawing Compare: added, removed and changed units), see compare_units.rs
+//! 1461: branches' readUnits(bytes), the units' summary the check compares (compare_units.rs)
 
 pub mod affine;
 pub mod edit_free;
@@ -312,6 +314,7 @@ pub mod source_data;
 pub mod flat_parts;
 pub mod marionette_gate;
 pub mod clipboard;
+pub mod compare_units;
 pub mod worksheet;
 pub mod worksheet_db;
 pub mod worksheet_items;
@@ -656,6 +659,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1427 => return mesh_origin::call(op, &input),
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         1450 => return wall_rework::call(op, &input),
+        1460 | 1461 => return compare_units::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)
