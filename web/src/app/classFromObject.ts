@@ -102,7 +102,7 @@ export async function createClassFrom(id: string | null): Promise<void> {
         title: `Edit Class: ${first.name}`,
         okLabel: "OK",
         cls: "org-class-dialog",
-        body: [h("p", { cls: "muted", text: "Objects set to use the class style draw with these." }), classAttributeControls(doc, values)],
+        body: [h("p", { cls: "muted", text: "Objects set to use the class style draw with these." }), classAttributeControls(doc, [values])],
         check: () => ({ value: values }),
       });
       if (!edited) return;

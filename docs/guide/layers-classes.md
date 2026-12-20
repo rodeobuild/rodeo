@@ -51,11 +51,30 @@ Pens set to None or weight 0 draw no outline, as Vectorworks prints them. Rounde
 
 ### Editing a class's attributes
 
-In the Organization dialog's classes tab, **Edit…** (or a double-click) sets a class's:
+In the Organization dialog's classes tab, **Edit…** (or a double-click), and **Edit Class…** on a class's right-click menu in the Navigation palette, set a class's:
 
 - line weight, line style, pen and fill colours, fill style and opacities, which objects using the class style draw with
 - RenderWorks texture, which objects textured by class show in 3D
 - text style, which texts set to Class Text Style follow
+
+### Class names with hyphens
+
+A name with hyphens is a class under folders: `Architecture-Walls-Exterior` sits under Architecture › Walls. Up to four levels are used; a fifth hyphen stays in the last level's name.
+
+With **Hierarchy** on (the default, kept in this browser), the Navigation palette's and the Organization dialog's classes show this as a tree with a disclosure triangle per folder. A folder's visibility control sets every class under it. The class menus (Object Info's Class and the View bar's active class) list the tree in order, with folders greyed. Turn Hierarchy off to see whole names in a flat list.
+
+A new class is named "Class 1", not "Class-1", so it does not nest under a folder "Class".
+
+### Picking several
+
+In the Navigation palette and the Organization dialog, Cmd-click (Ctrl on Windows) adds or removes a row from the picks, and Shift-click picks the rows from the last one clicked to this one.
+
+- **Edit Class…** on several classes changes what they share: a field they differ in shows "Varies" and stays as each class has it unless it is changed.
+- **Edit Layers…** on several design layers sets their scale to one value (a blank field keeps each).
+- **Page Setup…** on several sheets sets their page to one size.
+- The visibility items on the right-click menu set it for all of them.
+
+Each change made in the Navigation palette is one undo step. The Organization dialog applies its picks on OK, as it does the rest.
 
 ### Classes from objects
 

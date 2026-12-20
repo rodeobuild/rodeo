@@ -18,13 +18,18 @@
 // saved views, which this browser keeps beside the file, so OK saves them
 // outside the undo step.
 
-import type { Attributes, ViewportInfo, Visibility } from "@rodeo.build/vwx";
+import type { Attributes, PageSize, ViewportInfo, Visibility } from "@rodeo.build/vwx";
+import { classRows, freeClassName, hierarchyOn, rollupVisibility, setClassHierarchy, type ClassTreeRow } from "./classTree.ts";
+import { changedAttrs, classPropertiesDialog } from "./classProperties.ts";
 import { h } from "./dom.ts";
-import { visibilityIcon } from "./icons.ts";
+import { UI_ICON, visibilityIcon } from "./icons.ts";
 import { showDialog } from "./menubar.ts";
 import { visibilityLabel } from "./panels/common.ts";
-import { classAttributeControls } from "./panels/objectInfo.ts";
+import "./panels/classTree.css";
+import { layerScaleDialog } from "./panels/layers.ts";
 import { savedViews } from "./panels/views.ts";
+import { ALL_SHEETS, pickSheetPage } from "./pageSetup.ts";
+import { clickPicks, type Picks } from "./rowSelection.ts";
 import { store } from "./state.ts";
 import { levelsEditor, type LevelDraft } from "./storyLevels.ts";
 import { errorMessage } from "./toast.ts";
@@ -73,6 +78,8 @@ interface Row {
   texture: number;
   /** the text style a class's "Class Text Style" texts follow (name index, 0 none) */
   textStyle: number;
+  /** a sheet's page (Page Setup…), mm; null for other rows and for a sheet with none */
+  page: PageSize | null;
   /** a design layer's story */
   story: StoryRow | null;
   /** a design layer's elevation above its story's (as the dialog has the story now), or above 0 on none; mm */
@@ -89,7 +96,14 @@ interface Row {
     readonly textStyle: number;
     readonly elevation: number;
     readonly story: StoryRow | null;
+    readonly page: PageSize | null;
   } | null;
+}
+
+/** Whether two pages are the same size (mm). */
+function samePage(a: PageSize | null, b: PageSize | null): boolean {
+  if (!a || !b) return a === b;
+  return a.width === b.width && a.height === b.height;
 }
 
 /** A story on the Stories tab. */
@@ -155,6 +169,7 @@ export async function organizationDialog(): Promise<void> {
     story: StoryRow | null = null,
     texture = 0,
     textStyle = 0,
+    page: PageSize | null = null,
   ): Row => ({
     key,
     name,
@@ -168,10 +183,11 @@ export async function organizationDialog(): Promise<void> {
     attrs: attrs && { ...attrs },
     texture,
     textStyle,
+    page,
     story,
     rel: elevation - (story?.elevation ?? 0),
     badElevation: false,
-    orig: { name, title, scale, visibility, attrs, texture, textStyle, elevation, story },
+    orig: { name, title, scale, visibility, attrs, texture, textStyle, elevation, story, page },
   });
   const units = s.doc.info.units;
   const storyInfo = s.doc.stories();
@@ -193,7 +209,10 @@ export async function organizationDialog(): Promise<void> {
       .layers()
       .filter((l) => l.kind === "design")
       .map((l) => existing(l.id, l.name, "", l.scale, l.visibility, l.objectCount, false, null, l.elevation ?? 0, storyOf.get(l.story ?? 0) ?? null)),
-    sheet: s.doc.layers().filter((l) => l.kind === "sheet").map((l) => existing(l.id, l.name, l.title, l.scale, l.visibility, l.objectCount)),
+    sheet: s.doc
+      .layers()
+      .filter((l) => l.kind === "sheet")
+      .map((l) => existing(l.id, l.name, l.title, l.scale, l.visibility, l.objectCount, false, null, 0, null, 0, 0, l.page ?? null)),
   };
   // each story's levels, at the design layers' rows (found by the names the levels hold)
   for (const r of stories) {
@@ -222,7 +241,25 @@ export async function organizationDialog(): Promise<void> {
     orig: { name: v.name, restoreVisibility: v.restoreVisibility },
   }));
   let tab: TabId = lastTab;
-  const selected: Record<ListTab, Row | null> = { classes: null, design: null, sheet: null };
+  /** the rows picked on each list tab (Cmd/Ctrl toggles, Shift ranges), and the one last clicked: the anchor the buttons act on */
+  const picks: Record<ListTab, Picks<Row>> = {
+    classes: { picked: new Set(), anchor: null },
+    design: { picked: new Set(), anchor: null },
+    sheet: { picked: new Set(), anchor: null },
+  };
+  /** the rows of the list tab as the table shows them, in order: a Shift range runs over them */
+  let shownRows: Row[] = [];
+  /** each shown row's element, so the picked ones are marked without rebuilding the table */
+  const rowEls = new Map<Row, HTMLElement>();
+  /** the class tree's folders and parent classes that are collapsed, by their keys */
+  const collapsed = new Set<string>();
+  /** the rows of a list tab that are picked, in order (a deleted row is not) */
+  const chosen = (t: ListTab): Row[] => lists[t].filter((r) => !r.deleted && picks[t].picked.has(r));
+  /** Makes `r` the one row picked on its tab (none for null). */
+  const selectOnly = (t: ListTab, r: Row | null): void => {
+    picks[t] = r ? { picked: new Set([r]), anchor: r } : { picked: new Set(), anchor: null };
+  };
+  const anchorOf = (t: ListTab): Row | null => picks[t].anchor;
   let selectedView: ViewRow | null = null;
   let selectedStory: StoryRow | null = null;
   const storyFields = new Map<StoryRow, { name: HTMLInputElement; elevation: HTMLInputElement }>();
@@ -261,7 +298,15 @@ export async function organizationDialog(): Promise<void> {
   };
   const btnNew = btn("New", () => addRow());
   const btnDuplicate = btn("Duplicate", () => duplicateRow());
-  const btnEdit = btn("Edit…", () => void editClass());
+  const btnEdit = btn("Edit…", () => void editRows());
+  const btnPage = btn("Page Setup…", () => void pageRows());
+  // the class list as a tree, or flat: kept in this browser, as the Navigation panel's is
+  const hierarchyBox = h("input", { checked: hierarchyOn(), attrs: { type: "checkbox", "aria-label": "Show the class hierarchy" } });
+  hierarchyBox.addEventListener("change", () => {
+    setClassHierarchy(hierarchyBox.checked);
+    render();
+  });
+  const hierarchy = h("label", { cls: "class-style-item org-hierarchy", attrs: { title: "Names with hyphens as folders" } }, hierarchyBox, h("span", { text: "Hierarchy" }));
   const btnLevels = btn("Levels…", () => void editLevels());
   const btnDelete = btn("Delete", () => deleteRow());
   const btnUp = btn("Move Up", () => moveRow(-1));
@@ -315,11 +360,12 @@ export async function organizationDialog(): Promise<void> {
     const which = listTab();
     if (!which) return;
     const list = lists[which];
-    const like = selected[which] ?? list.find((r) => !r.deleted);
+    const like = anchorOf(which) ?? list.find((r) => !r.deleted);
     const row: Row = {
       key: null,
-      name: freeName(which === "classes" ? "Class" : which === "design" ? "Design Layer" : "Sheet"),
+      name: which === "classes" ? freeClassName("Class", takenNames(null)) : freeName(which === "design" ? "Design Layer" : "Sheet"),
       title: "",
+      page: null,
       scale: which === "design" ? (like?.scale ?? 50) : 1,
       visibility: "visible",
       objects: 0,
@@ -336,7 +382,7 @@ export async function organizationDialog(): Promise<void> {
       orig: null,
     };
     list.push(row);
-    selected[which] = row;
+    selectOnly(which, row);
     search.value = "";
     render();
     const field = nameFields.get(row);
@@ -347,13 +393,13 @@ export async function organizationDialog(): Promise<void> {
   /** A copy of the selected class or layer just after it, with its settings as the dialog has them; on OK a layer's copy gets a copy of everything on it. */
   function duplicateRow(): void {
     const which = listTab();
-    const src = which && selected[which];
+    const src = which ? anchorOf(which) : null;
     if (!which || !src) return;
     const list = lists[which];
     const row: Row = {
       ...src,
       key: null,
-      name: freeName(src.name.trim() || "Copy"),
+      name: which === "classes" ? freeClassName(src.name.trim() || "Copy", takenNames(null)) : freeName(src.name.trim() || "Copy"),
       // a layer's copy holds what it does; a class's has no objects in it
       objects: which === "classes" ? 0 : src.objects,
       fixed: false,
@@ -367,7 +413,7 @@ export async function organizationDialog(): Promise<void> {
       orig: null,
     };
     list.splice(list.indexOf(src) + 1, 0, row);
-    selected[which] = row;
+    selectOnly(which, row);
     search.value = "";
     render();
     const field = nameFields.get(row);
@@ -400,68 +446,61 @@ export async function organizationDialog(): Promise<void> {
       return;
     }
     const t = listTab();
-    const row = t && selected[t];
+    const row = t ? anchorOf(t) : null;
     if (!t || !row || row.fixed) return;
     const list = lists[t];
     if (row.key === null) list.splice(list.indexOf(row), 1);
     else row.deleted = true;
-    selected[t] = null;
+    selectOnly(t, null);
     render();
   }
 
-  /** Edit…: the selected class's attributes, in a dialog over this one; they apply with the rest on OK. */
-  async function editClass(): Promise<void> {
-    const row = selected.classes;
+  /** Edit…: the picked classes' attributes, texture and text style, or the picked design layers' scale, in a dialog over this one; they apply with the rest on OK. */
+  async function editRows(): Promise<void> {
+    if (tab === "design") return editScales();
+    await editClasses();
+  }
+
+  async function editClasses(): Promise<void> {
     const doc = store.session?.doc;
-    if (tab !== "classes" || !row?.attrs || !doc) return;
-    const values = { ...row.attrs };
-    // the drawing's textures by name, and the class's own should it not be among them
-    const textures = doc.resources().filter((r) => r.kind === "texture").sort((a, b) => a.name.localeCompare(b.name));
-    const texture = h(
-      "select",
-      { cls: "menu-dialog-input menu-dialog-select org-texture", attrs: { "aria-label": "Texture" } },
-      h("option", { value: "0", text: "None" }),
-      ...textures.map((t) => h("option", { attrs: { translate: "no" }, value: String(t.index), text: t.name })),
-      ...(row.texture && !textures.some((t) => t.index === row.texture) ? [h("option", { value: String(row.texture), text: `Texture #${row.texture}` })] : []),
+    const rows = chosen("classes").filter((r) => r.attrs);
+    if (tab !== "classes" || !doc || rows.length === 0) return;
+    const edits = await classPropertiesDialog(
+      doc,
+      rows.map((r) => ({ name: r.name, attrs: r.attrs, texture: r.texture, textStyle: r.textStyle })),
     );
-    texture.value = String(row.texture);
-    // the same for its text style
-    const styles = doc.resources().filter((r) => r.kind === "text-style").sort((a, b) => a.name.localeCompare(b.name));
-    const textStyle = h(
-      "select",
-      { cls: "menu-dialog-input menu-dialog-select org-texture", attrs: { "aria-label": "Text style" } },
-      h("option", { value: "0", text: "None" }),
-      ...styles.map((t) => h("option", { attrs: { translate: "no" }, value: String(t.index), text: t.name })),
-      ...(row.textStyle && !styles.some((t) => t.index === row.textStyle) ? [h("option", { value: String(row.textStyle), text: `Text style #${row.textStyle}` })] : []),
-    );
-    textStyle.value = String(row.textStyle);
-    const next = await showDialog<{ attrs: Attributes; texture: number; textStyle: number }>({
-      title: `Edit Class: ${row.name.trim() || "New class"}`,
-      okLabel: "OK",
-      cls: "org-class-dialog",
-      body: [
-        classAttributeControls(doc, values),
-        h(
-          "label",
-          { cls: "menu-dialog-field" },
-          h("span", { cls: "menu-dialog-label", text: "Texture" }),
-          texture,
-        ),
-        h("p", { cls: "muted", text: textures.length ? "Objects whose texture is set to the class's show it in 3D." : "This drawing has no textures yet." }),
-        h(
-          "label",
-          { cls: "menu-dialog-field" },
-          h("span", { cls: "menu-dialog-label", text: "Text style" }),
-          textStyle,
-        ),
-        h("p", { cls: "muted", text: styles.length ? "Texts set to Class Text Style follow it." : "This drawing has no text styles yet." }),
-      ],
-      check: () => ({ value: { attrs: values, texture: Number(texture.value), textStyle: Number(textStyle.value) } }),
+    if (!edits) return;
+    rows.forEach((r, i) => {
+      r.attrs = edits.attrs[i] ?? r.attrs;
+      if (edits.texture !== null) r.texture = edits.texture;
+      if (edits.textStyle !== null) r.textStyle = edits.textStyle;
     });
-    if (!next) return;
-    row.attrs = next.attrs;
-    row.texture = next.texture;
-    row.textStyle = next.textStyle;
+    render();
+  }
+
+  /** Edit… on design layers: the scale of the picked ones, set to one value (a blank field keeps each). */
+  async function editScales(): Promise<void> {
+    const rows = chosen("design");
+    if (rows.length === 0) return;
+    const r = await layerScaleDialog(rows.map((x) => x.scale));
+    if (!r || r.scale === null) return;
+    for (const x of rows) x.scale = r.scale;
+    render();
+  }
+
+  /** Page Setup… on sheets: the picked sheets' page, the dialog over this one; OK applies it with the rest. */
+  async function pageRows(): Promise<void> {
+    const doc = store.session?.doc;
+    const rows = chosen("sheet").filter((r) => typeof r.key === "string");
+    if (tab !== "sheet" || !doc || rows.length === 0) return;
+    // each sheet as the dialog has it: its page as changed here, not as the drawing has it
+    const sheets = rows.flatMap((r) => {
+      const l = doc.layers().find((x) => x.id === r.key);
+      return l ? [{ ...l, page: r.page ?? undefined }] : [];
+    });
+    const value = await pickSheetPage(sheets, rows.length > 1 ? ALL_SHEETS : undefined);
+    if (!value) return;
+    for (const r of rows) if (value.ids.includes(r.key as string)) r.page = value.page;
     render();
   }
 
@@ -494,7 +533,7 @@ export async function organizationDialog(): Promise<void> {
 
   function moveRow(by: -1 | 1): void {
     const t = listTab();
-    if (tab === "views" ? shift(views, selectedView, by) : t && shift(lists[t], selected[t], by)) render();
+    if (tab === "views" ? shift(views, selectedView, by) : t && shift(lists[t], anchorOf(t), by)) render();
   }
 
   function render(): void {
@@ -510,8 +549,10 @@ export async function organizationDialog(): Promise<void> {
     btnNew.hidden = tab === "viewports";
     btnDuplicate.hidden = listTab() === null;
     btnDelete.hidden = tab === "viewports";
-    btnEdit.hidden = tab !== "classes";
+    btnEdit.hidden = tab !== "classes" && tab !== "design";
+    btnPage.hidden = tab !== "sheet";
     btnLevels.hidden = tab !== "stories";
+    hierarchy.hidden = tab !== "classes";
     if (tab === "stories") {
       renderStories(q);
       btnUp.hidden = btnDown.hidden = true;
@@ -552,6 +593,15 @@ export async function organizationDialog(): Promise<void> {
     });
     nameFields.clear();
     elevationFields.clear();
+    rowEls.clear();
+    // a class list is a tree while the hierarchy is on and no search is typed; the rest are flat
+    let body: HTMLElement[];
+    if (tab === "classes") {
+      body = classBody(shown, hierarchyOn() && q === "");
+    } else {
+      shownRows = shown;
+      body = shown.map((r) => rowEl(r));
+    }
     table.replaceChildren(
       h(
         "div",
@@ -561,7 +611,7 @@ export async function organizationDialog(): Promise<void> {
         ...extra.map((text) => h("span", { text })),
         h("span", { cls: "org-num", text: "Objects" }),
       ),
-      ...shown.map((r) => rowEl(r)),
+      ...body,
       ...(shown.length === 0 ? [h("p", { cls: "vl-empty", text: q ? "None match." : `No ${def.noun}s.` })] : []),
     );
 
@@ -733,7 +783,8 @@ export async function organizationDialog(): Promise<void> {
     );
   }
 
-  function rowEl(r: Row): HTMLElement {
+  /** A row of a list tab; `node` is its place in the class tree, when the list is one. */
+  function rowEl(r: Row, node?: ClassTreeRow): HTMLElement {
     const tab = listTab()!;
     const cells = STATES.map((v) => {
       const on = r.visibility === v;
@@ -745,7 +796,7 @@ export async function organizationDialog(): Promise<void> {
       });
       cell.addEventListener("click", () => {
         r.visibility = v;
-        selected[tab] = r;
+        selectOnly(tab, r);
         render();
       });
       return cell;
@@ -821,27 +872,107 @@ export async function organizationDialog(): Promise<void> {
     }
     const el = h(
       "div",
-      { cls: `org-row${selected[tab] === r ? " sel" : ""}${r.key === null ? " new" : ""}`, attrs: { role: "row" } },
+      { cls: `org-row${picks[tab].picked.has(r) ? " sel" : ""}${r.key === null ? " new" : ""}`, attrs: { role: "row" } },
       ...cells,
-      name,
+      node ? treeName(node, name) : name,
       ...extra,
       // a layer's copy shows what it will hold
       h("span", { cls: "org-num", text: r.key === null && r.objects === 0 ? "new" : String(r.objects) }),
     );
-    // a press anywhere in the row selects it; the fields keep their own focus
-    el.addEventListener("pointerdown", () => {
-      if (selected[tab] === r) return;
-      selected[tab] = r;
-      for (const other of table.querySelectorAll(".org-row.sel")) other.classList.remove("sel");
-      el.classList.add("sel");
-      refreshButtons();
-    });
+    rowEls.set(r, el);
+    // a press anywhere in the row picks it (Cmd/Ctrl and Shift as the lists do); the fields keep their own focus
+    el.addEventListener("pointerdown", (e) => pickRow(tab, r, e));
     // a double-click off the name field edits a class, as Vectorworks' list does
     if (tab === "classes") {
       el.addEventListener("dblclick", (e) => {
-        if (!(e.target instanceof HTMLInputElement)) void editClass();
+        if (!(e.target instanceof HTMLInputElement)) void editRows();
       });
     }
+    return el;
+  }
+
+  /** Picks `r` on its tab as the press's modifiers say, and marks the rows picked. */
+  function pickRow(t: ListTab, r: Row, e: PointerEvent): void {
+    const toggle = e.metaKey || e.ctrlKey;
+    const range = e.shiftKey;
+    // a plain press on the one row already picked changes nothing
+    if (!toggle && !range && picks[t].picked.size === 1 && picks[t].picked.has(r)) return;
+    picks[t] = clickPicks(shownRows, picks[t], r, { toggle, range });
+    syncPicked();
+  }
+
+  /** Marks the rows picked on this tab, and draws the buttons for the picks. */
+  function syncPicked(): void {
+    const t = listTab();
+    if (t) for (const [r, el] of rowEls) el.classList.toggle("sel", picks[t].picked.has(r));
+    refreshButtons();
+  }
+
+  /** A class's name cell in the tree: indented by its level, with its disclosure when it has levels under it. */
+  function treeName(node: ClassTreeRow, input: HTMLElement): HTMLElement {
+    const twist = node.hasChildren
+      ? h("button", {
+          cls: "tree-twist",
+          html: UI_ICON.caret,
+          attrs: { type: "button", "aria-expanded": String(node.expanded), "aria-label": node.expanded ? "Collapse" : "Expand" },
+        })
+      : h("span", { cls: "tree-gap" });
+    twist.addEventListener("pointerdown", (e) => e.stopPropagation());
+    twist.addEventListener("click", () => toggleFolder(node.key));
+    const cell = h("span", { cls: "org-tree-name" }, twist, input);
+    cell.style.setProperty("--depth", String(node.depth));
+    return cell;
+  }
+
+  function toggleFolder(key: string): void {
+    if (collapsed.has(key)) collapsed.delete(key);
+    else collapsed.add(key);
+    render();
+  }
+
+  /** The class list as rows: each class, and each folder over the classes under it (a folder's visibility sets them all). */
+  function classBody(shown: readonly Row[], tree: boolean): HTMLElement[] {
+    const rows = classRows(
+      shown.map((r, i) => ({ index: i, name: r.name.trim() })),
+      { tree, collapsed },
+    );
+    shownRows = rows.flatMap((r) => (r.index === null ? [] : [shown[r.index]]));
+    return rows.map((node) => {
+      if (node.index !== null) return rowEl(shown[node.index], tree ? node : undefined);
+      return folderEl(node, node.below.map((i) => shown[i]));
+    });
+  }
+
+  /** A folder row: its name, the visibility the classes under it have (set to all of them when clicked), and how many objects they hold. */
+  function folderEl(node: ClassTreeRow, members: readonly Row[]): HTMLElement {
+    const state = rollupVisibility(members.map((r) => r.visibility));
+    const cells = STATES.map((v) => {
+      const on = state === v;
+      const cell = h("button", {
+        cls: `vl-col vis-${v}${on ? " on" : ""}`,
+        html: on ? visibilityIcon(v) : "",
+        title: visibilityLabel(v),
+        attrs: { type: "button", "aria-label": `${node.label}: ${visibilityLabel(v)}`, "aria-pressed": String(on) },
+      });
+      cell.addEventListener("click", () => {
+        for (const r of members) r.visibility = v;
+        render();
+      });
+      return cell;
+    });
+    const label = h("span", { cls: "org-folder-name", text: node.label, attrs: { translate: "no" } });
+    const el = h(
+      "div",
+      { cls: "org-row org-folder", attrs: { role: "row" } },
+      ...cells,
+      treeName(node, label),
+      h("span", { cls: "org-num", text: String(members.reduce((n, r) => n + r.objects, 0)) }),
+    );
+    el.style.setProperty("--depth", String(node.depth));
+    el.addEventListener("click", (e) => {
+      if (e.target instanceof HTMLElement && e.target.closest("button")) return;
+      toggleFolder(node.key);
+    });
     return el;
   }
 
@@ -860,13 +991,17 @@ export async function organizationDialog(): Promise<void> {
     }
     const t = listTab();
     if (!t) return;
-    const sel = selected[t];
+    const sel = anchorOf(t);
     const live = lists[t].filter((r) => !r.deleted);
+    const picked = chosen(t);
     btnDelete.disabled = !sel || sel.fixed || (t === "design" && live.length <= 1);
     btnDuplicate.disabled = !sel;
-    btnEdit.disabled = t !== "classes" || !sel?.attrs;
+    // Edit… takes the picked classes with attributes, or the picked design layers; Page Setup… the picked sheets that exist
+    btnEdit.disabled = t === "classes" ? !picked.some((r) => r.attrs) : t === "design" ? picked.length === 0 : true;
+    btnPage.disabled = !picked.some((r) => typeof r.key === "string");
     btnUp.disabled = !sel || live[0] === sel;
     btnDown.disabled = !sel || live.at(-1) === sel;
+    hierarchy.hidden = t !== "classes";
   }
   function refreshNote(): void {
     const changed =
@@ -917,7 +1052,7 @@ export async function organizationDialog(): Promise<void> {
   /** Shows `row` on its tab, selected, so a check can point at its field. */
   const reveal = (t: ListTab, row: Row): HTMLInputElement | undefined => {
     tab = t;
-    selected[t] = row;
+    selectOnly(t, row);
     search.value = "";
     render();
     return nameFields.get(row);
@@ -931,7 +1066,7 @@ export async function organizationDialog(): Promise<void> {
     body: [
       h("div", { cls: "org-top" }, h("div", { cls: "seg org-tabs", attrs: { role: "tablist" } }, ...tabButtons), search),
       table,
-      h("div", { cls: "org-actions" }, btnNew, btnDuplicate, btnEdit, btnLevels, btnDelete, btnUp, btnDown, note),
+      h("div", { cls: "org-actions" }, btnNew, btnDuplicate, btnEdit, btnPage, btnLevels, btnDelete, btnUp, btnDown, hierarchy, note),
     ],
     check: () => {
       // names: none empty, none taken by another layer or class
@@ -1061,6 +1196,7 @@ export async function organizationDialog(): Promise<void> {
           ids.set(r, id);
           const made = session.doc.layers().find((l) => l.id === id);
           if (kind === "sheet" && r.title.trim() !== (made?.title ?? "")) session.renameLayer(id, r.name.trim(), r.title.trim());
+          if (kind === "sheet" && r.page) session.setSheetPage(id, r.page);
           if (r.visibility !== (made?.visibility ?? "visible")) session.setLayerVisibility(id, r.visibility);
           if (kind === "design" && made && r.scale !== made.scale) session.setLayerScale(id, r.scale);
         }
@@ -1095,6 +1231,7 @@ export async function organizationDialog(): Promise<void> {
           if (r.name !== r.orig.name || r.title !== r.orig.title) session.renameLayer(r.key, name, kind === "sheet" ? title : undefined);
           if (r.visibility !== r.orig.visibility) session.setLayerVisibility(r.key, r.visibility);
           if (kind === "design" && r.scale !== r.orig.scale) session.setLayerScale(r.key, r.scale);
+          if (kind === "sheet" && r.page && !samePage(r.page, r.orig.page)) session.setSheetPage(r.key, r.page);
         }
       }
       // each design layer on its story, at its elevation
@@ -1149,16 +1286,12 @@ function shift<T extends { deleted: boolean }>(list: T[], row: T | null, by: -1 
 function changedRow(r: Row): boolean {
   const o = r.orig;
   if (!o) return false;
-  return r.name !== o.name || r.title !== o.title || r.scale !== o.scale || r.visibility !== o.visibility || r.texture !== o.texture || r.textStyle !== o.textStyle || attrChanges(r) !== null;
+  return r.name !== o.name || r.title !== o.title || r.scale !== o.scale || r.visibility !== o.visibility || r.texture !== o.texture || r.textStyle !== o.textStyle || attrChanges(r) !== null || !samePage(r.page, o.page);
 }
 
 /** The attributes Edit… changed on an existing class, or null for none. */
 function attrChanges(r: Row): Partial<Attributes> | null {
-  const before = r.orig?.attrs;
-  if (!r.attrs || !before) return null;
-  const out: Partial<Attributes> = {};
-  for (const k of Object.keys(r.attrs) as (keyof Attributes)[]) if (r.attrs[k] !== before[k]) out[k] = r.attrs[k];
-  return Object.keys(out).length ? out : null;
+  return changedAttrs(r.orig?.attrs ?? null, r.attrs);
 }
 
 function copyAttrs(a: Attributes | null): Attributes | null {
