@@ -29,7 +29,7 @@ type R<T> = Result<T, String>;
 /** Container types whose items are units of their own: layer, class list, symbol library, symbol folder. */
 const SPLIT_TYPES: [u32; 4] = [31, 57, 54, 92];
 /** The key of the name table (type 55) unit. */
-const NAMES_KEY: &str = "names";
+pub(crate) const NAMES_KEY: &str = "names";
 const ZERO_GUID: &str = "00000000-0000-0000-0000-000000000000";
 
 /** An insertion-ordered map of string keys, a Map with `set`, `get`, `has` and in-order iteration. */
@@ -39,12 +39,12 @@ pub struct Ordered<V> {
 }
 
 impl<V> Ordered<V> {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Ordered { entries: Vec::new(), at: HashMap::new() }
     }
 
     /// Map.set: a key already there keeps its place and takes the new value.
-    fn set(&mut self, key: String, v: V) {
+    pub(crate) fn set(&mut self, key: String, v: V) {
         match self.at.get(&key) {
             Some(&i) => self.entries[i].1 = v,
             None => {
@@ -106,19 +106,25 @@ pub struct Units {
     /** for each name index, the record types that carry it at +0x1a, in the order met */
     pub name_types: HashMap<u32, Vec<u32>>,
     pub top_name: u32,
+    /// the root records (buildTree), by index in `spans`
+    pub roots: Vec<usize>,
 }
 
 impl Units {
-    fn rec(&self, i: usize) -> &[u8] {
+    pub(crate) fn len(&self) -> usize {
+        self.spans.len()
+    }
+
+    pub(crate) fn rec(&self, i: usize) -> &[u8] {
         let (s, e) = self.spans[i];
         &self.raw[s..e]
     }
 
-    fn name(&self, index: u32) -> Option<&str> {
+    pub(crate) fn name(&self, index: u32) -> Option<&str> {
         self.names_at.get(&index).map(|&i| self.names[i].1.as_str())
     }
 
-    fn unit(&self, key: &str) -> R<&Unit> {
+    pub(crate) fn unit(&self, key: &str) -> R<&Unit> {
         self.units.get(key).ok_or_else(|| to_typescript("a unit that is missing is the TypeScript's to report"))
     }
 
@@ -294,7 +300,7 @@ pub fn read_units(bytes: &[u8]) -> R<Units> {
         spans.push((pos, pos + n));
         pos += n;
     }
-    let (w, names, used, name_types) = {
+    let (w, names, used, name_types, roots) = {
         let recs: Vec<&[u8]> = spans.iter().map(|&(s, e)| &raw[s..e]).collect();
         // buildTree: each record's holder, from its owner and type, then the children each holder has
         let mut p = Parents::with_capacity(recs.len());
@@ -333,7 +339,7 @@ pub fn read_units(bytes: &[u8]) -> R<Units> {
 
         let mut w = Walk { units: Ordered::new(), lists: Ordered::new(), shells: Ordered::new() };
         walk(&mut w, &tree, "", &roots)?;
-        (w, names, used, name_types)
+        (w, names, used, name_types, roots)
     };
     let mut top_name = 0u32;
     for &v in &used {
@@ -354,6 +360,7 @@ pub fn read_units(bytes: &[u8]) -> R<Units> {
         used,
         name_types,
         top_name,
+        roots,
     })
 }
 
@@ -374,7 +381,7 @@ pub struct Item {
 }
 
 /** describeUnit: a unit as a DiffItem would describe it. */
-fn describe(u: &Units, key: &str, kind: &'static str) -> R<Item> {
+pub(crate) fn describe(u: &Units, key: &str, kind: &'static str) -> R<Item> {
     let x = u.unit(key)?;
     let what = u.what_of(key)?;
     let root = u.rec(x.start);
@@ -487,14 +494,14 @@ pub fn diff_units(a: &Units, b: &Units) -> R<Diff> {
     Ok(Diff { added, removed, changed, unchanged: objects - reported_objects })
 }
 
-fn opt_str(s: &Option<String>) -> Value {
+pub(crate) fn opt_str(s: &Option<String>) -> Value {
     match s {
         Some(s) => Value::Str(s.clone()),
         None => Value::Null,
     }
 }
 
-fn opt_bbox(b: Option<BBox>) -> Value {
+pub(crate) fn opt_bbox(b: Option<BBox>) -> Value {
     match b {
         Some(b) => b.to_value(),
         None => Value::Null,

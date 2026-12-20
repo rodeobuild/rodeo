@@ -11,6 +11,8 @@ import { readNameTable, writeNameTable } from "@rodeo.build/vwx/names";
 import { textStyleAt } from "@rodeo.build/vwx/geometry";
 import { ATTR_END } from "@rodeo.build/vwx/attrs";
 import { i16, i32, setI16, setI32, setU16, setU32, setU64, u16, u32, u64 } from "@rodeo.build/vwx/bytes";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "@rodeo.build/vwx/wasm";
 
 /** Container types whose items are units of their own: layer, class list, symbol library, symbol folder. */
 export const SPLIT_TYPES: ReadonlySet<number> = new Set([31, 57, 54, 92]);
@@ -57,6 +59,8 @@ export interface Shell {
 /** A drawing split into units, with the indexes that comparing and writing need. */
 export interface Units {
   readonly header: Uint8Array;
+  /** the drawing these units were split from (keepOnly hands it to the module) */
+  readonly source: Uint8Array;
   readonly recs: Rec[];
   readonly roots: Rec[];
   /** the name table; empty when there is none */
@@ -157,7 +161,7 @@ export function readUnits(bytes: Uint8Array): Units {
   };
   walk("", roots);
 
-  return { header: c.header, recs, roots, names, units, lists, shells, used, nameTypes, topName };
+  return { header: c.header, source: bytes, recs, roots, names, units, lists, shells, used, nameTypes, topName };
 }
 
 /** The fingerprint of records from..to (inclusive): 16 hex digits. */
@@ -315,8 +319,17 @@ export function identityPlan(u: Units): WritePlan {
   return { home: u, lists, names: null, renumber: new Map() };
 }
 
+/** The op in vwx.wasm that gives keepOnly (packages/vwx/rust/src/branch_merge.rs). */
+const KEEP_OP = 1463;
+
 /** `u` with only the objects (items of layers) in `keep`; everything else (layers, classes, symbols, settings) stays. */
 export function keepOnly(u: Units, keep: ReadonlySet<string>): Uint8Array {
+  const out = wasm.call(KEEP_OP, [u.source, [...keep]]);
+  return out === NO_WASM ? keepOnlyTs(u, keep) : (out as Uint8Array);
+}
+
+/** keepOnly in TypeScript: the module's fallback. */
+export function keepOnlyTs(u: Units, keep: ReadonlySet<string>): Uint8Array {
   const plan = identityPlan(u);
   const lists = new Map<string, readonly Placed[]>();
   for (const [listKey, items] of plan.lists) {
