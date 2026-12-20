@@ -171,11 +171,13 @@ fn sheet_of(v: &Value) -> Result<Sheet, String> {
     })
 }
 
-/// A title block's cell: its caption at its top left, its value under it (only when the value has text in it).
-fn cell(texts: &mut Vec<Value>, k: f64, row: f64, x: f64, top: f64, caption: &str, value: &str, big: bool) {
+/// A title block's cell: its caption at its top left, its value under it (only when the value has text in it,
+/// or always for a linked cell, a space when empty, so the text exists to take the link).
+fn cell(texts: &mut Vec<Value>, k: f64, row: f64, x: f64, top: f64, caption: &str, value: &str, big: bool, linked: bool) {
     let pad = 1.5 * k;
     texts.push(text_value(at(x + pad, top - pad - (CAPTION * k) / 2.0), caption, CAPTION * k, "left"));
-    let shown = js::trim(value);
+    let trimmed = js::trim(value);
+    let shown = if trimmed.is_empty() && linked { " " } else { trimmed };
     if !shown.is_empty() {
         let height = (if big { BIG } else { VALUE }) * k;
         texts.push(text_value(at(x + pad, top - row / 2.0 - CAPTION * k * 0.4), shown, height, "left"));
@@ -244,12 +246,12 @@ fn sheet_border(s: &Sheet) -> Value {
             lines.push(vec![at(bx, by + row * rf), at(fx1, by + row * rf)]);
         }
         lines.push(vec![at(split, by), at(split, by + row * 2.0)]);
-        cell(&mut texts, k, row, bx, by + row * 4.0, "PROJECT", &t.project, true);
-        cell(&mut texts, k, row, bx, by + row * 3.0, "SHEET TITLE", &t.sheet_title, false);
-        cell(&mut texts, k, row, bx, by + row * 2.0, "DRAWN BY", &t.drawn_by, false);
-        cell(&mut texts, k, row, split, by + row * 2.0, "DATE", &t.date, false);
-        cell(&mut texts, k, row, bx, by + row, "SCALE", &t.scale, false);
-        cell(&mut texts, k, row, split, by + row, "SHEET", &t.sheet_number, true);
+        cell(&mut texts, k, row, bx, by + row * 4.0, "PROJECT", &t.project, true, true);
+        cell(&mut texts, k, row, bx, by + row * 3.0, "SHEET TITLE", &t.sheet_title, false, true);
+        cell(&mut texts, k, row, bx, by + row * 2.0, "DRAWN BY", &t.drawn_by, false, false);
+        cell(&mut texts, k, row, split, by + row * 2.0, "DATE", &t.date, false, false);
+        cell(&mut texts, k, row, bx, by + row, "SCALE", &t.scale, false, false);
+        cell(&mut texts, k, row, split, by + row, "SHEET", &t.sheet_number, true, true);
     }
     if s.hide_border {
         return plan(&heavy, &outlines, &lines, texts);
