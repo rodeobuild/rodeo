@@ -168,7 +168,7 @@ small Support dialog with the links. No goal or total is shown anywhere.
   You can also edit the links in the editor under Help > Funding and Sponsor
   Settings, which also covers the sponsor: name, logo, link and one line.
 - What came in is in Stripe; Rodeo doesn't count donations.
-- The start hub has one ad, under Recent. A sponsor set as above takes it. With no
+- The start page has one ad, last in its second column. A sponsor set as above takes it. With no
   sponsor, a Carbon Ads placement fills it: apply at carbonads.net/join, and once
   accepted set `CARBON_SERVE` and `CARBON_PLACEMENT` to the codes in Carbon's embed
   snippet (`carbon.js?serve=…&placement=…`). Carbon allows only its own ads on a site,

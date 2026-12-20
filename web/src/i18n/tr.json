@@ -24298,7 +24298,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "Noktalama {0} noktadan fazlasını gerektiriyor. Düşük bir Yoğunluk belirleyin.",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "Çakıl {0} taştan fazlasını gerektiriyor. Daha kısa bir yol çizin veya daha kalın bir çatı kullanın.",
   "The cross sections must all be closed, or all open.": "Kesitlerin hepsi kapalı ya da hepsi açık olmalı.",
-  "Menus, tools and shortcuts like the app you know.": "Menüler, araçlar ve kısayollar tanıdığınız uygulama gibi.",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "Araçları Araç çubuğu ile Ek Araçlar arasında sürükleyin. Ek Araçlar şunun altında gösterilir: …",
   "Select 3D objects on visible design layers first.": "Önce görünür tasarım katmanlarındaki 3B nesneleri seçin.",
   "Height is to the eaves.": "Yükseklik saçağa kadardır.",
@@ -25502,5 +25501,10 @@
   "{0} records.": "{0} kayıt.",
   "Shares of the file are estimates.": "Dosyadaki paylar tahminlerdir.",
   "{0}, {1} of records.": "{0}, kayıtların {1} kadarı.",
-  "{0} with no objects.": "{0} içinde nesne yok."
+  "{0} with no objects.": "{0} içinde nesne yok.",
+  "Start is a tab": "Başlangıç artık bir sekme",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "Rodeo'nun başlangıç ekranı artık editörün üstündeki bir kart değil, çizimlerin yanında bir sekme.",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "Başlangıç sekmesi, çizimin üstündeki şeridin ilk sekmesidir. Tıklayınca sayfası gösterilir, bir çizimin sekmesi o çizime döner ve tüm çizimler açık kalır.",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "Bildiğiniz uygulama gibi çalışın altında bir yerleşim seçin; editör sayfanın çevresinde değişir.",
+  "The Start tab in Work Like AutoCAD works the same way.": "AutoCAD gibi çalış yerleşimindeki Başlangıç sekmesi de aynı şekilde çalışır."
 }

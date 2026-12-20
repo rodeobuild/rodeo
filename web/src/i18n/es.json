@@ -24314,7 +24314,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "El punteado necesita más de {0} puntos. Define una densidad menor.",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "La grava necesita más de {0} piedras. Dibuja un trazado más corto o una cubierta más gruesa.",
   "The cross sections must all be closed, or all open.": "Las secciones transversales deben ser todas cerradas, o todas abiertas.",
-  "Menus, tools and shortcuts like the app you know.": "Menús, herramientas y atajos como en la aplicación que ya conoces.",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "Arrastra herramientas entre la barra de herramientas y las herramientas adicionales, que aparecen bajo el …",
   "Select 3D objects on visible design layers first.": "Selecciona primero objetos 3D de las capas de diseño visibles.",
   "Height is to the eaves.": "La altura llega hasta los aleros.",
@@ -25518,5 +25517,10 @@
   "{0} records.": "{0} registros.",
   "Shares of the file are estimates.": "Las proporciones del archivo son estimaciones.",
   "{0}, {1} of records.": "{0}, {1} de registros.",
-  "{0} with no objects.": "{0} sin objetos."
+  "{0} with no objects.": "{0} sin objetos.",
+  "Start is a tab": "Inicio es ahora una pestaña",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "La pantalla de inicio de Rodeo es ahora una pestaña junto a los dibujos, no una tarjeta sobre el editor.",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "La pestaña Inicio es la primera de la franja sobre el dibujo. Un clic muestra su página, la pestaña de un dibujo vuelve a él y todos los dibujos siguen abiertos.",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "Al elegir una disposición en Trabajar como en la aplicación habitual, el editor cambia alrededor de la página.",
+  "The Start tab in Work Like AutoCAD works the same way.": "La pestaña Inicio de Trabajar como AutoCAD funciona igual."
 }

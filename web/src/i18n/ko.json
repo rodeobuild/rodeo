@@ -24292,7 +24292,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "스티플에 점이 {0}개를 넘게 필요합니다. 밀도를 낮추세요.",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "자갈에 돌이 {0}개를 넘게 필요합니다. 경로를 더 짧게 그리거나 지붕을 더 두껍게 하세요.",
   "The cross sections must all be closed, or all open.": "단면은 모두 닫혀 있거나 모두 열려 있어야 합니다.",
-  "Menus, tools and shortcuts like the app you know.": "익숙한 앱처럼 메뉴, 도구, 단축키를 배치합니다.",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "도구 모음과 추가 도구 사이로 도구를 드래그하세요. 추가 도구는 도구 모음 아래쪽 …",
   "Select 3D objects on visible design layers first.": "보이는 디자인 레이어에서 3D 오브젝트를 먼저 선택하세요.",
   "Height is to the eaves.": "높이는 처마까지입니다.",
@@ -25496,5 +25495,10 @@
   "{0} records.": "레코드 {0}개.",
   "Shares of the file are estimates.": "파일에서 차지하는 비율은 추정값입니다.",
   "{0}, {1} of records.": "{0}, 레코드 {1}.",
-  "{0} with no objects.": "오브젝트가 없는 {0}."
+  "{0} with no objects.": "오브젝트가 없는 {0}.",
+  "Start is a tab": "시작이 탭이 되었습니다",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "Rodeo의 시작 화면이 이제 편집기 위의 카드가 아니라 도면 옆의 탭입니다.",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "시작 탭은 도면 위 탭 줄의 맨 앞에 있습니다. 클릭하면 시작 페이지가 표시되고, 도면의 탭을 클릭하면 도면으로 돌아가며, 모든 도면은 열린 채로 있습니다.",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "익숙한 앱처럼 작업에서 레이아웃을 고르면 페이지 주변의 편집기가 바뀝니다.",
+  "The Start tab in Work Like AutoCAD works the same way.": "AutoCAD처럼 작업의 시작 탭도 같은 방식으로 작동합니다."
 }

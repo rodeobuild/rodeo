@@ -24305,7 +24305,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "Для крапкової заливки потрібно понад {0} точок. Задайте меншу щільність.",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "Для гравію потрібно понад {0} камінців: накресліть коротшу траєкторію або товстіший дах.",
   "The cross sections must all be closed, or all open.": "Перерізи мають бути або всі замкнені, або всі розімкнені.",
-  "Menus, tools and shortcuts like the app you know.": "Меню, інструменти й клавіші, як у знайомій вам програмі.",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "Перетягуйте інструменти між панеллю інструментів і Додатковими інструментами, які показуються під …",
   "Select 3D objects on visible design layers first.": "Спершу виділіть 3D-об'єкти на видимих проєктних шарах.",
   "Height is to the eaves.": "Висота — до карниза.",
@@ -25509,5 +25508,10 @@
   "{0} records.": "{0} записів.",
   "Shares of the file are estimates.": "Частки файлу — оцінки.",
   "{0}, {1} of records.": "{0}, {1} у записах.",
-  "{0} with no objects.": "{0} без об'єктів."
+  "{0} with no objects.": "{0} без об'єктів.",
+  "Start is a tab": "Початок тепер вкладка",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "Початковий екран Rodeo тепер вкладка поруч із кресленнями, а не картка над редактором.",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "Вкладка Початок стоїть першою у смузі над кресленням. Клацання показує її сторінку, вкладка креслення повертає до нього, і всі креслення залишаються відкритими.",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "Виберіть розкладку в розділі Працювати як у звичній програмі, і редактор зміниться навколо сторінки.",
+  "The Start tab in Work Like AutoCAD works the same way.": "Вкладка Початок у режимі Працювати як AutoCAD працює так само."
 }

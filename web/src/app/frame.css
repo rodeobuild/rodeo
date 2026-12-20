@@ -115,14 +115,43 @@ html:root:not([data-look]) .stage .doc-tab {
   border-radius: var(--r-sm);
 }
 
+/* the Start tab has no ×: its sign and its word sit as far from its ends as each other */
+html:root:not([data-look]) .stage .doc-tab-start {
+  padding: 0 8px;
+}
+
+/* a strip with little room (a wide View bar beside it, a narrow drawing) keeps it for the drawings'
+   names: the Start tab is its sign alone, square as an icon's button is; its word is still read out */
+html:root:not([data-look]) .stage .doc-tabs {
+  container: doc-tabs / inline-size;
+}
+
+@container doc-tabs (max-width: 260px) {
+  html:root:not([data-look]) .stage .doc-tab-start {
+    justify-content: center;
+    width: var(--bar-ctl);
+    padding: 0;
+  }
+
+  html:root:not([data-look]) .stage .doc-tab-start .doc-tab-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 html:root:not([data-look]) .stage .doc-tab-close {
   width: calc(var(--bar-ctl) - 6px);
   height: calc(var(--bar-ctl) - 6px);
 }
 
+/* + is 2 px from the last tab, as the tabs are from each other */
 html:root:not([data-look]) .stage .doc-tab-new {
   width: var(--bar-ctl);
   height: var(--bar-ctl);
+  margin-left: 0;
   border-radius: var(--r-sm);
 }
 

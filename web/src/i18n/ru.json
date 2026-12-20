@@ -24142,7 +24142,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "Для набрызга нужно более {0} точек. Задайте меньшую плотность.",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "Для гравия нужно более {0} камней. Нарисуйте более короткую траекторию или более толстую кровлю.",
   "The cross sections must all be closed, or all open.": "Сечения должны быть все замкнуты или все разомкнуты.",
-  "Menus, tools and shortcuts like the app you know.": "Меню, инструменты и сочетания клавиш — как в знакомом вам приложении.",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "Перетаскивайте инструменты между панелью инструментов и дополнительными инструментами, показанными под …",
   "Select 3D objects on visible design layers first.": "Сначала выделите 3D-объекты на видимых слоях дизайна.",
   "Height is to the eaves.": "Высота измеряется до карниза.",
@@ -25346,5 +25345,10 @@
   "{0} records.": "Записей: {0}.",
   "Shares of the file are estimates.": "Доли файла оценочные.",
   "{0}, {1} of records.": "{0}, записи — {1}.",
-  "{0} with no objects.": "{0} без объектов."
+  "{0} with no objects.": "{0} без объектов.",
+  "Start is a tab": "Начало теперь вкладка",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "Начальный экран Rodeo теперь вкладка рядом с чертежами, а не карточка над редактором.",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "Вкладка Начало стоит первой в полосе над чертежом. Щелчок показывает её страницу, вкладка чертежа возвращает к нему, и все чертежи остаются открытыми.",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "Выберите раскладку в разделе Работать как в привычном приложении, и редактор изменится вокруг страницы.",
+  "The Start tab in Work Like AutoCAD works the same way.": "Вкладка Начало в режиме Работать как AutoCAD работает так же."
 }

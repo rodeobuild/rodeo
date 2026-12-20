@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-20T12:07:00Z",
+    "start-tab",
+    "Start is a tab",
+    `Rodeo's start screen is now a tab beside the drawings, not a card over the editor.
+- The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.
+- Pick a layout under Work like the app you know and the editor changes round the page.
+- The Start tab in Work Like AutoCAD works the same way.`,
+    "start",
+  ),
+  release(
     "2026-12-20T12:06:00Z",
     "agents-chat-follows",
     "An AI chat that follows what you do",

@@ -24285,7 +24285,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "点描には{0}個を超える点が必要です。密度を下げてください。",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "砂利に{0}個を超える石が必要です。パスを短くするか、屋根を厚くしてください。",
   "The cross sections must all be closed, or all open.": "断面はすべて閉じているか、すべて開いている必要があります。",
-  "Menus, tools and shortcuts like the app you know.": "使い慣れたアプリ風のメニュー、ツール、ショートカット。",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "ツールをツールバーと追加ツールの間でドラッグ。追加ツールは…の下に表示",
   "Select 3D objects on visible design layers first.": "先に、表示中のデザインレイヤ上の3Dオブジェクトを選択してください。",
   "Height is to the eaves.": "高さは軒までです。",
@@ -25489,5 +25488,10 @@
   "{0} records.": "レコード{0}件。",
   "Shares of the file are estimates.": "ファイル内の割合は推定値です。",
   "{0}, {1} of records.": "{0}、レコード{1}。",
-  "{0} with no objects.": "オブジェクトのない{0}。"
+  "{0} with no objects.": "オブジェクトのない{0}。",
+  "Start is a tab": "スタートがタブになりました",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "Rodeoのスタート画面は、エディタの上に重なるカードではなく、図面と並ぶタブになりました。",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "スタートタブは、図面の上に並ぶタブの先頭にあります。クリックするとそのページが表示され、図面のタブをクリックすると図面に戻ります。図面はすべて開いたままです。",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "「使い慣れたアプリ風に操作」でレイアウトを選ぶと、ページのまわりのエディタが切り替わります。",
+  "The Start tab in Work Like AutoCAD works the same way.": "「AutoCAD風に操作」のスタートタブも同じように動作します。"
 }

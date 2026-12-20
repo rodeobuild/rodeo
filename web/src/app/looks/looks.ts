@@ -353,7 +353,7 @@ async function putUp(chosen: LookSpec): Promise<void> {
   // Rhino and SketchUp show one drawing per window: no tabs of open drawings (Window lists them)
   if (look.docTabs === false) root.dataset.lkDocTabs = "off";
   else delete root.dataset.lkDocTabs;
-  // AutoCAD's document tabs begin with a Start tab (docTabs.ts draws it while this is set)
+  // AutoCAD's document tabs begin with a Start tab, as Rodeo's own do (docTabs.ts draws it while this is set)
   if (look.startTab) root.dataset.lkStartTab = "on";
   else delete root.dataset.lkStartTab;
   setTerms(look.id === "rodeo" ? null : look.terms, look.id === "rodeo" ? null : look.name);

@@ -558,8 +558,12 @@ export class App {
   private autosave: ReturnType<typeof installAutosave> | null = null;
   /** settles once the drawings a reload carried across have opened again (recovery copies are offered after) */
   private carriedBack: Promise<void> = Promise.resolve();
-  /** the drawing the window shows, one of `drawings` */
+  /** the drawing the window shows, one of `drawings`; null while the start page is in front */
   private shown: OpenDrawing | null = null;
+  /** the drawing the Start tab was picked over, and its 3D camera if it showed in 3D: Back and Esc return to it as it was */
+  private behindStart: { d: OpenDrawing; cam: CameraState | null } | null = null;
+  /** shows or hides the start page's Back button as drawings open and close behind it (welcome.ts) */
+  private syncStart: () => void = () => {};
   /** draws the tab strip again */
   private redrawTabs: () => void = () => {};
   private tabsQueued = false;
@@ -1095,7 +1099,7 @@ export class App {
       (e.currentTarget as HTMLElement).blur();
       palettes.toggle("snapping");
     });
-    // the open drawings' tabs, over the drawing once there are two
+    // the Start tab and the open drawings' tabs, over the drawing
     const tabActions: DocTabActions = {
       tabs: () => this.tabs(),
       select: (i) => {
@@ -1103,12 +1107,18 @@ export class App {
         if (d) this.switchDrawing(d);
       },
       close: (i) => void this.closeDrawing(this.drawings[i] ?? null),
+      startFront: () => this.shown === null,
+      showStart: () => this.showStart(),
       newDrawing: () => void this.newDrawing(true),
       newFromTemplate: () => void this.newFromTemplate(),
       open: () => void this.openPicker(),
       recentRows: () => recentRows((entry) => void this.openRecent(entry)),
     };
-    this.redrawTabs = mountDocTabs(byId("stage"), tabActions);
+    const drawTabs = mountDocTabs(byId("stage"), tabActions);
+    this.redrawTabs = () => {
+      drawTabs();
+      this.syncStart();
+    };
     setTabsRedraw(() => this.redrawTabs());
     const menuBar = mountMenuBar(byId<HTMLButtonElement>("btn-menu"), {
       scene: this.scene,
@@ -1265,10 +1275,14 @@ export class App {
       this.stale3d = true;
       if (this.seen3d) this.update3d();
     });
+    // with no drawing in front (the start page is) the tools wait, dimmed, as the buttons beside them do
+    const toolRow = document.querySelector<HTMLElement>(".tb-tools-wrap");
     store.on(["session", "view3d"], () => {
       stage.classList.toggle("no-doc", !store.session);
       stage.classList.toggle("is-3d", store.view3d);
+      if (toolRow) toolRow.inert = !store.session;
     });
+    if (toolRow) toolRow.inert = !store.session;
     // the plan is not drawn under a 3D view shown alone, and is drawn as it now is when it shows again
     this.renderer.covered = () => store.view3d && !multiPane() && !!this.view3d?.visible;
     store.on("view3d", () => this.requestDraw());
@@ -1303,12 +1317,15 @@ export class App {
     store.on("tool", () => void steer(true));
     store.on("modes", () => void steer(false));
     onShow3d(() => void steer(true));
-    mountWelcome(byId("welcome"), {
+    this.syncStart = mountWelcome(byId("welcome"), {
       openPicker: () => void this.openPicker(),
       newDrawing: () => void this.newDrawing(true),
       newFromTemplate: () => void this.newFromTemplate(),
       openBytes: (bytes, name) => void this.openDocument(bytes, name, null),
       openRecent: (entry) => void this.openRecent(entry),
+      show: () => this.showStart(),
+      back: () => this.leaveStart(),
+      behind: () => this.drawings.length > 0,
     });
     mountExtensionChrome(
       { head: byId("welcome-head-slot"), open: byId("welcome-open-slot"), main: byId("welcome-main-slot"), side: byId("welcome-side-slot"), foot: byId("welcome-foot-slot") },
@@ -3525,6 +3542,7 @@ export class App {
   /** Shows `d` in the window: its active layer, class, selection and view as it was left, or fitted when it is new. */
   private present(d: OpenDrawing): void {
     this.shown = d;
+    this.behindStart = null;
     d.behindScene = null;
     document.body.classList.toggle("read-only", !!d.source?.readOnly);
     this.detachSession?.();
@@ -3610,7 +3628,35 @@ export class App {
       return;
     }
     this.stash();
+    // the drawing the Start tab was picked over comes back in the 3D view it was left in
+    const left = this.behindStart?.d === d ? this.behindStart : null;
     this.present(d);
+    if (left?.cam && !multiPane()) void this.show3d().then(() => this.shown === d && store.view3d && this.view3d?.setCameraState(left.cam!));
+  }
+
+  /**
+   * The Start tab, or Window > Home Screen: the start page comes to the front, as a tab does. The
+   * drawings stay open in their tabs; the one that was in front keeps its layer, selection and view.
+   */
+  private showStart(): void {
+    const d = this.shown;
+    if (!d) return;
+    const why = leaveRefusal();
+    if (why) {
+      toast(why, "info");
+      return;
+    }
+    const cam = store.view3d && this.view3d ? this.view3d.cameraState() : null;
+    this.stash();
+    this.clearWindow();
+    this.behindStart = { d, cam };
+  }
+
+  /** The start page's Back, or Esc on it: the drawing it was opened over comes back to the front (the first open one if that has closed). */
+  private leaveStart(): void {
+    if (this.shown) return;
+    const back = this.behindStart && this.drawings.includes(this.behindStart.d) ? this.behindStart.d : this.drawings[0];
+    if (back) this.switchDrawing(back);
   }
 
   /**
@@ -3682,7 +3728,7 @@ export class App {
     if (this.drawings.length === 0) window.close();
   }
 
-  /** The last drawing closed: the window goes back to the start page. */
+  /** No drawing in front (the last one closed, or the Start tab picked): the window shows the start page. */
   private clearWindow(): void {
     this.shown = null;
     this.detachSession?.();

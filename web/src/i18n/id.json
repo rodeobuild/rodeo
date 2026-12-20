@@ -24453,7 +24453,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "Stipple memerlukan lebih dari {0} titik. Atur Kepadatan yang lebih rendah.",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "Kerikil memerlukan lebih dari {0} batu. Gambar jalur yang lebih pendek atau atap yang lebih tebal.",
   "The cross sections must all be closed, or all open.": "Penampang harus semuanya tertutup atau semuanya terbuka.",
-  "Menus, tools and shortcuts like the app you know.": "Menu, alat, dan pintasan seperti aplikasi yang Anda kenal.",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "Seret alat di antara Toolbar dan Alat Tambahan, yang tampil di bawah …",
   "Select 3D objects on visible design layers first.": "Pilih objek 3D pada layer desain yang terlihat terlebih dahulu.",
   "Height is to the eaves.": "Tinggi diukur sampai tritisan.",
@@ -25657,5 +25656,10 @@
   "{0} records.": "{0} rekaman.",
   "Shares of the file are estimates.": "Bagian file adalah perkiraan.",
   "{0}, {1} of records.": "{0}, {1} rekaman.",
-  "{0} with no objects.": "{0} tanpa objek."
+  "{0} with no objects.": "{0} tanpa objek.",
+  "Start is a tab": "Mulai kini berupa tab",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "Layar awal Rodeo kini berupa tab di samping gambar, bukan kartu di atas editor.",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "Tab Mulai berada paling depan di deretan di atas gambar. Satu klik menampilkan halamannya, tab sebuah gambar kembali ke gambar itu, dan semua gambar tetap terbuka.",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "Pilih tata letak di bawah Bekerja seperti aplikasi yang Anda kenal, dan editor berubah di sekeliling halaman.",
+  "The Start tab in Work Like AutoCAD works the same way.": "Tab Mulai di Bekerja Seperti AutoCAD bekerja dengan cara yang sama."
 }

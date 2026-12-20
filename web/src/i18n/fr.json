@@ -24284,7 +24284,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "Le pointillé demande plus de {0} points : réglez une densité plus faible.",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "Le gravier demande plus de {0} cailloux. Dessinez un tracé plus court ou un toit plus épais.",
   "The cross sections must all be closed, or all open.": "Les sections doivent toutes être fermées, ou toutes ouvertes.",
-  "Menus, tools and shortcuts like the app you know.": "Menus, outils et raccourcis comme dans votre application d'origine.",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "Faites glisser des outils entre la barre d’outils et les outils supplémentaires, affichés sous le …",
   "Select 3D objects on visible design layers first.": "Sélectionnez d'abord des objets 3D sur les calques de conception visibles.",
   "Height is to the eaves.": "La hauteur va jusqu'à l'avant-toit.",
@@ -25488,5 +25487,10 @@
   "{0} records.": "{0} enregistrements.",
   "Shares of the file are estimates.": "Les parts du fichier sont des estimations.",
   "{0}, {1} of records.": "{0}, {1} d'enregistrements.",
-  "{0} with no objects.": "{0} sans objet."
+  "{0} with no objects.": "{0} sans objet.",
+  "Start is a tab": "Démarrer est maintenant un onglet",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "L'écran d'accueil de Rodeo est maintenant un onglet à côté des dessins, et non plus une carte au-dessus de l'éditeur.",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "L'onglet Démarrer est le premier de la bande au-dessus du dessin. Un clic affiche sa page, l'onglet d'un dessin y ramène, et tous les dessins restent ouverts.",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "Choisissez une disposition sous Travailler comme dans l'application habituelle et l'éditeur change autour de la page.",
+  "The Start tab in Work Like AutoCAD works the same way.": "L'onglet Démarrer de Travailler comme AutoCAD fonctionne de la même façon."
 }

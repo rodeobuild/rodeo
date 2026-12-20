@@ -24447,7 +24447,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "Hiệu ứng chấm cần hơn {0} chấm. Hãy đặt Mật độ thấp hơn.",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "Lớp sỏi cần hơn {0} viên: hãy vẽ đường dẫn ngắn hơn hoặc mái dày hơn.",
   "The cross sections must all be closed, or all open.": "Các mặt cắt ngang phải đều kín hoặc đều hở.",
-  "Menus, tools and shortcuts like the app you know.": "Menu, công cụ và phím tắt giống phần mềm bạn đã quen.",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "Kéo công cụ giữa Thanh công cụ và Công cụ bổ sung, hiện dưới …",
   "Select 3D objects on visible design layers first.": "Chọn trước các đối tượng 3D trên layer thiết kế đang hiện.",
   "Height is to the eaves.": "Chiều cao tính đến mái hiên.",
@@ -25651,5 +25650,10 @@
   "{0} records.": "{0} bản ghi.",
   "Shares of the file are estimates.": "Tỷ lệ chiếm trong tệp là ước tính.",
   "{0}, {1} of records.": "{0}, {1} bản ghi.",
-  "{0} with no objects.": "{0} không có đối tượng."
+  "{0} with no objects.": "{0} không có đối tượng.",
+  "Start is a tab": "Bắt đầu nay là một tab",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "Màn hình bắt đầu của Rodeo nay là một tab bên cạnh các bản vẽ, không còn là thẻ nằm trên trình chỉnh sửa.",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "Tab Bắt đầu đứng đầu dải tab phía trên bản vẽ. Bấm vào để hiện trang của nó, bấm tab của một bản vẽ để quay lại bản vẽ đó, và mọi bản vẽ vẫn mở.",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "Chọn một bố cục trong Làm việc như phần mềm bạn đã quen, trình chỉnh sửa sẽ đổi quanh trang.",
+  "The Start tab in Work Like AutoCAD works the same way.": "Tab Bắt đầu trong Làm việc như AutoCAD hoạt động theo cùng cách."
 }

@@ -4,7 +4,7 @@ This page covers the start screen, opening and saving drawings, autosave, accoun
 
 ## The start screen
 
-Rodeo opens on its start screen, a card over the editor, until a drawing is open. **Window › Home Screen** brings it back over a drawing (**Back to drawing** or <kbd>Esc</kbd> returns).
+Rodeo opens on its **Start** tab: a page in the drawing's place, with the bars and panels round it as they are round a drawing. The Start tab stays first in the strip of tabs, so a click on it shows the page again while drawings are open (they stay open in their tabs), and a click on a drawing's tab goes back to it as it was left. **Window › Home Screen** shows the page too, and <kbd>Esc</kbd> on it returns to the drawing.
 
 Its first column starts work:
 
@@ -12,13 +12,16 @@ Its first column starts work:
 - **New drawing** and **From template…** start one. **Open from Cloud…** is there once you are signed in.
 - **Recent** lists the drawings opened lately from this computer and, when you are signed in, from the cloud. Before there are any, four lines say what Rodeo does.
 
-Its second column shows what Rodeo can be:
+Its second column:
 
-- **Work like the app you know** has a picture of each layout of [Work Like](workspace.md#work-like): Rodeo's own, Archicad, AutoCAD, Illustrator, Revit, Rhino, SketchUp and Vectorworks. A click puts that layout on, and the editor behind the card rearranges itself. It is the same choice as **View › Work Like**, and is left out on a phone, which keeps Rodeo's touch layout.
 - **Create a free account** is there while you are not signed in, and only where the server offers accounts (a copy run without the server, such as the editor alone on a development machine, has no such block): what an account adds, **Continue with Google** and **Continue with email**. See [Your account](#your-account).
 - **What's new** takes its place once you are signed in: the three newest releases, and **See all** for the whole list.
 
+Under both, **Work like the app you know** has a picture of each layout of [Work Like](workspace.md#work-like): Rodeo's own, Archicad, AutoCAD, Illustrator, Photoshop, Revit, Rhino, SketchUp and Vectorworks. A click puts that layout on, and the editor rearranges itself round the page. It is the same choice as **View › Work Like**, and is left out on a phone, which keeps Rodeo's touch layout.
+
 The links along the foot open What's new, the user guide, the gallery, the converter, the desktop app's downloads, feedback and donations, and the list at their end changes the interface's language.
+
+The Start tab is in Rodeo's own layout and in Work Like AutoCAD. The other layouts show the same page before a drawing is open and from **Window › Home Screen**; where a layout has no strip of tabs (Rhino, SketchUp), **Back to drawing** on the page returns.
 
 ## Opening and saving
 
@@ -208,7 +211,7 @@ The sender keeps a manage key in the browser that made the send, so **Delete** o
 
 ## Tabs
 
-Each drawing opened goes in a tab of its own, so you can work on several at once. A strip of tabs shows over the drawing while one is open, and each comes back to the front as it was left (layer, class, selection, view and undo). A dot on a tab means unsaved changes.
+Each drawing opened goes in a tab of its own, so you can work on several at once. A strip of tabs shows over the drawing, after the [Start tab](#the-start-screen), and each comes back to the front as it was left (layer, class, selection, view and undo). A dot on a tab means unsaved changes.
 
 - The **+** at the end of the strip starts a new drawing, or opens one (**New Drawing**, **New from Template…**, **Open…**, **Open Recent**).
 - A click brings a tab to the front; a middle-click closes it; <kbd>←</kbd> and <kbd>→</kbd> move between tabs once one has the focus.
@@ -217,7 +220,7 @@ Each drawing opened goes in a tab of its own, so you can work on several at once
 - **File › Quit Rodeo** (**Exit** on Windows and Linux) closes every drawing the same way and then the window. In a browser tab the browser may not let a page close itself: the tab then stays on the start screen.
 - **Window › Drawings** lists them.
 - **Window › Show Document Tabs** hides the strip.
-- **Window › Home Screen** brings [the start screen](#the-start-screen) back over the drawing (Back to drawing or <kbd>Esc</kbd> returns).
+- **Window › Home Screen** brings [the Start tab's page](#the-start-screen) to the front, as a click on the Start tab does (a drawing's tab or <kbd>Esc</kbd> returns).
 
 Each drawing has an agent of its own in the Agents panel, and they work at the same time: see [The Agents panel](workspace.md#the-agents-panel). A tab shows what its agent is doing: a spinner while it works, an amber pause when it is waiting for the tab to come to the front, and a spark when it finished while you were in another tab (red if it stopped with an error).
 

@@ -1,110 +1,66 @@
-/* The start screen (welcome.ts, markup in index.html): one solid card in the editor's tokens, so
-   the light and dark themes both apply, over the whole editor faded and blurred behind it. Two
-   columns: starting work (open, new, recent), and what Rodeo can be (the Work Like picker, then
-   features' blocks). Feature blocks (the account control, the cloud's Open button, the free
-   account, the news, the sponsor, the footer's links) style themselves from their own files. */
+/* The Start tab's page (welcome.ts, markup in index.html): in the drawing's place while no drawing
+   is in front, in the editor's tokens, so the themes and every Work Like layout colour it. A
+   heading, then two columns (starting work: open, new, recent; and what features add: the free
+   account, the news), then the Work Like layouts in a row, then the footer's links. Its widths
+   follow the page's own width (a container), not the window's: the panels beside it take room.
+   Feature blocks (the cloud's Open button, the free account, the news, the sponsor, the footer's
+   links) style themselves from their own files. */
 
-/* the editor behind, faded: above its bars and palettes, below menus (30) and dialogs (40) */
+/* in the drawing's box (.canvas-wrap), over all that is drawn there; the loading card (5) is above it */
 .welcome {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 25;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  /* centred while it fits; from the top (never cut off) once it is taller than the window */
-  align-content: safe center;
-  justify-items: center;
-  gap: 14px;
+  z-index: 4;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom))
-    max(16px, env(safe-area-inset-left));
-  background: color-mix(in srgb, var(--viewport) 62%, transparent);
-  /* the one backdrop blur the interface keeps (docs/DESIGN.md, rule 5): the prefixed one first,
-     as the build keeps the last of the pair and Chrome reads only the plain one */
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  container: start / inline-size;
+  color: var(--text);
+  /* a drafting grid behind the heading, fading into the page: lines, then the fade over them */
+  background:
+    radial-gradient(120% 420px at 24% 0, transparent, var(--viewport) 72%) local,
+    linear-gradient(var(--divider) 1px, transparent 1px) 0 0 / 32px 32px local,
+    linear-gradient(90deg, var(--divider) 1px, transparent 1px) 0 0 / 32px 32px local,
+    var(--viewport);
 }
 
-/* the card: solid, a hairline and a shadow; it rises in (placed without a transform of its own) */
-.hub {
+.welcome[hidden] {
+  display: none;
+}
+
+/* nothing of a drawing is left under the page: its canvas, text, edit bars and a look's own controls */
+.canvas-wrap:has(> .welcome:not([hidden])) > :not(.welcome) {
+  visibility: hidden;
+}
+
+/* the page: one column of rows on shared left and right lines, the footer at the foot when there is room */
+.start {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  width: min(1040px, 100%);
+  grid-template-rows: auto auto auto 1fr;
+  gap: 28px;
+  box-sizing: border-box;
+  min-height: 100%;
+  /* 960 px of page in the middle, at least 40 px in from each side; the sides are whole pixels (one
+     rounded down, the other up), so every edge on the page lands on a pixel */
+  padding: 40px max(40px, (100cqi - 960px) / 2) 20px;
+  padding-left: max(40px, round(down, (100cqi - 960px) / 2, 1px));
+  padding-right: max(40px, round(up, (100cqi - 960px) / 2, 1px));
   text-align: left;
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-xl);
-  background: var(--chrome);
-  box-shadow: var(--shadow-3);
   animation: rd-rise var(--dur-3) var(--ease-out) both;
 }
 
-.hub-head {
+/* ---- the heading, and Back to drawing at its end ---------------------------------- */
+
+.start-head {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 32px;
-  padding: 20px 28px 0;
-}
-
-.hub-logo {
-  flex: none;
-  width: 28px;
-  height: 28px;
-}
-
-.hub-brand {
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semi);
-  letter-spacing: var(--tracking-tight);
-}
-
-/* back to the drawing and the account control, at the header's end */
-.hub-head-end {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-
-/* ---- the two columns ------------------------------------------------------------ */
-
-.hub-cols {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  gap: 28px;
-  padding: 24px 28px 28px;
-}
-
-.hub-col {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
+  align-items: flex-start;
   gap: 24px;
-  min-width: 0;
-}
-
-/* the second column: each block a card of its own (the Work Like picker, What's new, the free account) */
-.hub-col-side {
-  gap: 12px;
-}
-
-.hub-col-side > :not([hidden]) {
-  padding: 16px 18px;
-  border: 1px solid var(--divider);
-  border-radius: var(--r-lg);
-  background: var(--surface-2);
-}
-
-.hub-col-side:not(:has(> :not([hidden]))) {
-  display: none;
 }
 
 .hub-intro {
   display: grid;
-  gap: 10px;
-  padding-top: 8px;
+  gap: 12px;
+  min-width: 0;
 }
 
 .hub-title {
@@ -120,11 +76,66 @@
 
 .hub-tagline {
   margin: 0;
-  max-width: 44ch;
-  font-size: var(--fs-md);
+  font-size: var(--fs-lg);
   line-height: 1.5;
   color: var(--text-2);
-  text-wrap: pretty;
+  text-wrap: balance;
+}
+
+.hub-head-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.hub-head-end .btn {
+  height: var(--ctl-h-lg);
+  padding: 0 14px;
+  font-size: var(--fs-sm);
+}
+
+.hub-head-end:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+/* ---- the two columns ------------------------------------------------------------ */
+
+.hub-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 28px;
+}
+
+/* two halves; the first is a whole number of pixels wide, so the second starts on one (in its own
+   block: the build keeps one grid-template-columns to a rule, and a browser without round() needs the other) */
+@supports (width: round(down, 1px, 1px)) {
+  .hub-cols {
+    grid-template-columns: round(down, (100% - 28px) / 2, 1px) minmax(0, 1fr);
+  }
+}
+
+.hub-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 24px;
+  min-width: 0;
+}
+
+/* the second column: each block a card of its own (the free account, What's new); the sponsor's is its own (account.css) */
+.hub-col-side {
+  gap: 12px;
+}
+
+.hub-col-side > :not([hidden], .hub-ad),
+.hub-looks {
+  padding: 16px;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-lg);
+  background: var(--chrome);
 }
 
 /* the blocks features add under Recent take part in the column's gap, so a hidden one leaves no space */
@@ -143,10 +154,10 @@
 
 .hub-start {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
-/* Open file…: the hub's main action. A larger target with a dashed edge; it takes the accent while a
+/* Open file…: the page's main action. A larger target with a dashed edge; it takes the accent while a
    file is over it (hovered, focused, or dragged over the window: the drop overlay is on) */
 .hub-drop {
   display: grid;
@@ -155,9 +166,9 @@
   gap: 16px;
   width: 100%;
   padding: 20px;
-  border: 1.5px dashed var(--border-strong);
+  border: 1px dashed var(--border-strong);
   border-radius: var(--r-lg);
-  background: var(--fill);
+  background: var(--chrome);
   color: var(--text);
   font: inherit;
   text-align: left;
@@ -171,7 +182,7 @@
 .hub-drop:focus-visible,
 body:has(.drop-overlay.on) .hub-drop {
   border-color: var(--accent);
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 12%, var(--chrome));
 }
 
 .hub-drop:focus-visible {
@@ -238,13 +249,14 @@ body:has(.drop-overlay.on) .hub-drop {
 }
 
 .hub-actions .btn {
-  height: 32px;
+  height: var(--ctl-h-lg);
   padding: 0 14px;
   font-size: var(--fs-sm);
 }
 
 /* ---- recent: this computer's and the cloud's, newest first ------------------ */
 
+/* a row's hover reaches 8 px past the text on both sides, so the names stay on the column's line */
 .hub-files {
   display: grid;
   gap: 2px;
@@ -258,8 +270,8 @@ body:has(.drop-overlay.on) .hub-drop {
   align-items: center;
   gap: 10px;
   width: 100%;
-  height: 36px;
-  padding: 0 10px;
+  height: 34px;
+  padding: 0 8px;
   border: none;
   border-radius: var(--r-md);
   background: transparent;
@@ -306,10 +318,9 @@ body:has(.drop-overlay.on) .hub-drop {
 
 .hub-points {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   margin: 0;
-  padding: 20px 0 0;
-  border-top: 1px solid var(--divider);
+  padding: 0;
   list-style: none;
   font-size: var(--fs-sm);
   line-height: 1.4;
@@ -338,7 +349,7 @@ body:has(.drop-overlay.on) .hub-drop {
   height: 14px;
 }
 
-/* ---- the second column's blocks: a title, a line under it, then the block's own ---- */
+/* ---- a block's title, and a line under it ---- */
 
 .hub-side-title {
   margin: 0;
@@ -355,13 +366,13 @@ body:has(.drop-overlay.on) .hub-drop {
   text-wrap: pretty;
 }
 
-/* ---- Work Like: a tile for each look (looks/picker.ts) ------------------------ */
+/* ---- Work Like: a tile for each of the nine looks, in one row (looks/picker.ts) ---- */
 
 .hub-look-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px 10px;
-  margin-top: 16px;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .hub-look {
@@ -404,6 +415,10 @@ body:has(.drop-overlay.on) .hub-drop {
     var(--shadow-1);
 }
 
+.hub-look:focus-visible {
+  outline: none;
+}
+
 .hub-look:focus-visible .hub-look-art {
   box-shadow: 0 0 0 2px var(--accent);
 }
@@ -411,7 +426,7 @@ body:has(.drop-overlay.on) .hub-drop {
 /* the chosen look: a 2 px accent ring, set off from the picture by the card's own colour */
 .hub-look.on .hub-look-art {
   box-shadow:
-    0 0 0 2px var(--surface-2),
+    0 0 0 2px var(--chrome),
     0 0 0 4px var(--accent);
 }
 
@@ -457,18 +472,24 @@ body:has(.drop-overlay.on) .hub-drop {
   }
 }
 
-/* ---- footer: small links (news, feedback, donations), and the line under the card ---- */
+/* ---- footer: small links (news, feedback, donations), the language, and the line under them ---- */
 
 .hub-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 18px;
-  padding: 14px 28px 16px;
+  display: grid;
+  align-self: end;
+  gap: 12px;
+  padding-top: 16px;
   border-top: 1px solid var(--divider);
 }
 
-.hub-foot:not(:has(> :not([hidden]))) {
+.hub-foot-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+}
+
+.hub-foot-links:not(:has(> :not([hidden]))) {
   display: none;
 }
 
@@ -509,14 +530,15 @@ body:has(.drop-overlay.on) .hub-drop {
 
 .hub-lang-select {
   appearance: none;
-  /* as wide as the language chosen, not the longest on the list, so it ends at the card's edge */
+  /* as wide as the language chosen, not the longest on the list, so it ends on the page's right line */
   field-sizing: content;
+  min-height: 0;
   padding: 0;
   border: none;
   background: none;
   color: inherit;
   font: inherit;
-  cursor: default;
+  cursor: pointer;
 }
 
 .hub-lang-select:focus-visible {
@@ -526,22 +548,39 @@ body:has(.drop-overlay.on) .hub-drop {
 
 .hub-fine {
   margin: 0;
-  max-width: 560px;
   font-size: var(--fs-xs);
   color: var(--text-3);
-  text-align: center;
 }
 
-/* ---- narrower windows -------------------------------------------------------------- */
+/* ---- a narrower page (the panels beside it are wide, or the window is small) ------------ */
 
-/* a narrow window: the columns stack, starting work first */
-@media (max-width: 900px) {
-  .hub {
-    width: min(600px, 100%);
+/* nine tiles would be too small to read: five to a row */
+@container start (max-width: 880px) {
+  .hub-look-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+/* the columns stack, starting work first, in a narrower measure */
+@container start (max-width: 820px) {
+  .start {
+    padding: 32px max(24px, (100cqi - 592px) / 2) 20px;
+    padding-left: max(24px, round(down, (100cqi - 592px) / 2, 1px));
+    padding-right: max(24px, round(up, (100cqi - 592px) / 2, 1px));
+    gap: 24px;
   }
 
   .hub-cols {
     grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .hub-title {
+    font-size: var(--fs-2xl);
+  }
+
+  .hub-tagline {
+    font-size: var(--fs-md);
   }
 }
 
@@ -552,37 +591,24 @@ body:has(.drop-overlay.on) .hub-drop {
   }
 }
 
-/* phones: the card fills the width and the buttons share rows */
-@media (max-width: 560px) {
-  .welcome {
-    align-content: start;
-    padding-left: max(8px, env(safe-area-inset-left));
-    padding-right: max(8px, env(safe-area-inset-right));
+/* a phone's width: the page on the 16 px line, the buttons sharing rows */
+@container start (max-width: 520px) {
+  .start {
+    padding: 24px 16px 16px;
+    padding-left: 16px;
+    padding-right: 16px;
   }
 
-  .hub-head {
-    padding: 16px 18px 0;
-  }
-
-  .hub-cols {
-    gap: 22px;
-    padding: 20px 18px 20px;
+  .start-head {
+    flex-wrap: wrap;
   }
 
   .hub-col {
     gap: 20px;
   }
 
-  .hub-col-side > :not([hidden]) {
-    padding: 16px;
-  }
-
-  .hub-title {
-    font-size: var(--fs-2xl);
-  }
-
-  .hub-foot {
-    padding: 12px 18px 14px;
+  .hub-look-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .hub-actions {
@@ -595,8 +621,8 @@ body:has(.drop-overlay.on) .hub-drop {
   }
 }
 
-/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
-   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
-html:root[data-look] .hub-drop:hover { border-color: var(--accent); }
-html:root[data-look] .hub-drop:focus-visible { border-color: var(--accent); }
-html:root[data-look] .hub-actions .btn { height: 32px; padding: 0 14px; }
+/* Work Like: looks.css states the old button again under :root[data-look], which outweighs this
+   file's sizes for it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .hub-head-end .btn { height: var(--ctl-h-lg); padding: 0 14px; font-size: var(--fs-sm); }
+html:root[data-look] .hub-actions .btn { height: var(--ctl-h-lg); padding: 0 14px; font-size: var(--fs-sm); }
+@container start (max-width: 520px) { html:root[data-look] .hub-actions .btn { height: 40px; } }

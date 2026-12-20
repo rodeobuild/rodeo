@@ -62,7 +62,7 @@ names above.
 5. **Depth.** A menu, popover or tooltip: `background: var(--surface)`, `border: 1px solid
    var(--border)`, `box-shadow: var(--shadow-2)`. A dialog: the same with `--shadow-3` and
    `--r-xl`, over a `var(--scrim)` backdrop. Remove every `backdrop-filter` and translucent panel
-   background (the start hub's blurred backdrop, `.welcome`, is the one exception).
+   background (there is no exception: the start page is a tab's page now, not a card over a blur).
 6. **What is on.** A toggle, tab, tool or filter that is on: `background: var(--accent-soft);
    color: var(--accent)`. A selected row in a list: `background: var(--select); color: var(--text)`.
    Hover on anything pressable: `--fill-hover`; pressed: `--fill-press`. A tab strip's current tab

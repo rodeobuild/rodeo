@@ -1,7 +1,7 @@
-// The start screen's Work Like picker (welcome.ts): each look of View › Work Like as a tile with
+// The start page's Work Like picker (welcome.ts): each look of View › Work Like as a tile with
 // its picture (thumbs.ts) and its name, the one on now marked. A click puts that look on, and the
-// editor behind the start screen rearranges itself as it does from the menu. Not shown on a phone,
-// which keeps Rodeo's touch layout whatever the look (looks.css).
+// editor round the page rearranges itself as it does from the menu. Not shown on a phone, which
+// keeps Rodeo's touch layout whatever the look (looks.css).
 
 import { h } from "../dom.ts";
 import { countPrompt } from "../visits.ts";
@@ -44,7 +44,6 @@ export function lookPicker(): HTMLElement {
     "section",
     { cls: "hub-looks", attrs: { "aria-label": "Work Like" } },
     h("h2", { cls: "hub-side-title", text: "Work like the app you know" }),
-    h("p", { cls: "hub-side-note", text: "Menus, tools and shortcuts like the app you know." }),
     grid,
   );
 }

@@ -133,7 +133,7 @@ export function shortReason(error: string): string {
   return "Send it and we'll find out why.";
 }
 
-/** True while the start screen is up: a file that fails there leaves it up, over the drawing. */
+/** True while the start page is in front: a file that fails there leaves it up. */
 function startScreenUp(): boolean {
   const welcome = document.getElementById("welcome");
   return welcome !== null && !welcome.hidden && welcome.getClientRects().length > 0;
@@ -141,8 +141,8 @@ function startScreenUp(): boolean {
 
 /**
  * The card for a file that could not be read: why, and Send file with an email to hear when it
- * opens. Most files that fail are dropped on the start screen, which stays up, so there the card
- * sits over it (fixed to the window's corner) rather than in the drawing behind it.
+ * opens. Most files that fail are dropped on the start page, which stays up, so there the card
+ * sits in the page's lower corner, clear of what starts work at its top.
  */
 function showFailed(stage: HTMLElement, b: Brought, error: string): void {
   const maxBytes = config()?.maxUploadBytes ?? Infinity;
@@ -254,5 +254,5 @@ function showFailed(stage: HTMLElement, b: Brought, error: string): void {
     body,
   );
   showing = b;
-  (overStart ? document.body : stage).append(card);
+  stage.append(card);
 }

@@ -24143,7 +24143,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "Punktowanie wymaga ponad {0} kropek. Ustaw mniejszą gęstość.",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "Żwir wymaga ponad {0} kamieni. Narysuj krótszą ścieżkę lub grubszy dach.",
   "The cross sections must all be closed, or all open.": "Przekroje poprzeczne muszą być wszystkie zamknięte albo wszystkie otwarte.",
-  "Menus, tools and shortcuts like the app you know.": "Menu, narzędzia i skróty jak w aplikacji, którą znasz.",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "Przeciągaj narzędzia między paskiem narzędzi a Dodatkowymi narzędziami, widocznymi pod …",
   "Select 3D objects on visible design layers first.": "Najpierw zaznacz obiekty 3D na widocznych warstwach projektowych.",
   "Height is to the eaves.": "Wysokość liczona do okapu.",
@@ -25347,5 +25346,10 @@
   "{0} records.": "Rekordów: {0}.",
   "Shares of the file are estimates.": "Udziały w pliku są szacunkowe.",
   "{0}, {1} of records.": "{0}, {1} rekordów.",
-  "{0} with no objects.": "{0} bez obiektów."
+  "{0} with no objects.": "{0} bez obiektów.",
+  "Start is a tab": "Start jest teraz kartą",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "Ekran startowy Rodeo jest teraz kartą obok rysunków, a nie panelem nad edytorem.",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "Karta Start jest pierwsza w pasku nad rysunkiem. Kliknięcie pokazuje jej stronę, karta rysunku wraca do niego, a wszystkie rysunki pozostają otwarte.",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "Wybierz układ pod Pracuj jak w znanej aplikacji, a edytor zmieni się wokół strony.",
+  "The Start tab in Work Like AutoCAD works the same way.": "Karta Start w Pracuj jak AutoCAD działa tak samo."
 }

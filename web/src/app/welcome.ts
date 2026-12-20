@@ -1,13 +1,15 @@
 /// <reference types="vite/client" />
-// The start screen: one card over the whole editor, which shows faded behind it, until a drawing is
-// open (and over open ones from Window > Home Screen, with a button, Esc or a click beside the card
-// back). Its first column starts work: open a file (or drop one anywhere, fileio.ts), a new drawing,
-// the drawings opened lately. Its second shows what Rodeo can be: the Work Like picker
-// (looks/picker.ts), then the blocks features register there (the free account for someone not
-// signed in, the latest news). Features also add the account control at the header's end, the
-// cloud's Recent drawings, the sponsor and the footer's links. It steps aside while a file loads, so
-// the loading card shows. The markup is in index.html. "Try sample" exists only in the dev server,
-// where Vite serves ../samples/sample.vwx at /__sample.vwx.
+// The Start tab's page: in the drawing's place while no drawing is in front, with the editor's bars
+// and panels round it as they are round a drawing. It shows before a drawing is open, and over open
+// ones from the Start tab of the strip (docTabs.ts) or Window > Home Screen; a drawing's tab, Esc or
+// its Back button (where no strip shows the drawings) goes back. Its first column starts work: open
+// a file (or drop one anywhere, fileio.ts), a new drawing, the drawings opened lately. Its second
+// holds the blocks features register there (the free account for someone not signed in, the latest
+// news). Under both, what Rodeo can be: the Work Like picker (looks/picker.ts), whose choice
+// rearranges the editor round the page. Features also add the cloud's Recent drawings, the sponsor
+// and the footer's links. It steps aside while a file loads, so the loading card shows. The markup is in
+// index.html. "Try sample" exists only in the dev server, where Vite serves ../samples/sample.vwx
+// at /__sample.vwx.
 
 import { byId, h } from "./dom.ts";
 import { registerWelcome, type RecentFile, type ShowRecent } from "./ext.ts";
@@ -26,6 +28,12 @@ export interface WelcomeActions {
   openBytes(bytes: Uint8Array, name: string): void;
   /** reopens a drawing from the recent list, read through its handle */
   openRecent(entry: RecentEntry): void;
+  /** brings the page to the front, over the drawings open (they stay open in their tabs) */
+  show(): void;
+  /** back to the drawing the page was opened over; nothing to do with none open */
+  back(): void;
+  /** whether drawings are open behind the page */
+  behind(): boolean;
 }
 
 registerWelcome(languagePicker, "foot");
@@ -35,29 +43,25 @@ const RECENT_SHOWN = 5;
 
 const ICON_FILE = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 1.8V5h3.5"/></svg>`;
 
-/** the hub, its button back to the drawing, and how it decides whether it shows */
-let hub: HTMLElement | null = null;
-let back: HTMLButtonElement | null = null;
-let sync: () => void = () => {};
-/** Window > Home Screen asked for it over the drawing open */
-let home = false;
+/** the page, and what brings it to the front and leaves it (app.ts) */
+let page: HTMLElement | null = null;
+let acts: WelcomeActions | null = null;
 
-export function mountWelcome(root: HTMLElement, actions: WelcomeActions): void {
-  hub = root;
-  back = h("button", { cls: "btn hub-back", text: "Back to drawing", hidden: true, attrs: { type: "button" } });
-  back.addEventListener("click", hideHome);
-  root.querySelector(".hub-head-end")?.prepend(back);
+/** Mounts the page; returns the call that looks again at whether drawings are open behind it. */
+export function mountWelcome(root: HTMLElement, actions: WelcomeActions): () => void {
+  page = root;
+  acts = actions;
+  // back to the drawing: shown only where no strip of tabs shows the drawings open (welcome.css)
+  const back = h("button", { cls: "btn hub-back", text: "Back to drawing", hidden: true, attrs: { type: "button" } });
+  back.addEventListener("click", () => actions.back());
+  byId("welcome-head-slot").prepend(back);
   root.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !store.session) return;
+    if (e.key !== "Escape" || !actions.behind()) return;
     e.stopPropagation();
-    hideHome();
+    actions.back();
   });
-  // a click on the faded editor beside the card goes back to the drawing
-  root.addEventListener("click", (e) => {
-    if (e.target === root) hideHome();
-  });
-  // the second column starts with the Work Like picker; features' blocks come after it (ext.ts)
-  byId("welcome-side-slot").prepend(lookPicker());
+  // under the columns, the Work Like picker: a look picked there rearranges the editor round the page
+  byId("welcome-looks-slot").append(lookPicker());
   byId("welcome-open").addEventListener("click", () => actions.openPicker());
   byId("welcome-new").addEventListener("click", () => actions.newDrawing());
   byId("welcome-template").addEventListener("click", () => actions.newFromTemplate());
@@ -72,36 +76,29 @@ export function mountWelcome(root: HTMLElement, actions: WelcomeActions): void {
 
   mountRecent(actions);
 
-  // shown with no drawing open or when asked for, and never while a file loads; the editor behind
-  // takes no clicks or focus while it shows (dialogs and menus open on the body, above it)
-  const editor = document.querySelector<HTMLElement>(".app");
-  sync = (): void => {
-    const shown = (store.session === null || home) && !isLoading();
+  // in front while no drawing is (none open, or the Start tab picked over them), and never while a
+  // file loads; each showing starts at its top. Back shows with drawings open behind the page and
+  // no strip of tabs to pick them from (a look without one, or Window > Show Document Tabs off)
+  const strip = (): boolean => (document.querySelector(".doc-tabs")?.getClientRects().length ?? 0) > 0;
+  const sync = (): void => {
+    const shown = store.session === null && !isLoading();
+    if (shown && root.hidden) root.scrollTop = 0;
     root.hidden = !shown;
-    if (editor) editor.inert = shown;
-    if (back) back.hidden = store.session === null;
+    back.hidden = !shown || !actions.behind() || strip();
   };
-  // a drawing opened or brought to the front hides it
-  store.on("session", () => {
-    home = false;
-    sync();
-  });
+  store.on("session", sync);
   onLoading(sync);
+  // a look picked on the page may bring a strip, or take it away
+  new MutationObserver(() => requestAnimationFrame(sync)).observe(document.documentElement, { attributes: true, attributeFilter: ["data-look", "data-lk-doc-tabs"] });
   sync();
+  return sync;
 }
 
-/** Window > Home Screen: the hub over the drawings open, with a button (and Esc) back to the one in front. */
+/** Window > Home Screen: the page in front of the drawings open, ready for the keyboard. */
 export function showHome(): void {
-  if (!hub) return;
-  home = true;
-  sync();
-  hub.querySelector<HTMLButtonElement>("#welcome-open")?.focus();
-}
-
-function hideHome(): void {
-  if (!store.session) return;
-  home = false;
-  sync();
+  if (!page || !acts) return;
+  acts.show();
+  page.querySelector<HTMLButtonElement>("#welcome-open")?.focus();
 }
 
 /**

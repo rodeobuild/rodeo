@@ -24221,7 +24221,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "点画需要超过 {0} 个点。请降低密度。",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "砾石需要超过 {0} 颗石子。请绘制更短的路径或更厚的屋面。",
   "The cross sections must all be closed, or all open.": "截面必须全部闭合或全部开放，不能混用。",
-  "Menus, tools and shortcuts like the app you know.": "菜单、工具和快捷键与你熟悉的软件一致。",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "在工具栏和额外工具之间拖动工具。额外工具显示在…下面。",
   "Select 3D objects on visible design layers first.": "请先选择可见设计图层上的三维对象。",
   "Height is to the eaves.": "高度算至檐口。",
@@ -25425,5 +25424,10 @@
   "{0} records.": "{0} 条记录。",
   "Shares of the file are estimates.": "文件各部分的占比为估算值。",
   "{0}, {1} of records.": "{0}，记录 {1}。",
-  "{0} with no objects.": "{0} 没有对象。"
+  "{0} with no objects.": "{0} 没有对象。",
+  "Start is a tab": "“开始”现在是标签页",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "Rodeo 的起始屏幕现在是与图形并列的标签页，不再是编辑器上方的卡片。",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "“开始”标签页位于图形上方标签栏的最前面。点击即显示其页面，点击图形的标签页即可返回，所有图形都保持打开。",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "在“仿照你熟悉的软件工作”下选择一种布局，页面周围的编辑器随之改变。",
+  "The Start tab in Work Like AutoCAD works the same way.": "“仿照 AutoCAD”中的“开始”标签页也以同样方式工作。"
 }

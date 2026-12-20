@@ -24297,7 +24297,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "Die Punktierung braucht über {0} Punkte: eine geringere Dichte einstellen.",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "Der Kies braucht über {0} Steine: einen kürzeren Pfad oder ein dickeres Dach zeichnen.",
   "The cross sections must all be closed, or all open.": "Die Querschnitte müssen alle geschlossen oder alle offen sein.",
-  "Menus, tools and shortcuts like the app you know.": "Menüs, Werkzeuge und Tastenkürzel wie in der bisherigen App.",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "Werkzeuge zwischen Werkzeugleiste und Zusatzwerkzeuge ziehen; Zusatzwerkzeuge erscheinen unter dem …",
   "Select 3D objects on visible design layers first.": "3D-Objekte auf den sichtbaren Konstruktionsebenen zuerst auswählen.",
   "Height is to the eaves.": "Die Höhe gilt bis zur Traufe.",
@@ -25501,5 +25500,10 @@
   "{0} records.": "{0} Datensätze.",
   "Shares of the file are estimates.": "Die Anteile an der Datei sind Schätzungen.",
   "{0}, {1} of records.": "{0}, {1} an Datensätzen.",
-  "{0} with no objects.": "{0} ohne Objekte."
+  "{0} with no objects.": "{0} ohne Objekte.",
+  "Start is a tab": "Start ist jetzt eine Registerkarte",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "Der Startbildschirm von Rodeo ist jetzt eine Registerkarte neben den Zeichnungen, keine Karte über dem Editor mehr.",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "Die Registerkarte Start steht als erste in der Leiste über der Zeichnung. Ein Klick zeigt ihre Seite, die Registerkarte einer Zeichnung führt zurück, und jede Zeichnung bleibt geöffnet.",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "Unter Arbeiten wie in der gewohnten App ein Layout wählen, und der Editor ändert sich rund um die Seite.",
+  "The Start tab in Work Like AutoCAD works the same way.": "Die Registerkarte Start in Arbeiten wie AutoCAD funktioniert genauso."
 }

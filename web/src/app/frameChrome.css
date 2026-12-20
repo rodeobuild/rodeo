@@ -44,24 +44,6 @@ html:root:not([data-look]) .sx-item {
   padding: 4px 8px;
 }
 
-/* ---- start screen: the Work Like tiles 8 px apart both ways, the Open card 8 px from its buttons, buttons 34 px (the scale) ---- */
-
-html:root:not([data-look]) .hub-look-grid {
-  gap: 8px;
-}
-
-html:root:not([data-look]) .hub-start {
-  gap: 8px;
-}
-
-html:root:not([data-look]) .hub-actions .btn {
-  height: 34px;
-}
-
-html:root:not([data-look]) .hub-head {
-  gap: 8px;
-}
-
 /* ---- the notifications panel: its header's inset is the rows' (12 px both sides) ---- */
 
 html:root:not([data-look]) .notify-head {
@@ -72,49 +54,6 @@ html:root:not([data-look]) .notify-head {
 
 html:root:not([data-look]) .sx-item {
   border-radius: var(--r-sm);
-}
-
-/* ---- start screen: recent-file rows 34 px (the scale), the feature list 8 px apart ---- */
-
-html:root:not([data-look]) .hub-file {
-  height: 34px;
-}
-
-html:root:not([data-look]) .hub-points {
-  gap: 8px;
-}
-
-/* ---- start screen in a short window (1000 x 720): the card was 746 px tall and its footer sat below the
-   window. The right column (Work Like tiles and What's new) sets the height, so its boxes take their
-   paddings from the 12 px and 4 px steps, and the window's margin drops to 12 px: 688 px, which fits. ---- */
-
-@media (min-width: 901px) and (max-height: 800px) {
-  html:root:not([data-look]) .welcome {
-    padding-top: 12px;
-    padding-bottom: 12px;
-  }
-
-  html:root:not([data-look]) .hub-head {
-    padding-top: 12px;
-  }
-
-  html:root:not([data-look]) .hub-cols {
-    padding: 12px 28px 16px;
-  }
-
-  html:root:not([data-look]) .hub-looks {
-    padding: 12px 18px;
-  }
-
-  html:root:not([data-look]) .hub-news-item {
-    padding-top: 4px;
-    padding-bottom: 4px;
-  }
-
-  html:root:not([data-look]) .hub-foot {
-    padding-top: 10px;
-    padding-bottom: 12px;
-  }
 }
 
 /* ---- the top bar's tool row ---------------------------------------------------------------------- */

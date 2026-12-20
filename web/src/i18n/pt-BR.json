@@ -24221,7 +24221,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "O pontilhado precisa de mais de {0} pontos: defina uma Densidade menor.",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "O cascalho precisa de mais de {0} pedras: desenhe um caminho mais curto ou um telhado mais grosso.",
   "The cross sections must all be closed, or all open.": "As seções transversais devem ser todas fechadas, ou todas abertas.",
-  "Menus, tools and shortcuts like the app you know.": "Menus, ferramentas e atalhos como no aplicativo que você conhece.",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "Arraste ferramentas entre a Barra de Ferramentas e as Ferramentas Extras, mostradas sob o …",
   "Select 3D objects on visible design layers first.": "Selecione primeiro objetos 3D nas camadas de projeto visíveis.",
   "Height is to the eaves.": "A altura vai até os beirais.",
@@ -25425,5 +25424,10 @@
   "{0} records.": "{0} registros.",
   "Shares of the file are estimates.": "As porcentagens do arquivo são estimativas.",
   "{0}, {1} of records.": "{0}, {1} de registros.",
-  "{0} with no objects.": "{0} sem objetos."
+  "{0} with no objects.": "{0} sem objetos.",
+  "Start is a tab": "Início agora é uma aba",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "A tela inicial do Rodeo agora é uma aba ao lado dos desenhos, e não um cartão sobre o editor.",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "A aba Início é a primeira da faixa acima do desenho. Um clique mostra a página dela, a aba de um desenho volta a ele, e todos os desenhos continuam abertos.",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "Escolha um layout em Trabalhar como no programa que você conhece e o editor muda ao redor da página.",
+  "The Start tab in Work Like AutoCAD works the same way.": "A aba Início em Trabalhar como AutoCAD funciona do mesmo jeito."
 }

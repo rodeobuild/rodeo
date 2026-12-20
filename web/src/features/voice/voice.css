@@ -414,6 +414,11 @@
   display: none;
 }
 
+/* the round button floats over a drawing: with none in front (the start page is) the top bar's mic is the one */
+.stage.no-doc .voice-fab {
+  display: none;
+}
+
 /* a phone's top bar has no room for it (a cloud drawing's would run off the screen); the touch
    button and the held key still start voice there */
 @media (max-width: 560px) {

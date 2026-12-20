@@ -24257,7 +24257,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "De stippeling heeft meer dan {0} stippen nodig. Stel een lagere dichtheid in.",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "Het grind heeft meer dan {0} stenen nodig. Teken een korter pad of een dikker dak.",
   "The cross sections must all be closed, or all open.": "De dwarsdoorsneden moeten allemaal gesloten of allemaal open zijn.",
-  "Menus, tools and shortcuts like the app you know.": "Menu's, gereedschappen en sneltoetsen zoals de app die je kent.",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "Sleep gereedschappen tussen de werkbalk en Extra gereedschappen, getoond onder de …",
   "Select 3D objects on visible design layers first.": "Selecteer eerst 3D-objecten op de zichtbare ontwerplagen.",
   "Height is to the eaves.": "De hoogte is tot aan de dakrand.",
@@ -25461,5 +25460,10 @@
   "{0} records.": "{0} records.",
   "Shares of the file are estimates.": "Aandelen van het bestand zijn schattingen.",
   "{0}, {1} of records.": "{0}, {1} aan records.",
-  "{0} with no objects.": "{0} zonder objecten."
+  "{0} with no objects.": "{0} zonder objecten.",
+  "Start is a tab": "Start is nu een tabblad",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "Het startscherm van Rodeo is nu een tabblad naast de tekeningen, geen kaart boven de editor meer.",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "Het tabblad Start staat vooraan in de strook boven de tekening. Een klik toont de pagina, het tabblad van een tekening gaat terug, en elke tekening blijft open.",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "Kies een lay-out onder Werken als in de app die je kent en de editor verandert rond de pagina.",
+  "The Start tab in Work Like AutoCAD works the same way.": "Het tabblad Start in Werken als AutoCAD werkt op dezelfde manier."
 }

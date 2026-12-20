@@ -411,7 +411,7 @@ export interface LookSpec {
   readonly viewCube?: boolean;
   /** false: one drawing per window and no tabs of open drawings over it (Rhino, SketchUp); Window lists them */
   readonly docTabs?: boolean;
-  /** true: the document tabs begin with a Start tab that opens Window › Home Screen; it is never the front tab (AutoCAD) */
+  /** true: the document tabs begin with a Start tab, in front while the start page is, as in Rodeo's own layout (AutoCAD) */
   readonly startTab?: boolean;
   /** each 3D pane shows its construction plane's grid and axes (Rhino's viewports) */
   readonly grid3d?: boolean;

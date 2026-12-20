@@ -126,11 +126,11 @@ registerTopBar(() => accountSlot("topbar"), "right");
 // a look of View › Work Like without the top bar has it at the end of its menu or title bar
 registerBarEnd(() => accountSlot("bar"), 90);
 
-// the start screen: Sign in or the avatar in its header, the free account in its second column for
-// someone not signed in, its one ad under Recent, and Donate in its footer
-registerWelcome(() => accountSlot("hub"), "head");
+// the start page: in its second column the free account for someone not signed in and, last there, its
+// one ad (features/index.ts brings the news in before this); Donate in its footer. Sign in and the avatar
+// are in the bar over the page, as over a drawing
 registerWelcome(joinCard, "side");
-registerWelcome(adCard, "main");
+registerWelcome(adCard, "side");
 registerWelcome(donateLink, "foot");
 
 // the privacy page says what the server keeps, so it shows where there is one, and always in the apps

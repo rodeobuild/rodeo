@@ -921,51 +921,6 @@
 :root[data-look] .ovc-compass-letter { font-size: 8px; fill: #7a808a; }   /* app/viewControl.css */
 :root[data-look] .pane-picture { background: #e6e7ea; }   /* app/viewPanes.css */
 :root[data-look] .pane-chip { font-size: 11px; }   /* app/viewPanes.css */
-:root[data-look] .hub { border-radius: 16px; box-shadow: var(--shadow); animation: hub-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }   /* app/welcome.css */
-@media (prefers-reduced-motion: reduce) { :root[data-look] .hub { animation: none; } }   /* app/welcome.css */
-:root[data-look] .hub-brand { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }   /* app/welcome.css */
-:root[data-look] .hub-cols { padding: 26px 28px 28px; }   /* app/welcome.css */
-:root[data-look] .hub-col-side { gap: 0; padding: 20px; border-radius: 12px; background: var(--fill); }   /* app/welcome.css */
-:root[data-look] .hub-col-side > :not([hidden]) ~ :not([hidden]) { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--divider); }   /* app/welcome.css */
-:root[data-look] .hub-intro { padding-top: 6px; }   /* app/welcome.css */
-:root[data-look] .hub-title { font-size: 28px; font-weight: 600; letter-spacing: -0.025em; }   /* app/welcome.css */
-:root[data-look] .hub-tagline { font-size: 13px; }   /* app/welcome.css */
-:root[data-look] .hub-heading { margin: 0 0 6px; font-size: 11px; font-weight: 600; }   /* app/welcome.css */
-:root[data-look] .hub-drop { gap: 14px; padding: 18px; border: 1px dashed var(--btn-strong); border-radius: 12px; transition: background-color 0.15s,
-    border-color 0.15s; }   /* app/welcome.css */
-:root[data-look] .hub-drop:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); }   /* app/welcome.css */
-:root[data-look] .hub-drop:focus-visible { background: color-mix(in srgb, var(--accent) 9%, transparent); }   /* app/welcome.css */
-:root[data-look] .hub-drop-icon { border-radius: 10px; background: var(--text); color: var(--chrome); transition: transform 0.15s; }   /* app/welcome.css */
-:root[data-look] .hub-drop-title { font-size: 14px; font-weight: 600; letter-spacing: -0.005em; }   /* app/welcome.css */
-:root[data-look] .hub-drop-hint { font-size: 12px; }   /* app/welcome.css */
-:root[data-look] .hub-drop-types { font: 10.5px/1.4 var(--mono); }   /* app/welcome.css */
-:root[data-look] .hub-actions .btn { font-size: 12px; }   /* app/welcome.css */
-:root[data-look] .hub-file { height: 32px; padding: 0 8px; border-radius: 8px; font-size: 12px; transition: revert; }   /* app/welcome.css */
-:root[data-look] .hub-file-time { font-size: 11px; }   /* app/welcome.css */
-:root[data-look] .hub-points { padding: 18px 0 0; font-size: 12px; }   /* app/welcome.css */
-:root[data-look] .hub-point-icon { border-radius: 7px; }   /* app/welcome.css */
-:root[data-look] .hub-side-title { font-size: 13px; font-weight: 600; letter-spacing: -0.005em; }   /* app/welcome.css */
-:root[data-look] .hub-side-note { font-size: 12px; }   /* app/welcome.css */
-:root[data-look] .hub-look-grid { margin-top: 14px; }   /* app/welcome.css */
-:root[data-look] .hub-look { gap: 7px; font-size: 11.5px; }   /* app/welcome.css */
-:root[data-look] .hub-look:focus-visible { outline: none; }   /* app/welcome.css */
-:root[data-look] .hub-look-art { border-radius: 7px; transition: transform 0.15s,
-    box-shadow 0.15s; }   /* app/welcome.css */
-:root[data-look] .hub-look:hover .hub-look-art { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--text-3),
-    0 6px 14px rgba(0, 0, 0, 0.28); }   /* app/welcome.css */
-:root[data-look] .hub-look.on .hub-look-art { box-shadow: 0 0 0 2px var(--chrome),
-    0 0 0 4px var(--accent); }   /* app/welcome.css */
-:root[data-look] .hub-look-check { top: 5px; right: 5px; border-radius: 50%; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }   /* app/welcome.css */
-:root[data-look] .hub-look.on .hub-look-name { font-weight: 600; }   /* app/welcome.css */
-:root[data-look] .hub-link { font-size: 12px; transition: revert; }   /* app/welcome.css */
-:root[data-look] .hub-lang-select { cursor: pointer; }   /* app/welcome.css */
-:root[data-look] .hub-lang-select:focus-visible { outline: 1px solid var(--accent, currentColor); }   /* app/welcome.css */
-:root[data-look] .hub-fine { font-size: 11px; }   /* app/welcome.css */
-@media (max-width: 760px) { :root[data-look] .hub-col-side > .hub-looks ~ :not([hidden]) { margin-top: 0; padding-top: 0; border-top: none; } }   /* app/welcome.css */
-@media (max-width: 760px) { :root[data-look] .hub-col-side:not(:has(> :not([hidden]):not(.hub-looks))) { display: none; } }   /* app/welcome.css */
-@media (max-width: 560px) { :root[data-look] .hub-cols { padding: 18px 18px 20px; } }   /* app/welcome.css */
-@media (max-width: 560px) { :root[data-look] .hub-col-side { padding: 16px; } }   /* app/welcome.css */
-@media (max-width: 560px) { :root[data-look] .hub-title { font-size: 24px; } }   /* app/welcome.css */
 :root[data-look] .working-plane-info { padding: 6px 12px; }   /* app/workingPlanes.css */
 :root[data-look] .ws-picker { height: 24px; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); font: inherit; }   /* app/worksheetEditor.css */
 :root[data-look] .ws-bar { margin-bottom: 6px; }   /* app/worksheetEditor.css */
@@ -1144,13 +1099,6 @@
 :root[data-look] .menu-dialog.trees-loci-dialog { width: min(560px, calc(100vw - 32px)); }   /* app/treesFromLoci.css */
 :root[data-look] .ovc-compass-letter.north { fill: #e5484d; }   /* app/viewControl.css */
 :root[data-look] .pane-chip.active { border-color: var(--accent); color: var(--text); }   /* app/viewPanes.css */
-:root[data-look] .hub-col-side:not(:has(> :not([hidden]))) { display: none; }   /* app/welcome.css */
-:root[data-look] .hub-look:focus-visible .hub-look-art { box-shadow: 0 0 0 2px var(--accent); }   /* app/welcome.css */
-@media (prefers-reduced-motion: reduce) { :root[data-look] .hub-look-art { transition: none; } }   /* app/welcome.css */
-@media (prefers-reduced-motion: reduce) { :root[data-look] .hub-drop { transition: none; } }   /* app/welcome.css */
-@media (prefers-reduced-motion: reduce) { :root[data-look] .hub-drop-icon { transition: none; } }   /* app/welcome.css */
-@media (max-width: 760px) { :root[data-look] .hub-looks { display: none; } }   /* app/welcome.css */
-@media (max-width: 560px) { :root[data-look] .hub-actions .btn { height: 40px; } }   /* app/welcome.css */
 :root[data-look] .menu-dialog.ws-dialog { width: min(760px, 100%); }   /* app/worksheetEditor.css */
 :root[data-look] .ws-entry:read-only { color: var(--text-2); }   /* app/worksheetEditor.css */
 :root[data-look] .ws-grid td.on { box-shadow: inset 0 0 0 2px var(--accent); }   /* app/worksheetEditor.css */
@@ -1181,3 +1129,11 @@
 :root[data-look] .screen-tip-title { font-size: 11px; line-height: 1.4; }
 
 /* (end of the restatements generated from the old base; see the comment above) */
+
+/* ---- no drawing in front (the start page is, welcome.ts): the ribbon's panels and the toolboxes wait,
+   dimmed, as the tool row does in Rodeo's own layout. The title bar, the menus and a toolbar's file
+   buttons stay as they are: they open and start drawings ---- */
+:root[data-look] body:has(.stage.no-doc) :is(.lk-ribbon-body, .lk-toolbox) {
+  opacity: 0.35;
+  pointer-events: none;
+}

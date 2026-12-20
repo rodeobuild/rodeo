@@ -345,6 +345,11 @@ code {
   opacity: 0.35;
 }
 
+/* the tool row with no drawing in front (app.ts): it waits as a disabled button does */
+.tb-tools-wrap[inert] {
+  opacity: 0.35;
+}
+
 .tb-icon.active,
 .bar-btn.active {
   background: var(--accent-soft);
@@ -2089,8 +2094,10 @@ code {
     margin-bottom: 52px;
   }
 
-  /* the start hub has nothing to draw on: the tool bar waits for a drawing, and the hub takes its strip */
-  body:has(.stage.no-doc) .tb-tools-wrap {
+  /* the start page has nothing to draw on: the tool bar waits for a drawing, and the page takes its strip;
+     so do the top bar's view, palettes and Save buttons, which a phone's bar has no room to show dimmed */
+  body:has(.stage.no-doc) .tb-tools-wrap,
+  body:has(.stage.no-doc) :is(#tb-view, #btn-palettes, #save-split) {
     display: none;
   }
 

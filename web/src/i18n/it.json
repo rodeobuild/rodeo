@@ -24277,7 +24277,6 @@
   "The stipple needs over {0} dots. Set a lower Density.": "Il puntinato richiede oltre {0} punti. Imposta una densità minore.",
   "The gravel needs over {0} stones. Draw a shorter path or a thicker roof.": "La ghiaia richiede oltre {0} sassi: disegna un percorso più corto o un tetto più spesso.",
   "The cross sections must all be closed, or all open.": "Le sezioni trasversali devono essere tutte chiuse o tutte aperte.",
-  "Menus, tools and shortcuts like the app you know.": "Menu, strumenti e scorciatoie come nell'app che conosci.",
   "Drag tools between the Toolbar and Extra Tools, shown under the …": "Trascina gli strumenti tra la barra degli strumenti e gli strumenti extra, mostrati sotto il …",
   "Select 3D objects on visible design layers first.": "Seleziona prima oggetti 3D sui livelli di progetto visibili.",
   "Height is to the eaves.": "L'altezza arriva alla gronda.",
@@ -25481,5 +25480,10 @@
   "{0} records.": "{0} record.",
   "Shares of the file are estimates.": "Le quote del file sono stime.",
   "{0}, {1} of records.": "{0}, {1} di record.",
-  "{0} with no objects.": "{0} senza oggetti."
+  "{0} with no objects.": "{0} senza oggetti.",
+  "Start is a tab": "Inizio ora è una scheda",
+  "Rodeo's start screen is now a tab beside the drawings, not a card over the editor.": "La schermata iniziale di Rodeo ora è una scheda accanto ai disegni, non più un riquadro sopra l'editor.",
+  "The Start tab is first in the strip over the drawing. A click shows its page, a drawing's tab goes back, and every drawing stays open.": "La scheda Inizio è la prima della striscia sopra il disegno. Un clic mostra la sua pagina, la scheda di un disegno riporta a quel disegno e tutti i disegni restano aperti.",
+  "Pick a layout under Work like the app you know and the editor changes round the page.": "Scegli una disposizione sotto Lavora come nell'app che conosci e l'editor cambia intorno alla pagina.",
+  "The Start tab in Work Like AutoCAD works the same way.": "La scheda Inizio in Lavora come AutoCAD funziona allo stesso modo."
 }

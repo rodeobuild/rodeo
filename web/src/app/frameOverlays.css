@@ -36,6 +36,12 @@ html:root:not([data-look]) .qs-chip {
   html:root:not([data-look]) .stage.rulers .fb-check {
     top: calc(var(--draw-top) + 28px);
   }
+
+  /* over the start page it is in the lower corner (feedback.css), the same 12 px in */
+  html:root:not([data-look]) .stage .fb-check.over-start {
+    top: auto;
+    bottom: 12px;
+  }
 }
 
 /* ---- the review bar (feature crit): a floating bar at the drawing's top, centred ---------- */

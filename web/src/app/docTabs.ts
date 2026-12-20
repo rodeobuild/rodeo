@@ -1,8 +1,10 @@
 // Document tabs: several drawings open in one window, as Vectorworks keeps them. A strip of
-// tabs over the drawing shows while one is open: a click brings one to the front, its × (or a
-// middle-click) closes it, and + starts or opens another. Features mark a tab (an agent at work in
-// that drawing, ext.ts registerTabMark). Window > Drawings lists them too. The App (app.ts) keeps
-// the drawings and what each was left at; this draws them.
+// tabs over the drawing: a click brings one to the front, its × (or a middle-click) closes it, and
+// + starts or opens another. In Rodeo's own layout (and AutoCAD's) the strip begins with the Start
+// tab, whose page (welcome.ts) is in front while no drawing is, so there the strip shows before a
+// drawing is open; elsewhere it shows while one is. Features mark a tab (an agent at work in that
+// drawing, ext.ts registerTabMark). Window > Drawings lists them too. The App (app.ts) keeps the
+// drawings and what each was left at; this draws them.
 
 import { appContext, type TabMark } from "./ext.ts";
 import type { ObjectInfo } from "@rodeo.build/vwx";
@@ -10,15 +12,15 @@ import { openContextMenu, type Row } from "./menu.ts";
 import { roving } from "./a11y.ts";
 import { h } from "./dom.ts";
 import { store } from "./state.ts";
-import { runCommand } from "./looks/commands.ts";
 import { currentSpec } from "./looks/looks.ts";
 import { density as pixelsPerUnit, imageBox, layerImages, ppiOf, readRaster, targetImage } from "./raster/pixels.ts";
 import "./docTabs.css";
 import { quickMaskPicture } from "./raster/quickMask.ts";
 
-/** Whether the look shows a Start tab first in the strip (AutoCAD: its data-lk-start-tab is "on"). */
+/** Whether the strip begins with the Start tab: in Rodeo's own layout, and in a look that has one (AutoCAD: its data-lk-start-tab is "on"). */
 function startShown(): boolean {
-  return document.documentElement.dataset.lkStartTab === "on";
+  const root = document.documentElement;
+  return !root.dataset.look || root.dataset.lkStartTab === "on";
 }
 
 /** An open drawing as its tab shows it. */
@@ -38,6 +40,10 @@ export interface DocTabActions {
   tabs(): readonly DocTab[];
   select(index: number): void;
   close(index: number): void;
+  /** whether the start page is in front (no drawing is) */
+  startFront(): boolean;
+  /** the Start tab picked: its page comes to the front, the drawings stay open behind it */
+  showStart(): void;
   newDrawing(): void;
   newFromTemplate(): void;
   open(): void;
@@ -46,11 +52,12 @@ export interface DocTabActions {
 }
 
 const CLOSE_ICON = `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`;
+const START_ICON = `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 5.6 6 2l4.2 3.6"/><path d="M3 5v4.6h6V5"/></svg>`;
 const NEW_ICON = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2v8M2 6h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
 
 const SHOWN_KEY = "openvwx.docTabs";
 
-/** Window > Show Document Tabs: the strip shows while a drawing is open, unless turned off (kept per browser). */
+/** Window > Show Document Tabs: the strip shows (while it has a tab to show), unless turned off (kept per browser). */
 let wanted = ((): boolean => {
   try {
     return localStorage.getItem(SHOWN_KEY) !== "off";
@@ -217,15 +224,17 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
   const strip = h("div", { cls: "doc-tabs", attrs: { role: "tablist", "aria-label": "Open drawings" } });
   stage.prepend(strip);
   let drawn = "";
-  // the drawing tabs (not the Start tab, which a click opens): one stop in the Tab order, Left and Right
-  // select the drawing before or after, and Home and End the first or last
-  const drawingTabs = (): HTMLElement[] => [...strip.querySelectorAll<HTMLElement>(":scope > .doc-tab:not(.doc-tab-start)")];
-  roving(strip, drawingTabs, {
+  // the tabs, the Start tab among them: one stop in the Tab order, Left and Right select the tab before
+  // or after, and Home and End the first or last
+  const allTabs = (): HTMLElement[] => [...strip.querySelectorAll<HTMLElement>(":scope > .doc-tab")];
+  const drawingTabs = (): HTMLElement[] => allTabs().filter((el) => !el.classList.contains("doc-tab-start"));
+  roving(strip, allTabs, {
     axis: "x",
     wrap: true,
-    current: () => strip.querySelector<HTMLElement>(":scope > .doc-tab.front"),
+    current: () => strip.querySelector<HTMLElement>(":scope > .doc-tab.front") ?? allTabs()[0] ?? null,
     moved: (el) => {
-      actions.select(drawingTabs().indexOf(el));
+      if (el.classList.contains("doc-tab-start")) actions.showStart();
+      else actions.select(drawingTabs().indexOf(el));
       // a select redraws the strip, so the tab in front takes the focus again
       strip.querySelector<HTMLElement>(".doc-tab.front")?.focus();
     },
@@ -253,24 +262,29 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
     const tabs = actions.tabs();
     // redrawn only when what it shows changes: every edit says "session"
     const start = startShown();
+    const startFront = actions.startFront();
     const names = tabs.map((t) => photoshopName(t));
-    const key = JSON.stringify([wanted, tabs, start, names]);
+    const key = JSON.stringify([wanted, tabs, start, startFront, names]);
     if (key === drawn) return;
     drawn = key;
-    const shown = wanted && tabs.length >= 1;
+    // with a Start tab the strip has a tab before any drawing is open
+    const shown = wanted && (start || tabs.length >= 1);
     stage.classList.toggle("has-tabs", shown);
     strip.hidden = !shown;
     strip.replaceChildren();
     if (!shown) return;
-    // AutoCAD's Start tab leads the strip: it is never the front tab, and a click opens Window › Home Screen
+    // the Start tab leads the strip: in front while no drawing is, and never closed
     if (start) {
       const home = h(
         "div",
-        { cls: "doc-tab doc-tab-start", attrs: { role: "tab", "aria-selected": "false", tabindex: "-1", title: "Start" } },
+        { cls: `doc-tab doc-tab-start${startFront ? " front" : ""}`, attrs: { role: "tab", "aria-selected": String(startFront), tabindex: startFront ? "0" : "-1" } },
+        h("span", { cls: "doc-tab-icon", html: START_ICON }),
         // its own key: "Start" alone is a start point elsewhere (Japanese 始点)
         h("span", { cls: "doc-tab-name", text: "Start", attrs: { "data-i18n": "Tab › Start" } }),
       );
-      home.addEventListener("click", () => runCommand({ menu: "Window › Home Screen" }));
+      home.addEventListener("pointerdown", (e) => {
+        if (e.button === 0) actions.showStart();
+      });
       strip.append(home);
     }
     tabs.forEach((t, i) => {
@@ -309,7 +323,7 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
   };
 
   store.on(["session", "file"], render);
-  // the look turns its Start tab on or off, and changes its titles, while the strip is up
+  // a look turns the Start tab on or off, and changes the titles, while the strip is up
   new MutationObserver(() => render()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-lk-start-tab", "data-look"] });
   redraw = render;
   render();
