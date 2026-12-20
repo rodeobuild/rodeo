@@ -36,6 +36,8 @@
 //! Module 52 is the Scene Shop: shop/cutlist.ts's cutStock, nestSheets, costOf and the whole cut list (5201 to 5204, in
 //! shop_cutlist.rs), and shop/flats.ts's flatParts, platformParts, legPositions, joistCount and sheetPieces (5205 to 5209,
 //! in shop_flats.rs).
+//! Module 53 is transitions.ts's scene geometry (5301 to 5308, in transitions.rs): posesAt, footprint, overlap, clashesAt,
+//! sweep, moveMatrix, spikes and rectangleOf.
 
 pub mod beam_loads;
 pub mod cable_length;
@@ -97,6 +99,7 @@ pub mod load_positions;
 pub mod venue_section;
 pub mod shop_cutlist;
 pub mod shop_flats;
+pub mod transitions;
 
 use rodeo_format::Value;
 
@@ -162,6 +165,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             _ => Err(format!("no operation {op}")),
         },
         47 => numbering_order::call(own, &input),
+        // transitions.ts's scene geometry: posesAt to moveMatrix and rectangleOf (5301 to 5308, in transitions.rs)
+        53 => transitions::call(own, &input),
         // linearMaterial (op 2801): linear_material.rs
         33 => cable_length::call(own, &input),
         34 => da_shapes::call(own, &input),

@@ -1492,3 +1492,28 @@ objects or are string work the module would only copy.
 - Module numbers: the panorama is geom module 22 (op 2201) and the camera paths are module 23 (ops 2301 to 2313), since
   modules 20 and 21 are taken on the integration branch (the LISP curves and Make 2D).
 - **Not yet routed:** spinPath and fitDistance (still TypeScript in the editor; each is a few lines).
+
+## Theatre scenes: scene transitions (team U, 2026-12-20; stage module 53, ops 5301 to 5308)
+
+`transitions.ts` moved into `stage/src/transitions.ts` (the whole file, with its `...Ts` bodies). The editor's
+`features/theatre/scenes/transitions.ts` is now a one-line re-export. Rust: `stage/rust/src/transitions.rs`.
+- Ops: posesAt 5301 (one entry per id, in TypeScript's union order), footprint 5302, overlap 5303, clashesAt 5304 (one
+  scrub step), sweep 5305 (the whole change, all samples, in one call; the TypeScript keys the pairs by id as before),
+  moveMatrix 5306, spikes 5307 (scene a's pieces on stage, with the stage frame), rectangleOf 5308 (null when not a rectangle).
+  The pieces go across as one table of 15 numbers a piece (footprint, base pose, scene a's pose, scene b's pose).
+- Checks: `stage/src/transitionsWasm.check.ts`: 206,994 comparisons, 101,828 answers from the module (52,301 clashes among
+  them), 0 differences against `transitionsTs` (the `...Ts` bodies) and `transitionsMain.ref.ts` (main's file, frozen).
+  Seeded inputs: overlapping, touching and disjoint pieces, quarter and odd turns, zero, negative and NaN sizes, 40 pieces,
+  ids missing from one scene, ids that are not pieces, flown-out poses, NaN coordinates, sweeps at steps 0, 1, 2, 2.5, 10,
+  24 and NaN. The editor's `transitions.check.ts` passes.
+- Timings (best of three warm, Node): sweep of 40 pieces TypeScript 7,326 µs, module 792 µs; one scrub step (clashesAt, 40
+  pieces) 280 against 32 µs; spikes of 40 pieces 7.6 against 7.8 µs; posesAt of 40 pieces 3.9 against 6.7 µs; overlap of
+  two quads 0.30 against 0.73 µs.
+- Weak points: posesAt and overlap are slower in the module than in TypeScript: each call crosses a table, and the
+  arithmetic is a few dozen operations. The editor calls overlap from nowhere (only the check does); the scrub step runs
+  clashesAt, which does its overlap tests inside the module. posesAt is one call a scrub step beside clashesAt; a later
+  port could fold posesAt into clashesAt.
+- Left as TypeScript: sceneDiff (it words the shift plot's rows through the caller's `format`), spikeLegs, isStill,
+  crewEstimate and the turn and distance helpers. They are a few lines each and build strings.
+- Not handled: a piece id that is an inherited key of a plain object ("constructor", "toString") reads the inherited
+  value in the TypeScript bodies, and the table reads it as NaN. The checks use no such ids.
