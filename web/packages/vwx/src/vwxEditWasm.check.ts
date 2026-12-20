@@ -94,7 +94,7 @@ import { cameraRecordThrough, keptPart, linearDimension, radialMappingOf, sheetH
 import { meshRecords, readClipboard, readTexture, Session, standExtrude, standSweep } from "./edit.ts";
 import { extrudeShell, meshShell } from "./builtins.ts";
 import { decodeShape, readRectFrame, rectCorners } from "./geometry.ts";
-import { contourAt } from "./contours.ts";
+import { contourAtTs as contourAt } from "./contours.ts";
 import { wasm } from "./wasm.ts";
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));

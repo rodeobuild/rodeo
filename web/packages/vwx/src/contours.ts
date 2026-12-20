@@ -5,6 +5,9 @@
 // hundred-thousandth of a millimetre: across the edges triangles share, and where a corner of one
 // lies on another's edge (as cut solids' triangles often do).
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** crossings this close (mm) are one */
 const WELD = 1e-5;
 /** points along a chain closer than this (mm) are one point */
@@ -20,8 +23,15 @@ export interface Contour {
   closed: boolean;
 }
 
-/** The chains where the plane `axis` = `at` cuts `tris` (9 numbers a triangle). */
+/** The chains where the plane `axis` = `at` cuts `tris` (9 numbers a triangle): vwx.wasm's op 918 (edit_section.rs), else contourAtTs. */
 export function contourAt(tris: ArrayLike<number>, axis: Axis, at: number): Contour[] {
+  const out = wasm.call(918, [tris, axis, at]);
+  if (out === NO_WASM) return contourAtTs(tris, axis, at);
+  return (out as { points: Float64Array; closed: boolean }[]).map((c) => ({ points: Array.from(c.points), closed: c.closed }));
+}
+
+/** contourAt in TypeScript: the reference the module is checked against (contoursWasm.check.ts). */
+export function contourAtTs(tris: ArrayLike<number>, axis: Axis, at: number): Contour[] {
   const crossing = new Map<string, number[]>();
   const links = new Map<string, string[]>();
   const link = (a: string, b: string): void => {
