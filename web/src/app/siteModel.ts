@@ -16,53 +16,51 @@ import { isDerivedId } from "./scene.ts";
 import {
   SLOPE_CATEGORIES,
   nearestOnContours,
-  placedStations,
   type ContourLine,
   type PlacedLabel,
   type SculptReach,
   type SwaleShape,
   alignedHeights,
   drapedFaces,
-  bandPieces,
   borderRings,
   boundaryPoints,
   boxOf,
-  cellFace,
-  cellHeight,
-  columnFaces,
   contourLevels,
   contourLines,
-  cutAndFill,
-  differenceSurface,
   ELEVATION_BANDS,
-  facesByBand,
   flowArrows,
-  gappedLine,
-  gridCells,
   heightLookup,
   heightRange,
   labelPlace,
-  labelStations,
-  lineLength,
   contourStep,
   niceInterval,
   onlyGradeLimits,
   packPoints,
-  skirtFaces,
-  slopeBand,
   smoothed,
-  surfaceFigures,
   surfaceOf,
-  terracedFaces,
   terrainChain,
   unpackPoints,
-  volumeAbove,
   type HeightAt,
   type ModifierKind,
   type Pt3,
   type SiteModifier,
   type Surface,
 } from "@rodeo.build/site/siteModelShapes";
+import {
+  automaticStationsOf,
+  contourLevelLines,
+  contourPlan,
+  figureNumbers,
+  planBands,
+  SLOT_ELEVATION,
+  SLOT_SKIRT,
+  SLOT_SLOPE,
+  SLOT_TERRAIN,
+  SOLID_STYLE,
+  solidParts as solidPartList,
+  stripeParts,
+  type PlanItems,
+} from "@rodeo.build/site/siteModelParts";
 import { dropHeldGround, heightsAtHeld } from "@rodeo.build/site/heldGround";
 import { layerScaleOf } from "./spaces.ts";
 import { createSnapshot } from "./siteSnapshot.ts";
@@ -173,13 +171,8 @@ const ARROW_MILS = 3;
 /** the striped border's weight, mils, and the length of its stripes on paper, mm */
 const STRIPE_MILS = 28;
 const STRIPE_MM = 4;
-const MAX_STRIPES = 600;
-/** the most cells a 3D grid draws: past this they're wider than asked */
-const MAX_GRID_CELLS = 40000;
 /** the most points a model from a boundary takes */
 const MAX_BOUNDARY_POINTS = 150000;
-/** how far apart heights must be, mm, for a 2D cut and fill area to show */
-const CUT_FILL_TOLERANCE = 1;
 
 const COLOUR = {
   line: "#000000",
@@ -411,8 +404,6 @@ function buildTerrain(sourceText: string, borderText: string, appliedText: strin
 export const pen = (colour: number, mils: number, lineStyle = 2): Look => ({ ...store.drawAttrs, fillPattern: 0, lineStyle, lineWeight: mils, penFore: colour });
 export const solid = (colour: number, opacity = 100): Look => ({ ...store.drawAttrs, fillPattern: 1, fillFore: colour, fillBack: colour, fillOpacity: opacity, lineStyle: 0 });
 
-const planeRing = (ring: readonly Pt3[]): Pt[] => ring.map((p) => ({ x: p[0], y: p[1] }));
-
 const elevationLevels = (min: number, max: number): number[] => Array.from({ length: ELEVATION_BANDS - 1 }, (_, i) => min + ((max - min) * (i + 1)) / ELEVATION_BANDS);
 
 const levelsOf = (m: Model): readonly { readonly z: number; readonly major: boolean }[] =>
@@ -448,27 +439,21 @@ export function contourCurves(doc: VwxDocument, layerIds: ReadonlySet<string>): 
     const surface = display === "Existing Only" ? t.existing : t.proposed;
     const layer = doc.layers().find((l) => l.id === m.layerId);
     const className = doc.object(m.id)?.className || "None";
-    for (const level of levelsOf(m)) {
-      const name = formatLength(level.z, doc.info.units);
-      for (const line of contourLines(surface, level.z)) {
-        if (line.points.length < 2) continue;
-        const shape: Shape = { kind: "polyline", points: [...line.points], closed: line.closed, bbox: null };
-        out.push({ layerId: m.layerId, className, z: level.z + (layer?.elevation ?? 0), color: COLOUR.line, scale: layer?.scale || 1, shape, name });
-      }
-    }
+    const levels = levelsOf(m);
+    const names = levels.map((level) => formatLength(level.z, doc.info.units));
+    eachItem(contourLevelLines(surface, levels.map((level) => level.z)), 3, 1, (meta, pts) => {
+      if (pts.length < 2) return;
+      const level = levels[meta[2]];
+      const shape: Shape = { kind: "polyline", points: pts, closed: meta[0] === 1, bbox: null };
+      out.push({ layerId: m.layerId, className, z: level.z + (layer?.elevation ?? 0), color: COLOUR.line, scale: layer?.scale || 1, shape, name: names[meta[2]] });
+    });
   }
   return out;
 }
 
 /** How far along a contour its labels go when they're left to place themselves. */
 function automaticStations(m: Model, line: ContourLine, major: boolean, width: number): number[] {
-  const labels = String(m.value(FIELD.labels));
-  if (labels !== "Major and minor contours" && !(labels === "Major contours" && major)) return [];
-  const length = lineLength(line);
-  if (length < width * 3) return [];
-  const minDistance = numberOf(m, FIELD.minDistance);
-  const most = Math.max(1, Math.floor(numberOf(m, FIELD.maxLabels)));
-  return labelStations(line, Math.max(1, Math.min(most, minDistance > 0 ? Math.floor(length / minDistance) : most)));
+  return automaticStationsOf(line, major, width, autoLabelsOf(m), numberOf(m, FIELD.minDistance), numberOf(m, FIELD.maxLabels));
 }
 
 /** The labels a model has been given by hand; null when they place themselves. */
@@ -482,7 +467,34 @@ export function placedLabelsOf(m: Model): PlacedLabel[] | null {
   }
 }
 
-/** What the model draws in plan. */
+/** How many numbers an item of a plan takes in siteModelParts' lists (contourPlan's). */
+const PLAN_STRIDE = 6;
+
+/** A width of a contour label, mm: its text's characters, each a share of the label's height, and a height more. */
+const labelWidth = (text: string, height: number): number => text.length * height * LABEL_WIDTH + height;
+
+/** The labels that place themselves, as the model's setting says: 0 none, 1 every contour, 2 the major contours only. */
+const autoLabelsOf = (m: Model): 0 | 1 | 2 => {
+  const labels = String(m.value(FIELD.labels));
+  return labels === "Major and minor contours" ? 1 : labels === "Major contours" ? 2 : 0;
+};
+
+/** Each item of a list from siteModelParts, in turn: its meta numbers, and its points (the count at countAt of meta). */
+function eachItem(items: PlanItems, stride: number, countAt: number, visit: (meta: readonly number[], pts: Pt[]) => void): void {
+  let p = 0;
+  for (let k = 0; k < items.meta.length; k += stride) {
+    const meta = Array.from(items.meta.subarray(k, k + stride));
+    const pts: Pt[] = [];
+    for (let i = 0; i < meta[countAt]; i++) {
+      pts.push({ x: items.pts[p], y: items.pts[p + 1] });
+      p += 2;
+    }
+    visit(meta, pts);
+  }
+}
+
+/** What the model draws in plan: its analysis bands and triangles, its contours with their labels (from siteModelParts),
+ * then its flow arrows and border, which stay here. */
 function planParts(s: EditSession, m: Model, t: Terrain, range: { min: number; max: number }): { shapes: NewShape[]; looks: Look[] } {
   const shapes: NewShape[] = [];
   const looks: Look[] = [];
@@ -499,53 +511,60 @@ function planParts(s: EditSession, m: Model, t: Terrain, range: { min: number; m
   const mainAt = display === "Existing Only" ? t.existingAt : t.proposedAt;
   const scale = layerScaleOf(m.layerId);
   const textHeight = LABEL_MM * scale;
-  // the analysis colours, under the rest
-  if (style === "2D Contours (Colored Elevations)") {
-    for (const piece of bandPieces(main, elevationLevels(range.min, range.max))) add({ kind: "polygon", points: planeRing(piece.ring), closed: true }, solid(colour(ELEVATION_COLOURS[piece.band])));
-  }
   const triangles = style.startsWith("2D Triangle");
-  if (style.includes("Colored Slopes")) {
-    for (const [band, faces] of facesByBand(main, slopeBand)) {
-      for (const f of faces) add({ kind: "polygon", points: [{ x: f[0], y: f[1] }, { x: f[3], y: f[4] }, { x: f[6], y: f[7] }], closed: true }, solid(colour(SLOPE_COLOURS[band])));
-    }
-  }
-  if (m.value(FIELD.cutFill) === true && t.modified) {
-    const diff = differenceSurface(t.existing, t.proposed, t.existingAt, t.proposedAt, t.border);
-    if (diff) {
-      for (const piece of bandPieces(diff, [-CUT_FILL_TOLERANCE, CUT_FILL_TOLERANCE])) {
-        if (piece.band !== 1) add({ kind: "polygon", points: planeRing(piece.ring), closed: true }, solid(colour(piece.band === 0 ? COLOUR.cut : COLOUR.fill), 50));
-      }
-    }
-  }
-  if (triangles) {
-    for (const surface of both ? [t.existing, t.proposed] : [main]) {
-      const look = pen(colour(both && surface === t.existing ? COLOUR.faint : COLOUR.line), MINOR_MILS);
-      for (const f of facesByBand(surface, () => 0).get(0) ?? []) add({ kind: "polygon", points: [{ x: f[0], y: f[1] }, { x: f[3], y: f[4] }, { x: f[6], y: f[7] }], closed: true }, look);
-    }
-  } else {
+  // the analysis colours, the cut and fill, and the triangles, under the rest
+  const bands = planBands(t.existing, t.proposed, {
+    mainIsExisting: display === "Existing Only",
+    rangeMin: range.min,
+    rangeMax: range.max,
+    elevation: style === "2D Contours (Colored Elevations)",
+    slope: style.includes("Colored Slopes"),
+    cutFill: m.value(FIELD.cutFill) === true && t.modified,
+    triangles,
+    both,
+    border: t.border ?? null,
+  });
+  eachItem(bands, 3, 2, (meta, ring) => {
+    const [kind, band] = meta;
+    if (kind === 0) add({ kind: "polygon", points: ring, closed: true }, solid(colour(ELEVATION_COLOURS[band])));
+    else if (kind === 1) add({ kind: "polygon", points: ring, closed: true }, solid(colour(SLOPE_COLOURS[band])));
+    else if (kind === 2) add({ kind: "polygon", points: ring, closed: true }, solid(colour(band === 0 ? COLOUR.cut : COLOUR.fill), 50));
+    else add({ kind: "polygon", points: ring, closed: true }, pen(colour(band === 1 ? COLOUR.faint : COLOUR.line), MINOR_MILS));
+  });
+  if (!triangles) {
     const levels = levelsOf(m);
     const dashed = s.doc.lineTypes().find((x) => x.dashes.length > 0)?.style;
     const placed = placedLabelsOf(m);
     const showLabels = String(m.value(FIELD.labels)) !== "None";
-    const contours = (surface: Surface, at: HeightAt, faint: boolean, labelled: boolean): void => {
-      const look = (major: boolean): Look => pen(colour(faint ? COLOUR.faint : COLOUR.line), major ? MAJOR_MILS : MINOR_MILS, faint ? (dashed ?? 2) : 2);
-      for (const level of levels) {
-        const text = formatLength(level.z, units);
-        const width = text.length * textHeight * LABEL_WIDTH + textHeight;
-        const lines = linesAt(m, surface, level.z);
-        const byHand = placed && labelled && showLabels ? placedStations(lines, placed.filter((l) => Math.abs(l.z - level.z) < LEVEL_TOLERANCE)) : null;
-        lines.forEach((line, i) => {
-          const stations = byHand ? byHand[i] : placed || !labelled ? [] : automaticStations(m, line, level.major, width);
-          for (const piece of gappedLine(line, stations, width)) add({ kind: "polygon", points: [...piece.points], closed: piece.closed }, look(level.major));
-          for (const at2 of stations) {
-            const place = labelPlace(line, at2, at);
-            add({ kind: "text", at: place.at, text, height: textHeight, hAlign: 2, vAlign: 3, angle: place.angle } as NewShape, { fillPattern: 0 });
-          }
-        });
-      }
+    const texts = levels.map((level) => formatLength(level.z, units));
+    const planLevels = levels.map((level, i) => ({ z: level.z, major: level.major, width: labelWidth(texts[i], textHeight) }));
+    const contours = (surface: Surface, faint: boolean, labelled: boolean): void => {
+      // by hand where the labels were placed, none where they were not wanted, else as the model places them
+      const stations = placed !== null && labelled && showLabels ? 1 : placed !== null || !labelled ? 2 : 0;
+      const items = contourPlan(surface, {
+        levels: planLevels,
+        smooth: style === "2D Contours (Smoothed)",
+        stations,
+        auto: autoLabelsOf(m),
+        minDistance: numberOf(m, FIELD.minDistance),
+        maxLabels: numberOf(m, FIELD.maxLabels),
+        placed: placed ?? [],
+        tolerance: LEVEL_TOLERANCE,
+        faint,
+      });
+      eachItem(items, PLAN_STRIDE, 3, (meta, pts) => {
+        const [kind, look, level, , closed, angle] = meta;
+        if (kind === 0) {
+          const faintLook = look >= 2;
+          const major = look % 2 === 1;
+          add({ kind: "polygon", points: pts, closed: closed === 1 }, pen(colour(faintLook ? COLOUR.faint : COLOUR.line), major ? MAJOR_MILS : MINOR_MILS, faintLook ? (dashed ?? 2) : 2));
+        } else {
+          add({ kind: "text", at: pts[0], text: texts[level], height: textHeight, hAlign: 2, vAlign: 3, angle } as NewShape, { fillPattern: 0 });
+        }
+      });
     };
-    if (display === "Existing Only" || both) contours(t.existing, t.existingAt, both, !both);
-    if (display !== "Existing Only") contours(t.proposed, t.proposedAt, false, true);
+    if (display === "Existing Only" || both) contours(t.existing, both, !both);
+    if (display !== "Existing Only") contours(t.proposed, false, true);
   }
   if (m.value(FIELD.flow) === true) {
     const look = pen(colour(COLOUR.pad), ARROW_MILS);
@@ -558,118 +577,120 @@ function planParts(s: EditSession, m: Model, t: Terrain, range: { min: number; m
   return { shapes, looks };
 }
 
-/** Adds what the model draws in 3D, its ids. */
+/** The 3D style as siteModelParts' code. */
+function solidStyleOf(style: string): number {
+  if (style === "3D Mesh") return SOLID_STYLE.mesh;
+  if (style === "3D Mesh (Colored Elevation)") return SOLID_STYLE.meshElevation;
+  if (style === "3D Mesh (Colored Slope)") return SOLID_STYLE.meshSlope;
+  if (style.includes("Grid")) {
+    if (style === "3D Grid") return SOLID_STYLE.grid;
+    if (style === "3D Grid (Colored Elevation)") return SOLID_STYLE.gridElevation;
+    if (style === "3D Grid (Colored Slope)") return SOLID_STYLE.gridSlope;
+    return SOLID_STYLE.columns;
+  }
+  if (style.startsWith("3D Extruded")) return style.includes("Colored") ? SOLID_STYLE.extrudedColoured : SOLID_STYLE.extruded;
+  return SOLID_STYLE.none;
+}
+
+/** The colour a 3D part's slot stands for (siteModelParts' slots). */
+function slotColour(slot: number): string {
+  if (slot === SLOT_SKIRT) return COLOUR.skirt;
+  if (slot === SLOT_TERRAIN) return COLOUR.terrain;
+  if (slot >= SLOT_SLOPE) return SLOPE_COLOURS[slot - SLOT_SLOPE];
+  return ELEVATION_COLOURS[slot - SLOT_ELEVATION];
+}
+
+/** Adds what the model draws in 3D (its faces by style, the skirt, the texture beds and the 3D contours): its ids. */
 function solidParts(s: EditSession, m: Model, t: Terrain, range: { min: number; max: number }, classIndex: number): string[] {
   const display = String(m.value(FIELD.display3d));
   if (display === "No 3D Display") return [];
   const style = String(m.value(FIELD.style3d));
-  const min = numberOf(m, FIELD.min);
-  const base = Math.min(min, range.min);
-  let surface = display === "Existing Only" ? t.existing : t.proposed;
-  if (display === "Cut and Fill") {
-    const diff = differenceSurface(t.existing, t.proposed, t.existingAt, t.proposedAt, t.border);
-    if (!diff) return [];
-    surface = { points: diff.points.map((p): Pt3 => [p[0], p[1], p[2] + base]), triangles: diff.triangles };
-  }
-  // the layer's elevation is added as they're made, and a plug-in object's drawing is lifted by it again when shown
-  const lift = -elevationOf(s.doc, m.layerId);
+  const mesh = style.startsWith("3D Mesh");
+  const contour3d = style === "3D Contours" || (mesh && m.value(FIELD.contour3d) === true);
   const colour = nearColour(s.doc);
+  // the layer's elevation is added as they're made, and a plug-in object's drawing is lifted by it again when shown
+  const made = solidPartList(t.existing, t.proposed, t.border ?? null, {
+    display: display === "Existing Only" ? 0 : display === "Cut and Fill" ? 2 : 1,
+    style: solidStyleOf(style),
+    mesh,
+    contours: contour3d,
+    skirt: m.value(FIELD.skirt) === true,
+    min: numberOf(m, FIELD.min),
+    rangeMin: range.min,
+    lift: -elevationOf(s.doc, m.layerId),
+    interval: numberOf(m, FIELD.interval),
+    offset: numberOf(m, FIELD.offset),
+    gridSpacing: numberOf(m, FIELD.gridSpacing),
+  });
+  if (made.none) return [];
   const parts: number[][][] = [];
   const looks: Look[] = [];
-  const part = (faces: number[][], css: string): void => {
-    if (!faces.length) return;
-    parts.push(faces);
-    looks.push(solid(colour(css)));
-  };
-  const heights = heightRange(surface);
-  const levels = elevationLevels(heights.min, heights.max);
-  const bandFor = (z: number): number => levels.filter((l) => l <= z).length;
-  const byBand = (entries: readonly { band: number; face: number[] }[], colours: readonly string[]): void => {
-    const groups = new Map<number, number[][]>();
-    for (const e of entries) {
-      const list = groups.get(e.band);
-      if (list) list.push(e.face);
-      else groups.set(e.band, [e.face]);
+  let at = 0;
+  let face = 0;
+  for (let g = 0; g < made.groups.length; g += 2) {
+    const list: number[][] = [];
+    for (let i = 0; i < made.groups[g + 1]; i++) {
+      const size = made.sizes[face++];
+      list.push(Array.from(made.faces.subarray(at, at + size)));
+      at += size;
     }
-    for (const [band, faces] of groups) part(faces, colours[band]);
-  };
-  const mesh = style.startsWith("3D Mesh");
-  if (style === "3D Mesh") part(facesByBand(surface, () => 0, lift).get(0) ?? [], COLOUR.terrain);
-  else if (style === "3D Mesh (Colored Elevation)") byBand(bandPieces(surface, levels).map((p) => ({ band: p.band, face: p.ring.flatMap((q) => [q[0], q[1], q[2] + lift]) })), ELEVATION_COLOURS);
-  else if (style === "3D Mesh (Colored Slope)") for (const [band, faces] of facesByBand(surface, slopeBand, lift)) part(faces, SLOPE_COLOURS[band]);
-  else if (style.includes("Grid")) {
-    const box = boxOf(surface);
-    const spacing = Math.max(numberOf(m, FIELD.gridSpacing), Math.sqrt(((box.x1 - box.x0) * (box.y1 - box.y0)) / MAX_GRID_CELLS));
-    const cells = gridCells(heightLookup(surface), box, spacing);
-    if (style === "3D Grid") part(cells.map((c) => cellFace(c, lift)), COLOUR.terrain);
-    else if (style === "3D Grid (Colored Elevation)") byBand(cells.map((c) => ({ band: bandFor(cellHeight(c)), face: cellFace(c, lift) })), ELEVATION_COLOURS);
-    else if (style === "3D Grid (Colored Slope)") byBand(cells.map((c) => ({ band: slopeBand(c.corners[0], c.corners[1], c.corners[2]), face: cellFace(c, lift) })), SLOPE_COLOURS);
-    else part(cells.flatMap((c) => columnFaces(c, base, lift)), COLOUR.terrain);
-  } else if (style.startsWith("3D Extruded")) {
-    const contours = contourLevels(heights.min, heights.max, numberOf(m, FIELD.interval), 0, numberOf(m, FIELD.offset)).map((l) => l.z);
-    const faces = terracedFaces(surface, contours, base, lift);
-    if (style.includes("Colored")) byBand(faces.map((f) => ({ band: Math.min(ELEVATION_BANDS - 1, Math.floor((f.band / (contours.length + 1)) * ELEVATION_BANDS)), face: f.face })), ELEVATION_COLOURS);
-    else part(faces.map((f) => f.face), COLOUR.terrain);
+    parts.push(list);
+    looks.push(solid(colour(slotColour(made.groups[g]))));
   }
-  if (mesh && display !== "Cut and Fill" && m.value(FIELD.skirt) === true) part(skirtFaces(surface, base, lift), COLOUR.skirt);
   const ids = parts.length ? s.addMeshes(m.layerId, parts, classIndex, looks) : [];
   if (mesh && display !== "Cut and Fill") {
     // a little over the ground, in their own class for its texture
-    const raised = lift + Math.max((heights.max - heights.min) / 300, 5);
-    const at = surface === t.existing ? t.existingAt : t.proposedAt;
+    const surface = display === "Existing Only" ? t.existing : t.proposed;
+    const at2 = surface === t.existing ? t.existingAt : t.proposedAt;
     for (const bed of (JSON.parse(String(m.value(FIELD.applied) || "[]")) as SiteModifier[]).filter((x) => x.kind === "bed")) {
-      const faces = drapedFaces(surface, at, bed.ring, raised);
+      const faces = drapedFaces(surface, at2, bed.ring, made.raised);
       if (!faces.length) continue;
       const [id] = s.addMeshes(m.layerId, [faces], bed.classIndex ?? classIndex, solid(bed.colour ?? colour(MODIFIER_TYPES.bed.colour)));
       s.setObjectTexture(id, WHOLE_OBJECT, { texture: TEXTURE_BY_CLASS });
       ids.push(id);
     }
   }
-  if (style === "3D Contours" || (mesh && m.value(FIELD.contour3d) === true)) {
+  if (contour3d) {
     const polys: { points: number[]; closed: boolean }[] = [];
-    for (const level of contourLevels(heights.min, heights.max, numberOf(m, FIELD.interval), 0, numberOf(m, FIELD.offset))) {
-      for (const line of contourLines(surface, level.z)) polys.push({ points: line.points.flatMap((p) => [p.x, p.y, level.z + lift]), closed: line.closed });
+    let p = 0;
+    for (let k = 0; k < made.lines.length; k += 2) {
+      const count = made.lines[k + 1];
+      const points = Array.from(made.linePts.subarray(p, p + count * 3));
+      p += count * 3;
+      polys.push({ points, closed: made.lines[k] === 1 });
     }
     if (polys.length) ids.push(s.add3DPolygons(m.layerId, polys, classIndex));
   }
   return ids;
 }
 
-/** A red and white border, to say that the model hasn't caught up with its modifiers. */
+/** A border's striped ring and its red stripes (siteModelParts' rings and pieces). */
 function stripes(s: EditSession, m: Model, surface: Surface, classIndex: number): string[] {
   const colour = nearColour(s.doc);
-  const rings = borderRings(surface);
   const shapes: NewShape[] = [];
   const looks: Look[] = [];
   const red = pen(colour(COLOUR.stale), STRIPE_MILS);
-  for (const ring of rings) {
-    shapes.push({ kind: "polygon", points: ring, closed: true });
-    looks.push(pen(colour(COLOUR.back), STRIPE_MILS));
-    const line = { points: ring, closed: true };
-    const length = lineLength(line);
-    const stripe = Math.max(STRIPE_MM * layerScaleOf(m.layerId), length / MAX_STRIPES);
-    const count = Math.max(2, Math.floor(length / stripe / 2));
-    for (const piece of gappedLine(line, labelStations(line, count), length / count / 2)) {
-      shapes.push({ kind: "polygon", points: [...piece.points], closed: false });
+  eachItem(stripeParts(surface, { stripe: STRIPE_MM * layerScaleOf(m.layerId) }), 2, 1, (meta, pts) => {
+    if (meta[0] === 0) {
+      shapes.push({ kind: "polygon", points: pts, closed: true });
+      looks.push(pen(colour(COLOUR.back), STRIPE_MILS));
+    } else {
+      shapes.push({ kind: "polygon", points: pts, closed: false });
       looks.push(red);
     }
-  }
+  });
   return s.addObjects(m.layerId, shapes, classIndex, looks);
 }
 
 function figures(s: EditSession, m: Model, t: Terrain): void {
   const units = s.doc.info.units;
   const datum = numberOf(m, FIELD.datum);
-  const was = surfaceFigures(t.existing);
-  const now = t.modified ? surfaceFigures(t.proposed) : was;
-  const before = volumeAbove(t.existing, datum);
-  const after = t.modified ? volumeAbove(t.proposed, datum) : before;
-  const { cut, fill } = t.modified ? cutAndFill(t.existingAt, t.proposedAt, boxOf(t.existing)) : { cut: 0, fill: 0 };
+  const [projected, area, nowArea, before, after, cut, fill] = figureNumbers(t.existing, t.proposed, t.modified, datum);
   const net = fill - cut;
   const set = (field: string, text: string): void => s.setRecordField(m.id, m.format, field, text);
-  set(FIELD.projected, formatArea(was.projected, units));
-  set(FIELD.areaExisting, formatArea(was.area, units));
-  set(FIELD.areaProposed, formatArea(now.area, units));
+  set(FIELD.projected, formatArea(projected, units));
+  set(FIELD.areaExisting, formatArea(area, units));
+  set(FIELD.areaProposed, formatArea(nowArea, units));
   set(FIELD.volumeExisting, formatVolume(before, units));
   set(FIELD.volumeProposed, formatVolume(after, units));
   set(FIELD.cut, formatVolume(cut, units));
