@@ -644,13 +644,15 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       segmentsOf,
       line,
     });
-    // the file's circles, ellipses, trimmed curves and indexed poly curves read ahead, so their points are computed in one call per
-    // flush (not one per curve); a composite curve, and anything not read ahead, is read as the walk meets it, as before
+    // the file's circles, ellipses, trimmed curves, indexed poly curves and composite curves read ahead, so their points are computed
+    // in one call per flush (not one per curve); anything not read ahead is read as the walk meets it, as before
     curves.gather([
       ...ids(lib.IFCCIRCLE),
       ...ids(lib.IFCELLIPSE),
       ...ids(lib.IFCTRIMMEDCURVE),
       ...ids(lib.IFCINDEXEDPOLYCURVE),
+      ...ids(lib.IFCCOMPOSITECURVE),
+      ...ids(lib.IFC2DCOMPOSITECURVE),
     ]);
 
     // what holds what: an element's spatial container, and a part's whole

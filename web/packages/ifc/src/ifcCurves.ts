@@ -232,10 +232,11 @@ export interface CurveReader {
    */
   pieces(id: number): CurvePiece[] | null;
   /**
-   * Reads the curves of these ids before the walk (a circle, an ellipse, a trimmed curve, an indexed poly curve). Their points are
-   * queued, not computed: the first points asked for compute every queued point in one call to ifc.wasm (op 28 for the circles'
-   * points, op 27 for the arcs). A later curves(id) for a gathered id answers from this read, and adds what it skipped, as the
-   * read itself would have. An id not gathered is read at the call, as before.
+   * Reads the curves of these ids before the walk (a circle, an ellipse, a trimmed curve, an indexed poly curve, a composite curve).
+   * Their points are queued, not computed: the first points asked for compute every queued point in one call to ifc.wasm (op 28 for
+   * the circles' points, op 27 for the arcs). A composite's points are asked for only when its id is first read, so it adds no flush
+   * of its own. A later curves(id) for a gathered id answers from this read, and adds what it skipped, as the read itself would have.
+   * An id not gathered is read at the call, as before.
    */
   gather(ids: number[]): void;
 }
@@ -247,6 +248,18 @@ interface Slot {
 
 /** A queued job: a circle's or an ellipse's points through their frame, or one arc through its three points. */
 type Job = { f: Frame; local: number[][]; slot: Slot } | { arc: number[][]; slot: Slot };
+
+/** What a gather reads without asking for points: the composite curves it queued (each one's points wait for the flush). */
+interface LazyLog {
+  pending: Curve[];
+}
+
+/** The gathered answer of one id: its curves, the skips its read made, and the composite curves whose none is not yet counted. */
+interface Gathered {
+  curves: Curve[];
+  skips: Record<string, number>;
+  pending: Curve[];
+}
 
 /**
  * The batched answers of a flush: the frame jobs in one call (op 28), the arc jobs in one call (op 27). Each slot is filled with what
@@ -284,15 +297,35 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
   const frames = new Map<number, Frame | null>();
   // the points still to compute (see flushJobs), and the curves read ahead by gather with what each one skipped
   let queue: Job[] = [];
-  const gathered = new Map<number, { curves: Curve[]; skips: Record<string, number> }>();
+  const gathered = new Map<number, Gathered>();
+  /** every queued point computed now, in one flush */
+  const flushAll = (): void => {
+    if (!queue.length) return;
+    const jobs = queue;
+    queue = [];
+    flushJobs(jobs);
+  };
   /** the points of a slot, computed by the queue's flush if it is not yet filled */
   const ready = (slot: Slot): number[][] => {
-    if (slot.out === null) {
-      const jobs = queue;
-      queue = [];
-      flushJobs(jobs);
-    }
+    if (slot.out === null) flushAll();
     return slot.out as number[][];
+  };
+  /**
+   * A gathered id's pending composites, once its points are asked for: one flush for the whole queue, then each composite under two
+   * points is counted as the per-curve read counts it and taken out of the id's curves.
+   */
+  const finishPending = (hit: Gathered): void => {
+    if (!hit.pending.length) return;
+    flushAll();
+    const dead = new Set<Curve>();
+    for (const c of hit.pending) {
+      if (c.kind === "poly" && c.points.length < 2) {
+        dead.add(c);
+        hit.skips["composite curve with no polyline segments"] = (hit.skips["composite curve with no polyline segments"] ?? 0) + 1;
+      }
+    }
+    if (dead.size) hit.curves = hit.curves.filter((c) => !dead.has(c));
+    hit.pending = [];
   };
   /** a polyline curve whose points are `build()`, asked for when first read (so the points can wait for the flush) */
   const deferredPoly = (build: () => number[][], closed: boolean): Curve => {
@@ -545,7 +578,12 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
     return [{ kind: "poly", points: pts, closed: false }];
   }
 
-  function curvesOf(id: number, depth: number): Curve[] {
+  /**
+   * the curves of an item. With `lazy` (a gather), a composite curve's points are not asked for here: its curve is queued in the
+   * log with the array it answers with, so the points wait for the flush, and its none (under two points) is counted when the
+   * gathered id is first asked for (see finishLazy). Without it, as before, the composite is read through at the call.
+   */
+  function curvesOf(id: number, depth: number, lazy: LazyLog | null): Curve[] {
     if (depth > 6) return none("curve nested too deep");
     const t = typeOf(id);
     const a = line(id);
@@ -602,17 +640,26 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
       case "IFC2DCOMPOSITECURVE": {
         // its segments one after another (IFC 2x's 2D composite curve is the same entity, in the plane): an IFC4X3 curve segment (its own placement and parent curve), or an
         // IFC4 composite segment on a parent curve, reversed where it runs against the curve
-        const pts: number[][] = [];
+        // the segments' curves in order; a segment on a parent curve reversed where it runs against it (the points are asked for below)
+        const sources: Curve[] = [];
         for (const s of (a.Segments as unknown[]) ?? []) {
           const sid = refId(s);
           if (sid === null) continue;
-          let sources: Curve[];
-          if (typeOf(sid) === "IFCCURVESEGMENT") sources = segmentCurves(sid);
+          if (typeOf(sid) === "IFCCURVESEGMENT") sources.push(...segmentCurves(sid));
           else {
             const parent = refId(line(sid).ParentCurve);
             const same = boolOf(line(sid).SameSense);
-            sources = parent === null ? [] : curvesOf(parent, depth + 1).map((c) => (c.kind === "poly" && !same ? { ...c, points: [...c.points].reverse() } : c));
+            if (parent === null) continue;
+            for (const c of curvesOf(parent, depth + 1, lazy)) {
+              if (c.kind !== "poly" || same) sources.push(c);
+              else if (lazy) sources.push(deferredPoly(() => [...c.points].reverse(), c.closed));
+              else sources.push({ ...c, points: [...c.points].reverse() });
+            }
           }
+        }
+        // the points: each source's in order, a point equal to the one before it dropped (to 1e-6 mm)
+        const dedupe = (): number[][] => {
+          const pts: number[][] = [];
           for (const c of sources) {
             if (c.kind !== "poly") continue;
             for (const p of c.points) {
@@ -620,9 +667,19 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
               if (!last || last.some((v, k) => Math.abs(v - p[k]) > 1e-6)) pts.push(p);
             }
           }
+          return pts;
+        };
+        if (!lazy) {
+          const pts = dedupe();
+          if (pts.length < 2) return none("composite curve with no polyline segments");
+          return [{ kind: "poly", points: pts, closed: false }];
         }
-        if (pts.length < 2) return none("composite curve with no polyline segments");
-        return [{ kind: "poly", points: pts, closed: false }];
+        const curve = deferredPoly(() => {
+          const pts = dedupe();
+          return pts.length < 2 ? [] : pts;
+        }, false);
+        lazy.pending.push(curve);
+        return [curve];
       }
       case "IFCCIRCLE": {
         const pos = refId(a.Position);
@@ -695,7 +752,7 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
         const out: Curve[] = [];
         for (const e of (a.Elements as unknown[]) ?? []) {
           const eid = refId(e);
-          if (eid !== null) out.push(...curvesOf(eid, depth + 1));
+          if (eid !== null) out.push(...curvesOf(eid, depth + 1, lazy));
         }
         return out;
       }
@@ -805,8 +862,9 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
     frame: (id: number) => frameOf(id),
     curves: (id: number) => {
       const hit = gathered.get(id);
-      if (!hit) return curvesOf(id, 0);
-      // what the read skipped is counted each time it is asked for, as the read itself would count it
+      if (!hit) return curvesOf(id, 0, null);
+      // a composite's none is counted when the points are first asked for; what the read skipped is counted each time it is asked for
+      finishPending(hit);
       for (const [why, n] of Object.entries(hit.skips)) skipped[why] = (skipped[why] ?? 0) + n;
       return hit.curves;
     },
@@ -816,7 +874,8 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
       for (const id of ids) {
         if (gathered.has(id)) continue;
         const before = { ...skipped };
-        const cs = curvesOf(id, 0);
+        const log: LazyLog = { pending: [] };
+        const cs = curvesOf(id, 0, log);
         // the skips are kept with the curves, and counted when they are read; the counter goes back to what it was
         const skips: Record<string, number> = {};
         for (const [why, n] of Object.entries(skipped)) if (n !== (before[why] ?? 0)) skips[why] = n - (before[why] ?? 0);
@@ -824,7 +883,7 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
           if (before[why] === undefined) delete skipped[why];
           else skipped[why] = before[why];
         }
-        gathered.set(id, { curves: cs, skips });
+        gathered.set(id, { curves: cs, skips, pending: log.pending });
       }
     },
   };
