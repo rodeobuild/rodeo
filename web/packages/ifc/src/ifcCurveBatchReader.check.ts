@@ -1,10 +1,13 @@
 // The whole IFC reader (parseIfc, read.ts) with the module off and on, over made-up IFC files: annotation curves in
 // placed representations (polylines, circles, trimmed curves by parameter and by point, indexed poly curves with arcs,
 // composite curves), space boundaries on curve-bounded planes and on surfaces of linear extrusion of open profiles.
-// The reading must come out equal to the bit, every file, both ways round. Run from web/:
+// The reading must come out equal to the bit, every file, both ways round. Then the public IFC samples under 2 MB (up to 40 of
+// them, IFC_SAMPLES or the scratch folder of public samples), read whole the same two ways. Run from web/:
 //   node --expose-gc --import tsx packages/ifc/src/ifcCurveBatchReader.check.ts </dev/null
 
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { IfcAPI } from "web-ifc";
 import { wasm } from "./wasm.ts";
@@ -169,5 +172,43 @@ check(wasm.inUse(), "the module is in use for the module-on reading");
 check(readBytes > 0, `the made-up files read to a result (${readBytes.toLocaleString("en")} characters of reading)`);
 check(boundaries > 0 && measuredBoundaries > 0, `space boundaries read and measured (${boundaries} read, ${measuredBoundaries} with an area)`);
 check(diffs === 0, `${FILES} made-up files read the same with the module off and on${first ? `: first differs at ${first}` : ""}`);
+
+// the public IFC samples, read whole by parseIfc with the module off and on (a file that is refused is refused the same way both ways)
+const SAMPLES = process.env.IFC_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/ifc");
+const samples: string[] = [];
+const walk = (dir: string): void => {
+  if (!existsSync(dir)) return;
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walk(p);
+    else if (/\.ifc$/i.test(name) && statSync(p).size <= 2_000_000) samples.push(p);
+  }
+};
+walk(SAMPLES);
+samples.sort();
+const SAMPLE_READS = Number(process.env.IFC_READER_SAMPLE_FILES ?? 40);
+let sampleDiffs = 0;
+let sampleFirst = "";
+let sampleRead = 0;
+const outcome = (bytes: Uint8Array): unknown => {
+  try {
+    return parseIfc(bytes, reader);
+  } catch (e) {
+    return { refused: String(e) };
+  }
+};
+for (const file of samples.slice(0, SAMPLE_READS)) {
+  const bytes = new Uint8Array(readFileSync(file));
+  await wasm.use(null);
+  const off = outcome(bytes);
+  await wasm.use(readFileSync(new URL("../ifc.wasm", import.meta.url)));
+  const on = outcome(bytes);
+  if (!isDeepStrictEqual(on, off)) {
+    sampleDiffs++;
+    if (!sampleFirst) sampleFirst = file.slice(SAMPLES.length + 1);
+  }
+  if (!("refused" in (off as object))) sampleRead++;
+}
+check(sampleDiffs === 0, `${Math.min(samples.length, SAMPLE_READS)} of ${samples.length} public IFC samples under 2 MB read the same with the module off and on (${sampleRead} read, the rest refused alike)${sampleFirst ? `: first differs at ${sampleFirst}` : ""}`);
 console.log(failures ? `${failures} check(s) failed` : "all checks passed");
 if (failures) process.exitCode = 1;

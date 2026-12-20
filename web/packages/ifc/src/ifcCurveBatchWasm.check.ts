@@ -4,10 +4,15 @@
 // degenerate, arcs through collinear points, 2D and 3D points, open and closed runs). The reader gets 300 made-up models
 // of placement chains, circles, ellipses, trimmed circles and lines (both senses, by parameter and by point), polylines,
 // indexed poly curves with lines and arcs, and composite curves; every curve and frame must come out equal to the bit.
+// The composite curves get 300 more made-up models (nested composites, senses both ways and left out, segments on every kind of
+// base curve, a segment on a point or on nothing, an empty composite, a cycle) and the public IFC samples (their curves, each
+// file's composites and placements). Each model is read with the module off and on, read ahead, half read ahead and none.
 // Run from web/ with a clean stdin:
 //   node --expose-gc --import tsx packages/ifc/src/ifcCurveBatchWasm.check.ts </dev/null
 
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { wasm } from "./wasm.ts";
 import { runLengthTs } from "./ifcBoundaries.ts";
@@ -289,10 +294,10 @@ END-ISO-10303-21;
 // how the reader is read ahead: nothing (every curve read as the walk meets it), the file's circles, ellipses, trimmed and indexed
 // curves (as read.ts gathers them), or only every other one of those (so the rest are read as the walk meets them)
 type Gathering = "none" | "types" | "half";
-const READ_AHEAD = new Set(["IFCCIRCLE", "IFCELLIPSE", "IFCTRIMMEDCURVE", "IFCINDEXEDPOLYCURVE"]);
+const READ_AHEAD = new Set(["IFCCIRCLE", "IFCELLIPSE", "IFCTRIMMEDCURVE", "IFCINDEXEDPOLYCURVE", "IFCCOMPOSITECURVE", "IFC2DCOMPOSITECURVE"]);
 
-function answers(text: string, placements: number[], curves: number[], how: Gathering): unknown {
-  const model = api.OpenModel(enc(text), { COORDINATE_TO_ORIGIN: false });
+function answers(bytes: Uint8Array, placements: number[], curves: number[], how: Gathering): unknown {
+  const model = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: false });
   try {
     const reader = curveReader(api, model, { mmPerLength: 1, radPerAngle: 1 });
     const ahead = curves.filter((id) => READ_AHEAD.has(api.GetNameFromTypeCode(api.GetLineType(model, id)).toUpperCase()));
@@ -312,26 +317,213 @@ function answers(text: string, placements: number[], curves: number[], how: Gath
   }
 }
 
-let modelBad = 0;
-let modelFirst = "";
-let curveSets = 0;
-for (let m = 0; m < MODELS; m++) {
-  const made = makeModel(20000 + m);
-  const at = (how: Gathering): unknown => answers(made.text, made.placements, made.curves, how);
+/**
+ * The reader's answers for one set of bytes under the four readings (the module off: the reference, then every variant; the module
+ * on: each variant again). Returns the number of variants that differ from the reference, and the first one that does.
+ */
+async function compareReadings(
+  label: string,
+  bytes: Uint8Array,
+  placements: number[],
+  curves: number[],
+): Promise<{ bad: number; first: string; want: unknown }> {
+  const at = (how: Gathering): unknown => answers(bytes, placements, curves, how);
   // the reference: the module off, each curve read as the walk meets it; every other variant must equal it, to the bit
   await wasm.use(null);
   const want = at("none");
   const off = [at("types"), at("half")];
   await wasm.use(readFileSync(new URL("../ifc.wasm", import.meta.url)));
   const on = [at("none"), at("types"), at("half")];
-  curveSets += made.curves.length + made.placements.length;
   const bad = [...off, ...on].findIndex((v) => !same(v, want));
-  if (bad >= 0) {
+  return { bad: bad >= 0 ? 1 : 0, first: bad >= 0 ? `${label} variant ${bad}` : "", want };
+}
+
+let modelBad = 0;
+let modelFirst = "";
+let curveSets = 0;
+for (let m = 0; m < MODELS; m++) {
+  const made = makeModel(20000 + m);
+  curveSets += made.curves.length + made.placements.length;
+  const r = await compareReadings(`model ${m}`, enc(made.text), made.placements, made.curves);
+  if (r.bad) {
     modelBad++;
-    if (!modelFirst) modelFirst = `model ${m} variant ${bad}`;
+    if (!modelFirst) modelFirst = r.first;
   }
 }
 report("curve reader, gathered or not, module off and on (curves, pieces, frames)", curveSets, modelBad, modelFirst);
+
+// ---- composite curves: nested, reversed, every segment kind, and the damaged ones ---------------------------------
+
+/** One made-up model of composite curves (see the list of kinds in its body); its curves are its composites and the curves they use. */
+function makeCompositeModel(seed: number): { text: string; placements: number[]; curves: number[]; composites: number[] } {
+  const rnd = generator(seed);
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
+  const out: string[] = [];
+  let next = 10;
+  const emit = (body: string): number => {
+    const id = next++;
+    out.push(`#${id}=${body};`);
+    return id;
+  };
+  const pointAt = (p: number[]): number => emit(`IFCCARTESIANPOINT(${list(p)})`);
+  const dirOf = (d: number[]): number => emit(`IFCDIRECTION(${list(d)})`);
+  const placements: number[] = [];
+  const axes: number[] = [];
+  for (let k = 0; k < 2 + Math.floor(rnd() * 3); k++) {
+    const loc = pointAt(rnd() < 0.2 ? [0, 0] : [coord(rnd, false), coord(rnd, false)]);
+    const ref = rnd() < 0.15 ? "$" : `#${dirOf(rnd() < 0.2 ? [0, 0] : [rnd() < 0.5 ? 1 : -1, rnd() < 0.5 ? 0 : 0.6])}`;
+    axes.push(emit(`IFCAXIS2PLACEMENT2D(#${loc},${ref})`));
+    placements.push(axes[axes.length - 1]);
+  }
+  const axis = (): number => pick(axes);
+  // the base curves a composite's segments can be on: circles, ellipses, trimmed circles and lines, polylines, indexed poly curves
+  const bases: number[] = [];
+  const parentLine = emit(`IFCLINE(#${pointAt([coord(rnd, false), coord(rnd, false)])},#${dirOf([1, rnd() < 0.5 ? 0 : 1])})`);
+  bases.push(parentLine);
+  for (let k = 0; k < 6 + Math.floor(rnd() * 4); k++) {
+    const kind = rnd();
+    if (kind < 0.2) bases.push(emit(`IFCCIRCLE(#${axis()},${real(rnd() < 0.1 ? 0 : 1 + rnd() * 600)})`));
+    else if (kind < 0.3) bases.push(emit(`IFCELLIPSE(#${axis()},${real(1 + rnd() * 400)},${real(rnd() < 0.1 ? 0 : 1 + rnd() * 400)})`));
+    else if (kind < 0.5) {
+      const c = emit(`IFCCIRCLE(#${axis()},${real(1 + rnd() * 600)})`);
+      // a trim by parameter, both senses, and parameters past a turn or backwards
+      const t1 = (rnd() * 9 - 3).toFixed(5);
+      const t2 = (rnd() * 9 - 3).toFixed(5);
+      bases.push(emit(`IFCTRIMMEDCURVE(#${c},(IFCPARAMETERVALUE(${t1})),(IFCPARAMETERVALUE(${t2})),${rnd() < 0.5 ? ".T." : ".F."},.PARAMETER.)`));
+    } else if (kind < 0.6) {
+      const line = emit(`IFCLINE(#${pointAt([coord(rnd, false), coord(rnd, false)])},#${dirOf([0.6, 0.8])})`);
+      bases.push(emit(`IFCTRIMMEDCURVE(#${line},(IFCPARAMETERVALUE(${(rnd() * 500).toFixed(3)})),(IFCPARAMETERVALUE(${(rnd() * 900).toFixed(3)})),${rnd() < 0.5 ? ".T." : ".F."},.PARAMETER.)`));
+    } else if (kind < 0.75) {
+      const n = 2 + Math.floor(rnd() * 3);
+      // a repeated point is allowed: the dedupe of a composite drops it
+      const ps = Array.from({ length: n }, () => pointAt([coord(rnd, false), coord(rnd, false)]));
+      if (rnd() < 0.3) ps.push(ps[0]);
+      bases.push(emit(`IFCPOLYLINE((${ps.map((p) => `#${p}`).join(",")}))`));
+    } else if (kind < 0.9) {
+      const n = 3 + Math.floor(rnd() * 3);
+      const rows = Array.from({ length: n }, () => [coord(rnd, false), coord(rnd, false)]);
+      const plist = emit(`IFCCARTESIANPOINTLIST2D((${rows.map((r) => `(${r.map(real).join(",")})`).join(",")}))`);
+      const segs = [`IFCLINEINDEX((1,2))`, `IFCARCINDEX((1,2,3))`];
+      if (rnd() < 0.5) segs.push(`IFCARCINDEX((2,${n},1))`);
+      bases.push(emit(`IFCINDEXEDPOLYCURVE(#${plist},(${segs.join(",")}),$)`));
+    } else bases.push(emit(`IFCCIRCLE(#${axis()},${real(2 + rnd() * 300)})`));
+  }
+  // the composites, each from segments on the bases and on the composites before it (nested), in both senses
+  const composites: number[] = [];
+  const segmentOn = (parent: number): number => emit(`IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,${rnd() < 0.5 ? ".T." : ".F."},#${parent})`);
+  for (let k = 0; k < 6 + Math.floor(rnd() * 5); k++) {
+    const segs: number[] = [];
+    const n = rnd() < 0.05 ? 0 : 1 + Math.floor(rnd() * 4);
+    for (let s = 0; s < n; s++) {
+      const r = rnd();
+      if (r < 0.1 && composites.length) segs.push(segmentOn(pick(composites)));
+      else if (r < 0.15) segs.push(emit(`IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,$)`)); // damaged: no parent curve
+      else if (r < 0.2) segs.push(emit(`IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.F.,#${pointAt([1, 2])})`)); // damaged: a point, not a curve
+      else if (r < 0.25) segs.push(emit(`IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,$,#${pick(bases)})`)); // the sense left out: true
+      else segs.push(segmentOn(pick(bases)));
+    }
+    // sometimes a composite refers to itself through a segment (damaged: a cycle, read to the depth limit and no further)
+    if (rnd() < 0.05) {
+      const seg = next; // the segment's id; the composite that follows it is seg + 1
+      segs.push(emit(`IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,#${seg + 1})`));
+      composites.push(emit(`IFCCOMPOSITECURVE((${segs.map((s) => `#${s}`).join(",")}),.F.)`));
+    } else composites.push(emit(`IFCCOMPOSITECURVE((${segs.map((s) => `#${s}`).join(",")}),${rnd() < 0.5 ? ".T." : ".F."})`));
+  }
+  // a composite of two composites, one of them reversed: nested through IFCCOMPOSITECURVESEGMENT and back
+  if (composites.length >= 2) {
+    const a = segmentOn(composites[0]);
+    const b = segmentOn(composites[1]);
+    composites.push(emit(`IFCCOMPOSITECURVE((#${a},#${b}),.F.)`));
+  }
+  const text = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');
+FILE_NAME('composites.ifc','',(''),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#100=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#101=IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.);
+#102=IFCUNITASSIGNMENT((#100,#101));
+${out.join("\n")}
+ENDSEC;
+END-ISO-10303-21;
+`;
+  return { text, placements, curves: [...bases, ...composites], composites };
+}
+
+// the composite models: the reader's reading of each one (module off and on, read ahead, half read ahead and none) must equal to the bit
+const COMPOSITE_MODELS = Number(process.env.IFC_COMPOSITE_MODELS ?? 300);
+let compositeBad = 0;
+let compositeFirst = "";
+let compositeCurves = 0;
+let compositeWithPoints = 0;
+let compositeNone = 0;
+for (let m = 0; m < COMPOSITE_MODELS; m++) {
+  const made = makeCompositeModel(40000 + m);
+  compositeCurves += made.composites.length;
+  const r = await compareReadings(`composite model ${m}`, enc(made.text), made.placements, made.curves);
+  if (r.bad) {
+    compositeBad++;
+    if (!compositeFirst) compositeFirst = r.first;
+  }
+  // what the reference reading gives for the composites: how many have points, and how many were counted as none
+  const ref = r.want as { items: { id: number; curves: { points?: number[][] }[] }[]; skipped: Record<string, number> };
+  for (const it of ref.items) if (made.composites.includes(it.id) && it.curves.length) compositeWithPoints++;
+  compositeNone += ref.skipped["composite curve with no polyline segments"] ?? 0;
+}
+console.log(`     (${compositeWithPoints} composite curve answers with points, ${compositeNone} counted as none, in the reference readings)`);
+report("composite curves (made-up, nested, reversed, damaged), gathered or not, module off and on", compositeCurves, compositeBad, compositeFirst);
+
+// ---- the public IFC samples: every composite and curve in each file, read the same ways -----------------------------
+
+const SAMPLE_FILES = Number(process.env.IFC_CURVE_SAMPLE_FILES ?? 40);
+const SAMPLES = process.env.IFC_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/ifc");
+const sampleList: string[] = [];
+const walk = (dir: string): void => {
+  if (!existsSync(dir)) return;
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walk(p);
+    else if (/\.ifc$/i.test(name) && statSync(p).size <= 2_000_000) sampleList.push(p);
+  }
+};
+walk(SAMPLES);
+sampleList.sort();
+let sampleBad = 0;
+let sampleFirst = "";
+let sampleCurves = 0;
+const CURVE_TYPES = ["IFCCOMPOSITECURVE", "IFC2DCOMPOSITECURVE", "IFCTRIMMEDCURVE", "IFCCIRCLE", "IFCELLIPSE", "IFCPOLYLINE", "IFCINDEXEDPOLYCURVE", "IFCLINE"] as const;
+for (const file of sampleList.slice(0, SAMPLE_FILES)) {
+  const bytes = new Uint8Array(readFileSync(file));
+  const model = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: false });
+  const idsOf = (type: number): number[] => {
+    const v = api.GetLineIDsWithType(model, type, false);
+    const outIds: number[] = [];
+    for (let i = 0; i < v.size(); i++) outIds.push(v.get(i));
+    return outIds;
+  };
+  const curveIds: number[] = [];
+  for (const name of CURVE_TYPES) {
+    const type = (lib as unknown as Record<string, number | undefined>)[name];
+    if (typeof type === "number") curveIds.push(...idsOf(type));
+  }
+  const placementIds: number[] = [];
+  for (const name of ["IFCLOCALPLACEMENT", "IFCAXIS2PLACEMENT2D", "IFCAXIS2PLACEMENT3D"]) {
+    const type = (lib as unknown as Record<string, number | undefined>)[name];
+    if (typeof type === "number") placementIds.push(...idsOf(type));
+  }
+  api.CloseModel(model);
+  const pick2 = curveIds.slice(0, 400);
+  if (!pick2.length) continue;
+  sampleCurves += pick2.length;
+  const r = await compareReadings(file.slice(SAMPLES.length + 1), bytes, placementIds.slice(0, 200), pick2);
+  if (r.bad) {
+    sampleBad++;
+    if (!sampleFirst) sampleFirst = r.first;
+  }
+}
+report(`public IFC samples (${Math.min(sampleList.length, SAMPLE_FILES)} of ${sampleList.length} files under 2 MB), curves read the same ways`, sampleCurves, sampleBad, sampleFirst);
 
 console.log(failures ? `${failures} check(s) failed` : "all checks passed");
 if (failures) process.exitCode = 1;
