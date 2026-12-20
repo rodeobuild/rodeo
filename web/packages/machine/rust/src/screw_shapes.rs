@@ -1001,6 +1001,11 @@ fn read_items(c: &mut Cur, out: &mut Vec<Item>) -> Result<(), String> {
 }
 
 fn decode(input: &Value) -> Result<(Combo, &'static str, Option<f64>), String> {
+    decode_end(input).map(|(c, view, beyond, _)| (c, view, beyond))
+}
+
+/// decode, and the index just past the stacks, where a step's placement (at x, at y, angle) sits.
+fn decode_end(input: &Value) -> Result<(Combo, &'static str, Option<f64>, usize), String> {
     let mut c = Cur { v: input, i: 0 };
     let kind = c.w();
     let width = c.n()?;
@@ -1128,7 +1133,37 @@ fn decode(input: &Value) -> Result<(Combo, &'static str, Option<f64>), String> {
     read_items(&mut c, &mut top)?;
     let mut bottom = Vec::new();
     read_items(&mut c, &mut bottom)?;
-    Ok((Combo { screw, top, bearing, bottom }, view, beyond))
+    Ok((Combo { screw, top, bearing, bottom }, view, beyond, c.i))
+}
+
+/// The drawing placed at `at` turned by `angle`, as the TypeScript's placed does it: outlines, lines and circle centres
+/// placed (the same operations in the same order), the hidden lines left in the drawing's own frame for the TypeScript to
+/// dash and place.
+fn placed_drawing(d: &D, at: P, angle: f64) -> D {
+    let (c, s) = (js::cos(angle), js::sin(angle));
+    let place = |q: &P| p(at.x + q.x * c - q.y * s, at.y + q.x * s + q.y * c);
+    D {
+        outlines: d.outlines.iter().map(|r| r.iter().map(place).collect()).collect(),
+        lines: d.lines.iter().map(|r| r.iter().map(place).collect()).collect(),
+        circles: d.circles.iter().map(|(q, r)| (place(q), *r)).collect(),
+        hidden: d.hidden.clone(),
+    }
+}
+
+/// The screw step (module 23, op 2308) and the combination step (op 2309, a screw with its washers and nut): the argument
+/// list combination (1502) takes, then at x, at y and angle; the drawing placed in one call. The beyond option is read
+/// where the TypeScript reads it, before the stacks; the placement follows them.
+pub fn call_step(own: u32, input: &Value) -> Result<Value, String> {
+    match own {
+        8 | 9 => {
+            let (c, view, beyond, end) = decode_end(input)?;
+            let d = combination(&c, view, beyond)?;
+            let at = p(num(input, end)?, num(input, end + 1)?);
+            let angle = num(input, end + 2)?;
+            Ok(drawing_value(&placed_drawing(&d, at, angle)))
+        }
+        _ => Err(format!("no screw step operation {own}")),
+    }
 }
 
 /// screw (1501) and combination (1502): the same argument list; a screw has empty stacks and bearing 0.

@@ -1159,10 +1159,14 @@ fn placed_value(d: &D, locus: P, at: P, angle: f64) -> Value {
     drawing_value(&placed, place(&locus))
 }
 
-/// The bolt steps (module 23, ops 2301 to 2307: each bolt operation 1301 to 1307, eyeBolt to thumbScrew, placed): each
+/// The bolt steps (module 23, ops 2301 to 2307: each bolt operation 1301 to 1307, eyeBolt to thumbScrew, placed; op 2308 is the screw step): each
 /// takes the bolt operation's own input followed by at x, at y and angle, and answers the drawing placed in one call.
 /// The beyond option sits at the index each operation reads it from, so the placement follows it.
 pub fn call_step(own: u32, input: &Value) -> Result<Value, String> {
+    if own == 8 || own == 9 {
+        // the screw and combination steps (ops 2308 and 2309) draw in screw_shapes.rs
+        return crate::screw_shapes::call_step(own, input);
+    }
     let beyond_at = match own {
         1 => 11,
         2 | 3 => 9,

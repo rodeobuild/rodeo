@@ -654,3 +654,47 @@ export function combinationTs(c: Combination, view: FastenerView, beyond: number
   if (beyond !== null) d.lines.push([{ x: 0, y: parts.top + beyond }, { x: 0, y: bottom - beyond }]);
   return d;
 }
+
+// The screw step (module op 2308, screw_shapes.rs call_step): a screw placed at `at` turned by `angle` in one call. Its
+// hidden lines are left in the drawing's own frame, for the redraw to dash and place. `screwStepTs` is the same step in
+// TypeScript (combinationTs, placed here).
+
+/** A screw's drawing placed at `at` turned by `angle` (the operations of drawingParts); its hidden lines are left unplaced. */
+function placedFastener(d: FastenerDrawing, at: Pt, angle: number): FastenerDrawing {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const place = (p: Pt): Pt => ({ x: at.x + p.x * c - p.y * s, y: at.y + p.x * s + p.y * c });
+  return {
+    outlines: d.outlines.map((run) => run.map(place)),
+    lines: d.lines.map((run) => run.map(place)),
+    circles: d.circles.map((k) => ({ center: place(k.center), radius: k.radius })),
+    arcs: [],
+    hidden: d.hidden,
+  };
+}
+
+/** A screw as the screw redraws draw it (no washers or nut), placed at `at` turned by `angle`, in TypeScript. */
+export function screwStepTs(s: Screw, view: FastenerView, beyond: number | null, at: Pt, angle: number): FastenerDrawing {
+  return placedFastener(combinationTs({ screw: s, top: [], bearing: 0, bottom: [] }, view, beyond), at, angle);
+}
+
+/** A screw placed at `at` turned by `angle` in one call (module op 2308); the TypeScript step when the module hands over or the inputs are not finite. */
+export function screwStep(s: Screw, view: FastenerView, beyond: number | null, at: Pt, angle: number): FastenerDrawing {
+  const input = [...screwInput({ screw: s, top: [], bearing: 0, bottom: [] }, view, beyond), at.x, at.y, angle];
+  if (!input.every((v) => typeof v !== "number" || Number.isFinite(v))) return screwStepTs(s, view, beyond, at, angle);
+  const out = wasm.call(2308, input);
+  return out !== NO_WASM ? screwDrawingOf(out) : screwStepTs(s, view, beyond, at, angle);
+}
+
+/** A screw with its washers and nut placed at `at` turned by `angle` in TypeScript (the combination's redraw, one call's step). */
+export function combinationStepTs(c: Combination, view: FastenerView, beyond: number | null, at: Pt, angle: number): FastenerDrawing {
+  return placedFastener(combinationTs(c, view, beyond), at, angle);
+}
+
+/** A screw with its washers and nut placed at `at` turned by `angle` in one call (module op 2309); the TypeScript step when the module hands over or the inputs are not finite. */
+export function combinationStep(c: Combination, view: FastenerView, beyond: number | null, at: Pt, angle: number): FastenerDrawing {
+  const input = [...screwInput(c, view, beyond), at.x, at.y, angle];
+  if (!input.every((v) => typeof v !== "number" || Number.isFinite(v))) return combinationStepTs(c, view, beyond, at, angle);
+  const out = wasm.call(2309, input);
+  return out !== NO_WASM ? screwDrawingOf(out) : combinationStepTs(c, view, beyond, at, angle);
+}

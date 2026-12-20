@@ -144,7 +144,7 @@ import {
 import { placed, placedTs } from "@rodeo.build/stage/detailShapes";
 import { lockProblem, lockWasher, nut, nutBody, nutProblem, plainWasher, washerProblem, type FastenerStandard, type FastenerView, type NutSize, type NutType, type PlainWasher, type WasherType } from "@rodeo.build/machine/fastenerShapes";
 import { LOCK_TYPES, NUT_TYPES, WASHER_TYPES } from "../fastenerTables.ts";
-import { combination, combinationProblem, combinationSolid, itemHeight, screw, screwProblem, underHead, type Combination, type Screw, type ScrewHead, type StackItem } from "@rodeo.build/machine/screwShapes";
+import { combination, combinationProblem, combinationSolid, itemHeight, screw, screwProblem, screwStep, combinationStep, underHead, type Combination, type Screw, type ScrewHead, type StackItem } from "@rodeo.build/machine/screwShapes";
 import { SCREW_TYPES, screwThread, standardScrewLength, type ScrewSize, type ScrewType } from "../screwTables.ts";
 import {
   SET_POINT_CHOICES,
@@ -996,6 +996,12 @@ function placedParts(d: FastenerDrawing): Part[] {
     ...d.lines.map((points): Part => ({ kind: "polyline", points, closed: false })),
     ...d.circles.map((c): Part => ({ kind: "arc", center: c.center, radius: c.radius, startAngle: 0, sweepAngle: 360 })),
   ];
+}
+
+/** A screw's Parts at `at`, placed in one call (machine op 2308, screwStep); its hidden lines are dashed and placed here. */
+function screwStepParts(s: Screw, view: FastenerView, beyond: number | null, scale: number, at: Pt, angle: number): Part[] {
+  const d = screwStep(s, view, beyond, at, angle);
+  return [...placedParts(d), ...hiddenParts(d.hidden, scale, at, angle, placedTs)];
 }
 
 export class AcornNutTool extends PinTool<HexView> {
@@ -2621,6 +2627,16 @@ abstract class BoltAndNutTool extends PinTool<FastenerView> {
     return combo && combination(combo, view, beyond);
   }
 
+  /** The bolt, washers and nut placed at `at` in one call (machine op 2309, combinationStep). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const combo = this.combo();
+    if (!combo) return null;
+    const d = combinationStep(combo, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, at, angle);
+    return [...placedParts(d), ...hiddenParts(d.hidden, scale, at, angle, placedTs)];
+  }
+
   override solid(): Solid | null {
     const combo = this.combo();
     return combo && combinationSolid(combo);
@@ -2695,7 +2711,8 @@ export class CarriageBoltTool extends PinTool<FastenerView> {
     this.centreLines = v.flag("centre");
   }
 
-  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+  /** The screw the preferences make, or null with the reason kept in `problem`. */
+  private screwNow(): Screw | null {
     const { bolts, size } = this.now();
     const length = this.lengthNow(bolts.inch);
     const neck = size.head.neck?.depth ?? 0;
@@ -2710,7 +2727,20 @@ export class CarriageBoltTool extends PinTool<FastenerView> {
       fillet: false,
     };
     this.problem = screwProblem(s);
-    return this.problem ? null : screw(s, view, beyond);
+    return this.problem ? null : s;
+  }
+
+  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+    const s = this.screwNow();
+    return s ? screw(s, view, beyond) : null;
+  }
+
+  /** The screw's Parts at `at`, placed in one call (machine op 2308). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const s = this.screwNow();
+    return s ? screwStepParts(s, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, scale, at, angle) : null;
   }
 
   /** Its head and shank turned, the square neck between them cut to the square. */
@@ -2777,7 +2807,8 @@ export class LagScrewTool extends PinTool<FastenerView> {
     this.centreLines = v.flag("centre");
   }
 
-  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+  /** The screw the preferences make, or null with the reason kept in `problem`. */
+  private screwNow(): Screw | null {
     const { size } = this.now();
     const D = size.thread.diameter;
     const s: Screw = {
@@ -2792,7 +2823,20 @@ export class LagScrewTool extends PinTool<FastenerView> {
       wood: { root: size.root, pitch: size.thread.pitch, taper: gimletTaper(D), point: "gimlet", threads: this.threads },
     };
     this.problem = screwProblem(s);
-    return this.problem ? null : screw(s, view, beyond);
+    return this.problem ? null : s;
+  }
+
+  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+    const s = this.screwNow();
+    return s ? screw(s, view, beyond) : null;
+  }
+
+  /** The screw's Parts at `at`, placed in one call (machine op 2308). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const s = this.screwNow();
+    return s ? screwStepParts(s, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, scale, at, angle) : null;
   }
 
   /** Its shank turned, its head cut to its flats. */
@@ -2866,7 +2910,8 @@ export class WoodScrewTool extends PinTool<FastenerView> {
     this.centreLines = v.flag("centre");
   }
 
-  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+  /** The screw the preferences make, or null with the reason kept in `problem`. */
+  private screwNow(): Screw | null {
     const size = this.now();
     const head = woodHead(size, this.head, this.slot);
     if (typeof head === "string") {
@@ -2888,7 +2933,20 @@ export class WoodScrewTool extends PinTool<FastenerView> {
       wood: { root: t.root, pitch: t.pitch, taper: gimletTaper(size.diameter), point: "gimlet", threads: this.threads },
     };
     this.problem = screwProblem(s);
-    return this.problem ? null : screw(s, view, beyond);
+    return this.problem ? null : s;
+  }
+
+  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+    const s = this.screwNow();
+    return s ? screw(s, view, beyond) : null;
+  }
+
+  /** The screw's Parts at `at`, placed in one call (machine op 2308). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const s = this.screwNow();
+    return s ? screwStepParts(s, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, scale, at, angle) : null;
   }
 
   override solid(): Solid | null {
@@ -2953,7 +3011,8 @@ export class SheetMetalScrewTool extends PinTool<FastenerView> {
     this.centreLines = v.flag("centre");
   }
 
-  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+  /** The screw the preferences make, or null with the reason kept in `problem`. */
+  private screwNow(): Screw | null {
     const size = this.now();
     const head = tapHead(size, this.head, this.slot);
     const t = tapThread(size, this.pointNow(), this.threads);
@@ -2964,7 +3023,20 @@ export class SheetMetalScrewTool extends PinTool<FastenerView> {
     const thread: BoltThread = { id: size.label, diameter: t.diameter, pitch: t.wood.pitch, inch: size.inch };
     const s: Screw = { head, thread, length: this.length, threadLength: this.length - underHead(head, thread), point: "plain", shoulder: null, display: "asme", fillet: false, wood: t.wood };
     this.problem = screwProblem(s);
-    return this.problem ? null : screw(s, view, beyond);
+    return this.problem ? null : s;
+  }
+
+  protected drawing(view: FastenerView, beyond: number | null): FastenerDrawing | null {
+    const s = this.screwNow();
+    return s ? screw(s, view, beyond) : null;
+  }
+
+  /** The screw's Parts at `at`, placed in one call (machine op 2308). */
+  protected override shapes(at: Pt, angle: number): Part[] | null {
+    const scale = this.scale();
+    if (scale === null) return null;
+    const s = this.screwNow();
+    return s ? screwStepParts(s, this.view, this.centreLines ? CENTRE_BEYOND_MM * scale : null, scale, at, angle) : null;
   }
 
   override solid(): Solid | null {
