@@ -1,3 +1,5 @@
+// Check-only: exteriorDims.ts as main has it at 50ea3e873 (the Rust port's frozen reference; the app never imports this file).
+// Its wallPolys and ringArea are the routed package functions, as they were on main.
 // Dimension Exterior Walls' geometry (AEC > Dimension Exterior Walls; dimensionExteriorWalls.ts runs
 // it). The walls' areas are joined (wallPolys.ts) and each joined area's outline is a building.
 // Each building is dimensioned along its own two directions (its longest side's and square to it),
@@ -8,7 +10,7 @@
 // out. Measured to the outer faces, or to the walls' centrelines (their control lines' ends).
 
 import type { Pt } from "@rodeo.build/vwx";
-import { ringArea, wallPolys } from "@rodeo.build/building/wallPolys";
+import { ringArea, wallPolys } from "./wallPolys.ts";
 
 export interface ExteriorWall {
   readonly start: Pt;

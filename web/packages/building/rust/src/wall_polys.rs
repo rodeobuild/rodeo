@@ -12,13 +12,13 @@ use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 
 #[derive(Clone, Copy)]
-struct P {
-    x: f64,
-    y: f64,
+pub(crate) struct P {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
 }
 
 /// ringArea: the absolute shoelace sum over a ring, halved. The reduce starts at 0 and reads each point with the next.
-fn ring_area(ring: &[P]) -> f64 {
+pub(crate) fn ring_area(ring: &[P]) -> f64 {
     let n = ring.len();
     let mut a = 0.0;
     for i in 0..n {
@@ -119,7 +119,7 @@ fn joined_of(n: &[f64]) -> Result<Vec<Vec<Vec<P>>>, String> {
 
 /// outlinesOf: each joined area's outline, then its holes (net) or the outline alone (gross), without the closing point,
 /// in line corners out, and only the rings that are areas.
-fn outlines_of(joined: &[Vec<Vec<P>>], net: bool) -> Vec<Vec<P>> {
+pub(crate) fn outlines_of(joined: &[Vec<Vec<P>>], net: bool) -> Vec<Vec<P>> {
     let mut out = Vec::new();
     for rings in joined {
         let picked: &[Vec<P>] = if net {
