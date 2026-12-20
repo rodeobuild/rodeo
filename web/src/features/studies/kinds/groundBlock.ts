@@ -14,40 +14,17 @@ import { ground, mix, tone, type Style } from "@rodeo.build/site/style";
 import { labelCentres } from "./soilProfile.ts";
 import { grassBlades } from "@rodeo.build/site/groundBlock";
 import { startSiteWasm } from "../../../app/siteWasm.ts";
+import { blockFrame, drawnThicknesses as drawnOf, paperAt } from "@rodeo.build/site/studies/groundBlock";
 
-/** cos 30°: the isometric's foreshortening of the two horizontal axes. */
-export const COS30 = Math.cos(Math.PI / 6);
-
-/** A point of the block (x across, y back, z up, metres) on the isometric sheet, before scaling to paper. */
-export function isoOf(x: number, y: number, z: number): Pt {
-  return pt((x - y) * COS30, (x + y) / 2 + z);
-}
+// the frame (the drawn thicknesses, the slabs, the isometric scale and the faces' corners) comes from the package
+export { COS30, gapOf, isoOf, slabsOf } from "@rodeo.build/site/studies/groundBlock";
 
 /** Each layer's drawn thickness, metres: its true thickness, or at least `thin` times the thickest layer's. */
 export function drawnThicknesses(layers: readonly GroundLayer[], thin: number): number[] {
-  const most = Math.max(0, ...layers.map((l) => l.thickness));
-  return layers.map((l) => Math.max(l.thickness, thin * most));
-}
-
-/** The gap between layers when they are pulled apart, metres: `explode` times 0.8 of the mean drawn thickness. */
-export function gapOf(drawn: readonly number[], explode: number): number {
-  const mean = drawn.reduce((a, b) => a + b, 0) / Math.max(1, drawn.length);
-  return explode * 0.8 * mean;
-}
-
-/** Each layer's top and bottom in block metres (z up, the surface at 0): layer k is lowered by k gaps. */
-export function slabsOf(drawn: readonly number[], gap: number): { readonly top: number; readonly bottom: number }[] {
-  let above = 0;
-  return drawn.map((d, k) => {
-    const top = -above - k * gap;
-    above += d;
-    return { top, bottom: -above - k * gap };
-  });
-}
-
-/** The paper mm a metre of the block's projection takes, so the whole block is `size` mm wide. */
-function scaleOf(size: number, width: number, breadth: number): number {
-  return size / (COS30 * (width + breadth));
+  return drawnOf(
+    layers.map((l) => l.thickness),
+    thin,
+  );
 }
 
 /** Grass blades on the ground surface: one strokes item, their places from a seeded scatter. */
@@ -96,16 +73,19 @@ function build(v: Values, ctx: BuildContext): Item[] {
   if (v.pick("Make") === "solids") return solidsOf(layers, width, breadth, ctx);
 
   const explode = v.num("Explode");
-  const drawn = drawnThicknesses(layers, v.num("Thin"));
-  const thickened = layers.some((l, k) => drawn[k] > l.thickness + 1e-9);
-  const slabs = slabsOf(drawn, gapOf(drawn, explode));
-  const s = scaleOf(ctx.size, width, breadth);
-  const shift = COS30 * ((width - breadth) / 2) * s;
+  // the drawn thicknesses, the slabs, the scale and the faces' corners: one call a frame (the package)
+  const frame = blockFrame(
+    layers.map((l) => l.thickness),
+    width,
+    breadth,
+    ctx.size,
+    explode,
+    v.num("Thin"),
+  );
+  const { drawn, slabs, s, shift } = frame;
+  const thickened = layers.some((l, k) => drawn[k]! > l.thickness + 1e-9);
   // a block point on paper: the isometric, scaled, and the block centred on the origin
-  const at = (x: number, y: number, z: number): Pt => {
-    const q = isoOf(x, y, z);
-    return pt(q.x * s - shift, q.y * s);
-  };
+  const at = (x: number, y: number, z: number): Pt => paperAt(s, shift, x, y, z);
   const W = width;
   const B = breadth;
   const K = layers.length;
@@ -116,16 +96,14 @@ function build(v: Values, ctx: BuildContext): Item[] {
   // bottom layer first, so the layers above cover those below
   for (let k = K - 1; k >= 0; k--) {
     const mat = material(layers[k].material);
-    const { top, bottom } = slabs[k];
-    const right = [at(0, 0, top), at(W, 0, top), at(W, 0, bottom), at(0, 0, bottom)];
-    const left = [at(0, 0, top), at(0, B, top), at(0, B, bottom), at(0, 0, bottom)];
+    const { right, left, top: topFace } = frame.corners[k]!;
     items.push(...drawLayer(mat, right, st, k));
     items.push(polygon(right, { fill: fill(st.pal.dark, 0.12) }));
     items.push(...drawLayer(mat, left, st, k + 1));
     // a top face shows only on the surface, or when the layers are pulled apart
     if (k === 0 || explode > 0) {
       const lit = mix(materialColors(mat, st).fill, ground(st.pal), 0.18);
-      items.push(polygon([at(0, 0, top), at(W, 0, top), at(W, B, top), at(0, B, top)], { fill: fill(lit), pen: st.thin }));
+      items.push(polygon(topFace, { fill: fill(lit), pen: st.thin }));
     }
   }
   if (v.pick("Surface") === "grass") items.push(grass(W, B, s, st));
@@ -138,7 +116,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
     const lh1 = st.text * 1.4;
     const lh2 = st.small * 1.4;
     const blockH = (two ? lh1 + lh2 : lh1) + st.small * 0.8;
-    const anchors = slabs.map((sl) => at(W, 0, (sl.top + sl.bottom) / 2));
+    const anchors = frame.anchors;
     const base = at(0, 0, slabs[K - 1].bottom).y;
     const centres = labelCentres(anchors.map((p) => p.y), blockH, base);
     const range = depths(layers);

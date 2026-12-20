@@ -5,10 +5,11 @@
 // the example tables for a kind of climate (not measurements).
 
 import type { Pt } from "@rodeo.build/vwx";
-import { arcPoints, circle, compass, fill, polygon, pt, strokes, text, textWidth, type Align, type Item, type VAlign } from "@rodeo.build/site/draw";
+import { circle, compass, fill, polygon, pt, strokes, text, textWidth, type Align, type Item, type VAlign } from "@rodeo.build/site/draw";
+import { roseGeometry } from "@rodeo.build/site/studies/windRose";
 import { registerStudy } from "../engine.ts";
 import type { BuildContext, Choice, StudyKind, Values } from "@rodeo.build/site/kind";
-import { arrow, finish, heavier, inked, legend, sector, type LegendRow } from "@rodeo.build/site/kit";
+import { arrow, finish, heavier, inked, legend, type LegendRow } from "@rodeo.build/site/kit";
 import { ground, mix } from "@rodeo.build/site/style";
 
 export interface WindExample {
@@ -58,25 +59,8 @@ export function parseStrong(text: string, n: number): number[] {
   return nums.length === n ? nums : new Array<number>(n).fill(0);
 }
 
-/** Shares as percentages of their sum, and each strong part as a percentage too, never more than its share. */
-export function percentsOf(shares: readonly number[], strong: readonly number[]): { share: number[]; strong: number[] } {
-  const sum = shares.reduce((a, b) => a + b, 0);
-  const share = shares.map((s) => (100 * s) / sum);
-  return { share, strong: share.map((p, i) => Math.min(p, (100 * (strong[i] ?? 0)) / sum)) };
-}
-
-const NICE_MAX = [5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 80, 100];
-
-/** The smallest round percentage at or above `largest`: the rose's outer ring. */
-export function niceMax(largest: number): number {
-  const need = Math.max(0, largest);
-  return NICE_MAX.find((n) => n >= need) ?? Math.ceil(need / 10) * 10;
-}
-
-/** The index of the direction the wind blows from most. */
-export function prevailingIndex(shares: readonly number[]): number {
-  return shares.indexOf(Math.max(...shares));
-}
+// the percentages, the nice scale and the petals' geometry live in the package (studies/windRose.ts)
+export { niceMax, percentsOf, prevailingIndex } from "@rodeo.build/site/studies/windRose";
 
 function build(v: Values, ctx: BuildContext): Item[] {
   const st = ctx.style;
@@ -86,14 +70,13 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const strongRaw = ex ? [...ex.strong] : parseStrong(v.str("Strong"), shares.length);
   const n = shares.length;
   const slot = 360 / n;
-  const span = 0.8 * slot;
-  const { share, strong } = percentsOf(shares, strongRaw);
   const calm = example === "calm" ? Math.max(v.num("Calm"), 25) : v.num("Calm");
 
   const R = ctx.size / 2;
   const c = pt(0, 0);
-  const scaleMax = niceMax(Math.max(...share));
-  const rOf = (p: number): number => (R * p) / scaleMax;
+  // the percentages, the scale, the rings, the gap and the petals come from the package (one call a frame)
+  const geo = roseGeometry(shares, strongRaw, R, ctx.north);
+  const { share, strong, scaleMax, top, gapBearing } = geo;
   const at = (r: number, b: number): Pt => compass(c, r, b, ctx.north);
   // the calm disc hides the petals' middles, so the petals are drawn from the centre out
   const CALM_R = 0.09 * R;
@@ -101,46 +84,27 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const darkTone = mix(st.pal.accent, st.pal.ink, 0.45);
   const items: Item[] = [];
 
-  // the percentage rings, and the gap between two petals where their labels go
-  let gapK = 0;
-  let gapSum = Infinity;
-  for (let k = 0; k < n; k++) {
-    const s = share[k] + share[(k + 1) % n];
-    if (s < gapSum) {
-      gapSum = s;
-      gapK = k;
-    }
-  }
-  const gapBearing = (gapK + 0.5) * slot;
-  const rings: number[] = [];
-  if (st.grid && v.bool("Rings")) {
-    const step = scaleMax <= 25 ? 5 : scaleMax <= 50 ? 10 : 20;
-    for (let p = step; p < scaleMax; p += step) rings.push(p);
-    rings.push(scaleMax);
-    for (const p of rings) items.push(circle(c, rOf(p), { pen: st.hair }));
-  }
+  // the percentage rings (drawn when asked), and the gap between two petals where their labels go
+  const rings = st.grid && v.bool("Rings") ? geo.rings.map((p, k) => ({ p, radius: geo.ringRadii[k]! })) : [];
+  for (const ring of rings) items.push(circle(c, ring.radius, { pen: st.hair }));
 
   // the direction lines, one object
   if (st.grid) items.push(strokes(Array.from({ length: n }, (_, i) => [at(CALM_R, i * slot), at(R, i * slot)] as const), st.hair));
 
   // the petals: the light part from the centre out to (share - strong), the darker strong part beyond
-  share.forEach((s, i) => {
-    if (!(s > 0)) return;
-    const a0 = 90 - i * slot + ctx.north - span / 2;
-    const rIn = rOf(s - strong[i]);
-    const rOut = rOf(s);
-    if (rIn > 0.05) items.push(polygon([c, ...arcPoints(c, rIn, a0, span, 2)], { fill: fill(st.pal.accent, opacity), pen: st.thin }));
-    if (rOut - rIn > 0.05) items.push(polygon(sector(c, rIn, rOut, a0, span), { fill: fill(darkTone, opacity), pen: st.thin }));
-  });
+  for (const petal of geo.petals) {
+    if (petal.light) items.push(polygon(petal.light, { fill: fill(st.pal.accent, opacity), pen: st.thin }));
+    if (petal.dark) items.push(polygon(petal.dark, { fill: fill(darkTone, opacity), pen: st.thin }));
+  }
 
   // the calm disc in the middle, and the outer ring
   items.push(circle(c, CALM_R, { fill: fill(ground(st.pal)), pen: st.thin }));
   items.push(circle(c, R, { pen: st.thin }));
 
   if (st.labels) {
-    for (const r of rings) {
-      if (!st.numbers && r !== scaleMax) continue;
-      items.push(text(at(rOf(r), gapBearing), `${r}%`, st.small * 0.85, st.pal.soft, { align: "left", valign: "bottom" }));
+    for (const ring of rings) {
+      if (!st.numbers && ring.p !== scaleMax) continue;
+      items.push(text(at(ring.radius, gapBearing), `${ring.p}%`, st.small * 0.85, st.pal.soft, { align: "left", valign: "bottom" }));
     }
     // the calm share in the disc (or under it when the disc is too small)
     const word = `${calm}%`;
@@ -164,7 +128,6 @@ function build(v: Values, ctx: BuildContext): Item[] {
   }
 
   // the prevailing wind: an arrow from outside the rose pointing in, named at its outer end
-  const top = prevailingIndex(share);
   const pb = top * slot;
   if (v.bool("Arrow")) {
     items.push(...arrow(at(1.38 * R, pb), at(1.12 * R, pb), heavier(inked(st.bold, st.pal.second), 1.5), st.text * 0.9));

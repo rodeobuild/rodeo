@@ -25,14 +25,14 @@ fn number(input: &Value, i: usize, what: &str) -> Result<f64, String> {
 }
 
 /// draw.ts polar: the point `r` from `(cx, cy)` at `deg` degrees counter-clockwise from +x.
-fn polar(cx: f64, cy: f64, r: f64, deg: f64) -> (f64, f64) {
+pub(crate) fn polar(cx: f64, cy: f64, r: f64, deg: f64) -> (f64, f64) {
     let t = (deg * std::f64::consts::PI) / 180.0;
     (cx + r * js::cos(t), cy + r * js::sin(t))
 }
 
 /// draw.ts arcPoints: about one point every `step` degrees, at least two. A count that is not a number (NaN sweep or
 /// step) is no points, as Array.from's length is in TypeScript; a count that cannot be made is handed back.
-fn arc_points_into(out: &mut Vec<f64>, cx: f64, cy: f64, radius: f64, start: f64, sweep: f64, step: f64) -> Result<(), String> {
+pub(crate) fn arc_points_into(out: &mut Vec<f64>, cx: f64, cy: f64, radius: f64, start: f64, sweep: f64, step: f64) -> Result<(), String> {
     let n = js::max(2.0, (sweep.abs() / step).ceil() + 1.0);
     if n.is_nan() {
         return Ok(());
@@ -71,9 +71,14 @@ fn sector(input: &Value) -> Result<Value, String> {
     let (r0, r1) = (number(input, 2, "the inner radius")?, number(input, 3, "the outer radius")?);
     let (start, sweep) = (number(input, 4, "the start")?, number(input, 5, "the sweep")?);
     let mut out = Vec::new();
-    arc_points_into(&mut out, cx, cy, r1, start, sweep, 3.0)?;
-    arc_points_into(&mut out, cx, cy, r0, start + sweep, -sweep, 3.0)?;
+    sector_into(&mut out, cx, cy, r0, r1, start, sweep)?;
     Ok(Value::F64s(out))
+}
+
+/// kit.ts sector as points: the outer arc (step 3) then the inner arc back (step 3), into `out`.
+pub(crate) fn sector_into(out: &mut Vec<f64>, cx: f64, cy: f64, r0: f64, r1: f64, start: f64, sweep: f64) -> Result<(), String> {
+    arc_points_into(out, cx, cy, r1, start, sweep, 3.0)?;
+    arc_points_into(out, cx, cy, r0, start + sweep, -sweep, 3.0)
 }
 
 /// op 3003: a flat list of x, y pairs → [found (1 or 0), x0, y0, x1, y1], the box round the finite points (bounds' add).

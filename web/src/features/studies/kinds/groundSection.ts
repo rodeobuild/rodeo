@@ -11,12 +11,11 @@ import { finish } from "@rodeo.build/site/kit";
 import { layersOr, layersText, material, materialColors, PRESETS } from "@rodeo.build/site/ground";
 import { ground, mix, tone } from "@rodeo.build/site/style";
 import { decimalsOf, depthStep, labelCentres, layerOf, layerOutline } from "./soilProfile.ts";
-import { boundaryMetres, surfaceAt, type Geo } from "@rodeo.build/site/groundSection";
+import { boundaryMetres, type Geo } from "@rodeo.build/site/groundSection";
+import { sectionFrame } from "@rodeo.build/site/studies/groundSection";
 import { startSiteWasm } from "../../../app/siteWasm.ts";
 
 export { boundaryMetres, type Geo };
-
-type Seg = readonly [Pt, Pt];
 
 /** The sampled boundaries on paper in mm (`k` mm a metre), `samples` points each from the left edge to the right; row 0 is the surface and the last the flat base. */
 export function boundaryPoints(g: Geo, k: number, samples = 60): Pt[][] {
@@ -60,20 +59,23 @@ function build(v: Values, ctx: BuildContext): Item[] {
   // the strata, each one closed polygon
   layers.forEach((layer, i) => items.push(...layerOf(material(layer.material), layerOutline(bs, i), st, i, spacing)));
 
-  // the water table: a flatter echo of the surface, lowered by the depth
+  // the water table and its mark, the tree, the building and its foundation, and the scales: the geometry from site.wasm
+  // (studies/groundSection.ts); the labels, colours and words stay here
   const wt = v.num("WaterTable");
   const total = layers.reduce((a, l) => a + l.thickness, 0);
   const showWater = wt > 0 && wt < total;
-  const xs = Array.from({ length: 60 }, (_, i) => (Wm * i) / 59);
-  const waterAt = (x: number): number => g.relief / 2 + 0.3 * (surfaceAt(g, x) - g.relief / 2) - wt;
+  const kind = v.pick("Building") as "none" | "pad" | "basement" | "piles";
+  const hasBuilding = kind !== "none";
+  const fd = v.num("FoundDepth");
+  const s0 = bs[0][0].y;
+  const deep = (s0 - base) / k;
+  const step = depthStep(deep);
+  const barL = barLength(Wm);
+  const frame = sectionFrame({ geo: g, total, k, text: st.text, small: st.small, waterTable: wt, building: kind, foundDepth: fd, tree: v.bool("Tree"), base, s0, barLength: barL, depthStep: step });
   if (showWater) {
-    items.push(polyline(xs.map((x) => pt(x * k, waterAt(x) * k)), pen(waterColour, 0.35 * st.weight, { dash: [1.4, 1] })));
-    const tx = Wm / 3;
-    const cx = tx * k;
-    const yw = waterAt(tx) * k;
-    const r = Math.max(1.2, st.text * 0.7);
-    items.push(polygon([pt(cx - r, yw), pt(cx + r, yw), pt(cx, yw - r * 1.4)], { fill: fill(waterColour), pen: st.thin }));
-    if (st.labels) items.push(text(pt(cx, yw + r + st.small * 0.4), "Water table", st.small, st.pal.ink, { align: "centre", valign: "bottom" }));
+    items.push(polyline(frame.water, pen(waterColour, 0.35 * st.weight, { dash: [1.4, 1] })));
+    items.push(polygon(frame.waterMark.triangle, { fill: fill(waterColour), pen: st.thin }));
+    if (st.labels) items.push(text(frame.waterMark.label, "Water table", st.small, st.pal.ink, { align: "centre", valign: "bottom" }));
   }
 
   // the surface, and the section's edges
@@ -83,51 +85,26 @@ function build(v: Values, ctx: BuildContext): Item[] {
   items.push(line(bs[n][0], bs[n][bs[n].length - 1], st.line));
 
   // a tree on the surface, well clear of the building; it gives scale
-  const hasBuilding = v.pick("Building") !== "none";
-  const xc = Wm / 2;
-  const gl = surfaceAt(g, xc);
-  const bw = Math.min(9, 0.3 * Wm);
-  const bx0 = xc - bw / 2;
-  const bx1 = xc + bw / 2;
-  const tx = 0.2 * Wm;
-  if (v.bool("Tree") && Wm >= 8 && Wm <= 150 && (!hasBuilding || tx + 2.7 < bx0)) {
-    const gt = surfaceAt(g, tx);
+  if (frame.tree) {
     const bark = tone(st.pal, "#6b4a2f");
-    items.push(rect(
-      (tx - 0.175) * k,
-      gt * k,
-      (tx + 0.175) * k,
-      (gt + 3) * k,
-      { fill: fill(bark) },
-    ));
-    items.push(circle(pt(tx * k, (gt + 3 + 2.2) * k), 2.2 * k, { fill: fill(tone(st.pal, "#4f9d5d"), 0.7) }));
-    const roots: Seg[] = [-1, -0.5, 0.5, 1].map((dx) => [pt(tx * k, gt * k), pt((tx + dx) * k, (gt - 1.2) * k)] as const);
-    items.push(strokes(roots, pen(bark, 0.15 * st.weight)));
+    const [x0, y0, x1, y1] = frame.tree.trunk;
+    items.push(rect(x0, y0, x1, y1, { fill: fill(bark) }));
+    items.push(circle(frame.tree.crown.centre, frame.tree.crown.radius, { fill: fill(tone(st.pal, "#4f9d5d"), 0.7) }));
+    items.push(strokes(frame.tree.roots, pen(bark, 0.15 * st.weight)));
   }
 
   // a building: its outline above the ground, and its foundation below it
-  if (hasBuilding) {
-    const fd = v.num("FoundDepth");
+  if (frame.building) {
     const concrete = materialColors(material("concrete"), st).fill;
-    const P = (x: number, y: number): Pt => pt(x * k, y * k);
-    items.push(rect(bx0 * k, gl * k, bx1 * k, (gl + 7) * k, { pen: st.line, fill: fill(st.pal.light, 0.8) }));
-    const kind = v.pick("Building");
-    if (kind === "pad") {
-      for (const x of [bx0, bx1]) items.push(rect((x - 0.6) * k, (gl - fd) * k, (x + 0.6) * k, gl * k, { pen: st.line, fill: fill(concrete) }));
-    } else if (kind === "basement") {
-      items.push(rect(bx0 * k, (gl - fd) * k, bx1 * k, gl * k, { pen: st.line, fill: fill(concrete) }));
-      items.push(rect((bx0 + 0.4) * k, (gl - fd + 0.4) * k, (bx1 - 0.4) * k, (gl - 0.4) * k, { pen: st.line, fill: fill(ground(st.pal)) }));
-    } else if (kind === "piles") {
-      items.push(rect(bx0 * k, (gl - 0.6) * k, bx1 * k, gl * k, { pen: st.line, fill: fill(concrete) }));
-      for (let i = 0; i < 4; i++) {
-        const xp = bx0 + (bw * (i + 0.5)) / 4;
-        items.push(rect((xp - 0.3) * k, (gl - fd) * k, (xp + 0.3) * k, (gl - 0.6) * k, { pen: st.line, fill: fill(concrete) }));
-      }
+    const [ox0, oy0, ox1, oy1] = frame.building.outline;
+    items.push(rect(ox0, oy0, ox1, oy1, { pen: st.line, fill: fill(st.pal.light, 0.8) }));
+    for (const b of frame.building.blocks) {
+      const [x0, y0, x1, y1] = b.r;
+      items.push(rect(x0, y0, x1, y1, { pen: st.line, fill: fill(b.tag === 1 ? concrete : ground(st.pal)) }));
     }
-    if (kind !== "none" && st.labels) {
+    if (st.labels) {
       // the right-most toe, with its name beside it on a small page-coloured panel
-      const xT = kind === "piles" ? bx0 + (bw * 7) / 8 : bx1;
-      const toe = P(xT, gl - fd);
+      const toe = frame.building.toe;
       const lead = 4;
       items.push(line(toe, pt(toe.x + lead, toe.y), pen(st.pal.ink, 0.15 * st.weight)));
       const label = `Bears on ${bearingName(g, fd)} at ${fd.toFixed(1)} m`;
@@ -141,33 +118,21 @@ function build(v: Values, ctx: BuildContext): Item[] {
 
   // scales: a horizontal bar under the section, and a depth scale at the left edge in the scientific look
   if (st.grid) {
-    const L = barLength(Wm);
-    const yb = base - st.text * 2.2;
-    items.push(line(pt(0, yb), pt(L * k, yb), st.thin));
-    const tk = st.text * 0.5;
-    items.push(strokes([0, L / 2, L].map((d): Seg => [pt(d * k, yb), pt(d * k, yb - tk)]), st.thin));
+    const yb = frame.bar.yb;
+    const tk = frame.bar.tick;
+    items.push(line(frame.bar.line[0], frame.bar.line[1], st.thin));
+    items.push(strokes(frame.bar.ticks, st.thin));
     if (st.labels) {
-      const half = L / 2;
+      const half = barL / 2;
       items.push(text(pt(0, yb - tk - st.small * 0.4), "0", st.small, st.pal.soft, { align: "centre", valign: "top" }));
-      items.push(text(pt((L / 2) * k, yb - tk - st.small * 0.4), `${Number(half.toFixed(2))} m`, st.small, st.pal.soft, { align: "centre", valign: "top" }));
-      items.push(text(pt(L * k, yb - tk - st.small * 0.4), `${Number(L.toFixed(2))} m`, st.small, st.pal.soft, { align: "centre", valign: "top" }));
+      items.push(text(pt((barL / 2) * k, yb - tk - st.small * 0.4), `${Number(half.toFixed(2))} m`, st.small, st.pal.soft, { align: "centre", valign: "top" }));
+      items.push(text(pt(barL * k, yb - tk - st.small * 0.4), `${Number(barL.toFixed(2))} m`, st.small, st.pal.soft, { align: "centre", valign: "top" }));
     }
     if (st.numbers) {
-      const s0 = bs[0][0].y;
-      const axisX = -st.text * 1.2;
-      const tick = st.text * 0.5;
-      const deep = (s0 - base) / k;
-      const step = depthStep(deep);
       const dec = decimalsOf(step);
-      const segs: Seg[] = [];
-      for (let j = 0; j * step <= deep + 1e-9; j++) {
-        const d = j * step;
-        const y = s0 - d * k;
-        segs.push([pt(axisX, y), pt(axisX - tick, y)]);
-        items.push(text(pt(axisX - tick - st.small * 0.6, y), `${d.toFixed(dec)} m`, st.small, st.pal.soft, { align: "right", valign: "middle" }));
-      }
-      items.push(line(pt(axisX, s0), pt(axisX, base), st.thin));
-      items.push(strokes(segs, st.thin));
+      for (const t of frame.depth.ticks) items.push(text(t.label, `${t.metres.toFixed(dec)} m`, st.small, st.pal.soft, { align: "right", valign: "middle" }));
+      items.push(line(frame.depth.axis[0], frame.depth.axis[1], st.thin));
+      items.push(strokes(frame.depth.ticks.map((t) => t.seg), st.thin));
     }
   }
 

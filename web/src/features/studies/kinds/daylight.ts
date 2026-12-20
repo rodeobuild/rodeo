@@ -7,7 +7,13 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dayOfYear, daysInMonth, seasons, sunDay } from "@rodeo.build/astro/astro";
-import { sunRows, type SunCrossing, type SunRow } from "@rodeo.build/site/daylight";
+import { sunRows } from "@rodeo.build/site/daylight";
+import { clampH, daylightFrame, ringAngle, ringPoint, ringRadius, sampledDays as sampledIndexes } from "@rodeo.build/site/studies/daylight";
+
+/** The indexes of the days sampled in a year: every second day, and the last. */
+export function sampledDays(year: number): number[] {
+  return sampledIndexes(yearDays(year));
+}
 import { circle, fill, line, pen, polar, polygon, polyline, pt, rect, text, textWidth, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "@rodeo.build/site/kind";
@@ -68,66 +74,6 @@ export function dayLight(year: number, month: number, day: number, latitude: num
   return { rise: c.rise + shift, set: c.set + shift, noon: sd.noon + shift, length: c.set - c.rise };
 }
 
-/** Hours of daylight a day gives at an altitude: 24 when the sun stays up, 0 when it stays down. */
-function lengthOf(c: SunCrossing): number {
-  return c === "up" ? 24 : c === "down" ? 0 : c.set - c.rise;
-}
-
-const clampH = (h: number): number => Math.max(0, Math.min(24, h));
-
-interface Window {
-  readonly lo: number;
-  readonly hi: number;
-}
-
-/** The clock hours a day's sun is above an altitude (its crossing `c`, the day's noon): from `lo` to `hi`, kept within the day. */
-function windowAt(c: SunCrossing, noon: number, shift: number): Window {
-  if (c === "up") return { lo: 0, hi: 24 };
-  if (c === "down") {
-    const n = clampH(noon + shift);
-    return { lo: n, hi: n };
-  }
-  const a = clampH(c.rise + shift);
-  const b = clampH(c.set + shift);
-  return { lo: Math.min(a, b), hi: Math.max(a, b) };
-}
-
-/** One sampled day: its place along the year (days, from 0), the window for each altitude and its noon. */
-interface Row {
-  readonly x: number;
-  readonly windows: readonly Window[];
-  readonly noon: number;
-}
-
-/** The indexes of the days sampled: every second day, and the last. */
-export function sampledDays(year: number): number[] {
-  const n = yearDays(year);
-  const out: number[] = [];
-  for (let i = 0; i < n; i += 2) out.push(i);
-  if (out[out.length - 1] !== n - 1) out.push(n - 1);
-  return out;
-}
-
-/** The sampled days' rows, from the year's sun (sunRows, one for each day of the year). */
-function rowsOf(year: number, summer: boolean, sun: readonly SunRow[], days: readonly { month: number; day: number }[]): Row[] {
-  return sampledDays(year).map((i) => {
-    const { month, day } = days[i];
-    const s = sun[i];
-    const shift = inSummerTime(year, month, day, summer) ? 1 : 0;
-    return { x: i + 0.5, windows: s.crossings.map((c) => windowAt(c, s.noon, shift)), noon: clampH(s.noon + shift) };
-  });
-}
-
-/** The rows with the year's two ends added at its first and last days' edges. */
-function withEnds(rows: readonly Row[], n: number): Row[] {
-  return [{ ...rows[0], x: 0 }, ...rows, { ...rows[rows.length - 1], x: n }];
-}
-
-/** A band's closed outline: the lower edge over the year, then the upper edge back. */
-function bandPoints(rows: readonly Row[], k: number, map: (x: number, h: number) => Pt): Pt[] {
-  return [...rows.map((r) => map(r.x, r.windows[k].lo)), ...[...rows].reverse().map((r) => map(r.x, r.windows[k].hi))];
-}
-
 /** The index of each month's first day, then the year's length. */
 function monthStarts(year: number): number[] {
   const out: number[] = [];
@@ -154,18 +100,14 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const altitudes = twilight ? [...TWILIGHT_ALTITUDES, DAY_ALTITUDE] : [DAY_ALTITUDE];
   const bandNames = twilight ? ["Astronomical twilight", "Nautical twilight", "Civil twilight", "Day"] : ["Day"];
   const shades = twilight ? [0.25, 0.5, 0.75, 1].map((t) => mix(st.pal.dark, st.pal.light, t)) : [st.pal.light];
-  const last = altitudes.length - 1;
   // the sun of every day of the year, at each altitude: one call for the diagram (sunRows)
   const days = Array.from({ length: n }, (_, i) => dateOfIndex(year, i));
   const sun = sunRows(year, place.latitude, place.longitude, place.zone, altitudes, days);
-  const rows = rowsOf(year, summer, sun, days);
-  const ext = withEnds(rows, n);
-
-  // the year's longest and shortest days (at the day altitude, by the clock without summer time)
-  const lens: number[] = [];
-  for (let i = 0; i < n; i++) lens.push(lengthOf(sun[i].crossings[last]));
-  const maxLen = Math.max(...lens);
-  const minLen = Math.min(...lens);
+  // the bands, the noon and sunrise and sunset lines, and the year's longest and shortest days (at the day altitude,
+  // by the clock without summer time): the geometry from site.wasm (studies/daylight.ts)
+  const shifts = days.map((d) => (inSummerTime(year, d.month, d.day, summer) ? 1 : 0));
+  const frame = daylightFrame({ ring, size: ctx.size, sun, shifts });
+  const { lens, maxLen, minLen } = frame;
   const markedDay = dayLight(year, mm, md, place.latitude, place.longitude, place.zone, summer);
   const W = ctx.size;
   const items: Item[] = [];
@@ -173,12 +115,11 @@ function build(v: Values, ctx: BuildContext): Item[] {
   if (!ring) {
     const H = W * 0.6;
     const p = plot(0, 0, W, H, 0, n, 0, 24);
-    const at = (x: number, h: number): Pt => pt(p.x(x), p.y(h));
     items.push(rect(0, 0, W, H, { fill: fill(st.pal.dark) }));
-    altitudes.forEach((_, k) => items.push(polygon(bandPoints(ext, k, at), { fill: fill(shades[k]) })));
-    if (st.numbers) items.push(polyline(ext.map((r) => at(r.x, r.noon)), st.thin));
-    items.push(polyline(ext.map((r) => at(r.x, r.windows[last].lo)), st.data));
-    items.push(polyline(ext.map((r) => at(r.x, r.windows[last].hi)), st.data));
+    frame.bands.forEach((band, k) => items.push(polygon(band, { fill: fill(shades[k]) })));
+    if (st.numbers) items.push(polyline(frame.noon, st.thin));
+    items.push(polyline(frame.lower, st.data));
+    items.push(polyline(frame.upper, st.data));
 
     // the axes: month boundaries, then the clock; the month names sit under their months
     if (st.grid) {
@@ -213,11 +154,11 @@ function build(v: Values, ctx: BuildContext): Item[] {
     const R = W / 2;
     const c = pt(0, 0);
     const rIn = 0.28 * R;
-    const radius = (h: number): number => rIn + (clampH(h) / 24) * (R - rIn);
-    const angle = (x: number): number => 90 - (x / n) * 360;
-    const at = (x: number, h: number): Pt => polar(c, radius(h), angle(x));
+    const radius = (h: number): number => ringRadius(W, h);
+    const angle = (x: number): number => ringAngle(n, x);
+    const at = (x: number, h: number): Pt => ringPoint(W, n, x, h);
     items.push(circle(c, R, { fill: fill(st.pal.dark) }));
-    altitudes.forEach((_, k) => items.push(polygon(bandPoints(ext, k, at), { fill: fill(shades[k]) })));
+    frame.bands.forEach((band, k) => items.push(polygon(band, { fill: fill(shades[k]) })));
     if (st.grid) {
       for (const h of [6, 12, 18]) items.push(circle(c, radius(h), { pen: st.hair }));
       for (const x of monthStarts(year).slice(0, 12)) items.push(line(at(x, 0), at(x, 24), st.hair));

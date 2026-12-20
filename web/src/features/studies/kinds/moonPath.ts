@@ -14,6 +14,7 @@ import { clock, dateLabel, dateShort, deg, finish, instant, legend, localParts, 
 import { ground, ramp } from "@rodeo.build/site/style";
 import { moonNights, moonSkyMany, noonBefore, pieces, sunTrack, type MoonNight, type TrackPoint } from "@rodeo.build/site/moonTrack";
 import { startSiteWasm } from "../../../app/siteWasm.ts";
+import { planeOf, radial } from "@rodeo.build/site/studies/moonPath";
 
 export { noonBefore, pieces, type MoonNight, type TrackPoint, type TrackRun } from "@rodeo.build/site/moonTrack";
 
@@ -28,12 +29,6 @@ const DAY_MS = 86_400_000;
 const DARK_BELOW = -6;
 /** the nights either side of the date that Compare: month uses, in days from it (0 is the date's own night) */
 const MONTH_OFFSETS = [-12, -8, -4, 0, 4, 8, 12, 16];
-
-/** The moon's altitude from the place's stereographic dome: the zenith at the centre, the horizon at 1. */
-function radial(altitude: number): number {
-  const a = Math.max(0, Math.min(90, altitude));
-  return Math.tan((((90 - a) / 2) * Math.PI) / 180);
-}
 
 /**
  * The four full moons of a year nearest the solstices and equinoxes, each with its night (the 24 hours
@@ -98,7 +93,6 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const c = pt(0, 0);
   const items: Item[] = [];
   const at = (altitude: number, azimuth: number): Pt => compass(c, R * radial(altitude), azimuth, ctx.north);
-  const pos = (p: TrackPoint): Pt => at(p.altitude, p.azimuth);
   const hm = (ms: number): string => clock(localParts(ms, zone).hours);
   const disc = (p: Pt, r: number, angle: number): Item[] => moonDisc(p, r, angle, st, { southern: lat < 0 });
   const noon = instant(date, 12, zone);
@@ -109,6 +103,22 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const transitWords = mine.transit.altitude >= 0 ? `${hm(mine.transit.ms)} · ${deg(mine.transit.altitude)}` : "";
   const seasonal = mode === "year" ? seasonFullMoons(date.year, lat, lon, zone) : [];
   const SEASON: Record<string, string> = { Winter: st.pal.cool, Spring: st.pal.third, Summer: st.pal.warm, Autumn: st.pal.second };
+  // the sun's track of the day before the night (local midnight to midnight of the date)
+  const midnight = instant(date, 0, zone);
+  const sunRuns = v.bool("ShowSun") ? sunTrack(lat, lon, midnight, midnight + DAY_MS) : [];
+  // every track point's place on the dome, in one call (module 37); the points keep their identity, so pos finds them
+  const trackPts: TrackPoint[] = [];
+  const addNight = (n: MoonNight): void => {
+    for (const r of n.runs) trackPts.push(...r.points);
+    trackPts.push(n.transit);
+  };
+  addNight(mine);
+  for (const n of nights.slice(1)) addNight(n);
+  for (const f of seasonal) addNight(f.night);
+  for (const r of sunRuns) trackPts.push(...r.points);
+  const planar = new Map<TrackPoint, Pt>();
+  planeOf(R, ctx.north, trackPts).forEach((q, i) => planar.set(trackPts[i]!, q));
+  const pos = (p: TrackPoint): Pt => planar.get(p) ?? at(p.altitude, p.azimuth);
 
   // the sky's grid, as Sun Path draws it
   if (st.grid) {
@@ -131,12 +141,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
     if (st.numbers) for (let b = 30; b < 360; b += 30) if (b % 90 !== 0) items.push(text(compass(c, R + 2.2 + st.small * 0.8, b, ctx.north), deg(b), st.small * 0.85, st.pal.soft, { align: "centre", valign: "middle" }));
   }
 
-  // the sun's track of the day before the night (local midnight to midnight of the date)
-  if (v.bool("ShowSun")) {
-    const midnight = instant(date, 0, zone);
-    const sunRuns = sunTrack(lat, lon, midnight, midnight + DAY_MS);
-    for (const run of sunRuns) items.push(polyline(run.points.map(pos), pen(st.pal.warm, 0.3 * st.weight)));
-  }
+  if (v.bool("ShowSun")) for (const run of sunRuns) items.push(polyline(run.points.map(pos), pen(st.pal.warm, 0.3 * st.weight)));
 
   // the other nights of the month, dark hours only, each with its highest point
   if (mode === "month") {

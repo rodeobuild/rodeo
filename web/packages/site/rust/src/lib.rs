@@ -44,6 +44,7 @@ pub mod retaining_shapes;
 pub mod road_shapes;
 pub mod sea_outline;
 pub mod shadow_grid;
+pub mod soil_triangle;
 pub mod ground_study;
 pub mod site_model;
 pub mod site_model_parts;
@@ -55,6 +56,14 @@ pub mod terrain;
 pub mod terrain_chain;
 pub mod tree_shapes;
 pub mod vegetation_shapes;
+pub mod wind_rose;
+pub mod climate_chart;
+pub mod ground_block;
+pub mod daylight_frame;
+pub mod moon_calendar;
+pub mod moon_dome;
+pub mod section_frame;
+pub mod sun_section;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -100,6 +109,15 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         29 => held_ground::call(own, &input),
         30 => draw_kit::call(own, &input),
         50 => site_model_parts::call(own, &input),
+        31 => wind_rose::call(own, &input),
+        32 => climate_chart::call(own, &input),
+        33 => ground_block::call(own, &input),
+        34 => soil_triangle::call(own, &input),
+        35 => daylight_frame::call(own, &input),
+        36 => moon_calendar::call(own, &input),
+        37 => moon_dome::call(own, &input),
+        38 => section_frame::call(own, &input),
+        39 => sun_section::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
