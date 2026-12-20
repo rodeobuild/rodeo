@@ -106,3 +106,18 @@
   gap: 6px;
   margin-top: 10px;
 }
+
+/* the Menus and Tool Sets windows: a set's head row (its name field, arrows and Delete) and the foot's
+   Restore Defaults and New buttons sit on the shell's 28 px line, beside the 28 px fields and OK. */
+.menu-dialog.ts-dialog .ts-head .btn,
+.menu-dialog.ts-dialog .btn.small {
+  height: var(--ctl-h);
+}
+
+/* the list keeps its right edge on the box's inset, the scrollbar taking its own room */
+.ts-list {
+  padding-right: 0;
+}
+
+/* Work Like: the foot button height again under the look */
+html:root[data-look] .menu-dialog.ts-dialog .btn.small { height: var(--ctl-h); }

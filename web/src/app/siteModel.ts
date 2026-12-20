@@ -1245,7 +1245,7 @@ export function editSiteCrop(modelId: string | null = null): void {
   }
   setSelection([id]);
   appContext()?.setTool("reshape");
-  toast("Reshape the site border, then update the site model. Delete it to take the crop away.", "info");
+  toast("Reshape the site border, then update the site model.", "info");
 }
 
 /** Whether an object, or the selection, is a site model, for Edit Crop. */
@@ -1384,7 +1384,7 @@ function recreate(id: string): void {
   );
   if (r) {
     setSelection([r.value]);
-    toast("The source data is a group of 3D loci. Change it (Enter Group), then select the site model and click Recreate from Source Data.", "info");
+    toast("The source data is a group of 3D loci. Enter Group to change it, then Recreate from Source Data on the site model.", "info");
   }
 }
 

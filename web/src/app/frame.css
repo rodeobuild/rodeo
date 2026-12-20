@@ -1,0 +1,589 @@
+/* Rodeo's own layout (no data-look): the frame round the drawing.
+
+   Everything is flush. The side panels are flat, one hairline divides each from the next and from the
+   drawing, and the bars that floated over the drawing are two strips of one height (--bar-h): the open
+   drawings' tabs with the View bar at their end over the drawing, and the status bar (the tool and its
+   modes, the cursor, snapping) under it. The drawing gets every pixel they don't use, and nothing
+   covers it.
+
+   A Work Like layout keeps its application's own frame (app/looks), and a phone keeps its floating
+   bars (styles.css). The rules start html:root:not([data-look]) so they outweigh the shared rules they
+   replace whatever order the stylesheets load in. */
+
+:root[data-density="compact"] {
+  --bar-h: 24px;
+  --bar-ctl: 20px;
+}
+
+/* a finger needs 40 px */
+@media (pointer: coarse) {
+  :root,
+  :root[data-density="compact"] {
+    --bar-h: 44px;
+    --bar-ctl: 40px;
+  }
+}
+
+/* ---- the drawing: edge to edge between the panels -------------------------------------------- */
+
+html:root:not([data-look]) .topbar {
+  border-bottom: 1px solid var(--chrome-border);
+}
+
+/* --draw-top and --draw-bottom: how far the strips over and under the drawing push it in from the
+   stage's edges. Whatever floats over the drawing (the view cube, floating panes, a feature's card)
+   is placed from the stage's edges plus these. */
+/* ---- the top bar: what is pressed in it is one height ------------------------------------------ */
+
+html:root:not([data-look]) .topbar {
+  --top-ctl: 28px;
+}
+
+html:root:not([data-look])[data-density="compact"] .topbar {
+  --top-ctl: 26px;
+}
+
+@media (pointer: coarse) {
+  html:root:not([data-look]) .topbar,
+  html:root:not([data-look])[data-density="compact"] .topbar {
+    --top-ctl: 40px;
+  }
+}
+
+html:root:not([data-look]) .topbar :is(.tb-icon, .bar-btn, .tb-btn, .rs-topbtn, .zoom-field) {
+  box-sizing: border-box;
+  height: var(--top-ctl);
+  min-height: 0;
+}
+
+html:root:not([data-look]) .topbar :is(.tb-icon, .bar-btn) {
+  min-width: var(--top-ctl);
+}
+
+/* 2D, 3D and Split: the group is the control, its three parts 2 px inside it */
+html:root:not([data-look]) .topbar .seg {
+  box-sizing: border-box;
+  align-items: center;
+  height: var(--top-ctl);
+}
+
+html:root:not([data-look]) .topbar .seg .seg-btn {
+  height: calc(var(--top-ctl) - 4px);
+}
+
+html:root:not([data-look]) .stage {
+  --doc-tabs-h: var(--bar-h);
+  --draw-top: 0px;
+  --draw-bottom: 0px;
+  padding: 0;
+}
+
+html:root:not([data-look]) .stage .canvas-wrap {
+  inset: var(--draw-top) 0 var(--draw-bottom);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html:root:not([data-look]) .stage .fpanes {
+  inset: var(--draw-top) 0 var(--draw-bottom);
+}
+
+/* ---- the open drawings' tabs: a strip of the bar's height ------------------------------------ */
+
+html:root:not([data-look]) .stage.has-tabs {
+  --draw-top: var(--bar-h);
+}
+
+html:root:not([data-look]) .stage .doc-tabs {
+  left: 0;
+  right: 0;
+  height: var(--bar-h);
+  padding: 0 var(--bar-inset);
+  border-bottom: 1px solid var(--chrome-border);
+  background: var(--chrome);
+}
+
+/* the tabs sit in the strip's middle as its other controls do (they stood on the old card's edge) */
+html:root:not([data-look]) .stage .doc-tabs {
+  align-items: center;
+}
+
+/* a tab is a control of the strip; its × is 3 px in from its end, as from its top and foot */
+html:root:not([data-look]) .stage .doc-tab {
+  height: var(--bar-ctl);
+  padding-right: 3px;
+  border-radius: var(--r-sm);
+}
+
+html:root:not([data-look]) .stage .doc-tab-close {
+  width: calc(var(--bar-ctl) - 6px);
+  height: calc(var(--bar-ctl) - 6px);
+}
+
+html:root:not([data-look]) .stage .doc-tab-new {
+  width: var(--bar-ctl);
+  height: var(--bar-ctl);
+  border-radius: var(--r-sm);
+}
+
+html:root:not([data-look]) .stage .doc-tab.front {
+  background: var(--fill-strong);
+  box-shadow: none;
+}
+
+@media (min-width: 561px) {
+  /* ---- the strip over the drawing: tabs at its start, the View bar at its end ----------------- */
+
+  /* the strip itself, for when the View bar shows and the tabs don't */
+  html:root:not([data-look]) .stage:not(.no-doc):has(> #viewbar:not([hidden]))::before {
+    content: "";
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--bar-h);
+    border-bottom: 1px solid var(--chrome-border);
+    background: var(--chrome);
+  }
+
+  html:root:not([data-look]) .stage:not(.no-doc):has(> #viewbar:not([hidden])) {
+    --draw-top: var(--bar-h);
+  }
+
+  /* the tabs stop where the View bar starts (app.ts keeps --viewbar-w) */
+  html:root:not([data-look]) .stage .doc-tabs {
+    right: var(--viewbar-w, 0px);
+  }
+
+  html:root:not([data-look]) .stage #viewbar {
+    top: 0;
+    left: auto;
+    right: 0;
+    height: var(--bar-h);
+    padding: 0 var(--bar-inset);
+    gap: 0;
+  }
+
+  /* a bar's box is flat and stays put: no card, no grip, and a place it was dragged to is not used */
+  html:root:not([data-look]) .stage .hud > .pill {
+    height: 100%;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    transform: none !important;
+  }
+
+  html:root:not([data-look]) .stage .hud .hud-grip {
+    display: none;
+  }
+
+  /* Window › View Bar Options › Auto-hide has nothing to hide from: the bar covers no drawing */
+  html:root:not([data-look]) .stage #viewbar.vb-autohide > .pill {
+    pointer-events: auto;
+  }
+
+  html:root:not([data-look]) .stage #viewbar.vb-autohide > .pill > * {
+    visibility: visible;
+  }
+
+  html:root:not([data-look]) .stage #viewbar.vb-autohide > .pill::before {
+    content: none;
+  }
+
+  /* ---- the status bar under the drawing: the tool and its modes, the cursor, snapping -------- */
+
+  html:root:not([data-look]) .stage:not(.no-doc) .hud-bottom {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--bar-h);
+    padding: 0 var(--bar-inset);
+    gap: 0;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    border-top: 1px solid var(--chrome-border);
+    background: var(--chrome);
+    pointer-events: auto;
+  }
+
+  /* it stays in 3D, where it covers nothing either */
+  html:root:not([data-look]) .stage.is-3d:not(.no-doc) .hud-bottom {
+    display: grid;
+  }
+
+  html:root:not([data-look]) .stage:not(.no-doc):has(> .hud-bottom > :is(#modebar, #snapbar):not([hidden])) {
+    --draw-bottom: var(--bar-h);
+  }
+
+  /* with the Mode bar and snapping both closed (Window menu) there is no bar */
+  html:root:not([data-look]) .stage:not(:has(> .hud-bottom > :is(#modebar, #snapbar):not([hidden]))) .hud-bottom {
+    display: none;
+  }
+
+  html:root:not([data-look]) .stage .hud-bottom > * {
+    grid-row: 1;
+  }
+
+  html:root:not([data-look]) .stage .hud-bottom > .modebar {
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  html:root:not([data-look]) .stage .hud-bottom > .sb-cursor {
+    grid-column: 2;
+    justify-self: end;
+    padding: 0 8px;
+  }
+
+  html:root:not([data-look]) .stage .hud-bottom > .sb-snaps {
+    grid-column: 3;
+    justify-self: end;
+  }
+
+  /* a rule between the cursor's position and snapping, as between a bar's other groups */
+  html:root:not([data-look]) .stage .hud-bottom > .sb-snaps::before {
+    content: "";
+    flex: none;
+    width: 1px;
+    height: var(--bar-sep);
+    margin: 0 4px;
+    background: var(--chrome-border);
+  }
+}
+
+/* ---- a bar is one height, what is pressed in it one size, and its spacing one rule ----------------
+   The same for every bar of the layout, fixed round the drawing or floating over it (a phone's bars,
+   and frameOverlays.css's chips):
+   - the bar is --bar-h tall and a control in it --bar-ctl, which a finger and the compact density
+     change for all of them at once;
+   - a control sits --bar-inset from the bar's edge on every side (so the bar pads its ends by as much
+     as the control clears its top), 2 px from the next control, and 4 px either side of a rule;
+   - a control with only an icon is as wide as it is tall;
+   - nothing is clipped: what can't fit shortens with an ellipsis. */
+
+html:root:not([data-look]) .stage {
+  --bar-sep: max(14px, calc(var(--bar-ctl) / 2));
+}
+
+html:root:not([data-look]) .stage .hud > .pill,
+html:root:not([data-look]) .stage .hud .mb-group {
+  gap: 2px;
+}
+
+html:root:not([data-look]) .stage .hud .bar-btn {
+  min-width: var(--bar-ctl);
+  height: var(--bar-ctl);
+  padding: 0 3px;
+  border-radius: var(--r-sm);
+}
+
+/* the View bar's phone rule (styles.css) names it by id: outweighed here, so its buttons are the size of the rest */
+html:root:not([data-look]) .stage #viewbar .bar-btn {
+  min-width: var(--bar-ctl);
+  height: var(--bar-ctl);
+}
+
+html:root:not([data-look]) .stage #viewbar .bar-btn.caret-only {
+  min-width: 16px;
+}
+
+html:root:not([data-look]) .stage .hud .bar-btn.bar-menu {
+  padding: 0 2px 0 4px;
+}
+
+html:root:not([data-look]) .stage .hud .bar-btn.caret-only {
+  min-width: 16px;
+  padding: 0 2px;
+}
+
+html:root:not([data-look]) .stage .hud .bar-select,
+html:root:not([data-look]) .stage .hud .seg-btn,
+html:root:not([data-look]) .stage .hud .mb-setting-input {
+  box-sizing: border-box;
+  height: var(--bar-ctl);
+  /* a field's base keeps it 24 px at least (fields.css) */
+  min-height: 0;
+}
+
+html:root:not([data-look]) .stage .hud .seg {
+  padding: 0;
+}
+
+html:root:not([data-look]) .stage .hud .seg-btn {
+  padding: 0 7px;
+}
+
+/* snapping's toggles, its palette's button and the bell: icons alone, each a square */
+html:root:not([data-look]) .stage .hud .sb-toggle,
+html:root:not([data-look]) .stage .hud .sb-more {
+  box-sizing: border-box;
+  width: var(--bar-ctl);
+  height: var(--bar-ctl);
+  border-radius: var(--r-sm);
+}
+
+/* a tool's check box among its settings: a control's height, as the fields beside it */
+html:root:not([data-look]) .stage .hud .mb-setting-check {
+  min-height: var(--bar-ctl);
+}
+
+/* the tool at the Mode bar's start is no button, but it sits in a control's box: its icon as far from the
+   bar's end as an icon button's is */
+html:root:not([data-look]) .stage .hud .mode-tool {
+  box-sizing: border-box;
+  height: var(--bar-ctl);
+  padding: 0 6px 0 calc((var(--bar-ctl) - 14px) / 2);
+}
+
+html:root:not([data-look]) .stage .hud .modebar.compact .mode-tool {
+  justify-content: center;
+  width: var(--bar-ctl);
+  padding: 0;
+}
+
+/* the rules between a bar's groups: one height, 4 px either side */
+html:root:not([data-look]) .stage .hud .pill-sep,
+html:root:not([data-look]) .stage .hud .mb-group::before,
+html:root:not([data-look]) .stage .hud .mode-hint::before {
+  height: var(--bar-sep);
+  margin: 0 4px;
+}
+
+/* the Mode bar's modes as menus (too narrow for every mode): a menu that still has no room shortens its
+   label with an ellipsis, and is never cut at the bar's edge */
+html:root:not([data-look]) .stage .hud .modebar.compact .mb-group:not(.mb-settings),
+html:root:not([data-look]) .stage .hud .modebar.compact .mb-menu {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+html:root:not([data-look]) .stage .hud .modebar.compact .mb-menu > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html:root:not([data-look]) .stage .hud .modebar.compact .mb-menu > svg {
+  flex: none;
+}
+
+/* a tool with more settings than the bar has room for (a brush's size, opacity, flow, mode and spacing):
+   the bar scrolls sideways to them, and none is cut off out of reach */
+html:root:not([data-look]) .stage .hud .modebar {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+html:root:not([data-look]) .stage .hud .modebar::-webkit-scrollbar {
+  display: none;
+}
+
+/* the hint gives way before a mode's name does */
+html:root:not([data-look]) .stage .hud .mode-hint {
+  flex-shrink: 10000;
+}
+
+/* ---- a phone: the bars float over the drawing, each a card of the bar's height, 8 px in --------- */
+
+@media (max-width: 560px) {
+  /* a card has a 1 px edge: its padding is the inset less that */
+  html:root:not([data-look]) .stage .hud > .pill {
+    height: var(--bar-h);
+    padding: 0 calc(var(--bar-inset) - 1px);
+    border-radius: var(--r-md);
+  }
+
+  html:root:not([data-look]) .stage .hud-top {
+    top: calc(var(--draw-top) + 8px);
+    left: 8px;
+    right: 8px;
+  }
+
+  /* the cursor's position has no room on a phone: the Mode bar starts the row, snapping ends it */
+  html:root:not([data-look]) .stage .hud-bottom {
+    bottom: 8px;
+    left: 8px;
+    right: 8px;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  html:root:not([data-look]) .stage .hud-bottom > .modebar {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+  }
+
+  html:root:not([data-look]) .stage .hud-bottom > .sb-snaps {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  html:root:not([data-look]) .stage .hud-bottom > .sb-cursor {
+    display: none;
+  }
+
+  /* an icon alone is 32 px wide here, so the names beside it (the layer, the class, the tool's modes)
+     keep their room: the View bar's menus and snapping's five */
+  html:root:not([data-look]) .stage .hud .sb-toggle,
+  html:root:not([data-look]) .stage .hud .sb-more,
+  html:root:not([data-look]) .stage #viewbar .bar-btn {
+    width: min(var(--bar-ctl), 32px);
+    min-width: min(var(--bar-ctl), 32px);
+    padding: 0;
+  }
+
+  /* the tool row under the bars shows the tool in hand already: the Mode bar's icon of it, and the rule
+     after that, give their room to the modes' names, which then fit a 390 px phone whole */
+  html:root:not([data-look]) .stage .hud .modebar.compact .mode-tool {
+    display: none;
+  }
+
+  html:root:not([data-look]) .stage .hud .modebar.compact .mode-tool + .mb-group::before {
+    content: none;
+  }
+
+  /* beside the modes a phone has no room for the step: a sliver of it says nothing */
+  html:root:not([data-look]) .stage .hud .modebar.compact .mode-hint {
+    display: none;
+  }
+
+  html:root:not([data-look]) .stage .hud .seg-btn.mb-menu {
+    gap: 2px;
+    padding: 0 2px 0 6px;
+  }
+
+  html:root:not([data-look]) .stage .hud .mb-menu > svg {
+    width: 10px;
+    height: 10px;
+  }
+
+  /* the open drawings' tabs and the top bar's ends start on the line the cards do */
+  html:root:not([data-look]) .stage .doc-tabs,
+  html:root:not([data-look]) .topbar .tb-side {
+    padding: 0 8px;
+  }
+
+  /* ---- the tool row along the foot: on the cards' line at both ends, five whole tools to a view ---- */
+
+  html:root:not([data-look]) .tb-tools-wrap {
+    padding: 0;
+  }
+
+  html:root:not([data-look]) #tb-tools {
+    scroll-snap-type: x proximity;
+  }
+
+  html:root:not([data-look]) #tb-tools .tb-tool {
+    flex: 0 0 calc((100% - 8px) / 5);
+    scroll-snap-align: start;
+  }
+
+  html:root:not([data-look]) #tb-tools .tb-tool .tool,
+  html:root:not([data-look]) #tb-tools .tb-tool.has-more .tool {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  html:root:not([data-look]) .tb-tools-wrap > .tb-sep {
+    margin: 0 4px;
+  }
+}
+
+/* a touch phone held sideways: the quick keys stand in a column at the drawing's right edge, as tall as
+   the drawing, and the status bar's end keeps clear of it (as the floating pills did, styles.css) */
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 561px) {
+  html:root:not([data-look]) .stage:not(.no-doc) .hud-bottom {
+    padding-right: 84px;
+  }
+}
+
+/* ---- View › Split: a hairline between the panes, wider to the pointer ------------------------- */
+
+html:root:not([data-look]) .canvas-wrap.panes,
+html:root:not([data-look]) .pane-divider {
+  background: var(--chrome-border);
+}
+
+html:root:not([data-look]) .pane-divider::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
+
+html:root:not([data-look]) .pane-divider::after {
+  content: none;
+}
+
+html:root:not([data-look]) .pane-divider:hover,
+html:root:not([data-look]) .pane-divider.dragging {
+  background: var(--accent);
+}
+
+/* ---- the view cube: in its corner of the drawing, 12 px in ------------------------------------- */
+
+html:root:not([data-look]) .stage .ovc[data-position="bl"],
+html:root:not([data-look]) .stage .ovc[data-position="br"] {
+  bottom: calc(var(--draw-bottom) + 12px + var(--pane-bottom, 0px));
+}
+
+html:root:not([data-look]) .stage .ovc[data-position="tl"],
+html:root:not([data-look]) .stage .ovc[data-position="tr"] {
+  top: calc(var(--draw-top) + 12px + var(--pane-top, 0px));
+}
+
+html:root:not([data-look]) .stage .ovc[data-position="bl"],
+html:root:not([data-look]) .stage .ovc[data-position="tl"] {
+  left: calc(12px + var(--pane-left, 0px));
+}
+
+html:root:not([data-look]) .stage .ovc[data-position="br"],
+html:root:not([data-look]) .stage .ovc[data-position="tr"] {
+  right: calc(12px + var(--pane-right, 0px));
+}
+
+/* View › Rulers: clear of the rulers along the drawing's left and top (16 px) */
+html:root:not([data-look]) .stage.rulers .ovc[data-position="bl"],
+html:root:not([data-look]) .stage.rulers .ovc[data-position="tl"] {
+  left: calc(28px + var(--pane-left, 0px));
+}
+
+html:root:not([data-look]) .stage.rulers .ovc[data-position="tl"],
+html:root:not([data-look]) .stage.rulers .ovc[data-position="tr"] {
+  top: calc(var(--draw-top) + 28px + var(--pane-top, 0px));
+}
+
+/* ---- where the bars are put away, nothing is kept for them ------------------------------------ */
+
+/* Render Studio hides the three bars (render/studio/hud.css): the 3D view takes their strips */
+html:root:not([data-look]) body.render-studio .stage {
+  --draw-bottom: 0px !important;
+}
+
+html:root:not([data-look]) body.render-studio .stage:not(.has-tabs) {
+  --draw-top: 0px !important;
+}
+
+html:root:not([data-look]) body.render-studio .stage .hud-bottom,
+html:root:not([data-look]) body.render-studio .stage:not(.has-tabs)::before {
+  display: none !important;
+}
+
+/* an embedded drawing is the drawing alone (features/embed) */
+html:root:not([data-look]) body.embed .stage {
+  --draw-top: 0px !important;
+  --draw-bottom: 0px !important;
+}
+
+html:root:not([data-look]) body.embed .stage::before {
+  display: none !important;
+}
+
+/* a tablet's palette drawer covers the drawing's right edge: the status bar's end keeps clear of it (touch.css) */
+html:root:not([data-look]) .workspace.drawer-open > .stage:not(.no-doc) .hud-bottom {
+  padding-right: calc(min(340px, 85%) + 4px);
+}

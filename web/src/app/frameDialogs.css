@@ -1,0 +1,117 @@
+/* Rodeo's own layout (no data-look): the dialogs' shared shell and the controls every dialog uses
+   (padding, title, rows, fields, notes, the row of buttons at the foot), measured to one scale
+   (scripts/ui-lint.ts). Every rule starts html:root:not([data-look]) so a Work Like layout keeps its own. */
+
+/* ---- the dialog shell -------------------------------------------------------------------------
+   Every dialog box is 20 px in on each side (menubar.css), its title 16 px above the first row,
+   and its foot (OK / Cancel) sits 16 px under the last row, whatever the box's own content. The
+   sticky foot of a short screen (dialogs.css) already uses 16. */
+html:root:not([data-look]) .menu-dialog > .menu-dialog-actions {
+  margin-top: 16px;
+}
+
+/* ---- fields and buttons in a dialog --------------------------------------------------------
+   One height for the fields in a dialog: 28 px, the norm (--ctl-h), with the foot's buttons. In
+   the compact density the buttons go to 24 (--ctl-h-sm, styles.css) and so do the fields. A finger
+   keeps dialogs.css's 40 px, so these only apply to a mouse. */
+@media (pointer: fine) {
+  html:root:not([data-look]) .menu-dialog :is(input:not([type]), input[type="text"], input[type="number"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="tel"], input[type="date"], input[type="time"], select) {
+    height: var(--ctl-h);
+  }
+
+  html:root:not([data-look])[data-density="compact"] .menu-dialog :is(input:not([type]), input[type="text"], input[type="number"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="tel"], input[type="date"], input[type="time"], select) {
+    height: var(--ctl-h-sm);
+  }
+
+  /* a plain button a dialog builds for its own row of actions (Manage Scenes, Inventory): the foot's height */
+  html:root:not([data-look]) .menu-dialog .menu-dialog-button {
+    height: var(--ctl-h);
+  }
+
+  /* a check box with its label: one row of 20 px, as the scale has it (was 19 px from the line height) */
+  html:root:not([data-look]) .menu-dialog .menu-dialog-check {
+    min-height: 20px;
+  }
+}
+
+/* ---- check boxes and radio buttons in a dialog ------------------------------------------------
+   The browser gives a check box a 4 px left margin, so every check box in a dialog sat 4 px in
+   from the edge its title and fields start on. The box takes the edge; its label keeps its gap. */
+html:root:not([data-look]) .menu-dialog :is(input[type="checkbox"], input[type="radio"]) {
+  margin: 0;
+}
+
+/* ---- a dialog's rows of label and field: one column of fields ------------------------------------
+   A row is its label, then its field at the row's end. The fields were 96 px (numbers), 128 px
+   (choices) and ended 36 px short wherever a unit followed, so their left and right edges were ragged
+   down the dialog. Now every number field and choice is one width and ends on the box's edge, and a
+   unit ("mm", "°", "%") sits inside its field's end. (A choice among phrases, .wide, keeps its width.) */
+html:root:not([data-look]) .menu-dialog .menu-dialog-field {
+  position: relative;
+}
+
+html:root:not([data-look]) .menu-dialog .menu-dialog-field > :is(.menu-dialog-input, .menu-dialog-select:not(.wide)) {
+  flex: none;
+  width: 128px;
+}
+
+/* room for a unit as long as "kN/m" or "mm²" */
+html:root:not([data-look]) .menu-dialog .menu-dialog-field > .menu-dialog-input:has(+ .menu-dialog-unit:last-child) {
+  padding-right: 46px;
+}
+
+html:root:not([data-look]) .menu-dialog .menu-dialog-field > .menu-dialog-input + .menu-dialog-unit:last-child {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  min-width: 0;
+  color: var(--text-3);
+  text-align: right;
+  white-space: nowrap;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* ---- notes: no last word left alone on a line ------------------------------------------------- */
+html:root:not([data-look]) .menu-dialog :is(.muted, .menu-dialog-text, .note) {
+  text-wrap: pretty;
+}
+
+/* ---- a plain dialog's width ------------------------------------------------------------------
+   A dialog with no width of its own was 320 px, which left 144 px for a label beside its field: "Scene
+   Graph Organization" and its like wrapped to two lines, so rows of one dialog were two heights.
+   360 px keeps most labels on one line. (A dialog that sets its own width is not touched: the base
+   rule reads this, menubar.css.) */
+html:root:not([data-look]) {
+  --dialog-w: 360px;
+}
+
+/* ---- a name typed into a field reads from the left, as text does; numbers keep to the right ---- */
+html:root:not([data-look]) .menu-dialog .menu-dialog-input:is([aria-label="Name"], [aria-label$=" name"], [aria-label$=" Name"], [aria-label="Title"]) {
+  text-align: left;
+}
+
+/* ---- a note followed by a row: the row keeps its distance (the note has none below it) ---------- */
+html:root:not([data-look]) .menu-dialog :is(.muted, .menu-dialog-text) + :is(.menu-dialog-field, .menu-dialog-check) {
+  margin-top: 8px;
+}
+
+/* a check box with its label, wherever a dialog builds one of its own: a 20 px row at least */
+@media (pointer: fine) {
+  html:root:not([data-look]) .menu-dialog label:has(> input[type="checkbox"], > input[type="radio"]) {
+    min-height: 20px;
+  }
+}
+
+/* ---- a choice reads from the left, whatever its row's numbers do ------------------------------- */
+html:root:not([data-look]) .menu-dialog select {
+  text-align: left;
+  text-align-last: left;
+}
+
+/* ---- a note beside a row of buttons (Organization's "Changes apply when you click OK."): at the row's
+   end and on the buttons' own line, as its own rule meant (the shared note rule's margins outweighed it) */
+html:root:not([data-look]) .menu-dialog .org-actions > .org-note {
+  align-self: center;
+  margin: 0 0 0 auto;
+}

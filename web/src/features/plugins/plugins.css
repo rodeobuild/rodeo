@@ -152,6 +152,7 @@
   font-size: var(--fs-xs);
 }
 
+/* two groups on purpose: New, Import and Help at the left (8 px apart), Done alone at the right end of the foot */
 .pi-manager-actions {
   display: flex;
   align-items: center;
@@ -159,8 +160,9 @@
   margin-top: 12px;
 }
 
-.pi-manager-note {
+.menu-dialog .pi-manager-note {
   margin-top: 12px;
+  max-width: none;
   font-size: var(--fs-xs);
 }
 
@@ -383,7 +385,21 @@ button.pi-line-no {
   font-weight: var(--fw-semi);
 }
 
+/* the head's controls share one height (24, the small button's), so the row reads as one line */
+.pi-repl-head .pi-link,
+.pi-repl-head .btn.small {
+  height: var(--ctl-h-sm);
+  display: inline-flex;
+  align-items: center;
+}
+
 .pi-repl .pi-close {
+  width: var(--ctl-h-sm);
+  height: var(--ctl-h-sm);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: var(--fs-lg);
   line-height: 1;
   color: var(--text-2);
@@ -523,3 +539,5 @@ button.pi-line-no {
    file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
 html:root[data-look] .btn.pi-small { height: var(--ctl-h-sm); font-size: var(--fs-xs); padding: 0 10px; }
 @media (pointer: coarse) { html:root[data-look] .menu-dialog .btn.pi-small { height: 36px; } }
+
+html:root[data-look] .pi-repl-head .btn.small { height: var(--ctl-h-sm); }

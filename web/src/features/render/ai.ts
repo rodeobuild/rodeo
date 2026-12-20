@@ -206,7 +206,7 @@ const OPTIONS: readonly EngineOption[] = [
     placeholder: "Oak cladding, a birch grove behind, people on the terrace…",
     hint: "Your own words, added to the style's",
   },
-  { key: "strength", label: "Strength", kind: "choice", choices: AI_STRENGTHS, initial: "balanced", hint: "How far the AI may go from the picture: the building, its openings and the camera always stay" },
+  { key: "strength", label: "Strength", kind: "choice", choices: AI_STRENGTHS, initial: "balanced", hint: "How far the AI may go from the picture" },
   { key: "variations", label: "Variations", kind: "number", initial: 1, min: 1, max: MAX_VARIATIONS, hint: `Different paintings of each picture, 1 to ${MAX_VARIATIONS}` },
 ];
 

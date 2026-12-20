@@ -38,7 +38,7 @@ export class FocusInstrumentTool extends BaseTool {
   }
 
   hint(): string {
-    if (!this.picked) return "Click an instrument to pick it up, then click where its beam lands";
+    if (!this.picked) return "Click an instrument, then click where its beam lands";
     const at = this.cursorAt ?? this.picked.at;
     const f = focused(this.picked, at, this.focusZ());
     const beam = lengthText(poolSize(f, f.beamDeg));
@@ -61,7 +61,7 @@ export class FocusInstrumentTool extends BaseTool {
       return;
     }
     if (!near.native) {
-      toast("Rodeo can't focus a Vectorworks device. Use a Rodeo instrument.", "info");
+      toast("Can't focus a Vectorworks device. Use a Rodeo instrument.", "info");
       return;
     }
     this.picked = near;

@@ -379,9 +379,9 @@ export async function modifyByRecordDialog(): Promise<void> {
           cls: "muted",
           text:
             op === "resize"
-              ? "Each object is scaled about its middle by its value times this."
+              ? "Scaled about its middle by its value times this."
               : op === "extrude"
-                ? "Each object is extruded by its value times this, in drawing units."
+                ? "Extruded by its value times this, in drawing units."
                 : "Each polygon and polyline becomes a 3D polygon at its value times this, in drawing units.",
         }),
       );

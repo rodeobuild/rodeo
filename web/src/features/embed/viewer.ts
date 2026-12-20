@@ -27,7 +27,7 @@ declare global {
 const NO_SOURCE = "This embed doesn't say which drawing to show.";
 const NO_SERVER = "This drawing is on a Rodeo server that can't be reached.";
 const GONE = "This drawing isn't shared any more.";
-const FAILED = "The drawing couldn't be loaded. Try again in a minute.";
+const FAILED = "The drawing couldn't be loaded. Try again.";
 const NOT_SUPPORTED = "This kind of file can't be shown in an embed yet.";
 
 /** A share token's shape, as the server checks it (server/src/embed.ts). */

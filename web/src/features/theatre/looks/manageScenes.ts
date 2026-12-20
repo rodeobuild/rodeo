@@ -109,7 +109,7 @@ export async function manageScenes(): Promise<void> {
     list.replaceChildren(
       scenes.length
         ? h("table", { cls: "ccad-table" }, h("thead", {}, h("tr", {}, ...["", "Number", "Scene Name", "Up", "Down", "Saved"].map((t) => h("th", { text: t })))), h("tbody", {}, ...rows))
-        : h("p", { cls: "muted", text: "No scenes yet: set the lighting devices and the look, then Save…." }),
+        : h("p", { cls: "muted", text: "No scenes yet. Set a look, then Save…." }),
     );
     const none = picked < 0;
     actions.replaceChildren(

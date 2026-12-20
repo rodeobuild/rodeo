@@ -183,7 +183,7 @@ async function addMany(): Promise<void> {
       { kind: "length", key: "batten", label: "Batten Length", value: addDefaults.batten },
       { kind: "number", key: "capacity", label: "Capacity", value: addDefaults.capacity, min: 0, max: 100000, unit: "kg" },
     ],
-    "Adds linesets numbered on from the highest. Change them in the table.",
+    "Adds linesets numbered on from the highest.",
   );
   if (!v) return;
   addDefaults.count = v.num("count");

@@ -111,7 +111,7 @@ export async function dmxPatch(): Promise<void> {
   });
   const fields = (): PatchFields => remembered.fields;
   const diagram = h("div", { cls: "patch-dmx-diagram" });
-  const readout = h("p", { cls: "patch-readout", text: "Point at an address to see what's on it; drag a device to move it." });
+  const readout = h("p", { cls: "patch-readout", text: "Point at an address to see what's on it." });
   const legend = h(
     "div",
     { cls: "patch-dmx-legend" },
@@ -349,7 +349,7 @@ export async function dmxPatch(): Promise<void> {
     const from = anchor ?? order.find((id) => selected.has(id)) ?? null;
     const id = nextConflict(current(), issues, from);
     if (id === null) {
-      say("No conflicts: every patched device has its addresses to itself.");
+      say("No conflicts.");
       return;
     }
     if (!shown(id)) {

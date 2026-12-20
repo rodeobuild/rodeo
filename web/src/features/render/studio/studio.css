@@ -11,6 +11,7 @@
   min-height: 0;
   font-size: var(--fs-sm);
   color: var(--text);
+  container-type: inline-size;
 }
 
 .rs-head {
@@ -18,19 +19,24 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px 8px;
+  padding: 8px;
   border-bottom: 1px solid var(--divider);
 }
 
 .rs-head-top {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .rs-head-top .rs-seg {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* the camera beside the mode switch: as tall as the switch (28) */
+.rs-head-top .rs-icon-btn {
+  height: 28px;
 }
 
 .rs-seg {
@@ -132,25 +138,34 @@
   display: flex;
   gap: 2px;
   border-bottom: 1px solid var(--divider);
-  padding: 6px;
+  padding: 8px;
 }
 
 .rs-tab {
   flex: 1 1 0;
   min-width: 0;
+  height: 34px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  padding: 6px 2px 5px;
+  justify-content: center;
+  gap: 2px;
+  padding: 1px 2px;
   border: 0;
   border-radius: var(--r-sm);
   background: none;
   color: var(--text-2);
   font: inherit;
   font-size: var(--fs-xs);
+  line-height: 14px;
   cursor: default;
   transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.rs-tab .rs-icon,
+.rs-tab .rs-icon svg {
+  width: 16px;
+  height: 16px;
 }
 
 .rs-tab > span:last-child {
@@ -158,6 +173,39 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* a finger: the tabs keep the 47 px they had (a 34 px tab is too small to press) */
+@media (pointer: coarse) {
+  .rs-tab {
+    height: 47px;
+    gap: 3px;
+    padding: 6px 2px 5px;
+    line-height: normal;
+  }
+
+  .rs-tab .rs-icon,
+  .rs-tab .rs-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* a panel too narrow for five words: the tabs keep their icons, and each word stays in the
+   accessible name (visually hidden, not removed) */
+@container (max-width: 283px) {
+  .rs-tab > span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .rs-tab {
+    position: relative;
+  }
 }
 
 .rs-tab:hover {
@@ -193,7 +241,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px 12px;
+  padding: 8px;
   border-top: 1px solid var(--divider);
   background: var(--chrome);
 }
@@ -202,6 +250,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: none;
@@ -233,7 +282,7 @@
 .rs-go .rs-go-main {
   flex: 1 1 auto;
   justify-content: center;
-  height: 32px;
+  height: 34px;
   border-radius: var(--r-md) 0 0 var(--r-md);
   font-weight: var(--fw-semi);
   gap: 6px;
@@ -241,17 +290,23 @@
 
 .rs-go .rs-go-more {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   justify-content: center;
   border-radius: 0 var(--r-md) var(--r-md) 0;
 }
 
+/* compact: the Render button keeps its 32 */
+html:root[data-density="compact"] .rs-go .rs-go-main,
+html:root[data-density="compact"] .rs-go .rs-go-more {
+  height: 32px;
+}
+
 /* ---- groups and rows ------------------------------------------------------- */
 
 .rs-group {
-  padding: 4px 12px 8px;
+  padding: 8px;
   border-bottom: 1px solid var(--divider);
 }
 
@@ -260,20 +315,24 @@
 }
 
 .rs-group-top {
+  position: relative;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
-  min-height: 30px;
+  min-height: 24px;
 }
 
 .rs-group-head {
-  flex: 1 1 auto;
+  /* the whole row is the head (a click anywhere folds it); the switch sits above it on the right */
+  position: absolute;
+  inset: 0;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-left: -4px;
-  padding: 4px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
   border: 0;
   border-radius: var(--r-xs);
   background: none;
@@ -295,6 +354,12 @@
 }
 
 .rs-group-chevron {
+  /* the chevron at the right end, on the line the fields end on (core: a section heading's ::after) */
+  position: absolute;
+  top: 50%;
+  right: 0;
+  translate: 0 -50%;
+  flex: none;
   color: var(--text-3);
   transition: transform var(--dur-2) ease;
   transform: rotate(90deg);
@@ -305,17 +370,21 @@
 }
 
 .rs-group-aside {
+  position: relative;
+  z-index: 1;
   flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
+  /* the chevron's 14 px and an 8 px gap: a switch sits just left of the chevron, so the switches form a column */
+  margin-right: 22px;
 }
 
 .rs-group-body {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 2px 0 4px;
+  padding: 8px 0 0;
 }
 
 .rs-row {
@@ -348,6 +417,14 @@
 .rs-control > .rs-select,
 .rs-control > .select {
   width: 100%;
+}
+
+/* a narrow panel: each label stacks over its control, so a slider keeps a track to drag along */
+@container (max-width: 260px) {
+  .rs-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
 }
 
 .rs-row.is-disabled .rs-label,

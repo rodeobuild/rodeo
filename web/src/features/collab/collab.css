@@ -155,6 +155,7 @@ span.collab-avatar {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding: 0;
 }
 
 .collab-row {
@@ -194,7 +195,8 @@ span.collab-avatar {
 }
 
 .collab-empty {
-  margin: 6px 2px;
+  margin: 0;
+  padding: 8px;
   font-size: var(--fs-sm);
   color: var(--text-2);
 }

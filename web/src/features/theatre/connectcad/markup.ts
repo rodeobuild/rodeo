@@ -163,7 +163,7 @@ export async function checkDrawing(): Promise<void> {
       ...CHECK_KINDS.map((k) => h("label", { cls: "menu-dialog-check" }, boxes.get(k)!, NOTES[k])),
       field("Check items on", where),
       ...SEVERITIES.map((sv) => field(`${sv} markup`, pickers.get(sv)!)),
-      h("p", { cls: "muted", text: `Select a mark to read it in Object Info. Earlier marks on these layers are removed first.` }),
+      h("p", { cls: "muted", text: `Earlier marks on these layers are removed first.` }),
     ],
     check: () => {
       const kinds = new Set(CHECK_KINDS.filter((k) => boxes.get(k)!.checked));

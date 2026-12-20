@@ -52,7 +52,7 @@ export class RoadStraightTool extends TwoPointTool {
         { kind: "length", key: "curb", label: "Curb Width", value: this.curb, zero: true },
         { kind: "check", key: "joints", label: "Show Joints", value: this.joints },
       ],
-      `Drawn from the first click to the second, with a curb each side. ${JOINTS_NOTE}`,
+      `${JOINTS_NOTE}`,
     );
     if (!v) return;
     this.paving = v.num("paving");

@@ -160,7 +160,7 @@ export async function arcIntoSegmentsDialog(): Promise<void> {
     body: [
       h("p", {
         cls: "muted",
-        text: `Draws ${n} selected arc${n === 1 ? "" : "s"}, circle${n === 1 ? "" : "s"} or oval${n === 1 ? "" : "s"} again as straight segments. The arcs stay.`,
+        text: `Draws ${n} selected arc${n === 1 ? "" : "s"}, circle${n === 1 ? "" : "s"} or oval${n === 1 ? "" : "s"} again as straight segments.`,
       }),
       byCount.row,
       count.row,

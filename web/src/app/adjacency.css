@@ -2,6 +2,16 @@
   width: min(480px, calc(100vw - 32px));
 }
 
+/* the fields share one left edge: the number fields are as wide as the selects above them */
+.menu-dialog.adjacency-dialog .menu-dialog-field > .menu-dialog-input {
+  width: 196px;
+}
+
+/* the notes run the dialog's width, not 320 px */
+.menu-dialog.adjacency-dialog .muted {
+  max-width: none;
+}
+
 .adjacency-pick {
   display: flex;
   align-items: center;
@@ -21,6 +31,12 @@
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface-2);
+}
+
+/* the message shown before a file is read sits inside the box, inset like its rows */
+.adjacency-preview > .muted {
+  margin: 0;
+  padding: 8px;
 }
 
 .adjacency-preview table {
@@ -47,3 +63,5 @@
   border-bottom: 1px solid var(--divider);
   white-space: nowrap;
 }
+
+html:root[data-look] .adjacency-preview > .muted { margin: 0; }

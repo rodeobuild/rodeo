@@ -29,9 +29,9 @@ export class DividingTool extends BaseTool {
   }
 
   hint(): string {
-    if (!dividingJob()) return "Dividing Lines: select two lines and choose Modify > Drafting Aids > Create Dividing Lines…";
+    if (!dividingJob()) return "Select two lines, then Modify > Drafting Aids > Create Dividing Lines…";
     if (!this.start) return "Click where the dividing lines start · Esc cancels";
-    return "Click where they end (on the same guide for loci) · Esc cancels";
+    return "Click where they end · Esc cancels";
   }
 
   down(p: PointerInfo): void {

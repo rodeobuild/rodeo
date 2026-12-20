@@ -134,7 +134,7 @@ export async function openCloudBrowser(): Promise<void> {
     grid.replaceChildren(...shown.map((f) => card(f, me)));
     if (inTab.length === 0) {
       status.textContent = mine
-        ? "No drawings yet. Use File > Save to Cloud… to keep a drawing here."
+        ? "No drawings yet."
         : "Nothing has been shared with you yet.";
     } else if (shown.length === 0) {
       status.textContent = `No drawings match “${search.value.trim()}”.`;

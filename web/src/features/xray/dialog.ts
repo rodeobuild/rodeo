@@ -170,8 +170,8 @@ function build(ctx: AppContext, state: State): HTMLElement {
     title.textContent = `File X-ray: ${store.fileName || "drawing"}`;
     summary.textContent =
       `The file is ${bytesText(r.fileBytes)} on disk. Its records hold ${bytesText(r.recordBytes)} in ` +
-      `${r.recordCount.toLocaleString("en-US")} records, which compress to about ${Math.round(r.ratio * 100)}% of their size. ` +
-      "Shares of the file are estimates from that ratio.";
+      `${r.recordCount.toLocaleString("en-US")} records. ` +
+      "Shares of the file are estimates.";
     bar.replaceChildren(stackedBar(r), legend(r));
     tabs.replaceChildren(...tabButtons(state, paint));
     panel.replaceChildren(state.tab === "contents" ? contents(state, paint) : findings(ctx, state, paint, dismiss));
@@ -415,7 +415,7 @@ function unionOf(boxes: readonly (BBox | undefined)[]): BBox | null {
 async function removeObjects(state: State, f: XrayFinding, question: string, paint: () => void): Promise<void> {
   const ids = f.targets.map((t) => t.id);
   if (ids.length === 0) return;
-  const ok = await confirmDialog(question, `${count(ids.length, "objects")}, ${bytesText(f.bytes)} of records. The change is one undo step.`, "Delete");
+  const ok = await confirmDialog(question, `${count(ids.length, "objects")}, ${bytesText(f.bytes)} of records.`, "Delete");
   if (!ok) return;
   if (!attempt("Delete", (s) => s.batch(() => s.deleteObjects(ids)))) return;
   setSelection([]);
@@ -426,7 +426,7 @@ async function removeObjects(state: State, f: XrayFinding, question: string, pai
 async function removeLayers(state: State, f: XrayFinding, paint: () => void): Promise<void> {
   const ids = [...f.layerIds];
   if (ids.length === 0) return;
-  const ok = await confirmDialog("Delete the empty layers?", `${count(ids.length, "layers")} with no objects. The change is one undo step.`, "Delete");
+  const ok = await confirmDialog("Delete the empty layers?", `${count(ids.length, "layers")} with no objects.`, "Delete");
   if (!ok) return;
   // a batch that throws (the last design layer, say) is rolled back whole
   if (!attempt("Delete layers", (s) =>

@@ -37,7 +37,7 @@ export class RoofFaceAxisTool extends BaseTool {
   hint(): string {
     const job = roofFaceJob();
     if (!job) return "Roof Face: select a closed shape and choose AEC > Roof Face…";
-    if (!this.start) return "Click or drag across the shape to start the roof's axis · Esc cancels";
+    if (!this.start) return "Click across the shape to start the roof's axis · Esc cancels";
     if (!this.end) return "Click the axis' end · Esc cancels";
     if (job.settings.slope === "2nd Click Height") return "Click where the underside is the 2nd click's height · Esc cancels";
     return "Click the side the roof rises to · Esc cancels";

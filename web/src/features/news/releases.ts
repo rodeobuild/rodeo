@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-20T12:02:00Z",
+    "more-room",
+    "More room for the drawing",
+    `Rodeo's own layout is tighter: the panels sit flush against the drawing and nothing floats over it.
+- The layer and class controls moved up beside the drawing's tabs, and the tool's modes, the cursor position and snapping are one status bar along the bottom.
+- Bars, panels, menus and dialogs share one set of sizes and spacing, on a phone too.
+- The side panels drag down much narrower than before.
+- Talk to Rodeo's first card and about 250 notes are shorter.`,
+    "workspace",
+  ),
+  release(
     "2026-12-20T12:01:00Z",
     "classes-any-language",
     "Classes in drawings from any language",

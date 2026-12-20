@@ -306,7 +306,8 @@
 }
 
 .menu-dialog {
-  width: min(320px, 100%);
+  /* --dialog-w: Rodeo's own layout gives a plain dialog a little more room for its labels (frameDialogs.css) */
+  width: min(var(--dialog-w, 320px), 100%);
   max-height: 100%;
   margin: 0;
   padding: 20px;
@@ -376,7 +377,7 @@
 .cs-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 6px;
 }
 
@@ -402,6 +403,14 @@
   width: 190px;
 }
 
+/* the × that removes a criterion or change: as tall as the selects beside it, and square */
+.menu-dialog.cs-dialog .btn.cs-remove {
+  flex: none;
+  width: var(--ctl-h);
+  height: var(--ctl-h);
+  padding: 0;
+}
+
 /* Find and Replace: wide text fields */
 .menu-dialog.fr-dialog {
   width: min(380px, 100%);
@@ -420,10 +429,10 @@
 .tk-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 4px 18px;
+  gap: 4px 16px;
   max-height: min(56vh, 420px);
   overflow-y: auto;
-  padding-right: 4px;
+  padding-right: 0;
 }
 
 .tk-row {
@@ -450,9 +459,17 @@
   margin-top: 10px;
 }
 
+/* Restore Defaults sits on the 28 px line of OK */
+.menu-dialog.tk-dialog .tk-actions .btn.small {
+  height: var(--ctl-h);
+}
+
+/* Work Like: the same under the look */
+html:root[data-look] .menu-dialog.tk-dialog .tk-actions .btn.small { height: var(--ctl-h); }
+
 /* Menu Shortcuts: a filter, then every menu command with its combination */
 .menu-dialog.mk-dialog {
-  width: min(560px, 100%);
+  width: min(704px, 100%);
 }
 
 .mk-dialog .mk-filter {
@@ -464,10 +481,15 @@
 .mk-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 3px 18px;
+  gap: 4px 16px;
   max-height: min(56vh, 440px);
   overflow-y: auto;
-  padding-right: 4px;
+  padding-right: 0;
+}
+
+/* the foot's Restore Defaults sits on the 28 px line of the OK and Cancel beside it */
+.menu-dialog.mk-dialog .btn.small {
+  height: var(--ctl-h);
 }
 
 .mk-row {
@@ -740,6 +762,13 @@
   width: min(640px, calc(100vw - 32px));
 }
 
+/* the names, the eye icons and the search share one 24 px row (the tabs beside the search are 24);
+   it outweighs the dialogs' 28 px field height (frameDialogs.css) */
+html:root:not([data-look]) .menu-dialog.org-dialog .org-input,
+html:root:not([data-look]) .menu-dialog.org-dialog .org-search {
+  height: var(--ctl-h-sm);
+}
+
 .org-top {
   display: flex;
   align-items: center;
@@ -852,6 +881,8 @@
   position: sticky;
   top: 0;
   z-index: 1;
+  /* the head's icons sit as far below its top as they sit in from its left (6 px, the rows' inset) */
+  padding-block: 6px;
   border-bottom: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-2);
@@ -960,3 +991,6 @@ html:root[data-look] .org-input:focus { border-color: var(--border); }
 html:root[data-look] .recover-copies .menu-dialog-check {
   margin: 6px 0;
 }
+
+/* Work Like: the foot button height again under the look */
+html:root[data-look] .menu-dialog.mk-dialog .btn.small { height: var(--ctl-h); }

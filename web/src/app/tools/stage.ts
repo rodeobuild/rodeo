@@ -380,7 +380,7 @@ export class StageRampTool extends PlaceTool {
         ...arrowFields(r.arrow, r.arrowSize),
         ...railFields(r),
       ],
-      `The top's middle goes on the click, the ramp down toward the drag. ${HIDDEN_NOTE}`,
+      `${HIDDEN_NOTE}`,
     );
     if (!v) return;
     const structure = pick(RAMP_STRUCTURES, v.choice("structure"), "simple");
@@ -458,7 +458,7 @@ export class RopeStanchionTool extends PathTool {
         { kind: "length", key: "spacing", label: "Ideal Spacing", value: r.idealSpacing },
         { kind: "choice", key: "ends", label: "End Stanchions", value: r.ends, options: ENDS },
       ],
-      `Stanchions stand at corners and between, no further apart than Ideal Spacing.`,
+      `Stanchions no further apart than Ideal Spacing.`,
     );
     if (!v) return;
     this.r = {

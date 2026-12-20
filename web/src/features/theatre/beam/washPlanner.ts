@@ -19,7 +19,7 @@ import { planWash, type WashPlan, type WashSpec } from "@rodeo.build/stage/washP
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const NOTE =
-  "Plans an even wash of one type of instrument from one pipe. It's an estimate.";
+  "An estimated even wash of one instrument type from one pipe.";
 
 let last: WashSpec = {
   typeKey: "fresnel1k",

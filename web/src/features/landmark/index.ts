@@ -17,7 +17,7 @@ import { areaQuantities, plantSchedule, treeSchedule } from "@rodeo.build/site/l
 import { hasAny, makeSchedule } from "./schedules.ts";
 import { existingTree } from "./tree.ts";
 
-const SHOWN = "it shows as Vectorworks drew it, and its parameters are kept for Vectorworks";
+const SHOWN = "it shows as Vectorworks drew it";
 
 const laubwerk: LandmarkKind = {
   name: LAUBWERK,

@@ -320,7 +320,7 @@ function chatView(start: DrawingRef | null): Chat {
   const body = h("div", { cls: "ag-body" }, scroller, jumpBtn);
 
   const chips = h("div", { cls: "ag-chips", hidden: true });
-  const input = h("textarea", { cls: "ag-input", placeholder: "Ask the agent to do anything in this drawing…", attrs: { rows: "1", "aria-label": "Message the agent" } });
+  const input = h("textarea", { cls: "ag-input", placeholder: "Ask the agent…", attrs: { rows: "1", "aria-label": "Message the agent" } });
   const picker = h("input", { attrs: { type: "file", multiple: "", hidden: "" } });
   const attachBtn = iconButton(ICONS.attach, "Attach pictures or files");
   const modelLabel = h("span", { cls: "ag-model", attrs: { title: "The models the agents run on" } });

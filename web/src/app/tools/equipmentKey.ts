@@ -46,7 +46,6 @@ export class EquipmentKeyTool extends BaseTool {
         { kind: "check", key: "height", label: "Position Height", value: s.height },
         { kind: "check", key: "border", label: "Show Border", value: s.border },
       ],
-      "It counts the lighting devices and plug-in objects in the drawing.",
     );
     if (!v) return;
     s.title = v.choice("title");
@@ -69,7 +68,7 @@ export class EquipmentKeyTool extends BaseTool {
     if (p.button !== 0 || p.detail > 1) return;
     const layerId = store.activeLayerId;
     if (!layerId || layerScale(this.env) === null) {
-      toast("Make a design layer active to place an equipment summary key.", "info");
+      toast("Make a design layer active first.", "info");
       return;
     }
     placeKey(layerId, p.pos);

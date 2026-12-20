@@ -27,7 +27,8 @@
   flex: none;
   align-items: center;
   gap: 8px;
-  padding: 8px 8px 8px 12px;
+  /* the shell's 20 px inset on both ends, so the title and the close button sit as far in as the rows */
+  padding: 8px 20px;
   border-bottom: 1px solid var(--divider);
   cursor: move;
   touch-action: none;
@@ -37,25 +38,26 @@
 .th-panel-title {
   flex: 1;
   overflow: hidden;
-  font-size: var(--fs-md);
+  font-size: var(--fs-lg);
   font-weight: var(--fw-semi);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .th-close {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   line-height: 1;
 }
 
+/* the shell's box: 20 px at the sides, 16 px from the title and to the foot */
 .th-panel-body {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding: 12px;
+  padding: 16px 20px;
   overflow: auto;
 }
 
@@ -64,9 +66,28 @@
   flex: none;
   flex-wrap: wrap;
   justify-content: flex-end;
+  align-items: center;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 12px 20px;
   border-top: 1px solid var(--divider);
+}
+
+.th-panel-foot > .btn {
+  height: var(--ctl-h);
+}
+
+/* fields and tabs inside a window: the scale's norm, so a row of them lines up (table cells keep their own) */
+.th-panel-body input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not(.th-cell),
+.th-panel-body select {
+  height: var(--ctl-h);
+}
+
+.th-panel .th-tab,
+.menu-dialog .th-tab {
+  height: var(--ctl-h);
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
 }
 
 .th-tabbed {
@@ -249,3 +270,6 @@
 .th-stage-readout {
   position: absolute;
 }
+
+/* Work Like: the window foot's button height again under the look */
+html:root[data-look] .th-panel-foot > .btn { height: var(--ctl-h); }

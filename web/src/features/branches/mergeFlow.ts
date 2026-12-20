@@ -113,7 +113,7 @@ async function mergeLoop(dir: Direction): Promise<void> {
     try {
       await appContext()?.save();
     } catch (err) {
-      toast(`The ${dir.okLabel.toLowerCase()} was not started, because the drawing was not saved: ${errorMessage(err)}`);
+      toast(`The ${dir.okLabel.toLowerCase()} wasn't started. The drawing wasn't saved: ${errorMessage(err)}`);
       return;
     }
   }
@@ -185,7 +185,7 @@ async function mergeLoop(dir: Direction): Promise<void> {
         toast("The drawings keep changing. Try the merge again in a moment.");
         return;
       }
-      toast("The drawings changed while you were merging. Merging again…", "info");
+      toast("The drawings changed. Merging again…", "info");
       continue;
     }
     if (failure instanceof ApiError && failure.code === "live") {

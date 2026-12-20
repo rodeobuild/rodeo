@@ -110,7 +110,7 @@ export class DeviceTool extends BaseTool {
         { kind: "choice", key: "missing", label: "Missing Socket Action", value: k.transferMissing, wide: true, options: MISSING_SOCKETS.map((m) => ({ value: m.id, label: m.label })) },
         { kind: "check", key: "records", label: "Transfer attached records", value: k.transferRecords },
       ],
-      "Pick Up a device, then Apply it to others. Name and tag stay.",
+      "Name and tag stay.",
     );
     if (!v) return;
     k.transferSameMaker = v.flag("maker");
@@ -121,7 +121,7 @@ export class DeviceTool extends BaseTool {
 
   hint(): string {
     if (this.mode === "pickup") return "Click the device to pick up";
-    if (this.mode === "apply") return picked ? `Click a device to give it ${picked.name}'s properties. Name and tag stay` : "Pick up a device first (Pick Up mode)";
+    if (this.mode === "apply") return picked ? `Click a device to give it ${picked.name}'s properties.` : "Pick up a device first (Pick Up mode)";
     return this.from ? "Click the box's opposite corner · Esc cancels" : "Click the first corner, or twice in one place for the usual size";
   }
 
@@ -284,7 +284,7 @@ export class ExternalTool extends BaseTool {
         { kind: "choice", key: "signal", label: "Signal", value: ccadSettings.signal, options: signalNames().map((value) => ({ value, label: value })) },
         { kind: "choice", key: "connector", label: "Connector", value: ccadSettings.connector, options: [...new Set([...connectorsFor(ccadSettings.signal), ...connectorsFor("")])].map((value) => ({ value, label: value })) },
       ],
-      "Click to place one. Give it circuits in the Object Info palette.",
+      "Give it circuits in the Object Info palette.",
     );
     if (!v) return;
     ccadSettings.externalName = v.choice("name").trim() || "EXT1";
@@ -725,7 +725,7 @@ export class AdapterTool extends BaseTool {
 
   hint(): string {
     const t = this.target();
-    if (!t) return "Click a socket on the left or right side to put an adapter on it";
+    if (!t) return "Click a socket on either side to put an adapter on it";
     return t.why ?? `Click to put a ${ccadSettings.adapterMake} (${ccadSettings.adapterConnector}) on ${t.device.name} : ${t.socket.name}`;
   }
 
@@ -920,7 +920,7 @@ export class SocketTool extends SocketPlacing {
   async preferences(): Promise<void> {
     await socketPreferences(
       "Socket Preferences",
-      "Click a device's box where the socket goes. Inputs normally go left.",
+      "Click a device's box where the socket goes.",
     );
   }
 
@@ -1126,7 +1126,7 @@ export class ConnectTool extends BaseTool {
     const picked: Picked | null = here?.socket ? { deviceId: here.device.rec.id, socketId: here.socket.id, device: here.device, socket: here.socket } : null;
     if (!this.first) {
       if (!picked) {
-        store.setHint("Click on a socket: add sockets to a device with the Socket tool");
+        store.setHint("Click a socket. Add sockets with the Socket tool.");
         return;
       }
       const why = socketRefusal(s, picked);
@@ -1317,7 +1317,7 @@ export class ReRouteTool extends BaseTool {
   hint(): string {
     const n = this.selected().length;
     const what = `${n} circuit${n === 1 ? "" : "s"}`;
-    if (this.press) return this.press.dragged ? `Distance between: ${formatLength(this.gap)} · release to re-route · Esc cancels` : `Release to bus ${what} here, or drag to set a distance between them`;
+    if (this.press) return this.press.dragged ? `Distance between: ${formatLength(this.gap)} · release to re-route · Esc cancels` : `Release to bus ${what} here, or drag to set the distance`;
     if (!n) return this.near(this.pointer) ? "Click to select this circuit to re-route; Shift-click adds more" : "Select the circuits to re-route: click one, Shift-click to add more";
     if (this.preview()) return `Click to re-route ${what} along this circuit · Shift-click adds or removes`;
     return `${what} selected. Click the circuit they follow · Shift-click adds or removes`;

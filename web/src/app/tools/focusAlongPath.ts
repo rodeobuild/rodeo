@@ -104,7 +104,7 @@ export class FocusAlongPathTool extends BaseTool {
 
   hint(): string {
     const n = this.devices().length;
-    if (!n) return "Select the lighting devices to focus first, then use this tool";
+    if (!n) return "Select the lighting devices first";
     const count = `${n} lighting device${n === 1 ? "" : "s"}`;
     if (this.existing) return `Click a path to focus ${count} along it`;
     return this.drawing.points.length ? `Click the next corner · double-click or Enter ends it · ${count}` : `Click to start the path for ${count}`;
@@ -114,14 +114,14 @@ export class FocusAlongPathTool extends BaseTool {
     if (p.button !== 0) return;
     const devices = this.devices();
     if (!devices.length) {
-      toast("Select the lighting devices to focus first, then use this tool.", "info");
+      toast("Select the lighting devices first.", "info");
       return;
     }
     if (this.existing) {
       if (p.detail > 1) return;
       const path = this.pathAt(p.screen);
       if (path) this.finish(devices, path);
-      else toast("Click a line, polyline, polygon, arc or other shape to focus along.", "info");
+      else toast("Click a line or shape to focus along.", "info");
       return;
     }
     const done = this.drawing.click(p, this.env.view.scale, true);

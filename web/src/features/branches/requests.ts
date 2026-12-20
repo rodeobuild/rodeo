@@ -107,7 +107,7 @@ export async function newMergeRequest(): Promise<void> {
     try {
       await ctx.save();
     } catch (err) {
-      toast(`The request was not sent, because the drawing was not saved: ${errorMessage(err)}`);
+      toast(`The request wasn't sent. The drawing wasn't saved: ${errorMessage(err)}`);
       return;
     }
   }

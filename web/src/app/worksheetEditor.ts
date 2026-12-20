@@ -568,7 +568,7 @@ export async function editWorksheet(index?: number): Promise<void> {
         criteria,
         h("p", {
           cls: "ws-db-note muted",
-          text: "As Vectorworks writes criteria. Rodeo follows: R IN ['Record'], PON='Plug-in name', L='Layer', 'Record'.'Field'=value or <>value, TRUE, joined with & (and) and | (or) in brackets.",
+          text: "Criteria Rodeo follows: R IN ['Record'], PON='Plug-in name', L='Layer', 'Record'.'Field'=value or <>value, TRUE, joined with & (and) and | (or) in brackets.",
         }),
         h("p", { cls: "ws-db-label", text: "Columns" }),
         ...colRows.map((c) => c.line),

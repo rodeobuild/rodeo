@@ -9,7 +9,7 @@
   width: min(800px, 100%);
   height: min(580px, calc(100vh - 32px));
   height: min(580px, calc(100dvh - 32px));
-  padding: 14px 16px 12px;
+  padding: 20px;
   overflow: hidden;
 }
 
@@ -85,7 +85,11 @@
 }
 
 .xr-tab {
-  padding: 6px 10px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: var(--ctl-h);
+  padding: 0 10px;
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: var(--r-sm) var(--r-sm) 0 0;
@@ -345,7 +349,8 @@
   align-items: center;
   gap: 8px;
   margin-top: 10px;
-  padding-top: 10px;
+  /* equal space above and below the row of buttons */
+  padding: 10px 0;
   border-top: 1px solid var(--divider);
 }
 
@@ -367,3 +372,6 @@
 /* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
    file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
 html:root[data-look] .menu-dialog.xr-dialog { padding: 14px 16px 12px; }
+
+/* Work Like: the box padding again under the look, as the shell sets it */
+html:root[data-look] .menu-dialog.xr-dialog { padding: 20px; }

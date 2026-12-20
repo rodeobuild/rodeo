@@ -105,7 +105,7 @@ export class CablePathTool extends PathTool {
     const v = await toolPrefs(
       "Cable Path Preferences",
       [{ kind: "length", key: "radius", label: "Fillet Radius", value: this.radius }],
-      "Click the path's corners. Arc Vertex rounds them by the Fillet Radius.",
+      "Click the path's corners. Arc Vertex rounds them.",
     );
     if (!v) return;
     this.radius = Math.max(0, v.num("radius"));
@@ -189,7 +189,7 @@ export class CableTool extends BaseTool {
       .map((t) => t.trim())
       .filter(Boolean)
       .map((t) => parseLength(t, u));
-    if (parsed.length === 0 || parsed.some((p) => p === null || !(p > 0))) toast("Cable Parts: give lengths over 0, with ; between them. Kept as they were.", "info");
+    if (parsed.length === 0 || parsed.some((p) => p === null || !(p > 0))) toast("Give lengths over 0, separated by ;. Kept as they were.", "info");
     else this.stock = parsed as number[];
     this.type = pick(TYPES, v.choice("type"), this.type);
     this.runId = v.choice("run").trim();

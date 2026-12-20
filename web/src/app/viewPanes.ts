@@ -62,8 +62,12 @@ export interface PaneArrangement {
 const STORAGE_KEY = "openvwx.viewPanes";
 /** the least of the area a pane keeps across a divider, as a fraction */
 const MIN_SHARE = 0.15;
-/** half the gap between panes, px */
-const GAP = 3;
+/** half the gap between panes, px: a Work Like layout's, and the hairline of Rodeo's own flush frame (frame.css) */
+const LOOK_GAP = 3;
+const OWN_GAP = 1;
+function paneGap(): number {
+  return document.documentElement.dataset.look ? LOOK_GAP : OWN_GAP;
+}
 
 /** The arrangements in menu order, a separator before each new number of panes. */
 export const PANE_LAYOUTS: readonly (readonly [PaneLayout, string])[] = [
@@ -746,10 +750,10 @@ export function mountPanes(wrap: HTMLElement, hooks: PaneHooks): void {
     else el.style.right = el.style.bottom = "";
   };
   const px = (f: Frac, W: number, H: number) => {
-    const left = f.x * W + (f.x > 0 ? GAP : 0);
-    const top = f.y * H + (f.y > 0 ? GAP : 0);
-    const right = (f.x + f.w) * W - (f.x + f.w < 1 ? GAP : 0);
-    const bottom = (f.y + f.h) * H - (f.y + f.h < 1 ? GAP : 0);
+    const left = f.x * W + (f.x > 0 ? paneGap() : 0);
+    const top = f.y * H + (f.y > 0 ? paneGap() : 0);
+    const right = (f.x + f.w) * W - (f.x + f.w < 1 ? paneGap() : 0);
+    const bottom = (f.y + f.h) * H - (f.y + f.h < 1 ? paneGap() : 0);
     return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
   };
   // the chips: shown with several panes, saying "Plan", "3D" or "3D · Right Isometric", the active pane's in the accent
@@ -834,14 +838,14 @@ export function mountPanes(wrap: HTMLElement, hooks: PaneHooks): void {
     const { upright, level } = dividers(layout, shareX, shareY);
     across.hidden = !upright;
     along.hidden = !level;
-    const span = (from: number, to: number, size: number) => ({ at: from * size + (from > 0 ? GAP : 0), to: to * size - (to < 1 ? GAP : 0) });
+    const span = (from: number, to: number, size: number) => ({ at: from * size + (from > 0 ? paneGap() : 0), to: to * size - (to < 1 ? paneGap() : 0) });
     if (upright) {
       const s = span(upright[0], upright[1], H);
-      put(across, { left: shareX * W - GAP, top: s.at, width: 2 * GAP, height: s.to - s.at });
+      put(across, { left: shareX * W - paneGap(), top: s.at, width: 2 * paneGap(), height: s.to - s.at });
     } else put(across, null);
     if (level) {
       const s = span(level[0], level[1], W);
-      put(along, { left: s.at, top: shareY * H - GAP, width: s.to - s.at, height: 2 * GAP });
+      put(along, { left: s.at, top: shareY * H - paneGap(), width: s.to - s.at, height: 2 * paneGap() });
     } else put(along, null);
     ringOnly();
     hooks.resized();

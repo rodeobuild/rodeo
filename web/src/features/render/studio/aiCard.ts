@@ -70,7 +70,7 @@ export function aiCard(): HTMLElement {
         .then((m) => m.showRenderResult([{ blob: p.blob, before: p.before, width: p.width, height: p.height, name: "Current view", engine: "AI", note: p.note, samples: null, seconds: 0 }]))
         .catch((err: unknown) => report(err, "loading the render viewer"));
     },
-    { small: true, title: "The latest painting in the render viewer, to compare, save or restyle" },
+    { small: true, title: "The latest painting in the render viewer" },
   );
   const paintNow = button(
     "Paint now",

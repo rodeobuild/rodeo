@@ -30,7 +30,7 @@ export class AlignLeadersTool extends BaseTool {
   }
 
   hint(): string {
-    if (!leaderJob()) return "Leader Lines: select callouts or leader lines and choose Modify > Align > Align/Distribute Leader Lines…";
+    if (!leaderJob()) return "Select callouts or leader lines, then Modify > Align > Align/Distribute Leader Lines…";
     if (!this.start) return "Click the start of the reference line · Esc cancels";
     return "Click its end (not level with its start) · Esc cancels";
   }
@@ -48,7 +48,7 @@ export class AlignLeadersTool extends BaseTool {
     const start = this.start;
     // a level line can't take the points: keep the first click and ask again
     if (Math.abs(p.pos.y - start.y) <= 1e-9 * Math.max(1, Math.abs(p.pos.x - start.x))) {
-      toast("The reference line can't be level: click its end above or below the start.", "info");
+      toast("Reference line can't be level: click above or below the start.", "info");
       return;
     }
     this.cancel();

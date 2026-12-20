@@ -99,7 +99,7 @@ function loadScript(src: string): Promise<void> {
       el.onload = () => resolve();
       el.onerror = () => {
         el.remove();
-        reject(new DriveError("Google's sign-in script could not be loaded. Check the connection or any blocker, then try again."));
+        reject(new DriveError("Google's sign-in script couldn't load. Check the connection or any blocker, then try again."));
       };
       document.head.append(el);
     });
@@ -139,7 +139,7 @@ let settle: ((error: DriveError | null, value?: string) => void) | null = null;
 
 function tokenFailure(type: string | undefined): DriveError {
   if (type === "popup_failed_to_open") {
-    return new DriveError("The Google sign-in window was blocked. Allow pop-ups for this site, then try again.");
+    return new DriveError("The Google sign-in window was blocked. Allow pop-ups, then try again.");
   }
   if (type === "popup_closed") return new DriveError("Google sign-in was closed before it finished.");
   return new DriveError("Google sign-in did not finish. Try again.");

@@ -104,7 +104,7 @@ export function sceneTab(): HTMLElement {
     solarTime.el,
     sunStrength.el,
     sunSoft.el,
-    note("The sun stands where the Heliodon places it (Visualization palette)."),
+    note("Placed by the Heliodon (Visualization palette)."),
   );
 
   // ground: the plane under a model that stands on level ground, its colour and its gloss

@@ -423,7 +423,7 @@ const driver: PluginDriver = {
     if (field === F.hole) return HOLES.map(([value]) => ({ value, label: value }));
     return undefined;
   },
-  place: () => toast("Select a closed 2D shape and choose AEC > Roof Face… to make a roof face.", "info"),
+  place: () => toast("Select a closed 2D shape, then AEC > Roof Face…", "info"),
   edit(id, values) {
     attempt("Edit Roof Face", (s) => s.batch(() => write(s, id, values)));
   },

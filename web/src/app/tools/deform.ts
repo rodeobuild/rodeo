@@ -138,7 +138,7 @@ function apply(value: number): void {
   }
   const bend = settings.mode === "bend" ? bendOf(value) : null;
   if (bend && bendTooTight(allPoints(), bend)) {
-    toast("That bend's too tight: its inside would pass through the bend's centre.", "info");
+    toast("That bend is too tight: its inside would cross its centre.", "info");
     return;
   }
   const spec = mapFor(value);
@@ -188,7 +188,7 @@ function placeCenter(hit: FaceHit | null, e: MouseEvent): boolean {
     const up = cross(plane.x, plane.y);
     const at = v.pointOnPlane(e, plane.origin, up);
     if (!at) {
-      toast("That click met nothing: the view looks along the working plane.", "info");
+      toast("No point there: the view looks along the working plane.", "info");
       return false;
     }
     center = at;
@@ -252,7 +252,7 @@ function clicked(hit: FaceHit | null, shift: boolean, e: MouseEvent): void {
   if (shift || !chosen.length) {
     const tris = hit ? trianglesOf(hit.objectId) : null;
     if (!hit || !tris) {
-      if (!shift) toast("That isn't a solid. Click one, such as an extrude or mesh.", "info");
+      if (!shift) toast("That isn't a solid. Click an extrude or mesh.", "info");
       return;
     }
     const had = chosen.some((c) => c.id === hit.objectId);

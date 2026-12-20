@@ -83,7 +83,7 @@ function clicked(hit: FaceHit | null, _shift: boolean, e: MouseEvent): void {
   }
   const at = hit?.point ?? v.pointAtHeight(e, layerElevation() + settings.elevation);
   if (!at) {
-    toast("That click met nothing: the view looks away from the Elevation's plane.", "info");
+    toast("That click met nothing. Turn the view toward the Elevation's plane.", "info");
     return;
   }
   corners = [...corners, at];
@@ -144,7 +144,7 @@ export class Poly3DTool extends PathTool {
   protected readonly label = "3D Polygon";
 
   protected startHint(): string {
-    return `Click the first corner, ${settings.elevation ? "at the Elevation in Preferences" : "on the layer's plane (Elevation in Preferences)"}`;
+    return `Click the first corner, ${settings.elevation ? "at the Elevation in Preferences" : "on the layer's plane"}`;
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] {
@@ -156,7 +156,7 @@ export class Poly3DTool extends PathTool {
   }
 
   async preferences(): Promise<void> {
-    const v = await toolPrefs("3D Polygon Preferences", [{ kind: "length", key: "elevation", label: "Elevation", value: settings.elevation, zero: true, signed: true }], "Corners clicked in plan or empty 3D sit this far above the layer's plane.");
+    const v = await toolPrefs("3D Polygon Preferences", [{ kind: "length", key: "elevation", label: "Elevation", value: settings.elevation, zero: true, signed: true }], "Clicked corners sit this far above the layer's plane.");
     if (v) settings.elevation = v.num("elevation");
   }
 }

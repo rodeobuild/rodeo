@@ -279,7 +279,7 @@ export class IrrigationPipeTool extends PathTool {
         { kind: "text", key: "diameter", label: "Nominal Diameter", value: this.p.diameter },
         { kind: "check", key: "flow", label: "Show Flow Direction", value: this.p.flowDirection },
       ],
-      `Click the pipe's path. A main line is drawn heavier.`,
+      `Click the pipe's path.`,
     );
     if (!v) return;
     this.p = { diameter: v.choice("diameter"), flowDirection: v.flag("flow") };
@@ -434,7 +434,7 @@ export class DripOutletTool extends PathTool {
         { kind: "length", key: "spacing", label: "Row Spacing", value: this.rowSpacing },
         { kind: "check", key: "lines", label: "Show Drip Lines", value: this.showLines },
       ],
-      "Drip Line draws a path. Drip Area fills an outline with rows.",
+      "Drip Line draws a path. Drip Area fills an outline.",
     );
     if (!v) return;
     this.rowSpacing = v.num("spacing");

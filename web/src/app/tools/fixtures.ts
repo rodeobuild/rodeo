@@ -72,7 +72,7 @@ export class CountertopTool extends PathTool {
         { kind: "length", key: "splash", label: "Backsplash Thickness", value: this.splash },
         { kind: "length", key: "radius", label: "Fillet Radius", value: this.radius },
       ],
-      "Click the countertop's corners. Double-click or Enter closes it.",
+      "Click the countertop's corners. Enter closes it.",
     );
     if (!v) return;
     this.splashEdges = Math.max(0, Math.round(v.num("edges")));
@@ -163,7 +163,7 @@ export class FocusPointTool extends BaseTool {
     if (!v) return;
     const name = v.choice("name").trim();
     if (!name) {
-      toast("Name the focus point: lighting devices are focused on it by name.", "info");
+      toast("Name the focus point.", "info");
       return;
     }
     const octagon = this.shape === "hybrid" || this.shape === "2d";

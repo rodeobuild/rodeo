@@ -196,8 +196,8 @@ export async function showRevitFile(bytes: Uint8Array, name: string, view: View)
     h("p", {
       cls: "muted rvt-note",
       text: isFamily
-        ? "Rodeo reads a Revit family's details, types and thumbnail, not its geometry."
-        : "Rodeo reads a template's details and thumbnail. For the model, drop a .rvt project here.",
+        ? "Reads a family's details, types and thumbnail, not its geometry."
+        : "Reads a template's details and thumbnail. Drop a .rvt project for the model.",
     }),
   );
 

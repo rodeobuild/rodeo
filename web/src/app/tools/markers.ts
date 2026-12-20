@@ -180,7 +180,7 @@ export class InteriorElevationTool extends PlaceTool {
         { kind: "text", key: "numbers", label: "Drawing numbers", value: this.numbers.join(", ") },
         { kind: "text", key: "sheet", label: "Sheet number", value: this.sheet },
       ],
-      "Four numbers, anticlockwise from the look the mark turns to. Leave one out for none.",
+      "Four numbers, anticlockwise from the look the mark turns to.",
     );
     if (!v) return;
     this.numbers = v.choice("numbers").split(",").map((n) => n.trim()).slice(0, 4);
@@ -304,7 +304,7 @@ export class NorthArrowTool extends PlaceTool {
   protected readonly clickAngle = Math.PI / 2;
 
   hint(): string {
-    return "Click to place it pointing up, or press and drag toward north";
+    return "Click to place it pointing up, or drag toward north";
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
@@ -574,7 +574,7 @@ export class SlopeDimensionTool extends TwoPointTool {
 
   protected refusal(): string {
     return this.style === "ratio"
-      ? "Ratio needs a sloping line: a level one has no rise, an upright one no run."
+      ? "Ratio needs a sloping line: level has no rise, upright no run."
       : "A slope dimension needs a line that isn't upright.";
   }
 }
@@ -619,7 +619,7 @@ export class FeatureControlFrameTool extends PlaceTool {
   };
 
   hint(): string {
-    return "Click to place, or drag to turn it · Contents are in Preferences";
+    return "Click to place, or drag to turn it";
   }
 
   async preferences(): Promise<void> {
@@ -751,7 +751,7 @@ export class CenterMarkTool extends BaseTool {
   down(p: PointerInfo): void {
     const lines = this.mark(p);
     if (!lines) {
-      toast(p.alt ? "Click near a rounded rectangle's corner to mark that corner's centre." : "Click a circle, oval, rectangle or rounded rectangle to mark its centre.", "info");
+      toast(p.alt ? "Click near a rounded corner to mark its centre." : "Click a circle, oval or rectangle to mark its centre.", "info");
       return;
     }
     addPieces("Center Mark", [lines.map((l): Part => ({ kind: "line", a: l[0], b: l[1] }))]);

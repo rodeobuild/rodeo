@@ -69,7 +69,7 @@ export class DimensionTapeTool extends BaseTool {
         { kind: "length", key: "offset", label: "Offset of 0 from the center", value: t.centreOffset, zero: true, signed: true },
         { kind: "number", key: "text", label: "Text size", value: this.textMm, min: 0.5, max: 50, unit: "mm" },
       ],
-      "The first two clicks set the tape; the third sets where it lies.",
+      "Two clicks set the tape; a third places it.",
     );
     if (!v) return;
     this.settings = {

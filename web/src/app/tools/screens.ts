@@ -271,7 +271,7 @@ const coverageFrom = (v: PrefValues): Coverage => ({
   far: v.num("far"),
 });
 
-const ZONE_NOTE = "The coverage zone runs from Near to Far in front of the screen.";
+const ZONE_NOTE = "The coverage zone runs from Near to Far.";
 
 /** A screen tool's shared gesture: placed facing the drag, its plan or why it can't draw. */
 abstract class ScreenTool extends PlaceTool {

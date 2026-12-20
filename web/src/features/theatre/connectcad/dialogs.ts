@@ -107,7 +107,7 @@ export async function editSockets(deviceId: string, focus?: number): Promise<voi
       const places = new Set<string>();
       for (const [i, socket] of sockets.entries()) {
         if (!socket.name) return { error: "Every socket needs a name.", focus: kept[i].name };
-        if (seen.has(socket.name)) return { error: `Two sockets are named ${socket.name}: socket names must be unique on a device.`, focus: kept[i].name };
+        if (seen.has(socket.name)) return { error: `Two sockets are named ${socket.name}: give each a different name.`, focus: kept[i].name };
         seen.set(socket.name, kept[i]);
         const place = `${socket.side}${socket.slot}`;
         if (places.has(place)) return { error: `Two sockets are on row ${socket.slot + 1} of the ${SIDES.find((x) => x.side === socket.side)!.label.toLowerCase()} side.`, focus: kept[i].name };

@@ -17,7 +17,7 @@ export class AddDimensionsTool extends BaseTool {
   private live: Pt | null = null;
 
   hint(): string {
-    if (!addingTo()) return "Add Dimensions: right-click a dimension and choose Add Dimension(s)";
+    if (!addingTo()) return "Right-click a dimension, then choose Add Dimension(s)";
     return "Click where each witness line ends · Enter ends · Esc cancels";
   }
 

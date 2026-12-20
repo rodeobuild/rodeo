@@ -104,7 +104,7 @@
   display: grid;
   flex: 1;
   grid-template-rows: minmax(0, 1fr) auto;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) 340px;
   gap: var(--sp-2) var(--sp-3);
   min-height: 0;
 }
@@ -137,7 +137,7 @@
 
 .st-chips {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 
 .st-chip {
@@ -157,7 +157,7 @@
 .st-hand {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .st-form {
@@ -168,7 +168,7 @@
   /* each row as tall as what it holds: the form scrolls, its rows never squeeze */
   grid-auto-rows: max-content;
   align-content: start;
-  gap: 6px;
+  gap: 8px;
   min-height: 0;
   padding-right: var(--sp-1);
   overflow-y: auto;
@@ -291,7 +291,7 @@
 .st-layers-box {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .st-layers {
@@ -302,20 +302,24 @@
 
 .st-layer {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 56px 24px 24px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 56px 28px 28px;
   gap: var(--sp-1);
 }
 
-.st-layer-btn {
-  width: 24px;
+.st-layers-box .btn.st-layer-btn {
+  width: 28px;
   min-width: 0;
-  height: 24px;
+  height: 28px;
   padding: 0;
 }
 
 .st-layers-foot {
   display: flex;
   gap: var(--sp-2);
+}
+
+.st-layers-box .st-layers-foot .btn {
+  height: var(--ctl-h);
 }
 
 .st-layer-preset {
@@ -399,3 +403,7 @@
     height: 40px;
   }
 }
+
+/* Work Like: the same two values again under the look, which outweighs looks.css's restated shell */
+html:root[data-look] .st-layers-box .btn.st-layer-btn { height: 28px; padding: 0; }
+html:root[data-look] .st-layers-box .st-layers-foot .btn { height: var(--ctl-h); }

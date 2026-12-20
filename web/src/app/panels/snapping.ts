@@ -81,7 +81,7 @@ const TOGGLES: readonly Toggle[] = [
   kind("center", "Centres"),
   kind("intersection", "Intersections"),
   kind("nearest", "Points on edges"),
-  kind("tangent", "Tangents and perpendiculars, from the point a line is drawn from"),
+  kind("tangent", "Tangents and perpendiculars"),
   { ...kind("smart", "Smart points: pause on a point, then line up with it"), settings: smartPointSettingsDialog },
   { label: "Snap to Grid", menuKey: "View › Snap to Grid", icon: UI_ICON.snapGrid, on: () => store.snapGrid, set: (on) => setGrid({ snap: on }), separatorBefore: true },
   { label: "Show Grid", menuKey: "View › Show Grid", icon: UI_ICON.gridShow, on: () => store.showGrid, set: (on) => setGrid({ show: on }) },

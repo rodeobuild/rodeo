@@ -156,7 +156,7 @@ export function viewControlRows(): Row[] {
     { label: "Show Onscreen View Control", checked: () => settings.show, run: () => setSettings({ show: !settings.show }) },
     { label: "Show Axes", why: () => "Turn on Show Onscreen View Control first", enabled: () => settings.show, checked: () => settings.axes, run: () => setSettings({ axes: !settings.axes }) },
     { label: "Show Cube", why: () => "Turn on Show Onscreen View Control first", enabled: () => settings.show, checked: () => settings.cube, run: () => setSettings({ cube: !settings.cube }) },
-    { label: "Show Compass Ring", why: whyNot([() => settings.show, "Turn on Show Onscreen View Control first"], [() => documentGeoref() !== null, "Set the drawing's location first: File › Document Settings › Georeferencing…"]), enabled: () => settings.show && documentGeoref() !== null, checked: () => settings.compass, run: () => setSettings({ compass: !settings.compass }) },
+    { label: "Show Compass Ring", why: whyNot([() => settings.show, "Turn on Show Onscreen View Control first"], [() => documentGeoref() !== null, "Set the location first: File › Document Settings › Georeferencing…"]), enabled: () => settings.show && documentGeoref() !== null, checked: () => settings.compass, run: () => setSettings({ compass: !settings.compass }) },
     {
       label: "Position",
       items: CORNERS.map(([c, label]): Row => ({ label, checked: () => settings.position === c, run: () => setSettings({ position: c }) })),

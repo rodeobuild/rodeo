@@ -302,7 +302,7 @@ class Editor {
   async close(): Promise<void> {
     if (this.closed) return;
     if (this.dirty()) {
-      const discard = await confirmDialog("Discard changes?", "The code changed since it was last saved. The changes are lost.", "Discard");
+      const discard = await confirmDialog("Discard changes?", "Unsaved changes are lost.", "Discard");
       if (!discard) return;
     }
     this.closed = true;

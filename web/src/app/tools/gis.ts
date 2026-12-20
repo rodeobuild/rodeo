@@ -231,11 +231,11 @@ export class GraticuleTool extends PathTool {
         },
         { kind: "number", key: "precision", label: "Label Precision", value: this.precision, min: 0, max: 8, integer: true },
       ],
-      "Major lines take the drawing pen. Grid lines are grey.",
+      "Major lines take the drawing pen.",
     );
     if (!v) return;
     this.cartesian = v.choice("kind") === "cartesian";
-    if (parseDegrees(v.choice("startLat")) === null || parseDegrees(v.choice("startLon")) === null) toast("The start's latitude or longitude isn't in degrees. Left as it was.", "info");
+    if (parseDegrees(v.choice("startLat")) === null || parseDegrees(v.choice("startLon")) === null) toast("Start latitude or longitude isn't in degrees. Left as it was.", "info");
     else {
       this.startLat = v.choice("startLat");
       this.startLon = v.choice("startLon");
@@ -273,7 +273,7 @@ export class GraticuleTool extends PathTool {
     if (problem) return problem;
     const lines = graticuleLines(g, points, t);
     if (!lines) return "Too many lines: widen the spacing or draw a smaller area.";
-    if (!lines.length) return "No grid lines in that area. Check the spacing and where it starts.";
+    if (!lines.length) return "No grid lines in that area. Check the spacing and start.";
     const grey = colorMatcher()(GREY);
     const height = TEXT_MM * scale;
     const parts: Part[] = [];
@@ -519,7 +519,7 @@ export class SurveyPointTool extends BaseTool {
       if (!made) return;
       setDocumentGeoref(g);
       setSelection([made.value.group]);
-      if (made.value.replaced) toast("There's one survey point to a drawing, so this one replaced the last.", "info");
+      if (made.value.replaced) toast("One survey point per drawing, so this one replaced the last.", "info");
     } finally {
       this.busy = false;
     }

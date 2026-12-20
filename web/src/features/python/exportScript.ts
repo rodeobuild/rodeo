@@ -413,7 +413,7 @@ export async function exportSimpleScript(): Promise<void> {
       h("p", { cls: "menu-dialog-label", text: "Export in" }),
       h("label", { cls: "menu-dialog-check" }, front, "Front view"),
       h("label", { cls: "menu-dialog-check" }, current, `Current view (${here})`),
-      h("p", { cls: "muted", text: "Front view turns the model to face the front. Pick Current view to keep it as seen." }),
+      h("p", { cls: "muted", text: "Front view turns the model to face the front." }),
     ],
     check: () => ({ value: front.checked }),
   });

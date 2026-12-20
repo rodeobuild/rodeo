@@ -47,8 +47,14 @@
   --ctl-h-sm: 24px;
   --ctl-h-lg: 34px;
   --row-h: 28px;
-  --topbar-h: 48px;
-  --gap-panel: 8px;
+  --topbar-h: 44px;
+  /* the strips round the drawing in Rodeo's own layout (app/frame.css): the tabs and the View bar over
+     it, the status bar under it; and a control in one */
+  --bar-h: 28px;
+  --bar-ctl: 22px;
+  /* from a bar's edge to what is pressed in it: the same on every side, so a control sits as far from the
+     bar's end as from its top */
+  --bar-inset: calc((var(--bar-h) - var(--bar-ctl)) / 2);
 
   /* ---- motion (all of it stops under prefers-reduced-motion, styles.css) ---- */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);

@@ -143,7 +143,7 @@ function piecesTab(): HTMLElement {
     if (attempt(`Delete ${p.name}`, (s) => s.batch(() => removePieceIn(s, p.id)))) {
       picked = null;
       table.refresh();
-      toast(`${p.name} is out of the cut list. Its drawing stays where it is.`, "info");
+      toast(`${p.name} is out of the cut list.`, "info");
     }
   });
   const tail = h("div", { cls: "th-toolbar" }, remove, h("span", { cls: "th-spacer" }));
@@ -195,7 +195,7 @@ function lumberTab(): HTMLElement {
     const { result, stocks, kerfMm } = lumberOf(rowsOf());
     const parts = rowsOf().filter((r) => r.part.widthMm === undefined);
     if (parts.length === 0) {
-      results.replaceChildren(noteLine("No stock parts yet. Frames and legs are cut from sticks."));
+      results.replaceChildren(noteLine("No stock parts yet."));
       return;
     }
     if (stocks.length === 0) {
@@ -265,11 +265,11 @@ function sheetsTab(): HTMLElement {
       return;
     }
     if (!rows.some((r) => r.part.widthMm !== undefined)) {
-      out.replaceChildren(noteLine("No sheet parts yet. Skins and lids are cut from sheets."));
+      out.replaceChildren(noteLine("No sheet parts yet."));
       return;
     }
     const { nest, W, H } = sheets;
-    const children: HTMLElement[] = [noteLine(`${nest.sheets.length} sheet${nest.sheets.length === 1 ? "" : "s"}, ${Math.round(nest.wastePct)}% waste. Uses the saw kerf from Lumber.`)];
+    const children: HTMLElement[] = [noteLine(`${nest.sheets.length} sheet${nest.sheets.length === 1 ? "" : "s"}, ${Math.round(nest.wastePct)}% waste.`)];
     if (nest.tooBig.length) children.push(noteLine(`Too big for one sheet: ${nest.tooBig.map((r) => r.mark).join(", ")}. Cut those from more than one sheet.`, "th-bad"));
     nest.sheets.forEach((placed, i) => {
       children.push(

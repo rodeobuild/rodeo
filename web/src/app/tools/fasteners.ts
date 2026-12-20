@@ -1449,7 +1449,7 @@ abstract class TypedRingTool extends RingTool {
         { kind: "choice", key: "size", label: "Size (mm)", value: this.size.id, options: t.sizes.map((s) => ({ value: s.id, label: s.label })) },
         { kind: "check", key: "locus", label: "Place Locus at Center", value: this.locus },
       ],
-      `Now: ${t.label}, size ${this.size.label} (${t.source}), ${ringNote(this.size.ring)}. Another Type takes the nearest size.`,
+      `Now: ${t.label}, size ${this.size.label} (${t.source}), ${ringNote(this.size.ring)}.`,
     );
     if (!v) return;
     const type = this.types.find((x) => x.id === v.choice("type")) ?? t;
@@ -1835,7 +1835,7 @@ export class UBoltTool extends BoltTool {
   }
 
   protected note(): string {
-    return `Now: ${this.thread.id}. Inside Distance is between the legs.`;
+    return `Now: ${this.thread.id}.`;
   }
 
   private u(): UBolt {

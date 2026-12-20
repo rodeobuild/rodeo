@@ -108,7 +108,13 @@ import { openContextMenu, type Row } from "./menu.ts";
 import { confirmDialog, mountMenuBar } from "./menubar.ts";
 import { drawingRows, mountDocTabs, type DocTab, type DocTabActions } from "./docTabs.ts";
 import { mountMenuStrip } from "./menuStrip.ts";
-import { installLooks } from "./looks/looks.ts";
+import { installLooks, onLookChange } from "./looks/looks.ts";
+// Rodeo's own layout: the flush frame and the two bars round the drawing, the panels' insides, and what floats over the drawing
+import "./frame.css";
+import "./framePanels.css";
+import "./frameOverlays.css";
+import "./frameChrome.css";
+import "./frameDialogs.css";
 // Rodeo's corner in every look: the layout switcher at the end of a look's menu or title bar, and in the top bar
 import "./looks/rodeoBar.ts";
 import { installLookSuggestions } from "./looks/suggest.ts";
@@ -1073,14 +1079,18 @@ export class App {
       const { left, right, top, bottom } = palettes.insets();
       document.documentElement.style.setProperty("--dock-left", `${left}px`);
       document.documentElement.style.setProperty("--dock-right", `${right}px`);
-      // a gap between a top docking bar and the drawing, as the top bar leaves one
-      document.documentElement.style.setProperty("--dock-top", top > 0 ? `${top + 8}px` : "0px");
+      // a Work Like layout leaves a gap between a top docking bar and the drawing; Rodeo's own is flush
+      const gap = document.documentElement.dataset.look ? 8 : 0;
+      document.documentElement.style.setProperty("--dock-top", top > 0 ? `${top + gap}px` : "0px");
       document.documentElement.style.setProperty("--dock-bottom", `${bottom}px`);
       topbar.classList.toggle("left-dock", left > 0 && !palettes.isNarrow("left"));
       topbar.classList.toggle("right-dock", right > 0 && !palettes.isNarrow("right"));
     };
     palettes.onChange(syncDocks);
     syncDocks();
+    // the View bar ends the strip over the drawing in Rodeo's own layout: the tabs stop where it starts (frame.css)
+    const viewbar = byId("viewbar");
+    new ResizeObserver(() => byId("stage").style.setProperty("--viewbar-w", `${Math.ceil(viewbar.getBoundingClientRect().width)}px`)).observe(viewbar);
     byId("btn-snapping").addEventListener("click", (e) => {
       (e.currentTarget as HTMLElement).blur();
       palettes.toggle("snapping");
@@ -1305,20 +1315,29 @@ export class App {
       topbar.querySelector<HTMLElement>(".tb-left")!,
       topbar.querySelector<HTMLElement>(".tb-right")!,
     );
-    // an open dock is never narrower than the top bar's end over it, so their edges line up: the end
-    // is measured with only its buttons to go by whenever one of them changes size
+    // in a Work Like layout an open dock is never narrower than the top bar's end over it, so their
+    // edges line up: the end is measured with only its buttons to go by whenever one of them changes
+    // size. Rodeo's own top bar is one strip with no edges to line up, so its docks narrow freely.
     const fitEnds = (): void => {
+      const own = !document.documentElement.dataset.look;
       for (const side of ["left", "right"] as const) {
         const end = topbar.querySelector<HTMLElement>(`.tb-${side}`)!;
         const kept = end.style.width;
         end.style.width = "0px";
         const px = end.getBoundingClientRect().width;
         end.style.width = kept;
-        palettes.setFloor(side, px);
+        palettes.setFloor(side, own ? 0 : px);
+        // a dock that was drawn that wide stays so, until the user narrows it
+        if (own) palettes.keepDrawnWidth(side, px);
       }
     };
     const endSizes = new ResizeObserver(fitEnds);
     for (const el of topbar.querySelectorAll(".tb-side > :not(.spacer)")) endSizes.observe(el);
+    onLookChange(() => {
+      fitEnds();
+      syncDocks();
+      palettes.placeBars();
+    });
     installShortcuts({
       controller: this.controller,
       view: this.view,
@@ -2003,7 +2022,7 @@ export class App {
   private async detailRevit(d: OpenDrawing, drawing: RevitDrawing, count: number): Promise<void> {
     const untouched = (): boolean => this.drawings.includes(d) && !d.handle && !d.session.canUndo() && !d.session.canRedo();
     const missed = (): void => {
-      if (this.drawings.includes(d)) toast(`${count.toLocaleString()} more ${count === 1 ? "element" : "elements"} of ${baseName(d.name)} can now be drawn in full. Open the Revit file again to get them.`, "info");
+      if (this.drawings.includes(d)) toast(`${count.toLocaleString()} more ${count === 1 ? "element" : "elements"} of ${baseName(d.name)} can now be drawn in full. Open the Revit file again.`, "info");
     };
     if (!untouched()) return missed();
     let session: EditSession;
@@ -2454,15 +2473,15 @@ export class App {
         watchEdits(session);
       }
       if (file.handle) void rememberRecent(file.handle);
-      if (mcd) toast(`${baseName(file.name)} is a MiniCAD 7 drawing. Its text sizes and fonts aren't read yet. Saving keeps the original.`, "info");
-      else if (converted === "2010") toast(`${baseName(file.name)} is from Vectorworks ${year ?? 2010}: its 2D came in. Its 3D objects aren't read yet. Saving keeps the original.`, "info");
-      else if (converted === "2013" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D came in. Its 3D objects and images aren't read yet. Saving keeps the original.`, "info");
-      else if (converted === "2016" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D, extrudes and sweeps came in. Its other 3D objects and images aren't read yet. Saving keeps the original.`, "info");
+      if (mcd) toast(`${baseName(file.name)} is a MiniCAD 7 drawing. Text sizes and fonts aren't read yet. Saving keeps the original.`, "info");
+      else if (converted === "2010") toast(`${baseName(file.name)} is from Vectorworks ${year ?? 2010}: 2D came in. 3D objects aren't read yet. Saving keeps the original.`, "info");
+      else if (converted === "2013" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: 2D came in. 3D objects and images aren't read yet. Saving keeps the original.`, "info");
+      else if (converted === "2016" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: 2D, extrudes and sweeps came in. Other 3D objects and images aren't read yet. Saving keeps the original.`, "info");
       // the 2017 format, also when a newer Vectorworks exported for it (its header then names no year)
-      else if (converted === "2017") toast(`${baseName(file.name)} is a Vectorworks ${named ? year : 2017} file: its 2D and 3D came in. Its images and worksheets aren't read yet. Saving keeps the original.`, "info");
+      else if (converted === "2017") toast(`${baseName(file.name)} is a Vectorworks ${named ? year : 2017} file: 2D and 3D came in. Images and worksheets aren't read yet. Saving keeps the original.`, "info");
       // Vectorworks 2018 and 2019's own format, also when a newer Vectorworks exported for 2018 (no year in its header)
-      else if (converted === "2019") toast(`${baseName(file.name)} is a Vectorworks ${year ?? 2018} file: its 2D, 3D and object data came in. Its wall and slab styles aren't read yet. Saving keeps the original.`, "info");
-      else if (converted === "2013" || converted === "2016") toast(`${baseName(file.name)} is in an older Vectorworks format: its 2D came in. Most 3D objects and images aren't read yet. Saving keeps the original.`, "info");
+      else if (converted === "2019") toast(`${baseName(file.name)} is a Vectorworks ${year ?? 2018} file: 2D, 3D and object data came in. Wall and slab styles aren't read yet. Saving keeps the original.`, "info");
+      else if (converted === "2013" || converted === "2016") toast(`${baseName(file.name)} is in an older Vectorworks format: 2D came in. Most 3D objects and images aren't read yet. Saving keeps the original.`, "info");
       return "open";
     } catch (err) {
       if (cancelled) return "cancelled";
@@ -2480,7 +2499,7 @@ export class App {
   private async revert(): Promise<void> {
     const handle = store.handle;
     if (!handle || !store.session?.dirty) return;
-    const ok = await confirmDialog("Revert", `Revert to the saved ${store.fileName}? The changes since it was saved are lost.`, "Revert");
+    const ok = await confirmDialog("Revert", `Revert to the saved ${store.fileName}? Changes since then are lost.`, "Revert");
     if (!ok) return;
     try {
       const file = await handle.getFile();
@@ -4196,7 +4215,7 @@ export class App {
     const drawn = this.scene.drawnLayers(store.activeLayerId);
     const active = drawn.find((l) => l.id === store.activeLayerId) ?? drawn[0];
     const page = active ? layersPage(withoutHidden(session.doc), drawn.map((l) => l.id), paperScale(active)) : null;
-    if (!page) toast("Nothing is drawn on the layers shown, so there's nothing to export.", "info");
+    if (!page) toast("Nothing is drawn on the layers shown.", "info");
     return page;
   }
 

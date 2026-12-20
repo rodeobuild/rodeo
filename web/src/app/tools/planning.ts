@@ -213,7 +213,7 @@ export class ShelvingTool extends WallFixtureTool {
         { kind: "length", key: "thickness", label: "Thickness", value: this.thickness },
         { kind: "check", key: "back", label: "Back", value: this.back },
       ],
-      "Drawn as cut in plan: the sides, the back and the shelf between them.",
+      "Drawn as cut in plan.",
     );
     if (!v) return;
     this.width = v.num("width");
@@ -307,7 +307,7 @@ export class BathShowerTool extends WallFixtureTool {
         { kind: "length", key: "side", label: "Side thickness", value: this.side },
         { kind: "length", key: "drainFrom", label: "Bathtub drain offset", value: this.drainFrom },
       ],
-      "A bathtub's drain is offset from the basin's left end. A shower's is centred.",
+      "A bathtub's drain is offset from the basin's left end.",
     );
     if (!v) return;
     this.tubWidth = v.num("tubWidth");

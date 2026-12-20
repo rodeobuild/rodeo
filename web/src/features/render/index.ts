@@ -107,7 +107,7 @@ function studioButton(): HTMLButtonElement {
     const on = studioOn();
     btn.setAttribute("aria-pressed", String(on));
     btn.disabled = store.session === null;
-    btn.title = on ? "Leave Render Studio (Esc)" : store.session ? "Render Studio: render the 3D view, with every setting at hand" : "Render Studio: open or start a drawing first";
+    btn.title = on ? "Leave Render Studio (Esc)" : store.session ? "Render Studio: render the 3D view" : "Render Studio: open or start a drawing first";
   };
   onStudio(sync);
   store.on("session", sync);

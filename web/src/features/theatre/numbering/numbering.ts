@@ -213,7 +213,7 @@ async function ask(): Promise<NumberingRun | null> {
   const counted = h("input", { attrs: { type: "radio", name: "spot-num-step", "aria-label": "Increment by" } });
   const step = input("Increment by");
   const footprint = h("input", { attrs: { type: "checkbox", "aria-label": "Increment by DMX footprint" } });
-  const footprintRow = check("Increment by DMX footprint (the next universe when one is full)", footprint);
+  const footprintRow = check("Increment by DMX footprint", footprint);
   const limit = select("Limit", LIMITS.map((l) => ({ value: l, label: l })), "No Limit");
   const limitAt = input("Limit value");
   const perValue = input("Number of Units per Increment");

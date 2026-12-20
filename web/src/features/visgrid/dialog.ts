@@ -190,7 +190,7 @@ function buildGrid(): { close(): void } {
       "button",
       {
         cls: col.plan ? "vg-colhead" : "vg-colhead other",
-        title: `${col.label}, sheet ${sheet.number}, 1:${col.scale}${col.plan ? "" : " (section, elevation or detail: drawn from the file's copy)"}`,
+        title: `${col.label}, sheet ${sheet.number}, 1:${col.scale}${col.plan ? "" : " (section, elevation or detail)"}`,
         attrs: { type: "button", "data-c": String(c) },
       },
       h("span", { cls: "vg-vtext", text: col.label }),

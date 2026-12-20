@@ -175,7 +175,7 @@ export class ExistingTreeTool extends PlaceTool {
   }
 
   protected override refusal(): string {
-    return "The tree needs a canopy and a DBH. The canopy's minimum can't exceed its maximum.";
+    return "The tree needs a canopy and a DBH. Canopy minimum can't exceed maximum.";
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {

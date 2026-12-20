@@ -162,7 +162,8 @@
 }
 
 .bd-card-name {
-  padding: 0 2px;
+  /* no inset: the name starts on the thumbnail's left edge */
+  padding: 0;
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
 }

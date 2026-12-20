@@ -90,7 +90,7 @@ export async function changeSymbolAttrsDialog(): Promise<void> {
     body: [
       field("Symbol folder", scope),
       field("Class", cls),
-      heading("The objects in these symbol definitions go in the class and take its:"),
+      heading("The objects go in the class and take these:"),
       ...boxes.map((b) => b.row),
       heading("The attributes not taken from the class:"),
       keepRow,

@@ -9,7 +9,7 @@
   flex-direction: column;
   min-height: 0;
   gap: 8px;
-  padding: 8px 10px 10px;
+  padding: 8px;
   overflow: auto;
   font-size: var(--fs-sm);
 }

@@ -109,7 +109,7 @@ function namedViewsPanel(): HTMLElement {
         tools.refresh();
         status.set(countText(rows.length, list.picked().length, "named view", "named views"));
       },
-      empty: () => (savedViews() ? t("No named views. Save the view on screen to come back to it.") : t("Open a drawing to see its named views.")),
+      empty: () => (savedViews() ? t("No named views.") : t("Open a drawing to see its named views.")),
     },
   );
   const search = searchField((text) => {

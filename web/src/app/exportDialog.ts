@@ -171,7 +171,7 @@ export function printPdf(bytes: Uint8Array): void {
   };
   const openInTab = (): void => {
     frame.remove();
-    if (window.open(url, "_blank") === null) toast("Pop-ups are blocked, so the PDF could not open for printing.");
+    if (window.open(url, "_blank") === null) toast("Pop-ups are blocked. Allow them to print the PDF.");
     release();
   };
   // set once either route has started, so the load event and the timeout never both print

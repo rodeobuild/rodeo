@@ -101,7 +101,7 @@ export async function openCoverageMap(): Promise<void> {
       { kind: "length", key: "up", label: "Up from PL (negative for downstage)", value: last.up, signed: true },
       { kind: "check", key: "labels", label: "Label Values", value: last.labels },
     ],
-    "Shows the light on a flat plane as a heat map. It's an estimate.",
+    "Light on a flat plane, as an estimated heat map.",
   );
   if (!v) return;
   last = { plane: v.num("plane"), whole: v.choice("area") === "whole", across: v.num("across"), up: v.num("up"), labels: v.flag("labels") };

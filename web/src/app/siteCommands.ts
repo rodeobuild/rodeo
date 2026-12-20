@@ -781,7 +781,7 @@ function makeVolumeList(rows: readonly TriangleFigures[], asked: VolumeAsked, mo
   const net = rows.reduce((sum, r) => sum + r.fill - r.cut, 0);
   const cut = rows.reduce((sum, r) => sum + r.cut, 0);
   const fill = rows.reduce((sum, r) => sum + r.fill, 0);
-  toast(`${rows.length} triangles: ${formatVolume(cut, units)} of cut, ${formatVolume(fill, units)} of fill, ${formatVolume(Math.abs(net), units)} net ${net > 0 ? "fill" : "cut"}.${sheetMade ? " The list is the worksheet Volume List, in Resources; it isn't drawn on the plan." : ""}`, "info");
+  toast(`${rows.length} triangles: ${formatVolume(cut, units)} of cut, ${formatVolume(fill, units)} of fill, ${formatVolume(Math.abs(net), units)} net ${net > 0 ? "fill" : "cut"}.${sheetMade ? " Not drawn on the plan: it's the Volume List worksheet in Resources." : ""}`, "info");
 }
 
 const modifiersClass = (doc: VwxDocument) => doc.classes().find((c) => c.name === MODIFIER_CLASS);

@@ -122,6 +122,28 @@ export function privacyLines(p: PrivacyInput): string[] {
   return lines;
 }
 
+/**
+ * The first-use card's note, its sentences run together in one quiet line: where the voice goes, and
+ * that a command costs credit where the agent does. The settings dialog has the whole of it (privacyLines).
+ */
+export function introNote(p: PrivacyInput & { readonly credit: boolean }): string[] {
+  const where = (): string => {
+    if (p.engine === "server") return `Rodeo's server turns your voice into text (${p.by ?? "an AI model provider"}) and keeps no recording.`;
+    if (p.onDevice) return "Your voice stays on this computer.";
+    switch (p.browser) {
+      case "chrome":
+        return "Chrome sends your voice to Google.";
+      case "edge":
+        return "Edge sends your voice to Microsoft.";
+      case "safari":
+        return "Safari uses Apple's speech recognition.";
+      default:
+        return "Uses your browser's speech service.";
+    }
+  };
+  return p.credit ? [where(), "Uses AI credit."] : [where()];
+}
+
 /** The card's cost line: "Speech and agent £0.02", "Agent £0.01", "Speech to text <£0.01"; "" when nothing was charged. */
 export function costLine(speech: number | null, agent: number, currency: string | null, format: (n: number, currency: string) => string): string {
   if (!currency) return "";

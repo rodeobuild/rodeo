@@ -74,7 +74,7 @@ A right-click on the top bar (or **Window › Top Bar**) shows or hides its grou
 
 ### The View bar
 
-Over the drawing, the View bar pill holds:
+The View bar is the end of the strip over the drawing, beside the open drawings' tabs. It holds:
 
 - the active layer and its scale, and the active class, with the layer and class options and visibility lists (see [Layers and classes](layers-classes.md))
 - the saved views
@@ -85,13 +85,13 @@ The active working plane is in the top bar's **View options › Active Plane**.
 
 - in its regular size
 - compact (tighter, without the layer's scale)
-- auto-hidden (a short mark where it is till the pointer comes near)
+- auto-hidden (a short mark where it is till the pointer comes near), in a Work Like layout, where the bar floats over the drawing
 
 **Show View Bar Group Labels** puts Layer, Class and Views captions in it.
 
 ### The foot of the drawing
 
-At the foot of the drawing are the cursor's position, the Mode bar, and the snap and grid toggles, whose ⋯ opens the Snapping palette, with the Notification Center's bell beside them.
+Under the drawing is the status bar: the Mode bar at its start, then the cursor's position and the snap and grid toggles, whose ⋯ opens the Snapping palette, with the Notification Center's bell at its end. It stays in the 3D view.
 
 ### The Mode bar
 
@@ -135,7 +135,7 @@ On a touch screen a finger is the main pointer, and the bars change to suit it:
 - Undo, Redo, Esc, Delete and the Shift and Option latches are the quick keys, a column at the drawing's right edge, not part of the top bar.
 - The top bar's microphone is hidden. The round microphone at the drawing's lower right is the one that starts voice commands.
 - The tool row has no ‹ and › buttons: a swipe scrolls it, and its faded edges show that more tools lie beyond.
-- A dock is at least as wide as the top bar's end over it, up to 35% of the window's width (see [Folding and auto-hiding docks](#folding-and-auto-hiding-docks)).
+- In a Work Like layout a dock is at least as wide as the top bar's end over it, up to 35% of the window's width (see [Folding and auto-hiding docks](#folding-and-auto-hiding-docks)).
 
 On a phone, a window 560 px wide or less:
 
@@ -221,7 +221,7 @@ The file shows as a picture you can turn in 3D, or as its plan. **Save as** writ
 
 Hold <kbd>Space</kbd> still for a moment and a bubble opens by the pointer: say what to do and let go. Rodeo's agent does it: "rotate this 90", "move this door here", "make that wall 200 thicker", "what's on this layer?". The card that follows shows its answer, what the command cost, **Undo**, and **Continue in Agents**, which opens the conversation in the Agents panel; <kbd>⌘Z</kbd> undoes the agent's changes in one step. A follow-up within ten minutes carries on the same conversation. Pressing Space and dragging straight away still pans.
 
-Voice commands need you signed in, and use AI credit as the Agents panel does; without enough credit, holding the key offers a top-up before anything is recorded. The first time, Rodeo says where your speech goes. **Turn on voice** asks to use the microphone, and **Not now** turns voice off; **Tools › Voice Commands…** turns it on again.
+Voice commands need you signed in, and use AI credit as the Agents panel does; without enough credit, holding the key offers a top-up before anything is recorded. The first time, Rodeo says in a line where your speech goes (the whole of it is in **Tools › Voice Commands…**). **Turn on** asks to use the microphone, and **Not now** turns voice off; **Tools › Voice Commands…** turns it on again.
 
 ### Pointing while you speak
 
@@ -451,7 +451,7 @@ Auto-hiding a dock (the pin on its rail, **Window › Auto-Hide Left Dock** or *
 
 **Window › Palette Options › Auto-Hide Docked Palettes** does it to both docks at once, and **Auto-Hide Floating Palettes** rolls each floating palette up to its title bar while the pointer is elsewhere, unrolling it as the pointer comes back.
 
-On a touch screen, a dock is at least as wide as the top bar's end over it, up to 35% of the window's width, so that the end's buttons fit.
+In a Work Like layout a dock is at least as wide as the top bar's end over it (on a touch screen up to 35% of the window's width), so that their edges line up. In Rodeo's own layout a dock drags down to 160 px.
 
 ### Showing and hiding palettes
 
@@ -467,7 +467,7 @@ A window narrower than 900 px starts with the palettes put away, the docks' rail
 
 ### Moving the bars over the drawing
 
-The bars over the drawing move and roll up too:
+In Rodeo's own layout the View bar and the status bar are fixed strips round the drawing, so the drawing has all the room between them. In a Work Like layout and on a phone they float over the drawing, where they move and roll up too:
 
 - Drag a bar's grip (its dots) to put it anywhere over the drawing.
 - Click the grip to roll the bar up to its name (the Mode bar to its tool's icon).

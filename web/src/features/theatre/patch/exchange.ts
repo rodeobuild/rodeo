@@ -186,7 +186,7 @@ function placeMvr(name: string, bytes: Uint8Array): void {
   const s = store.session;
   const layer = s?.doc.layers().find((l) => l.id === store.activeLayerId);
   if (!s || !layer || layer.kind !== "design") {
-    toast("Make a design layer active, so the instruments can go on it.", "info");
+    toast("Make a design layer active first.", "info");
     return;
   }
   let found: MvrFixture[];

@@ -1,0 +1,136 @@
+/* Rodeo's own layout (no data-look): what floats over the drawing (chips, cards, feature bars), placed
+   from the drawing's edges (--draw-top and --draw-bottom, frame.css) and sized like the bars.
+   Every rule starts html:root:not([data-look]) so a Work Like layout keeps its own. */
+
+/* ---- the quick-start chips on an empty drawing: centred between the drawing's edges, 28 px tall ---- */
+
+html:root:not([data-look]) .qs {
+  inset: calc(var(--draw-top) + 8px) 8px calc(var(--draw-bottom) + 8px);
+}
+
+html:root:not([data-look]) .qs-chip {
+  height: var(--bar-h);
+  border-radius: var(--r-md);
+}
+
+@media (pointer: fine) {
+  html:root:not([data-look]) .qs-chip {
+    padding: 0 10px;
+  }
+
+  html:root:not([data-look]) .qs-chip .qs-key {
+    height: 16px;
+    min-width: 16px;
+  }
+}
+
+/* ---- the "looks right?" card after an import: a card, 12 px from the drawing's top-right ----- */
+
+@media (min-width: 561px) {
+  html:root:not([data-look]) .fb-check {
+    top: calc(var(--draw-top) + 12px);
+    right: 12px;
+  }
+
+  /* with View > Rulers on, the rulers run along the top (16 px): the card clears them */
+  html:root:not([data-look]) .stage.rulers .fb-check {
+    top: calc(var(--draw-top) + 28px);
+  }
+}
+
+/* ---- the review bar (feature crit): a floating bar at the drawing's top, centred ---------- */
+
+@media (min-width: 561px) {
+  html:root:not([data-look]) .crit-bar {
+    top: calc(var(--draw-top) + 12px);
+  }
+
+  html:root:not([data-look]) .stage.rulers .crit-bar {
+    top: calc(var(--draw-top) + 28px);
+  }
+}
+
+/* ---- toasts: above the status bar, not over it (they sit on the window, not the stage) ----- */
+
+@media (min-width: 561px) and (pointer: fine) {
+  html:root:not([data-look]) .toasts {
+    bottom: calc(var(--bar-h) + 8px);
+  }
+}
+
+/* ---- what floats in the drawing is a bar too: one height (--bar-h), one corner, the controls in it
+   one size (--bar-ctl). A finger and the compact density change them all at once (frame.css). ---- */
+
+/* each pane's chip in View › Split */
+html:root:not([data-look]) .stage .pane-chip {
+  height: var(--bar-h);
+  padding: 0 6px 0 8px;
+  border-radius: var(--r-md);
+}
+
+/* the data bar beside the cursor */
+html:root:not([data-look]) .databar {
+  box-sizing: border-box;
+  min-height: var(--bar-h);
+  padding: calc((var(--bar-h) - var(--bar-ctl)) / 2 - 1px) 6px;
+  border-radius: var(--r-md);
+}
+
+html:root:not([data-look]) .databar .databar-input {
+  box-sizing: border-box;
+  height: var(--bar-ctl);
+  min-height: 0;
+  padding: 0 4px;
+  border-radius: var(--r-xs);
+}
+
+/* a finger's quick keys (features/touch): a bar of the bars' height, its keys the bars' controls */
+html:root:not([data-look]) .stage .touch-quickbar {
+  padding: calc(var(--bar-inset) - 1px);
+  border-color: var(--pill-border);
+  border-radius: var(--r-md);
+  background: var(--pill);
+}
+
+html:root:not([data-look]) .stage .touch-qb-btn {
+  width: var(--bar-ctl);
+  height: var(--bar-ctl);
+  border-radius: var(--r-sm);
+}
+
+/* and the round microphone (features/voice): the bars' height across, 8 px in, over the status bar */
+html:root:not([data-look]) .stage .voice-fab {
+  right: calc(8px + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--draw-bottom) + 8px + env(safe-area-inset-bottom, 0px));
+  width: var(--bar-h);
+  height: var(--bar-h);
+}
+
+html:root:not([data-look]) .stage .voice-fab svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* beside the drawing (a tablet): the quick keys' column on the microphone's line, 8 px in */
+@media (min-width: 561px) {
+  html:root:not([data-look]) .stage .touch-quickbar {
+    right: calc(8px + env(safe-area-inset-right, 0px));
+  }
+}
+
+/* a phone: the quick keys lie in a row over the Mode bar, the microphone over the snapping bar */
+@media (max-width: 560px) {
+  html:root:not([data-look]) .stage .touch-quickbar {
+    bottom: calc(var(--bar-h) + 16px);
+    left: calc(8px + env(safe-area-inset-left, 0px));
+  }
+
+  html:root:not([data-look]) .stage .voice-fab {
+    bottom: calc(var(--bar-h) + 16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* the rules between the quick keys: the bars' */
+  html:root:not([data-look]) .stage .touch-qb-sep {
+    height: var(--bar-sep);
+  }
+}

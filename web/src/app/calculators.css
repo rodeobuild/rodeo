@@ -21,6 +21,11 @@
   width: 280px;
 }
 
+/* Simple Beam: Input Units starts on the same line as the number fields under it (96 px field, 8 px gap, 28 px unit) */
+.menu-dialog.props-dialog:has(.beam-preview) .menu-dialog-field > .menu-dialog-select:not(.calc-wide) {
+  width: 132px;
+}
+
 .beam-preview {
   display: block;
   width: 100%;

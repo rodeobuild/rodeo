@@ -78,7 +78,7 @@ export function copyButton(field: HTMLInputElement): HTMLButtonElement {
         return;
       }
       field.select();
-      toast("The browser wouldn't copy it. Copy the selected text yourself.", "info");
+      toast("The browser wouldn't copy it. Copy the text yourself.", "info");
     });
   });
   return btn;

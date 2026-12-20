@@ -1846,7 +1846,7 @@ export function socketRefusal(s: EditSession, ref: SocketRef): string | null {
   const socket = d?.sockets.find((x) => x.id === ref.socketId);
   if (!d || !socket) return "That socket has gone.";
   if (d.kind !== "adapter" && adapterOn(s, d.rec.id, socket.id)) return `${d.name} : ${socket.name} has an adapter: connect to the adapter's sockets.`;
-  return socket.terminated ? `${d.name} : ${socket.name} is terminated, and a terminated socket can't be connected.` : null;
+  return socket.terminated ? `${d.name} : ${socket.name} is terminated and can't be connected.` : null;
 }
 
 /**

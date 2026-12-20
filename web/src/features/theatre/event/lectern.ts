@@ -283,7 +283,6 @@ async function lecternDialog(): Promise<LecternChoice | null> {
       field("Fill Color", fill),
       field("Pen Color", pen),
       field("Texture", texture),
-      h("p", { cls: "muted", text: "Click where the lectern stands, then the way it faces the audience." }),
     ],
     check: () => {
       const k = kind();

@@ -6,8 +6,11 @@ How Rodeo's own interface looks and behaves, and the rules a change to it follow
 
 ## The idea
 
-- **The drawing comes first.** The window's backdrop (`--base`) is the darkest surface. The drawing
-  and the side panels are rounded cards on it with an 8 px gap; the top bar lies on the backdrop.
+- **The drawing comes first.** Everything round it is flush: the side panels are flat, one hairline
+  divides each thing from the next, and nothing floats over the drawing that could sit beside it.
+  The open drawings' tabs and the View bar are one strip over it, the tool's modes, the cursor and
+  snapping one status bar under it (`web/src/app/frame.css`). The window's backdrop (`--base`) is the
+  darkest surface: the top bar and the panels' icon rails lie on it.
 - **Grey chrome, two colours.** Everything is a cool graphite neutral except:
   - the **accent** (cobalt, `--accent`): what is selected, focused or switched on, and the tool in hand;
   - the **brand** (ember, `--brand`): the one main action on a screen or dialog (`.btn.primary`).
@@ -31,7 +34,7 @@ How Rodeo's own interface looks and behaves, and the rules a change to it follow
 | Type | `--fs-xs` 11 · `--fs-sm` 12 (body) · `--fs-md` 13 · `--fs-lg` 15 · `--fs-xl` 18 · `--fs-2xl` 24 · `--fs-3xl` 32; weights `--fw-regular` `--fw-medium` `--fw-semi`; `--font`, `--mono` |
 | Shape | `--r-xs` 4 · `--r-sm` 6 (= `--radius`) · `--r-md` 8 · `--r-lg` 12 · `--r-xl` 16 · `--r-full` |
 | Space | `--sp-1` 4 · `--sp-2` 8 · `--sp-3` 12 · `--sp-4` 16 · `--sp-5` 24 · `--sp-6` 32 |
-| Sizes | `--ctl-h` 28 · `--ctl-h-sm` 24 · `--ctl-h-lg` 34 · `--row-h` 28 · `--topbar-h` 48 |
+| Sizes | `--ctl-h` 28 · `--ctl-h-sm` 24 · `--ctl-h-lg` 34 · `--row-h` 28 · `--topbar-h` 44 · `--bar-h` 28 (the strips over and under the drawing) · `--bar-ctl` 22 (a control in one) |
 | Depth | `--shadow-1` (pills, cards on the drawing) · `--shadow-2` (menus, popovers, floating palettes) · `--shadow-3` (dialogs) · `--scrim` (the dim behind a dialog) |
 | Motion | `--dur-1` 90 ms (hover, press) · `--dur-2` 160 ms (a menu or popover opening) · `--dur-3` 260 ms (a dialog, a panel sliding); `--ease-out`, `--ease-in-out`, `--ease-spring` |
 
@@ -99,6 +102,44 @@ names above.
 - `@media print` rules.
 - Layout numbers other code depends on: `--dock-left`, `--dock-right`, `--dock-top`,
   `--dock-bottom`, `--topbar-h`, `--rail-w`, and any width or height a script reads or sets.
+
+## The frame, and what floats over the drawing
+
+- `web/src/app/frame.css` lays out Rodeo's own frame; `framePanels.css` the panels' insides and
+  `frameOverlays.css` what still floats over the drawing. Their rules start
+  `html:root:not([data-look])`, so a Work Like layout keeps its own and the shared rules they replace
+  are outweighed whatever order the stylesheets load in.
+- A bar is `--bar-h` tall and what is pressed in it `--bar-ctl`, whether it is a strip round the
+  drawing or floats over it (a pane's chip, the data bar, the quick-start chips, a phone's bars and
+  quick keys, the round microphone). No bar or chip gets a height of its own: the compact density and
+  a finger change them all at once.
+- Something that must float over the drawing (a card after an import, a review bar) is placed from
+  the stage's edges plus `--draw-top` and `--draw-bottom` (how far the strips push the drawing in),
+  8 px in for a chip and 12 px for a card, and never over a strip.
+- A phone keeps its bars floating, each a card 8 px in from the drawing's edges; a finger gets
+  `--bar-h` 44 and `--bar-ctl` 40.
+
+## Spacing that measures
+
+`web/scripts/ui-lint.ts` opens the editor in a browser, walks the shell, every tool's Mode bar, every
+palette, every menu and every dialog a menu command opens, and measures them (`npx tsx
+scripts/ui-lint.ts --device all`, with the dev server running; `--scenes dialogs` adds the dialogs).
+A change to the interface runs it for the screens it touches. What it holds the interface to:
+
+- **One height in a row.** The controls of a row are one height; bars of one kind are one height.
+- **Equal insets.** A control sits as far from its bar's end as from its top, and the bar's two ends
+  are padded alike. An icon-only control is square.
+- **Even gaps.** 2 px between a tight bar's controls, 4 px either side of a rule, the same gap between
+  like neighbours.
+- **One line.** Rows of a column start and end together; cards over the drawing share their edges'
+  lines (8 px in on a phone).
+- **Nothing cut off.** Text that can't fit shortens with an ellipsis, a bar with more than fits
+  scrolls, a label stays with its field, and nothing wraps a letter to a line.
+- **Sizes on the scale.** Control heights 22 (in a bar), 24, 28, 34 (20 and 26 in the compact
+  density, 40 and 44 under a finger); corners 4, 6, 8, 12, 16; text 11, 12, 13, 15, 18, 24, 32.
+
+A finding that is right by design is fixed in the lint (a narrower rule, with the reason in a
+comment), not left to be ignored.
 
 ## New dialogs and panels in the Work Like layouts
 

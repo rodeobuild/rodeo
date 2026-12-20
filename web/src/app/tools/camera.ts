@@ -42,7 +42,7 @@ export class CameraTool extends BaseTool {
     const v = await toolPrefs(
       "Camera Preferences",
       [{ kind: "length", key: "height", label: "Eye height", value: this.height }],
-      "The eye height is above the layer. The camera looks level.",
+      "The camera looks level.",
     );
     if (!v) return;
     this.height = v.num("height");

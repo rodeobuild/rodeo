@@ -152,7 +152,7 @@ export async function createObjectsFromShapesDialog(): Promise<void> {
         // a foot of spoil, for want of a thickness
         return [modifierObject(session, layerId, ring, { kind: v.style as ModifierMode, elevation: v.style === "spoil" ? 304.8 : 0, useSurface: true, slope: 0, direction: 0 })];
       });
-      if (!made.length) throw new Error("A site modifier takes a closed shape, or a line for Open Edge Line or Pathway Path.");
+      if (!made.length) throw new Error("Use a closed shape, or a line for Open Edge Line or Pathway Path.");
       if (v.remove) session.deleteObjects(ids);
       return made;
     });

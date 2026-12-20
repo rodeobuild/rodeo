@@ -25,5 +25,5 @@ A drawing can hold many symbols, and a placed copy does not say which one it cam
 
 ## Tips
 
-- To find a symbol by name, type part of it in **Search resources** at the top of the Resources tab.
+- To find a symbol by name, type part of it in the search field at the top of the Resources tab.
 - The menu row only appears on symbol copies. A plain shape has no symbol to locate.

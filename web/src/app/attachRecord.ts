@@ -47,7 +47,7 @@ export async function attachRecordDialog(): Promise<void> {
     note.textContent =
       n === 0
         ? `Each of the ${all} selected object${all === 1 ? "" : "s"} has this record already.`
-        : `Attaches a record holding the format's default values to ${n === all ? (all === 1 ? "the selected object" : `the ${all} selected objects`) : `${n} of the ${all} selected objects (the other${all - n === 1 ? " has" : "s have"} one)`}.`;
+        : `Attaches a record with default values to ${n === all ? (all === 1 ? "the selected object" : `the ${all} selected objects`) : `${n} of the ${all} selected objects (the other${all - n === 1 ? " has" : "s have"} one)`}.`;
   };
   select.addEventListener("change", sync);
   sync();

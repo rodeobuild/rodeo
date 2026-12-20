@@ -43,7 +43,7 @@ export function joinCard(): HTMLElement {
     "section",
     { cls: "hub-join", hidden: true, attrs: { "aria-label": "Free account" } },
     h("h2", { cls: "hub-side-title", text: "Create a free account" }),
-    h("p", { cls: "hub-side-note", text: "Keep your drawings safe in the cloud and pick them up on any device." }),
+    h("p", { cls: "hub-side-note", text: "Keep your drawings in the cloud and open them on any device." }),
     body,
   );
   let built = false;
