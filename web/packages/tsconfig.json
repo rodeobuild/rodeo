@@ -19,6 +19,7 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "paths": {
+      "@rodeo.build/psd/*": ["./psd/src/*.ts"],
       "@rodeo.build/search/*": ["./search/src/*.ts"],
       "@rodeo.build/qr/*": ["./qr/src/*.ts"],
       "@rodeo.build/building/*": ["./building/src/*.ts"],

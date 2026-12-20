@@ -2,6 +2,7 @@
 // with the large-document box ticked), with its objects as layers, groups and hidden layers. The
 // export code loads when the row is chosen. Built by the PSD writer team.
 
+import { withWasm } from "../../app/formatWasm.ts";
 import { registerMenu } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";
 import { h } from "../../app/dom.ts";
@@ -26,7 +27,9 @@ async function exportPsd(): Promise<void> {
   if (choice === null) return;
   try {
     const { gatherPsd } = await import("./gather.ts");
-    const { writePsd } = await import("./psd/write.ts");
+    const { writePsd } = await import("@rodeo.build/psd/write");
+    // the module writes the file (psd.wasm); until it is started, or where it hands a document over, the TypeScript does
+    await withWasm(import("@rodeo.build/psd/wasm"), "psd").catch(() => undefined);
     const doc = await gatherPsd();
     if (!doc) {
       toast("There is nothing on the layer to export.", "info");

@@ -132,7 +132,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [PDF (.pdf)](pdf.md) | 136 | 10 | 111 | 2 | 13 | 7% | 89% | 2026-12-08 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
-| [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 44 | 13 | 2 | 13% | 78% | 2026-12-07 | Apply the adjustment settings that are read (`brit`, `blnc`) on import instead of skipping them; read `levl`,… |
+| [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 44 | 13 | 2 | 13% | 78% | 2026-12-20 | Apply the adjustment settings that are read (`brit`, `blnc`) on import instead of skipping them; read `levl`,… |
 | [Windows metafile (.emf, .wmf)](emf.md) | 58 | 0 | 51 | 3 | 4 | 0% | 88% | 2026-12-08 | The middle and innermost metafiles of lo-TestEmfPlusDrawImagePointsWithMetafile: the middle one's comment at… |
 | [SVG (.svg)](svg.md) | 48 | 2 | 38 | 0 | 8 | 4% | 83% | 2026-12-07 | The CSS `clip` property on an image or nested svg (`masking_clip/simple-case`): not applied, as resvg and rsv… |
 | [U3D and PRC (3D in PDF)](u3d.md) | 48 | 5 | 24 | 1 | 18 | 10% | 60% | 2026-12-07 | A PRC file with tessellation (a CAD export: SolidWorks, Creo, Inventor, or NIST's PMI 3D PDFs). Then `prc.ts`… |

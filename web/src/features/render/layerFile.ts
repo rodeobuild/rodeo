@@ -8,7 +8,8 @@ import { t } from "../../app/i18n.ts";
 import { zipFiles } from "@rodeo.build/codecs";
 import { FILE_ORDER, LAYER_IDS, LAYERS, RENDER_LAYER_NAME, inFileOrder, layersFileFor, type LayerId, type LayersFile } from "./layers.ts";
 import { LayerPainter } from "./passes.ts";
-import { PsdWriter } from "./psd.ts";
+import { PsdWriter } from "@rodeo.build/psd/layerWriter";
+import { withWasm } from "../../app/formatWasm.ts";
 import type { RenderScene } from "./sceneBuilder.ts";
 
 /** One layer as the viewer shows it. */
@@ -57,6 +58,8 @@ export async function makeLayers(job: LayerJob): Promise<StillLayers | null> {
   const kind = layersFileFor(job.file, width, height);
   const ids = inFileOrder(job.ids);
   const renderName = t(RENDER_LAYER_NAME);
+  // the layers are packed by psd.wasm once it is started (the TypeScript packs them until then)
+  if (kind === "psd") await withWasm(import("@rodeo.build/psd/wasm"), "psd").catch(() => undefined);
   const psd = kind === "psd" ? new PsdWriter(width, height) : null;
   psd?.add({ name: renderName, rgba: picture.data, blend: "normal", hidden: false });
   const pngs = new Map<LayerId, Blob>();

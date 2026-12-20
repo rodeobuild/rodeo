@@ -4,6 +4,15 @@
 // reads. Layers are packed as they are added, so a writer holds packed bytes, never a layer's pixels.
 // Adobe's "Photoshop File Formats Specification" describes the sections. No three.js and no DOM here.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { packBits, unpackBitsExact } from "./packbits.ts";
+import { wasm } from "./wasm.ts";
+
+/** PackBits for the layer writer's channels (the reader's and the merged picture's are in packbits.ts). */
+export { packBits };
+/** PackBits undone, `length` bytes from `src` at `at` (the render check reads files back with it). */
+export const unpackBits = unpackBitsExact;
+
 /** How a layer lays over the ones below it. */
 export type PsdBlend = "normal" | "multiply" | "screen";
 
@@ -59,6 +68,28 @@ class Out {
   zeros(n: number): void {
     if (n > 0) this.bytes(new Uint8Array(n));
   }
+
+  /** The bytes written so far. */
+  finish(): Uint8Array {
+    return concatBytes(this.parts);
+  }
+}
+
+/** The parts laid end to end. */
+function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** The bytes of a typed array of bytes (its view), or null for any other list, which the TypeScript packs. */
+function bytesView(x: ArrayLike<number>): Uint8Array | null {
+  if (x instanceof Uint8Array || x instanceof Uint8ClampedArray) return new Uint8Array(x.buffer, x.byteOffset, x.length);
+  return null;
 }
 
 /**
@@ -68,9 +99,10 @@ class Out {
 export class PsdWriter {
   readonly width: number;
   readonly height: number;
-  private readonly records: Out[] = [];
-  /** each layer's packed channels, in record order */
-  private readonly channels: Uint8Array[][] = [];
+  /** each layer's record, as bytes */
+  private readonly records: Uint8Array[] = [];
+  /** each layer's packed channels, in record order, as one run of bytes */
+  private readonly channels: Uint8Array[] = [];
   /** one row of one channel, then that row packed (the worst case: a header byte every 128) */
   private readonly row: Uint8Array;
   private readonly packed: Uint8Array;
@@ -89,6 +121,17 @@ export class PsdWriter {
   add(layer: PsdLayer): void {
     const { width, height } = this;
     if (layer.rgba.length !== width * height * 4) throw new Error(`layer "${layer.name}" has ${layer.rgba.length} bytes, not ${width * height * 4}`);
+    const pixels = bytesView(layer.rgba);
+    if (pixels) {
+      // the module packs the layer's record and channels (layer.rs); a blend mode it has no key for is the TypeScript's
+      const out = wasm.call(2, [width, height, { name: layer.name, rgba: pixels, blend: layer.blend, hidden: layer.hidden === true }]);
+      if (out !== NO_WASM) {
+        const { record, data } = out as { record: Uint8Array; data: Uint8Array };
+        this.records.push(record);
+        this.channels.push(data);
+        return;
+      }
+    }
     const data = CHANNELS.map((c) => this.packChannel(layer.rgba, c === -1 ? 3 : c, 4, true));
     const r = new Out();
     // the layer covers the whole picture: top, left, bottom, right
@@ -114,8 +157,8 @@ export class PsdWriter {
     unicodeName(extra, layer.name);
     r.u32(extra.length);
     for (const p of extra.parts) r.bytes(p);
-    this.records.push(r);
-    this.channels.push(data);
+    this.records.push(r.finish());
+    this.channels.push(concatBytes(data));
   }
 
   /**
@@ -141,21 +184,27 @@ export class PsdWriter {
     // the layers: their count, their records, then each one's channels
     let info = 2;
     for (const r of this.records) info += r.length;
-    for (const layer of this.channels) for (const c of layer) info += c.length;
+    for (const c of this.channels) info += c.length;
     const infoPadded = info + (info % 2);
     out.u32(4 + infoPadded + 4);
     out.u32(infoPadded);
     out.i16(this.records.length);
-    for (const r of this.records) for (const p of r.parts) out.bytes(p);
-    for (const layer of this.channels) for (const c of layer) out.bytes(c);
+    for (const r of this.records) out.bytes(r);
+    for (const c of this.channels) out.bytes(c);
     out.zeros(infoPadded - info);
     out.u32(0); // no global layer mask
 
-    // the merged picture: one compression for all three channels, every row's count, then the rows
-    const planes = [0, 1, 2].map((c) => this.packChannel(merged, c, 4, false));
-    out.u16(PACKBITS);
-    for (const p of planes) out.bytes(p.subarray(0, 2 * height));
-    for (const p of planes) out.bytes(p.subarray(2 * height));
+    // the merged picture: one compression for all three channels, every row's count, then the rows (layer.rs)
+    const pixels = bytesView(merged);
+    const picture = pixels ? wasm.call(3, [width, height, pixels]) : NO_WASM;
+    if (picture !== NO_WASM) {
+      out.bytes(picture as Uint8Array);
+    } else {
+      const planes = [0, 1, 2].map((c) => this.packChannel(merged, c, 4, false));
+      out.u16(PACKBITS);
+      for (const p of planes) out.bytes(p.subarray(0, 2 * height));
+      for (const p of planes) out.bytes(p.subarray(2 * height));
+    }
     return new Blob(out.parts as BlobPart[], { type: "image/vnd.adobe.photoshop" });
   }
 
@@ -188,54 +237,6 @@ export class PsdWriter {
     }
     return all;
   }
-}
-
-/**
- * PackBits: a run of 2 to 128 equal bytes is a header 257 − n (−(n − 1) as a signed byte) and the
- * byte; 1 to 128 other bytes are a header n − 1 and the bytes. A literal stops before a run of
- * three, where a run saves a byte. Returns the bytes written to `out`.
- */
-export function packBits(src: Uint8Array, out: Uint8Array): number {
-  const n = src.length;
-  let i = 0;
-  let o = 0;
-  while (i < n) {
-    if (i + 1 < n && src[i] === src[i + 1]) {
-      let run = 2;
-      while (i + run < n && run < 128 && src[i + run] === src[i]) run++;
-      out[o++] = 257 - run;
-      out[o++] = src[i];
-      i += run;
-      continue;
-    }
-    const start = i++;
-    while (i < n && i - start < 128 && !(i + 2 < n && src[i] === src[i + 1] && src[i] === src[i + 2])) i++;
-    out[o++] = i - start - 1;
-    for (let k = start; k < i; k++) out[o++] = src[k];
-  }
-  return o;
-}
-
-/** PackBits undone: `length` bytes from `src` at `at` (psd.check.ts reads files back with it). */
-export function unpackBits(src: Uint8Array, at: number, end: number, length: number): Uint8Array {
-  const out = new Uint8Array(length);
-  let o = 0;
-  let i = at;
-  while (i < end && o < length) {
-    const header = src[i++];
-    if (header < 128) {
-      const n = header + 1;
-      out.set(src.subarray(i, i + n), o);
-      o += n;
-      i += n;
-    } else if (header > 128) {
-      const n = 257 - header;
-      out.fill(src[i++], o, o + n);
-      o += n;
-    }
-  }
-  if (o !== length) throw new Error(`a packed row gave ${o} bytes, not ${length}`);
-  return out;
 }
 
 /**
