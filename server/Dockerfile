@@ -33,7 +33,7 @@ RUN mkdir -p /app/web/src/platform /app/web/packages/vwx/src /app/web/src/conver
     /app/web/src/features/gallery /app/web/src/features/branches /app/web/src/features/mcp /app/web/src/forum /app/web/src/send \
   && echo '{"type":"module"}' > /app/web/package.json
 COPY web/src/platform/protocol.ts web/src/platform/failures.ts /app/web/src/platform/
-COPY web/packages/vwx/src/splice.ts /app/web/packages/vwx/src/splice.ts
+COPY web/packages/vwx/src/spliceTs.ts /app/web/packages/vwx/src/spliceTs.ts
 COPY web/src/convert/pages.ts /app/web/src/convert/pages.ts
 COPY web/src/convert/i18n /app/web/src/convert/i18n
 COPY web/src/landing/i18n /app/web/src/landing/i18n
