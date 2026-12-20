@@ -224,10 +224,8 @@ agree("nan cross", base(line2, { crosses: [{ at: NaN, name: "B", points: [] } as
 const longLine: Pt[] = Array.from({ length: 400 }, (_, k) => ({ x: k * 12, y: Math.sin(k / 9) * 30 }));
 const longSections = pathwaySectionsTs(longLine, 14);
 const len = longSections[longSections.length - 1].at;
-const big = inputOf(rand, { sections: longSections, boundary: false, crossesN: 6, profileN: 40 });
-big.show3d = true;
-big.profile = profileOf(rand, len, 40);
-big.crosses = crossesOf(rand, len, 6);
+const bigBase = inputOf(rand, { sections: longSections, boundary: false, crossesN: 6, profileN: 40 });
+const big: PathRedrawInput = { ...bigBase, show3d: true, profile: profileOf(rand, len, 40), crosses: crossesOf(rand, len, 6) };
 
 function bestOf(f: () => unknown, times = 3, reps = 20): number {
   let best = Infinity;
