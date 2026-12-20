@@ -1542,3 +1542,24 @@ objects or are string work the module would only copy.
   first device past the address), and the module's events come back to be replayed into Sets in TypeScript, which costs
   as much as the pairs did. freeStart builds a 514-entry table per universe in the module as the TypeScript does, and its
   call crosses the rows. nextConflict's module part is a scan over flags; the sort decides its time.
+
+## Theatre docs: the Magic Sheet (team U, 2026-12-20; stage module 55, ops 5501 to 5504)
+
+`magicSheet.ts` moved into `stage/src/magicSheet.ts` (the whole file; it already imported only stage modules). The
+editor's `features/theatre/docs/magicSheet.ts` is a one-line re-export. Rust: `stage/rust/src/magic_sheet.rs`.
+- Ops: dotsOf 5501 (each channel's mean stage point, from the members' focus or hanging point), clearSpot 5502, boxCore
+  5503 (boxOf's numbers: the bubbles placed, pushed apart, the clear spots, the box's size and each bubble's centre) and
+  packRows 5504 (magicLayout's row offsets and the sheet's right and bottom edges). boxOf and magicLayout compose these;
+  they have no operation of their own.
+- Left as TypeScript: the grouping (systemsOf, its names and the colour words), mostColour, wrap, the legend, the colour
+  chips, the drawing's objects and the page's centring transform. They are strings or a sort.
+- Checks: `stage/src/magicSheetWasm.check.ts`: 4,593 comparisons, 2,244 module answers over 8,366 made-up fixtures, 0
+  differences against the TypeScript bodies (dotsOfTs, clearSpotTs, boxCoreTs, packRowsTs), against main's magicSheet.ts
+  (`magicSheetMain.ref.ts`, frozen; its clearSpot, dotsOf and boxOf exported for the check), and with the module handed back
+  (the whole sheet on the TypeScript path, against main). Seeded fixtures: channels on one point and spread over 16 m, blank,
+  spaced and repeated channels, unchanneled instruments, focus and hanging points, NaN focus, all three groupings, pages of
+  120 to 800 mm, bubbles of 3 to 12 mm, frames at the quarter turns and odd angles, sheets of 0 to 80 fixtures. The
+  editor's `magicSheet.check.ts` passes.
+- Timing, a magic sheet of 500 fixtures (best of three warm, Node): module 832 µs, TypeScript 3,666 µs.
+- Weak points: none measured. clearSpot runs only inside boxCore's module path, so on its own (one call) it is a
+  crossing for a few hundred operations; its TypeScript body is not timed separately.
