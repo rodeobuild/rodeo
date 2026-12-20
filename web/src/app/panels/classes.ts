@@ -167,9 +167,10 @@ export function mountClasses(root: HTMLElement): void {
 
   const gap = (): HTMLElement => h("span", { cls: "tree-gap" });
 
-  /** Each level of the tree is indented; the row's own left padding stays as it is for the top level. */
+  /** Each level of the tree is indented by the same step, on the row's first part, whatever the row's own padding is in the look. */
   const indent = (row: HTMLElement, depth: number): void => {
-    if (depth > 0) row.style.paddingLeft = `${10 + depth * 14}px`;
+    const first = row.firstElementChild as HTMLElement | null;
+    if (depth > 0 && first) first.style.marginLeft = `${depth * 14}px`;
   };
 
   const pickedClasses = (): ClassInfo[] => {

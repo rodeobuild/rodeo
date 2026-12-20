@@ -49,6 +49,21 @@ function paintDashes(canvas: HTMLCanvasElement, dashes: readonly number[], pxPer
   }
 }
 
+/**
+ * Draws line type `index` across `canvas` for a Resources thumbnail, two CSS pixels wide so its dashes read at
+ * that size; false (nothing drawn) when its dashes aren't known, for the drawing's own preview to show instead.
+ */
+export function paintLineTypeThumb(canvas: HTMLCanvasElement, index: number): boolean {
+  const dashes = lineType(index)?.dashes;
+  if (!dashes?.length) return false;
+  const dpr = Math.max(1, Math.round(globalThis.devicePixelRatio || 1));
+  const box = canvas.getBoundingClientRect();
+  canvas.width = Math.max(1, Math.round((box.width || 62) * dpr));
+  canvas.height = Math.max(1, Math.round((box.height || 62) * dpr));
+  paintDashes(canvas, dashes, PREVIEW_PX_PER_INCH * dpr, 2 * dpr, "#000000", null);
+  return true;
+}
+
 /** A line type's previews, at the sizes `own` (the line type edited or copied) or the drawing's line types have. */
 export function lineTypePreviews(doc: VwxDocument, dashes: readonly number[], own?: ResourceInfo): Map<number, Uint8Array> {
   return previewPngs(previewSizes(doc, "line-type", own), (c) => paintDashes(c, dashes, PREVIEW_PX_PER_INCH, 1, "#000000", null));

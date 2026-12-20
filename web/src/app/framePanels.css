@@ -185,6 +185,8 @@ html:root:not([data-look]):not([data-density="compact"]):not([data-res-view="lis
 
 html:root:not([data-look]):not([data-density="compact"]):not([data-res-view="list"]) .pal .res-tile {
   align-items: flex-start;
+  /* kept to its column: a long name ends in an ellipsis rather than running into the next tile */
+  max-width: 100%;
   padding: 3px 3px 4px;
   text-align: left;
 }

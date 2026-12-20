@@ -2331,6 +2331,18 @@ code {
   color: var(--accent);
 }
 
+/* a viewport class's Style dialog: a colour takes the field column's width, as the other fields do */
+.vg-colour {
+  display: flex;
+  flex: none;
+  width: 128px;
+}
+
+.vg-colour > * {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 /* an installed plug-in's own layout of its parameters: dividers, buttons, indents, greyed and hidden rows */
 .info-divider {
   display: flex;

@@ -21,16 +21,16 @@ export async function classGraphicsDialog(viewport: string, classIndex: number, 
   const start = graphicsOf(doc, viewport).get(classIndex) ?? {};
 
   // a row: a check box that switches the setting on, and the setting's control
-  const switchRow = (label: string, on: boolean, control: Node): { box: HTMLInputElement; row: HTMLElement } => {
+  const switchRow = (label: string, on: boolean, ...control: Node[]): { box: HTMLInputElement; row: HTMLElement } => {
     const box = h("input", { attrs: { type: "checkbox", "aria-label": label } });
     box.checked = on;
-    return { box, row: h("div", { cls: "menu-dialog-field" }, h("label", { cls: "menu-dialog-check" }, box, label), control) };
+    return { box, row: h("div", { cls: "menu-dialog-field" }, h("label", { cls: "menu-dialog-label menu-dialog-check" }, box, label), ...control) };
   };
 
   // a colour: the palette's colour picker; picking one switches the row on
   const colours = (label: string, start0: number | undefined): { box: HTMLInputElement; row: HTMLElement; value: () => number } => {
     let colour = start0 ?? BLACK;
-    const slot = h("span", {});
+    const slot = h("span", { cls: "vg-colour" });
     const draw = (): void => {
       slot.replaceChildren(
         colorSwatch({
@@ -54,7 +54,7 @@ export async function classGraphicsDialog(viewport: string, classIndex: number, 
   const pen = colours("Pen colour", start.pen);
 
   // the line weights the Line Thickness list offers (the current one kept in it)
-  const weightSel = h("select", { cls: "menu-dialog-input menu-dialog-select wide", attrs: { "aria-label": "Line weight" } });
+  const weightSel = h("select", { cls: "menu-dialog-input menu-dialog-select", attrs: { "aria-label": "Line weight" } });
   const weights = thicknessList().map((mm) => ({ mils: mils(mm), label: `${mm.toFixed(2)} mm` }));
   if (start.weight !== undefined && !weights.some((w) => w.mils === start.weight)) {
     weights.push({ mils: start.weight, label: `${(start.weight * 0.0254).toFixed(2)} mm` });
@@ -67,7 +67,7 @@ export async function classGraphicsDialog(viewport: string, classIndex: number, 
   // the opacity of the fill and the pen, percent
   const opacityInput = h("input", { cls: "menu-dialog-input", attrs: { type: "number", min: "0", max: "100", step: "1", "aria-label": "Opacity" } });
   opacityInput.value = String(start.opacity ?? 100);
-  const opacityRow = switchRow("Opacity", start.opacity !== undefined, opacityInput);
+  const opacityRow = switchRow("Opacity", start.opacity !== undefined, opacityInput, h("span", { cls: "menu-dialog-unit", text: "%" }));
 
   const out = await showDialog<ClassGraphic>({
     title: className,

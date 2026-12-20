@@ -23,7 +23,7 @@ import { editRecordFormat, newRecordFormat } from "../recordFormatEditor.ts";
 import { duplicateHatch, editHatch, newHatch } from "../hatchEditor.ts";
 import { editTexture, newTexture } from "../textureEditor.ts";
 import { duplicateGradient, editGradient, newGradient } from "../gradientEditor.ts";
-import { canEditLineType, duplicateLineType, editLineType, newLineType } from "../lineTypeEditor.ts";
+import { canEditLineType, duplicateLineType, editLineType, newLineType, paintLineTypeThumb } from "../lineTypeEditor.ts";
 import { canEditTextStyle, duplicateTextStyle, editTextStyle, newTextStyle } from "../textStyleEditor.ts";
 import { importResources } from "../resourceImport.ts";
 import { setResourceLocator } from "../locateResource.ts";
@@ -654,7 +654,12 @@ export function mountResources(root: HTMLElement, setTool: (id: ToolId) => void)
       // a texture shader's settings formats are not resources the palette lists (Vectorworks' Resource Manager leaves them out)
       if (res.kind === "symbol" || res.shaderFormat) continue;
       const thumb = h("span", { cls: "res-thumb" });
-      if (res.preview) {
+      if (res.kind === "line-type" && canEditLineType(res.index)) {
+        // drawn from its dashes: the drawing's own previews are a hairline that hardly shows at this size
+        const canvas = h("canvas", { attrs: { "aria-hidden": "true" } });
+        thumb.append(canvas);
+        pending.set(thumb, () => void paintLineTypeThumb(canvas, res.index));
+      } else if (res.preview) {
         const bytes = res.preview;
         const mime = res.previewMime;
         pending.set(thumb, () => {
