@@ -183,6 +183,30 @@ export interface CameraState {
   readonly fov: number;
 }
 
+/** How a move of the camera goes (View3D.glide). */
+export interface GlideOptions {
+  /** how long it takes, seconds, given outright or worked out from where it starts and ends; none lands at once */
+  readonly seconds: number | ((from: CameraState, to: CameraState) => number);
+  /** how it gathers and loses speed, 0 to 1 (smooth when left out) */
+  readonly ease?: (t: number) => number;
+  /**
+   * how far the eye turns about the vertical, radians counter-clockwise seen from above, when that
+   * isn't the short way round to where it ends: a turntable's half turn, or a whole one
+   */
+  readonly turn?: number;
+}
+
+/** A camera's place as an orbit of its target: which way the eye lies from it in plan, how high it is tilted, and how far off. */
+function orbitOf(s: CameraState): { bearing: number; tilt: number; distance: number; upright: boolean } {
+  const x = s.position[0] - s.target[0];
+  const y = s.position[1] - s.target[1];
+  const z = s.position[2] - s.target[2];
+  const distance = Math.max(Math.hypot(x, y, z), 1e-9);
+  const flat = Math.hypot(x, y);
+  // exactly up or down has no bearing of its own (Top and Bottom lean a hair toward the front, and so have one)
+  return { bearing: Math.atan2(y, x), tilt: Math.atan2(z, flat), distance, upright: flat < distance * 1e-6 };
+}
+
 /**
  * What a drag with the left button does to the view, as the 3D viewing tools set it: orbit about the
  * centre (Flyover), orbit with a click setting the centre (its Interactive Origin), slide across the
@@ -582,6 +606,10 @@ export class View3D {
   /** bumped on every rebuild and on dispose, so late texture decodes are dropped */
   private serial = 0;
   private frameId = 0;
+  /** the move under way (glide): its number, bumped to stop it, its frame, and who to tell how it ended */
+  private glideId = 0;
+  private glideFrame = 0;
+  private glideDone: ((landed: boolean) => void) | null = null;
   /** the press under way: where its first pointer went down, and whether another came down since (then it is no click) */
   private press: { id: number; x: number; y: number; touch: boolean; more: boolean } | null = null;
   /** the pointers down now */
@@ -678,6 +706,9 @@ export class View3D {
       // a drag that moves the view closes the hand; a click that picks leaves the arrow
       if (this.down.size > 0) this.canvas.classList.add("moving");
     });
+    // a press or the wheel takes the view from a move under way (glide), which stops where it is
+    this.canvas.addEventListener("pointerdown", () => this.stopGlide(), true);
+    this.canvas.addEventListener("wheel", () => this.stopGlide(), { capture: true, passive: true });
     this.canvas.addEventListener("pointerdown", (e) => {
       // a 2D tool draws with the left button (a mouse's or a pen's); fingers still orbit
       if (this.drawer && e.button === 0 && e.pointerType !== "touch" && this.down.size === 0 && (!this.drawer.hit || this.drawer.hit(e))) {
@@ -780,6 +811,7 @@ export class View3D {
   }
 
   hide(): void {
+    this.stopGlide();
     this.shown = false;
     this.host.hidden = true;
     if (this.frameId !== 0) {
@@ -970,6 +1002,7 @@ export class View3D {
    */
   lookThrough(eye: Vec3, target: Vec3, angle: number, aspect: number): void {
     if (this.camera !== this.persp) return;
+    this.stopGlide();
     this.framed = true;
     this.updateClipping();
     const half = THREE.MathUtils.degToRad(Math.min(Math.max(angle, 1), 170) / 2);
@@ -1005,8 +1038,119 @@ export class View3D {
 
   /** Puts the camera where `state` says, in the projection the view has now. */
   setCameraState(state: CameraState): void {
+    this.stopGlide();
     this.placeCamera(state);
     this.controls.update();
+    this.requestRender();
+  }
+
+  /**
+   * Moves the camera to where `change` puts it (a standard view, a fit, an eye and target) over
+   * `seconds` rather than at once, as a hand on the mouse would take it there: the eye turns about
+   * the vertical and tilts while the point it orbits slides across, the distance changing evenly
+   * in steps of scale, so a swing round the model never cuts through it or tips over its top.
+   * Resolves true once it has landed exactly where `change` put it, false when something took the
+   * view first (a press, the wheel, another change of view), which leaves it where it had got to.
+   * A view that isn't shown, a move too small to see, and Reduce Motion land at once.
+   */
+  glide(change: () => void, opts: GlideOptions): Promise<boolean> {
+    this.stopGlide();
+    const from = this.cameraState();
+    change();
+    // `change` may have begun a move of its own
+    this.stopGlide();
+    const to = this.cameraState();
+    const a = orbitOf(from);
+    const b = orbitOf(to);
+    // the short way round, unless told how far to turn; from or to straight up or down, the other end's bearing
+    let turn = opts.turn ?? Math.atan2(Math.sin(b.bearing - a.bearing), Math.cos(b.bearing - a.bearing));
+    if (opts.turn === undefined && (a.upright || b.upright)) turn = 0;
+    const startBearing = opts.turn === undefined && a.upright ? b.bearing : a.bearing;
+    const slide = Math.hypot(to.target[0] - from.target[0], to.target[1] - from.target[1], to.target[2] - from.target[2]);
+    const still =
+      Math.abs(turn) < 1e-4 &&
+      Math.abs(b.tilt - a.tilt) < 1e-4 &&
+      slide < 1e-6 * Math.max(a.distance, b.distance, 1) &&
+      Math.abs(Math.log(b.distance / a.distance)) < 1e-4 &&
+      Math.abs(to.fov - from.fov) < 1e-3 &&
+      Math.abs(Math.log((to.half * from.zoom) / (from.half * to.zoom))) < 1e-4;
+    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const seconds = typeof opts.seconds === "function" ? opts.seconds(from, to) : opts.seconds;
+    if (!this.shown || still || reduced || !(seconds > 0) || typeof requestAnimationFrame !== "function") {
+      this.requestRender();
+      return Promise.resolve(true);
+    }
+    const id = ++this.glideId;
+    const ease = opts.ease ?? ((t: number): number => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2));
+    const mix = (x: number, y: number, e: number): number => x + (y - x) * e;
+    /** what an orthogonal view shows, top to bottom: it changes in steps of scale, as the distance does */
+    const span = (s: CameraState): number => s.half / s.zoom;
+    const start = performance.now();
+    this.placeCamera(from);
+    this.controls.update();
+    return new Promise<boolean>((resolve) => {
+      this.glideDone = resolve;
+      const step = (now: number): void => {
+        if (id !== this.glideId) return;
+        const t = Math.min(1, (now - start) / (seconds * 1000));
+        if (t >= 1) {
+          this.placeCamera(to);
+          this.controls.update();
+          this.requestRender();
+          this.glideDone = null;
+          resolve(true);
+          return;
+        }
+        const e = ease(t);
+        const target: Vec3 = [mix(from.target[0], to.target[0], e), mix(from.target[1], to.target[1], e), mix(from.target[2], to.target[2], e)];
+        const distance = a.distance * (b.distance / a.distance) ** e;
+        const bearing = startBearing + turn * e;
+        const tilt = mix(a.tilt, b.tilt, e);
+        const flat = Math.cos(tilt) * distance;
+        const half = span(from) * (span(to) / span(from)) ** e;
+        this.placeCamera({
+          position: [target[0] + Math.cos(bearing) * flat, target[1] + Math.sin(bearing) * flat, target[2] + Math.sin(tilt) * distance],
+          target,
+          zoom: 1,
+          half,
+          fov: mix(from.fov, to.fov, e),
+        });
+        this.controls.update();
+        this.requestRender();
+        this.glideFrame = requestAnimationFrame(step);
+      };
+      this.glideFrame = requestAnimationFrame(step);
+    });
+  }
+
+  /** Stops a move under way (glide) where it is: the view was taken by a hand or by another change. */
+  stopGlide(): void {
+    const done = this.glideDone;
+    if (!done) return;
+    this.glideId++;
+    this.glideDone = null;
+    cancelAnimationFrame(this.glideFrame);
+    done(false);
+  }
+
+  /** Whether a move (glide) is under way. */
+  get gliding(): boolean {
+    return this.glideDone !== null;
+  }
+
+  /**
+   * Turns the eye about the vertical through the point it orbits, `degrees` counter-clockwise seen
+   * from above, keeping its height and distance (a turntable's turn).
+   */
+  turnAbout(degrees: number): void {
+    this.stopGlide();
+    const target = this.controls.target;
+    const offset = this.camera.position.clone().sub(target);
+    offset.applyAxisAngle(new THREE.Vector3(0, 0, 1), THREE.MathUtils.degToRad(degrees));
+    this.camera.position.copy(target).add(offset);
+    this.camera.lookAt(target);
+    this.controls.update();
+    this.updateClipping();
     this.requestRender();
   }
 
@@ -1454,6 +1598,7 @@ export class View3D {
    * drawing's z axis (counter-clockwise, looking down each axis toward the orbit point).
    */
   rotateView(aboutX: number, aboutY: number, aboutZ: number): void {
+    this.stopGlide();
     const target = this.controls.target;
     const offset = this.camera.position.clone().sub(target);
     this.camera.updateMatrixWorld();
@@ -1472,6 +1617,7 @@ export class View3D {
 
   /** Zooms by `factor` (above 1 nearer) toward the orbit point, as the wheel does at the window's centre. */
   zoomBy(factor: number): void {
+    this.stopGlide();
     if (this.camera === this.ortho) {
       this.ortho.zoom = THREE.MathUtils.clamp(this.ortho.zoom * factor, this.controls.minZoom, this.controls.maxZoom);
       this.ortho.updateProjectionMatrix();
@@ -1491,6 +1637,7 @@ export class View3D {
     const to = p === "orthogonal" ? this.ortho : this.persp;
     const from = this.camera;
     if (to === from) return;
+    this.stopGlide();
     const target = this.controls.target;
     const dir = from.position.clone().sub(target);
     const tan = Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2));
@@ -1807,6 +1954,7 @@ export class View3D {
 
   /** Puts the camera at `position` looking at `target` (following a collaborator's view). */
   lookFrom(position: THREE.Vector3Like, target: THREE.Vector3Like): void {
+    this.stopGlide();
     this.camera.position.set(position.x, position.y, position.z);
     this.controls.target.set(target.x, target.y, target.z);
     this.controls.update();
@@ -2539,6 +2687,7 @@ export class View3D {
     const box = this.objectsBox(ids);
     if (box.isEmpty()) box.copy(this.visibleBox());
     if (box.isEmpty()) return;
+    this.stopGlide();
     box.getCenter(this.controls.target);
     this.controls.update();
     this.requestRender();
@@ -2596,6 +2745,7 @@ export class View3D {
    * Viewer Height).
    */
   standAt(z: number, height: number): void {
+    this.stopGlide();
     const eye = this.camera.position;
     const ahead = this.controls.target.clone().sub(eye).setZ(0);
     if (ahead.lengthSq() === 0) ahead.set(0, 1, 0);
@@ -2739,6 +2889,7 @@ export class View3D {
 
   /** Points the camera at the visible geometry from `dir`, sized to fit whatever the window's shape. */
   private frameView(dir: THREE.Vector3, fitted?: THREE.Box3): void {
+    this.stopGlide();
     this.framed = true;
     // the projection's lens again, after looking through a camera
     if (this.persp.fov !== this.viz.lens) {

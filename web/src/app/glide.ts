@@ -7,8 +7,9 @@
 import { prefs, type ViewMotion } from "./prefs.ts";
 import { store } from "./state.ts";
 import type { View } from "./view.ts";
+import type { CameraState, View3D } from "./view3d.ts";
 
-const EASE: Record<ViewMotion, (t: number) => number> = {
+export const EASE: Record<ViewMotion, (t: number) => number> = {
   decelerate: (t) => 1 - (1 - t) ** 3,
   accelerate: (t) => t ** 3,
   smooth: (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2),
@@ -78,3 +79,37 @@ export function glide(view: View, change: () => void, done?: () => void): void {
   view.rotation = from.rotation;
   requestAnimationFrame(step);
 }
+
+/**
+ * Moves the 3D view to where `change` puts it, as Preferences say view changes move: over the time
+ * set there (longer for a wide swing round the model or a long way across it, which would rush
+ * otherwise; `slow` stretches it further), with the motion chosen, or at once when view transitions
+ * aren't animated. `turn` is how far the eye goes round, radians counter-clockwise from above, when
+ * that isn't the short way. Resolves true once it is there, false when the user's hand took the view.
+ */
+export function glide3d(view: View3D, change: () => void, slow = 1, turn?: number): Promise<boolean> {
+  const p = prefs();
+  if (!p.animateViews || p.viewSeconds <= 0) {
+    change();
+    return Promise.resolve(true);
+  }
+  return view.glide(change, { seconds: (from, to) => p.viewSeconds * slow * swing(from, to, turn), ease: EASE[p.viewMotion], turn });
+}
+
+/** How much longer than a small move one takes: up to three times, for half a turn or a long way across. */
+function swing(from: CameraState, to: CameraState, turn?: number): number {
+  const u = toward(from);
+  const v = toward(to);
+  const angle = turn !== undefined ? Math.abs(turn) : Math.acos(Math.min(1, Math.max(-1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2])));
+  const reach = Math.max(far(from), far(to), 1);
+  const slide = Math.hypot(to.target[0] - from.target[0], to.target[1] - from.target[1], to.target[2] - from.target[2]) / reach;
+  return 1 + Math.min(2, (angle / Math.PI) * 2 + Math.min(1, slide) * 0.6);
+}
+
+/** how far the eye is from the point it orbits */
+const far = (s: CameraState): number => Math.hypot(s.position[0] - s.target[0], s.position[1] - s.target[1], s.position[2] - s.target[2]);
+/** the direction from that point to the eye */
+const toward = (s: CameraState): [number, number, number] => {
+  const d = far(s) || 1;
+  return [(s.position[0] - s.target[0]) / d, (s.position[1] - s.target[1]) / d, (s.position[2] - s.target[2]) / d];
+};

@@ -75,8 +75,11 @@ export interface DrawingRef {
   editGroupId(): string | null;
   /** the world box the plan shows of it, the window's or the one its tab keeps */
   visibleRect(): BBox;
-  /** fits `box` in its plan view (the window's when in front) */
-  zoomTo(box: BBox): void;
+  /**
+   * fits `box` in its plan view (the window's when in front, which moves there as Preferences say
+   * view changes move); resolves once the view is there
+   */
+  zoomTo(box: BBox): Promise<void>;
   /** the scene that draws it: the window's while it is in front, else one of its own */
   scene(): Scene;
 }
@@ -115,7 +118,8 @@ export interface AppContext {
   openAnyFile(file: Blob, name: string, opts?: { handle?: FileSystemFileHandle | null; source?: DocumentSource | null }): Promise<boolean>;
   /** The open drawing as .vwx bytes, or null with none open. */
   documentBytes(): Promise<Uint8Array | null>;
-  fit(): void;
+  /** Fits the visible drawing in the window, moving there as Preferences say view changes move when `animate`. */
+  fit(animate?: boolean): void;
   /** The 3D view, created and shown when it isn't yet (null if WebGL is unavailable). */
   show3d(): Promise<View3D | null>;
   /** The 3D view if it has been created. */

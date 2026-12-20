@@ -16,11 +16,15 @@ import { complete, ModelError, type ChatMessage, type ContentPart, type ToolCall
 import type { Picture } from "./look.ts";
 import { plannerPrompt, workerPrompt } from "./prompt.ts";
 import type { AgentSettings } from "./settings.ts";
-import { drawingName, findDrawing, toolsFor, type Need, type OutFile, type SubTask, type Tool, type ToolContext, type ToolOutput } from "./tools.ts";
+import { drawingName, findDrawing, toolsFor, type Need, type OutFile, type PickAnswer, type PickRequest, type SubTask, type Tool, type ToolContext, type ToolOutput } from "./tools.ts";
 
 /** Each event names the subagent it comes from (`sub`), or none for the planner. */
 export type AgentEvent =
-  | { readonly kind: "turn"; readonly sub?: string }
+  /**
+   * a step begins: `long` puts the real ids back where the model writes its short handles for them
+   * (history.ts), so what streams in can name the objects it points at
+   */
+  | { readonly kind: "turn"; readonly sub?: string; readonly long: (text: string) => string }
   /** the step's answer broke off and is asked for again: what it showed so far goes */
   | { readonly kind: "restart"; readonly sub?: string }
   | { readonly kind: "text"; readonly sub?: string; readonly delta: string }
@@ -40,6 +44,9 @@ export type AgentEvent =
       readonly text: string;
       readonly images: readonly Picture[];
       readonly files: readonly OutFile[];
+      /** the objects the call made or changed in `drawing`, as far as the edits said (for showing where it worked) */
+      readonly touched: readonly string[];
+      readonly drawing: DrawingRef | null;
     }
   | { readonly kind: "sub_start"; readonly sub: string; readonly parent: string; readonly title: string; readonly model: string }
   | { readonly kind: "sub_end"; readonly sub: string; readonly ok: boolean; readonly report: string }
@@ -55,6 +62,8 @@ export interface RunOptions {
   readonly attachments: ReadonlyMap<string, File>;
   readonly signal: AbortSignal;
   onEvent(e: AgentEvent): void;
+  /** asks the user to point at something for call `id` and resolves with their answer (the chat shows the request); rejects when the run stops */
+  readonly pick?: (id: string, request: PickRequest) => Promise<PickAnswer>;
 }
 
 /**
@@ -90,6 +99,8 @@ export class RunTarget {
 }
 
 const WORKER_STEPS = 40;
+/** the most objects of one call the chat is told of (it shows where a call worked, not every part of a big model) */
+const MAX_TOUCHED = 400;
 const MAX_TOKENS = 16_000;
 
 interface Loop {
@@ -174,9 +185,9 @@ async function loop(opts: RunOptions, l: Loop): Promise<string> {
   const specs = l.tools.map((t) => t.spec);
   const maxSteps = l.maxSteps ?? Infinity;
   for (let step = 0; step < maxSteps; step++) {
-    onEvent({ kind: "turn", sub: l.sub });
     const handles = new Handles();
     const sent = handles.messages([{ role: "system", content: l.system }, ...prunePictures(l.messages, l.pictures)]);
+    onEvent({ kind: "turn", sub: l.sub, long: (text) => handles.long(text) });
     const answer = await complete(
       { model: l.model, messages: sent, tools: specs, maxTokens: MAX_TOKENS },
       {
@@ -250,6 +261,8 @@ async function runTool(opts: RunOptions, l: Loop, byName: ReadonlyMap<string, To
   };
   let label = tool ? safeLabel(tool, args) : call.function.name;
   if (other) label = `${label} · ${drawingName(opts.app, other).replace(/\.[^.]+$/, "")}`;
+  const touched = new Set<string>();
+  let touchedIn: DrawingRef | null = null;
   onEvent({ kind: "tool", sub: l.sub, id: call.id, name: call.function.name, label, args });
   let out: ToolOutput;
   if (!tool) out = { text: `There is no tool called ${call.function.name}.`, error: true };
@@ -267,23 +280,34 @@ async function runTool(opts: RunOptions, l: Loop, byName: ReadonlyMap<string, To
       attachments: opts.attachments,
       progress: (text) => onEvent({ kind: "progress", sub: l.sub, id: call.id, text }),
       delegate: l.delegate ? (tasks) => l.delegate!(call.id, tasks) : undefined,
+      pick: opts.pick && !l.sub ? (request) => opts.pick!(call.id, request) : undefined,
     };
     const need = needOf(tool, args);
+    let unwatch: (() => void) | null = null;
     try {
       if (need) await untilFree(opts, l, call.id, need, drawing());
       // the drawing in front stays in front while the call works in the window (busy.ts)
       if (need === "window") useWindow(call.id, label, drawing());
+      // what the call makes or changes, so the chat can show where in the drawing it worked
+      touchedIn = drawing();
+      unwatch = touchedIn.session.onChange((e) => {
+        if (e.kind !== "objects" || e.origin) return;
+        for (const id of e.ids) if (touched.size < MAX_TOUCHED) touched.add(id);
+      });
       out = await tool.run(args, ctx);
     } catch (err) {
       if (opts.signal.aborted) out = { text: "Stopped by the user.", error: true };
       else out = { text: `Error: ${errorMessage(err)}`, error: true };
     } finally {
+      unwatch?.();
       freeWindow(call.id);
     }
     // a tool Stop cuts short can still return (a killed script's worker answers), so it says it stopped
     if (opts.signal.aborted) out = { text: "Stopped by the user.", error: true };
   }
-  onEvent({ kind: "result", sub: l.sub, id: call.id, ok: !out.error, text: out.text, images: out.images ?? [], files: out.files ?? [] });
+  // only what is still there: a call that made and deleted things leaves nothing to show
+  const left = touchedIn ? [...touched].filter((id) => touchedIn!.isOpen() && touchedIn!.session.doc.object(id) !== null) : [];
+  onEvent({ kind: "result", sub: l.sub, id: call.id, ok: !out.error, text: out.text, images: out.images ?? [], files: out.files ?? [], touched: left, drawing: touchedIn });
   return out;
 }
 

@@ -2,14 +2,18 @@
 // user's own view isn't moved), the 3D view from a direction, an eye or a camera, and renders
 // through File > Export > Render Image's engines. Pictures come back as JPEG data URLs small
 // enough to send to a model, with what they show, so the model can measure from them.
+// The 3D view travels to where an agent points it rather than jumping (moveView), so the user
+// watching can follow where it went; moveCamera is that alone, to show the user something.
 
 import * as THREE from "three";
 import type { AppContext, DrawingRef } from "../../app/ext.ts";
+import { EASE, glide3d } from "../../app/glide.ts";
+import { prefs } from "../../app/prefs.ts";
 import { Renderer } from "../../app/renderer.ts";
 import { setViz, store, type DisplayMode } from "../../app/state.ts";
 import type { ToolOverlay } from "../../app/tools.ts";
 import { View } from "../../app/view.ts";
-import type { RenderMode, ViewPreset } from "../../app/view3d.ts";
+import type { RenderMode, View3D, ViewPreset } from "../../app/view3d.ts";
 import type { BBox, Vec3 } from "@rodeo.build/vwx";
 import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { boundsOfAll } from "../plugins/dispatch.ts";
@@ -229,11 +233,13 @@ export async function lookModel(ctx: AppContext, look: ModelLook): Promise<Pictu
   if (look.cameraId) {
     const cam = s.doc.cameras().find((c) => c.id === look.cameraId);
     if (!cam) throw new Error(`the drawing has no camera ${look.cameraId}`);
-    view.lookThrough(cam.eye, cam.target, cam.viewAngle, cam.aspect);
+    await moveView(view, () => view.lookThrough(cam.eye, cam.target, cam.viewAngle, cam.aspect));
   } else if (look.eye && look.target) {
-    view.lookFrom({ x: look.eye[0], y: look.eye[1], z: look.eye[2] }, { x: look.target[0], y: look.target[1], z: look.target[2] });
+    const { eye, target } = look;
+    await moveView(view, () => view.lookFrom({ x: eye[0], y: eye[1], z: eye[2] }, { x: target[0], y: target[1], z: target[2] }));
   } else if (look.preset) {
-    view.setView(look.preset);
+    const preset = look.preset;
+    await moveView(view, () => view.setView(preset));
   }
   await view.ensureTextures();
   // the realistic modes load their engine with their first frame, and the path tracer adds samples frame by frame
@@ -264,15 +270,84 @@ export async function lookModel(ctx: AppContext, look: ModelLook): Promise<Pictu
     }
     if (patches.length) view.renderNow();
   }
+  return { ...pic, caption: viewNote(ctx, view) + (look.holes ? holesNote(patches.reduce((n, p) => n + p.holes, 0)) : "") };
+}
+
+/** Where the 3D view stands, for a model: its mode and projection, its eye and what it looks at. */
+export function viewNote(ctx: AppContext, view: View3D): string {
   const cam = view.activeCamera;
   const target = view.orbitTarget;
   const v = (x: number, y: number, z: number): string => `[${round(x)}, ${round(y)}, ${round(z)}]`;
-  return {
-    ...pic,
-    caption:
-      `3D view (${ctx.renderMode()}, ${projectionNote()}), eye ${v(cam.position.x, cam.position.y, cam.position.z)} looking at ${v(target.x, target.y, target.z)} (world mm, z up).` +
-      (look.holes ? holesNote(patches.reduce((n, p) => n + p.holes, 0)) : ""),
-  };
+  return `3D view (${ctx.renderMode()}, ${projectionNote()}), eye ${v(cam.position.x, cam.position.y, cam.position.z)} looking at ${v(target.x, target.y, target.z)} (world mm, z up).`;
+}
+
+/** an agent's moves take this many times as long as the user's own view changes: they are watched, not asked for */
+const AGENT_PACE = 2;
+
+/**
+ * Takes the 3D view to where `change` puts it, travelling there as Preferences say view changes
+ * move (at an agent's pace), and resolves once it is there. A hand on the view stops the travel:
+ * the view then goes straight to where the agent needs it, since what it does next (a picture)
+ * depends on it being there.
+ */
+async function moveView(view: View3D, change: () => void): Promise<void> {
+  if (!(await glide3d(view, change, AGENT_PACE))) change();
+}
+
+export interface CameraMove {
+  readonly preset?: ViewPreset;
+  readonly eye?: Vec3;
+  readonly target?: Vec3;
+  readonly cameraId?: string;
+  readonly lens?: number;
+  /** objects to frame, from the direction the view has (or `preset`'s) */
+  readonly ids?: readonly string[];
+  /** degrees to turn about the vertical through what the view looks at, counter-clockwise seen from above */
+  readonly orbit?: number;
+  /** how long the turn takes, seconds */
+  readonly seconds?: number;
+  /** above 1 nearer, below 1 further */
+  readonly zoom?: number;
+}
+
+/**
+ * Moves the 3D view for the user to watch, taking no picture: to a standard view, an eye and
+ * target or a camera, framing objects, then nearer or further, then round the model. Resolves
+ * with where the view stands once it is there.
+ */
+export async function moveCamera(ctx: AppContext, move: CameraMove): Promise<string> {
+  const s = store.session;
+  if (!s) throw new Error("no drawing is open");
+  const view = await ctx.show3d();
+  if (!view) throw new Error("the 3D view isn't available in this browser (no WebGL)");
+  if ((move.cameraId || (move.eye && move.target)) && store.viz3d.projection !== "perspective") setViz({ projection: "perspective" });
+  if (move.lens !== undefined && Number.isFinite(move.lens)) setViz({ lens: Math.min(120, Math.max(5, move.lens)) });
+  const cam = move.cameraId ? s.doc.cameras().find((c) => c.id === move.cameraId) : undefined;
+  if (move.cameraId && !cam) throw new Error(`the drawing has no camera ${move.cameraId}`);
+  // objects inside groups are drawn under their own ids
+  const parts = move.ids?.length ? new Set([...move.ids, ...ctx.scene.expand(move.ids).map((e) => e.obj.id)]) : null;
+  if (parts && !view.boundsOf(parts)) throw new Error("none of those objects is drawn in 3D (they may be flat, hidden or on a hidden layer)");
+  const { eye, target, preset } = move;
+  if (cam || (eye && target) || preset || parts) {
+    await moveView(view, () => {
+      if (cam) view.lookThrough(cam.eye, cam.target, cam.viewAngle, cam.aspect);
+      else if (eye && target) view.lookFrom({ x: eye[0], y: eye[1], z: eye[2] }, { x: target[0], y: target[1], z: target[2] });
+      else if (preset) view.setView(preset);
+      if (parts) view.fitObjects(parts);
+    });
+  }
+  const zoom = move.zoom;
+  if (zoom !== undefined && Number.isFinite(zoom) && zoom > 0 && zoom !== 1) await moveView(view, () => view.zoomBy(Math.min(50, Math.max(0.02, zoom))));
+  const orbit = move.orbit;
+  if (orbit !== undefined && Number.isFinite(orbit) && orbit !== 0) {
+    const p = prefs();
+    const turn = (orbit * Math.PI) / 180;
+    // a turn is for watching: a quarter turn takes a second and a half unless told otherwise
+    const seconds = Math.min(30, Math.max(0.3, move.seconds ?? (Math.abs(orbit) / 90) * 1.5));
+    if (p.animateViews) await view.glide(() => view.turnAbout(orbit), { seconds, ease: EASE.smooth, turn });
+    else view.turnAbout(orbit);
+  }
+  return viewNote(ctx, view);
 }
 
 /** The 3D view's projection as a caption says it: a perspective's lens, or why an eye's distance doesn't show. */

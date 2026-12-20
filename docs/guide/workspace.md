@@ -168,7 +168,23 @@ Inside Object Info, Attributes and Visualization, a click on a section's heading
 
 While an agent's request or a cloud render runs, some of your credit is set aside for it, and when it ends you are charged what it cost.
 
-The chat follows the newest message as it streams. Scroll up to read back and it stays where you put it; the round arrow at its foot brings you back to the latest. While the agent thinks, its Thinking line shows what it is on: click it to read the whole of it.
+The chat follows the newest message as it streams. Scroll up to read back and it stays where you put it; the round arrow at its foot brings you back to the latest.
+
+**It knows where you are.** What you have selected shows as a chip in the message box and goes with your message, with what each object is, so "make this taller" or "what are these?" needs no explaining. The cross on the chip leaves the selection out of that message. The agent is also told what you are looking at: the part of the plan on screen, or where the 3D view stands.
+
+**It can ask you to point.** When the agent can't tell which objects you mean, it asks ("Select the walls to raise") in the chat and over the drawing, and waits. Select them and press **Done**; **Skip** lets it go on with its best guess. When it asks for a place, click it in the drawing.
+
+**You see what it is doing.** A line over the message box says what the agent is doing and for how long, with **Stop**. The same line shows as a pill at the top of the drawing, and when the agent finishes the pill says in a few words what it did. Whatever the agent makes or changes is outlined in the drawing for a moment, and the agent moves your view to what it worked on: the 3D view and the plan travel there rather than jump (Edit › Preferences… › Interactive, **Animate view transitions**). Ask it to "take me round the model" and it will.
+
+**A reply folds its work away.** While the agent works, its steps list as it takes them (its thinking, each thing it reads, builds or looks at; click one for its details). When the answer is in they fold into one line, such as "5 steps · 12 s", which opens them again. Pictures it took and files it made stay beside the answer.
+
+**Objects in an answer are chips.** Where an answer names an object of the drawing it shows as a chip: point at it and the object is outlined in the drawing, press it and the object is selected and the view goes to it.
+
+**Undo a whole reply.** Everything one reply changed is one step of undo. **Undo** under the reply takes it back (and **Redo** puts it back), for as long as nothing else has changed the drawing since; Edit › Undo does the same.
+
+**Write ahead.** While the agent works you can write your next message: Enter keeps it as a chip over the message box, and it is sent when the agent is done.
+
+**Full Height** (the arrows by the new-chat button) gives the chat its whole side of the window; the palettes it shares the side with come back when you press it again.
 
 Agents model buildings and gardens from parts, and products and machine parts (housings, brackets, lids) as one closed solid each, with their holes, slots and pockets cut, ready to export as STL.
 
@@ -375,7 +391,7 @@ Menus, tools, palettes, dialogs, messages (the server's too), What's New and the
 - **Session**: tool help in the Mode bar.
 - **3D**: the 3D conversion resolution, how finely circles and ellipses in extrude and sweep profiles become faces, from Low to Very High; whether the 3D view opens with the render mode and projection last used.
 - **Autosave**.
-- **Interactive**: a full-screen cursor; the selection box, which sets how near a click picks, and the snap box, the snap radius, each shown at the pointer if wished; pre-selection highlighting, the Selection tool outlining what a click would pick once the pointer rests; animated view transitions, Fit, Zoom to Selection, saved views and Previous and Next View easing there over the time and with the motion chosen, any pan or zoom by hand stopping one.
+- **Interactive**: a full-screen cursor; the selection box, which sets how near a click picks, and the snap box, the snap radius, each shown at the pointer if wished; pre-selection highlighting, the Selection tool outlining what a click would pick once the pointer rests; animated view transitions, Fit, Zoom to Selection, saved views and Previous and Next View easing there over the time and with the motion chosen, any pan or zoom by hand stopping one. The 3D view travels the same way to a standard view, Fit, Fit to Objects, the view cube's faces and a camera: the eye swings round the model to where it is going (a wide swing takes a little longer), and a press or the wheel stops it where it is.
 - **Appearance**, Vectorworks' Interactive Appearance Settings: the colours of the selection (its outline, handles, the tools' previews and its highlight in the 3D view), pre-selection, the snap indicators (markers, their names, smart points and the snap box) and the cursor (crosshairs and the selection box, else dark on white and light on black), with Restore Defaults.
 
 ### Quick Preferences

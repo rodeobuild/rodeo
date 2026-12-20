@@ -1,6 +1,9 @@
 /* Agents panel (docs/DESIGN.md). Solid surfaces and tokens from tokens.css, so the light and dark
-   themes follow it. The person's messages sit in an accent tint; the agent's text is plain on the
-   panel; tool calls are quiet rows; the one strong action is the send button. */
+   themes follow it. The person's messages are quiet bubbles on their side; the agent's answer is
+   plain text on the panel, what it did on the way a short list that folds into one line; the one
+   strong action is the send button. What moves says something: text fades in as it is written, a
+   light passes along the words that say the agent is at work, its mark turns while it works. The
+   last part of the file is what the agent shows over the drawing (presence.ts). */
 
 .ag {
   position: relative;
@@ -134,6 +137,21 @@ html:root[data-density="compact"] .ag-head .ag-icon {
   color: var(--warn);
 }
 
+/* Full Height: the chat has its whole side of the window, and what shares the column with it is
+   put away while it does (nothing about the arrangement itself changes) */
+.dock-col:has(.ag.tall) > :not(:has(.ag.tall)) {
+  display: none;
+}
+
+/* only a chat docked in a side has a side to take: floating, or on a phone's sheet, the button is left out */
+.ag-tall-btn {
+  display: none;
+}
+
+.dock-col .ag-tall-btn {
+  display: inline-grid;
+}
+
 /* ---- each drawing's chat, the one in front shown ---- */
 
 .ag-host > .ag {
@@ -144,13 +162,17 @@ html:root[data-density="compact"] .ag-head .ag-icon {
 }
 
 /* the top line: the drawing this chat works in, and the agents at work in the other tabs */
+.ag-where[hidden] {
+  display: none;
+}
+
 .ag-where {
   flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  padding: 4px 8px;
+  padding: 4px 12px;
   border-bottom: 1px solid var(--divider);
   color: var(--text-2);
   font-size: var(--fs-xs);
@@ -248,23 +270,86 @@ html:root[data-density="compact"] .ag-head .ag-icon {
   color: var(--danger);
 }
 
+/* ---- the agent's mark ----
+   A four-point spark in Rodeo's two colours: the shape is a mask, the colours a gradient that
+   turns while the agent works (a progress indicator) and rests when it doesn't. */
+
+@property --ag-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.ag-mark {
+  --ag-mark: 16px;
+  display: inline-block;
+  flex: none;
+  width: var(--ag-mark);
+  height: var(--ag-mark);
+  background: conic-gradient(from var(--ag-turn), var(--brand), var(--accent), var(--brand));
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1C12.9 7.5 16.5 11.1 23 12 16.5 12.9 12.9 16.5 12 23 11.1 16.5 7.5 12.9 1 12 7.5 11.1 11.1 7.5 12 1Z' fill='%23000'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1C12.9 7.5 16.5 11.1 23 12 16.5 12.9 12.9 16.5 12 23 11.1 16.5 7.5 12.9 1 12 7.5 11.1 11.1 7.5 12 1Z' fill='%23000'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.ag-mark[data-state="work"] {
+  animation: ag-turn 2.4s linear infinite, ag-breathe 1.6s ease-in-out infinite;
+}
+
+.ag-mark[data-state="ask"] {
+  animation: ag-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes ag-turn {
+  to {
+    --ag-turn: 360deg;
+  }
+}
+
+@keyframes ag-breathe {
+  50% {
+    transform: scale(0.8);
+  }
+}
+
 @keyframes ag-spin {
   to {
     transform: rotate(360deg);
   }
 }
 
-/* a spinner is a progress indicator: it turns while work runs, and stops still under Reduce Motion */
-@media (prefers-reduced-motion: reduce) {
-  .doc-tab-mark.ag-tab.working svg,
-  .ag-where-other.working .ag-where-mark svg,
-  [data-state="running"] > * > .ag-status {
-    animation: none;
+/* words that say the agent is at work: a light passes along them (a progress indicator) */
+@keyframes ag-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
   }
 }
 
-.ag-empty p.ag-empty-note {
-  color: var(--text-3);
+@keyframes ag-blink {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* streamed text: each piece fades in as it arrives */
+@keyframes ag-fresh {
+  from {
+    opacity: 0;
+  }
+}
+
+/* a line that says the next thing: the words come in afresh, the line stays */
+@keyframes ag-swap {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
 }
 
 .ag-body {
@@ -282,7 +367,7 @@ html:root[data-density="compact"] .ag-head .ag-icon {
   overscroll-behavior: contain;
   /* the panel keeps the newest line in view itself (panel.ts follow) */
   overflow-anchor: none;
-  padding: 8px 8px 4px;
+  padding: 12px 12px 4px;
 }
 
 /* back to the newest line, shown while the reader has scrolled up */
@@ -297,14 +382,14 @@ html:root[data-density="compact"] .ag-head .ag-icon {
   height: 28px;
   padding: 0;
   transform: translateX(-50%);
-  border: none;
+  border: 1px solid var(--border);
   border-radius: var(--r-full);
-  /* the send button's colours, so it stands out from the text it sits on */
-  background: var(--text);
-  color: var(--chrome);
-  box-shadow: var(--shadow-1);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-2);
   cursor: default;
-  transition: opacity var(--dur-1) ease;
+  animation: rd-fade var(--dur-2) var(--ease-out);
+  transition: background var(--dur-1) ease;
 }
 
 .ag-jump[hidden] {
@@ -312,7 +397,7 @@ html:root[data-density="compact"] .ag-head .ag-icon {
 }
 
 .ag-jump:hover {
-  opacity: 0.85;
+  background: var(--surface-3);
 }
 
 .ag-jump svg {
@@ -320,29 +405,37 @@ html:root[data-density="compact"] .ag-head .ag-icon {
   height: 14px;
 }
 
-/* ---- empty state ---- */
+/* ---- empty state: the mark, and what could be asked where the user is ---- */
 
 .ag-empty {
-  padding: 16px 0 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px 0 8px;
   color: var(--text-2);
+}
+
+.ag-empty > .ag-mark {
+  animation: rd-rise var(--dur-3) var(--ease-out);
 }
 
 .ag-empty-title {
   font-size: var(--fs-lg);
   font-weight: var(--fw-semi);
   color: var(--text);
-  margin-bottom: 6px;
+  animation: rd-rise var(--dur-3) var(--ease-out);
 }
 
 .ag-empty p {
-  margin: 0 0 12px;
+  margin: 0 0 8px;
 }
 
 .ag-setup {
-  margin: 0 0 16px;
+  align-self: stretch;
   padding: 12px;
   border: 1px solid var(--chrome-border);
-  border-radius: var(--r-md);
+  border-radius: var(--r-lg);
   background: var(--fill);
 }
 
@@ -364,38 +457,65 @@ html:root[data-density="compact"] .ag-head .ag-icon {
 }
 
 .ag-suggest {
+  align-self: stretch;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 4px;
 }
 
+/* a suggestion: a chip that comes in after the one above it */
 .ag .btn.ag-sugg {
   justify-content: flex-start;
+  max-width: 100%;
   height: auto;
-  padding: 8px 12px;
+  min-height: 28px;
+  padding: 6px 12px;
+  border-radius: var(--r-lg);
   text-align: left;
   white-space: normal;
   line-height: 1.35;
   font-weight: var(--fw-regular);
+  color: var(--text-soft);
+  animation: rd-rise var(--dur-3) var(--ease-out) backwards;
+}
+
+.ag .btn.ag-sugg:nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.ag .btn.ag-sugg:nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.ag .btn.ag-sugg:nth-child(4) {
+  animation-delay: 120ms;
 }
 
 /* ---- messages ---- */
 
-/* the person's message: the accent's tint, the corner on its own side kept square */
+/* the person's message: a quiet bubble on their side, the corner by the box kept square */
 .ag-user {
   margin: 4px 0 12px auto;
   max-width: 88%;
   width: fit-content;
   padding: 8px 12px;
   border-radius: var(--r-lg) var(--r-lg) var(--r-xs) var(--r-lg);
-  background: var(--accent-soft);
+  background: var(--fill-strong);
   color: var(--text);
+  animation: rd-rise var(--dur-3) var(--ease-out);
 }
 
 .ag-user-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.ag-user-ctx {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
 }
 
 .ag-user-pics,
@@ -446,6 +566,7 @@ html:root[data-density="compact"] .ag-head .ag-icon {
 .ag-file.dl {
   cursor: default;
   color: var(--accent);
+  animation: rd-rise var(--dur-3) var(--ease-out);
   transition: background var(--dur-1) ease;
 }
 
@@ -453,9 +574,1102 @@ html:root[data-density="compact"] .ag-head .ag-icon {
   background: var(--fill-hover);
 }
 
+/* an object of the drawing named in the chat: pointed at, it is outlined in the drawing; pressed, the view goes to it */
+.ag-obj {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 20px;
+  margin: 0 1px;
+  padding: 0 6px 0 4px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: var(--fw-medium) var(--fs-xs) var(--font);
+  vertical-align: baseline;
+  cursor: default;
+  transition: background var(--dur-1) ease;
+}
+
+button.ag-obj:hover {
+  background: var(--accent-soft-hover);
+}
+
+.ag-obj-icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.ag-obj-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ag-obj-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* a layer's name, and an object that has gone since: nothing to go to */
+.ag-obj.still {
+  background: var(--fill);
+  color: var(--text-soft);
+}
+
+.ag-obj.gone {
+  padding: 0 4px;
+  background: var(--fill);
+  color: var(--text-3);
+}
+
+/* ---- a reply ---- */
+
 .ag-turn {
   margin-bottom: 16px;
 }
+
+/* the line a reply's work folds into: how many steps, for how long */
+.ag-work-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  margin: 0 0 2px -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-3);
+  font: var(--fs-xs) var(--font);
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.ag-work-head[hidden] {
+  display: none;
+}
+
+.ag-work-head:hover {
+  background: var(--fill-hover);
+  color: var(--text-2);
+}
+
+.ag-work-head .ag-chev {
+  color: inherit;
+  transition: transform var(--dur-2) var(--ease-out);
+}
+
+.ag-work-head.shut .ag-chev {
+  transform: rotate(-90deg);
+}
+
+/* the work itself: a list down a hairline, which folds away to nothing */
+.ag-work {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-3) var(--ease-out);
+}
+
+.ag-work.open {
+  grid-template-rows: 1fr;
+}
+
+.ag-work-list {
+  min-height: 0;
+  overflow: hidden;
+  margin-left: 5px;
+  padding-left: 9px;
+  border-left: 1px solid var(--divider);
+  visibility: hidden;
+  transition: visibility 0s var(--dur-3);
+}
+
+.ag-work.open > .ag-work-list {
+  visibility: visible;
+  transition: none;
+}
+
+.ag-work-list:empty {
+  display: none;
+}
+
+.ag-work-list > :last-child {
+  margin-bottom: 6px;
+}
+
+/* what the agent says on the way to a tool call: part of the work, quieter than the answer */
+.ag-md.ag-said {
+  margin: 2px 0 4px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+
+.ag-answer {
+  animation: rd-fade var(--dur-2) var(--ease-out);
+}
+
+.ag-fresh {
+  animation: ag-fresh 360ms ease-out both;
+}
+
+.ag-turn > .ag-pics:not(:empty),
+.ag-turn > .ag-files:not(:empty),
+.ag-turn > .ag-asks:not(:empty) {
+  margin: 4px 0 8px;
+}
+
+/* what can be done with a reply: take its changes back, copy it; and what it cost */
+.ag-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+}
+
+.ag-foot:not(:empty) {
+  margin-top: 6px;
+  animation: rd-fade var(--dur-3) var(--ease-out);
+}
+
+.ag-foot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: none;
+  color: var(--text-soft);
+  font: var(--fs-xs) var(--font);
+  cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.ag-foot-chip[hidden] {
+  display: none;
+}
+
+.ag-foot-chip:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.ag-foot-icon {
+  display: inline-flex;
+}
+
+.ag-foot-icon svg,
+.ag-foot-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ag-foot-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-3);
+  cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.ag-foot-btn:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.ag-note,
+.ag-meta {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.ag-note {
+  margin-top: 4px;
+}
+
+.ag-meta {
+  margin-left: 4px;
+}
+
+.ag-meta:empty {
+  display: none;
+}
+
+.ag-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.ag-error span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the work: thinking, tool calls, subagents ---- */
+
+/* the reasoning: a disclosure, quiet */
+.ag-reason {
+  margin: 0;
+  color: var(--text-3);
+}
+
+.ag-reason summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 24px;
+  cursor: default;
+  font-size: var(--fs-xs);
+  list-style: none;
+}
+
+.ag-reason summary::-webkit-details-marker {
+  display: none;
+}
+
+.ag-reason-label {
+  flex: none;
+  color: var(--text-2);
+}
+
+/* while it thinks, a light passes along the word */
+.ag-reason.live .ag-reason-label,
+.ag-tool[data-state="running"] > .ag-tool-head > .ag-tool-label,
+.ag-now-text {
+  background: linear-gradient(90deg, var(--text-2) 0%, var(--text-2) 38%, var(--text) 50%, var(--text-2) 62%, var(--text-2) 100%) 0 0 / 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ag-shimmer 1.8s linear infinite;
+}
+
+/* while thinking and closed, the line it is on */
+.ag-reason-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ag-reason[open] .ag-reason-line {
+  display: none;
+}
+
+.ag-reason-body {
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 0 0 4px;
+  font-size: var(--fs-xs);
+}
+
+.ag-reason-body > * {
+  margin: 0 0 6px;
+}
+
+.ag-reason-body :is(h1, h2, h3, h4) {
+  font-size: inherit;
+}
+
+/* waiting for the model: three dots (a progress indicator) */
+.ag-waiting {
+  display: flex;
+  gap: 4px;
+  padding: 8px 2px;
+}
+
+.ag-waiting i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-soft);
+  animation: ag-blink 1.1s infinite ease-in-out;
+}
+
+.ag-waiting i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.ag-waiting i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* a tool call being written */
+.ag-writing {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  min-height: 24px;
+  padding: 4px 0;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.ag-writing i {
+  flex: none;
+  align-self: center;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: ag-blink 1.1s infinite ease-in-out;
+}
+
+.ag-writing-label {
+  flex: none;
+}
+
+.ag-writing-tail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+  color: var(--text-3);
+  font: var(--fs-xs) var(--mono);
+}
+
+/* a tool call: one quiet line, its state at its start; it comes in as it begins */
+.ag-tool {
+  animation: rd-fade var(--dur-2) var(--ease-out);
+}
+
+.ag-tool-head,
+.ag-sub-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 24px;
+  padding: 0 4px 0 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-2);
+  font: var(--fs-xs) var(--font);
+  text-align: left;
+  cursor: default;
+  transition: background var(--dur-1) ease;
+}
+
+.ag-tool-head:hover,
+.ag-sub-head:hover {
+  background: var(--fill-hover);
+}
+
+.ag-tool-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+}
+
+/* a row's chevron shows when the row is pointed at or open: the list stays calm */
+.ag-tool .ag-chev,
+.ag-sub .ag-chev {
+  opacity: 0;
+  transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-1) ease;
+}
+
+.ag-tool-head:hover .ag-chev,
+.ag-tool-head:focus-visible .ag-chev,
+.ag-sub-head:hover .ag-chev,
+.ag-sub-head:focus-visible .ag-chev,
+.ag-tool.open > .ag-tool-head .ag-chev,
+.ag-sub.open > .ag-sub-head .ag-chev {
+  opacity: 1;
+}
+
+.ag-tool.open > .ag-tool-head .ag-chev,
+.ag-sub.open > .ag-sub-head .ag-chev {
+  transform: rotate(180deg);
+}
+
+.ag-status {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
+.ag-status svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* running: a ring that turns (a progress indicator); done and error take the status colours */
+[data-state="running"] > * > .ag-status {
+  border: 1.5px solid var(--divider);
+  border-top-color: var(--accent);
+  animation: ag-spin 0.8s linear infinite;
+}
+
+[data-state="done"] > * > .ag-status {
+  color: var(--text-3);
+}
+
+[data-state="error"] > * > .ag-status {
+  color: var(--danger);
+}
+
+.ag-progress,
+.ag-error-line {
+  padding: 0 4px 4px 20px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.ag-error-line {
+  color: var(--danger);
+}
+
+.ag-tool > .ag-pics:not(:empty),
+.ag-tool > .ag-files:not(:empty),
+.ag-subs:not(:empty) {
+  padding: 2px 0 6px 20px;
+}
+
+/* a picture the agent took: it rises into place as it arrives */
+.ag-thumb {
+  padding: 0;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  overflow: hidden;
+  cursor: default;
+  animation: rd-rise var(--dur-3) var(--ease-out);
+  transition: border-color var(--dur-1) ease;
+}
+
+.ag-thumb:hover {
+  border-color: var(--border-strong);
+}
+
+.ag-thumb img {
+  display: block;
+  height: 72px;
+  max-width: 100%;
+  object-fit: cover;
+}
+
+.ag-user-pics .ag-thumb img {
+  height: 56px;
+}
+
+.ag-detail {
+  padding: 0 0 6px 20px;
+}
+
+.ag-detail-k {
+  margin: 4px 0 2px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.ag-detail pre {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  color: var(--text-2);
+  font: var(--fs-xs) / 1.45 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ag-subs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ag-sub {
+  border-radius: var(--r-sm);
+  animation: rd-fade var(--dur-2) var(--ease-out);
+}
+
+.ag-sub-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0;
+}
+
+.ag-sub-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-soft);
+}
+
+.ag-sub-now {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-3);
+}
+
+.ag-badge {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--r-full);
+  background: var(--fill);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.ag-sub-log {
+  margin-left: 6px;
+  padding: 2px 0 4px 13px;
+  border-left: 1px solid var(--divider);
+}
+
+.ag-sub-log .ag-md {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+/* ---- the agent asks the user to point at something ---- */
+
+.ag-ask {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-lg);
+  background: var(--accent-soft);
+  animation: rd-rise var(--dur-3) var(--ease-out);
+}
+
+.ag-ask > .ag-mark {
+  margin-top: 2px;
+}
+
+.ag-ask-what {
+  color: var(--text);
+  font-weight: var(--fw-medium);
+  overflow-wrap: anywhere;
+}
+
+.ag-ask-count {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-ask-buttons {
+  grid-column: 2;
+  display: flex;
+  gap: 4px;
+}
+
+/* ---- what the agent is doing now: a line over the message box ---- */
+
+.ag-now {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin: 0 8px;
+  padding: 0 4px 0 8px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  animation: rd-fade var(--dur-2) var(--ease-out);
+}
+
+.ag-now[hidden] {
+  display: none;
+}
+
+.ag-now-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ag-now-text.swap,
+.ag-pill-text.swap {
+  animation: ag-shimmer 1.8s linear infinite, ag-swap var(--dur-3) var(--ease-out);
+}
+
+.ag-now-clock {
+  flex: 1;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ag-now-stop,
+.ag-pill-btn.icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--fill-strong);
+  color: var(--text);
+  cursor: default;
+  transition: background var(--dur-1) ease;
+}
+
+.ag-now-stop:hover,
+.ag-pill-btn.icon:hover {
+  background: var(--fill-press);
+}
+
+.ag-now-stop svg,
+.ag-pill-btn.icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* ---- composer ---- */
+
+/* the composer is a field: the base's fill, and the accent's ring while the person types in it */
+.ag-composer {
+  flex: none;
+  margin: 0 8px 8px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--fill);
+  transition: background-color var(--dur-1) ease, border-color var(--dur-1) ease, box-shadow var(--dur-2) ease;
+}
+
+.ag-body + .ag-composer,
+.ag-now[hidden] + .ag-composer {
+  margin-top: 8px;
+}
+
+/* the textarea below has no outline of its own; this ring is the focus it shows */
+.ag-composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.ag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 0 6px;
+}
+
+.ag-chips[hidden] {
+  display: none;
+}
+
+/* what the message carries: the selection, files, and the message waiting its turn */
+.ag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 0 0 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  animation: rd-pop var(--dur-2) var(--ease-out);
+}
+
+.ag-chip.sel {
+  padding-left: 0;
+  background: var(--accent-soft);
+}
+
+.ag-chip.sel .ag-obj {
+  height: 24px;
+  margin: 0;
+  padding: 0 2px 0 6px;
+  background: none;
+}
+
+.ag-chip.next {
+  color: var(--text-2);
+}
+
+.ag-chip-icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.ag-chip-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ag-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ag-chip-x {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: inherit;
+  opacity: 0.7;
+  cursor: default;
+  transition: background var(--dur-1) ease, opacity var(--dur-1) ease;
+}
+
+.ag-chip-x:hover {
+  background: var(--fill-hover);
+  opacity: 1;
+}
+
+.ag-chip-x svg {
+  width: 10px;
+  height: 10px;
+}
+
+.ag-input {
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  max-height: 180px;
+  padding: 4px 6px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  color: var(--text);
+  font: var(--fw-regular) var(--fs-md) / 1.45 var(--font);
+}
+
+/* the box round it is the field (.ag-composer): the textarea shows nothing of its own, pointed at or typed in */
+.ag .ag-input:hover:not(:disabled),
+.ag .ag-input:focus-visible {
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.ag-input::placeholder {
+  color: var(--text-3);
+}
+
+.ag-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ag-model {
+  min-width: 0;
+  padding: 0 4px;
+  color: var(--text-3);
+  font: var(--fs-xs) var(--font);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ag-cost {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* the send: the panel's one strong action */
+.ag-send {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--text);
+  color: var(--chrome);
+  cursor: default;
+  transition: background var(--dur-1) ease, transform var(--dur-1) ease;
+}
+
+.ag-send:hover:not(:disabled) {
+  background: var(--text-soft);
+}
+
+.ag-send:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.ag-send svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* ---- over the drawing: the pill, and the outlines round what the agent touches ---- */
+
+.ag-over {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.ag-over-marks {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+/* while the agent works in the drawing, a light runs round its edge (a progress indicator) */
+.ag-over.working > .ag-over-marks {
+  padding: 1.5px;
+  background: conic-gradient(from var(--ag-turn), transparent 0 62%, var(--accent) 80%, var(--brand) 92%, transparent 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: ag-turn 3.2s linear infinite;
+}
+
+.ag-pill {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, calc(100% - 48px));
+  height: 34px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--pill-border);
+  border-radius: var(--r-full);
+  background: var(--pill);
+  color: var(--text);
+  font: var(--fw-medium) var(--fs-sm) var(--font);
+  box-shadow: var(--shadow-2);
+  pointer-events: auto;
+  animation: ag-pill-in var(--dur-3) var(--ease-spring);
+  transition: opacity var(--dur-2) ease, transform var(--dur-2) ease;
+}
+
+.ag-pill[data-kind="done"],
+.ag-pill[data-kind="failed"] {
+  padding-right: 14px;
+}
+
+.ag-pill.leaving {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
+
+@keyframes ag-pill-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+}
+
+.ag-pill-lead {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-full);
+  background: var(--ok);
+  color: var(--pill);
+}
+
+.ag-pill[data-kind="failed"] .ag-pill-lead {
+  background: var(--danger);
+}
+
+.ag-pill-lead svg {
+  width: 10px;
+  height: 10px;
+}
+
+.ag-pill-text {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+
+.ag-pill[data-kind="working"] .ag-pill-text {
+  background: linear-gradient(90deg, var(--text-soft) 0%, var(--text-soft) 38%, var(--text) 50%, var(--text-soft) 62%, var(--text-soft) 100%) 0 0 / 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ag-shimmer 1.8s linear infinite;
+}
+
+.ag-pill-count {
+  flex: none;
+  color: var(--text-2);
+  font-weight: var(--fw-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-pill-btn {
+  flex: none;
+  height: 22px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--fill-strong);
+  color: var(--text);
+  font: var(--fw-medium) var(--fs-xs) var(--font);
+  cursor: default;
+  transition: background var(--dur-1) ease, opacity var(--dur-1) ease;
+}
+
+.ag-pill-btn[hidden] {
+  display: none;
+}
+
+.ag-pill-btn:hover:not(:disabled) {
+  background: var(--fill-press);
+}
+
+.ag-pill-btn.icon {
+  border-radius: var(--r-full);
+}
+
+.ag-pill-btn.strong {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.ag-pill-btn.strong:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.ag-pill-btn:disabled {
+  opacity: 0.45;
+}
+
+/* an outline round an object: one the agent made or changed (it shows, then goes), or one a chip in the chat points at */
+.ag-outline {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 1.5px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+.ag-outline.flash {
+  animation: ag-flash 1900ms var(--ease-out) both;
+}
+
+.ag-outline.point {
+  animation: rd-fade var(--dur-2) var(--ease-out);
+}
+
+@keyframes ag-flash {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* the agent waits for a click on the drawing: the pointer says so */
+.ag-picking,
+.ag-picking * {
+  cursor: crosshair !important;
+}
+
+/* a spinner and a passing light are progress indicators: they stop still under Reduce Motion, and what comes in arrives at once */
+@media (prefers-reduced-motion: reduce) {
+  .doc-tab-mark.ag-tab.working svg,
+  .ag-where-other.working .ag-where-mark svg,
+  [data-state="running"] > * > .ag-status,
+  .ag-mark,
+  .ag-waiting i,
+  .ag-writing i,
+  .ag-over.working > .ag-over-marks,
+  .ag-fresh,
+  .ag-outline.flash,
+  .ag-pill,
+  .ag-now-text.swap,
+  .ag-pill-text.swap {
+    animation: none;
+  }
+
+  .ag-reason.live .ag-reason-label,
+  .ag-tool[data-state="running"] > .ag-tool-head > .ag-tool-label,
+  .ag-now-text,
+  .ag-pill[data-kind="working"] .ag-pill-text {
+    animation: none;
+    background: none;
+    color: var(--text-2);
+  }
+
+  .ag-work {
+    transition: none;
+  }
+}
+
+/* ---- the agent's text ---- */
 
 .ag-md {
   overflow-wrap: anywhere;
@@ -591,527 +1805,6 @@ html:root[data-density="compact"] .ag-head .ag-icon {
   font-weight: var(--fw-semi);
 }
 
-/* the reasoning: a disclosure, quiet */
-.ag-reason {
-  margin: 0 0 6px;
-  color: var(--text-soft);
-}
-
-.ag-reason summary {
-  display: flex;
-  gap: 6px;
-  min-width: 0;
-  cursor: default;
-  font-size: var(--fs-xs);
-}
-
-.ag-reason summary::before {
-  content: "›";
-  flex: none;
-  transition: transform var(--dur-2) var(--ease-out);
-}
-
-.ag-reason summary::-webkit-details-marker {
-  display: none;
-}
-
-.ag-reason[open] summary::before {
-  transform: rotate(90deg);
-}
-
-.ag-reason-label {
-  flex: none;
-}
-
-/* a live step: it fades in and out while the agent thinks (a progress indicator) */
-.ag-reason.live .ag-reason-label {
-  animation: ag-blink 1.6s infinite ease-in-out;
-}
-
-/* while thinking and closed, the line it is on */
-.ag-reason-line {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  opacity: 0.75;
-}
-
-.ag-reason[open] .ag-reason-line {
-  display: none;
-}
-
-.ag-reason-body {
-  max-height: 160px;
-  overflow-y: auto;
-  padding: 4px 0 0 10px;
-  font-size: var(--fs-xs);
-}
-
-.ag-reason-body > * {
-  margin: 0 0 6px;
-}
-
-.ag-reason-body :is(h1, h2, h3, h4) {
-  font-size: inherit;
-}
-
-/* thinking: three dots (a progress indicator) */
-.ag-waiting {
-  display: flex;
-  gap: 4px;
-  padding: 8px 2px;
-}
-
-.ag-waiting i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--text-soft);
-  animation: ag-blink 1.1s infinite ease-in-out;
-}
-
-.ag-waiting i:nth-child(2) {
-  animation-delay: 0.15s;
-}
-
-.ag-waiting i:nth-child(3) {
-  animation-delay: 0.3s;
-}
-
-/* a tool call being written */
-.ag-writing {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  padding: 4px 2px 6px;
-  font-size: var(--fs-xs);
-  color: var(--text-2);
-}
-
-.ag-writing i {
-  flex: none;
-  align-self: center;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--text-soft);
-  animation: ag-blink 1.1s infinite ease-in-out;
-}
-
-.ag-writing-label {
-  flex: none;
-  white-space: nowrap;
-}
-
-.ag-writing-tail {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font: var(--fs-xs) var(--mono);
-  opacity: 0.75;
-}
-
-@keyframes ag-blink {
-  0%,
-  80%,
-  100% {
-    opacity: 0.25;
-  }
-  40% {
-    opacity: 1;
-  }
-}
-
-/* under Reduce Motion the dots and the live step stay lit, rather than blinking */
-@media (prefers-reduced-motion: reduce) {
-  .ag-reason.live .ag-reason-label,
-  .ag-waiting i,
-  .ag-writing i {
-    animation: none;
-  }
-}
-
-/* ---- tool and subagent cards ---- */
-
-.ag-tool {
-  margin: 0 0 6px;
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-md);
-  background: var(--chrome);
-}
-
-.ag-tool.nested {
-  margin-left: 0;
-  border-radius: var(--r-sm);
-}
-
-/* a tool call's row: quiet, small, its name in the secondary text colour */
-.ag-tool-head,
-.ag-sub-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 28px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: none;
-  color: var(--text-2);
-  font: var(--fs-xs) var(--font);
-  text-align: left;
-  cursor: default;
-  transition: background var(--dur-1) ease;
-}
-
-.ag-tool-head:hover,
-.ag-sub-head:hover {
-  background: var(--fill-hover);
-}
-
-.ag-tool-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--text-2);
-}
-
-.ag-tool .ag-chev,
-.ag-sub .ag-chev {
-  transition: transform var(--dur-2) var(--ease-out);
-}
-
-.ag-tool.open > .ag-tool-head .ag-chev,
-.ag-sub.open > .ag-sub-head .ag-chev {
-  transform: rotate(180deg);
-}
-
-.ag-status {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-}
-
-.ag-status svg {
-  width: 11px;
-  height: 11px;
-}
-
-/* running: a ring that turns (a progress indicator); done and error take the status colours */
-[data-state="running"] > * > .ag-status {
-  border: 1.5px solid var(--divider);
-  border-top-color: var(--accent);
-  animation: ag-spin 0.8s linear infinite;
-}
-
-[data-state="done"] > * > .ag-status {
-  color: var(--ok);
-}
-
-[data-state="error"] > * > .ag-status {
-  color: var(--danger);
-}
-
-@keyframes ag-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.ag-progress,
-.ag-error-line {
-  padding: 0 8px 6px 28px;
-  font-size: var(--fs-xs);
-  color: var(--text-soft);
-}
-
-.ag-error-line {
-  color: var(--danger);
-}
-
-.ag-pics:not(:empty),
-.ag-files:not(:empty),
-.ag-subs:not(:empty) {
-  padding: 2px 8px 8px;
-}
-
-.ag-thumb {
-  display: block;
-  padding: 0;
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-sm);
-  background: var(--fill);
-  overflow: hidden;
-  cursor: zoom-in;
-}
-
-.ag-thumb img {
-  display: block;
-  max-width: 100%;
-  max-height: 220px;
-}
-
-.ag-pics .ag-thumb {
-  max-width: 100%;
-}
-
-.ag-user-pics .ag-thumb img {
-  max-height: 96px;
-}
-
-.ag-detail {
-  padding: 0 8px 8px;
-}
-
-.ag-detail-k {
-  margin: 4px 0 2px;
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-semi);
-}
-
-.ag-detail pre {
-  max-height: 220px;
-  margin: 0;
-  padding: 6px 8px;
-  overflow: auto;
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: var(--fs-xs) / 1.45 var(--mono);
-}
-
-.ag-subs {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.ag-sub {
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-md);
-  background: var(--fill);
-}
-
-.ag-sub-text {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-}
-
-.ag-sub-title {
-  font-weight: var(--fw-semi);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ag-sub-now {
-  color: var(--text-soft);
-  font-size: var(--fs-xs);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* a count, a pill */
-.ag-badge {
-  flex: none;
-  padding: 1px 8px;
-  border-radius: var(--r-full);
-  background: var(--chrome);
-  color: var(--text-soft);
-  font-size: var(--fs-xs);
-}
-
-.ag-sub-log {
-  padding: 4px 8px 8px;
-  border-top: 1px solid var(--divider);
-}
-
-.ag-sub-log .ag-md {
-  font-size: var(--fs-sm);
-}
-
-.ag-note,
-.ag-meta {
-  margin-top: 4px;
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-}
-
-.ag-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--danger);
-  border-radius: var(--r-md);
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.ag-error span {
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-
-/* ---- composer ---- */
-
-/* the composer is a field: the base's fill, and the accent's ring while the person types in it */
-.ag-composer {
-  flex: none;
-  margin: 8px 8px 8px;
-  padding: 6px 6px 6px;
-  border: 1px solid transparent;
-  border-radius: var(--r-md);
-  background: var(--fill);
-  transition: background-color var(--dur-1) ease, border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;
-}
-
-.ag-composer:hover {
-  background: var(--fill-hover);
-}
-
-/* the textarea below has no outline of its own; this ring is the focus it shows */
-.ag-composer:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.ag-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 0 2px 6px;
-}
-
-.ag-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  max-width: 100%;
-  padding: 0 2px 0 8px;
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
-  font-size: var(--fs-xs);
-}
-
-.ag-chip-name {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ag-chip-x {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: var(--r-xs);
-  background: none;
-  color: var(--text-soft);
-  cursor: default;
-  transition: background var(--dur-1) ease;
-}
-
-.ag-chip-x:hover {
-  background: var(--fill-hover);
-}
-
-.ag-chip-x svg {
-  width: 10px;
-  height: 10px;
-}
-
-.ag-input {
-  display: block;
-  width: 100%;
-  min-height: 34px;
-  max-height: 180px;
-  padding: 4px 6px;
-  border: 0;
-  outline: none;
-  resize: none;
-  background: none;
-  color: var(--text);
-  font: var(--fw-regular) var(--fs-md) / 1.45 var(--font);
-}
-
-.ag-input::placeholder {
-  color: var(--text-3);
-}
-
-.ag-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.ag-model {
-  min-width: 0;
-  padding: 2px 4px;
-  color: var(--text-soft);
-  font: var(--fs-xs) var(--font);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ag-cost {
-  color: var(--text-soft);
-  font-size: var(--fs-xs);
-}
-
-/* the send: the panel's one strong action, in the accent */
-.ag-send {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  border: 0;
-  border-radius: var(--r-full);
-  background: var(--accent);
-  color: var(--accent-text);
-  cursor: default;
-  transition: background var(--dur-1) ease;
-}
-
-.ag-send:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.ag-send svg {
-  width: 15px;
-  height: 15px;
-}
-
-/* stop: the same round button, neutral, while an answer is being written */
-.ag-send.stop {
-  background: var(--text);
-  color: var(--chrome);
-}
-
-.ag-send.stop:hover:not(:disabled) {
-  background: var(--text-soft);
-}
-
 /* ---- picture viewer ---- */
 
 .ag-lightbox {
@@ -1161,10 +1854,4 @@ html:root[data-density="compact"] .ag-head .ag-icon {
    file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
 html:root[data-look] .ag-setup .acct-buttons .btn { height: 28px; }
 html:root[data-look] .ag-error .acct-buttons .btn { height: 28px; }
-html:root[data-look] .ag .btn.ag-sugg { height: auto; padding: 8px 12px; }
-
-/* Rodeo's own layout: a suggestion is 28 tall in one line; Work Like keeps the padding it had */
-html:root:not([data-look]) .ag .btn.ag-sugg {
-  min-height: 28px;
-  padding: 6px 10px;
-}
+html:root[data-look] .ag .btn.ag-sugg { height: auto; padding: 6px 12px; }

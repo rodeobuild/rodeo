@@ -1,8 +1,13 @@
 // The Agents panel: a chat with the agent that works in the open drawing. The user's messages
-// (with pictures and files attached) go to the planner; its reply streams in as it is written,
-// each tool it calls shows as a card that fills in as it runs (pictures and files on it), and
-// subagents show as cards of their own inside the delegate card that started them. Conversations
-// are kept (threads.ts) and can be picked up again. The agents run through the Rodeo server
+// (with pictures and files attached, and the objects they had selected) go to the planner. Its
+// reply streams in as it is written; what it does on the way (its thinking, each tool it calls,
+// its subagents) is a short list that folds away into one line when the answer is in, with the
+// pictures it took and the files it made left out beside the answer. The chat knows where the
+// user is: the selection shows as a chip in the message box and goes with the message, the agent
+// can ask them to point at something in the drawing and waits while they do, an object its answer
+// names is a chip that shows the object, and a turn that changed the drawing can be undone in one
+// press. A line over the message box says what the agent is doing and for how long, and the next
+// message can be written while it works. Conversations are kept (threads.ts) and can be picked up again. The agents run through the Rodeo server
 // only, on the models it picks: the user signs in, and where the server sells them by AI credit
 // the panel shows the balance, what each message cost, and the top-ups when it runs low.
 // The engine (agent.ts, the tools, the API's docs) loads with the first message.
@@ -14,7 +19,7 @@
 import { h } from "../../app/dom.ts";
 import { appContext, onDrawingClosed, redrawTabs, registerCloseGuard, registerTabMark, type DrawingRef, type TabMark } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";
-import { openContextMenu, type Row } from "../../app/menu.ts";
+import { openContextMenu, type Row as MenuRow } from "../../app/menu.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import { currentUser, onUser, refreshUser, serverConfig } from "../../platform/api.ts";
@@ -27,12 +32,15 @@ import { requireSignIn } from "../account/signin.ts";
 import { plusOfferButton } from "../account/supporter.ts";
 import { welcomeLine } from "../account/welcome.ts";
 import type { AgentEvent, RunTarget } from "./agent.ts";
+import { selectionKinds, selectionLabel, objectLabel } from "./context.ts";
 import type { ContentPart, Usage } from "./llm.ts";
 import type { Picture } from "./look.ts";
+import { agentMark } from "./mark.ts";
 import { renderMarkdown } from "./markdown.ts";
+import { clickedPlace, flashObjects, pointAtObjects, revealObjects, setPill, type Pill } from "./presence.ts";
 import { agentSettings, shortModel } from "./settings.ts";
 import { deleteThread, listThreads, newThread, saveThread, titleFrom, type Thread } from "./threads.ts";
-import type { OutFile } from "./tools.ts";
+import type { OutFile, PickAnswer, PickRequest } from "./tools.ts";
 
 const ICONS = {
   send: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.5M3.5 8 8 3.5 12.5 8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -43,6 +51,16 @@ const ICONS = {
   check: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.8 6.3 5 8.4l4.2-4.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   cross: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.8 3.8 8.2 8.2M8.2 3.8 3.8 8.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
   file: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5H3z M7 1.5V4h2.5" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>',
+  /** an object of the drawing (a chip that shows it), a layer, and the selection */
+  object: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.4 10.2 3.7v4.6L6 10.6 1.8 8.3V3.7zM1.8 3.7 6 6l4.2-2.3M6 6v4.6" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>',
+  layer: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.8 10.5 4 6 6.2 1.5 4zM1.5 6.3 6 8.5l4.5-2.2M1.5 8.4 6 10.6l4.5-2.2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>',
+  selection: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3.5V2h1.5M5 2h2M8.5 2H10v1.5M10 5v2M10 8.5V10H8.5M7 10H5M3.5 10H2V8.5M2 7V5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+  copy: '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="4" y="4" width="6.2" height="6.2" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M8 2.4V2.2a.9.9 0 0 0-.9-.9H2.7a.9.9 0 0 0-.9.9v4.4a.9.9 0 0 0 .9.9H3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>',
+  undo: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4.4 2.2 2 4.6 4.4 7M2.2 4.6h4.6a3 3 0 0 1 0 6H5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  redo: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M7.6 2.2 10 4.6 7.6 7M9.8 4.6H5.2a3 3 0 0 0 0 6H7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  taller: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M5.2 5 8 2.2 10.8 5M5.2 11 8 13.8 10.8 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  shorter: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8v4.4M8 9.8v4.4M5.2 3.8 8 6.6l2.8-2.8M5.2 12.2 8 9.4l2.8 2.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  next: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2v3.2a2 2 0 0 0 2 2h5M7.4 5 9.6 7.2 7.4 9.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   /** marks on a drawing's tab: its agent at work, waiting for the tab, finished, stopped by an error */
   working: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="1.6"/><path d="M7 2a5 5 0 0 1 5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
   waiting: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.6" fill="currentColor"/><path d="M5.6 4.8v4.4M8.4 4.8v4.4" style="stroke:var(--surface)" stroke-width="1.5" stroke-linecap="round"/></svg>',
@@ -61,6 +79,10 @@ interface Chat {
   state(): ChatState;
   /** the first call its run waits on, while the state is "waiting": what it will do, and the drawing that must be in front */
   waitingFor(): { label: string; drawing: DrawingRef } | null;
+  /** what its agent is asking the user to point at in the drawing, while it waits for that; null when it asks nothing */
+  asking(): string | null;
+  /** what the pill over its drawing says now: what the agent is doing, what it asks for, or how its run just ended; null for nothing */
+  pill(): Pill | null;
   /** what a call of its run waits to do once `d` is in front, or null when none does */
   waitsFor(d: DrawingRef): string | null;
   /** whether it has nothing in it yet */
@@ -88,13 +110,32 @@ const shared: { loaded: boolean; hasServer: boolean; serverAi: ServerConfig["ai"
 const chats = new Map<DrawingRef | null, Chat>();
 let host: HTMLElement | null = null;
 
-const SUGGESTIONS = [
-  "What's in this drawing?",
-  "Render the model from the south-east, then tell me what you see",
-  "Check the class names for typos and inconsistencies",
-  "Export the sheet layers as a PDF",
-  "Write a plug-in that numbers the selected objects",
-];
+const TALL_KEY = "openvwx.agents.tall";
+/** the chat takes the whole height of its side of the window, the palettes it shares the side with put away while it does (agents.css) */
+let tall = false;
+try {
+  tall = localStorage.getItem(TALL_KEY) === "1";
+} catch {
+  // storage blocked: it starts as a palette among the others
+}
+const tallWatchers = new Set<() => void>();
+
+function setTall(on: boolean): void {
+  tall = on;
+  try {
+    localStorage.setItem(TALL_KEY, on ? "1" : "0");
+  } catch {
+    // for this visit only
+  }
+  for (const fn of tallWatchers) fn();
+}
+
+/** What an empty chat offers to ask, by where the user is: with objects selected, in a drawing with something drawn, or on a blank one. */
+const SUGGESTIONS = {
+  selection: ["What is this?", "Make this 3D", "Show me this from every side"],
+  drawing: ["What's in this drawing?", "Take me round the model", "Check the class names for typos and inconsistencies", "Export the sheet layers as a PDF"],
+  blank: ["Build a small house", "Draw a 4 × 5 m room with a door and a window", "Write a plug-in that numbers the selected objects"],
+} as const;
 
 /** characters of a tool's input and result shown on its card */
 const DETAIL_CHARS = 6000;
@@ -102,41 +143,11 @@ const DETAIL_CHARS = 6000;
 const NOW = "## Now\n";
 /** how often streamed text is re-laid out */
 const TEXT_MS = 60;
+/** how long a word of streamed text takes to come in (agents.css ag-fresh) */
+const FADE_MS = 360;
 const IMAGE_TYPES = /^image\/(png|jpeg|webp|gif)$/;
-
-interface Card {
-  readonly el: HTMLElement;
-  readonly status: HTMLElement;
-  readonly progress: HTMLElement;
-  readonly pics: HTMLElement;
-  readonly files: HTMLElement;
-  readonly detail: HTMLElement;
-  readonly subs: HTMLElement;
-  readonly args: Record<string, unknown>;
-}
-
-/** The last line of streamed thinking, for a closed Thinking block's summary. */
-function lastLine(src: string): string {
-  const lines = src.trimEnd().split("\n");
-  return (lines[lines.length - 1] ?? "").replace(/\*\*/g, "").trim().slice(-140);
-}
-
-/** Where one model's output goes: the reply's body, or a subagent's log. */
-interface Sink {
-  readonly el: HTMLElement;
-  text: { el: HTMLElement; src: string; timer: number } | null;
-  /** a Thinking block: its label, the line it shows while closed, and when it began */
-  reasoning: { el: HTMLElement; body: HTMLElement; label: HTMLElement; line: HTMLElement; src: string; started: number; timer: number } | null;
-  waiting: HTMLElement | null;
-  /** a tool call being written: its size so far and the line it is on */
-  writing: { el: HTMLElement; label: HTMLElement; tail: HTMLElement; index: number; name: string; chars: number; lines: number; line: string } | null;
-  /** the last thing shown before this step began: what comes after it is the step's own */
-  from: ChildNode | null;
-  /** a subagent's card, its status mark, and the line showing what it is doing */
-  readonly card?: HTMLElement;
-  readonly status?: HTMLElement;
-  readonly now?: HTMLElement;
-}
+/** an object the Now note lists as selected: its id starts the line (context.ts objectLine) */
+const NOW_OBJECT = /^- ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}) /gim;
 
 /** Opens the saved conversation `id` in the Agents panel, in the chat of the drawing in front; false when the panel isn't built or the conversation is gone. */
 export async function openAgentsThread(id: string): Promise<boolean> {
@@ -220,6 +231,13 @@ function showFront(): void {
   if (host.firstChild !== chat.root) host.replaceChildren(chat.root);
   chat.seen();
   chat.where();
+  refreshPill();
+}
+
+/** The pill over the drawing says what the agent of the drawing in front is doing, asking or has just done. */
+function refreshPill(): void {
+  const chat = chats.get(appContext()?.frontDrawing() ?? null);
+  setPill(chat?.pill() ?? null, () => appContext()?.palettes.show("agents"));
 }
 
 /** A chat's drawing changed (opened in a tab of its own by its run, or again in its place): it is kept under the new one. */
@@ -250,6 +268,7 @@ function stateChanged(): void {
   for (const fn of stateWatchers) fn();
   const d = appContext()?.frontDrawing() ?? null;
   chats.get(d)?.where();
+  refreshPill();
 }
 
 const MARK_TITLES: Record<Exclude<ChatState, "idle">, string> = {
@@ -267,10 +286,13 @@ function tabMark(d: DrawingRef): TabMark | null {
     if (state === "waiting") {
       // its call may wait for another drawing: the tab says which
       const w = chat.waitingFor();
+      const ask = chat.asking();
       title =
-        w && w.drawing !== d
-          ? `Waiting for ${fileBase(w.drawing.name())} to be in front: ${w.label}`
-          : `Waiting for this drawing to be in front: ${w?.label ?? ""}`;
+        ask !== null && !w
+          ? `The agent is asking: ${ask}`
+          : w && w.drawing !== d
+            ? `Waiting for ${fileBase(w.drawing.name())} to be in front: ${w.label}`
+            : `Waiting for this drawing to be in front: ${w?.label ?? ""}`;
     }
     return { html: ICONS[state], title, cls: `ag-tab ${state}` };
   }
@@ -287,6 +309,106 @@ function tabMark(d: DrawingRef): TabMark | null {
 
 const fileBase = (name: string): string => name.replace(/\.[^.]+$/, "") || name;
 
+/** A step of the agent's work as the chat lists it: a tool call, with what it showed and made. */
+interface Row {
+  readonly el: HTMLElement;
+  readonly status: HTMLElement;
+  readonly label: string;
+  readonly progress: HTMLElement;
+  /** where its pictures and the files it made go: beside the answer for the planner's own, on the row for a subagent's */
+  readonly pics: HTMLElement;
+  readonly files: HTMLElement;
+  readonly detail: HTMLElement;
+  readonly subs: HTMLElement;
+  /** when it began, for the status line's clock */
+  readonly started: number;
+}
+
+/** Text streaming in: its source so far, how much of it has shown, and the pieces still coming in. */
+interface TextRun {
+  readonly el: HTMLElement;
+  src: string;
+  timer: number;
+  /** the characters drawn so far, and those that came in lately (from which character, and when) */
+  shown: number;
+  fresh: { readonly from: number; readonly at: number }[];
+}
+
+/** A reply to one message: the work on the way to it, folded into one line once the answer is in, and the answer. */
+interface Turn {
+  readonly el: HTMLElement;
+  readonly head: HTMLButtonElement;
+  readonly summary: HTMLElement;
+  readonly work: HTMLElement;
+  readonly list: HTMLElement;
+  readonly asks: HTMLElement;
+  readonly gallery: HTMLElement;
+  readonly answer: HTMLElement;
+  readonly outputs: HTMLElement;
+  readonly foot: HTMLElement;
+  /** tool calls so far, and whether it has thought */
+  steps: number;
+  thought: boolean;
+  readonly started: number;
+  /** the user opened or folded the work themself: it stays as they left it */
+  pinned: boolean;
+}
+
+/** Where one model's output goes: a reply's list of work and its answer, or a subagent's log. */
+interface Sink {
+  /** the list its thinking, its tool calls and what it says on the way are added to */
+  readonly list: HTMLElement;
+  /** where the text it is writing shows until it turns out to be said on the way to a tool call (the planner's answer); the list itself for a subagent */
+  readonly say: HTMLElement;
+  readonly turn?: Turn;
+  text: TextRun | null;
+  /** a Thinking block: its label, the line it shows while closed, and when it began */
+  reasoning: { el: HTMLElement; body: HTMLElement; label: HTMLElement; line: HTMLElement; src: string; started: number; timer: number } | null;
+  waiting: HTMLElement | null;
+  /** a tool call being written: its size so far and the line it is on */
+  writing: { el: HTMLElement; label: HTMLElement; tail: HTMLElement; index: number; name: string; chars: number; lines: number; line: string } | null;
+  /** the last thing listed before this step began: what comes after it is the step's own */
+  from: ChildNode | null;
+  /** puts the drawing's ids back where the model wrote its short handles for them (agent.ts turn) */
+  long: (text: string) => string;
+  /** a subagent's card, its status mark, and the line showing what it is doing */
+  readonly card?: HTMLElement;
+  readonly status?: HTMLElement;
+  readonly now?: HTMLElement;
+}
+
+/** The last line of streamed thinking, for a closed Thinking block's summary. */
+function lastLine(src: string): string {
+  const lines = src.trimEnd().split("\n");
+  return (lines[lines.length - 1] ?? "").replace(/\*\*/g, "").trim().slice(-140);
+}
+
+/** A reply's first sentence as plain words, for the pill over the drawing; "" when it starts with nothing sayable. */
+function headline(markdown: string): string {
+  const line = markdown
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l && !/^(#{1,6}\s|[-*+]\s|\d+[.)]\s|\||```|>)/.test(l));
+  if (!line) return "";
+  const plain = line
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const end = plain.search(/[.!?:](\s|$)/);
+  const first = (end > 0 ? plain.slice(0, end) : plain).trim();
+  return first.length > 72 ? `${first.slice(0, 70).trimEnd()}…` : first;
+}
+
+const seconds = (ms: number): number => Math.max(0, Math.round(ms / 1000));
+
+/** How long something took, as the chat says it: seconds up to a minute and a half, then minutes and seconds. */
+function took(ms: number): string {
+  const s = seconds(ms);
+  return s < 90 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
 /** A drawing's conversation with its agent: everything the panel shows while that drawing is in front. */
 function chatView(start: DrawingRef | null): Chat {
   let thread: Thread = newThread();
@@ -299,8 +421,22 @@ function chatView(start: DrawingRef | null): Chat {
   let bound: DrawingRef | null = start;
   /** calls waiting for the drawing to come to the front, by call id: what each will do */
   const waits = new Map<string, { label: string; drawing: DrawingRef }>();
+  /** what the agent asks the user to point at, by call id: the request, how many objects answer it so far (null for a place), and its two ways out */
+  const asks = new Map<string, { ask: string; count: () => number | null; done: () => void; skip: () => void }>();
   /** how the last run ended while its drawing was behind, until the drawing is in front */
   let unseen: "done" | "failed" | null = null;
+  /** the next message, written while a run was going: it is sent when the run ends */
+  let queued: string | null = null;
+  /** what the run is doing now, for the line over the message box and the pill over the drawing; when that began */
+  let doing = "";
+  let runStarted = 0;
+  let clock = 0;
+  /** how the run just ended, said over the drawing for a few seconds */
+  let ended: { pill: Pill; until: number } | null = null;
+  /** the user left their selection out of the next message (until they select something else) */
+  let selectionOut = false;
+  /** a chip in the chat is pointed at, and its object outlined in the drawing */
+  let pointing = false;
   let self: Chat;
 
   // ---- chrome ----------------------------------------------------------------------
@@ -308,26 +444,35 @@ function chatView(start: DrawingRef | null): Chat {
   const title = h("button", { cls: "ag-title", attrs: { type: "button", title: "Conversations" } }, h("span", { cls: "ag-title-text", text: thread.title, attrs: { translate: "no" } }), h("span", { cls: "ag-chev", html: ICONS.chevron }));
   const newBtn = iconButton(ICONS.plus, "New chat");
   const creditBtn = h("button", { cls: "ag-credit", attrs: { type: "button", title: "AI credit: top up and see what was used" }, hidden: true });
-  const head = h("div", { cls: "ag-head" }, title, h("span", { cls: "ag-spacer" }), creditBtn, newBtn);
-  // the drawing this chat works in, and the agents at work in other tabs
-  const whereEl = h("div", { cls: "ag-where" });
+  const tallBtn = iconButton(ICONS.taller, "Full Height");
+  tallBtn.classList.add("ag-tall-btn");
+  const head = h("div", { cls: "ag-head" }, title, h("span", { cls: "ag-spacer" }), creditBtn, tallBtn, newBtn);
+  // the drawing this chat works in, and the agents at work in other tabs: said only when there is more than one drawing
+  const whereEl = h("div", { cls: "ag-where", hidden: true });
 
   // the conversation, in a scroller of its own so a change in its size (text streaming in, a
-  // picture loading, a card or Thinking opened) can keep the newest of it in view
+  // picture loading, the work folding away) can keep the newest of it in view
   const log = h("div", { cls: "ag-feed" });
   const scroller = h("div", { cls: "ag-log", attrs: { "aria-live": "polite" } }, log);
   const jumpBtn = h("button", { cls: "ag-jump", html: ICONS.chevron, attrs: { type: "button", title: "Jump to the latest", "aria-label": "Jump to the latest" }, hidden: true });
   const body = h("div", { cls: "ag-body" }, scroller, jumpBtn);
 
+  // what the agent is doing now and for how long, with Stop: over the message box while a run is going
+  const nowMark = agentMark(14, "work");
+  const nowText = h("span", { cls: "ag-now-text" });
+  const nowClock = h("span", { cls: "ag-now-clock" });
+  const stopBtn = h("button", { cls: "ag-now-stop", html: ICONS.stop, attrs: { type: "button", title: "Stop", "aria-label": "Stop" } });
+  const nowRow = h("div", { cls: "ag-now", hidden: true, attrs: { role: "status" } }, nowMark, nowText, nowClock, stopBtn);
+
   const chips = h("div", { cls: "ag-chips", hidden: true });
   const input = h("textarea", { cls: "ag-input", placeholder: "Ask the agent…", attrs: { rows: "1", "aria-label": "Message the agent" } });
   const picker = h("input", { attrs: { type: "file", multiple: "", hidden: "" } });
   const attachBtn = iconButton(ICONS.attach, "Attach pictures or files");
-  const modelLabel = h("span", { cls: "ag-model", attrs: { title: "The models the agents run on" } });
+  const modelLabel = h("span", { cls: "ag-model", attrs: { translate: "no" } });
   const costLabel = h("span", { cls: "ag-cost" });
   const sendBtn = h("button", { cls: "ag-send", html: ICONS.send, attrs: { type: "button", title: "Send (Enter)", "aria-label": "Send" } });
   const composer = h("div", { cls: "ag-composer" }, chips, input, h("div", { cls: "ag-row" }, attachBtn, picker, modelLabel, h("span", { cls: "ag-spacer" }), costLabel, sendBtn));
-  const root = h("div", { cls: "pal-fill ag" }, head, whereEl, body, composer);
+  const root = h("div", { cls: "pal-fill ag" }, head, whereEl, body, nowRow, composer);
 
   // ---- the log ------------------------------------------------------------------------
 
@@ -357,7 +502,10 @@ function chatView(start: DrawingRef | null): Chat {
     }
     showJump();
   };
-  new ResizeObserver(() => follow()).observe(log);
+  const grown = new ResizeObserver(() => follow());
+  grown.observe(log);
+  // the box it scrolls in changes too: the message box grows a line, the line over it comes and goes
+  grown.observe(scroller);
   jumpBtn.addEventListener("click", () => {
     stick = true;
     follow();
@@ -423,18 +571,35 @@ function chatView(start: DrawingRef | null): Chat {
     return null;
   }
 
+  // ---- where the user is ------------------------------------------------------------
+
+  /** The objects selected in this chat's drawing, as they stand. */
+  const selected = (): string[] => (bound?.isOpen() ? [...bound.selection()] : []);
+
+  /** Which of the empty chat's suggestions fit where the user is. */
+  function suggestionSet(): keyof typeof SUGGESTIONS {
+    if (!bound?.isOpen()) return "blank";
+    if (bound.selection().size) return "selection";
+    return bound.scene().drawnBounds(bound.activeLayerId()) ? "drawing" : "blank";
+  }
+
+  let emptyKey = "";
+
   function showEmpty(): void {
     const setup = gate();
+    const set = suggestionSet();
+    emptyKey = `${set}:${setup?.textContent ?? ""}`;
     log.replaceChildren(
       h(
         "div",
         { cls: "ag-empty" },
+        agentMark(28),
         h("div", { cls: "ag-empty-title", text: "Agents" }),
         setup,
         h(
           "div",
           { cls: "ag-suggest" },
-          ...SUGGESTIONS.map((t) =>
+          ...SUGGESTIONS[set].map((t) =>
             button(t, "ag-sugg", () => {
               input.value = t;
               autosize();
@@ -446,9 +611,54 @@ function chatView(start: DrawingRef | null): Chat {
     );
   }
 
-  function userBubble(text: string, pics: readonly string[], names: readonly string[]): void {
+  /** The empty chat drawn again when what it offers has changed (the selection, the server's terms): never while it is the same, so it doesn't flicker. */
+  function refreshEmpty(): void {
+    if (thread.messages.length || running) return;
+    const key = `${suggestionSet()}:${gate()?.textContent ?? ""}`;
+    if (key !== emptyKey || !log.querySelector(".ag-empty")) showEmpty();
+  }
+
+  /** A chip for objects `ids` of this chat's drawing: pointed at, they are outlined in the drawing; pressed, the view goes to them. */
+  function objectsChip(ids: readonly string[], label: string, icon: string, tip: string): HTMLButtonElement {
+    const b = h("button", { cls: "ag-obj", attrs: { type: "button", translate: "no", title: tip } }, h("span", { cls: "ag-obj-icon", html: icon }), h("span", { cls: "ag-obj-name", text: label }));
+    const on = (): void => {
+      if (!bound?.isOpen()) return;
+      pointing = true;
+      pointAtObjects(bound, ids);
+    };
+    const off = (): void => {
+      pointing = false;
+      pointAtObjects(null, []);
+    };
+    b.addEventListener("mouseenter", on);
+    b.addEventListener("mouseleave", off);
+    b.addEventListener("focus", on);
+    b.addEventListener("blur", off);
+    b.addEventListener("click", () => {
+      if (bound?.isOpen()) void revealObjects(bound, ids);
+    });
+    return b;
+  }
+
+  /** What an answer shows where it names one of the drawing's ids: the object as a chip, a layer by its name, anything else as a short mark. */
+  function refChip(id: string): Node | null {
+    if (!bound?.isOpen()) return null;
+    const doc = bound.session.doc;
+    const label = objectLabel(doc, id);
+    if (label !== null) return objectsChip([id], label, ICONS.object, "Show in the drawing");
+    const layer = doc.layers().find((l) => l.id === id);
+    if (layer) return h("span", { cls: "ag-obj still", attrs: { translate: "no" } }, h("span", { cls: "ag-obj-icon", html: ICONS.layer }), h("span", { cls: "ag-obj-name", text: layer.name }));
+    // an object that has gone since (deleted, undone): no more than a mark where its id stood
+    return h("span", { cls: "ag-obj gone", attrs: { translate: "no", title: "No longer in the drawing" } }, h("span", { cls: "ag-obj-icon", html: ICONS.object }));
+  }
+
+  const draw = (src: string): Node[] => Array.from(renderMarkdown(src, { ref: refChip }).childNodes);
+
+  function userBubble(text: string, pics: readonly string[], names: readonly string[], selection: readonly string[]): void {
     log.querySelector(".ag-empty")?.remove();
     const el = h("div", { cls: "ag-user" });
+    const live = bound?.isOpen() ? selection.filter((id) => bound!.session.doc.object(id) !== null) : [];
+    if (live.length) el.append(h("div", { cls: "ag-user-ctx" }, objectsChip(live, selectionLabel(bound!.session.doc, live), ICONS.selection, selectionKinds(bound!.session.doc, live))));
     if (pics.length) el.append(h("div", { cls: "ag-user-pics" }, ...pics.map((url) => thumb(url, null, "Attached picture"))));
     if (names.length) el.append(h("div", { cls: "ag-user-files" }, ...names.map((n) => h("span", { cls: "ag-file", html: ICONS.file }, n))));
     if (text) el.append(h("div", { cls: "ag-user-text", text, attrs: { translate: "no" } }));
@@ -457,8 +667,46 @@ function chatView(start: DrawingRef | null): Chat {
     follow();
   }
 
-  function newSink(el: HTMLElement, sub?: { card: HTMLElement; status: HTMLElement; now: HTMLElement }): Sink {
-    return { el, text: null, reasoning: null, waiting: null, writing: null, from: null, ...sub };
+  // ---- a reply ----------------------------------------------------------------------
+
+  function newTurn(): Turn {
+    const summary = h("span", { cls: "ag-work-label" });
+    const headBtn = h("button", { cls: "ag-work-head", attrs: { type: "button", "aria-expanded": "true" }, hidden: true }, summary, h("span", { cls: "ag-chev", html: ICONS.chevron }));
+    const list = h("div", { cls: "ag-work-list" });
+    const work = h("div", { cls: "ag-work open" }, list);
+    const asksEl = h("div", { cls: "ag-asks" });
+    const gallery = h("div", { cls: "ag-pics" });
+    const answer = h("div", { cls: "ag-answer" });
+    const outputs = h("div", { cls: "ag-files" });
+    const foot = h("div", { cls: "ag-foot" });
+    const el = h("div", { cls: "ag-turn" }, headBtn, work, asksEl, gallery, answer, outputs, foot);
+    const turn: Turn = { el, head: headBtn, summary, work, list, asks: asksEl, gallery, answer, outputs, foot, steps: 0, thought: false, started: Date.now(), pinned: false };
+    headBtn.addEventListener("click", () => {
+      turn.pinned = true;
+      fold(turn, work.classList.contains("open"));
+    });
+    log.append(el);
+    return turn;
+  }
+
+  /** Folds a reply's work into its one line, or opens it again. */
+  function fold(turn: Turn, shut: boolean): void {
+    turn.work.classList.toggle("open", !shut);
+    turn.head.setAttribute("aria-expanded", String(!shut));
+    turn.head.classList.toggle("shut", shut);
+  }
+
+  /** The line a reply's work folds into: how many steps it took (or that it thought), and for how long once it is done. */
+  function summarise(turn: Turn, ms: number | null): void {
+    const has = turn.steps > 0 || turn.thought;
+    turn.head.hidden = !has;
+    if (!has) return;
+    const what = turn.steps === 0 ? "Thought" : turn.steps === 1 ? "1 step" : `${turn.steps} steps`;
+    turn.summary.textContent = ms !== null && ms >= 1500 ? `${what} · ${took(ms)}` : what;
+  }
+
+  function newSink(list: HTMLElement, say: HTMLElement, extra?: { turn?: Turn; card?: HTMLElement; status?: HTMLElement; now?: HTMLElement }): Sink {
+    return { list, say, text: null, reasoning: null, waiting: null, writing: null, from: null, long: (t) => t, ...extra };
   }
 
   function settle(s: Sink): void {
@@ -468,13 +716,75 @@ function chatView(start: DrawingRef | null): Chat {
     s.writing = null;
   }
 
-  function flushText(s: Sink): void {
+  /**
+   * Streamed text drawn as it stands. What came in since it was last drawn fades in, word by word
+   * as it arrives; a handle the model is part way through writing waits for its last digit.
+   */
+  function drawText(s: Sink, last = false): void {
     const t = s.text;
     if (!t) return;
     window.clearTimeout(t.timer);
     t.timer = 0;
-    t.el.replaceChildren(...Array.from(renderMarkdown(t.src).childNodes));
+    if (pointing) {
+      // the chip pointed at is drawn afresh: its outline goes with it
+      pointing = false;
+      pointAtObjects(null, []);
+    }
+    t.el.replaceChildren(...draw(s.long(last ? t.src : t.src.replace(/@\d*$/, ""))));
+    fade(t);
     follow();
+  }
+
+  /** Wraps the text that came in within the last moments so that it fades in, each piece from where its fade had got to. */
+  function fade(t: TextRun): void {
+    const now = performance.now();
+    const nodes: Text[] = [];
+    const walker = document.createTreeWalker(t.el, NodeFilter.SHOW_TEXT);
+    let total = 0;
+    while (walker.nextNode()) {
+      const n = walker.currentNode as Text;
+      nodes.push(n);
+      total += n.data.length;
+    }
+    if (total > t.shown) t.fresh.push({ from: t.shown, at: now });
+    t.shown = total;
+    t.fresh = t.fresh.filter((f) => now - f.at < FADE_MS && f.from < total);
+    if (!t.fresh.length) return;
+    let pos = 0;
+    for (const whole of nodes) {
+      const start = pos;
+      pos += whole.data.length;
+      const end = pos;
+      if (end <= t.fresh[0].from) continue;
+      let node = whole;
+      let at = start;
+      if (t.fresh[0].from > at) {
+        node = node.splitText(t.fresh[0].from - at);
+        at = t.fresh[0].from;
+      }
+      for (let i = 0; i < t.fresh.length && at < end; i++) {
+        const until = Math.min(t.fresh[i + 1]?.from ?? Infinity, end);
+        if (until <= at) continue;
+        const piece = node;
+        if (until < end) node = piece.splitText(until - at);
+        const span = h("span", { cls: "ag-fresh" });
+        span.style.animationDelay = `${Math.round(t.fresh[i].at - now)}ms`;
+        piece.replaceWith(span);
+        span.append(piece);
+        at = until;
+      }
+    }
+  }
+
+  /** The text a step has written turns out to be said on the way to a tool call: it joins the list of work, quieter, and the answer's place is clear again. */
+  function demote(s: Sink): void {
+    const t = s.text;
+    if (!t) return;
+    drawText(s, true);
+    s.text = null;
+    if (s.say === s.list) return;
+    t.el.classList.add("ag-said");
+    s.list.append(t.el);
   }
 
   function addText(s: Sink, delta: string): void {
@@ -482,12 +792,13 @@ function chatView(start: DrawingRef | null): Chat {
     endReasoning(s);
     if (!s.text) {
       const el = h("div", { cls: "ag-md", attrs: { translate: "no" } });
-      s.el.append(el);
-      s.text = { el, src: "", timer: 0 };
+      s.say.append(el);
+      s.text = { el, src: "", timer: 0, shown: 0, fresh: [] };
+      if (s.turn) setDoing("");
     }
     s.text.src += delta;
     if (s.now) s.now.textContent = s.text.src.replace(/\s+/g, " ").trim().slice(-90);
-    if (!s.text.timer) s.text.timer = window.setTimeout(() => flushText(s), TEXT_MS);
+    if (!s.text.timer) s.text.timer = window.setTimeout(() => drawText(s), TEXT_MS);
   }
 
   function addReasoning(s: Sink, delta: string, live = true): void {
@@ -498,8 +809,13 @@ function chatView(start: DrawingRef | null): Chat {
       const label = h("span", { cls: "ag-reason-label", text: live ? "Thinking" : "Thought" });
       const line = h("span", { cls: "ag-reason-line", attrs: { translate: "no" } });
       const el = h("details", { cls: `ag-reason${live ? " live" : ""}` }, h("summary", {}, label, line), body);
-      s.el.append(el);
+      s.list.append(el);
       s.reasoning = { el, body, label, line, src: "", started: Date.now(), timer: 0 };
+      if (s.turn) {
+        s.turn.thought = true;
+        summarise(s.turn, null);
+        if (live) setDoing("Thinking");
+      }
     }
     const r = s.reasoning;
     r.src += delta;
@@ -535,20 +851,19 @@ function chatView(start: DrawingRef | null): Chat {
 
   /**
    * A tool call as the model writes it: one line naming it, its size so far and the end of what it
-   * has written, until its card takes the line's place. Arguments come as JSON pieces, so a
+   * has written, until its row takes the line's place. Arguments come as JSON pieces, so a
    * script's lines are its escaped newlines.
    */
   function addWriting(s: Sink, index: number, name: string, delta: string): void {
     let w = s.writing;
     if (!w || w.index !== index) {
-      if (s.text) flushText(s);
-      s.text = null;
+      demote(s);
       endReasoning(s);
       settle(s);
       const label = h("span", { cls: "ag-writing-label" });
       const tail = h("code", { cls: "ag-writing-tail" });
       const el = h("div", { cls: "ag-writing" }, h("i"), label, tail);
-      s.el.append(el);
+      s.list.append(el);
       w = s.writing = { el, label, tail, index, name, chars: 0, lines: 1, line: "" };
       follow();
     }
@@ -562,48 +877,57 @@ function chatView(start: DrawingRef | null): Chat {
     w.label.textContent = text;
     w.tail.textContent = w.line.replace(/\\(["\\/])/g, "$1").replace(/\\t/g, "  ").trim().slice(-120);
     if (s.now) s.now.textContent = text;
+    if (s.turn) setDoing(text);
   }
 
   /** A step's answer that broke off and is being asked for again: all it showed goes. */
   function restart(s: Sink): void {
-    if (s.text) window.clearTimeout(s.text.timer);
+    if (s.text) {
+      window.clearTimeout(s.text.timer);
+      s.text.el.remove();
+    }
     if (s.reasoning) window.clearTimeout(s.reasoning.timer);
     s.text = s.reasoning = s.writing = s.waiting = null;
     const from = s.from;
     // a mark no longer shown: nothing is taken away rather than too much
-    if (from === null || from.parentNode === s.el) while (s.el.lastChild && s.el.lastChild !== from) s.el.lastChild.remove();
+    if (from === null || from.parentNode === s.list) while (s.list.lastChild && s.list.lastChild !== from) s.list.lastChild.remove();
     waiting(s);
   }
 
+  /** The model is being asked for its next step: three dots stand where its answer will come. */
   function waiting(s: Sink): void {
-    if (s.text) flushText(s);
-    s.text = null;
+    demote(s);
     endReasoning(s);
     s.writing?.el.remove();
     s.writing = null;
+    if (s.turn) setDoing("Thinking");
     if (s.waiting) return;
     s.waiting = h("div", { cls: "ag-waiting" }, h("i"), h("i"), h("i"));
-    s.el.append(s.waiting);
+    // the planner's stand under everything it has shown so far; a subagent's at the end of its log
+    (s.turn ? s.turn.answer : s.list).append(s.waiting);
     follow();
   }
 
-  const cards = new Map<string, Card>();
+  const rows = new Map<string, Row>();
   const subs = new Map<string, Sink>();
 
-  function toolCard(s: Sink, id: string, label: string, args: Record<string, unknown>, nested: boolean): Card {
-    if (s.text) flushText(s);
-    s.text = null;
+  function toolRow(s: Sink, id: string, label: string, args: Record<string, unknown>): Row {
+    demote(s);
     endReasoning(s);
     settle(s);
     const status = h("span", { cls: "ag-status" });
     const detail = h("div", { cls: "ag-detail", hidden: true });
     const toggle = h("button", { cls: "ag-tool-head", attrs: { type: "button", "aria-expanded": "false" } }, status, h("span", { cls: "ag-tool-label", text: label }), h("span", { cls: "ag-chev", html: ICONS.chevron }));
-    const el = h("div", { cls: `ag-tool${nested ? " nested" : ""}`, attrs: { "data-state": "running" } }, toggle);
+    const el = h("div", { cls: "ag-tool", attrs: { "data-state": "running" } }, toggle);
     const progress = h("div", { cls: "ag-progress", hidden: true });
-    const pics = h("div", { cls: "ag-pics" });
-    const filesEl = h("div", { cls: "ag-files" });
     const subsEl = h("div", { cls: "ag-subs" });
-    el.append(progress, pics, filesEl, subsEl, detail);
+    // a subagent's pictures and files stay on its own row; the planner's go beside its answer, where they stay in sight
+    const own = !s.turn;
+    const pics = own ? h("div", { cls: "ag-pics" }) : s.turn!.gallery;
+    const filesEl = own ? h("div", { cls: "ag-files" }) : s.turn!.outputs;
+    el.append(progress);
+    if (own) el.append(pics, filesEl);
+    el.append(subsEl, detail);
     const input = Object.keys(args).length ? JSON.stringify(args, null, 1) : "";
     if (input) detail.append(h("div", { cls: "ag-detail-k", text: "Input" }), h("pre", { text: clip(input) }));
     toggle.addEventListener("click", () => {
@@ -611,26 +935,31 @@ function chatView(start: DrawingRef | null): Chat {
       toggle.setAttribute("aria-expanded", String(!detail.hidden));
       el.classList.toggle("open", !detail.hidden);
     });
-    s.el.append(el);
+    s.list.append(el);
     if (s.now) s.now.textContent = label;
+    if (s.turn) {
+      s.turn.steps++;
+      summarise(s.turn, null);
+      setDoing(label);
+    }
     follow();
-    const card: Card = { el, status, progress, pics, files: filesEl, detail, subs: subsEl, args };
-    cards.set(id, card);
-    return card;
+    const row: Row = { el, status, label, progress, pics, files: filesEl, detail, subs: subsEl, started: Date.now() };
+    rows.set(id, row);
+    return row;
   }
 
-  function finishCard(card: Card, ok: boolean, text: string, images: readonly Picture[], out: readonly OutFile[]): void {
-    card.el.setAttribute("data-state", ok ? "done" : "error");
-    card.status.innerHTML = ok ? ICONS.check : ICONS.cross;
-    card.progress.hidden = true;
-    card.detail.append(h("div", { cls: "ag-detail-k", text: ok ? "Result" : "Error" }), h("pre", { text: clip(text) }));
-    if (!ok) card.el.append(h("div", { cls: "ag-error-line", text: text.replace(/^Error:\s*/, "").slice(0, 220) }));
-    for (const p of images) card.pics.append(thumb(p.url, p.full ?? null, p.caption));
-    for (const f of out) card.files.append(fileChip(f));
+  function finishRow(row: Row, ok: boolean, text: string, images: readonly Picture[], out: readonly OutFile[]): void {
+    row.el.setAttribute("data-state", ok ? "done" : "error");
+    row.status.innerHTML = ok ? ICONS.check : ICONS.cross;
+    row.progress.hidden = true;
+    row.detail.append(h("div", { cls: "ag-detail-k", text: ok ? "Result" : "Error" }), h("pre", { text: clip(text) }));
+    if (!ok) row.el.append(h("div", { cls: "ag-error-line", text: text.replace(/^Error:\s*/, "").slice(0, 220) }));
+    for (const p of images) row.pics.append(thumb(p.url, p.full ?? null, p.caption));
+    for (const f of out) row.files.append(fileChip(f));
     follow();
   }
 
-  function subCard(parent: Card | undefined, sub: string, titleText: string, model: string): Sink {
+  function subCard(parent: Row | undefined, sub: string, titleText: string, model: string): Sink {
     const status = h("span", { cls: "ag-status" });
     const now = h("span", { cls: "ag-sub-now", text: "Starting…" });
     const logEl = h("div", { cls: "ag-sub-log", hidden: true });
@@ -639,7 +968,7 @@ function chatView(start: DrawingRef | null): Chat {
       { cls: "ag-sub-head", attrs: { type: "button", "aria-expanded": "false" } },
       status,
       h("span", { cls: "ag-sub-text" }, h("span", { cls: "ag-sub-title", text: titleText }), now),
-      h("span", { cls: "ag-badge", text: shortModel(model) }),
+      h("span", { cls: "ag-badge", text: shortModel(model), attrs: { translate: "no" } }),
       h("span", { cls: "ag-chev", html: ICONS.chevron }),
     );
     const el = h("div", { cls: "ag-sub", attrs: { "data-state": "running" } }, toggle, logEl);
@@ -649,28 +978,153 @@ function chatView(start: DrawingRef | null): Chat {
       el.classList.toggle("open", !logEl.hidden);
     });
     (parent?.subs ?? log).append(el);
-    const sink = newSink(logEl, { card: el, status, now });
+    const sink = newSink(logEl, logEl, { card: el, status, now });
     subs.set(sub, sink);
     follow();
     return sink;
   }
 
+  // ---- asking the user to point ------------------------------------------------------
+
+  /**
+   * The agent asks the user to point at something in the drawing (the pick tool): the request shows
+   * in the chat and over the drawing, with what is selected so far, and the run waits. Objects are
+   * answered with Done (the selection as it stands then); a place by the click itself. Skip, or
+   * stopping the run, lets it go.
+   */
+  function pick(id: string, req: PickRequest): Promise<PickAnswer> {
+    return new Promise((resolve, reject) => {
+      const signal = running?.signal;
+      const app = appContext();
+      const turn = currentTurn;
+      if (!signal || !app || !turn) {
+        reject(new Error("the chat can't ask just now"));
+        return;
+      }
+      const d = req.drawing;
+      const objects = req.kind === "objects";
+      const count = (): number | null => (objects ? d.selection().size : null);
+      const countEl = h("span", { cls: "ag-ask-count" });
+      const doneBtn = button("Done", "accent", () => finish({ kind: "objects", ids: [...d.selection()] }));
+      const skipBtn = button("Skip", "", () => finish({ kind: "skipped" }));
+      doneBtn.hidden = !objects;
+      const card = h(
+        "div",
+        { cls: "ag-ask" },
+        agentMark(14, "ask"),
+        h("div", { cls: "ag-ask-text" }, h("div", { cls: "ag-ask-what", text: req.ask, attrs: { translate: "no" } }), countEl),
+        h("div", { cls: "ag-ask-buttons" }, doneBtn, skipBtn),
+      );
+      const update = (): void => {
+        const n = count();
+        countEl.textContent = n === null ? "Click a place in the drawing" : n === 0 ? "Select in the drawing" : `${n} selected`;
+        doneBtn.disabled = n === 0;
+        stateChanged();
+      };
+      const off = store.on("selection", update);
+      const picking = new AbortController();
+      const stopped = (): void => {
+        end();
+        reject(new DOMException("Stopped", "AbortError"));
+      };
+      function end(): void {
+        off();
+        picking.abort();
+        signal!.removeEventListener("abort", stopped);
+        asks.delete(id);
+        card.remove();
+        stateChanged();
+      }
+      function finish(answer: PickAnswer): void {
+        end();
+        resolve(answer);
+      }
+      asks.set(id, { ask: req.ask, count, done: () => finish({ kind: "objects", ids: [...d.selection()] }), skip: () => finish({ kind: "skipped" }) });
+      signal.addEventListener("abort", stopped, { once: true });
+      turn.asks.append(card);
+      setDoing(req.ask);
+      // the arrow selects; a place is taken from the next click, which no tool sees
+      if (objects) app.setTool("select");
+      else {
+        clickedPlace(picking.signal).then(
+          (place) => finish({ kind: "point", at: place.at, ...(place.z !== undefined ? { z: place.z } : {}) }),
+          () => {},
+        );
+      }
+      update();
+      stick = true;
+      follow();
+    });
+  }
+
   // ---- a run ------------------------------------------------------------------------
 
+  let currentTurn: Turn | null = null;
+
+  /** What the run is doing now, for the line over the message box and the pill over the drawing ("" while it writes its answer). */
+  function setDoing(text: string): void {
+    if (text === doing) return;
+    doing = text;
+    drawNow();
+    if (bound?.isShown()) refreshPill();
+  }
+
+  /** The line over the message box: what the agent is doing, and for how long the run has gone on. */
+  function drawNow(): void {
+    nowRow.hidden = !running;
+    if (!running) return;
+    const ask = [...asks.values()][0];
+    const wait = [...waits.values()][0];
+    const text = ask ? ask.ask : wait ? `Waiting for ${fileBase(wait.drawing.name())}` : doing || "Writing";
+    if (nowText.textContent !== text) {
+      nowText.textContent = text;
+      // what the agent asks is the model's own words; the rest are Rodeo's
+      nowText.setAttribute("translate", ask ? "no" : "yes");
+      nowText.classList.remove("swap");
+      void nowText.offsetWidth;
+      nowText.classList.add("swap");
+    }
+    nowMark.dataset.state = ask || wait ? "ask" : "work";
+    nowClock.textContent = took(Date.now() - runStarted);
+  }
+
   function setRunning(on: boolean): void {
-    sendBtn.innerHTML = on ? ICONS.stop : ICONS.send;
-    sendBtn.title = on ? "Stop" : "Send (Enter)";
-    sendBtn.setAttribute("aria-label", on ? "Stop" : "Send");
-    sendBtn.classList.toggle("stop", on);
     root.classList.toggle("running", on);
+    window.clearInterval(clock);
+    if (on) {
+      runStarted = Date.now();
+      clock = window.setInterval(drawNow, 1000);
+    }
+    drawNow();
+    refreshComposer();
     stateChanged();
   }
 
-  async function send(): Promise<void> {
-    if (running) {
-      running.abort();
+  /** The message box's hint and its button: what to ask, what comes next while the agent works, or the queued message. */
+  function refreshComposer(): void {
+    input.placeholder = running ? "Working. What comes next?" : thread.messages.length ? "What next?" : "Ask the agent…";
+    sendBtn.title = running ? "Send when the agent is done (Enter)" : "Send (Enter)";
+  }
+
+  /**
+   * Enter and the send button: sends the message, or, while a run is going, keeps it to send when
+   * the run ends (the agent goes on working; Stop is on the line over the box).
+   */
+  function submit(): void {
+    const text = input.value.trim();
+    if (!running) {
+      void send();
       return;
     }
+    if (!text) return;
+    queued = queued ? `${queued}\n${text}` : text;
+    input.value = "";
+    autosize();
+    renderChips();
+  }
+
+  async function send(): Promise<void> {
+    if (running) return;
     const text = input.value.trim();
     const attached = pending;
     if (!text && !attached.length) return;
@@ -691,8 +1145,11 @@ function chatView(start: DrawingRef | null): Chat {
       bound = d;
       chatMoved(self, d);
     });
+    // what was selected as the message was sent goes with it, unless the user left it out
+    const selection = selectionOut ? null : selected();
     input.value = "";
     pending = [];
+    selectionOut = false;
     renderChips();
     autosize();
 
@@ -715,29 +1172,28 @@ function chatView(start: DrawingRef | null): Chat {
     }
     const note = names.length ? `\n\n[Attached for import_file: ${names.map((n) => `${n} (${kb(files.get(n)!.size)})`).join(", ")}]` : "";
     const { stateNote } = await import("./prompt.ts");
-    const content: ContentPart[] = [{ type: "text", text: (parts.length ? text || "(see the attached pictures)" : text) + note }, ...parts, { type: "text", text: stateNote() }];
+    const content: ContentPart[] = [{ type: "text", text: (parts.length ? text || "(see the attached pictures)" : text) + note }, ...parts, { type: "text", text: stateNote(bound?.isOpen() ? bound : null, selection) }];
     thread.messages.push({ role: "user", content });
     if (thread.messages.length === 1) {
       thread.title = titleFrom(text || attached[0]?.name || "");
       refreshTitle();
     }
     if (bound) thread.drawing = bound.name();
-    userBubble(text, urls, names);
+    userBubble(text, urls, names, selection ?? []);
 
-    const turn = h("div", { cls: "ag-turn" });
-    log.append(turn);
-    const main = newSink(turn);
+    const turn = newTurn();
+    currentTurn = turn;
+    const main = newSink(turn.list, turn.answer, { turn });
     let cost = 0;
     let tokens = 0;
-    let steps = 0;
     const onEvent = (e: AgentEvent): void => {
       const s = e.sub ? subs.get(e.sub) : main;
       switch (e.kind) {
         case "turn":
-          if (!e.sub) steps++;
           if (s) {
+            s.long = e.long;
             waiting(s);
-            s.from = s.waiting ? s.waiting.previousSibling : s.el.lastChild;
+            s.from = s.waiting?.parentNode === s.list ? s.waiting.previousSibling : s.list.lastChild;
           }
           break;
         case "restart":
@@ -753,10 +1209,10 @@ function chatView(start: DrawingRef | null): Chat {
           if (s) addWriting(s, e.index, e.name, e.delta);
           break;
         case "tool":
-          if (s) toolCard(s, e.id, e.label, e.args, !!e.sub);
+          if (s) toolRow(s, e.id, e.label, e.args);
           break;
         case "progress": {
-          const c = cards.get(e.id);
+          const c = rows.get(e.id);
           if (c) {
             c.progress.hidden = false;
             c.progress.textContent = e.text;
@@ -764,19 +1220,22 @@ function chatView(start: DrawingRef | null): Chat {
           break;
         }
         case "result": {
-          const c = cards.get(e.id);
-          if (c) finishCard(c, e.ok, e.text, e.images, e.files);
+          const c = rows.get(e.id);
+          if (c) finishRow(c, e.ok, e.text, e.images, e.files);
+          // what it made or changed is outlined in the drawing for a moment
+          if (e.ok && e.drawing && e.touched.length) flashObjects(e.drawing, e.touched);
           if (waits.delete(e.id)) stateChanged();
           break;
         }
         case "wait": {
-          const c = cards.get(e.id);
-          const label = c?.el.querySelector(".ag-tool-label")?.textContent ?? "its next step";
+          const c = rows.get(e.id);
+          const label = c?.label ?? "its next step";
           if (c) {
             c.progress.hidden = false;
             c.progress.textContent = `Waiting for ${fileBase(e.drawing.name())} to be in front: ${e.why}`;
           }
           waits.set(e.id, { label, drawing: e.drawing });
+          drawNow();
           stateChanged();
           // behind another tab: the user is told which tab to bring to the front to let it on
           if (bound && !e.drawing.isShown()) {
@@ -786,19 +1245,20 @@ function chatView(start: DrawingRef | null): Chat {
           break;
         }
         case "resume": {
-          const c = cards.get(e.id);
+          const c = rows.get(e.id);
           if (c) c.progress.hidden = true;
           waits.delete(e.id);
+          drawNow();
           stateChanged();
           break;
         }
         case "sub_start":
-          subCard(cards.get(e.parent), e.sub, e.title, e.model);
+          subCard(rows.get(e.parent), e.sub, e.title, e.model);
           break;
         case "sub_end": {
           const sink = subs.get(e.sub);
           if (!sink) break;
-          if (sink.text) flushText(sink);
+          if (sink.text) drawText(sink, true);
           endReasoning(sink);
           settle(sink);
           sink.card?.setAttribute("data-state", e.ok ? "done" : "error");
@@ -818,35 +1278,64 @@ function chatView(start: DrawingRef | null): Chat {
       }
     };
 
+    // every edit of the run becomes one step of undo, which the reply offers to take back
+    const worksIn = bound?.isOpen() ? bound : null;
+    const depth = worksIn?.session.undoDepth ?? 0;
     running = new AbortController();
+    ended = null;
+    doing = "";
     setRunning(true);
+    setDoing("Thinking");
+    let failed = false;
+    let stopped = false;
     try {
       const { runAgent } = await import("./agent.ts");
-      const end = await runAgent({ app, target, settings, history: thread.messages, attachments: files, signal: running.signal, onEvent });
+      const end = await runAgent({ app, target, settings, history: thread.messages, attachments: files, signal: running.signal, onEvent, pick });
       thread.messages.push(...end.added);
-      if (main.text) flushText(main);
+      const answer = main.text?.src ?? "";
+      if (main.text) drawText(main, true);
+      main.text = null;
       endReasoning(main);
       settle(main);
       for (const sink of subs.values()) {
         endReasoning(sink);
         settle(sink);
       }
-      if (end.error) turn.append(errorNote(end.error, end.errorCode));
+      failed = end.error !== null;
+      stopped = end.stopped;
+      if (end.error) turn.answer.append(errorNote(end.error, end.errorCode));
       // finished behind another tab: its tab says so until it is brought to the front
       if (!end.stopped && bound?.isOpen() && !bound.isShown()) {
         unseen = end.error ? "failed" : "done";
         toast(end.error ? `The agent in ${fileBase(bound.name())} stopped with an error.` : `The agent in ${fileBase(bound.name())} has finished.`, end.error ? "error" : "info");
+      } else if (!end.stopped) {
+        // in front: the pill over the drawing says in a line what it did
+        ended = { pill: end.error ? { kind: "failed", text: "The agent stopped with an error" } : { kind: "done", text: headline(main.long(answer)) || "Done" }, until: Date.now() + 5000 };
       }
       // refused for want of credit: the balance shown is out of date
       if (end.errorCode === "credit") void refreshUser();
-      else if (end.stopped) turn.append(h("div", { cls: "ag-note", text: "Stopped." }));
-      turn.append(h("div", { cls: "ag-meta", text: [shortModel(settings.planner), `${steps} step${steps === 1 ? "" : "s"}`, tokens ? `${Math.round(tokens / 100) / 10}k tokens` : "", cost ? costText(cost) : ""].filter(Boolean).join(" · ") }));
+      else if (end.stopped) turn.answer.append(h("div", { cls: "ag-note", text: "Stopped." }));
+      finishTurn(turn, Date.now() - turn.started, main.long(answer), { model: shortModel(settings.planner), tokens, cost });
     } catch (err) {
+      failed = true;
       settle(main);
-      turn.append(errorNote(errorMessage(err), null));
+      turn.answer.append(errorNote(errorMessage(err), null));
+      finishTurn(turn, Date.now() - turn.started, "", { model: shortModel(settings.planner), tokens, cost });
     } finally {
+      // one undo takes the whole turn back, and the reply offers it
+      if (worksIn?.isOpen()) {
+        try {
+          const s = worksIn.session;
+          if (s.undoDepth - depth > 1) s.joinSince(depth);
+          if (s.undoDepth > depth) turn.foot.prepend(undoChip(worksIn, s.undoDepth));
+        } catch {
+          // the steps stay as they are, each undone on its own
+        }
+      }
       running = null;
+      currentTurn = null;
       waits.clear();
+      asks.clear();
       setRunning(false);
       thread.cost += cost;
       thread.updated = Date.now();
@@ -855,7 +1344,71 @@ function chatView(start: DrawingRef | null): Chat {
       void saveThread(thread);
       // the account's balance, for the account dialog and the next start
       if (cost) void refreshUser();
+      // what was written meanwhile goes next; after a stop or an error it is the user's to send
+      const next = queued;
+      queued = null;
+      renderChips();
+      if (next !== null) {
+        input.value = input.value.trim() ? `${next}\n${input.value}` : next;
+        autosize();
+        if (!failed && !stopped) void send();
+      }
     }
+  }
+
+  /** A reply's work folds into its line, and its foot gets what can be done with it: copy the answer, and what it used. */
+  function finishTurn(turn: Turn, ms: number | null, answer: string, used: { model: string; tokens: number; cost: number } | null): void {
+    summarise(turn, ms);
+    if (!turn.pinned) fold(turn, true);
+    if (answer.trim()) {
+      const copy = h("button", { cls: "ag-foot-btn", html: ICONS.copy, attrs: { type: "button", title: "Copy", "aria-label": "Copy" } });
+      copy.addEventListener("click", () => {
+        void navigator.clipboard?.writeText(answer).then(() => {
+          copy.innerHTML = ICONS.check;
+          window.setTimeout(() => (copy.innerHTML = ICONS.copy), 1200);
+        });
+      });
+      turn.foot.append(copy);
+    }
+    if (used) {
+      const spent = used.cost ? costText(used.cost) : "";
+      const detail = [used.model, used.tokens ? `${Math.round(used.tokens / 100) / 10}k tokens` : ""].filter(Boolean).join(" · ");
+      if (spent || detail) turn.foot.append(h("span", { cls: "ag-meta", text: spent, attrs: { title: detail, translate: "no" } }));
+    }
+  }
+
+  /**
+   * Takes back everything a reply changed in drawing `d`, which is one step of undo `depth` deep,
+   * and puts it back again. It is there only while the drawing's undo stands where the reply left
+   * it: once the user has edited or undone on their own, the step is no longer the reply's to take.
+   */
+  function undoChip(d: DrawingRef, depth: number): HTMLElement {
+    const chip = h("button", { cls: "ag-foot-chip", attrs: { type: "button" } });
+    let undone = false;
+    const draw = (): void => {
+      const s = d.isOpen() ? d.session : null;
+      const mine = s !== null && (undone ? s.undoDepth === depth - 1 && s.canRedo() : s.undoDepth === depth && s.canUndo());
+      chip.hidden = !mine;
+      chip.replaceChildren(h("span", { cls: "ag-foot-icon", html: undone ? ICONS.redo : ICONS.undo }), undone ? "Redo" : "Undo");
+    };
+    chip.addEventListener("click", () => {
+      if (!d.isOpen()) return;
+      try {
+        if (undone) d.session.redo();
+        else d.session.undo();
+        undone = !undone;
+      } catch (err) {
+        toast(errorMessage(err));
+      }
+      draw();
+    });
+    // any other change to the drawing moves its undo on, and the chip goes
+    const off = d.session.onChange(() => {
+      if (!chip.isConnected) off();
+      else draw();
+    });
+    draw();
+    return chip;
   }
 
   function errorNote(message: string, code: string | null): HTMLElement {
@@ -881,9 +1434,10 @@ function chatView(start: DrawingRef | null): Chat {
     if (running) return;
     thread = t;
     files.clear();
-    cards.clear();
+    rows.clear();
     subs.clear();
     refreshTitle();
+    refreshComposer();
     costLabel.textContent = costText(t.cost);
     if (!t.messages.length) {
       showEmpty();
@@ -893,6 +1447,11 @@ function chatView(start: DrawingRef | null): Chat {
     const { toolsFor } = await import("./tools.ts");
     const tools = new Map(toolsFor(true).map((x) => [x.spec.function.name, x]));
     let sink: Sink | null = null;
+    let answer = "";
+    const close = (): void => {
+      if (sink?.turn) finishTurn(sink.turn, null, answer, null);
+      answer = "";
+    };
     const withPicture: string[] = [];
     for (const m of t.messages) {
       if (m.role === "user") {
@@ -902,26 +1461,33 @@ function chatView(start: DrawingRef | null): Chat {
           const pics = parts.filter((p): p is Extract<ContentPart, { type: "image_url" }> => p.type === "image_url");
           for (const p of pics) {
             const id = withPicture.shift();
-            const c = id ? cards.get(id) : undefined;
+            const c = id ? rows.get(id) : undefined;
             if (c) c.pics.append(thumb(p.image_url.url, null, ""));
           }
           continue;
         }
+        close();
         const text = parts
           .filter((p) => p.type === "text" && !p.text.startsWith(NOW))
           .map((p) => (p as { text: string }).text)
           .join("\n").replace(/\n\n\[Attached for import_file:[^\]]*\]$/, "");
         const pics = parts.filter((p): p is Extract<ContentPart, { type: "image_url" }> => p.type === "image_url").map((p) => p.image_url.url);
-        userBubble(text.replace(/^Attached picture .*:$/gm, "").trim(), pics, []);
-        const turn = h("div", { cls: "ag-turn" });
-        log.append(turn);
-        sink = newSink(turn);
+        // the objects it was sent with, as its Now note lists them
+        const now = parts.find((p) => p.type === "text" && p.text.startsWith(NOW));
+        const selection = now?.type === "text" ? [...now.text.matchAll(NOW_OBJECT)].map((x) => x[1]) : [];
+        userBubble(text.replace(/^Attached picture .*:$/gm, "").trim(), pics, [], selection);
+        const turn = newTurn();
+        sink = newSink(turn.list, turn.answer, { turn });
       } else if (m.role === "assistant" && sink) {
         for (const r of m.reasoning_details ?? []) if (r.text) addReasoning(sink, r.text, false);
         sink.reasoning = null;
         if (m.content) {
           addText(sink, m.content);
-          flushText(sink);
+          drawText(sink, true);
+          if (sink.text) sink.text.el.replaceChildren(...draw(m.content));
+          // said on the way to its tool calls, or the answer
+          if (m.tool_calls?.length) demote(sink);
+          else answer = m.content;
           sink.text = null;
         }
         for (const c of m.tool_calls ?? []) {
@@ -938,29 +1504,31 @@ function chatView(start: DrawingRef | null): Chat {
           } catch {
             // the bare name
           }
-          toolCard(sink, c.id, label, args, false);
+          toolRow(sink, c.id, label, args);
         }
       } else if (m.role === "tool") {
-        const c = cards.get(m.tool_call_id);
+        const c = rows.get(m.tool_call_id);
         if (!c) continue;
         const ok = !/^(Error:|Stopped by the user)/.test(m.content);
-        finishCard(c, ok, m.content, [], []);
+        finishRow(c, ok, m.content, [], []);
         if (m.content.endsWith("(The picture follows.)")) withPicture.push(m.tool_call_id);
       }
     }
+    close();
+    doing = "";
     stick = true;
     follow();
   }
 
   async function threadMenu(): Promise<void> {
     const all = (await listThreads()).filter((t) => t.messages.length);
-    const rows: Row[] = [
+    const rowsOf: MenuRow[] = [
       { label: "New chat", run: () => void showThread(newThread()) },
-      ...(all.length ? (["-"] as Row[]) : []),
-      ...all.slice(0, 30).map((t): Row => ({ label: t.drawing ? `${t.title} · ${fileBase(t.drawing)}` : t.title, checked: () => t.id === thread.id, run: () => void showThread(t) })),
+      ...(all.length ? (["-"] as MenuRow[]) : []),
+      ...all.slice(0, 30).map((t): MenuRow => ({ label: t.drawing ? `${t.title} · ${fileBase(t.drawing)}` : t.title, checked: () => t.id === thread.id, run: () => void showThread(t) })),
     ];
     if (thread.messages.length) {
-      rows.push("-", {
+      rowsOf.push("-", {
         label: "Delete This Chat",
         run: () => {
           const gone = thread.id;
@@ -969,14 +1537,16 @@ function chatView(start: DrawingRef | null): Chat {
       });
     }
     const r = title.getBoundingClientRect();
-    openContextMenu(rows, r.left, r.bottom + 4, title);
+    openContextMenu(rowsOf, r.left, r.bottom + 4, title);
   }
 
   // ---- models and credit ----------------------------------------------------------------
 
   function refreshModel(): void {
     const s = agentSettings(shared.serverAi);
-    modelLabel.textContent = `${shortModel(s.planner)} + ${shortModel(s.worker)}`;
+    // the planner's name, short; both in full on its tooltip
+    modelLabel.textContent = shortModel(s.planner).replace(/^claude-/, "");
+    modelLabel.title = `${shortModel(s.planner)} + ${shortModel(s.worker)}`;
   }
 
   /** What was charged, in the credit's currency; nothing where the agents are free. */
@@ -1000,18 +1570,43 @@ function chatView(start: DrawingRef | null): Chat {
     input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
   }
 
+  /** The chips over the message box: the selection the message will carry, the files attached, and the message waiting its turn. */
   function renderChips(): void {
-    chips.hidden = pending.length === 0;
-    chips.replaceChildren(
-      ...pending.map((f, i) => {
-        const x = h("button", { cls: "ag-chip-x", html: ICONS.cross, attrs: { type: "button", title: "Remove", "aria-label": `Remove ${f.name}` } });
-        x.addEventListener("click", () => {
-          pending.splice(i, 1);
-          renderChips();
-        });
-        return h("span", { cls: "ag-chip" }, h("span", { cls: "ag-chip-name", text: f.name, attrs: { translate: "no" } }), x);
-      }),
-    );
+    const out: HTMLElement[] = [];
+    const sel = selectionOut ? [] : selected();
+    if (sel.length && bound) {
+      const doc = bound.session.doc;
+      const chip = objectsChip(sel, selectionLabel(doc, sel), ICONS.selection, selectionKinds(doc, sel));
+      chip.classList.add("ag-chip-sel");
+      const x = h("button", { cls: "ag-chip-x", html: ICONS.cross, attrs: { type: "button", title: "Leave the selection out", "aria-label": "Leave the selection out" } });
+      x.addEventListener("click", () => {
+        selectionOut = true;
+        renderChips();
+      });
+      out.push(h("span", { cls: "ag-chip sel" }, chip, x));
+    }
+    for (const [i, f] of pending.entries()) {
+      const x = h("button", { cls: "ag-chip-x", html: ICONS.cross, attrs: { type: "button", title: "Remove", "aria-label": `Remove ${f.name}` } });
+      x.addEventListener("click", () => {
+        pending.splice(i, 1);
+        renderChips();
+      });
+      out.push(h("span", { cls: "ag-chip" }, h("span", { cls: "ag-chip-icon", html: ICONS.file }), h("span", { cls: "ag-chip-name", text: f.name, attrs: { translate: "no" } }), x));
+    }
+    if (queued !== null) {
+      const x = h("button", { cls: "ag-chip-x", html: ICONS.cross, attrs: { type: "button", title: "Remove", "aria-label": "Remove" } });
+      x.addEventListener("click", () => {
+        queued = null;
+        renderChips();
+      });
+      out.push(h("span", { cls: "ag-chip next", attrs: { title: "Sent when the agent is done" } }, h("span", { cls: "ag-chip-icon", html: ICONS.next }), h("span", { cls: "ag-chip-name", text: queued.replace(/\s+/g, " "), attrs: { translate: "no" } }), x));
+    }
+    // drawn again only when what it shows has changed, so a chip being pointed at stays under the pointer
+    const key = `${out.map((el) => el.textContent).join("|")}:${sel.length <= 40 ? sel.join(",") : `${sel.length},${sel[0]},${sel[sel.length - 1]}`}`;
+    if (key === chips.dataset.key && out.length === chips.childElementCount) return;
+    chips.dataset.key = key;
+    chips.hidden = out.length === 0;
+    chips.replaceChildren(...out);
   }
 
   function attach(list: Iterable<File>): void {
@@ -1023,7 +1618,7 @@ function chatView(start: DrawingRef | null): Chat {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      void send();
+      submit();
     }
     // the editor's shortcuts stay out of the chat
     e.stopPropagation();
@@ -1035,7 +1630,8 @@ function chatView(start: DrawingRef | null): Chat {
       attach(pics);
     }
   });
-  sendBtn.addEventListener("click", () => void send());
+  sendBtn.addEventListener("click", submit);
+  stopBtn.addEventListener("click", () => running?.abort());
   attachBtn.addEventListener("click", () => picker.click());
   picker.addEventListener("change", () => {
     attach(picker.files ?? []);
@@ -1053,13 +1649,34 @@ function chatView(start: DrawingRef | null): Chat {
   }
   title.addEventListener("click", () => void threadMenu());
   newBtn.addEventListener("click", () => void showThread(newThread()));
+  const drawTall = (): void => {
+    root.classList.toggle("tall", tall);
+    tallBtn.innerHTML = tall ? ICONS.shorter : ICONS.taller;
+    tallBtn.title = tall ? "Back Among the Palettes" : "Full Height";
+    tallBtn.setAttribute("aria-label", tallBtn.title);
+    tallBtn.setAttribute("aria-pressed", String(tall));
+  };
+  tallBtn.addEventListener("click", () => setTall(!tall));
+  tallWatchers.add(drawTall);
+  drawTall();
   creditBtn.addEventListener("click", openCreditDialog);
+  // what is selected in the drawing shows in the message box as it changes; a new selection is the message's again
+  const offSelection = store.on("selection", () => {
+    if (!bound?.isShown()) return;
+    selectionOut = false;
+    renderChips();
+    refreshEmpty();
+  });
+  // an object deleted or renamed changes what the chip says
+  const offSession = store.on("session", () => {
+    if (bound?.isShown()) renderChips();
+  });
 
   // ---- where it works ---------------------------------------------------------------
 
   let whereKey = "";
 
-  /** The top line: the drawing this chat works in, and the agents at work (or done) in the others, each a way to its tab. */
+  /** The top line: the drawing this chat works in, and the agents at work (or done) in the others, each a way to its tab. With one drawing open there is nothing to say. */
   function where(): void {
     const others = [...chats.values()].filter((c) => c !== self && c.drawing()?.isOpen() && c.state() !== "idle");
     const name = bound ? fileBase(bound.name()) : "";
@@ -1067,6 +1684,7 @@ function chatView(start: DrawingRef | null): Chat {
     const key = JSON.stringify([name, open, others.map((c) => [c.drawing()!.name(), c.state()])]);
     if (key === whereKey) return;
     whereKey = key;
+    whereEl.hidden = open < 2 && !others.length;
     const here = h(
       "span",
       { cls: "ag-where-here", attrs: { title: bound ? `This chat's agent works in ${bound.name()}` : "Open or start a drawing for the agent to work in" } },
@@ -1088,15 +1706,31 @@ function chatView(start: DrawingRef | null): Chat {
     whereEl.replaceChildren(here, ...(chipsEl.length ? [h("span", { cls: "ag-where-also", text: "Also:" }), ...chipsEl] : []));
   }
 
+  /** What the pill over the drawing says for this chat: what it asks, what it is doing, or how its run just ended. */
+  function pill(): Pill | null {
+    if (running) {
+      const ask = [...asks.values()][0];
+      if (ask) return { kind: "asking", text: ask.ask, count: ask.count(), done: ask.done, skip: ask.skip };
+      return { kind: "working", text: doing || "Writing", stop: () => running?.abort() };
+    }
+    if (ended && Date.now() < ended.until) return ended.pill;
+    ended = null;
+    return null;
+  }
+
   refreshModel();
   refreshCredit();
+  refreshComposer();
   showEmpty();
+  renderChips();
   self = {
     root,
     drawing: () => bound,
-    state: () => (running ? (waits.size ? "waiting" : "working") : (unseen ?? "idle")),
+    state: () => (running ? (waits.size || asks.size ? "waiting" : "working") : (unseen ?? "idle")),
     waitingFor: () => [...waits.values()][0] ?? null,
     waitsFor: (d) => [...waits.values()].find((w) => w.drawing === d)?.label ?? null,
+    asking: () => [...asks.values()][0]?.ask ?? null,
+    pill,
     empty: () => !thread.messages.length && !running,
     stop: () => running?.abort(),
     rebind: (d) => {
@@ -1106,9 +1740,11 @@ function chatView(start: DrawingRef | null): Chat {
         bound = d;
         chatMoved(self, d);
       }
-      if (!thread.messages.length && !running) showEmpty();
+      renderChips();
+      refreshEmpty();
     },
     seen: () => {
+      renderChips();
       if (!unseen || !bound?.isShown()) return;
       unseen = null;
       stateChanged();
@@ -1116,7 +1752,7 @@ function chatView(start: DrawingRef | null): Chat {
     refresh: () => {
       refreshModel();
       refreshCredit();
-      if (!thread.messages.length && !running) showEmpty();
+      refreshEmpty();
     },
     where,
     showThread,
@@ -1128,6 +1764,10 @@ function chatView(start: DrawingRef | null): Chat {
     },
     dispose: () => {
       running?.abort();
+      offSelection();
+      offSession();
+      tallWatchers.delete(drawTall);
+      window.clearInterval(clock);
       root.remove();
     },
   };

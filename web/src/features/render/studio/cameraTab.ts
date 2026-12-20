@@ -7,6 +7,7 @@
 
 import { h } from "../../../app/dom.ts";
 import { appContext } from "../../../app/ext.ts";
+import { glide3d } from "../../../app/glide.ts";
 import { DEFAULT_VIZ, type Projection } from "../../../app/heliodon.ts";
 import { setViz, store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
@@ -59,8 +60,11 @@ async function lookThrough(c: CameraInfo): Promise<void> {
   if (!view) return;
   const projection: Projection = c.perspective ? "perspective" : "orthogonal";
   if (store.viz3d.projection !== projection) setViz({ projection });
-  if (c.perspective) view.lookThrough(c.eye, c.target, c.viewAngle, c.aspect);
-  else view.lookAs({ toward: [c.eye[0] - c.target[0], c.eye[1] - c.target[1], c.eye[2] - c.target[2]], at: c.target, perspective: false });
+  // the view travels to the camera rather than jumping, as Preferences say view changes move
+  await glide3d(view, () => {
+    if (c.perspective) view.lookThrough(c.eye, c.target, c.viewAngle, c.aspect);
+    else view.lookAs({ toward: [c.eye[0] - c.target[0], c.eye[1] - c.target[1], c.eye[2] - c.target[2]], at: c.target, perspective: false });
+  });
 }
 
 interface ShotOptions {

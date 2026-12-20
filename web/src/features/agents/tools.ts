@@ -15,18 +15,19 @@ import { allMenus } from "../../app/menubar.ts";
 import { store, type ToolId } from "../../app/state.ts";
 import { onToast, toast } from "../../app/toast.ts";
 import type { RenderMode, ViewPreset } from "../../app/view3d.ts";
-import { expandClipboard, type BBox, type ClipboardData, type EditSession, type Vec3, type VwxDocument } from "@rodeo.build/vwx";
+import { expandClipboard, type BBox, type ClipboardData, type EditSession, type Pt, type Vec3, type VwxDocument } from "@rodeo.build/vwx";
 import type { WorkerApi } from "../plugins/bootstrap.ts";
 import { boundsOfAll, dispatch, plain, type CallEnv, type Effects } from "../plugins/dispatch.ts";
 import { installed, newRecord, removePlugin, runPlugin, grantsFor, savePluginRecord, setEnabled, displayName } from "../plugins/host.ts";
 import { PluginWorker } from "../plugins/worker.ts";
 import { docsFor, methodNames, members, searchDocs } from "./apidocs.ts";
 import { BUILD_REFERENCE, buildParts } from "@rodeo.build/agent/build";
+import { objectNote, type ObjectNote } from "./context.ts";
 import { checkSolids, closureVerdict } from "@rodeo.build/agent/check3d";
 import { HANDLE_LENGTH, UUID } from "./history.ts";
 import { findAxes, readDrawnAll, unprojectIso, type IsoModel, type IsoSegment } from "@rodeo.build/agent/iso";
 import type { ToolSpec } from "./llm.ts";
-import { blobPicture, lookModel, lookPlan, renderLook, type Picture } from "./look.ts";
+import { blobPicture, lookModel, lookPlan, moveCamera, renderLook, type Picture } from "./look.ts";
 import { pictureTool } from "./pictureTool.ts";
 import { placeParts } from "@rodeo.build/agent/place";
 import { readPlan, wallPaths, type PlanInput } from "@rodeo.build/agent/plan";
@@ -50,6 +51,21 @@ export interface SubTask {
   readonly instructions: string;
 }
 
+/** What an agent asks the user to point at in the drawing (the pick tool). */
+export interface PickRequest {
+  /** the request the user is shown: a few words */
+  readonly ask: string;
+  /** objects to select, or a place to click */
+  readonly kind: "objects" | "point";
+  readonly drawing: DrawingRef;
+}
+
+/** What the user answered a pick with: the objects they selected, the place they clicked (z where the 3D view gave one), or nothing. */
+export type PickAnswer =
+  | { readonly kind: "skipped" }
+  | { readonly kind: "objects"; readonly ids: readonly string[] }
+  | { readonly kind: "point"; readonly at: Pt; readonly z?: number };
+
 export interface ToolContext {
   readonly app: AppContext;
   /**
@@ -68,6 +84,8 @@ export interface ToolContext {
   progress(text: string): void;
   /** runs subagents (the planner only) */
   readonly delegate?: (tasks: readonly SubTask[]) => Promise<string>;
+  /** asks the user to point at something in the drawing and waits for their answer (the planner only, in a chat) */
+  readonly pick?: (request: PickRequest) => Promise<PickAnswer>;
 }
 
 /**
@@ -217,6 +235,20 @@ function ids(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
+/** A box with a margin round it, so what it holds doesn't touch the view's edges. */
+function pad(b: BBox, share = 0.08): BBox {
+  const m = Math.max(b.x1 - b.x0, b.y1 - b.y0, 1) * share;
+  return { x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m };
+}
+
+/** Whether a camera call moves the plan: asked for, or nothing in it is the 3D view's and the editor shows the plan. */
+function cameraIs2d(a: Record<string, unknown>): boolean {
+  if (a.view === "2d") return true;
+  if (a.view === "3d") return false;
+  const for3d = a.preset !== undefined || a.eye !== undefined || a.cameraId !== undefined || a.orbit !== undefined || a.lens !== undefined;
+  return !for3d && !store.view3d;
+}
+
 function args(v: unknown): unknown[] {
   return v === undefined || v === null ? [] : Array.isArray(v) ? v : [v];
 }
@@ -258,7 +290,7 @@ function callDoc(doc: VwxDocument, method: string, a: readonly unknown[]): unkno
 
 /** BEHIND says what goes on while the user has another drawing in front. */
 const BEHIND =
-  "The user has another drawing in front just now. Reads, edits, build, scripts, look_plan and exports go on in this drawing as usual; look_3d, render, lighting, editor, run_command, import_file and running a plug-in wait until the user brings it to the front.";
+  "The user has another drawing in front just now. Reads, edits, build, scripts, look_plan and exports go on in this drawing as usual; look_3d, camera, render, lighting, editor, run_command, import_file and running a plug-in wait until the user brings it to the front.";
 
 /** The editor's state in a few lines: the file, the layer and selection, the views. */
 function editorState(ctx: ToolContext): Record<string, unknown> {
@@ -939,6 +971,57 @@ const TOOLS: Tool[] = [
   },
   {
     spec: spec(
+      "camera",
+      "Moves the user's view for them to watch, taking no picture (look_3d and look_plan are for seeing): to show them something you made or found, to take them round the model, or to put the view where they asked. The view travels there smoothly. In 3D: preset (a standard direction, framing the model), eye and target (world mm, z up; a perspective, lens its view angle), cameraId (one of the drawing's cameras), ids (frames those objects, from the direction the view has or preset's), zoom (above 1 nearer, below 1 further) and orbit (degrees round what the view looks at, counter-clockwise seen from above: 360 is once round; seconds sets how long it takes). Several together run in that order. view \"2d\" shows the plan instead: ids or box frame it, neither fits the drawing. Returns where the view ended up.",
+      {
+        view: { type: "string", enum: ["3d", "2d"], description: "3d unless the editor shows the plan and nothing here is 3D's" },
+        preset: { type: "string", enum: VIEW_PRESETS },
+        eye: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+        target: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+        lens: { type: "number", description: "the perspective's view angle, degrees top to bottom" },
+        cameraId: { type: "string" },
+        ids: { type: "array", items: { type: "string" }, description: "objects to frame" },
+        box: { type: "object", description: "2d only: the world box to show, {x0, y0, x1, y1}" },
+        zoom: { type: "number" },
+        orbit: { type: "number" },
+        seconds: { type: "number", description: "how long the orbit takes" },
+      },
+    ),
+    label: (a) => {
+      if (cameraIs2d(a)) return ids(a.ids).length || a.box ? "Zooming the plan" : "Fitting the plan";
+      if (typeof a.orbit === "number" && a.preset === undefined && a.eye === undefined && a.cameraId === undefined && !ids(a.ids).length) return "Orbiting the model";
+      if (ids(a.ids).length) return `Framing ${ids(a.ids).length === 1 ? "an object" : `${ids(a.ids).length} objects`}`;
+      return `Moving the camera${typeof a.preset === "string" ? ` (${a.preset})` : ""}`;
+    },
+    needs: "window",
+    async run(a, ctx) {
+      const d = ctx.drawing();
+      if (cameraIs2d(a)) {
+        ctx.app.show2d();
+        const list = ids(a.ids);
+        const b = list.length ? boundsOfAll(session(ctx).doc, list) : box(a.box);
+        if (list.length && !b) throw new Error("none of those objects has a place in the plan");
+        if (b) await d.zoomTo(pad(b));
+        else ctx.app.fit(true);
+        const r = d.visibleRect();
+        return { text: `The plan shows x ${Math.round(r.x0)} to ${Math.round(r.x1)}, y ${Math.round(r.y0)} to ${Math.round(r.y1)} (world mm).` };
+      }
+      const text = await moveCamera(ctx.app, {
+        preset: VIEW_PRESETS.includes(a.preset as ViewPreset) ? (a.preset as ViewPreset) : undefined,
+        eye: vec3(a.eye),
+        target: vec3(a.target),
+        cameraId: typeof a.cameraId === "string" ? a.cameraId : undefined,
+        lens: typeof a.lens === "number" ? a.lens : undefined,
+        ids: ids(a.ids),
+        zoom: typeof a.zoom === "number" ? a.zoom : undefined,
+        orbit: typeof a.orbit === "number" ? a.orbit : undefined,
+        seconds: typeof a.seconds === "number" ? a.seconds : undefined,
+      });
+      return { text };
+    },
+  },
+  {
+    spec: spec(
       "check_3d",
       "Checks that solids are closed, as a modeller checks a model is watertight before calling it done: each object's faces in 3D are joined at their corners, and every edge must border two faces; an edge with a face on one side only is the rim of a hole. Reports a verdict and, worst first, each object's holes (the middle of each rim, world mm, and its size) and edges where three or more faces meet (parts of one object touching along a line, which is fine, or faces overlapping inside one solid, which isn't). Single faces (a pane, a 3D polygon) are open by nature; anything else with holes isn't finished: rebuild or mend it and check again. look_3d with holes: true shows where they are.",
       {
@@ -1149,12 +1232,12 @@ const TOOLS: Tool[] = [
           const b = boundsOfAll(session(ctx).doc, ids(a.ids));
           if (!b) throw new Error("none of those objects has a place in the plan");
           app.show2d();
-          d.zoomTo(b);
+          await d.zoomTo(pad(b));
           return { text: "Zoomed the plan to them." };
         }
         case "fit":
           app.show2d();
-          app.fit();
+          app.fit(true);
           return { text: "Fitted the plan to the drawing." };
         case "set_active_layer":
           d.setActiveLayer(str(a.layerId, "layerId"));
@@ -1580,8 +1663,34 @@ const DELEGATE: Tool = {
   },
 };
 
+/** The planner's way of asking the user what they mean by pointing: they select objects or click a place, and it goes on. */
+const PICK: Tool = {
+  spec: spec(
+    "pick",
+    'Asks the user to point at something in the drawing and waits for them: to select the objects they mean ("Select the walls to raise") or to click a place ("Click where the door goes"). Use it when what they mean isn\'t in the Now note\'s selection and can\'t be worked out from the drawing, rather than guessing or asking in words: they answer with the mouse and you go on. ask is the request they are shown: a few words, starting with a verb. kind objects (the default) gives what they selected, each with what it is, its name, class, layer, size and place; kind point gives the place they clicked, world mm. They may skip it: then go on with your best guess and say what you assumed, or ask in words.',
+    {
+      ask: { type: "string", description: "the request shown to the user, a few words" },
+      kind: { type: "string", enum: ["objects", "point"] },
+    },
+    ["ask"],
+  ),
+  label: (a) => `Asking: ${typeof a.ask === "string" ? clip(a.ask, 60) : ""}`,
+  needs: "window",
+  async run(a, ctx) {
+    if (!ctx.pick) throw new Error("only the planner can ask the user: report what you need to know instead");
+    const ask = str(a.ask, "ask").trim().slice(0, 120);
+    const d = ctx.drawing();
+    const answer = await ctx.pick({ ask, kind: a.kind === "point" ? "point" : "objects", drawing: d });
+    if (answer.kind === "skipped") return { text: "The user skipped this. Go on with your best guess and say what you assumed, or ask them in words." };
+    if (answer.kind === "point") return { text: toText({ point: { x: Math.round(answer.at.x), y: Math.round(answer.at.y), ...(answer.z !== undefined ? { z: Math.round(answer.z) } : {}) } }) };
+    const doc = d.session.doc;
+    const notes = answer.ids.map((id) => objectNote(doc, id)).filter((n): n is ObjectNote => n !== null);
+    return { text: toText({ selected: notes.length, objects: notes.slice(0, 60), ...(notes.length > 60 ? { more: notes.length - 60 } : {}) }) };
+  },
+};
+
 /** Tools that don't work in a drawing, so take no `drawing` argument. */
-const NO_DRAWING: ReadonlySet<string> = new Set(["api_docs", "help", "commands", "delegate"]);
+const NO_DRAWING: ReadonlySet<string> = new Set(["api_docs", "help", "commands", "delegate", "pick"]);
 
 /** The argument that points a tool at another open drawing (agent.ts reads it). */
 const DRAWING_ARG = { type: "string", description: "another open drawing to work in, by name (default this conversation's)" };
@@ -1594,10 +1703,10 @@ const IN_DRAWINGS: readonly Tool[] = TOOLS.map((t) => {
   return { ...t, spec: { ...t.spec, function: { ...fn, parameters: { ...params, properties: { ...params.properties, drawing: DRAWING_ARG } } } } };
 });
 
-/** The tools a planner (with delegate) or a subagent gets. */
+/** The tools a planner (with delegate and pick) or a subagent gets. */
 export function toolsFor(planner: boolean): readonly Tool[] {
   startAgentWasm();
-  return planner ? [...IN_DRAWINGS, DELEGATE] : IN_DRAWINGS;
+  return planner ? [...IN_DRAWINGS, PICK, DELEGATE] : IN_DRAWINGS;
 }
 
 function safe<T>(fn: () => T): T | null {

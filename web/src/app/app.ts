@@ -57,7 +57,7 @@ import { installCrosshair } from "./crosshair.ts";
 import { drawRulers, installRulers } from "./rulers.ts";
 import { drawOriginMarker } from "./origin.ts";
 import { installAppearance } from "./appearance.ts";
-import { glide, stopGlide } from "./glide.ts";
+import { glide, glide3d, stopGlide } from "./glide.ts";
 import { syncPlanRotation } from "./planRotation.ts";
 import { AUTOSAVE_MAX_BYTES, keep3d, last3d, onPrefs, prefs, TURN_STEPS } from "./prefs.ts";
 import { type CarriedDrawing, keepAsRecoveryCopy, reloadCarrying, reloadingWithDrawings, takeCarried } from "./carry.ts";
@@ -1206,7 +1206,8 @@ export class App {
       standardView: (preset) => this.standardView(preset),
       lookAlong: async (toward) => {
         if (!store.view3d) await this.focus3d();
-        if (store.view3d) this.view3d?.lookAlong(toward);
+        const v = this.view3d;
+        if (store.view3d && v) void glide3d(v, () => v.lookAlong(toward));
       },
       topPlan: () => this.topPlan(),
       show3d: async () => {
@@ -1504,7 +1505,7 @@ export class App {
       openFile: (file) => this.openFile(file, Promise.resolve(null)),
       openAnyFile: (file, name, opts) => this.openAnyFile(file, name, opts),
       documentBytes: async () => (store.session ? documentBytes(store.session) : null),
-      fit: () => this.fit(),
+      fit: (animate) => this.fit(animate),
       show3d: async () => {
         // with several panes, the live 3D view's pane made the active one (the active pane turned into one when none is)
         await this.focus3d();
@@ -1728,8 +1729,9 @@ export class App {
 
   /** View > Fit to Objects: the selection fitted in the window (the 3D view keeping its direction), or with nothing selected the visible drawing. */
   fitObjects(): void {
+    const v = this.view3d;
     if (store.selection.size === 0) this.fit(true);
-    else if (store.view3d && this.view3d) this.view3d.fitObjects(this.withParts(store.selection));
+    else if (store.view3d && v) void glide3d(v, () => v.fitObjects(this.withParts(store.selection)));
     else zoomToSelection(this.scene, this.view);
   }
 
@@ -1747,8 +1749,10 @@ export class App {
 
   /** Fits the visible drawing in the window, moving there as Preferences say when `animate`; keeps the scale when nothing is drawn. */
   fit(animate = false): void {
-    if (store.view3d && this.view3d) {
-      this.view3d.fit();
+    const v = this.view3d;
+    if (store.view3d && v) {
+      if (animate) void glide3d(v, () => v.fit());
+      else v.fit();
       return;
     }
     this.fitPlan(animate);
@@ -2697,7 +2701,9 @@ export class App {
   private async standardView(preset: ViewPreset): Promise<void> {
     if (multiPane() && store.session && livePane() < 0) return this.turnActivePane("3d", preset);
     await this.focus3d();
-    if (store.view3d) this.view3d?.setView(preset);
+    const v = this.view3d;
+    // the view swings round to it rather than jumping, as Preferences say view changes move
+    if (store.view3d && v) void glide3d(v, () => v.setView(preset));
   }
 
   /** Model > Cut 2D Section and Cut 3D Section: on the 2D drawing, the section tool takes the line and side clicked, then hands back. */
@@ -3477,14 +3483,16 @@ export class App {
       visibleRect: () => (front() ? this.view : plan()).visibleRect(),
       zoomTo: (box) => {
         if (front()) {
-          this.view.fit(box);
-          store.emit("view");
-          this.requestDraw();
-          return;
+          // the plan moves there as Preferences say view changes move
+          return new Promise<void>((resolve) => {
+            glide(this.view, () => this.view.fit(box), resolve);
+            this.requestDraw();
+          });
         }
         const v = plan();
         v.fit(box);
         of().view = { cx: v.cx, cy: v.cy, scale: v.scale };
+        return Promise.resolve();
       },
       scene: () => {
         const d = of();

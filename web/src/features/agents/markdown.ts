@@ -1,11 +1,33 @@
 // Markdown as the models write it, to DOM: headings, paragraphs, lists, quotes, fenced code,
 // tables, rules, and inline code, bold, italics, strikethrough and links. Built from text nodes
 // and elements only, never innerHTML, so whatever a model writes stays text. Links open only
-// http(s) and mailto addresses, in a new tab.
+// http(s) and mailto addresses, in a new tab. An id of the drawing's that a model writes (an
+// object it points at) is handed to the caller, who can put something better in its place.
 
 import { h } from "../../app/dom.ts";
 
-export function renderMarkdown(src: string): HTMLElement {
+export interface MarkdownOptions {
+  /** what to show where the text names the drawing's id `id` (a chip for the object); null leaves the id as written */
+  readonly ref?: (id: string) => Node | null;
+}
+
+const ID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+const ID_ALONE = new RegExp(`^${ID}$`);
+
+/** what the text being drawn does with ids (one text is drawn at a time, start to finish) */
+let refOf: ((id: string) => Node | null) | null = null;
+
+export function renderMarkdown(src: string, opts: MarkdownOptions = {}): HTMLElement {
+  const was = refOf;
+  refOf = opts.ref ?? null;
+  try {
+    return blocks(src);
+  } finally {
+    refOf = was;
+  }
+}
+
+function blocks(src: string): HTMLElement {
   const root = h("div", { cls: "ag-md" });
   const lines = src.replace(/\r\n?/g, "\n").split("\n");
   let i = 0;
@@ -49,7 +71,7 @@ export function renderMarkdown(src: string): HTMLElement {
       flush();
       const body: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) body.push(lines[i++].replace(/^\s*>\s?/, ""));
-      const quote = renderMarkdown(body.join("\n"));
+      const quote = blocks(body.join("\n"));
       root.append(h("blockquote", {}, ...Array.from(quote.childNodes)));
       continue;
     }
@@ -78,7 +100,7 @@ export function renderMarkdown(src: string): HTMLElement {
         }
         const li = h("li");
         const nested = body.slice(1).some((b) => /^([-*+]|\d+[.)])\s+/.test(b.trim()));
-        if (nested) li.append(...Array.from(renderMarkdown(body.join("\n")).childNodes));
+        if (nested) li.append(...Array.from(blocks(body.join("\n")).childNodes));
         else li.append(...inline(body.join("\n")));
         list.append(li);
       }
@@ -113,7 +135,8 @@ function cells(row: string): string[] {
 
 function table(rows: string[]): HTMLElement {
   const head = cells(rows[0]);
-  const align = cells(rows[1]).map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : ""));
+  // a table still being written may not have its second line whole yet
+  const align = cells(rows[1] ?? "").map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : ""));
   const tr = (cs: string[], tag: "th" | "td"): HTMLElement =>
     h(
       "tr",
@@ -129,15 +152,21 @@ function table(rows: string[]): HTMLElement {
 
 const SAFE_URL = /^(https?:|mailto:)/i;
 
-/** Inline markup: `code`, **bold**, *italics*, ~~struck~~, [links](https://…) and bare https links. */
+const MARKUP = /(`+)([\s\S]*?[^`])\1(?!`)|\*\*([\s\S]+?)\*\*|__([\s\S]+?)__|(?<![\w*])\*(?!\s)([\s\S]+?)(?<!\s)\*(?!\w)|(?<![\w_])_(?!\s)([\s\S]+?)(?<!\s)_(?!\w)|~~([\s\S]+?)~~|\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/;
+/** the markup, and an id of the drawing's standing on its own (as the model points at an object) */
+const INLINE = new RegExp(`${MARKUP.source}|(?<![\\w-])(${ID})(?![\\w-])`, "g");
+
+/** Inline markup: `code`, **bold**, *italics*, ~~struck~~, [links](https://…), bare https links, and the drawing's ids. */
 function inline(text: string): Node[] {
   const out: Node[] = [];
-  const re = /(`+)([\s\S]*?[^`])\1(?!`)|\*\*([\s\S]+?)\*\*|__([\s\S]+?)__|(?<![\w*])\*(?!\s)([\s\S]+?)(?<!\s)\*(?!\w)|(?<![\w_])_(?!\s)([\s\S]+?)(?<!\s)_(?!\w)|~~([\s\S]+?)~~|\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
   let last = 0;
-  for (const m of text.matchAll(re)) {
+  for (const m of text.matchAll(INLINE)) {
     const at = m.index ?? 0;
     if (at > last) out.push(...withBreaks(text.slice(last, at)));
-    if (m[1]) out.push(h("code", { text: m[2] }));
+    if (m[11]) out.push(refOf?.(m[11]) ?? document.createTextNode(m[11]));
+    // an id written as code is still the object it names
+    else if (m[1] && ID_ALONE.test(m[2].trim()) && refOf) out.push(refOf(m[2].trim()) ?? h("code", { text: m[2] }));
+    else if (m[1]) out.push(h("code", { text: m[2] }));
     else if (m[3] ?? m[4]) out.push(h("strong", {}, ...inline((m[3] ?? m[4])!)));
     else if (m[5] ?? m[6]) out.push(h("em", {}, ...inline((m[5] ?? m[6])!)));
     else if (m[7]) out.push(h("s", {}, ...inline(m[7])));

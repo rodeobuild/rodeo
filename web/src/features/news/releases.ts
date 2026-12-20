@@ -22,6 +22,20 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-20T12:06:00Z",
+    "agents-chat-follows",
+    "An AI chat that follows what you do",
+    `The Agents chat knows what you have selected, shows over the drawing what the agent is doing, and moves the view smoothly.
+- What you select shows as a chip in the message box and goes with your message, so "make this taller" works. The agent can ask you to select objects or click a place, and waits while you do.
+- A line at the top of the drawing says what the agent is doing, with Stop, and what it did when it finishes. What it makes or changes is outlined for a moment.
+- Objects an answer names are chips: point at one to see it in the drawing, press it to go there.
+- Undo under a reply takes back everything that reply changed.
+- Write your next message while the agent works: it is sent when the agent is done.
+- The 3D view travels to standard views, Fit and cameras rather than jumping, and the agent can take you round a model.
+- Full Height gives the chat its whole side of the window.`,
+    "agent",
+  ),
+  release(
     "2026-12-20T12:05:00Z",
     "privacy-page",
     "A privacy page",

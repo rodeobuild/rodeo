@@ -11,6 +11,7 @@ import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { tabbed } from "../dock.ts";
 import { h } from "../dom.ts";
 import { appContext } from "../ext.ts";
+import { glide3d } from "../glide.ts";
 import { TAB_ICON } from "../icons.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, dayLabel, hourLabel, sunPlace, type ClipRange, type Viz3D } from "../heliodon.ts";
 import { setViz, store } from "../state.ts";
@@ -56,8 +57,11 @@ async function lookThrough(c: CameraInfo): Promise<void> {
   const view = await appContext()?.show3d();
   if (!view) return;
   if (store.viz3d.projection !== (c.perspective ? "perspective" : "orthogonal")) setViz({ projection: c.perspective ? "perspective" : "orthogonal" });
-  if (c.perspective) view.lookThrough(c.eye, c.target, c.viewAngle, c.aspect);
-  else view.lookAs({ toward: [c.eye[0] - c.target[0], c.eye[1] - c.target[1], c.eye[2] - c.target[2]], at: c.target, perspective: false });
+  // the view travels to the camera rather than jumping, as Preferences say view changes move
+  await glide3d(view, () => {
+    if (c.perspective) view.lookThrough(c.eye, c.target, c.viewAngle, c.aspect);
+    else view.lookAs({ toward: [c.eye[0] - c.target[0], c.eye[1] - c.target[1], c.eye[2] - c.target[2]], at: c.target, perspective: false });
+  });
 }
 
 /** Points `c` the way the 3D view looks: from its eye toward the point it orbits. Its lens stays. */
