@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-20T12:02:00Z",
+    "faster-site-gif-panorama",
+    "Faster site models, timelapses and panoramas",
+    `More of the editor now runs as compiled code, with the same results.
+- Site models redraw nearly three times faster.
+- Timelapse GIFs save about three times faster and use less memory.
+- 360° panoramas unroll three times faster.
+- Dimensions, Push/Pull, Solid Edit, scene transitions, magic sheets, DMX patch sums and the sun and moon studies run in compiled code.`,
+    "speed",
+  ),
+  release(
     "2026-12-20T12:01:00Z",
     "classes-any-language",
     "Classes in drawings from any language",
