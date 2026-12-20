@@ -47,11 +47,21 @@ export function dashPiecesTs(lines: readonly (readonly Pt[])[], dash: number, pe
 
 /**
  * The dash pieces of every polyline in `lines` (see dashPiecesTs), answered by the module in one call when it is in use.
- * A polyline's points are read as x and y, and a line of fewer than two points gives no pieces.
+ * A polyline's points are read as x and y, and a line of fewer than two points gives no pieces. The module's answer is
+ * returned as it comes, a Float64Array (no copy into a JS array: at 57,020 pieces that copy cost more than the dashing);
+ * the TypeScript body gives a plain array. Both read the same by index, four numbers a piece.
  */
-export function dashPieces(lines: readonly (readonly Pt[])[], dash: number, period: number): number[] {
-  const head = [dash, period, lines.length, ...lines.map((l) => l.length)];
-  const xy = new Float64Array(lines.reduce((n, l) => n + l.length * 2, 0));
+export function dashPieces(lines: readonly (readonly Pt[])[], dash: number, period: number): ArrayLike<number> {
+  const head = new Float64Array(3 + lines.length);
+  head[0] = dash;
+  head[1] = period;
+  head[2] = lines.length;
+  let points = 0;
+  for (let i = 0; i < lines.length; i++) {
+    head[3 + i] = lines[i].length;
+    points += lines[i].length;
+  }
+  const xy = new Float64Array(points * 2);
   let k = 0;
   for (const line of lines) {
     for (const p of line) {
@@ -59,6 +69,6 @@ export function dashPieces(lines: readonly (readonly Pt[])[], dash: number, peri
       xy[k++] = p.y;
     }
   }
-  const out = wasm.call(1800, [Float64Array.from(head), xy]);
-  return out !== NO_WASM ? Array.from(out as ArrayLike<number>) : dashPiecesTs(lines, dash, period);
+  const out = wasm.call(1800, [head, xy]);
+  return out !== NO_WASM ? (out as Float64Array) : dashPiecesTs(lines, dash, period);
 }

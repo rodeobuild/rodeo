@@ -1010,8 +1010,12 @@ geom's customShapeMath.ts keeps its TypeScript bodies (paintOverTs, segmentsCros
 
 - **Hidden-line dashes** (geom module 18, op 1800, `hiddenDashes.ts`): `hiddenParts` in tools/machine.ts sends every segment and the
   dash pattern in one call per redraw; the store read for the linetype stays at the call site. 10,000 segments (57,020 pieces):
-  TS 1.2 ms, module 4.8 ms. Weak point: the copy in and the pieces made back into objects cost more than the splitting. Next
-  lever: a flat answer the renderer strokes straight from, or the per-call cost work.
+  before, best of five warm (2026-12-20): TS 1.55 ms, module 5.09 ms; after: module 0.94 ms, so the module now beats TS. The
+  cost was `Array.from` copying the 228,080-number answer into a JS array (4.07 ms); the answer now comes back as its
+  Float64Array (the decode's own copy is 0.1 ms). Split before: pack the segments 0.32 ms, the call with its Rust and copies
+  0.70 ms, Array.from 4.07 ms. Still in the caller: `hiddenParts` makes a Part object per piece (about 2.6 ms in a mimic of
+  its loop, unchanged here). Check's own timing (best of three): TS 1.3 ms, module 0.7 ms. Not tried: caching the packed
+  segments by identity (the pack is 0.32 ms of the 0.94).
 - **Covered dimension lines** (geom module 19, op 1900, `coveredLines.ts`): `withoutCovered` in dimension.ts filters by the
   module's kept flags. 200 lines: TS 2.53 ms, module 0.79 ms.
 - **Retaining wall ground** (site op 4 `heightsAt` batch, then site module 29 ops 2900–2902, `heldGround.ts`): `surfaceHeightsAt`

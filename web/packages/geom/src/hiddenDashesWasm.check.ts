@@ -86,9 +86,9 @@ function pattern(rng: Gen): [number, number] {
 }
 
 /** The two bodies' answers: the pieces, or the message they throw. */
-function outcome(run: () => number[]): { pieces: number[] } | { error: string } {
+function outcome(run: () => ArrayLike<number>): { pieces: number[] } | { error: string } {
   try {
-    return { pieces: run() };
+    return { pieces: Array.from(run()) };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
