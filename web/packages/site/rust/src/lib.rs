@@ -9,7 +9,8 @@
 //! and shapes' offsetLine (ops 501 to 599), module 6 landmarkShapes' faces and areas (ops 601 to 699), module 24 the
 //! studies' sun curves (sunCurves, op 2401) and the Sun Chart's sky sweep (sunSweep, op 2402), module 25 the Soil
 //! Profile's boundaries (soilBoundaries' boundaries, op 2501), module 26 the Moon Path's nights, the sun's track and the
-//! moon's sky at instants (moonTrack.ts, ops 2601 to 2603).
+//! moon's sky at instants (moonTrack.ts, ops 2601 to 2603), module 28 the whole terrain chain (siteModelShapes'
+//! terrainChain, op 2801: the source, its crop, the edits and the outlines, one call).
 
 pub mod clip;
 pub mod daylight;
@@ -45,6 +46,7 @@ pub mod sun_curves;
 pub mod tide_series;
 pub mod stake_shapes;
 pub mod terrain;
+pub mod terrain_chain;
 pub mod tree_shapes;
 pub mod vegetation_shapes;
 
@@ -88,6 +90,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         27 if own == 6 || own == 7 => tide_series::call(own, &input),
         27 if own == 8 => sea_outline::call(&input),
         27 => daylight::call(own, &input),
+        28 => terrain_chain::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

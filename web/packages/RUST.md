@@ -661,6 +661,19 @@ when its fix lands.
   against 0.008 ms, rimSideAt 0.60 against 0.067, offsetRim 0.58 against 0.15, nearestEdge (2,000 edges) 0.79
   against 0.40, surfaceBend (100k triangles) 18.1 against 7.6. A handle that keeps the mesh in the module between
   calls would fix the lot.
+- site terrain chain (op 2801, rust/src/terrain_chain.rs, 2026-12-20): terrainOf's whole chain in one call, the source
+  points and border in, the existing and proposed surfaces out (crop, sculpt, swale and vertex edits, pads, aligned,
+  paths, limits, lines, contours, spoils and beds, each step as siteModelShapes.ts's terrainChainTs, which is the
+  fallback). One Ground (heightLookup's grid) per surface. Check terrainChainWasm.check.ts: 1,109 seeded made-up
+  cases (every modifier kind, overlapping, holes, collinear and duplicate points, NaN heights, tiny and huge
+  coordinates, empty rings, a 1e12-long outline, a zero-width swale), 992 answered by the module and equal, 117 handed
+  to the TypeScript (a NaN source height or sample), 4 thrown by both with the same message. Timing, a made-up site
+  of 50,000 points and 20 modifiers, best of three: chain TypeScript 528 ms, module 271 ms. Bounds: every outline
+  loop past CHAIN_LIMIT (2,000,000 points) throws in both bodies (along, lineHeights, swale and sculpt extras).
+  Not done: point queries. terrainOf is memoised per model in the editor (siteModel.ts, keyed by the model's three
+  field strings), so surfaceHeightAt reads a cached grid in TypeScript; a crossing per query would cost more than the
+  lookup, so no held path yet. Not measured: the retaining wall (200 sections) and the editor-level memo check, since
+  siteModel.ts loads i18n.ts, which needs a browser; the memo's drop-on-edit is by construction (the key is the strings).
 - site: decodeTerrarium (256² tile) 0.47 against 0.24 ms; earcut (2,040 corners with a hole) 93 against 65; gridRange
   0.17 against 0.09; heightsAt and triangleFigures rebuild their grids on every call. gridHeightAt is ported but not
   routed: 2,000 single lookups cost 52.8 against 0.25 ms because each copies the grid; it needs the grid kept in the

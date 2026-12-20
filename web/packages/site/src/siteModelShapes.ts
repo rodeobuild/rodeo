@@ -707,6 +707,7 @@ function lineHeights(m: SiteModifier, step: number): Pt3[] {
     const [a, b] = [line[i], line[i + 1]];
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     const parts = Math.max(1, Math.ceil(len / step));
+    if (out.length + parts > CHAIN_LIMIT) throw new Error(CHAIN_LIMIT_MSG);
     for (let k = 0; k < parts; k++) {
       const q = { x: a.x + ((b.x - a.x) * k) / parts, y: a.y + ((b.y - a.y) * k) / parts };
       out.push([q.x, q.y, lineHeightAt(m, q, run + (len * k) / parts, whole)]);
@@ -768,10 +769,26 @@ export function alignedHeights(ring: readonly Pt[], others: readonly SiteModifie
   });
 }
 
+/** The most points one outline or one loop of the terrain chain may take: a loop past it throws, in site.wasm too. */
+export const CHAIN_LIMIT = 2_000_000;
+const CHAIN_LIMIT_MSG = "the terrain's outlines take too many points";
+
+/** along, refused when the outline would take more points than CHAIN_LIMIT (the chain's bound, in both bodies). */
+function alongChecked(ring: readonly Pt[], step: number): Pt[] {
+  let total = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    total += Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / step));
+  }
+  if (total > CHAIN_LIMIT) throw new Error(CHAIN_LIMIT_MSG);
+  return along(ring, step);
+}
+
 /** A surface's part within an outline, with new points along the outline so that it ends there. */
 export function clippedSurface(surface: Surface, heightAt: HeightAt, ring: readonly Pt[]): Surface | null {
   const points: Pt3[] = [];
-  for (const q of along(ring, modifierStep(surface))) {
+  for (const q of alongChecked(ring, modifierStep(surface))) {
     const z = heightAt(q.x, q.y);
     if (z !== null) points.push([q.x, q.y, z]);
   }
@@ -825,9 +842,10 @@ function editExtras(m: SiteModifier): Pt[] {
       // in rows, every other one shifted by half
       const gap = Math.max(spacing, radius / 40);
       const rows = Math.floor(radius / (gap * 0.866));
+      const across = Math.floor(radius / gap) + 1;
+      if ((2 * rows + 1) * (2 * across + 1) > CHAIN_LIMIT) throw new Error(CHAIN_LIMIT_MSG);
       for (let j = -rows; j <= rows; j++) {
         const y = j * gap * 0.866;
-        const across = Math.floor(radius / gap) + 1;
         for (let i = -across; i <= across; i++) {
           const x = (i + (j % 2 ? 0.5 : 0)) * gap;
           if (Math.hypot(x, y) < radius) out.push({ x: centre.x + x, y: centre.y + y });
@@ -847,6 +865,7 @@ function editExtras(m: SiteModifier): Pt[] {
     if (len <= 0) continue;
     const [ux, uy] = [(b.x - a.x) / len, (b.y - a.y) / len];
     const parts = Math.max(1, Math.ceil(len / gap));
+    if (out.length + (parts + 1) * 9 > CHAIN_LIMIT) throw new Error(CHAIN_LIMIT_MSG);
     for (let k = 0; k <= parts; k++) {
       const c = { x: a.x + ux * ((len * k) / parts), y: a.y + uy * ((len * k) / parts) };
       for (const share of [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1]) out.push({ x: c.x - uy * half * share, y: c.y + ux * half * share });
@@ -973,23 +992,23 @@ export function proposedPoints(existing: Surface, heightAt: HeightAt, modifiers:
   const pending: Pt3[] = [];
   for (const m of pads) {
     if (m.samples) pending.push(...m.samples.filter((q) => heightAt(q[0], q[1]) !== null));
-    else for (const q of along(m.ring, step)) if (heightAt(q.x, q.y) !== null) pending.push([q.x, q.y, topHeight(m, q)]);
+    else for (const q of alongChecked(m.ring, step)) if (heightAt(q.x, q.y) !== null) pending.push([q.x, q.y, topHeight(m, q)]);
   }
   for (const m of limits) {
-    for (const q of along(m.ring, step)) {
+    for (const q of alongChecked(m.ring, step)) {
       const z = heightAt(q.x, q.y);
       // a pad reaching over the limit keeps its own height
       if (z !== null && !pads.some((pad) => pointInPolygon(q, pad.ring))) pending.push([q.x, q.y, m.level ?? z]);
     }
   }
   for (const m of spoils) {
-    for (const q of along(m.ring, step)) {
+    for (const q of alongChecked(m.ring, step)) {
       const z = heightAt(q.x, q.y);
       if (z !== null) pending.push([q.x, q.y, z + m.elevation]);
     }
     // the ground meets it again just outside
     const around = offsetPolyline(m.ring, true, signedArea(m.ring) > 0 ? -step : step);
-    for (const q of around ? along(around, step) : []) {
+    for (const q of around ? alongChecked(around, step) : []) {
       const z = heightAt(q.x, q.y);
       if (z !== null && !pointInPolygon(q, m.ring)) pending.push([q.x, q.y, z]);
     }
@@ -997,6 +1016,62 @@ export function proposedPoints(existing: Surface, heightAt: HeightAt, modifiers:
   for (const m of lines) pending.unshift(...lineHeights(m, step).filter((q) => heightAt(q[0], q[1]) !== null));
   // before the others, so that the outlines win where a point stood already
   return [...pending, ...out];
+}
+
+/** What the whole terrain chain makes: the surface, what the modifiers make of it (null when they make no change), and
+ * whether the last crop took the source's part inside it. */
+export interface TerrainChain {
+  readonly existing: Surface;
+  readonly proposed: Surface | null;
+  readonly cropped: boolean;
+}
+
+/** The whole terrain chain in TypeScript: terrainOf's source, crop, edits and outlines (the reference for op 2801). */
+export function terrainChainTs(source: readonly Pt3[], edge: readonly Pt[] | null, applied: readonly SiteModifier[]): TerrainChain | null {
+  const whole = surfaceOf(source, edge);
+  if (!whole) return null;
+  // cropped by the last site border, which leaves the source as it was
+  const crop = applied.filter((x) => x.kind === "crop").at(-1);
+  const clipped = crop ? clippedSurface(whole, heightLookup(whole), crop.ring) : null;
+  const base = clipped ?? whole;
+  const bounds = clipped && crop ? crop.ring : edge;
+  const shaped = (surface: Surface, on: readonly SiteModifier[]): Surface | null => {
+    if (!on.length) return null;
+    const edits = on.filter((x) => SURFACE_EDITS.has(x.kind));
+    const others = on.filter((x) => !SURFACE_EDITS.has(x.kind));
+    const edited = (edits.length ? surfaceOf(editedPoints(surface, heightLookup(surface), edits), bounds) : null) ?? surface;
+    return others.length ? surfaceOf(proposedPoints(edited, heightLookup(edited), others), bounds) : edited;
+  };
+  const working = applied.filter((x) => x.kind !== "bed" && x.kind !== "crop");
+  const existing = shaped(base, working.filter((x) => x.existing)) ?? base;
+  return { existing, proposed: shaped(existing, working.filter((x) => !x.existing)), cropped: clipped !== null };
+}
+
+/** A modifier as the chain crosses it: its rings, samples and sculpt points flat, the rest as it is. */
+function chainModifier(m: SiteModifier): object {
+  const out: Record<string, unknown> = { ...m };
+  if (m.ring) out.ring = flatPts2(m.ring);
+  if (m.old) out.old = flatPts2(m.old);
+  if (m.samples) out.samples = flatPts3(m.samples);
+  if (m.sculpt) {
+    out.sculpt = {
+      ...m.sculpt,
+      centre: m.sculpt.centre && [m.sculpt.centre.x, m.sculpt.centre.y],
+      elements: m.sculpt.elements ? flatPts2(m.sculpt.elements) : undefined,
+    };
+  }
+  return out;
+}
+
+/** The whole terrain chain, in site.wasm when in use (op 2801: one call for the source, its edits and its outlines),
+ * else in terrainChainTs. Null when the source makes no surface. */
+export function terrainChainInput(source: readonly Pt3[], edge: readonly Pt[] | null, applied: readonly SiteModifier[]): unknown[] {
+  return [flatPts3(source), edge ? flatPts2(edge) : undefined, applied.map(chainModifier)];
+}
+
+export function terrainChain(source: readonly Pt3[], edge: readonly Pt[] | null, applied: readonly SiteModifier[]): TerrainChain | null {
+  const out = wasm.call(2801, terrainChainInput(source, edge, applied));
+  return out !== NO_WASM ? (out as TerrainChain | null) : terrainChainTs(source, edge, applied);
 }
 
 /** True when grade limits are the only modifiers: on their own they hold the ground as it is, so updating shows nothing new. */
