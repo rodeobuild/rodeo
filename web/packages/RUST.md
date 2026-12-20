@@ -589,7 +589,18 @@ side (ported but slower, or paying for its crossings) is the Weak points list be
   its 2023 → 2022 component step and 2022 undetermined types for a save to an older year (year_export.rs), its
   hidden-layer and R12 sheet-viewport notes in the DXF writer (dxf_write, dxf_held.rs), and the viewport `crop` outline
   in the gathered viewport info (model_gather.rs). Checked against the TypeScript like the rest.
-- **Editor features not started:** Compare, the undo diff, and the object index (that team stopped). The raster
+- **Compare's merge (branches merge.ts):** next. Compare's units (readUnits, hashSpan, prints, stateOf, whatOf,
+  layerName) and diffDocuments are in Rust now (compare_units.rs, ops 1460 and 1461), so merge.ts can take the same Units;
+  its writers (writeDocument, keepOnly, renumberNames, identityPlan) stay TypeScript until it is ported.
+- **Ported at this merge (Compare, vwx.wasm ops 1460 and 1461):** `diffDocuments` (branches/diff.ts) and `readUnits`'s
+  work in compare_units.rs, the TypeScript kept as `diffDocumentsTs`. Check: web/src/features/branches/diffWasm.check.ts:
+  13 public samples diffed against themselves and against seeded edited copies both ways round, blank drawings in mm and
+  ftin with edits, and damaged bytes of two samples (70 cases: all threw the TypeScript's message, none handed over).
+  195 diffs equal to the bit, 92 unit summaries equal to the bit. Sample-side class edits are refused by the editing
+  session on most public samples (no "None" class), so classes are covered on the blank copies. Timing, best of 3 warm,
+  the largest public sample (15.3 MB) against an edited copy: TypeScript 118 to 135 ms, module 85 to 87 ms; first call in
+  a fresh process: module 295 to 311 ms, TypeScript 561 to 598 ms. Not slower, so no Weak points line.
+- **Editor features not started:** the undo diff, and the object index (that team stopped). The raster
   filters and paint tools (`src/app/raster`). The search snapshot build.
 - **The whole object index in the module (a later op, not 1136):** measured and not routed, by Cal's choice (vwx.md, Open questions). Op 1136 is File X-ray (below).
 - **siteModel:** its editor-level checks can't run under Node (the interface text needs the browser's i18n).

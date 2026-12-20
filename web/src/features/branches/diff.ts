@@ -3,10 +3,12 @@
 // each with its id, what it is, where it is and its stored bounds. Fast on large drawings: it
 // compares record fingerprints, never decoded geometry. DOM-free; other features may import it.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { readBBox } from "@rodeo.build/vwx/encode";
 import { TYPE_NAMES } from "@rodeo.build/vwx/records";
 import type { BBox } from "@rodeo.build/vwx/types";
 import { u16 } from "@rodeo.build/vwx/bytes";
+import { wasm } from "@rodeo.build/vwx/wasm";
 import { layerName, NAMES_KEY, readUnits, stateOf, type UnitKind, type Units, whatOf } from "./units.ts";
 
 export type { UnitKind } from "./units.ts";
@@ -49,9 +51,19 @@ export interface DocumentDiff {
   readonly ms: number;
 }
 
-/** What changed from drawing a to drawing b. */
+/** The op in vwx.wasm that gives diffDocuments (packages/vwx/rust/src/compare_units.rs). */
+const DIFF_OP = 1460;
+
+/** What changed from drawing a to drawing b. The module gives the same units; its time is the call's. */
 export function diffDocuments(a: Uint8Array, b: Uint8Array): DocumentDiff {
-  // the time includes splitting both drawings, which is most of it
+  const t0 = performance.now();
+  const out = wasm.call(DIFF_OP, [a, b]);
+  if (out === NO_WASM) return diffDocumentsTs(a, b);
+  return { ...(out as Omit<DocumentDiff, "ms">), ms: performance.now() - t0 };
+}
+
+/** diffDocuments in TypeScript: the module's fallback. The time includes splitting both drawings, which is most of it. */
+export function diffDocumentsTs(a: Uint8Array, b: Uint8Array): DocumentDiff {
   const t0 = performance.now();
   const diff = diffUnits(readUnits(a), readUnits(b));
   return { ...diff, ms: performance.now() - t0 };
