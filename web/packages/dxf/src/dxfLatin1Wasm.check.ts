@@ -49,8 +49,8 @@ function compare(name: string, bytes: Uint8Array): void {
 // every byte value on its own, and all of them in a row
 for (let b = 0; b < 256; b++) compare(`byte ${b}`, Uint8Array.of(b));
 compare("all 256 bytes", Uint8Array.from({ length: 256 }, (_, i) => i));
-// sizes either side of the gate, and bigger
-for (const n of [0, 1, 2, 31, 32, 4095, LATIN1_ROUTE_MIN - 1, LATIN1_ROUTE_MIN, LATIN1_ROUTE_MIN + 1, 65536, 65537, 1 << 20]) {
+// sizes from empty up (no size gate: every size goes through the module), and bigger
+for (const n of [0, 1, 2, 31, 32, 4095, 4096, 4097, 65536, 65537, 1 << 20]) {
   for (const mode of [0, 1, 2]) compare(`size ${n} mode ${mode}`, buffer(n, mode));
 }
 // a made-up DXF header with a code page, and windows-1252 text in it
