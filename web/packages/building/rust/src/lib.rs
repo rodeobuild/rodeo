@@ -48,6 +48,7 @@ pub mod kit;
 pub mod kit_ops;
 pub mod sanitary;
 pub mod column;
+pub mod chimney;
 pub mod furniture;
 pub mod curtain_wall;
 pub mod kitchen;
@@ -85,6 +86,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         35 => kit_ops::call(own, &input),
         36 => sanitary::call(own, &input),
         37 => column::call(own, &input),
+        38 => chimney::call(own, &input),
         4 => space_walls::call(own, &input),
         5 => wall_rooms::call(own, &input),
         6 => space_label::call(own, &input),

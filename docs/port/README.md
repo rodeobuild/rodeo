@@ -52,12 +52,12 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 297 lines: 100 ✅, 77 🟡, 6 🟠, 64 ⬜, 50 ➖. **40% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+18 sections, 297 lines: 101 ✅, 77 🟡, 6 🟠, 63 ⬜, 50 ➖. **41% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
 | [Agents' drawing tools](agents.md) | 6 | 1 | 2 | 0 | 0 | 3 | 33% |  |  |
-| [Building objects](building.md) | 22 | 15 | 2 | 0 | 4 | 1 | 71% |  | worktree-agent-ab68e1a582d4ea4bf |
+| [Building objects](building.md) | 22 | 16 | 2 | 0 | 3 | 1 | 76% |  | worktree-agent-ab68e1a582d4ea4bf |
 | [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 1 | 6 | 0 | 3 | 1 | 10% |  |  |
 | [Editing commands and calculators](commands.md) | 22 | 4 | 6 | 0 | 11 | 1 | 19% |  |  |
 | [Dimensions and measuring](dims.md) | 7 | 2 | 3 | 0 | 0 | 2 | 40% |  |  |
