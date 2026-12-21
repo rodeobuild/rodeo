@@ -14,6 +14,10 @@
 //! module 36 the freehand stroke simplification (op 3601 simplifyPath, freehand.rs).
 //! module 37 the double line maths (op 3701 foldsBack, op 3702 ringOrder, double_line.rs).
 //! module 42 the Radiance HDR scanline encoder (op 4201 encodeScanline, hdr_scanline.rs).
+//! module 43 the editor's pointer hit tests (op 4301 planLinesHit, ops 4302 and 4303 boxes against a polygon, hit_tests.rs).
+//! module 44 the Hatch editor's preview lines (op 4401 segments, hatch_preview.rs).
+//! module 45 the Python script's 3D host answers (op 4501 box3, op 4502 solidVolumeArea, python_solids.rs).
+//! module 46 the Python script's 2D offset of a path and its area (op 4601 offset, op 4602 area, script_offset.rs).
 //! module 41 the Attribute Mapping tool's 3D maths (ops 4101 frameOf, 4102 coords, 4103 uvOf, 4104 dragChange, 4105 tileFromHit, attrmap3d.rs).
 //! module 61 the CAD plug-in LISP selection tests (ops 6101 windowInside, 6102 windowTouches, 6103 polygonEncloses, 6104 polygonCrosses, 6105 fenceHits, lisp_select.rs).
 //! module 62 the CAD plug-in LISP point input's TRANS (op 6201 transPoint, lisp_trans.rs).
@@ -79,6 +83,10 @@ pub mod guest_bulge;
 pub mod solid_tools;
 pub mod hdr_scanline;
 pub mod attrmap3d;
+pub mod hit_tests;
+pub mod hatch_preview;
+pub mod python_solids;
+pub mod script_offset;
 
 use rodeo_format::Value;
 
@@ -99,7 +107,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             _ => extract::call(own, input),
         },
         9 => match own {
-            1 => chain::call(own, input),
+            1..=3 => chain::call(own, input),
             _ => surface::call(own, input),
         },
         10 => solids3d::call(own, input),
@@ -138,6 +146,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         40 => mesh_pick::call(own, input),
         41 => attrmap3d::call(own, &input),
         42 => hdr_scanline::call(own, &input),
+        43 => hit_tests::call(own, input),
+        44 => hatch_preview::call(own, input),
+        45 => python_solids::call(own, input),
+        46 => script_offset::call(own, input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),
         95 => bvh_build::call(own, input),

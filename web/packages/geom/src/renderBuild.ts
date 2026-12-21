@@ -376,6 +376,37 @@ export function runsOfTriangles(index: ArrayLike<number> | null, count: number, 
   return out as Int32Array;
 }
 
+/**
+ * The distinct runs of a triangle list in order of their first triangle (a run below zero is -1, no run), and each
+ * triangle's slot in that list: the scene builder numbers each run's object at its slot, so the numbers come out as its
+ * per-triangle loop gives them. Module 86, op 8605.
+ */
+export function firstRuns(run: Int32Array): { uniq: Int32Array; slot: Int32Array } {
+  const out = wasm.call(8605, [run]);
+  if (out === NO_WASM) return firstRunsTs(run);
+  const o = out as Int32Array;
+  const n = o[0] as number;
+  return { uniq: o.slice(1, 1 + n), slot: o.slice(1 + n) };
+}
+
+export function firstRunsTs(run: Int32Array): { uniq: Int32Array; slot: Int32Array } {
+  const slotOf = new Map<number, number>();
+  const uniq: number[] = [];
+  const slot = new Int32Array(run.length);
+  for (let t = 0; t < run.length; t++) {
+    const raw = run[t] as number;
+    const r = raw < 0 ? -1 : raw;
+    let s = slotOf.get(r);
+    if (s === undefined) {
+      s = uniq.length;
+      uniq.push(r);
+      slotOf.set(r, s);
+    }
+    slot[t] = s;
+  }
+  return { uniq: Int32Array.from(uniq), slot };
+}
+
 /** The run that holds `item` by binary search over runs in order, or -1 (findRun's loop). */
 function findRun(starts: ArrayLike<number>, ends: ArrayLike<number>, item: number): number {
   let lo = 0;
