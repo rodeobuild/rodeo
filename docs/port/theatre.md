@@ -20,7 +20,7 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
 - [ ] 🟡 **ConnectCAD label sheet layout** — `web/src/features/theatre/connectcad/labelShapes.ts` — stage 59 (5901 labelPlaces, 5902 sheetFlags, in `label_sheet.rs`, `stage/src/labelSheet.ts`) — `web/packages/stage/src/labelSheetWasm.check.ts` — labelPlaces and sheetProblems routed; TS left: labelMarks and colourDigits (strings, the colour-code digits and the QR codes' wiring); label export and each preview (QR is routed)
 - [ ] 🟡 **ConnectCAD label export placement** — `web/src/features/theatre/connectcad/labels.ts` — stage 59 (5903 pageOutlines) — `web/packages/stage/src/labelSheetWasm.check.ts` — the page outlines and label cells routed; TS left: the label rectangles and text (labelMarks' geometry through each mark's transform); Create/Export Labels
 - [ ] 🟡 **ConnectCAD Check Drawing and renumber** — `web/src/features/theatre/connectcad/ccadChecks.ts` — stage 60 (6001 ringAround, 6002 grown, 6003 renumberIndexes, in `check_shapes.rs`, `stage/src/checkShapes.ts`) — `web/packages/stage/src/checkShapesWasm.check.ts` — routed: ringAround, grown, renumberOrder's order; TS left: findIssues over devices and circuits, repeats, statusRows, labelAt, letters and letterIndex (the strings, the groups and the labels)
-- [ ] 🟡 **ConnectCAD list compare** — `web/src/features/theatre/connectcad/lists.ts` — stage listShapes (no Rust) — — — compareList and endKey in `web/packages/stage/src/listShapes.ts` have no module; per Compare Cable List
+- [x] ✅ **ConnectCAD list compare** — `web/src/features/theatre/connectcad/lists.ts` — stage 61 (6101 compareList, in `list_compare.rs`, `stage/src/listShapes.ts`) — `web/packages/stage/src/listCompareWasm.check.ts` — compareList matches by codes the TypeScript interns (the ends, the numbers, the ids); endKey stays TypeScript (it is the string key itself); the has callback is asked in row order for the rows the drawing lacks
 - [ ] ⬜ **ConnectCAD report rows** — `web/src/features/theatre/connectcad/ccadReports.ts` — — — — cablePullRows, rackRows, circuitRows, deviceRows, partRows; one-off per report; ~150 lines
 - [ ] 🟡 **Shop cut list window** — `web/src/features/theatre/shop/cutListWindow.ts` — stage 52 (cutListOf routed) — `web/packages/stage/src/shopCutlistWasm.check.ts` — still asks cutStock, nestSheets and costOf one at a time per refresh; switch it to cutListOf
 - [x] ✅ **Shop flats** — `web/src/features/theatre/shop/flats.ts` — stage 52 — `web/packages/stage/src/shopFlatsWasm.check.ts` — re-exports only
@@ -76,6 +76,8 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
   pages 53.5 against 23.8 (the crossing of 40 small rectangles' origins and cells back out costs more than the loop).
 - Check Drawing (warm): renumberIndexes of 2,000 points 161 µs module against 103 TypeScript (the points cross and the
   order comes back as indexes); ringAround of 20 points 2.4 µs against 1.2 (a call per issue, so it is small either way).
+- Compare Cable List (300 circuits): compareList 215 µs module against 166 TypeScript. The matching is cheap; the
+  module's time is the codes' Maps in TypeScript (the strings intern once per call) plus the crossing back.
 - DMX patch: patchIssues of 2,000 rows 0.79 ms against 0.56 in TypeScript (the module's events are replayed into Sets in
   TS); freeStart 0.084 against 0.059 (rows cross); universeCells level.
 - Scene transitions: posesAt of 40 pieces 6.7 µs against 3.9; a single overlap of two quads 0.73 µs against 0.30 (the
