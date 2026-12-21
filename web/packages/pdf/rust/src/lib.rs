@@ -27,6 +27,7 @@
 //!  162 [id, n, options, cmapTexts]: page(n) of an open file, or { needs: [CMap names] } (document.rs)
 //!  163 [id]: close an open file
 //!  254 nearestColours(palette, colours): the palette index nearest each colour (palette.rs)
+//!  255 placeCorners(xyz, [yUp, mm]): a flat mesh part's corners in millimetres, y up turned to z up (place.rs)
 //!  200 to 249 the writer (write.rs): 201 infoString(text), 202 writePdf(pages, images, title, version, textFonts, groups),
 //!   203 PdfText's calls in order (pdf_text.rs), 204 glyphWidth, 205 winAnsiExtraNames, 206 cyrillicName
 
@@ -60,6 +61,7 @@ pub mod picture_mask;
 pub mod page_ops;
 pub mod page_parts;
 pub mod palette;
+pub mod place;
 pub mod painter;
 pub mod painter_pictures;
 pub mod painter_annotations;
@@ -193,6 +195,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let colours = input.at(1).nums().unwrap_or_default();
             Ok(rodeo_format::Value::Nums(palette::nearest(&palette, &colours)))
         }
+        255 => Ok(place::place_corners_value(&input)),
         _ => Err(format!("no operation {op}")),
     }
 }
