@@ -44,13 +44,13 @@ callWasm.call = (op: number, input: unknown): unknown => {
   return realCall(op, input);
 };
 // transPoint now answers on the fast lane (wasm.fast), so the same counts and the strict hand-off apply there
-const realFast = wasm.fast.bind(wasm);
-(wasm as unknown as { fast: unknown }).fast = (op: number, input: ArrayLike<number>, strict = false): unknown => {
-  if (op !== 6201) return realFast(op, input, strict);
+const realFastInto = wasm.fastInto.bind(wasm);
+(wasm as unknown as { fastInto: unknown }).fastInto = (op: number, input: ArrayLike<number>, out: Float64Array, strict = false): number => {
+  if (op !== 6201) return realFastInto(op, input, out, strict);
   moduleCalls++;
-  if (strictOn) return realFast(op, input, true);
-  const r = realFast(op, input, false);
-  if (r === NO_WASM) handOffs++;
+  if (strictOn) return realFastInto(op, input, out, true);
+  const r = realFastInto(op, input, out, false);
+  if (r < 0) handOffs++;
   return r;
 };
 

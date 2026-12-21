@@ -133,12 +133,13 @@ export function inDrawing(at: Pt, angle: number, p: Pt): Pt {
   DRAWING_IN[2] = angle;
   DRAWING_IN[3] = p.x;
   DRAWING_IN[4] = p.y;
-  const f = wasm.fast(2003, DRAWING_IN);
-  if (f === NO_WASM) return inDrawingTs(at, angle, p);
-  return { x: f[0]!, y: f[1]! };
+  const k = wasm.fastInto(2003, DRAWING_IN, DRAWING_OUT);
+  if (k < 0) return inDrawingTs(at, angle, p);
+  return { x: DRAWING_OUT[0]!, y: DRAWING_OUT[1]! };
 }
-/** inDrawing's five numbers for the fast lane, kept from call to call. */
+/** inDrawing's five numbers and its two answers for the fast lane, kept from call to call. */
 const DRAWING_IN = new Float64Array(5);
+const DRAWING_OUT = new Float64Array(2);
 
 /** inDrawing's TypeScript body (the one that runs without stage.wasm). */
 export function inDrawingTs(at: Pt, angle: number, p: Pt): Pt {
@@ -165,13 +166,14 @@ export function gridFromClicks(a: Pt, b: Pt, c: Pt, edge: boolean): GridPlacemen
   CLICKS_IN[4] = c.x;
   CLICKS_IN[5] = c.y;
   CLICKS_IN[6] = edge ? 1 : 0;
-  const f = wasm.fast(2002, CLICKS_IN);
-  if (f === NO_WASM) return gridFromClicksTs(a, b, c, edge);
-  if (f.length === 1) return null;
-  return { center: { x: f[0]!, y: f[1]! }, angle: f[2]!, widthX: f[3]!, widthY: f[4]! };
+  const k = wasm.fastInto(2002, CLICKS_IN, CLICKS_OUT);
+  if (k < 0) return gridFromClicksTs(a, b, c, edge);
+  if (k === 1) return null;
+  return { center: { x: CLICKS_OUT[0]!, y: CLICKS_OUT[1]! }, angle: CLICKS_OUT[2]!, widthX: CLICKS_OUT[3]!, widthY: CLICKS_OUT[4]! };
 }
-/** gridFromClicks' seven numbers for the fast lane, kept from call to call. */
+/** gridFromClicks' seven numbers and its five answers for the fast lane, kept from call to call. */
 const CLICKS_IN = new Float64Array(7);
+const CLICKS_OUT = new Float64Array(5);
 
 /** gridFromClicks' TypeScript body (the one that runs without stage.wasm). */
 export function gridFromClicksTs(a: Pt, b: Pt, c: Pt, edge: boolean): GridPlacement | null {

@@ -47,12 +47,13 @@ export function transPoint(p: V3, from: V3 | null, to: V3 | null): V3 {
   f[8] = to?.[2] ?? 0;
   f[9] = from === null ? 0 : 1;
   f[10] = to === null ? 0 : 1;
-  const r = wasm.fast(6201, f);
-  if (r === NO_WASM) return transPointTs(p, from, to);
-  return [r[0] ?? 0, r[1] ?? 0, r[2] ?? 0];
+  const k = wasm.fastInto(6201, f, TRANS_OUT);
+  if (k < 0) return transPointTs(p, from, to);
+  return [TRANS_OUT[0]!, TRANS_OUT[1]!, TRANS_OUT[2]!];
 }
-/** transPoint's eleven numbers for the fast lane, kept from call to call. */
+/** transPoint's eleven numbers and three answers for the fast lane, kept from call to call. */
 const TRANS_IN = new Float64Array(11);
+const TRANS_OUT = new Float64Array(3);
 
 export function transPointTs(p: V3, from: V3 | null, to: V3 | null): V3 {
   const world = from === null ? p : ocsToWorldTs(p, from);

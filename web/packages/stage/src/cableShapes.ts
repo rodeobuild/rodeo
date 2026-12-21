@@ -101,6 +101,8 @@ export function pathLength(pts: readonly Pt[]): number {
 
 /** The fast lane's numbers for the cable maths, kept from call to call: `n` of them, as a view of the buffer. */
 let CABLE_IN = new Float64Array(64);
+/** nearestAlong's three answers, kept from call to call. */
+const NEAREST_OUT = new Float64Array(3);
 function cableIn(n: number): Float64Array {
   if (CABLE_IN.length < n) CABLE_IN = new Float64Array(Math.max(n, 2 * CABLE_IN.length));
   return CABLE_IN.subarray(0, n);
@@ -144,9 +146,9 @@ export function nearestAlong(pts: readonly Pt[], closed: boolean, p: Pt): { d: n
   buf[1 + 2 * n] = closed ? 1 : 0;
   buf[2 + 2 * n] = p.x;
   buf[3 + 2 * n] = p.y;
-  const f = wasm.fast(2604, buf);
-  if (f === NO_WASM) return nearestAlongTs(pts, closed, p);
-  return { d: f[0]!, at: at(f[1]!, f[2]!) };
+  const k = wasm.fastInto(2604, buf, NEAREST_OUT);
+  if (k < 0) return nearestAlongTs(pts, closed, p);
+  return { d: NEAREST_OUT[0]!, at: at(NEAREST_OUT[1]!, NEAREST_OUT[2]!) };
 }
 
 /** nearestAlong's TypeScript body (the one that runs without stage.wasm). */
