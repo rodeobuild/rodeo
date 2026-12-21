@@ -9,7 +9,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
-import { box, circleRing, planDashes, planPoly, planText, pt, prism, rectRing, slopedPrism, type Face, type PlanItem, type SolidPart } from "./kit.ts";
+import { faceAt, box, circleRing, planDashes, planPoly, planText, pt, prism, rectRing, slopedPrism, type Face, type PlanItem, type SolidPart } from "./kit.ts";
 import { wasm } from "./wasm.ts";
 
 export const CHIMNEY_CAPS = ["Corbelled", "Flat Slab", "None"] as const;
@@ -279,7 +279,7 @@ function chimneyFromWire(w: WireChimney, i: ChimneyInput): ChimneyGeometry {
     const faces: Face[] = [];
     for (let j = 0; j < w.parts[k + 2]; j++) {
       const len = lens[face++];
-      faces.push(Array.from(coords.subarray(at, at + len)));
+      faces.push(faceAt(coords, at, len));
       at += len;
     }
     parts.push({ role: w.parts[k], mat: w.parts[k + 1], faces });

@@ -10,7 +10,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
-import { arcPoints, boundsOf, box, circleRing, cylinder, planDashes, planLine, planPoly, planText, prism, pt, rectRing, ringArea, type Face, type PlanItem, type SolidPart } from "./kit.ts";
+import { faceAt, arcPoints, boundsOf, box, circleRing, cylinder, planDashes, planLine, planPoly, planText, prism, pt, rectRing, ringArea, type Face, type PlanItem, type SolidPart } from "./kit.ts";
 import { wasm } from "./wasm.ts";
 
 /** The shapes, in the order the kind lists them (a shape's index is the number the module reads); a shape it does not know is built as Rectangular. */
@@ -186,22 +186,22 @@ export function columnGeometryTs(i: ColumnInput): ColumnGeometry {
 
 /** The numbers the module reads: the shape's index (-1 for one it does not know), the Bottom, Height, Width, Depth, Diameter, sides, Web, Flange, the base and capital (their heights and sizes, 0 where off) and the scale. */
 export function columnNumbers(i: ColumnInput): Float64Array {
-  return Float64Array.from([
-    COLUMN_SHAPES.indexOf(i.shape as (typeof COLUMN_SHAPES)[number]),
-    i.bottom,
-    i.height,
-    i.width,
-    i.depth,
-    i.diameter,
-    Math.round(i.sides),
-    i.web,
-    i.flange,
-    i.baseHeight,
-    i.baseSize,
-    i.capHeight,
-    i.capSize,
-    i.scale,
-  ]);
+  const a = new Float64Array(14);
+  a[0] = COLUMN_SHAPES.indexOf(i.shape as (typeof COLUMN_SHAPES)[number]);
+  a[1] = i.bottom;
+  a[2] = i.height;
+  a[3] = i.width;
+  a[4] = i.depth;
+  a[5] = i.diameter;
+  a[6] = Math.round(i.sides);
+  a[7] = i.web;
+  a[8] = i.flange;
+  a[9] = i.baseHeight;
+  a[10] = i.baseSize;
+  a[11] = i.capHeight;
+  a[12] = i.capSize;
+  a[13] = i.scale;
+  return a;
 }
 
 /** The module's answer (op 3701), as the wire gives it. */
@@ -223,8 +223,8 @@ interface WirePlanOp {
 
 /** The column's geometry from the module's answer. */
 function columnFromWire(w: WireColumn, i: ColumnInput): ColumnGeometry {
-  const coords = Float64Array.from(w.coords);
-  const lens = Float64Array.from(w.faceLens);
+  const coords = w.coords;
+  const lens = w.faceLens;
   const parts: Part[] = [];
   let face = 0;
   let at = 0;
@@ -232,19 +232,19 @@ function columnFromWire(w: WireColumn, i: ColumnInput): ColumnGeometry {
     const faces: Face[] = [];
     for (let j = 0; j < w.parts[k + 1]; j++) {
       const len = lens[face++];
-      faces.push(Array.from(coords.subarray(at, at + len)));
+      faces.push(faceAt(coords, at, len));
       at += len;
     }
     parts.push({ role: w.parts[k], faces });
   }
   const items: PlanItem[] = w.plan.map((o) => {
-    const a = Float64Array.from(o.pts);
+    const a = o.pts;
     const points: Pt[] = [];
-    for (let k = 0; k < a.length; k += 2) points.push({ x: a[k], y: a[k + 1] });
+    for (let k = 0; k < a.length; k += 2) points.push({ x: a[k]!, y: a[k + 1]! });
     if (o.op === 1) return planPoly(points, true, sectionInk(i.tint));
     if (o.op === 2) return planPoly(points, true, HOLE_INK);
     // a dashed run: planDashes' item, its hidden gaps as the module gives them
-    return { shape: { kind: "polyline", points, closed: false, hidden: Array.from(Float64Array.from(o.hidden!)) }, weight: DASH_INK.weight, fill: null };
+    return { shape: { kind: "polyline", points, closed: false, hidden: Array.from(o.hidden!) }, weight: DASH_INK.weight, fill: null };
   });
   return finish(i, parts, items, w.area);
 }

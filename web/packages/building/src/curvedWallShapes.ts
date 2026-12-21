@@ -7,7 +7,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
-import { planLine, planPoly, planText, prism, pt, type Face, type PlanItem } from "./kit.ts";
+import { faceAt, planLine, planPoly, planText, prism, pt, type Face, type PlanItem } from "./kit.ts";
 import { wasm } from "./wasm.ts";
 
 /** The centre line's arc: its centre and radius, the angle it starts at, and the angle it sweeps (negative: clockwise seen from above). */
@@ -345,7 +345,7 @@ function curvedFromWire(o: WireCurvedWall, w: CurvedWallInput): CurvedWallGeomet
     const faces: Face[] = [];
     for (let j = 0; j < o.counts[li]; j++) {
       const len = lens[face++];
-      faces.push(Array.from(coords.subarray(at, at + len)));
+      faces.push(faceAt(coords, at, len));
       at += len;
     }
     solids.push(faces);

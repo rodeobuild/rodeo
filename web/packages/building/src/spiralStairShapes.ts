@@ -7,7 +7,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
-import { arcPoints, circleRing, cylinder, mirroredY, planDashes, planLine, planPoly, prism, pt, rectRing, roundBar, type Face, type P3, type PlanItem } from "./kit.ts";
+import { faceAt, arcPoints, circleRing, cylinder, mirroredY, planDashes, planLine, planPoly, prism, pt, rectRing, roundBar, type Face, type P3, type PlanItem } from "./kit.ts";
 import { wasm } from "./wasm.ts";
 
 /** degrees each tread runs on past the next one's front edge */
@@ -227,7 +227,7 @@ function spiralFromWire(w: WireSpiral, i: SpiralInput): SpiralGeometry {
     const faces: Face[] = [];
     for (let j = 0; j < w.partCounts[k]; j++) {
       const len = lens[face++];
-      faces.push(Array.from(coords.subarray(at, at + len)));
+      faces.push(faceAt(coords, at, len));
       at += len;
     }
     parts.push({ part: PART_NAMES[w.partCodes[k]], faces });

@@ -8,7 +8,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
-import { box, cylinder, planArc, planPoly, planText, prism, pt, roundBar, type Face, type PlanItem, type SolidPart } from "./kit.ts";
+import { faceAt, box, cylinder, planArc, planPoly, planText, prism, pt, roundBar, type Face, type PlanItem, type SolidPart } from "./kit.ts";
 import { wasm } from "./wasm.ts";
 
 /** A type's usual [width, depth, height]: a WC's seat height, a basin's rim, a bath's depth. */
@@ -431,7 +431,7 @@ function sanitaryFromWire(w: WireSanitary, i: SanitaryInput): SanitaryGeometry {
     const faces: Face[] = [];
     for (let j = 0; j < w.parts[k + 2]; j++) {
       const len = lens[face++];
-      faces.push(Array.from(coords.subarray(at, at + len)));
+      faces.push(faceAt(coords, at, len));
       at += len;
     }
     parts.push({ role: w.parts[k], mat: w.parts[k + 1], faces });
