@@ -12,7 +12,7 @@ import { followEdits, registerPluginDrivers, type PluginDriver, type PluginWidge
 import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { spaceOf } from "@rodeo.build/site/planShapes";
 import { layerScaleOf, SPACE_FORMAT, spacesOn, recordFormat, type SpaceGroup } from "./spaces.ts";
-import { labelPoint } from "@rodeo.build/building/spaceDraw";
+import { labelPointWorld } from "@rodeo.build/building/spaceDraw";
 import { F, frameOf, measured, nameOf, signedArea, spaceOf as spaceObjectOf } from "@rodeo.build/vwx/space";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -91,7 +91,7 @@ function objectNode(doc: VwxDocument, sp: SpaceGroup, layerId: string): SpaceNod
     department: space.text(F.department).trim(),
     order: space.num(F.matrixOrder),
     area: measured(space, F.area, doc.info.units) || Math.abs(signedArea(sp.ring)),
-    at: frame.toWorld(labelPoint(space, sp.ring.map(frame.toLocal))),
+    at: frame.toWorld(labelPointWorld(space, sp.ring, frame.toLocal)),
     ring: sp.ring,
     layerId,
     fill: a ? { fillPattern: a.fillPattern, fillFore: a.fillFore, fillBack: a.fillBack, fillOpacity: a.fillOpacity } : UNFILLED,

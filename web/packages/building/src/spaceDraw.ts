@@ -9,7 +9,7 @@
 
 import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { labelParts } from "./spaceLabel.ts";
-import { labelPointOf } from "./spaceFigures.ts";
+import { labelPointOf, labelPointOnDrawing } from "./spaceFigures.ts";
 import { boundaryOf, F, figureValues, figuresOf, frameOf, keptBoundaries, measured, netBoundaryOf, setBoundary, setRing, setSpaceValues, signedArea, spaceOf, storedFigures, type Space, type SpaceFigures } from "@rodeo.build/vwx/space";
 import { prismFaces, volumeSpan } from "@rodeo.build/vwx/spaceVolume";
 
@@ -43,6 +43,11 @@ function scaleOf(s: EditSession, layerId: string): number {
 /** Where Space `sp`'s label sits, in its own frame: its handle when that lies in the room, else the room's centroid (spaceFigures.ts). */
 export function labelPoint(sp: Space, local: readonly Pt[]): Pt {
   return labelPointOf({ x: sp.num(F.labelX), y: sp.num(F.labelY) }, local);
+}
+
+/** labelPoint for a Space whose ring is still on the drawing (`world`): `toLocal` carries each corner into its frame as it is filled, no local ring made. */
+export function labelPointWorld(sp: Space, world: readonly Pt[], toLocal: (q: Pt) => Pt): Pt {
+  return labelPointOnDrawing({ x: sp.num(F.labelX), y: sp.num(F.labelY) }, world, toLocal);
 }
 
 /**

@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import type { Pt } from "@rodeo.build/vwx";
 import { wasm } from "./wasm.ts";
 import { flatRing } from "./wallPolys.ts";
-import { labelPointOf, labelPointTs, roomFigures, roomFiguresTs } from "./spaceFigures.ts";
+import { labelPointOf, labelPointOnDrawing, labelPointTs, roomFigures, roomFiguresTs } from "./spaceFigures.ts";
 
 let failures = 0;
 let cases = 0;
@@ -138,6 +138,26 @@ for (let k = 0; k < 300; k++) {
   cases += 2;
   check(same(roomFigures(ring), wasm.strict(4101, [flatRing(ring)])), `routed roomFigures ${k} differs from the module`);
   check(same(labelPointOf(handle, ring), wasm.strict(4102, [Float64Array.from([handle.x, handle.y]), flatRing(ring)])), `routed labelPoint ${k} differs from the module`);
+}
+
+// labelPointOnDrawing: the ring still on the drawing, each corner carried by a frame's toLocal into the fast lane's buffer;
+// the same answer as labelPointTs on the carried ring, and as the module's own call on it
+for (let k = 0; k < 300; k++) {
+  const r = prng(43100 + k);
+  const local = randomRing(r);
+  const handle = randomHandle(r, local);
+  const ang = r() * 6.283;
+  const c = Math.cos(ang);
+  const n = Math.sin(ang);
+  const at = pt(f1(r, -5000, 5000), f1(r, -5000, 5000));
+  // the inverse of the frame: a drawing ring whose local corners are `local`, so toLocal maps it back to them
+  const world = local.map((q) => pt(at.x + c * q.x + n * q.y, at.y - n * q.x + c * q.y));
+  const toLocal = (q: Pt): Pt => ({ x: (q.x - at.x) * c + (q.y - at.y) * n, y: -(q.x - at.x) * n + (q.y - at.y) * c });
+  const carried = world.map(toLocal);
+  cases += 3;
+  check(same(labelPointOnDrawing(handle, world, toLocal), labelPointTs(handle, carried)), `labelPointOnDrawing ${k} differs from labelPointTs`);
+  check(same(labelPointOnDrawing(handle, world, toLocal), wasm.strict(4102, [Float64Array.from([handle.x, handle.y]), flatRing(carried)])), `labelPointOnDrawing ${k} differs from the module`);
+  check(same(labelPointOnDrawing(handle, world, toLocal), labelPointOf(handle, carried)), `labelPointOnDrawing ${k} differs from labelPointOf`);
 }
 
 // not an empty comparison: a rectangle of 4000 by 3000 has area 12e6, perimeter 14000, length 4000, width 3000
