@@ -4,6 +4,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
 import { pointInPolygonTs } from "@rodeo.build/geom/geom";
+import { askHeld } from "./heldGround.ts";
 import { along, boxOf, flatPts2, flatPts3, heightLookup, padHeight, surfaceBehind, surfaceOfTs, type HeightAt, type Pt3, type SiteModifier, type Surface } from "./siteModelShapes.ts";
 import { wasm } from "./wasm.ts";
 
@@ -108,11 +109,10 @@ function batterReach(from: Pt, out: Pt, z: number, slope: number, offset: number
 export function limitsAround(pad: SiteModifier, heightAt: HeightAt, o: LimitOptions): Pt[] | null {
   const surface = surfaceBehind(heightAt);
   if (surface) {
-    const out = wasm.call(112, [
+    // the surface's ground is held in the module (heldGround.ts), so a pad sends its own numbers only
+    const out = askHeld(surface, 2903, [
       flatPts2(pad.ring),
       Float64Array.of(pad.elevation, pad.slope, pad.slopeAngle),
-      flatPts3(surface.points),
-      surface.triangles,
       Float64Array.of(o.offset, o.slope === null ? 0 : 1, o.slope ?? 0, o.increment === null ? 0 : 1, o.increment ?? 0),
     ]);
     if (out !== NO_WASM) {
@@ -331,7 +331,8 @@ export function stationsOfTs(line: readonly Pt[]): number[] {
 export function sectionProfile(line: readonly Pt[], heightAt: HeightAt, samples = 800): ProfilePoint[] {
   const surface = surfaceBehind(heightAt);
   if (surface && line.length) {
-    const out = wasm.call(109, [flatPts2(line), flatPts3(surface.points), surface.triangles, samples]);
+    // the surface's ground is held in the module (heldGround.ts): a profile sends its line and samples only
+    const out = askHeld(surface, 2904, [flatPts2(line), samples]);
     if (out !== NO_WASM) {
       // the stations, then the heights (NaN where the surface has none)
       const f = out as Float64Array;

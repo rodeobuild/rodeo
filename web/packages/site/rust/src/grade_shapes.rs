@@ -236,6 +236,11 @@ fn slope_text(input: &Value) -> Result<Value, String> {
     let mode = num(input.at(0))?;
     let slope = num(input.at(1))?;
     let digits = num(input.at(2))?;
+    Ok(Value::Str(text_of(mode, slope, digits)?))
+}
+
+/// slopeText's answer: the slope in the mode's unit, to the digits (the TypeScript's toFixed).
+fn text_of(mode: f64, slope: f64, digits: f64) -> Result<String, String> {
     if !(digits >= 0.0 && digits <= 100.0 && digits.fract() == 0.0) {
         return hand_off("the digits are a whole number from 0 to 100");
     }
@@ -246,7 +251,22 @@ fn slope_text(input: &Value) -> Result<Value, String> {
         m if m == 3.0 => 1.0 / slope,
         _ => return hand_off("a slope mode is 0 to 3"),
     };
-    Ok(Value::Str(js::to_fixed(v, digits as u32)))
+    Ok(js::to_fixed(v, digits as u32))
+}
+
+/// The fast lane (lib.rs `fast`): slopeText (own 8) with the mode, slope and digits as numbers. The answer is the text's
+/// bytes as numbers (the TypeScript turns them back into the string); a non-finite number or a hand-off is left to it.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    if own != 8 || input.len() != 3 || !input.iter().all(|x| x.is_finite()) {
+        return false;
+    }
+    match text_of(input[0], input[1], input[2]) {
+        Ok(s) => {
+            out.extend(s.bytes().map(|b| b as f64));
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {

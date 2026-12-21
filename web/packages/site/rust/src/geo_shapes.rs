@@ -60,7 +60,13 @@ struct Consts {
     stretch: f64,
 }
 
-fn consts() -> Consts {
+/// The series constants, computed once (they are the same every call; a single point's call paid for them each time).
+fn consts() -> &'static Consts {
+    static K: std::sync::OnceLock<Consts> = std::sync::OnceLock::new();
+    K.get_or_init(consts_now)
+}
+
+fn consts_now() -> Consts {
     let n = F / (2.0 - F);
     let p = |x: f64, k: f64| js::pow(x, k);
     let rect = (A / (1.0 + n)) * (1.0 + (n * n) / 4.0 + p(n, 4.0) / 64.0 + p(n, 6.0) / 256.0);
@@ -190,19 +196,52 @@ fn unprojected(kc: &Consts, g: &Geo, p: P) -> Ll {
     tm_inverse(kc, p, zone * 6.0 - 183.0, UTM_K, UTM_EAST, if south { UTM_SOUTH } else { 0.0 })
 }
 
-/** eastNorth in geoShapes.ts: a drawing point's (mm) easting and northing. */
-fn east_north(kc: &Consts, g: &Geo, p: P) -> P {
+/// The georef's own frame: its origin's projection and the cosine and sine of its north. They depend on the georef alone,
+/// so the last one is kept (a gesture or a batch asks many points of the same georef); the values are the same to the bit.
+#[derive(Clone, Copy, PartialEq)]
+struct Frame {
+    lat: u64,
+    lon: u64,
+    north: u64,
+    system: u8,
+    zone: Option<u64>,
+    south: Option<bool>,
+}
+
+thread_local! {
+    static LAST_FRAME: std::cell::Cell<Option<(Frame, P, f64, f64)>> = const { std::cell::Cell::new(None) };
+}
+
+fn frame_of(kc: &Consts, g: &Geo) -> (P, f64, f64) {
+    let key = Frame {
+        lat: g.lat.to_bits(),
+        lon: g.lon.to_bits(),
+        north: g.north.to_bits(),
+        system: g.system,
+        zone: g.zone.map(f64::to_bits),
+        south: g.south,
+    };
+    if let Some((k, o, c, s)) = LAST_FRAME.with(|f| f.get()) {
+        if k == key {
+            return (o, c, s);
+        }
+    }
     let o = projected(kc, g, Ll { lat: g.lat, lon: g.lon });
     let c = js::cos(g.north * RAD);
     let s = js::sin(g.north * RAD);
+    LAST_FRAME.with(|f| f.set(Some((key, o, c, s))));
+    (o, c, s)
+}
+
+/** eastNorth in geoShapes.ts: a drawing point's (mm) easting and northing. */
+fn east_north(kc: &Consts, g: &Geo, p: P) -> P {
+    let (o, c, s) = frame_of(kc, g);
     P { x: o.x + (p.x * c - p.y * s) / 1000.0, y: o.y + (p.x * s + p.y * c) / 1000.0 }
 }
 
 /** drawingAtEastNorth in geoShapes.ts. */
 fn drawing_at_east_north(kc: &Consts, g: &Geo, en: P) -> P {
-    let o = projected(kc, g, Ll { lat: g.lat, lon: g.lon });
-    let c = js::cos(g.north * RAD);
-    let s = js::sin(g.north * RAD);
+    let (o, c, s) = frame_of(kc, g);
     let e = (en.x - o.x) * 1000.0;
     let m = (en.y - o.y) * 1000.0;
     P { x: e * c + m * s, y: -e * s + m * c }
@@ -628,4 +667,51 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         }
         _ => Err(format!("no geo operation {own}")),
     }
+}
+
+/// The fast lane (lib.rs `fast`): the one-point forms, ops 2007 to 2009 and 2014 to 2016, with the georef's eight numbers
+/// then the point's two (input length 10, the TypeScript's flatGeo then the point). The same functions as the general
+/// call, so the answers are the same to the bit; a non-finite number is left to the TypeScript (false).
+pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    if input.len() != 10 || !input.iter().all(|x| x.is_finite()) {
+        return false;
+    }
+    let g = Geo {
+        lat: input[0],
+        lon: input[1],
+        north: input[2],
+        system: input[3] as u8,
+        zone: if input[5] != 0.0 { Some(input[4]) } else { None },
+        south: if input[7] != 0.0 { Some(input[6] != 0.0) } else { None },
+    };
+    let (a, b) = (input[8], input[9]);
+    let kc = consts();
+    match op {
+        2007 => {
+            let e = east_north(kc, &g, P { x: a, y: b });
+            out.extend_from_slice(&[e.x, e.y]);
+        }
+        2008 => {
+            let l = drawing_to_geo(kc, &g, P { x: a, y: b });
+            out.extend_from_slice(&[l.lat, l.lon]);
+        }
+        2009 => {
+            let d = geo_to_drawing(kc, &g, Ll { lat: a, lon: b });
+            out.extend_from_slice(&[d.x, d.y]);
+        }
+        2014 => {
+            let p = projected(kc, &g, Ll { lat: a, lon: b });
+            out.extend_from_slice(&[p.x, p.y]);
+        }
+        2015 => {
+            let l = unprojected(kc, &g, P { x: a, y: b });
+            out.extend_from_slice(&[l.lat, l.lon]);
+        }
+        2016 => {
+            let p = drawing_at_east_north(kc, &g, P { x: a, y: b });
+            out.extend_from_slice(&[p.x, p.y]);
+        }
+        _ => return false,
+    }
+    true
 }

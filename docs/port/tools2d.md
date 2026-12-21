@@ -70,7 +70,7 @@ marker tools.
 
 ## Weak points
 
-- Geographic gesture batches (site.wasm 2007 to 2009) on 65 points: module 0.045 ms against TypeScript 0.035 ms (0.78x), the list's marshalling costs more than the arithmetic. Kept, as asked: one call per gesture.
+- Resolved 2026-12-21: geographic gesture batches (site.wasm 2007 to 2009) on 65 points: drawingToGeoMany 0.0219 ms module against 0.0351 TypeScript; geoToDrawingMany 0.0260 against 0.0364; eastNorthMany 0.0026 against 0.0179 (the georef frame is kept between calls, so a gesture computes it once).
 - Double lines, ringOrder on two outlines of 10,000 points: TypeScript 89 us, module 101 us. The module is level, and the pack costs as much as the areas; kept for parity.
 - Grip reshape, a rectangle: TypeScript 793 ns, module 807 ns. The module is no faster for a four-corner test; kept for parity.
 - Custom shape boundsOf, 2,000 points: TypeScript 3.5 us, module 64 us. The points are packed into a Float64Array per call, which costs more than the bounds; kept for parity, not yet profiled.

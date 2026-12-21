@@ -8,7 +8,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
 import { pt } from "../draw.ts";
 import { unit } from "../soilBoundaries.ts";
-import { wasm } from "../wasm.ts";
+import { fastKept } from "../wasm.ts";
 
 /** A water table's triangle and line: its height on paper, and the triangle's radius. */
 export interface ColumnInput {
@@ -102,9 +102,9 @@ export function columnFrame(s: ColumnInput): ColumnFrame {
   const flat: number[] = [s.width, s.mmPerMetre, s.total, s.axisX, s.tick, s.labelX, s.gap, s.blockH, s.base, s.grass ? 1 : 0, s.ticks.length];
   for (const t of s.ticks) flat.push(t.depth, t.major ? 1 : 0);
   flat.push(s.water ? 1 : 0, s.water?.y ?? 0, s.water?.radius ?? 0, s.boundaryEnds.length - 1, ...s.boundaryEnds);
-  const out = wasm.call(5101, [Float64Array.from(flat)]);
+  const out = fastKept(5101, flat);
   if (out === NO_WASM) return columnFrameTs(s);
-  return decodeColumn(out as Float64Array, s);
+  return decodeColumn(out, s);
 }
 
 /** The module's answer, decoded (see soil_column.rs for the layout). */

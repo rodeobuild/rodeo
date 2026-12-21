@@ -14,7 +14,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { flatPts2, flatPts3, heightLookup, surfaceOfTs, type Surface } from "./siteModelShapes.ts";
-import { pointAtStationTs, ringCrossesTs, sectionProfileTs, sectionStationsTs, stationsOfTs } from "./siteGrading.ts";
+import { pointAtStationTs, ringCrossesTs, sectionProfile, sectionProfileTs, sectionStationsTs, stationsOfTs } from "./siteGrading.ts";
 
 let failures = 0;
 let cases = 0;
@@ -204,7 +204,9 @@ function timed(label: string, fn: () => unknown, reps: number): number {
   return best;
 }
 const tsProfile = timed("sectionProfile 800 samples, TypeScript", () => sectionProfileTs(bigLine, bigAt, 800), 7);
-const modProfile = timed("sectionProfile 800 samples, module (grid rebuilt per call)", () => wasm.strict(109, [flatPts2(bigLine), flatPts3(big.points), big.triangles, 800]), 7);
+// the routed call, as the editor makes it: the surface is held in the module (heldGround.ts), a profile sends its line only
+const modProfile = timed("sectionProfile 800 samples, module (routed, surface held)", () => sectionProfile(bigLine, bigAt, 800), 7);
+check(wasm.warm(2904), "the held sectionProfile ran in the module (op 2904)");
 console.log(`times: sectionProfile ${(tsProfile / modProfile).toFixed(2)}x (TypeScript over module)`);
 void handedBack;
 

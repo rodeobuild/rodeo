@@ -61,6 +61,26 @@ export function heightsAtHeld(surface: Surface, pts: readonly Pt[]): (number | n
   return out !== NO_WASM && typeof out !== "number" ? (out as (number | null)[]) : heightsAt(surface, pts);
 }
 
+/**
+ * Asks a held form (module 29, ops 2903 and 2904: limitsAround and sectionProfile read the ground kept under the surface's
+ * key) with the surface's key first and `rest` after it. The surface is held here when the module does not hold it yet,
+ * and asked once more. NO_WASM when the module cannot answer (the caller's TypeScript body does).
+ */
+export function askHeld(surface: Surface, op: number, rest: unknown[]): unknown {
+  let key = keyOf.get(surface);
+  if (key === undefined) {
+    key = newHeldGroundKey();
+    keyOf.set(surface, key);
+    registry.register(surface, key);
+  }
+  let out = wasm.call(op, [key, ...rest]);
+  if (out === -1) {
+    if (wasm.call(HOLD_OP, [key, flatPts3(surface.points), surface.triangles]) === NO_WASM) return NO_WASM;
+    out = wasm.call(op, [key, ...rest]);
+  }
+  return out;
+}
+
 /** Lets the module drop a surface's held ground, when the editor no longer uses the surface (its key goes with it). */
 export function dropHeldGround(surface: Surface): void {
   const key = keyOf.get(surface);

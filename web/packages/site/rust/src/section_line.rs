@@ -57,7 +57,12 @@ fn section_profile(input: &Value) -> Result<Value, String> {
         return Err(to_typescript("the line has no points"));
     }
     let ground = cached_ground(points, triangles)?;
-    let at = stations(&line);
+    profile_on(&line, &ground, samples)
+}
+
+/// sectionProfile on a surface's ground (held by held_ground.rs, or built by cached_ground).
+fn profile_on(line: &[P], ground: &Ground, samples: f64) -> Result<Value, String> {
+    let at = stations(line);
     let total = at[at.len() - 1];
     // `total / samples || 1`: a zero or NaN step is one unit
     let step = {
@@ -78,15 +83,31 @@ fn section_profile(input: &Value) -> Result<Value, String> {
         while k < parts {
             let t = k / parts;
             st.push(at[i] + len * t);
-            zs.push(height(&ground, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)?);
+            zs.push(height(ground, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)?);
             k += 1.0;
         }
     }
     let end = line[line.len() - 1];
     st.push(total);
-    zs.push(height(&ground, end.x, end.y)?);
+    zs.push(height(ground, end.x, end.y)?);
     st.extend(zs);
     Ok(Value::F64s(st))
+}
+
+/// sectionProfile on held ground (module 29, op 2904): input [key, line, samples], the surface held under key by
+/// held_ground.rs (its points and triangles sent once, not per call). The answer is sectionProfile's, or -1 when key is
+/// not held (the caller holds the surface and asks once more).
+pub fn held_profile(input: &Value) -> Result<Value, String> {
+    let key = crate::held_ground::key_at(input)?;
+    let line = line_of(input.at(1))?;
+    let samples = num(input.at(2))?;
+    if line.is_empty() {
+        return Err(to_typescript("the line has no points"));
+    }
+    match crate::held_ground::with_held(key, |g| profile_on(&line, g, samples)) {
+        None => Ok(Value::Num(-1.0)),
+        Some(answer) => answer,
+    }
 }
 
 /// pointAtStation (op 110): input [line, station].

@@ -332,7 +332,9 @@ pub struct Lookup {
     w: f64,
     h: f64,
     across: usize,
-    cells: HashMap<usize, Vec<usize>>,
+    /// the triangles of each cell, cell c's are items[starts[c]..starts[c + 1]] (in triangle order, as the cells were filled)
+    starts: Vec<usize>,
+    items: Vec<usize>,
 }
 
 pub(crate) fn floor_of(v: f64) -> f64 {
@@ -352,8 +354,8 @@ impl Lookup {
         if ci.is_nan() || cj.is_nan() {
             return None;
         }
-        let list = self.cells.get(&(ci as usize * self.across + cj as usize))?;
-        for &t in list {
+        let cell = ci as usize * self.across + cj as usize;
+        for &t in &self.items[self.starts[cell]..self.starts[cell + 1]] {
             let (a, b, c) = (points[triangles[t]], points[triangles[t + 1]], points[triangles[t + 2]]);
             let d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
             if d == 0.0 {
@@ -395,26 +397,41 @@ pub fn lookup_of(points: &[[f64; 3]], triangles: &[usize]) -> Option<Lookup> {
     }
     let across = across_f as usize;
     let clamp = |v: f64| js::min(across_f - 1.0, js::max(0.0, v));
-    let mut cells: HashMap<usize, Vec<usize>> = HashMap::new();
-    let mut t = 0;
-    while t < triangles.len() {
-        let (a, b, c) = (points[triangles[t]], points[triangles[t + 1]], points[triangles[t + 2]]);
-        let i0 = clamp(floor_of((js::min_of(&[a[0], b[0], c[0]]) - x0) / w));
-        let i1 = clamp(floor_of((js::max_of(&[a[0], b[0], c[0]]) - x0) / w));
-        let j0 = clamp(floor_of((js::min_of(&[a[1], b[1], c[1]]) - y0) / h));
-        let j1 = clamp(floor_of((js::max_of(&[a[1], b[1], c[1]]) - y0) / h));
-        let mut i = i0;
-        while i <= i1 {
-            let mut j = j0;
-            while j <= j1 {
-                cells.entry(i as usize * across + j as usize).or_default().push(t);
-                j += 1.0;
+    // the cells a triangle covers, as (cell, triangle) pairs: counted first, then filled in triangle order (a flat table,
+    // not a hash map: the lookup is the hot loop of every height the surface gives)
+    let cell_list = |visit: &mut dyn FnMut(usize, usize)| {
+        let mut t = 0;
+        while t < triangles.len() {
+            let (a, b, c) = (points[triangles[t]], points[triangles[t + 1]], points[triangles[t + 2]]);
+            let i0 = clamp(floor_of((js::min_of(&[a[0], b[0], c[0]]) - x0) / w));
+            let i1 = clamp(floor_of((js::max_of(&[a[0], b[0], c[0]]) - x0) / w));
+            let j0 = clamp(floor_of((js::min_of(&[a[1], b[1], c[1]]) - y0) / h));
+            let j1 = clamp(floor_of((js::max_of(&[a[1], b[1], c[1]]) - y0) / h));
+            let mut i = i0;
+            while i <= i1 {
+                let mut j = j0;
+                while j <= j1 {
+                    visit(i as usize * across + j as usize, t);
+                    j += 1.0;
+                }
+                i += 1.0;
             }
-            i += 1.0;
+            t += 3;
         }
-        t += 3;
+    };
+    let cells_n = across * across;
+    let mut starts = vec![0usize; cells_n + 1];
+    cell_list(&mut |cell, _| starts[cell + 1] += 1);
+    for c in 0..cells_n {
+        starts[c + 1] += starts[c];
     }
-    Some(Lookup { x0, y0, x1, y1, w, h, across, cells })
+    let mut fill = starts.clone();
+    let mut items = vec![0usize; starts[cells_n]];
+    cell_list(&mut |cell, t| {
+        items[fill[cell]] = t;
+        fill[cell] += 1;
+    });
+    Some(Lookup { x0, y0, x1, y1, w, h, across, starts, items })
 }
 
 /// The height of a surface at a place, as heightLookup's closure gives it: the grid of its triangles, built once.

@@ -5,7 +5,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { TideTurn } from "@rodeo.build/astro/tide";
-import { wasm } from "../wasm.ts";
+import { fastKept } from "../wasm.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -42,9 +42,16 @@ export function springsAndNeapsTs(turns: readonly TideTurn[]): Extremes {
 
 /** The springs and neaps of a span: site.wasm's answer, or springsAndNeapsTs when the module is not in (or hands it back). */
 export function springsAndNeaps(turns: readonly TideTurn[]): Extremes {
-  const out = wasm.call(4301, [Float64Array.from(turns, (t) => t.ms), Float64Array.from(turns, (t) => t.height), Float64Array.from(turns, (t) => (t.kind === "high" ? 0 : 1))]);
+  const count = turns.length;
+  const flat = new Float64Array(3 * count);
+  for (let i = 0; i < count; i++) {
+    flat[i] = turns[i]!.ms;
+    flat[count + i] = turns[i]!.height;
+    flat[2 * count + i] = turns[i]!.kind === "high" ? 0 : 1;
+  }
+  const out = fastKept(4301, flat);
   if (out === NO_WASM) return springsAndNeapsTs(turns);
-  const f = out as Float64Array;
+  const f = out;
   let at = 0;
   const n = f[at++]!;
   const springs: TideTurn[] = [];

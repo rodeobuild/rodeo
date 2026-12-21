@@ -7,7 +7,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
 import { pt } from "../draw.ts";
-import { wasm } from "../wasm.ts";
+import { fastKept } from "../wasm.ts";
 
 export type ShoreKind = "beach" | "wall" | "estuary";
 
@@ -150,10 +150,21 @@ export function decodeShore(f: Float64Array): ShoreFrame {
   };
 }
 
-/** The shore: site.wasm's answer (module 42, op 4201), or shoreFrameTs when the module is not in (or hands it back). */
+const SHORE_IN = new Float64Array(9);
+
+/** The shore: site.wasm's answer (module 42, op 4201, on the fast lane), or shoreFrameTs when the module is not in (or hands it back). */
 export function shoreFrame(lv: ShoreLevels, kind: ShoreKind, slope: number, crestSet: number, size: number): ShoreFrame {
   const kindCode = kind === "beach" ? 0 : kind === "wall" ? 1 : 2;
-  const out = wasm.call(4201, [kindCode, slope, crestSet, size, lv.mhws, lv.mhwn, lv.msl, lv.mlwn, lv.mlws]);
+  SHORE_IN[0] = kindCode;
+  SHORE_IN[1] = slope;
+  SHORE_IN[2] = crestSet;
+  SHORE_IN[3] = size;
+  SHORE_IN[4] = lv.mhws;
+  SHORE_IN[5] = lv.mhwn;
+  SHORE_IN[6] = lv.msl;
+  SHORE_IN[7] = lv.mlwn;
+  SHORE_IN[8] = lv.mlws;
+  const out = fastKept(4201, SHORE_IN);
   if (out === NO_WASM) return shoreFrameTs(lv, kind, slope, crestSet, size);
-  return decodeShore(out as Float64Array);
+  return decodeShore(out);
 }

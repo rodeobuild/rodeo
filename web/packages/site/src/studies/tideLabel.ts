@@ -120,11 +120,35 @@ export function placeInput(s: TideScene, str: string, size: number, anchor: Pt, 
     anchor.y,
     prefer,
     gap,
-    Float64Array.from(s.discs.flatMap((d) => [d.c.x, d.c.y, d.r])),
-    Float64Array.from(s.boxes.flatMap((b) => [b.x0, b.y0, b.x1, b.y1])),
-    Float64Array.from(s.dots.flatMap((p) => [p.x, p.y])),
-    Float64Array.from(s.segs.flatMap(([a, c]) => [a.x, a.y, c.x, c.y])),
+    packed(s.discs, 3, (d, o, at) => {
+      o[at] = d.c.x;
+      o[at + 1] = d.c.y;
+      o[at + 2] = d.r;
+    }),
+    packed(s.boxes, 4, (b, o, at) => {
+      o[at] = b.x0;
+      o[at + 1] = b.y0;
+      o[at + 2] = b.x1;
+      o[at + 3] = b.y1;
+    }),
+    packed(s.dots, 2, (p, o, at) => {
+      o[at] = p.x;
+      o[at + 1] = p.y;
+    }),
+    packed(s.segs, 4, ([a, c], o, at) => {
+      o[at] = a.x;
+      o[at + 1] = a.y;
+      o[at + 2] = c.x;
+      o[at + 3] = c.y;
+    }),
   ];
+}
+
+/** A list of records as one Float64Array of `per` numbers each, written straight in (no intermediate arrays). */
+function packed<T>(list: readonly T[], per: number, put: (item: T, out: Float64Array, at: number) => void): Float64Array {
+  const out = new Float64Array(list.length * per);
+  for (let i = 0; i < list.length; i++) put(list[i]!, out, i * per);
+  return out;
 }
 
 /** The module's answer, decoded (found 0 is no spot). */
