@@ -231,19 +231,23 @@ function span(poly: readonly Pt[], nx: number, ny: number): [number, number] {
 
 /** Whether two convex quadrilaterals (or polygons) overlap: no edge's normal separates them. Edges that only touch don't count. */
 export function overlap(a: readonly Pt[], b: readonly Pt[]): boolean {
-  const got = wasm.call(5303, [flatten(a), flatten(b)]);
+  // the fast lane's input: the first polygon's count of numbers, its points, then the second's
+  const flat = new Float64Array(1 + 2 * a.length + 2 * b.length);
+  flat[0] = 2 * a.length;
+  a.forEach((p, k) => {
+    flat[1 + 2 * k] = p.x;
+    flat[2 + 2 * k] = p.y;
+  });
+  const base = 1 + 2 * a.length;
+  b.forEach((p, k) => {
+    flat[base + 2 * k] = p.x;
+    flat[base + 1 + 2 * k] = p.y;
+  });
+  const got = wasm.fastNumber(5303, flat);
   if (got === NO_WASM) return overlapTs(a, b);
-  return got as boolean;
+  return got === 1;
 }
 
-function flatten(poly: readonly Pt[]): Float64Array {
-  const f = new Float64Array(2 * poly.length);
-  poly.forEach((p, i) => {
-    f[2 * i] = p.x;
-    f[2 * i + 1] = p.y;
-  });
-  return f;
-}
 
 export function overlapTs(a: readonly Pt[], b: readonly Pt[]): boolean {
   for (const poly of [a, b]) {

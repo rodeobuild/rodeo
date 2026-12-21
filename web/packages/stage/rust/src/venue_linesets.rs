@@ -154,7 +154,7 @@ fn clashes(ax: f64, ay: f64, alen: f64, bx: f64, by: f64, blen: f64) -> bool {
 
 /** hangLevels(items, level): each label's level, the least that no earlier label runs into, in the order given. Input: the
  level step, the count, then each label's x, base and length. Output: each level as a number. */
-fn hang_levels(f: &[f64]) -> Value {
+pub fn hang_levels(f: &[f64]) -> Value {
     let g = |i: usize| f.get(i).copied().unwrap_or(f64::NAN);
     let level = g(0);
     let n = g(1) as usize;

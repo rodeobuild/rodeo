@@ -27,7 +27,7 @@ fn to_world(x: f64, y: f64, angle: f64, qx: f64, qy: f64) -> (f64, f64) {
 }
 
 /** freeOf: 1 when no taken run overlaps the units (or the one half-width run sharing the unit is the query's own) */
-fn free_of(taken: &[f64], query: &[f64]) -> f64 {
+pub fn free_of(taken: &[f64], query: &[f64]) -> f64 {
     let (u, units, half) = (query[0], query[1], query[2] != 0.0);
     let mut count = 0usize;
     let mut first = (0.0, 0.0, false);
@@ -48,7 +48,7 @@ fn free_of(taken: &[f64], query: &[f64]) -> f64 {
 }
 
 /** hitEquipment: the winning item's index (the smallest outline, a frame behind an item in it), or -1 */
-fn hit_equipment(items: &[f64], p: (f64, f64)) -> f64 {
+pub fn hit_equipment(items: &[f64], p: (f64, f64)) -> f64 {
     let n = items.len() / 6;
     let mut best: Option<(usize, bool, f64)> = None; // (index, frame, area)
     for i in 0..n {
@@ -91,7 +91,7 @@ fn rings_of(items: &[f64]) -> Vec<f64> {
 }
 
 /** belowRack: the least of 0 and each item's lowest unit */
-fn below_rack(units: &[f64]) -> f64 {
+pub fn below_rack(units: &[f64]) -> f64 {
     units.iter().fold(0.0, |least, &u| js::min(least, u))
 }
 

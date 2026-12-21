@@ -94,7 +94,7 @@ export function hangLevels(labels: readonly HangLabel[], level: number): number[
     flat[3 + 3 * k] = l.base;
     flat[4 + 3 * k] = l.len;
   });
-  const out = wasm.call(4903, [flat]);
+  const out = wasm.fast(4903, flat);
   if (out === NO_WASM) return hangLevelsTs(labels, level);
   return Array.from(out as Float64Array);
 }

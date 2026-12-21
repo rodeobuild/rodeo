@@ -134,7 +134,7 @@ fn span(poly: &[[f64; 2]], nx: f64, ny: f64) -> (f64, f64) {
 }
 
 /** overlap: whether two convex polygons overlap (no edge normal separates them); touching edges don't count */
-fn overlap(a: &[[f64; 2]], b: &[[f64; 2]]) -> bool {
+pub fn overlap(a: &[[f64; 2]], b: &[[f64; 2]]) -> bool {
     for poly in [a, b] {
         let n = poly.len();
         for i in 0..n {

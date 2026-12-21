@@ -35,7 +35,7 @@ export function overlapsOf(ranges: readonly DmxRange[]): Overlap[] {
     flat[2 + 3 * k] = r.address;
     flat[3 + 3 * k] = r.end;
   });
-  const out = wasm.call(6201, [flat]);
+  const out = wasm.fast(6201, flat);
   if (out === NO_WASM) return overlapsOfTs(ranges);
   const f = out as Float64Array;
   const pairs: Overlap[] = [];
@@ -80,7 +80,7 @@ export function doorOversOf(doorSmall: number, doorBig: number, pieces: readonly
     flat[5 + 4 * k] = p.heightMm;
     flat[6 + 4 * k] = p.standMm;
   });
-  const out = wasm.call(6202, [flat]);
+  const out = wasm.fast(6202, flat);
   if (out === NO_WASM) return doorOversOfTs(doorSmall, doorBig, pieces);
   const f = out as Float64Array;
   const overs: [number, number][] = [];

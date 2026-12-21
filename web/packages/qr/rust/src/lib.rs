@@ -34,4 +34,19 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     }
 }
 
-rodeo_format::exports!(call);
+/// The fast lane (rodeo_format::wasm::fast_call): operation 3 (focusPools) only, its numbers in and out; the same
+/// function as `call`, so the same values to the bit. false for an op with no fast form (the TypeScript then reads its body).
+pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match op {
+        3 => match focus_pools::focus_pools(input) {
+            rodeo_format::Value::F64s(v) => {
+                out.extend_from_slice(&v);
+                true
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+rodeo_format::exports!(call, fast);

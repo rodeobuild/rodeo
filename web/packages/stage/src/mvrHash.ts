@@ -1,15 +1,19 @@
 // The four 32-bit hashes behind an MVR file's UUIDs (mvr.ts's uuidOf): FNV-1a over the text, from seeds 0 to 3. From
 // stage.wasm when it is in use (module 64, op 6401), else the TypeScript body here, which gives the same numbers.
 
-import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
 /** The four hashes of `text`, seeds 0 to 3, each as an unsigned 32-bit number. */
+// the fast lane's buffers, kept from call to call: the character codes in, the four hashes out
+let codes = new Float64Array(64);
+const hashes = new Float64Array(4);
+
 export function uuidHashes(text: string): number[] {
-  const codes = Float64Array.from({ length: text.length }, (_, i) => text.charCodeAt(i));
-  const out = wasm.call(6401, [codes]);
-  if (out === NO_WASM) return uuidHashesTs(text);
-  return Array.from(out as Float64Array);
+  if (codes.length < text.length) codes = new Float64Array(2 * text.length);
+  for (let i = 0; i < text.length; i++) codes[i] = text.charCodeAt(i);
+  const n = wasm.fastInto(6401, codes.subarray(0, text.length), hashes);
+  if (n < 0) return uuidHashesTs(text);
+  return [hashes[0]!, hashes[1]!, hashes[2]!, hashes[3]!];
 }
 
 /** uuidHashes' TypeScript body (the one that runs without stage.wasm). */

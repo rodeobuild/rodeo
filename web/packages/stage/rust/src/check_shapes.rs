@@ -22,7 +22,7 @@ fn or(a: f64, b: f64) -> f64 {
 }
 
 /** ringAround: `n` points of a ring of radius r round (x, y); the count is what Array.from makes of n */
-fn ring_around(x: f64, y: f64, r: f64, n: f64) -> Vec<f64> {
+pub fn ring_around(x: f64, y: f64, r: f64, n: f64) -> Vec<f64> {
     let count = if n > 0.0 { n.floor() as usize } else { 0 };
     let mut out = Vec::with_capacity(2 * count);
     for i in 0..count {

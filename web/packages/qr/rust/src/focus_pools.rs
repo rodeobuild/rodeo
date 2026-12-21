@@ -11,7 +11,7 @@ use rodeo_format::Value;
 use std::f64::consts::PI;
 
 /// planSvg's pools: the field and the beam, each as ex, ey, major, minor.
-fn focus_pools(f: &[f64]) -> Value {
+pub fn focus_pools(f: &[f64]) -> Value {
     let g = |i: usize| f.get(i).copied().unwrap_or(f64::NAN);
     let (hang_across, hang_up) = (g(0), g(1));
     let (focus_across, focus_up) = (g(2), g(3));

@@ -40,6 +40,29 @@ const realCall = wasm.call.bind(wasm);
   return out;
 };
 
+// the fast lane (wasm.fast / fastNumber / fastInto) counts as a module call too: the routed functions use it
+const realFast = wasm.fast.bind(wasm);
+const realFastNumber = wasm.fastNumber.bind(wasm);
+const realFastInto = wasm.fastInto.bind(wasm);
+(wasm as unknown as { fast: unknown }).fast = (op: number, input: ArrayLike<number>, strict?: boolean) => {
+  moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
+  const out = realFast(op, input, strict);
+  if (out === NO_WASM) handed++;
+  return out;
+};
+(wasm as unknown as { fastNumber: unknown }).fastNumber = (op: number, input: ArrayLike<number>, strict?: boolean) => {
+  moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
+  const out = realFastNumber(op, input, strict);
+  if (out === NO_WASM) handed++;
+  return out;
+};
+(wasm as unknown as { fastInto: unknown }).fastInto = (op: number, input: ArrayLike<number>, out: Float64Array, strict?: boolean) => {
+  moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
+  const n = realFastInto(op, input, out, strict);
+  if (n < 0) handed++;
+  return n;
+};
+
 function prng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {

@@ -42,6 +42,20 @@ wasm.call = (op, input, options) => {
   return got;
 };
 
+// the fast lane answers count too (the routed functions use it)
+const routedFast = wasm.fast;
+const routedFastNumber = wasm.fastNumber;
+wasm.fast = (op, input, strict) => {
+  const got = routedFast(op, input, strict);
+  if (got !== NO_WASM) moduleAnswers.set(op, (moduleAnswers.get(op) ?? 0) + 1);
+  return got;
+};
+wasm.fastNumber = (op, input, strict) => {
+  const got = routedFastNumber(op, input, strict);
+  if (got !== NO_WASM) moduleAnswers.set(op, (moduleAnswers.get(op) ?? 0) + 1);
+  return got;
+};
+
 let failures = 0;
 let compared = 0;
 let hits = 0;
