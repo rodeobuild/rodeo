@@ -526,7 +526,7 @@ export function wasmSlot(): WasmSlot {
       const f64 = running!.f64!;
       const at = running!.fastAt >>> 3;
       const n = Math.min(k, out.length);
-      if (n <= 16) for (let i = 0; i < n; i++) out[i] = f64[at + i]!;
+      if (n <= 32) for (let i = 0; i < n; i++) out[i] = f64[at + i]!;
       else out.set(f64.subarray(at, at + n));
       return k;
     },
