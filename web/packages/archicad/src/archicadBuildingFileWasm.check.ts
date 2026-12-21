@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, NO_WASM } from "@rodeo.build/format";
 import type { BuildingObject } from "@rodeo.build/vwx/building";
-import { archicadBeamsColumns, archicadMeshesMorphs, archicadObjects, archicadOpenings, archicadRoofs, archicadSetup, archicadShells, archicadSlabs, archicadStairsRailings, archicadWalls, type DrawFn } from "./building.ts";
+import { archicadBeamsColumns, archicadMeshesMorphs, archicadObjects, archicadOpenings, archicadRoofs, archicadSetup, archicadShells, archicadSlabs, archicadStairsRailings, archicadWalls, splitMeshSurfaces, type DrawFn } from "./building.ts";
 import { ARCHICAD_CLASSES, readArchicad, type ArchicadRead } from "./read.ts";
 import { LIBPART_CONTENT_CLASS } from "./libparts.ts";
 import { wasm } from "./wasm.ts";
@@ -65,7 +65,7 @@ function tsWalls(arch: ArchicadRead) {
   const roofCutters = archicadOpenings(arch, setup, stage.walls, stage.hosts, slabs, slabAt, objects);
   const drawing: unknown[] = [];
   archicadRoofs(arch, setup, objects, roofCutters, (storey, category, shape) => drawing.push({ storey, category, shape, attrs: { fillPattern: 0 } }));
-  archicadMeshesMorphs(arch, setup, objects);
+  const meshSurfaces = archicadMeshesMorphs(arch, setup, objects);
   archicadShells(arch, setup, objects);
   // the frame stages after them
   const draw: DrawFn = (storey, category, shape, attrs) => drawing.push({ storey, category, shape, attrs });
@@ -73,6 +73,8 @@ function tsWalls(arch: ArchicadRead) {
   const { stairsDrawn } = archicadStairsRailings(arch, setup, draw);
   // archicadObjects: the curtain walls, the doors and windows, the skylights, the placed objects and the tail
   archicadObjects(arch, setup, objects, draw, { fillPattern: 0 }, stage.hosts, stage.moduleCopyWalls, stairsDrawn);
+  // the meshes' surfaces split, as the module's stages split them with no solid operations (and archicadBuilding before its drafting)
+  splitMeshSurfaces(objects, meshSurfaces);
   return { walls: stage.walls, objects, hosts: stage.hosts, moduleCopyWalls: stage.moduleCopyWalls, slabs, slabAt, drawing, setup };
 }
 

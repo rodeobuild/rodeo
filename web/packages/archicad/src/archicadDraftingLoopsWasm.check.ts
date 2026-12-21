@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import type { BuildingObject } from "@rodeo.build/vwx/building";
 import { drawOrderOf, setDrawOrder, type DrawOrder } from "@rodeo.build/vwx/drawOrder";
-import { archicadBeamsColumns, archicadMeshesMorphs, archicadObjects, archicadOpenings, archicadRoofs, archicadSetup, archicadShells, archicadSlabs, archicadStairsRailings, archicadWalls, archicadDrafting, type DraftDraw, type DrawFn } from "./building.ts";
+import { archicadBeamsColumns, archicadMeshesMorphs, archicadObjects, archicadOpenings, archicadRoofs, archicadSetup, archicadShells, archicadSlabs, archicadStairsRailings, archicadWalls, archicadDrafting, splitMeshSurfaces, type DraftDraw, type DrawFn } from "./building.ts";
 import { imageFileKey } from "./imageColors.ts";
 import { ARCHICAD_CLASSES, readArchicad, type ArchicadRead } from "./read.ts";
 import { LIBPART_CONTENT_CLASS } from "./libparts.ts";
@@ -77,12 +77,14 @@ function tsChain(arch: ArchicadRead) {
   const roofCutters = archicadOpenings(arch, setup, stage.walls, stage.hosts, slabs, slabAt, objects);
   const drawing: unknown[] = [];
   archicadRoofs(arch, setup, objects, roofCutters, (storey, category, shape) => drawing.push({ storey, category, shape, attrs: { fillPattern: 0 } }));
-  archicadMeshesMorphs(arch, setup, objects);
+  const meshSurfaces = archicadMeshesMorphs(arch, setup, objects);
   archicadShells(arch, setup, objects);
   const draw: DrawFn = (storey, category, shape, attrs) => drawing.push({ storey, category, shape, attrs });
   archicadBeamsColumns(arch, setup, objects, draw);
   const { stairsDrawn } = archicadStairsRailings(arch, setup, draw);
   const { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker } = archicadObjects(arch, setup, objects, draw, { fillPattern: 0 }, stage.hosts, stage.moduleCopyWalls, stairsDrawn);
+  // the meshes' surfaces split, as archicadBuilding splits them before the drafting
+  splitMeshSurfaces(objects, meshSurfaces);
   return { setup, walls: stage.walls, slabs, objects, stage: { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker } };
 }
 
@@ -96,7 +98,8 @@ function tsDrafting(chain: ReturnType<typeof tsChain>, arch: ArchicadRead, d: un
     if (order.pending) setDrawOrder(item, order.pending);
   };
   const { setup, walls, slabs, objects, stage } = chain;
-  const r = { ...arch, drafting: d } as unknown as ArchicadRead;
+  // a made-up drafting read holds no layout sheet records: none, as the module reads a missing list
+  const r = { ...arch, drafting: { sheets: new Map(), databases: new Map(), ...(d as object) } } as unknown as ArchicadRead;
   const out = archicadDrafting(r, setup, { walls, slabs, objects }, stage as any, draw, order, { fillPattern: 0 }, SETUP_PALETTE, imageColors as any, textureImages as any);
   const withOrder = (it: object) => ({ ...it, order: drawOrderOf(it) ?? null });
   return {
