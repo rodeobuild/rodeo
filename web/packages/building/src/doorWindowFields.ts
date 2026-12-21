@@ -882,13 +882,15 @@ export const WINDOW_READS: readonly string[] = ["Height", "Elevation", "Elevatio
 export function doorParams(get: Get, wallThickness: number): DoorParams {
   // the fast lane (1204): the fields as numbers in a kept array (enums as codes, flags 1 or 0, a number that is not finite
   // as NaN, so the module's fallback applies), the parameters back flat (no fields object made per call)
-  const f = DOOR_IN;
+  // in the fast lane's buffer when the module has one (the fields written in place), else the kept array
+  const lane = wasm.fastBuffer(19);
+  const f = lane ?? DOOR_IN;
   const config = text(get, "Config", "Swing Simple");
   const leaf = text(get, "LeafType", "Solid");
   f[0] = Math.max(0, DOOR_CONFIG_NAMES.indexOf(config));
   f[1] = leaf === "Panel" ? 1 : leaf === "Glass" ? 2 : 0;
   f[2] = flagCode(get, "Transom");
-  f[3] = numOrNaN(get, "TopPanelHeight");
+  f[3] = f[2] === 1 ? numOrNaN(get, "TopPanelHeight") : NaN;
   f[4] = numOrNaN(get, "DoorWidth");
   f[5] = numOrNaN(get, "DoorHeight");
   f[6] = numOrNaN(get, "DoorThickness");
@@ -897,15 +899,15 @@ export function doorParams(get: Get, wallThickness: number): DoorParams {
   f[9] = numOrNaN(get, "OpenAngle");
   f[10] = flagCode(get, "Threshold");
   f[11] = flagCode(get, "SideLights");
-  f[12] = numOrNaN(get, "LeftLiteWidth");
-  f[13] = numOrNaN(get, "RightLiteWidth");
+  f[12] = f[11] === 1 ? numOrNaN(get, "LeftLiteWidth") : NaN;
+  f[13] = f[11] === 1 ? numOrNaN(get, "RightLiteWidth") : NaN;
   f[14] = flagCode(get, "IntTrim");
-  f[15] = numOrNaN(get, "IntTrimWidth");
+  f[15] = f[14] === 1 ? numOrNaN(get, "IntTrimWidth") : NaN;
   f[16] = flagCode(get, "ExtTrim");
-  f[17] = numOrNaN(get, "ExtTrimWidth");
+  f[17] = f[16] === 1 ? numOrNaN(get, "ExtTrimWidth") : NaN;
   f[18] = wallThickness;
-  if (wasm.fastInto(1204, f, DOOR_OUT) < 0) return doorParamsTs(get, wallThickness);
-  const o = DOOR_OUT;
+  const o = paramsOut(lane, 1204, f, DOOR_OUT, 19);
+  if (o === null) return doorParamsTs(get, wallThickness);
   return {
     width: o[0]!,
     height: o[1]!,
@@ -929,6 +931,18 @@ const DOOR_OUT = new Float64Array(15);
 const WINDOW_IN = new Float64Array(18);
 const WINDOW_OUT = new Float64Array(14);
 const LEAF_NAMES: readonly string[] = ["Solid", "Panel", "Glass"];
+
+/**
+ * The module's answer to a params call: in the lane (lane !== null: run on its first `n` numbers, the answer read where it
+ * lies) or through `out` (fastInto). Null where the module gives none: the TypeScript answers.
+ */
+function paramsOut(lane: Float64Array | null, op: number, f: Float64Array, out: Float64Array, n: number): Float64Array | null {
+  if (lane !== null) {
+    const k = wasm.fastRunIn(op, n);
+    return k < 0 ? null : wasm.fastBuffer(k);
+  }
+  return wasm.fastInto(op, f, out) < 0 ? null : out;
+}
 
 /** A field's flag as the module reads it: 1 when it is true, else 0. */
 const flagCode = (get: Get, field: string): number => (get(field) === true ? 1 : 0);
@@ -972,7 +986,8 @@ export function doorParamsTs(get: Get, wallThickness: number): DoorParams {
 export function windowParams(get: Get, wallThickness: number): WindowParams {
   // the fast lane (1205): the fields as numbers in a kept array (the sash operation resolved to its config's code, the
   // flags 1 or 0, the numbers NaN where the module's fallback applies), the parameters back flat
-  const f = WINDOW_IN;
+  const lane = wasm.fastBuffer(18);
+  const f = lane ?? WINDOW_IN;
   const operation = text(get, "SashOperation", "Fixed Glass");
   const configName = operation === "Custom" ? text(get, "CustSashOpPopup", "Fixed Glass") : operation;
   f[0] = text(get, "ElevationSetAt", "Sill of Window").includes("Head") ? 1 : 0;
@@ -987,14 +1002,14 @@ export function windowParams(get: Get, wallThickness: number): WindowParams {
   f[9] = numOrNaN(get, "Cols");
   f[10] = numOrNaN(get, "Rows");
   f[11] = flagCode(get, "IncludeSill");
-  f[12] = numOrNaN(get, "SillDepth");
+  f[12] = f[11] === 1 ? numOrNaN(get, "SillDepth") : NaN;
   f[13] = flagCode(get, "IntTrim");
-  f[14] = numOrNaN(get, "IntTrimWidth");
+  f[14] = f[13] === 1 ? numOrNaN(get, "IntTrimWidth") : NaN;
   f[15] = flagCode(get, "ExtTrim");
-  f[16] = numOrNaN(get, "ExtTrimWidth");
+  f[16] = f[15] === 1 ? numOrNaN(get, "ExtTrimWidth") : NaN;
   f[17] = wallThickness;
-  if (wasm.fastInto(1205, f, WINDOW_OUT) < 0) return windowParamsTs(get, wallThickness);
-  const o = WINDOW_OUT;
+  const o = paramsOut(lane, 1205, f, WINDOW_OUT, 18);
+  if (o === null) return windowParamsTs(get, wallThickness);
   return {
     width: o[0]!,
     height: o[1]!,
