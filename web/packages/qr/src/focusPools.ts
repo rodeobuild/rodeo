@@ -15,9 +15,19 @@ export interface Pool {
   readonly minor: number;
 }
 
+// the fast lane's input, kept from call to call (no array made per focus)
+const IN = new Float64Array(7);
+
 /** A focus's pools for the field and the beam, or none when the beam is level (sin of its elevation not above 0.02). */
 export function focusPools(hang: { across: number; up: number }, focus: { across: number; up: number }, elevationDeg: number, fieldMm: number, beamMm: number): Pool[] {
-  const out = wasm.call(3, [Float64Array.of(hang.across, hang.up, focus.across, focus.up, elevationDeg, fieldMm, beamMm)]);
+  IN[0] = hang.across;
+  IN[1] = hang.up;
+  IN[2] = focus.across;
+  IN[3] = focus.up;
+  IN[4] = elevationDeg;
+  IN[5] = fieldMm;
+  IN[6] = beamMm;
+  const out = wasm.fast(3, IN);
   if (out === NO_WASM) return focusPoolsTs(hang, focus, elevationDeg, fieldMm, beamMm);
   const f = out as Float64Array;
   const pools: Pool[] = [];
