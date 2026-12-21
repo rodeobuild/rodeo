@@ -69,6 +69,56 @@ function ordered<T extends object>(items: T[], orders: Float64Array): T[] {
   return items;
 }
 
+type ViewItem = ArchicadView["items"][number];
+
+/**
+ * Archicad's own drawings of a view's elements (archicadViewDrawings) as the module packs them (../rust/src/building_drafting.rs,
+ * Drawn): each item's kind and its attributes by number, a polygon's count of points in `counts`, and the items' numbers one after
+ * another, in millimetres. They are most of what a project with sections and elevations draws (hundreds of thousands of items):
+ * making, writing and dropping a Value for each took the module about 0.6 s on a project with 600,000, and four typed arrays a
+ * view halve the answer.
+ */
+interface DrawnItems {
+  readonly kinds: Uint8Array;
+  readonly styles: Uint32Array;
+  readonly counts: Uint32Array;
+  readonly numbers: Float64Array;
+}
+
+/**
+ * A view's items: the packed drawings as archicadViewDrawings makes them, then the view's `own`. The items of one pen share its
+ * attributes, as the TypeScript's lines do (penOf).
+ */
+function viewItems(drawn: DrawnItems, styles: readonly ViewItem["attrs"][], category: number, own: readonly ViewItem[]): ViewItem[] {
+  const { kinds, styles: styleOf, counts, numbers: n } = drawn;
+  const made = kinds.length;
+  const items = new Array<ViewItem>(made + own.length);
+  let at = 0;
+  let polygon = 0;
+  for (let i = 0; i < made; i++) {
+    const kind = kinds[i]!;
+    let shape: ViewItem["shape"];
+    if (kind === 0) {
+      shape = { kind: "line", a: { x: n[at]!, y: n[at + 1]! }, b: { x: n[at + 2]!, y: n[at + 3]! } };
+      at += 4;
+    } else if (kind === 1) {
+      shape = { kind: "arc", center: { x: n[at]!, y: n[at + 1]! }, radius: n[at + 2]!, startAngle: n[at + 3]!, sweepAngle: n[at + 4]! };
+      at += 5;
+    } else if (kind === 2) {
+      shape = { kind: "arc", center: { x: n[at]!, y: n[at + 1]! }, radius: n[at + 2]!, radiusY: n[at + 3]!, startAngle: n[at + 4]!, sweepAngle: n[at + 5]! };
+      at += 6;
+    } else {
+      const count = counts[polygon++]!;
+      const points = new Array<{ x: number; y: number }>(count);
+      for (let k = 0; k < count; k++, at += 2) points[k] = { x: n[at]!, y: n[at + 1]! };
+      shape = { kind: "polygon", points, closed: kind === 4 };
+    }
+    items[i] = { category, shape, attrs: styles[styleOf[i]!] };
+  }
+  for (let i = 0; i < own.length; i++) items[made + i] = own[i]!;
+  return items;
+}
+
 /**
  * archicadBuilding's model of the whole Archicad file `file` (its bytes), named `fileName`, from the module; `palette` is the
  * drawing's colours ([index, r, g, b, …], model.ts's paletteTable), whose nearest each pen takes as paletteOf gives it. `pictures`
@@ -103,8 +153,11 @@ export async function archicadBuildingOfFile(file: Uint8Array, fileName: string,
   const objects = m.objects;
   const textures: TextureImage[] = d.textures;
   const drawing: ArchicadDrawingItem[] = [...m.drawing, ...ordered(d.drawing, m.drawingOrders)];
-  const views: ArchicadView[] = d.views;
-  views.forEach((v, i) => ordered(v.items, m.viewOrders[i]));
+  // each view's own items take their drawing order; Archicad's own drawings of its elements, which have none, go under them
+  const views: ArchicadView[] = (d.views as (ArchicadView & { drawn?: DrawnItems })[]).map((v, i) => {
+    const own = ordered(v.items, m.viewOrders[i]);
+    return { name: v.name, sheet: v.sheet, items: v.drawn ? viewItems(v.drawn, d.drawnStyles, d.drawnCategory, own) : own };
+  });
   const notes = archicadNotes(state.approximated, categories, [walls, slabs, openings, objects], m.problems, d.textured);
   sortByDrawOrder(drawing);
   return archicadModelOf(fileName, { storeys: m.storeys, categories, materials: d.materials, textures, walls, slabs, openings, objects, lights: m.lights ?? [], drawing, skipped: state.skipped, notes, views, cameras: d.cameras, lineCounts: state.lineCounts });

@@ -569,17 +569,31 @@ pub fn p3_value(q: P3) -> Value {
 /// building.ts's arcShape: an Archicad arc or circle as a Rodeo shape, or its points when it is a turned ellipse.
 /// Returns the shape's keys and values as the TypeScript's object literal sets them.
 pub fn arc_shape(a: &Value) -> Value {
+    let whole = a.get("whole");
+    match arc_drawn((field(a.get("center"), "x"), field(a.get("center"), "y")), field(a, "radius"), field(a, "axisAngle"), field(a, "ratio"), field(a, "beginAngle"), field(a, "endAngle"), truthy(a.get("reflected")), truthy(whole)) {
+        ArcDrawn::Arc { center, radius, radius_y, start, sweep } => Value::from(
+            Obj::new().set("kind", "arc").set("center", pt_value(center)).set("radius", radius).set_opt("radiusY", radius_y).set("startAngle", start).set("sweepAngle", sweep),
+        ),
+        ArcDrawn::Points(pts) => Value::from(Obj::new().set("kind", "polygon").set("points", pts_value(pts)).set("closed", whole.clone())),
+    }
+}
+
+/// What arcShape draws an arc as, in millimetres: an arc (with a second radius for an ellipse along the axes), or the points of
+/// a turned ellipse (closed when it is whole).
+pub enum ArcDrawn {
+    Arc { center: P, radius: f64, radius_y: Option<f64>, start: f64, sweep: f64 },
+    Points(Vec<P>),
+}
+
+/// arc_shape's sums on the arc's numbers (metres and radians, as the file stores them).
+#[allow(clippy::too_many_arguments)]
+pub fn arc_drawn(center: (f64, f64), radius: f64, axis: f64, ratio: f64, begin: f64, end: f64, reflected: bool, whole: bool) -> ArcDrawn {
     let deg = |rad: f64| (rad * 180.0) / std::f64::consts::PI;
-    let center = P { x: field(a.get("center"), "x") * M, y: field(a.get("center"), "y") * M };
-    let radius = field(a, "radius") * M;
-    let whole = truthy(a.get("whole"));
-    let begin = field(a, "beginAngle");
-    let end = field(a, "endAngle");
-    let axis = field(a, "axisAngle");
-    let ratio = field(a, "ratio");
+    let center = P { x: center.0 * M, y: center.1 * M };
+    let radius = radius * M;
     let mut sweep = if whole { 360.0 } else { deg(end - begin) };
     if !whole {
-        if truthy(a.get("reflected")) {
+        if reflected {
             sweep = -(or_num(js::rem(js::rem(-sweep, 360.0) + 360.0, 360.0), 360.0));
         } else {
             sweep = or_num(js::rem(js::rem(sweep, 360.0) + 360.0, 360.0), 360.0);
@@ -588,25 +602,10 @@ pub fn arc_shape(a: &Value) -> Value {
     let start = if whole { 0.0 } else { js::rem(js::rem(deg(begin), 360.0) + 360.0, 360.0) };
     let elliptic = (ratio - 1.0).abs() > 1e-6;
     if !elliptic {
-        return Value::from(
-            Obj::new()
-                .set("kind", "arc")
-                .set("center", pt_value(center))
-                .set("radius", radius)
-                .set("startAngle", start)
-                .set("sweepAngle", sweep),
-        );
+        return ArcDrawn::Arc { center, radius, radius_y: None, start, sweep };
     }
     if axis.abs() < 1e-9 {
-        return Value::from(
-            Obj::new()
-                .set("kind", "arc")
-                .set("center", pt_value(center))
-                .set("radius", radius)
-                .set("radiusY", radius * ratio)
-                .set("startAngle", start)
-                .set("sweepAngle", sweep),
-        );
+        return ArcDrawn::Arc { center, radius, radius_y: Some(radius * ratio), start, sweep };
     }
     // a turned ellipse: its points (the angles taken as parametric about its own axes)
     let n = js::max(8.0, (sweep.abs() / 5.0).ceil());
@@ -620,7 +619,7 @@ pub fn arc_shape(a: &Value) -> Value {
         pts.push(P { x: center.x + x * c - y * s, y: center.y + x * s + y * c });
         k += 1.0;
     }
-    Value::from(Obj::new().set("kind", "polygon").set("points", pts_value(pts)).set("closed", a.get("whole").clone()))
+    ArcDrawn::Points(pts)
 }
 
 /// panelPartBodies (building.ts) in Rust: a curtain wall panel's part bodies, turned so the part's y (up) is the frame's z and

@@ -9,14 +9,14 @@
 
 use crate::bodies::{keyhole, P};
 use crate::building_draft::draft_rings;
-use crate::building_geom::{arc_shape, field, fnum, nums_of, pts_value, pt_value, spline_points, truthy, M};
+use crate::building_geom::{arc_drawn, arc_shape, field, fnum, nums_of, pts_value, pt_value, spline_points, truthy, ArcDrawn, M};
 use crate::building_hatch::{hatch_strokes, symbol_strokes};
 use crate::building_setup::{arr, key_eq, nullish, Setup};
 use crate::building_walls::walls_from_file_chain;
 use crate::drafting::read_drafting;
-use crate::geometry::{fill_contours, read_drawings, Drawing};
+use crate::geometry::{fill_contours, read_drawing_in, VIRTSY_CLASS};
 use crate::image_colors::image_file_key;
-use crate::objects::Objects;
+use crate::objects::{guid_text, parse_guid, Guid, Objects};
 use crate::run_of::{object_key, RunOf};
 use crate::gdl_host::{part_in, PartRun};
 use crate::host_read::record_of;
@@ -62,6 +62,8 @@ struct View {
     name: String,
     sheet: bool,
     items: Vec<Value>,
+    /// Archicad's own drawings of its elements, packed: the view's first items, under `items`
+    drawn: Drawn,
     /// the owning database's GUID (hex) and its kind (the database's kind, as the file's databases give it)
     owner: String,
     kind: String,
@@ -79,6 +81,75 @@ struct Sinks {
     taken: HashSet<String>,
     /// the plan's items, each with its storey first (item_value)
     drawing: Vec<Value>,
+    /// the attributes the views' packed items name by number (Drawn::styles), and the category they are all in
+    drawn_styles: Vec<Value>,
+    drawn_category: Option<Value>,
+}
+
+/// The items of Archicad's own drawings in one view (archicadViewDrawings), packed: a view holds up to hundreds of thousands,
+/// and making, writing and dropping them as Values (several allocations each) took about 0.6 s of a run with 600,000. An item is
+/// its kind, its attributes by number and its numbers in millimetres; a polygon's point count is in `counts`. buildingRoute.ts's
+/// viewItems makes the very items from them, and `values` does here, for operation 350.
+#[derive(Default)]
+struct Drawn {
+    kinds: Vec<u8>,
+    styles: Vec<u32>,
+    counts: Vec<u32>,
+    numbers: Vec<f64>,
+}
+
+/// Drawn's kinds: a line (ax, ay, bx, by); an arc (centre x, y, radius, start and sweep in degrees); an ellipse's arc (centre
+/// x, y, both radii, start and sweep); a polygon, open or closed (its points).
+const DRAWN_LINE: u8 = 0;
+const DRAWN_ARC: u8 = 1;
+const DRAWN_ELLIPSE: u8 = 2;
+const DRAWN_OPEN: u8 = 3;
+const DRAWN_CLOSED: u8 = 4;
+
+impl Drawn {
+    fn item(&mut self, kind: u8, style: u32) {
+        self.kinds.push(kind);
+        self.styles.push(style);
+    }
+
+    /// A polygon through x, y pairs in millimetres.
+    fn polygon(&mut self, points: impl Iterator<Item = P>, closed: bool, style: u32) {
+        self.item(if closed { DRAWN_CLOSED } else { DRAWN_OPEN }, style);
+        let from = self.numbers.len();
+        for p in points {
+            self.numbers.extend_from_slice(&[p.x, p.y]);
+        }
+        self.counts.push(((self.numbers.len() - from) / 2) as u32);
+    }
+
+    /// The items as the drawing items a view holds (item_value's, with no drawing order).
+    fn values(&self, styles: &[Value], category: &Value) -> Vec<Value> {
+        let mut out = Vec::with_capacity(self.kinds.len());
+        let mut counts = self.counts.iter();
+        let mut at = 0usize;
+        for (kind, style) in self.kinds.iter().zip(&self.styles) {
+            let n = &self.numbers[at..];
+            let p = |i: usize| P { x: n[i], y: n[i + 1] };
+            let arc = |radius_y: Option<f64>, i: usize| Value::from(Obj::new().set("kind", "arc").set("center", pt_value(p(0))).set("radius", n[2]).set_opt("radiusY", radius_y).set("startAngle", n[i]).set("sweepAngle", n[i + 1]));
+            let (shape, used) = match *kind {
+                DRAWN_LINE => (line_value(p(0), p(2)), 4),
+                DRAWN_ARC => (arc(None, 3), 5),
+                DRAWN_ELLIPSE => (arc(Some(n[3]), 4), 6),
+                _ => {
+                    let count = counts.next().copied().unwrap_or(0) as usize;
+                    (polygon_value((0..count).map(|k| p(2 * k)).collect(), *kind == DRAWN_CLOSED), 2 * count)
+                }
+            };
+            at += used;
+            out.push(item_value(record(category, shape, styles[*style as usize].clone(), Value::Undefined, Value::Undefined), Value::Null, None));
+        }
+        out
+    }
+
+    /// The items as they leave the module: `{ kinds, styles, counts, numbers }`.
+    fn packed(self) -> Value {
+        Value::from(Obj::new().set("kinds", Value::Bytes(self.kinds)).set("styles", Value::U32s(self.styles)).set("counts", Value::U32s(self.counts)).set("numbers", Value::F64s(self.numbers)))
+    }
 }
 
 impl Sinks {
@@ -113,7 +184,7 @@ impl Sinks {
                     }
                     self.taken.insert(name.clone());
                     let sheet = kind_text == "layout" || kind_text == "masterLayout";
-                    self.views.push(View { name, sheet, items: Vec::new(), owner: owner.clone(), kind: kind_text.to_string() });
+                    self.views.push(View { name, sheet, items: Vec::new(), drawn: Drawn::default(), owner: owner.clone(), kind: kind_text.to_string() });
                     let i = self.views.len() - 1;
                     self.by_owner.insert(owner, i);
                     i
@@ -161,17 +232,32 @@ impl Sinks {
     }
 
     /// The answer, as archicadDrafting returns it: the views that have items, each with its items, and the plan's drawing (each
-    /// item with its storey), with the cameras, the textures, `textured` and the materials (their textures set).
-    fn answer(self, cameras: Value, textures: Vec<Value>, textured: bool, materials: Value) -> Value {
+    /// item with its storey), with the cameras, the textures, `textured` and the materials (their textures set). `packed` (the
+    /// whole model, buildingRoute.ts) leaves Archicad's own drawings apart from each view's items, packed in its `drawn`
+    /// (undefined when it has none), with their attributes and category in the answer's `drawnStyles` and `drawnCategory`.
+    fn answer(self, cameras: Value, textures: Vec<Value>, textured: bool, materials: Value, packed: bool) -> Value {
+        let (styles, category) = (self.drawn_styles, self.drawn_category.unwrap_or(Value::Undefined));
         // the items are made as they are put (put_all), so the answer takes them as they are
         let views = self
             .views
             .into_iter()
-            .filter(|v| !v.items.is_empty())
-            .map(|v| Value::Obj(Obj::new().set("name", Value::Str(v.name)).set("sheet", Value::Bool(v.sheet)).set("items", Value::Arr(v.items)).0))
+            .filter(|v| !v.items.is_empty() || !v.drawn.kinds.is_empty())
+            .map(|v| {
+                let view = Obj::new().set("name", Value::Str(v.name)).set("sheet", Value::Bool(v.sheet));
+                if packed {
+                    let drawn = if v.drawn.kinds.is_empty() { Value::Undefined } else { v.drawn.packed() };
+                    return Value::Obj(view.set("items", Value::Arr(v.items)).set("drawn", drawn).0);
+                }
+                let mut items = v.drawn.values(&styles, &category);
+                items.extend(v.items);
+                Value::Obj(view.set("items", Value::Arr(items)).0)
+            })
             .collect();
         let drawing = self.drawing;
-        let drafting = Obj::new().set("views", Value::Arr(views)).set("drawing", Value::Arr(drawing)).set("cameras", cameras).set("textures", Value::Arr(textures)).set("textured", Value::Bool(textured)).set("materials", materials);
+        let mut drafting = Obj::new().set("views", Value::Arr(views)).set("drawing", Value::Arr(drawing)).set("cameras", cameras).set("textures", Value::Arr(textures)).set("textured", Value::Bool(textured)).set("materials", materials);
+        if packed {
+            drafting = drafting.set("drawnStyles", Value::Arr(styles)).set("drawnCategory", category);
+        }
         Value::Obj(drafting.0)
     }
 }
@@ -982,87 +1068,158 @@ fn draft_textures(setup: &mut Setup, attributes: &Value, parts: &DraftParts<'_>,
 /// The view kinds whose element drawings are drawn (building.ts's DRAWN_VIEW_KINDS).
 const DRAWN_VIEW_KINDS: [&str; 5] = ["section", "elevation", "interiorElevation", "iesCommon", "document3d"];
 
-/// The text a Map holds under `key` (the last entry with it, as a JavaScript Map keeps it).
-fn map_text(m: &Value, key: &str) -> Option<String> {
-    match m {
-        Value::Map(entries) => entries.iter().rev().find(|(k, _)| k.as_str() == Some(key)).and_then(|(_, v)| v.as_str().map(str::to_string)),
-        _ => None,
+/// The views Archicad's own drawings go in, by the view's GUID: its place in the sinks' views once a drawing is drawn there, None
+/// until then. Only the views of DRAWN_VIEW_KINDS are here (the last kind the file's databases give a view, as a JavaScript Map
+/// keeps it).
+struct DrawnViews<'d> {
+    kinds: HashMap<Guid, (&'d str, &'d str)>,
+    at: HashMap<Guid, usize>,
+}
+
+impl<'d> DrawnViews<'d> {
+    fn of(databases: &'d Value) -> DrawnViews<'d> {
+        let mut kinds: HashMap<Guid, (&str, &str)> = HashMap::new();
+        for (view, kind) in databases.entries() {
+            let (Some(view), Some(kind)) = (view.as_str(), kind.as_str()) else { continue };
+            let guid = parse_guid(view);
+            // a name that is no GUID's text can be no drawing's view
+            if guid_text(&guid) != view {
+                continue;
+            }
+            if DRAWN_VIEW_KINDS.contains(&kind) {
+                kinds.insert(guid, (view, kind));
+            } else {
+                kinds.remove(&guid);
+            }
+        }
+        DrawnViews { kinds, at: HashMap::new() }
+    }
+
+    /// The view's place in the sinks' views, made there (sinkOf) at its first drawing.
+    fn index(&mut self, guid: &Guid, setup: &Setup, sinks: &mut Sinks) -> Option<usize> {
+        if let Some(&i) = self.at.get(guid) {
+            return Some(i);
+        }
+        let &(owner, kind) = self.kinds.get(guid)?;
+        let stub = Value::from(Obj::new().set("owner", owner).set("ownerKind", kind));
+        let Some(Sink::View(i)) = sinks.sink_of(setup, &stub) else { return None };
+        self.at.insert(*guid, i);
+        Some(i)
+    }
+}
+
+/// The attributes of the packed items by number, one entry for each pen in each use: a line's (penOf), a polyline's (penOf with no
+/// fill) and a fill's (its pen's colour; None for a pen with no colour, whose fill is not drawn).
+#[derive(Default)]
+struct DrawnStyles {
+    styles: Vec<Value>,
+    lines: HashMap<u16, u32>,
+    polylines: HashMap<u16, u32>,
+    fills: HashMap<u16, Option<u32>>,
+}
+
+impl DrawnStyles {
+    fn add(styles: &mut Vec<Value>, v: Value) -> u32 {
+        styles.push(v);
+        (styles.len() - 1) as u32
+    }
+
+    fn line(&mut self, setup: &Setup, pen: u16) -> u32 {
+        let styles = &mut self.styles;
+        *self.lines.entry(pen).or_insert_with(|| Self::add(styles, setup.pen_of(&Value::Num(pen as f64))))
+    }
+
+    fn polyline(&mut self, setup: &Setup, pen: u16) -> u32 {
+        let styles = &mut self.styles;
+        *self.polylines.entry(pen).or_insert_with(|| Self::add(styles, with_fill_zero(&setup.pen_of(&Value::Num(pen as f64)))))
+    }
+
+    fn fill(&mut self, setup: &Setup, pen: u16) -> Option<u32> {
+        let styles = &mut self.styles;
+        *self.fills.entry(pen).or_insert_with(|| match setup.color_of_pen(&Value::Num(pen as f64)) {
+            Value::Undefined => None,
+            colour => Some(Self::add(styles, Value::from(Obj::new().set("fillPattern", 1.0).set("fillFore", colour.clone()).set("fillBack", colour).set("lineStyle", 0.0)))),
+        })
     }
 }
 
 /// archicadViewDrawings (building.ts): Archicad's own drawing of each element in each section, elevation, interior elevation and
-/// 3D document (geometry.rs), on its view's layer in the view's coordinates, with the drafting's pens and colours. `palette` is the
-/// Returns how many drawings were drawn.
-fn view_drawings(setup: &mut Setup, sinks: &mut Sinks, drawings: &[Drawing], databases: &Value) -> Result<usize, String> {
-    let mut drawn = 0usize;
-    for g in drawings {
-        let Some(view) = g.view.as_deref() else { continue };
-        let Some(kind) = map_text(databases, view) else { continue };
-        if !DRAWN_VIEW_KINDS.contains(&kind.as_str()) {
-            continue;
-        }
-        let stub = Value::from(Obj::new().set("guid", g.id.as_str()).set("story", Value::Null).set("layer", Value::Null).set("order", Value::Null).set("sequence", Value::Null).set("owner", view).set("ownerKind", kind.as_str()).set("floor", Value::Null).set("group", Value::Null));
-        let Some(sink) = sinks.sink_of(setup, &stub) else { continue };
-        let category = setup.category_of(&Value::Null)?;
-        let mut out: Vec<Value> = Vec::new();
-        for i in 0..g.line_pens.len() {
-            let at = 4 * i;
-            let shape = line_value(draft_point(g.lines[at], g.lines[at + 1]), draft_point(g.lines[at + 2], g.lines[at + 3]));
-            let attrs = setup.pen_of(&Value::Num(g.line_pens[i] as f64));
-            out.push(record(&category, shape, attrs, Value::Undefined, Value::Undefined));
-        }
-        for i in 0..g.arc_pens.len() {
-            let at = 7 * i;
-            let (begin, end) = (g.arcs[at + 5], g.arcs[at + 6]);
-            let centre = Value::from(Obj::new().set("x", g.arcs[at]).set("y", g.arcs[at + 1]));
-            let arc = Value::from(
-                Obj::new()
-                    .set("center", centre)
-                    .set("radius", g.arcs[at + 2])
-                    .set("axisAngle", g.arcs[at + 4])
-                    .set("ratio", g.arcs[at + 3])
-                    .set("beginAngle", begin)
-                    .set("endAngle", end)
-                    .set("reflected", Value::Bool(false))
-                    .set("whole", Value::Bool(begin == end)),
-            );
-            let attrs = setup.pen_of(&Value::Num(g.arc_pens[i] as f64));
-            out.push(record(&category, arc_shape(&arc), attrs, Value::Undefined, Value::Undefined));
-        }
-        for k in 0..g.poly_pens.len() {
-            let (from, to) = (g.poly_starts[k] as usize, g.poly_starts[k + 1] as usize);
-            if to - from < 2 {
-                continue;
-            }
-            let points: Vec<P> = (from..to).map(|p| draft_point(g.poly_points[2 * p], g.poly_points[2 * p + 1])).collect();
-            let (first, last) = (points[0], points[points.len() - 1]);
-            let closed = to - from > 2 && first.x == last.x && first.y == last.y;
-            let ring = if closed { points[..points.len() - 1].to_vec() } else { points };
-            let attrs = with_fill_zero(&setup.pen_of(&Value::Num(g.poly_pens[k] as f64)));
-            out.push(record(&category, polygon_value(ring, closed), attrs, Value::Undefined, Value::Undefined));
-        }
-        for k in 0..g.fills.pens.len() {
-            let contours: Vec<Vec<P>> = fill_contours(&g.fills, k).iter().map(|c| c.chunks_exact(2).map(|p| draft_point(p[0], p[1])).collect::<Vec<P>>()).filter(|ring| ring.len() >= 3).collect();
-            if contours.is_empty() {
-                continue;
-            }
-            let colour = setup.color_of_pen(&Value::Num(g.fills.pens[k] as f64));
-            if matches!(colour, Value::Undefined) {
-                continue;
-            }
-            let shape = if contours.len() > 1 { polygon_value(keyhole(&contours[0], &contours[1..]), true) } else { polygon_value(contours[0].clone(), true) };
-            let attrs = Obj::new().set("fillPattern", 1.0).set("fillFore", colour.clone()).set("fillBack", colour).set("lineStyle", 0.0);
-            out.push(record(&category, shape, Value::from(attrs), Value::Undefined, Value::Undefined));
-        }
-        if !out.is_empty() {
-            drawn += 1;
-        }
-        sinks.put_all(&sink, out, &Value::Null);
+/// 3D document (geometry.rs), on its view's layer in the view's coordinates, with the drafting's pens and colours, packed in the
+/// view's `drawn`. A drawing in no such view is left once its references say so, its records not read.
+fn view_drawings(setup: &mut Setup, sinks: &mut Sinks, objects: &Objects, databases: &Value) -> Result<(), String> {
+    let mut views = DrawnViews::of(databases);
+    if views.kinds.is_empty() {
+        return Ok(());
     }
-    if drawn > 0 {
+    let mut styles = DrawnStyles::default();
+    let mut category: Option<Value> = None;
+    let mut drawn = false;
+    for o in objects.get(VIRTSY_CLASS) {
+        let mut view: Option<Guid> = None;
+        let read = read_drawing_in(String::new(), o.data, None, |v| {
+            view = v.copied().filter(|v| views.kinds.contains_key(v));
+            view.is_some()
+        });
+        let (Ok(Some(g)), Some(view)) = (read, view) else { continue };
+        let Some(index) = views.index(&view, setup, sinks) else { continue };
+        if category.is_none() {
+            category = Some(setup.category_of(&Value::Null)?);
+        }
+        let out = &mut sinks.views[index].drawn;
+        let before = out.kinds.len();
+        out.numbers.reserve(g.lines.len());
+        for (l, &pen) in g.lines.chunks_exact(4).zip(&g.line_pens) {
+            let (a, b) = (draft_point(l[0], l[1]), draft_point(l[2], l[3]));
+            out.item(DRAWN_LINE, styles.line(setup, pen));
+            out.numbers.extend_from_slice(&[a.x, a.y, b.x, b.y]);
+        }
+        for (a, &pen) in g.arcs.chunks_exact(7).zip(&g.arc_pens) {
+            let (begin, end) = (a[5], a[6]);
+            let whole = begin == end;
+            let style = styles.line(setup, pen);
+            match arc_drawn((a[0], a[1]), a[2], a[4], a[3], begin, end, false, whole) {
+                ArcDrawn::Arc { center, radius, radius_y: None, start, sweep } => {
+                    out.item(DRAWN_ARC, style);
+                    out.numbers.extend_from_slice(&[center.x, center.y, radius, start, sweep]);
+                }
+                ArcDrawn::Arc { center, radius, radius_y: Some(radius_y), start, sweep } => {
+                    out.item(DRAWN_ELLIPSE, style);
+                    out.numbers.extend_from_slice(&[center.x, center.y, radius, radius_y, start, sweep]);
+                }
+                ArcDrawn::Points(points) => out.polygon(points.into_iter(), whole, style),
+            }
+        }
+        for (k, &pen) in g.poly_pens.iter().enumerate() {
+            let points = &g.poly_points[2 * g.poly_starts[k] as usize..2 * g.poly_starts[k + 1] as usize];
+            let n = points.len() / 2;
+            if n < 2 {
+                continue;
+            }
+            let at = |i: usize| draft_point(points[2 * i], points[2 * i + 1]);
+            let (first, last) = (at(0), at(n - 1));
+            let closed = n > 2 && first.x == last.x && first.y == last.y;
+            out.polygon((0..if closed { n - 1 } else { n }).map(at), closed, styles.polyline(setup, pen));
+        }
+        for (k, &pen) in g.fills.pens.iter().enumerate() {
+            let ring = |c: &[f64]| -> Vec<P> { c.chunks_exact(2).map(|p| draft_point(p[0], p[1])).collect() };
+            let mut contours = fill_contours(&g.fills, k).filter(|c| c.len() >= 6);
+            let Some(outline) = contours.next() else { continue };
+            let Some(style) = styles.fill(setup, pen) else { continue };
+            let holes: Vec<Vec<P>> = contours.map(ring).collect();
+            if holes.is_empty() {
+                out.polygon(outline.chunks_exact(2).map(|p| draft_point(p[0], p[1])), true, style);
+            } else {
+                out.polygon(keyhole(&ring(outline), &holes).into_iter(), true, style);
+            }
+        }
+        drawn |= out.kinds.len() > before;
+    }
+    if drawn {
         setup.approx("views: Archicad's own drawings of the elements, on each view's layer, in one category");
     }
-    Ok(drawn)
+    sinks.drawn_styles = styles.styles;
+    sinks.drawn_category = category;
+    Ok(())
 }
 
 /// The drafting loops after archicadObjects: archicadDrafting (building.ts) from its lines to its return, as the probe answers them:
@@ -1233,7 +1390,7 @@ fn title_blocks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, project: &HashM
     for (layout, _, _, master) in &sheets {
         let Some(name) = names.get(layout) else { continue };
         if master.is_some() && !sinks.by_owner.contains_key(layout) {
-            sinks.views.push(View { name: name.clone(), sheet: true, items: Vec::new(), owner: layout.clone(), kind: "layout".to_string() });
+            sinks.views.push(View { name: name.clone(), sheet: true, items: Vec::new(), drawn: Drawn::default(), owner: layout.clone(), kind: "layout".to_string() });
             sinks.by_owner.insert(layout.clone(), sinks.views.len() - 1);
         }
     }
@@ -1278,7 +1435,7 @@ fn title_blocks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, project: &HashM
     }
 }
 
-pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects: &Objects, input: &Value, attributes: &Value, parts: &DraftParts<'_>, read: Option<&Value>) -> Result<Value, String> {
+pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects: &Objects, input: &Value, attributes: &Value, parts: &DraftParts<'_>, read: Option<&Value>, packed: bool) -> Result<Value, String> {
     let owned: Value;
     let d: &Value = match (input.get("drafting"), read) {
         (Value::Undefined, Some(r)) => r,
@@ -1296,18 +1453,9 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     draft_lines(setup, &mut sinks, &d)?;
     draft_marks(setup, &mut sinks, &d, attributes, input.get("imageFills"))?;
     draft_pictures(setup, &mut sinks, &crate::pictures::read_pictures(objects))?;
-    // archicadViewDrawings (building.ts), after the marks: its items go first in each view, under the drafting's
-    let before: Vec<usize> = sinks.views.iter().map(|v| v.items.len()).collect();
-    let (drawings, _) = read_drawings(objects);
-    view_drawings(setup, &mut sinks, &drawings, d.get("databases"))?;
-    for (i, v) in sinks.views.iter_mut().enumerate() {
-        let n = before.get(i).copied().unwrap_or(0);
-        if v.items.len() > n {
-            let mut first = v.items.split_off(n);
-            first.append(&mut v.items);
-            v.items = first;
-        }
-    }
+    // archicadViewDrawings (building.ts), after the marks: its items go first in each view, under the drafting's, with no drawing
+    // order, so they stay first when the view is sorted
+    view_drawings(setup, &mut sinks, objects, d.get("databases"))?;
     draft_zones(setup, runs, &mut sinks, &d, parts, &fill_kinds)?;
     draft_in_views(setup, runs, &mut sinks, parts, &fill_kinds)?;
     let cameras = draft_cameras(setup, &d)?;
@@ -1319,7 +1467,7 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     let (project, saved) = crate::pln::autotext_source(&metas, &infos);
     title_blocks(setup, &mut sinks, d, &project, saved);
     let materials = Value::Arr(setup.materials.clone());
-    Ok(sinks.answer(cameras, textures, textured, materials))
+    Ok(sinks.answer(cameras, textures, textured, materials, packed))
 }
 
 /// The outline's attributes of a zone or a footprint (`outlineAttrs`, `{ fillPattern: 0 }`).

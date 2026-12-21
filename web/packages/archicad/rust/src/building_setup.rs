@@ -127,6 +127,11 @@ impl KeyIndex {
         }
         KeyIndex(m)
     }
+
+    /// The index over a list's keys, each at its last place (a Map built from the list keeps the last value of a key).
+    fn last<'a>(keys: impl Iterator<Item = &'a Value>) -> KeyIndex {
+        KeyIndex(keys.enumerate().filter_map(|(i, k)| Some((idx_key(k)?, i))).collect())
+    }
 }
 
 /// A Map built by `set` (map.set's semantics: a key keeps its first place and takes the last value) with its string and
@@ -324,6 +329,8 @@ pub struct Setup {
     /// the model view pens, in the order of attributes.pens.modelPens, and the palette's colour of each
     pens: Vec<Value>,
     pen_colours: Vec<f64>,
+    /// the place of each pen by its index: every item drawn looks its pen up
+    pen_places: KeyIndex,
     line_types: Vec<(Value, Value)>,
     symbol_styles: Vec<(Value, Value)>,
     pub skipped: Vec<(String, f64)>,
@@ -442,6 +449,7 @@ impl Setup {
             building_materials,
             composites,
             pens: arr(a.get("pens").get("modelPens")).to_vec(),
+            pen_places: KeyIndex::last(arr(a.get("pens").get("modelPens")).iter().map(|p| p.get("index"))),
             // a plain number[] crosses packed (Value::Nums), so the colours are read with nums()
             pen_colours: input.get("penColours").nums().unwrap_or_default(),
             line_types,
@@ -622,7 +630,10 @@ impl Setup {
 
     /// The position of the last model pen with this index (pens.get(pen) in the TypeScript, whose Map keeps the last).
     fn pen_index(&self, pen: &Value) -> Option<usize> {
-        self.pens.iter().rposition(|p| key_eq(p.get("index"), pen))
+        match idx_key(pen) {
+            Some(key) => self.pen_places.0.get(&key).copied(),
+            None => self.pens.iter().rposition(|p| key_eq(p.get("index"), pen)),
+        }
     }
 
     /// colorOfPen(pen): the palette's colour index of a pen, undefined for a pen the file does not list.
