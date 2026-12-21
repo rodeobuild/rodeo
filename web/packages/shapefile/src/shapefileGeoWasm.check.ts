@@ -11,7 +11,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { fieldsOf as fieldsOfTs, polygonOf as polygonOfTs, recordsOf as recordsOfTs, shapefileSets as shapefileSetsTs, Tally, type GeoRecord } from "./geo.ts";
-import { projectionFile as projectionFileTs } from "./write.ts";
+import { projectionFileTs } from "./write.ts";
 import { readShapefiles as readShapefilesTs, type Shapefile } from "./read.ts";
 import { wasm } from "./wasm.ts";
 
