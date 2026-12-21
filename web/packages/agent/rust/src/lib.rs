@@ -41,6 +41,9 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
 /// TypeScript then runs the general call).
 pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
     match op {
+        605 => elements::slab_fast(input, out),
+        609 => elements::surface_fast(input, out),
+        607 => elements::steps_fast(input, out),
         610 => elements::hedge_fast(input, out),
         551 => view::fast_lines(input, out),
         _ => false,

@@ -2,7 +2,7 @@
 //! base] (the element's name or null, and the name the output gives it when it has none) and gives { used, events }: the
 //! fields read, and the events the TypeScript replays onto its output (walls.rs has the events).
 
-use crate::build::{ccw_loop, circle, is_num, is_simple, nums_n, signed_area, P};
+use crate::build::{ccw_loop, circle, is_num, is_simple, nums_n, signed_area, tidy, P};
 use crate::solids::{fmt, loft, mesh_of, polygon_of, prism_of, rect_around, Rd, Shape, Unit};
 use crate::walls::{clamp, door_in, fbox, fprofile, lit, meet, padd, part, path_of, path_rules, pdist, pdot, pleft, pmul, pp, psub, punit, run_piece, tx, wall_runs, window_in, Cur, Em, Frame, Hole, Txt};
 use rodeo_format::js;
@@ -47,6 +47,52 @@ fn slab(input: &Value) -> Result<Value, String> {
     em.add("Floors", n, &color, shape, None, None);
     Ok(finish(em, &rd))
 }
+
+/// The slab on the fast lane (op 605 with flat input; build.ts's slabFlat writes it): the name (text, 0 for none), the
+/// outline (its point count, then each point's x and y), top and thickness (NaN absent), the colour (text, 0 for none),
+/// then floor (1 for a floor, 0 for a slab). The same rules as slab() on the numbers; false where the input is not as
+/// written or a value would fail (the TypeScript then runs the general call, which makes the message).
+pub(crate) fn slab_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
+    let Some(&total) = input.first() else { return false };
+    let Some(body) = input.get(1..).and_then(|b| b.get(..total as usize)) else { return false };
+    let mut c = Cur::new(body);
+    let Some(name) = c.text() else { return false };
+    let Some(n) = c.count() else { return false };
+    let mut raw: Vec<P> = Vec::with_capacity(n);
+    for _ in 0..n {
+        let (Some(x), Some(y)) = (c.num(), c.num()) else { return false };
+        raw.push(P { x, y });
+    }
+    let (Some(top_in), Some(thick_in)) = (c.num(), c.num()) else { return false };
+    let Some(color_in) = c.text() else { return false };
+    let Some(floor) = c.num() else { return false };
+    if !c.done() {
+        return false;
+    }
+    // Rd::num's defaults and ranges (top 0 within ±100000, thickness 200 within 1 to 10000)
+    let top = if top_in.is_nan() { 0.0 } else { top_in };
+    let thickness = if thick_in.is_nan() { 200.0 } else { thick_in };
+    if !(-100_000.0..=100_000.0).contains(&top) || !(1.0..=10_000.0).contains(&thickness) {
+        return false;
+    }
+    let Some(color) = color_text(color_in, "#cfc8bb") else { return false };
+    // polygon_of: at least three distinct corners, not crossing itself, counter-clockwise
+    let poly = tidy(&raw, 0.5);
+    if poly.len() < 3 || !is_simple(&poly) {
+        return false;
+    }
+    let outline = ccw_loop(&poly);
+    let mut em = Em::new();
+    let label = match name {
+        Some(s) => lit(&s),
+        None => em.next(if floor == 1.0 { "Floor" } else { "Slab" }),
+    };
+    em.add("Floors", label, &color, prism_of(&outline, top - thickness, top), None, None);
+    let used: Vec<String> = ["outline", "top", "thickness", "color"].iter().map(|s| s.to_string()).collect();
+    out.extend(em.flat(&used));
+    true
+}
+
 
 /// build.ts's toward(deg): the unit direction a compass angle points to (degrees, as the TypeScript reads them).
 fn toward(deg: f64) -> P {
@@ -124,16 +170,101 @@ fn steps(input: &Value) -> Result<Value, String> {
     let landing = rd.num("landing", Some(0.0), 0.0, 20_000.0, Unit::Mm)?;
     let color = rd.color("color", "#bdb5a6")?;
     let label = own(&mut em, name, base_name);
-    let g = em.group(&label);
-    let d = toward(angle);
-    let f = Frame { o: at, s: pp(d.y, -d.x), n: d, z: base };
-    for i in 0..count {
-        let fi = i as f64;
-        let deep = if i == count - 1 && landing > 0.0 { landing } else { going };
-        let shape = fbox(&f, -width / 2.0, width / 2.0, fi * going, fi * going + deep, 0.0, (fi + 1.0) * rise);
-        em.add("Steps", tx(&[label.clone(), lit(&format!(" step {}", i + 1))]), &color, shape, Some(&g), None);
-    }
+    let s = StepsSpec { at, angle, width, count, rise, going, base, landing, color };
+    steps_boxes(&mut em, &label, &s);
     Ok(finish(em, &rd))
+}
+
+/// The fields buildSteps reads, once read.
+struct StepsSpec {
+    at: P,
+    angle: f64,
+    width: f64,
+    count: usize,
+    rise: f64,
+    going: f64,
+    base: f64,
+    landing: f64,
+    color: String,
+}
+
+/// buildSteps' boxes, one above another, under the label (shared by steps() and steps_fast).
+fn steps_boxes(em: &mut Em, label: &Txt, s: &StepsSpec) {
+    let g = em.group(label);
+    let d = toward(s.angle);
+    let f = Frame { o: s.at, s: pp(d.y, -d.x), n: d, z: s.base };
+    for i in 0..s.count {
+        let fi = i as f64;
+        let deep = if i == s.count - 1 && s.landing > 0.0 { s.landing } else { s.going };
+        let shape = fbox(&f, -s.width / 2.0, s.width / 2.0, fi * s.going, fi * s.going + deep, 0.0, (fi + 1.0) * s.rise);
+        em.add("Steps", tx(&[label.clone(), lit(&format!(" step {}", i + 1))]), &s.color, shape, Some(&g), None);
+    }
+}
+
+/// The steps on the fast lane (op 607 with flat input; build.ts's stepsFlat writes it): the element's name (text, 0 for
+/// none), its colour (text, 0 for none), the point (x and y), then angle, width, count, rise, going, base and landing
+/// (NaN absent). The same rules as steps() on the numbers; false where the input is not as written, or a value would
+/// fail (the TypeScript then runs the general call, which makes the message).
+pub(crate) fn steps_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
+    let Some(&total) = input.first() else { return false };
+    let Some(body) = input.get(1..).and_then(|b| b.get(..total as usize)) else { return false };
+    let mut c = Cur::new(body);
+    let Some(name) = c.text() else { return false };
+    let Some(color_in) = c.text() else { return false };
+    let (Some(ax), Some(ay)) = (c.num(), c.num()) else { return false };
+    let mut nums = [0.0f64; 7];
+    for v in nums.iter_mut() {
+        let Some(x) = c.num() else { return false };
+        *v = x;
+    }
+    if !c.done() || ax.is_nan() || ay.is_nan() {
+        return false;
+    }
+    // Rd::num / Rd::int's defaults and ranges, as steps() reads them (a NaN is absent)
+    let dflt = |x: f64, def: f64, lo: f64, hi: f64| -> Option<f64> {
+        if x.is_nan() {
+            Some(def)
+        } else if x < lo || x > hi {
+            None
+        } else {
+            Some(x)
+        }
+    };
+    let Some(angle) = dflt(nums[0], 90.0, -360.0, 360.0) else { return false };
+    let Some(width) = dflt(nums[1], 1000.0, 100.0, 50_000.0) else { return false };
+    let count = if nums[2].is_nan() { 3.0 } else { nums[2] };
+    if count.fract() != 0.0 || !(1.0..=60.0).contains(&count) {
+        return false;
+    }
+    let Some(rise) = dflt(nums[3], 170.0, 10.0, 1000.0) else { return false };
+    let Some(going) = dflt(nums[4], 280.0, 50.0, 3000.0) else { return false };
+    let Some(base) = dflt(nums[5], 0.0, -100_000.0, 100_000.0) else { return false };
+    let Some(landing) = dflt(nums[6], 0.0, 0.0, 20_000.0) else { return false };
+    let Some(color) = color_text(color_in, "#bdb5a6") else { return false };
+    let mut em = Em::new();
+    let label = match name {
+        Some(s) => lit(&s),
+        None => em.next("Steps"),
+    };
+    let s = StepsSpec { at: P { x: ax, y: ay }, angle, width, count: count as usize, rise, going, base, landing, color };
+    steps_boxes(&mut em, &label, &s);
+    let used: Vec<String> = ["at", "angle", "width", "count", "rise", "going", "base", "landing", "color"].iter().map(|s| s.to_string()).collect();
+    out.extend(em.flat(&used));
+    true
+}
+
+/// Rd::color on flat text: a "#rgb" or "#rrggbb" colour (any case) as lower-case "#rrggbb", `def` for none; None where it
+/// is not a colour (the general call then says so).
+fn color_text(v: Option<String>, def: &str) -> Option<String> {
+    let Some(s) = v else { return Some(def.to_string()) };
+    let body = s.strip_prefix('#').filter(|b| (b.len() == 3 || b.len() == 6) && b.chars().all(|c| c.is_ascii_hexdigit()))?;
+    let h = body.to_ascii_lowercase();
+    Some(if h.len() == 3 {
+        let c: Vec<char> = h.chars().collect();
+        format!("#{}{}{}{}{}{}", c[0], c[0], c[1], c[1], c[2], c[2])
+    } else {
+        format!("#{h}")
+    })
 }
 
 /// build.ts's size for two numbers (a width and depth): one number for both, or a list of two; `def` when absent.
@@ -305,6 +436,31 @@ fn surface_def(kind: &str) -> Option<Surf> {
     }
 }
 
+/// The edging a surface asks for: its width, height and colour.
+struct Edging {
+    width: f64,
+    height: f64,
+    color: String,
+}
+
+/// buildSurface's boxes, once its outline (and the sides of a path) and edging are read: the surface's prism, and the
+/// edging's runs when there is one (shared by surface() and surface_fast).
+fn surface_emit(em: &mut Em, def: &Surf, label: &Txt, top: f64, thickness: f64, color: &str, outline: &[P], sides: &[Vec<P>], edging: Option<&Edging>) {
+    let Some(e) = edging else {
+        em.add(def.category, label.clone(), color, prism_of(outline, top - thickness, top), None, def.opacity);
+        return;
+    };
+    let g = em.group(label);
+    em.add(def.category, label.clone(), color, prism_of(outline, top - thickness, top), Some(&g), def.opacity);
+    let lines: Vec<(Vec<P>, bool)> = if sides.is_empty() { vec![(outline.to_vec(), true)] } else { sides.iter().map(|s| (s.clone(), false)).collect() };
+    for (path, closed) in lines {
+        let (runs, _) = wall_runs(&path, closed, e.width);
+        for run in &runs {
+            em.add(def.category, tx(&[label.clone(), lit(" edging")]), &e.color, prism_of(&run_piece(run, e.width, f64::NEG_INFINITY, f64::INFINITY), top - thickness, top + e.height), Some(&g), None);
+        }
+    }
+}
+
 /// buildSurface: a ground, lawn, bed, water, gravel, path, paving, patio, driveway or decking, from an outline or a path
 /// and a width, with optional edging (its base kind comes in as the last input).
 fn surface(input: &Value) -> Result<Value, String> {
@@ -331,33 +487,123 @@ fn surface(input: &Value) -> Result<Value, String> {
     } else {
         return Err(rd.fail("needs an outline, or a path and a width"));
     };
-    let edging = rd.raw("edging");
+    let edging_raw = rd.raw("edging");
     let label = own(&mut em, name, def.label);
-    if Rd::absent(edging) || matches!(edging, Value::Bool(false)) {
-        em.add(def.category, label, color.as_str(), prism_of(&outline, top - thickness, top), None, def.opacity);
-        return Ok(finish(em, &rd));
-    }
-    let (mut ew, mut eh, mut ec) = (100.0, 50.0, "#9a948a".to_string());
-    match edging {
-        Value::Obj(_) => {
-            let mut e = Rd::new(&format!("{wh}, edging"), edging);
-            ew = e.num("width", Some(100.0), 20.0, 2000.0, Unit::Mm)?;
-            eh = e.num("height", Some(50.0), 0.0, 2000.0, Unit::Mm)?;
-            ec = e.color("color", &ec)?;
-        }
-        Value::Bool(true) => {}
-        _ => return Err(rd.fail("edging must be true, false or {width, height, color}")),
-    }
-    let g = em.group(&label);
-    em.add(def.category, label.clone(), color.as_str(), prism_of(&outline, top - thickness, top), Some(&g), def.opacity);
-    let lines: Vec<(Vec<P>, bool)> = if sides.is_empty() { vec![(outline.clone(), true)] } else { sides.into_iter().map(|s| (s, false)).collect() };
-    for (path, closed) in lines {
-        let (runs, _) = wall_runs(&path, closed, ew);
-        for run in &runs {
-            em.add(def.category, tx(&[label.clone(), lit(" edging")]), &ec, prism_of(&run_piece(run, ew, f64::NEG_INFINITY, f64::INFINITY), top - thickness, top + eh), Some(&g), None);
-        }
-    }
+    let edging = if Rd::absent(edging_raw) || matches!(edging_raw, Value::Bool(false)) {
+        None
+    } else {
+        Some(match edging_raw {
+            Value::Obj(_) => {
+                let mut e = Rd::new(&format!("{wh}, edging"), edging_raw);
+                let width = e.num("width", Some(100.0), 20.0, 2000.0, Unit::Mm)?;
+                let height = e.num("height", Some(50.0), 0.0, 2000.0, Unit::Mm)?;
+                let color = e.color("color", "#9a948a")?;
+                Edging { width, height, color }
+            }
+            Value::Bool(true) => Edging { width: 100.0, height: 50.0, color: "#9a948a".to_string() },
+            _ => return Err(rd.fail("edging must be true, false or {width, height, color}")),
+        })
+    };
+    surface_emit(&mut em, &def, &label, top, thickness, color.as_str(), &outline, &sides, edging.as_ref());
     Ok(finish(em, &rd))
+}
+
+/// The surface on the fast lane (op 609 with flat input; build.ts's surfaceFlat writes it): the kind (text), the name
+/// (text, 0 for none), top and thickness (NaN absent), the colour (text, 0 for none), the shape: 1 and an outline, or 2
+/// and a path with its closed flag (NaN absent, else 0 or 1) and width (NaN absent); each shape as its point count, then
+/// each point's x and y. Then the edging: 0 for none, 1 for true, 2 and its width, height (NaN absent) and colour (text,
+/// 0 for none). The same rules as surface() on the numbers; false where the input is not as written or a value would
+/// fail (the TypeScript then runs the general call, which makes the message).
+pub(crate) fn surface_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
+    let Some(&total) = input.first() else { return false };
+    let Some(body) = input.get(1..).and_then(|b| b.get(..total as usize)) else { return false };
+    let mut c = Cur::new(body);
+    let Some(Some(kind)) = c.text() else { return false };
+    let Some(def) = surface_def(&kind) else { return false };
+    let Some(name) = c.text() else { return false };
+    let (Some(top_in), Some(thick_in)) = (c.num(), c.num()) else { return false };
+    let Some(color_in) = c.text() else { return false };
+    let Some(shape) = c.num() else { return false };
+    let Some(n) = c.count() else { return false };
+    let mut raw: Vec<P> = Vec::with_capacity(n);
+    for _ in 0..n {
+        let (Some(x), Some(y)) = (c.num(), c.num()) else { return false };
+        raw.push(P { x, y });
+    }
+    let (closed_in, width_in) = if shape == 2.0 { (c.num(), c.num()) } else { (Some(f64::NAN), Some(f64::NAN)) };
+    let (Some(closed_in), Some(width_in)) = (closed_in, width_in) else { return false };
+    let Some(edge_kind) = c.num() else { return false };
+    let edging = match edge_kind {
+        0.0 => None,
+        1.0 => Some(Edging { width: 100.0, height: 50.0, color: "#9a948a".to_string() }),
+        2.0 => {
+            let (Some(w), Some(h), Some(col)) = (c.num(), c.num(), c.text()) else { return false };
+            let Some(col) = color_text(col, "#9a948a") else { return false };
+            let width = if w.is_nan() { 100.0 } else { w };
+            let height = if h.is_nan() { 50.0 } else { h };
+            if !(20.0..=2000.0).contains(&width) || !(0.0..=2000.0).contains(&height) {
+                return false;
+            }
+            Some(Edging { width, height, color: col })
+        }
+        _ => return false,
+    };
+    if !c.done() {
+        return false;
+    }
+    // Rd::num's defaults and ranges for top and thickness
+    let top = if top_in.is_nan() { def.top } else { top_in };
+    let thickness = if thick_in.is_nan() { def.thickness } else { thick_in };
+    if !(-100_000.0..=100_000.0).contains(&top) || !(1.0..=10_000.0).contains(&thickness) {
+        return false;
+    }
+    let Some(color) = color_text(color_in, def.color) else { return false };
+    let (outline, sides): (Vec<P>, Vec<Vec<P>>) = if shape == 1.0 {
+        // polygon_of: at least three distinct corners, not crossing itself, counter-clockwise
+        let poly = tidy(&raw, 0.5);
+        if poly.len() < 3 || !is_simple(&poly) {
+            return false;
+        }
+        (ccw_loop(&poly), Vec::new())
+    } else if shape == 2.0 {
+        // path_of: the path's points as path_rules leaves them, enough of them, and whether it is closed
+        let closed0 = !closed_in.is_nan() && closed_in != 0.0;
+        let (path, _, enough) = path_rules(&raw, closed0);
+        if !enough {
+            return false;
+        }
+        // width: a number from 100 to 100000, 3000 for a driveway and 1000 else, when absent
+        let width = if width_in.is_nan() { if kind == "driveway" { 3000.0 } else { 1000.0 } } else { width_in };
+        if !(100.0..=100_000.0).contains(&width) {
+            return false;
+        }
+        let lft = offset_line(&path, width / 2.0);
+        let rgt = offset_line(&path, -width / 2.0);
+        let mut both: Vec<P> = rgt.clone();
+        both.extend(lft.iter().rev().cloned());
+        if !is_simple(&both) {
+            return false;
+        }
+        (ccw_loop(&both), vec![lft, rgt])
+    } else {
+        return false;
+    };
+    let mut em = Em::new();
+    let label = match name {
+        Some(s) => lit(&s),
+        None => em.next(def.label),
+    };
+    surface_emit(&mut em, &def, &label, top, thickness, color.as_str(), &outline, &sides, edging.as_ref());
+    // the fields read, in the order surface() reads them
+    let mut used: Vec<String> = vec!["top".into(), "thickness".into(), "color".into()];
+    if shape == 1.0 {
+        used.push("outline".into());
+    } else {
+        used.extend(["path", "closed", "width"].iter().map(|s| s.to_string()));
+    }
+    used.push("edging".into());
+    out.extend(em.flat(&used));
+    true
 }
 
 /// buildHedge: a hedge along a path, one box a run (grouped when there are several).

@@ -9,6 +9,7 @@ use crate::build::{is_num, signed_area, P};
 use crate::solids::{fmt, loft, mesh_of, prism_of, Rd, Shape, Unit};
 use rodeo_format::js;
 use rodeo_format::Value;
+use std::collections::HashMap;
 
 type V3 = [f64; 3];
 
@@ -55,18 +56,13 @@ pub(crate) struct Em {
     slots: usize,
 }
 
-// The flat answer (2026-12-21, one encoder for every element): a Float64Array holding the fields read, then the events.
-// Layout: used count, then each used key (a string); event count, then each event: its kind (1 next, 2 group, 3 add,
-// 4 note), then its fields. A string is its length in UTF-16 units, then the units. A name or note (Txt) is its piece
-// count, then per piece 0 and a string, or 1 and the slot number. A shape is 0 (none), 1 and the prism (outline point
+// The flat answer (2026-12-21, one encoder for every element; 2026-12-22 with a string table): a Float64Array holding
+// the strings once, then the fields read, then the events. Layout: string count, then each string (its length in UTF-16
+// units, then the units); used count, then each used key (its table index); event count, then each event: its kind (1
+// next, 2 group, 3 add, 4 note), then its fields, a string as its table index. A name or note (Txt) is its piece count,
+// then per piece 0 and a string index, or 1 and the slot number. A shape is 0 (none), 1 and the prism (outline point
 // count, the x and y of each point, z0, z1), or 2 and the mesh (face count, then per face its number count and its
 // numbers). An add's group is 0 or 1 and a Txt; its opacity is 0 or 1 and a number.
-fn put_str(out: &mut Vec<f64>, s: &str) {
-    let n = s.encode_utf16().count();
-    out.push(n as f64);
-    out.extend(s.encode_utf16().map(|u| u as f64));
-}
-
 /// Reads the flat input of a fast-lane call (the TypeScript writes it: numbers, and text as its length then its UTF-16
 /// units, a length of 0 for none). None where the input is not as written (the TypeScript then runs the general call).
 pub(crate) struct Cur<'a> {
@@ -118,13 +114,52 @@ impl<'a> Cur<'a> {
     }
 }
 
-fn put_txt(out: &mut Vec<f64>, t: &Txt) {
+fn put_str(out: &mut Vec<f64>, s: &str) {
+    let n = s.encode_utf16().count();
+    out.push(n as f64);
+    out.extend(s.encode_utf16().map(|u| u as f64));
+}
+
+/// A cheap hash for the answer's table (the default hasher costs more than the strings it looks up).
+#[derive(Default)]
+struct Fx(u64);
+
+impl std::hash::Hasher for Fx {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(5) ^ b as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+        }
+    }
+}
+
+/// The answer's string table: each distinct string once, under its index.
+#[derive(Default)]
+struct Tab {
+    list: Vec<String>,
+    at: HashMap<String, usize, std::hash::BuildHasherDefault<Fx>>,
+}
+
+impl Tab {
+    fn idx(&mut self, s: &str) -> f64 {
+        if let Some(&i) = self.at.get(s) {
+            return i as f64;
+        }
+        let i = self.list.len();
+        self.list.push(s.to_string());
+        self.at.insert(s.to_string(), i);
+        i as f64
+    }
+}
+fn put_txt(out: &mut Vec<f64>, tab: &mut Tab, t: &Txt) {
     out.push(t.len() as f64);
     for p in t {
         match p {
             Pc::S(s) => {
                 out.push(0.0);
-                put_str(out, s);
+                out.push(tab.idx(s));
             }
             Pc::Slot(i) => {
                 out.push(1.0);
@@ -194,49 +229,56 @@ impl Em {
 
     /// The answer: the fields read (`used`) and these events, in the flat layout above.
     pub(crate) fn flat(&self, used: &[String]) -> Vec<f64> {
-        let mut out: Vec<f64> = Vec::with_capacity(64 + 48 * self.ev.len());
-        out.push(used.len() as f64);
+        let mut tab = Tab::default();
+        let mut body: Vec<f64> = Vec::with_capacity(16 + 24 * self.ev.len());
+        body.push(used.len() as f64);
         for k in used {
-            put_str(&mut out, k);
+            body.push(tab.idx(k));
         }
-        out.push(self.ev.len() as f64);
+        body.push(self.ev.len() as f64);
         for ev in &self.ev {
             match ev {
                 Ev::Next(base) => {
-                    out.push(1.0);
-                    put_str(&mut out, base);
+                    body.push(1.0);
+                    body.push(tab.idx(base));
                 }
                 Ev::Group(label) => {
-                    out.push(2.0);
-                    put_txt(&mut out, label);
+                    body.push(2.0);
+                    put_txt(&mut body, &mut tab, label);
                 }
                 Ev::Add { cat, name, color, shape, group, opacity } => {
-                    out.push(3.0);
-                    put_str(&mut out, cat);
-                    put_txt(&mut out, name);
-                    put_str(&mut out, color);
-                    put_shape(&mut out, shape);
+                    body.push(3.0);
+                    body.push(tab.idx(cat));
+                    put_txt(&mut body, &mut tab, name);
+                    body.push(tab.idx(color));
+                    put_shape(&mut body, shape);
                     match group {
                         Some(g) => {
-                            out.push(1.0);
-                            put_txt(&mut out, g);
+                            body.push(1.0);
+                            put_txt(&mut body, &mut tab, g);
                         }
-                        None => out.push(0.0),
+                        None => body.push(0.0),
                     }
                     match opacity {
                         Some(o) => {
-                            out.push(1.0);
-                            out.push(*o);
+                            body.push(1.0);
+                            body.push(*o);
                         }
-                        None => out.push(0.0),
+                        None => body.push(0.0),
                     }
                 }
                 Ev::Note(text) => {
-                    out.push(4.0);
-                    put_txt(&mut out, text);
+                    body.push(4.0);
+                    put_txt(&mut body, &mut tab, text);
                 }
             }
         }
+        let mut out: Vec<f64> = Vec::with_capacity(body.len() + 8 * tab.list.len() + 1);
+        out.push(tab.list.len() as f64);
+        for s in &tab.list {
+            put_str(&mut out, s);
+        }
+        out.extend(body);
         out
     }
 
