@@ -103,6 +103,11 @@ html:root:not([data-look]) .menu-dialog :is(.muted, .menu-dialog-text) + :is(.me
   }
 }
 
+/* Organization's Hierarchy tick box sits in its row of buttons: the buttons' height */
+html:root:not([data-look]) .menu-dialog .org-actions > label.org-hierarchy {
+  min-height: 24px;
+}
+
 /* ---- a choice reads from the left, whatever its row's numbers do ------------------------------- */
 html:root:not([data-look]) .menu-dialog select {
   text-align: left;

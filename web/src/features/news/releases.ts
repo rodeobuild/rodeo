@@ -22,6 +22,20 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T12:00:00Z",
+    "sheets-classes-title-blocks",
+    "Title blocks, project info and class overrides",
+    `Sheets, classes and title blocks work more like you'd expect from Vectorworks.
+- File > Project Info sets the project's name, client, date and address. Any text can be linked to project or sheet data in Object Info and follows when it changes.
+- Title blocks stay editable: right-click one and choose Edit Title Block Layout, and every sheet's block follows.
+- A sheet viewport can draw a class in its own fill, pen, line weight and opacity (Style beside the class in Object Info), on screen and in PDF and SVG.
+- A selected viewport shows its crop, and its layer and class names have more room.
+- Classes named with hyphens show as a tree. Right-click a class for Edit Class, or a sheet for Page Setup, and pick several to change them together.
+- Line types in Vectorworks 2019 files come in, and Inter and your installed fonts are in the font lists.
+- The first wall of a brick type now shows its brick texture like the rest.`,
+    "sheet",
+  ),
+  release(
     "2026-12-20T12:07:00Z",
     "start-tab",
     "Start is a tab",
