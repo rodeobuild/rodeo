@@ -88,9 +88,7 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
   array per call). suggestedFill is not timed on its own.
 - Align and distribute, 12 boxes: alignAxis TypeScript 333 ns, module 1684 ns; distributeAxis (spacing) 466 ns against
   1542. Slower: each call packs the items into a flat array and reads the answer back. Kept for parity.
-- Scale objects: scaleAbout TypeScript 12.5 ns, module 95.5 ns (`scaleObjectsWasm.check.ts`, 2026-12-21, fast lane): its six numbers
-  come back as a new array, and that costs more than the 50 ns floor. Open until the bridge answers into a buffer. distanceFactor is
-  resolved (see its line).
+- Scale objects: scaleAbout TypeScript 12.9 ns, module 57.1 ns (`scaleObjectsWasm.check.ts`, 2026-12-21, fastInto into a kept buffer); inside the 50 ns floor, so resolved (was 95.5 against 12.5). distanceFactor is resolved (see its line).
 - Align by increment, incrementMoves over 200 objects: TypeScript 1.35 ms, module 11.2 ms. Slower for the same reason
   (the rows cross as a flat array and the answer comes back as one). Kept for parity.
 - Adjacency links, per plan: fifty links 0.047 ms in the module against 0.015 ms in TypeScript (the rings and ends handed over as flat arrays per call).

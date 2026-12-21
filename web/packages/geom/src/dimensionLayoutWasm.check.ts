@@ -51,6 +51,17 @@ fastWasm.fast = (op: number, input: unknown, strict?: boolean): unknown => {
   return realFast.call(wasm, op, input, strict);
 };
 
+// the kept-buffer fast lane (wasm.fastInto, 2026-12-21): the same ops, counted and run strictly
+const intoWasm = wasm as unknown as { fastInto: (op: number, input: unknown, out: Float64Array, strict?: boolean) => number };
+const realFastInto = intoWasm.fastInto;
+intoWasm.fastInto = (op: number, input: unknown, out: Float64Array, strict?: boolean): number => {
+  if (op >= 2501 && op <= 2511 && wasm.inUse()) {
+    moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
+    return realFastInto.call(wasm, op, input, out, true);
+  }
+  return realFastInto.call(wasm, op, input, out, strict);
+};
+
 function prng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {

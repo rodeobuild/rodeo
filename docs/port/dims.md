@@ -23,16 +23,7 @@ associated dimensions' small sums.
 
 ## Weak points
 
-- One small layout per call is slower than TypeScript. Before 2026-12-21: dimensionLayout 17.0 against 2.7 ms per 20,000 calls,
-  ordinateDrawing 16.0 against 0.9, angularLayout 25.9 against 12.7. Now on the fast lane (ops 2501, 2504, 2507; the check's counting
-  wrapper is included in these): dimensionLayout 7.2 against 2.6 ms, ordinateDrawing 7.6 against 1.0, angularLayout 15.5 against
-  12.2 ms per 20,000 calls (`dimensionLayoutWasm.check.ts`, 42,001 cases, 0 differences). Still outside the 50 ns floor: the fast
-  lane returns its answer as a new Float64Array (about 100 ns a call, against 33 ns for a one-number answer, measured with a
-  1,000,000-call loop), and the record's objects are built in TypeScript. Closing it needs the bridge to write the answer into a
-  caller's buffer (format's wasm.ts: the lead's call).
-- associatedFrame (op 2512): before 87 ms against 2.0 ms per 200,000 calls (44x). Now on the fast lane (modes 0 and 1): 30 ms
-  against 1.7 to 3.2 ms per 200,000 calls (`associatedFrameWasm.check.ts`, 12,000 answers, 0 differences; the check's wrapper is
-  included). The same array-answer cost as above, and each call is a few sums, so it stays outside the floor. Recorded; the fix is
-  the bridge's buffer answer, or one call for an edit's frames, not a revert.
+- One small layout per call is still slower than TypeScript for dimensionLayout and ordinateDrawing. Measured 2026-12-21 (fastInto into a kept buffer, `dimensionLayoutWasm.check.ts`, 42,001 cases, 0 differences; 20,000 calls, best of 3): dimensionLayout 5.0 ms module against 2.8 TypeScript (about 110 ns a call over); ordinateDrawing 4.1 against 1.0 (about 150 ns over). angularLayout is now level (13.6 against 12.8 ms) and is resolved, see its line. Still outside the 50 ns floor: the module's answer copy and the record's objects built in TypeScript; the layouts are a few dozen sums per call, and each is made once per pointer move over a dimension.
+- associatedFrame (op 2512): 200,000 calls, measured 2026-12-21 on fastInto into a kept buffer (`associatedFrameWasm.check.ts`, 12,000 answers, 0 differences): module 23.4 ms against 1.7 TypeScript (about 110 ns a call over, was 30 against 1.7 to 3.2 on the fast lane). Still over the 50 ns floor: each call is a few sums, and the module's frame is read back as two numbers plus the axis. Kept routed for parity.
 
 ## Notes
