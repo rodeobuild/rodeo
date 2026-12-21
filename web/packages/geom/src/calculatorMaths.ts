@@ -106,7 +106,13 @@ export function solveTriangle(kind: TriangleKind, known: readonly TriangleSide[]
   let mask = 0;
   for (const k of known) mask |= 1 << SIDES.indexOf(k);
   TRIANGLE_IN[1] = mask;
-  for (let i = 0; i < 6; i++) TRIANGLE_IN[2 + i] = v[SIDES[i]!] ?? NaN;
+  // the six values read by name (a switch-like read, no string-keyed lookup per side): SIDES order a, b, c, A, B, C
+  TRIANGLE_IN[2] = v.a ?? NaN;
+  TRIANGLE_IN[3] = v.b ?? NaN;
+  TRIANGLE_IN[4] = v.c ?? NaN;
+  TRIANGLE_IN[5] = v.A ?? NaN;
+  TRIANGLE_IN[6] = v.B ?? NaN;
+  TRIANGLE_IN[7] = v.C ?? NaN;
   const k = wasm.fastInto(2406, TRIANGLE_IN, TRIANGLE_OUT);
   if (k < 0 || k > TRIANGLE_OUT.length) return solveTriangleTs(kind, known, v);
   const tris: Triangle[] = [];

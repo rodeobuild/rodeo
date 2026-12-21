@@ -67,8 +67,18 @@ function axisFast(op: number, input: Float64Array, need: number): number {
 }
 
 export function alignAxis(list: readonly Item[], axis: number, by: Measure, reference: string | null): Map<string, number> {
-  const loci = list.filter((it) => it.locus);
-  const anchor = list.find((it) => it.id === reference) ?? (loci.length === 1 ? loci[0] : null);
+  // the anchor: the item with the reference's id, else the one locus when there is exactly one (loops, no filter or find made per call)
+  let lociCount = 0;
+  let lone: Item | null = null;
+  let named: Item | undefined;
+  for (const it of list) {
+    if (it.locus) {
+      lociCount++;
+      lone = it;
+    }
+    if (named === undefined && it.id === reference) named = it;
+  }
+  const anchor = named ?? (lociCount === 1 ? lone : null);
   const anchorIndex = anchor ? list.indexOf(anchor) : -1;
   const n = 2 + 6 * list.length;
   if (ALIGN_IN.length !== n) ALIGN_IN = new Float64Array(n);
