@@ -11,11 +11,11 @@
 // Only the top-level objects of the edit scope (the active layer, or the group
 // being edited) are used, never symbol contents.
 
+import { radiusVertices } from "@rodeo.build/vwx";
 import type { BBox, HelixOptions, NewShape, ObjectInfo, Pt, Shape, VertexKind } from "@rodeo.build/vwx";
 import { MAX_CSG_TRIANGLES, outward, unionMeshes } from "@rodeo.build/vwx/csg";
 import { attempt, setSelection } from "./commands.ts";
 import { bboxOfPoints, dist, ellipsePoints, unionBBox } from "@rodeo.build/geom/geom";
-import { radiusVertices } from "./radiusPolyline.ts";
 import { isClosedMesh } from "@rodeo.build/geom/solidOps";
 import { isDerivedId } from "./scene.ts";
 import { arcRadii, isClosedShape, isFullArc, shapeBBox } from "@rodeo.build/geom/appShapes";
