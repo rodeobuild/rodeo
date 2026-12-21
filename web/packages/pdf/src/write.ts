@@ -448,10 +448,17 @@ function symbolOpen(doc: VwxDocument): boolean {
 }
 
 /** The records a Model holds and the units they are in, for the one-shot routes; null when the document has none to send. */
-function onceRecords(doc: VwxDocument): { records: Parameters<typeof callOnce>[0]; units: string; hidden: readonly string[] } | null {
+function onceRecords(
+  doc: VwxDocument,
+  drawn: { layerIds?: readonly string[]; views?: readonly PdfView[] },
+): { records: Parameters<typeof callOnce>[0]; units: string; hidden: readonly string[] } | null {
   const units = doc.info.units;
-  const records = (doc as unknown as { dataList?: Parameters<typeof callOnce>[0] }).dataList;
-  if (typeof units !== "string" || records === undefined || symbolOpen(doc)) return null;
+  const all = (doc as unknown as { dataList?: Parameters<typeof callOnce>[0] }).dataList;
+  if (typeof units !== "string" || all === undefined || symbolOpen(doc)) return null;
+  // the subtrees of the layers the export doesn't draw are left out (Model.recordsForDrawn: nothing they hold is read)
+  const model = doc as unknown as { recordsForDrawn?: (ids: readonly string[] | undefined, views: readonly string[]) => Uint8Array[] | null };
+  const viewLayers = (drawn.views ?? []).flatMap((v) => v.layers.map((l) => l.id));
+  const records = (typeof model.recordsForDrawn === "function" ? model.recordsForDrawn(drawn.layerIds, viewLayers) : null) ?? all;
   const hidden = (doc as unknown as Partial<Record<typeof HIDDEN_IDS, readonly string[]>>)[HIDDEN_IDS] ?? [];
   return { records, units, hidden };
 }
@@ -462,7 +469,7 @@ function onceRecords(doc: VwxDocument): { records: Parameters<typeof callOnce>[0
  * makes it: no units, a symbol definition or viewport annotations open, or what the module hands over.
  */
 function exportPdfOnce(doc: VwxDocument, opts: PdfOptions, version: PdfVersion): HeldPdf | null {
-  const parts = onceRecords(doc);
+  const parts = onceRecords(doc, opts);
   if (!parts) return null;
   const out = callOnce(parts.records, EXPORT_ONCE_OP, [parts.units], [
     {
@@ -722,7 +729,7 @@ export function layersPageHeld(doc: VwxDocument, layerIds: readonly string[], sc
  * Undefined when the TypeScript makes the page, null when nothing is drawn, as layersPage gives.
  */
 function layersPageOnce(doc: VwxDocument, layerIds: readonly string[], scale: number): DrawnPage | null | undefined {
-  const parts = onceRecords(doc);
+  const parts = onceRecords(doc, { layerIds });
   if (!parts) return undefined;
   const out = callOnce(parts.records, LAYERS_PAGE_ONCE_OP, [parts.units], [[...layerIds], scale, [...parts.hidden]]);
   return out === NO_WASM ? undefined : (out as DrawnPage | null);

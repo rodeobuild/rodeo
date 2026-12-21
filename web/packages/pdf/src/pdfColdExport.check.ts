@@ -245,6 +245,17 @@ for (let seed = 1; seed <= SEEDS; seed++) {
   const make = (): VwxDocument => madeUp(seed, 5 + (seed % 7) * 9).doc;
   const doc0 = make() as Model;
   for (const [name, opts] of optionsOf(doc0)) coldExport(`made-up ${seed} ${name}`, make, opts);
+  // the layer hidden in the file: its objects are cut before the module packs them (Model.recordsForDrawn), and the export draws none
+  if (seed % 4 === 0) {
+    const hide = (): VwxDocument => {
+      const s = madeUp(seed, 5 + (seed % 7) * 9);
+      s.setLayerVisibility(s.doc.layers()[0]!.id, "hidden");
+      return s.doc;
+    };
+    coldExport(`made-up ${seed} layer hidden`, hide, {});
+    coldExport(`made-up ${seed} layer hidden, 1.4, drawn by id`, hide, { version: "1.4", layerIds: doc0.layers().map((l) => l.id) });
+    coldPage(`made-up ${seed} layer hidden, page`, hide, doc0.layers().map((l) => l.id), 1);
+  }
   // hidden objects: every 5th object, and every 3rd child (its parent's hiding follows the children), as withoutHidden hides them
   if (seed % 3 === 0) {
     const hidden = new Set(doc0.layers().flatMap((l) => doc0.objects(l.id)).filter((o, k) => k % 5 === 0 || (o.parentId !== null && k % 3 === 0)).map((o) => o.id));
@@ -316,6 +327,25 @@ for (let i = 0; i < files.length; i += stride) {
   coldExport(`${name} default`, () => load()!, {});
   coldExport(`${name} 1.4`, () => load()!, { version: "1.4" });
   coldPage(`${name} page`, () => load()!, probe.layers().filter((l) => l.visibility !== "hidden").map((l) => l.id), 1);
+  // hidden layers and sheets: every layer drawn (nothing cut), one hidden layer alone, no layer, a view of a hidden layer; then each
+  // sheet alone, which draws the design layers its viewports show (hidden or not) with it, so their objects must stay
+  const info = probe.layers();
+  const all = info.map((l) => l.id);
+  const hidden = info.filter((l) => l.visibility === "hidden").map((l) => l.id);
+  if (hidden.length > 0) {
+    coldExport(`${name} every layer`, () => load()!, { layerIds: all });
+    coldExport(`${name} hidden layer alone`, () => load()!, { layerIds: [hidden[0]!] });
+    coldExport(`${name} no layer`, () => load()!, { layerIds: [] });
+    coldPage(`${name} page every layer`, () => load()!, all, 1);
+    // each layer alone: a design layer drawn with a design-layer viewport onto a hidden one draws that one too
+    for (const l of info) coldExport(`${name} layer ${l.name} alone`, () => load()!, { layerIds: [l.id] });
+    const box = { x0: -1e7, y0: -1e7, x1: 1e7, y1: 1e7 };
+    coldExport(`${name} a view of a hidden layer`, () => load()!, { views: [{ layers: [{ id: hidden[0]!, ghosted: false }], classes: new Map(), box, scale: 1 }] });
+  }
+  for (const sheet of info.filter((l) => l.kind === "sheet")) {
+    coldExport(`${name} sheet ${sheet.name}`, () => load()!, { layerIds: [sheet.id] });
+    coldPage(`${name} sheet ${sheet.name} page`, () => load()!, [sheet.id], 1);
+  }
 }
 console.log(`${failures === before ? "ok  " : "FAIL"} ${samples} Vectorworks samples (${skipped} skipped: the TypeScript reader or writer refuses them)`);
 
