@@ -27,6 +27,8 @@ export type AgentEvent =
   | { readonly kind: "turn"; readonly sub?: string; readonly long: (text: string) => string }
   /** the step's answer broke off and is asked for again: what it showed so far goes */
   | { readonly kind: "restart"; readonly sub?: string }
+  /** the server has gone and the run is waiting for it (`on`), then it answers again (not `on`) */
+  | { readonly kind: "reconnecting"; readonly sub?: string; readonly on: boolean }
   | { readonly kind: "text"; readonly sub?: string; readonly delta: string }
   | { readonly kind: "reasoning"; readonly sub?: string; readonly delta: string }
   /** a tool call being written: its name and the next piece of its arguments (JSON) */
@@ -195,6 +197,7 @@ async function loop(opts: RunOptions, l: Loop): Promise<string> {
         reasoning: (delta) => onEvent({ kind: "reasoning", sub: l.sub, delta }),
         toolInput: (index, name, delta) => onEvent({ kind: "writing", sub: l.sub, index, name, delta }),
         restart: () => onEvent({ kind: "restart", sub: l.sub }),
+        reconnecting: (on) => onEvent({ kind: "reconnecting", sub: l.sub, on }),
       },
       signal,
     );

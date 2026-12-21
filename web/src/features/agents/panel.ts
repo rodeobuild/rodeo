@@ -882,12 +882,14 @@ function chatView(start: DrawingRef | null): Chat {
 
   /** A step's answer that broke off and is being asked for again: all it showed goes. */
   function restart(s: Sink): void {
+    // the dots go too (they may stand in the planner's answer, not in the list): one row stands after
+    settle(s);
     if (s.text) {
       window.clearTimeout(s.text.timer);
       s.text.el.remove();
     }
     if (s.reasoning) window.clearTimeout(s.reasoning.timer);
-    s.text = s.reasoning = s.writing = s.waiting = null;
+    s.text = s.reasoning = null;
     const from = s.from;
     // a mark no longer shown: nothing is taken away rather than too much
     if (from === null || from.parentNode === s.list) while (s.list.lastChild && s.list.lastChild !== from) s.list.lastChild.remove();
@@ -1199,6 +1201,9 @@ function chatView(start: DrawingRef | null): Chat {
         case "restart":
           if (s) restart(s);
           break;
+        case "reconnecting":
+          setDoing(e.on ? "Reconnecting…" : "Thinking");
+          break;
         case "text":
           if (s) addText(s, e.delta);
           break;
@@ -1322,6 +1327,9 @@ function chatView(start: DrawingRef | null): Chat {
       turn.answer.append(errorNote(errorMessage(err), null));
       finishTurn(turn, Date.now() - turn.started, "", { model: shortModel(settings.planner), tokens, cost });
     } finally {
+      // no run leaves its waiting dots behind, in the planner's answer or a subagent's log
+      settle(main);
+      for (const sink of subs.values()) settle(sink);
       // one undo takes the whole turn back, and the reply offers it
       if (worksIn?.isOpen()) {
         try {
