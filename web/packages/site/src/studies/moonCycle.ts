@@ -7,7 +7,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
 import { pt, polar } from "../draw.ts";
-import { wasm } from "../wasm.ts";
+import { fastKept } from "../wasm.ts";
 
 /** The orbit's radius, the ring of faces, and the sizes of the discs, as fractions of Size (kinds/moonCycle.ts's). */
 const ORBIT = 0.27;
@@ -82,7 +82,7 @@ export function cycleFrame(s: CycleInput): CycleFrame {
   CYCLE_IN[2] = s.small;
   CYCLE_IN[3] = s.dateAngle === null ? 0 : 1;
   CYCLE_IN[4] = s.dateAngle ?? 0;
-  const out = wasm.fast(4801, CYCLE_IN);
+  const out = fastKept(4801, CYCLE_IN);
   if (out === NO_WASM) return cycleFrameTs(s);
   return decodeCycle(out, s);
 }

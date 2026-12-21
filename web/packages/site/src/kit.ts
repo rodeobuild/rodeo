@@ -5,7 +5,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
-import { wasm } from "./wasm.ts";
+import { fastKept } from "./wasm.ts";
 import { arcPointsTs, bounds, circle, fill, line, pen, polar, polygon, pt, rect, text, textWidth, type Box, type Item, type Pen } from "./draw.ts";
 import type { BuildContext, DateParts, PlaceValues } from "./kind.ts";
 import { ground, mix, type Style } from "./style.ts";
@@ -256,7 +256,7 @@ const LIMB_IN = new Float64Array(6);
 
 export function moonLimb(c: Pt, r: number, k: number, side: number, n: number): Pt[] {
   LIMB_IN.set([c.x, c.y, r, k, side, n]);
-  const out = wasm.fast(3005, LIMB_IN);
+  const out = fastKept(3005, LIMB_IN);
   if (out === NO_WASM) return moonLimbTs(c, r, k, side, n);
   return pairsOfKit(out);
 }
@@ -280,7 +280,7 @@ export function sunRays(c: Pt, r: number): Pt[] {
   RAYS_IN[0] = c.x;
   RAYS_IN[1] = c.y;
   RAYS_IN[2] = r;
-  const out = wasm.fast(3006, RAYS_IN);
+  const out = fastKept(3006, RAYS_IN);
   if (out === NO_WASM) return sunRaysTs(c, r);
   return pairsOfKit(out);
 }
@@ -336,7 +336,7 @@ const SECTOR_IN = new Float64Array(6);
 
 export function sector(c: Pt, r0: number, r1: number, start: number, sweep: number): Pt[] {
   SECTOR_IN.set([c.x, c.y, r0, r1, start, sweep]);
-  const out = wasm.fast(3002, SECTOR_IN);
+  const out = fastKept(3002, SECTOR_IN);
   if (out === NO_WASM) return sectorTs(c, r0, r1, start, sweep);
   return pairsOfKit(out);
 }

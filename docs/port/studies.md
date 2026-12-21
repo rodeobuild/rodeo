@@ -38,20 +38,16 @@ sun chart, sun path). A frame rarely gets faster: the time is in astro.wasm and 
 
 ## Weak points
 
-- Soil profile column (site 5101): a four-layer column of 120 mm with grass and the water table, TypeScript 0.00234 ms against module 0.00751, warm, best of 4. The copy of the points back out costs more than the arithmetic. Left as it is (parity first).
-- Moon year (site 4901): a year with 1,461 distance points and the sun every 5 days, TypeScript 0.0230 ms against module 0.0369, warm, best of 4. The copy of the 1,461 pairs in costs more than the arithmetic. Left as it is (parity first).
-- Moon cycle (site 4801): a diagram at 150 mm with the date marked, TypeScript 0.00068 ms against module 0.00240, warm, best of 4. The work is eleven numbers a place and the copy back costs more than the trigonometry. Left as it is (parity first).
-- Sun path (site 4701): a diagram of 40 curves (the year's paths, the hour lines and the sun), TypeScript 0.1150 ms against module 0.1798, warm, best of 4. The module computes each curve's sun itself (its own maths, not sunCurves), and the arrays it hands back are copied into TypeScript points. Left as it is (parity first).
-- Sun chart (site 4601): a chart of 21 tracks of 145 and 13 points with a skyline, TypeScript 0.1020 ms against module 0.1251, warm, best of 4. Each track is 145 sun positions; the copy of the pairs in and the points out costs what the arithmetic saves. Left as it is (parity first).
-- Shadow tips (site 4501): a frame of 41 suns with a reach box, TypeScript 0.0038 ms against module 0.0041, warm, best of 4. The arithmetic is three shadows a sun; the copy in and the flat answer cost as much. Left as it is (parity first).
-- Per frame, 120 frames each (2026-12-20): tide chart 12.1 ms and shadow plan 33.0 ms, nearly all inside astro.wasm
-  (grid trace, batch sun and tide calls). The lever is in astro, or in not redrawing unchanged frames.
-- Grid trace (astro op 203, 2026-12-21): a 1,600 by 1,600 mask traces in 8.3 ms in the module against 22.5 ms TypeScript (warm, best of 5). The module's share is a scan of 2.56 million cells plus the copy of the mask in; a flat corner table and a byte mask gained little (7.2 against 9.3 on an empty mask). The shadow plan frame is one trace a shade on that grid, so its cost is the number of traces per frame (kind side), not the trace. shadowStudy (op 301) 74 ms against 96 ms TypeScript on three instants of 2,000 triangles.
-- Tide extremes (site 4301): a month of waters (60), TypeScript 0.0009 ms against module 0.0091, warm, best of 4. A regression: three typed arrays are built per span and the answer rebuilt into objects; the TypeScript loop is tiny. Left as it is (parity first); the lever is to pass the waters once per span, not per call.
-- Tide shore (site 4201): a sloping beach, TypeScript 0.0010 ms against module 0.0014, warm, best of 4. Small arrays: the copy of nine numbers in and the points out costs more than the arithmetic.
-- Tide label placement (site 4101): 12 labels on a 170 mm picture, TypeScript 0.106 ms against module 0.137, warm, best of 4. The scene (discs, boxes, dots, pull lines) crosses in full on every label, so the copy costs more than the search.
-- Ground marks (site 4001): a dots column of 5,335 marks (60 by 200 mm at 2.4) 1.56 ms TypeScript against 0.34 module, warm, best of 4 (`groundHatchWasm.check.ts`). The module returns segments in a flat array that TypeScript rebuilds into objects, so the module's share is the decoding.
-- Climate chart: 0.066 ms a frame against 0.050 (six input arrays cross per frame). Draw kit: an arc of 360 degrees per
-  2,000 calls 11.8 ms against 10.4; bounds of 60 items 1.4 against 0.7.
+- Soil profile column (site 5101, fast lane): TypeScript 0.00260 ms against module 0.00719 ms (warm, measured 2026-12-21). The column is 109 blades of integer hashing, four layers and a label set; the module answers about 1,000 numbers that TypeScript then builds into points. Not profiled; left.
+- Moon year (site 4901): TypeScript 0.0227 ms against module 0.0379 ms (2026-12-21). The copy in and out of 1,461 pairs and the module's own sun maths (engine trig crossings). Left; not profiled.
+- Moon cycle (site 4801, fast lane): TypeScript 0.00068 ms against module 0.00090 ms (2026-12-21; 2.39 µs before the fast lane). The gap is the 88-number answer decoded by TypeScript; the trig of the eight spokes is kept between calls.
+- Sun path (site 4701): TypeScript 0.1176 ms against module 0.1808 ms (2026-12-21). The module computes each curve's sun with astro's sky maths (engine trig crossings) and returns the points as a flat list. Left; not profiled.
+- Sun chart (site 4601): TypeScript 0.1008 ms against module 0.1247 ms (2026-12-21). As sun path: astro's sky maths per track point, then the copy out. Left.
+- Per frame, 120 frames each: tide chart 12 ms and shadow plan 33 ms, almost all in astro. Measured 2026-12-21: tideTurns over 30 days, TypeScript 12.0 ms and module 11.4 ms; tideHeightMany over 1,440 times, 2.2 ms each side. So astro's module costs the same as its TypeScript, in the sun and moon places (about 70 engine trig and pow calls a height). The lever is in astro's maths (a bit-exact Rust sin, cos and pow would be the lead's format js.rs) or in fewer evaluations per frame (kind side). Not resolved.
+- Grid trace (astro op 203): resolved, see Notes.
+- Climate chart: 0.066 ms a frame against 0.050 (six input arrays cross per frame). Not changed this pass.
+- Draw kit bounds (op 3003): 60 items, TypeScript 0.7 ms against module 1.0 ms per 500 (2026-12-21). The 120 numbers cross per call; the box itself is a few comparisons. Left.
 
 ## Notes
+
+Resolved 2026-12-21 (numbers, warm, best of N): tide label placement 0.085 ms against TypeScript 0.123 ms for 12 labels (module faster; the scene's lists are packed straight into their arrays); tide extremes level (0.0011 against 0.0010 ms, the three lists in one flat array); shadow tips 0.0034 against 0.0037 ms; tide shore 0.0008 against 0.0012 ms; draw kit arc of 91 points 10.2 against 11.0 ms per 2,000 (fast lane); ground marks already faster (0.34 against 1.56 ms); astro grid trace already faster (8.3 against 22.5 ms).

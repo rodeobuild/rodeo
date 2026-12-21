@@ -5,7 +5,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { TideTurn } from "@rodeo.build/astro/tide";
-import { wasm } from "../wasm.ts";
+import { fastKept } from "../wasm.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -49,7 +49,7 @@ export function springsAndNeaps(turns: readonly TideTurn[]): Extremes {
     flat[count + i] = turns[i]!.height;
     flat[2 * count + i] = turns[i]!.kind === "high" ? 0 : 1;
   }
-  const out = wasm.fast(4301, flat);
+  const out = fastKept(4301, flat);
   if (out === NO_WASM) return springsAndNeapsTs(turns);
   const f = out;
   let at = 0;

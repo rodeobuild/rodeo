@@ -1,7 +1,7 @@
 // The site's Rust (../rust, built to ../site.wasm): each function ported there runs in the module once the program
 // hands this slot it, and in TypeScript until then or if it ever traps; the values are the same to the bit.
 
-import { wasmSlot, type WasmSlot } from "@rodeo.build/format";
+import { NO_WASM, wasmSlot, type WasmSlot } from "@rodeo.build/format";
 import { absAreas, absAreasFlat, bedFace, canopyFaces, perimeter, prismFaces, signedArea, trunkFaces } from "./landmarkShapes.ts";
 
 /**
@@ -10,6 +10,24 @@ import { absAreas, absAreasFlat, bedFace, canopyFaces, perimeter, prismFaces, si
  * `await wasm.use(await (await fetch(url)).arrayBuffer())`. `wasm.use(null)` goes back to the TypeScript.
  */
 export const wasm: WasmSlot = wasmSlot();
+
+/** One answer buffer kept for the fast lane's answers (read at once by the caller, never held across a call). */
+const KEPT: { out: Float64Array } = { out: new Float64Array(256) };
+
+/**
+ * A fast-lane call (wasm.fast) whose answer is written into the kept buffer, so no array is made per call: the answer's
+ * numbers (a view, valid until the next call), or NO_WASM. The buffer grows, once, to fit a longer answer.
+ */
+export function fastKept(op: number, input: ArrayLike<number>): Float64Array | typeof NO_WASM {
+  let k = wasm.fastInto(op, input, KEPT.out);
+  if (k < 0) return NO_WASM;
+  if (k > KEPT.out.length) {
+    KEPT.out = new Float64Array(k);
+    k = wasm.fastInto(op, input, KEPT.out);
+  }
+  return KEPT.out.subarray(0, k);
+}
+
 
 // The warm-up (WasmSlot.warmWith): one tiny call of each of landmark's operations (601 to 607), so their code is compiled
 // before a first real call. The slot holds one warm-up, and this is the site's only one so far.

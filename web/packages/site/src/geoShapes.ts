@@ -8,7 +8,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
 import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { flatPts2 } from "./siteModelShapes.ts";
-import { wasm } from "./wasm.ts";
+import { fastKept, wasm } from "./wasm.ts";
 
 export interface LatLon {
   /** degrees */
@@ -68,7 +68,7 @@ function georefPoint(op: number, g: Georef, a: number, b: number): Float64Array 
   I[7] = g.south == null ? 0 : 1;
   I[8] = a;
   I[9] = b;
-  return wasm.fast(op, I);
+  return fastKept(op, I);
 }
 
 /** The lines of a graticule from site.wasm: a count, then each piece as meridian, major, value, its points' count and the points. */

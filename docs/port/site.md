@@ -25,15 +25,9 @@ gridCells, columnFaces) and flowArrows.
 
 ## Weak points
 
-- stitchRings and ringsWithHoles (site import, module 54): both faster in the module (3.55x and 1.17x). polygonCentroid 1.48x.
-- Site model figure numbers: 44.6 ms in the module against 52.3 (the crossing of two large surfaces); nearly level.
-- slopeText (module 4, op 458): one label's number, 0.37 µs module against 0.25 µs TypeScript (0.69 times, 2,000 labels
-  in 0.73 ms against 0.50 ms). Each label is one call into the module for a toFixed the engine does in a few hundred
-  nanoseconds, so it stays slower; the words stay TypeScript. Kept for parity, not optimised.
-- limitsAround (module 1, op 112): a 40-corner pad with batters over a 2,000-point surface, 0.42 ms module against 0.25 ms
-  TypeScript (0.59 times). The module decodes the surface and checks its grid on every call (the TypeScript keeps one
-  closure per run); the batters' 120 steps are the same work on both sides. Not optimised yet.
-- flowArrows (module 44, op 4401): 0.91 ms against 1.02 for the TypeScript on a 200 by 200 surface with 2,000 points at spacing 4 (1.74 before the grid of the last surface was kept between calls, in `ground_cache.rs`). Its arrows cross as one list of segments.
-- sectionProfile (module 1, op 109): 800 samples of a 3-corner 200 m section over a 2,000-point surface, 0.128 ms against 0.065 for the TypeScript (0.51 times). What is left is the surface crossing (2,000 points and triangles, flattened and compared bit for bit each call) and the 800 lookups; not optimised yet.
+- slopeText (module 4, op 458, fast lane): 2,000 slope numbers, TypeScript 0.49 to 0.63 ms, module 0.55 ms (measured 2026-12-21; 0.87x to 1.16x across runs). Each label is one fast call and its text comes back as bytes. Within the bridge floor's order, not under it; kept.
+- sectionProfile (module 1, op 109, held form 2904): 800 samples of a 200 m section, TypeScript 0.058 ms, module 0.065 ms (0.89x, measured 2026-12-21). The surface is held in the module (heldGround.ts), so a profile sends only its line; what is left is 800 lookups and 1,600 numbers out. Not profiled further.
 
 ## Notes
+
+Resolved 2026-12-21 (the bullets that were here, with their numbers): stitchRings 3.84x and ringsWithHoles 1.11x and polygonCentroid 1.83x faster in the module; site model figure level-to-faster (44.6 against 52.3 ms, earlier run); flowArrows 1.83x faster (0.56 against 1.07 ms, 200 by 200 surface, surface's grid kept by ground_cache.rs); limitsAround 2.44x faster (0.083 against 0.202 ms; the surface is held in the module, heldGround.ts op 2903; the grid is now a flat table, site_model.rs). 

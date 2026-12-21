@@ -3,7 +3,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
-import { wasm } from "./wasm.ts";
+import { fastKept, wasm } from "./wasm.ts";
 
 export const GRADE_PARAMETERS = ["Elevation 1", "Elevation 2", "Downward Grade in %", "Upward Grade in %", "Downward Ratio (rise/run)", "Upward Ratio (rise/run)", "Elevation Change"] as const;
 export type GradeParameter = (typeof GRADE_PARAMETERS)[number];
@@ -78,7 +78,7 @@ export function slopeText(mode: 0 | 1 | 2 | 3, slope: number, precision: number)
   SLOPE_IN[0] = mode;
   SLOPE_IN[1] = slope;
   SLOPE_IN[2] = precision;
-  const out = wasm.fast(458, SLOPE_IN);
+  const out = fastKept(458, SLOPE_IN);
   if (out === NO_WASM) return slopeTextTs(mode, slope, precision);
   return String.fromCharCode.apply(null, out as unknown as number[]);
 }

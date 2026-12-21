@@ -7,7 +7,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
 import { pt } from "../draw.ts";
-import { wasm } from "../wasm.ts";
+import { fastKept } from "../wasm.ts";
 
 export type ShoreKind = "beach" | "wall" | "estuary";
 
@@ -164,7 +164,7 @@ export function shoreFrame(lv: ShoreLevels, kind: ShoreKind, slope: number, cres
   SHORE_IN[6] = lv.msl;
   SHORE_IN[7] = lv.mlwn;
   SHORE_IN[8] = lv.mlws;
-  const out = wasm.fast(4201, SHORE_IN);
+  const out = fastKept(4201, SHORE_IN);
   if (out === NO_WASM) return shoreFrameTs(lv, kind, slope, crestSet, size);
   return decodeShore(out);
 }

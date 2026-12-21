@@ -6,7 +6,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
-import { wasm } from "./wasm.ts";
+import { fastKept } from "./wasm.ts";
 
 /** A stroke: a CSS hex colour, a width in mm on paper, dashes (mm on, mm off, ...) and an opacity 0 to 1. */
 export interface Pen {
@@ -131,7 +131,7 @@ export function arcPoints(center: Pt, radius: number, start: number, sweep: numb
   ARC_IN[3] = start;
   ARC_IN[4] = sweep;
   ARC_IN[5] = step;
-  const out = wasm.fast(3001, ARC_IN);
+  const out = fastKept(3001, ARC_IN);
   if (out === NO_WASM) return arcPointsTs(center, radius, start, sweep, step);
   return pairsOf(out);
 }
@@ -209,7 +209,7 @@ export function bounds(items: readonly Item[]): Box | null {
 
 /** The box round the finite points of a flat list of x, y pairs (a non-finite point is left out); null for none. One call (module 30, op 3003). */
 export function boxOf(xy: readonly number[]): Box | null {
-  const out = wasm.fast(3003, xy);
+  const out = fastKept(3003, xy);
   if (out === NO_WASM) return boxOfTs(xy);
   const [found, x0, y0, x1, y1] = out;
   return found ? { x0: x0!, y0: y0!, x1: x1!, y1: y1! } : null;
