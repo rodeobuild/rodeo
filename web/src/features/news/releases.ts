@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T17:58:00Z",
+    "archicad-opens-faster",
+    "Big Archicad projects open faster",
+    `Large Archicad projects take less time to come in, with the same result.
+- Projects with sections and elevations are read faster.
+- Projects with many lamps no longer slow down while the lights are placed.
+- In the converter, a second big project is as quick as the first.`,
+    "speed",
+  ),
+  release(
     "2026-12-21T17:57:00Z",
     "clearer-3d-view",
     "A clearer 3D view",
