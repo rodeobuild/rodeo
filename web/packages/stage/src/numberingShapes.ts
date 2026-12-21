@@ -81,9 +81,46 @@ export function sequence(o: FieldNumbering, count: number, footprints: readonly 
     const body = s.kind === "number" ? (n < 0 ? "-" : "") + String(Math.abs(n)).padStart(s.digits, "0") : valueLetters(n, s.lower);
     return o.prefix + body + o.suffix;
   };
-  const values: string[] = [];
+  const steps = sequenceSteps(o, s.value, count, footprints, universe);
+  return { values: steps.ns.map(write), universes: steps.universes, stopped: steps.stopped };
+}
+
+const LIMIT_CODES: Record<Limit, number> = { "No Limit": 0, "Restart at": 1, "Stop at": 2 };
+
+/**
+ * The numbers of a sequence (sequence's steps without the text): each object's number and universe, and where it stopped
+ * (null when it runs to the count). From stage.wasm when it is in use.
+ */
+export function sequenceSteps(o: FieldNumbering, start: number, count: number, footprints: readonly number[], universe: number): { ns: number[]; universes: number[]; stopped: number | null } {
+  const flat = new Float64Array(10 + footprints.length);
+  flat[0] = count;
+  flat[1] = start;
+  flat[2] = o.step;
+  flat[3] = o.perValue;
+  flat[4] = LIMIT_CODES[o.limit] ?? 0;
+  flat[5] = o.limitAt;
+  flat[6] = o.same ? 1 : 0;
+  flat[7] = o.footprint ? 1 : 0;
+  flat[8] = universe;
+  flat[9] = footprints.length;
+  footprints.forEach((f, k) => (flat[10 + k] = f));
+  const out = wasm.call(4702, [flat]);
+  if (out === NO_WASM) return sequenceStepsTs(o, start, count, footprints, universe);
+  const f = out as Float64Array;
+  const stopped = f[0]!;
+  const m = f[1]!;
+  return {
+    ns: Array.from(f.subarray(2 + m, 2 + 2 * m)),
+    universes: Array.from(f.subarray(2, 2 + m)),
+    stopped: stopped < 0 ? null : stopped,
+  };
+}
+
+/** sequenceSteps' TypeScript body (the one that runs without stage.wasm): the same steps. */
+export function sequenceStepsTs(o: FieldNumbering, start: number, count: number, footprints: readonly number[], universe: number): { ns: number[]; universes: number[]; stopped: number | null } {
+  const ns: number[] = [];
   const universes: number[] = [];
-  let n = s.value;
+  let n = start;
   let u = universe;
   let left = o.perValue;
   for (let k = 0; k < count; k++) {
@@ -94,16 +131,16 @@ export function sequence(o: FieldNumbering, count: number, footprints: readonly 
       n = 1;
       u++;
     }
-    if (o.limit === "Stop at" && !o.same && (o.step > 0 ? n > o.limitAt : n < o.limitAt)) return { values, universes, stopped: k };
-    values.push(write(n));
+    if (o.limit === "Stop at" && !o.same && (o.step > 0 ? n > o.limitAt : n < o.limitAt)) return { ns, universes, stopped: k };
+    ns.push(n);
     universes.push(u);
     if (o.same) continue;
     if (--left > 0) continue;
     left = o.perValue;
     n += dmx ? size : o.step;
-    if (o.limit === "Restart at" && (o.step > 0 ? n > o.limitAt : n < o.limitAt)) n = s.value;
+    if (o.limit === "Restart at" && (o.step > 0 ? n > o.limitAt : n < o.limitAt)) n = start;
   }
-  return { values, universes, stopped: null };
+  return { ns, universes, stopped: null };
 }
 
 const horizontal = (d: Direction): boolean => d === "Left to Right" || d === "Right to Left";
