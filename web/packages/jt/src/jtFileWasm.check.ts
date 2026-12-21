@@ -18,7 +18,7 @@ import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { jtFileRouted, readJtFile } from "./index.ts";
 import { jtFileOfFlat, type JtFileFlat } from "./jtFileFlat.ts";
 import { damaged, madeUpJt, rng, TYPE_IDS, type MadeUp } from "./jtMadeUp.check.ts";
-import { censusJt, jtUnitFactorMm, readJtFile as readJtFileTs, type JtFile } from "./read.ts";
+import { censusJt, jtUnitFactorMmTs, readJtFile as readJtFileTs, type JtFile } from "./read.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -183,7 +183,7 @@ const rounds = Number(process.env.JT_FILE_ROUNDS ?? 300);
       handed++;
       continue;
     }
-    const d = outcomeDiffer(rust, run(() => jtUnitFactorMm(name)));
+    const d = outcomeDiffer(rust, run(() => jtUnitFactorMmTs(name)));
     if (d && !firstDiff) firstDiff = `${d} for ${JSON.stringify(name)}`;
     else if (!d) same++;
   }

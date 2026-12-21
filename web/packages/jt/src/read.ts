@@ -18,7 +18,8 @@ import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
 import { readVec, type JtPredictor } from "./jtCodecs.ts";
 import { readTopoMesh } from "./jtTopoMesh.ts";
-import { flatFaces } from "@rodeo.build/format";
+import { flatFaces, NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The segment types whose data may be compressed (Table 6 of the reference). */
 const COMPRESSIBLE = new Set([1, 2, 3, 4, 17, 18, 20, 24, 30]);
@@ -100,6 +101,12 @@ const UNIT_MM: Record<string, number> = {
 
 /** Millimetres in one unit named by JT_PROP_MEASUREMENT_UNITS (case and spaces ignored), or undefined when the name is not one of the reference's. */
 export function jtUnitFactorMm(name: string): number | undefined {
+  // jt.wasm op 6, routed for parity (a lookup of one short string; its TypeScript body is jtUnitFactorMmTs)
+  const out = wasm.call(6, [name]);
+  return out === NO_WASM ? jtUnitFactorMmTs(name) : (out as number | undefined);
+}
+
+export function jtUnitFactorMmTs(name: string): number | undefined {
   // own keys only: "constructor" or "toString" are not units, though JS objects have them
   const key = name.trim().toLowerCase();
   return Object.prototype.hasOwnProperty.call(UNIT_MM, key) ? UNIT_MM[key] : undefined;

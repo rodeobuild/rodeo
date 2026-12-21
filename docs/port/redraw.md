@@ -35,6 +35,8 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
 - Fill frames (geom 6800): the batch is about even with the TypeScript (warm, 20,000 records: TypeScript 2.44 ms, module
   2.12 ms; the module call copies the records in), so it stays routed for parity. A browser redraw of many hatched objects
   before and after is not measured yet.
+- Pen and pattern bit tests, routed one object at a time (vwx 1240, 1241; measured 2026-12-21, not shipped): 20,000 records
+  module 21.4 ms against 0.25 ms TypeScript (1.07 against 0.012 µs a record). The editor runs the batch (penFlags 1247) instead.
 - Hit testing, planLinesHit (geom 4301): one object per call, so each click pays the copy of the object's lines. Checked
   on a miss over 5,000 pieces, TypeScript 0.219 ms, module 0.044 ms; but a hit found early in the list is cheaper in
   TypeScript, which stops at the first piece, while the module copies the whole list first. Packing the plan lines once

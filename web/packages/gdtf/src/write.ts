@@ -261,6 +261,12 @@ export function gdtfDate(at: Date): string {
  * other than "-"): "Profile 19°" is "Profile 19deg", "Zoom Profile 25–50°" "Zoom Profile 25-50deg".
  */
 export function plainName(name: string): string {
+  // gdtf.wasm op 5, routed (a name is a call of a few hundred ns in the module, against a few regexes in TypeScript, once per fixture)
+  const out = wasm.call(5, [name]);
+  return out === NO_WASM ? plainNameTs(name) : (out as string);
+}
+
+export function plainNameTs(name: string): string {
   return (
     name
       .replace(/°/g, "deg")

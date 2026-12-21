@@ -8,7 +8,7 @@
 
 import { readFileSync } from "node:fs";
 import { differ, NO_WASM } from "@rodeo.build/format";
-import { GDTF_XML_MIN_CHANNELS, gdtfDate, gdtfFile, gdtfXml, plainName, type GdtfType } from "./write.ts";
+import { GDTF_XML_MIN_CHANNELS, gdtfDate, gdtfFile, gdtfXml, plainNameTs, type GdtfType } from "./write.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -104,7 +104,8 @@ const callCounter = wasm.call;
 wasm.call = (op: number, input: unknown) => {
   calls++;
   const r = callCounter(op, input);
-  if (r === NO_WASM) handed.count++;
+  // counted only while the module is in use: with none, every call gives NO_WASM (the TypeScript runs), not a refusal
+  if (r === NO_WASM && wasm.inUse()) handed.count++;
   return r;
 };
 
@@ -123,7 +124,7 @@ for (let seed = 1; seed <= rounds; seed++) {
   const [fa, fb] = await both(() => Array.from(gdtfFile(t, date)));
   compare(`gdtfFile ${seed}`, fa, fb);
   const name = t.name + (seed % 3 === 0 ? ` ${seed}°–` : "");
-  compare(`plainName ${seed}`, plainName(name), (wasm.strict(5, [name]) as string));
+  compare(`plainName ${seed}`, plainNameTs(name), (wasm.strict(5, [name]) as string));
 }
 // types of GDTF_XML_MIN_CHANNELS channels and more, which gdtfXml sends to the module (warm, as here)
 const callsBefore = calls;
