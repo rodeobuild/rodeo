@@ -14,7 +14,7 @@ import { showDialog } from "./menubar.ts";
 import { isDerivedId } from "./scene.ts";
 import { isClosedMesh } from "@rodeo.build/geom/solidOps";
 import { store } from "./state.ts";
-import { arrayLayout, baseSurface, cellLines, itemBox, itemMapper, newArrayOptions, rimLines, trimmer, type ArrayLayout, type ArrayOptions, type BaseSurface, type EdgeCondition, type Repeat } from "@rodeo.build/geom/surfaceArrayShapes";
+import { arrayLayout, baseSurface, cellLines, itemBox, itemMapper, newArrayOptions, placeFacesCopies, rimLines, trimmer, type ArrayLayout, type ArrayOptions, type BaseSurface, type EdgeCondition, type Repeat } from "@rodeo.build/geom/surfaceArrayShapes";
 import { toast } from "./toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
@@ -315,14 +315,15 @@ function placed(base: BaseSurface, layout: ArrayLayout, box: NonNullable<ReturnT
   return items.map((item) => {
     const faces: number[] = [];
     const lines: { points: number[]; closed: boolean }[] = [];
-    for (const cell of layout.cells) {
-      if (item.tris) {
-        const copy = mapper.placeFaces(item.tris, cell);
-        const kept = trim && cell.onEdge ? trim(copy) : copy;
+    if (item.tris) {
+      // every cell's copy in one call; the edge trim stays here
+      const copies = placeFacesCopies(base, layout, box, options, item.tris);
+      layout.cells.forEach((cell, c) => {
+        const kept = trim && cell.onEdge ? trim(copies[c]) : copies[c];
         for (const v of kept) faces.push(v);
-      } else if (item.line) {
-        lines.push({ points: mapper.place(item.line.points, cell), closed: item.line.closed });
-      }
+      });
+    } else if (item.line) {
+      for (const cell of layout.cells) lines.push({ points: mapper.place(item.line.points, cell), closed: item.line.closed });
     }
     return { object: item.object, faces, lines };
   });
