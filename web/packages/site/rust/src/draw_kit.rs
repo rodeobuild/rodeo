@@ -81,25 +81,51 @@ pub(crate) fn sector_into(out: &mut Vec<f64>, cx: f64, cy: f64, r0: f64, r1: f64
     arc_points_into(out, cx, cy, r0, start + sweep, -sweep, 3.0)
 }
 
+/// Math.min of two finite numbers (or of ±Infinity), as js::min gives them: the lesser, and -0 below +0. Written as a select
+/// so the loop has no branch on the data.
+#[inline]
+fn min_finite(a: f64, b: f64) -> f64 {
+    let m = if a < b { a } else { b };
+    if m == 0.0 && (a.is_sign_negative() || b.is_sign_negative()) {
+        -0.0
+    } else {
+        m
+    }
+}
+
+/// Math.max of two finite numbers (or of ±Infinity), as js::max gives them: the greater, and +0 above -0.
+#[inline]
+fn max_finite(a: f64, b: f64) -> f64 {
+    let m = if a > b { a } else { b };
+    if m == 0.0 && (a.is_sign_positive() || b.is_sign_positive()) {
+        0.0
+    } else {
+        m
+    }
+}
+
 /// The fast lane of op 3003 (lib.rs `fast`): the same box as point_box, written into `out` from the input's numbers.
 pub fn point_box_fast(f: &[f64], out: &mut Vec<f64>) -> bool {
     if f.len() % 2 != 0 {
         return false;
     }
-    let mut b: Option<[f64; 4]> = None;
+    // the box starts past every finite point (Infinity and -Infinity), so Math.min and Math.max of the first finite point
+    // give that point (-0 included), and no Option is tested per point. The points are finite here, so min and max are
+    // written as selects (a branch on random coordinates mispredicts about half the time; js::min and js::max branch).
+    let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    let mut found = false;
     for c in f.chunks_exact(2) {
         let (x, y) = (c[0], c[1]);
         if !x.is_finite() || !y.is_finite() {
             continue;
         }
-        b = Some(match b {
-            None => [x, y, x, y],
-            Some([x0, y0, x1, y1]) => [js::min(x0, x), js::min(y0, y), js::max(x1, x), js::max(y1, y)],
-        });
+        found = true;
+        b = [min_finite(b[0], x), min_finite(b[1], y), max_finite(b[2], x), max_finite(b[3], y)];
     }
-    match b {
-        None => out.extend_from_slice(&[0.0, 0.0, 0.0, 0.0, 0.0]),
-        Some([x0, y0, x1, y1]) => out.extend_from_slice(&[1.0, x0, y0, x1, y1]),
+    if found {
+        out.extend_from_slice(&[1.0, b[0], b[1], b[2], b[3]]);
+    } else {
+        out.extend_from_slice(&[0.0, 0.0, 0.0, 0.0, 0.0]);
     }
     true
 }
