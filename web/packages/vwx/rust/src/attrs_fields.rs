@@ -10,6 +10,8 @@
 //!   1244 solidFillPatch(color)  -> {fillPattern, fillBack}
 //!   1245 byClassGroups(flags)   -> string[]
 //!   1246 byClassGroup(key)      -> string | undefined
+//!   1247 penFlags(rows)         -> Uint8Array (one byte per object: 1 drawsPen of the shape, 2 drawsPen of its own pen,
+//!                                  4 fillPatternBits known; rows are 7 numbers per object, see attrs.ts writePenRow)
 //!
 //! Anything the module cannot read exactly (a value that is not the kind of number or object the TypeScript expects,
 //! a string the TypeScript treats as Unicode text) is handed to the TypeScript.
@@ -152,6 +154,37 @@ fn by_class_group(key: &Value) -> R<Value> {
     Ok(Value::Undefined)
 }
 
+/// penFlags: one byte per object of a layer pass, from its 7-number row (attrs.ts PEN_ROW): hasEff, lineStyle and
+/// lineWeight of the attributes the shape draws with, the pattern they fill with, then hasRaw and the object's own
+/// lineStyle and lineWeight. Bit 1: drawsPen of the shape (no attributes: draws); bit 2: drawsPen of the object's own
+/// attributes (no attributes: draws); bit 4: fillPatternBits knows the pattern (pattern 35 only, as in attrs.ts).
+fn pen_flags(rows: &[f64]) -> Vec<u8> {
+    let draws = |ls: f64, lw: f64| ls != 0.0 && lw > 0.0;
+    rows.chunks_exact(7)
+        .map(|r| {
+            let mut f = 0u8;
+            if r[0] != 0.0 {
+                if draws(r[1], r[2]) {
+                    f |= 1;
+                }
+                if r[3] == 35.0 {
+                    f |= 4;
+                }
+            } else {
+                f |= 1;
+            }
+            if r[4] != 0.0 {
+                if draws(r[5], r[6]) {
+                    f |= 2;
+                }
+            } else {
+                f |= 2;
+            }
+            f
+        })
+        .collect()
+}
+
 pub fn call(op: u32, input: &Value) -> R<Value> {
     match op {
         1240 => Ok(Value::Bool(draws_pen(input.at(0))?)),
@@ -170,6 +203,11 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
         1244 => Ok(Obj::new().set("fillPattern", 1.0).set("fillBack", input.at(0).clone()).into()),
         1245 => by_class_groups(input.at(0)),
         1246 => by_class_group(input.at(0)),
+        1247 => match input.at(0) {
+            Value::F64s(rows) => Ok(Value::Bytes(pen_flags(rows))),
+            Value::Nums(rows) => Ok(Value::Bytes(pen_flags(rows))),
+            _ => Err(to_typescript("rows that are not a number array")),
+        },
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -163,7 +163,7 @@
 //! 1270 to 1272: pictureFit.ts (pictureFit, needsCanvas, pictureOpacity), see picture_fit.rs
 //! 1260: resources.ts (imagePixels), see resources_image.rs
 //! 1250: records.ts (uuidString), see records_guid.rs
-//! 1240 to 1246: attrs.ts (drawsPen, fillPatternBits, mixByBits, shownFillColor, solidFillPatch, byClassGroups, byClassGroup), see attrs_fields.rs
+//! 1240 to 1247: attrs.ts (drawsPen, fillPatternBits, mixByBits, shownFillColor, solidFillPatch, byClassGroups, byClassGroup, penFlags), see attrs_fields.rs
 //! 1230 to 1236: space.ts (cleanRing, signedArea, perimeterOf, centroidOf, insideRing, roomSides, figuresOf), see space_rings.rs
 //! 1210 to 1216: sun.ts (sunPlace, equationOfTime, sunriseSunset, dayOfYear, readHeliodonSun, heliodonFields, heliodonLight), see sun.rs
 //! 1170 to 1179: rodeoFile.ts's bytes (the .rodeo container's headers, directory and listing, crc32Combine, entryName), probe-only,
@@ -646,7 +646,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1210..=1216 => return sun::call(op, &input),
         1220..=1227 => return splice::call(op, &input),
         1230..=1236 => return space_rings::call(op, &input),
-        1240..=1246 => return attrs_fields::call(op, &input),
+        1240..=1247 => return attrs_fields::call(op, &input),
         1250 => return records_guid::call(op, &input),
         1260 => return resources_image::call(op, &input),
         1270..=1272 => return picture_fit::call(op, &input),
