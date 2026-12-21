@@ -21,6 +21,7 @@ import { ringArea, wallPolys } from "@rodeo.build/building/wallPolys";
 import { wallLabel } from "./tools/wall.ts";
 import { convertSpaces, spaceObjectsOn } from "./space/convert.ts";
 import { drawSpace, labelPoint, reshapeSpace } from "@rodeo.build/building/spaceDraw";
+import { roomFigures, type RoomFigures } from "@rodeo.build/building/spaceFigures";
 import { addSpace } from "./space/make.ts";
 import { cleanRing, F, frameOf, setSpaceValues, signedArea, spaceOf as spaceObjectOf } from "@rodeo.build/vwx/space";
 import { wallRooms, type WallRoom } from "@rodeo.build/building/spaceRooms";
@@ -144,22 +145,6 @@ export async function spacePreferences(): Promise<void> {
 
 const units = (): string | undefined => store.session?.doc.info.units;
 
-interface SpaceFigures {
-  readonly area: number;
-  readonly perimeter: number;
-  readonly length: number;
-  readonly width: number;
-}
-
-function figuresOf(ring: readonly Pt[]): SpaceFigures {
-  const xs = ring.map((p) => p.x);
-  const ys = ring.map((p) => p.y);
-  const perimeter = ring.reduce((a, p, i) => a + Math.hypot(ring[(i + 1) % ring.length].x - p.x, ring[(i + 1) % ring.length].y - p.y), 0);
-  const across = Math.max(...xs) - Math.min(...xs);
-  const up = Math.max(...ys) - Math.min(...ys);
-  return { area: ringArea(ring), perimeter, length: Math.max(across, up), width: Math.min(across, up) };
-}
-
 /** added after the first spaces were made: a record format from then gains them */
 const PLANNING_FIELDS: readonly RecordFieldSpec[] = [
   { name: "Department", kind: "text", value: "" },
@@ -197,7 +182,7 @@ export function recordFormat(s: EditSession): number {
 }
 
 /** The record's figures; a new field can't be an area, so Area is a number in the unit an area reads in. */
-const figureFields = (f: SpaceFigures): Record<string, RecordValue> => ({ Area: f.area / areaUnit().mm2, Perimeter: f.perimeter, Length: f.length, Width: f.width });
+const figureFields = (f: RoomFigures): Record<string, RecordValue> => ({ Area: f.area / areaUnit().mm2, Perimeter: f.perimeter, Length: f.length, Width: f.width });
 
 export interface SpacePath {
   readonly ring: readonly Pt[];
@@ -325,7 +310,7 @@ function remeasure(s: EditSession, space: SpaceGroup, ring: readonly Pt[]): void
   const area = formatArea(ringArea(ring), units());
   for (const t of space.texts) if (AREA_TEXT.test(t.shape?.text ?? "")) s.setText(t.id, area);
   const format = s.doc.recordFormats().find((f) => f.name === SPACE_FORMAT);
-  if (format && s.doc.records(space.obj.id).some((r) => r.format === format.format)) s.setRecordFields(format.format, [{ id: space.obj.id, fields: figureFields(figuresOf(ring)) }]);
+  if (format && s.doc.records(space.obj.id).some((r) => r.format === format.format)) s.setRecordFields(format.format, [{ id: space.obj.id, fields: figureFields(roomFigures(ring)) }]);
 }
 
 /** AEC > Space Planning > Update Spaces…: spaces' areas re-measured, once their boundaries have been edited. */

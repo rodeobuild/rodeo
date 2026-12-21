@@ -15,7 +15,8 @@
 //! module 35 kit (ops 3501 to 3511: kit.ts's prism, slopedPrism, swept, turned, volume, boundsOf, pathLength, centroid,
 //! offsetRing, cleanRing, ringArea; kit_ops.rs), module 34 pictureSvg (ops 3401 planSvg and 3402 solidsSvg: the SVG pictures, picture_svg.rs), module 23 stairShapes stairGeometry (op 2301: a whole stair in one call), module 24 furnitureShapes furniture (op 2401:
 //! a whole piece of furniture in one call; kit.rs holds the solids it copies from kit.ts), module 25 kitchen (op 2501: a
-//! whole run of units in one call), module 26 curtain wall (op 2601: a whole wall in one call), module 27 railing build (op 2701: a whole railing in one call), module 28 curved wall (op 2801: a whole curved wall in one call), module 29 spiral stair (op 2901: a whole stair in one call), module 30 ramp (op 3001: a whole ramp in one call), module 31 curved joins (ops 3101 to 3106: straightJoin, sideJoin, mitrePass, sidePass, doorRefresh, doorSpot; curved_joins.rs, curvedJoinsShapes.ts), module 32 dormers (ops 3201 to 3299: buildDormers 3201 the whole roof's dormers in one call, parseDormers 3202, siteOf 3203).
+//! whole run of units in one call), module 26 curtain wall (op 2601: a whole wall in one call), module 27 railing build (op 2701: a whole railing in one call), module 28 curved wall (op 2801: a whole curved wall in one call), module 29 spiral stair (op 2901: a whole stair in one call), module 30 ramp (op 3001: a whole ramp in one call), module 31 curved joins (ops 3101 to 3106: straightJoin, sideJoin, mitrePass, sidePass, doorRefresh, doorSpot; curved_joins.rs, curvedJoinsShapes.ts), module 32 dormers (ops 3201 to 3299: buildDormers 3201 the whole roof's dormers in one call, parseDormers 3202, siteOf 3203),
+//! module 41 spaceFigures (ops 4101 roomFigures, 4102 labelPoint: space_figures.rs, spaceFigures.ts).
 
 pub mod massing;
 pub mod member;
@@ -60,6 +61,7 @@ pub mod spiral_stair;
 pub mod ramp;
 pub mod curved_joins;
 pub mod dormer;
+pub mod space_figures;
 pub mod picture_svg;
 
 use rodeo_format::Value;
@@ -91,6 +93,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         38 => chimney::call(own, &input),
         39 => beam::call(own, &input),
         40 => slab::call(own, &input),
+        41 => space_figures::call(own, &input),
         4 => space_walls::call(own, &input),
         5 => wall_rooms::call(own, &input),
         6 => space_label::call(own, &input),
