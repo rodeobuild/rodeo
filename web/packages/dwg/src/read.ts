@@ -6,7 +6,8 @@
 // the Open Design Alliance's freely published "Open Design Specification for .dwg files"; ACadSharp
 // (MIT licence) was the cross-check where the specification is unclear.
 
-import { decodeLatin1, NO_WASM } from "@rodeo.build/format";
+import { NO_WASM } from "@rodeo.build/format";
+import { decodeLatin1Routed } from "./decodeLatin1Route.ts";
 import { proxyGraphic, proxyStyle } from "@rodeo.build/dxf/dwgProxy";
 import { wasm } from "./wasm.ts";
 import { drawingFromFlat } from "./dwgFlat.ts";
@@ -631,7 +632,7 @@ export interface TextDecoderLike {
  * windows-1252 as browsers decode it. Node's own TextDecoder gives the raw Latin-1 control characters for 0x80 to 0x9f
  * instead (the euro sign, the curly quotes and so on are lost), so every windows-1252 read goes through decodeLatin1.
  */
-export const WINDOWS_1252: TextDecoderLike = { decode: (bytes) => decodeLatin1(bytes) };
+export const WINDOWS_1252: TextDecoderLike = { decode: (bytes) => decodeLatin1Routed(bytes) };
 
 export interface Sections {
   readonly header: Uint8Array | null;

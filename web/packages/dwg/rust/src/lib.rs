@@ -57,6 +57,9 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         3 => parse::call(&input, true),
         4 => parse::xref_call(&input),
         5 => parse::dxf_xref_call(&input),
+        // 6 decodeLatin1 of the bytes (format's text.rs, windows-1252): read.ts's WINDOWS_1252 decoder, dwgOld's text and
+        // dwgFileSections' file names, through decodeLatin1Route.ts once they are long enough
+        6 => Ok(Value::Str(rodeo_format::text::decode_latin1(input.at(0).as_bytes().unwrap_or(&[])))),
         100 => {
             let bytes = input.at(0).as_bytes().unwrap_or(&[]);
             let from = input.at(1).as_f64().unwrap_or(f64::NAN);
