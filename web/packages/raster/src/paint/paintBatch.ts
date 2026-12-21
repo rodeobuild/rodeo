@@ -164,7 +164,7 @@ export function putOf(a: { [n: number]: number }, bpp: number, picW: number, win
  * Runs a batch op: the stroke's window arrays and numbers go to the module, and its answer comes back (null when the module
  * is not in use or gives the input to TypeScript). The caller writes the answer back with putBatch.
  */
-export function runBatch(op: number, s: PaintStroke, win: Win, pts: Float64Array, cover: Float32Array | null, state: Float64Array, numbers: readonly number[]): BatchOut | null {
+export function runBatch(op: number, s: PaintStroke, win: Win, pts: Float64Array, cover: Float32Array | null, state: Float64Array, numbers: readonly number[], tail?: Uint8Array): BatchOut | null {
   if (!wasm.inUse()) return null;
   const W = s.raster.width;
   const out = wasm.call(op, [
@@ -182,6 +182,8 @@ export function runBatch(op: number, s: PaintStroke, win: Win, pts: Float64Array
     s.raster.height,
     s.mask ? 1 : 0,
     ...numbers,
+    // the last input, after the numbers (the Eraser's History window; empty when a mode has none)
+    tail ?? new Uint8Array(0),
   ]);
   if (out === NO_WASM) return null;
   return out as BatchOut;

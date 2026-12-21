@@ -55,6 +55,12 @@ impl Win {
     pub(crate) fn idx(&self, x: i64, y: i64) -> usize {
         ((y - self.oy) as usize) * self.ww + (x - self.ox) as usize
     }
+
+    /// Whether pixel (x, y) is inside the window.
+    #[inline]
+    pub(crate) fn has(&self, x: i64, y: i64) -> bool {
+        x >= self.ox && y >= self.oy && x < self.ox + self.ww as i64 && y < self.oy + self.wh as i64
+    }
 }
 
 /// The whole picture's size.
