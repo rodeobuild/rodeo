@@ -15,7 +15,7 @@ import { PLUGIN_MATRIX, readInstanceMatrix, readPluginMatrix, reshapeRecord, wri
 import { f64, setF64, setU16, u16, u32 } from "./bytes.ts";
 import { guidOf, objectChildren, subtreeEnd, type Model } from "./model.ts";
 import { bodyGeometry, objectTriangles } from "./model3d.ts";
-import { Rec } from "./records.ts";
+import { Rec, filterRecsOfType } from "./records.ts";
 import type { Pt } from "./types.ts";
 import { addSymbolBreak, fallbackBreakSizes, moveWallBreak, readWallBreaks, removeWallBreak, solveBreakSizes, symbolBlockFromHead, symbolBreakFlags, wallComponentCount, type WallBreakSizes } from "./wallBreaks.ts";
 import { cutOpening, fillOpening, lastRefusal, solidVolume, type WallFrame } from "./wallCut3d.ts";
@@ -646,7 +646,7 @@ export class WallInserts {
    */
   private breakSizes(): WallBreakSizes | null {
     if (this.sizes === undefined) {
-      const walls = this.host.doc.recChunks.filter((r) => r.type === WALL).map((r) => ({ data: r.data, components69: components69(r) }));
+      const walls = filterRecsOfType(this.host.doc.recChunks, WALL).map((r) => ({ data: r.data, components69: components69(r) }));
       this.sizes = walls.length ? solveBreakSizes(walls) ?? fallbackBreakSizes(fileYear(this.host.doc.header), walls) : null;
     }
     return this.sizes;

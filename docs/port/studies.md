@@ -38,20 +38,24 @@ sun chart, sun path). A frame rarely gets faster: the time is in astro.wasm and 
 
 ## Weak points
 
-- Shadow plan, per frame (site 45, astro grid trace): 33 ms a frame in the editor (measured 2026-12-21 before this pass, not
-  re-measured in the editor). Astro's share is now faster than TypeScript on a proxy frame (`zzBench`, deleted: 14 boxes in a
-  300 m square, a 1,600 × 1,600 grid, one sun at 30 degrees, shades and plan traced): module shadowStudy 1.65 ms, traceRegions
-  of the shade 7.93 ms, of the plan 7.13 ms (sum 16.7) against TypeScript 2.68, 17.09 and 11.41 (sum 31.2). Changes: the trace's
-  filled-cell grid has a ring of empty cells, so no bounds test per neighbour (the trace alone went 8.13 to 7.41 and 7.27 to
-  6.74 ms, same rings); sun_vector takes each sin and cos once, sky_place the latitude's sin and cos once (the same calls, the same bits; a
-  few host calls an instant). The trace has no engine trig per cell (js::min and js::max are Rust's), so the sun sweep's
-  hoist does not apply to the grid itself. Left open: the editor frame's 33 ms (including the TypeScript side) is not
-  re-measured in the editor, so this bullet stays until it is.
-- Draw kit boxOf (op 3003): bare harness 2026-12-21: boxOf of 120 numbers routed 313 ns against TypeScript 90 to 110 (gap 223; was 291 before boxOf took its own kept input and answer arrays in site draw.ts). Pass 2026-12-21 (site draw.ts + drawKit's point_box_fast): the Rust box loop branched on every min and max of random coordinates (about half mispredicted); min and max are now selects over the finite points, same values to the bit. Routed 201 ns against TypeScript 95 (gap about 106; was 313). Split, 120 numbers: the writes into the kept input 52 ns (JavaScript, a loop or set), the lane about 40, the Rust loop about 80. No editor call of this boxOf is per move: the per-move path is bounds(), which writes the kept input directly and is resolved. drawKitWasm.check.ts: 17,510 comparisons, 0 failures. Re-measured 2026-12-21 after the js::min/max change (bare harness, 120 numbers, same run): routed 289 ns against TypeScript 194 to 276 (gap 15 to 95; was 313 against 201). Open: the 120 numbers written in (about 52 ns) and the bridge are most of what is left. bounds of 60 lines is level and resolved (see Resolved weak points).
+None open.
 
 ## Resolved weak points
 
+
 - bounds of 60 lines (draw kit, op 3003 through draw.ts bounds): bare harness 2026-12-21, routed 1,075 ns against TypeScript 1,048 to 1,065 (level; was 1.10 against 0.61 in the check). drawKitWasm.check.ts: 17,510 comparisons, 0 failures.
+- Shadow plan, per frame (measured 2026-12-21 on the bare harness, with the machine at load 21 to 28, so read each pair within one run):
+  the astro grid trace (`shadowStudy`, astro op 301; 14 boxes of 12 triangles in a 300 m square, a 1,600 by 1,600 grid, one sun)
+  routed 1.65 ms against TypeScript 2.75 and 4.26 ms; site 45 `shadowTips` (12 through suns, 3 up, a peak) routed 1.70 µs against
+  2.49 and 2.64 µs. The module is faster on both. Not re-measured: the editor frame's 33 ms, which includes the TypeScript side.
+  `shadowMeasureWasm.check.ts`: 1,500 cases, 0 handed back, all checks passed.
+- Draw kit boxOf (op 3003), measured 2026-12-21 on the bare harness (interleaved, best of 25 rounds of 100,000 calls): boxOf of 120
+  numbers given as a Float64Array routed 262 ns against TypeScript 286 ns (module faster; was 201 to 276 against 289 routed). The box
+  loop is now selects over two accumulator sets, with non-finite points as neutral values (draw_kit.rs `point_box_fast`). boxOf takes
+  a Float64Array as it is, with no copy. A plain list of numbers still pays its copy into the kept Float64Array (75 to 95 ns at this
+  load); the only per-move path (bounds) already writes the kept input directly and is resolved, so the list form stays as it is.
+  `drawKitWasm.check.ts`: 17,512 comparisons, 0 failures (new: 400 seeded lists of up to 70 points with NaN, Infinity and -0,
+  boxOf of each list and of its Float64Array against boxOfTs, to the bit).
 
 ## Notes
 

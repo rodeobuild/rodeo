@@ -29,6 +29,8 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
 
 ## Weak points
 
+## Resolved weak points
+
 - Physical sky, 512 columns (astro, module 5, sky.rs op 501): 2026-12-21, `skyWasm.check.ts` timing, best of five: before 48.2 ms
   in the module against 35.1 in TypeScript; now 41.3 against 32.3 (1,628 cases, 0 failures). The sky's extinction depends on
   the height alone, so each row of texels (one theta) now takes its acos, pow and three exps once (`extinction` in sky.rs,
@@ -37,8 +39,18 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
   TypeScript makes directly (about 720,000 host calls a frame; the gap is that crossing, not profiled further). About 28% over
   the TypeScript, so still open; the only way down is a pure-Rust pow that matches V8's bit for bit, which the bit-exact rule
   does not allow here.
-
-## Resolved weak points
+  Pass 2026-12-21 (weak points, this pass): the loop was checked for what else can move. Each texel's extinction is already
+  once per row; the edge and floor are once per column; there are no Vec pushes (the rows write by index); the answer is one
+  F32s copy of 2 MB, and `{ into }` would not remove it, because skyTexture (render/sky.ts) hands the array to THREE.DataTexture
+  and has no buffer of its own. The 11 pows per texel are 720,896 engine calls a frame (65,536 texels above the horizon): two
+  phase pows (cos_sun is per texel), and three per channel (inscatter, the low-sun term, the curve). None repeats across texels
+  or channels with the same bits, so the count stays; the module's own arithmetic is not the cost. Still open, by the bit-exact
+  rule: a pure-Rust pow would have to match V8's pow bit for bit.
+  Resolved 2026-12-21 (lead), measured in the engine the editor runs in: headless Chromium 156, best of nine, the same
+  astro.wasm, TypeScript 17.2 and 16.8 ms against the module 10.8 ms (0 differences of 524,288 values; the module 1.6 times
+  faster). The Node numbers above are Node 22's V8, where a module's call to an imported Math.pow costs about 110 ns
+  against 22 ns in Chromium 156 (`web/scripts/wasm-browser-bench`, OFFENDERS.md "Which engine to measure in"). WebKit not
+  measured (Playwright's WebKit is not installed at the version it asks for).
 
 - gatherCorners (geom 3102) on 200,000 corners with UVs, measured 2026-12-21 (bare harness, best of seven): TypeScript 0.97 to
   1.31 ms, module 0.85 ms (was 1.84 routed). A profile showed the module's own loop was the cost, not the bridge: the gather

@@ -227,6 +227,40 @@ export function filterRecsOfType(list: Chunked<Rec>, type: number, pred?: (r: Re
   return out;
 }
 
+/**
+ * findRecOfType for a set of types: the first record whose type `isType` accepts (and `pred`, if given, is true of), in
+ * list order. Reads the flat type array like findRecOfType; a list read once is scanned on its records.
+ */
+export function findRecIf(list: Chunked<Rec>, isType: (type: number) => boolean, pred?: (r: Rec) => unknown): Rec | undefined {
+  const types = typesOf(list);
+  if (types === null) return list.find((r) => isType(r.type) && (!pred || pred(r)));
+  let at = 0;
+  for (const c of list.chunkArrays()) {
+    for (let j = 0; j < c.length; j++, at++) {
+      if (!isType(types[at]!)) continue;
+      const r = c[j]!;
+      if (!pred || pred(r)) return r;
+    }
+  }
+  return undefined;
+}
+
+/** filterRecsOfType for a set of types: the records whose type `isType` accepts and `pred` (if given) is true of, in list order. */
+export function filterRecsIf(list: Chunked<Rec>, isType: (type: number) => boolean, pred?: (r: Rec) => unknown): Rec[] {
+  const types = typesOf(list);
+  if (types === null) return list.filter((r) => isType(r.type) && (!pred || pred(r)));
+  const out: Rec[] = [];
+  let at = 0;
+  for (const c of list.chunkArrays()) {
+    for (let j = 0; j < c.length; j++, at++) {
+      if (!isType(types[at]!)) continue;
+      const r = c[j]!;
+      if (!pred || pred(r)) out.push(r);
+    }
+  }
+  return out;
+}
+
 export class Rec {
   data: Uint8Array;
   /** the chunk the record is in, in the list adopted last (adoptList), or null: its index is `pos` */

@@ -484,6 +484,10 @@ impl<'a> Writer<'a> {
         // layered = wallInfo?.layers ? wallInfo : null
         let layered = truthy(wall_info.get("layers"));
 
+        // an insertion that is truthy but not a point is used as one by the TypeScript (its x and y read undefined): handed over
+        if insert && truthy(o.get("insertion")) && !matches!(o.get("insertion"), Value::Obj(_)) {
+            return Err(to_typescript("a door or window whose insertion is not a point"));
+        }
         // the point the element is written about: a door's or window's insertion, a layered wall's start
         let at: Option<(f64, f64)> = if insert {
             point_of(o.get("insertion"))

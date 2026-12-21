@@ -177,6 +177,25 @@ check(same(arcPoints({ x: 0, y: 0 }, 5, 0, 0, 4), arcPointsMain({ x: 0, y: 0 }, 
 check(arcPoints({ x: 0, y: 0 }, 5, 0, Number.NaN, 4).length === 0 && arcPointsMain({ x: 0, y: 0 }, 5, 0, Number.NaN, 4).length === 0, "a NaN sweep is no points");
 check(same(arcPoints({ x: 1, y: 2 }, 0, 10, 90, 4), arcPointsMain({ x: 1, y: 2 }, 0, 10, 90, 4)), "a zero radius arc sits on the centre");
 check(boxOf([]) === null && boxOfTs([]) === null, "an empty point list is no box");
+// boxOf's three inputs (a list of numbers, a Float64Array, and the TypeScript body) give the same box to the bit: made-up
+// lists with non-finite points, -0 and lists of up to 70 points, the module in use (strict: no hand-back)
+{
+  const rng = prng(4242);
+  let differ = 0;
+  check(wasm.inUse(), "the module is in use for boxOf's inputs");
+  for (let c = 0; c < 400; c++) {
+    const list: number[] = [];
+    const n = 2 * Math.floor(rng() * 70);
+    for (let i = 0; i < n; i++) {
+      const u = rng();
+      list.push(u < 0.04 ? Number.NaN : u < 0.06 ? Number.POSITIVE_INFINITY : u < 0.09 ? -0 : (rng() - 0.5) * 200);
+    }
+    const want = boxOfTs(list);
+    const f = Float64Array.from(list);
+    if (!sameBox(boxOf(list), want) || !sameBox(boxOf(f), want)) differ++;
+  }
+  check(differ === 0, `boxOf on lists and Float64Arrays matches the TypeScript (${differ} differ)`);
+}
 check(boxOf([Number.NaN, 1, 2, Number.POSITIVE_INFINITY]) === null, "points that are not finite make no box");
 check(throwsRange(() => arcPoints({ x: 0, y: 0 }, 5, 0, Number.POSITIVE_INFINITY, 4)) && throwsRange(() => arcPointsMain({ x: 0, y: 0 }, 5, 0, Number.POSITIVE_INFINITY, 4)), "an infinite sweep throws a RangeError, as main does");
 check(bounds([]) === null && boundsMain([]) === null, "an empty drawing has no bounds");

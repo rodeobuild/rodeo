@@ -32,8 +32,6 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
 
 ## Weak points
 
-- 3D view index, flatRuns: the run list is copied to an Int32Array on each call (applyVisibility, the lighter frame's
-  first build). Keeping the flat list on the face group would remove that copy. Open.
 - Path building per scene build (shapePaths.ts buildGeom, cached per object by scene.ts): its numbers are already in
   geom per object (bridgeEdges op 1101, edgesOf op 1102, shapeBBox's bounds, handlesOf's trig for an arc's grip); the
   Path2D calls and the handle objects are canvas and object glue. A whole-list batch over the polygons would save one
@@ -51,7 +49,10 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
   5.59 ms, module 2.51 ms (was 4.7 against 10.7).
 - 3D view index, flatRuns (app/view3d.ts), 2026-12-21: the result is cached per runs array in a WeakMap (keyed by the array,
   with a length guard), so applyVisibility and the lighter frame's first build no longer copy the run list on each call.
-  No module involved; not timed separately.
+  No module involved; not timed separately. Re-measured 2026-12-21 (weak points pass, bare loop): a WeakMap hit costs
+  about what a property kept on the group does (18 against 23 ns), so keeping the list on the group moved no time and was
+  not kept (the WeakMap's length guard also re-flattens a list that grew). What a visibility change still pays is geom's
+  fillIndex (op 4013), already faster than the TypeScript (above). Resolved.
 - Shadow box (geom 7100): on the fast lane since 2026-12-21 (the `fast` arm of geom's shadow_frame.rs, the members' numbers in a kept array): bare harness routed 146 ns against TypeScript 369 to 410 (faster; was 205 ns over with the general call). shadowFrameWasm.check.ts: 20,000 inputs, 20,000 answered by the module, 0 differences; the check's counter now also wraps fastInto, strictly, like its wasm.call wrapper.
 
 - Shadow box (geom 7100): on the fast lane since 2026-12-21 (the `fast` arm of geom's shadow_frame.rs, the members' numbers in a kept array): bare harness routed 146 ns against TypeScript 369 to 410 (faster; was 205 ns over with the general call). shadowFrameWasm.check.ts: 20,000 inputs, 20,000 answered by the module, 0 differences; the check's counter now also wraps fastInto, strictly, like its wasm.call wrapper.
