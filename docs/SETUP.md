@@ -176,12 +176,18 @@ small Support dialog with the links. No goal or total is shown anywhere.
 - The sponsor also has the landing page's sponsors row (under its support section) and,
   if you tick it, one thin line under the drawing in the editor, which anyone can close
   for 30 days and which never shows on a first visit, in an embed or on a phone.
+- Someone not signed in also sees the guest bar, a thin orange row across the top of the
+  editor: Sign in at its left, the sponsor (or the open slot) at its right. Signing in hides
+  it, and while it shows the line under the drawing does not.
 - To show that the slot is open while you have no sponsor, give an address for
   enquiries (an email or a web address) under Funding and sponsor on the admin page, or
-  set `SPONSOR_CONTACT`. The start hub then shows the empty card ("Your product here")
-  and the landing page an empty logo tile, each with Enquire leading to that address.
-  With no address, nothing is shown. The admin Overview counts how often the sponsor
-  was seen and followed in each place.
+  set `SPONSOR_CONTACT`. The start hub then shows the empty card ("Your product here"),
+  the guest bar its open slot, and the landing page an empty logo tile. With an email
+  address, Enquire in the editor opens a short form that the server sends to that address
+  (it needs email set up, step 2), with the sender's address to reply to; the landing
+  page's tile writes to it from the visitor's own mail program. With a web address, Enquire
+  goes there. With no address, nothing is shown. The admin Overview counts how often the
+  sponsor was seen and followed in each place, and the enquiries sent.
 
 ## 6. Google Drive and OneDrive (optional)
 

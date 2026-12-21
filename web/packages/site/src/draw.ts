@@ -218,12 +218,18 @@ export function bounds(items: readonly Item[]): Box | null {
 let boxIn = new Float64Array(256);
 
 /** The box round the finite points of a flat list of x, y pairs (a non-finite point is left out); null for none. One call (module 30, op 3003). */
-export function boxOf(xy: readonly number[]): Box | null {
-  // the numbers go into a kept typed array of exactly the list's length (the module reads its whole input, and a view made
-  // per call costs more than the copy), and the answer into a kept array of five: no array made per call
-  if (boxXy.length !== xy.length) boxXy = new Float64Array(xy.length);
-  boxXy.set(xy);
-  const k = wasm.fastInto(3003, boxXy, boxAns);
+export function boxOf(xy: ArrayLike<number>): Box | null {
+  // a Float64Array goes to the module as it is; a list of numbers goes into a kept typed array of exactly its length (the
+  // module reads its whole input, and a view made per call costs more than the copy), and the answer into a kept array of
+  // five: no array made per call. Converting a list of 120 numbers costs about 75 to 95 ns, so a caller with the numbers
+  // in a Float64Array should pass it
+  let input: ArrayLike<number> = xy;
+  if (!(xy instanceof Float64Array)) {
+    if (boxXy.length !== xy.length) boxXy = new Float64Array(xy.length);
+    boxXy.set(xy);
+    input = boxXy;
+  }
+  const k = wasm.fastInto(3003, input, boxAns);
   if (k < 0) return boxOfTs(xy);
   return boxAns[0] ? { x0: boxAns[1]!, y0: boxAns[2]!, x1: boxAns[3]!, y1: boxAns[4]! } : null;
 }
@@ -240,7 +246,7 @@ function boxOfKept(n: number): Box | null {
   return found ? { x0: x0!, y0: y0!, x1: x1!, y1: y1! } : null;
 }
 
-export function boxOfTs(xy: readonly number[]): Box | null {
+export function boxOfTs(xy: ArrayLike<number>): Box | null {
   let b: Box | null = null;
   for (let i = 0; i + 1 < xy.length; i += 2) {
     const x = xy[i]!;

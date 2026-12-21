@@ -109,20 +109,37 @@ pub fn point_box_fast(f: &[f64], out: &mut Vec<f64>) -> bool {
     if f.len() % 2 != 0 {
         return false;
     }
-    // the box starts past every finite point (Infinity and -Infinity), so Math.min and Math.max of the first finite point
-    // give that point (-0 included), and no Option is tested per point. The points are finite here, so min and max are
-    // written as selects (a branch on random coordinates mispredicts about half the time; js::min and js::max branch).
-    let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
-    let mut found = false;
-    for c in f.chunks_exact(2) {
-        let (x, y) = (c[0], c[1]);
-        if !x.is_finite() || !y.is_finite() {
-            continue;
-        }
-        found = true;
-        b = [min_finite(b[0], x), min_finite(b[1], y), max_finite(b[2], x), max_finite(b[3], y)];
+    // The box starts past every finite point (Infinity and -Infinity), so the min and max of the finite points are the
+    // box, -0 included (min_finite and max_finite keep the sign rule). A point that is not finite is replaced by the
+    // neutral value (Infinity for a min, -Infinity for a max), which changes no box, so there is no branch per point.
+    // Two sets of accumulators, one for the even points and one for the odd, halve the dependency chain of the select;
+    // the two sets are merged at the end with the same rule (min and max are order-free, -0 included).
+    const INF: f64 = f64::INFINITY;
+    const NINF: f64 = f64::NEG_INFINITY;
+    let mut a = [INF, INF, NINF, NINF];
+    let mut c2 = [INF, INF, NINF, NINF];
+    let mut found = 0u32;
+    let mut pairs = f.chunks_exact(4);
+    for p in &mut pairs {
+        let ok0 = p[0].is_finite() && p[1].is_finite();
+        let ok1 = p[2].is_finite() && p[3].is_finite();
+        let (x0, y0) = (if ok0 { p[0] } else { INF }, if ok0 { p[1] } else { INF });
+        let (x0m, y0m) = (if ok0 { p[0] } else { NINF }, if ok0 { p[1] } else { NINF });
+        let (x1, y1) = (if ok1 { p[2] } else { INF }, if ok1 { p[3] } else { INF });
+        let (x1m, y1m) = (if ok1 { p[2] } else { NINF }, if ok1 { p[3] } else { NINF });
+        a = [min_finite(a[0], x0), min_finite(a[1], y0), max_finite(a[2], x0m), max_finite(a[3], y0m)];
+        c2 = [min_finite(c2[0], x1), min_finite(c2[1], y1), max_finite(c2[2], x1m), max_finite(c2[3], y1m)];
+        found += (ok0 as u32) + (ok1 as u32);
     }
-    if found {
+    for c in pairs.remainder().chunks_exact(2) {
+        let ok = c[0].is_finite() && c[1].is_finite();
+        let (x, y) = (if ok { c[0] } else { INF }, if ok { c[1] } else { INF });
+        let (xm, ym) = (if ok { c[0] } else { NINF }, if ok { c[1] } else { NINF });
+        a = [min_finite(a[0], x), min_finite(a[1], y), max_finite(a[2], xm), max_finite(a[3], ym)];
+        found += ok as u32;
+    }
+    let b = [min_finite(a[0], c2[0]), min_finite(a[1], c2[1]), max_finite(a[2], c2[2]), max_finite(a[3], c2[3])];
+    if found > 0 {
         out.extend_from_slice(&[1.0, b[0], b[1], b[2], b[3]]);
     } else {
         out.extend_from_slice(&[0.0, 0.0, 0.0, 0.0, 0.0]);

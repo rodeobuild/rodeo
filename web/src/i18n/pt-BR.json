@@ -25431,5 +25431,18 @@
   "Click on Wall to place Door.": "Clique na parede para posicionar a porta.",
   "Enter object ordering option [Above object/Under object/Front/Back]:": "Informe uma opção de ordem dos objetos [Above object/Under object/Front/Back]:",
   "Above object": "Acima do objeto",
-  "Under object": "Abaixo do objeto"
+  "Under object": "Abaixo do objeto",
+  "Preview shows part of the model.": "A visualização mostra parte do modelo.",
+  "Sign in to hide this bar": "Entre para ocultar esta barra",
+  "Sign in or create a free account": "Entre ou crie uma conta gratuita",
+  "More menus": "Mais menus",
+  "Sponsor Rodeo": "Patrocine o Rodeo",
+  "Company (optional)": "Empresa (opcional)",
+  "What you'd like to show": "O que você gostaria de mostrar",
+  "Enter your email": "Digite seu e-mail",
+  "Write a few words first": "Escreva antes algumas palavras",
+  "Sent. We'll reply by email": "Enviado. Responderemos por e-mail",
+  "That's a lot of messages in an hour. Try again later.": "São muitas mensagens em uma hora. Tente de novo mais tarde.",
+  "Sponsor enquiries are not taken here": "Consultas de patrocínio não são aceitas aqui",
+  "It didn't send. Try again in a minute.": "Não foi enviado. Tente de novo em um minuto."
 }

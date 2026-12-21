@@ -25431,5 +25431,18 @@
   "Click on Wall to place Door.": "单击墙体以放置门。",
   "Enter object ordering option [Above object/Under object/Front/Back]:": "输入对象排序选项 [Above object/Under object/Front/Back]：",
   "Above object": "对象上方",
-  "Under object": "对象下方"
+  "Under object": "对象下方",
+  "Preview shows part of the model.": "预览仅显示模型的一部分。",
+  "Sign in to hide this bar": "登录即可隐藏此栏",
+  "Sign in or create a free account": "登录或创建免费账户",
+  "More menus": "更多菜单",
+  "Sponsor Rodeo": "赞助 Rodeo",
+  "Company (optional)": "公司（可选）",
+  "What you'd like to show": "您想展示的内容",
+  "Enter your email": "请输入您的电子邮件",
+  "Write a few words first": "请先写几句话",
+  "Sent. We'll reply by email": "已发送。我们会通过电子邮件回复",
+  "That's a lot of messages in an hour. Try again later.": "一小时内发送的消息太多了。请稍后再试。",
+  "Sponsor enquiries are not taken here": "此处不接受赞助咨询",
+  "It didn't send. Try again in a minute.": "未能发送。请一分钟后再试。"
 }

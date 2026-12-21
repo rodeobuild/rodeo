@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T17:25:00Z",
+    "account-corner",
+    "Your picture stays in the corner",
+    `Your picture at the top right no longer goes missing.
+- In a layout with many menus, the menus that don't fit go under », so your picture, Ask and the layout switcher stay in the window.
+- When your picture won't load, your initials show instead.
+- Not signed in, a thin bar along the top has Sign in. Signing in hides it.
+- Companies can ask about sponsoring Rodeo from a short form inside Rodeo.`,
+    "workspace",
+  ),
+  release(
     "2026-12-21T16:52:00Z",
     "work-like-makers-lists",
     "AutoCAD's aliases, Archicad's and Rhino 8's keys",

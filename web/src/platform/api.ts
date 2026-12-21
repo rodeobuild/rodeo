@@ -258,8 +258,16 @@ let config: Promise<ServerConfig | null> | null = null;
  */
 export function serverConfig(): Promise<ServerConfig | null> {
   if (inShell()) {
-    if (!appServer()) return Promise.resolve(null);
-    config ??= accessToken().then((bearer) => (bearer === null ? null : fetchConfig().then((cfg) => (cfg ? forApp(cfg) : null))));
+    if (!appServer()) {
+      configUnanswered = false;
+      return Promise.resolve(null);
+    }
+    config ??= accessToken().then((bearer) => {
+      if (bearer !== null) return fetchConfig().then((cfg) => (cfg ? forApp(cfg) : null));
+      // signed out, the app asks nothing: no server, for now, and not an unanswered one
+      configUnanswered = false;
+      return null;
+    });
     const asked = config;
     void asked.then((cfg) => {
       if (cfg === null && config === asked) config = null;
@@ -267,16 +275,33 @@ export function serverConfig(): Promise<ServerConfig | null> {
     return asked;
   }
   config ??= fetchConfig();
-  return config;
+  const asked = config;
+  // no answer (a deploy restarting the server, the network) is not "no server": the next call asks again
+  void asked.then((cfg) => {
+    if (cfg === null && configUnanswered && config === asked) config = null;
+  });
+  return asked;
+}
+
+/** Whether the last ask for the config went unanswered (a timeout, no connection, the server failing), where a static host with no server answers with a page. */
+let configUnanswered = false;
+
+/** Whether the config's last ask went unanswered, so asking again later may find the server. */
+export function serverUnanswered(): boolean {
+  return configUnanswered;
 }
 
 function fetchConfig(): Promise<ServerConfig | null> {
-  return (
-    fetch(`${BASE}/config`, { credentials: "include", signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) })
-      .then(async (r) => (r.ok && (r.headers.get("content-type") ?? "").includes("json") ? ((await r.json()) as ServerConfig) : null))
-      // a timeout (or any failure) reads as no server
-      .catch(() => null)
-  );
+  return fetch(`${BASE}/config`, { credentials: "include", signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) })
+    .then(async (r) => {
+      configUnanswered = r.status >= 500;
+      return r.ok && (r.headers.get("content-type") ?? "").includes("json") ? ((await r.json()) as ServerConfig) : null;
+    })
+    .catch(() => {
+      // a timeout or no connection reads as no server for now
+      configUnanswered = true;
+      return null;
+    });
 }
 
 /** Forgets the config in hand, so the next serverConfig() asks again: the app signed in or out. */
@@ -335,17 +360,34 @@ function setUser(u: User | null): void {
 
 let refreshing: Promise<User | null> | null = null;
 
-/** Fetches who is signed in (null with no server or when signed out). */
+/** how long to wait before asking /me again after it went unanswered, one after another */
+const ME_RETRY_MS = [2000, 5000, 15_000, 60_000];
+let meRetries = 0;
+let meRetry: number | null = null;
+
+/**
+ * Fetches who is signed in (null with no server or when signed out). /me answers null for someone
+ * signed out, so a failure (a deploy restarting the server, the network) says nothing about who is:
+ * the user known before stays, and with none known yet it stays unknown (userLoaded false, so
+ * nothing offers a sign-in to someone signed in) and is asked again in a while.
+ */
 export function refreshUser(): Promise<User | null> {
   refreshing = (async () => {
     if (!(await serverConfig())) {
-      setUser(null);
-      return null;
+      // a server that didn't answer says nothing about who is signed in: unknown, as before
+      if (!configUnanswered) setUser(null);
+      return user;
     }
     try {
       setUser((await json<{ user: User | null }>("GET", "/me")).user);
+      meRetries = 0;
     } catch {
-      setUser(null);
+      if (!userKnown && meRetry === null && meRetries < ME_RETRY_MS.length) {
+        meRetry = window.setTimeout(() => {
+          meRetry = null;
+          void refreshUser();
+        }, ME_RETRY_MS[meRetries++]);
+      }
     }
     return user;
   })();

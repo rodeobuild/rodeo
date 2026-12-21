@@ -646,6 +646,8 @@ export const SIGN_IN_SOURCES = [
   // Sign in in the top bar, and at the end of a Work Like layout's menu or title bar
   "top-bar",
   "layout-bar",
+  // the guest bar along the top of the window, for someone not signed in (features/account/guestBar.ts)
+  "guest-bar",
   // the save-to-cloud prompt over a drawing (features/cloud/keep.ts)
   "keep",
   // commands that need an account
@@ -670,9 +672,10 @@ export type SignInSource = (typeof SIGN_IN_SOURCES)[number];
  * picker, the save-to-cloud prompt, the Work Like offer; and the sponsor's places, each shown,
  * followed ("taken") or closed: the start screen's card ("sponsor"; "slot" while it is open and
  * asks for one), the line under the drawing ("strip"), the landing page's row ("site"; "siteslot"
- * while it is open).
+ * while it is open), the guest bar's end ("barsponsor"; "barslot" while it is open). The guest bar
+ * itself ("guestbar") is shown to someone not signed in, and taken when its Sign in is pressed.
  */
-export const PROMPTS = ["join", "picker", "keep", "look", "sponsor", "slot", "strip", "site", "siteslot"] as const;
+export const PROMPTS = ["join", "picker", "keep", "look", "sponsor", "slot", "strip", "site", "siteslot", "guestbar", "barsponsor", "barslot"] as const;
 /** The sponsor's places on the landing page, which counts them without a visit (POST /api/visits, event "site"). */
 export const SITE_PROMPTS = ["site", "siteslot"] as const;
 export type Prompt = (typeof PROMPTS)[number];

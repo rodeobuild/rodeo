@@ -25508,5 +25508,18 @@
   "Click on Wall to place Door.": "Kapı yerleştirmek için duvara tıklayın.",
   "Enter object ordering option [Above object/Under object/Front/Back]:": "Nesne sıralama seçeneğini girin [Above object/Under object/Front/Back]:",
   "Above object": "Nesnenin üstünde",
-  "Under object": "Nesnenin altında"
+  "Under object": "Nesnenin altında",
+  "Preview shows part of the model.": "Önizleme modelin bir bölümünü gösterir.",
+  "Sign in to hide this bar": "Bu çubuğu gizlemek için oturum açın",
+  "Sign in or create a free account": "Oturum açın veya ücretsiz bir hesap oluşturun",
+  "More menus": "Diğer menüler",
+  "Sponsor Rodeo": "Rodeo'ya sponsor olun",
+  "Company (optional)": "Şirket (isteğe bağlı)",
+  "What you'd like to show": "Göstermek istedikleriniz",
+  "Enter your email": "E-posta adresinizi girin",
+  "Write a few words first": "Önce birkaç söz yazın",
+  "Sent. We'll reply by email": "Gönderildi. E-postayla yanıt vereceğiz",
+  "That's a lot of messages in an hour. Try again later.": "Bir saatte çok fazla ileti gönderildi. Daha sonra yeniden deneyin.",
+  "Sponsor enquiries are not taken here": "Sponsorluk talepleri burada kabul edilmiyor",
+  "It didn't send. Try again in a minute.": "Gönderilemedi. Bir dakika sonra yeniden deneyin."
 }
