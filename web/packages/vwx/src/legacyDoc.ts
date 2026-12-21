@@ -48,6 +48,20 @@ export function macRoman(bytes: Uint8Array): string {
   return s;
 }
 
+/** The Mac OS Roman bytes of `s`, the inverse of macRoman; a character Mac OS Roman doesn't have is written as "?". */
+export function macRomanBytes(s: string): Uint8Array {
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) out[i] = c;
+    else {
+      const k = MAC_ROMAN_HIGH.indexOf(c);
+      out[i] = k < 0 ? 0x3f : 0x80 + k;
+    }
+  }
+  return out;
+}
+
 /** A 2018+ body's bytes for a record of `size` bytes in all (its header included), zeroed. */
 function newBody(size: number): Uint8Array {
   return new Uint8Array(size - NEW);

@@ -355,6 +355,23 @@ profile caches (42), a type 2018+ doesn't have (128), images (14), worksheets
 (18), multiple extrudes (38) and textures (97). A layer must be 742 bytes, or
 the file is refused with the size.
 
+**Writing 2017** (packages/vwx/src/write2017.ts, checked by write2017.check.ts).
+Run on the 2021 export of the same drawing, `writeFor2017` makes 42,508 records
+against the 2017 export's 41,942; 41,855 pair (by GUID, or by place under the
+paired parent). 40,610 of the pairs are byte for byte; the rest are the 2018+
+bodies with no 2017 inverse yet (record data 48, the 2021-only groups 11 and
+their terminators, 3D bodies 82, the TDMD 76 with its ccDT and ldom keys).
+Measured on the way: a terminator's 2017 body is the owner pointer at +0x26
+(its GUID's first eight bytes are not, as first thought); a text's six-byte
+pointer at 2018+ +0xa4 is zero; a font's flag byte at +260 is 1; the name table
+drops the empty name at index 0, which 2017 never has. Read back, the 2017
+export written by Rodeo again gives 33,809 pairs, all byte for byte, and opens
+with the same layers, classes and objects per kind as Rodeo reads the export
+(the 2021 file has 50 more groups than the 2017 export does). Not written:
+record data (48), the 2021-only records above, and the settings block beyond
+its length (not mapped to 2017's fields). A file made so is not opened in
+Vectorworks 2017.
+
 **Checked as drawn.** The converted 2017 file and the 2021 file export all 19
 layers (5 design layers, 14 sheets with their viewports, sections and
 dimensions) to the same SVG, byte for byte, and build the same 3D model (80
