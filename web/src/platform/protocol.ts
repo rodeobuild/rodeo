@@ -1039,6 +1039,69 @@ export interface AdminRevenue {
   readonly margin: { readonly charged: number; readonly cost: number } | null;
 }
 
+/**
+ * Who paid, as the Revenue tab shows it: the account a payment belongs to, found by the account's
+ * own link to it ("account": the account that paid, its Stripe customer or its subscription) or by
+ * the same email ("email": a donation link makes its own customer); and the email Stripe has.
+ */
+export interface AdminPayer {
+  readonly user: { readonly id: string; readonly name: string; readonly email: string } | null;
+  readonly by: "account" | "email" | null;
+  readonly email: string | null;
+}
+
+/** What a payment was for: Rodeo Plus, a gift (monthly or one-off), AI credit, or none of those. */
+export type AdminPaymentKind = "plus" | "gift" | "credit" | "other";
+
+/** One payment Stripe took: a subscription's invoice (first or later), or a one-off Checkout. */
+export interface AdminPayment {
+  readonly id: string;
+  readonly at: string;
+  readonly kind: AdminPaymentKind;
+  /** a subscription's: month or year; null for a one-off payment */
+  readonly interval: "month" | "year" | null;
+  /** a subscription's later payment, not its first */
+  readonly renewal: boolean;
+  /** in the currency's units (pounds, not pence) */
+  readonly amount: number;
+  readonly refunded: number;
+  readonly currency: string;
+  readonly payer: AdminPayer;
+}
+
+/** A subscription that is paying now: Rodeo Plus or a monthly gift. */
+export interface AdminSubscription {
+  readonly id: string;
+  readonly kind: "plus" | "gift";
+  readonly interval: "month" | "year";
+  /** each interval, in the currency's units */
+  readonly amount: number;
+  readonly currency: string;
+  /** Stripe's status: active, trialing or past_due */
+  readonly status: string;
+  readonly since: string;
+  /** the next payment; when `ending`, the day it ends */
+  readonly next: string | null;
+  readonly ending: boolean;
+  readonly payer: AdminPayer;
+  /** Plus only: whether an account has Plus from this subscription (false: paid for, but no account has it) */
+  readonly linked: boolean;
+}
+
+/** GET /api/admin/payments?days=N: the money Stripe took in the period, and the subscriptions paying now. */
+export interface AdminPayments {
+  readonly days: number;
+  /** false when this server has no Stripe key: then the lists are empty */
+  readonly stripe: boolean;
+  /** newest first */
+  readonly payments: readonly AdminPayment[];
+  readonly subscriptions: readonly AdminSubscription[];
+  /** accounts with Plus given by an admin, not paid for */
+  readonly givenPlus: number;
+  /** when Stripe was read */
+  readonly at: string;
+}
+
 /** GET /api/admin/usage?days=N: what is in the cloud and what people make with Rodeo. */
 export interface AdminUsage {
   readonly days: number;

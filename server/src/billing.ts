@@ -50,6 +50,11 @@ async function stripeCall(method: "GET" | "POST" | "DELETE", path: string, form?
   return json;
 }
 
+/** Reads from Stripe (the admin page's payments, adminPayments.ts); fails as a 502 when Stripe refuses. */
+export async function stripeGet(path: string): Promise<Record<string, unknown>> {
+  return stripeCall("GET", path);
+}
+
 /** Cancels a subscription at once (used when the account is deleted). */
 export async function cancelSubscription(subscriptionId: string): Promise<void> {
   await stripeCall("DELETE", `/subscriptions/${encodeURIComponent(subscriptionId)}`);

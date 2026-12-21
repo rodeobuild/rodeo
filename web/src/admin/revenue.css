@@ -38,6 +38,15 @@
   font-size: var(--fs-sm);
 }
 
+.adm-rev-when {
+  white-space: nowrap;
+}
+
+.adm-rev-refund {
+  display: block;
+  font-size: var(--fs-sm);
+}
+
 .adm-rev-total td {
   border-top: 1px solid var(--border);
   font-weight: var(--fw-semi);

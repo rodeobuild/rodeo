@@ -8,6 +8,7 @@ import type {
   AdminLive,
   AdminLogEntry,
   AdminOverview,
+  AdminPayments,
   AdminRevenue,
   AdminSendFilter,
   AdminSends,
@@ -653,6 +654,8 @@ export const adminApi = {
   geo: (days: number): Promise<AdminGeo> => json<AdminGeo>("GET", `/admin/geo?days=${days}`),
   engagement: (days: number): Promise<AdminEngagement> => json<AdminEngagement>("GET", `/admin/engagement?days=${days}`),
   revenue: (days: number): Promise<AdminRevenue> => json<AdminRevenue>("GET", `/admin/revenue?days=${days}`),
+  /** what Stripe took in the period and the subscriptions paying now, each with its account */
+  payments: (days: number): Promise<AdminPayments> => json<AdminPayments>("GET", `/admin/payments?days=${days}`),
   usage: (days: number): Promise<AdminUsage> => json<AdminUsage>("GET", `/admin/usage?days=${days}`),
   system: (): Promise<AdminSystem> => json<AdminSystem>("GET", "/admin/system"),
   mailTest: (): Promise<MailTest> => json<MailTest>("POST", "/admin/system/mail-test"),
