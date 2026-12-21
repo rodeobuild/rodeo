@@ -6,8 +6,8 @@ use crate::objects::{byte, f64 as f64_at, g, guid_at, guid_text, hex_of, u32, ut
 use crate::structure::{
     class_name, element_start, finite, frame_of, header_at, links_of, linked, linked_first, p3_value, pt3, text_or_null, ByGuid, Problems, P2, P3,
     CLASS_ATTACHED_VERTEX, CLASS_BALUSTER, CLASS_BALUSTER_SET, CLASS_BETWEEN_VERTEX, CLASS_HANDRAIL, CLASS_HANDRAIL_CONNECTION, CLASS_HANDRAIL_END,
-    CLASS_INNER_POST, CLASS_RAIL, CLASS_RAILING_FINISH, CLASS_RAILING_NODE, CLASS_RAILING_PANEL, CLASS_RAILING_PATTERN, CLASS_RAILING_POST,
-    CLASS_RAILING_SEGMENT, CLASS_RAILING_VERTEX, CLASS_TOPRAIL, CLASS_TOPRAIL_CONNECTION, CLASS_TOPRAIL_END, R,
+    CLASS_INNER_POST, CLASS_PLAIN_RAIL_END, CLASS_RAIL, CLASS_RAILING_FINISH, CLASS_RAILING_NODE, CLASS_RAILING_PANEL, CLASS_RAILING_PATTERN,
+    CLASS_RAILING_POST, CLASS_RAILING_SEGMENT, CLASS_RAILING_VERTEX, CLASS_TOPRAIL, CLASS_TOPRAIL_CONNECTION, CLASS_TOPRAIL_END, R,
 };
 use crate::structure_stairs::{num, of_class, parts_of, placement_after, spread_with, truthy};
 use crate::text_value;
@@ -363,6 +363,8 @@ pub fn read_railing(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Problems, 
             Some(CLASS_TOPRAIL)
         } else if *c == CLASS_HANDRAIL_END || *c == CLASS_HANDRAIL_CONNECTION {
             Some(CLASS_HANDRAIL)
+        } else if *c == CLASS_PLAIN_RAIL_END {
+            Some(CLASS_RAIL)
         } else {
             None
         }
@@ -381,11 +383,13 @@ pub fn read_railing(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Problems, 
             part_rails.push((t, r));
         }
     }
-    // a rail end's finish (its cap, which it links) sits where its end does, on its rail
+    // a rail end's finish (its cap, which it links) sits where its end does, on its rail. A plain rail's caps are listed
+    // apart (caps), as nothing else draws them.
+    let mut caps: Vec<Guid> = Vec::new();
     for (gid, k) in node_parts.clone() {
         let Some(end) = by.get(&gid) else { continue };
         let c = class_of.get(&gid);
-        if c != Some(&CLASS_TOPRAIL_END) && c != Some(&CLASS_HANDRAIL_END) {
+        if c != Some(&CLASS_TOPRAIL_END) && c != Some(&CLASS_HANDRAIL_END) && c != Some(&CLASS_PLAIN_RAIL_END) {
             continue;
         }
         for t in links_of(end).into_iter().flat_map(|l| l.targets) {
@@ -396,6 +400,9 @@ pub fn read_railing(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Problems, 
                         Some(e) => e.1 = r,
                         None => part_rails.push((t, r)),
                     }
+                }
+                if c == Some(&CLASS_PLAIN_RAIL_END) {
+                    caps.push(t);
                 }
             }
         }
@@ -429,6 +436,9 @@ pub fn read_railing(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Problems, 
             pr.put(guid_text(g), Value::Str(guid_text(r)));
         }
         o.put("partRails", pr);
+    }
+    if !caps.is_empty() {
+        o.put("caps", Value::Arr(caps.iter().map(|g| Value::Str(guid_text(g))).collect()));
     }
     if !unused_parts.is_empty() {
         o.put("unusedParts", Value::Arr(unused_parts.iter().map(|g| Value::Str(guid_text(g))).collect()));

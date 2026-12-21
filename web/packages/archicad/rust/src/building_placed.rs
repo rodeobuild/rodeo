@@ -361,6 +361,66 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
     // the panels the curtain walls drew, by GUID text (a set; the panels with no text GUID are compared one by one)
     let drawn_guids: HashSet<&str> = src.panels_drawn.iter().filter_map(|g| g.as_str()).collect();
 
+    // a plain rail's end caps (railing finishes with no library part of their own): each drawn on its end's node, by its
+    // railing's data, sized as its rail's section (the rail's own Symb parameters, when it has one)
+    for rl in railings.iter() {
+        for g in arr(rl.get("caps")).iter().filter_map(|c| c.as_str().map(String::from)) {
+            let Some((_, k)) = entries_of(rl.get("nodeParts")).into_iter().find(|(x, _)| *x == g) else { continue };
+            let nodes = arr(rl.get("nodes"));
+            if !node_truthy(nodes, &k) {
+                continue;
+            }
+            let node = &nodes[k.as_f64().unwrap_or(0.0) as usize];
+            let storey = setup.story_of(rl.get("floor"), rl.get("story"));
+            if matches!(storey, Value::Null) {
+                continue;
+            }
+            let rail = entries_of(rl.get("partRails")).into_iter().find(|(x, _)| *x == g).and_then(|(_, r)| r.as_str().map(String::from));
+            let rail_part = rail.as_ref().and_then(|rg| arr(lp.get("objects")).iter().find(|q| truthy(q.get("owner")) && guid_of_owner(q) == *rg));
+            let params = match rail_part {
+                Some(p) => component_globals::placed_of_part(p, src.table).params,
+                None => Vec::new(),
+            };
+            let cap = Placed {
+                owner: Some(("railing finish".to_string(), g.clone())),
+                pos: component_globals::Pos3 { x: fnum(node.get("x")), y: fnum(node.get("y")), z: 0.0 },
+                angle: 0.0,
+                lib_file: None,
+                lib_subtype: None,
+                params,
+            };
+            let drawn = railing_part_bodies(&rails_read, &cap);
+            if drawn.is_empty() {
+                continue;
+            }
+            let origin: V3 = [fnum(node.get("x")) * M, fnum(node.get("y")) * M, fnum(&setup.elevation(&storey)?)];
+            let frame = Frame { o: origin, x: [1.0, 0.0], y: [0.0, 1.0] };
+            let mut bodies = bodies_of_list(setup, &drawn, &frame);
+            if railing_line(&rails_read, &cap).is_some() {
+                bodies = bodies.iter().map(|b| lift_faces(b, &rails_read, &cap)).collect();
+            }
+            if !bodies.is_empty() {
+                let category = setup.category_of(rl.get("layer"))?;
+                let mut props = Obj::new();
+                if let Value::Obj(c) = setup.classified(&Value::Str(g.clone()))? {
+                    for (k2, v) in c {
+                        props = props.set(k2, v);
+                    }
+                }
+                objects.push(Value::Obj(
+                    Obj::new()
+                        .set("storey", storey.clone())
+                        .set("category", category)
+                        .set("name", Value::Str(String::new()))
+                        .set("type", Value::Str("railing finish".to_string()))
+                        .set("properties", Value::Obj(props.0))
+                        .set("bodies", Value::Arr(bodies))
+                        .0,
+                ));
+            }
+        }
+    }
+
     for o in parts {
         let has_owner = truthy(o.get("owner"));
         if has_owner && (lead_in.contains(&guid_of_owner(o)) || at_lead_in(o)) {

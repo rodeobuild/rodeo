@@ -1461,6 +1461,24 @@ export function archicadPlacedObjects(
     /rail end|railing connection/.test(o.owner?.kind ?? "") && !nodeOwned.has(o.owner!.guid) && leadInPoints.some((p) => Math.hypot(p.x - o.position.x, p.y - o.position.y) < 0.5);
   const railingOfPart = new Map<string, (typeof st.railings)[number]>();
   for (const rl of st.railings) for (const g of [...Object.keys(rl.componentSegment), ...Object.keys(rl.nodeParts ?? {}), ...Object.values(rl.parts).flat()]) if (!railingOfPart.has(g)) railingOfPart.set(g, rl);
+  // a plain rail's end caps (railing finishes with no library part of their own): each drawn on its end's node, by
+  // its railing's data, sized as its rail's section (the rail's own Symb parameters, when it has one)
+  for (const rl of st.railings) for (const g of rl.caps ?? []) {
+    const k = rl.nodeParts?.[g];
+    const node = k !== undefined ? rl.nodes[k] : null;
+    const storey = node ? storeyOf(rl.floor, rl.story) : null;
+    if (!node || storey === null) continue;
+    const rail = rl.partRails?.[g];
+    const railPart = rail ? lp.objects.find((q) => q.owner?.guid === rail) : undefined;
+    const cap: PlacedObject = { guid: g, floor: rl.floor, layer: rl.layer, id: "", libPart: null, params: railPart?.params ?? [], group: null, database: null, position: { x: node.x, y: node.y, z: 0 }, angle: 0, mirrored: false, a: 0, b: 0, height: null, owner: { kind: "railing finish", guid: g } };
+    const drawn = railingPartBodies(r, cap);
+    if (!drawn.length) continue;
+    const origin: Vec = [node.x * M, node.y * M, elevation(storey)];
+    let bodies = partBodiesOf({ bodies: drawn }, { o: origin, x: [1, 0], y: [0, 1] }, look);
+    const line = railingLine(r, cap);
+    if (line) bodies = bodies.map((b) => ({ ...b, ...flatFaces(facesOf(b).map((f) => f.map((v, i) => (i % 3 === 2 ? v + line(f[i - 2] / M, f[i - 1] / M) * M : v)))) }));
+    if (bodies.length) objects.push({ storey, category: categoryOf(rl.layer), name: "", type: "railing finish", properties: classified(g), bodies });
+  }
   for (const o of [...lp.objects, ...lp.lamps]) {
     if (o.owner && (leadIn.has(o.owner.guid) || atLeadIn(o))) continue;
     if (panelPartsDrawn.has(o.guid)) continue;

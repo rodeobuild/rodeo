@@ -153,6 +153,9 @@ const CLASS = {
   rail: "f9501618bec1cc4f8581f4f4f756d906",
   toprailEnd: "9d98dc1d6d8d8642ad6bcf46e9d7cb3a",
   handrailEnd: "d1d5ae0cec97134d85a3bc42ec49c354",
+  /** a plain rail's end (its DEMO_26 ID "RAIL END - 001") and connection ("RAIL CONNECTION - 001") */
+  plainRailEnd: "529622de07a5084ca81e536f20ad1660",
+  plainRailConnection: "793053542b888547b6b247054ed0b0ff",
   toprailConnection: "ed10259d1b36774fbadff6af6008b907",
   handrailConnection: "d4c915efc6a0c04b868eeb4b2625f50d",
   railingFinish: "353fe43af262bd478ee24e93d8c070cb",
@@ -202,6 +205,8 @@ const NAME: Readonly<Record<string, string>> = {
   [CLASS.handrailEnd]: "handrail end (ID \"HANDRAIL END - 001\")",
   [CLASS.toprailConnection]: "top rail connection (ID \"TOPRAIL CONNECTION - 001\")",
   [CLASS.handrailConnection]: "handrail connection (ID \"HANDRAIL CONNECTION - 001\")",
+  [CLASS.plainRailEnd]: "rail end (ID \"RAIL END - 001\"; class name not stored in any sample)",
+  [CLASS.plainRailConnection]: "rail connection (ID \"RAIL CONNECTION - 001\"; class name not stored in any sample)",
   [CLASS.railingFinish]: "railing finish (a rail end's cap; class name not stored in any sample)",
   [CLASS.floorIndirection]: "EDB::FloorIndirection",
 };
@@ -451,6 +456,12 @@ export interface Railing extends ElementBase {
   readonly nodeParts?: Readonly<Record<string, number>>;
   /** the rail (top rail, rail or handrail GUID) a node's rail end or connection links, by its GUID; a top rail's do, the others' link none */
   readonly partRails?: Readonly<Record<string, string>>;
+  /**
+   * the railing finishes (caps) of a plain rail's ends, by GUID: each sits on its end's node (nodeParts). A finish has
+   * no library part of its own in any sample (no Symb links to one), so it is drawn from its railing's data, sized as
+   * its rail's section (partRails).
+   */
+  readonly caps?: readonly string[];
   /** components of the segment from the railing's first node, Archicad's lead-in, which it never places or draws */
   readonly unusedParts?: readonly string[];
   /** the lead-in's first node's point, where it was left: rail ends Archicad places there (at the next segment's rails' start) aren't drawn either */
@@ -2180,6 +2191,7 @@ export function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, Archi
     [CLASS.toprailConnection]: CLASS.toprail,
     [CLASS.handrailEnd]: CLASS.handrail,
     [CLASS.handrailConnection]: CLASS.handrail,
+    [CLASS.plainRailEnd]: CLASS.rail,
   };
   for (const [g, k] of Object.entries(nodeParts)) {
     const kind = railKind[classOf.get(g) ?? ""];
@@ -2187,14 +2199,18 @@ export function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, Archi
     const rail = [k, k - 1].flatMap((j) => (parts.get(kind) ?? []).filter((t) => componentSegment[t] === j))[0];
     if (rail) partRails[g] = rail;
   }
-  // a rail end's finish (its cap, which it links) sits where its end does, on its rail
+  // a rail end's finish (its cap, which it links) sits where its end does, on its rail. A plain rail's caps are
+  // listed apart: nothing else draws them (no Symb links them), so they are drawn from the railing's data.
+  const caps: string[] = [];
   for (const [g, k] of Object.entries(nodeParts)) {
     const end = byGuid.get(g);
-    if (!end || (classOf.get(g) !== CLASS.toprailEnd && classOf.get(g) !== CLASS.handrailEnd)) continue;
+    const kindOfEnd = classOf.get(g);
+    if (!end || (kindOfEnd !== CLASS.toprailEnd && kindOfEnd !== CLASS.handrailEnd && kindOfEnd !== CLASS.plainRailEnd)) continue;
     for (const t of linksOf(end.data).flatMap((l) => l.targets))
       if (classOf.get(t) === CLASS.railingFinish && nodeParts[t] === undefined) {
         nodeParts[t] = k;
         if (partRails[g]) partRails[t] = partRails[g];
+        if (kindOfEnd === CLASS.plainRailEnd) caps.push(t);
       }
   }
   return {
@@ -2210,6 +2226,7 @@ export function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, Archi
     componentSegment,
     ...(Object.keys(nodeParts).length ? { nodeParts } : {}),
     ...(Object.keys(partRails).length ? { partRails } : {}),
+    ...(caps.length ? { caps } : {}),
     ...(unusedParts.length ? { unusedParts } : {}),
     ...(leadIn ? { leadIn } : {}),
     ...(attached.some((a) => a) ? { attached } : {}),
