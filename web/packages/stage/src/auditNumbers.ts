@@ -33,24 +33,46 @@ let OVERLAP_IN = new Float64Array(0);
 let OVERLAP_OUT = new Float64Array(1024); // room for 256 pairs: a list with more grows it once (a second call)
 
 export function overlapsOf(ranges: readonly DmxRange[]): Overlap[] {
-  const n = 1 + 3 * ranges.length;
-  if (OVERLAP_IN.length !== n) OVERLAP_IN = new Float64Array(n);
-  OVERLAP_IN[0] = ranges.length;
+  const t = overlapTable(ranges.length);
   for (let k = 0; k < ranges.length; k++) {
     const r = ranges[k]!;
-    OVERLAP_IN[1 + 3 * k] = r.universe;
-    OVERLAP_IN[2 + 3 * k] = r.address;
-    OVERLAP_IN[3 + 3 * k] = r.end;
+    t[1 + 3 * k] = r.universe;
+    t[2 + 3 * k] = r.address;
+    t[3 + 3 * k] = r.end;
   }
-  let got = wasm.fastInto(6201, OVERLAP_IN, OVERLAP_OUT);
+  return overlapsOfTable(t);
+}
+
+/**
+ * The kept table overlapsOfTable reads: the count of ranges, then universe, address and end for each, in the order the
+ * list is sorted in. A caller writes its ranges straight into it (no range object made); the same buffer serves every call
+ * of the same count.
+ */
+export function overlapTable(count: number): Float64Array {
+  const n = 1 + 3 * count;
+  if (OVERLAP_IN.length !== n) OVERLAP_IN = new Float64Array(n);
+  OVERLAP_IN[0] = count;
+  return OVERLAP_IN;
+}
+
+/** overlapsOf over a table from overlapTable, already written. */
+export function overlapsOfTable(table: Float64Array): Overlap[] {
+  let got = wasm.fastInto(6201, table, OVERLAP_OUT);
   if (got > OVERLAP_OUT.length) {
     OVERLAP_OUT = new Float64Array(got);
-    got = wasm.fastInto(6201, OVERLAP_IN, OVERLAP_OUT);
+    got = wasm.fastInto(6201, table, OVERLAP_OUT);
   }
-  if (got < 0) return overlapsOfTs(ranges);
+  if (got < 0) return overlapsOfTs(rangesOfTable(table));
   const pairs: Overlap[] = [];
   for (let k = 0; k < got; k += 4) pairs.push({ i: OVERLAP_OUT[k]!, j: OVERLAP_OUT[k + 1]!, lo: OVERLAP_OUT[k + 2]!, hi: OVERLAP_OUT[k + 3]! });
   return pairs;
+}
+
+/** The ranges a table from overlapTable holds, as objects (for the TypeScript body only). */
+function rangesOfTable(table: Float64Array): DmxRange[] {
+  const out: DmxRange[] = [];
+  for (let k = 0; k < table[0]!; k++) out.push({ universe: table[1 + 3 * k]!, address: table[2 + 3 * k]!, end: table[3 + 3 * k]! });
+  return out;
 }
 
 /** overlapsOf's TypeScript body (the one that runs without stage.wasm). */

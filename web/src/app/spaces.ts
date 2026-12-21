@@ -20,7 +20,7 @@ import { formatArea } from "@rodeo.build/vwx/units";
 import { ringArea, wallPolys } from "@rodeo.build/building/wallPolys";
 import { wallLabel } from "./tools/wall.ts";
 import { convertSpaces, spaceObjectsOn } from "./space/convert.ts";
-import { drawSpace, labelPoint, reshapeSpace } from "@rodeo.build/building/spaceDraw";
+import { drawSpace, labelPointWorld, reshapeSpace } from "@rodeo.build/building/spaceDraw";
 import { roomFigures, type RoomFigures } from "@rodeo.build/building/spaceFigures";
 import { addSpace } from "./space/make.ts";
 import { cleanRing, F, frameOf, setSpaceValues, signedArea, spaceOf as spaceObjectOf } from "@rodeo.build/vwx/space";
@@ -302,7 +302,7 @@ function labelAt(sp: SpaceGroup): Pt | null {
   const model = doc ? spaceObjectOf(doc, sp.obj.id) : null;
   if (!doc || !model) return null;
   const frame = frameOf(doc, sp.obj.id);
-  return frame.toWorld(labelPoint(model, sp.ring.map(frame.toLocal)));
+  return frame.toWorld(labelPointWorld(model, sp.ring, frame.toLocal));
 }
 
 /** Re-measures a grouped space's label and record from its boundary. */

@@ -64,3 +64,23 @@ export function labelPointOf(handle: Pt, ring: readonly Pt[]): Pt {
   const out = wasm.call(4102, [Float64Array.from([handle.x, handle.y]), flatRing(ring)]);
   return out === NO_WASM ? labelPointTs(handle, ring) : (out as Pt);
 }
+
+/**
+ * labelPointOf for a ring still on the drawing: each corner carried to the room's frame by `toLocal` straight into the fast
+ * lane's buffer, so no local ring of objects is made for the call. The same answer as labelPointOf(handle, world.map(toLocal)).
+ */
+export function labelPointOnDrawing(handle: Pt, world: readonly Pt[], toLocal: (q: Pt) => Pt): Pt {
+  if (wasm.inUse()) {
+    const n = 2 + 2 * world.length;
+    const a = (fastBufs[n] ??= new Float64Array(n));
+    a[0] = handle.x;
+    a[1] = handle.y;
+    for (let k = 0; k < world.length; k++) {
+      const q = toLocal(world[k]!);
+      a[2 + 2 * k] = q.x;
+      a[3 + 2 * k] = q.y;
+    }
+    if (wasm.fastInto(4102, a, LABEL_OUT) === 2) return { x: LABEL_OUT[0]!, y: LABEL_OUT[1]! };
+  }
+  return labelPointOf(handle, world.map(toLocal));
+}

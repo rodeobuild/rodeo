@@ -9,7 +9,16 @@
 import { readFileSync } from "node:fs";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { poolExtentOf, poolExtentOfTs, poolRingTs, statsOfTs, type Point3 } from "./photometry.ts";
+import { poolExtentOf, poolExtentOfOutlines, poolExtentOfTs, poolOutlineTs, poolRingTs, statsOfTs, type Photometric, type Point3 } from "./photometry.ts";
+
+// the fast lane's hand-overs (a fastInto the module gives back to the TypeScript): op 308 must never be one of them
+let outlineHandOvers = 0;
+const realFastInto = wasm.fastInto.bind(wasm);
+(wasm as unknown as { fastInto: unknown }).fastInto = (op: number, input: ArrayLike<number>, out: Float64Array, strict?: boolean) => {
+  const n = realFastInto(op, input, out, strict);
+  if (op === 308 && n < 0) outlineHandOvers++;
+  return n;
+};
 
 let failures = 0;
 let cases = 0;
@@ -120,6 +129,30 @@ for (let seed = 1; seed <= 2000; seed++) {
     const direct = strictOr(307, [Float64Array.from(pts.flatMap((p) => [p.x, p.y]))]);
     if (direct === HANDED) handed++;
     check(same(poolExtentOf(pts), want), `poolExtentOf ${n}`);
+  }
+
+  // poolExtentOfOutlines (op 308): the extent of every instrument's pool outline, the rays reduced where they are made, against
+  // poolExtentOfTs over the TypeScript outlines; the module must answer (no hand-over counted)
+  {
+    const count = Math.floor(r(0, 14));
+    const photo: Photometric[] = Array.from({ length: count }, () => ({
+      at: { x: r(-8000, 8000), y: r(-8000, 8000) },
+      heightMm: r(1000, 9000),
+      focus: rand() < 0.2 ? null : { x: r(-8000, 8000), y: r(-8000, 8000), z: r(0, 2000) },
+      beamDeg: r(5, 80),
+      fieldDeg: r(10, 110),
+      lumens: r(500, 40000),
+      channel: "1",
+      color: "",
+    }));
+    const planeZ = r(-500, 2500);
+    const want = poolExtentOfTs(photo.flatMap((p) => poolOutlineTs(p, planeZ, p.beamDeg)));
+    cases++;
+    if (want) nonEmpty++;
+    const before = outlineHandOvers;
+    const got = poolExtentOfOutlines(photo, planeZ);
+    check(outlineHandOvers === before, `poolExtentOfOutlines ${count} went to the TypeScript`);
+    check(same(got, want), `poolExtentOfOutlines ${count} differs (module ${JSON.stringify(got)}, TypeScript ${JSON.stringify(want)})`);
   }
 }
 

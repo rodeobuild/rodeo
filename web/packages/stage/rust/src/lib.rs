@@ -250,6 +250,14 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
             out.extend(coverage_image::pool_extent_of(input));
             true
         }
+        // poolExtent of the instruments' outlines (308): their rays reduced in place, the extent flat
+        3 if own == 8 => match photometry::pool_extent_outlines(input) {
+            Some(extent) => {
+                out.extend(extent);
+                true
+            }
+            None => false,
+        },
         // outlineSteps (5904): the axis tables of a sheet's outlines (label_sheet.rs)
         59 if own == 4 && input.len() == 8 => {
             label_sheet::outline_steps_into(input, out);
@@ -262,6 +270,16 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
             out.extend(dmx_patch::patch_issues(input));
             true
         }
+        // freeStart (5404): the span, then the rows (universe, address, span, patched, skip); the universe and address out
+        54 if own == 4 => match input.split_first() {
+            Some((&span, rows)) if rows.len() % 5 == 0 => {
+                let (universe, address) = dmx_patch::free_start(rows, span);
+                out.push(universe);
+                out.push(address);
+                true
+            }
+            _ => false,
+        },
         // posesAt (5301): t, then the pose table; x, y, deg, out for each piece
         53 if own == 1 && !input.is_empty() => {
             transitions::poses_into(&input[1..], input[0], out);

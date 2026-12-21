@@ -9,8 +9,8 @@ import { unionBBox } from "@rodeo.build/geom/geom";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import type { Affine, BBox, EditSession } from "@rodeo.build/vwx";
-import { readShow, writeShow, writeShowIn } from "../show.ts";
-import { isStill, moveMatrix, rectangleOf, type Piece, type Pose, type Scene, type SceneData } from "./transitions.ts";
+import { showJson, writeShow, writeShowIn } from "../show.ts";
+import { isStill, moveMatrix, parseSceneData, rectangleOf, type Piece, type Pose, type Scene, type SceneData } from "./transitions.ts";
 
 export const SCENES_KEY = "scenes.data";
 
@@ -31,8 +31,7 @@ function turns(): Map<string, number> {
 
 /** The show's scenes data, empty when there is none or no drawing is open. */
 export function sceneData(): SceneData {
-  const d = readShow<Partial<SceneData>>(SCENES_KEY, {});
-  return { pieces: d.pieces ?? [], scenes: d.scenes ?? [], current: d.current ?? null };
+  return parseSceneData(showJson(SCENES_KEY));
 }
 
 /** The scene with `id`, or undefined. */
