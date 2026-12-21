@@ -23,7 +23,7 @@ import { outward, subtractMeshes } from "@rodeo.build/vwx/csg";
 import { parseCollada, parseKmzYUp } from "@rodeo.build/collada";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { baseKey, decodeText as objText, triangleRows, unfoldTree, type MeshPart, type MeshTexture, facesOf, flatFaces, type MeshPartDraft, flatPart, uvsOfPart } from "@rodeo.build/format";
+import { baseKey, decodeText as objText, triangleRows, unfoldTree, type MeshPart, type MeshTree, type MeshTexture, facesOf, flatFaces, type MeshPartDraft, flatPart, uvsOfPart } from "@rodeo.build/format";
 import { parse3dsYUp } from "@rodeo.build/3ds";
 import { parseObj, parseObjZip } from "@rodeo.build/obj";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
@@ -691,6 +691,20 @@ function modelKind(bytes: Uint8Array): "3ds" | "zip" | "collada" | "obj" | null 
 // the module's warm-up (op 2 here, ops 0 and 1 on a made-up home) is given to the slot in index.ts
 
 /**
+ * unfoldTree in sh3d.wasm (operation 3, format's tree.rs): strict throws when the module is not in use or hands the tree
+ * over, else NO_WASM. The parts are the same to the bit as format's unfoldTree (unfoldWasm.check.ts).
+ */
+export function unfoldTreeInModule<S>(tree: MeshTree<S>, strict: boolean): MeshPart[] | typeof NO_WASM {
+  return strict ? (wasm.strict(3, tree) as MeshPart[]) : (wasm.call(3, tree) as MeshPart[] | typeof NO_WASM);
+}
+
+/** The parts of a tree unfolded: in sh3d.wasm when it is in use (and it does not hand the tree over), else unfoldTree. */
+export function unfoldRouted<S>(tree: MeshTree<S>): MeshPart[] {
+  const got = unfoldTreeInModule(tree, false);
+  return got === NO_WASM ? unfoldTree(tree) : got;
+}
+
+/**
  * A Collada model's faces as parts in y up, the frame a furniture model is placed in. A file with lines (a SketchUp
  * model's edges) comes back as a tree whose faces sit on the tree, not in its parts, so the tree is unfolded
  * through its instances first; the result is z up (a z-up file, or any tree), and it is turned to y up by
@@ -700,7 +714,7 @@ function modelKind(bytes: Uint8Array): "3ds" | "zip" | "collada" | "obj" | null 
 export function yUpModelTs(file: MeshFile): MeshFile {
   const z = file.frame?.yUp === false || file.tree !== undefined;
   if (!z) return file;
-  const flat = file.tree ? unfoldTree(file.tree) : file.parts;
+  const flat = file.tree ? unfoldRouted(file.tree) : file.parts;
   const { tree: _tree, ...rest } = file;
   return {
     ...rest,
@@ -747,7 +761,7 @@ export function yUpModel(file: MeshFile): MeshFile {
 export function yUpModelInModule(file: MeshFile, strict: boolean): MeshFile | typeof NO_WASM {
   const z = file.frame?.yUp === false || file.tree !== undefined;
   if (!z) return file;
-  const flat = file.tree ? unfoldTree(file.tree) : file.parts;
+  const flat = file.tree ? unfoldRouted(file.tree) : file.parts;
   // the corners end to end, each part's starts as they are (counted in its own corners), and where each part's corners
   // and starts begin: the module turns the faces, JavaScript runs no loop over them
   let total = 0;
