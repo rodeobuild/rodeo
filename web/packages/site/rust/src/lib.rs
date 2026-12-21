@@ -13,7 +13,8 @@
 //! terrainChain, op 2801: the source, its crop, the edits and the outlines, one call), module 50 the redraw
 //! assembly of a site model (site_model_parts.rs: ops 5001 to 5006, the
 //! contour plan, the plan's bands, the 3D parts, the stripes, the figures and the contour lines), module 44 the surface's
-//! reads for the tools (surface_pick.rs: flowArrows op 4401, labelsAlong op 4402, surfaceElement op 4403).
+//! reads for the tools (surface_pick.rs: flowArrows op 4401, labelsAlong op 4402, surfaceElement op 4403), module 52 the
+//! import's ground (site_context.rs: the faces of a batch laid on the surface, op 5201, and keyhole, op 5202).
 
 pub mod clip;
 pub mod daylight;
@@ -78,6 +79,7 @@ pub mod tide_extremes;
 pub mod section_line;
 pub mod surface_pick;
 pub mod ground_cache;
+pub mod site_context;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -144,6 +146,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         48 => moon_cycle::call(own, &input),
         49 => moon_year::call(own, &input),
         51 => soil_column::call(own, &input),
+        52 => site_context::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -227,7 +227,17 @@ function crosses(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
  * cut is left out (filled over).
  */
 export function keyhole(outer: readonly Pt[], holes: readonly (readonly Pt[])[]): Pt[] {
-  const open = (pts: readonly Pt[]): Pt[] => {
+  const out = wasm.call(5202, [flatPts2(outer), holes.map((h) => flatPts2(h))]);
+  if (out === NO_WASM) return keyholeTs(outer, holes);
+  const f = out as Float64Array;
+  const pts: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) pts.push({ x: f[i], y: f[i + 1] });
+  return pts;
+}
+
+/** keyhole, in TypeScript. */
+export function keyholeTs(outer: readonly Pt[], holes: readonly (readonly Pt[])[]): Pt[] {
+  const open =(pts: readonly Pt[]): Pt[] => {
     const out = dedupe(pts);
     if (out.length > 1 && samePoint(out[0], out[out.length - 1])) out.pop();
     return out;
