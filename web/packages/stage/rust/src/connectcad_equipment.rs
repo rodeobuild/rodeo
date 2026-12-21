@@ -120,10 +120,13 @@ fn rings_of(items: &[f64]) -> Vec<f64> {
     for i in 0..n {
         let (ax, ay, angle, width, depth) = (items[6 * i], items[6 * i + 1], items[6 * i + 2], items[6 * i + 3], items[6 * i + 4]);
         let w = width / 2.0;
+        // toWorld's cos and sin of the item's angle, asked of the engine once for the four corners (the same values: to_world
+        // takes them from the same calls)
+        let t = (angle * std::f64::consts::PI) / 180.0;
+        let (c, s) = (js::cos(t), js::sin(t));
         for (qx, qy) in [(-w, 0.0), (w, 0.0), (w, depth), (-w, depth)] {
-            let (x, y) = to_world(ax, ay, angle, qx, qy);
-            out.push(x);
-            out.push(y);
+            out.push(ax + qx * c - qy * s);
+            out.push(ay + qx * s + qy * c);
         }
     }
     out

@@ -177,11 +177,31 @@ export function hitEquipmentTs(items: readonly PlannedItem[], p: Point2): number
 /** Each item's outline in plan: the four corners, front-left first, from its pose and its width and depth. */
 export function outlinesOf(items: readonly PlannedItem[]): Point2[][] {
   const table = new Float64Array(6 * items.length);
-  items.forEach((i, k) => table.set([i.at.x, i.at.y, i.angle, i.width, i.depth, i.frame ? 1 : 0], 6 * k));
+  for (let k = 0; k < items.length; k++) {
+    const i = items[k]!;
+    const at = 6 * k;
+    table[at] = i.at.x;
+    table[at + 1] = i.at.y;
+    table[at + 2] = i.angle;
+    table[at + 3] = i.width;
+    table[at + 4] = i.depth;
+    table[at + 5] = i.frame ? 1 : 0;
+  }
   const got = wasm.call(5703, [table]);
   if (got === NO_WASM) return outlinesOfTs(items);
+  // the answer's eight numbers a piece, read straight into its four corners (no corner list made in between)
   const f = got as Float64Array;
-  return items.map((_, k) => [0, 1, 2, 3].map((c) => ({ x: f[8 * k + 2 * c], y: f[8 * k + 2 * c + 1] })));
+  const out: Point2[][] = new Array(items.length);
+  for (let k = 0; k < items.length; k++) {
+    const o = 8 * k;
+    out[k] = [
+      { x: f[o]!, y: f[o + 1]! },
+      { x: f[o + 2]!, y: f[o + 3]! },
+      { x: f[o + 4]!, y: f[o + 5]! },
+      { x: f[o + 6]!, y: f[o + 7]! },
+    ];
+  }
+  return out;
 }
 
 export function outlinesOfTs(items: readonly PlannedItem[]): Point2[][] {

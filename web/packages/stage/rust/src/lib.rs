@@ -292,6 +292,8 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
         58 => schematic_hits::fast(own, input, out),
         63 if own == 1 => push_value(beam_shape::beam_shape(input), out),
         64 if own == 1 => push_value(mvr_hash::uuid_hashes(input), out),
+        // sectionMarker (6502) and slopeDimension (6518): the drawing's flat encoding
+        65 => marker_shapes::fast(own, input, out),
         _ => false,
     }
 }

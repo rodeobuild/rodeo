@@ -141,9 +141,34 @@ const lookCode = (look: Look): number => (look === "left" ? 1 : 0);
  * left or right. Null when the line is shorter than a bubble.
  */
 export function sectionMarker(a: Pt, b: Pt, look: Look, r: number, number: string, sheet: string): MarkerDrawing | null {
-  const out = wasm.call(6502, [Float64Array.of(a.x, a.y, b.x, b.y, lookCode(look), r, number ? 1 : 0, sheet ? 1 : 0)]);
-  if (out === NO_WASM) return sectionMarkerTs(a, b, look, r, number, sheet);
-  return drawingFrom(out as Float64Array, [number, sheet]);
+  // the fast lane (6502): the numbers in a kept array, the flat drawing into a kept array (no array made per call)
+  MARK_IN[0] = a.x;
+  MARK_IN[1] = a.y;
+  MARK_IN[2] = b.x;
+  MARK_IN[3] = b.y;
+  MARK_IN[4] = lookCode(look);
+  MARK_IN[5] = r;
+  MARK_IN[6] = number ? 1 : 0;
+  MARK_IN[7] = sheet ? 1 : 0;
+  const out = markerFast(6502);
+  if (out === null) return sectionMarkerTs(a, b, look, r, number, sheet);
+  return drawingFrom(out, [number, sheet]);
+}
+
+/** The fast lane's input for a marker (8 numbers), kept from call to call. */
+const MARK_IN = new Float64Array(8);
+/** The fast lane's answer, kept from call to call (made larger once when a drawing has more numbers). */
+let MARK_OUT = new Float64Array(256);
+
+/** Runs marker op `op` on MARK_IN through the fast lane; null where the TypeScript body is to run. */
+function markerFast(op: number): Float64Array | null {
+  let k = wasm.fastInto(op, MARK_IN, MARK_OUT);
+  if (k < 0) return null;
+  if (k > MARK_OUT.length) {
+    MARK_OUT = new Float64Array(k);
+    k = wasm.fastInto(op, MARK_IN, MARK_OUT);
+  }
+  return MARK_OUT;
 }
 
 /** sectionMarker's TypeScript body (the one that runs without stage.wasm). */
@@ -725,9 +750,17 @@ export function slopeDimension(a: Pt, b: Pt, s: SlopeSizes): MarkerDrawing | nul
   const styleCode = s.style === "riserun" ? 0 : s.style === "ratio" ? 1 : s.style === "percent" ? 2 : 3;
   // the labels' words: the module places them, these are the numbers they show
   const strings = s.style === "riserun" ? [slopeNumber(s.base), slopeNumber(s.base * slope)] : [slopeValue(s, slope)];
-  const out = wasm.call(6518, [Float64Array.of(a.x, a.y, b.x, b.y, styleCode, s.base, s.run, s.text)]);
-  if (out === NO_WASM) return slopeDimensionTs(a, b, s);
-  return drawingFrom(out as Float64Array, strings);
+  MARK_IN[0] = a.x;
+  MARK_IN[1] = a.y;
+  MARK_IN[2] = b.x;
+  MARK_IN[3] = b.y;
+  MARK_IN[4] = styleCode;
+  MARK_IN[5] = s.base;
+  MARK_IN[6] = s.run;
+  MARK_IN[7] = s.text;
+  const out = markerFast(6518);
+  if (out === null) return slopeDimensionTs(a, b, s);
+  return drawingFrom(out, strings);
 }
 
 /** The value a non-triangle slope shows, as the TypeScript body writes it. */
