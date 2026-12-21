@@ -59,6 +59,18 @@ gap is read within one run). A gap under 10% is read as level.
   2,048²): threshold, a trivial loop, costs 11.7 ms in the module. Open, just over the bar; the way down is a picture held in
   the module between passes. Halftone (op 3602) gained the same: 32.9 ms against 33.7 (was 37.5 against 33.0).
 
+- Weak points pass 2026-12-21 (no code change; the analysis, not a new fix): the paint modes and the diffusion are both
+  bound by the copies across the bridge, not by their loops.
+  Paint, one drag window of about 1,650 by 1,650 (about 10.9 MB of RGBA): a call sends the window's bytes, the cover (a Float32
+  per pixel, 2.7 MB), the start picture's bytes until it is held, and the mask window; it gets the window back and putOf copies
+  its rows into the picture, and the cover's rows likewise. The answer cannot go into the picture with `{ into }`: the picture's
+  window is strided (rows of the full picture), while the answer is one contiguous window. A single drag call also never earns
+  the held start (it holds only after a picture's worth of windows is cut). Not profiled in this pass; open.
+  Diffusion, 2,048 by 2,048: the luminosity plane is already built in Rust from the source (mode.rs `diffusion`), so the plane
+  does not cross. What crosses is the source (16.8 MB), dst's bytes (16.8 MB: they are an input only for their alpha, which
+  the answer keeps), and the answer (into dst, once). Sending alpha alone needs a 4 M-pixel scan in TypeScript, which costs
+  about what the copy saves. A held picture gains nothing on a single pass. Open, 1.11 times.
+
 ## Resolved weak points
 
 - Paint modes, Pencil (`paint_basic.rs` op 3902), the 3-dab move over a 52 × 52 window (the bench of `pencilDabs` against

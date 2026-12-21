@@ -37,6 +37,13 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
   TypeScript makes directly (about 720,000 host calls a frame; the gap is that crossing, not profiled further). About 28% over
   the TypeScript, so still open; the only way down is a pure-Rust pow that matches V8's bit for bit, which the bit-exact rule
   does not allow here.
+  Pass 2026-12-21 (weak points, this pass): the loop was checked for what else can move. Each texel's extinction is already
+  once per row; the edge and floor are once per column; there are no Vec pushes (the rows write by index); the answer is one
+  F32s copy of 2 MB, and `{ into }` would not remove it, because skyTexture (render/sky.ts) hands the array to THREE.DataTexture
+  and has no buffer of its own. The 11 pows per texel are 720,896 engine calls a frame (65,536 texels above the horizon): two
+  phase pows (cos_sun is per texel), and three per channel (inscatter, the low-sun term, the curve). None repeats across texels
+  or channels with the same bits, so the count stays; the module's own arithmetic is not the cost. Still open, by the bit-exact
+  rule: a pure-Rust pow would have to match V8's pow bit for bit.
 
 ## Resolved weak points
 
