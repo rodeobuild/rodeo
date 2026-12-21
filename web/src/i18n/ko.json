@@ -25502,5 +25502,18 @@
   "Click on Wall to place Door.": "벽을 클릭하여 문 배치.",
   "Enter object ordering option [Above object/Under object/Front/Back]:": "개체 순서 옵션 입력 [Above object/Under object/Front/Back]:",
   "Above object": "개체 위",
-  "Under object": "개체 아래"
+  "Under object": "개체 아래",
+  "Preview shows part of the model.": "미리보기에는 모델의 일부만 표시됩니다.",
+  "Sign in to hide this bar": "로그인하면 이 막대가 사라집니다",
+  "Sign in or create a free account": "로그인 또는 무료 계정 만들기",
+  "More menus": "메뉴 더 보기",
+  "Sponsor Rodeo": "Rodeo 후원하기",
+  "Company (optional)": "회사 (선택 사항)",
+  "What you'd like to show": "보여 주고 싶은 내용",
+  "Enter your email": "이메일을 입력하세요",
+  "Write a few words first": "먼저 몇 마디 적어 주세요",
+  "Sent. We'll reply by email": "보냈습니다. 이메일로 답장드리겠습니다",
+  "That's a lot of messages in an hour. Try again later.": "한 시간 동안 메시지가 너무 많습니다. 나중에 다시 시도하세요.",
+  "Sponsor enquiries are not taken here": "여기서는 후원 문의를 받지 않습니다",
+  "It didn't send. Try again in a minute.": "보내지 못했습니다. 1분 후에 다시 시도하세요."
 }

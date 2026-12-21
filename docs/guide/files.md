@@ -101,7 +101,9 @@ Rodeo works without an account: opening, drawing, saving to your computer, impor
 
 ### Signing in
 
-**Sign in** is at the end of the top bar and on the start screen. In a [Work Like](workspace.md#work-like) layout without the top bar it is at the end of the menu bar or title bar, where those applications have theirs. Signing in for the first time makes the account; there is no password.
+**Sign in** is the person in a circle at the end of the top bar, where your picture shows once you are signed in, and the start screen's free-account block has it too. In a [Work Like](workspace.md#work-like) layout without the top bar it is at the end of the menu bar or title bar, where those applications have theirs. Signing in for the first time makes the account; there is no password.
+
+While you are not signed in, a thin orange bar runs along the very top of the window, in every layout: **Sign in to hide this bar** at its left, and the sponsor at its right. Signing in takes it away. It isn't shown on a phone or in an embedded drawing.
 
 - **Continue with Google** signs in with a Google account.
 - **Email me a sign-in link** sends a link that works once, for 15 minutes.

@@ -6,6 +6,7 @@ const SOURCE_LABEL: Record<string, string> = {
   "start-header": "Start screen: Sign in button",
   "top-bar": "Sign in in the top bar",
   "layout-bar": "Sign in on a Work Like layout's first row",
+  "guest-bar": "The guest bar along the top",
   keep: "Save-to-cloud prompt",
   "cloud-save": "File › Save to Cloud",
   "cloud-open": "Open from Cloud",

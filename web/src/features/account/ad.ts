@@ -16,7 +16,8 @@ import { countPrompt } from "../../app/visits.ts";
 import { currentUser, onUser, userLoaded } from "../../platform/api.ts";
 import type { CarbonAd, Sponsor } from "../../platform/protocol.ts";
 import { config, onConfig } from "./config.ts";
-import { enquiryHref, isWebUrl } from "./format.ts";
+import { openEnquiry } from "./enquire.ts";
+import { enquiryWay, isWebUrl } from "./format.ts";
 import { openSupporterDialog } from "./supporter.ts";
 
 export function adCard(): HTMLElement {
@@ -56,17 +57,17 @@ export function adCard(): HTMLElement {
     const cfg = config();
     const shown = cfg !== null && userLoaded() && currentUser()?.plan !== "supporter";
     const sponsor = shown && cfg.sponsor && isWebUrl(cfg.sponsor.url) ? cfg.sponsor : null;
-    const enquire = shown && !sponsor && !cfg.carbon ? enquiryHref(cfg.sponsorContact) : null;
-    remove.hidden = !cfg?.billing || enquire !== null;
-    card.classList.toggle("hub-ad-open", enquire !== null);
-    showing = sponsor ? "sponsor" : enquire ? "slot" : null;
+    const way = shown && !sponsor && !cfg.carbon ? enquiryWay(cfg.sponsorContact) : null;
+    remove.hidden = !cfg?.billing || way !== null;
+    card.classList.toggle("hub-ad-open", way !== null);
+    showing = sponsor ? "sponsor" : way ? "slot" : null;
     if (sponsor) {
       card.hidden = false;
       body.replaceChildren(sponsorRow(sponsor));
       if (onScreen) count();
-    } else if (enquire) {
+    } else if (way) {
       card.hidden = false;
-      body.replaceChildren(openSlot(enquire));
+      body.replaceChildren(openSlot(way));
       if (onScreen) count();
     } else if (shown && cfg.carbon) {
       if (!carbon) {
@@ -101,15 +102,19 @@ function sponsorRow(s: Sponsor): HTMLElement {
 
 const SLOT_ART = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>`;
 
-/** The slot with no sponsor in it: where a sponsor's picture, name and line would be, and Enquire. */
-function openSlot(href: string): HTMLElement {
-  return h(
-    "a",
-    { cls: "hub-ad-sponsor", attrs: { href, target: "_blank", rel: "noopener" } },
-    h("span", { cls: "hub-ad-img hub-ad-blank", html: SLOT_ART }),
-    h("span", { cls: "hub-ad-text" }, h("strong", { text: "Your product here" }), h("span", { text: "Seen by architects and designers each time Rodeo opens." })),
-    h("span", { cls: "btn small", text: "Enquire" }),
-  );
+/**
+ * The slot with no sponsor in it: where a sponsor's picture, name and line would be, and Enquire. An
+ * address on the server opens the enquiry dialog (enquire.ts), as a button that looks like the link
+ * it stands for; a web address is a link to it.
+ */
+function openSlot(way: { readonly form: true } | { readonly form: false; readonly href: string }): HTMLElement {
+  const picture = h("span", { cls: "hub-ad-img hub-ad-blank", html: SLOT_ART });
+  const text = h("span", { cls: "hub-ad-text" }, h("strong", { text: "Your product here" }), h("span", { text: "Seen by architects and designers each time Rodeo opens." }));
+  const enquire = h("span", { cls: "btn small", text: "Enquire" });
+  if (!way.form) return h("a", { cls: "hub-ad-sponsor", attrs: { href: way.href, target: "_blank", rel: "noopener" } }, picture, text, enquire);
+  const button = h("button", { cls: "hub-ad-sponsor hub-ad-slot-btn", attrs: { type: "button" } }, picture, text, enquire);
+  button.addEventListener("click", () => openEnquiry("start"));
+  return button;
 }
 
 /** A block holding Carbon's script, which puts its ad (#carbonads) beside itself; `filled` runs when it has. */

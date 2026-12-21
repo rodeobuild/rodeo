@@ -1,0 +1,172 @@
+/* The guest bar (guestBar.ts): one thin row along the very top of the window, for someone not signed
+   in. It is 20 px tall and its controls 16 px inside it, so each control sits 2 px from the bar's top,
+   bottom and end. The bar takes the first place in the window even after a look prepends its title row. */
+
+:root.has-guest-bar {
+  --guest-h: 20px;
+}
+
+/* full screen (screenMode.css) hides every row but the drawing's, the bar with them: nothing under it
+   makes room for it then */
+html[data-screen="full"].has-guest-bar {
+  --guest-h: 0px;
+}
+
+.guest-bar {
+  box-sizing: border-box;
+  position: relative;
+  z-index: 11;
+  order: -1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  height: 20px;
+  padding: 0 2px;
+  overflow: hidden;
+  background: var(--brand);
+  color: var(--brand-text);
+  font-family: var(--font);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  user-select: none;
+  cursor: default;
+}
+
+.guest-bar[hidden] {
+  display: none;
+}
+
+/* the controls: the sign-in, the sponsor's link and the open slot share one look. Each is the bar's
+   height, and its hover chip is the 16 px box inside it (::before), 2 px from the top, bottom and end. */
+.gb-signin,
+.gb-sponsor,
+.gb-slot {
+  box-sizing: border-box;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 20px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: normal;
+  text-decoration: none;
+  text-shadow: none;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.gb-signin::before,
+.gb-sponsor::before,
+.gb-slot::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  right: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+}
+
+.gb-signin:hover::before,
+.gb-sponsor:hover::before,
+.gb-slot:hover::before {
+  background: color-mix(in srgb, var(--brand-text) 12%, transparent);
+}
+
+.gb-sponsor,
+.gb-slot[href] {
+  cursor: pointer;
+}
+
+.gb-signin:focus-visible,
+.gb-sponsor:focus-visible,
+.gb-slot:focus-visible {
+  outline: 2px solid var(--brand-text);
+  outline-offset: -2px;
+  border-radius: var(--r-xs);
+}
+
+/* the left end: never shrinks */
+.gb-signin {
+  flex: none;
+}
+
+.gb-signin-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+}
+
+.gb-signin-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* the right end: the sponsor's place, which gives way first */
+.gb-end {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.gb-sponsor,
+.gb-slot {
+  flex: 0 1 auto;
+}
+
+.gb-sponsor-tag {
+  flex: none;
+  opacity: 0.7;
+}
+
+.gb-sponsor-img {
+  flex: none;
+  width: auto;
+  max-width: 40px;
+  height: 14px;
+  border-radius: 2px;
+  object-fit: contain;
+}
+
+.gb-sponsor-name,
+.gb-slot-action {
+  flex: none;
+  font-weight: var(--fw-semi);
+}
+
+.gb-sponsor-text,
+.gb-slot-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gb-sponsor-cta {
+  flex: none;
+}
+
+.gb-sponsor:hover .gb-sponsor-cta {
+  text-decoration: underline;
+}

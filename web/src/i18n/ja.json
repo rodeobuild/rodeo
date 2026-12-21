@@ -25495,5 +25495,18 @@
   "Click on Wall to place Door.": "壁をクリックしてドアを配置。",
   "Enter object ordering option [Above object/Under object/Front/Back]:": "オブジェクトの表示順序オプションを入力 [Above object/Under object/Front/Back]：",
   "Above object": "オブジェクトの上",
-  "Under object": "オブジェクトの下"
+  "Under object": "オブジェクトの下",
+  "Preview shows part of the model.": "プレビューにはモデルの一部が表示されています。",
+  "Sign in to hide this bar": "ログインするとこのバーが消えます",
+  "Sign in or create a free account": "ログインまたは無料アカウントを作成",
+  "More menus": "その他のメニュー",
+  "Sponsor Rodeo": "Rodeo のスポンサーになる",
+  "Company (optional)": "会社名（任意）",
+  "What you'd like to show": "表示したい内容",
+  "Enter your email": "メールアドレスを入力してください",
+  "Write a few words first": "先に少し書いてください",
+  "Sent. We'll reply by email": "送信しました。メールでご返信します",
+  "That's a lot of messages in an hour. Try again later.": "1時間に送信されたメッセージが多すぎます。しばらくしてからもう一度お試しください。",
+  "Sponsor enquiries are not taken here": "ここではスポンサーのお問い合わせを受け付けていません",
+  "It didn't send. Try again in a minute.": "送信できませんでした。1分後にもう一度お試しください。"
 }

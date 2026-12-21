@@ -564,7 +564,7 @@ A look hides Rodeo's top bar, so the end of its menu bar (in Revit and AutoCAD, 
 - **Ask**: Search Everything with the agents in it. Type a command's name to find it, or a question or request ("how do I add a door?", "make these walls 200 thick") and choose **Ask the agent**: the agent of the drawing in front gets it, and Agents opens. A question (three words or more, or ending in ?) puts **Ask the agent** first; otherwise it comes after what matched.
 - **Agents** shows or closes the Agents panel. A dot on it pulses while an agent works and is amber while one waits for its drawing to come to the front. It turns green when an agent finishes while the panel is closed or its drawing is behind another tab (red when one there stopped with an error), until you look.
 - **The microphone**, for voice commands (**Tools › Voice Commands…**).
-- **Your account**: Sign in, or your picture.
+- **Your account**: a person in a circle to sign in, or your picture.
 - **?** in Revit's and AutoCAD's title bars: Rodeo's Help menu (the user guide, the tutorials, the keyboard shortcuts, What's New). The other looks have a Help menu of their own.
 
 Rodeo's own things also sit where each application keeps what its add-ons bring:

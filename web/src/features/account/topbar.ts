@@ -1,15 +1,15 @@
-// The account control at the end of the top bar, and again at the end of the start hub's
-// header: "Sign in" when nobody is signed in, else the user's avatar, which opens the account
-// menu (who and which plan, Account…, Manage Plan or Get Rodeo Plus…, Sign Out).
+// The account control at the end of the top bar, and again at the end of a menu or title bar: a
+// person in a circle while nobody is signed in (it opens sign-in), else the user's avatar, which
+// opens the account menu (who and which plan, Account…, Manage Plan or Get Rodeo Plus…, Sign Out).
 
 import { h } from "../../app/dom.ts";
 import { menuButton, type Row } from "../../app/menu.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
-import { account, currentUser, onUser, userLoaded } from "../../platform/api.ts";
+import { account, currentUser, onUser } from "../../platform/api.ts";
 import type { SignInSource, User } from "../../platform/protocol.ts";
-import { appHoldsSignIn, appServer } from "../../platform/shellNet.ts";
 import { openAccountDialog } from "./accountDialog.ts";
-import { config, onConfig } from "./config.ts";
+import { config } from "./config.ts";
+import { who, onWho } from "./guest.ts";
 import { avatarColour, formatDate, initialsOf, isWebUrl } from "./format.ts";
 import { openSignIn } from "./signin.ts";
 import { managePlan, openSupporterDialog } from "./supporter.ts";
@@ -22,22 +22,19 @@ const PERSON = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strok
 
 /**
  * The account control, in the top bar or at the end of a menu or title bar (a look of View › Work
- * Like without the top bar: small, in the bar's own colours). The start page has none of its own:
- * the bar is over it as it is over a drawing. Hidden until the server has answered, and with no
- * server.
+ * Like without the top bar: small, in the bar's own colours). Who is at the editor decides what it
+ * shows (guest.ts): a person in a circle while nobody is signed in, the avatar once someone is, and
+ * nothing while it is not known yet. The start page has none of its own: the bar is over it as it
+ * is over a drawing.
  */
 export function accountSlot(place: "topbar" | "bar" = "topbar"): HTMLElement {
   const slot = h("div", { cls: place === "bar" ? "acct-slot acct-strip" : "acct-slot", hidden: true });
-  // on a phone the top bar's button keeps to its icon (account.css), with its words for its name
-  const signIn =
-    place === "bar"
-      ? h("button", { cls: "acct-strip-signin", text: "Sign in", attrs: { type: "button", title: "Sign in to keep your drawings in the cloud" } })
-      : h(
-          "button",
-          { cls: "tb-btn acct-signin", attrs: { type: "button", "aria-label": "Sign in", title: "Sign in to keep your drawings in the cloud" } },
-          h("span", { cls: "acct-signin-icon", html: PERSON }),
-          h("span", { cls: "acct-signin-label", text: "Sign in" }),
-        );
+  // the same circle as the avatar, in its place and size (account.css): a person, no words
+  const signIn = h(
+    "button",
+    { cls: place === "bar" ? "acct-strip-signin" : "tb-btn acct-signin", attrs: { type: "button", "aria-label": "Sign in", title: "Sign in or create a free account" } },
+    h("span", { cls: "acct-signin-icon", html: PERSON }),
+  );
   // where it sits is where the sign-in starts from (the admin page counts what leads to accounts)
   const from: SignInSource = place === "bar" ? "layout-bar" : "top-bar";
   signIn.addEventListener("click", () => openSignIn("", undefined, "methods", from));
@@ -45,28 +42,17 @@ export function accountSlot(place: "topbar" | "bar" = "topbar"): HTMLElement {
   menuButton(avatar, accountRows);
   slot.append(signIn, avatar);
 
-  // The app asks the server nothing until someone signs in, so it has no config then: its Sign in
-  // button shows all the same. Not while the app holds a sign-in it can't use just now (no
-  // connection): it would offer a second sign-in to someone who is signed in.
-  let appSignedOut = false;
   const render = (): void => {
+    const now = who();
+    slot.hidden = now === "unknown";
+    signIn.hidden = now !== "guest";
+    avatar.hidden = now !== "user";
     const user = currentUser();
-    slot.hidden = !(config() || appSignedOut) || !userLoaded();
-    signIn.hidden = user !== null;
-    avatar.hidden = user === null;
     if (user) avatar.replaceChildren(avatarFace(user));
   };
-  onConfig(render);
-  onUser((user) => {
-    // signing out leaves the app signed out, with the config it had; a sign-in ends the wait
-    if (appServer() && userLoaded() && !config()) {
-      void appHoldsSignIn().then((holds) => {
-        appSignedOut = !holds && user === null;
-        render();
-      });
-    }
-    render();
-  });
+  onWho(render);
+  // a new picture or name for the same person: the avatar is drawn again
+  onUser(render);
   return slot;
 }
 
@@ -107,8 +93,15 @@ async function signOut(): Promise<void> {
 /** The avatar picture, or the initials on a colour of their own when there is no picture. */
 function avatarFace(user: User): HTMLElement {
   if (user.avatarUrl && isWebUrl(user.avatarUrl)) {
-    return h("img", { cls: "acct-avatar-img", attrs: { src: user.avatarUrl, alt: "", referrerpolicy: "no-referrer" } });
+    const img = h("img", { cls: "acct-avatar-img", attrs: { src: user.avatarUrl, alt: "", referrerpolicy: "no-referrer" } });
+    // a picture the server refuses (Google rate-limits them) would leave an empty circle: the initials show instead
+    img.addEventListener("error", () => img.replaceWith(initialsFace(user)), { once: true });
+    return img;
   }
+  return initialsFace(user);
+}
+
+function initialsFace(user: User): HTMLElement {
   const initials = h("span", { cls: "acct-initials", text: initialsOf(user.name, user.email) });
   initials.style.background = avatarColour(user.email);
   return initials;

@@ -25657,5 +25657,18 @@
   "Click on Wall to place Door.": "Nhấp vào tường để đặt cửa đi.",
   "Enter object ordering option [Above object/Under object/Front/Back]:": "Nhập tùy chọn thứ tự đối tượng [Above object/Under object/Front/Back]:",
   "Above object": "Trên đối tượng",
-  "Under object": "Dưới đối tượng"
+  "Under object": "Dưới đối tượng",
+  "Preview shows part of the model.": "Bản xem trước chỉ hiện một phần mô hình.",
+  "Sign in to hide this bar": "Đăng nhập để ẩn thanh này",
+  "Sign in or create a free account": "Đăng nhập hoặc tạo tài khoản miễn phí",
+  "More menus": "Thêm menu",
+  "Sponsor Rodeo": "Tài trợ Rodeo",
+  "Company (optional)": "Công ty (không bắt buộc)",
+  "What you'd like to show": "Nội dung bạn muốn giới thiệu",
+  "Enter your email": "Nhập email của bạn",
+  "Write a few words first": "Hãy viết vài từ trước",
+  "Sent. We'll reply by email": "Đã gửi. Chúng tôi sẽ trả lời qua email",
+  "That's a lot of messages in an hour. Try again later.": "Bạn đã gửi rất nhiều tin nhắn trong một giờ. Hãy thử lại sau.",
+  "Sponsor enquiries are not taken here": "Nơi này không nhận yêu cầu tài trợ",
+  "It didn't send. Try again in a minute.": "Chưa gửi được. Hãy thử lại sau một phút."
 }

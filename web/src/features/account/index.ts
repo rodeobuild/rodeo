@@ -6,7 +6,7 @@
 import { onReady, registerBarEnd, registerMenu, registerTopBar, registerUrlHandler, registerWelcome } from "../../app/ext.ts";
 import type { Row } from "../../app/menu.ts";
 import { toast } from "../../app/toast.ts";
-import { currentUser, forgetServerConfig, refreshUser } from "../../platform/api.ts";
+import { currentUser, forgetServerConfig, refreshUser, serverUnanswered } from "../../platform/api.ts";
 import { appServer } from "../../platform/shellNet.ts";
 import { config, loadConfig } from "./config.ts";
 import { privacyHref } from "./dialog.ts";
@@ -19,14 +19,23 @@ import { donateLink } from "./hub.ts";
 import { joinCard } from "./join.ts";
 import { accountSlot } from "./topbar.ts";
 import "./strip.ts";
+import "./guestBar.ts";
 import "./account.css";
 
 /** Settles once the start-up config and sign-in check are in; the URL handlers wait for it. */
 let booted: Promise<void> = Promise.resolve();
 
+/** how long to wait before asking for the config again after it went unanswered, one after another */
+const CONFIG_RETRY_MS = [3000, 10_000, 30_000];
+
 onReady(() => {
   booted = (async () => {
-    if ((await loadConfig()) === null) return;
+    // a server that didn't answer (restarting for a deploy, the network) is asked again: an answer
+    // that never came would leave Sign in and the avatar off for the whole visit
+    for (let i = 0; (await loadConfig()) === null; i++) {
+      if (!serverUnanswered() || i >= CONFIG_RETRY_MS.length) return;
+      await new Promise((resolve) => setTimeout(resolve, CONFIG_RETRY_MS[i]));
+    }
     await refreshUser();
   })();
 });

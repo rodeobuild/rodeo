@@ -25352,5 +25352,18 @@
   "Click on Wall to place Door.": "Щелкните стену, чтобы разместить дверь.",
   "Enter object ordering option [Above object/Under object/Front/Back]:": "Введите параметр порядка объектов [Above object/Under object/Front/Back]:",
   "Above object": "Над объектом",
-  "Under object": "Под объектом"
+  "Under object": "Под объектом",
+  "Preview shows part of the model.": "Предпросмотр показывает часть модели.",
+  "Sign in to hide this bar": "Войдите, чтобы скрыть эту панель",
+  "Sign in or create a free account": "Войти или создать бесплатный аккаунт",
+  "More menus": "Другие меню",
+  "Sponsor Rodeo": "Стать спонсором Rodeo",
+  "Company (optional)": "Компания (необязательно)",
+  "What you'd like to show": "Что вы хотели бы показать",
+  "Enter your email": "Введите адрес эл. почты",
+  "Write a few words first": "Сначала напишите несколько слов",
+  "Sent. We'll reply by email": "Отправлено. Мы ответим по эл. почте",
+  "That's a lot of messages in an hour. Try again later.": "Слишком много сообщений за час. Повторите позже.",
+  "Sponsor enquiries are not taken here": "Здесь не принимаются запросы о спонсорстве",
+  "It didn't send. Try again in a minute.": "Не отправлено. Повторите через минуту."
 }

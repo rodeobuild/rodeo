@@ -74,3 +74,10 @@
 :root[data-look]:not(.lk-phone) .menu-strip-end {
   display: flex;
 }
+
+/* the » button, after the last title that fits (menuStrip.ts): it has the titles' look, and sits
+   at the row's own inner edge so the end stays where it was */
+.menu-strip-more {
+  padding: 0 6px;
+  letter-spacing: 0.04em;
+}

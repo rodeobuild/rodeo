@@ -76,8 +76,9 @@ function signInSection(o: AdminOverview): HTMLElement {
   const keep = prompt("keep");
   const look = prompt("look");
   const picker = prompt("picker");
+  const guest = prompt("guestbar");
   // the prompts that come on screen by themselves have a "shown" to start their row
-  const shownAt: Record<string, number> = { start: join.shown, keep: keep.shown };
+  const shownAt: Record<string, number> = { start: join.shown, keep: keep.shown, "guest-bar": guest.shown };
   const num = (n: number | null): HTMLElement => h("td", { cls: "num", text: n === null ? "" : count(n) });
   const row = (t: SignInTally): HTMLElement =>
     h(
@@ -142,6 +143,8 @@ function sponsorSection(o: AdminOverview): HTMLElement {
   const site = of("site");
   const slot = of("slot");
   const siteSlot = of("siteslot");
+  const bar = of("barsponsor");
+  const barSlot = of("barslot");
   const clicks = (t: PromptTally): string => `${count(t.taken)} followed (${share(t.taken, t.shown)})`;
   const name = periodName(o.days);
   return section(
@@ -151,7 +154,12 @@ function sponsorSection(o: AdminOverview): HTMLElement {
       tile({ label: "Seen on the start screen", value: count(card.shown), note: clicks(card) }, name),
       tile({ label: "Seen under the drawing", value: count(strip.shown), note: `${clicks(strip)} · ${count(strip.refused)} closed it` }, name),
       tile({ label: "Seen on the landing page", value: count(site.shown), note: clicks(site) }, name),
-      tile({ label: "Enquiries from the open slot", value: count(slot.taken + siteSlot.taken), note: `open slot views: ${count(slot.shown)} on the start screen, ${count(siteSlot.shown)} on the landing page` }, name),
+      tile({ label: "Seen in the guest bar", value: count(bar.shown), note: clicks(bar) }, name),
+      tile({
+        label: "Enquiries from the open slot",
+        value: count(slot.taken + siteSlot.taken + barSlot.taken),
+        note: `open slot views: ${count(slot.shown)} on the start screen, ${count(barSlot.shown)} in the guest bar, ${count(siteSlot.shown)} on the landing page`,
+      }, name),
     ),
   );
 }

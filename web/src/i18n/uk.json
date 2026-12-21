@@ -25515,5 +25515,18 @@
   "Click on Wall to place Door.": "Клацніть стіну, щоб розмістити двері.",
   "Enter object ordering option [Above object/Under object/Front/Back]:": "Введіть параметр порядку об'єктів [Above object/Under object/Front/Back]:",
   "Above object": "Над об'єктом",
-  "Under object": "Під об'єктом"
+  "Under object": "Під об'єктом",
+  "Preview shows part of the model.": "Попередній перегляд показує частину моделі.",
+  "Sign in to hide this bar": "Увійдіть, щоб приховати цю панель",
+  "Sign in or create a free account": "Увійти або створити безкоштовний обліковий запис",
+  "More menus": "Інші меню",
+  "Sponsor Rodeo": "Стати спонсором Rodeo",
+  "Company (optional)": "Компанія (необов'язково)",
+  "What you'd like to show": "Що ви хотіли б показати",
+  "Enter your email": "Введіть адресу електронної пошти",
+  "Write a few words first": "Спершу напишіть кілька слів",
+  "Sent. We'll reply by email": "Надіслано. Ми відповімо електронною поштою",
+  "That's a lot of messages in an hour. Try again later.": "Забагато повідомлень за годину. Повторіть спробу пізніше.",
+  "Sponsor enquiries are not taken here": "Тут не приймаються запити щодо спонсорства",
+  "It didn't send. Try again in a minute.": "Не надіслано. Повторіть спробу за хвилину."
 }

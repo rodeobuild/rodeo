@@ -4,9 +4,10 @@
 // "Remove ads" (Rodeo Plus, where billing is set up) and a ×.
 //
 // It comes with the drawing, as the window is laid out for it, so nothing moves under the pointer
-// later. Never for Rodeo Plus members, in an embed, on a phone, or on someone's first visit (the
-// first look at Rodeo has no ad in it). The × takes it away for 30 days, for that sponsor: a new
-// sponsor shows again. Shown, followed and closed are counted (visits.ts countPrompt "strip").
+// later. Never for Rodeo Plus members, in an embed, on a phone, on someone's first visit (the first
+// look at Rodeo has no ad in it), or for someone signed out (their guest bar has the sponsor). The ×
+// takes it away for 30 days, for that sponsor: a new sponsor shows again. Shown, followed and closed
+// are counted (visits.ts countPrompt "strip").
 
 import { h } from "../../app/dom.ts";
 import { store } from "../../app/state.ts";
@@ -15,6 +16,7 @@ import { currentUser, onUser, userLoaded } from "../../platform/api.ts";
 import type { Sponsor } from "../../platform/protocol.ts";
 import { config, onConfig } from "./config.ts";
 import { isWebUrl } from "./format.ts";
+import { onWho, who } from "./guest.ts";
 import { openSupporterDialog } from "./supporter.ts";
 import "./strip.css";
 
@@ -104,6 +106,7 @@ function render(): void {
     !first &&
     !embedded &&
     !small.matches &&
+    who() === "user" &&
     store.session !== null &&
     userLoaded() &&
     currentUser()?.plan !== "supporter" &&
@@ -132,5 +135,6 @@ function render(): void {
 
 onConfig(render);
 onUser(render);
+onWho(render);
 store.on("session", render);
 small.addEventListener("change", render);

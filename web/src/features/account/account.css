@@ -12,11 +12,42 @@
   flex: none;
 }
 
-.acct-signin-icon {
+.acct-slot[hidden] {
   display: none;
 }
 
-/* on a phone the bar has no room for the words: Sign in is its icon */
+/* the person in a circle, while nobody is signed in: the avatar's place and size (28px in the top
+   bar, 20px at a layout's bar end), on a faint fill, with the avatar's ring on hover */
+.acct-signin-icon {
+  display: inline-grid;
+  place-items: center;
+}
+
+.acct-signin-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (min-width: 561px) {
+  html:root .acct-slot > .acct-signin {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: var(--r-full);
+    background: var(--fill);
+    color: var(--text-soft);
+    box-shadow: none;
+  }
+
+  html:root .acct-slot > .acct-signin:hover:not(:disabled) {
+    background: var(--fill);
+    color: var(--text);
+    box-shadow: 0 0 0 2px var(--fill-strong);
+  }
+}
+
+/* on a phone the top bar's button keeps to its icon, at a touch size (36px) */
 @media (max-width: 560px) {
   .acct-signin {
     display: inline-grid;
@@ -29,17 +60,9 @@
     display: none;
   }
 
-  .acct-signin-icon {
-    display: inline-grid;
-  }
-
   .acct-signin-icon svg {
     width: 18px;
     height: 18px;
-  }
-
-  .acct-signin-label {
-    display: none;
   }
 }
 
@@ -56,6 +79,10 @@
   overflow: hidden;
   cursor: default;
   transition: box-shadow var(--dur-1) ease;
+}
+
+.acct-avatar[hidden] {
+  display: none;
 }
 
 .acct-avatar:hover:not(:disabled) {
@@ -90,23 +117,31 @@
 }
 
 .acct-strip-signin {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
   height: 20px;
-  padding: 0 9px;
+  padding: 0;
   border: none;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-full);
   background: color-mix(in srgb, currentColor 12%, transparent);
   color: inherit;
-  font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-  line-height: 20px;
-  white-space: nowrap;
   cursor: default;
-  transition: background-color var(--dur-1) ease;
+  transition: box-shadow var(--dur-1) ease;
 }
 
 .acct-strip-signin:hover {
-  background: color-mix(in srgb, currentColor 20%, transparent);
+  box-shadow: 0 0 0 2px var(--fill-strong);
+}
+
+.acct-strip-signin[hidden] {
+  display: none;
+}
+
+.acct-strip-signin .acct-signin-icon svg {
+  width: 12px;
+  height: 12px;
 }
 
 .acct-strip .acct-avatar {
@@ -784,3 +819,27 @@ html:root[data-look] .acct-links .btn { display: inline-flex; align-items: cente
 html:root[data-look] .hub-ad-sponsor .btn { display: inline-flex; align-items: center; }
 html:root[data-look] .hub-join-actions .btn { height: 34px; padding: 0 14px; font-size: var(--fs-sm); }
 html:root[data-look] .menu-dialog.signin-dialog { padding: 0; }
+
+/* ---- sponsor enquiry dialog (enquire.ts) and the open slot as a button (ad.ts openSlot) ---- */
+
+/* the slot's button looks as the link it stands for: a button's own look is reset to the link's */
+.hub-ad-slot-btn {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  text-align: inherit;
+}
+
+/* the honeypot: in the dialog's markup, never seen, never in the tab order */
+.enquire-trap {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
