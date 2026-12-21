@@ -24,14 +24,11 @@ Measured 2026-12-21 with `web/packages/agent/src/buildWasm.check.ts`'s typical e
 of three alternating runs on a busy machine; the ratio moves 10 to 30 percent between runs). Shrub (18.0 against 15.6 µs)
 is faster routed and resolved.
 
-- Standalone window or door (606): 1.72 to 1.84 times the TypeScript (before the flat answer 2.32 to 2.55). Open. Not profiled
-  in this pass. The next step is the hedge's route: a flat input (build.ts `hedgeFlat`-style writer with a count first) on the
-  fast lane, with the Rust side reading the numbers directly rather than through `Rd` and `Value`.
-- Steps (607): 1.84 to 2.18 times (before 2.69 to 2.97). Open, same next step as the window or door.
-- Slab (605): 1.98 to 2.03 times (before 2.21 to 2.33). Open, same next step.
-- Surface (609): 0.96 to 1.40 times, median 1.23 (before 1.36 to 1.74). Open, same next step.
-- Hedge (610): 1.11 to 1.22 times (before 2.46). The fast lane brought it most of the way: what is left is about 0.6 µs a
-  hedge, the Rust set-up of `Em`, the path's vectors and the flat answer, and the JS replay of the answer. Open, close to level.
+- Standalone window or door (606): bare harness 2026-12-21, per element: TypeScript 13.8 µs against routed 25.3 µs (1.84 times; before the flat answer 2.32 to 2.55). Open. Not profiled in this pass. The next step is the hedge's route: a flat input (build.ts `hedgeFlat`-style writer with a count first) on the fast lane, with the Rust side reading the numbers directly rather than through `Rd` and `Value`.
+- Steps (607): bare harness 2026-12-21, per element: TypeScript 4.06 µs against routed 8.80 µs (2.17 times; before 2.69 to 2.97). Open, same next step as the window or door.
+- Slab (605): bare harness 2026-12-21, per element: TypeScript 2.85 µs against routed 5.43 µs (1.91 times; before 2.21 to 2.33). Open, same next step.
+- Surface (609): bare harness 2026-12-21, per element (three typical): TypeScript 6.12 µs against routed 7.92 µs (1.29 times; before 1.36 to 1.74). Open, same next step.
+- Hedge (610): bare harness 2026-12-21, one element: TypeScript 3.95 to 4.06 µs against routed 4.52 µs (1.09 to 1.14 times; before 2.46 in the check). Open, close to level. What is left is about 0.5 µs a hedge: the Rust set-up of `Em`, the path's vectors and the flat answer, and the JS replay of the answer.
 - Picture view grid lines (551, `viewWasm.check.ts`, 818 lines at step 10, a 4096 px view): TypeScript 4.7 µs against the
   module at about 8.4 µs routed (fast lane). The Rust loop alone is about 4.7 µs (about 5.7 ns a line pair), and the routed
   answer then builds the same objects the TypeScript does. The consumer (`features/agents/picture/view.ts`) strokes one
