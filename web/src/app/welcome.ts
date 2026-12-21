@@ -2,14 +2,14 @@
 // The Start tab's page: in the drawing's place while no drawing is in front, with the editor's bars
 // and panels round it as they are round a drawing. It shows before a drawing is open, and over open
 // ones from the Start tab of the strip (docTabs.ts) or Window > Home Screen; a drawing's tab, Esc or
-// its Back button (where no strip shows the drawings) goes back. Its first column starts work: open
-// a file (or drop one anywhere, fileio.ts), a new drawing, the drawings opened lately. Its second
-// holds the blocks features register there (the free account for someone not signed in, the latest
-// news). Under both, what Rodeo can be: the Work Like picker (looks/picker.ts), whose choice
-// rearranges the editor round the page. Features also add the cloud's Recent drawings, the sponsor
-// and the footer's links. It steps aside while a file loads, so the loading card shows. The markup is in
-// index.html. "Try sample" exists only in the dev server, where Vite serves ../samples/sample.vwx
-// at /__sample.vwx.
+// its Back button (where no strip shows the drawings) goes back. Its head says what Rodeo is and
+// holds the ways to start (open a file, or drop one anywhere, fileio.ts; a new drawing; a template)
+// beside the art, a short loop of a plan becoming a model and a render (startArt.ts). Under it, the
+// drawings opened lately, and the blocks features register there (the free account for someone not
+// signed in, the latest news, the sponsor); then what Rodeo can be: the Work Like picker
+// (looks/picker.ts), whose choice rearranges the editor round the page; then the footer's links. It
+// steps aside while a file loads, so the loading card shows. The markup is in index.html. "Try
+// sample" exists only in the dev server, where Vite serves ../samples/sample.vwx at /__sample.vwx.
 
 import { byId, h } from "./dom.ts";
 import { registerWelcome, type RecentFile, type ShowRecent } from "./ext.ts";
@@ -17,6 +17,7 @@ import { language, languagePicker } from "./i18n.ts";
 import { isLoading, onLoading } from "./loading.ts";
 import { lookPicker } from "./looks/picker.ts";
 import { type RecentEntry, onRecentChange, recentList } from "./recent.ts";
+import { startArt } from "./startArt.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
 import "./welcome.css";
@@ -60,6 +61,7 @@ export function mountWelcome(root: HTMLElement, actions: WelcomeActions): () => 
     e.stopPropagation();
     actions.back();
   });
+  byId("welcome-art").append(startArt());
   // under the columns, the Work Like picker: a look picked there rearranges the editor round the page
   byId("welcome-looks-slot").append(lookPicker());
   byId("welcome-open").addEventListener("click", () => actions.openPicker());
@@ -120,7 +122,6 @@ export function recentSource(): ShowRecent {
 function mountRecent(actions: WelcomeActions): void {
   const section = byId("welcome-recent");
   const list = byId("welcome-recent-list");
-  const points = byId("welcome-points");
   paintRecent = (): void => {
     const here: RecentFile[] = recentList().map((entry) => ({
       name: entry.name,
@@ -131,8 +132,6 @@ function mountRecent(actions: WelcomeActions): void {
     }));
     const files = [...here, ...featureFiles.flat()].sort((a, b) => b.at - a.at).slice(0, RECENT_SHOWN);
     section.hidden = files.length === 0;
-    // what Rodeo is, for someone with nothing on the list yet
-    points.hidden = files.length > 0;
     list.replaceChildren(...files.map(recentRow));
   };
   onRecentChange(paintRecent);

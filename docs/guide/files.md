@@ -6,20 +6,21 @@ This page covers the start screen, opening and saving drawings, autosave, accoun
 
 Rodeo opens on its **Start** tab: a page in the drawing's place, with the bars and panels round it as they are round a drawing. The Start tab stays first in the strip of tabs, so a click on it shows the page again while drawings are open (they stay open in their tabs), and a click on a drawing's tab goes back to it as it was left. **Window › Home Screen** shows the page too, and <kbd>Esc</kbd> on it returns to the drawing.
 
-Its first column starts work:
+At its head, a short loop draws a plan, raises it into a model and renders it, beside the ways to start:
 
 - **Open file…** opens a drawing, and a file dropped anywhere on the window opens too. It takes Vectorworks, Revit, AutoCAD, SketchUp, Rhino and Archicad files among others: see [Importing, exporting and printing](import-export.md).
 - **New drawing** and **From template…** start one. **Open from Cloud…** is there once you are signed in.
-- **Recent** lists the drawings opened lately from this computer and, when you are signed in, from the cloud. Before there are any, four lines say what Rodeo does.
 
-Its second column:
+Under the head, **Recent** lists the drawings opened lately from this computer and, when you are signed in, from the cloud. Beside it:
 
-- **Create a free account** is there while you are not signed in, and only where the server offers accounts (a copy run without the server, such as the editor alone on a development machine, has no such block): what an account adds, **Continue with Google** and **Continue with email**. See [Your account](#your-account).
+- **Create a free account** is there while you are not signed in, and only where the server offers accounts (a copy run without the server, such as the editor alone on a development machine, has no such block): **Continue with Google** and **Continue with email**. See [Your account](#your-account).
 - **What's new** takes its place once you are signed in: the three newest releases, and **See all** for the whole list.
 
-Under both, **Work like the app you know** has a picture of each layout of [Work Like](workspace.md#work-like): Rodeo's own, Archicad, AutoCAD, Illustrator, Photoshop, Revit, Rhino, SketchUp and Vectorworks. A click puts that layout on, and the editor rearranges itself round the page. It is the same choice as **View › Work Like**, and is left out on a phone, which keeps Rodeo's touch layout.
+Before any drawing has been opened, these blocks share the row where Recent will be.
 
-The links along the foot open What's new, the user guide, the gallery, the converter, the desktop app's downloads, feedback and donations, and the list at their end changes the interface's language.
+Under them, **Work like the app you know** has a picture of each layout of [Work Like](workspace.md#work-like): Rodeo's own, Archicad, AutoCAD, Illustrator, Photoshop, Revit, Rhino, SketchUp and Vectorworks. A click puts that layout on, and the editor rearranges itself round the page. It is the same choice as **View › Work Like**, and is left out on a phone, which keeps Rodeo's touch layout.
+
+The links along the foot open What's new, the user guide, the gallery, the desktop app's downloads, feedback and donations, and the list at their end changes the interface's language. With reduced motion on in the system's settings, the loop at the head holds its last picture.
 
 The Start tab is in Rodeo's own layout and in Work Like AutoCAD. The other layouts show the same page before a drawing is open and from **Window › Home Screen**; where a layout has no strip of tabs (Rhino, SketchUp), **Back to drawing** on the page returns.
 
