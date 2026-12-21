@@ -1,6 +1,6 @@
 # 2D drawing tools
 
-Claimed by: —
+Claimed by: worktree-agent-acd37c9f108cbcd4d
 Paths: `web/src/app/tools`
 Crates: geom (appShapes, cutting, 26 tool hits, trim plan, custom shape), building, site, stage, machine, qr (each tool's shapes).
 
@@ -18,7 +18,7 @@ marker tools.
 - [ ] ⬜ **Revision cloud outline** — `web/src/app/tools/cloud.ts` — — — — cloudOutline and bulge (per-edge arc sampling) per pointer move; notes.ts' cloud style calls it
 - [ ] ⬜ **Marker tools** — `web/src/app/tools/markers.ts`, `web/src/app/tools/sectionLine.ts` — stage markerShapes (no Rust; the redraw section's first line) — — — section, elevation, detail, benchmark, north arrow, scale bar, legend, slope, data tag; per pointer move and commit
 - [ ] ⬜ **Freehand simplification** — `web/src/app/tools/freehand.ts` — — — — simplifyPath (~35 lines) and strokeShape on pointer up
-- [ ] ⬜ **Site surface pick and contour labels** — `web/src/app/tools/siteSculpt.ts`, `web/src/app/tools/siteLabels.ts` — — — — surfaceElement scans every triangle per pointer move; labelsAlong per click (both in `web/packages/site/src/siteModelShapes.ts`)
+- [x] ✅ **Site surface pick and contour labels** — `web/src/app/tools/siteSculpt.ts`, `web/src/app/tools/siteLabels.ts` — site 44 (4402, 4403) — `web/packages/site/src/surfacePickWasm.check.ts` — surfaceElement and labelsAlong route to site.wasm (surface_pick.rs); 7,028 cases with the module answering (wasm.strict) and the routed wrappers agreeing, 0 differences; on a 200 by 200 surface with 2,000 points surfaceElement 3.4 times and labelsAlong 1.4 times faster than the TypeScript
 - [ ] 🟡 **Grip reshape** — `web/src/app/tools/select.ts` — geom appShapes 1103, 1104, edgesOf, bridgeEdges, snapPointsOf — `web/packages/geom/src/appShapesWasm.check.ts` — reshape() in `web/packages/geom/src/appShapes.ts` (~50 lines) per grip-drag move; textLines, setVertexKind
 - [ ] 🟡 **Double lines** — `web/src/app/tools/doubleline.ts` — geom offsetPolyline — `web/packages/geom/src/geomWasm.check.ts` — foldsBack and ring (TS joinHoles in surfaceBooleans) per pointer move
 - [ ] 🟡 **Trim** — `web/src/app/tools/trim.ts` — geom trimPlan held, cutting — `web/packages/geom/src/trimPlanHeldWasm.check.ts` — trimPlanTs fallback, pathOf and pathOutline glue per hover

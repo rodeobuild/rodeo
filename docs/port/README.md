@@ -52,7 +52,7 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 297 lines: 131 ✅, 61 🟡, 6 🟠, 43 ⬜, 56 ➖. **54% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+18 sections, 297 lines: 132 ✅, 61 🟡, 6 🟠, 42 ⬜, 56 ➖. **55% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
@@ -68,10 +68,10 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Pixel editing (raster)](raster.md) | 12 | 1 | 0 | 0 | 11 | 0 | 8% |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines) |
 | [Drawing, picking and the 3D view](redraw.md) | 15 | 1 | 8 | 1 | 2 | 3 | 8% |  |  |
 | [Render, movies and pictures](render.md) | 12 | 5 | 4 | 0 | 1 | 2 | 50% |  |  |
-| [Site, terrain and site context](site.md) | 8 | 1 | 5 | 0 | 0 | 2 | 17% |  |  |
-| [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 10 | 5 | 0 | 5 | 2 | 50% |  |  |
+| [Site, terrain and site context](site.md) | 8 | 1 | 5 | 0 | 0 | 2 | 17% |  | worktree-agent-acd37c9f108cbcd4d |
+| [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 10 | 5 | 0 | 5 | 2 | 50% |  | worktree-agent-acd37c9f108cbcd4d |
 | [Theatre and events](theatre.md) | 42 | 28 | 1 | 0 | 1 | 12 | 93% |  | worktree-agent-a4e5f15428e71f3a3 |
-| [2D drawing tools](tools2d.md) | 48 | 30 | 12 | 0 | 5 | 1 | 64% |  |  |
+| [2D drawing tools](tools2d.md) | 48 | 31 | 12 | 0 | 4 | 1 | 66% |  | worktree-agent-acd37c9f108cbcd4d |
 | [3D modelling tools](tools3d.md) | 17 | 11 | 4 | 0 | 1 | 1 | 69% |  |  |
 | [Interface (stays TypeScript)](ui.md) | 12 | 0 | 0 | 0 | 0 | 12 | — |  |  |
 <!-- index:end -->

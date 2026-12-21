@@ -12,7 +12,8 @@
 //! moon's sky at instants (moonTrack.ts, ops 2601 to 2603), module 28 the whole terrain chain (siteModelShapes'
 //! terrainChain, op 2801: the source, its crop, the edits and the outlines, one call), module 50 the redraw
 //! assembly of a site model (site_model_parts.rs: ops 5001 to 5006, the
-//! contour plan, the plan's bands, the 3D parts, the stripes, the figures and the contour lines).
+//! contour plan, the plan's bands, the 3D parts, the stripes, the figures and the contour lines), module 44 the surface's
+//! reads for the tools (surface_pick.rs: flowArrows op 4401, labelsAlong op 4402, surfaceElement op 4403).
 
 pub mod clip;
 pub mod daylight;
@@ -64,6 +65,7 @@ pub mod moon_calendar;
 pub mod moon_dome;
 pub mod section_frame;
 pub mod sun_section;
+pub mod surface_pick;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -118,6 +120,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         37 => moon_dome::call(own, &input),
         38 => section_frame::call(own, &input),
         39 => sun_section::call(own, &input),
+        44 => surface_pick::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

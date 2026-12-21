@@ -14,7 +14,7 @@ gridCells, columnFaces) and flowArrows.
 
 ## Items
 
-- [ ] 🟡 **Site model surfaces and 3D faces** — `web/src/app/siteModel.ts` — site 1–4, 2801, 50 (5001–5006), heldGround — `web/packages/site/src/siteModelPartsWasm.check.ts` — TS left in `web/packages/site/src/siteModelShapes.ts`: flowArrows, cutAndFill, gappedLine, labelsAlong, smoothed, facesByBand, skirtFaces, bandPieces, terracedFaces, gridCells, columnFaces, differenceSurface, alignedHeights, clippedSurface, drapedFaces; border rings and texture beds in the editor; every model redraw and edit
+- [ ] 🟡 **Site model surfaces and 3D faces** — `web/src/app/siteModel.ts` — site 1–4, 2801, 50 (5001–5006), heldGround — `web/packages/site/src/siteModelPartsWasm.check.ts`, `web/packages/site/src/surfacePickWasm.check.ts` — flowArrows (site 44, op 4401) and drapedFaces (op 4404) now run in Rust, the lookup grid and the draped ring included. The face builders (facesByBand, skirtFaces, bandPieces, terracedFaces, gridCells, columnFaces, cutAndFill, gappedLine, smoothed, differenceSurface) already run in Rust inside module 50 (ops 5001 to 5006) on every redraw; their TS copies are the fallback bodies. Still TS: alignedHeights and the modifier surfaces (proposedPoints, editedPoints, clippedSurface) outside terrain chain (module 28), and the border rings and texture beds in the editor; every model redraw and edit
 - [x] ✅ **Site path** — `web/src/app/sitePath.ts` — site sitePathShapes 401–414, sitePathRedraw — `web/packages/site/src/sitePathRedrawWasm.check.ts` — glue left
 - [ ] 🟡 **Grading** — `web/src/app/siteCommands.ts` — site siteGrading 104–106 — `web/packages/site/src/siteGradingWasm.check.ts` — sectionProfile (800 samples), limitsAround, stationsOf, sectionStations, pointAtStation, ringCrosses still TS; per command
 - [ ] 🟡 **Grade lines** — `web/src/app/grade.ts` — site gradeShapes 451–455 — `web/packages/site/src/gradeShapesWasm.check.ts` — closestOn, linesCross, slopeLabel and the redraw glue still TS; each grade edit
@@ -26,5 +26,6 @@ gridCells, columnFaces) and flowArrows.
 ## Weak points
 
 - Site model figure numbers: 44.6 ms in the module against 52.3 (the crossing of two large surfaces); nearly level.
+- flowArrows (module 44, op 4401): 1.74 ms against 1.03 for the TypeScript on a 200 by 200 surface with 2,000 points at spacing 4. The module builds its lookup grid on each call and returns three segments an arrow; not optimised yet.
 
 ## Notes

@@ -736,6 +736,22 @@ fn clipped_surface(s: &Surf, ground: &Ground, ring: &[P]) -> Result<Option<Surf>
     Ok(surf_of(&points, Some(ring)))
 }
 
+/// drapedFaces (site module 44, op 4404): a surface's part within an outline, as its triangles' corners raised by `lift`,
+/// nine numbers a triangle (x, y, z + lift for each corner, in order). The ground is the grid of the same surface.
+pub(crate) fn draped_faces(points: &[Pt3], triangles: &[usize], ring: &[P], lift: f64) -> Result<Vec<f64>, String> {
+    let surf = Surf { points: points.to_vec(), triangles: triangles.to_vec() };
+    let ground = Ground::new(points.to_vec(), triangles.to_vec()).ok_or_else(|| to_typescript("the surface has no grid to look in"))?;
+    let Some(bed) = clipped_surface(&surf, &ground, ring)? else {
+        return Ok(Vec::new());
+    };
+    let mut out: Vec<f64> = Vec::with_capacity(bed.triangles.len() * 3);
+    for &i in &bed.triangles {
+        let p = bed.points[i];
+        out.extend_from_slice(&[p[0], p[1], p[2] + lift]);
+    }
+    Ok(out)
+}
+
 fn is_edit_kind(m: &&Modf) -> bool {
     is_edit(m)
 }
