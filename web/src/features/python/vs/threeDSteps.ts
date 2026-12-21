@@ -4,6 +4,7 @@
 
 import type { EditSession, Vec3 } from "@rodeo.build/vwx/types";
 import { registerHost, registerSnapshot, registerStep, type StepContext } from "../steps.ts";
+import { boxOfPoints3, solidVolumeArea } from "@rodeo.build/geom/pythonSolids";
 
 // The session of the run that asks: a snapshot part is given it as the run starts (runner.ts).
 let session: EditSession | null = null;
@@ -121,31 +122,21 @@ registerStep("to3d", (a, ctx) => {
   ctx.made.set(String(a[0]), ids.length === 1 ? (ids[0] as string) : ctx.s.groupObjects(ids));
 });
 
-/** The box of a list of points, as x0 y0 z0 x1 y1 z1. */
-function boxOf(pts: readonly (readonly number[])[]): number[] {
-  const lo = [Infinity, Infinity, Infinity];
-  const hi = [-Infinity, -Infinity, -Infinity];
-  for (const p of pts) {
-    for (let k = 0; k < 3; k++) {
-      lo[k] = Math.min(lo[k] as number, p[k] ?? 0);
-      hi[k] = Math.max(hi[k] as number, p[k] ?? 0);
-    }
-  }
-  return [...lo, ...hi];
-}
-
 /** A host answer for a running script: the drawing's 3D box of an object, mm (its faces, else its outline). */
 registerHost("Bounds3D", async (args) => {
   const s = drawing();
   const id = args[0] ?? "";
   const tri = s.faceTriangles(id);
-  const pts: number[][] = [];
-  for (let i = 0; i + 2 < tri.length; i += 3) pts.push([tri[i] as number, tri[i + 1] as number, tri[i + 2] as number]);
-  if (pts.length === 0) {
+  // whole triangles only: the corners are read in threes
+  let xyz = tri.subarray(0, tri.length - (tri.length % 3));
+  if (xyz.length === 0) {
     const cp = s.curvePoints(id);
-    if (cp) for (const p of cp.points) pts.push([p[0] ?? 0, p[1] ?? 0, p[2] ?? 0]);
+    if (cp) {
+      xyz = new Float64Array(3 * cp.points.length);
+      cp.points.forEach((p, i) => xyz.set([p[0] ?? 0, p[1] ?? 0, p[2] ?? 0], 3 * i));
+    }
   }
-  return pts.length === 0 ? null : boxOf(pts);
+  return xyz.length === 0 ? null : Array.from(boxOfPoints3(xyz));
 });
 
 /** A host answer: the vertices of a 3D polygon or mesh (or a curve), x y z in mm. */
@@ -162,14 +153,5 @@ registerHost("Solid3D", async (args) => {
   } catch {
     return null;
   }
-  let volume = 0;
-  let area = 0;
-  for (let i = 0; i + 8 < tri.length; i += 9) {
-    const [ax, ay, az, bx, by, bz, cx, cy, cz] = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((k) => tri[i + k] as number);
-    volume += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6;
-    const ux = bx - ax, uy = by - ay, uz = bz - az;
-    const vx = cx - ax, vy = cy - ay, vz = cz - az;
-    area += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
-  }
-  return [Math.abs(volume), area];
+  return Array.from(solidVolumeArea(tri));
 });
