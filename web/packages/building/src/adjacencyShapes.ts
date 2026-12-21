@@ -51,6 +51,36 @@ export function linkEnds(a: Pt, ringA: readonly Pt[], b: Pt, ringB: readonly Pt[
   return [at(from), at(to)];
 }
 
+/** A link between two spaces, each with its centre and its boundary. */
+export interface LinkEnds {
+  readonly a: Pt;
+  readonly ringA: readonly Pt[];
+  readonly b: Pt;
+  readonly ringB: readonly Pt[];
+}
+
+/**
+ * linkEnds for every link at once: building.wasm's adjacency op 1504 gives all the links' ends in one call; linkEndsAllTs is the
+ * TypeScript, and the answer is the same to the bit.
+ */
+export function linkEndsAll(links: readonly LinkEnds[]): [Pt, Pt][] {
+  if (!links.length) return [];
+  const meta = Float64Array.from(links.flatMap((l) => [l.a.x, l.a.y, l.b.x, l.b.y, l.ringA.length, l.ringB.length]));
+  const ringA = Float64Array.from(links.flatMap((l) => l.ringA.flatMap((p) => [p.x, p.y])));
+  const ringB = Float64Array.from(links.flatMap((l) => l.ringB.flatMap((p) => [p.x, p.y])));
+  const out = wasm.call(1504, [meta, ringA, ringB]);
+  if (out === NO_WASM) return linkEndsAllTs(links);
+  const f = Float64Array.from(out as ArrayLike<number>);
+  const ends: [Pt, Pt][] = [];
+  for (let k = 0; k < f.length; k += 4) ends.push([{ x: f[k], y: f[k + 1] }, { x: f[k + 2], y: f[k + 3] }]);
+  return ends;
+}
+
+/** linkEnds for each link, in TypeScript. */
+export function linkEndsAllTs(links: readonly LinkEnds[]): [Pt, Pt][] {
+  return links.map((l) => linkEnds(l.a, l.ringA, l.b, l.ringB));
+}
+
 /** The sum over the links of length × strength: the lower, the closer the strongly related spaces lie. */
 export const adjacencyScore = (links: readonly { readonly length: number; readonly strength: number }[]): number => links.reduce((sum, l) => sum + l.length * l.strength, 0);
 
