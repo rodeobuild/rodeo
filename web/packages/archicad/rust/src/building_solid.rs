@@ -302,6 +302,7 @@ fn solid_of(setup: &Setup, guid: &str, walls: &[Value], slabs: &[Value], objects
 /// consecutive subtractions in one step.
 fn steps_of(setup: &mut Setup, solids: &HashMap<String, Option<Solid>>, list: &[&SolidOperation], tris: &[f64]) -> Vec<Step> {
     let bx = bounds_of(tris);
+    let reach = box_of(tris);
     let mut steps: Vec<Step> = Vec::new();
     for op in list {
         let Some(Some(o)) = solids.get(&op.operator) else {
@@ -313,7 +314,7 @@ fn steps_of(setup: &mut Setup, solids: &HashMap<String, Option<Solid>>, list: &[
             continue;
         }
         let closed = closed_solid(&o.tris);
-        let cutters: Vec<Vec<f64>> = if op.sweep != 0 {
+        let mut cutters: Vec<Vec<f64>> = if op.sweep != 0 {
             let ob = bounds_of(&o.tris);
             let far = if op.sweep > 0 { js::max(bx.1, ob.1) + 1000.0 } else { js::min(bx.0, ob.0) - 1000.0 };
             swept_solids(&o.tris, op.sweep as f64, far, !closed)
@@ -323,6 +324,10 @@ fn steps_of(setup: &mut Setup, solids: &HashMap<String, Option<Solid>>, list: &[
             setup.approx("solid element operations by surfaces (not solids) are left out");
             continue;
         };
+        // a cutter that doesn't reach into the target's box takes nothing from it: left out of a subtraction only (building.ts)
+        if op.subtract {
+            cutters.retain(|c| boxes_meet(&reach, &box_of(c)));
+        }
         if cutters.is_empty() {
             continue;
         }
@@ -365,6 +370,25 @@ fn cuttable(xs: &[f64]) -> bool {
 }
 
 /// The z range of triangles (mm), (z0, z1): Math.min and Math.max over every third number from the third.
+/// The box of triangles (mm): x0, y0, z0, x1, y1, z1 (building.ts's boxOf).
+fn box_of(tris: &[f64]) -> [f64; 6] {
+    let mut b = [f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    let mut i = 0;
+    while i + 2 < tris.len() {
+        for k in 0..3 {
+            b[k] = js::min(b[k], tris[i + k]);
+            b[k + 3] = js::max(b[k + 3], tris[i + k]);
+        }
+        i += 3;
+    }
+    b
+}
+
+/// Whether two boxes (box_of) overlap by more than WELD_MM along every axis (building.ts's boxesMeet).
+fn boxes_meet(a: &[f64; 6], b: &[f64; 6]) -> bool {
+    (0..3).all(|k| a[k] < b[k + 3] - WELD_MM && b[k] < a[k + 3] - WELD_MM)
+}
+
 fn bounds_of(tris: &[f64]) -> (f64, f64) {
     let mut z0 = f64::INFINITY;
     let mut z1 = f64::NEG_INFINITY;

@@ -3144,6 +3144,7 @@ export function archicadSolidOperations(
   // each target's steps: its operators' solids (swept past its own extent), consecutive subtractions in one step
   const stepsOf = (list: readonly SolidOperation[], tris: ArrayLike<number>): Step[] => {
     const box = boundsOf(tris);
+    const reach = boxOf(tris);
     const steps: Step[] = [];
     for (const op of list) {
       const o = solidOf(op.operator);
@@ -3165,6 +3166,9 @@ export function archicadSolidOperations(
         approx("solid element operations by surfaces (not solids) are left out");
         continue;
       }
+      // a cutter that doesn't reach into the target's box takes nothing from it: left out of a subtraction (only: an
+      // intersection with it leaves nothing), as the csg would split the target's faces by its planes for nothing
+      if (op.kind === "subtract") cutters = cutters.filter((c) => boxesMeet(reach, boxOf(c)));
       if (!cutters.length) continue;
       const last = steps[steps.length - 1];
       if (op.kind === "subtract" && last?.kind === "subtract") last.cutters.push(...cutters);
@@ -3306,6 +3310,23 @@ function joined(lists: readonly ArrayLike<number>[]): number[] {
   const out: number[] = [];
   for (const l of lists) for (let i = 0; i < l.length; i++) out.push(l[i]!);
   return out;
+}
+
+/** The box of triangles (mm): x0, y0, z0, x1, y1, z1. */
+function boxOf(tris: ArrayLike<number>): number[] {
+  const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 2 < tris.length; i += 3)
+    for (let k = 0; k < 3; k++) {
+      b[k] = Math.min(b[k]!, tris[i + k]!);
+      b[k + 3] = Math.max(b[k + 3]!, tris[i + k]!);
+    }
+  return b;
+}
+
+/** Whether two boxes (boxOf) overlap by more than WELD_MM along every axis. */
+function boxesMeet(a: readonly number[], b: readonly number[]): boolean {
+  for (let k = 0; k < 3; k++) if (!(a[k]! < b[k + 3]! - WELD_MM && b[k]! < a[k + 3]! - WELD_MM)) return false;
+  return true;
 }
 
 /** The z range of triangles (mm). */
