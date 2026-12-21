@@ -58,10 +58,21 @@ pub(crate) fn ccw_loop(poly: &[P]) -> Vec<P> {
     }
 }
 
+/// The corners of `poly` whose next corner (cyclically) is farther than `tol` away, in order (a loop: the iterator chain cost more).
+fn spaced(poly: &[P], tol: f64) -> Vec<P> {
+    let n = poly.len();
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        if dist(poly[i], poly[(i + 1) % n]) > tol {
+            out.push(poly[i]);
+        }
+    }
+    out
+}
+
 /// tidy: the loop without repeated corners (a closing repeat included) or corners within `tol` of a straight line.
 pub fn tidy(poly: &[P], tol: f64) -> Vec<P> {
-    let n = poly.len();
-    let mut pts: Vec<P> = (0..n).filter(|&i| dist(poly[i], poly[(i + 1) % n]) > tol).map(|i| poly[i]).collect();
+    let mut pts: Vec<P> = spaced(poly, tol);
     let mut changed = true;
     while changed && pts.len() > 3 {
         changed = false;
@@ -82,8 +93,7 @@ pub fn tidy(poly: &[P], tol: f64) -> Vec<P> {
         }
     }
     if pts.len() >= 3 {
-        let m = pts.len();
-        (0..m).filter(|&i| dist(pts[i], pts[(i + 1) % m]) > tol).map(|i| pts[i]).collect()
+        spaced(&pts, tol)
     } else {
         pts
     }

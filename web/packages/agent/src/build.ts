@@ -1088,18 +1088,34 @@ let tableUnits = new Uint16Array(256);
 const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 const utf16Decoder = typeof TextDecoder === "function" && LITTLE_ENDIAN ? new TextDecoder("utf-16le") : null;
 
+// the table's lengths, kept between calls (grown when a table has more strings than any before)
+let tableLens = new Float64Array(64);
+
 /** reads the answer's table into c.tbl: its strings, each once */
 function readTable(c: FlatCursor): void {
   const f = c.f;
   const nt = c.num();
-  const lens: number[] = [];
+  if (tableLens.length < nt) tableLens = new Float64Array(nt * 2);
+  const lens = tableLens;
   let total = 0;
   let at = c.at;
   for (let t = 0; t < nt; t++) {
     const n = f[at]!;
-    lens.push(n);
+    lens[t] = n;
     total += n;
     at += n + 1;
+  }
+  // a short table is read a unit at a time: the same text as one decode, and no decoder call (which costs more than the units)
+  if (total <= 64) {
+    for (let t = 0, p = c.at; t < nt; t++) {
+      const n = lens[t]!;
+      p++; // the length
+      let s = "";
+      for (let i = 0; i < n; i++) s += String.fromCharCode(f[p++]!);
+      c.tbl.push(s);
+    }
+    c.at = at;
+    return;
   }
   if (utf16Decoder && total > 0) {
     if (tableUnits.length < total) tableUnits = new Uint16Array(total * 2);

@@ -9,6 +9,7 @@ use crate::build::{is_num, signed_area, P};
 use crate::solids::{fmt, loft, mesh_of, prism_of, Rd, Shape, Unit};
 use rodeo_format::js;
 use rodeo_format::Value;
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 type V3 = [f64; 3];
@@ -44,9 +45,9 @@ pub(crate) fn tx(parts: &[Txt]) -> Txt {
 
 /// One event the TypeScript replays onto its output (see `Em::flat` for the layout it arrives in).
 pub(crate) enum Ev {
-    Next(String),
+    Next(Cow<'static, str>),
     Group(Txt),
-    Add { cat: String, name: Txt, color: String, shape: Option<Shape>, group: Option<Txt>, opacity: Option<f64> },
+    Add { cat: &'static str, name: Txt, color: String, shape: Option<Shape>, group: Option<Txt>, opacity: Option<f64> },
     Note(Txt),
 }
 
@@ -115,9 +116,12 @@ impl<'a> Cur<'a> {
 }
 
 fn put_str(out: &mut Vec<f64>, s: &str) {
-    let n = s.encode_utf16().count();
-    out.push(n as f64);
-    out.extend(s.encode_utf16().map(|u| u as f64));
+    let at = out.len();
+    out.push(0.0);
+    for u in s.encode_utf16() {
+        out.push(u as f64);
+    }
+    out[at] = (out.len() - at - 1) as f64;
 }
 
 /// A cheap hash for the answer's table (the default hasher costs more than the strings it looks up).
@@ -136,30 +140,50 @@ impl std::hash::Hasher for Fx {
 }
 
 /// The answer's string table: each distinct string once, under its index.
-#[derive(Default)]
-struct Tab {
-    list: Vec<String>,
-    at: HashMap<String, usize, std::hash::BuildHasherDefault<Fx>>,
+/// The keys borrow the strings the answer is made from (the events and the fields read), so a string is copied once, into
+/// the answer's table.
+struct Tab<'a> {
+    list: Vec<&'a str>,
+    at: HashMap<&'a str, usize, std::hash::BuildHasherDefault<Fx>>,
 }
 
-impl Tab {
-    fn idx(&mut self, s: &str) -> f64 {
+/// Up to this many strings, a table is searched in turn (a short compare beats hashing); past it, the map is built.
+const TAB_LINEAR: usize = 32;
+
+impl<'a> Default for Tab<'a> {
+    fn default() -> Self {
+        Tab { list: Vec::with_capacity(16), at: HashMap::default() }
+    }
+}
+
+impl<'a> Tab<'a> {
+    fn idx(&mut self, s: &'a str) -> f64 {
+        if self.list.len() <= TAB_LINEAR {
+            if let Some(i) = self.list.iter().position(|t| *t == s) {
+                return i as f64;
+            }
+            self.list.push(s);
+            if self.list.len() > TAB_LINEAR {
+                self.at = self.list.iter().enumerate().map(|(i, t)| (*t, i)).collect();
+            }
+            return (self.list.len() - 1) as f64;
+        }
         if let Some(&i) = self.at.get(s) {
             return i as f64;
         }
         let i = self.list.len();
-        self.list.push(s.to_string());
-        self.at.insert(s.to_string(), i);
+        self.list.push(s);
+        self.at.insert(s, i);
         i as f64
     }
 }
-fn put_txt(out: &mut Vec<f64>, tab: &mut Tab, t: &Txt) {
+fn put_txt<'a>(out: &mut Vec<f64>, tab: &mut Tab<'a>, t: &'a Txt) {
     out.push(t.len() as f64);
     for p in t {
         match p {
             Pc::S(s) => {
                 out.push(0.0);
-                out.push(tab.idx(s));
+                out.push(tab.idx(s.as_str()));
             }
             Pc::Slot(i) => {
                 out.push(1.0);
@@ -206,8 +230,8 @@ impl Em {
     }
 
     /// out.next(base): a name from the output's counter.
-    pub(crate) fn next(&mut self, base: &str) -> Txt {
-        self.ev.push(Ev::Next(base.to_string()));
+    pub(crate) fn next(&mut self, base: impl Into<Cow<'static, str>>) -> Txt {
+        self.ev.push(Ev::Next(base.into()));
         self.slot()
     }
 
@@ -218,8 +242,8 @@ impl Em {
     }
 
     /// out.add(category, name, colour, shape, group, opacity).
-    pub(crate) fn add(&mut self, cat: &str, name: Txt, color: &str, shape: Option<Shape>, group: Option<&Txt>, opacity: Option<f64>) {
-        self.ev.push(Ev::Add { cat: cat.to_string(), name, color: color.to_string(), shape, group: group.cloned(), opacity });
+    pub(crate) fn add(&mut self, cat: &'static str, name: Txt, color: &str, shape: Option<Shape>, group: Option<&Txt>, opacity: Option<f64>) {
+        self.ev.push(Ev::Add { cat, name, color: color.to_string(), shape, group: group.cloned(), opacity });
     }
 
     /// out.note(text): the TypeScript prefixes the element's name.
@@ -228,19 +252,19 @@ impl Em {
     }
 
     /// The answer: the fields read (`used`) and these events, in the flat layout above.
-    pub(crate) fn flat(&self, used: &[String]) -> Vec<f64> {
+    pub(crate) fn flat<'a, S: AsRef<str>>(&'a self, used: &'a [S]) -> Vec<f64> {
         let mut tab = Tab::default();
         let mut body: Vec<f64> = Vec::with_capacity(16 + 24 * self.ev.len());
         body.push(used.len() as f64);
         for k in used {
-            body.push(tab.idx(k));
+            body.push(tab.idx(k.as_ref()));
         }
         body.push(self.ev.len() as f64);
         for ev in &self.ev {
             match ev {
                 Ev::Next(base) => {
                     body.push(1.0);
-                    body.push(tab.idx(base));
+                    body.push(tab.idx(base.as_ref()));
                 }
                 Ev::Group(label) => {
                     body.push(2.0);
@@ -250,7 +274,7 @@ impl Em {
                     body.push(3.0);
                     body.push(tab.idx(cat));
                     put_txt(&mut body, &mut tab, name);
-                    body.push(tab.idx(color));
+                    body.push(tab.idx(color.as_str()));
                     put_shape(&mut body, shape);
                     match group {
                         Some(g) => {
@@ -283,7 +307,7 @@ impl Em {
     }
 
     /// The reply: the flat answer as a Float64Array (the TypeScript's decodeEvents reads it).
-    pub(crate) fn reply(&self, used: &[String]) -> Value {
+    pub(crate) fn reply<S: AsRef<str>>(&self, used: &[S]) -> Value {
         Value::F64s(self.flat(used))
     }
 }
@@ -679,7 +703,7 @@ fn bars(f: &Frame, sa: f64, sb: f64, za: f64, zb: f64, n0: f64, n1: f64, cols: f
 }
 
 /// add one part of an opening, named `label name`, in its group.
-pub(crate) fn part(em: &mut Em, label: &Txt, g: &Txt, name: &str, color: &str, shape: Option<Shape>, cat: &str, op: Option<f64>) {
+pub(crate) fn part(em: &mut Em, label: &Txt, g: &Txt, name: &str, color: &str, shape: Option<Shape>, cat: &'static str, op: Option<f64>) {
     em.add(cat, tx(&[label.clone(), lit(&format!(" {name}"))]), color, shape, Some(g), op);
 }
 
@@ -703,7 +727,7 @@ pub(crate) fn window_in(q: &mut Rd, hole: &Hole, em: &mut Em) -> Result<(), Stri
     let lintel = q.flag("lintel", &["stone", "timber"], None)?;
     let (ff, dd, rr) = fit_frame(q, em, hole, if style == "sash" { 120.0 } else { 70.0 }, if style == "sash" { 60.0 } else { 30.0 })?;
     let g = em.group(&label);
-    let fpart = |em: &mut Em, name: &str, c: &str, shape: Option<Shape>, cat: &str, op: Option<f64>| part(em, &label, &g, name, c, shape, cat, op);
+    let fpart = |em: &mut Em, name: &str, c: &str, shape: Option<Shape>, cat: &'static str, op: Option<f64>| part(em, &label, &g, name, c, shape, cat, op);
     let n_f0 = -rr - dd;
     let n_f1 = -rr;
 
@@ -845,7 +869,7 @@ pub(crate) fn door_in(q: &mut Rd, hole: &Hole, em: &mut Em) -> Result<(), String
     let lintel = q.flag("lintel", &["stone", "timber"], None)?;
     let (ff, dd, rr) = fit_frame(q, em, hole, 100.0, (hole.t).min(lt + 25.0))?;
     let g = em.group(&label);
-    let fpart = |em: &mut Em, name: &str, c: &str, shape: Option<Shape>, cat: &str, op: Option<f64>| part(em, &label, &g, name, c, shape, cat, op);
+    let fpart = |em: &mut Em, name: &str, c: &str, shape: Option<Shape>, cat: &'static str, op: Option<f64>| part(em, &label, &g, name, c, shape, cat, op);
     let n_f0 = -rr - dd;
     let n_f1 = -rr;
 

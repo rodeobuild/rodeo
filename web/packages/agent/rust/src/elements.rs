@@ -4,7 +4,7 @@
 
 use crate::build::{ccw_loop, circle, is_num, is_simple, nums_n, signed_area, tidy, P};
 use crate::solids::{fmt, loft, mesh_of, polygon_of, prism_of, rect_around, Rd, Shape, Unit};
-use crate::walls::{clamp, door_in, fbox, fprofile, lit, meet, padd, part, path_of, path_rules, pdist, pdot, pleft, pmul, pp, psub, punit, run_piece, tx, wall_runs, window_in, Cur, Em, Frame, Hole, Txt};
+use crate::walls::{clamp, Pc, door_in, fbox, fprofile, lit, meet, padd, part, path_of, path_rules, pdist, pdot, pleft, pmul, pp, psub, punit, run_piece, tx, wall_runs, window_in, Cur, Em, Frame, Hole, Txt};
 use rodeo_format::js;
 use rodeo_format::Value;
 
@@ -14,7 +14,7 @@ type V3 = [f64; 3];
 fn own(em: &mut Em, name: Option<&str>, base: &str) -> Txt {
     match name {
         Some(n) => lit(n),
-        None => em.next(base),
+        None => em.next(base.to_string()),
     }
 }
 
@@ -88,7 +88,7 @@ pub(crate) fn slab_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
         None => em.next(if floor == 1.0 { "Floor" } else { "Slab" }),
     };
     em.add("Floors", label, &color, prism_of(&outline, top - thickness, top), None, None);
-    let used: Vec<String> = ["outline", "top", "thickness", "color"].iter().map(|s| s.to_string()).collect();
+    let used = ["outline", "top", "thickness", "color"];
     out.extend(em.flat(&used));
     true
 }
@@ -188,6 +188,25 @@ struct StepsSpec {
     color: String,
 }
 
+/// The steps' box name, " step n" (n up to 60), without the formatting machinery.
+fn step_text(n: usize) -> String {
+    let mut digits = [0u8; 20];
+    let mut k = digits.len();
+    let mut v = n;
+    loop {
+        k -= 1;
+        digits[k] = b'0' + (v % 10) as u8;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    let mut s = String::with_capacity(24);
+    s.push_str(" step ");
+    s.push_str(std::str::from_utf8(&digits[k..]).unwrap_or(""));
+    s
+}
+
 /// buildSteps' boxes, one above another, under the label (shared by steps() and steps_fast).
 fn steps_boxes(em: &mut Em, label: &Txt, s: &StepsSpec) {
     let g = em.group(label);
@@ -197,7 +216,9 @@ fn steps_boxes(em: &mut Em, label: &Txt, s: &StepsSpec) {
         let fi = i as f64;
         let deep = if i == s.count - 1 && s.landing > 0.0 { s.landing } else { s.going };
         let shape = fbox(&f, -s.width / 2.0, s.width / 2.0, fi * s.going, fi * s.going + deep, 0.0, (fi + 1.0) * s.rise);
-        em.add("Steps", tx(&[label.clone(), lit(&format!(" step {}", i + 1))]), &s.color, shape, Some(&g), None);
+        let mut name = label.clone();
+        name.push(Pc::S(step_text(i + 1)));
+        em.add("Steps", name, &s.color, shape, Some(&g), None);
     }
 }
 
@@ -248,7 +269,7 @@ pub(crate) fn steps_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
     };
     let s = StepsSpec { at: P { x: ax, y: ay }, angle, width, count: count as usize, rise, going, base, landing, color };
     steps_boxes(&mut em, &label, &s);
-    let used: Vec<String> = ["at", "angle", "width", "count", "rise", "going", "base", "landing", "color"].iter().map(|s| s.to_string()).collect();
+    let used = ["at", "angle", "width", "count", "rise", "going", "base", "landing", "color"];
     out.extend(em.flat(&used));
     true
 }
@@ -684,7 +705,7 @@ pub(crate) fn hedge_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
     for run in &runs {
         em.add("Planting", label.clone(), color.as_str(), prism_of(&run_piece(run, width, f64::NEG_INFINITY, f64::INFINITY), base, base + height), g.as_ref(), None);
     }
-    let used: Vec<String> = ["path", "closed", "width", "height", "base", "color"].iter().map(|s| s.to_string()).collect();
+    let used = ["path", "closed", "width", "height", "base", "color"];
     out.extend(em.flat(&used));
     true
 }

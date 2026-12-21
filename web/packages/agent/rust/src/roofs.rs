@@ -520,7 +520,7 @@ fn mono_roof(rd: &mut Rd, em: &mut Em, put: &Put, rf: &Roof, free: bool) -> Resu
 fn own(em: &mut Em, name: Option<&str>, base: &str) -> Txt {
     match name {
         Some(n) => lit(n),
-        None => em.next(base),
+        None => em.next(base.to_string()),
     }
 }
 

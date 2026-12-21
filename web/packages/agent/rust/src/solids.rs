@@ -222,15 +222,18 @@ pub(crate) fn rect_around(c: P, w: f64, d: f64, angle: f64) -> Vec<P> {
 
 /// prismOf: an upright prism, or None when the outline or the height comes to nothing.
 pub(crate) fn prism_of(outline: &[P], z0: f64, z1: f64) -> Option<Shape> {
-    let o = tidy(outline, 0.01);
+    let mut o = tidy(outline, 0.01);
     if o.len() < 3 || !(z1 - z0 > 0.05) || signed_area(&o).abs() < 0.5 {
         return None;
     }
-    Some(Shape::Prism {
-        outline: ccw_loop(&o).iter().map(|p| P { x: r3(p.x), y: r3(p.y) }).collect(),
-        z0: r3(z0),
-        z1: r3(z1),
-    })
+    // ccw_loop, in place: reversed when the loop runs clockwise, then each corner rounded (one buffer, not three)
+    if signed_area(&o) < 0.0 {
+        o.reverse();
+    }
+    for p in o.iter_mut() {
+        *p = P { x: r3(p.x), y: r3(p.y) };
+    }
+    Some(Shape::Prism { outline: o, z0: r3(z0), z1: r3(z1) })
 }
 
 fn same3(a: V3, b: V3) -> bool {
