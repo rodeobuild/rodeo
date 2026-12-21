@@ -17,10 +17,10 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 - [ ] ⬜ **Image effects** — `web/src/app/imageAdjust.ts` — — — — applyEffects, tone, boxPass, blurred, sharpen, soften: per-pixel loops on each slider change; ~150 lines
 - [ ] ⬜ **PNG colour quantise** — `web/src/app/pngQuantise.ts` — — — — quantise: per-pixel palette reduction on PNG export and compress; ~110 lines
 - [ ] ⬜ **Compress images transparency scans** — `web/src/app/compressImages.ts` — — — — hasClear, mayBeClear scan pixels; each compress run
-- [ ] 🟡 **Roof creation** — `web/src/app/createRoof.ts` — building roofShapes (1–9), wallPolys 453 — `web/packages/building/src/roofShapesWasm.check.ts` — buildRoof's solid-face builder in `web/packages/building/src/roofShapes.ts` (~120 lines) still TS; each follow of the roof spec
+- [x] ✅ **Roof creation** — `web/src/app/createRoof.ts` — building roofShapes (1–10), wallPolys 453 — `web/packages/building/src/roofBuildWasm.check.ts` — buildRoof's solid-face builder is now roof shape op 10 (`web/packages/building/rust/src/roof_shape.rs`), one call per follow of the roof spec; setup parsing stays with the [building ledger](building.md) Roofs line
 - [ ] 🟡 **Spaces** — `web/src/app/spaces.ts` — building spaceWalls, wallPolys, spaceRooms; vwx space — `web/packages/building/src/spaceRoomsWasm.check.ts` — drawSpace, reshapeSpace, labelPoint in `web/packages/building/src/spaceDraw.ts` (134 lines, no Rust) and the perimeter loop in figuresOf; per command
-- [ ] 🟡 **Massing model** — `web/src/app/massingModel.ts` — building massingShapes (floorLevels 2201) — `web/packages/building/src/massingShapesWasm.check.ts` — massing, limitsRing, shadowRings, floorUsages still TS; when the spec changes
-- [ ] 🟡 **Adjacency diagrams** — `web/src/app/adjacency.ts` — building adjacencyShapes (1501, 1502) — `web/packages/building/src/adjacencyWasm.check.ts` — linkEnds, adjacencyScore, fingerprint still TS; site planShapes spaceOf unconfirmed
+- [x] ✅ **Massing model** — `web/src/app/massingModel.ts` — building massingShapes (floorLevels 2201, massing 2202, limitsRing 2203) — `web/packages/building/src/massingBuildWasm.check.ts` — massing (walls, floors, roof in one call, the roof by buildRoof's composition) and limitsRing in Rust, `massingShapesWasm.check.ts` passes; shadowRings (a few sums) and floorUsages (a string split) stay TypeScript, too small to cross for; when the spec changes
+- [x] ✅ **Adjacency diagrams** — `web/src/app/adjacency.ts` — building adjacencyShapes (1501, 1502, 1504) — `web/packages/building/src/adjacencyLinkWasm.check.ts` — linkEnds for every link in one call per plan (op 1504, cached on the plan); adjacencyScore (a sum of products) and fingerprint (a JSON text hash) stay TypeScript, too small to cross for; site planShapes spaceOf unconfirmed
 - [ ] 🟡 **Power Pack surfaces** — `web/src/app/powerPack.ts` — geom loftShapes 402–403, powerPackShapes 601–613, solidOps 514 — `web/packages/geom/src/powerPackShapesWasm.check.ts` — openSurface's stitched and rimEdges helpers still TS; per command
 - [ ] 🟡 **Retaining wall** — `web/src/app/retainingWall.ts` — site retainingShapes 1901–1904, sitePathShapes — `web/packages/site/src/retainingShapesWasm.check.ts` — withSlivers, heightBy, movedPart, partHeight are small; on wall edits
 - [x] ✅ **Wall framer** — `web/src/app/wallFramer.ts` — building wallFramerShapes 301–303 — `web/packages/building/src/wallFramerShapesWasm.check.ts` — an opening-bounds loop and pieceLength left, small
@@ -55,6 +55,9 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
   arithmetic steps, so the call costs more than the work. Kept for parity; in an editor loop a caller could hoist them.
 - Align by increment, incrementMoves over 200 objects: TypeScript 1.35 ms, module 11.2 ms. Slower for the same reason
   (the rows cross as a flat array and the answer comes back as one). Kept for parity.
+- Adjacency links, per plan: fifty links 0.047 ms in the module against 0.015 ms in TypeScript (the rings and ends handed over as flat arrays per call).
+- Massing, per massing: a pitched two-floor massing 0.046 ms against 0.070 ms in TypeScript (the faces handed back as flat arrays).
+- Roof, per roof: a 24-sided polygon 0.770 ms against 2.843 ms in TypeScript; a hipped rectangle 0.026 against 0.048 ms.
 
 ## Notes
 

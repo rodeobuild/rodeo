@@ -292,6 +292,39 @@ fn bubble_grid(areas: &[f64], ox: f64, oy: f64) -> Value {
     )
 }
 
+/// adjacencyShapes.ts's crossings: where the line from a to b crosses the ring's edges, as fractions along it.
+fn crossings(a: P, b: P, ring: &[P]) -> Vec<f64> {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let n = ring.len();
+    let mut out = Vec::new();
+    for i in 0..n {
+        let (p, q) = (ring[i], ring[(i + 1) % n]);
+        let (ex, ey) = (q.x - p.x, q.y - p.y);
+        let under = dx * ey - dy * ex;
+        if under.abs() < 1e-9 {
+            continue;
+        }
+        let t = ((p.x - a.x) * ey - (p.y - a.y) * ex) / under;
+        let u = ((p.x - a.x) * dy - (p.y - a.y) * dx) / under;
+        if t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0 {
+            out.push(t);
+        }
+    }
+    out
+}
+
+/// adjacencyShapes.ts's linkEnds: the part of a link drawn between its spaces, from where the centre line leaves the first
+/// boundary to where it reaches the second; the centres themselves when the spaces overlap.
+fn link_ends(a: P, ring_a: &[P], b: P, ring_b: &[P]) -> (P, P) {
+    let from = crossings(a, b, ring_a).iter().fold(0.0, |m, &t| js::max(m, t));
+    let to = crossings(a, b, ring_b).iter().fold(1.0, |m, &t| js::min(m, t));
+    if from >= to {
+        return (a, b);
+    }
+    let at = |t: f64| P { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    (at(from), at(to))
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // matrixDrawing(names, cells, textHeight, heightScale, widthScale)
@@ -337,6 +370,33 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                 show_totals: flag(input.at(7))?,
             };
             Ok(stack(&titles, &grand_title, &floors, &opts))
+        }
+        // linkEnds for every link (1504): the numbers per link (a.x, a.y, b.x, b.y, the corners of a's ring, of b's ring), then
+        // every a's ring's corners and every b's, flat; the ends per link as four numbers
+        4 => {
+            let meta = input.at(0).nums().ok_or_else(|| to_typescript("the links are a list of numbers"))?;
+            let ra = input.at(1).nums().ok_or_else(|| to_typescript("the rings are a list of numbers"))?;
+            let rb = input.at(2).nums().ok_or_else(|| to_typescript("the rings are a list of numbers"))?;
+            if meta.len() % 6 != 0 {
+                return Err(to_typescript("each link has six numbers"));
+            }
+            let (mut oa, mut ob) = (0usize, 0usize);
+            let mut out: Vec<f64> = Vec::with_capacity(meta.len() / 6 * 4);
+            for m in meta.chunks_exact(6) {
+                let a = P { x: m[0], y: m[1] };
+                let b = P { x: m[2], y: m[3] };
+                let (na, nb) = (m[4] as usize, m[5] as usize);
+                if oa + 2 * na > ra.len() || ob + 2 * nb > rb.len() {
+                    return Err(to_typescript("a link's rings run past their corners"));
+                }
+                let ring_a: Vec<P> = ra[oa..oa + 2 * na].chunks_exact(2).map(|c| P { x: c[0], y: c[1] }).collect();
+                let ring_b: Vec<P> = rb[ob..ob + 2 * nb].chunks_exact(2).map(|c| P { x: c[0], y: c[1] }).collect();
+                oa += 2 * na;
+                ob += 2 * nb;
+                let (p, q) = link_ends(a, &ring_a, b, &ring_b);
+                out.extend([p.x, p.y, q.x, q.y]);
+            }
+            Ok(Value::Nums(out))
         }
         // bubbleGrid(areas, origin.x, origin.y)
         3 => {

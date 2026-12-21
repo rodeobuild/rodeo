@@ -4,7 +4,8 @@
 //! running on from each other as one), 4 grown (the outline moved out, or null), 5 eaveHeightFor, 6 bearingHeightFor,
 //! 7 overhangFor and 8 pitchFor (the levels, and the pitch that makes them: scalar helpers routed for parity, pitchFor
 //! bisecting bearingHeightFor), 9 roofProblem (what is wrong with a spec, or null).
-//! buildRoof's solid (prism, sweep and the gable walls) stays in TypeScript, between these steps.
+//! 10 buildRoof (the whole roof in one call: its eave line, lines, solid, area, eave top and ridge height; null where
+//! it can't be worked out). Its gable walls use geom's prism and pointInPolygon, copied here step for step.
 //!
 //! Points come as a Float64Array of pairs (x, y), lines as quadruples, a section as [eave, vertical, thickness,
 //! bearingInset]. A value that is not finite is handed back to the TypeScript (to_typescript).
@@ -17,9 +18,9 @@ use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Pt {
-    x: f64,
-    y: f64,
+pub(crate) struct Pt {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -43,7 +44,7 @@ struct Sweep {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Eave {
+pub(crate) enum Eave {
     Vertical,
     Square,
     Horizontal,
@@ -51,11 +52,11 @@ enum Eave {
 }
 
 #[derive(Clone, Copy)]
-struct Section {
-    eave: Eave,
-    vertical: f64,
-    thickness: f64,
-    bearing_inset: f64,
+pub(crate) struct Section {
+    pub(crate) eave: Eave,
+    pub(crate) vertical: f64,
+    pub(crate) thickness: f64,
+    pub(crate) bearing_inset: f64,
 }
 
 fn sub(a: Pt, b: Pt) -> Pt {
@@ -83,7 +84,7 @@ fn signed_area(pts: &[Pt]) -> f64 {
 }
 
 /// roofOutline: anticlockwise, without repeated or collinear points.
-fn outline_clean(outline: &[Pt]) -> Vec<Pt> {
+pub(crate) fn outline_clean(outline: &[Pt]) -> Vec<Pt> {
     let pts: Vec<Pt> = if signed_area(outline) < 0.0 { outline.iter().rev().copied().collect() } else { outline.to_vec() };
     let n = pts.len();
     let mut out = Vec::new();
@@ -416,7 +417,7 @@ fn pitch_for(s: &Section, eave: f64, bearing: f64, overhang: f64) -> Option<f64>
 }
 
 /// roofProblem: the message for a spec that can't make a roof, or None. The outline and gables come as their counts.
-fn roof_problem(pitch: f64, thickness: f64, overhang: f64, bearing_inset: f64, eave: &str, vertical: f64, outline_len: usize, gables: usize) -> Option<&'static str> {
+pub(crate) fn roof_problem(pitch: f64, thickness: f64, overhang: f64, bearing_inset: f64, eave: &str, vertical: f64, outline_len: usize, gables: usize) -> Option<&'static str> {
     if !(pitch > 0.0) || pitch >= PI / 2.0 {
         return Some("The pitch must be more than 0° and less than 90°.");
     }
@@ -446,7 +447,7 @@ fn num(v: &Value) -> Result<f64, String> {
     Ok(x)
 }
 
-fn nums(v: &Value) -> Result<Vec<f64>, String> {
+pub(crate) fn nums(v: &Value) -> Result<Vec<f64>, String> {
     let f = v.nums().ok_or("the numbers must be a list of numbers")?;
     if !f.iter().all(|x| x.is_finite()) {
         return Err(to_typescript("a roof number is not finite"));
@@ -454,7 +455,7 @@ fn nums(v: &Value) -> Result<Vec<f64>, String> {
     Ok(f)
 }
 
-fn points(v: &Value) -> Result<Vec<Pt>, String> {
+pub(crate) fn points(v: &Value) -> Result<Vec<Pt>, String> {
     let f = nums(v)?;
     if f.len() % 2 != 0 {
         return Err("the points come in pairs".into());
@@ -462,7 +463,7 @@ fn points(v: &Value) -> Result<Vec<Pt>, String> {
     Ok(f.chunks_exact(2).map(|c| Pt { x: c[0], y: c[1] }).collect())
 }
 
-fn section_of(v: &Value) -> Result<Section, String> {
+pub(crate) fn section_of(v: &Value) -> Result<Section, String> {
     let eave = match v.at(0).as_str().ok_or("the eave cut is a word")? {
         "vertical" => Eave::Vertical,
         "square" => Eave::Square,
@@ -498,6 +499,345 @@ fn sweep_value(s: &Sweep) -> Value {
             .set("before", s.before as f64)
             .set("after", s.after as f64),
     )
+}
+
+/// roofShapes.ts's face: the points with repeats taken out (within 1e-6 across and up), as flat x, y, z; None under three.
+fn face(points: &[(Pt, f64)]) -> Option<Vec<f64>> {
+    let mut out: Vec<(Pt, f64)> = Vec::new();
+    for &q in points {
+        let keep = match out.last() {
+            None => true,
+            Some(last) => js::hypot2(last.0.x - q.0.x, last.0.y - q.0.y) > 1e-6 || (last.1 - q.1).abs() > 1e-6,
+        };
+        if keep {
+            out.push(q);
+        }
+    }
+    while out.len() > 1 {
+        let (f, l) = (out[0], out[out.len() - 1]);
+        if js::hypot2(f.0.x - l.0.x, f.0.y - l.0.y) < 1e-6 && (f.1 - l.1).abs() < 1e-6 {
+            out.pop();
+        } else {
+            break;
+        }
+    }
+    if out.len() >= 3 {
+        Some(out.iter().flat_map(|(p, z)| [p.x, p.y, *z]).collect())
+    } else {
+        None
+    }
+}
+
+/// geom's solids3d area2: twice the signed area of a ring, the shoelace sum from 0.
+fn area2(pts: &[Pt]) -> f64 {
+    let n = pts.len();
+    pts.iter().enumerate().fold(0.0, |a, (i, p)| {
+        let q = pts[(i + 1) % n];
+        a + p.x * q.y - q.x * p.y
+    })
+}
+
+/// geom's prismTs for one outline: its caps triangulated by earcut (anticlockwise, the top's triangles as earcut gives them),
+/// then its sides as quads.
+pub(crate) fn geom_prism(ring: &[Pt], z0: f64, z1: f64) -> Vec<Vec<f64>> {
+    geom_prism_rings(&[ring.to_vec()], z0, z1)
+}
+
+/// geom's prismTs over outlines (the first the outer ring, the rest holes): each turned to its side, the caps
+/// triangulated by earcut with the holes, then the sides as quads, ring by ring.
+pub(crate) fn geom_prism_rings(outlines: &[Vec<Pt>], z0: f64, z1: f64) -> Vec<Vec<f64>> {
+    // rings = outlines.map((o, i) => (area2(o) < 0 === (i === 0) ? reverse : copy))
+    let rings: Vec<Vec<Pt>> = outlines
+        .iter()
+        .enumerate()
+        .map(|(i, o)| if (area2(o) < 0.0) == (i == 0) { o.iter().rev().copied().collect() } else { o.clone() })
+        .collect();
+    let flat: Vec<Pt> = rings.iter().flatten().copied().collect();
+    let mut holes: Vec<usize> = Vec::new();
+    let mut count = 0usize;
+    for (i, r) in rings.iter().enumerate() {
+        if i > 0 {
+            holes.push(count);
+        }
+        count += r.len();
+    }
+    let flat_xy: Vec<f64> = flat.iter().flat_map(|p| [p.x, p.y]).collect();
+    let tris = rodeo_format::earcut::earcut(&flat_xy, &holes, 2);
+    let mut faces: Vec<Vec<f64>> = Vec::new();
+    for t in tris.chunks_exact(3) {
+        let (a, mut b, mut c) = (flat[t[0]], flat[t[1]], flat[t[2]]);
+        if area2(&[a, b, c]) < 0.0 {
+            std::mem::swap(&mut b, &mut c);
+        }
+        faces.push(vec![a.x, a.y, z1, b.x, b.y, z1, c.x, c.y, z1]);
+        faces.push(vec![a.x, a.y, z0, c.x, c.y, z0, b.x, b.y, z0]);
+    }
+    for r in &rings {
+        for (i, a) in r.iter().enumerate() {
+            let b = r[(i + 1) % r.len()];
+            faces.push(vec![a.x, a.y, z0, b.x, b.y, z0, b.x, b.y, z1, a.x, a.y, z1]);
+        }
+    }
+    faces
+}
+
+/// geom's pointInPolygon (the same ray test).
+fn point_in_polygon(p: Pt, pts: &[Pt]) -> bool {
+    let mut inside = false;
+    let n = pts.len();
+    let mut j = n.wrapping_sub(1);
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[j]);
+        if (a.y > p.y) != (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+fn dist(a: Pt, b: Pt) -> f64 {
+    js::hypot2(a.x - b.x, a.y - b.y)
+}
+
+/// roofShapes.ts's gableWall: the wall under gable edge `i`, from the underside's lowest point along the wall up to the
+/// underside, its outer face on the outline, as faces (flat x, y, z).
+#[allow(clippy::too_many_arguments)]
+fn gable_wall(outline: &[Pt], gable: f64, sweeps: &[Sweep], eaves: &[Pt], i: usize, under: &dyn Fn(f64) -> f64, tan_ratio: &dyn Fn(usize) -> f64) -> Vec<Vec<f64>> {
+    let n = outline.len();
+    let a = outline[i];
+    let b = outline[(i + 1) % n];
+    let d = sub(b, a);
+    let length = js::hypot2(d.x, d.y);
+    let u = Pt { x: d.x / length, y: d.y / length };
+    let (_, inward) = edge_frames(eaves);
+    let at = |t: f64| along(a, u, t);
+    let mut cuts = vec![0.0, length];
+    for w in sweeps {
+        let ring = [w.a0, w.b0, w.b1, w.a1];
+        for k in 0..4 {
+            let p = ring[k];
+            let e = sub(ring[(k + 1) % 4], p);
+            let det = cross(u, e);
+            if det.abs() < 1e-9 {
+                continue;
+            }
+            let o = sub(p, a);
+            let t = cross(o, e) / det;
+            let r = cross(o, u) / det;
+            if t > 0.0 && t < length && r >= 0.0 && r <= 1.0 {
+                cuts.push(t);
+            }
+        }
+    }
+    cuts.sort_by(|x, y| x.partial_cmp(y).unwrap_or(Ordering::Equal));
+    let mut profile: Vec<Pt> = Vec::new();
+    for k in 0..cuts.len().saturating_sub(1) {
+        let (t0, t1) = (cuts[k], cuts[k + 1]);
+        if t1 - t0 < 1e-3 {
+            continue;
+        }
+        // just inside the wall's face, which with no overhang is on the roof's edge
+        let mid = along(at((t0 + t1) / 2.0), Pt { x: -u.y, y: u.x }, 0.5);
+        let over = match sweeps.iter().find(|w| point_in_polygon(mid, &[w.a0, w.b0, w.b1, w.a1])) {
+            Some(w) => w,
+            None => continue,
+        };
+        let height = |t: f64| under(js::max(0.0, dot(sub(at(t), eaves[over.edge]), inward[over.edge])) * tan_ratio(over.edge));
+        profile.push(Pt { x: t0, y: height(t0) });
+        profile.push(Pt { x: t1, y: height(t1) });
+    }
+    if profile.len() < 2 {
+        return vec![];
+    }
+    let base = profile.iter().fold(f64::INFINITY, |m, p| m.min(p.y));
+    let tops: Vec<Pt> = profile
+        .iter()
+        .enumerate()
+        .filter(|(k, p)| *k == 0 || dist(**p, profile[k - 1]) > 1e-3)
+        .map(|(_, p)| *p)
+        .rev()
+        .collect();
+    let last = profile[profile.len() - 1];
+    let all: Vec<Pt> = [Pt { x: profile[0].x, y: base }, Pt { x: last.x, y: base }].into_iter().chain(tops).collect();
+    let ring: Vec<Pt> = all.iter().enumerate().filter(|(k, p)| dist(**p, all[(k + 1) % all.len()]) > 1e-3).map(|(_, p)| *p).collect();
+    if ring.len() < 3 {
+        return vec![];
+    }
+    // the profile's x along the wall, y up, and z outward: right-handed, so its faces stay facing out
+    let out = Pt { x: u.y, y: -u.x };
+    geom_prism(&ring, -gable, 0.0)
+        .into_iter()
+        .map(|f| {
+            let mut q = Vec::with_capacity(f.len());
+            for k in (0..f.len()).step_by(3) {
+                let p = along(along(a, u, f[k]), out, f[k + 2]);
+                q.push(p.x);
+                q.push(p.y);
+                q.push(f[k + 1]);
+            }
+            q
+        })
+        .collect()
+}
+
+/// roofShapes.ts's eaveTop: the highest corner of the faces at a corner of the eave line.
+fn eave_top(faces: &[Vec<f64>], eaves: &[Pt]) -> f64 {
+    let mut top = f64::NEG_INFINITY;
+    for f in faces {
+        let mut i = 0;
+        while i + 2 < f.len() {
+            if eaves.iter().any(|e| js::hypot2(e.x - f[i], e.y - f[i + 1]) < 1e-3) {
+                top = js::max(top, f[i + 2]);
+            }
+            i += 3;
+        }
+    }
+    top
+}
+
+/// roofShapes.ts's highest: the highest corner of the faces.
+fn highest(faces: &[Vec<f64>]) -> f64 {
+    let mut top = f64::NEG_INFINITY;
+    for f in faces {
+        let mut i = 2;
+        while i < f.len() {
+            top = js::max(top, f[i]);
+            i += 3;
+        }
+    }
+    top
+}
+
+/// roofShapes.ts's buildRoof, in full (roofProblem is checked by the caller): the eave line, the lines, the solid's
+/// faces, the area, and the eave top and the ridge height, in one go.
+pub(crate) struct BuiltRoof {
+    pub(crate) eaves: Vec<Pt>,
+    pub(crate) lines: Vec<(Pt, Pt)>,
+    pub(crate) faces: Vec<Vec<f64>>,
+    pub(crate) area: f64,
+    pub(crate) eave_top: f64,
+    pub(crate) highest: f64,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_roof(section: &Section, pitch: f64, bearing: f64, overhang: f64, gable_wall_depth: f64, outline: &[Pt], gables: &[usize], slopes: &[(usize, f64)]) -> Option<BuiltRoof> {
+    let eaves = grown(outline, overhang)?;
+    let tan = js::tan(pitch);
+    let plumb = section.thickness / js::cos(pitch);
+    let eave_z = eave_height_for(section, pitch, bearing, overhang);
+    let rise = eave_rise(section, pitch);
+    let top0 = eave_z + rise;
+    // where the underside starts, the eave's cut running to it from the eave edge
+    let start = match section.eave {
+        Eave::Square => section.thickness * js::sin(pitch),
+        Eave::Horizontal => section.thickness / js::sin(pitch),
+        Eave::Double => (plumb - rise) / tan,
+        Eave::Vertical => 0.0,
+    };
+    let fascia = match section.eave {
+        Eave::Square | Eave::Horizontal => 0.0,
+        Eave::Vertical => plumb,
+        Eave::Double => rise,
+    };
+    let cut_slope = if section.eave == Eave::Square { -js::cos(pitch) / js::sin(pitch) } else { 0.0 };
+    let tan_of = |e: usize| -> f64 {
+        match slopes.iter().find(|(k, _)| *k == e) {
+            Some((_, rad)) => js::tan(*rad),
+            None => tan,
+        }
+    };
+    let is_gable = |e: usize| gables.contains(&e);
+    let speed: Vec<f64> = (0..eaves.len()).map(|i| if is_gable(i) { 0.0 } else { tan / tan_of(i) }).collect();
+    let stops = if start > 0.0 { vec![start] } else { vec![] };
+    let (sweeps, ridges) = sweep_edges(&eaves, &speed, &stops)?;
+    let top = |t: f64| top0 + t * tan;
+    let under = |t: f64| if t < start - 1e-6 { top0 - fascia + cut_slope * t } else { top0 - plumb + t * tan };
+
+    let mut solid: Vec<Vec<f64>> = Vec::new();
+    let add = |solid: &mut Vec<Vec<f64>>, pts: &[(Pt, f64)]| {
+        if let Some(f) = face(pts) {
+            solid.push(f);
+        }
+    };
+    // the plumb side of the roof going from p to q, the roof on its left
+    let side = |solid: &mut Vec<Vec<f64>>, p: Pt, q: Pt, tp: f64, tq: f64| add(solid, &[(p, top(tp)), (p, under(tp)), (q, under(tq)), (q, top(tq))]);
+    for b in &sweeps {
+        add(&mut solid, &[(b.a0, top(b.t0)), (b.b0, top(b.t0)), (b.b1, top(b.t1)), (b.a1, top(b.t1))]);
+        add(&mut solid, &[(b.a1, under(b.t1)), (b.b1, under(b.t1)), (b.b0, under(b.t0)), (b.a0, under(b.t0))]);
+        if b.t0 == 0.0 && fascia > 0.0 {
+            side(&mut solid, b.a0, b.b0, 0.0, 0.0);
+        }
+        if is_gable(b.before) {
+            side(&mut solid, b.a1, b.a0, b.t1, b.t0);
+        }
+        if is_gable(b.after) {
+            side(&mut solid, b.b0, b.b1, b.t0, b.t1);
+        }
+    }
+    if gable_wall_depth > 0.0 {
+        for &i in gables {
+            solid.extend(gable_wall(outline, gable_wall_depth, &sweeps, &eaves, i, &under, &|e: usize| tan_of(e) / tan));
+        }
+    }
+    let mut raw: Vec<(Pt, Pt)> = ridges;
+    for b in &sweeps {
+        if !is_gable(b.before) {
+            raw.push((b.a0, b.a1));
+        }
+        if !is_gable(b.after) {
+            raw.push((b.b0, b.b1));
+        }
+    }
+    let mut area = 0.0;
+    for b in &sweeps {
+        let slope = slopes.iter().find(|(k, _)| *k == b.edge).map(|(_, r)| *r).unwrap_or(pitch);
+        area += signed_area(&[b.a0, b.b0, b.b1, b.a1]).abs() / js::cos(slope);
+    }
+    let xs: Vec<f64> = eaves.iter().map(|p| p.x).collect();
+    let max_x = xs.iter().fold(f64::NEG_INFINITY, |m, &x| js::max(m, x));
+    let min_x = xs.iter().fold(f64::INFINITY, |m, &x| js::min(m, x));
+    let tiny = (max_x - min_x) * 1e-5 + 1e-6;
+    let lines = joined_lines(&raw, tiny);
+    let eave_top_v = eave_top(&solid, &eaves);
+    let highest_v = highest(&solid);
+    Some(BuiltRoof { eaves, lines, faces: solid, area, eave_top: eave_top_v, highest: highest_v })
+}
+
+/// buildRoof's numbers: the pitch, the bearing height, the overhang and the gable wall's depth; the outline's corners
+/// flat; the gables (their edge numbers, in order); and the slopes, each edge then its pitch in radians.
+fn roof_of(input: &Value) -> Result<Value, String> {
+    let section = section_of(input.at(0))?;
+    let vals = nums(input.at(1))?;
+    if vals.len() != 4 {
+        return Err(to_typescript("the roof's pitch, bearing, overhang and gable wall come as four numbers"));
+    }
+    let outline = points(input.at(2))?;
+    let gables: Vec<usize> = nums(input.at(3))?.iter().map(|&e| e as usize).collect();
+    let slope_flat = nums(input.at(4))?;
+    if slope_flat.len() % 2 != 0 {
+        return Err(to_typescript("the slopes come as edge and pitch pairs"));
+    }
+    let slopes: Vec<(usize, f64)> = slope_flat.chunks_exact(2).map(|c| (c[0] as usize, c[1])).collect();
+    let built = build_roof(&section, vals[0], vals[1], vals[2], vals[3], &outline, &gables, &slopes);
+    Ok(match built {
+        None => Value::Null,
+        Some(r) => {
+            let face_lens: Vec<f64> = r.faces.iter().map(|f| f.len() as f64).collect();
+            let coords: Vec<f64> = r.faces.iter().flatten().copied().collect();
+            let lines: Vec<f64> = r.lines.iter().flat_map(|(a, b)| [a.x, a.y, b.x, b.y]).collect();
+            Value::from(
+                Obj::new()
+                    .set("eaves", Value::Nums(r.eaves.iter().flat_map(|p| [p.x, p.y]).collect()))
+                    .set("lines", Value::Nums(lines))
+                    .set("faceLens", Value::Nums(face_lens))
+                    .set("coords", Value::F64s(coords))
+                    .set("area", r.area)
+                    .set("eaveTop", r.eave_top)
+                    .set("highest", r.highest),
+            )
+        }
+    })
 }
 
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
@@ -564,6 +904,8 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                 None => Value::Null,
             })
         }
+        // buildRoof(section, [pitch, bearing, overhang, gableWall], outline, gables, slopes): the roof, or null
+        10 => roof_of(input),
         _ => Err(format!("no roof shape operation {own}")),
     }
 }
