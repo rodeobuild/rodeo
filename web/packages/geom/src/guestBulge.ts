@@ -4,7 +4,6 @@
 // over; the values are the same to the bit. The editor keeps the reading of the polyline.
 
 import type { Pt, VertexKind } from "@rodeo.build/vwx";
-import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
 /** the tolerance below which a bulge, or an edge, counts as none (guestDoc.ts EPS) */
@@ -17,27 +16,45 @@ export interface BulgedVertices {
   vertices: VertexKind[];
 }
 
+// The input and the answer are kept arrays (one pair per size), so the call makes none. The input: the points' x and y,
+// the bulges, the length of each edge (Math.hypot here, for the bulged edges: the same value the module would ask the
+// engine for, one crossing less), then the closed flag. The module's fast lane answers the count, then x y kind (0 corner,
+// 1 through) per point.
+let inKept = new Float64Array(1);
+let outKept = new Float64Array(1);
+
 /** A polyline's points (x, y, z; z is not read) and its bulges as Rodeo's points and vertices. */
 export function bulgedVertices(points: readonly V3[], bulges: readonly number[], closed: boolean): BulgedVertices {
   const n = points.length;
-  const flat = new Float64Array(n * 3);
-  points.forEach((p, i) => {
-    flat[3 * i] = p[0];
-    flat[3 * i + 1] = p[1];
-    flat[3 * i + 2] = p[2];
-  });
-  const bl = new Float64Array(n);
-  for (let i = 0; i < n; i++) bl[i] = bulges[i] ?? 0;
-  const out = wasm.call(6401, [flat, bl, Float64Array.of(closed ? 1 : 0)]);
-  if (out === NO_WASM) return bulgedVerticesTs(points, bulges, closed);
-  const r = out as Float64Array;
-  // the module's output: x y per point, then one kind per point (0 corner, 1 through), the count first
-  const count = r[0] ?? 0;
+  if (inKept.length !== 4 * n + 1) inKept = new Float64Array(4 * n + 1);
+  if (outKept.length !== 6 * n + 1) outKept = new Float64Array(6 * n + 1);
+  const IN = inKept;
+  for (let i = 0; i < n; i++) {
+    const p = points[i] as V3;
+    IN[2 * i] = p[0];
+    IN[2 * i + 1] = p[1];
+  }
+  for (let i = 0; i < n; i++) IN[2 * n + i] = bulges[i] ?? 0;
+  for (let i = 0; i < n; i++) {
+    const b = IN[2 * n + i]!;
+    if (Math.abs(b) < EPS || (!closed && i === n - 1)) {
+      IN[3 * n + i] = 0;
+      continue;
+    }
+    const p = points[i] as V3;
+    const q = points[(i + 1) % n] as V3;
+    IN[3 * n + i] = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  }
+  IN[4 * n] = closed ? 1 : 0;
+  const k = wasm.fastInto(6401, IN, outKept);
+  if (k < 0) return bulgedVerticesTs(points, bulges, closed);
+  const OUT = outKept;
+  const count = OUT[0] ?? 0;
   const pts: Pt[] = [];
   const kinds: VertexKind[] = [];
   for (let i = 0; i < count; i++) {
-    pts.push({ x: r[1 + 2 * i] ?? 0, y: r[2 + 2 * i] ?? 0 });
-    kinds.push(r[1 + 2 * count + i] === 1 ? "through" : "corner");
+    pts.push({ x: OUT[1 + 3 * i] ?? 0, y: OUT[2 + 3 * i] ?? 0 });
+    kinds.push(OUT[3 + 3 * i] === 1 ? "through" : "corner");
   }
   return { points: pts, vertices: kinds };
 }
