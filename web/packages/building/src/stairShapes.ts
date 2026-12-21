@@ -5,7 +5,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
-import { bar, mirroredY, planArrow, planDashes, planPoly, planText, prism, rectRing, slopedPrism, type Face, type PlanItem } from "./kit.ts";
+import { faceAt, bar, mirroredY, planArrow, planDashes, planPoly, planText, prism, rectRing, slopedPrism, type Face, type PlanItem } from "./kit.ts";
 import { wasm } from "./wasm.ts";
 
 /** The settings' choices, in the order the stair kind lists them (a settings' index is the number the module reads). */
@@ -688,7 +688,7 @@ function stairFromWire(w: WireStair, v: StairInput): StairGeometry {
     const faces: Face[] = [];
     for (let k = 0; k < w.parts[i + 2]; k++) {
       const len = lens[face++];
-      faces.push(Array.from(coords.subarray(at, at + len)));
+      faces.push(faceAt(coords, at, len));
       at += len;
     }
     parts.push({ role: ROLES[w.parts[i]], material: mats[w.parts[i + 1]], faces });

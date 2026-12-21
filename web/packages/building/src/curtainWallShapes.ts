@@ -6,7 +6,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
-import { box, planArc, planLine, planPoly, planText, pt, rectRing, turned, type Face, type PlanItem, type SolidPart } from "./kit.ts";
+import { faceAt, box, planArc, planLine, planPoly, planText, pt, rectRing, turned, type Face, type PlanItem, type SolidPart } from "./kit.ts";
 import { wasm } from "./wasm.ts";
 
 export const CURTAIN_STICK = "Stick (Mullions and Transoms)";
@@ -399,7 +399,7 @@ function curtainFromWire(w: WireCurtain, i: CurtainInput): CurtainGeometry {
     const faces: Face[] = [];
     for (let j = 0; j < w.parts[k + 2]; j++) {
       const len = lens[face++];
-      faces.push(Array.from(coords.subarray(at, at + len)));
+      faces.push(faceAt(coords, at, len));
       at += len;
     }
     parts.push({ role: roles[w.parts[k]], material: mats[w.parts[k + 1]], faces });

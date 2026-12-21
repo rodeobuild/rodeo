@@ -317,14 +317,20 @@ const heightsOf = (pts: readonly Pt[], bottom: (p: Pt) => number, top: (p: Pt) =
   return a;
 };
 const facesArgs = (faces: readonly Face[]): Float64Array[] => [Float64Array.from(faces, (f) => f.length), Float64Array.from(faces.flat())];
+/** The face of `len` numbers from `at` in a flat coordinate list, as its own array. A loop, not Array.from on a view: that is about 17 times slower (sanitary fixtures, 2026-12-21). */
+export function faceAt(coords: ArrayLike<number>, at: number, len: number): Face {
+  const f: Face = [];
+  for (let j = 0; j < len; j++) f.push(coords[at + j]!);
+  return f;
+}
 const facesOf = (w: unknown): Face[] => {
   const { lens, coords } = w as WireFaces;
-  const c = Float64Array.from(coords);
+  const c = coords;
   const out: Face[] = [];
   let at = 0;
   for (let i = 0; i < lens.length; i++) {
     const n = lens[i];
-    out.push(Array.from(c.subarray(at, at + n)));
+    out.push(faceAt(c, at, n));
     at += n;
   }
   return out;

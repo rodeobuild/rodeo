@@ -8,6 +8,7 @@
 // the eave's lowest point, and the Bearing Height is the roof's underside over the Bearing Inset, the
 // Eave Overhang and the Bearing Inset both being measured from the outline.
 
+import { faceAt } from "./kit.ts";
 import type { Pt } from "@rodeo.build/vwx";
 import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { prism, type Solid } from "@rodeo.build/geom/solids3d";
@@ -99,7 +100,7 @@ function roofFromWire(w: WireRoof): Roof {
   const solid: Solid = [];
   let at = 0;
   for (let k = 0; k < lens.length; k++) {
-    solid.push(Array.from(coords.subarray(at, at + lens[k])));
+    solid.push(faceAt(coords, at, lens[k]));
     at += lens[k];
   }
   return { eaves, lines, solid, area: w.area, eaveTop: w.eaveTop, highest: w.highest };

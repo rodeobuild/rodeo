@@ -5,7 +5,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
-import { add, circleRing, cylinder, dist, lerp, left, planLine, planPoly, planText, prism, pt, rectRing, roundBar, scale, sub, unit, type Face, type P3, type PlanItem } from "./kit.ts";
+import { faceAt, add, circleRing, cylinder, dist, lerp, left, planLine, planPoly, planText, prism, pt, rectRing, roundBar, scale, sub, unit, type Face, type P3, type PlanItem } from "./kit.ts";
 import { wasm } from "./wasm.ts";
 
 export const BALUSTERS = "Balusters";
@@ -336,7 +336,7 @@ function railingFromWire(w: WireRailing, i: RailingBuildInput): RailingBuildGeom
     const faces: Face[] = [];
     for (let j = 0; j < w.counts[g]; j++) {
       const len = lens[face++];
-      faces.push(Array.from(coords.subarray(at, at + len)));
+      faces.push(faceAt(coords, at, len));
       at += len;
     }
     groups.push(faces);

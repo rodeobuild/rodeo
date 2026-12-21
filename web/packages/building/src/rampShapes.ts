@@ -4,7 +4,7 @@
 // module 30) builds a whole ramp in one call; the TypeScript below is what runs when the module is not in use or hands it over.
 
 import { NO_WASM } from "@rodeo.build/format";
-import { bar, box, planLine, planPoly, rectRing, slopedPrism, type Face, type P3, type PlanItem } from "./kit.ts";
+import { faceAt, bar, box, planLine, planPoly, rectRing, slopedPrism, type Face, type P3, type PlanItem } from "./kit.ts";
 import { wasm } from "./wasm.ts";
 
 /** The post's size across, mm. */
@@ -153,7 +153,7 @@ function rampFromWire(w: WireRamp): RampGeometry {
     const faces: Face[] = [];
     for (let j = 0; j < w.partCounts[k]; j++) {
       const len = lens[face++];
-      faces.push(Array.from(coords.subarray(at, at + len)));
+      faces.push(faceAt(coords, at, len));
       at += len;
     }
     parts.push({ part: PART_NAMES[w.partCodes[k]], faces });

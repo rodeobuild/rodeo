@@ -20,13 +20,7 @@ placeParts in the agent package (no Rust yet), called on every agent build. Port
 
 ## Weak points
 
-- Agent build families (per element, warm, `buildWasm.check.ts`, two runs 2026-12-21; TypeScript µs against module µs, the module
-  routed): walls (three typical) 281 and 267 against 236 and 227: faster routed, resolved. Chimney 27.4 against 27.4 and 27.3
-  against 27.8, and surface (three typical) 17.6 against 17.7: level, resolved. Still slower routed, both runs: a standalone window or
-  door 18.5 and 16.6 against 50.5; steps 12.5 and 12.2 against 21.0 and 19.8; fence (three typical) 164 and 176 against 228 and 223;
-  hedge 4.3 and 9.4 against 22.8 and 18.1; hip roof with a dormer 88 and 89 against 114 and 112. Slab, tree and shrub swing between
-  the two runs (the machine is busy), so they are not called either way. Kept routed for parity; not profiled (the mesh answers built
-  back into objects are the likely cost).
+- Agent build families (per element, warm, `buildWasm.check.ts`, one run 2026-12-21 on a busy machine; TypeScript µs against module µs, the module routed): walls (three typical, per build) 130 against 351; slab 8.8 against 10.3; standalone window or door 26.0 against 47.8; steps 20.4 against 32.0; chimney 35.3 against 41.2; surface (three typical) 8.2 against 27.9; hedge 4.5 against 29.8; fence (three typical) 161 against 227; tree 30.6 against 65.2; shrub 18.0 against 15.6 (module faster, resolved); roofs: house gable 37.5 against 43.2, hip with a dormer 89 against 118, mansard 49.4 against 53.9. The earlier note's walls and surface, fence and hip-roof numbers were from other runs and the gaps move by 10 to 30 percent between runs. Still slower routed in every family above but shrub, so these stay open. Profiled (hedge, `hedgeprof` timing, 2026-12-21): the module's raw call for one hedge is 6.3 µs against 4.0 µs for the whole TypeScript build, so the cost is the wire, not the geometry: the element's settings go in as an object (the Rd reads them key by key) and the reply's prism outlines come back as objects of x and y. A flat outline per event and a flat settings form would cut it, but that changes the event protocol that walls.rs and every element share; not done in this pass. Kept routed for parity.
 - Picture view grid lines (viewWasm.check.ts, 818 lines at step 10): TypeScript 0.005 ms against module 0.011 ms. Kept routed for parity; batch with the view's other numbers if it ever matters.
 
 ## Notes

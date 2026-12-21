@@ -8,7 +8,7 @@
 // tilts it: its far end is higher by Length x tan(Slope).
 
 import { NO_WASM } from "@rodeo.build/format";
-import { planDashes, planLine, planText, pt, rectRing, slopedPrism, volume, type Face, type PlanItem, type SolidPart } from "./kit.ts";
+import { faceAt, planDashes, planLine, planText, pt, rectRing, slopedPrism, volume, type Face, type PlanItem, type SolidPart } from "./kit.ts";
 import { wasm } from "./wasm.ts";
 
 export const BEAM_SHAPES = ["Timber", "Glulam", "Steel I-Section", "Steel Channel", "Steel Box", "Concrete", "Lintel (Concrete)", "Flitch (Timber and Steel)"] as const;
@@ -152,7 +152,17 @@ export function beamGeometryTs(i: BeamInput): BeamGeometry {
 
 /** The numbers the module reads: the length, the shape's code (its index in BEAM_SHAPES, -1 for one it does not know), the section, the bottom, the slope, end plates 1 or 0. */
 export function beamNumbers(i: BeamInput): Float64Array {
-  return Float64Array.from([i.length, BEAM_SHAPES.indexOf(i.shape as (typeof BEAM_SHAPES)[number]), i.width, i.depth, i.flange, i.web, i.bottom, i.slope, i.endPlates ? 1 : 0]);
+  const a = new Float64Array(9);
+  a[0] = i.length;
+  a[1] = BEAM_SHAPES.indexOf(i.shape as (typeof BEAM_SHAPES)[number]);
+  a[2] = i.width;
+  a[3] = i.depth;
+  a[4] = i.flange;
+  a[5] = i.web;
+  a[6] = i.bottom;
+  a[7] = i.slope;
+  a[8] = i.endPlates ? 1 : 0;
+  return a;
 }
 
 /** The module's answer (op 3901), as the wire gives it. */
@@ -166,8 +176,8 @@ interface WireBeam {
 
 /** The beam's geometry from the module's answer; the plan is the TypeScript's. */
 function beamFromWire(w: WireBeam, i: BeamInput): BeamGeometry {
-  const coords = Float64Array.from(w.coords);
-  const lens = Float64Array.from(w.faceLens);
+  const coords = w.coords;
+  const lens = w.faceLens;
   const mats = [i.material, "Steel"];
   const solids: SolidPart[] = [];
   let face = 0;
@@ -176,7 +186,7 @@ function beamFromWire(w: WireBeam, i: BeamInput): BeamGeometry {
     const faces: Face[] = [];
     for (let j = 0; j < w.parts[k + 2]; j++) {
       const len = lens[face++];
-      faces.push(Array.from(coords.subarray(at, at + len)));
+      faces.push(faceAt(coords, at, len));
       at += len;
     }
     solids.push({ role: BEAM_ROLES[w.parts[k]], material: mats[w.parts[k + 1]], faces });

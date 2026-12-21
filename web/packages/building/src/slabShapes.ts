@@ -9,7 +9,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
-import { centroid, cleanRing, offsetRing, pathLength, planPoly, planText, prism, ringArea, type Face, type PlanItem, type SolidPart } from "./kit.ts";
+import { faceAt, centroid, cleanRing, offsetRing, pathLength, planPoly, planText, prism, ringArea, type Face, type PlanItem, type SolidPart } from "./kit.ts";
 import { wasm } from "./wasm.ts";
 
 /** One layer of the build-up, from the top down. */
@@ -63,12 +63,28 @@ export function slabGeometryTs(i: SlabInput): SlabGeometry {
 /** The numbers and rings the module reads: the top, the edge offset and each layer's thickness; the outline's corners; the holes' corners and their counts. */
 function slabArgs(i: SlabInput): Float64Array[] {
   const holes = i.holes;
-  return [
-    Float64Array.from([i.top, i.edgeOffset, ...i.layers.map((l) => l.thickness)]),
-    Float64Array.from(i.outline.flatMap((p) => [p.x, p.y])),
-    Float64Array.from(holes.flatMap((h) => h.flatMap((p) => [p.x, p.y]))),
-    Float64Array.from(holes.map((h) => h.length)),
-  ];
+  const head = new Float64Array(2 + i.layers.length);
+  head[0] = i.top;
+  head[1] = i.edgeOffset;
+  i.layers.forEach((l, k) => (head[2 + k] = l.thickness));
+  let holeCorners = 0;
+  for (const h of holes) holeCorners += h.length;
+  const outline = new Float64Array(i.outline.length * 2);
+  i.outline.forEach((p, k) => {
+    outline[2 * k] = p.x;
+    outline[2 * k + 1] = p.y;
+  });
+  const holeXy = new Float64Array(holeCorners * 2);
+  const counts = new Float64Array(holes.length);
+  let at = 0;
+  holes.forEach((h, n) => {
+    counts[n] = h.length;
+    for (const p of h) {
+      holeXy[at++] = p.x;
+      holeXy[at++] = p.y;
+    }
+  });
+  return [head, outline, holeXy, counts];
 }
 
 /** The module's answer (op 4001), as the wire gives it. */
@@ -85,8 +101,8 @@ interface WireSlab {
 
 /** The slab's geometry from the module's answer; the plan is built here from the module's ring. */
 function slabFromWire(w: WireSlab, i: SlabInput): SlabGeometry {
-  const coords = Float64Array.from(w.coords);
-  const lens = Float64Array.from(w.faceLens);
+  const coords = w.coords;
+  const lens = w.faceLens;
   const solids: SolidPart[] = [];
   let face = 0;
   let at = 0;
@@ -94,14 +110,14 @@ function slabFromWire(w: WireSlab, i: SlabInput): SlabGeometry {
     const faces: Face[] = [];
     for (let j = 0; j < w.layers[k]; j++) {
       const len = lens[face++];
-      faces.push(Array.from(coords.subarray(at, at + len)));
+      faces.push(faceAt(coords, at, len));
       at += len;
     }
     solids.push({ role: layer.name, material: layer.material, faces });
   });
-  const ringFlat = Float64Array.from(w.ring);
+  const ringFlat = w.ring;
   const ring: Pt[] = [];
-  for (let k = 0; k < ringFlat.length; k += 2) ring.push({ x: ringFlat[k], y: ringFlat[k + 1] });
+  for (let k = 0; k < ringFlat.length; k += 2) ring.push({ x: ringFlat[k]!, y: ringFlat[k + 1]! });
   const holes = keptHoles(i.holes);
   const plan: PlanItem[] = [planPoly(ring, true, { weight: 0.25, fill: i.tint, opacity: 0.12 }), ...holes.map((h) => planPoly(h, true, { weight: 0.18, fill: "#ffffff" }))];
   const mark = i.mark.trim();

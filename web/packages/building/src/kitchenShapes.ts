@@ -6,7 +6,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
-import { box, cylinder, planArc, planDashes, planLine, planPoly, planText, prism, pt, rectRing, roundBar, type Face, type P3, type PlanItem, type SolidPart } from "./kit.ts";
+import { faceAt, box, cylinder, planArc, planDashes, planLine, planPoly, planText, prism, pt, rectRing, roundBar, type Face, type P3, type PlanItem, type SolidPart } from "./kit.ts";
 import { wasm } from "./wasm.ts";
 
 export const KITCHEN_LAYOUTS = ["Base Units", "Base and Wall Units", "Tall Units", "Island"];
@@ -435,7 +435,7 @@ function kitchenFromWire(w: WireKitchen, i: KitchenInput): KitchenGeometry {
     const faces: Face[] = [];
     for (let j = 0; j < w.parts[k + 2]; j++) {
       const len = lens[face++];
-      faces.push(Array.from(coords.subarray(at, at + len)));
+      faces.push(faceAt(coords, at, len));
       at += len;
     }
     parts.push({ role: roles[w.parts[k]], material: mats[w.parts[k + 1]], faces });

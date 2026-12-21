@@ -65,12 +65,39 @@ export interface LinkEnds {
  */
 export function linkEndsAll(links: readonly LinkEnds[]): [Pt, Pt][] {
   if (!links.length) return [];
-  const meta = Float64Array.from(links.flatMap((l) => [l.a.x, l.a.y, l.b.x, l.b.y, l.ringA.length, l.ringB.length]));
-  const ringA = Float64Array.from(links.flatMap((l) => l.ringA.flatMap((p) => [p.x, p.y])));
-  const ringB = Float64Array.from(links.flatMap((l) => l.ringB.flatMap((p) => [p.x, p.y])));
+  // the numbers written straight into buffers of the right size (no array per link or per corner)
+  let corners = 0;
+  let cornersB = 0;
+  for (const l of links) {
+    corners += l.ringA.length;
+    cornersB += l.ringB.length;
+  }
+  const meta = new Float64Array(links.length * 6);
+  const ringA = new Float64Array(corners * 2);
+  const ringB = new Float64Array(cornersB * 2);
+  let ma = 0;
+  let ka = 0;
+  let kb = 0;
+  for (const l of links) {
+    meta[ma] = l.a.x;
+    meta[ma + 1] = l.a.y;
+    meta[ma + 2] = l.b.x;
+    meta[ma + 3] = l.b.y;
+    meta[ma + 4] = l.ringA.length;
+    meta[ma + 5] = l.ringB.length;
+    ma += 6;
+    for (const p of l.ringA) {
+      ringA[ka++] = p.x;
+      ringA[ka++] = p.y;
+    }
+    for (const p of l.ringB) {
+      ringB[kb++] = p.x;
+      ringB[kb++] = p.y;
+    }
+  }
   const out = wasm.call(1504, [meta, ringA, ringB]);
   if (out === NO_WASM) return linkEndsAllTs(links);
-  const f = Float64Array.from(out as ArrayLike<number>);
+  const f = out as ArrayLike<number>;
   const ends: [Pt, Pt][] = [];
   for (let k = 0; k < f.length; k += 4) ends.push([{ x: f[k], y: f[k + 1] }, { x: f[k + 2], y: f[k + 3] }]);
   return ends;
