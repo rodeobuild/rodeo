@@ -13,7 +13,7 @@
 // arrays (offsets past 2 GB are kept exactly in Float64Arrays), and ids are looked up in an array, not a
 // Map, which holds at most 16.7 million entries.
 
-import { decodeLatin1 } from "@rodeo.build/format";
+import { decodeLatin1Routed } from "./decodeLatin1Route.ts";
 
 /** The entities that are solids or shells: each one's closure is kept in one batch whole. */
 const ITEMS = new Set([
@@ -339,7 +339,7 @@ function withoutRefs(data: Data, k: number, refs: readonly Ref[], gone: (id: num
 function emptiesList(data: Data, k: number, gone: (id: number) => boolean): boolean {
   const refs = refsOf(data, k);
   if (!refs.some((r) => r.inList && gone(r.id))) return false;
-  const empties = (b: Uint8Array): number => (decodeLatin1(b).match(/\(\s*\)/g) ?? []).length;
+  const empties = (b: Uint8Array): number => (decodeLatin1Routed(b).match(/\(\s*\)/g) ?? []).length;
   return empties(withoutRefs(data, k, refs, gone)) > empties(data.bytes.subarray(data.start[k], data.end[k]));
 }
 

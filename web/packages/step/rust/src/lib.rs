@@ -333,6 +333,9 @@ fn call_rest(op: u32, input: Value) -> Result<Value, String> {
             Some(ty) => Ok(Value::Bool(matches!(ty, "TESSELLATED_SOLID" | "TESSELLATED_SHELL"))),
             None => Err(rodeo_format::wasm::to_typescript("a type that is not a string")),
         },
+        // 57 decodeLatin1 of the bytes (format's text.rs, windows-1252): read.ts's schema note, igesWire's IGES text and
+        // stepSplit's empty lists, routed by decodeLatin1Route.ts once they are long enough
+        57 => Ok(Value::Str(rodeo_format::text::decode_latin1(input.at(0).as_bytes().unwrap_or(&[])))),
         _ => Err(format!("no operation {op}")),
     }
 }

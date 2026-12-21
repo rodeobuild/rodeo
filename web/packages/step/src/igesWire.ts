@@ -13,7 +13,7 @@
 // and a subfigure's entities, which only the instance draws), and everything not listed. The counts say what was
 // drawn and what was left out, and why.
 
-import { decodeLatin1 } from "@rodeo.build/format";
+import { decodeLatin1Routed } from "./decodeLatin1Route.ts";
 import { arcSamples, conicSamples, curveSamples, edgeList, hasParam, levelNamesOf, notesOfEntity, num, point, readIgesText, unitMillimetresOf, type IgesEntity, type IgesFile, type IgesNote } from "./igesRead.ts";
 
 export type Point3 = [number, number, number];
@@ -424,7 +424,7 @@ export function textShapesOf(w: IgesWire): { shape: { kind: "text"; at: { x: num
  */
 export function wireOfBytes(bytes: Uint8Array): IgesWire | null {
   try {
-    const f = readIgesText(decodeLatin1(bytes));
+    const f = readIgesText(decodeLatin1Routed(bytes));
     return wireOf(f, levelNamesOf(f));
   } catch {
     return null;
