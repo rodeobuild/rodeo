@@ -40,7 +40,7 @@ function withSlot(body: Uint8Array): Uint8Array | null {
 /** Types whose bodies are 2018+'s as they are (every pair identical, or differing only in bytes Rodeo doesn't read). */
 const SAME = new Set([2, 9, 17, 26, 27, 28, 33, 39, 44, 47, 49, 59, 61, 62, 70, 74, 76, 77, 79, 80, 91, 93, 94, 97, 100, 106, 108, 109, 112, 115, 119, 120, 121, 123, 124, 125]);
 /** Types whose bodies are 2018+'s without the material slot; 40, 71, 111 and 122 (not in the pairs) by their sizes and where Rodeo's fields land. */
-const SLOTTED = new Set([3, 5, 6, 11, 14, 18, 21, 24, 31, 40, 51, 54, 56, 57, 60, 65, 71, 78, 84, 92, 111, 122]);
+const SLOTTED = new Set([3, 4, 5, 6, 11, 14, 18, 21, 24, 31, 40, 51, 54, 56, 57, 60, 65, 71, 78, 84, 92, 111, 122]);
 /**
  * Types left out with what they hold, as in 2017: the style lists of slabs, slab plug-ins and walls
  * (102, 107, 127; their components (69) go with them, see componentsBody), profile caches (42), the

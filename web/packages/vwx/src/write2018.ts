@@ -45,7 +45,7 @@ const SLOT = 4;
 /** types kept as they are (legacyEarly.ts SAME) */
 const SAME = new Set([2, 9, 17, 26, 27, 28, 33, 39, 44, 47, 49, 59, 61, 62, 70, 74, 76, 77, 79, 80, 91, 93, 94, 97, 100, 106, 108, 109, 112, 115, 119, 120, 121, 123, 124, 125]);
 /** types without their material slot (legacyEarly.ts SLOTTED) */
-const SLOTTED = new Set([3, 5, 6, 11, 14, 18, 21, 24, 31, 40, 51, 54, 56, 57, 60, 65, 71, 78, 84, 92, 111, 122]);
+const SLOTTED = new Set([3, 4, 5, 6, 11, 14, 18, 21, 24, 31, 40, 51, 54, 56, 57, 60, 65, 71, 78, 84, 92, 111, 122]);
 /** types the reader leaves out (legacyEarly.ts LEFT_OUT) */
 const LEFT_OUT = new Set([30, 42, 102, 107, 127, 128]);
 /** types the reader takes through lateBody at one size (legacyLate.ts SLOTTED_AT): the 2018 body's size */
@@ -240,6 +240,8 @@ export function earlyBack(type: number, c: Uint8Array, year: number, report?: Ea
     if (report && c.length >= SLOT_AT + SLOT && u32(c, SLOT_AT) !== 0) report.slots++;
     return unslot(c);
   }
+  // a light's 2021 body is 316 bytes with no slot (the 396-byte light records of FORMAT.md); lateBody reads 316 back
+  if (type === 81) return c.length === SLOTTED_AT[81] ? c : null;
   if (type in SLOTTED_AT) return c.length === SLOTTED_AT[type] + SLOT ? unslot(c) : null;
   if (type === 41) return meshFaceBack(c);
   switch (type) {

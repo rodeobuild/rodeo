@@ -352,6 +352,8 @@ export function bodyFor2017(type: number, body: Uint8Array, ctx: Write2017Contex
     return out;
   }
   if (SLOTTED.has(type)) return dropSlot(body);
+  // a light has no material slot in 2018+ (316 bytes, as legacyLate.ts's lateBody reads it): kept as it is
+  if (type === 81) return body.length === SLOTTED_AT[81] ? body : null;
   if (type in SLOTTED_AT) {
     const size = SLOTTED_AT[type];
     return body.length === size + SLOT ? without(body, SLOT_AT, SLOT) : null;
