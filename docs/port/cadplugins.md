@@ -2,7 +2,7 @@
 
 Claimed by: worktree-agent-aad145639188c9f42 (geomB)
 Paths: `web/src/features/cadplugins`
-Crates: geom (20 LISP curves, 28 LISP commands), dxf (LISP DXF lists).
+Crates: geom (20 LISP curves, 28 LISP commands, 61 LISP selection), dxf (LISP DXF lists).
 
 ## Brief
 
@@ -16,7 +16,7 @@ and the guest document's bulge vertices. Start with selection (every pick) and t
 - [ ] 🟡 **LISP modify commands** — `web/src/features/cadplugins/lisp/builtins/commands/modify.ts` — geom 28 (offsetShape, corner, trimLine, joinChains) — `web/packages/geom/src/lispCommandsWasm.check.ts` — TS left: the offset shape pick (~35 lines), scaleAbout and mirrorAcross (tiny), cornerOf, centreOf
 - [ ] 🟡 **LISP draw commands** — `web/src/features/cadplugins/lisp/builtins/commands/draw.ts` — geom 28 (arcWithRadius, arcThrough, ringFaces) — `web/packages/geom/src/lispCommandsWasm.check.ts` — emitCircle and emitArc are small (~20 lines)
 - [ ] 🟡 **LISP extra commands** — `web/src/features/cadplugins/lisp/builtins/commands/extra.ts` — geom 28 (hitsOnLine, linePieces) — `web/packages/geom/src/lispCommandsWasm.check.ts` — TS left: edgesOf, pathOf (~55 lines), paramOf, STRETCH window tests, 3DMESH and surface face loops (~100 lines), newLength, quad
-- [ ] 🟡 **LISP selection** — `web/src/features/cadplugins/lisp/builtins/selection.ts` — geom 28 hitsOnLine — `web/packages/geom/src/lispCommandsWasm.check.ts` — TS left: inside, touches, inPolygon, segmentsMeet, segmentHitsBox, boxMeetsPolygon (~90 lines) per pick
+- [x] ✅ **LISP selection** — `web/src/features/cadplugins/lisp/builtins/selection.ts` — geom 61 (ops 6101 windowInside, 6102 windowTouches, 6103 polygonEncloses, 6104 polygonCrosses, 6105 fenceHits; `web/packages/geom/src/lispSelect.ts`) — `web/packages/geom/src/lispSelectWasm.check.ts` — W, C, WP, CP and F: one batch of box flags per pick; the point pick (PT, one box) and the filter lists stay TypeScript
 - [ ] ⬜ **VLA object model meshing** — `web/src/features/cadplugins/lisp/vla/objects.ts` — — — — sphere, cone and cylinder faces, dedupe, ellipse radii, transform decomposition; per object made or read; ~140 lines
 - [ ] 🟡 **LISP region selection** — `web/src/features/cadplugins/lisp/builtins/commands/engine.ts` — — — — regionIds, segmentTouches, boxArea, circumcentre, crossLines (a local copy of a geom 28 function); ~70 lines
 - [ ] 🟡 **LISP point input** — `web/src/features/cadplugins/lisp/builtins/input.ts` — — — — ocsAxes, ocsToWorld, worldToOcs, parsePointText; per point input; ~40 lines
@@ -28,6 +28,10 @@ and the guest document's bulge vertices. Start with selection (every pick) and t
 
 - Single small calls: sideOf over 20,000 calls 10.8 ms in the module against 0.32 in TypeScript (the crossing per call);
   the batch forms (distsToSegments, hitsOnLine) are level or faster.
+- LISP selection, one batch over 20,000 boxes (best of three, warm): window (W) TypeScript 0.29 ms, module 0.67 ms;
+  crossing (C) 0.32 ms against 0.66 ms (the copy of the boxes in is the cost); polygon (WP) 1.40 ms against 1.11 ms;
+  polygon crossing (CP) 16.06 ms against 4.68 ms; fence (F) 9.40 ms against 3.52 ms. The window modes are slower on the
+  module at this size; they stay one call per pick.
 
 ## Notes
 

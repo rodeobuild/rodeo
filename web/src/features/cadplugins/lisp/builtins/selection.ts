@@ -15,14 +15,11 @@ import type { Interp } from "../eval.ts";
 import type { Ent } from "../../guestDoc.ts";
 import { prin1 } from "../printer.ts";
 import { entToDxf } from "../dxf.ts";
+import { boxesCrossPolygon, boxesFenced, boxesInPolygon, boxesInWindow, boxesTouchWindow, type Box } from "@rodeo.build/geom/lispSelect";
 import { Cons, Ename, LispError, PickSet, checkArgs, equalVals, fromArray, isNumeric, list, point, toArray, type Val } from "../types.ts";
 
-/** Box as x0 y0 x1 y1 in millimetres. */
-type Box = readonly [number, number, number, number];
-type Pt = readonly [number, number];
-
 const EPS = 1e-9;
-const MODES = new Set(["", "X", "A", "P", "L", "I", "W", "C", "WP", "CP", "F"]);
+const MODES =new Set(["", "X", "A", "P", "L", "I", "W", "C", "WP", "CP", "F"]);
 
 /**
  * The group codes filters test, for one object: entToDxf's association list (dxf.ts), the first of each code.
@@ -205,81 +202,8 @@ function passes(filters: readonly Filter[], g: Map<number, Val>): boolean {
   return filters.every((f) => holds(f, g));
 }
 
-// ---- geometry -------------------------------------------------------------------------------------
-
 function boxOf(e: Ent): Box | null {
   return e.bounds ? [e.bounds[0], e.bounds[1], e.bounds[2], e.bounds[3]] : null;
-}
-
-function inside(b: Box, w: Box): boolean {
-  return b[0] >= w[0] - EPS && b[1] >= w[1] - EPS && b[2] <= w[2] + EPS && b[3] <= w[3] + EPS;
-}
-
-function touches(b: Box, w: Box): boolean {
-  return b[0] <= w[2] + EPS && b[2] >= w[0] - EPS && b[1] <= w[3] + EPS && b[3] >= w[1] - EPS;
-}
-
-function corners(b: Box): Pt[] {
-  return [
-    [b[0], b[1]],
-    [b[2], b[1]],
-    [b[2], b[3]],
-    [b[0], b[3]],
-  ];
-}
-
-/** Even-odd rule: whether (x, y) is inside a polygon. */
-function inPolygon(x: number, y: number, poly: readonly Pt[]): boolean {
-  let hit = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i] as Pt;
-    const b = poly[j] as Pt;
-    if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) hit = !hit;
-  }
-  return hit;
-}
-
-function orient(a: Pt, b: Pt, c: Pt): number {
-  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-}
-
-function onSegment(a: Pt, b: Pt, c: Pt): boolean {
-  return Math.min(a[0], b[0]) - EPS <= c[0] && c[0] <= Math.max(a[0], b[0]) + EPS && Math.min(a[1], b[1]) - EPS <= c[1] && c[1] <= Math.max(a[1], b[1]) + EPS;
-}
-
-/** Whether segment ab and segment cd meet (touching counts). */
-function segmentsMeet(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
-  const d1 = orient(c, d, a);
-  const d2 = orient(c, d, b);
-  const d3 = orient(a, b, c);
-  const d4 = orient(a, b, d);
-  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
-  if (Math.abs(d1) <= EPS && onSegment(c, d, a)) return true;
-  if (Math.abs(d2) <= EPS && onSegment(c, d, b)) return true;
-  if (Math.abs(d3) <= EPS && onSegment(a, b, c)) return true;
-  if (Math.abs(d4) <= EPS && onSegment(a, b, d)) return true;
-  return false;
-}
-
-function boxEdges(b: Box): [Pt, Pt][] {
-  const c = corners(b);
-  return c.map((p, i) => [p, c[(i + 1) % 4] as Pt] as [Pt, Pt]);
-}
-
-/** Whether a segment meets a box: an end inside it, or it crosses an edge. */
-function segmentHitsBox(a: Pt, b: Pt, box: Box): boolean {
-  if (inside([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])], box)) return true;
-  if (a[0] >= box[0] && a[0] <= box[2] && a[1] >= box[1] && a[1] <= box[3]) return true;
-  if (b[0] >= box[0] && b[0] <= box[2] && b[1] >= box[1] && b[1] <= box[3]) return true;
-  return boxEdges(box).some(([p, q]) => segmentsMeet(a, b, p, q));
-}
-
-/** Whether a box meets a polygon (its edges, its corners or the polygon's). */
-function boxMeetsPolygon(box: Box, poly: readonly Pt[]): boolean {
-  if (corners(box).some((p) => inPolygon(p[0], p[1], poly))) return true;
-  if (poly.some((p) => p[0] >= box[0] && p[0] <= box[2] && p[1] >= box[1] && p[1] <= box[3])) return true;
-  const edges = poly.map((p, i) => [p, poly[(i + 1) % poly.length] as Pt] as [Pt, Pt]);
-  return edges.some(([a, b]) => boxEdges(box).some(([c, d]) => segmentsMeet(a, b, c, d)));
 }
 
 // ---- ssget ----------------------------------------------------------------------------------------
@@ -384,31 +308,16 @@ export function install(it: Interp): void {
       found = fromIds(st.previous.ids);
     } else {
       const all = doc.all(doc.activeSpace(), true);
-      if (word === "W" && box) found = all.filter((e) => {
-        const b = boxOf(e);
-        return b !== null && inside(b, box as Box) && ok(e);
-      });
-      else if (word === "C" && box) found = all.filter((e) => {
-        const b = boxOf(e);
-        return b !== null && touches(b, box as Box) && ok(e);
-      });
-      else if (word === "WP") found = all.filter((e) => {
-        const b = boxOf(e);
-        return b !== null && corners(b).every((p) => inPolygon(p[0], p[1], poly.map((q) => [q[0], q[1]] as Pt))) && ok(e);
-      });
-      else if (word === "CP") found = all.filter((e) => {
-        const b = boxOf(e);
-        return b !== null && boxMeetsPolygon(b, poly.map((q) => [q[0], q[1]] as Pt)) && ok(e);
-      });
-      else if (word === "F") {
-        const segs = poly.map((q) => [q[0], q[1]] as Pt);
-        found = all.filter((e) => {
-          const b = boxOf(e);
-          if (b === null || !ok(e)) return false;
-          for (let k = 0; k + 1 < segs.length; k++) if (segmentHitsBox(segs[k] as Pt, segs[k + 1] as Pt, b)) return true;
-          return false;
-        });
-      } else if (word === "PT" && at) {
+      // the box modes: one call over every object's box (lispSelect), then the filter for the hits
+      const pick = (flags: boolean[]): Ent[] => all.filter((e, i) => flags[i] === true && ok(e));
+      const boxes = all.map(boxOf);
+      const polyXY = poly.map((q): [number, number] => [q[0], q[1]]);
+      if (word === "W" && box) found = pick(boxesInWindow(boxes, box));
+      else if (word === "C" && box) found = pick(boxesTouchWindow(boxes, box));
+      else if (word === "WP") found = pick(boxesInPolygon(boxes, polyXY));
+      else if (word === "CP") found = pick(boxesCrossPolygon(boxes, polyXY));
+      else if (word === "F") found = pick(boxesFenced(boxes, polyXY));
+      else if (word === "PT" && at) {
         const x = at[0];
         const y = at[1];
         const hit = [...all].reverse().find((e) => {
