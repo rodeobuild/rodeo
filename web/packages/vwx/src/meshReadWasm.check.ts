@@ -139,6 +139,20 @@ function mesh(size?: { n: number; nf: number }): Rec {
   return r;
 }
 
+/** The faces' records end to end and their n + 1 offsets: the input shape of op 1301 (meshSimplify.ts readMeshFlat). */
+function flatFaces(faces: readonly Uint8Array[]): [Uint8Array, Float64Array] {
+  const all = new Uint8Array(faces.reduce((k, f) => k + f.length, 0));
+  const offsets = new Float64Array(faces.length + 1);
+  let at = 0;
+  faces.forEach((f, i) => {
+    offsets[i] = at;
+    all.set(f, at);
+    at += f.length;
+  });
+  offsets[faces.length] = at;
+  return [all, offsets];
+}
+
 function checkRead(r: Rec): void {
   const faces = r.children.filter((c) => c.type === 41).map((c) => c.data);
   const tdmd = r.children.find((c) => c.type === 76 && String.fromCharCode(...c.data.subarray(0x50, 0x54), ...c.data.subarray(0x56, 0x5a)) === "TDMDeMeT");
@@ -146,7 +160,7 @@ function checkRead(r: Rec): void {
   const want = readMeshFlatTs(r.data, faces, dict);
   let got: typeof want;
   try {
-    got = wasm.strict(1301, [r.data, faces.slice(), dict]) as typeof want;
+    got = wasm.strict(1301, [r.data, ...flatFaces(faces), dict]) as typeof want;
   } catch (e) {
     if (e instanceof HandedToTypeScript) {
       counts.handedOver++;
@@ -224,7 +238,7 @@ for (const s of shown) console.log("  " + s);
     return (performance.now() - t) / 5;
   };
   const tsRead = times(() => readMeshFlatTs(big.data, faces, tdmd));
-  const rsRead = times(() => wasm.strict(1301, [big.data, faces.slice(), tdmd]));
+  const rsRead = times(() => wasm.strict(1301, [big.data, ...flatFaces(faces), tdmd]));
   const p = new Float64Array(3 * 20000);
   for (let i = 0; i < p.length; i++) p[i] = rnd() * 300 - 150;
   const tsHead = times(() => meshHeadTs(p));

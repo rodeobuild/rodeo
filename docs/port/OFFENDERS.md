@@ -29,6 +29,19 @@ On geom's fitDistance, the general call takes 197 ns, the fast lane 31 to 36 ns,
 
 A crate takes it with a `fast` function in its lib.rs, using the same op numbers and the same Rust maths as its `call`. [RUST.md](../../web/packages/RUST.md) ("The fast lane") has the recipe. Every tiny-call bullet can move to it, which brings each to within the bridge floor.
 
+### What a crossing costs (measured 2026-12-21, sh3d.wasm, warm, no load)
+
+| Input to the general call | Per call |
+|---|--:|
+| A number | 156 ns |
+| An empty mesh tree (3 small objects) | 660 ns |
+| The same with five 6-key groups | 2,056 ns (about 280 ns an object, 45 ns a key) |
+| The fast lane, 1 to 12 numbers | 21 to 41 ns |
+
+The encoder already caches each shape's keys and compiles a writer per shape, and the Rust reader shares key text (`Key::Shared`). The object cost is that of building objects at all, so the fix is not in the bridge: answer and take flat numbers (the teams' "objects out" fix). Where the work is only reading lengths (sh3d's treeFaces and treeLines count a tree's parts), no crossing can beat the TypeScript walk.
+
+**Measuring tiny calls.** The checks wrap the fast calls in counters, and the machine ran loaded (load average up to 470). Both inflate per-call numbers. With a bare harness, solveConductor is 36 ns routed against 1 to 4 ns TypeScript (inside the floor), where its check read 101 against 13. The brief now asks for bare-harness numbers before a tiny-call bullet is judged.
+
 ### Other offenders, one by one
 
 - **vwx op 737 (partUvs)**, once listed as a mismatch, was the check's: it gave the module a random outline flag and the TypeScript always `false`. Both now get the same flag, and the check passes (2026-12-21).

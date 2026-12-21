@@ -59,12 +59,26 @@ for (const n of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 30, 301, 3000]) {
       const xyz = part(n, rand);
       const ts = placeCornersTs(xyz, yUp, mm);
       const raw = wasm.call(255, [xyz, Float64Array.of(yUp ? 1 : 0, mm)]);
+      // operation 1255 directly: the corners in a room, placed in place, read back
+      const room = wasm.room(n * 8 + 8);
+      if (!room) {
+        check(false, `n=${n}: no room`);
+        continue;
+      }
+      const base = (8 - (room.at % 8)) % 8;
+      new Float64Array(room.view.buffer, room.view.byteOffset + base, n).set(xyz);
+      const roomed = wasm.call(1255, [room.at + base, n, yUp ? 1 : 0, mm]);
+      const inRoom = new Float64Array(room.view.buffer, room.view.byteOffset + base, n).slice();
+      room.free();
       cases++;
-      if (raw === NO_WASM) {
+      if (raw === NO_WASM || roomed === NO_WASM) {
         check(false, `n=${n} yUp=${yUp} mm=${mm}: module handed back`);
         continue;
       }
       const got = raw as Float64Array;
+      const dRoom = differ(inRoom, ts);
+      differences += dRoom;
+      if (dRoom > 0) check(false, `n=${n} yUp=${yUp} mm=${mm}: room ${dRoom} differences`);
       const d = differ(got, ts);
       compared += n;
       differences += d;

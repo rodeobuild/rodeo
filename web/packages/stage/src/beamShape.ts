@@ -5,7 +5,6 @@
 // numbers in mm and degrees, so it runs in Node; beams3d.ts builds the meshes from it.
 
 import type { FocusPoint } from "./fixture.ts";
-import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
 /** How many points go round a beam's edge. */
@@ -30,6 +29,8 @@ type Vec = readonly [number, number, number];
  */
 // the fast lane's input, kept from call to call (no array made per beam)
 const IN = new Float64Array(8);
+/** The fast lane's answer, kept from call to call (made larger when a beam has more rim points). */
+let OUT = new Float64Array(8 + 3 * 256); // room for 256 rim points: a longer rim grows it once (a second call)
 
 export function beamShape(lens: FocusPoint, focus: FocusPoint, fieldDeg: number, segments = BEAM_SEGMENTS): BeamShape {
   IN[0] = lens.x;
@@ -40,13 +41,17 @@ export function beamShape(lens: FocusPoint, focus: FocusPoint, fieldDeg: number,
   IN[5] = focus.z;
   IN[6] = fieldDeg;
   IN[7] = segments;
-  const out = wasm.fast(6301, IN);
-  if (out === NO_WASM) return beamShapeTs(lens, focus, fieldDeg, segments);
-  const f = out as Float64Array;
+  let got = wasm.fastInto(6301, IN, OUT);
+  if (got < 0) return beamShapeTs(lens, focus, fieldDeg, segments);
+  if (got > OUT.length) {
+    OUT = new Float64Array(got);
+    got = wasm.fastInto(6301, IN, OUT);
+  }
+  const f = OUT;
   const pools = f[3] === 1;
   const spot: FocusPoint | null = f[4] === 1 ? { x: f[5]!, y: f[6]!, z: f[7]! } : null;
   const rim: FocusPoint[] = [];
-  for (let k = 8; k < f.length; k += 3) rim.push({ x: f[k]!, y: f[k + 1]!, z: f[k + 2]! });
+  for (let k = 8; k < got; k += 3) rim.push({ x: f[k]!, y: f[k + 1]!, z: f[k + 2]! });
   return { apex: { x: f[0]!, y: f[1]!, z: f[2]! }, rim, spot, pools };
 }
 

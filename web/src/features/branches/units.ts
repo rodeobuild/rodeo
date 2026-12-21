@@ -173,23 +173,33 @@ export function readUnits(bytes: Uint8Array): Units {
 /** The op in vwx.wasm that gives hashSpan for many spans at once (packages/vwx/rust/src/branch_merge.rs). */
 const HASH_SPANS_OP = 1469;
 
-/** hashSpan of each [from, to] span (inclusive), in one call: the records' bytes go across end to end. */
+/**
+ * hashSpan of each [from, to] span (inclusive), in one call: the records' bytes are written once into a room of the
+ * module's memory (wasm.room), read there in place; the module answers one string, 16 hex digits a span, cut here.
+ */
 export function hashSpans(recs: readonly Rec[], spans: readonly (readonly [number, number])[]): string[] {
   if (spans.length === 0) return [];
   let total = 0;
   for (const r of recs) total += r.data.length;
-  const bytes = new Uint8Array(total);
-  const lens: number[] = new Array(recs.length);
+  const room = total > 0 ? wasm.room(total) : null;
+  if (!room) return spans.map(([from, to]) => hashSpan(recs, from, to));
+  const lens = new Float64Array(recs.length);
   let at = 0;
   for (let i = 0; i < recs.length; i++) {
-    bytes.set(recs[i].data, at);
+    room.view.set(recs[i].data, at);
     lens[i] = recs[i].data.length;
     at += lens[i];
   }
-  const flat: number[] = [];
-  for (const [from, to] of spans) flat.push(from, to);
-  const out = wasm.call(HASH_SPANS_OP, [bytes, lens, flat]);
-  return out === NO_WASM ? spans.map(([from, to]) => hashSpan(recs, from, to)) : (out as string[]);
+  const flat = new Float64Array(2 * spans.length);
+  spans.forEach(([from, to], i) => {
+    flat[2 * i] = from;
+    flat[2 * i + 1] = to;
+  });
+  const out = wasm.call(HASH_SPANS_OP, [room.at, total, lens, flat]);
+  room.free();
+  if (out === NO_WASM) return spans.map(([from, to]) => hashSpan(recs, from, to));
+  const hex = out as string;
+  return spans.map((_, i) => hex.slice(16 * i, 16 * i + 16));
 }
 
 /** The fingerprint of records from..to (inclusive): 16 hex digits. */
@@ -413,12 +423,18 @@ export function renumberNamesAll(recs: readonly Uint8Array[], map: ReadonlyMap<n
   if (recs.length === 0 || map.size === 0) return;
   let total = 0;
   for (const r of recs) total += r.length;
-  const packed = new Uint8Array(total);
+  const room = total > 0 ? wasm.room(total) : null;
+  if (!room) {
+    for (const r of recs) renumberNames(r, map);
+    return;
+  }
+  // the records written once into their room, renumbered there, and read back from it (the copies change only
+  // after the call answers: a stop or a view the call detached leaves them as they were, for the loop below)
   const lens = new Float64Array(recs.length);
   const pairs = new Float64Array(2 * map.size);
   let at = 0;
   recs.forEach((r, i) => {
-    packed.set(r, at);
+    room.view.set(r, at);
     at += r.length;
     lens[i] = r.length;
   });
@@ -427,17 +443,18 @@ export function renumberNamesAll(recs: readonly Uint8Array[], map: ReadonlyMap<n
     pairs[k++] = from;
     pairs[k++] = to;
   }
-  const out = wasm.call(RENUMBER_ALL_OP, [packed, lens, pairs]);
-  if (out === NO_WASM) {
+  const out = wasm.call(RENUMBER_ALL_OP, [room.at, total, lens, pairs]);
+  if (out === NO_WASM || room.view.byteLength !== total) {
+    room.free();
     for (const r of recs) renumberNames(r, map);
     return;
   }
-  const bytes = out as Uint8Array;
   at = 0;
   for (const r of recs) {
-    r.set(bytes.subarray(at, at + r.length));
+    r.set(room.view.subarray(at, at + r.length));
     at += r.length;
   }
+  room.free();
 }
 
 /** Renumbers a name index stored as a u16 or u32 at `at`; 0 is unnamed and is left alone. */

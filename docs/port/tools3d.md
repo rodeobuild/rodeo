@@ -32,7 +32,6 @@ attrmap3d, then chain extrude.
 
 ## Weak points
 
-- Attribute mapping's dragChange, measured 2026-12-21 on the fast lane: 4.0 ms module against 2.9 ms TypeScript for 20,000 commits (was 27 against 5.5). About 55 ns a call over; the 28 numbers TypeScript writes in per call are most of it. Once per drag release.
 - Deform's farHeight and sizeOfPoints over 20,000 points: the 200 ms figure no longer reproduces. Now on the fast lane (lib.rs arm 13, deform.rs `fast`, ops 1311 and 1312) with the points written into a kept array. Measured 2026-12-21: a probe, best of 3, routed 0.16 ms against 0.34 TypeScript (farHeight) and 0.09 against 0.17 (sizeOfPoints); `deformSumsWasm.check.ts` (all inputs match) times the module at 1.10x and 1.32x TypeScript, its TypeScript baseline moving between runs. The two readings disagree, so this stays open: the copy of 60,000 numbers per call is the cost left,. Both run on each pointer move while a Deform is set.
 - Loft's nearestSegment (op 408) over 2,400 points: 82 ms against 43 in TypeScript for 500 picks (the screen lists cross
   as typed arrays on each pick; the scan itself is the cheap part). One pick per pointer move, so it is felt; recorded.
@@ -43,6 +42,10 @@ attrmap3d, then chain extrude.
 - Chain extrude's chainPath (geom 903): 2,000 corners, TypeScript 0.147 ms, module 0.447 ms: the module builds the frames
   and sides into flat number lists the wrapper turns back into objects, which costs more than the loop. Once per path edit.
   chainPlan (902): 2,000 corners with ribs, TypeScript 0.478 ms, module 0.558 ms, about even.
+
+## Resolved weak points
+
+- dragChange (attribute mapping's 3D maths, geom op 4104, fast lane), bare harness 2026-12-21: routed 176 ns against TypeScript 165 to 190 (level; was 4.0 ms against 2.9 for 20,000 commits, about 55 ns over).
 
 ## Notes
 

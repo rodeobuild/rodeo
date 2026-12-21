@@ -25,8 +25,28 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     }
 }
 
+/// The fast lane (2026-12-21): the same numbers as the general call, written into `out` (the TypeScript body answers when
+/// this returns false, a malformed input).
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    if own != 0 {
+        return false;
+    }
+    match shadow_box(input) {
+        Ok(answer) => {
+            out.extend_from_slice(&answer);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 fn shadow(input: &Value) -> Result<Value, String> {
     let v = input.nums().ok_or("the shadow input is numbers")?;
+    Ok(Value::F64s(shadow_box(&v)?))
+}
+
+/// The shadow box for input `v` (see the header): OUT numbers, the same whether the general call or the fast lane asks.
+fn shadow_box(v: &[f64]) -> Result<Vec<f64>, String> {
     if v.len() < HEAD || (v.len() - HEAD) % 4 != 0 {
         return Err(rodeo_format::wasm::to_typescript("the shadow boxes do not line up"));
     }
@@ -49,7 +69,7 @@ fn shadow(input: &Value) -> Result<Value, String> {
         }
     }
     let Some([bx0, by0, bx1, by1]) = bounds else {
-        return Ok(Value::F64s(out));
+        return Ok(out);
     };
 
     // as far beyond its edges as a shadow could reach into the canvas
@@ -63,7 +83,7 @@ fn shadow(input: &Value) -> Result<Value, String> {
     let w = x1 - x0;
     let h = y1 - y0;
     if w <= 0.0 || h <= 0.0 || w > max_px || h > max_px {
-        return Ok(Value::F64s(out));
+        return Ok(out);
     }
     out[0] = 1.0;
     out[1] = x0;
@@ -72,5 +92,5 @@ fn shadow(input: &Value) -> Result<Value, String> {
     out[4] = y1;
     out[5] = w;
     out[6] = h;
-    Ok(Value::F64s(out))
+    Ok(out)
 }

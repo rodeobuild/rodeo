@@ -95,7 +95,14 @@ for (let round = 0; round < 2000; round++) {
 
 // The module answers the batch (not the TypeScript loop): a probe that must not come back handed over.
 await wasm.use(compiled);
-if (wasm.call(1472, [Uint8Array.from([1, 2, 3]), new Float64Array([3]), new Float64Array([1, 2])]) === NO_WASM) throw new Error("the module handed the probe over");
+{
+  const room = wasm.room(3);
+  if (!room) throw new Error("the module made no room");
+  room.view.set([1, 2, 3]);
+  const got = wasm.call(1472, [room.at, 3, new Float64Array([3]), new Float64Array([1, 2])]);
+  room.free();
+  if (got === NO_WASM) throw new Error("the module handed the probe over");
+}
 
 if (shown.length) console.log(shown.join("\n"));
 console.log(
