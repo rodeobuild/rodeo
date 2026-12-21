@@ -19,6 +19,7 @@ import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
 import { exportPdf } from "@rodeo.build/pdf/write";
 import { baseOf } from "../../../app/saveFormats.ts";
+import { pageOutlines } from "@rodeo.build/stage/labelSheet";
 import "./connectcad.css";
 import {
   ALIGNS,
@@ -257,14 +258,11 @@ function drawLabels(s: EditSession, id: string): { labels: number; pages: number
   // outlines: each page, and every label place on it
   const outlines: NewShape[] = [];
   const outlineLooks: Partial<Attributes>[] = [];
-  for (let k = 0; k < pages; k++) {
-    const o = pageOrigin(l, k);
-    outlines.push({ kind: "polygon", points: rect(o.x, o.y, o.x + sh.pageWidth, o.y - sh.pageHeight), closed: true } as NewShape);
+  for (const page of pageOutlines(sh, Array.from({ length: pages }, (_, k) => pageOrigin(l, k)))) {
+    outlines.push({ kind: "polygon", points: page.page, closed: true } as NewShape);
     outlineLooks.push({ penFore: grey, fillPattern: 0, lineWeight: 5 });
-    for (let j = 0; j < sh.across * sh.down; j++) {
-      const x = o.x + sh.left + sh.offsetX + (j % sh.across) * sh.hPitch;
-      const y = o.y - (sh.top + sh.offsetY + Math.floor(j / sh.across) * sh.vPitch);
-      outlines.push({ kind: "polygon", points: rect(x, y, x + sh.labelWidth, y - sh.labelHeight), closed: true } as NewShape);
+    for (const cell of page.cells) {
+      outlines.push({ kind: "polygon", points: cell, closed: true } as NewShape);
       outlineLooks.push({ penFore: grey, fillPattern: 0, lineWeight: 2, lineStyle: 2 });
     }
   }

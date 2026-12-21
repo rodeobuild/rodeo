@@ -8,6 +8,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { hyperlinkQr } from "@rodeo.build/qr/hyperlinkShapes";
 import { startQrWasm } from "../../../app/qrWasm.ts";
+import { labelPlaces as placesOf, sheetFlags, type LabelPlace } from "@rodeo.build/stage/labelSheet";
 
 export const LABEL_TYPES = ["Cable", "Equipment", "Device", "Lighting Device"] as const;
 export type LabelType = (typeof LABEL_TYPES)[number];
@@ -131,25 +132,17 @@ const perPage = (s: LabelSheet): number => whole(s.across) * whole(s.down);
 export const pagesFor = (s: LabelSheet, count: number): number => Math.max(1, Math.ceil((count * whole(s.copies)) / perPage(s)));
 
 /** Each label to draw: its row, its page, and its top left on that page. */
-export function labelPlaces(s: LabelSheet, count: number): { row: number; page: number; x: number; y: number }[] {
-  const copies = whole(s.copies);
-  const across = whole(s.across);
-  const n = perPage(s);
-  return Array.from({ length: count * copies }, (_, i) => {
-    const j = i % n;
-    const col = j % across;
-    const line = Math.floor(j / across);
-    return { row: Math.floor(i / copies), page: Math.floor(i / n), x: s.left + s.offsetX + col * s.hPitch, y: s.top + s.offsetY + line * s.vPitch };
-  });
+/** The places of the labels of `count` rows (the sums are in @rodeo.build/stage's labelSheet.ts, stage module 59). */
+export function labelPlaces(s: LabelSheet, count: number): LabelPlace[] {
+  return placesOf(s, count);
 }
 
 /** Where problems with a sheet lie: labels that run off the page, or overlap. */
 export function sheetProblems(s: LabelSheet): string[] {
+  const { offPage, overlap } = sheetFlags(s);
   const out: string[] = [];
-  const right = s.left + s.offsetX + (whole(s.across) - 1) * s.hPitch + s.labelWidth;
-  const bottom = s.top + s.offsetY + (whole(s.down) - 1) * s.vPitch + s.labelHeight;
-  if (right > s.pageWidth + 0.01 || bottom > s.pageHeight + 0.01) out.push("the labels run off the page");
-  if ((whole(s.across) > 1 && s.hPitch < s.labelWidth - 0.01) || (whole(s.down) > 1 && s.vPitch < s.labelHeight - 0.01)) out.push("the labels overlap: a pitch is less than the label");
+  if (offPage) out.push("the labels run off the page");
+  if (overlap) out.push("the labels overlap: a pitch is less than the label");
   return out;
 }
 
