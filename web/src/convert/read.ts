@@ -291,11 +291,17 @@ async function metafile(id: "emf" | "wmf", bytes: Uint8Array, name: string, opti
   return await fromPage(id === "wmf" ? readWmf(bytes) : readEmf(bytes), name, id, options.scale ?? 1, [], progress);
 }
 
-/** A page of lines, fills and text placed on a blank millimetre drawing, or refused when nothing in it can be drawn. */
+/**
+ * A page of lines, fills and text placed on a blank millimetre drawing, or refused when nothing in it can be drawn.
+ * The layer takes the scale the page is placed at, as Import PDF places a page at its layer's: the page's line weights
+ * are paper weights, so on the blank drawing's 1:100 layer a page placed at 1:1 drew every line 100 times too thick.
+ */
 async function fromPage(page: PdfPage, name: string, from: string, scale: number, notes: string[], progress: Progress): Promise<HeadlessDrawing> {
   const s = openVwx(blankDrawing("mm"));
   progress("Placing the objects");
-  const placed = await placePage(s, designLayer(s), page, scale);
+  const layer = designLayer(s);
+  s.setLayerScale(layer, scale);
+  const placed = await placePage(s, layer, page, scale);
   if (placed.count === 0) throw nothingDrawn(placed.skipped);
   return { session: s, name, from, skipped: placed.skipped, notes };
 }

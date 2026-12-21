@@ -36,6 +36,15 @@ export const RELEASES: readonly Release[] = [
     "building",
   ),
   release(
+    "2026-12-21T17:50:00Z",
+    "pdf-lines-thin",
+    "PDF lines as thin as on the page",
+    `Lines from a PDF, EMF or WMF keep the weight they have on the page.
+- A converted 3D model's PDF picture shows its plan, not a black square.
+- PDFs turned into SVG or DXF in the converter no longer come out with lines 100 times too thick.`,
+    "sheet",
+  ),
+  release(
     "2026-12-21T17:25:00Z",
     "account-corner",
     "Your picture stays in the corner",
