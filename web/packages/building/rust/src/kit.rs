@@ -185,6 +185,21 @@ pub fn skin(sections: &[Vec<P3>]) -> Vec<Face> {
 
 /** kit.ts's swept: a section (across, up) swept along the path, mitred at the bends. */
 pub fn swept(path: &[P3], section: &[(f64, f64)]) -> Vec<Face> {
+    let (mut lens, mut coords) = (Vec::new(), Vec::new());
+    swept_flat(path, section, &mut lens, &mut coords);
+    let mut out = Vec::with_capacity(lens.len());
+    let mut at = 0usize;
+    for &l in &lens {
+        let n = l as usize;
+        out.push(coords[at..at + n].to_vec());
+        at += n;
+    }
+    out
+}
+
+/// swept as flat numbers: each face's corner count into `lens`, its coordinates one after another into `coords`, the
+/// faces in the order skin gives them (the same values, to the bit, as swept's faces). Nothing is made per corner.
+pub fn swept_flat(path: &[P3], section: &[(f64, f64)], lens: &mut Vec<f64>, coords: &mut Vec<f64>) {
     // the path without the points that repeat the one before (a step of nothing)
     let mut pts: Vec<P3> = Vec::with_capacity(path.len());
     for (i, p) in path.iter().enumerate() {
@@ -198,25 +213,46 @@ pub fn swept(path: &[P3], section: &[(f64, f64)]) -> Vec<Face> {
         }
     }
     if pts.len() < 2 {
-        return Vec::new();
+        return;
     }
-    let dirs: Vec<P3> = (1..pts.len()).map(|i| norm3(sub3(pts[i], pts[i - 1]))).collect();
-    let sections: Vec<Vec<P3>> = (0..pts.len())
-        .map(|i| {
-            let before = dirs[i.saturating_sub(1)];
-            let after = dirs[(dirs.len() - 1).min(i)];
-            let t = norm3([before[0] + after[0], before[1] + after[1], before[2] + after[2]]);
-            // JavaScript's `t[0] || t[1] || t[2]`: a NaN is not truthy either
-            let across = if truthy(t[0]) || truthy(t[1]) || truthy(t[2]) { t } else { after };
-            let (side, up) = frame3(across);
-            // a mitre is wider than the bar by one over the cosine of half the bend
-            let cos = js::max(0.3, before[0] * t[0] + before[1] * t[1] + before[2] * t[2]);
-            let level = js::hypot(&[before[0], before[1]]) > 1e-9 && js::hypot(&[after[0], after[1]]) > 1e-9;
-            let (ka, kb) = if level { (1.0 / cos, 1.0) } else { (1.0, 1.0 / cos) };
-            section.iter().map(|&(a, b)| at3(pts[i], side, a * ka, up, b * kb)).collect()
-        })
-        .collect();
-    skin(&sections)
+    let np = pts.len();
+    let m = section.len();
+    let dir = |i: usize| norm3(sub3(pts[i + 1], pts[i]));
+    // the section at each path point, point j of section i at sections[i * m + j]
+    let mut sections: Vec<P3> = Vec::with_capacity(np * m);
+    for i in 0..np {
+        let before = dir(i.saturating_sub(1));
+        let after = dir((np - 2).min(i));
+        let t = norm3([before[0] + after[0], before[1] + after[1], before[2] + after[2]]);
+        // JavaScript's `t[0] || t[1] || t[2]`: a NaN is not truthy either
+        let across = if truthy(t[0]) || truthy(t[1]) || truthy(t[2]) { t } else { after };
+        let (side, up) = frame3(across);
+        // a mitre is wider than the bar by one over the cosine of half the bend
+        let cos = js::max(0.3, before[0] * t[0] + before[1] * t[1] + before[2] * t[2]);
+        let level = js::hypot(&[before[0], before[1]]) > 1e-9 && js::hypot(&[after[0], after[1]]) > 1e-9;
+        let (ka, kb) = if level { (1.0 / cos, 1.0) } else { (1.0, 1.0 / cos) };
+        for &(a, b) in section {
+            sections.push(at3(pts[i], side, a * ka, up, b * kb));
+        }
+    }
+    // skin: a quad between each pair of neighbouring sections' corners, then the two caps
+    for i in 0..np - 1 {
+        for k in 0..m {
+            let n = (k + 1) % m;
+            lens.push(12.0);
+            for p in [sections[i * m + k], sections[i * m + n], sections[(i + 1) * m + n], sections[(i + 1) * m + k]] {
+                coords.extend_from_slice(&p);
+            }
+        }
+    }
+    lens.push((3 * m) as f64);
+    for j in (0..m).rev() {
+        coords.extend_from_slice(&sections[j]);
+    }
+    lens.push((3 * m) as f64);
+    for j in 0..m {
+        coords.extend_from_slice(&sections[(np - 1) * m + j]);
+    }
 }
 
 /** kit.ts's roundBar: a round bar of `sides` corners swept along the path. */

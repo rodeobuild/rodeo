@@ -10,7 +10,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
-import { faceAt, arcPoints, boundsOf, box, circleRing, cylinder, planDashes, planLine, planPoly, planText, prism, pt, rectRing, ringArea, type Face, type PlanItem, type SolidPart } from "./kit.ts";
+import { faceAt, arcPoints, boundsOfTs, box, circleRing, cylinder, planDashes, planLine, planPoly, planText, prism, pt, rectRing, ringArea, type Face, type PlanItem, type SolidPart } from "./kit.ts";
 import { wasm } from "./wasm.ts";
 
 /** The shapes, in the order the kind lists them (a shape's index is the number the module reads); a shape it does not know is built as Rectangular. */
@@ -166,14 +166,16 @@ function partsTs(i: ColumnInput): { parts: Part[]; items: PlanItem[]; area: numb
 }
 
 /** The solids, the plan (with the centre cross and the mark) from the parts and the plan items. */
-function finish(i: ColumnInput, parts: readonly Part[], items: PlanItem[], area: number): ColumnGeometry {
+/** The box round a column's solids (kit.ts's boundsOf), or null with none. */
+type Bounds = { min: [number, number, number]; max: [number, number, number] };
+/** The solids, the plan (with the centre cross and the mark) from the parts and the plan items; bb is the box round the solids. */
+function finish(i: ColumnInput, parts: readonly Part[], items: PlanItem[], area: number, bb: Bounds | null): ColumnGeometry {
   const solids: SolidPart[] = parts.map((p) => ({ role: COLUMN_ROLES[p.role], material: i.material, faces: p.faces }));
   const plan = [...items];
   const scale = i.scale;
   // the centre cross
   plan.push(planLine(pt(-2 * scale, 0), pt(2 * scale, 0), { weight: 0.13 }), planLine(pt(0, -2 * scale), pt(0, 2 * scale), { weight: 0.13 }));
   const mark = i.mark.trim();
-  const bb = boundsOf(solids.flatMap((p) => p.faces));
   if (mark && bb) plan.push(planText(pt(bb.max[0] + 2.5 * scale, 0), mark, 2.5 * scale, { align: "left" }));
   return { plan, solids, area };
 }
@@ -181,7 +183,7 @@ function finish(i: ColumnInput, parts: readonly Part[], items: PlanItem[], area:
 /** The column's geometry, built in TypeScript. The module (op 3701) gives the same values to the bit. */
 export function columnGeometryTs(i: ColumnInput): ColumnGeometry {
   const { parts, items, area } = partsTs(i);
-  return finish(i, parts, items, area);
+  return finish(i, parts, items, area, boundsOfTs(parts.flatMap((p) => p.faces)));
 }
 
 /** The numbers the module reads: the shape's index (-1 for one it does not know), the Bottom, Height, Width, Depth, Diameter, sides, Web, Flange, the base and capital (their heights and sizes, 0 where off) and the scale. */
@@ -204,60 +206,69 @@ export function columnNumbers(i: ColumnInput): Float64Array {
   return a;
 }
 
-/** The module's answer (op 3701), as the wire gives it. */
-interface WireColumn {
-  readonly parts: ArrayLike<number>;
-  readonly faceLens: ArrayLike<number>;
-  readonly coords: ArrayLike<number>;
-  readonly plan: readonly WirePlanOp[];
-  readonly area: number;
-}
-/** a plan item the module gives: a polygon with its ink (1 the section, 2 the white hole), or a dashed run (3) */
-interface WirePlanOp {
-  readonly op: number;
-  readonly pts: ArrayLike<number>;
-  readonly closed?: boolean;
-  readonly hidden?: ArrayLike<number>;
-  readonly weight?: number;
-}
-
-/** The column's geometry from the module's answer. */
-function columnFromWire(w: WireColumn, i: ColumnInput): ColumnGeometry {
-  const coords = w.coords;
-  const lens = w.faceLens;
+/** The module's answer (op 3701) on the fast lane, flat: the area; the part count; each part's role and face count; every face's corner count, then every coordinate; the plan's item count; each item's op, its count of numbers and the numbers (x y pairs), and for a dashed run (op 3) its gap count and the gaps (rust/src/column.rs fast). */
+function columnFromFlat(f: Float64Array, i: ColumnInput): ColumnGeometry {
+  const area = f[0]!;
+  const nParts = f[1]!;
+  const roles = 2;
+  let faceCount = 0;
+  for (let p = 0; p < nParts; p++) faceCount += f[roles + 2 * p + 1]!;
+  const lensAt = roles + 2 * nParts;
+  let coordsAt = lensAt + faceCount;
+  let coordsTotal = 0;
+  for (let k = 0; k < faceCount; k++) coordsTotal += f[lensAt + k]!;
   const parts: Part[] = [];
   let face = 0;
-  let at = 0;
-  for (let k = 0; k < w.parts.length; k += 2) {
+  let at = coordsAt;
+  for (let p = 0; p < nParts; p++) {
     const faces: Face[] = [];
-    for (let j = 0; j < w.parts[k + 1]; j++) {
-      const len = lens[face++];
-      faces.push(faceAt(coords, at, len));
+    const n = f[roles + 2 * p + 1]!;
+    for (let j = 0; j < n; j++) {
+      const len = f[lensAt + face++]!;
+      faces.push(faceAt(f, at, len));
       at += len;
     }
-    parts.push({ role: w.parts[k], faces });
+    parts.push({ role: f[roles + 2 * p]!, faces });
   }
-  const items: PlanItem[] = w.plan.map((o) => {
-    const a = o.pts;
+  // the plan's items follow the coordinates
+  let q = coordsAt + coordsTotal;
+  const nPlan = f[q++]!;
+  const items: PlanItem[] = [];
+  for (let k = 0; k < nPlan; k++) {
+    const op = f[q++]!;
+    const nums = f[q++]!;
     const points: Pt[] = [];
-    for (let k = 0; k < a.length; k += 2) points.push({ x: a[k]!, y: a[k + 1]! });
-    if (o.op === 1) return planPoly(points, true, sectionInk(i.tint));
-    if (o.op === 2) return planPoly(points, true, HOLE_INK);
-    // a dashed run: planDashes' item, its hidden gaps as the module gives them
-    return { shape: { kind: "polyline", points, closed: false, hidden: Array.from(o.hidden!) }, weight: DASH_INK.weight, fill: null };
-  });
-  return finish(i, parts, items, w.area);
+    for (let j = 0; j < nums; j += 2) points.push({ x: f[q + j]!, y: f[q + j + 1]! });
+    q += nums;
+    if (op === 1) items.push(planPoly(points, true, sectionInk(i.tint)));
+    else if (op === 2) items.push(planPoly(points, true, HOLE_INK));
+    else {
+      // a dashed run: planDashes' item, its hidden gaps as the module gives them
+      const nh = f[q++]!;
+      // a loop, not Array.from on a view (about 17 times slower)
+      const hidden: number[] = [];
+      for (let h = 0; h < nh; h++) hidden.push(f[q + h]!);
+      q += nh;
+      items.push({ shape: { kind: "polyline", points, closed: false, hidden }, weight: DASH_INK.weight, fill: null });
+    }
+  }
+  // the box round the solids, from the module (its flag, then min and max)
+  let bb: Bounds | null = null;
+  if (f[q++]) {
+    bb = { min: [f[q]!, f[q + 1]!, f[q + 2]!], max: [f[q + 3]!, f[q + 4]!, f[q + 5]!] };
+  }
+  return finish(i, parts, items, area, bb);
 }
 
-/** A column's geometry: building.wasm's op 3701 when it is in use, else (or when it hands the column over) columnGeometryTs. */
+/** A column's geometry: building.wasm's op 3701 on the fast lane when it is in use, else (or when it hands the column over) columnGeometryTs. */
 export function columnGeometry(i: ColumnInput): ColumnGeometry {
   if (!wasm.inUse()) return columnGeometryTs(i);
-  const out = wasm.call(3701, [columnNumbers(i)]);
+  const out = wasm.fast(3701, columnNumbers(i));
   if (out === NO_WASM) return columnGeometryTs(i);
-  return columnFromWire(out as WireColumn, i);
+  return columnFromFlat(out, i);
 }
 
 /** The module's column, strictly: throws where the module would hand the column to the TypeScript (for the check). */
 export function columnGeometryWasm(i: ColumnInput): ColumnGeometry {
-  return columnFromWire(wasm.strict(3701, [columnNumbers(i)]) as WireColumn, i);
+  return columnFromFlat(wasm.fast(3701, columnNumbers(i), true) as Float64Array, i);
 }

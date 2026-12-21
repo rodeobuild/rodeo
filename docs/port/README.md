@@ -52,14 +52,14 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 345 lines: 262 ✅, 0 🟡, 0 🟠, 0 ⬜, 83 ➖. **100% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet. **Weak points**: 86 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
+18 sections, 345 lines: 262 ✅, 0 🟡, 0 🟠, 0 ⬜, 83 ➖. **100% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet. **Weak points**: 81 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Weak points | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|---|
 | [Agents' drawing tools](agents.md) | 6 | 3 | 0 | 0 | 0 | 3 | 100% | 6 |  |  |
-| [Building objects](building.md) | 23 | 20 | 0 | 0 | 0 | 3 | 100% | 3 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Building objects](building.md) | 23 | 20 | 0 | 0 | 0 | 3 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 9 | 0 | 0 | 0 | 2 | 100% | 2 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
-| [Editing commands and calculators](commands.md) | 49 | 40 | 0 | 0 | 0 | 9 | 100% | 13 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Editing commands and calculators](commands.md) | 49 | 40 | 0 | 0 | 0 | 9 | 100% | 12 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Dimensions and measuring](dims.md) | 7 | 5 | 0 | 0 | 0 | 2 | 100% | 2 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [File formats (readers and writers)](formats.md) | 13 | 12 | 0 | 0 | 0 | 1 | 100% | 11 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Imports, exports and conversion placement](import.md) | 17 | 9 | 0 | 0 | 0 | 8 | 100% | 4 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
@@ -71,7 +71,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Site, terrain and site context](site.md) | 8 | 6 | 0 | 0 | 0 | 2 | 100% | 1 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 20 | 0 | 0 | 0 | 2 | 100% | 3 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Theatre and events](theatre.md) | 46 | 30 | 0 | 0 | 0 | 16 | 100% | 12 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
-| [2D drawing tools](tools2d.md) | 53 | 47 | 0 | 0 | 0 | 6 | 100% | 7 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [2D drawing tools](tools2d.md) | 53 | 47 | 0 | 0 | 0 | 6 | 100% | 6 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [3D modelling tools](tools3d.md) | 17 | 16 | 0 | 0 | 0 | 1 | 100% | 5 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Interface (stays TypeScript)](ui.md) | 12 | 0 | 0 | 0 | 0 | 12 | — |  |  |  |
 <!-- index:end -->

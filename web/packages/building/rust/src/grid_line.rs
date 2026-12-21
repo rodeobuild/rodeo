@@ -328,12 +328,32 @@ fn increment(label: &[u16]) -> Vec<u16> {
 /// nextGridLabel(label, skip): the label after `label`, stepping past any label holding a character of `skip` (not digits,
 /// not whitespace).
 fn next_grid_label(label: &[u16], skip: &str) -> Vec<u16> {
-    let avoid: Vec<char> = skip.chars().filter(|&c| !('0'..='9').contains(&c) && !js::trim(&c.to_string()).is_empty()).collect();
+    let avoid: Vec<char> = skip.chars().filter(|&c| avoids(c)).collect();
+    next_grid_label_avoiding(label, &avoid)
+}
+
+/// Whether a character of a skip string is avoided: not a digit and not whitespace.
+fn avoids(c: char) -> bool {
+    let mut b = [0u8; 4];
+    !('0'..='9').contains(&c) && !js::trim(c.encode_utf8(&mut b)).is_empty()
+}
+
+/// Whether `hay` holds the UTF-16 units of `c` in a row (JavaScript's `includes` for one character, no string made).
+fn holds(hay: &[u16], c: char) -> bool {
+    let mut b = [0u16; 2];
+    let needle = c.encode_utf16(&mut b);
+    hay.windows(needle.len()).any(|w| w == needle)
+}
+
+/// The label after `label`, stepping on while it holds a character of `avoid` the label itself doesn't (at most 1000 steps).
+/// With nothing to avoid (the usual case) the label is just its increment.
+fn next_grid_label_avoiding(label: &[u16], avoid: &[char]) -> Vec<u16> {
     let mut next = increment(label);
-    let label_str = String::from_utf16_lossy(label);
+    if avoid.is_empty() {
+        return next;
+    }
     for _ in 0..1000 {
-        let next_str = String::from_utf16_lossy(&next);
-        let hit = avoid.iter().any(|c| next_str.contains(*c) && !label_str.contains(*c));
+        let hit = avoid.iter().any(|&c| holds(&next, c) && !holds(label, c));
         if !hit {
             break;
         }
@@ -417,15 +437,19 @@ pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
                 }
                 label16.push(u as u16);
             }
-            let mut skip = String::new();
+            let mut avoid: Vec<char> = Vec::new();
             for &c in &input[1 + l..] {
                 match (c >= 0.0 && c.fract() == 0.0).then(|| char::from_u32(c as u32)).flatten() {
-                    Some(ch) => skip.push(ch),
+                    Some(ch) => {
+                        if avoids(ch) {
+                            avoid.push(ch);
+                        }
+                    }
                     None => return false,
                 }
             }
-            let next = next_grid_label(&label16, &skip);
-            if String::from_utf16(&next).is_err() {
+            let next = next_grid_label_avoiding(&label16, &avoid);
+            if !char::decode_utf16(next.iter().copied()).all(|r| r.is_ok()) {
                 return false;
             }
             out.extend(next.iter().map(|&u| u as f64));

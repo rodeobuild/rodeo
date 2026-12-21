@@ -105,11 +105,16 @@ pub fn build(l: f64, shape: i64, w: f64, d: f64, f: f64, web: f64, b: f64, slope
     pieces
 }
 
-fn read_in(input: &Value) -> Result<Vec<f64>, String> {
-    let a = input.at(0).nums().ok_or_else(|| to_typescript("the beam's numbers are a list of numbers"))?.to_vec();
+fn read_in_nums(a: &[f64]) -> Result<(), String> {
     if a.len() != 9 || a.iter().any(|x| !x.is_finite()) {
         return Err(to_typescript("the beam's numbers are not all finite"));
     }
+    Ok(())
+}
+
+fn read_in(input: &Value) -> Result<Vec<f64>, String> {
+    let a = input.at(0).nums().ok_or_else(|| to_typescript("the beam's numbers are a list of numbers"))?.to_vec();
+    read_in_nums(&a)?;
     Ok(a)
 }
 
@@ -140,6 +145,38 @@ fn beam(a: &[f64]) -> Value {
         kg = kg + (v / 1e9) * p.density;
     }
     Value::from(pieces_obj(&pieces).set("volume", total).set("kg", kg))
+}
+
+/// The fast lane (lib.rs `fast`), beam (op 1) on its numbers, the answer flat (beamGeometry's beamFromFlat reads it): the
+/// total volume, the weight, the piece count; each piece's role, material and face count; every face's corner count; every
+/// coordinate. false where the general call would refuse the numbers.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    if own != 1 || read_in_nums(input).is_err() {
+        return false;
+    }
+    let pieces = build(input[0], input[1] as i64, input[2], input[3], input[4], input[5], input[6], input[7], input[8] != 0.0);
+    let mut total = 0.0;
+    let mut kg = 0.0;
+    for p in &pieces {
+        let v = volume(&p.faces);
+        total = total + v;
+        kg = kg + (v / 1e9) * p.density;
+    }
+    out.extend_from_slice(&[total, kg, pieces.len() as f64]);
+    for p in &pieces {
+        out.extend_from_slice(&[p.role as f64, p.mat as f64, p.faces.len() as f64]);
+    }
+    for p in &pieces {
+        for f in &p.faces {
+            out.push(f.len() as f64);
+        }
+    }
+    for p in &pieces {
+        for f in &p.faces {
+            out.extend_from_slice(f);
+        }
+    }
+    true
 }
 
 /// The module's operations: op 1 is beam(numbers).
