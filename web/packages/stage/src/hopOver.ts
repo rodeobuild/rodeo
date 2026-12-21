@@ -62,6 +62,13 @@ export function straightPiecesTs(verts: readonly HopVertex[]): HopPiece[] {
 
 /** How far `p` lies from the piece from `a` to `b`. */
 export function distanceToPiece(p: Pt, a: Pt, b: Pt): number {
+  const out = wasm.call(1603, [Float64Array.of(p.x, p.y, a.x, a.y, b.x, b.y)]);
+  if (out === NO_WASM) return distanceToPieceTs(p, a, b);
+  return (out as Float64Array)[0];
+}
+
+/** distanceToPiece's TypeScript body (the one that runs without stage.wasm). */
+export function distanceToPieceTs(p: Pt, a: Pt, b: Pt): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
@@ -70,6 +77,18 @@ export function distanceToPiece(p: Pt, a: Pt, b: Pt): number {
 
 /** The hop's three points over `at` on `piece`, rising up the screen (or left on an upright piece) unless `down`. */
 export function hopPoints(piece: HopPiece, at: Pt, radius: number, down: boolean): [Pt, Pt, Pt] {
+  const out = wasm.call(1604, [Float64Array.of(piece.a.x, piece.a.y, piece.b.x, piece.b.y, at.x, at.y, radius, down ? 1 : 0)]);
+  if (out === NO_WASM) return hopPointsTs(piece, at, radius, down);
+  const f = out as Float64Array;
+  return [
+    { x: f[0], y: f[1] },
+    { x: f[2], y: f[3] },
+    { x: f[4], y: f[5] },
+  ];
+}
+
+/** hopPoints' TypeScript body (the one that runs without stage.wasm). */
+export function hopPointsTs(piece: HopPiece, at: Pt, radius: number, down: boolean): [Pt, Pt, Pt] {
   const len = Math.hypot(piece.b.x - piece.a.x, piece.b.y - piece.a.y);
   const d = { x: (piece.b.x - piece.a.x) / len, y: (piece.b.y - piece.a.y) / len };
   let n = { x: -d.y, y: d.x };
