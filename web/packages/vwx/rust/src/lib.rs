@@ -76,6 +76,7 @@
 //! 233  filletArcs(vertices, closed)                   geometry.ts        -> (FilletArc | null)[]
 //! 234  decodeShape(rec)                               geometry.ts        -> Shape | null
 //! 235  decodeShapes(recs)                             geometry.ts        -> (Shape | null)[] (the list, one call)
+//! 236  polylineOutlineFlat(xy, codes, closed)         geometry.ts        -> Float64Array (x, y pairs; 230 over typed arrays)
 //! 780 to 839: model.ts's helpers (slice 11a), see model_probe.rs
 //! 910 to 922: edit.ts's last free functions (slice 12c), see edit_free.rs (910 to 916 now, 917 to 922 for the rest)
 //! 920 to 925: edit.ts's record builders and readers over their records as data (slice 12d), see edit_stand.rs:
@@ -583,7 +584,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         300..=339 => return worksheet_items::call(op, &input),
         340..=419 => return formula_ops::call(op, &input),
         160..=199 => return decode::call(op, input),
-        200..=235 => return geometry::call(op, input),
+        200..=236 => return geometry::call(op, input),
         420..=499 => return encode_probe::call(op, &input),
         500..=599 | 1432 => return readers::call(op, &input),
         700..=719 => return held_doc::call(op, input),

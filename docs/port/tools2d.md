@@ -14,7 +14,7 @@ marker tools.
 
 ## Items
 
-- [ ] ⬜ **Polyline outline with fillets** — `web/src/app/tools/poly.ts` — — — — polylineOutline calls flattenPolyline in `web/packages/vwx/src/geometry.ts` (TS); every pointer move of polygon and polyline; freehand, select, cables and reshape previews use it
+- [x] ✅ **Polyline outline with fillets** — `web/src/app/tools/poly.ts` — vwx `web/packages/vwx/rust/src/geometry.rs` (op 236 polylineOutlineFlat; op 230 kept) — `web/packages/vwx/src/polylineOutlineWasm.check.ts` — polylineOutline (geometry.ts) crosses as two typed arrays per call and is routed for polygon, polyline, freehand, select, quarterArc; 20,003 polylines compared, 0 differences; slower than TypeScript, see Weak points
 - [x] ✅ **Revision cloud outline** — `web/src/app/tools/cloud.ts` — geom 35 (3501) — `web/packages/geom/src/cloudOutlineWasm.check.ts` — cloudOutline in `web/packages/geom/src/cloudOutline.ts` and `rust/src/cloud.rs`; the tool's preview and commit stay in the editor, and notes, site and paths call the same function
 - [x] ✅ **Marker tools** — `web/src/app/tools/markers.ts`, `web/src/app/tools/sectionLine.ts` — stage markerShapes 6501–6518 (module 65, marker_shapes.rs) — `web/packages/stage/src/markerShapesWasm.check.ts` — 5,400 seeded markers of all 18 kinds (degenerate ones too) equal to their TypeScript bodies to the bit, 0 handed back; the words the bubbles, labels and slopes show, the tools' pointer glue and the callout and pick glue stay TypeScript (➖ for those)
 - [x] ✅ **Freehand simplification** — `web/src/app/tools/freehand.ts` — geom 36 (3601) — `web/packages/geom/src/freehandWasm.check.ts` — simplifyPath in `web/packages/geom/src/freehand.ts` and `rust/src/freehand.rs`; strokeShape (its test and the shape object) stays in TypeScript and calls it; the pointer handling and overlay stay in the editor
@@ -73,6 +73,10 @@ marker tools.
 - Photometer grid: gridFromClicks 0.82 µs module against 0.10 µs TypeScript, inDrawing 0.66 against 0.05 (per pointer move). Kept routed for parity.
 - Hop over: distanceToPiece 7.2 µs module against 0.06 µs TypeScript (per call; the pointer loop runs it once per piece). Kept routed for parity.
 - Marker tools: a section marker 5.0 µs module against 1.6 µs TypeScript, a slope dimension 2.4 µs against 0.5 (the per-call crossing costs more than the short geometry). Kept routed for parity.
+- Polyline outline (op 236, routed; warm, µs a call, TypeScript then module): 4 vertices 1.62 then 2.48; 12 vertices
+  2.84 then 4.12; 100 vertices 16.80 then 20.55. The flatten is short, so the call's two typed arrays and the copy
+  back out cost more than it saves. Kept routed for parity; the lever is a whole-gesture call (one module call per
+  drawn shape, not per move) or a cached outline per unchanged vertex list.
 
 ## Notes
 

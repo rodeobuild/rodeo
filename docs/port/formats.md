@@ -1,6 +1,6 @@
 # File formats (readers and writers)
 
-Claimed by: —
+Claimed by: worktree-agent-ae1b254569ecf543d
 Paths: `web/packages`
 Crates: every format package has its own crate (`npx tsx scripts/rust.ts check` lists them: 79 modules).
 
@@ -33,6 +33,22 @@ doesn't apply.
   RUST-COVERAGE.md); the hot spots above are most of the TypeScript.
 - Export PDF and DXF: the first export on a fresh page waits for the dialog's warm-up (the held copy and object index,
   70 to 112 ms on a 50 MB drawing).
+- Record type lookups (`get type`, line 1, not yet done): the getter returns a field, so the cost is the object walk.
+  Node micro-benchmark over 147,423 Rec objects, 50 passes: `rec.type` 45 to 49 ms, a flat Uint8Array of the types
+  5.7 to 7.0 ms (about 8 times per read). The lever is real, but the flat array must be kept per record list
+  (keyed on the revision) and about 72 whole-list scans (`recChunks.find/filter` by type in edit.ts) rewritten to
+  read it by index. Not done.
+- Record splicing (line 3, not ported): splicedRecs already splices flat on its fallback path (`flat.concat`,
+  `Chunked.of`); the rest is a WeakMap from each record's data array to its Rec, keyed on JavaScript identity, which
+  Rust cannot hold.
+- Object info (line 4, not ported): info_ builds one ObjectInfo object per record; the objects are the cost (RUST.md:
+  objects cost what the TypeScript spends making them). Caching per Rec would need invalidation on names, classes,
+  layers and the matrix. Not done.
+- Records attached on import (line 2, not ported): the Rust batch (op 1120) already writes the values; the 58 ms left
+  is the per-object Rec lookups, children scans and plan calls in edit.ts attachRecords. Not done.
+- Model walk and object index (line 5, left 🟠): the index's visit (model.ts, about line 2188) makes an ObjectInfo per
+  record in TypeScript, so a routed walk must build the objects in Rust too or it loses; op 1092 needs the held copy
+  warmed. Not done.
 
 ## Notes
 
