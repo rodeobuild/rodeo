@@ -865,6 +865,13 @@ function filletBend(prev: Vertex, v: Vertex, next: Vertex, prevBends: boolean, n
  * its other vertices, an open polyline's ends, and fillets whose edges run straight on.
  */
 export function filletArcs(vertices: readonly { p: Pt; kind: VertexKind; radius?: number }[], closed: boolean): (FilletArc | null)[] {
+  // one call per redraw: the vertices cross as objects, the arcs come back as objects too (op 233)
+  const out = wasm.call(233, [vertices, closed]);
+  return out === NO_WASM ? filletArcsTs(vertices, closed) : (out as (FilletArc | null)[]);
+}
+
+/** filletArcs's TypeScript body (the fallback when the module is not in use). */
+export function filletArcsTs(vertices: readonly { p: Pt; kind: VertexKind; radius?: number }[], closed: boolean): (FilletArc | null)[] {
   const verts = vertices.map((v) => ({ p: v.p, kind: VERTEX_CODE[v.kind], visible: true, radius: v.radius ?? 0 }));
   const n = verts.length;
   const end = (i: number) => !closed && (i === 0 || i === n - 1);

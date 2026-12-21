@@ -42,6 +42,8 @@ import {
   viewportScale,
 } from "./geometry.ts";
 import { Rec } from "./records.ts";
+import { turnPoint3D, turnPointsFlat, type Turn3D } from "./turn3d.ts";
+export { turnPoint3D, type Turn3D };
 import { IMAGE_FRAME, WORKSHEET_IMAGE } from "./worksheet.ts";
 import type { Affine, BBox, NewShape, Pt, TextStyle, VertexKind } from "./types.ts";
 
@@ -666,22 +668,9 @@ export function turnBodyPoints(d: Uint8Array, f: (p: readonly number[]) => numbe
   for (let o = at[0]; o + 24 <= at[1]; o += 24) f([f64(d, o), f64(d, o + 8), f64(d, o + 16)]).forEach((v, k) => setF64(d, o + 8 * k, v));
 }
 
-/** A turn in 3D, as Rotate 3D gives it: `rows` the 3 × 3 matrix (unit rows at right angles), about the point `centre`. */
-export interface Turn3D {
-  readonly rows: readonly (readonly number[])[];
-  readonly centre: readonly number[];
-}
-
 /** A direction (x, y, z) turned by t. */
 function turnDirection(t: Turn3D, v: readonly number[]): number[] {
   return t.rows.map((r) => clean(r[0] * v[0] + r[1] * v[1] + r[2] * v[2]));
-}
-
-/** A point (x, y, z) carried round t's centre. */
-export function turnPoint3D(t: Turn3D, p: readonly number[]): number[] {
-  const c = t.centre;
-  const q = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
-  return t.rows.map((r, i) => r[0] * q[0] + r[1] * q[1] + r[2] * q[2] + c[i]);
 }
 
 /** The three axis rows and the offset of a placement at `rows` and `offset` turned by t; false, d untouched, when they aren't readable. */
@@ -717,13 +706,21 @@ export function turnPoints3D(d: Uint8Array, type: number, t: Turn3D): boolean {
   if (!pts?.n) return false;
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
+  // the points cross as one flat list (turnPointsFlat, op 1466); each point's bytes are its own, so reading them all first is the same
+  const xyz = new Float64Array(3 * pts.n);
   for (let i = 0; i < pts.n; i++) {
     const at = pts.at + pts.size * i;
-    turnPoint3D(t, [f64(d, at), f64(d, at + 8), f64(d, at + 16)]).forEach((v, k) => {
+    xyz.set([f64(d, at), f64(d, at + 8), f64(d, at + 16)], 3 * i);
+  }
+  const moved = turnPointsFlat(xyz, t);
+  for (let i = 0; i < pts.n; i++) {
+    const at = pts.at + pts.size * i;
+    for (let k = 0; k < 3; k++) {
+      const v = moved[3 * i + k];
       setF64(d, at + 8 * k, v);
       lo[k] = Math.min(lo[k], v);
       hi[k] = Math.max(hi[k], v);
-    });
+    }
   }
   if (d.length >= BOX3D + 48 && Math.abs(f64(d, BOX3D + 16)) < NO_BOUNDS) [...hi, ...lo].forEach((v, k) => setF64(d, BOX3D + 8 * k, v));
   const box = planBounds(d, type);

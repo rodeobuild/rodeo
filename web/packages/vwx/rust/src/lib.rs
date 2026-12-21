@@ -128,6 +128,10 @@
 //! 1220 to 1227: splice.ts (spanOfRuns, joinSpans, transformSplice, inOrder, based, sequenced, joinRuns, transformRuns), see splice.rs
 //! 1290: simplify.ts (keptVertices), see simplify_kept.rs
 //! 1300: meshSimplify.ts (meshTriangleCount), see mesh_simplify.rs
+//! 1464: radiusPolyline.ts (radiusVertices), see radius_polyline.rs
+//! 1465: edit.ts's helixPoints (the helix spiral, sweep.ts), see edit_sweep.rs
+//! 1466: turn3d.ts (turnPointsFlat: Rotate 3D's points carried round a turn), see turn3d.rs
+//! 1467, 1468: wallJoin.ts (wallCrossing, wallTeeAt: the trim maths of Join Walls), see wall_join.rs
 //! 1310 to 1313: lightingDevice.ts (colorOfRgb, rgbOfColor, deviceAxis, panTiltFor), see lighting_device.rs
 //! 1320 to 1323 and 1433: textureEdit.ts (parseRgb, channelScale, checkShaderValue, withF64; 1433 withF64 for a list of records), see texture_edit.rs
 //! 1350: drawOrder.ts (sortByDrawOrder's permutation), see draw_order.rs
@@ -298,6 +302,9 @@ pub mod picture_fit;
 pub mod mesh_place_parts;
 pub mod simplify_kept;
 pub mod mesh_simplify;
+pub mod radius_polyline;
+pub mod turn3d;
+pub mod wall_join;
 pub mod lighting_device;
 pub mod texture_edit;
 pub mod draw_order;
@@ -601,7 +608,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1119 => return params_flat::call_flat(&input),
         1120 => return params_batch::call_batch(&input),
         940..=999 => return model3d_build::call(op, &input),
-        869..=874 => return edit_sweep::call(op, &input),
+        869..=874 | 1465 => return edit_sweep::call(op, &input),
         875..=909 => return edit_solids::call(op, &input),
         920..=925 => return edit_stand::call(op, &input),
         917..=918 => return edit_section::call(op, &input),
@@ -668,6 +675,9 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1450 => return wall_rework::call(op, &input),
         1460 | 1461 => return compare_units::call(op, &input),
         1462 | 1463 => return branch_merge::call(op, &input),
+        1464 => return radius_polyline::call(op, &input),
+        1466 => return turn3d::call(op, &input),
+        1467 | 1468 => return wall_join::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)
