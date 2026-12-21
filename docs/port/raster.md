@@ -20,7 +20,7 @@ distort, other), then the selection and retouch tools.
 - [x] ✅ **Stylize filters** — `web/src/app/raster/filters/stylize.ts` — raster ops 3301 to 3308 (module 33, `rust/src/filters_stylize.rs`; Diffuse, Emboss, Find Edges, Oil Paint, Solarize, Tiles, Trace Contour, Wind) — `web/packages/raster/src/filters/stylizeWasm.check.ts` — 1,825 cases, 0 differences; 2048 × 2048: diffuse 139 → 28 ms, emboss 34 → 30, find edges 340 → 145, oil paint 1197 → 432, solarize 42 → 10, tiles 49 → 39, trace contour 164 → 50, wind 209 → 115
 - [x] ✅ **Distort filters** — `web/src/app/raster/filters/distort.ts` — raster ops 3401 to 3407 (module 34, `rust/src/filters_distort.rs`; Pinch, Polar Coordinates, Ripple, Spherize, Twirl, Wave, ZigZag; Wave's generator sums stay in TypeScript, O(generators × (w + h))) — `web/packages/raster/src/filters/distortWasm.check.ts` — 3,300 cases, 0 differences; 2048 × 2048: pinch 315 → 119 ms, polar 319 → 148, ripple 286 → 175, spherize 357 → 153, twirl 332 → 148, wave 338 → 252, zigzag 377 → 174
 - [x] ✅ **Other filters** — `web/src/app/raster/filters/other.ts` — raster ops 3501 to 3505 (module 35, `rust/src/filters_other.rs`; Custom, High Pass combination (the blur is convolve's, routed already), HSB/HSL, Maximum and Minimum, Offset; the grid dialog stays in the editor) — `web/packages/raster/src/filters/otherWasm.check.ts` — 1,750 cases, 0 differences; 2048 × 2048: custom 678 → 313 ms, high pass r10 463 → 376, hsb 84 → 91 (slower, see Weak points), maximum square r5 1308 → 451, minimum round r5 6695 → 1842, offset wrap 63 → 44
-- [ ] ⬜ **Colour modes** — `web/src/app/raster/adjust/mode.ts` — — — — per-pixel conversions; 248 lines
+- [x] ✅ **Colour modes** — `web/src/app/raster/adjust/mode.ts` — raster op 3601 to 3603 (module 36, `rust/src/mode.rs`) — `web/packages/raster/src/adjust/modeWasm.check.ts` — the maths moved to `packages/raster/src/adjust/mode.ts`; the editor file re-exports it; 6,300 cases, 0 differences
 - [ ] ⬜ **Pixel selection tools** — `web/src/app/raster/select/tool.ts` — — — — mask building per gesture (flood and soften are package calls); 787 lines
 - [ ] ⬜ **Scripted pixel steps** — `web/src/app/raster/scripted.ts` — — — — per-pixel steps for scripts; 367 lines
 - [ ] ⬜ **Retouch and heal** — `web/src/app/raster/paint/retouchHeal.ts` — — — — per brush step (healBlend and inpaint are package calls); 258 lines
@@ -28,6 +28,10 @@ distort, other), then the selection and retouch tools.
 - [x] ✅ **Render layers' unpremultiply** — `web/src/features/render/passes.ts` — raster op 1906 — `web/packages/raster/src/unpremultiplyWasm.check.ts` — 1,024 × 768 in 0.77 ms against 1.95
 
 ## Weak points
+
+- Colour modes, 2048 × 2048, TypeScript ms against module ms (warm, best of two): Bitmap diffusion 37.8 against 45.5 (the
+  Float32 plane rounded on every store, and a Vec per call, not yet tuned); halftone 31.9 against 32.0 (level, not tuned); threshold 42.8 against 13.7; pattern 59.5 against 17.7; indexed local 8 colours 279 against 115; indexed
+  web diffusion 426 against 93; indexed uniform 64 pattern 1256 against 448.
 
 - Blur, edge-aware (Smart Blur normal, Surface Blur, `edgeAwareBlur`, op 3004): the module is slower than the TypeScript,
   2048 × 2048 at radius 3 1.6 times (4981 ms against 3050) and at radius 100 1.6 times (5818 against 3649). Cause not yet
