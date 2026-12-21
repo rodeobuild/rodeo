@@ -63,6 +63,8 @@ doesn't apply.
   is the per-object Rec lookups, children scans and plan calls in edit.ts attachRecords. Not done.
 - Object index and model walk (lines 4 and 5, ✅): the whole build walk runs in the module (op 1471) and fills the TypeScript structures from flat arrays; the lists, lookups and class counts are still built in TypeScript (objectIndex.ts whole, the adder). Only with the held copy open (warm-up opens it; a cold drawing walks in TypeScript). Measured 2026-12-21 on the largest public sample: 0.7 ms TypeScript whole build against 0.5 ms module-filled, warm, best of three. Kept routed for parity; a lever is to build the per-id lookups in Rust too.
 
+- Worksheet text decode (routed 2026-12-21 with no gate, parity first): readWorksheetFile now decodes every text file in worksheet op 4 and finds a CSV's separator in op 3, so its unwarmed first call loses below its own 30,000-character gate (10 rows: 1.64 ms against 0.51 TypeScript; 400 rows: 2.81 against 1.90). Warmed (the editor warms worksheet when a CSV dialog opens) it wins (0.29 to 0.59 ms). worksheetRoute.check.ts logs these as weak points and still fails a warmed loss.
+
 - Mesh simplify records (line 2, ported): readMesh (op 1301) hands 40,000 face records across as separate Bytes, which costs more than the read: 5.4 ms module against 4.2 TypeScript at 20,000 vertices and 40,000 faces (warm, 5 runs). The head (op 1302) is 4 to 5 times faster. A lever: one concatenated Uint8Array with the face offsets, not a list of Bytes. Not done.
 
 ## Notes
