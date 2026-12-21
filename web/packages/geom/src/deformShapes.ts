@@ -37,6 +37,12 @@ export function anyAcross(axis: Vec3): Vec3 {
 
 /** The height off the plane of whatever's farthest from it, with its sign; 1 when everything is on the plane. */
 export function farHeight(points: readonly Vec3[], frame: Frame): number {
+  const out = wasm.call(1311, [Float64Array.from(points.flat()), Float64Array.from([...frame.center, ...frame.axis])]);
+  if (out === NO_WASM) return farHeightTs(points, frame);
+  return out as number;
+}
+
+export function farHeightTs(points: readonly Vec3[], frame: Frame): number {
   let far = 0;
   for (const p of points) {
     const h = dot(sub(p, frame.center), frame.axis);
@@ -318,8 +324,35 @@ export function deformedAroundTs(face: SolidFace, around: ReadonlySet<number>, m
   return flatOf(cut.points.map((p, v) => (moving.has(v) ? map(p) : p)), cut.triangles);
 }
 
+/** The lowest height (at most 0) of the faces' points that `around` holds, against the plane through `center` with `normal`. */
+export function twistFaceLow(face: SolidFace, around: ReadonlySet<number>, center: Vec3, normal: Vec3): number {
+  const { mesh } = face;
+  const out = wasm.call(1313, [
+    Float64Array.from(mesh.points.flat()),
+    Float64Array.from(mesh.triangles.flat()),
+    Float64Array.from(mesh.triangles.map((_, i) => (around.has(i) ? 1 : 0))),
+    Float64Array.from(center),
+    Float64Array.from(normal),
+  ]);
+  if (out === NO_WASM) return twistFaceLowTs(face, around, center, normal);
+  return out as number;
+}
+
+export function twistFaceLowTs(face: SolidFace, around: ReadonlySet<number>, center: Vec3, normal: Vec3): number {
+  const { mesh } = face;
+  let low = 0;
+  for (const i of around) for (const v of mesh.triangles[i]) low = Math.min(low, dot(sub(mesh.points[v], center), normal));
+  return low;
+}
+
 /** The size of what's being deformed, the corner to corner of its box. */
 export function sizeOfPoints(points: readonly Vec3[]): number {
+  const out = wasm.call(1312, [Float64Array.from(points.flat())]);
+  if (out === NO_WASM) return sizeOfPointsTs(points);
+  return out as number;
+}
+
+export function sizeOfPointsTs(points: readonly Vec3[]): number {
   const low = [Infinity, Infinity, Infinity];
   const high = [-Infinity, -Infinity, -Infinity];
   for (const p of points) {

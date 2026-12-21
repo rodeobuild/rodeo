@@ -15,7 +15,7 @@ attrmap3d, then chain extrude.
 - [x] ✅ **Push/Pull** — `web/src/app/tools/pushPull.ts` — geom 30 (3003–3005) — `web/packages/geom/src/solidToolsWasm.check.ts` — ring lines, slabs, above-layer test
 - [x] ✅ **Solid Edit** — `web/src/app/tools/solidEdit.ts` — geom 30 (3006–3007) — `web/packages/geom/src/solidToolsWasm.check.ts` — edge picks, sheet lines; op 3007 hands 220 of 3,000 made-up cases back to TypeScript
 - [x] ✅ **Attribute mapping on solids** — `web/src/app/tools/attrmap3d.ts` — geom 41 (4101–4105) — `web/packages/geom/src/attrmap3dWasm.check.ts` — frameOf, coords, uvOf; dragChange (a whole move, scale or turn commit in one call); tileFromHit (the picked tile in one call). The tool has no loop over a solid's faces (it maps the one tile picked), so the per-face loops the brief named are not here; the drag preview's per-corner transform stays TypeScript (3 points a frame)
-- [ ] 🟡 **Deform** — `web/src/app/tools/deform.ts` — geom deformShapes deformed, deformedAround — `web/packages/geom/src/deformShapesWasm.check.ts` — the tool's own TS not yet read in full
+- [ ] 🟡 **Deform** — `web/src/app/tools/deform.ts` — geom deformShapes deformed, deformedAround, farHeight, sizeOfPoints, twistFaceLow (ops 1311–1313) — `web/packages/geom/src/deformShapesWasm.check.ts`, `web/packages/geom/src/deformSumsWasm.check.ts` — left in TS: the Twist Face preview's edge list (previewBase), the protractor ring (48 steps of sin and cos, every pointer move), the bend's frame and spec glue (bendOf, mapFor, frameOf) and mappedLines' per-point closure
 - [ ] 🟡 **Solid analysis** — `web/src/app/tools/analysis.ts` — geom analysisShapes — `web/packages/geom/src/analysisShapesWasm.check.ts` — the tool's own TS not yet read in full
 - [ ] 🟡 **Chain extrude** — `web/src/app/tools/chainExtrude.ts` — geom chainExtrudeShapes chainSolids 901 — `web/packages/geom/src/chainExtrudeShapesWasm.check.ts` — chainPath, chainPlan, chainSections, chainRibs, ribTriangles (~150 lines) on every plan preview; the face flatten loop
 - [ ] 🟡 **Loft surface** — `web/src/app/tools/loftSurface.ts` — geom loftShapes — `web/packages/geom/src/loftShapesWasm.check.ts` — curveUnder (screen-distance scan over every curve segment per pointer move) and aligned
@@ -34,6 +34,10 @@ attrmap3d, then chain extrude.
 
 - Attribute mapping's dragChange: 27 ms against 5.5 for 20,000 commits (about 1.3 µs of boundary crossing per call; the
   arithmetic itself is a few dozen flops). Once per drag release, so it does not matter in use; left as it is for parity.
+- Deform's farHeight and sizeOfPoints over 20,000 points: about 200 ms against 12 in TypeScript (the points cross as one
+  Float64Array of 60,000 numbers on each call; where the rest of the time goes is not measured yet). Both run on every
+  pointer move while a Deform is set, so this is a real cost in use; kept for parity, to be looked at next: the points
+  could be handed over once per pick and the sum done on the module's side.
 
 ## Notes
 
