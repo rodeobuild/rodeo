@@ -20,6 +20,8 @@ pub mod effects;
 pub mod layer;
 pub mod layers;
 pub mod quantise;
+pub mod png_rows;
+pub mod auto_level;
 pub mod packbits;
 pub mod paint;
 pub mod read;
@@ -46,6 +48,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         11 => image_effects::apply_effects(input),
         12 => quantise::quantise_op(&input),
         13 => clear::has_clear(&input),
+        14 => png_rows::filter_rows_op(&input),
+        15 => auto_level::auto_level_op(&input),
         4 => match input.as_bytes() {
             Some(bytes) => read::read_psd(bytes),
             None => Err(rodeo_format::wasm::to_typescript("the file is not bytes")),

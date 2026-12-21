@@ -4,6 +4,7 @@
 
 import { crc32 } from "@rodeo.build/vwx/bytes";
 import { quantise, type Indexed } from "@rodeo.build/psd/quantise";
+import { filterRows } from "@rodeo.build/psd/pngRows";
 
 // the palette cut is in @rodeo.build/psd (quantise.ts, psd.wasm once started); the PNG writing stays here
 export { quantise, type Indexed };
@@ -18,28 +19,8 @@ async function zlib(raw: Uint8Array): Promise<Uint8Array> {
 export async function indexedPng(picture: Indexed, width: number, height: number): Promise<Uint8Array> {
   const { palette, indices } = picture;
   const colours = palette.length / 4;
-  const raw = new Uint8Array((width + 1) * height);
-  for (let y = 0; y < height; y++) {
-    const row = y * (width + 1);
-    const plain = indices.subarray(y * width, (y + 1) * width);
-    // Up filtering only when it leaves smaller numbers than the row itself, which deflate packs tighter
-    let up = 0;
-    let none = 0;
-    if (y > 0) {
-      const above = indices.subarray((y - 1) * width, y * width);
-      for (let x = 0; x < width; x++) {
-        up += (plain[x] - above[x] + 256) & 255 ? 1 : 0;
-        none += plain[x] ? 1 : 0;
-      }
-    }
-    if (y > 0 && up < none) {
-      const above = indices.subarray((y - 1) * width, y * width);
-      raw[row] = 2;
-      for (let x = 0; x < width; x++) raw[row + 1 + x] = (plain[x] - above[x]) & 255;
-    } else {
-      raw.set(plain, row + 1);
-    }
-  }
+  // the rows, Up-filtered where that packs tighter (the loop is in @rodeo.build/psd, psd.wasm once started)
+  const raw = filterRows(indices, width, height);
   const chunk = (type: string, data: Uint8Array): Uint8Array => {
     const out = new Uint8Array(12 + data.length);
     const dv = new DataView(out.buffer);
