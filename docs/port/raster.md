@@ -24,7 +24,7 @@ distort, other), then the selection and retouch tools.
 - [ ] ⬜ **Pixel selection tools** — `web/src/app/raster/select/tool.ts` — — — — mask building per gesture (flood and soften are package calls); 787 lines
 - [ ] ⬜ **Scripted pixel steps** — `web/src/app/raster/scripted.ts` — — — — per-pixel steps for scripts; 367 lines
 - [x] ✅ **Retouch and heal** — `web/src/app/raster/paint/retouchHeal.ts` — raster op 3701 to 3705 (module 37, `rust/src/retouch.rs`) — `web/packages/raster/src/paint/retouchHealWasm.check.ts` — the dab, Red Eye and mover passes move to `packages/raster/src/paint/retouchHeal.ts`; a dab goes to the module as the window it touches; healBlend and inpaint stay package calls; 1,614 compared, 0 differences
-- [ ] ⬜ **Perspective crop** — `web/src/app/raster/perspectiveCrop.ts` — — — — resampling on Apply; 330 lines
+- [x] ✅ **Perspective crop** — `web/src/app/raster/perspectiveCrop.ts` — raster op 1101 (module 11, `rust/src/perspective.rs`, through warpRaster; already in Rust) — `web/packages/raster/src/perspectiveWasm.check.ts` — the editor file is the tool, its shape and its UI; Apply's resample is warpRaster, routed before this session, so nothing new moved; 1,536 compared, 0 mismatches
 - [x] ✅ **Render layers' unpremultiply** — `web/src/features/render/passes.ts` — raster op 1906 — `web/packages/raster/src/unpremultiplyWasm.check.ts` — 1,024 × 768 in 0.77 ms against 1.95
 
 ## Weak points
