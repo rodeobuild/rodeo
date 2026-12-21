@@ -20,7 +20,7 @@ marker tools.
 - [x] ✅ **Freehand simplification** — `web/src/app/tools/freehand.ts` — geom 36 (3601) — `web/packages/geom/src/freehandWasm.check.ts` — simplifyPath in `web/packages/geom/src/freehand.ts` and `rust/src/freehand.rs`; strokeShape (its test and the shape object) stays in TypeScript and calls it; the pointer handling and overlay stay in the editor
 - [ ] ⬜ **Site surface pick and contour labels** — `web/src/app/tools/siteSculpt.ts`, `web/src/app/tools/siteLabels.ts` — — — — surfaceElement scans every triangle per pointer move; labelsAlong per click (both in `web/packages/site/src/siteModelShapes.ts`)
 - [x] ✅ **Grip reshape** — `web/src/app/tools/select.ts` — geom appShapes 1103, 1104, 1105, 1106, edgesOf, bridgeEdges, snapPointsOf — `web/packages/geom/src/appShapesReshapeWasm.check.ts` — reshape() in `web/packages/geom/src/appShapes.ts`: the rectangle and arc maths (reshapeRectBox, reshapeArcMath) run in `rust/src/app_maths.rs`; the polygon and polyline vertex splice and the line stay TypeScript, having no arithmetic; textLines and setVertexKind stay TypeScript
-- [ ] 🟡 **Double lines** — `web/src/app/tools/doubleline.ts` — geom offsetPolyline — `web/packages/geom/src/geomWasm.check.ts` — foldsBack and ring (TS joinHoles in surfaceBooleans) per pointer move
+- [x] ✅ **Double lines** — `web/src/app/tools/doubleline.ts` — geom offsetPolyline, 37 (3701, 3702) — `web/packages/geom/src/doubleLineWasm.check.ts` — foldsBack and ringOrder (the ring's choice of outer outline and hole direction) in `web/packages/geom/src/doubleLine.ts` and `rust/src/double_line.rs`; ringOf joins the hole in with joinHoles, which stays TypeScript (surfaceBooleans.ts)
 - [ ] 🟡 **Trim** — `web/src/app/tools/trim.ts` — geom trimPlan held, cutting — `web/packages/geom/src/trimPlanHeldWasm.check.ts` — trimPlanTs fallback, pathOf and pathOutline glue per hover
 - [ ] 🟡 **Photometer grid** — `web/src/app/tools/photometer.ts` — stage photometerShapes 2001 — `web/packages/stage/src/photometerShapesWasm.check.ts` — gridFromClicks, gridProblem, inDrawing, tiltOfOffset per pointer move
 - [ ] 🟡 **Hop over** — `web/src/app/tools/hopOver.ts` — stage hopOver hopArc, straightPieces — `web/packages/stage/src/hopOverWasm.check.ts` — distanceToPiece, hopPoints, hopRefusal, withHop per pointer move
@@ -65,6 +65,7 @@ marker tools.
 
 ## Weak points
 
+- Double lines, ringOrder on two outlines of 10,000 points: TypeScript 89 us, module 101 us. The module is level, and the pack costs as much as the areas; kept for parity.
 - Grip reshape, a rectangle: TypeScript 793 ns, module 807 ns. The module is no faster for a four-corner test; kept for parity.
 - Custom shape boundsOf, 2,000 points: TypeScript 3.5 us, module 64 us. The points are packed into a Float64Array per call, which costs more than the bounds; kept for parity, not yet profiled.
 - Revision cloud outline, 20 corners at arc 6: TypeScript 42 µs, module 56 µs. Kept for parity; the call packs the outline and unpacks the points, and nothing is profiled yet.
