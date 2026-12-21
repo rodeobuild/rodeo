@@ -1,7 +1,7 @@
 // Merging a branch: a merge request's branch into Main, or Main into the open branch (File ›
-// Branches › Update from Main…). The common ancestor, Main and the branch are fetched and split
-// into units; the user settles the changes both sides made; the merged drawing is checked to open
-// again, then written as a new version. The merge runs here, in the browser (merge.ts); the server
+// Branches › Update from Main…). The common ancestor, Main and the branch are fetched; the user settles
+// the changes both sides made; the merged drawing is checked to open again, then written as a new
+// version. The merge is mergeDocuments (merge.ts), which runs in the vwx module; the server
 // checks the heads it was merged from and refuses a write over a newer one, which merges again.
 
 import { h, nextPaint } from "../../app/dom.ts";
@@ -19,8 +19,7 @@ import { revealObject } from "../search/select.ts";
 import { branches, mergeRequests } from "./api.ts";
 import type { ChangeKind } from "./diff.ts";
 import { familyState, loadFamily } from "./family.ts";
-import { type Choice, type Conflict, type MergeResult, mergeUnits } from "./merge.ts";
-import { readUnits } from "./units.ts";
+import { type Choice, type Conflict, type MergeResult, mergeDocuments } from "./merge.ts";
 import { MAIN_NAME, type MergeRequest } from "./wire.ts";
 
 /** Larger drawings are not merged in the browser yet. */
@@ -135,13 +134,7 @@ async function mergeLoop(dir: Direction): Promise<void> {
       return;
     }
 
-    const split = await working("Reading the drawings…", () => ({
-      base: readUnits(baseBytes),
-      into: readUnits(into.bytes),
-      from: readUnits(from.bytes),
-    }));
-    if (!split) return;
-    let result = await working("Merging…", () => mergeUnits(split.base, split.into, split.from, choices));
+    let result = await working("Merging…", () => mergeDocuments(baseBytes, into.bytes, from.bytes, choices));
     if (!result) return;
 
     if (result.conflicts.some((c) => !choices.has(c.key))) {
@@ -149,7 +142,7 @@ async function mergeLoop(dir: Direction): Promise<void> {
       if (!picked) return;
       choices = picked.choices;
       plan = { deleteBranch: picked.deleteBranch };
-      result = await working("Merging…", () => mergeUnits(split.base, split.into, split.from, choices));
+      result = await working("Merging…", () => mergeDocuments(baseBytes, into.bytes, from.bytes, choices));
       if (!result) return;
     } else if (!plan) {
       // no clashes: the summary is the one confirmation (asked once, not again on a retry)

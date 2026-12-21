@@ -56,11 +56,11 @@ export function mergeDocuments(base: Uint8Array, ours: Uint8Array, theirs: Uint8
 
 /** mergeDocuments in TypeScript: the module's fallback. */
 export function mergeDocumentsTs(base: Uint8Array, ours: Uint8Array, theirs: Uint8Array, choices?: ReadonlyMap<string, Choice>): MergeResult {
-  return mergeUnits(readUnits(base), readUnits(ours), readUnits(theirs), choices);
+  return mergeUnitsTs(readUnits(base), readUnits(ours), readUnits(theirs), choices);
 }
 
-/** mergeDocuments on drawings already split into units (the editor reuses them across retries). */
-export function mergeUnits(B: Units, O: Units, T: Units, choices: ReadonlyMap<string, Choice> = new Map()): MergeResult {
+/** mergeDocuments in TypeScript on drawings already split into units: the fallback body, and the check's reference. */
+export function mergeUnitsTs(B: Units, O: Units, T: Units, choices: ReadonlyMap<string, Choice> = new Map()): MergeResult {
   const notes: string[] = [];
   const conflicts: Conflict[] = [];
   const conflictAt = new Map<string, Conflict>();
