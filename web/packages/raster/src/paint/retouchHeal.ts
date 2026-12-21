@@ -44,13 +44,25 @@ function rectOf(b: { x0: number; y0: number; x1: number; y1: number }): PixelRec
   return { x: b.x0, y: b.y0, w: b.x1 - b.x0 + 1, h: b.y1 - b.y0 + 1 };
 }
 
+/**
+ * The same bytes of a picture-sized array as a Uint8Array, so a window is copied row by row with set (a memory copy). An
+ * element loop costs about 3 times as much, and a set between a Uint8ClampedArray and a Uint8Array converts element by element.
+ */
+function bytesOf(a: { [n: number]: number }): Uint8Array | null {
+  if (a instanceof Uint8Array) return a;
+  if (a instanceof Uint8ClampedArray) return u8(a);
+  return null;
+}
+
 /** The pixels of a picture-sized array of `bpp` bytes a pixel, inside a window, copied out. */
 function cut(a: ArrayLike<number>, bpp: number, picW: number, win: Win): Uint8Array {
   const out = new Uint8Array(win.w * win.h * bpp);
   const row = win.w * bpp;
+  const src = bytesOf(a as { [n: number]: number });
   for (let y = 0; y < win.h; y++) {
     const s = ((win.y + y) * picW + win.x) * bpp;
-    for (let k = 0; k < row; k++) out[y * row + k] = a[s + k];
+    if (src) out.set(src.subarray(s, s + row), y * row);
+    else for (let k = 0; k < row; k++) out[y * row + k] = a[s + k];
   }
   return out;
 }
@@ -58,9 +70,11 @@ function cut(a: ArrayLike<number>, bpp: number, picW: number, win: Win): Uint8Ar
 /** Writes `part` (cut's layout) back into the picture-sized array. */
 function put(a: { [n: number]: number }, bpp: number, picW: number, win: Win, part: Uint8Array): void {
   const row = win.w * bpp;
+  const dst = bytesOf(a);
   for (let y = 0; y < win.h; y++) {
     const s = ((win.y + y) * picW + win.x) * bpp;
-    for (let k = 0; k < row; k++) a[s + k] = part[y * row + k];
+    if (dst) dst.set(part.subarray(y * row, y * row + row), s);
+    else for (let k = 0; k < row; k++) a[s + k] = part[y * row + k];
   }
 }
 

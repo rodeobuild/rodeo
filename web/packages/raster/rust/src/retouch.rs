@@ -14,6 +14,8 @@
 use rodeo_format::js;
 use rodeo_format::Value;
 
+use crate::paint_basic::tip_weight_xy;
+
 /// A Uint8ClampedArray store.
 fn clamp8(v: f64) -> u8 {
     if v.is_nan() || v <= 0.0 {
@@ -23,22 +25,6 @@ fn clamp8(v: f64) -> u8 {
     } else {
         v.round_ties_even() as u8
     }
-}
-
-/// tipWeight (paint/dab.ts): how much a round tip covers a point d pixels from its middle.
-fn tip_weight(d: f64, radius: f64, hardness: f64) -> f64 {
-    if radius <= 0.5 {
-        return if d <= 0.5 { 1.0 } else { 0.0 };
-    }
-    if d >= radius {
-        return 0.0;
-    }
-    let core = radius * js::min(1.0, js::max(0.0, hardness / 100.0));
-    if d <= core {
-        return 1.0;
-    }
-    let t = (d - core) / (radius - core);
-    1.0 - t * t * (3.0 - 2.0 * t)
 }
 
 /// forDab's box inside a w × h picture, inclusive; None when it covers nothing.
@@ -75,11 +61,11 @@ fn for_dab(pw: usize, ph: usize, win: &Win, cx: f64, cy: f64, size: f64, hardnes
     };
     let radius = js::max(0.5, size / 2.0);
     for y in y0..=y1 {
+        let dy = y as f64 + 0.5 - cy;
         for x in x0..=x1 {
-            let mut w = tip_weight(js::hypot2(x as f64 + 0.5 - cx, y as f64 + 0.5 - cy), radius, hardness);
-            if w <= 0.0 {
+            let Some(mut w) = tip_weight_xy(x as f64 + 0.5 - cx, dy, radius, hardness) else {
                 continue;
-            }
+            };
             let wi = win.at(x, y);
             if let Some(m) = mask {
                 w *= m[wi] as f64 / 255.0;
