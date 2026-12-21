@@ -28,7 +28,7 @@ sun chart, sun path). A frame rarely gets faster: the time is in astro.wasm and 
 - [x] ✅ **Tide levels** — `web/src/features/studies/kinds/tideLevels.ts` — site 42 (4201) — `web/packages/site/src/studies/tideShoreWasm.check.ts` — the shore (profile, scales, exaggeration) and the bands and sea outlines moved to `studies/tideShore.ts`; 1,500 shores, 61,408 values, 0 differences; the level names, brackets, zones, figure and words stay in the kind
 - [x] ✅ **Tide chart** — `web/src/features/studies/kinds/tideChart.ts` — site 43 (4301) — `web/packages/site/src/studies/tideExtremesWasm.check.ts` — springsAndNeaps moved to `studies/tideExtremes.ts` (1,505 spans, 0 differences); the curve, spreadY and the moon row stay in the kind; 12 ms a frame is still almost all in astro's tide calls
 - [ ] 🟡 **Shadow plan** — `web/src/features/studies/kinds/shadowPlan.ts` — site 45 (4501), site shadowGrid, astro grid (routed) — `web/packages/site/src/studies/shadowPlanWasm.check.ts` — the tip path of the highest point and the reach box moved (shadow_plan.rs, 1,200 cases, 160,864 values, 0 differences); the model's measure, the traced regions, the hours cut, the scale bar and the words still TS; 33 ms a frame, almost all in astro's grid trace
-- [ ] 🟡 **Sun chart** — `web/src/features/studies/kinds/sunChart.ts` — site sunSweep (routed) — `web/packages/site/src/sunSweepWasm.check.ts` — own drawing still TS
+- [ ] 🟡 **Sun chart** — `web/src/features/studies/kinds/sunChart.ts` — site sunSweep (routed), site 46 (4601) — `web/packages/site/src/studies/sunChartWasm.check.ts`, `web/packages/site/src/sunSweepWasm.check.ts` — the sun tracks (paths, hour lines, the chosen date), their runs and tops, and the skyline polygon moved (sun_chart.rs; 900 frames, 2,003,164 values, 0 differences); the wash, the axes, the sun at a clock time, the legend and the words still TS
 - [ ] 🟡 **Sun path** — `web/src/features/studies/kinds/sunPath.ts` — site sunCurves (routed) — `web/packages/site/src/sunCurvesWasm.check.ts` — own drawing still TS
 - [ ] 🟡 **Moon cycle** — `web/src/features/studies/kinds/moonCycle.ts` — astro moonPhase (routed) — — — own drawing still TS
 - [ ] 🟡 **Moon year** — `web/src/features/studies/kinds/moonYear.ts` — site daylight (routed) — `web/packages/site/src/daylightWasm.check.ts` — own drawing still TS
@@ -38,6 +38,7 @@ sun chart, sun path). A frame rarely gets faster: the time is in astro.wasm and 
 
 ## Weak points
 
+- Sun chart (site 4601): a chart of 21 tracks of 145 and 13 points with a skyline, TypeScript 0.1020 ms against module 0.1251, warm, best of 4. Each track is 145 sun positions; the copy of the pairs in and the points out costs what the arithmetic saves. Left as it is (parity first).
 - Shadow tips (site 4501): a frame of 41 suns with a reach box, TypeScript 0.0038 ms against module 0.0041, warm, best of 4. The arithmetic is three shadows a sun; the copy in and the flat answer cost as much. Left as it is (parity first).
 - Per frame, 120 frames each (2026-12-20): tide chart 12.1 ms and shadow plan 33.0 ms, nearly all inside astro.wasm
   (grid trace, batch sun and tide calls). The lever is in astro, or in not redrawing unchanged frames.
