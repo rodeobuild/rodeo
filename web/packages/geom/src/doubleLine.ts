@@ -1,13 +1,13 @@
 // The double line's maths (the Double Line tools in src/app/tools/doubleline.ts keep their pointer handling and shapes): whether a
 // path folds back on itself, and the ring between two nested outlines. foldsBack and ringOrder run in geom.wasm (module 37, ops
 // 3701 and 3702, rust/src/double_line.rs) once the module is handed over, and in TypeScript (...Ts) until then; both give the same
-// values to the bit. ringOf joins the hole in with joinHoles (surfaceBooleans.ts), which stays TypeScript.
+// values to the bit. ringOf joins the hole in with joinHoles (joinHoles.ts, routed to module 72).
 
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
 import { flatPts } from "./flatPoints.ts";
 import { signedAreaTs, unitVector } from "./geom.ts";
-import { joinHoles } from "./surfaceBooleans.ts";
+import { joinHoles } from "./joinHoles.ts";
 import { wasm } from "./wasm.ts";
 
 /** a corner whose direction reverses to within this of straight back is refused */

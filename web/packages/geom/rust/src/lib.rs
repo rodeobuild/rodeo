@@ -9,6 +9,7 @@
 //! module 27 the engineering calculators (op 2701 the simple beam solve, ops 2702 and 2703 the polygon and ellipse sections, engineering.rs).
 //! module 29 the conductor sizing calculator (ops 2901 to 2903: kAt, solveConductor, approxAwgNumber, conductor.rs).
 //! module 33 the align and distribute maths (ops 3301 alignAxis, 3302 distributeAxis, align_distribute.rs).
+//! module 72 the joined holes of an outline (op 7200 joinHoles, join_holes.rs; surface_booleans.rs shares its bridging).
 //! module 34 the Scale Objects maths (op 3401 scaleAbout, 3402 distanceFactor, scale_objects.rs).
 //! module 35 the revision cloud outline (op 3501 cloudOutline, cloud.rs).
 //! module 36 the freehand stroke simplification (op 3601 simplifyPath, freehand.rs).
@@ -96,6 +97,7 @@ pub mod fill_frames;
 pub mod hit_shapes;
 pub mod route_corners;
 pub mod shadow_frame;
+pub mod join_holes;
 
 use rodeo_format::Value;
 
@@ -166,6 +168,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         69 => hit_shapes::call(own, &input),
         70 => route_corners::call(own, &input),
         71 => shadow_frame::call(own, &input),
+        72 => join_holes::call(own, input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),
         95 => bvh_build::call(own, input),

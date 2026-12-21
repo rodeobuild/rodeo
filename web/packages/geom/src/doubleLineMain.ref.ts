@@ -3,7 +3,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { signedArea, unitVector } from "./geom.ts";
-import { joinHoles } from "./surfaceBooleans.ts";
+import { joinHolesTs as joinHoles } from "./joinHoles.ts";
 
 /** a corner whose direction reverses to within this of straight back is refused */
 const FOLD_COS_TOLERANCE = 1e-6;
