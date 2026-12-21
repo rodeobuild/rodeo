@@ -3,6 +3,7 @@
 Claimed by: the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines)
 Paths: `web/src/app/raster`
 Crates: raster (op 1906 is render layers' unpremultiply, from the editor port; other numbers belong to the raster lane).
+Filters (blur, noise, pixelate, stylize, distort, other) taken by the port-ledger session 2026-12-21 while the lane was idle; the other lines stay the lane's.
 
 ## Brief
 
