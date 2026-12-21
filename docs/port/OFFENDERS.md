@@ -124,6 +124,27 @@ in the module for the whole stroke.
 The Rust itself is no longer the offender in any of the 21: where a bullet split its time, the Rust loop is level with the
 TypeScript or faster.
 
+### Where the weak-points pass stopped (2026-12-21, evening)
+
+134 weak points at the start of the pass, 4 left. Each has its measured cause on its bullet:
+
+- **Image effects, colour set** (commands.md): 1.10 to 1.13× in Chromium; the three 64 MB copies, one of them the answer's
+  encode inside the module. Lever: a lone byte-array answer that leaves without the encode's copy (format's answer path).
+- **Paint modes** (raster.md): moves 27 to 37% over in Chromium from `js::hypot2` crossing per band pixel; the one-call
+  drag is copy-bound. Levers: a batched hypot import (format js, one crossing per band, Math.hypot itself so the bits
+  match) and the room for the window copies.
+- **Align by increment** (commands.md): 0.2 to 0.4 µs once per command, with the input already in the lane's buffer.
+- **Door and window params** (tools2d.md): about 90 and 110 ns a call over the TypeScript (0.44 and 0.51 µs). At the
+  bridge's floor: the whole TypeScript body is a few dozen nanoseconds of arithmetic.
+
+A team (branch `worktree-agent-a12f85750f43519e6`, not merged) was building the two format levers when the pass
+stopped: check that branch before starting them again. Those changes touch format's Rust, so every module is rebuilt.
+
+The last two are a decision more than a task: a call whose whole TypeScript is under about 100 ns of arithmetic can't be
+made level through any crossing (the fast lane's fixed cost is about 33 ns, plus the numbers it fills). Either such
+calls count as resolved at the floor (under 0.1 µs a move), or they go back to the TypeScript, which the parity-first
+rule rules out. Cal's call.
+
 ### Decisions waiting on Cal (2026-12-21)
 
 - **Copy every shown drawing into vwx.wasm**, not only drawings with Marionette formats (formatWarm.ts warmDrawingReads).
