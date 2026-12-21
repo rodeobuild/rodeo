@@ -104,6 +104,13 @@ for (let i = 0; i < 200; i++) {
   check(same(routed, ts), `short row ${i} (width ${w}, ${row.length} floats): module and TypeScript differ`);
   cases++;
 }
+// the module takes 2 to the power e from its bits (rust/src/hdr_scanline.rs pow2): the engine's 2 ** e must be that exact power for
+// every exponent in the normal range, or the module's scale would differ from the TypeScript's
+const powBits = new DataView(new ArrayBuffer(8));
+for (let e = -1022; e <= 1023; e++) {
+  powBits.setBigUint64(0, BigInt(e + 1023) << 52n);
+  check(Object.is(powBits.getFloat64(0), 2 ** e), `2 ** ${e} is the exact power of two`);
+}
 check(moduleCalls === cases, `the module answered every case (${moduleCalls} of ${cases})`);
 console.log(`${cases.toLocaleString("en")} rows compared (${coded} coded, ${total.toLocaleString("en")} bytes out)`);
 

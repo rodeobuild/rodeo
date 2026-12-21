@@ -41,6 +41,29 @@ fn nums_of(v: &Value) -> Result<Vec<f64>, String> {
     })
 }
 
+/// gatherCorners' loop (op 3102): the corners' positions and texture coordinates in the order of `ids`, as f32. A vertex past
+/// the end of its list is NaN, as the TypeScript's getters give (`get`).
+fn gather_with<P: Copy + Into<f64>, U: Copy + Into<f64>, I: Copy + Into<f64>>(pos: &[P], uv: Option<&[U]>, ids: &[I]) -> (Vec<f32>, Vec<f32>) {
+    #[inline(always)]
+    fn get<T: Copy + Into<f64>>(list: &[T], i: usize) -> f32 {
+        list.get(i).map_or(f64::NAN, |&x| x.into()) as f32
+    }
+    let mut positions: Vec<f32> = Vec::with_capacity(3 * ids.len());
+    let mut uvs: Vec<f32> = Vec::with_capacity(if uv.is_some() { 2 * ids.len() } else { 0 });
+    for &id in ids {
+        let v: f64 = id.into();
+        let v = v as usize;
+        positions.push(get(pos, 3 * v));
+        positions.push(get(pos, 3 * v + 1));
+        positions.push(get(pos, 3 * v + 2));
+        if let Some(uv) = uv {
+            uvs.push(get(uv, 2 * v));
+            uvs.push(get(uv, 2 * v + 1));
+        }
+    }
+    (positions, uvs)
+}
+
 fn vertex_ids(v: &Value, count: usize) -> Result<Vec<u32>, String> {
     let all: Vec<u32> = match v {
         Value::U16s(a) => a.iter().map(|x| *x as u32).collect(),
@@ -74,23 +97,19 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             // 3102 gatherCorners(positions (x y z per vertex), has uvs (1 or 0), uvs (x y per vertex), ids (each new
             // vertex's old number)): the corners' positions and texture coordinates as Float32Arrays, in the order of ids.
             // A vertex past the end of its list gives NaN, as the TypeScript's getX does. Output { positions, uvs }.
-            let pos = nums_of(input.at(0))?;
+            // the lists are read where they sit: a Float32Array of positions and texture coordinates with a u32 index (the
+            // usual case) runs on its own slices; anything else is copied to f64 first (nums_of). The same numbers either way.
             let has_uv = matches!(input.at(1), Value::Num(x) if *x != 0.0);
-            let uv = if has_uv { nums_of(input.at(2))? } else { Vec::new() };
-            let ids = nums_of(input.at(3))?;
-            let get = |list: &[f64], i: usize| -> f32 { list.get(i).copied().unwrap_or(f64::NAN) as f32 };
-            let mut positions: Vec<f32> = Vec::with_capacity(3 * ids.len());
-            let mut uvs: Vec<f32> = Vec::with_capacity(if has_uv { 2 * ids.len() } else { 0 });
-            for &v in &ids {
-                let v = v as usize;
-                positions.push(get(&pos, 3 * v));
-                positions.push(get(&pos, 3 * v + 1));
-                positions.push(get(&pos, 3 * v + 2));
-                if has_uv {
-                    uvs.push(get(&uv, 2 * v));
-                    uvs.push(get(&uv, 2 * v + 1));
+            let (positions, uvs) = match (input.at(0), input.at(2), input.at(3)) {
+                (Value::F32s(p), Value::F32s(u), Value::U32s(i)) if has_uv => gather_with(p.as_slice(), Some(u.as_slice()), i.as_slice()),
+                (Value::F32s(p), _, Value::U32s(i)) if !has_uv => gather_with(p.as_slice(), None::<&[f32]>, i.as_slice()),
+                _ => {
+                    let p = nums_of(input.at(0))?;
+                    let u = if has_uv { Some(nums_of(input.at(2))?) } else { None };
+                    let i = nums_of(input.at(3))?;
+                    gather_with(p.as_slice(), u.as_deref(), i.as_slice())
                 }
-            }
+            };
             Ok(Value::Obj(vec![
                 (Key::from("positions"), Value::F32s(positions)),
                 (Key::from("uvs"), if has_uv { Value::F32s(uvs) } else { Value::Null }),

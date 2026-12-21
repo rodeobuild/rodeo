@@ -30,18 +30,28 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
 ## Weak points
 
 - Physical sky, 512 columns: 46 ms in the module against 32 in TypeScript. Not worked on 2026-12-21 (astro, module 5): the sky's
-  trig goes through the bit-exact js:: helpers, which is the likely cost; not profiled.
-- cameraAt one call at a time over 10,000: 172 ms against 74 before 2026-12-21; now 96 ms against 73 (1.3x, `animationPathWasm.check.ts`,
-  6,006 cases, 0 failures). Done: the encoders write the numbers in place (they made an array per point and key) and cameraAt
-  runs on the fast lane (op 2306, the path packed flat). Left, about 2 µs a call: the path is packed each call (300 points and 40
-  keys, about 1,200 numbers) and the module reads and measures it again per call. Closing it needs the path kept in the module
-  between calls; a cache would go stale on an in-place edit of a path, so it is not done.
-- HDR scanline, 4,096 pixels: 108 ms module against 94 TypeScript for 300 rows (the row's floats cross as a Float32Array
-  per row; about level, recorded).
-- spinPath: 12.6 ms against 6.7 for 2,000 before 2026-12-21; now 2.07x (`spinFitWasm.check.ts`). It is not the crossing: each spin
-  computes 73 points with about four bit-exact js:: trig calls each, and those helpers are the likely cost; not profiled further.
-- gatherCorners (geom 3102) on 200,000 corners with UVs: module 3.6 ms against 3.1 in TypeScript. Once per pack; the
-  copy of the attribute arrays into the module is the cost. Recorded for parity.
+  trig goes through the bit-exact js:: helpers, which is the likely cost; not profiled. Left alone on purpose (the lead's brief).
+- gatherCorners (geom 3102) on 200,000 corners with UVs: 2026-12-21, best of nine warm, TypeScript 1.11 ms, module 1.98 ms
+  (was 2.14 ms: the lists are now read in place, and the loop runs on the typed slices, not an enum match per element). A call
+  that gathers no corners costs 0.10 ms, so copying the attribute arrays in is small; the rest, about 0.9 ms, is the 2 MB answer
+  crossing back and the loop, not profiled further. Once per pack; the bridge has no way for the module to write an answer into
+  the caller's array (the answer's bytes always cross), so this stays open.
+
+## Resolved weak points
+
+- cameraAt, one call at a time over 10,000 times (300 points, 40 keys): before 2026-12-21 172 ms, then 96 ms routed against 73 TypeScript.
+  Measured 2026-12-21 (`animationPathWasm.check.ts`, 7,506 cases, 0 failures): TypeScript 81.7 to 83.5 ms, module 3.1 to 3.3 ms
+  (2.3 ms for cameraAtMany). The path is held in the module from its second ask (ops 2320 to 2322, anim_path.rs HELD_PATHS,
+  keyed per path object, its vertex distances and keyframe timing worked out once there), and each later camera asks by key
+  and t on the fast lane (2321, cameraAtHeld, -1 when not held). The held check (1,500 asks) is in the same check.
+- spinPath (2,000 calls): before 2026-12-21, TypeScript 7.06 ms, module 12.39 ms (1.75x). Now it runs on the fast lane (op 2317,
+  the path flat in a kept array, read into the objects in TypeScript) and the turn's cosines are worked out once in the module:
+  TypeScript 7.09 ms, module 6.02 ms in the bench; `spinFitWasm.check.ts` ratio 1.04x, 2,000 spins to the bit (0 differences).
+  The general op 2314 was removed (nothing called it).
+- HDR scanline, 4,096 pixels, 300 rows: before 108 ms module against 94 TypeScript (1.15x). Measured 2026-12-21: module 45.5 ms,
+  TypeScript 106.2 ms (0.43x; `hdrScanlineWasm.check.ts`, 3,260 rows, 0 differences). The per-pixel log2 stays an engine call
+  (it decides the exponent); 2 to the power e is taken from its bits instead of the engine's pow, and the check asks the engine
+  for every exponent a row can reach (2 ** e must be that exact power, 2,045 checks).
 
 ## Notes
 

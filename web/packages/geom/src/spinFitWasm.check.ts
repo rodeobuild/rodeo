@@ -1,4 +1,4 @@
-// Checks geom.wasm (rust/src/anim_path.rs, module 23, ops 2314 spinPath and 2315 fitDistance) against their TypeScript bodies
+// Checks geom.wasm (rust/src/anim_path.rs, module 23, ops 2317 spinPath and 2315 fitDistance) against their TypeScript bodies
 // in animationPath.ts (spinPathTs, fitDistanceTs) on made-up inputs: centres at the origin and far away, distances from
 // zero to thousands, from and rise in whole and fractional degrees, the view angle inside, below and above the clamp
 // (12 to 130), NaN and infinite values, and negative distances. Every path must match to the bit: the same points, the
@@ -24,21 +24,21 @@ await wasm.use(bytes);
 check(wasm.inUse(), "geom.wasm starts");
 console.log(`geom.wasm starts (${bytes.length.toLocaleString("en")} bytes)`);
 
-const callWasm = wasm as unknown as { call: (op: number, input: unknown) => unknown };
-const realCall = callWasm.call;
 const moduleCalls = new Map<number, number>();
-callWasm.call = (op: number, input: unknown): unknown => {
-  if ((op === 2314 || op === 2315) && wasm.inUse()) {
+// the fast lane (fitDistance 2315 and the flat spinPath 2317, the flat camera set-up 2316 is in spinSetupWasm): counted, and run strictly
+const intoWasm = wasm as unknown as { fastInto: (op: number, input: unknown, out: Float64Array, strict?: boolean) => number };
+const realFastInto = intoWasm.fastInto;
+intoWasm.fastInto = (op: number, input: unknown, out: Float64Array, strict?: boolean): number => {
+  if (op === 2317 && wasm.inUse()) {
     moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
-    return wasm.strict(op, input);
+    return realFastInto.call(wasm, op, input, out, true);
   }
-  return realCall(op, input);
+  return realFastInto.call(wasm, op, input, out, strict);
 };
-// the fast lane (fitDistance 2315, the flat camera set-up 2316 is in spinSetupWasm): counted, and run strictly
 const fastWasm = wasm as unknown as { fastNumber: (op: number, input: unknown, strict?: boolean) => unknown };
 const realFastNumber = fastWasm.fastNumber;
 fastWasm.fastNumber = (op: number, input: unknown, strict?: boolean): unknown => {
-  if ((op === 2314 || op === 2315) && wasm.inUse()) {
+  if (op === 2315 && wasm.inUse()) {
     moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
     return realFastNumber.call(wasm, op, input, true);
   }
@@ -93,7 +93,7 @@ for (let i = 0; i < 2000; i++) {
   check(same(fit, fitTs), `fit ${i}: module ${fit} and TypeScript ${fitTs} differ for ${JSON.stringify({ radius, angle })}`);
   cases += 2;
 }
-for (const op of [2314, 2315]) {
+for (const op of [2315, 2317]) {
   const n = moduleCalls.get(op) ?? 0;
   check(n > 0, `op ${op} reached the module`);
   console.log(`op ${op}: ${n.toLocaleString("en")} module calls`);

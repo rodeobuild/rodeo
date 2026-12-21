@@ -8,6 +8,16 @@
 use rodeo_format::js;
 use rodeo_format::Value;
 
+/// 2 to the power e for a whole number e in the normal range: the exact power of two (the bits of e + 1023 in the exponent), which
+/// Math.pow(2, e) gives too (hdrScanlineWasm.check.ts asks the engine for every exponent a row can reach). Anything else is js::pow.
+fn pow2(e: f64) -> f64 {
+    if e.fract() == 0.0 && (-1022.0..=1023.0).contains(&e) {
+        f64::from_bits(((e as i64 + 1023) as u64) << 52)
+    } else {
+        js::pow(2.0, e)
+    }
+}
+
 /// rgbe(r, g, b, out): one pixel's four bytes into `out` (which has four).
 fn rgbe(r: f64, g: f64, b: f64, out: &mut [u8]) {
     let v = js::max(js::max(r, g), b);
@@ -20,7 +30,7 @@ fn rgbe(r: f64, g: f64, b: f64, out: &mut [u8]) {
     }
     // v = m · 2^e with m in [0.5, 1)
     let mut e = js::log2(v).ceil();
-    let mut scale = 256.0 / js::pow(2.0, e);
+    let mut scale = 256.0 / pow2(e);
     // log2 rounding may leave v·scale at 256: one more step of exponent
     if v * scale >= 256.0 {
         e += 1.0;

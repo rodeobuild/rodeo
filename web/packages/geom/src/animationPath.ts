@@ -238,10 +238,57 @@ function lookAhead(total: number): number {
 /** The camera `t` (0 to 1) of the way through the animation in time. */
 export function cameraAt(p: CameraPath, t: number): Camera {
   if (routable(p)) {
+    let key = pathKeyOf.get(p);
+    if (key === undefined && askedOnce.has(p)) {
+      // the second ask of this path object: from now on the module keeps it (see heldCameraAt)
+      key = nextPathKey++;
+      pathKeyOf.set(p, key);
+      pathRegistry.register(p, key);
+    }
+    if (key !== undefined) {
+      const cam = heldCameraAt(p, key, t);
+      if (cam) return cam;
+    } else askedOnce.add(p);
     const out = wasm.fast(2306, cameraAtInput(p, t));
     if (out !== NO_WASM) return camerasOf(out as Float64Array, 0);
   }
   return cameraAtTs(p, t);
+}
+
+// The held paths (module ops 2320 to 2322, anim_path.rs): a path object asked for a camera twice is kept in the module under a
+// key, and each later camera asks by key and t, so the path's numbers (and its vertex distances and keyframe timing, worked out
+// once there) cross once. A path asked once is not held: the editor builds a new path object for most asks, so it would never
+// be asked again. A key is never reused; a module that does not hold a key answers -1 (the path is held again and asked once
+// more). The CameraPath objects are readonly and the editor replaces them, never edits their arrays in place (checked
+// 2026-12-21 in features/render); an edited path is a new object, so it gets its own key.
+const HOLD_PATH_OP = 2320;
+const HELD_CAMERA_OP = 2321;
+const DROP_PATH_OP = 2322;
+let nextPathKey = 1;
+/** The key each path object was given, once it has been asked twice. */
+const pathKeyOf = new WeakMap<CameraPath, number>();
+/** Path objects asked once so far (not yet held). */
+const askedOnce = new WeakSet<CameraPath>();
+/** Lets the module drop a collected path's held copy (a key dropped twice, or never held, does nothing). */
+const pathRegistry = new FinalizationRegistry<number>((key) => {
+  wasm.call(DROP_PATH_OP, [key]);
+});
+/** cameraAtHeld's input (key, t) and its answer (seven numbers, or the one number -1 when the key is not held), kept between calls. */
+const HELD_IN = new Float64Array(2);
+const HELD_OUT = new Float64Array(7);
+
+/** cameraAt on a held path: the camera, or null where the module cannot answer (the caller then asks the general way). */
+function heldCameraAt(p: CameraPath, key: number, t: number): Camera | null {
+  HELD_IN[0] = key;
+  HELD_IN[1] = t;
+  let k = wasm.fastInto(HELD_CAMERA_OP, HELD_IN, HELD_OUT);
+  if (k === 1) {
+    // not held (yet): hold the path from its own numbers, and ask once more
+    const flat = cameraAtInput(p, 0);
+    if (wasm.call(HOLD_PATH_OP, [key, flat.slice(0, flat.length - 1)]) === NO_WASM) return null;
+    k = wasm.fastInto(HELD_CAMERA_OP, HELD_IN, HELD_OUT);
+  }
+  return k === 7 ? camerasOf(HELD_OUT, 0) : null;
 }
 
 /** cameraAt's fast-lane input (fast op 2306, see anim_path.rs `fast`): type, the points' count and numbers, the keys' count and
@@ -427,9 +474,33 @@ export function spinSetupTs(min: readonly number[], max: readonly number[], posi
 
 /** Create Spin Path: the camera once round `centre` at `distance`, from `from`° round and `rise`°
  *  above it down to as far below and back, so each side shows, looking at the centre. */
+const SPIN_PATH_IN = new Float64Array(7);
+const SPIN_PATH_OUT = new Float64Array(320);
 export function spinPath(centre: V3, distance: number, from: number, rise: number, angle: number): CameraPath {
-  const out = wasm.call(2314, [[centre.x, centre.y, centre.z], distance, from, rise, angle]);
-  return out !== NO_WASM ? pathOf(out as { type: number; points: Float64Array; keys: Float64Array }) : spinPathTs(centre, distance, from, rise, angle);
+  // the fast lane (2317, anim_path.rs): the seven numbers in, the path flat out (285 numbers for the full turn), read into the objects
+  SPIN_PATH_IN[0] = centre.x;
+  SPIN_PATH_IN[1] = centre.y;
+  SPIN_PATH_IN[2] = centre.z;
+  SPIN_PATH_IN[3] = distance;
+  SPIN_PATH_IN[4] = from;
+  SPIN_PATH_IN[5] = rise;
+  SPIN_PATH_IN[6] = angle;
+  const k = wasm.fastInto(2317, SPIN_PATH_IN, SPIN_PATH_OUT);
+  return k > 0 && k <= SPIN_PATH_OUT.length ? pathOfFlat(SPIN_PATH_OUT) : spinPathTs(centre, distance, from, rise, angle);
+}
+
+/** A path the fast lane laid out flat (its type, its points' count and numbers, its keys' count and numbers): the path in the TypeScript's shapes. */
+function pathOfFlat(f: Float64Array): CameraPath {
+  const np = f[1]!;
+  const points: V3[] = [];
+  for (let i = 0; i < np; i += 3) points.push({ x: f[2 + i]!, y: f[3 + i]!, z: f[4 + i]! });
+  const nk = f[2 + np]!;
+  const o = 3 + np;
+  const keys: Keyframe[] = [];
+  for (let i = 0; i < nk; i += 7) {
+    keys.push({ at: f[o + i]!, target: f[o + i + 1] !== 0 ? { x: f[o + i + 2]!, y: f[o + i + 3]!, z: f[o + i + 4]! } : null, angle: f[o + i + 5]!, speed: f[o + i + 6]! });
+  }
+  return { type: TYPE_NAME[f[0]!]!, points, keys };
 }
 
 export function spinPathTs(centre: V3, distance: number, from: number, rise: number, angle: number): CameraPath {

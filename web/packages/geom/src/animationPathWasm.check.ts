@@ -170,6 +170,12 @@ for (let n = 0; n < 500; n++) {
   wasm.strict(2306, [...pathArgs(p), t]);
   const fc = wasm.fast(2306, cameraAtInput(p, t), true) as Float64Array;
   check(fc.length === 7 && [cam.eye.x, cam.eye.y, cam.eye.z, cam.target.x, cam.target.y, cam.target.z, cam.angle].every((v, i) => Object.is(fc[i], v)), `cameraAt fast lane #${n}`);
+  // held paths (ops 2320 to 2322): a path object asked a second time is kept in the module, and its later cameras come from
+  // there by key; each must equal the TypeScript's to the bit (the path is asked here four times in all, so it is held)
+  for (let r = 0; r < 3; r++) {
+    const th = timeOf();
+    check(same(cameraAt(p, th), cameraAtTs(p, th)), `held cameraAt #${n} ask ${r} t ${th} type ${p.type} keys ${p.keys.length}`);
+  }
   wasm.strict(2307, [...pathArgs(p), Float64Array.from(times)]);
   wasm.strict(2308, [...pathArgs(p), t]);
   wasm.strict(2303, [...pathArgs(p), t]);

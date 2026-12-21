@@ -14,6 +14,12 @@
 //!  2311 walkPath(points, corners, walk, angle, hasModel, box) -> path
 //!  2312 routeTooClose(points, box, angle)                    -> F64s [] (none) or [near, need]
 //!  2313 runsThrough(points, box)                             -> Num (1 or 0)
+//!  2317 spinPath(centre, distance, from, rise, angle)        -> F64s, the path flat (fast lane)
+//!  2315 fitDistance(radius, angle)                           -> Num (fast lane)
+//!  2316 spinSetup(min, max, position, fov, aspect, margin)   -> F64s (fast lane)
+//!  2320 hold(key, path flat)                                 -> Num 1: the path kept under key (HELD_PATHS, prepared once)
+//!  2321 cameraAtHeld(key, t)                                 -> F64s [eye xyz, target xyz, angle] (fast lane), or -1 when not held
+//!  2322 drop(key)                                            -> Num (1 when it was kept, else 0)
 //!
 //! A path is its type (0 fly, 1 walk, 2 orbit), its points (F64s, x y z a vertex) and its keys (F64s, seven numbers a key:
 //! at, whether it has a target (1 or 0), the target's x y z (0 when none), angle, speed). A path's output is an Obj of
@@ -184,26 +190,37 @@ struct Located {
 }
 
 /// locate: where along the path, and between which keyframes, the camera is at `t` of the way through in time.
-fn locate(p: &Path, t: f64, s: &[f64]) -> R<Located> {
-    let keys = &p.keys;
-    if keys.len() < 2 {
-        return Err(to_typescript("a path with fewer than two keys"));
-    }
-    let spans: Vec<(f64, f64, f64)> = (0..keys.len() - 1)
-        .map(|i| (s[keys[i + 1].at] - s[keys[i].at], pace(keys[i].speed), pace(keys[i + 1].speed)))
-        .collect();
+/// A span between two keyframes: its length, and the pace at each end.
+type Span = (f64, f64, f64);
+
+/// The spans between the keyframes, their times, and the whole time: what locate reads from a path alone (a held path keeps them).
+fn timing(keys: &[Key], s: &[f64]) -> (Vec<Span>, Vec<f64>, f64) {
+    let spans: Vec<Span> = (0..keys.len() - 1).map(|i| (s[keys[i + 1].at] - s[keys[i].at], pace(keys[i].speed), pace(keys[i + 1].speed))).collect();
     let times: Vec<f64> = spans.iter().map(|&(l, a, b)| span_time(l, a, b)).collect();
     let total = times.iter().fold(0.0, |acc, &x| acc + x);
+    (spans, times, total)
+}
+
+/// locate, from a path's timing (see `timing`) and its vertex distances `s`.
+fn locate_timed(keys: &[Key], s: &[f64], spans: &[Span], times: &[f64], total: f64, t: f64) -> Located {
     let mut left = clamp(t, 0.0, 1.0) * total;
     for k in 0..spans.len() {
         if left <= times[k] || k == spans.len() - 1 {
             let (l, a, b) = spans[k];
             let u = clamp(span_distance(l, a, b, js::min(left, times[k])), 0.0, l);
-            return Ok(Located { d: s[keys[k].at] + u, k, w: if l > 0.0 { u / l } else { 0.0 } });
+            return Located { d: s[keys[k].at] + u, k, w: if l > 0.0 { u / l } else { 0.0 } };
         }
         left -= times[k];
     }
-    Ok(Located { d: 0.0, k: 0, w: 0.0 })
+    Located { d: 0.0, k: 0, w: 0.0 }
+}
+
+fn locate(p: &Path, t: f64, s: &[f64]) -> R<Located> {
+    if p.keys.len() < 2 {
+        return Err(to_typescript("a path with fewer than two keys"));
+    }
+    let (spans, times, total) = timing(&p.keys, s);
+    Ok(locate_timed(&p.keys, s, &spans, &times, total, t))
 }
 
 fn look_ahead(total: f64) -> f64 {
@@ -216,10 +233,30 @@ struct Camera {
     angle: f64,
 }
 
-/// cameraAt, from a path already read and with at least two keys.
-fn camera_at(p: &Path, t: f64) -> R<Camera> {
-    let s = along(&p.points);
-    let loc = locate(p, t, &s)?;
+/// A path with what every camera reads from it alone, computed once: its vertex distances and the keyframes' timing. A held
+/// path (ops 2320 to 2322) keeps one of these; the general and fast forms build one per call.
+struct Prepared {
+    path: Path,
+    s: Vec<f64>,
+    spans: Vec<Span>,
+    times: Vec<f64>,
+    total: f64,
+}
+
+fn prepare(path: Path) -> R<Prepared> {
+    if path.keys.len() < 2 {
+        return Err(to_typescript("a path with fewer than two keys"));
+    }
+    let s = along(&path.points);
+    let (spans, times, total) = timing(&path.keys, &s);
+    Ok(Prepared { path, s, spans, times, total })
+}
+
+/// cameraAt, from a prepared path (with at least two keys).
+fn camera_at(pr: &Prepared, t: f64) -> R<Camera> {
+    let p = &pr.path;
+    let s = &pr.s[..];
+    let loc = locate_timed(&p.keys, s, &pr.spans, &pr.times, pr.total, t);
     let keys = &p.keys;
     let a = keys[loc.k];
     let b = keys[loc.k + 1];
@@ -273,6 +310,21 @@ pub fn arc_degrees(sweep: f64, key_step: f64) -> (Vec<f64>, Vec<usize>) {
         deg.push((sweep * i as f64) / (spans * per));
     }
     (deg, key_idx)
+}
+
+/// A path laid out flat, as the fast lane's paths are (see `path_flat`): its type, its points' count and numbers, its keys' count and
+/// seven numbers a key.
+fn push_path_flat(kind: u32, points: &[V3], keys: &[Key], out: &mut Vec<f64>) {
+    out.push(kind as f64);
+    out.push((points.len() * 3) as f64);
+    for p in points {
+        out.extend_from_slice(&[p.x, p.y, p.z]);
+    }
+    out.push((keys.len() * 7) as f64);
+    for k in keys {
+        let t = k.target.unwrap_or(v(0.0, 0.0, 0.0));
+        out.extend_from_slice(&[k.at as f64, if k.target.is_some() { 1.0 } else { 0.0 }, t.x, t.y, t.z, k.angle, k.speed]);
+    }
 }
 
 fn path_out(kind: u32, points: &[V3], keys: &[Key]) -> Value {
@@ -350,15 +402,16 @@ pub fn call(own: u32, input: &Value) -> R<Value> {
         5 => Value::Num(span_distance(num(input, 0)?, num(input, 1)?, num(input, 2)?, num(input, 3)?)),
         6 => {
             let p = path_at(input, 0)?;
-            let c = camera_at(&p, num(input, 3)?)?;
+            let c = camera_at(&prepare(p)?, num(input, 3)?)?;
             Value::F64s(vec![c.eye.x, c.eye.y, c.eye.z, c.target.x, c.target.y, c.target.z, c.angle])
         }
         7 => {
             let p = path_at(input, 0)?;
             let times = list(input, 3)?;
             let mut out = Vec::with_capacity(times.len() * 7);
+            let pr = if times.is_empty() { None } else { Some(prepare(p)?) };
             for t in times {
-                let c = camera_at(&p, t)?;
+                let c = camera_at(pr.as_ref().expect("prepared for the times"), t)?;
                 out.extend_from_slice(&[c.eye.x, c.eye.y, c.eye.z, c.target.x, c.target.y, c.target.z, c.angle]);
             }
             Value::F64s(out)
@@ -467,33 +520,6 @@ pub fn call(own: u32, input: &Value) -> R<Value> {
             let (mn, mx) = box_of(input, 1)?;
             Value::Num(if runs_through(&points, mn, mx) { 1.0 } else { 0.0 })
         }
-        14 => {
-            // 2314 spinPath(centre, distance, from, rise, angle) -> path: the camera once round the centre, `rise` degrees
-            // above and below it (the TypeScript's spinPath, its arc in steps of 45 degrees over the full turn)
-            let centre = list(input, 0)?;
-            if centre.len() != 3 {
-                return Err(to_typescript("a centre that is not three numbers"));
-            }
-            let c = v(centre[0], centre[1], centre[2]);
-            let distance = num(input, 1)?;
-            let from = num(input, 2)?;
-            let rise = num(input, 3)?;
-            let angle = num(input, 4)?;
-            let (deg, key_idx) = arc_degrees(360.0, KEY_STEP_DEG);
-            let points: Vec<V3> = deg
-                .iter()
-                .map(|&d| {
-                    let up = rad(rise * js::cos(rad(d)));
-                    v(
-                        c.x + distance * js::cos(up) * js::cos(rad(from + d)),
-                        c.y + distance * js::cos(up) * js::sin(rad(from + d)),
-                        c.z + distance * js::sin(up),
-                    )
-                })
-                .collect();
-            let keys: Vec<Key> = key_idx.iter().map(|&at| Key { at, target: Some(c), angle, speed: 0.0 }).collect();
-            path_out(0, &points, &keys)
-        }
         15 => {
             // 2315 fitDistance(radius, angle) -> Num: how far a camera of view angle `angle` stands from a ball of `radius`
             let radius = num(input, 0)?;
@@ -511,8 +537,79 @@ pub fn call(own: u32, input: &Value) -> R<Value> {
             }
             Value::Nums(spin_setup(&mn, &mx, &pos, fov, aspect, margin).to_vec())
         }
+        20 => hold_path(input)?,
+        22 => drop_path(input)?,
         _ => return Err(format!("no animation path operation {own}")),
     })
+}
+
+thread_local! {
+    /// cos(rad(d)) for each degree d of spin_path's turn (the same values every spin asks for, so they are worked out once).
+    static SPIN_COS: std::cell::RefCell<Option<Vec<f64>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// spinPath's points and keyframes: the camera once round `c` at `distance`, from `from` degrees round and `rise` degrees above
+/// and below, a point each 5 degrees (keys every 45). The same operations in the same order as the TypeScript (spinPathTs).
+fn spin_path(c: V3, distance: f64, from: f64, rise: f64, angle: f64) -> (Vec<V3>, Vec<Key>) {
+    let (deg, key_idx) = arc_degrees(360.0, KEY_STEP_DEG);
+    let points: Vec<V3> = SPIN_COS.with(|t| {
+        let mut t = t.borrow_mut();
+        let cos_deg = t.get_or_insert_with(|| deg.iter().map(|&d| js::cos(rad(d))).collect());
+        deg.iter()
+            .zip(cos_deg.iter())
+            .map(|(&d, &cd)| {
+                let up = rad(rise * cd);
+                let (cu, su) = (js::cos(up), js::sin(up));
+                let a = rad(from + d);
+                v(c.x + distance * cu * js::cos(a), c.y + distance * cu * js::sin(a), c.z + distance * su)
+            })
+            .collect()
+    });
+    let keys: Vec<Key> = key_idx.iter().map(|&at| Key { at, target: Some(c), angle, speed: 0.0 }).collect();
+    (points, keys)
+}
+
+thread_local! {
+    /// The held paths (ops 2320 to 2322), by the key the TypeScript gave each path object.
+    static HELD_PATHS: std::cell::RefCell<std::collections::HashMap<u64, Prepared>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// A held path's key: a whole number from the TypeScript, never reused there.
+fn key_of(x: f64) -> Option<u64> {
+    if x >= 0.0 && x.fract() == 0.0 {
+        Some(x as u64)
+    } else {
+        None
+    }
+}
+
+/// 2320 hold(key, path): keeps the path (its fast-lane layout without t, see `path_flat`) under key, replacing what is kept there,
+/// with its distances and keyframe timing worked out once. Answer 1; a path not well formed is the TypeScript's.
+fn hold_path(input: &Value) -> R<Value> {
+    let key = key_of(num(input, 0)?).ok_or_else(|| to_typescript("a key that is not a whole number"))?;
+    let flat = list(input, 1)?;
+    let (path, end) = path_flat(&flat).ok_or_else(|| to_typescript("a path not well formed"))?;
+    if end != flat.len() {
+        return Err(to_typescript("a path with numbers past its keys"));
+    }
+    let prepared = prepare(path)?;
+    let fresh = HELD_PATHS.with(|h| h.borrow_mut().insert(key, prepared).is_none());
+    if fresh {
+        rodeo_format::wasm::hold(1);
+    }
+    Ok(Value::Num(1.0))
+}
+
+/// 2322 drop(key): lets the path under key go. Answer 1 when it was kept, else 0.
+fn drop_path(input: &Value) -> R<Value> {
+    let gone = match key_of(num(input, 0)?) {
+        Some(key) => HELD_PATHS.with(|h| h.borrow_mut().remove(&key).is_some()),
+        None => false,
+    };
+    if gone {
+        rodeo_format::wasm::release(1);
+    }
+    Ok(Value::Num(if gone { 1.0 } else { 0.0 }))
 }
 
 /// spinSetup's maths (op 2316 and its fast form): the centre, distance, from and rise (degrees) of a spin's camera.
@@ -544,12 +641,36 @@ pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
             out.extend_from_slice(&spin_setup(&input[0..3], &input[3..6], &input[6..9], input[9], input[10], input[11]));
             true
         }
+        17 if input.len() == 7 => {
+            // 2317 spinPath(centre x y z, distance, from, rise, angle): the path flat, as cameraAt's input lays a path out
+            let (points, keys) = spin_path(v(input[0], input[1], input[2]), input[3], input[4], input[5], input[6]);
+            push_path_flat(0, &points, &keys, out);
+            true
+        }
+        21 if input.len() == 2 => {
+            // 2321 cameraAtHeld(key, t): the camera on a held path (a seven-number answer), or the single number -1 when the
+            // key is not held (the TypeScript holds the path again and asks once more)
+            let Some(key) = key_of(input[0]) else { return false };
+            let t = input[1];
+            match HELD_PATHS.with(|h| h.borrow().get(&key).map(|pr| camera_at(pr, t))) {
+                None => {
+                    out.push(-1.0);
+                    true
+                }
+                Some(Ok(c)) => {
+                    out.extend_from_slice(&[c.eye.x, c.eye.y, c.eye.z, c.target.x, c.target.y, c.target.z, c.angle]);
+                    true
+                }
+                Some(Err(_)) => false,
+            }
+        }
         6 => {
             let Some((p, end)) = path_flat(input) else { return false };
             if input.len() != end + 1 {
                 return false;
             }
-            match camera_at(&p, input[end]) {
+            let Ok(pr) = prepare(p) else { return false };
+            match camera_at(&pr, input[end]) {
                 Ok(c) => {
                     out.extend_from_slice(&[c.eye.x, c.eye.y, c.eye.z, c.target.x, c.target.y, c.target.z, c.angle]);
                     true
