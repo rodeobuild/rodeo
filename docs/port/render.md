@@ -14,7 +14,7 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
 
 - [x] ✅ **HDR encoder** — `web/src/features/render/hdr.ts` — geom 42 (4201) — `web/packages/geom/src/hdrScanlineWasm.check.ts` (and the feature's `web/src/features/render/hdr.check.ts`) — rgbe and encodeChannel now one scanline call (HdrWriter.row); the header and Blob stay in TypeScript
 - [ ] 🟡 **Scene build triangle owners** — `web/src/features/render/sceneBuilder.ts` — geom renderBuild (compactCopy, libraryAttributesOf, runsOfTriangles, slopingOf), geom 86 op 8605 firstRuns (trianglesOwners' numbering; `web/packages/geom/src/firstRunsWasm.check.ts`: 3,000 run lists, 1,488,349 triangles, 0 differences) — `web/packages/geom/src/renderBuildWasm.check.ts` — TS left: the library's per-vertex UV and tangent glue in sceneBuilder's libraryAttributes (not read in full yet); per scene build
-- [ ] 🟡 **Pack job face gather** — `web/src/features/render/pack.ts` — geom packFaces remapFaces — `web/packages/geom/src/packFacesWasm.check.ts` — packFace per-vertex position and UV gather (~25 lines) per pack
+- [x] ✅ **Pack job face gather** — `web/src/features/render/pack.ts` — geom packFaces remapFaces (3101), gatherCorners (3102) — `web/packages/geom/src/gatherCornersWasm.check.ts` (3,000 cases, 0 differences; 200,000 corners TS 3.1 ms, module 3.6 ms), `web/packages/geom/src/packFacesWasm.check.ts` passes — the interleaved attributes keep the getter loop in pack.ts (gatherCornersByGetters), as the same numbers
 - [ ] 🟡 **Camera paths: spin and fit** — `web/src/features/render/animationPath.ts` — geom 23 (2301–2315; spinPath 2314, fitDistance 2315) — `web/packages/geom/src/spinFitWasm.check.ts`, `web/packages/geom/src/animationPathWasm.check.ts`, `web/src/features/render/animationPath.check.ts` — spin and fit moved to geom. Still TS: the keyframe edits (addKeyframe, deleteKeyframe, setKeyframe: a few sums each, on edit)
 - [ ] 🟡 **Movie orbit and spin set-up** — `web/src/features/render/movie.ts` — — — — selectionBounds parent loop, orbitOf, spinOf, geom cutting pathOf (no Rust); per Create Movie; ~70 lines
 - [x] ✅ **Panorama unroll** — `web/src/features/render/panorama.ts` — geom 22 (2201) — `web/packages/geom/src/panoramaWasm.check.ts` — 4096 × 2048 in 350 ms against 1,150
@@ -34,6 +34,8 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
   per row; about level, recorded).
 - fitDistance: 46 ms module against 2.6 TypeScript for 200,000 calls (17x; one number in and out per call, recorded).
   spinPath: 12.6 ms against 6.7 for 2,000 (1.9x).
+- gatherCorners (geom 3102) on 200,000 corners with UVs: module 3.6 ms against 3.1 in TypeScript. Once per pack; the
+  copy of the attribute arrays into the module is the cost. Recorded for parity.
 
 ## Notes
 
