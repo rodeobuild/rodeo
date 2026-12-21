@@ -121,7 +121,9 @@
 // Shell (class GUID 6620e48d…, its name isn't stored in the samples; present only in one Archicad 25
 // file). It shares the roof's opening fields (thickness, surfaces, the pivot frame), then holds a
 // placement point and, after 00 01 80 00, a 3x4 matrix (its local frame), then the shell's profile
-// polyline and its extrusion or revolution data. A revolved shell's profile and turn are read
+// polyline and its extrusion or revolution data. Archicad 23 keeps its one shell under another class
+// (bacde1ec…, one sample), whose matrix comes after 00 01 8a 00 (read with marker 0x8a); its profile is not
+// read yet (see the ledger, docs/formats/pln.md). A revolved shell's profile and turn are read
 // (revolvedProfile); extruded and ruled shells come out with thickness and placement only.
 //
 // Connection objects (not read here): WallSlab, WallBeam, ColumnWall, BeamSlab, SlabColumn, BeamBeam,
@@ -144,6 +146,8 @@ const CLASS = {
   morph: "7b3c36e60e94eb4daf958b3b39e86bd2",
   body: "ad8c58f158255c49820bf3bcf4651007",
   shell: "6620e48d6239ea42ab5c2fe3276e7792",
+  /** Archicad 23's shell class (one sample): its matrix marker is 00 01 8a 00 (see readShell) */
+  shell23: "bacde1ec5465814bae8f0ba53918f97d",
   opening: "79aa46679874ea4bbad8191cdad31d05",
   floorIndirection: "4d04d664e803ec42bd568813cc6481cb",
   /** what a complex-profile wall links to (32763ee6…): its own copy of the profile, a vector image */
@@ -165,6 +169,7 @@ const NAME: Readonly<Record<string, string>> = {
   [CLASS.morph]: "VBElem::FreeShape",
   [CLASS.body]: "VBElem::BodyData",
   [CLASS.shell]: "shell (class name not stored in any sample)",
+  [CLASS.shell23]: "shell (Archicad 23; class name not stored in any sample)",
   [CLASS.opening]: "VBElem::Opening",
   [CLASS.floorIndirection]: "EDB::FloorIndirection",
   [CLASS.wallProfile]: "a wall's profile (class name not stored in any sample)",
@@ -1297,7 +1302,12 @@ export function roofUndersideAt(roof: Roof, x: number, y: number): number {
   return roof.level + roof.side * side * Math.tan(roof.slope);
 }
 
-export function readShell(o: ArchicadObject): Shell {
+/**
+ * A shell's placement. `marker` is the byte before the matrix's 00 01 xx 00 tag: 0x80 in Archicad 25 and later
+ * (the revolved shell's class), 0x8a in Archicad 23's shell class (bacde1ec…, one sample: its matrix is an identity
+ * rotation at payload +352, translation about (3.12, 5.07, 2.72)).
+ */
+export function readShell(o: ArchicadObject, marker = 0x80): Shell {
   const d = o.data;
   const h = headerOf(d, false);
   const E = h.end;
@@ -1307,7 +1317,7 @@ export function readShell(o: ArchicadObject): Shell {
   let origin: Point3 | null = null;
   let matrix: number[] | null = null;
   for (let p = sb.o; p + 4 + 96 <= Math.min(end, sb.o + 512); p++) {
-    if (d[p] !== 0 || d[p + 1] !== 1 || d[p + 2] !== 0x80 || d[p + 3] !== 0) continue;
+    if (d[p] !== 0 || d[p + 1] !== 1 || d[p + 2] !== marker || d[p + 3] !== 0) continue;
     const m = Array.from({ length: 12 }, (_, k) => f64(d, p + 4 + 8 * k));
     const col = (c: number): number => Math.hypot(m[c], m[4 + c], m[8 + c]);
     if (!finite(...m) || Math.abs(col(0) - 1) > 1e-3 || Math.abs(col(1) - 1) > 1e-3 || Math.abs(col(2) - 1) > 1e-3) continue;
@@ -1866,7 +1876,7 @@ export function readConstruction(objects: ObjectsByClass): Construction {
     roofs: each(CLASS.roof, readRoof),
     meshes: each(CLASS.mesh, (o) => readMesh(o, byGuid)),
     morphs: each(CLASS.morph, (o) => readMorph(o, byGuid)),
-    shells: each(CLASS.shell, readShell),
+    shells: [...each(CLASS.shell, (o) => readShell(o)), ...each(CLASS.shell23, (o) => readShell(o, 0x8a))],
     openings: each(CLASS.opening, readOpening),
     problems,
   };

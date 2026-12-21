@@ -29,6 +29,8 @@ pub const CLASS_MESH: Guid = g("46ee2f8f3f6aac41a32b69e44dc6276d");
 pub const CLASS_MORPH: Guid = g("7b3c36e60e94eb4daf958b3b39e86bd2");
 pub const CLASS_BODY: Guid = g("ad8c58f158255c49820bf3bcf4651007");
 pub const CLASS_SHELL: Guid = g("6620e48d6239ea42ab5c2fe3276e7792");
+/// Archicad 23's shell class (one sample; its matrix marker is 00 01 8a 00, see read_shell_with)
+pub const CLASS_SHELL23: Guid = g("bacde1ec5465814bae8f0ba53918f97d");
 pub const CLASS_OPENING: Guid = g("79aa46679874ea4bbad8191cdad31d05");
 pub const CLASS_FLOOR_INDIRECTION: Guid = g("4d04d664e803ec42bd568813cc6481cb");
 /// what a complex-profile wall links to (32763ee6…): its own copy of the profile, a vector image
@@ -52,7 +54,8 @@ pub const LINK_HOST: Guid = g("5fb3f5490e3e4446a659d024c2c93228");
 pub const LINK_DATABASE: Guid = g("0b279bbd4703cf4d92cfd2d872117ba1");
 
 /// The classes this module reads (CONSTRUCTION_CLASSES in the TypeScript; the mesh cache's class is the second slice's).
-pub const CONSTRUCTION_CLASSES: [Guid; 11] = [
+pub const CONSTRUCTION_CLASSES: [Guid; 12] = [
+    CLASS_SHELL23,
     CLASS_WALL,
     CLASS_SLAB,
     CLASS_ROOF,
@@ -76,6 +79,7 @@ pub fn construction_class_name(guid: &Guid) -> String {
         CLASS_MORPH => "VBElem::FreeShape",
         CLASS_BODY => "VBElem::BodyData",
         CLASS_SHELL => "shell (class name not stored in any sample)",
+        CLASS_SHELL23 => "shell (Archicad 23; class name not stored in any sample)",
         CLASS_OPENING => "VBElem::Opening",
         CLASS_FLOOR_INDIRECTION => "EDB::FloorIndirection",
         CLASS_WALL_PROFILE => "a wall's profile (class name not stored in any sample)",

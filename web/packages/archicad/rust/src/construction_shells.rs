@@ -62,7 +62,14 @@ pub struct Shell {
     pub revolved: Option<Revolved>,
 }
 
+/// A shell (Archicad 25 and later's class): read_shell_with its matrix marker 0x80.
 pub fn read_shell(o: &Object) -> R<Shell> {
+    read_shell_with(o, 0x80)
+}
+
+
+/// readShell(o, marker) in construction.ts: `marker` is the byte before the matrix's 00 01 xx 00 tag (0x80, or 0x8a in Archicad 23's class).
+pub fn read_shell_with(o: &Object, marker: u32) -> R<Shell> {
     let d = o.data;
     let h = header_of(d, false, false)?;
     let e = h.end;
@@ -74,7 +81,7 @@ pub fn read_shell(o: &Object) -> R<Shell> {
     let limit = end.min(sb.o + 512);
     let mut p = sb.o;
     while p + 4 + 96 <= limit {
-        if ne0(d, p) || byte(d, p + 1) != 1 || byte(d, p + 2) != 0x80 || ne0(d, p + 3) {
+        if ne0(d, p) || byte(d, p + 1) != 1 || byte(d, p + 2) != marker || ne0(d, p + 3) {
             p += 1;
             continue;
         }

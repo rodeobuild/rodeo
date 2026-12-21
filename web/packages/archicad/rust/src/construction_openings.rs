@@ -6,13 +6,13 @@
 use crate::construction::{
     box_at, base_of, f, find_bytes, finite, header_of, linked_first, need, point3_value, polygon_at, polygon_opt_value, polygon_value,
     read_roof, read_slab, read_wall, links_of, ByGuid, ConstructionBase, Point2, Point3, Polygon, PolygonArc, Wall, Slab, Roof,
-    CLASS_BODY, CLASS_FLOOR_INDIRECTION, CLASS_MESH, CLASS_MORPH, CLASS_OPENING, CLASS_ROOF, CLASS_SHELL, CLASS_SLAB, CLASS_WALL,
+    CLASS_BODY, CLASS_FLOOR_INDIRECTION, CLASS_MESH, CLASS_MORPH, CLASS_OPENING, CLASS_ROOF, CLASS_SHELL, CLASS_SHELL23, CLASS_SLAB, CLASS_WALL,
     CLASS_WALL_FOOTPRINT, CLASS_WALL_PROFILE, LINK_DATABASE, LINK_FOOTPRINT_WALL, LINK_HOST, construction_class_name, slab_value,
     roof_value, wall_value,
 };
 use crate::construction_shells::{
     body_at, body_value, loop_follows_arcs, mesh_outline, mesh_value, morph_value, outline_value, read_body, read_mesh, read_morph,
-    read_shell, revolved_profile, revolved_value, shell_value, Mesh, Morph, Shell,
+    read_shell, read_shell_with, revolved_profile, revolved_value, shell_value, Mesh, Morph, Shell,
 };
 use crate::mesh_cache::MESH_CACHE_CLASS;
 use crate::objects::{byte, guid_text, u32, Guid, Object, Objects};
@@ -232,7 +232,9 @@ pub fn read_construction(objects: &Objects) -> Construction {
     let roofs = each(objects, &CLASS_ROOF, &mut problems, read_roof);
     let meshes = each(objects, &CLASS_MESH, &mut problems, |o| read_mesh(o, &by_guid));
     let morphs = each(objects, &CLASS_MORPH, &mut problems, |o| read_morph(o, &by_guid));
-    let shells = each(objects, &CLASS_SHELL, &mut problems, read_shell);
+    // readConstruction: CLASS.shell then CLASS.shell23 (marker 0x8a)
+    let mut shells = each(objects, &CLASS_SHELL, &mut problems, read_shell);
+    shells.extend(each(objects, &CLASS_SHELL23, &mut problems, |o| read_shell_with(o, 0x8a)));
     let openings = each(objects, &CLASS_OPENING, &mut problems, read_opening);
     Construction { walls, slabs, roofs, meshes, morphs, shells, openings, problems }
 }
