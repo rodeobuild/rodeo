@@ -9,8 +9,7 @@
 // system's eastings and northings with a .prj naming it. Text, images, symbols, plug-in objects, walls and 3D objects are left out, and counted.
 
 import type { FieldKind, ObjectInfo, Pt, RecordValue, Shape } from "@rodeo.build/vwx";
-import { MODULE_MIN_FEATURES, mergeRings, projectionFile, scaleXy, shapefileSet, type DbfColumn } from "@rodeo.build/shapefile";
-import { arcPoint } from "@rodeo.build/vwx/bounds";
+import { arcSamples, distinctPoints, flatOf, MODULE_MIN_FEATURES, mergeRings, pointsOf, projectionFile, scaleXy, shapefileSet, type DbfColumn } from "@rodeo.build/shapefile";
 import { zipFiles } from "@rodeo.build/codecs";
 import type { DbfValue, ShapeGeometry } from "@rodeo.build/shapefile";
 import { h } from "./dom.ts";
@@ -53,7 +52,8 @@ export function featureOf(s: Shape): ShapeGeometry | null {
     case "rect":
     case "polygon":
     case "polyline": {
-      const pts = s.points.filter((p, i, a) => i === 0 || p.x !== a[i - 1].x || p.y !== a[i - 1].y);
+      // a point equal to the one before it is dropped (distinctPoints, in shapefile.wasm)
+      const pts = pointsOf(distinctPoints(flatOf(s.points)));
       if (s.closed && pts.length >= 3) return { kind: "polygon", polygons: [{ outer: pts, holes: [] }] };
       return pts.length >= 2 ? { kind: "line", parts: [pts] } : null;
     }
@@ -62,8 +62,8 @@ export function featureOf(s: Shape): ShapeGeometry | null {
       const sweep = s.sweepAngle;
       const full = Math.abs(sweep) >= 360;
       const n = Math.max(8, Math.ceil((Math.abs(sweep) / 360) * TURN_STEPS));
-      const pts: Pt[] = [];
-      for (let i = 0; i <= (full ? n - 1 : n); i++) pts.push(arcPoint(s.center, Math.abs(s.rx), Math.abs(s.ry), (s.startAngle ?? 0) + (sweep * i) / n));
+      // the arc's steps (arcSamples, in shapefile.wasm): arcPoint at each, as the editor samples it
+      const pts = pointsOf(arcSamples(s.center.x, s.center.y, Math.abs(s.rx), Math.abs(s.ry), s.startAngle ?? 0, sweep, n, full));
       return full ? { kind: "polygon", polygons: [{ outer: pts, holes: [] }] } : { kind: "line", parts: [pts] };
     }
     default:

@@ -52,7 +52,7 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 343 lines: 219 ✅, 19 🟡, 6 🟠, 18 ⬜, 81 ➖. **84% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+18 sections, 343 lines: 222 ✅, 17 🟡, 6 🟠, 17 ⬜, 81 ➖. **85% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
@@ -62,8 +62,8 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Editing commands and calculators](commands.md) | 48 | 35 | 4 | 0 | 0 | 9 | 90% |  | worktree-agent-a3b8992b0b7ff1534 (team geomG) |
 | [Dimensions and measuring](dims.md) | 7 | 5 | 0 | 0 | 0 | 2 | 100% |  | worktree-agent-a8a7cfbca88b28807 |
 | [File formats (readers and writers)](formats.md) | 13 | 2 | 1 | 5 | 4 | 1 | 17% |  | worktree-agent-ae1b254569ecf543d |
-| [Imports, exports and conversion placement](import.md) | 17 | 3 | 5 | 0 | 2 | 7 | 30% |  | worktree-agent-a82e9dba11bc94642 |
-| [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 12 | 6 | 2 | 0 | 1 | 3 | 67% |  | worktree-agent-a82e9dba11bc94642 |
+| [Imports, exports and conversion placement](import.md) | 17 | 4 | 4 | 0 | 2 | 7 | 40% |  | worktree-agent-a82e9dba11bc94642 |
+| [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 12 | 8 | 1 | 0 | 0 | 3 | 89% |  | worktree-agent-a82e9dba11bc94642 |
 | [Python scripts](python.md) | 7 | 2 | 0 | 0 | 0 | 5 | 100% |  | worktree-agent-a37af509eb13561dc (geomC) |
 | [Pixel editing (raster)](raster.md) | 12 | 1 | 0 | 0 | 11 | 0 | 8% |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines) |
 | [Drawing, picking and the 3D view](redraw.md) | 15 | 8 | 2 | 1 | 0 | 4 | 73% |  | worktree-agent-a3b8992b0b7ff1534 (team geomG) |

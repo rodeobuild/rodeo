@@ -7,6 +7,7 @@ pub mod crate_file;
 mod flat;
 pub mod curves;
 pub mod layer;
+pub mod layer_boxes;
 pub mod lval;
 pub mod scene;
 pub mod scene_maths;
@@ -139,6 +140,14 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 .set("normal", Value::F32s(filled.normal))
                 .set("uv", filled.uv.map_or(Value::Null, Value::F32s))
                 .into())
+        }
+        // layerBoxes([extents, layerOf, tris, layers]): each layer's triangles and box (layer_boxes.rs)
+        8 => {
+            let extents = input.at(0).nums().unwrap_or_default();
+            let layer_of = input.at(1).nums().unwrap_or_default();
+            let tris = input.at(2).nums().unwrap_or_default();
+            let layers = input.at(3).as_f64().unwrap_or(0.0).max(0.0) as usize;
+            Ok(Value::F64s(layer_boxes::layer_boxes(&extents, &layer_of, &tris, layers)))
         }
         _ => Err(format!("no operation {op}")),
     }

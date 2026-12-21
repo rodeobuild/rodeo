@@ -12,6 +12,8 @@ import { setLayerProps } from "../app/raster/layerProps.ts";
 import { cutPicture, decodePicture, drawPicture, type RasterPicture } from "@rodeo.build/vwx/pictureRaster";
 import { pictureSize } from "@rodeo.build/svg/svgImage";
 import { type PdfPage } from "@rodeo.build/pdf/read";
+import { nearestColours } from "@rodeo.build/pdf/palette";
+import { placeCorners } from "@rodeo.build/pdf/placeCorners";
 import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
 import { pageShapes } from "../import/pdfPage.ts";
 import { pageMapWorld, type PageMap } from "@rodeo.build/pdf/pageWorld";
@@ -52,15 +54,8 @@ export function nearestColor(s: EditSession): (r: number, g: number, b: number) 
     const key = `${r},${g},${b}`;
     let best = seen.get(key);
     if (best === undefined) {
-      let d = Infinity;
-      best = 0;
-      for (const p of palette) {
-        const e = (p.r - r) ** 2 + (p.g - g) ** 2 + (p.b - b) ** 2;
-        if (e < d) {
-          d = e;
-          best = p.index;
-        }
-      }
+      // the search runs in pdf.wasm (nearestColours, channels 0 to 1 here; its rounding gives these whole numbers back)
+      best = nearestColours(palette, Float64Array.of(r / 255, g / 255, b / 255))[0];
       seen.set(key, best);
     }
     return best;
@@ -470,18 +465,8 @@ function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp:
   const { mm, yUp } = settings;
   // y up turns into z up: (x, y, z) to (x, −z, y), and each millimetre scale. One pass over each part's corners into a
   // new xyz, its starts as the reader gave them: no array for a face (vwx's MeshNode holds each part flat).
-  const parts = model.parts.map((p): FlatFaces => {
-    const xyz = new Float64Array(p.xyz.length);
-    for (let k = 0; k + 2 < p.xyz.length; k += 3) {
-      const x = p.xyz[k]!;
-      const y = p.xyz[k + 1]!;
-      const z = p.xyz[k + 2]!;
-      xyz[k] = x * mm;
-      xyz[k + 1] = (yUp ? -z : y) * mm;
-      xyz[k + 2] = (yUp ? y : z) * mm;
-    }
-    return { xyz, starts: p.starts };
-  });
+  // the corner transform runs in pdf.wasm (placeCorners, operation 255)
+  const parts = model.parts.map((p): FlatFaces => ({ xyz: placeCorners(p.xyz, yUp, mm), starts: p.starts }));
   const shapes = model.shapes ?? [];
   const faces = parts.reduce((n, p) => n + faceCount(p), 0);
   if (faces === 0 && shapes.length === 0) return null;

@@ -80,3 +80,4 @@ export const shp: FormatLib<Shapefile[], Shapefile> = {
 };
 
 export { scaleXy } from "./scale.ts";
+export { arcSamples, distinctPoints, flatOf, pointsOf } from "./feature.ts";

@@ -3,7 +3,8 @@
 //! the outline, in pieces; labels are left to the TypeScript, which formats them), 2002 clippedLine (what of a line lies
 //! inside an outline), 2003 greatCirclePath, 2004 geodesic (Vincenty's inverse), 2005 destination (Vincenty's direct),
 //! 2006 constrainedEnd, 2007 eastNorth, 2008 drawingToGeo, 2009 geoToDrawing (each over a flat list of points: one
-//! call per gesture). A georef crosses as eight numbers: lat, lon, north, system (0 pseudo-mercator, 1 utm, 2 local),
+//! call per gesture), 2014 projected, 2015 unprojected, 2016 drawingAtEastNorth (one point each: the single-point
+//! functions of geoShapes.ts). A georef crosses as eight numbers: lat, lon, north, system (0 pseudo-mercator, 1 utm, 2 local),
 //! zone, zone given (0 or 1), south, south given (0 or 1). The projections the graticule needs (tmForward, projected,
 //! drawingToGeo, ...) are copied here from geoShapes.ts; the TypeScript's own copies stay there for its callers.
 //! georefThrough stays in TypeScript (its result keeps the caller's keys). Non-finite numbers are handed back to the
@@ -591,6 +592,39 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let kc = consts();
             let l = georef_through(&kc, &g, P { x: at[0], y: at[1] }, Ll { lat: place[0], lon: place[1] });
             Ok(Value::F64s(vec![l.lat, l.lon]))
+        }
+        // projected(georef, place): a place's metres east and north in the drawing's system (one point of 2009's maths)
+        14 => {
+            let g = geo_in(input.at(0))?;
+            let q = nums_of(input.at(1))?;
+            if q.len() != 2 {
+                return hand_off("a place is two numbers");
+            }
+            let kc = consts();
+            let p = projected(&kc, &g, Ll { lat: q[0], lon: q[1] });
+            Ok(Value::F64s(vec![p.x, p.y]))
+        }
+        // unprojected(georef, point): the place of a point of the drawing's system's metres (one point of 2008's maths)
+        15 => {
+            let g = geo_in(input.at(0))?;
+            let q = nums_of(input.at(1))?;
+            if q.len() != 2 {
+                return hand_off("a point is two numbers");
+            }
+            let kc = consts();
+            let l = unprojected(&kc, &g, P { x: q[0], y: q[1] });
+            Ok(Value::F64s(vec![l.lat, l.lon]))
+        }
+        // drawingAtEastNorth(georef, en): the drawing point at an easting and northing (one point of 2009's maths)
+        16 => {
+            let g = geo_in(input.at(0))?;
+            let q = nums_of(input.at(1))?;
+            if q.len() != 2 {
+                return hand_off("a point is two numbers");
+            }
+            let kc = consts();
+            let p = drawing_at_east_north(&kc, &g, P { x: q[0], y: q[1] });
+            Ok(Value::F64s(vec![p.x, p.y]))
         }
         _ => Err(format!("no geo operation {own}")),
     }
