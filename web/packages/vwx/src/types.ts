@@ -670,7 +670,7 @@ export interface DocumentInfo {
    * 2D and 3D), "2019" (Vectorworks 2018 and 2019's own format: its 2D and 3D) or "2018" (current
    * records without compression: everything); null for a file read as it is
    */
-  converted: "2010" | "2013" | "2016" | "2017" | "2019" | "2018" | null;
+  converted: "2008" | "2010" | "2013" | "2016" | "2017" | "2019" | "2018" | null;
 }
 
 export type ChangeKind = "objects" | "layers" | "classes" | "all";

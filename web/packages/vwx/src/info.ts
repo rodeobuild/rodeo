@@ -47,7 +47,7 @@ const VWX: readonly VersionRow[] = [
   row("10", "VectorWorks 10 (.mcd)", 2002, undefined, "no", "no"),
   row("11", "VectorWorks 11 (.mcd)", 2004, undefined, "no", "no"),
   row("12", "VectorWorks 12 and 12.5 (.mcd)", 2005, undefined, "no", "no"),
-  row("2008", "Vectorworks 2008", 2007, "VW13", "no", "no", "the first .vwx"),
+  row("2008", "Vectorworks 2008", 2007, "VW13", "part", "no", "2D only, from the 2010 layout with a 628-byte layer; symbol definitions and plug-in objects are left out; 11 public files read"),
   row("2009", "Vectorworks 2009", 2008, "VW14", "no", "no"),
   row("2010", "Vectorworks 2010", 2009, "VW15", "part", "no", "2D only; one file measured"),
   row("2011", "Vectorworks 2011", 2010, "VW16", "no", "no"),

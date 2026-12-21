@@ -191,6 +191,68 @@ all 8 bytes or fewer:
   been seen, and any other sizes are refused with the sizes found. Dimensions (63) are converted
   but not checked: both of the sample's are in the far-off cluster.
 
+### 1.1b Vectorworks 2008 files (packages/vwx/src/legacy2008.ts, legacy.ts's 2008 path)
+
+Measured 2026-12-21 on eleven public saves (`VW13.0.0` and `VW13.0.1`, the second name at 0x0e
+being the saver; some created in 12.5 as `VW12.5.0 VW13.0.0`): the VectorScriptTools set, `kludge.vwx`
+and an export of the kludge drawing. Not from a private sample.
+
+* **Header.** Like 2010's: u32 BE settings length 0x858 at 0x00, offset 0x94 at 0x08, the version
+  names at 0x0e, u16 BE format 146 (0x92) at 0x36 (2010: 153, 2013: 175; not read), build 88670 at
+  0x50, the file's length at 0x54, `BUILD: 88670` at 0x62. The body is at 0x8ec in all eleven.
+* **Body.** Uncompressed narrow records, the 2013 walk: u32 size, mark 0x05792ca4 (or 0 on a
+  terminator), the 0x28-byte header with the object type at +0x0d, name index at +0x0e, flags at
+  +0x13, class at +0x14, by-class flags at +0x18, owner pointer at +0x1a. Each file's sizes walk
+  exactly to its end (55 to 1,179 records; the largest 2.4 MB). Confirmed on all eleven.
+* **Layer (31): 628 bytes** (2010: 692, 2013: 764). Name length u8 at +0x94 and the name (Mac Roman)
+  from +0x95, as 2010. Visibility i16 at +0xd4 and scale f64 at +0xf4 (1.0 in the design layers of
+  the sample), as 2010. Kind u8 at +0x22e (1 on every design layer seen, as 2010). The 64 bytes
+  2010 has after the kind are not in 2008's layer; what 2008's 69 bytes after the kind hold is not
+  known (an f64 at the end on one layer, the rest zeros).
+* **Class (94): 108 bytes**, the 2010 size. Its attribute block and visibility are read as 2010's
+  (colours at +0x2a..+0x30, style byte +0x32, weight +0x33, pattern +0x34, opacities +0x39 and +0x3a,
+  visibility i16 at +0x6a). Not checked against a class with a hidden layer, so visibility is by analogy.
+* **Drawables: 2010's bodies with the 16-byte attribute block and the plan box at +0x38.** A line (2)
+  is 92 bytes (2010's 0x5c), a rectangle (3) 136, polygons (5) 140 and 188, polylines (21) 164 to 308,
+  a text (10) 250 to 1,194 bytes, a group (11) 144 and an arc (6) 158 bytes (the sizes seen in the
+  eleven files). The copy group file's line has style 2,
+  weight 28 mils, fill colours 257 and 256, opacities 100 and 100; the attributes of every
+  drawn object of the eleven (rectangles, arcs, polylines, texts, groups) read sane (style 2 on all,
+  fill pattern 0 or 1, weights 2 to 10 mils). Coordinates check out where they can: the extrude
+  file's site plan steps 914.4 mm (36 in) between its columns of 698.5 mm (27.5 in) squares. The
+  small preview pictures (type 119) in the files are of their textures and symbols, not of the
+  drawing, so the drawing was not checked against a preview picture.
+* **Text (10).** One-line texts read as 2010's (`textBody2010`): origin at +0x74, size an f64 at
+  +0xda, the characters at the end. The Icon drawing's three texts "K", "S" and "P" sit inside its
+  background rectangle (50.8 by 38.1 mm, two by one and a half inches), on the layers named ICONS.
+* **Dash table (30): not read.** Its record is 8,298 bytes in the copy group file, with a u16 count
+  of 12 at +0x28 (body start) and entries of 688 bytes (2 + 12 x 688 = 8,258); 2010's entries are 324
+  bytes with a name at +260, and 2008's names were not found in the record (no "Dash" text). Every
+  drawn object in the eleven takes a solid style (2), so no line type is made and a negative style
+  would stay as it is. Not settled: the entries' layout, and what their 2-byte kind and count fields
+  mean.
+* **Symbol definitions (16) and plug-in objects (86): left out, counted.** Their sizes are 2010's
+  (a symbol definition is 282 bytes here, 2013's body 250 bytes plus its 0x28 header: 290), but their
+  bodies were not measured here. The lines inside
+  them are kept out with their parent: 33 lines under symbol definitions and 76 under plug-in
+  objects in the copy group file, and the kludge buttons (kludgebuttons.vwx, 12 plug-in objects) draw
+  most of their geometry there, so only the file's five arcs are read.
+* **Result.** All eleven public saves open with their layers, classes and drawn objects, none
+  throws, and every object's bounds are within 1e6 mm. The object counts by kind are in
+  `legacy2008.check.ts`'s output with `OLD_VWX` set. One file has no drawn object outside its symbols
+  and plug-in objects (`dialog experiments.vwx`: 0 objects of 456 records).
+* **Sheet layers (kind 2)**: three in each of copy group to another, dialog experiments and
+  kludgebuttons, and none in the other eight. Like 2010's, they are left out with what they hold,
+  and their page fields are not measured.
+* **Colour indices past the table.** Drawables name pen colour indices up to 1,255 in those three
+  files: 66 of 230 drawables in copy group to another, 46 of 143 in dialog experiments, 38 of 168 in
+  extrude and edit method, 331 of 468 in kludgebuttons, and none of the other files (their indices
+  stop at 257). The 2010 sample's colour table has 608 entries, and the 2008 files' own table
+  (NDCD, aux 76) was not read, so the colours of these drawables are not checked. Whether their
+  pen indices resolve through a larger table, or are not colours at all, is not settled.
+* **Not settled.** Whether a 2008 file's plug-in objects (86) and symbol definitions (16) convert as
+  the 2013 path's do.
+
 ### 1.2 Vectorworks 2016 files (packages/vwx/src/legacy.ts, packages/vwx/src/legacyMid.ts)
 
 Measured on three public files saved by Vectorworks 2016 (VW 21.0.1, 21.0.2

@@ -45,7 +45,7 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 | VectorWorks 10 (.mcd) |  | — | — |  |
 | VectorWorks 11 (.mcd) |  | — | — |  |
 | VectorWorks 12 and 12.5 (.mcd) |  | — | — |  |
-| Vectorworks 2008 | `VW13` | — | — | the first .vwx |
+| Vectorworks 2008 | `VW13` | partly | — | 2D only, from the 2010 layout with a 628-byte layer; symbol definitions and plug-in objects are left out; 11 public files read |
 | Vectorworks 2009 | `VW14` | — | — |  |
 | Vectorworks 2010 | `VW15` | partly | — | 2D only; one file measured |
 | Vectorworks 2011 | `VW16` | — | — |  |

@@ -118,9 +118,9 @@ export function shiftedBody(rec: Uint8Array, styles?: ReadonlyMap<number, number
   return out;
 }
 
-/** A 2010 layer as a 2013 layer body (from +0x28), padded to 2013's length; null for a sheet layer (not measured). */
-function layerBody13(rec: Uint8Array): Uint8Array | null {
-  if (rec.length !== LAYER_2010) throw new Error(`its layers are ${rec.length}-byte records, not the ${LAYER_2010} Rodeo reads`);
+/** A 2010 (or 2008) layer as a 2013 layer body (from +0x28), padded to 2013's length; null for a sheet layer (not measured). */
+function layerBody13(rec: Uint8Array, size: number): Uint8Array | null {
+  if (rec.length !== size) throw new Error(`its layers are ${rec.length}-byte records, not the ${size} Rodeo reads`);
   if (rec[0x22e] === 2) return null;
   const out = new Uint8Array(LAYER_2013 - HEAD);
   out.set(insertShift(rec), 0);
@@ -254,10 +254,10 @@ export function lineStyles2010(recs: readonly Uint8Array[]): { recs: Uint8Array[
  * same types: the converted body, null to leave the record out (with what it holds), or undefined
  * for a type neither converter takes (legacy.ts keeps or drops it, as it does for 2013).
  */
-export function oldBody(type: number, rec: Uint8Array, lines?: LineStyles2010): BodyConversion | undefined {
+export function oldBody(type: number, rec: Uint8Array, lines?: LineStyles2010, layer: number = LAYER_2010): BodyConversion | undefined {
   const styles = lines?.styles;
   if (type === 31) {
-    const b = layerBody13(rec);
+    const b = layerBody13(rec, layer);
     return b === null ? null : docBody(31, b);
   }
   if (type === 94) return docBody(94, classBody13(rec, styles));
