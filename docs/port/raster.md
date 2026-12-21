@@ -33,19 +33,30 @@ distort, other), then the selection and retouch tools.
 Measured 2026-12-21 on a machine shared with other sessions (the TypeScript numbers moved by up to 2x between runs, so each
 gap is read within one run). A gap under 10% is read as level.
 - Paint modes, one call over a whole drag window (2048 × 2048, the drag from (200, 200) to (1800, 1800), a window of about
-  1,650 × 1,650; TypeScript ms against module ms, the check's one-call numbers, 2026-12-21): brush 9.9 against 12.6; Eraser 6.8
-  against 10.9; Clone 8.7 against 12.6; History brush 6.6 against 9.4; tone Blur 6.5 against 9.0; Sponge 4.0 against 5.0 (the
-  100-dab calls; the 2,000-dab calls are faster in the module: brush 134 against 62, Eraser 75 against 43). The start picture is
-  now held in the module (`paint/heldStart.ts`, `rust/src/held_start.rs`), but it is held only once a stroke's windows have
-  cut a picture's bytes, so a single call of a drag keeps its window copy: holding copies the whole picture, which a single
-  call cannot earn back. What is left for a single call is the raster window in and out, the cover in and out (the cover
-  cannot be held: the TypeScript fallbacks and putBatch write it in place), and the answer's copy. Not closed.
-  Pass 2026-12-21 (analysis, no code change): bound by the copies across the bridge, not the loop.
-  One drag window of about 1,650 by 1,650 (about 10.9 MB of RGBA): a call sends the window's bytes, the cover (a Float32
-  per pixel, 2.7 MB), the start picture's bytes until it is held, and the mask window; it gets the window back and putOf copies
-  its rows into the picture, and the cover's rows likewise. The answer cannot go into the picture with `{ into }`: the picture's
-  window is strided (rows of the full picture), while the answer is one contiguous window. A single drag call also never earns
-  the held start (it holds only after a picture's worth of windows is cut). Not profiled in this pass; open.
+  1,650 × 1,650). Measured 2026-12-21 by a temporary bench (the stroke's state made outside the timer, so no copy of the picture
+  is timed; best of five, TypeScript against the module). Node, one call of 100 dabs / 60 moves of 3 dabs: brush 7.15 against
+  8.02 / 11.98 against 6.31; Eraser 3.59 against 6.55 / 6.00 against 4.84; Clone 6.62 against 8.43 / 11.63 against 7.37; tone
+  Blur 5.32 against 4.81 / 9.54 against 6.29; Sponge 3.42 against 4.50 / 6.17 against 5.76. Chromium 156 (`scripts/wasm-browser-bench`,
+  same harness): brush 3.00 against 11.60 / 4.60 against 6.30; Eraser 3.00 against 9.00 / 5.00 against 5.10; Clone 3.60 against
+  13.40 / 5.90 against 7.50; Blur 4.30 against 7.40 / 7.50 against 6.30; Sponge 2.10 against 5.00 / 3.80 against 5.00.
+  Not resolved, measured split:
+  - One call (the drag): the cost is copies across the bridge, not the dab maths (100 dabs is about 70,000 pixels). Each
+    window input is copied twice (`cutOf` into a fresh array, then the message's room), and each answer twice (readOut's
+    fresh array, then `putOf` into the picture): brush sends the raster window, the before window (a single call never cuts
+    the picture's worth of windows that holds the start picture) and the cover window, about 10 copies of 10.9 MB; Clone adds
+    the source window. The TypeScript copies nothing. Holding the picture for the stroke does not help this case: a held
+    picture is a whole-picture copy in (16.8 MB) and the window still comes back to the TypeScript picture, so it adds copies.
+  - Moves (3 dabs; by geometry about 530 band pixels a dab at size 30, so about 1,600 a move, not counted in the run): a move sends its dab window (about 20 KB), not the picture, so
+    holding the picture has nothing to save per move; the premise of the lever does not match the code. The Chromium gap
+    (brush 105 against 77 µs a move) is the band pixels: each calls `js::hypot2`, an import into `Math.hypot` (about 20 ns a
+    call in Chromium; why Node shows the module ahead on moves is not measured here). The module imports the engine's own
+    Math.hypot on purpose (js.rs: "the engine's own"), so its bits match each engine's TypeScript; a Rust copy would be
+    a bet on each engine's algorithm.
+  - Levers outside this crate: (1) a batched hypot import in the bridge (one crossing per dab's band, a JS loop of Math.hypot
+    over the module's memory; format/src/wasm.ts, lead-owned); (2) the window written straight into module memory with
+    `wasm.room` and taken by the op with `take_room` (format's public `take_room`), which halves the copies per mode but needs
+    each mode's Rust input changed. Neither is built. Open: brush, clone and sponge moves are 27 to 37% over in Chromium;
+    one-call drags are 2 to 4 times the TypeScript there.
 
 ## Resolved weak points
 
