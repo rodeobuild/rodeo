@@ -62,7 +62,7 @@ const cutRecords = (raw: Uint8Array): Uint8Array[] => {
 // ---- the years, and a file's own year ----------------------------------------------------------------
 
 // the years the lead's merge writes: 2023 to 2026 from the year steps, and the older years through oldYearExport.ts
-assert.deepEqual([...VWX_EXPORT_YEARS], [2013, 2016, 2017, 2018, 2019, 2021, 2022, 2023, 2024, 2025, 2026]);
+assert.deepEqual([...VWX_EXPORT_YEARS], [2008, 2010, 2013, 2016, 2017, 2018, 2019, 2021, 2022, 2023, 2024, 2025, 2026]);
 const blank = blankDrawing("mm");
 assert.equal(fileYear(blank), 2026, "a new drawing says format 228, which is 2026");
 {

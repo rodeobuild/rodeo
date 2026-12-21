@@ -18,7 +18,9 @@
 // legacyRecords takes it when the file's saved-with version says 2010, and legacyOld.ts gives each
 // body (FORMAT.md §1.1a). Files saved as 2009, 2011 or 2012 take that reader only when their layer
 // and class records have 2010's sizes (unmeasuredNarrow); other sizes are refused with the sizes
-// found. No 2014 or 2015 file has been seen; one opens when its body reads as one of these end to end.
+// found. Vectorworks 2008 (VW13) saved the same narrow records with a 628-byte layer and no dash table
+// read (legacy2008: FORMAT.md §1.1b); it is read when its layers and classes have those sizes.
+// No 2014 or 2015 file has been seen; one opens when its body reads as one of these end to end.
 //
 //   2013          2016          2017          2018+         field
 //   +0x00 u32     +0x00 u64     +0x00 u64     +0x00 u64     size
@@ -54,7 +56,8 @@ import { docBody, nameEntries } from "./legacyDoc.ts";
 import { earlyBody, earlyDashes, earlyNames } from "./legacyEarly.ts";
 import { lateBody, lineTypeBodies } from "./legacyLate.ts";
 import { midBody, midDirect } from "./legacyMid.ts";
-import { CLASS_2010, LAYER_2010, lineStyles2010, oldBody, type Tally } from "./legacyOld.ts";
+import { LAYER_2008 } from "./legacy2008.ts";
+import { CLASS_2010, LAYER_2010, lineStyles2010, oldBody, type LineStyles2010, type Tally } from "./legacyOld.ts";
 import { shapeBody, shapeType } from "./legacyShapes.ts";
 import { setU32, setU64, u32, u64 } from "./bytes.ts";
 import { LENGTH_UNITS, unitsBySize, unitsName, unitsPatch } from "./settings.ts";
@@ -114,9 +117,10 @@ export function legacyStart(first: Uint8Array): LegacyLayout | null {
  * (2D only comes in), "2016" 0x38-byte headers (2D, extrudes and sweeps), "2017" 0x48-byte headers
  * (2D and 3D), "2019" 0x48-byte headers over UTF-16 text, as Vectorworks 2018 and 2019 save (2D
  * and 3D), "2018" whole 2018+ records without compression (everything, as they are), "2010" the
- * 2013-style records of a file saved as Vectorworks 2010 (legacyOld.ts; see legacy2010).
+ * 2013-style records of a file saved as Vectorworks 2010 (legacyOld.ts; see legacy2010), "2008" the same
+ * records of Vectorworks 2008 (legacy2008).
  */
-export type LegacyKind = "2010" | "2013" | "2016" | "2017" | "2019" | "2018";
+export type LegacyKind = "2008" | "2010" | "2013" | "2016" | "2017" | "2019" | "2018";
 
 /**
  * The whole body as 2018+ records, when it is the layout `layout` from its first record to its
@@ -150,6 +154,7 @@ export function legacyRecords(
  */
 export function legacyRead(layout: LegacyLayout, body: Uint8Array, year: number | null = null): LegacyRead | null {
   if (layout === "narrow" && year === 2010) return legacy2010(body);
+  if (layout === "narrow" && year === 2008) return legacy2008(body);
   if (layout === "narrow" && year !== null && UNMEASURED_NARROW.has(year)) return unmeasuredNarrow(year, body);
   const out = wasm.call(1423, [layout, body]);
   if (out === NO_WASM) return legacyReadTs(layout, body);
@@ -225,6 +230,38 @@ function unmeasuredNarrow(year: number, body: Uint8Array): LegacyRead | null {
  * became of each type's records: converted, left out, or a converter that threw (left out too).
  */
 function legacy2010(body: Uint8Array): LegacyRead | null {
+  return legacyOld(body, 2010);
+}
+
+/** The line styles of a file whose dash table is not read: none, so a drawable's style -n is kept as it is. */
+const NO_LINE_STYLES: LineStyles2010 = { styles: new Map(), bodies: new Map(), names: [] };
+
+/**
+ * A narrow body of Vectorworks 2008 (VW13): the 2010 records (legacyOld.ts) with a 628-byte layer, and
+ * no dash table read (its entries are not measured; see legacy2008.ts). Read only when its layers and
+ * classes have 2008's sizes; any other sizes are refused with the sizes found.
+ */
+function legacy2008(body: Uint8Array): LegacyRead | null {
+  const sizes = narrowSizes(body);
+  if (!sizes) return null;
+  if (sameSizes(sizes.layers, LAYER_2008) && sameSizes(sizes.classes, CLASS_2010)) return legacyOld(body, 2008);
+  const layers = sizes.layers.length ? `${sizes.layers.join(" and ")}-byte records` : "none";
+  const classes = sizes.classes.length ? `${sizes.classes.join(" and ")}-byte records` : "none";
+  throw new Error(`its layers are ${layers} and its classes are ${classes}, not the ${LAYER_2008} and ${CLASS_2010} Vectorworks 2008 uses`);
+}
+
+/** Whether the sizes found are none (no such record) or exactly `want`. */
+function sameSizes(xs: number[], want: number): boolean {
+  return xs.length === 0 || (xs.length === 1 && xs[0] === want);
+}
+
+/**
+ * The 2013-style narrow records of a file saved as Vectorworks 2010 or 2008, given by legacyOld.ts.
+ * The layer record is 692 bytes in 2010 and 628 in 2008; the dash table (30) gives the line types in
+ * 2010, while 2008's entries are not measured, so no line type is made from them.
+ */
+function legacyOld(body: Uint8Array, year: 2008 | 2010): LegacyRead | null {
+  const layer = year === 2010 ? LAYER_2010 : LAYER_2008;
   const recs = cutRecords("narrow", body);
   if (!recs) return null;
   const tally = new Map<number, Tally>();
@@ -234,7 +271,7 @@ function legacy2010(body: Uint8Array): LegacyRead | null {
     return t;
   };
   // the dash table's line types go in after it, as records of their own (legacyOld.ts lineStyles2010)
-  const lines = lineStyles2010(recs);
+  const lines = year === 2010 ? lineStyles2010(recs) : { recs: recs.slice(), styles: NO_LINE_STYLES };
   const layout: OldLayout = {
     head: NARROW_HEAD,
     type: (rec) => rec[0x0d],
@@ -243,7 +280,7 @@ function legacy2010(body: Uint8Array): LegacyRead | null {
     reader: () => (type, rec) => {
       let made: BodyConversion | undefined;
       try {
-        made = oldBody(type, rec, lines.styles);
+        made = oldBody(type, rec, lines.styles, layer);
       } catch {
         count(type).threw++;
         return null;
@@ -257,7 +294,7 @@ function legacy2010(body: Uint8Array): LegacyRead | null {
     widen,
   };
   const done = convert(layout, lines.recs);
-  return { records: done.records, runs: done.runs, kind: "2010", tally };
+  return { records: done.records, runs: done.runs, kind: year === 2010 ? "2010" : "2008", tally };
 }
 
 /** The smallest a record of `layout` can be: its header (a long record's is 0x38 bytes at the least). */

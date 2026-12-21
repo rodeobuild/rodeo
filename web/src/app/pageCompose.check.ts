@@ -39,6 +39,7 @@ check(pageFactor(50, 50) === 1, "a layer at the reference's scale is drawn at 1"
 check(pageFactor(0, 50) === 1 && pageFactor(50, 0) === 1 && pageFactor(NaN, 50) === 1, "a missing or non-positive scale gives 1");
 check(composesByPage(null) === false && composesByPage(undefined) === false, "no drawing composes by page");
 check(composesByPage({ info: { converted: "2010" } } as unknown as VwxDocument), "a converted 2010 drawing composes by page");
+check(composesByPage({ info: { converted: "2008" } } as unknown as VwxDocument), "a converted 2008 drawing composes by page");
 check(!composesByPage({ info: { converted: "2013" } } as unknown as VwxDocument), "a converted 2013 drawing does not (for now)");
 check(!composesByPage({ info: { converted: null } } as unknown as VwxDocument), "a modern drawing does not");
 const sb = scaledBox({ x0: -100, y0: 40, x1: 200, y1: 80 }, 0.5);

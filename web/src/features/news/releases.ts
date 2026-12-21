@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T12:41:00Z",
+    "vectorworks-2008-2010",
+    "Vectorworks 2008 and 2010",
+    `Files saved by Vectorworks 2008 open, with their 2D on its layers and classes.
+- Export Vectorworks writes 2010 and 2008 too, so a drawing can go back to Vectorworks 2008 or newer.
+- Deleting or renaming the None class is refused in drawings from a Vectorworks in another language.`,
+    "filecheck",
+  ),
+  release(
     "2026-12-21T12:40:00Z",
     "rhino-texture-mapping",
     "Rhino textures sit where Rhino puts them",

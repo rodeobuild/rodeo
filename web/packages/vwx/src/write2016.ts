@@ -53,7 +53,7 @@ export type OldYear = 2013 | 2016;
 const TEMPLATE_16 = "AAAIqAAAAAAAAACUACBWVzIxLjAuMCBWVzIxLjAuMAAAAAAAAAAAAAAAAAAAAAADAAAAAAAAALoBAFZlY3RvcldvcmtzABUAACADAAACAAAABD/8AASXcQAAEy4AAiaHAABCVUlMRDogMjc4NTI0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAKgIAAAAAAAAAAAAAAAAAACAhLIAAGAAAAAgAAAAAABAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA////////7//////////vf////////+9/////////7/+QvvVK6H8AAACkMwAAYAAA//8CAAAADgAAAAAAAAAACA8iAgAAAAAAAAgPIgIAAAAAAAAAAADwP2RfeiK+YvM/Z4HuQk2u6j8qAQAAAAAAAAAAAAAgB0wKrCzOaPewIUDoVRZntHsYQAEAAQABAAEAAAAAAAAAIEBjyS+W/GIkQAAAAAAAAPA/AAAAAGZmZmZmZjlAy1LjjP4jRT+yGJx23i7xPgAAC01pbGxpbWV0ZXJzZXMAAAAAAAAAAAJtbQAAAODgxZAAAAAAYJ0iAABgAABMaM4KAQAAAAEABiBzcSBtbQDhdP9/AAABAAAABiBjdSBtbQD/fwAAYJ0BAAAAAAAAAEEMAAAAAAMAAAADAAAAAgANU3F1YXJlIE1ldGVyc2V0ZXJzAAAABSBzcSBtAAADAAAAAgADAAAADEN1YmljIE1ldGVyc2V0ZXJzAAAAAAUgY3UgbQAAAwAAAAIAAwAAAAEBAQAAAQAAAAAIAJC+9UrofwAAAAAAAB2HAAMAAAAAAAACAAAABgAXAAAAGgSMBgAAAAAAAAAAAQEAAdgEAAHgHlMAAGAAAAAAAAAAAOA///9IAEgAAQBRdWlja0RyYXcgM0QgSW50ZXJhY3RpdmUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUNt0AABgAAAAAAAAAAAAAAAA8D8AAAAAAAAAAAAAAAAAAAAAAgANRmVldCAmIEluY2hlcwAAAAAAAAAAASIAAAAA4ODFkAEnAABgnSIAAGABLQBozgoBAAAADAAGIHNxIGZ0AOF0/38AAJAAAAAGIGN1IGZ0AP9/AABgncAGAAADAAAAhgADAAAAAwAAAAMAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQBmZmZmZmYJQGZmZmZmZglAAAAAAAAAAABmZmZmZmYpQGZmZmZmZilAAAEAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEAAAACAAAAAQJIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwPwAAAAAAAPA/AgAAAAMAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAZmZmZmZmOUAAAAAAAAAAAAAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAGZmZmZmZglAZmZmZmZmCUBmZmZmZmYpQGZmZmZmZilAAAAAAAAAAAAAAWRkAAAAAAAAAAABAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADQPwAAAAAAAAAAAgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 /** the 2016 header template as bytes (decoded once) */
-function template16(): Uint8Array {
+export function template16(): Uint8Array {
   const s = atob(TEMPLATE_16);
   const out = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
@@ -380,7 +380,7 @@ function hasNext(rec: Uint8Array): boolean {
 }
 
 /** Sets a written record's mark to 0 (its list ends with it), in the year's layout. */
-function clearMark(out: Uint8Array, year: OldYear): void {
+function clearMark(out: Uint8Array, year: number): void {
   if (year === 2016) setU64(out, 8, 0n);
   else setU32(out, 4, 0);
 }
@@ -391,7 +391,7 @@ function clearMark(out: Uint8Array, year: OldYear): void {
  * convert does when it reads), and the last record of a list it closed gets a zero mark. `dropped`
  * counts what was left out by type, subtrees included.
  */
-function convertRecords(records: readonly Uint8Array[], year: OldYear): Converted {
+export function convertRecords(records: readonly Uint8Array[], year: number, bodyFor: (type: number, B: Uint8Array) => Uint8Array | null): Converted {
   const out: Uint8Array[] = [];
   const dropped = new Map<number, number>();
   const grouped = new Map<number, number>();
@@ -428,14 +428,14 @@ function convertRecords(records: readonly Uint8Array[], year: OldYear): Converte
       const body = rec.subarray(H18);
       made = year === 2016 ? record16(rec, body.subarray(0, 8), hasNext(rec) ? BigInt(MARK) : 0n) : record13(rec, body.subarray(0, 4), hasNext(rec) ? MARK : 0);
     } else {
-      const body = year === 2016 ? body16(type, rec.subarray(H18)) : body13(type, rec.subarray(H18));
+      const body = bodyFor(type, rec.subarray(H18));
       made = body === null ? null : year === 2016 ? record16(rec, body, hasNext(rec) ? BigInt(MARK) : 0n) : record13(rec, body, hasNext(rec) ? MARK : 0);
     }
     if (made === null && parent && type !== TERMINATOR) {
       // a container the year can't hold: written as a plain group, its children kept inside it
       const asGroup = new Uint8Array(rec);
       asGroup[0x19] = GROUP; // record13 and record16 both take the type from here
-      const body = year === 2016 ? body16(GROUP, new Uint8Array(GROUP_BODY)) : body13(GROUP, new Uint8Array(GROUP_BODY));
+      const body = bodyFor(GROUP, new Uint8Array(GROUP_BODY));
       if (body !== null) {
         made = year === 2016 ? record16(asGroup, body, hasNext(rec) ? BigInt(MARK) : 0n) : record13(asGroup, body, hasNext(rec) ? MARK : 0);
         grouped.set(type, (grouped.get(type) ?? 0) + 1);
@@ -459,12 +459,12 @@ function convertRecords(records: readonly Uint8Array[], year: OldYear): Converte
  * (see the module's note), their bodies and headers made 2016's, and what was left out by type.
  */
 export function recordsFor2016(records: readonly Uint8Array[]): Converted {
-  return convertRecords(records, 2016);
+  return convertRecords(records, 2016, body16);
 }
 
 /** The 2013 records of a drawing's 2018+ records, as recordsFor2016 gives them for 2016. */
 export function recordsFor2013(records: readonly Uint8Array[]): Converted {
-  return convertRecords(records, 2013);
+  return convertRecords(records, 2013, body13);
 }
 
 /** The records of a year's layout, what was left out by type, and the containers written as groups by type. */
@@ -528,7 +528,7 @@ export function groupNotes(grouped: ReadonlyMap<number, number>): string[] {
   return notes;
 }
 
-export function dropNotes(dropped: ReadonlyMap<number, number>, year: OldYear): string[] {
+export function dropNotes(dropped: ReadonlyMap<number, number>, year: number): string[] {
   const notes: string[] = [];
   const types = [...dropped.keys()].sort((a, b) => a - b);
   for (const type of types) {
@@ -544,7 +544,7 @@ export function dropNotes(dropped: ReadonlyMap<number, number>, year: OldYear): 
 // ---- the container -------------------------------------------------------------------------------
 
 /** A 2016 or 2013 header's units: the length unit's three sizes and style at `base` (2016 at 0x190, 2013 at 0x178), then its name. */
-function putUnits(h: Uint8Array, base: number, name: string): void {
+export function putUnits(h: Uint8Array, base: number, name: string): void {
   const u = unitSizes(name) ?? unitSizes("Millimeters")!;
   const dv = new DataView(h.buffer, h.byteOffset, h.byteLength);
   dv.setFloat64(base, u.perInch, true);
@@ -558,7 +558,7 @@ function putUnits(h: Uint8Array, base: number, name: string): void {
 }
 
 /** The length unit a file's header says it has, or millimetres. */
-function unitsOf(units: string): string {
+export function unitsOf(units: string): string {
   return (LENGTH_UNITS as readonly string[]).includes(units) ? units : "Millimeters";
 }
 

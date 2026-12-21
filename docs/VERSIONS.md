@@ -18,7 +18,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | Format | Versions listed | Import | Export |
 |---|:-:|---|---|
 | [Rodeo file (.rodeo)](#rodeo-file-rodeo-rodeo) | 1 | 1 ✅ | 1 ✅ |
-| [Vectorworks](#vectorworks-vwx-mcd) | 26 | 10 ✅ 7 🟡❔ | 11 🟡❔ |
+| [Vectorworks](#vectorworks-vwx-mcd) | 26 | 10 ✅ 8 🟡❔ | 13 🟡❔ |
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ 7 🟡❔ | ⬜ |
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 4 🟡❔ | ⬜ |
 | [Archicad](#archicad-pln-pla-tpl) | 23 | 5 ✅ 9 🟡❔ | ⬜ |
@@ -120,9 +120,9 @@ Checked without the program by: pair a file with Vectorworks' own save of it for
 | VectorWorks 10 (.mcd) |  | 2002 | ⬜ | ⬜ |  |  |
 | VectorWorks 11 (.mcd) |  | 2004 | ⬜ | ⬜ |  |  |
 | VectorWorks 12 and 12.5 (.mcd) |  | 2005 | ⬜ | ⬜ |  |  |
-| Vectorworks 2008 | VW13 | 2007 | ⬜ | ⬜ |  | the first .vwx |
+| Vectorworks 2008 | VW13, format 146 | 2007 | 🟡 | 🟡 | `2008` | reads: 2D only, from the 2010 layout with a 628-byte layer; symbol definitions and plug-in objects are left out; 11 public files read; writes: 2010's layout with 2008's 628-byte layers, every line solid (2008's dash table isn't understood) (write2008.ts); the eleven public 2008 saves read, write back and open again with the same layers, classes and objects; not yet opened in Vectorworks |
 | Vectorworks 2009 | VW14 | 2008 | ⬜ | ⬜ |  |  |
-| Vectorworks 2010 | VW15 | 2009 | 🟡 | ⬜ |  | 2D only; one file measured |
+| Vectorworks 2010 | VW15, format 153 | 2009 | 🟡 | 🟡 | `2010` | reads: 2D only; one file measured; writes: 2013's narrow layout with 2010's shorter attribute block, layers and classes (write2010.ts), the inverse of the 2010 reader; checked on made-up 2010 records and the rosetta drawings, as no public 2010 file has been found; not yet opened in Vectorworks |
 | Vectorworks 2011 | VW16 | 2010 | ⬜ | ⬜ |  |  |
 | Vectorworks 2012 | VW17 | 2011 | ⬜ | ⬜ |  |  |
 | Vectorworks 2013 | VW18, format 175 | 2012 | 🟡 | 🟡 | `2013` | reads: 2D only; one file measured; writes: as 2016 in 2013's narrow layout; not yet opened in Vectorworks |
