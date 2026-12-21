@@ -197,6 +197,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Ok(rodeo_format::Value::Nums(palette::nearest(&palette, &colours)))
         }
         255 => Ok(place::place_corners_value(&input)),
+        // placeCornersRoom([at, n, yUp, mm]): the corners in their room, placed in place (place.rs)
+        1255 => place::place_corners_room_value(&input),
         256 => {
             // hold(key, palette): the palette kept under key (palette.rs); 257 drops it
             let palette = input.at(1).nums().unwrap_or_default();
