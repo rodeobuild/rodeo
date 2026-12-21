@@ -31,7 +31,10 @@ import {
   PEN_SHAPE,
   penFlags,
   writePenRow,
+  markerBatch,
   markerPaths,
+  markerPathsAt,
+  type MarkerBatch,
   shadowOffset,
   withContainers,
 } from "@rodeo.build/vwx";
@@ -93,7 +96,9 @@ export function setInteractiveColors(c: { readonly selection: string; readonly p
 /** The area an object fills, and how: its outline, or its outline with holes (even-odd). */
 type FillArea = { readonly path: Path2D; readonly rule: CanvasFillRule };
 /** A fill's hatch and tile frames, worked out for a layer pass in one call (fillFrames.ts): one answer each. */
-type FrameAnswer = { readonly hatch?: Float64Array; readonly tile?: Float64Array };
+/** An object's line markers, worked out for its layer pass in one call (markerBatch): its row of the batch. */
+type MarkerAnswer = { readonly batch: MarkerBatch; readonly index: number };
+type FrameAnswer = { readonly hatch?: Float64Array; readonly tile?: Float64Array; readonly markers?: MarkerAnswer };
 
 const PEN_DEFAULT = "#1d1d1f";
 // the pen of a locked object in plan (View > Lock Selection): grey, as Rhino draws locked objects
@@ -858,6 +863,7 @@ export class Renderer {
       const { objects, boxes, key } = scene.cullIndex(layer.id);
       const touching = touchMask(boxes, grown, key);
       const frames = this.frameAnswers(objects, touching, split?.moving, lmove, layerScale, styles);
+      this.markerAnswers(objects, touching, split?.moving, layerScale, frames);
       const pens = this.penFlagsOf(objects, styles);
       for (let i = 0; i < objects.length; i++) {
         const k = 4 * i;
@@ -976,6 +982,32 @@ export class Renderer {
       found.set(o.obj, { hatch, tile });
     }
     return found;
+  }
+
+  /**
+   * The line markers of a layer pass's objects, worked out in one call (markerBatch) before the first object draws: each
+   * object's answer is its row of the batch, and drawMarkers reads its paths out of it. An object without one works its
+   * markers out as it always did.
+   */
+  private markerAnswers(
+    objects: readonly ObjectInfo[],
+    touching: ArrayLike<number>,
+    moving: ReadonlySet<ObjectInfo> | undefined,
+    layerScale: number,
+    frames: Map<ObjectInfo, FrameAnswer>,
+  ): void {
+    const owners: ObjectInfo[] = [];
+    const items: { shape: Shape; markers: LineMarkers }[] = [];
+    for (let i = 0; i < objects.length; i++) {
+      const obj = objects[i];
+      if (!touching[i] && !moving?.has(obj)) continue;
+      if (!obj.shape || !obj.markers) continue;
+      owners.push(obj);
+      items.push({ shape: obj.shape, markers: obj.markers });
+    }
+    if (items.length === 0) return;
+    const batch = markerBatch(items, MM_PER_INCH * layerScale);
+    owners.forEach((obj, index) => frames.set(obj, { ...frames.get(obj), markers: { batch, index } }));
   }
 
   /**
@@ -1118,7 +1150,7 @@ export class Renderer {
       const outlined = flags === undefined ? drawsPenTs(attrs) : (flags & PEN_SHAPE) !== 0;
       if (geom.stroke && outlined) ctx.stroke(geom.stroke);
       if (dash) ctx.setLineDash([]);
-      if (obj.markers && outlined) this.drawMarkers(shape, obj.markers, pen, layerScale);
+      if (obj.markers && outlined) this.drawMarkers(shape, obj.markers, pen, layerScale, frames?.get(obj)?.markers);
       ctx.lineWidth = 1 / this.px;
       ctx.globalAlpha = alpha;
     }
@@ -1207,8 +1239,8 @@ export class Renderer {
    * stroked with: arrows and dots filled, slashes stroked solid. They are paper sized, so the
    * layer's scale (a plan viewport's, inside one) sets their size, as it does dash lengths.
    */
-  private drawMarkers(shape: Shape, markers: LineMarkers, pen: string, layerScale: number): void {
-    const paths = markerPaths(shape, markers, MM_PER_INCH * layerScale);
+  private drawMarkers(shape: Shape, markers: LineMarkers, pen: string, layerScale: number, answer?: MarkerAnswer): void {
+    const paths = answer ? markerPathsAt(answer.batch, answer.index) : markerPaths(shape, markers, MM_PER_INCH * layerScale);
     if (paths.length === 0) return;
     const fills = new Path2D();
     const strokes = new Path2D();
