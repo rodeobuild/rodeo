@@ -92,7 +92,7 @@ function namesOf(recs: readonly Uint8Array[]): Map<number, string> {
  * its name when the name is "Dash Style-n" (so a 2010 file's own numbers come back), else by the smallest number unused.
  * Its 2018+ style is minus its name index, so a drawable's style -index is the entry's -n.
  */
-export function lineStyles10(recs: readonly Uint8Array[]): LineStyles10 {
+export function lineStyles10(recs: readonly Uint8Array[], maxLines = MAX_LINES): LineStyles10 {
   const names = namesOf(recs);
   const types: { index: number; dash: Uint8Array }[] = [];
   const seen = new Set<number>();
@@ -103,7 +103,7 @@ export function lineStyles10(recs: readonly Uint8Array[]): LineStyles10 {
     seen.add(index);
     types.push({ index, dash: r.slice(H18 + DASH_AT, H18 + DASH_AT + DASH_DATA) });
   }
-  const kept = types.slice(0, MAX_LINES);
+  const kept = types.slice(0, maxLines);
   const taken = new Set<number>();
   // a name that is "Dash Style-n" keeps n when no earlier line type took it; the rest get the smallest free number
   const named = kept.map((t) => {
@@ -230,7 +230,7 @@ function class10(B: Uint8Array, lines: LineStyles10): Uint8Array {
  * The 2010 body (from +0x28) of a 2018+ record of `type` (its body from +0x50), the inverse of oldBody: null to leave the
  * record out (and with it what it holds), as legacy.ts's reader leaves out what it doesn't convert.
  */
-function body10(type: number, B: Uint8Array, lines: LineStyles10): Uint8Array | null {
+function body10(type: number, B: Uint8Array, lines: LineStyles10, layer: (B: Uint8Array) => Uint8Array | null = layer10): Uint8Array | null {
   switch (type) {
     // the drawn types: the 2013 body, its block and the rest shifted
     case 2:
@@ -250,7 +250,7 @@ function body10(type: number, B: Uint8Array, lines: LineStyles10): Uint8Array | 
       return text10(B, lines);
     }
     case 31:
-      return layer10(B);
+      return layer(B);
     case 94:
       return class10(B, lines);
     // the lists, fonts and the name table: the 2013 bodies, which the 2010 reader takes as they are
@@ -275,12 +275,28 @@ export interface Written2010 extends Converted {
   readonly solid: number;
 }
 
+/**
+ * What differs between the 2010 save and another narrow-record year that shares its bodies (Vectorworks 2008 in write2008.ts):
+ * the year, the most dash table entries it holds (0 for none), and its layer body (layer10, or another that keeps 2010's fields).
+ */
+export interface Layout10 {
+  readonly year: number;
+  readonly maxLines: number;
+  readonly layer: (B: Uint8Array) => Uint8Array | null;
+}
+export const LAYOUT_2010: Layout10 = { year: 2010, maxLines: MAX_LINES, layer: layer10 };
+
 /** A drawing's 2018+ records as Vectorworks 2010 records (in their order), with what was left out, grouped and given a dash table. */
 export function recordsFor2010(records: readonly Uint8Array[]): Written2010 {
-  const lines = lineStyles10(records);
+  return recordsForLayout(records, LAYOUT_2010);
+}
+
+/** recordsFor2010 for any layout of the narrow-record years: the same converters, the layout's layer, and as many dash table entries as it holds. */
+export function recordsForLayout(records: readonly Uint8Array[], layout: Layout10): Written2010 {
+  const lines = lineStyles10(records, layout.maxLines);
   // line types have no children and no body of their own here: taken out first, so the list logic doesn't make them groups
   const kept = records.filter((r) => r[0x19] !== LINE_TYPE);
-  const done = convertRecords(kept, 2010, (t, B) => body10(t, B, lines));
+  const done = convertRecords(kept, layout.year, (t, B) => body10(t, B, lines, layout.layer));
   const at = done.records.findIndex((r) => r[0x0d] === NAME_TABLE);
   let dashes = 0;
   if (lines.entries.length > 0 && at >= 0) {
@@ -299,13 +315,13 @@ export function recordsFor2010(records: readonly Uint8Array[]): Written2010 {
 }
 
 /** One short note per thing the 2010 save did with the drawing (plain sentences, no full stop, as the other writers' notes). */
-function notesFor2010(done: Written2010): string[] {
-  const notes = [...groupNotes(done.grouped), ...dropNotes(done.dropped, 2010)];
+export function notesFor2010(done: Written2010, year = 2010): string[] {
+  const notes = [...groupNotes(done.grouped), ...dropNotes(done.dropped, year)];
   if (done.dashes > 0) {
     notes.push(`${done.dashes} line ${done.dashes === 1 ? "type was" : "types were"} written as dash table entries named Dash Style-1 onward, so their own names are not kept`);
   }
   if (done.solid > 0) notes.push(`${done.solid} line ${done.solid === 1 ? "style was" : "styles were"} not in the file and ${done.solid === 1 ? "was" : "were"} saved solid`);
-  notes.push("Vectorworks 2010 may not read this file: its header is not checked against a 2010 save");
+  notes.push(`Vectorworks ${year} may not read this file: its header is not checked against a ${year} save`);
   return notes;
 }
 

@@ -252,6 +252,13 @@ and an export of the kludge drawing. Not from a private sample.
   pen indices resolve through a larger table, or are not colours at all, is not settled.
 * **Not settled.** Whether a 2008 file's plug-in objects (86) and symbol definitions (16) convert as
   the 2013 path's do.
+* **Writing 2008 (2026-12-21, `write2008.ts`).** Measured on the same eleven saves: the layer's
+  bytes after the kind (record +0x22f to +0x273) are constant in all of them except the varying
+  ones at +0x230, +0x234, +0x236 and +0x238 to +0x247: +0x272 and +0x273 are 0x59 0x40 (the f64 100
+  ending the record) and the rest zero. The header differs between the files in the licence
+  serial at 0x20, the names at 0x0e and about 750 to 860 bytes of the settings block, so the writer
+  uses the per-byte mode of the eleven header blocks, with the serial and names cleared.
+  Not checked: that Vectorworks 2008 opens a file written this way.
 
 ### 1.2 Vectorworks 2016 files (packages/vwx/src/legacy.ts, packages/vwx/src/legacyMid.ts)
 
