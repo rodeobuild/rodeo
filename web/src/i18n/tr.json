@@ -24134,6 +24134,7 @@
   "Exported {0}.skp with one texture as colour. SketchUp keeps only PNG and JPEG images.": "{0}.skp dışa aktarıldı; bir doku renk olarak yazıldı. SketchUp yalnızca PNG ve JPEG görüntüleri tutar.",
   "Exported {0}.skp with {1} textures as colour. SketchUp keeps only PNG and JPEG images.": "{0}.skp dışa aktarıldı; {1} doku renk olarak yazıldı. SketchUp yalnızca PNG ve JPEG görüntüleri tutar.",
   "Saved by Archicad {0}. Rodeo reads Archicad 17 and later. Save it again there, or as IFC.": "Archicad {0} ile kaydedilmiş. Rodeo, Archicad 17 ve sonrasını okur. Orada yeniden kaydedin ya da IFC olarak kaydedin.",
+  "Saved by a trial copy of Archicad {0}, which locks its projects to the computer that saved them, so only that copy can open it.": "Archicad {0} deneme sürümüyle kaydedilmiş. Deneme sürümü projelerini kaydedildikleri bilgisayara kilitler, bu yüzden yalnızca o kopya açabilir.",
   "Each copy moves by its number times the offset.": "Her kopya, sıra numarasının ofsetle çarpımı kadar kayar.",
   "A full turn spreads the copies evenly round the centre.": "Tam tur, kopyaları merkez çevresine eşit aralıkla yayar.",
   "No record formats here. Make one with Tools > Records > New Record Format…": "Bu çizimde kayıt biçimi yok. Araçlar > Kayıtlar > Yeni kayıt biçimi… ile bir tane oluşturun",

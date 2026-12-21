@@ -24141,6 +24141,7 @@
   "Exported {0}.skp with one texture as colour. SketchUp keeps only PNG and JPEG images.": "Експортовано {0}.skp, одну текстуру замінено кольором. SketchUp зберігає лише зображення PNG і JPEG.",
   "Exported {0}.skp with {1} textures as colour. SketchUp keeps only PNG and JPEG images.": "Експортовано {0}.skp, текстур замінено кольором: {1}. SketchUp зберігає лише зображення PNG і JPEG.",
   "Saved by Archicad {0}. Rodeo reads Archicad 17 and later. Save it again there, or as IFC.": "Файл збережено в Archicad {0}. Rodeo читає Archicad 17 і новіші. Збережіть його знову там або як IFC.",
+  "Saved by a trial copy of Archicad {0}, which locks its projects to the computer that saved them, so only that copy can open it.": "Файл збережено пробною версією Archicad {0}: вона прив’язує проєкти до комп’ютера, на якому їх збережено, тож відкрити його може лише ця копія.",
   "Each copy moves by its number times the offset.": "Кожна копія зміщується на свій номер, помножений на зсув.",
   "A full turn spreads the copies evenly round the centre.": "Повний оберт рівномірно розподіляє копії навколо центру.",
   "No record formats here. Make one with Tools > Records > New Record Format…": "Тут немає форматів запису. Створіть один через Інструменти > Записи > Новий формат запису…",

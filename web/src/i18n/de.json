@@ -24133,6 +24133,7 @@
   "Exported {0}.skp with one texture as colour. SketchUp keeps only PNG and JPEG images.": "{0}.skp mit einer Textur als Farbe exportiert. SketchUp behält nur PNG- und JPEG-Bilder.",
   "Exported {0}.skp with {1} textures as colour. SketchUp keeps only PNG and JPEG images.": "{0}.skp mit {1} Texturen als Farbe exportiert. SketchUp behält nur PNG- und JPEG-Bilder.",
   "Saved by Archicad {0}. Rodeo reads Archicad 17 and later. Save it again there, or as IFC.": "Von Archicad {0} gespeichert. Rodeo liest Archicad 17 und neuer. Speichern Sie sie dort erneut oder als IFC.",
+  "Saved by a trial copy of Archicad {0}, which locks its projects to the computer that saved them, so only that copy can open it.": "Von einer Testversion von Archicad {0} gespeichert. Sie bindet ihre Projekte an den Computer, auf dem sie gespeichert wurden, daher kann nur diese Kopie die Datei öffnen.",
   "Each copy moves by its number times the offset.": "Jede Kopie wird um ihre Nummer mal den Versatz verschoben.",
   "A full turn spreads the copies evenly round the centre.": "Eine volle Drehung verteilt die Kopien gleichmäßig um das Zentrum.",
   "No record formats here. Make one with Tools > Records > New Record Format…": "Hier gibt es keine Datensatzformate. Eines mit Werkzeuge > Datensätze > Neues Datensatzformat… erstellen.",

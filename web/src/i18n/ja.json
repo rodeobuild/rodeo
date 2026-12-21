@@ -24121,6 +24121,7 @@
   "Exported {0}.skp with one texture as colour. SketchUp keeps only PNG and JPEG images.": "{0}.skpを、テクスチャ1個を色に置き換えて書き出しました。SketchUpが保持できる画像はPNGとJPEGのみです。",
   "Exported {0}.skp with {1} textures as colour. SketchUp keeps only PNG and JPEG images.": "{0}.skpを、{1}個のテクスチャを色に置き換えて書き出しました。SketchUpが保持できる画像はPNGとJPEGのみです。",
   "Saved by Archicad {0}. Rodeo reads Archicad 17 and later. Save it again there, or as IFC.": "Archicad {0} で保存されています。Rodeo が読み込めるのは Archicad 17 以降です。Archicad 17 以降で保存し直すか、IFC として保存してください。",
+  "Saved by a trial copy of Archicad {0}, which locks its projects to the computer that saved them, so only that copy can open it.": "Archicad {0} の体験版で保存されています。体験版はプロジェクトを保存したコンピュータに固定するため、そのコピーでしか開けません。",
   "Each copy moves by its number times the offset.": "各コピーは、番号にオフセットを掛けた距離だけ移動します。",
   "A full turn spreads the copies evenly round the centre.": "360°にすると、コピーが中心の周りに均等に並びます。",
   "No record formats here. Make one with Tools > Records > New Record Format…": "この図面にはレコードフォーマットがありません。ツール > レコード > 新規レコードフォーマット… で作成してください。",

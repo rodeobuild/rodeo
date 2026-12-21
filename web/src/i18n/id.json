@@ -24289,6 +24289,7 @@
   "Exported {0}.skp with one texture as colour. SketchUp keeps only PNG and JPEG images.": "Diekspor {0}.skp dengan satu tekstur sebagai warna. SketchUp hanya menyimpan gambar PNG dan JPEG.",
   "Exported {0}.skp with {1} textures as colour. SketchUp keeps only PNG and JPEG images.": "Diekspor {0}.skp dengan {1} tekstur sebagai warna. SketchUp hanya menyimpan gambar PNG dan JPEG.",
   "Saved by Archicad {0}. Rodeo reads Archicad 17 and later. Save it again there, or as IFC.": "Disimpan oleh Archicad {0}. Rodeo membaca Archicad 17 dan yang lebih baru. Simpan lagi di sana, atau sebagai IFC.",
+  "Saved by a trial copy of Archicad {0}, which locks its projects to the computer that saved them, so only that copy can open it.": "Disimpan oleh Archicad {0} versi uji coba, yang mengunci proyeknya ke komputer tempat proyek itu disimpan, jadi hanya salinan itu yang bisa membukanya.",
   "Each copy moves by its number times the offset.": "Setiap salinan bergeser sejauh nomornya dikali offset.",
   "A full turn spreads the copies evenly round the centre.": "Putaran penuh menyebarkan salinan secara merata mengelilingi pusat.",
   "No record formats here. Make one with Tools > Records > New Record Format…": "Belum ada format rekaman di sini. Buat dengan Alat > Rekaman > Format rekaman baru…",
