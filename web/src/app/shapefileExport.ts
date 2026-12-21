@@ -9,7 +9,7 @@
 // system's eastings and northings with a .prj naming it. Text, images, symbols, plug-in objects, walls and 3D objects are left out, and counted.
 
 import type { FieldKind, ObjectInfo, Pt, RecordValue, Shape } from "@rodeo.build/vwx";
-import { MODULE_MIN_FEATURES, mergeRings, projectionFile, shapefileSet, type DbfColumn } from "@rodeo.build/shapefile";
+import { MODULE_MIN_FEATURES, mergeRings, projectionFile, scaleXy, shapefileSet, type DbfColumn } from "@rodeo.build/shapefile";
 import { arcPoint } from "@rodeo.build/vwx/bounds";
 import { zipFiles } from "@rodeo.build/codecs";
 import type { DbfValue, ShapeGeometry } from "@rodeo.build/shapefile";
@@ -71,9 +71,25 @@ export function featureOf(s: Shape): ShapeGeometry | null {
   }
 }
 
-/** The geometry scaled from millimetres to the unit. */
+/** The geometry scaled from millimetres to the unit: every point's coordinates in one call to shapefile.wasm (scaleXy). */
 function scaled(g: ShapeGeometry, mm: number): ShapeGeometry {
-  return mapped(g, (p) => ({ x: p.x / mm, y: p.y / mm }));
+  const pts: Pt[] = [];
+  mapped(g, (p) => {
+    pts.push(p);
+    return p;
+  });
+  const xy = new Float64Array(2 * pts.length);
+  pts.forEach((p, i) => {
+    xy[2 * i] = p.x;
+    xy[2 * i + 1] = p.y;
+  });
+  const out = scaleXy(xy, mm);
+  let i = 0;
+  return mapped(g, () => {
+    const p = { x: out[2 * i], y: out[2 * i + 1] };
+    i++;
+    return p;
+  });
 }
 
 /** A geometry with every point put through `f`. */

@@ -68,6 +68,12 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let counts: Vec<u32> = input.at(1).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
             Ok(Value::Arr(merge::merge_rings(&xy, &counts).into_iter().map(|p| Value::Nums(p.into_iter().map(|i| i as f64).collect())).collect()))
         }
+        // scaleXy([xy, mm]): every coordinate divided by mm, the points' x and y in turn (the export's scale from millimetres)
+        13 => {
+            let xy = input.at(0).nums().unwrap_or_default();
+            let mm = input.at(1).as_f64().unwrap_or(f64::NAN);
+            Ok(rodeo_format::Value::Nums(xy.iter().map(|v| v / mm).collect()))
+        }
         _ => Err(format!("no operation {op}")),
     }
 }

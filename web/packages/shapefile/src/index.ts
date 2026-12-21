@@ -78,3 +78,5 @@ export const shp: FormatLib<Shapefile[], Shapefile> = {
   },
   write: (set) => zipFiles(shapefileFiles(set)),
 };
+
+export { scaleXy } from "./scale.ts";
