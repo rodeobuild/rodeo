@@ -91,6 +91,16 @@ callWasm.call = (op: number, input: unknown): unknown => {
   }
   return realCall(op, input);
 };
+// sideOf (2800) is on the fast lane now (wasm.fastNumber): the same counts and the strict hand-off for it
+const realFastNumber = wasm.fastNumber.bind(wasm);
+(wasm as unknown as { fastNumber: unknown }).fastNumber = (op: number, input: ArrayLike<number>, strict = false): unknown => {
+  if (op !== 2800) return realFastNumber(op, input, strict);
+  moduleCalls++;
+  if (strictOn) return realFastNumber(op, input, true);
+  const r = realFastNumber(op, input, false);
+  if (r === NO_WASM) handOffs++;
+  return r;
+};
 
 function prng(seed: number): () => number {
   let a = seed >>> 0;

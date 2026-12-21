@@ -195,6 +195,39 @@ function pick2<T>(q: () => number, xs: readonly T[]): T {
   return xs[Math.floor(q() * xs.length)]!;
 }
 
+// the fast lane, strict (a hand-off throws here instead of answering from the TypeScript): pathLength (2603), nearestAlong
+// (2604) and cableParts (2605, the parts; the messages are not the module's, so those must come back NO_WASM)
+{
+  const fq = prng(26005);
+  const fspan = (lo: number, hi: number) => lo + fq() * (hi - lo);
+  for (let i = 0; i < 800; i++) {
+    const n = 2 + Math.floor(fq() * 12);
+    const pts = Array.from({ length: n }, () => ({ x: fspan(-500, 500), y: fspan(-500, 500) }));
+    const closed = i % 3 === 0;
+    const p = { x: fspan(-700, 700), y: fspan(-700, 700) };
+    const flat = pts.flatMap((q) => [q.x, q.y]);
+    const len = wasm.fastNumber(2603, Float64Array.of(n, ...flat), true);
+    check(Object.is(len, pathLengthTs(pts)), `pathLength fast lane ${i} differs`);
+    const f = wasm.fast(2604, Float64Array.of(n, ...flat, closed ? 1 : 0, p.x, p.y), true) as Float64Array;
+    const nw = nearestAlongTs(pts, closed, p);
+    check(Object.is(f[0], nw.d) && Object.is(f[1], nw.at.x) && Object.is(f[2], nw.at.y), `nearestAlong fast lane ${i} differs`);
+    cases += 2;
+  }
+  for (let i = 0; i < 800; i++) {
+    const length = i % 40 === 0 ? 0 : fspan(-5, 3000);
+    const stock = Array.from({ length: Math.floor(fq() * 6) }, () => pick2(fq, [0, 25, 50, 100, 150, 200, 250, 300, 500, 1000, 1200, 3000, -10, 2.5, 25]));
+    const want = cablePartsTs(length, stock);
+    if (typeof want === "string") {
+      check(wasm.fast(2605, Float64Array.of(length, ...stock)) === NO_WASM, `cableParts fast lane ${i} should hand a message back`);
+    } else {
+      const f = wasm.fast(2605, Float64Array.of(length, ...stock), true) as Float64Array;
+      const parts = Array.from(f.subarray(2, 2 + f[1]!));
+      check(f[0] === 0 && parts.length === want.length && parts.every((x, k) => Object.is(x, want[k])), `cableParts fast lane ${i} (${length}, ${JSON.stringify(stock)}) differs`);
+    }
+    cases++;
+  }
+}
+
 // ---- timing: a typical cable (a 4-corner run, stock parts, connector dots and arrows, a boxed label) and stretch ----
 const typicalOutline: P[] = [
   { x: 0, y: 0 },

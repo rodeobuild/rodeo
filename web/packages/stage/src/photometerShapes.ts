@@ -128,11 +128,18 @@ export function gridNormal(tiltX: number, tiltY: number, angle: number): GridPoi
 
 /** A point of an object's own frame in the drawing, the object at `at` and turned `angle`. */
 export function inDrawing(at: Pt, angle: number, p: Pt): Pt {
-  const out = wasm.call(2003, [Float64Array.of(at.x, at.y, angle, p.x, p.y)]);
-  if (out === NO_WASM) return inDrawingTs(at, angle, p);
-  const f = out as Float64Array;
-  return { x: f[0], y: f[1] };
+  DRAWING_IN[0] = at.x;
+  DRAWING_IN[1] = at.y;
+  DRAWING_IN[2] = angle;
+  DRAWING_IN[3] = p.x;
+  DRAWING_IN[4] = p.y;
+  const k = wasm.fastInto(2003, DRAWING_IN, DRAWING_OUT);
+  if (k < 0) return inDrawingTs(at, angle, p);
+  return { x: DRAWING_OUT[0]!, y: DRAWING_OUT[1]! };
 }
+/** inDrawing's five numbers and its two answers for the fast lane, kept from call to call. */
+const DRAWING_IN = new Float64Array(5);
+const DRAWING_OUT = new Float64Array(2);
 
 /** inDrawing's TypeScript body (the one that runs without stage.wasm). */
 export function inDrawingTs(at: Pt, angle: number, p: Pt): Pt {
@@ -152,12 +159,21 @@ export interface GridPlacement {
  * along its edge (Edge Placement), and the third sets its width. Null for a grid with no size.
  */
 export function gridFromClicks(a: Pt, b: Pt, c: Pt, edge: boolean): GridPlacement | null {
-  const out = wasm.call(2002, [Float64Array.of(a.x, a.y, b.x, b.y, c.x, c.y, edge ? 1 : 0)]);
-  if (out === NO_WASM) return gridFromClicksTs(a, b, c, edge);
-  const f = out as Float64Array;
-  if (f.length === 1) return null;
-  return { center: { x: f[0], y: f[1] }, angle: f[2], widthX: f[3], widthY: f[4] };
+  CLICKS_IN[0] = a.x;
+  CLICKS_IN[1] = a.y;
+  CLICKS_IN[2] = b.x;
+  CLICKS_IN[3] = b.y;
+  CLICKS_IN[4] = c.x;
+  CLICKS_IN[5] = c.y;
+  CLICKS_IN[6] = edge ? 1 : 0;
+  const k = wasm.fastInto(2002, CLICKS_IN, CLICKS_OUT);
+  if (k < 0) return gridFromClicksTs(a, b, c, edge);
+  if (k === 1) return null;
+  return { center: { x: CLICKS_OUT[0]!, y: CLICKS_OUT[1]! }, angle: CLICKS_OUT[2]!, widthX: CLICKS_OUT[3]!, widthY: CLICKS_OUT[4]! };
 }
+/** gridFromClicks' seven numbers and its five answers for the fast lane, kept from call to call. */
+const CLICKS_IN = new Float64Array(7);
+const CLICKS_OUT = new Float64Array(5);
 
 /** gridFromClicks' TypeScript body (the one that runs without stage.wasm). */
 export function gridFromClicksTs(a: Pt, b: Pt, c: Pt, edge: boolean): GridPlacement | null {

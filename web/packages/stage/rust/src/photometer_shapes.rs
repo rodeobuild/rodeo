@@ -101,3 +101,24 @@ fn grid_from_clicks(a: (f64, f64), b: (f64, f64), c: (f64, f64), edge: bool) -> 
     let angle = (js::atan2(uy, ux) * 180.0) / PI;
     Some([centre.0, centre.1, angle, width_x, width_y])
 }
+
+/// The fast lane's form of this module's number-only operations (lib.rs `fast`): op 2 gridFromClicks (seven numbers in;
+/// the five answer numbers, or one 0 for no grid) and op 3 inDrawing (five numbers in, two out). The same maths as `call`.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        2 if input.len() == 7 => {
+            match grid_from_clicks((input[0], input[1]), (input[2], input[3]), (input[4], input[5]), input[6] != 0.0) {
+                Some(g) => out.extend_from_slice(&g),
+                None => out.push(0.0),
+            }
+            true
+        }
+        3 if input.len() == 5 => {
+            let t = (input[2] * PI) / 180.0;
+            let (c, s) = (js::cos(t), js::sin(t));
+            out.extend_from_slice(&[input[0] + input[3] * c - input[4] * s, input[1] + input[3] * s + input[4] * c]);
+            true
+        }
+        _ => false,
+    }
+}

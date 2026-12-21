@@ -49,11 +49,19 @@ function same(a: unknown, b: unknown): boolean {
 }
 
 const realCall = wasm.call;
+// the fast lane (wasm.fast / fastNumber) is strict too while the routed functions run: nextGridLabel, offsetPath and sideOf
+// are on it, so a hand-off there must fail as the general call's would
+const realFast = wasm.fast;
+const realFastNumber = wasm.fastNumber;
 function strictOn(): void {
   (wasm as unknown as { call: unknown }).call = (op: number, input: unknown) => wasm.strict(op, input);
+  (wasm as unknown as { fast: unknown }).fast = (op: number, input: ArrayLike<number>) => realFast.call(wasm, op, input, true);
+  (wasm as unknown as { fastNumber: unknown }).fastNumber = (op: number, input: ArrayLike<number>) => realFastNumber.call(wasm, op, input, true);
 }
 function strictOff(): void {
   (wasm as unknown as { call: unknown }).call = realCall;
+  (wasm as unknown as { fast: unknown }).fast = realFast;
+  (wasm as unknown as { fastNumber: unknown }).fastNumber = realFastNumber;
 }
 function strictly<T>(f: () => T): T {
   strictOn();

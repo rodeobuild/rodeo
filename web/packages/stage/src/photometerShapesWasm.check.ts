@@ -138,6 +138,33 @@ for (let n = 0; n < 3000 && cases < 1500; n++) {
   }
 }
 
+// the fast lane, strict (a hand-off would show as an error, not a silent TypeScript answer): gridFromClicks (2002) answers
+// five numbers or one 0 for no grid, inDrawing (2003) two numbers; the same seeded inputs as above
+{
+  const fq = prng(20004);
+  const fspan = (lo: number, hi: number) => lo + fq() * (hi - lo);
+  for (let i = 0; i < 1000; i++) {
+    const a = { x: fspan(-3000, 3000), y: fspan(-3000, 3000) };
+    const b = i % 40 === 0 ? { ...a } : { x: fspan(-3000, 3000), y: fspan(-3000, 3000) };
+    const c = { x: fspan(-3000, 3000), y: fspan(-3000, 3000) };
+    const edge = i % 2 === 0;
+    const want = gridFromClicksTs(a, b, c, edge);
+    const f = wasm.fast(2002, Float64Array.of(a.x, a.y, b.x, b.y, c.x, c.y, edge ? 1 : 0), true) as Float64Array;
+    if (want === null) check(f.length === 1 && Object.is(f[0], 0), `gridFromClicks fast lane ${i}: no grid expected`);
+    else check(f.length === 5 && Object.is(f[0], want.center.x) && Object.is(f[1], want.center.y) && Object.is(f[2], want.angle) && Object.is(f[3], want.widthX) && Object.is(f[4], want.widthY), `gridFromClicks fast lane ${i} differs`);
+    cases++;
+  }
+  for (let i = 0; i < 1000; i++) {
+    const at = { x: fspan(-3000, 3000), y: fspan(-3000, 3000) };
+    const p = { x: fspan(-500, 500), y: fspan(-500, 500) };
+    const angle = fspan(-720, 720);
+    const want = inDrawingTs(at, angle, p);
+    const f = wasm.fast(2003, Float64Array.of(at.x, at.y, angle, p.x, p.y), true) as Float64Array;
+    check(f.length === 2 && Object.is(f[0], want.x) && Object.is(f[1], want.y), `inDrawing fast lane ${i} differs`);
+    cases++;
+  }
+}
+
 // the typical object: a 6 by 4 grid at 1000 mm, tilted 10° on X
 const typical: PhotoGridSpec = { widthX: 5000, widthY: 3000, spacingX: 1000, spacingY: 1000, elevation: 1500, tiltX: 10, tiltY: 0 };
 const reps = 2000;

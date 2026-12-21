@@ -38,9 +38,17 @@ export function distToSegmentTs(p: readonly number[], a: readonly number[], b: r
 
 /** The side of a directed segment each point of a list lies on (+1 left, -1 right). */
 export function sideOf(a: readonly number[], b: readonly number[], p: readonly number[]): number {
-  const out = wasm.call(2800, [Float64Array.of(a[0] ?? 0, a[1] ?? 0, b[0] ?? 0, b[1] ?? 0, p[0] ?? 0, p[1] ?? 0)]);
-  return out === NO_WASM ? sideOfTs(a, b, p) : (out as number);
+  SIDE_IN[0] = a[0] ?? 0;
+  SIDE_IN[1] = a[1] ?? 0;
+  SIDE_IN[2] = b[0] ?? 0;
+  SIDE_IN[3] = b[1] ?? 0;
+  SIDE_IN[4] = p[0] ?? 0;
+  SIDE_IN[5] = p[1] ?? 0;
+  const out = wasm.fastNumber(2800, SIDE_IN);
+  return out === NO_WASM ? sideOfTs(a, b, p) : out;
 }
+/** sideOf's six numbers for the fast lane, kept from call to call. */
+const SIDE_IN = new Float64Array(6);
 
 /** The distance from a point to a segment, in the plane. */
 export function distToSegment(p: readonly number[], a: readonly number[], b: readonly number[]): number {

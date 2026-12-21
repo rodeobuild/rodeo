@@ -148,8 +148,24 @@ function increment(label: string): string {
  * character of `skip` (for letters such as I and O; digits can't be skipped).
  */
 export function nextGridLabel(label: string, skip = ""): string {
-  const out = wasm.call(802, [label, skip]);
-  return out === NO_WASM ? nextGridLabelTs(label, skip) : (out as string);
+  const cps: number[] = [];
+  for (const c of skip) cps.push(c.codePointAt(0)!);
+  const buf = gridIn(1 + label.length + cps.length);
+  buf[0] = label.length;
+  for (let i = 0; i < label.length; i++) buf[1 + i] = label.charCodeAt(i);
+  for (let i = 0; i < cps.length; i++) buf[1 + label.length + i] = cps[i]!;
+  const out = wasm.fast(802, buf);
+  if (out === NO_WASM) return nextGridLabelTs(label, skip);
+  let text = "";
+  for (let i = 0; i < out.length; i++) text += String.fromCharCode(out[i]!);
+  return text;
+}
+
+/** The fast lane's numbers for the grid maths, kept from call to call: `n` of them, as a view of the buffer. */
+let GRID_IN = new Float64Array(64);
+function gridIn(n: number): Float64Array {
+  if (GRID_IN.length < n) GRID_IN = new Float64Array(Math.max(n, 2 * GRID_IN.length));
+  return GRID_IN.subarray(0, n);
 }
 
 /** nextGridLabel's TypeScript body (the one that runs without building.wasm). */
@@ -186,8 +202,18 @@ export function radialPathTs(centre: Pt, start: Pt, to: Pt): Pt[] | null {
 
 /** `path` offset `by` to its left (negative: its right), each corner where its offset sides meet. */
 export function offsetPath(path: readonly Pt[], by: number): Pt[] | null {
-  const out = wasm.call(803, [flatPts(path), by]);
-  return out === NO_WASM ? offsetPathTs(path, by) : (out as Pt[] | null);
+  const buf = gridIn(2 * path.length + 1);
+  for (let i = 0; i < path.length; i++) {
+    buf[2 * i] = path[i]!.x;
+    buf[2 * i + 1] = path[i]!.y;
+  }
+  buf[2 * path.length] = by;
+  const out = wasm.fast(803, buf);
+  if (out === NO_WASM) return offsetPathTs(path, by);
+  if (out.length === 0) return null;
+  const pts: Pt[] = new Array(out.length / 2);
+  for (let i = 0; i < pts.length; i++) pts[i] = { x: out[2 * i]!, y: out[2 * i + 1]! };
+  return pts;
 }
 
 export function offsetPathTs(path: readonly Pt[], by: number): Pt[] | null {
@@ -217,8 +243,16 @@ export function offsetPathTs(path: readonly Pt[], by: number): Pt[] | null {
 
 /** How far `p` lies to the left of `path` (negative: to its right), from the nearest of its sides. */
 export function sideOf(path: readonly Pt[], p: Pt): number {
-  const out = wasm.call(805, [flatPts(path), pairOf(p)]);
-  return out === NO_WASM ? sideOfTs(path, p) : (out as number);
+  const n = path.length;
+  const buf = gridIn(2 * n + 2);
+  for (let i = 0; i < n; i++) {
+    buf[2 * i] = path[i]!.x;
+    buf[2 * i + 1] = path[i]!.y;
+  }
+  buf[2 * n] = p.x;
+  buf[2 * n + 1] = p.y;
+  const out = wasm.fastNumber(805, buf);
+  return out === NO_WASM ? sideOfTs(path, p) : out;
 }
 
 export function sideOfTs(path: readonly Pt[], p: Pt): number {

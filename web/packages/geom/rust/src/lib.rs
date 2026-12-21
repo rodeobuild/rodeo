@@ -199,6 +199,11 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
         25 => dimension_layout::fast(op % 100, input, out),
         34 => scale_objects::fast(op % 100, input, out),
         24 => calculator_maths::fast(op % 100, input, out),
+        28 => lisp_commands::fast(op % 100, input, out),
+        62 => lisp_trans::fast(op % 100, input, out),
+        41 => attrmap3d::fast(op % 100, input, out),
+        // the rectangle and arc reshape (app_maths.rs, ops 1105 and 1106; the TypeScript calls them by full op number)
+        _ if op == 1105 || op == 1106 => app_maths::fast(op, input, out),
         _ => false,
     }
 }

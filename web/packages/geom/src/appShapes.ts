@@ -272,10 +272,25 @@ export function reshape(shape: Shape, index: number, to: Pt): NewShape | null {
  * op 1105, the rectangle's maths in rust/src/app_maths.rs).
  */
 export function reshapeRectBox(points: readonly Pt[], index: number, to: Pt): number[] | null {
-  const out = wasm.call(1105, [flatPts(points), index, Float64Array.of(to.x, to.y)]);
-  if (out === NO_WASM) return reshapeRectBoxTs(points, index, to);
-  return out as number[] | null;
+  if (points.length !== 4) return reshapeRectBoxTs(points, index, to);
+  RECT_IN[0] = points[0]!.x;
+  RECT_IN[1] = points[0]!.y;
+  RECT_IN[2] = points[1]!.x;
+  RECT_IN[3] = points[1]!.y;
+  RECT_IN[4] = points[2]!.x;
+  RECT_IN[5] = points[2]!.y;
+  RECT_IN[6] = points[3]!.x;
+  RECT_IN[7] = points[3]!.y;
+  RECT_IN[8] = index;
+  RECT_IN[9] = to.x;
+  RECT_IN[10] = to.y;
+  const k = wasm.fastInto(1105, RECT_IN, RECT_OUT);
+  if (k < 0) return reshapeRectBoxTs(points, index, to);
+  return k === 0 ? null : [RECT_OUT[0]!, RECT_OUT[1]!, RECT_OUT[2]!, RECT_OUT[3]!];
 }
+/** reshapeRectBox's eleven numbers and four answers for the fast lane, kept from call to call. */
+const RECT_IN = new Float64Array(11);
+const RECT_OUT = new Float64Array(4);
 export function reshapeRectBoxTs(points: readonly Pt[], index: number, to: Pt): number[] | null {
   if (!isAxisAligned(points)) return null;
   const opp = points[(index + 2) % 4];
@@ -288,10 +303,20 @@ export function reshapeRectBoxTs(points: readonly Pt[], index: number, to: Pt): 
  * ellipse, mode 2 a circle dragged by its centre, mode 3 a circle dragged by its rim.
  */
 export function reshapeArcMath(index: number, to: Pt, c: Pt, rx: number, ry: number): number[] | null {
-  const out = wasm.call(1106, [index, Float64Array.of(to.x, to.y), Float64Array.of(c.x, c.y), Float64Array.of(rx, ry)]);
-  if (out === NO_WASM) return reshapeArcMathTs(index, to, c, rx, ry);
-  return out as number[] | null;
+  ARC_IN[0] = index;
+  ARC_IN[1] = to.x;
+  ARC_IN[2] = to.y;
+  ARC_IN[3] = c.x;
+  ARC_IN[4] = c.y;
+  ARC_IN[5] = rx;
+  ARC_IN[6] = ry;
+  const k = wasm.fastInto(1106, ARC_IN, ARC_OUT);
+  if (k < 0) return reshapeArcMathTs(index, to, c, rx, ry);
+  return k === 0 ? null : Array.from(ARC_OUT.subarray(0, k));
 }
+/** reshapeArcMath's seven numbers and five answers for the fast lane, kept from call to call. */
+const ARC_IN = new Float64Array(7);
+const ARC_OUT = new Float64Array(5);
 export function reshapeArcMathTs(index: number, to: Pt, c: Pt, rx: number, ry: number): number[] | null {
   if (rx !== ry) {
     // grips: centre, then the x and y axis ends
