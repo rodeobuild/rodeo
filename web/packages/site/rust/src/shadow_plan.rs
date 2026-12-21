@@ -15,8 +15,72 @@ use rodeo_format::{js, Value};
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         1 => tips(input),
+        2 => measure(input),
         _ => Err(format!("no operation {own} in shadow_plan")),
     }
+}
+
+/// The model's measure (kinds/shadowPlan.ts's measure, moved to studies/shadowPlan.ts), op 4502: the faces standing above
+/// the ground, their plan box and the greatest height above it. Input: the solids (each a Float64Array of its triangles'
+/// nine numbers), the level and least. Output: [has box, x0, y0, x1, y1, top, has peak, peak x, peak y, peak z]. Each
+/// triangle with no corner above level + least is skipped; a corner with a non-finite sum is skipped; the JS Math.min and
+/// Math.max of the TypeScript are js::min and js::max, so NaN spreads the same way.
+fn measure(input: &Value) -> Result<Value, String> {
+    let solids = input.at(0).as_arr().ok_or_else(|| to_typescript("the solids are a list"))?;
+    let level = input.at(1).as_f64().ok_or_else(|| to_typescript("the level is a number"))?;
+    let least = input.at(2).as_f64().ok_or_else(|| to_typescript("least is a number"))?;
+    let (mut has_box, mut x0, mut y0, mut x1, mut y1) = (false, 0.0, 0.0, 0.0, 0.0);
+    let (mut top, mut has_peak, mut px, mut py, mut pz) = (0.0, false, 0.0, 0.0, 0.0);
+    for solid in solids {
+        let t = match solid {
+            Value::F64s(f) => f,
+            _ => return Err(to_typescript("a solid's triangles are a Float64Array")),
+        };
+        let mut i = 0;
+        while i + 8 < t.len() {
+            // the TypeScript skips a triangle when its top is <= level + least; NaN is not <=, so it is kept
+            if !(js::max(js::max(t[i + 2], t[i + 5]), t[i + 8]) <= level + least) {
+                for k in [0usize, 3, 6] {
+                    let (x, y, z) = (t[i + k], t[i + k + 1], t[i + k + 2]);
+                    if !(x + y + z).is_finite() {
+                        continue;
+                    }
+                    if !has_box {
+                        has_box = true;
+                        x0 = x;
+                        y0 = y;
+                        x1 = x;
+                        y1 = y;
+                    } else {
+                        x0 = js::min(x0, x);
+                        y0 = js::min(y0, y);
+                        x1 = js::max(x1, x);
+                        y1 = js::max(y1, y);
+                    }
+                    if z - level > top {
+                        top = z - level;
+                        has_peak = true;
+                        px = x;
+                        py = y;
+                        pz = z;
+                    }
+                }
+            }
+            i += 9;
+        }
+    }
+    Ok(Value::F64s(vec![
+        has_box as u8 as f64,
+        x0,
+        y0,
+        x1,
+        y1,
+        top,
+        has_peak as u8 as f64,
+        px,
+        py,
+        pz,
+    ]))
 }
 
 fn tips(input: &Value) -> Result<Value, String> {

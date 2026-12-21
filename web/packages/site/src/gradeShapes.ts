@@ -68,14 +68,31 @@ export const gradeFiguresTs = (e1: number, e2: number, length: number): GradeFig
 export const GRADE_DEFINITIONS = ["Percent", "Permille", "Run/Rise Ratio", "Rise/Run Ratio", "Angle"] as const;
 export type GradeDefinition = (typeof GRADE_DEFINITIONS)[number];
 
+/**
+ * The number of a slope in one of its units, written to `precision` places (toFixed): mode 0 a percent, 1 a permille,
+ * 2 an angle in degrees, 3 a ratio 1 / slope (site.wasm, module 4, op 458, when in use).
+ */
+export function slopeText(mode: 0 | 1 | 2 | 3, slope: number, precision: number): string {
+  const out = wasm.call(458, [mode, slope, precision]);
+  return out !== NO_WASM ? (out as string) : slopeTextTs(mode, slope, precision);
+}
+
+/** slopeText in TypeScript: the body site.wasm answers to the bit (module 4, op 458). */
+export function slopeTextTs(mode: 0 | 1 | 2 | 3, slope: number, precision: number): string {
+  const fixed = (v: number): string => v.toFixed(precision);
+  if (mode === 0) return fixed(slope * 100);
+  if (mode === 1) return fixed(slope * 1000);
+  if (mode === 2) return fixed((Math.atan(slope) * 180) / Math.PI);
+  return fixed(1 / slope);
+}
+
 /** A slope as it reads on the drawing. */
 export function slopeLabel(slope: number, definition: GradeDefinition, precision: number): string {
-  const fixed = (v: number): string => v.toFixed(precision);
-  if (definition === "Percent") return `${fixed(slope * 100)}%`;
-  if (definition === "Permille") return `${fixed(slope * 1000)}‰`;
-  if (definition === "Angle") return `${fixed((Math.atan(slope) * 180) / Math.PI)}°`;
+  if (definition === "Percent") return `${slopeText(0, slope, precision)}%`;
+  if (definition === "Permille") return `${slopeText(1, slope, precision)}‰`;
+  if (definition === "Angle") return `${slopeText(2, slope, precision)}°`;
   if (!(slope > 0)) return "Level";
-  return definition === "Run/Rise Ratio" ? `${fixed(1 / slope)}:1` : `1:${fixed(1 / slope)}`;
+  return definition === "Run/Rise Ratio" ? `${slopeText(3, slope, precision)}:1` : `1:${slopeText(3, slope, precision)}`;
 }
 
 /** Where on a line a point falls closest: how far along (0 to 1), there, and how far off (site.wasm, module 4, op 456, when in use). */

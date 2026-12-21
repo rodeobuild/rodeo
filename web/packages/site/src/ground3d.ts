@@ -10,7 +10,7 @@ import type { Rect } from "./clip.ts";
 import type { SiteCategory, SiteGeom } from "./model.ts";
 import { dedupe, offsetLine, samePoint } from "./shapes.ts";
 import { NO_WASM } from "@rodeo.build/format";
-import { flatPts2 } from "./siteModelShapes.ts";
+import { flatPts2, flatPts3, heightLookup, type Surface } from "./siteModelShapes.ts";
 import { wasm } from "./wasm.ts";
 
 function ptsOf(f: Float64Array): Pt[] {
@@ -55,20 +55,28 @@ export const TREE_SPACING_MM = 8000;
 /** A face of three corners: x, y, z each. */
 export type Face = number[];
 
+/** The last height a ground has found, which it answers off the surface. Kept between calls, as one closure keeps it. */
+interface GroundState {
+  last: number;
+}
+
+/** The height of the ground at a place (groundOf's closure, with its state). */
+function groundAt(lookup: HeightAt, box: Rect | null, st: GroundState, x: number, y: number): number {
+  let h = lookup(x, y);
+  if (h === null && box) {
+    // just off the surface (the area's edge, a rounding away): its nearest point inside
+    h = lookup(Math.min(box.x1 - 1, Math.max(box.x0 + 1, x)), Math.min(box.y1 - 1, Math.max(box.y0 + 1, y)));
+  }
+  if (h === null || !Number.isFinite(h)) return st.last;
+  st.last = h;
+  return h;
+}
+
 /** The ground under a surface: `lookup` (the site model's surface) inside `box`, else flat at 0. */
 export function groundOf(lookup: HeightAt | null, box: Rect | null): Ground {
   if (!lookup) return () => 0;
-  let last = 0;
-  return (x, y) => {
-    let h = lookup(x, y);
-    if (h === null && box) {
-      // just off the surface (the area's edge, a rounding away): its nearest point inside
-      h = lookup(Math.min(box.x1 - 1, Math.max(box.x0 + 1, x)), Math.min(box.y1 - 1, Math.max(box.y0 + 1, y)));
-    }
-    if (h === null || !Number.isFinite(h)) return last;
-    last = h;
-    return h;
-  };
+  const st: GroundState = { last: 0 };
+  return (x, y) => groundAt(lookup, box, st, x, y);
 }
 
 /** Twice the signed area of a triangle in plan: positive when it turns anticlockwise. */
@@ -167,15 +175,99 @@ export function stripFaces(line: readonly Pt[], width: number, ground: Ground, l
   return out;
 }
 
-/** The faces a feature lays on the ground: an area's, or a strip along its line. */
-export function groundFaces(geom: SiteGeom, shape: { readonly kind: "area" } | { readonly kind: "strip"; readonly width: number }, ground: Ground, lift: number): Face[] {
+/** How a feature is laid on the ground: an area (its outline and holes), or a strip along its width. */
+export type GroundShape = { readonly kind: "area" } | { readonly kind: "strip"; readonly width: number };
+
+/** One feature to lay on the ground: its geometry, how it is laid, and how far above the ground it lies. */
+export interface GroundItem {
+  readonly geom: SiteGeom;
+  readonly shape: GroundShape;
+  readonly lift: number;
+}
+
+/** What a feature lays on the ground: an area (kind 0, its outline and holes) or a strip (kind 1, its line and width). */
+type Laid = { readonly kind: 0; readonly outer: readonly Pt[]; readonly holes: readonly (readonly Pt[])[] } | { readonly kind: 1; readonly outer: readonly Pt[]; readonly width: number };
+
+/** What a feature lays on the ground, or null when nothing of it is laid. */
+function laidAs(item: GroundItem): Laid | null {
+  const { geom, shape } = item;
   if (shape.kind === "area") {
-    if (geom.kind === "polygon") return areaFaces(geom.points, geom.holes ?? [], ground, lift);
-    if (geom.kind === "polyline" && geom.closed) return areaFaces(geom.points, [], ground, lift);
-    return [];
+    if (geom.kind === "polygon") return { kind: 0, outer: geom.points, holes: geom.holes ?? [] };
+    if (geom.kind === "polyline" && geom.closed) return { kind: 0, outer: geom.points, holes: [] };
+    return null;
   }
-  if (geom.kind === "band" || geom.kind === "polyline") return stripFaces(geom.points, shape.width, ground, lift);
-  return [];
+  if (geom.kind === "band" || geom.kind === "polyline") return { kind: 1, outer: geom.points, width: shape.width };
+  return null;
+}
+
+/** The faces a feature lays on the ground: an area's, or a strip along its line. */
+export function groundFaces(geom: SiteGeom, shape: GroundShape, ground: Ground, lift: number): Face[] {
+  const laid = laidAs({ geom, shape, lift });
+  if (!laid) return [];
+  if (laid.kind === 0) return areaFaces(laid.outer, laid.holes, ground, lift);
+  return stripFaces(laid.outer, laid.width, ground, lift);
+}
+
+/**
+ * The faces of a batch of features on the ground (the writer's lay-out of an import): one call to site.wasm when in use
+ * (op 5201, ../rust/src/site_context.rs), else the TypeScript of groundFaces. The ground's last height carries from one
+ * batch to the next, as one groundOf closure carries it, so the faces are the same whichever way they are made.
+ */
+export class GroundLayer {
+  private readonly surface: Surface | null;
+  private readonly box: Rect | null;
+  private readonly lookup: HeightAt | null;
+  private readonly st: GroundState = { last: 0 };
+
+  constructor(surface: Surface | null, box: Rect | null) {
+    this.surface = surface;
+    this.box = box;
+    this.lookup = surface ? heightLookup(surface) : null;
+  }
+
+  /** The ground's height at a place (the tree's foot), with the same last height the faces carry. */
+  heightAt(x: number, y: number): number {
+    return this.lookup ? groundAt(this.lookup, this.box, this.st, x, y) : 0;
+  }
+
+  /** The faces of each item, in order (none for an item that lays nothing). */
+  facesOf(items: readonly GroundItem[]): Face[][] {
+    const out: Face[][] = items.map(() => []);
+    const laid = items.map(laidAs);
+    const jobs: number[] = [];
+    laid.forEach((l, i) => {
+      if (l) jobs.push(i);
+    });
+    if (!jobs.length) return out;
+    const { surface, box, lookup } = this;
+    if (surface && box) {
+      const got = wasm.call(5201, [
+        flatPts3(surface.points),
+        surface.triangles,
+        Float64Array.of(box.x0, box.y0, box.x1, box.y1),
+        this.st.last,
+        jobs.map((i) => {
+          const l = laid[i] as Laid;
+          return l.kind === 0 ? [0, items[i].lift, 0, flatPts2(l.outer), l.holes.map((h) => flatPts2(h))] : [1, items[i].lift, l.width, flatPts2(l.outer), []];
+        }),
+      ]);
+      if (got !== NO_WASM) {
+        const [faces, last] = got as [Float64Array[], number];
+        jobs.forEach((i, k) => {
+          const f = faces[k];
+          for (let j = 0; j < f.length; j += 9) out[i].push(Array.from(f.subarray(j, j + 9)));
+        });
+        this.st.last = last;
+        return out;
+      }
+    }
+    const ground: Ground = lookup ? (x, y) => groundAt(lookup, box, this.st, x, y) : () => 0;
+    for (const i of jobs) {
+      const l = laid[i] as Laid;
+      out[i] = l.kind === 0 ? areaFaces(l.outer, l.holes, ground, items[i].lift) : stripFaces(l.outer, l.width, ground, items[i].lift);
+    }
+    return out;
+  }
 }
 
 /** Where trees stand: at a circle's centre, or every TREE_SPACING_MM along a line, both ends too. */

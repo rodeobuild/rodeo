@@ -35,7 +35,7 @@ fn point_list(pts: &[P]) -> Value {
 }
 
 /// siteGrading's ringArea: the signed area of a ring, half its shoelace sum.
-fn ring_area(ring: &[P]) -> f64 {
+pub(crate) fn ring_area(ring: &[P]) -> f64 {
     let mut sum = 0.0;
     for i in 0..ring.len() {
         let a = ring[i];
@@ -69,7 +69,7 @@ pub(crate) fn ring_crosses(ring: &[P]) -> bool {
 }
 
 /// A ring's corners without doubled points or its first repeated at the end (siteGrading's corners).
-fn corners(ring: &[P]) -> Vec<P> {
+pub(crate) fn corners(ring: &[P]) -> Vec<P> {
     let mut out: Vec<P> = Vec::new();
     for &p in ring {
         let keep = match out.last() {

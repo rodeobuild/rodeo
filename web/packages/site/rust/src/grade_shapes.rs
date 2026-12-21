@@ -229,8 +229,29 @@ fn indices_value(v: &[usize]) -> Value {
     Value::F64s(v.iter().map(|&i| i as f64).collect())
 }
 
+/// op 458, slopeLabel's numbers (gradeShapes.ts): the slope in the units of its mode (0 a percent, 1 a permille, 2 an
+/// angle in degrees, 3 a ratio 1 / slope) written to `digits` places, as toFixed writes it. The words stay in TypeScript.
+/// A digit count toFixed refuses, or a mode or slope that is not finite, is handed back to the TypeScript.
+fn slope_text(input: &Value) -> Result<Value, String> {
+    let mode = num(input.at(0))?;
+    let slope = num(input.at(1))?;
+    let digits = num(input.at(2))?;
+    if !(digits >= 0.0 && digits <= 100.0 && digits.fract() == 0.0) {
+        return hand_off("the digits are a whole number from 0 to 100");
+    }
+    let v = match mode {
+        m if m == 0.0 => slope * 100.0,
+        m if m == 1.0 => slope * 1000.0,
+        m if m == 2.0 => (js::atan(slope) * 180.0) / std::f64::consts::PI,
+        m if m == 3.0 => 1.0 / slope,
+        _ => return hand_off("a slope mode is 0 to 3"),
+    };
+    Ok(Value::Str(js::to_fixed(v, digits as u32)))
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
+        8 => slope_text(input),
         1 => {
             let (first, first_value) = (param(input.at(0))?, num(input.at(1))?);
             let (second, second_value) = (param(input.at(2))?, num(input.at(3))?);
