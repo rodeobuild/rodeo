@@ -364,8 +364,39 @@ export function sizeOfPointsTs(points: readonly Vec3[]): number {
   return Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) || 1;
 }
 
+/** The Deform protractor's ring (48 arcs, two ends each) and its normal line, flat x y z (op 1315 in the module; protractorRingTs otherwise). */
+export function protractorRing(centre: Vec3, normal: Vec3, size: number): number[] {
+  const out = wasm.call(1315, [Float64Array.from(centre), Float64Array.from(normal), size]);
+  if (out === NO_WASM) return protractorRingTs(centre, normal, size);
+  return out as number[];
+}
+
+/** protractorRing in TypeScript alone. */
+export function protractorRingTs(center: Vec3, normal: Vec3, size: number): number[] {
+  const across = anyAcross(normal);
+  const other = cross(normal, across);
+  const at = (a: number): Vec3 => [center[0] + (across[0] * Math.cos(a) + other[0] * Math.sin(a)) * size, center[1] + (across[1] * Math.cos(a) + other[1] * Math.sin(a)) * size, center[2] + (across[2] * Math.cos(a) + other[2] * Math.sin(a)) * size];
+  const out: number[] = [];
+  for (let i = 0; i < 48; i++) out.push(...at((i * Math.PI) / 24), ...at(((i + 1) * Math.PI) / 24));
+  out.push(center[0] - normal[0] * size, center[1] - normal[1] * size, center[2] - normal[2] * size, center[0] + normal[0] * size, center[1] + normal[1] * size, center[2] + normal[2] * size);
+  return out;
+}
+
+/** The preview's lines cut and mapped by the spec, or as they are when there is none (op 1314 in the module; mappedLinesTs otherwise). */
+export function mappedLinesOf(lines: readonly (readonly [Vec3, Vec3])[], spec: DeformSpec | null, longest: number): number[] {
+  const flat = Float64Array.from(lines.flatMap(([a, b]) => [a[0], a[1], a[2], b[0], b[1], b[2]]));
+  const out = wasm.call(1314, [flat, spec ? paramsOf(spec) : new Float64Array(0), longest]);
+  if (out === NO_WASM) return mappedLinesTs(lines, spec ? mapOf(spec) : (p) => p, longest);
+  return out as number[];
+}
+
 /** Line segments cut into short pieces and mapped, 6 numbers each: a preview of the deformation. */
 export function mappedLines(lines: readonly (readonly [Vec3, Vec3])[], map: PointMap, longest: number): number[] {
+  return mappedLinesTs(lines, map, longest);
+}
+
+/** mappedLines in TypeScript alone. */
+export function mappedLinesTs(lines: readonly (readonly [Vec3, Vec3])[], map: PointMap, longest: number): number[] {
   const out: number[] = [];
   for (const [a, b] of lines) {
     const pieces = Math.min(32, Math.max(1, Math.ceil(length(sub(b, a)) / longest)));
