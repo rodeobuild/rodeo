@@ -11,7 +11,8 @@
 
 import { readFileSync } from "node:fs";
 import { wasm } from "./wasm.ts";
-import { pointsBox, pointsBoxTs } from "./pointsBox.ts";
+import { pointsBox, pointsBoxMessage, pointsBoxRoom, pointsBoxTs } from "./pointsBox.ts";
+import type { PointsBox } from "./pointsBox.ts";
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
 if (!wasm.inUse()) throw new Error("vwx.wasm did not start");
@@ -83,6 +84,57 @@ for (const arrays of cases) {
 }
 console.log(`pointsBox: ${compared} made-up cases compared (${nonEmpty} through the module), ${diffs} differences; routed call: ${routedDiffs} differences`);
 
+// (2b) the room path forced (pointsBoxRoom, op 1478) on every all-Float32Array case: a case with points must give a box,
+// a case with none must give null; then the fallback forced by making wasm.room give nothing: pointsBoxRoom gives null, and
+// pointsBox and pointsBoxMessage (op 1470) still match the TypeScript.
+const flatOf = (b: PointsBox): number[] => [...b.lo, ...b.hi];
+let roomCases = 0;
+let roomCompared = 0;
+let roomDiffs = 0;
+let roomNullOk = 0;
+let roomBad = 0;
+for (const arrays of cases) {
+  if (!arrays.every((a) => a instanceof Float32Array)) continue;
+  roomCases++;
+  const f32 = arrays as Float32Array[];
+  const points = f32.reduce((acc, a) => acc + a.length - (a.length % 3), 0);
+  const ts = flatOf(pointsBoxTs(f32));
+  const room = pointsBoxRoom(f32);
+  if (points === 0) {
+    if (room === null) roomNullOk++;
+    else roomBad++;
+    continue;
+  }
+  if (room === null) {
+    roomBad++;
+    continue;
+  }
+  roomCompared++;
+  if (!same(flatOf(room), ts)) roomDiffs++;
+}
+console.log(`pointsBoxRoom (op 1478, forced): ${roomCompared} Float32 cases with points compared, ${roomDiffs} differences; ${roomNullOk} with no points gave null; ${roomBad} unexpected nulls or boxes`);
+
+const realRoom = wasm.room;
+let fallbackCompared = 0;
+let fallbackDiffs = 0;
+let fallbackNull = 0;
+wasm.room = () => null;
+try {
+  for (const arrays of cases) {
+    const ts = flatOf(pointsBoxTs(arrays));
+    if (arrays.every((a) => a instanceof Float32Array) && arrays.some((a) => a.length >= 3)) {
+      if (pointsBoxRoom(arrays as Float32Array[]) === null) fallbackNull++;
+    }
+    fallbackCompared++;
+    if (!same(flatOf(pointsBox(arrays)), ts)) fallbackDiffs++;
+    if (!same(flatOf(pointsBoxMessage(arrays)), ts)) fallbackDiffs++;
+  }
+} finally {
+  wasm.room = realRoom;
+}
+console.log(`pointsBox with no room (forced fallback): ${fallbackCompared} cases, ${fallbackDiffs} differences; room refused ${fallbackNull} times`);
+if (roomDiffs > 0 || roomBad > 0 || fallbackDiffs > 0) throw new Error(`room path differs: ${roomDiffs} room, ${roomBad} unexpected, ${fallbackDiffs} fallback`);
+
 // (3) timings: 20,000 triangles (9 floats each) and 20,000 edges (6 each), warm, best of three
 const tris = new Float32Array(20000 * 9).map(() => (rnd() - 0.5) * 1000);
 const edges = new Float32Array(20000 * 6).map(() => (rnd() - 0.5) * 1000);
@@ -98,6 +150,7 @@ const best = (f: () => void): number => {
 };
 const tsMs = best(() => pointsBoxTs(arrays));
 const rustMs = best(() => pointsBox(arrays));
-console.log(`timing, 20,000 triangles and 20,000 edges: TypeScript ${tsMs.toFixed(2)} ms, routed call ${rustMs.toFixed(2)} ms`);
+const messageMs = best(() => pointsBoxMessage(arrays));
+console.log(`timing, 20,000 triangles and 20,000 edges: TypeScript ${tsMs.toFixed(2)} ms, routed call (room) ${rustMs.toFixed(2)} ms, message path ${messageMs.toFixed(2)} ms`);
 if (diffs > 0 || routedDiffs > 0) throw new Error(`pointsBox differs: ${diffs} direct, ${routedDiffs} routed`);
 console.log("pointsBoxWasm: ok");
