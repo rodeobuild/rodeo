@@ -467,6 +467,39 @@ pub fn call(own: u32, input: &Value) -> R<Value> {
             let (mn, mx) = box_of(input, 1)?;
             Value::Num(if runs_through(&points, mn, mx) { 1.0 } else { 0.0 })
         }
+        14 => {
+            // 2314 spinPath(centre, distance, from, rise, angle) -> path: the camera once round the centre, `rise` degrees
+            // above and below it (the TypeScript's spinPath, its arc in steps of 45 degrees over the full turn)
+            let centre = list(input, 0)?;
+            if centre.len() != 3 {
+                return Err(to_typescript("a centre that is not three numbers"));
+            }
+            let c = v(centre[0], centre[1], centre[2]);
+            let distance = num(input, 1)?;
+            let from = num(input, 2)?;
+            let rise = num(input, 3)?;
+            let angle = num(input, 4)?;
+            let (deg, key_idx) = arc_degrees(360.0, KEY_STEP_DEG);
+            let points: Vec<V3> = deg
+                .iter()
+                .map(|&d| {
+                    let up = rad(rise * js::cos(rad(d)));
+                    v(
+                        c.x + distance * js::cos(up) * js::cos(rad(from + d)),
+                        c.y + distance * js::cos(up) * js::sin(rad(from + d)),
+                        c.z + distance * js::sin(up),
+                    )
+                })
+                .collect();
+            let keys: Vec<Key> = key_idx.iter().map(|&at| Key { at, target: Some(c), angle, speed: 0.0 }).collect();
+            path_out(0, &points, &keys)
+        }
+        15 => {
+            // 2315 fitDistance(radius, angle) -> Num: how far a camera of view angle `angle` stands from a ball of `radius`
+            let radius = num(input, 0)?;
+            let angle = num(input, 1)?;
+            Value::Num((radius / js::sin(rad(clamp(angle, MIN_ANGLE, MAX_ANGLE)) / 2.0)) * 1.1)
+        }
         _ => return Err(format!("no animation path operation {own}")),
     })
 }

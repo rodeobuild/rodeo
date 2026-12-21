@@ -78,15 +78,6 @@ function sizeOf(doc: VwxDocument, texture: number): G.ImageSize {
   return { imageSize, aspect: px && px.width > 0 ? px.height / px.width : 1 };
 }
 
-/** The 9 numbers of triangle corners, as 3 points. */
-function corners3(c: readonly number[]): [Vec3, Vec3, Vec3] {
-  return [
-    [c[0], c[1], c[2]],
-    [c[3], c[4], c[5]],
-    [c[6], c[7], c[8]],
-  ];
-}
-
 /** The three edges of a triangle's corners, as segments (6 numbers each). */
 function edgesOf(c: readonly number[]): Float32Array {
   const out = new Float32Array(18);
@@ -426,16 +417,7 @@ class Attrmap3d {
 
   /** The picked tile: its frame and index, from the picked triangle's uvs and the point picked. */
   private tileOf(p: Pick): Tile | null {
-    const frame = G.frameOf(corners3(p.hit.corners), [
-      [p.hit.uvs[0], p.hit.uvs[1]],
-      [p.hit.uvs[2], p.hit.uvs[3]],
-      [p.hit.uvs[4], p.hit.uvs[5]],
-    ]);
-    if (!frame) return null;
-    const uv = G.uvOf(frame, p.point);
-    if (!uv) return null;
-    const [k, l] = G.tileOf(uv);
-    return { frame, k, l };
+    return G.tileFromHit(p.hit.corners, p.hit.uvs, p.point);
   }
 
   private startDrag(v: View3D, kind: Kind, e: PointerEvent): void {
@@ -489,31 +471,17 @@ class Attrmap3d {
   /** Commits a drag as one undo step: the offsets, scale or rotation that the drag moves the picture to. */
   private commit(d: Drag): void {
     const { id, part } = d.pick;
-    const P = d.part;
     const { frame, k, l } = d.tile;
-    let label: string;
-    let change: TexturePartChange;
-    if (d.kind === "move") {
-      const c = G.coords(G.vec.sub(d.at, d.grab), frame.A, frame.B);
-      if (!c || (Math.abs(c[0]) < 1e-9 && Math.abs(c[1]) < 1e-9)) return;
-      const m = G.moveOffsets(P, d.size, c[0], c[1]);
-      label = "Move Texture";
-      change = { offsetU: m.offsetU, offsetV: m.offsetV };
-    } else if (d.kind === "scale") {
-      const f = this.factorOf(d);
-      if (Math.abs(f - 1) < 1e-9) return;
-      const s = G.scaleAbout(P, d.size, k, l, f);
-      label = "Scale Texture";
-      change = { scale: s.scale, offsetU: s.offsetU, offsetV: s.offsetV };
-    } else {
-      const target = this.turnTarget(d);
-      if (!target) return;
-      const delta = G.turnAngle(P, d.size, target[0], target[1]);
-      if (Math.abs(delta) < 1e-12) return;
-      const t = G.turnAbout(P, d.size, k, l, delta);
-      label = "Turn Texture";
-      change = { rotation: t.rotation, offsetU: t.offsetU, offsetV: t.offsetV };
-    }
+    // the whole drag's maths is one call to the geom package (the offsets and the scale or rotation it moves to)
+    const c = G.dragChange(d.kind, frame, k, l, d.part, d.size, d.at, d.grab, d.shift);
+    if (!c) return;
+    const label = d.kind === "move" ? "Move Texture" : d.kind === "scale" ? "Scale Texture" : "Turn Texture";
+    const change: TexturePartChange =
+      d.kind === "move"
+        ? { offsetU: c.offsetU, offsetV: c.offsetV }
+        : d.kind === "scale"
+          ? { scale: c.value, offsetU: c.offsetU, offsetV: c.offsetV }
+          : { rotation: c.value, offsetU: c.offsetU, offsetV: c.offsetV };
     attempt(label, (s) => s.setObjectTexture(id, part, change));
   }
 

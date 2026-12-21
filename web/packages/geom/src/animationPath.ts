@@ -338,6 +338,35 @@ export function orbitPathTs(centre: V3, start: V3, degrees: number, angle: numbe
   return { type, points, keys: keyIdx.map((at) => ({ at, target: centre, angle, speed: 0 })) };
 }
 
+/** Create Spin Path: the camera once round `centre` at `distance`, from `from`° round and `rise`°
+ *  above it down to as far below and back, so each side shows, looking at the centre. */
+export function spinPath(centre: V3, distance: number, from: number, rise: number, angle: number): CameraPath {
+  const out = wasm.call(2314, [[centre.x, centre.y, centre.z], distance, from, rise, angle]);
+  return out !== NO_WASM ? pathOf(out as { type: number; points: Float64Array; keys: Float64Array }) : spinPathTs(centre, distance, from, rise, angle);
+}
+
+export function spinPathTs(centre: V3, distance: number, from: number, rise: number, angle: number): CameraPath {
+  const { points, keyIdx } = arcTs(360, KEY_STEP_DEG, (deg) => {
+    const up = rad(rise * Math.cos(rad(deg)));
+    return {
+      x: centre.x + distance * Math.cos(up) * Math.cos(rad(from + deg)),
+      y: centre.y + distance * Math.cos(up) * Math.sin(rad(from + deg)),
+      z: centre.z + distance * Math.sin(up),
+    };
+  });
+  return { type: "fly", points, keys: keyIdx.map((at) => ({ at, target: centre, angle, speed: 0 })) };
+}
+
+/** How far a camera with view angle `angle` stands from a ball of `radius` to have it fill the view. */
+export function fitDistance(radius: number, angle: number): number {
+  const out = wasm.call(2315, [radius, angle]);
+  return out !== NO_WASM ? (out as number) : fitDistanceTs(radius, angle);
+}
+
+export function fitDistanceTs(radius: number, angle: number): number {
+  return (radius / Math.sin(rad(Math.min(MAX_ANGLE, Math.max(MIN_ANGLE, angle))) / 2)) * 1.1;
+}
+
 /** Create Walkthrough Path from Selection: the camera along `points`, keyframes on the vertices
  *  `corners` (the corners, and each curve's apex), looking ahead. */
 export function walkPath(points: readonly V3[], corners: readonly number[], type: "walk" | "fly", angle: number, model?: { readonly min: V3; readonly max: V3 } | null): CameraPath {

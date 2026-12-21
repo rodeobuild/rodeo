@@ -11,6 +11,9 @@
 // pointer; each function here returns those new values. Lengths are mm; the placement's rotation is
 // in degrees, as the part stores it.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 export type V3 = readonly [number, number, number];
 export type V2 = readonly [number, number];
 
@@ -56,6 +59,18 @@ const deg = (r: number): number => {
 
 /** The frame of a triangle with world corners `P` and their texture coordinates `UV`; null where the uvs don't give a plane (a sliver). */
 export function frameOf(P: readonly [V3, V3, V3], UV: readonly [V2, V2, V2]): Frame | null {
+  const out = wasm.call(4101, [[...P[0], ...P[1], ...P[2]], [...UV[0], ...UV[1], ...UV[2]]]);
+  if (out === NO_WASM) return frameOfTs(P, UV);
+  if (out === null) return null;
+  return frameFrom(out as number[]);
+}
+
+/** A frame as the module hands it: [P0 x y z, u0, v0, A x y z, B x y z]. */
+function frameFrom(r: readonly number[]): Frame {
+  return { P0: [r[0], r[1], r[2]], u0: r[3], v0: r[4], A: [r[5], r[6], r[7]], B: [r[8], r[9], r[10]] };
+}
+
+export function frameOfTs(P: readonly [V3, V3, V3], UV: readonly [V2, V2, V2]): Frame | null {
   const e1 = sub(P[1], P[0]);
   const e2 = sub(P[2], P[0]);
   const du1 = UV[1][0] - UV[0][0];
@@ -72,6 +87,14 @@ export function frameOf(P: readonly [V3, V3, V3], UV: readonly [V2, V2, V2]): Fr
 
 /** The coefficients (s, t) with w = s·A + t·B, for w in the plane of A and B; null when A and B are parallel. */
 export function coords(w: V3, A: V3, B: V3): V2 | null {
+  const out = wasm.call(4102, [w, A, B]);
+  if (out === NO_WASM) return coordsTs(w, A, B);
+  if (out === null) return null;
+  const r = out as number[];
+  return [r[0], r[1]];
+}
+
+export function coordsTs(w: V3, A: V3, B: V3): V2 | null {
   const aa = dot(A, A);
   const ab = dot(A, B);
   const bb = dot(B, B);
@@ -84,7 +107,15 @@ export function coords(w: V3, A: V3, B: V3): V2 | null {
 
 /** The texture coordinates of point `Q` on the frame's plane; null when the frame is degenerate. */
 export function uvOf(f: Frame, Q: V3): V2 | null {
-  const c = coords(sub(Q, f.P0), f.A, f.B);
+  const out = wasm.call(4103, [[...f.P0, f.u0, f.v0, ...f.A, ...f.B], Q]);
+  if (out === NO_WASM) return uvOfTs(f, Q);
+  if (out === null) return null;
+  const r = out as number[];
+  return [r[0], r[1]];
+}
+
+export function uvOfTs(f: Frame, Q: V3): V2 | null {
+  const c = coordsTs(sub(Q, f.P0), f.A, f.B);
   return c ? [f.u0 + c[0], f.v0 + c[1]] : null;
 }
 
@@ -222,3 +253,101 @@ export function frameNormal(f: Frame): V3 {
 
 /** Vector helpers the tool shares with this arithmetic. */
 export const vec = { add, sub, times, length, cross };
+
+/** The change a drag commits: the offsets, and the scale (a scale drag) or rotation in degrees (a turn); 0 for a move. */
+export interface DragChange {
+  readonly offsetU: number;
+  readonly offsetV: number;
+  readonly value: number;
+}
+
+/** The three ways a drag changes the picture; the tool's Drag kinds. */
+export type DragKind = "move" | "scale" | "turn";
+
+const DRAG_CODE: Readonly<Record<DragKind, number>> = { move: 0, scale: 1, turn: 2 };
+/** the scale drag's factor is kept within these */
+const MIN_FACTOR = 0.01;
+const MAX_FACTOR = 100;
+/** the turn drag under Shift snaps to this many radians */
+const SNAP_STEP = Math.PI / 12;
+
+/**
+ * What a drag commits on release: `move` moves the picture by the pointer's travel in the tile's basis, `scale` scales the
+ * tile about its corner (k, l) by the pointer's distance from that corner over the far corner's, `turn` turns it to the
+ * pointer's direction in the basis (snapped to SNAP_STEP under Shift). Null where the drag changes nothing. `at` is the
+ * latest pointer point on the plane and `grab` the point the press met.
+ */
+export function dragChange(kind: DragKind, frame: Frame, k: number, l: number, P: Placement, size: ImageSize, at: V3, grab: V3, shift: boolean): DragChange | null {
+  const out = wasm.call(4104, [
+    DRAG_CODE[kind],
+    [...frame.P0, frame.u0, frame.v0, ...frame.A, ...frame.B],
+    [k, l],
+    [P.offsetU, P.offsetV, P.scale, P.rotation, P.flip ? 1 : 0],
+    [size.imageSize, size.aspect],
+    at,
+    grab,
+    shift ? 1 : 0,
+  ]);
+  if (out === NO_WASM) return dragChangeTs(kind, frame, k, l, P, size, at, grab, shift);
+  if (out === null) return null;
+  const r = out as number[];
+  return { offsetU: r[0], offsetV: r[1], value: r[2] };
+}
+
+export function dragChangeTs(kind: DragKind, frame: Frame, k: number, l: number, P: Placement, size: ImageSize, at: V3, grab: V3, shift: boolean): DragChange | null {
+  if (kind === "move") {
+    const c = coordsTs(sub(at, grab), frame.A, frame.B);
+    if (!c || (Math.abs(c[0]) < 1e-9 && Math.abs(c[1]) < 1e-9)) return null;
+    const m = moveOffsets(P, size, c[0], c[1]);
+    return { offsetU: m.offsetU, offsetV: m.offsetV, value: 0 };
+  }
+  if (kind === "scale") {
+    const C0 = cornerAt(frame, k, l);
+    const C2 = cornerAt(frame, k + 1, l + 1);
+    const span = length(sub(C2, C0));
+    const raw = span > 0 ? length(sub(at, C0)) / span : 1;
+    const f = Math.min(MAX_FACTOR, Math.max(MIN_FACTOR, raw));
+    if (Math.abs(f - 1) < 1e-9) return null;
+    const s = scaleAbout(P, size, k, l, f);
+    return { offsetU: s.offsetU, offsetV: s.offsetV, value: s.scale };
+  }
+  const c = coordsTs(sub(at, cornerAt(frame, k, l)), frame.A, frame.B);
+  if (!c) return null;
+  const target = shift ? snapDirection(c[0], c[1], SNAP_STEP) : c;
+  const delta = turnAngle(P, size, target[0], target[1]);
+  if (Math.abs(delta) < 1e-12) return null;
+  const t = turnAbout(P, size, k, l, delta);
+  return { offsetU: t.offsetU, offsetV: t.offsetV, value: t.rotation };
+}
+
+/**
+ * The picked tile of a triangle: its frame from the triangle's corners (9 numbers) and texture coordinates (6), and the
+ * tile index (k, l) of the point picked on it. Null when the uvs give no plane or the point is off it.
+ */
+export function tileFromHit(corners: readonly number[], uvs: readonly number[], point: V3): { readonly frame: Frame; readonly k: number; readonly l: number } | null {
+  const out = wasm.call(4105, [corners, uvs, point]);
+  if (out === NO_WASM) return tileFromHitTs(corners, uvs, point);
+  if (out === null) return null;
+  const r = out as number[];
+  return { frame: frameFrom(r), k: r[11], l: r[12] };
+}
+
+export function tileFromHitTs(corners: readonly number[], uvs: readonly number[], point: V3): { readonly frame: Frame; readonly k: number; readonly l: number } | null {
+  const frame = frameOfTs(
+    [
+      [corners[0], corners[1], corners[2]],
+      [corners[3], corners[4], corners[5]],
+      [corners[6], corners[7], corners[8]],
+    ],
+    [
+      [uvs[0], uvs[1]],
+      [uvs[2], uvs[3]],
+      [uvs[4], uvs[5]],
+    ],
+  );
+  if (!frame) return null;
+  const uv = uvOfTs(frame, point);
+  if (!uv) return null;
+  const [k, l] = tileOf(uv);
+  return { frame, k, l };
+}

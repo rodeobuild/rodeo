@@ -293,6 +293,61 @@ fn to_tris(flat: &[f64]) -> Result<Vec<[usize; 3]>, String> {
     Ok(out)
 }
 
+/// farHeight: the height off the plane of whatever is farthest from it, with its sign; 1 when everything is on the plane
+/// (and when the height is NaN or zero, as `far || 1`).
+fn far_height(points: &[V3], center: V3, axis: V3) -> f64 {
+    let mut far: f64 = 0.0;
+    for &p in points {
+        let h = dot(sub(p, center), axis);
+        // with the plane halfway, the positive end counts as the far one
+        if h.abs() > far.abs() + 1e-9 || (h > 0.0 && far < 0.0 && (h + far).abs() <= 1e-9) {
+            far = h;
+        }
+    }
+    if far == 0.0 || far.is_nan() {
+        1.0
+    } else {
+        far
+    }
+}
+
+/// sizeOfPoints: the corner to corner diagonal of the points' box, 1 when that is zero or NaN.
+fn size_of_points(points: &[V3]) -> f64 {
+    let mut low = [f64::INFINITY; 3];
+    let mut high = [f64::NEG_INFINITY; 3];
+    for p in points {
+        for k in 0..3 {
+            low[k] = js::min(low[k], p[k]);
+            high[k] = js::max(high[k], p[k]);
+        }
+    }
+    let d = js::hypot3(high[0] - low[0], high[1] - low[1], high[2] - low[2]);
+    if d == 0.0 || d.is_nan() {
+        1.0
+    } else {
+        d
+    }
+}
+
+/// twistFaceLow: the lowest height (at most 0) of the points of the flagged triangles, against the plane through `center`
+/// with `normal` (the Twist Face tool's far end, before its `|| -1`).
+fn twist_face_low(points: &[V3], tris: &[[usize; 3]], flags: &[bool], center: V3, normal: V3) -> f64 {
+    let mut low = 0.0;
+    for (t, &on) in tris.iter().zip(flags) {
+        if !on {
+            continue;
+        }
+        for &v in t {
+            low = js::min(low, dot(sub(points[v], center), normal));
+        }
+    }
+    low
+}
+
+fn v3_of(v: &[f64]) -> V3 {
+    [v[0], v[1], v[2]]
+}
+
 /// The module's operations of this file (see the header).
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
@@ -334,6 +389,33 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 .map(|(v, &p)| if moving[v] { map_point(&sp, p) } else { p })
                 .collect();
             Ok(Value::Nums(flat_of(&mapped, &cut.tris)))
+        }
+        // farHeight(flat points, [centre, axis] 6 numbers): the far height off the plane
+        11 => {
+            let flat = floats(input.at(0))?;
+            let frame = floats(input.at(1))?;
+            if flat.len() % 3 != 0 || frame.len() < 6 {
+                return Err("the points come in triples, the frame as a centre and an axis".into());
+            }
+            let points = to_v3s(&flat)?;
+            Ok(Value::from(far_height(&points, v3_of(&frame[0..3]), v3_of(&frame[3..6]))))
+        }
+        // sizeOfPoints(flat points): the diagonal of their box
+        12 => {
+            let points = to_v3s(&floats(input.at(0))?)?;
+            Ok(Value::from(size_of_points(&points)))
+        }
+        // twistFaceLow(flat points, flat triangles, changing flags 1|0 per triangle, centre, normal): the low height or 0
+        13 => {
+            let points = to_v3s(&floats(input.at(0))?)?;
+            let tris = to_tris(&floats(input.at(1))?)?;
+            let flags: Vec<bool> = floats(input.at(2))?.iter().map(|&f| f != 0.0).collect();
+            let centre = floats(input.at(3))?;
+            let normal = floats(input.at(4))?;
+            if flags.len() != tris.len() || centre.len() < 3 || normal.len() < 3 {
+                return Err("one changing flag for each triangle, a centre and a normal".into());
+            }
+            Ok(Value::from(twist_face_low(&points, &tris, &flags, v3_of(&centre), v3_of(&normal))))
         }
         _ => Err(format!("no operation 13{:02}", own)),
     }

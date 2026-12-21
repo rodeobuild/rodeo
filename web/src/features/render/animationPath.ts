@@ -10,11 +10,10 @@
 // package's (packages/geom/src/animationPath.ts, run by geom.wasm once it is in use); this file keeps the keyframe edits,
 // the spin and the saved views, and the record's text, and re-exports the maths for its callers.
 
-import { along, arc, cameraAt, keyAt, locate, MAX_ANGLE, MIN_ANGLE, MIN_SPEED, MAX_SPEED, type Camera, type CameraPath, type Keyframe, type V3 } from "@rodeo.build/geom/animationPath";
-export { cameraAt, keyAt, keyTime, orbitPath, routeTooClose, runsThrough, walkPath, MAX_ANGLE, MIN_ANGLE, MIN_SPEED, MAX_SPEED, DEFAULT_ANGLE } from "@rodeo.build/geom/animationPath";
+import { along, cameraAt, keyAt, locate, MAX_ANGLE, MIN_ANGLE, MIN_SPEED, MAX_SPEED, type Camera, type CameraPath, type Keyframe, type V3 } from "@rodeo.build/geom/animationPath";
+export { cameraAt, fitDistance, keyAt, keyTime, orbitPath, routeTooClose, runsThrough, spinPath, walkPath, MAX_ANGLE, MIN_ANGLE, MIN_SPEED, MAX_SPEED, DEFAULT_ANGLE } from "@rodeo.build/geom/animationPath";
 export type { Camera, CameraPath, Keyframe, PathType, V3 } from "@rodeo.build/geom/animationPath";
 
-const rad = (deg: number): number => (deg * Math.PI) / 180;
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 /** Length: the path's length. */
@@ -61,25 +60,6 @@ export function setKeyframe(p: CameraPath, k: number, change: { angle?: number; 
         },
   );
   return { ...p, keys };
-}
-
-/** Create Spin Path: the camera once round `centre` at `distance`, from `from`° round and `rise`°
- *  above it down to as far below and back, so each side shows, looking at the centre. */
-export function spinPath(centre: V3, distance: number, from: number, rise: number, angle: number): CameraPath {
-  const { points, keyIdx } = arc(360, 45, (deg) => {
-    const up = rad(rise * Math.cos(rad(deg)));
-    return {
-      x: centre.x + distance * Math.cos(up) * Math.cos(rad(from + deg)),
-      y: centre.y + distance * Math.cos(up) * Math.sin(rad(from + deg)),
-      z: centre.z + distance * Math.sin(up),
-    };
-  });
-  return { type: "fly", points, keys: keyIdx.map((at) => ({ at, target: centre, angle, speed: 0 })) };
-}
-
-/** How far a camera with view angle `angle` stands from a ball of `radius` to have it fill the view. */
-export function fitDistance(radius: number, angle: number): number {
-  return (radius / Math.sin(rad(clamp(angle, MIN_ANGLE, MAX_ANGLE)) / 2)) * 1.1;
 }
 
 /** Create Walkthrough Path from Saved Views: the camera going straight from each view's eye to the next. */

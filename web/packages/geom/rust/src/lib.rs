@@ -13,6 +13,8 @@
 //! module 35 the revision cloud outline (op 3501 cloudOutline, cloud.rs).
 //! module 36 the freehand stroke simplification (op 3601 simplifyPath, freehand.rs).
 //! module 37 the double line maths (op 3701 foldsBack, op 3702 ringOrder, double_line.rs).
+//! module 42 the Radiance HDR scanline encoder (op 4201 encodeScanline, hdr_scanline.rs).
+//! module 41 the Attribute Mapping tool's 3D maths (ops 4101 frameOf, 4102 coords, 4103 uvOf, 4104 dragChange, 4105 tileFromHit, attrmap3d.rs).
 
 pub mod align;
 pub mod analysis;
@@ -67,6 +69,8 @@ pub mod dimension_layout;
 pub mod tool_hits;
 pub mod lisp_commands;
 pub mod solid_tools;
+pub mod hdr_scanline;
+pub mod attrmap3d;
 
 use rodeo_format::Value;
 
@@ -124,6 +128,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         37 => double_line::call(own, &input),
         28 => lisp_commands::call(own, input),
         40 => mesh_pick::call(own, input),
+        41 => attrmap3d::call(own, &input),
+        42 => hdr_scanline::call(own, &input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),
         95 => bvh_build::call(own, input),
