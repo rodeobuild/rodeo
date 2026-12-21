@@ -24283,6 +24283,7 @@
   "Exported {0}.skp with one texture as colour. SketchUp keeps only PNG and JPEG images.": "Đã xuất {0}.skp, một texture được chuyển thành màu. SketchUp chỉ giữ hình ảnh PNG và JPEG.",
   "Exported {0}.skp with {1} textures as colour. SketchUp keeps only PNG and JPEG images.": "Đã xuất {0}.skp, {1} texture được chuyển thành màu. SketchUp chỉ giữ hình ảnh PNG và JPEG.",
   "Saved by Archicad {0}. Rodeo reads Archicad 17 and later. Save it again there, or as IFC.": "Tệp này được lưu bằng Archicad {0}. Rodeo đọc Archicad 17 trở lên. Hãy lưu lại ở đó, hoặc lưu thành IFC.",
+  "Saved by a trial copy of Archicad {0}, which locks its projects to the computer that saved them, so only that copy can open it.": "Tệp này được lưu bằng bản dùng thử Archicad {0}, bản này khóa dự án vào máy tính đã lưu nó, nên chỉ bản đó mới mở được.",
   "Each copy moves by its number times the offset.": "Mỗi bản sao dịch chuyển bằng số thứ tự của nó nhân với offset.",
   "A full turn spreads the copies evenly round the centre.": "Một vòng đầy đủ trải đều các bản sao quanh tâm.",
   "No record formats here. Make one with Tools > Records > New Record Format…": "Chưa có định dạng bản ghi nào ở đây. Tạo một cái bằng Công cụ > Bản ghi > Định dạng bản ghi mới…",

@@ -24057,6 +24057,7 @@
   "Exported {0}.skp with one texture as colour. SketchUp keeps only PNG and JPEG images.": "已导出 {0}.skp，其中 1 个纹理改用颜色。SketchUp 只保留 PNG 和 JPEG 图像。",
   "Exported {0}.skp with {1} textures as colour. SketchUp keeps only PNG and JPEG images.": "已导出 {0}.skp，其中 {1} 个纹理改用颜色。SketchUp 只保留 PNG 和 JPEG 图像。",
   "Saved by Archicad {0}. Rodeo reads Archicad 17 and later. Save it again there, or as IFC.": "此文件由 Archicad {0} 保存。Rodeo 可读取 Archicad 17 及更高版本。请在其中重新保存，或另存为 IFC。",
+  "Saved by a trial copy of Archicad {0}, which locks its projects to the computer that saved them, so only that copy can open it.": "此文件由 Archicad {0} 试用版保存。试用版会将项目锁定在保存它的电脑上，因此只有那份副本能打开它。",
   "Each copy moves by its number times the offset.": "每个副本的移动量为其序号乘以偏移量。",
   "A full turn spreads the copies evenly round the centre.": "整圈（360°）会让副本均匀分布在中心周围。",
   "No record formats here. Make one with Tools > Records > New Record Format…": "此处没有记录格式。请通过 工具 > 记录 > 新建记录格式… 创建一个。",

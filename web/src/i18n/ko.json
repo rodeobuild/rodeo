@@ -24128,6 +24128,7 @@
   "Exported {0}.skp with one texture as colour. SketchUp keeps only PNG and JPEG images.": "텍스처 1개를 색상으로 바꿔 {0}.skp로 내보냈습니다. SketchUp은 PNG와 JPEG 이미지만 유지합니다.",
   "Exported {0}.skp with {1} textures as colour. SketchUp keeps only PNG and JPEG images.": "텍스처 {1}개를 색상으로 바꿔 {0}.skp로 내보냈습니다. SketchUp은 PNG와 JPEG 이미지만 유지합니다.",
   "Saved by Archicad {0}. Rodeo reads Archicad 17 and later. Save it again there, or as IFC.": "Archicad {0}(으)로 저장되었습니다. Rodeo는 Archicad 17 이상을 읽습니다. 그곳에서 다시 저장하거나 IFC로 저장하세요.",
+  "Saved by a trial copy of Archicad {0}, which locks its projects to the computer that saved them, so only that copy can open it.": "Archicad {0} 체험판으로 저장되었습니다. 체험판은 프로젝트를 저장한 컴퓨터에 잠그므로 그 사본에서만 열 수 있습니다.",
   "Each copy moves by its number times the offset.": "각 복사본은 번호에 오프셋을 곱한 만큼 이동합니다.",
   "A full turn spreads the copies evenly round the centre.": "한 바퀴를 돌리면 복사본이 중심 둘레에 균등하게 배치됩니다.",
   "No record formats here. Make one with Tools > Records > New Record Format…": "여기에는 레코드 형식이 없습니다. 도구 > 레코드 > 새 레코드 형식…에서 만들 수 있습니다.",
