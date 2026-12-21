@@ -1,6 +1,6 @@
 # Editing commands and calculators
 
-Claimed by: —
+Claimed by: worktree-agent-a0eeb7d4cdc34a9ab (team geom)
 Paths: `web/src/app`
 Crates: geom (21 Make 2D, 24 calculators, loft and Power Pack), building (roofs, spaces, massing, adjacency, framing), site (retaining walls).
 
@@ -27,7 +27,7 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 - [x] ✅ **Roof face** — `web/src/app/roofFace.ts` — building roofFaceShapes 101–106 — `web/packages/building/src/roofFaceShapesWasm.check.ts` — dialog and document glue left
 - [x] ✅ **Make 2D** — `web/src/app/make2d.ts` — geom 21 (2101) — `web/packages/geom/src/unseenPartsWasm.check.ts` — hidden-part maths in one call
 - [x] ✅ **Calculators** — `web/src/app/calculators.ts` — geom 24 (2401–2407) — `web/packages/geom/src/calculatorMathsWasm.check.ts` — belts, chains, triangles, areas
-- [ ] ⬜ **Simple beam statics** — `web/src/app/simpleBeam.ts` — — — — loadsOf, supportsOf, solveBeam; each dialog input change; ~130 lines
+- [x] ✅ **Simple beam statics** — `web/src/app/simpleBeam.ts` — geom 27 (2701) — `web/packages/geom/src/simpleBeamWasm.check.ts` — loadsOf, supportsOf, solveBeam in `rust/src/engineering.rs`; beamProblem returns codes
 - [ ] ⬜ **Section properties** — `web/src/app/engineeringProperties.ts` — — — — polygonSection (moments), ellipseSection, sectionOf; dialog and centroid command; ~80 lines
 - [ ] ⬜ **Conductor sizing** — `web/src/app/conductorSizing.ts` — — — — solveConductor, kAt, approxAwg; each dialog edit
 - [ ] ⬜ **Conduit fill** — `web/src/app/conduitSizing.ts` — — — — suggestedFill, conduitFor; each dialog edit

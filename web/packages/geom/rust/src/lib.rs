@@ -6,6 +6,7 @@
 //! (the cutting, trimming and joining of paths), module 3 boundaryGraph (the planar graph of outlines and its faces),
 //! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 90 trimPlan (the Trim tool's hover plan, op 9001), module 15 surfaceBooleans (the union, intersection and difference of outlines, ops 1500 to 1502).
 //! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 60 snapGrid, module 80 hatchLines (the redraw's visible hatch lines, op 8000, and the Hatch tool's clipped cut, op 8001), module 81 hatchLines' tile cells (op 8100), module 20 lispCurves (the CAD plug-in LISP curve maths, ops 2000 to 2010), module 21 unseenParts (Make 2D, op 2101), module 22 the panorama's unroll (op 2201, panorama.rs), module 23 the camera paths (ops 2301 to 2313, anim_path.rs), module 24 the calculators' maths (ops 2401 to 2407, calculator_maths.rs), module 25 the dimension layout and measurements (ops 2501 to 2511, dimension_layout.rs), module 26 the 2D tools' pointer hit tests (ops 2601 and 2602, tool_hits.rs).
+//! module 27 the engineering calculators (op 2701 the simple beam solve, engineering.rs).
 
 pub mod align;
 pub mod analysis;
@@ -49,6 +50,7 @@ pub mod surface;
 pub mod trim_plan;
 pub mod unseen_parts;
 pub mod calculator_maths;
+pub mod engineering;
 pub mod dimension_layout;
 pub mod tool_hits;
 pub mod lisp_commands;
@@ -101,6 +103,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         24 => calculator_maths::call(own, &input),
         25 => dimension_layout::call(own, input),
         26 => tool_hits::call(own, input),
+        27 => engineering::call(own, &input),
         28 => lisp_commands::call(own, input),
         40 => mesh_pick::call(own, input),
         85 => model_build::call(own, input),
