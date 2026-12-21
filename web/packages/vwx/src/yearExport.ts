@@ -386,6 +386,27 @@ function pluginFlagged(body: Uint8Array): boolean {
   return body.length >= PLUGIN_SIZE && !zeros(body, PLUGIN_FLAGS, 7);
 }
 
+// The 2022 to 2021 rules for symbol definitions and plug-in objects. Measured on the Ladybug install drawing as
+// Vectorworks 2022 saves it (vw-2022) paired by GUID with the same drawing as Vectorworks 2018 exports it, read by
+// Rodeo (the converter gives the 2021 layout): 5 symbol definitions (356 bytes in 2022, 266 in the export) and 32
+// plug-in objects (378 and 280), on the Mac and Windows copies. In every pair the 2022 body is the 2021 one with
+// its tail cut off (the 2022 bytes past the 2021 length are zero, but for one byte in one Windows symbol) and two
+// flag bytes zeroed: symbols at 252 and 253, plug-ins at 264 and 265. The two 2021 saves (base-sheet and
+// RoadCaseTool) hold zeros at those flag offsets in every record (21 symbols, 1027 and 6 plug-ins), so zeroing
+// them is what 2021 holds too.
+const symbolFor2021: YearRule = (body) => {
+  if (body.length !== 356) return null;
+  const out = body.slice(0, 266);
+  out.fill(0, 252, 254);
+  return out;
+};
+const pluginFor2021: YearRule = (body) => {
+  if (body.length !== 378) return null;
+  const out = body.slice(0, 280);
+  out.fill(0, 264, 266);
+  return out;
+};
+
 // ---- the steps ------------------------------------------------------------------------------------
 
 const STYLES = [102, 107, 127];
@@ -419,8 +440,13 @@ const STEPS: Readonly<Record<number, ReadonlyMap<number, YearRule>>> = {
     [127, defaultStyle(ROOF_2023, ROOF_2022)],
   ]),
   // 2021: the wall style is 74 bytes (the default one only; see above). Components (69) are 286 bytes in
-  // both 2021 and 2022, and layers (31) 618 in the native 2021 save and the rosetta 2022 one.
-  2021: new Map<number, YearRule>([[102, defaultStyle(WALL_2022, WALL_2021)]]),
+  // both 2021 and 2022, and layers (31) 618 in the native 2021 save and the rosetta 2022 one. Symbol definitions
+  // (16) and plug-in objects (86): see symbolFor2021 and pluginFor2021.
+  2021: new Map<number, YearRule>([
+    [16, symbolFor2021],
+    [86, pluginFor2021],
+    [102, defaultStyle(WALL_2022, WALL_2021)],
+  ]),
 };
 
 /**
@@ -446,7 +472,7 @@ const UNDETERMINED: Readonly<Record<number, ReadonlyMap<number, string>>> = {
   2025: new Map([[68, "wall"]]),
   2023: new Map([[68, "wall"]]),
   2022: new Map([[68, "wall"], [16, "symbol definition"], [86, "plug-in object"], [19, "material"]]),
-  2021: new Map([[68, "wall"], [16, "symbol definition"], [86, "plug-in object"], [19, "material"], [107, "slab style"], [127, "roof style"], [43, "view settings"]]),
+  2021: new Map([[68, "wall"], [19, "material"], [107, "slab style"], [127, "roof style"], [43, "view settings"]]),
   2020: new Map([[3, "type 3 record"], [16, "symbol definition"], [31, "layer"], [43, "view settings"], [54, "symbol library"], [57, "class list"], [65, "type 65 record"], [69, "component list"], [78, "type 78 record"], [84, "solid"], [86, "plug-in object"], [122, "viewport"]]),
 };
 

@@ -552,7 +552,14 @@ What that leaves open:
   bytes in both 2021 saves, starting with five `cc` bytes at +0x0c (the
   exporter's fill): the 2022 default steps to it. The slab and roof differ
   between the two 2021 saves, and so do the 2022 roofs (450, 534, 702, 786).
-  **2020** (format 203): its settings block is 4 bytes shorter; the 4 bytes are
+  Symbol definitions (16) and plug-in objects (86) step too: the Ladybug install
+  drawing saved by 2022 and exported for 2018 (mac and win, paired by GUID; the
+  export is read by Rodeo, in the 2021 layout) gives the 2021 body as the 2022
+  body cut to 266 bytes (symbols) or 280 (plug-ins), with the two flag bytes
+  zeroed (symbols at +252, plug-ins at +264). Both 2021 saves hold zeros there.
+  View settings (43) do not step: the 2018 export reads as 288 bytes against the
+  2022 save's 283, with 14 bytes differing, and no 2021 body of the same drawing
+  is known. **2020** (format 203): its settings block is 4 bytes shorter; the 4 bytes are
   not found. Its records of several types are 4 bytes shorter than 2021's (the
   list is in docs/formats/vwx.md under Next).
 - **The 2022 saves' other differences are data**: the name table (55) gains

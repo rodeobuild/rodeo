@@ -129,6 +129,40 @@ if (ROSETTA && OLD) {
   console.log("skip the 2021 wall and header comparison: set ROSETTA_DIR and OLD_VWX");
 }
 
+// ---- 2022 to 2021: the Ladybug install drawing, saved by 2022 and exported for 2018 by Vectorworks -------------------
+
+if (OLD) {
+  // the same drawing: Vectorworks 2022 saves it (vw-2022), Vectorworks 2018 exports it (vw-2018), read by Rodeo, which
+  // gives the 2021 layout; the 2022 save stepped to 2021 is paired with the export by GUID
+  type Row = { match: number; differ: number; missing: number };
+  const table = new Map<number, Row>();
+  const row = (t: number): Row => table.get(t) ?? (table.set(t, { match: 0, differ: 0, missing: 0 }), table.get(t)!);
+  for (const plat of ["mac", "win"]) {
+    const saved22 = recordsOf(`${OLD}/version-samples/vwx/vw-2022/ladybug_install_${plat}_2022.vwx`);
+    const export18 = recordsOf(`${OLD}/version-samples/vwx/vw-2018/ladybug_install_${plat}_2018.vwx`);
+    const stepped = recordsForYear(saved22, 2022, 2021);
+    const byGuid = new Map<string, Uint8Array[]>();
+    for (const r of export18) byGuid.set(guid(r) + r[0x19], [...(byGuid.get(guid(r) + r[0x19]) ?? []), r]);
+    for (const r of stepped) {
+      const m = byGuid.get(guid(r) + r[0x19])?.shift();
+      if (!m) { row(r[0x19]).missing++; continue; }
+      if (eq(masked(r), masked(m))) row(r[0x19]).match++;
+      else row(r[0x19]).differ++;
+    }
+    for (const list of byGuid.values()) for (const r of list) row(r[0x19]).missing++;
+  }
+  console.log("type\tmatching\tdiffering\tmissing  (Ladybug install, 2022 save stepped to 2021, against the 2018 export; mac and win)");
+  for (const [t, r] of [...table.entries()].sort((a, b) => a[0] - b[0])) console.log(`${t}\t${r.match}\t${r.differ}\t${r.missing}`);
+  // symbol definitions and plug-in objects step to the 2018 export's bodies (flag bytes zeroed, tail cut)
+  for (const t of [16, 86]) {
+    assert.equal(table.get(t)?.differ, 0, `type ${t}: the 2022 bodies step to the 2018 export's`);
+    assert.ok((table.get(t)?.match ?? 0) > 0, `type ${t}: some pairs`);
+  }
+  console.log("ok  Ladybug 2022 to 2021: symbol definitions (16) and plug-in objects (86) match the 2018 export");
+} else {
+  console.log("skip the Ladybug 2022 to 2021 table: set OLD_VWX");
+}
+
 // ---- 2021 and 2020 per-type sizes, and the onoken 2020 header ----------------------------------------------------
 
 if (OLD) {

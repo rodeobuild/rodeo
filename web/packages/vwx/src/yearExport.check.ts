@@ -61,7 +61,8 @@ const cutRecords = (raw: Uint8Array): Uint8Array[] => {
 
 // ---- the years, and a file's own year ----------------------------------------------------------------
 
-assert.deepEqual([...VWX_EXPORT_YEARS], [2023, 2024, 2025, 2026]);
+// the years the lead's merge writes: 2023 to 2026 from the year steps, and the older years through oldYearExport.ts
+assert.deepEqual([...VWX_EXPORT_YEARS], [2013, 2016, 2017, 2018, 2019, 2021, 2022, 2023, 2024, 2025, 2026]);
 const blank = blankDrawing("mm");
 assert.equal(fileYear(blank), 2026, "a new drawing says format 228, which is 2026");
 {
@@ -108,8 +109,8 @@ console.log("ok  a file's year comes from its format number, or from its saved-w
   const same = exportForYear(blank, 2026);
   assert.equal(same.bytes, blank, "a 2026 drawing saved for 2026 is the same bytes");
   assert.deepEqual(same.notes, [], "nothing to say: it is the year asked for");
-  assert.throws(() => exportForYear(blank, 2022), /doesn't write Vectorworks 2022/);
-  assert.throws(() => exportForYear(blank, 2031), /doesn't write Vectorworks 2031/);
+  assert.equal(fileYear(exportForYear(blank, 2022).bytes), 2022, "2022 is stepped to from 2026 by the year steps");
+  assert.throws(() => exportForYear(blank, 2031), /doesn't step drawings down to Vectorworks 2031/);
   const unknown = blank.slice();
   unknown[0x37] = 99;
   assert.throws(() => exportForYear(unknown, 2023), /doesn't say which Vectorworks/);
