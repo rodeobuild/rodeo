@@ -119,7 +119,8 @@
 //!      layersPage), see pdf_write/gather.rs
 //! 1096 exportPdfOnce [units, lengths, at, size, plan, opts]   exportPdf from the drawing's records in the module's room, for one call (no copy kept), see pdf_write/gather.rs
 //! 1097 layersPageOnce [units, lengths, at, size, plan, layerIds, scale, hidden]   layersPage likewise (cold), see pdf_write/gather.rs
-//! 1098 to 1099: free
+//! 1098 markerPathsMany [rows]                    markers.ts      -> Float64Array (per object: path count, then each path; markers.rs marker_paths_batch)
+//! 1099: free
 //! 1140 to 1149: yearExport.ts (Save for an older Vectorworks), see year_export.rs (1140 exportForYear whole, 1141 to 1144
 //!   recordsForYear, fileYear, madeHeader and headerForYear as probes)
 //! 1150 to 1159: mcd.ts (the MiniCAD 7 reader), see mcd.rs
@@ -349,7 +350,7 @@ use affine::{apply_affine, compose_affine};
 use attrs::{draws_pen, fill_pattern_bits, mix_by_bits};
 use bounds::{arc_point, shape_bounds, shown_bounds, union_bounds};
 use hatch_lines::{hatch_families, hatch_strokes, HatchFamily, HatchStroke, MAX_HATCH_SEGMENTS};
-use markers::{marker_paths, MarkerPath};
+use markers::{marker_paths, marker_paths_batch, MarkerPath};
 use rodeo_format::{Obj, Value};
 use text_fill::{text_fill_corners, text_is_filled};
 use text_lines::text_baselines;
@@ -506,6 +507,10 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
             let shape = Shape::from_value(arg(&input, 0));
             let markers = LineMarkers::from_value(arg(&input, 1));
             Value::Arr(marker_paths(&shape, &markers, num(arg(&input, 2))).iter().map(marker_value).collect())
+        }
+        1098 => {
+            let rows = arg(&input, 0).nums().unwrap_or_default();
+            Value::F64s(marker_paths_batch(&rows))
         }
         12 => match text_baselines(&Shape::from_value(arg(&input, 0))) {
             Some(t) => Obj::new()
