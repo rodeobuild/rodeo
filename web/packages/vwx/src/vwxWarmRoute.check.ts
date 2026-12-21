@@ -36,6 +36,7 @@ import { Session } from "./edit.ts";
 import { drawingOf, grown, modelOf, withMadeUpNodes } from "./vwxMarionette.fixtures.ts";
 import { warmDrawing, warmHere } from "./warm.ts";
 import { wasm } from "./wasm.ts";
+import { savedBefore2013 } from "./container.ts";
 
 const ROOT = process.env.VWX_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");
 const MODULE_PATH = fileURLToPath(new URL("../vwx.wasm", import.meta.url));
@@ -245,7 +246,7 @@ const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[xs.length
 
 // ---- the inputs --------------------------------------------------------------------------------------------------
 
-const walk = (dir: string): string[] => readdirSync(dir).sort().flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : /\.(vwx|sta)$/i.test(n) ? [join(dir, n)] : []));
+const walk = (dir: string): string[] => readdirSync(dir).sort().flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : /\.(vwx|sta)$/i.test(n) && !savedBefore2013(readFileSync(join(dir, n))) ? [join(dir, n)] : []));
 let files: string[] = [];
 try {
   files = walk(ROOT);

@@ -50,16 +50,16 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 | Vectorworks 2010 | `VW15` | partly | — | 2D only; one file measured |
 | Vectorworks 2011 | `VW16` | — | — |  |
 | Vectorworks 2012 | `VW17` | — | — |  |
-| Vectorworks 2013 | `VW18, format 175` | partly | — | 2D only; one file measured |
+| Vectorworks 2013 | `VW18, format 175` | partly | partly | reads: 2D only; one file measured; writes: as 2016 in 2013's narrow layout; not yet opened in Vectorworks |
 | Vectorworks 2014 | `VW19` | untested | — | no file seen; opens if it reads as 2013's or 2016's layout |
 | Vectorworks 2015 | `VW20` | untested | — | no file seen |
-| Vectorworks 2016 | `VW21, format 186` | partly | — | 2D, extrudes and sweeps |
-| Vectorworks 2017 | `VW22, format 191` | partly | — | reads; record data, images, worksheets and textures are left out |
-| Vectorworks 2018 | `VW23, format 195` | yes | — | public files Vectorworks exported for 2018 read; three files saved by 2018 (VW23.0.2) read as well, 2026-12-08 |
-| Vectorworks 2019 | `VW24, format 199` | yes | — | a public file saved by Vectorworks 2019 reads |
-| Vectorworks 2020 | `VW25` | untested | — | no file seen |
-| Vectorworks 2021 | `VW26, format 210` | yes | — | a public file saved by Vectorworks 2021 reads |
-| Vectorworks 2022 | `VW27, format 214` | yes | — |  |
+| Vectorworks 2016 | `VW21, format 186` | partly | partly | reads: 2D, extrudes and sweeps; writes: 2D, extrudes and sweeps in 2016's layout (write2016.ts); walls, dimensions, roofs and plug-in objects written as groups of their lines and shapes; line types, viewports, 3D bodies, images and worksheets left out; not yet opened in Vectorworks |
+| Vectorworks 2017 | `VW22, format 191` | partly | partly | reads: record data, images, worksheets and textures are left out; writes: 2018+ bodies without the material slot, 8-bit names (write2017.ts): 40,628 of 41,855 records match Vectorworks' own 2017 export of the same drawing byte for byte; 176 of 187 rosetta drawings open again with every object (roof faces, images and worksheets don't); not yet opened in Vectorworks |
+| Vectorworks 2018 | `VW23, format 195` | yes | partly | as 2019, with line types in a dash table; checked on three files saved by 2018 and against Vectorworks' own 2018 export of one drawing; not yet opened in Vectorworks |
+| Vectorworks 2019 | `VW24, format 199` | yes | partly | the 2021 layout written uncompressed with 2019's record headers (write2018.ts); every record of six public 2018 and 2019 saves comes back byte for byte, and all 187 rosetta drawings open again with their objects; styles and their components left out, as Vectorworks' own 2018 export leaves them; not yet opened in Vectorworks |
+| Vectorworks 2020 | `VW25, format 203` | yes | — | a public file saved by Vectorworks 2020 reads (format 203); not written: its settings block is 4 bytes shorter than 2021's and where is not measured |
+| Vectorworks 2021 | `VW26, format 210` | yes | partly | stepped down from 2022: symbol definitions and plug-in objects by rules checked against Vectorworks' own export of one drawing, the default wall style; slab and roof styles, view settings, walls and materials keep the 2022 layout (the export says so); not yet opened in Vectorworks |
+| Vectorworks 2022 | `VW27, format 214` | yes | partly | stepped down from 2023 by rules checked against Vectorworks' own 2022 saves: components and the default wall, slab and roof styles; other styles, symbol definitions, plug-in objects, materials and walls keep the 2023 layout (the export says so); not yet opened in Vectorworks |
 | Vectorworks 2023 | `VW28, format 217` | yes | partly | matches Vectorworks' own save for this year record for record, but for walls, which keep the newer layout (the export says so); materials take the older layout by a rule checked on one material; not yet opened in Vectorworks itself |
 | Vectorworks 2024 | `VW29, format 220` | yes | partly | matches Vectorworks' own save for this year record for record, but for walls, which keep the newer layout (the export says so); materials take the older layout by a rule checked on one material; not yet opened in Vectorworks itself |
 | Vectorworks 2025 | `VW30, format 223` | yes | partly | matches Vectorworks' own save for this year record for record, but for walls, which keep the newer layout (the export says so); materials take the older layout by a rule checked on one material; not yet opened in Vectorworks itself |

@@ -516,7 +516,8 @@ pub fn convert(layout: Lay, recs: &[Vec<u8>]) -> R<Vec<Vec<u8>>> {
                     Lay::Late | Lay::Early => lengthen(LATE_HEAD, rec, out.len(), &body)?,
                 };
                 let mut wide = wide;
-                put_u8(&mut wide, 0x19, crate::legacy_shapes::shape_type(typ))?;
+                // 2017, 2018 and 2019 keep an oval as type 4; the 2013 and 2016 ovals become arcs
+                put_u8(&mut wide, 0x19, if matches!(layout, Lay::Early | Lay::Late) { typ } else { crate::legacy_shapes::shape_type(typ) })?;
                 out.push(wide);
                 stack[list].1 = Some(out.len() - 1);
             }

@@ -11,6 +11,7 @@
 // layers, every PDF version and both Han choices. A trap or a difference is a failure; a hand-off is counted (the
 // TypeScript answers it). Timed warm, the largest sample and a 100,000-object drawing, both ways.
 
+import { savedBefore2013 } from "@rodeo.build/vwx/container";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
@@ -307,7 +308,8 @@ function vwxFiles(dir: string, out: string[]): string[] {
   for (const name of readdirSync(dir).sort()) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) vwxFiles(p, out);
-    else if (name.endsWith(".vwx")) out.push(p);
+    // a file saved before 2013 is one Rodeo refuses: left out
+    else if (name.endsWith(".vwx") && !savedBefore2013(readFileSync(p))) out.push(p);
   }
   return out;
 }

@@ -200,9 +200,10 @@ another layout again (§1.3). "3 of 3" below means every one of the three
 files.
 
 **Container** (3 of 3). The header up to 0x94 is §1's; the saved-with version
-is at 0x0c as there, and the byte at 0x45 is its major number (21; also 13,
-26 and 29 in files of those versions). The settings block is 0x8a8 bytes
-(2013: 0x880, 2018+: 0x9e0). The **body is the record stream itself,
+is at 0x0c as there, and the format number 186 is at 0x36. The major number is at 0x46, not
+0x45: 21 in the four public 2016 saves (0x45 is 0 there; 13, 26 and 29 are the other years' values
+FORMAT cites, not re-measured). The settings block's units are at 0x190 (§1.2 below). The settings block is 0x8a8 bytes
+(2013: 0x880, 2018+: 0x9e0). Measured on the public 2016 saves (21.0.0 to 21.0.3; the circle save is build 278524): the pointers' high halves are nonzero (process addresses), which the reader drops and a 2016 writer cannot restore. The **body is the record stream itself,
 uncompressed**, as in 2013: walking the sizes from the body's start lands
 exactly on the end of the file.
 
@@ -276,6 +277,8 @@ these differences:
   out, with what it holds. A dimension keeps only its attributes and plan
   box, as in §1.1.
 
+Writing (write2016.ts, `writeFor2016`) inverts these: the 2018+ header's first 0x38 bytes, the body narrowed back to 2013 and its pointers widened to 64 bits, a class 4 bytes longer (its four new bytes are zero: where they sit is still not known), and the settings block of a 2016 save with the units rewritten. Round trip on the four saves: classes, layers, texts and groups differ only where the reader keeps no bytes. A container the year can't hold (a wall, a dimension, a plug-in object, a roof, a curtain wall, a symbol's contents) is written as a group (type 11) of its own children, so its lines and shapes come back; line types (96), dash tables (30), viewports, images and worksheets are left out.
+
 A drawing read this way is marked converted (`DocumentInfo.converted`): it
 opens without its file handle, so saving writes a new 2018+ file and the
 original stays as Vectorworks wrote it. A file saved in 2014 to 2017 that
@@ -344,13 +347,34 @@ multiple extrudes, lights, images, worksheets, textures. Their 2017 layouts
 are unmeasured.
 
 **What openvwx does** (legacyLate.ts). Each body is made the 2018+ one the
-table gives. Rounded rectangles, symbols, sweeps and lights are taken as
-2018+'s without the slot only at the size 2013 and 2016 files give them
-(120, 196, 272, 316), and an oval as §1.1's. Left out, with what they hold:
-record data (48), slab components (69), the style lists 102, 107 and 127,
-profile caches (42), a type 2018+ doesn't have (128), images (14), worksheets
-(18), multiple extrudes (38) and textures (97). A layer must be 742 bytes, or
-the file is refused with the size.
+table gives. Rounded rectangles, symbols and sweeps are taken as 2018+'s
+without the slot only at the size 2013 and 2016 files give them (120, 196,
+272), a light (81) is 316 bytes with no slot, and an oval (4) is slotted as a
+rectangle is (🟠: inferred, no 2017 oval measured). Components (69, one
+block), the style lists 102, 107 and 127 at 74 bytes, and types 77 and 26
+are read at their 2021 sizes (the scenedock pairs; 🟠 for each shape).
+Left out, with what they hold: record data (48), wall and roof style lists
+beyond 74 bytes (107 and 127), profile caches (42), a type 2018+ doesn't have
+(128), images (14), worksheets (18), multiple extrudes (38) and textures (97).
+A layer must be 742 bytes, or the file is refused with the size.
+
+**Writing 2017** (packages/vwx/src/write2017.ts, checked by write2017.check.ts).
+Run on the 2021 export of the same drawing, `writeFor2017` makes 42,508 records
+against the 2017 export's 41,942; 41,855 pair (by GUID, or by place under the
+paired parent). 40,628 of the pairs are byte for byte; the rest are the 2018+
+bodies with no 2017 inverse yet (record data 48, the 2021-only groups 11 and
+their terminators, 3D bodies 82, the TDMD 76 with its ccDT and ldom keys, and
+the 229-byte slabs of roof faces and floors).
+Measured on the way: a terminator's 2017 body is the owner pointer at +0x26
+(its GUID's first eight bytes are not, as first thought); a text's six-byte
+pointer at 2018+ +0xa4 is zero; a font's flag byte at +260 is 1; the name table
+drops the empty name at index 0, which 2017 never has. Read back, the 2017
+export written by Rodeo again gives 33,809 pairs, all byte for byte, and opens
+with the same layers, classes and objects per kind as Rodeo reads the export
+(the 2021 file has 50 more groups than the 2017 export does). Not written:
+record data (48), the 2021-only records above, and the settings block beyond
+its length (not mapped to 2017's fields). A file made so is not opened in
+Vectorworks 2017.
 
 **Checked as drawn.** The converted 2017 file and the 2021 file export all 19
 layers (5 design layers, 14 sheets with their viewports, sections and
@@ -401,6 +425,49 @@ them. A slab (186 bytes) and mesh faces fit §1.3's rules by their sizes.
 the same as the 2022 file's byte for byte, the rest differing only where
 Vectorworks 2022 itself changed the drawing (palette colours, Marionette
 results it computed again).
+
+**Writing them (packages/vwx/src/write2018.ts), measured 2026-12-21.** The reader's
+bodies run backwards, type by type. Round trip on the 2018 and 2019 saves Rodeo reads
+(four 2018 saves, the 2019 survey drawing and two more 2019 saves): every record that
+reads comes back byte for byte, its GUID kept, except that the list mark before a record
+the reader drops is set to 0 as the reader sets it. Facts found on the way:
+
+- The name table of 2018 has twelve zero bytes at +0x0c, the index list from +0x18 (index
+  u32, eight zero bytes), four zero bytes after the list, then the names.
+- A dash table entry is 268 bytes: the 90 dash bytes first, then 178 zeros. The table
+  (30) is a record of the document's list, after the name table (55); the Ladybug 2018
+  export has none (no line types).
+- A 2018 line type keeps 108 bytes of the 274-byte 2021 one (its first 16, the dashes, and
+  the two bytes at +0x6a that the reader's 18-byte body holds); the rest of the 2021 bytes
+  are lost in 2018, and no 2018 save holds them.
+- A terminator is 0x50 bytes on disk (its body the u64 Vectorworks writes; a pointer in the
+  export, not zero).
+- A 2018 save's settings block is 0x9c0 bytes (its own length field and the header's both
+  say so; BeamAngles and the Ladybug export agree); a 2019 save's is 0x9d4. The settings
+  block of 2018 differs from 2022's in places (fonts and names shift), so the year writer
+  cuts the 2021 block to length and keeps its first bytes: not Vectorworks' own block.
+- Exports write `VectorWorks 195` (2018) or `VectorWorks 199` (2019) at 0x0e, the format
+  number at 0x36, and the BUILD text zeroed; the file size at 0x54 is the file's.
+
+Compared with Vectorworks' own 2018 export of the Ladybug install (the 2022 save written for
+2018 by the same rules, 2022 taken as 2021): the pointers in the record header (+0x10 aux
+list, the terminator's body) and the state byte (+0x05 of a body) differ, as session bytes
+do; the export writes 1 where the 2022 save has a pointer in the aux list (not checked
+further). The 2022 save holds 29 type 11 lists (29 terminators, 116 type 76 records) the
+2018 export does not write, and one type 88 record; they are written here and not
+identified. Symbol definitions and plug-in objects differ in length between 2022 and 2018 (2022
+is 90 and 98 bytes longer), so the 2021 rule is wrong for them.
+
+**Ovals and lights (measured 2026-12-21, oldYearExport.check over the 187 rosetta sources).** An oval (type 4)
+is a rectangle's layout, so it has the material slot: 108 bytes in 2021 and 104 in 2018 and 2019. The 2018
+reader kept it as type 4 with its 2018 body but then renamed it an arc (type 6) through the 2013 path, which
+read the body as a whole-ellipse arc and lost the object; 2018 and 2019 now keep type 4. A light (type 81)
+has a 316-byte body in 2021 with no material slot (the 396-byte light records of §1.3), so 2018 and 2019 keep
+it at 316 too; the reader had put a slot in, which made openVwx read the light as an unknown object. The
+2018 size of a light and of an oval is not measured from a 2018 save (no native 2018 file in the set has
+one), only the rule; the check says so. Before and after, per year, the same 187 sources open with the same
+objects: 2019 and 2018 went from 157 to 187 (lost: arc 34, polygon 6, light 4, all now kept). 2017 went from
+147 to 149 (its 4 lights kept) and 2016 is unchanged at 74.
 
 ### 1.5 Saving for an older Vectorworks (packages/vwx/src/yearExport.ts)
 
@@ -485,18 +552,31 @@ What that leaves open:
   comes before it. Both are left in the layout they have, and the notes say
   how many: a wall or material in an exported file is not what the year
   expects, and what Vectorworks does with it is not known.
-- **2022** is not written, because of its three style records. Against its
-  own 2023 save (the four cases, 2026-12-13): the layers, view settings and
-  viewports agree after the session bytes; the components lose 10 bytes from
-  +0x82 in each block (the rule in the table, 12 of 12 blocks); and the style
-  records (102, 107, 127) are 233 bytes shorter (237 for 127). That is not a
-  cut of zeros. The 2023 wall-style body's middle is 242 bytes with 11 non-zero
-  bytes (`01`, `02`, `ff ff`), and the 2022 one keeps 9 of them, two non-zero;
-  the one window of the 2023 middle that matches those 9 removes non-zero
-  bytes too, and the roof style's 93 bytes match no window at all. Four
-  default samples can't place them, and every drawing has the three records, so
-  2022 stays unwritten. **2021 and before**: no 2027 drawing has been measured
-  against them; the list is in docs/formats/vwx.md under Next.
+- **2022** is written for the default styles only. Against its own 2023 save
+  (the four cases): the layers, view settings and viewports agree after the
+  session bytes; the components lose 10 bytes from +0x82 in each block (the
+  rule in the table, 12 of 12 blocks); and the style records (102, 107, 127)
+  are 233 bytes shorter (237 for the roof). That is not a cut: the 2023 default
+  wall body is 683 bytes, sharing its first 410 and last 31 with the 2022 body
+  of 450; between them the 2023 middle (242 bytes, 11 non-zero) becomes 2022's
+  9 bytes (two non-zero, at +0x19e and +0x1a2), and the roof's 351 bytes become
+  114. The rule matches the default body exactly (every one of the 139 rosetta
+  2023 saves holds it), and a style that differs is left. Five more native 2022
+  saves (onokennote) hold walls at 450 bytes in three bodies, so a 450-byte
+  style is not the default by its size. **2021**: the default wall style is 74
+  bytes in both 2021 saves, starting with five `cc` bytes at +0x0c (the
+  exporter's fill): the 2022 default steps to it. The slab and roof differ
+  between the two 2021 saves, and so do the 2022 roofs (450, 534, 702, 786).
+  Symbol definitions (16) and plug-in objects (86) step too: the Ladybug install
+  drawing saved by 2022 and exported for 2018 (mac and win, paired by GUID; the
+  export is read by Rodeo, in the 2021 layout) gives the 2021 body as the 2022
+  body cut to 266 bytes (symbols) or 280 (plug-ins), with the two flag bytes
+  zeroed (symbols at +252, plug-ins at +264). Both 2021 saves hold zeros there.
+  View settings (43) do not step: the 2018 export reads as 288 bytes against the
+  2022 save's 283, with 14 bytes differing, and no 2021 body of the same drawing
+  is known. **2020** (format 203): its settings block is 4 bytes shorter; the 4 bytes are
+  not found. Its records of several types are 4 bytes shorter than 2021's (the
+  list is in docs/formats/vwx.md under Next).
 - **The 2022 saves' other differences are data**: the name table (55) gains
   `NNA_IfcSlab` (+30 bytes) and one record format (47) with two records (48),
   as the 2023 saves gain their own; the pointer table (33), the tagged

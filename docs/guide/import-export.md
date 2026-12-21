@@ -50,9 +50,16 @@ Lights come out as AutoCAD lights (2007 and newer): point lights, spot lights wi
 
 ### Export Vectorworks…
 
-**File › Export › Export Vectorworks…** asks which Vectorworks the file is for: the drawing's own year (a new drawing's is 2026), written as it is, or an older one down to 2023. The file is named as Vectorworks names its own, "plan v2024.vwx", and the drawing you have open stays as it is. A file for an older year opens in every newer Vectorworks too. **Save As…** and **Save a Copy As…** a `.vwx` ask the same.
+**File › Export › Export Vectorworks…** asks which Vectorworks the file is for: the drawing's own year (a new drawing's is 2026), written as it is, or an older one: 2025 down to 2021, 2019, 2018, 2017, 2016 or 2013. The file is named as Vectorworks names its own, "plan v2024.vwx", and the drawing you have open stays as it is. A file for an older year opens in every newer Vectorworks too, so a 2019 file is the one for Vectorworks 2020, and a 2013 file for 2014 and 2015. **Save As…** and **Save a Copy As…** a `.vwx` ask the same.
 
-**Limits:** walls are written as the drawing's own year keeps them, and the export says how many; an older Vectorworks may not read those. Each export has been compared record by record with Vectorworks' own save for that year, and has not yet been opened in Vectorworks itself, so check an exported file before relying on it. Vectorworks 2022 and older aren't written yet.
+**Limits:** each year's file has been compared record by record with files Vectorworks saved for that year, and none has yet been opened in Vectorworks itself, so check an exported file before relying on it. After an export, a note says when something didn't come through as it is. The further back the year, the more is lost:
+
+- **2022 and 2021:** walls, and styles other than the default ones, keep the newer layout, which the older Vectorworks may not read.
+- **2019 and 2018:** wall, slab and roof styles are left out, as Vectorworks' own 2018 export leaves them out.
+- **2017:** roof faces, images and worksheets aren't written.
+- **2016 and 2013:** 2D drawing, extrudes and sweeps come through. Walls, dimensions, roofs and plug-in objects become groups of their lines and shapes. Line types, viewports, 3D bodies, images and worksheets are left out.
+
+Vectorworks 2020 isn't written: use 2019, which 2020 opens.
 
 ### Versions of the files Rodeo writes
 

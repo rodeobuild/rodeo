@@ -1750,14 +1750,14 @@ export class Session implements EditSession {
     return i;
   }
 
-  /** The None class: by its name, else the first class. A localised Vectorworks names it in its own language (一般 in a
-   * Japanese file, Ninguna in a Spanish one); it is the lowest class index in every sample (index 2, name index 2). */
+  /** The None class: the lowest class index (index 2, name index 2, in every sample), whatever it is called. A localised
+   * Vectorworks names it in its own language (一般 in a Japanese file, Ninguna in a Spanish one), and such a file can also
+   * hold an ordinary class named "None" (brought in from an English drawing), so the name only decides with no class
+   * indices at all. */
   private noneClassOrNull(): number | null {
-    const named = this.doc.classIndexByName(NONE_CLASS);
-    if (named !== null) return named;
     let low: number | null = null;
     for (const i of this.doc.classRecs.keys()) if (low === null || i < low) low = i;
-    return low;
+    return low ?? this.doc.classIndexByName(NONE_CLASS);
   }
 
   // ---- layers -------------------------------------------------------------------

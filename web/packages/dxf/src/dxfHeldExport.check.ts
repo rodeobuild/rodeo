@@ -14,6 +14,7 @@
 // object index built, as the editor's is) and its first call on a fresh document, the module's first call right after
 // warmExportDxf (the dialog open), and the module warm.
 
+import { savedBefore2013 } from "@rodeo.build/vwx/container";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
@@ -479,7 +480,8 @@ function vwxFiles(dir: string, out: string[]): string[] {
   for (const name of names) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) vwxFiles(p, out);
-    else if (name.endsWith(".vwx")) out.push(p);
+    // a file saved before 2013 is one Rodeo refuses: left out
+    else if (name.endsWith(".vwx") && !savedBefore2013(readFileSync(p))) out.push(p);
   }
   return out;
 }

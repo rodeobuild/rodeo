@@ -10,6 +10,7 @@
 // (3) the name table dropped and rebuilt before the next name is read (the change comes before the first read); (4) a blank drawing in mm and in feet and inches, the same. Math.random is held at 0.5 while each drawing is worked on, so the address spread
 // is the same whenever it is drawn. Object ids (GUIDs) are not compared: they are random for objects made here.
 
+import { savedBefore2013 } from "./container.ts";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -30,7 +31,8 @@ function walk(dir: string): string[] {
   for (const name of readdirSync(dir).sort()) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) out.push(...walk(p));
-    else if (/\.(vwx|sta)$/i.test(name)) out.push(p);
+    // a file saved before 2013 is one Rodeo refuses: left out
+    else if (/\.(vwx|sta)$/i.test(name) && !savedBefore2013(readFileSync(p))) out.push(p);
   }
   return out;
 }

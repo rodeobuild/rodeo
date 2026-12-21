@@ -104,11 +104,23 @@ for (const [type, size, what] of [
   [13, 120, "rounded rectangle"],
   [15, 196, "symbol"],
   [34, 272, "sweep"],
-  [81, 316, "light"],
 ] as const) {
   check(lateBody(type, patterned(size))?.length === size + 4, `a ${what} of ${size} bytes gains the slot`);
   check(lateBody(type, patterned(size + 4)) === null && lateBody(type, patterned(size - 8)) === null, `a ${what} of another size is left out`);
 }
+// a light is 316 bytes in 2017 and in 2018+ alike (no slot: Team 2's measurement on the rosetta 2021 and 2027 files)
+check(lateBody(81, patterned(316))?.length === 316, "a light of 316 bytes is kept as it is");
+check(lateBody(81, patterned(312)) === null && lateBody(81, patterned(320)) === null, "a light of another size is left out");
+// an oval is slotted as a rectangle is (2013 104 bytes, 2021 108; FORMAT §1.3, 🟠: no 2017 oval measured)
+check(lateBody(4, patterned(104))?.length === 108, "an oval of 104 bytes gains the slot");
+// the components (69) and styles (102, 107, 127), and types 77 and 26: one pair of each shape (FORMAT §1.3)
+const comp = patterned(216);
+comp[0] = 1;
+comp[1] = 0;
+check(lateBody(69, comp)?.length === 286 && lateBody(69, patterned(214)) === null, "a component list of 216 bytes (count 1) is read as 286, another size is left out");
+check(lateBody(102, patterned(78))?.length === 74 && lateBody(127, patterned(78))?.length === 74, "a style list of 78 bytes is read as 74");
+check(lateBody(107, patterned(534)) === null, "a style list of another size is left out");
+check(lateBody(77, patterned(132))?.length === 164 && lateBody(26, patterned(100))?.length === 164, "types 77 and 26 are read at their 2021 sizes");
 
 // 4. layers: the name's slot comes out of the middle, the name and title go to the end as UTF-16
 {
@@ -268,8 +280,8 @@ for (const [type, size, what] of [
 }
 
 // 13. what is left out, and what isn't a type read here
-for (const type of [14, 18, 38, 42, 48, 69, 97, 102, 107, 127, 128]) check(lateBody(type, patterned(120)) === null, `type ${type} is left out (null)`);
-check(lateBody(58, patterned(120)) === undefined && lateBody(26, patterned(100)) === undefined, "a type not read here is left to the caller (undefined)");
+for (const type of [14, 18, 38, 42, 48, 97, 128]) check(lateBody(type, patterned(120)) === null, `type ${type} is left out (null)`);
+check(lateBody(58, patterned(120)) === undefined && lateBody(26, patterned(120)) === undefined && lateBody(77, patterned(120)) === undefined, "a type not read here is left to the caller (undefined)");
 
 console.log(failures ? `\n${failures} failed` : "\nall legacyLate checks pass");
 process.exit(failures ? 1 : 0);

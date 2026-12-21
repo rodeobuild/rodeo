@@ -11,11 +11,11 @@ pub const DASH_DATA_SIZE: usize = 90;
 /// Types whose 2017 bodies are 2018+'s as they are (every pair identical).
 const SAME: &[u8] = &[2, 9, 17, 27, 28, 33, 44, 70, 76, 79, 80, 91, 94, 100, 112, 119, 123, 124, 125];
 /// Types whose 2017 bodies are 2018+'s without the material slot.
-const SLOTTED: &[u8] = &[3, 5, 6, 10, 11, 21, 24, 40, 54, 57, 65, 78, 84, 92, 111];
+const SLOTTED: &[u8] = &[3, 4, 5, 6, 10, 11, 21, 24, 40, 54, 57, 65, 78, 84, 92, 111];
 /// Types the measured drawing doesn't hold, taken as slotted at the one size 2013 and 2016 files give them.
 const SLOTTED_AT: &[(u8, usize)] = &[(13, 120), (15, 196), (34, 272), (81, 316)];
 /// Types left out with what they hold.
-const LEFT_OUT: &[u8] = &[14, 18, 30, 38, 42, 48, 69, 96, 97, 102, 107, 127, 128];
+const LEFT_OUT: &[u8] = &[14, 18, 30, 38, 42, 48, 96, 97, 128];
 
 const LAYER_SIZE: usize = 742;
 const LAYER_NAME_GAP: usize = 0x78;
@@ -212,6 +212,10 @@ pub fn late_body(typ: u8, body: &[u8]) -> R<Conv> {
     if typ == 96 && body.len() == LINE_TYPE_NEW {
         return Ok(Conv::Bytes(body.to_vec()));
     }
+    // a light's body is 316 bytes with no material slot in 2018+: kept as it is
+    if typ == 81 {
+        return Ok(if body.len() == 316 { Conv::Bytes(body.to_vec()) } else { Conv::Null });
+    }
     if let Some(&(_, len)) = SLOTTED_AT.iter().find(|(t, _)| *t == typ) {
         return Ok(if body.len() == len { opt(with_slot(body)?) } else { Conv::Null });
     }
@@ -230,8 +234,40 @@ pub fn late_body(typ: u8, body: &[u8]) -> R<Conv> {
         41 => opt(mesh_face_body(body)?),
         114 => Conv::Bytes(with_zeros(body, 0, BODY_HEAD)?),
         71 => opt(slab_body(body)?),
+        69 => opt(components_body(body)),
+        102 | 107 | 127 => opt(style_body(body)),
+        // 132 bytes in 2017 (164 in 2021): 32 zero bytes at +32
+        77 if body.len() == 132 => Conv::Bytes(with_zeros(body, 32, 32)?),
+        77 => Conv::Undefined,
+        // 100 bytes in 2017 (164 in 2021): the 64 zero bytes at the end
+        26 if body.len() == 100 => Conv::Bytes(with_zeros(body, body.len(), 64)?),
+        26 => Conv::Undefined,
         _ => Conv::Undefined,
     })
+}
+
+/// componentsBody: a style's component list (69), 216 bytes in 2017, as 2021's 286 (legacyLate.ts).
+fn components_body(body: &[u8]) -> Option<Vec<u8>> {
+    if body.len() != 216 || body[0] != 1 || body[1] != 0 {
+        return None;
+    }
+    let mut out = vec![0u8; 286];
+    out[0..70].copy_from_slice(&body[0..70]);
+    out[130..133].copy_from_slice(&body[70..73]);
+    out[144..198].copy_from_slice(&body[74..128]);
+    out[198..286].copy_from_slice(&body[128..216]);
+    Some(out)
+}
+
+/// styleBody: a slab, wall or roof style's list (102, 107, 127), 78 bytes in 2017, without the 4 bytes at +38.
+fn style_body(body: &[u8]) -> Option<Vec<u8>> {
+    if body.len() != 78 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(74);
+    out.extend_from_slice(&body[..38]);
+    out.extend_from_slice(&body[42..]);
+    Some(out)
 }
 
 /// A converter's optional body: the bytes, or null.

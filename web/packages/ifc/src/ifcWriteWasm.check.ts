@@ -5,6 +5,7 @@
 // and ifcGuidWith (write.ts) for UUIDs with 32 hex digits, other strings, and random bytes. Seeded made-up inputs with NaN,
 // infinities, negative zero, tiny and huge numbers, duplicate and near-duplicate corners, and odd unit names.
 
+import { savedBefore2013 } from "@rodeo.build/vwx/container";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -374,7 +375,8 @@ function vwxFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = join(dir, e.name);
     if (e.isDirectory()) return vwxFiles(p);
-    return e.name.toLowerCase().endsWith(".vwx") ? [p] : [];
+    // a file saved before 2013 is one Rodeo refuses: left out
+    return e.name.toLowerCase().endsWith(".vwx") && !savedBefore2013(readFileSync(p)) ? [p] : [];
   });
 }
 const SAMPLES = join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");

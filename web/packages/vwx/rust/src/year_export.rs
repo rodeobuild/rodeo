@@ -35,13 +35,15 @@ const SETTING_2026: usize = 0xa58;
 const HEAD: usize = 0x50;
 const TYPE_AT: usize = 0x19;
 
-/// The format number each year's files carry (FORMAT_OF), in the TypeScript's key order (ascending).
-const FORMAT_OF: [(i64, u32); 12] = [
+/// The format number each year's files carry (FORMAT_OF), in the TypeScript's key order (ascending); 2020's is the
+/// onoken sample's, a native 2020 save.
+const FORMAT_OF: [(i64, u32); 13] = [
     (2013, 175),
     (2016, 186),
     (2017, 191),
     (2018, 195),
     (2019, 199),
+    (2020, 203),
     (2021, 210),
     (2022, 214),
     (2023, 217),
@@ -494,6 +496,57 @@ fn plugin_flagged(body: &[u8]) -> bool {
     body.len() >= PLUGIN_SIZE && !zeros(body, PLUGIN_FLAGS, 7)
 }
 
+// default wall, slab and roof styles, for 2022 and 2021 (102, 107, 127): a style is taken down only when it is the
+// default body in both years, byte for byte; any other is left as it is and counted (yearExport.ts's defaultStyle).
+
+/// sparse: a body of `len` bytes, zero but at the listed offsets.
+fn sparse<const N: usize>(def: &(usize, [(usize, u8); N])) -> Vec<u8> {
+    let mut out = vec![0u8; def.0];
+    for &(at, v) in def.1.iter() {
+        out[at] = v;
+    }
+    out
+}
+
+/// defaultStyle: `to` when the body is `from`, else none.
+fn default_style<const A: usize, const B: usize>(body: &[u8], from: &(usize, [(usize, u8); A]), to: &(usize, [(usize, u8); B])) -> R<Option<Vec<u8>>> {
+    Ok(if body == sparse(from).as_slice() { Some(sparse(to)) } else { None })
+}
+
+const WALL_2023: (usize, [(usize, u8); 27]) = (683, [(0x10, 0xc0), (0x11, 0x62), (0x12, 0x40), (0x13, 0x01), (0x17, 0x02), (0x1b, 0x02), (0x1d, 0x01), (0x1e, 0x01), (0x20, 0x01), (0x21, 0x01), (0x22, 0x01), (0x24, 0x01), (0x30, 0x01), (0x8b, 0x01), (0xe5, 0x01), (0x199, 0x01), (0x19a, 0x02), (0x1c8, 0x01), (0x1e2, 0x01), (0x1f4, 0x01), (0x20e, 0x01), (0x24c, 0x01), (0x24e, 0x01), (0x24f, 0xff), (0x250, 0xff), (0x25f, 0x01), (0x263, 0x01)]);
+const WALL_2022: (usize, [(usize, u8); 18]) = (450, [(0x10, 0xc0), (0x11, 0x62), (0x12, 0x40), (0x13, 0x01), (0x17, 0x02), (0x1b, 0x02), (0x1d, 0x01), (0x1e, 0x01), (0x20, 0x01), (0x21, 0x01), (0x22, 0x01), (0x24, 0x01), (0x30, 0x01), (0x8b, 0x01), (0xe5, 0x01), (0x199, 0x01), (0x19e, 0x01), (0x1a2, 0x01)]);
+const ROOF_2023: (usize, [(usize, u8); 42]) = (771, [(0x10, 0xc0), (0x11, 0x62), (0x12, 0x40), (0x13, 0x01), (0x17, 0x02), (0x1b, 0x02), (0x1d, 0x01), (0x1e, 0x01), (0x20, 0x01), (0x21, 0x01), (0x22, 0x01), (0x24, 0x01), (0x30, 0x01), (0x8b, 0x01), (0xe5, 0x01), (0x199, 0x01), (0x19a, 0x02), (0x1c8, 0x01), (0x1e2, 0x01), (0x1f4, 0x01), (0x20e, 0x01), (0x24c, 0x01), (0x24e, 0x01), (0x251, 0x03), (0x25d, 0x01), (0x260, 0xfd), (0x261, 0xff), (0x275, 0x01), (0x277, 0x01), (0x27a, 0xfd), (0x27b, 0xff), (0x28f, 0x01), (0x291, 0x01), (0x294, 0xfd), (0x295, 0xff), (0x2ab, 0x01), (0x2ae, 0xfd), (0x2af, 0xff), (0x2c3, 0x03), (0x2ce, 0x40), (0x2cf, 0x8f), (0x2d0, 0x40)]);
+const ROOF_2022: (usize, [(usize, u8); 34]) = (534, [(0x10, 0xc0), (0x11, 0x62), (0x12, 0x40), (0x13, 0x01), (0x17, 0x02), (0x1b, 0x02), (0x1d, 0x01), (0x1e, 0x01), (0x20, 0x01), (0x21, 0x01), (0x22, 0x01), (0x24, 0x01), (0x30, 0x01), (0x8b, 0x01), (0xe5, 0x01), (0x199, 0x01), (0x19c, 0x01), (0x19f, 0xfd), (0x1a0, 0xff), (0x1b3, 0x01), (0x1b5, 0x01), (0x1b8, 0xfd), (0x1b9, 0xff), (0x1cc, 0x01), (0x1ce, 0x01), (0x1d1, 0xfd), (0x1d2, 0xff), (0x1e7, 0x01), (0x1ea, 0xfd), (0x1eb, 0xff), (0x1fe, 0x03), (0x209, 0x40), (0x20a, 0x8f), (0x20b, 0x40)]);
+const WALL_2021: (usize, [(usize, u8); 17]) = (74, [(0x0c, 0xcc), (0x0d, 0xcc), (0x0e, 0xcc), (0x0f, 0xcc), (0x10, 0xcc), (0x11, 0x0c), (0x12, 0x63), (0x13, 0x40), (0x14, 0x01), (0x18, 0x02), (0x1c, 0x02), (0x1e, 0x01), (0x1f, 0x01), (0x21, 0x01), (0x22, 0x01), (0x23, 0x01), (0x25, 0x01)]);
+
+fn wall_for_2022(body: &[u8]) -> R<Option<Vec<u8>>> {
+    default_style(body, &WALL_2023, &WALL_2022)
+}
+fn roof_for_2022(body: &[u8]) -> R<Option<Vec<u8>>> {
+    default_style(body, &ROOF_2023, &ROOF_2022)
+}
+fn wall_for_2021(body: &[u8]) -> R<Option<Vec<u8>>> {
+    default_style(body, &WALL_2022, &WALL_2021)
+}
+
+// symbol definitions (16) and plug-in objects (86), 2022 to 2021: the 2022 body cut to the 2021 length with two flag
+// bytes zeroed (yearExport.ts's symbolFor2021 and pluginFor2021)
+fn cut_and_clear(body: &[u8], from: usize, to: usize, clear: usize) -> R<Option<Vec<u8>>> {
+    if body.len() != from {
+        return Ok(None);
+    }
+    let mut out = body[..to].to_vec();
+    out[clear] = 0;
+    out[clear + 1] = 0;
+    Ok(Some(out))
+}
+fn symbol_for_2021(body: &[u8]) -> R<Option<Vec<u8>>> {
+    cut_and_clear(body, 356, 266, 252)
+}
+fn plugin_for_2021(body: &[u8]) -> R<Option<Vec<u8>>> {
+    cut_and_clear(body, 378, 280, 264)
+}
+
 type Rule = fn(&[u8]) -> R<Option<Vec<u8>>>;
 
 const STYLES: [u8; 3] = [102, 107, 127];
@@ -532,29 +585,52 @@ fn rule_of(year: i64, ty: u8) -> Option<Rule> {
             _ if style => Some(style_for_2023),
             _ => None,
         },
-        // 2022 has its own components (69); its style types have no rule (UNDETERMINED)
+        // 2022 has its own components (69), and the default wall, slab and roof styles
         2022 => match ty {
             69 => Some(components_for_2022),
+            102 | 107 => Some(wall_for_2022),
+            127 => Some(roof_for_2022),
+            _ => None,
+        },
+        // 2021: symbol definitions, plug-in objects and the default wall style
+        2021 => match ty {
+            16 => Some(symbol_for_2021),
+            86 => Some(plugin_for_2021),
+            102 => Some(wall_for_2021),
             _ => None,
         },
         _ => None,
     }
 }
 
-/// UNDETERMINED: the types whose layout changes on the way down without a rule, the steps (by the year they lead to) in
-/// which they change, and their names in the notes.
-const UNDETERMINED: [(u8, &[i64], &str); 7] = [
-    (68, &[2026, 2025, 2023, 2022], "wall"),
-    (102, &[2022], "wall style"),
-    (107, &[2022], "slab style"),
-    (127, &[2022], "roof style"),
-    (16, &[2022], "symbol definition"),
-    (86, &[2022], "plug-in object"),
-    (19, &[2022], "material"),
+/// UNDETERMINED: by the year a step leads to, the types whose step has no rule, and their names in the notes.
+const UNDETERMINED: [(i64, &[(u8, &str)]); 6] = [
+    (2026, &[(68, "wall")]),
+    (2025, &[(68, "wall")]),
+    (2023, &[(68, "wall")]),
+    (2022, &[(68, "wall"), (16, "symbol definition"), (86, "plug-in object"), (19, "material")]),
+    (2021, &[(68, "wall"), (19, "material"), (107, "slab style"), (127, "roof style"), (43, "view settings")]),
+    (
+        2020,
+        &[(3, "type 3 record"), (16, "symbol definition"), (31, "layer"), (43, "view settings"), (54, "symbol library"), (57, "class list"), (65, "type 65 record"), (69, "component list"), (78, "type 78 record"), (84, "solid"), (86, "plug-in object"), (122, "viewport")],
+    ),
 ];
 
-fn undetermined(ty: u8) -> Option<(&'static [i64], &'static str)> {
-    UNDETERMINED.iter().find(|(t, _, _)| *t == ty).map(|(_, steps, name)| (*steps, *name))
+/// The name of `ty` when the step to `year` has no rule for it.
+fn undetermined(year: i64, ty: u8) -> Option<&'static str> {
+    UNDETERMINED.iter().find(|(y, _)| *y == year).and_then(|(_, types)| types.iter().find(|(t, _)| *t == ty)).map(|(_, name)| *name)
+}
+
+/// The first step (the highest year) from `from` down to `to` with no rule for `ty`.
+fn first_undetermined(ty: u8, from: i64, to: i64) -> Option<(i64, &'static str)> {
+    let mut year = from - 1;
+    while year >= to {
+        if let Some(name) = undetermined(year, ty) {
+            return Some((year, name));
+        }
+        year -= 1;
+    }
+    None
 }
 
 /// YearReport: counts by type in the order first counted, and the plug-ins with flags.
@@ -577,14 +653,15 @@ fn bump(m: &mut Vec<(u8, u32)>, ty: u8) {
 pub fn records_for_year<'a>(records: &[std::borrow::Cow<'a, [u8]>], from: i64, to: i64, report: &mut Report) -> R<Vec<std::borrow::Cow<'a, [u8]>>> {
     for rec in records {
         let Some(ty) = rec.get(TYPE_AT).copied() else { continue };
-        if undetermined(ty).map(|(steps, _)| steps.iter().any(|&y| y < from && y >= to)).unwrap_or(false) {
+        // counted once per record, however many of its steps have no rule
+        if first_undetermined(ty, from, to).is_some() {
             bump(&mut report.undetermined, ty);
         }
     }
     let mut out: Vec<std::borrow::Cow<'a, [u8]>> = records.to_vec();
     let mut year = from - 1;
     while year >= to {
-        if matches!(year, 2022..=2026) {
+        if matches!(year, 2021..=2026) {
             for rec in out.iter_mut() {
                 let Some(&ty) = rec.get(TYPE_AT) else { continue };
                 let Some(rule) = rule_of(year, ty) else { continue };
@@ -666,11 +743,10 @@ pub fn export_for_year(bytes: &[u8], year_v: f64) -> R<(Vec<u8>, Vec<String>)> {
     drop(records);
     let mut notes = Vec::new();
     for (ty, n) in &report.undetermined {
-        let open = undetermined(*ty);
         // the records stay in the layout of the year their first unknown step leads from: the drawing's own, or the year after
-        let first = open.and_then(|(steps, _)| steps.iter().copied().filter(|&s| s < from && s >= year).max());
-        let left = first.map(|f| f + 1).unwrap_or(from);
-        let name = open.map(|(_, name)| name.to_string()).unwrap_or_else(|| format!("type {ty} record"));
+        let first = first_undetermined(*ty, from, year);
+        let left = first.map(|(f, _)| f + 1).unwrap_or(from);
+        let name = first.map(|(_, name)| name.to_string()).unwrap_or_else(|| format!("type {ty} record"));
         notes.push(format!("{} {} Vectorworks {left} layout, which Vectorworks {year} may not read", counted(*n, &name), if *n == 1 { "keeps its" } else { "keep their" }));
     }
     let unfit: u32 = report.unfit.iter().map(|(_, n)| n).sum();

@@ -82,6 +82,17 @@ export function defaultSheetPage(units: string | undefined): { width: number; he
   return units !== undefined && FEET_INCH_UNITS.includes(units) ? { width: 17 * 25.4, height: 11 * 25.4 } : { width: 420, height: 297 };
 }
 
+/**
+ * The sizes a length unit's set holds, as a pre-2018 settings block keeps them (write2016.ts): the
+ * length unit in an inch, the area unit in a square inch, the volume unit in a cubic inch, and
+ * whether it is feet and inches (style 2). Null for a name that is not in LENGTH_UNITS.
+ */
+export function unitSizes(name: string): { perInch: number; perSquareInch: number; perCubicInch: number; feet: boolean } | null {
+  const u = UNIT_SETS.find((s) => s.name === name);
+  if (!u) return null;
+  return { perInch: u.perInch, perSquareInch: u.area.perSquareInch, perCubicInch: u.volume.perCubicInch, feet: u.feet !== undefined };
+}
+
 /** The area and volume unit names that go with a length unit (as Units writes them). */
 export function companionUnits(name: string): { area: string; volume: string } | null {
   const u = UNIT_SETS.find((s) => s.name === name);
