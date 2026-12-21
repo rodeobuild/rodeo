@@ -9,6 +9,7 @@
 
 import { DEFAULT_TYPE, fixtureType, type Fixture } from "@rodeo.build/stage/fixture";
 import { colorOf } from "@rodeo.build/stage/gels";
+import { uuidHashes } from "@rodeo.build/stage/mvrHash";
 import type { StageFrame } from "@rodeo.build/stage/stageFrame";
 import { parseGdtf, parseXml, unescapeXml, type GdtfFixture, type GdtfMode, type XmlElement } from "@rodeo.build/gdtf";
 import { GDTF_MANUFACTURER, gdtfFile, gdtfFileName, type GdtfType } from "@rodeo.build/gdtf";
@@ -105,21 +106,12 @@ export function gdtfTypesOf(list: readonly Fixture[]): { specs: Map<string, stri
 
 /** A UUID as MVR writes them, upper case in 8-4-4-4-12, the same for the same key every time. */
 export function uuidOf(key: string): string {
-  let hex = "";
-  for (let seed = 0; seed < 4; seed++) hex += hash32(key, seed).toString(16).padStart(8, "0");
+  const hex = uuidHashes(key)
+    .map((h) => h.toString(16).padStart(8, "0"))
+    .join("");
   // version 4 and the RFC 4122 variant, so readers see a well-formed UUID
   const v = `${hex.slice(0, 12)}4${hex.slice(13, 16)}${((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16)}${hex.slice(17)}`;
   return `${v.slice(0, 8)}-${v.slice(8, 12)}-${v.slice(12, 16)}-${v.slice(16, 20)}-${v.slice(20, 32)}`.toUpperCase();
-}
-
-/** FNV-1a over the text, from a seed, as 32 bits. */
-function hash32(text: string, seed: number): number {
-  let h = (0x811c9dc5 ^ Math.imul(seed + 1, 0x9e3779b1)) >>> 0;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
 }
 
 /** Text for an XML attribute or element, with its characters escaped. */
