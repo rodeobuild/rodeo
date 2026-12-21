@@ -13,7 +13,7 @@ roofs' buildRoof composition after.
 
 ## Items
 
-- [ ] ⬜ **Building kit solids** — `web/src/features/building/kit.ts` — — — — re-exports `web/packages/building/src/kit.ts` (prism, slopedPrism, swept, turned, volume, bounds, rings, path length); every redraw of the five kinds below
+- [x] ✅ **Building kit solids** — `web/packages/building/src/kit.ts` — building 3501–3511 (module 35, `rust/src/kit_ops.rs`) — `web/packages/building/src/kitWasm.check.ts` — prism, slopedPrism (heights per corner), swept, turned, volume, boundsOf, pathLength, centroid, offsetRing, cleanRing, ringArea route through the module; each keeps a `...Ts` body and a `...Wasm` strict form. Left in TS: rectRing, arcPoints, circleRing, moved, mirroredY, plan helpers, alongPath (pure, no maths worth a call)
 - [ ] ⬜ **Sanitary fixtures** — `web/src/features/building/kinds/sanitary.ts` — — — — ellipse, loft, halfEllipse, lofted, stacked (~120 lines) per redraw
 - [ ] ⬜ **Columns** — `web/src/features/building/kinds/column.ts` — — — — iRing, loft, profile builders (~100 lines) per redraw
 - [ ] ⬜ **Chimneys** — `web/src/features/building/kinds/chimney.ts` — — — — flueCentres, stackOutline, potFaces (~150 lines) per redraw
@@ -37,5 +37,7 @@ roofs' buildRoof composition after.
 - [ ] ➖ **Engine, tool, grips and UI** — `web/src/features/building/engine.ts`, `web/src/features/building/tool.ts`, `web/src/features/building/grips3d.ts` — — — — registration, field checks, mesh assembly glue, ghost preview, 3D grips, layers, wall types, materials, gallery, paint
 
 ## Weak points
+
+- Building kit solids: a module call costs more than its TypeScript on a small piece. slopedPrism of 24 corners with a hole: TypeScript 0.040 ms, module 0.065 ms; swept bar with a bend: 0.003 against 0.007 ms (marshalling each call). Batch them into the kinds' one call per redraw.
 
 ## Notes

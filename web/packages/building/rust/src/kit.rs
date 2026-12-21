@@ -17,6 +17,11 @@ pub type P3 = [f64; 3];
 /** A flat face: its corners' x, y, z one after another. */
 pub type Face = Vec<f64>;
 
+/** JavaScript's truthiness of a number: not 0, not -0, not NaN. */
+pub fn truthy(x: f64) -> bool {
+    x != 0.0 && !x.is_nan()
+}
+
 /** kit.ts's ringArea: half the shoelace sum, positive counter-clockwise. */
 pub fn ring_area(ring: &[P]) -> f64 {
     let mut a = 0.0;
@@ -201,7 +206,8 @@ pub fn swept(path: &[P3], section: &[(f64, f64)]) -> Vec<Face> {
             let before = dirs[i.saturating_sub(1)];
             let after = dirs[(dirs.len() - 1).min(i)];
             let t = norm3([before[0] + after[0], before[1] + after[1], before[2] + after[2]]);
-            let across = if t[0] != 0.0 || t[1] != 0.0 || t[2] != 0.0 { t } else { after };
+            // JavaScript's `t[0] || t[1] || t[2]`: a NaN is not truthy either
+            let across = if truthy(t[0]) || truthy(t[1]) || truthy(t[2]) { t } else { after };
             let (side, up) = frame3(across);
             // a mitre is wider than the bar by one over the cosine of half the bend
             let cos = js::max(0.3, before[0] * t[0] + before[1] * t[1] + before[2] * t[2]);
