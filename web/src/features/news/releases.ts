@@ -22,6 +22,20 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T17:26:00Z",
+    "archicad-projects-whole",
+    "More of your Archicad projects",
+    `Archicad projects come in with much more of what Archicad shows.
+- Roofs and other elements cut the walls, slabs and terrain they're set to cut.
+- Archicad 23 hatches, splines and morphs come in, and terrain shows earth on its sides and in its cuts.
+- Sections and elevations show Archicad's own drawing of each element.
+- Layouts show their master's title block, filled in with the project's details and the layout's number.
+- Logos and photos placed in drawings come in, and lamps light the model.
+- Doors and windows whose library part isn't in the project come in as plain doors and windows, not boxes.
+- A project opens on its building, even when a few things lie far off.`,
+    "building",
+  ),
+  release(
     "2026-12-21T17:25:00Z",
     "account-corner",
     "Your picture stays in the corner",
