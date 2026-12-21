@@ -1,6 +1,6 @@
 # Site, terrain and site context
 
-Claimed by: worktree-agent-a89b7428a9a50a836 (team site4)
+Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
 Paths: `web/src/app/siteModel.ts` `web/src/app/sitePath.ts` `web/src/app/siteCommands.ts` `web/src/app/grade.ts` `web/src/features/sitecontext`
 Crates: site (siteModelShapes 1–4, terrain chain 2801, site model parts 50, site path, grading, grade shapes, clip, terrain, ground3d).
 

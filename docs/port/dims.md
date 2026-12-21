@@ -1,6 +1,6 @@
 # Dimensions and measuring
 
-Claimed by: worktree-agent-a8a7cfbca88b28807
+Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
 Paths: `web/src/app/dimension.ts` `web/src/app/assocDimensions.ts` `web/src/app/dimensionExteriorWalls.ts` `web/src/app/convertToDimension.ts` `web/src/app/reportRows.ts` `web/src/app/panels`
 Crates: geom (25 dimension layout, 2501–2511), building (exterior dims).
 

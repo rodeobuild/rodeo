@@ -1,6 +1,6 @@
 # Editing commands and calculators
 
-Claimed by: worktree-agent-a3b8992b0b7ff1534 (team geomG)
+Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
 Paths: `web/src/app`
 Crates: geom (21 Make 2D, 24 calculators, loft and Power Pack), building (roofs, spaces, massing, adjacency, framing), site (retaining walls).
 

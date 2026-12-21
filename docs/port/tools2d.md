@@ -1,7 +1,6 @@
 # 2D drawing tools
 
-Claimed by: worktree-agent-a0eeb7d4cdc34a9ab (team geom)
-Claimed by: worktree-agent-acd37c9f108cbcd4d
+Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
 Paths: `web/src/app/tools`
 Crates: geom (appShapes, cutting, 26 tool hits, trim plan, custom shape), building, site, stage, machine, qr (each tool's shapes).
 

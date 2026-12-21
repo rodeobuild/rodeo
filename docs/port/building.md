@@ -1,6 +1,6 @@
 # Building objects
 
-Claimed by: worktree-agent-a3b8992b0b7ff1534 (team geomG)
+Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
 Paths: `web/src/features/building` `web/src/app/doorWindowDraw.ts` `web/src/app/doorWindow.ts`
 Crates: building (each kind's geometry module; 31 curved joins and doors, 32 dormers, 34 picture SVG).
 

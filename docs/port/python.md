@@ -1,6 +1,6 @@
 # Python scripts
 
-Claimed by: worktree-agent-a37af509eb13561dc (geomC)
+Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
 Paths: `web/src/features/python`
 Crates: geom (25 dimension layout serves miscSteps' dimensions).
 

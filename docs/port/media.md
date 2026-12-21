@@ -1,6 +1,6 @@
 # Timelapse, embeds, Photoshop, branches and plug-ins
 
-Claimed by: worktree-agent-a82e9dba11bc94642
+Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
 Paths: `web/src/features/timelapse` `web/src/features/embed` `web/src/features/photoshop` `web/src/features/xray` `web/src/features/branches` `web/src/features/landmark` `web/src/features/plugins` `web/src/features/vwplugins` `web/src/features/usdz`
 Crates: codecs (1600–1601 GIF), psd, branches, xray, site (landmark shapes).
 

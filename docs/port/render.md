@@ -1,6 +1,6 @@
 # Render, movies and pictures
 
-Claimed by: worktree-agent-a3b8992b0b7ff1534 (team geomG)
+Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
 Paths: `web/src/features/render`
 Crates: geom (22 panorama, 23 camera paths, render build, BVH, pack faces), astro (5 sky), raster (1906 unpremultiply).
 

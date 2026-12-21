@@ -1,6 +1,6 @@
 # File formats (readers and writers)
 
-Claimed by: worktree-agent-ae1b254569ecf543d
+Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
 Paths: `web/packages`
 Crates: every format package has its own crate (`npx tsx scripts/rust.ts check` lists them: 79 modules).
 
