@@ -5,6 +5,7 @@
 
 import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt, TextStyle } from "@rodeo.build/vwx";
 import { dashesCache, dxfPlacements, type DxfDrawing, type DxfMesh, type DxfPlacement, type StyleMaker } from "@rodeo.build/dxf/read";
+import { scaleFaces } from "@rodeo.build/dxf/scaleFaces";
 import { lineStyleMaker, type NamedDashes } from "@rodeo.build/vwx/dashes";
 import { shapeAttrs } from "../import/shapeAttrs.ts";
 import { pictureFit, pictureOpacity, pictureShow, type PictureBox } from "@rodeo.build/vwx/pictureFit";
@@ -240,7 +241,15 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
       }
     }
     for (const [cls, items] of byClass) {
-      const parts = items.map((it) => it.m.faces.map((f) => f.map((v) => v * drawing.mmPerUnit)));
+      // the class's surfaces scaled into millimetres in one call (scaleNumbers in dxf.wasm; the TypeScript until it starts)
+      const scaled = scaleFaces(items.flatMap((it) => it.m.faces), drawing.mmPerUnit);
+      let at = 0;
+      const parts = items.map((it) => {
+        const n = it.m.faces.length;
+        const own = scaled.slice(at, at + n);
+        at += n;
+        return own;
+      });
       try {
         count += s.addMeshes(layerId, parts, cls, items.map((it) => it.attrs)).length;
       } catch {
