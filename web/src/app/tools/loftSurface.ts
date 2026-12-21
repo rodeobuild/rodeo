@@ -8,7 +8,7 @@
 import { attempt, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
-import { aligned, birailRings, loftFaces, loftProblem, loftRings, loftWires, oneRailRings, shareNearest, type LoftCurve, type Point3 } from "@rodeo.build/geom/loftShapes";
+import { aligned, birailRings, loftFaces, loftProblem, loftRings, loftWires, nearestSegment, oneRailRings, shareNearest, type LoftCurve, type Point3 } from "@rodeo.build/geom/loftShapes";
 import { showDialog } from "../menubar.ts";
 import { store } from "../state.ts";
 import { editBars } from "../symbolEdit.ts";
@@ -118,25 +118,14 @@ const hint = (): string => `${status()} · Click a chosen curve to take it back 
 export function curveUnder(e: MouseEvent, candidates: readonly Candidate[]): { candidate: Candidate; point: Point3 } | null {
   const v = appContext()?.view3d();
   if (!v) return null;
-  let best: { candidate: Candidate; point: Point3 } | null = null;
-  let bestD = PICK_PX;
-  for (const candidate of candidates) {
-    const { points, closed } = candidate.curve;
-    const n = points.length;
-    for (let i = 0; i < (closed ? n : n - 1); i++) {
-      const [a, b] = [points[i], points[(i + 1) % n]];
-      const [sa, sb] = [v.screenOf(a), v.screenOf(b)];
-      if (!sa || !sb) continue;
-      const [dx, dy] = [sb.x - sa.x, sb.y - sa.y];
-      const u = Math.min(1, Math.max(0, ((e.clientX - sa.x) * dx + (e.clientY - sa.y) * dy) / Math.max(dx * dx + dy * dy, 1e-9)));
-      const d = Math.hypot(e.clientX - (sa.x + u * dx), e.clientY - (sa.y + u * dy));
-      if (d < bestD) {
-        bestD = d;
-        best = { candidate, point: [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2])] };
-      }
-    }
-  }
-  return best;
+  // the segment scan (screen distances, the nearest under PICK_PX) runs in geom; the projection stays on the view
+  const hit = nearestSegment(
+    candidates.map((c) => c.curve),
+    (p) => v.screenOf(p),
+    { x: e.clientX, y: e.clientY },
+    PICK_PX,
+  );
+  return hit ? { candidate: candidates[hit.curve], point: hit.point } : null;
 }
 
 function clicked(_hit: FaceHit | null, _shift: boolean, e: MouseEvent): void {

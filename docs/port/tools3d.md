@@ -18,7 +18,7 @@ attrmap3d, then chain extrude.
 - [ ] 🟡 **Deform** — `web/src/app/tools/deform.ts` — geom deformShapes deformed, deformedAround, farHeight, sizeOfPoints, twistFaceLow (ops 1311–1313) — `web/packages/geom/src/deformShapesWasm.check.ts`, `web/packages/geom/src/deformSumsWasm.check.ts` — left in TS: the Twist Face preview's edge list (previewBase), the protractor ring (48 steps of sin and cos, every pointer move), the bend's frame and spec glue (bendOf, mapFor, frameOf) and mappedLines' per-point closure
 - [ ] 🟡 **Solid analysis** — `web/src/app/tools/analysis.ts` — geom analysisShapes — `web/packages/geom/src/analysisShapesWasm.check.ts` — the tool's own TS not yet read in full
 - [ ] 🟡 **Chain extrude** — `web/src/app/tools/chainExtrude.ts` — geom chainExtrudeShapes chainSolids 901 — `web/packages/geom/src/chainExtrudeShapesWasm.check.ts` — chainPath, chainPlan, chainSections, chainRibs, ribTriangles (~150 lines) on every plan preview; the face flatten loop
-- [ ] 🟡 **Loft surface** — `web/src/app/tools/loftSurface.ts` — geom loftShapes — `web/packages/geom/src/loftShapesWasm.check.ts` — curveUnder (screen-distance scan over every curve segment per pointer move) and aligned
+- [ ] 🟡 **Loft surface** — `web/src/app/tools/loftSurface.ts` — geom loftShapes (op 408 nearestSegment, the curve pick's scan) — `web/packages/geom/src/loftNearestWasm.check.ts` — curveUnder's scan is now one call; left in TypeScript: aligned (the proposed alignment per section, run on every show), and the view's projection of each point (screenOf, the view's own maths)
 - [x] ✅ **Machine parts** — `web/src/app/tools/machine.ts` — machine (13 shape modules), geom solids3d — `web/packages/machine/src/machineShapesWasm.check.ts` — hiddenParts dash loops, shaftOf, small
 - [x] ✅ **Fasteners** — `web/src/app/tools/fasteners.ts` — machine fastenerShapes — `web/packages/machine/src/fastenerShapesWasm.check.ts` — size lookups
 - [x] ✅ **Structural shapes** — `web/src/app/tools/structural.ts` — building structuralShapes — `web/packages/building/src/structuralWasm.check.ts` — small checks
@@ -38,6 +38,8 @@ attrmap3d, then chain extrude.
   Float64Array of 60,000 numbers on each call; where the rest of the time goes is not measured yet). Both run on every
   pointer move while a Deform is set, so this is a real cost in use; kept for parity, to be looked at next: the points
   could be handed over once per pick and the sum done on the module's side.
+- Loft's nearestSegment (op 408) over 2,400 points: 82 ms against 43 in TypeScript for 500 picks (the screen lists cross
+  as typed arrays on each pick; the scan itself is the cheap part). One pick per pointer move, so it is felt; recorded.
 
 ## Notes
 

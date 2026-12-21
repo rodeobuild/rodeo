@@ -492,6 +492,39 @@ fn share_nearest(c: &Curve, p: V3) -> f64 {
     js::rem(best, 1.0)
 }
 
+/// The curve segment nearest the pointer on the screen (the Loft tool's curveUnder scan): the first curve and segment
+/// (in order) whose screen distance from the pointer is least and below `limit`, with the share `u` of the segment
+/// there. `screen` and `valid` hold each point of all the curves in turn (x, y, and 1 when on screen, else 0); `counts`
+/// and `closed` the points and closed flag of each curve. Returns (curve, segment, u), or None.
+fn nearest_segment(screen: &[f64], valid: &[f64], counts: &[f64], closed: &[f64], px: f64, py: f64, limit: f64) -> Option<(usize, usize, f64)> {
+    let mut best = None;
+    let mut best_d = limit;
+    let mut base = 0usize;
+    for (c, (&count, &is_closed)) in counts.iter().zip(closed).enumerate() {
+        let n = count as usize;
+        let segments = if is_closed == 1.0 { n } else { n.saturating_sub(1) };
+        for i in 0..segments {
+            let a = base + i;
+            let b = base + (i + 1) % n;
+            if valid[a] == 0.0 || valid[b] == 0.0 {
+                continue;
+            }
+            let (sax, say) = (screen[2 * a], screen[2 * a + 1]);
+            let (sbx, sby) = (screen[2 * b], screen[2 * b + 1]);
+            let dx = sbx - sax;
+            let dy = sby - say;
+            let u = js::min(1.0, js::max(0.0, ((px - sax) * dx + (py - say) * dy) / js::max(dx * dx + dy * dy, 1e-9)));
+            let d = js::hypot2(px - (sax + u * dx), py - (say + u * dy));
+            if d < best_d {
+                best_d = d;
+                best = Some((c, i, u));
+            }
+        }
+        base += n;
+    }
+    best
+}
+
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         1 => {
@@ -599,6 +632,32 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 return Err(to_typescript("a point that is not finite"));
             }
             Ok(Value::Num(share_nearest(&(flat_points(&flat), closed), p)))
+        }
+        8 => {
+            // 408 nearestSegment(screen x y per point, on-screen flag per point, counts per curve, closed flag per curve,
+            // pointer x, y, limit): [curve, segment, u] or null
+            let floats = |v: &Value| -> Result<Vec<f64>, String> {
+                match v {
+                    Value::F64s(f) => Ok(f.clone()),
+                    _ => Err("the scan's lists must be Float64Arrays".into()),
+                }
+            };
+            let screen = floats(input.at(0))?;
+            let valid = floats(input.at(1))?;
+            let counts = floats(input.at(2))?;
+            let closed = floats(input.at(3))?;
+            let pointer = floats(input.at(4))?;
+            if pointer.len() != 3 || screen.len() != 2 * valid.len() || counts.len() != closed.len() {
+                return Err("the screen, the flags, the counts and the pointer must agree".into());
+            }
+            let total: usize = counts.iter().map(|&c| c as usize).sum();
+            if total != valid.len() {
+                return Err("the counts must add up to the points".into());
+            }
+            Ok(match nearest_segment(&screen, &valid, &counts, &closed, pointer[0], pointer[1], pointer[2]) {
+                Some((c, i, u)) => Value::Nums(vec![c as f64, i as f64, u]),
+                None => Value::Null,
+            })
         }
         _ => Err(format!("no loftShapes operation {own}")),
     }
