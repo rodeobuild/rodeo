@@ -281,7 +281,8 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
   const s = madeUpSession(11, HELD_MIN_OBJECTS + 100);
   const doc = s.doc as Model;
   const ids = doc.layers().map((l) => l.id);
-  if (layersPageHeld(doc, ids, 1) !== undefined) fail("the route: a drawing whose index the module hasn't built went to the module");
+  // no copy open: the one-shot route answers (pdfColdExport.check.ts compares it to the byte)
+  if (layersPageHeld(doc, ids, 1) === undefined) fail("the route: a drawing with no copy open has no route to the module");
   warmAll(() => warmExportPdf(doc));
   if (layersPageHeld(doc, ids, 1) === undefined) fail("the route: a drawing warmExportPdf readied stayed in TypeScript");
   if (pageDiff(layersPage(tsOnly(doc), ids, 1), layersPage(doc, ids, 1)) !== null) fail("the route: layersPage after warmExportPdf differs");
@@ -293,7 +294,8 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
   const cls = doc.classes()[0];
   if (cls) {
     s.setClassVisibility(cls.index, "grayed");
-    if (layersPageHeld(doc, ids, 1) !== undefined) fail("the route: a drawing whose index the patch can't follow went to the module");
+    // the held copy refuses (its index can't be patched), and the one-shot route answers instead
+    if (layersPageHeld(doc, ids, 1) === undefined) fail("the route: a drawing whose index the patch can't follow has no route to the module");
   }
   // a small drawing goes to the module too once warmed (no size gate), the TypeScript's page
   const small = madeUpSession(12, 20);

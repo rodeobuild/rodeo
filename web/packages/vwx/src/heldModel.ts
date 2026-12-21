@@ -107,6 +107,107 @@ export function splicedFrom(made: object, from: object | null, runs: readonly Ru
   return madeBy(made, from, runs);
 }
 
+/** What HeldMirror.open and callOnce send of a list of records: the views to copy into the room, the plan the module cuts it by, the
+ *  lengths, how many of them are set (`li`), the bytes, and whether a run was cut by its size fields (`cut`, `cutChunks`). */
+interface Packed {
+  copies: Uint8Array[];
+  plan: number[];
+  lengths: Uint32Array;
+  li: number;
+  size: number;
+  cut: boolean;
+  cutChunks: number;
+}
+
+/** The records packed for the module's room (see HeldMirror.open): `byFields` lets runs be cut by their size fields. */
+function packRecords(datas: ListLike<Uint8Array>, byFields: boolean): Packed {
+  let cut = false;
+  let cutChunks = 0;
+  // what goes into the room, in order (views of the records' buffers), and the plan op 708 cuts it by: triples of a
+  // record count, their bytes, and 1 for a run of records that lies back to back in one buffer with size fields that
+  // are their lengths (recordRuns.ts: the module cuts it by those, and no record's length is read here), else 0 and
+  // each record's length. The Ladybug sample's 147,423 records were a set each (5.4 ms) and two reads of each (2.2 more).
+  const copies: Uint8Array[] = [];
+  const plan: number[] = [];
+  const lengths = new Uint32Array(datas.length);
+  let li = 0;
+  let size = 0;
+  for (const chunk of chunksOf(datas)) {
+    const runs = byFields ? runsOf(chunk) : null;
+    if (runs) {
+      // run by run: a run of records in one copy, cut by their size fields; a record alone with its length
+      cut = true;
+      cutChunks++;
+      for (let k = 0; k < runs.length; k++) {
+        const a = runs[k]!;
+        const b = k + 1 < runs.length ? runs[k + 1]! : chunk.length;
+        const first = chunk[a]!;
+        if (b - a === 1) {
+          copies.push(first);
+          lengths[li++] = first.length;
+          plan.push(1, first.length, 0);
+          size += first.length;
+          continue;
+        }
+        const last = chunk[b - 1]!;
+        const bytes = last.byteOffset + last.length - first.byteOffset;
+        copies.push(new Uint8Array(first.buffer, first.byteOffset, bytes));
+        plan.push(b - a, bytes, 1);
+        size += bytes;
+      }
+      continue;
+    }
+    // record by record, each run of them that lies back to back in one buffer copied as one
+    let bytes = 0;
+    let runFirst: Uint8Array | null = null;
+    let runBytes = 0;
+    let lastEnd = -1;
+    for (let j = 0; j < chunk.length; j++) {
+      const d = chunk[j]!;
+      const n = d.length;
+      lengths[li++] = n;
+      bytes += n;
+      if (runFirst !== null && d.byteOffset === lastEnd && d.buffer === runFirst.buffer) runBytes += n;
+      else {
+        if (runFirst !== null) copies.push(runBytes === runFirst.length ? runFirst : new Uint8Array(runFirst.buffer, runFirst.byteOffset, runBytes));
+        runFirst = d;
+        runBytes = n;
+      }
+      lastEnd = d.byteOffset + n;
+    }
+    if (runFirst !== null) copies.push(runBytes === runFirst.length ? runFirst : new Uint8Array(runFirst.buffer, runFirst.byteOffset, runBytes));
+    plan.push(chunk.length, bytes, 0);
+    size += bytes;
+  }
+  return { copies, plan, lengths, li, size, cut, cutChunks };
+}
+
+/**
+ * One routed call on a list of records, with no copy kept: the records go into the module's room as HeldMirror.open sends
+ * them, and `op` runs with [...head, lengths, at, size, plan, ...args] (held_doc.rs's room inputs, which the module takes
+ * over and frees when it answers; pdf_write/gather.rs's export_once_op and layers_page_once_op are the callers). NO_WASM when
+ * no module is in use, the records are past MIRROR_MAX_BYTES, the room can't be made, or the module refuses the call (an answer
+ * of null is the module's own: nothing drawn). A plan the module refuses is sent again record by record.
+ */
+export function callOnce(records: ListLike<Uint8Array> | readonly Uint8Array[], op: number, head: readonly unknown[], args: readonly unknown[], byFields = true): unknown {
+  if (!wasm.inUse()) return NO_WASM;
+  const datas = asList(records);
+  const p = packRecords(datas, byFields);
+  if (p.size > MIRROR_MAX_BYTES) return NO_WASM;
+  const room = wasm.room(p.size);
+  if (!room) return NO_WASM;
+  const view = room.view;
+  let at = 0;
+  for (const c of p.copies) {
+    view.set(c, at);
+    at += c.length;
+  }
+  // the room is the module's from here, whatever the call answers (as HeldMirror.open); the reader's errors are thrown, as call throws them
+  const out = wasm.call(op, [...head, p.li === p.lengths.length ? p.lengths : p.lengths.subarray(0, p.li), room.at, p.size, new Uint32Array(p.plan), ...args]);
+  if (out === NO_WASM && p.cut && byFields) return callOnce(records, op, head, args, false);
+  return out;
+}
+
 export class HeldMirror {
   readonly id: number;
   /** the records as the module holds them: datas as last sent */
@@ -151,64 +252,7 @@ export class HeldMirror {
    */
   static open(records: ListLike<Uint8Array> | readonly Uint8Array[], byFields = true): HeldMirror | null {
     const datas = asList(records);
-    let cut = false;
-    let cutChunks = 0;
-    // what goes into the room, in order (views of the records' buffers), and the plan op 708 cuts it by: triples of a
-    // record count, their bytes, and 1 for a run of records that lies back to back in one buffer with size fields that
-    // are their lengths (recordRuns.ts: the module cuts it by those, and no record's length is read here), else 0 and
-    // each record's length. The Ladybug sample's 147,423 records were a set each (5.4 ms) and two reads of each (2.2 more).
-    const copies: Uint8Array[] = [];
-    const plan: number[] = [];
-    const lengths = new Uint32Array(datas.length);
-    let li = 0;
-    let size = 0;
-    for (const chunk of chunksOf(datas)) {
-      const runs = byFields ? runsOf(chunk) : null;
-      if (runs) {
-        // run by run: a run of records in one copy, cut by their size fields; a record alone with its length
-        cut = true;
-        cutChunks++;
-        for (let k = 0; k < runs.length; k++) {
-          const a = runs[k]!;
-          const b = k + 1 < runs.length ? runs[k + 1]! : chunk.length;
-          const first = chunk[a]!;
-          if (b - a === 1) {
-            copies.push(first);
-            lengths[li++] = first.length;
-            plan.push(1, first.length, 0);
-            size += first.length;
-            continue;
-          }
-          const last = chunk[b - 1]!;
-          const bytes = last.byteOffset + last.length - first.byteOffset;
-          copies.push(new Uint8Array(first.buffer, first.byteOffset, bytes));
-          plan.push(b - a, bytes, 1);
-          size += bytes;
-        }
-        continue;
-      }
-      // record by record, each run of them that lies back to back in one buffer copied as one
-      let bytes = 0;
-      let runFirst: Uint8Array | null = null;
-      let runBytes = 0;
-      let lastEnd = -1;
-      for (let j = 0; j < chunk.length; j++) {
-        const d = chunk[j]!;
-        const n = d.length;
-        lengths[li++] = n;
-        bytes += n;
-        if (runFirst !== null && d.byteOffset === lastEnd && d.buffer === runFirst.buffer) runBytes += n;
-        else {
-          if (runFirst !== null) copies.push(runBytes === runFirst.length ? runFirst : new Uint8Array(runFirst.buffer, runFirst.byteOffset, runBytes));
-          runFirst = d;
-          runBytes = n;
-        }
-        lastEnd = d.byteOffset + n;
-      }
-      if (runFirst !== null) copies.push(runBytes === runFirst.length ? runFirst : new Uint8Array(runFirst.buffer, runFirst.byteOffset, runBytes));
-      plan.push(chunk.length, bytes, 0);
-      size += bytes;
-    }
+    const { copies, plan, lengths, li, size, cut, cutChunks } = packRecords(datas, byFields);
     if (size > MIRROR_MAX_BYTES) return null;
     const room = wasm.room(size);
     if (!room) return null;

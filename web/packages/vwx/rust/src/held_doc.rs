@@ -529,19 +529,29 @@ pub fn open_records_op(input: Value) -> Result<Value, String> {
 /// message, and the value read from it). The room is taken over before anything else is read, so it is never the
 /// caller's to free once this is called, whether this answers or refuses.
 pub fn open_records_at_op(input: &Value) -> Result<Value, String> {
-    let at = input.at(2).as_f64().unwrap_or(-1.0);
-    let size = input.at(3).as_f64().unwrap_or(-1.0);
+    let id = id_of(input.at(0))?;
+    let h = room_held(id, input.at(1), input.at(2), input.at(3), input.at(4))?;
+    let n = h.store.len();
+    keep(h);
+    Ok(Value::Num(n as f64))
+}
+
+/// The records in the module's room (open_records_at_op's input after the id: the lengths, the room's `at` and `size`, the
+/// plan or null), as a Held the caller keeps (keep) or runs on and lets go (with_room_doc). The room is taken over before
+/// anything else is read, so it is never the caller's to free once this is called, whether this answers or refuses.
+fn room_held(id: f64, lengths: &Value, at: &Value, size: &Value, plan: &Value) -> Result<Held, String> {
+    let at = at.as_f64().unwrap_or(-1.0);
+    let size = size.as_f64().unwrap_or(-1.0);
     if !(at > 0.0 && at.fract() == 0.0 && size >= 0.0 && size.fract() == 0.0 && at + size <= u32::MAX as f64) {
         return Err(to_typescript("the records' room is not where the module put it"));
     }
     // SAFETY: the caller has `at` from rodeo_alloc(size) (format's wasm::alloc: a Vec<u8> of capacity size.max(1),
     // forgotten), written and not freed, and hands it over here: it is owned once, by this Vec.
     let arena = unsafe { Vec::from_raw_parts(at as usize as *mut u8, size as usize, (size as usize).max(1)) };
-    let id = id_of(input.at(0))?;
-    let lengths = counts_of(input.at(1), "the record lengths")?;
+    let lengths = counts_of(lengths, "the record lengths")?;
     let parents = OnceCell::new();
     let owners = OnceCell::new();
-    let recs = match input.at(4) {
+    let recs = match plan {
         Value::Undefined | Value::Null => ranges_of(&lengths, arena.len())?,
         plan => {
             let (recs, shape, halves) = ranges_by_plan(&counts_of(plan, "the plan of the records")?, &lengths, &arena)?;
@@ -550,9 +560,24 @@ pub fn open_records_at_op(input: &Value) -> Result<Value, String> {
             recs
         }
     };
-    let n = recs.len();
-    keep(Held { id, used: tick(), store: Store::Records { arena, recs }, parents, owners, unread: 0, drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None, retired: None });
-    Ok(Value::Num(n as f64))
+    Ok(Held { id, used: tick(), store: Store::Records { arena, recs }, parents, owners, unread: 0, drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None, retired: None })
+}
+
+/// Runs `f` on a Doc built for this call alone from the records in the module's room (room_held's inputs). The records and
+/// the Doc are dropped before this returns and no table keeps them, so the module holds nothing of the drawing after the
+/// call (the one-shot exports, pdf_write/gather.rs's export_once).
+pub fn with_room_doc<T>(lengths: &Value, at: &Value, size: &Value, plan: &Value, f: impl FnOnce(&crate::model_doc::Doc) -> Result<T, String>) -> Result<T, String> {
+    let mut h = room_held(0.0, lengths, at, size, plan)?;
+    let built = DocCache::build(&h);
+    h.doc = Some(Box::new(built));
+    let out = match h.doc.as_deref() {
+        Some(Ok(c)) => f(&c.doc),
+        Some(Err(m)) => Err(m.clone()),
+        None => unreachable!("the Doc was just built"),
+    };
+    // the Doc points into the records: it goes first
+    h.doc = None;
+    out
 }
 
 /// Operation 705: applies the Model's splices to the mirror held under `id` (input [id, splices, lengths, bytes]):
