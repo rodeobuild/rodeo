@@ -938,10 +938,34 @@ export interface RimEdge {
   readonly closed: boolean;
 }
 
-/** The rim's open loops, each cut at its corners into edges. */
-function rimEdges(mesh: Indexed): RimEdge[] {
+/** The rim's open loops, each cut at its corners into edges. Routed to the module (op 616); the loops come from openLoops. */
+export function rimEdges(mesh: Indexed): RimEdge[] {
+  const loops = openLoops(mesh);
+  const flatLoops: number[] = [loops.length];
+  for (const loop of loops) {
+    flatLoops.push(loop.length);
+    for (const p of loop) flatLoops.push(p);
+  }
+  const out = wasm.call(616, [Float64Array.from(mesh.points.flat()), Float64Array.from(flatLoops)]);
+  if (out === NO_WASM) return rimEdgesTs(mesh, loops);
+  // [edge count, then per edge: closed 1 or 0, its point count, its point numbers]
+  const r = out as number[];
   const edges: RimEdge[] = [];
-  for (const loop of openLoops(mesh)) {
+  let i = 1;
+  for (let e = 0; e < r[0]!; e++) {
+    const closed = r[i] === 1;
+    const n = r[i + 1]!;
+    i += 2;
+    edges.push({ points: r.slice(i, i + n), closed });
+    i += n;
+  }
+  return edges;
+}
+
+/** rimEdges in TypeScript alone (the body that geom.wasm's op 616 ports), for the loops it is given. */
+export function rimEdgesTs(mesh: Indexed, loops: readonly (readonly number[])[]): RimEdge[] {
+  const edges: RimEdge[] = [];
+  for (const loop of loops) {
     const n = loop.length;
     const turnAt = (i: number): number => {
       const [a, b] = [unit(sub(mesh.points[loop[i]], mesh.points[loop[(i + n - 1) % n]])), unit(sub(mesh.points[loop[(i + 1) % n]], mesh.points[loop[i]]))];

@@ -1,5 +1,6 @@
 //! powerPackShapes.ts in Rust (module 6, ops 601 to 699): the sums behind Model > 3D Power Pack. This first part is the
 //! open ends of a mesh: openLoops (602), and planarCaps (601), which closes the flat ones. Each port runs the
+//! 616 rimEdges (rim_cut_edges): each open loop of a rim cut at its corners into edges (the loops from openLoops).
 //! TypeScript's operations in the same order, so its values are the same to the bit. The loops keep the order the
 //! TypeScript's Maps keep (insertion order), which the pops depend on.
 
@@ -692,8 +693,93 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             let up = [num_at(&input, 1)?, num_at(&input, 2)?, num_at(&input, 3)?];
             Ok(Value::Nums(ring_sheet(&ring, up)?))
         }
+        // 616 rimEdges(points x, y, z flat; loops: a count, then each loop's length and its point numbers): [edge count,
+        // then per edge: closed 1 or 0, its point count, its point numbers]
+        16 => {
+            let flat_pts = read_f64s(input.at(0))?;
+            if flat_pts.len() % 3 != 0 {
+                return Err(to_typescript("the points come in threes"));
+            }
+            let points: Vec<[f64; 3]> = flat_pts.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+            let lf = read_f64s(input.at(1))?;
+            let malformed = || to_typescript("the loops are a count, then each length and its numbers");
+            let count = *lf.first().ok_or_else(malformed)? as usize;
+            let mut at = 1usize;
+            let mut loops: Vec<Vec<usize>> = Vec::with_capacity(count);
+            for _ in 0..count {
+                let len = *lf.get(at).ok_or_else(malformed)? as usize;
+                at += 1;
+                let run = lf.get(at..at + len).ok_or_else(malformed)?;
+                loops.push(run.iter().map(|&v| v as usize).collect());
+                at += len;
+            }
+            let edges = rim_cut_edges(&points, &loops);
+            let mut out = vec![edges.len() as f64];
+            for (closed, pts) in edges {
+                out.push(if closed { 1.0 } else { 0.0 });
+                out.push(pts.len() as f64);
+                out.extend(pts.iter().map(|&p| p as f64));
+            }
+            Ok(Value::Nums(out))
+        }
         _ => Err(format!("no operation {own} in power")),
     }
+}
+
+// ---- Rim edges (op 616) -------------------------------------------------------------------------
+
+/// RIM_CORNER: a rim loop turns more than this (30 degrees, in radians) at a corner.
+const RIM_CORNER: f64 = (30.0 * std::f64::consts::PI) / 180.0;
+
+/// rimEdges (powerPackShapes.ts): each open loop of the rim cut at its corners into edges. A loop with no corner is one
+/// closed edge; otherwise each run from a corner to the next is an open edge (round to itself when there is one corner).
+/// Returns (closed, point numbers) for each edge, in the order the TypeScript makes them.
+fn rim_cut_edges(points: &[[f64; 3]], loops: &[Vec<usize>]) -> Vec<(bool, Vec<usize>)> {
+    let sub3 = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot3 = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    // unit: a / length, or the zero vector for no length (as powerPackShapes.ts's unit)
+    let unit3 = |a: [f64; 3]| {
+        let n = js::hypot(&a);
+        if n > 0.0 {
+            let k = 1.0 / n;
+            [a[0] * k, a[1] * k, a[2] * k]
+        } else {
+            [0.0; 3]
+        }
+    };
+    let mut edges = Vec::new();
+    for lp in loops {
+        let n = lp.len();
+        if n == 0 {
+            continue;
+        }
+        let turn_at = |i: usize| -> f64 {
+            let a = unit3(sub3(points[lp[i]], points[lp[(i + n - 1) % n]]));
+            let b = unit3(sub3(points[lp[(i + 1) % n]], points[lp[i]]));
+            js::acos(js::min(1.0, js::max(-1.0, dot3(a, b))))
+        };
+        let corners: Vec<usize> = (0..n).filter(|&i| turn_at(i) > RIM_CORNER).collect();
+        if corners.is_empty() {
+            edges.push((true, lp.clone()));
+            continue;
+        }
+        let m = corners.len();
+        for k in 0..m {
+            let c = corners[k];
+            let next = corners[(k + 1) % m];
+            let mut pts = vec![lp[c]];
+            let mut i = c;
+            while i != next || pts.len() == 1 {
+                i = (i + 1) % n;
+                pts.push(lp[i]);
+                if i == next {
+                    break;
+                }
+            }
+            edges.push((false, pts));
+        }
+    }
+    edges
 }
 
 // ---- Unfold Surfaces (op 607) -----------------------------------------------
