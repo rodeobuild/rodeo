@@ -92,6 +92,7 @@ pub mod script_offset;
 pub mod vla_mesh;
 pub mod triangle_box;
 pub mod outline_points;
+pub mod fill_frames;
 
 use rodeo_format::Value;
 
@@ -158,6 +159,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         65 => vla_mesh::call(own, input),
         66 => triangle_box::call(own, input),
         67 => outline_points::call(own, input),
+        68 => fill_frames::call(own, &input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),
         95 => bvh_build::call(own, input),

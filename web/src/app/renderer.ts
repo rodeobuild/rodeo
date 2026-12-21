@@ -59,6 +59,7 @@ function motifStroke(m: Shape): Path2D | null {
 }
 import { fillsShape, outlineOf } from "@rodeo.build/geom/appShapes";
 import { MAX_HATCH_SEGMENTS, packHatchFamilies, tileCellOrigins, visibleHatchLines } from "@rodeo.build/geom/hatchLines";
+import { fillFrames, OUT as FRAME_OUT } from "@rodeo.build/geom/fillFrames";
 import { FONT, paintText } from "./textPaint.ts";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { t } from "./i18n.ts";
@@ -85,6 +86,8 @@ export function setInteractiveColors(c: { readonly selection: string; readonly p
 }
 /** The area an object fills, and how: its outline, or its outline with holes (even-odd). */
 type FillArea = { readonly path: Path2D; readonly rule: CanvasFillRule };
+/** A fill's hatch and tile frames, worked out for a layer pass in one call (fillFrames.ts): one answer each. */
+type FrameAnswer = { readonly hatch?: Float64Array; readonly tile?: Float64Array };
 
 const PEN_DEFAULT = "#1d1d1f";
 // the pen of a locked object in plan (View > Lock Selection): grey, as Rhino draws locked objects
@@ -310,6 +313,14 @@ function sourceBox(m: Affine, b: BBox): BBox | null {
     out.y1 = Math.max(out.y1, sy);
   }
   return out;
+}
+
+/** A fill's frame and visible box as its frames answer (fillFrames.ts) gives them; the box is null when it draws nothing. */
+function affineOf(a: Float64Array): Affine {
+  return { a: a[1], b: a[2], c: a[3], d: a[4], e: a[5], f: a[6] };
+}
+function boxOf(a: Float64Array): BBox | null {
+  return a[0] === 1 ? { x0: a[7], y0: a[8], x1: a[9], y1: a[10] } : null;
 }
 
 /**
@@ -824,6 +835,7 @@ export class Renderer {
       const styles = layer.kind === "sheet" ? (scene.viewportStyles(layer.id) ?? undefined) : layer.kind === "design" ? (scene.designLayerStyles(layer.id) ?? undefined) : undefined;
       const { objects, boxes, key } = scene.cullIndex(layer.id);
       const touching = touchMask(boxes, grown, key);
+      const frames = this.frameAnswers(objects, touching, split?.moving, lmove, layerScale, styles);
       for (let i = 0; i < objects.length; i++) {
         const k = 4 * i;
         const obj = objects[i];
@@ -862,7 +874,7 @@ export class Renderer {
           shadows.add(obj.shadow);
           this.drawShadow(objects, i, off, layerScale, styles);
         }
-        this.drawObject(obj, shape, off, layerScale, styles?.get(obj.id));
+        this.drawObject(obj, shape, off, layerScale, styles?.get(obj.id), frames);
       }
       if (laid) {
         setClip(undefined);
@@ -876,6 +888,71 @@ export class Renderer {
     }
     setClip(undefined);
     this.ctx.globalAlpha = 1;
+  }
+
+  /**
+   * The hatch and tile frames of the filled objects a layer pass draws, worked out in one call (fillFrames.ts) before
+   * the first object draws: each object's numbers go into one batch, and drawObject reads its answer where it paints
+   * the fill. Only what the pass can draw is in it (the objects it touches, and the moving ones); an object without an
+   * answer works its frames out as it always did. `move` is the move the layer's objects are drawn with.
+   */
+  private frameAnswers(
+    objects: readonly ObjectInfo[],
+    touching: ArrayLike<number>,
+    moving: ReadonlySet<ObjectInfo> | undefined,
+    move: MoveDelta | null,
+    layerScale: number,
+    styles: ReadonlyMap<string, StyleOverride> | null | undefined,
+  ): Map<ObjectInfo, FrameAnswer> {
+    const owners: { obj: ObjectInfo; hatch: boolean; tile: boolean }[] = [];
+    const rows: number[] = [];
+    const cull = this.cull;
+    for (let i = 0; i < objects.length; i++) {
+      const obj = objects[i];
+      if (!touching[i] && !moving?.has(obj)) continue;
+      const shape = obj.shape;
+      if (!shape || shape.kind === "text" || shape.kind === "image" || shape.kind === "locus" || shape.kind === "light") continue;
+      const style = styles?.get(obj.id);
+      const attrs = obj.attrs && style ? { ...obj.attrs, fillPattern: style.fillPattern ?? obj.attrs.fillPattern } : obj.attrs;
+      if (!attrs || attrs.fillPattern === 0 || !(attrs.fillOpacity > 0) || obj.wireframe || !fillsShape(shape)) continue;
+      const hatch = this.scene.hatch(attrs.fillPattern);
+      const tile = this.scene.tile(attrs.fillPattern);
+      if (!hatch && !tile) continue;
+      const geom = this.scene.geometry(obj);
+      if (!geom?.path || !geom.bbox) continue;
+      const b = geom.bbox;
+      const fillMap = this.fillDrag?.id === obj.id ? this.fillDrag.map : obj.fillMap;
+      const map = fillMap && mappingFits(fillMap, b) ? fillMap : undefined;
+      const off = move && this.scene.within(obj, move.ids) ? move : null;
+      const dx = off?.dx ?? 0;
+      const dy = off?.dy ?? 0;
+      const k = obj.patternScale ?? 1;
+      const origin = map?.origin ?? { x: 0, y: 0 };
+      const mu = map?.u ?? { x: 0, y: 0 };
+      const mv = map?.v ?? { x: 0, y: 0 };
+      const zero = { x: 0, y: 0 };
+      const push = (isTile: number, kk: number, tu: Pt, tv: Pt): void => {
+        rows.push(
+          isTile, map ? 1 : 0, kk, origin.x, origin.y, mu.x, mu.y, mv.x, mv.y, tu.x, tu.y, tv.x, tv.y,
+          b.x0, b.y0, b.x1, b.y1, cull.x0, cull.y0, cull.x1, cull.y1, dx, dy,
+        );
+      };
+      if (hatch) push(0, hatch.page ? layerScale : k, zero, zero);
+      if (tile) push(1, k, tile.u, tile.v);
+      owners.push({ obj, hatch: !!hatch, tile: !!tile });
+    }
+    const found = new Map<ObjectInfo, FrameAnswer>();
+    if (rows.length === 0) return found;
+    const out = fillFrames(Float64Array.from(rows));
+    let at = 0;
+    for (const o of owners) {
+      const hatch = o.hatch ? out.subarray(FRAME_OUT * at, FRAME_OUT * (at + 1)) : undefined;
+      if (o.hatch) at++;
+      const tile = o.tile ? out.subarray(FRAME_OUT * at, FRAME_OUT * (at + 1)) : undefined;
+      if (o.tile) at++;
+      found.set(o.obj, { hatch, tile });
+    }
+    return found;
   }
 
   /** The lines Top/Plan draws of a mesh, which has no shape, in its pen. */
@@ -908,7 +985,7 @@ export class Renderer {
   }
 
   /** `style` is what a viewport's data visualisations change about how the object draws. */
-  private drawObject(obj: ObjectInfo, shape: Shape, off: MoveDelta | null, layerScale: number, style?: StyleOverride): void {
+  private drawObject(obj: ObjectInfo, shape: Shape, off: MoveDelta | null, layerScale: number, style?: StyleOverride, frames?: ReadonlyMap<ObjectInfo, FrameAnswer>): void {
     const { ctx } = this;
     const geom = this.scene.geometry(obj);
     if (!geom) return;
@@ -984,9 +1061,10 @@ export class Renderer {
         // world-sized patterns shrink with whatever placed the object (a viewport's drawing does);
         // a page-sized hatch keeps its size on the sheet, so the layer's scale enlarges it
         const k = obj.patternScale ?? 1;
-        if (hatch) this.drawHatch(geom, area, hatch, fillMap, dx, dy, hatch.page ? layerScale : k);
+        const answer = frames?.get(obj);
+        if (hatch) this.drawHatch(geom, area, hatch, fillMap, dx, dy, hatch.page ? layerScale : k, answer?.hatch);
         const tile = this.scene.tile(attrs.fillPattern);
-        if (tile) this.drawTile(geom, area, tile, fillMap, pen, dx, dy, k);
+        if (tile) this.drawTile(geom, area, tile, fillMap, pen, dx, dy, k, answer?.tile);
       }
       if (attrs) ctx.globalAlpha = alpha * Math.min(1, attrs.penOpacity / 100);
       ctx.strokeStyle = pen;
@@ -1313,20 +1391,28 @@ export class Renderer {
    * closer than a few pixels at this zoom are left out, as their ground colour already reads as
    * the fill. `dx`, `dy` is the move the object is drawn with.
    */
-  private drawHatch(geom: Geom, area: FillArea, hatch: HatchFill, map: FillMapping | undefined, dx: number, dy: number, k: number): void {
+  private drawHatch(geom: Geom, area: FillArea, hatch: HatchFill, map: FillMapping | undefined, dx: number, dy: number, k: number, answer?: Float64Array): void {
     const b = geom.bbox;
     if (!b) return;
-    // the visible part of the shape, in the shape's own coordinates, then in the hatch's
-    const view = this.cull;
-    const visible: BBox = {
-      x0: Math.max(b.x0, view.x0 - dx),
-      y0: Math.max(b.y0, view.y0 - dy),
-      x1: Math.min(b.x1, view.x1 - dx),
-      y1: Math.min(b.y1, view.y1 - dy),
-    };
-    if (visible.x0 >= visible.x1 || visible.y0 >= visible.y1) return;
-    const frame = hatchFrame(map && mappingFits(map, b) ? map : undefined, k);
-    const box = sourceBox(frame, visible);
+    let frame: Affine;
+    let box: BBox | null;
+    if (answer) {
+      // the frame and the visible box, worked out with the layer's pass (fillFrames.ts)
+      frame = affineOf(answer);
+      box = boxOf(answer);
+    } else {
+      // the visible part of the shape, in the shape's own coordinates, then in the hatch's
+      const view = this.cull;
+      const visible: BBox = {
+        x0: Math.max(b.x0, view.x0 - dx),
+        y0: Math.max(b.y0, view.y0 - dy),
+        x1: Math.min(b.x1, view.x1 - dx),
+        y1: Math.min(b.y1, view.y1 - dy),
+      };
+      if (visible.x0 >= visible.x1 || visible.y0 >= visible.y1) return;
+      frame = hatchFrame(map && mappingFits(map, b) ? map : undefined, k);
+      box = sourceBox(frame, visible);
+    }
     if (!box) return;
     // CSS px per hatch unit
     const s = this.px * k;
@@ -1423,27 +1509,32 @@ export class Renderer {
    * drawn with, and `k` the scale the tile is drawn at without a mapping. Repeats too small to
    * read at this zoom are left out, and the number of repeats is capped as hatch segments are.
    */
-  private drawTile(geom: Geom, area: FillArea, tile: TileFill, map: FillMapping | undefined, color: string, dx: number, dy: number, k: number): void {
+  private drawTile(geom: Geom, area: FillArea, tile: TileFill, map: FillMapping | undefined, color: string, dx: number, dy: number, k: number, answer?: Float64Array): void {
     const b = geom.bbox;
     if (!b || tile.shapes.length === 0) return;
     const { u, v } = tile;
-    const frame = tileFrame(map && mappingFits(map, b) ? map : undefined, tile, k);
+    const frame = answer ? affineOf(answer) : tileFrame(map && mappingFits(map, b) ? map : undefined, tile, k);
     // the repeats on screen, in CSS px
     const onScreen = (r: Pt) => Math.hypot(frame.a * r.x + frame.c * r.y, frame.b * r.x + frame.d * r.y) * this.px;
     if (onScreen(u) < MIN_TILE_PX || onScreen(v) < MIN_TILE_PX) return;
     // parallel repeats leave gaps in the plane that no cell can reach
     const det = u.x * v.y - v.x * u.y;
     if (!(Math.abs(det) > 0)) return;
-    // the visible part of the shape, in the shape's own coordinates, then in the tile's
-    const view = this.cull;
-    const visible: BBox = {
-      x0: Math.max(b.x0, view.x0 - dx),
-      y0: Math.max(b.y0, view.y0 - dy),
-      x1: Math.min(b.x1, view.x1 - dx),
-      y1: Math.min(b.y1, view.y1 - dy),
-    };
-    if (visible.x0 >= visible.x1 || visible.y0 >= visible.y1) return;
-    const box = sourceBox(frame, visible);
+    let box: BBox | null;
+    if (answer) {
+      box = boxOf(answer);
+    } else {
+      // the visible part of the shape, in the shape's own coordinates, then in the tile's
+      const view = this.cull;
+      const visible: BBox = {
+        x0: Math.max(b.x0, view.x0 - dx),
+        y0: Math.max(b.y0, view.y0 - dy),
+        x1: Math.min(b.x1, view.x1 - dx),
+        y1: Math.min(b.y1, view.y1 - dy),
+      };
+      if (visible.x0 >= visible.x1 || visible.y0 >= visible.y1) return;
+      box = sourceBox(frame, visible);
+    }
     if (!box) return;
     // each motif's outline as drawn, in its own coordinates (hidden polyline edges left out)
     const motifs: Path2D[] = [];
