@@ -124,6 +124,13 @@ in the module for the whole stroke.
 The Rust itself is no longer the offender in any of the 21: where a bullet split its time, the Rust loop is level with the
 TypeScript or faster.
 
+### Decisions waiting on Cal (2026-12-21)
+
+- **Copy every shown drawing into vwx.wasm**, not only drawings with Marionette formats (formatWarm.ts warmDrawingReads).
+  It would make every export, layers page and held read warm from the moment a drawing is shown, at the cost of the
+  drawing's records held a second time in the module (about the file's size again: 50 MB for the Ladybug sample). Today
+  the only state it would fix costs at most 1.5 ms once per export (formats.md, Resolved weak points, the cold PDF entry).
+
 ### Other offenders, one by one
 
 - **vwx op 737 (partUvs)**, once listed as a mismatch, was the check's: it gave the module a random outline flag and the TypeScript always `false`. Both now get the same flag, and the check passes (2026-12-21).
