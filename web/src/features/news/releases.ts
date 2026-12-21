@@ -22,6 +22,14 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T12:40:00Z",
+    "rhino-texture-mapping",
+    "Rhino textures sit where Rhino puts them",
+    `An image laid on an object with its own texture mapping (Box, Cylinder, Sphere or Planar in Rhino's Properties) now lands in the same place as in Rhino.
+- It stays put on an object that was moved, turned or scaled after its mapping was set.`,
+    "sphere",
+  ),
+  release(
     "2026-12-21T12:30:00Z",
     "older-vectorworks",
     "Save for older Vectorworks, back to 2013",

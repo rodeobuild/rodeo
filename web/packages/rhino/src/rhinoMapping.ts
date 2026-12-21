@@ -292,6 +292,38 @@ export function isIdentity(xf: readonly number[] | null): boolean {
   return true;
 }
 
+/** The inverse of an affine row-major 4 × 4 (its upper 3 × 3 inverted by cofactors), or null when it has none or is not affine. */
+export function invertAffine(a: readonly number[]): number[] | null {
+  if (Math.abs(a[12]) > 1e-12 || Math.abs(a[13]) > 1e-12 || Math.abs(a[14]) > 1e-12 || Math.abs(a[15] - 1) > 1e-12) return null;
+  const det = a[0] * (a[5] * a[10] - a[6] * a[9]) - a[1] * (a[4] * a[10] - a[6] * a[8]) + a[2] * (a[4] * a[9] - a[5] * a[8]);
+  if (!Number.isFinite(det) || Math.abs(det) <= ON_SQRT_EPSILON * ON_SQRT_EPSILON * ON_SQRT_EPSILON) return null;
+  const c = [a[5] * a[10] - a[6] * a[9], -(a[4] * a[10] - a[6] * a[8]), a[4] * a[9] - a[5] * a[8], -(a[1] * a[10] - a[2] * a[9]), a[0] * a[10] - a[2] * a[8], -(a[0] * a[9] - a[1] * a[8]), a[1] * a[6] - a[2] * a[5], -(a[0] * a[6] - a[2] * a[4]), a[0] * a[5] - a[1] * a[4]];
+  const r = [c[0] / det, c[3] / det, c[6] / det, c[1] / det, c[4] / det, c[7] / det, c[2] / det, c[5] / det, c[8] / det];
+  const t = [-(r[0] * a[3] + r[1] * a[7] + r[2] * a[11]), -(r[3] * a[3] + r[4] * a[7] + r[5] * a[11]), -(r[6] * a[3] + r[7] * a[7] + r[8] * a[11])];
+  return [r[0], r[1], r[2], t[0], r[3], r[4], r[5], t[1], r[6], r[7], r[8], t[2], 0, 0, 0, 1];
+}
+
+/**
+ * A mapping as it lays an image on an object moved (or turned, scaled) by its channel's transform since the mapping
+ * was made: openNURBS keeps m_Pxyz and accumulates the object's moves in ON_MappingChannel::m_object_xform, and
+ * ON_TextureMapping::GetTextureCoordinates takes each vertex back through that transform's inverse before evaluating
+ * (ON_Xform::GetMappingXforms; the normal goes through its transpose, which m_Pxyz · inverse gives here as well, since
+ * the normal frame is derived from the point frame). So the image stays where it was put on the object. The record
+ * is unchanged for the identity, and null for a transform that is not affine or has no inverse.
+ */
+export function followObject(rec: TextureMappingRecord, xform: readonly number[] | null): TextureMappingRecord | null {
+  if (isIdentity(xform)) return rec;
+  const inv = invertAffine(xform!);
+  if (!inv) return null;
+  const m = rec.pxyz;
+  const pxyz = Array.from({ length: 16 }, (_, k) => {
+    const i = k >> 2;
+    const j = k & 3;
+    return m[i * 4] * inv[j] + m[i * 4 + 1] * inv[4 + j] + m[i * 4 + 2] * inv[8 + j] + m[i * 4 + 3] * inv[12 + j];
+  });
+  return { ...rec, pxyz };
+}
+
 /** ON_EPSILON and ON_SQRT_EPSILON (opennurbs_defines.h), the tolerances the openNURBS evaluations use */
 const ON_EPSILON = 2.220446049250313e-16;
 const ON_SQRT_EPSILON = 1.490116119385e-8;
