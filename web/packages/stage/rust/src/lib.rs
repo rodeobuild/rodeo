@@ -110,6 +110,7 @@ pub mod patch_plan;
 pub mod connectcad_equipment;
 pub mod schematic_hits;
 pub mod label_sheet;
+pub mod audit_numbers;
 pub mod check_shapes;
 pub mod list_compare;
 pub mod magic_sheet;
@@ -194,6 +195,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         60 => check_shapes::call(own, &input),
         // listShapes.ts's compareList, the cable list against the drawing's circuits (6101, in list_compare.rs)
         61 => list_compare::call(own, &input),
+        // audit.ts's overlapping DMX ranges and the door fit of each piece (6201, 6202, in audit_numbers.rs)
+        62 => audit_numbers::call(own, &input),
         // magicSheet.ts's layout numbers: dotsOf, clearSpot, boxOf's core and magicLayout's rows (5501 to 5504, in magic_sheet.rs)
         55 => magic_sheet::call(own, &input),
         // linearMaterial (op 2801): linear_material.rs
