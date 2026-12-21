@@ -75,7 +75,59 @@ export function floorLevelsTs(base: number, height: number, floors: number, slab
   return levels;
 }
 
+/** A massing's faces from the module's answer: a count of each, their lengths and their coordinates, in order. */
+function facesFromWire(w: { lens: ArrayLike<number>; coords: ArrayLike<number> }): Solid {
+  const coords = Float64Array.from(w.coords);
+  const lens = Float64Array.from(w.lens);
+  const faces: Solid = [];
+  let at = 0;
+  for (let k = 0; k < lens.length; k++) {
+    faces.push(Array.from(coords.subarray(at, at + lens[k])));
+    at += lens[k];
+  }
+  return faces;
+}
+
+const flatXy = (pts: readonly Pt[]): Float64Array => Float64Array.from(pts.flatMap((p) => [p.x, p.y]));
+
+/** The module's massing, whole: its answer as a Massing, or null. */
+interface WireMassing {
+  readonly walls: { lens: ArrayLike<number>; coords: ArrayLike<number> };
+  readonly floors: { lens: ArrayLike<number>; coords: ArrayLike<number> };
+  readonly roof: { lens: ArrayLike<number>; coords: ArrayLike<number> };
+  readonly eaves: ArrayLike<number>;
+  readonly lines: ArrayLike<number>;
+  readonly fellBack: number;
+}
+
+/**
+ * The massing of a spec, routed: building.wasm's massing op 2202 gives the whole massing in one call (its walls, floors and
+ * roof, the roof built by the same buildRoof composition). massingTs is the TypeScript, which runs without the module.
+ */
 export function massing(s: MassingSpec): Massing | null {
+  if (wasm.inUse()) {
+    const out = wasm.call(2202, [
+      [s.eave, 0, s.roofThickness, 0],
+      Float64Array.of(s.base, s.height, s.floors, s.pitched ? 1 : 0, s.slope, s.overhang, s.roofThickness, s.drawFloors ? 1 : 0, s.slabThickness, s.wallThickness),
+      flatXy(s.outline),
+    ]);
+    if (out !== NO_WASM) {
+      if (out === null) return null;
+      const w = out as WireMassing;
+      const eavesFlat = Float64Array.from(w.eaves);
+      const eaves: Pt[] = [];
+      for (let k = 0; k < eavesFlat.length; k += 2) eaves.push({ x: eavesFlat[k], y: eavesFlat[k + 1] });
+      const lineFlat = Float64Array.from(w.lines);
+      const lines: [Pt, Pt][] = [];
+      for (let k = 0; k < lineFlat.length; k += 4) lines.push([{ x: lineFlat[k], y: lineFlat[k + 1] }, { x: lineFlat[k + 2], y: lineFlat[k + 3] }]);
+      return { walls: facesFromWire(w.walls), floors: facesFromWire(w.floors), roof: facesFromWire(w.roof), eaves, lines, fellBack: w.fellBack === 1 };
+    }
+  }
+  return massingTs(s);
+}
+
+/** massing's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function massingTs(s: MassingSpec): Massing | null {
   const outline = roofOutline(s.outline);
   if (outline.length < 3 || !(s.height > 0)) return null;
   const top = s.base + s.height;
@@ -108,6 +160,16 @@ export function massing(s: MassingSpec): Massing | null {
 
 /** Grade limits this far outside an outline, whichever way round its corners run. */
 export function limitsRing(ring: readonly Pt[], reach: number): Pt[] {
+  const out = wasm.call(2203, [flatXy(ring), Float64Array.of(reach)]);
+  if (out === NO_WASM) return limitsRingTs(ring, reach);
+  const f = Float64Array.from(out as ArrayLike<number>);
+  const pts: Pt[] = [];
+  for (let k = 0; k < f.length; k += 2) pts.push({ x: f[k], y: f[k + 1] });
+  return pts;
+}
+
+/** limitsRing's TypeScript body. */
+export function limitsRingTs(ring: readonly Pt[], reach: number): Pt[] {
   const outline = roofOutline(ring);
   return offsetPolyline(outline, true, -reach) ?? outline;
 }

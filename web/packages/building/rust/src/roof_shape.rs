@@ -18,9 +18,9 @@ use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Pt {
-    x: f64,
-    y: f64,
+pub(crate) struct Pt {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -44,7 +44,7 @@ struct Sweep {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Eave {
+pub(crate) enum Eave {
     Vertical,
     Square,
     Horizontal,
@@ -52,11 +52,11 @@ enum Eave {
 }
 
 #[derive(Clone, Copy)]
-struct Section {
-    eave: Eave,
-    vertical: f64,
-    thickness: f64,
-    bearing_inset: f64,
+pub(crate) struct Section {
+    pub(crate) eave: Eave,
+    pub(crate) vertical: f64,
+    pub(crate) thickness: f64,
+    pub(crate) bearing_inset: f64,
 }
 
 fn sub(a: Pt, b: Pt) -> Pt {
@@ -84,7 +84,7 @@ fn signed_area(pts: &[Pt]) -> f64 {
 }
 
 /// roofOutline: anticlockwise, without repeated or collinear points.
-fn outline_clean(outline: &[Pt]) -> Vec<Pt> {
+pub(crate) fn outline_clean(outline: &[Pt]) -> Vec<Pt> {
     let pts: Vec<Pt> = if signed_area(outline) < 0.0 { outline.iter().rev().copied().collect() } else { outline.to_vec() };
     let n = pts.len();
     let mut out = Vec::new();
@@ -417,7 +417,7 @@ fn pitch_for(s: &Section, eave: f64, bearing: f64, overhang: f64) -> Option<f64>
 }
 
 /// roofProblem: the message for a spec that can't make a roof, or None. The outline and gables come as their counts.
-fn roof_problem(pitch: f64, thickness: f64, overhang: f64, bearing_inset: f64, eave: &str, vertical: f64, outline_len: usize, gables: usize) -> Option<&'static str> {
+pub(crate) fn roof_problem(pitch: f64, thickness: f64, overhang: f64, bearing_inset: f64, eave: &str, vertical: f64, outline_len: usize, gables: usize) -> Option<&'static str> {
     if !(pitch > 0.0) || pitch >= PI / 2.0 {
         return Some("The pitch must be more than 0° and less than 90°.");
     }
@@ -447,7 +447,7 @@ fn num(v: &Value) -> Result<f64, String> {
     Ok(x)
 }
 
-fn nums(v: &Value) -> Result<Vec<f64>, String> {
+pub(crate) fn nums(v: &Value) -> Result<Vec<f64>, String> {
     let f = v.nums().ok_or("the numbers must be a list of numbers")?;
     if !f.iter().all(|x| x.is_finite()) {
         return Err(to_typescript("a roof number is not finite"));
@@ -455,7 +455,7 @@ fn nums(v: &Value) -> Result<Vec<f64>, String> {
     Ok(f)
 }
 
-fn points(v: &Value) -> Result<Vec<Pt>, String> {
+pub(crate) fn points(v: &Value) -> Result<Vec<Pt>, String> {
     let f = nums(v)?;
     if f.len() % 2 != 0 {
         return Err("the points come in pairs".into());
@@ -463,7 +463,7 @@ fn points(v: &Value) -> Result<Vec<Pt>, String> {
     Ok(f.chunks_exact(2).map(|c| Pt { x: c[0], y: c[1] }).collect())
 }
 
-fn section_of(v: &Value) -> Result<Section, String> {
+pub(crate) fn section_of(v: &Value) -> Result<Section, String> {
     let eave = match v.at(0).as_str().ok_or("the eave cut is a word")? {
         "vertical" => Eave::Vertical,
         "square" => Eave::Square,
@@ -539,23 +539,44 @@ fn area2(pts: &[Pt]) -> f64 {
 
 /// geom's prismTs for one outline: its caps triangulated by earcut (anticlockwise, the top's triangles as earcut gives them),
 /// then its sides as quads.
-fn geom_prism(ring: &[Pt], z0: f64, z1: f64) -> Vec<Vec<f64>> {
-    let o: Vec<Pt> = if area2(ring) < 0.0 { ring.iter().rev().copied().collect() } else { ring.to_vec() };
-    let flat: Vec<f64> = o.iter().flat_map(|p| [p.x, p.y]).collect();
-    let tris = rodeo_format::earcut::earcut(&flat, &[], 2);
+pub(crate) fn geom_prism(ring: &[Pt], z0: f64, z1: f64) -> Vec<Vec<f64>> {
+    geom_prism_rings(&[ring.to_vec()], z0, z1)
+}
+
+/// geom's prismTs over outlines (the first the outer ring, the rest holes): each turned to its side, the caps
+/// triangulated by earcut with the holes, then the sides as quads, ring by ring.
+pub(crate) fn geom_prism_rings(outlines: &[Vec<Pt>], z0: f64, z1: f64) -> Vec<Vec<f64>> {
+    // rings = outlines.map((o, i) => (area2(o) < 0 === (i === 0) ? reverse : copy))
+    let rings: Vec<Vec<Pt>> = outlines
+        .iter()
+        .enumerate()
+        .map(|(i, o)| if (area2(o) < 0.0) == (i == 0) { o.iter().rev().copied().collect() } else { o.clone() })
+        .collect();
+    let flat: Vec<Pt> = rings.iter().flatten().copied().collect();
+    let mut holes: Vec<usize> = Vec::new();
+    let mut count = 0usize;
+    for (i, r) in rings.iter().enumerate() {
+        if i > 0 {
+            holes.push(count);
+        }
+        count += r.len();
+    }
+    let flat_xy: Vec<f64> = flat.iter().flat_map(|p| [p.x, p.y]).collect();
+    let tris = rodeo_format::earcut::earcut(&flat_xy, &holes, 2);
     let mut faces: Vec<Vec<f64>> = Vec::new();
     for t in tris.chunks_exact(3) {
-        let (mut b, mut c) = (o[t[1]], o[t[2]]);
-        let a = o[t[0]];
+        let (a, mut b, mut c) = (flat[t[0]], flat[t[1]], flat[t[2]]);
         if area2(&[a, b, c]) < 0.0 {
             std::mem::swap(&mut b, &mut c);
         }
         faces.push(vec![a.x, a.y, z1, b.x, b.y, z1, c.x, c.y, z1]);
         faces.push(vec![a.x, a.y, z0, c.x, c.y, z0, b.x, b.y, z0]);
     }
-    for (i, a) in o.iter().enumerate() {
-        let b = o[(i + 1) % o.len()];
-        faces.push(vec![a.x, a.y, z0, b.x, b.y, z0, b.x, b.y, z1, a.x, a.y, z1]);
+    for r in &rings {
+        for (i, a) in r.iter().enumerate() {
+            let b = r[(i + 1) % r.len()];
+            faces.push(vec![a.x, a.y, z0, b.x, b.y, z0, b.x, b.y, z1, a.x, a.y, z1]);
+        }
     }
     faces
 }
@@ -690,17 +711,17 @@ fn highest(faces: &[Vec<f64>]) -> f64 {
 
 /// roofShapes.ts's buildRoof, in full (roofProblem is checked by the caller): the eave line, the lines, the solid's
 /// faces, the area, and the eave top and the ridge height, in one go.
-struct BuiltRoof {
-    eaves: Vec<Pt>,
-    lines: Vec<(Pt, Pt)>,
-    faces: Vec<Vec<f64>>,
-    area: f64,
-    eave_top: f64,
-    highest: f64,
+pub(crate) struct BuiltRoof {
+    pub(crate) eaves: Vec<Pt>,
+    pub(crate) lines: Vec<(Pt, Pt)>,
+    pub(crate) faces: Vec<Vec<f64>>,
+    pub(crate) area: f64,
+    pub(crate) eave_top: f64,
+    pub(crate) highest: f64,
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_roof(section: &Section, pitch: f64, bearing: f64, overhang: f64, gable_wall_depth: f64, outline: &[Pt], gables: &[usize], slopes: &[(usize, f64)]) -> Option<BuiltRoof> {
+pub(crate) fn build_roof(section: &Section, pitch: f64, bearing: f64, overhang: f64, gable_wall_depth: f64, outline: &[Pt], gables: &[usize], slopes: &[(usize, f64)]) -> Option<BuiltRoof> {
     let eaves = grown(outline, overhang)?;
     let tan = js::tan(pitch);
     let plumb = section.thickness / js::cos(pitch);
