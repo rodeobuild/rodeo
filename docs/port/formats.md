@@ -26,6 +26,8 @@ doesn't apply.
 - [ ] 🟠 **Rust kept for checks only** — `web/packages/RUST-COVERAGE.md` — 68 functions — — — checked to the bit and measured slower than the TypeScript (allplan, citygml, rvt, shapefile, worksheet and others); their rows give the numbers; revisit once the crossings are cheaper
 - [ ] ➖ **Third-party engines** — `web/packages/RUST-COVERAGE.md` — — — — rhino3dm, web-ifc, OpenCascade (STEP, IGES, BREP, ACIS, FCStd), cadmpeg, openskp, cadkit (DGN V8), rvt-rs, laz-perf; the packages' own steps around them are routed where it pays
 - [x] ✅ **Format modules** — `web/packages/RUST.md` — 79 modules — `web/packages/vwx/src/vwxEditWasm.check.ts` — every format package reads and writes through its module, each with its own `*Wasm.check.ts`; 247 of 383 public functions routed
+- [ ] ⬜ **Mesh simplify records** — `web/packages/vwx/src/meshSimplify.ts` — — — — the mesh record read and rewrite behind Simplify Mesh (the simplifying itself is a ➖ line in commands); per command; found by the 2026-12-21 survey
+- [ ] ⬜ **Wall join** — `web/packages/vwx/src/edit.ts` — — — — joinWallPair (L, T, X and no-trim joins, the trim geometry and the wall records' rewrite); per Join Walls command and the wall join tool; found by the 2026-12-21 survey
 
 ## Weak points
 
