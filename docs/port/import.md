@@ -33,6 +33,9 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
 
 ## Weak points
 
+- `format/rust/src/polyclip.rs` (polygon-clipping's port, shared by every crate that clips) overflows the stack on closed shapes of fewer than three points; pdf's page clip hands those to the TypeScript for now. Fix in format (rebuilds every module), then drop the hand-off in `pdf/src/pageClip.ts`. Found 2026-12-21.
+- Shapefile export scaled() (shapefile op 13) is slower routed on 1M coordinates (3.34 ms against 1.27 ms TypeScript): the copy costs more than the division. Kept for parity; batch it with mergeRings in one call.
+
 ## Notes
 
 The three files of `web/src/import` the Notes once listed have lines above; `pdfPage.ts` is still not read (its item above).
