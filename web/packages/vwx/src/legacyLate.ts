@@ -299,6 +299,8 @@ export function lateBody(type: number, body: Uint8Array): BodyConversion {
   if (SLOTTED.has(type)) return withSlot(body);
   // a line type already in the 2018+ shape keeps its dashes in it (lineTypeBodies does the 18-byte ones); not seen in a 2017 file
   if (type === 96 && body.length === LINE_TYPE_NEW) return body;
+  // a light's body is 316 bytes with no material slot in 2018+ (the 396-byte light records of FORMAT.md): kept as it is
+  if (type === 81) return body.length === SLOTTED_AT[81] ? body : null;
   if (type in SLOTTED_AT) return body.length === SLOTTED_AT[type] ? withSlot(body) : null;
   if (LEFT_OUT.has(type)) return null;
   switch (type) {
