@@ -13,7 +13,7 @@ import { dashesCache, type StyleMaker } from "@rodeo.build/dxf/read";
 import { openPdf, type PdfColor, type PdfFile, type PdfPage } from "@rodeo.build/pdf/read";
 import { pageShapes, pdfHex, type PageShapes } from "../import/pdfPage.ts";
 import { pageMapWorld, type PageMap } from "@rodeo.build/pdf/pageWorld";
-import { nearestColours } from "@rodeo.build/pdf/palette";
+import { nearestColourHeld } from "@rodeo.build/pdf/palette";
 import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { withWasm } from "./formatWasm.ts";
@@ -214,7 +214,7 @@ export function colorMatcher(): (c: PdfColor) => number {
     const key = `${r},${g},${b}`;
     let best = seen.get(key);
     if (best === undefined) {
-      best = nearestColours(palette, Float64Array.of(c.r, c.g, c.b))[0];
+      best = nearestColourHeld(palette, c.r, c.g, c.b);
       seen.set(key, best);
     }
     return best;
