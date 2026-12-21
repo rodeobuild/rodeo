@@ -24,6 +24,9 @@ import { IS_MAC, openContextMenu, type Row } from "../menu.ts";
 import { setLookMenus } from "../menuLayout.ts";
 import { setPaper } from "../renderer.ts";
 import { setGrid, store, type ToolId } from "../state.ts";
+import { setLookMenuKeys } from "../menuKeys.ts";
+import { setLookToolKeys } from "../toolKeys.ts";
+import { setModeKeys, type ToolModes } from "../tools.ts";
 import { setTheme, theme, type Theme } from "../theme.ts";
 import { paneArrangement, readPaneArrangement, setPaneArrangement, setPaneMenu, setPaneNames, setSingleChip } from "../viewPanes.ts";
 import { setLookCanvas } from "./canvasLook.ts";
@@ -91,6 +94,8 @@ export interface LookHost {
   setToolMode(mode: string): void;
   /** the active tool's modes now, one per group */
   toolModes(): readonly string[];
+  /** the active tool's groups of modes, each with its options and the one picked */
+  modeGroups(): readonly ToolModes[];
   /** the menus as they stand (a look's when one is on) */
   menus(): readonly { readonly title: string; readonly rows: readonly Row[] }[];
 }
@@ -357,6 +362,10 @@ async function putUp(chosen: LookSpec): Promise<void> {
   if (look.startTab) root.dataset.lkStartTab = "on";
   else delete root.dataset.lkStartTab;
   setTerms(look.id === "rodeo" ? null : look.terms, look.id === "rodeo" ? null : look.name);
+  // the look's keys for tools in Rodeo's palettes and tips; "own" turns Rodeo's tool letters and numbered modes off
+  setLookToolKeys(look.id === "rodeo" ? null : toolKeyLabels(look), look.toolKeys === "own");
+  setLookMenuKeys(...lookMenuKeys(look));
+  setModeKeys(look.toolKeys !== "own");
   setLookMenus(menusOf(look));
   window.dispatchEvent(new Event("rodeo:menus"));
   h0.palettes.setRails(look.rails);
@@ -537,6 +546,7 @@ export function installLooks(h1: LookHost): void {
     setTool: (id) => h1.setTool(id),
     setToolMode: (mode) => h1.setToolMode(mode),
     toolModes: () => h1.toolModes(),
+    modeGroups: () => h1.modeGroups(),
     // a palette behind another in its group comes to the front, as its tab would bring it
     togglePalette: (id) => h1.palettes.toggleFront(id),
     paletteShown: (id) => h1.palettes.inFront(id),
@@ -595,14 +605,139 @@ function keyName(e: KeyboardEvent): string {
   return e.key;
 }
 
+/** The punctuation keys by where they sit, as a US keyboard types them unshifted. */
+const PLACE_CHARS: Readonly<Record<string, string>> = {
+  Minus: "-",
+  Equal: "=",
+  Semicolon: ";",
+  Quote: "'",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  Backslash: "\\",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backquote: "`",
+};
+
+/** A number-row or punctuation key by where it sits ("2", "-", "="), whatever Shift or Option make it type; null for others. */
+function placeChar(code: string): string | null {
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  return PLACE_CHARS[code] ?? null;
+}
+
+/**
+ * The names a key typed over the drawing goes by in a look's `keys`, tried in turn: a number-pad
+ * digit as "Num2" (Vectorworks' standard views, apart from its number-row tools); Shift with a key
+ * that has no capital, a number or punctuation key by where it sits ("⇧1", "⇧-": Shift+1 types "!")
+ * and a named key by its name ("⇧ArrowLeft", "⇧Home"); then keyName's, so a look's "Home" still
+ * takes Shift+Home when it has no "⇧Home".
+ */
+function keyNames(e: KeyboardEvent): string[] {
+  const names: string[] = [];
+  if (/^Numpad\d$/.test(e.code)) names.push(`Num${e.code.slice(6)}`);
+  if (e.shiftKey) {
+    const place = placeChar(e.code);
+    if (place !== null) names.push(`⇧${place}`);
+    else if (e.key.length > 1 && e.key !== "Shift") names.push(`⇧${e.key}`);
+  }
+  names.push(keyName(e));
+  return names;
+}
+
+/** The look's command for a key typed over the drawing (keyNames), if it has one. */
+function plainCommand(e: KeyboardEvent): Command | undefined {
+  const keys = spec.keys;
+  if (!keys) return undefined;
+  for (const n of keyNames(e)) {
+    const c = keys[n];
+    if (c) return c;
+  }
+  return undefined;
+}
+
+/**
+ * How a key of a look's `keys` reads in a tip, as the application's own help writes it on this
+ * computer: "X", "2", "Num 0", "⌥2" and "⇧1" on a Mac, "Alt+2" and "Shift+1" elsewhere.
+ */
+export function displayKey(name: string): string {
+  let rest = name;
+  const mods: string[] = [];
+  for (;;) {
+    const m = /^(Ctrl|Alt|Shift)\+(?=.)/.exec(rest) ?? /^(⇧)(?=.)/.exec(rest);
+    if (!m) break;
+    mods.push(m[1] === "⇧" ? "Shift" : (m[1] as string));
+    rest = rest.slice(m[0].length);
+  }
+  const key = /^Num\d$/.test(rest) ? `Num ${rest.slice(3)}` : rest.length === 1 ? rest.toUpperCase() : rest;
+  if (IS_MAC) {
+    const sign: Record<string, string> = { Ctrl: "⌘", Alt: "⌥", Shift: "⇧" };
+    return ["Alt", "Shift", "Ctrl"].filter((k) => mods.includes(k)).map((k) => sign[k]).join("") + key;
+  }
+  return [...["Ctrl", "Alt", "Shift"].filter((k) => mods.includes(k)), key].join("+");
+}
+
+/**
+ * The keys and two-key shortcuts of the look on, as Help › Keyboard Shortcuts… lists them: each key
+ * as the application writes it (displayKey) and what it runs. Empty in Rodeo's own layout.
+ */
+export function lookKeyList(): readonly { readonly key: string; readonly does: Command }[] {
+  if (current === "rodeo" || document.documentElement.classList.contains("lk-phone")) return [];
+  const keys = Object.entries(spec.keys ?? {}).map(([k, c]) => ({ key: displayKey(k), does: c }));
+  const typed = Object.entries(spec.sequences ?? {}).map(([k, c]) => ({ key: k.toUpperCase(), does: c }));
+  return [...keys, ...typed];
+}
+
+/**
+ * A key of a look's `keys` in menu notation, as a menu row shows it: "Ctrl+Shift+G" "⇧⌘G", "Ctrl+Alt+P"
+ * "⌥⌘P", "r" "R", "⇧1" "⇧1", "F9"; null for keys a row doesn't show (arrows, the number pad, Delete).
+ */
+function menuNotation(name: string): string | null {
+  let rest = name;
+  const mods = new Set<string>();
+  for (;;) {
+    const m = /^(Ctrl|Alt|Shift)\+(?=.)/.exec(rest) ?? /^(⇧)(?=.)/.exec(rest);
+    if (!m) break;
+    mods.add(m[1] === "⇧" ? "Shift" : (m[1] as string));
+    rest = rest.slice(m[0].length);
+  }
+  if (rest.length !== 1 && !/^F\d{1,2}$/.test(rest)) return null;
+  return `${mods.has("Alt") ? "⌥" : ""}${mods.has("Shift") ? "⇧" : ""}${mods.has("Ctrl") ? "⌘" : ""}${rest.toUpperCase()}`;
+}
+
+/** The look's key for each menu command it keys (its first), and the ⌘ combinations it takes from Rodeo's menu rows. */
+function lookMenuKeys(look: LookSpec): [Record<string, string>, Set<string>] {
+  const keys: Record<string, string> = {};
+  const taken = new Set<string>();
+  if (look.id === "rodeo") return [keys, taken];
+  for (const [name, c] of Object.entries(look.keys ?? {})) {
+    const k = menuNotation(name);
+    if (!k) continue;
+    if (k.includes("⌘")) taken.add(k);
+    if ("menu" in c && !keys[c.menu]) keys[c.menu] = k;
+  }
+  return [keys, taken];
+}
+
+/** The key a look gives each tool, as its tips show it: the first of its `keys` that picks the tool (in no mode). */
+function toolKeyLabels(look: LookSpec): Partial<Record<ToolId, string>> {
+  const out: Partial<Record<ToolId, string>> = {};
+  for (const [name, c] of Object.entries(look.keys ?? {})) {
+    const tool = "tool" in c ? (c.mode === undefined ? c.tool : undefined) : "run" in c ? c.picks : undefined;
+    if (tool && !out[tool]) out[tool] = displayKey(name);
+  }
+  return out;
+}
+
 /**
  * The name a key held with Ctrl (or ⌘ on a Mac), Alt or both goes by in a look's `keys`, as the
  * applications write them on Windows: "Ctrl+L", "Ctrl+Shift+G", "Ctrl+Alt+H", "Alt+F2". The key is
  * read from where it sits (e.code), so Alt's or Shift's other characters on a Mac don't change it.
  */
-function modifiedName(e: KeyboardEvent): string {
+function modifiedName(e: KeyboardEvent, byPlace = false): string {
   const code = e.code;
-  const key = /^Key[A-Z]$/.test(code) ? code.slice(3) : /^Digit\d$/.test(code) ? code.slice(5) : /^F\d{1,2}$/.test(e.key) ? e.key : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  const place = byPlace ? placeChar(code) : null;
+  const key = /^Key[A-Z]$/.test(code) ? code.slice(3) : /^Digit\d$/.test(code) ? code.slice(5) : /^F\d{1,2}$/.test(e.key) ? e.key : place !== null ? place : e.key.length === 1 ? e.key.toUpperCase() : e.key;
   const parts: string[] = [];
   if (e.ctrlKey || e.metaKey) parts.push("Ctrl");
   if (e.altKey) parts.push("Alt");
@@ -613,7 +748,7 @@ function modifiedName(e: KeyboardEvent): string {
 /** Whether the look on takes a key typed over the drawing: its command line takes every one, or the key is one of its own or starts a two-key shortcut. */
 function ownsKey(e: KeyboardEvent): boolean {
   if (current === "rodeo" || document.documentElement.classList.contains("lk-phone")) return false;
-  if (lineOn() || spec.keys?.[keyName(e)]) return true;
+  if (lineOn() || plainCommand(e)) return true;
   const typed = e.key.toLowerCase();
   return !!spec.sequences && Object.keys(spec.sequences).some((n) => n.startsWith(typed));
 }
@@ -624,7 +759,8 @@ function ownsKey(e: KeyboardEvent): boolean {
  */
 export function lookModifiedKey(e: KeyboardEvent): boolean {
   if (current === "rodeo" || document.documentElement.classList.contains("lk-phone")) return false;
-  const command: Command | undefined = spec.keys?.[modifiedName(e)];
+  // a punctuation key by where it sits first ("Alt+=", which Option makes "≠" on a Mac), then as typed ("Ctrl++")
+  const command: Command | undefined = spec.keys?.[modifiedName(e, true)] ?? spec.keys?.[modifiedName(e)];
   if (!command) return false;
   if (!e.repeat) runCommand(command);
   return true;
@@ -689,7 +825,7 @@ export function lookKey(e: KeyboardEvent): boolean {
     typed = "";
   }
   if (commandLine?.key(e)) return true;
-  const command: Command | undefined = look.keys?.[keyName(e)];
+  const command: Command | undefined = plainCommand(e);
   if (!command) return false;
   if (!e.repeat) runCommand(command);
   return true;

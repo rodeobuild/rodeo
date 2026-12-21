@@ -1244,7 +1244,7 @@ export class App {
     mountMenuStrip(strip, () => menuBar.menus());
     palettes.addTopGroup("menus", strip);
     // View › Work Like: Rodeo laid out as the application last chosen (looks/looks.ts)
-    installLooks({ palettes, setTool, setToolMode: (mode) => this.controller.setMode(mode), toolModes: () => this.controller.modes().map((m) => m.active), menus: () => menuBar.menus() });
+    installLooks({ palettes, setTool, setToolMode: (mode) => this.controller.setMode(mode), toolModes: () => this.controller.modes().map((m) => m.active), modeGroups: () => this.controller.modes(), menus: () => menuBar.menus() });
     // offered once, to someone opening another application's file who has never picked a look (looks/suggest.ts)
     installLookSuggestions();
     for (const bar of [topbar, strip]) {

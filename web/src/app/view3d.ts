@@ -299,7 +299,7 @@ const HIGHLIGHT_LINE_COLOR = 0xff6a00;
 const SELECTION_TINT = 0.18;
 const SELECTION_THROUGH = 0.35;
 /** past this many triangles (or edge segments) the selection's faces go untinted (its edges unmarked), so selecting all of a huge model stays quick */
-const SELECTION_CAP = 1_000_000;
+const SELECTION_CAP = 4_000_000;
 const PLANE_X_COLOR = 0xe5484d;
 const PLANE_Y_COLOR = 0x30a46c;
 

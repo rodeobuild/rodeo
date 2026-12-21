@@ -23,7 +23,7 @@ import { setViz, store } from "./state.ts";
 import { lineRenderOptionsDialog, shadedOptionsDialog } from "./renderOptions.ts";
 import { toolDef } from "./toolbar.ts";
 import { screenTip } from "./screenTips.ts";
-import type { ToolController, ToolModes, ToolSetting } from "./tools.ts";
+import { modeKeys, type ToolController, type ToolModes, type ToolSetting } from "./tools.ts";
 import type { View } from "./view.ts";
 import type { RenderMode, ViewPreset } from "./view3d.ts";
 import { visibilityListButton } from "./visibilityList.ts";
@@ -587,7 +587,7 @@ export function mountModeBar(controller: ToolController): void {
         text: o.label,
         attrs: { type: "button", "aria-pressed": String(o.id === m.active) },
       });
-      screenTip(btn, () => ({ title: o.label, keys: o.key, note: m.label ? `${tool} mode: ${m.label}` : `${tool} mode` }));
+      screenTip(btn, () => ({ title: o.label, keys: modeKeys() ? o.key : undefined, note: m.label ? `${tool} mode: ${m.label}` : `${tool} mode` }));
       btn.addEventListener("click", () => {
         btn.blur();
         controller.setMode(o.id);
@@ -602,7 +602,7 @@ export function mountModeBar(controller: ToolController): void {
     btn.append(h("span", { text: active?.label ?? "" }));
     btn.insertAdjacentHTML("beforeend", UI_ICON.caret);
     return menuButton(btn, () =>
-      m.options.map((o): Row => ({ label: o.label, keys: o.key, checked: () => o.id === m.active, run: () => controller.setMode(o.id) })),
+      m.options.map((o): Row => ({ label: o.label, keys: modeKeys() ? o.key : undefined, checked: () => o.id === m.active, run: () => controller.setMode(o.id) })),
     );
   };
   /**

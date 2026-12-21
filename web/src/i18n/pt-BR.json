@@ -9570,7 +9570,7 @@
   "Preview made.": "Visualização criada.",
   "Preview of the current version.": "Visualização da versão atual.",
   "Preview samples": "Amostras da prévia",
-  "Preview shows part of the model.": "A visualização mostra parte do modelo.",
+  "Preview shows less detail.": "A visualização mostra menos detalhes.",
   "Previews (thumbnails)": "Pré-visualizações (miniaturas)",
   "Previous Drawing": "Desenho anterior",
   "Previous Keyframe": "Keyframe anterior",
@@ -17317,8 +17317,6 @@
   "Click an element or draw a selection area.": "Clique em um elemento ou desenhe uma área de seleção.",
   "Enter first node of PolyWall": "Insira o primeiro nó de PolyWall",
   "Enter next node of PolyWall": "Insira o próximo nó de PolyWall",
-  "Click to select, TAB for alternates, CTRL adds, SHIFT unselects.": "Clique para selecionar, TAB para alternativas, CTRL adiciona, SHIFT desmarca.",
-  "Click on Wall to place Door (Space bar to flip the instance left/right)": "Clique na parede para posicionar a porta (barra de espaço inverte a instância para a esquerda/direita)",
   "Work Like: each application's words, in your language too": "Trabalhar como: as palavras de cada aplicativo, também no seu idioma",
   "The looks now use more of each application's own words, and in other languages the words that application's own version uses.": "Os modos agora usam mais as palavras próprias de cada aplicativo e, em outros idiomas, as palavras que a versão própria de cada aplicativo usa.",
   "AutoCAD's command-line prompts and status bar come out as its German, French, Spanish, Italian, Japanese, Korean, Polish, Portuguese, Russian and Chinese versions write them (French \"Choix des objets:\", Japanese \"基点を指定:\").": "As linhas de comando e a barra de status do AutoCAD aparecem como as versões alemã, francesa, espanhola, italiana, japonesa, coreana, polonesa, portuguesa, russa e chinesa as escrevem (francês \"Choix des objets:\", japonês \"基点を指定:\").",
@@ -25427,5 +25425,11 @@
   "A new Start page": "Uma nova página inicial",
   "The Start page opens with a short animation: a plan is drawn, rises into a model and is rendered.": "A página inicial abre com uma animação curta: uma planta é desenhada, sobe até virar um modelo e é renderizada.",
   "Open file, New drawing and From template sit beside it.": "Abrir arquivo, Novo desenho e A partir de template ficam ao lado.",
-  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Tem menos texto e links. Desenhos recentes, a conta gratuita e Novidades ficam abaixo."
+  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Tem menos texto e links. Desenhos recentes, a conta gratuita e Novidades ficam abaixo.",
+  "{0} keys": "Teclas do {0}",
+  "Click to select, SHIFT adds or removes.": "Clique para selecionar, SHIFT adiciona ou remove.",
+  "Click on Wall to place Door.": "Clique na parede para posicionar a porta.",
+  "Enter object ordering option [Above object/Under object/Front/Back]:": "Informe uma opção de ordem dos objetos [Above object/Under object/Front/Back]:",
+  "Above object": "Acima do objeto",
+  "Under object": "Abaixo do objeto"
 }

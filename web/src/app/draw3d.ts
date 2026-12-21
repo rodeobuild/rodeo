@@ -66,7 +66,7 @@ export const DRAWS_IN_3D: ReadonlySet<ToolId> = new Set<ToolId>([
 /** the record types of the 2D objects shown on their plane: lines, rectangles, polygons, arcs and circles, rounded rectangles, polylines */
 const FLAT_TYPES: ReadonlySet<number> = new Set([2, 3, 5, 6, 13, 21]);
 /** at most this many 2D objects show in the 3D view, the active layer's first */
-const MAX_FLAT = 5000;
+const MAX_FLAT = 20_000;
 /** where a marker whose point is behind the camera goes: off the canvas */
 const OFF: Pt = { x: -1e5, y: -1e5 };
 

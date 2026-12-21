@@ -22,6 +22,38 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T16:52:00Z",
+    "work-like-makers-lists",
+    "AutoCAD's aliases, Archicad's and Rhino 8's keys",
+    `In View › Work Like, AutoCAD, Archicad and Rhino now follow their makers' own lists.
+- AutoCAD's typed aliases are Autodesk's: REV revolves, BH hatches, RR renders, V opens the saved views, and the rest Rodeo has.
+- Archicad has Graphisoft's keys: F5 and Ctrl+F5 for the 3D view, Ctrl+R to turn by 90°, Ctrl+Shift+D to drag a copy (⌘⌥D on a Mac), M to measure.
+- Rhino's keys are Rhino 8's.
+- An alias Rodeo doesn't have yet says Unknown command with the application's name, instead of running a different command.`,
+    "workspace",
+  ),
+  release(
+    "2026-12-21T16:34:00Z",
+    "big-models-whole",
+    "Big models, drawn whole",
+    `The converter's preview of a big 3D model shows every object. Past 4 million triangles it draws them with less detail, where before it left the last ones out.
+- A part placed many times keeps its full detail up to 4 million triangles across its copies, twice as many as before.
+- Selecting all of a model of up to 4 million triangles highlights it in 3D.
+- While a drawing tool is chosen, up to 20,000 2D objects show in 3D, up from 5,000.`,
+    "furniture",
+  ),
+  release(
+    "2026-12-21T16:33:00Z",
+    "work-like-vectorworks-keys",
+    "Vectorworks' own keys",
+    `With View › Work Like › Vectorworks on, the keys are Vectorworks': X for Selection and X twice to deselect, the number keys for the drawing tools, C for Zoom, the number pad for the standard views.
+- U, I, O and P go round a tool's modes.
+- AutoCAD, Revit, Rhino, SketchUp, Illustrator and Photoshop have more of their own keys, checked against each maker's list.
+- In SketchUp, Illustrator, Photoshop and Vectorworks only the application's keys pick tools.
+- The menus, the tools' tips and Help › Keyboard Shortcuts… show the keys of the layout you're in.`,
+    "workspace",
+  ),
+  release(
     "2026-12-21T12:55:00Z",
     "report-files-get-there",
     "Files sent with a report get there",

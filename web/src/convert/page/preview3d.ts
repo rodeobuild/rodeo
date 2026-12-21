@@ -11,8 +11,8 @@ export interface PreviewMesh {
   positions: Float32Array;
   colors: Float32Array;
   triangles: number;
-  /** true when the model was cut short to fit the preview's triangle limit */
-  capped: boolean;
+  /** true when the model has more triangles than a preview draws, so it is drawn with less detail (previewMesh.ts) */
+  simplified: boolean;
 }
 
 /** Shows `mesh` in `host` as a model to turn with the mouse or a finger, z up, framed to fit; throws "3D preview needs WebGL" without WebGL. */

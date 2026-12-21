@@ -292,6 +292,8 @@ export const look: LookSpec = {
   viewCube: false,
   tray: true,
   docTabs: false,
+  // SketchUp's single keys are the only ones that pick tools: Rodeo's own letters are off here
+  toolKeys: "own",
   // SketchUp's single keys; each maps to a Rodeo tool or menu command that exists.
   keys: {
     l: { tool: "line" },
@@ -311,8 +313,10 @@ export const look: LookSpec = {
     z: { tool: "zoom" },
     "⇧z": { menu: "View › Fit to Window" },
     g: { menu: "Modify › Create Symbol…" },
+    // Shift+S searches SketchUp's tools and commands; Search Everything is Rodeo's search for them
+    "⇧s": { menu: "Edit › Search Everything…" },
+    // K is Back Edges in SketchUp; Rodeo has no back-edge toggle yet, so K does nothing here
     Delete: { menu: "Edit › Delete" },
-    k: { menu: "View › Rendering › Dashed Hidden Line" },
     "Ctrl+Z": { menu: "Edit › Undo" },
     "Ctrl+Y": { menu: "Edit › Redo" },
     "Ctrl+A": { menu: "Edit › Select All" },

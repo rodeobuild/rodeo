@@ -12,7 +12,7 @@ import { cloudOutline } from "@rodeo.build/geom/cloudOutline";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
+import { BaseTool, modeKeys, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
 
 type CloudMode = "rectangle" | "polygon";
 
@@ -104,7 +104,7 @@ export class RevisionCloudTool extends BaseTool {
   }
 
   key(e: KeyboardEvent): boolean {
-    if ((e.key === "1" || e.key === "2") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (modeKeys() && (e.key === "1" || e.key === "2") && !e.metaKey && !e.ctrlKey && !e.altKey) {
       this.setMode(MODES[Number(e.key) - 1].id);
       return true;
     }

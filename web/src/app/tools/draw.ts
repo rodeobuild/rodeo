@@ -23,7 +23,7 @@ import {
 import { ANGLE_STEP_DEG, dist, normalizeRect, polar, polarOf, snapAngle } from "@rodeo.build/geom/geom";
 import { store, type ToolId } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
+import { BaseTool, modeKeys, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
 
 /** pointer travel (CSS px) that counts as a drag rather than a click */
 const CLICK_PX = 4;
@@ -308,7 +308,7 @@ export class RoundRectTool extends RectTool {
   }
 
   override key(e: KeyboardEvent): boolean {
-    if ((e.key === "1" || e.key === "2") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (modeKeys() && (e.key === "1" || e.key === "2") && !e.metaKey && !e.ctrlKey && !e.altKey) {
       this.setMode(e.key === "1" ? "proportional" : "fixed");
       return true;
     }

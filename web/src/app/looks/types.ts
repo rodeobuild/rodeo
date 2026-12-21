@@ -23,7 +23,12 @@ export type Command =
   | { readonly tool: ToolId; readonly mode?: string }
   | { readonly menu: string }
   | { readonly palette: string }
-  | { readonly run: () => void; readonly checked?: () => boolean };
+  | {
+      readonly run: () => void;
+      readonly checked?: () => boolean;
+      /** the tool it picks first, so the palettes' tips show its key for that tool (Vectorworks' X, which deselects when pressed again) */
+      readonly picks?: ToolId;
+    };
 
 /** A button on a ribbon, a toolbar, the toolbox or the Quick Access Toolbar. */
 export interface LookButton {
@@ -367,6 +372,15 @@ export interface LookSpec {
    * "Ctrl+Alt+H". They win over Rodeo's own keys; a key a look leaves out does what it does in Rodeo.
    */
   readonly keys?: Readonly<Record<string, Command>>;
+  /**
+   * "own": the look's keys are the only single keys that pick tools, as Vectorworks' number keys
+   * and letters do. Rodeo's own tool letters are off, a tool's numbered modes aren't picked by
+   * number (the look goes round them with its own keys, as Vectorworks' U, I, O, P, [ and ] do), and
+   * Rodeo's palettes and tips show the look's key for each tool. Number-pad digits are "Num0"…"Num9",
+   * Shift with a number or punctuation key is named by where the key sits ("⇧1", "⇧-"), and Shift
+   * with a named key by its name ("⇧ArrowLeft", "⇧Home"). Without it a key the look leaves out picks the tool it picks in Rodeo.
+   */
+  readonly toolKeys?: "own";
   /** keys typed one after the other within a second (Revit's two-letter shortcuts): "wa", "dr", "vv" */
   readonly sequences?: Readonly<Record<string, Command>>;
   /** Escape with nothing in progress keeps the tool instead of going back to Select (Photoshop's) */

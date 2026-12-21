@@ -1,7 +1,9 @@
 // Tool shortcuts: the key that picks each tool, which Window > Workspaces > Tool
 // Shortcuts… changes, as Vectorworks' Workspace Editor does. A key is a letter,
-// alone or with Shift. The defaults are openvwx's own (mostly Vectorworks');
-// changes are kept in this browser (localStorage).
+// alone or with Shift. The defaults are Rodeo's own letters, with a few of
+// Vectorworks' (H Pan, and G, Z, F and J left to their Vectorworks uses); Work Like
+// Vectorworks gives the tools Vectorworks' own keys instead (looks/vectorworks.ts).
+// Changes are kept in this browser (localStorage).
 
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
@@ -119,13 +121,31 @@ function labelOf(key: string | undefined): string {
   return key ? key.toUpperCase() : "";
 }
 
-/** The key that picks `id`, as the toolbar shows it ("V", "⇧R"), or "" when it has none. */
-export function toolKeyLabel(id: ToolId): string {
-  return labelOf(keys[id]);
+/** A Work Like look's keys for tools as its tips show them ("X", "2", "⌥2"), while one is on (looks.ts). */
+let lookLabels: Partial<Record<ToolId, string>> | null = null;
+/** Whether the look on keys its tools itself (Vectorworks'): Rodeo's tool letters are off meanwhile. */
+let lookOwnsKeys = false;
+
+/**
+ * Sets the keys a Work Like look gives tools, shown in Rodeo's palettes and tips in place of
+ * Rodeo's own; `own` turns Rodeo's tool letters off as well. null and false for Rodeo's own layout.
+ */
+export function setLookToolKeys(labels: Partial<Record<ToolId, string>> | null, own: boolean): void {
+  lookLabels = labels;
+  lookOwnsKeys = own;
+  for (const fn of listeners) fn();
 }
 
-/** The tool a letter picks (with Shift or not), or null. */
+/** The key that picks `id`, as the toolbar shows it ("V", "⇧R"), or "" when it has none. */
+export function toolKeyLabel(id: ToolId): string {
+  const look = lookLabels?.[id];
+  if (look) return look;
+  return lookOwnsKeys ? "" : labelOf(keys[id]);
+}
+
+/** The tool a letter picks (with Shift or not), or null; none while a Work Like look keys its tools itself. */
 export function toolForKey(letter: string, shift: boolean): ToolId | null {
+  if (lookOwnsKeys) return null;
   const key = `${shift ? SHIFT : ""}${letter.toLowerCase()}`;
   for (const [id, k] of Object.entries(keys)) if (k === key) return id as ToolId;
   return null;
@@ -142,7 +162,7 @@ export async function toolKeysDialog(tools: readonly { readonly id: ToolId; read
   const inputs = tools.map((t) => {
     const input = h("input", {
       cls: "menu-dialog-input tk-input",
-      value: toolKeyLabel(t.id),
+      value: labelOf(keys[t.id]),
       attrs: { type: "text", "aria-label": `${t.label} key`, spellcheck: "false", maxlength: "8" },
     });
     return { tool: t, input };

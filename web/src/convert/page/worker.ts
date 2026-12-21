@@ -19,6 +19,7 @@ import { cancelXt, stopsAfterTrap } from "@rodeo.build/vwx/parasolid";
 import { occtLib, releaseOcct } from "../../app/occtLib.ts";
 import { releaseRhino, rhinoLib } from "../../app/rhino3dm.ts";
 import type { PreviewMesh } from "./preview3d.ts";
+import { previewMesh } from "./previewMesh.ts";
 import { browserRevit, browserRevitAgain } from "../../app/rvtBrowser.ts";
 
 /**
@@ -39,8 +40,6 @@ export type FromWorker =
   | { type: "written"; id: number; name: string; mime: string; bytes: Uint8Array; notes: string[] }
   | { type: "error"; id: number; message: string };
 
-/** The most triangles the 3D preview draws; a bigger model is cut short and the page says so. */
-const PREVIEW_TRIANGLES = 1_500_000;
 /**
  * The largest plan kept as text; a bigger one shows no plan. A drawing of many design layers runs to 25 MB of plan
  * (a sheet's viewports, drawn in full, run to over 200 MB, so a sheet is not drawn as the plan).
@@ -176,47 +175,6 @@ async function planSvg(drawing: HeadlessDrawing, summary: DrawingSummary): Promi
     // a plan that won't draw is no reason to fail the read: the page shows no plan
     return null;
   }
-}
-
-/**
- * The model's triangles on the visible design layers, in millimetres with a colour per vertex, as the 3D writers take
- * them; null when there is nothing to draw. A hidden layer's model is not drawn, so a drawing with every design layer
- * hidden shows its plan and no 3D. Capped at PREVIEW_TRIANGLES.
- */
-function previewMesh(drawing: HeadlessDrawing): PreviewMesh | null {
-  const doc = drawing.session.doc;
-  const shown = new Set(doc.layers().filter((l) => l.kind === "design" && l.visibility !== "hidden").map((l) => l.id));
-  // a class that is hidden hides its pieces, as in the plan; a frozen DXF layer is such a class once read back
-  const hiddenClasses = new Set(doc.classes().filter((c) => c.visibility === "hidden").map((c) => c.index));
-  const meshes = doc.model3d().filter((m) => shown.has(m.layerId) && !hiddenClasses.has(m.classIndex) && m.triangles.length >= 9);
-  const total = meshes.reduce((n, m) => n + Math.floor(m.triangles.length / 9), 0);
-  if (total === 0) return null;
-
-  const count = Math.min(total, PREVIEW_TRIANGLES);
-  const positions = new Float32Array(count * 9);
-  const colors = new Float32Array(count * 9);
-  let done = 0;
-  for (const m of meshes) {
-    if (done >= count) break;
-    const n = Math.min(Math.floor(m.triangles.length / 9), count - done);
-    positions.set(m.triangles.subarray(0, n * 9), done * 9);
-    const [r, g, b] = rgbOf(m.color);
-    for (let i = done * 9; i < (done + n) * 9; i += 3) {
-      colors[i] = r;
-      colors[i + 1] = g;
-      colors[i + 2] = b;
-    }
-    done += n;
-  }
-  return { positions, colors, triangles: count, capped: total > count };
-}
-
-/** The red, green and blue of a CSS hex colour, 0 to 1; a light grey for one it can't read. */
-function rgbOf(hex: string): [number, number, number] {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return [0.8, 0.8, 0.8];
-  const v = parseInt(m[1], 16);
-  return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
 }
 
 /** The text of an error, whatever was thrown. */

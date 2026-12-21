@@ -127,12 +127,27 @@ export type ToolSetting = (
 /** A setting's new value: a number, on/off, a choice's id or a colour; nothing for an action. */
 export type ToolSettingValue = number | boolean | string | null;
 
+let modeKeysOn = true;
+
+/**
+ * Whether keys pick a tool's modes (each option's `key`). Off while a Work Like look keys its tools
+ * itself (LookSpec.toolKeys "own": Vectorworks' number keys pick tools, its U, I, O, P go round the modes).
+ */
+export function setModeKeys(on: boolean): void {
+  modeKeysOn = on;
+}
+
+/** Whether keys pick a tool's modes now, for a tool that reads its number keys itself. */
+export function modeKeys(): boolean {
+  return modeKeysOn;
+}
+
 /**
  * The mode a key press chooses among a tool's mode groups (each option's `key`), or null. Keys
  * held with Cmd, Ctrl or Option never choose one.
  */
 export function modeForKey(e: KeyboardEvent, groups: ToolModes | readonly ToolModes[] | undefined): string | null {
-  if (!groups || e.metaKey || e.ctrlKey || e.altKey) return null;
+  if (!modeKeysOn || !groups || e.metaKey || e.ctrlKey || e.altKey) return null;
   for (const g of "options" in groups ? [groups] : groups) {
     for (const o of g.options) if (o.key === e.key) return o.id;
   }

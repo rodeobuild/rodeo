@@ -9534,7 +9534,7 @@
   "Preview made.": "Предпросмотр создан.",
   "Preview of the current version.": "Предпросмотр текущей версии.",
   "Preview samples": "Сэмплы предпросмотра",
-  "Preview shows part of the model.": "Предпросмотр показывает часть модели.",
+  "Preview shows less detail.": "Предпросмотр показывает меньше деталей.",
   "Previews (thumbnails)": "Превью (миниатюры)",
   "Previous Drawing": "Предыдущий чертёж",
   "Previous Keyframe": "Предыдущий ключевой кадр",
@@ -17274,8 +17274,6 @@
   "Click an element or draw a selection area.": "Щелкните элемент или проведите область выбора.",
   "Enter first node of PolyWall": "Введите первый узел PolyWall",
   "Enter next node of PolyWall": "Введите следующий узел PolyWall",
-  "Click to select, TAB for alternates, CTRL adds, SHIFT unselects.": "Щелкните, чтобы выбрать, TAB для других вариантов, CTRL добавляет, SHIFT снимает выбор.",
-  "Click on Wall to place Door (Space bar to flip the instance left/right)": "Щелкните стену, чтобы разместить дверь (пробел — отразить экземпляр влево/вправо)",
   "Work Like: each application's words, in your language too": "Работать как: слова каждого приложения, в том числе на вашем языке",
   "The looks now use more of each application's own words, and in other languages the words that application's own version uses.": "Режимы теперь используют больше собственных слов каждого приложения, а в других языках — слова, которые употребляет его локализованная версия.",
   "AutoCAD's command-line prompts and status bar come out as its German, French, Spanish, Italian, Japanese, Korean, Polish, Portuguese, Russian and Chinese versions write them (French \"Choix des objets:\", Japanese \"基点を指定:\").": "Командные подсказки и строка состояния AutoCAD выводятся так, как их пишут немецкая, французская, испанская, итальянская, японская, корейская, польская, португальская, русская и китайская версии (французское \"Choix des objets:\", японское \"基点を指定:\").",
@@ -25348,5 +25346,11 @@
   "A new Start page": "Новая стартовая страница",
   "The Start page opens with a short animation: a plan is drawn, rises into a model and is rendered.": "Стартовая страница открывается короткой анимацией: рисуется план, поднимается в модель и визуализируется.",
   "Open file, New drawing and From template sit beside it.": "Рядом — «Открыть файл», «Новый чертёж» и «Из шаблона».",
-  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "На ней меньше текста и ссылок. Недавние чертежи, бесплатная учётная запись и «Что нового» — ниже."
+  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "На ней меньше текста и ссылок. Недавние чертежи, бесплатная учётная запись и «Что нового» — ниже.",
+  "{0} keys": "Клавиши {0}",
+  "Click to select, SHIFT adds or removes.": "Щелкните, чтобы выбрать, SHIFT добавляет или убирает.",
+  "Click on Wall to place Door.": "Щелкните стену, чтобы разместить дверь.",
+  "Enter object ordering option [Above object/Under object/Front/Back]:": "Введите параметр порядка объектов [Above object/Under object/Front/Back]:",
+  "Above object": "Над объектом",
+  "Under object": "Под объектом"
 }

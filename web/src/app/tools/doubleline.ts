@@ -18,7 +18,7 @@ import { foldsBack, ringOf } from "@rodeo.build/geom/doubleLine";
 import { store, type ToolId } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
+import { BaseTool, modeKeys, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
 
 const DEFAULT_WIDTH = 100;
 const FIELD_WIDTH: BarField = { key: "width", label: "Width", digits: 2 };
@@ -142,7 +142,7 @@ export class DoubleLineTool extends BaseTool {
       this.syncBar();
       return dataBar.focusField(e.shiftKey);
     }
-    const mode = /^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey ? MODE_KEYS[Number(e.key) - 1] : undefined;
+    const mode = modeKeys() && /^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey ? MODE_KEYS[Number(e.key) - 1] : undefined;
     if (mode) {
       this.setMode(mode);
       return true;

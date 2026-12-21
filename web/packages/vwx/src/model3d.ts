@@ -2301,10 +2301,12 @@ export function fillColour(ctx: Ctx, a: Attributes | null): string {
 // stays within what a browser can hold: a Spotlight hoist hangs its chain as 854 links, each a
 // 6,160-triangle solid 31 mm long, and a drawing with 75 hoists would need 395 million triangles
 // (14 GB). Each part's triangles over all its placements are kept to REPEAT_BUDGET, simplified as
-// Modify > Simplify Mesh does, its outline the creases of what is left.
+// Modify > Simplify Mesh does, its outline the creases of what is left. A triangle costs about 85 bytes
+// in the model (corners and edges) and as much again in the 3D view, so one part at the budget takes
+// about 650 MB.
 
 /** the most triangles one part takes over all its placements before it is drawn simpler */
-const REPEAT_BUDGET = 2_000_000;
+const REPEAT_BUDGET = 4_000_000;
 /** the fewest triangles a simpler part keeps */
 const REPEAT_FLOOR = 48;
 /** where the triangles each side of an edge turn more than this (cos 40°), it is drawn */

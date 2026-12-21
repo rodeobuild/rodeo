@@ -527,7 +527,7 @@ A layout that Menus… has arranged shows the menus as they are built, without t
 
 **Window › Workspaces › Tool Shortcuts…** sets the key of every tool (a letter, or Shift and a letter).
 
-**Menu Shortcuts…** sets the combination of every menu command, pressed with ⌘, and ⇧ or ⌥ if wanted. The menus, tooltips and **Help › Keyboard Shortcuts** follow it.
+**Menu Shortcuts…** sets the combination of every menu command, pressed with ⌘, and ⇧ or ⌥ if wanted. The menus, tooltips and **Help › Keyboard Shortcuts** follow it. In a Work Like layout the layout's own keys come first: a combination it uses runs its command, and shows there.
 
 ## Work Like
 
@@ -544,11 +544,17 @@ A look changes:
 - the rows round the drawing: Revit's and AutoCAD's ribbon and Quick Access Toolbar, Rhino's command line, tabbed toolbars, OSnap panel and viewport tabs, Illustrator's toolbar with Fill and Stroke at its foot, SketchUp's Getting Started toolbar, Large Tool Set and Default Tray, Archicad's Standard toolbar, Toolbox and Info Box, Revit's View Control Bar, Archicad's Quick Options, AutoCAD's viewport controls, navigation bar, Model and layout tabs, and each application's status bar.
 - where the palettes sit, what they are called and what they show: a layer table in Rhino (Layers), AutoCAD (Layer Properties) and SketchUp (Tags), Revit's Project Browser and Archicad's Project Map (see below).
 - the drawing area: Rhino's grey viewports, Top and Perspective above Front and Right as Rhino's 4View lays them out, each with its construction plane's grid and a red X and a green Y axis; SketchUp's single 3D view in perspective, with its red, green and blue axes, dotted on their negative side, its blue sky and grey ground; no grid in Revit, Archicad or SketchUp; no view cube where the application has none.
-- its keys: SketchUp's single letters (L, R, P, M, Q, K…), Revit's two-letter shortcuts (WA, DR, VV, ZE, PN…), AutoCAD's and Rhino's function keys (F8 is Ortho), and each application's Ctrl and Alt keys (Rhino's Ctrl+L locks, Ctrl+H hides; AutoCAD's Ctrl+1 shows Properties; Archicad's Ctrl+D moves). On a Mac, ⌘ works as Ctrl. A browser keeps Ctrl+T, Ctrl+W and Ctrl+N for its tabs and windows (and macOS keeps ⌘H and ⌘M), so those never reach Rodeo.
+- its keys: Vectorworks' tool keys (X Selection, 2 Line, 4 Rectangle, 9 Wall, the number pad for the standard views), SketchUp's, Illustrator's and Photoshop's single letters (L, R, P, M, Q…), Revit's two-letter shortcuts (WA, DR, VV, ZE, PN…), AutoCAD's and Rhino's function keys (F8 is Ortho), and each application's Ctrl and Alt keys (Rhino's Ctrl+L locks, Ctrl+H hides; AutoCAD's Ctrl+1 shows Properties; Archicad's Ctrl+D moves). Where an application picks its tools by single keys, only its keys do in its layout, and Rodeo's own letters are off. The menus, the tools' tips and **Help › Keyboard Shortcuts…** show the layout's keys. On a Mac, ⌘ works as Ctrl. A browser keeps Ctrl+T, Ctrl+W and Ctrl+N for its tabs and windows (and macOS keeps ⌘H and ⌘M), so those never reach Rodeo.
 - how the mouse moves the 3D view: SketchUp orbits with the wheel pressed, Rhino with a right drag, the others pan with the wheel pressed; Shift swaps orbit and pan.
 - the colours: light chrome for most, AutoCAD's dark one with its dark model space, Illustrator's dark one with a white artboard on a dark canvas, Rhino's grey viewports and four view panes.
 
 Every button, key and typed command runs Rodeo's own tool or menu command. The buttons of the Archicad, AutoCAD, Revit, Rhino and SketchUp looks have coloured icons, one picture per command, painted in each application's colours; they are drawn for Rodeo, not copied from the applications. The Illustrator and Vectorworks looks keep Rodeo's line icons, one colour as Illustrator's are. Where Rodeo has nothing that does what an application's command does, the look leaves that command out rather than run something else. On a phone Rodeo keeps its touch layout, whatever the look.
+
+### When a layout differs from its application
+
+A layout's controls are meant to be its application's: the menus and where each command sits, the words, the keys, the mouse, the typed commands and the small habits, such as Vectorworks' X pressed twice to deselect. One that does something else in Rodeo is a bug: **Help › Report a Bug…** tells us. The tools behind them are Rodeo's and the same in every layout, so something the application can do that Rodeo can't do at all is a feature: **Help › Request a Feature…**. Once built, it is there in every layout. The keys the browser keeps (above) are the one difference on purpose.
+
+The [Work Like ledger](../worklike/README.md) lists each application's default keys, from its maker's own list, with what its layout does with each one.
 
 ### Rodeo's corner in every look
 
@@ -707,7 +713,7 @@ A Renderworks camera's right-click menu has **Open Camera View in New Pane**: a 
 
 ## Menus at a glance
 
-Rodeo's menus are File, Edit, View, Modify and Text, which every drawing uses; Building, Model, Site, Stage and Studies, one for each kind of work, in the order of the top bar's tool groups; and Tools, Plug-ins, Window and Help. The shortcuts are the usual Vectorworks ones.
+Rodeo's menus are File, Edit, View, Modify and Text, which every drawing uses; Building, Model, Site, Stage and Studies, one for each kind of work, in the order of the top bar's tool groups; and Tools, Plug-ins, Window and Help. The menus' shortcuts are the usual Vectorworks ones (⌘K, ⌘[, ⌘6…). The tools' single keys in Rodeo's own layout are Rodeo's letters (V Selection, L Line, R Rectangle); **View › Work Like › Vectorworks** gives the tools Vectorworks' keys instead.
 
 The long menus (View, Modify, Building, Window, and File's Import and Export) are laid out in columns under headings, so each reads as a few short lists: View has Zoom, Views, Render, Visibility, Grid and Snapping, Viewports and Interface. Import and Export list their formats by kind: drawings and pictures, buildings, 3D models, solids, site and survey, and data.
 

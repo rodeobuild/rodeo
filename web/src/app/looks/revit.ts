@@ -401,8 +401,10 @@ const REVIT_PROMPTS: Readonly<Record<string, string>> = {
   "Click the wall's start, or a wall's end or side to join it": "Click to enter wall start point.",
   "Click the next corner, or a wall to join": "Click to enter wall end point.",
   "Click or drag to draw a line": "Click to enter line start point.",
-  "Click or drag a box to select": "Click to select, TAB for alternates, CTRL adds, SHIFT unselects.",
-  "Click a * wall where the door's middle goes": "Click on Wall to place Door (Space bar to flip the instance left/right)",
+  // Rodeo's select has no TAB alternates and Ctrl enters a group; Shift adds, and removes what it holds
+  "Click or drag a box to select": "Click to select, SHIFT adds or removes.",
+  // Space holds the pan here, so the door is flipped from its Object Info buttons, not on placement
+  "Click a * wall where the door's middle goes": "Click on Wall to place Door.",
   "Click the point to move from": "Click to enter move start point.",
   "Click the point to move to": "Click to enter move end point.",
 };
@@ -552,6 +554,8 @@ export const look: LookSpec = {
     de: { menu: "Edit › Delete" },
     vv: { menu: "View › Object Visibility…" },
     vg: { menu: "View › Object Visibility…" },
+    // Override Graphics in View › By Element: the lines and fills of what is selected, Rodeo's Attributes palette
+    eod: { palette: "attributes" },
     tl: { menu: "View › Zoom Line Thickness" },
     hh: { menu: "View › Hide Selected Objects" },
     hi: { menu: "View › Show Selected Objects Only" },
@@ -582,10 +586,21 @@ export const look: LookSpec = {
     up: { menu: "Modify › Unlock" },
     cl: { tool: "column" },
     tg: { tool: "datatag" },
+    // more of Revit's keys for tools and commands Rodeo has: the structural beam and floor, the MEP systems, Find/Replace, Project Units
+    bm: { tool: "structmember" },
+    sb: { tool: "slab" },
+    dt: { tool: "hvacduct" },
+    pi: { tool: "pipingrun" },
+    lf: { tool: "incandescent" },
+    fr: { menu: "Text › Find-Replace Text…" },
+    un: { menu: "File › Document Settings › Units…" },
+    su: { menu: "View › Set Sun Position…" },
+    pk: { menu: "Modify › Working Plane › Set Working Plane" },
+    zv: { menu: "View › Zoom Out" },
     wf: { menu: "View › Rendering › Wireframe" },
     hl: { menu: "View › Rendering › Hidden Line" },
     sd: { menu: "View › Rendering › Shaded" },
-    rr: { menu: "View › Rendering › Realistic" },
+    rr: { menu: "View › Render Studio" },
     ks: { menu: "Help › Keyboard Shortcuts…" },
   },
   // Revit's Ctrl keys over the drawing

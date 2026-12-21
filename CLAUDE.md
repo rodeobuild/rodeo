@@ -38,6 +38,15 @@ Keep the other ledgers in step as before: `web/src/convert/versions.ts` → docs
 
 A Stop hook (`.claude/hooks/format-ledger-reminder.mjs`) reminds you once when a branch changes format code but no ledger page.
 
+## Work Like layouts: keep the Work Like ledger up to date
+
+[docs/worklike/](docs/worklike/README.md) lists every default key and habit of each Work Like layout's application, from its
+maker's own published list, and what the layout does with each. Whenever you change a layout's keys, menus, typed commands
+or habits (`web/src/app/looks/`), update its page in the same commit and run `node web/scripts/worklike-ledger.ts write`.
+`node web/scripts/worklike-check/keys.cjs <look>` (from `web/`, against a dev editor) presses a layout's keys and checks
+them. A difference from the application in a layout's controls is a bug in the layout; something the application can do
+that Rodeo can't do at all is a feature, built once for every layout.
+
 ## Format packages
 
 Formats are moving one by one into packages others can use, in `web/packages/<name>` (`@rodeo.build/<name>`); [web/packages/README.md](web/packages/README.md) has the contract and the recipe for moving one. A package's code imports nothing from the editor, the DOM or Node; its versions live in its `src/info.ts` (not versions.ts). After changing one, run `npx tsx scripts/packages.ts check` from `web/` (and `write` when its versions changed).

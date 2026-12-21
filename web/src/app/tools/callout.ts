@@ -11,7 +11,7 @@ import { attempt, setEditGroup } from "../commands.ts";
 import { dist, unitVector } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
+import { BaseTool, modeKeys, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
 
 type Box = "plain" | "box" | "rounded";
 type Marker = "arrow" | "dot" | "nomarker";
@@ -135,7 +135,7 @@ export class CalloutTool extends BaseTool {
   }
 
   key(e: KeyboardEvent): boolean {
-    const mode = /^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey ? MODE_KEYS[Number(e.key) - 1] : undefined;
+    const mode = modeKeys() && /^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey ? MODE_KEYS[Number(e.key) - 1] : undefined;
     if (mode && !this.shoulder) {
       this.setMode(mode);
       return true;

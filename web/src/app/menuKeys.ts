@@ -69,6 +69,12 @@ function movedPath(path: string): string {
 
 const listeners = new Set<() => void>();
 let changes: Changes = load();
+/**
+ * The keys of the Work Like layout on (looks.ts), under the changes above: its key for each menu
+ * command it keys, and the combinations it takes from Rodeo's rows, which then show none.
+ */
+let lookKeys: Readonly<Record<string, string>> = {};
+let lookTaken: ReadonlySet<string> = new Set();
 /** the menus' commands, known once the menu bar is built */
 let commands: readonly MenuCommand[] = [];
 
@@ -156,24 +162,51 @@ export function registerMenus(menus: readonly { readonly title: string; readonly
   syncTitles();
 }
 
-/** A command's combination now, or undefined when it has none. */
-export function menuKeyOf(path: string): string | undefined {
+/** A command's combination as Menu Shortcuts… sets it (the default, or as changed), whatever the layout. */
+function ownKeyOf(path: string): string | undefined {
   const changed = changes[path];
   if (changed !== undefined) return changed || undefined;
   return commands.find((c) => c.path === path)?.defaultKeys || undefined;
 }
 
-/** A menu's rows with each command's key as changed. */
+/** A command's combination now, in the Work Like layout on, or undefined when it has none. */
+export function menuKeyOf(path: string): string | undefined {
+  const look = lookKeys[path];
+  if (look) return look;
+  const own = ownKeyOf(path);
+  return own && lookTaken.has(own) ? undefined : own;
+}
+
+/**
+ * A menu's rows with each command's key as the Work Like layout on keys it, else as changed: a
+ * layout's keys run before the menus' (looks.ts lookModifiedKey), so a row whose combination it
+ * takes for something else shows none.
+ */
 export function withMenuKeys(prefix: string, rows: readonly Row[]): Row[] {
   return rows.map((row): Row => {
     if (row === "-") return row;
     const path = `${prefix}${SEP}${row.label}`;
     if (row.items) return typeof row.items === "function" ? row : { ...row, items: withMenuKeys(path, row.items) };
-    if (!row.run || !isEditable(row.keys)) return row;
-    const changed = changes[path];
-    if (changed === undefined) return row;
-    return { ...row, keys: changed || undefined };
+    if (!row.run) return row;
+    const look = lookKeys[path];
+    if (look) return { ...row, keys: look };
+    const changed = isEditable(row.keys) ? changes[path] : undefined;
+    const keys = changed !== undefined ? changed || undefined : row.keys;
+    if (keys !== undefined && lookTaken.has(keys)) return { ...row, keys: undefined };
+    return keys === row.keys ? row : { ...row, keys };
   });
+}
+
+/**
+ * The Work Like layout's keys for menu commands, in menu notation ("⇧⌘Z", "R"): `keys` by command
+ * path, and the ⌘ combinations it takes for other things (Vectorworks' ⌘= aligns, not zooms).
+ * Empty for Rodeo's own layout.
+ */
+export function setLookMenuKeys(keys: Readonly<Record<string, string>>, taken: ReadonlySet<string>): void {
+  lookKeys = keys;
+  lookTaken = taken;
+  syncTitles();
+  for (const fn of listeners) fn();
 }
 
 /** The combination a key press makes, in menu notation ("⇧⌘Z"); null without ⌘ or Ctrl, or for a lone modifier. */
@@ -220,7 +253,8 @@ export function onMenuKeys(fn: () => void): void {
 
 /** Window > Workspaces > Menu Shortcuts…: a combination for each command, typed into its field, checked for clashes. */
 export async function menuKeysDialog(): Promise<void> {
-  const current = new Map<string, string>(commands.map((c) => [c.path, menuKeyOf(c.path) ?? ""]));
+  // the keys as set here, not as a Work Like layout keys them, so saving keeps a layout's keys its own
+  const current = new Map<string, string>(commands.map((c) => [c.path, ownKeyOf(c.path) ?? ""]));
   const shown = shownPaths();
   const filter = h("input", {
     cls: "menu-dialog-input mk-filter",

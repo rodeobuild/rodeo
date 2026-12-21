@@ -460,7 +460,8 @@ export const look: LookSpec = {
       CommandHelp: { palette: "rhHelp" },
       RenderSettings: { palette: "rhRendering" },
       Rendering: { palette: "rhRendering" },
-      ZoomExtents: { menu: "View › Fit to Window" },
+      // Rhino's Zoom Extents shows all objects (its Ctrl+Shift+E), which is Rodeo's Fit to Objects
+      ZoomExtents: { menu: "View › Fit to Objects" },
       ZoomSelected: { menu: "View › Zoom to Selection" },
       Pan: { tool: "pan" },
       // Rhino's Zoom asks at once: Enter takes the extents, a click starts a window, the letters pick an option
@@ -524,9 +525,22 @@ export const look: LookSpec = {
       W: "SelWindow",
       Z: "Zoom",
       ZE: "ZoomExtents",
-      ZEA: "ZoomExtents",
       ZS: "ZoomSelected",
-      ZSA: "ZoomSelected",
+      // Rhino's aliases Rodeo has no command for: typed, they say "Unknown command" (the name is Rhino's own)
+      P: "Planar",
+      POn: "PointsOn",
+      POff: "PointsOff",
+      COn: "CurvatureGraph",
+      COff: "CurvatureGraphOff",
+      Break: "DeleteSubCrv",
+      SelPolysurface: "SelPolysrf",
+      ApplyCurves: "ApplyCrv",
+      ZEA: "ZoomAllExtents",
+      ZSA: "ZoomAllSelected",
+      ZT: "ZoomTarget",
+      AdvancedDisplay: "AdvancedDisplay",
+      DisplayAttrsMgr: "DisplayAttrsMgr",
+      PlugInManager: "PlugInManager",
     },
     // Rodeo's tool prompts in Rhino's words, by the hint's first part (before " · ")
     prompts: {
@@ -929,6 +943,7 @@ export const look: LookSpec = {
     F1: { menu: "Help › User Guide" },
     F3: { palette: "objectInfo" },
     F7: { menu: "View › Show Grid" },
+    // F8 toggles Ortho (Rhino 8's Ortho page; holding Shift switches it only while held)
     F8: ORTHO,
     F9: { menu: "View › Snap to Grid" },
     Delete: { menu: "Edit › Delete" },
@@ -943,12 +958,20 @@ export const look: LookSpec = {
     "Ctrl+J": { menu: "Modify › Join › Join" },
     "Ctrl+B": { menu: "Modify › Create Symbol…" },
     "Ctrl+Shift+E": { menu: "View › Fit to Objects" },
+    "Ctrl+Shift+S": { tool: "split" },
+    // Rhino 8 Insert and FindText (Ctrl+I, Ctrl+F): Rodeo's nearest commands, not the same
+    "Ctrl+I": { tool: "symbol" },
+    "Ctrl+F": { menu: "Text › Find-Replace Text…" },
+    "Ctrl+Y": { menu: "Edit › Redo" },
     "Ctrl+M": { menu: "View › Multiple View Panes › Single Pane" },
     "Ctrl+Alt+W": { menu: "View › Rendering › Wireframe" },
     "Ctrl+Alt+S": { menu: "View › Rendering › Shaded" },
     "Ctrl+Alt+R": { menu: "View › Rendering › Realistic" },
     Home: { menu: "View › Previous View" },
     End: { menu: "View › Next View" },
+    // Rhino's Shift+Home and Shift+End step back and forward through the working planes (CPlanes)
+    "⇧Home": { menu: "Modify › Working Plane › Previous Working Plane" },
+    "⇧End": { menu: "Modify › Working Plane › Next Working Plane" },
   },
   // Rhino rotates with a right drag and pans with the middle button (Shift swaps them in Rhino).
   mouse: { middle: "pan", right: "orbit" },
