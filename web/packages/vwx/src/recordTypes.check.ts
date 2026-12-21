@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
 import type { Model } from "./model.ts";
-import { Rec, filterRecsOfType, findRecOfType, typesOf } from "./records.ts";
+import { Rec, filterRecsIf, filterRecsOfType, findRecIf, findRecOfType, typesOf } from "./records.ts";
 import type { Chunked } from "./chunked.ts";
 import { wasm } from "./wasm.ts";
 
@@ -90,6 +90,22 @@ function compareScans(list: Chunked<Rec>, tag: string, rand: () => number): void
       const flatAll = filterRecsOfType(list, type, pred);
       if (naiveAll.length !== flatAll.length || naiveAll.some((r, k) => r !== flatAll[k])) {
         fail(`${tag} filter`, `type ${type} mod ${mod}: ${naiveAll.length} against ${flatAll.length}`);
+      }
+    }
+  }
+  // type sets (findRecIf, filterRecsIf): each present type with the next kind, and "not this type", against list.find/filter
+  for (let k = 0; k < kinds.length; k++) {
+    const a = kinds[k]!;
+    const b = kinds[(k + 1) % kinds.length]!;
+    for (const isType of [(t: number) => t === a || t === b, (t: number) => t !== a]) {
+      scans++;
+      const pred = (r: Rec) => r.nameIndex % 2 === 0;
+      const naive = list.find((r) => isType(r.type) && pred(r));
+      if (naive !== findRecIf(list, isType, pred)) fail(`${tag} findIf`, `types ${a},${b}: differs`);
+      const naiveAll = list.filter((r) => isType(r.type));
+      const flatAll = filterRecsIf(list, isType);
+      if (naiveAll.length !== flatAll.length || naiveAll.some((r, j) => r !== flatAll[j])) {
+        fail(`${tag} filterIf`, `types ${a},${b}: ${naiveAll.length} against ${flatAll.length}`);
       }
     }
   }

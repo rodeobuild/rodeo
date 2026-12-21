@@ -137,7 +137,7 @@ import { LINE_MARKERS, MARKED_TYPES, NEW_MARKERS, readMarkers, writeMarkers } fr
 import { writeLayerView } from "./layerView.ts";
 import { writeNameTable } from "./names.ts";
 import { RECORD, RECORD_FORMAT, WriteBatch, encodeFormat, encodePluginFormat, encodeRecord, readFormat, readValues, recordFormat, writeValue, writeValues, type FormatDef } from "./params.ts";
-import { NEXT_MARK, Rec, filterRecsOfType, findRecOfType, newGuid } from "./records.ts";
+import { NEXT_MARK, Rec, filterRecsIf, filterRecsOfType, findRecIf, findRecOfType, newGuid } from "./records.ts";
 import { FAMILY_NUMBER, HOLDER_SIZE_AT, IMAGE_HOLDER, TEXTURE_SIZE_AT, checkShaderValue, channelScale, f64At, firstOf, parseRgb, shaderEntries, withF64s, writeShaderField, type ShaderEntry } from "./textureEdit.ts";
 import { PLAIN_COLOR_LAYOUT, PLAIN_TRANSPARENCY_LAYOUT, IMAGE_COLOR_LAYOUT, sameLayout, shaderKind } from "./textureShaders.ts";
 import { DATABASE_BLOCK, DATABASE_OBJECTS, DATABASE_ORDER, IMAGE_BOUNDS, IMAGE_FRAME, MM_PER_POINT, SHEET_COUNTS, SHEET_PLACED, SHEET_PLACED_BIT, WORKSHEET_IMAGE, newWorksheetRecord, readWorksheet, readWorksheetImage, writeWorksheetCell, writeWorksheetImage } from "./worksheet.ts";
@@ -5076,7 +5076,7 @@ export class Session implements EditSession {
     const text = encodeUtf16(name);
     // the records of `own`'s subtree go with it, so what they say doesn't count
     const [from, to] = own ? [own.index, subtreeEnd(own)] : [-1, -2];
-    return this.doc.recChunks.filter((r) => r.type !== 55 && !(r.index >= from && r.index <= to) && holdsText(r.data, text)).length;
+    return filterRecsIf(this.doc.recChunks, (t) => t !== 55, (r) => !(r.index >= from && r.index <= to) && holdsText(r.data, text)).length;
   }
 
   /** Throws when a record other than the name table (and `own`'s subtree, deleted with it) holds `name` as text. */
@@ -5089,7 +5089,7 @@ export class Session implements EditSession {
 
   renameResource(index: number, name: string): void {
     const old = this.doc.names.get(index);
-    const res = this.doc.recChunks.find((r) => r.nameIndex === index && RESOURCE_TYPES.has(r.type));
+    const res = findRecIf(this.doc.recChunks, (t) => RESOURCE_TYPES.has(t), (r) => r.nameIndex === index);
     if (old === undefined || !res) throw new Error(`no resource #${index}`);
     if (old === name) return;
     if (res.type === RECORD_FORMAT && readFormat(res.data).parametric) {
@@ -5133,7 +5133,7 @@ export class Session implements EditSession {
       } else if (r.kind === "story") {
         this.story(r.index);
       } else {
-        const res = this.doc.recChunks.find((x) => x.nameIndex === r.index && RESOURCE_TYPES.has(x.type));
+        const res = findRecIf(this.doc.recChunks, (t) => RESOURCE_TYPES.has(t), (x) => x.nameIndex === r.index);
         if (old === undefined || !res) throw new Error(`no resource #${r.index}`);
         if (old !== r.name && res.type === RECORD_FORMAT && readFormat(res.data).parametric) {
           throw new Error(`"${old}" holds a plug-in's parameters and is named after the plug-in, so it can't be renamed`);
@@ -6661,7 +6661,7 @@ export class Session implements EditSession {
     const first = findRecOfType(this.doc.recChunks, TEXT_STYLE_TYPE, (r) => r.nameIndex !== 0);
     if (first) return this.copyResource(first, name, (d, p) => writeTextStyle(d, this.textStyleDef(p, style)), previews, false);
     // a drawing with none yet: a hatch's or gradient's header and previews (the same two sizes)
-    const tpl = this.doc.recChunks.find((r) => (r.type === HATCH || r.type === GRADIENT) && r.nameIndex !== 0);
+    const tpl = findRecIf(this.doc.recChunks, (t) => t === HATCH || t === GRADIENT, (r) => r.nameIndex !== 0);
     if (!tpl) return this.addBuiltinResource(hatchTemplate(), name, (d, p) => newTextStyle(d, this.textStyleDef(p, style)), previews);
     return this.copyResource(tpl, name, (d, p) => newTextStyle(d, this.textStyleDef(p, style)), previews, false);
   }
