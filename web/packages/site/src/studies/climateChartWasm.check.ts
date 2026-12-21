@@ -120,6 +120,20 @@ function pass(mode: "module" | "typescript"): { routed: number } {
       } catch (e) {
         if (!(e instanceof Error) || e.constructor.name !== "HandedToTypeScript") throw e;
       }
+      // the fast lane (the same frame from flat numbers, strict): the same answer to the bit when it answers
+      if (c.series.highs.length === 12 && c.series.lows.length === 12 && c.series.rain.length === 12 && (sunList === null || sunList.length === 12)) {
+        const flatFast = Float64Array.from([c.W, c.H, sunList ? 1 : 0, ...c.series.highs, ...c.series.lows, ...c.series.rain, ...(sunList ?? [])]);
+        let fastOut: unknown = null;
+        try {
+          fastOut = wasm.fast(3201, flatFast, true);
+        } catch (e) {
+          if (!(e instanceof Error) || e.constructor.name !== "HandedToTypeScript") throw e;
+        }
+        if (fastOut instanceof Float64Array) {
+          const d4 = differs(decodeClimate(fastOut), want);
+          check(d4 === null, `fast lane, ${c.label}: ${d4 ?? "same"}`);
+        }
+      }
       if (direct instanceof Float64Array) {
         answered++;
         const d3 = differs(decodeClimate(direct), want);

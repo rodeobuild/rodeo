@@ -8,6 +8,7 @@
 //   npx tsx packages/site/src/studies/sunChartWasm.check.ts </dev/null
 
 import { readFileSync } from "node:fs";
+import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "../wasm.ts";
 import { chartFrame, chartFrameTs, decodeChart, type ChartFrame, type ChartFrameInput, type SkylineBlock, type TrackPairs } from "./sunChart.ts";
 
@@ -119,6 +120,10 @@ for (let c = 0; c < 900; c++) {
   const diff = same(got, want);
   check(diff === null, `case ${c} (lat ${latitude.toFixed(2)}, ${nTracks} tracks, skyline ${input.skyline?.length ?? 0}): ${diff}`);
   check(same(chartFrame(input), want) === null, `case ${c}: the routed call answers the same`);
+  // the fast lane (the same op, numbers in and out, strict): the same answer to the bit
+  const rawFast = wasm.fast(4601, Float64Array.from(parts), true);
+  if (rawFast === NO_WASM) check(false, `case ${c}: the fast lane answers`);
+  else check(same(decodeChart(rawFast, nTracks, blocks.length >= 2), want) === null, `case ${c}: fast lane agrees`);
   cases++;
 }
 

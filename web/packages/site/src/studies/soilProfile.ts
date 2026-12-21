@@ -61,19 +61,34 @@ function labelCentres(mids: readonly number[], spacing: number, base: number): n
   return out.map((y) => y + lift);
 }
 
+/** The grass's strokes across a column of this width (two a blade): the same strokes whatever else the column holds. */
+function grassTs(width: number): [Pt, Pt][] {
+  const grass: [Pt, Pt][] = [];
+  const step = Math.max(1.1, width / 160);
+  let n = 0;
+  for (let x = step / 2; x < width; x += step, n++) {
+    const h = 1.5 + 1.0 * unit(n, 3);
+    const lean = (unit(n, 4) - 0.5) * 1.0;
+    grass.push([pt(x, 0), pt(x + lean, h)]);
+    grass.push([pt(x + step * 0.35, 0), pt(x + step * 0.35 + lean * 0.5, h * 0.7)]);
+  }
+  return grass;
+}
+
+/** The last grass made, by its column's width: the blades depend on the width alone, so a redraw at the same width keeps them. */
+let grassWidth = NaN;
+let grassKept: [Pt, Pt][] = [];
+function grassOf(width: number): [Pt, Pt][] {
+  if (width !== grassWidth) {
+    grassKept = grassTs(width);
+    grassWidth = width;
+  }
+  return grassKept;
+}
+
 /** The TypeScript body: the same values as the module's answer. */
 export function columnFrameTs(s: ColumnInput): ColumnFrame {
-  const grass: [Pt, Pt][] = [];
-  if (s.grass) {
-    const step = Math.max(1.1, s.width / 160);
-    let n = 0;
-    for (let x = step / 2; x < s.width; x += step, n++) {
-      const h = 1.5 + 1.0 * unit(n, 3);
-      const lean = (unit(n, 4) - 0.5) * 1.0;
-      grass.push([pt(x, 0), pt(x + lean, h)]);
-      grass.push([pt(x + step * 0.35, 0), pt(x + step * 0.35 + lean * 0.5, h * 0.7)]);
-    }
-  }
+  const grass: [Pt, Pt][] = s.grass ? grassTs(s.width) : [];
   const depth: [Pt, Pt][] = s.ticks.map((t) => {
     const y = -t.depth * s.mmPerMetre;
     return [pt(s.axisX, y), pt(s.axisX - (t.major ? s.tick : s.tick * 0.55), y)];
@@ -99,42 +114,33 @@ export function columnFrameTs(s: ColumnInput): ColumnFrame {
 
 /** The column's geometry: site.wasm's answer (module 51, op 5101), or columnFrameTs when the module is not in. */
 export function columnFrame(s: ColumnInput): ColumnFrame {
-  const flat: number[] = [s.width, s.mmPerMetre, s.total, s.axisX, s.tick, s.labelX, s.gap, s.blockH, s.base, s.grass ? 1 : 0, s.ticks.length];
+  // the grass is kept on this side (grassOf, by width) and not sent: the module answers the rest, the same numbers
+  const flat: number[] = [s.width, s.mmPerMetre, s.total, s.axisX, s.tick, s.labelX, s.gap, s.blockH, s.base, 0, s.ticks.length];
   for (const t of s.ticks) flat.push(t.depth, t.major ? 1 : 0);
   flat.push(s.water ? 1 : 0, s.water?.y ?? 0, s.water?.radius ?? 0, s.boundaryEnds.length - 1, ...s.boundaryEnds);
   const out = fastKept(5101, flat);
   if (out === NO_WASM) return columnFrameTs(s);
-  return decodeColumn(out, s);
+  const geo = decodeColumn(out, s);
+  return { ...geo, grass: s.grass ? grassOf(s.width) : [] };
 }
 
 /** The module's answer, decoded (see soil_column.rs for the layout). */
 export function decodeColumn(f: Float64Array, s: ColumnInput): ColumnFrame {
+  // read by index, in the module's order (no closure per number: this runs once a frame)
   let at = 0;
-  const next = (): number => f[at++]!;
   const grass: [Pt, Pt][] = [];
-  const nGrass = next();
-  for (let i = 0; i < nGrass; i++) {
-    const a = pt(next(), next());
-    const b = pt(next(), next());
-    grass.push([a, b]);
-  }
+  const nGrass = f[at++]!;
+  for (let i = 0; i < nGrass; i++, at += 4) grass.push([pt(f[at]!, f[at + 1]!), pt(f[at + 2]!, f[at + 3]!)]);
   const depth: [Pt, Pt][] = [];
-  const nDepth = next();
-  for (let i = 0; i < nDepth; i++) {
-    const a = pt(next(), next());
-    const b = pt(next(), next());
-    depth.push([a, b]);
-  }
-  const tri = [next(), next(), next(), next(), next(), next()];
-  const triangle: [Pt, Pt, Pt] | null = s.water ? [pt(tri[0]!, tri[1]!), pt(tri[2]!, tri[3]!), pt(tri[4]!, tri[5]!)] : null;
+  const nDepth = f[at++]!;
+  for (let i = 0; i < nDepth; i++, at += 4) depth.push([pt(f[at]!, f[at + 1]!), pt(f[at + 2]!, f[at + 3]!)]);
+  const triangle: [Pt, Pt, Pt] | null = s.water ? [pt(f[at]!, f[at + 1]!), pt(f[at + 2]!, f[at + 3]!), pt(f[at + 4]!, f[at + 5]!)] : null;
+  at += 6;
   const entries: ColumnEntry[] = [];
-  const nEntries = next();
-  for (let i = 0; i < nEntries; i++) {
-    const layer = next();
-    const centre = next();
-    const from = pt(next(), next());
-    const to = pt(next(), next());
-    entries.push({ layer: layer < 0 ? null : layer, centre, from, to });
+  const nEntries = f[at++]!;
+  for (let i = 0; i < nEntries; i++, at += 6) {
+    const layer = f[at]!;
+    entries.push({ layer: layer < 0 ? null : layer, centre: f[at + 1]!, from: pt(f[at + 2]!, f[at + 3]!), to: pt(f[at + 4]!, f[at + 5]!) });
   }
   return { grass, depth, triangle, entries };
 }

@@ -81,6 +81,29 @@ pub(crate) fn sector_into(out: &mut Vec<f64>, cx: f64, cy: f64, r0: f64, r1: f64
     arc_points_into(out, cx, cy, r0, start + sweep, -sweep, 3.0)
 }
 
+/// The fast lane of op 3003 (lib.rs `fast`): the same box as point_box, written into `out` from the input's numbers.
+pub fn point_box_fast(f: &[f64], out: &mut Vec<f64>) -> bool {
+    if f.len() % 2 != 0 {
+        return false;
+    }
+    let mut b: Option<[f64; 4]> = None;
+    for c in f.chunks_exact(2) {
+        let (x, y) = (c[0], c[1]);
+        if !x.is_finite() || !y.is_finite() {
+            continue;
+        }
+        b = Some(match b {
+            None => [x, y, x, y],
+            Some([x0, y0, x1, y1]) => [js::min(x0, x), js::min(y0, y), js::max(x1, x), js::max(y1, y)],
+        });
+    }
+    match b {
+        None => out.extend_from_slice(&[0.0, 0.0, 0.0, 0.0, 0.0]),
+        Some([x0, y0, x1, y1]) => out.extend_from_slice(&[1.0, x0, y0, x1, y1]),
+    }
+    true
+}
+
 /// op 3003: a flat list of x, y pairs → [found (1 or 0), x0, y0, x1, y1], the box round the finite points (bounds' add).
 fn point_box(input: &Value) -> Result<Value, String> {
     let f = match input.at(0) {

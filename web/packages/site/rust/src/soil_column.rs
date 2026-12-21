@@ -10,11 +10,24 @@
 //! paper, when on), water triangle radius r, nLayers, then the last height of each boundary (nLayers + 1 values)].
 //! Output: grass strokes (count, then x0 y0 x1 y1 each); depth strokes (count, then x0 y0 x1 y1 each); the water triangle (six
 //! numbers, zeros when off); the entries (count, then layer, label centre y, leader from x y, leader to x y each), top first.
+//! The fast lane (`fast`, same op) writes the same numbers straight into the caller's out, with no Value made.
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
+use std::cell::RefCell;
 
-use crate::soil_profile::unit;
+thread_local! {
+    /// The blades' (height, lean) by index, made once and kept between calls (a blade's values depend on its index only).
+    static BLADES: RefCell<Vec<(f64, f64)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// unit(n, b) for the blade index n (a whole number from 0) and b in 3, 4: soil_profile.rs's unit with the integers taken straight, so
+/// no float conversion is made per blade (the same hash, the same bits).
+fn unit_of(n: u32, b: u32) -> f64 {
+    let mut h: i32 = ((n + 1) as i32).wrapping_mul(374761393) ^ ((b + 7) as i32).wrapping_mul(668265263);
+    h = (h ^ ((h as u32) >> 13) as i32).wrapping_mul(1274126177);
+    ((h ^ ((h as u32) >> 16) as i32) as u32) as f64 / 4294967296.0
+}
 
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
@@ -23,16 +36,10 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     }
 }
 
-/// labelCentres: each label's centre top first, pushed down so none is closer than `spacing`; the whole set lifted back when the
-/// last falls below `base`.
-fn label_centres(mids: &[f64], spacing: f64, base: f64) -> Vec<f64> {
-    let mut out: Vec<f64> = Vec::with_capacity(mids.len());
-    for (i, &m) in mids.iter().enumerate() {
-        out.push(if i == 0 { m } else { js_min(m, out[i - 1] - spacing) });
-    }
-    let low = if out.is_empty() { 0.0 } else { out[out.len() - 1] };
-    let lift = if low < base { base - low } else { 0.0 };
-    out.iter().map(|y| y + lift).collect()
+fn number(f: &[f64], at: &mut usize) -> Result<f64, String> {
+    let v = *f.get(*at).ok_or_else(|| to_typescript("the soil column input is cut short"))?;
+    *at += 1;
+    Ok(v)
 }
 
 /// Math.min for two numbers (NaN-propagating, as the TypeScript's is).
@@ -40,17 +47,24 @@ fn js_min(a: f64, b: f64) -> f64 {
     rodeo_format::js::min(a, b)
 }
 
-fn number(f: &[f64], at: &mut usize) -> Result<f64, String> {
-    let v = *f.get(*at).ok_or_else(|| to_typescript("the soil column input is cut short"))?;
-    *at += 1;
-    Ok(v)
-}
-
 fn frame(input: &Value) -> Result<Value, String> {
     let f = match input.at(0) {
         Value::F64s(f) => f,
         _ => return Err(to_typescript("the soil column input must be a Float64Array")),
     };
+    let mut out: Vec<f64> = Vec::new();
+    frame_into(f, &mut out)?;
+    Ok(Value::F64s(out))
+}
+
+/// The fast lane (lib.rs `fast`, op 5101): the same answer as `frame`, written straight into `out` from the input's numbers.
+pub fn fast(input: &[f64], out: &mut Vec<f64>) -> bool {
+    frame_into(input, out).is_ok()
+}
+
+/// The column's answer, appended to `out` (the layout is in the header). The same operations in the same order as the
+/// TypeScript's columnFrameTs, so every number is the TypeScript's to the bit.
+fn frame_into(f: &[f64], out: &mut Vec<f64>) -> Result<(), String> {
     let mut at = 0usize;
     let w = number(f, &mut at)?;
     let k = number(f, &mut at)?;
@@ -63,51 +77,63 @@ fn frame(input: &Value) -> Result<Value, String> {
     let base = number(f, &mut at)?;
     let grass = number(f, &mut at)? != 0.0;
     let n_ticks = number(f, &mut at)? as usize;
-    let mut ticks: Vec<(f64, bool)> = Vec::with_capacity(n_ticks);
-    for _ in 0..n_ticks {
-        let d = number(f, &mut at)?;
-        let major = number(f, &mut at)? != 0.0;
-        ticks.push((d, major));
+    // the ticks stay in the input: read where the depth strokes are made
+    let ticks_at = at;
+    at += 2 * n_ticks;
+    if at > f.len() {
+        return Err(to_typescript("the soil column input is cut short"));
     }
     let water_on = number(f, &mut at)? != 0.0;
     let yw = number(f, &mut at)?;
     let r = number(f, &mut at)?;
     let n_layers = number(f, &mut at)? as usize;
-    let mut last_y: Vec<f64> = Vec::with_capacity(n_layers + 1);
-    for _ in 0..=n_layers {
-        last_y.push(number(f, &mut at)?);
+    let last_at = at;
+    at += n_layers + 1;
+    if at > f.len() {
+        return Err(to_typescript("the soil column input is cut short"));
     }
 
-    let mut out: Vec<f64> = Vec::new();
-    // the grass: a row of short blades along the top, two strokes each
+    // the grass: a row of short blades along the top, two strokes each (the count first)
     if grass {
         let step = rodeo_format::js::max(1.1, w / 160.0);
-        let mut segs: Vec<f64> = Vec::new();
+        let count_at = out.len();
+        out.push(0.0);
+        // each blade's height and lean depend on its index alone, so they are kept (BLADES) once made, not hashed again
+        let mut table = BLADES.with(|b| std::mem::take(&mut *b.borrow_mut()));
         let mut n = 0u32;
         let mut x = step / 2.0;
         while x < w {
-            let h = 1.5 + 1.0 * unit(n as f64, 3.0);
-            let lean = (unit(n as f64, 4.0) - 0.5) * 1.0;
-            segs.extend_from_slice(&[x, 0.0, x + lean, h]);
-            segs.extend_from_slice(&[x + step * 0.35, 0.0, x + step * 0.35 + lean * 0.5, h * 0.7]);
+            while n as usize >= table.len() {
+                let m = table.len() as u32;
+                table.push((1.5 + 1.0 * unit_of(m, 3), (unit_of(m, 4) - 0.5) * 1.0));
+            }
+            let (h, lean) = table[n as usize];
+            out.push(x);
+            out.push(0.0);
+            out.push(x + lean);
+            out.push(h);
+            out.push(x + step * 0.35);
+            out.push(0.0);
+            out.push(x + step * 0.35 + lean * 0.5);
+            out.push(h * 0.7);
             x += step;
             n += 1;
         }
-        out.push((segs.len() / 4) as f64);
-        out.extend_from_slice(&segs);
+        BLADES.with(|b| *b.borrow_mut() = table);
+        out[count_at] = (n * 2) as f64;
     } else {
         out.push(0.0);
     }
 
     // the depth scale's ticks: from the axis, short for the minor ones, long for the majors
-    let mut depth: Vec<f64> = Vec::with_capacity(ticks.len() * 4);
-    for &(d, major) in &ticks {
+    out.push(n_ticks as f64);
+    for t in 0..n_ticks {
+        let d = f[ticks_at + 2 * t];
+        let major = f[ticks_at + 2 * t + 1] != 0.0;
         let y = -d * k;
         let len = if major { tick } else { tick * 0.55 };
-        depth.extend_from_slice(&[axis_x, y, axis_x - len, y]);
+        out.extend_from_slice(&[axis_x, y, axis_x - len, y]);
     }
-    out.push((depth.len() / 4) as f64);
-    out.extend_from_slice(&depth);
 
     // the water table's triangle, sitting on its line at the left third
     if water_on {
@@ -118,23 +144,28 @@ fn frame(input: &Value) -> Result<Value, String> {
     }
 
     // the entries: the layers' middles, then the water table's, sorted top first (stable), with their label centres and leaders
-    let mut entries: Vec<(f64, f64, i64)> = Vec::with_capacity(n_layers + 1);
+    let mut entries: Vec<(f64, i64)> = Vec::with_capacity(n_layers + 1);
     for i in 0..n_layers {
-        let mid = (last_y[i] + last_y[i + 1]) / 2.0;
-        entries.push((mid, mid, i as i64));
+        let mid = (f[last_at + i] + f[last_at + i + 1]) / 2.0;
+        entries.push((mid, i as i64));
     }
     if water_on {
-        entries.push((yw, yw, -1));
+        entries.push((yw, -1));
     }
     entries.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    let mids: Vec<f64> = entries.iter().map(|e| e.0).collect();
-    let centres = label_centres(&mids, block_h, base);
+    // labelCentres: each centre pushed down so none is closer than blockH; the whole set lifted back when the last is below base
+    let mut centres: Vec<f64> = Vec::with_capacity(entries.len());
+    for (i, e) in entries.iter().enumerate() {
+        centres.push(if i == 0 { e.0 } else { js_min(e.0, centres[i - 1] - block_h) });
+    }
+    let low = if centres.is_empty() { 0.0 } else { centres[centres.len() - 1] };
+    let lift = if low < base { base - low } else { 0.0 };
     out.push(entries.len() as f64);
     for (j, e) in entries.iter().enumerate() {
-        let c = centres[j];
+        let c = centres[j] + lift;
         // the leader from the layer's edge (or the water table's) to its label
-        let from_y = if e.2 < 0 { yw } else { e.1 };
-        out.extend_from_slice(&[e.2 as f64, c, w, from_y, label_x - gap, c]);
+        let from_y = if e.1 < 0 { yw } else { e.0 };
+        out.extend_from_slice(&[e.1 as f64, c, w, from_y, label_x - gap, c]);
     }
-    Ok(Value::F64s(out))
+    Ok(())
 }

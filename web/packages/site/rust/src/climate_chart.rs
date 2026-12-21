@@ -48,7 +48,28 @@ fn frame(input: &Value) -> Result<Value, String> {
     let rain = list(input, 4)?;
     let sun = list(input, 5)?;
     let sun_on = number(input, 6)?;
-    let has_sun = sun_on == 1.0;
+    let mut out: Vec<f64> = Vec::new();
+    layout(w, h, highs, lows, rain, sun, sun_on == 1.0, &mut out)?;
+    Ok(Value::F64s(out))
+}
+
+/// The fast lane (lib.rs `fast`, op 3201): the same frame from numbers alone, flat: [width, height, sunOn (1 or 0), the twelve
+/// highs, the twelve lows, the twelve rains, then the twelve sunshines when sunOn is 1]. Any other length is handed back.
+pub fn fast(input: &[f64], out: &mut Vec<f64>) -> bool {
+    if input.len() < 39 {
+        return false;
+    }
+    let has_sun = input[2] == 1.0;
+    if has_sun && input.len() < 51 {
+        return false;
+    }
+    let sun: &[f64] = if has_sun { &input[39..51] } else { &[] };
+    layout(input[0], input[1], &input[3..15], &input[15..27], &input[27..39], sun, has_sun, out).is_ok()
+}
+
+/// The frame's numbers, appended to `out` (the same operations in the same order whichever way the months came in).
+#[allow(clippy::too_many_arguments)]
+fn layout(w: f64, h: f64, highs: &[f64], lows: &[f64], rain: &[f64], sun: &[f64], has_sun: bool, out: &mut Vec<f64>) -> Result<(), String> {
     if highs.len() != 12 || lows.len() != 12 || rain.len() != 12 || (has_sun && sun.len() != 12) {
         return Err(to_typescript("the months come in twelves"));
     }
@@ -69,7 +90,7 @@ fn frame(input: &Value) -> Result<Value, String> {
     let sun_top = js::max(100.0, ((js::max_of(sun) * 1.25) / 100.0).ceil() * 100.0);
     let sun_h_scale = 0.14 * w;
 
-    let mut out: Vec<f64> = vec![ts_min, ts_max, ts_step, rs_top, rs_step, sun_top, if has_sun { 1.0 } else { 0.0 }, 12.0];
+    out.extend_from_slice(&[ts_min, ts_max, ts_step, rs_top, rs_step, sun_top, if has_sun { 1.0 } else { 0.0 }, 12.0]);
     for i in 0..12 {
         out.push(map_x(i as f64 + 0.5, w));
         out.push(map_y(highs[i], ts_min, ts_max, h));
@@ -91,5 +112,5 @@ fn frame(input: &Value) -> Result<Value, String> {
             out.push((hours / sun_top) * sun_h_scale);
         }
     }
-    Ok(Value::F64s(out))
+    Ok(())
 }

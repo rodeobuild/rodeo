@@ -180,10 +180,14 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
         }
         4501 => via(shadow_plan::call(1, &Value::Arr(vec![Value::F64s(input.to_vec())])), out),
         4801 => moon_cycle::frame_into(input, out).is_ok(),
-        5101 => via(soil_column::call(1, &Value::Arr(vec![Value::F64s(input.to_vec())])), out),
+        5101 => soil_column::fast(input, out),
+        4901 => moon_year::fast(input, out),
+        4701 => sun_path::fast(input, out),
+        4601 => sun_chart::fast(input, out),
+        3201 => climate_chart::fast(input, out),
         // the draw kit: numbers in (the general call's list of numbers), numbers out
         3001 | 3002 | 3005 | 3006 => via(draw_kit::call((op % 100) as u32, &Value::Arr(input.iter().map(|&x| Value::Num(x)).collect())), out),
-        3003 => via(draw_kit::call(3, &Value::Arr(vec![Value::F64s(input.to_vec())])), out),
+        3003 => draw_kit::point_box_fast(input, out),
         _ => false,
     }
 }
