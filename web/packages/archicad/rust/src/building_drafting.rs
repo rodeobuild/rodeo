@@ -29,7 +29,7 @@ use crate::building_geom::centroid;
 use rodeo_format::wasm::to_typescript;
 use std::rc::Rc;
 use rodeo_format::{js, Obj, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// PLAN_SCALE in building.ts: a plan's drafting is drawn at this scale.
 const PLAN_SCALE: f64 = 100.0;
@@ -69,6 +69,10 @@ struct Sinks {
     views: Vec<View>,
     by_owner: HashMap<String, usize>,
     view_count: HashMap<String, f64>,
+    /// the views' own names by owner GUID (the drafting's databaseNames); a view with none is called by its label
+    names: HashMap<String, String>,
+    /// the names views have, each taken once (a second view of one name gets " 2", " 3"…)
+    taken: HashSet<String>,
     /// the plan's items, each with its storey first (item_value)
     drawing: Vec<Value>,
 }
@@ -87,11 +91,25 @@ impl Sinks {
             let index = match self.by_owner.get(&owner) {
                 Some(&i) => i,
                 None => {
-                    let label = view_name(kind_text);
-                    let n = self.view_count.get(label).copied().unwrap_or(0.0) + 1.0;
-                    self.view_count.insert(label.to_string(), n);
+                    // the view's own name when the file gives one, else a generic one numbered among the unnamed views of its kind
+                    let base = match self.names.get(&owner) {
+                        Some(own) => own.clone(),
+                        None => {
+                            let label = view_name(kind_text);
+                            let n = self.view_count.get(label).copied().unwrap_or(0.0) + 1.0;
+                            self.view_count.insert(label.to_string(), n);
+                            format!("{label} {n}")
+                        }
+                    };
+                    let mut name = base.clone();
+                    let mut k = 2;
+                    while self.taken.contains(&name) {
+                        name = format!("{base} {k}");
+                        k += 1;
+                    }
+                    self.taken.insert(name.clone());
                     let sheet = kind_text == "layout" || kind_text == "masterLayout";
-                    self.views.push(View { name: format!("{label} {n}"), sheet, items: Vec::new() });
+                    self.views.push(View { name, sheet, items: Vec::new() });
                     let i = self.views.len() - 1;
                     self.by_owner.insert(owner, i);
                     i
@@ -942,6 +960,9 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     };
     let fill_kinds: Vec<(Value, Value)> = arr(attributes.get("fills")).iter().map(|f| (f.get("index").clone(), f.get("kind").clone())).collect();
     let mut sinks = Sinks::default();
+    if let Value::Map(entries) = d.get("databaseNames") {
+        sinks.names = entries.iter().filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.as_str()?.to_string()))).collect();
+    }
     draft_lines(setup, &mut sinks, &d)?;
     draft_marks(setup, &mut sinks, &d, attributes, input.get("imageFills"))?;
     draft_zones(setup, runs, &mut sinks, &d, parts, &fill_kinds)?;

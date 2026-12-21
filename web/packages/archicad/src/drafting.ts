@@ -273,6 +273,11 @@ export interface DraftLabel extends Placement {
 export interface Drafting {
   /** owner database GUID → kind */
   readonly databases: ReadonlyMap<string, DatabaseKind>;
+  /**
+   * owner database GUID → its own name, for the views that carry one (VIEW_NAME_AT); a layout with a sheet record reads
+   * "<number> <name>" (SHEET_CLASS). A database with no name, or an empty one, is absent.
+   */
+  readonly databaseNames: ReadonlyMap<string, string>;
   readonly lines: readonly DraftLine[];
   readonly arcs: readonly DraftArc[];
   readonly polylines: readonly DraftPolyline[];
@@ -325,6 +330,18 @@ export const DATABASE_CLASSES: ReadonlyMap<string, DatabaseKind> = new Map<strin
   ["c2bb4499e6c5e440a0a96ccc782f0e90", "document3d"],
   ["ea39e33377ab9c4f874c110eb5f66f63", "hotlinkModule"],
 ]);
+
+/**
+ * Where a view database's own name is: a UTF-16 string (01 00, a u32 count of units, the units) at this offset from the
+ * payload start, the class GUID included. Measured on DEMO_26, CH03_25 and a private Archicad 23 sample (sections,
+ * elevations, worksheets, layouts, master layouts and 3D documents). Interior elevations and details are not measured
+ * (no sample has one). IES common drawings keep their name at +55 with the same prefix: not read (not a view's name here).
+ */
+export const VIEW_NAME_AT: Partial<Record<DatabaseKind, number>> = { section: 61, elevation: 61, worksheet: 61, layout: 57, masterLayout: 57, document3d: 53 };
+
+/** The sheet record of a layout (one per layout): its number as a UTF-16 string at SHEET_NUMBER_AT, then its name, then its links (the layout's GUID among them). */
+export const SHEET_CLASS = "736fb13919c440468ceb682d7a0e8ff9";
+const SHEET_NUMBER_AT = 56;
 
 /** Class GUID → class name, for the element classes read. */
 export const DRAFTING_CLASS_NAMES: ReadonlyMap<string, string> = new Map([
@@ -608,6 +625,7 @@ export function draftingFrom(raw: unknown): Drafting {
   );
   return {
     databases: r.databases as Map<string, DatabaseKind>,
+    databaseNames: r.databaseNames as Map<string, string>,
     lines: r.lines as DraftLine[],
     arcs: r.arcs as DraftArc[],
     polylines: r.polylines as DraftPolyline[],
@@ -625,6 +643,35 @@ export function draftingFrom(raw: unknown): Drafting {
   };
 }
 
+/** The views' own names by owner GUID, and each layout's sheet name ("<number> <name>") from its sheet record. */
+function databaseNamesOf(list: (cls: string) => readonly ArchicadObject[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const [cls, kind] of DATABASE_CLASSES) {
+    const at = VIEW_NAME_AT[kind];
+    if (at === undefined) continue;
+    for (const o of list(cls)) {
+      const s = utf16At(o.data, at)?.text.trim();
+      if (s) names.set(o.guid, s);
+    }
+  }
+  const layouts = new Set(list("3cafac32b8269345926cf81a205550ba").map((o) => o.guid));
+  for (const o of list(SHEET_CLASS)) {
+    const d = o.data;
+    const number = utf16At(d, SHEET_NUMBER_AT);
+    if (!number) continue;
+    const name = utf16At(d, number.end)?.text.trim() ?? "";
+    // the record's links: the layout it is for is the first of its 16-byte windows that is a layout's GUID
+    for (let p = 0; p + 16 <= d.length; p++) {
+      const layout = hex(d, p, 16);
+      if (!layouts.has(layout)) continue;
+      const sheet = [number.text.trim(), name || names.get(layout) || ""].filter(Boolean).join(" ");
+      if (sheet) names.set(layout, sheet);
+      break;
+    }
+  }
+  return names;
+}
+
 /** readDrafting in TypeScript alone (the module's fallback, and the reference its check compares with). */
 export function readDraftingTs(objects: ObjectsByClass): Drafting {
   const problems: Record<string, number> = {};
@@ -636,6 +683,7 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
 
   const databases = new Map<string, DatabaseKind>();
   for (const [cls, kind] of DATABASE_CLASSES) for (const o of list(cls)) databases.set(o.guid, kind);
+  const databaseNames = databaseNamesOf(list);
 
   function common(o: ArchicadObject, expect: ((gen: Gen) => number) | null): Common {
     const d = o.data;
@@ -886,7 +934,7 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
 
   const labels = each(LABEL, atNote, (x): DraftLabel => ({ ...x.placement, text: linkTo(x.links, K_LABEL_WORD), element: linkTo(x.links, K_LABEL_ELEM) }));
 
-  return { databases, lines, arcs, polylines, splines, fills, texts, dimensions, levelDimensions, zones, cameras, hotspots, groups, labels, problems };
+  return { databases, databaseNames, lines, arcs, polylines, splines, fills, texts, dimensions, levelDimensions, zones, cameras, hotspots, groups, labels, problems };
 }
 
 const JUSTIFY: ReadonlyMap<number, Justify> = new Map<number, Justify>([

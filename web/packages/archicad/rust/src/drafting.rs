@@ -8,7 +8,7 @@
 use crate::objects::{self, chain_layout, guid_at, hex_of, i32, u16, u32, utf16_at, byte, Guid, Object, Objects, OBJECT_DATA};
 use rodeo_format::js;
 use rodeo_format::{Obj, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A reading that the TypeScript throws `Fail` for (or a DataView's RangeError): the object is counted as a problem.
 #[derive(Debug, Clone, Copy)]
@@ -543,6 +543,59 @@ fn placement_with(x: &Common, o: Obj) -> Obj {
     p
 }
 
+/// VIEW_NAME_AT (drafting.ts): the offset from the payload start of a view database's own name (a UTF-16 string), by kind.
+fn view_name_at(kind: &str) -> Option<i64> {
+    match kind {
+        "section" | "elevation" | "worksheet" => Some(61),
+        "layout" | "masterLayout" => Some(57),
+        "document3d" => Some(53),
+        _ => None,
+    }
+}
+
+/// SHEET_CLASS (drafting.ts): the sheet record of a layout; its number is a UTF-16 string at SHEET_NUMBER_AT, then its name.
+const SHEET_CLASS: &str = "736fb13919c440468ceb682d7a0e8ff9";
+const SHEET_NUMBER_AT: i64 = 56;
+const LAYOUT_CLASS: &str = "3cafac32b8269345926cf81a205550ba";
+
+/// The views' own names by owner GUID, and each layout's sheet name ("<number> <name>") from its sheet record (drafting.ts's
+/// databaseNamesOf, to the bit).
+fn database_names_of(objects: &Objects) -> Indexed<String> {
+    let mut names: Indexed<String> = Indexed::new();
+    for (cls, kind) in DATABASE_CLASSES {
+        let Some(at) = view_name_at(kind) else { continue };
+        for o in objects.get(cls) {
+            if let Some(s) = utf16_at(o.data, at) {
+                let t = String::from_utf16_lossy(&s.text).trim().to_string();
+                if !t.is_empty() {
+                    names.set(o.guid, t);
+                }
+            }
+        }
+    }
+    let layouts: HashSet<Guid> = objects.get(LAYOUT_CLASS).iter().map(|o| o.guid).collect();
+    for o in objects.get(SHEET_CLASS) {
+        let d = o.data;
+        let Some(number) = utf16_at(d, SHEET_NUMBER_AT) else { continue };
+        let num = String::from_utf16_lossy(&number.text).trim().to_string();
+        let name = utf16_at(d, number.end).map(|s| String::from_utf16_lossy(&s.text).trim().to_string()).unwrap_or_default();
+        // the layout it is for is the first of the record's 16-byte windows that is a layout's GUID
+        for p in 0..d.len().saturating_sub(15) {
+            let layout = guid_at(d, p as i64);
+            if !layouts.contains(&layout) {
+                continue;
+            }
+            let own = if name.is_empty() { names.index(&layout).map(|i| names.vals[i].1.clone()).unwrap_or_default() } else { name.clone() };
+            let sheet = [num.as_str(), own.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<&str>>().join(" ");
+            if !sheet.is_empty() {
+                names.set(layout, sheet);
+            }
+            break;
+        }
+    }
+    names
+}
+
 /// readDrafting's result, in the form the module gives (see the module's comment).
 pub fn read_drafting(objects: &Objects) -> Value {
     let mut r = Reader { objects, dbs: Indexed::new(), problems: Vec::new() };
@@ -551,6 +604,7 @@ pub fn read_drafting(objects: &Objects) -> Value {
             r.dbs.set(o.guid, kind);
         }
     }
+    let database_names = database_names_of(objects);
 
     // the drawn part is version 3 in Archicad 25 and 4 in 26: see drafting.ts
     let lines = r.each(LINE, Some(at_drawn), |x| {
@@ -878,10 +932,12 @@ pub fn read_drafting(objects: &Objects) -> Value {
         .collect();
     let derived_list: Vec<Value> = derived.vals.iter().map(|(_, (x, y))| point(*x, *y)).collect();
     let databases = Value::Map(r.dbs.vals.iter().map(|(g, k)| (Value::Str(hex_of(g)), Value::Str((*k).to_string()))).collect());
+    let database_names_value = Value::Map(database_names.vals.iter().map(|(g, n)| (Value::Str(hex_of(g)), Value::Str(n.clone()))).collect());
     let problems = r.problems.iter().fold(Obj::new(), |o, (name, c)| o.set(name.clone(), *c));
 
     let out = Obj::new()
         .set("databases", databases)
+        .set("databaseNames", database_names_value)
         .set("lines", Value::Arr(lines.into_iter().map(Value::from).collect()))
         .set("arcs", Value::Arr(arcs.into_iter().map(Value::from).collect()))
         .set("polylines", Value::Arr(polylines.into_iter().map(Value::from).collect()))

@@ -1786,10 +1786,11 @@ export interface DraftingSinks {
   readonly sinkOf: (p: DraftPlacement) => Sink | null;
 }
 
-export function draftingSinks(setup: ArchicadSetup, draw: DraftDraw, order: { pending: DrawOrder | null }): DraftingSinks {
+export function draftingSinks(setup: ArchicadSetup, draw: DraftDraw, order: { pending: DrawOrder | null }, names: ReadonlyMap<string, string> = new Map()): DraftingSinks {
   const { storeyOf } = setup;
   const views = new Map<string, ArchicadView>();
   const viewCount = new Map<string, number>();
+  const taken = new Set<string>();
   const planSinks = new Map<number, Sink>();
   /** where a drafting item is drawn: its story's plan, or its view's layer; null for a hotlinked module's own copy */
   const sinkOf = (p: DraftPlacement): Sink | null => {
@@ -1798,10 +1799,19 @@ export function draftingSinks(setup: ArchicadSetup, draw: DraftDraw, order: { pe
     if (where && where !== "floorPlan" && p.owner) {
       let view = views.get(p.owner);
       if (!view) {
-        const label = VIEW_NAMES[where] ?? "View";
-        const n = (viewCount.get(label) ?? 0) + 1;
-        viewCount.set(label, n);
-        view = { name: `${label} ${n}`, sheet: where === "layout" || where === "masterLayout", items: [] };
+        // the view's own name when the file gives one, else a generic one numbered among the unnamed views of its kind;
+        // a name already taken gets " 2", " 3"… (two sections both called Building Section)
+        let base = names.get(p.owner);
+        if (!base) {
+          const label = VIEW_NAMES[where] ?? "View";
+          const n = (viewCount.get(label) ?? 0) + 1;
+          viewCount.set(label, n);
+          base = `${label} ${n}`;
+        }
+        let name = base;
+        for (let k = 2; taken.has(name); k++) name = `${base} ${k}`;
+        taken.add(name);
+        view = { name, sheet: where === "layout" || where === "masterLayout", items: [] };
         views.set(p.owner, view);
       }
       const items = view.items;
@@ -1981,7 +1991,7 @@ export function archicadDrafting(
   const { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker } = stage;
   // ---- drafting: on its story's plan, or in its view (a layer of its own) ---------------------------
   const d = r.drafting;
-  const { views, sinkOf } = draftingSinks(setup, draw, order);
+  const { views, sinkOf } = draftingSinks(setup, draw, order, d.databaseNames);
   draftingLines(d, setup, sinkOf, order);
   draftingMarks(d, setup, a.fills, sinkOf, order, palette, imageColors);
   for (const z of d.zones) {
