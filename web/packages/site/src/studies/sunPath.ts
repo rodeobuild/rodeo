@@ -8,7 +8,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
 import { solarSky } from "@rodeo.build/astro/astro";
 import { pt } from "../draw.ts";
-import { wasm } from "../wasm.ts";
+import { fastKept } from "../wasm.ts";
 
 export type Projection = "stereographic" | "equidistant" | "orthographic";
 
@@ -134,65 +134,82 @@ export function pathFrameTs(s: PathFrameInput): PathFrame {
 }
 
 /** The sun path's geometry: site.wasm's answer (module 47, op 4701), or pathFrameTs when the module is not in. */
-export function pathFrame(s: PathFrameInput): PathFrame {
-  const flat: number[] = [PROJECTION_CODE[s.projection], s.radius, s.north, s.latitude, s.minor ? 1 : 0, s.hourLines ? 1 : 0, s.hourFirst, s.text, s.small, s.sun ? 1 : 0, s.sun?.altitude ?? 0, s.sun?.azimuth ?? 0, s.curves.length];
-  for (const pairs of s.curves) {
-    flat.push(pairs.length);
-    for (const [dec, hour] of pairs) flat.push(dec, hour);
+/** The input's numbers, written in order into one kept array (grown when a diagram has more): no array is made per call. */
+let pathIn = new Float64Array(1024);
+let pathN = 0;
+function putPath(v: number): void {
+  if (pathN === pathIn.length) {
+    const grown = new Float64Array(pathN * 2);
+    grown.set(pathIn);
+    pathIn = grown;
   }
-  const out = wasm.call(4701, [Float64Array.from(flat)]);
-  if (out === NO_WASM) return pathFrameTs(s);
-  return decodePath(out as Float64Array, s);
+  pathIn[pathN++] = v;
 }
 
-/** The module's answer, decoded (see sun_path.rs for the layout). */
+export function pathFrame(s: PathFrameInput): PathFrame {
+  pathN = 0;
+  putPath(PROJECTION_CODE[s.projection]);
+  putPath(s.radius);
+  putPath(s.north);
+  putPath(s.latitude);
+  putPath(s.minor ? 1 : 0);
+  putPath(s.hourLines ? 1 : 0);
+  putPath(s.hourFirst);
+  putPath(s.text);
+  putPath(s.small);
+  putPath(s.sun ? 1 : 0);
+  putPath(s.sun?.altitude ?? 0);
+  putPath(s.sun?.azimuth ?? 0);
+  putPath(s.curves.length);
+  for (const pairs of s.curves) {
+    putPath(pairs.length);
+    for (const [dec, hour] of pairs) {
+      putPath(dec);
+      putPath(hour);
+    }
+  }
+  const out = fastKept(4701, pathIn.subarray(0, pathN));
+  if (out === NO_WASM) return pathFrameTs(s);
+  return decodePath(out, s);
+}
+
+/** The module's answer, decoded (see sun_path.rs for the layout): read by index, in the module's order. */
 export function decodePath(f: Float64Array, s: PathFrameInput): PathFrame {
   let at = 0;
-  const next = (): number => f[at++]!;
-  const point = (): Pt => {
-    const x = next();
-    return pt(x, next());
-  };
   const curves: Pt[][] = s.curves.map(() => {
-    const n = next();
+    const n = f[at++]!;
     const out: Pt[] = [];
-    for (let i = 0; i < n; i++) out.push(point());
+    for (let i = 0; i < n; i++, at += 2) out.push(pt(f[at]!, f[at + 1]!));
     return out;
   });
   let wash: Pt[] | null = null;
-  const washN = next();
+  const washN = f[at++]!;
   if (washN > 0) {
     wash = [];
-    for (let i = 0; i < washN; i++) wash.push(point());
+    for (let i = 0; i < washN; i++, at += 2) wash.push(pt(f[at]!, f[at + 1]!));
   }
   const rings: { altitude: number; radius: number; label: Pt }[] = [];
-  const ringN = next();
-  for (let i = 0; i < ringN; i++) {
-    const altitude = next();
-    const radius = next();
-    rings.push({ altitude, radius, label: point() });
-  }
+  const ringN = f[at++]!;
+  for (let i = 0; i < ringN; i++, at += 4) rings.push({ altitude: f[at]!, radius: f[at + 1]!, label: pt(f[at + 2]!, f[at + 3]!) });
   const spokes: PathFrame["spokes"][number][] = [];
-  const spokeN = next();
-  for (let i = 0; i < spokeN; i++) {
-    const bearing = next();
-    const major = next() === 1;
-    const spoke = next() === 1;
-    spokes.push({ bearing, major, spoke, end: point(), tickStart: point(), tickEnd: point() });
+  const spokeN = f[at++]!;
+  for (let i = 0; i < spokeN; i++, at += 9) {
+    spokes.push({
+      bearing: f[at]!,
+      major: f[at + 1] === 1,
+      spoke: f[at + 2] === 1,
+      end: pt(f[at + 3]!, f[at + 4]!),
+      tickStart: pt(f[at + 5]!, f[at + 6]!),
+      tickEnd: pt(f[at + 7]!, f[at + 8]!),
+    });
   }
-  const compass = [point(), point(), point(), point()];
+  const compass = [pt(f[at]!, f[at + 1]!), pt(f[at + 2]!, f[at + 3]!), pt(f[at + 4]!, f[at + 5]!), pt(f[at + 6]!, f[at + 7]!)];
+  at += 8;
   const degrees: { bearing: number; at: Pt }[] = [];
-  const degN = next();
-  for (let i = 0; i < degN; i++) {
-    const bearing = next();
-    degrees.push({ bearing, at: point() });
-  }
+  const degN = f[at++]!;
+  for (let i = 0; i < degN; i++, at += 3) degrees.push({ bearing: f[at]!, at: pt(f[at + 1]!, f[at + 2]!) });
   const hours: { altitude: number; azimuth: number; anchor: Pt }[] = [];
-  for (let i = 0; i < 17; i++) {
-    const altitude = next();
-    const azimuth = next();
-    hours.push({ altitude, azimuth, anchor: point() });
-  }
-  const sun = point();
+  for (let i = 0; i < 17; i++, at += 4) hours.push({ altitude: f[at]!, azimuth: f[at + 1]!, anchor: pt(f[at + 2]!, f[at + 3]!) });
+  const sun = pt(f[at]!, f[at + 1]!);
   return { curves, wash, rings, spokes, compass, degrees, hours, sun };
 }

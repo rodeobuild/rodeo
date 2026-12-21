@@ -161,9 +161,16 @@ export interface Box {
 /** The box around what `items` draw in plan (texts by their rough width); null for none. */
 export function bounds(items: readonly Item[]): Box | null {
   // every point the items reach, as a flat list of x, y pairs: the box round its finite ones is boxOf's (one call)
-  const xy: number[] = [];
+  // the points go straight into the kept typed array the module reads (boxOfKept), with no list made per call
+  let xyN = 0;
   const add = (x: number, y: number): void => {
-    xy.push(x, y);
+    if (xyN + 2 > boxIn.length) {
+      const grown = new Float64Array(boxIn.length * 2);
+      grown.set(boxIn);
+      boxIn = grown;
+    }
+    boxIn[xyN++] = x;
+    boxIn[xyN++] = y;
   };
   for (const it of items) {
     switch (it.kind) {
@@ -204,13 +211,24 @@ export function bounds(items: readonly Item[]): Box | null {
         break;
     }
   }
-  return boxOf(xy);
+  return boxOfKept(xyN);
 }
+
+/** The numbers of boxOf's call, kept between calls (grown when a list is longer). */
+let boxIn = new Float64Array(256);
 
 /** The box round the finite points of a flat list of x, y pairs (a non-finite point is left out); null for none. One call (module 30, op 3003). */
 export function boxOf(xy: readonly number[]): Box | null {
-  const out = fastKept(3003, xy);
-  if (out === NO_WASM) return boxOfTs(xy);
+  // the numbers go into the kept typed array first: the module copies a typed array in with one move, a plain list number by number
+  if (xy.length > boxIn.length) boxIn = new Float64Array(2 * xy.length);
+  for (let i = 0; i < xy.length; i++) boxIn[i] = xy[i]!;
+  return boxOfKept(xy.length);
+}
+
+/** boxOf of the first `n` numbers of the kept array (bounds writes its points there). */
+function boxOfKept(n: number): Box | null {
+  const out = fastKept(3003, boxIn.subarray(0, n));
+  if (out === NO_WASM) return boxOfTs(Array.from(boxIn.subarray(0, n)));
   const [found, x0, y0, x1, y1] = out;
   return found ? { x0: x0!, y0: y0!, x1: x1!, y1: y1! } : null;
 }

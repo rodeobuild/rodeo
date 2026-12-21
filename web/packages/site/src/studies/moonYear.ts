@@ -7,7 +7,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
 import { pt } from "../draw.ts";
-import { wasm } from "../wasm.ts";
+import { fastKept } from "../wasm.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -67,58 +67,83 @@ export function yearFrameTs(s: YearInput): YearFrame {
 }
 
 /** The year's geometry: site.wasm's answer (module 49, op 4901), or yearFrameTs when the module is not in. */
-export function yearFrame(s: YearInput): YearFrame {
-  const flat: number[] = [s.w, s.h, s.lowTop, s.lowBottom, s.start, s.end, (s.end - s.start) / DAY_MS, s.mark, s.distance ? 1 : 0, s.small];
-  flat.push(s.sun.length);
-  for (const q of s.sun) flat.push(q.ms, q.altitude);
-  flat.push(s.fulls.length);
-  for (const f of s.fulls) flat.push(f.ms, f.altitude, f.km);
-  flat.push(s.dists.length);
-  for (const d of s.dists) flat.push(d.ms, d.km);
-  flat.push(s.aps.length);
-  for (const a of s.aps) flat.push(a.ms, a.km);
-  flat.push(s.news.length, ...s.news);
-  flat.push(...s.months);
-  const out = wasm.call(4901, [Float64Array.from(flat)]);
-  if (out === NO_WASM) return yearFrameTs(s);
-  return decodeYear(out as Float64Array, s);
+/** The input's numbers, written in order into one kept array (grown when a year has more): no array is made per call. */
+let yearIn = new Float64Array(4096);
+let yearN = 0;
+function putYear(v: number): void {
+  if (yearN === yearIn.length) {
+    const grown = new Float64Array(yearN * 2);
+    grown.set(yearIn);
+    yearIn = grown;
+  }
+  yearIn[yearN++] = v;
 }
 
-/** The module's answer, decoded (see moon_year.rs for the layout). */
-export function decodeYear(f: Float64Array, s: YearInput): YearFrame {
-  let at = 0;
-  const next = (): number => f[at++]!;
-  const point = (): Pt => {
-    const x = next();
-    return pt(x, next());
-  };
-  const sunCurve: Pt[] = [];
-  const nSun = next();
-  for (let i = 0; i < nSun; i++) sunCurve.push(point());
-  const tops: Pt[] = [];
-  const nTops = next();
-  for (let i = 0; i < nTops; i++) tops.push(point());
-  const markX = next();
-  const distanceCurve: Pt[] = [];
-  const nDist = next();
-  for (let i = 0; i < nDist; i++) distanceCurve.push(point());
-  const apsides: Pt[] = [];
-  const nAps = next();
-  for (let i = 0; i < nAps; i++) apsides.push(point());
-  const fullsLow: { at: Pt; supermoon: boolean; nameY: number }[] = [];
-  const nFull = next();
-  for (let i = 0; i < nFull; i++) {
-    const x = next();
-    const y = next();
-    const supermoon = next() === 1;
-    const nameY = next();
-    fullsLow.push({ at: pt(x, y), supermoon, nameY });
+export function yearFrame(s: YearInput): YearFrame {
+  yearN = 0;
+  putYear(s.w);
+  putYear(s.h);
+  putYear(s.lowTop);
+  putYear(s.lowBottom);
+  putYear(s.start);
+  putYear(s.end);
+  putYear((s.end - s.start) / DAY_MS);
+  putYear(s.mark);
+  putYear(s.distance ? 1 : 0);
+  putYear(s.small);
+  putYear(s.sun.length);
+  for (const q of s.sun) {
+    putYear(q.ms);
+    putYear(q.altitude);
   }
-  const newX: number[] = [];
-  const nNew = next();
-  for (let i = 0; i < nNew; i++) newX.push(next());
-  const monthX: number[] = [];
-  for (let i = 0; i < 12; i++) monthX.push(next());
+  putYear(s.fulls.length);
+  for (const f of s.fulls) {
+    putYear(f.ms);
+    putYear(f.altitude);
+    putYear(f.km);
+  }
+  putYear(s.dists.length);
+  for (const d of s.dists) {
+    putYear(d.ms);
+    putYear(d.km);
+  }
+  putYear(s.aps.length);
+  for (const a of s.aps) {
+    putYear(a.ms);
+    putYear(a.km);
+  }
+  putYear(s.news.length);
+  for (const n of s.news) putYear(n);
+  for (const m of s.months) putYear(m);
+  const out = fastKept(4901, yearIn.subarray(0, yearN));
+  if (out === NO_WASM) return yearFrameTs(s);
+  return decodeYear(out, s);
+}
+
+/** The module's answer, decoded (see moon_year.rs for the layout): read by index, in the module's order. */
+export function decodeYear(f: Float64Array, s: YearInput): YearFrame {
   void s;
+  let at = 0;
+  const nSun = f[at++]!;
+  const sunCurve: Pt[] = [];
+  for (let i = 0; i < nSun; i++, at += 2) sunCurve.push(pt(f[at]!, f[at + 1]!));
+  const nTops = f[at++]!;
+  const tops: Pt[] = [];
+  for (let i = 0; i < nTops; i++, at += 2) tops.push(pt(f[at]!, f[at + 1]!));
+  const markX = f[at++]!;
+  const nDist = f[at++]!;
+  const distanceCurve: Pt[] = [];
+  for (let i = 0; i < nDist; i++, at += 2) distanceCurve.push(pt(f[at]!, f[at + 1]!));
+  const nAps = f[at++]!;
+  const apsides: Pt[] = [];
+  for (let i = 0; i < nAps; i++, at += 2) apsides.push(pt(f[at]!, f[at + 1]!));
+  const nFull = f[at++]!;
+  const fullsLow: { at: Pt; supermoon: boolean; nameY: number }[] = [];
+  for (let i = 0; i < nFull; i++, at += 4) fullsLow.push({ at: pt(f[at]!, f[at + 1]!), supermoon: f[at + 2] === 1, nameY: f[at + 3]! });
+  const nNew = f[at++]!;
+  const newX: number[] = [];
+  for (let i = 0; i < nNew; i++) newX.push(f[at++]!);
+  const monthX: number[] = [];
+  for (let i = 0; i < 12; i++) monthX.push(f[at++]!);
   return { sunCurve, tops, markX, distanceCurve, apsides, fullsLow, newX, monthX };
 }

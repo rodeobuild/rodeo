@@ -64,6 +64,17 @@ fn frame(input: &Value) -> Result<Value, String> {
         Value::F64s(f) => f,
         _ => return Err(to_typescript("the sun chart input must be a Float64Array")),
     };
+    let mut out: Vec<f64> = Vec::new();
+    frame_into(f, &mut out)?;
+    Ok(Value::F64s(out))
+}
+
+/// The fast lane (lib.rs `fast`, op 4601): the same answer as `frame`, written into the caller's `out`.
+pub fn fast(input: &[f64], out: &mut Vec<f64>) -> bool {
+    frame_into(input, out).is_ok()
+}
+
+fn frame_into(f: &[f64], out: &mut Vec<f64>) -> Result<(), String> {
     if f.len() < 5 {
         return Err(to_typescript("the sun chart input is too short"));
     }
@@ -77,7 +88,7 @@ fn frame(input: &Value) -> Result<Value, String> {
     let jump = (max - min) / 2.0;
 
     let mut at = 4usize;
-    let mut out: Vec<f64> = Vec::new();
+    out.clear();
     for _ in 0..n_tracks {
         let n = *f.get(at).ok_or_else(|| to_typescript("the sun chart input is cut short"))? as usize;
         at += 1;
@@ -89,9 +100,9 @@ fn frame(input: &Value) -> Result<Value, String> {
                 _ => return Err(to_typescript("the sun chart input is cut short")),
             };
             at += 2;
-            let s = solar_sky(dec, hour, lat);
-            if s.altitude >= 0.0 {
-                track.push((s.altitude, s.azimuth));
+            let (alt, az) = crate::sun_path::sky_of(dec, hour, lat);
+            if alt >= 0.0 {
+                track.push((alt, az));
             }
         }
         // the highest point (the first of equal altitude), where an hour is named
@@ -143,7 +154,7 @@ fn frame(input: &Value) -> Result<Value, String> {
     at += 1;
     if n_blocks < 2 {
         out.push(0.0);
-        return Ok(Value::F64s(out));
+        return Ok(());
     }
     let mut blocks: Vec<(f64, f64)> = Vec::with_capacity(n_blocks);
     for _ in 0..n_blocks {
@@ -176,5 +187,5 @@ fn frame(input: &Value) -> Result<Value, String> {
         out.push(x);
         out.push(y);
     }
-    Ok(Value::F64s(out))
+    Ok(())
 }

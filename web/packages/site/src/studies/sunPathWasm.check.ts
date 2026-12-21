@@ -8,6 +8,7 @@
 //   npx tsx packages/site/src/studies/sunPathWasm.check.ts </dev/null
 
 import { readFileSync } from "node:fs";
+import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "../wasm.ts";
 import { pathFrame, pathFrameTs, decodePath, type CurvePairs, type PathFrame, type PathFrameInput, type Projection } from "./sunPath.ts";
 
@@ -141,6 +142,10 @@ for (let c = 0; c < 700; c++) {
   const diff = same(got, want);
   check(diff === null, `case ${c} (${input.projection}, lat ${latitude.toFixed(2)}, minor ${input.minor}, hour lines ${hourLines}, sun ${sunOn}): ${diff}`);
   check(same(pathFrame(input), want) === null, `case ${c}: the routed call answers the same`);
+  // the fast lane (the same op, numbers in and out, strict): the same answer to the bit
+  const rawFast = wasm.fast(4701, Float64Array.from(flat), true);
+  if (rawFast === NO_WASM) check(false, `case ${c}: the fast lane answers`);
+  else check(same(decodePath(rawFast, input), want) === null, `case ${c}: fast lane agrees`);
   cases++;
 }
 

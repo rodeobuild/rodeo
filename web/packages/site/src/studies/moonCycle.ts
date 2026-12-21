@@ -89,28 +89,26 @@ export function cycleFrame(s: CycleInput): CycleFrame {
 
 /** The module's answer, decoded (see moon_cycle.rs for the layout). */
 export function decodeCycle(f: Float64Array, s: CycleInput): CycleFrame {
-  let at = 0;
-  const next = (): number => f[at++]!;
-  const point = (): Pt => {
-    const x = next();
-    return pt(x, next());
-  };
+  // read by index, in the module's order: eight places of 11 numbers (angle, then five points), the arrow, the date's three
+  // points and the caption (no closure per number: this runs once a redraw)
   const places: CyclePlace[] = [];
-  for (let i = 0; i < 8; i++) {
-    const angle = next();
-    const orbit = point();
-    const face = point();
-    const lineFrom = point();
-    const lineTo = point();
-    const label = point();
-    places.push({ angle, orbit, face, lineFrom, lineTo, label });
+  let at = 0;
+  for (let i = 0; i < 8; i++, at += 11) {
+    places.push({
+      angle: f[at]!,
+      orbit: pt(f[at + 1]!, f[at + 2]!),
+      face: pt(f[at + 3]!, f[at + 4]!),
+      lineFrom: pt(f[at + 5]!, f[at + 6]!),
+      lineTo: pt(f[at + 7]!, f[at + 8]!),
+      label: pt(f[at + 9]!, f[at + 10]!),
+    });
   }
-  const arrowFrom = point();
-  const arrowTo = point();
-  const moon = point();
-  const dateLineFrom = point();
-  const dateLineTo = point();
-  const caption = point();
+  const arrowFrom = pt(f[at]!, f[at + 1]!);
+  const arrowTo = pt(f[at + 2]!, f[at + 3]!);
+  const moon = pt(f[at + 4]!, f[at + 5]!);
+  const dateLineFrom = pt(f[at + 6]!, f[at + 7]!);
+  const dateLineTo = pt(f[at + 8]!, f[at + 9]!);
+  const caption = pt(f[at + 10]!, f[at + 11]!);
   const date = s.dateAngle === null ? null : { moon, lineFrom: dateLineFrom, lineTo: dateLineTo };
   return { places, arrowFrom, arrowTo, date, caption };
 }

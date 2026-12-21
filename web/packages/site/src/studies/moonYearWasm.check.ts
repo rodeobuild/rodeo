@@ -9,6 +9,7 @@
 //   npx tsx packages/site/src/studies/moonYearWasm.check.ts </dev/null
 
 import { readFileSync } from "node:fs";
+import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "../wasm.ts";
 import { decodeYear, yearFrame, yearFrameTs, type YearFrame, type YearInput } from "./moonYear.ts";
 
@@ -130,6 +131,14 @@ for (let c = 0; c < 400; c++) {
   const diff = same(got, want);
   check(diff === null, `case ${c} (${year}, ${input.sun.length} sun, ${input.fulls.length} full, ${input.dists.length} distances, distance ${input.distance}): ${diff}`);
   check(same(yearFrame(input), want) === null, `case ${c}: the routed call answers the same`);
+  // the fast lane (the same op, numbers in and out, strict): the same answer to the bit
+  const rawFast = wasm.fast(4901, Float64Array.from(flat), true);
+  if (rawFast === NO_WASM) {
+    check(false, `case ${c}: the fast lane answers`);
+  } else {
+    const diffFast = same(decodeYear(rawFast, input), want);
+    check(diffFast === null, `case ${c}: fast lane: ${diffFast}`);
+  }
   cases++;
 }
 

@@ -8,7 +8,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
 import { rev, solarSky, wrap180 } from "@rodeo.build/astro/astro";
 import { pt } from "../draw.ts";
-import { wasm } from "../wasm.ts";
+import { fastKept } from "../wasm.ts";
 
 /** A sun track's (declination, solar hour) pairs, in the order the track is drawn. */
 export type TrackPairs = readonly (readonly [number, number])[];
@@ -103,39 +103,60 @@ export function chartFrameTs(s: ChartFrameInput): ChartFrame {
   return { tracks, skyline };
 }
 
+/** The input's numbers, written in order into one kept array (grown when a chart has more): no array is made per call. */
+let chartIn = new Float64Array(1024);
+let chartN = 0;
+function putChart(v: number): void {
+  if (chartN === chartIn.length) {
+    const grown = new Float64Array(chartN * 2);
+    grown.set(chartIn);
+    chartIn = grown;
+  }
+  chartIn[chartN++] = v;
+}
+
 /** The chart's geometry: site.wasm's answer (module 46, op 4601), or chartFrameTs when the module is not in. */
 export function chartFrame(s: ChartFrameInput): ChartFrame {
-  const parts: number[] = [s.latitude, s.width, s.height, s.tracks.length];
+  chartN = 0;
+  putChart(s.latitude);
+  putChart(s.width);
+  putChart(s.height);
+  putChart(s.tracks.length);
   for (const pairs of s.tracks) {
-    parts.push(pairs.length);
-    for (const [dec, hour] of pairs) parts.push(dec, hour);
+    putChart(pairs.length);
+    for (const [dec, hour] of pairs) {
+      putChart(dec);
+      putChart(hour);
+    }
   }
   const blocks = s.skyline !== null && s.skyline.length >= 2 ? s.skyline : [];
-  parts.push(blocks.length);
-  for (const b of blocks) parts.push(b.bearing, b.altitude);
-  const out = wasm.call(4601, [Float64Array.from(parts)]);
+  putChart(blocks.length);
+  for (const b of blocks) {
+    putChart(b.bearing);
+    putChart(b.altitude);
+  }
+  const out = fastKept(4601, chartIn.subarray(0, chartN));
   if (out === NO_WASM) return chartFrameTs(s);
-  return decodeChart(out as Float64Array, s.tracks.length, s.skyline !== null && s.skyline.length >= 2);
+  return decodeChart(out, s.tracks.length, s.skyline !== null && s.skyline.length >= 2);
 }
 
 /** The module's answer, decoded (see sun_chart.rs for the layout). */
 export function decodeChart(f: Float64Array, nTracks: number, hasSkyline: boolean): ChartFrame {
+  // read by index, in the module's order (no closure per number: this runs once a redraw)
   let at = 0;
   const tracks: ChartTrack[] = [];
   for (let t = 0; t < nTracks; t++) {
-    const on = f[at++] === 1;
-    const altitude = f[at++]!;
-    const x = f[at++]!;
-    const y = f[at++]!;
+    const on = f[at] === 1;
+    const altitude = f[at + 1]!;
+    const x = f[at + 2]!;
+    const y = f[at + 3]!;
+    at += 4;
     const runCount = f[at++]!;
     const runs: Pt[][] = [];
     for (let r = 0; r < runCount; r++) {
       const count = f[at++]!;
       const run: Pt[] = [];
-      for (let i = 0; i < count; i++) {
-        run.push(pt(f[at]!, f[at + 1]!));
-        at += 2;
-      }
+      for (let i = 0; i < count; i++, at += 2) run.push(pt(f[at]!, f[at + 1]!));
       runs.push(run);
     }
     tracks.push({ top: on ? { altitude, point: pt(x, y) } : null, runs });
@@ -144,10 +165,7 @@ export function decodeChart(f: Float64Array, nTracks: number, hasSkyline: boolea
   const count = f[at++]!;
   if (hasSkyline && count > 0) {
     skyline = [];
-    for (let i = 0; i < count; i++) {
-      skyline.push(pt(f[at]!, f[at + 1]!));
-      at += 2;
-    }
+    for (let i = 0; i < count; i++, at += 2) skyline.push(pt(f[at]!, f[at + 1]!));
   }
   return { tracks, skyline };
 }
