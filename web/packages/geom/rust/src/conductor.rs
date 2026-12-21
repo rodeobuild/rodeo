@@ -2,6 +2,10 @@
 //! temperature), 2902 solveConductor (the voltage drop formula solved for the value `calc` asks for, or null when there is
 //! none), 2903 approxAwgNumber (the AWG gauge nearest an area in circular mils; 0 and below are 1/0, 2/0 and so on). Each
 //! TypeScript step is kept in the same order, with `**` as rodeo_format::js::pow and Math functions through js.
+//! The conduit sizing calculator (src/app/conduitSizing.ts) is in module 29 too: op 2904 suggestedFill (the NEC Table 1
+//! fill) and op 2905 conduitFor (the conduit a wire area needs, with the index of its trade size, or null).
+
+use std::f64::consts::PI;
 
 use rodeo_format::js;
 use rodeo_format::Value;
@@ -39,6 +43,29 @@ pub fn solve_conductor(calc: &str, phase: f64, k: f64, cm: f64, amps: f64, lengt
     }
 }
 
+/// suggestedFill: NEC Table 1's fill in percent for `wires` in `conduits`.
+pub fn suggested_fill(wires: f64, conduits: f64) -> f64 {
+    let each = (wires / js::max(1.0, conduits)).ceil();
+    if each <= 1.0 {
+        53.0
+    } else if each == 2.0 {
+        31.0
+    } else {
+        40.0
+    }
+}
+
+/// conduitFor: None when a value is out of range; else the area, the diameter and the index of the first trade size of
+/// `sizes` (their areas) whose area holds it.
+pub fn conduit_for(wire_area: f64, conduits: f64, fill: f64, sizes: &[f64]) -> Option<(f64, f64, Option<usize>)> {
+    if !(wire_area > 0.0 && conduits >= 1.0 && conduits.is_finite() && conduits.fract() == 0.0 && fill > 0.0 && fill <= 100.0) {
+        return None;
+    }
+    let area = wire_area / conduits / (fill / 100.0);
+    let hit = sizes.iter().position(|&a| a >= area);
+    Some((area, ((4.0 * area) / PI).sqrt(), hit))
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // kAt(k75, alpha, t)
@@ -55,6 +82,16 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         }
         // approxAwgNumber(cmil)
         3 => Ok(Value::from(approx_awg_number(num(input.at(0))))),
+        // suggestedFill(wires, conduits)
+        4 => Ok(Value::from(suggested_fill(num(input.at(0)), num(input.at(1))))),
+        // conduitFor(wireArea, conduits, fill, [trade areas]): null when out of range, else [area, diameter, index or -1]
+        5 => {
+            let sizes = input.at(3).nums().unwrap_or_default();
+            Ok(match conduit_for(num(input.at(0)), num(input.at(1)), num(input.at(2)), &sizes) {
+                Some((area, diameter, hit)) => Value::Nums(vec![area, diameter, hit.map_or(-1.0, |i| i as f64)]),
+                None => Value::Null,
+            })
+        }
         _ => Err(format!("no operation {own} in conductor sizing")),
     }
 }

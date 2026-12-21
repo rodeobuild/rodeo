@@ -10,6 +10,7 @@ import { h } from "./dom.ts";
 import { numberText } from "./engineeringProperties.ts";
 import { showDialog } from "./menubar.ts";
 import "./calculators.css";
+import { conduitFor, suggestedFill, type ConduitAnswer } from "@rodeo.build/geom/conduitSizing";
 
 const AWG = ["14 AWG", "12 AWG", "10 AWG", "8 AWG", "6 AWG", "4 AWG"];
 const LARGE = ["3 AWG", "2 AWG", "1 AWG", "1/0 AWG", "2/0 AWG", "3/0 AWG", "4/0 AWG", "250 kcmil", "300 kcmil", "350 kcmil", "400 kcmil", "500 kcmil"];
@@ -74,28 +75,9 @@ export const CONDUIT_TYPES: readonly ConduitType[] = [
   conduit("pvc80", "PVC Schedule 80", [0.217, 0.409, 0.688, 1.237, 1.711, 2.874, 4.119, 6.442, 8.688, 11.258, 17.855, 25.598]),
 ];
 
-/** NEC Chapter 9, Table 1's fill, in percent, for `wires` in `conduits`: as many wires as the fullest conduit holds. */
-export function suggestedFill(wires: number, conduits: number): number {
-  const each = Math.ceil(wires / Math.max(1, conduits));
-  return each <= 1 ? 53 : each === 2 ? 31 : 40;
-}
+// The fill and the conduit's maths moved to @rodeo.build/geom (conduitSizing); these names stay for the dialog and its callers.
+export { conduitFor, suggestedFill, type ConduitAnswer };
 
-export interface ConduitAnswer {
-  /** the inside area one conduit must have, sq in */
-  readonly area: number;
-  /** the inside diameter that gives it, inches */
-  readonly diameter: number;
-  /** the smallest trade size of the kind that holds it; null past its largest */
-  readonly trade: { readonly size: string; readonly metric: number; readonly area: number } | null;
-}
-
-/** The conduit that `conduits` of the kind need to share wires of `wireArea` sq in in all at `fill` percent; null when a value is out of range. */
-export function conduitFor(wireArea: number, conduits: number, fill: number, kind: ConduitType): ConduitAnswer | null {
-  if (!(wireArea > 0 && conduits >= 1 && Number.isInteger(conduits) && fill > 0 && fill <= 100)) return null;
-  const area = wireArea / conduits / (fill / 100);
-  const hit = kind.sizes.find(([, , a]) => a >= area);
-  return { area, diameter: Math.sqrt((4 * area) / Math.PI), trade: hit ? { size: hit[0], metric: hit[1], area: hit[2] } : null };
-}
 
 interface Added {
   readonly label: string;
