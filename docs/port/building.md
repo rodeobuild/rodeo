@@ -14,7 +14,7 @@ roofs' buildRoof composition after.
 ## Items
 
 - [x] ✅ **Building kit solids** — `web/packages/building/src/kit.ts` — building 3501–3511 (module 35, `rust/src/kit_ops.rs`) — `web/packages/building/src/kitWasm.check.ts` — prism, slopedPrism (heights per corner), swept, turned, volume, boundsOf, pathLength, centroid, offsetRing, cleanRing, ringArea route through the module; each keeps a `...Ts` body and a `...Wasm` strict form. Left in TS: rectRing, arcPoints, circleRing, moved, mirroredY, plan helpers, alongPath (pure, no maths worth a call)
-- [ ] ⬜ **Sanitary fixtures** — `web/src/features/building/kinds/sanitary.ts` — — — — ellipse, loft, halfEllipse, lofted, stacked (~120 lines) per redraw
+- [x] ✅ **Sanitary fixtures** — `web/src/features/building/kinds/sanitary.ts` — building 3601 (module 36, `rust/src/sanitary.rs`) — `web/packages/building/src/sanitaryWasm.check.ts` — every Type's parts and plan in one call per redraw (`web/packages/building/src/sanitaryShapes.ts`, its `...Ts` body the fallback); the mark's words stay in TS
 - [ ] ⬜ **Columns** — `web/src/features/building/kinds/column.ts` — — — — iRing, loft, profile builders (~100 lines) per redraw
 - [ ] ⬜ **Chimneys** — `web/src/features/building/kinds/chimney.ts` — — — — flueCentres, stackOutline, potFaces (~150 lines) per redraw
 - [ ] ⬜ **Beams** — `web/src/features/building/kinds/beam.ts` — — — — piece assembly, materialFor (~120 lines) per redraw
@@ -39,5 +39,6 @@ roofs' buildRoof composition after.
 ## Weak points
 
 - Building kit solids: a module call costs more than its TypeScript on a small piece. slopedPrism of 24 corners with a hole: TypeScript 0.040 ms, module 0.065 ms; swept bar with a bend: 0.003 against 0.007 ms (marshalling each call). Batch them into the kinds' one call per redraw.
+- Sanitary fixtures: the module is slower than its TypeScript on a WC: TypeScript 0.163 ms, module 0.295 ms per fixture (shower enclosure 0.021 against 0.041 ms). The cost is handing back about 400 faces as JavaScript arrays (`facesOf`-style `Array.from` per face in sanitaryFromWire); a flat array of coordinates per part would cut it. Not done yet.
 
 ## Notes
