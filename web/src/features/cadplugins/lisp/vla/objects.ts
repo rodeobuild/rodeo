@@ -37,6 +37,7 @@ import type { Interp } from "../eval.ts";
 import { aciOf, cssOf, dxfTypeOf, enameFor, handleFor, idForHandle, parseCss, renameId } from "../dxf.ts";
 import { prin1 } from "../printer.ts";
 import { fromMm, needDoc, needUi, toMm, unit, sysvar } from "../host.ts";
+import { cylinderFaces as cylinderFacesMesh, sphereFaces } from "@rodeo.build/geom/vlaMesh";
 import { runCommandArgs } from "../builtins/commands/engine.ts";
 import { distofValue, rtosText } from "../builtins/strings.ts";
 import { Cons, Ename, LispError, PickSet, Sym, VlaObject, T, checkArgs, fromArray, num, pointVal, toArray, type Val } from "../types.ts";
@@ -556,22 +557,8 @@ function setSpaceMethods(): void {
   };
   m.ADDSPHERE = (it, o, a) => {
     checkArgs(a, 2);
-    const [cx, cy, cz] = pointOf(a[0] ?? null);
     const r = num(plain(a[1] ?? null));
-    const faces: number[][] = [];
-    const rings = 8;
-    const segs = 16;
-    const P = (i: number, j: number): V3 => {
-      const lat = -Math.PI / 2 + (Math.PI * i) / rings;
-      const lon = (TAU * j) / segs;
-      return toMm(it, [cx + r * Math.cos(lat) * Math.cos(lon), cy + r * Math.cos(lat) * Math.sin(lon), cz + r * Math.sin(lat)]);
-    };
-    for (let i = 0; i < rings; i++) {
-      for (let j = 0; j < segs; j++) {
-        const f = dedupe([P(i, j), P(i, j + 1), P(i + 1, j + 1), P(i + 1, j)]);
-        if (f.length >= 3) faces.push(f.flat());
-      }
-    }
+    const faces = sphereFaces(pointOf(a[0] ?? null), r, unit(it));
     return addTo(it, o, { kind: "mesh", faces }, "AcadSolid");
   };
   m.INSERTBLOCK = (it, o, a) => {
@@ -590,50 +577,9 @@ function setSpaceMethods(): void {
   }
 }
 
-function dedupe(pts: V3[]): V3[] {
-  const out: V3[] = [];
-  for (const p of pts) {
-    const last = out[out.length - 1];
-    if (last && Math.hypot(last[0] - p[0], last[1] - p[1], last[2] - p[2]) < 1e-9) continue;
-    out.push(p);
-  }
-  if (out.length > 1) {
-    const f = out[0] as V3;
-    const l = out[out.length - 1] as V3;
-    if (Math.hypot(f[0] - l[0], f[1] - l[1], f[2] - l[2]) < 1e-9) out.pop();
-  }
-  return out;
-}
-
-/** The faces of a cylinder (or a cone, with apex) standing on its base centre: sides as quads, caps as triangles. */
+/** The faces of a cylinder (or a cone, with apex) standing on its base centre, in drawing millimetres (geom's vlaMesh, module 6502). */
 function cylinderFaces(it: Interp, base: number[], r: number, h: number, cone: boolean): number[][] {
-  const N = 24;
-  const [cx, cy, cz] = base as [number, number, number];
-  const ring = (z: number): V3[] => {
-    const out: V3[] = [];
-    for (let j = 0; j < N; j++) {
-      const t = (TAU * j) / N;
-      out.push(toMm(it, [cx + r * Math.cos(t), cy + r * Math.sin(t), cz + z]));
-    }
-    return out;
-  };
-  const bottom = ring(0);
-  const faces: number[][] = [];
-  const centre0 = toMm(it, [cx, cy, cz]);
-  const apex = toMm(it, [cx, cy, cz + h]);
-  if (cone) {
-    for (let j = 0; j < N; j++) faces.push([...(bottom[j] as V3), ...(bottom[(j + 1) % N] as V3), ...apex]);
-  } else {
-    const top = ring(h);
-    const centre1 = toMm(it, [cx, cy, cz + h]);
-    for (let j = 0; j < N; j++) {
-      const k = (j + 1) % N;
-      faces.push([...(bottom[j] as V3), ...(bottom[k] as V3), ...(top[k] as V3), ...(top[j] as V3)]);
-      faces.push([...centre1, ...(top[j] as V3), ...(top[k] as V3)]);
-    }
-  }
-  for (let j = 0; j < N; j++) faces.push([...centre0, ...(bottom[(j + 1) % N] as V3), ...(bottom[j] as V3)]);
-  return faces;
+  return cylinderFacesMesh(base, r, h, cone, unit(it));
 }
 
 /** Makes the block being built into a block definition, and puts an instance of it nowhere (the instance GuestDoc makes is erased). */

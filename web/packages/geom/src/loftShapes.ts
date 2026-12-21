@@ -85,8 +85,18 @@ function matched(curves: readonly LoftCurve[]): Point3[][] {
   return data.map((d) => params.map((t) => pointAt(d.points, d.closed, d.at, t)));
 }
 
-/** The curve as it's to be lofted: turned to run the other way, and starting a share of the way along it. */
+/** The curve as it's to be lofted: turned to run the other way, and starting a share of the way along it (op 409 in the module; alignedTs otherwise). */
 export function aligned(c: LoftCurve, reverse: boolean, startShare: number): LoftCurve {
+  const out = wasm.call(409, [Float64Array.from(c.points.flat()), c.closed, reverse, startShare]);
+  if (out === NO_WASM) return alignedTs(c, reverse, startShare);
+  const r = out as { points: number[]; closed: boolean };
+  const points: Point3[] = [];
+  for (let i = 0; i + 2 < r.points.length; i += 3) points.push([r.points[i]!, r.points[i + 1]!, r.points[i + 2]!]);
+  return { points, closed: r.closed };
+}
+
+/** aligned in TypeScript alone: the fallback where the module is not in use. */
+export function alignedTs(c: LoftCurve, reverse: boolean, startShare: number): LoftCurve {
   let points = cleaned(c);
   if (reverse) {
     // a closed curve keeps its start; an open one starts at its other end

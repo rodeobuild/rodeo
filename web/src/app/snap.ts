@@ -297,23 +297,31 @@ export class Snapper {
     // what skipped depends on: the excluded leaves, the group being edited, the preference, and the drawing
     const sig = [exclude ?? null, store.editGroupId, prefs().showOthersEditing, this.scene.document, this.scene.revision];
     let best: Hit | null = null;
-    if (this.mode === "module") {
-      const flat = this.held.points(p.x - r, p.y - r, p.x + r, p.y + r, sig, skipped);
-      if (flat === null) throw new ModuleLost();
-      for (let i = 0; i < flat.length; i += 3) {
-        const kind = KIND_NAMES[flat[i + 2]];
-        if (!on[kind]) continue;
-        best = prefer(best, hitAt(p, flat[i], flat[i + 1], kind, r));
-      }
-    } else {
-      for (const c of this.points.query(p.x - r, p.y - r, p.x + r, p.y + r)) {
-        if (skipped(c.owner) || !on[c.kind]) continue;
-        best = prefer(best, hitAt(p, c.x, c.y, c.kind, r));
-      }
-    }
     // the tangent, the crossings and the nearest points come from one query of the edges near the cursor (snapCore's edgeSnap)
     const tangent = from !== null && on.tangent;
-    if (!tangent && !on.intersection && !on.nearest) return best;
+    const wantAnswer = tangent || on.intersection || on.nearest;
+    if (this.mode === "module") {
+      // one call for the whole pointer move: the points in the window, then the edges' answer (its head's noPointHit is
+      // the module's own, from those points)
+      const head = packEdgeHead(p, r, scale, tangent ? from : null, on.intersection, on.nearest, false).subarray(0, 9);
+      const got = this.held.gesture([p.x - r, p.y - r, p.x + r, p.y + r], head, [on.end, on.mid, on.center, wantAnswer], sig, skipped);
+      if (got === null) throw new ModuleLost();
+      for (let i = 0; i < got.points.length; i += 3) {
+        const kind = KIND_NAMES[got.points[i + 2] as number];
+        if (!on[kind]) continue;
+        best = prefer(best, hitAt(p, got.points[i] as number, got.points[i + 1] as number, kind, r));
+      }
+      if (!wantAnswer) return best;
+      best = prefer(best, snapHitOf(got.answer, 0));
+      best = prefer(best, snapHitOf(got.answer, 1));
+      best = prefer(best, snapHitOf(got.answer, 2));
+      return best;
+    }
+    for (const c of this.points.query(p.x - r, p.y - r, p.x + r, p.y + r)) {
+      if (skipped(c.owner) || !on[c.kind]) continue;
+      best = prefer(best, hitAt(p, c.x, c.y, c.kind, r));
+    }
+    if (!wantAnswer) return best;
     const head = packEdgeHead(p, r, scale, tangent ? from : null, on.intersection, on.nearest, best === null);
     const out = this.edgeAnswer(p, r, head, sig, skipped);
     best = prefer(best, snapHitOf(out, 0));

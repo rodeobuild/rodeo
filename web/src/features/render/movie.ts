@@ -29,7 +29,7 @@ import type { CameraState, PaneLook, RenderMode, View3D } from "../../app/view3d
 import { RENDER_MODES } from "../../app/viewbar.ts";
 import { activePlane } from "../../app/workingPlanes.ts";
 import type { Pt, Vec3 } from "@rodeo.build/vwx";
-import { MAX_ANGLE, MIN_ANGLE, orbitPath, routeTooClose, spinPath, viewsPath, walkPath, type CameraPath, type V3 } from "./animationPath.ts";
+import { MAX_ANGLE, MIN_ANGLE, orbitPath, routeTooClose, spinPath, spinSetup, viewsPath, walkPath, type CameraPath, type V3 } from "./animationPath.ts";
 import { addAnimationPath, keepMovieSettings, movieSource, type MovieSettings } from "./animationPathObject.ts";
 import { showProgress } from "./progress.ts";
 import "./savedViewsPath.css";
@@ -91,7 +91,6 @@ const MAX_FRAME = 4096;
 /** the progress window's picture every this many frames */
 const THUMB_EVERY = 10;
 
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const rad = (deg: number): number => (deg * Math.PI) / 180;
 const deg = (r: number): number => (r * 180) / Math.PI;
 const v3 = (p: Vec3): V3 => ({ x: p[0], y: p[1], z: p[2] });
@@ -375,19 +374,10 @@ function orbitOf(view: View3D, v: PrefValues, selected: { min: Vec3; max: Vec3 }
 }
 
 function spinOf(view: View3D, box: { min: Vec3; max: Vec3 }, angle: number, aspect: number): { path: CameraPath; half: number; duration: number } {
-  const centre = box.min.map((lo, i) => (lo + box.max[i]) / 2) as unknown as Vec3;
-  const radius = Math.max(Math.hypot(...sub(box.max, box.min)) / 2, 1);
   const start = view.cameraState();
-  // far enough off that the selection's sphere fits the narrower way across the picture
-  const halfV = rad(start.fov / 2);
-  const halfH = Math.atan(Math.tan(halfV) * aspect);
-  const distance = (radius / Math.sin(Math.min(halfV, halfH))) * SPIN_MARGIN;
-  const off = sub(start.position, centre);
-  const flat = Math.hypot(off[0], off[1]);
-  const from = flat > 1e-6 ? Math.atan2(off[1], off[0]) : -Math.PI / 2;
-  // from the view's height above it (between 15° and 60°), down to as far below and back
-  const rise = Math.min(rad(60), Math.max(rad(15), Math.atan2(off[2], flat)));
-  return { path: spinPath(v3(centre), distance, deg(from), deg(rise), angle), half: start.half, duration: TURN_DURATION };
+  // the spin's camera: where it stands, how far off, the way round and the height (geom's spinSetup)
+  const s = spinSetup(box.min, box.max, start.position, start.fov, aspect, SPIN_MARGIN);
+  return { path: spinPath(s.centre, s.distance, s.from, s.rise, angle), half: start.half, duration: TURN_DURATION };
 }
 
 function activeLayerElevation(): number {

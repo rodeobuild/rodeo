@@ -277,8 +277,28 @@ export interface SurfaceData {
   readonly size: number;
 }
 
-/** What's worked out once for a surface, so following the pointer stays quick. */
+/** What's worked out once for a surface, so following the pointer stays quick (op 708 in the module; surfaceDataTs otherwise). */
 export function surfaceData(tris: ArrayLike<number>): SurfaceData {
+  const out = wasm.call(708, [Float64Array.from(tris)]);
+  if (out === NO_WASM) return surfaceDataTs(tris);
+  const f = out as { points: number[]; triangles: number[]; normals: number[]; atPoint: number[]; counts: number[]; size: number };
+  const points: Point[] = [];
+  for (let i = 0; i + 2 < f.points.length; i += 3) points.push([f.points[i]!, f.points[i + 1]!, f.points[i + 2]!]);
+  const triangles: [number, number, number][] = [];
+  for (let i = 0; i + 2 < f.triangles.length; i += 3) triangles.push([f.triangles[i]!, f.triangles[i + 1]!, f.triangles[i + 2]!]);
+  const normals: Point[] = [];
+  for (let i = 0; i + 2 < f.normals.length; i += 3) normals.push([f.normals[i]!, f.normals[i + 1]!, f.normals[i + 2]!]);
+  const atPoint: number[][] = [];
+  let at = 0;
+  for (const c of f.counts) {
+    atPoint.push(f.atPoint.slice(at, at + c));
+    at += c;
+  }
+  return { points, triangles, normals, atPoint, size: f.size };
+}
+
+/** surfaceData in TypeScript alone: the fallback where the module is not in use. */
+export function surfaceDataTs(tris: ArrayLike<number>): SurfaceData {
   const mesh = stitched(tris);
   const { points, triangles } = mesh;
   const atPoint: number[][] = points.map(() => []);
@@ -394,9 +414,19 @@ export function surfaceBendTs(data: SurfaceData, point: Point, clickNormal: Poin
   return { point, normal, bends: Math.abs(k1) >= Math.abs(k2) ? [bend(k1, d1), bend(k2, d2)] : [bend(k2, d2), bend(k1, d1)] };
 }
 
-/** The points of a circle. */
+/** The points of a circle (op 707 in the module; circlePointsTs otherwise). Runs on every pointer move while following a curve. */
 export function circlePoints(centre: Point, radius: number, axis: Point, n = 72): Point[] {
-  const u = unit(cross(axis, Math.abs(axis[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]));
+  const out = wasm.call(707, [Float64Array.from(centre), radius, Float64Array.from(axis), n]);
+  if (out === NO_WASM) return circlePointsTs(centre, radius, axis, n);
+  const f = out as number[];
+  const pts: Point[] = [];
+  for (let i = 0; i < f.length; i += 3) pts.push([f[i]!, f[i + 1]!, f[i + 2]!]);
+  return pts;
+}
+
+/** circlePoints in TypeScript alone: the fallback where the module is not in use. */
+export function circlePointsTs(centre: Point, radius: number, axis: Point, n = 72): Point[] {
+  const u =unit(cross(axis, Math.abs(axis[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]));
   const v = cross(axis, u);
   return Array.from({ length: n }, (_, i) => {
     const t = (2 * Math.PI * i) / n;

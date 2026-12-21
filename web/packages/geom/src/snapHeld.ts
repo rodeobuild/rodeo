@@ -22,6 +22,13 @@ const POINTS_OP = 1406;
 const EDGES_OP = 1407;
 const ITEMS_OP = 1408;
 const RESET_OP = 1409;
+const GESTURE_OP = 1410;
+
+/** One pointer move's candidates: the points in the window (x, y, kind per point) and op 1400's answer for the head. */
+export interface GestureAnswer {
+  readonly points: ArrayLike<number>;
+  readonly answer: ArrayLike<number>;
+}
 
 let nextKey = 1;
 
@@ -116,6 +123,31 @@ export class HeldSnaps {
     if (!this.ready(sig, skipped)) return null;
     const out = wasm.call(QUERY_OP, [this.key, head]);
     return typeof out === "number" || out === NO_WASM ? null : (out as ArrayLike<number>);
+  }
+
+  /**
+   * One pointer move in one call (op 1410): the points in the window and the answer for the head, which the module builds
+   * from `head` (x, y, r, scale, from flag, from x, from y, want intersection, want nearest) with its own noPointHit, as
+   * packEdgeHead does; `flags` are the kinds that are on (end, mid, centre) and whether an answer is wanted. Null when the
+   * module cannot answer.
+   */
+  gesture(
+    win: readonly [number, number, number, number],
+    head: ArrayLike<number>,
+    flags: readonly [boolean, boolean, boolean, boolean],
+    sig: readonly unknown[],
+    skipped: (owner: string) => boolean,
+  ): GestureAnswer | null {
+    if (!this.ready(sig, skipped)) return null;
+    const out = wasm.call(GESTURE_OP, [
+      this.key,
+      Float64Array.from(win),
+      Float64Array.from(head),
+      Float64Array.from(flags, (f) => (f ? 1 : 0)),
+    ]);
+    if (typeof out === "number" || out === NO_WASM) return null;
+    const [points, answer] = out as [ArrayLike<number>, ArrayLike<number>];
+    return { points, answer };
   }
 
   /** The points in the window, in query order, as x, y and kind (0 end, 1 mid, 2 center) per point; the skipped owners left out. Null when the module cannot answer. */

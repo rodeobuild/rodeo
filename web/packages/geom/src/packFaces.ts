@@ -39,3 +39,27 @@ export function remapFacesTs(vertexOf: ArrayLike<number> | null, count: number):
   }
   return { triangles, ids: Uint32Array.from(remap.keys()) };
 }
+
+/** The corners' positions and texture coordinates, gathered from the vertices in the order of `ids` as Float32Arrays (op 3102 in the module; gatherCornersTs otherwise). `uvs` is null when there are none. */
+export function gatherCorners(positions: ArrayLike<number>, uvs: ArrayLike<number> | null, ids: ArrayLike<number>): { positions: Float32Array; uvs: Float32Array | null } {
+  const out = wasm.call(3102, [positions, uvs === null ? 0 : 1, uvs ?? new Float32Array(0), ids]);
+  if (out === NO_WASM) return gatherCornersTs(positions, uvs, ids);
+  return out as { positions: Float32Array; uvs: Float32Array | null };
+}
+
+/** gatherCorners' TypeScript body: a vertex past the end of its list gives NaN. */
+export function gatherCornersTs(positions: ArrayLike<number>, uvs: ArrayLike<number> | null, ids: ArrayLike<number>): { positions: Float32Array; uvs: Float32Array | null } {
+  const out = new Float32Array(ids.length * 3);
+  const texs = uvs ? new Float32Array(ids.length * 2) : null;
+  for (let to = 0; to < ids.length; to++) {
+    const v = ids[to] as number;
+    out[3 * to] = positions[3 * v] as number;
+    out[3 * to + 1] = positions[3 * v + 1] as number;
+    out[3 * to + 2] = positions[3 * v + 2] as number;
+    if (uvs && texs) {
+      texs[2 * to] = uvs[2 * v] as number;
+      texs[2 * to + 1] = uvs[2 * v + 1] as number;
+    }
+  }
+  return { positions: out, uvs: texs };
+}

@@ -6,7 +6,7 @@
 
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
-use rodeo_format::Value;
+use rodeo_format::{Key, Value};
 
 type V3 = [f64; 3];
 
@@ -331,6 +331,10 @@ fn flat_curves(flat: &[f64], counts: &[f64], closes: &[f64]) -> Vec<Curve> {
 }
 
 /// A flat list of x, y, z triples as points
+fn finite(values: &[f64]) -> bool {
+    values.iter().all(|v| v.is_finite())
+}
+
 fn flat_points(flat: &[f64]) -> Vec<V3> {
     flat.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect()
 }
@@ -658,6 +662,56 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 Some((c, i, u)) => Value::Nums(vec![c as f64, i as f64, u]),
                 None => Value::Null,
             })
+        }
+        9 => {
+            // 409 aligned(flat points, closed, reverse, startShare): the curve as the loft proposes it, from its start
+            // share (aligned in TypeScript). Output { points (x y z flat), closed }. A closed reversed curve with no
+            // points is left to the TypeScript, which reads its first point of nothing.
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the points must be a Float64Array".into()),
+            };
+            let closed = matches!(input.at(1), Value::Bool(true));
+            let reverse = matches!(input.at(2), Value::Bool(true));
+            let start = input.at(3).as_f64().ok_or_else(|| "a start share must be a number".to_string())?;
+            let points0 = flat_points(&flat);
+            if !finite(&flat) || !start.is_finite() || (closed && reverse && points0.is_empty()) {
+                return Err(to_typescript("a number that is not finite, or no points to turn"));
+            }
+            let mut points = cleaned(&points0, closed);
+            if reverse {
+                points = if closed {
+                    let mut v = vec![points[0]];
+                    v.extend(points[1..].iter().rev().copied());
+                    v
+                } else {
+                    points.into_iter().rev().collect()
+                };
+            }
+            let mut out_closed = closed;
+            if closed && start > 0.0 && points.len() >= 2 {
+                let (at, _) = shares(&points, true);
+                let t = start % 1.0;
+                match at.iter().position(|&v| (v - t).abs() < 1e-4) {
+                    Some(near) => {
+                        let mut v: Vec<V3> = points[near..].to_vec();
+                        v.extend_from_slice(&points[..near]);
+                        points = v;
+                    }
+                    None => {
+                        let after = at.iter().position(|&v| v > t);
+                        let k = after.unwrap_or(points.len());
+                        let first = point_at(&points, true, &at, t);
+                        let mut v = vec![first];
+                        v.extend_from_slice(&points[k..]);
+                        v.extend_from_slice(&points[..k]);
+                        points = v;
+                    }
+                }
+                out_closed = true;
+            }
+            let flat_out: Vec<f64> = points.iter().flat_map(|p| *p).collect();
+            Ok(Value::Obj(vec![(Key::from("points"), Value::Nums(flat_out)), (Key::from("closed"), Value::Bool(out_closed))]))
         }
         _ => Err(format!("no loftShapes operation {own}")),
     }

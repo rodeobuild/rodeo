@@ -6,6 +6,8 @@
 //! lookups; its points keep the order they were pushed in.
 //!
 //! Ops: 1301 deformed(flat triangles, params, longest): stitched, cut, mapped, flat triangles out.
+//! 1314 mappedLines(flat lines, params, longest): the Deform preview's lines cut and mapped. 1315 protractor(centre,
+//! normal, size): the protractor's ring of 48 arcs and its normal line (the Deform tool's protractor).
 //! 1302 deformedAround(flat points, flat triangles, changing flags, params, longest): the cut of a face's neighbours,
 //! the points next to them mapped, the rest kept.
 //! The params are 26 numbers: 0 kind (0 twist, 1 twistFace, 2 taper, 3 bulge, 4 bend), 1 to 9 the frame's centre,
@@ -348,6 +350,16 @@ fn v3_of(v: &[f64]) -> V3 {
     [v[0], v[1], v[2]]
 }
 
+/// deformShapes.ts's unit: the vector scaled to length one, or zeros when its length is zero or not a number.
+fn unit_or_zero(a: V3) -> V3 {
+    let l = length(a);
+    if l != 0.0 && !l.is_nan() {
+        scale(a, 1.0 / l)
+    } else {
+        [0.0, 0.0, 0.0]
+    }
+}
+
 /// The module's operations of this file (see the header).
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
@@ -416,6 +428,64 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 return Err("one changing flag for each triangle, a centre and a normal".into());
             }
             Ok(Value::from(twist_face_low(&points, &tris, &flags, v3_of(&centre), v3_of(&normal))))
+        }
+        14 => {
+            // 1314 mappedLines(flat lines, params, longest): each line (a, b: six numbers) cut into at most 32 pieces no longer
+            // than longest, its piece ends mapped by the params (none: as they are). Output: six numbers per piece.
+            let lines = floats(input.at(0))?;
+            let params = floats(input.at(1))?;
+            let longest = num(input.at(2))?;
+            let sp = if params.is_empty() { None } else { Some(spec_of(&params)?) };
+            let mut out: Vec<f64> = Vec::new();
+            for c in lines.chunks_exact(6) {
+                let (a, b) = (v3_of(&c[0..3]), v3_of(&c[3..6]));
+                let pieces = js::min_of(&[32.0, js::max_of(&[1.0, (length(sub(b, a)) / longest).ceil()])]);
+                let map = |p: V3| -> V3 {
+                    match &sp {
+                        Some(s) => map_point(s, p),
+                        None => p,
+                    }
+                };
+                let mut was = map(a);
+                let mut i = 1.0f64;
+                while i <= pieces {
+                    let now = map(add(a, scale(sub(b, a), i / pieces)));
+                    out.extend_from_slice(&was);
+                    out.extend_from_slice(&now);
+                    was = now;
+                    i += 1.0;
+                }
+            }
+            Ok(Value::Nums(out))
+        }
+        15 => {
+            // 1315 protractor(centre, normal, size): the ring as 48 arcs (each arc's two ends, x y z), then the normal's
+            // line through the centre, flat. The protractor's reference and pointer lines are added by the caller.
+            let c = floats(input.at(0))?;
+            let n = floats(input.at(1))?;
+            let size = num(input.at(2))?;
+            if c.len() < 3 || n.len() < 3 {
+                return Err("a centre and a normal".into());
+            }
+            let (centre, normal) = (v3_of(&c), v3_of(&n));
+            let across = unit_or_zero(cross(if normal[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] }, normal));
+            let other = cross(normal, across);
+            let at = |a: f64| -> V3 {
+                [
+                    centre[0] + (across[0] * js::cos(a) + other[0] * js::sin(a)) * size,
+                    centre[1] + (across[1] * js::cos(a) + other[1] * js::sin(a)) * size,
+                    centre[2] + (across[2] * js::cos(a) + other[2] * js::sin(a)) * size,
+                ]
+            };
+            let mut out: Vec<f64> = Vec::with_capacity(294);
+            for i in 0..48 {
+                let (a, b) = (((i as f64) * std::f64::consts::PI) / 24.0, (((i + 1) as f64) * std::f64::consts::PI) / 24.0);
+                out.extend_from_slice(&at(a));
+                out.extend_from_slice(&at(b));
+            }
+            out.extend_from_slice(&[centre[0] - normal[0] * size, centre[1] - normal[1] * size, centre[2] - normal[2] * size]);
+            out.extend_from_slice(&[centre[0] + normal[0] * size, centre[1] + normal[1] * size, centre[2] + normal[2] * size]);
+            Ok(Value::Nums(out))
         }
         _ => Err(format!("no operation 13{:02}", own)),
     }
