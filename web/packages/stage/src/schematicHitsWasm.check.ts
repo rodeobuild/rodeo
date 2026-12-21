@@ -13,7 +13,7 @@
 import { readFileSync } from "node:fs";
 import { differ, NO_WASM } from "@rodeo.build/format";
 import type { Side, Socket } from "./ccadShapes.ts";
-import { deviceHit, deviceHitTs, type HitDevice, nearestSocket, nearestSocketTs, type SocketCandidate } from "./schematicHits.ts";
+import { deviceHit, deviceHitHeld, deviceHitTs, heldDevices, type HitDevice, nearestSocket, nearestSocketTs, type SocketCandidate } from "./schematicHits.ts";
 import { wasm } from "./wasm.ts";
 
 const bytes = readFileSync(new URL("../stage.wasm", import.meta.url));
@@ -29,6 +29,13 @@ const routedCall = wasm.call;
 wasm.call = (op, input, options) => {
   const got = routedCall(op, input, options);
   if (got !== NO_WASM) moduleAnswers.set(op, (moduleAnswers.get(op) ?? 0) + 1);
+  return got;
+};
+// the fast lane (the held device hit asks it)
+const routedFastInto = wasm.fastInto;
+wasm.fastInto = (op, input, out, strict) => {
+  const got = routedFastInto(op, input, out, strict);
+  if (got >= 0) moduleAnswers.set(op, (moduleAnswers.get(op) ?? 0) + 1);
   return got;
 };
 
@@ -107,6 +114,14 @@ for (let iter = 0; iter < 500; iter++) {
     if (got) deviceHits++;
     same(`deviceHit ${iter} q=${q}`, got, deviceHitTs(devices, p));
   }
+  // the held form: the same devices held in the module, the point sent per query (and again once the list is dropped)
+  const held = heldDevices(devices);
+  for (let q = 0; q < 12; q++) {
+    const p = pointNear(devices);
+    same(`deviceHitHeld ${iter} q=${q}`, deviceHitHeld(held, devices, p), deviceHitTs(devices, p));
+  }
+  held.drop();
+  same(`deviceHitHeld dropped ${iter}`, deviceHitHeld(held, devices, { x: 0, y: 0 }), deviceHitTs(devices, { x: 0, y: 0 }));
 }
 
 // 2. nearestSocket: candidates with near corners and tips, ties, and ones that may not take the adapter
@@ -125,9 +140,9 @@ for (let iter = 0; iter < 600; iter++) {
 }
 
 console.log(`${compared} comparisons, ${deviceHits} device hits and ${socketHits} socket picks among them, ${failures} differences`);
-const perOp = [5801, 5802].map((op) => `${op}: ${moduleAnswers.get(op) ?? 0}`).join(", ");
+const perOp = [5801, 5802, 5803].map((op) => `${op}: ${moduleAnswers.get(op) ?? 0}`).join(", ");
 console.log(`module answers by op: ${perOp}`);
-for (const op of [5801, 5802]) {
+for (const op of [5801, 5802, 5803]) {
   if (!moduleAnswers.get(op)) {
     failures++;
     console.log(`FAIL op ${op} never answered: the module was not compared`);
@@ -158,6 +173,9 @@ function timeIt(label: string, run: () => void, reps: number): void {
   const p = { x: 1500, y: 900 };
   timeIt("deviceHit 200 devices, TypeScript", () => deviceHitTs(big, p), 200);
   timeIt("deviceHit 200 devices, module", () => deviceHit(big, p), 200);
+  const heldBig = heldDevices(big);
+  timeIt("deviceHit 200 devices, held module (per call)", () => deviceHitHeld(heldBig, big, p), 200);
+  heldBig.drop();
   const cands: SocketCandidate[] = Array.from({ length: 500 }, (_, k) => ({ near: { x: k * 3.1, y: k * 1.7 }, tip: { x: k * 3.0, y: k * 1.6 }, ok: k % 5 !== 0 }));
   timeIt("nearestSocket 500 candidates, TypeScript", () => nearestSocketTs(25.4, cands), 200);
   timeIt("nearestSocket 500 candidates, module", () => nearestSocket(25.4, cands), 200);

@@ -16,8 +16,12 @@ import {
   belowRackOf,
   belowRackOfTs,
   freeAt,
+  freeAtHeld,
   freeAtTs,
+  heldItems,
+  heldTaken,
   hitEquipment,
+  hitEquipmentHeld,
   hitEquipmentTs,
   outlinesOf,
   outlinesOfTs,
@@ -128,6 +132,31 @@ for (let iter = 0; iter < 500; iter++) {
     same(`hitEquipment ${iter} q=${q}`, got, hitEquipmentTs(items, p));
   }
   same(`outlinesOf ${iter}`, outlinesOf(items), outlinesOfTs(items));
+  // the held forms: the same items and points, asked of the list the module holds (and once more after it is dropped)
+  const held = heldItems(items);
+  for (let q = 0; q < 10; q++) {
+    const i = items.length > 0 && rnd() < 0.5 ? pick(items) : null;
+    const p = i && rnd() < 0.3 ? { x: i.at.x, y: i.at.y } : { x: rnd() * 3000 - 500, y: rnd() * 3000 - 500 };
+    same(`hitEquipmentHeld ${iter} q=${q}`, hitEquipmentHeld(held, items, p), hitEquipmentTs(items, p));
+  }
+  held.drop();
+  same(`hitEquipmentHeld dropped ${iter}`, hitEquipmentHeld(held, items, { x: 0, y: 0 }), hitEquipmentTs(items, { x: 0, y: 0 }));
+}
+
+// 2b. freeAt over held rack runs: the run at `skip` left out, as the filter over the others does
+for (let iter = 0; iter < 400; iter++) {
+  const taken = makeTaken(pick([0, 1, 2, 4, 9, 30]));
+  const held = heldTaken(taken);
+  for (let q = 0; q < 12; q++) {
+    const u = pick(QUERY_U);
+    const units = pick(QUERY_UNITS);
+    const half = rnd() < 0.4;
+    const skip = taken.length > 0 && rnd() < 0.6 ? Math.floor(rnd() * taken.length) : -1;
+    const got = freeAtHeld(held, taken, u, units, half, skip);
+    if (got) freeAnswers++;
+    same(`freeAtHeld ${iter} u=${u} units=${units} half=${half} skip=${skip}`, got, freeAtTs(taken.filter((_, k) => k !== skip), u, units, half));
+  }
+  held.drop();
 }
 
 // 3. belowRack: the lowest units of the items below a rack, none at all, and fractions
@@ -139,9 +168,9 @@ for (let iter = 0; iter < 400; iter++) {
 }
 
 console.log(`${compared} comparisons, ${freeAnswers} free and ${hits} hits among them, ${failures} differences`);
-const perOp = [5701, 5702, 5703, 5704].map((op) => `${op}: ${moduleAnswers.get(op) ?? 0}`).join(", ");
+const perOp = [5701, 5702, 5703, 5704, 5707, 5708].map((op) => `${op}: ${moduleAnswers.get(op) ?? 0}`).join(", ");
 console.log(`module answers by op: ${perOp}`);
-for (const op of [5701, 5702, 5703, 5704]) {
+for (const op of [5701, 5702, 5703, 5704, 5707, 5708]) {
   if (!moduleAnswers.get(op)) {
     failures++;
     console.log(`FAIL op ${op} never answered: the module was not compared`);
@@ -170,6 +199,14 @@ function timeIt(label: string, run: () => void, reps: number): void {
   timeIt("outlinesOf 2,000 items, module", () => outlinesOf(big), 20);
   timeIt("freeAt 40 taken units, TypeScript", () => freeAtTs(taken, 20, 2, false), 2000);
   timeIt("freeAt 40 taken units, module", () => freeAt(taken, 20, 2, false), 2000);
+  // the held forms: the list held once, the query sent per call
+  const heldBig = heldItems(big);
+  const heldTakenList = heldTaken(taken);
+  timeIt("hitEquipment 2,000 items, held module (per call)", () => hitEquipmentHeld(heldBig, big, p), 50);
+  timeIt("freeAt 40 taken units, held module (per call)", () => freeAtHeld(heldTakenList, taken, 20, 2, false, -1), 2000);
+  timeIt("freeAt 40 taken units, held TypeScript (per call)", () => freeAtTs(taken.filter((_, k) => k !== -1), 20, 2, false), 2000);
+  heldBig.drop();
+  heldTakenList.drop();
 }
 
 if (failures > 0) {

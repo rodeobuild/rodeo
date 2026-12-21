@@ -15,6 +15,8 @@
 use rodeo_format::js;
 use rodeo_format::Value;
 
+use crate::held_lists;
+
 /** HEADER_ROWS in ccadShapes.ts */
 const HEADER_ROWS: f64 = 1.0;
 
@@ -96,6 +98,28 @@ fn nearest_socket(pitch: f64, cands: &[f64]) -> f64 {
         }
     }
     best.map_or(-1.0, |(k, _)| k as f64)
+}
+
+/** The held devices (fast lane, 2026-12-21, held_lists.rs module 66): the list is [devices, sockets, the devices (7 each),
+ * the sockets (2 each)], kept under its key. 5803 deviceHitHeld: [key, x, y]; answers [device index + 1, socket index + 1]
+ * (0 for none, so -1 is left for a key the module does not hold), as deviceHit's 5801 answers them. */
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        3 if input.len() == 3 => {
+            let got = held_lists::with(input[0], |list| {
+                let (n, m) = (list[0] as usize, list[1] as usize);
+                let devices = &list[2..2 + 7 * n];
+                let socks = &list[2 + 7 * n..2 + 7 * n + 2 * m];
+                let (d, k) = device_hit(devices, socks, (input[1], input[2]));
+                (d + 1.0, k + 1.0)
+            });
+            let (d, k) = got.unwrap_or((held_lists::NOT_HELD, held_lists::NOT_HELD));
+            out.push(d);
+            out.push(k);
+            true
+        }
+        _ => false,
+    }
 }
 
 /** The module's operations for schematicHits.ts (module 58). */

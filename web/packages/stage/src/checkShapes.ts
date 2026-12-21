@@ -4,6 +4,7 @@
 // rust/src/check_shapes.rs) takes the numbers; the ...Ts functions are the bodies that run without it.
 
 import { NO_WASM } from "@rodeo.build/format";
+import { HeldList } from "./heldList.ts";
 import { wasm } from "./wasm.ts";
 
 /** A point, mm. */
@@ -58,6 +59,25 @@ export function grownTs(outline: readonly Point2[], by: number): Point2[] {
 export function renumberIndexes(points: readonly Point2[], direction: RenumberDirection): number[] {
   const flat = Float64Array.from(points.flatMap((p) => [p.x, p.y]));
   const got = wasm.call(6003, [flat, Float64Array.of(DIRECTION_CODE[direction])]);
+  if (got === NO_WASM) return renumberIndexesTs(points, direction);
+  return Array.from(got as Float64Array);
+}
+
+/** The points as the module's held list (x and y each, in order); made only when the module first holds it. */
+export function heldPoints(points: readonly Point2[]): HeldList {
+  return new HeldList(() => {
+    const flat = new Float64Array(2 * points.length);
+    points.forEach((p, k) => {
+      flat[2 * k] = p.x;
+      flat[2 * k + 1] = p.y;
+    });
+    return flat;
+  });
+}
+
+/** renumberIndexes over held points (heldPoints of `points`): only the direction is sent. Falls back to the TypeScript body. */
+export function renumberIndexesHeld(held: HeldList, points: readonly Point2[], direction: RenumberDirection): number[] {
+  const got = held.callWith(6004, Float64Array.of(DIRECTION_CODE[direction]));
   if (got === NO_WASM) return renumberIndexesTs(points, direction);
   return Array.from(got as Float64Array);
 }

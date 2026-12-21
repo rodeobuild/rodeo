@@ -29,7 +29,8 @@ import { roomIdAt } from "./layoutRoom.ts";
 import { EAR, equipmentSolid, firstFreeSlot, firstFreeUnit, FRAME_TYPES, frameFront, frameSolid, mountFace, MOUNTINGS, PSU_SIDES, runRect, SLOT_DIRECTIONS, slotRun, slotsSolid, unitAt, type FaceRect, type FrameType, type Mounting, type PsuSide, type SlotDirection } from "@rodeo.build/stage/rackShapes";
 import { devicesNamed, devicesOn, equipmentFor, renameDevice, setDeviceData, slotSocket, socketNamesOf } from "./schematic.ts";
 import { startStageWasm } from "../../../app/stageWasm.ts";
-import { belowRackOf, freeAt as freeAtKernel, hitEquipment, outlinesOf, type PlannedItem } from "@rodeo.build/stage/connectcadEquipment";
+import { belowRackOf, freeAt as freeAtKernel, freeAtHeld, heldItems, heldTaken, hitEquipmentHeld, outlinesOf, type PlannedItem, type TakenUnits } from "@rodeo.build/stage/connectcadEquipment";
+import type { HeldList } from "@rodeo.build/stage/heldList";
 
 export const EQUIPMENT_ITEM = "Rodeo Equipment Item";
 export const RACK_FRAME = "Rodeo Rack Frame";
@@ -159,10 +160,28 @@ function itemOf(doc: VwxDocument, id: string): Item | null {
   return rec && layerId ? { id, layerId, format: rec.format, frame: rec.name === RACK_FRAME, value: (field) => rec.fields.find((f) => f.name === field)?.value } : null;
 }
 
+/**
+ * What the drawing's equipment reads, kept while its revision holds (VwxDocument.revision: it goes up on every change that
+ * can alter what the drawing's objects or their fields read, and a read never changes it). Each builder below is a pure
+ * function of the drawing; the lists are not changed by their callers (they only read them).
+ */
+function memoOf<T>(cache: WeakMap<VwxDocument, { rev: number; value: T }>, doc: VwxDocument, build: () => T): T {
+  const rev = doc.revision();
+  const hit = cache.get(doc);
+  if (hit && hit.rev === rev) return hit.value;
+  const value = build();
+  cache.set(doc, { rev, value });
+  return value;
+}
+
+const itemsCache = new WeakMap<VwxDocument, { rev: number; value: Item[] }>();
+
 /** The drawing's equipment items and rack frames. */
 export function itemsIn(doc: VwxDocument): Item[] {
-  if (!doc.hasPluginFormat(EQUIPMENT_ITEM) && !doc.hasPluginFormat(RACK_FRAME)) return [];
-  return doc.layers().flatMap((l) => doc.objects(l.id).flatMap((o) => (o.type === PLUGIN ? [itemOf(doc, o.id)].filter((i): i is Item => !!i) : [])));
+  return memoOf(itemsCache, doc, () => {
+    if (!doc.hasPluginFormat(EQUIPMENT_ITEM) && !doc.hasPluginFormat(RACK_FRAME)) return [];
+    return doc.layers().flatMap((l) => doc.objects(l.id).flatMap((o) => (o.type === PLUGIN ? [itemOf(doc, o.id)].filter((i): i is Item => !!i) : [])));
+  });
 }
 
 const str = (v: RecordValue | undefined): string => (v === undefined ? "" : String(v));
@@ -270,11 +289,41 @@ function freeSlot(doc: VwxDocument, rack: string, mounting: Mounting, count: num
   return null;
 }
 
-/** The units taken in a rack on one side by the other items and frames there (not the modules in frames). */
-function takenIn(doc: VwxDocument, rackId: string, mounting: Mounting, except: string): { u: number; units: number; half: boolean; id: string }[] {
-  return itemsIn(doc)
-    .filter((o) => o.id !== except && str(o.value(FIELD.rack)).trim() === rackId && mountingOf((f) => o.value(f)) === mounting && !frameOf(doc, valuesOf(o)))
+/** A rack side's taken units (every item and frame there, not the modules in frames), held in the module while the drawing's revision holds. */
+interface TakenSide {
+  readonly taken: (TakenUnits & { readonly id: string })[];
+  /** the index of each id's run (ids that name two runs are in `twice`) */
+  readonly index: Map<string, number>;
+  readonly twice: Set<string>;
+  readonly held: HeldList;
+}
+const takenCache = new WeakMap<VwxDocument, { rev: number; sides: Map<string, TakenSide> }>();
+
+function takenSide(doc: VwxDocument, rackId: string, mounting: Mounting): TakenSide {
+  const rev = doc.revision();
+  let hit = takenCache.get(doc);
+  if (!hit || hit.rev !== rev) {
+    for (const s of hit?.sides.values() ?? []) s.held.drop();
+    hit = { rev, sides: new Map() };
+    takenCache.set(doc, hit);
+  }
+  const key = `${rackId}\u0000${mounting}`;
+  const found = hit.sides.get(key);
+  if (found) return found;
+  const taken = itemsIn(doc)
+    .filter((o) => str(o.value(FIELD.rack)).trim() === rackId && mountingOf((f) => o.value(f)) === mounting && !frameOf(doc, valuesOf(o)))
     .map((o) => ({ u: Math.round(numOf(o.value(FIELD.rackU))), units: Math.max(1, Math.round(numOf(o.value(FIELD.ru)))), half: o.value(FIELD.rackWidth) === "Half", id: o.id }));
+  const index = new Map<string, number>();
+  const twice = new Set<string>();
+  taken.forEach((t, k) => (index.has(t.id) ? twice.add(t.id) : index.set(t.id, k)));
+  const side: TakenSide = { taken, index, twice, held: heldTaken(taken) };
+  hit.sides.set(key, side);
+  return side;
+}
+
+/** The units taken in a rack on one side by the other items and frames there (not the modules in frames), but `except`'s. */
+function takenIn(doc: VwxDocument, rackId: string, mounting: Mounting, except: string): { u: number; units: number; half: boolean; id: string }[] {
+  return takenSide(doc, rackId, mounting).taken.filter((t) => t.id !== except);
 }
 
 /** The unit an item `units` tall goes in at in a rack: the highest free one, a half-width one sharing a unit with one other half-width one. */
@@ -288,7 +337,10 @@ function freeUnit(doc: VwxDocument, rack: string, mounting: Mounting, units: num
 
 /** Whether units `u` up are free on a side of a rack for an item. */
 function freeAt(doc: VwxDocument, rackId: string, mounting: Mounting, u: number, units: number, half: boolean, except: string): boolean {
-  return freeAtKernel(takenIn(doc, rackId, mounting, except), u, units, half);
+  const side = takenSide(doc, rackId, mounting);
+  // the item's own run is left out by its index in the held list (two runs under one id take the filter instead)
+  if (side.twice.has(except)) return freeAtKernel(takenIn(doc, rackId, mounting, except), u, units, half);
+  return freeAtHeld(side.held, side.taken, u, units, half, side.index.get(except) ?? -1);
 }
 
 /** Where an item with values `v` goes in rack `rack` (its object), or stands alone at its own pose. */
@@ -870,15 +922,34 @@ export function setAdapterSlots(s: EditSession, id: string, slots: readonly Adap
   apply(s, id, planFor(s, now, {}, false));
 }
 
-/** The equipment whose outline in plan takes in `p` (its outline too): an item before a rack frame it's in, the smallest when several do (modular equipment in its frame); null for none. */
-export function equipmentAt(doc: VwxDocument, p: Pt): { id: string; frame: boolean; ring: Pt[] } | null {
+/** Each item with its placement and depth, and its plan form (items), kept while the drawing's revision holds; held is the items' numbers in the module. */
+interface Planned {
+  readonly found: readonly { readonly i: Item; readonly at: Placement; readonly depth: number }[];
+  readonly items: PlannedItem[];
+  readonly held: HeldList;
+}
+const plannedCache = new WeakMap<VwxDocument, { rev: number; value: Planned }>();
+
+function plannedIn(doc: VwxDocument): Planned {
+  const rev = doc.revision();
+  const hit = plannedCache.get(doc);
+  if (hit && hit.rev === rev) return hit.value;
+  hit?.value.held.drop();
   const found = itemsIn(doc).map((i) => {
     const v = valuesOf(i);
     const at = placementOf(doc, i.id, v, rackNamed(doc, str(v(FIELD.rack)).trim()));
     return { i, at, depth: numOf(v(FIELD.depth)) };
   });
-  const planned: PlannedItem[] = found.map(({ i, at, depth }) => ({ at: at.at, angle: at.angle, width: at.width, depth, frame: i.frame }));
-  const k = hitEquipment(planned, p);
+  const items: PlannedItem[] = found.map(({ i, at, depth }) => ({ at: at.at, angle: at.angle, width: at.width, depth, frame: i.frame }));
+  const value: Planned = { found, items, held: heldItems(items) };
+  plannedCache.set(doc, { rev, value });
+  return value;
+}
+
+/** The equipment whose outline in plan takes in `p` (its outline too): an item before a rack frame it's in, the smallest when several do (modular equipment in its frame); null for none. */
+export function equipmentAt(doc: VwxDocument, p: Pt): { id: string; frame: boolean; ring: Pt[] } | null {
+  const { found, items, held } = plannedIn(doc);
+  const k = hitEquipmentHeld(held, items, p);
   if (k < 0) return null;
   // the outline of the one it's on: its width across its middle, back into its depth
   const { i, at, depth } = found[k];
@@ -895,7 +966,12 @@ export const adapterSlotEditor = { open: (_id: string): void => {} };
  * rack it's in (by object; "" for none) and its middle's height above the floor (none for equipment
  * below a rack), mm.
  */
+const spotsCache = new WeakMap<VwxDocument, { rev: number; value: Map<string, EquipmentSpot[]> }>();
 export function equipmentSpots(doc: VwxDocument): Map<string, EquipmentSpot[]> {
+  return memoOf(spotsCache, doc, () => spotsBuild(doc));
+}
+
+function spotsBuild(doc: VwxDocument): Map<string, EquipmentSpot[]> {
   const out = new Map<string, EquipmentSpot[]>();
   const named = itemsIn(doc).flatMap((i) => {
     const v = valuesOf(i);

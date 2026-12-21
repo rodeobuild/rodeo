@@ -40,10 +40,13 @@
 //! sweep, moveMatrix, spikes and rectangleOf.
 //! Module 55 is magicSheet.ts's layout numbers (5501 to 5504, in magic_sheet.rs): dotsOf, clearSpot, boxOf's core and the rows.
 //! Module 58 is schematicHits.ts's hit tests (5801 and 5802, in schematic_hits.rs): deviceHit and nearestSocket.
-//! Module 57 is connectcadEquipment.ts's sums (5701 to 5704, in connectcad_equipment.rs): freeAt, hitEquipment, outlinesOf, belowRack.
+//! Module 57 is connectcadEquipment.ts's sums (5701 to 5704, in connectcad_equipment.rs): freeAt, hitEquipment, outlinesOf, belowRack;
+//! its held forms are 5707 (hit) and 5708 (freeAt) over module 66's held lists (6601 hold, 6602 drop, in held_lists.rs).
+//! Module 58's deviceHit has a held fast form at 5803; module 60's renumberOrder has a held form at 6004.
 //! Module 56 is patchPlan.ts's wizard maps (5601 to 5605, in patch_plan.rs): conflictPairs, universeUsed, planPlace, unitNumbers, channelNumbers.
 //! Module 54 is dmxPatch.ts's patch sums (5401 to 5405, in dmx_patch.rs): patchIssues, universeCells, patchRun, freeStart and nextConflict.
 
+pub mod held_lists;
 pub mod beam_loads;
 pub mod cable_length;
 pub mod coverage_image;
@@ -190,6 +193,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         56 => patch_plan::call(own, &input),
         // connectcadEquipment.ts's sums: freeAt, hitEquipment, outlinesOf and belowRack (5701 to 5704, in connectcad_equipment.rs)
         57 => connectcad_equipment::call(own, &input),
+        66 => held_lists::call(own, &input),
         // schematic.ts's hit tests: deviceHit and nearestSocket (5801 and 5802, in schematic_hits.rs)
         58 => schematic_hits::call(own, &input),
         // labelSheet.ts's sheet sums: labelPlaces, sheetFlags and pageOutlines (5901 to 5903, in label_sheet.rs)
@@ -274,7 +278,8 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
                 out.push(connectcad_equipment::below_rack(input));
                 true
             }
-            _ => false,
+            // hitHeld (5707) and freeHeld (5708): the held forms, the list kept under its key in module 66
+            _ => connectcad_equipment::fast(own, input, out),
         },
         // ringAround (6001): the centre x and y, the radius, the count
         60 if own == 1 && input.len() == 4 => {
@@ -284,6 +289,7 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
         // the two number loops of the audit: the flat ranges, the flat pieces
         62 if own == 1 || own == 2 => via(audit_numbers::call, own, vec![Value::F64s(input.to_vec())], out),
         // beamShape (6301) and the MVR UUID hashes (6401): the numbers, flat
+        58 => schematic_hits::fast(own, input, out),
         63 if own == 1 => push_value(beam_shape::beam_shape(input), out),
         64 if own == 1 => push_value(mvr_hash::uuid_hashes(input), out),
         _ => false,

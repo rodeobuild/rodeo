@@ -20,7 +20,7 @@
 // a device up and transfers its sockets, make, model, physical and location data, class, attributes
 // and (asked) records onto others (transferShapes.ts).
 
-import type { Attributes, ByClassGroup, EditSession, NewShape, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
+import type { Attributes, ByClassGroup, EditSession, NewShape, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { transferredSockets, type MissingSockets } from "@rodeo.build/stage/transferShapes";
 import { endKey, type DrawnCircuit } from "@rodeo.build/stage/listShapes";
 import { kindKey, type DeviceColumn, type DevicePlan, type HadDevice, type ListedDevice } from "@rodeo.build/stage/deviceListShapes";
@@ -88,7 +88,8 @@ import { DA_DEFAULTS, DA_WIDTH, daCarries, daDescription, daSockets, daTypeOf, n
 import { afterPort, connectorPort, connectorSockets, groupOf, linkedThrough, MAX_PORTS, nextConnectorPorts, nextPorts, PANEL_PREFIX, panelPlaceOf, rowsLost, PANEL_WIDTH, panelCarries, panelName, panelSockets, panelSize, panelTag, panelTypeOf, panelTypes, portKey, portsIn, type PanelKind, type PanelType, type PortPlace } from "@rodeo.build/stage/panelShapes";
 import { arrayNames, arrayPlaces, EXTERNAL_WIDTH, externalOutline, externalSockets, FACINGS, type ExternalField, type ExternalFields, type Facing } from "@rodeo.build/stage/externalShapes";
 import { startStageWasm } from "../../../app/stageWasm.ts";
-import { deviceHit, nearestSocket, type SocketCandidate } from "@rodeo.build/stage/schematicHits";
+import { deviceHitHeld, heldDevices, nearestSocket, type SocketCandidate } from "@rodeo.build/stage/schematicHits";
+import type { HeldList } from "@rodeo.build/stage/heldList";
 
 export const DEVICE = "Rodeo Device";
 export const CIRCUIT = "Rodeo Circuit";
@@ -302,8 +303,41 @@ export function deviceOf(s: EditSession, id: string): Device | null {
   return { rec, kind, at, angle: s.pluginAngle(id), pitch, box, sockets, name, tag: str(rec.value(DEV.tag)) || name };
 }
 
+/**
+ * The devices on each layer (and on every layer), kept while the drawing's revision holds (VwxDocument.revision): devicesOn
+ * is a pure read of the drawing (its layers' scales are the drawing's too). `held` is the layer's devices in the module,
+ * made on the first pointer query and dropped when the list is replaced.
+ */
+interface DeviceList {
+  readonly devices: Device[];
+  held: HeldList | null;
+}
+const devicesCache = new WeakMap<VwxDocument, { rev: number; lists: Map<string, DeviceList> }>();
+
+function deviceListOf(s: EditSession, layerId: string | undefined): DeviceList {
+  const rev = s.doc.revision();
+  let entry = devicesCache.get(s.doc);
+  if (!entry || entry.rev !== rev) {
+    for (const l of entry?.lists.values() ?? []) l.held?.drop();
+    entry = { rev, lists: new Map() };
+    devicesCache.set(s.doc, entry);
+  }
+  const key = layerId ?? "";
+  let list = entry.lists.get(key);
+  if (!list) {
+    list = { devices: devicesBuild(s, layerId), held: null };
+    entry.lists.set(key, list);
+  }
+  return list;
+}
+
 /** The devices on a layer, or on every layer. */
 export function devicesOn(s: EditSession, layerId?: string): Device[] {
+  return deviceListOf(s, layerId).devices;
+}
+
+/** The devices on a layer (or every layer), read from the drawing: devicesOn's list, not kept. */
+function devicesBuild(s: EditSession, layerId?: string): Device[] {
   if (![DEVICE, DA, PANEL, EXTERNAL, ADAPTER].some((name) => s.doc.hasPluginFormat(name))) return [];
   const out: Device[] = [];
   for (const layer of s.doc.layers()) {
@@ -334,8 +368,10 @@ export function endOf(d: Device, socket: Socket): End {
 
 /** The device under a point on a layer, topmost first, and its socket there if any. */
 export function deviceAt(s: EditSession, layerId: string, p: Pt): { device: Device; socket: Socket | null } | null {
-  const devices = devicesOn(s, layerId);
-  const hit = deviceHit(devices, p);
+  const list = deviceListOf(s, layerId);
+  list.held ??= heldDevices(list.devices);
+  const devices = list.devices;
+  const hit = deviceHitHeld(list.held, devices, p);
   if (!hit) return null;
   const device = devices[hit.device];
   return { device, socket: hit.socket < 0 ? null : device.sockets[hit.socket] };

@@ -5,6 +5,7 @@
 // functions are the bodies that run without it.
 
 import { NO_WASM } from "@rodeo.build/format";
+import { HeldList } from "./heldList.ts";
 import { wasm } from "./wasm.ts";
 
 /** EAR in rackShapes.ts: how far an item's outline reaches out in front of its frame. */
@@ -81,6 +82,74 @@ export function hitEquipment(items: readonly PlannedItem[], p: Point2): number {
   const got = wasm.fastNumber(5702, flat);
   if (got === NO_WASM) return hitEquipmentTs(items, p);
   return got;
+}
+
+/**
+ * The items as the module's held list (eight numbers each: the placement, width, depth, the frame flag, then the cos and sin
+ * of the item's turn as hitEquipmentTs takes them, so the module does no trigonometry per query). Made only when the module
+ * first holds the list.
+ */
+function itemNumbers(items: readonly PlannedItem[]): Float64Array {
+  const flat = new Float64Array(8 * items.length);
+  items.forEach((i, k) => {
+    const t = (-i.angle * Math.PI) / 180;
+    flat[8 * k] = i.at.x;
+    flat[8 * k + 1] = i.at.y;
+    flat[8 * k + 2] = i.angle;
+    flat[8 * k + 3] = i.width;
+    flat[8 * k + 4] = i.depth;
+    flat[8 * k + 5] = i.frame ? 1 : 0;
+    flat[8 * k + 6] = Math.cos(t);
+    flat[8 * k + 7] = Math.sin(t);
+  });
+  return flat;
+}
+
+/** The taken units as the module's held list (freeAt's numbers, three each). */
+function takenNumbers(taken: readonly TakenUnits[]): Float64Array {
+  const flat = new Float64Array(3 * taken.length);
+  taken.forEach((t, k) => {
+    flat[3 * k] = t.u;
+    flat[3 * k + 1] = t.units;
+    flat[3 * k + 2] = t.half ? 1 : 0;
+  });
+  return flat;
+}
+
+/** A cached item list, held in the module: its HeldList is kept as long as the list is (its owner drops it when it is replaced). */
+export function heldItems(items: readonly PlannedItem[]): HeldList {
+  return new HeldList(() => itemNumbers(items));
+}
+
+/** A cached rack's taken units, held in the module (as heldItems). */
+export function heldTaken(taken: readonly TakenUnits[]): HeldList {
+  return new HeldList(() => takenNumbers(taken));
+}
+
+const HIT_IN = new Float64Array(3);
+const FREE_IN = new Float64Array(5);
+
+/** hitEquipment over a held list (heldItems of `items`): the point's query alone is sent. Falls back to the TypeScript body. */
+export function hitEquipmentHeld(list: HeldList, items: readonly PlannedItem[], p: Point2): number {
+  HIT_IN[1] = p.x;
+  HIT_IN[2] = p.y;
+  const got = list.ask(5707, HIT_IN); // the module answers the index plus one (0 for none)
+  if (got === NO_WASM) return hitEquipmentTs(items, p);
+  return got - 1;
+}
+
+/**
+ * freeAt over a held rack list (heldTaken of `taken`), with the run at index `skip` left out (-1 for none): the query alone
+ * is sent. Falls back to the TypeScript body over the same runs.
+ */
+export function freeAtHeld(list: HeldList, taken: readonly TakenUnits[], u: number, units: number, half: boolean, skip: number): boolean {
+  FREE_IN[1] = u;
+  FREE_IN[2] = units;
+  FREE_IN[3] = half ? 1 : 0;
+  FREE_IN[4] = skip;
+  const got = list.ask(5708, FREE_IN);
+  if (got === NO_WASM) return freeAtTs(taken.filter((_, k) => k !== skip), u, units, half);
+  return got === 1;
 }
 
 export function hitEquipmentTs(items: readonly PlannedItem[], p: Point2): number {
