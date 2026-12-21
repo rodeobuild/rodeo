@@ -185,3 +185,71 @@ export function cylinderText(version: number): string {
   s.add("tr", "transform", transformFields(), false);
   return s.text();
 }
+
+/**
+ * A body of `count` prisms in a row along x, 3 apart, each of `sides` flat sides round its own axis (radius 1, height 2)
+ * with flat caps, the first at x = `shift`: about 4 × sides triangles each once meshed, for checks that need a solid
+ * with many. Every face is planar and every edge straight, so OpenCascade meshes it as it is; many small prisms mesh
+ * far faster than one with as many sides. Each side runs bottom corner i, i + 1, then the top's back, counterclockwise
+ * seen from outside, and each prism is a lump of its own.
+ */
+export function prismText(version: number, sides: number, shift = 0, count = 1): string {
+  const s = new SatText(version);
+  s.add("body", "body", "$k0lump $-1 $tr");
+  for (let k = 0; k < count; k++) addPrism(s, version, `k${k}`, sides, shift + 3 * k, k + 1 < count ? `$k${k + 1}lump` : "$-1");
+  s.add("tr", "transform", transformFields(), false);
+  return s.text();
+}
+
+/** One prism of prismText as a lump whose records' keys start `key`, `nextLump` the lump after it ("$-1" for none). */
+function addPrism(s: SatText, version: number, key: string, sides: number, shift: number, nextLump: string): void {
+  const at = (i: number, z: number): V3 => {
+    const a = (2 * Math.PI * (i % sides)) / sides;
+    return [Math.cos(a) + shift, Math.sin(a), z];
+  };
+  const n = (i: number): number => (i + 1) % sides;
+  const r = (name: string): string => `$${key}${name}`;
+  s.add(`${key}lump`, "lump", `${nextLump} ${r("shell")} $body`);
+  s.add(`${key}shell`, "shell", `$-1 $-1 ${r("f0")} $-1 ${r("lump")}`);
+  // faces 0 .. sides - 1 are the sides, then the top and the bottom
+  const faces = sides + 2;
+  const next = (f: number): string => (f + 1 < faces ? r(`f${f + 1}`) : "$-1");
+  for (let i = 0; i < sides; i++) {
+    const mid = (2 * Math.PI * (i + 0.5)) / sides;
+    const normal: V3 = [Math.cos(mid), Math.sin(mid), 0];
+    const [b0, b1] = [at(i, 0), at(n(i), 0)];
+    const u = sub(b1, b0);
+    s.add(`${key}f${i}`, "face", `${next(i)} ${r(`l${i}`)} ${r("shell")} $-1 ${r(`p${i}`)} forward single`);
+    s.add(`${key}l${i}`, "loop", `$-1 ${r(`s${i}_0`)} ${r(`f${i}`)}`);
+    s.add(`${key}p${i}`, "plane-surface", `${b0.join(" ")} ${normal.join(" ")} ${scale(u, 1 / Math.hypot(...u)).join(" ")} forward_v I I I I`);
+    // bottom edge i forward, the upright at i + 1 forward, top edge i backward, the upright at i backward
+    s.add(`${key}s${i}_0`, "coedge", `${r(`s${i}_1`)} ${r(`s${i}_3`)} $-1 ${r(`eb${i}`)} forward ${r(`l${i}`)} $-1`);
+    s.add(`${key}s${i}_1`, "coedge", `${r(`s${i}_2`)} ${r(`s${i}_0`)} $-1 ${r(`ev${n(i)}`)} forward ${r(`l${i}`)} $-1`);
+    s.add(`${key}s${i}_2`, "coedge", `${r(`s${i}_3`)} ${r(`s${i}_1`)} $-1 ${r(`et${i}`)} reversed ${r(`l${i}`)} $-1`);
+    s.add(`${key}s${i}_3`, "coedge", `${r(`s${i}_0`)} ${r(`s${i}_2`)} $-1 ${r(`ev${i}`)} reversed ${r(`l${i}`)} $-1`);
+  }
+  const top = sides;
+  const bottom = sides + 1;
+  s.add(`${key}f${top}`, "face", `${next(top)} ${r(`l${top}`)} ${r("shell")} $-1 ${r(`p${top}`)} forward single`);
+  s.add(`${key}l${top}`, "loop", `$-1 ${r("t0")} ${r(`f${top}`)}`);
+  s.add(`${key}p${top}`, "plane-surface", `${shift} 0 2 0 0 1 1 0 0 forward_v I I I I`);
+  for (let i = 0; i < sides; i++) s.add(`${key}t${i}`, "coedge", `${r(`t${n(i)}`)} ${r(`t${(i + sides - 1) % sides}`)} $-1 ${r(`et${i}`)} forward ${r(`l${top}`)} $-1`);
+  s.add(`${key}f${bottom}`, "face", `$-1 ${r(`l${bottom}`)} ${r("shell")} $-1 ${r(`p${bottom}`)} forward single`);
+  s.add(`${key}l${bottom}`, "loop", `$-1 ${r("b0")} ${r(`f${bottom}`)}`);
+  s.add(`${key}p${bottom}`, "plane-surface", `${shift} 0 0 0 0 -1 1 0 0 forward_v I I I I`);
+  // round the bottom backward: edge i from corner i + 1 to i
+  for (let i = 0; i < sides; i++) s.add(`${key}b${i}`, "coedge", `${r(`b${(i + sides - 1) % sides}`)} ${r(`b${n(i)}`)} $-1 ${r(`eb${i}`)} reversed ${r(`l${bottom}`)} $-1`);
+  for (let i = 0; i < sides; i++) {
+    const [b0, b1, t0, t1] = [at(i, 0), at(n(i), 0), at(i, 2), at(n(i), 2)];
+    s.add(`${key}eb${i}`, "edge", edgeFields(version, `${key}vb${i}`, 0, `${key}vb${n(i)}`, 1, `${key}s${i}_0`, `${key}cb${i}`, false));
+    s.add(`${key}cb${i}`, "straight-curve", `${b0.join(" ")} ${sub(b1, b0).join(" ")} I I`);
+    s.add(`${key}et${i}`, "edge", edgeFields(version, `${key}vt${i}`, 0, `${key}vt${n(i)}`, 1, `${key}t${i}`, `${key}ct${i}`, false));
+    s.add(`${key}ct${i}`, "straight-curve", `${t0.join(" ")} ${sub(t1, t0).join(" ")} I I`);
+    s.add(`${key}ev${i}`, "edge", edgeFields(version, `${key}vb${i}`, 0, `${key}vt${i}`, 1, `${key}s${i}_3`, `${key}cv${i}`, false));
+    s.add(`${key}cv${i}`, "straight-curve", `${b0.join(" ")} 0 0 2 I I`);
+    s.add(`${key}vb${i}`, "vertex", `${r(`eb${i}`)} ${version >= 700 ? "0 " : ""}${r(`qb${i}`)}`);
+    s.add(`${key}qb${i}`, "point", b0.join(" "));
+    s.add(`${key}vt${i}`, "vertex", `${r(`et${i}`)} ${version >= 700 ? "0 " : ""}${r(`qt${i}`)}`);
+    s.add(`${key}qt${i}`, "point", t0.join(" "));
+  }
+}

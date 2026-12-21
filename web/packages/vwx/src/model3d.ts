@@ -118,6 +118,7 @@ import { guidOf, layerElevationOf, layerKindAt, objectChildren, type Model } fro
 import { type Box, facesArea, onXtFaces, queueXt, xtAnswered, xtFaces } from "./parasolid.ts";
 import type { RecChange } from "./recChange.ts";
 import type { Rec } from "./records.ts";
+import { REPEAT_BUDGET, REPEAT_FLOOR } from "./repeat.ts";
 import { capOf, mapUvs } from "./texcoords.ts";
 import { OVERALL, readTextureParts, TEXTURE_BY_CLASS, TEXTURE_NONE, textureDict } from "./texmap.ts";
 import type { Attributes, Light3D, LightChange, Mesh3D, ModelTree, ModelTreeGroup, ModelTreeNode, ModelTreePiece, ResourceInfo, SymbolPlacement, TexturePart, Vec3 } from "./types.ts";
@@ -2305,10 +2306,8 @@ export function fillColour(ctx: Ctx, a: Attributes | null): string {
 // in the model (corners and edges) and as much again in the 3D view, so one part at the budget takes
 // about 650 MB.
 
-/** the most triangles one part takes over all its placements before it is drawn simpler */
-const REPEAT_BUDGET = 4_000_000;
-/** the fewest triangles a simpler part keeps */
-const REPEAT_FLOOR = 48;
+// REPEAT_BUDGET (the most triangles one part takes over all its placements before it is drawn simpler) and REPEAT_FLOOR
+// (the fewest a simpler part keeps) are in repeat.ts, which an importer counts its symbols' 3D by
 /** where the triangles each side of an edge turn more than this (cos 40°), it is drawn */
 const SIMPLER_CREASE = Math.cos((40 * Math.PI) / 180);
 const SYMBOL_DEFINITION = 16;

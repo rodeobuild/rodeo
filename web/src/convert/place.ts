@@ -4,10 +4,11 @@
 // app/meshImport.ts: when one of those changes its placing, change the matching placer too.
 
 import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt, TextStyle } from "@rodeo.build/vwx";
-import { dashesCache, dxfPlacements, type DxfDrawing, type DxfMesh, type DxfPlacement, type StyleMaker } from "@rodeo.build/dxf/read";
+import { dashesCache, dxfPlacements, type DxfDrawing, type DxfMesh, type DxfPlacement, type DxfStyle, type StyleMaker } from "@rodeo.build/dxf/read";
 import { scaleFaces } from "@rodeo.build/dxf/scaleFaces";
 import { lineStyleMaker, type NamedDashes } from "@rodeo.build/vwx/dashes";
 import { shapeAttrs } from "../import/shapeAttrs.ts";
+import { placeSolidSymbols } from "../import/dxfSolidSymbols.ts";
 import { pictureFit, pictureOpacity, pictureShow, type PictureBox } from "@rodeo.build/vwx/pictureFit";
 import { setLayerProps } from "../app/raster/layerProps.ts";
 import { cutPicture, decodePicture, drawPicture, type RasterPicture } from "@rodeo.build/vwx/pictureRaster";
@@ -222,16 +223,20 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
     // the 3D surfaces (3DFACE, polyface and polygon meshes, MESH) are meshes, one per entity, filled in
     // their colour; one add per class, as the objects go, and a surface the document cannot hold is left out
     const attrsByColor = new Map<number, Partial<Attributes>>();
+    const surfaceAttrs = (style: DxfStyle): Partial<Attributes> => {
+      const color = paletteOf(style.color);
+      let attrs = attrsByColor.get(color);
+      if (!attrs) {
+        // the pen draws its outline from above in plan
+        attrs = { lineStyle: 2, penFore: color, penOpacity: 100, fillPattern: 1, fillFore: color, fillBack: color, fillOpacity: 100 };
+        attrsByColor.set(color, attrs);
+      }
+      return attrs;
+    };
     const byClass = new Map<number | undefined, { m: DxfMesh; attrs: Partial<Attributes> }[]>();
     for (const m of drawing.meshes) {
       try {
-        const color = paletteOf(m.style.color);
-        let attrs = attrsByColor.get(color);
-        if (!attrs) {
-          // the pen draws its outline from above in plan
-          attrs = { lineStyle: 2, penFore: color, penOpacity: 100, fillPattern: 1, fillFore: color, fillBack: color, fillOpacity: 100 };
-          attrsByColor.set(color, attrs);
-        }
+        const attrs = surfaceAttrs(m.style);
         const cls = classOf(m.layer);
         const items = byClass.get(cls) ?? [];
         items.push({ m, attrs });
@@ -263,6 +268,8 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
         });
       }
     }
+    // a solid that several inserts place is a symbol of its mesh with an instance for each insert, as the app places it
+    count += placeSolidSymbols(s, layerId, drawing.solidSymbols ?? [], drawing.mmPerUnit, classOf, (symbol) => surfaceAttrs(symbol.style), skipped).ids.length;
   });
   return { count, skipped };
 }

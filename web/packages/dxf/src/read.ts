@@ -340,8 +340,29 @@ export interface DxfSolid {
   readonly style: DxfStyle;
   /** where the inserts it is in put it: from the data's coordinates to world file units */
   readonly m3: Affine3;
-  /** SAT text or SAB bytes (see Entry.data); the same array for every insert of one block's solid */
+  /**
+   * SAT text or SAB bytes (see Entry.data): the same array for every insert of one block's solid in read.ts, a copy for
+   * each in dxf.wasm and dwg.wasm (meshSolids tells them apart by their bytes)
+   */
   readonly data: Uint8Array;
+}
+
+/**
+ * A solid that several inserts place (one block's solid, a MINSERT array's copies), meshed once by meshSolids
+ * (packages/acis/src/solids.ts): the importer makes it a symbol and places it once for each of `places`.
+ */
+export interface DxfSolidSymbol {
+  /** "3DSOLID", "REGION", "BODY" or a surface type */
+  readonly type: string;
+  /** the layer every insert puts it on, which its mesh and its instances take */
+  readonly layer: string;
+  readonly style: DxfStyle;
+  /** the fill when it is not the colour of the style (see DxfMesh.fill) */
+  readonly fill?: number;
+  /** its triangles, 9 numbers each (three x, y, z corners), facing out, in the ACIS data's own coordinates (file units) */
+  readonly triangles: Float32Array;
+  /** where each insert puts it, as DxfSolid.m3: from those coordinates to world file units, in the file's order */
+  readonly places: readonly Affine3[];
 }
 
 /**
@@ -374,6 +395,8 @@ export interface DxfDrawing {
   readonly meshes: readonly DxfMesh[];
   /** the solids, regions and bodies, which meshSolids (packages/acis/src/solids.ts) turns into meshes; empty once it has */
   readonly solids: readonly DxfSolid[];
+  /** the solids several inserts place, which meshSolids makes once each (see DxfSolidSymbol); absent or empty when there are none */
+  readonly solidSymbols?: readonly DxfSolidSymbol[];
   /** objects left out, counted by DXF type ("HATCH", "DIMENSION", ...) */
   readonly skipped: Readonly<Record<string, number>>;
   /** millimetres per file unit, from $INSUNITS */

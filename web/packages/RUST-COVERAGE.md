@@ -137,7 +137,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | 3mf | `threemf` | routed | ops 0, 1 | yes | FormatLib wrapper. |
 | ac3d | `ac3d (const)` | routed | 0 | Yes | earcut (JS). |
 | ac3d | `readAc3d` | routed | 0 | Yes |  |
-| acis | `meshSolids` | routed (read part only) | 0 (via parseAcis, per solid) | no (async; takes an occt loader and a DxfDrawing) | Each solid's ACIS read is routed. OCCT meshing and the placing stay in TS. |
+| acis | `meshSolids` | routed (read part only) | 0 (via parseAcis, per solid) | no (async; takes an occt loader and a DxfDrawing) | Each distinct solid's ACIS read is routed, once per data (2026-12-21: dxf.wasm and dwg.wasm copy a solid's bytes for each insert, and the sets are found by their bytes). OCCT meshing, the sets, the symbols and the placing stay in TS. |
 | acis | `parseSat` | routed (read part only) | 0 (via parseAcisReport) | no (async; occt loader passed in) | Report read is routed. Grouping by colour and OCCT meshing stay in TS. |
 | acis | `sat` | routed (read part only) | 0 (via parseAcisReport) | no (async; occt loader) | FormatLib around parseSat, same split. |
 | alembic | `alembic` | routed | 0 | yes | FormatLib, read only. |

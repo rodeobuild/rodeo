@@ -45,6 +45,16 @@ export const RELEASES: readonly Release[] = [
     "sheet",
   ),
   release(
+    "2026-12-21T17:45:00Z",
+    "dwg-solid-symbols",
+    "Every copy of a block's 3D solid",
+    `A 3D solid in a DWG or DXF block that's placed many times, as in an array, now comes in once as a symbol, with a copy wherever the drawing places it. Before, only the first copies came in.
+- Placed thousands of times, the copies show with less detail in 3D.
+- A drawing can hold twice as many different 3D solids as before: 2 million triangles.
+- A big array of solids takes less memory with every copy in than it did with only the first ones.`,
+    "solids",
+  ),
+  release(
     "2026-12-21T17:25:00Z",
     "account-corner",
     "Your picture stays in the corner",

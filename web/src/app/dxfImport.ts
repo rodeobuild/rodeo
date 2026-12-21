@@ -30,6 +30,7 @@ import {
   type DxfShape,
   type DxfMesh,
   type DxfPlacement,
+  type DxfStyle,
   type XrefSource,
 } from "@rodeo.build/dxf/read";
 import { attempt, fitToPage, setActiveLayer, setEditGroup, zoomToSelection } from "./commands.ts";
@@ -53,6 +54,7 @@ import { colorMatcher, commitPage } from "./pdfImport.ts";
 import { fillRingGroups } from "@rodeo.build/dxf/fillRings";
 import { scaleFaces } from "@rodeo.build/dxf/scaleFaces";
 import { pdfFilesIn, underlayPages, type PlacedUnderlay } from "./underlayPages.ts";
+import { placeSolidSymbols } from "../import/dxfSolidSymbols.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -740,21 +742,24 @@ function placeDrawing(
       // their colour; they go in as one add, as the objects do, and a surface the document cannot hold
       // is left out
       const attrsByColor = new Map<string, Partial<Attributes>>();
+      // the pen keeps the surface's colour; a surface in index 7 is filled light so its shape shows; one look a colour
+      const surfaceAttrs = (style: DxfStyle, fillRgb: number | undefined): Partial<Attributes> => {
+        const color = paletteOf(style.color);
+        const fill = fillRgb !== undefined ? paletteOf(fillRgb) : color;
+        const opacity = Math.round((style.opacity ?? 1) * 100);
+        const key = `${color},${fill},${opacity}`;
+        let attrs = attrsByColor.get(key);
+        if (!attrs) {
+          // the pen draws its outline from above in Top/Plan
+          attrs = { ...base, penFore: color, penOpacity: opacity, fillPattern: 1, fillFore: fill, fillBack: fill, fillOpacity: opacity };
+          attrsByColor.set(key, attrs);
+        }
+        return attrs;
+      };
       const surfaces: { m: DxfMesh; cls: number; attrs: Partial<Attributes> }[] = [];
       for (const m of drawing.meshes) {
         try {
-          // the pen keeps the surface's colour; a surface in index 7 is filled light so its shape shows
-          const color = paletteOf(m.style.color);
-          const fill = m.fill !== undefined ? paletteOf(m.fill) : color;
-          const opacity = Math.round((m.style.opacity ?? 1) * 100);
-          const key = `${color},${fill},${opacity}`;
-          let attrs = attrsByColor.get(key);
-          if (!attrs) {
-            // the pen draws its outline from above in Top/Plan
-            attrs = { ...base, penFore: color, penOpacity: opacity, fillPattern: 1, fillFore: fill, fillBack: fill, fillOpacity: opacity };
-            attrsByColor.set(key, attrs);
-          }
-          surfaces.push({ m, cls: classOf(m.layer), attrs });
+          surfaces.push({ m, cls: classOf(m.layer), attrs: surfaceAttrs(m.style, m.fill) });
         } catch {
           skipped[m.type] = (skipped[m.type] ?? 0) + 1;
         }
@@ -785,6 +790,13 @@ function placeDrawing(
           });
         }
       }
+      // a solid that several inserts place (one block's solid) is a symbol of its mesh, made once, with an instance for
+      // each insert; the instances go with the 3D surfaces
+      const solids = placeSolidSymbols(s, layerId, drawing.solidSymbols ?? [], scale, classOf, (symbol) => surfaceAttrs(symbol.style, symbol.fill), skipped);
+      meshIds.push(...solids.ids);
+      (drawing.solidSymbols ?? []).forEach((symbol, k) => {
+        if (drawing.hiddenLayers.has(symbol.layer.toUpperCase())) hiddenCount += solids.placed[k];
+      });
       // a group that holds plan drawing shows only that in Top/Plan, as a hybrid does, so the 3D surfaces
       // go in a group of their own beside the 2D objects' and are seen from above in plan too
       const groups = [ids, meshIds].filter((list) => list.length > 0).map((list) => (list.length < 2 ? list[0] : s.groupObjects(list)));
@@ -803,12 +815,12 @@ function placeDrawing(
         pageIds.push(...made);
         groups.push(made.length < 2 ? made[0] : s.groupObjects(made));
       }
-      return { count: ids.length + meshIds.length + pageIds.length, hidden: hiddenCount, groups };
+      return { count: ids.length + meshIds.length + pageIds.length, hidden: hiddenCount, groups, symbols: solids.symbols };
     }),
   );
   if (!r) return false;
 
-  const { count, hidden, groups } = r.value;
+  const { count, hidden, groups, symbols } = r.value;
   // a sheet's paper is placed quietly: the model's selection and view stay as they are, and the layouts report once
   if (onSheet) return true;
   if (groups.length > 0) {
@@ -822,7 +834,8 @@ function placeDrawing(
     .sort();
   const left = kinds.reduce((n, k) => n + skipped[k], 0);
   const shown = hidden > 0 ? ` (${hidden} on layers that are off or frozen, in hidden classes)` : "";
-  const viewsSaid = views > 0 ? ` and ${views} named ${views === 1 ? "view" : "views"}` : "";
+  const alongside = [symbols > 0 ? `${symbols} ${symbols === 1 ? "symbol" : "symbols"}` : "", views > 0 ? `${views} named ${views === 1 ? "view" : "views"}` : ""].filter((said) => said !== "");
+  const viewsSaid = alongside.length === 0 ? "" : alongside.length === 1 ? ` and ${alongside[0]}` : `, ${alongside[0]} and ${alongside[1]}`;
   // a file of sheets alone (a DWF, a DXF with an empty model) has nothing for the model: its sheets say what came in
   const sheetsOnly = count === 0 && (drawing.layouts?.length ?? 0) > 0;
   const head = sheetsOnly ? `Imported ${name}${from} as sheets` : count === 0 ? `Nothing imported from ${name}${from}` : `Imported ${count} ${count === 1 ? "object" : "objects"}${viewsSaid}${from}${shown}`;
