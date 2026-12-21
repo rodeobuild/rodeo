@@ -1686,9 +1686,7 @@ export class Session implements EditSession {
       writeBBox(next, box);
       p.set(def.index, next);
     }
-    const instances = this.doc.recChunks.filter(
-      (r) => r.type === SYMBOL_INSTANCE && u16(r.data, 0x8e) === def.nameIndex && !p.isRemoved(r.index),
-    );
+    const instances = filterRecsOfType(this.doc.recChunks, SYMBOL_INSTANCE, (r) => u16(r.data, 0x8e) === def.nameIndex && !p.isRemoved(r.index));
     const moved: Rec[] = [];
     for (const inst of instances) {
       const d = p.cur(inst.index).slice();
@@ -2203,7 +2201,7 @@ export class Session implements EditSession {
     const rec = this.doc.classRecs.get(index);
     if (!rec) throw new Error(`no class #${index}`);
     if (rec.data.length < CLASS_TEXTURE + 4) throw new Error("this class's record has no texture field");
-    if (texture !== 0 && !this.doc.recChunks.some((r) => r.type === TEXTURE && r.nameIndex === texture)) throw new Error(`no texture #${texture}`);
+    if (texture !== 0 && findRecOfType(this.doc.recChunks, TEXTURE, (r) => r.nameIndex === texture) === undefined) throw new Error(`no texture #${texture}`);
     if (i32(rec.data, CLASS_TEXTURE) === texture) return;
     const p = this.plan();
     setI32(p.mut(rec.index), CLASS_TEXTURE, texture);
@@ -4628,7 +4626,7 @@ export class Session implements EditSession {
   }
 
   createSymbol(ids: string[], name: string, insertion?: Pt): string {
-    if (!this.doc.recChunks.some((r) => r.type === 54)) {
+    if (findRecOfType(this.doc.recChunks, 54) === undefined) {
       return this.batch(() => {
         this.addSymbolLibrary();
         return this.createSymbol(ids, name, insertion);
@@ -5905,8 +5903,10 @@ export class Session implements EditSession {
     if (fields.some((f) => f.from !== undefined)) throw new Error("a new record format has no fields to keep");
     // a data record format with only its defaults under it: other children (a choice list) aren't copied;
     // a texture shader's format is not a template, so a drawing's own format stays out of the shader list
-    const tpl = this.doc.recChunks.find(
-      (r) => r.type === RECORD_FORMAT && formatList(r) !== SHADER_LIST && !readFormat(r.data).parametric && r.children.length === 1 && r.children[0].type === RECORD,
+    const tpl = findRecOfType(
+      this.doc.recChunks,
+      RECORD_FORMAT,
+      (r) => formatList(r) !== SHADER_LIST && !readFormat(r.data).parametric && r.children.length === 1 && r.children[0].type === RECORD,
     );
     // none to copy: a new one, first in the class list so that list's end stays as it is
     const before = tpl ?? this.doc.classList?.children[0];
@@ -6644,8 +6644,7 @@ export class Session implements EditSession {
   /** Text records that follow the text style `index`: by name, or as their class's text style. */
   private textsFollowing(index: number): Rec[] {
     const byClass = new Set([...this.doc.classRecs.values()].filter((c) => c.data.length >= CLASS_TEXT_STYLE + 4 && i32(c.data, CLASS_TEXT_STYLE) === index).map((c) => c.nameIndex));
-    return this.doc.recChunks.filter((r) => {
-      if (r.type !== 10) return false;
+    return filterRecsOfType(this.doc.recChunks, 10, (r) => {
       const style = shapeOf(r)?.textStyle;
       return style === index || (style === TEXT_STYLE_BY_CLASS && byClass.has(r.classIndex));
     });
@@ -7844,7 +7843,7 @@ export class Session implements EditSession {
     if (!readClipboard(data, this.drawing).length) throw new Error("the symbol is empty");
     this.addClassesFor(data);
     // a new definition goes at the top level of the resource library, cloned from one already there
-    if (!this.doc.recChunks.some((r) => r.type === 54)) this.addSymbolLibrary();
+    if (findRecOfType(this.doc.recChunks, 54) === undefined) this.addSymbolLibrary();
     const { tpl, sibling } = this.symbolTemplate();
     const shell = this.instantiate(tpl ? this.shellOf(tpl) : symbolDefinitionTemplate(), sibling.owner);
     const index = this.freshName();
@@ -8373,7 +8372,7 @@ export class Session implements EditSession {
     options: { loose?: boolean } = {},
   ): { id: string; ids: string[]; meshes: number; instances: number; lines: number; loci: number; flat: number; symbols: number[] } {
     // a drawing's first symbols need a resource library to go in
-    if (model.symbols.length && !this.doc.recChunks.some((r) => r.type === 54)) {
+    if (model.symbols.length && findRecOfType(this.doc.recChunks, 54) === undefined) {
       return this.batch(() => {
         this.addSymbolLibrary();
         return this.addMeshModel(layerId, model, classIndex, options);
@@ -8659,7 +8658,7 @@ export class Session implements EditSession {
   addMeshSymbols(defs: readonly MeshSymbolSpec[]): number[] {
     if (!defs.length) return [];
     // a drawing's first symbols need a resource library to go in
-    if (!this.doc.recChunks.some((r) => r.type === 54)) {
+    if (findRecOfType(this.doc.recChunks, 54) === undefined) {
       return this.batch(() => {
         this.addSymbolLibrary();
         return this.addMeshSymbols(defs);
@@ -8779,8 +8778,8 @@ export class Session implements EditSession {
 
   canCreateSymbols(): boolean {
     try {
-      if (this.doc.recChunks.some((r) => r.type === 54)) this.symbolTemplate();
-      else if (!this.doc.recChunks.some((r) => r.type === 57)) return false;
+      if (findRecOfType(this.doc.recChunks, 54) !== undefined) this.symbolTemplate();
+      else if (findRecOfType(this.doc.recChunks, 57) === undefined) return false;
       this.template(SYMBOL_INSTANCE);
       return true;
     } catch {
