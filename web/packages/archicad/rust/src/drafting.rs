@@ -48,7 +48,7 @@ pub const GROUP: &str = "d94bc14a4db49e46aada209d8a7ef7e2";
 pub const LABEL: &str = "0cb501161fa67c448b740f578c003d88";
 
 /// Owner database classes → kind, in drafting.ts's DATABASE_CLASSES order.
-const DATABASE_CLASSES: [(&str, &str); 11] = [
+pub(crate) const DATABASE_CLASSES: [(&str, &str); 11] = [
     ("21e5a0f63b44da4eb20a7160cbe09115", "floorPlan"),
     ("509ae4f923d3a845bd880d6b82e6aa7a", "section"),
     ("10b74ffbc8089546a420a4c142e04d33", "elevation"),

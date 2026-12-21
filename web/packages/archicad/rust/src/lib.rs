@@ -9,6 +9,7 @@ pub mod construction;
 pub mod construction_openings;
 pub mod construction_shells;
 pub mod drafting;
+pub mod pictures;
 pub mod image_colors;
 pub mod line_types;
 pub mod gdl_params;

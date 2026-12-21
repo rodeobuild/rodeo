@@ -699,6 +699,38 @@ fn put_shape(sinks: &mut Sinks, sink: &Sink, category: &Value, shape: Value, att
     sinks.put_all(sink, vec![record(category, shape, attrs, Value::Undefined, Value::Undefined)], order);
 }
 
+/// building.ts's draftingPictures (pictures.ts): each placed picture on the sink its owner is drawn on, in its drawing order, as an
+/// image shape stretched over its box (the corners through draft_point); a picture without its image is not drawn.
+fn draft_pictures(setup: &mut Setup, sinks: &mut Sinks, pictures: &Value) -> Result<(), String> {
+    for p in arr(pictures.get("placed")) {
+        let sink = sinks.sink_of(setup, p);
+        let order = order_of(p);
+        let Some(sink) = sink else { continue };
+        let image = p.get("image");
+        if !truthy(image) {
+            continue;
+        }
+        let category = setup.category_of(p.get("layer"))?;
+        let a = draft_point(field(p, "x0"), field(p, "y0"));
+        let b = draft_point(field(p, "x1"), field(p, "y1"));
+        let shape = Value::Obj(
+            Obj::new()
+                .set("kind", "image")
+                .set("x0", a.x)
+                .set("y0", a.y)
+                .set("x1", b.x)
+                .set("y1", b.y)
+                .set("bytes", image.get("bytes").clone())
+                .set("mime", image.get("mime").clone())
+                .set("width", image.get("width").clone())
+                .set("height", image.get("height").clone())
+                .0,
+        );
+        put_shape(sinks, &sink, &category, shape, Value::Undefined, &order);
+    }
+    Ok(())
+}
+
 /// archicadDrafting's zones (building.ts): each zone's contours, then its stamp's plan symbol (its run's plan, through objectFrame and
 /// partPlan), or, where the stamp draws no text, the zone's name, number and area as text, on the sink its zone is drawn on.
 fn draft_zones(setup: &mut Setup, runs: &mut RunOf<'_, '_>, sinks: &mut Sinks, d: &Value, parts: &DraftParts<'_>, fill_kinds: &[(Value, Value)]) -> Result<(), String> {
@@ -965,6 +997,7 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     }
     draft_lines(setup, &mut sinks, &d)?;
     draft_marks(setup, &mut sinks, &d, attributes, input.get("imageFills"))?;
+    draft_pictures(setup, &mut sinks, &crate::pictures::read_pictures(objects))?;
     draft_zones(setup, runs, &mut sinks, &d, parts, &fill_kinds)?;
     draft_in_views(setup, runs, &mut sinks, parts, &fill_kinds)?;
     let cameras = draft_cameras(setup, &d)?;

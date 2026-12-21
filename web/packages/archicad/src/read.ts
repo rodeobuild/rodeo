@@ -18,11 +18,12 @@ import { DRAFTING_CLASSES, readDrafting, type Drafting } from "./drafting.ts";
 import { LIBPART_CLASSES, LIBPART_CONTENT_CLASS, readLibParts, readLibraryFiles, type LibParts, type LibraryFile } from "./libparts.ts";
 import { MODEL_VIEW_OPTIONS_CLASSES, readModelViewOptions, type ModelViewOptions } from "./modelViewOptions.ts";
 import { readObjects, type ObjectsByClass } from "./objects.ts";
+import { PICTURE_CLASSES, readPictures, type Pictures } from "./pictures.ts";
 import { SOLID_OPERATION_CLASS, readSolidOperations, type SolidOperations } from "./solidOperations.ts";
 import { STRUCTURE_CLASSES, placeAttachedNodes, readStructure, withFlightSteps, withRailingNodePoints, withWalkSteps, type Structure } from "./structure.ts";
 
 /** Every class a decoder reads. */
-export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES, ...Object.values(CLASSIFICATION_CLASSES), PROPERTY_CLASSES.definition, PROPERTY_CLASSES.group, ...PROPERTY_VALUE_CLASSES, SOLID_OPERATION_CLASS]);
+export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES, ...Object.values(CLASSIFICATION_CLASSES), PROPERTY_CLASSES.definition, PROPERTY_CLASSES.group, ...PROPERTY_VALUE_CLASSES, SOLID_OPERATION_CLASS, ...PICTURE_CLASSES]);
 
 /** What the decoders read of a file. */
 export interface ArchicadRead {
@@ -41,6 +42,8 @@ export interface ArchicadRead {
   readonly properties?: Properties;
   /** the Solid Element Operations, one element cut by another (solidOperations.ts); none when the file keeps none */
   readonly solidOperations?: SolidOperations;
+  /** the placed pictures (logos and photos on worksheets, layouts and plans) and their images (pictures.ts) */
+  readonly pictures?: Pictures;
 }
 
 /** Each decoder's reading of the gathered objects; `step` hears each one start. */
@@ -61,7 +64,8 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
   const classifications = readClassifications(objects);
   const properties = readProperties(objects);
   const solidOperations = readSolidOperations(objects);
-  return { attributes, construction, structure, drafting, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}), ...(classifications.elements.size ? { classifications } : {}), ...(properties.values.size ? { properties } : {}), ...(solidOperations.operations.length || solidOperations.problems ? { solidOperations } : {}) };
+  const pictures = readPictures(objects);
+  return { attributes, construction, structure, drafting, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}), ...(classifications.elements.size ? { classifications } : {}), ...(properties.values.size ? { properties } : {}), ...(solidOperations.operations.length || solidOperations.problems ? { solidOperations } : {}), ...(pictures.placed.length || pictures.problems ? { pictures } : {}) };
 }
 
 /** Reads a file of `size` bytes by ranges; `progress` hears how far the walk is (0..1), `step` each decoder. */

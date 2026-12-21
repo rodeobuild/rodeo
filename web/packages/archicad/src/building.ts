@@ -44,6 +44,7 @@ import { cutOpening } from "@rodeo.build/vwx/wallCut3d";
 import { intersectMeshes, outward, subtractMeshes, unionMeshes } from "@rodeo.build/vwx/csg";
 import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
 import type { Drafting, DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
+import type { PlacedPicture } from "./pictures.ts";
 import { type DrawOrder, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
 import { routedRuns } from "./gdlRoute.ts";
@@ -1987,6 +1988,22 @@ export function draftingMarks(d: Drafting, setup: ArchicadSetup, attributeFills:
 }
 
 /**
+ * The placed pictures (pictures.ts): each picture on the sink its owner is drawn on, in its drawing order, as an image shape
+ * stretched over its box (the box's corners in the owner's units, drawn as the drafting's points are). A picture without its
+ * image (its data record not found, or not a PNG or JPEG) is not drawn.
+ */
+export function draftingPictures(placed: readonly PlacedPicture[], setup: ArchicadSetup, sinkOf: DraftingSinks["sinkOf"], order: { pending: DrawOrder | null }): void {
+  for (const p of placed) {
+    const out = sinkOf(p);
+    order.pending = draftOrder(p);
+    if (!out || !p.image) continue;
+    const a = draftPoint(p.x0, p.y0);
+    const b = draftPoint(p.x1, p.y1);
+    out.put(setup.categoryOf(p.layer), { kind: "image", x0: a.x, y0: a.y, x1: b.x, y1: b.y, bytes: p.image.bytes, mime: p.image.mime, width: p.image.width, height: p.image.height });
+  }
+}
+
+/**
  * The drafting of archicadBuilding (after archicadObjects): every drafting item on its story's plan, or in its view, with its
  * pens and line types, its fills, texts, dimensions, level dimensions, hotspots and zones, the objects in views, the cameras,
  * and the textures of the materials drawn (`order` holds the drawing order each item gets while its loop runs).
@@ -2012,6 +2029,7 @@ export function archicadDrafting(
   const { views, sinkOf } = draftingSinks(setup, draw, order, d.databaseNames);
   draftingLines(d, setup, sinkOf, order);
   draftingMarks(d, setup, a.fills, sinkOf, order, palette, imageColors);
+  draftingPictures(r.pictures?.placed ?? [], setup, sinkOf, order);
   for (const z of d.zones) {
     const out = sinkOf(z);
     order.pending = draftOrder(z);
