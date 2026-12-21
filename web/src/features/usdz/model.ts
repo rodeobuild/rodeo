@@ -6,7 +6,7 @@
 
 import * as THREE from "three";
 import type { Mesh3D, ResourceInfo } from "@rodeo.build/vwx";
-import { meshExtents, sceneGroup, type ScenePart } from "@rodeo.build/usd";
+import { meshExtents, sceneGroup, unionOf, type ScenePart } from "@rodeo.build/usd";
 
 type Vec3 = [number, number, number];
 
@@ -55,18 +55,8 @@ export function layerStats(meshes: readonly Mesh3D[]): Map<string, LayerStats> {
   return out;
 }
 
-/** The box round several boxes, or null when there are none. */
-export function unionOf(boxes: readonly Box[]): Box | null {
-  let out: Box | null = null;
-  for (const b of boxes) {
-    if (!out) out = { min: [...b.min], max: [...b.max] };
-    for (let k = 0; k < 3; k++) {
-      out.min[k] = Math.min(out.min[k], b.min[k]);
-      out.max[k] = Math.max(out.max[k], b.max[k]);
-    }
-  }
-  return out;
-}
+/** The box round several boxes, or null when there are none (usd.wasm's operation 7 when in use). */
+export { unionOf };
 
 /** A group of triangles that share one material. */
 interface Group {

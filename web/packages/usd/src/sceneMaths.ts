@@ -1,6 +1,7 @@
 // The USDZ scene build's maths: the extents of each mesh's triangles (the export's per-layer boxes) and a group's positions,
 // flat normals and box-projected texture coordinates in the scene's space (the three.js geometry the editor's USDZ export
-// builds, src/features/usdz/model.ts). Both run in usd.wasm (rust/src/scene_maths.rs: operations 5 and 6) once the program
+// builds, src/features/usdz/model.ts). Both run in usd.wasm (rust/src/scene_maths.rs: operations 5 and 6), and the box
+// round several boxes (unionOf, operation 7) once the program
 // hands the module over; the TypeScript bodies are the reference, and give the same values to the bit.
 
 import { NO_WASM } from "@rodeo.build/format";
@@ -171,4 +172,37 @@ export function sceneGroup(parts: readonly ScenePart[], offset: Vec3, k: number,
   });
   const out = wasm.call(6, [tris, counts, recessed, [offset[0], offset[1], offset[2]], k, uvSize ?? 0]);
   return out === NO_WASM ? sceneGroupTs(parts, offset, k, uvSize) : (out as SceneGroup);
+}
+
+/** A box: its least corner and its greatest. */
+export interface Box {
+  min: Vec3;
+  max: Vec3;
+}
+
+/** The box round several boxes, or null when there are none (unionOf in TypeScript; the reference for operation 7). */
+export function unionOfTs(boxes: readonly Box[]): Box | null {
+  let out: Box | null = null;
+  for (const b of boxes) {
+    if (!out) out = { min: [b.min[0], b.min[1], b.min[2]], max: [b.max[0], b.max[1], b.max[2]] };
+    for (let k = 0; k < 3; k++) {
+      out.min[k] = Math.min(out.min[k], b.min[k]);
+      out.max[k] = Math.max(out.max[k], b.max[k]);
+    }
+  }
+  return out;
+}
+
+/** The box round several boxes, in usd.wasm when the program has handed it over (operation 7). */
+export function unionOf(boxes: readonly Box[]): Box | null {
+  const flat = new Float64Array(6 * boxes.length);
+  boxes.forEach((b, i) => {
+    flat.set(b.min.slice(0, 3), 6 * i);
+    flat.set(b.max.slice(0, 3), 6 * i + 3);
+  });
+  const got = wasm.call(7, flat);
+  if (got === NO_WASM) return unionOfTs(boxes);
+  if (got === null) return null;
+  const v = got as Float64Array;
+  return { min: [v[0], v[1], v[2]], max: [v[3], v[4], v[5]] };
 }

@@ -7,7 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { differ, NO_WASM } from "@rodeo.build/format";
-import { meshExtents, meshExtentsTs, sceneGroup, sceneGroupTs, type ScenePart, type Vec3 } from "./sceneMaths.ts";
+import { meshExtents, meshExtentsTs, sceneGroup, sceneGroupTs, unionOf, unionOfTs, type Box, type ScenePart, type Vec3 } from "./sceneMaths.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -155,6 +155,31 @@ for (let rep = 0; rep < 3; rep++) {
 }
 console.log(`     sceneGroup: TypeScript ${tsBest.toFixed(1)} ms, module ${wasmBest.toFixed(1)} ms (warm, best of 3)`);
 console.log(`     meshExtents: TypeScript ${extBest.toFixed(1)} ms, module ${extWasmBest.toFixed(1)} ms (warm, best of 3)`);
+
+// unionOf (operation 7): the box round made-up boxes, NaN and infinite and -0 corners, one box, none
+{
+  const r = rng(41);
+  const edge = [0, -0, 1, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  const pickOf = (): number => (r() < 0.2 ? edge[Math.floor(r() * edge.length)] : Math.round((r() * 2000 - 1000)) / 8);
+  let boxesCompared = 0;
+  for (let round = 0; round < 500; round++) {
+    const n = Math.floor(r() * 7);
+    const boxes: Box[] = Array.from({ length: n }, () => ({ min: [pickOf(), pickOf(), pickOf()], max: [pickOf(), pickOf(), pickOf()] }));
+    const a = unionOfTs(boxes);
+    const flat = new Float64Array(6 * n);
+    boxes.forEach((b, i) => {
+      flat.set(b.min, 6 * i);
+      flat.set(b.max, 6 * i + 3);
+    });
+    const got = wasm.call(7, flat);
+    if (got === NO_WASM) continue;
+    boxesCompared++;
+    compare(`unionOf ${round}`, a, got === null ? null : { min: [...(got as Float64Array).slice(0, 3)], max: [...(got as Float64Array).slice(3, 6)] });
+    const routed = unionOf(boxes);
+    compare(`routed unionOf ${round}`, a, routed);
+  }
+  check(boxesCompared > 0, `unionOf: ${boxesCompared} made-up box lists through the module, 0 differences`);
+}
 
 if (failures) {
   console.log(`${failures} failed`);

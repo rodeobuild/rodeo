@@ -147,3 +147,21 @@ pub fn fill_group(parts: &[Part], offset: [f64; 3], k: f64, uv_size: Option<f64>
     }
     Filled { position, normal, uv }
 }
+
+/// unionOf: the box round several boxes, each six numbers (its least corner, then its greatest); None when there are
+/// none. The first box is taken as it is, then each box is folded in with Math.min and Math.max (a NaN corner stays NaN).
+pub fn union_of(boxes: &[f64]) -> Option<[f64; 6]> {
+    let n = boxes.len() / 6;
+    if n == 0 {
+        return None;
+    }
+    let mut out = [0.0f64; 6];
+    out.copy_from_slice(&boxes[0..6]);
+    for b in 1..n {
+        for k in 0..3 {
+            out[k] = js::min(out[k], boxes[6 * b + k]);
+            out[3 + k] = js::max(out[3 + k], boxes[6 * b + 3 + k]);
+        }
+    }
+    Some(out)
+}

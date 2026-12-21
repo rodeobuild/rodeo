@@ -105,6 +105,14 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let counts: Vec<u32> = input.at(1).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
             Ok(Value::F64s(scene_maths::mesh_extents(tris, &counts)))
         }
+        // unionOf(boxes): six numbers a box (least corner, then greatest), the box round them or null (scene_maths.rs)
+        7 => {
+            let boxes = input.at(0).nums().unwrap_or_default();
+            Ok(match scene_maths::union_of(&boxes) {
+                Some(b) => Value::Nums(b.to_vec()),
+                None => Value::Null,
+            })
+        }
         // sceneGroup([triangles, counts, recessed, offset, k, uvSize]): fillGroup's positions, normals and texture
         // coordinates (scene_maths.rs); uvSize 0 leaves the texture coordinates out
         6 => {
