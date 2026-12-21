@@ -62,6 +62,25 @@ A picture crossing costs about 11.7 ms in and out (a threshold, a trivial loop, 
 over): diffusion 1.15 to 1.11×, halftone level. What is left is the source and destination going in; the way down is a
 picture held in the module between passes (as paint strokes now hold their start picture).
 
+### Which engine to measure in (2026-12-21)
+
+The checks run in Node 22, whose V8 is older than the editor's. A module's call to an engine maths import costs very
+differently in the two (a bare module calling the imported function in a loop, warm, ns a call):
+
+| Import | Node 22 | Chromium 156 |
+|---|--:|--:|
+| sin, cos, exp, log, atan2 | 5 to 10 | 12 to 22 |
+| sinh, cosh, tanh, expm1, log1p, log2, log10, cbrt | 25 to 38 | 13 to 19 |
+| hypot (2 and 3 numbers) | 48 and 55 | 14 and 20 |
+| pow | 110 | 22 |
+
+In Node, Math.pow costs 41 ns in a JavaScript loop and 110 ns imported (an arrow round it, 75 to 86). In Chromium every
+import costs about the same, and an arrow round it is no faster. So a weak point whose time is in js:: maths, measured in
+Node, can be level or faster in the editor: the physical sky is 41 against 32 ms in Node and 10.8 against 17 ms in
+Chromium (render.md, Resolved). The fast lane costs the same in both (Chromium: 33 ns for four numbers, 38 from an array).
+**Judge a maths-heavy weak point in Chromium** with `web/scripts/wasm-browser-bench` (Playwright's headless Chromium:
+bundle an entry with esbuild, run it, read the lines). WebKit, the other engine the editor meets, is not measured yet.
+
 ### Sums of what JavaScript already holds (2026-12-21)
 
 A count or a length read over objects that live in JavaScript (treeFaces and treeLines: one `starts.length` a part, one
@@ -84,7 +103,7 @@ everything a pointer move asks (cables' pathLength and nearestAlong together), n
 
 - **vwx op 737 (partUvs)**, once listed as a mismatch, was the check's: it gave the module a random outline flag and the TypeScript always `false`. Both now get the same flag, and the check passes (2026-12-21).
 - **Branch writeDocument** (media.md): 153 against 87 ms on 9.9 MB. Snappy compression takes 92 ms in the module; the lever is a faster, bit-identical compressor.
-- **Physical sky** (render.md): 46 against 32 ms. The likely lever is trig-heavy inner loops that call `js::` maths through the engine.
+- **Physical sky** (render.md): resolved, 10.8 against 17 ms in Chromium (it was the engine measured, above).
 - **Colour modes diffusion and HSB** (raster.md): `js::max`/`js::min` calls and a Float32 round on every store.
 - **Patch wizard, Compare Cable List, DMX patch** (theatre.md): the time is in TypeScript-side sorting (`localeCompare`), Maps and Sets around a cheap module call.
 - **Vectorworks open, the first export's warm-up, the worksheet cold decode, cold PDF on small sheets** (formats.md): first-call and whole-flow costs, where the TypeScript share or the packing of every record is the lever.
