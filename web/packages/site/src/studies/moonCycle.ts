@@ -74,10 +74,17 @@ export function cycleFrameTs(s: CycleInput): CycleFrame {
 }
 
 /** The cycle's geometry: site.wasm's answer (module 48, op 4801), or cycleFrameTs when the module is not in. */
+const CYCLE_IN = new Float64Array(5);
+
 export function cycleFrame(s: CycleInput): CycleFrame {
-  const out = wasm.call(4801, [Float64Array.of(s.size, s.text, s.small, s.dateAngle === null ? 0 : 1, s.dateAngle ?? 0)]);
+  CYCLE_IN[0] = s.size;
+  CYCLE_IN[1] = s.text;
+  CYCLE_IN[2] = s.small;
+  CYCLE_IN[3] = s.dateAngle === null ? 0 : 1;
+  CYCLE_IN[4] = s.dateAngle ?? 0;
+  const out = wasm.fast(4801, CYCLE_IN);
   if (out === NO_WASM) return cycleFrameTs(s);
-  return decodeCycle(out as Float64Array, s);
+  return decodeCycle(out, s);
 }
 
 /** The module's answer, decoded (see moon_cycle.rs for the layout). */

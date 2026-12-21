@@ -20,7 +20,7 @@ thread_local! {
     static HELD: RefCell<HashMap<u64, Ground>> = RefCell::new(HashMap::new());
 }
 
-fn key_at(input: &Value) -> Result<u64, String> {
+pub(crate) fn key_at(input: &Value) -> Result<u64, String> {
     match input.at(0).as_f64() {
         Some(k) if k >= 0.0 && k.fract() == 0.0 => Ok(k as u64),
         _ => Err("the key is a whole number".into()),
@@ -71,6 +71,12 @@ fn drop_ground(input: &Value) -> Result<Value, String> {
         wasm::release(1);
     }
     Ok(Value::Num(if gone { 1.0 } else { 0.0 }))
+}
+
+/// Runs `f` on the ground kept under key, or gives None when key is not held (grade_limits and section_line read the kept
+/// ground this way, for their held forms).
+pub(crate) fn with_held<T>(key: u64, f: impl FnOnce(&Ground) -> T) -> Option<T> {
+    HELD.with(|h| h.borrow().get(&key).map(f))
 }
 
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {

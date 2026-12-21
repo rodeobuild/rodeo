@@ -52,6 +52,25 @@ function flatGeo(g: Georef): Float64Array {
   return Float64Array.of(g.lat, g.lon, g.north, SYSTEM_CODE[g.system] ?? 1, g.zone ?? 0, g.zone == null ? 0 : 1, g.south ? 1 : 0, g.south == null ? 0 : 1);
 }
 
+/** The fast lane's input buffer for one georef point: the georef's eight numbers (flatGeo's), then the point's two. */
+const POINT_IN = new Float64Array(10);
+
+/** One point through site.wasm's fast lane (ops 2007 to 2009 and 2014 to 2016): two numbers, or NO_WASM (no module, or left to TypeScript). */
+function georefPoint(op: number, g: Georef, a: number, b: number): Float64Array | typeof NO_WASM {
+  const I = POINT_IN;
+  I[0] = g.lat;
+  I[1] = g.lon;
+  I[2] = g.north;
+  I[3] = SYSTEM_CODE[g.system] ?? 1;
+  I[4] = g.zone ?? 0;
+  I[5] = g.zone == null ? 0 : 1;
+  I[6] = g.south ? 1 : 0;
+  I[7] = g.south == null ? 0 : 1;
+  I[8] = a;
+  I[9] = b;
+  return wasm.fast(op, I);
+}
+
 /** The lines of a graticule from site.wasm: a count, then each piece as meridian, major, value, its points' count and the points. */
 function linesOf(f: Float64Array, t: Graticule): GraticuleLine[] {
   const out: GraticuleLine[] = [];
@@ -132,7 +151,7 @@ export function systemName(g: Georef): string {
 
 /** Metres east and north in the drawing's coordinate system, in site.wasm when in use (operation 2014). */
 export function projected(g: Georef, p: LatLon): Pt {
-  const out = wasm.call(2014, [flatGeo(g), Float64Array.of(p.lat, p.lon)]);
+  const out = georefPoint(2014, g, p.lat, p.lon);
   return out === NO_WASM ? projectedTs(g, p) : { x: (out as Float64Array)[0]!, y: (out as Float64Array)[1]! };
 }
 
@@ -146,7 +165,7 @@ export function projectedTs(g: Georef, p: LatLon): Pt {
 
 /** Where metres east and north in the drawing's coordinate system are, in site.wasm when in use (operation 2015). */
 export function unprojected(g: Georef, p: Pt): LatLon {
-  const out = wasm.call(2015, [flatGeo(g), Float64Array.of(p.x, p.y)]);
+  const out = georefPoint(2015, g, p.x, p.y);
   return out === NO_WASM ? unprojectedTs(g, p) : { lat: (out as Float64Array)[0]!, lon: (out as Float64Array)[1]! };
 }
 
@@ -160,7 +179,7 @@ export function unprojectedTs(g: Georef, p: Pt): LatLon {
 
 /** A drawing point's (mm) easting and northing, in site.wasm when in use (operation 2007 with one point). */
 export function eastNorth(g: Georef, p: Pt): Pt {
-  const out = wasm.call(2007, [flatGeo(g), Float64Array.of(p.x, p.y)]);
+  const out = georefPoint(2007, g, p.x, p.y);
   return out === NO_WASM ? eastNorthTs(g, p) : { x: (out as Float64Array)[0]!, y: (out as Float64Array)[1]! };
 }
 
@@ -174,7 +193,7 @@ export function eastNorthTs(g: Georef, p: Pt): Pt {
 
 /** The drawing point (mm) at an easting and northing, in site.wasm when in use (operation 2016). */
 export function drawingAtEastNorth(g: Georef, en: Pt): Pt {
-  const out = wasm.call(2016, [flatGeo(g), Float64Array.of(en.x, en.y)]);
+  const out = georefPoint(2016, g, en.x, en.y);
   return out === NO_WASM ? drawingAtEastNorthTs(g, en) : { x: (out as Float64Array)[0]!, y: (out as Float64Array)[1]! };
 }
 
@@ -190,7 +209,7 @@ export function drawingAtEastNorthTs(g: Georef, en: Pt): Pt {
 
 /** A drawing point's place, in site.wasm when in use (operation 2008 with one point). */
 export function drawingToGeo(g: Georef, p: Pt): LatLon {
-  const out = wasm.call(2008, [flatGeo(g), Float64Array.of(p.x, p.y)]);
+  const out = georefPoint(2008, g, p.x, p.y);
   return out === NO_WASM ? drawingToGeoTs(g, p) : { lat: (out as Float64Array)[0]!, lon: (out as Float64Array)[1]! };
 }
 
@@ -201,7 +220,7 @@ export function drawingToGeoTs(g: Georef, p: Pt): LatLon {
 
 /** A place's drawing point, in site.wasm when in use (operation 2009 with one place). */
 export function geoToDrawing(g: Georef, p: LatLon): Pt {
-  const out = wasm.call(2009, [flatGeo(g), Float64Array.of(p.lat, p.lon)]);
+  const out = georefPoint(2009, g, p.lat, p.lon);
   return out === NO_WASM ? geoToDrawingTs(g, p) : { x: (out as Float64Array)[0]!, y: (out as Float64Array)[1]! };
 }
 

@@ -69,9 +69,9 @@ export function shadowTips(s: ShadowTipsInput): ShadowTips {
   const flat = new Float64Array(17 + 3 * ways.length);
   flat.set([s.level, s.ext.x0, s.ext.y0, s.ext.x1, s.ext.y1, s.peak?.x ?? 0, s.peak?.y ?? 0, s.peak?.z ?? 0, s.peak ? 1 : 0, s.box.x0, s.box.y0, s.box.x1, s.box.y1, s.top, s.reach ? 1 : 0, s.through.length, s.up.length], 0);
   ways.forEach((w, i) => flat.set([w.x, w.y, w.z], 17 + 3 * i));
-  const out = wasm.call(4501, [flat]);
+  const out = wasm.fast(4501, flat);
   if (out === NO_WASM) return shadowTipsTs(s);
-  return decodeTips(out as Float64Array);
+  return decodeTips(out);
 }
 
 /** The module's answer, decoded (see shadow_plan.rs for the layout). */

@@ -196,7 +196,9 @@ function timed(label: string, fn: () => unknown, reps: number): number {
   return best;
 }
 const tsTime = timed("limitsAround 40 corners, batters, TypeScript", () => limitsAroundTs(bigPad, bigAt, bigOpts), 5);
-const modTime = timed("limitsAround 40 corners, batters, module", () => wasm.strict(112, [flatPts2(bigPad.ring), Float64Array.of(20, 0.3, 45), flatPts3(bigSurface.points), bigSurface.triangles, encodeOptions(bigOpts)]), 5);
+// the routed call, as the editor makes it: the surface is held in the module (heldGround.ts), so a pad sends its own numbers
+const modTime = timed("limitsAround 40 corners, batters, module (routed, surface held)", () => limitsAround(bigPad, bigAt, bigOpts), 5);
+check(wasm.warm(2903), "the held limitsAround ran in the module (op 2903)");
 console.log(`times: limitsAround ${(tsTime / modTime).toFixed(2)}x (TypeScript over module)`);
 
 console.log(

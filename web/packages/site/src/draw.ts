@@ -122,10 +122,18 @@ export function box(x0: number, y0: number, z0: number, x1: number, y1: number, 
  * Points along an arc of a circle, for a path that follows one: about one every `step` degrees. One call into site.wasm
  * (module 30, op 3001, draw_kit.rs); arcPointsTs is the TypeScript it answers to the bit.
  */
+const ARC_IN = new Float64Array(6);
+
 export function arcPoints(center: Pt, radius: number, start: number, sweep: number, step = 4): Pt[] {
-  const out = wasm.call(3001, [center.x, center.y, radius, start, sweep, step]);
+  ARC_IN[0] = center.x;
+  ARC_IN[1] = center.y;
+  ARC_IN[2] = radius;
+  ARC_IN[3] = start;
+  ARC_IN[4] = sweep;
+  ARC_IN[5] = step;
+  const out = wasm.fast(3001, ARC_IN);
   if (out === NO_WASM) return arcPointsTs(center, radius, start, sweep, step);
-  return pairsOf(out as Float64Array);
+  return pairsOf(out);
 }
 
 export function arcPointsTs(center: Pt, radius: number, start: number, sweep: number, step = 4): Pt[] {
@@ -201,9 +209,9 @@ export function bounds(items: readonly Item[]): Box | null {
 
 /** The box round the finite points of a flat list of x, y pairs (a non-finite point is left out); null for none. One call (module 30, op 3003). */
 export function boxOf(xy: readonly number[]): Box | null {
-  const out = wasm.call(3003, [Float64Array.from(xy)]);
+  const out = wasm.fast(3003, xy);
   if (out === NO_WASM) return boxOfTs(xy);
-  const [found, x0, y0, x1, y1] = out as Float64Array;
+  const [found, x0, y0, x1, y1] = out;
   return found ? { x0: x0!, y0: y0!, x1: x1!, y1: y1! } : null;
 }
 

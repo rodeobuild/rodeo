@@ -252,10 +252,13 @@ export function sunDisc(c: Pt, r: number, st: Style, rays = true): Item[] {
 }
 
 /** The moon's outline at a phase (moonDisc): the limb's n + 1 points then the terminator's n - 1 (module 30, op 3005). */
+const LIMB_IN = new Float64Array(6);
+
 export function moonLimb(c: Pt, r: number, k: number, side: number, n: number): Pt[] {
-  const out = wasm.call(3005, [c.x, c.y, r, k, side, n]);
+  LIMB_IN.set([c.x, c.y, r, k, side, n]);
+  const out = wasm.fast(3005, LIMB_IN);
   if (out === NO_WASM) return moonLimbTs(c, r, k, side, n);
-  return pairsOfKit(out as Float64Array);
+  return pairsOfKit(out);
 }
 
 export function moonLimbTs(c: Pt, r: number, k: number, side: number, n: number): Pt[] {
@@ -271,10 +274,15 @@ export function moonLimbTs(c: Pt, r: number, k: number, side: number, n: number)
 }
 
 /** The twelve sun rays' ends from r × 1.3 to r × 1.75 every 30 degrees, inner then outer (module 30, op 3006). */
+const RAYS_IN = new Float64Array(3);
+
 export function sunRays(c: Pt, r: number): Pt[] {
-  const out = wasm.call(3006, [c.x, c.y, r]);
+  RAYS_IN[0] = c.x;
+  RAYS_IN[1] = c.y;
+  RAYS_IN[2] = r;
+  const out = wasm.fast(3006, RAYS_IN);
   if (out === NO_WASM) return sunRaysTs(c, r);
-  return pairsOfKit(out as Float64Array);
+  return pairsOfKit(out);
 }
 
 export function sunRaysTs(c: Pt, r: number): Pt[] {
@@ -324,10 +332,13 @@ export function bracket(st: Style, a: Pt, b: Pt, label: string, side: 1 | -1 = 1
 }
 
 /** A ring of arc points as a closed outline between radii `r0` and `r1` from `start` through `sweep` degrees: a sector of an annulus. */
+const SECTOR_IN = new Float64Array(6);
+
 export function sector(c: Pt, r0: number, r1: number, start: number, sweep: number): Pt[] {
-  const out = wasm.call(3002, [c.x, c.y, r0, r1, start, sweep]);
+  SECTOR_IN.set([c.x, c.y, r0, r1, start, sweep]);
+  const out = wasm.fast(3002, SECTOR_IN);
   if (out === NO_WASM) return sectorTs(c, r0, r1, start, sweep);
-  return pairsOfKit(out as Float64Array);
+  return pairsOfKit(out);
 }
 
 export function sectorTs(c: Pt, r0: number, r1: number, start: number, sweep: number): Pt[] {

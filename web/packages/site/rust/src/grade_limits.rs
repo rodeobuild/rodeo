@@ -136,26 +136,49 @@ fn limits_around(pad_ring: &[P], pl: &Plane, o: &Opts, ground: &Ground) -> Optio
 /// op 112: input [pad ring (x, y pairs), [elevation, slope, slope angle], surface points, triangles, [offset, has slope,
 /// slope, has increment, increment]]. The answer is the outline's points (x, y pairs), or null.
 pub fn call(input: &Value) -> Result<Value, String> {
-    let ring: Vec<P> = points2(input.at(0))?.into_iter().map(|q| P { x: q[0], y: q[1] }).collect();
-    let pad = input.at(1).nums().ok_or_else(|| to_typescript("the pad's plane is three numbers"))?;
+    let (ring, pad, o) = read_args(input, 0)?;
+    let points = points3(input.at(2))?;
+    let triangles = indices(input.at(3), points.len())?;
+    let ground = cached_ground(points, triangles)?;
+    answer(&ring, &pad, &o, &ground)
+}
+
+/// limitsAround on held ground (module 29, op 2903): input [key, ring, pad, options] (the surface is held under key by
+/// held_ground.rs); -1 when key is not held (the caller holds the surface and asks once more).
+pub fn held(input: &Value) -> Result<Value, String> {
+    let key = crate::held_ground::key_at(input)?;
+    let (ring, pad, o) = read_args(input, 1)?;
+    match crate::held_ground::with_held(key, |g| answer(&ring, &pad, &o, g)) {
+        None => Ok(Value::Num(-1.0)),
+        Some(v) => v,
+    }
+}
+
+/// The ring, the pad's plane and the options, from input[at], input[at + 1] and the options at input[at + 4] for the
+/// general call (which has the surface after the pad) or input[at + 2] for the held form (at + 2 is the options there).
+fn read_args(input: &Value, at: usize) -> Result<(Vec<P>, Vec<f64>, Opts), String> {
+    let ring: Vec<P> = points2(input.at(at))?.into_iter().map(|q| P { x: q[0], y: q[1] }).collect();
+    let pad = input.at(at + 1).nums().ok_or_else(|| to_typescript("the pad's plane is three numbers"))?;
     if pad.len() != 3 || !pad.iter().all(|x| x.is_finite()) {
         return Err(to_typescript("the pad's plane is three finite numbers"));
     }
-    let points = points3(input.at(2))?;
-    let triangles = indices(input.at(3), points.len())?;
-    let opt = input.at(4).nums().ok_or_else(|| to_typescript("the options are numbers"))?;
+    let opt_at = if at == 0 { 4 } else { 3 };
+    let opt = input.at(opt_at).nums().ok_or_else(|| to_typescript("the options are numbers"))?;
     if opt.len() != 5 || !opt.iter().all(|x| x.is_finite()) {
         return Err(to_typescript("the options are five finite numbers"));
     }
-    let ground = cached_ground(points, triangles)?;
-    let centre = ring_centre(&ring);
-    let pl = Plane { centre, elevation: pad[0], slope: pad[1], angle: pad[2] };
     let o = Opts {
         offset: opt[0],
         slope: if opt[1] != 0.0 { Some(opt[2]) } else { None },
         increment: if opt[3] != 0.0 { Some(opt[4]) } else { None },
     };
-    Ok(match limits_around(&ring, &pl, &o, &ground) {
+    Ok((ring, pad, o))
+}
+
+fn answer(ring: &[P], pad: &[f64], o: &Opts, ground: &crate::site_model::Ground) -> Result<Value, String> {
+    let centre = ring_centre(ring);
+    let pl = Plane { centre, elevation: pad[0], slope: pad[1], angle: pad[2] };
+    Ok(match limits_around(ring, &pl, o, ground) {
         None => Value::Null,
         Some(out) => Value::F64s(out.iter().flat_map(|p| [p.x, p.y]).collect()),
     })

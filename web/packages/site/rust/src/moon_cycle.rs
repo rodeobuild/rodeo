@@ -27,10 +27,32 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     }
 }
 
+thread_local! {
+    /// the last sixteen angles' sines and cosines, by the angle's bits (the spokes and the arrow come round every call)
+    static TRIG: std::cell::RefCell<[(u64, f64, f64); 16]> = const { std::cell::RefCell::new([(u64::MAX, 0.0, 0.0); 16]) };
+}
+
+/// (cos, sin) of t, as js::cos and js::sin give them.
+fn cos_sin(t: f64) -> (f64, f64) {
+    let key = t.to_bits();
+    let slot = ((key ^ (key >> 29)) as usize) & 15;
+    let hit = TRIG.with(|c| {
+        let e = c.borrow()[slot];
+        (e.0 == key).then_some((e.1, e.2))
+    });
+    if let Some(v) = hit {
+        return v;
+    }
+    let v = (js::cos(t), js::sin(t));
+    TRIG.with(|c| c.borrow_mut()[slot] = (key, v.0, v.1));
+    v
+}
+
 /// draw.ts's polar about the origin: a point r away at `deg` degrees counter-clockwise from the right.
 fn polar(r: f64, deg: f64) -> (f64, f64) {
     let t = (deg * std::f64::consts::PI) / 180.0;
-    (0.0 + r * js::cos(t), 0.0 + r * js::sin(t))
+    let (c, s) = cos_sin(t);
+    (0.0 + r * c, 0.0 + r * s)
 }
 
 fn frame(input: &Value) -> Result<Value, String> {
@@ -38,6 +60,13 @@ fn frame(input: &Value) -> Result<Value, String> {
         Value::F64s(f) => f,
         _ => return Err(to_typescript("the moon cycle input must be a Float64Array")),
     };
+    let mut out: Vec<f64> = Vec::with_capacity(8 * 11 + 4 + 7);
+    frame_into(f, &mut out)?;
+    Ok(Value::F64s(out))
+}
+
+/// The cycle's numbers (the layout in the module's header), written onto `out` (the fast lane's answer buffer).
+pub fn frame_into(f: &[f64], out: &mut Vec<f64>) -> Result<(), String> {
     if f.len() < 5 {
         return Err(to_typescript("the moon cycle input is too short"));
     }
@@ -47,7 +76,6 @@ fn frame(input: &Value) -> Result<Value, String> {
     let has_date = f[3] != 0.0;
     let date_angle = f[4];
 
-    let mut out: Vec<f64> = Vec::with_capacity(8 * 11 + 4 + 7);
     let r_label = (FACES + FACE) * size + text * 0.8;
     for i in 0..8 {
         let a = (i * 45) as f64;
@@ -72,5 +100,5 @@ fn frame(input: &Value) -> Result<Value, String> {
         out.extend_from_slice(&[0.0; 6]);
     }
     out.extend_from_slice(&[0.0, -(r_label + small * 4.6)]);
-    Ok(Value::F64s(out))
+    Ok(())
 }

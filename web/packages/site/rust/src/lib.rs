@@ -130,6 +130,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         27 if own == 8 => sea_outline::call(&input),
         27 => daylight::call(own, &input),
         28 => terrain_chain::call(own, &input),
+        29 if own == 3 => grade_limits::held(&input),
+        29 if own == 4 => section_line::held_profile(&input),
         29 => held_ground::call(own, &input),
         30 => draw_kit::call(own, &input),
         50 => site_model_parts::call(own, &input),
@@ -157,6 +159,43 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         53 => aligned_border::call(own, &input),
         54 => site_import::call(own, &input),
         _ => Err(format!("no operation {op}")),
+    }
+}
+
+/// The fast lane (format 2026-12-21): the number-only operations, the same as `call`'s, with no Value made. Each module's
+/// `fast` gives the same answer to the bit as its general operation, or false for a shape it leaves to the TypeScript.
+pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match op {
+        2007..=2009 | 2014..=2016 => geo_shapes::fast(op, input, out),
+        458 => grade_shapes::fast(8, input, out),
+        // the flat-number studies: the same function as the general op, on the input's numbers as the general call's Value
+        4201 => via(tide_shore::call(1, &Value::Arr(input.iter().map(|&x| Value::Num(x)).collect())), out),
+        4301 => {
+            if input.len() % 3 != 0 {
+                return false;
+            }
+            let n = input.len() / 3;
+            let parts = vec![Value::F64s(input[..n].to_vec()), Value::F64s(input[n..2 * n].to_vec()), Value::F64s(input[2 * n..].to_vec())];
+            via(tide_extremes::call(1, &Value::Arr(parts)), out)
+        }
+        4501 => via(shadow_plan::call(1, &Value::Arr(vec![Value::F64s(input.to_vec())])), out),
+        4801 => moon_cycle::frame_into(input, out).is_ok(),
+        5101 => via(soil_column::call(1, &Value::Arr(vec![Value::F64s(input.to_vec())])), out),
+        // the draw kit: numbers in (the general call's list of numbers), numbers out
+        3001 | 3002 | 3005 | 3006 => via(draw_kit::call((op % 100) as u32, &Value::Arr(input.iter().map(|&x| Value::Num(x)).collect())), out),
+        3003 => via(draw_kit::call(3, &Value::Arr(vec![Value::F64s(input.to_vec())])), out),
+        _ => false,
+    }
+}
+
+/// A general call's answer as the fast lane's numbers (false when it was a hand-off or not a list of numbers).
+fn via(answer: Result<Value, String>, out: &mut Vec<f64>) -> bool {
+    match answer {
+        Ok(Value::F64s(v)) | Ok(Value::Nums(v)) => {
+            out.extend_from_slice(&v);
+            true
+        }
+        _ => false,
     }
 }
 
@@ -209,4 +248,4 @@ pub(crate) fn indices(v: &Value, points: usize) -> Result<Vec<usize>, String> {
     Ok(out)
 }
 
-rodeo_format::exports!(call);
+rodeo_format::exports!(call, fast);

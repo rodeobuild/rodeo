@@ -101,6 +101,15 @@ for (let seed = 1; seed <= 4000; seed++) {
         check(false, `${what} seed ${seed}: value ${i} is ${got[i]} not ${ts[i]}`);
       }
     }
+    // the fast lane (strict: a finite case must be answered by the module, not handed back)
+    const fastOut = wasm.fast(op, Float64Array.of(...flat(g), input[0]!, input[1]!), true) as Float64Array;
+    moduleCalls++;
+    for (let i = 0; i < ts.length; i++) {
+      if (!same(fastOut[i]!, ts[i]!)) {
+        differences++;
+        check(false, `${what} (fast lane) seed ${seed}: value ${i} is ${fastOut[i]} not ${ts[i]}`);
+      }
+    }
   };
   const p1 = projectedTs(g, ll);
   checkOp(2014, Float64Array.of(ll.lat, ll.lon), [p1.x, p1.y], "projected");
@@ -154,6 +163,17 @@ const modMs = time(() => {
   for (let i = 0; i < N; i++) drawingToGeo(g0, { x: i, y: -i });
 });
 console.log(`time 100,000 single drawingToGeo calls: TypeScript ${tsMs.toFixed(1)} ms, module (routed, one call each) ${modMs.toFixed(1)} ms (warm, best of 3)`);
+const fastMs = time(() => {
+  for (let i = 0; i < N; i++) drawingToGeo(g0, { x: i, y: -i });
+});
+console.log(`time 100,000 single drawingToGeo calls through the fast lane: ${fastMs.toFixed(1)} ms (warm, best of 3)`);
+const eTs = time(() => {
+  for (let i = 0; i < N; i++) eastNorthTs(g0, { x: i, y: -i });
+});
+const eMod = time(() => {
+  for (let i = 0; i < N; i++) eastNorth(g0, { x: i, y: -i });
+});
+console.log(`time 100,000 single eastNorth calls: TypeScript ${eTs.toFixed(1)} ms, module fast lane ${eMod.toFixed(1)} ms (warm, best of 3)`);
 
 if (failures > 0) {
   console.log(`${failures} FAILED`);
