@@ -1656,6 +1656,9 @@ ground.ts's patternMarks split in two: `patternSegs` routes the marks' segments 
 ### Studies: the tide forces' label placement (site module 41, op 4101, team site, 2026-12-21)
 tideForces.ts's `label` (its clearOf and insideSea) moved to `site/src/studies/tideLabel.ts`: `placeLabel` routes the first clear spot to `site/rust/src/tide_label.rs` (the scene's discs, placed boxes, bulge dots and pull lines cross in one list per label), and `placeLabelTs` is the body it answers to. The kind pushes the text and the box. Check: `site/src/studies/tideLabelWasm.check.ts`, 1,926 placements in made-up pictures (1,891 found a spot), each compared on the anchor (Object.is), alignment and box; degenerate pictures through the routed call; 0 differences. Weak point: the whole scene crosses on every label, so the module is slower on a run of 12 (0.137 ms against 0.106).
 
+### Studies: the tide levels' shore (site module 42, op 4201, team site, 2026-12-21)
+The shore of Tide Levels (the profile in metres, its scales and exaggeration, and the outlines of the two water bands and the sea, on paper) moved to `site/src/studies/tideShore.ts`: `shoreFrame` routes to `site/rust/src/tide_shore.rs`, `shoreFrameTs` is its body. Check: `site/src/studies/tideShoreWasm.check.ts`, 1,500 shores (three kinds, slopes, crest settings, sizes, small and large ranges), 61,408 values compared with Object.is, 0 differences. The kind's level names, zones, figure and words stay in TypeScript (as in the earlier study kinds).
+
 ## Theatre scenes: scene transitions (team U, 2026-12-20; stage module 53, ops 5301 to 5308)
 
 `transitions.ts` moved into `stage/src/transitions.ts` (the whole file, with its `...Ts` bodies). The editor's
