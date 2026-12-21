@@ -11,7 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { differ, NO_WASM } from "@rodeo.build/format";
-import { grown, grownTs, type Point2, type RenumberDirection, renumberIndexes, renumberIndexesTs, ringAround, ringAroundTs } from "./checkShapes.ts";
+import { grown, grownTs, heldPoints, type Point2, type RenumberDirection, renumberIndexes, renumberIndexesHeld, renumberIndexesTs, ringAround, ringAroundTs } from "./checkShapes.ts";
 import { wasm } from "./wasm.ts";
 
 const bytes = readFileSync(new URL("../stage.wasm", import.meta.url));
@@ -108,11 +108,16 @@ for (let iter = 0; iter < 600; iter++) {
     const got = renumberIndexes(points, d);
     reordered += got.length;
     same(`renumberIndexes ${iter} ${d}`, got, renumberIndexesTs(points, d));
+    // the held form: the same points held, the direction sent (and again once the list is dropped)
+    const held = heldPoints(points);
+    same(`renumberIndexesHeld ${iter} ${d}`, renumberIndexesHeld(held, points, d), renumberIndexesTs(points, d));
+    held.drop();
+    same(`renumberIndexesHeld dropped ${iter} ${d}`, renumberIndexesHeld(held, points, d), renumberIndexesTs(points, d));
   }
 }
 
 console.log(`${compared} comparisons, ${rings} ring points, ${pointsGrown} outline points, ${reordered} renumbered, ${failures} differences`);
-const perOp = [6001, 6002, 6003].map((op) => `${op}: ${moduleAnswers.get(op) ?? 0}`).join(", ");
+const perOp = [6001, 6002, 6003, 6004].map((op) => `${op}: ${moduleAnswers.get(op) ?? 0}`).join(", ");
 console.log(`module answers by op: ${perOp}`);
 for (const op of [6001, 6002, 6003]) {
   if (!moduleAnswers.get(op)) {
@@ -135,6 +140,10 @@ function timeIt(label: string, run: () => void, reps: number): void {
   const big: Point2[] = Array.from({ length: 2000 }, (_, k) => ({ x: (k * 37) % 9000, y: (k * 11) % 6000 }));
   timeIt("renumberIndexes 2,000 points, TypeScript", () => renumberIndexesTs(big, "Top to Bottom, then Right"), 20);
   timeIt("renumberIndexes 2,000 points, module", () => renumberIndexes(big, "Top to Bottom, then Right"), 20);
+  const heldBig = heldPoints(big);
+  renumberIndexesHeld(heldBig, big, "Top to Bottom, then Right");
+  timeIt("renumberIndexes 2,000 points, held module (per call)", () => renumberIndexesHeld(heldBig, big, "Top to Bottom, then Right"), 20);
+  heldBig.drop();
   timeIt("ringAround 20 points, TypeScript", () => ringAroundTs({ x: 1, y: 2 }, 5), 2000);
   timeIt("ringAround 20 points, module", () => ringAround({ x: 1, y: 2 }, 5), 2000);
 }

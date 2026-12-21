@@ -12,6 +12,8 @@
 use rodeo_format::js;
 use rodeo_format::Value;
 
+use crate::held_lists;
+
 /** `a || b` on numbers: a falsy a (0, -0, NaN) gives b */
 fn or(a: f64, b: f64) -> f64 {
     if a == 0.0 || a.is_nan() {
@@ -83,6 +85,16 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         3 => {
             let points = nums(0, "points")?;
             Ok(Value::F64s(renumber_order(&points, one(1, "direction")?)))
+        }
+        // renumberHeld (2026-12-21): the points held under a key (held_lists.rs, module 66), the direction sent: the same
+        // order as 6003. -1 when the key is not held (the caller holds the points again and asks once more).
+        4 => {
+            let key = one(0, "key")?;
+            let direction = one(1, "direction")?;
+            Ok(match held_lists::with(key, |points| renumber_order(points, direction)) {
+                Some(order) => Value::F64s(order),
+                None => Value::Num(held_lists::NOT_HELD),
+            })
         }
         _ => Err(format!("no operation {own} in checkShapes")),
     }

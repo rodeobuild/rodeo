@@ -17,6 +17,8 @@
 use rodeo_format::js;
 use rodeo_format::Value;
 
+use crate::held_lists;
+
 /** EAR in rackShapes.ts: how far an item's outline reaches out in front of its frame */
 const EAR: f64 = 25.0;
 
@@ -28,10 +30,18 @@ fn to_world(x: f64, y: f64, angle: f64, qx: f64, qy: f64) -> (f64, f64) {
 
 /** freeOf: 1 when no taken run overlaps the units (or the one half-width run sharing the unit is the query's own) */
 pub fn free_of(taken: &[f64], query: &[f64]) -> f64 {
+    free_skipping(taken, query, usize::MAX)
+}
+
+/** freeOf with the taken run at index `skip` left out (the item being moved: its own units are not taken). */
+pub fn free_skipping(taken: &[f64], query: &[f64], skip: usize) -> f64 {
     let (u, units, half) = (query[0], query[1], query[2] != 0.0);
     let mut count = 0usize;
     let mut first = (0.0, 0.0, false);
     for t in 0..taken.len() / 3 {
+        if t == skip {
+            continue;
+        }
         let (tu, tunits, thalf) = (taken[3 * t], taken[3 * t + 1], taken[3 * t + 2] != 0.0);
         if tu >= 1.0 && tu < u + units && u < tu + tunits {
             if count == 0 {
@@ -74,6 +84,35 @@ pub fn hit_equipment(items: &[f64], p: (f64, f64)) -> f64 {
     best.map_or(-1.0, |(i, _, _)| i as f64)
 }
 
+/** hitEquipment over the held items (8 numbers each: x, y, angle, width, depth, frame flag, then cos and sin of -angle in
+ * degrees, computed in TypeScript with Math.cos and Math.sin as hitEquipmentTs does, so the rotation is the same to the
+ * bit and the module does no trigonometry per query). Same answer as hit_equipment. */
+pub fn hit_held(items: &[f64], p: (f64, f64)) -> f64 {
+    let n = items.len() / 8;
+    let mut best: Option<(usize, bool, f64)> = None; // (index, frame, area)
+    for i in 0..n {
+        let r = &items[8 * i..8 * i + 8];
+        let (ax, ay, width, depth) = (r[0], r[1], r[3], r[4]);
+        let frame = r[5] != 0.0;
+        let (c, s) = (r[6], r[7]);
+        let (dx, dy) = (p.0 - ax, p.1 - ay);
+        let qx = dx * c - dy * s;
+        let qy = dx * s + dy * c;
+        if qx.abs() > width / 2.0 || qy < -EAR || qy > depth {
+            continue;
+        }
+        let area = width * depth;
+        let take = match best {
+            None => true,
+            Some((_, bframe, barea)) => (bframe && !frame) || (bframe == frame && area < barea),
+        };
+        if take {
+            best = Some((i, frame, area));
+        }
+    }
+    best.map_or(-1.0, |(i, _, _)| i as f64)
+}
+
 /** ringsOf: each item's outline in plan, 8 numbers each: the corners (-w, 0), (w, 0), (w, d), (-w, d) through toWorld */
 fn rings_of(items: &[f64]) -> Vec<f64> {
     let n = items.len() / 6;
@@ -93,6 +132,29 @@ fn rings_of(items: &[f64]) -> Vec<f64> {
 /** belowRack: the least of 0 and each item's lowest unit */
 pub fn below_rack(units: &[f64]) -> f64 {
     units.iter().fold(0.0, |least, &u| js::min(least, u))
+}
+
+/** The held forms (fast lane, 2026-12-21): the list is kept in the module under its key (held_lists.rs, module 66), so a
+ * query sends its key and its own numbers only. 5707 hitHeld: [key, x, y] over the held items (eight numbers each, see
+ * hit_held), answers the index of the item plus one (0 for none, so -1 is left for a key the module does not hold); 5708
+ * freeHeld: [key, u, units, half, skip] over the held runs (three each; skip: the index of the run left out, or -1),
+ * answers 1 or 0. Each answers what 5702 and 5701 would, encoded as said; -1 when the key is not held. */
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        7 if input.len() == 3 => {
+            let got = held_lists::with(input[0], |items| hit_held(items, (input[1], input[2])) + 1.0);
+            out.push(got.unwrap_or(held_lists::NOT_HELD));
+            true
+        }
+        8 if input.len() == 5 => {
+            let skip = if input[4] >= 0.0 { input[4] as usize } else { usize::MAX };
+            let query = [input[1], input[2], input[3]];
+            let got = held_lists::with(input[0], |taken| free_skipping(taken, &query, skip));
+            out.push(got.unwrap_or(held_lists::NOT_HELD));
+            true
+        }
+        _ => false,
+    }
 }
 
 /** The module's operations for connectcadEquipment.ts (module 57). */

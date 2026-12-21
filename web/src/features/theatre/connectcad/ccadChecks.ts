@@ -4,7 +4,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { signalsMatch } from "@rodeo.build/stage/ccadShapes";
-import { grown, renumberIndexes, ringAround } from "@rodeo.build/stage/checkShapes";
+import { grown, heldPoints, renumberIndexesHeld, ringAround, type Point2 } from "@rodeo.build/stage/checkShapes";
+import type { HeldList } from "@rodeo.build/stage/heldList";
 
 export type Severity = "Error" | "Warning" | "Notify";
 export const SEVERITIES: readonly Severity[] = ["Error", "Warning", "Notify"];
@@ -203,10 +204,20 @@ export function renamed(old: string, prefix: string, label: string, delimiter: s
   return stem ? `${stem}${delimiter}${label}` : label;
 }
 
+/**
+ * The points of each list renumbered, kept while the list is the same object: a dialog renumbers the selection it opened
+ * with, again on each change of its direction, and the list is not changed in place (its callers build it and hand it over).
+ * The module holds the points (held), so each order asks for its direction alone.
+ */
+const orderCache = new WeakMap<object, { points: Point2[]; held: HeldList }>();
+
 /** The order to renumber in: as drawn, by rows from the top, or by columns from the left. */
 export function renumberOrder<T extends { readonly at: Pt }>(items: readonly T[], direction: "Drawing Order" | "Left to Right, then Down" | "Top to Bottom, then Right"): T[] {
-  return renumberIndexes(
-    items.map((t) => t.at),
-    direction,
-  ).map((i) => items[i]);
+  let cached = orderCache.get(items);
+  if (!cached) {
+    const points = items.map((t) => t.at);
+    cached = { points, held: heldPoints(points) };
+    orderCache.set(items, cached);
+  }
+  return renumberIndexesHeld(cached.held, cached.points, direction).map((i) => items[i]);
 }

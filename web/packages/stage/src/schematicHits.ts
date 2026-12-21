@@ -5,6 +5,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import { socketAt, type Box, type Side, type Socket } from "./ccadShapes.ts";
+import { HeldList } from "./heldList.ts";
 import { wasm } from "./wasm.ts";
 
 /** A point, mm. */
@@ -51,6 +52,44 @@ export function deviceHit(devices: readonly HitDevice[], p: Pt2): { device: numb
   if (got === NO_WASM) return deviceHitTs(devices, p);
   const f = got as Float64Array;
   return f[0] < 0 ? null : { device: f[0], socket: f[1] };
+}
+
+/** The devices as the module's held list: the counts, then each device's seven numbers, then each socket's two (deviceHit's packing). */
+function deviceNumbers(devices: readonly HitDevice[]): Float64Array {
+  let count = 0;
+  for (const d of devices) count += d.sockets.length;
+  const out = new Float64Array(2 + 7 * devices.length + 2 * count);
+  out[0] = devices.length;
+  out[1] = count;
+  const socksAt = 2 + 7 * devices.length;
+  let at = 0;
+  devices.forEach((d, k) => {
+    out.set([d.at.x, d.at.y, d.angle, d.box.width, d.box.height, d.pitch, d.sockets.length], 2 + 7 * k);
+    for (const s of d.sockets) {
+      out[socksAt + at] = SIDE_CODE[s.side] ?? 3;
+      out[socksAt + at + 1] = s.slot;
+      at += 2;
+    }
+  });
+  return out;
+}
+
+/** The devices held in the module for deviceHitHeld: made only when the module first holds them. */
+export function heldDevices(devices: readonly HitDevice[]): HeldList {
+  return new HeldList(() => deviceNumbers(devices));
+}
+
+const HIT_IN = new Float64Array(3);
+const HIT_OUT = new Float64Array(2);
+
+/** deviceHit over held devices (heldDevices of `devices`): the point's query alone is sent. Falls back to the TypeScript body. */
+export function deviceHitHeld(list: HeldList, devices: readonly HitDevice[], p: Pt2): { device: number; socket: number } | null {
+  HIT_IN[1] = p.x;
+  HIT_IN[2] = p.y;
+  const n = list.askInto(5803, HIT_IN, HIT_OUT);
+  if (n === NO_WASM) return deviceHitTs(devices, p);
+  // the module answers each index plus one (0 for none)
+  return HIT_OUT[0] === 0 ? null : { device: HIT_OUT[0] - 1, socket: HIT_OUT[1] - 1 };
 }
 
 export function deviceHitTs(devices: readonly HitDevice[], p: Pt2): { device: number; socket: number } | null {
