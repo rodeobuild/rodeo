@@ -76,7 +76,7 @@ fn list<'a>(input: &'a Value, i: usize, what: &str) -> Result<&'a [f64], String>
 }
 
 /// How far from the centre an altitude falls, as a fraction of the horizon's radius (sunPath's radial).
-fn radial(projection: f64, altitude: f64) -> f64 {
+pub(crate) fn radial(projection: f64, altitude: f64) -> f64 {
     let a = js::max(0.0, js::min(90.0, altitude));
     if projection == 1.0 {
         (90.0 - a) / 90.0
@@ -88,7 +88,7 @@ fn radial(projection: f64, altitude: f64) -> f64 {
 }
 
 /// draw.ts's polar(c, r, deg) from the origin, and compass(c, r, bearing, north) = polar(c, r, 90 - bearing + north).
-fn compass(r: f64, bearing: f64, north: f64) -> (f64, f64) {
+pub(crate) fn compass(r: f64, bearing: f64, north: f64) -> (f64, f64) {
     let deg = 90.0 - bearing + north;
     let t = (deg * std::f64::consts::PI) / 180.0;
     (0.0 + r * js::cos(t), 0.0 + r * js::sin(t))
