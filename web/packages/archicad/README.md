@@ -24,23 +24,23 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 
 | Version | The file says | Reads | Writes | Notes |
 |---|---|---|---|---|
-| Archicad 8 |  | — | — |  |
-| Archicad 9 |  | — | — |  |
-| Archicad 10 |  | — | — |  |
-| Archicad 11 |  | — | — |  |
-| Archicad 12 |  | — | — |  |
-| Archicad 13 |  | — | — |  |
-| Archicad 14 |  | — | — |  |
-| Archicad 15 |  | — | — |  |
-| Archicad 16 |  | — | — |  |
+| Archicad 8 |  | — | — | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 9 |  | — | — | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 10 |  | — | — | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 11 |  | — | — | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 12 |  | — | — | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 13 |  | — | — | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 14 |  | — | — | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 15 |  | — | — | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 16 |  | — | — | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
 | Archicad 17 |  | untested | — |  |
 | Archicad 18 |  | untested | — |  |
 | Archicad 19 |  | untested | — |  |
 | Archicad 20 |  | untested | — |  |
 | Archicad 21 |  | partly | — | one public file tried: its stories, layers, walls, slabs, columns, objects (33 placed with their library parts, and its 20 stair treads and risers placed as a flight, though not drawn) and two doors come in; its two doors' width and height agree with their own parameters (0.9 and 2.1 m); its four curtain walls come in with their frames, panels and segments (2026-12-08: 92 of the file's 104 frames belong to them, and their boxes lie on the walls' reference lines), drawn as frames and glass; its mesh, roofs and windows are not read yet, its stair is not drawn, and its parameter lists now read with their own layout |
-| Archicad 22 |  | untested | — |  |
-| Archicad 23 |  | untested | — |  |
-| Archicad 24 |  | untested | — |  |
+| Archicad 22 |  | partly | — | a public test project saved back to 22 reads its walls, slab, openings, beams, layers, composites, profiles, objects and drafting as its 26 save does; 10 of its 12 columns are left out (their sections aren't read yet), its surfaces, building materials and fills aren't read, and its doors, windows and objects are boxes (their library parts aren't found) |
+| Archicad 23 |  | yes | — | a public test project saved back to 23 reads as its 26 save does, element for element (walls, slab, openings, beams, columns, objects and drafting); no roofs, meshes, stairs or curtain walls were in it |
+| Archicad 24 |  | yes | — | a public test project saved back to 24 reads as its 26 save does, element for element (walls, slab, openings, beams, columns, objects and drafting); no roofs, meshes, stairs or curtain walls were in it |
 | Archicad 25 |  | yes | — |  |
 | Archicad 26 |  | yes | — | two public projects saved by 26 open whole (the walls, slabs, doors and windows, texts, dimensions, lines and polylines of the DEMO project of Packt's Archicad book); they hold no arcs, splines or fills, which are read as 26's lines are |
 | Archicad 27 |  | yes | — |  |

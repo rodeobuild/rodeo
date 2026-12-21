@@ -90,7 +90,7 @@ export function utf16At(d: Uint8Array, o: number): { text: string; end: number }
 }
 
 /** Which Archicad's layout an object's class data follows. */
-export type ArchicadLayout = 21 | 25 | 27 | 28 | 29;
+export type ArchicadLayout = 21 | 22 | 25 | 27 | 28 | 29;
 
 /**
  * The layout of an object whose class GUID is repeated at `p` (after a chain ending 8x 00 03 00 00 01),
@@ -102,10 +102,12 @@ export type ArchicadLayout = 21 | 25 | 27 | 28 | 29;
  * columns, segments, stairs and their parts, railings and their parts, zones, openings) with a block,
  * a u32 m and m bytes (98, all zero, in every sample), before their header. 29 keeps that block,
  * after 16 bytes of its own. Elements built on other classes (2D drafting) have no block in any
- * version and read as 27's.
+ * version and read as 27's. Archicad 22 writes 81 for x (23 and 24 write 25's chain, 82 and 04): the same
+ * test project saved back to 22, 23 and 24 from 25 keeps every element's GUID, and only 22's chains differ.
  */
 export function chainLayout(d: Uint8Array, p: number, end: number): ArchicadLayout {
   if (d[p - 6] === 0x83) return 29;
+  if (d[p - 6] === 0x81) return 22;
   const before = p >= 8 ? u16(d, p - 8) : -1;
   if (before === 4) return 25;
   // classes on another base (segment shapes: 00 before the 82) keep a 3 there in every version

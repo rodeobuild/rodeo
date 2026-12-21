@@ -280,13 +280,23 @@ struct Head {
     archicad21: bool,
     /// Archicad 21 only: where the object's first section ends
     section_end: i64,
+    /// Archicad 22 (no block length; see head22): `own` is where the block's fields end, not where the own data starts
+    archicad22: bool,
 }
 
 fn head(d: &[u8]) -> R<Head> {
+    head_with(d, false)
+}
+
+/// attributes.ts's head(d, bareIndex16): `bare16` is a composite's index as a bare u16 in Archicad 22 (see head22).
+fn head_with(d: &[u8], bare16: bool) -> R<Head> {
     let mut r = Reader::new(d, OBJECT_DATA);
     let version = r.u16()?;
     if version >> 8 == 1 {
         r.skip(4)?;
+    }
+    if u16(d, r.p) == 0x0004 && u16(d, r.p + 2) == 0x0081 {
+        return head22(d, &mut r, bare16);
     }
     if u16(d, r.p) != 0x0205 {
         return head21(d, &mut r);
@@ -301,7 +311,40 @@ fn head(d: &[u8]) -> R<Head> {
     if own > d.len() as i64 {
         return Err("attribute block runs past the object".to_string());
     }
-    Ok(Head { name, index: index as f64, flags, own, archicad21: false, section_end: 0 })
+    Ok(Head { name, index: index as f64, flags, own, archicad21: false, section_end: 0, archicad22: false })
+}
+
+/// Archicad 22's block: a 04 00 tag and a 81 00 marker, no length, a u32 3, the name, then the index and flags. A layer's
+/// index is a bare i32 then 01 00 and the flags; a composite's (`bare16`) a bare u16 then the flags. The own data's start
+/// is not stored: `own` is where the block's fields end, and each kind finds its own data from there.
+fn head22(d: &[u8], r: &mut Reader, bare16: bool) -> R<Head> {
+    r.skip(4)?;
+    r.skip(4)?;
+    let name = r.text()?;
+    let (index, flags) = if bare16 {
+        let index = r.u16()?;
+        (index as f64, r.u16()?)
+    } else {
+        let index = r.i32()?;
+        r.expect16(1)?;
+        (index as f64, r.u16()?)
+    };
+    Ok(Head { name, index, flags, own: r.p, archicad21: false, section_end: 0, archicad22: true })
+}
+
+/// attributes.ts's ownAt22: the first i32 before a reference list (01 00, 11 or 12, a u32 length of at least 19 that fits):
+/// a layer's intersection group. -1 when there is none.
+fn own_at_22(d: &[u8], from: i64) -> i64 {
+    let mut p = from;
+    while p + 11 <= d.len() as i64 {
+        let n = u32(d, p + 4) as i64;
+        let t = byte(d, p + 10);
+        if byte(d, p + 8) == 1 && byte(d, p + 9) == 0 && (t == 0x11 || t == 0x12) && n >= 19 && p + 8 + n <= d.len() as i64 {
+            return p;
+        }
+        p += 1;
+    }
+    -1
 }
 
 /// The common attribute block of an Archicad 21 object (see attributes.ts's head21).
@@ -318,7 +361,7 @@ fn head21(d: &[u8], r: &mut Reader) -> R<Head> {
     if section_end > d.len() as i64 {
         return Err("attribute block runs past the object".to_string());
     }
-    Ok(Head { name, index: index as f64, flags, own: -1, archicad21: true, section_end })
+    Ok(Head { name, index: index as f64, flags, own: -1, archicad21: true, section_end, archicad22: false })
 }
 
 /// The GUID before an object's final byte: the last thing it refers to.
@@ -334,8 +377,15 @@ fn is_zero(g: &Guid) -> bool {
 
 fn layer(o: &Object) -> R<Decoded> {
     let h = head(o.data)?;
-    // Archicad 21 keeps the intersection group as the last four bytes of the first section
-    let mut r = Reader::new(o.data, if h.archicad21 { h.section_end - 4 } else { h.own });
+    // Archicad 21 keeps the intersection group as the last four bytes of the first section; 22 before its reference list
+    let at = if h.archicad21 {
+        h.section_end - 4
+    } else if h.archicad22 {
+        own_at_22(o.data, h.own)
+    } else {
+        h.own
+    };
+    let mut r = Reader::new(o.data, at);
     let intersection = r.i32()?;
     let f = h.flags;
     let value = sized(8)
@@ -349,8 +399,50 @@ fn layer(o: &Object) -> R<Decoded> {
     Ok(Decoded { guid: o.guid, index: h.index, value: Value::from(value) })
 }
 
+/// attributes.ts's layerCombination22: the longest run of 8-byte entries (u16 layer, u16 flags 0..0x1f, i32 group 0..1000)
+/// from the block's end (the first such run when two are as long); 3 entries at least.
+fn layer_combination_22(o: &Object, h: &Head) -> R<Decoded> {
+    let d = o.data;
+    let len = d.len() as i64;
+    let valid = |p: i64| p + 8 <= len && u16(d, p + 2) <= 0x1f && i32(d, p + 4) >= 0 && i32(d, p + 4) <= 1000;
+    let mut start = -1i64;
+    let mut longest = 0i64;
+    let mut p = h.own;
+    while p + 8 <= len {
+        let mut k = 0i64;
+        while valid(p + 8 * k) {
+            k += 1;
+        }
+        if k > longest {
+            longest = k;
+            start = p;
+        }
+        p += 1;
+    }
+    if longest < 3 {
+        return Err("no layer list".to_string());
+    }
+    let mut layers = Vec::new();
+    let mut p = start;
+    while valid(p) {
+        let flags = u16(d, p + 2);
+        layers.push(Value::Obj(vec![
+            (Key::Static("layer"), Value::Num(u16(d, p) as f64)),
+            (Key::Static("hidden"), Value::Bool(flags & 1 != 0)),
+            (Key::Static("locked"), Value::Bool(flags & 2 != 0)),
+            (Key::Static("wireframe"), Value::Bool(flags & 0x10 != 0)),
+            (Key::Static("intersectionGroup"), Value::Num(i32(d, p + 4) as f64)),
+        ]));
+        p += 8;
+    }
+    Ok(decoded(o, h.index, sized(4).set("guid", guid_text(&o.guid)).set("index", h.index).set("name", text_value(&h.name)).set("layers", Value::Arr(layers))))
+}
+
 fn layer_combination(o: &Object) -> R<Decoded> {
     let h = head(o.data)?;
+    if h.archicad22 {
+        return layer_combination_22(o, &h);
+    }
     let mut r = Reader::new(o.data, h.own);
     r.expect16(1)?;
     let n = r.u32()?;
@@ -388,7 +480,23 @@ fn decoded(o: &Object, index: f64, value: Obj) -> Decoded {
 
 fn pen_table(o: &Object) -> R<Decoded> {
     let h = head(o.data)?;
-    let mut r = Reader::new(o.data, h.own);
+    // Archicad 22: the own data is the first 01 00 and u32 255 from the block's end on
+    let mut own = h.own;
+    if h.archicad22 {
+        own = -1;
+        let mut p = h.own;
+        while p + 6 <= o.data.len() as i64 {
+            if u16(o.data, p) == 1 && u32(o.data, p + 2) == 255 {
+                own = p;
+                break;
+            }
+            p += 1;
+        }
+        if own < 0 {
+            return Err("no pen table".to_string());
+        }
+    }
+    let mut r = Reader::new(o.data, own);
     r.expect16(1)?;
     let n = r.u32()?;
     if n > 1024 {
@@ -411,6 +519,10 @@ fn pen_table(o: &Object) -> R<Decoded> {
 
 fn surface(o: &Object) -> R<Decoded> {
     let h = head(o.data)?;
+    // Archicad 22's surfaces are not read yet (attributes.ts says why): a problem, as there
+    if h.archicad22 {
+        return Err("Archicad 22 surface layout not read".to_string());
+    }
     let mut r = Reader::new(o.data, h.own);
     r.skip(2)?;
     let color = r.rgb()?;
@@ -494,12 +606,48 @@ fn building_material(o: &Object) -> R<Decoded> {
 }
 
 fn composite(o: &Object) -> R<Decoded> {
-    let h = head(o.data)?;
-    let mut r = Reader::new(o.data, h.own);
+    let h = head_with(o.data, true)?;
+    // Archicad 22 has no block length: its own data starts 10 bytes before the first skin (04 01, u32 14)
+    let mut own = h.own;
+    if h.archicad22 {
+        own = -1;
+        let mut p = h.own;
+        while p + 6 <= o.data.len() as i64 && own < 0 {
+            if u16(o.data, p) == 0x0104 && u32(o.data, p + 2) == 14 {
+                own = p - 10;
+            }
+            p += 1;
+        }
+        if own < 0 {
+            return Err("no skins".to_string());
+        }
+    }
+    let mut r = Reader::new(o.data, own);
     let thickness = r.f64()?;
     let n = r.u16()? as usize;
     // (building material, frame pen, kind, thickness)
     let mut slots: Vec<(i32, i32, u32, f64)> = Vec::new();
+    if h.archicad22 {
+        // 48 slots of 20 bytes: 04 01, u32 14, a bare u16 building material, i16 frame pen, u16 kind (2 core, 0x20 finish), f64
+        for _ in 0..48 {
+            r.skip(6)?;
+            let building_material = r.u16()? as i32;
+            let frame_pen = r.i16()?;
+            let k = r.u16()?;
+            let t = r.f64()?;
+            slots.push((building_material, frame_pen, if k == 0x02 { 1 } else if k == 0x20 { 5 } else { 0 }, t));
+        }
+    } else if u16(o.data, r.p) == 0x0005 && u16(o.data, r.p + 2) == 1 {
+        // Archicad 22 to 24 (the 23 layout): 48 slots of 20 bytes, 05 00, the reference, i16 frame pen, u16 kind, f64
+        for _ in 0..48 {
+            r.skip(2)?;
+            let building_material = r.reference()?;
+            let frame_pen = r.i16()?;
+            let k = r.u16()?;
+            let t = r.f64()?;
+            slots.push((building_material, frame_pen, if k == 0x02 { 1 } else if k == 0x20 { 5 } else { 0 }, t));
+        }
+    }
     while u16(o.data, r.p) == 0x0105 && u32(o.data, r.p + 2) == 17 {
         r.skip(6)?;
         let building_material = r.reference()?;
@@ -509,7 +657,16 @@ fn composite(o: &Object) -> R<Decoded> {
         slots.push((building_material, frame_pen, k, t));
     }
     let mut lines: Vec<(i32, i32)> = Vec::new();
-    while lines.len() <= slots.len() && r.p + 10 <= o.data.len() as i64 && u16(o.data, r.p) == 2 {
+    if h.archicad22 {
+        // n + 1 lines of 6 bytes: 01 00, the line type as a bare u16, i16 pen
+        for _ in 0..=n {
+            r.skip(2)?;
+            let line_type = r.u16()? as i32;
+            let pen = r.i16()?;
+            lines.push((line_type, pen));
+        }
+    }
+    while !h.archicad22 && lines.len() <= slots.len() && r.p + 10 <= o.data.len() as i64 && u16(o.data, r.p) == 2 {
         r.skip(2)?;
         let line_type = r.reference()?;
         let pen = r.i16()?;
@@ -609,7 +766,22 @@ fn polygon(d: &[u8], at: i64, end: i64) -> R<Option<Vec<Value>>> {
 fn profile(o: &Object) -> R<Decoded> {
     let d = o.data;
     let h = head(d)?;
-    let mut r = Reader::new(d, h.own);
+    // Archicad 22: its own data's four bytes sit right before the vector image (09 01), found from the block's end on
+    let mut own = h.own;
+    if h.archicad22 {
+        own = -1;
+        let mut p = h.own + 4;
+        while p + 6 <= d.len() as i64 && own < 0 {
+            if byte(d, p) == 9 && byte(d, p + 1) == 1 {
+                own = p - 4;
+            }
+            p += 1;
+        }
+        if own < 0 {
+            return Err("no vector image".to_string());
+        }
+    }
+    let mut r = Reader::new(d, own);
     r.skip(4)?;
     if r.u8()? != 9 || r.u8()? != 1 {
         return Err("no vector image".to_string());
@@ -619,12 +791,79 @@ fn profile(o: &Object) -> R<Decoded> {
     if end > d.len() as i64 {
         return Err("vector image runs past the object".to_string());
     }
-    let parts = profile_parts(d, r.p, end)?;
+    let mut parts = if h.archicad22 { profile_parts_22(d, r.p, end)? } else { profile_parts(d, r.p, end)? };
+    if parts.is_empty() {
+        parts = profile_parts_no_length(d, r.p, end)?;
+    }
     if parts.is_empty() {
         return Err("no hatches".to_string());
     }
     let value = Obj::new().set("guid", guid_text(&o.guid)).set("index", h.index).set("name", text_value(&h.name)).set("parts", Value::Arr(parts));
     Ok(decoded(o, h.index, value))
+}
+
+/// attributes.ts's profilePartsNoLength: Archicad 23 and 24's hatches (u16 0 and u16 2 at `at`, the fields of profileParts,
+/// the polygon at at+49, no 03 01 and no length), at every such place from `start` on.
+fn profile_parts_no_length(d: &[u8], start: i64, end: i64) -> R<Vec<Value>> {
+    let mut parts = Vec::new();
+    let mut at = start;
+    while at + 53 <= end {
+        if u16(d, at) != 0 || u16(d, at + 2) != 2 {
+            at += 1;
+            continue;
+        }
+        let contours = match polygon(d, at + 49, end)? {
+            Some(c) => c,
+            None => {
+                at += 1;
+                continue;
+            }
+        };
+        let bg = u16(d, at + 6) as i64;
+        let bg = if bg >= 0x8000 { bg - 0x10000 } else { bg };
+        parts.push(Value::from(
+            Obj::new()
+                .set("fillPen", u16(d, at + 4) as f64)
+                .set("fillBackgroundPen", bg as f64)
+                .set("fill", i32(d, at + 8) as f64)
+                .set("buildingMaterial", i32(d, at + 12) as f64)
+                .set("contours", Value::Arr(contours)),
+        ));
+        at += 1;
+    }
+    Ok(parts)
+}
+
+/// attributes.ts's profileParts22: Archicad 22's hatches (u16 0, u16 2, u16 fill pen, i16 background pen, u16 fill, u16
+/// building material, then the polygon at +43), at every such place from `start` on.
+fn profile_parts_22(d: &[u8], start: i64, end: i64) -> R<Vec<Value>> {
+    let mut parts = Vec::new();
+    let mut at = start;
+    while at + 47 <= end {
+        if u16(d, at) != 0 || u16(d, at + 2) != 2 {
+            at += 1;
+            continue;
+        }
+        let contours = match polygon(d, at + 43, end)? {
+            Some(c) => c,
+            None => {
+                at += 1;
+                continue;
+            }
+        };
+        let bg = u16(d, at + 6) as i64;
+        let bg = if bg >= 0x8000 { bg - 0x10000 } else { bg };
+        parts.push(Value::from(
+            Obj::new()
+                .set("fillPen", u16(d, at + 4) as f64)
+                .set("fillBackgroundPen", bg as f64)
+                .set("fill", u16(d, at + 8) as f64)
+                .set("buildingMaterial", u16(d, at + 10) as f64)
+                .set("contours", Value::Arr(contours)),
+        ));
+        at += 1;
+    }
+    Ok(parts)
 }
 
 /// A profile's parts: the hatches (03 01, u32 length, then their 53-byte head and polygon) in a vector image's bytes from `start` to `end`.
@@ -681,6 +920,28 @@ pub fn segment_profile_parts(d: &[u8]) -> R<Vec<Value>> {
         p += 1;
     }
     Ok(Vec::new())
+}
+
+/// attributes.ts's segmentProfileParts22: profile_parts_22 over each vector image (09 01, u32 size) that has any, the first that does.
+pub fn segment_profile_parts_22(d: &[u8]) -> R<Vec<Value>> {
+    let mut p: i64 = 0;
+    while p + 6 <= d.len() as i64 {
+        if byte(d, p) == 9 && byte(d, p + 1) == 1 {
+            let size = u32(d, p + 2) as i64;
+            if size >= 59 && p + 6 + size <= d.len() as i64 {
+                let parts = profile_parts_22(d, p + 6, p + 6 + size)?;
+                if !parts.is_empty() {
+                    return Ok(parts);
+                }
+            }
+        }
+        p += 1;
+    }
+    Ok(Vec::new())
+}
+
+pub fn segment_profile_parts_22_value(d: &[u8]) -> R<Value> {
+    Ok(Value::Arr(segment_profile_parts_22(d)?))
 }
 
 /// segmentProfileParts as a Value (an array of parts).
@@ -879,7 +1140,26 @@ fn fill(o: &Object) -> R<Decoded> {
 fn line_type(o: &Object) -> R<Decoded> {
     let d = o.data;
     let h = head(d)?;
-    let mut r = Reader::new(d, h.own);
+    // Archicad 22: the own data starts at the definition scale, the first f64 whose kind (u16 at +24, 1 to 3) and scaled
+    // flag (u16 at +26, 1 or 2) follow the period and height (attributes.ts's lineType)
+    let mut own = h.own;
+    if h.archicad22 {
+        own = -1;
+        let mut p = h.own;
+        while p + 28 <= d.len() as i64 && own < 0 {
+            let k = u16(d, p + 24);
+            let s = u16(d, p + 26);
+            let scale = f64(d, p)?;
+            if scale > 0.0 && scale < 1e6 && f64(d, p + 8)? >= 0.0 && f64(d, p + 16)? >= 0.0 && (1..=3).contains(&k) && (s == 1 || s == 2) {
+                own = p;
+            }
+            p += 1;
+        }
+        if own < 0 {
+            return Err("no line type".to_string());
+        }
+    }
+    let mut r = Reader::new(d, own);
     let define_scale = r.f64()?;
     let period = r.f64()?;
     let height = r.f64()?;
@@ -994,10 +1274,29 @@ fn symbol_items(r: &mut Reader, groups: u32, end: i64) -> R<Value> {
 
 fn zone_category(o: &Object) -> R<Decoded> {
     let h = head(o.data)?;
-    let mut r = Reader::new(o.data, h.own);
+    // Archicad 22 has no block length: its own data starts at the code, the first of two texts in a row (1 to 8 units, the
+    // second not empty)
+    let mut own = h.own;
+    if h.archicad22 {
+        own = -1;
+        let mut p = h.own;
+        while p < o.data.len() as i64 && own < 0 {
+            if let Some(a) = utf16_at(o.data, p) {
+                if !a.text.is_empty() && a.text.len() <= 8 && utf16_at(o.data, a.end).is_some_and(|b| !b.text.is_empty()) {
+                    own = p;
+                }
+            }
+            p += 1;
+        }
+        if own < 0 {
+            return Err("no zone code".to_string());
+        }
+    }
+    let mut r = Reader::new(o.data, own);
     let code = r.text()?;
-    r.text()?;
-    let stamp = r.text()?;
+    let second = r.text()?;
+    // Archicad 25 and later keep the stamp's file name (".gsm") before its name; Archicad 22 to 24 keep only the name
+    let stamp = if u16(o.data, r.p) == 1 { r.text()? } else { second };
     let color = r.rgb()?;
     let value = Obj::new()
         .set("guid", guid_text(&o.guid))
@@ -1022,7 +1321,7 @@ struct Container {
 fn container(d: &[u8]) -> R<Container> {
     // Archicad 25 to 29 write an 82 00 or 83 00 marker after the block's tag; Archicad 21 writes a u32 size there
     let marker = u16(d, OBJECT_DATA + 2);
-    if (marker != 0x82 && marker != 0x83) || utf16_at(d, OBJECT_DATA + 2 + 6 + 8).is_none() {
+    if (marker != 0x81 && marker != 0x82 && marker != 0x83) || utf16_at(d, OBJECT_DATA + 2 + 6 + 8).is_none() {
         return container21(d);
     }
     let mut r = Reader::new(d, OBJECT_DATA + 2 + 6 + 8);

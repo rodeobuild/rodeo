@@ -21,7 +21,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Vectorworks](#vectorworks-vwx-mcd) | 26 | 10 ✅ 8 🟡❔ | 13 🟡❔ |
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ 7 🟡❔ | ⬜ |
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 4 🟡❔ | ⬜ |
-| [Archicad](#archicad-pln-pla-tpl) | 23 | 5 ✅ 9 🟡❔ | ⬜ |
+| [Archicad](#archicad-pln-pla-tpl) | 23 | 7 ✅ 7 🟡❔ | ⬜ |
 | [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
 | [Rhino](#rhino-3dm) | 8 | 8 ✅ | 7 ✅ |
 | [Blender](#blender-blend) | 10 | 9 ✅ 1 🟡❔ | ⬜ |
@@ -193,23 +193,23 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Archicad 8 |  | 2002 | ⬜ | ⬜ |  |  |
-| Archicad 9 |  | 2003 | ⬜ | ⬜ |  |  |
-| Archicad 10 |  | 2004 | ⬜ | ⬜ |  |  |
-| Archicad 11 |  | 2005 | ⬜ | ⬜ |  |  |
-| Archicad 12 |  | 2006 | ⬜ | ⬜ |  |  |
-| Archicad 13 |  | 2007 | ⬜ | ⬜ |  |  |
-| Archicad 14 |  | 2008 | ⬜ | ⬜ |  |  |
-| Archicad 15 |  | 2009 | ⬜ | ⬜ |  |  |
-| Archicad 16 |  | 2010 | ⬜ | ⬜ |  |  |
+| Archicad 8 |  | 2002 | ⬜ | ⬜ |  | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 9 |  | 2004 | ⬜ | ⬜ |  | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 10 |  | 2006 | ⬜ | ⬜ |  | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 11 |  | 2007 | ⬜ | ⬜ |  | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 12 |  | 2008 | ⬜ | ⬜ |  | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 13 |  | 2009 | ⬜ | ⬜ |  | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 14 |  | 2010 | ⬜ | ⬜ |  | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 15 |  | 2011 | ⬜ | ⬜ |  | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
+| Archicad 16 |  | 2012 | ⬜ | ⬜ |  | refused, saying which Archicad saved the file; a trial copy's file, which Archicad enciphers and locks to the computer that saved it, is refused saying only that copy can open it (Graphisoft's public 8, 8.1 and 9 tutorial projects checked) |
 | Archicad 17 |  | 2013 | ❔ | ⬜ |  |  |
 | Archicad 18 |  | 2014 | ❔ | ⬜ |  |  |
 | Archicad 19 |  | 2015 | ❔ | ⬜ |  |  |
 | Archicad 20 |  | 2016 | ❔ | ⬜ |  |  |
 | Archicad 21 |  | 2017 | 🟡 | ⬜ |  | one public file tried: its stories, layers, walls, slabs, columns, objects (33 placed with their library parts, and its 20 stair treads and risers placed as a flight, though not drawn) and two doors come in; its two doors' width and height agree with their own parameters (0.9 and 2.1 m); its four curtain walls come in with their frames, panels and segments (2026-12-08: 92 of the file's 104 frames belong to them, and their boxes lie on the walls' reference lines), drawn as frames and glass; its mesh, roofs and windows are not read yet, its stair is not drawn, and its parameter lists now read with their own layout |
-| Archicad 22 |  | 2018 | ❔ | ⬜ |  |  |
-| Archicad 23 |  | 2019 | ❔ | ⬜ |  |  |
-| Archicad 24 |  | 2020 | ❔ | ⬜ |  |  |
+| Archicad 22 |  | 2018 | 🟡 | ⬜ |  | a public test project saved back to 22 reads its walls, slab, openings, beams, layers, composites, profiles, objects and drafting as its 26 save does; 10 of its 12 columns are left out (their sections aren't read yet), its surfaces, building materials and fills aren't read, and its doors, windows and objects are boxes (their library parts aren't found) |
+| Archicad 23 |  | 2019 | ✅ | ⬜ |  | a public test project saved back to 23 reads as its 26 save does, element for element (walls, slab, openings, beams, columns, objects and drafting); no roofs, meshes, stairs or curtain walls were in it |
+| Archicad 24 |  | 2020 | ✅ | ⬜ |  | a public test project saved back to 24 reads as its 26 save does, element for element (walls, slab, openings, beams, columns, objects and drafting); no roofs, meshes, stairs or curtain walls were in it |
 | Archicad 25 |  | 2021 | ✅ | ⬜ |  |  |
 | Archicad 26 |  | 2022 | ✅ | ⬜ |  | two public projects saved by 26 open whole (the walls, slabs, doors and windows, texts, dimensions, lines and polylines of the DEMO project of Packt's Archicad book); they hold no arcs, splines or fills, which are read as 26's lines are |
 | Archicad 27 |  | 2023 | ✅ | ⬜ |  |  |

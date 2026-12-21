@@ -305,6 +305,10 @@ pub struct Frame {
     pub s: i64,
     pub block_end: i64,
     pub links: Links,
+    /// an Archicad 22 element read by frame_21's layout (see layout_22_of)
+    pub is22: bool,
+    /// an Archicad 22 Symb's ID (see layout_22_of)
+    pub id22: Option<Vec<u16>>,
 }
 
 /// frameOf: the element's frame from the class version chain (Archicad 25 to 29).
@@ -381,7 +385,7 @@ pub fn frame_of(d: &[u8]) -> R<Frame> {
     if links.at < block_end {
         return Err("no references".to_string());
     }
-    Ok(Frame { layer: i32_at(d, f + 3) as i64, version, f, s: if version == 25 { 10 } else { 0 }, block_end, links })
+    Ok(Frame { layer: i32_at(d, f + 3) as i64, version, f, s: if version == 25 { 10 } else { 0 }, block_end, links, is22: false, id22: None })
 }
 
 /// idSpan21: the element's first UTF-16 string of two or more characters, when it ends in its first section.
@@ -420,18 +424,73 @@ fn frame_21(d: &[u8], symb: bool) -> Option<Frame> {
             return None;
         }
     }
-    let q = match &id {
-        Some(id) => id.end - 16,
-        None => {
-            if symb {
-                89
+    // an Archicad 22 Symb with a string of two or more characters near its chain end takes Archicad 21's field base from
+    // it; the others from their length (frameOf in libparts.ts, inWindow)
+    let l22 = layout_22_of(d);
+    let in_window = match (&l22, &id) {
+        (Some(l), Some(i)) => i.end - 16 >= l.e + 11 && i.end - 16 <= l.e + 40,
+        _ => false,
+    };
+    let q = match (&l22, symb) {
+        (Some(l), true) => {
+            if in_window {
+                id.as_ref().map(|i| i.end - 16).unwrap_or(l.q)
             } else {
-                93
+                l.q
             }
         }
+        _ => match &id {
+            Some(id) => id.end - 16,
+            None => {
+                if symb {
+                    89
+                } else {
+                    93
+                }
+            }
+        },
     };
     let block_end = if symb { first } else { first - 116 };
-    Some(Frame { layer: u16(d, if symb { 61 } else { 62 }) as i64, version: 21, f: q, s: 0, block_end, links })
+    let layer = match &l22 {
+        Some(l) => l.layer,
+        None => u16(d, if symb { 61 } else { 62 }) as i64,
+    };
+    let id22 = l22.as_ref().map(|l| if in_window { id.as_ref().map(|i| i.text.clone()).unwrap_or_default() } else { l.id.clone() });
+    Some(Frame { layer, version: 21, f: q, s: 0, block_end, links, is22: l22.is_some(), id22 })
+}
+
+/// An Archicad 22 element's layout from its class chain's end e (layoutOf22 in libparts.ts): the layer is the u16 at e + 1,
+/// a Symb's ID is a u32 length and that many UTF-16 characters at e + 25 (+29), and its field base is e + 13 + 2n.
+pub struct Layout22 {
+    pub layer: i64,
+    pub e: i64,
+    pub id: Vec<u16>,
+    pub q: i64,
+}
+
+/// layout22Of: null unless the element's class chain is 22's (base byte 0x81) and its ID fits.
+pub fn layout_22_of(d: &[u8]) -> Option<Layout22> {
+    let len = d.len() as i64;
+    let mut at: i64 = 39;
+    while at <= 120 && at + 18 <= len {
+        if (0..16).all(|i| d[(at + i) as usize] == d[i as usize]) {
+            if chain_layout(d, at, len) != 22 {
+                return None;
+            }
+            let e = at + 18 + 2 * u16(d, at + 16) as i64;
+            if e + 29 > len {
+                return None;
+            }
+            let n = u32(d, e + 25) as i64;
+            if n > 64 || e + 29 + 2 * n > len {
+                return None;
+            }
+            let id: Vec<u16> = (0..n).map(|i| u16(d, e + 29 + 2 * i) as u16).collect();
+            return Some(Layout22 { layer: u16(d, e + 1) as i64, e, id, q: e + 13 + 2 * n });
+        }
+        at += 1;
+    }
+    None
 }
 
 /// frameFor: Archicad 25 to 29's frame, or Archicad 21's when those don't read it.
@@ -484,10 +543,25 @@ pub fn reference_of(d: &[u8]) -> R<LibPartReference> {
         return Err("not a library part reference".to_string());
     }
     c.skip(10)?;
+    // the last u16 of those 10 bytes is 2 from Archicad 24 on and 1 in 23, whose reference has no name string: the name
+    // is the file name without ".gsm" (as in 24 and 26 for all 257 references of a 23 and a 26 file)
+    let named = u16(d, OBJECT_DATA + 10) != 1;
     let main = c.at as i64;
     c.skip(32)?;
     let file_name = c.utf16()?;
-    let name = c.utf16()?;
+    let name = if named {
+        c.utf16()?
+    } else {
+        let units = &file_name;
+        let gsm: Vec<u16> = ".gsm".encode_utf16().collect();
+        let cut = units.len().checked_sub(gsm.len()).filter(|&i| {
+            units[i..].iter().zip(gsm.iter()).all(|(&a, &b)| a == b || (a < 128 && (a as u8).to_ascii_lowercase() as u16 == b))
+        });
+        match cut {
+            Some(i) => units[..i].to_vec(),
+            None => units.clone(),
+        }
+    };
     let subtype = c.at as i64;
     c.skip(32)?;
     let library = c.utf16()?;

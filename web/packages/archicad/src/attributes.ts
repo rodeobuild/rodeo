@@ -525,14 +525,17 @@ interface Head {
   readonly own: number;
   /** the object is an Archicad 21 one (its block has no length; see head21) */
   readonly archicad21: boolean;
+  /** the object is an Archicad 22 one (no block length; see head22) */
+  readonly archicad22: boolean;
   /** Archicad 21 only: where the object's first section ends (its own data is the last bytes before it) */
   readonly sectionEnd: number;
 }
 
-function head(d: Uint8Array): Head {
+function head(d: Uint8Array, bareIndex16 = false): Head {
   const r = new Reader(d, OBJECT_DATA);
   const version = r.u16();
   if (version >> 8 === 1) r.skip(4);
+  if (u16(d, r.p) === 0x0004 && u16(d, r.p + 2) === 0x0081) return head22(r, bareIndex16);
   if (u16(d, r.p) !== 0x0205) return head21(d, r);
   r.expect16(0x0205);
   const length = r.u32();
@@ -542,7 +545,43 @@ function head(d: Uint8Array): Head {
   const index = r.ref();
   const flags = r.u16();
   if (own > d.length) throw new Error("attribute block runs past the object");
-  return { name, index, flags, own, archicad21: false, sectionEnd: 0 };
+  return { name, index, flags, own, archicad21: false, archicad22: false, sectionEnd: 0 };
+}
+
+/**
+ * Archicad 22's block: a 04 00 tag where 25 has 05 02 and the u32 length, then the 81 00 marker (25 writes 82 00), a u32 3,
+ * the name, the index and the flags, as in 25. With no length, the block's end (where the own data starts) is not stored:
+ * the kind's reader finds it (ownAt22 for the reference list, or its first fixed bytes).
+ */
+function head22(r: Reader, bareIndex16: boolean): Head {
+  r.skip(4);
+  r.skip(4);
+  const name = r.text();
+  // a layer's index is a bare i32 then 01 00 and the flags; a composite's is a bare u16 then the flags (no 01 00 before them)
+  let index: number;
+  let flags: number;
+  if (bareIndex16) {
+    index = r.u16();
+    flags = r.u16();
+  } else {
+    index = r.i32();
+    r.expect16(1);
+    flags = r.u16();
+  }
+  return { name, index, flags, own: r.p, archicad21: false, archicad22: true, sectionEnd: 0 };
+}
+
+/**
+ * The own data of an Archicad 22 object whose own data ends with a reference list (01 00, 11 or 12, a reference type and
+ * the GUID): the i32 before the list's u32 byte length, which is the list's first field (the layer's intersection group).
+ * Returns the offset of that i32, or -1.
+ */
+function ownAt22(d: Uint8Array, from: number): number {
+  for (let p = from; p + 11 <= d.length; p++) {
+    const n = u32(d, p + 4);
+    if (d[p + 8] === 1 && d[p + 9] === 0 && (d[p + 10] === 0x11 || d[p + 10] === 0x12) && n >= 19 && p + 8 + n <= d.length) return p;
+  }
+  return -1;
 }
 
 /**
@@ -562,7 +601,7 @@ function head21(d: Uint8Array, r: Reader): Head {
   const flags = r.u16();
   const sectionEnd = OBJECT_DATA + u32(d, 35);
   if (sectionEnd > d.length) throw new Error("attribute block runs past the object");
-  return { name, index, flags, own: -1, archicad21: true, sectionEnd };
+  return { name, index, flags, own: -1, archicad21: true, archicad22: false, sectionEnd };
 }
 
 /** The GUID before an object's final byte: the last thing it refers to. */
@@ -572,13 +611,14 @@ const lastGuid = (d: Uint8Array): string => hex(d, d.length - 17, 16);
 
 function layer(o: ArchicadObject): ArchicadLayer {
   const h = head(o.data);
-  // Archicad 21 keeps the intersection group as the last four bytes of the first section
-  const r = new Reader(o.data, h.archicad21 ? h.sectionEnd - 4 : h.own);
+  // Archicad 21 keeps the intersection group as the last four bytes of the first section; 22 before its reference list
+  const r = new Reader(o.data, h.archicad21 ? h.sectionEnd - 4 : h.archicad22 ? ownAt22(o.data, h.own) : h.own);
   return { guid: o.guid, index: h.index, name: h.name, hidden: (h.flags & 1) !== 0, locked: (h.flags & 2) !== 0, wireframe: (h.flags & 0x10) !== 0, intersectionGroup: r.i32() };
 }
 
 function layerCombination(o: ArchicadObject): ArchicadLayerCombination {
   const h = head(o.data);
+  if (h.archicad22) return layerCombination22(o, h);
   const r = new Reader(o.data, h.own);
   r.expect16(1);
   const n = r.u32();
@@ -594,9 +634,45 @@ function layerCombination(o: ArchicadObject): ArchicadLayerCombination {
   return { guid: o.guid, index: h.index, name: h.name, layers };
 }
 
+/**
+ * Archicad 22's layer combination: its layers are 8-byte entries (u16 layer index, u16 flags as in a layer's (1 hidden,
+ * 2 locked), i32 intersection group), not 25's 13-byte ones with a reference marker, and the list has no count stored
+ * before it. The list is the first run of entries that all read as layers (flags 0..7, group 0 or 1) from the header on.
+ * Checked on test_22 against test_26's combinations of the same GUIDs.
+ */
+function layerCombination22(o: ArchicadObject, h: Head): ArchicadLayerCombination {
+  const d = o.data;
+  const valid = (p: number): boolean => p + 8 <= d.length && u16(d, p + 2) <= 0x1f && i32(d, p + 4) >= 0 && i32(d, p + 4) <= 1000;
+  // the list is the longest run of valid entries (a run that starts inside the header is shorter by the header's entries)
+  let start = -1;
+  let longest = 0;
+  for (let p = h.own; p + 8 <= d.length; p++) {
+    let k = 0;
+    while (valid(p + 8 * k)) k++;
+    if (k > longest) {
+      longest = k;
+      start = p;
+    }
+  }
+  if (longest < 3) throw new Error("no layer list");
+  const layers: ArchicadLayerState[] = [];
+  for (let p = start; valid(p); p += 8) {
+    const flags = u16(d, p + 2);
+    layers.push({ layer: u16(d, p), hidden: (flags & 1) !== 0, locked: (flags & 2) !== 0, wireframe: (flags & 0x10) !== 0, intersectionGroup: i32(d, p + 4) });
+  }
+  return { guid: o.guid, index: h.index, name: h.name, layers };
+}
+
 function penTable(o: ArchicadObject): ArchicadPenTable {
   const h = head(o.data);
-  const r = new Reader(o.data, h.own);
+  // Archicad 22: the own data is the first 01 00 and u32 255 after the block's name (the pens' table count, as in 25)
+  let own = h.own;
+  if (h.archicad22) {
+    own = -1;
+    for (let p = h.own; p + 6 <= o.data.length && own < 0; p++) if (u16(o.data, p) === 1 && u32(o.data, p + 2) === 255) own = p;
+    if (own < 0) throw new Error("no pen table");
+  }
+  const r = new Reader(o.data, own);
   r.expect16(1);
   const n = r.u32();
   if (n > 1024) throw new Error("too many pens");
@@ -616,7 +692,14 @@ function penTable(o: ArchicadObject): ArchicadPenTable {
 
 function surface(o: ArchicadObject): ArchicadSurface {
   const h = head(o.data);
-  const r = new Reader(o.data, h.own);
+  // Archicad 22's surfaces are not read yet: between the name and the colour the 22 block holds about 1.2 KB (the rendering
+  // parameters' texts and more) whose end is not marked, so a surface there is a problem, not a guess
+  if (h.archicad22) throw new Error("Archicad 22 surface layout not read");
+  return surfaceAt(o, h, h.own, (r) => r.ref());
+}
+
+function surfaceAt(o: ArchicadObject, h: Head, own: number, fillRef: (r: Reader) => number): ArchicadSurface {
+  const r = new Reader(o.data, own);
   r.skip(2);
   const color = r.rgb();
   const ambient = r.u16();
@@ -628,7 +711,7 @@ function surface(o: ArchicadObject): ArchicadSurface {
   const specularColor = r.rgb();
   const emissionColor = r.rgb();
   const emissionAttenuation = r.u16();
-  const fill = r.ref();
+  const fill = fillRef(r);
   const name = r.text();
   const flags = r.u32();
   const width = r.f64();
@@ -661,11 +744,37 @@ function buildingMaterial(o: ArchicadObject): ArchicadBuildingMaterial {
 }
 
 function composite(o: ArchicadObject): ArchicadComposite {
-  const h = head(o.data);
-  const r = new Reader(o.data, h.own);
+  const h = head(o.data, true);
+  // Archicad 22 has no block length: its own data starts 10 bytes before the first skin (04 01, u32 14, see below)
+  let own = h.own;
+  if (h.archicad22) {
+    own = -1;
+    for (let p = h.own; p + 6 <= o.data.length && own < 0; p++) if (u16(o.data, p) === 0x0104 && u32(o.data, p + 2) === 14) own = p - 10;
+    if (own < 0) throw new Error("no skins");
+  }
+  const r = new Reader(o.data, own);
   const thickness = r.f64();
   const n = r.u16();
   const slots: ArchicadSkin[] = [];
+  if (h.archicad22) {
+    // Archicad 22: 48 slots of 20 bytes: 04 01, u32 14, a bare u16 building material, i16 frame pen, u16 kind (as in 23), f64 thickness
+    for (let i = 0; i < 48; i++) {
+      r.skip(6);
+      const buildingMaterial = r.u16();
+      const framePen = r.i16();
+      const k = r.u16();
+      slots.push({ buildingMaterial, framePen, kind: k === 0x02 ? "core" : k === 0x20 ? "finish" : "other", thickness: r.f64() });
+    }
+  } else if (u16(o.data, r.p) === 0x0005 && u16(o.data, r.p + 2) === 1) {
+    // Archicad 22 to 24: 48 slots of 20 bytes, with no length: 05 00, the reference, i16 frame pen, u16 kind (a flag word: 2 core, 0x20 finish, else other), f64 thickness
+    for (let i = 0; i < 48; i++) {
+      r.skip(2);
+      const buildingMaterial = r.ref();
+      const framePen = r.i16();
+      const k = r.u16();
+      slots.push({ buildingMaterial, framePen, kind: k === 0x02 ? "core" : k === 0x20 ? "finish" : "other", thickness: r.f64() });
+    }
+  }
   while (u16(o.data, r.p) === 0x0105 && u32(o.data, r.p + 2) === 17) {
     r.skip(6);
     const buildingMaterial = r.ref();
@@ -674,7 +783,15 @@ function composite(o: ArchicadObject): ArchicadComposite {
     slots.push({ buildingMaterial, framePen, kind: k === 1 ? "core" : k === 5 ? "finish" : "other", thickness: r.f64() });
   }
   const lines: ArchicadSkinLine[] = [];
-  while (lines.length <= slots.length && r.p + 10 <= o.data.length && u16(o.data, r.p) === 2) {
+  if (h.archicad22) {
+    // Archicad 22: n + 1 lines of 6 bytes after the slots: 01 00 (a marker), the line type as a bare u16, i16 pen
+    for (let i = 0; i <= n; i++) {
+      r.skip(2);
+      const lineType = r.u16();
+      lines.push({ lineType, pen: r.i16() });
+    }
+  }
+  while (!h.archicad22 && lines.length <= slots.length && r.p + 10 <= o.data.length && u16(o.data, r.p) === 2) {
     r.skip(2);
     const lineType = r.ref();
     const pen = r.i16();
@@ -728,13 +845,21 @@ function polygon(d: Uint8Array, at: number, end: number): ArchicadContour[] | nu
 function profile(o: ArchicadObject): ArchicadProfile {
   const d = o.data;
   const h = head(d);
-  const r = new Reader(d, h.own);
+  // Archicad 22: its own data's four bytes sit right before the vector image (09 01), found from the block's end on
+  let own = h.own;
+  if (h.archicad22) {
+    own = -1;
+    for (let p = h.own + 4; p + 6 <= d.length && own < 0; p++) if (d[p] === 9 && d[p + 1] === 1) own = p - 4;
+    if (own < 0) throw new Error("no vector image");
+  }
+  const r = new Reader(d, own);
   r.skip(4);
   if (r.u8() !== 9 || r.u8() !== 1) throw new Error("no vector image");
   const size = r.u32();
   const end = r.p + size;
   if (end > d.length) throw new Error("vector image runs past the object");
-  const parts = profileParts(d, r.p, end);
+  let parts = h.archicad22 ? profileParts22(d, r.p, end) : profileParts(d, r.p, end);
+  if (!parts.length) parts = profilePartsNoLength(d, r.p, end);
   if (!parts.length) throw new Error("no hatches");
   return { guid: o.guid, index: h.index, name: h.name, parts };
 }
@@ -759,6 +884,40 @@ function profileParts(d: Uint8Array, start: number, end: number): ArchicadProfil
 }
 
 /**
+ * Archicad 22's hatch records: u16 0, u16 2, u16 fill pen, i16 background pen, then the fill and the building material
+ * as u16s (25 writes i32s), 4 more bytes and the polygon at +43 (25: +49). Checked on test_22 against test_26.
+ */
+function profileParts22(d: Uint8Array, start: number, end: number): ArchicadProfilePart[] {
+  const parts: ArchicadProfilePart[] = [];
+  for (let at = start; at + 47 <= end; at++) {
+    if (u16(d, at) !== 0 || u16(d, at + 2) !== 2) continue;
+    const contours = polygon(d, at + 43, end);
+    if (!contours) continue;
+    const bg = u16(d, at + 6);
+    parts.push({ fillPen: u16(d, at + 4), fillBackgroundPen: bg >= 0x8000 ? bg - 0x10000 : bg, fill: u16(d, at + 8), buildingMaterial: u16(d, at + 10), contours });
+  }
+  return parts;
+}
+
+/**
+ * Archicad 22 to 24's hatch records: the same fields as profileParts() reads (u16 0 and u16 2 at the record's `at`, the
+ * pen, background pen, fill, building material, then the polygon at at+49), but the record has no 03 01 and no u32 length
+ * before them: it starts with 02 00 and the `at` follows it at +2. The records end where their polygon does, and
+ * nothing else is read from them. Checked on test_23 and test_24 (the profiles of the same GUIDs as in test_26).
+ */
+function profilePartsNoLength(d: Uint8Array, start: number, end: number): ArchicadProfilePart[] {
+  const parts: ArchicadProfilePart[] = [];
+  for (let at = start; at + 53 <= end; at++) {
+    if (u16(d, at) !== 0 || u16(d, at + 2) !== 2) continue;
+    const contours = polygon(d, at + 49, end);
+    if (!contours) continue;
+    const bg = u16(d, at + 6);
+    parts.push({ fillPen: u16(d, at + 4), fillBackgroundPen: bg >= 0x8000 ? bg - 0x10000 : bg, fill: i32(d, at + 8), buildingMaterial: i32(d, at + 12), contours });
+  }
+  return parts;
+}
+
+/**
  * The profile a beam's or column's segment keeps its own copy of (VBElem::AssemblySegmentProfile): the
  * parts of the first of its vector images (09 01, u32 size) that has hatches. A segment whose profile
  * the project no longer has as an attribute still draws from it. Empty when there is none.
@@ -769,6 +928,21 @@ export function segmentProfileParts(d: Uint8Array): ArchicadProfilePart[] {
     const size = u32(d, p + 2);
     if (size < 59 || p + 6 + size > d.length) continue;
     const parts = profileParts(d, p + 6, p + 6 + size);
+    if (parts.length) return parts;
+  }
+  return [];
+}
+
+/**
+ * The hatches of an Archicad 22 beam's or column's segment (its own class, 1e1c4c30 or f124e67e, found only in 22):
+ * profileParts22 over each vector image (09 01, u32 size) that has any, the first that does.
+ */
+export function segmentProfileParts22(d: Uint8Array): ArchicadProfilePart[] {
+  for (let p = 0; p + 6 <= d.length; p++) {
+    if (d[p] !== 9 || d[p + 1] !== 1) continue;
+    const size = u32(d, p + 2);
+    if (size < 59 || p + 6 + size > d.length) continue;
+    const parts = profileParts22(d, p + 6, p + 6 + size);
     if (parts.length) return parts;
   }
   return [];
@@ -879,7 +1053,19 @@ function fill(o: ArchicadObject): ArchicadFill {
 function lineType(o: ArchicadObject): ArchicadLineType {
   const d = o.data;
   const h = head(d);
-  const r = new Reader(d, h.own);
+  // Archicad 22: the own data starts at the definition scale, the first f64 whose kind (u16 at +24, 1 to 3) and scaled
+  // flag (u16 at +26, 1 or 2) follow the period and height (checked on test_22 against test_26)
+  let own = h.own;
+  if (h.archicad22) {
+    own = -1;
+    for (let p = h.own; p + 28 <= d.length && own < 0; p++) {
+      const k = u16(d, p + 24);
+      const s = u16(d, p + 26);
+      if (f64(d, p) > 0 && f64(d, p) < 1e6 && f64(d, p + 8) >= 0 && f64(d, p + 16) >= 0 && k >= 1 && k <= 3 && (s === 1 || s === 2)) own = p;
+    }
+    if (own < 0) throw new Error("no line type");
+  }
+  const r = new Reader(d, own);
   const defineScale = r.f64();
   const period = r.f64();
   const height = r.f64();
@@ -956,10 +1142,21 @@ function symbolItems(r: Reader, groups: number, end: number): ArchicadSymbol {
 
 function zoneCategory(o: ArchicadObject): ArchicadZoneCategory {
   const h = head(o.data);
-  const r = new Reader(o.data, h.own);
+  // Archicad 22 has no block length: its own data starts at the code text, the first of two texts in a row (checked on test_22)
+  let own = h.own;
+  if (h.archicad22) {
+    own = -1;
+    for (let p = h.own; p < o.data.length && own < 0; p++) {
+      const a = utf16At(o.data, p);
+      if (a && a.text.length > 0 && a.text.length <= 8 && utf16At(o.data, a.end)?.text) own = p;
+    }
+    if (own < 0) throw new Error("no zone code");
+  }
+  const r = new Reader(o.data, own);
   const code = r.text();
-  r.text();
-  const stamp = r.text();
+  const second = r.text();
+  // Archicad 25 and later keep the stamp's file name (".gsm") before its name; Archicad 22 to 24 keep only the name
+  const stamp = u16(o.data, r.p) === 1 ? r.text() : second;
   return { guid: o.guid, index: h.index, name: h.name, code, stamp, color: r.rgb() };
 }
 
@@ -975,8 +1172,9 @@ interface Container {
 
 function container(d: Uint8Array): Container {
   // Archicad 25 to 29 write an 82 00 or 83 00 marker after the block's tag; Archicad 21 writes a u32 size there
+  // Archicad 22 writes 81 00 there, with the same layout as 25 (checked on test_22's containers against test_26)
   const marker = u16(d, OBJECT_DATA + 2);
-  if ((marker !== 0x82 && marker !== 0x83) || !utf16At(d, OBJECT_DATA + 2 + 6 + 8)) return container21(d);
+  if ((marker !== 0x81 && marker !== 0x82 && marker !== 0x83) || !utf16At(d, OBJECT_DATA + 2 + 6 + 8)) return container21(d);
   const r = new Reader(d, OBJECT_DATA + 2 + 6 + 8);
   r.text();
   let tag = "";

@@ -4,7 +4,7 @@
 //! object, its keys in its order. Reads past a payload follow objects.ts: a DataView read past the end is an error, which
 //! readStructure's try turns into a missing object (`Err` here, `None` in `each`).
 
-use crate::attributes::segment_profile_parts;
+use crate::attributes::{segment_profile_parts, segment_profile_parts_22};
 use crate::construction;
 use crate::objects::{byte, f64 as f64_at, g, guid_text, hex, hex_of, i32, u16, u32, utf16_at, Guid, Objects, Utf16};
 use crate::text_value;
@@ -61,13 +61,13 @@ pub const CLASS_RAILING_FINISH: Guid = g("353fe43af262bd478ee24e93d8c070cb");
 pub const CLASS_FLOOR_INDIRECTION: Guid = g("4d04d664e803ec42bd568813cc6481cb");
 
 /// Object.values(CLASS) in structure.ts's order: the order readStructure gives byGuid its entries (a later one wins).
-pub const STRUCTURE_CLASS_ORDER: [Guid; 41] = [
+pub const STRUCTURE_CLASS_ORDER: [Guid; 43] = [
     CLASS_BEAM, CLASS_BEAM_SEGMENT, CLASS_RECT_SHAPE, CLASS_PROFILED_SHAPE, CLASS_CIRCLE_SHAPE, CLASS_PROFILE, CLASS_COLUMN, CLASS_COLUMN_SEGMENT,
     CLASS_CURTAIN_WALL, CLASS_CW_SEGMENT, CLASS_CW_FRAME, CLASS_CW_PANEL, CLASS_CW_JUNCTION, CLASS_CW_ACCESSORY, CLASS_STAIR, CLASS_STAIR_SCHEME,
     CLASS_STAIR_STRUCTURE, CLASS_STAIR_BEAM, CLASS_TREAD, CLASS_RISER, CLASS_RAILING, CLASS_RAILING_SEGMENT, CLASS_RAILING_NODE, CLASS_RAILING_VERTEX,
     CLASS_ATTACHED_VERTEX, CLASS_BETWEEN_VERTEX, CLASS_RAILING_POST, CLASS_RAILING_PANEL, CLASS_RAILING_PATTERN, CLASS_INNER_POST, CLASS_BALUSTER,
     CLASS_BALUSTER_SET, CLASS_TOPRAIL, CLASS_HANDRAIL, CLASS_RAIL, CLASS_TOPRAIL_END, CLASS_HANDRAIL_END, CLASS_TOPRAIL_CONNECTION,
-    CLASS_HANDRAIL_CONNECTION, CLASS_RAILING_FINISH, CLASS_FLOOR_INDIRECTION,
+    CLASS_HANDRAIL_CONNECTION, CLASS_RAILING_FINISH, CLASS_FLOOR_INDIRECTION, SEGMENT_22_BEAM, SEGMENT_22_COLUMN,
 ];
 
 /// structure.ts's NAME: a class's name for the problem counts (a class with no name keeps its hex).
@@ -124,6 +124,10 @@ pub const LINK_PANEL_TEMPLATE: Guid = g("0710a83d6561e54b8a83c59e1ff9c694");
 pub const LINK_FLOOR: Guid = g("0312b67984ae884da9c620ead705e0bc");
 pub const LINK_BEAM_SEGMENT: Guid = g("a72c76d520d95d45a37328ba6d47152a");
 pub const LINK_COLUMN_SEGMENT: Guid = g("21864427dc9ae643b5aafc76e4cd62ce");
+/// Archicad 22's beam and column segment classes, and the link from a 22 beam or column to them (structure.ts)
+pub const SEGMENT_22_BEAM: Guid = g("f124e67ee15f824b8b1808f78647a7f3");
+pub const SEGMENT_22_COLUMN: Guid = g("1e1c4c304e7d2e4893c94e27efad60fe");
+pub const LINK_22_SEGMENT: Guid = g("32763ee6fd0e2d418077d3f3906b638a");
 pub const LINK_SHAPE: Guid = g("306cb86321a21c4284fb926c694bf611");
 pub const LINK_PROFILE: Guid = g("443b07ca55067d4097151a019e628139");
 pub const LINK_COLUMN_TOP: Guid = g("2dbcbe5e0bcf51478f557c2353c3fd14");
@@ -431,6 +435,20 @@ pub fn by_guid<'a>(objects: &'a Objects) -> ByGuid<'a> {
 /// readSegment: a beam or column segment and its cross-section, as the TypeScript's object.
 pub fn read_segment(guid: Guid, by: &ByGuid, problems: &mut Problems) -> R<Option<Value>> {
     let Some(&d) = by.get(&guid) else { return Ok(None) };
+    // Archicad 22's beam and column segments (classes found only in 22) keep their hatches in their own data, with no
+    // frame, no shape and no profile link: their section is that profile, its number not located
+    let cls22 = hex(d, 0, 16);
+    if cls22 == hex_of(&SEGMENT_22_BEAM) || cls22 == hex_of(&SEGMENT_22_COLUMN) {
+        let parts = segment_profile_parts_22(d)?;
+        let section: Value = if parts.is_empty() {
+            Value::Null
+        } else {
+            Obj::new().set("kind", "profile").set("profileObject", Value::Null).set("profile", Value::Null).set("parts", Value::Arr(parts)).into()
+        };
+        return Ok(Some(
+            Obj::new().set("guid", guid_text(&guid)).set("section", section).set("bounds", Value::Null).set("material", Value::Null).set("surface", Value::Null).into(),
+        ));
+    }
     let Some(f) = frame_of(d) else {
         problems.bump(&hex(d, 0, 16));
         return Ok(None);
@@ -534,9 +552,105 @@ fn axis_value(a: Option<(P3, P3)>) -> Value {
     }
 }
 
+/// The ID, layer and story of an Archicad 22 beam or column (id22): the UTF-16 string at +35 (empty for a beam),
+/// the layer (u16 at +1) and the story (i16 at +3).
+fn id_22(d: &[u8], at: i64, to: i64) -> Option<(Vec<u16>, i64, i64)> {
+    if at + 41 > to || u16(d, at + 35) != 1 {
+        return None;
+    }
+    let s = utf16_at(d, at + 35)?;
+    if s.end > to || s.text.len() > 1000 {
+        return None;
+    }
+    Some((s.text, u16(d, at + 1) as i64, sign16(u16(d, at + 3))))
+}
+
+/// readBeam22 (structure.ts): an Archicad 22 beam. Its geometry is 25's at E = class data start + 82 (level at E+9,
+/// begin E+0x11, end E+0x21, arc E+0x31, slant E+0x61); the anchor and 3D axis are not located in 22 (0 and null).
+pub fn read_beam_22(guid: Guid, d: &[u8], f: &construction::Frame, by: &ByGuid, problems: &mut Problems) -> R<Option<Value>> {
+    let Some((id, layer, story)) = id_22(d, f.at, f.end) else { return Ok(None) };
+    let e = f.at + 82;
+    if e + 0x69 > f.end {
+        return Ok(None);
+    }
+    let level = f64_at(d, e + 9)?;
+    let begin = P2 { x: f64_at(d, e + 0x11)?, y: f64_at(d, e + 0x19)? };
+    let end = P2 { x: f64_at(d, e + 0x21)?, y: f64_at(d, e + 0x29)? };
+    let arc = f64_at(d, e + 0x31)?;
+    let slant = f64_at(d, e + 0x61)?;
+    if !finite(&[level, begin.x, begin.y, end.x, end.y, arc, slant]) {
+        return Ok(None);
+    }
+    let links = links_of(d);
+    let segments = read_segments(&links, &LINK_22_SEGMENT, by, problems)?;
+    Ok(Some(
+        Obj::new()
+            .set("guid", guid_text(&guid))
+            .set("story", story as f64)
+            .set("layer", layer as f64)
+            .set("id", text_value(&id))
+            .set("floor", text_or_null(floor_of(&links)))
+            .set("begin", p2_value(begin))
+            .set("end", p2_value(end))
+            .set("level", level)
+            .set("slant", slant)
+            .set("arc", arc)
+            .set("anchor", 0.0)
+            .set("axis", axis_value(None))
+            .set("segments", Value::Arr(segments))
+            .into(),
+    ))
+}
+
+/// readColumn22 (structure.ts): an Archicad 22 column. Its class data starts at 97 after the header's start: the top
+/// offset (E+4), stored height (E+0xc), bottom offset (E+0x14), slant direction (E+0x1c), origin (E+0x2c, E+0x34) and
+/// slant (E+0x5f). Rotation is 0 (not located); the 3D cache is not located (axis and height null, anchor 0).
+pub fn read_column_22(guid: Guid, d: &[u8], f: &construction::Frame, by: &ByGuid, problems: &mut Problems) -> R<Option<Value>> {
+    let Some((id, layer, story)) = id_22(d, f.at, f.end) else { return Ok(None) };
+    let e = f.at + 97;
+    if e + 0x67 > f.end {
+        return Ok(None);
+    }
+    let top_offset = f64_at(d, e + 4)?;
+    let stored_height = f64_at(d, e + 0xc)?;
+    let bottom_offset = f64_at(d, e + 0x14)?;
+    let slant_direction = f64_at(d, e + 0x1c)?;
+    let origin = P2 { x: f64_at(d, e + 0x2c)?, y: f64_at(d, e + 0x34)? };
+    let slant = f64_at(d, e + 0x5f)?;
+    if !finite(&[top_offset, stored_height, bottom_offset, slant_direction, origin.x, origin.y, slant]) {
+        return Ok(None);
+    }
+    let links = links_of(d);
+    let segments = read_segments(&links, &LINK_22_SEGMENT, by, problems)?;
+    Ok(Some(
+        Obj::new()
+            .set("guid", guid_text(&guid))
+            .set("story", story as f64)
+            .set("layer", layer as f64)
+            .set("id", text_value(&id))
+            .set("floor", text_or_null(floor_of(&links)))
+            .set("origin", p2_value(origin))
+            .set("bottomOffset", bottom_offset)
+            .set("topOffset", top_offset)
+            .set("topFloor", text_or_null(indirect_floor(&links, &LINK_COLUMN_TOP, by)))
+            .set("storedHeight", stored_height)
+            .set("height", Value::Null)
+            .set("rotation", 0.0)
+            .set("slant", slant)
+            .set("slantDirection", slant_direction)
+            .set("axis", axis_value(None))
+            .set("anchor", 0.0)
+            .set("segments", Value::Arr(segments))
+            .into(),
+    ))
+}
+
 /// readBeam (structure.ts): a beam as the TypeScript's object, or None where it doesn't read.
 pub fn read_beam(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Problems) -> R<Option<Value>> {
     let Some(f) = frame_of(d) else { return Ok(None) };
+    if f.version == 22 {
+        return read_beam_22(guid, d, &f, by, problems);
+    }
     let Some((start_header, Some(anchor))) = element_start(d, &f, true) else { return Ok(None) };
     let Some(h) = header_at(d, start_header, f.end, f.version, 3) else { return Ok(None) };
     if h.end + 0x69 > f.end {
@@ -581,6 +695,9 @@ pub fn read_column(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Problems) -
         return read_column_21(guid, d, by);
     }
     let Some(f) = f else { return Ok(None) };
+    if f.version == 22 {
+        return read_column_22(guid, d, &f, by, problems);
+    }
     let Some((start_header, Some(anchor))) = element_start(d, &f, true) else { return Ok(None) };
     let Some(h) = header_at(d, start_header, f.end, f.version, 3) else { return Ok(None) };
     if h.end + 0x5f > f.end {

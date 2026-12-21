@@ -653,7 +653,7 @@ export function headerAt(d: Uint8Array, p: number, f: Frame, isWall: boolean): O
 export function headerOf(d: Uint8Array, isWall: boolean, isSlab = false): Header {
   const f = frameOf(d);
   if (!f) throw new Error("no frame");
-  if (f.version === 21) return header21(d, f, isWall, isSlab);
+  if (f.version === 21 || f.version === 22) return header21(d, f, isWall, isSlab);
   let p = f.at;
   if (f.version === 29) {
     need(p + 20 <= f.end, "short");
@@ -691,7 +691,7 @@ export function header21(d: Uint8Array, f: Frame, isWall: boolean, isSlab: boole
   } else need(u16(d, p + 13) === 1 && u16(d, q) === 1, "no Archicad 21 slab ID");
   const s = utf16At(d, q);
   if (!s || s.end > f.end || s.text.length > 1000) throw new Error("no Archicad 21 wall ID");
-  return { version: 21, layer: u16(d, p + 1), story: (u16(d, p + 3) << 16) >> 16, id: s.text, end: s.end, gables, links: linksOf(d), frame: f };
+  return { version: f.version, layer: u16(d, p + 1), story: (u16(d, p + 3) << 16) >> 16, id: s.text, end: s.end, gables, links: linksOf(d), frame: f };
 }
 
 export function baseOf(o: ArchicadObject, h: Header): ConstructionBase {
@@ -838,6 +838,7 @@ export function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, Archicad
   const d = o.data;
   const h = headerOf(d, true);
   if (h.version === 21) return readWall21(o, h, byGuid);
+  if (h.version === 22) return readWall22(o, h, byGuid);
   const E = h.end;
   const end = h.frame.end;
   need(E + 0xe9 + 30 < end, "short wall");
@@ -1000,6 +1001,91 @@ export function readWall21(o: ArchicadObject, h: Header, byGuid: ReadonlyMap<str
   };
 }
 
+/**
+ * An Archicad 22 wall (2026-12-21, a public Archicad 22 save against its Archicad 26 twin, the same 76 walls by GUID).
+ * Its header is Archicad 21's (header21 reads it: layer, story, ID at +41 after E-8). The body keeps 26's fields
+ * moved to 22's offsets, with every attribute an u16 index (not 01 00 + i32) and no 41-byte block or WALL_FIELDS run:
+ *   begin E, end E+16; surfaces u16 at E+0x38, +0x3a, +0x3c, overridden flags at E+0x3e..0x40 (26: +0x38/+0x3e/+0x44);
+ *   thickness E+0x41, end thickness E+0x49 (26: +0x4d/+0x55); top offset E+0x7d (26: +0x91; 5 walls non-zero, all match);
+ *   height E+0x85 and bottom offset E+0x8d (26: +0x99/+0xa1); profile type u16 E+0xa0; slant alpha E+0xa2, beta E+0xaa;
+ *   structure u16 E+0xbb (1 basic, 2 composite, 3 profile), building material u16 E+0xbd, composite u16 E+0xbf;
+ *   flip byte E+0xc7 (flipped in 71 of 76 walls, and only there); reference location i32 and offset f64 after it:
+ *   the reference offset f64 is at E+0xd7 (4 walls non-zero, all match), the location i32 at E+0xd3.
+ * Arc angle: at E+0x61 (26: +0x75; all 76 walls zero, so not seen). No footprint or polygon in these walls.
+ */
+export function readWall22(o: ArchicadObject, h: Header, byGuid: ReadonlyMap<string, ArchicadObject>): Wall {
+  const d = o.data;
+  const E = h.end;
+  need(E + 0xcf <= h.frame.end, "short Archicad 22 wall");
+  const begin = pt2(d, E);
+  const endPt = pt2(d, E + 16);
+  const surface = (k: number): Overridable => ({ index: u16(d, E + 0x38 + 2 * k), overridden: d[E + 0x3e + k] !== 0 });
+  const thickness = f64(d, E + 0x41);
+  const endThickness = f64(d, E + 0x49);
+  const arcAngle = f64(d, E + 0x61);
+  const topOffset = f64(d, E + 0x7d);
+  const height = f64(d, E + 0x85);
+  const bottomOffset = f64(d, E + 0x8d);
+  const profileType = u16(d, E + 0xa0);
+  const slantAlpha = f64(d, E + 0xa2);
+  const slantBeta = f64(d, E + 0xaa);
+  const kind = u16(d, E + 0xbb);
+  const buildingMaterial = u16(d, E + 0xbd);
+  const composite = u16(d, E + 0xbf);
+  const flipped = d[E + 0xc7] !== 0;
+  // one wall (the same GUID in 22, 23 and 24, with a -0.06 reference offset in 26) keeps its reference fields elsewhere:
+  // where they are not plausible here they read as 0, not as garbage (the wall's own tail is not decoded yet)
+  const refLoc = i32(d, E + 0xd3);
+  const refOff = f64(d, E + 0xd7);
+  const plausible = Math.abs(refOff) < 1e3 && (refOff === 0 || Math.abs(refOff) > 1e-6);
+  const referenceLocation = plausible && refLoc >= 0 && refLoc <= 10 ? refLoc : 0;
+  const referenceOffset = plausible ? refOff : 0;
+  need(finite(begin.x, begin.y, endPt.x, endPt.y, thickness, endThickness, arcAngle, topOffset, height, bottomOffset, slantAlpha, slantBeta), "Archicad 22 wall numbers");
+  const outside = flipped ? -referenceOffset : referenceOffset;
+  const faces = {
+    outside,
+    insideBegin: outside + (flipped ? thickness : -thickness),
+    insideEnd: outside + (flipped ? endThickness : -endThickness),
+  };
+  const centre = arcCentre(begin, endPt, arcAngle);
+  const indirection = linked(h.links, LINK.topIndirection)[0];
+  const ind = indirection ? byGuid.get(indirection) : undefined;
+  const topFloor = ind ? (linked(linksOf(ind.data), LINK.indirectionFloor)[0] ?? null) : null;
+  const structure: WallStructure | null = kind === 1 ? "basic" : kind === 2 ? "composite" : kind === 3 ? "profile" : null;
+  const profileObject = linked(h.links, LINK.wallProfile)[0] ?? null;
+  return {
+    ...baseOf(o, h),
+    begin,
+    end: endPt,
+    arcAngle,
+    centre,
+    thickness,
+    endThickness,
+    bottomOffset,
+    height,
+    topOffset,
+    topFloor,
+    referenceLocation,
+    referenceOffset,
+    flipped,
+    faces,
+    profileType,
+    slantAlpha,
+    slantBeta,
+    structure,
+    buildingMaterial,
+    composite,
+    profileObject,
+    profileParts: profileObject && byGuid.has(profileObject) ? segmentProfileParts(byGuid.get(profileObject)!.data) : [],
+    surfaces: [surface(0), surface(1), surface(2)],
+    footprint: null,
+    box: null,
+    openings: [...linked(h.links, LINK.door), ...linked(h.links, LINK.window)],
+    gables: [...h.gables],
+    polygon: null,
+  };
+}
+
 export const WALL_FIELDS = [3, 0, 2, 0, 2, 0, 2, 0, 1, 0];
 
 /**
@@ -1019,10 +1105,52 @@ export function wallBlock41(d: Uint8Array, F: number): boolean {
 
 // ---- slabs -------------------------------------------------------------------------------------
 
+/**
+ * An Archicad 22 slab (class Ceil; 2026-12-21, a public Archicad 22 save against its 26 twin, the one slab by GUID). The level,
+ * reference plane, offset from the top and thickness are at E, E+8, E+9 and E+0x11, as in 26. Then the top surface
+ * (01 00, a flag byte at +0x1b, u16 index at +0x1c; 52 in both files), the bottom surface (01 00, flag at +0x20, u16
+ * at +0x21; 22), and after them the structure (u16 at +0x2f: 2 composite), the building material (u16 at +0x31: 5)
+ * and the composite (u16 at +0x33: 21), all as 26 has them (26: 5, 21, composite). The outline is the first Polygon2D
+ * after E+0x23 (4 points, with its coordinates as in 22's own wall, see readWall22). Its edge records (22 bytes each:
+ * u32, u32, f64 angle, 01 00 and an i32 surface) and the side surface are not decoded yet: no edges, no side.
+ */
+export function readSlab22(o: ArchicadObject, h: Header): Slab {
+  const d = o.data;
+  const E = h.end;
+  const level = f64(d, E);
+  const referencePlane = d[E + 8];
+  const offsetFromTop = f64(d, E + 9);
+  const thickness = f64(d, E + 0x11);
+  need(finite(level, offsetFromTop, thickness) && thickness > 0, "Archicad 22 slab numbers");
+  const top: Overridable = { index: u16(d, E + 0x1c), overridden: d[E + 0x1b] !== 0 };
+  const bottom: Overridable = { index: u16(d, E + 0x21), overridden: d[E + 0x20] !== 0 };
+  const kind = u16(d, E + 0x2f);
+  const buildingMaterial = u16(d, E + 0x31);
+  const composite = u16(d, E + 0x33);
+  const outline = findPolygon(d, E + 0x23, h.frame.end, 256);
+  need(outline !== null, "no Archicad 22 slab outline");
+  return {
+    ...baseOf(o, h),
+    level,
+    referencePlane,
+    offsetFromTop,
+    thickness,
+    top: level + offsetFromTop,
+    outline: outline!.polygon,
+    structure: kind === 1 ? "basic" : kind === 2 ? "composite" : null,
+    buildingMaterial,
+    composite,
+    surfaces: { top, bottom, side: null },
+    edges: [],
+    box: boxAt(d, h.frame.end - 49),
+  };
+}
+
 export function readSlab(o: ArchicadObject): Slab {
   const d = o.data;
   const h = headerOf(d, false, true);
   if (h.version === 21) return readSlab21(o, h);
+  if (h.version === 22) return readSlab22(o, h);
   const E = h.end;
   const end = h.frame.end;
   const level = f64(d, E);

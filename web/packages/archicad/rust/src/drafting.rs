@@ -137,7 +137,16 @@ fn header_fits(d: &[u8], k: i64, gen: u32) -> bool {
         return false;
     }
     let order = byte(d, k);
-    if !(1..=40).contains(&order) || u16(d, k + 1) != 1 || u32(d, k + 3) > 65535 {
+    if !(1..=40).contains(&order) {
+        return false;
+    }
+    // Archicad 22 keeps its layer as a u16 at +1 and its story as a u16 at +3 (no 01 00 and no i32 there), with its
+    // "01 00" marker at +0x0d
+    if gen == 22 {
+        let story22 = s16(u16(d, k + 3));
+        return u16(d, k + 0xd) == 1 && (-100..=1000).contains(&story22);
+    }
+    if u16(d, k + 1) != 1 || u32(d, k + 3) > 65535 {
         return false;
     }
     let story = s16(u16(d, k + 7));
@@ -188,9 +197,15 @@ fn header_of(d: &[u8], expect: fn(u32) -> i64) -> Option<Head> {
         data: f.d,
         at: h,
         order: byte(d, h) as i64,
-        layer: i32(d, h + 3) as i64,
-        story: s16(u16(d, h + 7)),
-        c: h + if f.gen == 25 { 0x1f } else { 0x15 },
+        layer: if f.gen == 22 { u16(d, h + 1) as i64 } else { i32(d, h + 3) as i64 },
+        story: s16(u16(d, h + if f.gen == 22 { 3 } else { 7 })),
+        c: h + if f.gen == 25 {
+            0x1f
+        } else if f.gen == 22 {
+            0x17
+        } else {
+            0x15
+        },
         drawn_version: f.drawn_version,
     })
 }
@@ -422,7 +437,8 @@ impl<'a> Common<'a> {
     }
     /// drawnGeometry: where the drawn part (g) starts.
     fn drawn_geometry(&self) -> i64 {
-        self.h.c + if self.h.gen == 25 && self.h.drawn_version < 4 { 0x18 } else { 0x34 }
+        // (Archicad 22's drawn part is 0x14 past c, as in drafting.ts)
+        self.h.c + if self.h.gen == 22 { 0x14 } else if self.h.gen == 25 && self.h.drawn_version < 4 { 0x18 } else { 0x34 }
     }
 }
 
@@ -496,7 +512,7 @@ impl<'a, 'o> Reader<'a, 'o> {
             story: if h.is_some() && (owner_kind == Some("floorPlan") || owner.is_none()) { Some(f.story) } else { None },
             layer: h.map(|h| h.layer),
             order: h.map(|h| h.order),
-            sequence: h.map(|h| u32(d, if h.gen == 25 { h.at + 0x1b } else { h.at + 0x11 }) as f64),
+            sequence: h.map(|h| u32(d, if h.gen == 25 { h.at + 0x1b } else if h.gen == 22 { h.at + 0x13 } else { h.at + 0x11 }) as f64),
             owner,
             owner_kind,
             floor: link_to(&links, &K_FLOOR),
@@ -723,7 +739,8 @@ pub fn read_drafting(objects: &Objects) -> Value {
             }
         }
         let line_point = x.w().pt(x.h.c + 1)?;
-        let direction = x.w().pt(x.h.c + 0x11)?;
+        // 2 bytes later where the header sits at its frame's D (Archicad 22 and 23), as in drafting.ts
+        let direction = x.w().pt(x.h.c + if x.h.at == x.h.data { 0x13 } else { 0x11 })?;
         Ok(placement_with(x, Obj::new().set("linePoint", line_point).set("direction", direction).set("points", Value::Nums(points))))
     });
 
