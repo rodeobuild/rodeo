@@ -31,7 +31,7 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 - [x] ✅ **Section properties** — `web/src/app/engineeringProperties.ts` — geom 27 (2702, 2703) — `web/packages/geom/src/sectionPropertiesWasm.check.ts` — polygonSection, ellipseSection, sectionOf in `web/packages/geom/src/sectionProperties.ts`; the dialog and words stay in the editor
 - [x] ✅ **Conductor sizing** — `web/src/app/conductorSizing.ts` — geom 29 (2901 to 2903) — `web/packages/geom/src/conductorSizingWasm.check.ts` — solveConductor, kAt, approxAwg in `web/packages/geom/src/conductorSizing.ts` and `rust/src/conductor.rs`; the dialog and words stay in the editor
 - [x] ✅ **Conduit fill** — `web/src/app/conduitSizing.ts` — geom 29 (2904, 2905) — `web/packages/geom/src/conduitSizingWasm.check.ts` — suggestedFill, conduitFor in `web/packages/geom/src/conduitSizing.ts` and `rust/src/conductor.rs`; the wire and conduit tables and words stay in the editor
-- [ ] ⬜ **Align and distribute** — `web/src/app/alignDistribute.ts` — — — — alignAxis, distributeAxis, alignDistributeRows, axisRow; per command; ~180 lines
+- [x] ✅ **Align and distribute** — `web/src/app/alignDistribute.ts` — geom 33 (3301, 3302) — `web/packages/geom/src/alignDistributeWasm.check.ts` — alignAxis, distributeAxis in `web/packages/geom/src/alignDistribute.ts` and `rust/src/align_distribute.rs`; the menu rows, axisRow and the dialog stay in the editor
 - [ ] ⬜ **Align by increment** — `web/src/app/alignIncrement.ts` — — — — incrementMoves; per command
 - [ ] ⬜ **Scale objects maths** — `web/src/app/scaleObjectsMath.ts` — — — — per-point scaling for Scale Objects; not read yet
 - [ ] ⬜ **Building write** — `web/src/app/buildingWrite.ts` — — — — writeBuilding (~415 lines), slabRing, boxUvs, areaOf, alikeCorners: building model to drawing shapes; on generate; one-off but large
@@ -49,6 +49,8 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
   string per solve, which costs more than the arithmetic. Kept for parity; a flat numbers-only form would cut it.
 - Conduit fill, conduitFor: TypeScript 25 ns, module 498 ns; the same cause as the conductor (the trade areas cross as an
   array per call). suggestedFill is not timed on its own.
+- Align and distribute, 12 boxes: alignAxis TypeScript 333 ns, module 1684 ns; distributeAxis (spacing) 466 ns against
+  1542. Slower: each call packs the items into a flat array and reads the answer back. Kept for parity.
 
 ## Notes
 
