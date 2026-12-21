@@ -44,9 +44,18 @@ fn js_max(a: f64, b: f64) -> f64 {
 
 /// The box of `xyz`'s triples: [lo x, lo y, lo z, hi x, hi y, hi z], Infinity and -Infinity when there is no point.
 pub fn points_box(xyz: &[f64]) -> [f64; 6] {
+    box_of(xyz.chunks_exact(3).map(|p| [p[0], p[1], p[2]]))
+}
+
+/// The same box over f32 values, each read as the f64 it is (every f32 is one exactly): no copy of the list is made.
+pub fn points_box_f32(xyz: &[f32]) -> [f64; 6] {
+    box_of(xyz.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]))
+}
+
+fn box_of(points: impl Iterator<Item = [f64; 3]>) -> [f64; 6] {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
-    for p in xyz.chunks_exact(3) {
+    for p in points {
         for k in 0..3 {
             lo[k] = js_min(lo[k], p[k]);
             hi[k] = js_max(hi[k], p[k]);
@@ -65,6 +74,13 @@ fn numbers(v: &Value) -> R<Vec<f64>> {
 pub fn call(op: u32, input: &Value) -> R<Value> {
     match op {
         1470 => {
+            // a selection of Float32Arrays comes across as f32 (pointsBox.ts): read in place, no list of f64 made
+            if let Value::F32s(xyz) = input.at(0) {
+                if xyz.len() % 3 != 0 {
+                    return Err(to_typescript("points that are not whole x, y, z triples"));
+                }
+                return Ok(Value::F64s(points_box_f32(xyz).to_vec()));
+            }
             let xyz = numbers(input.at(0))?;
             if xyz.len() % 3 != 0 {
                 return Err(to_typescript("points that are not whole x, y, z triples"));

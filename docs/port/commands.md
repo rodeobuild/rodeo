@@ -66,7 +66,7 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 
 ## Weak points
 
-- Rotate 3D, selectionBox (op 1470 pointsBox): the box of 20,000 triangles and 20,000 edges takes 0.50 ms TypeScript and 1.22 ms routed (warm, best of three). The module call costs more than the loop it replaces; kept routed for parity. A lever: take the selection's shapes from one call, not a copy per object.
+- Rotate 3D, selectionBox (op 1470 pointsBox): the box of 20,000 triangles and 20,000 edges took 0.50 ms TypeScript and 1.22 ms routed (warm, best of three). Measured 2026-12-21 (the cost was the JS copy, not the call): the selection's Float32Arrays are now packed into one kept Float32Array with `set` per array (the copy loop took about 1.1 ms of the 1.4), and cross as f32, read in place by points_box_f32 (vwx op 1470 takes `Value::F32s`; a selection with any other array still crosses as f64). Node, bare harness, best of seven: TypeScript 0.56 to 0.62 ms, routed 0.60 (was 1.42 to 1.56). Chromium (`scripts/wasm-browser-bench/run.cjs`, same input): TypeScript 0.50 ms, routed 0.60 (the original body was not timed in Chromium; the stage with the per-call Float64 copy was 0.95). `pointsBoxWasm.check.ts`: 2,006 cases, 0 differences. Left open: 1.2x in Chromium, about 0.1 ms once per Rotate 3D command (not per pointer move): the message copy of 1.2 MB and the module's pass over 100,000 triples. Not resolved by the strict rule (more than 10%, more than 50 ns).
 
 - Image effects (psd op 11), 4096 × 4096, warm, median of three, TypeScript against the module: colour set 691 against 680 ms,
   blur 3,475 against 2,671, every effect 4,180 against 3,327; 512 × 512: 11.3 against 10.4, 25.2 against 17.7, 36.6 against 27.8.

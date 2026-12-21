@@ -330,8 +330,8 @@ function heldUnitsKey(u: Units): number {
  */
 export function writeDocumentTs(plan: WritePlan): Uint8Array {
   const out: Uint8Array[] = [];
-  // the copies that take the renumber map, rewritten in one call once every span is written
-  const copied: Uint8Array[] = [];
+  // the copies that take the renumber map, packed into chunks as they are made and rewritten a chunk at a time
+  const copied = new RenumberChunks();
 
   // fresh addresses sit above every owner and saved pointer of the drawings the output takes from
   let max = 0n;
@@ -374,7 +374,8 @@ export function writeDocumentTs(plan: WritePlan): Uint8Array {
         } else out.push(src);
         continue;
       }
-      const d = src.slice();
+      // a copy the renumber takes goes straight into its chunk; the others are fresh slices
+      const d = plan.renumber.size ? copied.copy(src) : src.slice();
       if (i === start && rootOwner !== null) setU64(d, 0x26, rootOwner);
       else {
         // siblings share an owner, so each old owner maps to one fresh owner across the span
@@ -387,7 +388,6 @@ export function writeDocumentTs(plan: WritePlan): Uint8Array {
         setU64(d, 0x26, mapped);
       }
       if (u64(d, 0x10) !== 0n) setU64(d, 0x10, fresh());
-      if (plan.renumber.size) copied.push(d);
       out.push(d);
     }
   }
@@ -417,7 +417,7 @@ export function writeDocumentTs(plan: WritePlan): Uint8Array {
     if (u.end > u.start) emitSpan(from, u.start + 1, u.end, null, new Map());
   }
 
-  renumberNamesAll(copied, plan.renumber);
+  copied.renumber(plan.renumber);
   // joinRecords rewrites each record's size with its own length, which the copies already carry
   return writeContainer(plan.home.header, joinRecords(out.map((d) => new Rec(d))));
 }
@@ -452,46 +452,81 @@ export function keepOnlyTs(u: Units, keep: ReadonlySet<string>): Uint8Array {
 /** The op in vwx.wasm that renumbers many copied records at once (packages/vwx/rust/src/branch_merge.rs renumber_all). */
 const RENUMBER_ALL_OP = 1472;
 
+/** Bytes a renumber chunk holds at least: a chunk is one room in the module, so a call copies it in and out once. */
+const RENUMBER_CHUNK = 1 << 22;
+
+/**
+ * The copies renumberNames takes, packed in chunks: each record is a view into its chunk (copy() makes it), so the
+ * renumber moves a whole chunk into the module's room and back, one set each, not a copy a record.
+ */
+export class RenumberChunks {
+  private chunks: { bytes: Uint8Array; used: number; recs: Uint8Array[] }[] = [];
+
+  /** A copy of `src` in the chunks; the record it returns is the one renumber rewrites. */
+  copy(src: Uint8Array): Uint8Array {
+    let c = this.chunks[this.chunks.length - 1];
+    if (!c || c.used + src.length > c.bytes.length) {
+      c = { bytes: new Uint8Array(Math.max(RENUMBER_CHUNK, src.length)), used: 0, recs: [] };
+      this.chunks.push(c);
+    }
+    const d = c.bytes.subarray(c.used, c.used + src.length);
+    d.set(src);
+    c.used += src.length;
+    c.recs.push(d);
+    return d;
+  }
+
+  /** renumberNames over every copy, changed in place (the TypeScript loop answers when the module does not). */
+  renumber(map: ReadonlyMap<number, number>): void {
+    if (map.size === 0) return;
+    for (const c of this.chunks) {
+      if (c.used === 0) continue;
+      if (!renumberRoom(c.bytes.subarray(0, c.used), c.recs, map)) for (const r of c.recs) renumberNames(r, map);
+    }
+  }
+}
+
 /**
  * renumberNames over each of `recs` (copies, changed in place), in one call: the records go across packed end to end,
  * with their lengths, and the map as (from, to) pairs. The TypeScript loop answers when the module does not.
  */
 export function renumberNamesAll(recs: readonly Uint8Array[], map: ReadonlyMap<number, number>): void {
   if (recs.length === 0 || map.size === 0) return;
-  let total = 0;
-  for (const r of recs) total += r.length;
+  const chunks = new RenumberChunks();
+  const copies = recs.map((r) => chunks.copy(r));
+  chunks.renumber(map);
+  // the caller's records take the answer last, so a throw leaves them as they were
+  recs.forEach((r, i) => r.set(copies[i]!));
+}
+
+/**
+ * Renumbers the packed records `bytes` (the records of one chunk, in order, `recs` their views) in the module's room:
+ * the bytes go in once, the answer comes back once into `bytes`, so the views hold it. False when the module does not
+ * answer (the bytes are then as they were, and the caller's loop runs).
+ */
+function renumberRoom(bytes: Uint8Array, recs: readonly Uint8Array[], map: ReadonlyMap<number, number>): boolean {
+  const total = bytes.length;
   const room = total > 0 ? wasm.room(total) : null;
-  if (!room) {
-    for (const r of recs) renumberNames(r, map);
-    return;
-  }
-  // the records written once into their room, renumbered there, and read back from it (the copies change only
-  // after the call answers: a stop or a view the call detached leaves them as they were, for the loop below)
+  if (!room) return false;
   const lens = new Float64Array(recs.length);
-  const pairs = new Float64Array(2 * map.size);
-  let at = 0;
   recs.forEach((r, i) => {
-    room.view.set(r, at);
-    at += r.length;
     lens[i] = r.length;
   });
+  const pairs = new Float64Array(2 * map.size);
   let k = 0;
   for (const [from, to] of map) {
     pairs[k++] = from;
     pairs[k++] = to;
   }
+  room.view.set(bytes);
   const out = wasm.call(RENUMBER_ALL_OP, [room.at, total, lens, pairs]);
   if (out === NO_WASM || room.view.byteLength !== total) {
     room.free();
-    for (const r of recs) renumberNames(r, map);
-    return;
+    return false;
   }
-  at = 0;
-  for (const r of recs) {
-    r.set(room.view.subarray(at, at + r.length));
-    at += r.length;
-  }
+  bytes.set(room.view);
   room.free();
+  return true;
 }
 
 /** Renumbers a name index stored as a u16 or u32 at `at`; 0 is unnamed and is left alone. */
