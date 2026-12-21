@@ -13,15 +13,20 @@
 //   class10     classBody13     the class fields at the 2010 offsets, its visibility at +0x6a (2013's +0x6e)
 //   dashRecord  lineStyles2010  the dash table: 18 entries at most, each 324 bytes (dashes, then the name at +260)
 //
-// Left out and counted in the notes: the types the 2010 reader doesn't convert (loci, symbol definitions and
-// instances, plug-in objects, lights, record formats, palette, line markers), multi-line texts, sheet layers,
-// dimensions (2013's writer doesn't write them either), and any line type past the 18th. A line type's own name is
+// Symbol instances and plug-in objects are written as groups (11) of copies of their plain shapes, placed by their
+// matrix (expandSymbols); the 2010 reader reads a group's shapes as drawn, and not the 15 or 86 that hold them.
+// Left out and counted in the notes: the types the 2010 reader doesn't convert (loci, symbol definitions, lights,
+// record formats, palette, line markers), multi-line texts, sheet layers, dimensions (2013's writer doesn't write
+// them either), symbol instances and plug-in objects with no shape to copy, and any line type past the 18th. A line type's own name is
 // not kept, since the file names its dash entries "Dash Style-n" (a name already in that form keeps its number).
 // The header is 2010's (format 153, VW15, a settings block of 0x858 bytes), made as the 2013 header is: a measured
 // layout, with the build number and the units' place not measured here, so Vectorworks 2010 may not read it.
 
-import { concat, i16, setI16, setU16, setU32, setU32be, u16, u32 } from "./bytes.ts";
+import { concat, i16, setI16, setU16, setU32, setU32be, setU64, u16, u32, u64 } from "./bytes.ts";
 import { readContainer } from "./container.ts";
+import { composeAffine, readInstancePlacement, readPluginMatrix, transformRecord } from "./encode.ts";
+import type { Affine } from "./types.ts";
+import { buildTree, Rec } from "./records.ts";
 import { body13, convertRecords, cutRecords18, dropNotes, groupNotes, macRomanBytes, putUnits, template16, unitsOf, type Converted } from "./write2016.ts";
 import { fileYear, recordsForYear } from "./yearExport.ts";
 
@@ -286,6 +291,98 @@ export interface Layout10 {
 }
 export const LAYOUT_2010: Layout10 = { year: 2010, maxLines: MAX_LINES, layer: layer10 };
 
+const SYMBOL = 15;
+const GROUP_TYPE = 11;
+const SYMBOL_DEF = 16;
+const PLUGIN_OBJECT = 86;
+const GROUP_18 = 124;
+/** the plain shapes a symbol or plug-in object copies out: the 2010 reader reads these, and transformRecord places them */
+const PLAIN_COPY: ReadonlySet<number> = new Set([2, 3, 5, 6, 10, 13, 21]);
+const SYMBOL_DEPTH = 8;
+
+/**
+ * Copies of the plain shapes under `children` placed by `m`, each with a fresh id and `owner`. A symbol instance inside
+ * recurses through its definition (defs by index). Groups and loci, lights and the rest are not copied.
+ */
+function copiesIn(children: readonly Rec[], m: Affine, defs: ReadonlyMap<number, Rec>, owner: bigint, depth: number): Uint8Array[] {
+  const out: Uint8Array[] = [];
+  if (depth > SYMBOL_DEPTH) return out;
+  for (const c of children) {
+    if (c.type === SYMBOL) {
+      const inner = defs.get(u16(c.data, 0x8e));
+      if (inner) out.push(...copiesIn(inner.children, composeAffine(m, readInstancePlacement(c.data)), defs, owner, depth + 1));
+      continue;
+    }
+    // a group in a symbol holds shapes the same way: its shapes are copied, not the group
+    if (c.type === GROUP_TYPE) {
+      out.push(...copiesIn(c.children, m, defs, owner, depth + 1));
+      continue;
+    }
+    if (!PLAIN_COPY.has(c.type)) continue;
+    let d: Uint8Array | null;
+    try {
+      d = transformRecord(c.data, c.type, m);
+    } catch {
+      d = null;
+    }
+    if (!d) continue;
+    setU64(d, 0x26, owner);
+    out.push(d);
+  }
+  return out;
+}
+
+/** The last record of a subtree in the flat list (its children and their children, in order). */
+function lastIndexIn(rec: Rec): number {
+  let last = rec.index;
+  for (const c of rec.children) last = Math.max(last, lastIndexIn(c));
+  return last;
+}
+
+/**
+ * Symbol instances (15) and plug-in objects (86) with their drawn shapes become groups (11) holding copies of those
+ * shapes, placed by the instance's or object's matrix, the way write2016 writes containers the year can't hold. An
+ * instance or object with no shape to copy stays as it is (and is then left out). Returns the flat records and the
+ * count of each type written as a group.
+ *
+ * The group keeps the instance's record (its id at +0x10, which its copies name as owner), and the copies come next
+ * in the flat list, where the instance's children were; its own children, and the records under them, are left out.
+ */
+export function expandSymbols(records: readonly Uint8Array[]): { records: Uint8Array[]; groups: Map<number, number> } {
+  const recs = records.map((d, i) => new Rec(d, i));
+  buildTree(recs);
+  const defs = new Map<number, Rec>();
+  for (const r of recs) if (r.type === SYMBOL_DEF) defs.set(r.nameIndex, r);
+  const out: Uint8Array[] = [];
+  const groups = new Map<number, number>();
+  let skipTo = -1;
+  for (let i = 0; i < records.length; i++) {
+    if (i <= skipTo) continue;
+    const rec = recs[i];
+    // a symbol's shapes are its definition's (placed by the instance); a plug-in object's are its own children
+    const placed = rec.type === SYMBOL ? readInstancePlacement(rec.data) : rec.type === PLUGIN_OBJECT ? readPluginMatrix(rec.data) : null;
+    const source = rec.type === SYMBOL ? defs.get(u16(rec.data, 0x8e))?.children : rec.children;
+    const id = u64(rec.data, 0x10);
+    const copies = placed && source ? copiesIn(source, placed, defs, id, 0) : [];
+    if (copies.length === 0) {
+      out.push(records[i]);
+      continue;
+    }
+    // the instance's (or object's) own children in the flat list are replaced by the copies
+    if (rec.children.length > 0) skipTo = lastIndexIn(rec);
+    const group = new Uint8Array(H18 + GROUP_18);
+    group.set(records[i].subarray(0, H18), 0);
+    group[0x19] = GROUP_TYPE;
+    out.push(group);
+    copies.forEach((c, n) => {
+      setU64(c, 8, n + 1 < copies.length ? 1n : 0n);
+      out.push(c);
+    });
+    groups.set(rec.type, (groups.get(rec.type) ?? 0) + 1);
+  }
+  return { records: out, groups };
+}
+
 /** A drawing's 2018+ records as Vectorworks 2010 records (in their order), with what was left out, grouped and given a dash table. */
 export function recordsFor2010(records: readonly Uint8Array[]): Written2010 {
   return recordsForLayout(records, LAYOUT_2010);
@@ -294,9 +391,11 @@ export function recordsFor2010(records: readonly Uint8Array[]): Written2010 {
 /** recordsFor2010 for any layout of the narrow-record years: the same converters, the layout's layer, and as many dash table entries as it holds. */
 export function recordsForLayout(records: readonly Uint8Array[], layout: Layout10): Written2010 {
   const lines = lineStyles10(records, layout.maxLines);
+  const expanded = expandSymbols(records);
   // line types have no children and no body of their own here: taken out first, so the list logic doesn't make them groups
-  const kept = records.filter((r) => r[0x19] !== LINE_TYPE);
+  const kept = expanded.records.filter((r) => r[0x19] !== LINE_TYPE);
   const done = convertRecords(kept, layout.year, (t, B) => body10(t, B, lines, layout.layer));
+  for (const [type, n] of expanded.groups) done.grouped.set(type, (done.grouped.get(type) ?? 0) + n);
   const at = done.records.findIndex((r) => r[0x0d] === NAME_TABLE);
   let dashes = 0;
   if (lines.entries.length > 0 && at >= 0) {
@@ -347,7 +446,7 @@ function setU16be(b: Uint8Array, at: number, v: number): void {
 }
 
 /** A .vwx in the 2021 layout as Vectorworks 2010 saves one: the records of 2010's layout, uncompressed, and the notes. */
-export function writeFor2010(bytes: Uint8Array): { bytes: Uint8Array; notes: string[] } {
+export function writeFor2010(bytes: Uint8Array): { bytes: Uint8Array; notes: string[]; grouped: Map<number, number> } {
   const c = readContainer(bytes);
   // as writeFor: a newer drawing is stepped down to the 2021 layout first
   const from = fileYear(bytes) ?? 2021;
@@ -355,5 +454,5 @@ export function writeFor2010(bytes: Uint8Array): { bytes: Uint8Array; notes: str
   const done = recordsFor2010(recs);
   const out = concat([header10(c.units), ...done.records]);
   setU32be(out, 0x54, out.length);
-  return { bytes: out, notes: notesFor2010(done) };
+  return { bytes: out, notes: notesFor2010(done), grouped: done.grouped };
 }
