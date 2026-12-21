@@ -10,17 +10,24 @@ export interface XY {
 }
 
 /** Copies of the points without repeats in a row, and without a last point that repeats the first. */
+// The fast lane's arrays (2026-12-21): the points' x, y pairs and the kept points, both kept from call to call (made again only
+// when the point count changes; the kept points never outnumber the input).
+let DROP_IN = new Float64Array(0);
+let DROP_OUT = new Float64Array(0);
 export function dropRepeats(pts: readonly XY[]): XY[] {
-  const flat = new Float64Array(pts.length * 2);
-  pts.forEach((p, i) => {
-    flat[2 * i] = p.x;
-    flat[2 * i + 1] = p.y;
-  });
-  const out = wasm.call(6701, [flat]);
-  if (out === NO_WASM) return dropRepeatsTs(pts);
-  const f = out as ArrayLike<number>;
+  const n = pts.length * 2;
+  if (DROP_IN.length !== n) {
+    DROP_IN = new Float64Array(n);
+    DROP_OUT = new Float64Array(n);
+  }
+  for (let i = 0; i < pts.length; i++) {
+    DROP_IN[2 * i] = pts[i]!.x;
+    DROP_IN[2 * i + 1] = pts[i]!.y;
+  }
+  const k = wasm.fastInto(6701, DROP_IN, DROP_OUT);
+  if (k < 0) return dropRepeatsTs(pts);
   const res: XY[] = [];
-  for (let i = 0; i + 1 < f.length; i += 2) res.push({ x: f[i], y: f[i + 1] });
+  for (let i = 0; i + 1 < k; i += 2) res.push({ x: DROP_OUT[i]!, y: DROP_OUT[i + 1]! });
   return res;
 }
 

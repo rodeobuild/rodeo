@@ -23,7 +23,7 @@ export interface Section {
 }
 
 /** The nine numbers the module answers with, as a Section. */
-function sectionOfNums(r: readonly number[]): Section {
+function sectionOfNums(r: ArrayLike<number>): Section {
   return {
     area: r[0],
     perimeter: r[1],
@@ -37,13 +37,21 @@ function sectionOfNums(r: readonly number[]): Section {
 }
 
 /** A polygon's section properties by Green's theorem, its corners taken about the first so far drawings keep their precision. */
+// The fast lane's arrays (2026-12-21): the corners' x, y pairs in one kept array (made again only when the corner count changes),
+// the nine numbers of the section in one kept array.
+let SECTION_IN = new Float64Array(0);
+const SECTION_OUT = new Float64Array(9);
 export function polygonSection(pts: readonly Pt[]): Section | null {
   if (pts.length < 3) return null;
-  const flat: number[] = [];
-  for (const p of pts) flat.push(p.x, p.y);
-  const out = wasm.call(2702, flat);
-  if (out === NO_WASM) return polygonSectionTs(pts);
-  return out === null ? null : sectionOfNums(out as number[]);
+  const n = pts.length * 2;
+  if (SECTION_IN.length !== n) SECTION_IN = new Float64Array(n);
+  for (let i = 0; i < pts.length; i++) {
+    SECTION_IN[2 * i] = pts[i]!.x;
+    SECTION_IN[2 * i + 1] = pts[i]!.y;
+  }
+  const k = wasm.fastInto(2702, SECTION_IN, SECTION_OUT);
+  if (k < 0) return polygonSectionTs(pts);
+  return sectionOfNums(SECTION_OUT);
 }
 
 /** polygonSection's TypeScript body (the one that runs without geom.wasm). */

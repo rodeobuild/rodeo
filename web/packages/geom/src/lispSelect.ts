@@ -17,11 +17,16 @@ export type Box = readonly [number, number, number, number];
 
 const finiteBox = (b: Box): boolean => Number.isFinite(b[0]) && Number.isFinite(b[1]) && Number.isFinite(b[2]) && Number.isFinite(b[3]);
 
+// The box list crosses in one array kept from call to call (made again only when the box count changes): a selection
+// batch makes no 640 KB array per pick (2026-12-21).
+let BOXES_FLAT = new Float64Array(0);
 function flat(boxes: readonly (Box | null)[]): Float64Array {
-  const f = new Float64Array(boxes.length * 4);
-  boxes.forEach((b, i) => {
-    for (let k = 0; k < 4; k++) f[4 * i + k] = b ? b[k] : Number.NaN;
-  });
+  if (BOXES_FLAT.length !== boxes.length * 4) BOXES_FLAT = new Float64Array(boxes.length * 4);
+  const f = BOXES_FLAT;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    for (let k = 0; k < 4; k++) f[4 * i + k] = b ? b[k]! : Number.NaN;
+  }
   return f;
 }
 

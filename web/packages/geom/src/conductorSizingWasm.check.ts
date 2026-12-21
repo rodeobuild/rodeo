@@ -47,6 +47,26 @@ callWasm.call = (op: number, input: unknown): unknown => {
   }
   return realCall(op, input);
 };
+// kAt (2901), approxAwgNumber (2903) answer on the fast lane (wasm.fastNumber) and solveConductor (2902) on wasm.fastInto
+// (2026-12-21): counted and run strictly
+const numWasm = wasm as unknown as { fastNumber: (op: number, input: unknown, strict?: boolean) => unknown };
+const realFastNumber = numWasm.fastNumber;
+numWasm.fastNumber = (op: number, input: unknown, strict?: boolean): unknown => {
+  if ((op === 2901 || op === 2903) && wasm.inUse()) {
+    moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
+    return realFastNumber.call(wasm, op, input, true);
+  }
+  return realFastNumber.call(wasm, op, input, strict);
+};
+const intoWasm = wasm as unknown as { fastInto: (op: number, input: unknown, out: Float64Array, strict?: boolean) => number };
+const realFastInto = intoWasm.fastInto;
+intoWasm.fastInto = (op: number, input: unknown, out: Float64Array, strict?: boolean): number => {
+  if (op === 2902 && wasm.inUse()) {
+    moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
+    return realFastInto.call(wasm, op, input, out, true);
+  }
+  return realFastInto.call(wasm, op, input, out, strict);
+};
 const calls = (op: number): number => moduleCalls.get(op) ?? 0;
 
 function prng(seed: number): () => number {

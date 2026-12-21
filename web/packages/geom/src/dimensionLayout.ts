@@ -113,11 +113,22 @@ export function constrainedAxis(a: Pt, b: Pt, cursor: Pt): "horizontal" | "verti
 const IN8 = new Float64Array(8);
 const IN9 = new Float64Array(9);
 const IN11 = new Float64Array(11);
+/** The fast lane's answers, written into one kept buffer (wasm.fastInto): it grows only for a longer answer. */
+let ANS = new Float64Array(256);
+/** Runs fast op `op` on IN into ANS: the answer's count, or -1 where the fast lane gives NO_WASM. */
+function fastAnswer(op: number, input: Float64Array): number {
+  let k = wasm.fastInto(op, input, ANS);
+  if (k > ANS.length) {
+    ANS = new Float64Array(k);
+    k = wasm.fastInto(op, input, ANS);
+  }
+  return k;
+}
 
 export function dimensionLayout(a: Pt, b: Pt, cursor: Pt, aligned: boolean, scale: number): DimensionLayout | null {
   IN8.set([a.x, a.y, b.x, b.y, cursor.x, cursor.y, aligned ? 1 : 0, scale]);
-  const out = wasm.fast(2501, IN8);
-  return out !== NO_WASM ? linearOrNull(out) : dimensionLayoutTs(a, b, cursor, aligned, scale);
+  const k = fastAnswer(2501, IN8);
+  return k >= 0 ? linearOrNull(ANS, k) : dimensionLayoutTs(a, b, cursor, aligned, scale);
 }
 export function dimensionLayoutTs(a: Pt, b: Pt, cursor: Pt, aligned: boolean, scale: number): DimensionLayout | null {
   const frame = dimensionFrame(a, b, cursor, aligned);
@@ -150,12 +161,12 @@ const AXES: readonly DimensionAxis[] = ["horizontal", "horizontal", "vertical", 
 /** Numbers per linear layout in the module's answer (rust/src/dimension_layout.rs, linear_record). */
 const LINEAR_RECORD = 34;
 
-function linearOrNull(r: Float64Array): DimensionLayout | null {
-  return r.length === 0 ? null : linearOf(r, 0);
+function linearOrNull(r: ArrayLike<number>, n = r.length): DimensionLayout | null {
+  return n === 0 ? null : linearOf(r, 0);
 }
 
 /** The linear layout whose record starts at `i` in the module's answer. */
-function linearOf(r: Float64Array, i: number): DimensionLayout {
+function linearOf(r: ArrayLike<number>, i: number): DimensionLayout {
   const extCount = r[i + 3];
   const extensions: LineSeg[] = [];
   for (let k = 0; k < extCount; k++) extensions.push(segAt(r, i + 4 + 4 * k));
@@ -181,7 +192,7 @@ function segAt(r: ArrayLike<number>, i: number): LineSeg {
 }
 
 /** A drawing record's pieces, the text's value made by `valueOf` from its arcs (for angles, from the sweep). */
-function drawingOf(r: Float64Array, valueOf: (arcs: readonly DimensionArc[]) => string): DimensionDrawing {
+function drawingOf(r: ArrayLike<number>, valueOf: (arcs: readonly DimensionArc[]) => string): DimensionDrawing {
   let i = 0;
   const lines: LineSeg[] = [];
   const nLines = r[i++];
@@ -198,8 +209,8 @@ function drawingOf(r: Float64Array, valueOf: (arcs: readonly DimensionArc[]) => 
 }
 
 /** A drawing record, or null for an empty answer (the module's "none"). */
-function drawingOrNull(r: Float64Array, valueOf: (arcs: readonly DimensionArc[]) => string): DimensionDrawing | null {
-  return r.length === 0 ? null : drawingOf(r, valueOf);
+function drawingOrNull(r: ArrayLike<number>, valueOf: (arcs: readonly DimensionArc[]) => string, n = r.length): DimensionDrawing | null {
+  return n === 0 ? null : drawingOf(r, valueOf);
 }
 
 /** The number of characters a value text has (what the module needs of it: [...value].length). */
@@ -294,10 +305,9 @@ function readable(u: Pt): { angle: number; up: Pt } {
  */
 export function associatedFrame(axis: DimensionAxis, a: Pt, b: Pt, u0: Pt, near: number): DimensionFrame | null {
   IN9.set([0, AXIS_CODE[axis], a.x, a.y, b.x, b.y, u0.x, u0.y, near]);
-  const out = wasm.fast(2512, IN9);
-  if (out === NO_WASM) return associatedFrameTs(axis, a, b, u0, near);
-  const r = out as ArrayLike<number>;
-  return r.length ? { axis, u: { x: r[0], y: r[1] } } : null;
+  const k = fastAnswer(2512, IN9);
+  if (k < 0) return associatedFrameTs(axis, a, b, u0, near);
+  return k ? { axis, u: { x: ANS[0]!, y: ANS[1]! } } : null;
 }
 
 export function associatedFrameTs(axis: DimensionAxis, a: Pt, b: Pt, u0: Pt, near: number): DimensionFrame | null {
@@ -427,8 +437,8 @@ export function ordinateLength(origin: Pt, p: Pt, frame: DimensionFrame): number
  */
 export function ordinateDrawing(p: Pt, cursor: Pt, frame: DimensionFrame, scale: number, value: string): DimensionDrawing {
   IN9.set([p.x, p.y, cursor.x, cursor.y, AXIS_CODE[frame.axis], frame.u.x, frame.u.y, scale, charsOf(value)]);
-  const out = wasm.fast(2504, IN9);
-  return out !== NO_WASM ? drawingOf(out, () => value) : ordinateDrawingTs(p, cursor, frame, scale, value);
+  const k = fastAnswer(2504, IN9);
+  return k >= 0 ? drawingOf(ANS, () => value) : ordinateDrawingTs(p, cursor, frame, scale, value);
 }
 export function ordinateDrawingTs(p: Pt, cursor: Pt, frame: DimensionFrame, scale: number, value: string): DimensionDrawing {
   const n = normalOf(frame);
@@ -596,8 +606,8 @@ function armExtension(o: Pt, dir: Pt, seg: LineSeg, radius: number, gap: number,
  */
 export function angularLayout(l1: LineSeg, l2: LineSeg, cursor: Pt, scale: number): DimensionDrawing | null {
   IN11.set([l1.a.x, l1.a.y, l1.b.x, l1.b.y, l2.a.x, l2.a.y, l2.b.x, l2.b.y, cursor.x, cursor.y, scale]);
-  const out = wasm.fast(2507, IN11);
-  return out !== NO_WASM ? drawingOrNull(out, (arcs) => angleValue(arcs[0].sweepAngle)) : angularLayoutTs(l1, l2, cursor, scale);
+  const k = fastAnswer(2507, IN11);
+  return k >= 0 ? drawingOrNull(ANS, (arcs) => angleValue(arcs[0].sweepAngle), k) : angularLayoutTs(l1, l2, cursor, scale);
 }
 export function angularLayoutTs(l1: LineSeg, l2: LineSeg, cursor: Pt, scale: number): DimensionDrawing | null {
   if (!(scale > 0)) return null;

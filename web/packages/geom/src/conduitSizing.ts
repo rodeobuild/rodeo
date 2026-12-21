@@ -32,14 +32,23 @@ export function suggestedFillTs(wires: number, conduits: number): number {
 }
 
 /** The conduit that `conduits` of the kind need to share wires of `wireArea` sq in in all at `fill` percent; null when a value is out of range. */
+// The fast lane's input and answer (2026-12-21): the three numbers and the trade areas in one kept array (made again only when
+// the list's length changes), the answer's three numbers in a kept array.
+let CONDUIT_IN = new Float64Array(0);
+const CONDUIT_OUT = new Float64Array(3);
 export function conduitFor(wireArea: number, conduits: number, fill: number, kind: ConduitSizes): ConduitAnswer | null {
-  const areas = kind.sizes.map((s) => s[2]);
-  const out = wasm.call(2905, [wireArea, conduits, fill, areas]);
-  if (out === NO_WASM) return conduitForTs(wireArea, conduits, fill, kind);
-  if (out === null) return null;
-  const r = out as number[];
-  const hit = r[2] >= 0 ? kind.sizes[r[2]] : null;
-  return { area: r[0], diameter: r[1], trade: hit ? { size: hit[0], metric: hit[1], area: hit[2] } : null };
+  const n = 3 + kind.sizes.length;
+  if (CONDUIT_IN.length !== n) CONDUIT_IN = new Float64Array(n);
+  CONDUIT_IN[0] = wireArea;
+  CONDUIT_IN[1] = conduits;
+  CONDUIT_IN[2] = fill;
+  for (let i = 0; i < kind.sizes.length; i++) CONDUIT_IN[3 + i] = kind.sizes[i]![2];
+  const k = wasm.fastInto(2905, CONDUIT_IN, CONDUIT_OUT);
+  if (k < 0) return conduitForTs(wireArea, conduits, fill, kind);
+  if (k === 0) return null;
+  const at = CONDUIT_OUT[2]!;
+  const hit = at >= 0 ? kind.sizes[at] : null;
+  return { area: CONDUIT_OUT[0]!, diameter: CONDUIT_OUT[1]!, trade: hit ? { size: hit[0], metric: hit[1], area: hit[2] } : null };
 }
 
 /** conduitFor's TypeScript body (the one that runs without geom.wasm). */

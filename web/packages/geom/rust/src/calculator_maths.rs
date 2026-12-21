@@ -213,6 +213,33 @@ pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
             out.push(chain_center(input[0], input[1], input[2], input[3], input[4]).unwrap_or(f64::NAN));
             true
         }
+        // solveTriangle (op 2406) on numbers (2026-12-21): [kind code 0 sss, 1 sas, 2 asa, 3 aas, 4 ssa, the known sides as
+        // bits in the order a b c A B C, the six values]. The triangles' six numbers each, flat; a problem (or a kind it
+        // does not know) is left to the TypeScript body, which words it.
+        6 if input.len() == 8 => {
+            const KINDS: [&str; 5] = ["sss", "sas", "asa", "aas", "ssa"];
+            let code = input[0] as usize;
+            let Some(kind) = KINDS.get(code) else { return false };
+            let mask = input[1] as u32;
+            let mut v = [f64::NAN; 6];
+            v.copy_from_slice(&input[2..8]);
+            // the checks solve_triangle makes on the known sides (a problem for each), made here so no list of names is built:
+            // a known side must be above zero, and a known angle below 180; otherwise the TypeScript words the problem
+            for (i, &x) in v.iter().enumerate() {
+                if (mask >> i) & 1 == 1 && (!(x > 0.0) || (i >= 3 && x >= 180.0)) {
+                    return false;
+                }
+            }
+            match solve_triangle(kind, &[], v) {
+                Ok(Solved::Triangles(ts)) => {
+                    for t in ts {
+                        out.extend(t);
+                    }
+                    true
+                }
+                _ => false,
+            }
+        }
         _ => false,
     }
 }

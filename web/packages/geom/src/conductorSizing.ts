@@ -33,9 +33,17 @@ export function awgCmil(n: number): number {
 }
 
 /** The AWG gauge number nearest a wire of `cmil` circular mils (0 and below are 1/0, 2/0 and so on). */
+// The fast lane's inputs and answers (2026-12-21), kept from call to call: no array is made per call.
+const AWG_IN = new Float64Array(1);
+const KAT_IN = new Float64Array(3);
+const SOLVE_IN = new Float64Array(8);
+const ONE_OUT = new Float64Array(1);
+/** solveConductor's calc names by code, in the order the fast lane reads them. */
+const CALC_CODE: Record<ConductorCalc, number> = { size: 0, k: 1, drop: 2, phase: 3, voltage: 4, amps: 5, length: 6 };
 export function approxAwgNumber(cmil: number): number {
-  const out = wasm.call(2903, [cmil]);
-  return out !== NO_WASM ? (out as number) : approxAwgNumberTs(cmil);
+  AWG_IN[0] = cmil;
+  const out = wasm.fastNumber(2903, AWG_IN);
+  return out !== NO_WASM ? out : approxAwgNumberTs(cmil);
 }
 export function approxAwgNumberTs(cmil: number): number {
   return Math.round(36 - (39 * Math.log(Math.sqrt(cmil) / 5)) / Math.log(92));
@@ -49,8 +57,11 @@ export function approxAwg(cmil: number): string {
 
 /** The resistivity at `t` °C, from its value at 75 °C and the temperature coefficient. */
 export function kAt(k75: number, alpha: number, t: number): number {
-  const out = wasm.call(2901, [k75, alpha, t]);
-  return out !== NO_WASM ? (out as number) : kAtTs(k75, alpha, t);
+  KAT_IN[0] = k75;
+  KAT_IN[1] = alpha;
+  KAT_IN[2] = t;
+  const out = wasm.fastNumber(2901, KAT_IN);
+  return out !== NO_WASM ? out : kAtTs(k75, alpha, t);
 }
 export function kAtTs(k75: number, alpha: number, t: number): number {
   return k75 * (1 + alpha * (t - 75));
@@ -61,9 +72,17 @@ export function kAtTs(k75: number, alpha: number, t: number): number {
  * the voltage drop formula solved for it. Voltage needs the drop as a share of it (`pct`).
  */
 export function solveConductor(calc: ConductorCalc, v: Partial<Conductor>, pct?: number): number | null {
-  const out = wasm.call(2902, [calc, [v.phase ?? NaN, v.k ?? NaN, v.cm ?? NaN, v.amps ?? NaN, v.length ?? NaN, v.drop ?? NaN], pct ?? NaN]);
-  if (out === NO_WASM) return solveConductorTs(calc, v, pct);
-  return out as number | null;
+  SOLVE_IN[0] = CALC_CODE[calc];
+  SOLVE_IN[1] = v.phase ?? NaN;
+  SOLVE_IN[2] = v.k ?? NaN;
+  SOLVE_IN[3] = v.cm ?? NaN;
+  SOLVE_IN[4] = v.amps ?? NaN;
+  SOLVE_IN[5] = v.length ?? NaN;
+  SOLVE_IN[6] = v.drop ?? NaN;
+  SOLVE_IN[7] = pct ?? NaN;
+  const k = wasm.fastInto(2902, SOLVE_IN, ONE_OUT);
+  if (k < 0) return solveConductorTs(calc, v, pct);
+  return k === 0 ? null : ONE_OUT[0]!;
 }
 
 /** solveConductor's TypeScript body (the one that runs without geom.wasm). */

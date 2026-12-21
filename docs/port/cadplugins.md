@@ -18,7 +18,7 @@ and the guest document's bulge vertices. Start with selection (every pick) and t
 - [x] ✅ **LISP extra commands** — `web/src/features/cadplugins/lisp/builtins/commands/extra.ts` — geom 28 (hitsOnLine, linePieces) — `web/packages/geom/src/lispCommandsWasm.check.ts` — TS left: ➖ edgesOf, pathOf, paramOf (entity-shaped object reads, once per command: object glue), ➖ newLength (three branches), ➖ quad (a flatten), ➖ the 3DMESH face loop (an index walk over the M × N grid the user has picked point by point: a few adds per face), STRETCH window tests (their box tests are the routed 61 calls; the glue remains); ➖ 3DMESH's face walk (extra.ts: an index walk and copies of the picked corners, a few adds per face, object glue) stays TypeScript
 - [x] ✅ **LISP selection** — `web/src/features/cadplugins/lisp/builtins/selection.ts` — geom 61 (ops 6101 windowInside, 6102 windowTouches, 6103 polygonEncloses, 6104 polygonCrosses, 6105 fenceHits; `web/packages/geom/src/lispSelect.ts`) — `web/packages/geom/src/lispSelectWasm.check.ts` — W, C, WP, CP and F: one batch of box flags per pick; the point pick (PT, one box) and the filter lists stay TypeScript
 - [x] ✅ **VLA object model meshing** — `web/src/features/cadplugins/lisp/vla/objects.ts` — geom 65 (vla_mesh.rs: 6501 sphereFaces, 6502 cylinderFaces, the dedupe inside both; `web/packages/geom/src/vlaMesh.ts`) — `web/packages/geom/src/vlaMeshWasm.check.ts` (2,000 spheres and 2,000 cylinders or cones, 0 differences; 2,000 spheres TS 137 ms, module 77 ms; 2,000 cylinders TS 10.7 ms, module 9.1 ms) — ➖ the leftovers, read in full this time, each with a reason: the ellipse radii (objects.ts:480: one hypot of the major axis, one ratio and an atan2 per ellipse made) and the transform decomposition (objects.ts:741–774: six products per call, per object transformed, with the 4 by 4 read) are a few sums per object, where a crossing costs more than the work
-- [x] ✅ **LISP region selection** — `web/src/features/cadplugins/lisp/builtins/commands/engine.ts` — geom 63 (op 6301 regionFlags, op 6302 circumcentre; `web/packages/geom/src/lispRegion.ts`) — `web/packages/geom/src/lispRegionWasm.check.ts` — regionIds and segmentTouches now call regionFlags; circumcentre moved to lispRegion.ts (draw.ts imports it). Left in engine.ts: boxArea (the pick's nearest-box sort, one line) and crossLines (no caller in src; dead code, not ported)
+- [x] ✅ **LISP region selection** — `web/src/features/cadplugins/lisp/builtins/commands/engine.ts` — geom 63 (op 6301 regionFlags, op 6302 circumcentre; `web/packages/geom/src/lispRegion.ts`) — `web/packages/geom/src/lispRegionWasm.check.ts` — regionIds and segmentTouches now call regionFlags; circumcentre moved to lispRegion.ts (draw.ts imports it). Left in engine.ts: boxArea (the pick's nearest-box sort, one line) and crossLines (no caller in src; dead code, not ported) Measured 2026-12-21 (`lispRegionWasm.check.ts`, 20,000 boxes): window 0.85 ms module against 1.22 TypeScript, crossing 0.85 against 0.87, fence 1.57 against 40.02 (the fence bullet was resolved: the module is faster).
 - [x] ✅ **LISP point input** — `web/src/features/cadplugins/lisp/builtins/input.ts` — geom 62 (op 6201 transPoint: ocsAxes, ocsToWorld, worldToOcs) — `web/packages/geom/src/lispInputWasm.check.ts` — TS left: parsePointText (the typed point text, a regex parse of words; stays TypeScript as string work). Closed: the only TypeScript left is that string parse (➖), no maths Measured 2026-12-21 on the fast lane (fastInto): 20,000 TRANS calls, module 5.96 ms against 10.88 ms TypeScript (was 21.93 against 9.02); strict check 20,008 checks, 0 failures.
 - [x] ✅ **Guest document bulges** — `web/src/features/cadplugins/guestDoc.ts` — geom 64 (op 6401 bulgedVertices; `web/packages/geom/src/guestBulge.ts`) — `web/packages/geom/src/guestBulgeWasm.check.ts` — bulgedVertices; turnAbout stays TypeScript (a 2D affine from one angle, used once per turned object, not worth a call)
 - [ ] ➖ **SketchUp Ruby geometry** — `web/src/features/cadplugins/ruby/api/10_geom.rb` — — — — mat_mul, mat_inverse, ear_clip run inside the Ruby guest; not ported: they are Ruby code the guest interpreter runs, and moving them means a host call from the Ruby VM for every matrix product or triangle, which costs more than the Ruby body on the small matrices and faces it handles; the ear clip runs once per face on import, not per pointer move
@@ -26,14 +26,15 @@ and the guest document's bulge vertices. Start with selection (every pick) and t
 
 ## Weak points
 
-- LISP selection, one batch over 20,000 boxes (best of three, warm): window (W) TypeScript 0.29 ms, module 0.67 ms;
-  crossing (C) 0.32 ms against 0.66 ms (the copy of the boxes in is the cost); polygon (WP) 1.40 ms against 1.11 ms;
-  polygon crossing (CP) 16.06 ms against 4.68 ms; fence (F) 9.40 ms against 3.52 ms. The window modes are slower on the
-  module at this size; they stay one call per pick.
-- Guest bulges (bulgedVertices, op 6401): one 2,000-vertex polyline, TypeScript 0.219 ms against module 0.291 ms; the copy
-  of the points and bulges in and the points out costs about what the few multiplies per edge save.
-- LISP region selection, one batch over 20,000 boxes: window TypeScript 0.85 ms, module 0.76 ms; crossing 0.78 ms against
-  0.72 ms; fence (a 6-point fence) 30.53 ms against 1.39 ms. circumcentre is a single call, as TRANS is.
+- LISP selection, window (W) and crossing (C), one batch over 20,000 boxes (best of three, warm, 2026-12-21): W TypeScript 0.37 ms,
+  module 0.86 ms; C 0.42 ms against 0.81 ms. The box list now crosses in one kept array (no 640 KB made per pick), which did not
+  change the gap: the cost is the message copy in and the boolean array out (`lispSelectWasm.check.ts`, 0 differences). They stay
+  one call per pick. Polygon, polygon crossing and fence are resolved: module faster (WP 1.63 against 2.77 ms; CP 6.62 against 20.36;
+  F 5.41 against 14.11).
+- Guest bulges (bulgedVertices, op 6401): one 2,000-vertex polyline, TypeScript 0.221 ms against module 0.261 ms (2026-12-21,
+  `guestBulgeWasm.check.ts`, 0 differences). Tried 2026-12-21 and reverted: passing Math.hypot per edge in from TypeScript, so the module
+  makes no call back into JavaScript, measured 0.47 ms against 0.24, worse. The cost is the copy of the points and bulges in and the
+  points out, not the hypot.
 
 ## Notes
 

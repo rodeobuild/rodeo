@@ -66,6 +66,38 @@ pub fn conduit_for(wire_area: f64, conduits: f64, fill: f64, sizes: &[f64]) -> O
     Some((area, ((4.0 * area) / PI).sqrt(), hit))
 }
 
+/// The fast lane (lib.rs `fast`, 2026-12-21): the conductor ops on numbers. kAt (2901) and approxAwgNumber (2903) answer one
+/// number; solveConductor (2902) takes the calc as a code (0 size, 1 k, 2 drop, 3 phase, 4 voltage, 5 amps, 6 length, any
+/// other as length) and answers nothing for null; conduitFor (2905) takes the trade areas after its three numbers and
+/// answers area, diameter, index (or nothing for null). The same functions as `call`.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        1 if input.len() == 3 => {
+            out.push(k_at(input[0], input[1], input[2]));
+            true
+        }
+        2 if input.len() == 8 => {
+            const CALCS: [&str; 7] = ["size", "k", "drop", "phase", "voltage", "amps", "length"];
+            let calc = CALCS.get(input[0] as usize).copied().unwrap_or("length");
+            if let Some(r) = solve_conductor(calc, input[1], input[2], input[3], input[4], input[5], input[6], input[7]) {
+                out.push(r);
+            }
+            true
+        }
+        3 if input.len() == 1 => {
+            out.push(approx_awg_number(input[0]));
+            true
+        }
+        5 if input.len() >= 3 => {
+            if let Some((area, diameter, hit)) = conduit_for(input[0], input[1], input[2], &input[3..]) {
+                out.extend([area, diameter, hit.map_or(-1.0, |i| i as f64)]);
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // kAt(k75, alpha, t)

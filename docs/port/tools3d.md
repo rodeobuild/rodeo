@@ -33,10 +33,7 @@ attrmap3d, then chain extrude.
 ## Weak points
 
 - Attribute mapping's dragChange, measured 2026-12-21 on the fast lane: 4.0 ms module against 2.9 ms TypeScript for 20,000 commits (was 27 against 5.5). About 55 ns a call over; the 28 numbers TypeScript writes in per call are most of it. Once per drag release.
-- Deform's farHeight and sizeOfPoints over 20,000 points: about 200 ms against 12 in TypeScript (the points cross as one
-  Float64Array of 60,000 numbers on each call; where the rest of the time goes is not measured yet). Both run on every
-  pointer move while a Deform is set, so this is a real cost in use; kept for parity, to be looked at next: the points
-  could be handed over once per pick and the sum done on the module's side.
+- Deform's farHeight and sizeOfPoints over 20,000 points: the 200 ms figure no longer reproduces. Now on the fast lane (lib.rs arm 13, deform.rs `fast`, ops 1311 and 1312) with the points written into a kept array. Measured 2026-12-21: a probe, best of 3, routed 0.16 ms against 0.34 TypeScript (farHeight) and 0.09 against 0.17 (sizeOfPoints); `deformSumsWasm.check.ts` (all inputs match) times the module at 1.10x and 1.32x TypeScript, its TypeScript baseline moving between runs. The two readings disagree, so this stays open: the copy of 60,000 numbers per call is the cost left,. Both run on each pointer move while a Deform is set.
 - Loft's nearestSegment (op 408) over 2,400 points: 82 ms against 43 in TypeScript for 500 picks (the screen lists cross
   as typed arrays on each pick; the scan itself is the cheap part). One pick per pointer move, so it is felt; recorded.
 - Loft's aligned (op 409) over a 2,000-point closed curve: 0.22 ms against 0.15 in TypeScript. The points cross as one

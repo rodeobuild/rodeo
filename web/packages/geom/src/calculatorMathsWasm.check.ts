@@ -52,6 +52,17 @@ fastWasm.fastNumber = (op: number, input: unknown, strict?: boolean): unknown =>
   }
   return realFastNumber.call(wasm, op, input, strict);
 };
+// solveTriangle (2406) answers on the fast lane (wasm.fastInto, 2026-12-21): counted; a problem is the fast lane's -1, handed to the
+// TypeScript body, so this one is not strict
+const intoWasm = wasm as unknown as { fastInto: (op: number, input: unknown, out: Float64Array, strict?: boolean) => number };
+const realFastInto = intoWasm.fastInto;
+intoWasm.fastInto = (op: number, input: unknown, out: Float64Array, strict?: boolean): number => {
+  if (op === 2406 && wasm.inUse()) {
+    moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
+    return realFastInto.call(wasm, op, input, out, false);
+  }
+  return realFastInto.call(wasm, op, input, out, strict);
+};
 const calls = (op: number): number => moduleCalls.get(op) ?? 0;
 
 function prng(seed: number): () => number {

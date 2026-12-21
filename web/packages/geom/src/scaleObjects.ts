@@ -44,15 +44,16 @@ export function distanceFactorTs(current: number, next: number): number | null {
  * what is selected.
  */
 const SCALE_IN = new Float64Array(4);
+const SCALE_OUT = new Float64Array(6);
 export function scaleAbout(fx: number, fy: number, centre: Pt): Affine {
   SCALE_IN[0] = fx;
   SCALE_IN[1] = fy;
   SCALE_IN[2] = centre.x;
   SCALE_IN[3] = centre.y;
-  const out = wasm.fast(3401, SCALE_IN);
-  if (out === NO_WASM) return scaleAboutTs(fx, fy, centre);
-  const r = out;
-  return { a: r[0], b: r[1], c: r[2], d: r[3], e: r[4], f: r[5] };
+  const k = wasm.fastInto(3401, SCALE_IN, SCALE_OUT);
+  if (k < 0) return scaleAboutTs(fx, fy, centre);
+  const r = SCALE_OUT;
+  return { a: r[0]!, b: r[1]!, c: r[2]!, d: r[3]!, e: r[4]!, f: r[5]! };
 }
 export function scaleAboutTs(fx: number, fy: number, centre: Pt): Affine {
   return { a: fx, b: 0, c: 0, d: fy, e: centre.x * (1 - fx), f: centre.y * (1 - fy) };

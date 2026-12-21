@@ -298,8 +298,13 @@ fn to_tris(flat: &[f64]) -> Result<Vec<[usize; 3]>, String> {
 /// farHeight: the height off the plane of whatever is farthest from it, with its sign; 1 when everything is on the plane
 /// (and when the height is NaN or zero, as `far || 1`).
 fn far_height(points: &[V3], center: V3, axis: V3) -> f64 {
+    far_height_iter(points.iter().copied(), center, axis)
+}
+
+/// farHeight over points given as a stream (the fast lane reads them straight from the numbers, no list made).
+fn far_height_iter(points: impl Iterator<Item = V3>, center: V3, axis: V3) -> f64 {
     let mut far: f64 = 0.0;
-    for &p in points {
+    for p in points {
         let h = dot(sub(p, center), axis);
         // with the plane halfway, the positive end counts as the far one
         if h.abs() > far.abs() + 1e-9 || (h > 0.0 && far < 0.0 && (h + far).abs() <= 1e-9) {
@@ -315,6 +320,11 @@ fn far_height(points: &[V3], center: V3, axis: V3) -> f64 {
 
 /// sizeOfPoints: the corner to corner diagonal of the points' box, 1 when that is zero or NaN.
 fn size_of_points(points: &[V3]) -> f64 {
+    size_of_points_iter(points.iter().copied())
+}
+
+/// sizeOfPoints over points given as a stream (the fast lane).
+fn size_of_points_iter(points: impl Iterator<Item = V3>) -> f64 {
     let mut low = [f64::INFINITY; 3];
     let mut high = [f64::NEG_INFINITY; 3];
     for p in points {
@@ -361,6 +371,26 @@ fn unit_or_zero(a: V3) -> V3 {
 }
 
 /// The module's operations of this file (see the header).
+/// The fast lane (lib.rs `fast`, 2026-12-21): farHeight (op 1311: the flat points, then the centre and the axis) and
+/// sizeOfPoints (op 1312: the flat points) on the numbers as they are; the same maths as `call`, read in the same order.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        11 if input.len() >= 6 && (input.len() - 6) % 3 == 0 => {
+            let n = input.len() - 6;
+            let points = input[..n].chunks_exact(3).map(|c| [c[0], c[1], c[2]]);
+            let center = [input[n], input[n + 1], input[n + 2]];
+            let axis = [input[n + 3], input[n + 4], input[n + 5]];
+            out.push(far_height_iter(points, center, axis));
+            true
+        }
+        12 if input.len() % 3 == 0 => {
+            out.push(size_of_points_iter(input.chunks_exact(3).map(|c| [c[0], c[1], c[2]])));
+            true
+        }
+        _ => false,
+    }
+}
+
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         1 => {

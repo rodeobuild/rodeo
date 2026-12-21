@@ -5,7 +5,6 @@
 // (...Ts) until then; both give the same moves to the bit. The editor reads the document for the points and the heights, and
 // turns the moves into its undo step.
 
-import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
 /** An object's point along x and y (its insertion point or its box's centre), and its z (null when it has no 3D form, else its height above the layer). */
@@ -34,13 +33,30 @@ export interface IncrementMove {
 const nearest = (v: number, step: number): number => Math.round(v / step) * step;
 
 /** Each row's move along the axes ticked, to put its point on the increment. */
+// The fast lane's arrays (2026-12-21): the input (three flags, plan, step, then four numbers a row) and the answer, kept from
+// call to call; the input is made again only when the row count changes, the answer grows only for more rows.
+let INC_IN = new Float64Array(5);
+let INC_OUT = new Float64Array(96);
 export function incrementMoves(rows: readonly IncrementRow[], axes: IncrementAxes): IncrementMove[] {
-  const flat: number[] = [];
-  for (const r of rows) flat.push(r.atX, r.atY, r.z !== null ? 1 : 0, r.z ?? NaN);
-  const out = wasm.call(3303, [[axes.x ? 1 : 0, axes.y ? 1 : 0, axes.z ? 1 : 0], axes.plan, axes.step, flat]);
-  if (out === NO_WASM) return incrementMovesTs(rows, axes);
-  const r = out as number[];
-  return rows.map((_, i) => ({ dx: r[3 * i], dy: r[3 * i + 1], dz: r[3 * i + 2] }));
+  const n = 5 + 4 * rows.length;
+  if (INC_IN.length !== n) INC_IN = new Float64Array(n);
+  INC_IN[0] = axes.x ? 1 : 0;
+  INC_IN[1] = axes.y ? 1 : 0;
+  INC_IN[2] = axes.z ? 1 : 0;
+  INC_IN[3] = axes.plan;
+  INC_IN[4] = axes.step;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!;
+    const j = 5 + 4 * i;
+    INC_IN[j] = r.atX;
+    INC_IN[j + 1] = r.atY;
+    INC_IN[j + 2] = r.z !== null ? 1 : 0;
+    INC_IN[j + 3] = r.z ?? NaN;
+  }
+  if (INC_OUT.length < 3 * rows.length) INC_OUT = new Float64Array(3 * rows.length);
+  const k = wasm.fastInto(3303, INC_IN, INC_OUT);
+  if (k < 0) return incrementMovesTs(rows, axes);
+  return rows.map((_, i) => ({ dx: INC_OUT[3 * i]!, dy: INC_OUT[3 * i + 1]!, dz: INC_OUT[3 * i + 2]! }));
 }
 
 /** incrementMoves' TypeScript body (the one that runs without geom.wasm). */

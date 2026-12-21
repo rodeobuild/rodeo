@@ -36,6 +36,16 @@ callWasm.call = (op: number, input: unknown): unknown => {
   }
   return realCall(op, input);
 };
+// alignAxis, distributeAxis answer on the fast lane (wasm.fastInto, 2026-12-21): counted and run strictly the same way
+const intoWasm = wasm as unknown as { fastInto: (op: number, input: unknown, out: Float64Array, strict?: boolean) => number };
+const realFastInto = intoWasm.fastInto;
+intoWasm.fastInto = (op: number, input: unknown, out: Float64Array, strict?: boolean): number => {
+  if ((op === 3301 || op === 3302) && wasm.inUse()) {
+    moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
+    return realFastInto.call(wasm, op, input, out, true);
+  }
+  return realFastInto.call(wasm, op, input, out, strict);
+};
 const calls = (op: number): number => moduleCalls.get(op) ?? 0;
 
 function prng(seed: number): () => number {

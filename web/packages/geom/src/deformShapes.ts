@@ -36,10 +36,27 @@ export function anyAcross(axis: Vec3): Vec3 {
 }
 
 /** The height off the plane of whatever's farthest from it, with its sign; 1 when everything is on the plane. */
+// The fast lane's input (2026-12-21): the points' numbers, then the centre and the axis, in one kept array (made again only
+// when the point count changes), so a pointer move over a Deform makes no array.
+let FAR_IN = new Float64Array(6);
 export function farHeight(points: readonly Vec3[], frame: Frame): number {
-  const out = wasm.call(1311, [Float64Array.from(points.flat()), Float64Array.from([...frame.center, ...frame.axis])]);
+  const n = points.length * 3;
+  if (FAR_IN.length !== n + 6) FAR_IN = new Float64Array(n + 6);
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!;
+    FAR_IN[3 * i] = p[0];
+    FAR_IN[3 * i + 1] = p[1];
+    FAR_IN[3 * i + 2] = p[2];
+  }
+  FAR_IN[n] = frame.center[0];
+  FAR_IN[n + 1] = frame.center[1];
+  FAR_IN[n + 2] = frame.center[2];
+  FAR_IN[n + 3] = frame.axis[0];
+  FAR_IN[n + 4] = frame.axis[1];
+  FAR_IN[n + 5] = frame.axis[2];
+  const out = wasm.fastNumber(1311, FAR_IN);
   if (out === NO_WASM) return farHeightTs(points, frame);
-  return out as number;
+  return out;
 }
 
 export function farHeightTs(points: readonly Vec3[], frame: Frame): number {
@@ -346,10 +363,19 @@ export function twistFaceLowTs(face: SolidFace, around: ReadonlySet<number>, cen
 }
 
 /** The size of what's being deformed, the corner to corner of its box. */
+let SIZE_IN = new Float64Array(0);
 export function sizeOfPoints(points: readonly Vec3[]): number {
-  const out = wasm.call(1312, [Float64Array.from(points.flat())]);
+  const n = points.length * 3;
+  if (SIZE_IN.length !== n) SIZE_IN = new Float64Array(n);
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!;
+    SIZE_IN[3 * i] = p[0];
+    SIZE_IN[3 * i + 1] = p[1];
+    SIZE_IN[3 * i + 2] = p[2];
+  }
+  const out = wasm.fastNumber(1312, SIZE_IN);
   if (out === NO_WASM) return sizeOfPointsTs(points);
-  return out as number;
+  return out;
 }
 
 export function sizeOfPointsTs(points: readonly Vec3[]): number {
