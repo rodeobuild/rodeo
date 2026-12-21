@@ -52,7 +52,7 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 345 lines: 260 ✅, 0 🟡, 2 🟠, 0 ⬜, 83 ➖. **99% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+18 sections, 345 lines: 262 ✅, 0 🟡, 0 🟠, 0 ⬜, 83 ➖. **100% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
@@ -61,7 +61,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 9 | 0 | 0 | 0 | 2 | 100% |  | worktree-agent-a3b8992b0b7ff1534 (team geomG) |
 | [Editing commands and calculators](commands.md) | 49 | 40 | 0 | 0 | 0 | 9 | 100% |  | worktree-agent-a3b8992b0b7ff1534 (team geomG) |
 | [Dimensions and measuring](dims.md) | 7 | 5 | 0 | 0 | 0 | 2 | 100% |  | worktree-agent-a8a7cfbca88b28807 |
-| [File formats (readers and writers)](formats.md) | 13 | 10 | 0 | 2 | 0 | 1 | 83% |  | worktree-agent-ae1b254569ecf543d |
+| [File formats (readers and writers)](formats.md) | 13 | 12 | 0 | 0 | 0 | 1 | 100% |  | worktree-agent-ae1b254569ecf543d |
 | [Imports, exports and conversion placement](import.md) | 17 | 9 | 0 | 0 | 0 | 8 | 100% |  | worktree-agent-a82e9dba11bc94642 |
 | [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 12 | 9 | 0 | 0 | 0 | 3 | 100% |  | worktree-agent-a82e9dba11bc94642 |
 | [Python scripts](python.md) | 7 | 2 | 0 | 0 | 0 | 5 | 100% |  | worktree-agent-a37af509eb13561dc (geomC) |
