@@ -52,7 +52,7 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 298 lines: 159 ✅, 46 🟡, 6 🟠, 29 ⬜, 58 ➖. **66% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+18 sections, 298 lines: 159 ✅, 47 🟡, 6 🟠, 28 ⬜, 58 ➖. **66% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
@@ -63,7 +63,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Dimensions and measuring](dims.md) | 7 | 4 | 1 | 0 | 0 | 2 | 80% |  | worktree-agent-a8a7cfbca88b28807 |
 | [File formats (readers and writers)](formats.md) | 11 | 1 | 0 | 5 | 4 | 1 | 10% |  | worktree-agent-ae1b254569ecf543d |
 | [Imports, exports and conversion placement](import.md) | 12 | 1 | 6 | 0 | 2 | 3 | 11% |  | worktree-agent-a82e9dba11bc94642 |
-| [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 11 | 6 | 0 | 0 | 2 | 3 | 75% |  |  |
+| [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 11 | 6 | 1 | 0 | 1 | 3 | 75% |  | worktree-agent-a82e9dba11bc94642 |
 | [Python scripts](python.md) | 7 | 0 | 0 | 0 | 2 | 5 | 0% |  |  |
 | [Pixel editing (raster)](raster.md) | 12 | 1 | 0 | 0 | 11 | 0 | 8% |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines) |
 | [Drawing, picking and the 3D view](redraw.md) | 15 | 2 | 8 | 1 | 1 | 3 | 17% |  |  |
