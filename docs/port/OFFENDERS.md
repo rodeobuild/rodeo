@@ -99,6 +99,31 @@ run, old and new bridge alternated), so it was not kept. What is left is the cal
 For calls just over the 50 ns floor (cables, slope dimension, freeAt), the lever is fewer crossings: one fast op for
 everything a pointer move asks (cables' pathLength and nearestAlong together), not a cheaper crossing.
 
+### What the last 21 have in common (2026-12-21, evening)
+
+Four causes cover 19 of the 21 open bullets. Each lever is named on its bullet.
+
+- **The caller makes numbers the TypeScript never makes** (labelPoint, align by increment, distributeAxis, door and window
+  params, overlapsOf, poolExtentOf, posesAt, freeStart, guest bulges). The TypeScript body reads the editor's own objects;
+  the module needs them as numbers, and that fill is now the whole gap (the Rust loops are already faster). It can't be held
+  in the module, because each caller builds its objects fresh per call (`sp.ring.map(frame.toLocal)`, the audit's ranges,
+  the show read per draw). The lever is in the editor: keep the numbers where the objects are made (a kept Float64Array
+  next to the ring, the pose table, the outline), so nothing is filled per call. That is a caller change, one function at
+  a time.
+- **Building and replaying an answer** (agent steps, slab, water, grid lines 551). Window, door and hedge went under the
+  TypeScript with a flat lane and a shared string list (`flatVocab.check.ts` keeps the two lists equal). The rest pay the
+  replay of the answer's events into the TypeScript's objects.
+- **A cold call packs the whole drawing** (PDF export cold, layers page cold, the first export's warm-up). The cold call
+  copies every record and builds a Doc over all of them. The lever is a Doc over what the export reads.
+- **First-call compile** (worksheet decode, about 0.9 of its 1.4 ms is V8 compiling the module on its first call): engine
+  cost, not code. Warming the module earlier, which the editor owns, is the only lever.
+
+The other two (image effects, paint modes on a whole drag) are big-picture copies, where the lever is holding the picture
+in the module for the whole stroke.
+
+The Rust itself is no longer the offender in any of the 21: where a bullet split its time, the Rust loop is level with the
+TypeScript or faster.
+
 ### Other offenders, one by one
 
 - **vwx op 737 (partUvs)**, once listed as a mismatch, was the check's: it gave the module a random outline flag and the TypeScript always `false`. Both now get the same flag, and the check passes (2026-12-21).
