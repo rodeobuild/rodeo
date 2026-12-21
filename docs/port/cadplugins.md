@@ -1,6 +1,6 @@
 # CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)
 
-Claimed by: —
+Claimed by: worktree-agent-aad145639188c9f42 (geomB)
 Paths: `web/src/features/cadplugins`
 Crates: geom (20 LISP curves, 28 LISP commands), dxf (LISP DXF lists).
 

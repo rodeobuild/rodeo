@@ -58,15 +58,15 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
 | [Agents' drawing tools](agents.md) | 6 | 1 | 2 | 0 | 0 | 3 | 33% |  |  |
 | [Building objects](building.md) | 22 | 18 | 2 | 0 | 0 | 2 | 90% |  | worktree-agent-ab68e1a582d4ea4bf |
-| [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 1 | 6 | 0 | 3 | 1 | 10% |  |  |
+| [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 1 | 6 | 0 | 3 | 1 | 10% |  | worktree-agent-aad145639188c9f42 (geomB) |
 | [Editing commands and calculators](commands.md) | 22 | 15 | 2 | 0 | 4 | 1 | 71% |  | worktree-agent-a0eeb7d4cdc34a9ab (team geom) |
 | [Dimensions and measuring](dims.md) | 7 | 3 | 2 | 0 | 0 | 2 | 60% |  |  |
 | [File formats (readers and writers)](formats.md) | 11 | 1 | 0 | 5 | 4 | 1 | 10% |  |  |
 | [Imports, exports and conversion placement](import.md) | 12 | 1 | 6 | 0 | 2 | 3 | 11% |  |  |
 | [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 11 | 6 | 0 | 0 | 2 | 3 | 75% |  |  |
-| [Python scripts](python.md) | 7 | 0 | 0 | 0 | 2 | 5 | 0% |  |  |
+| [Python scripts](python.md) | 7 | 0 | 0 | 0 | 2 | 5 | 0% |  | worktree-agent-aad145639188c9f42 (geomB) |
 | [Pixel editing (raster)](raster.md) | 12 | 1 | 0 | 0 | 11 | 0 | 8% |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines) |
-| [Drawing, picking and the 3D view](redraw.md) | 15 | 2 | 8 | 1 | 1 | 3 | 17% |  |  |
+| [Drawing, picking and the 3D view](redraw.md) | 15 | 2 | 8 | 1 | 1 | 3 | 17% |  | worktree-agent-aad145639188c9f42 (geomB) |
 | [Render, movies and pictures](render.md) | 12 | 5 | 4 | 0 | 1 | 2 | 50% |  |  |
 | [Site, terrain and site context](site.md) | 8 | 1 | 5 | 0 | 0 | 2 | 17% |  | worktree-agent-a5bd622c578e5d342 (team site) |
 | [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 14 | 5 | 0 | 1 | 2 | 70% |  | worktree-agent-a5bd622c578e5d342 (team site) |
