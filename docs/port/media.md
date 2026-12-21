@@ -1,6 +1,6 @@
 # Timelapse, embeds, Photoshop, branches and plug-ins
 
-Claimed by: —
+Claimed by: worktree-agent-a82e9dba11bc94642
 Paths: `web/src/features/timelapse` `web/src/features/embed` `web/src/features/photoshop` `web/src/features/xray` `web/src/features/branches` `web/src/features/landmark` `web/src/features/plugins` `web/src/features/vwplugins` `web/src/features/usdz`
 Crates: codecs (1600–1601 GIF), psd, branches, xray, site (landmark shapes).
 
@@ -11,7 +11,7 @@ host's mesh digests. Port USDZ first.
 
 ## Items
 
-- [ ] ⬜ **USDZ scene build** — `web/src/features/usdz/model.ts` — — — — layerStats, extend, unionOf, fillGroup, unitNormal, boxUv over every vertex; per export; ~200 lines
+- [ ] 🟡 **USDZ scene build** — `web/src/features/usdz/model.ts` — usd (sceneMaths: ops 5 and 6) — `web/packages/usd/src/sceneMathsWasm.check.ts` — layerStats (extend), fillGroup, unitNormal and boxUv in Rust (300 made-up scenes, 0 differences; 1.3M triangles TypeScript 121 ms, module 82 ms warm, positions, normals and texture coordinates); unionOf (a few boxes per export) stays TS; per export
 - [ ] ⬜ **Plug-in mesh digests** — `web/src/features/plugins/meshes.ts` — — — — hashWords, partDigest, objectDigest, meshDigests over vertex words; per plug-in call; ~80 lines
 - [x] ✅ **Timelapse GIF** — `web/src/features/timelapse/encode.ts` — codecs 1600–1601 — `web/packages/codecs/src/gifWasm.check.ts` — 100 frames 67 s against gifenc's 235; 225 frames peak 215 MB against 318; byte-identical
 - [x] ✅ **Embed turning picture** — `web/src/features/embed/preview.ts` — codecs 1600–1601 — `web/packages/codecs/src/gifWasm.check.ts` — same encoder

@@ -31,6 +31,7 @@
 
 pub mod clip;
 pub mod cmap;
+pub mod fill;
 pub mod colour;
 pub mod crypt;
 pub mod fax;
@@ -175,6 +176,14 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         165 | 166 => picture_mask::call(op, &input),
         200..=249 => write::call(op, &input),
         250..=253 => small::call(op, &input),
+        260 => {
+            // fillShapes([xy, counts, groups]): one group's rings (see fill.rs); a group of one list is the one group
+            let xy = input.at(0).nums().unwrap_or_default();
+            let counts: Vec<u32> = input.at(1).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
+            let groups: Vec<u32> = input.at(2).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
+            let fills = fill::fill_groups(&xy, &counts, &groups)?;
+            Ok(rodeo_format::Value::Arr(fills.iter().map(|g| fill::filled_value(g)).collect()))
+        }
         _ => Err(format!("no operation {op}")),
     }
 }

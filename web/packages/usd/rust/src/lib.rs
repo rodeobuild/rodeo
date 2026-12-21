@@ -9,11 +9,12 @@ pub mod curves;
 pub mod layer;
 pub mod lval;
 pub mod scene;
+pub mod scene_maths;
 pub mod write;
 
 use layer::Arena;
 use lval::OMap;
-use rodeo_format::Value;
+use rodeo_format::{Obj, Value};
 use scene::{scene_of, AssetFn, R};
 
 /// A .usd, .usda, .usdc or .usdz file's bytes as the TypeScript's UsdFile value.
@@ -95,6 +96,42 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Some(name) if name.is_ascii() => Ok(Value::Str(usd_ident(name))),
             _ => Err(rodeo_format::wasm::to_typescript("a name that is not ASCII")),
         },
+        // meshExtents([triangles, counts]): six numbers per mesh (scene_maths.rs)
+        5 => {
+            let tris = match input.at(0) {
+                Value::F32s(v) => v.as_slice(),
+                _ => &[],
+            };
+            let counts: Vec<u32> = input.at(1).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
+            Ok(Value::F64s(scene_maths::mesh_extents(tris, &counts)))
+        }
+        // sceneGroup([triangles, counts, recessed, offset, k, uvSize]): fillGroup's positions, normals and texture
+        // coordinates (scene_maths.rs); uvSize 0 leaves the texture coordinates out
+        6 => {
+            let tris = match input.at(0) {
+                Value::F32s(v) => v.as_slice(),
+                _ => &[],
+            };
+            let counts: Vec<u32> = input.at(1).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
+            let flags: Vec<f64> = input.at(2).nums().unwrap_or_default();
+            let offset = input.at(3).nums().unwrap_or_default();
+            let k = input.at(4).as_f64().unwrap_or(f64::NAN);
+            let uv_size = input.at(5).as_f64().filter(|s| *s != 0.0);
+            let mut parts = Vec::with_capacity(counts.len());
+            let mut at = 0usize;
+            for (i, &c) in counts.iter().enumerate() {
+                let n = c as usize;
+                parts.push(scene_maths::Part { tris: &tris[at..at + n], recessed: flags.get(i).copied().unwrap_or(0.0) != 0.0 });
+                at += n;
+            }
+            let off = [offset.first().copied().unwrap_or(0.0), offset.get(1).copied().unwrap_or(0.0), offset.get(2).copied().unwrap_or(0.0)];
+            let filled = scene_maths::fill_group(&parts, off, k, uv_size);
+            Ok(Obj::new()
+                .set("position", Value::F32s(filled.position))
+                .set("normal", Value::F32s(filled.normal))
+                .set("uv", filled.uv.map_or(Value::Null, Value::F32s))
+                .into())
+        }
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -49,7 +49,8 @@ import { addGradientFilled } from "./buildingWrite.ts";
 import { lineStyles } from "./lineStyles.ts";
 import { showLoading } from "./loading.ts";
 import { showDialog } from "./menubar.ts";
-import { colorMatcher, commitPage, fillShapes } from "./pdfImport.ts";
+import { colorMatcher, commitPage } from "./pdfImport.ts";
+import { fillRingGroups } from "@rodeo.build/dxf/fillRings";
 import { pdfFilesIn, underlayPages, type PlacedUnderlay } from "./underlayPages.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
@@ -567,6 +568,9 @@ function placeDrawing(
   // file units to millimetres, which are the world units whatever the document's units are
   const scale = drawing.mmPerUnit;
   const placements = dxfPlacements(drawing, scale);
+  // every fill's outline with its holes joined in, all of them in one call to dxf.wasm (fillRingGroups; the rings in order)
+  const fills = fillRingGroups(placements.flatMap((p) => (p.rings ? [p.rings] : [])));
+  const filledAt = new Map(placements.flatMap((p, e) => (p.rings ? [e] : [])).map((e, k) => [e, fills[k]] as const));
   const skipped: Record<string, number> = { ...drawing.skipped };
   const base: Partial<Attributes> = { ...store.drawAttrs };
   const colorOf = colorMatcher();
@@ -680,7 +684,7 @@ function placeDrawing(
           continue;
         }
         // a fill with holes is one polygon a ring, each joined to the holes inside it
-        const shapes: NewShape[] = p.rings ? fillShapes(p.rings).map((f) => ({ kind: "polygon", points: f.points, closed: true })) : [p.shape];
+        const shapes: NewShape[] = p.rings ? filledAt.get(entity)!.map((f) => ({ kind: "polygon", points: f.points, closed: true })) : [p.shape];
         for (const shape of shapes) items.push({ p, entity, shape, cls, attrs });
       }
       // a gradient fill goes in on its own, laid by its own map (addGradientFilled makes each set of

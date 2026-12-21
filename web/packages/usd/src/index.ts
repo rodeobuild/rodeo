@@ -14,6 +14,7 @@ export { usdSpec } from "./info.ts";
 export { wasm } from "./wasm.ts";
 export type { UsdFile } from "./read.ts";
 export { usdIdent, usdScene, usdzPackage, type UsdOptions, type UsdOrganization, type UsdScene } from "./write.ts";
+export { meshExtents, sceneGroup, type ScenePart, type SceneGroup, type Vec3 } from "./sceneMaths.ts";
 
 /** A writer option: the name the package's layer takes (the file's base name), default "Rodeo". */
 export interface UsdWriteOptions extends WriteOptions {

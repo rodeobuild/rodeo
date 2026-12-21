@@ -31,6 +31,7 @@ export { expandSets, expandShpRead } from "./compact.ts";
 export * from "./read.ts";
 export * from "./write.ts";
 export * from "./geo.ts";
+export * from "./mergeRings.ts";
 
 /** The sets of the files picked, sorted by name: read.ts's readShapefiles, in Rust when the module is in use (the names are sorted here, by the engine's localeCompare). */
 export function readShapefiles(files: ReadonlyMap<string, Uint8Array>): Shapefile[] {
