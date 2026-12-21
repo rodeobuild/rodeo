@@ -11,6 +11,7 @@
 
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
+import type { Model } from "./model.ts";
 import { ObjectIndex } from "./objectIndex.ts";
 import type { NewShape, ObjectInfo, VwxDocument } from "./types.ts";
 
@@ -261,9 +262,10 @@ check(count(walls) === before + 2 * (1 + 2), `after the copy and the undo, two m
     t.addObjects(other, shapes(0, 6));
     const inst = t.createSymbol(ids.slice(0, 3), "Chair");
     t.createSymbol(ids.slice(4, 6), "Table");
-    const defs = t.doc.recs.filter((r) => r.type === 16);
-    const names = t.doc.recs.findIndex((r) => r.type === 55);
-    const first = Math.min(...t.doc.recs.filter((r) => r.type === 31).map((r) => r.index));
+    const { recs } = t.doc as unknown as Model;
+    const defs = recs.filter((r) => r.type === 16);
+    const names = recs.findIndex((r) => r.type === 55);
+    const first = Math.min(...recs.filter((r) => r.type === 31).map((r) => r.index));
     check(defs.length >= 2 && defs.some((r) => r.index > names && r.index < first), `symbols: ${defs.length} definitions, between the name table and the layers`);
     // a light added, set and named, then the next, on one layer and the other
     let id = "";
