@@ -174,6 +174,7 @@
 //! 1462: branches' mergeDocuments(base, ours, theirs, choices), merge.ts (branch_merge.rs)
 //! 1463: branches' keepOnly(bytes, keep), units.ts (branch_merge.rs)
 //! 1469: units.ts's hashSpan over many spans at once (branch_merge.rs hash_spans)
+//! 1472: units.ts's renumberNames over the copied records of a write (branch_merge.rs renumber_all)
 
 pub mod affine;
 pub mod edit_free;
@@ -682,7 +683,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         1450 => return wall_rework::call(op, &input),
         1460 | 1461 => return compare_units::call(op, &input),
-        1462 | 1463 | 1469 => return branch_merge::call(op, &input),
+        1462 | 1463 | 1469 | 1472 => return branch_merge::call(op, &input),
         1464 => return radius_polyline::call(op, &input),
         1466 => return turn3d::call(op, &input),
         1470 => return points_box::call(op, &input),

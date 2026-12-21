@@ -251,6 +251,8 @@ export function prints(u: Units): Map<string, string> {
  */
 export function writeDocument(plan: WritePlan): Uint8Array {
   const out: Uint8Array[] = [];
+  // the copies that take the renumber map, rewritten in one call once every span is written
+  const copied: Uint8Array[] = [];
 
   // fresh addresses sit above every owner and saved pointer of the drawings the output takes from
   let max = 0n;
@@ -306,7 +308,7 @@ export function writeDocument(plan: WritePlan): Uint8Array {
         setU64(d, 0x26, mapped);
       }
       if (u64(d, 0x10) !== 0n) setU64(d, 0x10, fresh());
-      if (plan.renumber.size) renumberNames(d, plan.renumber);
+      if (plan.renumber.size) copied.push(d);
       out.push(d);
     }
   }
@@ -336,6 +338,7 @@ export function writeDocument(plan: WritePlan): Uint8Array {
     if (u.end > u.start) emitSpan(from, u.start + 1, u.end, null, new Map());
   }
 
+  renumberNamesAll(copied, plan.renumber);
   // joinRecords rewrites each record's size with its own length, which the copies already carry
   return writeContainer(plan.home.header, joinRecords(out.map((d) => new Rec(d))));
 }
@@ -365,6 +368,44 @@ export function keepOnlyTs(u: Units, keep: ReadonlySet<string>): Uint8Array {
     lists.set(listKey, inLayer ? items.filter((p) => keep.has(p.key)) : items);
   }
   return writeDocument({ ...plan, lists });
+}
+
+/** The op in vwx.wasm that renumbers many copied records at once (packages/vwx/rust/src/branch_merge.rs renumber_all). */
+const RENUMBER_ALL_OP = 1472;
+
+/**
+ * renumberNames over each of `recs` (copies, changed in place), in one call: the records go across packed end to end,
+ * with their lengths, and the map as (from, to) pairs. The TypeScript loop answers when the module does not.
+ */
+export function renumberNamesAll(recs: readonly Uint8Array[], map: ReadonlyMap<number, number>): void {
+  if (recs.length === 0 || map.size === 0) return;
+  let total = 0;
+  for (const r of recs) total += r.length;
+  const packed = new Uint8Array(total);
+  const lens = new Float64Array(recs.length);
+  const pairs = new Float64Array(2 * map.size);
+  let at = 0;
+  recs.forEach((r, i) => {
+    packed.set(r, at);
+    at += r.length;
+    lens[i] = r.length;
+  });
+  let k = 0;
+  for (const [from, to] of map) {
+    pairs[k++] = from;
+    pairs[k++] = to;
+  }
+  const out = wasm.call(RENUMBER_ALL_OP, [packed, lens, pairs]);
+  if (out === NO_WASM) {
+    for (const r of recs) renumberNames(r, map);
+    return;
+  }
+  const bytes = out as Uint8Array;
+  at = 0;
+  for (const r of recs) {
+    r.set(bytes.subarray(at, at + r.length));
+    at += r.length;
+  }
 }
 
 /** Renumbers a name index stored as a u16 or u32 at `at`; 0 is unnamed and is left alone. */
