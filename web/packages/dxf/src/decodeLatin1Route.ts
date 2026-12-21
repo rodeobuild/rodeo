@@ -10,7 +10,7 @@ import { wasm } from "./wasm.ts";
  * the decode. From here the two tie about (see stepLatin1Wasm.check.ts's timings for the same decode in step.wasm: 4 KB
  * 8.8 us against 9.4); above, the TypeScript is a little quicker (weak point).
  */
-export const LATIN1_ROUTE_MIN = 4096;
+export const LATIN1_ROUTE_MIN = 0; // no size gate: parity first; the small-buffer cost is a weak point
 
 export function decodeLatin1Routed(bytes: Uint8Array): string {
   if (bytes.length >= LATIN1_ROUTE_MIN && wasm.inUse()) {

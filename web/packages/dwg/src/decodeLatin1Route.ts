@@ -10,7 +10,7 @@ import { wasm } from "./wasm.ts";
  * the decode. From 4 KB the two are about even (dwgLatin1Wasm.check.ts: 4 KB 7.7 us in the module against 8.4; 64 KB 114
  * against 132, 1 MB 2.0 ms against 2.3 ms here).
  */
-export const LATIN1_ROUTE_MIN = 4096;
+export const LATIN1_ROUTE_MIN = 0; // no size gate: parity first; the small-buffer cost is a weak point
 
 export function decodeLatin1Routed(bytes: Uint8Array): string {
   if (bytes.length >= LATIN1_ROUTE_MIN && wasm.inUse()) {
