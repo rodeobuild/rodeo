@@ -75,15 +75,32 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 
 /** A path's points as x y z numbers a vertex. */
 function pointsOf(p: { readonly points: readonly V3[] }): Float64Array {
-  const f = new Float64Array(p.points.length * 3);
-  p.points.forEach((q, i) => f.set([q.x, q.y, q.z], i * 3));
+  const n = p.points.length;
+  const f = new Float64Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const q = p.points[i]!;
+    f[i * 3] = q.x;
+    f[i * 3 + 1] = q.y;
+    f[i * 3 + 2] = q.z;
+  }
   return f;
 }
 
 /** A path's keys as seven numbers a key: at, whether it has a target, the target's x y z (0 for none), angle, speed. */
 function keysOf(p: { readonly keys: readonly Keyframe[] }): Float64Array {
-  const f = new Float64Array(p.keys.length * 7);
-  p.keys.forEach((k, i) => f.set([k.at, k.target ? 1 : 0, k.target?.x ?? 0, k.target?.y ?? 0, k.target?.z ?? 0, k.angle, k.speed], i * 7));
+  const n = p.keys.length;
+  const f = new Float64Array(n * 7);
+  for (let i = 0; i < n; i++) {
+    const k = p.keys[i]!;
+    const o = i * 7;
+    f[o] = k.at;
+    f[o + 1] = k.target ? 1 : 0;
+    f[o + 2] = k.target?.x ?? 0;
+    f[o + 3] = k.target?.y ?? 0;
+    f[o + 4] = k.target?.z ?? 0;
+    f[o + 5] = k.angle;
+    f[o + 6] = k.speed;
+  }
   return f;
 }
 
@@ -221,10 +238,43 @@ function lookAhead(total: number): number {
 /** The camera `t` (0 to 1) of the way through the animation in time. */
 export function cameraAt(p: CameraPath, t: number): Camera {
   if (routable(p)) {
-    const out = wasm.call(2306, [TYPE_CODE[p.type], pointsOf(p), keysOf(p), t]);
+    const out = wasm.fast(2306, cameraAtInput(p, t));
     if (out !== NO_WASM) return camerasOf(out as Float64Array, 0);
   }
   return cameraAtTs(p, t);
+}
+
+/** cameraAt's fast-lane input (fast op 2306, see anim_path.rs `fast`): type, the points' count and numbers, the keys' count and
+ * numbers, t. The buffer is kept between calls; the view it returns is what the call reads. */
+let camIn = new Float64Array(256);
+export function cameraAtInput(p: CameraPath, t: number): Float64Array {
+  const np = p.points.length * 3;
+  const nk = p.keys.length * 7;
+  const n = 4 + np + nk;
+  if (camIn.length < n) camIn = new Float64Array(n * 2);
+  const f = camIn;
+  let o = 0;
+  f[o++] = TYPE_CODE[p.type];
+  f[o++] = np;
+  for (let i = 0; i < p.points.length; i++) {
+    const q = p.points[i]!;
+    f[o++] = q.x;
+    f[o++] = q.y;
+    f[o++] = q.z;
+  }
+  f[o++] = nk;
+  for (let i = 0; i < p.keys.length; i++) {
+    const k = p.keys[i]!;
+    f[o++] = k.at;
+    f[o++] = k.target ? 1 : 0;
+    f[o++] = k.target?.x ?? 0;
+    f[o++] = k.target?.y ?? 0;
+    f[o++] = k.target?.z ?? 0;
+    f[o++] = k.angle;
+    f[o++] = k.speed;
+  }
+  f[o++] = t;
+  return f.subarray(0, n);
 }
 
 export function cameraAtTs(p: CameraPath, t: number): Camera {
@@ -340,10 +390,20 @@ export function orbitPathTs(centre: V3, start: V3, degrees: number, angle: numbe
 
 /** Where a spin's camera stands: the centre of the box, how far off it stands, and the way round and the height, in degrees
  *  (op 2316 in the module; spinSetupTs otherwise). `margin` is the spin's margin over the sphere that fits the picture. */
+const SPIN_IN = new Float64Array(12);
 export function spinSetup(min: readonly number[], max: readonly number[], position: readonly number[], fov: number, aspect: number, margin: number): { centre: V3; distance: number; from: number; rise: number } {
-  const out = wasm.call(2316, [Float64Array.from(min), Float64Array.from(max), Float64Array.from(position), fov, aspect, margin]);
+  // the fast lane (2026-12-21): the twelve numbers in a kept buffer, the six back as a new array
+  for (let i = 0; i < 3; i++) {
+    SPIN_IN[i] = min[i]!;
+    SPIN_IN[3 + i] = max[i]!;
+    SPIN_IN[6 + i] = position[i]!;
+  }
+  SPIN_IN[9] = fov;
+  SPIN_IN[10] = aspect;
+  SPIN_IN[11] = margin;
+  const out = wasm.fast(2316, SPIN_IN);
   if (out === NO_WASM) return spinSetupTs(min, max, position, fov, aspect, margin);
-  const f = out as number[];
+  const f = out;
   return { centre: { x: f[0]!, y: f[1]!, z: f[2]! }, distance: f[3]!, from: f[4]!, rise: f[5]! };
 }
 

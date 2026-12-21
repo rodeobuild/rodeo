@@ -18,9 +18,15 @@ export function beltLengthTs(d1: number, d2: number, c: number): number {
 }
 
 /** The center distance at which an open belt of `length` fits pulleys d1 and d2, or null when it is too short to go round them apart. */
+// the fast lane's inputs (2026-12-21): kept between calls; the one-number answer is NaN for none
+const BELT_IN = new Float64Array(3);
+const CHAIN_IN = new Float64Array(5);
 export function beltCenter(d1: number, d2: number, length: number): number | null {
-  const out = wasm.call(2402, [d1, d2, length]);
-  return out !== NO_WASM ? (out as number | null) : beltCenterTs(d1, d2, length);
+  BELT_IN[0] = d1;
+  BELT_IN[1] = d2;
+  BELT_IN[2] = length;
+  const out = wasm.fastNumber(2402, BELT_IN);
+  return out !== NO_WASM ? (Number.isNaN(out) ? null : out) : beltCenterTs(d1, d2, length);
 }
 export function beltCenterTs(d1: number, d2: number, length: number): number | null {
   const b = length - (Math.PI * (d1 + d2)) / 2;
@@ -56,8 +62,13 @@ export function chainPitchesTs(pitch: number, n1: number, n2: number, c: number)
  * them apart. `minC` is the least centre distance (chainMinCenter: the sprockets' tips touching).
  */
 export function chainCenterOf(pitch: number, n1: number, n2: number, pitches: number, minC: number): number | null {
-  const out = wasm.call(2405, [pitch, n1, n2, pitches, minC]);
-  return out !== NO_WASM ? (out as number | null) : chainCenterTs(pitch, n1, n2, pitches, minC);
+  CHAIN_IN[0] = pitch;
+  CHAIN_IN[1] = n1;
+  CHAIN_IN[2] = n2;
+  CHAIN_IN[3] = pitches;
+  CHAIN_IN[4] = minC;
+  const out = wasm.fastNumber(2405, CHAIN_IN);
+  return out !== NO_WASM ? (Number.isNaN(out) ? null : out) : chainCenterTs(pitch, n1, n2, pitches, minC);
 }
 export function chainCenterTs(pitch: number, n1: number, n2: number, pitches: number, minC: number): number | null {
   const b = pitches - (n1 + n2) / 2;

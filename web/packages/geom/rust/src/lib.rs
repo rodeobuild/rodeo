@@ -196,6 +196,9 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
 pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
     match op / 100 {
         23 => anim_path::fast(op % 100, input, out),
+        25 => dimension_layout::fast(op % 100, input, out),
+        34 => scale_objects::fast(op % 100, input, out),
+        24 => calculator_maths::fast(op % 100, input, out),
         _ => false,
     }
 }

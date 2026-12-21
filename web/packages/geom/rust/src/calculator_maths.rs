@@ -200,3 +200,19 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         _ => Err(format!("no operation {own} in calculator maths")),
     }
 }
+
+/// The fast lane's form (lib.rs `fast`, 2026-12-21): op 2402 beltCenter and 2405 chainCenterOf as one number, NaN where
+/// the call answers null (their answers are never NaN otherwise).
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        2 if input.len() == 3 => {
+            out.push(belt_center(input[0], input[1], input[2]).unwrap_or(f64::NAN));
+            true
+        }
+        5 if input.len() == 5 => {
+            out.push(chain_center(input[0], input[1], input[2], input[3], input[4]).unwrap_or(f64::NAN));
+            true
+        }
+        _ => false,
+    }
+}

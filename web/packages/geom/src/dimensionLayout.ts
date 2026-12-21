@@ -109,9 +109,15 @@ export function constrainedAxis(a: Pt, b: Pt, cursor: Pt): "horizontal" | "verti
  * points; otherwise it is horizontal or vertical (see constrainedAxis). `scale`
  * is the layer scale (world units per paper mm). Null when the points coincide.
  */
+// The fast lane's inputs (2026-12-21): kept between calls, so a call makes no array.
+const IN8 = new Float64Array(8);
+const IN9 = new Float64Array(9);
+const IN11 = new Float64Array(11);
+
 export function dimensionLayout(a: Pt, b: Pt, cursor: Pt, aligned: boolean, scale: number): DimensionLayout | null {
-  const out = wasm.call(2501, [a.x, a.y, b.x, b.y, cursor.x, cursor.y, aligned ? 1 : 0, scale]);
-  return out !== NO_WASM ? linearOrNull(out as Float64Array) : dimensionLayoutTs(a, b, cursor, aligned, scale);
+  IN8.set([a.x, a.y, b.x, b.y, cursor.x, cursor.y, aligned ? 1 : 0, scale]);
+  const out = wasm.fast(2501, IN8);
+  return out !== NO_WASM ? linearOrNull(out) : dimensionLayoutTs(a, b, cursor, aligned, scale);
 }
 export function dimensionLayoutTs(a: Pt, b: Pt, cursor: Pt, aligned: boolean, scale: number): DimensionLayout | null {
   const frame = dimensionFrame(a, b, cursor, aligned);
@@ -287,7 +293,8 @@ function readable(u: Pt): { angle: number; up: Pt } {
  * `near`). Runs in geom.wasm (op 2512, mode 0) once the module is handed over.
  */
 export function associatedFrame(axis: DimensionAxis, a: Pt, b: Pt, u0: Pt, near: number): DimensionFrame | null {
-  const out = wasm.call(2512, [0, AXIS_CODE[axis], a.x, a.y, b.x, b.y, u0.x, u0.y, near]);
+  IN9.set([0, AXIS_CODE[axis], a.x, a.y, b.x, b.y, u0.x, u0.y, near]);
+  const out = wasm.fast(2512, IN9);
   if (out === NO_WASM) return associatedFrameTs(axis, a, b, u0, near);
   const r = out as ArrayLike<number>;
   return r.length ? { axis, u: { x: r[0], y: r[1] } } : null;
@@ -309,7 +316,8 @@ export function associatedFrameTs(axis: DimensionAxis, a: Pt, b: Pt, u0: Pt, nea
  * the run along the direction. Runs in geom.wasm (op 2512, mode 1) once the module is handed over.
  */
 export function pieceDirection(axis: DimensionAxis, a: Pt, b: Pt): { readonly u: Pt; readonly len: number; readonly along: number } {
-  const out = wasm.call(2512, [1, AXIS_CODE[axis], a.x, a.y, b.x, b.y, 0, 0, 0]);
+  IN9.set([1, AXIS_CODE[axis], a.x, a.y, b.x, b.y, 0, 0, 0]);
+  const out = wasm.fast(2512, IN9);
   if (out === NO_WASM) return pieceDirectionTs(axis, a, b);
   const r = out as ArrayLike<number>;
   return { u: { x: r[0], y: r[1] }, len: r[2], along: r[3] };
@@ -418,8 +426,9 @@ export function ordinateLength(origin: Pt, p: Pt, frame: DimensionFrame): number
  * value (`value`) reading along it just past its end.
  */
 export function ordinateDrawing(p: Pt, cursor: Pt, frame: DimensionFrame, scale: number, value: string): DimensionDrawing {
-  const out = wasm.call(2504, [p.x, p.y, cursor.x, cursor.y, AXIS_CODE[frame.axis], frame.u.x, frame.u.y, scale, charsOf(value)]);
-  return out !== NO_WASM ? drawingOf(out as Float64Array, () => value) : ordinateDrawingTs(p, cursor, frame, scale, value);
+  IN9.set([p.x, p.y, cursor.x, cursor.y, AXIS_CODE[frame.axis], frame.u.x, frame.u.y, scale, charsOf(value)]);
+  const out = wasm.fast(2504, IN9);
+  return out !== NO_WASM ? drawingOf(out, () => value) : ordinateDrawingTs(p, cursor, frame, scale, value);
 }
 export function ordinateDrawingTs(p: Pt, cursor: Pt, frame: DimensionFrame, scale: number, value: string): DimensionDrawing {
   const n = normalOf(frame);
@@ -586,8 +595,9 @@ function armExtension(o: Pt, dir: Pt, seg: LineSeg, radius: number, gap: number,
  * parallel or the cursor is at their meeting point.
  */
 export function angularLayout(l1: LineSeg, l2: LineSeg, cursor: Pt, scale: number): DimensionDrawing | null {
-  const out = wasm.call(2507, [l1.a.x, l1.a.y, l1.b.x, l1.b.y, l2.a.x, l2.a.y, l2.b.x, l2.b.y, cursor.x, cursor.y, scale]);
-  return out !== NO_WASM ? drawingOrNull(out as Float64Array, (arcs) => angleValue(arcs[0].sweepAngle)) : angularLayoutTs(l1, l2, cursor, scale);
+  IN11.set([l1.a.x, l1.a.y, l1.b.x, l1.b.y, l2.a.x, l2.a.y, l2.b.x, l2.b.y, cursor.x, cursor.y, scale]);
+  const out = wasm.fast(2507, IN11);
+  return out !== NO_WASM ? drawingOrNull(out, (arcs) => angleValue(arcs[0].sweepAngle)) : angularLayoutTs(l1, l2, cursor, scale);
 }
 export function angularLayoutTs(l1: LineSeg, l2: LineSeg, cursor: Pt, scale: number): DimensionDrawing | null {
   if (!(scale > 0)) return null;

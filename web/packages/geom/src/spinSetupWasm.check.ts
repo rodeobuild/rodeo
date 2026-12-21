@@ -34,6 +34,16 @@ callWasm.call = (op: number, input: unknown): unknown => {
   }
   return realCall(op, input);
 };
+// the fast lane (2316): counted, and run strictly
+const fastWasm = wasm as unknown as { fast: (op: number, input: unknown, strict?: boolean) => unknown };
+const realFast = fastWasm.fast;
+fastWasm.fast = (op: number, input: unknown, strict?: boolean): unknown => {
+  if (op === 2316 && wasm.inUse()) {
+    moduleCalls++;
+    return realFast.call(wasm, op, input, true);
+  }
+  return realFast.call(wasm, op, input, strict);
+};
 
 let seed = 0x2316;
 const rnd = (): number => {

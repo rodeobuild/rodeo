@@ -40,6 +40,16 @@ callWasm.call = (op: number, input: unknown): unknown => {
   }
   return realCall(op, input);
 };
+// the fast lane (2501, 2504, 2507): counted, and run strictly
+const fastWasm = wasm as unknown as { fast: (op: number, input: unknown, strict?: boolean) => unknown };
+const realFast = fastWasm.fast;
+fastWasm.fast = (op: number, input: unknown, strict?: boolean): unknown => {
+  if (op >= 2501 && op <= 2511 && wasm.inUse()) {
+    moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
+    return realFast.call(wasm, op, input, true);
+  }
+  return realFast.call(wasm, op, input, strict);
+};
 
 function prng(seed: number): () => number {
   let a = seed >>> 0;
