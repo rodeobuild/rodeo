@@ -35,6 +35,27 @@ const tooOld = await archicadDrawing(async (o, n) => old.slice(o, o + n), old.le
 );
 check(tooOld !== null && /Saved by Archicad 12\. Rodeo reads Archicad 17 and later/.test(tooOld), "a file from before Archicad 17 is refused, saying which Archicad saved it");
 
+// an Archicad 13 project with its section directory (legacy.ts): its floor plan's section enciphered, as a trial copy saves it, or zipped
+const legacyFile = (plan: string): Uint8Array => {
+  const b = new Uint8Array(0x240);
+  const at = (o: number, text: string) => b.set(Array.from(text, (c) => c.charCodeAt(0)), o);
+  at(0, "mm");
+  new DataView(b.buffer).setUint32(4, 13003, true);
+  at(0x100, "lTlM");
+  new DataView(b.buffer).setUint32(0x104, 1, true);
+  at(0x114, "NALP");
+  new DataView(b.buffer).setUint32(0x118, 0x200, true);
+  new DataView(b.buffer).setUint32(0x11c, 0x40, true);
+  at(0x200, "gBlMNALP");
+  at(0x210, plan);
+  return b;
+};
+const refusal = (b: Uint8Array) => archicadDrawing(async (o, n) => b.slice(o, o + n), b.length, "old.pln").then(() => "", (err: unknown) => String(err));
+const locked = await refusal(legacyFile("\x3e\x9acrypt\x01"));
+check(/Saved by a trial copy of Archicad 13, which locks its projects to the computer that saved them/.test(locked), "a trial copy's Archicad 13 project is refused, saying only that copy opens it");
+const zipped = await refusal(legacyFile("\x3e\x9a\x9b\x93zip\x01"));
+check(/Saved by Archicad 13\. Rodeo reads Archicad 17 and later/.test(zipped), "an Archicad 13 project whose plan isn't enciphered is refused as an older file, not a trial one");
+
 const folder = process.env.PLN_SAMPLES?.replace(/^~/, process.env.HOME ?? "~");
 if (folder) {
   const names = (await readdir(folder)).filter((n) => /\.(pln|pla|tpl)$/i.test(n)).sort();
@@ -56,7 +77,7 @@ if (folder) {
         (err: unknown) => String(err),
       );
       await fh.close();
-      check(version !== null && message.includes(`saved by Archicad ${version}.`), `sample ${i + 1}: from before Archicad 17 (Archicad ${version}), refused saying so`);
+      check(version !== null && new RegExp(`(saved by|trial copy of) Archicad ${version}[.,]`, "i").test(message), `sample ${i + 1}: from before Archicad 17 (Archicad ${version}), refused saying so`);
       continue;
     }
     const t0 = Date.now();

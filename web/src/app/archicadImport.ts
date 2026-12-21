@@ -20,6 +20,7 @@ import { decodesPictures, imageFillColors, surfaceTextureImages } from "./archic
 import { readArchicad } from "@rodeo.build/archicad/read";
 import { lineStyleMaker, type StyleMaker } from "@rodeo.build/vwx/dashes";
 import { isRof, type ReadRange } from "@rodeo.build/archicad/pln";
+import { isTrialLocked, readLegacyHead } from "@rodeo.build/archicad/legacy";
 import { addGradientFilled, type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 import type { RangeSource } from "./rangePort.ts";
 
@@ -67,16 +68,21 @@ export function olderArchicadVersion(head: Uint8Array): number | null {
   return Number.isInteger(version) && version >= 4 && version < 17 ? version : null;
 }
 
+/**
+ * Why a file that isn't an Archicad 17+ file doesn't open. A trial copy of Archicad enciphers the model of the projects it saves
+ * (@rodeo.build/archicad/legacy), and only that copy, on the computer that saved them, can open them: that is said, so the
+ * file isn't taken for one Rodeo can't read yet.
+ */
+export async function olderArchicadRefusal(read: ReadRange): Promise<string> {
+  const legacy = await readLegacyHead(read).catch(() => null);
+  if (legacy && isTrialLocked(legacy)) return `Saved by a trial copy of Archicad ${legacy.version}, which locks its projects to the computer that saved them, so only that copy can open it.`;
+  const version = legacy?.version ?? olderArchicadVersion(await read(0, 0x10000));
+  return version === null ? "it isn't an Archicad 17 or later file" : `Saved by Archicad ${version}. Rodeo reads Archicad 17 and later. Save it again there, or as IFC.`;
+}
+
 /** The drawing of the Archicad file `fileName` of `size` bytes, read by `read`; `progress` hears each step. */
 export async function archicadDrawing(read: ReadRange, size: number, fileName: string, progress?: (step: string) => void): Promise<ArchicadDrawing> {
-  if (!isRof(await read(0, 8))) {
-    const version = olderArchicadVersion(await read(0, 0x10000));
-    throw new Error(
-      version === null
-        ? "it isn't an Archicad 17 or later file"
-        : `Saved by Archicad ${version}. Rodeo reads Archicad 17 and later. Save it again there, or as IFC.`,
-    );
-  }
+  if (!isRof(await read(0, 8))) throw new Error(await olderArchicadRefusal(read));
   const s = openVwx(blankDrawing("mm"));
   const model = (await routedModel(read, size, fileName, s, progress)) ?? (await typeScriptModel(read, size, fileName, s, progress));
   // the dashed line types are made in the drawing first, then each dashed shape takes its style
