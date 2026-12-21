@@ -52,7 +52,7 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 342 lines: 206 ✅, 30 🟡, 6 🟠, 19 ⬜, 81 ➖. **79% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+18 sections, 342 lines: 208 ✅, 28 🟡, 6 🟠, 19 ⬜, 81 ➖. **80% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
@@ -72,6 +72,6 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 19 | 1 | 0 | 0 | 2 | 95% |  | worktree-agent-aa0c417378699cd80 (team site3) |
 | [Theatre and events](theatre.md) | 46 | 29 | 1 | 0 | 0 | 16 | 97% |  | worktree-agent-a4e5f15428e71f3a3 |
 | [2D drawing tools](tools2d.md) | 53 | 47 | 0 | 0 | 0 | 6 | 100% |  | worktree-agent-a0eeb7d4cdc34a9ab (team geom) |
-| [3D modelling tools](tools3d.md) | 17 | 14 | 2 | 0 | 0 | 1 | 88% |  | worktree-agent-a8a7cfbca88b28807 |
+| [3D modelling tools](tools3d.md) | 17 | 16 | 0 | 0 | 0 | 1 | 100% |  | worktree-agent-a463b681820a655b6 (team geomF) |
 | [Interface (stays TypeScript)](ui.md) | 12 | 0 | 0 | 0 | 0 | 12 | — |  |  |
 <!-- index:end -->
