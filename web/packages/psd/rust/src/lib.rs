@@ -6,7 +6,7 @@
 //! Operations: 1 writes [doc, options] (writePsd); 2 writes a render layer [width, height, layer] (PsdWriter.add's record
 //! and channel data); 3 packs the merged picture [width, height, rgba] (PsdWriter.finish's picture); 4 reads a file's bytes
 //! (readPsd, the document as plain values); 5 to 10 are shapes.ts's drawing helpers (draw.rs: outlinesBox, strokeOutlines,
-//! gradientMapPx, paintRgba, coverageOf, regionOf); 11 is applyEffects (image_effects.rs, imageEffects.ts). Anything the module
+//! gradientMapPx, paintRgba, coverageOf, regionOf); 11 is applyEffects (image_effects.rs, imageEffects.ts); 12 is quantise (quantise.rs, quantise.ts). Anything the module
 //! does not mirror exactly is handed to the TypeScript (to_typescript), which then does the work and throws its own
 //! messages, so the module never words an error itself.
 
@@ -18,6 +18,7 @@ pub mod image_effects;
 pub mod effects;
 pub mod layer;
 pub mod layers;
+pub mod quantise;
 pub mod packbits;
 pub mod paint;
 pub mod read;
@@ -42,6 +43,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         9 => draw::coverage(&input),
         10 => draw::region(&input),
         11 => image_effects::apply_effects(input),
+        12 => quantise::quantise_op(&input),
         4 => match input.as_bytes() {
             Some(bytes) => read::read_psd(bytes),
             None => Err(rodeo_format::wasm::to_typescript("the file is not bytes")),

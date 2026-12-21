@@ -9,6 +9,7 @@
 
 import { imageBytes, type ObjectInfo, type Shape } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
+import { withWasm } from "./formatWasm.ts";
 import { pngPalette, smallest } from "./pngQuantise.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -61,6 +62,8 @@ export async function compressImagesDialog(): Promise<void> {
     toast(all ? "The drawing has no bitmap images to compress." : "Select the bitmap images to compress, or apply it to all of them.", "info");
     return;
   }
+  // the palette cut and the clear scans run in psd.wasm once it is started (the TypeScript does them until then)
+  await withWasm(import("@rodeo.build/psd/wasm"), "psd").catch(() => undefined);
   const done: { readonly f: Found; readonly to: Exclude<Outcome, string> }[] = [];
   const kept = { jpeg: 0, larger: 0 };
   try {
