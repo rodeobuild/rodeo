@@ -1110,6 +1110,29 @@ export const FLAT_VOCAB: readonly string[] = [
   "going",
   "landing",
   "name",
+  " step ",
+  "Paving",
+  "Ground",
+  "Lawn",
+  "Planting bed",
+  "Water",
+  "Gravel",
+  "Path",
+  "Patio",
+  "Driveway",
+  "Decking",
+  "#bdb5a6",
+  "#cfc8bb",
+  "#8c9a64",
+  "#6f9a3c",
+  "#5b4633",
+  "#4f7f99",
+  "#c9bfa6",
+  "#b9ab92",
+  "#a8957d",
+  "#3d3d3f",
+  "#8a6a48",
+  "#9a948a",
 ];
 
 /**
@@ -1150,12 +1173,17 @@ class FlatCursor {
     }
     return s;
   }
-  /** a name: its pieces, each a run of text (0) or a slot (1) */
+  /** a name: its pieces, each a run of text (0), a slot (1) or a number's digits (2) */
   txt(): string {
     const f = this.f;
     const n = f[this.at++]!;
     let s = "";
-    for (let i = 0; i < n; i++) s += f[this.at++] === 0 ? this.tab() : this.slots[f[this.at++]!];
+    for (let i = 0; i < n; i++) {
+      const kind = f[this.at++];
+      if (kind === 0) s += this.tab();
+      else if (kind === 1) s += this.slots[f[this.at++]!];
+      else s += String(f[this.at++]);
+    }
     return s;
   }
   shape(): Shape | null {
