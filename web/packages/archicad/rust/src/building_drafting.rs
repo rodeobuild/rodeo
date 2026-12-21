@@ -14,6 +14,7 @@ use crate::building_hatch::{hatch_strokes, symbol_strokes};
 use crate::building_setup::{arr, key_eq, nullish, Setup};
 use crate::building_walls::walls_from_file_chain;
 use crate::drafting::read_drafting;
+use crate::geometry::{fill_contours, read_drawings, Drawing};
 use crate::image_colors::image_file_key;
 use crate::objects::Objects;
 use crate::run_of::{object_key, RunOf};
@@ -975,6 +976,92 @@ fn draft_textures(setup: &mut Setup, attributes: &Value, parts: &DraftParts<'_>,
     Ok(textures)
 }
 
+/// The view kinds whose element drawings are drawn (building.ts's DRAWN_VIEW_KINDS).
+const DRAWN_VIEW_KINDS: [&str; 5] = ["section", "elevation", "interiorElevation", "iesCommon", "document3d"];
+
+/// The text a Map holds under `key` (the last entry with it, as a JavaScript Map keeps it).
+fn map_text(m: &Value, key: &str) -> Option<String> {
+    match m {
+        Value::Map(entries) => entries.iter().rev().find(|(k, _)| k.as_str() == Some(key)).and_then(|(_, v)| v.as_str().map(str::to_string)),
+        _ => None,
+    }
+}
+
+/// archicadViewDrawings (building.ts): Archicad's own drawing of each element in each section, elevation, interior elevation and
+/// 3D document (geometry.rs), on its view's layer in the view's coordinates, with the drafting's pens and colours. `palette` is the
+/// Returns how many drawings were drawn.
+fn view_drawings(setup: &mut Setup, sinks: &mut Sinks, drawings: &[Drawing], databases: &Value) -> Result<usize, String> {
+    let mut drawn = 0usize;
+    for g in drawings {
+        let Some(view) = g.view.as_deref() else { continue };
+        let Some(kind) = map_text(databases, view) else { continue };
+        if !DRAWN_VIEW_KINDS.contains(&kind.as_str()) {
+            continue;
+        }
+        let stub = Value::from(Obj::new().set("guid", g.id.as_str()).set("story", Value::Null).set("layer", Value::Null).set("order", Value::Null).set("sequence", Value::Null).set("owner", view).set("ownerKind", kind.as_str()).set("floor", Value::Null).set("group", Value::Null));
+        let Some(sink) = sinks.sink_of(setup, &stub) else { continue };
+        let category = setup.category_of(&Value::Null)?;
+        let mut out: Vec<Value> = Vec::new();
+        for i in 0..g.line_pens.len() {
+            let at = 4 * i;
+            let shape = line_value(draft_point(g.lines[at], g.lines[at + 1]), draft_point(g.lines[at + 2], g.lines[at + 3]));
+            let attrs = setup.pen_of(&Value::Num(g.line_pens[i] as f64));
+            out.push(record(&category, shape, attrs, Value::Undefined, Value::Undefined));
+        }
+        for i in 0..g.arc_pens.len() {
+            let at = 7 * i;
+            let (begin, end) = (g.arcs[at + 5], g.arcs[at + 6]);
+            let centre = Value::from(Obj::new().set("x", g.arcs[at]).set("y", g.arcs[at + 1]));
+            let arc = Value::from(
+                Obj::new()
+                    .set("center", centre)
+                    .set("radius", g.arcs[at + 2])
+                    .set("axisAngle", g.arcs[at + 4])
+                    .set("ratio", g.arcs[at + 3])
+                    .set("beginAngle", begin)
+                    .set("endAngle", end)
+                    .set("reflected", Value::Bool(false))
+                    .set("whole", Value::Bool(begin == end)),
+            );
+            let attrs = setup.pen_of(&Value::Num(g.arc_pens[i] as f64));
+            out.push(record(&category, arc_shape(&arc), attrs, Value::Undefined, Value::Undefined));
+        }
+        for k in 0..g.poly_pens.len() {
+            let (from, to) = (g.poly_starts[k] as usize, g.poly_starts[k + 1] as usize);
+            if to - from < 2 {
+                continue;
+            }
+            let points: Vec<P> = (from..to).map(|p| draft_point(g.poly_points[2 * p], g.poly_points[2 * p + 1])).collect();
+            let (first, last) = (points[0], points[points.len() - 1]);
+            let closed = to - from > 2 && first.x == last.x && first.y == last.y;
+            let ring = if closed { points[..points.len() - 1].to_vec() } else { points };
+            let attrs = with_fill_zero(&setup.pen_of(&Value::Num(g.poly_pens[k] as f64)));
+            out.push(record(&category, polygon_value(ring, closed), attrs, Value::Undefined, Value::Undefined));
+        }
+        for k in 0..g.fills.pens.len() {
+            let contours: Vec<Vec<P>> = fill_contours(&g.fills, k).iter().map(|c| c.chunks_exact(2).map(|p| draft_point(p[0], p[1])).collect::<Vec<P>>()).filter(|ring| ring.len() >= 3).collect();
+            if contours.is_empty() {
+                continue;
+            }
+            let colour = setup.color_of_pen(&Value::Num(g.fills.pens[k] as f64));
+            if matches!(colour, Value::Undefined) {
+                continue;
+            }
+            let shape = if contours.len() > 1 { polygon_value(keyhole(&contours[0], &contours[1..]), true) } else { polygon_value(contours[0].clone(), true) };
+            let attrs = Obj::new().set("fillPattern", 1.0).set("fillFore", colour.clone()).set("fillBack", colour).set("lineStyle", 0.0);
+            out.push(record(&category, shape, Value::from(attrs), Value::Undefined, Value::Undefined));
+        }
+        if !out.is_empty() {
+            drawn += 1;
+        }
+        sinks.put_all(&sink, out, &Value::Null);
+    }
+    if drawn > 0 {
+        setup.approx("views: Archicad's own drawings of the elements, on each view's layer, in one category");
+    }
+    Ok(drawn)
+}
+
 /// The drafting loops after archicadObjects: archicadDrafting (building.ts) from its lines to its return, as the probe answers them:
 /// the views, the plan's drawing, the cameras, the textures and the materials. `attributes` are the setup's input attributes (fill
 /// definitions and surfaces); the palette colours of image fills come from the input's `imageFills`, the textures' pictures from its
@@ -998,6 +1085,18 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     draft_lines(setup, &mut sinks, &d)?;
     draft_marks(setup, &mut sinks, &d, attributes, input.get("imageFills"))?;
     draft_pictures(setup, &mut sinks, &crate::pictures::read_pictures(objects))?;
+    // archicadViewDrawings (building.ts), after the marks: its items go first in each view, under the drafting's
+    let before: Vec<usize> = sinks.views.iter().map(|v| v.items.len()).collect();
+    let (drawings, _) = read_drawings(objects);
+    view_drawings(setup, &mut sinks, &drawings, d.get("databases"))?;
+    for (i, v) in sinks.views.iter_mut().enumerate() {
+        let n = before.get(i).copied().unwrap_or(0);
+        if v.items.len() > n {
+            let mut first = v.items.split_off(n);
+            first.append(&mut v.items);
+            v.items = first;
+        }
+    }
     draft_zones(setup, runs, &mut sinks, &d, parts, &fill_kinds)?;
     draft_in_views(setup, runs, &mut sinks, parts, &fill_kinds)?;
     let cameras = draft_cameras(setup, &d)?;

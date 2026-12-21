@@ -33,7 +33,9 @@ const LINE: i64 = 54;
 const ARC: i64 = 107;
 const FILL_REF: i64 = 20;
 const TEXT: i64 = 213;
+/// a fill's bytes between its version byte and its coordinate count, version 3 (Archicad 25 to 29); version 2 (Archicad 23) has FILL_FIXED_23
 const FILL_FIXED: i64 = 55;
+const FILL_FIXED_23: i64 = 51;
 const FILL_TAIL: i64 = 100;
 /// geometry.ts's POLYLINE: the least a polyline record takes
 const POLYLINE: u64 = 47;
@@ -162,10 +164,22 @@ pub fn read_roles(d: &[u8]) -> R<(Roles, i64)> {
     Err("no reference list at the end".to_string())
 }
 
-/// The drawing's origin in the view and the element's frame (readPlacement).
-pub fn read_placement(d: &[u8], image_end: i64, roles_at: i64, ac25: bool) -> R<((f64, f64), Option<[f64; 12]>)> {
-    let at = image_end + if ac25 { 54 } else { 67 };
-    let frame_at = at + 16 + if ac25 { 3 } else { 2 };
+/// The layout from the framework's first byte (placementLayout): 25 (also 23), 26 or 27 (also 29).
+pub fn placement_layout(d: &[u8]) -> u8 {
+    let v = byte(d, OBJECT_DATA);
+    if v < 0x0e {
+        25
+    } else if v == 0x0f {
+        26
+    } else {
+        27
+    }
+}
+
+/// The drawing's origin in the view and the element's frame (readPlacement). `layout` is 25, 26 or 27.
+pub fn read_placement(d: &[u8], image_end: i64, roles_at: i64, layout: u8) -> R<((f64, f64), Option<[f64; 12]>)> {
+    let at = image_end + if layout == 25 { 54 } else { 67 };
+    let frame_at = at + 16 + if layout == 27 { 2 } else { 3 };
     if frame_at + 96 > roles_at {
         return Err("no placement after the vector image".to_string());
     }
@@ -229,14 +243,16 @@ pub struct FillsB {
 
 /// One fill after the records, from its GUID, added to `out` (readFill); returns its GUID and where the next starts.
 fn read_fill(d: &[u8], at: i64, ox: f64, oy: f64, out: &mut FillsB) -> R<(Guid, i64)> {
-    need(d, at, 16 + FILL_FIXED + 4)?;
+    need(d, at, 16 + FILL_FIXED_23 + 4)?;
     let guid = guid_at(d, at);
     let q = at + 16;
-    if byte(d, q) != 3 {
-        return Err("unknown fill version".to_string());
-    }
-    let n_coords = u32(d, q + FILL_FIXED) as i64;
-    let mut p = q + FILL_FIXED + 4;
+    let fixed = match byte(d, q) {
+        2 => FILL_FIXED_23,
+        3 => FILL_FIXED,
+        v => return Err(format!("unknown fill version {v}")),
+    };
+    let n_coords = u32(d, q + fixed) as i64;
+    let mut p = q + fixed + 4;
     need(d, p, 16 * n_coords + 6)?;
     let coords = p;
     p += 16 * n_coords;
@@ -266,7 +282,8 @@ fn read_fill(d: &[u8], at: i64, ox: f64, oy: f64, out: &mut FillsB) -> R<(Guid, 
     if guid_at(d, p) != guid {
         return Err("fill: GUID not repeated".to_string());
     }
-    p += 16 + 7;
+    // version 2 (Archicad 23) has no 7 bytes after the repeated GUID
+    p += 16 + if byte(d, q) == 2 { 0 } else { 7 };
     // (the TypeScript's first test, ends[c - 1] + 1 < 1, is never true of a u32)
     for c in 1..ends.len() {
         if ends[c] >= n_coords || ends[c] < ends[c - 1] + 1 {
@@ -412,8 +429,7 @@ pub fn read_drawing(id: String, d: &[u8], view_kinds: Option<&HashMap<Guid, Stri
     if roles_at < image_end {
         return Err("references inside the vector image".to_string());
     }
-    let ac25 = u16(d, OBJECT_DATA) < 0x10;
-    let (origin, frame) = read_placement(d, image_end, roles_at, ac25)?;
+    let (origin, frame) = read_placement(d, image_end, roles_at, placement_layout(d))?;
     let (ox, oy) = origin;
 
     let mut counts = [0u32; 12];
@@ -609,7 +625,7 @@ pub fn read_drawing(id: String, d: &[u8], view_kinds: Option<&HashMap<Guid, Stri
 
 /// readGeometry(objects): every element's drawings in a file's VirtSy objects, with the kinds of their views. The
 /// value is { drawings, byElement, problems }, byElement a Map of element → its drawings (the same drawings).
-pub fn read_geometry_value(objects: &Objects) -> R<Value> {
+pub fn read_drawings(objects: &Objects) -> (Vec<Drawing>, u32) {
     let mut view_kinds: HashMap<Guid, String> = HashMap::new();
     for (cls, kind) in VIEW_CLASSES {
         for o in objects.get(cls) {
@@ -617,26 +633,31 @@ pub fn read_geometry_value(objects: &Objects) -> R<Value> {
         }
     }
     let mut drawings: Vec<Drawing> = Vec::new();
-    let mut by_element: Vec<(String, Vec<usize>)> = Vec::new();
-    let mut element_index: HashMap<String, usize> = HashMap::new();
     let mut problems = 0u32;
     for o in objects.get(VIRTSY_CLASS) {
         match read_drawing(guid_text(&o.guid), o.data, Some(&view_kinds)) {
-            Ok(drawing) => {
-                if let Some(element) = drawing.element.clone() {
-                    let k = match element_index.get(&element) {
-                        Some(&k) => k,
-                        None => {
-                            element_index.insert(element.clone(), by_element.len());
-                            by_element.push((element, Vec::new()));
-                            by_element.len() - 1
-                        }
-                    };
-                    by_element[k].1.push(drawings.len());
-                }
-                drawings.push(drawing);
-            }
+            Ok(drawing) => drawings.push(drawing),
             Err(_) => problems += 1,
+        }
+    }
+    (drawings, problems)
+}
+
+pub fn read_geometry_value(objects: &Objects) -> R<Value> {
+    let (drawings, problems) = read_drawings(objects);
+    let mut by_element: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut element_index: HashMap<String, usize> = HashMap::new();
+    for (i, drawing) in drawings.iter().enumerate() {
+        if let Some(element) = drawing.element.clone() {
+            let k = match element_index.get(&element) {
+                Some(&k) => k,
+                None => {
+                    element_index.insert(element.clone(), by_element.len());
+                    by_element.push((element, Vec::new()));
+                    by_element.len() - 1
+                }
+            };
+            by_element[k].1.push(i);
         }
     }
     let values: Vec<Value> = drawings.iter().map(|d| d.to_value()).collect();
@@ -710,7 +731,7 @@ pub fn probe(op: u32, input: &Value) -> R<Value> {
         }
         133 => {
             let d = input.at(0).as_bytes().unwrap_or(&[]);
-            let (origin, frame) = read_placement(d, num(1) as i64, num(2) as i64, input.at(3).as_bool().unwrap_or(false))?;
+            let (origin, frame) = read_placement(d, num(1) as i64, num(2) as i64, num(3) as u8)?;
             let frame: Value = match frame {
                 Some(m) => Value::F64s(m.to_vec()),
                 None => Value::Null,

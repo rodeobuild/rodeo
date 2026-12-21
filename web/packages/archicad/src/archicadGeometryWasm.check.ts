@@ -128,6 +128,9 @@ const HOT_ID = g("1");
 const VIEWS = [SECTION_CLASS, "10b74ffbc8089546a420a4c142e04d33", "623bfe0d0da5434fb05cc99ed9f5aeed", "c2bb4499e6c5e440a0a96ccc782f0e90"];
 
 /** A vector image with a random mix of records, as geometry.check.ts's builder lays them out. */
+// set by virtsy: the fills of Archicad 23 (version 2, 4 bytes shorter, no 7-byte tail)
+let fill23 = false;
+
 function vectorImage(): Bytes {
   const nH = int(3);
   const nL = int(4);
@@ -184,7 +187,7 @@ function vectorImage(): Bytes {
     for (let f = 0; f < nF; f++) {
       v.guid(FILL);
       let at = v.length;
-      v.u8(3, 1).padTo(at, 10).u16(int(256)).padTo(at, 37).u16(0x1010).u16(0x8080).u16(0xffff).padTo(at, 55);
+      v.u8(fill23 ? 2 : 3, 1).padTo(at, 10).u16(int(256)).padTo(at, 37).u16(0x1010).u16(0x8080).u16(0xffff).padTo(at, fill23 ? 51 : 55);
       const nc = 3 + int(12);
       // points: sometimes a repeated point (zero-length edges), sometimes a grid
       const pts: [number, number][] = [];
@@ -200,7 +203,8 @@ function vectorImage(): Bytes {
       if (rand() < 0.1) ends.push(int(nc + 2));
       v.u16(1).u32(ends.length);
       for (const e of ends) v.u32(e);
-      v.zeros(100).guid(FILL).zeros(7);
+      v.zeros(100).guid(FILL);
+      if (!fill23) v.zeros(7);
     }
   }
   return v;
@@ -213,17 +217,20 @@ const ROTATION = [Math.cos(TURN), -Math.sin(TURN), 0, 4, Math.sin(TURN), Math.co
 function virtsy(): Uint8Array {
   const b = new Bytes().guid(VIRTSY_CLASS).u8(2, 0, 0).u32(1).zeros(4).u32(1).zeros(4).u32(0);
   if (b.length !== OBJECT_DATA) throw new Error("object header");
+  // the layout: 23 and 25 (the 25-style tail), 26 (27's head, one byte more before the flags), 27
   const ac25 = rand() < 0.3;
-  if (ac25) b.u8(0x0d, 0, 1, 0, 1, 0, 7, 0, 4, 0, 0x82, 0, 3, 0, 0, 1).guid(VIRTSY_CLASS).zeros(24).u8(0, 0, 9, 1);
-  else b.u8(0x11, 0, 1, 0, 1, 0, 9, 0, 0x83, 0, 3, 0, 0, 1).guid(VIRTSY_CLASS).zeros(30).u8(1, 0, 9, 1);
+  const layout = ac25 ? (rand() < 0.5 ? 23 : 25) : rand() < 0.3 ? 26 : 27;
+  fill23 = layout === 23;
+  if (layout === 23 || layout === 25) b.u8(layout === 23 ? 0x0c : 0x0d, 0, 1, 0, 1, 0, 7, 0, 4, 0, 0x82, 0, 3, 0, 0, 1).guid(VIRTSY_CLASS).zeros(24).u8(0, 0, 9, 1);
+  else b.u8(layout === 26 ? 0x0f : 0x11, 0, 1, 0, 1, 0, 9, 0, 0x83, 0, 3, 0, 0, 1).guid(VIRTSY_CLASS).zeros(30).u8(1, 0, 9, 1);
   const image = vectorImage();
   b.u32(image.length).bytes(image);
   const element = rand() < 0.1 ? "" : g(pick(["a", "b", "e"]));
-  if (ac25) b.u16(5).guid(element || g("a")).guid(g("9")).zeros(16).u16(0).u16(1);
+  if (layout === 23 || layout === 25) b.u16(5).guid(element || g("a")).guid(g("9")).zeros(16).u16(0).u16(1);
   else b.guid(g("8")).guid(element || g("a")).guid(g("9")).zeros(16).u8(0).u16(1);
   const origin = [coord(), coord()];
   b.f64(...origin);
-  if (ac25) b.u8(0);
+  if (layout === 23 || layout === 25 || layout === 26) b.u8(0);
   b.u16(0);
   const r = rand();
   if (r < 0.3) b.f64(...ROTATION);
@@ -310,8 +317,8 @@ for (let t = 0; t < made; t++) {
   }, () => wasm.strict(132, [...x]));
   const imageEnd = int(m.length + 40);
   const rolesAt = int(m.length + 40);
-  const ac25 = rand() < 0.5;
-  same("readPlacement", () => readPlacement(m, imageEnd, rolesAt, ac25), () => wasm.strict(133, [m, imageEnd, rolesAt, ac25]));
+  const layout = (rand() < 0.5 ? 25 : rand() < 0.5 ? 26 : 27) as 25 | 26 | 27;
+  same("readPlacement", () => readPlacement(m, imageEnd, rolesAt, layout), () => wasm.strict(133, [m, imageEnd, rolesAt, layout]));
   // the whole read of a few made-up objects
   if (t % 5 === 0) {
     const batch: [string, Uint8Array][] = [];

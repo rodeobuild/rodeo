@@ -11,8 +11,8 @@
 // elements in it, but their content isn't grouped by element; not read here.)
 //
 // A VirtSy object (class 15b15de369db4e4dac7f88062efde491), every version alike except where said:
-//  - the object framework, then 01 00 09 01 (00 00 09 01 in Archicad 25), a u32 length L and a
-//    vector image of L bytes;
+//  - the object framework (its first byte is the layout: 0x0c in Archicad 23, 0x0d in 25, 0x0f in 26, 0x11
+//    in 27 and 29), then 01 00 09 01 (00 00 09 01 in Archicad 25 and 23), a u32 length L and a vector image of L bytes;
 //  - the vector image: u32 0x80, 01, 0x24, two marker bytes ("mm" or "WW"), its box (xMin, yMin,
 //    xMax, yMax, f64), a u8, the drawing scale (u32, 100 for 1:100), a u32 of flags, a u32 size in
 //    memory, twelve u32 counts by record type (type k + 2: hotspots, lines, arcs, -, fills, ...,
@@ -36,10 +36,13 @@
 //    u32 count of arcs (begin and end point index u32, angle f64; counter-clockwise positive),
 //    01 00, a u32 count of contour ends (the first 0, then each contour's last point index; each
 //    contour repeats its first point at its end), 100 bytes (pattern origin and frame), the GUID
-//    again and 7 bytes;
+//    again and 7 bytes. Archicad 23 writes its fills as version 2 instead of 3: the colour and
+//    coordinate count sit 4 bytes earlier (count at +51 from the version byte's start, points at +55),
+//    and there are no 7 bytes after the repeated GUID (the next fill follows it at once);
 //  - after the vector image: the element's class GUID (Archicad 27 and 29; a u16 element kind
-//    and a zero GUID in 25), GUIDs of the element and its owner, a u16 kind, the drawing's origin
-//    in the view (x, y, f64), a u16 of flags (preceded by one more byte in Archicad 25), the
+//    and a zero GUID in 23, 25 and 26), GUIDs of the element and its owner, a u16 kind, the drawing's origin
+//    in the view (x, y, f64: 54 bytes after the image in 23 and 25, 67 in 26 and 27), a u16 of flags (preceded
+//    by one more byte in Archicad 23, 25 and 26, so the frame sits 19 bytes after the origin there, 18 in 27), the
 //    element's own frame as a 3x4 matrix (rows: axis x, y, z with translation; local to world;
 //    unit axes, square to each other except for some slanted elements; all zero for some),
 //    the element's reference point, and the element's outline in the view with point ids;
@@ -153,6 +156,7 @@ const ARC = 107;
 const FILL_REF = 20;
 const TEXT = 213;
 const FILL_FIXED = 55;
+const FILL_FIXED_23 = 51;
 const FILL_TAIL = 100;
 /** the least a polyline record takes: its 5-byte head, 40 bytes, and the 2 bytes after its arcs */
 const POLYLINE = 47;
@@ -212,15 +216,25 @@ export function readRoles(d: Uint8Array): { roles: Map<string, string>; start: n
   return fail("no reference list at the end");
 }
 
+/** The layouts of what follows the vector image: 25 (also 23), 26 and 27 (also 29). */
+export type PlacementLayout = 25 | 26 | 27;
+
+/** The layout from the framework's first byte: 0x0c in Archicad 23, 0x0d in 25, 0x0f in 26, 0x11 in 27 and 29. */
+export function placementLayout(d: Uint8Array): PlacementLayout {
+  const v = d[OBJECT_DATA];
+  return v < 0x0e ? 25 : v === 0x0f ? 26 : 27;
+}
+
 /**
  * What follows the vector image: in Archicad 27 and 29 three GUIDs (the element's class, then the
  * element and its owner, either order), 16 bytes, a u8 and a u16 kind; in 25 a u16 kind, three
  * GUIDs, 2 bytes and a u16. Then the drawing's origin in the view (x, y), a u16 of flags (one more
  * byte first in 25) and the element's frame (12 doubles; all zero for some).
  */
-export function readPlacement(d: Uint8Array, imageEnd: number, rolesAt: number, ac25: boolean): { origin: { x: number; y: number }; frame: Float64Array | null } {
-  const at = imageEnd + (ac25 ? 54 : 67);
-  const frameAt = at + 16 + (ac25 ? 3 : 2);
+export function readPlacement(d: Uint8Array, imageEnd: number, rolesAt: number, layout: PlacementLayout): { origin: { x: number; y: number }; frame: Float64Array | null } {
+  // the origin 54 bytes after the image in 23 and 25, 67 in 26 and 27; the frame 19 bytes after the origin in 23, 25 and 26, 18 in 27
+  const at = imageEnd + (layout === 25 ? 54 : 67);
+  const frameAt = at + 16 + (layout === 27 ? 2 : 3);
   if (frameAt + 96 > rolesAt) fail("no placement after the vector image");
   const x = f64(d, at);
   const y = f64(d, at + 8);
@@ -270,12 +284,12 @@ interface FillsBuilder {
 
 /** One fill after the records, from its GUID, added to `out`; returns its GUID and where the next one starts. */
 function readFill(d: Uint8Array, at: number, ox: number, oy: number, out: FillsBuilder): { guid: string; end: number } {
-  need(d, at, 16 + FILL_FIXED + 4);
+  need(d, at, 16 + FILL_FIXED_23 + 4);
   const guid = hex(d, at, 16);
   const q = at + 16;
-  if (d[q] !== 3) fail("unknown fill version");
-  const nCoords = u32(d, q + FILL_FIXED);
-  let p = q + FILL_FIXED + 4;
+  const fixed = d[q] === 2 ? FILL_FIXED_23 : d[q] === 3 ? FILL_FIXED : fail(`unknown fill version ${d[q]}`);
+  const nCoords = u32(d, q + fixed);
+  let p = q + fixed + 4;
   need(d, p, 16 * nCoords + 6);
   const coords = p;
   p += 16 * nCoords;
@@ -294,7 +308,7 @@ function readFill(d: Uint8Array, at: number, ox: number, oy: number, out: FillsB
   for (let i = 0; i < nEnds; i++) ends.push(u32(d, p + 4 * i));
   p += 4 * nEnds + FILL_TAIL;
   if (hex(d, p, 16) !== guid) fail("fill: GUID not repeated");
-  p += 16 + 7;
+  p += 16 + (d[q] === 2 ? 0 : 7);
   for (let c = 1; c < ends.length; c++) if (ends[c - 1] + 1 < 1 || ends[c] >= nCoords || ends[c] < ends[c - 1] + 1) fail("fill: contour out of range");
   out.fillContours.push(out.contourStarts.length);
   out.pens.push(u16(d, q + 10));
@@ -341,8 +355,7 @@ export function readDrawing(id: string, d: Uint8Array, viewKinds?: ReadonlyMap<s
   need(d, m, 125);
   const { roles, start: rolesAt } = readRoles(d);
   if (rolesAt < imageEnd) fail("references inside the vector image");
-  const ac25 = u16(d, OBJECT_DATA) < 0x10;
-  const placement = readPlacement(d, imageEnd, rolesAt, ac25);
+  const placement = readPlacement(d, imageEnd, rolesAt, placementLayout(d));
   const ox = placement.origin.x;
   const oy = placement.origin.y;
 

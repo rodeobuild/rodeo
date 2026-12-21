@@ -45,6 +45,7 @@ import { intersectMeshes, outward, subtractMeshes, unionMeshes } from "@rodeo.bu
 import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
 import type { Drafting, DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import type { PlacedPicture } from "./pictures.ts";
+import { fillContours, type Geometry } from "./geometry.ts";
 import { type DrawOrder, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
 import { routedRuns } from "./gdlRoute.ts";
@@ -1987,6 +1988,68 @@ export function draftingMarks(d: Drafting, setup: ArchicadSetup, attributeFills:
   }
 }
 
+/** The view kinds whose element drawings are drawn (a plan's and a layout's are not: their elements are drawn on the plan). */
+const DRAWN_VIEW_KINDS: ReadonlySet<string> = new Set(["section", "elevation", "interiorElevation", "iesCommon", "document3d"]);
+
+/**
+ * Archicad's own drawing of each element in each section, elevation, interior elevation and 3D document (geometry.ts): its
+ * lines, arcs, polylines and fills, on its view's layer (draftingSinks makes it, named as the drafting names views), in the view's
+ * coordinates: the drawing's points are the view's plane in metres, x along the cut line and y the height, as the file stores them.
+ * Each drawing's pens and colours are the drafting's (a fill takes its pen's colour, as the drafting's solid fills do; the bytes' own colour is not used, see NOTES-virtsy.md). Its
+ * category is the view's "Archicad Layer" (the element's layer isn't kept with the drawing). Its items come first in the view,
+ * under the drafting's. Returns how many drawings were drawn.
+ */
+export function archicadViewDrawings(geometry: Geometry, databases: ReadonlyMap<string, DatabaseKind>, sinkOf: DraftingSinks["sinkOf"], setup: ArchicadSetup): number {
+  const { approx, categoryOf, penOf, colorOfPen } = setup;
+  let drawn = 0;
+  for (const g of geometry.drawings) {
+    if (!g.view) continue;
+    const where = databases.get(g.view);
+    if (!where || !DRAWN_VIEW_KINDS.has(where)) continue;
+    const out = sinkOf({ guid: g.id, story: null, layer: null, order: null, sequence: null, owner: g.view, ownerKind: where, floor: null, group: null });
+    if (!out) continue;
+    const category = categoryOf(null);
+    let items = 0;
+    const put = (shape: NewShape, attrs: Partial<Attributes>): void => {
+      out.put(category, shape, attrs);
+      items++;
+    };
+    for (let i = 0; i < g.linePens.length; i++) {
+      const at = 4 * i;
+      put({ kind: "line", a: draftPoint(g.lines[at]!, g.lines[at + 1]!), b: draftPoint(g.lines[at + 2]!, g.lines[at + 3]!) }, penOf(g.linePens[i]!));
+    }
+    for (let i = 0; i < g.arcPens.length; i++) {
+      const at = 7 * i;
+      const whole = g.arcs[at + 5] === g.arcs[at + 6];
+      put(arcShape({ center: { x: g.arcs[at]!, y: g.arcs[at + 1]! }, radius: g.arcs[at + 2]!, axisAngle: g.arcs[at + 4]!, ratio: g.arcs[at + 3]!, beginAngle: g.arcs[at + 5]!, endAngle: g.arcs[at + 6]!, reflected: false, whole }), penOf(g.arcPens[i]!));
+    }
+    const pl = g.polylines;
+    for (let k = 0; k < pl.pens.length; k++) {
+      const from = pl.starts[k]!;
+      const to = pl.starts[k + 1]!;
+      if (to - from < 2) continue;
+      const points: Pt[] = [];
+      for (let p = from; p < to; p++) points.push(draftPoint(pl.points[2 * p]!, pl.points[2 * p + 1]!));
+      const closed = to - from > 2 && points[0]!.x === points[points.length - 1]!.x && points[0]!.y === points[points.length - 1]!.y;
+      put({ kind: "polygon", points: closed ? points.slice(0, -1) : points, closed }, { ...penOf(pl.pens[k]!), fillPattern: 0 });
+    }
+    for (let k = 0; k < g.fills.pens.length; k++) {
+      const contours = fillContours(g.fills, k).map((c) => {
+        const ring: Pt[] = [];
+        for (let p = 0; p + 1 < c.length; p += 2) ring.push(draftPoint(c[p]!, c[p + 1]!));
+        return ring;
+      }).filter((ring) => ring.length >= 3);
+      if (!contours.length) continue;
+      const fillColor = colorOfPen(g.fills.pens[k]!);
+      if (fillColor === undefined) continue;
+      put({ kind: "polygon", points: contours.length > 1 ? keyhole(contours[0]!, contours.slice(1)) : contours[0]!, closed: true }, { fillPattern: 1, fillFore: fillColor, fillBack: fillColor, lineStyle: 0 });
+    }
+    if (items) drawn++;
+  }
+  if (drawn) approx("views: Archicad's own drawings of the elements, on each view's layer, in one category");
+  return drawn;
+}
+
 /**
  * The placed pictures (pictures.ts): each picture on the sink its owner is drawn on, in its drawing order, as an image shape
  * stretched over its box (the box's corners in the owner's units, drawn as the drafting's points are). A picture without its
@@ -2030,6 +2093,22 @@ export function archicadDrafting(
   draftingLines(d, setup, sinkOf, order);
   draftingMarks(d, setup, a.fills, sinkOf, order, palette, imageColors);
   draftingPictures(r.pictures?.placed ?? [], setup, sinkOf, order);
+  // Archicad's own drawings of the views: their items go first in each view, under the drafting's (the views keep their order)
+  if (r.geometry && d.databases) {
+    order.pending = null;
+    const before = new Map([...views].map(([guid, v]) => [guid, v.items.length]));
+    archicadViewDrawings(r.geometry, d.databases, sinkOf, setup);
+    for (const [guid, v] of views) {
+      const n = before.get(guid) ?? 0;
+      if (v.items.length <= n) continue;
+      // in place, item by item: a view can hold hundreds of thousands, too many to spread as arguments
+      const own = v.items.slice(0, n);
+      const drawings = v.items.slice(n);
+      v.items.length = 0;
+      for (const it of drawings) v.items.push(it);
+      for (const it of own) v.items.push(it);
+    }
+  }
   for (const z of d.zones) {
     const out = sinkOf(z);
     order.pending = draftOrder(z);

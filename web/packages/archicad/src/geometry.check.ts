@@ -94,7 +94,9 @@ interface Content {
 }
 
 /** A vector image: one hotspot, two lines, a circle, a polyline with a rounded corner, a fill with an arc edge and a hole. */
-function vectorImage(c: Content): Bytes {
+function vectorImage(c: Payload): Bytes {
+  // Archicad 23's fills: version 2, the coordinate count 4 bytes earlier, no 7 bytes after the repeated GUID
+  const fill23 = c.layout === 23;
   const counts = new Array<number>(12).fill(0);
   counts[0] = 1;
   counts[1] = 2 + (c.extraLineCount ?? 0);
@@ -137,7 +139,7 @@ function vectorImage(c: Content): Bytes {
   // the fill: a 2 x 2 square, its right side bulging out as a half circle, with a square hole
   v.guid(FILL);
   at = v.length;
-  v.u8(3, 1).padTo(at, 10).u16(12).padTo(at, 37).u16(0x1010).u16(0x8080).u16(0xffff).padTo(at, 55);
+  v.u8(fill23 ? 2 : 3, 1).padTo(at, 10).u16(12).padTo(at, 37).u16(0x1010).u16(0x8080).u16(0xffff).padTo(at, fill23 ? 51 : 55);
   const coords = [
     [0, 0],
     [0, 0],
@@ -155,12 +157,14 @@ function vectorImage(c: Content): Bytes {
   for (const [x, y] of coords) v.f64(x, y);
   v.u16(1).u32(1).u32(2).u32(3).f64(Math.PI);
   v.u16(1).u32(3).u32(0).u32(5).u32(10);
-  v.zeros(100).guid(FILL).zeros(7);
+  v.zeros(100).guid(FILL);
+  if (!fill23) v.zeros(7);
   return v;
 }
 
 interface Payload extends Content {
-  readonly ac25?: boolean;
+  /** the placement layout: 23 and 25 (the framework's first byte 0x0c or 0x0d; fills of version 2 in 23), 26, or 27 (the default) */
+  readonly layout?: 23 | 25 | 26 | 27;
   readonly element?: string;
   readonly origin?: readonly [number, number];
   /** 12 doubles; zeros when left out */
@@ -171,16 +175,19 @@ interface Payload extends Content {
 function virtsy(p: Payload): Uint8Array {
   const b = new Bytes().guid(VIRTSY_CLASS).u8(2, 0, 0).u32(1).zeros(4).u32(1).zeros(4).u32(0);
   if (b.length !== OBJECT_DATA) throw new Error("object header");
-  // the class/data version chain, then the image's prefix
-  if (p.ac25) b.u8(0x0d, 0, 1, 0, 1, 0, 7, 0, 4, 0, 0x82, 0, 3, 0, 0, 1).guid(VIRTSY_CLASS).zeros(24).u8(0, 0, 9, 1);
-  else b.u8(0x11, 0, 1, 0, 1, 0, 9, 0, 0x83, 0, 3, 0, 0, 1).guid(VIRTSY_CLASS).zeros(30).u8(1, 0, 9, 1);
+  const layout = p.layout ?? 27;
+  // the class/data version chain (its first byte picks the layout), then the image's prefix
+  if (layout === 23 || layout === 25) b.u8(layout === 23 ? 0x0c : 0x0d, 0, 1, 0, 1, 0, 7, 0, 4, 0, 0x82, 0, 3, 0, 0, 1).guid(VIRTSY_CLASS).zeros(24).u8(0, 0, 9, 1);
+  else b.u8(layout === 26 ? 0x0f : 0x11, 0, 1, 0, 1, 0, 9, 0, 0x83, 0, 3, 0, 0, 1).guid(VIRTSY_CLASS).zeros(30).u8(1, 0, 9, 1);
   const image = vectorImage(p);
   b.u32(image.length).bytes(image);
   const element = p.element ?? ELEMENT;
-  if (p.ac25) b.u16(5).guid(element).guid(g("9")).zeros(16).u16(0).u16(1);
+  // 23 and 25: a u16 kind, the origin 54 bytes after the image; 26 and 27: the origin 67 bytes after
+  if (layout === 23 || layout === 25) b.u16(5).guid(element).guid(g("9")).zeros(16).u16(0).u16(1);
   else b.guid(g("8")).guid(element).guid(g("9")).zeros(16).u8(0).u16(1);
   b.f64(...(p.origin ?? [0, 0]));
-  if (p.ac25) b.u8(0);
+  // 23 and 25 have one byte more before the flags; 26 has one more than 27 (its frame 19 bytes after the origin)
+  if (layout === 23 || layout === 25 || layout === 26) b.u8(0);
   b.u16(0);
   b.f64(...(p.frame ?? new Array<number>(12).fill(0)));
   b.f64(0, 0, 0).zeros(10);
@@ -254,10 +261,20 @@ function drawingChecks(name: string, d: ViewDrawing | undefined, ox: number, oy:
   drawingChecks("Archicad 29 layout", d, 10, 2);
   check(d !== undefined && d.frame !== null && [...d.frame].every((v, i) => near(v, rotation[i])) && d.texts === 0, "Archicad 29 layout: element frame");
 
-  const g25 = readGeometry(objectsOf([["02".repeat(16), virtsy({ ac25: true, origin: [-3, 7.5] })]]));
+  const g25 = readGeometry(objectsOf([["02".repeat(16), virtsy({ layout: 25, origin: [-3, 7.5] })]]));
   check(Object.keys(g25.problems).length === 0, "Archicad 25 layout: no problems");
   drawingChecks("Archicad 25 layout", g25.drawings[0], -3, 7.5);
   check(g25.drawings[0]?.frame === null, "Archicad 25 layout: a frame of zeros reads as none");
+
+  const g26 = readGeometry(objectsOf([["05".repeat(16), virtsy({ layout: 26, origin: [2, -4], frame: rotation })]]));
+  check(Object.keys(g26.problems).length === 0, "Archicad 26 layout: no problems");
+  drawingChecks("Archicad 26 layout", g26.drawings[0], 2, -4);
+  check(g26.drawings[0] !== undefined && g26.drawings[0].frame !== null && [...g26.drawings[0].frame].every((v, i) => near(v, rotation[i])), "Archicad 26 layout: element frame");
+
+  const g23 = readGeometry(objectsOf([["06".repeat(16), virtsy({ layout: 23, origin: [5, 1.25] })]]));
+  check(Object.keys(g23.problems).length === 0, "Archicad 23 layout (fills of version 2): no problems");
+  drawingChecks("Archicad 23 layout", g23.drawings[0], 5, 1.25);
+  check(g23.drawings[0]?.frame === null, "Archicad 23 layout: a frame of zeros reads as none");
 
   const gt = readGeometry(objectsOf([["03".repeat(16), virtsy({ texts: true, origin: [1, 1] })]]));
   drawingChecks("with a text record", gt.drawings[0], 1, 1);
