@@ -42,6 +42,44 @@ The encoder already caches each shape's keys and compiles a writer per shape, an
 
 **Measuring tiny calls.** The checks wrap the fast calls in counters, and the machine ran loaded (load average up to 470). Both inflate per-call numbers. With a bare harness, solveConductor is 36 ns routed against 1 to 4 ns TypeScript (inside the floor), where its check read 101 against 13. The brief now asks for bare-harness numbers before a tiny-call bullet is judged.
 
+### Math.min and Math.max in Rust (measured 2026-12-21)
+
+Every crate's `js::min` and `js::max` (format js.rs) tested NaN on both sides before comparing: four comparisons for two
+unequal values. They now compare first and test NaN only for values that are neither less nor greater (the same answer for
+every input: 1,331 cases of 0, -0, NaN, the infinities and subnormals against Math, all equal). stage's poolExtentOf over
+768 points: 2.58 to 2.08 µs. Selects in place of the branches (`core::hint::select_unpredictable`) were slower, 3.8 and 4.7 µs.
+
+V8 still does it in 0.56 µs: on arm64 Math.min compiles to one `fmin`, which already has JavaScript's semantics (NaN in,
+NaN out; -0 below 0). WebAssembly's `f64.min` is that instruction too, but stable Rust reaches it only through SIMD
+(`core::arch::wasm32::f64x2_min`, simd128): `f64::minimum` is unstable. **A decision for later, not taken:** turning on
+simd128 for a crate makes its module fail to load on an engine without WebAssembly SIMD (Safari before 16.4), so there the
+TypeScript would run. With it, min/max-heavy loops (bounds, extents, clamps) could run at the TypeScript's speed or better.
+
+### Big pictures (measured 2026-12-21, raster mode, 2,048²)
+
+A picture crossing costs about 11.7 ms in and out (a threshold, a trivial loop, takes that long in the module against
+47 ms in TypeScript). The answer's own copy is now gone (`DecodeOptions.into`, the crate taking the destination's bytes
+over): diffusion 1.15 to 1.11×, halftone level. What is left is the source and destination going in; the way down is a
+picture held in the module between passes (as paint strokes now hold their start picture).
+
+### Sums of what JavaScript already holds (2026-12-21)
+
+A count or a length read over objects that live in JavaScript (treeFaces and treeLines: one `starts.length` a part, one
+`lines.length` a node) costs a few reads in TypeScript, and the module needs the whole graph crossed first, every part's
+corners with it: 500 trees, 0.73 ms TypeScript against 9.85 ms routed. No bridge change can make copying a model cheaper
+than reading its lengths where they are. The routed counts are now the TypeScript's, and the Rust ops stay, checked to the
+bit (import.md, Resolved). Port the work that makes the data (a reader, a mesher), and let it hand its counts back with
+it; never cross data only to add up its lengths.
+
+### The fast lane's own cost (measured 2026-12-21)
+
+geom.wasm, the echo op, four numbers in and read back, warm: the raw export alone 5 ns, the raw export with the four
+writes and one read 19 to 22 ns, the slot's `fastInto` or `fastNumber` 32 to 40 ns (an array input about 6 ns more than a
+Float64Array). Reading the two entry points off the exports object once, not per call, saved nothing measurable (the same
+run, old and new bridge alternated), so it was not kept. What is left is the call's own checks and copies, about 15 ns.
+For calls just over the 50 ns floor (cables, slope dimension, freeAt), the lever is fewer crossings: one fast op for
+everything a pointer move asks (cables' pathLength and nearestAlong together), not a cheaper crossing.
+
 ### Other offenders, one by one
 
 - **vwx op 737 (partUvs)**, once listed as a mismatch, was the check's: it gave the module a random outline flag and the TypeScript always `false`. Both now get the same flag, and the check passes (2026-12-21).

@@ -113,13 +113,80 @@ fn acos_last(x: f64) -> f64 {
 
 /// bubbleArrow: the outline from the arrow's point along the lines touching the circle and round its near side.
 fn bubble_arrow(c: P, r: f64, angle: f64) -> Vec<P> {
+    let (fan, tip) = arrow_dirs(r, angle);
+    arrow_at(c, r, &fan, tip)
+}
+
+/// The unit vectors an arrow of radius `r` looking at `angle` is built from: the fan's wrap points (ARROW_STEPS + 1 of
+/// them) and its tip's. They depend on the angle and the radius only, so the two arrows of a section marker share them
+/// (the same calls with the same inputs, so the same bits).
+fn arrow_dirs(r: f64, angle: f64) -> ([P; ARROW_STEPS + 1], P) {
     let reach = ARROW_REACH * r;
     let spread = acos_last(r / reach);
-    let mut pts = vec![add(c, dir(angle), reach)];
-    for i in 0..=ARROW_STEPS {
-        pts.push(add(c, dir(angle - spread + (2.0 * spread * i as f64) / ARROW_STEPS as f64), r));
+    let mut fan = [P::default(); ARROW_STEPS + 1];
+    for (i, f) in fan.iter_mut().enumerate() {
+        *f = dir(angle - spread + (2.0 * spread * i as f64) / ARROW_STEPS as f64);
+    }
+    (fan, dir(angle))
+}
+
+/// An arrow on the bubble at `c` of radius `r` from its directions (see `arrow_dirs`).
+fn arrow_at(c: P, r: f64, fan: &[P; ARROW_STEPS + 1], tip: P) -> Vec<P> {
+    let reach = ARROW_REACH * r;
+    let mut pts = Vec::with_capacity(ARROW_STEPS + 2);
+    pts.push(add(c, tip, reach));
+    for f in fan {
+        pts.push(add(c, *f, r));
     }
     pts
+}
+
+/// sectionMarker with the arrows' directions fed in (the fast lane, op 2): the TypeScript takes the engine's cos and sin
+/// of each direction and the acos of the spread (the same Math functions the TypeScript body calls), so the module asks
+/// the engine nothing: each arrow point is the centre plus its unit vector times the radius, as in `arrow_at`.
+fn section_marker_fed(out: &mut Vec<f64>, a: P, b: P, r: f64, top: bool, bottom: bool, tip: P, fan: &[P; ARROW_STEPS + 1]) -> bool {
+    let len = dist(a, b);
+    if !(r > 0.0) || len < 2.0 * r {
+        return false;
+    }
+    let u = pt((b.x - a.x) / len, (b.y - a.y) / len);
+    // the same drawing as section_marker (encode_into's layout, written straight onto the answer): the line, then a
+    // bubble's level divider per bubble; a circle per bubble; each arrow filled; each bubble's words (top, then bottom)
+    let centres = [add(a, u, -r), add(b, u, r)];
+    let h = r * TEXT_SHARE;
+    let words = (top as usize + bottom as usize) * 2;
+    out.push(1.0);
+    out.push(0.0); // outlines
+    out.push(3.0); // lines: the line, and each bubble's divider
+    out.extend_from_slice(&[2.0, a.x, a.y, b.x, b.y]);
+    for c in centres {
+        out.extend_from_slice(&[2.0, c.x - r, c.y, c.x + r, c.y]);
+    }
+    out.push(2.0); // circles
+    for c in centres {
+        out.extend_from_slice(&[c.x, c.y, r]);
+    }
+    out.push(2.0); // filled: each arrow, with its fan of ARROW_STEPS + 2 corners
+    let reach = ARROW_REACH * r;
+    for c in centres {
+        out.push((ARROW_STEPS + 2) as f64);
+        let t = add(c, tip, reach);
+        out.extend_from_slice(&[t.x, t.y]);
+        for f in fan {
+            let p = add(c, *f, r);
+            out.extend_from_slice(&[p.x, p.y]);
+        }
+    }
+    out.push(words as f64); // texts
+    for c in centres {
+        if top {
+            out.extend_from_slice(&[c.x, c.y + r * 0.45, h, CENTRE as f64, 0.0, 0.0, 0.0]);
+        }
+        if bottom {
+            out.extend_from_slice(&[c.x, c.y - r * 0.45, h, CENTRE as f64, 0.0, 0.0, 1.0]);
+        }
+    }
+    true
 }
 
 /// sectionMarker: a line with a bubble past each end, both arrows looking to its left or right.
@@ -131,11 +198,12 @@ fn section_marker(a: P, b: P, look_left: bool, r: f64, top: bool, bottom: bool) 
     let u = pt((b.x - a.x) / len, (b.y - a.y) / len);
     let along = js::atan2(u.y, u.x);
     let angle = along + if look_left { PI / 2.0 } else { -PI / 2.0 };
+    let (fan, tip) = arrow_dirs(r, angle);
     let mut d = Drawing::default();
     d.lines.push(vec![a, b]);
     for c in [add(a, u, -r), add(b, u, r)] {
         bubble(&mut d, c, r, top, bottom);
-        d.filled.push(bubble_arrow(c, r, angle));
+        d.filled.push(arrow_at(c, r, &fan, tip));
     }
     Some(d)
 }
@@ -553,6 +621,62 @@ fn centre_mark(centre: P, u: P, half_u: f64, half_v: f64, beyond: f64) -> Vec<Ve
 }
 
 /// slopeDimension: style 0 rise over run (its two labels, slots 0 and 1), 1 ratio, 2 percent, 3 degrees (the value, slot 0).
+/// slope_dimension, written as its flat answer straight onto `out` (encode_into's layout; no Drawing is made): the same
+/// maths in the same order, so the same numbers. Returns false where slope_dimension gives None (the caller writes 0).
+fn slope_flat(a: P, b: P, style: u8, base: f64, run: f64, text: f64, out: &mut Vec<f64>) -> bool {
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    let len = js::hypot(&[dx, dy]);
+    if !(len > 0.0) || !(text > 0.0) || dx.abs() <= len * 1e-9 {
+        return false;
+    }
+    let slope = (dy / dx).abs();
+    let mid = pt((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+    let gap = text / 2.0;
+    if style == 0 {
+        if !(run > 0.0 && base > 0.0) {
+            return false;
+        }
+        let fall = if dy / dx > 0.0 { -1.0 } else { 1.0 };
+        let start = pt(mid.x - (fall * run) / 2.0, mid.y + (slope * run) / 2.0);
+        let elbow = pt(start.x + fall * run, start.y);
+        let foot = pt(elbow.x, start.y - slope * run);
+        let at0 = pt(mid.x, start.y + gap + text / 2.0);
+        let at1 = pt(elbow.x + fall * gap, (elbow.y + foot.y) / 2.0);
+        let justify1 = if fall > 0.0 { LEFT } else { RIGHT };
+        out.push(1.0);
+        out.push(0.0); // outlines
+        out.push(1.0); // lines: one polyline of four corners
+        out.push(4.0);
+        for p in [start, elbow, foot, start] {
+            out.push(p.x);
+            out.push(p.y);
+        }
+        out.push(0.0); // circles
+        out.push(0.0); // filled
+        out.push(2.0); // texts
+        out.extend_from_slice(&[at0.x, at0.y, text, CENTRE as f64, 0.0, 0.0, 0.0]);
+        out.extend_from_slice(&[at1.x, at1.y, text, justify1 as f64, 0.0, 0.0, 1.0]);
+        return true;
+    }
+    if style == 1 && !(slope > 0.0 && base > 0.0) {
+        return false;
+    }
+    let angle = (js::atan(dy / dx) * 180.0) / PI;
+    let rad = (angle * PI) / 180.0;
+    let up = pt(-js::sin(rad), js::cos(rad));
+    let off = gap + text / 2.0;
+    let at0 = pt(mid.x + up.x * off, mid.y + up.y * off);
+    out.push(1.0);
+    out.push(0.0);
+    out.push(0.0);
+    out.push(0.0);
+    out.push(0.0);
+    out.push(1.0); // texts
+    out.extend_from_slice(&[at0.x, at0.y, text, CENTRE as f64, 1.0, angle, 0.0]);
+    true
+}
+
 fn slope_dimension(a: P, b: P, style: u8, base: f64, run: f64, text: f64) -> Option<Drawing> {
     let dx = b.x - a.x;
     let dy = b.y - a.y;
@@ -608,14 +732,27 @@ fn push_poly(out: &mut Vec<f64>, pts: &[P]) {
 }
 
 fn encode(d: &Drawing) -> Vec<f64> {
-    let mut out = vec![1.0];
+    let mut out = Vec::with_capacity(encoded_len(d));
+    encode_into(&mut out, d);
+    out
+}
+
+/// The numbers `encode` writes for a drawing (to size the answer once).
+fn encoded_len(d: &Drawing) -> usize {
+    let polys = |ps: &Vec<Vec<P>>| 1 + ps.iter().map(|p| 1 + 2 * p.len()).sum::<usize>();
+    1 + polys(&d.outlines) + polys(&d.lines) + 1 + 3 * d.circles.len() + polys(&d.filled) + 1 + 7 * d.texts.len()
+}
+
+/// `encode`, written onto the end of `out` (the fast lane's kept answer: no buffer made per drawing).
+fn encode_into(out: &mut Vec<f64>, d: &Drawing) {
+    out.push(1.0);
     out.push(d.outlines.len() as f64);
     for poly in &d.outlines {
-        push_poly(&mut out, poly);
+        push_poly(out, poly);
     }
     out.push(d.lines.len() as f64);
     for poly in &d.lines {
-        push_poly(&mut out, poly);
+        push_poly(out, poly);
     }
     out.push(d.circles.len() as f64);
     for (c, r) in &d.circles {
@@ -623,13 +760,12 @@ fn encode(d: &Drawing) -> Vec<f64> {
     }
     out.push(d.filled.len() as f64);
     for poly in &d.filled {
-        push_poly(&mut out, poly);
+        push_poly(out, poly);
     }
     out.push(d.texts.len() as f64);
     for t in &d.texts {
         out.extend_from_slice(&[t.at.x, t.at.y, t.height, t.justify as f64, if t.angle.is_some() { 1.0 } else { 0.0 }, t.angle.unwrap_or(0.0), t.slot as f64]);
     }
-    out
 }
 
 /// The input's numbers, read in order.
@@ -885,34 +1021,44 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
 /// The fast lane for the two drawings with a few numbers in and a flat answer (the same encoding and the same functions as
 /// the general call): sectionMarker (2, 8 numbers) and slopeDimension (18, 8 numbers). false for any other op or shape.
 pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    // sectionMarker (2): the input is the line (a, b), the radius, the two bubble flags, then the arrows' directions as the
+    // TypeScript computed them (the tip's cos and sin, then each fan direction's cos and sin: ARROW_STEPS + 1 of them)
+    if own == 2 {
+        const FED: usize = 7 + 2 + 2 * (ARROW_STEPS + 1);
+        if input.len() != FED {
+            return false;
+        }
+        let mut r = Reader { f: input, at: 0 };
+        let a = r.p();
+        let b = r.p();
+        let radius = r.next();
+        let top = r.next() > 0.0;
+        let bottom = r.next() > 0.0;
+        let tip = r.p();
+        let mut fan = [P::default(); ARROW_STEPS + 1];
+        for f in fan.iter_mut() {
+            *f = r.p();
+        }
+        if !section_marker_fed(out, a, b, radius, top, bottom, tip, &fan) {
+            out.push(0.0);
+        }
+        return true;
+    }
     if input.len() != 8 {
         return false;
     }
+    if own != 18 {
+        return false;
+    }
     let mut r = Reader { f: input, at: 0 };
-    let d = match own {
-        2 => {
-            let a = r.p();
-            let b = r.p();
-            let left = r.flag();
-            let radius = r.next();
-            let top = r.next() > 0.0;
-            let bottom = r.next() > 0.0;
-            section_marker(a, b, left, radius, top, bottom)
-        }
-        18 => {
-            let a = r.p();
-            let b = r.p();
-            let style = r.next() as u8;
-            let base = r.next();
-            let run = r.next();
-            let text = r.next();
-            slope_dimension(a, b, style, base, run, text)
-        }
-        _ => return false,
-    };
-    match d {
-        Some(d) => out.extend(encode(&d)),
-        None => out.push(0.0),
+    let a = r.p();
+    let b = r.p();
+    let style = r.next() as u8;
+    let base = r.next();
+    let run = r.next();
+    let text = r.next();
+    if !slope_flat(a, b, style, base, run, text, out) {
+        out.push(0.0);
     }
     true
 }
