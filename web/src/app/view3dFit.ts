@@ -12,3 +12,13 @@ export function sceneRadius(diagonal: number): number {
 export function clipPlanes(radius: number): { near: number; far: number } {
   return { near: radius / 300, far: radius * 100 };
 }
+
+/**
+ * The perspective camera's near distance when the nearest thing drawn is `distance` away: the clip
+ * near while the camera is close, and half that distance once it is further, so the depth buffer keeps
+ * its precision (a flat face's depth steps grow with the square of the distance). Never past half the far plane.
+ */
+export function cameraNear(clip: { near: number; far: number }, distance: number): number {
+  if (!Number.isFinite(distance)) return clip.near;
+  return Math.min(Math.max(clip.near, distance / 2), clip.far / 2);
+}

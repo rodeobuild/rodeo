@@ -31,7 +31,7 @@ import {
 } from "@rodeo.build/geom/meshPick";
 import { boxUvsInto, flatNormals, lineDistancesOf, pickChunks } from "@rodeo.build/geom/modelBuild";
 import { fillIndex as fillIndexRuns, lightTriangles as lightTriangleRuns, ownUvs as ownUvsInto } from "@rodeo.build/geom/viewIndex";
-import { clipPlanes, sceneRadius } from "./view3dFit.ts";
+import { cameraNear, clipPlanes, sceneRadius } from "./view3dFit.ts";
 import { h } from "./dom.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
 import { ACCENT } from "./renderer.ts";
@@ -544,6 +544,8 @@ export class View3D {
   private readonly clipPlanes = Array.from({ length: 6 }, () => new THREE.Plane());
   private readonly clipBox = new THREE.Box3();
   private readonly clipHelper = new THREE.Box3Helper(this.clipBox, CLIP_COLOR);
+  /** The perspective camera's near plane for the model's size alone (clipPlanes); syncNear moves it out when the camera is far off. */
+  private clipNear = 0;
   private viz: Viz3D = DEFAULT_VIZ;
   private readonly controls: OrbitControls;
   private readonly raycaster = new THREE.Raycaster();
@@ -1236,6 +1238,7 @@ export class View3D {
     this.placeSun();
     this.syncLookGrid();
     this.syncLookAxes();
+    this.syncNear();
     // Realistic and Path Traced from the render feature, the view's own Shaded picture until it is ready
     const realistic = isRealistic(this.mode) && this.hook !== null;
     if (!(realistic && this.hook?.picture?.(renderer, this.camera))) {
@@ -1271,7 +1274,7 @@ export class View3D {
       this.mode = "shaded";
       this.applyMode();
     }
-    const cam = new THREE.PerspectiveCamera(90, 1, this.persp.near, this.persp.far);
+    const cam = new THREE.PerspectiveCamera(90, 1, this.clipNear, this.persp.far);
     cam.position.set(...eye);
     const ratio = renderer.getPixelRatio();
     renderer.setPixelRatio(1);
@@ -1689,6 +1692,7 @@ export class View3D {
     this.placeSun();
     this.syncLookGrid();
     this.syncLookAxes();
+    this.syncNear();
     for (const fn of this.beforeRender) fn();
     const rendered = this.hook !== null && isRealistic(this.mode);
     // a capture is drawn in full, and so is a realistic picture, which refines in its own way
@@ -2951,14 +2955,44 @@ export class View3D {
   /** Clip planes and dolly limits from the whole model's size, so the depth buffer stays precise. */
   private updateClipping(): void {
     const radius = this.modelRadius();
+    const clip = clipPlanes(radius);
+    this.clipNear = clip.near;
     for (const cam of [this.persp, this.ortho]) {
-      const clip = clipPlanes(radius);
       cam.near = clip.near;
       cam.far = clip.far;
       cam.updateProjectionMatrix();
     }
-    this.controls.minDistance = this.persp.near;
+    this.controls.minDistance = clip.near;
     this.controls.maxDistance = this.persp.far / 2;
+    this.syncNear();
+  }
+
+  /**
+   * Moves the perspective camera's near plane out to the drawn model while the camera stands well off
+   * it (cameraNear), so faces that lie close together stop fighting in the depth buffer. Only when the
+   * near plane changes by more than a twentieth, so a slow orbit does not rebuild the projection each frame.
+   */
+  private syncNear(): void {
+    if (this.camera !== this.persp) return;
+    const box = this.drawnBox();
+    const distance = box.isEmpty() ? 0 : box.distanceToPoint(this.camera.position);
+    const near = cameraNear({ near: this.clipNear, far: this.persp.far }, distance);
+    if (Math.abs(near - this.persp.near) <= 0.05 * this.persp.near) return;
+    this.persp.near = near;
+    this.persp.updateProjectionMatrix();
+  }
+
+  /** A box round everything the perspective camera could cut: the model, its section box, the grids and axes, and the lamps and their beams. */
+  private drawnBox(): THREE.Box3 {
+    const box = this.wholeBox();
+    box.union(this.visibleBox());
+    if (this.clipHelper.visible) box.union(this.clipBox);
+    for (const a of this.lookAxes ?? []) box.expandByObject(a);
+    if (this.lookGrid) box.expandByObject(this.lookGrid.lines);
+    if (this.planeGrid) box.expandByObject(this.planeGrid);
+    box.expandByObject(this.lamps);
+    box.expandByObject(this.beams);
+    return box;
   }
 
   /** Frees the materials of the model before (retired). */
