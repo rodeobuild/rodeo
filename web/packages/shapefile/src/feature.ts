@@ -30,10 +30,24 @@ export function arcSamplesTs(cx: number, cy: number, rx: number, ry: number, sta
   return Float64Array.from(out);
 }
 
-/** A flat x, y list with each point equal to the one before it left out, in shapefile.wasm when in use (operation 15). */
+/**
+ * A flat x, y list with each point equal to the one before it left out, in shapefile.wasm when in use (operation 1015):
+ * the points are written once into a room of the module's memory, the kept ones packed to its start there, and read back.
+ */
 export function distinctPoints(xy: Float64Array): Float64Array {
-  const got = wasm.call(15, [xy]);
-  return got === NO_WASM ? distinctPointsTs(xy) : (got as Float64Array);
+  const n = xy.length;
+  if (n < 2) return distinctPointsTs(xy);
+  const room = wasm.room(n * 8 + 8);
+  if (!room) return distinctPointsTs(xy);
+  const base = (8 - (room.at % 8)) % 8;
+  new Float64Array(room.view.buffer, room.view.byteOffset + base, n).set(xy);
+  const got = wasm.call(1015, [room.at + base, n]);
+  let out: Float64Array | null = null;
+  if (got !== NO_WASM && typeof got === "number" && room.view.byteLength === n * 8 + 8) {
+    out = new Float64Array(room.view.buffer, room.view.byteOffset + base, got).slice();
+  }
+  room.free();
+  return out ?? distinctPointsTs(xy);
 }
 
 /** distinctPoints in TypeScript (the fallback, and the reference the module is checked against). */

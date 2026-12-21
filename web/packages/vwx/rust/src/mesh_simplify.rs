@@ -276,18 +276,21 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                 Some(b) => b,
                 None => return Err(to_typescript("a mesh that is not bytes")),
             };
-            let items = match input.at(1) {
-                Value::Arr(items) => items,
-                _ => return Err(to_typescript("faces that are not a list")),
+            // the faces' records end to end (input 1), where each begins and ends in the bytes (input 2: n + 1 offsets)
+            let all = match input.at(1).as_bytes() {
+                Some(b) => b,
+                None => return Err(to_typescript("faces that are not bytes")),
             };
-            let mut faces: Vec<&[u8]> = Vec::with_capacity(items.len());
-            for f in items {
-                match f.as_bytes() {
-                    Some(b) => faces.push(b),
-                    None => return Err(to_typescript("a face that is not bytes")),
+            let offsets = input.at(2).nums().ok_or_else(|| to_typescript("face offsets that are not numbers"))?;
+            let mut faces: Vec<&[u8]> = Vec::with_capacity(offsets.len().saturating_sub(1));
+            for w in offsets.windows(2) {
+                let (a, b) = (w[0] as usize, w[1] as usize);
+                if a > b || b > all.len() {
+                    return Err(to_typescript("face offsets past the bytes given"));
                 }
+                faces.push(&all[a..b]);
             }
-            let tdmd = match input.at(2) {
+            let tdmd = match input.at(3) {
                 Value::Null => None,
                 v => match v.as_bytes() {
                     Some(b) => Some(b),

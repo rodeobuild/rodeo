@@ -7,8 +7,18 @@ import { wasm } from "./wasm.ts";
 
 /** The part's corners placed, in a new Float64Array of the same length. */
 export function placeCorners(xyz: Float64Array, yUp: boolean, mm: number): Float64Array {
-  const got = wasm.call(255, [xyz, Float64Array.of(yUp ? 1 : 0, mm)]);
-  return got === NO_WASM ? placeCornersTs(xyz, yUp, mm) : (got as Float64Array);
+  // the corners written once into a room of the module's memory, placed there in place (operation 1255), read back
+  const n = xyz.length;
+  if (n === 0) return new Float64Array(0);
+  const room = wasm.room(n * 8 + 8);
+  if (!room) return placeCornersTs(xyz, yUp, mm);
+  const base = (8 - (room.at % 8)) % 8;
+  new Float64Array(room.view.buffer, room.view.byteOffset + base, n).set(xyz);
+  const got = wasm.call(1255, [room.at + base, n, yUp ? 1 : 0, mm]);
+  const out =
+    got === NO_WASM || room.view.byteLength !== n * 8 + 8 ? null : new Float64Array(room.view.buffer, room.view.byteOffset + base, n).slice();
+  room.free();
+  return out ?? placeCornersTs(xyz, yUp, mm);
 }
 
 /** placeCorners in TypeScript (the fallback, and the reference the module is checked against). */
