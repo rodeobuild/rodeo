@@ -43,7 +43,7 @@ callWasm.call = (op: number, input: unknown): unknown => {
 const intoWasm = wasm as unknown as { fastInto: (op: number, input: unknown, out: Float64Array, strict?: boolean) => number };
 const realFastInto = intoWasm.fastInto;
 intoWasm.fastInto = (op: number, input: unknown, out: Float64Array, strict?: boolean): number => {
-  if (op === 3501 && wasm.inUse()) {
+  if ((op === 3502 || op === 3503) && wasm.inUse()) {
     moduleCalls++;
     return realFastInto.call(wasm, op, input, out, false);
   }

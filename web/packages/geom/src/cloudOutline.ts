@@ -19,10 +19,15 @@ const ARC_STEPS = 6;
  * `arc` (MIN_ARCS at the least), and each chord bulges outwards by BULGE of its
  * length. Null when the outline has no area.
  */
-// The fast lane's input and answer (2026-12-21): the outline's x, y pairs and the arc in one kept array (made again only when
-// the corner count changes), the cloud's numbers into a kept array that grows only for a longer cloud.
+// The fast lane, in three steps (2026-12-21). The module's sines, cosines and arc sines are imports into JavaScript, a call
+// across the boundary each (about 3,000 for a cloud of 250 chords), so the trig runs here inline instead, on the same
+// angles with Math's own functions, and the module does the chords and the points: 3502 gives each chord's eight numbers
+// (its arc's centre, radius, unit direction and normal, and the arc sine's argument); this loop takes the arc sine and the
+// six angles' cosines and sines; 3503 gives the points. Each array is kept from call to call and grows only for more.
 let CLOUD_IN = new Float64Array(0);
-let CLOUD_OUT = new Float64Array(256);
+let CHORD_OUT = new Float64Array(128);
+let POINT_IN = new Float64Array(0);
+let POINT_OUT = new Float64Array(256);
 export function cloudOutline(outline: readonly Pt[], arc: number): Pt[] | null {
   const n = outline.length * 2 + 1;
   if (CLOUD_IN.length !== n) CLOUD_IN = new Float64Array(n);
@@ -31,14 +36,34 @@ export function cloudOutline(outline: readonly Pt[], arc: number): Pt[] | null {
     CLOUD_IN[2 * i + 1] = outline[i]!.y;
   }
   CLOUD_IN[n - 1] = arc;
-  let k = wasm.fastInto(3501, CLOUD_IN, CLOUD_OUT);
-  if (k > CLOUD_OUT.length) {
-    CLOUD_OUT = new Float64Array(k);
-    k = wasm.fastInto(3501, CLOUD_IN, CLOUD_OUT);
+  let k = wasm.fastInto(3502, CLOUD_IN, CHORD_OUT);
+  if (k > CHORD_OUT.length) {
+    CHORD_OUT = new Float64Array(k);
+    k = wasm.fastInto(3502, CLOUD_IN, CHORD_OUT);
   }
   if (k < 0) return cloudOutlineTs(outline, arc);
+  const chords = k / 8;
+  const m = chords * 19;
+  if (POINT_IN.length !== m) POINT_IN = new Float64Array(m);
+  for (let j = 0; j < chords; j++) {
+    const o = 8 * j;
+    const at = 19 * j;
+    for (let e = 0; e < 7; e++) POINT_IN[at + e] = CHORD_OUT[o + e]!;
+    const half = Math.asin(CHORD_OUT[o + 7]!);
+    for (let i = 0; i < ARC_STEPS; i++) {
+      const phi = -half + (2 * half * i) / ARC_STEPS;
+      POINT_IN[at + 7 + i] = Math.cos(phi);
+      POINT_IN[at + 13 + i] = Math.sin(phi);
+    }
+  }
+  let p = wasm.fastInto(3503, POINT_IN, POINT_OUT);
+  if (p > POINT_OUT.length) {
+    POINT_OUT = new Float64Array(p);
+    p = wasm.fastInto(3503, POINT_IN, POINT_OUT);
+  }
+  if (p < 0) return cloudOutlineTs(outline, arc);
   const pts: Pt[] = [];
-  for (let i = 0; i < k; i += 2) pts.push({ x: CLOUD_OUT[i]!, y: CLOUD_OUT[i + 1]! });
+  for (let i = 0; i < p; i += 2) pts.push({ x: POINT_OUT[i]!, y: POINT_OUT[i + 1]! });
   return pts;
 }
 
