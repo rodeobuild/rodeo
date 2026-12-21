@@ -55,6 +55,11 @@ export function gridLine(path: readonly Pt[], look: GridLineLook): MarkerDrawing
   return out !== NO_WASM ? (out as MarkerDrawing | null) : gridLineTs(path, look);
 }
 
+/** A point as a Float64Array of its x and y, for building.wasm. */
+export function pairOf(p: Pt): Float64Array {
+  return Float64Array.from([p.x, p.y]);
+}
+
 /** The points as one Float64Array of (x, y) pairs, for building.wasm. */
 export function flatPts(path: readonly Pt[]): Float64Array {
   const flat = new Float64Array(path.length * 2);
@@ -143,6 +148,12 @@ function increment(label: string): string {
  * character of `skip` (for letters such as I and O; digits can't be skipped).
  */
 export function nextGridLabel(label: string, skip = ""): string {
+  const out = wasm.call(802, [label, skip]);
+  return out === NO_WASM ? nextGridLabelTs(label, skip) : (out as string);
+}
+
+/** nextGridLabel's TypeScript body (the one that runs without building.wasm). */
+export function nextGridLabelTs(label: string, skip = ""): string {
   const avoid = [...skip].filter((c) => !isDigit(c) && c.trim());
   let next = increment(label);
   for (let i = 0; i < 1000 && avoid.some((c) => next.includes(c) && !label.includes(c)); i++) next = increment(next);
@@ -163,6 +174,11 @@ function along(a: Pt, b: Pt, p: Pt): Pt {
  * the start is on the centre or the line has no length.
  */
 export function radialPath(centre: Pt, start: Pt, to: Pt): Pt[] | null {
+  const out = wasm.call(804, [pairOf(centre), pairOf(start), pairOf(to)]);
+  return out === NO_WASM ? radialPathTs(centre, start, to) : (out as Pt[] | null);
+}
+
+export function radialPathTs(centre: Pt, start: Pt, to: Pt): Pt[] | null {
   if (!unit(centre, start)) return null;
   const end = along(centre, start, to);
   return dist(start, end) > 0 ? [start, end] : null;
@@ -170,6 +186,11 @@ export function radialPath(centre: Pt, start: Pt, to: Pt): Pt[] | null {
 
 /** `path` offset `by` to its left (negative: its right), each corner where its offset sides meet. */
 export function offsetPath(path: readonly Pt[], by: number): Pt[] | null {
+  const out = wasm.call(803, [flatPts(path), by]);
+  return out === NO_WASM ? offsetPathTs(path, by) : (out as Pt[] | null);
+}
+
+export function offsetPathTs(path: readonly Pt[], by: number): Pt[] | null {
   const pts = path.filter((p, i) => i === 0 || dist(p, path[i - 1]) > 0);
   if (pts.length < 2) return null;
   const sides = pts.slice(1).map((b, i) => {
@@ -196,6 +217,11 @@ export function offsetPath(path: readonly Pt[], by: number): Pt[] | null {
 
 /** How far `p` lies to the left of `path` (negative: to its right), from the nearest of its sides. */
 export function sideOf(path: readonly Pt[], p: Pt): number {
+  const out = wasm.call(805, [flatPts(path), pairOf(p)]);
+  return out === NO_WASM ? sideOfTs(path, p) : (out as number);
+}
+
+export function sideOfTs(path: readonly Pt[], p: Pt): number {
   let best = Infinity;
   let signed = 0;
   for (let i = 1; i < path.length; i++) {
@@ -216,6 +242,11 @@ export function sideOf(path: readonly Pt[], p: Pt): number {
 
 /** `path` turned `angle` radians about `centre`. */
 export function turnedPath(path: readonly Pt[], centre: Pt, angle: number): Pt[] {
+  const out = wasm.call(806, [flatPts(path), pairOf(centre), angle]);
+  return out === NO_WASM ? turnedPathTs(path, centre, angle) : (out as Pt[]);
+}
+
+export function turnedPathTs(path: readonly Pt[], centre: Pt, angle: number): Pt[] {
   const c = Math.cos(angle);
   const s = Math.sin(angle);
   return path.map((p) => ({ x: centre.x + (p.x - centre.x) * c - (p.y - centre.y) * s, y: centre.y + (p.x - centre.x) * s + (p.y - centre.y) * c }));

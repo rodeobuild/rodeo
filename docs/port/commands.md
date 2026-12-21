@@ -18,7 +18,7 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 - [ ] ⬜ **PNG colour quantise** — `web/src/app/pngQuantise.ts` — — — — quantise: per-pixel palette reduction on PNG export and compress; ~110 lines
 - [ ] ⬜ **Compress images transparency scans** — `web/src/app/compressImages.ts` — — — — hasClear, mayBeClear scan pixels; each compress run
 - [x] ✅ **Roof creation** — `web/src/app/createRoof.ts` — building roofShapes (1–10), wallPolys 453 — `web/packages/building/src/roofBuildWasm.check.ts` — buildRoof's solid-face builder is now roof shape op 10 (`web/packages/building/rust/src/roof_shape.rs`), one call per follow of the roof spec; setup parsing stays with the [building ledger](building.md) Roofs line
-- [ ] 🟡 **Spaces** — `web/src/app/spaces.ts` — building spaceWalls, wallPolys, spaceRooms; vwx space — `web/packages/building/src/spaceRoomsWasm.check.ts` — drawSpace, reshapeSpace, labelPoint in `web/packages/building/src/spaceDraw.ts` (134 lines, no Rust) and the perimeter loop in figuresOf; per command
+- [ ] 🟡 **Spaces** — `web/src/app/spaces.ts` — building spaceWalls, wallPolys, spaceRooms; vwx space — `web/packages/building/src/spaceFiguresWasm.check.ts` — the perimeter loop (figuresOf, now `roomFigures`) and labelPoint (`web/packages/building/src/spaceFigures.ts`) run in building module 41 (ops 4101, 4102, `rust/src/space_figures.rs`), 5,600 inputs 0 differences. Left: drawSpace and reshapeSpace in `web/packages/building/src/spaceDraw.ts` are session calls (addObject, setSpaceValues, setRing) and stay TypeScript by nature; their maths already runs in Rust (vwx figuresOf 1236, prismFaces 1380, volumeSpan 1381, labelParts 601); figureValues is field text and units, words
 - [x] ✅ **Massing model** — `web/src/app/massingModel.ts` — building massingShapes (floorLevels 2201, massing 2202, limitsRing 2203) — `web/packages/building/src/massingBuildWasm.check.ts` — massing (walls, floors, roof in one call, the roof by buildRoof's composition) and limitsRing in Rust, `massingShapesWasm.check.ts` passes; shadowRings (a few sums) and floorUsages (a string split) stay TypeScript, too small to cross for; when the spec changes
 - [x] ✅ **Adjacency diagrams** — `web/src/app/adjacency.ts` — building adjacencyShapes (1501, 1502, 1504) — `web/packages/building/src/adjacencyLinkWasm.check.ts` — linkEnds for every link in one call per plan (op 1504, cached on the plan); adjacencyScore (a sum of products) and fingerprint (a JSON text hash) stay TypeScript, too small to cross for; site planShapes spaceOf unconfirmed
 - [x] ✅ **Power Pack surfaces** — `web/src/app/powerPack.ts` — geom loftShapes 402–403, powerPackShapes 601–616, solidOps 514 — `web/packages/geom/src/rimEdgesWasm.check.ts` — rimEdges (op 616) runs in geom with the loops from openLoops (602); stitched is routed (solidOps 514), so nothing of openSurface is left in TypeScript; the command stays in TypeScript
@@ -34,7 +34,7 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 - [x] ✅ **Align and distribute** — `web/src/app/alignDistribute.ts` — geom 33 (3301, 3302) — `web/packages/geom/src/alignDistributeWasm.check.ts` — alignAxis, distributeAxis in `web/packages/geom/src/alignDistribute.ts` and `rust/src/align_distribute.rs`; the menu rows, axisRow and the dialog stay in the editor
 - [x] ✅ **Align by increment** — `web/src/app/alignIncrement.ts` — geom 33 (3303) — `web/packages/geom/src/alignIncrementWasm.check.ts` — incrementMoves in `web/packages/geom/src/alignIncrement.ts` and `rust/src/align_distribute.rs`; the document reads and the undo step stay in the editor
 - [x] ✅ **Scale objects maths** — `web/src/app/scaleObjectsMath.ts` — geom 34 (3401, 3402) — `web/packages/geom/src/scaleObjectsWasm.check.ts` — scaleAbout, distanceFactor in `web/packages/geom/src/scaleObjects.ts` and `rust/src/scale_objects.rs`, with scaleObjectsIn and the text sizes; `scaleObjectsMath.ts` re-exports them for the dialog and `scaleObjects.check.ts` (passes)
-- [ ] ⬜ **Building write** — `web/src/app/buildingWrite.ts` — — — — writeBuilding (~415 lines), slabRing, boxUvs, areaOf, alikeCorners: building model to drawing shapes; on generate; one-off but large
+- [ ] 🟡 **Building write** — `web/src/app/buildingWrite.ts` — building 42 (ops 4201 to 4206) — `web/packages/building/src/writeShapesWasm.check.ts` — the geometry under the walk, in `web/packages/building/src/writeShapes.ts` and `rust/src/write_shapes.rs`: areas (one call for every ready element), openingHoles (one call per generate), boxUvs (per body), firstAlike (per candidate frame), framesOf and ownBodies; 9,302 inputs, 0 differences. Left: the walk itself (walls, floors, meshes, sheets, rooms: session calls that stay TypeScript), propertyRecords and exactColors (field kinds and words); slabRing keeps its sign test in TypeScript (joinHoles is geom's)
 - [ ] ➖ **Command dialogs and glue** — `web/src/app/scaleObjects.ts`, `web/src/app/segments.ts`, `web/src/app/dividingLines.ts`, `web/src/app/coincident.ts`, `web/src/app/modifyByRecord.ts`, `web/src/app/organization.ts`, `web/src/app/detailScrewTables.ts`, `web/src/app/purge.ts`, `web/src/app/multipleViewports.ts` — — — — dialogs, data tables, a few divisions, document walks
 
 ## Weak points
@@ -58,6 +58,15 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 - Adjacency links, per plan: fifty links 0.047 ms in the module against 0.015 ms in TypeScript (the rings and ends handed over as flat arrays per call).
 - Massing, per massing: a pitched two-floor massing 0.046 ms against 0.070 ms in TypeScript (the faces handed back as flat arrays).
 - Roof, per roof: a 24-sided polygon 0.770 ms against 2.843 ms in TypeScript; a hipped rectangle 0.026 against 0.048 ms.
+
+- Spaces, per call (module 41): roomFigures on a 4-corner room 0.36 µs TypeScript against 1.17 µs module (the rings cross as
+  a flat array and the answer is an object); on a 200-corner room 7.5 µs against 6.7 µs. labelPoint on a 4-corner room 0.056
+  µs against 1.16 µs; on 200 corners 0.41 µs against 5.3 µs (the module rebuilds the ring's flat copy each call). Both kept for
+  parity; a drawSpace redraw calls each once.
+
+- Building write, per call (module 42): areasOf over six faces of four corners 0.76 µs TypeScript against 1.76 µs module (the
+  bodies cross as one flat array per call); boxUvsOf on the same body 3.3 µs against 3.9 µs; openingHoles over 200 openings
+  16.5 µs against 15.9 µs (level). Both kept for parity; the writer calls areasOf once per generate, boxUvsOf once per body.
 
 ## Notes
 

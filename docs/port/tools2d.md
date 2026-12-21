@@ -26,8 +26,8 @@ marker tools.
 - [x] ✅ **Hop over** — `web/src/app/tools/hopOver.ts` — stage hopOver 1603–1604 (distanceToPiece, hopPoints; hop_over.rs) — `web/packages/stage/src/hopOverWasm.check.ts` — 2,000 seeded pieces and points equal to the TypeScript bodies to the bit, 0 handed back; hopRefusal's words and withHop's shape building stay TypeScript (➖)
 - [ ] 🟡 **Geographic tools** — `web/src/app/tools/gis.ts` — site geoShapes 2001–2006 — `web/packages/site/src/geoShapesWasm.check.ts` — geoToDrawing per sampled point, drawingToGeo, eastNorth, degree text
 - [ ] 🟡 **Notes and redlines** — `web/src/app/tools/notes.ts` — site noteShapes — `web/packages/site/src/noteShapesWasm.check.ts` — cloud style through the TS cloudOutline
-- [ ] 🟡 **References and grid bubbles** — `web/src/app/tools/references.ts` — building gridLineShapes 801 — `web/packages/building/src/gridLineWasm.check.ts` — nextGridLabel, offsetPath, radialPath, turnedPath, sideOf
-- [ ] 🟡 **Doors and windows in walls** — `web/src/app/tools/wallInsert.ts` — building doorWindowShapes — `web/packages/building/src/doorWindowWasm.check.ts` — doorParams, windowParams and the overlay's arc loop
+- [x] ✅ **References and grid bubbles** — `web/src/app/tools/references.ts` — building gridLineShapes 801, and 802 to 806 (nextGridLabel 802, offsetPath 803, radialPath 804, sideOf 805, turnedPath 806; `rust/src/grid_line.rs`) — `web/packages/building/src/gridPathsWasm.check.ts` — 13,000 made-up inputs agree to the bit (module strict); gridLineWasm.check.ts still passes
+- [x] ✅ **Doors and windows in walls** — `web/src/app/tools/wallInsert.ts` — building doorWindowFields 1204 (doorParams), 1205 (windowParams), doorWindowShapes 1203 (arcPoints, the overlay's arc loop); `rust/src/door_window.rs` — `web/packages/building/src/doorParamsWasm.check.ts` — 7,500 made-up records and arcs agree to the bit (module strict)
 - [x] ✅ **Custom shape** — `web/src/app/tools/customShape.ts` — geom 17 (1703 to 1707) — `web/packages/geom/src/customShapeGeometryWasm.check.ts` — boundsOf, dragBox, fitPoints, placedBox and parsePath in `web/packages/geom/src/customShapeMath.ts` and `rust/src/custom_shape_math.rs`; cubicAt and quadAt stay TypeScript (the TypeScript parse still uses them)
 - [x] ✅ **Cables and linear material** — `web/src/app/tools/cables.ts`, `web/src/app/tools/linearMaterial.ts` — stage cableShapes 2603–2605 (pathLength, nearestAlong, cableParts; cable_shapes.rs) — `web/packages/stage/src/cableShapesWasm.check.ts` — 2,400 seeded paths, points and stock lists equal to their TypeScript bodies to the bit, the messages worded by the TypeScript (the module hands those back); bentPolyline's shape and outline glue stays TypeScript (➖, it calls the routed roundCorners)
 - [x] ✅ **Lighting devices and focus** — `web/src/app/tools/lightingDevice.ts`, `web/src/app/tools/focusAlongPath.ts` — stage lightingDeviceShapes 401, photometry 301, focusPathShapes — `web/packages/stage/src/lightingDeviceWasm.check.ts` — nothing numeric left: aimTo is one line (an atan2 in degrees) and fixtureType is a table lookup, both ➖ (they stay TypeScript; the module's device and focus paths already answer)
@@ -77,6 +77,13 @@ marker tools.
   2.84 then 4.12; 100 vertices 16.80 then 20.55. The flatten is short, so the call's two typed arrays and the copy
   back out cost more than it saves. Kept routed for parity; the lever is a whole-gesture call (one module call per
   drawn shape, not per move) or a cached outline per unchanged vertex list.
+- Grid paths, per call (module 8, ops 802 to 806), a four-point cornered line: offsetPath TypeScript 0.38 µs against 1.42 µs
+  module; nextGridLabel 0.21 µs against 0.60 µs; sideOf 0.20 µs against 1.08 µs. The module is slower for each (the
+  points cross as a flat array and the answer comes back as objects); kept for parity. Called once per pointer move in the
+  Duplicate and radial modes and once per grid line placed.
+
+- Door and window params (module 12, ops 1203 to 1205), per call on a typical record: doorParams TypeScript 0.22 µs against 4.32 µs module;
+  windowParams 0.23 µs against 3.92 µs; the module pays for reading the record's fields as an object. Kept for parity; the editor calls these once per pointer move over a wall.
 
 ## Notes
 

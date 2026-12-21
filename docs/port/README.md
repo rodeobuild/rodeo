@@ -52,15 +52,15 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 297 lines: 151 ✅, 50 🟡, 6 🟠, 33 ⬜, 57 ➖. **63% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+18 sections, 298 lines: 155 ✅, 47 🟡, 6 🟠, 32 ⬜, 58 ➖. **65% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
 | [Agents' drawing tools](agents.md) | 6 | 1 | 2 | 0 | 0 | 3 | 33% |  |  |
-| [Building objects](building.md) | 22 | 18 | 2 | 0 | 0 | 2 | 90% |  | worktree-agent-ab68e1a582d4ea4bf |
+| [Building objects](building.md) | 23 | 19 | 1 | 0 | 0 | 3 | 95% |  | worktree-agent-ab68e1a582d4ea4bf |
 | [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 1 | 6 | 0 | 3 | 1 | 10% |  |  |
-| [Editing commands and calculators](commands.md) | 22 | 15 | 2 | 0 | 4 | 1 | 71% |  | worktree-agent-a0eeb7d4cdc34a9ab (team geom) |
-| [Dimensions and measuring](dims.md) | 7 | 3 | 2 | 0 | 0 | 2 | 60% |  |  |
+| [Editing commands and calculators](commands.md) | 22 | 15 | 3 | 0 | 3 | 1 | 71% |  | worktree-agent-a0eeb7d4cdc34a9ab (team geom) |
+| [Dimensions and measuring](dims.md) | 7 | 4 | 1 | 0 | 0 | 2 | 80% |  |  |
 | [File formats (readers and writers)](formats.md) | 11 | 1 | 0 | 5 | 4 | 1 | 10% |  | worktree-agent-ae1b254569ecf543d |
 | [Imports, exports and conversion placement](import.md) | 12 | 1 | 6 | 0 | 2 | 3 | 11% |  |  |
 | [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 11 | 6 | 0 | 0 | 2 | 3 | 75% |  |  |
@@ -71,7 +71,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Site, terrain and site context](site.md) | 8 | 1 | 5 | 0 | 0 | 2 | 17% |  | worktree-agent-a5bd622c578e5d342 (team site) |
 | [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 14 | 5 | 0 | 1 | 2 | 70% |  | worktree-agent-a5bd622c578e5d342 (team site) |
 | [Theatre and events](theatre.md) | 42 | 29 | 0 | 0 | 0 | 13 | 100% |  | worktree-agent-a4e5f15428e71f3a3 |
-| [2D drawing tools](tools2d.md) | 48 | 42 | 4 | 0 | 1 | 1 | 89% |  | worktree-agent-a0eeb7d4cdc34a9ab (team geom) |
+| [2D drawing tools](tools2d.md) | 48 | 44 | 2 | 0 | 1 | 1 | 94% |  | worktree-agent-a0eeb7d4cdc34a9ab (team geom) |
 | [3D modelling tools](tools3d.md) | 17 | 11 | 4 | 0 | 1 | 1 | 69% |  |  |
 | [Interface (stays TypeScript)](ui.md) | 12 | 0 | 0 | 0 | 0 | 12 | — |  |  |
 <!-- index:end -->

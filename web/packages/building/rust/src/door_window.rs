@@ -1,5 +1,7 @@
 //! doorWindowShapes.ts, step for step (the same float operations in the same order as the TypeScript), module 12. Op 1201
 //! drawDoor(p) and op 1202 drawWindow(p): the plan shapes, the 3D solids and the opening of one door or window, as flat lists.
+//! Op 1203 arcPoints (an arc's sampled points), 1204 doorParams and 1205 windowParams (doorWindowFields.ts: the parameters read
+//! from a record's fields, which come in as an object keyed by field name).
 //! Every shape and solid comes back in the order the TypeScript pushes them; the TypeScript rebuilds the objects (drawnOf).
 //! A field the TypeScript would read differently (a size or count that is not a number, a flag that is not a boolean, a
 //! window's columns or rows that never end or are not finite) is handed to the TypeScript, which throws where it throws.
@@ -553,8 +555,128 @@ fn drawn_value(d: &Drawn) -> Value {
     )
 }
 
+/// The doorWindowFields.ts readers: `get` is a lookup of the record's fields by name (the values come in as an object keyed by
+/// field name, an absent field as undefined). num: a finite number, else the fallback; flag: true; text: a non-empty string,
+/// else the fallback.
+fn field_num(v: &Value, fallback: f64) -> f64 {
+    match v {
+        Value::Num(n) if n.is_finite() => *n,
+        _ => fallback,
+    }
+}
+
+fn field_flag(v: &Value) -> bool {
+    matches!(v, Value::Bool(true))
+}
+
+fn field_text(v: &Value, fallback: &str) -> String {
+    match v {
+        Value::Str(s) if !s.is_empty() => s.clone(),
+        _ => fallback.to_string(),
+    }
+}
+
+const DOOR_CONFIG_NAMES: [&str; 15] = [
+    "Swing Simple", "Swing Bi-part", "Swing Double Acting", "Swing Dutch", "Pocket Simple", "Pocket Bi-part", "Slider", "Bi-fold Simple", "Bi-fold Bi-part", "Barn Bypass", "Barn Simple", "Overhead", "Revolving", "Opening", "Cased Opening",
+];
+const WINDOW_CONFIG_NAMES: [&str; 10] = ["Fixed Glass", "Casement", "Awning", "Hopper", "Double Hung", "Single Hung", "Sliding (H)", "Pivot", "Louver", "Opening"];
+
+/// doorParams(get, wallThickness): the door's parameters from its record's fields (doorWindowFields.ts's doorParams).
+fn door_params(f: &Value, wall_thickness: f64) -> Value {
+    let config_name = field_text(f.get("Config"), "Swing Simple");
+    let leaf_name = field_text(f.get("LeafType"), "Solid");
+    let leaf = if leaf_name == "Panel" || leaf_name == "Glass" { leaf_name } else { "Solid".to_string() };
+    // a transom's height has no field in the 2023 layout; TopPanelHeight is the nearest and is unverified
+    let transom = if field_flag(f.get("Transom")) { field_num(f.get("TopPanelHeight"), 0.0) } else { 0.0 };
+    let config = if DOOR_CONFIG_NAMES.contains(&config_name.as_str()) { config_name } else { "Swing Simple".to_string() };
+    let sl = field_flag(f.get("SideLights"));
+    let (left, right) = (if sl { field_num(f.get("LeftLiteWidth"), 0.0) } else { 0.0 }, if sl { field_num(f.get("RightLiteWidth"), 0.0) } else { 0.0 });
+    let int_trim = field_flag(f.get("IntTrim"));
+    let ext_trim = field_flag(f.get("ExtTrim"));
+    let interior = if int_trim { field_num(f.get("IntTrimWidth"), 0.0) } else { 0.0 };
+    let exterior = if ext_trim { field_num(f.get("ExtTrimWidth"), 0.0) } else { 0.0 };
+    Value::from(
+        Obj::new()
+            .set("width", field_num(f.get("DoorWidth"), 900.0))
+            .set("height", field_num(f.get("DoorHeight"), 2100.0))
+            .set("config", Value::Str(config))
+            .set("thickness", field_num(f.get("DoorThickness"), 40.0))
+            .set("jambWidth", field_num(f.get("JambWidth"), 50.0))
+            .set("jambDepth", field_num(f.get("JambDepth"), 100.0))
+            .set("wallThickness", wall_thickness)
+            .set("openAngle", field_num(f.get("OpenAngle"), 90.0))
+            .set("leaf", Value::Str(leaf))
+            .set("threshold", field_flag(f.get("Threshold")))
+            .set("transom", transom)
+            .set("sideLights", Value::from(Obj::new().set("left", left).set("right", right)))
+            .set("trim", Value::from(Obj::new().set("interior", interior).set("exterior", exterior))),
+    )
+}
+
+/// windowParams(get, wallThickness): the window's parameters from its record's fields (doorWindowFields.ts's windowParams).
+fn window_params(f: &Value, wall_thickness: f64) -> Value {
+    let height = field_num(f.get("Height"), 1200.0);
+    let elevation = field_num(f.get("Elevation"), 2100.0);
+    let at_head = field_text(f.get("ElevationSetAt"), "Sill of Window").contains("Head");
+    // a custom sash operation names its operation in CustSashOpPopup
+    let operation = field_text(f.get("SashOperation"), "Fixed Glass");
+    let config_name = if operation == "Custom" { field_text(f.get("CustSashOpPopup"), "Fixed Glass") } else { operation };
+    let config = if WINDOW_CONFIG_NAMES.contains(&config_name.as_str()) { config_name } else { "Fixed Glass".to_string() };
+    let sill_depth = if field_flag(f.get("IncludeSill")) { field_num(f.get("SillDepth"), 0.0) } else { 0.0 };
+    let int_trim = field_flag(f.get("IntTrim"));
+    let ext_trim = field_flag(f.get("ExtTrim"));
+    let interior = if int_trim { field_num(f.get("IntTrimWidth"), 0.0) } else { 0.0 };
+    let exterior = if ext_trim { field_num(f.get("ExtTrimWidth"), 0.0) } else { 0.0 };
+    Value::from(
+        Obj::new()
+            .set("width", field_num(f.get("Width"), 1200.0))
+            .set("height", height)
+            .set("sill", if at_head { elevation - height } else { elevation })
+            .set("config", Value::Str(config))
+            .set("jambWidth", field_num(f.get("JambWidth"), 50.0))
+            .set("jambDepth", field_num(f.get("JambDepth"), 100.0))
+            .set("sashWidth", field_num(f.get("SashWidth"), 19.05))
+            .set("sashDepth", field_num(f.get("SashDepth"), 38.1))
+            .set("wallThickness", wall_thickness)
+            .set("columns", js::max(1.0, js::round(field_num(f.get("Cols"), 1.0))))
+            .set("rows", js::max(1.0, js::round(field_num(f.get("Rows"), 1.0))))
+            .set("sillDepth", sill_depth)
+            .set("trim", Value::from(Obj::new().set("interior", interior).set("exterior", exterior))),
+    )
+}
+
+/// arcPoints(centre, radius, start, sweep, steps): the points of an arc at steps + 1 even angles (doorWindowShapes.ts's arcPoints):
+/// the angle in degrees is (start + sweep * k / steps) turned to radians, then the point on the circle, as x, y pairs.
+fn arc_points(a: &[f64]) -> Vec<f64> {
+    let (cx, cy, r, start, sweep, steps) = (a[0], a[1], a[2], a[3], a[4], a[5]);
+    let mut out: Vec<f64> = Vec::new();
+    let n = steps as usize;
+    for k in 0..=n {
+        let th = ((start + (sweep * k as f64) / steps) * std::f64::consts::PI) / 180.0;
+        out.push(cx + r * js::cos(th));
+        out.push(cy + r * js::sin(th));
+    }
+    out
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
+        // arcPoints(numbers): op 3
+        3 => {
+            let a = input.at(0).nums().ok_or_else(|| to_typescript("an arc is a list of numbers"))?;
+            if a.len() != 6 {
+                return Err(to_typescript("an arc is centre, radius, start, sweep and steps"));
+            }
+            Ok(Value::Nums(arc_points(&a)))
+        }
+        // doorParams(fields, wallThickness) and windowParams(fields, wallThickness): ops 4 and 5
+        4 | 5 => {
+            let wall = match input.at(1) {
+                Value::Num(n) => *n,
+                _ => return Err(to_typescript("the wall thickness is a number")),
+            };
+            if own == 4 { Ok(door_params(input.at(0), wall)) } else { Ok(window_params(input.at(0), wall)) }
+        }
         // drawDoor(p)
         1 => {
             let p = read_door(input.at(0))?;

@@ -6,6 +6,7 @@
 //! bisecting bearingHeightFor), 9 roofProblem (what is wrong with a spec, or null).
 //! 10 buildRoof (the whole roof in one call: its eave line, lines, solid, area, eave top and ridge height; null where
 //! it can't be worked out). Its gable walls use geom's prism and pointInPolygon, copied here step for step.
+//! 11 roofTopArea (the summed areas of the dormer roof faces, roof.ts's faceArea in order).
 //!
 //! Points come as a Float64Array of pairs (x, y), lines as quadruples, a section as [eave, vertical, thickness,
 //! bearingInset]. A value that is not finite is handed back to the TypeScript (to_typescript).
@@ -840,8 +841,37 @@ fn roof_of(input: &Value) -> Result<Value, String> {
     })
 }
 
+/// roof.ts's faceArea: the area of a planar face (flat x, y, z points), from the sum of its edges' cross terms.
+fn face_area(f: &[f64]) -> Result<f64, String> {
+    if f.len() % 3 != 0 || f.iter().any(|x| !x.is_finite()) {
+        return Err(to_typescript("a face is whole points with finite coordinates"));
+    }
+    let count = f.len() / 3;
+    let p = |i: usize| [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
+    let mut n = [0.0f64; 3];
+    for i in 0..count {
+        let a = p(i);
+        let b = p((i + 1) % count);
+        n = [n[0] + (a[1] - b[1]) * (a[2] + b[2]), n[1] + (a[2] - b[2]) * (a[0] + b[0]), n[2] + (a[0] - b[0]) * (a[1] + b[1])];
+    }
+    Ok(js::hypot3(n[0], n[1], n[2]) / 2.0)
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
+        // roofTopArea(faces): the faces' areas summed in order (roof.ts's dormerRoofArea over the dormers' roof faces)
+        11 => {
+            let list = match input.at(0) {
+                Value::Arr(a) => a,
+                _ => return Err(to_typescript("the faces are a list")),
+            };
+            let mut total = 0.0;
+            for f in list {
+                let v = f.nums().ok_or_else(|| to_typescript("a face is a list of numbers"))?;
+                total += face_area(&v)?;
+            }
+            Ok(Value::Num(total))
+        }
         // roofOutline(points)
         1 => Ok(pt_list(&outline_clean(&points(input.at(0))?))),
         // sweepEdges(outline, speed, stops): { sweeps, ridges }, or null

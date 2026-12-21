@@ -5,7 +5,7 @@
 // as the Path's corners are: edge n runs from corner n to the next corner.
 
 import type { Pt, RecordValue } from "@rodeo.build/vwx";
-import { buildRoof, eaveHeightFor, eaveTopFor, roofProblem, type EaveProfile, type Roof, type RoofSpec } from "@rodeo.build/building/roofShapes";
+import { buildRoof, eaveHeightFor, eaveTopFor, roofProblem, roofTopArea, type EaveProfile, type Roof, type RoofSpec } from "@rodeo.build/building/roofShapes";
 import { buildDormers, parseDormers, siteOf, type DormerBuild, type DormerRoof, type DormerSite } from "../dormers.ts";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, hidden, info, length, material, number, text, type BuildingKind, type Values } from "../kind.ts";
@@ -211,19 +211,6 @@ function dormersFor(v: Values, s: Setup, bare: Roof): DormerBuild | string {
   return buildDormers(rows, sites, under);
 }
 
-/** The area of a planar face, in mm2. */
-function faceArea(f: Face): number {
-  const p = (i: number): number[] => [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
-  let n = [0, 0, 0];
-  const count = f.length / 3;
-  for (let i = 0; i < count; i++) {
-    const a = p(i);
-    const b = p((i + 1) % count);
-    n = [n[0] + (a[1] - b[1]) * (a[2] + b[2]), n[1] + (a[2] - b[2]) * (a[0] + b[0]), n[2] + (a[0] - b[0]) * (a[1] + b[1])];
-  }
-  return Math.hypot(n[0], n[1], n[2]) / 2;
-}
-
 export const roof: BuildingKind = {
   name: "Rodeo Roof",
   label: "Roof",
@@ -316,8 +303,7 @@ export const roof: BuildingKind = {
     const dormerMaterial: Record<string, string> = { "Dormer Roof": covering, "Dormer Wall": v.text("DormerWallMat"), "Dormer Window": "Aluminium Black", "Dormer Glass": "Glass" };
     if (typeof dormers === "string") return { plan: [], solids: [] };
     for (const [role, faces] of Object.entries(dormers.parts)) if (faces.length) solids.push({ role, material: dormerMaterial[role], faces });
-    let dormerRoofArea = 0;
-    for (const f of dormers.roofTop) dormerRoofArea += faceArea(f);
+    const dormerRoofArea = roofTopArea(dormers.roofTop);
 
     // the fascia and gutter hang outside the eave edges, which are the edges that aren't gables
     const top = bare.eaveTop;

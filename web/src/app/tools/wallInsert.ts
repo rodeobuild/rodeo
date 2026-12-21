@@ -3,7 +3,7 @@
 // The side clicked is the side it opens to. Create Similar Object copies a door's or window's settings into the tool.
 
 import type { ObjectInfo, Pt, RecordValue } from "@rodeo.build/vwx";
-import { DOOR_CONFIGS, WINDOW_CONFIGS, type Pt as PlanPt } from "@rodeo.build/building/doorWindowShapes";
+import { arcPoints, DOOR_CONFIGS, WINDOW_CONFIGS, type Pt as PlanPt } from "@rodeo.build/building/doorWindowShapes";
 import { buildFrom, DOOR, getterOf, type Kind } from "../doorWindowDraw.ts";
 import { placeInWall } from "../doorWindow.ts";
 import { placeInCurvedWall, previewInCurvedWall, toWorld } from "../../features/building/curvedDoors.ts";
@@ -205,13 +205,7 @@ export class WallInsertTool extends BaseTool {
       strokeScreen(g, [map({ x: x0, y: -half }), map({ x: x1, y: -half }), map({ x: x1, y: half }), map({ x: x0, y: half })], true);
       for (const p of drawn.plan) {
         if (p.arc) {
-          const a = p.arc;
-          const pts: PlanPt[] = [];
-          for (let k = 0; k <= ARC_STEPS; k++) {
-            const th = ((a.start + (a.sweep * k) / ARC_STEPS) * Math.PI) / 180;
-            pts.push({ x: a.centre.x + a.radius * Math.cos(th), y: a.centre.y + a.radius * Math.sin(th) });
-          }
-          strokeScreen(g, pts.map(map), false);
+          strokeScreen(g, arcPoints(p.arc, ARC_STEPS).map(map), false);
         } else {
           strokeScreen(g, p.points.map(map), p.closed);
         }
