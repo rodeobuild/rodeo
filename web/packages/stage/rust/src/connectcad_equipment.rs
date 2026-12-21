@@ -9,8 +9,9 @@
 //! - hitEquipment (5702): each item's placement and depth, 5 numbers each (x, y, angle, width, depth) and then its frame
 //!   flag (1 for a rack frame), then the point (x, y). Gives the index of the item the point is on (the smallest, a frame
 //!   losing to an item in it), or -1.
-//! - ringsOf (5703): each item's placement and depth, 5 numbers each as above. Gives the 8 numbers of its outline in plan
-//!   (the four corners, from its front-left, through toWorld).
+//! - ringsOf (5703): each item's placement, the cosine and sine of its angle (the TypeScript's Math.cos and Math.sin of
+//!   angle * PI / 180), its width and depth, 6 numbers each. Gives the 8 numbers of its outline in plan (the four corners,
+//!   from its front-left, through toWorld).
 //! - belowRack (5704): the units of the items below a rack, each one's lowest unit, as numbers. Gives the least of them
 //!   and 0 (Math.min(0, ...)).
 
@@ -38,16 +39,21 @@ pub fn free_skipping(taken: &[f64], query: &[f64], skip: usize) -> f64 {
     let (u, units, half) = (query[0], query[1], query[2] != 0.0);
     let mut count = 0usize;
     let mut first = (0.0, 0.0, false);
-    for t in 0..taken.len() / 3 {
+    // the runs as triples read in order (no index check per number)
+    for (t, run) in taken.chunks_exact(3).enumerate() {
         if t == skip {
             continue;
         }
-        let (tu, tunits, thalf) = (taken[3 * t], taken[3 * t + 1], taken[3 * t + 2] != 0.0);
+        let (tu, tunits, thalf) = (run[0], run[1], run[2] != 0.0);
         if tu >= 1.0 && tu < u + units && u < tu + tunits {
             if count == 0 {
                 first = (tu, tunits, thalf);
             }
             count += 1;
+            // the answer is settled once a second run is hit, or the first one when no half-width run may be let by
+            if count >= 2 || !half {
+                break;
+            }
         }
     }
     if count == 0 || (half && count == 1 && first.2 && first.0 == u) {
@@ -115,21 +121,27 @@ pub fn hit_held(items: &[f64], p: (f64, f64)) -> f64 {
 
 /** ringsOf: each item's outline in plan, 8 numbers each: the corners (-w, 0), (w, 0), (w, d), (-w, d) through toWorld */
 fn rings_of(items: &[f64]) -> Vec<f64> {
+    let mut out = Vec::new();
+    rings_into(items, &mut out);
+    out
+}
+
+/// ringsOf's outline numbers, appended to `out` (8 a item).
+fn rings_into(items: &[f64], out: &mut Vec<f64>) {
     let n = items.len() / 6;
-    let mut out = Vec::with_capacity(8 * n);
-    for i in 0..n {
-        let (ax, ay, angle, width, depth) = (items[6 * i], items[6 * i + 1], items[6 * i + 2], items[6 * i + 3], items[6 * i + 4]);
+    // the answer made full size once and written by index (a push per number cost a capacity check each)
+    out.clear();
+    out.resize(8 * n, 0.0);
+    // the cosine and sine of each item's angle come from the TypeScript (the same Math calls toWorld makes), so the module
+    // asks the engine for none: the engine's trig crossing was most of the call
+    for (item, o) in items.chunks_exact(6).zip(out.chunks_exact_mut(8)) {
+        let (ax, ay, c, s, width, depth) = (item[0], item[1], item[2], item[3], item[4], item[5]);
         let w = width / 2.0;
-        // toWorld's cos and sin of the item's angle, asked of the engine once for the four corners (the same values: to_world
-        // takes them from the same calls)
-        let t = (angle * std::f64::consts::PI) / 180.0;
-        let (c, s) = (js::cos(t), js::sin(t));
-        for (qx, qy) in [(-w, 0.0), (w, 0.0), (w, depth), (-w, depth)] {
-            out.push(ax + qx * c - qy * s);
-            out.push(ay + qx * s + qy * c);
+        for (k, (qx, qy)) in [(-w, 0.0), (w, 0.0), (w, depth), (-w, depth)].into_iter().enumerate() {
+            o[2 * k] = ax + qx * c - qy * s;
+            o[2 * k + 1] = ay + qx * s + qy * c;
         }
     }
-    out
 }
 
 /** belowRack: the least of 0 and each item's lowest unit */
@@ -144,6 +156,11 @@ pub fn below_rack(units: &[f64]) -> f64 {
  * answers 1 or 0. Each answers what 5702 and 5701 would, encoded as said; -1 when the key is not held. */
 pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
     match own {
+        // ringsOf (5703): the items' six numbers each, the outline's eight numbers each written into the answer
+        3 if input.len() % 6 == 0 => {
+            rings_into(input, out);
+            true
+        }
         7 if input.len() == 3 => {
             let got = held_lists::with(input[0], |items| hit_held(items, (input[1], input[2])) + 1.0);
             out.push(got.unwrap_or(held_lists::NOT_HELD));
