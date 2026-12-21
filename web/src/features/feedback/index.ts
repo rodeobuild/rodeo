@@ -11,12 +11,12 @@ import { h } from "../../app/dom.ts";
 import { registerMenu, registerUrlHandler, registerWelcome } from "../../app/ext.ts";
 import type { Row } from "../../app/menu.ts";
 import { currentUser } from "../../platform/api.ts";
-import { config, onConfig } from "../account/config.ts";
-import { openFeedback } from "./report.ts";
+import { onConfig } from "../account/config.ts";
+import { openFeedback, reportsOpen } from "./report.ts";
 
 registerMenu("Help", () => {
   // with no server to send to the rows stay, greyed, and say why
-  if (!config()) {
+  if (!reportsOpen()) {
     const why = "Reports go to the Rodeo server, which isn't reachable here";
     return [
       { label: "Report a Bug…", enabled: () => false, why: () => why, run: () => {} },
@@ -42,7 +42,7 @@ function feedbackLink(): HTMLElement {
   const link = h("button", { cls: "hub-link", text: "Feedback", hidden: true, attrs: { type: "button" } });
   link.addEventListener("click", () => openFeedback("bug"));
   onConfig(() => {
-    link.hidden = config() === null;
+    link.hidden = !reportsOpen();
   });
   return link;
 }

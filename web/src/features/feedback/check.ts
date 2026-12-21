@@ -4,10 +4,13 @@
 // size) is asked about once on this device; the card goes when answered or closed, and when
 // another drawing comes to the front. The answers are counted (app/visits.ts), so the admin page
 // shows how files went for the people who brought them in, and how many left without answering.
+// A file that looks right is asked for too, once, in the same card: a copy lets the team check that
+// every part of that kind of file comes in, which is how the readers get better while Rodeo is new.
 //
 // A file that could not be read gets a card of its own straight away: why, in a line, and Send
 // file, with an email to be told when it opens. The file and the failure go as a report (the
-// failure filed with others like it, server/src/feedback.ts), and once it is fixed an admin tells
+// failure filed with others like it, server/src/feedback.ts; the card goes and the file shows itself
+// go at the foot of the window until it is in, sending.ts), and once it is fixed an admin tells
 // everyone who waits on it from the admin page's Feedback tab. A file too large to send still
 // lets its sender wait, as long as they give an email.
 
@@ -19,8 +22,9 @@ import { countCheck } from "../../app/visits.ts";
 import { currentUser, feedback } from "../../platform/api.ts";
 import { failureReason, withoutName } from "../../platform/failures.ts";
 import { config } from "../account/config.ts";
-import { onBrought, type Brought } from "./brought.ts";
-import { feedbackContext, feedbackDiagnostics, openFeedback } from "./report.ts";
+import { kindOf, onBrought, type Brought } from "./brought.ts";
+import { feedbackContext, feedbackDiagnostics, openFeedback, reportsOpen } from "./report.ts";
+import { sendFile } from "./sending.ts";
 
 /** time to look at the drawing before being asked */
 const ASK_AFTER_MS = 2500;
@@ -33,11 +37,9 @@ const THANKS_MS = 5000;
 let card: HTMLElement | null = null;
 let showing: Brought | null = null;
 let timer = 0;
-/** stops a failed file's upload when its card goes */
-let sending: AbortController | null = null;
 
 onBrought((b) => {
-  if (!config() || asked(b)) return;
+  if (!reportsOpen() || asked(b)) return;
   window.clearTimeout(timer);
   timer = window.setTimeout(() => show(b), b.error ? 400 : ASK_AFTER_MS);
 });
@@ -75,8 +77,6 @@ function remember(b: Brought): void {
 }
 
 function hide(): void {
-  sending?.abort();
-  sending = null;
   card?.remove();
   card = null;
   showing = null;
@@ -86,8 +86,7 @@ function show(b: Brought): void {
   // moved on to another drawing while waiting
   if (b.session && store.session !== b.session) return;
   const stage = document.getElementById("stage");
-  // a failed file still on its way isn't stopped for the next file's question
-  if (!stage || sending) return;
+  if (!stage) return;
   hide();
   remember(b);
   countCheck(b.error ? "failed" : "asked", b.name, b.error ? failureReason(b.error) : undefined);
@@ -98,6 +97,10 @@ function show(b: Brought): void {
 
   const answer = (how: "ok" | "report" | "closed"): void => {
     countCheck(how, b.name);
+    if (how === "ok" && sendable(b)) {
+      askForCopy(b);
+      return;
+    }
     hide();
     if (how === "report") openFeedback("bug", { about: b });
   };
@@ -122,13 +125,78 @@ function show(b: Brought): void {
   stage.append(card);
 }
 
+/** Whether `b`'s bytes can go with a report: in hand, and no larger than the server takes. */
+function sendable(b: Brought): boolean {
+  return b.size > 0 && b.size <= (config()?.maxUploadBytes ?? Infinity);
+}
+
+/**
+ * The card again, once a file is said to look right: may the team have a copy? One click sends it
+ * (as a report of its own, with the details a bug report has), and it shows itself go (sending.ts).
+ */
+function askForCopy(b: Brought): void {
+  if (!card) return;
+  const send = h("button", { cls: "btn small primary", text: "Send file", attrs: { type: "button" } });
+  const no = h("button", { cls: "btn small", text: "No thanks", attrs: { type: "button" } });
+  const close = h("button", { cls: "icon-btn fb-check-close", text: "×", title: "Close", attrs: { type: "button", "aria-label": "Close" } });
+  const note = h("p", { cls: "fb-check-error", hidden: true, attrs: { role: "alert" } });
+  no.addEventListener("click", hide);
+  close.addEventListener("click", hide);
+  send.addEventListener("click", () => {
+    send.disabled = true;
+    no.disabled = true;
+    send.textContent = "Sending…";
+    note.hidden = true;
+    feedback
+      .send({
+        kind: "other",
+        message: `Looks right: ${b.name}\n\nSent so the team can check every part of it comes in.`,
+        email: null,
+        context: feedbackContext(b),
+        diagnostics: feedbackDiagnostics(),
+        attach: { screenshot: false, file: { name: b.name, size: b.size } },
+        failure: null,
+        website: "",
+      })
+      .then((sent) => {
+        if (sent.token && !sent.fileRefused) {
+          sendFile({ sent, name: b.name, bytes: b.file, thanks: "Thanks, it's with us." });
+          if (showing === b) hide();
+          return;
+        }
+        // the server took the words but not the file (larger than it takes): say so, then go
+        card?.replaceChildren(h("p", { cls: "fb-check-text", text: `Thanks. ${sent.fileRefused ?? "The file couldn't be sent"}.` }));
+        window.setTimeout(() => {
+          if (showing === b) hide();
+        }, THANKS_MS);
+      })
+      .catch((err: unknown) => {
+        note.textContent = errorMessage(err);
+        note.hidden = false;
+        send.disabled = false;
+        no.disabled = false;
+        send.textContent = "Send file";
+      });
+  });
+  const title = "Thanks! Can we have a copy?";
+  card.setAttribute("aria-label", title);
+  card.replaceChildren(
+    h("div", { cls: "fb-check-head" }, h("h2", { cls: "fb-check-title", text: title }), close),
+    h("p", { cls: "fb-check-text", text: `It helps us check every part of ${kindOf(b.name) === "file" ? "it" : `${kindOf(b.name)} files`} comes in.` }),
+    note,
+    h("div", { cls: "fb-check-actions" }, send, no),
+    h("p", { cls: "fb-check-fine", text: "Only the Rodeo team sees the file. It's deleted after 90 days." }),
+  );
+}
+
 /** Why a file didn't open, in a line, from what the reader said; the toast has the whole of it. */
 export function shortReason(error: string): string {
   const year = /saved by Vectorworks (\d{4}), which Rodeo can't read yet/.exec(error)?.[1];
   if (year) return `Rodeo can't read Vectorworks ${year} files yet.`;
   const reader = /Rodeo's (.+?) reader stopped on this file/.exec(error)?.[1];
   if (reader) return `Rodeo's ${reader} reader stopped on it.`;
-  if (/isn't an Archicad 17 or later file|saved by Archicad \d/.test(error)) return "Rodeo can't read files from before Archicad 17 yet.";
+  if (/trial copy of Archicad/i.test(error)) return "A trial copy of Archicad saved it, and only that copy can open it.";
+  if (/isn't an Archicad 17 or later file|saved by Archicad \d/i.test(error)) return "Rodeo can't read files from before Archicad 17 yet.";
   if (/^Rodeo can't open /.test(error)) return "Rodeo can't open this kind of file yet.";
   return "Send it and we'll find out why.";
 }
@@ -180,9 +248,10 @@ function showFailed(stage: HTMLElement, b: Brought, error: string): void {
   });
   sync();
 
-  const thanks = (told: boolean): void => {
+  const thanks = (told: boolean, refused: string | null = null): void => {
     const done = h("p", { cls: "fb-check-text", text: told ? "Thanks. We'll email you when it opens." : "Thanks, it's with us." });
-    body.replaceChildren(done);
+    // the report is kept but not the file: larger than the server takes (the app signed out can't know how large that is)
+    body.replaceChildren(done, ...(refused ? [h("p", { cls: "fb-check-fine", text: `${refused}.` })] : []));
     window.setTimeout(() => {
       if (showing === b) hide();
     }, THANKS_MS);
@@ -197,8 +266,6 @@ function showFailed(stage: HTMLElement, b: Brought, error: string): void {
     }
     say(null);
     countCheck("report", b.name);
-    const stop = new AbortController();
-    sending = stop;
     send.disabled = true;
     email.disabled = true;
     send.textContent = "Sending…";
@@ -216,14 +283,13 @@ function showFailed(stage: HTMLElement, b: Brought, error: string): void {
       });
       saved = true;
       if (withFile && sent.token && !sent.fileRefused) {
-        await feedback.file(sent, b.file, (n, total) => (send.textContent = `Sending… ${Math.floor((n / total) * 100)}%`), stop.signal);
+        // the card goes; the file shows itself go at the foot of the window until it is in, and thanks then
+        sendFile({ sent, name: b.name, bytes: b.file, thanks: address ? "Thanks. We'll email you when it opens." : "Thanks, it's with us." });
+        if (showing === b) hide();
+        return;
       }
-      if (stop.signal.aborted) return;
-      sending = null;
-      thanks(address !== "");
+      thanks(address !== "", withFile ? sent.fileRefused : null);
     } catch (err) {
-      if (stop.signal.aborted) return;
-      sending = null;
       if (saved) {
         // the report and the email arrived; only the file didn't
         thanks(address !== "");

@@ -2,7 +2,8 @@
 // The title is the front drawing's file name ("Rodeo" with nothing open); the mark shows while any
 // open drawing has unsaved changes. The shell never closes the window by itself: when the user asks
 // to, it sends "close", and the page either closes it or asks first, discarding the unsaved changes
-// only when the user says so. In a browser there is no shell, and nothing here runs.
+// only when the user says so; it asks too while something is still on its way (holdLeave: a report's
+// file being sent). In a browser there is no shell, and nothing here runs.
 
 import type { EditSession } from "@rodeo.build/vwx";
 import { shell } from "../platform/shell.ts";
@@ -40,6 +41,16 @@ export function installShellWindow(deps: ShellWindowDeps): void {
   let asking = false;
   settle = async (leave) => {
     if (asking) return false;
+    const busy = [...holds].map((why) => why()).filter((t): t is string => t !== null);
+    if (busy.length > 0) {
+      asking = true;
+      try {
+        const go = leave === "restart" ? "Restart" : "Close";
+        if (!(await confirmDialog("Still sending", `${busy.join(" ")} ${go} anyway?`, `${go} Anyway`))) return false;
+      } finally {
+        asking = false;
+      }
+    }
     const dirty = deps.sessions().filter((s) => s.dirty);
     if (dirty.length === 0) return true;
     asking = true;
@@ -67,6 +78,18 @@ export function installShellWindow(deps: ShellWindowDeps): void {
 }
 
 let quit: (() => void) | null = null;
+
+const holds = new Set<() => string | null>();
+
+/**
+ * Something that should finish before the desktop app goes (a report's file on its way): `why` says
+ * what, in a sentence, or null while nothing is. Closing or restarting then asks first. Returns what
+ * stops it. A browser tab asks through beforeunload instead (its caller's own).
+ */
+export function holdLeave(why: () => string | null): () => void {
+  holds.add(why);
+  return () => holds.delete(why);
+}
 
 /** File > Quit in the desktop app: closes the window as its close button does, asking about unsaved changes. False in a browser, where there is no window of Rodeo's own to close. */
 export function quitShell(): boolean {

@@ -7,7 +7,9 @@
 // the sender leaves them on, a screenshot and the file it is about. Those follow the report: its
 // answer gives a token good for an hour, the screenshot goes in one PUT and the file in parts
 // (PUT /api/feedback/:id/file?offset=n, as uploads.ts takes drawings), so a large drawing gets
-// past Cloudflare's 100 MB a request without the sender having to sign in. Attachments are kept
+// past Cloudflare's 100 MB a request without the sender having to sign in. What is on its way is
+// kept on disk (DATA_DIR/feedback-uploads, which a restart leaves alone, unlike DATA_DIR/tmp), so a
+// file still arriving when the server is redeployed carries on from where it got to. Attachments are kept
 // for 90 days, and all of them together at most FEEDBACK_FILES_MAX; past that a report goes
 // without its file. Admins, or a script with REPORTS_TOKEN (server/scripts/feedback.ts), fetch
 // them from /api/admin/feedback/:id/screenshot and /file.
@@ -17,8 +19,8 @@
 // gave an email, waits to hear that it opens; once it is fixed an admin tells everyone waiting on
 // that failure in one go (POST /api/admin/feedback/notify), which marks the group's reports done.
 
-import { createWriteStream } from "node:fs";
-import { rm, truncate } from "node:fs/promises";
+import { createWriteStream, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { readdir, readFile, rm, stat, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -92,10 +94,83 @@ interface Pending {
   readonly token: string;
   touched: number;
   screenshot: boolean;
+  /** `size` is what has arrived, as last read from the part file's length on disk */
   file: { readonly tmp: string; readonly total: number; size: number; busy: boolean } | null;
 }
 
 const pending = new Map<string, Pending>();
+
+/**
+ * Where a report's file waits while its parts arrive (<id>.part), with what may still come and its
+ * token (<id>.json). Not DATA_DIR/tmp, which start-up empties: a file part way there when the server
+ * restarts carries on with the new one, and through a deploy the old server and the new one read
+ * the same files.
+ */
+function uploadsDir(): string {
+  return join(config.dataDir, "feedback-uploads");
+}
+
+function partPath(id: string): string {
+  return join(uploadsDir(), `${id}.part`);
+}
+
+function statePath(id: string): string {
+  return join(uploadsDir(), `${id}.json`);
+}
+
+/** Writes down what may still arrive for `id`, so another server (a restart, a deploy) can take it. */
+async function keepPending(id: string, p: Pending): Promise<void> {
+  await writeFile(statePath(id), JSON.stringify({ token: p.token, screenshot: p.screenshot, total: p.file?.total ?? null }));
+}
+
+/** A pending report as the state file on disk says it, or null when there is none (or it is unreadable). */
+function pendingFrom(id: string, text: string): Pending | null {
+  try {
+    const s = JSON.parse(text) as { token?: unknown; screenshot?: unknown; total?: unknown };
+    if (typeof s.token !== "string") return null;
+    const total = typeof s.total === "number" && s.total > 0 ? s.total : null;
+    return { token: s.token, touched: Date.now(), screenshot: s.screenshot === true, file: total ? { tmp: partPath(id), total, size: 0, busy: false } : null };
+  } catch {
+    return null;
+  }
+}
+
+/** What has arrived of a file: the part file's length (none yet: 0). */
+async function arrived(tmp: string): Promise<number> {
+  try {
+    return (await stat(tmp)).size;
+  } catch {
+    return 0;
+  }
+}
+
+/** What may still arrive for `id`: held here, or written down by this server or another before. */
+async function pendingOf(id: string): Promise<Pending | undefined> {
+  const held = pending.get(id);
+  if (held) return held;
+  if (!/^[\w-]+$/.test(id)) return undefined;
+  const p = await readFile(statePath(id), "utf8").then((t) => pendingFrom(id, t), () => null);
+  if (!p) return undefined;
+  pending.set(id, p);
+  return p;
+}
+
+/** At start-up: the reports whose attachments were on their way when the server last stopped. */
+function restorePending(): void {
+  mkdirSync(uploadsDir(), { recursive: true });
+  for (const name of readdirSync(uploadsDir())) {
+    if (!name.endsWith(".json")) continue;
+    const id = name.slice(0, -5);
+    let text = "";
+    try {
+      text = readFileSync(statePath(id), "utf8");
+    } catch {
+      continue;
+    }
+    const p = pendingFrom(id, text);
+    if (p) pending.set(id, p);
+  }
+}
 
 function parseKind(v: unknown): FeedbackKind {
   if (!KINDS.includes(v as FeedbackKind)) fail(400, "kind must be bug, idea or other");
@@ -245,13 +320,19 @@ function requireReader(c: Context): UserRow | null {
 }
 
 /** The report's attachments still to come, for the sender holding its token. */
-function ownPending(c: Context): { id: string; p: Pending } {
+async function ownPending(c: Context): Promise<{ id: string; p: Pending }> {
   const id = c.req.param("id") ?? "";
-  const p = pending.get(id);
+  const p = await pendingOf(id);
   const token = c.req.header("x-feedback-token") ?? "";
   if (!p || !token || !safeEqual(token, p.token)) fail(404, "That report no longer takes attachments", "not_found");
   p.touched = Date.now();
   return { id, p };
+}
+
+/** Nothing more is to come for `id`: forgets it, here and on disk. */
+async function settled(id: string): Promise<void> {
+  pending.delete(id);
+  await rm(statePath(id), { force: true });
 }
 
 /** What files sent with reports take now, kept and on their way. */
@@ -270,10 +351,9 @@ function fileRefusal(size: number): string | null {
 }
 
 async function dropPending(id: string): Promise<void> {
-  const p = pending.get(id);
-  if (!p) return;
   pending.delete(id);
-  if (p.file) await rm(p.file.tmp, { force: true });
+  await rm(statePath(id), { force: true });
+  await rm(partPath(id), { force: true });
 }
 
 async function removeBlobs(...ids: (string | null)[]): Promise<void> {
@@ -284,6 +364,13 @@ async function removeBlobs(...ids: (string | null)[]): Promise<void> {
 export async function sweepFeedback(): Promise<void> {
   const stale = Date.now() - PENDING_FOR;
   for (const [id, p] of pending) if (!p.file?.busy && p.touched < stale) await dropPending(id);
+  // left on disk by a server that stopped (a deploy) and not asked for since: by when they last changed
+  for (const name of await readdir(uploadsDir()).catch(() => [] as string[])) {
+    const id = name.replace(/\.(json|part)$/, "");
+    if (id === name || pending.has(id)) continue;
+    const changed = await stat(join(uploadsDir(), name)).then((s) => s.mtimeMs, () => 0);
+    if (changed < stale) await dropPending(id);
+  }
   const old = all<{ id: string; screenshot_blob: string | null; file_blob: string | null }>(
     "SELECT id, screenshot_blob, file_blob FROM feedback WHERE created_at <= ? AND (screenshot_blob IS NOT NULL OR file_blob IS NOT NULL)",
     inMs(-KEEP_ATTACHMENTS),
@@ -303,6 +390,7 @@ function pictureType(head: Buffer): string | null {
 
 export function registerFeedback(app: Hono): void {
   backfillFailures();
+  restorePending();
   app.post("/api/feedback", async (c) => {
     const body = await readJson(c, 160 * 1024);
     const user = currentUser(c);
@@ -353,12 +441,9 @@ export function registerFeedback(app: Hono): void {
     let token: string | null = null;
     if (screenshot || file) {
       token = newToken();
-      pending.set(id, {
-        token,
-        touched: Date.now(),
-        screenshot,
-        file: file && { tmp: join(config.tmpDir, `feedback-${id}`), total: file.size, size: 0, busy: false },
-      });
+      const p: Pending = { token, touched: Date.now(), screenshot, file: file && { tmp: partPath(id), total: file.size, size: 0, busy: false } };
+      pending.set(id, p);
+      await keepPending(id, p);
     }
     const attached = [...(screenshot ? ["a screenshot"] : []), ...(file ? [`${file.name} (${formatBytes(file.size)})`] : [])];
     notifyAdmins(kind, message, email, user?.name ?? null, context, diagnostics, attached);
@@ -367,7 +452,7 @@ export function registerFeedback(app: Hono): void {
   });
 
   app.put("/api/feedback/:id/screenshot", async (c) => {
-    const { id, p } = ownPending(c);
+    const { id, p } = await ownPending(c);
     if (!p.screenshot) fail(409, "This report's screenshot has arrived already", "conflict");
     const got = await receiveBody(c.req.raw, MAX_SCREENSHOT, "The screenshot");
     if (!pictureType(await headBytes(got.tmp, 8))) {
@@ -377,22 +462,26 @@ export function registerFeedback(app: Hono): void {
     const blob = await commitBlob(got);
     p.screenshot = false;
     run("UPDATE feedback SET screenshot_blob = ? WHERE id = ?", blob, id);
-    if (!p.file) pending.delete(id);
+    if (!p.file) await settled(id);
+    else await keepPending(id, p);
     return c.json({ ok: true });
   });
 
-  app.get("/api/feedback/:id/file", (c) => {
-    const { p } = ownPending(c);
+  app.get("/api/feedback/:id/file", async (c) => {
+    const { p } = await ownPending(c);
     if (!p.file) fail(404, "This report takes no file", "not_found");
+    p.file.size = await arrived(p.file.tmp);
     return c.json({ size: p.file.size, total: p.file.total });
   });
 
   app.put("/api/feedback/:id/file", async (c) => {
-    const { id, p } = ownPending(c);
+    const { id, p } = await ownPending(c);
     const f = p.file;
     if (!f) fail(404, "This report takes no file", "not_found");
     const offset = Number(c.req.query("offset"));
     if (f.busy) fail(409, "A part of this file is arriving already", "conflict");
+    // the file on disk says how far it has got: another server may have taken a part since (a deploy)
+    f.size = await arrived(f.tmp);
     if (offset !== f.size) fail(409, `The next part starts at byte ${f.size}`, "offset");
     if (!c.req.raw.body) fail(400, "Nothing was uploaded");
     f.busy = true;
@@ -426,7 +515,8 @@ export function registerFeedback(app: Hono): void {
     const blob = await commitBlob({ tmp: f.tmp });
     p.file = null;
     run("UPDATE feedback SET file_blob = ?, file_received = ? WHERE id = ?", blob, f.size, id);
-    if (!p.screenshot) pending.delete(id);
+    if (!p.screenshot) await settled(id);
+    else await keepPending(id, p);
     return c.json({ size: f.size, total: f.total });
   });
 

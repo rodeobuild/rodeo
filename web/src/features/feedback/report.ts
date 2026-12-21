@@ -5,9 +5,10 @@
 // offers a screenshot of the window (capture.ts) and the file it is about: the one the user
 // opened or imported into the front drawing (brought.ts), else the drawing as it is now. Both
 // start ticked for a bug and unticked for anything else, and the sender sees what goes, the
-// screenshot as a picture. They follow the report once it is saved, the file in parts with its
-// progress on the Send button; closing the dialog then stops the file. The email field starts
-// with the account's address and can be cleared.
+// screenshot as a picture. They follow the report once it is saved: the screenshot at once, then
+// the form closes and the file goes on in parts, showing itself go at the foot of the window until
+// it is in (sending.ts), so closing the form no longer stops it. The email field starts with the
+// account's address and can be cleared.
 
 import { h } from "../../app/dom.ts";
 import { appContext } from "../../app/ext.ts";
@@ -15,12 +16,14 @@ import { browserName, diagnosticsNow, platformName } from "../../app/reports.ts"
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import { currentUser, feedback } from "../../platform/api.ts";
+import { appServer } from "../../platform/shellNet.ts";
 import { withoutName } from "../../platform/failures.ts";
 import type { FeedbackContext, FeedbackDiagnostics, FeedbackKind, ReportValue } from "../../platform/protocol.ts";
 import { config } from "../account/config.ts";
 import { field, footButton, openModal, type Modal } from "../account/dialog.ts";
 import { broughtInto, kindOf, sizeText, type Brought } from "./brought.ts";
 import { captureWorkspace } from "./capture.ts";
+import { sendFile } from "./sending.ts";
 
 const KINDS: readonly { kind: FeedbackKind; label: string; prompt: string }[] = [
   { kind: "bug", label: "Bug", prompt: "What went wrong, and what did you expect?" },
@@ -55,8 +58,17 @@ export interface FeedbackOptions {
 /** The file a report can bring: one the user gave, or the open drawing written out when sent. */
 type Attachable = { readonly name: string; readonly size: number; bytes(): Promise<Blob | Uint8Array | null> };
 
+/**
+ * Whether a report can be sent: with a server, or in an app that names its server. Signed out, the
+ * app asks the server nothing of its own accord (platform/shellNet.ts), so it holds no config; a
+ * report is the person's own doing, and goes all the same.
+ */
+export function reportsOpen(): boolean {
+  return config() !== null || appServer() !== null;
+}
+
 export function openFeedback(kind: FeedbackKind = "bug", options: FeedbackOptions = {}): void {
-  if (!config()) return;
+  if (!reportsOpen()) return;
   const about = options.about ?? broughtInto(store.session);
   let chosen = kind;
   let modal: Modal | null = null;
@@ -232,16 +244,13 @@ export function openFeedback(kind: FeedbackKind = "bug", options: FeedbackOption
       if (picture && sent.token) {
         await feedback.screenshot(sent, picture).catch((err: unknown) => missed.push(`the screenshot (${errorMessage(err)})`));
       }
-      if (bytes && size > 0 && sent.token && !sent.fileRefused) {
-        await feedback
-          .file(sent, bytes, (done, total) => say(`Sending the file… ${Math.floor((done / total) * 100)}%`), stop.signal)
-          .catch((err: unknown) => missed.push(stop.signal.aborted ? "the file, stopped when the form closed" : `the file (${errorMessage(err)})`));
-      } else if (bytes && sent.fileRefused) {
-        missed.push(`the file (${sent.fileRefused})`);
-      }
+      const withBytes = bytes && size > 0 && sent.token && !sent.fileRefused ? bytes : null;
+      if (bytes && sent.fileRefused) missed.push(`the file (${sent.fileRefused})`);
       modal?.close();
       if (missed.length > 0) toast(`Thanks. Your report reached us, but not ${missed.join(" or ")}.`, "info");
-      else toast(chosen === "idea" ? "Thanks for the idea. It's on its way to us." : "Thanks. Your report is on its way to us.", "info");
+      // the file goes on with the form closed, and shows itself go until it is in; its card says thanks
+      if (withBytes) sendFile({ sent, name: file!.name, bytes: withBytes, thanks: "Thanks. Your report and the file are with us." });
+      else if (missed.length === 0) toast(chosen === "idea" ? "Thanks for the idea. It's on its way to us." : "Thanks. Your report is on its way to us.", "info");
     } catch (err) {
       if (saved) toast(`Thanks. Your report reached us, but what came with it didn't: ${errorMessage(err)}`, "info");
       else modal?.error(errorMessage(err));

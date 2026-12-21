@@ -217,6 +217,12 @@
   margin-bottom: 2px;
 }
 
+/* a file that didn't open is said in a toast too, which can be as wide as the window's middle: the
+   card sits over the message stack (styles.css .toasts, 50) so Send file is never under it */
+.fb-check.failed {
+  z-index: 51;
+}
+
 /* over the start page (welcome.css, z-index 4 in the drawing's box): in the page's lower corner,
    clear of what starts work at its top */
 .fb-check.over-start {
@@ -236,6 +242,74 @@
     right: 12px;
     width: auto;
   }
+}
+
+/* ---- a report's file on its way (sending.ts), in the message stack at the foot -------- */
+
+.toast.notice.fb-sending {
+  display: grid;
+  gap: 8px;
+  width: min(340px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 12px;
+}
+
+.fb-sending-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fb-sending-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--fw-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fb-sending-pct {
+  flex: none;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-sending-bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--fill-strong);
+}
+
+.fb-sending-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s ease-out;
+}
+
+.fb-sending.stopped .fb-sending-fill {
+  background: var(--danger);
+}
+
+.fb-sending-note {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.fb-sending-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* the thanks: one line, like a passing message */
+.toast.notice.fb-sending.sent {
+  padding: 8px 12px;
 }
 
 /* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this

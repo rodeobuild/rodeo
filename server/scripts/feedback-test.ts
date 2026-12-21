@@ -152,9 +152,9 @@ try {
   const later = (await (await call("GET", "/api/admin/feedback", undefined, script)).json()) as { feedback: { id: string; file: unknown }[] };
   assert.deepEqual(later.feedback.find((f) => f.id === roomy.id)!.file, { name: "a.vwx", size: 90 * MB, received: MB });
   assert.equal((await call("GET", `/api/admin/feedback/${roomy.id}/file`, undefined, script)).status, 404, "half a file isn't offered");
-  assert.ok(readdirSync(join(data, "tmp")).includes(`feedback-${roomy.id}`));
+  assert.ok(readdirSync(join(data, "feedback-uploads")).includes(`${roomy.id}.part`), "what arrived waits outside tmp, which start-up empties");
   assert.equal((await call("DELETE", `/api/admin/feedback/${roomy.id}`, undefined, script)).status, 200);
-  assert.ok(!readdirSync(join(data, "tmp")).includes(`feedback-${roomy.id}`), "its part is gone");
+  assert.ok(!readdirSync(join(data, "feedback-uploads")).some((n) => n.startsWith(roomy.id)), "its part is gone");
   assert.equal((await call("PUT", `/api/feedback/${roomy.id}/file?offset=${MB}`, part, { "X-Feedback-Token": roomy.token! })).status, 404);
 
   // deleting a whole report removes its blobs
@@ -200,6 +200,12 @@ try {
   assert.equal(rowsSeen.get(legacy.id)!.failure, null, "an old report isn't filed until the server starts");
   assert.equal(rowsSeen.get(sent.id), undefined);
 
+  // a file part way there when the server stops (a deploy)
+  const halfFile = bytes(3 * MB + 5, 11);
+  const half = await sendReport({ attach: { screenshot: true, file: { name: "half.dwg", size: halfFile.length } } }, "10.0.1.8");
+  const halfAuth = { "X-Feedback-Token": half.token! };
+  assert.equal((await call("PUT", `/api/feedback/${half.id}/file?offset=0`, halfFile.subarray(0, 2 * MB), halfAuth)).status, 200);
+
   // the server starts again: the old report is filed under its failure
   const stopped = new Promise((resolve) => server.once("exit", resolve));
   server.kill();
@@ -209,6 +215,17 @@ try {
   await until(() => log.includes("listening"), "the server again");
   rowsSeen = await rowsNow();
   assert.deepEqual(rowsSeen.get(legacy.id)!.failure, { file: "Garage.vwx", error: OLD, group: OLD_GROUP }, "an old report is filed by its details");
+
+  // ...and the half-sent file carries on with the new server, from where it got to
+  assert.deepEqual(await (await call("GET", `/api/feedback/${half.id}/file`, undefined, halfAuth)).json(), { size: 2 * MB, total: halfFile.length }, "what arrived is kept");
+  assert.equal((await call("PUT", `/api/feedback/${half.id}/file?offset=0`, halfFile.subarray(0, MB), halfAuth)).status, 409, "it goes on from there");
+  assert.equal((await call("PUT", `/api/feedback/${half.id}/file?offset=${2 * MB}`, halfFile.subarray(2 * MB), halfAuth)).status, 200);
+  assert.equal((await call("PUT", `/api/feedback/${half.id}/screenshot`, jpeg, halfAuth)).status, 200, "the screenshot it was owed still comes");
+  const whole = await call("GET", `/api/admin/feedback/${half.id}/file`, undefined, script);
+  assert.equal(whole.status, 200);
+  assert.equal(sha(new Uint8Array(await whole.arrayBuffer())), sha(halfFile), "the file is whole, as it was sent");
+  assert.ok(!readdirSync(join(data, "feedback-uploads")).some((n) => n.startsWith(half.id)), "nothing of it is left waiting");
+  assert.equal((await call("GET", `/api/feedback/${half.id}/file`, undefined, halfAuth)).status, 404, "nor taken any more");
 
   const notify = (body: Record<string, unknown>, headers: Record<string, string> = {}): Promise<Response> =>
     call("POST", "/api/admin/feedback/notify", JSON.stringify(body), { "Content-Type": "application/json", ...headers });

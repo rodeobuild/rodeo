@@ -161,6 +161,13 @@ export type Progress = (sent: number, total: number) => void;
 const PART = 8 * 1024 * 1024;
 /** tries for each part, when the line drops or the server is restarting */
 const PART_TRIES = 4;
+/**
+ * A report's file tries for longer: about a minute, which rides out a deploy (the server keeps what
+ * has arrived, server/src/feedback.ts), and the sender isn't waiting on it to go on working.
+ */
+const REPORT_PART_TRIES = 8;
+/** the longest wait between two tries of a part */
+const PART_WAIT_MAX_MS = 16_000;
 
 function megabytes(n: number): string {
   return `${(n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0)} MB`;
@@ -212,14 +219,15 @@ async function sendPart(
   part: Blob | Uint8Array,
   headers: Record<string, string> = {},
   onSent: (sent: number) => void = () => undefined,
+  tries = PART_TRIES,
 ): Promise<number> {
   for (let attempt = 1; ; attempt++) {
     try {
       return (await sendWatched<{ size: number }>("PUT", `${at}?offset=${offset}`, part, headers, onSent)).size;
     } catch (err) {
       const again = err instanceof ApiError && (err.status === 0 || err.status >= 500 || err.status === 409);
-      if (!again || attempt >= PART_TRIES) throw err;
-      await new Promise((resolve) => window.setTimeout(resolve, 1000 * 2 ** (attempt - 1)));
+      if (!again || attempt >= tries) throw err;
+      await new Promise((resolve) => window.setTimeout(resolve, Math.min(PART_WAIT_MAX_MS, 1000 * 2 ** (attempt - 1))));
       // the part may have arrived though its answer didn't
       const { size } = await json<{ size: number }>("GET", at, undefined, headers);
       if (size >= offset + (part instanceof Blob ? part.size : part.length)) return size;
@@ -574,20 +582,23 @@ export const feedback = {
   send: async (f: NewFeedback & { readonly website: string }): Promise<FeedbackSent> => json<FeedbackSent>("POST", "/feedback", f),
   screenshot: async (sent: FeedbackSent, picture: Blob): Promise<void> =>
     void (await request("PUT", `/feedback/${encodeURIComponent(sent.id)}/screenshot`, picture, { "X-Feedback-Token": sent.token ?? "" })),
-  /** Sends a report's file in parts, saying how far it has got; `signal` stops it between parts. */
-  async file(sent: FeedbackSent, bytes: Blob | Uint8Array, onProgress?: Progress, signal?: AbortSignal): Promise<void> {
+  /**
+   * Sends a report's file in parts, saying how far it has got; `signal` stops it between parts. With
+   * `resume`, it asks first how much has arrived and goes on from there (sending again after it stopped).
+   */
+  async file(sent: FeedbackSent, bytes: Blob | Uint8Array, onProgress?: Progress, signal?: AbortSignal, resume = false): Promise<void> {
     const at = `/feedback/${encodeURIComponent(sent.id)}/file`;
     const headers = { "X-Feedback-Token": sent.token ?? "" };
     const size = bytes instanceof Blob ? bytes.size : bytes.length;
-    let done = 0;
-    onProgress?.(0, size);
+    let done = resume ? (await json<{ size: number }>("GET", at, undefined, headers)).size : 0;
+    onProgress?.(done, size);
     while (done < size) {
       signal?.throwIfAborted();
       const from = done;
       // a part's bytes, read first: a desktop file kept on disk (app/shellFiles.ts) is a Blob only to
       // the page, and XHR would send it empty
       const part = bytes instanceof Blob ? new Uint8Array(await bytes.slice(from, from + PART).arrayBuffer()) : bytes.subarray(from, from + PART);
-      done = await sendPart(at, from, part, headers, (n) => onProgress?.(from + n, size));
+      done = await sendPart(at, from, part, headers, (n) => onProgress?.(from + n, size), REPORT_PART_TRIES);
       onProgress?.(done, size);
     }
   },

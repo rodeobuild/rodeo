@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T12:55:00Z",
+    "report-files-get-there",
+    "Files sent with a report get there",
+    `A file sent with a report keeps going after its form closes, with a card at the foot of the window showing how far it has got.
+- Rodeo asks before it closes while a file is still sending. A file that stops part way can be sent again from where it got to.
+- Send file and Report a Bug work in the Mac app when you aren't signed in.
+- When a file looks right, Rodeo asks for a copy so we can check every part of it comes in.`,
+    "filecheck",
+  ),
+  release(
     "2026-12-21T12:50:00Z",
     "archicad-22-24",
     "Archicad 22, 23 and 24 projects",
