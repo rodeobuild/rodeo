@@ -16,7 +16,7 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
 
 - [ ] 🟡 **ConnectCAD equipment placement and rack occupancy** — `web/src/features/theatre/connectcad/equipmentItem.ts` — stage rackShapes (firstFreeUnit, firstFreeSlot, frameFront) — `web/packages/stage/src/rackShapesWasm.check.ts` — TS left: equipmentAt (pointer hit test), takenIn, freeAt, freeUnit, slotsTaken, freeSlot, equipmentSpots, belowRack, placementOf; pointer move and edit; ~200 lines
 - [ ] 🟡 **ConnectCAD schematic hit tests and reports** — `web/src/features/theatre/connectcad/schematic.ts` — stage ccadShapes, circuitRedraw 1508, circuitDrawn 1517, circuitText 1509–1513 — `web/packages/stage/src/circuitRedrawWasm.check.ts` — TS left: deviceAt (socket hit test per pointer move), socketUnder, adapterMoves, hostOf (~80 lines per edit), reportFacts, staleIn, usedSockets; the circuit drawing is routed
-- [ ] ⬜ **DMX patch wizard maps** — `web/src/features/theatre/patch/patch.ts` — — — — conflicts (pairwise overlap), universeMap (512 slots per universe), planPatch, inOrder, numberUnits, numberChannels; every wizard change; ~130 lines
+- [x] ✅ **DMX patch wizard maps** — `web/src/features/theatre/patch/patch.ts` — stage 56 (5601–5605, in `patch_plan.rs`) — `web/packages/stage/src/patchPlanWasm.check.ts` — conflicts 5601, universeMap's used count 5602, planPatch 5603, numberUnits 5604 and numberChannels 5605 (both counters); moved to `stage/src/patchPlan.ts`, the editor file re-exports it; inOrder stays TS (localeCompare sort)
 - [ ] ⬜ **ConnectCAD label sheet layout** — `web/src/features/theatre/connectcad/labelShapes.ts` — — — — labelPlaces, labelMarks, colourDigits, sheetProblems; label export and each preview (QR is routed); ~90 lines
 - [ ] 🟡 **ConnectCAD label export placement** — `web/src/features/theatre/connectcad/labels.ts` — — — — drawLabels page outlines and label rectangles; Create/Export Labels; ~70 lines
 - [ ] ⬜ **ConnectCAD Check Drawing and renumber** — `web/src/features/theatre/connectcad/ccadChecks.ts` — — — — findIssues over devices and circuits, ringAround, grown, repeats, statusRows, labelAt, letters, renumberOrder; ~130 lines
@@ -59,6 +59,11 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
 
 ## Weak points
 
+- Patch wizard (checked 2,000 instruments, warm, best of 3): planPatch 37.5 ms TypeScript against 37.0 module, and
+  numberUnits 42.1 against 42.8: both are the inOrder sort (localeCompare through naturalCompare), which stays
+  TypeScript, so the module part is nothing. conflicts 295 µs against 352 (the pairs cross back as numbers);
+  universeMap's used counts 521 µs in the module, the TypeScript never timed alone. numberUnits and numberChannels are
+  counters: the module adds 1 and the crossing costs more than the loop.
 - DMX patch: patchIssues of 2,000 rows 0.79 ms against 0.56 in TypeScript (the module's events are replayed into Sets in
   TS); freeStart 0.084 against 0.059 (rows cross); universeCells level.
 - Scene transitions: posesAt of 40 pieces 6.7 µs against 3.9; a single overlap of two quads 0.73 µs against 0.30 (the
