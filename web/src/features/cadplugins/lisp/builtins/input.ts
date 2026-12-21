@@ -4,6 +4,7 @@
 // are converted to drawing units here; points typed as text are already in drawing units.
 
 import type { Interp } from "../eval.ts";
+import { transPoint } from "@rodeo.build/geom/lispInput";
 import { fromMm, needUi, sysvar, toMm, type V3 } from "../host.ts";
 import { prin1, princ } from "../printer.ts";
 import { Cons, Ename, LispError, checkArgs, fromArray, int, isTrue, num, point, pointVal, str, toArray, type Val } from "../types.ts";
@@ -347,29 +348,6 @@ function textStep(init: InitState, typed: string): Step {
   return kw ? { k: "keyword", word: kw.returns } : { k: "text", text: typed };
 }
 
-/** The axes of an object coordinate system with normal n, by AutoCAD's arbitrary axis algorithm. */
-function ocsAxes(n: V3): [V3, V3, V3] {
-  const len = Math.hypot(n[0], n[1], n[2]);
-  const nn: V3 = [n[0] / len, n[1] / len, n[2] / len];
-  const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const small = Math.abs(nn[0]) < 1 / 64 && Math.abs(nn[1]) < 1 / 64;
-  const ax0 = cross(small ? [0, 1, 0] : [0, 0, 1], nn);
-  const al = Math.hypot(ax0[0], ax0[1], ax0[2]);
-  const ax: V3 = [ax0[0] / al, ax0[1] / al, ax0[2] / al];
-  return [ax, cross(nn, ax), nn];
-}
-
-function ocsToWorld(p: V3, n: V3): V3 {
-  const [ax, ay, nn] = ocsAxes(n);
-  const at = (i: number): number => ax[i] * p[0] + ay[i] * p[1] + nn[i] * p[2];
-  return [at(0), at(1), at(2)];
-}
-
-function worldToOcs(p: V3, n: V3): V3 {
-  const [ax, ay, nn] = ocsAxes(n);
-  return [p[0] * ax[0] + p[1] * ax[1] + p[2] * ax[2], p[0] * ay[0] + p[1] * ay[1] + p[2] * ay[2], p[0] * nn[0] + p[1] * nn[1] + p[2] * nn[2]];
-}
-
 export function install(it: Interp): void {
   it.def("INITGET", (a, me) => {
     checkArgs(a, 0, 2);
@@ -546,8 +524,7 @@ export function install(it: Interp): void {
     const to = system(a[2]);
     if (a[0] === null) return null;
     const p = point(a[0]);
-    const world = from === null ? p : ocsToWorld(p, from);
-    const out = to === null ? world : worldToOcs(world, to);
+    const out = transPoint(p, from, to);
     return pointVal([out[0], out[1], out[2]]);
   });
 

@@ -15,6 +15,10 @@
 //! module 37 the double line maths (op 3701 foldsBack, op 3702 ringOrder, double_line.rs).
 //! module 42 the Radiance HDR scanline encoder (op 4201 encodeScanline, hdr_scanline.rs).
 //! module 41 the Attribute Mapping tool's 3D maths (ops 4101 frameOf, 4102 coords, 4103 uvOf, 4104 dragChange, 4105 tileFromHit, attrmap3d.rs).
+//! module 61 the CAD plug-in LISP selection tests (ops 6101 windowInside, 6102 windowTouches, 6103 polygonEncloses, 6104 polygonCrosses, 6105 fenceHits, lisp_select.rs).
+//! module 62 the CAD plug-in LISP point input's TRANS (op 6201 transPoint, lisp_trans.rs).
+//! module 63 the CAD plug-in LISP region selection and circumcentre (op 6301 regionFlags, op 6302 circumcentre, lisp_region.rs).
+//! module 64 the CAD plug-in guest polyline's bulged vertices (op 6401 bulgedVertices, guest_bulge.rs).
 
 pub mod align;
 pub mod analysis;
@@ -68,6 +72,10 @@ pub mod double_line;
 pub mod dimension_layout;
 pub mod tool_hits;
 pub mod lisp_commands;
+pub mod lisp_select;
+pub mod lisp_trans;
+pub mod lisp_region;
+pub mod guest_bulge;
 pub mod solid_tools;
 pub mod hdr_scanline;
 pub mod attrmap3d;
@@ -141,6 +149,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         },
         60 => snapgrid::call(own, input),
         90 => trim_plan::call(own, input),
+        61 => lisp_select::call(own, &input),
+        62 => lisp_trans::call(own, &input),
+        63 => lisp_region::call(own, &input),
+        64 => guest_bulge::call(own, &input),
         80 => hatch_lines::call(own, input),
         81 => hatch_lines::call_tiles(own, input),
         _ => Err(format!("no operation {op}")),

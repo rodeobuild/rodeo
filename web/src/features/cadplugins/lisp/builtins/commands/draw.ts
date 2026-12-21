@@ -5,11 +5,11 @@
 import { sysvar, type V3 } from "../../host.ts";
 import { LispError } from "../../types.ts";
 import { arcThrough, arcWithRadius, ringFaces, sweepCcw } from "@rodeo.build/geom/lispCommands";
+import { circumcentre } from "@rodeo.build/geom/lispRegion";
 import {
   Cx,
   add,
   angleRad,
-  circumcentre,
   defCommand,
   degOf,
   dist2,

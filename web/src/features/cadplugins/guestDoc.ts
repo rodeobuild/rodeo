@@ -6,7 +6,10 @@
 // or a tag (SketchUp) is a class here, as the DWG and SketchUp imports make them; a design layer is a
 // "space". No DOM: it runs under Node for the hosts' checks (guestDoc.check.ts).
 
-import { arcBounds, type Affine, type Attributes, type ByClassGroup, type EditSession, type NewShape, type ObjectInfo, type Pt, type VertexKind } from "@rodeo.build/vwx";
+import { arcBounds, type Affine, type Attributes, type ByClassGroup, type EditSession, type NewShape, type ObjectInfo, type Pt } from "@rodeo.build/vwx";
+import { bulgedVertices } from "@rodeo.build/geom/guestBulge";
+
+export { bulgedVertices };
 
 export type V3 = readonly [number, number, number];
 
@@ -148,29 +151,6 @@ export function turnAbout(c: Pt, deg: number): Affine {
   const cos = Math.cos(rad(deg));
   const sin = Math.sin(rad(deg));
   return { a: cos, b: sin, c: -sin, d: cos, e: c.x - c.x * cos + c.y * sin, f: c.y - c.x * sin - c.y * cos };
-}
-
-/** A polyline's points and AutoCAD bulges as Rodeo's vertices: a bulged edge gets a point its arc passes through. */
-export function bulgedVertices(points: readonly V3[], bulges: readonly number[], closed: boolean): { points: Pt[]; vertices: VertexKind[] } {
-  const out: Pt[] = [];
-  const kinds: VertexKind[] = [];
-  const n = points.length;
-  for (let i = 0; i < n; i++) {
-    const p = points[i] as V3;
-    out.push(flat(p));
-    kinds.push("corner");
-    const b = bulges[i] ?? 0;
-    if (Math.abs(b) < EPS || (!closed && i === n - 1)) continue;
-    const q = points[(i + 1) % n] as V3;
-    const dx = q[0] - p[0];
-    const dy = q[1] - p[1];
-    const d = Math.hypot(dx, dy);
-    if (d < EPS) continue;
-    const sag = (b * d) / 2;
-    out.push({ x: (p[0] + q[0]) / 2 + (sag * dy) / d, y: (p[1] + q[1]) / 2 - (sag * dx) / d });
-    kinds.push("through");
-  }
-  return { points: out, vertices: kinds };
 }
 
 export class GuestDoc {
