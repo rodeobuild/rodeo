@@ -1018,7 +1018,7 @@ interface Placed {
  * The strings a flat answer names by index into this list (negative in the answer: -(index + 1)), in the order walls.rs
  * VOCAB gives them.
  */
-const FLAT_VOCAB: readonly string[] = [
+export const FLAT_VOCAB: readonly string[] = [
   "Walls",
   "Floors",
   "Windows",
