@@ -1,6 +1,6 @@
 // The sums behind ConnectCAD's label sheets (connectcad/labelShapes.ts and labels.ts): where each label of a worksheet
 // goes on its page, whether a sheet's labels run off the page or overlap, and the outlines Create Labels draws for each
-// page and label cell. Pure: the formats and rows stay in the editor. The module (stage.wasm module 59, ops 5901 to 5903,
+// page and label cell. Pure: the formats and rows stay in the editor. The module (stage.wasm module 59, ops 5901, 5902 and 5904,
 // rust/src/label_sheet.rs) takes the sheet's numbers; the ...Ts functions are the bodies that run without it.
 
 import { NO_WASM } from "@rodeo.build/format";
@@ -81,62 +81,48 @@ export interface PageOutline {
 }
 
 /** The outlines of `origins.length` pages, each from its origin (x, y), in the order Create Labels draws them. */
-// pageOutlines' fast lane: the sheet's numbers then the origins, and the answer, kept between calls (no array made per call).
-let outlineIn = new Float64Array(64);
-let outlineOut = new Float64Array(256);
+// pageOutlines' axis tables (module 59, op 5904), kept between calls: a whole-numbered sheet's column offsets then its line
+// offsets. The module answers only these; each page's corners are objects the caller hands to the drawing, so they are
+// built here, with the origin added in the TypeScript body's order (bit for bit).
+let outlineIn = new Float64Array(8);
+let outlineAxes = new Float64Array(64);
 
 export function pageOutlines(s: SheetGeometry, origins: readonly { x: number; y: number }[]): PageOutline[] {
-  const len = 12 + 2 * origins.length;
-  if (outlineIn.length < len) outlineIn = new Float64Array(len);
-  const table = outlineIn.subarray(0, len);
-  table[0] = s.across;
-  table[1] = s.down;
-  table[2] = s.left;
-  table[3] = s.offsetX;
-  table[4] = s.top;
-  table[5] = s.offsetY;
-  table[6] = s.hPitch;
-  table[7] = s.vPitch;
-  table[8] = s.labelWidth;
-  table[9] = s.labelHeight;
-  table[10] = s.pageWidth;
-  table[11] = s.pageHeight;
-  for (let k = 0; k < origins.length; k++) {
-    table[12 + 2 * k] = origins[k]!.x;
-    table[13 + 2 * k] = origins[k]!.y;
-  }
-  let got = wasm.fastInto(5903, table, outlineOut);
+  const across = s.across;
+  const down = s.down;
+  if (!(Number.isInteger(across) && across >= 1 && Number.isInteger(down) && down >= 1 && across * down <= 1e6)) return pageOutlinesTs(s, origins);
+  outlineIn[0] = across;
+  outlineIn[1] = down;
+  outlineIn[2] = s.left;
+  outlineIn[3] = s.offsetX;
+  outlineIn[4] = s.top;
+  outlineIn[5] = s.offsetY;
+  outlineIn[6] = s.hPitch;
+  outlineIn[7] = s.vPitch;
+  let got = wasm.fastInto(5904, outlineIn, outlineAxes);
   if (got < 0) return pageOutlinesTs(s, origins);
-  if (got > outlineOut.length) {
-    outlineOut = new Float64Array(got);
-    got = wasm.fastInto(5903, table, outlineOut);
+  if (got > outlineAxes.length) {
+    outlineAxes = new Float64Array(got);
+    got = wasm.fastInto(5904, outlineIn, outlineAxes);
     if (got < 0) return pageOutlinesTs(s, origins);
   }
-  const f = outlineOut;
+  const axes = outlineAxes;
   const out: PageOutline[] = [];
-  let at = 0;
-  for (let k = 0; k < origins.length; k++) {
-    const cells = f[at];
-    at++;
-    const page = quad(f, at);
-    at += 8;
-    const cellRects: { x: number; y: number }[][] = [];
-    for (let c = 0; c < cells; c++) {
-      cellRects.push(quad(f, at));
-      at += 8;
+  for (const o of origins) {
+    // the same sums as pageOutlinesTs: (o.x + left + offsetX) + column offset; o.y - (top + offsetY + line offset)
+    const bx = o.x + s.left + s.offsetX;
+    const cells: { x: number; y: number }[][] = [];
+    for (let l = 0; l < down; l++) {
+      const y = o.y - axes[across + l]!;
+      for (let c = 0; c < across; c++) {
+        const x = bx + axes[c]!;
+        cells.push(rect(x, y, x + s.labelWidth, y - s.labelHeight));
+      }
     }
-    out.push({ page, cells: cellRects });
+    out.push({ page: rect(o.x, o.y, o.x + s.pageWidth, o.y - s.pageHeight), cells });
   }
   return out;
 }
-
-// four corners read straight out of the answer (literal objects: no map, no closure, per corner)
-const quad = (f: Float64Array | number[], at: number): { x: number; y: number }[] => [
-  { x: f[at], y: f[at + 1] },
-  { x: f[at + 2], y: f[at + 3] },
-  { x: f[at + 4], y: f[at + 5] },
-  { x: f[at + 6], y: f[at + 7] },
-];
 
 /** rect in drawLabels: the corners top left, top right, bottom right, bottom left */
 const rect = (x0: number, y0: number, x1: number, y1: number): { x: number; y: number }[] => [

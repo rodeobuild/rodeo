@@ -1,4 +1,4 @@
-// Checks stage.wasm (the Rust in ../rust/src/label_sheet.rs, module 59, ops 5901 to 5903) against labelSheet.ts's
+// Checks stage.wasm (the Rust in ../rust/src/label_sheet.rs, module 59, ops 5901, 5902 and 5904) against labelSheet.ts's
 // TypeScript bodies (labelPlacesTs, sheetFlagsTs, pageOutlinesTs), on seeded made-up sheets: the formats Create Labels
 // has (Avery-like pages, 1 to 4 across and down, odd margins and pitches), sheets whose labels run off the page or overlap,
 // pitches equal to the label, zero and fractional counts of across, down and copies, NaN and infinite counts, copies of 2
@@ -29,7 +29,7 @@ wasm.call = (op, input, options) => {
   if (got !== NO_WASM) moduleAnswers.set(op, (moduleAnswers.get(op) ?? 0) + 1);
   return got;
 };
-// pageOutlines takes the fast lane (fastInto into kept arrays): count its answers too
+// pageOutlines takes the fast lane (fastInto into kept arrays, op 5904): count its answers too
 const routedInto = wasm.fastInto;
 wasm.fastInto = (op, input, out, options) => {
   const k = routedInto(op, input, out, options);
@@ -117,9 +117,9 @@ for (let iter = 0; iter < 400; iter++) {
 }
 
 console.log(`${compared} comparisons, ${placedLabels} label places, ${offPage} sheets off the page, ${overlaps} overlapping, ${cellsDrawn} cells among them, ${failures} differences`);
-const perOp = [5901, 5902, 5903].map((op) => `${op}: ${moduleAnswers.get(op) ?? 0}`).join(", ");
+const perOp = [5901, 5902, 5904].map((op) => `${op}: ${moduleAnswers.get(op) ?? 0}`).join(", ");
 console.log(`module answers by op: ${perOp}`);
-for (const op of [5901, 5902, 5903]) {
+for (const op of [5901, 5902, 5904]) {
   if (!moduleAnswers.get(op)) {
     failures++;
     console.log(`FAIL op ${op} never answered: the module was not compared`);

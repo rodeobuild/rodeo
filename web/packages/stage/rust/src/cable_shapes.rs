@@ -347,14 +347,32 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
 
 /// cableShapes.ts's nearestAlong: the point on the path nearest `p` and how far along it that is.
 fn nearest_along(pts: &[P], closed: bool, p: P) -> (f64, P) {
-    let w = walked(pts, closed);
+    let n = pts.len();
+    let wrap = closed && n > 2;
+    nearest_by(if wrap { n + 1 } else { n }, |k| pts[if k >= n { 0 } else { k }], p)
+}
+
+/// nearest_along over the path's x and y in pairs (the fast lane's input, read in place).
+fn nearest_along_in(xy: &[f64], closed: bool, p: P) -> (f64, P) {
+    let n = xy.len() / 2;
+    let wrap = closed && n > 2;
+    let pt = |k: usize| {
+        let i = if k >= n { 0 } else { k };
+        at(xy[2 * i], xy[2 * i + 1])
+    };
+    nearest_by(if wrap { n + 1 } else { n }, pt, p)
+}
+
+/// nearestAlong over the walked path of `m` points, point k given by `pt` (no copy of the path is made: the fast lane
+/// reads its numbers in place). The same steps in the same order as the TypeScript body.
+fn nearest_by(m: usize, pt: impl Fn(usize) -> P, p: P) -> (f64, P) {
     let mut best_d = 0.0;
-    let mut best_at = w[0];
+    let mut best_at = pt(0);
     let mut best_gap = f64::INFINITY;
     let mut run = 0.0;
-    for i in 1..w.len() {
-        let a = w[i - 1];
-        let b = w[i];
+    for i in 1..m {
+        let a = pt(i - 1);
+        let b = pt(i);
         let len = dist(a, b);
         let t = if len > 0.0 {
             js::max(0.0, js::min(1.0, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (len * len)))
@@ -450,8 +468,13 @@ pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
             if !(n >= 0.0) || input.len() as f64 != 1.0 + 2.0 * n {
                 return false;
             }
-            let pts: Vec<P> = (0..n as usize).map(|k| at(input[1 + 2 * k], input[2 + 2 * k])).collect();
-            out.push(path_length(&pts));
+            // the same sum as path_length, read straight from the input (no path made)
+            let n = n as usize;
+            let mut total = 0.0;
+            for k in 1..n {
+                total += dist(at(input[2 * k - 1], input[2 * k]), at(input[1 + 2 * k], input[2 + 2 * k]));
+            }
+            out.push(total);
             true
         }
         4 => {
@@ -460,10 +483,9 @@ pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
                 return false;
             }
             let n = n as usize;
-            let pts: Vec<P> = (0..n).map(|k| at(input[1 + 2 * k], input[2 + 2 * k])).collect();
             let closed = input[1 + 2 * n] != 0.0;
             let p = at(input[2 + 2 * n], input[3 + 2 * n]);
-            let (d, q) = nearest_along(&pts, closed, p);
+            let (d, q) = nearest_along_in(&input[1..1 + 2 * n], closed, p);
             out.extend_from_slice(&[d, q.x, q.y]);
             true
         }

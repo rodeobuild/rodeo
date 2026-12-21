@@ -1,5 +1,5 @@
 //! stage/src/labelSheet.ts's sheet sums, step for step (the same float operations in the same order as the TypeScript
-//! bodies, which still run without stage.wasm as labelPlacesTs and so on): module 59, ops 5901 to 5903.
+//! bodies, which still run without stage.wasm as labelPlacesTs and so on): module 59, ops 5901, 5902 and 5904.
 //!
 //! The formats and the worksheets' rows stay in TypeScript: what crosses is the sheet's numbers. A count the TypeScript
 //! takes with `whole` (at least 1, rounded; 1 for a non-finite count) is taken the same way here.
@@ -8,9 +8,9 @@
 //!   Gives 4 numbers a label place: its row, its page, its x and its y.
 //! - sheetFlags (5902): across, down, left, offsetX, top, offsetY, hPitch, vPitch, labelWidth, labelHeight, pageWidth,
 //!   pageHeight (as the sheet holds them). Gives 2 flags: 1 when a label runs off the page, 1 when two labels overlap.
-//! - outlinePoints (5903): across, down (as held), left, offsetX, top, offsetY, hPitch, vPitch, labelWidth, labelHeight,
-//!   pageWidth, pageHeight, then each page's origin x and y. Gives, per page, its cell count, then the page's four corners
-//!   and each label cell's four corners, 2 numbers each, in the order drawLabels adds them.
+//! - outlineSteps (5904, the fast lane only): across, down, left, offsetX, top, offsetY, hPitch, vPitch (whole, at least 1
+//!   for the counts). Gives the column offsets (across numbers, c * hPitch) then the line offsets (down numbers,
+//!   (top + offsetY) + l * vPitch); pageOutlines adds each page's origin to them in the TypeScript's order.
 
 use rodeo_format::js;
 use rodeo_format::Value;
@@ -60,35 +60,20 @@ fn sheet_flags(input: &[f64]) -> Vec<f64> {
     vec![off as u8 as f64, overlap as u8 as f64]
 }
 
-/** outlinePoints: each page's cell count, then the page's four corners and each label cell's four corners (2 numbers
- *  each), from the page's origin, in drawLabels' order */
-pub(crate) fn outline_points(input: &[f64]) -> Vec<f64> {
+/// outlineSteps (5904): the axis tables of a whole-numbered sheet's outlines, for the TypeScript to add each page's origin to
+/// (labelSheet.ts pageOutlines). Input: across, down (whole and at least 1), left, offsetX, top, offsetY, hPitch, vPitch.
+/// Output: across numbers, the column offsets c * hPitch, then down numbers, the line offsets (top + offsetY) + l * vPitch.
+/// The same operations in the same order as pageOutlinesTs, so the TypeScript's sums are the same to the bit.
+pub(crate) fn outline_steps_into(input: &[f64], out: &mut Vec<f64>) {
     let (across, down) = (input[0], input[1]);
-    let (left, offset_x, top, offset_y) = (input[2], input[3], input[4], input[5]);
-    let (h_pitch, v_pitch, label_w, label_h) = (input[6], input[7], input[8], input[9]);
-    let (page_w, page_h) = (input[10], input[11]);
-    let origins = &input[12..];
-    let mut out = Vec::new();
-    // rect(x0, y0, x1, y1): the corners top left, top right, bottom right, bottom left
-    let rect = |out: &mut Vec<f64>, x0: f64, y0: f64, x1: f64, y1: f64| out.extend([x0, y0, x1, y0, x1, y1, x0, y1]);
-    for k in 0..origins.len() / 2 {
-        let (ox, oy) = (origins[2 * k], origins[2 * k + 1]);
-        let at = out.len();
-        out.push(0.0);
-        rect(&mut out, ox, oy, ox + page_w, oy - page_h);
-        let cells = across * down;
-        let mut j = 0.0;
-        let mut count = 0.0;
-        while j < cells {
-            let x = ox + left + offset_x + js::rem(j, across) * h_pitch;
-            let y = oy - (top + offset_y + (j / across).floor() * v_pitch);
-            rect(&mut out, x, y, x + label_w, y - label_h);
-            j += 1.0;
-            count += 1.0;
-        }
-        out[at] = count;
+    let (top, offset_y) = (input[4], input[5]);
+    let (h_pitch, v_pitch) = (input[6], input[7]);
+    for c in 0..across as usize {
+        out.push(c as f64 * h_pitch);
     }
-    out
+    for l in 0..down as usize {
+        out.push((top + offset_y) + l as f64 * v_pitch);
+    }
 }
 
 /** The module's operations for labelSheet.ts (module 59). */
@@ -97,7 +82,6 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         1 => Ok(Value::F64s(label_places(&nums(0, "sheet")?))),
         2 => Ok(Value::F64s(sheet_flags(&nums(0, "sheet")?))),
-        3 => Ok(Value::F64s(outline_points(&nums(0, "sheet")?))),
         _ => Err(format!("no operation {own} in labelSheet")),
     }
 }

@@ -781,7 +781,30 @@ export function slopeDimension(a: Pt, b: Pt, s: SlopeSizes): MarkerDrawing | nul
   MARK_IN[7] = s.text;
   const out = markerFast(6518);
   if (out === null) return slopeDimensionTs(a, b, s);
-  return drawingFrom(out, strings);
+  return styleCode === 0 ? riserunFrom(out, strings) : drawingFrom(out, strings);
+}
+
+/**
+ * A rise-over-run answer read straight into the drawing slopeDimensionTs builds (the layout slope_flat writes: no outlines,
+ * one polyline of four corners, no circles or fills, two texts). drawingFrom's general reads cost about 30 ns more here
+ * (2026-12-21, bare harness). Null where the module answered none.
+ */
+function riserunFrom(out: Float64Array, strings: readonly string[]): MarkerDrawing | null {
+  if (out[0] !== 1) return null;
+  const at = (i: number): Pt => ({ x: out[i]!, y: out[i + 1]! });
+  const start = at(4);
+  const elbow = at(6);
+  const foot = at(8);
+  return {
+    outlines: [],
+    circles: [],
+    filled: [],
+    lines: [[start, elbow, foot, start]],
+    texts: [
+      { at: at(15), text: strings[out[21]!]!, height: out[17]!, justify: JUSTIFY[out[18]!]! },
+      { at: at(22), text: strings[out[28]!]!, height: out[24]!, justify: JUSTIFY[out[25]!]! },
+    ],
+  };
 }
 
 /** The value a non-triangle slope shows, as the TypeScript body writes it. */
