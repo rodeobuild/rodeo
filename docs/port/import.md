@@ -1,6 +1,6 @@
 # Imports, exports and conversion placement
 
-Claimed by: —
+Claimed by: worktree-agent-a82e9dba11bc94642
 Paths: `web/src/app/meshImport.ts` `web/src/app/dxfImport.ts` `web/src/app/pdfImport.ts` `web/src/app/shapefileImport.ts` `web/src/app/shapefileExport.ts` `web/src/app/resourceImport.ts` `web/src/app/rhinoLayouts.ts` `web/src/app/fileHealth.ts` `web/src/app/revitFile.ts` `web/src/import` `web/src/convert`
 Crates: the format packages (reading and writing), vwx (pictureFit, pictureRaster), raster (texture maths).
 
