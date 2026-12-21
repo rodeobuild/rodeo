@@ -70,6 +70,7 @@ pub mod calculator_maths;
 pub mod engineering;
 pub mod conductor;
 pub mod align_distribute;
+pub mod leader_align;
 pub mod scale_objects;
 pub mod cloud;
 pub mod freehand;

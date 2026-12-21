@@ -162,6 +162,8 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let rows = input.at(3).nums().unwrap_or_default();
             Ok(Value::Nums(increment_moves(&flags, plan, step, &rows)))
         }
+        // alignLeaders (leaderAlign.ts): the leaders' shoulder and label points, leader_align.rs
+        4 => crate::leader_align::call(input),
         _ => Err(format!("no operation {own} in align and distribute")),
     }
 }
