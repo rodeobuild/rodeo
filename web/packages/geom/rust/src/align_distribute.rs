@@ -1,5 +1,5 @@
 //! The align and distribute maths (src/app/alignDistribute.ts, alignDistribute3d.ts through it), as geom module 33: op 3301
-//! alignAxis and op 3302 distributeAxis, one axis at a time. An item is six numbers: its low and high corners along the axis,
+//! alignAxis and op 3302 distributeAxis, one axis at a time; op 3303 incrementMoves (alignIncrement.ts, increment_moves). An item is six numbers: its low and high corners along the axis,
 //! its insertion point along it and whether it has one, its locus point along it and whether it is a locus (alignDistribute.ts
 //! packAxis). Each TypeScript step is kept, in the same order. The sorts are stable, as the TypeScript's: a comparator that
 //! answers NaN is read as equal, as the TypeScript reads it.
@@ -117,15 +117,30 @@ pub fn distribute_axis(list: &[It], by: u32) -> Vec<f64> {
     out
 }
 
+/// incrementMoves (alignIncrement.ts): each row's move in x, y and z to put its point on the increment: x and y to the nearest
+/// multiple of `plan`, z to the nearest multiple of `step`. `flags` are x, y and z on or off; each row is [atX, atY, hasZ, z]
+/// (hasZ 0 when the object has no 3D form). Returns [dx, dy, dz] per row.
+pub fn increment_moves(flags: &[f64], plan: f64, step: f64, rows: &[f64]) -> Vec<f64> {
+    let nearest = |v: f64, s: f64| js::round(v / s) * s;
+    let on = |i: usize| flags.get(i).copied().unwrap_or(0.0) == 1.0;
+    let mut out = Vec::with_capacity(rows.len() / 4 * 3);
+    for r in rows.chunks_exact(4) {
+        let (ax, ay) = (r[0], r[1]);
+        out.push(if on(0) { nearest(ax, plan) - ax } else { 0.0 });
+        out.push(if on(1) { nearest(ay, plan) - ay } else { 0.0 });
+        out.push(if on(2) && r[2] == 1.0 { nearest(r[3], step) - r[3] } else { 0.0 });
+    }
+    out
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
-    let v = input.nums().unwrap_or_default();
     match own {
-        // alignAxis: [by, anchor (-1 for none), six numbers an item]: [flag, move] per item, flag 0 for the anchor
+        // alignAxis: [by, anchor (-1 for none), [six numbers an item]]: [flag, move] per item, flag 0 for the anchor
         1 => {
-            let by = v.first().copied().unwrap_or(f64::NAN) as u32;
-            let anchor = v.get(1).copied().unwrap_or(-1.0);
+            let by = input.at(0).as_f64().unwrap_or(f64::NAN) as u32;
+            let anchor = input.at(1).as_f64().unwrap_or(-1.0);
             let anchor = if anchor >= 0.0 { Some(anchor as usize) } else { None };
-            let list = items(v.get(2..).unwrap_or(&[]));
+            let list = items(&input.at(2).nums().unwrap_or_default());
             let mut out = Vec::with_capacity(list.len() * 2);
             for m in align_axis(&list, by, anchor) {
                 match m {
@@ -135,11 +150,19 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             }
             Ok(Value::Nums(out))
         }
-        // distributeAxis: [by, six numbers an item]: the move of each item
+        // distributeAxis: [by, [six numbers an item]]: the move of each item
         2 => {
-            let by = v.first().copied().unwrap_or(f64::NAN) as u32;
-            let list = items(v.get(1..).unwrap_or(&[]));
+            let by = input.at(0).as_f64().unwrap_or(f64::NAN) as u32;
+            let list = items(&input.at(1).nums().unwrap_or_default());
             Ok(Value::Nums(distribute_axis(&list, by)))
+        }
+        // incrementMoves: [[x, y, z on], plan, step, [atX, atY, hasZ, z] per row]: [dx, dy, dz] per row
+        3 => {
+            let flags = input.at(0).nums().unwrap_or_default();
+            let plan = input.at(1).as_f64().unwrap_or(f64::NAN);
+            let step = input.at(2).as_f64().unwrap_or(f64::NAN);
+            let rows = input.at(3).nums().unwrap_or_default();
+            Ok(Value::Nums(increment_moves(&flags, plan, step, &rows)))
         }
         _ => Err(format!("no operation {own} in align and distribute")),
     }

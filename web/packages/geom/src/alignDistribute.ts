@@ -55,7 +55,7 @@ export function alignAxis(list: readonly Item[], axis: number, by: Measure, refe
   const loci = list.filter((it) => it.locus);
   const anchor = list.find((it) => it.id === reference) ?? (loci.length === 1 ? loci[0] : null);
   const anchorIndex = anchor ? list.indexOf(anchor) : -1;
-  const out = wasm.call(3301, [BY[by], anchorIndex, ...packAxis(list, axis)]);
+  const out = wasm.call(3301, [BY[by], anchorIndex, packAxis(list, axis)]);
   if (out === NO_WASM) return alignAxisTs(list, axis, by, anchor);
   const r = out as number[];
   const moves = new Map<string, number>();
@@ -79,7 +79,7 @@ export function alignAxisTs(list: readonly Item[], axis: number, by: Measure, an
 
 /** How far each object moves along `axis` (0 x, 1 y, 2 z) to be spread evenly, the outermost two staying. */
 export function distributeAxis(list: readonly Item[], axis: number, by: Measure): Map<string, number> {
-  const out = wasm.call(3302, [BY[by], ...packAxis(list, axis)]);
+  const out = wasm.call(3302, [BY[by], packAxis(list, axis)]);
   if (out === NO_WASM) return distributeAxisTs(list, axis, by);
   const r = out as number[];
   const moves = new Map<string, number>();
