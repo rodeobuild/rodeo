@@ -243,13 +243,45 @@ export function prints(u: Units): Map<string, string> {
   return out;
 }
 
+/** The op in vwx.wasm that writes a plan (packages/vwx/rust/src/branch_merge.rs write_document, op 1475). */
+const WRITE_DOCUMENT_OP = 1475;
+
+/**
+ * Writes a drawing from units of up to three drawings, re-addressing those not from home (writeDocumentTs's
+ * walk, in Rust): the plan's drawings go across as their bytes, each unit as its key and the index of its drawing, and
+ * the module splits each drawing again and writes the same bytes. writeDocumentTs when the module is not in use.
+ */
+export function writeDocument(plan: WritePlan): Uint8Array {
+  const sources: Units[] = [plan.home];
+  const at = new Map<Units, number>([[plan.home, 0]]);
+  const lists: [string, [string, number][]][] = [];
+  for (const [listKey, list] of plan.lists) {
+    lists.push([
+      listKey,
+      list.map(({ key, from }): [string, number] => {
+        let i = at.get(from);
+        if (i === undefined) {
+          i = sources.length;
+          sources.push(from);
+          at.set(from, i);
+        }
+        return [key, i];
+      }),
+    ]);
+  }
+  const names = plan.names ? [...plan.names] : null;
+  const renumber = [...plan.renumber].flat();
+  const out = wasm.call(WRITE_DOCUMENT_OP, [sources.map((u) => u.source), lists, names, renumber]);
+  return out === NO_WASM ? writeDocumentTs(plan) : (out as Uint8Array);
+}
+
 /**
  * Writes a drawing from units of up to three drawings, re-addressing those not from home. A unit
  * from home is copied as it is. A unit from elsewhere gets fresh addresses for its owners and
  * saved pointers, so it can sit beside the units already in the drawing (FORMAT.md "Writing new
- * records").
+ * records"). writeDocument's TypeScript body.
  */
-export function writeDocument(plan: WritePlan): Uint8Array {
+export function writeDocumentTs(plan: WritePlan): Uint8Array {
   const out: Uint8Array[] = [];
   // the copies that take the renumber map, rewritten in one call once every span is written
   const copied: Uint8Array[] = [];
@@ -367,7 +399,7 @@ export function keepOnlyTs(u: Units, keep: ReadonlySet<string>): Uint8Array {
     const inLayer = u.units.get(listKey)?.type === 31;
     lists.set(listKey, inLayer ? items.filter((p) => keep.has(p.key)) : items);
   }
-  return writeDocument({ ...plan, lists });
+  return writeDocumentTs({ ...plan, lists });
 }
 
 /** The op in vwx.wasm that renumbers many copied records at once (packages/vwx/rust/src/branch_merge.rs renumber_all). */

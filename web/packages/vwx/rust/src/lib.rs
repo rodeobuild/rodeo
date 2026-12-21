@@ -686,7 +686,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         1450 => return wall_rework::call(op, &input),
         1460 | 1461 => return compare_units::call(op, &input),
-        1462 | 1463 | 1469 | 1472 => return branch_merge::call(op, &input),
+        1462 | 1463 | 1469 | 1472 | 1475 => return branch_merge::call(op, &input),
         1464 => return radius_polyline::call(op, &input),
         1466 | 1474 => return turn3d::call(op, &input),
         1470 => return points_box::call(op, &input),
