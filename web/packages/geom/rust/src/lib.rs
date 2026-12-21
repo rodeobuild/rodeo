@@ -117,7 +117,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         10 => solids3d::call(own, input),
         14 => match own {
             0 => snap::edge_snap(&input),
-            1..=9 => snapheld::call(own, &input),
+            1..=10 => snapheld::call(own, &input),
             _ => Err(format!("no operation {op}")),
         },
         31 => pack_faces::call(own, input),
