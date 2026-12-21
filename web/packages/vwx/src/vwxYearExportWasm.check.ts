@@ -248,7 +248,7 @@ const ROUNDS = Number(process.env.YEAR_ROUNDS ?? 300);
 for (let k = 0; k < ROUNDS; k++) {
   const list = Array.from({ length: int(1, 30) }, record);
   for (const from of [2027, 2026, 2025, 2024]) {
-    for (let to = from - 1; to >= 2022; to--) {
+    for (let to = from - 1; to >= 2020; to--) {
       const report: YearReport = { unfit: new Map(), undetermined: new Map(), flaggedPlugins: 0 };
       const want = recordsForYear(list, from, to, report);
       const got = mod(1141, [list, from, to]);
