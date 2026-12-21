@@ -16,6 +16,7 @@
 import { baseOf } from "../../app/saveFormats.ts";
 import { attempt, setEditGroup } from "../../app/commands.ts";
 import { pathOf } from "@rodeo.build/geom/cutting";
+import { routeCorners } from "@rodeo.build/geom/routeCorners";
 import { h } from "../../app/dom.ts";
 import { appContext } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";
@@ -313,13 +314,13 @@ function selectedRoute(): Route | null {
     // a closed chain runs on from its last point back to its first
     pts = path.closed ? [...path.pts, path.pts[0]] : [...path.pts];
     // keyframes where it turns: its corners, not the many small turns of a curve drawn in pieces
-    corners = pts.flatMap((p, i) => {
-      if (i === 0 || i === pts.length - 1) return [];
-      const a = Math.atan2(p.y - pts[i - 1].y, p.x - pts[i - 1].x);
-      const b = Math.atan2(pts[i + 1].y - p.y, pts[i + 1].x - p.x);
-      const turn = Math.abs(deg(Math.atan2(Math.sin(b - a), Math.cos(b - a))));
-      return turn > CORNER_DEG ? [i] : [];
+    // (the turns are worked out in one call: geom's routeCorners)
+    const flat = new Float64Array(2 * pts.length);
+    pts.forEach((p, i) => {
+      flat[2 * i] = p.x;
+      flat[2 * i + 1] = p.y;
     });
+    corners = Array.from(routeCorners(CORNER_DEG, flat));
   } else if (path.kind === "arc") {
     const steps = 2 * Math.max(1, Math.ceil(Math.abs(path.sweep) / ARC_STEP / 2));
     pts = Array.from({ length: steps + 1 }, (_, i) => {
