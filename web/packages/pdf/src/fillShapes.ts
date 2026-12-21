@@ -120,14 +120,26 @@ export function joinHolesTs(outer: readonly Pt[], holes: readonly Pt[][]): Pt[] 
   return ring;
 }
 
-/** fillShapes in TypeScript: the reference the module is checked against (fillShapesWasm.check.ts). */
+/** fillShapes in TypeScript: each ring nested by innerPoint (the reference the module is checked against, operation 260). */
 export function fillShapesTs(rings: Pt[][]): { points: Pt[]; holes: boolean }[] {
+  return fillWith(rings, innerPoint);
+}
+
+/**
+ * convert/place.ts's fillShapes in TypeScript: as fillShapesTs, but each ring is nested from its first corner (the
+ * converter's older reading of the same fill). The reference the module is checked against, operation 261.
+ */
+export function fillShapesFirstTs(rings: Pt[][]): { points: Pt[]; holes: boolean }[] {
+  return fillWith(rings, (ring) => ring[0]);
+}
+
+function fillWith(rings: Pt[][], nestAt: (ring: readonly Pt[]) => Pt): { points: Pt[]; holes: boolean }[] {
   if (rings.length === 1 || rings.length > MAX_NESTED_SUBPATHS) return rings.map((points) => ({ points, holes: false }));
   const sized = rings.map((points) => ({ points, size: Math.abs(area2(points)), depth: 0, parent: -1 })).sort((a, b) => b.size - a.size);
   for (let i = 0; i < sized.length; i++) {
     // the smallest ring holding this one is the one checked last
     for (let j = i - 1; j >= 0; j--) {
-      if (inside(innerPoint(sized[i].points), sized[j].points)) {
+      if (inside(nestAt(sized[i].points), sized[j].points)) {
         sized[i].parent = j;
         sized[i].depth = sized[j].depth + 1;
         break;
@@ -145,7 +157,17 @@ export function fillShapesTs(rings: Pt[][]): { points: Pt[]; holes: boolean }[] 
 
 /** Filled rings as polygons (fillShapesTs), in pdf.wasm when the program has handed it over (operation 260). */
 export function fillShapes(rings: Pt[][]): { points: Pt[]; holes: boolean }[] {
-  if (rings.length <= 1 || rings.length > MAX_NESTED_SUBPATHS) return fillShapesTs(rings);
+  return viaModule(260, rings, fillShapesTs);
+}
+
+/** convert/place.ts's fillShapes (fillShapesFirstTs), in pdf.wasm when handed over (operation 261). */
+export function fillShapesFirst(rings: Pt[][]): { points: Pt[]; holes: boolean }[] {
+  return viaModule(261, rings, fillShapesFirstTs);
+}
+
+/** One of the two fills in pdf.wasm (op 260 or 261), or its TypeScript body when the module is not in use. */
+function viaModule(op: number, rings: Pt[][], ts: (rings: Pt[][]) => { points: Pt[]; holes: boolean }[]): { points: Pt[]; holes: boolean }[] {
+  if (rings.length <= 1 || rings.length > MAX_NESTED_SUBPATHS) return ts(rings);
   let count = 0;
   for (const r of rings) count += r.length;
   const xy = new Float64Array(2 * count);
@@ -158,8 +180,8 @@ export function fillShapes(rings: Pt[][]): { points: Pt[]; holes: boolean }[] {
       xy[k++] = p.y;
     }
   });
-  const out = wasm.call(260, [xy, counts, Uint32Array.of(rings.length)]);
-  if (out === NO_WASM) return fillShapesTs(rings);
+  const out = wasm.call(op, [xy, counts, Uint32Array.of(rings.length)]);
+  if (out === NO_WASM) return ts(rings);
   const [fills] = out as { xy: Float64Array; holes: boolean }[][];
   return fills.map((f) => {
     const points: Pt[] = [];

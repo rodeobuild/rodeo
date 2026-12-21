@@ -11,10 +11,12 @@ import { pictureFit, pictureOpacity, pictureShow, type PictureBox } from "@rodeo
 import { setLayerProps } from "../app/raster/layerProps.ts";
 import { cutPicture, decodePicture, drawPicture, type RasterPicture } from "@rodeo.build/vwx/pictureRaster";
 import { pictureSize } from "@rodeo.build/svg/svgImage";
-import { MAX_NESTED_SUBPATHS, type PdfPage } from "@rodeo.build/pdf/read";
+import { type PdfPage } from "@rodeo.build/pdf/read";
 import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
 import { pageShapes } from "../import/pdfPage.ts";
 import { pageMapWorld, type PageMap } from "@rodeo.build/pdf/pageWorld";
+// the filled rings as polygons with their holes joined in (pdf.wasm's operation 261 when in use)
+import { fillShapesFirst as fillShapes } from "@rodeo.build/pdf/fillShapes";
 import { type MeshFile, type MeshTree, type MeshTreeNode, shapeOnLayer } from "@rodeo.build/vwx/meshFile";
 import { type FlatFaces, type MeshPart, treeFaces, treeLines, faceCount } from "@rodeo.build/format";
 
@@ -23,8 +25,6 @@ const MM_PER_PT = 25.4 / 72;
 const MILS_PER_MM = 1000 / 25.4;
 /** Most meshes named after the file's objects; past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
-/** Coordinates and cross products closer to zero than this are zero. */
-const EPS = 1e-7;
 /** A mesh model's 2D object as the reader gives it: its geometry, its group, its colour and a text's size in points. */
 type Drawn = NonNullable<MeshFile["shapes"]>[number];
 /** The colour index of a file's colour, as the drawing's colour table gives it. */
@@ -65,115 +65,6 @@ export function nearestColor(s: EditSession): (r: number, g: number, b: number) 
     }
     return best;
   };
-}
-
-/** Twice a ring's signed area. */
-function area2(pts: readonly Pt[]): number {
-  let a = 0;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j].x - pts[i].x) * (pts[j].y + pts[i].y);
-  return a;
-}
-
-/** True when p lies inside the ring (even-odd). */
-function inside(p: Pt, ring: readonly Pt[]): boolean {
-  let on = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i];
-    const b = ring[j];
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on;
-  }
-  return on;
-}
-
-/** Filled rings as polygons: each outer ring with the holes directly inside it. */
-export function fillShapes(rings: Pt[][]): { points: Pt[]; holes: boolean }[] {
-  if (rings.length === 1 || rings.length > MAX_NESTED_SUBPATHS) return rings.map((points) => ({ points, holes: false }));
-  const sized = rings.map((points) => ({ points, size: Math.abs(area2(points)), depth: 0, parent: -1 })).sort((a, b) => b.size - a.size);
-  for (let i = 0; i < sized.length; i++) {
-    // the smallest ring holding this one is the one checked last
-    for (let j = i - 1; j >= 0; j--) {
-      if (inside(sized[i].points[0], sized[j].points)) {
-        sized[i].parent = j;
-        sized[i].depth = sized[j].depth + 1;
-        break;
-      }
-    }
-  }
-  const out: { points: Pt[]; holes: boolean }[] = [];
-  sized.forEach((r, i) => {
-    if (r.depth % 2 === 1) return;
-    const holes = sized.filter((x) => x.parent === i && x.depth % 2 === 1).map((x) => x.points);
-    out.push({ points: holes.length ? joinHoles(r.points, holes) : r.points, holes: holes.length > 0 });
-  });
-  return out;
-}
-
-/**
- * Joins holes into their outer ring, so that one ring fills correctly. Each hole is bridged from
- * its leftmost vertex to a visible vertex of the ring: the ring runs to the bridge, once round the
- * hole, back, and on. The bridge is walked both ways, so it has no width or area.
- */
-function joinHoles(outer: readonly Pt[], holes: readonly Pt[][]): Pt[] {
-  let ring: Pt[] = outer.map((p) => ({ x: p.x, y: p.y }));
-  const pending = holes.filter((h) => h.length >= 3).sort((a, b) => maxX(b) - maxX(a));
-  for (const hole of pending) {
-    const m = leftmost(hole);
-    const at = bridgeFrom(ring, hole, hole[m]);
-    const loop = [...hole.slice(m), ...hole.slice(0, m), hole[m]];
-    ring = [...ring.slice(0, at + 1), ...loop, ring[at], ...ring.slice(at + 1)];
-  }
-  return ring;
-}
-
-function maxX(pts: readonly Pt[]): number {
-  return Math.max(...pts.map((p) => p.x));
-}
-
-function leftmost(pts: readonly Pt[]): number {
-  let best = 0;
-  for (let i = 1; i < pts.length; i++) if (pts[i].x < pts[best].x) best = i;
-  return best;
-}
-
-/** Index of the ring vertex the hole's bridge goes to: the nearest one the segment from `m` reaches without crossing an edge. */
-function bridgeFrom(ring: readonly Pt[], hole: readonly Pt[], m: Pt): number {
-  const edges = [...edgesOf(ring), ...edgesOf(hole)];
-  const order = ring.map((_, i) => i).sort((i, j) => Math.hypot(ring[i].x - m.x, ring[i].y - m.y) - Math.hypot(ring[j].x - m.x, ring[j].y - m.y));
-  for (const i of order) {
-    const p = ring[i];
-    const clear = edges.every(([a, b]) => samePoint(a, p) || samePoint(b, p) || samePoint(a, m) || samePoint(b, m) || !meets(m, p, a, b));
-    if (clear) return i;
-  }
-  return order[0];
-}
-
-function edgesOf(pts: readonly Pt[]): [Pt, Pt][] {
-  return pts.map((p, i): [Pt, Pt] => [p, pts[(i + 1) % pts.length]]);
-}
-
-function samePoint(a: Pt, b: Pt): boolean {
-  return Math.abs(a.x - b.x) < EPS && Math.abs(a.y - b.y) < EPS;
-}
-
-/** True when segments ab and cd meet, touching included. */
-function meets(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
-  const d1 = sideOf(c, d, a);
-  const d2 = sideOf(c, d, b);
-  const d3 = sideOf(a, b, c);
-  const d4 = sideOf(a, b, d);
-  if (d1 * d2 < 0 && d3 * d4 < 0) return true;
-  return (d1 === 0 && within(c, d, a)) || (d2 === 0 && within(c, d, b)) || (d3 === 0 && within(a, b, c)) || (d4 === 0 && within(a, b, d));
-}
-
-/** Which side of the line from a to b the point p is on: 1 left, -1 right, 0 on it. */
-function sideOf(a: Pt, b: Pt, p: Pt): number {
-  const cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
-  return cross > EPS ? 1 : cross < -EPS ? -1 : 0;
-}
-
-/** True when p lies in the box of segment ab; for a point known to be on the segment's line, that is on the segment. */
-function within(a: Pt, b: Pt, p: Pt): boolean {
-  return p.x >= Math.min(a.x, b.x) - EPS && p.x <= Math.max(a.x, b.x) + EPS && p.y >= Math.min(a.y, b.y) - EPS && p.y <= Math.max(a.y, b.y) + EPS;
 }
 
 /** An IMAGE's picture as the converter draws it: placed in `box`, or "clipped away", or left as its outline for `why`. */

@@ -182,6 +182,12 @@ struct Sized<'a> {
 /// fillShapes of one group of rings. Fails with the TypeScript's hand-off when a ring is empty (its innerPoint is
 /// undefined in the TypeScript, which the module does not reproduce).
 pub fn fill_shapes(rings: &[&[P]]) -> Result<Vec<Filled>, String> {
+    fill_shapes_at(rings, false)
+}
+
+/// fillShapes of one group, nesting tested from the ring's first corner when `first_corner` (convert/place.ts's older
+/// fillShapes, operation 261) and from innerPoint otherwise (pdf's fillShapes, operation 260).
+pub fn fill_shapes_at(rings: &[&[P]], first_corner: bool) -> Result<Vec<Filled>, String> {
     if rings.len() == 1 || rings.len() > MAX_NESTED_SUBPATHS {
         return Ok(rings.iter().map(|r| Filled { points: r.to_vec(), holes: false }).collect());
     }
@@ -195,7 +201,7 @@ pub fn fill_shapes(rings: &[&[P]]) -> Result<Vec<Filled>, String> {
         if i == 0 {
             continue;
         }
-        let ip = inner_point(sized[i].pts);
+        let ip = if first_corner { sized[i].pts[0] } else { inner_point(sized[i].pts) };
         for j in (0..i).rev() {
             if inside(ip, sized[j].pts) {
                 sized[i].parent = Some(j);
@@ -218,7 +224,7 @@ pub fn fill_shapes(rings: &[&[P]]) -> Result<Vec<Filled>, String> {
 
 /// Every group's fills in one call: `xy` the points of every ring (x, y pairs), `counts` each ring's point count, and
 /// `groups` each group's ring count. Returns one list of fills per group, in order.
-pub fn fill_groups(xy: &[f64], counts: &[u32], groups: &[u32]) -> Result<Vec<Vec<Filled>>, String> {
+pub fn fill_groups(xy: &[f64], counts: &[u32], groups: &[u32], first_corner: bool) -> Result<Vec<Vec<Filled>>, String> {
     let pts: Vec<P> = xy.chunks_exact(2).map(|c| (c[0], c[1])).collect();
     let mut rings: Vec<&[P]> = Vec::with_capacity(counts.len());
     let mut at = 0usize;
@@ -231,7 +237,7 @@ pub fn fill_groups(xy: &[f64], counts: &[u32], groups: &[u32]) -> Result<Vec<Vec
     let mut k = 0usize;
     for &g in groups {
         let g = g as usize;
-        out.push(fill_shapes(&rings[k..k + g])?);
+        out.push(fill_shapes_at(&rings[k..k + g], first_corner)?);
         k += g;
     }
     Ok(out)
