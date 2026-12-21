@@ -152,6 +152,8 @@ for (const p of projects) {
   const took = decoded - before;
   if (took > 0) withPictures.push(p.name);
   if (!mod) {
+    // a file handed back is the TypeScript's from the start; one that answered its pictures and then came to nothing lost its run
+    check(took === 0, `${p.name}: handed back before its pictures were decoded, not after (${took} decoded)`);
     console.log(`note ${p.name} (${(p.size / 1048576).toFixed(1)} MB): the module hands it back; the TypeScript path reads it`);
     continue;
   }

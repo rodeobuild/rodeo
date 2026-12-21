@@ -32,7 +32,9 @@
 //   classes; rodeo_held counts it). The program decodes them (the browser's decoder; the average colours and the texture
 //   images, as the TypeScript path does) and operation 465 finishes that run with them (`imageFills`: each fill's palette
 //   colour, `textureImages`), the same model as archicadBuilding with the decoded pictures. The file is read once. A waiting
-//   run is let go by the next 464. A picture whose name or MIME type is not well-formed UTF-16 is the TypeScript's. Without
+//   run is let go by the next 464. The call says it comes back for its run (format's CallOptions.comesBack): a module past
+//   1 GB is otherwise started again at once, and the run was lost, the file read again in TypeScript (a second big project in
+//   the converter's one worker: ac28jp left the module at 1,254 MB on its second import). A picture whose name or MIME type is not well-formed UTF-16 is the TypeScript's. Without
 //   pictures decoded (Node, the checks, the command line) the fills keep their background colours and the surfaces their
 //   colours, with one call.
 //
@@ -129,7 +131,7 @@ function viewItems(drawn: DrawnItems, styles: readonly ViewItem["attrs"][], cate
 export async function archicadBuildingOfFile(file: Uint8Array, fileName: string, palette: readonly number[], pictures?: { decoder: ArchicadPictures; paletteOf: PaletteOf }): Promise<ArchicadModel | null> {
   if (!wasm.inUse()) return null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let m = wasm.call(464, { wanted: WANTED, file, palette, pictures: !!pictures }) as any;
+  let m = wasm.call(464, { wanted: WANTED, file, palette, pictures: !!pictures }, { comesBack: true }) as any;
   if (m === NO_WASM) return null;
   if (m.pictureFiles) {
     if (!pictures) return null;

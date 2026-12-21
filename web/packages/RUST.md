@@ -412,6 +412,8 @@ addresses run to 4 GB, but a module that size has little room for its next call 
 short of that, so starting afresh (and letting the caller reopen) beats a trap later. A trap renews at once either
 way, and a renewal that would replace an instance which started to hold something in the gap before the swap is
 not made. Callers already fall back on a lost handle (`the file was closed`, handed to the TypeScript).
+A run held for moments, that the caller's next call finishes (archicad's op 464 waiting for its decoded pictures), is
+passed `{ comesBack: true }` (`CallOptions`): past 1 GB the module is then started again once nothing is held, not before.
 Before the swap the fresh instance's pages are touched, up to 16 MB (`touchPages`: each page's first byte written with
 what it holds), so the first call after a renewal does not take their page faults: 2026-12-18, made-up DXF 5,000 lines
 after a real renewal, median 8.89 / 9.60 / 10.00 ms touched against 9.33 / 10.66 / 10.91 untouched in three
