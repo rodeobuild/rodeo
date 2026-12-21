@@ -1,6 +1,6 @@
 # Python scripts
 
-Claimed by: worktree-agent-aad145639188c9f42 (geomB)
+Claimed by: worktree-agent-a37af509eb13561dc (geomC)
 Paths: `web/src/features/python`
 Crates: geom (25 dimension layout serves miscSteps' dimensions).
 
