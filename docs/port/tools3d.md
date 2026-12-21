@@ -32,18 +32,29 @@ attrmap3d, then chain extrude.
 
 ## Weak points
 
-- Deform's farHeight and sizeOfPoints over 20,000 points: the 200 ms figure no longer reproduces. Now on the fast lane (lib.rs arm 13, deform.rs `fast`, ops 1311 and 1312) with the points written into a kept array. Measured 2026-12-21: a probe, best of 3, routed 0.16 ms against 0.34 TypeScript (farHeight) and 0.09 against 0.17 (sizeOfPoints); `deformSumsWasm.check.ts` (all inputs match) times the module at 1.10x and 1.32x TypeScript, its TypeScript baseline moving between runs. The two readings disagree, so this stays open: the copy of 60,000 numbers per call is the cost left,. Both run on each pointer move while a Deform is set.
-- Loft's nearestSegment (op 408) over 2,400 points: 82 ms against 43 in TypeScript for 500 picks (the screen lists cross
-  as typed arrays on each pick; the scan itself is the cheap part). One pick per pointer move, so it is felt; recorded.
-- Loft's aligned (op 409) over a 2,000-point closed curve: 0.22 ms against 0.15 in TypeScript. The points cross as one
-  Float64Array and come back as a flat list on each show of the preview; the arithmetic is a few passes over the points.
-  Recorded for parity; the copies are most of it.
-
-- Chain extrude's chainPath (geom 903): 2,000 corners, TypeScript 0.147 ms, module 0.447 ms: the module builds the frames
-  and sides into flat number lists the wrapper turns back into objects, which costs more than the loop. Once per path edit.
-  chainPlan (902): 2,000 corners with ribs, TypeScript 0.478 ms, module 0.558 ms, about even.
+- Deform's sizeOfPoints over 20,000 points: 2026-12-21, TypeScript 63 us, module 87 us (1.38x; `deformSumsWasm.check.ts`, 0
+  differences). farHeight is resolved (see below). The copy left is the 60,000 numbers each call: the editor's `allPoints()` (app/tools/deform.ts)
+  builds a new array of points on every call, so the module cannot hold them by key (the held form needs the caller to keep
+  its points array, which is an app change); the module's min and max are branchy NaN-aware loops. Open.
+- Chain extrude's chainPath (geom 903): 2,000 corners, 2026-12-21, TypeScript 0.135 to 0.164 ms, module 0.43 to 0.62 ms
+  (was 0.447 against 0.147). The answer is now two Float64Arrays (frames 4 numbers a corner, sides 7 a side; were Nums, a number
+  list per answer). The input crossing is 0.03 ms (a degenerate call answers a string), and the remaining cost is the answer's
+  22,000 numbers crossing and TypeScript turning them into the objects, which TypeScript builds itself with no crossing. One
+  profile was startup-dominated (tsx), so the split is not measured further. Once per path edit. Open.
 
 ## Resolved weak points
+
+- Deform's farHeight over 20,000 points (fast lane, ops 1311 and 1312): measured 2026-12-21 with `deformSumsWasm.check.ts`,
+  TypeScript 11.8 ms over 200 calls, module 11.1 ms (0.94x; the 0.16 against 0.34 probe reading did not reproduce as a
+  per-call gap). The 200 ms figure of the old note no longer reproduces.
+- Loft's nearestSegment (op 408) over 2,400 points, 500 picks: before 82 ms against 43 TypeScript (1.9x). Now the scan asks the
+  engine's hypot only for a segment that could be nearest (a segment whose legs are clearly longer than the best distance so far,
+  by 1e-9, is passed over: it never changes the pick), the lists are read in place in the module, and the screen points are
+  written into kept arrays. `loftNearestWasm.check.ts`: 6,000 cases (1,857 picks), 0 differences; 35.7 ms module against 43.9 ms
+  TypeScript (0.81x).
+- Loft's aligned (op 409) over a 2,000-point closed curve: before 0.22 ms against 0.15 TypeScript. The points are written into a kept
+  array (no flat list and no copy from it), read in place in the module, and the answer is a Float64Array. `loftAlignedWasm.check.ts`:
+  0.167 ms module against 0.156 TypeScript (1.07x, level), 3,000 curves, 0 differences.
 
 - dragChange (attribute mapping's 3D maths, geom op 4104, fast lane), bare harness 2026-12-21: routed 176 ns against TypeScript 165 to 190 (level; was 4.0 ms against 2.9 for 20,000 commits, about 55 ns over).
 

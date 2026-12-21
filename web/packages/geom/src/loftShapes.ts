@@ -85,9 +85,21 @@ function matched(curves: readonly LoftCurve[]): Point3[][] {
   return data.map((d) => params.map((t) => pointAt(d.points, d.closed, d.at, t)));
 }
 
+/** aligned's points as numbers, kept between calls (grown when a curve has more points than it holds). */
+let ALIGN_IN = new Float64Array(0);
+
 /** The curve as it's to be lofted: turned to run the other way, and starting a share of the way along it (op 409 in the module; alignedTs otherwise). */
 export function aligned(c: LoftCurve, reverse: boolean, startShare: number): LoftCurve {
-  const out = wasm.call(409, [Float64Array.from(c.points.flat()), c.closed, reverse, startShare]);
+  // the points as numbers in a kept array (no flat list is made, and the module reads a view of it)
+  const n = c.points.length;
+  if (ALIGN_IN.length < 3 * n) ALIGN_IN = new Float64Array(6 * n);
+  for (let i = 0; i < n; i++) {
+    const p = c.points[i]!;
+    ALIGN_IN[3 * i] = p[0];
+    ALIGN_IN[3 * i + 1] = p[1];
+    ALIGN_IN[3 * i + 2] = p[2];
+  }
+  const out = wasm.call(409, [ALIGN_IN.subarray(0, 3 * n), c.closed, reverse, startShare]);
   if (out === NO_WASM) return alignedTs(c, reverse, startShare);
   const r = out as { points: number[]; closed: boolean };
   const points: Point3[] = [];
@@ -476,17 +488,25 @@ export function nearestSegment(
   limit: number,
 ): { readonly curve: number; readonly point: Point3 } | null {
   const screen = curves.map((c) => c.points.map((p) => screenOf(p) ?? null));
-  const flatScreen: number[] = [];
-  const valid: number[] = [];
+  // the screen points as numbers, in kept arrays (grown when a scan has more points than they hold)
+  let total = 0;
+  for (const c of curves) total += c.points.length;
+  if (SCAN_XY.length < 2 * total) {
+    SCAN_XY = new Float64Array(4 * total);
+    SCAN_VALID = new Float64Array(2 * total);
+  }
+  let k = 0;
   for (const curve of screen) {
     for (const s of curve) {
-      flatScreen.push(s ? s.x : 0, s ? s.y : 0);
-      valid.push(s ? 1 : 0);
+      SCAN_XY[2 * k] = s ? s.x : 0;
+      SCAN_XY[2 * k + 1] = s ? s.y : 0;
+      SCAN_VALID[k] = s ? 1 : 0;
+      k++;
     }
   }
   const out = wasm.call(408, [
-    Float64Array.from(flatScreen),
-    Float64Array.from(valid),
+    SCAN_XY.subarray(0, 2 * total),
+    SCAN_VALID.subarray(0, total),
     Float64Array.from(curves.map((c) => c.points.length)),
     Float64Array.from(curves.map((c) => (c.closed ? 1 : 0))),
     Float64Array.from([pointer.x, pointer.y, limit]),
@@ -496,6 +516,10 @@ export function nearestSegment(
   const [c, i, u] = out as number[];
   return { curve: c, point: lerpSegment(curves[c], i, u) };
 }
+
+/** nearestSegment's screen points (x y each) and their on-screen flags, kept between picks. */
+let SCAN_XY = new Float64Array(0);
+let SCAN_VALID = new Float64Array(0);
 
 /** The point at share u of segment i of a curve (from its point i towards the next, wrapping when the curve is closed). */
 function lerpSegment(c: LoftCurve, i: number, u: number): Point3 {

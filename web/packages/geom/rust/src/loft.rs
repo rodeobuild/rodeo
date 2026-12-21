@@ -500,6 +500,14 @@ fn share_nearest(c: &Curve, p: V3) -> f64 {
 /// (in order) whose screen distance from the pointer is least and below `limit`, with the share `u` of the segment
 /// there. `screen` and `valid` hold each point of all the curves in turn (x, y, and 1 when on screen, else 0); `counts`
 /// and `closed` the points and closed flag of each curve. Returns (curve, segment, u), or None.
+/// A list of the scan's, a Float64Array, read in place (not copied).
+fn floats_of(v: &Value) -> Result<&[f64], String> {
+    match v {
+        Value::F64s(f) => Ok(f.as_slice()),
+        _ => Err("the scan's lists must be Float64Arrays".into()),
+    }
+}
+
 fn nearest_segment(screen: &[f64], valid: &[f64], counts: &[f64], closed: &[f64], px: f64, py: f64, limit: f64) -> Option<(usize, usize, f64)> {
     let mut best = None;
     let mut best_d = limit;
@@ -518,7 +526,14 @@ fn nearest_segment(screen: &[f64], valid: &[f64], counts: &[f64], closed: &[f64]
             let dx = sbx - sax;
             let dy = sby - say;
             let u = js::min(1.0, js::max(0.0, ((px - sax) * dx + (py - say) * dy) / js::max(dx * dx + dy * dy, 1e-9)));
-            let d = js::hypot2(px - (sax + u * dx), py - (say + u * dy));
+            // the engine's hypot is asked only for a segment that can be nearer than the best so far: a segment whose legs'
+            // length is clearly longer than best_d (by 1e-9, far past hypot's rounding) is never the one, so it is passed by
+            let (ex, ey) = (px - (sax + u * dx), py - (say + u * dy));
+            let q = ex * ex + ey * ey;
+            if q >= 1e-280 && q.is_finite() && best_d >= 0.0 && best_d.is_finite() && q.sqrt() > best_d * (1.0 + 1e-9) {
+                continue;
+            }
+            let d = js::hypot2(ex, ey);
             if d < best_d {
                 best_d = d;
                 best = Some((c, i, u));
@@ -640,17 +655,12 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         8 => {
             // 408 nearestSegment(screen x y per point, on-screen flag per point, counts per curve, closed flag per curve,
             // pointer x, y, limit): [curve, segment, u] or null
-            let floats = |v: &Value| -> Result<Vec<f64>, String> {
-                match v {
-                    Value::F64s(f) => Ok(f.clone()),
-                    _ => Err("the scan's lists must be Float64Arrays".into()),
-                }
-            };
-            let screen = floats(input.at(0))?;
-            let valid = floats(input.at(1))?;
-            let counts = floats(input.at(2))?;
-            let closed = floats(input.at(3))?;
-            let pointer = floats(input.at(4))?;
+            // the lists are read in place (the input is not copied first)
+            let screen = floats_of(input.at(0))?;
+            let valid = floats_of(input.at(1))?;
+            let counts = floats_of(input.at(2))?;
+            let closed = floats_of(input.at(3))?;
+            let pointer = floats_of(input.at(4))?;
             if pointer.len() != 3 || screen.len() != 2 * valid.len() || counts.len() != closed.len() {
                 return Err("the screen, the flags, the counts and the pointer must agree".into());
             }
@@ -658,7 +668,7 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             if total != valid.len() {
                 return Err("the counts must add up to the points".into());
             }
-            Ok(match nearest_segment(&screen, &valid, &counts, &closed, pointer[0], pointer[1], pointer[2]) {
+            Ok(match nearest_segment(screen, valid, counts, closed, pointer[0], pointer[1], pointer[2]) {
                 Some((c, i, u)) => Value::Nums(vec![c as f64, i as f64, u]),
                 None => Value::Null,
             })
@@ -667,8 +677,8 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             // 409 aligned(flat points, closed, reverse, startShare): the curve as the loft proposes it, from its start
             // share (aligned in TypeScript). Output { points (x y z flat), closed }. A closed reversed curve with no
             // points is left to the TypeScript, which reads its first point of nothing.
-            let flat = match input.at(0) {
-                Value::F64s(f) => f.clone(),
+            let flat: &[f64] = match input.at(0) {
+                Value::F64s(f) => f.as_slice(),
                 _ => return Err("the points must be a Float64Array".into()),
             };
             let closed = matches!(input.at(1), Value::Bool(true));
@@ -711,7 +721,7 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 out_closed = true;
             }
             let flat_out: Vec<f64> = points.iter().flat_map(|p| *p).collect();
-            Ok(Value::Obj(vec![(Key::from("points"), Value::Nums(flat_out)), (Key::from("closed"), Value::Bool(out_closed))]))
+            Ok(Value::Obj(vec![(Key::from("points"), Value::F64s(flat_out)), (Key::from("closed"), Value::Bool(out_closed))]))
         }
         _ => Err(format!("no loftShapes operation {own}")),
     }
