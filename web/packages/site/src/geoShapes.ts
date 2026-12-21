@@ -210,6 +210,14 @@ function ptsOf(f: Float64Array): Pt[] {
  * system's meridian goes with the origin, so it is found by going round a few times.
  */
 export function georefThrough(g: Georef, at: Pt, place: LatLon): Georef {
+  const out = wasm.call(2013, [flatGeo(g), Float64Array.of(at.x, at.y), Float64Array.of(place.lat, place.lon)]);
+  if (out === NO_WASM) return georefThroughTs(g, at, place);
+  const f = out as Float64Array;
+  return { ...g, lat: f[0]!, lon: f[1]! };
+}
+
+/** georefThrough, in TypeScript: the one the module's op 2013 gives the same answer as. */
+export function georefThroughTs(g: Georef, at: Pt, place: LatLon): Georef {
   const c = Math.cos(g.north * RAD);
   const s = Math.sin(g.north * RAD);
   const offset = { x: (at.x * c - at.y * s) / 1000, y: (at.x * s + at.y * c) / 1000 };

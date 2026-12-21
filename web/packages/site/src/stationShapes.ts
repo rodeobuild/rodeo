@@ -29,7 +29,33 @@ export interface Station {
 
 const run = (points: readonly Pt[], closed: boolean): readonly Pt[] => (closed && points.length > 2 ? [...points, points[0]] : points);
 
+/** A list of points as x, y pairs, the form the module's station ops take. */
+const pointsFlat = (points: readonly Pt[]): Float64Array => Float64Array.from(points.flatMap((p) => [p.x, p.y]));
+
+/** A shape's vertices as site.wasm reads them (closed, count, then x, y, kind code and radius of each), as truePath sends them. */
+function shapeFlat(shape: Shape): Float64Array {
+  const verts = (shape.kind === "polyline" && shape.vertices) || [];
+  const input = new Float64Array(2 + 4 * verts.length);
+  input[0] = shape.closed ? 1 : 0;
+  input[1] = verts.length;
+  verts.forEach((v, i) => {
+    const o = 2 + 4 * i;
+    input[o] = v.p.x;
+    input[o + 1] = v.p.y;
+    input[o + 2] = KIND_CODE[v.kind] ?? Number.NaN;
+    input[o + 3] = v.radius ?? 0;
+  });
+  return input;
+}
+
+/** pathLength, in site.wasm (op 2302) when it is in use; pathLengthTs otherwise. */
 export function pathLength(points: readonly Pt[], closed: boolean): number {
+  const out = wasm.call(2302, [pointsFlat(points), closed ? 1 : 0]);
+  return out !== NO_WASM ? (out as number) : pathLengthTs(points, closed);
+}
+
+/** pathLength, in TypeScript. */
+export function pathLengthTs(points: readonly Pt[], closed: boolean): number {
   const pts = run(points, closed);
   let total = 0;
   for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
@@ -38,6 +64,12 @@ export function pathLength(points: readonly Pt[], closed: boolean): number {
 
 /** How many stations the line takes: every 100 feet, every `partial` (0 for none) and its end. */
 export function stationSpots(total: number, partial: number): number[] {
+  const out = wasm.call(2303, [total, partial]);
+  return out !== NO_WASM ? Array.from(out as Float64Array) : stationSpotsTs(total, partial);
+}
+
+/** stationSpots, in TypeScript. */
+export function stationSpotsTs(total: number, partial: number): number[] {
   const spots: number[] = [];
   for (let k = 0; k * STATION_MM <= total + SAME_MM; k++) spots.push(k * STATION_MM);
   if (partial > 0) for (let k = 1; k * partial <= total + SAME_MM; k++) spots.push(k * partial);
@@ -48,6 +80,17 @@ export function stationSpots(total: number, partial: number): number[] {
 
 /** The stations along the line from its first point. */
 export function stationsAlong(points: readonly Pt[], closed: boolean, partial: number): Station[] {
+  // the stations as four numbers each (along, x, y, whether on a whole 100 feet), from site.wasm's op 2304
+  const out = wasm.call(2304, [pointsFlat(points), closed ? 1 : 0, partial]);
+  if (out === NO_WASM) return stationsAlongTs(points, closed, partial);
+  const f = out as Float64Array;
+  const stations: Station[] = [];
+  for (let i = 0; i < f.length; i += 4) stations.push({ at: { x: f[i + 1]!, y: f[i + 2]! }, along: f[i]!, full: f[i + 3] === 1 });
+  return stations;
+}
+
+/** stationsAlong, in TypeScript. */
+export function stationsAlongTs(points: readonly Pt[], closed: boolean, partial: number): Station[] {
   const pts = run(points, closed);
   const spots = stationSpots(pathLength(points, closed), partial);
   const out: Station[] = [];
@@ -218,6 +261,32 @@ export function truePathTs(shape: Shape): readonly Pt[] {
 
 /** The circular curves of a polyline, in vertex order, with their stations along `path` (its truePath). */
 export function curvesOf(shape: Shape, path: readonly Pt[] = truePath(shape)): Curve[] {
+  // seventeen numbers a curve from site.wasm's op 2305 (its arcs' ends, centre, radius and sweep, then the stations and the rest)
+  const out = wasm.call(2305, [shapeFlat(shape), pointsFlat(path)]);
+  if (out === NO_WASM) return curvesOfTs(shape, path);
+  const f = out as Float64Array;
+  const curves: Curve[] = [];
+  for (let i = 0; i < f.length; i += 17) {
+    curves.push({
+      from: { x: f[i]!, y: f[i + 1]! },
+      to: { x: f[i + 2]!, y: f[i + 3]! },
+      centre: { x: f[i + 4]!, y: f[i + 5]! },
+      r: f[i + 6]!,
+      sweep: f[i + 7]!,
+      fromAlong: f[i + 8]!,
+      toAlong: f[i + 9]!,
+      pi: f[i + 10] === 1 ? { x: f[i + 11]!, y: f[i + 12]! } : null,
+      angle: f[i + 13]!,
+      tangent: f[i + 14]!,
+      length: f[i + 15]!,
+      chord: f[i + 16]!,
+    });
+  }
+  return curves;
+}
+
+/** curvesOf, in TypeScript. */
+export function curvesOfTs(shape: Shape, path: readonly Pt[] = truePath(shape)): Curve[] {
   return circularArcs(shape).map((arc) => {
     const angle = Math.abs(arc.sweep);
     const start = Math.atan2(arc.from.y - arc.centre.y, arc.from.x - arc.centre.x);

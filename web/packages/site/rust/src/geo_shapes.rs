@@ -463,6 +463,23 @@ fn destination(a: Ll, azimuth: f64, distance: f64) -> Ll {
     Ll { lat: lat / RAD, lon: a.lon + l / RAD }
 }
 
+/// georefThrough in geoShapes.ts: six passes bring the drawing point to `place`, keeping the system and the angle (a
+/// local system's meridian goes with the origin, so it is found by going round). Returns the final lat and lon.
+fn georef_through(kc: &Consts, g: &Geo, at: P, place: Ll) -> Ll {
+    let rad = std::f64::consts::PI / 180.0;
+    let c = js::cos(g.north * rad);
+    let s = js::sin(g.north * rad);
+    let offset = P { x: (at.x * c - at.y * s) / 1000.0, y: (at.x * s + at.y * c) / 1000.0 };
+    let mut out = Geo { lat: place.lat, lon: place.lon, ..*g };
+    for _ in 0..6 {
+        let en = projected(kc, &out, place);
+        let u = unprojected(kc, &out, P { x: en.x - offset.x, y: en.y - offset.y });
+        out.lat = u.lat;
+        out.lon = u.lon;
+    }
+    Ll { lat: out.lat, lon: out.lon }
+}
+
 fn ll_of(lat: f64, lon: f64) -> Ll {
     Ll { lat, lon }
 }
@@ -561,6 +578,19 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                 out.push(d.y);
             }
             Ok(Value::F64s(out))
+        }
+        // georefThrough(georef, at, place): the georef that puts drawing point `at` at `place`, the six passes in one
+        // call; returns the final georef's lat and lon (the TypeScript keeps the caller's other keys)
+        13 => {
+            let g = geo_in(input.at(0))?;
+            let at = nums_of(input.at(1))?;
+            let place = nums_of(input.at(2))?;
+            if at.len() != 2 || place.len() != 2 {
+                return hand_off("a point and a place are two numbers each");
+            }
+            let kc = consts();
+            let l = georef_through(&kc, &g, P { x: at[0], y: at[1] }, Ll { lat: place[0], lon: place[1] });
+            Ok(Value::F64s(vec![l.lat, l.lon]))
         }
         _ => Err(format!("no geo operation {own}")),
     }
