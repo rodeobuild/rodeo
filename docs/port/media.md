@@ -26,7 +26,14 @@ host's mesh digests. Port USDZ first.
 
 ## Weak points
 
-- Branch units, renumberNamesAll (op 1472, the renumber step of writeDocumentTs, merged with the writeDocument bullet that was here): 20,000 records of 320 bytes, `renumberAllWasm.check.ts`, copies made on both sides, best of three. Measured 2026-12-21 (after the multiply hasher, 2,000 batches, 0 differences): TypeScript loop 8.1 to 10.7 ms, module batch 12.5 to 12.7 ms. Where the module's time goes (a bench of the same call, copies out of the call): room write 0.56 ms, the module's renumbering 0.42 ms on the simple test records, and the read back into 20,000 separate copies 1.1 ms (a subarray per record). The gap is the two room copies, not the map. The path is reached only when writeDocumentTs runs with the module in use (a drawing the Rust reader refuses, which the routed writeDocument hands over). A fix would have writeDocumentTs write its copies straight into the room, so no copy is made in or out: a change to the TypeScript writer, not yet made.
+## Resolved weak points
+
+- Branch units, renumberNamesAll (op 1472), resolved 2026-12-21: the writer (writeDocumentTs) now copies the records it
+  renumbers into 4 MB chunks as it makes them (RenumberChunks in units.ts; each record is a view into its chunk), and the
+  renumber moves a whole chunk into the module's room and back, one set each, so the room takes one set in and one set
+  out per chunk, not one per record (each record's view is made once, as the writer copies it). Bare harness, 20,000 records of 0x140 bytes, best of seven: TypeScript loop 6.6 ms, the chunked
+  writer path 2.7 ms (of which the copies in 1.2 ms; was room in 0.56 and out 1.1 with a subarray each). renumberAllWasm.check.ts:
+  2,000 batches, 0 differences; writeDocumentWasm.check.ts: 36 plans, 0 differences; units.check.ts passes.
 
 ## Notes
 
