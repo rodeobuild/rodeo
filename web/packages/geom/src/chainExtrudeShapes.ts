@@ -68,7 +68,29 @@ export function chainSections(profile: ChainProfile, datum: ChainDatum): { conti
 }
 
 /** The path's corners with their mitres and its sides, or a string saying why it won't do. */
+/** The path's corners with their mitres and sides, or the reason it won't do (op 903, in the module; chainPathTs otherwise). */
 export function chainPath(points: readonly Pt[], closed: boolean, flip: boolean): ChainPath | string {
+  const flat = new Float64Array(2 * points.length);
+  points.forEach((p, i) => {
+    flat[2 * i] = p.x;
+    flat[2 * i + 1] = p.y;
+  });
+  const out = wasm.call(903, [flat, closed, flip]);
+  if (out === NO_WASM) return chainPathTs(points, closed, flip);
+  if (typeof out === "string") return out;
+  const r = out as { frames: ArrayLike<number>; sides: ArrayLike<number>; closed: boolean };
+  const frames: ChainFrame[] = [];
+  for (let i = 0; i < r.frames.length; i += 4) frames.push({ at: { x: r.frames[i] as number, y: r.frames[i + 1] as number }, miter: { x: r.frames[i + 2] as number, y: r.frames[i + 3] as number } });
+  const sides: ChainSide[] = [];
+  for (let i = 0; i < r.sides.length; i += 7) {
+    const s = (k: number): number => r.sides[i + k] as number;
+    sides.push({ from: { x: s(0), y: s(1) }, along: { x: s(2), y: s(3) }, length: s(6), out: { x: s(4), y: s(5) } });
+  }
+  return { frames, sides, closed: r.closed };
+}
+
+/** chainPath in TypeScript alone: the fallback where the module is not in use. */
+export function chainPathTs(points: readonly Pt[], closed: boolean, flip: boolean): ChainPath | string {
   const clean: Pt[] = [];
   for (const p of points) if (!clean.length || Math.hypot(p.x - clean[clean.length - 1].x, p.y - clean[clean.length - 1].y) > TOL) clean.push(p);
   if (closed && clean.length > 1 && Math.hypot(clean[0].x - clean[clean.length - 1].x, clean[0].y - clean[clean.length - 1].y) <= TOL) clean.pop();
@@ -169,7 +191,21 @@ export interface ChainPlan {
 const spanOf = (section: readonly Pt[]): [number, number] => [Math.min(...section.map((p) => p.x)), Math.max(...section.map((p) => p.x))];
 
 /** The drawing for Top/Plan: the continuous part's inner and outer edges, and the ribs in outline. */
+/** The Top/Plan drawing (op 902, in the module; chainPlanTs otherwise). */
 export function chainPlan(path: ChainPath, sections: { continuous: readonly Pt[]; repeating: readonly (readonly Pt[])[] }, o: ChainOptions): ChainPlan {
+  const out = wasm.call(902, chainInput(path, sections, o));
+  if (out === NO_WASM) return chainPlanTs(path, sections, o);
+  const r = out as { lines: ArrayLike<number>[]; ribs: ArrayLike<number>[] };
+  const pairs = (a: ArrayLike<number>): Pt[] => {
+    const q: Pt[] = [];
+    for (let i = 0; i + 1 < a.length; i += 2) q.push({ x: a[i] as number, y: a[i + 1] as number });
+    return q;
+  };
+  return { lines: r.lines.map(pairs), ribs: r.ribs.map(pairs) };
+}
+
+/** chainPlan in TypeScript alone: the fallback where the module is not in use. */
+export function chainPlanTs(path: ChainPath, sections: { continuous: readonly Pt[]; repeating: readonly (readonly Pt[])[] }, o: ChainOptions): ChainPlan {
   const [lo, hi] = spanOf(sections.continuous);
   const offset = (u: number): Pt[] => path.frames.map((f) => ({ x: f.at.x + f.miter.x * u, y: f.at.y + f.miter.y * u }));
   const [inner, outer] = [offset(lo), offset(hi)];

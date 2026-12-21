@@ -17,7 +17,7 @@ attrmap3d, then chain extrude.
 - [x] ✅ **Attribute mapping on solids** — `web/src/app/tools/attrmap3d.ts` — geom 41 (4101–4105) — `web/packages/geom/src/attrmap3dWasm.check.ts` — frameOf, coords, uvOf; dragChange (a whole move, scale or turn commit in one call); tileFromHit (the picked tile in one call). The tool has no loop over a solid's faces (it maps the one tile picked), so the per-face loops the brief named are not here; the drag preview's per-corner transform stays TypeScript (3 points a frame)
 - [ ] 🟡 **Deform** — `web/src/app/tools/deform.ts` — geom deformShapes deformed, deformedAround, farHeight, sizeOfPoints, twistFaceLow (ops 1311–1313) — `web/packages/geom/src/deformShapesWasm.check.ts`, `web/packages/geom/src/deformSumsWasm.check.ts` — left in TS: the Twist Face preview's edge list (previewBase), the protractor ring (48 steps of sin and cos, every pointer move), the bend's frame and spec glue (bendOf, mapFor, frameOf) and mappedLines' per-point closure
 - [ ] 🟡 **Solid analysis** — `web/src/app/tools/analysis.ts` — geom analysisShapes — `web/packages/geom/src/analysisShapesWasm.check.ts` — the tool's own TS not yet read in full
-- [ ] 🟡 **Chain extrude** — `web/src/app/tools/chainExtrude.ts` — geom chainExtrudeShapes chainSolids 901 — `web/packages/geom/src/chainExtrudeShapesWasm.check.ts` — chainPath, chainPlan, chainSections, chainRibs, ribTriangles (~150 lines) on every plan preview; the face flatten loop
+- [ ] 🟡 **Chain extrude** — `web/src/app/tools/chainExtrude.ts` — geom chainExtrudeShapes chainSolids 901, chainPath 903, chainPlan 902 (module 9, `web/packages/geom/src/chainPlanWasm.check.ts`: 6,000 paths, 3,035 plans, 0 differences; chainPlan runs chainRibs and the rib outlines) — `web/packages/geom/src/chainExtrudeShapesWasm.check.ts` — left: chainSections (a few subtractions, per plan), ribTriangles as its own call (chainSolids already runs it), the face flatten loop, and the tool's own preview glue
 - [ ] 🟡 **Loft surface** — `web/src/app/tools/loftSurface.ts` — geom loftShapes (op 408 nearestSegment, the curve pick's scan) — `web/packages/geom/src/loftNearestWasm.check.ts` — curveUnder's scan is now one call; left in TypeScript: aligned (the proposed alignment per section, run on every show), and the view's projection of each point (screenOf, the view's own maths)
 - [x] ✅ **Machine parts** — `web/src/app/tools/machine.ts` — machine (13 shape modules), geom solids3d — `web/packages/machine/src/machineShapesWasm.check.ts` — hiddenParts dash loops, shaftOf, small
 - [x] ✅ **Fasteners** — `web/src/app/tools/fasteners.ts` — machine fastenerShapes — `web/packages/machine/src/fastenerShapesWasm.check.ts` — size lookups
@@ -40,6 +40,10 @@ attrmap3d, then chain extrude.
   could be handed over once per pick and the sum done on the module's side.
 - Loft's nearestSegment (op 408) over 2,400 points: 82 ms against 43 in TypeScript for 500 picks (the screen lists cross
   as typed arrays on each pick; the scan itself is the cheap part). One pick per pointer move, so it is felt; recorded.
+
+- Chain extrude's chainPath (geom 903): 2,000 corners, TypeScript 0.147 ms, module 0.447 ms: the module builds the frames
+  and sides into flat number lists the wrapper turns back into objects, which costs more than the loop. Once per path edit.
+  chainPlan (902): 2,000 corners with ribs, TypeScript 0.478 ms, module 0.558 ms, about even.
 
 ## Notes
 

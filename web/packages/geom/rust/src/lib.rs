@@ -107,7 +107,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             _ => extract::call(own, input),
         },
         9 => match own {
-            1 => chain::call(own, input),
+            1..=3 => chain::call(own, input),
             _ => surface::call(own, input),
         },
         10 => solids3d::call(own, input),
