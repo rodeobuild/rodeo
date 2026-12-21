@@ -277,7 +277,7 @@ these differences:
   out, with what it holds. A dimension keeps only its attributes and plan
   box, as in §1.1.
 
-Writing (write2016.ts, `writeFor2016`) inverts these: the 2018+ header's first 0x38 bytes, the body narrowed back to 2013 and its pointers widened to 64 bits, a class 4 bytes longer (its four new bytes are zero: where they sit is still not known), and the settings block of a 2016 save with the units rewritten. Round trip on the four saves: classes, layers, texts and groups differ only where the reader keeps no bytes; line types (96), dash tables (30), dimensions and viewports are not written.
+Writing (write2016.ts, `writeFor2016`) inverts these: the 2018+ header's first 0x38 bytes, the body narrowed back to 2013 and its pointers widened to 64 bits, a class 4 bytes longer (its four new bytes are zero: where they sit is still not known), and the settings block of a 2016 save with the units rewritten. Round trip on the four saves: classes, layers, texts and groups differ only where the reader keeps no bytes. A container the year can't hold (a wall, a dimension, a plug-in object, a roof, a curtain wall, a symbol's contents) is written as a group (type 11) of its own children, so its lines and shapes come back; line types (96), dash tables (30), viewports, images and worksheets are left out.
 
 A drawing read this way is marked converted (`DocumentInfo.converted`): it
 opens without its file handle, so saving writes a new 2018+ file and the

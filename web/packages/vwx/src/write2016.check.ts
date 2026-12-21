@@ -19,7 +19,7 @@ import { midBody } from "./legacyMid.ts";
 import { shapeBody } from "./legacyShapes.ts";
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
-import { body13, cutRecords18, dropNotes, recordsFor2013, recordsFor2016, widen16, writeFor2013, writeFor2016 } from "./write2016.ts";
+import { body13, cutRecords18, dropNotes, groupNotes, recordsFor2013, recordsFor2016, widen16, writeFor2013, writeFor2016 } from "./write2016.ts";
 
 let failures = 0;
 const check = (ok: boolean, what: string): void => {
@@ -200,10 +200,10 @@ function forward(type: number, old: Uint8Array): Uint8Array | null {
   check(tested >= 20, `${tested} types' inverses tested`);
 }
 {
-  // a text of more than one line is left out (its 2013 layout is not written)
+  // a text of more than one line is written (the reader's multi-line layout, inverted: the per-line entries kept)
   const b18 = forward(10, text13())!;
   setU16(b18, 0xb0, 2);
-  check(body13(10, b18) === null, "a multi-line text is left out of the 2013 and 2016 writers");
+  check(body13(10, b18) !== null, "a multi-line text is written (its per-line entries kept)");
 }
 {
   // the solids (extrudes and sweeps) keep 2016's size: the material slot out, and only at 2016's size
@@ -229,7 +229,7 @@ function forward(type: number, old: Uint8Array): Uint8Array | null {
 
 {
   // lists by owner: a group (11) on the drawing's list (owner 0) with a child line on list 55 closed by a terminator;
-  // a dimension (63) on list 0 with a child line on list 66 (and its terminator), which goes with it; a rectangle after
+  // a dimension (63) on list 0 with a child line on list 66 (and its terminator), which is written as a group with it; a rectangle after
   const term = (owner: bigint) => {
     const b = new Uint8Array(8);
     return record18(0, b, owner, 0n);
@@ -243,10 +243,10 @@ function forward(type: number, old: Uint8Array): Uint8Array | null {
   const t66 = term(66n);
   const t0 = term(0n);
   const made = recordsFor2016([group, line, t55, rect, dim, dimLine, t66, t0]);
-  check(made.records.length === 5, `a dropped dimension takes its child line with it: ${made.records.length} records kept`);
-  check(made.dropped.get(63) === 1 && made.dropped.get(2) === 1 && made.dropped.size === 2, "the dropped counts say what went: one dimension and its one child line");
-  const notes = dropNotes(made.dropped, 2016);
-  check(notes.length === 2 && notes[0].startsWith("1 line was left out") && notes[1].startsWith("1 dimension was left out"), `the notes name each type left out: ${notes.join("; ")}`);
+  check(made.records.length === 8, `a dimension written as a group keeps its child line: ${made.records.length} records kept`);
+  check(made.grouped.get(63) === 1 && made.dropped.size === 0, "the counts say what was grouped: one dimension, nothing left out");
+  const notes = [...groupNotes(made.grouped), ...dropNotes(made.dropped, 2016)];
+  check(notes.length === 1 && notes[0] === "1 dimension was written as groups of their lines and shapes", `the notes name the group: ${notes.join("; ")}`);
   // the file read back by Rodeo's own 2016 reader: the same count of records
   const read = legacyRead("long", concat(made.records), 2016);
   check(read !== null && read.kind === "2016" && read.records.length === made.records.length, "the 2016 records read back by legacyRead, as many as were written");
@@ -285,13 +285,34 @@ function forward(type: number, old: Uint8Array): Uint8Array | null {
 
 /** Original records paired with written ones in order, by type; returns each pair's and the lone ones' indexes. */
 function pairByType(orig: Uint8Array[], out: Uint8Array[]): { pairs: [number, number][]; missing: number[] } {
-  const pairs: [number, number][] = [];
-  const missing: number[] = [];
-  let i = 0;
-  for (let j = 0; j < orig.length; j++) {
-    if (i < out.length && out[i][0x19] === orig[j][0x19]) pairs.push([j, i++]);
-    else missing.push(j);
+  // the longest run of records, in order, with the same types (LCS over the type sequences), so a record the written
+  // file adds or leaves out doesn't leave every record after it unpaired
+  const n = orig.length;
+  const m = out.length;
+  const w = m + 1;
+  const best = new Uint16Array((n + 1) * w); // best[j * w + i]: pairs in orig[j..] and out[i..]
+  for (let j = n - 1; j >= 0; j--) {
+    for (let i = m - 1; i >= 0; i--) {
+      const down = best[(j + 1) * w + i];
+      const right = best[j * w + i + 1];
+      best[j * w + i] = orig[j][0x19] === out[i][0x19] ? Math.max(down, right, best[(j + 1) * w + i + 1] + 1) : Math.max(down, right);
+    }
   }
+  const pairs: [number, number][] = [];
+  const paired = new Set<number>();
+  let j = 0;
+  let i = 0;
+  while (j < n && i < m) {
+    if (orig[j][0x19] === out[i][0x19] && best[j * w + i] === best[(j + 1) * w + i + 1] + 1) {
+      pairs.push([j, i]);
+      paired.add(j);
+      j++;
+      i++;
+    } else if (best[(j + 1) * w + i] >= best[j * w + i + 1]) j++;
+    else i++;
+  }
+  const missing: number[] = [];
+  for (let k = 0; k < n; k++) if (!paired.has(k)) missing.push(k);
   return { pairs, missing };
 }
 
