@@ -37,6 +37,9 @@ const LAYER_13 = 724;
 /** the 2018+ material slot (a u32 before the pointers) and the container gap (3D box moved), both body +0x38 */
 const MATERIAL = 4;
 const CONTAINER_GAP = 12;
+/** a group (type 11) written for a container the year can't hold, and its body (2018+ size) */
+const GROUP = 11;
+const GROUP_BODY = 124;
 /** a 2018+ extrude and sweep body of a 2016 size (the 2016 body with the material slot in): 244 and 276 */
 const SOLID_18: Readonly<Record<number, number>> = { 24: 244, 34: 276 };
 
@@ -252,7 +255,8 @@ function formats13(B: Uint8Array): Uint8Array {
  */
 function text13(B: Uint8Array): Uint8Array | null {
   const lines = u16(B, 0xb0);
-  if (lines !== 1) return null;
+  if (lines < 1 || lines > 50) return null;
+  // the per-line entries (2 bytes each) sit before the font and the style run's end, as legacyShapes' textBody reads them
   const at = 0xb4 + 2 * (lines - 1); // the font, in 2013's body (the point sizes sit before it in 2018+)
   const e = 0xc6 + 2 * (lines - 1); // the end of the style run
   if (B.length < e + 24) return null;
@@ -274,8 +278,9 @@ export function body13(type: number, B: Uint8Array): Uint8Array | null {
     case 76:
     case 92:
       return B.slice();
-    // rectangle, polygon, arc, rounded rectangle, symbol instance, polyline, light: the material slot out
+    // rectangle, oval, polygon, arc, rounded rectangle, symbol instance, polyline, light: the material slot out
     case 3:
+    case 4:
     case 5:
     case 6:
     case 13:
@@ -386,9 +391,10 @@ function clearMark(out: Uint8Array, year: OldYear): void {
  * convert does when it reads), and the last record of a list it closed gets a zero mark. `dropped`
  * counts what was left out by type, subtrees included.
  */
-function convertRecords(records: readonly Uint8Array[], year: OldYear): { records: Uint8Array[]; dropped: Map<number, number> } {
+function convertRecords(records: readonly Uint8Array[], year: OldYear): Converted {
   const out: Uint8Array[] = [];
   const dropped = new Map<number, number>();
+  const grouped = new Map<number, number>();
   // terminators closing a left-out list are not counted: they hold no drawing content
   const drop = (type: number) => {
     if (type !== TERMINATOR) dropped.set(type, (dropped.get(type) ?? 0) + 1);
@@ -425,6 +431,16 @@ function convertRecords(records: readonly Uint8Array[], year: OldYear): { record
       const body = year === 2016 ? body16(type, rec.subarray(H18)) : body13(type, rec.subarray(H18));
       made = body === null ? null : year === 2016 ? record16(rec, body, hasNext(rec) ? BigInt(MARK) : 0n) : record13(rec, body, hasNext(rec) ? MARK : 0);
     }
+    if (made === null && parent && type !== TERMINATOR) {
+      // a container the year can't hold: written as a plain group, its children kept inside it
+      const asGroup = new Uint8Array(rec);
+      asGroup[0x19] = GROUP; // record13 and record16 both take the type from here
+      const body = year === 2016 ? body16(GROUP, new Uint8Array(GROUP_BODY)) : body13(GROUP, new Uint8Array(GROUP_BODY));
+      if (body !== null) {
+        made = year === 2016 ? record16(asGroup, body, hasNext(rec) ? BigInt(MARK) : 0n) : record13(asGroup, body, hasNext(rec) ? MARK : 0);
+        grouped.set(type, (grouped.get(type) ?? 0) + 1);
+      }
+    }
     if (made === null) {
       drop(type);
       if (!hasNext(rec) && list.last) clearMark(list.last, year);
@@ -435,21 +451,24 @@ function convertRecords(records: readonly Uint8Array[], year: OldYear): { record
     }
     if (type === TERMINATOR) stack.pop();
   }
-  return { records: out, dropped };
+  return { records: out, dropped, grouped };
 }
 
 /**
  * The 2016 records of a drawing's 2018+ records (2021 layout), in order: the records a year can hold
  * (see the module's note), their bodies and headers made 2016's, and what was left out by type.
  */
-export function recordsFor2016(records: readonly Uint8Array[]): { records: Uint8Array[]; dropped: Map<number, number> } {
+export function recordsFor2016(records: readonly Uint8Array[]): Converted {
   return convertRecords(records, 2016);
 }
 
 /** The 2013 records of a drawing's 2018+ records, as recordsFor2016 gives them for 2016. */
-export function recordsFor2013(records: readonly Uint8Array[]): { records: Uint8Array[]; dropped: Map<number, number> } {
+export function recordsFor2013(records: readonly Uint8Array[]): Converted {
   return convertRecords(records, 2013);
 }
+
+/** The records of a year's layout, what was left out by type, and the containers written as groups by type. */
+export type Converted = { records: Uint8Array[]; dropped: Map<number, number>; grouped: Map<number, number> };
 
 /** The 2018+ records of a record stream (each record's size is its u64 at +0x00). */
 export function cutRecords18(raw: Uint8Array): Uint8Array[] {
@@ -498,6 +517,17 @@ const TYPE_NAMES: Readonly<Record<number, readonly [string, string]>> = {
 };
 
 /** One note per type left out, and the year it is written for (plain sentences, no full stop). */
+/** The notes of containers written as groups of their children, as "N walls written as groups of their lines and shapes". */
+export function groupNotes(grouped: ReadonlyMap<number, number>): string[] {
+  const notes: string[] = [];
+  for (const type of [...grouped.keys()].sort((a, b) => a - b)) {
+    const n = grouped.get(type)!;
+    const names = TYPE_NAMES[type] ?? [`type ${type} record`, `type ${type} records`];
+    notes.push(`${n} ${n === 1 ? names[0] : names[1]} ${n === 1 ? "was" : "were"} written as groups of their lines and shapes`);
+  }
+  return notes;
+}
+
 export function dropNotes(dropped: ReadonlyMap<number, number>, year: OldYear): string[] {
   const notes: string[] = [];
   const types = [...dropped.keys()].sort((a, b) => a - b);
@@ -564,11 +594,11 @@ export function writeFor(bytes: Uint8Array, year: OldYear): { bytes: Uint8Array;
   // the inputs are the 2021 layout: a newer drawing is stepped down to it first (yearExport.ts), since its records differ from 2021 for some types
   const from = fileYear(bytes) ?? 2021;
   const recs = from > 2021 ? recordsForYear(cutRecords18(c.raw), from, 2021) : cutRecords18(c.raw);
-  const { records, dropped } = year === 2016 ? recordsFor2016(recs) : recordsFor2013(recs);
+  const { records, dropped, grouped } = year === 2016 ? recordsFor2016(recs) : recordsFor2013(recs);
   const head = year === 2016 ? header16(c.units) : header13(c.units);
   const out = concat([head, ...records]);
   setU32be(out, 0x54, out.length);
-  return { bytes: out, notes: dropNotes(dropped, year) };
+  return { bytes: out, notes: [...groupNotes(grouped), ...dropNotes(dropped, year)] };
 }
 
 /** A .vwx in the 2021 layout as Vectorworks 2016 saves one: the records of 2016's layout, uncompressed, and the notes. */
