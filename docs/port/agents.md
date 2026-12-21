@@ -20,7 +20,13 @@ placeParts in the agent package (no Rust yet), called on every agent build. Port
 
 ## Weak points
 
-- Agent build families (per element, warm, buildWasm.check.ts; TypeScript µs against module µs, the module routed): slab 5.6 against 17.8; a standalone window or door 19.8 against 51.0; steps 14.9 against 23.8; chimney 29.2 against 32.5; hedge 11.5 against 20.5; fence (three typical) 196 against 250; hip roof with a dormer 104 against 142. Walls (three typical) 285 against 262 and trees and shrubs are faster routed. Kept routed for parity.
+- Agent build families (per element, warm, `buildWasm.check.ts`, two runs 2026-12-21; TypeScript µs against module µs, the module
+  routed): walls (three typical) 281 and 267 against 236 and 227: faster routed, resolved. Chimney 27.4 against 27.4 and 27.3
+  against 27.8, and surface (three typical) 17.6 against 17.7: level, resolved. Still slower routed, both runs: a standalone window or
+  door 18.5 and 16.6 against 50.5; steps 12.5 and 12.2 against 21.0 and 19.8; fence (three typical) 164 and 176 against 228 and 223;
+  hedge 4.3 and 9.4 against 22.8 and 18.1; hip roof with a dormer 88 and 89 against 114 and 112. Slab, tree and shrub swing between
+  the two runs (the machine is busy), so they are not called either way. Kept routed for parity; not profiled (the mesh answers built
+  back into objects are the likely cost).
 - Picture view grid lines (viewWasm.check.ts, 818 lines at step 10): TypeScript 0.005 ms against module 0.011 ms. Kept routed for parity; batch with the view's other numbers if it ever matters.
 
 ## Notes

@@ -13,7 +13,7 @@
 import fs from "node:fs";
 import rhino3dm from "rhino3dm";
 import type { Rhino } from "./read.ts";
-import { faceNormal, MAPPING_TYPE, mappingCoords, placeMapping, readMappings, sphereUv, type TextureMappingRecord } from "./rhinoMapping.ts";
+import { faceNormal, followObject, MAPPING_TYPE, mappingCoords, placeMapping, readMappings, sphereUv, type TextureMappingRecord } from "./rhinoMapping.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -86,14 +86,6 @@ const applyXform = (m: readonly number[], p: readonly number[]): number[] => [
   m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7],
   m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11],
 ];
-/** the inverse of an affine row-major 4 × 4 (its upper 3 × 3 is inverted by cofactors) */
-function invertAffine(a: readonly number[]): number[] {
-  const det = a[0] * (a[5] * a[10] - a[6] * a[9]) - a[1] * (a[4] * a[10] - a[6] * a[8]) + a[2] * (a[4] * a[9] - a[5] * a[8]);
-  const c = [a[5] * a[10] - a[6] * a[9], -(a[4] * a[10] - a[6] * a[8]), a[4] * a[9] - a[5] * a[8], -(a[1] * a[10] - a[2] * a[9]), a[0] * a[10] - a[2] * a[8], -(a[0] * a[9] - a[1] * a[8]), a[1] * a[6] - a[2] * a[5], -(a[0] * a[6] - a[2] * a[4]), a[0] * a[5] - a[1] * a[4]];
-  const r = [c[0] / det, c[3] / det, c[6] / det, c[1] / det, c[4] / det, c[7] / det, c[2] / det, c[5] / det, c[8] / det];
-  const t = [-(r[0] * a[3] + r[1] * a[7] + r[2] * a[11]), -(r[3] * a[3] + r[4] * a[7] + r[5] * a[11]), -(r[6] * a[3] + r[7] * a[7] + r[8] * a[11])];
-  return [r[0], r[1], r[2], t[0], r[3], r[4], r[5], t[1], r[6], r[7], r[8], t[2], 0, 0, 0, 1];
-}
 const doubles = (values: number[]): number[] => values.flatMap(f64);
 
 /** an ON_TextureMapping record (its class data is an anonymous chunk with two int versions) */
@@ -292,6 +284,27 @@ check(mappingCoords(mk({ type: MAPPING_TYPE.box, projection: 2 }), X, X) === nul
 check(mappingCoords(mk({ type: MAPPING_TYPE.srfp }), X, X) === null && mappingCoords(mk({ type: MAPPING_TYPE.wcs }), X, X) === null, "srfp and wcs mappings are not evaluated (null)");
 check(faceNormal([[0, 0, 0], [1, 0, 0], [0, 1, 0]]).every((v, i) => near(v, [0, 0, 1][i])), "faceNormal: a counter-clockwise triangle (seen from +z) has normal +z");
 
+// ---- an object moved after its mapping was made: the channel transform (ON_MappingChannel::m_object_xform) is folded
+// into the record by followObject, so a point of the moved object takes the (u, v) the unmoved point had. A box with a
+// scaled, offset frame, an object turned 90° about z and moved by (3, 134.5, -2), each face's normal turned with it.
+{
+  const frame = mk({ pxyz: [0.5, 0, 0, 0.25, 0, 0.4, 0, -0.3, 0, 0, 0.25, 0.1, 0, 0, 0, 1], capped: true });
+  const T = [0, -1, 0, 3, 1, 0, 0, 134.5, 0, 0, 1, -2, 0, 0, 0, 1];
+  const moved = followObject(frame, T);
+  const turn = (n: number[]) => [-n[1], n[0], n[2]];
+  const cases: [number[], number[]][] = [[[1, 0.3, -0.2], X], [[-0.4, 1, 0.6], Y], [[0.2, -0.7, 1], Z], [[-1, 0.1, 0.5], negX], [[0.3, -1, -0.8], negY], [[0.6, 0.4, -1], negZ]];
+  let same = 0;
+  for (const [p0, n0] of cases) {
+    const a = mapped(frame, p0, n0);
+    const b = moved && mapped(moved, applyXform(T, p0), turn(n0));
+    if (a && b && near(a[0], b[0]) && near(a[1], b[1])) same++;
+  }
+  check(!!moved && same === cases.length, `followObject: a turned and moved object keeps its box image on all ${cases.length} sides (${same} agree)`);
+  check(followObject(frame, null) === frame && followObject(frame, identity) === frame, "followObject: no transform, or the identity, leaves the record as it is");
+  check(followObject(frame, [0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 1]) === null, "followObject: a transform with no inverse gives null (not applied)");
+  check(followObject(frame, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.1, 0, 0, 1]) === null, "followObject: a perspective transform gives null (not applied)");
+}
+
 // ---- the public files, when RHINO_SAMPLES names the folder ----
 const dir = process.env.RHINO_SAMPLES;
 if (dir) {
@@ -372,8 +385,9 @@ if (dir) {
       if (!ch || !rec || rec.type !== MAPPING_TYPE.box) continue;
       // the channel's transform takes the mapping's frame to the object's: the cached coordinates agree with the
       // vertices taken back through its inverse (276 of 285 faces of SpectraStudios' breps agree; a plain or forward
-      // transform agrees with 36 and 0)
-      const xf = ch.xform ? invertAffine(ch.xform) : identity;
+      // transform agrees with 36 and 0), which is what followObject folds into the record for the reader
+      const moved = followObject(rec, ch.xform);
+      if (!moved) continue;
       const geo = doc.objects().findId(id)?.geometry();
       const list: unknown[] = geo instanceof rhino.Mesh ? [geo] : geo instanceof rhino.Brep ? [...Array(geo.faces().count).keys()].map((i) => geo.faces().get(i).getMesh(rhino.MeshType.Render)) : [];
       objects++;
@@ -387,14 +401,14 @@ if (dir) {
         for (let f = 0; f < fs.count; f++) {
           const q = fs.get(f) as number[];
           const idx = q[2] === q[3] ? [q[0], q[1], q[2]] : [q[0], q[1], q[2], q[3]];
-          const p = idx.map((i) => applyXform(xf, vs.get(i) as number[]));
+          const p = idx.map((i) => vs.get(i) as number[]);
           const n = faceNormal(p);
           const flat = n.every((v) => v === 0);
           const du: number[] = [];
           const dv: number[] = [];
           idx.forEach((vi, k) => {
-            const c = mappingCoords(rec, p[k], n);
-            const ours = c ? placeMapping(rec, c) : [NaN, NaN];
+            const c = mappingCoords(moved, p[k], n);
+            const ours = c ? placeMapping(moved, c) : [NaN, NaN];
             const t = tc.get(vi) as number[];
             du.push(t[0] - ours[0]);
             dv.push(t[1] - ours[1]);

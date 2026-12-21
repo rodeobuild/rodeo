@@ -211,6 +211,10 @@ language check in the head of `index.html`, `gallery.html` and
   anyone: no code that follows GPL, LGPL or AGPL code, and no dependency on a
   package that is. Code that follows another project's code is credited, with
   that project's licence, in the package's `NOTICES.md`.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):
+  `fix(dwg): arcs keep their radius`, `feat(rhino): …`, `perf(port): …`, with `!` and a
+  `BREAKING CHANGE:` line for a breaking change. Releases take their version and notes
+  from them (CLAUDE.md has the types and scopes).
 
 ## Licence
 

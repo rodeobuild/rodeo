@@ -11,7 +11,7 @@ bounds, volume and area, and 2D offset paths and areas. Port those two; the rest
 
 ## Items
 
-- [x] ✅ **Script 3D bounds, volume and area** — `web/src/features/python/vs/threeDSteps.ts` — geom 45 (4501 box3 for Bounds3D, 4502 solidVolumeArea for Solid3D; `web/packages/geom/src/pythonSolids.ts`, rust `python_solids.rs`) — `web/packages/geom/src/pythonSolidsWasm.check.ts` — 4,000 point lists and 4,000 solids, 0 differences; threeD.check.ts and coverage.check.ts pass
+- [x] ✅ **Script 3D bounds, volume and area** — `web/src/features/python/vs/threeDSteps.ts` — geom 45 (4501 box3 for Bounds3D, 4502 solidVolumeArea for Solid3D; `web/packages/geom/src/pythonSolids.ts`, rust `python_solids.rs`) — `web/packages/geom/src/pythonSolidsWasm.check.ts` — 4,000 point lists and 4,000 solids, 0 differences; threeD.check.ts and coverage.check.ts pass Measured 2026-12-21 (`pythonSolidsWasm.check.ts`): solidVolumeArea (4502) 0.73 ms against 2.88 TypeScript for 20,000 triangles, so faster routed.
 - [x] ✅ **Script 2D offset path and area** — `web/src/features/python/vs/miscSteps.ts` — geom 46 (4601 offset with smoothing and dedupe, 4602 area; `web/packages/geom/src/scriptOffset.ts`, rust `script_offset.rs`) — `web/packages/geom/src/scriptOffsetWasm.check.ts` — 8,000 seeded paths (2,603 refused with the same error), 134,134 offset points and their areas, 0 differences; misc.check.ts passes. pathOf stays in the editor file (it reads the object)
 - [ ] ➖ **Runner, worker and host glue** — `web/src/features/python/runner.ts` — — — — applySteps, snapshot, fieldValue, pickPoints, startWorker
 - [ ] ➖ **Layout dialog** — `web/src/features/python/layoutDialog.ts` — — — — DOM
@@ -22,6 +22,7 @@ bounds, volume and area, and 2D offset paths and areas. Port those two; the rest
 ## Weak points
 
 - Script 3D box (geom 4501): 60,000 points, TypeScript 0.247 ms, module 0.278 ms; the copy of the points into the module
-  costs about what the loop saves. Solid volume and area (4502): 20,000 triangles, TypeScript 2.88 ms, module 0.73 ms.
+  costs about what the loop saves. Not worked on 2026-12-21: the points cross as one copy per call, and only the producer
+  (the drawing's faceTriangles or curvePoints) could write them straight into `wasm.room`.
 
 ## Notes

@@ -23,9 +23,13 @@ export function isFactor(f: number): boolean {
  * Symmetric by Distance's factor: the New Distance over the Current Distance. Null when either
  * distance isn't more than 0, which leaves no factor to scale by.
  */
+// the fast lane's input (2026-12-21): the answer is one number, NaN for none (a factor is never NaN)
+const DF_IN = new Float64Array(2);
 export function distanceFactor(current: number, next: number): number | null {
-  const out = wasm.call(3402, [current, next]);
-  if (out !== NO_WASM) return out as number | null;
+  DF_IN[0] = current;
+  DF_IN[1] = next;
+  const out = wasm.fastNumber(3402, DF_IN);
+  if (out !== NO_WASM) return Number.isNaN(out) ? null : out;
   return distanceFactorTs(current, next);
 }
 export function distanceFactorTs(current: number, next: number): number | null {
@@ -39,10 +43,15 @@ export function distanceFactorTs(current: number, next: number): number | null {
  * is and every other point moves away from it (or in), as Vectorworks scales about the middle of
  * what is selected.
  */
+const SCALE_IN = new Float64Array(4);
 export function scaleAbout(fx: number, fy: number, centre: Pt): Affine {
-  const out = wasm.call(3401, [fx, fy, centre.x, centre.y]);
+  SCALE_IN[0] = fx;
+  SCALE_IN[1] = fy;
+  SCALE_IN[2] = centre.x;
+  SCALE_IN[3] = centre.y;
+  const out = wasm.fast(3401, SCALE_IN);
   if (out === NO_WASM) return scaleAboutTs(fx, fy, centre);
-  const r = out as number[];
+  const r = out;
   return { a: r[0], b: r[1], c: r[2], d: r[3], e: r[4], f: r[5] };
 }
 export function scaleAboutTs(fx: number, fy: number, centre: Pt): Affine {

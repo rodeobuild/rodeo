@@ -34,6 +34,16 @@ callWasm.call = (op: number, input: unknown): unknown => {
   }
   return realCall(op, input);
 };
+// the fast lane (fitDistance 2315, the flat camera set-up 2316 is in spinSetupWasm): counted, and run strictly
+const fastWasm = wasm as unknown as { fastNumber: (op: number, input: unknown, strict?: boolean) => unknown };
+const realFastNumber = fastWasm.fastNumber;
+fastWasm.fastNumber = (op: number, input: unknown, strict?: boolean): unknown => {
+  if ((op === 2314 || op === 2315) && wasm.inUse()) {
+    moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
+    return realFastNumber.call(wasm, op, input, true);
+  }
+  return realFastNumber.call(wasm, op, input, strict);
+};
 
 function prng(seed: number): () => number {
   let a = seed >>> 0;

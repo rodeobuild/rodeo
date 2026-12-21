@@ -28,14 +28,14 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 - [x] ✅ **Wall framer** — `web/src/app/wallFramer.ts` — building wallFramerShapes 301–303 — `web/packages/building/src/wallFramerShapesWasm.check.ts` — an opening-bounds loop and pieceLength left, small
 - [x] ✅ **Roof face** — `web/src/app/roofFace.ts` — building roofFaceShapes 101–106 — `web/packages/building/src/roofFaceShapesWasm.check.ts` — dialog and document glue left
 - [x] ✅ **Make 2D** — `web/src/app/make2d.ts` — geom 21 (2101) — `web/packages/geom/src/unseenPartsWasm.check.ts` — hidden-part maths in one call
-- [x] ✅ **Calculators** — `web/src/app/calculators.ts` — geom 24 (2401–2407) — `web/packages/geom/src/calculatorMathsWasm.check.ts` — belts, chains, triangles, areas
-- [x] ✅ **Simple beam statics** — `web/src/app/simpleBeam.ts` — geom 27 (2701) — `web/packages/geom/src/simpleBeamWasm.check.ts` — loadsOf, supportsOf, solveBeam in `rust/src/engineering.rs`; beamProblem returns codes
+- [x] ✅ **Calculators** — `web/src/app/calculators.ts` — geom 24 (2401–2407) — `web/packages/geom/src/calculatorMathsWasm.check.ts` — belts, chains, triangles, areas Measured 2026-12-21 (`calculatorMathsWasm.check.ts`, fast lane): beltCenter (2402) TypeScript 242 ns against 57 module, faster; chainCenterOf (2405) 4.4 against 51 ns, a 47 ns gap inside the 50 ns floor, resolved for a dialog's call.
+- [x] ✅ **Simple beam statics** — `web/src/app/simpleBeam.ts` — geom 27 (2701) — `web/packages/geom/src/simpleBeamWasm.check.ts` — loadsOf, supportsOf, solveBeam in `rust/src/engineering.rs`; beamProblem returns codes Measured 2026-12-21 (`simpleBeamWasm.check.ts`): solveBeam TypeScript 380 ms against 151 module, faster.
 - [x] ✅ **Section properties** — `web/src/app/engineeringProperties.ts` — geom 27 (2702, 2703) — `web/packages/geom/src/sectionPropertiesWasm.check.ts` — polygonSection, ellipseSection, sectionOf in `web/packages/geom/src/sectionProperties.ts`; the dialog and words stay in the editor
 - [x] ✅ **Conductor sizing** — `web/src/app/conductorSizing.ts` — geom 29 (2901 to 2903) — `web/packages/geom/src/conductorSizingWasm.check.ts` — solveConductor, kAt, approxAwg in `web/packages/geom/src/conductorSizing.ts` and `rust/src/conductor.rs`; the dialog and words stay in the editor
 - [x] ✅ **Conduit fill** — `web/src/app/conduitSizing.ts` — geom 29 (2904, 2905) — `web/packages/geom/src/conduitSizingWasm.check.ts` — suggestedFill, conduitFor in `web/packages/geom/src/conduitSizing.ts` and `rust/src/conductor.rs`; the wire and conduit tables and words stay in the editor
 - [x] ✅ **Align and distribute** — `web/src/app/alignDistribute.ts` — geom 33 (3301, 3302) — `web/packages/geom/src/alignDistributeWasm.check.ts` — alignAxis, distributeAxis in `web/packages/geom/src/alignDistribute.ts` and `rust/src/align_distribute.rs`; the menu rows, axisRow and the dialog stay in the editor
 - [x] ✅ **Align by increment** — `web/src/app/alignIncrement.ts` — geom 33 (3303) — `web/packages/geom/src/alignIncrementWasm.check.ts` — incrementMoves in `web/packages/geom/src/alignIncrement.ts` and `rust/src/align_distribute.rs`; the document reads and the undo step stay in the editor
-- [x] ✅ **Scale objects maths** — `web/src/app/scaleObjectsMath.ts` — geom 34 (3401, 3402) — `web/packages/geom/src/scaleObjectsWasm.check.ts` — scaleAbout, distanceFactor in `web/packages/geom/src/scaleObjects.ts` and `rust/src/scale_objects.rs`, with scaleObjectsIn and the text sizes; `scaleObjectsMath.ts` re-exports them for the dialog and `scaleObjects.check.ts` (passes)
+- [x] ✅ **Scale objects maths** — `web/src/app/scaleObjectsMath.ts` — geom 34 (3401, 3402) — `web/packages/geom/src/scaleObjectsWasm.check.ts` — scaleAbout, distanceFactor in `web/packages/geom/src/scaleObjects.ts` and `rust/src/scale_objects.rs`, with scaleObjectsIn and the text sizes; `scaleObjectsMath.ts` re-exports them for the dialog and `scaleObjects.check.ts` (passes) Measured 2026-12-21 (`scaleObjectsWasm.check.ts`, fast lane): distanceFactor (3402, NaN for none) TypeScript 4.5 ns against 37 module, a 33 ns gap inside the 50 ns floor, resolved; scaleAbout (3401) 12.5 against 95.5, open (see Weak points).
 - [x] ✅ **Building write** — `web/src/app/buildingWrite.ts` — building 42 (ops 4201 to 4206) — `web/packages/building/src/writeShapesWasm.check.ts` — the geometry under the walk, in `web/packages/building/src/writeShapes.ts` and `rust/src/write_shapes.rs`: areas (one call for every ready element), openingHoles (one call per generate), boxUvs (per body), firstAlike (per candidate frame), framesOf and ownBodies; 9,302 inputs, 0 differences. Left: the walk itself (walls, floors, meshes, sheets, rooms: session calls that stay TypeScript), propertyRecords and exactColors (field kinds and words); slabRing's sign test is one Math.sign of geom's signedArea and its join is geom's joinHoles, so ➖ (none of this crate's maths is left)
 - [ ] ➖ **Command dialogs and glue** — `web/src/app/scaleObjects.ts`, `web/src/app/segments.ts`, `web/src/app/dividingLines.ts`, `web/src/app/coincident.ts`, `web/src/app/modifyByRecord.ts`, `web/src/app/organization.ts`, `web/src/app/detailScrewTables.ts`, `web/src/app/purge.ts`, `web/src/app/multipleViewports.ts` — — — — dialogs, data tables, a few divisions, document walks
 - [x] ✅ **Create Joists** — `web/src/app/createJoists.ts` — building joistShapes 1001, framingShapes 2101 — `web/packages/building/src/joistWasm.check.ts` — joistFraming (the outline on every pointer move) and framingMember are routed; takeOff (joistShapes.ts:272) is ➖: it counts the members alike in kind, section and length (to the mm) into a Map keyed by a joined string and sorts the rows, once per Create Joists, which is table assembly; the dialog, sheet and addMember are the editor's
@@ -77,10 +77,9 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
   the arithmetic saves. A fresh instance's first colour call is slower (309 against 266 ms on 4096 square, Node). The blur's
   per-store clamp was a branchy ToUint8Clamp at first (the 512 blur at 28 ms against 23 in TypeScript, warm); WebAssembly's
   round-to-even instruction (`round_ties_even`) made it 18 against 22 ms, so keep that form.
-- Calculators, per call: beltCenter 245 ns against 282 in TypeScript, chainCenter 8 ns against 311, solveTriangle (sss)
-  94 ns against 978 (the crossing on a one-off dialog sum).
-- Simple beam, solveBeam (fixed-point, 20,000 steps): TypeScript 370 ms, module 149 ms. Faster; the Rust loop is not yet
-  profiled (the two passes over 20,001 steps are the likely cost).
+- Calculators, per call: solveTriangle (sss) TypeScript 86 ns against module 842 (`calculatorMathsWasm.check.ts`, 2026-12-21): the
+  call returns a list of objects and builds a Map, so it stays general. beltCenter and chainCenterOf are resolved on the fast lane
+  (see their line). The old line read the module first; the check prints TypeScript first, so the old figures are not used.
 - Section properties, polygonSection (10 corners): TypeScript 222 ns, module 586 ns. Slower: the flat corner list is built
   per call and the answer is read back into an object. Kept for parity; a batch form would take the list once per gesture.
 - Conductor sizing, solveConductor: TypeScript 6.7 ns, module 404 ns. Slower: the call crosses an array of arrays and a
@@ -89,8 +88,9 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
   array per call). suggestedFill is not timed on its own.
 - Align and distribute, 12 boxes: alignAxis TypeScript 333 ns, module 1684 ns; distributeAxis (spacing) 466 ns against
   1542. Slower: each call packs the items into a flat array and reads the answer back. Kept for parity.
-- Scale objects: scaleAbout TypeScript 10 ns, module 349 ns; distanceFactor TypeScript 4 ns, module 198 ns. Both are a few
-  arithmetic steps, so the call costs more than the work. Kept for parity; in an editor loop a caller could hoist them.
+- Scale objects: scaleAbout TypeScript 12.5 ns, module 95.5 ns (`scaleObjectsWasm.check.ts`, 2026-12-21, fast lane): its six numbers
+  come back as a new array, and that costs more than the 50 ns floor. Open until the bridge answers into a buffer. distanceFactor is
+  resolved (see its line).
 - Align by increment, incrementMoves over 200 objects: TypeScript 1.35 ms, module 11.2 ms. Slower for the same reason
   (the rows cross as a flat array and the answer comes back as one). Kept for parity.
 - Adjacency links, per plan: fifty links 0.047 ms in the module against 0.015 ms in TypeScript (the rings and ends handed over as flat arrays per call).

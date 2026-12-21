@@ -1,5 +1,27 @@
 # Notes for agents working on Rodeo
 
+## Commit messages: Conventional Commits
+
+Every commit message starts `type(scope): summary` ([Conventional Commits](https://www.conventionalcommits.org)), so
+versions follow from the history by semantic versioning. The nightly desktop release
+(`.github/workflows/desktop-nightly.yml`, `desktop/scripts/release-version.mjs`) reads them: a `feat` bumps the minor
+version, a breaking change the major (the minor while the version is 0.x), anything else the patch, and the `feat` and
+`fix` summaries become the release notes as they are.
+
+- Types: `feat` (something a user can now do or see), `fix` (a bug a user could hit, fixed), `perf`, `refactor`,
+  `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert`.
+- Scope: the area or format, lowercase: `rhino`, `dwg`, `vwx`, `desktop`, `agents`, `render`, `ui`, `server`, `port`, …
+- Summary: under about 72 characters, lowercase start, no full stop, written for the people who use Rodeo (it goes
+  into the release notes). Detail goes in the body, after a blank line.
+- A breaking change (a file older versions can't open, a removed setting or command, a changed package API): `!` after
+  the type or scope, and a `BREAKING CHANGE: …` line in the body.
+- The Rust port's work is `perf(port)` or `refactor(port)`, not `feat`: it changes no behaviour.
+- `chore(release): desktop <version> [skip ci]` commits are the nightly workflow's. Don't bump the desktop version by
+  hand; to release now, run Desktop nightly from the Actions tab.
+- As before, a commit message never names or quotes a private sample.
+
+Example: `fix(rhino): textures sit where Rhino puts them` with a body that says why.
+
 ## File formats: keep the format ledger up to date
 
 [docs/formats/](docs/formats/README.md) is the ledger of how much of every CAD, BIM and 3D file format Rodeo understands, part by part (header, sections, records, entities, objects, fields) and version by version. The goal is every byte of every format, in every version, decoded and understood, and the ledger is how sessions hand that work on.

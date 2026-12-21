@@ -34,7 +34,7 @@ import { rhinoBody } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.ts";
 import type { RhinoConstructionPlane } from "./rhinoSettings.ts";
-import { faceNormal, isDefaultChannel, isEvaluatedMapping, isIdentity, mappingCoords, placeMapping, readMappings, type MappingCoords, type RhinoMappings, type TextureMappingRecord } from "./rhinoMapping.ts";
+import { faceNormal, followObject, isDefaultChannel, isEvaluatedMapping, mappingCoords, placeMapping, readMappings, type MappingCoords, type RhinoMappings, type TextureMappingRecord } from "./rhinoMapping.ts";
 import { fillFieldsAll, type FieldContext } from "./rhinoFields.ts";
 import { hatchStrokes, readHatchPatterns, readHatchRecords, type HatchPattern, type HatchRecord } from "./rhinoHatch.ts";
 import { hatchRings } from "./rhinoHatchFill.ts";
@@ -1805,14 +1805,15 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
     const mappedFaces: MappedFace[] = [];
     const projectedFaces: ProjectedFace[] = [];
     if (uvw && coords && coords.count === n) {
-      t = [];
-      for (let i = 0; i < n; i++) {
-        const [u, v] = coords.get(i);
-        t.push([uvw[0] * u + uvw[1] * v + uvw[3], uvw[4] * u + uvw[5] * v + uvw[7]]);
-      }
+      const raw: number[][] = [];
+      for (let i = 0; i < n; i++) raw.push(coords.get(i));
+      // coordinates Rhino cached from another mapping (the surface's own, say) are not the ones it draws the object's mapping with
+      if (!item.mapping || cachedFromMapping(p, raw, faces, item.mapping)) {
+        t = raw.map(([u, v]) => [uvw[0] * u + uvw[1] * v + uvw[3], uvw[4] * u + uvw[5] * v + uvw[7]]);
+      } else log(s, "object mapping applied over the mesh's cached texture coordinates (made by another mapping)");
     }
     const projected = uvw && projection ? { uvw, box: projection === "wcsBox" } : null;
-    // a mapping the object has, where Rhino hasn't cached its coordinates in the mesh
+    // a mapping the object has, where Rhino hasn't cached its coordinates in the mesh, or cached them from another mapping
     const mapped = uvw && !projection && !t && item.mapping ? item.mapping : null;
     const out: Faces = { faces: [], uvs: t || projected || mapped ? [] : null };
     for (let f = 0; f < faces.count; f++) {
@@ -1839,6 +1840,48 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
     free(faces);
     free(coords);
   }
+}
+
+/**
+ * Whether a render mesh's cached texture coordinates are the ones the object's mapping gives. openNURBS tags cached
+ * coordinates with the mapping that made them (ON_Mesh::m_Ttag), which rhino3dm does not expose; a brep's render mesh
+ * often carries its surface's own coordinates (packed, one block per face) while Rhino draws the object by its custom
+ * mapping. So the mapping is evaluated at up to 256 of the mesh's faces, spread through it, and the cache is kept when
+ * at least half agree, each face up to a whole-number offset (a box side or a turn round a cylinder repeats). On the
+ * public files whose cache was made by the mapping 97% of faces agree; a surface-parameter cache agrees on none.
+ */
+function cachedFromMapping(p: readonly number[][], raw: readonly number[][], faces: ReturnType<Mesh["faces"]>, rec: TextureMappingRecord): boolean {
+  const total = faces.count;
+  if (total === 0) return true;
+  const step = Math.max(1, Math.floor(total / 256));
+  let tried = 0;
+  let agree = 0;
+  for (let f = 0; f < total; f += step) {
+    const q = faces.get(f);
+    const idx = q[2] === q[3] ? [q[0], q[1], q[2]] : [q[0], q[1], q[2], q[3]];
+    if (idx.some((i) => !(i >= 0 && i < p.length))) continue;
+    const corners = idx.map((i) => p[i]);
+    const normal = faceNormal(corners);
+    if (normal.every((v) => v === 0)) continue;
+    tried++;
+    let ou = NaN;
+    let ov = NaN;
+    let ok = true;
+    for (let k = 0; k < idx.length && ok; k++) {
+      const c = mappingCoords(rec, corners[k], normal);
+      if (!c) return true;
+      const [u, v] = placeMapping(rec, c);
+      const du = raw[idx[k]][0] - u;
+      const dv = raw[idx[k]][1] - v;
+      if (k === 0) {
+        ou = Math.round(du);
+        ov = Math.round(dv);
+      }
+      ok = Math.abs(du - ou) < 1e-3 && Math.abs(dv - ov) < 1e-3;
+    }
+    if (ok) agree++;
+  }
+  return tried === 0 || agree * 2 >= tried;
 }
 
 /**
@@ -2026,17 +2069,18 @@ function materialColour(s: Scan, index: number): Rgb | undefined {
 
 /**
  * The mapping a top-level object lays its image by, when the file gives one on the default channel (the object's own
- * custom mapping) with the identity transform. Any other mapping, a block's or a transformed one is logged and not
- * applied, and so is a type or projection rhinoMapping.ts does not evaluate (ray projection, for one).
+ * custom mapping), following the object's moves since the mapping was made (the channel's transform, followObject).
+ * A block's mapping is logged and not applied, and so is a type or projection rhinoMapping.ts does not evaluate (ray
+ * projection, for one) and a channel transform with no inverse.
  */
 function mappingOf(s: Scan, attrs: ObjectAttributes, ctx: Ctx): TextureMappingRecord | undefined {
   const ch = s.mappings?.channels.get(attrs.id)?.find(isDefaultChannel);
   const rec = ch && s.mappings?.records.get(ch.mapping);
   if (!ch || !rec) return undefined;
   if (ctx.xf || ctx.depth > 0) return log(s, "object mapping in a block (not applied)"), undefined;
-  if (!isIdentity(ch.xform)) return log(s, "object mapping with a transform (not applied)"), undefined;
-  if (isEvaluatedMapping(rec)) return rec;
-  return log(s, "object mapping not applied (type or projection not evaluated)"), undefined;
+  if (!isEvaluatedMapping(rec)) return log(s, "object mapping not applied (type or projection not evaluated)"), undefined;
+  const moved = followObject(rec, ch.xform);
+  return moved ?? (log(s, "object mapping with a transform that has no inverse (not applied)"), undefined);
 }
 
 /**
