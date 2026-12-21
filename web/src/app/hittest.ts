@@ -12,10 +12,9 @@ import {
   // The per-object helpers below run their TypeScript bodies: a call into geom.wasm costs more than the work (see
   // packages/geom/src/geom.ts, and the Done table in per-item-crossings.md). The module versions stay for other callers.
   bboxOfPointsTs as bboxOfPoints,
-  distToPolylineTs as distToPolyline,
   ellipsePointsTs as ellipsePoints,
-  pointInPolygonTs as pointInPolygon,
 } from "@rodeo.build/geom/geom";
+import { hitShapes } from "@rodeo.build/geom/hitShapes";
 import { boxesInPolygon, planLinesHit } from "@rodeo.build/geom/hitTests";
 import { pickMask, rectMask } from "@rodeo.build/geom/boundsIndex";
 import { prefs } from "./prefs.ts";
@@ -62,11 +61,12 @@ function pickInLayer(
   const tol = pickPx() / view.scale;
   const objects = scene.index(layerId).objects;
   const near = candidatesOf(scene, layerId, p, tol, view);
+  const hit = clickHits(scene, view, objects, p, tol, accept, anyClass, near);
   // a Space covers the walls it is kept to (its gross boundary runs to their middles), so under a
   // click on a wall the Space is passed over for the wall, and wins only where nothing else is
   let space: ObjectInfo | null = null;
   for (let i = objects.length - 1; i >= 0; i--) {
-    if (!hitsObject(scene, view, objects[i], p, tol, accept, anyClass, near[i] === 1)) continue;
+    if (!hit[i]) continue;
     if (objects[i].type !== PLUGIN_TYPE || scene.document?.pluginNameOf(objects[i].id) !== "Space") return objects[i];
     space ??= objects[i];
   }
@@ -84,7 +84,8 @@ export function pickAllObjects(scene: Scene, view: View, screen: Pt, layerIds: r
   for (const layerId of layerIds) {
     const objects = scene.index(layerId).objects;
     const near = candidatesOf(scene, layerId, p, tol, view);
-    for (let i = objects.length - 1; i >= 0; i--) if (hitsObject(scene, view, objects[i], p, tol, accept, false, near[i] === 1)) out.push(objects[i]);
+    const hit = clickHits(scene, view, objects, p, tol, accept, false, near);
+    for (let i = objects.length - 1; i >= 0; i--) if (hit[i]) out.push(objects[i]);
   }
   return out;
 }
@@ -98,29 +99,69 @@ function candidatesOf(scene: Scene, layerId: string, p: Pt, tol: number, view: V
   return pickMask(bounds.boxes, bounds.flags, p.x, p.y, tol, tol + LIGHT_RING_PX / view.scale, bounds.key);
 }
 
+/** Whether an object can be picked at all here: its class, visibility, lock and the caller's filter. */
+function pickable(scene: Scene, obj: ObjectInfo, accept: ((obj: ObjectInfo) => boolean) | undefined, anyClass: boolean): boolean {
+  if ((!obj.shape && !obj.planLines) || !(anyClass ? scene.isClassVisible(obj.classIndex) : scene.isClassPickable(obj.classIndex)) || scene.isHidden(obj) || scene.isLocked(obj)) return false;
+  return !accept || accept(obj);
+}
+
 /**
- * Whether a click at world point `p`, `tol` away at most, hits `obj`. `near` is the bounds pass's answer (candidatesOf): a
- * viewport's contents are cropped to its box, and a shape is hit only within its box, so out of reach is a miss.
+ * Which objects a click at world point `p`, `tol` away at most, hits: 1 or 0 for each of `objects`. An object
+ * out of reach (`near` is the bounds pass's answer, candidatesOf: a viewport's contents are cropped to its box, and a
+ * shape is hit only within its box) is a miss. The polylines and arcs among the candidates are tested in one call
+ * (hitShapes.ts): their points are packed once per click, and the module answers each shape's hit.
  */
-function hitsObject(
+function clickHits(
   scene: Scene,
   view: View,
-  obj: ObjectInfo,
+  objects: readonly ObjectInfo[],
   p: Pt,
   tol: number,
   accept: ((obj: ObjectInfo) => boolean) | undefined,
   anyClass: boolean,
-  near: boolean,
-): boolean {
-  if ((!obj.shape && !obj.planLines) || !(anyClass ? scene.isClassVisible(obj.classIndex) : scene.isClassPickable(obj.classIndex)) || scene.isHidden(obj) || scene.isLocked(obj)) return false;
-  if (accept && !accept(obj)) return false;
-  if (!near) return false;
-  if (!obj.shape) return obj.planLines !== undefined && planLinesHit(p, obj.planLines, obj.planPlace, tol);
-  const geom = scene.geometry(obj);
-  if (!geom) return false;
-  // a light object's mark is drawn round its point, a fixed size on screen
-  const reach = obj.shape.kind === "light" ? tol + LIGHT_RING_PX / view.scale : tol;
-  return hitsShape(obj, geom, p, reach);
+  near: ArrayLike<number>,
+): Uint8Array {
+  const out = new Uint8Array(objects.length);
+  const owners: number[] = [];
+  const rows: number[] = [];
+  for (let i = 0; i < objects.length; i++) {
+    const obj = objects[i];
+    if (near[i] !== 1 || !pickable(scene, obj, accept, anyClass)) continue;
+    if (!obj.shape) {
+      out[i] = obj.planLines !== undefined && planLinesHit(p, obj.planLines, obj.planPlace, tol) ? 1 : 0;
+      continue;
+    }
+    const geom = scene.geometry(obj);
+    if (!geom) continue;
+    const shape = geom.source;
+    if (shape.kind === "text" || shape.kind === "image" || shape.kind === "locus" || shape.kind === "light") {
+      // a light object's mark is drawn round its point, a fixed size on screen
+      const reach = obj.shape.kind === "light" ? tol + LIGHT_RING_PX / view.scale : tol;
+      out[i] = hitsShape(geom, p, reach) ? 1 : 0;
+      continue;
+    }
+    let pts: readonly Pt[];
+    if (shape.kind === "arc") {
+      const c = shape.center;
+      if (!c || shape.rx === undefined) continue;
+      pts = ellipsePoints(c, shape.rx, shape.ry ?? shape.rx, shape.startAngle ?? 0, shape.sweepAngle ?? 360, ARC_STEPS);
+    } else {
+      pts = shape.points;
+    }
+    const closed = isClosedShape(shape);
+    const filled = obj.attrs !== null && obj.attrs.fillPattern !== 0;
+    owners.push(i);
+    rows.push((closed ? 1 : 0) + (filled ? 2 : 0), pts.length);
+    for (const q of pts) rows.push(q.x, q.y);
+  }
+  if (owners.length > 0) {
+    const records = new Float64Array(3 + rows.length);
+    records.set([p.x, p.y, tol], 0);
+    records.set(rows, 3);
+    const answers = hitShapes(records);
+    for (let j = 0; j < owners.length; j++) out[owners[j]] = answers[j];
+  }
+  return out;
 }
 
 /**
@@ -146,28 +187,15 @@ function outside(p: Pt, b: BBox, tol: number): boolean {
   return p.x < b.x0 - tol || p.x > b.x1 + tol || p.y < b.y0 - tol || p.y > b.y1 + tol;
 }
 
-function hitsShape(obj: ObjectInfo, geom: Geom, p: Pt, tol: number): boolean {
+/** The hit of a text, image, locus or light (clickHits answers the polylines and arcs through hitShapes). */
+function hitsShape(geom: Geom, p: Pt, tol: number): boolean {
   const shape = geom.source;
   if (shape.kind === "text" || shape.kind === "image") {
     const b = geom.bbox;
     return !!b && p.x >= b.x0 - tol && p.x <= b.x1 + tol && p.y >= b.y0 - tol && p.y <= b.y1 + tol;
   }
-  if (shape.kind === "locus" || shape.kind === "light") {
-    const q = shape.points[0];
-    return !!q && Math.hypot(p.x - q.x, p.y - q.y) <= tol;
-  }
-  let pts: readonly Pt[];
-  if (shape.kind === "arc") {
-    const c = shape.center;
-    if (!c || shape.rx === undefined) return false;
-    pts = ellipsePoints(c, shape.rx, shape.ry ?? shape.rx, shape.startAngle ?? 0, shape.sweepAngle ?? 360, ARC_STEPS);
-  } else {
-    pts = shape.points;
-  }
-  const closed = isClosedShape(shape);
-  if (distToPolyline(p, pts, closed) <= tol) return true;
-  const filled = obj.attrs !== null && obj.attrs.fillPattern !== 0;
-  return closed && filled && pts.length > 2 && pointInPolygon(p, pts);
+  const q = shape.points[0];
+  return !!q && Math.hypot(p.x - q.x, p.y - q.y) <= tol;
 }
 
 /**
