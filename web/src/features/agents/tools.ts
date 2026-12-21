@@ -24,10 +24,13 @@ import { docsFor, methodNames, members, searchDocs } from "./apidocs.ts";
 import { BUILD_REFERENCE, buildParts } from "@rodeo.build/agent/build";
 import { objectNote, type ObjectNote } from "./context.ts";
 import { checkSolids, closureVerdict } from "@rodeo.build/agent/check3d";
+import type { Mesh3D } from "@rodeo.build/vwx/types";
+import { PRINT_OVERHANG, PRINT_WALL, printVerdict, type Up } from "@rodeo.build/agent/print3d";
+import { printSolids, runPrintCheck } from "../printcheck/run.ts";
 import { HANDLE_LENGTH, UUID } from "./history.ts";
 import { findAxes, readDrawnAll, unprojectIso, type IsoModel, type IsoSegment } from "@rodeo.build/agent/iso";
 import type { ToolSpec } from "./llm.ts";
-import { blobPicture, lookModel, lookPlan, moveCamera, renderLook, type Picture } from "./look.ts";
+import { blobPicture, lookModels, lookPlan, moveCamera, renderLook, type ModelLook, type Picture } from "./look.ts";
 import { pictureTool } from "./pictureTool.ts";
 import { placeParts } from "@rodeo.build/agent/place";
 import { readPlan, wallPaths, type PlanInput } from "@rodeo.build/agent/plan";
@@ -258,6 +261,55 @@ function spec(name: string, description: string, properties: Record<string, unkn
 }
 
 const VIEW_PRESETS: readonly ViewPreset[] = ["top", "bottom", "front", "back", "left", "right", "iso", "leftIso", "rightRearIso", "leftRearIso", "lowerRightIso", "lowerLeftIso", "lowerRightRearIso", "lowerLeftRearIso"];
+/** the most pictures one look_3d takes */
+const MOST_VIEWS = 6;
+const UPS: readonly Up[] = ["z", "-z", "x", "-x", "y", "-y"];
+const EXPLODED = { type: "integer", minimum: 0, maximum: 100, description: "show the parts moved apart, 0 to 100 (100 clears them of each other), to see how an assembly goes together; only the view changes, and it stays so until set back to 0" };
+
+/** The views a look_3d call asks for: [] when it gives one of its own. */
+function viewsOf(v: unknown): Record<string, unknown>[] {
+  return Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null).slice(0, MOST_VIEWS) : [];
+}
+
+function explodedOf(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) ? Math.min(100, Math.max(0, v)) / 100 : undefined;
+}
+
+/** Where a call's preset, eye and target, camera and lens point the 3D view. */
+function pointed(a: Record<string, unknown>): Pick<ModelLook, "preset" | "eye" | "target" | "cameraId" | "lens"> {
+  return {
+    preset: VIEW_PRESETS.includes(a.preset as ViewPreset) ? (a.preset as ViewPreset) : undefined,
+    eye: vec3(a.eye),
+    target: vec3(a.target),
+    cameraId: typeof a.cameraId === "string" ? a.cameraId : undefined,
+    lens: typeof a.lens === "number" ? a.lens : undefined,
+  };
+}
+
+/** findings of each kind given to the model, the worst first */
+const PRINT_SHOWN = 12;
+
+/** check_3d's print: what would trouble a 3D print of the solids in `meshes`. */
+async function printReport(s: EditSession, meshes: readonly Mesh3D[], a: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const limits = { wall: num(a.wall, PRINT_WALL), overhang: num(a.overhang, PRINT_OVERHANG), up: UPS.includes(a.up as Up) ? (a.up as Up) : "z" };
+  const solids = printSolids(meshes);
+  const c = await runPrintCheck(solids, limits);
+  const r = (n: number): number => Math.round(n * 100) / 100;
+  const at = (p: readonly number[]): number[] => p.map(r);
+  const named = (id: string): Record<string, unknown> => ({ id, ...(s.doc.object(id)?.name ? { name: s.doc.object(id)!.name } : {}) });
+  const worst = <T>(key: string, list: readonly T[], row: (x: T) => Record<string, unknown>): Record<string, unknown> =>
+    list.length ? { [key]: list.slice(0, PRINT_SHOWN).map(row), ...(list.length > PRINT_SHOWN ? { [`more_${key}`]: list.length - PRINT_SHOWN } : {}) } : {};
+  return {
+    verdict: printVerdict(c, solids.length),
+    limits,
+    ...worst("thinWalls", c.thin, (t) => ({ ...named(t.id), mm: r(t.thickness), from: at(t.at), to: at(t.to) })),
+    ...worst("overhangs", c.overhangs, (o) => ({ ...named(o.id), at: at(o.at), sizeMm: at(o.size), areaMm2: r(o.area), degrees: r(o.angle) })),
+    ...worst("overlaps", c.clashes, (k) => ({ a: named(k.a), b: named(k.b), at: at(k.at), aboutMm3: r(k.volume) })),
+    ...(c.open.length ? { notChecked: `${c.open.length} with holes: walls and overlaps are checked on closed solids only` } : {}),
+    ...(c.pairsLeft ? { pairsNotChecked: c.pairsLeft } : {}),
+  };
+}
+
 const RENDER_MODES: readonly RenderMode[] = ["shaded", "textured", "wireframe", "hidden", "dashed", "sketch", "realistic", "pathtraced"];
 
 // ---- the API the agents may call -------------------------------------------------
@@ -941,32 +993,52 @@ const TOOLS: Tool[] = [
   {
     spec: spec(
       "look_3d",
-      "Sees the model in 3D: shows the 3D view (the user sees it too), points it from a standard direction, an eye at a target (world mm, z up) or through one of the drawing's cameras, optionally in a render mode, and returns the picture with the camera's place. An eye and target, or a camera, switch the view to perspective (an orthographic view, as a layer's saved view may be, ignores how near the eye is); lens sets its view angle.",
+      "Sees the model in 3D: shows the 3D view (the user sees it too), points it from a standard direction, an eye at a target (world mm, z up) or through one of the drawing's cameras, optionally in a render mode, and returns the picture with the camera's place. An eye and target, or a camera, switch the view to perspective (an orthographic view, as a layer's saved view may be, ignores how near the eye is); lens sets its view angle. To see several sides, give views instead: one call returns a picture of each, in order.",
       {
         preset: { type: "string", enum: VIEW_PRESETS },
         eye: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
         target: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
         lens: { type: "number", description: "the perspective's view angle, degrees top to bottom: 20 to 30 a long lens, 35 the usual, 50 to 70 wide (default as the view has it)" },
         cameraId: { type: "string" },
+        views: {
+          type: "array",
+          maxItems: MOST_VIEWS,
+          description: `up to ${MOST_VIEWS} views in one call, each a preset, an eye and target, or a cameraId; mode, holes, exploded and size go for them all (size 896 by default)`,
+          items: {
+            type: "object",
+            properties: {
+              preset: { type: "string", enum: VIEW_PRESETS },
+              eye: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+              target: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+              lens: { type: "number" },
+              cameraId: { type: "string" },
+            },
+          },
+        },
         mode: { type: "string", enum: RENDER_MODES },
         size: { type: "integer" },
         holes: { type: "boolean", description: "fill every hole in the solids magenta and draw its rim magenta, as check_3d finds them" },
+        exploded: EXPLODED,
       },
     ),
-    label: (a) => `Looking in 3D${typeof a.preset === "string" ? ` (${a.preset})` : ""}${a.holes === true ? " for holes" : ""}`,
+    label: (a) => {
+      const sides = viewsOf(a.views).length;
+      const holes = a.holes === true;
+      if (sides > 1) return holes ? `Looking in 3D from ${sides} sides for holes` : `Looking in 3D from ${sides} sides`;
+      if (typeof a.preset === "string") return holes ? `Looking in 3D (${a.preset}) for holes` : `Looking in 3D (${a.preset})`;
+      return holes ? "Looking in 3D for holes" : "Looking in 3D";
+    },
     needs: "window",
     async run(a, ctx) {
-      const pic = await lookModel(ctx.app, {
-        preset: VIEW_PRESETS.includes(a.preset as ViewPreset) ? (a.preset as ViewPreset) : undefined,
-        eye: vec3(a.eye),
-        target: vec3(a.target),
-        cameraId: typeof a.cameraId === "string" ? a.cameraId : undefined,
-        lens: typeof a.lens === "number" ? a.lens : undefined,
+      const views = viewsOf(a.views);
+      const all = {
         mode: RENDER_MODES.includes(a.mode as RenderMode) ? (a.mode as RenderMode) : undefined,
-        size: num(a.size, 1280),
+        size: num(a.size, views.length > 1 ? 896 : 1280),
         holes: a.holes === true,
-      });
-      return { text: pic.caption, images: [pic] };
+        exploded: explodedOf(a.exploded),
+      };
+      const pics = await lookModels(ctx.app, (views.length ? views : [a]).map((v) => ({ ...pointed(v), ...all })));
+      return { text: pics.map((p, i) => (pics.length > 1 ? `${i + 1}. ${p.caption}` : p.caption)).join("\n"), images: pics };
     },
   },
   {
@@ -985,6 +1057,7 @@ const TOOLS: Tool[] = [
         zoom: { type: "number" },
         orbit: { type: "number" },
         seconds: { type: "number", description: "how long the orbit takes" },
+        exploded: EXPLODED,
       },
     ),
     label: (a) => {
@@ -1007,12 +1080,9 @@ const TOOLS: Tool[] = [
         return { text: `The plan shows x ${Math.round(r.x0)} to ${Math.round(r.x1)}, y ${Math.round(r.y0)} to ${Math.round(r.y1)} (world mm).` };
       }
       const text = await moveCamera(ctx.app, {
-        preset: VIEW_PRESETS.includes(a.preset as ViewPreset) ? (a.preset as ViewPreset) : undefined,
-        eye: vec3(a.eye),
-        target: vec3(a.target),
-        cameraId: typeof a.cameraId === "string" ? a.cameraId : undefined,
-        lens: typeof a.lens === "number" ? a.lens : undefined,
+        ...pointed(a),
         ids: ids(a.ids),
+        exploded: explodedOf(a.exploded),
         zoom: typeof a.zoom === "number" ? a.zoom : undefined,
         orbit: typeof a.orbit === "number" ? a.orbit : undefined,
         seconds: typeof a.seconds === "number" ? a.seconds : undefined,
@@ -1023,13 +1093,17 @@ const TOOLS: Tool[] = [
   {
     spec: spec(
       "check_3d",
-      "Checks that solids are closed, as a modeller checks a model is watertight before calling it done: each object's faces in 3D are joined at their corners, and every edge must border two faces; an edge with a face on one side only is the rim of a hole. Reports a verdict and, worst first, each object's holes (the middle of each rim, world mm, and its size) and edges where three or more faces meet (parts of one object touching along a line, which is fine, or faces overlapping inside one solid, which isn't). Single faces (a pane, a 3D polygon) are open by nature; anything else with holes isn't finished: rebuild or mend it and check again. look_3d with holes: true shows where they are.",
+      "Checks that solids are closed, as a modeller checks a model is watertight before calling it done: each object's faces in 3D are joined at their corners, and every edge must border two faces; an edge with a face on one side only is the rim of a hole. Reports a verdict and, worst first, each object's holes (the middle of each rim, world mm, and its size) and edges where three or more faces meet (parts of one object touching along a line, which is fine, or faces overlapping inside one solid, which isn't). Single faces (a pane, a 3D polygon) are open by nature; anything else with holes isn't finished: rebuild or mend it and check again. look_3d with holes: true shows where they are. With print, it also checks the solids for 3D printing: walls thinner than wall, faces that hang out over nothing further than overhang allows, and solids that run into each other (each top-level object is one solid), with where each is and its size.",
       {
         layerId: { type: "string", description: "a design layer's id or name: every object on it; with neither this nor ids, every visible design layer" },
         ids: { type: "array", items: { type: "string" }, description: "only these top-level objects" },
+        print: { type: "boolean", description: "check for 3D printing too" },
+        wall: { type: "number", description: `with print: the thinnest wall allowed, mm (default ${PRINT_WALL}; about 1.2 for a small filament part, 0.8 for resin)` },
+        overhang: { type: "number", description: `with print: how far from upright a face may hang without support, degrees (default ${PRINT_OVERHANG}; 90 is a level ceiling)` },
+        up: { type: "string", enum: UPS, description: "with print: which way is up on the printer (default z)" },
       },
     ),
-    label: (a) => (typeof a.layerId === "string" || ids(a.ids).length ? "Checking the model is closed" : "Checking every layer is closed"),
+    label: (a) => (a.print === true ? "Checking it prints" : typeof a.layerId === "string" || ids(a.ids).length ? "Checking the model is closed" : "Checking every layer is closed"),
     async run(a, ctx) {
       const s = session(ctx);
       const key = typeof a.layerId === "string" ? a.layerId : "";
@@ -1060,6 +1134,7 @@ const TOOLS: Tool[] = [
             };
           }),
           ...(solids.length > shown.length ? { more: `${solids.length - shown.length} more objects, better than these` } : {}),
+          ...(a.print === true ? { print: await printReport(s, meshes, a) } : {}),
         }),
       };
     },

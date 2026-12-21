@@ -4,9 +4,10 @@
 // batch's edge, and pruning what was already pruned changes nothing (a saved conversation is what
 // was sent). Ids go out as handles numbered by first appearance, the same handle for the same id
 // on every request, and the model's handles come back as the ids. The model's thinking goes back
-// as it came.
+// as it came. A conversation going on after a break is shortened once, where it saves enough, and is
+// sent the same from then on, reloaded or not, with everything said and the user's pictures whole.
 
-import { Handles, PLANNER_PICTURES, prunePictures } from "./history.ts";
+import { Handles, isDropped, picturesAfter, picturesFollow, PLANNER_PICTURES, prunePictures, savedMessages, sentMessages, TOOL_PICTURES, trimPoint } from "./history.ts";
 import type { ChatMessage, ContentPart } from "./llm.ts";
 
 let failures = 0;
@@ -77,6 +78,49 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
   const answer = sent[1] as Extract<ChatMessage, { role: "assistant" }>;
   check(same(answer.reasoning_details, details), "an answer's thinking is sent back as it came");
 }
+
+{
+  // a long conversation with a break in it: 30 rounds of a long read and a picture, the user's own picture first
+  const id = "61fc6cce-f4e4-e24d-9636-5ff5dc1e7f88";
+  const mine: ChatMessage = { role: "user", content: [{ type: "text", text: "make this 3d" }, { type: "image_url", image_url: { url: "data:image/jpeg;base64,mine" } }] };
+  const conv: ChatMessage[] = [mine];
+  const round = (n: number): void => {
+    conv.push(
+      { role: "assistant", content: `Step ${n}.`, tool_calls: [{ id: `t${n}`, type: "function", function: { name: "doc", arguments: "{}" } }], reasoning_details: [{ type: "reasoning.text", text: "…", signature: "c2ln", index: 0 }] },
+      { role: "tool", tool_call_id: `t${n}`, content: `${`{"id":"${id}"},`.repeat(100)}${picturesFollow(1)}` },
+      { role: "user", content: [{ type: "text", text: `${TOOL_PICTURES}\nview ${n}` }, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${n}` } }] },
+    );
+  };
+  for (let n = 1; n <= 30; n++) round(n);
+  const whole = JSON.stringify(conv);
+  const at = trimPoint(conv);
+  check(at > 0 && at < conv.length - 6, `the older part is found, and the newest left whole (${at} of ${conv.length})`);
+  const sent = sentMessages(conv, at, PLANNER_PICTURES);
+  check(JSON.stringify(sent).length < whole.length * 0.65, `it is sent much shorter (${Math.round((100 * JSON.stringify(sent).length) / whole.length)}%)`);
+  check(JSON.stringify(conv) === whole, "the conversation itself isn't written to");
+  check(same(sent[0], mine), "the user's own picture is still sent");
+  check(sent.every((m, i) => m.role === conv[i].role && (m.role !== "assistant" || m.content === (conv[i] as { content: unknown }).content)) && sent.length === conv.length, "nothing said is left out, and every call keeps its result");
+  const cut = (sent[2] as { content: string }).content;
+  check(cut.length < 1200 && !/[0-9a-f]{8}-[0-9a-f-]{0,26}$/m.test(cut.split("\n")[0]), "a long result is cut short, not part way through an id");
+  check((sent[1] as { reasoning_details?: unknown }).reasoning_details === undefined && !!(sent.at(-3) as { reasoning_details?: unknown }).reasoning_details, "old thinking goes, the newest stays");
+  check(trimPoint(conv, at) === at, "straight after, there is nothing more worth shortening");
+  let before = sent;
+  let kept = true;
+  for (let n = 31; n <= 33; n++) {
+    round(n);
+    const next = sentMessages(conv, at, PLANNER_PICTURES);
+    if (!same(next.slice(0, before.length), before)) kept = false;
+    before = next;
+  }
+  check(kept, "each request after it starts with the one before");
+  const saved = savedMessages(conv, at, PLANNER_PICTURES);
+  check(same(sentMessages(saved, at, PLANNER_PICTURES), sentMessages(conv, at, PLANNER_PICTURES)), "saved and reloaded, the same is sent");
+  check((saved[2] as { content: string }).content.length > 3000 && same(saved[0], mine), "the saved chat keeps the results whole, and the user's picture");
+  check(shown(saved) < shown(conv), `and not every picture, which would fill the storage (${shown(saved)} of ${shown(conv)})`);
+  check(saved.some((m) => m.role === "user" && Array.isArray(m.content) && (m.content as readonly ContentPart[]).some(isDropped)), "a picture left out of it is marked");
+  check(trimPoint(conv.slice(0, 8)) === 0, "a short conversation isn't shortened");
+}
+check(picturesAfter(`done ${picturesFollow(1)}`) === 1 && picturesAfter(picturesFollow(4)) === 4 && picturesAfter("(The picture follows.) then more") === 0, "a result says how many pictures follow it");
 
 if (failures) {
   console.log(`${failures} failed`);

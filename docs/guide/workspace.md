@@ -174,7 +174,7 @@ The chat follows the newest message as it streams. Scroll up to read back and it
 
 **It can ask you to point.** When the agent can't tell which objects you mean, it asks ("Select the walls to raise") in the chat and over the drawing, and waits. Select them and press **Done**; **Skip** lets it go on with its best guess. When it asks for a place, click it in the drawing.
 
-**You see what it is doing.** A line over the message box says what the agent is doing and for how long, with **Stop**. The same line shows as a pill at the top of the drawing, and when the agent finishes the pill says in a few words what it did. Whatever the agent makes or changes is outlined in the drawing for a moment, and the agent moves your view to what it worked on: the 3D view and the plan travel there rather than jump (Edit › Preferences… › Interactive, **Animate view transitions**). Ask it to "take me round the model" and it will.
+**You see what it is doing.** A line over the message box says what the agent is doing and for how long, with **Stop**: while it thinks, what it is thinking about. The same line shows as a pill at the top of the drawing, and when the agent finishes the pill says in a few words what it did. Whatever the agent makes or changes is outlined in the drawing for a moment, and the agent moves your view to what it worked on: the 3D view and the plan travel there rather than jump (Edit › Preferences… › Interactive, **Animate view transitions**). Ask it to "take me round the model" and it will.
 
 **A reply folds its work away.** While the agent works, its steps list as it takes them (its thinking, each thing it reads, builds or looks at; click one for its details). When the answer is in they fold into one line, such as "5 steps · 12 s", which opens them again. Pictures it took and files it made stay beside the answer.
 
@@ -186,9 +186,11 @@ The chat follows the newest message as it streams. Scroll up to read back and it
 
 **It carries on.** If the connection drops or Rodeo is updated while the agent works, the line over the message box says **Reconnecting…** and the agent goes on once Rodeo answers again. Each drawing's chat comes back when you reload the page; a reply that a reload or a lost connection cut off part way says **Interrupted**, and **Continue** takes it on from its last finished step.
 
+**Going back to a long chat costs less.** After a break of five minutes, the agent gets the older part of a long chat shortened: everything you and it said, but not every long result and picture. You still see all of it.
+
 **Full Height** (the arrows by the new-chat button) gives the chat its whole side of the window; the palettes it shares the side with come back when you press it again.
 
-Agents model buildings and gardens from parts, and products and machine parts (housings, brackets, lids) as one closed solid each, with their holes, slots and pockets cut, ready to export as STL.
+Agents model buildings and gardens from parts, and products and machine parts (housings, brackets, lids) as one closed solid each, with their holes, slots and pockets cut, ready to export as STL. Ask "will this print?" and the agent checks for thin walls, overhangs and parts that run into each other (see [3D Print Check](3d-modeling.md#3d-print-check)); ask how something goes together and it shows the [exploded view](3d-view-rendering.md#exploded-view).
 
 Agents paint pictures too: they place a figure and draw a costume on it, paint, select and fill pixels, and run adjustments and filters (see [Agents and pictures](pictures.md#agents-and-pictures)).
 
