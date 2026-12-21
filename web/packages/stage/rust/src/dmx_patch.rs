@@ -178,14 +178,45 @@ fn patch_run(settings: &[f64], entries: &[f64], all: &[f64]) -> Vec<f64> {
     out
 }
 
+/// Math.max of two numbers as the engine has it (NaN spreads; +0 is greater than -0), without a call into the engine for
+/// each row: the loops below run it per row and per address.
+fn max_js(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a > b {
+        a
+    } else if b > a {
+        b
+    } else if a.is_sign_negative() {
+        b
+    } else {
+        a
+    }
+}
+
+/// Math.min of two numbers as the engine has it (NaN spreads; -0 is less than +0), as max_js.
+fn min_js(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a < b {
+        a
+    } else if b < a {
+        b
+    } else if a.is_sign_positive() {
+        b
+    } else {
+        a
+    }
+}
+
 /** freeStart: the first universe and address a span fits in, universe by universe from 1 */
-fn free_start(rows: &[f64], span: f64) -> (f64, f64) {
+pub fn free_start(rows: &[f64], span: f64) -> (f64, f64) {
     let n = rows.len() / 5;
     let need = js::min(UNIVERSE_SIZE, js::max(1.0, js::round(span)));
     let patched: Vec<usize> = (0..n).filter(|&r| rows[5 * r + 3] != 0.0 && rows[5 * r + 4] == 0.0).collect();
     let mut top = 0.0;
     for &r in &patched {
-        top = js::max(top, rows[5 * r]);
+        top = max_js(top, rows[5 * r]);
     }
     let mut universe = 1.0;
     while universe <= top + 1.0 {
@@ -197,7 +228,7 @@ fn free_start(rows: &[f64], span: f64) -> (f64, f64) {
             let (address, span_r) = (rows[5 * r + 1], rows[5 * r + 2]);
             let last = address + span_r - 1.0;
             let mut a = address;
-            while a <= js::min(last, UNIVERSE_SIZE) {
+            while a <= min_js(last, UNIVERSE_SIZE) {
                 if a.fract() == 0.0 && a >= 0.0 && (a as usize) < taken.len() {
                     taken[a as usize] = true;
                 }

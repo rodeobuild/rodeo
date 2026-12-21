@@ -22,6 +22,7 @@ import {
   moveMatrixTs,
   overlap,
   overlapTs,
+  parseSceneData,
   posesAt,
   posesAtTs,
   rectangleOf,
@@ -107,6 +108,18 @@ const RANGES = [60, 800, 4000];
 const T_LIST = [0, 1, 0.5, 0.49, 0.25, 0.75, 1 / 24, 0.3];
 const STEP_LIST = [24, 1, 2, 3, 0, 2.5, NaN, 10];
 const COUNTS = [0, 1, 2, 3, 5, 12];
+
+// parseSceneData: the same text gives the same scenes object (its scenes keep their pose tables for posesAt), new text new ones
+{
+  const scenes = [makeScene(makePieces(4, 1000), 1000, 0.5), makeScene(makePieces(4, 1000), 1000, 0.5)];
+  const json = JSON.stringify({ pieces: makePieces(4, 1000), scenes, current: scenes[0]!.id });
+  const d1 = parseSceneData(json);
+  same("parseSceneData same text, same object", parseSceneData(json) === d1, true);
+  same("parseSceneData new text, new object", parseSceneData(`${json} `) === d1, false);
+  same("parseSceneData content", parseSceneData(`${json} `), d1);
+  same("parseSceneData of no text", parseSceneData(undefined).scenes, []);
+  same("parseSceneData of bad text", parseSceneData("{").pieces, []);
+}
 
 // 1. posesAt, footprint, moveMatrix
 for (let iter = 0; iter < 400; iter++) {

@@ -53,6 +53,26 @@ pub fn pool_ring(lens: V3, axis: V3, e1: V3, e2: V3, alpha: f64, steep_cos: f64,
     out
 }
 
+/// Op 308, poolExtent (coverageMap.ts): the extent of every instrument's pool outline on the plane `z_plane`, the rays of
+/// op 301 reduced where they are made, so no outline point crosses. Input: z_plane, steps, far, steep_cos, then for each
+/// instrument its lens, axis, e1 and e2 (three numbers each) and alpha (thirteen numbers). Output: a0, a1, u0, u1, or none
+/// (the TypeScript's poolExtentOf reduction, coverage_image.rs). None when the input is not that shape (the TypeScript answers).
+pub fn pool_extent_outlines(input: &[f64]) -> Option<Vec<f64>> {
+    if input.len() < 4 || (input.len() - 4) % 13 != 0 {
+        return None;
+    }
+    let (z_plane, steps, far, steep_cos) = (input[0], input[1], input[2], input[3]);
+    let mut flat = Vec::with_capacity(2 * 64 * ((input.len() - 4) / 13));
+    for f in input[4..].chunks_exact(13) {
+        let v = |i: usize| V3 { x: f[i], y: f[i + 1], z: f[i + 2] };
+        for p in pool_ring(v(0), v(3), v(6), v(9), f[12], steep_cos, z_plane, steps, far) {
+            flat.push(p.x);
+            flat.push(p.y);
+        }
+    }
+    Some(crate::coverage_image::pool_extent_of(&flat))
+}
+
 /// statsOfTs: min, average, max and min over average of a grid of lux, summed in order; all zero for an empty grid.
 pub fn stats_of(lux: &[f64]) -> Value {
     let n = lux.len();

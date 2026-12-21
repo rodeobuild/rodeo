@@ -155,26 +155,46 @@ function fillPose(t: Float64Array, o: number, pose: Pose | undefined | null): vo
  * Every piece's pose at fraction `t` (0 to 1) from scene `a` to scene `b`: position linear, turn the
  * short way round, and flown out by flownAt. A piece in only one scene keeps its pose there.
  */
-// posesAt's fast lane: t, then the pose table, in one kept array; the answer kept too (no array made per scrub step).
-let posesIn = new Float64Array(1 + STRIDE * 64);
+// posesAt's fast lane: t, then the pose table, in one array; the answer kept too (no array made per scrub step). A
+// pair of scenes keeps its table (pairTableOf) while the two scene objects stay the same: a scene's poses are never
+// changed in place (scenesData.ts makes a new scene for every edit), so a scrub only writes t into the kept table.
 let posesOut = new Float64Array(4 * 64);
+interface PairTable {
+  readonly ids: string[];
+  readonly table: Float64Array;
+}
+const pairTables = new WeakMap<Scene, WeakMap<Scene, PairTable>>();
+
+/** The pieces of two scenes as posesAt's input: t (slot 0, left to the caller), then each piece's pose table. */
+function pairTableOf(a: Scene, b: Scene): PairTable {
+  let byB = pairTables.get(a);
+  if (!byB) {
+    byB = new WeakMap();
+    pairTables.set(a, byB);
+  }
+  let hit = byB.get(b);
+  if (!hit) {
+    const ids = [...new Set([...Object.keys(a.poses), ...Object.keys(b.poses)])];
+    const table = new Float64Array(1 + STRIDE * ids.length);
+    ids.forEach((id, i) => {
+      fillPose(table, 1 + i * STRIDE + 5, a.poses[id]);
+      fillPose(table, 1 + i * STRIDE + 10, b.poses[id]);
+    });
+    hit = { ids, table };
+    byB.set(b, hit);
+  }
+  return hit;
+}
 
 export function posesAt(a: Scene, b: Scene, t: number): Record<string, Pose> {
-  const ids = [...new Set([...Object.keys(a.poses), ...Object.keys(b.poses)])];
-  const len = 1 + STRIDE * ids.length;
-  if (posesIn.length < len) posesIn = new Float64Array(len);
-  posesIn.fill(0, 0, len);
-  posesIn[0] = t;
-  const table = posesIn.subarray(1, len);
-  ids.forEach((id, i) => {
-    fillPose(table, i * STRIDE + 5, a.poses[id]);
-    fillPose(table, i * STRIDE + 10, b.poses[id]);
-  });
-  let k = wasm.fastInto(5301, posesIn.subarray(0, len), posesOut);
+  if (!wasm.inUse()) return posesAtTs(a, b, t);
+  const { ids, table } = pairTableOf(a, b);
+  table[0] = t;
+  let k = wasm.fastInto(5301, table, posesOut);
   if (k < 0) return posesAtTs(a, b, t);
   if (k > posesOut.length) {
     posesOut = new Float64Array(k);
-    k = wasm.fastInto(5301, posesIn.subarray(0, len), posesOut);
+    k = wasm.fastInto(5301, table, posesOut);
     if (k < 0) return posesAtTs(a, b, t);
   }
   const f = posesOut;
@@ -208,6 +228,28 @@ export function posesAtTs(a: Scene, b: Scene, t: number): Record<string, Pose> {
     };
   }
   return out;
+}
+
+let parsedFrom: string | undefined;
+let parsedData: SceneData | null = null;
+
+/**
+ * The show's scenes data from its JSON text (empty when there is none or it doesn't parse). The same object while the text is
+ * the same: a scene and its pose table are made once per show change, not once per read (the scrub reads it on every draw).
+ */
+export function parseSceneData(json: string | undefined): SceneData {
+  if (parsedData && json === parsedFrom) return parsedData;
+  let d: Partial<SceneData> = {};
+  if (json) {
+    try {
+      d = (JSON.parse(json) as Partial<SceneData> | null) ?? {};
+    } catch {
+      d = {};
+    }
+  }
+  parsedFrom = json;
+  parsedData = { pieces: d.pieces ?? [], scenes: d.scenes ?? [], current: d.current ?? null };
+  return parsedData;
 }
 
 /** A piece's footprint corners at `pose`: its rectangle about the reference point, turned to the pose's angle, counter-clockwise from its bottom-left. */

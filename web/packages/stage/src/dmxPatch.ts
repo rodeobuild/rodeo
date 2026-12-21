@@ -323,15 +323,26 @@ export function unpatched(r: PatchRow, fields: PatchFields): PatchRow {
 }
 
 /** The first addresses a footprint of `span` fits in, universe by universe from 1, the rows `skip` names left out. */
+// freeStart's fast lane: the span, then the rows as five numbers each, in one kept array (regrown only when the row count
+// changes); the answer is the universe and address, in a kept array too.
+let FREE_IN = new Float64Array(1);
+const FREE_OUT = new Float64Array(2);
+
 export function freeStart(rows: readonly PatchRow[], span: number, skip: ReadonlySet<string> = new Set()): { universe: number; address: number } {
-  const table = new Float64Array(5 * rows.length);
-  rows.forEach((r, i) => {
-    table.set([r.universe, r.address, spanOf(r), isPatched(r) ? 1 : 0, skip.has(r.id) ? 1 : 0], 5 * i);
-  });
-  const got = wasm.call(5404, [table, Float64Array.of(span)]);
-  if (got === NO_WASM) return freeStartTs(rows, span, skip);
-  const f = got as Float64Array;
-  return { universe: f[0], address: f[1] };
+  const n = 1 + 5 * rows.length;
+  if (FREE_IN.length !== n) FREE_IN = new Float64Array(n);
+  FREE_IN[0] = span;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!;
+    const o = 1 + 5 * i;
+    FREE_IN[o] = r.universe;
+    FREE_IN[o + 1] = r.address;
+    FREE_IN[o + 2] = spanOf(r);
+    FREE_IN[o + 3] = isPatched(r) ? 1 : 0;
+    FREE_IN[o + 4] = skip.has(r.id) ? 1 : 0;
+  }
+  if (wasm.fastInto(5404, FREE_IN, FREE_OUT) !== 2) return freeStartTs(rows, span, skip);
+  return { universe: FREE_OUT[0]!, address: FREE_OUT[1]! };
 }
 
 export function freeStartTs(rows: readonly PatchRow[], span: number, skip: ReadonlySet<string> = new Set()): { universe: number; address: number } {

@@ -9,7 +9,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import type { Fixture } from "@rodeo.build/stage/fixture";
 import type { Lineset, PositionInfo, ShopPiece, VenueInfo } from "@rodeo.build/stage/showTypes";
 import { toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
-import { doorOversOf, overlapsOf } from "@rodeo.build/stage/auditNumbers";
+import { doorOversOf, overlapsOfTable, overlapTable } from "@rodeo.build/stage/auditNumbers";
 import { beamOf } from "./beam.ts";
 
 export type Severity = "error" | "warning" | "note";
@@ -104,7 +104,13 @@ export function auditShow(input: AuditInput): Finding[] {
   }
   // two ranges overlap when neither ends before the other starts; sorted by address, a later one that starts past this one's end never does
   const sorted = [...patched].sort((a, b) => a.universe - b.universe || a.address - b.address);
-  for (const { i, j, lo, hi } of overlapsOf(sorted.map((f) => ({ universe: f.universe, address: f.address, end: endOf(f) })))) {
+  const ranges = overlapTable(sorted.length);
+  sorted.forEach((f, k) => {
+    ranges[1 + 3 * k] = f.universe;
+    ranges[2 + 3 * k] = f.address;
+    ranges[3 + 3 * k] = endOf(f);
+  });
+  for (const { i, j, lo, hi } of overlapsOfTable(ranges)) {
     const a = sorted[i]!;
     const b = sorted[j]!;
     const span = hi > lo ? `${a.universe}/${lo} to ${a.universe}/${hi}` : `${a.universe}/${lo}`;

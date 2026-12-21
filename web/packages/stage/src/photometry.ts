@@ -263,6 +263,43 @@ export function poolExtentOfTs(points: readonly Pt[]): { a0: number; a1: number;
   return Number.isFinite(a0) ? { a0, a1, u0, u1 } : null;
 }
 
+// poolExtentOfOutlines' input: four numbers (the plane, the steps, the far distance, the steep cut), then thirteen for each
+// instrument (its lens, axis, e1, e2 and alpha). Kept between calls, regrown when the list's length changes.
+let outlinesIn = new Float64Array(4);
+
+/**
+ * The extent of every instrument's pool outline on the plane `zPlane` (coverageMap.ts's poolExtent): poolExtentOf of
+ * photo.flatMap(p => poolOutline(p, zPlane, p.beamDeg)), but the rays are reduced where they are made, in stage.wasm (op 308),
+ * so no outline point crosses. The TypeScript body (below) runs when the module is not in use.
+ */
+export function poolExtentOfOutlines(photo: readonly Photometric[], zPlane: number): { a0: number; a1: number; u0: number; u1: number } | null {
+  if (!wasm.inUse()) return poolExtentOfTs(photo.flatMap((p) => poolOutlineTs(p, zPlane, p.beamDeg)));
+  const n = 4 + 13 * photo.length;
+  if (outlinesIn.length !== n) outlinesIn = new Float64Array(n);
+  outlinesIn[0] = zPlane;
+  outlinesIn[1] = 64;
+  outlinesIn[2] = FAR_MM;
+  outlinesIn[3] = Math.cos((STEEP_DEG * Math.PI) / 180);
+  photo.forEach((p, k) => {
+    const s = sourceOf(p);
+    const [e1, e2] = acrossAxis(s.axis);
+    const o = 4 + 13 * k;
+    const put = (at: number, v: Point3): void => {
+      outlinesIn[at] = v.x;
+      outlinesIn[at + 1] = v.y;
+      outlinesIn[at + 2] = v.z;
+    };
+    put(o, s.lens);
+    put(o + 3, s.axis);
+    put(o + 6, e1);
+    put(o + 9, e2);
+    outlinesIn[o + 12] = radians(p.beamDeg) / 2;
+  });
+  const k = wasm.fastInto(308, outlinesIn, extentOut);
+  if (k < 0) return poolExtentOfTs(photo.flatMap((p) => poolOutlineTs(p, zPlane, p.beamDeg)));
+  return k ? { a0: extentOut[0]!, a1: extentOut[1]!, u0: extentOut[2]!, u1: extentOut[3]! } : null;
+}
+
 /** poolOutline's TypeScript body (the one that runs without stage.wasm): the set-up, then the rays. */
 export function poolOutlineTs(f: Photometric, zPlane: number, coneDeg: number, steps = 64): Pt[] {
   const s = sourceOf(f);

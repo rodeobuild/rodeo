@@ -32,6 +32,18 @@ import * as main from "./dmxPatchMain.ref.ts";
 
 const bytes = readFileSync(new URL("../stage.wasm", import.meta.url));
 await wasm.use(bytes);
+// freeStart's fast lane (5404): every call must be answered by the module, none handed back to the TypeScript
+let freeStartCalls = 0;
+let freeStartHandOvers = 0;
+const realFastInto = wasm.fastInto.bind(wasm);
+(wasm as unknown as { fastInto: unknown }).fastInto = (op: number, input: ArrayLike<number>, out: Float64Array, strict?: boolean) => {
+  const n = realFastInto(op, input, out, strict);
+  if (op === 5404) {
+    freeStartCalls++;
+    if (n < 0) freeStartHandOvers++;
+  }
+  return n;
+};
 const probe = wasm.call(5405, [Float64Array.of(0, 1), Float64Array.of(-1)]);
 if (probe === NO_WASM) {
   console.log("FAIL stage.wasm did not take op 5405: the module is not in use");
@@ -139,6 +151,7 @@ for (let iter = 0; iter < 500; iter++) {
     same(`freeStart main ${iter} span=${span}`, got, main.freeStart(rows, span, skip));
   }
 }
+same("freeStart went to the module and was not handed over", freeStartCalls > 0 && freeStartHandOvers === 0, true);
 
 console.log(`${compared} comparisons, ${answers} routed answers, ${issuesFound} problems and ${landed} landing devices among them, ${failures} differences`);
 

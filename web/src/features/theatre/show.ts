@@ -56,6 +56,13 @@ function stored(s: EditSession): Map<string, Stored> {
   return map;
 }
 
+/** The JSON text under `key` in the open drawing, or undefined when there's none (or no drawing). The same text while the show is unchanged. */
+export function showJson(key: string): string | undefined {
+  const s = store.session;
+  if (!s) return undefined;
+  return stored(s).get(key)?.json || undefined;
+}
+
 /** The value under `key` in the open drawing, or `fallback` when there's none (or no drawing). */
 export function readShow<T>(key: string, fallback: T): T {
   const s = store.session;
