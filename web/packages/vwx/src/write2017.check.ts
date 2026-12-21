@@ -185,6 +185,15 @@ for (const [type, size] of [
   const slab = patterned(184, 71);
   const slabMade = lateBody(71, slab)!;
   check(slabMade.length === 190 && same(bodyFor2017(71, slabMade, ctx())!, slab), "a slab comes back without its slot and two zero bytes");
+  // the shapes measured in the scenedock pairs (FORMAT §1.3): a component, a style, types 77 and 26, an oval
+  const comp21 = new Uint8Array(286);
+  comp21[0] = 1;
+  check(bodyFor2017(69, comp21, ctx())?.length === 216 && bodyFor2017(69, new Uint8Array(214), ctx()) === undefined, "a component list of 286 bytes is written as 216, another size is kept");
+  check(bodyFor2017(102, new Uint8Array(74), ctx())?.length === 78 && bodyFor2017(107, new Uint8Array(450), ctx()) === undefined, "a style list of 74 bytes is written as 78, another size is kept");
+  check(bodyFor2017(77, new Uint8Array(164), ctx())?.length === 132 && bodyFor2017(26, new Uint8Array(164), ctx())?.length === 100, "types 77 and 26 are written at their 2017 sizes");
+  check(bodyFor2017(4, new Uint8Array(108), ctx())?.length === 104, "an oval of 108 bytes is written as 104");
+  // each shape comes back to the 2021 size the reader reads it as
+  check(lateBody(69, bodyFor2017(69, comp21, ctx())!)?.length === 286 && lateBody(26, bodyFor2017(26, new Uint8Array(164), ctx())!)?.length === 164, "components and type 26 read back at 2021 sizes");
   check(bodyFor2017(71, patterned(200), ctx()) === null, "a slab of another size is dropped");
 }
 {

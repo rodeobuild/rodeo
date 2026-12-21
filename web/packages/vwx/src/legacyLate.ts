@@ -60,7 +60,7 @@ function putSlot(out: Uint8Array, at: number, slot: number, s: string): void {
 /** Types whose 2017 bodies are 2018+'s as they are (every pair identical). */
 const SAME = new Set([2, 9, 17, 27, 28, 33, 44, 70, 76, 79, 80, 91, 94, 100, 112, 119, 123, 124, 125]);
 /** Types whose 2017 bodies are 2018+'s without the material slot (every pair identical once it is put in). */
-const SLOTTED = new Set([3, 5, 6, 10, 11, 21, 24, 40, 54, 57, 65, 78, 84, 92, 111]);
+const SLOTTED = new Set([3, 4, 5, 6, 10, 11, 21, 24, 40, 54, 57, 65, 78, 84, 92, 111]);
 /** Types the measured drawing doesn't hold, taken as slotted at the one size 2013 and 2016 files give them. */
 const SLOTTED_AT: Readonly<Record<number, number>> = { 13: 120, 15: 196, 34: 272, 81: 316 };
 /**
@@ -70,7 +70,7 @@ const SLOTTED_AT: Readonly<Record<number, number>> = { 13: 120, 15: 196, 34: 272
  * type 2018+ doesn't have (128); a line type (96) the dash table doesn't name; and images,
  * worksheets, multiple extrudes and textures (14, 18, 38, 97), which the drawing doesn't hold.
  */
-const LEFT_OUT = new Set([14, 18, 30, 38, 42, 48, 69, 96, 97, 102, 107, 127, 128]);
+const LEFT_OUT = new Set([14, 18, 30, 38, 42, 48, 96, 97, 128]);
 
 // ---- layers (31) ---------------------------------------------------------------------------------
 
@@ -223,6 +223,36 @@ function slabBody(body: Uint8Array): Uint8Array | null {
   return slotted && withZeros(slotted, slotted.length, 2);
 }
 
+/** `body` without the `count` bytes at `at` (the 2018+ body's bytes there are not in 2017's). */
+function cutBytes(body: Uint8Array, at: number, count: number): Uint8Array {
+  const out = new Uint8Array(body.length - count);
+  out.set(body.subarray(0, at), 0);
+  out.set(body.subarray(at + count), at);
+  return out;
+}
+
+/**
+ * A style's component list (69): a count of one and one block, 286 bytes in 2021 and 216 in 2017 (the count and a
+ * 284- and a 214-byte block). Measured on the three components of one scenedock drawing (FORMAT §1.3). 2017 keeps
+ * 2021's +0 to +69 at the same places, its +130 to +132 at +70 to +72, its +144 to +196 at +74 to +126 and its +198 to
+ * +285 at +128 to +215. The rest (+34, +42, +70 to +129, +133 to +143, +197) is not in 2017's, and comes back as zeros
+ * here. Null for another size.
+ */
+function componentsBody(body: Uint8Array): Uint8Array | null {
+  if (body.length !== 216 || body[0] !== 1 || body[1] !== 0) return null;
+  const out = new Uint8Array(286);
+  out.set(body.subarray(0, 70), 0);
+  out.set(body.subarray(70, 73), 130);
+  out.set(body.subarray(74, 128), 144);
+  out.set(body.subarray(128, 216), 198);
+  return out;
+}
+
+/** A slab, wall or roof style's list (102, 107, 127): 78 bytes in 2017 (74 in 2021), with 4 bytes at +38 that 2021 doesn't keep. Null for another size. */
+function styleBody(body: Uint8Array): Uint8Array | null {
+  return body.length === 78 ? cutBytes(body, 38, 4) : null;
+}
+
 /** a 3D body is 2018+'s after its first ten bytes, which these files don't have (nothing Rodeo reads is in them) */
 const BODY_HEAD = 10;
 
@@ -327,6 +357,18 @@ export function lateBody(type: number, body: Uint8Array): BodyConversion {
       return withZeros(body, 0, BODY_HEAD);
     case 71:
       return slabBody(body);
+    case 69:
+      return componentsBody(body);
+    case 102:
+    case 107:
+    case 127:
+      return styleBody(body);
+    case 77:
+      // 132 bytes in 2017 (164 in 2021): 32 zero bytes at +32 (FORMAT §1.3, ten pairs)
+      return body.length === 132 ? withZeros(body, 32, 32) : undefined;
+    case 26:
+      // 100 bytes in 2017 (164 in 2021): the 64 zero bytes at the end (two pairs, FORMAT §1.3)
+      return body.length === 100 ? withZeros(body, body.length, 64) : undefined;
     default:
       return undefined;
   }

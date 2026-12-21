@@ -522,8 +522,8 @@ function convert(layout: OldLayout, recs: Uint8Array[]): { records: Uint8Array[]
       if (parent) skipping = stack.length;
     } else {
       const wide = layout.widen(rec, out.length, made, alloc);
-      // 2018 and 2019 keep an oval as type 4 (its body is the 2018+ layout already); the older layouts' ovals become arcs
-      wide[0x19] = layout === EARLY ? type : shapeType(type);
+      // 2017, 2018 and 2019 keep an oval as type 4 (its body is the 2018+ layout already); the 2013 and 2016 ovals become arcs
+      wide[0x19] = layout === EARLY || layout === LATE ? type : shapeType(type);
       out.push(wide);
       list.last = wide;
     }

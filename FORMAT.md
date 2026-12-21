@@ -347,20 +347,24 @@ multiple extrudes, lights, images, worksheets, textures. Their 2017 layouts
 are unmeasured.
 
 **What openvwx does** (legacyLate.ts). Each body is made the 2018+ one the
-table gives. Rounded rectangles, symbols, sweeps and lights are taken as
-2018+'s without the slot only at the size 2013 and 2016 files give them
-(120, 196, 272, 316), and an oval as §1.1's. Left out, with what they hold:
-record data (48), slab components (69), the style lists 102, 107 and 127,
-profile caches (42), a type 2018+ doesn't have (128), images (14), worksheets
-(18), multiple extrudes (38) and textures (97). A layer must be 742 bytes, or
-the file is refused with the size.
+table gives. Rounded rectangles, symbols and sweeps are taken as 2018+'s
+without the slot only at the size 2013 and 2016 files give them (120, 196,
+272), a light (81) is 316 bytes with no slot, and an oval (4) is slotted as a
+rectangle is (🟠: inferred, no 2017 oval measured). Components (69, one
+block), the style lists 102, 107 and 127 at 74 bytes, and types 77 and 26
+are read at their 2021 sizes (the scenedock pairs; 🟠 for each shape).
+Left out, with what they hold: record data (48), wall and roof style lists
+beyond 74 bytes (107 and 127), profile caches (42), a type 2018+ doesn't have
+(128), images (14), worksheets (18), multiple extrudes (38) and textures (97).
+A layer must be 742 bytes, or the file is refused with the size.
 
 **Writing 2017** (packages/vwx/src/write2017.ts, checked by write2017.check.ts).
 Run on the 2021 export of the same drawing, `writeFor2017` makes 42,508 records
 against the 2017 export's 41,942; 41,855 pair (by GUID, or by place under the
-paired parent). 40,610 of the pairs are byte for byte; the rest are the 2018+
+paired parent). 40,628 of the pairs are byte for byte; the rest are the 2018+
 bodies with no 2017 inverse yet (record data 48, the 2021-only groups 11 and
-their terminators, 3D bodies 82, the TDMD 76 with its ccDT and ldom keys).
+their terminators, 3D bodies 82, the TDMD 76 with its ccDT and ldom keys, and
+the 229-byte slabs of roof faces and floors).
 Measured on the way: a terminator's 2017 body is the owner pointer at +0x26
 (its GUID's first eight bytes are not, as first thought); a text's six-byte
 pointer at 2018+ +0xa4 is zero; a font's flag byte at +260 is 1; the name table
