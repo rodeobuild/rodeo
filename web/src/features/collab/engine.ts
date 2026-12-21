@@ -84,17 +84,37 @@ export interface CollabSession {
   leave(): void;
 }
 
-let active: CollabSession | null = null;
-/**
- * Where each drawing left its live session with nothing of its own unsent, by its edit session: a
- * drawing brought back to the front from its tab joins again from there, the changes it holds
- * being the server's up to `collabSeq`.
- */
-const resumes = new WeakMap<EditSession, { readonly versionId: string; readonly collabSeq: number }>();
+/** The server's copy of a drawing as one here holds it: a version, and the last change made since that is in it. */
+export interface ServerCopy {
+  readonly versionId: string;
+  readonly collabSeq: number;
+}
 
-/** Where `session` left its live session, if it can join again from there. */
-export function resumeOf(session: EditSession): { readonly versionId: string; readonly collabSeq: number } | undefined {
-  return resumes.get(session);
+let active: CollabSession | null = null;
+/** the live session being joined, until the server has welcomed this client */
+let joining: CollabSession | null = null;
+
+/**
+ * Which copy of the server's each open cloud drawing holds exactly, by its edit session: the version it was
+ * opened from, then where it left its live session. Null while it is in one, and once it has changes the
+ * server never had (edited outside a live session, or left one with some unsent): it can't join then, as
+ * those changes would never be sent and later ones would land on the wrong records.
+ */
+const copies = new WeakMap<EditSession, { readonly at: ServerCopy | null; readonly stop: () => void }>();
+
+function holdCopy(session: EditSession, at: ServerCopy | null): void {
+  copies.get(session)?.stop();
+  copies.set(session, { at, stop: at ? session.onStep(() => holdCopy(session, null)) : () => {} });
+}
+
+/** Notes the version a cloud drawing was opened from, the first time it is shown. */
+export function openedFrom(session: EditSession, at: ServerCopy): void {
+  if (!copies.has(session)) holdCopy(session, { versionId: at.versionId, collabSeq: at.collabSeq });
+}
+
+/** The server's copy `session` can join its live session from, or null when it can't. */
+export function resumeOf(session: EditSession): ServerCopy | null {
+  return copies.get(session)?.at ?? null;
 }
 
 const listeners = new Set<(s: CollabSession | null) => void>();
@@ -116,12 +136,26 @@ export function setActive(s: CollabSession | null): void {
   for (const fn of [...listeners]) fn(s);
 }
 
-/** Joins the live session of a cloud drawing just opened from `versionId` (whose content holds changes up to `collabSeq`). */
-export function startCollab(fileId: string, session: EditSession, versionId: string, collabSeq: number): Promise<CollabSession> {
+/** Leaves the live session, one still being joined included. */
+export function leaveCollab(): void {
+  joining?.leave();
   active?.leave();
-  const live = new Live(fileId, session, versionId, collabSeq);
+}
+
+/** Whether the drawing in front has changes its live session hasn't accepted, or that wait for it to be joined. */
+export function sendingChanges(): boolean {
+  return (joining ?? active)?.settled() === false;
+}
+
+/** Joins the live session of a cloud drawing that holds the server's copy `at`. Null when it was left before it was joined. */
+export function startCollab(fileId: string, session: EditSession, at: ServerCopy): Promise<CollabSession | null> {
+  leaveCollab();
+  const live = new Live(fileId, session, at);
+  joining = live;
   return live.connect().then(
-    () => {
+    (welcomed) => {
+      if (!welcomed) return null;
+      joining = null;
       setActive(live);
       return live;
     },
@@ -182,7 +216,8 @@ class Live implements CollabSession {
   private retry = 0;
   private retryTimer = 0;
   private closed = false;
-  private welcomed: (() => void) | null = null;
+  /** ends connect(): true once the server has welcomed this client, false when it left first */
+  private joined: ((welcomed: boolean) => void) | null = null;
   private readonly peerFns = new Set<() => void>();
   private readonly statusFns = new Set<(s: CollabStatus) => void>();
   private readonly commentFns = new Set<(c: Comment | { id: string; deleted: true }) => void>();
@@ -202,13 +237,15 @@ class Live implements CollabSession {
     if (this.state === "live" && this.replica.idle()) e.stopImmediatePropagation();
   };
 
+  private readonly versionId: string;
+
   constructor(
     readonly fileId: string,
     private readonly session: EditSession,
-    private readonly versionId: string,
-    collabSeq: number,
+    at: ServerCopy,
   ) {
-    this.replica = new Replica(session, collabSeq, {
+    this.versionId = at.versionId;
+    this.replica = new Replica(session, at.collabSeq, {
       send: (op) => this.send({ t: "op", id: op.id, base: op.base, op: outgoing(op) }),
       undone: (why) =>
         this.rejected(
@@ -222,6 +259,8 @@ class Live implements CollabSession {
         ),
       queued: () => this.replica.flush(this.state === "live"),
     });
+    // from here the replica keeps track of what the copy holds
+    holdCopy(session, null);
     window.addEventListener("beforeunload", this.onUnload, true);
   }
 
@@ -309,10 +348,10 @@ class Live implements CollabSession {
 
   // ---- connection ----------------------------------------------------------------
 
-  /** Opens the socket and resolves once the server has welcomed this client. */
-  connect(): Promise<void> {
+  /** Opens the socket and resolves once the server has welcomed this client (true), or it has left (false). */
+  connect(): Promise<boolean> {
     return new Promise((resolve, reject) => {
-      this.welcomed = resolve;
+      this.joined = resolve;
       this.open(reject);
     });
   }
@@ -371,16 +410,18 @@ class Live implements CollabSession {
     this.closed = true;
     clearTimeout(this.retryTimer);
     clearTimeout(this.presenceTimer);
-    // a change still unsent is dropped below, so the copy is no longer the server's at `applied`
-    if (this.replica.idle()) resumes.set(this.session, { versionId: this.versionId, collabSeq: this.replica.applied });
-    else resumes.delete(this.session);
     this.replica.stop();
+    // a change still unsent is dropped, so the copy is no longer the server's at `applied`
+    if (this.replica.idle()) holdCopy(this.session, { versionId: this.versionId, collabSeq: this.replica.applied });
     this.session.setLayerGuard(null);
     window.removeEventListener("beforeunload", this.onUnload, true);
     this.ws?.close(1000);
     this.ws = null;
     this.setStatus("offline");
+    if (joining === this) joining = null;
     if (active === this) setActive(null);
+    this.joined?.(false);
+    this.joined = null;
   }
 
   private send(msg: unknown): void {
@@ -476,8 +517,8 @@ class Live implements CollabSession {
     this.peersChanged();
     this.sendPresence();
     this.replica.flush(true);
-    this.welcomed?.();
-    this.welcomed = null;
+    this.joined?.(true);
+    this.joined = null;
   }
 
   /** The room has moved past the version this copy started from: open the drawing again. */
