@@ -34,6 +34,7 @@ use crate::affine::{apply_affine, compose_affine};
 use crate::bounds::{shown_bounds, union_bounds};
 use crate::dview;
 use crate::markers::{marker_paths, MarkerPath};
+use crate::held_doc::with_room_doc;
 use crate::model_doc::{with_doc, Doc};
 use crate::model_gather;
 use crate::model_plan::{map_shape_typed, with_containers};
@@ -1359,6 +1360,32 @@ pub fn layers_page_op(input: &Value) -> R<Value> {
         }
         layers_page(doc, &units, &layer_ids, scale, &hidden, warm)
     })
+}
+
+/// Operation 1096 exportPdfOnce [units, lengths, at, size, plan, opts]: exportPdf made from the drawing's records in the
+/// module's room (held_doc.rs's room_held inputs), for one call: a Doc is built for it, the typed index of the export
+/// with it, and both are dropped when the call returns (with_room_doc), so the module keeps no copy. The same answer as
+/// operation 1113 for the same drawing.
+pub fn export_once_op(input: &Value) -> R<Value> {
+    let Some(units) = str_of(input.at(0)).map(|s| s.to_string()) else { return Err(handed("the drawing's units were not given")) };
+    let opts = opts_of(input.at(5))?;
+    with_room_doc(input.at(1), input.at(2), input.at(3), input.at(4), |doc| export(doc, &units, &opts))
+}
+
+/// Operation 1097 layersPageOnce [units, lengths, at, size, plan, layerIds, scale, hidden]: operation 1116 (cold, not
+/// warm) for the drawing's records in the module's room, as export_once_op does for 1113.
+pub fn layers_page_once_op(input: &Value) -> R<Value> {
+    let Some(units) = str_of(input.at(0)).map(|s| s.to_string()) else { return Err(handed("the drawing's units were not given")) };
+    let mut layer_ids: Vec<String> = Vec::new();
+    for v in input.at(5).as_arr().ok_or_else(|| handed("the layer ids are not a list"))? {
+        match v {
+            Value::Str(s) => layer_ids.push(s.clone()),
+            _ => return Err(handed("a layer id that is not a string")),
+        }
+    }
+    let scale = input.at(6).as_f64().ok_or_else(|| handed("the scale is not a number"))?;
+    let hidden = hidden_of(input.at(7))?;
+    with_room_doc(input.at(1), input.at(2), input.at(3), input.at(4), |doc| layers_page(doc, &units, &layer_ids, scale, &hidden, false))
 }
 
 /// Operation 1113.

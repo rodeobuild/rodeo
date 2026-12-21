@@ -117,7 +117,9 @@
 //!      own-frame corners and turned frames), see building_corners.rs -> [origins, cornerCounts, corners]
 //! 1095 pdfIndexCounts [held, units]     builds and keeps the PDF export's index of every layer (the warm-up of exportPdf and
 //!      layersPage), see pdf_write/gather.rs
-//! 1096 to 1099: free
+//! 1096 exportPdfOnce [units, lengths, at, size, plan, opts]   exportPdf from the drawing's records in the module's room, for one call (no copy kept), see pdf_write/gather.rs
+//! 1097 layersPageOnce [units, lengths, at, size, plan, layerIds, scale, hidden]   layersPage likewise (cold), see pdf_write/gather.rs
+//! 1098 to 1099: free
 //! 1140 to 1149: yearExport.ts (Save for an older Vectorworks), see year_export.rs (1140 exportForYear whole, 1141 to 1144
 //!   recordsForYear, fileYear, madeHeader and headerForYear as probes)
 //! 1150 to 1159: mcd.ts (the MiniCAD 7 reader), see mcd.rs
@@ -640,6 +642,8 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1114 => return svg_held::export_op(&input),
         1115 => return dxf_held::export_op(&input),
         1116 => return pdf_write::gather::layers_page_op(&input),
+        1096 => return pdf_write::gather::export_once_op(&input),
+        1097 => return pdf_write::gather::layers_page_once_op(&input),
         1117 => return dxf_held::export_queued_op(&input),
         1124..=1133 | 1135 => return held_reads::call(op, &input),
         1136 => return xray::call(op, &input),

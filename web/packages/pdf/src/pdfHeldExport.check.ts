@@ -274,7 +274,8 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
   before = failures;
   const s = madeUp(11, 400);
   const doc = s.doc as Model;
-  if (exportPdfHeld(doc, {}) !== null) fail("the route: a drawing whose index the module hasn't built went to the module");
+  // no copy open: the one-shot route answers (pdfColdExport.check.ts compares it to the byte); the held copy's own gate is checked below
+  if (exportPdfHeld(doc, {}) === null) fail("the route: a drawing with no copy open has no route to the module");
   exportPdfHeld(doc, {}, true);
   const notes: string[] = [];
   const routed = exportPdfHeld(doc, { notes });
@@ -294,7 +295,8 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
   const cls = doc.classes()[0];
   if (cls) {
     s.setClassVisibility(cls.index, "grayed");
-    if (exportPdfHeld(doc, {}) !== null) fail("the route: a drawing whose index the patch can't follow went to the module");
+    // the held copy refuses (its index can't be patched), and the one-shot route answers instead
+    if (exportPdfHeld(doc, {}) === null) fail("the route: a drawing whose index the patch can't follow has no route to the module");
   }
   // a small drawing goes to the module too once its index is built (no size gate), the TypeScript's bytes
   const small = madeUp(12, 20).doc as Model;
