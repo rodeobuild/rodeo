@@ -8,7 +8,7 @@ import type { ToolId } from "../state.ts";
 import type { Command, CommandLineSpec, LookButton, LookSpec, RibbonTab, StatusBarSpec } from "./types.ts";
 import { lookIcon } from "./commands.ts";
 import { toggleCommandLine, WORK_LIKE } from "./looks.ts";
-import { AREA, dim, LIST, MAKE2D, ORTHO, REGEN } from "./extra.ts";
+import { AREA, CANCEL, dim, LIST, MAKE2D, ORTHO, REGEN } from "./extra.ts";
 import { orthoOn, setOrtho } from "../ortho.ts";
 import { rodeoPanel } from "./rodeoKit.ts";
 import "./autocad.css";
@@ -881,10 +881,25 @@ export const look: LookSpec = {
     F8: ORTHO,
     F9: m("View › Snap to Grid"),
     Delete: m("Edit › Delete"),
+    // the drafting aids on Ctrl, as AutoCAD keys them: grid, snap, running object snap, ortho
+    "Ctrl+G": m("View › Show Grid"),
+    "Ctrl+B": m("View › Snap to Grid"),
+    "Ctrl+F": m("View › Snap to Objects"),
+    "Ctrl+L": ORTHO,
+    // palettes: Properties, Design Center, Tool Palettes; Ctrl+Shift+H hides them all
     "Ctrl+1": p("objectInfo"),
+    "Ctrl+2": p("resources"),
     "Ctrl+3": p("toolsets"),
+    "Ctrl+Shift+H": m("Window › Palettes › Hide Enabled Palettes"),
     // shows or hides the command line (its × button hides it too)
     "Ctrl+9": { run: toggleCommandLine },
+    // repeat the last command (Enter on an empty line and Space do too)
+    "Ctrl+J": m("Edit › Repeat Last Command"),
+    "Ctrl+M": m("Edit › Repeat Last Command"),
+    "Ctrl+Shift+L": m("Edit › Previous Selection"),
+    // Ctrl+[ and Ctrl+\ cancel, as Esc does
+    "Ctrl+[": CANCEL,
+    "Ctrl+\\": CANCEL,
     "Ctrl+Z": m("Edit › Undo"),
     "Ctrl+Y": m("Edit › Redo"),
   },

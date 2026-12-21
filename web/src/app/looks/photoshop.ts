@@ -301,10 +301,17 @@ const LETTERS = [...new Set(TOOLBOX.groups.flatMap((g) => g.buttons).flatMap((s)
 /** The Bitmap rows' path, as Rodeo's Modify menu holds them. */
 const BM = "Modify › Bitmap › ";
 
+/** Cut, Copy and Paste: with pixels selected they take pixels (Photoshop's F2, F3, F4 and Ctrl+X, C, V), else Rodeo's objects. */
+const CUT = either(copiesPixels, () => copyPixels(true), "Edit › Cut", dropPixelClip);
+const COPY = either(copiesPixels, () => copyPixels(false), "Edit › Copy", dropPixelClip);
+const PASTE = either(hasPixelClip, pastePixels, "Edit › Paste");
+
 export const look: LookSpec = {
   id: "photoshop",
   name: "Photoshop",
   theme: "dark",
+  // Photoshop's tools are all letter keys, so Rodeo's own letters don't pick tools here: the look's keys do
+  toolKeys: "own",
   // Photoshop's menu bar: each Rodeo menu is named by exactly one id. Image, Select and Filter take none of
   // Rodeo's leftovers (their ids match no Rodeo menu); Rodeo's Modify menu leftovers go to Layer.
   menus: [
@@ -569,11 +576,20 @@ export const look: LookSpec = {
     // the foot of the toolbar: Quick Mask, the screen modes, and Tab / Shift+Tab for the panels
     q: QUICK_MASK.do,
     f: { run: nextScreenMode },
+    // Shift+F: the screen mode before, round the same three
+    "⇧f": { run: () => setScreenMode(screenMode() === "standard" ? "full" : screenMode() === "full" ? "menu" : "standard") },
     Tab: { run: togglePanels },
     "⇧Tab": { run: toggleRightPanels },
     // the default colours and their swap, at the toolbox's foot (fgBg.ts)
     d: { run: defaultColors },
     x: { run: swapColors },
+    // the function keys: Help, Cut, Copy and Paste (the same as Ctrl+X, C, V), then the Fill, Feather and Inverse of the selection
+    F1: m("Help › User Guide"),
+    F2: CUT,
+    F3: COPY,
+    F4: PASTE,
+    "⇧F6": m(BM + "Pixel Selection › Modify › Feather…"),
+    "⇧F7": m(BM + "Pixel Selection › Inverse"),
     // palettes
     F6: { palette: "psColor" },
     F7: { palette: "navigation" },
@@ -586,9 +602,9 @@ export const look: LookSpec = {
     "Ctrl+Z": m("Edit › Undo"),
     "Ctrl+Shift+Z": m("Edit › Redo"),
     // with pixels selected, Copy and Cut take pixels and Paste puts them back as a new layer
-    "Ctrl+X": either(copiesPixels, () => copyPixels(true), "Edit › Cut", dropPixelClip),
-    "Ctrl+C": either(copiesPixels, () => copyPixels(false), "Edit › Copy", dropPixelClip),
-    "Ctrl+V": either(hasPixelClip, pastePixels, "Edit › Paste"),
+    "Ctrl+X": CUT,
+    "Ctrl+C": COPY,
+    "Ctrl+V": PASTE,
     "Ctrl+Shift+V": m("Edit › Paste in Place"),
     "Ctrl+K": m("Edit › Preferences…"),
     "Ctrl+J": m(BM + "Layer via Copy"),
@@ -598,10 +614,20 @@ export const look: LookSpec = {
     "Ctrl+G": m("Modify › Group"),
     "Ctrl+Shift+G": m("Modify › Ungroup"),
     "Ctrl+A": either(() => targetImage() !== null, () => runCommand(m(BM + "Pixel Selection › All")), "Edit › Select All"),
+    // Select all layers: every object (Rodeo's layers are its objects), whatever pixels are selected
+    "Ctrl+Alt+A": m("Edit › Select All"),
     "Ctrl+D": either(() => pixelSelection() !== null, () => runCommand(m(BM + "Pixel Selection › Deselect")), "Edit › Select None"),
     // Delete clears the selected pixels, or deletes the selected objects when no pixels are selected
     Delete: either(() => pixelSelection() !== null && targetImage() !== null, () => runCommand(m(BM + "Clear")), "Edit › Delete"),
     Backspace: either(() => pixelSelection() !== null && targetImage() !== null, () => runCommand(m(BM + "Clear")), "Edit › Delete"),
+    // Shift+Delete and Shift+Backspace open the Fill dialog
+    "⇧Delete": m(BM + "Fill…"),
+    "⇧Backspace": m(BM + "Fill…"),
+    // Layers: Ctrl+[ and Ctrl+] move the layer one step down or up, Ctrl+Shift+[ and ] to the bottom or the top
+    "Ctrl+[": m("Modify › Send Backward"),
+    "Ctrl+]": m("Modify › Send Forward"),
+    "Ctrl+Shift+[": m("Modify › Send to Back"),
+    "Ctrl+Shift+]": m("Modify › Send to Front"),
     "Ctrl+Shift+D": m(BM + "Pixel Selection › Reselect"),
     "Ctrl+Shift+I": m(BM + "Pixel Selection › Inverse"),
     "Ctrl+I": m(BM + "Adjustments › Invert"),

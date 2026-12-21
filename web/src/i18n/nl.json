@@ -17252,8 +17252,6 @@
   "Click an element or draw a selection area.": "Klik op een element of teken een selectiegebied.",
   "Enter first node of PolyWall": "Voer het eerste knooppunt van PolyWall in",
   "Enter next node of PolyWall": "Voer het volgende knooppunt van PolyWall in",
-  "Click to select, TAB for alternates, CTRL adds, SHIFT unselects.": "Klik om te selecteren, TAB voor alternatieven, CTRL voegt toe, SHIFT haalt uit selectie.",
-  "Click on Wall to place Door (Space bar to flip the instance left/right)": "Klik op wand om deur te plaatsen (spatiebalk spiegelt het exemplaar links/rechts)",
   "Work Like: each application's words, in your language too": "Werken als: de woorden van elke toepassing, ook in jouw taal",
   "The looks now use more of each application's own words, and in other languages the words that application's own version uses.": "De modi gebruiken nu meer de eigen woorden van elke toepassing, en in andere talen de woorden die de eigen versie van die toepassing gebruikt.",
   "AutoCAD's command-line prompts and status bar come out as its German, French, Spanish, Italian, Japanese, Korean, Polish, Portuguese, Russian and Chinese versions write them (French \"Choix des objets:\", Japanese \"基点を指定:\").": "De opdrachtregelprompts en de statusbalk van AutoCAD verschijnen zoals de Duitse, Franse, Spaanse, Italiaanse, Japanse, Koreaanse, Poolse, Portugese, Russische en Chinese versie ze schrijven (Frans \"Choix des objets:\", Japans \"基点を指定:\").",
@@ -25463,5 +25461,8 @@
   "A new Start page": "Een nieuwe startpagina",
   "The Start page opens with a short animation: a plan is drawn, rises into a model and is rendered.": "De startpagina begint met een korte animatie: een plattegrond wordt getekend, groeit uit tot een model en wordt gerenderd.",
   "Open file, New drawing and From template sit beside it.": "Bestand openen, Nieuwe tekening en Vanuit sjabloon staan ernaast.",
-  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Er staan minder tekst en links op. Recente tekeningen, het gratis account en Wat is er nieuw staan eronder."
+  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Er staan minder tekst en links op. Recente tekeningen, het gratis account en Wat is er nieuw staan eronder.",
+  "{0} keys": "Toetsen van {0}",
+  "Click to select, SHIFT adds or removes.": "Klik om te selecteren, SHIFT voegt toe of haalt weg.",
+  "Click on Wall to place Door.": "Klik op wand om deur te plaatsen."
 }

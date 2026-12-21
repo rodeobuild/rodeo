@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T16:33:00Z",
+    "work-like-vectorworks-keys",
+    "Vectorworks' own keys",
+    `With View › Work Like › Vectorworks on, the keys are Vectorworks': X for Selection and X twice to deselect, the number keys for the drawing tools, C for Zoom, the number pad for the standard views.
+- U, I, O and P go round a tool's modes.
+- AutoCAD, Revit, Rhino, SketchUp, Illustrator and Photoshop have more of their own keys, checked against each maker's list.
+- In SketchUp, Illustrator, Photoshop and Vectorworks only the application's keys pick tools.
+- The menus, the tools' tips and Help › Keyboard Shortcuts… show the keys of the layout you're in.`,
+    "workspace",
+  ),
+  release(
     "2026-12-21T12:55:00Z",
     "report-files-get-there",
     "Files sent with a report get there",

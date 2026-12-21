@@ -263,13 +263,14 @@ import { canChangeSymbolFields, changeAllFieldsDialog, changeOneFieldDialog } fr
 import { type RecentEntry, recentRows } from "./recent.ts";
 import type { Palettes } from "./dock.ts";
 import type { Scene } from "./scene.ts";
-import { setViz, setZoomLineThickness, store } from "./state.ts";
+import { setViz, setZoomLineThickness, store, type ToolId } from "./state.ts";
 import { formatLengthValue, lengthSuffix, millimetresPerUnit, parseLength } from "@rodeo.build/vwx/units";
 import type { View } from "./view.ts";
 import { preferencesDialog } from "./prefsDialog.ts";
 import { textMenuRows } from "./textMenu.ts";
 import { darkCanvas, setDarkCanvas, themeRows } from "./theme.ts";
-import { workLikeRows } from "./looks/looks.ts";
+import { currentSpec, lookKeyList, workLikeRows } from "./looks/looks.ts";
+import type { Command as LookCommand } from "./looks/types.ts";
 import { projectionRows, renderModeRows, standardViewRows, type View3dActions } from "./viewbar.ts";
 import { paneRows } from "./viewPanes.ts";
 import { workingPlaneMenuRows } from "./workingPlanes.ts";
@@ -1385,12 +1386,27 @@ async function shortcutsDialog(): Promise<void> {
   ];
   const plain = (keys: string): string => (IS_MAC ? keys : keys.replace(/⌘/g, "Ctrl+").replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+"));
   const commands = keyedMenus().flatMap((def) => keyedCommands(def.title, def.rows));
+  // in a Work Like layout its own keys come first, in place of how Rodeo's own layout keys things
+  const lookKeys = lookKeyList();
+  let general: HTMLElement[] = [h("dl", { cls: "shortcut-list" }, ...rows.flatMap(([what, keys]) => [h("dt", { text: what }), h("dd", { text: plain(keys) })]))];
+  if (lookKeys.length) {
+    const { toolDef } = await import("./toolbar.ts");
+    const tool = (id: ToolId): string => toolDef(id)?.label ?? id;
+    const words = (id: string): string => id.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
+    const what = (c: LookCommand): string | null =>
+      "tool" in c ? tool(c.tool) : "menu" in c ? c.menu : "palette" in c ? words(c.palette) : c.picks ? tool(c.picks) : null;
+    const listed = lookKeys.flatMap(({ key, does }) => {
+      const w = what(does);
+      return w ? [h("dt", { text: w }), h("dd", { cls: "shortcut-keys", text: key })] : [];
+    });
+    general = [h("h3", { cls: "shortcut-head", text: `${currentSpec().name} keys` }), h("dl", { cls: "shortcut-list shortcut-commands" }, ...listed)];
+  }
   await showDialog({
     title: "Keyboard Shortcuts",
     okLabel: "Close",
     cls: "shortcuts-dialog",
     body: [
-      h("dl", { cls: "shortcut-list" }, ...rows.flatMap(([what, keys]) => [h("dt", { text: what }), h("dd", { text: plain(keys) })])),
+      ...general,
       h("h3", { cls: "shortcut-head", text: "Menu commands" }),
       h(
         "dl",

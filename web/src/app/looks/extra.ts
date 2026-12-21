@@ -1,12 +1,15 @@
 // Commands the looks share that aren't a tool or one menu row: Ortho as a toggle, Lock and Unlock,
-// Make2D, what AREA, LIST and Length print in the command line, REGEN, and the Dimension tool
-// started in one of its kinds (Rhino's DimAngle, AutoCAD's DIMRADIUS). Each is a Command a look's
+// Make2D, what AREA, LIST and Length print in the command line, REGEN, the Dimension tool
+// started in one of its kinds (Rhino's DimAngle, AutoCAD's DIMRADIUS), a tool's key pressed again
+// (Vectorworks' X X) and going round a tool's modes (Vectorworks' U, I, O, P). Each is a Command a look's
 // buttons, keys, status bar and typed commands can use as they are.
 import { canLock, canUnlock, lockSelected, unlockAll } from "../lockedObjects.ts";
 import { make2D } from "../make2d.ts";
 import { orthoOn, toggleOrtho } from "../ortho.ts";
+import { store, type ToolId } from "../state.ts";
 import { toast } from "../toast.ts";
 import { printLines } from "./commandLine.ts";
+import { nextToolMode, runCommand } from "./commands.ts";
 import { areaLines, lengthLines, listLines, regen } from "./reports.ts";
 import type { Command } from "./types.ts";
 
@@ -46,3 +49,37 @@ export type DimKind = "linear" | "chain" | "baseline" | "ordinate" | "radial" | 
 export function dim(kind: DimKind): Command {
   return { tool: "dimension", mode: kind };
 }
+
+/** How soon a key's second press must follow its first to count as pressed twice. */
+const TWICE_MS = 500;
+
+/**
+ * Picks `tool`, and runs `then` when its key is pressed twice in quick succession, as Vectorworks'
+ * X X deselects everything and C C zooms in. One press with the tool in use picks it again and
+ * nothing more. Its key is the tool's in the palettes' tips.
+ */
+export function again(tool: ToolId, then: Command): Command {
+  let first = -Infinity;
+  return {
+    run: () => {
+      const now = performance.now();
+      if (store.tool === tool && now - first < TWICE_MS) {
+        first = -Infinity;
+        runCommand(then);
+      } else {
+        first = now;
+        runCommand({ tool });
+      }
+    },
+    checked: () => store.tool === tool,
+    picks: tool,
+  };
+}
+
+/** The next mode in the active tool's `group`th group of modes, 0 the first (Vectorworks' U, I, O, P, [ and ]). */
+export function nextMode(group: number): Command {
+  return { run: () => nextToolMode(group) };
+}
+
+/** Escape, as a key of its own: ends the command or gesture in progress, else deselects (AutoCAD's Ctrl+[ and Ctrl+\). */
+export const CANCEL: Command = { run: () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape" })) };

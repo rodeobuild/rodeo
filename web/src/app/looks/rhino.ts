@@ -943,12 +943,17 @@ export const look: LookSpec = {
     "Ctrl+J": { menu: "Modify › Join › Join" },
     "Ctrl+B": { menu: "Modify › Create Symbol…" },
     "Ctrl+Shift+E": { menu: "View › Fit to Objects" },
+    "Ctrl+Shift+S": { tool: "split" },
+    "Ctrl+Y": { menu: "Edit › Redo" },
     "Ctrl+M": { menu: "View › Multiple View Panes › Single Pane" },
     "Ctrl+Alt+W": { menu: "View › Rendering › Wireframe" },
     "Ctrl+Alt+S": { menu: "View › Rendering › Shaded" },
     "Ctrl+Alt+R": { menu: "View › Rendering › Realistic" },
     Home: { menu: "View › Previous View" },
     End: { menu: "View › Next View" },
+    // Rhino's Shift+Home and Shift+End step back and forward through the working planes (CPlanes)
+    "⇧Home": { menu: "Modify › Working Plane › Previous Working Plane" },
+    "⇧End": { menu: "Modify › Working Plane › Next Working Plane" },
   },
   // Rhino rotates with a right drag and pans with the middle button (Shift swaps them in Rhino).
   mouse: { middle: "pan", right: "orbit" },

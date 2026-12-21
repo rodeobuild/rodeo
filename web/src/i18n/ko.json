@@ -17293,8 +17293,6 @@
   "Click an element or draw a selection area.": "요소를 클릭하거나 선택 영역을 그리세요.",
   "Enter first node of PolyWall": "PolyWall의 첫 번째 노드 입력",
   "Enter next node of PolyWall": "PolyWall의 다음 노드 입력",
-  "Click to select, TAB for alternates, CTRL adds, SHIFT unselects.": "클릭하여 선택, TAB으로 대체 항목, CTRL로 추가, SHIFT로 선택 해제.",
-  "Click on Wall to place Door (Space bar to flip the instance left/right)": "벽을 클릭하여 문 배치(스페이스바로 인스턴스 좌우 반전)",
   "Work Like: each application's words, in your language too": "다른 앱처럼 작업: 각 앱 고유의 용어, 사용 언어로도",
   "The looks now use more of each application's own words, and in other languages the words that application's own version uses.": "이제 각 앱 고유의 용어를 더 많이 사용하며, 다른 언어에서는 해당 앱의 현지화 버전이 쓰는 용어를 사용합니다.",
   "AutoCAD's command-line prompts and status bar come out as its German, French, Spanish, Italian, Japanese, Korean, Polish, Portuguese, Russian and Chinese versions write them (French \"Choix des objets:\", Japanese \"基点を指定:\").": "AutoCAD의 명령줄 프롬프트와 상태 표시줄은 독일어, 프랑스어, 스페인어, 이탈리아어, 일본어, 한국어, 폴란드어, 포르투갈어, 러시아어, 중국어 버전이 쓰는 방식으로 표시됩니다(프랑스어 \"Choix des objets:\", 일본어 \"基点を指定:\").",
@@ -25498,5 +25496,8 @@
   "A new Start page": "새로운 시작 페이지",
   "The Start page opens with a short animation: a plan is drawn, rises into a model and is rendered.": "시작 페이지가 짧은 애니메이션으로 열립니다. 평면도가 그려지고, 모델로 올라온 뒤 렌더링됩니다.",
   "Open file, New drawing and From template sit beside it.": "그 옆에 파일 열기, 새 도면, 템플릿에서가 있습니다.",
-  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "글과 링크가 줄었습니다. 최근 도면, 무료 계정, 새로운 기능은 그 아래에 있습니다."
+  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "글과 링크가 줄었습니다. 최근 도면, 무료 계정, 새로운 기능은 그 아래에 있습니다.",
+  "{0} keys": "{0} 키",
+  "Click to select, SHIFT adds or removes.": "클릭하여 선택, SHIFT로 추가 또는 제거.",
+  "Click on Wall to place Door.": "벽을 클릭하여 문 배치."
 }

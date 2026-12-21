@@ -17265,8 +17265,6 @@
   "Click an element or draw a selection area.": "Klik elemen atau gambar area pilihan.",
   "Enter first node of PolyWall": "Masukkan simpul pertama PolyWall",
   "Enter next node of PolyWall": "Masukkan simpul PolyWall berikutnya",
-  "Click to select, TAB for alternates, CTRL adds, SHIFT unselects.": "Klik untuk memilih, TAB untuk alternatif, CTRL menambah, SHIFT membatalkan pilihan.",
-  "Click on Wall to place Door (Space bar to flip the instance left/right)": "Klik dinding untuk menempatkan pintu (tombol spasi untuk membalik instans ke kiri/kanan)",
   "Work Like: each application's words, in your language too": "Bekerja Seperti: kata-kata setiap aplikasi, juga dalam bahasa Anda",
   "The looks now use more of each application's own words, and in other languages the words that application's own version uses.": "Mode kini memakai lebih banyak kata khas setiap aplikasi, dan dalam bahasa lain memakai kata yang dipakai versi bahasa aplikasi itu.",
   "AutoCAD's command-line prompts and status bar come out as its German, French, Spanish, Italian, Japanese, Korean, Polish, Portuguese, Russian and Chinese versions write them (French \"Choix des objets:\", Japanese \"基点を指定:\").": "Baris perintah dan bilah status AutoCAD tampil seperti yang dituliskan versi Jerman, Prancis, Spanyol, Italia, Jepang, Korea, Polandia, Portugis, Rusia, dan Tionghoa (Prancis \"Choix des objets:\", Jepang \"基点を指定:\").",
@@ -25659,5 +25657,8 @@
   "A new Start page": "Halaman Awal yang baru",
   "The Start page opens with a short animation: a plan is drawn, rises into a model and is rendered.": "Halaman Awal dibuka dengan animasi singkat: denah digambar, naik menjadi model, lalu dirender.",
   "Open file, New drawing and From template sit beside it.": "Buka file, Gambar baru, dan Dari template ada di sampingnya.",
-  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Teks dan tautannya lebih sedikit. Gambar terbaru, akun gratis, dan Yang baru ada di bawahnya."
+  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Teks dan tautannya lebih sedikit. Gambar terbaru, akun gratis, dan Yang baru ada di bawahnya.",
+  "{0} keys": "Tombol {0}",
+  "Click to select, SHIFT adds or removes.": "Klik untuk memilih, SHIFT menambah atau menghapus.",
+  "Click on Wall to place Door.": "Klik dinding untuk menempatkan pintu."
 }

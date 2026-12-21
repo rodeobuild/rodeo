@@ -9,6 +9,7 @@ import { PALETTE_ICON, TOOL_ICON, UI_ICON } from "../icons.ts";
 import { menuItemAt, runMenuCommand } from "../menubar.ts";
 import { store, type ToolId } from "../state.ts";
 import { toast } from "../toast.ts";
+import type { ToolModes } from "../tools.ts";
 import type { Command, LookButton } from "./types.ts";
 
 /** What the commands reach: set once by the engine (looks.ts) as the editor starts. */
@@ -18,6 +19,8 @@ export interface LookDeps {
   setToolMode(mode: string): void;
   /** the active tool's modes now, one per group */
   toolModes(): readonly string[];
+  /** the active tool's groups of modes, each with its options and the one picked */
+  modeGroups(): readonly ToolModes[];
   /** shows a closed palette, closes an open one */
   togglePalette(id: string): void;
   paletteShown(id: string): boolean;
@@ -56,6 +59,19 @@ export function runCommand(c: Command): void {
   } else {
     c.run();
   }
+}
+
+/**
+ * Picks the next mode in the active tool's `group`th group of modes (0 the first), round to its
+ * first after its last, as Vectorworks' U, I, O, P, [ and ] go round a tool's first six groups.
+ * Nothing when the tool has no such group.
+ */
+export function nextToolMode(group: number): void {
+  const g = deps?.modeGroups()[group];
+  if (!g || g.options.length < 2) return;
+  const at = g.options.findIndex((o) => o.id === g.active);
+  const next = g.options[(at + 1) % g.options.length];
+  if (next) deps?.setToolMode(next.id);
 }
 
 /** Whether a command's button shows lit: its tool active (in its mode, when it names one), its menu row checked, its palette shown. */

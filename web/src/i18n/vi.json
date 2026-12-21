@@ -17261,8 +17261,6 @@
   "Click an element or draw a selection area.": "Nhấp vào phần tử hoặc vẽ vùng chọn.",
   "Enter first node of PolyWall": "Nhập nút đầu tiên của PolyWall",
   "Enter next node of PolyWall": "Nhập nút tiếp theo của PolyWall",
-  "Click to select, TAB for alternates, CTRL adds, SHIFT unselects.": "Nhấp để chọn, TAB để xem phương án khác, CTRL để thêm, SHIFT để bỏ chọn.",
-  "Click on Wall to place Door (Space bar to flip the instance left/right)": "Nhấp vào tường để đặt cửa đi (phím cách để lật thể hiện trái/phải)",
   "Work Like: each application's words, in your language too": "Làm việc như: từ ngữ riêng của từng ứng dụng, cả bằng ngôn ngữ của bạn",
   "The looks now use more of each application's own words, and in other languages the words that application's own version uses.": "Các kiểu làm việc nay dùng nhiều từ riêng của từng ứng dụng hơn, và ở các ngôn ngữ khác thì dùng những từ mà bản địa hóa của ứng dụng đó dùng.",
   "AutoCAD's command-line prompts and status bar come out as its German, French, Spanish, Italian, Japanese, Korean, Polish, Portuguese, Russian and Chinese versions write them (French \"Choix des objets:\", Japanese \"基点を指定:\").": "Dòng lệnh và thanh trạng thái AutoCAD hiển thị như cách các phiên bản tiếng Đức, Pháp, Tây Ban Nha, Ý, Nhật, Hàn, Ba Lan, Bồ Đào Nha, Nga và Trung viết (tiếng Pháp \"Choix des objets:\", tiếng Nhật \"基点を指定:\").",
@@ -25653,5 +25651,8 @@
   "A new Start page": "Trang Bắt đầu mới",
   "The Start page opens with a short animation: a plan is drawn, rises into a model and is rendered.": "Trang Bắt đầu mở ra bằng một hoạt ảnh ngắn: một mặt bằng được vẽ, dựng lên thành mô hình rồi được kết xuất.",
   "Open file, New drawing and From template sit beside it.": "Mở tệp, Bản vẽ mới và Từ bản mẫu nằm ngay bên cạnh.",
-  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Ít chữ và liên kết hơn. Bản vẽ gần đây, tài khoản miễn phí và Có gì mới nằm bên dưới."
+  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Ít chữ và liên kết hơn. Bản vẽ gần đây, tài khoản miễn phí và Có gì mới nằm bên dưới.",
+  "{0} keys": "Phím của {0}",
+  "Click to select, SHIFT adds or removes.": "Nhấp để chọn, SHIFT để thêm hoặc bỏ.",
+  "Click on Wall to place Door.": "Nhấp vào tường để đặt cửa đi."
 }

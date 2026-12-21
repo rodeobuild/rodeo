@@ -17373,8 +17373,6 @@
   "Click an element or draw a selection area.": "Haz clic en un elemento o dibuja un área de selección.",
   "Enter first node of PolyWall": "Introduce el primer nodo de PolyWall",
   "Enter next node of PolyWall": "Introduce el siguiente nodo de PolyWall",
-  "Click to select, TAB for alternates, CTRL adds, SHIFT unselects.": "Haz clic para seleccionar, TAB para alternativas, CTRL añade, MAYÚS deselecciona.",
-  "Click on Wall to place Door (Space bar to flip the instance left/right)": "Haz clic en Muro para colocar Puerta (la barra espaciadora invierte la instancia izquierda/derecha)",
   "Work Like: each application's words, in your language too": "Trabajar como: las palabras de cada aplicación, también en tu idioma",
   "The looks now use more of each application's own words, and in other languages the words that application's own version uses.": "Los looks ahora usan más las palabras propias de cada aplicación, y en otros idiomas las palabras que usa la versión de esa aplicación en cada idioma.",
   "AutoCAD's command-line prompts and status bar come out as its German, French, Spanish, Italian, Japanese, Korean, Polish, Portuguese, Russian and Chinese versions write them (French \"Choix des objets:\", Japanese \"基点を指定:\").": "La línea de comandos y la barra de estado de AutoCAD salen como las escriben sus versiones alemana, francesa, española, italiana, japonesa, coreana, polaca, portuguesa, rusa y china (francés \"Choix des objets:\", japonés \"基点を指定:\").",
@@ -25520,5 +25518,8 @@
   "A new Start page": "Una nueva página de inicio",
   "The Start page opens with a short animation: a plan is drawn, rises into a model and is rendered.": "La página de inicio empieza con una breve animación: se dibuja una planta, se eleva hasta un modelo y se renderiza.",
   "Open file, New drawing and From template sit beside it.": "Abrir archivo, Nuevo dibujo y Desde plantilla están a su lado.",
-  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Tiene menos texto y enlaces. Los dibujos recientes, la cuenta gratuita y Novedades están debajo."
+  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Tiene menos texto y enlaces. Los dibujos recientes, la cuenta gratuita y Novedades están debajo.",
+  "{0} keys": "Teclas de {0}",
+  "Click to select, SHIFT adds or removes.": "Haz clic para seleccionar, MAYÚS añade o quita.",
+  "Click on Wall to place Door.": "Haz clic en Muro para colocar Puerta."
 }

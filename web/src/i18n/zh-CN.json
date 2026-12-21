@@ -17181,8 +17181,6 @@
   "Click an element or draw a selection area.": "点击元素或绘制选择区域。",
   "Enter first node of PolyWall": "输入 PolyWall 的第一个节点",
   "Enter next node of PolyWall": "输入 PolyWall 的下一个节点",
-  "Click to select, TAB for alternates, CTRL adds, SHIFT unselects.": "单击进行选择，按 TAB 切换备选项，按 CTRL 添加，按 SHIFT 取消选择。",
-  "Click on Wall to place Door (Space bar to flip the instance left/right)": "单击墙体以放置门（按空格键可左右翻转实例）",
   "Work Like: each application's words, in your language too": "仿照软件：各应用自己的用词，也用你的语言",
   "The looks now use more of each application's own words, and in other languages the words that application's own version uses.": "外观现在更多地使用各应用自己的用词；在其他语言中，则使用该应用本地版本所用的词。",
   "AutoCAD's command-line prompts and status bar come out as its German, French, Spanish, Italian, Japanese, Korean, Polish, Portuguese, Russian and Chinese versions write them (French \"Choix des objets:\", Japanese \"基点を指定:\").": "AutoCAD 的命令行提示和状态栏，按其德语、法语、西班牙语、意大利语、日语、韩语、波兰语、葡萄牙语、俄语和中文版的写法显示（法语 \"Choix des objets:\"，日语 \"基点を指定:\"）。",
@@ -25427,5 +25425,8 @@
   "A new Start page": "全新的开始页",
   "The Start page opens with a short animation: a plan is drawn, rises into a model and is rendered.": "开始页以一段简短动画开场：先画出平面图，再升起成模型，然后渲染出图。",
   "Open file, New drawing and From template sit beside it.": "旁边是“打开文件”“新建图形”和“从模板新建”。",
-  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "文字和链接更少了。最近的图形、免费账户和新功能都在下方。"
+  "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "文字和链接更少了。最近的图形、免费账户和新功能都在下方。",
+  "{0} keys": "{0} 按键",
+  "Click to select, SHIFT adds or removes.": "单击进行选择，按 SHIFT 添加或移除。",
+  "Click on Wall to place Door.": "单击墙体以放置门。"
 }
