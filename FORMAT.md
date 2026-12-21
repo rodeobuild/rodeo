@@ -454,6 +454,17 @@ further). The 2022 save holds 29 type 11 lists (29 terminators, 116 type 76 reco
 identified. Symbol definitions and plug-in objects differ in length between 2022 and 2018 (2022
 is 90 and 98 bytes longer), so the 2021 rule is wrong for them.
 
+**Ovals and lights (measured 2026-12-21, oldYearExport.check over the 187 rosetta sources).** An oval (type 4)
+is a rectangle's layout, so it has the material slot: 108 bytes in 2021 and 104 in 2018 and 2019. The 2018
+reader kept it as type 4 with its 2018 body but then renamed it an arc (type 6) through the 2013 path, which
+read the body as a whole-ellipse arc and lost the object; 2018 and 2019 now keep type 4. A light (type 81)
+has a 316-byte body in 2021 with no material slot (the 396-byte light records of §1.3), so 2018 and 2019 keep
+it at 316 too; the reader had put a slot in, which made openVwx read the light as an unknown object. The
+2018 size of a light and of an oval is not measured from a 2018 save (no native 2018 file in the set has
+one), only the rule; the check says so. Before and after, per year, the same 187 sources open with the same
+objects: 2019 and 2018 went from 157 to 187 (lost: arc 34, polygon 6, light 4, all now kept). 2017 went from
+147 to 149 (its 4 lights kept) and 2016 is unchanged at 74.
+
 ### 1.5 Saving for an older Vectorworks (packages/vwx/src/yearExport.ts)
 
 Every year from 2020 on uses the layout of §2 (Snappy chunks, 0x50-byte record

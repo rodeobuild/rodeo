@@ -169,6 +169,20 @@ for (const [what, type, b] of bodies) {
   check(p.length === 280, "plug-in object: 280 bytes in 2021");
   check(same(earlyBack(86, p, 2018) as Uint8Array, plug), "plug-in object: 272 bytes back");
 }
+{
+  // an oval (type 4) is a rectangle's layout with the material slot: 108 bytes in 2021, 104 in 2018 (FORMAT.md type 4)
+  const oval = filler(108, 4);
+  const back = earlyBack(4, oval, 2018) as Uint8Array;
+  check(back !== undefined && back !== null && back.length === 104, "oval: 104 bytes in 2018 (slot out of 108)");
+  // the material slot is not kept in 2018 (the slot comes back empty, as it does for every slotted type)
+  const emptied = oval.slice();
+  emptied.fill(0, 0x38, 0x3c);
+  check(same(earlyBody(4, back) as Uint8Array, emptied), "oval: the 2018 body reads back to the 2021 one, slot empty");
+  // a light (type 81) has no material slot: 316 bytes both ways; the 2018 layout's size is not measured, only the rule
+  const light = filler(316, 81);
+  check(same(earlyBack(81, light, 2018) as Uint8Array, light), "light: 316 bytes come back as they are");
+  check(earlyBack(81, filler(320, 81), 2018) === null, "light: another size is dropped");
+}
 
 // the whole writer on a made-up drawing: records in the 2018 layout, the header and the body's size
 {
