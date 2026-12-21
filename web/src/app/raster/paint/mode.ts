@@ -62,6 +62,12 @@ export interface PaintMode {
   begin?(ctx: StrokeCtx, x: number, y: number): string | void;
   /** "stroke": one dab of the tip centred on pixel (x, y); `pressure` 0–1 (0.5 for a mouse) */
   dab?(ctx: StrokeCtx, x: number, y: number, pressure: number): void;
+  /**
+   * "stroke": the dabs at `pts` (x, y pairs, in order) in one call: a mode whose dabs run in the module (one call over the
+   * window they touch) gives this, and the Paint tool and the picture tool send every dab of a move or a path at once through
+   * dabAll (stroke.ts), which falls back to dab for each when a mode has none.
+   */
+  dabs?(ctx: StrokeCtx, pts: number[]): void;
   /** "click": its one change at pixel (x, y) */
   click?(ctx: StrokeCtx, x: number, y: number): void;
   /**

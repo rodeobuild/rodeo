@@ -2,14 +2,38 @@
 // basicErase.ts, the Paint Bucket and Gradient in basicFill.ts; BASIC_MODES lists all of them in
 // Photoshop's order. Pure: see mode.ts for what a mode is.
 
-import { blendColor, blendPixel, type BlendMode } from "@rodeo.build/raster/blend";
-import { near } from "@rodeo.build/raster/flood";
-import { forDab } from "./dab.ts";
+import type { BlendMode } from "@rodeo.build/raster/blend";
+import { brushDabs, colourReplaceDabs, mixerDabs, pencilDabs, type BrushOpts, type MixerState } from "@rodeo.build/raster/paint/basicStroke";
 import { ERASE_MODES } from "./basicErase.ts";
 import { FILL_MODES } from "./basicFill.ts";
-import { blendOf, blendSetting, buildUp, byte, coverOf, eachTip, flagOpt, laySet, numOpt, percent, pickOpt, pickSetting, pixelIn, sizeSetting, toggle, type Rgba } from "./basicCommon.ts";
-import type { PaintMode } from "./mode.ts";
+import { blendOf, blendSetting, flagOpt, numOpt, percent, pickOpt, pickSetting, pixelIn, sizeSetting, toggle, type Rgba } from "./basicCommon.ts";
+import type { PaintMode, StrokeCtx } from "./mode.ts";
 import type { Rgb } from "@rodeo.build/raster/types";
+
+/** The Brush's settings as its stroke reads them (the package's dab pass takes them as numbers). */
+function brushOpts(ctx: StrokeCtx): BrushOpts {
+  const o = ctx.opts;
+  return { size: numOpt(o, "size", 30), hardness: numOpt(o, "hardness", 0), opacity: numOpt(o, "opacity", 100), flow: numOpt(o, "flow", 100), mode: blendOf(o), fg: ctx.fg };
+}
+
+/** The Mixer's carried colour and paint, kept across a stroke's moves, go through the package's dab pass and are kept again. */
+function mixerDabsOf(ctx: StrokeCtx, pts: number[]): void {
+  const o = ctx.opts;
+  const m: MixerState = { carry: (ctx.state.carry as number[] | undefined) ?? [ctx.fg.r, ctx.fg.g, ctx.fg.b], paint: (ctx.state.paint as number | undefined) ?? 1 };
+  mixerDabs(ctx, pts, { size: numOpt(o, "size", 30), hardness: numOpt(o, "hardness", 0), wet: numOpt(o, "wet", 50), mix: numOpt(o, "mix", 50) }, m);
+  ctx.state.carry = m.carry;
+  ctx.state.paint = m.paint;
+}
+
+/** The colours Color Replacement lays, from the sample its press took (none when the press took none: nothing is painted). */
+function colourReplaceDabsOf(ctx: StrokeCtx, pts: number[]): void {
+  const sample = ctx.state.sample as Rgba | null | undefined;
+  if (!sample) return;
+  const o = ctx.opts;
+  const pick = pickOpt(o, "mode", "color");
+  const mode: BlendMode = HUE_MODES.find((m) => m === pick) ?? "color";
+  colourReplaceDabs(ctx, pts, { size: numOpt(o, "size", 30), hardness: numOpt(o, "hardness", 100), tolerance: numOpt(o, "tolerance", 30), mode, fg: ctx.fg, sample });
+}
 
 /** Photoshop's Brush Tool: soft or hard round dabs; Opacity caps what a stroke builds up, Flow sets how fast. */
 const BRUSH: PaintMode = {
@@ -18,15 +42,11 @@ const BRUSH: PaintMode = {
   key: "B",
   kind: "stroke",
   settings: [sizeSetting(30), percent("hardness", "Hardness", 0), percent("opacity", "Opacity", 100), percent("flow", "Flow", 100), blendSetting(), percent("spacing", "Spacing", 25, 1, 1000)],
+  dabs(ctx, pts) {
+    brushDabs(ctx, pts, brushOpts(ctx));
+  },
   dab(ctx, x, y) {
-    const o = ctx.opts;
-    const a = numOpt(o, "opacity", 100) / 100;
-    const flow = numOpt(o, "flow", 100) / 100;
-    const mode = blendOf(o);
-    const cov = coverOf(ctx);
-    forDab(ctx, x, y, numOpt(o, "size", 30), numOpt(o, "hardness", 0), (i, w) => {
-      laySet(ctx, i, ctx.fg, buildUp(cov, i >> 2, a, flow * w), mode);
-    });
+    brushDabs(ctx, [x, y], brushOpts(ctx));
   },
 };
 
@@ -43,16 +63,18 @@ const PENCIL: PaintMode = {
     if (flagOpt(ctx.opts, "autoErase", false) && at && at[0] === ctx.fg.r && at[1] === ctx.fg.g && at[2] === ctx.fg.b) colour = ctx.bg;
     ctx.state.colour = colour;
   },
+  dabs(ctx, pts) {
+    pencilDabs(ctx, pts, pencilOpts(ctx));
+  },
   dab(ctx, x, y) {
-    const colour = (ctx.state.colour as Rgb | undefined) ?? ctx.fg;
-    const a = numOpt(ctx.opts, "opacity", 100) / 100;
-    const mode = blendOf(ctx.opts);
-    const cov = coverOf(ctx);
-    eachTip(ctx, x, y, numOpt(ctx.opts, "size", 1), 100, "hard", (i, w, p) => {
-      laySet(ctx, i, colour, buildUp(cov, p, a, w), mode);
-    });
+    pencilDabs(ctx, [x, y], pencilOpts(ctx));
   },
 };
+
+/** The Pencil's settings for its stroke: the colour is the one its press chose (Auto Erase may have picked the background). */
+function pencilOpts(ctx: StrokeCtx): { size: number; opacity: number; mode: string; colour: Rgb } {
+  return { size: numOpt(ctx.opts, "size", 1), opacity: numOpt(ctx.opts, "opacity", 100), mode: blendOf(ctx.opts), colour: (ctx.state.colour as Rgb | undefined) ?? ctx.fg };
+}
 
 const HUE_MODES: readonly BlendMode[] = ["hue", "saturation", "color", "luminosity"];
 
@@ -76,27 +98,13 @@ const COLOR_REPLACE: PaintMode = {
   begin(ctx, x, y) {
     ctx.state.sample = pixelIn(ctx.before, x, y);
   },
+  dabs(ctx, pts) {
+    colourReplaceDabsOf(ctx, pts);
+  },
   dab(ctx, x, y) {
-    const sample = ctx.state.sample as Rgba | null | undefined;
-    if (!sample) return;
-    const o = ctx.opts;
-    const pick = pickOpt(o, "mode", "color");
-    const mode = HUE_MODES.find((m) => m === pick) ?? "color";
-    const tol = numOpt(o, "tolerance", 30) * 2.55;
-    const src = [ctx.fg.r / 255, ctx.fg.g / 255, ctx.fg.b / 255];
-    const b = ctx.before.data;
-    const d = ctx.raster.data;
-    eachTip(ctx, x, y, numOpt(o, "size", 30), numOpt(o, "hardness", 100), "round", (i, w) => {
-      if (!near(ctx.before, i, sample, tol)) return;
-      const out = blendColor(mode, [b[i] / 255, b[i + 1] / 255, b[i + 2] / 255], src);
-      for (let k = 0; k < 3; k++) d[i + k] = byte(b[i + k] + (out[k] * 255 - b[i + k]) * w);
-      d[i + 3] = b[i + 3];
-    });
+    colourReplaceDabsOf(ctx, [x, y]);
   },
 };
-
-/** Paint the brush takes off the canvas for each dab's mix; the load runs out by this much a dab. */
-const LOAD_USE = 0.02;
 
 /** Photoshop's Mixer Brush: the brush carries a colour that picks up the canvas and paints it on, until its load runs out. */
 const MIXER: PaintMode = {
@@ -109,23 +117,11 @@ const MIXER: PaintMode = {
     ctx.state.carry = [ctx.fg.r, ctx.fg.g, ctx.fg.b];
     ctx.state.paint = numOpt(ctx.opts, "load", 50) / 100;
   },
+  dabs(ctx, pts) {
+    mixerDabsOf(ctx, pts);
+  },
   dab(ctx, x, y) {
-    const carry = (ctx.state.carry as number[] | undefined) ?? [ctx.fg.r, ctx.fg.g, ctx.fg.b];
-    const paint = (ctx.state.paint as number | undefined) ?? 1;
-    const o = ctx.opts;
-    const d = ctx.raster.data;
-    // the carried colour takes on the canvas under the tip's centre
-    const under = pixelIn(ctx.raster, x, y);
-    if (under) {
-      const mix = numOpt(o, "mix", 50) / 100;
-      for (let k = 0; k < 3; k++) carry[k] += (under[k] - carry[k]) * mix;
-    }
-    const wet = numOpt(o, "wet", 50) / 100;
-    forDab(ctx, x, y, numOpt(o, "size", 30), numOpt(o, "hardness", 0), (i, w) => {
-      const a = wet * paint * w;
-      if (a > 0) blendPixel(d, i, carry[0], carry[1], carry[2], a);
-    });
-    ctx.state.paint = Math.max(0, paint - LOAD_USE);
+    mixerDabsOf(ctx, [x, y]);
   },
 };
 

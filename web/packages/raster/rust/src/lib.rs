@@ -26,6 +26,7 @@ pub mod inpaint;
 pub mod mode;
 pub mod mask;
 pub mod object;
+pub mod paint_basic;
 pub mod perspective;
 pub mod pixels;
 pub mod picture_pass;
@@ -95,6 +96,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         36 => mode::call(own, input),
         37 => retouch::call(own, input),
         38 => scripted::call(own, input),
+        39 => paint_basic::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }

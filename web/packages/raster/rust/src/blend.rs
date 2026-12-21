@@ -224,7 +224,7 @@ fn set_sat(c: [f64; 3], s: f64) -> [f64; 3] {
 }
 
 /// The blended colour of a mode (blend.ts's blendColor), base `b` and blend `s` each [r, g, b] 0–1.
-fn blend_color(mode: Mode, b: [f64; 3], s: [f64; 3]) -> [f64; 3] {
+pub(crate) fn blend_color(mode: Mode, b: [f64; 3], s: [f64; 3]) -> [f64; 3] {
     use Mode::*;
     match mode {
         Hue => set_lum(set_sat(s, sat(b)), lum(b)),

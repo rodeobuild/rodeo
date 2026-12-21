@@ -9,7 +9,7 @@ import { BLEND_MODES, type BlendMode } from "@rodeo.build/raster/blend";
 import type { Grid } from "@rodeo.build/raster/imageMath";
 import { PAINT_MODES } from "./paint/modes.ts";
 import type { OptValue, PaintMode, StrokeCtx } from "./paint/mode.ts";
-import { spacingPx, walkLine } from "./paint/stroke.ts";
+import { dabAll, spacingPx, walkLine } from "./paint/stroke.ts";
 import type { Param, Values } from "./run.ts";
 import { contract, expand, feather, solidFill } from "@rodeo.build/raster/select/ops";
 import type { PixelSelection } from "@rodeo.build/raster/selection";
@@ -173,15 +173,17 @@ export function strokeRaster(raster: Raster, paths: readonly (readonly Pt[])[], 
     const refused = mode.begin?.(ctx, first.x, first.y);
     if (typeof refused === "string") return { dirty: ctx.dirty, refused };
     if (mode.kind === "stroke") {
+      // the path's dabs (the first point's, then each segment's) go to the mode in one call (dabAll)
       const step = spacingPx(tipOf(mode, opts), spacing);
-      mode.dab?.(ctx, first.x, first.y, 1);
+      const dabs: number[] = [first.x, first.y];
       let ahead = step;
       let at = first;
       for (let i = 1; i < path.length; i++) {
         const q = path[i];
-        ahead = walkLine(at.x, at.y, q.x, q.y, ahead, step, (x, y) => mode.dab?.(ctx, x, y, 1));
+        ahead = walkLine(at.x, at.y, q.x, q.y, ahead, step, (x, y) => dabs.push(x, y));
         at = q;
       }
+      dabAll(mode, ctx, dabs);
     } else if (mode.kind === "click") {
       mode.click?.(ctx, first.x, first.y);
     } else {

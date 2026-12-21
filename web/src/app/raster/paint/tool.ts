@@ -19,7 +19,7 @@ import { cloneRaster, newRaster, type Raster, type Rgb } from "@rodeo.build/rast
 import { PAINT_MODES } from "./modes.ts";
 import type { OptValue, PaintMode, StrokeCtx } from "./mode.ts";
 import { historyOf, rememberHistory } from "./history.ts";
-import { constrain45, spacingPx, walkLine } from "./stroke.ts";
+import { constrain45, dabAll, spacingPx, walkLine } from "./stroke.ts";
 
 /** A mode as the tool lists it: the painting modes, and the Eyedropper. */
 interface ToolMode {
@@ -493,8 +493,10 @@ export class PaintTool extends BaseTool {
     if (s.mode.kind === "stroke") {
       s.step = spacingPx(tipOf(s.mode, opts), numOf(opts, "spacing", 25));
       const from = shiftFrom ?? at;
-      s.mode.dab?.(ctx, from.x, from.y, 1);
-      s.ahead = walkLine(from.x, from.y, at.x, at.y, s.step, s.step, (x, y) => s.mode.dab?.(ctx, x, y, 1));
+      // the press's dab and the move's dabs go to the mode in one call (dabAll)
+      const dabs: number[] = [from.x, from.y];
+      s.ahead = walkLine(from.x, from.y, at.x, at.y, s.step, s.step, (x, y) => dabs.push(x, y));
+      dabAll(s.mode, ctx, dabs);
     } else if (s.mode.kind === "click") {
       s.mode.click?.(ctx, at.x, at.y);
     }
@@ -519,7 +521,9 @@ export class PaintTool extends BaseTool {
     const mode = s.mode;
     const q = toPixel(geo.box, geo.w, geo.h, p.raw);
     if (mode.kind === "stroke") {
-      s.ahead = walkLine(s.last.x, s.last.y, q.x, q.y, s.ahead, s.step, (x, y) => mode.dab?.(ctx, x, y, 1));
+      const dabs: number[] = [];
+      s.ahead = walkLine(s.last.x, s.last.y, q.x, q.y, s.ahead, s.step, (x, y) => dabs.push(x, y));
+      dabAll(mode, ctx, dabs);
       s.last = q;
     } else if (mode.kind === "drag") {
       s.end = p.shift ? constrain45(s.from.x, s.from.y, q.x, q.y) : q;
