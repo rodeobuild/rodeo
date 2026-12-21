@@ -5,7 +5,7 @@
 import { head, versionRow as row, type FormatSpec, type Support, type VersionRow } from "@rodeo.build/format";
 
 /** The years exportForYear (yearExport.ts) can write, oldest first. */
-export const VWX_EXPORT_YEARS: readonly number[] = [2023, 2024, 2025, 2026];
+export const VWX_EXPORT_YEARS: readonly number[] = [2013, 2016, 2017, 2018, 2019, 2021, 2022, 2023, 2024, 2025, 2026];
 
 /** What every Vectorworks year Rodeo writes is checked by, and not checked by. */
 const VW_WRITTEN = "matches Vectorworks' own save for this year record for record, but for walls, which keep the newer layout (the export says so); materials take the older layout by a rule checked on one material; not yet opened in Vectorworks itself";
