@@ -46,13 +46,14 @@ import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shel
 import type { Drafting, DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import type { PlacedPicture } from "./pictures.ts";
 import { fillContours, type Geometry } from "./geometry.ts";
-import { type DrawOrder, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
+import { type DrawOrder, drawOrderOf, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
 import { routedRuns } from "./gdlRoute.ts";
 import "./gdl/commands.ts";
 import { partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
 import { SUBTYPE, type GdlParam, type PlacedObject, type Skylight, type WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
+import type { AutotextSource } from "./pln.ts";
 import type { SolidOperation } from "./solidOperations.ts";
 import { railingPartBodies } from "./railingParts.ts";
 import { onUprightSegment, railingLine, staleRailProfile } from "./railingGlobals.ts";
@@ -2182,6 +2183,67 @@ export function draftingPictures(placed: readonly PlacedPicture[], setup: Archic
 }
 
 /**
+ * The autotexts a title block's texts hold, which Archicad replaces with values when it prints. The keys, in one place:
+ *   - a Project Info key (PROJECTNAME, SITECITY…): its value, or empty when Project Info holds none;
+ *   - LAYOUTID and LAYOUTNAME, on a layout's own sheet: the sheet's number and name (the navigator's "<number> <name>");
+ *   - SHORTDATE: the day the file was saved, as day/month/year in UTC (a stand-in for the date Archicad prints on the sheet).
+ * A key none of these fills stays as it is (and is listed in the approximation). <PROPERTY-…> keys (element properties) stay
+ * as they are too. A master layout's own sheet fills only Project Info and SHORTDATE: the layout keys have no single layout.
+ */
+const AUTOTEXT = /<(PROPERTY-[0-9A-Fa-f-]+|[A-Z][A-Z0-9_]*)>/g;
+
+/** The day a time falls on, day/month/year in UTC (SHORTDATE). */
+function shortDate(day: Date): string {
+  const two = (n: number): string => String(n).padStart(2, "0");
+  return `${two(day.getUTCDate())}/${two(day.getUTCMonth() + 1)}/${day.getUTCFullYear()}`;
+}
+
+/** A deep copy of a view item's value: its arrays, typed arrays and plain objects copied, the rest as they are. */
+function copied<T>(v: T): T {
+  if (Array.isArray(v)) return v.map(copied) as T;
+  if (ArrayBuffer.isView(v)) return (v as unknown as { slice(): T }).slice();
+  if (v && typeof v === "object") {
+    const o: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) o[k] = copied(x);
+    return o as T;
+  }
+  return v;
+}
+
+/** A copy of a view item, its own object (and its drawing order kept), for a layout that shows its master's item. */
+function copyItem(item: ArchicadView["items"][number]): ArchicadView["items"][number] {
+  const copy = copied(item);
+  const order = drawOrderOf(item);
+  if (order) setDrawOrder(copy, order);
+  return copy;
+}
+
+/** What each autotext key of a view fills to: null leaves the key as it is. `sheet` is a layout's own sheet (null on a master layout). */
+function autotextFill(source: AutotextSource, sheet: { readonly number: string; readonly name: string } | null): (key: string) => string | null {
+  return (key) => {
+    if (sheet && key === "LAYOUTID") return sheet.number;
+    if (sheet && key === "LAYOUTNAME") return sheet.name;
+    if (key === "SHORTDATE") return source.saved ? shortDate(source.saved) : null;
+    return source.project.get(key) ?? null;
+  };
+}
+
+/** A text with its autotexts filled (`fill`), each key left as it is that `fill` leaves; `left` collects those keys once each, in order. */
+function fillAutotexts(text: string, fill: (key: string) => string | null, left: string[]): string {
+  return text.replace(AUTOTEXT, (whole, key: string) => {
+    const value = fill(key);
+    if (value !== null) return value;
+    if (!left.includes(key)) left.push(key);
+    return whole;
+  });
+}
+
+/** The approximation's list of the keys left as they are: each <KEY>, a property key as <PROPERTY-…>. */
+function leftAutotexts(left: readonly string[]): string {
+  return left.map((key) => `<${key.startsWith("PROPERTY-") ? "PROPERTY-…" : key}>`).join(", ");
+}
+
+/**
  * The drafting of archicadBuilding (after archicadObjects): every drafting item on its story's plan, or in its view, with its
  * pens and line types, its fills, texts, dimensions, level dimensions, hotspots and zones, the objects in views, the cameras,
  * and the textures of the materials drawn (`order` holds the drawing order each item gets while its loop runs).
@@ -2285,6 +2347,30 @@ export function archicadDrafting(
   const textured = textures.length > 0;
 
   for (const v of views.values()) sortByDrawOrder(v.items);
+
+  // a layout with a master layout gets its view even when it has no items of its own (a title block drawn only on its master)
+  for (const [owner, sheet] of d.sheets) {
+    const name = d.databaseNames.get(owner);
+    if (sheet.master && name && !views.has(owner)) views.set(owner, { name, sheet: true, items: [] });
+  }
+  // a layout shows its master layout's items behind its own: copies of them first, in the master's order (a copy each, so no
+  // item is shared between views)
+  for (const [owner, v] of views) {
+    const master = d.sheets.get(owner)?.master;
+    const from = master ? views.get(master) : undefined;
+    if (from?.items.length) v.items = [...from.items.map(copyItem), ...v.items];
+  }
+  // the autotexts of every title block's text, a master's copies included: a layout's own sheet fills its layout keys too
+  const source = r.planInfo ?? { project: new Map<string, string>(), saved: null };
+  const left: string[] = [];
+  for (const [owner, v] of views) {
+    const kind = d.databases.get(owner);
+    if (kind !== "layout" && kind !== "masterLayout") continue;
+    const sheet = kind === "layout" ? d.sheets.get(owner) : undefined;
+    const fill = autotextFill(source, sheet ? { number: sheet.number ?? "", name: sheet.name } : null);
+    for (const it of v.items) if (it.shape.kind === "text") it.shape = { ...it.shape, text: fillAutotexts(it.shape.text, fill, left) };
+  }
+  if (left.length) approx(`Some title-block autotexts aren't filled in: ${leftAutotexts(left)}`);
 
   return { views: [...views.values()].filter((v) => v.items.length), cameras, textures, textured };
 }

@@ -62,6 +62,9 @@ struct View {
     name: String,
     sheet: bool,
     items: Vec<Value>,
+    /// the owning database's GUID (hex) and its kind (the database's kind, as the file's databases give it)
+    owner: String,
+    kind: String,
 }
 
 /// The views and the plan's drawing of one drafting, as draftingSinks makes them while its loops run.
@@ -110,7 +113,7 @@ impl Sinks {
                     }
                     self.taken.insert(name.clone());
                     let sheet = kind_text == "layout" || kind_text == "masterLayout";
-                    self.views.push(View { name, sheet, items: Vec::new() });
+                    self.views.push(View { name, sheet, items: Vec::new(), owner: owner.clone(), kind: kind_text.to_string() });
                     let i = self.views.len() - 1;
                     self.by_owner.insert(owner, i);
                     i
@@ -1067,6 +1070,214 @@ fn view_drawings(setup: &mut Setup, sinks: &mut Sinks, drawings: &[Drawing], dat
 /// definitions and surfaces); the palette colours of image fills come from the input's `imageFills`, the textures' pictures from its
 /// `textureImages` ({ key, image }), and the drafting itself from its `drafting` when the input sends one. `runs` is the objects stages'
 /// RunOf and `parts` what they hand over (DraftParts). `read` is the file's drafting when the placed stage has read it already.
+/// The meta information and Project Info classes (pln.ts's META_CLASS and INFO_CLASS): the autotexts' source.
+const PLAN_META_CLASS: &str = "ba0d826fd47cd743bec2f8c75b687d63";
+const PROJECT_INFO_CLASS: &str = "ea2d06e2fbcfe6488b07a0eefac20d71";
+
+/// An autotext at `at` (a '<') of `text`: its end (after the '>') and its key, when the text holds one there. The keys are
+/// <PROPERTY-…> (a hex GUID after it) or <[A-Z][A-Z0-9_]*>, as building.ts's AUTOTEXT pattern has them.
+fn autotext_at(text: &str, at: usize) -> Option<(usize, &str)> {
+    let b = text.as_bytes();
+    let start = at + 1;
+    if text[start..].starts_with("PROPERTY-") {
+        let mut j = start + "PROPERTY-".len();
+        while j < b.len() && (b[j].is_ascii_hexdigit() || b[j] == b'-') {
+            j += 1;
+        }
+        if j > start + "PROPERTY-".len() && j < b.len() && b[j] == b'>' {
+            return Some((j + 1, &text[start..j]));
+        }
+    }
+    if start < b.len() && b[start].is_ascii_uppercase() {
+        let mut j = start + 1;
+        while j < b.len() && (b[j].is_ascii_uppercase() || b[j].is_ascii_digit() || b[j] == b'_') {
+            j += 1;
+        }
+        if j < b.len() && b[j] == b'>' {
+            return Some((j + 1, &text[start..j]));
+        }
+    }
+    None
+}
+
+/// fillAutotexts (building.ts): each autotext `fill` gives a value for is replaced, the others stay as they are; each key left is
+/// added to `left` once, in order.
+fn fill_autotexts(text: &str, fill: &dyn Fn(&str) -> Option<String>, left: &mut Vec<String>) -> String {
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let (mut i, mut last) = (0usize, 0usize);
+    while i < b.len() {
+        if b[i] == b'<' {
+            if let Some((end, key)) = autotext_at(text, i) {
+                out.push_str(&text[last..i]);
+                match fill(key) {
+                    Some(value) => out.push_str(&value),
+                    None => {
+                        if !left.iter().any(|k| k == key) {
+                            left.push(key.to_string());
+                        }
+                        out.push_str(&text[i..end]);
+                    }
+                }
+                i = end;
+                last = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// fill_autotexts on a text held as UTF-16 (which may hold a lone surrogate, kept as it is): a key's units are ASCII, so each `<`
+/// is read up to its first `>` as ASCII, and a value is written as its UTF-16 units.
+fn fill_autotexts16(text: &[u16], fill: &dyn Fn(&str) -> Option<String>, left: &mut Vec<String>) -> Vec<u16> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < text.len() {
+        if text[i] == u16::from(b'<') {
+            let mut j = i + 1;
+            while j < text.len() && text[j] < 0x80 && text[j] != u16::from(b'>') {
+                j += 1;
+            }
+            if j < text.len() && text[j] == u16::from(b'>') {
+                let ascii: String = text[i..=j].iter().map(|&u| char::from(u as u8)).collect();
+                if let Some((end, key)) = autotext_at(&ascii, 0) {
+                    if end == ascii.len() {
+                        match fill(key) {
+                            Some(value) => out.extend(value.encode_utf16()),
+                            None => {
+                                if !left.iter().any(|k| k == key) {
+                                    left.push(key.to_string());
+                                }
+                                out.extend_from_slice(&text[i..=j]);
+                            }
+                        }
+                        i = j + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(text[i]);
+        i += 1;
+    }
+    out
+}
+
+/// shortDate (building.ts): the day a time (milliseconds since 1970, UTC) falls on, as day/month/year with two-digit days and months.
+fn short_date(ms: f64) -> String {
+    let days = (ms / 86_400_000.0).floor() as i64;
+    // civil_from_days (Howard Hinnant's algorithm), the same proleptic Gregorian calendar JavaScript's getUTC… use
+    let z = days + 719_468;
+    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + (if month <= 2 { 1 } else { 0 });
+    format!("{:02}/{:02}/{}", day, month, year)
+}
+
+/// autotextFill (building.ts): what an autotext key fills to, None when it stays as it is. `sheet` is a layout's own sheet (its
+/// number and name), None on a master layout's sheet.
+fn autotext_value(key: &str, sheet: Option<(&str, &str)>, project: &HashMap<String, String>, saved: Option<f64>) -> Option<String> {
+    if let Some((number, name)) = sheet {
+        if key == "LAYOUTID" {
+            return Some(number.to_string());
+        }
+        if key == "LAYOUTNAME" {
+            return Some(name.to_string());
+        }
+    }
+    if key == "SHORTDATE" {
+        return saved.map(short_date);
+    }
+    project.get(key).cloned()
+}
+
+/// A view item's shape text, set to `text`.
+fn set_shape_text(item: &mut Value, text: Value) {
+    let Value::Obj(entries) = item else { return };
+    let mut o = Obj(std::mem::take(entries));
+    if let Some(Value::Obj(shape)) = o.get_mut("shape") {
+        let mut s = Obj(std::mem::take(shape));
+        if let Some(t) = s.get_mut("text") {
+            *t = text;
+        }
+        *shape = s.0;
+    }
+    *entries = o.0;
+}
+
+/// archicadDrafting's title blocks, after the views are sorted (building.ts): a layout with a master layout gets its view when it has
+/// none, the master's items as copies in front of its own, and every layout's and master layout's autotexts are filled (`project` and
+/// `saved`: pln's planAutotextSource). The keys left as they are are approximated once.
+fn title_blocks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, project: &HashMap<String, String>, saved: Option<f64>) {
+    let names: HashMap<String, String> = match d.get("databaseNames") {
+        Value::Map(entries) => entries.iter().filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.as_str()?.to_string()))).collect(),
+        _ => HashMap::new(),
+    };
+    // each layout's sheet record, in the file's order: (layout, number, name, master)
+    let sheets: Vec<(String, Option<String>, String, Option<String>)> = match d.get("sheets") {
+        Value::Map(entries) => entries
+            .iter()
+            .filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.get("number").as_str().map(|s| s.to_string()), v.get("name").as_str()?.to_string(), v.get("master").as_str().map(|s| s.to_string()))))
+            .collect(),
+        _ => Vec::new(),
+    };
+    // a layout with a master layout and no view of its own gets one, named as the layout is
+    for (layout, _, _, master) in &sheets {
+        let Some(name) = names.get(layout) else { continue };
+        if master.is_some() && !sinks.by_owner.contains_key(layout) {
+            sinks.views.push(View { name: name.clone(), sheet: true, items: Vec::new(), owner: layout.clone(), kind: "layout".to_string() });
+            sinks.by_owner.insert(layout.clone(), sinks.views.len() - 1);
+        }
+    }
+    // a layout shows its master layout's items behind its own: copies of them first, in the master's order
+    for (layout, _, _, master) in &sheets {
+        let Some(master) = master else { continue };
+        let (Some(&li), Some(&mi)) = (sinks.by_owner.get(layout), sinks.by_owner.get(master)) else { continue };
+        if sinks.views[mi].items.is_empty() {
+            continue;
+        }
+        let own = std::mem::take(&mut sinks.views[li].items);
+        let mut items = sinks.views[mi].items.clone();
+        items.extend(own);
+        sinks.views[li].items = items;
+    }
+    // the autotexts of every title block's text, a master's copies included
+    let by_layout: HashMap<String, (String, String)> = sheets.iter().map(|(l, n, name, _)| (l.clone(), (n.clone().unwrap_or_default(), name.clone()))).collect();
+    let mut left: Vec<String> = Vec::new();
+    for i in 0..sinks.views.len() {
+        let kind = sinks.views[i].kind.clone();
+        if kind != "layout" && kind != "masterLayout" {
+            continue;
+        }
+        let sheet: Option<(String, String)> = if kind == "layout" { by_layout.get(&sinks.views[i].owner).cloned() } else { None };
+        let fill = |key: &str| autotext_value(key, sheet.as_ref().map(|(n, m)| (n.as_str(), m.as_str())), project, saved);
+        for item in sinks.views[i].items.iter_mut() {
+            if !matches!(item.get("shape").get("kind"), Value::Str(k) if k == "text") {
+                continue;
+            }
+            // a text is a string as UTF-8, or as UTF-16 (a GDL part's text, held as JavaScript holds it); anything else isn't touched
+            let filled = match item.get("shape").get("text") {
+                Value::Str(text) => Value::Str(fill_autotexts(text, &fill, &mut left)),
+                Value::Str16(units) => Value::Str16(fill_autotexts16(units, &fill, &mut left)),
+                _ => continue,
+            };
+            set_shape_text(item, filled);
+        }
+    }
+    if !left.is_empty() {
+        let list: Vec<String> = left.iter().map(|k| format!("<{}>", if k.starts_with("PROPERTY-") { "PROPERTY-…" } else { k.as_str() })).collect();
+        setup.approx(&format!("Some title-block autotexts aren't filled in: {}", list.join(", ")));
+    }
+}
+
 pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects: &Objects, input: &Value, attributes: &Value, parts: &DraftParts<'_>, read: Option<&Value>) -> Result<Value, String> {
     let owned: Value;
     let d: &Value = match (input.get("drafting"), read) {
@@ -1103,6 +1314,10 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     let textures = draft_textures(setup, attributes, parts, input.get("textureImages"))?;
     let textured = !textures.is_empty();
     sinks.sort_views();
+    let metas: Vec<&[u8]> = objects.get(PLAN_META_CLASS).iter().map(|o| o.data).collect();
+    let infos: Vec<&[u8]> = objects.get(PROJECT_INFO_CLASS).iter().map(|o| o.data).collect();
+    let (project, saved) = crate::pln::autotext_source(&metas, &infos);
+    title_blocks(setup, &mut sinks, d, &project, saved);
     let materials = Value::Arr(setup.materials.clone());
     Ok(sinks.answer(cameras, textures, textured, materials))
 }

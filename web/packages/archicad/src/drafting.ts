@@ -278,6 +278,8 @@ export interface Drafting {
    * "<number> <name>" (SHEET_CLASS). A database with no name, or an empty one, is absent.
    */
   readonly databaseNames: ReadonlyMap<string, string>;
+  /** each layout's sheet record (sheetsOf): its number, name and master layout */
+  readonly sheets: ReadonlyMap<string, SheetRecord>;
   readonly lines: readonly DraftLine[];
   readonly arcs: readonly DraftArc[];
   readonly polylines: readonly DraftPolyline[];
@@ -363,7 +365,8 @@ export const DRAFTING_CLASS_NAMES: ReadonlyMap<string, string> = new Map([
   [LABEL, "Label"],
 ]);
 
-export const DRAFTING_CLASSES: ReadonlySet<string> = new Set([...DRAFTING_CLASS_NAMES.keys(), ...DATABASE_CLASSES.keys()]);
+// the sheet records (SHEET_CLASS) are gathered too: a layout's number, name and master layout come from them
+export const DRAFTING_CLASSES: ReadonlySet<string> = new Set([...DRAFTING_CLASS_NAMES.keys(), ...DATABASE_CLASSES.keys(), SHEET_CLASS]);
 
 const K_OWNER = "0b279bbd4703cf4d92cfd2d872117ba1";
 const K_FLOOR = "0312b67984ae884da9c620ead705e0bc";
@@ -626,6 +629,7 @@ export function draftingFrom(raw: unknown): Drafting {
   return {
     databases: r.databases as Map<string, DatabaseKind>,
     databaseNames: r.databaseNames as Map<string, string>,
+    sheets: r.sheets as Map<string, SheetRecord>,
     lines: r.lines as DraftLine[],
     arcs: r.arcs as DraftArc[],
     polylines: r.polylines as DraftPolyline[],
@@ -643,8 +647,42 @@ export function draftingFrom(raw: unknown): Drafting {
   };
 }
 
-/** The views' own names by owner GUID, and each layout's sheet name ("<number> <name>") from its sheet record. */
-function databaseNamesOf(list: (cls: string) => readonly ArchicadObject[]): Map<string, string> {
+/**
+ * Each layout's sheet record (sheetsOf): its number (null when the record has none), its name (the record's, else the
+ * layout's own name, as the navigator shows it), and the master layout it links (null when none). The layout is the first of
+ * the record's 16-byte windows that is a layout's GUID; the master the first that is a master layout's GUID. Read on
+ * DEMO_26, CH03_25 and a private Archicad 23 sample (docs/formats/pln.md).
+ */
+export interface SheetRecord {
+  readonly number: string | null;
+  readonly name: string;
+  readonly master: string | null;
+}
+
+/** Each layout's sheet record by layout GUID (see SheetRecord); `names` are the views' own names, read before the sheets. */
+export function sheetsOf(list: (cls: string) => readonly ArchicadObject[], names: ReadonlyMap<string, string>): Map<string, SheetRecord> {
+  const sheets = new Map<string, SheetRecord>();
+  const layouts = new Set(list("3cafac32b8269345926cf81a205550ba").map((o) => o.guid));
+  const masters = new Set(list("dd231e04ca9f534a96338865f82a3a40").map((o) => o.guid));
+  for (const o of list(SHEET_CLASS)) {
+    const d = o.data;
+    const number = utf16At(d, SHEET_NUMBER_AT);
+    const name = number ? utf16At(d, number.end)?.text.trim() ?? "" : "";
+    let layout: string | null = null;
+    let master: string | null = null;
+    for (let p = 0; p + 16 <= d.length && (layout === null || master === null); p++) {
+      const g = hex(d, p, 16);
+      if (layout === null && layouts.has(g)) layout = g;
+      else if (master === null && masters.has(g)) master = g;
+    }
+    if (layout === null) continue;
+    sheets.set(layout, { number: number ? number.text.trim() : null, name: name || names.get(layout) || "", master });
+  }
+  return sheets;
+}
+
+/** The views' own names by owner GUID (VIEW_NAME_AT). */
+function viewNamesOf(list: (cls: string) => readonly ArchicadObject[]): Map<string, string> {
   const names = new Map<string, string>();
   for (const [cls, kind] of DATABASE_CLASSES) {
     const at = VIEW_NAME_AT[kind];
@@ -654,20 +692,15 @@ function databaseNamesOf(list: (cls: string) => readonly ArchicadObject[]): Map<
       if (s) names.set(o.guid, s);
     }
   }
-  const layouts = new Set(list("3cafac32b8269345926cf81a205550ba").map((o) => o.guid));
-  for (const o of list(SHEET_CLASS)) {
-    const d = o.data;
-    const number = utf16At(d, SHEET_NUMBER_AT);
-    if (!number) continue;
-    const name = utf16At(d, number.end)?.text.trim() ?? "";
-    // the record's links: the layout it is for is the first of its 16-byte windows that is a layout's GUID
-    for (let p = 0; p + 16 <= d.length; p++) {
-      const layout = hex(d, p, 16);
-      if (!layouts.has(layout)) continue;
-      const sheet = [number.text.trim(), name || names.get(layout) || ""].filter(Boolean).join(" ");
-      if (sheet) names.set(layout, sheet);
-      break;
-    }
+  return names;
+}
+
+/** The view names, with each layout's sheet name ("<number> <name>") from its sheet record in place of its own. */
+function databaseNamesOf(names: Map<string, string>, sheets: ReadonlyMap<string, SheetRecord>): Map<string, string> {
+  for (const [layout, sheet] of sheets) {
+    if (sheet.number === null) continue;
+    const sheetName = [sheet.number, sheet.name].filter(Boolean).join(" ");
+    if (sheetName) names.set(layout, sheetName);
   }
   return names;
 }
@@ -683,7 +716,9 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
 
   const databases = new Map<string, DatabaseKind>();
   for (const [cls, kind] of DATABASE_CLASSES) for (const o of list(cls)) databases.set(o.guid, kind);
-  const databaseNames = databaseNamesOf(list);
+  const names = viewNamesOf(list);
+  const sheets = sheetsOf(list, names);
+  const databaseNames = databaseNamesOf(names, sheets);
 
   function common(o: ArchicadObject, expect: ((gen: Gen) => number) | null): Common {
     const d = o.data;
@@ -934,7 +969,7 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
 
   const labels = each(LABEL, atNote, (x): DraftLabel => ({ ...x.placement, text: linkTo(x.links, K_LABEL_WORD), element: linkTo(x.links, K_LABEL_ELEM) }));
 
-  return { databases, databaseNames, lines, arcs, polylines, splines, fills, texts, dimensions, levelDimensions, zones, cameras, hotspots, groups, labels, problems };
+  return { databases, databaseNames, sheets, lines, arcs, polylines, splines, fills, texts, dimensions, levelDimensions, zones, cameras, hotspots, groups, labels, problems };
 }
 
 const JUSTIFY: ReadonlyMap<number, Justify> = new Map<number, Justify>([

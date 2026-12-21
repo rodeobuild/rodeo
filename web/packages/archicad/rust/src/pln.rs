@@ -6,7 +6,7 @@
 use crate::objects::{byte, u16, u32, Guid};
 use rodeo_format::js;
 use rodeo_format::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// The first bytes of an Archicad 17+ project, archive or template.
 pub const ROF_SIGNATURE: [u8; 8] = *b"ROF FDB ";
@@ -739,6 +739,47 @@ fn project_info(d: &[u8]) -> Option<Vec<Field>> {
         o += 1;
     }
     None
+}
+
+/// pln.ts's projectInfoValues: Project Info's values by key, empty ones too: the main list's values, then the custom fields'
+/// (the last one wins), each trimmed as JavaScript trims. The lists are found by their shape, as project_info finds them.
+fn project_values(d: &[u8]) -> Option<HashMap<String, String>> {
+    let end = (d.len() as i64).min(4096);
+    let mut o: i64 = 16;
+    while o < end {
+        if let Some((labels, labels_end)) = pairs(d, o, false) {
+            let values = pairs(d, labels_end, false);
+            let keys: BTreeSet<&[u16]> = labels.iter().map(|(_, k)| k.as_slice()).collect();
+            if let Some((values, values_end)) = values {
+                if values.iter().all(|(k, _)| keys.contains(k.as_slice())) {
+                    let mut map: HashMap<String, String> = HashMap::new();
+                    for (k, v) in &values {
+                        map.insert(String::from_utf16_lossy(k), String::from_utf16_lossy(trim_units(v)));
+                    }
+                    if let Some((_, cl_end)) = pairs(d, values_end, true) {
+                        if let Some((custom_values, _)) = pairs(d, cl_end, true) {
+                            for (k, v) in &custom_values {
+                                map.insert(String::from_utf16_lossy(k), String::from_utf16_lossy(trim_units(v)));
+                            }
+                        }
+                    }
+                    return Some(map);
+                }
+            }
+        }
+        o += 1;
+    }
+    None
+}
+
+/// pln.ts's planAutotextSource: Project Info's values by key (the last Project Info that decodes) and the time the file was last
+/// saved, in milliseconds (decodePln's `saved`: the latest meta information's, a missing time counting as 0), from the payloads of
+/// the meta information and Project Info classes.
+pub fn autotext_source(metas: &[&[u8]], infos: &[&[u8]]) -> (HashMap<String, String>, Option<f64>) {
+    let project = infos.iter().filter_map(|p| project_values(p)).last().unwrap_or_default();
+    let mut metas: Vec<Meta> = metas.iter().filter_map(|m| plan_meta(m)).collect();
+    metas.sort_by(|a, b| a.saved.unwrap_or(0.0).partial_cmp(&b.saved.unwrap_or(0.0)).unwrap_or(std::cmp::Ordering::Equal));
+    (project, metas.last().and_then(|m| m.saved))
 }
 
 /// pln.ts's planMeta: the versions and times the meta information gives.

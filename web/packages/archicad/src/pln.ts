@@ -58,6 +58,9 @@ const PREVIEW_CLASS = "988b37d87c434747863dee9d096469d5"; // ProjectPreviewAndCr
 const META_CLASS = "ba0d826fd47cd743bec2f8c75b687d63"; // PlanIO::PlanMetaInformation
 const INFO_CLASS = "ea2d06e2fbcfe6488b07a0eefac20d71"; // PIF::ProjectInfo
 const WANTED: ReadonlySet<string> = new Set([PREVIEW_CLASS, META_CLASS, INFO_CLASS]);
+/** The plan's meta information and Project Info classes (read.ts gathers them with the model's classes). */
+export const PLAN_META_CLASS: string = META_CLASS;
+export const PROJECT_INFO_CLASS: string = INFO_CLASS;
 
 /** what starts a compressed group */
 const GROUP_MAGIC = [0x79, 0xa8, 0xa9, 0x96, 0x45, 0xb4, 0x4a, 0xf3, 0x98, 0x38, 0x33, 0xc3, 0x3a, 0x06, 0x1b, 0x06];
@@ -524,6 +527,40 @@ function projectInfo(d: Uint8Array): PlnField[] | null {
     return fields;
   }
   return null;
+}
+
+/**
+ * Project Info's values by key, empty ones too: the autotext names a title block's texts hold (PROJECTNAME, SITECITY…,
+ * autotexts.ts). The main list's values, then the custom fields', the same way as projectInfo; null when none is found.
+ */
+export function projectInfoValues(d: Uint8Array): Map<string, string> | null {
+  for (let o = 16; o < Math.min(d.length, 4096); o++) {
+    const labels = pairs(d, o, false);
+    if (!labels) continue;
+    const values = pairs(d, labels.end, false);
+    const keys = new Set(labels.list.map(([, key]) => key));
+    if (!values || !values.list.every(([key]) => keys.has(key))) continue;
+    const map = new Map(values.list.map(([key, value]) => [key, value.trim()] as [string, string]));
+    const customLabels = pairs(d, values.end, true);
+    const customValues = customLabels && pairs(d, customLabels.end, true);
+    if (customValues) for (const [key, value] of customValues.list) map.set(key, value.trim());
+    return map;
+  }
+  return null;
+}
+
+/** The autotext source of a file (autotexts in building.ts): Project Info's values by key and the day the file was last saved. */
+export interface AutotextSource {
+  /** Project Info's values by key, empty ones too */
+  readonly project: ReadonlyMap<string, string>;
+  /** when the file was last saved, or null */
+  readonly saved: Date | null;
+}
+
+/** The autotext source from the payloads of the meta information and Project Info classes (the last Project Info that decodes). */
+export function planAutotextSource(metaPayloads: readonly Uint8Array[], infoPayloads: readonly Uint8Array[]): AutotextSource {
+  const infos = infoPayloads.map((d) => projectInfoValues(d)).filter((m): m is Map<string, string> => m !== null);
+  return { project: infos.at(-1) ?? new Map<string, string>(), saved: decodePln([], metaPayloads, []).saved };
 }
 
 /** The fields with a value, in the labels' order. */

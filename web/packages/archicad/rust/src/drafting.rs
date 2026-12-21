@@ -557,10 +557,11 @@ fn view_name_at(kind: &str) -> Option<i64> {
 const SHEET_CLASS: &str = "736fb13919c440468ceb682d7a0e8ff9";
 const SHEET_NUMBER_AT: i64 = 56;
 const LAYOUT_CLASS: &str = "3cafac32b8269345926cf81a205550ba";
+/// The master layout's class (DATABASE_CLASSES' masterLayout).
+const MASTER_CLASS: &str = "dd231e04ca9f534a96338865f82a3a40";
 
-/// The views' own names by owner GUID, and each layout's sheet name ("<number> <name>") from its sheet record (drafting.ts's
-/// databaseNamesOf, to the bit).
-fn database_names_of(objects: &Objects) -> Indexed<String> {
+/// The views' own names by owner GUID (drafting.ts's viewNamesOf, VIEW_NAME_AT).
+fn view_names_of(objects: &Objects) -> Indexed<String> {
     let mut names: Indexed<String> = Indexed::new();
     for (cls, kind) in DATABASE_CLASSES {
         let Some(at) = view_name_at(kind) else { continue };
@@ -573,24 +574,59 @@ fn database_names_of(objects: &Objects) -> Indexed<String> {
             }
         }
     }
+    names
+}
+
+/// One layout's sheet record (drafting.ts's SheetRecord): its number (None when the record has none), its name (the record's,
+/// else the layout's own name) and the master layout it links (None when none).
+struct Sheet {
+    layout: Guid,
+    number: Option<String>,
+    name: String,
+    master: Option<Guid>,
+}
+
+/// sheetsOf (drafting.ts): each layout's sheet record, in the file's order. The layout is the first of the record's 16-byte windows
+/// that is a layout's GUID, the master the first that is a master layout's GUID; `names` are the views' own names, read first.
+fn sheets_of(objects: &Objects, names: &Indexed<String>) -> Vec<Sheet> {
     let layouts: HashSet<Guid> = objects.get(LAYOUT_CLASS).iter().map(|o| o.guid).collect();
+    let masters: HashSet<Guid> = objects.get(MASTER_CLASS).iter().map(|o| o.guid).collect();
+    let mut out = Vec::new();
     for o in objects.get(SHEET_CLASS) {
         let d = o.data;
-        let Some(number) = utf16_at(d, SHEET_NUMBER_AT) else { continue };
-        let num = String::from_utf16_lossy(&number.text).trim().to_string();
-        let name = utf16_at(d, number.end).map(|s| String::from_utf16_lossy(&s.text).trim().to_string()).unwrap_or_default();
-        // the layout it is for is the first of the record's 16-byte windows that is a layout's GUID
+        let number = utf16_at(d, SHEET_NUMBER_AT);
+        let num = number.as_ref().map(|n| String::from_utf16_lossy(&n.text).trim().to_string());
+        let name = match &number {
+            Some(n) => utf16_at(d, n.end).map(|s| String::from_utf16_lossy(&s.text).trim().to_string()).unwrap_or_default(),
+            None => String::new(),
+        };
+        let mut layout: Option<Guid> = None;
+        let mut master: Option<Guid> = None;
         for p in 0..d.len().saturating_sub(15) {
-            let layout = guid_at(d, p as i64);
-            if !layouts.contains(&layout) {
-                continue;
+            if layout.is_some() && master.is_some() {
+                break;
             }
-            let own = if name.is_empty() { names.index(&layout).map(|i| names.vals[i].1.clone()).unwrap_or_default() } else { name.clone() };
-            let sheet = [num.as_str(), own.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<&str>>().join(" ");
-            if !sheet.is_empty() {
-                names.set(layout, sheet);
+            let g = guid_at(d, p as i64);
+            if layout.is_none() && layouts.contains(&g) {
+                layout = Some(g);
+            } else if master.is_none() && masters.contains(&g) {
+                master = Some(g);
             }
-            break;
+        }
+        let Some(layout) = layout else { continue };
+        let own = if name.is_empty() { names.index(&layout).map(|i| names.vals[i].1.clone()).unwrap_or_default() } else { name };
+        out.push(Sheet { layout, number: num, name: own, master });
+    }
+    out
+}
+
+/// databaseNamesOf (drafting.ts): the view names, with each layout's sheet name ("<number> <name>") from its sheet record in place of its own.
+fn database_names_of(mut names: Indexed<String>, sheets: &[Sheet]) -> Indexed<String> {
+    for sh in sheets {
+        let Some(num) = &sh.number else { continue };
+        let sheet = [num.as_str(), sh.name.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<&str>>().join(" ");
+        if !sheet.is_empty() {
+            names.set(sh.layout, sheet);
         }
     }
     names
@@ -604,7 +640,9 @@ pub fn read_drafting(objects: &Objects) -> Value {
             r.dbs.set(o.guid, kind);
         }
     }
-    let database_names = database_names_of(objects);
+    let names = view_names_of(objects);
+    let sheets = sheets_of(objects, &names);
+    let database_names = database_names_of(names, &sheets);
 
     // the drawn part is version 3 in Archicad 25 and 4 in 26: see drafting.ts
     let lines = r.each(LINE, Some(at_drawn), |x| {
@@ -933,11 +971,22 @@ pub fn read_drafting(objects: &Objects) -> Value {
     let derived_list: Vec<Value> = derived.vals.iter().map(|(_, (x, y))| point(*x, *y)).collect();
     let databases = Value::Map(r.dbs.vals.iter().map(|(g, k)| (Value::Str(hex_of(g)), Value::Str((*k).to_string()))).collect());
     let database_names_value = Value::Map(database_names.vals.iter().map(|(g, n)| (Value::Str(hex_of(g)), Value::Str(n.clone()))).collect());
+    let sheets_value = Value::Map(
+        sheets
+            .iter()
+            .map(|sh| {
+                let number = sh.number.clone().map_or(Value::Null, Value::Str);
+                let master = sh.master.map_or(Value::Null, |m| Value::Str(hex_of(&m)));
+                (Value::Str(hex_of(&sh.layout)), Value::from(Obj::new().set("number", number).set("name", Value::Str(sh.name.clone())).set("master", master)))
+            })
+            .collect(),
+    );
     let problems = r.problems.iter().fold(Obj::new(), |o, (name, c)| o.set(name.clone(), *c));
 
     let out = Obj::new()
         .set("databases", databases)
         .set("databaseNames", database_names_value)
+        .set("sheets", sheets_value)
         .set("lines", Value::Arr(lines.into_iter().map(Value::from).collect()))
         .set("arcs", Value::Arr(arcs.into_iter().map(Value::from).collect()))
         .set("polylines", Value::Arr(polylines.into_iter().map(Value::from).collect()))
