@@ -342,6 +342,7 @@ and sends the recording here, which passes it once to the speech model and keeps
 | --- | --- |
 | `POST /feedback` `NewFeedback` | anyone, signed in or not; 10 an hour per address (and per account); the optional `context` keeps only the keys in `FEEDBACK_CONTEXT_KEYS` |
 | `GET /admin/feedback` | admins; `{ feedback: Feedback[] }`, the newest 500 |
+| `GET /admin/feedback/:id/file` | admins, or `Authorization: Bearer REPORTS_TOKEN`; the file the report was sent with. A file that stops coming part way is kept as far as it came an hour after its last part: it answers with `X-File-Partial: <n> of <size> bytes came` and saves as `name (partial).ext`. `X-File-Size` is the size it was said to be. The list's `file.state` is `arriving`, `whole`, `partial` or `gone`. 404 while it is still arriving |
 | `PATCH /admin/feedback/:id` `{ status: "new" \| "done" }` | admins; `{ feedback }` |
 | `POST /admin/feedback/notify` `FeedbackNotify` | admins; emails everyone waiting on a failure group and marks its new reports done; `FeedbackNotified` |
 | `DELETE /admin/feedback/:id` | admins |

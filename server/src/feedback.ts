@@ -9,10 +9,12 @@
 // (PUT /api/feedback/:id/file?offset=n, as uploads.ts takes drawings), so a large drawing gets
 // past Cloudflare's 100 MB a request without the sender having to sign in. What is on its way is
 // kept on disk (DATA_DIR/feedback-uploads, which a restart leaves alone, unlike DATA_DIR/tmp), so a
-// file still arriving when the server is redeployed carries on from where it got to. Attachments are kept
-// for 90 days, and all of them together at most FEEDBACK_FILES_MAX; past that a report goes
-// without its file. Admins, or a script with REPORTS_TOKEN (server/scripts/feedback.ts), fetch
-// them from /api/admin/feedback/:id/screenshot and /file.
+// file still arriving when the server is redeployed carries on from where it got to. A file that
+// stops coming part way is kept as far as it came, an hour after its last part: the start of a file
+// often says enough about it. Attachments are kept for 90 days, and all of them together at most
+// FEEDBACK_FILES_MAX; past that a report goes without its file. Admins, or a script with
+// REPORTS_TOKEN (server/scripts/feedback.ts), fetch them from /api/admin/feedback/:id/screenshot
+// and /file, which says X-File-Partial when the file is partial.
 //
 // A report sent from the card after a file would not open names the file and the error, and is
 // filed under a group of the same failure (web/src/platform/failures.ts). Its sender, when they
@@ -33,6 +35,7 @@ import {
   type FeedbackContext,
   type FeedbackDiagnostics,
   type FeedbackFailure,
+  type FeedbackFileState,
   type FeedbackKind,
   type FeedbackNotified,
   type FeedbackSent,
@@ -228,6 +231,24 @@ function parseFailure(v: unknown): FeedbackFailure | null {
   return error ? { file, error } : null;
 }
 
+/**
+ * Where a report's file is. A kept file whose bytes are fewer than it was said to be is partial:
+ * it stopped coming, and what came was kept (keepWhatCame).
+ */
+function fileOut(r: FeedbackRow): Feedback["file"] {
+  if (r.file_name === null) return null;
+  const size = r.file_size ?? 0;
+  const received = Math.min(r.file_received, size);
+  const state: FeedbackFileState = r.file_blob ? (received < size ? "partial" : "whole") : pending.get(r.id)?.file ? "arriving" : "gone";
+  return { name: r.file_name, size, received, state };
+}
+
+/** The name a partial file is downloaded under: "plan (partial).dwg". */
+function partialName(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? `${name.slice(0, dot)} (partial)${name.slice(dot)}` : `${name} (partial)`;
+}
+
 function feedbackOut(r: FeedbackRow): Feedback {
   const diagnostics = r.diagnostics_json ? (JSON.parse(r.diagnostics_json) as FeedbackDiagnostics) : null;
   return {
@@ -241,7 +262,7 @@ function feedbackOut(r: FeedbackRow): Feedback {
     status: r.status === "done" ? "done" : "new",
     createdAt: r.created_at,
     screenshot: r.screenshot_blob !== null,
-    file: r.file_name !== null ? { name: r.file_name, size: r.file_size ?? 0, received: r.file_blob ? (r.file_size ?? 0) : r.file_received } : null,
+    file: fileOut(r),
     failure: r.failure !== null && r.failure_group !== null ? { file: r.failure_file ?? "file", error: r.failure, group: r.failure_group } : null,
     notifiedAt: r.notified_at,
   };
@@ -335,9 +356,9 @@ async function settled(id: string): Promise<void> {
   await rm(statePath(id), { force: true });
 }
 
-/** What files sent with reports take now, kept and on their way. */
+/** What files sent with reports take now, kept (a partial one what came of it) and on their way. */
 function filesStored(): number {
-  const kept = get<{ n: number }>("SELECT COALESCE(SUM(file_size), 0) AS n FROM feedback WHERE file_blob IS NOT NULL")?.n ?? 0;
+  const kept = get<{ n: number }>("SELECT COALESCE(SUM(MIN(file_size, file_received)), 0) AS n FROM feedback WHERE file_blob IS NOT NULL")?.n ?? 0;
   let coming = 0;
   for (const p of pending.values()) coming += p.file?.total ?? 0;
   return kept + coming;
@@ -356,24 +377,53 @@ async function dropPending(id: string): Promise<void> {
   await rm(partPath(id), { force: true });
 }
 
+/**
+ * A report's attachments stopped coming: the bytes of its file that came are kept as its file,
+ * partial (file_received below file_size says so), and nothing more is taken for it.
+ */
+async function keepWhatCame(id: string): Promise<void> {
+  const total = pending.get(id)?.file?.total;
+  pending.delete(id);
+  await rm(statePath(id), { force: true });
+  // the file on disk says how far it got: another server may have taken parts since (a deploy)
+  const tmp = partPath(id);
+  const size = await arrived(tmp);
+  if (size === 0) {
+    await rm(tmp, { force: true });
+    return;
+  }
+  try {
+    const blob = await commitBlob({ tmp });
+    // the report may have been deleted meanwhile
+    if (run("UPDATE feedback SET file_blob = ?, file_received = ? WHERE id = ? AND file_blob IS NULL", blob, size, id) === 0) await removeBlobs(blob);
+    else console.log(`[feedback] report ${id}: its file stopped at ${formatBytes(size)}${total ? ` of ${formatBytes(total)}` : ""}; what came is kept`);
+  } catch (e) {
+    console.error(`[feedback] could not keep what came of report ${id}'s file:`, e);
+    await rm(tmp, { force: true });
+  }
+}
+
 async function removeBlobs(...ids: (string | null)[]): Promise<void> {
   for (const id of ids) if (id) await rm(blobPath(id), { force: true });
 }
 
-/** Drops attachments that stopped arriving, and those of reports older than 90 days (housekeeping). */
-export async function sweepFeedback(): Promise<void> {
-  const stale = Date.now() - PENDING_FOR;
-  for (const [id, p] of pending) if (!p.file?.busy && p.touched < stale) await dropPending(id);
+/**
+ * Keeps what came of files that stopped arriving, and deletes the attachments of reports older
+ * than 90 days, partial files too (housekeeping). `now` is for tests.
+ */
+export async function sweepFeedback(now = Date.now()): Promise<void> {
+  const stale = now - PENDING_FOR;
+  for (const [id, p] of pending) if (!p.file?.busy && p.touched < stale) await keepWhatCame(id);
   // left on disk by a server that stopped (a deploy) and not asked for since: by when they last changed
   for (const name of await readdir(uploadsDir()).catch(() => [] as string[])) {
     const id = name.replace(/\.(json|part)$/, "");
     if (id === name || pending.has(id)) continue;
     const changed = await stat(join(uploadsDir(), name)).then((s) => s.mtimeMs, () => 0);
-    if (changed < stale) await dropPending(id);
+    if (changed < stale) await keepWhatCame(id);
   }
   const old = all<{ id: string; screenshot_blob: string | null; file_blob: string | null }>(
     "SELECT id, screenshot_blob, file_blob FROM feedback WHERE created_at <= ? AND (screenshot_blob IS NOT NULL OR file_blob IS NOT NULL)",
-    inMs(-KEEP_ATTACHMENTS),
+    new Date(now - KEEP_ATTACHMENTS).toISOString(),
   );
   for (const r of old) {
     run("UPDATE feedback SET screenshot_blob = NULL, file_blob = NULL WHERE id = ?", r.id);
@@ -538,14 +588,23 @@ export function registerFeedback(app: Hono): void {
     return c.body(fileStream(path));
   });
 
+  // a file that stopped coming part way is served as far as it came: X-File-Partial says so, and
+  // X-File-Size how large it was said to be
   app.get("/api/admin/feedback/:id/file", async (c) => {
     requireReader(c);
-    const row = get<{ file_blob: string | null; file_name: string | null }>("SELECT file_blob, file_name FROM feedback WHERE id = ?", c.req.param("id"));
+    const row = get<{ file_blob: string | null; file_name: string | null; file_size: number | null }>(
+      "SELECT file_blob, file_name, file_size FROM feedback WHERE id = ?",
+      c.req.param("id"),
+    );
     const size = row?.file_blob ? await blobSize(row.file_blob) : null;
-    if (!row?.file_blob || size === null) fail(404, "No file, or it has not all arrived", "not_found");
-    const name = row.file_name ?? "file";
+    if (!row?.file_blob || size === null) fail(404, "No file, or it is still arriving", "not_found");
+    const total = row.file_size ?? size;
+    const partial = size < total;
+    const name = partial ? partialName(row.file_name ?? "file") : (row.file_name ?? "file");
     c.header("Content-Type", "application/octet-stream");
     c.header("Content-Length", String(size));
+    c.header("X-File-Size", String(total));
+    if (partial) c.header("X-File-Partial", `${size} of ${total} bytes came`);
     c.header("Content-Disposition", `attachment; filename="${name.replace(/[^\x20-\x7e]|"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`);
     c.header("Cache-Control", "private, no-store");
     return c.body(fileStream(blobPath(row.file_blob)));

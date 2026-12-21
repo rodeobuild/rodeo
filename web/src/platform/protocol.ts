@@ -163,11 +163,18 @@ export interface Feedback extends NewFeedback {
   readonly createdAt: string;
   /** a screenshot arrived (GET /api/admin/feedback/:id/screenshot) */
   readonly screenshot: boolean;
-  /** the file it was sent with (GET /api/admin/feedback/:id/file); `received` is less than `size` while it arrives, or when it stopped */
-  readonly file: { readonly name: string; readonly size: number; readonly received: number } | null;
+  /** the file it was sent with (GET /api/admin/feedback/:id/file): `received` of its `size` bytes came */
+  readonly file: { readonly name: string; readonly size: number; readonly received: number; readonly state: FeedbackFileState } | null;
   /** when the sender was emailed that their file opens now (POST /api/admin/feedback/notify) */
   readonly notifiedAt: string | null;
 }
+
+/**
+ * Where a report's file is: still arriving; all of it kept; "partial", when it stopped coming and
+ * the bytes that came are kept (the download says so: X-File-Partial); or "gone", when none came
+ * or it is past keeping.
+ */
+export type FeedbackFileState = "arriving" | "whole" | "partial" | "gone";
 
 /**
  * What an error report is about: an error nothing caught ("crash"), a failure the user was told

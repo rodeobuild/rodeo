@@ -2,7 +2,9 @@
 // A real server on a loopback port with its own data folder. Reports are sent signed out, as most
 // people send them; an admin signs in through an email link to read them, and a script reads
 // them with REPORTS_TOKEN. Files that didn't open are filed by failure, older reports from the
-// card too once the server starts again, and everyone waiting on one is told in one go.
+// card too once the server starts again, and everyone waiting on one is told in one go. Last, a
+// file that stops coming is kept as far as it came once an hour has passed: that part runs the
+// routes in this process, so the sweep can be run as if the hour were up.
 
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -10,11 +12,16 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Hono } from "hono";
 
 const PORT = 18000 + Math.floor(Math.random() * 1000);
 const BASE = `http://localhost:${PORT}`;
 const MB = 1024 * 1024;
 const data = mkdtempSync(join(tmpdir(), "rodeo-feedback-"));
+/** the data folder of the routes run in this process */
+const local = mkdtempSync(join(tmpdir(), "rodeo-feedback-stale-"));
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
 let log = "";
 
 function start(): ChildProcess {
@@ -125,7 +132,7 @@ try {
   const list = (await (await call("GET", "/api/admin/feedback", undefined, script)).json()) as { feedback: Record<string, unknown>[] };
   const got = list.feedback.find((f) => f.id === sent.id)!;
   assert.equal(got.screenshot, true);
-  assert.deepEqual(got.file, { name: "..-site-plan.dwg", size: file.length, received: file.length }, "the name loses its folders");
+  assert.deepEqual(got.file, { name: "..-site-plan.dwg", size: file.length, received: file.length, state: "whole" }, "the name loses its folders");
   assert.deepEqual(got.context, { browser: "Chrome 140", file: "DWG, 20 MB, came in" });
   assert.deepEqual(got.diagnostics, { env: { gpu: "Apple M3", heapMb: 120 }, workspace: { objects: 4 }, trail: ["+1.0s toast (info): Imported 4 objects"] });
 
@@ -135,6 +142,8 @@ try {
   const down = await call("GET", `/api/admin/feedback/${sent.id}/file`, undefined, script);
   assert.equal(down.status, 200);
   assert.match(down.headers.get("content-disposition") ?? "", /attachment; filename="\.\.-site-plan\.dwg"/);
+  assert.equal(down.headers.get("x-file-partial"), null, "a whole file isn't called partial");
+  assert.equal(down.headers.get("x-file-size"), String(file.length));
   assert.equal(sha(new Uint8Array(await down.arrayBuffer())), sha(file), "the file comes back as it was sent");
 
   // ---- a file larger than a report can bring, and one past the room left ----------------
@@ -146,12 +155,12 @@ try {
   const full = await sendReport({ attach: { screenshot: false, file: { name: "b.vwx", size: 50 * MB } } }, "10.0.0.4");
   assert.match(full.fileRefused ?? "", /more files/, "files kept and on their way count against FEEDBACK_FILES_MAX");
 
-  // ---- a file that stops part way shows how much arrived; deleting drops it ----------------
+  // ---- a file on its way shows how much has arrived; deleting drops it ----------------------
   const part = bytes(MB, 9);
   assert.equal((await call("PUT", `/api/feedback/${roomy.id}/file?offset=0`, part, { "X-Feedback-Token": roomy.token! })).status, 200);
   const later = (await (await call("GET", "/api/admin/feedback", undefined, script)).json()) as { feedback: { id: string; file: unknown }[] };
-  assert.deepEqual(later.feedback.find((f) => f.id === roomy.id)!.file, { name: "a.vwx", size: 90 * MB, received: MB });
-  assert.equal((await call("GET", `/api/admin/feedback/${roomy.id}/file`, undefined, script)).status, 404, "half a file isn't offered");
+  assert.deepEqual(later.feedback.find((f) => f.id === roomy.id)!.file, { name: "a.vwx", size: 90 * MB, received: MB, state: "arriving" });
+  assert.equal((await call("GET", `/api/admin/feedback/${roomy.id}/file`, undefined, script)).status, 404, "a file still arriving isn't offered");
   assert.ok(readdirSync(join(data, "feedback-uploads")).includes(`${roomy.id}.part`), "what arrived waits outside tmp, which start-up empties");
   assert.equal((await call("DELETE", `/api/admin/feedback/${roomy.id}`, undefined, script)).status, 200);
   assert.ok(!readdirSync(join(data, "feedback-uploads")).some((n) => n.startsWith(roomy.id)), "its part is gone");
@@ -221,9 +230,9 @@ try {
   assert.equal((await call("PUT", `/api/feedback/${half.id}/file?offset=0`, halfFile.subarray(0, MB), halfAuth)).status, 409, "it goes on from there");
   assert.equal((await call("PUT", `/api/feedback/${half.id}/file?offset=${2 * MB}`, halfFile.subarray(2 * MB), halfAuth)).status, 200);
   assert.equal((await call("PUT", `/api/feedback/${half.id}/screenshot`, jpeg, halfAuth)).status, 200, "the screenshot it was owed still comes");
-  const whole = await call("GET", `/api/admin/feedback/${half.id}/file`, undefined, script);
-  assert.equal(whole.status, 200);
-  assert.equal(sha(new Uint8Array(await whole.arrayBuffer())), sha(halfFile), "the file is whole, as it was sent");
+  const halfDown = await call("GET", `/api/admin/feedback/${half.id}/file`, undefined, script);
+  assert.equal(halfDown.status, 200);
+  assert.equal(sha(new Uint8Array(await halfDown.arrayBuffer())), sha(halfFile), "the file is whole, as it was sent");
   assert.ok(!readdirSync(join(data, "feedback-uploads")).some((n) => n.startsWith(half.id)), "nothing of it is left waiting");
   assert.equal((await call("GET", `/api/feedback/${half.id}/file`, undefined, halfAuth)).status, 404, "nor taken any more");
 
@@ -251,8 +260,91 @@ try {
   assert.equal(rowsSeen.get(chunk1.id)!.status, "new", "another failure still waits");
   assert.equal((await notify(notice)).status, 404, "no one waits on it now");
 
+  // ---- a file that stops coming is kept as far as it came, once an hour has passed --------
+  // config.ts reads the environment when it is imported, so the src modules load after these lines
+  Object.assign(process.env, {
+    NODE_ENV: "development",
+    DATA_DIR: local,
+    PUBLIC_URL: "http://localhost:9999",
+    REPORTS_TOKEN: "test-token",
+    ADMIN_EMAILS: "admin@example.com",
+    MAX_UPLOAD_BYTES: String(10 * MB),
+    FEEDBACK_FILES_MAX: String(12 * MB),
+    SMTP_URL: "",
+    MAIL_API_URL: "",
+  });
+  const { openDatabase } = await import("../src/db.ts");
+  const { onError } = await import("../src/http.ts");
+  const { registerFeedback, sweepFeedback } = await import("../src/feedback.ts");
+  openDatabase();
+  const app = new Hono();
+  app.onError(onError);
+  registerFeedback(app);
+  const here = async (method: string, path: string, body?: BodyInit, headers: Record<string, string> = {}): Promise<Response> =>
+    app.request(path, { method, body, headers });
+  const reportHere = async (name: string, size: number, ip: string): Promise<Sent> => {
+    const res = await here("POST", "/api/feedback", JSON.stringify({ kind: "bug", message: "The roof is missing", attach: { file: { name, size } } }), {
+      "Content-Type": "application/json",
+      "X-Forwarded-For": ip,
+    });
+    assert.equal(res.status, 201, await res.clone().text());
+    return (await res.json()) as Sent;
+  };
+  type FileSeen = { name: string; size: number; received: number; state: string } | null;
+  const filesHere = async (): Promise<Map<string, FileSeen>> =>
+    new Map(((await (await here("GET", "/api/admin/feedback", undefined, script)).json()) as { feedback: { id: string; file: FileSeen }[] }).feedback.map((f) => [f.id, f.file]));
+
+  // two files of four parts each: one stops after two, the other comes whole
+  const STEP = MB;
+  const stops = bytes(4 * STEP, 11);
+  const whole = bytes(4 * STEP, 12);
+  const s = await reportHere("roof.dwg", stops.length, "10.0.2.1");
+  const w = await reportHere("walls.dwg", whole.length, "10.0.2.2");
+  for (let at = 0; at < 2 * STEP; at += STEP) {
+    assert.equal((await here("PUT", `/api/feedback/${s.id}/file?offset=${at}`, stops.subarray(at, at + STEP), { "X-Feedback-Token": s.token! })).status, 200);
+  }
+  for (let at = 0; at < whole.length; at += STEP) {
+    assert.equal((await here("PUT", `/api/feedback/${w.id}/file?offset=${at}`, whole.subarray(at, at + STEP), { "X-Feedback-Token": w.token! })).status, 200);
+  }
+  await sweepFeedback();
+  let seen = await filesHere();
+  assert.deepEqual(seen.get(s.id), { name: "roof.dwg", size: stops.length, received: 2 * STEP, state: "arriving" }, "within the hour it may still come");
+  assert.equal((await here("GET", `/api/admin/feedback/${s.id}/file`, undefined, script)).status, 404);
+
+  // an hour on, what came is the report's file, said to be partial
+  await sweepFeedback(Date.now() + 2 * HOUR);
+  seen = await filesHere();
+  assert.deepEqual(seen.get(s.id), { name: "roof.dwg", size: stops.length, received: 2 * STEP, state: "partial" });
+  assert.deepEqual(seen.get(w.id), { name: "walls.dwg", size: whole.length, received: whole.length, state: "whole" }, "a whole file is as it was");
+  const partial = await here("GET", `/api/admin/feedback/${s.id}/file`, undefined, script);
+  assert.equal(partial.status, 200, await partial.clone().text());
+  assert.equal(partial.headers.get("content-length"), String(2 * STEP));
+  assert.equal(partial.headers.get("x-file-partial"), `${2 * STEP} of ${stops.length} bytes came`);
+  assert.equal(partial.headers.get("x-file-size"), String(stops.length));
+  assert.match(partial.headers.get("content-disposition") ?? "", /filename="roof \(partial\)\.dwg"/, "its name says it is partial");
+  assert.equal(sha(new Uint8Array(await partial.arrayBuffer())), sha(stops.subarray(0, 2 * STEP)), "the two parts that came, as they were sent");
+  assert.equal((await here("PUT", `/api/feedback/${s.id}/file?offset=${2 * STEP}`, stops.subarray(2 * STEP, 3 * STEP), { "X-Feedback-Token": s.token! })).status, 404, "no more parts are taken");
+  assert.ok(!readdirSync(join(local, "feedback-uploads")).some((n) => n.startsWith(s.id)), "nothing is left waiting");
+  const wholeDown = await here("GET", `/api/admin/feedback/${w.id}/file`, undefined, script);
+  assert.equal(wholeDown.headers.get("x-file-partial"), null);
+  assert.match(wholeDown.headers.get("content-disposition") ?? "", /filename="walls\.dwg"/);
+  assert.equal(sha(new Uint8Array(await wholeDown.arrayBuffer())), sha(whole));
+
+  // a partial file takes room by what came of it: 2 + 4 of 12 MB are kept, so 6 MB more fits
+  assert.match((await reportHere("more.dwg", 6 * MB + 1, "10.0.2.3")).fileRefused ?? "", /more files/, "the room is still kept to");
+  assert.equal((await reportHere("more.dwg", 6 * MB, "10.0.2.4")).fileRefused, null, "and not counted by what was said to come");
+
+  // 90 days on, a partial file goes like any other
+  await sweepFeedback(Date.now() + 91 * DAY);
+  seen = await filesHere();
+  assert.equal(seen.get(s.id)?.state, "gone");
+  assert.equal(seen.get(w.id)?.state, "gone");
+  assert.equal((await here("GET", `/api/admin/feedback/${s.id}/file`, undefined, script)).status, 404);
+  assert.equal(readdirSync(join(local, "blobs"), { recursive: true, withFileTypes: true }).filter((d) => d.isFile()).length, 0, "their bytes are deleted");
+
   console.log("feedback tests passed");
 } finally {
   server.kill();
   rmSync(data, { recursive: true, force: true });
+  rmSync(local, { recursive: true, force: true });
 }

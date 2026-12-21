@@ -320,7 +320,7 @@ function failureGroups(all: readonly Feedback[]): FailureGroup[] {
       group,
       open,
       waiting: [...new Set(open.flatMap((f) => (f.email ? [f.email] : [])))],
-      files: open.filter((f) => f.file && f.file.received >= f.file.size).length,
+      files: open.filter((f) => f.file?.state === "whole" || f.file?.state === "partial").length,
       newest: open.reduce((a, f) => (f.createdAt > a ? f.createdAt : a), ""),
     }))
     .sort((a, b) => b.waiting.length - a.waiting.length || b.open.length - a.open.length || b.newest.localeCompare(a.newest));
@@ -474,7 +474,10 @@ function factList(pairs: readonly [string, string][]): HTMLElement {
   return h("dl", { cls: "adm-fb-facts" }, ...pairs.flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { text: v })]));
 }
 
-/** The screenshot as a thumbnail, and the file to download once all of it has come (or how much has). */
+/**
+ * The screenshot as a thumbnail, and the file to download once all of it has come, or the part
+ * that came before it stopped (named "plan (partial).dwg"); else how much has come.
+ */
 function attachments(f: Feedback): HTMLElement | null {
   if (!f.screenshot && !f.file) return null;
   const box = h("div", { cls: "adm-fb-attach" });
@@ -488,15 +491,33 @@ function attachments(f: Feedback): HTMLElement | null {
       ),
     );
   }
-  if (f.file) {
-    const { name, size, received } = f.file;
-    box.append(
-      received >= size
-        ? h("a", { cls: "adm-btn small", text: `Download ${name} (${bytes(size)})`, attrs: { href: feedback.fileUrl(f.id), download: name } })
-        : h("span", { cls: "adm-muted", text: `${name}: ${bytes(received)} of ${bytes(size)} arrived (still coming, or it stopped)` }),
-    );
-  }
+  if (f.file) box.append(fileLine(f.id, f.file));
   return box;
+}
+
+/** A report's file: a download when it is kept, whole or partial; else how much came. */
+function fileLine(id: string, file: NonNullable<Feedback["file"]>): HTMLElement {
+  const { name, size, received, state } = file;
+  const href = feedback.fileUrl(id);
+  if (state === "whole") return h("a", { cls: "adm-btn small", text: `Download ${name} (${bytes(size)})`, attrs: { href, download: name } });
+  if (state === "partial") {
+    const dot = name.lastIndexOf(".");
+    const saved = dot > 0 ? `${name.slice(0, dot)} (partial)${name.slice(dot)}` : `${name} (partial)`;
+    return h("a", {
+      cls: "adm-btn small",
+      text: `Download ${name} (partial: ${bytes(received)} of ${bytes(size)})`,
+      attrs: { href, download: saved, title: "It stopped coming part way: this is what came" },
+    });
+  }
+  const text =
+    state === "arriving"
+      ? `${name}: ${bytes(received)} of ${bytes(size)} so far`
+      : received >= size
+        ? `${name} (${bytes(size)}): no longer kept`
+        : received > 0
+          ? `${name}: ${bytes(received)} of ${bytes(size)} came, not kept`
+          : `${name} (${bytes(size)}) didn't come`;
+  return h("span", { cls: "adm-muted", text });
 }
 
 /** The diagnostics folded away: where it ran and the drawing, then what happened just before (oldest first). */
