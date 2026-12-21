@@ -65,6 +65,7 @@ function motifStroke(m: Shape): Path2D | null {
 import { fillsShape, outlineOf } from "@rodeo.build/geom/appShapes";
 import { MAX_HATCH_SEGMENTS, packHatchFamilies, tileCellOrigins, visibleHatchLines } from "@rodeo.build/geom/hatchLines";
 import { fillFrames, OUT as FRAME_OUT } from "@rodeo.build/geom/fillFrames";
+import { shadowFrame } from "@rodeo.build/geom/shadowFrame";
 import { FONT, paintText } from "./textPaint.ts";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { t } from "./i18n.ts";
@@ -219,6 +220,22 @@ export function mappingFits(map: FillMapping, b: BBox): boolean {
   const len = Math.hypot(map.u.x - map.origin.x, map.u.y - map.origin.y);
   const gap = Math.max(b.x0 - map.origin.x, map.origin.x - b.x1, b.y0 - map.origin.y, map.origin.y - b.y1, 0);
   return len > 0 && Number.isFinite(len) && gap <= 2 * size;
+}
+
+/** The numbers drawShadow's shadow box takes (shadowFrame.ts): the canvas transform, the offset, blur, canvas, pad, max and move, then the bounds. */
+function shadowFrameInput(
+  t: DOMMatrix,
+  v: { x: number; y: number },
+  blur: number,
+  W: number,
+  H: number,
+  pad: number,
+  maxPx: number,
+  dx: number,
+  dy: number,
+  bounds: readonly number[],
+): Float64Array {
+  return Float64Array.from([t.a, t.b, t.c, t.d, t.e, t.f, v.x, v.y, blur, W, H, pad, maxPx, dx, dy, ...bounds]);
 }
 
 function boxTouches(boxes: Float64Array, k: number, dx: number, dy: number, r: BBox): boolean {
@@ -1136,32 +1153,19 @@ export class Renderer {
     const ox = t.a * v.x + t.c * v.y;
     const oy = t.b * v.x + t.d * v.y;
     const blur = s.blur * k * Math.hypot(t.a, t.b);
-    // the members' bounds on the canvas, as far beyond its edges as a shadow could reach into it
+    // the members' bounds on the canvas, as far beyond its edges as a shadow could reach into it (shadowFrame.ts)
     const dx = off?.dx ?? 0;
     const dy = off?.dy ?? 0;
-    let box: BBox | null = null;
-    for (let j = first; j < end; j++) {
-      const b = this.scene.geometry(objects[j])?.bbox;
-      if (!b) continue;
-      for (const [x, y] of [[b.x0, b.y0], [b.x1, b.y0], [b.x0, b.y1], [b.x1, b.y1]]) {
-        const px = t.a * (x + dx) + t.c * (y + dy) + t.e;
-        const py = t.b * (x + dx) + t.d * (y + dy) + t.f;
-        box = box
-          ? { x0: Math.min(box.x0, px), y0: Math.min(box.y0, py), x1: Math.max(box.x1, px), y1: Math.max(box.y1, py) }
-          : { x0: px, y0: py, x1: px, y1: py };
-      }
-    }
-    if (!box) return;
-    const reach = Math.hypot(ox, oy) + 3 * blur + SHADOW_PAD_PX;
     const W = main.canvas.width;
     const H = main.canvas.height;
-    const x0 = Math.floor(Math.max(box.x0 - SHADOW_PAD_PX, -reach));
-    const y0 = Math.floor(Math.max(box.y0 - SHADOW_PAD_PX, -reach));
-    const x1 = Math.ceil(Math.min(box.x1 + SHADOW_PAD_PX, W + reach));
-    const y1 = Math.ceil(Math.min(box.y1 + SHADOW_PAD_PX, H + reach));
-    const w = x1 - x0;
-    const h = y1 - y0;
-    if (w <= 0 || h <= 0 || w > SHADOW_MAX_PX || h > SHADOW_MAX_PX) return;
+    const bounds: number[] = [];
+    for (let j = first; j < end; j++) {
+      const b = this.scene.geometry(objects[j])?.bbox;
+      if (b) bounds.push(b.x0, b.y0, b.x1, b.y1);
+    }
+    const frame = shadowFrame(shadowFrameInput(t, v, blur, W, H, SHADOW_PAD_PX, SHADOW_MAX_PX, dx, dy, bounds));
+    if (frame[0] !== 1) return;
+    const [x0, y0, w, h] = [frame[1], frame[2], frame[5], frame[6]];
     const shade = this.shadowCanvas();
     if (!shade) return;
     if (shade.canvas.width < w) shade.canvas.width = w;
