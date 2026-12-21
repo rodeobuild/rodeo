@@ -3,6 +3,7 @@
 Claimed by: the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines)
 Paths: `web/src/app/raster`
 Crates: raster (op 1906 is render layers' unpremultiply, from the editor port; other numbers belong to the raster lane).
+Filters (blur, noise, pixelate, stylize, distort, other) taken by the port-ledger session 2026-12-21 while the lane was idle; the other lines stay the lane's.
 
 ## Brief
 
@@ -13,12 +14,12 @@ distort, other), then the selection and retouch tools.
 
 ## Items
 
-- [ ] ⬜ **Blur filters** — `web/src/app/raster/filters/blur.ts` — — — — per-pixel passes on Apply and preview; 275 lines
-- [ ] ⬜ **Noise filters** — `web/src/app/raster/filters/noise.ts` — — — — per-pixel; 227 lines
-- [ ] ⬜ **Pixelate filters** — `web/src/app/raster/filters/pixelate.ts` — — — — per-pixel and per-cell; 364 lines
-- [ ] ⬜ **Stylize filters** — `web/src/app/raster/filters/stylize.ts` — — — — per-pixel; 355 lines
-- [ ] ⬜ **Distort filters** — `web/src/app/raster/filters/distort.ts` — — — — per-pixel resampling; 287 lines
-- [ ] ⬜ **Other filters** — `web/src/app/raster/filters/other.ts` — — — — per-pixel; 235 lines
+- [x] ✅ **Blur filters** — `web/src/app/raster/filters/blur.ts` — raster ops 3001 to 3005 (module 30, `rust/src/filters_blur.rs`; Average, Motion, Radial, edge-aware Smart and Surface Blur, Edge Only and Overlay Edge) — `web/packages/raster/src/filters/blurWasm.check.ts` — 1,005 cases, 0 differences; 2048 × 2048: average 24 → 16 ms, motion 4612 → 2316, radial 2023 → 1089, edge-aware 3050 → 4981 (r 3) and 3649 → 5818 (r 100), edge map 133 → 59 ms
+- [x] ✅ **Noise filters** — `web/src/app/raster/filters/noise.ts` — raster ops 3101 to 3105 (module 31, `rust/src/filters_noise.rs`; median, despeckle, dust, add noise, reduce noise) — `web/packages/raster/src/filters/noiseWasm.check.ts` — 1,003 cases, 0 differences; 2048 × 2048: median r 4 2319 → 1494 ms, despeckle 1813 → 837, dust 1979 → 1262, add noise 272 → 246, reduce noise 1984 → 3208 (slower, see Weak points)
+- [x] ✅ **Pixelate filters** — `web/src/app/raster/filters/pixelate.ts` — raster ops 3201 to 3206 (module 32, `rust/src/filters_pixelate.rs`; Color Halftone, Crystallize, Fragment, Mezzotint, Mosaic, Pointillize; Facet is the median) — `web/packages/raster/src/filters/pixelateWasm.check.ts` — 1,225 cases, 0 differences; 2048 × 2048: halftone 649 → 468 ms, crystallize 401 → 205, fragment 206 → 83, mezzotint 39 → 19, mosaic 27 → 15, pointillize 872 → 240
+- [x] ✅ **Stylize filters** — `web/src/app/raster/filters/stylize.ts` — raster ops 3301 to 3308 (module 33, `rust/src/filters_stylize.rs`; Diffuse, Emboss, Find Edges, Oil Paint, Solarize, Tiles, Trace Contour, Wind) — `web/packages/raster/src/filters/stylizeWasm.check.ts` — 1,825 cases, 0 differences; 2048 × 2048: diffuse 139 → 28 ms, emboss 34 → 30, find edges 340 → 145, oil paint 1197 → 432, solarize 42 → 10, tiles 49 → 39, trace contour 164 → 50, wind 209 → 115
+- [x] ✅ **Distort filters** — `web/src/app/raster/filters/distort.ts` — raster ops 3401 to 3407 (module 34, `rust/src/filters_distort.rs`; Pinch, Polar Coordinates, Ripple, Spherize, Twirl, Wave, ZigZag; Wave's generator sums stay in TypeScript, O(generators × (w + h))) — `web/packages/raster/src/filters/distortWasm.check.ts` — 3,300 cases, 0 differences; 2048 × 2048: pinch 315 → 119 ms, polar 319 → 148, ripple 286 → 175, spherize 357 → 153, twirl 332 → 148, wave 338 → 252, zigzag 377 → 174
+- [x] ✅ **Other filters** — `web/src/app/raster/filters/other.ts` — raster ops 3501 to 3505 (module 35, `rust/src/filters_other.rs`; Custom, High Pass combination (the blur is convolve's, routed already), HSB/HSL, Maximum and Minimum, Offset; the grid dialog stays in the editor) — `web/packages/raster/src/filters/otherWasm.check.ts` — 1,750 cases, 0 differences; 2048 × 2048: custom 678 → 313 ms, high pass r10 463 → 376, hsb 84 → 91 (slower, see Weak points), maximum square r5 1308 → 451, minimum round r5 6695 → 1842, offset wrap 63 → 44
 - [ ] ⬜ **Colour modes** — `web/src/app/raster/adjust/mode.ts` — — — — per-pixel conversions; 248 lines
 - [ ] ⬜ **Pixel selection tools** — `web/src/app/raster/select/tool.ts` — — — — mask building per gesture (flood and soften are package calls); 787 lines
 - [ ] ⬜ **Scripted pixel steps** — `web/src/app/raster/scripted.ts` — — — — per-pixel steps for scripts; 367 lines
@@ -27,6 +28,16 @@ distort, other), then the selection and retouch tools.
 - [x] ✅ **Render layers' unpremultiply** — `web/src/features/render/passes.ts` — raster op 1906 — `web/packages/raster/src/unpremultiplyWasm.check.ts` — 1,024 × 768 in 0.77 ms against 1.95
 
 ## Weak points
+
+- Blur, edge-aware (Smart Blur normal, Surface Blur, `edgeAwareBlur`, op 3004): the module is slower than the TypeScript,
+  2048 × 2048 at radius 3 1.6 times (4981 ms against 3050) and at radius 100 1.6 times (5818 against 3649). Cause not yet
+  profiled: the inner loop calls `js::max` (NaN-aware) on four differences and takes `clamp_int` indexes with `as usize`
+  per neighbour. Parity first: left as it is; next, a native profile and a `f64::max` version that keeps NaN behaviour.
+- Noise, reduce noise (`reduceNoise`, op 3105): the module is 1.6 times slower (3208 ms against 1984 at 2048 × 2048).
+  Likely cause: `js::exp` is an engine call for each of the 50 bilateral weights per pixel. Next: the 25 spatial weights
+  (`exp(-(i²+j²)/8)`) as a table computed once (the same values), and the range weights in a native profile.
+- Other, HSB/HSL (`hsb`, op 3503): the module is level with the TypeScript (91 against 84 ms at 2048 × 2048). Likely the
+  `js::max`/`js::min` calls on the three channels and the f64 divisions; a native profile before any change.
 
 ## Notes
 
