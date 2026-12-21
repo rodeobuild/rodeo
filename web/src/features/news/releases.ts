@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T17:57:00Z",
+    "clearer-3d-view",
+    "A clearer 3D view",
+    `Shaded and Textured show the shape of things better.
+- Walls that meet are different tones, so you can see the corner between them.
+- Rooms, furniture and buildings darken softly where they touch.
+- Imported models with no edges get a fine line along their corners.`,
+    "building",
+  ),
+  release(
     "2026-12-21T17:56:00Z",
     "print-check-exploded",
     "Will it print, and how does it go together?",

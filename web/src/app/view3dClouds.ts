@@ -4,6 +4,7 @@
 // there until the object's points or colouring change: moving one only moves its matrix.
 
 import * as THREE from "three";
+import { FRONT_LAYER } from "./cornerShade.ts";
 import { coloursOf, type CloudColour, type PackedCloud } from "@rodeo.build/vwx/cloudObject";
 import type { PlacedCloud } from "@rodeo.build/vwx";
 
@@ -110,6 +111,8 @@ export class CloudLayer {
     object.matrixWorldAutoUpdate = false;
     object.castShadow = false;
     object.receiveShadow = false;
+    // in front of a corner, the points aren't darkened by its shade
+    object.layers.enable(FRONT_LAYER);
     this.group.add(object);
     return { id: c.cloudId, top: c.objectId, layer: c.layerId, points: c.points, colour: c.colour, object, material, box: new THREE.Box3() };
   }

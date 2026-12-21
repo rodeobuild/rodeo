@@ -23,7 +23,7 @@ It shows RenderWorks textures. Image textures are laid at their real size the wa
 
 Large models (3–4 million triangles) build in a few seconds. After a change, only the objects it touched are built again, so moving one object in a model of a million triangles does not build the million again.
 
-While the view turns, pans or zooms on a computer whose graphics can't draw the model quickly enough, it is drawn lighter: at fewer pixels first, then with a share of each object's triangles and without the edges over shaded faces. It is drawn in full again the moment it stops. A computer that keeps up always draws it in full.
+While the view turns, pans or zooms on a computer whose graphics can't draw the model quickly enough, it is drawn lighter: first without the soft shade where faces meet, then at fewer pixels, then with a share of each object's triangles and without the edges over shaded faces. It is drawn in full again the moment it stops. A computer that keeps up always draws it in full.
 
 ### Solids drawn from their Parasolid data
 
@@ -139,6 +139,8 @@ While the plan is rotated:
 - **Realistic**, **Path Traced** or **AI Render** (see Rendering, below)
 
 A selected object is drawn highlighted over the model in every mode, in the selection colour that **Preferences › Appearance** sets: its edges, faint where other faces hide them, and its visible faces tinted, except in Wireframe. In Realistic, Path Traced and AI Render only its edges show, all of them.
+
+Shaded and Textured light the model from above and from the front right, so walls that meet show as different tones. Faces darken softly where they meet or stand on one another, and a corner without an edge of its own gets a fine line (with **edges** on in Shaded Options).
 
 ### Shaded Options
 
