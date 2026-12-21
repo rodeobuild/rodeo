@@ -2,7 +2,7 @@
 //! the TypeScript's values exactly. Built to WebAssembly as ../raster.wasm.
 //!
 //! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them).
-//! Module 0 is filters/convolve (the blurs and convolutions), module 1 select/ops (the selection maths), module 2 resample (Image Size's resampling), module 3 inpaint (the fill and the heal blend), module 4 tone (the lookup tables and the grey and threshold maps), module 5 transform (Transform's and Turn's sampling), module 6 blend and image maths (compositeRaster, op 601; the layer stack, placeRaster, solidRaster, flipRaster and pickPixels, ops 602 to 606: image_math.rs), module 7 flood and selection (flood.rs: floodMask, softenEdge, the selection grid, histograms, similar and grow), module 8 the mask builders (mask.rs: rectMask, ellipseMask, polygonMask, ops 801 to 803), module 10 trace (trace.rs: traceOutlines 1001, traceCentrelines 1002), module 11 perspective (perspective.rs: warpRaster 1101), module 12 content move (content_move.rs: boxBlur 1201, featherAlpha 1202, blendPatch 1203, movePatchBlend 1204), module 13 slices (slice.rs: autoSlices 1301), module 14 quick mask (quick_mask.rs: maskRaster 1401, selectionMask 1402, tintRaster 1403, settleStroke 1404), module 15 figure (figure.rs: visible 1501, curve 1502), module 16 frame (frame.rs: clipToShape 1601, the ellipse), module 17 figure outlines (figure_outline.rs: figureGeometry 1701, the whole figure), module 18 content move on whole pictures (content_picture.rs: movePicture 1801, maskRect 1802, shiftRaster 1803), module 19 picture passes (picture_pass.rs: shiftMask 1901, opaqueBounds 1902, toPremul 1903, writeStraight 1904, invert 1905, unpremultiply 1906), module 30 the Bitmap filters (filters_blur.rs: blur 3001 to 3005), module 31 the noise filters (filters_noise.rs: noise 3101 to 3105).
+//! Module 0 is filters/convolve (the blurs and convolutions), module 1 select/ops (the selection maths), module 2 resample (Image Size's resampling), module 3 inpaint (the fill and the heal blend), module 4 tone (the lookup tables and the grey and threshold maps), module 5 transform (Transform's and Turn's sampling), module 6 blend and image maths (compositeRaster, op 601; the layer stack, placeRaster, solidRaster, flipRaster and pickPixels, ops 602 to 606: image_math.rs), module 7 flood and selection (flood.rs: floodMask, softenEdge, the selection grid, histograms, similar and grow), module 8 the mask builders (mask.rs: rectMask, ellipseMask, polygonMask, ops 801 to 803), module 10 trace (trace.rs: traceOutlines 1001, traceCentrelines 1002), module 11 perspective (perspective.rs: warpRaster 1101), module 12 content move (content_move.rs: boxBlur 1201, featherAlpha 1202, blendPatch 1203, movePatchBlend 1204), module 13 slices (slice.rs: autoSlices 1301), module 14 quick mask (quick_mask.rs: maskRaster 1401, selectionMask 1402, tintRaster 1403, settleStroke 1404), module 15 figure (figure.rs: visible 1501, curve 1502), module 16 frame (frame.rs: clipToShape 1601, the ellipse), module 17 figure outlines (figure_outline.rs: figureGeometry 1701, the whole figure), module 18 content move on whole pictures (content_picture.rs: movePicture 1801, maskRect 1802, shiftRaster 1803), module 19 picture passes (picture_pass.rs: shiftMask 1901, opaqueBounds 1902, toPremul 1903, writeStraight 1904, invert 1905, unpremultiply 1906), module 30 the Bitmap filters (filters_blur.rs: blur 3001 to 3005), module 31 the noise filters (filters_noise.rs: noise 3101 to 3105), module 32 the pixelate filters (filters_pixelate.rs: pixelate 3201 to 3206).
 
 pub mod blend;
 pub mod colour;
@@ -11,6 +11,7 @@ pub mod figure;
 pub mod figure_outline;
 pub mod filters_blur;
 pub mod filters_noise;
+pub mod filters_pixelate;
 pub mod flood;
 pub mod frame;
 pub mod image_math;
@@ -81,6 +82,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         20 => pixels::call(own, input),
         30 => filters_blur::call(own, input),
         31 => filters_noise::call(own, input),
+        32 => filters_pixelate::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }
