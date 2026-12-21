@@ -33,13 +33,13 @@ import { plusOfferButton } from "../account/supporter.ts";
 import { welcomeLine } from "../account/welcome.ts";
 import type { AgentEvent, RunTarget } from "./agent.ts";
 import { selectionKinds, selectionLabel, objectLabel } from "./context.ts";
-import type { ContentPart, Usage } from "./llm.ts";
+import type { ChatMessage, ContentPart, Usage } from "./llm.ts";
 import type { Picture } from "./look.ts";
 import { agentMark } from "./mark.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { clickedPlace, flashObjects, pointAtObjects, revealObjects, setPill, type Pill } from "./presence.ts";
 import { agentSettings, shortModel } from "./settings.ts";
-import { deleteThread, listThreads, newThread, saveThread, titleFrom, type Thread } from "./threads.ts";
+import { deleteThread, listThreads, loadThread, newThread, saveThread, titleFrom, type Thread } from "./threads.ts";
 import type { OutFile, PickAnswer, PickRequest } from "./tools.ts";
 
 const ICONS = {
@@ -377,6 +377,32 @@ interface Sink {
   readonly now?: HTMLElement;
 }
 
+/** The error codes a reply can go on from (the network failed: asking again is the way on). */
+const RESUMABLE_CODES = new Set(["unreachable", "broke_off", "gateway"]);
+/** How often a run's conversation is saved while it goes on. */
+const SAVE_EVERY = 1500;
+
+/**
+ * Where a drawing's conversation is remembered: under its cloud id (kept for every tab), else its
+ * file name in this tab (kept across the tab's reload, and no further).
+ */
+function threadSlot(d: DrawingRef | null): { store: Storage; key: string } | null {
+  if (!d) return null;
+  try {
+    const origin = d.source;
+    if (origin?.id !== undefined) return { store: localStorage, key: `openvwx.agents.thread.src:${origin.kind}:${origin.id}` };
+    return { store: sessionStorage, key: `openvwx.agents.thread.name:${d.name()}` };
+  } catch {
+    return null;
+  }
+}
+
+/** A conversation that ends with an answer and no tool call had finished: there is nothing to go on with. */
+function answeredAtEnd(t: Thread): boolean {
+  const last = t.messages[t.messages.length - 1];
+  return last?.role === "assistant" && !last.tool_calls?.length && typeof last.content === "string" && last.content.trim() !== "";
+}
+
 /** The last line of streamed thinking, for a closed Thinking block's summary. */
 function lastLine(src: string): string {
   const lines = src.trimEnd().split("\n");
@@ -438,6 +464,13 @@ function chatView(start: DrawingRef | null): Chat {
   /** a chip in the chat is pointed at, and its object outlined in the drawing */
   let pointing = false;
   let self: Chat;
+  /** the note under a conversation a run was cut off in, shown until the chat goes on or changes */
+  let interrupt: HTMLElement | null = null;
+  /** what the run has added to the conversation as its last step ended (saved on a timer while it goes on) */
+  let stepAdded: ChatMessage[] = [];
+  let saveTimer = 0;
+  let lastSaved = 0;
+  let saving: Promise<void> = Promise.resolve();
 
   // ---- chrome ----------------------------------------------------------------------
 
@@ -1139,14 +1172,8 @@ function chatView(start: DrawingRef | null): Chat {
       follow();
       return;
     }
-    const settings = agentSettings(shared.serverAi);
     const app = appContext();
     if (!app) return;
-    const { RunTarget } = await import("./agent.ts");
-    target ??= new RunTarget(bound, app, (d) => {
-      bound = d;
-      chatMoved(self, d);
-    });
     // what was selected as the message was sent goes with it, unless the user left it out
     const selection = selectionOut ? null : selected();
     input.value = "";
@@ -1181,7 +1208,24 @@ function chatView(start: DrawingRef | null): Chat {
       refreshTitle();
     }
     if (bound) thread.drawing = bound.name();
+    // saved as it goes: a reload or a lost connection keeps this turn, and the chat can carry on from it
+    remember();
+    thread.running = true;
+    persist(thread);
+    interrupt?.remove();
+    interrupt = null;
     userBubble(text, urls, names, selection ?? []);
+    await runTurn();
+  }
+
+  /** One run of the agent on the conversation: its reply is drawn as it goes, and the conversation is saved as it goes. */
+  async function runTurn(): Promise<void> {
+    if (running) return;
+    const app = appContext();
+    if (!app) return;
+    const settings = agentSettings(shared.serverAi);
+    const { RunTarget, runAgent } = await import("./agent.ts");
+    target ??= new RunTarget(bound, app, movedTo);
 
     const turn = newTurn();
     currentTurn = turn;
@@ -1293,9 +1337,23 @@ function chatView(start: DrawingRef | null): Chat {
     setDoing("Thinking");
     let failed = false;
     let stopped = false;
+    /** the run ended on a lost connection: after a reload it still offers to go on */
+    let cutOff = false;
     try {
-      const { runAgent } = await import("./agent.ts");
-      const end = await runAgent({ app, target, settings, history: thread.messages, attachments: files, signal: running.signal, onEvent, pick });
+      const end = await runAgent({
+        app,
+        target,
+        settings,
+        history: thread.messages,
+        attachments: files,
+        signal: running.signal,
+        onEvent,
+        pick,
+        onStep: (added) => {
+          stepAdded = added;
+          saveSoon();
+        },
+      });
       thread.messages.push(...end.added);
       const answer = main.text?.src ?? "";
       if (main.text) drawText(main, true);
@@ -1308,6 +1366,7 @@ function chatView(start: DrawingRef | null): Chat {
       }
       failed = end.error !== null;
       stopped = end.stopped;
+      cutOff = !!end.errorCode && RESUMABLE_CODES.has(end.errorCode);
       if (end.error) turn.answer.append(errorNote(end.error, end.errorCode));
       // finished behind another tab: its tab says so until it is brought to the front
       if (!end.stopped && bound?.isOpen() && !bound.isShown()) {
@@ -1349,7 +1408,8 @@ function chatView(start: DrawingRef | null): Chat {
       thread.updated = Date.now();
       costLabel.textContent = costText(thread.cost);
       follow();
-      void saveThread(thread);
+      thread.running = cutOff;
+      saveDone();
       // the account's balance, for the account dialog and the next start
       if (cost) void refreshUser();
       // what was written meanwhile goes next; after a stop or an error it is the user's to send
@@ -1429,7 +1489,91 @@ function chatView(start: DrawingRef | null): Chat {
       el.append(top);
     }
     else if (code === "unauthorized") el.append(button("Sign In…", "", () => void requireSignIn("Sign in to use the agents", "agents")));
+    else if (code && RESUMABLE_CODES.has(code)) {
+      el.append(button("Continue", "", () => {
+        el.remove();
+        void resume();
+      }));
+    }
     return el;
+  }
+
+  /** The chat moved to drawing `d` (its run's target did, or it was rebound): its conversation is remembered there. */
+  function movedTo(d: DrawingRef): void {
+    bound = d;
+    chatMoved(self, d);
+    void restoreLast();
+  }
+
+  /** Remembers the conversation this drawing's chat shows, so that a reload brings it back. */
+  function remember(): void {
+    const slot = threadSlot(bound);
+    try {
+      slot?.store.setItem(slot.key, thread.id);
+    } catch {
+      // storage blocked: the conversation is found again only until the page goes
+    }
+  }
+
+  /** Saves a copy of the conversation after the saves before it, so an older one never lands last. */
+  function persist(t: Thread): void {
+    const copy: Thread = { ...t, messages: [...t.messages] };
+    lastSaved = Date.now();
+    saving = saving.then(() => saveThread(copy)).catch(() => undefined);
+  }
+
+  /** While a run goes on, its conversation is saved at most every SAVE_EVERY ms, with the steps it has taken so far. */
+  function saveSoon(): void {
+    if (saveTimer) return;
+    saveTimer = window.setTimeout(() => {
+      saveTimer = 0;
+      persist({ ...thread, messages: [...thread.messages, ...stepAdded], updated: Date.now(), running: true });
+    }, Math.max(0, lastSaved + SAVE_EVERY - Date.now()));
+  }
+
+  /** The run is over: its last save is the conversation as it ends (still marked running when a lost connection cut it off). */
+  function saveDone(): void {
+    if (saveTimer) window.clearTimeout(saveTimer);
+    saveTimer = 0;
+    stepAdded = [];
+    persist({ ...thread });
+  }
+
+  /**
+   * A chat made for its drawing, or moved to one: the conversation it showed last comes back when the
+   * chat is empty and idle. A conversation the chat already holds goes on under the drawing it is in now.
+   */
+  async function restoreLast(): Promise<void> {
+    if (thread.messages.length || running) {
+      remember();
+      return;
+    }
+    const slot = threadSlot(bound);
+    let id: string | null = null;
+    try {
+      id = slot?.store.getItem(slot.key) ?? null;
+    } catch {
+      id = null;
+    }
+    if (!id) return;
+    const t = await loadThread(id).catch(() => null);
+    if (!t?.messages.length || running || thread.messages.length) return;
+    await showThread(t);
+  }
+
+  /** Goes on with a conversation a run was cut off in (a reload, a lost connection): nothing new is sent. */
+  async function resume(): Promise<void> {
+    if (running || !thread.messages.length) return;
+    interrupt?.remove();
+    interrupt = null;
+    thread.running = true;
+    persist(thread);
+    await runTurn();
+  }
+
+  /** The note under a conversation a run was cut off in: Continue goes on from where it stopped. */
+  function interruptedNote(): HTMLElement {
+    return h("div", { cls: "ag-note ag-interrupted" }, h("span", { text: "Interrupted" }), button("Continue", "", () => void resume()));
   }
 
   // ---- conversations ----------------------------------------------------------------
@@ -1441,6 +1585,8 @@ function chatView(start: DrawingRef | null): Chat {
   async function showThread(t: Thread): Promise<void> {
     if (running) return;
     thread = t;
+    interrupt = null;
+    remember();
     files.clear();
     rows.clear();
     subs.clear();
@@ -1524,6 +1670,11 @@ function chatView(start: DrawingRef | null): Chat {
     }
     close();
     doing = "";
+    // cut off mid-run (a reload, a closed tab, a lost connection) and not at its answer: it goes on from there
+    if (t.running && !answeredAtEnd(t)) {
+      interrupt = interruptedNote();
+      log.append(interrupt);
+    }
     stick = true;
     follow();
   }
@@ -1744,10 +1895,7 @@ function chatView(start: DrawingRef | null): Chat {
     rebind: (d) => {
       // a run's target says when it moves; the chat follows it there
       if (target && target.current !== d) target.follow(d);
-      else {
-        bound = d;
-        chatMoved(self, d);
-      }
+      else movedTo(d);
       renderChips();
       refreshEmpty();
     },
@@ -1779,6 +1927,7 @@ function chatView(start: DrawingRef | null): Chat {
       root.remove();
     },
   };
+  void restoreLast();
   return self;
 }
 

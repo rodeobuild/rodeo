@@ -184,6 +184,8 @@ The chat follows the newest message as it streams. Scroll up to read back and it
 
 **Write ahead.** While the agent works you can write your next message: Enter keeps it as a chip over the message box, and it is sent when the agent is done.
 
+**It carries on.** If the connection drops or Rodeo is updated while the agent works, the line over the message box says **Reconnecting…** and the agent goes on once Rodeo answers again. Each drawing's chat comes back when you reload the page; a reply that a reload or a lost connection cut off part way says **Interrupted**, and **Continue** takes it on from its last finished step.
+
 **Full Height** (the arrows by the new-chat button) gives the chat its whole side of the window; the palettes it shares the side with come back when you press it again.
 
 Agents model buildings and gardens from parts, and products and machine parts (housings, brackets, lids) as one closed solid each, with their holes, slots and pockets cut, ready to export as STL.
