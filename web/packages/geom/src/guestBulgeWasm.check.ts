@@ -43,6 +43,19 @@ fastWasm.fastInto = (op: number, input: unknown, out: Float64Array): number => {
   }
   return realFastInto(op, input as Float64Array, out);
 };
+// the routed call in place (bulgedVertices writes the input into the lane's buffer when the module has one): the same count
+const runWasm = wasm as unknown as { fastRunIn: (op: number, n: number, strict?: boolean) => number };
+const realFastRunIn = runWasm.fastRunIn.bind(wasm);
+runWasm.fastRunIn = (op: number, n: number, strict?: boolean): number => {
+  if (op === 6401) {
+    moduleCalls++;
+    if (strictOn) return realFastRunIn(op, n, true);
+    const r = realFastRunIn(op, n);
+    if (r < 0) handOffs++;
+    return r;
+  }
+  return realFastRunIn(op, n, strict);
+};
 
 function prng(seed: number): () => number {
   let a = seed >>> 0;

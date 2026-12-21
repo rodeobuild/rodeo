@@ -35,15 +35,27 @@ const nearest = (v: number, step: number): number => Math.round(v / step) * step
 
 // The kept input and answer, made again only when the row count changes (the answer grows only for more rows). The input: the
 // three flags (x, y, z on: 1 or 0), the plan and step increments, then four numbers a row: its x, its y, whether it has a z
-// (1 or 0) and its z (NaN where none).
+// (1 or 0) and its z (NaN where none). With a module that has the fast lane (format's fastBuffer), the input IS the lane's
+// buffer: the editor writes the rows into the module's memory directly, and the moves are read back in place. Otherwise
+// (no module, or none with the lane) the kept array INC_IN is the input and INC_OUT the answer.
 let INC_IN = new Float64Array(5);
 let INC_OUT = new Float64Array(96);
+// whether the input last made by incrementInput is the lane's buffer (the moves then come back in place)
+let INC_LANE = false;
 
-/** The kept input for `n` rows, its header set from `axes`: write each row with setIncrementRow, then read the moves with incrementMovesFromInput. */
+/**
+ * The input for `n` rows, its header set from `axes`: write each row with setIncrementRow, then read the moves with
+ * incrementMovesFromInput. In the lane's buffer the view goes stale after any call to the module (format's WasmSlot.fastBuffer):
+ * write the rows at once, with no call to the module between.
+ */
 export function incrementInput(n: number, axes: IncrementAxes): Float64Array {
   const size = 5 + 4 * n;
-  if (INC_IN.length !== size) INC_IN = new Float64Array(size);
-  const IN = INC_IN;
+  let IN = wasm.fastBuffer(size);
+  INC_LANE = IN !== null;
+  if (IN === null) {
+    if (INC_IN.length !== size) INC_IN = new Float64Array(size);
+    IN = INC_IN;
+  }
   IN[0] = axes.x ? 1 : 0;
   IN[1] = axes.y ? 1 : 0;
   IN[2] = axes.z ? 1 : 0;
@@ -62,15 +74,30 @@ export function setIncrementRow(IN: Float64Array, i: number, atX: number, atY: n
 }
 
 /**
- * The moves of the `n` rows written into the kept input: dx, dy, dz for each row in order, no object made per row. The array is
- * the module's answer (or the TypeScript's) and the next call writes over it: read it before calling again.
+ * The moves of the `n` rows written into the input: dx, dy, dz for each row in order, no object made per row. The array is
+ * the module's answer, read in place in its buffer (or the TypeScript's kept array): it goes stale after any call to the
+ * module, and the next call writes over it. Read it before calling again.
  */
 export function incrementMovesFromInput(IN: Float64Array, n: number): Float64Array {
+  const size = 5 + 4 * n;
+  if (INC_LANE) {
+    // the input is in the lane's buffer: the module runs on it and the answer is read where it lies (no copy either way).
+    // A trap renews the module and gives -1: the TypeScript then reads the input the caller wrote, which is still attached
+    // unless the module grew its memory on the way out (it cannot grow for 3n numbers: the buffer already holds size).
+    const k = wasm.fastRunIn(3303, size);
+    if (k >= 0) {
+      const moves = wasm.fastBuffer(k);
+      if (moves !== null) return moves;
+    }
+    if (IN.length !== size) throw new Error("incrementMoves: the module lost the rows it was given");
+    if (INC_OUT.length < 3 * n) INC_OUT = new Float64Array(3 * n);
+    incrementMovesNumbersTs(IN, n, INC_OUT);
+    return INC_OUT;
+  }
   if (INC_OUT.length < 3 * n) INC_OUT = new Float64Array(3 * n);
   if (wasm.fastInto(3303, IN, INC_OUT) < 0) incrementMovesNumbersTs(IN, n, INC_OUT);
   return INC_OUT;
 }
-
 /** incrementMovesFromInput's TypeScript body: the same moves from the same kept numbers, written into `out` (dx, dy, dz a row). */
 export function incrementMovesNumbersTs(IN: Float64Array, n: number, out: Float64Array): void {
   const onX = IN[0] === 1;

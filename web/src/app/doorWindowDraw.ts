@@ -30,10 +30,21 @@ export function defaultsOf(kind: Kind): Record<string, string | number | boolean
   return Object.fromEntries(fieldsOf(kind).map((f) => [f.name, f.value as string | number | boolean]));
 }
 
-/** the defaults overlaid with `values`, read by name */
+// each kind's defaults, made once: defaultsOf makes a new object, and getterOf is called on every pointer move over a wall
+const KEPT_DEFAULTS = new Map<Kind, Record<string, unknown>>();
+
+/**
+ * the defaults overlaid with `values`, read by name: a field the record has (even as undefined, as the spread it replaces
+ * had it) reads its value, the others their default. No merged object is made (2026-12-21: the old one cost ~26 µs a call).
+ */
 export function getterOf(kind: Kind, values: Readonly<Record<string, unknown>>): Get {
-  const merged: Record<string, unknown> = { ...defaultsOf(kind), ...values };
-  return (field) => merged[field];
+  let defaults = KEPT_DEFAULTS.get(kind);
+  if (!defaults) {
+    defaults = defaultsOf(kind);
+    KEPT_DEFAULTS.set(kind, defaults);
+  }
+  const d = defaults;
+  return (field) => (Object.hasOwn(values, field) ? values[field] : d[field]);
 }
 
 export interface Built {
