@@ -10,6 +10,7 @@
 import { imageBytes, type ObjectInfo, type Shape } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { withWasm } from "./formatWasm.ts";
+import { hasClearPixels } from "@rodeo.build/psd/clearScan";
 import { pngPalette, smallest } from "./pngQuantise.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -221,8 +222,7 @@ function mayBeClear(b: Uint8Array): boolean {
 function hasClear(g: CanvasRenderingContext2D, width: number, height: number): boolean {
   const band = Math.max(1, Math.floor(4_000_000 / Math.max(1, width)));
   for (let y = 0; y < height; y += band) {
-    const px = g.getImageData(0, y, width, Math.min(band, height - y)).data;
-    for (let i = 3; i < px.length; i += 4) if (px[i] < 255) return true;
+    if (hasClearPixels(g.getImageData(0, y, width, Math.min(band, height - y)).data)) return true;
   }
   return false;
 }
