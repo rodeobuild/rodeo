@@ -529,6 +529,24 @@ fn wall_for_2021(body: &[u8]) -> R<Option<Vec<u8>>> {
     default_style(body, &WALL_2022, &WALL_2021)
 }
 
+// symbol definitions (16) and plug-in objects (86), 2022 to 2021: the 2022 body cut to the 2021 length with two flag
+// bytes zeroed (yearExport.ts's symbolFor2021 and pluginFor2021)
+fn cut_and_clear(body: &[u8], from: usize, to: usize, clear: usize) -> R<Option<Vec<u8>>> {
+    if body.len() != from {
+        return Ok(None);
+    }
+    let mut out = body[..to].to_vec();
+    out[clear] = 0;
+    out[clear + 1] = 0;
+    Ok(Some(out))
+}
+fn symbol_for_2021(body: &[u8]) -> R<Option<Vec<u8>>> {
+    cut_and_clear(body, 356, 266, 252)
+}
+fn plugin_for_2021(body: &[u8]) -> R<Option<Vec<u8>>> {
+    cut_and_clear(body, 378, 280, 264)
+}
+
 type Rule = fn(&[u8]) -> R<Option<Vec<u8>>>;
 
 const STYLES: [u8; 3] = [102, 107, 127];
@@ -574,8 +592,10 @@ fn rule_of(year: i64, ty: u8) -> Option<Rule> {
             127 => Some(roof_for_2022),
             _ => None,
         },
-        // 2021: the default wall style only
+        // 2021: symbol definitions, plug-in objects and the default wall style
         2021 => match ty {
+            16 => Some(symbol_for_2021),
+            86 => Some(plugin_for_2021),
             102 => Some(wall_for_2021),
             _ => None,
         },
@@ -589,7 +609,7 @@ const UNDETERMINED: [(i64, &[(u8, &str)]); 6] = [
     (2025, &[(68, "wall")]),
     (2023, &[(68, "wall")]),
     (2022, &[(68, "wall"), (16, "symbol definition"), (86, "plug-in object"), (19, "material")]),
-    (2021, &[(68, "wall"), (16, "symbol definition"), (86, "plug-in object"), (19, "material"), (107, "slab style"), (127, "roof style"), (43, "view settings")]),
+    (2021, &[(68, "wall"), (19, "material"), (107, "slab style"), (127, "roof style"), (43, "view settings")]),
     (
         2020,
         &[(3, "type 3 record"), (16, "symbol definition"), (31, "layer"), (43, "view settings"), (54, "symbol library"), (57, "class list"), (65, "type 65 record"), (69, "component list"), (78, "type 78 record"), (84, "solid"), (86, "plug-in object"), (122, "viewport")],
