@@ -630,7 +630,13 @@ impl<'r, 'a> Reader<'r, 'a> {
         let d = o.data;
         let fr = frame_for(d, true)?;
         let q = fr.f + fr.s;
-        let id = if fr.version == 21 { id_of_21(d) } else { id_at(d, q + 0x77, fr.block_end)? };
+        let id = if fr.is22 {
+            fr.id22.clone().unwrap_or_default()
+        } else if fr.version == 21 {
+            id_of_21(d)
+        } else {
+            id_at(d, q + 0x77, fr.block_end)?
+        };
         let x = read_f64(d, q + 0x26)?;
         let y = read_f64(d, q + 0x2e)?;
         let angle = read_f64(d, q + 0x36)?;
@@ -652,11 +658,13 @@ impl<'r, 'a> Reader<'r, 'a> {
             Some(u) => (u.file_name.as_slice(), u.name.as_slice()),
             None => (&[], &[]),
         };
-        let step_of_21 = fr.version == 21 && owner.is_some_and(|(k, _)| k == "stair part") && is_stair_step_21(file_name);
-        if fr.version == 21 && !step_of_21 && (owner.is_some() || excluded_21(name)) {
+        // (an Archicad 22 element is placed as 25 to 29's are: its markers and parts are kept, see layout_22_of)
+        let legacy21 = fr.version == 21 && !fr.is22;
+        let step_of_21 = legacy21 && owner.is_some_and(|(k, _)| k == "stair part") && is_stair_step_21(file_name);
+        if legacy21 && !step_of_21 && (owner.is_some() || excluded_21(name)) {
             return Ok(None);
         }
-        if fr.version == 21 && is_stair_step_21(file_name) && x == 0.0 && y == 0.0 && z == 0.0 {
+        if legacy21 && is_stair_step_21(file_name) && x == 0.0 && y == 0.0 && z == 0.0 {
             return Ok(None);
         }
         let stair_story = match owner {

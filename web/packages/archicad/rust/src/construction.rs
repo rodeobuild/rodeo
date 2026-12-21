@@ -530,7 +530,7 @@ fn header_at(d: &[u8], p: i64, f: &Frame, is_wall: bool) -> Option<Header> {
 /// m bytes and a u32; in 28 the u32 m and m bytes; it is looked for over a few bytes.
 pub fn header_of(d: &[u8], is_wall: bool, is_slab: bool) -> R<Header> {
     let f = frame_of(d).ok_or_else(|| "no frame".to_string())?;
-    if f.version == 21 {
+    if f.version == 21 || f.version == 22 {
         return header_21(d, &f, is_wall, is_slab);
     }
     let mut p = f.at;
@@ -576,7 +576,7 @@ pub fn header_21(d: &[u8], f: &Frame, is_wall: bool, is_slab: bool) -> R<Header>
         _ => return Err("no Archicad 21 wall ID".to_string()),
     };
     Ok(Header {
-        version: 21,
+        version: f.version,
         layer: u16(d, p + 1) as i64,
         story: sign16(u16(d, p + 3)),
         id: s.text,
@@ -836,6 +836,9 @@ pub fn read_wall(o: &Object, by_guid: &ByGuid) -> R<Wall> {
     if h.version == 21 {
         return read_wall_21(o, &h, by_guid);
     }
+    if h.version == 22 {
+        return read_wall_22(o, &h, by_guid);
+    }
     let e = h.end;
     let end = h.frame.end;
     need(e + 0xe9 + 30 < end, "short wall")?;
@@ -1015,6 +1018,93 @@ pub fn read_wall_21(o: &Object, h: &Header, by_guid: &ByGuid) -> R<Wall> {
     })
 }
 
+/// An Archicad 22 wall (readWall22): the fields at the offsets the TypeScript reader documents (a public Archicad 22 save against its 26 twin,
+/// 76 walls by GUID). Attributes are u16 indices here (26 has 01 00 + i32), there is no 41-byte block, and the flip byte
+/// is at E+0xc7. The reference offset is read only where it is plausible; the one wall whose reference fields sit
+/// elsewhere reads them as 0.
+pub fn read_wall_22(o: &Object, h: &Header, by_guid: &ByGuid) -> R<Wall> {
+    let d = o.data;
+    let e = h.end;
+    need(e + 0xcf <= h.frame.end, "short Archicad 22 wall")?;
+    let begin = pt2(d, e)?;
+    let end_pt = pt2(d, e + 16)?;
+    let surface = |k: i64| Overridable { index: u16(d, e + 0x38 + 2 * k) as i64, overridden: ne0(d, e + 0x3e + k) };
+    let thickness = f(d, e + 0x41)?;
+    let end_thickness = f(d, e + 0x49)?;
+    let arc_angle = f(d, e + 0x61)?;
+    let top_offset = f(d, e + 0x7d)?;
+    let height = f(d, e + 0x85)?;
+    let bottom_offset = f(d, e + 0x8d)?;
+    let profile_type = u16(d, e + 0xa0) as i64;
+    let slant_alpha = f(d, e + 0xa2)?;
+    let slant_beta = f(d, e + 0xaa)?;
+    let kind = u16(d, e + 0xbb);
+    let building_material = u16(d, e + 0xbd) as i64;
+    let composite = u16(d, e + 0xbf) as i64;
+    let flipped = ne0(d, e + 0xc7);
+    let ref_loc = i32(d, e + 0xd3) as i64;
+    let ref_off = f(d, e + 0xd7)?;
+    let plausible = ref_off.abs() < 1e3 && (ref_off == 0.0 || ref_off.abs() > 1e-6);
+    let reference_location = if plausible && (0..=10).contains(&ref_loc) { ref_loc } else { 0 };
+    let reference_offset = if plausible { ref_off } else { 0.0 };
+    need(finite(&[begin.x, begin.y, end_pt.x, end_pt.y, thickness, end_thickness, arc_angle, top_offset, height, bottom_offset, slant_alpha, slant_beta]), "Archicad 22 wall numbers")?;
+    let outside = if flipped { -reference_offset } else { reference_offset };
+    let faces = Faces {
+        outside,
+        inside_begin: outside + if flipped { thickness } else { -thickness },
+        inside_end: outside + if flipped { end_thickness } else { -end_thickness },
+    };
+    let centre = arc_centre(begin, end_pt, arc_angle);
+    let ind = linked_first(&h.links, &LINK_TOP_INDIRECTION).and_then(|g| by_guid.get(&g).copied());
+    let top_floor = match ind {
+        Some(data) => linked_first(&links_of(data), &LINK_INDIRECTION_FLOOR),
+        None => None,
+    };
+    let structure = match kind {
+        1 => Some("basic"),
+        2 => Some("composite"),
+        3 => Some("profile"),
+        _ => None,
+    };
+    let profile_object = linked_first(&h.links, &LINK_WALL_PROFILE);
+    let profile_parts = match profile_object.and_then(|p| by_guid.get(&p).copied()) {
+        Some(data) => segment_profile_parts(data)?,
+        None => Vec::new(),
+    };
+    let openings = [linked(&h.links, &LINK_DOOR), linked(&h.links, &LINK_WINDOW)].concat();
+    Ok(Wall {
+        base: base_of(&o.guid, h),
+        begin,
+        end: end_pt,
+        arc_angle,
+        centre,
+        thickness,
+        end_thickness,
+        bottom_offset,
+        height,
+        top_offset,
+        top_floor,
+        reference_location,
+        reference_offset,
+        flipped,
+        faces,
+        profile_type,
+        slant_alpha,
+        slant_beta,
+        structure,
+        building_material,
+        composite,
+        profile_object,
+        profile_parts,
+        surfaces: [surface(0), surface(1), surface(2)],
+        footprint: None,
+        box3: None,
+        openings,
+        gables: h.gables.clone(),
+        polygon: None,
+    })
+}
+
 // ---- slabs ------------------------------------------------------------------------------------------------------
 
 /// A slab (class Ceil), read from its object (readSlab).
@@ -1023,6 +1113,9 @@ pub fn read_slab(o: &Object) -> R<Slab> {
     let h = header_of(d, false, true)?;
     if h.version == 21 {
         return read_slab_21(o, &h);
+    }
+    if h.version == 22 {
+        return read_slab_22(o, &h);
     }
     let e = h.end;
     let end = h.frame.end;
@@ -1093,6 +1186,49 @@ pub fn read_slab_21(o: &Object, h: &Header) -> R<Slab> {
         surface_side: None,
         edges: Vec::new(),
         box3: None,
+    })
+}
+
+/// An Archicad 22 slab (readSlab22; a public Archicad 22 save against its 26 twin, the one slab by GUID): level, reference plane, offset from
+/// the top and thickness as in 26; the top surface (flag at +0x1b, u16 index at +0x1c), the bottom (flag at +0x20, u16
+/// at +0x21); the structure (u16 at +0x2f), the building material (u16 at +0x31) and the composite (u16 at +0x33); the
+/// outline is the first Polygon2D after +0x23. Its edge records are not decoded yet: no edges, no side surface.
+pub fn read_slab_22(o: &Object, h: &Header) -> R<Slab> {
+    let d = o.data;
+    let e = h.end;
+    let level = f(d, e)?;
+    let reference_plane = byte(d, e + 8) as i64;
+    let offset_from_top = f(d, e + 9)?;
+    let thickness = f(d, e + 0x11)?;
+    need(finite(&[level, offset_from_top, thickness]) && thickness > 0.0, "Archicad 22 slab numbers")?;
+    let top = Overridable { index: u16(d, e + 0x1c) as i64, overridden: ne0(d, e + 0x1b) };
+    let bottom = Overridable { index: u16(d, e + 0x21) as i64, overridden: ne0(d, e + 0x20) };
+    let kind = u16(d, e + 0x2f);
+    let building_material = u16(d, e + 0x31) as i64;
+    let composite = u16(d, e + 0x33) as i64;
+    let outline = find_polygon(d, e + 0x23, h.frame.end, 256);
+    need(outline.is_some(), "no Archicad 22 slab outline")?;
+    let outline = outline.unwrap();
+    Ok(Slab {
+        base: base_of(&o.guid, h),
+        level,
+        reference_plane,
+        offset_from_top,
+        thickness,
+        top: level + offset_from_top,
+        outline: outline.polygon,
+        structure: match kind {
+            1 => Some("basic"),
+            2 => Some("composite"),
+            _ => None,
+        },
+        building_material,
+        composite,
+        surface_top: top,
+        surface_bottom: bottom,
+        surface_side: None,
+        edges: Vec::new(),
+        box3: box_at(d, h.frame.end - 49),
     })
 }
 

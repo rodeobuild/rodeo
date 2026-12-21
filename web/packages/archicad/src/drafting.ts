@@ -400,7 +400,14 @@ export function frameOf(d: Uint8Array): { gen: Gen; D: number; drawnVersion: num
 function headerFits(d: Uint8Array, k: number, gen: Gen): boolean {
   if (k + 0x24 > d.length) return false;
   const order = d[k];
-  if (order < 1 || order > 40 || u16(d, k + 1) !== 1 || u32(d, k + 3) > 65535) return false;
+  if (order < 1 || order > 40) return false;
+  // Archicad 22 keeps its layer as a u16 at +1 and its story as a u16 at +3 (no 01 00 and no i32 there), with its
+  // "01 00" marker at +0x0d
+  if (gen === 22) {
+    const story22 = (u16(d, k + 3) << 16) >> 16;
+    return u16(d, k + 0xd) === 1 && story22 >= -100 && story22 <= 1000;
+  }
+  if (u16(d, k + 1) !== 1 || u32(d, k + 3) > 65535) return false;
   const story = (u16(d, k + 7) << 16) >> 16;
   if (story < -100 || story > 1000) return false;
   return gen === 25 ? u16(d, k + 0xf) === 1 && u16(d, k + 0x15) === 1 : u16(d, k + 0xb) === 1;
@@ -434,7 +441,16 @@ function headerOf(d: Uint8Array, expect: (gen: Gen) => number): Header | null {
       }
     if (h < 0) return null;
   }
-  return { gen: f.gen, D: f.D, at: h, order: d[h], layer: i32(d, h + 3), story: (u16(d, h + 7) << 16) >> 16, c: h + (f.gen === 25 ? 0x1f : 0x15), drawnVersion: f.drawnVersion };
+  return {
+    gen: f.gen,
+    D: f.D,
+    at: h,
+    order: d[h],
+    layer: f.gen === 22 ? u16(d, h + 1) : i32(d, h + 3),
+    story: (u16(d, h + (f.gen === 22 ? 3 : 7)) << 16) >> 16,
+    c: h + (f.gen === 25 ? 0x1f : f.gen === 22 ? 0x17 : 0x15),
+    drawnVersion: f.drawnVersion,
+  };
 }
 
 const atDrawn = (gen: Gen): number => (gen === 29 ? 28 : 0);
@@ -630,7 +646,7 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
       story: h && (ownerKind === "floorPlan" || owner === null) ? h.story : null,
       layer: h ? h.layer : null,
       order: h ? h.order : null,
-      sequence: h ? u32(d, h.gen === 25 ? h.at + 0x1b : h.at + 0x11) : null,
+      sequence: h ? u32(d, h.gen === 25 ? h.at + 0x1b : h.gen === 22 ? h.at + 0x13 : h.at + 0x11) : null,
       owner,
       ownerKind,
       floor: linkTo(links, K_FLOOR),
@@ -655,7 +671,8 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
 
   // the drawn part is version 3 in Archicad 25 and 4 in 26 (seen on Line and PolyLine; Arc and Spline share
   // the part, no 26 file with them seen); 26 has 27's 28 bytes before g
-  const drawnGeometry = (x: Common): number => x.h.c + (x.h.gen === 25 && x.h.drawnVersion < 4 ? 0x18 : 0x34);
+  // (Archicad 22's drawn part is 0x14 past c: its lines decode to the bit against 23's, 5 of 5)
+  const drawnGeometry = (x: Common): number => x.h.c + (x.h.gen === 22 ? 0x14 : x.h.gen === 25 && x.h.drawnVersion < 4 ? 0x18 : 0x34);
   const penAndType = (x: Common): { pen: number; lineType: number } => {
     const d = x.w.d;
     need(u16(d, x.h.c + 4) === 1);
@@ -791,7 +808,9 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
       const p = dimPoints.get(l.target);
       if (p) points.push(p);
     }
-    return { ...x.placement, linePoint: x.w.pt(x.h.c + 1), direction: x.w.pt(x.h.c + 0x11), points };
+    // the direction is 2 bytes later in a dimension whose header sits at its frame's D (Archicad 22 and 23: its
+    // unit direction decodes to (1, 0) there, as in 26 and 24, where the header is 8 bytes on and it's at c+0x11)
+    return { ...x.placement, linePoint: x.w.pt(x.h.c + 1), direction: x.w.pt(x.h.c + (x.h.at === x.h.D ? 0x13 : 0x11)), points };
   });
 
   const levels = new Map<string, number>();

@@ -102,9 +102,15 @@
 // attached to another element (a stair, a slab edge); and segments, whose patterns own posts,
 // panels, balusters and rails, gathered here as children by class.
 
-import { segmentProfileParts, type ArchicadProfilePart } from "./attributes.ts";
+import { segmentProfileParts, segmentProfileParts22, type ArchicadProfilePart } from "./attributes.ts";
 import { chainLayout, f64, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
 import { internals as construction } from "./construction.ts";
+
+/** Archicad 22's beam and column segment classes (hex as stored); they exist in 22 only. */
+const SEGMENT_22_BEAM = "f124e67ee15f824b8b1808f78647a7f3";
+const SEGMENT_22_COLUMN = "1e1c4c304e7d2e4893c94e27efad60fe";
+/** The link from an Archicad 22 beam or column to its segments (the one 26 keeps as a72c76d5 or 21864427). */
+const LINK22_SEGMENT = "32763ee6fd0e2d418077d3f3906b638a";
 
 /** Class GUIDs (hex as stored) of the classes this module reads. */
 const CLASS = {
@@ -151,6 +157,9 @@ const CLASS = {
   handrailConnection: "d4c915efc6a0c04b868eeb4b2625f50d",
   railingFinish: "353fe43af262bd478ee24e93d8c070cb",
   floorIndirection: "4d04d664e803ec42bd568813cc6481cb",
+  /** Archicad 22's beam and column segments (these two classes exist in 22 only) */
+  segment22Beam: "f124e67ee15f824b8b1808f78647a7f3",
+  segment22Column: "1e1c4c304e7d2e4893c94e27efad60fe",
 } as const;
 
 const NAME: Readonly<Record<string, string>> = {
@@ -668,6 +677,13 @@ function segmentAttributes(d: Uint8Array, f: Frame): { material: number | null; 
 function readSegment(guid: string, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>): AssemblySegment | null {
   const o = byGuid.get(guid);
   if (!o) return null;
+  // Archicad 22's beam and column segments (classes found only in 22) keep their hatches in their own data, with no
+  // frame, no shape and no profile link: their section is that profile, its number not located
+  const cls = hex(o.data, 0, 16);
+  if (cls === SEGMENT_22_BEAM || cls === SEGMENT_22_COLUMN) {
+    const parts = segmentProfileParts22(o.data);
+    return { guid, section: parts.length ? { kind: "profile", profileObject: null, profile: null, parts } : null, bounds: null, material: null, surface: null };
+  }
   const f = frameOf(o.data);
   if (!f) {
     bump(problems, hex(o.data, 0, 16));
@@ -712,9 +728,62 @@ function readSegment(guid: string, byGuid: ReadonlyMap<string, ArchicadObject>, 
   return { guid, section, bounds, material, surface };
 }
 
+/**
+ * The ID of an Archicad 22 beam or column: the UTF-16 string at +35 (its 01 00 and u32 count, as a wall's header has
+ * it), or "" when the count is 0 (the beams). Layer and story are as in every header (u16 at +1, i16 at +3).
+ */
+function id22(d: Uint8Array, at: number, to: number): { id: string; layer: number; story: number } | null {
+  if (at + 41 > to || u16(d, at + 35) !== 1) return null;
+  const s = utf16At(d, at + 35);
+  if (!s || s.end > to || s.text.length > 1000) return null;
+  return { id: s.text, layer: u16(d, at + 1), story: (u16(d, at + 3) << 16) >> 16 };
+}
+
+/**
+ * An Archicad 22 beam (2026-12-21, a public Archicad 22 save against its 26 twin, the 11 beams by GUID): the 25 reader's
+ * geometry fields at E+9 (level), E+0x11 and E+0x19 (begin), E+0x21 and E+0x29 (end), E+0x31 (arc) and E+0x61 (slant),
+ * with E = the class data start + 82 (the level, begin and end match 26 in all 11 beams at that E). Its ID is the
+ * empty string at +35 in every beam; the 3D cache (the anchor and the axis) is not located in 22, so the axis is null
+ * and the anchor 0. Its segments read as in 25 (their attribute references are not located in 22 either).
+ */
+function readBeam22(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>, f: Frame): Beam | null {
+  const d = o.data;
+  const hdr = id22(d, f.at, f.end);
+  const e = f.at + 82;
+  if (!hdr || e + 0x69 > f.end) return null;
+  const level = f64(d, e + 9);
+  const begin = { x: f64(d, e + 0x11), y: f64(d, e + 0x19) };
+  const end = { x: f64(d, e + 0x21), y: f64(d, e + 0x29) };
+  const arc = f64(d, e + 0x31);
+  const slant = f64(d, e + 0x61);
+  if (!finite(level, begin.x, begin.y, end.x, end.y, arc, slant)) return null;
+  const links = linksOf(d);
+  const segments: AssemblySegment[] = [];
+  for (const g of linked(links, LINK22_SEGMENT)) {
+    const s = readSegment(g, byGuid, problems);
+    if (s) segments.push(s);
+  }
+  return {
+    guid: o.guid,
+    story: hdr.story,
+    layer: hdr.layer,
+    id: hdr.id,
+    floor: floorOf(links),
+    begin,
+    end,
+    level,
+    slant,
+    arc,
+    anchor: 0,
+    axis: null,
+    segments,
+  };
+}
+
 function readBeam(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>): Beam | null {
   const d = o.data;
   const f = frameOf(d);
+  if (f?.version === 22) return readBeam22(o, byGuid, problems, f);
   const start = f && elementStart(d, f, true);
   if (!f || !start || start.anchor === null) return null;
   const h = headerAt(d, start.header, f.end, f.version, 3);
@@ -751,10 +820,58 @@ function readBeam(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
   };
 }
 
+/**
+ * An Archicad 22 column (a public Archicad 22 save against its 26 twin: the 2 columns both files have, by GUID; the other 10 of 22's 12
+ * are not in 26 at all). The header is a wall's (the ID at +35, "!!" in all 12; layer 403, story 0). The class data after
+ * it, at E = class data start + 97 (the top offset at E+4, as 26's +4, is -4.1 in both twins; the stored height at E+0xc,
+ * the bottom offset at E+0x14, the slant direction at E+0x1c), are 25's fields moved: origin at E+0x2c and E+0x34 (26's
+ * +0x24, +0x2c), slant at E+0x5f (26's +0x4f). Its rotation (0 in both twins) is not located in 22, so it reads as 0.
+ * The 3D cache is not located, so the axis and height are null.
+ */
+function readColumn22(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>, f: Frame): Column | null {
+  const d = o.data;
+  const hdr = id22(d, f.at, f.end);
+  const e = f.at + 97;
+  if (!hdr || e + 0x67 > f.end) return null;
+  const topOffset = f64(d, e + 4);
+  const storedHeight = f64(d, e + 0xc);
+  const bottomOffset = f64(d, e + 0x14);
+  const slantDirection = f64(d, e + 0x1c);
+  const origin = { x: f64(d, e + 0x2c), y: f64(d, e + 0x34) };
+  const slant = f64(d, e + 0x5f);
+  if (!finite(topOffset, storedHeight, bottomOffset, slantDirection, origin.x, origin.y, slant)) return null;
+  const links = linksOf(d);
+  const segments: AssemblySegment[] = [];
+  for (const g of linked(links, LINK22_SEGMENT)) {
+    const s = readSegment(g, byGuid, problems);
+    if (s) segments.push(s);
+  }
+  return {
+    guid: o.guid,
+    story: hdr.story,
+    layer: hdr.layer,
+    id: hdr.id,
+    floor: floorOf(links),
+    origin,
+    bottomOffset,
+    topOffset,
+    topFloor: indirectFloor(links, LINK.columnTop, byGuid),
+    storedHeight,
+    height: null,
+    rotation: 0,
+    slant,
+    slantDirection,
+    axis: null,
+    anchor: 0,
+    segments,
+  };
+}
+
 function readColumn(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>): Column | null {
   const d = o.data;
   const f = frameOf(d);
   if (f?.version === 21) return readColumn21(o, byGuid);
+  if (f?.version === 22) return readColumn22(o, byGuid, problems, f);
   const start = f && elementStart(d, f, true);
   if (!f || !start || start.anchor === null) return null;
   const h = headerAt(d, start.header, f.end, f.version, 3);

@@ -154,10 +154,13 @@ pub fn utf16_at(d: &[u8], o: i64) -> Option<Utf16> {
     Some(Utf16 { text, end })
 }
 
-/// Which Archicad's layout an object's class data follows (objects.ts's chainLayout): 25, 27, 28 or 29.
+/// Which Archicad's layout an object's class data follows (objects.ts's chainLayout): 22, 25, 27, 28 or 29.
 pub fn chain_layout(d: &[u8], p: i64, end: i64) -> u32 {
     if byte(d, p - 6) == 0x83 {
         return 29;
+    }
+    if byte(d, p - 6) == 0x81 {
+        return 22;
     }
     let before: i64 = if p >= 8 { u16(d, p - 8) as i64 } else { -1 };
     if before == 4 {

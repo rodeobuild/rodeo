@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T12:50:00Z",
+    "archicad-22-24",
+    "Archicad 22, 23 and 24 projects",
+    `Projects saved by Archicad 23 and 24 now open, with their walls, slabs, openings, beams, columns, objects and drafting.
+- Archicad 22 projects open with their walls, slabs, openings, beams, objects and drafting. Some of their columns aren't read yet.
+- A project saved by a trial copy of Archicad says so when it won't open: Archicad locks those to the computer that saved them.`,
+    "building",
+  ),
+  release(
     "2026-12-21T12:46:00Z",
     "agents-chat-carries-on",
     "AI chats that carry on",

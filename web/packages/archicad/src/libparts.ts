@@ -473,6 +473,10 @@ interface Frame {
   readonly s: number;
   readonly blockEnd: number;
   readonly links: Links;
+  /** an Archicad 22 element read by frame21's layout (its layer and its owner links are 22's, see layout22Of) */
+  readonly is22?: true;
+  /** an Archicad 22 Symb's ID (its u16-length string at chain end + 27, see layout22Of) */
+  readonly id22?: string;
 }
 
 function frameOf(d: Uint8Array): Frame {
@@ -551,9 +555,45 @@ function frame21(d: Uint8Array, kind: "symb" | "door"): Frame | null {
   // an element with no ID string keeps the 8-character base, as before
   const id = idSpan21(d);
   if (id && id.end > first) return null;
-  const q = id ? id.end - 16 : kind === "symb" ? 89 : 93;
+  const l22 = layout22Of(d);
+  // an Archicad 22 Symb with a string of two or more characters near its chain end (a grid marker's "Ось", a free
+  // object's ID) takes Archicad 21's field base from it; the others (an empty or one-character ID) from their length
+  const inWindow = l22 && id && id.end - 16 >= l22.e + 11 && id.end - 16 <= l22.e + 40;
+  const q = l22 && kind === "symb" ? (inWindow ? id.end - 16 : l22.q) : id ? id.end - 16 : kind === "symb" ? 89 : 93;
   const blockEnd = kind === "symb" ? first : first - 116;
-  return { layer: u16(d, kind === "symb" ? 61 : 62), version: 21, f: q, s: 0, blockEnd, links };
+  return {
+    layer: l22?.layer ?? u16(d, kind === "symb" ? 61 : 62),
+    version: 21,
+    f: q,
+    s: 0,
+    blockEnd,
+    links,
+    ...(l22 ? { is22: true as const, id22: inWindow ? id.text : l22.id } : {}),
+  };
+}
+
+/**
+ * An Archicad 22 element's layout from its class chain's end e (the chain of 22 has base byte 0x81; null otherwise):
+ * the layer is the u16 at e + 1 (the element's order byte is at e, as in drafting.ts's 22 header; 21 keeps the layer at 61
+ * or 62). A Symb's ID is a u16 length L and L UTF-16 characters at e + 27, and its fields follow it: the field base is
+ * e + 13 + 2L, so x is at e + 51 + 2L, y 8 bytes on, angle 16 on (found with zzsymb22.check.ts: the 255 test_22 Symbs
+ * agree with test_26's positions; the 2 markers with an empty ID at +51, the "!" one at +53, the rest at +57).
+ */
+function layout22Of(d: Uint8Array): { layer: number; e: number; id: string; q: number } | null {
+  for (let at = 39; at <= 120 && at + 18 <= d.length; at++) {
+    let same = true;
+    for (let i = 0; i < 16 && same; i++) same = d[at + i] === d[i];
+    if (!same) continue;
+    if (chainLayout(d, at, d.length) !== 22) return null;
+    const e = at + 18 + 2 * u16(d, at + 16);
+    if (e + 29 > d.length) return null;
+    const n = u32(d, e + 25);
+    if (n > 64 || e + 29 + 2 * n > d.length) return null;
+    let id = "";
+    for (let i = 0; i < n; i++) id += String.fromCharCode(u16(d, e + 29 + 2 * i));
+    return { layer: u16(d, e + 1), e, id, q: e + 13 + 2 * n };
+  }
+  return null;
 }
 
 /** The frame of an element: Archicad 25 to 29's, or Archicad 21's when those don't read it. */
@@ -734,10 +774,13 @@ function referenceOf(d: Uint8Array): LibPartReference & { readonly links: Links 
   const c = new Cursor(d, OBJECT_DATA);
   if (c.u16() !== 1) throw new Error("not a library part reference");
   c.skip(10);
+  // the last u16 of those 10 bytes is 2 from Archicad 24 on and 1 in 23, whose reference has no name string: the name
+  // is the file name without ".gsm" (as in 24 and 26 for all 257 references of a 23 and a 26 file)
+  const named = u16(d, OBJECT_DATA + 10) !== 1;
   const main = c.at;
   c.skip(32);
   const fileName = c.utf16();
-  const name = c.utf16();
+  const name = named ? c.utf16() : fileName.replace(/\.gsm$/i, "");
   const subtype = c.at;
   c.skip(32);
   const library = c.utf16();
@@ -1240,7 +1283,7 @@ export function readLibParts(objects: ObjectsByClass): LibParts {
         const d = o.data;
         const fr = frameFor(d, "symb");
         const q = fr.f + fr.s;
-        const id = fr.version === 21 ? idOf21(d) : idAt(d, q + 0x77, fr.blockEnd);
+        const id = fr.is22 ? (fr.id22 ?? "") : fr.version === 21 ? idOf21(d) : idAt(d, q + 0x77, fr.blockEnd);
         const [x, y, angle, z, a, b] = [0x26, 0x2e, 0x36, 0x3e, 0x46, 0x4e].map((k) => f64(d, q + k));
         finite(x, y, angle, z, a, b);
         const base = placed(o, fr, LINK.objectStory, [LINK.objectPart, LINK.openingPart], cls === CLASS.light ? "lamp" : "object");
@@ -1254,10 +1297,12 @@ export function readLibParts(objects: ObjectsByClass): LibParts {
         }
         // Archicad 21 places only the free objects: the owned parts and markers are left to their own decoders. A stair's
         // tread and riser are the exception: the 21 stair has no tread elements of its own, so its step parts are placed here.
-        const stepOf21 = fr.version === 21 && owner?.kind === "stair part" && STAIR_STEP_21.test(base.libPart?.fileName ?? "");
-        if (fr.version === 21 && !stepOf21 && (owner || EXCLUDED_21.test(base.libPart?.name ?? ""))) continue;
+        // (an Archicad 22 element is placed as 25 to 29's are: its markers and parts are kept, see layout22Of)
+        const legacy21 = fr.version === 21 && !fr.is22;
+        const stepOf21 = legacy21 && owner?.kind === "stair part" && STAIR_STEP_21.test(base.libPart?.fileName ?? "");
+        if (legacy21 && !stepOf21 && (owner || EXCLUDED_21.test(base.libPart?.name ?? ""))) continue;
         // a stair's spare tread and riser (two of each in the sample) stand at the plan origin, unused, as in Archicad 25
-        if (fr.version === 21 && STAIR_STEP_21.test(base.libPart?.fileName ?? "") && x === 0 && y === 0 && z === 0) continue;
+        if (legacy21 && STAIR_STEP_21.test(base.libPart?.fileName ?? "") && x === 0 && y === 0 && z === 0) continue;
         // a 21 step part's own Symb carries no story link: it takes its stair's story (the stair holds the objectStory link)
         const stairStory = stepOf21 && owner ? storyOfReferee(owner.guid) : null;
         const obj: PlacedObject = {
