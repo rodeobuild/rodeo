@@ -120,4 +120,15 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     }
 }
 
-rodeo_format::exports!(call);
+/// The fast lane (rodeo_format::wasm::fast_call, 2026-12-21): the operations whose input and answer are a few numbers. Each
+/// module's fast gives the same values as its general operation (it calls the same function), or false for an input it has
+/// no fast form for, which the TypeScript then reads through the general call or its own body.
+pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match op / 100 {
+        41 => space_figures::fast(op % 100, input, out),
+        42 => write_shapes::fast(op % 100, input, out),
+        _ => false,
+    }
+}
+
+rodeo_format::exports!(call, fast);

@@ -10,6 +10,7 @@ import type { Body, Placement } from "@rodeo.build/vwx/building";
 import { joinHoles } from "@rodeo.build/geom/surfaceBooleans";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
+import { faceAt } from "./kit.ts";
 
 /** A texture's three numbers as the writer reads them: its width, height and rotation (degrees). */
 export interface TextureSize {
@@ -78,6 +79,25 @@ export function areasOf(bodies: readonly Body[]): number[] {
     total += b.xyz.length;
     faces += b.starts.length;
   }
+  // the fast lane (op 4201): the body count, each body's counts, its starts (offset) and the numbers joined, in one buffer
+  const B = bodies.length;
+  const fastIn = new Float64Array(1 + 2 * B + faces + total);
+  fastIn[0] = B;
+  {
+    let xo = 0;
+    let so = 0;
+    const base = 1 + 2 * B;
+    bodies.forEach((b, j) => {
+      fastIn[1 + 2 * j] = b.starts.length;
+      fastIn[2 + 2 * j] = b.xyz.length;
+      for (let i = 0; i < b.starts.length; i++) fastIn[base + so + i] = b.starts[i] + xo;
+      fastIn.set(b.xyz, base + faces + xo);
+      xo += b.xyz.length;
+      so += b.starts.length;
+    });
+  }
+  const fastOut = new Float64Array(B);
+  if (wasm.fastInto(4201, fastIn, fastOut) === B) return Array.from(fastOut);
   const xyz = new Float64Array(total);
   const starts = new Float64Array(faces);
   // each body's count of starts and of numbers, so the module reads past a body's end as the TypeScript does
@@ -126,9 +146,39 @@ export function boxUvsTs(face: readonly number[], texture: TextureSize): number[
 
 /** Each face of a body placed on its texture (boxUvsTs per face), one call to building.wasm (op 4202) for the body. */
 export function boxUvsOf(body: Body, texture: TextureSize): number[][] {
+  const S = body.starts.length;
+  if (S < 2) return [];
+  const X = body.xyz.length;
+  // each face's count of numbers, as the subarray gives it (a start past the numbers stops at them)
+  const lens: number[] = [];
+  for (let i = 0; i + 1 < S; i++) lens.push(Math.max(0, Math.min(body.starts[i + 1]!, X) - Math.min(body.starts[i]!, X)));
+  // the fast lane (op 4202): the texture's three numbers, the count of starts, the starts, then the numbers
+  if (wasm.inUse()) {
+    const fastIn = new Float64Array(4 + S + X);
+    fastIn[0] = texture.width;
+    fastIn[1] = texture.height;
+    fastIn[2] = texture.rotation;
+    fastIn[3] = S;
+    fastIn.set(body.starts, 4);
+    fastIn.set(body.xyz, 4 + S);
+    const fastOut = new Float64Array(2 * X);
+    if (wasm.fastInto(4202, fastIn, fastOut) >= 0) {
+      // the uvs come one face after another, two numbers a corner, so each face's share is its corners (floor(length / 3)) times 2
+      let at = 0;
+      const res: number[][] = [];
+      for (let i = 0; i + 1 < S; i++) {
+        const share = Math.floor(lens[i]! / 3) * 2;
+        res.push(faceAt(fastOut, at, share));
+        at += share;
+      }
+      return res;
+    }
+  }
   const faces: number[][] = [];
-  for (let i = 0; i + 1 < body.starts.length; i++) faces.push(Array.from(body.xyz.subarray(body.starts[i], body.starts[i + 1])));
-  if (!faces.length) return [];
+  for (let i = 0; i + 1 < S; i++) {
+    const from = Math.min(body.starts[i]!, X);
+    faces.push(faceAt(body.xyz, from, lens[i]!));
+  }
   const out = wasm.call(4202, [body.xyz, Float64Array.from(body.starts), Float64Array.from([texture.width, texture.height, texture.rotation])]);
   if (out === NO_WASM) return faces.map((f) => boxUvsTs(f, texture));
   const flat = out as number[];

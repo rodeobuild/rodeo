@@ -28,8 +28,27 @@ export function roomFiguresTs(ring: readonly Pt[]): RoomFigures {
   return { area: ringAreaTs(ring), perimeter, length: Math.max(across, up), width: Math.min(across, up) };
 }
 
-/** A room's figures from its ring (spaces.ts's figuresOf): one call to building.wasm (op 4101). */
+/** The fast lane's input buffers, one per length (made once each, then reused: no array per call): the ring's corners as x, y pairs after `lead` numbers, the handle for labelPoint. */
+const fastBufs: Float64Array[] = [];
+function ringIn(ring: readonly Pt[], lead: 0 | 2, hx = 0, hy = 0): Float64Array {
+  const n = lead + ring.length * 2;
+  const a = (fastBufs[n] ??= new Float64Array(n));
+  if (lead === 2) {
+    a[0] = hx;
+    a[1] = hy;
+  }
+  for (let k = 0; k < ring.length; k++) {
+    a[lead + 2 * k] = ring[k]!.x;
+    a[lead + 2 * k + 1] = ring[k]!.y;
+  }
+  return a;
+}
+const FIGURES_OUT = new Float64Array(4);
+const LABEL_OUT = new Float64Array(2);
+
+/** A room's figures from its ring (spaces.ts's figuresOf): building.wasm's fast lane (op 4101), else its general call (op 4101), else roomFiguresTs. */
 export function roomFigures(ring: readonly Pt[]): RoomFigures {
+  if (wasm.fastInto(4101, ringIn(ring, 0), FIGURES_OUT) === 4) return { area: FIGURES_OUT[0]!, perimeter: FIGURES_OUT[1]!, length: FIGURES_OUT[2]!, width: FIGURES_OUT[3]! };
   const out = wasm.call(4101, [flatRing(ring)]);
   return out === NO_WASM ? roomFiguresTs(ring) : (out as RoomFigures);
 }
@@ -41,6 +60,7 @@ export function labelPointTs(handle: Pt, ring: readonly Pt[]): Pt {
 
 /** Where a Space's label sits in its own frame (spaceDraw.ts's labelPoint): one call to building.wasm (op 4102). */
 export function labelPointOf(handle: Pt, ring: readonly Pt[]): Pt {
+  if (wasm.fastInto(4102, ringIn(ring, 2, handle.x, handle.y), LABEL_OUT) === 2) return { x: LABEL_OUT[0]!, y: LABEL_OUT[1]! };
   const out = wasm.call(4102, [Float64Array.from([handle.x, handle.y]), flatRing(ring)]);
   return out === NO_WASM ? labelPointTs(handle, ring) : (out as Pt);
 }
