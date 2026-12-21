@@ -32,10 +32,28 @@ doesn't apply.
 
 ## Weak points
 
-- Vectorworks open of a 50 MB file: 560 ms wall, 267 of it TypeScript, 109 in the module (2026-12-15 profile in
-  RUST-COVERAGE.md); the hot spots above are most of the TypeScript.
+- Vectorworks open of a 50 MB file (re-profiled 2026-12-21: `Ladybug-sample_v2018.vwx`, 50.0 MB, 11 layers, openVwx with
+  vwx.wasm in use, best of 5 in Node 22): 136 to 162 ms a call (the TypeScript alone 327; the 2026-12-15 figure of 560 was an
+  older build). Profile of five opens (`--cpu-prof`, self time, steady opens): TypeScript source about 116 ms a call, of which
+  model.ts about 53 (the Model constructor and `rebuild`) and records.ts about 33 (splitRecords and buildTree, the Rec objects),
+  attrs.ts 5 (readColorTable), objectIndex.ts 4, the rest small; module functions about 73 ms a call; garbage collection
+  about 130 ms a call across the runs (allocation of the Rec and Model objects, the bench's churn included, so not all of it
+  is the open's). The biggest TypeScript share left is the Rec objects and the Model's rebuild: the record graph, which Rust
+  cannot hold (see the Resolved weak points). Open: what is left is TypeScript by nature, unless the Model's rebuild moves
+  to the module's flat arrays (a new piece of work, not begun).
 - Export PDF and DXF: the first export on a fresh page waits for the dialog's warm-up (the held copy and object index,
-  70 to 112 ms on a 50 MB drawing).
+  70 to 112 ms on a 50 MB drawing). 2026-12-21: the warm-up already starts when the export's dialog opens, after the paint
+  (app.ts warmWhileAsking, warmExportPdf and warmExportDxf), so the export itself waits only when the user answers the
+  dialog faster than the warm-up runs. The 70 to 112 ms is the module's copy of the drawing and its object index built on a
+  50 MB drawing, a one-time cost per drawing, not a per-call cost: open, not resolved by a Rust change. A lever is to start
+  the warm-up when the drawing is shown (warmDrawingReads does the reads' copy today), which the editor owns.
+- Export PDF cold, measured 2026-12-21 on the public Ladybug sample (15,946 objects, 11 layers, all hidden in the export, so the
+  TypeScript writes almost nothing): TypeScript export with its index built 0.11 ms against 21.4 ms cold (exportPdfHeld, best of 5,
+  one-shot route 1096). Where it goes: the module packs every record of the drawing into the room (callOnce sends the whole
+  dataList with the plan) and builds the full Doc over all of them (held_doc.rs with_room_doc, DocCache::build), whether or not a
+  layer is drawn. Lever (not begun): build the Doc over the drawn layers' records only (the hidden layers' object subtrees left
+  out before the Doc is built, with the layers, classes, and the resources they reference kept), checked bit-identically on the
+  public samples with hidden layers. Open.
 - Export PDF cold (2026-12-21, `pdfHeldExport.check.ts` timing and a made-up run of 100, 10,000 and 100,000 text and line
   objects, best of 3, copy opened per run): exportPdf in TypeScript with its index built against the module cold (copy and
   index made on the call) and warm. 100 objects: 0.56 to 0.87 ms TypeScript, 0.64 to 0.67 cold, 0.22 to 0.25 warm (a tie).
@@ -46,9 +64,9 @@ doesn't apply.
   Lever: the copy open and the index build are vwx's (op 1092, model_index.rs; the gate `warmOnly` in vwx model.ts), so a
   pdf-side change cannot make cold win on real sheets; this was the state before the one-shot ops 1096 and 1097 (below), which now route cold.
 
-- Worksheet text decode (routed 2026-12-21 with no gate, parity first): readWorksheetFile now decodes every text file in worksheet op 4 and finds a CSV's separator in op 3, so its unwarmed first call loses below its own 30,000-character gate (10 rows: 1.64 ms against 0.51 TypeScript; 400 rows: 2.81 against 1.90). Warmed (the editor warms worksheet when a CSV dialog opens) it wins (0.29 to 0.59 ms). worksheetRoute.check.ts logs these as weak points and still fails a warmed loss.
+- Worksheet text decode (routed 2026-12-21 with no gate, parity first). Measured 2026-12-21 (`worksheetRoute.check.ts`, fresh processes, median of the first calls): readWorksheetFile on CSV, unwarmed first call against the TypeScript's: 10 rows 2.64 against 1.15 ms, 100 rows 3.69 against 1.13, 400 rows 4.14 against 6.49 (wins), 1,000 rows 4.33 against 10.75 (wins); warmed first call 0.65, 0.74, 1.32 and 1.70 ms. So the warmed module wins at every size, and the unwarmed one loses only at 10 and 100 rows (the sizes below its 30,000-character gate); from 400 rows it wins even unwarmed. The editor already warms worksheet at the moments a CSV can come in: when a file is opened or dropped (app.ts openNamed, warmFormatOf; fileio.ts drag), when File > Import > Worksheet is chosen (before its picker), and when a worksheet export asks. It does not warm it when File > Open's picker opens unless a CSV was opened lately (openPicker warms only the recent formats). What the unwarmed first call pays is not yet profiled (compile tier-up, first touch of the module's memory, or first-run code: the module's own time is 2 ms more). Open: the editor's policy call is whether the picker warms the text formats too (one line in openPicker, a compile and warm-up on every picker open).
 
-- Export PDF and layers page cold (2026-12-21, one-shot ops 1096 and 1097, pdfColdExport.check.ts, measured warm-up-free, each cold call on a drawing with no copy open): the cold call packs the records into the module's room, builds the typed PDF index for that call and frees both before it answers. Peak module memory is not measured here: the check reads wasm.held() (kept bytes: 0 before and after every call), but there is no accessor for the module's linear memory size from a check. Module kept bytes 0 throughout. Cold on public samples is slower than TypeScript on small sheets and on drawings whose layers are hidden: Ladybug-sample_v2018 (15,946 objects) 0.16 ms TypeScript against 15.3 cold, 曲線折り紙1 (4,091) 0.13 against 4.0, marionette_node_survey (1,167) 2.3 against 4.0, コンセントスイッチプラグイン (154) 0.72 against 3.1. Lever: the module packs every record even when no layer is drawn; a list of the drawn layers' records only (or the object index already built) would skip that. Parity first, so routed anyway.
+- Export PDF and layers page cold, the packing (2026-12-21, one-shot ops 1096 and 1097, pdfColdExport.check.ts, measured warm-up-free, each cold call on a drawing with no copy open): the cold call packs the records into the module's room, builds the typed PDF index for that call and frees both before it answers. Peak module memory is not measured here: the check reads wasm.held() (kept bytes: 0 before and after every call), but there is no accessor for the module's linear memory size from a check. Module kept bytes 0 throughout. Cold on public samples is slower than TypeScript on small sheets and on drawings whose layers are hidden: Ladybug-sample_v2018 (15,946 objects) 0.16 ms TypeScript against 15.3 cold, 曲線折り紙1 (4,091) 0.13 against 4.0, marionette_node_survey (1,167) 2.3 against 4.0, コンセントスイッチプラグイン (154) 0.72 against 3.1. Lever: the module packs every record even when no layer is drawn; a list of the drawn layers' records only (or the object index already built) would skip that. Parity first, so routed anyway.
 
 ## Notes
 
