@@ -163,6 +163,8 @@ import {
   type RecalcContext,
 } from "./worksheetLive.ts";
 import earcut from "earcut";
+import { MAX_MITRE_TURN, mitreCuts } from "./mitreCuts.ts";
+export { mitreCuts };
 import { contourAt, type Axis } from "./contours.ts";
 import { SIMPLIFIABLE, simplifiedRecord } from "./simplify.ts";
 import { SOURCE_TOLERANCE, type SourcePoly, sourceDataProblems } from "./sourceData.ts";
@@ -775,8 +777,6 @@ export function sheetHeld(rec: Rec): Map<Rec, number> {
   return out;
 }
 
-/** the sharpest corner walls are mitred at: past it the cut would run far beyond the corner */
-const MAX_MITRE_TURN = (150 * Math.PI) / 180;
 /** a wall's point belongs to an end when it lies within this many times the wall's reach across its line of it (a tee's cut reaches 1 / tan 15°) */
 const WALL_END_REACH = 4;
 /** What a door's or window's plan drawing is made of: lines, rectangles, polygons, arcs, rounded rectangles, loci and polylines. */
@@ -802,8 +802,6 @@ type WallEnd = (typeof WALL_ENDS)[number];
 type WallLine = { start: Pt; end: Pt };
 /** a wall's end cut straight across: its points lie along the line from the end by k times how far they lie across it, and m */
 type WallCut = { k: number; m: number };
-/** a cut square across the line */
-const SQUARE_CUT: WallCut = { k: 0, m: 0 };
 
 /** The cut a wall's points at `end` lie on (a least-squares line, every point within WALL_END_TOLERANCE of it), else null. */
 export function wallEndCut(g: { length: number; points: Pt[]; along: (q: Pt) => number; across: (q: Pt) => number; pointSide: (a: number) => Side }, end: WallEnd): WallCut | null {
@@ -817,48 +815,6 @@ export function wallEndCut(g: { length: number; points: Pt[]; along: (q: Pt) => 
   const k = (n * at.reduce((m, q) => m + q.c * q.a, 0) - sc * sa) / det;
   const m = (sa - k * sc) / n;
   return at.every((q) => Math.abs(q.a - k * q.c - m) <= WALL_END_TOLERANCE) ? { k, m } : null;
-}
-
-/**
- * The cuts that mitre a corner where wall `a` (its line `la`) comes in at its end `ea` and wall `b`
- * goes out from its end `eb`: both along the line through where their left faces cross and where
- * their right faces cross (the bisector of the turn, when the lines lie alike in both), in each
- * wall's terms. Square, as joinWalls leaves it, for a straight run, a turn past MAX_MITRE_TURN, or
- * a cut reaching past a wall's middle.
- */
-export function mitreCuts(a: { lo: number; hi: number }, la: WallLine, ea: WallEnd, b: { lo: number; hi: number }, lb: WallLine, eb: WallEnd): [WallCut, WallCut] {
-  const square: [WallCut, WallCut] = [SQUARE_CUT, SQUARE_CUT];
-  const ua = unitVec(la.start, la.end);
-  const ub = unitVec(lb.start, lb.end);
-  const ta = ea === "end" ? ua : { x: -ua.x, y: -ua.y };
-  const tb = eb === "start" ? ub : { x: -ub.x, y: -ub.y };
-  const turn = Math.atan2(ta.x * tb.y - ta.y * tb.x, ta.x * tb.x + ta.y * tb.y);
-  if (Math.abs(turn) > MAX_MITRE_TURN || Math.abs(Math.sin(turn)) < 1e-9) return square;
-  // a face: the line so far across a wall's line (left of it positive)
-  const face = (l: WallLine, u: Pt, c: number) => ({ p: { x: l.start.x - u.y * c, y: l.start.y + u.x * c }, d: u });
-  const meet = (f: ReturnType<typeof face>, g: ReturnType<typeof face>): Pt => {
-    const t = ((g.p.x - f.p.x) * g.d.y - (g.p.y - f.p.y) * g.d.x) / (f.d.x * g.d.y - f.d.y * g.d.x);
-    return { x: f.p.x + f.d.x * t, y: f.p.y + f.d.y * t };
-  };
-  // left of the way through the corner: across a wall walked along its line, against it when walked back
-  const [aLeft, aRight] = ea === "end" ? [a.hi, a.lo] : [a.lo, a.hi];
-  const [bLeft, bRight] = eb === "start" ? [b.hi, b.lo] : [b.lo, b.hi];
-  const P = meet(face(la, ua, aLeft), face(lb, ub, bLeft));
-  const Q = meet(face(la, ua, aRight), face(lb, ub, bRight));
-  const cutOf = (l: WallLine, u: Pt, e: WallEnd): WallCut | null => {
-    const along = (q: Pt): number => (q.x - l.start.x) * u.x + (q.y - l.start.y) * u.y;
-    const across = (q: Pt): number => (q.y - l.start.y) * u.x - (q.x - l.start.x) * u.y;
-    const length = pointGap(l.start, l.end);
-    const dc = across(Q) - across(P);
-    if (!(Math.abs(dc) > 1e-9)) return null;
-    const k = (along(Q) - along(P)) / dc;
-    const m = along(P) - (e === "start" ? 0 : length) - k * across(P);
-    // the cut stays within its half of the wall
-    return [across(P), across(Q)].every((c) => Math.abs(k * c + m) < length / 2) ? { k, m } : null;
-  };
-  const ca = cutOf(la, ua, ea);
-  const cb = cutOf(lb, ub, eb);
-  return ca && cb ? [ca, cb] : square;
 }
 
 /** The map that lays the line s0-e0 onto s-e: stretched along it, as it is across it. */
