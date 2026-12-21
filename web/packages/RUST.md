@@ -1653,6 +1653,9 @@ Timing (after the port, same method as the before numbers above, 120 frames of d
 ### Studies: the ground layer's marks (site module 40, op 4001, team site, 2026-12-21)
 ground.ts's patternMarks split in two: `patternSegs` routes the marks' segments to `site/rust/src/ground_hatch.rs` (the sixteen patterns' scatter, level lines, brick courses, hatching and rings, the same hash and the same order of strokes), and `patternSegsTs` is the body it answers to. `patternMarks` wraps the segments in one strokes item as before; drawLayer's fill and edge stay in TypeScript. Check: `site/src/groundHatchWasm.check.ts`, 1,500 made-up outlines across the sixteen patterns (9.5 million numbers compared, each with Object.is, 0 differences), and the degenerate outlines answered the same way. Weak point: TypeScript builds an object per point, so the module's time is mostly the decoding (0.34 ms against 1.56 for a dots column of 5,335 marks).
 
+### Studies: the tide forces' label placement (site module 41, op 4101, team site, 2026-12-21)
+tideForces.ts's `label` (its clearOf and insideSea) moved to `site/src/studies/tideLabel.ts`: `placeLabel` routes the first clear spot to `site/rust/src/tide_label.rs` (the scene's discs, placed boxes, bulge dots and pull lines cross in one list per label), and `placeLabelTs` is the body it answers to. The kind pushes the text and the box. Check: `site/src/studies/tideLabelWasm.check.ts`, 1,926 placements in made-up pictures (1,891 found a spot), each compared on the anchor (Object.is), alignment and box; degenerate pictures through the routed call; 0 differences. Weak point: the whole scene crosses on every label, so the module is slower on a run of 12 (0.137 ms against 0.106).
+
 ## Theatre scenes: scene transitions (team U, 2026-12-20; stage module 53, ops 5301 to 5308)
 
 `transitions.ts` moved into `stage/src/transitions.ts` (the whole file, with its `...Ts` bodies). The editor's
