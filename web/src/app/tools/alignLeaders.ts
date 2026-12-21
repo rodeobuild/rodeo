@@ -5,7 +5,7 @@
 // gives up.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { alignLeaders } from "../leaderAlign.ts";
+import { alignLeaders } from "@rodeo.build/geom/alignLeaders";
 import { endLeaderJob, finishAlignLeaders, leaderJob } from "../leaderLines.ts";
 import { ACCENT } from "../renderer.ts";
 import { toast } from "../toast.ts";

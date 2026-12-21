@@ -1,6 +1,6 @@
 # Drawing, picking and the 3D view
 
-Claimed by: worktree-agent-a37af509eb13561dc (geomC)
+Claimed by: worktree-agent-a2c74e7cda8215fa1 (geomD)
 Paths: `web/src/app/renderer.ts` `web/src/app/scene.ts` `web/src/app/compose.ts` `web/src/app/snap.ts` `web/src/app/hittest.ts` `web/src/app/view3d.ts` `web/src/app/renderBitmap.ts` `web/src/app/hatchEditor.ts` `web/src/app/sectionViewport.ts` `web/src/app/interiorElevation.ts` `web/src/app/rulers.ts` `web/src/app/viewControl.ts` `web/src/app/view.ts`
 Crates: geom (0 section cut, 14 snap core, 40 mesh pick, 60 snap grid, 80–81 hatch, 85 model build, bounds index), vwx (attrs, csg), stage (markers have no Rust yet).
 
@@ -20,9 +20,9 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
 - [ ] 🟡 **Snap candidates and edge snap** — `web/src/app/snap.ts` — geom 14 (1400), 60 (6000, 6001), snapHeld — `web/packages/geom/src/snapCoreWasm.check.ts` — TS left: flatShape, addFlat, addArc, hitAt, prefer, packEdges, snapHitOf, align and datum logic; every pointer move
 - [ ] 🟡 **Hit testing** — `web/src/app/hittest.ts` — geom boundsIndex pickMask, rectMask; geom 43 (4301 planLinesHit per object, 4302 and 4303 boxesInPolygon per selection polygon, `web/packages/geom/src/hitTestsWasm.check.ts`: 12,000 line cases and 213,374 box answers, 0 differences); geom distToPolyline, pointInPolygon (TS bodies on purpose) — `web/packages/geom/src/boundsIndexWasm.check.ts` — TS left: hitsShape (each shape's geometry per object), packEntries; per click and hover
 - [ ] 🟡 **Scene cull and pick bounds** — `web/src/app/scene.ts` — geom boundsIndex packShownBoxes, held layers — `web/packages/geom/src/boundsIndexHeldWasm.check.ts` — TS left: per-object fill loops in cullIndex and pickBounds, the child index, vwx holesOf (no Rust), planLinesBox; when a layer's objects change
-- [ ] 🟡 **3D view index and helpers** — `web/src/app/view3d.ts` — geom 40 (4001–4003), 85 (8501–8504) — `web/packages/geom/src/meshPickWasm.check.ts` — TS left: fillIndex (each visibility change), lightTriangles (lighter frame while moving), flatRuns, ownUvs, averageColour, buildLookGrid, nearestLamps; the rest is THREE scene set-up
-- [ ] 🟡 **Section viewport** — `web/src/app/sectionViewport.ts` — geom 0 (sectionView, nearestHit) — `web/packages/geom/src/sectionCutWasm.check.ts` — TS left in the fallback: clipRing, clipLine, straighten, chain; layout glue (sectionMeshes, nextSpot); each section redraw
-- [ ] 🟡 **Interior elevations** — `web/src/app/interiorElevation.ts` — geom 0 — `web/packages/geom/src/sectionCutWasm.check.ts` — triangle extents scan and cutRoom glue; on build and redraw
+- [ ] 🟡 **3D view index and helpers** — `web/src/app/view3d.ts` — geom 40 (4001–4003; fillIndex 4013, lightTriangles 4014, ownUvs 4015 in `web/packages/geom/rust/src/view_index.rs`, `web/packages/geom/src/viewIndex.ts`), 85 (8501–8504) — `web/packages/geom/src/viewIndexWasm.check.ts` (2,004 comparisons, 0 differences) — TS left: flatRuns (a copy of the run list, kept in TS), averageColour (canvas glue), buildLookGrid (THREE line set-up), nearestLamps (sorts Light3D objects); the rest is THREE scene set-up
+- [x] ✅ **Section viewport** — `web/src/app/sectionViewport.ts` — geom 0 (sectionView op 1, nearestHit op 2; clipRing, clipLine, straighten and chain are already in `web/packages/geom/rust/src/section.rs`) — `web/packages/geom/src/sectionCutWasm.check.ts` (existing, unchanged this session) — what stays in TypeScript is the fallback bodies and the layout glue (sectionMeshes, nextSpot), which reads the store and sheets
+- [ ] ➖ **Interior elevations** — `web/src/app/interiorElevation.ts` — geom 0 — `web/packages/geom/src/sectionCutWasm.check.ts` — cutRoom's cuts are sectionDrawing and nearestHit, both routed; its triangle extents scan is one pass over every triangle, and handing the module the triangles would copy them all first, so the scan stays in TypeScript on purpose (on build only)
 - [ ] 🟡 **Compose: join, smooth, booleans** — `web/src/app/compose.ts` — vwx csg (unionMeshes, subtractMeshes), geom solidOps — `web/packages/geom/src/solidOpsWasm.check.ts` — TS left: chainSegments, findJoin, joinPts, sampleArc, edgeLines, polygonOf, bendable, controlVertices, joinedFaces; per command
 - [x] ✅ **Hatch editor preview** — `web/src/app/hatchEditor.ts` — geom 44 (op 4401 segments, `web/packages/geom/src/hatchPreview.ts`, rust `hatch_preview.rs`) — `web/packages/geom/src/hatchPreviewWasm.check.ts` — 6,000 seeded hatches, 0 differences; the editor keeps the canvas strokes. Own module rather than module 80: the preview has no visible box or clip, and its tile span is its own rule
 - [x] ✅ **Bitmap and SVG render** — `web/src/app/renderBitmap.ts` — raster unmixed 2001, svg write 40–44 — `web/packages/raster/src/unmixedWasm.check.ts` — canvas glue left; one-off export
@@ -37,5 +37,11 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
   TypeScript, which stops at the first piece, while the module copies the whole list first. Packing the plan lines once
   per object (held in the module) is the next step if clicks over dense plans are slow.
 - Hit testing, boxesInPolygon (geom 4302, 4303): 2,000 boxes round a 300-point lasso, TypeScript 12.3 ms, module 2.35 ms.
+- 3D view index, fillIndex (geom 4013): the module answers a copy of the visible vertex numbers, which the view then
+  copies into the index buffer. Timed warm on 3.3 million triangles in 60,000 runs (about half the objects hidden),
+  TypeScript 4.7 ms, module 10.7 ms, so it stays routed for parity and is the first to speed up (write the numbers into
+  a buffer the module keeps).
+- 3D view index, flatRuns: the run list is copied to an Int32Array on each call (applyVisibility, the lighter frame's
+  first build). Keeping the flat list on the face group would remove that copy.
 
 ## Notes

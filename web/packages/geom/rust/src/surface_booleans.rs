@@ -1,6 +1,7 @@
 //! ../src/surfaceBooleans.ts (booleanRawTs, booleanShapesTs, joinHoles, dropRepeats), step for step. Module 15 (surface
 //! booleans), with format's polyclip (polygon-clipping 0.15.7, bit-identical).
-//!   1500 union(input), 1501 intersection(input), 1502 difference(input): the booleans of the outlines.
+//!   1500 union(input), 1501 intersection(input), 1502 difference(input): the booleans of the outlines;
+//!   1503 xor(input): polygon-clipping's even-odd xor of the outlines (cutSection's loops).
 //!        input[0]: Float64Array [mode, n0, n1, ...]: the mode (0 raw, 1 shapes), then each outline's point count;
 //!        input[1]: Float64Array: every outline's x, y, one outline after another (the difference's outlines are the
 //!        subject and the cutter, in that order).
@@ -185,12 +186,13 @@ fn run(own: u32, geoms: &[MultiPoly]) -> Result<MultiPoly, String> {
     match own {
         0 => polyclip::union(&geoms[0], &geoms[1..]),
         1 => polyclip::intersection(&geoms[0], &geoms[1..]),
-        _ => polyclip::difference(&geoms[0], &geoms[1..]),
+        2 => polyclip::difference(&geoms[0], &geoms[1..]),
+        _ => polyclip::xor(&geoms[0], &geoms[1..]),
     }
 }
 
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
-    if own > 2 {
+    if own > 3 {
         return Err(format!("no operation {own}"));
     }
     let head = flat(input.at(0))?;

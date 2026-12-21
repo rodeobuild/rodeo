@@ -30,7 +30,7 @@ const OP_CODE: Record<BooleanOp, number> = { union: 0, intersection: 1, differen
 // ---- the module's wire --------------------------------------------------------------
 
 /** The outlines as the module takes them: [mode, the point count of each outline] and every outline's x, y in turn. */
-function encode(mode: number, outlines: readonly (readonly Pt[])[]): [Float64Array, Float64Array] {
+export function encode(mode: number, outlines: readonly (readonly Pt[])[]): [Float64Array, Float64Array] {
   const head = new Float64Array(outlines.length + 1);
   head[0] = mode;
   let total = 0;
@@ -94,6 +94,11 @@ export function booleanShapesTs(op: BooleanOp, outlines: readonly (readonly Pt[]
 export function booleanRaw(op: BooleanOp, outlines: readonly (readonly Pt[])[]): MultiPolygon {
   const out = wasm.call(1500 + OP_CODE[op], encode(0, outlines));
   if (out === NO_WASM) return booleanRawTs(op, outlines);
+  return decodeRaw(out);
+}
+
+/** The module's mode 0 answer, read back as polygon-clipping's MultiPolygon. */
+export function decodeRaw(out: unknown): MultiPolygon {
   return (out as Float64Array[][]).map((polygon) =>
     polygon.map((ring) => {
       const pairs: Pair[] = [];
@@ -101,6 +106,23 @@ export function booleanRaw(op: BooleanOp, outlines: readonly (readonly Pt[])[]):
       return pairs;
     }),
   );
+}
+
+/**
+ * polygon-clipping's xor of the outlines, the even-odd fill of several loops (a loop inside another is a hole in it, one
+ * inside that an island again). Routed to the module's op 1503; none gives none.
+ */
+export function xorRawTs(outlines: readonly (readonly Pt[])[]): MultiPolygon {
+  if (outlines.length === 0) return [];
+  const [first, ...rest] = outlines.map(regionOf);
+  return polygonClipping.xor(first, ...rest);
+}
+
+/** xorRawTs's answer (routed: the module's op 1503, mode 0). */
+export function xorRaw(outlines: readonly (readonly Pt[])[]): MultiPolygon {
+  const out = wasm.call(1503, encode(0, outlines));
+  if (out === NO_WASM) return xorRawTs(outlines);
+  return decodeRaw(out);
 }
 
 /** The boolean's polygon count and shapes, each outer ring with its holes joined (routed: the module's mode 1). */
