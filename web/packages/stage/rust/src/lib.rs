@@ -110,6 +110,7 @@ pub mod patch_plan;
 pub mod connectcad_equipment;
 pub mod schematic_hits;
 pub mod label_sheet;
+pub mod check_shapes;
 pub mod magic_sheet;
 
 use rodeo_format::Value;
@@ -188,6 +189,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         58 => schematic_hits::call(own, &input),
         // labelSheet.ts's sheet sums: labelPlaces, sheetFlags and pageOutlines (5901 to 5903, in label_sheet.rs)
         59 => label_sheet::call(own, &input),
+        // checkShapes.ts's geometry: ringAround, grown and renumberIndexes (6001 to 6003, in check_shapes.rs)
+        60 => check_shapes::call(own, &input),
         // magicSheet.ts's layout numbers: dotsOf, clearSpot, boxOf's core and magicLayout's rows (5501 to 5504, in magic_sheet.rs)
         55 => magic_sheet::call(own, &input),
         // linearMaterial (op 2801): linear_material.rs

@@ -4,6 +4,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { signalsMatch } from "@rodeo.build/stage/ccadShapes";
+import { grown, renumberIndexes, ringAround } from "@rodeo.build/stage/checkShapes";
 
 export type Severity = "Error" | "Warning" | "Notify";
 export const SEVERITIES: readonly Severity[] = ["Error", "Warning", "Notify"];
@@ -54,20 +55,8 @@ export interface Issue {
   readonly layerId: string;
 }
 
-/** A ring of `n` points round a point. */
-export function ringAround(at: Pt, r: number, n = 20): Pt[] {
-  return Array.from({ length: n }, (_, i) => ({ x: at.x + r * Math.cos((2 * Math.PI * i) / n), y: at.y + r * Math.sin((2 * Math.PI * i) / n) }));
-}
-
-/** An outline pushed out from its middle by `by` (a box's corners stay square for a box). */
-export function grown(outline: readonly Pt[], by: number): Pt[] {
-  const c = { x: outline.reduce((n, p) => n + p.x, 0) / outline.length, y: outline.reduce((n, p) => n + p.y, 0) / outline.length };
-  return outline.map((p) => {
-    const dx = p.x - c.x;
-    const dy = p.y - c.y;
-    return { x: p.x + Math.sign(dx) * by, y: p.y + Math.sign(dy) * by };
-  });
-}
+// A ring of points round a point, and an outline pushed out from its middle: the geometry is in @rodeo.build/stage's checkShapes.ts (stage module 60).
+export { grown, ringAround };
 
 /** Groups of more than one with the same key. */
 function repeats<T>(items: readonly T[], key: (t: T) => string): T[][] {
@@ -216,8 +205,8 @@ export function renamed(old: string, prefix: string, label: string, delimiter: s
 
 /** The order to renumber in: as drawn, by rows from the top, or by columns from the left. */
 export function renumberOrder<T extends { readonly at: Pt }>(items: readonly T[], direction: "Drawing Order" | "Left to Right, then Down" | "Top to Bottom, then Right"): T[] {
-  const list = items.map((t, i) => ({ t, i }));
-  if (direction === "Left to Right, then Down") list.sort((a, b) => b.t.at.y - a.t.at.y || a.t.at.x - b.t.at.x || a.i - b.i);
-  else if (direction === "Top to Bottom, then Right") list.sort((a, b) => a.t.at.x - b.t.at.x || b.t.at.y - a.t.at.y || a.i - b.i);
-  return list.map((x) => x.t);
+  return renumberIndexes(
+    items.map((t) => t.at),
+    direction,
+  ).map((i) => items[i]);
 }
