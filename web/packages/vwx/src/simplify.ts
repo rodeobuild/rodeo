@@ -163,20 +163,37 @@ export function simplifiedRecord(r: Rec, by: SimplifyBy, tolerance: number): { d
   if (three && textureDict(r)) fixed[1] = true;
   const keep = keptVertices(pts, closed, fixed, by, tolerance);
   if (!keep) return null;
+  const { data: out, bounds: b } = simplifiedRewrite(d, three, at, stride, three ? POLY3D_COUNT : COUNT, keep);
+  writeBBox(out, { x0: b[0], y0: b[1], x1: b[3], y1: b[4] });
+  if (three) [b[3], b[4], b[5], b[0], b[1], b[2]].forEach((v, k) => setF64(out, POLY3D_BOX + 8 * k, v));
+  return { data: out, removed: n - keep.length };
+}
+
+/**
+ * The rewritten record and the bounds of its kept points (lower x, y, z, then upper), one call (op 1304);
+ * simplifiedRewriteTs when the module is not in use. `keep` are the kept vertices' indices, in order.
+ */
+export function simplifiedRewrite(d: Uint8Array, three: boolean, at: number, stride: number, countAt: number, keep: readonly number[]): { data: Uint8Array; bounds: Float64Array } {
+  const out = wasm.call(1304, [d, three ? 1 : 0, at, stride, countAt, Float64Array.from(keep)]);
+  return out === NO_WASM ? simplifiedRewriteTs(d, three, at, stride, countAt, keep) : (out as { data: Uint8Array; bounds: Float64Array });
+}
+
+/** simplifiedRewrite's TypeScript body (the fallback when the module is not in use). */
+export function simplifiedRewriteTs(d: Uint8Array, three: boolean, at: number, stride: number, countAt: number, keep: readonly number[]): { data: Uint8Array; bounds: Float64Array } {
   const out = new Uint8Array(at + stride * keep.length);
   out.set(d.subarray(0, at));
   setU64(out, 0, BigInt(out.length));
-  setU16(out, three ? POLY3D_COUNT : COUNT, keep.length);
-  keep.forEach((i, k) => out.set(d.subarray(off(i), off(i) + stride), at + stride * k));
+  setU16(out, countAt, keep.length);
+  keep.forEach((i, k) => out.set(d.subarray(at + stride * i, at + stride * i + stride), at + stride * k));
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (const i of keep) {
-    pts[i].forEach((v, k) => {
+    const off = at + stride * i;
+    const p = three ? [f64(d, off), f64(d, off + 8), f64(d, off + 16)] : [f64(d, off + 8), f64(d, off)];
+    p.forEach((v, k) => {
       lo[k] = Math.min(lo[k], v);
       hi[k] = Math.max(hi[k], v);
     });
   }
-  writeBBox(out, { x0: lo[0], y0: lo[1], x1: hi[0], y1: hi[1] });
-  if (three) [...hi, ...lo].forEach((v, k) => setF64(out, POLY3D_BOX + 8 * k, v));
-  return { data: out, removed: n - keep.length };
+  return { data: out, bounds: Float64Array.from([...lo, ...hi]) };
 }

@@ -26,7 +26,8 @@ doesn't apply.
 - [ ] 🟠 **Rust kept for checks only** — `web/packages/RUST-COVERAGE.md` — 68 functions — — — checked to the bit and measured slower than the TypeScript (allplan, citygml, rvt, shapefile, worksheet and others); their rows give the numbers; revisit once the crossings are cheaper
 - [ ] ➖ **Third-party engines** — `web/packages/RUST-COVERAGE.md` — — — — rhino3dm, web-ifc, OpenCascade (STEP, IGES, BREP, ACIS, FCStd), cadmpeg, openskp, cadkit (DGN V8), rvt-rs, laz-perf; the packages' own steps around them are routed where it pays
 - [x] ✅ **Format modules** — `web/packages/RUST.md` — 79 modules — `web/packages/vwx/src/vwxEditWasm.check.ts` — every format package reads and writes through its module, each with its own `*Wasm.check.ts`; 247 of 383 public functions routed
-- [ ] ⬜ **Mesh simplify records** — `web/packages/vwx/src/meshSimplify.ts` — — — — the mesh record read and rewrite behind Simplify Mesh (the simplifying itself is a ➖ line in commands); per command; found by the 2026-12-21 survey. Assessed 2026-12-21, not started: the triangle count is already routed (op 1300, meshTriangleCount) and the decimating is in decimate.rs; what is left is readMesh (DataView reads of the mesh record, its face children and the TDMDeMeT UV dictionary) and the rewritten records, which are bytes built per record and need the Rec children passed in and the records returned whole. A port of that size is the next step, with its own check
+- [x] ✅ **Mesh simplify records** — `web/packages/vwx/src/meshSimplify.ts` — vwx ops 1301 readMesh, 1302 meshHead, 1303 mapValues (`web/packages/vwx/rust/src/mesh_simplify.rs`) — `web/packages/vwx/src/meshReadWasm.check.ts` — the mesh read (points, corners, UV map values and carried values), the simplified mesh's vertex records and bounds, and the rewritten map's normals, (u, v) and per-face values are Rust; 4,000 made-up meshes (27,417 faces, 34,560 vertices), 0 differences, 1,334 run end to end under the module (217 simplified); the records glue (headers, guids, directories, face records) stays TypeScript. Warm, 20,000 vertices and 40,000 faces: read 4.2 ms TypeScript against 5.4 module (Weak points), head 1.0 against 0.2. Found by the 2026-12-21 survey, ported 2026-12-21
+
 - [ ] 🟡 **Wall join** — `web/packages/vwx/src/wallJoin.ts` — vwx `web/packages/vwx/rust/src/wall_join.rs` (ops 1467 wallCrossing, 1468 wallTeeAt) — `web/packages/vwx/src/wallJoinWasm.check.ts` — the trim maths of joinWallPair (L, T, X and no-trim) and teeWall is routed: 20,004 crossings and 20,002 tees compared to the bit, 0 differences, 0 handed over. Still TypeScript: the throws, the wall records, the mitre cuts and the placeWall/commit calls in edit.ts. Weak point: a routed call costs 0.81 µs against 0.012 µs TypeScript on a two-line trim; a join is one call, so here the module is for parity, not speed. Found by the 2026-12-21 survey
 
 ## Weak points
@@ -52,6 +53,8 @@ doesn't apply.
 - Model walk and object index (line 5, left 🟠): the index's visit (model.ts, about line 2188) makes an ObjectInfo per
   record in TypeScript, so a routed walk must build the objects in Rust too or it loses; op 1092 needs the held copy
   warmed. Not done.
+
+- Mesh simplify records (line 2, ported): readMesh (op 1301) hands 40,000 face records across as separate Bytes, which costs more than the read: 5.4 ms module against 4.2 TypeScript at 20,000 vertices and 40,000 faces (warm, 5 runs). The head (op 1302) is 4 to 5 times faster. A lever: one concatenated Uint8Array with the face offsets, not a list of Bytes. Not done.
 
 ## Notes
 
