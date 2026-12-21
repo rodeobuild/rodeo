@@ -10,12 +10,10 @@ import { registerStudy } from "../engine.ts";
 import { type BuildContext, type FieldDef, type StudyKind, type Values } from "@rodeo.build/site/kind";
 import { bracket, finish } from "@rodeo.build/site/kit";
 import { material, materialColors, patternMarks } from "@rodeo.build/site/ground";
+import { crossing, heightAt, shoreFrame, type ShoreFrame, type ShoreKind } from "@rodeo.build/site/studies/tideShore";
+
+export { crossing, heightAt, type ShoreKind };
 import { defaultMeanLevel, tideLevels, type TideLevels, type TideModel } from "@rodeo.build/astro/tide";
-
-export type ShoreKind = "beach" | "wall" | "estuary";
-
-/** The vertical exaggerations tried, smallest first, when a section is flatter than 1 in 4. */
-const EXAGGERATIONS: readonly number[] = [2, 3, 5, 10];
 
 const LEVEL_NAMES: Readonly<Record<string, string>> = {
   MHWS: "Mean high water springs",
@@ -49,46 +47,10 @@ export function levelsOf(v: Values): TideLevels {
   return tideLevels(model);
 }
 
-/** The shore's ground as a profile, in metres: x from the land's edge seaward, z above chart datum. */
-export interface Shore {
+/** The shore a setting describes: its ground in metres, its scales and its water's outlines on paper (shoreFrame), and its levels. */
+export interface Shore extends ShoreFrame {
   readonly kind: ShoreKind;
-  readonly profile: readonly Pt[];
   readonly levels: TideLevels;
-  /** the top of the shore, metres above datum (the bank or the crest) */
-  readonly crest: number;
-  /** the section's lowest and highest metres above datum */
-  readonly bottom: number;
-  readonly top: number;
-  /** the section's width, metres */
-  readonly width: number;
-  /** the wall's face, metres from the land's edge (a sea wall only) */
-  readonly wallX: number;
-  /** paper mm per metre across, and per metre up (the up scale is the across scale times the exaggeration) */
-  readonly across: number;
-  readonly up: number;
-  readonly exaggeration: number;
-}
-
-/** Where the ground's line crosses a level, metres from the land's edge: the first crossing from the land, or the far edge when it never does. */
-export function crossing(profile: readonly Pt[], level: number): number {
-  if (level >= profile[0].y) return profile[0].x;
-  for (let i = 0; i + 1 < profile.length; i++) {
-    const a = profile[i];
-    const b = profile[i + 1];
-    if (a.y >= level && b.y < level) return a.x + ((a.y - level) / (a.y - b.y)) * (b.x - a.x);
-  }
-  return profile[profile.length - 1].x;
-}
-
-/** The ground's height at `x` metres from the land's edge. */
-export function heightAt(profile: readonly Pt[], x: number): number {
-  if (x <= profile[0].x) return profile[0].y;
-  for (let i = 0; i + 1 < profile.length; i++) {
-    const a = profile[i];
-    const b = profile[i + 1];
-    if (x <= b.x) return b.x === a.x ? b.y : a.y + ((x - a.x) / (b.x - a.x)) * (b.y - a.y);
-  }
-  return profile[profile.length - 1].y;
 }
 
 /** The design level: MHWS with the surge and the sea level rise added; null when neither is asked for. */
@@ -96,43 +58,11 @@ export function designLevel(lv: TideLevels, surge: number, rise: number): number
   return surge + rise > 0 ? lv.mhws + surge + rise : null;
 }
 
-/** The shore a setting describes, drawn to `size` mm across: its ground, its scales and its vertical exaggeration. */
+/** The shore a setting describes, drawn to `size` mm across: its ground, its scales, its vertical exaggeration and its water. */
 export function shoreOf(v: Values, size: number): Shore {
   const lv = levelsOf(v);
   const kind = v.pick("Shore") as ShoreKind;
-  const slope = v.num("Slope");
-  const crestSet = v.num("Crest");
-  // the automatic top of the shore: MHWS and 2.2 m, up to the next half metre
-  const crest0 = Math.max(crestSet > 0 ? crestSet : Math.ceil((lv.mhws + 2.2) * 2) / 2, lv.msl + 0.5);
-  const bottom = lv.mlws - 1.5;
-  let profile: Pt[];
-  let width: number;
-  let wallX = 0;
-  let crest = crest0;
-  if (kind === "wall") {
-    // flat ground, a wall face at 40% of the width down to a bed 1 m below MLWS, then a gently sloping bed
-    width = 2.5 * (crest0 - bottom);
-    wallX = 0.4 * width;
-    const bed = lv.mlws - 1;
-    profile = [pt(0, crest0), pt(wallX, crest0), pt(wallX, bed), pt(width, bottom)];
-  } else if (kind === "estuary") {
-    // a bank, a short slope to a saltmarsh at MHWN + 0.3 m, a 0.4 m step to a mudflat, and a channel below MLWS
-    width = 10 * (crest0 - bottom);
-    const marsh = lv.mhwn + 0.3;
-    crest = Math.max(crest0, marsh + 0.5);
-    const w = width;
-    profile = [pt(0, crest), pt(0.1 * w, crest), pt(0.25 * w, marsh), pt(0.6 * w, marsh), pt(0.6 * w, marsh - 0.4), pt(0.85 * w, lv.mlws - 1.2), pt(w, bottom)];
-  } else {
-    // flat ground at the crest for 15% of the width, then down at 1 in the slope past MLWS
-    width = ((crest0 - bottom) * slope) / 0.85;
-    profile = [pt(0, crest0), pt(0.15 * width, crest0), pt(width, bottom)];
-  }
-  const top = crest + 1.5;
-  // one scale both ways, unless the section would be flatter than 1 in 4: then the height is exaggerated by a whole factor
-  const ratio = (top - bottom) / width;
-  const exaggeration = ratio < 0.25 ? (EXAGGERATIONS.find((e) => ratio * e >= 0.25) ?? 10) : 1;
-  const across = size / width;
-  return { kind, profile, levels: lv, crest, bottom, top, width, wallX, across, up: across * exaggeration, exaggeration };
+  return { ...shoreFrame(lv, kind, v.num("Slope"), v.num("Crest"), size), kind, levels: lv };
 }
 
 /** The five levels on paper: each one's paper y, and the paper x where the ground crosses it. */
@@ -146,21 +76,6 @@ export function levelsOnPaper(shore: Shore): { readonly key: string; readonly va
     ["MLWS", lv.mlws],
   ];
   return rows.map(([key, value]) => ({ key, value, y: (value - shore.bottom) * shore.up, x0: crossing(shore.profile, value) * shore.across }));
-}
-
-/** The ground's outline between two levels, metres, for a band of water: from the upper level's crossing out to the far edge, down to the lower level and back along the ground. */
-function bandOf(profile: readonly Pt[], hi: number, lo: number, width: number): Pt[] {
-  const xh = crossing(profile, hi);
-  const xl = crossing(profile, lo);
-  const inner = profile.filter((p) => p.x > xh && p.x < xl).reverse();
-  return [pt(xh, hi), pt(width, hi), pt(width, lo), pt(xl, lo), ...inner.map((p) => pt(p.x, p.y))];
-}
-
-/** The sea's outline above a level, metres: from the level's crossing out to the far edge and back along the ground. */
-function seaOf(profile: readonly Pt[], level: number, width: number): Pt[] {
-  const xm = crossing(profile, level);
-  const inner = profile.filter((p) => p.x > xm).reverse();
-  return [pt(xm, level), pt(width, level), ...inner.map((p) => pt(p.x, p.y))];
 }
 
 /** Heights pushed apart, top down, so that no two are nearer than `gap`. */
@@ -214,9 +129,9 @@ function build(v: Values, ctx: BuildContext): Item[] {
     const bed = lv.mlws - 1;
     items.push(polygon([pt(face, Y(lv.msl)), pt(right, Y(lv.msl)), pt(right, Y(bottom)), pt(face, Y(bed))], { fill: fill(st.pal.water, 0.8 * st.fills) }));
   } else {
-    items.push(polygon(bandOf(profile, lv.mhws, lv.mlws, W).map(toPaper), { fill: fill(st.pal.water, 0.3 * st.fills) }));
-    items.push(polygon(bandOf(profile, lv.mhwn, lv.mlwn, W).map(toPaper), { fill: fill(st.pal.water, 0.5 * st.fills) }));
-    items.push(polygon(seaOf(profile, lv.msl, W).map(toPaper), { fill: fill(st.pal.water, 0.8 * st.fills) }));
+    items.push(polygon(shore.high, { fill: fill(st.pal.water, 0.3 * st.fills) }));
+    items.push(polygon(shore.neap, { fill: fill(st.pal.water, 0.5 * st.fills) }));
+    items.push(polygon(shore.sea, { fill: fill(st.pal.water, 0.8 * st.fills) }));
   }
   items.push(polyline(profile.map(toPaper), st.bold));
 

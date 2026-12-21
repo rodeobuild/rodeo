@@ -5,7 +5,9 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { fill, pen, polygon, strokes, type Item } from "./draw.ts";
+import { NO_WASM } from "@rodeo.build/format";
 import { mix, tone, type Style } from "./style.ts";
+import { wasm } from "./wasm.ts";
 
 export interface GroundLayer {
   readonly name: string;
@@ -156,7 +158,31 @@ type Seg = [Pt, Pt];
  * without marks, or an outline too small to hold any). `spacing` is the marks' pitch in mm on paper
  * (about 2.4 reads well); `seed` varies the scatter between layers.
  */
+/** The materials' pattern names, in the order site module 40 (ground_hatch.rs) counts them. */
+export const PATTERNS: readonly PatternKind[] = ["none", "dots", "dashes", "dotdash", "rings", "cobbles", "peat", "roots", "brick", "beds", "laminae", "crosses", "hatch", "rubble", "ripples", "wedges"];
+
+/**
+ * The segments of a material's marks inside an outline (see patternMarks). Routed to site.wasm (module 40, op 4001, ../rust/src/ground_hatch.rs);
+ * patternSegsTs is its TypeScript body, which the module answers to the bit.
+ */
+export function patternSegs(mat: Material, outline: readonly Pt[], seed = 0, spacing = 2.4): Seg[] {
+  const out = wasm.call(4001, [PATTERNS.indexOf(mat.pattern), Float64Array.from(outline.flatMap((p) => [p.x, p.y])), spacing, seed]);
+  if (out === NO_WASM) return patternSegsTs(mat, outline, seed, spacing);
+  const f = out as Float64Array;
+  const segs: Seg[] = [];
+  for (let k = 0; k < f.length; k += 4) segs.push([{ x: f[k]!, y: f[k + 1]! }, { x: f[k + 2]!, y: f[k + 3]! }]);
+  return segs;
+}
+
+/** The marks of a material inside a closed outline, as one "strokes" item (none for a material without marks). */
 export function patternMarks(mat: Material, outline: readonly Pt[], st: Style, seed = 0, spacing = 2.4): Item[] {
+  const segs = patternSegs(mat, outline, seed, spacing);
+  if (!segs.length) return [];
+  return [strokes(segs, pen(materialColors(mat, st).marks, 0.13 * st.weight))];
+}
+
+/** The TypeScript body of patternSegs: the marks' segments, in the order they are drawn. */
+export function patternSegsTs(mat: Material, outline: readonly Pt[], seed = 0, spacing = 2.4): Seg[] {
   if (mat.pattern === "none" || outline.length < 3) return [];
   const x0 = Math.min(...outline.map((p) => p.x));
   const x1 = Math.max(...outline.map((p) => p.x));
@@ -279,8 +305,7 @@ export function patternMarks(mat: Material, outline: readonly Pt[], st: Style, s
       levels(s * 0.75, { on: s * 2.4, off: s * 0.9 });
       break;
   }
-  if (!segs.length) return [];
-  return [strokes(segs, pen(materialColors(mat, st).marks, 0.13 * st.weight))];
+  return segs;
 }
 
 /**

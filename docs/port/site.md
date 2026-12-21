@@ -1,6 +1,6 @@
 # Site, terrain and site context
 
-Claimed by: —
+Claimed by: worktree-agent-a5bd622c578e5d342 (team site)
 Paths: `web/src/app/siteModel.ts` `web/src/app/sitePath.ts` `web/src/app/siteCommands.ts` `web/src/app/grade.ts` `web/src/features/sitecontext`
 Crates: site (siteModelShapes 1–4, terrain chain 2801, site model parts 50, site path, grading, grade shapes, clip, terrain, ground3d).
 

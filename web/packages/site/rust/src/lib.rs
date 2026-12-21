@@ -59,11 +59,15 @@ pub mod vegetation_shapes;
 pub mod wind_rose;
 pub mod climate_chart;
 pub mod ground_block;
+pub mod ground_hatch;
 pub mod daylight_frame;
 pub mod moon_calendar;
 pub mod moon_dome;
 pub mod section_frame;
 pub mod sun_section;
+pub mod tide_label;
+pub mod tide_shore;
+pub mod tide_extremes;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -118,6 +122,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         37 => moon_dome::call(own, &input),
         38 => section_frame::call(own, &input),
         39 => sun_section::call(own, &input),
+        40 => ground_hatch::call(own, &input),
+        41 => tide_label::call(own, &input),
+        42 => tide_shore::call(own, &input),
+        43 => tide_extremes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

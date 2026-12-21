@@ -1,6 +1,6 @@
 # Studies (sun, moon, tide, climate, ground)
 
-Claimed by: —
+Claimed by: worktree-agent-a5bd622c578e5d342 (team site)
 Paths: `web/src/features/studies` `web/src/features/sunstudy`
 Crates: site (30 draw kit, 31–39 study kinds; the astro-backed helpers in the dispatcher), astro.
 
@@ -23,10 +23,10 @@ sun chart, sun path). A frame rarely gets faster: the time is in astro.wasm and 
 - [x] ✅ **Moon path** — `web/src/features/studies/kinds/moonPath.ts` — site 37 (3701) — `web/packages/site/src/studies/moonPathWasm.check.ts` — own drawing (labels, pens, words) stays in the kind
 - [x] ✅ **Ground section** — `web/src/features/studies/kinds/groundSection.ts` — site 38 (3801) — `web/packages/site/src/studies/groundSectionWasm.check.ts` — own drawing (labels, pens, words) stays in the kind
 - [x] ✅ **Sun section** — `web/src/features/studies/kinds/sunSection.ts` — site 39 (3901) — `web/packages/site/src/studies/sunSectionWasm.check.ts` — own drawing (labels, pens, words) stays in the kind
-- [ ] ⬜ **Ground layer hatching** — `web/packages/site/src/ground.ts` — — — — drawLayer's material fills and hatching plus the grass: most of a ground block frame (0.85 ms)
-- [ ] ⬜ **Tide forces** — `web/src/features/studies/kinds/tideForces.ts` — — — — mostly label placement over the sea outline (seaOutline is routed)
-- [ ] ⬜ **Tide levels** — `web/src/features/studies/kinds/tideLevels.ts` — — — — astro tide and site ground are routed; own drawing TS
-- [ ] ⬜ **Tide chart** — `web/src/features/studies/kinds/tideChart.ts` — site tideSeries (routed) — — — 12 ms a frame, almost all in astro's tide calls
+- [x] ✅ **Ground layer hatching** — `web/packages/site/src/ground.ts` — site 40 (4001) — `web/packages/site/src/groundHatchWasm.check.ts` — patternSegs: the sixteen patterns' marks as segments moved (`ground_hatch.rs`); drawLayer's fill and edge and the strokes' pen stay in TypeScript; the grass is already routed (site 27, op 2705)
+- [x] ✅ **Tide forces** — `web/src/features/studies/kinds/tideForces.ts` — site 41 (4101) — `web/packages/site/src/studies/tideLabelWasm.check.ts` — label placement (clearOf, insideSea, the turns and gaps) moved to `studies/tideLabel.ts`; 1,926 placements; the picture and its arrows stay in the kind (seaOutline already routed)
+- [x] ✅ **Tide levels** — `web/src/features/studies/kinds/tideLevels.ts` — site 42 (4201) — `web/packages/site/src/studies/tideShoreWasm.check.ts` — the shore (profile, scales, exaggeration) and the bands and sea outlines moved to `studies/tideShore.ts`; 1,500 shores, 61,408 values, 0 differences; the level names, brackets, zones, figure and words stay in the kind
+- [x] ✅ **Tide chart** — `web/src/features/studies/kinds/tideChart.ts` — site 43 (4301) — `web/packages/site/src/studies/tideExtremesWasm.check.ts` — springsAndNeaps moved to `studies/tideExtremes.ts` (1,505 spans, 0 differences); the curve, spreadY and the moon row stay in the kind; 12 ms a frame is still almost all in astro's tide calls
 - [ ] ⬜ **Shadow plan** — `web/src/features/studies/kinds/shadowPlan.ts` — site shadowGrid, astro grid (routed) — — — 33 ms a frame, almost all in astro's grid trace
 - [ ] 🟡 **Sun chart** — `web/src/features/studies/kinds/sunChart.ts` — site sunSweep (routed) — `web/packages/site/src/sunSweepWasm.check.ts` — own drawing still TS
 - [ ] 🟡 **Sun path** — `web/src/features/studies/kinds/sunPath.ts` — site sunCurves (routed) — `web/packages/site/src/sunCurvesWasm.check.ts` — own drawing still TS
@@ -40,6 +40,10 @@ sun chart, sun path). A frame rarely gets faster: the time is in astro.wasm and 
 
 - Per frame, 120 frames each (2026-12-20): tide chart 12.1 ms and shadow plan 33.0 ms, nearly all inside astro.wasm
   (grid trace, batch sun and tide calls). The lever is in astro, or in not redrawing unchanged frames.
+- Tide extremes (site 4301): a month of waters (60), TypeScript 0.0009 ms against module 0.0091, warm, best of 4. A regression: three typed arrays are built per span and the answer rebuilt into objects; the TypeScript loop is tiny. Left as it is (parity first); the lever is to pass the waters once per span, not per call.
+- Tide shore (site 4201): a sloping beach, TypeScript 0.0010 ms against module 0.0014, warm, best of 4. Small arrays: the copy of nine numbers in and the points out costs more than the arithmetic.
+- Tide label placement (site 4101): 12 labels on a 170 mm picture, TypeScript 0.106 ms against module 0.137, warm, best of 4. The scene (discs, boxes, dots, pull lines) crosses in full on every label, so the copy costs more than the search.
+- Ground marks (site 4001): a dots column of 5,335 marks (60 by 200 mm at 2.4) 1.56 ms TypeScript against 0.34 module, warm, best of 4 (`groundHatchWasm.check.ts`). The module returns segments in a flat array that TypeScript rebuilds into objects, so the module's share is the decoding.
 - Climate chart: 0.066 ms a frame against 0.050 (six input arrays cross per frame). Draw kit: an arc of 360 degrees per
   2,000 calls 11.8 ms against 10.4; bounds of 60 items 1.4 against 0.7.
 
