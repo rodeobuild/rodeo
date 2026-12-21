@@ -45,7 +45,8 @@ pub fn sh3d_cuts(bytes: &[u8], name: &str, limit: f64) -> Result<Value, String> 
 
 /// The module's operations, for @rodeo.build/format's wasm.ts: 0 readSh3d([bytes, name, limit]), 1 sh3dCuts([bytes, name, limit]),
 /// 2 the turn of a model's corners ([xyz, starts], y_up.rs; routed without a size gate once it wins, see RUST-COVERAGE.md),
-/// 3 unfoldTree of a model's tree (format's tree.rs, the tree as read.ts gives it).
+/// 3 unfoldTree of a model's tree (format's tree.rs, the tree as read.ts gives it), 4 treeFaces of a tree, 5 treeLines of a tree
+/// (format's tree.rs; the editor's meshImport.ts and convert/place.ts count a tree's faces and lines with them).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     if op == 2 {
         return y_up::turn_corners(input);
@@ -53,6 +54,12 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     // operation 3: unfoldTree of a model's tree (format's tree.rs, the parts of the tree without its symbols)
     if op == 3 {
         return Ok(rodeo_format::tree::unfold_tree(&input));
+    }
+    if op == 4 {
+        return Ok(Value::from(rodeo_format::tree::tree_faces(&input)));
+    }
+    if op == 5 {
+        return Ok(rodeo_format::tree::tree_lines(&input));
     }
     let (bytes, name, limit) = inputs(&input)?;
     match op {
