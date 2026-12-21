@@ -1,12 +1,19 @@
 // The stamp modes that copy colour: Photoshop's Clone Stamp (from a source point set by Alt-click),
 // Pattern Stamp (a generated pattern) and History Brush (the picture as it was before its strokes).
-// Pure: see mode.ts.
+// Their dab passes are the package's stampDabs (rust/src/paint_retouch.rs, module 42). Pure: see mode.ts.
 
+import { stampDabs } from "@rodeo.build/raster/paint/retouchStroke";
+import type { Raster } from "@rodeo.build/raster/types";
 import { blendSetting, flagOpt, percent, pickOpt, pickSetting, sizeSetting, toggle } from "./basicCommon.ts";
 import { patternTile, PATTERN_IDS } from "./retouchPatterns.ts";
-import { altSource, sourceOffset, stampDab, stampOpts, type Offset, type Source } from "./retouchStamp.ts";
-import type { PaintMode } from "./mode.ts";
-import type { Raster } from "@rodeo.build/raster/types";
+import { altSource, sourceOffset, stampOpts, type Offset } from "./retouchStamp.ts";
+import type { PaintMode, StrokeCtx } from "./mode.ts";
+
+/** The Clone Stamp's dabs: what is at the source point, moved by the same offset as the stroke. */
+function cloneDabs(ctx: StrokeCtx, pts: number[]): void {
+  const off = ctx.state.offset as Offset;
+  stampDabs(ctx, pts, { raster: ctx.before, dx: off.dx, dy: off.dy, wrap: false }, stampOpts(ctx.opts));
+}
 
 /** Photoshop's Clone Stamp Tool: paints what is at the source point, moved by the same offset as the stroke. */
 const CLONE: PaintMode = {
@@ -21,12 +28,21 @@ const CLONE: PaintMode = {
     if (!off) return "Alt-click to set where to clone from first.";
     ctx.state.offset = off;
   },
+  dabs(ctx, pts) {
+    cloneDabs(ctx, pts);
+  },
   dab(ctx, x, y) {
-    const off = ctx.state.offset as Offset;
-    const src: Source = { raster: ctx.before, dx: off.dx, dy: off.dy, wrap: false };
-    stampDab(ctx, x, y, src, stampOpts(ctx.opts));
+    cloneDabs(ctx, [x, y]);
   },
 };
+
+/** The Pattern Stamp's dabs: the tile, read at the stroke's offset, repeating (Impressionist jitters each read). */
+function patternDabs(ctx: StrokeCtx, pts: number[]): void {
+  const off = ctx.state.offset as Offset;
+  const tile = ctx.state.tile as Raster;
+  const jitter = flagOpt(ctx.opts, "impressionist", false) ? 3 : undefined;
+  stampDabs(ctx, pts, { raster: tile, dx: off.dx, dy: off.dy, wrap: true, jitter }, stampOpts(ctx.opts));
+}
 
 /** Photoshop's Pattern Stamp Tool: paints a pattern in the foreground and background colours. */
 const PATTERN: PaintMode = {
@@ -57,13 +73,19 @@ const PATTERN: PaintMode = {
     // aligned: the pattern stays put on the picture; otherwise it starts again at each stroke
     ctx.state.offset = aligned ? { dx: 0, dy: 0 } : { dx: -x, dy: -y };
   },
+  dabs(ctx, pts) {
+    patternDabs(ctx, pts);
+  },
   dab(ctx, x, y) {
-    const off = ctx.state.offset as Offset;
-    const tile = ctx.state.tile as Raster;
-    const jitter = flagOpt(ctx.opts, "impressionist", false) ? 3 : undefined;
-    stampDab(ctx, x, y, { raster: tile, dx: off.dx, dy: off.dy, wrap: true, jitter }, stampOpts(ctx.opts));
+    patternDabs(ctx, [x, y]);
   },
 };
+
+/** The History Brush's dabs: the picture as it was when first painted on this session (none: nothing is painted). */
+function historyDabs(ctx: StrokeCtx, pts: number[]): void {
+  if (!ctx.history) return;
+  stampDabs(ctx, pts, { raster: ctx.history, dx: 0, dy: 0, wrap: false }, stampOpts(ctx.opts));
+}
 
 /** Photoshop's History Brush: paints the picture as it was when first painted on this session. */
 const HISTORY: PaintMode = {
@@ -75,9 +97,11 @@ const HISTORY: PaintMode = {
   begin(ctx) {
     if (!ctx.history) return "There is no earlier state of this picture to paint from.";
   },
+  dabs(ctx, pts) {
+    historyDabs(ctx, pts);
+  },
   dab(ctx, x, y) {
-    if (!ctx.history) return;
-    stampDab(ctx, x, y, { raster: ctx.history, dx: 0, dy: 0, wrap: false }, stampOpts(ctx.opts));
+    historyDabs(ctx, [x, y]);
   },
 };
 
