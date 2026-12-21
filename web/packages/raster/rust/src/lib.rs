@@ -28,6 +28,7 @@ pub mod mask;
 pub mod object;
 pub mod paint_basic;
 pub mod paint_erase;
+pub mod paint_fill;
 pub mod perspective;
 pub mod pixels;
 pub mod picture_pass;
@@ -99,6 +100,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         38 => scripted::call(own, input),
         39 => paint_basic::call(own, input),
         40 => paint_erase::call(own, input),
+        41 => paint_fill::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }

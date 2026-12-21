@@ -5,7 +5,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "../wasm.ts";
-import type { Mask, PixelRect, Raster, Rgb } from "../types.ts";
+import type { Mask, PixelRect, Raster } from "../types.ts";
 
 /** What a stroke changes: the picture (in place), the picture as the stroke began, the selection (null: all), the dirty box, and the mode's state. */
 export interface PaintStroke {
@@ -85,17 +85,6 @@ export function tipWeightOf(d: number, radius: number, hardness: number): number
   if (d <= core) return 1;
   const t = (d - core) / (radius - core);
   return 1 - t * t * (3 - 2 * t);
-}
-
-/** laySet (basicCommon.ts): the before pixel at byte `i`, then colour `c` laid over it at coverage `a`. */
-export function laySetTs(s: PaintStroke, i: number, c: Rgb, a: number, blend: (d: Uint8ClampedArray, i: number, r: number, g: number, b: number, a: number) => void): void {
-  const d = s.raster.data;
-  const b = s.before.data;
-  d[i] = b[i];
-  d[i + 1] = b[i + 1];
-  d[i + 2] = b[i + 2];
-  d[i + 3] = b[i + 3];
-  blend(d, i, c.r, c.g, c.b, a);
 }
 
 /** buildUp (basicCommon.ts): raises pixel p's coverage toward `target` by `step` of the gap; the cover is a Float32Array. */
