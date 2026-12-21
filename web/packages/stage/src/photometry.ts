@@ -233,8 +233,9 @@ export function poolOutline(f: Photometric, zPlane: number, coneDeg: number, ste
 }
 
 /** The extent of some points on the plane, stage terms: the least and greatest across (a0, a1) and up (u0, u1); null for none. From stage.wasm when in use. */
-// the fast lane's input, kept from call to call (grown when a longer outline comes)
+// the fast lane's input and answer, kept from call to call (the input grown when a longer outline comes)
 let extentIn = new Float64Array(256);
+const extentOut = new Float64Array(4);
 
 export function poolExtentOf(points: readonly Pt[]): { a0: number; a1: number; u0: number; u1: number } | null {
   if (extentIn.length < 2 * points.length) extentIn = new Float64Array(2 * points.length);
@@ -242,10 +243,9 @@ export function poolExtentOf(points: readonly Pt[]): { a0: number; a1: number; u
     extentIn[2 * i] = points[i]!.x;
     extentIn[2 * i + 1] = points[i]!.y;
   }
-  const out = wasm.fast(307, extentIn.subarray(0, 2 * points.length));
-  if (out === NO_WASM) return poolExtentOfTs(points);
-  const f = out as Float64Array;
-  return f.length ? { a0: f[0]!, a1: f[1]!, u0: f[2]!, u1: f[3]! } : null;
+  const k = wasm.fastInto(307, extentIn.subarray(0, 2 * points.length), extentOut);
+  if (k < 0) return poolExtentOfTs(points);
+  return k ? { a0: extentOut[0]!, a1: extentOut[1]!, u0: extentOut[2]!, u1: extentOut[3]! } : null;
 }
 
 /** poolExtentOf's TypeScript body (the one that runs without stage.wasm). */

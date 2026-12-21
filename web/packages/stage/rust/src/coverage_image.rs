@@ -82,17 +82,29 @@ pub fn pool_extent(input: &Value) -> Result<Value, String> {
 }
 
 /// poolExtentOf's numbers: the outline points' min and max, [a0, a1, u0, u1], or none when there are no points.
+/// Math.min and Math.max as a running pick: a NaN is noted once (it spreads to the whole coordinate), and an
+/// unequal pair takes the comparison's winner with no further test (the branches of js::min cost a mispredict a
+/// point); -0 and 0 are told apart as Math.min and Math.max tell them.
 pub fn pool_extent_of(f: &[f64]) -> Vec<f64> {
     let (mut a0, mut a1) = (f64::INFINITY, f64::NEG_INFINITY);
     let (mut u0, mut u1) = (f64::INFINITY, f64::NEG_INFINITY);
-    let mut i = 0;
-    while i + 1 < f.len() {
-        let (x, y) = (f[i], f[i + 1]);
-        a0 = js::min(a0, x);
-        a1 = js::max(a1, x);
-        u0 = js::min(u0, y);
-        u1 = js::max(u1, y);
-        i += 2;
+    let (mut nan_x, mut nan_y) = (false, false);
+    for p in f.chunks_exact(2) {
+        let (x, y) = (p[0], p[1]);
+        nan_x |= x.is_nan();
+        nan_y |= y.is_nan();
+        a0 = if x < a0 || (x == a0 && x.is_sign_negative()) { x } else { a0 };
+        a1 = if x > a1 || (x == a1 && x.is_sign_positive()) { x } else { a1 };
+        u0 = if y < u0 || (y == u0 && y.is_sign_negative()) { y } else { u0 };
+        u1 = if y > u1 || (y == u1 && y.is_sign_positive()) { y } else { u1 };
+    }
+    if nan_x {
+        a0 = f64::NAN;
+        a1 = f64::NAN;
+    }
+    if nan_y {
+        u0 = f64::NAN;
+        u1 = f64::NAN;
     }
     if a0.is_finite() {
         vec![a0, a1, u0, u1]

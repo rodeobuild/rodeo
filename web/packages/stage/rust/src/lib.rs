@@ -196,7 +196,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         66 => held_lists::call(own, &input),
         // schematic.ts's hit tests: deviceHit and nearestSocket (5801 and 5802, in schematic_hits.rs)
         58 => schematic_hits::call(own, &input),
-        // labelSheet.ts's sheet sums: labelPlaces, sheetFlags and pageOutlines (5901 to 5903, in label_sheet.rs)
+        // labelSheet.ts's sheet sums: labelPlaces, sheetFlags and pageOutlines' axis tables (5901, 5902 and 5904, in label_sheet.rs)
         59 => label_sheet::call(own, &input),
         // checkShapes.ts's geometry: ringAround, grown and renumberIndexes (6001 to 6003, in check_shapes.rs)
         60 => check_shapes::call(own, &input),
@@ -250,13 +250,18 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
             out.extend(coverage_image::pool_extent_of(input));
             true
         }
-        // pageOutlines (5903): the sheet's numbers then the origins; the outline points, flat
-        59 if own == 3 && input.len() >= 12 => {
-            out.extend(label_sheet::outline_points(input));
+        // outlineSteps (5904): the axis tables of a sheet's outlines (label_sheet.rs)
+        59 if own == 4 && input.len() == 8 => {
+            label_sheet::outline_steps_into(input, out);
             true
         }
         // hangLevels (4903): the labels, flat
         49 if own == 3 => push_value(venue_linesets::hang_levels(input), out),
+        // patchIssues (5401): the sorted rows in, the problems as [row, issue] pairs out (dmx_patch.rs)
+        54 if own == 1 => {
+            out.extend(dmx_patch::patch_issues(input));
+            true
+        }
         // posesAt (5301): t, then the pose table; x, y, deg, out for each piece
         53 if own == 1 && !input.is_empty() => {
             transitions::poses_into(&input[1..], input[0], out);

@@ -34,24 +34,37 @@ fn pair_issue(addr_a: f64, addr_b: f64, same_channel: bool) -> f64 {
     }
 }
 
-/** patchIssues: the sorted patched rows (4 each); the problems as [row, issue] pairs in the order they are added */
-fn patch_issues(rows: &[f64]) -> Vec<f64> {
+/// patchIssues: the sorted patched rows (4 each); the problems as [row, issue] pairs in the order they are added.
+/// Only the first time a row takes an issue is sent: the TypeScript's add is idempotent for a (row, issue) it has
+/// already added, so the answer is the same to the Set and the Map, and a row gets at most four pairs, not one per
+/// overlap.
+pub(crate) fn patch_issues(rows: &[f64]) -> Vec<f64> {
     let n = rows.len() / 4;
     let u = |i: usize| rows[4 * i];
     let a = |i: usize| rows[4 * i + 1];
     let span = |i: usize| rows[4 * i + 2];
     let ch = |i: usize| rows[4 * i + 3];
     let last = |i: usize| a(i) + span(i) - 1.0;
+    // the issues each row has taken so far, one bit per issue code
+    let mut seen = vec![0u8; n];
     let mut out = Vec::new();
     for i in 0..n {
-        if last(i) > UNIVERSE_SIZE {
+        if last(i) > UNIVERSE_SIZE && seen[i] & 8 == 0 {
+            seen[i] |= 8;
             out.extend([i as f64, 3.0]);
         }
         let mut j = i + 1;
         while j < n && u(j) == u(i) && a(j) <= last(i) {
             let code = pair_issue(a(i), a(j), ch(i) == ch(j));
-            out.extend([i as f64, code]);
-            out.extend([j as f64, code]);
+            let bit = 1u8 << (code as u8);
+            if seen[i] & bit == 0 {
+                seen[i] |= bit;
+                out.extend([i as f64, code]);
+            }
+            if seen[j] & bit == 0 {
+                seen[j] |= bit;
+                out.extend([j as f64, code]);
+            }
             j += 1;
         }
     }

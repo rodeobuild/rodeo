@@ -107,26 +107,43 @@ function pairIssue(a: PatchRow, b: PatchRow): PatchIssue {
   return sameChannel(a, b) ? "identical" : "multi";
 }
 
+/** Whether two patched rows share a universe and an address (the rows a problem can pair). */
+const sameSpot = (a: PatchRow, b: PatchRow): boolean => a.universe === b.universe && a.address === b.address;
+
 /** Each patched device's problems; a device without any isn't in the map. */
 export function patchIssues(rows: readonly PatchRow[]): Map<string, Set<PatchIssue>> {
   const spans = rows.filter(isPatched).sort((a, b) => a.universe - b.universe || a.address - b.address);
   const channels = new Map<string, number>();
   // the spans' four numbers written in place (no array of four made per span, 2026-12-21)
-  const table = new Float64Array(4 * spans.length);
+  if (PATCH_ISSUES_IN.length < 4 * spans.length) PATCH_ISSUES_IN = new Float64Array(4 * spans.length);
+  const table = PATCH_ISSUES_IN.subarray(0, 4 * spans.length);
   for (let i = 0; i < spans.length; i++) {
     const r = spans[i];
     table[4 * i] = r.universe;
     table[4 * i + 1] = r.address;
     table[4 * i + 2] = spanOf(r);
-    table[4 * i + 3] = codeOf(channels, r.channel.trim());
+    // a channel is only compared with a row on the same address, and those rows are a run in the sorted list: only rows
+    // in such a run need a code (the others keep 0, which the module never reads)
+    const shared = (i > 0 && sameSpot(spans[i - 1], r)) || (i + 1 < spans.length && sameSpot(r, spans[i + 1]));
+    table[4 * i + 3] = shared ? codeOf(channels, r.channel.trim()) : 0;
   }
-  const got = wasm.call(5401, [table]);
-  if (got === NO_WASM) return patchIssuesTs(rows);
+  // the fast lane into the kept answer (grown once when a list has more problems than it holds)
+  let k = wasm.fastInto(5401, table, PATCH_ISSUES_OUT);
+  if (k < 0) return patchIssuesTs(rows);
+  if (k > PATCH_ISSUES_OUT.length) {
+    PATCH_ISSUES_OUT = new Float64Array(k);
+    k = wasm.fastInto(5401, table, PATCH_ISSUES_OUT);
+    if (k < 0) return patchIssuesTs(rows);
+  }
   const out = new Map<string, Set<PatchIssue>>();
-  const f = got as Float64Array;
-  for (let e = 0; e < f.length; e += 2) add(out, spans[f[e]].id, ISSUE_BY_CODE[f[e + 1]]);
+  const f = PATCH_ISSUES_OUT;
+  for (let e = 0; e < k; e += 2) add(out, spans[f[e]!]!.id, ISSUE_BY_CODE[f[e + 1]!]!);
   return out;
 }
+
+/** patchIssues' input and answer, kept from call to call (see the fast lane in the module, dmx_patch.rs). */
+let PATCH_ISSUES_IN = new Float64Array(64);
+let PATCH_ISSUES_OUT = new Float64Array(256);
 
 function add(out: Map<string, Set<PatchIssue>>, id: string, issue: PatchIssue): void {
   const set = out.get(id) ?? new Set<PatchIssue>();

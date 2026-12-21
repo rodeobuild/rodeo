@@ -620,14 +620,38 @@ fn centre_mark(centre: P, u: P, half_u: f64, half_v: f64, beyond: f64) -> Vec<Ve
     vec![along(u, half_u), along(pt(-u.y, u.x), half_v)]
 }
 
+/// The slope's gate, `len > 0 && !(|dx| <= len * 1e-9)` with len = Math.hypot(dx, dy) (slopeDimensionTs). The engine's hypot
+/// (about 14 ns a call from the module) is asked only when the answer is not clear: with both parts finite and the larger
+/// one m in range, |dx| * 1e9 at most m (1 - 1e-12) means |dx| <= len * 1e-9 (len is at least m: reject), and above 1.5 m
+/// means it is not (len is at most √2 m: accept).
+fn has_run(dx: f64, dy: f64) -> bool {
+    let (ax, ay) = (dx.abs(), dy.abs());
+    if ax.is_finite() && ay.is_finite() {
+        let m = ax.max(ay);
+        if m == 0.0 {
+            return false;
+        }
+        if m > 1e-290 && m < 1e290 {
+            let t = ax * 1e9;
+            if t <= m * (1.0 - 1e-12) {
+                return false;
+            }
+            if t > m * 1.5 {
+                return true;
+            }
+        }
+    }
+    let len = js::hypot(&[dx, dy]);
+    len > 0.0 && !(ax <= len * 1e-9)
+}
+
 /// slopeDimension: style 0 rise over run (its two labels, slots 0 and 1), 1 ratio, 2 percent, 3 degrees (the value, slot 0).
 /// slope_dimension, written as its flat answer straight onto `out` (encode_into's layout; no Drawing is made): the same
 /// maths in the same order, so the same numbers. Returns false where slope_dimension gives None (the caller writes 0).
 fn slope_flat(a: P, b: P, style: u8, base: f64, run: f64, text: f64, out: &mut Vec<f64>) -> bool {
     let dx = b.x - a.x;
     let dy = b.y - a.y;
-    let len = js::hypot(&[dx, dy]);
-    if !(len > 0.0) || !(text > 0.0) || dx.abs() <= len * 1e-9 {
+    if !(text > 0.0) || !has_run(dx, dy) {
         return false;
     }
     let slope = (dy / dx).abs();
