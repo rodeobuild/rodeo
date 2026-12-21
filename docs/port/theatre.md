@@ -38,7 +38,7 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
 - [ ] 🟡 **Power panel phase sums** — `web/src/features/theatre/loads/powerPanel.ts` — stage loadPower (balancePhases) — `web/packages/stage/src/loadPowerWasm.check.ts` — phaseAmps, neutralAmps, serviceAmps, imbalanceOf still TS; per redraw
 - [x] ✅ **Load check** — `web/src/features/theatre/loads/loadCheck.ts` — stage loadBeam, loadPositions — `web/packages/stage/src/loadBeamWasm.check.ts` — SVG charts and tables only
 - [ ] 🟡 **Lectern stage top** — `web/src/features/theatre/event/lectern.ts` — stage lecternShapes — `web/packages/stage/src/lecternShapesWasm.check.ts` — stageTop (~35 lines) and geom solids3d mapSolid (no Rust) per placement
-- [ ] 🟡 **Venue lineset clashes** — `web/src/features/theatre/venue/linesetsUi.ts` — stage venueLinesets — `web/packages/stage/src/venueLinesetsWasm.check.ts` — clashes and the hang-plot layout loop (~30 lines per redraw)
+- [x] ✅ **Venue lineset clashes** — `web/src/features/theatre/venue/linesetsUi.ts` — stage 49 (4903 hangLevels, in `venue_linesets.rs`, `stage/src/venueLinesets.ts`) — `web/packages/stage/src/venueLinesetsWasm.check.ts` — the hang plot's clash test and its level loop run in Rust; the plot's geometry and labels stay in the editor (drawing, not sums): the lineset checks were already routed
 - [ ] 🟡 **Instrument read and edit** — `web/src/features/theatre/instrument.ts` — stage fixture (no Rust) — — — readFixtures, editValues, instrumentFields in `web/packages/stage/src/fixture.ts`; per instrument read and edit
 - [ ] 🟡 **Numbering** — `web/src/features/theatre/numbering/numbering.ts` — stage numberingShapes — `web/packages/stage/src/numberingShapesWasm.check.ts` — numberInOrder and valuesAt loops per numbering run
 - [ ] ⬜ **Audit** — `web/src/features/theatre/docs/audit.ts` — — — — auditShow fixture, position, shop and venue checks, boxCorners; on Audit; ~160 lines
@@ -78,6 +78,7 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
   order comes back as indexes); ringAround of 20 points 2.4 µs against 1.2 (a call per issue, so it is small either way).
 - Compare Cable List (300 circuits): compareList 215 µs module against 166 TypeScript. The matching is cheap; the
   module's time is the codes' Maps in TypeScript (the strings intern once per call) plus the crossing back.
+- Venue lineset hang plot levels (12 labels): hangLevels 1.8 µs module against 0.4 TypeScript; a short loop, so the crossing costs more than it saves. Kept routed for parity.
 - Beam coverage map (extent of 768 outline points): poolExtentOf 7.9 µs module against 0.6 TypeScript; the copy of the points across costs more than the four min and max sums. Kept routed for parity.
 - DMX patch: patchIssues of 2,000 rows 0.79 ms against 0.56 in TypeScript (the module's events are replayed into Sets in
   TS); freeStart 0.084 against 0.059 (rows cross); universeCells level.
