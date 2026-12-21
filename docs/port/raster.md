@@ -14,7 +14,7 @@ distort, other), then the selection and retouch tools.
 
 ## Items
 
-- [ ] ⬜ **Blur filters** — `web/src/app/raster/filters/blur.ts` — — — — per-pixel passes on Apply and preview; 275 lines
+- [x] ✅ **Blur filters** — `web/src/app/raster/filters/blur.ts` — raster ops 3001 to 3005 (module 30, `rust/src/filters_blur.rs`; Average, Motion, Radial, edge-aware Smart and Surface Blur, Edge Only and Overlay Edge) — `web/packages/raster/src/filters/blurWasm.check.ts` — 1,005 cases, 0 differences; 2048 × 2048: average 24 → 16 ms, motion 4612 → 2316, radial 2023 → 1089, edge-aware 3050 → 4981 (r 3) and 3649 → 5818 (r 100), edge map 133 → 59 ms
 - [ ] ⬜ **Noise filters** — `web/src/app/raster/filters/noise.ts` — — — — per-pixel; 227 lines
 - [ ] ⬜ **Pixelate filters** — `web/src/app/raster/filters/pixelate.ts` — — — — per-pixel and per-cell; 364 lines
 - [ ] ⬜ **Stylize filters** — `web/src/app/raster/filters/stylize.ts` — — — — per-pixel; 355 lines
@@ -28,6 +28,11 @@ distort, other), then the selection and retouch tools.
 - [x] ✅ **Render layers' unpremultiply** — `web/src/features/render/passes.ts` — raster op 1906 — `web/packages/raster/src/unpremultiplyWasm.check.ts` — 1,024 × 768 in 0.77 ms against 1.95
 
 ## Weak points
+
+- Blur, edge-aware (Smart Blur normal, Surface Blur, `edgeAwareBlur`, op 3004): the module is slower than the TypeScript,
+  2048 × 2048 at radius 3 1.6 times (4981 ms against 3050) and at radius 100 1.6 times (5818 against 3649). Cause not yet
+  profiled: the inner loop calls `js::max` (NaN-aware) on four differences and takes `clamp_int` indexes with `as usize`
+  per neighbour. Parity first: left as it is; next, a native profile and a `f64::max` version that keeps NaN behaviour.
 
 ## Notes
 
