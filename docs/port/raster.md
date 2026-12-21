@@ -14,7 +14,7 @@ distort, other), then the selection and retouch tools.
 
 ## Items
 
-- [x] ✅ **Blur filters** — `web/src/app/raster/filters/blur.ts` — raster ops 3001 to 3005 (module 30, `rust/src/filters_blur.rs`; Average, Motion, Radial, edge-aware Smart and Surface Blur, Edge Only and Overlay Edge) — `web/packages/raster/src/filters/blurWasm.check.ts` — 1,005 cases, 0 differences; 2048 × 2048: average 24 → 16 ms, motion 4612 → 2316, radial 2023 → 1089, edge-aware 3050 → 4981 (r 3) and 3649 → 5818 (r 100), edge map 133 → 59 ms
+- [x] ✅ **Blur filters** — `web/src/app/raster/filters/blur.ts` — raster ops 3001 to 3005 (module 30, `rust/src/filters_blur.rs`; Average, Motion, Radial, edge-aware Smart and Surface Blur, Edge Only and Overlay Edge) — `web/packages/raster/src/filters/blurWasm.check.ts` — 1,005 cases, 0 differences; 2048 × 2048: average 24 → 16 ms, motion 4612 → 2316, radial 2023 → 1089, edge-aware 3050 → 680 (r 3) and 3649 → 1018 (r 100), edge map 133 → 59 ms
 - [x] ✅ **Noise filters** — `web/src/app/raster/filters/noise.ts` — raster ops 3101 to 3105 (module 31, `rust/src/filters_noise.rs`; median, despeckle, dust, add noise, reduce noise) — `web/packages/raster/src/filters/noiseWasm.check.ts` — 1,003 cases, 0 differences; 2048 × 2048: median r 4 2319 → 1494 ms, despeckle 1813 → 837, dust 1979 → 1262, add noise 272 → 246, reduce noise 1984 → 3208 (slower, see Weak points)
 - [x] ✅ **Pixelate filters** — `web/src/app/raster/filters/pixelate.ts` — raster ops 3201 to 3206 (module 32, `rust/src/filters_pixelate.rs`; Color Halftone, Crystallize, Fragment, Mezzotint, Mosaic, Pointillize; Facet is the median) — `web/packages/raster/src/filters/pixelateWasm.check.ts` — 1,225 cases, 0 differences; 2048 × 2048: halftone 649 → 468 ms, crystallize 401 → 205, fragment 206 → 83, mezzotint 39 → 19, mosaic 27 → 15, pointillize 872 → 240
 - [x] ✅ **Stylize filters** — `web/src/app/raster/filters/stylize.ts` — raster ops 3301 to 3308 (module 33, `rust/src/filters_stylize.rs`; Diffuse, Emboss, Find Edges, Oil Paint, Solarize, Tiles, Trace Contour, Wind) — `web/packages/raster/src/filters/stylizeWasm.check.ts` — 1,825 cases, 0 differences; 2048 × 2048: diffuse 139 → 28 ms, emboss 34 → 30, find edges 340 → 145, oil paint 1197 → 432, solarize 42 → 10, tiles 49 → 39, trace contour 164 → 50, wind 209 → 115
@@ -68,10 +68,11 @@ distort, other), then the selection and retouch tools.
   copy a dab, more than the TypeScript's own dab); Red Eye click 40.3 against 21.7, movedMask 11.6 against 5.2,
   shiftedEdge 23.3 against 10.0. The dab routes stay on for parity; a larger batch of dabs per call is the next step.
 
-- Blur, edge-aware (Smart Blur normal, Surface Blur, `edgeAwareBlur`, op 3004): the module is slower than the TypeScript,
-  2048 × 2048 at radius 3 1.6 times (4981 ms against 3050) and at radius 100 1.6 times (5818 against 3649). Cause not yet
-  profiled: the inner loop calls `js::max` (NaN-aware) on four differences and takes `clamp_int` indexes with `as usize`
-  per neighbour. Parity first: left as it is; next, a native profile and a `f64::max` version that keeps NaN behaviour.
+- Blur, edge-aware (Smart Blur normal, Surface Blur, `edgeAwareBlur`, op 3004): one run of the blur check, 2048 × 2048,
+  TypeScript ms against module ms: radius 3 2645.6 against 679.6 and radius 100 (quality 2) 3496.1 against 1018.3 (it was 3050
+  against 4212 and 3649 against 5381 before). The module now works out the neighbours' offsets and clamped columns once, and
+  runs the same sums in the same order with no NaN test on the colour differences (whole numbers, never NaN); the general loop
+  stays for a fractional or NaN radius or quality. The module is now the faster side, so this is no longer a Weak point.
 - Noise, reduce noise (`reduceNoise`, op 3105): the module is 1.6 times slower (3208 ms against 1984 at 2048 × 2048).
   Likely cause: `js::exp` is an engine call for each of the 50 bilateral weights per pixel. Next: the 25 spatial weights
   (`exp(-(i²+j²)/8)`) as a table computed once (the same values), and the range weights in a native profile.
