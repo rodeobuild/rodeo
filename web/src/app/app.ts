@@ -2499,7 +2499,7 @@ export class App {
       }
       if (file.handle) void rememberRecent(file.handle);
       if (mcd) toast(`${baseName(file.name)} is a MiniCAD 7 drawing. Text sizes and fonts aren't read yet. Saving keeps the original.`, "info");
-      else if (converted === "2010") toast(`${baseName(file.name)} is from Vectorworks ${year ?? 2010}: 2D came in. 3D objects aren't read yet. Saving keeps the original.`, "info");
+      else if (converted === "2010" || converted === "2008") toast(`${baseName(file.name)} is from Vectorworks ${year ?? converted}: 2D came in. 3D objects aren't read yet. Saving keeps the original.`, "info");
       else if (converted === "2013" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: 2D came in. 3D objects and images aren't read yet. Saving keeps the original.`, "info");
       else if (converted === "2016" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: 2D, extrudes and sweeps came in. Other 3D objects and images aren't read yet. Saving keeps the original.`, "info");
       // the 2017 format, also when a newer Vectorworks exported for it (its header then names no year)

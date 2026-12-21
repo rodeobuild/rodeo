@@ -125,8 +125,9 @@ function mb(bytes: number): string {
 }
 
 /**
- * Whether `data` is a file saved before Vectorworks 2013, which Rodeo refuses (unreadableMessage). Checks that walk a
- * folder of samples leave such files out. False for anything that isn't a readable header.
+ * Whether `data` is a file saved before Vectorworks 2013: refused, or read only in part (2008 and 2010, legacyOld.ts).
+ * Checks that walk a folder of samples leave such files out; legacy2008.check.ts and legacyOld.check.ts cover them. False
+ * for anything that isn't a readable header.
  */
 export function savedBefore2013(data: Uint8Array): boolean {
   try {

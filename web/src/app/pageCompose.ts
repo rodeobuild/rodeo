@@ -7,9 +7,9 @@
 
 import type { BBox, VwxDocument } from "@rodeo.build/vwx";
 
-/** Whether a drawing's design layers are laid out by page. Only Vectorworks 2010 files for now; widen here. */
+/** Whether a drawing's design layers are laid out by page: Vectorworks 2008 and 2010 files for now; widen here. */
 export function composesByPage(doc: VwxDocument | null | undefined): boolean {
-  return doc?.info.converted === "2010";
+  return doc?.info.converted === "2010" || doc?.info.converted === "2008";
 }
 
 /**
