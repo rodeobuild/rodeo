@@ -25385,5 +25385,18 @@
   "the model is too big to check on this device": "model jest zbyt duży, by sprawdzić go na tym urządzeniu",
   "Checking it prints": "Sprawdzanie, czy da się wydrukować",
   "Looking in 3D from {0} sides": "Oglądanie w 3D z {0} stron",
-  "Looking in 3D from {0} sides for holes": "Szukanie dziur w 3D z {0} stron"
+  "Looking in 3D from {0} sides for holes": "Szukanie dziur w 3D z {0} stron",
+  "Select an image, a site model or a viewport first": "Najpierw zaznacz obraz, model terenu lub rzutnię",
+  "Crop Visible": "Kadr widoczny",
+  "Release to crop": "Zwolnij, aby przyciąć",
+  "Drag a grip to crop · Double-click to annotate": "Przeciągnij uchwyt, aby przyciąć · Kliknij dwukrotnie, aby dodać adnotacje",
+  "Crop Viewport": "Przytnij rzutnię",
+  "Link Value": "Połącz wartość",
+  "Drag to crop a viewport": "Przycinanie rzutni przeciąganiem",
+  "Viewports crop right on their sheet, and layers, classes and title blocks take fewer clicks.": "Rzutnie przycina się wprost na arkuszu, a warstwy, klasy i tabliczki rysunkowe wymagają mniej kliknięć.",
+  "Select a viewport and drag its corners or sides to crop it. Edit Crop starts from a shape to reshape, over the whole drawing.": "Zaznacz rzutnię i przeciągnij jej rogi lub boki, aby ją przyciąć. „Edytuj kadrowanie” zaczyna od kształtu do zmiany, na tle całego rysunku.",
+  "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "„Kadr widoczny” w Informacjach o obiekcie rysuje obrys kadru na arkuszu, linią, którą mu nadasz. Jest wyłączony, dopóki go nie zaznaczysz.",
+  "With several layers or classes picked, one click on a visibility icon changes them all.": "Gdy zaznaczono kilka warstw lub klas, jedno kliknięcie ikony widoczności zmienia wszystkie.",
+  "Text set to Link Value follows its value straight away.": "Tekst z opcją „Połącz wartość” od razu podąża za swoją wartością.",
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Kliknij dwukrotnie warstwę projektową lub arkusz, aby zmienić nazwę, albo kliknij prawym przyciskiem i wybierz Zmień nazwę."
 }

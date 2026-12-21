@@ -247,7 +247,7 @@ import { textureRows } from "./textureMapping.ts";
 import { canPreviousSelection, previousSelection } from "./selectionHistory.ts";
 import { canDeleteAllGuides, canMakeGuide, canSelectGuides, deleteAllGuides, guidesShown, hasGuidesClass, makeGuide, selectGuides, showGuides } from "./guides.ts";
 import { docTabsShown, setDocTabsShown } from "./docTabs.ts";
-import { annotatableViewport, designableViewport, editAnnotations, editCrop, editDesignLayer, editSymbol, exitSymbol, returnToViewport, selectedSymbol } from "./symbolEdit.ts";
+import { annotatableViewport, designableViewport, editAnnotations, editCrop, editDesignLayer, editSymbol, exitSymbol, returnToViewport, selectedSymbol, selectedViewport } from "./symbolEdit.ts";
 import { smartPointSettingsDialog, snapSettingsDialog } from "./panels/snapping.ts";
 import { canRotatePlan, planRotated, startRotatePlan, toggleRotatedPlan } from "./planRotation.ts";
 import { viewControlRows } from "./viewControl.ts";
@@ -990,7 +990,17 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
           ],
         },
         { label: "Working Plane", enabled: hasDoc, items: workingPlaneMenuRows },
-        { label: "Edit Crop…", why: whyIn("Select an image or a site model first"), enabled: () => canEditCrop() || siteModelSelected(), run: () => (siteModelSelected() ? editSiteCrop() : void editCropDialog()) },
+        {
+          label: "Edit Crop…",
+          why: whyIn("Select an image, a site model or a viewport first"),
+          enabled: () => canEditCrop() || siteModelSelected() || selectedViewport() !== null,
+          run: () => {
+            const vp = selectedViewport();
+            if (vp) editCrop(vp);
+            else if (siteModelSelected()) editSiteCrop();
+            else void editCropDialog();
+          },
+        },
         { label: "Trace Bitmap…", why: whyIn("Select one image first"), enabled: canTraceBitmap, run: () => void traceBitmapDialog() },
         // painting, adjusting, filtering and selecting an image's pixels (raster/): what the Photoshop look's Image, Layer, Select and Filter menus hold
         // the rows are made when the submenu opens (menus are built at start-up): opening it starts raster's warm-up

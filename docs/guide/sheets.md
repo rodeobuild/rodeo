@@ -76,7 +76,7 @@ Scale Objects and Flip leave viewports as they are: a viewport's size follows it
 Object Info edits a viewport's:
 
 - scale (the drawing and its annotations rescale about the box's centre)
-- crop edges
+- crop edges, and **Crop Visible**, which draws the crop's outline on the sheet, in prints and in PDF and SVG exports
 - which design layers it shows, and their visibility
 - class overrides
 
@@ -84,7 +84,13 @@ Object Info edits a viewport's:
 
 **Edit Annotations** (right-click a viewport, or double-click it) opens its annotations as the active layer at the viewport's scale, over what it shows. Every tool draws and snaps there, the viewport's drawing included. **Exit Viewport Annotation** goes back to the sheet.
 
-**Edit Crop** (right-click a viewport) opens its crop at the viewport's scale. Draw one closed shape, a rectangle, polygon or closed polyline, and **Exit Crop** makes it the crop. If you draw more than one, the last one stays and the bar says so. Leave with nothing drawn and the viewport is left as it was.
+### Cropping a viewport
+
+Select a viewport on its sheet and drag one of its grips: a corner or a side of a rectangle, or a vertex of a polygon (an edge's middle adds a vertex, and <kbd>⌥</kbd>-click takes one away). The drawing shows cropped as you drag. A viewport very small on screen has no grips until you zoom in.
+
+**Edit Crop** (right-click a viewport, or **Modify › Edit Crop…**) opens the crop at the viewport's scale, over all the viewport can show, faint outside the crop. The crop is selected: reshape it, or draw another closed shape (a rectangle, polygon, circle or closed polyline) and **Exit Crop** makes it the crop. If you draw more than one, the last one stays and the bar says so. Delete the crop and the viewport shows its whole drawing. The edit is one undo step.
+
+**Crop Visible** in Object Info is off for a new viewport. The outline takes the crop shape's own line: in **Edit Crop**, set its colour, weight or style in Attributes, or None to hide it. Its fill never shows.
 
 **Edit Design Layer** (right-click a viewport) opens the design layer the viewport shows, with the viewport's own layer and class visibility, zoomed to the part it shows. **Return to Viewport** goes back to the sheet, the view and the selection as they were. Going in and out changes nothing.
 

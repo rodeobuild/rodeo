@@ -25463,5 +25463,18 @@
   "the model is too big to check on this device": "o modelo é grande demais para ser verificado neste dispositivo",
   "Checking it prints": "Verificando se dá para imprimir",
   "Looking in 3D from {0} sides": "Olhando em 3D de {0} lados",
-  "Looking in 3D from {0} sides for holes": "Procurando furos em 3D de {0} lados"
+  "Looking in 3D from {0} sides for holes": "Procurando furos em 3D de {0} lados",
+  "Select an image, a site model or a viewport first": "Selecione primeiro uma imagem, um modelo de terreno ou uma viewport",
+  "Crop Visible": "Recorte visível",
+  "Release to crop": "Solte para recortar",
+  "Drag a grip to crop · Double-click to annotate": "Arraste uma alça para recortar · Clique duas vezes para anotar",
+  "Crop Viewport": "Recortar viewport",
+  "Link Value": "Vincular valor",
+  "Drag to crop a viewport": "Recorte uma viewport arrastando",
+  "Viewports crop right on their sheet, and layers, classes and title blocks take fewer clicks.": "As viewports são recortadas direto na folha, e camadas, classes e carimbos pedem menos cliques.",
+  "Select a viewport and drag its corners or sides to crop it. Edit Crop starts from a shape to reshape, over the whole drawing.": "Selecione uma viewport e arraste os cantos ou os lados para recortá-la. “Editar recorte” começa com uma forma para remodelar, sobre todo o desenho.",
+  "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "“Recorte visível” em Info do objeto desenha o contorno do recorte na folha, com a linha que você der a ele. Fica desligado até você marcar.",
+  "With several layers or classes picked, one click on a visibility icon changes them all.": "Com várias camadas ou classes selecionadas, um clique em um ícone de visibilidade muda todas.",
+  "Text set to Link Value follows its value straight away.": "O texto com “Vincular valor” segue o valor na hora.",
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Clique duas vezes em uma camada de projeto ou folha para renomeá-la, ou clique com o botão direito e escolha Renomear."
 }

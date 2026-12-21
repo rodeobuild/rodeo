@@ -1,13 +1,13 @@
 // View > Create Viewport…: a plan viewport on a sheet layer, of the design layers asked for at the
-// scale asked for, showing all of what they draw or just a selected closed shape's box. Vectorworks
+// scale asked for, showing all of what they draw or cropped to a selected closed shape. Vectorworks
 // starts from the layer's scale and the visibilities in force; so does this. A hidden or grayed class
 // stays so in the viewport. Vectorworks' dialog also takes a style, a drawing label and title, and a
-// view: Rodeo's viewport is a plan, its name is all it's given, and what it shows is cropped to a box.
+// view: Rodeo's viewport is a plan, and its name is all it's given.
 
-import type { BBox, NewViewport, Visibility, VwxDocument } from "@rodeo.build/vwx";
+import type { BBox, NewViewport, Pt, Visibility, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { appContext } from "./ext.ts";
-import { isClosedShape } from "@rodeo.build/geom/appShapes";
+import { closedOutline } from "./outlines.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";
@@ -24,13 +24,14 @@ const VISIBILITIES: readonly { readonly value: Visibility; readonly label: strin
 
 export const canCreateViewport = (): boolean => !!store.session?.doc.layers().some((l) => l.kind !== "sheet");
 
-/** The selected closed shape's box, when one shape on a design layer is selected. */
-function selectedCrop(): BBox | null {
+/** The selected closed shape's outline and its box, when one shape on a design layer is selected. */
+function selectedCrop(): { readonly box: BBox; readonly outline: readonly Pt[] } | null {
   const doc = store.session?.doc;
   if (!doc || store.selection.size !== 1) return null;
   const obj = doc.object([...store.selection][0]);
-  if (!obj?.shape?.bbox || !isClosedShape(obj.shape)) return null;
-  return doc.layers().find((l) => l.id === obj.layerId)?.kind === "sheet" ? null : obj.shape.bbox;
+  const outline = obj?.shape && closedOutline(obj.shape);
+  if (!obj?.shape?.bbox || !outline) return null;
+  return doc.layers().find((l) => l.id === obj.layerId)?.kind === "sheet" ? null : { box: obj.shape.bbox, outline };
 }
 
 /** What `ids` draw, together. */
@@ -108,7 +109,8 @@ export async function createViewportDialog(): Promise<void> {
   if (!v) return;
   const scale = v.num("scale");
   const layers = designs.map((l) => ({ id: l.id, visibility: v.choice(`layer:${l.id}`) as Visibility })).filter((l) => l.visibility !== "hidden");
-  const shown = crop && v.flag("crop") ? crop : drawnBox(layers.map((l) => l.id));
+  const cropTo = crop && v.flag("crop") ? crop : null;
+  const shown = cropTo ? cropTo.box : drawnBox(layers.map((l) => l.id));
   const at = shown ? { x: (shown.x0 + shown.x1) / 2, y: (shown.y0 + shown.y1) / 2 } : { x: 0, y: 0 };
   const halfW = shown ? (shown.x1 - shown.x0) / 2 / scale || EMPTY_BOX_MM / 2 : EMPTY_BOX_MM / 2;
   const halfH = shown ? (shown.y1 - shown.y0) / 2 / scale || EMPTY_BOX_MM / 2 : EMPTY_BOX_MM / 2;
@@ -125,6 +127,7 @@ export async function createViewportDialog(): Promise<void> {
     s.batch(() => {
       const sheetId = chosen === NEW_SHEET ? s.createLayer(firstFree("Sheet", new Set(all.map((l) => l.name))), "sheet") : chosen;
       const id = s.createViewport(sheetId, spec());
+      if (cropTo) s.setViewportCrop(id, cropTo.outline.map((p) => ({ x: (p.x - at.x) / scale, y: (p.y - at.y) / scale })));
       const name = v.choice("name");
       if (name) s.setObjectName(id, name);
       return { sheetId, id };

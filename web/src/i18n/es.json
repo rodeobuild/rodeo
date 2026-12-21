@@ -25556,5 +25556,18 @@
   "the model is too big to check on this device": "el modelo es demasiado grande para comprobarlo en este dispositivo",
   "Checking it prints": "Comprobando si se puede imprimir",
   "Looking in 3D from {0} sides": "Mirando en 3D desde {0} lados",
-  "Looking in 3D from {0} sides for holes": "Buscando huecos en 3D desde {0} lados"
+  "Looking in 3D from {0} sides for holes": "Buscando huecos en 3D desde {0} lados",
+  "Select an image, a site model or a viewport first": "Selecciona primero una imagen, un modelo del sitio o un viewport",
+  "Crop Visible": "Recorte visible",
+  "Release to crop": "Suelta para recortar",
+  "Drag a grip to crop · Double-click to annotate": "Arrastra un tirador para recortar · Doble clic para anotar",
+  "Crop Viewport": "Recortar viewport",
+  "Link Value": "Vincular valor",
+  "Drag to crop a viewport": "Recorta un viewport arrastrando",
+  "Viewports crop right on their sheet, and layers, classes and title blocks take fewer clicks.": "Los viewports se recortan en su propia hoja, y las capas, clases y cajetines necesitan menos clics.",
+  "Select a viewport and drag its corners or sides to crop it. Edit Crop starts from a shape to reshape, over the whole drawing.": "Selecciona un viewport y arrastra sus esquinas o lados para recortarlo. «Editar recorte» parte de una forma que puedes remodelar, sobre todo el dibujo.",
+  "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "«Recorte visible» en Info del objeto dibuja el contorno del recorte en la hoja, con la línea que le des. Está desactivado hasta que lo marques.",
+  "With several layers or classes picked, one click on a visibility icon changes them all.": "Con varias capas o clases seleccionadas, un clic en un icono de visibilidad las cambia todas.",
+  "Text set to Link Value follows its value straight away.": "El texto con «Vincular valor» sigue su valor al instante.",
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Haz doble clic en una capa de diseño o una hoja para renombrarla, o clic derecho y elige Renombrar."
 }

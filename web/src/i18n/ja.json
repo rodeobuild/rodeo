@@ -25527,5 +25527,18 @@
   "the model is too big to check on this device": "モデルが大きすぎて、このデバイスではチェックできません",
   "Checking it prints": "印刷できるか確認中",
   "Looking in 3D from {0} sides": "3Dを{0}方向から確認中",
-  "Looking in 3D from {0} sides for holes": "3Dを{0}方向から見て穴を確認中"
+  "Looking in 3D from {0} sides for holes": "3Dを{0}方向から見て穴を確認中",
+  "Select an image, a site model or a viewport first": "先に画像、敷地モデル、またはビューポートを選択",
+  "Crop Visible": "クロップを表示",
+  "Release to crop": "離すとクロップ",
+  "Drag a grip to crop · Double-click to annotate": "グリップをドラッグしてクロップ · ダブルクリックで注釈",
+  "Crop Viewport": "ビューポートをクロップ",
+  "Link Value": "値をリンク",
+  "Drag to crop a viewport": "ドラッグでビューポートをクロップ",
+  "Viewports crop right on their sheet, and layers, classes and title blocks take fewer clicks.": "ビューポートをシート上でそのままクロップできます。レイヤ、クラス、タイトルブロックの操作も少ないクリックで済みます。",
+  "Select a viewport and drag its corners or sides to crop it. Edit Crop starts from a shape to reshape, over the whole drawing.": "ビューポートを選択し、角や辺をドラッグしてクロップします。「クロップを編集」は、図面全体の上で変形できる図形から始まります。",
+  "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "オブジェクト情報の「クロップを表示」は、クロップの輪郭を指定した線でシートに描きます。チェックを入れるまではオフです。",
+  "With several layers or classes picked, one click on a visibility icon changes them all.": "複数のレイヤやクラスを選択しているとき、表示アイコンを1回クリックするとすべて変わります。",
+  "Text set to Link Value follows its value straight away.": "「値をリンク」にした文字は、値の変更にすぐ追従します。",
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "デザインレイヤやシートはダブルクリックで名前を変更できます。右クリックして「名前を変更」でもできます。"
 }

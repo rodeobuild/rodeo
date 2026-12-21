@@ -70,7 +70,8 @@ import { markerList, markerText, mils, sameMarker, thicknessList } from "../opti
 import { closeColorPicker, colorSwatch } from "./colorPicker.ts";
 import { measureTotals } from "./measureTotals.ts";
 import { groupByFolder, symbolDefsOf } from "./resources.ts";
-import { graphicsOf } from "../viewportOverrides.ts";
+import { cropVisible, graphicsOf, setCropVisible } from "../viewportOverrides.ts";
+import { clipOf } from "../viewportGrips.ts";
 import { isInternalRecord } from "@rodeo.build/vwx/viewportGraphics";
 import { foldAll, foldingSection } from "./sections.ts";
 import { keepFocus, noteTabKey } from "./keepFocus.ts";
@@ -1808,9 +1809,17 @@ function visibleCount(entries: readonly { visibility: Visibility }[]): number {
  * Edits go through the viewport setters; a value the core refuses goes back to what it was.
  */
 function viewportSection(doc: VwxDocument, id: string, vp: ViewportInfo): HTMLElement {
-  const box = vp.box;
+  // the edges of its crop, which an edit stretches to; its box when it has none
+  const box = vp.crop ? clipOf(vp.crop) : vp.box;
+  const resize = (s: EditSession, to: BBox): void => {
+    if (!vp.crop) return s.setViewportBox(id, to);
+    if (!(to.x1 > to.x0 && to.y1 > to.y0)) throw new Error("the box must have a positive width and height");
+    const across = (to.x1 - to.x0) / (box.x1 - box.x0);
+    const up = (to.y1 - to.y0) / (box.y1 - box.y0);
+    s.setViewportCrop(id, vp.crop.map((p) => ({ x: to.x0 + (p.x - box.x0) * across, y: to.y0 + (p.y - box.y0) * up })));
+  };
   const edge = (label: string, mm: number, next: (v: number) => BBox): HTMLElement =>
-    field(label, committedLength(mm, (v) => tryEdit("Set viewport box", (s) => s.setViewportBox(id, next(v)))));
+    field(label, committedLength(mm, (v) => tryEdit("Set viewport box", (s) => resize(s, next(v)))));
   const scale = committedNumber(vp.scale, (v) => tryEdit("Set viewport scale", (s) => s.setViewportScale(id, v)));
 
   const layerRows: ListRow[] = vp.layers.map((l) => ({
@@ -1891,6 +1900,7 @@ function viewportSection(doc: VwxDocument, id: string, vp: ViewportInfo): HTMLEl
       edge("Right", box.x1, (v) => ({ ...box, x1: v })),
       edge("Top", box.y1, (v) => ({ ...box, y1: v })),
     ),
+    infoRow("Crop Visible", checkBox(cropVisible(doc, id), (on) => tryEdit("Crop Visible", (s) => s.batch(() => setCropVisible(s, id, on))))),
     fold(`${id}/layers`, layerSummary, () => layerNodes),
     fold(`${id}/classes`, classSummary, () => [...classNodes, ...add]),
   );

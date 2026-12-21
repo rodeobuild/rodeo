@@ -1333,7 +1333,8 @@ reversed four-letter tag at +0x50:
 | `ntcs` | section line | not settled |
 | `lted` | the detail callout a detail viewport was made from (a Detail Callout plug-in; not printed) | — |
 
-The crop object only bounds what the viewport shows and is never printed:
+The crop object only bounds what the viewport shows and is not printed in any
+sample (Crop Visible, which prints it, is off in all; its byte is unknown):
 73 of the 108 crop objects in the 2023 demo are filled solid white, yet the
 published section sheets show the drawing they would cover, with no outline.
 openvwx crops the drawing to the crop object's outline (42 polygons, 13
@@ -1346,7 +1347,9 @@ match the published A1.2 on 144 of 147 only so, and every annotation group in
 all four demo years fits its box only so, while every cached drawing group
 fits only through the shift. Crop rectangles equal the box × scale when the
 box is just the crop; the box is otherwise wider (it takes in the annotations
-too).
+too). So the crop object alone says what the drawing is cropped to, and Rodeo
+writes the box as the crop and the annotations together; a drawing Rodeo saved
+before 2026-12-21 can hold a crop larger than its box, which is still the crop.
 
 | Offset | Meaning | |
 |---|---|---|

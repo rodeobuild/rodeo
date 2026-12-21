@@ -1,7 +1,7 @@
 // Select tool: click / shift-click selection on any visible layer (the clicked
 // object's layer becomes active), drag to move the selection, drag on empty
 // space for a window (left-to-right) or crossing (right-to-left) box select,
-// drag a grip of a single selected shape to reshape it. Double-click a group to
+// drag a grip of a single selected shape to reshape it, or of a sheet viewport to crop it. Double-click a group to
 // edit inside it (Esc or double-click empty space leaves), double-click text to
 // edit it; Cmd+click selects an object inside its groups directly. While the selection moves,
 // the floating data bar shows how far it has gone and where the point dragged is, measured from
@@ -37,10 +37,12 @@ import { toast } from "../toast.ts";
 import { escapeLeavesGroup } from "../exitGroup.ts";
 import { dataBar, FIELD_DX, FIELD_DY, FIELD_X, FIELD_Y, type BarHandlers, type BarStage } from "../databar.ts";
 import { isPluginPartText } from "./textPart.ts";
+import { clipOf, dragGrip, selectedCropGrips, withoutVertex, type CropGrip, type CropGrips } from "../viewportGrips.ts";
 import {
   ALT_KEY,
   BaseTool,
   MOD_KEY,
+  type CropPreview,
   type MoveDelta,
   type Painter,
   type PointerInfo,
@@ -60,7 +62,7 @@ const ARC_PREVIEW_STEPS = 72;
 const MOVE_STAGE: BarStage = { key: "select-move", caption: "Move", fields: [FIELD_DX, FIELD_DY, FIELD_X, FIELD_Y] };
 const MOVE_HANDLERS: BarHandlers = { commit: () => {}, edit: () => {} };
 
-type Mode = "idle" | "press" | "move" | "marquee" | "polygon" | "reshape" | "scale";
+type Mode = "idle" | "press" | "move" | "marquee" | "polygon" | "reshape" | "crop" | "scale";
 
 /**
  * The marquee a drag (or, for Polygon, clicks) on empty space draws, as Vectorworks' Selection
@@ -182,6 +184,9 @@ export class SelectTool extends BaseTool {
   private grip: Grip | null = null;
   /** geometry the grip drag would write, null while it would not change anything */
   private reshaped: NewShape | null = null;
+  /** a sheet viewport's grip being dragged, and the crop the drag would give it */
+  private cropFrom: { readonly grips: CropGrips; readonly grip: CropGrip } | null = null;
+  private cropped: Pt[] | null = null;
   private dragged = false;
   private marquee: Marquee = "rect";
   /** the lasso's path, or the polygon's points, in world space */
@@ -235,6 +240,7 @@ export class SelectTool extends BaseTool {
     if (this.mode === "scale") return "Release to scale · Shift keeps the proportions";
     if (this.mode === "move") return "Release to drop the selection";
     if (this.mode === "reshape") return "Release to reshape";
+    if (this.mode === "crop") return "Release to crop";
     if (this.mode === "polygon") {
       return `Click the next point · Enter selects · ${ALT_KEY} selects what it touches`;
     }
@@ -246,6 +252,7 @@ export class SelectTool extends BaseTool {
     }
     if (store.editGroupId) return "Editing inside a group · Esc leaves";
     if (this.scaleHandles()) return "Drag a handle to scale · Shift keeps proportions · Shift-click toggles";
+    if (selectedCropGrips(this.env.scene, this.env.view.scale)) return "Drag a grip to crop · Double-click to annotate";
     if (store.selection.size === 1) {
       const obj = store.session?.doc.object([...store.selection][0]);
       if (obj?.kind === "group") return `Double-click to edit the group · ${MOD_KEY} selects inside`;
@@ -339,6 +346,22 @@ export class SelectTool extends BaseTool {
       return;
     }
 
+    const crop = p.detail < 2 && !p.shift ? this.cropGripAt(p.screen) : null;
+    if (crop) {
+      if (p.alt && crop.grip.kind === "vertex") {
+        // Option-click a vertex: remove it
+        const next = withoutVertex(crop.grips.ring, crop.grip);
+        if (next) attempt("Crop Viewport", (s) => s.setViewportCrop(crop.grips.id, next));
+        else toast("That would leave too few vertices.", "info");
+        this.mode = "idle";
+        return;
+      }
+      this.cropFrom = crop;
+      this.cropped = null;
+      this.mode = "crop";
+      return;
+    }
+
     const scope = store.editGroupId;
     const hit = scope
       ? pickObject(scene, view, p.screen, pickLayers(scene), (o) => scene.unitOf(o, scope) !== null)
@@ -400,6 +423,11 @@ export class SelectTool extends BaseTool {
       if (!grip?.obj.shape || !this.dragged) return;
       const to = this.env.snap.snap(p.raw, this.env.view).pos;
       this.reshaped = grip.edge ? insertVertex(grip.obj.shape, grip.index, to) : reshape(grip.obj.shape, grip.index, to);
+      return;
+    }
+    if (this.mode === "crop") {
+      const from = this.cropFrom;
+      if (from && this.dragged) this.cropped = dragGrip(from.grips.ring, from.grip, this.env.snap.snap(p.raw, this.env.view).pos);
       return;
     }
     if (this.mode === "press") {
@@ -495,6 +523,14 @@ export class SelectTool extends BaseTool {
       attempt("Reshape", (s) => s.setGeometry(id, next));
       return;
     }
+    if (mode === "crop") {
+      const from = this.cropFrom;
+      const next = this.cropped;
+      this.cropFrom = null;
+      this.cropped = null;
+      if (from && next) attempt("Crop Viewport", (s) => s.setViewportCrop(from.grips.id, next));
+      return;
+    }
     if (mode === "move") {
       const { x: dx, y: dy } = this.delta;
       this.delta = { x: 0, y: 0 };
@@ -531,6 +567,8 @@ export class SelectTool extends BaseTool {
     this.delta = { x: 0, y: 0 };
     this.grip = null;
     this.reshaped = null;
+    this.cropFrom = null;
+    this.cropped = null;
     this.openOnRelease = null;
     this.path = [];
     this.scaleFrom = null;
@@ -565,6 +603,17 @@ export class SelectTool extends BaseTool {
     return { ids: this.moveIds, dx: this.delta.x, dy: this.delta.y };
   }
 
+  /** The crop being dragged: a selected viewport's grip on its sheet, or the crop's own shape in Edit Crop. */
+  cropPreview(): CropPreview | null {
+    if (this.mode === "crop" && this.cropFrom && this.cropped) return { id: this.cropFrom.grips.id, clip: clipOf(this.cropped) };
+    const open = store.symbolEdit;
+    const next = this.mode === "reshape" ? this.reshaped : null;
+    if (open?.part !== "crop" || !open.viewport || !next) return null;
+    const k = open.layer.scale;
+    const pts = next.kind === "rect" || next.kind === "polyline" ? outlinePoints(next) : next.kind === "polygon" ? next.points : null;
+    return pts && pts.length >= 3 ? { id: open.viewport, clip: clipOf(pts.map((q) => ({ x: q.x / k, y: q.y / k }))) } : null;
+  }
+
   overlay(g: Painter): void {
     if (this.mode === "scale") {
       this.drawScale(g);
@@ -573,6 +622,10 @@ export class SelectTool extends BaseTool {
     if (this.mode === "idle") this.drawScaleHandles(g);
     if (this.mode === "reshape") {
       this.drawReshape(g);
+      return;
+    }
+    if (this.mode === "crop") {
+      if (this.cropped) drawReshaped(g, { kind: "polygon", points: this.cropped, closed: true });
       return;
     }
     if (this.mode === "polygon" || (this.mode === "marquee" && this.marquee === "lasso")) {
@@ -905,6 +958,22 @@ export class SelectTool extends BaseTool {
     return best;
   }
 
+  /** The crop grip of the single selected sheet viewport under `screen`, if any; corners and vertices win over sides. */
+  private cropGripAt(screen: Pt): { readonly grips: CropGrips; readonly grip: CropGrip } | null {
+    const grips = selectedCropGrips(this.env.scene, this.env.view.scale);
+    if (!grips) return null;
+    let best: CropGrip | null = null;
+    let bestD = GRIP_PICK_PX;
+    for (const g of grips.list) {
+      const d = dist(this.env.view.toScreen(g.at), screen);
+      if (d < bestD || (d === bestD && best === null)) {
+        best = g;
+        bestD = d;
+      }
+    }
+    return best ? { grips, grip: best } : null;
+  }
+
   /** Outline of the shape being reshaped, in screen space. */
   private drawReshape(g: Painter): void {
     if (this.reshaped) drawReshaped(g, this.reshaped);
@@ -930,21 +999,27 @@ export class SelectTool extends BaseTool {
   }
 }
 
+/** The outline of a rectangle, or of a polyline with its curves flattened. */
+function outlinePoints(next: Extract<NewShape, { kind: "rect" | "polyline" }>): readonly Pt[] {
+  if (next.kind === "polyline") return next.vertices?.some((k) => k !== "corner") ? polylineOutline(next.points, next.vertices, next.closed) : next.points;
+  return [
+    { x: next.x0, y: next.y0 },
+    { x: next.x1, y: next.y0 },
+    { x: next.x1, y: next.y1 },
+    { x: next.x0, y: next.y1 },
+  ];
+}
+
 /** The dashed outline of a shape being reshaped, `next` as it will be. */
 export function drawReshaped(g: Painter, next: NewShape): void {
-  let pts: Pt[];
+  let pts: readonly Pt[];
   let closed = false;
   switch (next.kind) {
     case "line":
       pts = [next.a, next.b];
       break;
     case "rect":
-      pts = [
-        { x: next.x0, y: next.y0 },
-        { x: next.x1, y: next.y0 },
-        { x: next.x1, y: next.y1 },
-        { x: next.x0, y: next.y1 },
-      ];
+      pts = outlinePoints(next);
       closed = true;
       break;
     case "polygon":
@@ -953,7 +1028,7 @@ export function drawReshaped(g: Painter, next: NewShape): void {
       break;
     case "polyline":
       // a curved polyline previews its curve, not its vertices
-      pts = next.vertices?.some((k) => k !== "corner") ? polylineOutline(next.points, next.vertices, next.closed) : next.points;
+      pts = outlinePoints(next);
       closed = next.closed;
       break;
     case "arc":

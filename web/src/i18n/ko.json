@@ -25534,5 +25534,18 @@
   "the model is too big to check on this device": "모델이 너무 커서 이 기기에서 검사할 수 없습니다",
   "Checking it prints": "출력 가능 여부 확인 중",
   "Looking in 3D from {0} sides": "3D를 {0}개 방향에서 보는 중",
-  "Looking in 3D from {0} sides for holes": "3D를 {0}개 방향에서 보며 구멍을 찾는 중"
+  "Looking in 3D from {0} sides for holes": "3D를 {0}개 방향에서 보며 구멍을 찾는 중",
+  "Select an image, a site model or a viewport first": "먼저 이미지, 대지 모델 또는 뷰포트를 선택하세요",
+  "Crop Visible": "자르기 표시",
+  "Release to crop": "놓으면 잘립니다",
+  "Drag a grip to crop · Double-click to annotate": "그립을 끌어 자르기 · 두 번 클릭하여 주석 달기",
+  "Crop Viewport": "뷰포트 자르기",
+  "Link Value": "값 연결",
+  "Drag to crop a viewport": "끌어서 뷰포트 자르기",
+  "Viewports crop right on their sheet, and layers, classes and title blocks take fewer clicks.": "뷰포트를 시트에서 바로 자를 수 있고, 레이어, 클래스, 표제란은 클릭이 줄었습니다.",
+  "Select a viewport and drag its corners or sides to crop it. Edit Crop starts from a shape to reshape, over the whole drawing.": "뷰포트를 선택하고 모서리나 변을 끌어 자르세요. “자르기 편집”은 전체 도면 위에서 모양을 바꿀 수 있는 도형으로 시작합니다.",
+  "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "오브젝트 정보의 “자르기 표시”는 자르기 윤곽선을 지정한 선으로 시트에 그립니다. 체크하기 전에는 꺼져 있습니다.",
+  "With several layers or classes picked, one click on a visibility icon changes them all.": "레이어나 클래스를 여러 개 선택했을 때 표시 아이콘을 한 번 클릭하면 모두 바뀝니다.",
+  "Text set to Link Value follows its value straight away.": "“값 연결”로 설정한 텍스트는 값이 바뀌면 바로 따라갑니다.",
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "디자인 레이어나 시트를 두 번 클릭하여 이름을 바꾸거나, 마우스 오른쪽 버튼을 클릭하고 이름 바꾸기를 선택하세요."
 }

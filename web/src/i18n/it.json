@@ -25519,5 +25519,18 @@
   "the model is too big to check on this device": "il modello è troppo grande per essere controllato su questo dispositivo",
   "Checking it prints": "Controllo della stampabilità",
   "Looking in 3D from {0} sides": "Osservazione in 3D da {0} lati",
-  "Looking in 3D from {0} sides for holes": "Ricerca di fori in 3D da {0} lati"
+  "Looking in 3D from {0} sides for holes": "Ricerca di fori in 3D da {0} lati",
+  "Select an image, a site model or a viewport first": "Seleziona prima un'immagine, un modello del sito o un viewport",
+  "Crop Visible": "Ritaglio visibile",
+  "Release to crop": "Rilascia per ritagliare",
+  "Drag a grip to crop · Double-click to annotate": "Trascina una maniglia per ritagliare · Doppio clic per annotare",
+  "Crop Viewport": "Ritaglia viewport",
+  "Link Value": "Collega valore",
+  "Drag to crop a viewport": "Ritaglia un viewport trascinando",
+  "Viewports crop right on their sheet, and layers, classes and title blocks take fewer clicks.": "I viewport si ritagliano direttamente sulla tavola, e livelli, classi e cartigli richiedono meno clic.",
+  "Select a viewport and drag its corners or sides to crop it. Edit Crop starts from a shape to reshape, over the whole drawing.": "Seleziona un viewport e trascina i suoi angoli o lati per ritagliarlo. «Modifica ritaglio» parte da una forma da rimodellare, sopra tutto il disegno.",
+  "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "«Ritaglio visibile» in Info oggetto disegna il contorno del ritaglio sulla tavola, con la linea che gli dai. È disattivato finché non lo spunti.",
+  "With several layers or classes picked, one click on a visibility icon changes them all.": "Con più livelli o classi selezionati, un clic su un'icona di visibilità li cambia tutti.",
+  "Text set to Link Value follows its value straight away.": "Il testo impostato su «Collega valore» segue subito il suo valore.",
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Fai doppio clic su un livello di progetto o una tavola per rinominarlo, oppure clic destro e scegli Rinomina."
 }

@@ -25463,5 +25463,18 @@
   "the model is too big to check on this device": "模型太大，无法在此设备上检查",
   "Checking it prints": "正在检查能否打印",
   "Looking in 3D from {0} sides": "正在从 {0} 个方向查看 3D",
-  "Looking in 3D from {0} sides for holes": "正在从 {0} 个方向在 3D 中查找孔洞"
+  "Looking in 3D from {0} sides for holes": "正在从 {0} 个方向在 3D 中查找孔洞",
+  "Select an image, a site model or a viewport first": "请先选择图像、场地模型或视口",
+  "Crop Visible": "显示裁剪框",
+  "Release to crop": "松开以裁剪",
+  "Drag a grip to crop · Double-click to annotate": "拖动夹点进行裁剪 · 双击添加注释",
+  "Crop Viewport": "裁剪视口",
+  "Link Value": "链接值",
+  "Drag to crop a viewport": "拖动即可裁剪视口",
+  "Viewports crop right on their sheet, and layers, classes and title blocks take fewer clicks.": "视口可直接在图纸上裁剪，图层、类别和图签所需的点击也更少。",
+  "Select a viewport and drag its corners or sides to crop it. Edit Crop starts from a shape to reshape, over the whole drawing.": "选择视口，拖动其角点或边即可裁剪。“编辑裁剪”会先给出一个可调整的形状，并显示整张图形。",
+  "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "对象信息中的“显示裁剪框”会用您设定的线条在图纸上绘制裁剪轮廓。勾选之前默认关闭。",
+  "With several layers or classes picked, one click on a visibility icon changes them all.": "选中多个图层或类别时，单击一次可见性图标即可全部更改。",
+  "Text set to Link Value follows its value straight away.": "设为“链接值”的文本会立即跟随其值更新。",
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "双击设计图层或图纸即可重命名，也可右键单击并选择“重命名”。"
 }

@@ -25695,5 +25695,18 @@
   "the model is too big to check on this device": "model terlalu besar untuk diperiksa di perangkat ini",
   "Checking it prints": "Memeriksa apakah bisa dicetak",
   "Looking in 3D from {0} sides": "Melihat dalam 3D dari {0} sisi",
-  "Looking in 3D from {0} sides for holes": "Mencari lubang dalam 3D dari {0} sisi"
+  "Looking in 3D from {0} sides for holes": "Mencari lubang dalam 3D dari {0} sisi",
+  "Select an image, a site model or a viewport first": "Pilih gambar, model tapak, atau viewport terlebih dahulu",
+  "Crop Visible": "Pangkasan terlihat",
+  "Release to crop": "Lepas untuk memangkas",
+  "Drag a grip to crop · Double-click to annotate": "Seret pegangan untuk memangkas · Klik dua kali untuk memberi anotasi",
+  "Crop Viewport": "Pangkas viewport",
+  "Link Value": "Tautkan nilai",
+  "Drag to crop a viewport": "Seret untuk memangkas viewport",
+  "Viewports crop right on their sheet, and layers, classes and title blocks take fewer clicks.": "Viewport dipangkas langsung di lembarnya, dan layer, kelas, serta kop gambar perlu lebih sedikit klik.",
+  "Select a viewport and drag its corners or sides to crop it. Edit Crop starts from a shape to reshape, over the whole drawing.": "Pilih viewport lalu seret sudut atau sisinya untuk memangkasnya. “Edit pangkas” dimulai dari bentuk yang bisa diubah, di atas seluruh gambar.",
+  "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "“Pangkasan terlihat” di Info objek menggambar garis tepi pangkasan di lembar, dengan garis yang Anda berikan. Nonaktif sampai Anda mencentangnya.",
+  "With several layers or classes picked, one click on a visibility icon changes them all.": "Saat beberapa layer atau kelas dipilih, satu klik pada ikon visibilitas mengubah semuanya.",
+  "Text set to Link Value follows its value straight away.": "Teks dengan “Tautkan nilai” langsung mengikuti nilainya.",
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Klik dua kali layer desain atau lembar untuk mengganti namanya, atau klik kanan lalu pilih Ganti nama."
 }

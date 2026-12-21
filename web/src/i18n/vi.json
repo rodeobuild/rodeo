@@ -25689,5 +25689,18 @@
   "the model is too big to check on this device": "mô hình quá lớn để kiểm tra trên thiết bị này",
   "Checking it prints": "Đang kiểm tra khả năng in",
   "Looking in 3D from {0} sides": "Đang xem 3D từ {0} phía",
-  "Looking in 3D from {0} sides for holes": "Đang tìm lỗ trong 3D từ {0} phía"
+  "Looking in 3D from {0} sides for holes": "Đang tìm lỗ trong 3D từ {0} phía",
+  "Select an image, a site model or a viewport first": "Hãy chọn một hình ảnh, mô hình địa hình hoặc viewport trước",
+  "Crop Visible": "Hiện vùng cắt xén",
+  "Release to crop": "Thả để cắt xén",
+  "Drag a grip to crop · Double-click to annotate": "Kéo tay nắm để cắt xén · Nhấp đúp để chú thích",
+  "Crop Viewport": "Cắt xén viewport",
+  "Link Value": "Liên kết giá trị",
+  "Drag to crop a viewport": "Kéo để cắt xén viewport",
+  "Viewports crop right on their sheet, and layers, classes and title blocks take fewer clicks.": "Viewport được cắt xén ngay trên tờ bản vẽ, còn layer, lớp và khung tên cần ít lần nhấp hơn.",
+  "Select a viewport and drag its corners or sides to crop it. Edit Crop starts from a shape to reshape, over the whole drawing.": "Chọn một viewport rồi kéo các góc hoặc cạnh để cắt xén. “Chỉnh sửa cắt xén” bắt đầu với một hình để chỉnh dạng, trên toàn bộ bản vẽ.",
+  "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "“Hiện vùng cắt xén” trong Thông tin đối tượng vẽ đường viền vùng cắt xén trên tờ bản vẽ, bằng nét bạn đặt cho nó. Tắt cho đến khi bạn đánh dấu.",
+  "With several layers or classes picked, one click on a visibility icon changes them all.": "Khi chọn nhiều layer hoặc lớp, một lần nhấp vào biểu tượng hiển thị sẽ đổi tất cả.",
+  "Text set to Link Value follows its value straight away.": "Văn bản đặt “Liên kết giá trị” đổi theo giá trị của nó ngay lập tức.",
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Nhấp đúp vào layer thiết kế hoặc tờ bản vẽ để đổi tên, hoặc nhấp chuột phải và chọn Đổi tên."
 }

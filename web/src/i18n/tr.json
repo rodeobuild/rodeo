@@ -25540,5 +25540,18 @@
   "the model is too big to check on this device": "model bu cihazda denetlenemeyecek kadar büyük",
   "Checking it prints": "Basılabilirlik denetleniyor",
   "Looking in 3D from {0} sides": "3B'de {0} yönden bakılıyor",
-  "Looking in 3D from {0} sides for holes": "3B'de {0} yönden delik aranıyor"
+  "Looking in 3D from {0} sides for holes": "3B'de {0} yönden delik aranıyor",
+  "Select an image, a site model or a viewport first": "Önce bir görüntü, arazi modeli veya görünüm penceresi seçin",
+  "Crop Visible": "Kırpma görünür",
+  "Release to crop": "Kırpmak için bırakın",
+  "Drag a grip to crop · Double-click to annotate": "Kırpmak için bir tutamacı sürükleyin · Not eklemek için çift tıklayın",
+  "Crop Viewport": "Görünüm penceresini kırp",
+  "Link Value": "Değeri bağla",
+  "Drag to crop a viewport": "Sürükleyerek görünüm penceresi kırpma",
+  "Viewports crop right on their sheet, and layers, classes and title blocks take fewer clicks.": "Görünüm pencereleri doğrudan paftada kırpılır; katmanlar, sınıflar ve antetler daha az tıklama ister.",
+  "Select a viewport and drag its corners or sides to crop it. Edit Crop starts from a shape to reshape, over the whole drawing.": "Bir görünüm penceresi seçin ve kırpmak için köşelerini veya kenarlarını sürükleyin. “Kırpmayı düzenle”, tüm çizimin üzerinde yeniden biçimlendirilecek bir şekille başlar.",
+  "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "Nesne bilgisindeki “Kırpma görünür”, kırpmanın dış çizgisini paftada verdiğiniz çizgiyle çizer. Siz işaretleyene kadar kapalıdır.",
+  "With several layers or classes picked, one click on a visibility icon changes them all.": "Birden çok katman veya sınıf seçiliyken bir görünürlük simgesine tek tıklama hepsini değiştirir.",
+  "Text set to Link Value follows its value straight away.": "“Değeri bağla” ayarlı metin, değerini hemen izler.",
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Bir tasarım katmanını veya paftayı yeniden adlandırmak için çift tıklayın ya da sağ tıklayıp Yeniden adlandır'ı seçin."
 }

@@ -46,7 +46,7 @@ import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { type PdfImage, pdfImage, pictureKindOf } from "./pdfImage.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
+import { cropFrames, graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
 import { infoString, PdfText, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
@@ -825,7 +825,8 @@ function collect(
   // sections and details draw from their caches, which their data visualisations can restyle
   const styles = layer.kind === "sheet" ? doc.viewportStyles(layer.id) : null;
   const kids = childrenByParent(doc.objects(layer.id));
-  for (const obj of doc.objects(layer.id)) {
+  // the crops that are visible draw last, over what their viewports show
+  for (const obj of layer.kind === "sheet" ? [...doc.objects(layer.id), ...cropFrames(doc, layer.id)] : doc.objects(layer.id)) {
     if (!obj.shape && !obj.planLines) continue;
     const visibility = withContainers(classes.get(obj.classIndex)?.visibility ?? "visible", obj, (i) => classes.get(i)?.visibility);
     if (visibility === "hidden" && !includeHidden) continue;

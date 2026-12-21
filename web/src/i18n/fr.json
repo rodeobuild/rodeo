@@ -25526,5 +25526,18 @@
   "the model is too big to check on this device": "le modèle est trop volumineux pour être vérifié sur cet appareil",
   "Checking it prints": "Vérification de l'impression",
   "Looking in 3D from {0} sides": "Observation en 3D depuis {0} côtés",
-  "Looking in 3D from {0} sides for holes": "Recherche de trous en 3D depuis {0} côtés"
+  "Looking in 3D from {0} sides for holes": "Recherche de trous en 3D depuis {0} côtés",
+  "Select an image, a site model or a viewport first": "Sélectionnez d'abord une image, un modèle de site ou une viewport",
+  "Crop Visible": "Recadrage visible",
+  "Release to crop": "Relâchez pour recadrer",
+  "Drag a grip to crop · Double-click to annotate": "Faites glisser une poignée pour recadrer · Double-cliquez pour annoter",
+  "Crop Viewport": "Recadrer la viewport",
+  "Link Value": "Lier la valeur",
+  "Drag to crop a viewport": "Recadrer une viewport en la faisant glisser",
+  "Viewports crop right on their sheet, and layers, classes and title blocks take fewer clicks.": "Les viewports se recadrent directement sur leur planche, et les calques, classes et cartouches demandent moins de clics.",
+  "Select a viewport and drag its corners or sides to crop it. Edit Crop starts from a shape to reshape, over the whole drawing.": "Sélectionnez une viewport et faites glisser ses coins ou ses côtés pour la recadrer. « Modifier le recadrage » part d'une forme à remodeler, sur tout le dessin.",
+  "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "« Recadrage visible » dans Infos objet dessine le contour du recadrage sur la planche, avec le trait que vous lui donnez. Désactivé tant que vous ne le cochez pas.",
+  "With several layers or classes picked, one click on a visibility icon changes them all.": "Avec plusieurs calques ou classes sélectionnés, un clic sur une icône de visibilité les change tous.",
+  "Text set to Link Value follows its value straight away.": "Le texte réglé sur « Lier la valeur » suit aussitôt sa valeur.",
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Double-cliquez sur un calque de conception ou une planche pour le renommer, ou faites un clic droit et choisissez Renommer."
 }

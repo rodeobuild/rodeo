@@ -21,8 +21,8 @@ export interface BBox {
 }
 
 /**
- * What a viewport crops to on the sheet: a box, and inside it the outline of the viewport's crop
- * object when it has one (a polygon, a rounded rectangle, a rectangle smaller than the box).
+ * What a viewport crops to on the sheet: a box, and the outline of the viewport's crop object when
+ * it has one (a rectangle, a rounded rectangle, a polygon), which the box is then the bounds of.
  */
 export interface Clip extends BBox {
   outline?: readonly Pt[];
@@ -1498,7 +1498,7 @@ export interface ViewportInfo {
   plan: boolean;
   /** drawing scale (48 for 1:48) */
   scale: number;
-  /** its box on the sheet, which the drawing is cropped to */
+  /** its box on the sheet, round its crop and its annotations; the drawing is cropped to it when there is no `crop` */
   box: BBox;
   /** every design layer, in stacking order, with how this viewport shows it (one it doesn't list is hidden) */
   layers: { id: string; name: string; visibility: Visibility }[];
@@ -1543,6 +1543,8 @@ export interface VwxDocument {
    * is no such viewport.
    */
   openCrop(viewportId: string | null): string | null;
+  /** The attributes of a sheet viewport's crop object (its line is what Crop Visible draws), or null when it has none. */
+  viewportCropAttrs?(viewportId: string): Attributes | null;
 
   /**
    * A number that goes up on every change that can alter what objects() or an object's fields read (an edit, undo, redo,
@@ -2278,7 +2280,8 @@ export interface EditSession {
   setViewportBox(id: string, box: BBox): void;
   /**
    * Sets a viewport's crop to a closed outline (sheet points): a rectangle when the outline is one,
-   * else a polygon, in its crop object, replacing what was there. null takes the crop away. One undo step.
+   * else a polygon, in its crop object, replacing what was there and keeping its class and line. The
+   * viewport's box goes with it. null takes the crop away. One undo step.
    */
   setViewportCrop(id: string, outline: readonly Pt[] | null): void;
   /** Gives a sheet viewport a crop object when it has none, so openCrop can open it; one undo step. Nothing when it has one. */

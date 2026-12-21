@@ -22,6 +22,18 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T17:59:00Z",
+    "drag-to-crop-viewports",
+    "Drag to crop a viewport",
+    `Viewports crop right on their sheet, and layers, classes and title blocks take fewer clicks.
+- Select a viewport and drag its corners or sides to crop it. Edit Crop starts from a shape to reshape, over the whole drawing.
+- Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.
+- With several layers or classes picked, one click on a visibility icon changes them all.
+- Text set to Link Value follows its value straight away.
+- Double-click a design layer or sheet to rename it, or right-click it and choose Rename.`,
+    "sheet",
+  ),
+  release(
     "2026-12-21T17:58:00Z",
     "archicad-opens-faster",
     "Big Archicad projects open faster",
