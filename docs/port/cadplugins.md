@@ -26,17 +26,20 @@ and the guest document's bulge vertices. Start with selection (every pick) and t
 
 ## Weak points
 
-- LISP selection, window (W) and crossing (C), one batch over 20,000 boxes (best of three, warm, 2026-12-21): W TypeScript 0.37 ms,
-  module 0.86 ms; C 0.42 ms against 0.81 ms. The box list now crosses in one kept array (no 640 KB made per pick), which did not
-  change the gap: the cost is the message copy in and the boolean array out (`lispSelectWasm.check.ts`, 0 differences). They stay
-  one call per pick. Polygon, polygon crossing and fence are resolved: module faster (WP 1.63 against 2.77 ms; CP 6.62 against 20.36;
-  F 5.41 against 14.11).
-- Guest bulges (bulgedVertices, op 6401): one 2,000-vertex polyline, TypeScript 0.221 ms against module 0.261 ms (2026-12-21,
-  `guestBulgeWasm.check.ts`, 0 differences). Tried 2026-12-21 and reverted: passing Math.hypot per edge in from TypeScript, so the module
-  makes no call back into JavaScript, measured 0.47 ms against 0.24, worse. The cost is the copy of the points and bulges in and the
-  points out, not the hypot. Tried again 2026-12-21 as a fast lane (kept input and answer, each edge's Math.hypot made in TypeScript so the module makes no engine call): routed 115 µs against TypeScript 74 to 87 and 120 routed before, so no gain; reverted. Open (the copies of 5n and 3n numbers, not profiled further).
+- Guest bulges (bulgedVertices, op 6401): one 2,000-vertex polyline, bare harness 2026-12-21: routed 92 µs against TypeScript 51 to 60
+  (was 0.261 ms against 0.221 in the check; the check's timer reads 0.306 against 0.238 on the same run). Its module loop now writes
+  by index (the pushes cost a capacity check each, as in render's gatherCorners). Tried and reverted: each edge's Math.hypot made in
+  TypeScript and passed in (108 µs, worse: the extra array and TypeScript's own loop cost more than the module's engine call, which
+  is not the cost). Open: the copies of the points and bulges in and the 6,000-number answer out; not profiled further.
 
-## Notes
+## Resolved weak points
+
+- LISP selection, window (W) and crossing (C), one batch over 20,000 boxes, measured 2026-12-21 (bare harness, best of seven;
+  `lispSelectWasm.check.ts`: 10,007 checks, 0 differences): W routed 0.233 ms against TypeScript 0.289 to 0.305; C routed 0.239 ms
+  against 0.302 to 0.340 (was 0.65 ms routed for both, against 0.31 to 0.34). The cost was the TypeScript around the call: the box
+  flattening ran an inner loop per box and the flags went through Array.from with a function per element (about 0.4 ms of a 0.7 ms
+  call). Both are plain loops now, and the module writes its flags by index. The polygon, crossing-polygon and fence modes share
+  both and were already module-faster (WP 1.63 against 2.77 ms; CP 6.62 against 20.36; F 5.41 against 14.11).
 
 The vendored Rhino Python library (`web/src/features/python/rhino/lib`) also holds geometry maths in guest code; it is
 not counted here.

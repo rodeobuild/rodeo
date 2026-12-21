@@ -21,11 +21,23 @@ const finiteBox = (b: Box): boolean => Number.isFinite(b[0]) && Number.isFinite(
 // batch makes no 640 KB array per pick (2026-12-21).
 let BOXES_FLAT = new Float64Array(0);
 function flat(boxes: readonly (Box | null)[]): Float64Array {
-  if (BOXES_FLAT.length !== boxes.length * 4) BOXES_FLAT = new Float64Array(boxes.length * 4);
+  const n = boxes.length;
+  if (BOXES_FLAT.length !== n * 4) BOXES_FLAT = new Float64Array(n * 4);
   const f = BOXES_FLAT;
-  for (let i = 0; i < boxes.length; i++) {
+  // four numbers a box, with no inner loop (the loop over k cost about as much again as the copy, 2026-12-21)
+  for (let i = 0, at = 0; i < n; i++, at += 4) {
     const b = boxes[i];
-    for (let k = 0; k < 4; k++) f[4 * i + k] = b ? b[k]! : Number.NaN;
+    if (b) {
+      f[at] = b[0]!;
+      f[at + 1] = b[1]!;
+      f[at + 2] = b[2]!;
+      f[at + 3] = b[3]!;
+    } else {
+      f[at] = Number.NaN;
+      f[at + 1] = Number.NaN;
+      f[at + 2] = Number.NaN;
+      f[at + 3] = Number.NaN;
+    }
   }
   return f;
 }
@@ -39,8 +51,11 @@ function flatPts(poly: readonly Pt[]): Float64Array {
   return f;
 }
 
+// the flags as booleans, by a loop (Array.from with a function per element cost about 0.4 ms for 20,000 boxes, 2026-12-21)
 function fromFlags(out: Uint8Array | ArrayLike<number>): boolean[] {
-  return Array.from(out, (x) => x !== 0);
+  const r: boolean[] = new Array<boolean>(out.length);
+  for (let i = 0; i < out.length; i++) r[i] = out[i] !== 0;
+  return r;
 }
 
 // ---- the window modes -----------------------------------------------------------------------------

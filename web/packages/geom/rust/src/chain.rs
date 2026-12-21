@@ -419,9 +419,18 @@ fn path_value(points: &[f64], closed: bool, flip: bool) -> Value {
         }
         frames.push(Frame { at: clean[i], miter: [(before.out[0] + after.out[0]) / meet, (before.out[1] + after.out[1]) / meet] });
     }
+    // the numbers written by index into arrays made full size (a push per number costs the module several ns a number)
+    let mut frame_nums = vec![0.0f64; 4 * frames.len()];
+    for (k, f) in frames.iter().enumerate() {
+        frame_nums[4 * k..4 * k + 4].copy_from_slice(&[f.at[0], f.at[1], f.miter[0], f.miter[1]]);
+    }
+    let mut side_nums = vec![0.0f64; 7 * sides.len()];
+    for (k, s) in sides.iter().enumerate() {
+        side_nums[7 * k..7 * k + 7].copy_from_slice(&[s.from[0], s.from[1], s.along[0], s.along[1], s.out[0], s.out[1], s.length]);
+    }
     Value::Obj(vec![
-        (Key::from("frames"), Value::F64s(frames.iter().flat_map(|f| [f.at[0], f.at[1], f.miter[0], f.miter[1]]).collect())),
-        (Key::from("sides"), Value::F64s(sides.iter().flat_map(|s| [s.from[0], s.from[1], s.along[0], s.along[1], s.out[0], s.out[1], s.length]).collect())),
+        (Key::from("frames"), Value::F64s(frame_nums)),
+        (Key::from("sides"), Value::F64s(side_nums)),
         (Key::from("closed"), Value::Bool(closed)),
     ])
 }

@@ -11,12 +11,32 @@ use rodeo_format::js;
 use rodeo_format::Value;
 
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
+    if own == 3 {
+        return box3_room_value(&input);
+    }
     let v = input.nums().ok_or("the python host's numbers")?;
     match own {
         1 => Ok(Value::F64s(box3(&v))),
         2 => Ok(Value::F64s(solid_volume_area(&v))),
         _ => Err(format!("no operation {}", 4500 + own)),
     }
+}
+
+/// 4503 box3Room (input [at, n]): box3 (4501) of the n f64s at `at`, a room the TypeScript wrote (8-byte aligned) and reads
+/// no more; the points are read in place, so the big list is written into the module once and never copied through a call's
+/// message. Output as box3's: [x0, y0, z0, x1, y1, z1].
+fn box3_room_value(input: &Value) -> Result<Value, String> {
+    let at = input.at(0).as_f64().ok_or_else(|| rodeo_format::wasm::to_typescript("the room is not a number"))? as usize;
+    let n = input.at(1).as_f64().ok_or_else(|| rodeo_format::wasm::to_typescript("the count is not a number"))? as usize;
+    if n == 0 {
+        return Ok(Value::F64s(box3(&[])));
+    }
+    if at == 0 || at % 8 != 0 {
+        return Err(rodeo_format::wasm::to_typescript("the room is empty or not aligned to 8 bytes"));
+    }
+    // SAFETY: the TypeScript wrote n f64s at `at` before the call and reads nothing else from the room while it runs
+    let xyz = unsafe { std::slice::from_raw_parts(at as *const f64, n) };
+    Ok(Value::F64s(box3(xyz)))
 }
 
 /// boxOf: the box of the points (three numbers each), lowest corner then highest.

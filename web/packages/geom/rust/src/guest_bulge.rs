@@ -28,13 +28,17 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             if bulges.len() != n || !flat.iter().chain(bulges.iter()).all(|x| x.is_finite()) {
                 return Err(wasm::to_typescript("a number that is not finite, or bulges that do not match the points"));
             }
-            let mut coords: Vec<f64> = Vec::with_capacity(2 * n);
-            let mut kinds: Vec<f64> = Vec::with_capacity(n);
+            // written by index into arrays made full size (a push per number cost the module a capacity check each): a corner
+            // for each point, and a through point after it for each bulged edge, so at most two records a point
+            let mut coords = vec![0f64; 4 * n];
+            let mut kinds = vec![0f64; 2 * n];
+            let mut count = 0usize;
             for i in 0..n {
                 let p = [flat[3 * i], flat[3 * i + 1]];
-                coords.push(p[0]);
-                coords.push(p[1]);
-                kinds.push(0.0);
+                coords[2 * count] = p[0];
+                coords[2 * count + 1] = p[1];
+                kinds[count] = 0.0;
+                count += 1;
                 let b = bulges[i];
                 if b.abs() < EPS || (!closed && i == n - 1) {
                     continue;
@@ -48,15 +52,15 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                     continue;
                 }
                 let sag = (b * d) / 2.0;
-                coords.push((p[0] + q[0]) / 2.0 + (sag * dy) / d);
-                coords.push((p[1] + q[1]) / 2.0 - (sag * dx) / d);
-                kinds.push(1.0);
+                coords[2 * count] = (p[0] + q[0]) / 2.0 + (sag * dy) / d;
+                coords[2 * count + 1] = (p[1] + q[1]) / 2.0 - (sag * dx) / d;
+                kinds[count] = 1.0;
+                count += 1;
             }
-            let count = kinds.len();
             let mut out: Vec<f64> = Vec::with_capacity(1 + 3 * count);
             out.push(count as f64);
-            out.extend_from_slice(&coords);
-            out.extend_from_slice(&kinds);
+            out.extend_from_slice(&coords[..2 * count]);
+            out.extend_from_slice(&kinds[..count]);
             Ok(Value::F64s(out))
         }
         _ => Err(format!("no operation {}", 6400 + own)),

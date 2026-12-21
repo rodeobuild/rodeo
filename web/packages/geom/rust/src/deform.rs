@@ -325,14 +325,53 @@ fn size_of_points(points: &[V3]) -> f64 {
 
 /// sizeOfPoints over points given as a stream (the fast lane).
 fn size_of_points_iter(points: impl Iterator<Item = V3>) -> f64 {
-    let mut low = [f64::INFINITY; 3];
-    let mut high = [f64::NEG_INFINITY; 3];
-    for p in points {
-        for k in 0..3 {
-            low[k] = js::min(low[k], p[k]);
-            high[k] = js::max(high[k], p[k]);
+    // The box as Math.min and Math.max make it, as selects (js::min and js::max branch, and their branches cost about half
+    // the loop, 2026-12-21). A NaN sticks to its axis (v != v takes it, and a NaN low or high keeps itself), as Math.min
+    // and Math.max give NaN. The sign of a zero bound is left as it falls: a difference of zeros is a zero whatever its
+    // sign, and hypot squares its parts, so the diagonal is the same to the bit.
+    #[inline(always)]
+    fn lo_of(lo: f64, v: f64) -> f64 {
+        if v < lo || v != v {
+            v
+        } else {
+            lo
         }
     }
+    #[inline(always)]
+    fn hi_of(hi: f64, v: f64) -> f64 {
+        if v > hi || v != v {
+            v
+        } else {
+            hi
+        }
+    }
+    // two points at a time: the pair's own low and high (off the chain) meet the running bounds once, which is the same
+    // as meeting each point in turn (a NaN sticks either way, and the sign of a zero bound does not reach the diagonal)
+    let (mut x0, mut y0, mut z0) = (f64::INFINITY, f64::INFINITY, f64::INFINITY);
+    let (mut x1, mut y1, mut z1) = (f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut pts = points;
+    while let Some(a) = pts.next() {
+        match pts.next() {
+            Some(b) => {
+                x0 = lo_of(x0, lo_of(a[0], b[0]));
+                y0 = lo_of(y0, lo_of(a[1], b[1]));
+                z0 = lo_of(z0, lo_of(a[2], b[2]));
+                x1 = hi_of(x1, hi_of(a[0], b[0]));
+                y1 = hi_of(y1, hi_of(a[1], b[1]));
+                z1 = hi_of(z1, hi_of(a[2], b[2]));
+            }
+            None => {
+                x0 = lo_of(x0, a[0]);
+                y0 = lo_of(y0, a[1]);
+                z0 = lo_of(z0, a[2]);
+                x1 = hi_of(x1, a[0]);
+                y1 = hi_of(y1, a[1]);
+                z1 = hi_of(z1, a[2]);
+            }
+        }
+    }
+    let low = [x0, y0, z0];
+    let high = [x1, y1, z1];
     let d = js::hypot3(high[0] - low[0], high[1] - low[1], high[2] - low[2]);
     if d == 0.0 || d.is_nan() {
         1.0
@@ -371,8 +410,8 @@ fn unit_or_zero(a: V3) -> V3 {
 }
 
 /// The module's operations of this file (see the header).
-/// The fast lane (lib.rs `fast`, 2026-12-21): farHeight (op 1311: the flat points, then the centre and the axis) and
-/// sizeOfPoints (op 1312: the flat points) on the numbers as they are; the same maths as `call`, read in the same order.
+/// The fast lane (lib.rs `fast`, 2026-12-21): farHeight (op 1311: the flat points, then the centre and the axis) on the
+/// numbers as they are; the same maths as `call`, read in the same order. (sizeOfPoints moved to a room: op 1316.)
 pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
     match own {
         11 if input.len() >= 6 && (input.len() - 6) % 3 == 0 => {
@@ -381,10 +420,6 @@ pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
             let center = [input[n], input[n + 1], input[n + 2]];
             let axis = [input[n + 3], input[n + 4], input[n + 5]];
             out.push(far_height_iter(points, center, axis));
-            true
-        }
-        12 if input.len() % 3 == 0 => {
-            out.push(size_of_points_iter(input.chunks_exact(3).map(|c| [c[0], c[1], c[2]])));
             true
         }
         _ => false,
@@ -517,6 +552,56 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             out.extend_from_slice(&[centre[0] + normal[0] * size, centre[1] + normal[1] * size, centre[2] + normal[2] * size]);
             Ok(Value::Nums(out))
         }
+        17 => hold_size_points(&input),
+        18 => size_of_held_points(&input),
+        19 => drop_size_points(&input),
         _ => Err(format!("no operation 13{:02}", own)),
     }
+}
+
+// sizeOfPoints' held points (ops 1317 to 1319, 2026-12-21): the flat points of an object the caller replaces when they
+// change (deform.ts keeps the chosen solids' points while what's chosen stays), kept under a key. A query by a key the
+// module does not hold answers -1, and the TypeScript holds it again and asks once more.
+thread_local! {
+    static SIZE_HELD: std::cell::RefCell<HashMap<u64, Vec<f64>>> = std::cell::RefCell::new(HashMap::new());
+}
+
+fn key_of(v: &Value) -> Result<u64, String> {
+    match v.as_f64() {
+        Some(k) if k >= 0.0 && k.fract() == 0.0 => Ok(k as u64),
+        _ => Err("the key is a whole number".into()),
+    }
+}
+
+/// 1317 holdSizePoints (input [key, flat points]): keeps the points under key, replacing what was there. Answer 1.
+fn hold_size_points(input: &Value) -> Result<Value, String> {
+    let key = key_of(input.at(0))?;
+    let pts = match input.at(1) {
+        Value::F64s(f) if f.len() % 3 == 0 => f.clone(),
+        _ => return Err(rodeo_format::wasm::to_typescript("the points as x y z")),
+    };
+    let fresh = SIZE_HELD.with(|h| h.borrow_mut().insert(key, pts).is_none());
+    if fresh {
+        rodeo_format::wasm::hold(1);
+    }
+    Ok(Value::Num(1.0))
+}
+
+/// 1318 sizeOfHeldPoints (input [key]): sizeOfPoints (1312) of the points held under key, or -1 when key is not held.
+fn size_of_held_points(input: &Value) -> Result<Value, String> {
+    let key = key_of(input.at(0))?;
+    Ok(Value::Num(SIZE_HELD.with(|h| match h.borrow().get(&key) {
+        Some(pts) => size_of_points_iter(pts.chunks_exact(3).map(|c| [c[0], c[1], c[2]])),
+        None => -1.0,
+    })))
+}
+
+/// 1319 dropSizePoints (input [key]): lets the points under key go. Answer 1 when they were kept, else 0.
+fn drop_size_points(input: &Value) -> Result<Value, String> {
+    let key = key_of(input.at(0))?;
+    let was = SIZE_HELD.with(|h| h.borrow_mut().remove(&key).is_some());
+    if was {
+        rodeo_format::wasm::release(1);
+    }
+    Ok(Value::Num(if was { 1.0 } else { 0.0 }))
 }

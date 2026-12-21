@@ -32,18 +32,20 @@ attrmap3d, then chain extrude.
 
 ## Weak points
 
-- Deform's sizeOfPoints over 20,000 points: 2026-12-21, TypeScript 63 us, module 87 us (1.38x; `deformSumsWasm.check.ts`, 0
-  differences). farHeight is resolved (see below). The copy left is the 60,000 numbers each call: the editor's `allPoints()` (app/tools/deform.ts)
-  builds a new array of points on every call, so the module cannot hold them by key (the held form needs the caller to keep
-  its points array, which is an app change); the module's min and max are branchy NaN-aware loops. Open.
-- Chain extrude's chainPath (geom 903): 2,000 corners, 2026-12-21, TypeScript 0.135 to 0.164 ms, module 0.43 to 0.62 ms
-  (was 0.447 against 0.147). The answer is now two Float64Arrays (frames 4 numbers a corner, sides 7 a side; were Nums, a number
-  list per answer). The input crossing is 0.03 ms (a degenerate call answers a string), and the remaining cost is the answer's
-  22,000 numbers crossing and TypeScript turning them into the objects, which TypeScript builds itself with no crossing. One
-  profile was startup-dominated (tsx), so the split is not measured further. Once per path edit. Open.
+None open (2026-12-21).
 
 ## Resolved weak points
 
+- Deform's sizeOfPoints over 20,000 points, measured 2026-12-21 (`deformSumsWasm.check.ts`, 18,000 inputs, 0 differences; bare
+  harness: TypeScript 61 to 64 us, module 60 us, 0.95x to 0.98x): held. The chosen solids' points are one array while what's
+  chosen stays (app/tools/deform.ts `allPoints` memoised on the `chosen` identity; chosen is only ever replaced), and the module
+  keeps that array under a key (ops 1317 hold, 1318 sizeOfHeldPoints, 1319 drop; FinalizationRegistry drops it), so a call sends
+  a key. Before: 1.38x (a copy of 60,000 numbers each call); a room write was 1.40x, and the module's min and max are now selects
+  (the branchy loop cost as much as the copy). The min and max loop itself runs about the TypeScript's speed.
+- Chain extrude's chainPath (geom 903), 2,000 corners, measured 2026-12-21 (`chainPlanWasm.check.ts`: 6,000 paths, 0 differences):
+  TypeScript 0.136 to 0.147 ms, module 0.088 to 0.096 ms (was 0.43 to 0.62 ms). Two causes: the module's pushes (one per number,
+  with a capacity check each) are now indexed writes into arrays made full size, and the TypeScript wrapper reads the answer
+  in place with no closure per side (tsx's closure wrapper cost most of the rest in the profile).
 - Deform's farHeight over 20,000 points (fast lane, ops 1311 and 1312): measured 2026-12-21 with `deformSumsWasm.check.ts`,
   TypeScript 11.8 ms over 200 calls, module 11.1 ms (0.94x; the 0.16 against 0.34 probe reading did not reproduce as a
   per-call gap). The 200 ms figure of the old note no longer reproduces.

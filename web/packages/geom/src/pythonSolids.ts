@@ -5,12 +5,22 @@
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
-const BOX_OP = 4501;
 const SOLID_OP = 4502;
+const BOX_ROOM_OP = 4503;
 
-/** The box of the points, flat x, y, z triples: x0, y0, z0, x1, y1, z1 (boxOf). An empty list gives infinite corners. */
+/**
+ * The box of the points, flat x, y, z triples: x0, y0, z0, x1, y1, z1 (boxOf). An empty list gives infinite corners. The
+ * points are written once into a room of the module's memory (box3Room, op 4503) and read there, not copied through a call's
+ * message (the room is 8-byte aligned; no room, the message takes the points).
+ */
 export function boxOfPoints3(xyz: Float64Array): Float64Array {
-  const out = wasm.call(BOX_OP, xyz);
+  const n = xyz.length;
+  const room = wasm.room(n * 8 + 8);
+  if (!room) return boxOfPoints3Ts(xyz);
+  const base = (8 - (room.at % 8)) % 8;
+  new Float64Array(room.view.buffer, room.view.byteOffset + base, n).set(xyz);
+  const out = wasm.call(BOX_ROOM_OP, [room.at + base, n]);
+  room.free();
   return out !== NO_WASM ? (out as Float64Array) : boxOfPoints3Ts(xyz);
 }
 

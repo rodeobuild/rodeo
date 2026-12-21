@@ -21,8 +21,13 @@ bounds, volume and area, and 2D offset paths and areas. Port those two; the rest
 
 ## Weak points
 
-- Script 3D box (geom 4501): 60,000 points, TypeScript 0.247 ms, module 0.278 ms; the copy of the points into the module
-  costs about what the loop saves. Not worked on 2026-12-21: the points cross as one copy per call, and only the producer
-  (the drawing's faceTriangles or curvePoints) could write them straight into `wasm.room`.
+None open (2026-12-21).
+
+## Resolved weak points
+
+- Script 3D box (geom 4501, now 4503 box3Room), 60,000 points, measured 2026-12-21: the points are written once into a room of
+  the module's memory and read there (no copy through a call's message). Bare harness: routed 205 us against TypeScript 181 to 209
+  (level, within 10%; was 278 against 247 in the check). `pythonSolidsWasm.check.ts`: 4,000 point lists and 4,000 solids, 0 differences.
+  The producer (faceTriangles) still makes its array in TypeScript; writing it into the room at the source would save that copy too, not done.
 
 ## Notes

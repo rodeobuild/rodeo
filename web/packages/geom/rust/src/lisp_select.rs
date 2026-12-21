@@ -12,7 +12,8 @@ const EPS: f64 = 1e-9;
 type Box4 = [f64; 4];
 type Pt = [f64; 2];
 
-fn boxes_of(input: &Value, i: usize) -> Result<Vec<Box4>, String> {
+/// The boxes as they came, four numbers each (read in place: no list of boxes is made per call).
+fn boxes_of(input: &Value, i: usize) -> Result<&[f64], String> {
     let f = match input.at(i) {
         Value::F64s(f) => f,
         _ => return Err(wasm::to_typescript("a Float64Array of boxes")),
@@ -20,7 +21,7 @@ fn boxes_of(input: &Value, i: usize) -> Result<Vec<Box4>, String> {
     if f.len() % 4 != 0 {
         return Err(wasm::to_typescript("boxes as x0 y0 x1 y1"));
     }
-    Ok(f.chunks_exact(4).map(|b| [b[0], b[1], b[2], b[3]]).collect())
+    Ok(f.as_slice())
 }
 
 fn points_of(input: &Value, i: usize) -> Result<Vec<Pt>, String> {
@@ -138,9 +139,15 @@ fn box_meets_polygon(bx: &Box4, poly: &[Pt]) -> bool {
     })
 }
 
-/// One flag per box: 1 when `hit` holds for a finite box, 0 otherwise.
-fn flags(boxes: &[Box4], hit: impl Fn(&Box4) -> bool) -> Value {
-    Value::Bytes(boxes.iter().map(|b| if finite(b) && hit(b) { 1u8 } else { 0u8 }).collect())
+/// One flag per box: 1 when `hit` holds for a finite box, 0 otherwise. The flags are written by index into an array made
+/// full size (a push per box cost the module a capacity check each).
+fn flags(boxes: &[f64], hit: impl Fn(&Box4) -> bool) -> Value {
+    let mut out = vec![0u8; boxes.len() / 4];
+    for (k, b) in boxes.chunks_exact(4).enumerate() {
+        let b: Box4 = [b[0], b[1], b[2], b[3]];
+        out[k] = u8::from(finite(&b) && hit(&b));
+    }
+    Value::Bytes(out)
 }
 
 /// The window as a box, from its two corners (x0 y0 x1 y1 in the points' order).
@@ -158,13 +165,13 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             // windowInside(boxes, window): the box lies wholly in the window (W)
             let boxes = boxes_of(input, 0)?;
             let w = window_of(input)?;
-            Ok(flags(&boxes, |b| inside(b, &w)))
+            Ok(flags(boxes, |b| inside(b, &w)))
         }
         2 => {
             // windowTouches(boxes, window): the box and the window share a part (C)
             let boxes = boxes_of(input, 0)?;
             let w = window_of(input)?;
-            Ok(flags(&boxes, |b| touches(b, &w)))
+            Ok(flags(boxes, |b| touches(b, &w)))
         }
         3 => {
             // polygonEncloses(boxes, poly): every corner of the box is inside the polygon (WP)
@@ -173,7 +180,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             if poly.len() < 3 {
                 return Err(wasm::to_typescript("a polygon of three points"));
             }
-            Ok(flags(&boxes, |b| corners(b).iter().all(|p| in_polygon(p[0], p[1], &poly))))
+            Ok(flags(boxes, |b| corners(b).iter().all(|p| in_polygon(p[0], p[1], &poly))))
         }
         4 => {
             // polygonCrosses(boxes, poly): the box meets the polygon (CP)
@@ -182,7 +189,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             if poly.len() < 3 {
                 return Err(wasm::to_typescript("a polygon of three points"));
             }
-            Ok(flags(&boxes, |b| box_meets_polygon(b, &poly)))
+            Ok(flags(boxes, |b| box_meets_polygon(b, &poly)))
         }
         5 => {
             // fenceHits(boxes, fence): a segment of the fence meets the box (F)
@@ -191,7 +198,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             if fence.len() < 2 {
                 return Err(wasm::to_typescript("a fence of two points"));
             }
-            Ok(flags(&boxes, |b| (0..fence.len() - 1).any(|k| segment_hits_box(fence[k], fence[k + 1], b))))
+            Ok(flags(boxes, |b| (0..fence.len() - 1).any(|k| segment_hits_box(fence[k], fence[k + 1], b))))
         }
         _ => Err(format!("no operation {}", 6100 + own)),
     }

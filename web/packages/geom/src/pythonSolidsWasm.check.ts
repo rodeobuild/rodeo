@@ -1,4 +1,4 @@
-// Checks geom.wasm (rust/src/python_solids.rs, module 45, ops 4501 and 4502) against the TypeScript bodies of the Python
+// Checks geom.wasm (rust/src/python_solids.rs, module 45, ops 4501 to 4503: 4503 is box3 with the points in a room) against the TypeScript bodies of the Python
 // script's 3D host answers (pythonSolids.ts: boxOfPoints3Ts, solidVolumeAreaTs). Seeded made-up input: point lists of 0 to
 // 300 points (one, duplicates, negative and huge coordinates, NaN in a coordinate, a count that leaves a partial triple);
 // solids of 0 to 60 triangles (unit cubes and boxes, degenerate and collinear triangles, reversed winding, tiny and huge
@@ -29,7 +29,7 @@ const callWasm = wasm as unknown as { call: (op: number, input: unknown) => unkn
 const realCall = callWasm.call;
 const moduleCalls = new Map<number, number>();
 callWasm.call = (op: number, input: unknown): unknown => {
-  if (op >= 4501 && op <= 4502 && wasm.inUse()) {
+  if (op >= 4501 && op <= 4503 && wasm.inUse()) {
     moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
     return wasm.strict(op, input);
   }
@@ -68,10 +68,10 @@ for (let c = 0; c < 4000; c++) {
   const len = 3 * n + pick([0, 0, 1, 2]);
   const xyz = new Float64Array(len);
   for (let i = 0; i < len; i++) xyz[i] = coord();
-  const before = calls(4501);
+  const before = calls(4503);
   const got = boxOfPoints3(xyz);
   const want = boxOfPoints3Ts(xyz);
-  check(calls(4501) === before + 1, `box case ${c} reaches the module`);
+  check(calls(4503) === before + 1, `box case ${c} reaches the module`);
   check(sameList(got, want), `box case ${c}: module ${Array.from(got)}, TypeScript ${Array.from(want)}`);
   boxCases++;
 }

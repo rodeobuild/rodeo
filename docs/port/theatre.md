@@ -72,15 +72,22 @@ Open after the weak-points pass of 2026-12-21 (warm, best of N; the machine was 
 - Label sheets: pageOutlines of 40 pages, fast lane with kept arrays and literal corners (2026-12-21, labelSheetWasm.check.ts: 403 module
   answers, 0 differences): bare harness routed 23.6 to 24.2 µs against TypeScript 12.6 to 15.0 (was 39.4 against 12.9); the check's timer
   reads 49.2 against 27.9. Open: the 6,720-number answer copies back, then the TypeScript builds the 840 corner objects (not profiled further).
-- Compare Cable List (300 circuits): compareList 215 µs module against 166 TypeScript; not changed this pass (the Maps
-  and the crossing; open).
+  Pass 2026-12-21: the caller cannot take flat numbers: each page and cell goes into a NewShape whose `points` are {x, y} objects
+  (labels.ts), so the objects are built whatever the module answers. What is left is the answer's copy (about 5 µs) and the module's
+  loop over 40 pages; no change made.
 - 3D beam (36 segments), bare harness 2026-12-21: beamShape routed 1.27 to 1.45 µs against TypeScript 0.91 to 0.96 (gap 0.34 to 0.54; was 1.58 against 1.26 in the check). The answer is read into a kept array now (fastInto, the rim read in a loop; the module's answer was a new array per call). The 116 numbers come back and the TypeScript builds 36 points, which costs more than the TypeScript loop; open. beamShapeWasm.check.ts: 1,500 cases, 0 differences.
 - Audit (60 seeded show checks): overlapsOf of 40 ranges (no overlaps in the typical case), bare harness 2026-12-21: routed 263 ns against TypeScript 58 to 59 (gap 205; was 450 routed). Pass 2026-12-21: the fast arm writes the pairs straight into the answer (audit_numbers.rs overlaps_into; it was a Vec, a Value and a copy of the input per call): routed 198 ns against 58 (gap 140; the lane with the 121 numbers in is 143 of it, the 40 writes in TypeScript 52). auditNumbersWasm.check.ts counts it through fastInto: 1,500 cases, 0 differences. Still open. The input and the answer are kept arrays now, so the cost left is the fixed call and the copy of 121 numbers in. auditNumbersWasm.check.ts: 1,500 cases, 0 differences; open.
 - Beam coverage map (extent of 768 outline points): poolExtentOf about 6 µs module against 1.5 to 3 TypeScript (was 7.9
   against 0.6). The outline crosses per call (open; needs it held per redraw).
-  Bare harness 2026-12-21: poolExtentOf routed 2.55 to 2.60 µs against TypeScript 0.56 to 0.57 µs. The 768 points cross per call, so this is array-sized and stays open.
-- DMX patch: not changed this pass. patchIssues of 2,000 rows 0.79 ms against 0.56 in TypeScript (the module's events
-  are replayed into Sets in TypeScript); freeStart 0.084 against 0.059 (rows cross); universeCells level (open).
+  Bare harness 2026-12-21: poolExtentOf routed 2.55 to 2.60 µs against TypeScript 0.56 to 0.57 µs. The 768 points cross per call, so this is array-sized and stays open. Pass 2026-12-21 (no change kept): a profile puts 2.4 µs
+  of the 2.6 in the module's loop itself (about 3 ns a point, four bounds a point, branchy js::min/max), not the crossing; select-
+  based bounds came out the same (3.05 µs), and wasm's own min and max need LLVM intrinsics that stable Rust won't link to.
+  The open fix is SIMD (f64x2 min with the NaN rule) or a held outline per redraw, neither done.
+- DMX patch: patchIssues of 2,000 rows, bare harness 2026-12-21: routed 0.92 to 0.96 ms against TypeScript 0.74 (the spans'
+  table is now written in place, no array of four per span; was 0.79 against 0.56 in the check). A profile puts most of both in
+  the Sets the events are replayed into (the same `add` in both paths), so the gap is the channel codes (a trimmed name and a Map
+  lookup per row, about 0.1 ms) and the table's copy; not changed further. Open. freeStart 0.084 against 0.059 (rows cross);
+  universeCells level (open).
 - Scene transitions: posesAt of 40 pieces, fast lane with the table and the answer kept (transitionsWasm.check.ts: 0 differences): bare
   harness 5.2 µs against TypeScript 3.6 to 3.8 (the general call before: 5.1 to 5.2, no gain). Open: readShow parses the show's JSON on
   each draw, so the scenes have no object to memo by, and the TypeScript builds the table and the objects at each step.
@@ -90,6 +97,7 @@ doorOversOf and the transitions quad overlap. Their bullets are gone.
 
 ## Resolved weak points
 
+- Compare Cable List (300 circuits), bare harness 2026-12-21 (the codes written in place, a loop not an array of three per row): routed 209 to 236 µs against TypeScript 193 to 220, about 8% (within 10%; was 215 against 166 in the check). Level, so resolved.
 - hitEquipment over 2,000 items (equipment pointer): resolved 2026-12-21 by the held items: 2.8 µs held against 45 TypeScript (was 85 against 49, routed 100). Numbers on the equipment line above.
 - deviceHit over 200 devices (schematic): resolved 2026-12-21 by the held devices: 3.4 µs against 7.8 TypeScript (was 67.5 against 9.9 routed; 68.8 in the same run). Numbers on the schematic line above.
 - renumberIndexes of 2,000 points: resolved 2026-12-21 by the held points: 93.6 µs against 99.1 TypeScript (was 162 against 105). Numbers on the Check Drawing line above.

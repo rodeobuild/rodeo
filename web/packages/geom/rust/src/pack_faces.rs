@@ -48,17 +48,22 @@ fn gather_with<P: Copy + Into<f64>, U: Copy + Into<f64>, I: Copy + Into<f64>>(po
     fn get<T: Copy + Into<f64>>(list: &[T], i: usize) -> f32 {
         list.get(i).map_or(f64::NAN, |&x| x.into()) as f32
     }
-    let mut positions: Vec<f32> = Vec::with_capacity(3 * ids.len());
-    let mut uvs: Vec<f32> = Vec::with_capacity(if uv.is_some() { 2 * ids.len() } else { 0 });
-    for &id in ids {
+    // written by index into arrays made full size up front: a push per number (a capacity check each) cost the module
+    // about 7 ns a corner, the gather itself a fraction of that (2026-12-21, the bare harness and a profile)
+    let n = ids.len();
+    let mut positions = vec![0f32; 3 * n];
+    let mut uvs = vec![0f32; if uv.is_some() { 2 * n } else { 0 }];
+    for (to, &id) in ids.iter().enumerate() {
         let v: f64 = id.into();
         let v = v as usize;
-        positions.push(get(pos, 3 * v));
-        positions.push(get(pos, 3 * v + 1));
-        positions.push(get(pos, 3 * v + 2));
+        let p = &mut positions[3 * to..3 * to + 3];
+        p[0] = get(pos, 3 * v);
+        p[1] = get(pos, 3 * v + 1);
+        p[2] = get(pos, 3 * v + 2);
         if let Some(uv) = uv {
-            uvs.push(get(uv, 2 * v));
-            uvs.push(get(uv, 2 * v + 1));
+            let t = &mut uvs[2 * to..2 * to + 2];
+            t[0] = get(uv, 2 * v);
+            t[1] = get(uv, 2 * v + 1);
         }
     }
     (positions, uvs)
