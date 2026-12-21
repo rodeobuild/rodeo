@@ -6,7 +6,7 @@
 // nothing in 3D keep their height. A Shift-click on the command aligns at once with the last
 // settings, or shows the dialog, as the dialog's Shift+click says. One undo step.
 
-import { incrementMoves as incrementMovesOf } from "@rodeo.build/geom/alignIncrement";
+import { incrementMovesFlat } from "@rodeo.build/geom/alignIncrement";
 import { attempt, selectionEntries } from "./commands.ts";
 import type { Scene } from "./scene.ts";
 import { gridStep } from "./snap.ts";
@@ -43,9 +43,9 @@ for (const type of ["pointerdown", "click", "keydown"] as const) {
  * Each selected object's move, in plan and up, to put its insertion point or centre on the
  * increment (or the snap grid) along the axes `s` ticks.
  */
-export function incrementMoves(scene: Scene, s: IncrementSettings, gridSize: number): { id: string; dx: number; dy: number; dz: number }[] {
+export function incrementMoves(scene: Scene, s: IncrementSettings, gridSize: number): { ids: string[]; moves: Float64Array } {
   const doc = store.session?.doc;
-  if (!doc) return [];
+  if (!doc) return { ids: [], moves: new Float64Array(0) };
   const items = selectionEntries(scene);
   const plan = s.grid ? gridSize : s.step;
   // the middle of each object's 3D form, from its faces and edges
@@ -72,11 +72,12 @@ export function incrementMoves(scene: Scene, s: IncrementSettings, gridSize: num
     const z = r ? (r.lo + r.hi) / 2 - (elevation.get(o?.layerId ?? "") ?? 0) : null;
     return { id, row: { atX: at.x, atY: at.y, z } };
   });
-  const moves = incrementMovesOf(
+  // the moves as one kept array (dx, dy, dz a row, in the rows' order): no object made a row
+  const moves = incrementMovesFlat(
     rows.map((r) => r.row),
     { x: s.x, y: s.y, z: s.z, plan, step: s.step },
   );
-  return rows.map((r, i) => ({ id: r.id, ...moves[i] }));
+  return { ids: rows.map((r) => r.id), moves };
 }
 
 /** Aligns the selection by `s`, as one undo step. */
@@ -85,19 +86,19 @@ export function alignByIncrement(scene: Scene, s: IncrementSettings, gridSize: n
     toast("Choose an axis to align along.", "info");
     return;
   }
-  const moves = incrementMoves(scene, s, gridSize);
+  const { ids: allIds, moves } = incrementMoves(scene, s, gridSize);
   // the same moves go together
   const groups = new Map<string, { dx: number; dy: number; dz: number; ids: string[] }>();
-  for (const m of moves) {
-    const [dx, dy, dz] = [m.dx, m.dy, m.dz].map((v) => (Math.abs(v) < MOVE_EPS ? 0 : v));
+  for (let i = 0; i < allIds.length; i++) {
+    const [dx, dy, dz] = [moves[3 * i]!, moves[3 * i + 1]!, moves[3 * i + 2]!].map((v) => (Math.abs(v) < MOVE_EPS ? 0 : v));
     if (dx === 0 && dy === 0 && dz === 0) continue;
     const key = `${dx}|${dy}|${dz}`;
     const g = groups.get(key);
-    if (g) g.ids.push(m.id);
-    else groups.set(key, { dx, dy, dz, ids: [m.id] });
+    if (g) g.ids.push(allIds[i]!);
+    else groups.set(key, { dx, dy, dz, ids: [allIds[i]!] });
   }
   if (groups.size === 0) {
-    toast(moves.length ? "The selection is already on the increment." : "Select the objects to align.", "info");
+    toast(allIds.length ? "The selection is already on the increment." : "Select the objects to align.", "info");
     return;
   }
   attempt("Align by Increment", (session) =>

@@ -70,7 +70,7 @@ marker tools.
 
 ## Weak points
 
-- Door and window params (building module, ops 1204 and 1205; the fast lane since 2026-12-21, `doorParamsWasm.check.ts` 7,500 inputs, 0 differences; `doorWindowShapes.check.ts` passes): the record's fields cross as a kept array of numbers (enums as codes, flags 1 or 0), and the parameters come back flat. Bare harness 2026-12-21 (weak points pass, a machine under load; eighteen `get` reads of a Map-backed record): doorParams routed 289 ns against TypeScript 192 (gap about 97); windowParams routed 250 against 168 (gap about 82). Nothing in the module is left to remove: the rest is the fast lane's fixed cost (about 40 ns), the 18 or 19 numbers written in and the 14 or 15 read back, and the parameter objects both bodies build. Open, once per pointer move over a wall.
+- Door and window params (building module, ops 1204 and 1205; the fast lane, `doorParamsWasm.check.ts` 7,500 inputs, 0 differences; `doorWindowShapes.check.ts` passes). Chromium 156 (`scripts/wasm-browser-bench`, 2026-12-21, the eighteen `get` reads of a Map-backed record): doorParams 45 ns TypeScript against 105 routed (gap 60; was 97 in Node); windowParams 115 to 120 against 170 (gap 50 to 55; was 82 in Node). Node bare harness: doorParams 289 against 192, windowParams 250 against 168. The module's code is already minimal (the parameters are written straight into the answer's fixed slots); what is left is the lane's fixed cost (about 40 ns), the 18 or 19 numbers written in and the 14 or 15 read back, and the parameter objects both bodies build. Open, just over the floor, once per pointer move over a wall.
 
 ## Notes
 

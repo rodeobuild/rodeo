@@ -9,7 +9,7 @@
 
 import { readFileSync } from "node:fs";
 import { wasm } from "./wasm.ts";
-import { incrementMoves, incrementMovesTs, type IncrementRow } from "./alignIncrement.ts";
+import { incrementMoves, incrementMovesFlat, incrementMovesIntoTs, incrementMovesTs, type IncrementRow } from "./alignIncrement.ts";
 import * as main from "./alignIncrementMain.ref.ts";
 
 let failures = 0;
@@ -109,6 +109,18 @@ for (let k = 0; k < 4000; k++) {
   check(moduleCalls === before + 1, `incrementMoves case ${k} reached the module`);
   check(same(got, incrementMovesTs(rows, axes)), `incrementMoves case ${k} (${n} rows) matches the TypeScript`);
   check(same(got, main.incrementMoves(rows, axes)), `incrementMoves case ${k} (${n} rows) matches main's copy`);
+  // the flat form (what the editor reads): the kept answer, first 3n numbers, the same as the objects and as the TypeScript's flat body
+  const flat = incrementMovesFlat(rows, axes);
+  const flatTs = new Float64Array(3 * n);
+  incrementMovesIntoTs(rows, axes, flatTs);
+  let flatDiff = 0;
+  for (let i = 0; i < n; i++) {
+    const want = [got[i]!.dx, got[i]!.dy, got[i]!.dz];
+    for (let c = 0; c < 3; c++) {
+      if (!Object.is(flat[3 * i + c], want[c]) || !Object.is(flat[3 * i + c], flatTs[3 * i + c])) flatDiff++;
+    }
+  }
+  check(flatDiff === 0, `incrementMovesFlat case ${k} (${n} rows) matches the objects and the TypeScript`);
   if (got.some((m) => m.dx !== 0 || m.dy !== 0 || m.dz !== 0)) moved++;
   compared++;
 }
@@ -130,6 +142,10 @@ const ax = { x: true, y: true, z: true, plan: 152.4, step: 152.4 };
 const tt = time(() => incrementMovesTs(sel, ax));
 const mt = time(() => incrementMoves(sel, ax));
 console.log(`incrementMoves (200 objects): TypeScript ${(tt * 1e3).toFixed(3)} ms, module ${(mt * 1e3).toFixed(3)} ms`);
+const flatOut = new Float64Array(600);
+const ft = time(() => incrementMovesIntoTs(sel, ax, flatOut));
+const fm = time(() => incrementMovesFlat(sel, ax));
+console.log(`incrementMovesFlat (200 rows): TypeScript ${(ft * 1e3).toFixed(3)} ms, module ${(fm * 1e3).toFixed(3)} ms`);
 console.log(`module calls: ${moduleCalls}`);
 console.log(`checks: ${failures === 0 ? "all pass" : `${failures} failure(s)`}`);
 if (failures > 0) process.exit(1);
