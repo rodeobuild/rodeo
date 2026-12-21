@@ -1,5 +1,5 @@
-// Checks stage.wasm (the Rust in ../rust/src/venue_linesets.rs, module 49, ops 4901 and 4902) against venueLinesets.ts's
-// TypeScript bodies (linesetProblemsTs, linesetUpsTs), on seeded made-up linesets and fixtures: linesets sharing ids (so
+// Checks stage.wasm (the Rust in ../rust/src/venue_linesets.rs, module 49, ops 4901 to 4903) against venueLinesets.ts's
+// TypeScript bodies (linesetProblemsTs, linesetUpsTs, hangLevelsTs), on seeded made-up linesets and fixtures: linesets sharing ids (so
 // "another lineset" is judged by id as the TypeScript does), names and positions with spaces, every kind (and one that
 // is not listed), heights that are close, with a venue and without one, cloth that reaches below the floor, capacities
 // of none, and numbers that are not finite. newLinesets: from none to fifty, a fractional count, and a count of NaN; a
@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { LINESET_KINDS, linesetProblems, linesetProblemsTs, linesetUpsTs, newLinesets } from "./venueLinesets.ts";
+import { hangLevels, hangLevelsTs, LINESET_KINDS, linesetProblems, linesetProblemsTs, linesetUpsTs, newLinesets } from "./venueLinesets.ts";
 import type { Lineset, LinesetKind, VenueInfo } from "./showTypes.ts";
 import type { Fixture } from "./fixture.ts";
 
@@ -153,6 +153,28 @@ for (let n = 0; n < 60000 && (newCases < TARGET || newValid < 1000); n++) {
   if (valid) newValid++;
 }
 
+// hangLevels: the hang plot's labels, placed in order: most close together (so they clash), some far apart, some with
+// lengths of none, and some with values that are not finite
+let hangCases = 0;
+let hangRaised = 0;
+for (let n = 0; n < TARGET; n++) {
+  const rnd = prng(n + 7000);
+  const count = Math.floor(rnd() * 40);
+  const labels = Array.from({ length: count }, () => ({
+    x: rnd() < 0.7 ? Math.round(rnd() * 300) : rnd() * 4000,
+    base: rnd() < 0.8 ? -Math.round(rnd() * 12) * 20 : -rnd() * 300,
+    len: rnd() < 0.02 ? 0 : rnd() < 0.02 ? NaN : 20 + rnd() * 160,
+  }));
+  const level = rnd() < 0.05 ? NaN : 18;
+  hangCases++;
+  const before = moduleCalls.get(4903) ?? 0;
+  const ts = hangLevelsTs(labels, level);
+  const routed = hangLevels(labels, level);
+  check(same(routed, ts), `hangLevels ${n}`);
+  check((moduleCalls.get(4903) ?? 0) === before + 1, `hangLevels ${n} went to the module`);
+  if (ts.some((l) => l > 0)) hangRaised++;
+}
+
 // timings: a typical hang (12 linesets, 30 fixtures, a proscenium venue)
 const typical = linesetsCase(true);
 const typicalLines: Lineset[] = Array.from({ length: 12 }, (_, i) => ({ ...typical.lines[0]!, id: `t${i}`, name: `${i + 1}`, upMm: i * 500, kind: i % 3 === 0 ? "drop" : "electric" }));
@@ -169,9 +191,14 @@ const tsTime = timeOf(() => linesetProblemsTs(typicalLines, typicalFixtures, typ
 const wasmTime = timeOf(() => linesetProblems(typicalLines, typicalFixtures, typicalVenue));
 const tsNew = timeOf(() => linesetUpsTs(12, 6000, 500));
 const wasmNew = timeOf(() => newLinesets(12, 6000, 500, 5000, 1000));
+const hangTyp = Array.from({ length: 12 }, (_, i) => ({ x: i * 90, base: -(i % 4) * 60 - 7, len: 120 }));
+const tsHang = timeOf(() => hangLevelsTs(hangTyp, 18));
+const wasmHang = timeOf(() => hangLevels(hangTyp, 18));
+console.log(`timing, hangLevels (12 labels): ${(tsHang * 1000).toFixed(2)} µs TypeScript, ${(wasmHang * 1000).toFixed(2)} µs module (routed)`);
 console.log(`timing, linesetProblems (12 linesets, 30 fixtures, a venue): ${(tsTime * 1000).toFixed(2)} µs TypeScript, ${(wasmTime * 1000).toFixed(2)} µs module (routed)`);
 console.log(`timing, newLinesets heights (12): ${(tsNew * 1000).toFixed(2)} µs TypeScript, ${(wasmNew * 1000).toFixed(2)} µs module (routed; the ids are made in TypeScript both ways)`);
+console.log(`hangLevels cases ${hangCases}, with a label raised ${hangRaised}`);
 console.log(`linesetProblems cases ${problemCases}, valid compared ${problemValid}, with flags ${flagged}; newLinesets cases ${newCases}, valid compared ${newValid}, refused ${newRefused}`);
-console.log(`module handed ${handed} of ${(moduleCalls.get(4901) ?? 0) + (moduleCalls.get(4902) ?? 0)} calls`);
+console.log(`module handed ${handed} of ${(moduleCalls.get(4901) ?? 0) + (moduleCalls.get(4902) ?? 0) + (moduleCalls.get(4903) ?? 0)} calls`);
 console.log(failures === 0 ? "all checks passed" : `${failures} failure(s)`);
 process.exit(failures === 0 ? 0 : 1);

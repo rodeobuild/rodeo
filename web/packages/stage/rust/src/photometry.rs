@@ -384,6 +384,8 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         5 => crate::wash_plan::plan_wash(input),
         // coverageMap's paint (coverageImage.ts), in coverage_image.rs
         6 => crate::coverage_image::call(input),
+        // poolExtent's reduction over the pools' outline points (coverageMap.ts, in coverage_image.rs)
+        7 => crate::coverage_image::pool_extent(input),
         _ => Err(format!("no operation {own}")),
     }
 }

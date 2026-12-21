@@ -1,5 +1,5 @@
-// Checks stage.wasm (the Rust in ../rust/src/hanging_numbering.rs, module 48, ops 4801 to 4804) against hangingNumbering.ts's
-// TypeScript bodies (numberOrderTs, unitNumbersTs, positionUnderTs, hungWeightTs), on seeded made-up input: items on grids
+// Checks stage.wasm (the Rust in ../rust/src/hanging_numbering.rs, module 48, ops 4801 to 4805) against hangingNumbering.ts's
+// TypeScript bodies (numberOrderTs, unitNumbersTs, positionUnderTs, hungWeightTs, lowestZTs), on seeded made-up input: items on grids
 // (so they tie and line up) and loose, every direction (and an unknown one), turns from none to a half-turn, unit numbers
 // from none to two hundred with steps that are not binary fractions, positions over and beside points, pads from none to
 // 600, and weights that are not finite. Counts above 100,000 unit numbers are refused: both bodies must throw the same
@@ -20,6 +20,8 @@ import {
   numberOrderTs,
   positionUnder,
   positionUnderTs,
+  lowestZ,
+  lowestZTs,
   unitNumbers,
   unitNumbersTs,
   type NumberDirection,
@@ -188,6 +190,22 @@ for (let n = 0; n < 60000 && (weightCases < TARGET || weightValid < 1000); n++) 
   if (valid) weightValid++;
 }
 
+// lowestZ: triangle corners as x, y, z triples, some empty, some with values that are not finite
+let lowCases = 0;
+let lowHit = 0;
+for (let n = 0; n < 60000 && lowCases < TARGET; n++) {
+  const valid = chance(0.92);
+  const count = pick([0, 3, 9, 30, 90]);
+  const corners = Float64Array.from({ length: count }, (_, i) => (valid || i % 3 !== 2 ? num(-500, 4000) : pick([NaN, Infinity, num(-9, 9)])));
+  lowCases++;
+  const before = moduleCalls.get(4805) ?? 0;
+  const ts = lowestZTs(corners);
+  const routed = lowestZ(corners);
+  check(Object.is(routed, ts), `lowestZ ${count} ${ts} ${routed}`);
+  check((moduleCalls.get(4805) ?? 0) === before + 1, "lowestZ went to the module");
+  if (ts !== null) lowHit++;
+}
+
 // timings: a typical position (12 devices in 3 rows, numbered zigzag-free), its unit numbers, a point over 30 positions, and 10 devices
 const typicalItems: Item[] = Array.from({ length: 12 }, (_, i) => ({ id: i, at: { x: (i % 4) * 600, y: -Math.floor(i / 4) * 900 } }));
 const typicalPositions: Pos[] = Array.from({ length: 30 }, (_, i) => ({ name: `P${i}`, box: { x0: i * 500, y0: 0, x1: i * 500 + 400, y1: 400 } }));
@@ -210,7 +228,7 @@ for (const [name, ts, routed] of times) {
   const wasmTime = timeOf(routed);
   console.log(`timing, ${name}: ${(tsTime * 1000).toFixed(2)} µs TypeScript, ${(wasmTime * 1000).toFixed(2)} µs module (routed)`);
 }
-console.log(`numberOrder cases ${orderCases}, valid compared ${orderValid}, non-empty ${orderNonEmpty}; unitNumbers cases ${unitCases}, valid compared ${unitValid}, refused ${unitRefused}; positionUnder cases ${underCases}, valid compared ${underValid}, hits ${underHit}; hungWeight cases ${weightCases}, valid compared ${weightValid}`);
+console.log(`numberOrder cases ${orderCases}, valid compared ${orderValid}, non-empty ${orderNonEmpty}; unitNumbers cases ${unitCases}, valid compared ${unitValid}, refused ${unitRefused}; positionUnder cases ${underCases}, valid compared ${underValid}, hits ${underHit}; hungWeight cases ${weightCases}, valid compared ${weightValid}; lowestZ cases ${lowCases}, with a corner ${lowHit}`);
 console.log(`module handed ${handed} of ${(moduleCalls.get(4801) ?? 0) + (moduleCalls.get(4802) ?? 0) + (moduleCalls.get(4803) ?? 0) + (moduleCalls.get(4804) ?? 0)} calls`);
 console.log(failures === 0 ? "all checks passed" : `${failures} failure(s)`);
 process.exit(failures === 0 ? 0 : 1);

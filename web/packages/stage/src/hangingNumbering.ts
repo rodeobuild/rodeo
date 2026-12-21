@@ -115,6 +115,25 @@ export function hungWeightTs(devices: readonly { readonly weightKg: number }[]):
   return `${hungWeightKg(devices)} kg`;
 }
 
+/**
+ * The least z of triangle corners given as x, y, z triples (the shapes' 3D faces), or null when there are none. From
+ * stage.wasm when it is in use (one number, or none).
+ */
+export function lowestZ(corners: ArrayLike<number>): number | null {
+  const flat = Float64Array.from(corners);
+  const out = wasm.call(4805, [flat]);
+  if (out === NO_WASM) return lowestZTs(corners);
+  const f = out as Float64Array;
+  return f.length ? f[0]! : null;
+}
+
+/** lowestZ's TypeScript body (the one that runs without stage.wasm). */
+export function lowestZTs(corners: ArrayLike<number>): number | null {
+  let low: number | null = null;
+  for (let i = 2; i < corners.length; i += 3) if (low === null || corners[i]! < low) low = corners[i]!;
+  return low;
+}
+
 /** `name`, with a number on the end if it's taken. */
 export function freeName(name: string, taken: ReadonlySet<string>): string {
   if (!taken.has(name)) return name;

@@ -1,4 +1,4 @@
-//! hangingNumbering.ts's numberOrder, unitNumbers, positionUnder and hungWeight, step for step (the same float operations in
+//! hangingNumbering.ts's numberOrder, unitNumbers, positionUnder and hungWeight, and the editor's lowest (4805), step for step (the same float operations in
 //! the same order as the TypeScript bodies, which still run without stage.wasm as numberOrderTs and so on): module 48.
 //! The sorts are js::sort_by (V8's TimSort, so a comparator that is not transitive, as the level test is, sorts as it does in
 //! the TypeScript). Strings stay TypeScript: unitNumbers returns the numbers and the TypeScript writes them.
@@ -11,6 +11,8 @@
 //! 4802 input: start, step, count (a count of NaN or less is none; more than 100,000 is refused). Output: the numbers.
 //! 4803 input: the count, the point's x and y, the pad, then each position's box as x0, y0, x1, y1. Output: one number.
 //! 4804 input: each device's weight (a value that is not finite counts as 0). Output: one number.
+//! 4805 lowestZ input: the triangles' corners as x, y, z triples. Output: none for no corners, else the least z (lowest in
+//! hangingPosition.ts, the z of each corner from faceTriangles).
 
 use rodeo_format::js;
 use rodeo_format::Value;
@@ -99,6 +101,22 @@ fn hung_weight(f: &[f64]) -> Value {
     Value::F64s(vec![fixed_number(kg, 1)])
 }
 
+/** lowest(triangles): the least z of a flat list of triangle corners (x, y, z per corner), the first corner's z to start, then each z below it. Output: none when there are no corners, else the one number. */
+fn lowest_z(f: &[f64]) -> Value {
+    let mut low: Option<f64> = None;
+    let mut i = 2;
+    while i < f.len() {
+        let z = f[i];
+        match low {
+            None => low = Some(z),
+            Some(l) if z < l => low = Some(z),
+            _ => {}
+        }
+        i += 3;
+    }
+    Value::F64s(low.into_iter().collect())
+}
+
 /** The module's operations of this file: called by lib.rs for the ops 4801 and up. */
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     let f = input
@@ -110,6 +128,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         2 => unit_numbers(&f),
         3 => Ok(position_under(&f)),
         4 => Ok(hung_weight(&f)),
+        5 => Ok(lowest_z(&f)),
         _ => Err(format!("no operation {own} in hangingNumbering")),
     }
 }

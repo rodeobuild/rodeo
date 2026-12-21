@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { poolRingTs, statsOfTs, type Point3 } from "./photometry.ts";
+import { poolExtentOf, poolExtentOfTs, poolRingTs, statsOfTs, type Point3 } from "./photometry.ts";
 
 let failures = 0;
 let cases = 0;
@@ -106,6 +106,21 @@ for (let seed = 1; seed <= 2000; seed++) {
     if (got === HANDED) handed++;
     else check(same(got, want), `statsOf seed ${seed}`);
   }
+
+  // poolExtentOf(points): the extent of the outline points on the plane, with some empty lists and some values that are not finite
+  {
+    const n = rand() < 0.1 ? 0 : Math.floor(r(1, 400));
+    const pts = Array.from({ length: n }, () => ({
+      x: rand() < 0.01 ? NaN : r(-20000, 20000),
+      y: rand() < 0.01 ? Infinity : r(-20000, 20000),
+    }));
+    const want = poolExtentOfTs(pts);
+    cases++;
+    if (want) nonEmpty++;
+    const direct = strictOr(307, [Float64Array.from(pts.flatMap((p) => [p.x, p.y]))]);
+    if (direct === HANDED) handed++;
+    check(same(poolExtentOf(pts), want), `poolExtentOf ${n}`);
+  }
 }
 
 // Timing: the TypeScript against the module, a 64-ray pool and a 40 by 40 lux grid
@@ -125,7 +140,11 @@ const wasmPool = time(() => strictOr(301, [[0, 0, 3000], [0, 0, -1], [1, 0, 0], 
 const tsStats = time(() => statsOfTs(grid));
 const wasmStats = time(() => strictOr(302, [grid]));
 console.log(`timing, poolRing 64 rays: ${(tsPool * 1000).toFixed(2)} µs TypeScript, ${(wasmPool * 1000).toFixed(2)} µs module`);
+const outline = Array.from({ length: 64 * 12 }, (_, i) => ({ x: Math.sin(i) * 4000, y: Math.cos(i) * 4000 }));
+const tsExtent = time(() => poolExtentOfTs(outline));
+const wasmExtent = time(() => poolExtentOf(outline));
+console.log(`timing, poolExtentOf 768 points: ${(tsExtent * 1000).toFixed(2)} µs TypeScript, ${(wasmExtent * 1000).toFixed(2)} µs module`);
 console.log(`timing, statsOf 1,600 cells: ${(tsStats * 1000).toFixed(2)} µs TypeScript, ${(wasmStats * 1000).toFixed(2)} µs module`);
 
-console.log(`cases ${cases} (2 functions), non-empty ${nonEmpty}, handed to TypeScript ${handed}, failures ${failures}`);
+console.log(`cases ${cases} (3 functions), non-empty ${nonEmpty}, handed to TypeScript ${handed}, failures ${failures}`);
 if (failures) process.exit(1);

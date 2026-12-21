@@ -15,6 +15,9 @@
 //!
 //! 4902 newLinesets: input count, firstUp, spacing; output each lineset's upMm (firstUp + i * spacing). A count above
 //! 10,000 is refused (the TypeScript refuses it too).
+//!
+//! 4903 hangLevels: input the level step, the count, then each label's x, base and length (in the order the hang plot places
+//! them). Output: each label's level, the least that no earlier label runs into (the hang plot's loop).
 
 use rodeo_format::js;
 use rodeo_format::Value;
@@ -140,6 +143,36 @@ fn new_ups(f: &[f64]) -> Result<Value, String> {
     Ok(Value::F64s(out))
 }
 
+/** Whether label b runs into label a (the hang plot's clashes): the two lie within a text's height across the run and overlap along it. */
+fn clashes(ax: f64, ay: f64, alen: f64, bx: f64, by: f64, blen: f64) -> bool {
+    let dx = bx - ax;
+    let dy = by - ay;
+    let across = 0.71 * (dx + dy);
+    let along = 0.71 * (dx - dy);
+    across.abs() < 12.0 && along < alen && along + blen > 0.0
+}
+
+/** hangLevels(items, level): each label's level, the least that no earlier label runs into, in the order given. Input: the
+ level step, the count, then each label's x, base and length. Output: each level as a number. */
+fn hang_levels(f: &[f64]) -> Value {
+    let g = |i: usize| f.get(i).copied().unwrap_or(f64::NAN);
+    let level = g(0);
+    let n = g(1) as usize;
+    // each placed label's x, y and length, in the order given
+    let mut placed: Vec<(f64, f64, f64)> = Vec::with_capacity(n);
+    let mut out = Vec::with_capacity(n);
+    for k in 0..n {
+        let (x, base, len) = (g(2 + 3 * k), g(3 + 3 * k), g(4 + 3 * k));
+        let mut l: f64 = 0.0;
+        while placed.iter().any(|&(ax, ay, alen)| clashes(ax, ay, alen, x, base - l * level, len)) {
+            l += 1.0;
+        }
+        placed.push((x, base - l * level, len));
+        out.push(l);
+    }
+    Value::F64s(out)
+}
+
 /** The module's operations of this file: called by lib.rs for the ops 4901 and up. */
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     let f = input
@@ -149,6 +182,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         1 => Ok(problems(&f)),
         2 => new_ups(&f),
+        3 => Ok(hang_levels(&f)),
         _ => Err(format!("no operation {own} in venueLinesets")),
     }
 }
