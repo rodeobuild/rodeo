@@ -52,6 +52,7 @@ pub mod site_model_parts;
 pub mod soil_profile;
 pub mod sun_curves;
 pub mod tide_series;
+pub mod shadow_plan;
 pub mod stake_shapes;
 pub mod terrain;
 pub mod terrain_chain;
@@ -132,6 +133,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         42 => tide_shore::call(own, &input),
         43 => tide_extremes::call(own, &input),
         44 => surface_pick::call(own, &input),
+        45 => shadow_plan::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
