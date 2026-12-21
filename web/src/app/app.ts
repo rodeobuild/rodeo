@@ -176,6 +176,7 @@ import { SpaceTool } from "./tools/space.ts";
 import { onColouringChange, spaceColours } from "./space/colour.ts";
 import "./space/driver.ts";
 import "./space/follow.ts";
+import "./textFollow.ts";
 import { QuarterArcTool } from "./tools/quarterArc.ts";
 import { RoadCurvedTool, RoadPolyTool, RoadStraightTool, RoadTeeTool } from "./tools/roads.ts";
 import { RopeStanchionTool, StageDeckTool, StagePlugTool, StageRampTool, StageStepsTool } from "./tools/stage.ts";

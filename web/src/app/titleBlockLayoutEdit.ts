@@ -6,13 +6,15 @@ import { attempt } from "./commands.ts";
 import { store } from "./state.ts";
 import { editSymbol } from "./symbolEdit.ts";
 import { relinkTexts } from "./textFields.ts";
-import { layoutIndex, rebuildTitleBlocks } from "./titleBlockLayout.ts";
+import { layoutIndex, nameLinks, rebuildTitleBlocks } from "./titleBlockLayout.ts";
 
 /** Opens the title block layout for editing, when the drawing has one. */
 export function editTitleBlockLayout(): void {
   const doc = store.session?.doc;
   const index = doc ? layoutIndex(doc) : null;
   if (index === null) return;
+  // a layout made before its linked texts read as their parameters' names holds blank ones
+  attempt("Title Block Layout", (s) => s.batch(() => nameLinks(s, index)));
   editSymbol(index);
 }
 

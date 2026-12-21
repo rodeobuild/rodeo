@@ -1,9 +1,11 @@
 // Linked text: a text object can be linked to one parameter of the drawing's project and sheet data
 // (Object Info's Link), as Vectorworks' Text in Title Block and text fields are. The link is a Rodeo
 // record attached to the text, and the text's string always holds the value it resolves to, so every
-// export shows it. When project data, a sheet's number, title or page, or the page's size changes,
-// relinkTexts sets every linked text to its new value in the same undo step (attempt in commands.ts).
-// Pure logic, kept apart from the DOM so it runs under Node (textFields.check.ts).
+// export shows it. After any edit that changes a value (project data, a sheet's number, title, page or
+// place, a title block's data), whichever panel, dialog, script or agent made it, keepLinkedTexts sets the
+// linked texts to it in the same undo step (ext.ts followEdits; textFollow.ts asks for it). In the title
+// block layout, which is on no sheet, a linked text reads as its parameter's name. Pure logic, kept apart
+// from the DOM so it runs under Node (textFields.check.ts).
 
 import type { EditSession, LayerInfo, VwxDocument } from "@rodeo.build/vwx";
 import { SHEET_SIZES } from "@rodeo.build/building/sheetBorderShapes";
@@ -64,26 +66,35 @@ function sheetSizeName(page: { width: number; height: number } | undefined): str
  * its title block holds. Revision and issue data resolve to empty until a drawing has revisions.
  */
 export function resolve(key: string, doc: VwxDocument, sheetLayerId: string | null): string {
-  if (!KNOWN.has(key)) return "";
-  if (key === DRAWING_STAMP) return `${fileNameOf(doc)} ${new Date().toISOString().slice(0, 10)}`;
-  const [group, name] = [key.slice(0, key.indexOf(".")), key.slice(key.indexOf(".") + 1)];
+  return resolver(doc)(key, sheetLayerId);
+}
+
+/** resolve for many texts of a drawing as it is now: its sheets, project data and title blocks are each read once. */
+function resolver(doc: VwxDocument): (key: string, sheetLayerId: string | null) => string {
   const sheets = sheetsOf(doc);
-  const sheet = sheetLayerId ? (sheets.find((l) => l.id === sheetLayerId) ?? null) : null;
-  if (group === "Project Data") {
-    if (name === "File Name") return fileNameOf(doc);
-    if (name === "Total Num Sheets") return String(sheets.length);
-    return projectData(doc)[name] ?? "";
-  }
-  if (group === "Sheet Data" && sheet) {
-    if (name === "Sheet Title") return sheet.title;
-    if (name === "Sheet Number") return sheet.name;
-    if (name === "Page Number") return String(sheets.indexOf(sheet) + 1);
-    const block = findTitleBlocks(doc).find((t) => t.layerId === sheet.id);
-    const field = block ? dataRecord(doc, block.id, SHEET_DATA)?.fields.find((f) => f.name === name) : undefined;
-    return field ? String(field.value).trim() : "";
-  }
-  if (group === "Title Block Border" && sheet) return name === "Sheet Size Name" ? sheetSizeName(sheet.page) : "";
-  return "";
+  let project: Record<string, string> | null = null;
+  let blocks: ReturnType<typeof findTitleBlocks> | null = null;
+  return (key, sheetLayerId) => {
+    if (!KNOWN.has(key)) return "";
+    if (key === DRAWING_STAMP) return `${fileNameOf(doc)} ${new Date().toISOString().slice(0, 10)}`;
+    const [group, name] = [key.slice(0, key.indexOf(".")), key.slice(key.indexOf(".") + 1)];
+    const sheet = sheetLayerId ? (sheets.find((l) => l.id === sheetLayerId) ?? null) : null;
+    if (group === "Project Data") {
+      if (name === "File Name") return fileNameOf(doc);
+      if (name === "Total Num Sheets") return String(sheets.length);
+      return (project ??= projectData(doc))[name] ?? "";
+    }
+    if (group === "Sheet Data" && sheet) {
+      if (name === "Sheet Title") return sheet.title;
+      if (name === "Sheet Number") return sheet.name;
+      if (name === "Page Number") return String(sheets.indexOf(sheet) + 1);
+      const block = (blocks ??= findTitleBlocks(doc)).find((t) => t.layerId === sheet.id);
+      const field = block ? dataRecord(doc, block.id, SHEET_DATA)?.fields.find((f) => f.name === name) : undefined;
+      return field ? String(field.value).trim() : "";
+    }
+    if (group === "Title Block Border" && sheet) return name === "Sheet Size Name" ? sheetSizeName(sheet.page) : "";
+    return "";
+  };
 }
 
 /** The parameter key a text is linked to, or null when it is not linked. */
@@ -98,9 +109,9 @@ export function shownText(value: string): string {
   return value === "" ? " " : value;
 }
 
-/** The sheet a text on `layerId` is on: that layer when it is a sheet, else none. */
-function sheetOfLayer(doc: VwxDocument, layerId: string): string | null {
-  return doc.layers().find((l) => l.id === layerId)?.kind === "sheet" ? layerId : null;
+/** What a linked text reads in a symbol's definition (the title block layout), where it has no sheet to take a value from. */
+export function linkName(key: string): string {
+  return `<${key === DRAWING_STAMP ? "Drawing Stamp" : key.slice(key.indexOf(".") + 1)}>`;
 }
 
 /**
@@ -110,12 +121,13 @@ function sheetOfLayer(doc: VwxDocument, layerId: string): string | null {
 export function relinkEdits(doc: VwxDocument): { id: string; text: string }[] {
   if (formatNamed(doc, LINK_FORMAT) === null) return [];
   const out: { id: string; text: string }[] = [];
+  const value = resolver(doc);
   for (const layer of doc.layers()) {
     for (const o of doc.objects(layer.id)) {
       if (o.shape?.kind !== "text") continue;
       const key = linkOf(doc, o.id);
       if (!key) continue;
-      const text = shownText(resolve(key, doc, sheetOfLayer(doc, layer.id)));
+      const text = shownText(value(key, layer.kind === "sheet" ? layer.id : null));
       if (text !== (o.shape.text ?? "")) out.push({ id: o.id, text });
     }
   }
@@ -153,11 +165,19 @@ export function relinkTexts(s: EditSession): number {
   return edits.length;
 }
 
+/** After an edit: the linked texts whose value it changed follow it, in its undo step (a step with no linked text to change is left alone). */
+export function keepLinkedTexts(s: EditSession): void {
+  if (relinkEdits(s.doc).length > 0) s.followOn(() => relinkTexts(s));
+}
+
+/** Where a text being linked is, when that isn't a layer: a symbol's definition, or the annotations of a viewport on a sheet. */
+export type LinkPlace = "definition" | { readonly sheet: string | null };
+
 /**
  * Links text `id` to parameter `key`, or unlinks it (null): the link record is kept on the text, and
- * its string is set to the value at once. Run it inside a batch.
+ * its string is set to the value at once (in a definition, to the parameter's name). Run it inside a batch.
  */
-export function setTextLink(s: EditSession, id: string, key: string | null): void {
+export function setTextLink(s: EditSession, id: string, key: string | null, place?: LinkPlace): void {
   if (key === null) {
     const fmt = formatNamed(s.doc, LINK_FORMAT);
     if (fmt !== null) s.detachRecord([id], fmt);
@@ -166,7 +186,8 @@ export function setTextLink(s: EditSession, id: string, key: string | null): voi
   if (!KNOWN.has(key)) throw new Error(`"${key}" is not a parameter`);
   const fmt = formatNamed(s.doc, LINK_FORMAT) ?? s.createRecordFormat(LINK_FORMAT, [{ name: LINK_FIELD, kind: "text", value: "" }]);
   s.attachRecords([{ id, format: fmt, fields: { [LINK_FIELD]: key } }]);
-  const current = s.doc.object(id)?.shape?.text ?? "";
-  const text = shownText(resolve(key, s.doc, sheetOfLayer(s.doc, s.doc.object(id)?.layerId ?? "")));
-  if (text !== current) s.setText(id, text);
+  const o = s.doc.object(id);
+  const sheet = typeof place === "object" ? place.sheet : (sheetsOf(s.doc).find((l) => l.id === o?.layerId)?.id ?? null);
+  const text = place === "definition" ? linkName(key) : shownText(resolve(key, s.doc, sheet));
+  if (text !== (o?.shape?.text ?? "")) s.setText(id, text);
 }

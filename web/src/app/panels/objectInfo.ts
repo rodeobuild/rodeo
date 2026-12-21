@@ -63,7 +63,7 @@ import { CORNER_TYPES, type CornerType, chooseCornerType, clampDiameter, cornerT
 import { layerInfo, setViz, store } from "../state.ts";
 import { H_ALIGN, INSTALLED_FONT, MM_PER_PT, V_ALIGN, chooseInstalledFonts, followClassStyle, followStyle, fontChoices, fontOf, installedFontOption, textStyles } from "../textMenu.ts";
 import { textureRows } from "../textureMapping.ts";
-import { DRAWING_STAMP, PARAMETERS, linkOf, setTextLink } from "../textFields.ts";
+import { DRAWING_STAMP, PARAMETERS, linkOf, setTextLink, type LinkPlace } from "../textFields.ts";
 import { inTitleBlock } from "../titleBlockLayout.ts";
 import { formatArea, formatLength, parseLength } from "@rodeo.build/vwx/units";
 import { markerList, markerText, mils, sameMarker, thicknessList } from "../optionLists.ts";
@@ -1472,7 +1472,7 @@ function textSection(o: ObjectInfo, shape: Shape): HTMLElement {
                 [{ value: "none", label: "None" }, ...PARAMETERS.map((p) => ({ value: p.key, label: p.key }))],
                 link ?? "none",
                 (v) => {
-                  attempt("Link text", (s) => s.batch(() => setTextLink(s, id, v === "none" ? null : v)));
+                  attempt("Link text", (s) => s.batch(() => setTextLink(s, id, v === "none" ? null : v, linkPlace())));
                 },
               ),
             ),
@@ -1525,6 +1525,13 @@ function textSection(o: ObjectInfo, shape: Shape): HTMLElement {
   return titleBlock ? h("div", {}, main, titleBlockData(id, link)) : main;
 }
 
+/** Where the text being linked is while a symbol or a viewport's annotations are being edited (textFields.ts). */
+function linkPlace(): LinkPlace | undefined {
+  const e = store.symbolEdit;
+  if (!e) return undefined;
+  return e.viewport ? { sheet: store.session?.doc.object(e.viewport)?.layerId ?? null } : "definition";
+}
+
 /** Title Block Data: a text in a title block is a link value, not linked, or the Drawing Stamp; a link value takes a parameter. */
 function titleBlockData(id: string, link: string | null): HTMLElement {
   const type = link === null ? "none" : link === DRAWING_STAMP ? "stamp" : "link";
@@ -1536,7 +1543,7 @@ function titleBlockData(id: string, link: string | null): HTMLElement {
     ],
     type,
     (v) => {
-      attempt("Title Block Data", (s) => s.batch(() => setTextLink(s, id, v === "none" ? null : v === "stamp" ? DRAWING_STAMP : PARAMETERS[0].key)));
+      attempt("Title Block Data", (s) => s.batch(() => setTextLink(s, id, v === "none" ? null : v === "stamp" ? DRAWING_STAMP : PARAMETERS[0].key, linkPlace())));
     },
   );
   const rows: HTMLElement[] = [field("Data Type", dataType)];
@@ -1549,7 +1556,7 @@ function titleBlockData(id: string, link: string | null): HTMLElement {
             PARAMETERS.map((p) => ({ value: p.key, label: p.key })),
             link ?? PARAMETERS[0].key,
             (v) => {
-              attempt("Title Block Data", (s) => s.batch(() => setTextLink(s, id, v)));
+              attempt("Title Block Data", (s) => s.batch(() => setTextLink(s, id, v, linkPlace())));
             },
           ),
         ),

@@ -740,14 +740,15 @@ export function editMade(session: EditSession, e: ChangeEvent, stillOpen: () => 
     followQueued = false;
     if (!stillOpen()) return;
     following = true;
-    try {
-      for (const follow of editFollowers) follow(session);
-    } catch (err) {
-      // what can't keep up stays as it was drawn: a layer checked out to someone else, say
-      console.warn(err);
-    } finally {
-      following = false;
+    for (const follow of editFollowers) {
+      try {
+        follow(session);
+      } catch (err) {
+        // what can't keep up stays as it was drawn: a layer checked out to someone else, say
+        console.warn(err);
+      }
     }
+    following = false;
   });
 }
 
