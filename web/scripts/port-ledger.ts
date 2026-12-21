@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DIR = join(ROOT, "docs/port");
 const README = join(DIR, "README.md");
-const NOT_PAGES = new Set(["README.md", "HANDOFF.md", "_template.md"]);
+const NOT_PAGES = new Set(["README.md", "HANDOFF.md", "OFFENDERS.md", "_template.md"]);
 const SRC = join(ROOT, "web/src");
 
 const MARKS = ["✅", "🟡", "🟠", "⬜", "➖"] as const;
@@ -29,7 +29,7 @@ const REPO_PATH = /`((?:web|docs|server|cli|desktop|tests)\/[^`\s]+)`/g;
 const HEAVY = 30;
 
 interface Item { mark: Mark; ticked: boolean; name: string; text: string; row: number }
-interface Page { file: string; id: string; title: string; claimed: string; paths: string[]; items: Item[]; next: string }
+interface Page { file: string; id: string; title: string; claimed: string; paths: string[]; items: Item[]; next: string; weak: number }
 
 function readPage(file: string, problems: string[]): Page {
   const text = readFileSync(join(DIR, file), "utf8");
@@ -45,6 +45,13 @@ function readPage(file: string, problems: string[]): Page {
   for (const p of paths) if (!existsSync(join(ROOT, p))) problems.push(`${file}: path ${p} doesn't exist`);
   const items: Item[] = [];
   let inItems = false;
+  // the Weak points section's bullets (a bullet is a line starting "- "; its continuation lines are indented)
+  let inWeak = false;
+  let weak = 0;
+  for (const l of lines) {
+    if (l.startsWith("## ")) inWeak = l === "## Weak points";
+    else if (inWeak && l.startsWith("- ")) weak++;
+  }
   lines.forEach((l, i) => {
     if (l.startsWith("## ")) inItems = l === "## Items";
     if (!l.startsWith("- [")) return;
@@ -64,7 +71,7 @@ function readPage(file: string, problems: string[]): Page {
   }
   const nextAt = lines.indexOf("## Brief");
   const next = nextAt >= 0 ? (lines.slice(nextAt + 1).find((l) => l.trim() !== "") ?? "") : "";
-  return { file, id, title, claimed: claimedLine ? claimedLine.slice("Claimed by:".length).trim() : "", paths, items, next };
+  return { file, id, title, claimed: claimedLine ? claimedLine.slice("Claimed by:".length).trim() : "", paths, items, next, weak };
 }
 
 /** The editor's TypeScript files with real compute, relative to the repo root. */
@@ -119,15 +126,16 @@ function main(): void {
   }
 
   const count = (p: Page, m: Mark): number => p.items.filter((i) => i.mark === m).length;
-  const tot = { items: 0, done: 0, part: 0, unused: 0, todo: 0, stays: 0, uns: 0 };
+  const tot = { items: 0, done: 0, part: 0, unused: 0, todo: 0, stays: 0, uns: 0, weak: 0 };
   const rows = pages.map((p) => {
     const [done, part, unused, todo, stays] = MARKS.map((m) => count(p, m));
     const open = done + part + unused + todo;
     const uns = (unsurveyed.get(p.id) ?? []).length;
+    tot.weak += p.weak;
     tot.items += p.items.length; tot.done += done; tot.part += part; tot.unused += unused; tot.todo += todo; tot.stays += stays; tot.uns += uns;
     const share = open ? `${Math.round((100 * done) / open)}%` : "—";
     const claimed = p.claimed && p.claimed !== "—" ? p.claimed : "";
-    return `| [${p.title}](${p.file}) | ${p.items.length} | ${done} | ${part} | ${unused} | ${todo} | ${stays} | ${share} | ${uns || ""} | ${claimed} |`;
+    return `| [${p.title}](${p.file}) | ${p.items.length} | ${done} | ${part} | ${unused} | ${todo} | ${stays} | ${share} | ${p.weak || ""} | ${uns || ""} | ${claimed} |`;
   });
   const open = tot.done + tot.part + tot.unused + tot.todo;
   const index = [
@@ -136,10 +144,11 @@ function main(): void {
     `${pages.length} sections, ${tot.items} lines: ${tot.done} ✅, ${tot.part} 🟡, ${tot.unused} 🟠, ${tot.todo} ⬜, ${tot.stays} ➖. ` +
       `**${open ? Math.round((100 * tot.done) / open) : 0}% in Rust** (✅ of the lines that have work to port). ` +
       `**Unsurveyed**: ${tot.uns} heavy files under a section with no line yet` +
-      (unassigned.length ? `, and ${unassigned.length} under no section.` : "."),
+      (unassigned.length ? `, and ${unassigned.length} under no section.` : ".") +
+      ` **Weak points**: ${tot.weak} (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).`,
     "",
-    "| Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |",
-    "|---|--:|--:|--:|--:|--:|--:|--:|--:|---|",
+    "| Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Weak points | Unsurveyed | Claimed by |",
+    "|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|---|",
     ...rows,
   ].join("\n");
 
