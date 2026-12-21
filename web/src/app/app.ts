@@ -1821,8 +1821,11 @@ export class App {
 
   private async openPicker(): Promise<void> {
     let picked: PickedFile | null = null;
-    // the readers of the formats the user opens warmed while the picker is open (formatWarm.ts)
+    // the readers of the formats the user opens warmed while the picker is open (formatWarm.ts), and the worksheet
+    // reader's always: CSV and spreadsheets are small, so its module's one-time compile (about 1.4 ms) would be most of a
+    // cold first read (worksheetRoute.check.ts); warmFormat keeps one promise per format, so this runs once a page
     warmRecentFormats();
+    void warmFormat("worksheet");
     try {
       picked = await pickFile(false, true);
       if (picked) await this.openPicked(picked);
