@@ -121,7 +121,7 @@ async function peek(m: Extract<ToWorker, { type: "peek" }>): Promise<void> {
     const summary = describe(drawing);
     const mesh = previewMesh(drawing);
     const svg = await planSvg(drawing, summary);
-    post({ type: "peeked", id: m.id, summary, svg, mesh }, mesh ? [mesh.positions.buffer, mesh.colors.buffer] : []);
+    post({ type: "peeked", id: m.id, summary, svg, mesh }, buffersOf(mesh));
   } catch (err) {
     post({ type: "error", id: m.id, message: `Could not read ${m.name} back: ${messageOf(err)}` });
   } finally {
@@ -140,7 +140,7 @@ async function read(m: Extract<ToWorker, { type: "read" }>): Promise<void> {
     const summary = describe(drawing);
     const mesh = previewMesh(drawing);
     const svg = await planSvg(drawing, summary);
-    post({ type: "read", id: m.id, summary, svg, mesh }, mesh ? [mesh.positions.buffer, mesh.colors.buffer] : []);
+    post({ type: "read", id: m.id, summary, svg, mesh }, buffersOf(mesh));
   } catch (err) {
     drawings.delete(m.id);
     post({ type: "error", id: m.id, message: `Could not read ${m.name}: ${messageOf(err)}` });
@@ -175,6 +175,15 @@ async function planSvg(drawing: HeadlessDrawing, summary: DrawingSummary): Promi
     // a plan that won't draw is no reason to fail the read: the page shows no plan
     return null;
   }
+}
+
+/** The preview's arrays, moved to the page rather than copied. */
+function buffersOf(mesh: PreviewMesh | null): ArrayBuffer[] {
+  if (!mesh) return [];
+  const out = [mesh.positions.buffer, mesh.colors.buffer];
+  if (mesh.points) out.push(mesh.points.buffer);
+  if (mesh.pointColors) out.push(mesh.pointColors.buffer);
+  return out as ArrayBuffer[];
 }
 
 /** The text of an error, whatever was thrown. */

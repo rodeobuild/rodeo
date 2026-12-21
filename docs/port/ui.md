@@ -24,6 +24,7 @@ real geometry moves to its section's page.
 - [ ] ➖ **Landing scene** — `web/src/landing/scene/index.ts`, `web/src/landing/scene/house.ts` — — — — THREE scene of the landing page
 - [ ] ➖ **Converter page** — `web/src/convert/page/main.ts` — — — — DOM of the converter page
 - [ ] ➖ **Touch icons** — `web/src/features/touch/make-icons.ts` — — — — icon drawing script
+- [ ] ⬜ **Preview triangles and dots** — `web/src/convert/page/previewMesh.ts` — — — — previewOfMeshes (vertex clustering of up to 4M triangles, grids tried in turn) and previewOfClouds (a drawing's point clouds placed by their matrices, every n-th past 4M points); once per file read on the converter page, the chat viewer and Send, in a worker; about 200 lines
 
 ## Weak points
 

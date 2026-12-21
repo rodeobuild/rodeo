@@ -5,14 +5,22 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { previewDots, previewFrame } from "./previewDots.ts";
 
-/** A model to preview: `positions` in millimetres, nine floats per triangle; `colors` one rgb per vertex, 0 to 1. */
+/**
+ * A model to preview: `positions` in millimetres, nine floats per triangle; `colors` one rgb per vertex, 0 to 1; and
+ * the points of its point clouds, when it has any.
+ */
 export interface PreviewMesh {
   positions: Float32Array;
   colors: Float32Array;
   triangles: number;
-  /** true when the model has more triangles than a preview draws, so it is drawn with less detail (previewMesh.ts) */
+  /** true when the model has more triangles or points than a preview draws, so it is drawn with less detail (previewMesh.ts) */
   simplified: boolean;
+  /** its point clouds' points, in millimetres, three floats each */
+  points?: Float32Array;
+  /** each point's red, green and blue, 0 to 255 */
+  pointColors?: Uint8Array;
 }
 
 /** Shows `mesh` in `host` as a model to turn with the mouse or a finger, z up, framed to fit; throws "3D preview needs WebGL" without WebGL. */
@@ -41,11 +49,10 @@ export function showPreview3d(host: HTMLElement, mesh: PreviewMesh): { dispose()
   // double-sided, because a converted model's faces often have no inside to hide behind
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 });
   scene.add(new THREE.Mesh(geometry, material));
+  const dots = previewDots(mesh, 2 * renderer.getPixelRatio());
+  if (dots) scene.add(dots);
 
-  // a model of one point (or none) still gets a frame to fit
-  const sphere = geometry.boundingSphere ?? new THREE.Sphere();
-  const center = sphere.center.clone();
-  const radius = Number.isFinite(sphere.radius) && sphere.radius > 0 ? sphere.radius : 1;
+  const { center, radius } = previewFrame(geometry, mesh, dots);
 
   const hemisphere = new THREE.HemisphereLight(0xffffff, 0x444444, 2.2);
   const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -86,6 +93,8 @@ export function showPreview3d(host: HTMLElement, mesh: PreviewMesh): { dispose()
       controls.dispose();
       geometry.dispose();
       material.dispose();
+      dots?.geometry.dispose();
+      (dots?.material as THREE.Material | undefined)?.dispose();
       renderer.dispose();
       // a page that previews many files would otherwise hold a WebGL context for each until garbage collection
       renderer.forceContextLoss();

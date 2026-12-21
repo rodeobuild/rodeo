@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import { canvasBlob } from "../../export/png.ts";
 import type { PreviewMesh } from "./preview3d.ts";
+import { previewDots, previewFrame } from "./previewDots.ts";
 
 /** The neutral the pictures are drawn on: a light grey that sits well on the tiles and on the page. */
 const BACKGROUND = "#ececea";
@@ -34,11 +35,10 @@ export async function thumb3d(mesh: PreviewMesh, width: number, height: number):
   // double-sided, as in the preview: a converted model's faces often have no inside to hide behind
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 });
   scene.add(new THREE.Mesh(geometry, material));
+  const dots = previewDots(mesh, 2);
+  if (dots) scene.add(dots);
 
-  // a model of one point (or none) still gets a frame to fit
-  const sphere = geometry.boundingSphere ?? new THREE.Sphere();
-  const center = sphere.center.clone();
-  const radius = Number.isFinite(sphere.radius) && sphere.radius > 0 ? sphere.radius : 1;
+  const { center, radius } = previewFrame(geometry, mesh, dots);
 
   const hemisphere = new THREE.HemisphereLight(0xffffff, 0x555555, 2.2);
   const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -59,6 +59,8 @@ export async function thumb3d(mesh: PreviewMesh, width: number, height: number):
   } finally {
     geometry.dispose();
     material.dispose();
+    dots?.geometry.dispose();
+    (dots?.material as THREE.Material | undefined)?.dispose();
   }
 }
 

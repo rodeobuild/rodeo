@@ -63,6 +63,7 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 - [ ] ➖ **Pillar** — `web/src/app/pillar.ts` — — — — screenFaces (four corners per segment) and the extrude or mesh are a few sums and session calls; per command
 - [ ] ➖ **Light beams** — `web/src/app/beams.ts` — geom beamHits (firstHits, routed, `web/packages/geom/src/beamHitsWasm.check.ts`) — — — — the cones are three.js geometry and the box reach is THREE.Ray.intersectBox; per light, on each move of a light
 - [ ] ➖ **Align and distribute 3D** — `web/src/app/alignDistribute3d.ts` — geom frameBoxes and alignDistribute (3301, 3302, routed) — — — — frameBoxes and the axis alignment are routed; the frame basis and the per-object move sums are a few multiplies per object; per command
+- [ ] ⬜ **Point clouds in plan** — `web/src/app/planClouds.ts` — — — — the plan's dots: every n-th point of each cloud (at most 1M in all) placed by the object's matrix and the view, then drawn on the canvas; every plan redraw with a cloud in view; about 110 lines (the drawing calls stay TypeScript)
 
 ## Weak points
 

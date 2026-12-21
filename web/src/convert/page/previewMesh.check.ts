@@ -5,6 +5,7 @@
 //   npx tsx src/convert/page/previewMesh.check.ts
 
 import "../node.ts";
+import { exportLas } from "@rodeo.build/las";
 import { readAny } from "../index.ts";
 import { PREVIEW_TRIANGLES, previewMesh, previewOfMeshes } from "./previewMesh.ts";
 import type { PreviewMesh } from "./preview3d.ts";
@@ -156,6 +157,22 @@ const dae = `<?xml version="1.0" encoding="UTF-8"?>
     return false;
   });
   check(tops.length === 4, `the walls are in the simplified preview (tops at ${tops.length} of 4 corners)`);
+}
+
+// A scan: its points come as dots where the file has them, in its colours, with no triangles; past the point limit
+// every n-th is kept and the preview says it has less detail.
+{
+  const at = [0, 0, 0, 1000, 0, 0, 0, 2000, 500, 3000, 3000, 0, 1500, 500, 250];
+  const rgb = [255, 0, 0, 0, 255, 0, 0, 0, 255, 10, 20, 30, 200, 100, 50];
+  const las = exportLas({ layers: [{ id: "L", name: "Scan", elevation: 0, objects: [{ id: "s", name: "Scan", className: "None", pieces: [], points: { origin: [0, 0, 0], xyz: new Float32Array(at), rgb: new Uint8Array(rgb) } }] }] });
+  const drawing = await readAny(las, "scan.las");
+  const p = previewMesh(drawing)!;
+  check(p !== null && p.triangles === 0 && p.points?.length === 15 && !p.simplified, `a scan's preview has its 5 points and no triangles (${p?.points?.length})`);
+  const far = at.reduce((worst, v, i) => Math.max(worst, Math.abs(p.points![i] - v)), 0);
+  check(far < 0.01, `each dot is where the file puts its point (off by at most ${far} mm)`);
+  check(rgb.every((v, i) => p.pointColors![i] === v), "each dot has its point's colour");
+  const thin = previewMesh(drawing, undefined, 2)!;
+  check(thin.points?.length === 6 && thin.simplified && thin.points[3] === p.points![9], "past the limit every third point is kept, and the preview says it has less detail");
 }
 
 console.log(`${passed} passed, ${failed} failed`);

@@ -8,9 +8,13 @@
 // big SketchUp model's furniture, whose components come after its walls, was missing from the Original and the
 // converted pictures alike, though the file held it.
 //
+// A drawing's point clouds come as dots beside the triangles, each placed by its object's matrix in its Colour
+// setting's colours; past PREVIEW_POINTS every n-th point is kept, which a cloud's even spread hides.
+//
 // No DOM and no worker globals, so the worker and the viewer's page both import it.
 
-import type { Mesh3D } from "@rodeo.build/vwx/types";
+import { coloursOf } from "@rodeo.build/vwx/cloudObject";
+import type { Mesh3D, PlacedCloud } from "@rodeo.build/vwx/types";
 import type { HeadlessDrawing } from "../index.ts";
 import type { PreviewMesh } from "./preview3d.ts";
 
@@ -23,12 +27,23 @@ export const PREVIEW_TRIANGLES = 4_000_000;
 /** The most on a phone or tablet, or a machine that says it has less than 8 GB of memory. */
 export const PREVIEW_TRIANGLES_SMALL = 1_500_000;
 
+/**
+ * The most points a preview draws on a computer, and on a small device. A point costs the page 15 bytes and the
+ * graphics card as much, so 4 million is 60 MB each; past it every n-th point of the clouds is kept.
+ */
+export const PREVIEW_POINTS = 4_000_000;
+export const PREVIEW_POINTS_SMALL = 1_000_000;
+
+/** True on a phone or tablet, or a machine that says it has less than 8 GB of memory. */
+function smallDevice(): boolean {
+  const nav = (globalThis as { navigator?: { deviceMemory?: number; userAgent?: string } }).navigator;
+  if (typeof nav?.deviceMemory === "number" && nav.deviceMemory < 8) return true;
+  return /Android|iPhone|iPad|Mobile/.test(nav?.userAgent ?? "");
+}
+
 /** The preview limit for the device this runs on: PREVIEW_TRIANGLES, or PREVIEW_TRIANGLES_SMALL on a small one. */
 export function previewLimit(): number {
-  const nav = (globalThis as { navigator?: { deviceMemory?: number; userAgent?: string } }).navigator;
-  if (typeof nav?.deviceMemory === "number" && nav.deviceMemory < 8) return PREVIEW_TRIANGLES_SMALL;
-  if (/Android|iPhone|iPad|Mobile/.test(nav?.userAgent ?? "")) return PREVIEW_TRIANGLES_SMALL;
-  return PREVIEW_TRIANGLES;
+  return smallDevice() ? PREVIEW_TRIANGLES_SMALL : PREVIEW_TRIANGLES;
 }
 /** the first grid's cell, as a share of the model's longest side: far finer than a picture shows */
 const FIRST_CELL = 1 / 4096;
@@ -42,11 +57,47 @@ const HALVINGS = 4;
  * is not drawn, so a drawing with every design layer hidden shows its plan and no 3D; a class that is hidden hides
  * its pieces, as in the plan (a frozen DXF layer is such a class once read back).
  */
-export function previewMesh(drawing: HeadlessDrawing, limit = previewLimit()): PreviewMesh | null {
+export function previewMesh(drawing: HeadlessDrawing, limit = previewLimit(), pointLimit = smallDevice() ? PREVIEW_POINTS_SMALL : PREVIEW_POINTS): PreviewMesh | null {
   const doc = drawing.session.doc;
   const shown = new Set(doc.layers().filter((l) => l.kind === "design" && l.visibility !== "hidden").map((l) => l.id));
   const hiddenClasses = new Set(doc.classes().filter((c) => c.visibility === "hidden").map((c) => c.index));
-  return previewOfMeshes(doc.model3d().filter((m) => shown.has(m.layerId) && !hiddenClasses.has(m.classIndex)), limit);
+  const mesh = previewOfMeshes(doc.model3d().filter((m) => shown.has(m.layerId) && !hiddenClasses.has(m.classIndex)), limit);
+  const dots = previewOfClouds(doc.pointClouds().filter((c) => shown.has(c.layerId) && !hiddenClasses.has(c.classIndex)), pointLimit);
+  if (!dots) return mesh;
+  const base = mesh ?? { positions: new Float32Array(0), colors: new Float32Array(0), triangles: 0, simplified: false };
+  return { ...base, simplified: base.simplified || dots.thinned, points: dots.points, pointColors: dots.colors };
+}
+
+/**
+ * The clouds' points, placed by their matrices (mm), with their colours as each cloud's Colour setting gives them;
+ * every n-th point past `limit`; null when there are none.
+ */
+export function previewOfClouds(clouds: readonly Pick<PlacedCloud, "matrix" | "points" | "colour">[], limit = PREVIEW_POINTS): { points: Float32Array; colors: Uint8Array; thinned: boolean } | null {
+  const total = clouds.reduce((n, c) => n + c.points.count, 0);
+  if (total === 0) return null;
+  const stride = Math.max(1, Math.ceil(total / Math.max(1, limit)));
+  const count = clouds.reduce((n, c) => n + Math.ceil(c.points.count / stride), 0);
+  const points = new Float32Array(count * 3);
+  const colors = new Uint8Array(count * 3);
+  let k = 0;
+  for (const c of clouds) {
+    const m = c.matrix;
+    const xyz = c.points.xyz;
+    const rgb = coloursOf(c.points, c.colour);
+    for (let i = 0; i < c.points.count; i += stride) {
+      const x = xyz[i * 3];
+      const y = xyz[i * 3 + 1];
+      const z = xyz[i * 3 + 2];
+      points[k * 3] = m[9] + x * m[0] + y * m[3] + z * m[6];
+      points[k * 3 + 1] = m[10] + x * m[1] + y * m[4] + z * m[7];
+      points[k * 3 + 2] = m[11] + x * m[2] + y * m[5] + z * m[8];
+      colors[k * 3] = rgb[i * 3];
+      colors[k * 3 + 1] = rgb[i * 3 + 1];
+      colors[k * 3 + 2] = rgb[i * 3 + 2];
+      k++;
+    }
+  }
+  return { points, colors, thinned: stride > 1 };
 }
 
 /** The preview of these meshes: all their triangles when they fit in `limit`, otherwise simplified to fit. */
