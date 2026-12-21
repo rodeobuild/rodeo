@@ -8,7 +8,6 @@
 
 use rodeo_format::js;
 use rodeo_format::Value;
-use std::f64::consts::PI;
 
 pub fn beam_shape(f: &[f64]) -> Value {
     let g = |i: usize| f.get(i).copied().unwrap_or(f64::NAN);
@@ -25,9 +24,10 @@ pub fn beam_shape(f: &[f64]) -> Value {
     } else {
         [0.0, 0.0, -1.0]
     };
-    let half = (PI * js::max(0.0, field_deg)) / 360.0;
-    let cos_a = js::cos(half);
-    let sin_a = js::sin(half);
+    // the cosine and sine of the half angle, and of each segment's angle, are the engine's (the TypeScript computes them with
+    // Math.cos and Math.sin and passes them in: an engine call from the module costs about 15 ns, and there are two a segment)
+    let cos_a = g(8);
+    let sin_a = g(9);
 
     // v1 is across the axis in its vertical plane, pointing up; v2 is across both
     let up = [-u[2] * u[0], -u[2] * u[1], 1.0 - u[2] * u[2]];
@@ -48,9 +48,8 @@ pub fn beam_shape(f: &[f64]) -> Value {
     let mut rim: Vec<f64> = Vec::with_capacity(3 * segments);
     let mut all_on_floor = true;
     for i in 0..segments {
-        let phi = (2.0 * PI * i as f64) / segments as f64;
-        let across = sin_a * js::cos(phi);
-        let round = sin_a * js::sin(phi);
+        let across = sin_a * g(10 + 2 * i);
+        let round = sin_a * g(11 + 2 * i);
         let dir = [
             cos_a * u[0] + across * v1[0] + round * v2[0],
             cos_a * u[1] + across * v1[1] + round * v2[1],

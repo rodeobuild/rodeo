@@ -28,11 +28,31 @@ type Vec = readonly [number, number, number];
  * cone's half-angle is half of it). Without a distance to the focus the beam points straight down.
  */
 // the fast lane's input, kept from call to call (no array made per beam)
-const IN = new Float64Array(8);
+let IN = new Float64Array(10);
+/** The cosine and sine of each segment's angle, by segment count (the same Math calls beamShapeTs makes, kept: the count is
+ * nearly always 36). The module takes them: an engine call from wasm costs about 15 ns, two a segment. */
+const PHI_BY_SEGMENTS: Float64Array[] = [];
+function phiTrig(segments: number): Float64Array {
+  let t = PHI_BY_SEGMENTS[segments];
+  if (!t) {
+    t = new Float64Array(2 * segments);
+    for (let i = 0; i < segments; i++) {
+      const phi = (2 * Math.PI * i) / segments;
+      t[2 * i] = Math.cos(phi);
+      t[2 * i + 1] = Math.sin(phi);
+    }
+    if (segments <= 1024) PHI_BY_SEGMENTS[segments] = t;
+  }
+  return t;
+}
 /** The fast lane's answer, kept from call to call (made larger when a beam has more rim points). */
 let OUT = new Float64Array(8 + 3 * 256); // room for 256 rim points: a longer rim grows it once (a second call)
 
 export function beamShape(lens: FocusPoint, focus: FocusPoint, fieldDeg: number, segments = BEAM_SEGMENTS): BeamShape {
+  // the fast lane takes whole segment counts only (any other goes the TypeScript way)
+  if (!Number.isInteger(segments) || segments < 0 || segments > 1e6) return beamShapeTs(lens, focus, fieldDeg, segments);
+  const phi = phiTrig(segments);
+  if (IN.length !== 10 + phi.length) IN = new Float64Array(10 + phi.length);
   IN[0] = lens.x;
   IN[1] = lens.y;
   IN[2] = lens.z;
@@ -41,6 +61,10 @@ export function beamShape(lens: FocusPoint, focus: FocusPoint, fieldDeg: number,
   IN[5] = focus.z;
   IN[6] = fieldDeg;
   IN[7] = segments;
+  const half = (Math.PI * Math.max(0, fieldDeg)) / 360;
+  IN[8] = Math.cos(half);
+  IN[9] = Math.sin(half);
+  IN.set(phi, 10);
   let got = wasm.fastInto(6301, IN, OUT);
   if (got < 0) return beamShapeTs(lens, focus, fieldDeg, segments);
   if (got > OUT.length) {
