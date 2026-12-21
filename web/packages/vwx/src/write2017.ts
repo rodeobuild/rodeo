@@ -267,6 +267,34 @@ const BODY_HEAD = 10;
 /** a slab of the one size measured: 2018+'s slot and two zero bytes at its end, taken out */
 const SLAB_NEW = 190;
 
+/**
+ * A style's component list (69), one block: 286 bytes in 2021, 216 in 2017 (the inverse of legacyLate.ts's
+ * componentsBody). The 2021 bytes at +34, +42, +70 to +129, +134 to +143, +197 and +235 are not kept, and 2017's
+ * +127 and +165 (2021's +197 and +235) are zero; 2017 keeps 2021's +130 to +132 at +70 to +72 and its +144 to +196 and
+ * +198 to +285 at +74 to +126 and +128 to +215. Measured on three components (FORMAT §1.3).
+ */
+function componentOld(body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(216);
+  out.set(body.subarray(0, 70), 0);
+  out.set(body.subarray(130, 133), 70);
+  out.set(body.subarray(144, 197), 74);
+  out.set(body.subarray(198, 286), 128);
+  out[34] = 0;
+  out[42] = 0;
+  out[127] = 0;
+  out[165] = 0;
+  return out;
+}
+
+/** A style's list (102, 107, 127): 74 bytes in 2021 and 78 in 2017, which hold 64 64 00 00 at +38 (one pair each, three styles). */
+function styleOld(body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(78);
+  out.set(body.subarray(0, 38), 0);
+  out.set([0x64, 0x64, 0, 0], 38);
+  out.set(body.subarray(38, 74), 42);
+  return out;
+}
+
 function slabOld(body: Uint8Array): Uint8Array | null {
   if (body.length !== SLAB_NEW) return null;
   return without(without(body, body.length - 2, 2), SLOT_AT, SLOT);
@@ -328,7 +356,7 @@ export function dashTableOld(lines: readonly { readonly name: string; readonly b
 /** Types whose 2018+ bodies are 2017's as they are (every pair identical; see write2017.check.ts). */
 const SAME = new Set([2, 9, 17, 27, 28, 33, 44, 70, 76, 79, 80, 91, 94, 100, 112, 119, 123, 124, 125]);
 /** Types whose 2018+ bodies lose the material slot at +0x38 (every pair identical once it is taken out). */
-const SLOTTED = new Set([3, 5, 6, 11, 21, 24, 40, 54, 57, 65, 78, 84, 92, 111]);
+const SLOTTED = new Set([3, 4, 5, 6, 11, 21, 24, 40, 54, 57, 65, 78, 84, 92, 111]);
 /** a text's six bytes at 2017 body +0xa4 hold a session pointer in the 2018+ file and are zero in 2017's (every pair, measured) */
 const TEXT_POINTER = 0xa4;
 const TEXT_POINTER_SIZE = 6;
@@ -381,6 +409,18 @@ export function bodyFor2017(type: number, body: Uint8Array, ctx: Write2017Contex
       return body.length >= BODY_HEAD ? body.subarray(BODY_HEAD) : null;
     case 71:
       return slabOld(body);
+    case 69:
+      return body.length === 286 && body[0] === 1 && body[1] === 0 ? componentOld(body) : undefined;
+    case 102:
+    case 107:
+    case 127:
+      return body.length === 74 ? styleOld(body) : undefined;
+    case 77:
+      // 164 bytes in 2021, 132 in 2017: the 32 bytes at +32 are not 2017's (ten pairs, FORMAT §1.3)
+      return body.length === 164 ? without(body, 32, 32) : undefined;
+    case 26:
+      // 164 bytes in 2021, 100 in 2017: the 64 bytes at the end are zeros the 2017 layout doesn't keep (two pairs)
+      return body.length === 164 ? body.slice(0, 100) : undefined;
     case 96:
       return lineTypeOld(body);
     default:
