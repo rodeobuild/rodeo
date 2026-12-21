@@ -18,11 +18,13 @@
 //!   50 to 58: the multiline, tolerance, solid, leader and multileader probes, leaderArrows, leadersNamed, dxfPlacements
 //!   and numericCode (mline.rs, leader.rs)
 //!   152 to 160: the placements, the dimension layouts and the symbol-table names (layout.rs)
+//!   180: fillRings, every group's filled outlines with their holes joined in one call (fill.rs; pdf's fillShapes)
 //!   60 to 69: dxfSource whole, each with* step alone, paperSourceOf, meshViewOf on each VIEW, materialsOf with groupDefsOf
 //!   and sunOf (source.rs)
 
 pub mod blocks;
 pub mod codepage;
+pub mod fill;
 pub mod codepage_tables;
 pub mod curves;
 pub mod entry;
@@ -239,6 +241,14 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             walk::drawing_flat(&s, &walk::Sources::default(), &ordered::Ordered::default())
         }
         152..=160 => layout::call(op, &input),
+        180 => {
+            // fillRings([xy, counts, groups]): every group's fills in one call (fill.rs; the same as pdf's operation 260)
+            let xy = input.at(0).nums().unwrap_or_default();
+            let counts: Vec<u32> = input.at(1).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
+            let groups: Vec<u32> = input.at(2).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
+            let fills = fill::fill_groups(&xy, &counts, &groups)?;
+            Ok(rodeo_format::Value::Arr(fills.iter().map(|g| fill::filled_value(g)).collect()))
+        }
         170..=175 => lisp_dxf::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
