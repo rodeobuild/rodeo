@@ -16,6 +16,8 @@
 //! reads for the tools (surface_pick.rs: flowArrows op 4401, labelsAlong op 4402, surfaceElement op 4403), module 52 the
 //! import's ground (site_context.rs: the faces of a batch laid on the surface, op 5201, and keyhole, op 5202).
 //! Module 53 the aligned modifiers' heights and the surface's border rings (aligned_border.rs: ops 5301, 5302).
+//! Module 54 the geometry of an OpenStreetMap import (site_import.rs: polygonCentroid op 5401, stitchRings 5402,
+//! ringsWithHoles 5403).
 
 pub mod clip;
 pub mod daylight;
@@ -83,6 +85,7 @@ pub mod ground_cache;
 pub mod site_context;
 pub mod aligned_border;
 pub mod grade_limits;
+pub mod site_import;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -152,6 +155,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         51 => soil_column::call(own, &input),
         52 => site_context::call(own, &input),
         53 => aligned_border::call(own, &input),
+        54 => site_import::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
