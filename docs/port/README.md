@@ -52,11 +52,11 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 345 lines: 262 ✅, 0 🟡, 0 🟠, 0 ⬜, 83 ➖. **100% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet. **Weak points**: 109 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
+18 sections, 345 lines: 262 ✅, 0 🟡, 0 🟠, 0 ⬜, 83 ➖. **100% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet. **Weak points**: 113 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Weak points | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|---|
-| [Agents' drawing tools](agents.md) | 6 | 3 | 0 | 0 | 0 | 3 | 100% | 2 |  |  |
+| [Agents' drawing tools](agents.md) | 6 | 3 | 0 | 0 | 0 | 3 | 100% | 6 |  |  |
 | [Building objects](building.md) | 23 | 20 | 0 | 0 | 0 | 3 | 100% | 4 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 9 | 0 | 0 | 0 | 2 | 100% | 3 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Editing commands and calculators](commands.md) | 49 | 40 | 0 | 0 | 0 | 9 | 100% | 17 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |

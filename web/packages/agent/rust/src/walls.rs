@@ -8,7 +8,7 @@
 use crate::build::{is_num, signed_area, P};
 use crate::solids::{fmt, loft, mesh_of, prism_of, Rd, Shape, Unit};
 use rodeo_format::js;
-use rodeo_format::{Obj, Value};
+use rodeo_format::Value;
 
 type V3 = [f64; 3];
 
@@ -41,21 +41,123 @@ pub(crate) fn tx(parts: &[Txt]) -> Txt {
     parts.iter().flatten().cloned().collect()
 }
 
-fn txt_value(t: &Txt) -> Value {
-    Value::Arr(
-        t.iter()
-            .map(|p| match p {
-                Pc::S(s) => Value::Str(s.clone()),
-                Pc::Slot(i) => Value::Num(*i as f64),
-            })
-            .collect(),
-    )
+/// One event the TypeScript replays onto its output (see `Em::flat` for the layout it arrives in).
+pub(crate) enum Ev {
+    Next(String),
+    Group(Txt),
+    Add { cat: String, name: Txt, color: String, shape: Option<Shape>, group: Option<Txt>, opacity: Option<f64> },
+    Note(Txt),
 }
 
 /// The events the TypeScript replays onto its output, and the number of results they make.
 pub(crate) struct Em {
-    pub(crate) ev: Vec<Value>,
+    pub(crate) ev: Vec<Ev>,
     slots: usize,
+}
+
+// The flat answer (2026-12-21, one encoder for every element): a Float64Array holding the fields read, then the events.
+// Layout: used count, then each used key (a string); event count, then each event: its kind (1 next, 2 group, 3 add,
+// 4 note), then its fields. A string is its length in UTF-16 units, then the units. A name or note (Txt) is its piece
+// count, then per piece 0 and a string, or 1 and the slot number. A shape is 0 (none), 1 and the prism (outline point
+// count, the x and y of each point, z0, z1), or 2 and the mesh (face count, then per face its number count and its
+// numbers). An add's group is 0 or 1 and a Txt; its opacity is 0 or 1 and a number.
+fn put_str(out: &mut Vec<f64>, s: &str) {
+    let n = s.encode_utf16().count();
+    out.push(n as f64);
+    out.extend(s.encode_utf16().map(|u| u as f64));
+}
+
+/// Reads the flat input of a fast-lane call (the TypeScript writes it: numbers, and text as its length then its UTF-16
+/// units, a length of 0 for none). None where the input is not as written (the TypeScript then runs the general call).
+pub(crate) struct Cur<'a> {
+    pub(crate) v: &'a [f64],
+    pub(crate) at: usize,
+}
+
+impl<'a> Cur<'a> {
+    pub(crate) fn new(v: &'a [f64]) -> Cur<'a> {
+        Cur { v, at: 0 }
+    }
+
+    pub(crate) fn num(&mut self) -> Option<f64> {
+        let x = *self.v.get(self.at)?;
+        self.at += 1;
+        Some(x)
+    }
+
+    /// A count or an index: a whole number of 0 or more.
+    pub(crate) fn count(&mut self) -> Option<usize> {
+        let x = self.num()?;
+        if x < 0.0 || x.fract() != 0.0 || x > 1e7 {
+            return None;
+        }
+        Some(x as usize)
+    }
+
+    /// Text: its length, then its units; None for a length of 0 (absent) or units that are not a string.
+    pub(crate) fn text(&mut self) -> Option<Option<String>> {
+        let n = self.count()?;
+        if n == 0 {
+            return Some(None);
+        }
+        let units = self.v.get(self.at..self.at + n)?;
+        self.at += n;
+        let mut u16s = Vec::with_capacity(n);
+        for &x in units {
+            if x < 0.0 || x > 65535.0 || x.fract() != 0.0 {
+                return None;
+            }
+            u16s.push(x as u16);
+        }
+        Some(Some(String::from_utf16(&u16s).ok()?))
+    }
+
+    /// Whether every number was read.
+    pub(crate) fn done(&self) -> bool {
+        self.at == self.v.len()
+    }
+}
+
+fn put_txt(out: &mut Vec<f64>, t: &Txt) {
+    out.push(t.len() as f64);
+    for p in t {
+        match p {
+            Pc::S(s) => {
+                out.push(0.0);
+                put_str(out, s);
+            }
+            Pc::Slot(i) => {
+                out.push(1.0);
+                out.push(*i as f64);
+            }
+        }
+    }
+}
+
+fn put_shape(out: &mut Vec<f64>, s: &Option<Shape>) {
+    match s {
+        None => out.push(0.0),
+        Some(Shape::Prism { outline, z0, z1 }) => {
+            out.push(1.0);
+            out.push(outline.len() as f64);
+            for p in outline {
+                out.push(p.x);
+                out.push(p.y);
+            }
+            out.push(*z0);
+            out.push(*z1);
+        }
+        Some(Shape::Mesh { faces }) => {
+            out.push(2.0);
+            out.push(faces.len() as f64);
+            for f in faces {
+                out.push((f.len() * 3) as f64);
+                for p in f {
+                    out.extend_from_slice(p);
+                }
+            }
+        }
+    }
 }
 
 impl Em {
@@ -70,46 +172,77 @@ impl Em {
 
     /// out.next(base): a name from the output's counter.
     pub(crate) fn next(&mut self, base: &str) -> Txt {
-        self.ev.push(Obj::new().set("e", "next").set("base", base).into());
+        self.ev.push(Ev::Next(base.to_string()));
         self.slot()
     }
 
     /// out.group(label): the group key for things named label.
     pub(crate) fn group(&mut self, label: &Txt) -> Txt {
-        self.ev.push(Obj::new().set("e", "group").set("label", txt_value(label)).into());
+        self.ev.push(Ev::Group(label.clone()));
         self.slot()
     }
 
     /// out.add(category, name, colour, shape, group, opacity).
     pub(crate) fn add(&mut self, cat: &str, name: Txt, color: &str, shape: Option<Shape>, group: Option<&Txt>, opacity: Option<f64>) {
-        let shape_v = match shape {
-            Some(s) => crate::solids::shape_value(&s),
-            None => Value::Null,
-        };
-        let group_v = match group {
-            Some(g) => txt_value(g),
-            None => Value::Null,
-        };
-        let opacity_v = match opacity {
-            Some(o) => Value::Num(o),
-            None => Value::Null,
-        };
-        self.ev.push(
-            Obj::new()
-                .set("e", "add")
-                .set("cat", cat)
-                .set("name", txt_value(&name))
-                .set("color", color)
-                .set("shape", shape_v)
-                .set("group", group_v)
-                .set("opacity", opacity_v)
-                .into(),
-        );
+        self.ev.push(Ev::Add { cat: cat.to_string(), name, color: color.to_string(), shape, group: group.cloned(), opacity });
     }
 
     /// out.note(text): the TypeScript prefixes the element's name.
     pub(crate) fn note(&mut self, text: Txt) {
-        self.ev.push(Obj::new().set("e", "note").set("text", txt_value(&text)).into());
+        self.ev.push(Ev::Note(text));
+    }
+
+    /// The answer: the fields read (`used`) and these events, in the flat layout above.
+    pub(crate) fn flat(&self, used: &[String]) -> Vec<f64> {
+        let mut out: Vec<f64> = Vec::with_capacity(64 + 48 * self.ev.len());
+        out.push(used.len() as f64);
+        for k in used {
+            put_str(&mut out, k);
+        }
+        out.push(self.ev.len() as f64);
+        for ev in &self.ev {
+            match ev {
+                Ev::Next(base) => {
+                    out.push(1.0);
+                    put_str(&mut out, base);
+                }
+                Ev::Group(label) => {
+                    out.push(2.0);
+                    put_txt(&mut out, label);
+                }
+                Ev::Add { cat, name, color, shape, group, opacity } => {
+                    out.push(3.0);
+                    put_str(&mut out, cat);
+                    put_txt(&mut out, name);
+                    put_str(&mut out, color);
+                    put_shape(&mut out, shape);
+                    match group {
+                        Some(g) => {
+                            out.push(1.0);
+                            put_txt(&mut out, g);
+                        }
+                        None => out.push(0.0),
+                    }
+                    match opacity {
+                        Some(o) => {
+                            out.push(1.0);
+                            out.push(*o);
+                        }
+                        None => out.push(0.0),
+                    }
+                }
+                Ev::Note(text) => {
+                    out.push(4.0);
+                    put_txt(&mut out, text);
+                }
+            }
+        }
+        out
+    }
+
+    /// The reply: the flat answer as a Float64Array (the TypeScript's decodeEvents reads it).
+    pub(crate) fn reply(&self, used: &[String]) -> Value {
+        Value::F64s(self.flat(used))
     }
 }
 
@@ -426,16 +559,25 @@ fn clear_of(r: &Run) -> (f64, f64) {
 /// A path's points with repeats dropped; a last point back on the first closes it.
 pub(crate) fn path_of(rd: &mut Rd, key: &str, closed_def: bool) -> Result<(Vec<P>, bool), String> {
     let raw = rd.pts(key, 2)?;
-    let mut closed = rd.boolean("closed", closed_def)?;
+    let closed0 = rd.boolean("closed", closed_def)?;
+    let (path, closed, enough) = path_rules(&raw, closed0);
+    if !enough {
+        return Err(rd.fail(&format!("{key} needs at least {} distinct points", if closed { 3 } else { 2 })));
+    }
+    Ok((path, closed))
+}
+
+/// path_of's rules on the points as given: a point the same as the one before it is dropped, and a last point at the
+/// first closes the loop. Gives the path, whether it is closed, and whether it has enough points for that.
+pub(crate) fn path_rules(raw: &[P], closed0: bool) -> (Vec<P>, bool, bool) {
+    let mut closed = closed0;
     let mut path: Vec<P> = raw.iter().enumerate().filter(|(i, p)| *i == 0 || pdist(**p, raw[*i - 1]) > 0.5).map(|(_, p)| *p).collect();
     if path.len() > 2 && pdist(path[0], path[path.len() - 1]) <= 0.5 {
         path.pop();
         closed = true;
     }
-    if path.len() < 2 || (closed && path.len() < 3) {
-        return Err(rd.fail(&format!("{key} needs at least {} distinct points", if closed { 3 } else { 2 })));
-    }
-    Ok((path, closed))
+    let enough = !(path.len() < 2 || (closed && path.len() < 3));
+    (path, closed, enough)
 }
 
 // ---- windows and doors --------------------------------------------------------------------------
@@ -1028,6 +1170,6 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     let mut rd = Rd::new(wh, spec);
     let mut em = Em::new();
     walls(&mut rd, &mut em, name.as_deref())?;
-    let used: Vec<Value> = rd.used.iter().skip(1).map(|k| Value::Str(k.clone())).collect();
-    Ok(Obj::new().set("used", Value::Arr(used)).set("events", Value::Arr(em.ev)).into())
+    let used: Vec<String> = rd.used.iter().skip(1).cloned().collect();
+    Ok(em.reply(&used))
 }

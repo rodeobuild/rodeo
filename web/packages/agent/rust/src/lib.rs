@@ -36,4 +36,15 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     }
 }
 
-rodeo_format::exports!(call);
+/// The fast lane (rodeo_format::wasm::fast_call, 2026-12-21): the operations whose input is flat numbers, under the same
+/// op numbers as `call`, with the same answers to the bit. False for an op or input it has no fast form for (the
+/// TypeScript then runs the general call).
+pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match op {
+        610 => elements::hedge_fast(input, out),
+        551 => view::fast_lines(input, out),
+        _ => false,
+    }
+}
+
+rodeo_format::exports!(call, fast);

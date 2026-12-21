@@ -12,8 +12,14 @@ use rodeo_format::Value;
 /// The grid lines of the view, as flat pairs [axis, at] (0 for x, 1 for y).
 pub fn lines_in(x0: f64, y0: f64, x1: f64, y1: f64, step: f64) -> Vec<f64> {
     let mut out = Vec::new();
+    lines_into(&mut out, x0, y0, x1, y1, step);
+    out
+}
+
+/// As lines_in, the pairs appended to `out` (the fast lane writes its answer straight there).
+pub fn lines_into(out: &mut Vec<f64>, x0: f64, y0: f64, x1: f64, y1: f64, step: f64) {
     if ![x0, y0, x1, y1].iter().all(|v| v.is_finite()) || !(step > 0.0) {
-        return out;
+        return;
     }
     let mut v = ((x0 + 1.0) / step).ceil() * step;
     while v < x1 {
@@ -35,7 +41,6 @@ pub fn lines_in(x0: f64, y0: f64, x1: f64, y1: f64, step: f64) -> Vec<f64> {
         }
         v = next;
     }
-    out
 }
 
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
@@ -47,4 +52,13 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         }
         _ => Err(format!("no operation {}", own + 550)),
     }
+}
+
+/// The fast lane (lib.rs fast, op 551): the five numbers in, the pairs out, as `call` gives them.
+pub fn fast_lines(input: &[f64], out: &mut Vec<f64>) -> bool {
+    if input.len() != 5 {
+        return false;
+    }
+    lines_into(out, input[0], input[1], input[2], input[3], input[4]);
+    true
 }

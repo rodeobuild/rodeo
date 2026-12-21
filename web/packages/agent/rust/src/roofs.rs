@@ -7,7 +7,7 @@ use crate::elements::{offset_loop, shade};
 use crate::solids::{fmt, loft, mesh_of, prism_of, Rd, Shape, Unit};
 use crate::walls::{clamp, clip, fpt, lit, meet, padd, part, pcross, pdist, pdot, pleft, pmul, pp, psub, punit, run_piece, tx, wall_runs, window_in, Em, Frame, Hole, Txt};
 use rodeo_format::js;
-use rodeo_format::{Obj, Value};
+use rodeo_format::Value;
 
 type V3 = [f64; 3];
 
@@ -974,6 +974,6 @@ pub fn call(own_op: u32, input: &Value) -> Result<Value, String> {
     let mut rd = Rd::new(wh, spec);
     let mut em = Em::new();
     roof(&mut rd, &mut em, name)?;
-    let used: Vec<Value> = rd.used.iter().skip(1).map(|k| Value::Str(k.clone())).collect();
-    Ok(Obj::new().set("used", Value::Arr(used)).set("events", Value::Arr(em.ev)).into())
+    let used: Vec<String> = rd.used.iter().skip(1).cloned().collect();
+    Ok(em.reply(&used))
 }
