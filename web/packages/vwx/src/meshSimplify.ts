@@ -8,9 +8,14 @@
 // each face's two values are those of the face it was cut from, and the vertex count the map notes
 // (key 6's first value) is the new one. Its other values, two numbers of key 6 Rodeo doesn't know
 // among them, stay as they were.
+//
+// The numbers are Rust's (op 1300 to 1303, vwx/rust/src/mesh_simplify.rs): the triangle count, the
+// mesh's read (its points, corners and the UV map's values), the simplified mesh's vertex records
+// and bounds, and the rewritten map's normals, (u, v) and per-face values. The records (their
+// headers, guids and directories) are built here.
 
 import { ATTR_END, BY_CLASS } from "./attrs.ts";
-import { f64, i32, setF64, setI32, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
+import { f64, i32, setF64, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
 import { simplifyMesh } from "./decimate.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { writeBBox } from "./encode.ts";
@@ -60,13 +65,37 @@ interface UvMap {
   readonly perFace: Entry | null;
 }
 
-/** A mesh's vertices and its faces, as Simplify Mesh reads them; null when it can't be read whole. */
+/** A mesh's vertices and its faces, as Simplify Mesh reads them; corners of face i are corners[starts[i] .. starts[i + 1]]. */
 interface MeshRead {
   readonly points: Float64Array;
   readonly faces: readonly Rec[];
+  readonly starts: Uint32Array;
   /** each face's corners, vertex numbers from 0 */
-  readonly corners: readonly number[][];
+  readonly corners: Uint32Array;
   readonly map: UvMap | null;
+  /** (u, v, normal x, y, z) of each vertex, when there is a map */
+  readonly carried: Float64Array | null;
+}
+
+/** readMesh's numbers (op 1301, or readMeshFlatTs): status 0 whole, 1 unread, 2 a UV map not as known. */
+interface MeshFlat {
+  readonly status: number;
+  readonly points: Float64Array;
+  readonly starts: Uint32Array;
+  readonly corners: Uint32Array;
+  /** four numbers per dictionary entry: key, type, count, where its first value starts */
+  readonly entries: Uint32Array;
+  readonly carried: Float64Array;
+}
+
+const NONE_F64 = new Float64Array(0);
+const NONE_U32 = new Uint32Array(0);
+
+/** The UV map's entries from their flat form (readMeshFlatTs's four numbers each). */
+function entriesFrom(flat: Uint32Array): Entry[] {
+  const out: Entry[] = [];
+  for (let i = 0; i + 3 < flat.length; i += 4) out.push({ key: flat[i], type: flat[i + 1], count: flat[i + 2], at: flat[i + 3] });
+  return out;
 }
 
 function entriesOf(d: Uint8Array): Entry[] | null {
@@ -86,44 +115,73 @@ function entriesOf(d: Uint8Array): Entry[] | null {
 
 const kindOf = (d: Uint8Array): string => String.fromCharCode(...d.subarray(TDMD_TAG, TDMD_TAG + 4), ...d.subarray(TDMD_KIND, TDMD_KIND + 4));
 
-function readMesh(r: Rec): MeshRead | "unread" | "uv" {
-  const d = r.data;
-  if (d.length < MESH_VERTS) return "unread";
+/**
+ * The mesh's read (readMesh's numbers, op 1301; readMeshFlatTs when the module is not in use): the points, the faces'
+ * corners and the UV map's values, or the status that says why it can't be read whole.
+ */
+export function readMeshFlat(d: Uint8Array, faces: readonly Uint8Array[], tdmd: Uint8Array | null): MeshFlat {
+  const out = wasm.call(1301, [d, faces.slice(), tdmd]);
+  return out === NO_WASM ? readMeshFlatTs(d, faces, tdmd) : (out as MeshFlat);
+}
+
+/** readMeshFlat's TypeScript body (the fallback when the module is not in use). */
+export function readMeshFlatTs(d: Uint8Array, faces: readonly Uint8Array[], tdmd: Uint8Array | null): MeshFlat {
+  const unread = (status: number): MeshFlat => ({ status, points: NONE_F64, starts: NONE_U32, corners: NONE_U32, entries: NONE_U32, carried: NONE_F64 });
+  if (d.length < MESH_VERTS) return unread(1);
   const n = u32(d, MESH_COUNT);
-  if (MESH_VERTS + MESH_VERT_SIZE * n !== d.length) return "unread";
+  if (MESH_VERTS + MESH_VERT_SIZE * n !== d.length) return unread(1);
   const points = new Float64Array(3 * n);
   for (let v = 0; v < n; v++) for (let k = 0; k < 3; k++) points[3 * v + k] = f64(d, MESH_VERTS + MESH_VERT_SIZE * v + 8 * k);
-  const faces = r.children.filter((c) => c.type === MESH_FACE);
-  const corners: number[][] = [];
-  for (const f of faces) {
-    const k = f.data.length >= FACE_CORNERS ? u16(f.data, FACE_COUNT) : 0;
-    if (FACE_CORNERS + 4 * k > f.data.length) return "unread";
-    const vs: number[] = [];
-    for (let i = 0; i < k; i++) {
-      const v = u32(f.data, FACE_CORNERS + 4 * i) - 1;
-      if (v < 0 || v >= n) return "unread";
-      vs.push(v);
+  const starts = new Uint32Array(faces.length + 1);
+  const corners: number[] = [];
+  for (let i = 0; i < faces.length; i++) {
+    const f = faces[i];
+    const k = f.length >= FACE_CORNERS ? u16(f, FACE_COUNT) : 0;
+    if (FACE_CORNERS + 4 * k > f.length) return unread(1);
+    for (let j = 0; j < k; j++) {
+      const v = u32(f, FACE_CORNERS + 4 * j) - 1;
+      if (v < 0 || v >= n) return unread(1);
+      corners.push(v);
     }
-    corners.push(vs);
+    starts[i + 1] = corners.length;
   }
+  if (!tdmd) return { status: 0, points, starts, corners: Uint32Array.from(corners), entries: NONE_U32, carried: NONE_F64 };
+  const list = entriesOf(tdmd);
+  const get = (key: number): Entry | null => list?.find((e) => e.key === key) ?? null;
+  const normals = get(K_NORMAL);
+  const uvs = get(K_UV);
+  const perFace = get(K_FACE);
+  const counts = get(K_COUNTS);
+  const fits =
+    normals?.type === TD_F64 && normals.count === 3 * n &&
+    uvs?.type === TD_F64 && uvs.count === 2 * n &&
+    (!perFace || (perFace.type === TD_I32 && perFace.count === 2 * faces.length)) &&
+    (!counts || (counts.type === TD_F64 && counts.count >= 1 && f64(tdmd, counts.at) === n));
+  if (!list || !normals || !uvs || !fits) return unread(2);
+  const carried = new Float64Array(5 * n);
+  for (let v = 0; v < n; v++) {
+    carried[5 * v] = f64(tdmd, uvs.at + 16 * v);
+    carried[5 * v + 1] = f64(tdmd, uvs.at + 16 * v + 8);
+    for (let k = 0; k < 3; k++) carried[5 * v + 2 + k] = f64(tdmd, normals.at + 24 * v + 8 * k);
+  }
+  const entries = new Uint32Array(4 * list.length);
+  list.forEach((e, i) => entries.set([e.key, e.type, e.count, e.at], 4 * i));
+  return { status: 0, points, starts, corners: Uint32Array.from(corners), entries, carried };
+}
+
+function readMesh(r: Rec): MeshRead | "unread" | "uv" {
+  const faces = r.children.filter((c) => c.type === MESH_FACE);
+  const tdmd = r.children.find((c) => c.type === AUX && kindOf(c.data) === "TDMDeMeT") ?? null;
+  const x = readMeshFlat(r.data, faces.map((f) => f.data), tdmd ? tdmd.data : null);
+  if (x.status === 1) return "unread";
+  if (x.status === 2) return "uv";
   let map: UvMap | null = null;
-  const tdmd = r.children.find((c) => c.type === AUX && kindOf(c.data) === "TDMDeMeT");
   if (tdmd) {
-    const entries = entriesOf(tdmd.data);
-    const get = (key: number): Entry | null => entries?.find((e) => e.key === key) ?? null;
-    const normals = get(K_NORMAL);
-    const uvs = get(K_UV);
-    const perFace = get(K_FACE);
-    const counts = get(K_COUNTS);
-    const fits =
-      normals?.type === TD_F64 && normals.count === 3 * n &&
-      uvs?.type === TD_F64 && uvs.count === 2 * n &&
-      (!perFace || (perFace.type === TD_I32 && perFace.count === 2 * faces.length)) &&
-      (!counts || (counts.type === TD_F64 && counts.count >= 1 && f64(tdmd.data, counts.at) === n));
-    if (!entries || !normals || !uvs || !fits) return "uv";
-    map = { rec: tdmd, entries, normals, uvs, perFace };
+    const entries = entriesFrom(x.entries);
+    const get = (key: number): Entry => entries.find((e) => e.key === key)!;
+    map = { rec: tdmd, entries, normals: get(K_NORMAL), uvs: get(K_UV), perFace: entries.find((e) => e.key === K_FACE) ?? null };
   }
-  return { points, faces, corners, map };
+  return { points: x.points, faces, starts: x.starts, corners: x.corners, map, carried: map ? x.carried : null };
 }
 
 /** How many triangles a mesh is drawn with: a face of k corners is k − 2. */
@@ -153,8 +211,7 @@ export type MeshOutcome =
 export function simplifiedMesh(r: Rec, keep: number, count = false): MeshOutcome {
   const read = readMesh(r);
   if (typeof read === "string") return { skipped: read, triangles: meshTriangleCount(r) };
-  const { points, faces, corners, map } = read;
-  const n = points.length / 3;
+  const { points, faces, starts, corners, map, carried } = read;
   const mapData = map?.rec.data;
   // faces drawn alike are one part
   const looks = new Map<string, number>();
@@ -172,25 +229,15 @@ export function simplifiedMesh(r: Rec, keep: number, count = false): MeshOutcome
       lookFace.push(i);
     }
     // faces are convex: a fan from the first corner
-    const vs = corners[i];
-    for (let k = 1; k + 1 < vs.length; k++) {
-      triangles.push(vs[0], vs[k], vs[k + 1]);
+    const s0 = starts[i];
+    for (let k = s0 + 1; k + 1 < starts[i + 1]; k++) {
+      triangles.push(corners[s0], corners[k], corners[k + 1]);
       parts.push(part);
     }
   });
   const before = parts.length;
-  let carried: { values: Float64Array; size: number } | undefined;
-  if (map && mapData) {
-    // (u, v), then the normal: vertices at one place are one only with the same values
-    const values = new Float64Array(5 * n);
-    for (let v = 0; v < n; v++) {
-      values[5 * v] = f64(mapData, map.uvs.at + 16 * v);
-      values[5 * v + 1] = f64(mapData, map.uvs.at + 16 * v + 8);
-      for (let k = 0; k < 3; k++) values[5 * v + 2 + k] = f64(mapData, map.normals.at + 24 * v + 8 * k);
-    }
-    carried = { values, size: 5 };
-  }
-  const s = simplifyMesh({ points, triangles, parts, ...(carried ? { carried } : {}) }, keep);
+  // (u, v), then the normal: vertices at one place are one only with the same values
+  const s = simplifyMesh({ points, triangles, parts, ...(carried ? { carried: { values: carried, size: 5 } } : {}) }, keep);
   const after = s.parts.length;
   if (after >= before || !after) return { same: before };
   if (count) return { recs: [], before, after };
@@ -200,19 +247,11 @@ export function simplifiedMesh(r: Rec, keep: number, count = false): MeshOutcome
   head.set(r.data.subarray(0, MESH_VERTS));
   setU64(head, 0, BigInt(head.length));
   setU32(head, MESH_COUNT, m);
-  const lo = [Infinity, Infinity, Infinity];
-  const hi = [-Infinity, -Infinity, -Infinity];
-  for (let v = 0; v < m; v++) {
-    for (let k = 0; k < 3; k++) {
-      const x = s.points[3 * v + k];
-      setF64(head, MESH_VERTS + MESH_VERT_SIZE * v + 8 * k, x);
-      lo[k] = Math.min(lo[k], x);
-      hi[k] = Math.max(hi[k], x);
-    }
-    head.set(MESH_VERT_FLAGS, MESH_VERTS + MESH_VERT_SIZE * v + 24);
-  }
-  writeBBox(head, { x0: lo[0], y0: lo[1], x1: hi[0], y1: hi[1] });
-  [...hi, ...lo].forEach((v, i) => setF64(head, 0x9c + 8 * i, v));
+  const hv = meshHead(Float64Array.from(s.points));
+  head.set(hv.vertices, MESH_VERTS);
+  const [lo0, lo1, lo2, hi0, hi1, hi2] = hv.bounds;
+  writeBBox(head, { x0: lo0, y0: lo1, x1: hi0, y1: hi1 });
+  [hi0, hi1, hi2, lo0, lo1, lo2].forEach((v, i) => setF64(head, 0x9c + 8 * i, v));
 
   const newFaces = s.parts.map((part, t) => {
     const like = faces[lookFace[part]].data;
@@ -247,41 +286,81 @@ export function simplifiedMesh(r: Rec, keep: number, count = false): MeshOutcome
   return { recs: out, before, after };
 }
 
+/** meshHead's numbers (op 1302): a simplified mesh's 28-byte vertex records and its bounds (lower x, y, z, then upper). */
+export function meshHead(points: Float64Array): { vertices: Uint8Array; bounds: Float64Array } {
+  const out = wasm.call(1302, [points]);
+  return out === NO_WASM ? meshHeadTs(points) : (out as { vertices: Uint8Array; bounds: Float64Array });
+}
+
+/** meshHead's TypeScript body. */
+export function meshHeadTs(points: Float64Array): { vertices: Uint8Array; bounds: Float64Array } {
+  const m = points.length / 3;
+  const vertices = new Uint8Array(MESH_VERT_SIZE * m);
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (let v = 0; v < m; v++) {
+    for (let k = 0; k < 3; k++) {
+      const x = points[3 * v + k];
+      setF64(vertices, MESH_VERT_SIZE * v + 8 * k, x);
+      lo[k] = Math.min(lo[k], x);
+      hi[k] = Math.max(hi[k], x);
+    }
+    vertices.set(MESH_VERT_FLAGS, MESH_VERT_SIZE * v + 24);
+  }
+  return { vertices, bounds: Float64Array.from([...lo, ...hi]) };
+}
+
+/** mapValues' numbers (op 1303): the rewritten map's normals, (u, v) and per-face values (mapValuesTs when the module is not in use). */
+function mapValues(carried: Float64Array, vertices: number, from: readonly number[], old: Uint8Array, perFaceAt: number): { normals: Float64Array; uvs: Float64Array; perFace: Int32Array } {
+  const out = wasm.call(1303, [carried, vertices, from, old, perFaceAt]);
+  return out === NO_WASM ? mapValuesTs(carried, vertices, from, old, perFaceAt) : (out as { normals: Float64Array; uvs: Float64Array; perFace: Int32Array });
+}
+
+/** mapValues' TypeScript body. */
+export function mapValuesTs(carried: Float64Array, vertices: number, from: readonly number[], old: Uint8Array, perFaceAt: number): { normals: Float64Array; uvs: Float64Array; perFace: Int32Array } {
+  const normals = new Float64Array(3 * vertices);
+  const uvs = new Float64Array(2 * vertices);
+  for (let v = 0; v < vertices; v++) {
+    const [x, y, z] = [carried[5 * v + 2], carried[5 * v + 3], carried[5 * v + 4]];
+    const len = Math.hypot(x, y, z) || 1;
+    normals[3 * v] = x / len;
+    normals[3 * v + 1] = y / len;
+    normals[3 * v + 2] = z / len;
+    uvs[2 * v] = carried[5 * v];
+    uvs[2 * v + 1] = carried[5 * v + 1];
+  }
+  const perFace = new Int32Array(perFaceAt < 0 ? 0 : 2 * from.length);
+  if (perFaceAt >= 0) from.forEach((f, i) => {
+    perFace[2 * i] = i32(old, perFaceAt + 8 * f);
+    perFace[2 * i + 1] = i32(old, perFaceAt + 8 * f + 4);
+  });
+  return { normals, uvs, perFace };
+}
+
+/** A value block of a dictionary: its type, its count, then the values of `values` (little-endian, as the records are). */
+function block(type: number, count: number, values: ArrayBufferView): Uint8Array {
+  const b = new Uint8Array(6 + SIZE[type] * count);
+  setU16(b, 0, type);
+  setU32(b, 2, count);
+  b.set(new Uint8Array(values.buffer, values.byteOffset, values.byteLength), 6);
+  return b;
+}
+
 /** The UV map for the simplified mesh: `carried` (u, v, normal) per vertex, and each new face's values those of face `from`. */
 function rewrittenMap(map: UvMap, carried: readonly number[], vertices: number, from: readonly number[]): Uint8Array {
   const old = map.rec.data;
+  const vals = mapValues(Float64Array.from(carried), vertices, from, old, map.perFace ? map.perFace.at : -1);
   const values = map.entries.map((e): Uint8Array => {
     const raw = old.subarray(e.at - 6, e.at + SIZE[e.type] * e.count);
-    let count = e.count;
-    let fill: ((b: Uint8Array) => void) | null = null;
-    if (e === map.normals) {
-      count = 3 * vertices;
-      fill = (b) => {
-        for (let v = 0; v < vertices; v++) {
-          const [x, y, z] = [carried[5 * v + 2], carried[5 * v + 3], carried[5 * v + 4]];
-          const len = Math.hypot(x, y, z) || 1;
-          [x, y, z].forEach((c, k) => setF64(b, 6 + 24 * v + 8 * k, c / len));
-        }
-      };
-    } else if (e === map.uvs) {
-      count = 2 * vertices;
-      fill = (b) => {
-        for (let v = 0; v < vertices; v++) for (let k = 0; k < 2; k++) setF64(b, 6 + 16 * v + 8 * k, carried[5 * v + k]);
-      };
-    } else if (e === map.perFace) {
-      count = 2 * from.length;
-      fill = (b) => from.forEach((f, i) => [0, 1].forEach((k) => setI32(b, 6 + 8 * i + 4 * k, i32(old, e.at + 8 * f + 4 * k))));
-    } else if (e.key === K_COUNTS) {
+    if (e === map.normals) return block(e.type, 3 * vertices, vals.normals);
+    if (e === map.uvs) return block(e.type, 2 * vertices, vals.uvs);
+    if (e === map.perFace) return block(e.type, 2 * from.length, vals.perFace);
+    if (e.key === K_COUNTS) {
       const b = raw.slice();
       setF64(b, 6, vertices);
       return b;
     }
-    if (!fill) return raw.slice();
-    const b = new Uint8Array(6 + SIZE[e.type] * count);
-    setU16(b, 0, e.type);
-    setU32(b, 2, count);
-    fill(b);
-    return b;
+    return raw.slice();
   });
   // the directory has a spare zero entry after the last; the values end 6 zero bytes before the record does
   const dir = 6 * (values.length + 1);
