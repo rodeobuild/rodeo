@@ -1,6 +1,6 @@
 # Editing commands and calculators
 
-Claimed by: —
+Claimed by: worktree-agent-a0eeb7d4cdc34a9ab (team geom)
 Paths: `web/src/app`
 Crates: geom (21 Make 2D, 24 calculators, loft and Power Pack), building (roofs, spaces, massing, adjacency, framing), site (retaining walls).
 
@@ -27,13 +27,13 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 - [x] ✅ **Roof face** — `web/src/app/roofFace.ts` — building roofFaceShapes 101–106 — `web/packages/building/src/roofFaceShapesWasm.check.ts` — dialog and document glue left
 - [x] ✅ **Make 2D** — `web/src/app/make2d.ts` — geom 21 (2101) — `web/packages/geom/src/unseenPartsWasm.check.ts` — hidden-part maths in one call
 - [x] ✅ **Calculators** — `web/src/app/calculators.ts` — geom 24 (2401–2407) — `web/packages/geom/src/calculatorMathsWasm.check.ts` — belts, chains, triangles, areas
-- [ ] ⬜ **Simple beam statics** — `web/src/app/simpleBeam.ts` — — — — loadsOf, supportsOf, solveBeam; each dialog input change; ~130 lines
-- [ ] ⬜ **Section properties** — `web/src/app/engineeringProperties.ts` — — — — polygonSection (moments), ellipseSection, sectionOf; dialog and centroid command; ~80 lines
-- [ ] ⬜ **Conductor sizing** — `web/src/app/conductorSizing.ts` — — — — solveConductor, kAt, approxAwg; each dialog edit
-- [ ] ⬜ **Conduit fill** — `web/src/app/conduitSizing.ts` — — — — suggestedFill, conduitFor; each dialog edit
-- [ ] ⬜ **Align and distribute** — `web/src/app/alignDistribute.ts` — — — — alignAxis, distributeAxis, alignDistributeRows, axisRow; per command; ~180 lines
-- [ ] ⬜ **Align by increment** — `web/src/app/alignIncrement.ts` — — — — incrementMoves; per command
-- [ ] ⬜ **Scale objects maths** — `web/src/app/scaleObjectsMath.ts` — — — — per-point scaling for Scale Objects; not read yet
+- [x] ✅ **Simple beam statics** — `web/src/app/simpleBeam.ts` — geom 27 (2701) — `web/packages/geom/src/simpleBeamWasm.check.ts` — loadsOf, supportsOf, solveBeam in `rust/src/engineering.rs`; beamProblem returns codes
+- [x] ✅ **Section properties** — `web/src/app/engineeringProperties.ts` — geom 27 (2702, 2703) — `web/packages/geom/src/sectionPropertiesWasm.check.ts` — polygonSection, ellipseSection, sectionOf in `web/packages/geom/src/sectionProperties.ts`; the dialog and words stay in the editor
+- [x] ✅ **Conductor sizing** — `web/src/app/conductorSizing.ts` — geom 29 (2901 to 2903) — `web/packages/geom/src/conductorSizingWasm.check.ts` — solveConductor, kAt, approxAwg in `web/packages/geom/src/conductorSizing.ts` and `rust/src/conductor.rs`; the dialog and words stay in the editor
+- [x] ✅ **Conduit fill** — `web/src/app/conduitSizing.ts` — geom 29 (2904, 2905) — `web/packages/geom/src/conduitSizingWasm.check.ts` — suggestedFill, conduitFor in `web/packages/geom/src/conduitSizing.ts` and `rust/src/conductor.rs`; the wire and conduit tables and words stay in the editor
+- [x] ✅ **Align and distribute** — `web/src/app/alignDistribute.ts` — geom 33 (3301, 3302) — `web/packages/geom/src/alignDistributeWasm.check.ts` — alignAxis, distributeAxis in `web/packages/geom/src/alignDistribute.ts` and `rust/src/align_distribute.rs`; the menu rows, axisRow and the dialog stay in the editor
+- [x] ✅ **Align by increment** — `web/src/app/alignIncrement.ts` — geom 33 (3303) — `web/packages/geom/src/alignIncrementWasm.check.ts` — incrementMoves in `web/packages/geom/src/alignIncrement.ts` and `rust/src/align_distribute.rs`; the document reads and the undo step stay in the editor
+- [x] ✅ **Scale objects maths** — `web/src/app/scaleObjectsMath.ts` — geom 34 (3401, 3402) — `web/packages/geom/src/scaleObjectsWasm.check.ts` — scaleAbout, distanceFactor in `web/packages/geom/src/scaleObjects.ts` and `rust/src/scale_objects.rs`, with scaleObjectsIn and the text sizes; `scaleObjectsMath.ts` re-exports them for the dialog and `scaleObjects.check.ts` (passes)
 - [ ] ⬜ **Building write** — `web/src/app/buildingWrite.ts` — — — — writeBuilding (~415 lines), slabRing, boxUvs, areaOf, alikeCorners: building model to drawing shapes; on generate; one-off but large
 - [ ] ➖ **Command dialogs and glue** — `web/src/app/scaleObjects.ts`, `web/src/app/segments.ts`, `web/src/app/dividingLines.ts`, `web/src/app/coincident.ts`, `web/src/app/modifyByRecord.ts`, `web/src/app/organization.ts`, `web/src/app/detailScrewTables.ts`, `web/src/app/purge.ts`, `web/src/app/multipleViewports.ts` — — — — dialogs, data tables, a few divisions, document walks
 
@@ -41,6 +41,20 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 
 - Calculators, per call: beltCenter 245 ns against 282 in TypeScript, chainCenter 8 ns against 311, solveTriangle (sss)
   94 ns against 978 (the crossing on a one-off dialog sum).
+- Simple beam, solveBeam (fixed-point, 20,000 steps): TypeScript 370 ms, module 149 ms. Faster; the Rust loop is not yet
+  profiled (the two passes over 20,001 steps are the likely cost).
+- Section properties, polygonSection (10 corners): TypeScript 222 ns, module 586 ns. Slower: the flat corner list is built
+  per call and the answer is read back into an object. Kept for parity; a batch form would take the list once per gesture.
+- Conductor sizing, solveConductor: TypeScript 6.7 ns, module 404 ns. Slower: the call crosses an array of arrays and a
+  string per solve, which costs more than the arithmetic. Kept for parity; a flat numbers-only form would cut it.
+- Conduit fill, conduitFor: TypeScript 25 ns, module 498 ns; the same cause as the conductor (the trade areas cross as an
+  array per call). suggestedFill is not timed on its own.
+- Align and distribute, 12 boxes: alignAxis TypeScript 333 ns, module 1684 ns; distributeAxis (spacing) 466 ns against
+  1542. Slower: each call packs the items into a flat array and reads the answer back. Kept for parity.
+- Scale objects: scaleAbout TypeScript 10 ns, module 349 ns; distanceFactor TypeScript 4 ns, module 198 ns. Both are a few
+  arithmetic steps, so the call costs more than the work. Kept for parity; in an editor loop a caller could hoist them.
+- Align by increment, incrementMoves over 200 objects: TypeScript 1.35 ms, module 11.2 ms. Slower for the same reason
+  (the rows cross as a flat array and the answer comes back as one). Kept for parity.
 
 ## Notes
 
