@@ -250,8 +250,18 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
             out.extend(coverage_image::pool_extent_of(input));
             true
         }
+        // pageOutlines (5903): the sheet's numbers then the origins; the outline points, flat
+        59 if own == 3 && input.len() >= 12 => {
+            out.extend(label_sheet::outline_points(input));
+            true
+        }
         // hangLevels (4903): the labels, flat
         49 if own == 3 => push_value(venue_linesets::hang_levels(input), out),
+        // posesAt (5301): t, then the pose table; x, y, deg, out for each piece
+        53 if own == 1 && !input.is_empty() => {
+            transitions::poses_into(&input[1..], input[0], out);
+            true
+        }
         // overlap (5303): [count of the first polygon's numbers, its numbers, the second's]
         53 if own == 3 => match input.split_first() {
             Some((&na, rest)) if na >= 0.0 && (na as usize) <= rest.len() => {

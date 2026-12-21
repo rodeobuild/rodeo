@@ -38,6 +38,13 @@ wasm.fastInto = (op, input, out, strict) => {
   if (got >= 0) moduleAnswers.set(op, (moduleAnswers.get(op) ?? 0) + 1);
   return got;
 };
+// nearestSocket takes the fast lane's number (fastNumber)
+const routedFastNumber = wasm.fastNumber;
+wasm.fastNumber = (op, input, strict) => {
+  const got = routedFastNumber(op, input, strict);
+  if (got !== NO_WASM) moduleAnswers.set(op, (moduleAnswers.get(op) ?? 0) + 1);
+  return got;
+};
 
 let failures = 0;
 let compared = 0;

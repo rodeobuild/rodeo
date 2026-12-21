@@ -264,6 +264,14 @@ fn nums(input: &Value, i: usize, what: &str) -> Result<Vec<f64>, String> {
     input.at(i).nums().ok_or_else(|| format!("the {what} are numbers"))
 }
 
+/** posesAt's numbers (op 5301, and its fast form): x, y, deg and out (1 or 0) for each row of the table, at fraction t. */
+pub fn poses_into(table: &[f64], t: f64, out: &mut Vec<f64>) {
+    for r in rows(table) {
+        let p = pose_at(r, t);
+        out.extend([p.x, p.y, p.deg, if p.out { 1.0 } else { 0.0 }]);
+    }
+}
+
 /** The module's operations for transitions.ts (module 53). */
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
@@ -272,10 +280,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let table = nums(input, 0, "pose table")?;
             let t = nums(input, 1, "fractions")?.first().copied().unwrap_or(f64::NAN);
             let mut out = Vec::new();
-            for r in rows(&table) {
-                let p = pose_at(r, t);
-                out.extend([p.x, p.y, p.deg, if p.out { 1.0 } else { 0.0 }]);
-            }
+            poses_into(&table, t, &mut out);
             Ok(Value::F64s(out))
         }
         // footprint: [w, h] and [x, y, deg]; the four corners flat

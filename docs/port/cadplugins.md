@@ -34,7 +34,7 @@ and the guest document's bulge vertices. Start with selection (every pick) and t
 - Guest bulges (bulgedVertices, op 6401): one 2,000-vertex polyline, TypeScript 0.221 ms against module 0.261 ms (2026-12-21,
   `guestBulgeWasm.check.ts`, 0 differences). Tried 2026-12-21 and reverted: passing Math.hypot per edge in from TypeScript, so the module
   makes no call back into JavaScript, measured 0.47 ms against 0.24, worse. The cost is the copy of the points and bulges in and the
-  points out, not the hypot.
+  points out, not the hypot. Tried again 2026-12-21 as a fast lane (kept input and answer, each edge's Math.hypot made in TypeScript so the module makes no engine call): routed 115 µs against TypeScript 74 to 87 and 120 routed before, so no gain; reverted. Open (the copies of 5n and 3n numbers, not profiled further).
 
 ## Notes
 

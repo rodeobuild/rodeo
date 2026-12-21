@@ -105,6 +105,11 @@ fn nearest_socket(pitch: f64, cands: &[f64]) -> f64 {
  * (0 for none, so -1 is left for a key the module does not hold), as deviceHit's 5801 answers them. */
 pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
     match own {
+        // nearestSocket (5802): the pitch, then 5 numbers a candidate; the index, as the general call gives it
+        2 if !input.is_empty() && (input.len() - 1) % 5 == 0 => {
+            out.push(nearest_socket(input[0], &input[1..]));
+            true
+        }
         3 if input.len() == 3 => {
             let got = held_lists::with(input[0], |list| {
                 let (n, m) = (list[0] as usize, list[1] as usize);
