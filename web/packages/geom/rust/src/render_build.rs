@@ -7,6 +7,8 @@
 //!        pos offset, pos length, has pos, index offset, index length, has index, matrix offset, has matrix.
 //!        box is min x, min y, max x, max y; rule is cover, level, tolerance, toleranceMm.
 //!   8604 runs(index, has_index, count, starts, ends) -> I32s: trianglesRunTs (-1 for no run).
+//!   8605 firstRuns(run) -> I32s [n, the n distinct runs in first-appearance order, one slot per triangle]: the scene
+//!        builder's owner numbering (firstRunsTs in renderBuild.ts).
 //! Each op keeps the TypeScript's arithmetic and order. A value written to a Float32Array is rounded as the typed array
 //! does (`as f32`). Math.sign, Math.min/max, Math.hypot and Math.floor go through rodeo_format::js.
 
@@ -539,6 +541,36 @@ pub fn call(own: u32, input: Value) -> Res<Value> {
             let out = runs(if ix_has { Some(&ix) } else { None }, count_f as usize, &starts, &ends);
             Ok(Value::I32s(out))
         }
+        5 => match input.at(0) {
+            Value::I32s(run) => Ok(Value::I32s(first_runs(run))),
+            _ => Err(to_typescript("the triangles' runs as an Int32Array")),
+        },
         _ => Err(format!("no operation {own}")),
     }
+}
+
+/// firstRuns (op 8605): the distinct runs in order of their first triangle (any run below zero is -1, no run), then each
+/// triangle's slot in that list. Output: [n, the n distinct runs, one slot per triangle]. The TypeScript numbers each
+/// run's object at its first slot, so the numbers come out as the per-triangle loop gives them.
+fn first_runs(run: &[i32]) -> Vec<i32> {
+    let norm = |r: i32| if r < 0 { -1 } else { r };
+    let top = run.iter().map(|&r| norm(r)).max().unwrap_or(-1);
+    // slot_of[r + 1] is r's slot, or -1 for none yet
+    let mut slot_of = vec![-1i32; (top + 2) as usize];
+    let mut uniq: Vec<i32> = Vec::new();
+    let mut slots: Vec<i32> = Vec::with_capacity(run.len());
+    for &raw in run {
+        let r = norm(raw);
+        let k = (r + 1) as usize;
+        if slot_of[k] < 0 {
+            slot_of[k] = uniq.len() as i32;
+            uniq.push(r);
+        }
+        slots.push(slot_of[k]);
+    }
+    let mut out = Vec::with_capacity(1 + uniq.len() + slots.len());
+    out.push(uniq.len() as i32);
+    out.extend(uniq);
+    out.extend(slots);
+    out
 }
