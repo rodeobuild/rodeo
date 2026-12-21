@@ -13,6 +13,7 @@ import { dashesCache, type StyleMaker } from "@rodeo.build/dxf/read";
 import { openPdf, type PdfColor, type PdfFile, type PdfPage } from "@rodeo.build/pdf/read";
 import { pageShapes, pdfHex, type PageShapes } from "../import/pdfPage.ts";
 import { pageMapWorld, type PageMap } from "@rodeo.build/pdf/pageWorld";
+import { nearestColours } from "@rodeo.build/pdf/palette";
 import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { withWasm } from "./formatWasm.ts";
@@ -204,6 +205,7 @@ export function colorMatcher(): (c: PdfColor) => number {
       return n ? { index: c.index, r: parseInt(n[1].slice(0, 2), 16), g: parseInt(n[1].slice(2, 4), 16), b: parseInt(n[1].slice(4, 6), 16) } : null;
     })
     .filter((c) => c !== null);
+  // the palette search runs in pdf.wasm (nearestColours, one colour a call; a colour seen before is not searched again)
   const seen = new Map<string, number>();
   return (c) => {
     const r = Math.round(c.r * 255);
@@ -212,15 +214,7 @@ export function colorMatcher(): (c: PdfColor) => number {
     const key = `${r},${g},${b}`;
     let best = seen.get(key);
     if (best === undefined) {
-      let d = Infinity;
-      best = 0;
-      for (const p of palette) {
-        const e = (p.r - r) ** 2 + (p.g - g) ** 2 + (p.b - b) ** 2;
-        if (e < d) {
-          d = e;
-          best = p.index;
-        }
-      }
+      best = nearestColours(palette, Float64Array.of(c.r, c.g, c.b))[0];
       seen.set(key, best);
     }
     return best;

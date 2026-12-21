@@ -26,6 +26,7 @@
 //!  161 [bytes, options, cmapTexts, id]: open the file, kept under id (at most 4): { id, file } (document.rs)
 //!  162 [id, n, options, cmapTexts]: page(n) of an open file, or { needs: [CMap names] } (document.rs)
 //!  163 [id]: close an open file
+//!  254 nearestColours(palette, colours): the palette index nearest each colour (palette.rs)
 //!  200 to 249 the writer (write.rs): 201 infoString(text), 202 writePdf(pages, images, title, version, textFonts, groups),
 //!   203 PdfText's calls in order (pdf_text.rs), 204 glyphWidth, 205 winAnsiExtraNames, 206 cyrillicName
 
@@ -58,6 +59,7 @@ pub mod page;
 pub mod picture_mask;
 pub mod page_ops;
 pub mod page_parts;
+pub mod palette;
 pub mod painter;
 pub mod painter_pictures;
 pub mod painter_annotations;
@@ -184,6 +186,12 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let groups: Vec<u32> = input.at(2).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
             let fills = fill::fill_groups(&xy, &counts, &groups, op == 261)?;
             Ok(rodeo_format::Value::Arr(fills.iter().map(|g| fill::filled_value(g)).collect()))
+        }
+        254 => {
+            // nearestColours(palette, colours): each colour's palette index (palette.rs)
+            let palette = input.at(0).nums().unwrap_or_default();
+            let colours = input.at(1).nums().unwrap_or_default();
+            Ok(rodeo_format::Value::Nums(palette::nearest(&palette, &colours)))
         }
         _ => Err(format!("no operation {op}")),
     }
