@@ -355,7 +355,7 @@ export function wasmSlot(): WasmSlot {
     );
   }
 
-  function run(op: number, input: unknown, strict: boolean, oneBuffer: boolean): unknown {
+  function run(op: number, input: unknown, strict: boolean, oneBuffer: boolean, into?: ArrayBufferView): unknown {
     const r = running;
     if (!r || r.broken) {
       if (strict) throw new Error("no WebAssembly module is in use");
@@ -406,7 +406,7 @@ export function wasmSlot(): WasmSlot {
     let result: unknown;
     if (status === 0) {
       try {
-        result = readOut(r, buffer, at, len, oneBuffer);
+        result = readOut(r, buffer, at, len, oneBuffer, into);
       } catch (err) {
         // an answer nested deeper than JavaScript's stack lets the decoder recurse no further (a cold decoder reached
         // 1,500 levels of objects in Node, not 2,000; warm, its smaller frames reach further): as with an input too deep
@@ -442,10 +442,21 @@ export function wasmSlot(): WasmSlot {
    * The answer's value. A number or a short string is read where it sits in the module's memory, with no view of its
    * bytes made; anything else goes through read, as the bytes are (the same values either way: read's own shortcuts).
    */
-  function readOut(r: Running, buffer: ArrayBuffer, at: number, len: number, oneBuffer: boolean): unknown {
+  function readOut(r: Running, buffer: ArrayBuffer, at: number, len: number, oneBuffer: boolean, into?: ArrayBufferView): unknown {
     if (len > 0) {
       const u8 = viewOf(r, buffer);
-      const tag = u8[at];
+      const tag = u8[at]!;
+      if (into !== undefined && len >= 5) {
+        // a lone typed array exactly `into`'s size: its bytes are copied once, straight into `into` (see DecodeOptions.into)
+        const w = TYPED_WIDTH[tag] ?? 0;
+        if (w > 0) {
+          const n = dataOf(r, buffer).getUint32(at + 1, true);
+          if (len === 5 + n * w && n * w === into.byteLength) {
+            new Uint8Array(into.buffer, into.byteOffset, into.byteLength).set(u8.subarray(at + 5, at + 5 + n * w));
+            return into;
+          }
+        }
+      }
       if (len === 1 && tag <= 3) return tag === 0 ? undefined : tag === 1 ? null : tag === 3;
       if (tag === 4 && len === 9) return dataOf(r, buffer).getFloat64(at + 1, true);
       if (tag === 17 && len === 5) return dataOf(r, buffer).getInt32(at + 1, true);
@@ -577,8 +588,8 @@ export function wasmSlot(): WasmSlot {
         },
       };
     },
-    call: (op, input, options) => run(op, input, false, options?.oneBuffer === true),
-    strict: (op, input, options) => run(op, input, true, options?.oneBuffer === true),
+    call: (op, input, options) => run(op, input, false, options?.oneBuffer === true, options?.into),
+    strict: (op, input, options) => run(op, input, true, options?.oneBuffer === true, options?.into),
     warmWith(calls, here, ops) {
       warmUp = calls;
       warmUpHere = here ?? null;
@@ -1755,7 +1766,17 @@ export interface DecodeOptions {
    * a buffer may hold other answers' arrays too, up to POOL_BYTES.
    */
   readonly oneBuffer?: boolean;
+  /**
+   * Where an answer that is one typed array (bytes, Float32Array, Float64Array, Uint16Array, Uint32Array or Int32Array)
+   * of exactly this view's byte length goes: its bytes are copied once from the module's memory into `into`, and the call
+   * answers `into` itself, so a caller filling its own array (a picture's pixels) skips the decoder's copy and its own.
+   * Any other answer is decoded as without it. The caller tells the two apart by `answer === into`.
+   */
+  readonly into?: ArrayBufferView;
 }
+
+/** Bytes per item of each typed array tag in an answer (8 bytes, 10 Float32, 11 Float64, 12 Uint16, 13 Uint32, 14 Int32). */
+const TYPED_WIDTH: readonly (number | undefined)[] = [, , , , , , , , 1, , 4, 8, 2, 4, 4];
 
 /** The value bytes hold, as the crates write them. */
 export function decodeValue(bytes: Uint8Array, options?: DecodeOptions): unknown {

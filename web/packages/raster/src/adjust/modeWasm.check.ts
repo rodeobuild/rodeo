@@ -37,15 +37,19 @@ function check(ok: boolean, what: string): void {
 }
 
 const bytes = readFileSync(new URL("../../raster.wasm", import.meta.url));
-const callWasm = wasm as unknown as { call: (op: number, input: unknown) => unknown };
+const callWasm = wasm as unknown as { call: (op: number, input: unknown, options?: { into?: ArrayBufferView }) => unknown };
 const realCall = callWasm.call;
 let moduleCalls = 0;
-callWasm.call = (op: number, input: unknown): unknown => {
+// answers that went straight into the destination's bytes (DecodeOptions.into), not through a copy
+let intoAnswers = 0;
+callWasm.call = (op: number, input: unknown, options?: { into?: ArrayBufferView }): unknown => {
   if (op >= 3601 && op <= 3603 && wasm.inUse()) {
     moduleCalls++;
-    return wasm.strict(op, input);
+    const out = wasm.strict(op, input, options);
+    if (options?.into !== undefined && out === options.into) intoAnswers++;
+    return out;
   }
-  return realCall(op, input);
+  return realCall(op, input, options);
 };
 
 function prng(seed: number): () => number {
@@ -181,6 +185,7 @@ for (let k = 0; k < cases.length; k++) {
 }
 console.log(`mode: ${compared} compared, ${differences} differences, per op ${[...perOp].map(([o, n]) => `${o}: ${n}`).join(", ")}`);
 check(compared >= 500, "mode has at least 500 compared cases");
+check(intoAnswers === compared, `every answer went straight into the destination (${intoAnswers} of ${compared})`);
 
 // ---- timing, 2048 × 2048, the TypeScript against the module, best of two warm ----------------------------------------
 const huge = picture(2048, 2048);

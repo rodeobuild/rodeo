@@ -546,6 +546,7 @@ the kept view's length (a grown memory detaches its old buffer), so no `memory.b
 - TypeScript: `wasm.fastNumber(op, IN)` for one number, `wasm.fast(op, IN)` for several (a new Float64Array), NO_WASM to
   the TypeScript body; `IN` a module-level Float64Array filled per call, so nothing is made per call. Strings, flags and
   objects cross as numbers (codes, 0 and 1, counts then values).
+- A big typed answer the caller copies into its own array (a picture's pixels): `wasm.call(op, input, { into: dst })` copies an answer that is one typed array of exactly `dst`'s byte length straight from module memory into `dst` and answers `dst` itself (any other answer is decoded as usual; tell them apart by `answer === dst`), so the decoder's copy is skipped. Pair it with the crate taking the destination's bytes over (`take_bytes`) rather than `to_vec()`.
 - An answer of several numbers read every call: `wasm.fastInto(op, IN, OUT)` writes it into the caller's kept `OUT` and gives its length (-1 for NO_WASM), so no array is made per call (`fast` makes one, about 60 ns more).
 - Every crate answers op 999999 (`wasm::FAST_ECHO`, for checks): the input back, then as many zeros as its first number.
 

@@ -50,6 +50,14 @@ gap is read within one run). A gap under 10% is read as level.
   holes), so `room` would not remove a copy; what would remove one is reading the answer out of module memory, which the
   bridge's answer read does not do (it copies the 67 MB answer into a fresh array, then `dst.data.set` copies it again). That
   needs a change to `format/src/wasm.ts` (the lead owns the bridge). Open: about 10% over, crossing-bound.
+  Pass 2026-12-21 (lead): the bridge now has `DecodeOptions.into` (an answer that is one typed array of the destination's
+  size is copied once, from module memory into it), mode.ts passes dst's bytes as `into`, and mode.rs takes the destination's
+  bytes over instead of copying them (`dst.to_vec()`, a 16 MB copy at 2,048²). `modeWasm.check.ts`: 6,300 compared, 0
+  differences, every answer went straight into the destination; diffusion at 2,048² TypeScript 39.3 ms, module 43.5 ms
+  (1.11×; was 1.15×). A row-by-row rewrite of the loop on slices gave nothing (44.8 ms; the loop is bound by its chain of f32
+  to f64 conversions, as V8's is) and was reverted. What is left is the picture crossing in (source and destination, 32 MB at
+  2,048²): threshold, a trivial loop, costs 11.7 ms in the module. Open, just over the bar; the way down is a picture held in
+  the module between passes. Halftone (op 3602) gained the same: 32.9 ms against 33.7 (was 37.5 against 33.0).
 
 ## Resolved weak points
 

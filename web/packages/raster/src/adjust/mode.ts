@@ -22,13 +22,22 @@ function routable(src: Raster, dst: Raster): boolean {
 /** Writes the module's answer into dst and returns true, or false when the module did not answer. */
 function take(out: unknown, dst: Raster): boolean {
   if (out === NO_WASM) return false;
-  dst.data.set(out as Uint8Array);
+  // the call was given dst's bytes as its `into` (modeCall): an answer of dst's size is already in them
+  if (out !== intoView) dst.data.set(out as Uint8Array);
   return true;
+}
+
+// dst's bytes as the last call's `into`, so its answer is copied once, from the module's memory into dst
+let intoView: Uint8Array | null = null;
+/** wasm.call with the answer going straight into dst's bytes (DecodeOptions.into). */
+function modeCall(op: number, input: unknown[], dst: Raster): unknown {
+  intoView = u8(dst.data);
+  return wasm.call(op, input, { into: intoView });
 }
 
 /** Bitmap › 50% Threshold: black below mid grey, white from it. */
 export function bitmapThreshold(src: Raster, dst: Raster): void {
-  if (routable(src, dst) && take(wasm.call(3601, [u8(src.data), u8(dst.data), src.width, src.height, 0]), dst)) return;
+  if (routable(src, dst) && take(modeCall(3601, [u8(src.data), u8(dst.data), src.width, src.height, 0], dst), dst)) return;
   bitmapThresholdTs(src, dst);
 }
 
@@ -39,7 +48,7 @@ export function bitmapThresholdTs(src: Raster, dst: Raster): void {
 
 /** Bitmap › Pattern Dither: a 4×4 ordered pattern of black and white dots. */
 export function bitmapPattern(src: Raster, dst: Raster): void {
-  if (routable(src, dst) && take(wasm.call(3601, [u8(src.data), u8(dst.data), src.width, src.height, 1]), dst)) return;
+  if (routable(src, dst) && take(modeCall(3601, [u8(src.data), u8(dst.data), src.width, src.height, 1], dst), dst)) return;
   bitmapPatternTs(src, dst);
 }
 
@@ -50,7 +59,7 @@ export function bitmapPatternTs(src: Raster, dst: Raster): void {
 
 /** Bitmap › Diffusion Dither: the error of each pixel is spread on the ones after it (Floyd–Steinberg). */
 export function bitmapDiffusion(src: Raster, dst: Raster): void {
-  if (routable(src, dst) && take(wasm.call(3601, [u8(src.data), u8(dst.data), src.width, src.height, 2]), dst)) return;
+  if (routable(src, dst) && take(modeCall(3601, [u8(src.data), u8(dst.data), src.width, src.height, 2], dst), dst)) return;
   bitmapDiffusionTs(src, dst);
 }
 
@@ -84,7 +93,7 @@ export function bitmapDiffusionTs(src: Raster, dst: Raster): void {
  * inch, turned by `angle` degrees) holds a dot (round) or a bar (line) as dark as the picture is there.
  */
 export function bitmapHalftone(src: Raster, dst: Raster, frequency: number, angle: number, shape: "round" | "line", dpi: number): void {
-  if (routable(src, dst) && take(wasm.call(3602, [u8(src.data), u8(dst.data), src.width, src.height, frequency, angle, shape === "round" ? 0 : 1, dpi]), dst)) return;
+  if (routable(src, dst) && take(modeCall(3602, [u8(src.data), u8(dst.data), src.width, src.height, frequency, angle, shape === "round" ? 0 : 1, dpi], dst), dst)) return;
   bitmapHalftoneTs(src, dst, frequency, angle, shape, dpi);
 }
 
@@ -230,7 +239,7 @@ export function indexedColor(src: Raster, dst: Raster, palette: PaletteKind, col
   if (Number.isFinite(colors) && routable(src, dst)) {
     const code = palette === "local" ? 0 : palette === "web" ? 1 : 2;
     const dcode = dither === "diffusion" ? 1 : dither === "pattern" ? 2 : 0;
-    if (take(wasm.call(3603, [u8(src.data), u8(dst.data), src.width, src.height, code, colors, dcode, amount]), dst)) return;
+    if (take(modeCall(3603, [u8(src.data), u8(dst.data), src.width, src.height, code, colors, dcode, amount], dst), dst)) return;
   }
   indexedColorTs(src, dst, palette, colors, dither, amount);
 }

@@ -52,8 +52,7 @@ fn set_grey(out: &mut [u8], p: usize, v: f64) {
 }
 
 /// Bitmap's threshold-like methods (paintBlackWhite) and Floyd–Steinberg diffusion.
-pub fn bitmap(s: &[u8], dst: &[u8], w: usize, h: usize, kind: u32) -> Vec<u8> {
-    let mut out = dst.to_vec();
+pub fn bitmap(s: &[u8], mut out: Vec<u8>, w: usize, h: usize, kind: u32) -> Vec<u8> {
     if kind == 2 {
         diffusion(s, &mut out, w, h);
         return out;
@@ -111,8 +110,7 @@ fn add_f32(lum: &mut [f32], q: usize, v: f64) {
 }
 
 /// Halftone Screen: each cell of the screen holds a dot (round) or a bar (line) as dark as the picture is there.
-pub fn halftone(s: &[u8], dst: &[u8], w: usize, h: usize, frequency: f64, angle: f64, round: bool, dpi: f64) -> Vec<u8> {
-    let mut out = dst.to_vec();
+pub fn halftone(s: &[u8], mut out: Vec<u8>, w: usize, h: usize, frequency: f64, angle: f64, round: bool, dpi: f64) -> Vec<u8> {
     let cell = js::max(1.0, dpi / js::max(0.1, frequency));
     let a = angle * std::f64::consts::PI / 180.0;
     let ca = js::cos(a);
@@ -227,8 +225,7 @@ fn nearest(pal: &[[f64; 3]], r: f64, g: f64, b: f64) -> [f64; 3] {
 }
 
 /// Indexed Color: the picture reduced to `colors` colours from a palette, dithered as chosen.
-pub fn indexed(s: &[u8], dst: &[u8], w: usize, h: usize, palette: u32, colors: f64, dither: u32, amount: f64) -> Vec<u8> {
-    let mut out = dst.to_vec();
+pub fn indexed(s: &[u8], mut out: Vec<u8>, w: usize, h: usize, palette: u32, colors: f64, dither: u32, amount: f64) -> Vec<u8> {
     let nf = clamp(js::round(colors), 2.0, 256.0);
     let n = nf as usize;
     let pal = if palette == 0 { median_cut(s, w * h, n) } else { Vec::new() };
@@ -322,9 +319,10 @@ fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
 }
 
-pub fn call(own: u32, input: Value) -> Result<Value, String> {
+pub fn call(own: u32, mut input: Value) -> Result<Value, String> {
+    // the destination's bytes are taken over (its alpha and anything a pass leaves are kept), not copied: the answer is them
+    let dst = crate::paint_basic::take_bytes(&mut input, 1)?;
     let s = bytes_of(input.at(0))?;
-    let dst = bytes_of(input.at(1))?;
     let w = num(input.at(2)) as usize;
     let h = num(input.at(3)) as usize;
     if s.len() != w * h * 4 || dst.len() != s.len() {
