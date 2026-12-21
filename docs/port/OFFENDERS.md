@@ -1,0 +1,44 @@
+# Weak points: the main offenders
+
+The ledger's Weak points are the ported functions that run slower in Rust than they did in TypeScript (or haven't been measured level yet). This page sorts them by cause, so one fix can close a whole family. The index in [README.md](README.md) counts what is left in each section.
+
+## Resolved means
+
+A bullet is resolved, and leaves its section's Weak points, when one of these holds:
+
+- The routed call is level (within 10%) with the TypeScript, or faster, measured again on the bullet's own input.
+- The gap is within the bridge floor: at most 50 ns a call more than the TypeScript, for a call made at most once per pointer move, dialog or command (not thousands per frame).
+
+The new numbers then go on the line the bullet belongs to.
+
+## The count on 2026-12-21: 134 bullets
+
+| Cause | Bullets | What it costs | The fix |
+|---|--:|---|---|
+| A tiny call pays the general crossing | 39 | about 190 ns per call (encode, copy, Rust Value decode, encode the answer, JS decode) around a sum of 5 to 50 ns | **the fast lane** (below): about 30 ns per call |
+| Objects handed back | 21 | the answer comes back as Values, then is rebuilt into JS objects (faces, frames, points) | flat number answers, with the caller reading them or building only what it needs |
+| A big array crosses for little work | 33 | a copy of 1,000 to 1,000,000 numbers in or out around a loop of a few operations each | write the input straight into the module (`wasm.room`), keep data resident between calls, batch, or answer a count or view instead of a copy |
+| Already faster or level | 25 | nothing | move the numbers to their lines and delete the bullet |
+| Other | 16 | algorithm, engine or TypeScript-side costs (see below) | one at a time |
+
+### The fast lane (format, 2026-12-21): the quick win in existing code
+
+One change in the bridge (format's `rust/src/wasm.rs` and `src/wasm.ts`) fixes the biggest family. Numbers cross through one f64 buffer kept in the module: no message, no Value, and no allocation once the buffer is big enough.
+
+On geom's fitDistance, the general call takes 197 ns, the fast lane 31 to 36 ns, and the TypeScript 11 to 13 ns (`web/packages/geom/src/fastLaneWasm.check.ts`).
+
+A crate takes it with a `fast` function in its lib.rs, using the same op numbers and the same Rust maths as its `call`. [RUST.md](../../web/packages/RUST.md) ("The fast lane") has the recipe. Every tiny-call bullet can move to it, which brings each to within the bridge floor.
+
+### Other offenders, one by one
+
+- **vwx op 737 (partUvs)** differs from the TypeScript on a flipped-record mutation (formats.md). This is a correctness bug, not a speed one, and comes first.
+- **Branch writeDocument** (media.md): 153 against 87 ms on 9.9 MB. Snappy compression takes 92 ms in the module; the lever is a faster, bit-identical compressor.
+- **Physical sky** (render.md): 46 against 32 ms. The likely lever is trig-heavy inner loops that call `js::` maths through the engine.
+- **Colour modes diffusion and HSB** (raster.md): `js::max`/`js::min` calls and a Float32 round on every store.
+- **Patch wizard, Compare Cable List, DMX patch** (theatre.md): the time is in TypeScript-side sorting (`localeCompare`), Maps and Sets around a cheap module call.
+- **Vectorworks open, the first export's warm-up, the worksheet cold decode, cold PDF on small sheets** (formats.md): first-call and whole-flow costs, where the TypeScript share or the packing of every record is the lever.
+- **Record graph bullets** (formats.md: record type lookups, splicing, object info, attached records): their values are already in Rust; what's left is the editor's JS objects, which Rust can't hold.
+
+## Teams
+
+The section teams of 2026-12-21 work family by family, with the brief in their report trail. When the index's Weak points column reads 0 everywhere, this page is done.

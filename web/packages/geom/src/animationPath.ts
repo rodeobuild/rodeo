@@ -386,9 +386,13 @@ export function spinPathTs(centre: V3, distance: number, from: number, rise: num
 
 /** How far a camera with view angle `angle` stands from a ball of `radius` to have it fill the view. */
 export function fitDistance(radius: number, angle: number): number {
-  const out = wasm.call(2315, [radius, angle]);
-  return out !== NO_WASM ? (out as number) : fitDistanceTs(radius, angle);
+  FIT_IN[0] = radius;
+  FIT_IN[1] = angle;
+  const out = wasm.fastNumber(2315, FIT_IN);
+  return out !== NO_WASM ? out : fitDistanceTs(radius, angle);
 }
+/** fitDistance's two numbers for the fast lane, kept from call to call. */
+const FIT_IN = new Float64Array(2);
 
 export function fitDistanceTs(radius: number, angle: number): number {
   return (radius / Math.sin(rad(Math.min(MAX_ANGLE, Math.max(MIN_ANGLE, angle))) / 2)) * 1.1;

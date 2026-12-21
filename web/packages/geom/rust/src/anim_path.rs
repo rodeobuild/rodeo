@@ -524,3 +524,15 @@ pub fn call(own: u32, input: &Value) -> R<Value> {
         _ => return Err(format!("no animation path operation {own}")),
     })
 }
+
+/// The fast lane's form of this module's number-only operations (lib.rs `fast`): op 15 fitDistance(radius, angle).
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        15 if input.len() == 2 => {
+            let (radius, angle) = (input[0], input[1]);
+            out.push((radius / js::sin(rad(clamp(angle, MIN_ANGLE, MAX_ANGLE)) / 2.0)) * 1.1);
+            true
+        }
+        _ => false,
+    }
+}
