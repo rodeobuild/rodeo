@@ -180,6 +180,7 @@
 //! 1469: units.ts's hashSpan over many spans at once (branch_merge.rs hash_spans)
 //! 1473: scene3d.ts's placed (scene_place.rs)
 //! 1472: units.ts's renumberNames over the copied records of a write (branch_merge.rs renumber_all)
+//! 1476 holdUnits(key, bytes), 1477 dropUnits(key): the drawings writeDocument (1475) reads, kept in the module (branch_merge.rs)
 
 pub mod affine;
 pub mod edit_free;
@@ -695,7 +696,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         1450 => return wall_rework::call(op, &input),
         1460 | 1461 => return compare_units::call(op, &input),
-        1462 | 1463 | 1469 | 1472 | 1475 => return branch_merge::call(op, &input),
+        1462 | 1463 | 1469 | 1472 | 1475 | 1476 | 1477 => return branch_merge::call(op, &input),
         1464 => return radius_polyline::call(op, &input),
         1466 | 1474 => return turn3d::call(op, &input),
         1470 => return points_box::call(op, &input),

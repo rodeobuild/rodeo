@@ -255,6 +255,19 @@ export function prints(u: Units): Map<string, string> {
 
 /** The op in vwx.wasm that writes a plan (packages/vwx/rust/src/branch_merge.rs write_document, op 1475). */
 const WRITE_DOCUMENT_OP = 1475;
+/** The ops that keep a drawing's units in vwx.wasm between calls (holdUnits and dropUnits, branch_merge.rs). */
+const HOLD_UNITS_OP = 1476;
+const DROP_UNITS_OP = 1477;
+
+let nextUnitsKey = 1;
+/** The key each drawing's units were given, while they are held in the module. */
+const unitsKeyOf = new WeakMap<Units, number>();
+/** The drawings whose units this side has held in the module (a renewal of the module answers -1 and they are held again). */
+const unitsHeld = new WeakSet<Units>();
+/** Lets the module drop a drawing's units when the TypeScript no longer has them (a safety net; the key is never reused). */
+const unitsRegistry = new FinalizationRegistry<number>((key) => {
+  wasm.call(DROP_UNITS_OP, [key]);
+});
 
 /**
  * Writes a drawing from units of up to three drawings, re-addressing those not from home (writeDocumentTs's
@@ -281,8 +294,32 @@ export function writeDocument(plan: WritePlan): Uint8Array {
   }
   const names = plan.names ? [...plan.names] : null;
   const renumber = [...plan.renumber].flat();
-  const out = wasm.call(WRITE_DOCUMENT_OP, [sources.map((u) => u.source), lists, names, renumber]);
-  return out === NO_WASM ? writeDocumentTs(plan) : (out as Uint8Array);
+  // the drawings' units are held in the module (parsed once, not per call): the plan names them by key. A drawing not
+  // yet held is held first; a module that no longer holds one answers -1, and the drawings are held again and asked once more
+  const keys = sources.map(heldUnitsKey);
+  const hold = (i: number): boolean => {
+    if (wasm.call(HOLD_UNITS_OP, [keys[i], sources[i].source]) === NO_WASM) return false;
+    unitsHeld.add(sources[i]);
+    return true;
+  };
+  for (let i = 0; i < sources.length; i++) if (!unitsHeld.has(sources[i]) && !hold(i)) return writeDocumentTs(plan);
+  let out = wasm.call(WRITE_DOCUMENT_OP, [keys, lists, names, renumber]);
+  if (typeof out === "number") {
+    for (let i = 0; i < sources.length; i++) if (!hold(i)) return writeDocumentTs(plan);
+    out = wasm.call(WRITE_DOCUMENT_OP, [keys, lists, names, renumber]);
+  }
+  return out === NO_WASM || typeof out === "number" ? writeDocumentTs(plan) : (out as Uint8Array);
+}
+
+/** The key a drawing's units are held under, given to them on first use. Units are never changed after readUnits. */
+function heldUnitsKey(u: Units): number {
+  let key = unitsKeyOf.get(u);
+  if (key === undefined) {
+    key = nextUnitsKey++;
+    unitsKeyOf.set(u, key);
+    unitsRegistry.register(u, key);
+  }
+  return key;
 }
 
 /**

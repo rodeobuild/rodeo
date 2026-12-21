@@ -6,15 +6,19 @@
 //!        choices: [[key, "ours" | "theirs"], ...] (the TypeScript's Map, with the order it has)
 //!   1463 keepOnly(bytes, keep)                       -> the drawing with only the objects in keep (keep: the keys)
 //!   1472 renumberNamesAll(recs, lens, pairs)         -> the copied records, renumbered (units.ts writeDocument)
-//!   1475 writeDocument(drawings, lists, names, renumber) -> the drawing's bytes (units.ts writeDocument, write_document)
+//!   1475 writeDocument(keys, lists, names, renumber) -> the drawing's bytes (units.ts writeDocument, write_document);
+//!        the drawings are the held units under keys, or -1 when one is not held (the caller holds it and asks again)
+//!   1476 holdUnits(key, bytes)                      -> 1: the drawing's units are parsed once and kept under key
+//!   1477 dropUnits(key)                              -> 1 when they were kept, else 0
 //!
 //! Every stop is the TypeScript's: a reader's message passes as it is, and any other stop is handed to the TypeScript
 //! (to_typescript), which then runs its own body and throws its own error.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 
-use rodeo_format::wasm::to_typescript;
+use rodeo_format::wasm::{self, to_typescript};
 use rodeo_format::{Obj, Value};
 
 use crate::attrs::ATTR_END;
@@ -45,6 +49,13 @@ impl Hasher for MulHasher {
 }
 
 pub type RenumMap = HashMap<u64, u64, BuildHasherDefault<MulHasher>>;
+
+thread_local! {
+    /// The units of the drawings writeDocument takes from, parsed once and kept between calls (the held-ground pattern,
+    /// site's held_ground.rs). Keyed by the TypeScript's Units object, which is never changed after it is split, so a
+    /// kept copy never goes stale; a key is never reused, so a module that lost one can only answer "not held".
+    static HELD_UNITS: RefCell<HashMap<u64, Units>> = RefCell::new(HashMap::new());
+}
 
 type R<T> = Result<T, String>;
 
@@ -1137,16 +1148,59 @@ pub(crate) fn hash_spans_room(at: usize, total: usize, lens: &[f64], spans: &[f6
 /// `input[0]` the drawings (index 0 is home), `input[1]` each list key with its units as (key, index of the drawing),
 /// `input[2]` the name table's (index, name) entries or null (keep home's record), `input[3]` the renumber map's
 /// (from, to) pairs end to end. Each drawing is split again here, as the TypeScript split it, and written by write_document.
-fn write_document_op(input: &Value) -> R<Vec<u8>> {
+fn write_document_op(input: &Value) -> R<Value> {
     let not_bytes = || to_typescript("a plan that does not hold drawings' bytes is the TypeScript's to report");
-    let srcs = input.at(0).as_arr().ok_or_else(not_bytes)?;
-    let mut units: Vec<Units> = Vec::with_capacity(srcs.len());
-    for s in srcs {
-        units.push(read_units(s.as_bytes().ok_or_else(not_bytes)?)?);
-    }
-    if units.is_empty() {
+    let keys = input.at(0).nums().ok_or_else(not_bytes)?;
+    if keys.is_empty() {
         return Err(to_typescript("a plan with no drawing is the TypeScript's to report"));
     }
+    HELD_UNITS.with(|h| {
+        let h = h.borrow();
+        let mut units: Vec<&Units> = Vec::with_capacity(keys.len());
+        for &k in &keys {
+            match h.get(&key_of(k)?) {
+                Some(u) => units.push(u),
+                None => return Ok(Value::Num(-1.0)),
+            }
+        }
+        write_document_held(input, &units).map(Value::Bytes)
+    })
+}
+
+/// A held key from the TypeScript: a whole number.
+fn key_of(k: f64) -> R<u64> {
+    if k >= 0.0 && k.fract() == 0.0 && k < 9007199254740992.0 {
+        Ok(k as u64)
+    } else {
+        Err(to_typescript("a held key that is not a whole number"))
+    }
+}
+
+/// holdUnits (op 1476): parses the drawing's bytes once and keeps its units under key, replacing what was kept there.
+fn hold_units(input: &Value) -> R<Value> {
+    let key = key_of(input.at(0).as_f64().ok_or_else(|| to_typescript("a held key that is not a number"))?)?;
+    let bytes = input.at(1).as_bytes().ok_or_else(|| to_typescript("a drawing that is not bytes is the TypeScript's to read"))?;
+    let units = read_units(bytes).map_err(|_| to_typescript("a drawing the reader stops on is the TypeScript's to report"))?;
+    let fresh = HELD_UNITS.with(|h| h.borrow_mut().insert(key, units).is_none());
+    if fresh {
+        wasm::hold(1);
+    }
+    Ok(Value::Num(1.0))
+}
+
+/// dropUnits (op 1477): lets the units under key go. Answer 1 when they were kept, else 0.
+fn drop_units(input: &Value) -> R<Value> {
+    let key = key_of(input.at(0).as_f64().ok_or_else(|| to_typescript("a held key that is not a number"))?)?;
+    let gone = HELD_UNITS.with(|h| h.borrow_mut().remove(&key).is_some());
+    if gone {
+        wasm::release(1);
+    }
+    Ok(Value::Num(if gone { 1.0 } else { 0.0 }))
+}
+
+/// The plan of input[1..3] over the held drawings `units` (index 0 is home), written by write_document.
+fn write_document_held(input: &Value, units: &[&Units]) -> R<Vec<u8>> {
+    let not_bytes = || to_typescript("a plan that does not hold drawings' bytes is the TypeScript's to report");
     let mut lists: HashMap<String, Vec<Placed>> = HashMap::new();
     let list_entries: &[Value] = input.at(1).as_arr().unwrap_or(&[]);
     for entry in list_entries {
@@ -1158,7 +1212,7 @@ fn write_document_op(input: &Value) -> R<Vec<u8>> {
             let e = it.as_arr().ok_or_else(not_bytes)?;
             let unit_key = e.first().and_then(Value::as_str).ok_or_else(not_bytes)?;
             let i = e.get(1).and_then(Value::as_f64).ok_or_else(not_bytes)?;
-            let from = units.get(i as usize).ok_or_else(not_bytes)?;
+            let from: &Units = units.get(i as usize).copied().ok_or_else(not_bytes)?;
             list.push(Placed { key: unit_key.to_string(), from });
         }
         lists.insert(key.to_string(), list);
@@ -1178,7 +1232,7 @@ fn write_document_op(input: &Value) -> R<Vec<u8>> {
     };
     let pairs = input.at(3).nums().unwrap_or_default();
     let renumber: RenumMap = pairs.chunks_exact(2).map(|p| (p[0] as u64, p[1] as u64)).collect();
-    write_document(&Plan { home: &units[0], lists, names, renumber })
+    write_document(&Plan { home: units[0], lists, names, renumber })
 }
 
 pub fn call(op: u32, input: &Value) -> R<Value> {
@@ -1212,7 +1266,9 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             renumber_all_room(at, total, &lens, &pairs)?;
             Ok(Value::Null)
         }
-        1475 => Ok(Value::Bytes(write_document_op(input)?)),
+        1475 => write_document_op(input),
+        1476 => hold_units(input),
+        1477 => drop_units(input),
         1463 => {
             let u = bytes(0)?;
             let keep = read_keep(input.at(1))?;
