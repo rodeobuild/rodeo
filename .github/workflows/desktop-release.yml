@@ -1,12 +1,14 @@
 # Builds the Rodeo desktop installers (desktop/, a Tauri 2 app) and attaches them to a GitHub Release.
+# The nightly release (desktop-nightly.yml) does the steps below by itself each night the app changed.
 # To release: bump "version" in desktop/package.json, desktop/src-tauri/tauri.conf.json and the [package]
 # version in desktop/src-tauri/Cargo.toml, commit that to main, then tag that commit and push the tag:
 #   git tag desktop-v0.1.0 && git push origin desktop-v0.1.0
 # The tag must be "desktop-v" plus that version, and the three version fields must agree, or the run stops
 # before anything is built.
 #
-# A manual run (Actions > Desktop release > Run workflow) builds all three platforms and keeps the installers
-# as workflow artifacts under the default retention. It creates no release.
+# A manual run (Actions > Desktop release > Run workflow) on a branch builds all three platforms and keeps the
+# installers as workflow artifacts under the default retention. It creates no release. Run on a desktop-v* tag
+# (what the nightly release, desktop-nightly.yml, does), it releases as a tag push would.
 #
 # Builds are UNSIGNED until the signing secrets exist (see desktop/SIGNING.md). What users see meanwhile:
 #   macOS: the app is ad-hoc signed, which Apple Silicon needs to run at all, but Gatekeeper still blocks the
@@ -50,7 +52,7 @@ jobs:
       - name: The version fields agree, and on a tag the tag matches them
         id: version
         env:
-          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
@@ -65,7 +67,8 @@ jobs:
             echo "::error::Versions differ: package.json $pkg, tauri.conf.json $conf, Cargo.toml $cargo"
             exit 1
           fi
-          if [ "$EVENT" = "push" ]; then
+          # a tag push, or a run started on a tag (the nightly release)
+          if [ "${REF#refs/tags/}" != "$REF" ]; then
             want="desktop-v$pkg"
             if [ "$TAG" != "$want" ]; then
               echo "::error::The tag is $TAG but the version is $pkg, so the tag must be $want"
@@ -374,6 +377,12 @@ jobs:
       TAG: ${{ github.ref_name }}
       VERSION: ${{ needs.check.outputs.version }}
     steps:
+      # the history, for the list of changes since the release before (desktop/scripts/release-version.mjs)
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - uses: actions/download-artifact@v8
         with:
           pattern: rodeo-desktop-*
@@ -438,6 +447,14 @@ jobs:
 
           {
             printf 'Rodeo desktop %s: the whole editor in one installer. It works with the network off, and there is no account.\n\n' "$VERSION"
+            # what changed since the release before this one, by the commits' Conventional Commits types
+            prev=$(git tag --list 'desktop-v*' --sort=-v:refname | grep -vxF "$TAG" | head -n 1 || true)
+            if [ -n "$prev" ]; then
+              changes=$(node desktop/scripts/release-version.mjs notes "$prev" "$TAG")
+              if [ -n "$changes" ]; then
+                printf 'Changes since %s:\n\n%s\n\n' "${prev#desktop-v}" "$changes"
+              fi
+            fi
             printf 'Files:\n'
             for f in $(find dist -maxdepth 1 -type f -printf '%f\n' | sort); do
               case "$f" in

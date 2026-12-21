@@ -1,0 +1,96 @@
+# Every night, a desktop release when something in the app changed since the last one.
+#
+# desktop/scripts/release-version.mjs looks at the commits on main since the highest desktop-v* tag that touch
+# the editor or the desktop shell (web/ and desktop/, without checks, scripts, tests and notes). With none,
+# nothing happens. Otherwise it picks the next version from their messages (Conventional Commits, CLAUDE.md):
+# a breaking change bumps the minor while the version is 0.x (the major from 1.0), a feat the minor, anything
+# else the patch. The bump is committed to main as "chore(release): desktop <version> [skip ci]" ([skip ci]
+# keeps Coolify from redeploying the site and Actions from running push workflows for it), tagged
+# desktop-v<version>, and Desktop release (desktop-release.yml) is started on the tag, which builds and
+# publishes it as a tag push would. A tag pushed with the workflow's own token starts no workflow by itself,
+# hence the explicit start.
+#
+# A manual run (Actions > Desktop nightly > Run workflow) does the same now. A release made by hand (bump,
+# tag, push the tag) still works; the next night counts from it.
+name: Desktop nightly
+
+on:
+  schedule:
+    # 02:17 UTC, off the hour when scheduled runs queue
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: desktop-nightly
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          # every commit and tag, to find the last release and what came after it
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Bump, tag and push when the app changed
+        id: bump
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          next=""
+          # main can move while this runs: start again from it, up to three times
+          for attempt in 1 2 3; do
+            git fetch --quiet --tags origin main
+            git reset --quiet --hard origin/main
+            plan=$(node desktop/scripts/release-version.mjs plan)
+            echo "Plan: $plan"
+            next=$(printf '%s' "$plan" | node -e 'const p = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(p.next ?? "")')
+            if [ -z "$next" ]; then
+              last=$(printf '%s' "$plan" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8")).last))')
+              echo "Nothing in the app changed since $last: no release tonight." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if git rev-parse -q --verify "refs/tags/desktop-v$next" > /dev/null; then
+              echo "::error::desktop-v$next already exists, but the commits after the last tag ask for it"
+              exit 1
+            fi
+            node desktop/scripts/release-version.mjs apply "$next"
+            git commit --quiet -am "chore(release): desktop $next [skip ci]"
+            git tag "desktop-v$next"
+            if git push --atomic origin HEAD:main "desktop-v$next"; then
+              echo "next=$next" >> "$GITHUB_OUTPUT"
+              echo "Tagged desktop-v$next: $plan" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::warning::The push was refused (main moved?), attempt $attempt of 3"
+            git tag -d "desktop-v$next"
+          done
+          echo "::error::Could not push the version bump to main"
+          exit 1
+
+      - name: Start Desktop release on the tag
+        if: steps.bump.outputs.next != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NEXT: ${{ steps.bump.outputs.next }}
+        run: |
+          set -eu
+          gh workflow run desktop-release.yml --ref "desktop-v$NEXT"
+          echo "Started Desktop release for desktop-v$NEXT" >> "$GITHUB_STEP_SUMMARY"
