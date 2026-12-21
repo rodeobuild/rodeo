@@ -200,9 +200,10 @@ another layout again (§1.3). "3 of 3" below means every one of the three
 files.
 
 **Container** (3 of 3). The header up to 0x94 is §1's; the saved-with version
-is at 0x0c as there, and the byte at 0x45 is its major number (21; also 13,
-26 and 29 in files of those versions). The settings block is 0x8a8 bytes
-(2013: 0x880, 2018+: 0x9e0). The **body is the record stream itself,
+is at 0x0c as there, and the format number 186 is at 0x36. The major number is at 0x46, not
+0x45: 21 in the four public 2016 saves (0x45 is 0 there; 13, 26 and 29 are the other years' values
+FORMAT cites, not re-measured). The settings block's units are at 0x190 (§1.2 below). The settings block is 0x8a8 bytes
+(2013: 0x880, 2018+: 0x9e0). Measured on the public 2016 saves (21.0.0 to 21.0.3; the circle save is build 278524): the pointers' high halves are nonzero (process addresses), which the reader drops and a 2016 writer cannot restore. The **body is the record stream itself,
 uncompressed**, as in 2013: walking the sizes from the body's start lands
 exactly on the end of the file.
 
@@ -275,6 +276,8 @@ these differences:
   have 2013's length) or once two pointers are narrowed. Any other is left
   out, with what it holds. A dimension keeps only its attributes and plan
   box, as in §1.1.
+
+Writing (write2016.ts, `writeFor2016`) inverts these: the 2018+ header's first 0x38 bytes, the body narrowed back to 2013 and its pointers widened to 64 bits, a class 4 bytes longer (its four new bytes are zero: where they sit is still not known), and the settings block of a 2016 save with the units rewritten. Round trip on the four saves: classes, layers, texts and groups differ only where the reader keeps no bytes; line types (96), dash tables (30), dimensions and viewports are not written.
 
 A drawing read this way is marked converted (`DocumentInfo.converted`): it
 opens without its file handle, so saving writes a new 2018+ file and the
