@@ -11,6 +11,7 @@
 //! module 33 the align and distribute maths (ops 3301 alignAxis, 3302 distributeAxis, align_distribute.rs).
 //! module 34 the Scale Objects maths (op 3401 scaleAbout, 3402 distanceFactor, scale_objects.rs).
 //! module 35 the revision cloud outline (op 3501 cloudOutline, cloud.rs).
+//! module 36 the freehand stroke simplification (op 3601 simplifyPath, freehand.rs).
 
 pub mod align;
 pub mod analysis;
@@ -59,6 +60,7 @@ pub mod conductor;
 pub mod align_distribute;
 pub mod scale_objects;
 pub mod cloud;
+pub mod freehand;
 pub mod dimension_layout;
 pub mod tool_hits;
 pub mod lisp_commands;
@@ -116,6 +118,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         33 => align_distribute::call(own, &input),
         34 => scale_objects::call(own, &input),
         35 => cloud::call(own, &input),
+        36 => freehand::call(own, &input),
         28 => lisp_commands::call(own, input),
         40 => mesh_pick::call(own, input),
         85 => model_build::call(own, input),
