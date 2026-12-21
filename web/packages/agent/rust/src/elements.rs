@@ -4,9 +4,9 @@
 
 use crate::build::{ccw_loop, circle, is_num, is_simple, nums_n, signed_area, P};
 use crate::solids::{fmt, loft, mesh_of, polygon_of, prism_of, rect_around, Rd, Shape, Unit};
-use crate::walls::{clamp, door_in, fbox, fprofile, lit, meet, padd, part, path_of, pdist, pdot, pleft, pmul, pp, psub, punit, run_piece, tx, wall_runs, window_in, Em, Frame, Hole, Txt};
+use crate::walls::{clamp, door_in, fbox, fprofile, lit, meet, padd, part, path_of, path_rules, pdist, pdot, pleft, pmul, pp, psub, punit, run_piece, tx, wall_runs, window_in, Cur, Em, Frame, Hole, Txt};
 use rodeo_format::js;
-use rodeo_format::{Obj, Value};
+use rodeo_format::Value;
 
 type V3 = [f64; 3];
 
@@ -20,8 +20,8 @@ fn own(em: &mut Em, name: Option<&str>, base: &str) -> Txt {
 
 /// The reply: the fields read, and the events.
 fn finish(em: Em, rd: &Rd) -> Value {
-    let used: Vec<Value> = rd.used.iter().skip(1).map(|k| Value::Str(k.clone())).collect();
-    Obj::new().set("used", Value::Arr(used)).set("events", Value::Arr(em.ev)).into()
+    let used: Vec<String> = rd.used.iter().skip(1).cloned().collect();
+    em.reply(&used)
 }
 
 /// The inputs every element here takes: where, spec, the element's name (or null), and the base name.
@@ -377,6 +377,70 @@ fn hedge(input: &Value) -> Result<Value, String> {
         em.add("Planting", label.clone(), color.as_str(), prism_of(&run_piece(run, width, f64::NEG_INFINITY, f64::INFINITY), base, base + height), g.as_ref(), None);
     }
     Ok(finish(em, &rd))
+}
+
+/// The hedge on the fast lane (op 610 with flat input; build.ts's hedgeFlat writes the input): the element's name (text,
+/// 0 length for none), its colour (text, 0 for none), closed (NaN absent, 0 or 1), width, height and base (NaN absent),
+/// then the path: its point count and each point's x and y. The same rules as hedge() (the same runs, the same parts,
+/// read in the same order), on the numbers; None where the input is not as written, or a value would fail (the
+/// TypeScript then runs the general call, which makes the message).
+pub(crate) fn hedge_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
+    // input[0] is how many numbers follow it (the TypeScript's buffer may be longer than what it wrote)
+    let Some(&total) = input.first() else { return false };
+    let Some(body) = input.get(1..).and_then(|b| b.get(..total as usize)) else { return false };
+    let mut c = Cur::new(body);
+    let Some(name) = c.text() else { return false };
+    let Some(color_in) = c.text() else { return false };
+    let Some(closed_in) = c.num() else { return false };
+    let (Some(width_in), Some(height_in), Some(base_in)) = (c.num(), c.num(), c.num()) else { return false };
+    let Some(n) = c.count() else { return false };
+    let mut raw: Vec<P> = Vec::with_capacity(n);
+    for _ in 0..n {
+        let (Some(x), Some(y)) = (c.num(), c.num()) else { return false };
+        raw.push(P { x, y });
+    }
+    if !c.done() {
+        return false;
+    }
+    // Rd::num's ranges (width 50 to 10000, height 50 to 20000, base -100000 to 100000), the defaults when absent
+    let width = if width_in.is_nan() { 600.0 } else { width_in };
+    let height = if height_in.is_nan() { 1500.0 } else { height_in };
+    let base = if base_in.is_nan() { 0.0 } else { base_in };
+    if !(50.0..=10_000.0).contains(&width) || !(50.0..=20_000.0).contains(&height) || !(-100_000.0..=100_000.0).contains(&base) {
+        return false;
+    }
+    // Rd::color: a "#rgb" or "#rrggbb" colour, lower case, the short form expanded
+    let color = match color_in {
+        None => "#3f6b2e".to_string(),
+        Some(s) => {
+            let body = s.strip_prefix('#').filter(|b| (b.len() == 3 || b.len() == 6) && b.chars().all(|c| c.is_ascii_hexdigit()));
+            let Some(body) = body else { return false };
+            let h = body.to_ascii_lowercase();
+            if h.len() == 3 {
+                let cs: Vec<char> = h.chars().collect();
+                format!("#{}{}{}{}{}{}", cs[0], cs[0], cs[1], cs[1], cs[2], cs[2])
+            } else {
+                format!("#{h}")
+            }
+        }
+    };
+    let (path, closed, enough) = path_rules(&raw, !closed_in.is_nan() && closed_in != 0.0);
+    if !enough {
+        return false;
+    }
+    let mut em = Em::new();
+    let label = match name {
+        Some(s) => lit(&s),
+        None => em.next("Hedge"),
+    };
+    let (runs, _) = wall_runs(&path, closed, width);
+    let g = if runs.len() > 1 { Some(em.group(&label)) } else { None };
+    for run in &runs {
+        em.add("Planting", label.clone(), color.as_str(), prism_of(&run_piece(run, width, f64::NEG_INFINITY, f64::INFINITY), base, base + height), g.as_ref(), None);
+    }
+    let used: Vec<String> = ["path", "closed", "width", "height", "base", "color"].iter().map(|s| s.to_string()).collect();
+    out.extend(em.flat(&used));
+    true
 }
 
 /// buildFence: posts and panels (or pickets, or rails) along a path, with the posts at the ends.

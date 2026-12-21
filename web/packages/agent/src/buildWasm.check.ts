@@ -983,8 +983,9 @@ for (const [i, t] of ROOF_TYPICAL.entries()) {
 console.log(`roofs ${roofCases} cases, with parts ${roofWithParts}`);
 // the roof is routed: operation 614 answers strictly (no fallback to TypeScript) for the hip roof with its dormer
 {
-  const routed = wasm.strict(614, ["element 1 (roof)", ROOF_TYPICAL[1], null]) as { events?: unknown[] };
-  if (!Array.isArray(routed.events) || routed.events.length === 0) {
+  // the answer is the flat Float64Array (walls.rs, Em::flat): the fields read, then the events
+  const routed = wasm.strict(614, ["element 1 (roof)", ROOF_TYPICAL[1], null]) as Float64Array;
+  if (!(routed instanceof Float64Array) || routed.length < 2) {
     failures++;
     console.log("FAIL roof operation 614 did not answer");
   }

@@ -1009,24 +1009,64 @@ interface Placed {
   sill: number;
 }
 
-/** One step of walls in Rust (build operation 604): a name from the output's counter, a group key, a part, or a note. */
-type BuildEvent =
-  | { e: "next"; base: string }
-  | { e: "group"; label: Piece[] }
-  | { e: "add"; cat: string; name: Piece[]; color: string; shape: Shape | null; group: Piece[] | null; opacity: number | null }
-  | { e: "note"; text: Piece[] };
-/** Text from the module: strings, and numbers standing for the result of an earlier next or group event. */
-type Piece = string | number;
-
-/** Replays the module's events onto the output, in order, so its counters and groups come out as the TypeScript's would. */
-function replay(events: readonly BuildEvent[], out: Out): void {
+/**
+ * Replays the module's flat answer for an element (walls.rs, Em::flat) onto the output, in order: the fields it read are
+ * marked on the reader, and its names, counters and groups come out as the TypeScript's would (a name is its pieces,
+ * the slots being the results of the earlier next and group events, in order).
+ */
+function replayFlat(f: ArrayLike<number>, r: Reader, out: Out): void {
+  let at = 0;
+  const str = (): string => {
+    const n = f[at++]!;
+    let s = "";
+    for (let i = 0; i < n; i++) s += String.fromCharCode(f[at++]!);
+    return s;
+  };
   const slots: string[] = [];
-  const text = (t: readonly Piece[]): string => t.map((p) => (typeof p === "number" ? slots[p] : p)).join("");
-  for (const ev of events) {
-    if (ev.e === "next") slots.push(out.next(ev.base));
-    else if (ev.e === "group") slots.push(out.group(text(ev.label)));
-    else if (ev.e === "add") out.add(ev.cat, text(ev.name), ev.color, ev.shape, ev.group ? text(ev.group) : undefined, ev.opacity ?? undefined);
-    else out.note(text(ev.text));
+  const txt = (): string => {
+    const n = f[at++]!;
+    let s = "";
+    for (let i = 0; i < n; i++) s += f[at++] === 0 ? str() : slots[f[at++]!];
+    return s;
+  };
+  const shape = (): Shape | null => {
+    const k = f[at++];
+    if (k === 0) return null;
+    if (k === 1) {
+      const n = f[at++]!;
+      const outline: Pt[] = [];
+      for (let i = 0; i < n; i++) {
+        const x = f[at++]!;
+        outline.push({ x, y: f[at++]! });
+      }
+      const z0 = f[at++]!;
+      const z1 = f[at++]!;
+      return { kind: "prism", outline, z0, z1 };
+    }
+    const nf = f[at++]!;
+    const faces: number[][] = [];
+    for (let i = 0; i < nf; i++) {
+      const m = f[at++]!;
+      const face: number[] = [];
+      for (let j = 0; j < m; j++) face.push(f[at++]!);
+      faces.push(face);
+    }
+    return { kind: "mesh", faces };
+  };
+  for (let n = f[at++]!; n > 0; n--) r.raw(str());
+  for (let n = f[at++]!; n > 0; n--) {
+    const k = f[at++];
+    if (k === 1) slots.push(out.next(str()));
+    else if (k === 2) slots.push(out.group(txt()));
+    else if (k === 3) {
+      const cat = str();
+      const name = txt();
+      const color = str();
+      const sh = shape();
+      const group = f[at++] === 1 ? txt() : undefined;
+      const opacity = f[at++] === 1 ? f[at++]! : undefined;
+      out.add(cat, name, color, sh, group, opacity);
+    } else out.note(txt());
   }
 }
 
@@ -1034,9 +1074,7 @@ function replay(events: readonly BuildEvent[], out: Out): void {
 function buildWalls(r: Reader, out: Out): void {
   const res = wasm.call(604, [r.where, r.spec, out.name ?? null]);
   if (res === NO_WASM) return buildWallsTs(r, out);
-  const { used, events } = res as { used: string[]; events: BuildEvent[] };
-  for (const key of used) r.raw(key);
-  replay(events, out);
+  replayFlat(res as Float64Array, r, out);
 }
 
 /** buildWalls' TypeScript body. */
@@ -1432,9 +1470,7 @@ function doorIn(q: Reader, hole: Hole, out: Out): void {
 function buildOpening(r: Reader, out: Out, door: boolean): void {
   const res = wasm.call(606, [r.where, r.spec, out.name ?? null, door ? "Door" : "Window"]);
   if (res === NO_WASM) return buildOpeningTs(r, out, door);
-  const { used, events } = res as { used: string[]; events: BuildEvent[] };
-  for (const key of used) r.raw(key);
-  replay(events, out);
+  replayFlat(res as Float64Array, r, out);
 }
 
 /** buildOpening's TypeScript body: placed by at and facing (or angle), or by a and b. */
@@ -1723,9 +1759,7 @@ type RoofStyle = (typeof ROOF_STYLES)[number];
 function buildRoof(r: Reader, out: Out): void {
   const res = wasm.call(614, [r.where, r.spec, out.name ?? null]);
   if (res === NO_WASM) return buildRoofTs(r, out);
-  const { used, events } = res as { used: string[]; events: BuildEvent[] };
-  for (const key of used) r.raw(key);
-  replay(events, out);
+  replayFlat(res as Float64Array, r, out);
 }
 
 /** buildRoof's TypeScript body. */
@@ -2097,9 +2131,7 @@ function polygonOf(r: Reader, key: string): Pt[] {
 function buildSlab(r: Reader, out: Out, floor: boolean): void {
   const res = wasm.call(605, [r.where, r.spec, out.name ?? null, floor ? "Floor" : "Slab"]);
   if (res === NO_WASM) return buildSlabTs(r, out, floor);
-  const { used, events } = res as { used: string[]; events: BuildEvent[] };
-  for (const key of used) r.raw(key);
-  replay(events, out);
+  replayFlat(res as Float64Array, r, out);
 }
 
 /** buildSlab's TypeScript body. */
@@ -2115,9 +2147,7 @@ function buildSlabTs(r: Reader, out: Out, floor: boolean): void {
 function buildChimney(r: Reader, out: Out): void {
   const res = wasm.call(608, [r.where, r.spec, out.name ?? null, "Chimney"]);
   if (res === NO_WASM) return buildChimneyTs(r, out);
-  const { used, events } = res as { used: string[]; events: BuildEvent[] };
-  for (const key of used) r.raw(key);
-  replay(events, out);
+  replayFlat(res as Float64Array, r, out);
 }
 
 /** buildChimney's TypeScript body. */
@@ -2174,9 +2204,7 @@ function buildChimneyTs(r: Reader, out: Out): void {
 function buildSteps(r: Reader, out: Out): void {
   const res = wasm.call(607, [r.where, r.spec, out.name ?? null, "Steps"]);
   if (res === NO_WASM) return buildStepsTs(r, out);
-  const { used, events } = res as { used: string[]; events: BuildEvent[] };
-  for (const key of used) r.raw(key);
-  replay(events, out);
+  replayFlat(res as Float64Array, r, out);
 }
 
 /** buildSteps' TypeScript body. */
@@ -2219,9 +2247,7 @@ const SURFACES: Record<SurfaceKind, { color: string; top: number; thickness: num
 function buildSurface(r: Reader, out: Out, kind: SurfaceKind): void {
   const res = wasm.call(609, [r.where, r.spec, out.name ?? null, kind]);
   if (res === NO_WASM) return buildSurfaceTs(r, out, kind);
-  const { used, events } = res as { used: string[]; events: BuildEvent[] };
-  for (const key of used) r.raw(key);
-  replay(events, out);
+  replayFlat(res as Float64Array, r, out);
 }
 
 /** buildSurface's TypeScript body. */
@@ -2270,13 +2296,79 @@ function buildSurfaceTs(r: Reader, out: Out, kind: SurfaceKind): void {
   }
 }
 
-/** a hedge: build operation 610, in Rust, marking the fields it read. */
+// the hedge's fast lane (operation 610 on flat numbers, elements.rs hedge_fast): the input it reads, and its answer
+let hedgeIn = new Float64Array(64);
+let hedgeOut = new Float64Array(256);
+const HEDGE_KEYS = new Set(["kind", "name", "category", "group", "path", "closed", "width", "height", "base", "color"]);
+
+/**
+ * Writes a hedge's spec into hedgeIn as hedge_fast reads it: the name and colour as text (length, then units; 0 for
+ * none), closed (NaN for absent, else 0 or 1), width, height and base (NaN for absent), then the path (its point count,
+ * then each point's x and y). Returns the count written, or -1 where the spec holds anything else (a key it does not
+ * know, a value of another kind, text that is empty or not in UTF-16): the general call then reads it, and makes any error.
+ */
+function hedgeFlat(spec: Json, name: string | null | undefined): number {
+  if (!isObj(spec)) return -1;
+  let n = 1; // slot 0 holds how many numbers follow it
+  const put = (x: number): void => {
+    if (n === hedgeIn.length) {
+      const g = new Float64Array(n * 2);
+      g.set(hedgeIn);
+      hedgeIn = g;
+    }
+    hedgeIn[n++] = x;
+  };
+  const text = (s: string): boolean => {
+    if (s.length === 0) return false;
+    put(s.length);
+    for (let i = 0; i < s.length; i++) put(s.charCodeAt(i));
+    return true;
+  };
+  const absent = (v: unknown): boolean => v === undefined || v === null;
+  for (const k in spec) if (spec[k] !== undefined && !HEDGE_KEYS.has(k)) return -1;
+  if (name === null || name === undefined) put(0);
+  else if (!text(name)) return -1;
+  const color = spec.color;
+  if (absent(color)) put(0);
+  else if (typeof color !== "string" || !text(color)) return -1;
+  const closed = spec.closed;
+  if (absent(closed)) put(Number.NaN);
+  else if (typeof closed === "boolean") put(closed ? 1 : 0);
+  else return -1;
+  for (const v of [spec.width, spec.height, spec.base]) {
+    if (absent(v)) put(Number.NaN);
+    else if (typeof v === "number" && Number.isFinite(v)) put(v);
+    else return -1;
+  }
+  const path = spec.path;
+  if (!Array.isArray(path)) return -1;
+  put(path.length);
+  for (const p of path) {
+    if (!Array.isArray(p) || p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return -1;
+    put(p[0] as number);
+    put(p[1] as number);
+  }
+  hedgeIn[0] = n - 1;
+  return n;
+}
+
+/** a hedge: build operation 610, on the fast lane when the spec is as hedgeFlat writes it, else in Rust, marking the fields it read. */
 function buildHedge(r: Reader, out: Out): void {
+  const n = hedgeFlat(r.spec, out.name);
+  if (n >= 0) {
+    let len = wasm.fastInto(610, hedgeIn, hedgeOut);
+    if (len > hedgeOut.length) {
+      hedgeOut = new Float64Array(len);
+      len = wasm.fastInto(610, hedgeIn, hedgeOut);
+    }
+    if (len >= 0) {
+      replayFlat(hedgeOut, r, out);
+      return;
+    }
+  }
   const res = wasm.call(610, [r.where, r.spec, out.name ?? null, "Hedge"]);
   if (res === NO_WASM) return buildHedgeTs(r, out);
-  const { used, events } = res as { used: string[]; events: BuildEvent[] };
-  for (const key of used) r.raw(key);
-  replay(events, out);
+  replayFlat(res as Float64Array, r, out);
 }
 
 /** buildHedge's TypeScript body. */
@@ -2296,9 +2388,7 @@ function buildHedgeTs(r: Reader, out: Out): void {
 function buildFence(r: Reader, out: Out): void {
   const res = wasm.call(611, [r.where, r.spec, out.name ?? null, "Fence"]);
   if (res === NO_WASM) return buildFenceTs(r, out);
-  const { used, events } = res as { used: string[]; events: BuildEvent[] };
-  for (const key of used) r.raw(key);
-  replay(events, out);
+  replayFlat(res as Float64Array, r, out);
 }
 
 /** buildFence's TypeScript body. */
@@ -2456,9 +2546,7 @@ function octahedron(c: V3, r: number): Shape | null {
 function buildTree(r: Reader, out: Out): void {
   const res = wasm.call(612, [r.where, r.spec, out.name ?? null, "Tree"]);
   if (res === NO_WASM) return buildTreeTs(r, out);
-  const { used, events } = res as { used: string[]; events: BuildEvent[] };
-  for (const key of used) r.raw(key);
-  replay(events, out);
+  replayFlat(res as Float64Array, r, out);
 }
 
 /** buildTree's TypeScript body. */
@@ -2510,9 +2598,7 @@ function buildTreeTs(r: Reader, out: Out): void {
 function buildShrub(r: Reader, out: Out): void {
   const res = wasm.call(613, [r.where, r.spec, out.name ?? null, "Shrub"]);
   if (res === NO_WASM) return buildShrubTs(r, out);
-  const { used, events } = res as { used: string[]; events: BuildEvent[] };
-  for (const key of used) r.raw(key);
-  replay(events, out);
+  replayFlat(res as Float64Array, r, out);
 }
 
 /** buildShrub's TypeScript body. */
