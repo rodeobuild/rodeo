@@ -766,7 +766,7 @@ pub fn placed_tail(setup: &mut Setup, placed: &PlacedOut, stairs_drawn: f64, box
         });
     }
     if boxed != 0.0 && !boxed.is_nan() {
-        setup.approx("doors, windows and objects whose library part isn't in the project, or whose scripts drew nothing, are boxes of their size");
+        setup.approx("doors, windows and objects whose library part isn't in the project, or whose scripts drew nothing, are drawn as plain stand-ins (doors and windows) or boxes of their size (objects)");
     }
     Ok(())
 }

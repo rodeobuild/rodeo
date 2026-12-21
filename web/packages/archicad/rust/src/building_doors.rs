@@ -11,7 +11,7 @@ use crate::bodies::{box_faces, P, V3};
 use crate::building_cut::cut_bodies;
 use crate::building_frame::{curtain_walls_stage, frame_stages};
 use crate::building_placed::own_panel_object;
-use crate::building_geom::{fnum, pts_value, truthy};
+use crate::building_geom::{fnum, pt_value, pts_value, truthy};
 use crate::building_setup::{arr, text_row, Setup};
 use crate::building_solid::{solid_stage, Parts};
 use crate::solid_operations::SolidOperation;
@@ -106,6 +106,90 @@ pub(crate) fn plan_fill(setup: &Setup, kinds: &[(Value, Value)], pattern: f64, p
         return None;
     }
     Some(Value::Obj(Obj::new().set("fillPattern", 1.0).set("fillFore", c.clone()).set("fillBack", c).0))
+}
+
+/// building.ts's STAND_IN_JAMB and STAND_IN_FRAME_DEPTH (mm), and its colours when the project has no surface for a part's
+/// parameter (0..1, as a body's colour is).
+const STAND_IN_JAMB: f64 = 60.0;
+const STAND_IN_FRAME_DEPTH: f64 = 80.0;
+const STAND_IN_FRAME_RGB: [f64; 3] = [235.0 / 255.0, 235.0 / 255.0, 235.0 / 255.0];
+const STAND_IN_GLASS_RGB: [f64; 3] = [180.0 / 255.0, 205.0 / 255.0, 220.0 / 255.0];
+
+/// A colour as a body's `color` value.
+fn rgb_value(c: [f64; 3]) -> Value {
+    Value::Obj(Obj::new().set("r", c[0]).set("g", c[1]).set("b", c[2]).0)
+}
+
+/// The number a part's parameter holds (a GDL material parameter's surface index), undefined when it has none or isn't a number.
+fn surface_param(params: &Value, name: &str) -> Value {
+    let want: Vec<u16> = name.encode_utf16().collect();
+    match arr(params).iter().find(|p| units_of(p.get("name")) == want).map(|p| p.get("value").clone()) {
+        Some(Value::Num(x)) if x.is_finite() => Value::Num(x),
+        _ => Value::Undefined,
+    }
+}
+
+/// building.ts's paintOfParam: the colour and material of the surface a part's parameter names, or the fallback colour when the
+/// project has no such surface.
+fn paint_of_param(setup: &Setup, params: &Value, name: &str, fallback: [f64; 3]) -> R<Value> {
+    let p = setup.paint_of(&surface_param(params, name))?;
+    if matches!(p.get("color"), Value::Undefined) {
+        Ok(Value::Obj(Obj::new().set("color", rgb_value(fallback)).0))
+    } else {
+        Ok(p)
+    }
+}
+
+/// building.ts's standInOf: a door's or window's plain stand-in in its part frame (mm), its bodies and its plan shapes. See there.
+fn stand_in_of(kind: &str, f: &Frame, width: f64, height: f64, t: f64, frame_paint: &Value, inside_paint: &Value) -> (Vec<Value>, Vec<Value>) {
+    let at = |x: f64, y: f64| P { x: f.o[0] + (x * f.x[0] + y * f.y[0]), y: f.o[1] + (x * f.x[1] + y * f.y[1]) };
+    let at3 = |x: f64, y: f64, z: f64| -> V3 { [f.o[0] + (x * f.x[0] + y * f.y[0]), f.o[1] + (x * f.x[1] + y * f.y[1]), f.o[2] + z] };
+    let piece = |x0: f64, x1: f64, y0: f64, y1: f64, z0: f64, z1: f64, paint: &Value| -> Obj {
+        let faces = box_faces(at3(x0, y0, z0), [(x1 - x0) * f.x[0], (x1 - x0) * f.x[1], 0.0], [(y1 - y0) * f.y[0], (y1 - y0) * f.y[1], 0.0], [0.0, 0.0, z1 - z0]);
+        let mut body = Obj::new().set("faces", Value::Arr(faces.into_iter().map(Value::Nums).collect()));
+        if let Value::Obj(kv) = paint {
+            for (k, v) in kv {
+                body.put(k.clone(), v.clone());
+            }
+        }
+        body
+    };
+    let j = STAND_IN_JAMB;
+    let yc = -t / 2.0;
+    let depth = STAND_IN_FRAME_DEPTH.min(t);
+    let (y0, y1) = (yc - depth / 2.0, yc + depth / 2.0);
+    let (xl, xr) = (-width / 2.0, width / 2.0);
+    let (in_l, in_r) = (xl + j, xr - j);
+    let top = height - j;
+    let mut bodies: Vec<Value> = vec![
+        Value::Obj(piece(xl, xl + j, y0, y1, 0.0, height, frame_paint).0),
+        Value::Obj(piece(xr - j, xr, y0, y1, 0.0, height, frame_paint).0),
+        Value::Obj(piece(in_l, in_r, y0, y1, top, height, frame_paint).0),
+    ];
+    if kind == "window" {
+        bodies.push(Value::Obj(piece(in_l, in_r, y0, y1, 0.0, j, frame_paint).0));
+    }
+    if kind == "door" {
+        bodies.push(Value::Obj(piece(in_l, in_r, yc - 20.0, yc + 20.0, 0.0, top, inside_paint).0));
+    } else {
+        bodies.push(Value::Obj(piece(in_l, in_r, yc - 5.0, yc + 5.0, j, top, inside_paint).set("opacity", 30.0).0));
+    }
+    let line = |a: P, b: P| Value::Obj(Obj::new().set("kind", "line").set("a", pt_value(a)).set("b", pt_value(b)).0);
+    let jamb = |x0: f64, x1: f64| Value::Obj(Obj::new().set("kind", "polygon").set("points", pts_value(vec![at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)])).set("closed", true).0);
+    let mut plan: Vec<Value> = vec![jamb(xl, xl + j), jamb(xr - j, xr)];
+    if kind == "door" {
+        let hinge = at(in_l, yc);
+        let turn = (js::atan2(f.x[1], f.x[0]) * 180.0) / std::f64::consts::PI;
+        let flip = f.x[0] * f.y[1] - f.x[1] * f.y[0] < 0.0;
+        plan.push(line(at(in_l, yc), at(in_l, yc + (in_r - in_l))));
+        let start = ((turn % 360.0) + 360.0) % 360.0;
+        let sweep = if flip { -90.0 } else { 90.0 };
+        plan.push(Value::Obj(Obj::new().set("kind", "arc").set("center", pt_value(hinge)).set("radius", in_r - in_l).set("startAngle", start).set("sweepAngle", sweep).0));
+    } else {
+        plan.push(line(at(in_l, yc - 5.0), at(in_r, yc - 5.0)));
+        plan.push(line(at(in_l, yc + 5.0), at(in_r, yc + 5.0)));
+    }
+    (bodies, plan)
 }
 
 /// The output of archicadDoorsWindows: its openings, how many were drawn as boxes.
@@ -219,6 +303,16 @@ pub fn doors_windows(
             if bodies.is_empty() && !empty {
                 boxed += 1.0;
             }
+            // a door or window with no drawn body (its part isn't in the project) is a plain stand-in, unless it is wider than three
+            // times its height or under 300 mm either way: then it stays a box of its size
+            let stand = if bodies.is_empty() && !empty && width <= 3.0 * height && width.min(height) >= 300.0 {
+                let params = table.params(o);
+                let frame_paint = paint_of_param(s, &params, "gs_frame_mat", STAND_IN_FRAME_RGB)?;
+                let inside_paint = if kind == "door" { paint_of_param(s, &params, "gs_leaf_mat", STAND_IN_FRAME_RGB)? } else { paint_of_param(s, &params, "gs_glass_mat", STAND_IN_GLASS_RGB)? };
+                Some(stand_in_of(kind, &frame, width, height, t, &frame_paint, &inside_paint))
+            } else {
+                None
+            };
             let lname = lib_name(o, table);
             let kind_key = if kind == "door" { "Archicad Door" } else { "Archicad Window" };
             let mut props = Obj::new().set(
@@ -241,6 +335,8 @@ pub fn doors_windows(
             }
             let box_bodies: Vec<Value> = if !bodies.is_empty() || empty {
                 bodies.clone()
+            } else if let Some((stand_bodies, _)) = &stand {
+                stand_bodies.clone()
             } else {
                 let faces = box_faces(corner, [dir.x * width, dir.y * width, 0.0], [n.x * t, n.y * t, 0.0], [0.0, 0.0, height]);
                 vec![Value::Obj(Obj::new().set("faces", Value::Arr(faces.into_iter().map(Value::Nums).collect())).set("box", true).0)]
@@ -279,8 +375,14 @@ pub fn doors_windows(
             };
             let storey = host.get("storey").clone();
             if symbol.is_empty() {
-                let shape = Value::Obj(Obj::new().set("kind", "polygon").set("points", pts_value(footprint(corner, dir, n, width, t))).set("closed", true).0);
-                drawing.push(draw_row(&storey, &category, shape, outline.clone()));
+                // its stand-in's plan, or its footprint across the wall
+                let shapes: Vec<Value> = match &stand {
+                    Some((_, plan)) => plan.clone(),
+                    None => vec![Value::Obj(Obj::new().set("kind", "polygon").set("points", pts_value(footprint(corner, dir, n, width, t))).set("closed", true).0)],
+                };
+                for shape in shapes {
+                    drawing.push(draw_row(&storey, &category, shape, outline.clone()));
+                }
             } else {
                 for it in &symbol {
                     drawing.push(draw_row(&storey, &category, it.get("shape").clone(), it.get("attrs").clone()));

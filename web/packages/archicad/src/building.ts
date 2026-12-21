@@ -28,7 +28,7 @@
 // are counted as left out.
 
 import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
-import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Slab, type Storey, type TextureImage, type Wall } from "@rodeo.build/vwx/building";
+import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Rgb, type Slab, type Storey, type TextureImage, type Wall } from "@rodeo.build/vwx/building";
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import { facesOf, faceCount, flatFaces, NO_WASM, type FlatFaces } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
@@ -1174,6 +1174,72 @@ export type RunOf = ((part: Placeable, key: string | null | (() => string | null
 /** The GDL parameter sets a placed part's properties are read into (archicadObjects' gdlSet). */
 type GdlSetOf = (name: string | undefined, params: readonly GdlParam[]) => PropertySets;
 
+/** A stand-in's frame: its jambs and head (and a window's sill) are this many mm across the opening. */
+const STAND_IN_JAMB = 60;
+/** A stand-in's frame is this many mm deep (the wall's thickness when thinner). */
+const STAND_IN_FRAME_DEPTH = 80;
+/** A stand-in's colours when its part's surfaces aren't in the project (the frame and a door's leaf; a window's glass). */
+const STAND_IN_FRAME_RGB: Rgb = { r: 235 / 255, g: 235 / 255, b: 235 / 255 };
+const STAND_IN_GLASS_RGB: Rgb = { r: 180 / 255, g: 205 / 255, b: 220 / 255 };
+
+/** A parameter that holds a surface (a GDL material parameter's number), when it has one. */
+function surfaceParam(params: readonly GdlParam[], name: string): number | undefined {
+  const v = params.find((p) => p.name === name)?.value;
+  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+}
+
+/**
+ * The plain stand-in of a door or window whose library part isn't in the project, in its part frame (mm: the origin on the
+ * face it opens to at the middle of its foot). Its frame is two jambs and a head (a window's sill too), each 60 mm across the
+ * opening and as deep as the frame (80 mm, or the wall's thickness when thinner), set in the middle of the wall's thickness.
+ * Its inside is a door's leaf, 40 mm thick and shut, or a window's glass, 10 mm thick and 30 % opaque. Its plan symbol is the
+ * two jambs, then a door's leaf open at 90 degrees, hinged at the inner face of the jamb at the frame's -x end: frame.x is
+ * already reversed when the opening is mirrored, so the hinge follows the mirror without reading `mirrored` again. The leaf's
+ * line runs out of the face it opens to (+y), and a quarter arc takes its tip back to the other jamb. A window's symbol is two
+ * lines across its inside, 10 mm apart, in the middle of the wall's thickness (the glass).
+ */
+function standInOf(
+  kind: "door" | "window",
+  f: PartFrame,
+  width: number,
+  height: number,
+  t: number,
+  paints: { frame: Pick<Body, "color" | "material">; inside: Pick<Body, "color" | "material"> }
+): { bodies: Body[]; plan: NewShape[] } {
+  const at = (x: number, y: number): Pt => ({ x: f.o[0] + (x * f.x[0] + y * f.y[0]), y: f.o[1] + (x * f.x[1] + y * f.y[1]) });
+  const at3 = (x: number, y: number, z: number): Vec => [f.o[0] + (x * f.x[0] + y * f.y[0]), f.o[1] + (x * f.x[1] + y * f.y[1]), f.o[2] + z];
+  const piece = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, paint: Pick<Body, "color" | "material">): Body => ({
+    ...flatFaces(boxFaces(at3(x0, y0, z0), [(x1 - x0) * f.x[0], (x1 - x0) * f.x[1], 0], [(y1 - y0) * f.y[0], (y1 - y0) * f.y[1], 0], [0, 0, z1 - z0])),
+    ...paint,
+  });
+  const J = STAND_IN_JAMB;
+  const yc = -t / 2;
+  const depth = Math.min(STAND_IN_FRAME_DEPTH, t);
+  const y0 = yc - depth / 2;
+  const y1 = yc + depth / 2;
+  const xl = -width / 2;
+  const xr = width / 2;
+  const inL = xl + J;
+  const inR = xr - J;
+  const top = height - J;
+  const bodies: Body[] = [piece(xl, xl + J, y0, y1, 0, height, paints.frame), piece(xr - J, xr, y0, y1, 0, height, paints.frame), piece(inL, inR, y0, y1, top, height, paints.frame)];
+  if (kind === "window") bodies.push(piece(inL, inR, y0, y1, 0, J, paints.frame));
+  if (kind === "door") bodies.push(piece(inL, inR, yc - 20, yc + 20, 0, top, paints.inside));
+  else bodies.push({ ...piece(inL, inR, yc - 5, yc + 5, J, top, paints.inside), opacity: 30 });
+  const jamb = (x0: number, x1: number): NewShape => ({ kind: "polygon", points: [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)], closed: true });
+  const plan: NewShape[] = [jamb(xl, xl + J), jamb(xr - J, xr)];
+  if (kind === "door") {
+    const hinge = at(inL, yc);
+    const turn = (Math.atan2(f.x[1], f.x[0]) * 180) / Math.PI;
+    const flip = f.x[0] * f.y[1] - f.x[1] * f.y[0] < 0;
+    plan.push({ kind: "line", a: hinge, b: at(inL, yc + (inR - inL)) });
+    plan.push({ kind: "arc", center: hinge, radius: inR - inL, startAngle: ((turn % 360) + 360) % 360, sweepAngle: flip ? -90 : 90 });
+  } else {
+    plan.push({ kind: "line", a: at(inL, yc - 5), b: at(inR, yc - 5) }, { kind: "line", a: at(inL, yc + 5), b: at(inR, yc + 5) });
+  }
+  return { bodies, plan };
+}
+
 /**
  * The doors and windows of archicadObjects: each is placed in its host wall (`hosts`, `moduleCopyWalls`), drawn by its
  * library part's scripts (`runOf`, `look`, `planLook`, `gdlSet`) or as a box of its size, its plan symbol or footprint
@@ -1194,9 +1260,14 @@ export function archicadDoorsWindows(
   gdlSet: GdlSetOf,
   openings: Opening[]
 ): number {
-  const { skip, approx, classified, byFloor, elevation, categoryOf } = setup;
+  const { skip, approx, classified, byFloor, elevation, categoryOf, paintOf } = setup;
   const lp = r.libparts;
   let boxed = 0;
+  /** the colour and material of a surface the part's parameter names, or the fallback colour when the project has no such surface */
+  const paintOfParam = (params: readonly GdlParam[], name: string, fallback: Rgb): Pick<Body, "color" | "material"> => {
+    const p = paintOf(surfaceParam(params, name));
+    return p.color ? p : { color: fallback };
+  };
   const bodyCuts = new Map<number, { start: Pt; u: Pt; cuts: { a0: number; a1: number; z0: number; z1: number }[] }>();
   for (const [kind, list] of [
     ["door", lp.doors],
@@ -1237,6 +1308,15 @@ export function archicadDoorsWindows(
       // an opening its scripts draw nothing in (an empty opening) is its hole in the wall
       const empty = !!run && !bodies.length && ranClean(run);
       if (!bodies.length && !empty) boxed++;
+      // a door or window with no drawn body (its part isn't in the project) is a plain stand-in, unless it is wider than three
+      // times its height or under 300 mm either way: then it stays a box of its size
+      const stand =
+        !bodies.length && !empty && width <= 3 * height && Math.min(width, height) >= 300
+          ? standInOf(kind, frame, width, height, t, {
+              frame: paintOfParam(o.params, "gs_frame_mat", STAND_IN_FRAME_RGB),
+              inside: paintOfParam(o.params, kind === "door" ? "gs_leaf_mat" : "gs_glass_mat", kind === "door" ? STAND_IN_FRAME_RGB : STAND_IN_GLASS_RGB),
+            })
+          : null;
       openings.push({
         kind,
         storey: host.storey,
@@ -1249,12 +1329,13 @@ export function archicadDoorsWindows(
         width: round(width),
         height: round(height),
         sill: round(sill),
-        bodies: bodies.length || empty ? bodies : [{ ...flatFaces(boxFaces(corner, [dir.x * width, dir.y * width, 0], [n.x * t, n.y * t, 0], [0, 0, height])), box: true }],
+        bodies: bodies.length || empty ? bodies : stand ? stand.bodies : [{ ...flatFaces(boxFaces(corner, [dir.x * width, dir.y * width, 0], [n.x * t, n.y * t, 0], [0, 0, height])), box: true }],
         ...(bodies.length && o.libPart ? { typeKey: partKey(o.libPart.fileName, o.params), placement: { at: { x: frame.o[0], y: frame.o[1], z: frame.o[2] }, turn: Math.atan2(frame.x[1], frame.x[0]) } } : {}),
       });
-      // its plan symbol, or its footprint across the wall
+      // its plan symbol, or its stand-in's, or its footprint across the wall
       const symbol = run ? partPlan(run, frame, planLook) : [];
       if (symbol.length) for (const it of symbol) draw(host.storey, category, it.shape, it.attrs);
+      else if (stand) for (const shape of stand.plan) draw(host.storey, category, shape, outlineAttrs);
       else draw(host.storey, category, { kind: "polygon", points: footprint(corner, dir, n, width, t), closed: true }, outlineAttrs);
     }
   }
@@ -1713,7 +1794,7 @@ export function archicadObjects(
   }
   if (markersDrawn) approx("section and elevation markers are drawn plainly: a section's line and a bubble with its ID at each end, an elevation's bubble with its ID");
   if (stairsDrawn) approx(stairPartsDrawn ? "stairs are their outline, step lines and walking line in plan; their treads, risers and stringers are drawn plainly from the stair's data where their scripts are in Archicad's own library" : "stairs are their outline, step lines and walking line in plan, with no 3D");
-  if (boxed) approx("doors, windows and objects whose library part isn't in the project, or whose scripts drew nothing, are boxes of their size");
+  if (boxed) approx("doors, windows and objects whose library part isn't in the project, or whose scripts drew nothing, are drawn as plain stand-ins (doors and windows) or boxes of their size (objects)");
 
   return { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker };
 }
