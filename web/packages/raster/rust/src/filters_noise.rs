@@ -222,20 +222,40 @@ pub fn reduce_noise(dst: &[u8], s: &[u8], w: usize, h: usize, strength: f64, pre
     let sigma_r = 2.0 + strength * 4.0;
     let wm = w as f64 - 1.0;
     let hm = h as f64 - 1.0;
+    // the spatial weights depend on the offset alone: the 25 of them are worked out once, in the TypeScript's order
+    // (j outer, i inner), and each pixel's range weight multiplies its one
+    let mut spatial = [0f64; 25];
+    for j in -2i32..=2 {
+        for i in -2i32..=2 {
+            spatial[((j + 2) * 5 + (i + 2)) as usize] = js::exp(-((i * i + j * j) as f64) / 8.0);
+        }
+    }
+    // the clamped columns of each x and column offset (5 per x), and the rows of the window's five lines for each y
+    let mut xi = vec![0usize; w * 5];
+    for x in 0..w {
+        for ii in 0..5 {
+            xi[x * 5 + ii] = js::min(wm, js::max(0.0, x as f64 + (ii as f64 - 2.0))) as usize;
+        }
+    }
     let mut ys = vec![0f32; n];
+    let mut rows = [0usize; 5];
     for y in 0..h {
+        for jj in 0..5 {
+            rows[jj] = js::min(hm, js::max(0.0, y as f64 + (jj as f64 - 2.0))) as usize * w;
+        }
         for x in 0..w {
             let c = y * w + x;
+            let yc = yy_[c] as f64;
             let mut acc = 0f64;
             let mut wsum = 0f64;
-            for j in -2i32..=2 {
-                let yy = js::min(hm, js::max(0.0, y as f64 + j as f64)) as usize;
-                for i in -2i32..=2 {
-                    let xx = js::min(wm, js::max(0.0, x as f64 + i as f64)) as usize;
-                    let q = yy * w + xx;
-                    let dy = yy_[q] as f64 - yy_[c] as f64;
-                    let wt = js::exp(-(dy * dy) / (2.0 * sigma_r * sigma_r)) * js::exp(-((i * i + j * j) as f64) / 8.0);
-                    acc += yy_[q] as f64 * wt;
+            for jj in 0..5 {
+                let row = rows[jj];
+                for ii in 0..5 {
+                    let q = row + xi[x * 5 + ii];
+                    let yq = yy_[q] as f64;
+                    let dy = yq - yc;
+                    let wt = js::exp(-(dy * dy) / (2.0 * sigma_r * sigma_r)) * spatial[jj * 5 + ii];
+                    acc += yq * wt;
                     wsum += wt;
                 }
             }
