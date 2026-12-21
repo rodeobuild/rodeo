@@ -49,16 +49,16 @@ fn mix_into(d: &mut [u8], i: usize, top: [f64; 3], t: f64, mode: Mode) {
 }
 
 /// Blur (op 4301). Numbers from 13: size, hardness, strength (a percentage), mode (BLEND_MODES' index).
-fn blur(input: &Value) -> Result<Value, String> {
+fn blur(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch(input)?;
     let (size, hardness) = (nums[13], nums[14]);
     let k = nums[15] / 100.0;
     let mode = mode_at(nums[16])?;
     let mut dirty = Dirty::default();
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let win = b.win;
     let pic = b.pic;
-    let before = b.before;
+    let before: &[u8] = &b.before;
     let mut raster = std::mem::take(&mut b.raster);
     for n in (0..b.dabs.len()).step_by(2) {
         let (x, y) = (b.dabs[n], b.dabs[n + 1]);
@@ -72,16 +72,16 @@ fn blur(input: &Value) -> Result<Value, String> {
 }
 
 /// Sharpen (op 4302). Numbers from 13: size, hardness, strength (a percentage), protect (1 when Protect Detail is on).
-fn sharpen(input: &Value) -> Result<Value, String> {
+fn sharpen(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch(input)?;
     let (size, hardness) = (nums[13], nums[14]);
     let k = nums[15] / 100.0;
     let protect = nums[16] != 0.0;
     let mut dirty = Dirty::default();
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let win = b.win;
     let pic = b.pic;
-    let before = b.before;
+    let before: &[u8] = &b.before;
     let mut raster = std::mem::take(&mut b.raster);
     for n in (0..b.dabs.len()).step_by(2) {
         let (x, y) = (b.dabs[n], b.dabs[n + 1]);
@@ -100,13 +100,13 @@ fn sharpen(input: &Value) -> Result<Value, String> {
 }
 
 /// Smudge (op 4303). Numbers from 13: size, hardness, strength (a percentage). State: the carried colour r, g, b.
-fn smudge(input: &Value) -> Result<Value, String> {
+fn smudge(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch_with(input, false)?;
     let (size, hardness) = (nums[13], nums[14]);
     let k = nums[15] / 100.0;
     let mut carry = [b.state.first().copied().unwrap_or(0.0), b.state.get(1).copied().unwrap_or(0.0), b.state.get(2).copied().unwrap_or(0.0)];
     let mut dirty = Dirty::default();
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let win = b.win;
     let pic = b.pic;
     let mut raster = std::mem::take(&mut b.raster);
@@ -153,7 +153,7 @@ fn range_weight(range: f64, l: f64) -> f64 {
 
 /// Dodge and Burn (op 4304). Numbers from 13: size, hardness, range (0 Shadows, 1 Midtones, 2 Highlights), exposure (a
 /// percentage), protect (1 when Protect Tones is on), burn (1 for Burn, 0 for Dodge).
-fn tone_range(input: &Value) -> Result<Value, String> {
+fn tone_range(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch_with(input, false)?;
     let (size, hardness) = (nums[13], nums[14]);
     let range = nums[15];
@@ -161,7 +161,7 @@ fn tone_range(input: &Value) -> Result<Value, String> {
     let protect = nums[17] != 0.0;
     let burn = nums[18] != 0.0;
     let mut dirty = Dirty::default();
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let win = b.win;
     let pic = b.pic;
     let mut raster = std::mem::take(&mut b.raster);
@@ -193,14 +193,14 @@ fn tone_range(input: &Value) -> Result<Value, String> {
 
 /// Sponge (op 4305). Numbers from 13: size, hardness, saturate (1 for Saturate, 0 for Desaturate), flow (a percentage),
 /// vibrance (1 when Vibrance is on).
-fn sponge(input: &Value) -> Result<Value, String> {
+fn sponge(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch_with(input, false)?;
     let (size, hardness) = (nums[13], nums[14]);
     let saturate = nums[15] != 0.0;
     let flow = nums[16] / 100.0;
     let vibrance = nums[17] != 0.0;
     let mut dirty = Dirty::default();
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let win = b.win;
     let pic = b.pic;
     let mut raster = std::mem::take(&mut b.raster);
@@ -229,13 +229,13 @@ fn sponge(input: &Value) -> Result<Value, String> {
     Ok(answer(b, dirty))
 }
 
-pub fn call(own: u32, input: Value) -> Result<Value, String> {
+pub fn call(own: u32, mut input: Value) -> Result<Value, String> {
     match own {
-        1 => blur(&input),
-        2 => sharpen(&input),
-        3 => smudge(&input),
-        4 => tone_range(&input),
-        5 => sponge(&input),
+        1 => blur(&mut input),
+        2 => sharpen(&mut input),
+        3 => smudge(&mut input),
+        4 => tone_range(&mut input),
+        5 => sponge(&mut input),
         _ => Err(format!("no operation {own} in paint_tone")),
     }
 }

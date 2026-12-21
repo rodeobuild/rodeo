@@ -16,6 +16,7 @@ pub mod filters_stylize;
 pub mod filters_distort;
 pub mod filters_other;
 pub mod flood;
+pub mod held_start;
 pub mod frame;
 pub mod image_math;
 pub mod content;
@@ -66,6 +67,10 @@ pub(crate) fn bytes_answer(n: usize, fill: impl FnOnce(&mut [u8])) -> Value {
 /// The module's operations: op / 100 is the module (convolve 0, select 1, resample 2, inpaint 3, tone 4), op % 100 its operation.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
+    // a paint op whose start picture is held under a key the module no longer holds answers -1: the caller holds it again
+    if (39..=43).contains(&(op / 100)) && held_start::is_miss(&input) {
+        return Ok(Value::Num(-1.0));
+    }
     match op / 100 {
         0 => convolve::call(own, input),
         1 => select::call(own, input),

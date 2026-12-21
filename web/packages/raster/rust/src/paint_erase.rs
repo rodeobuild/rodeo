@@ -11,7 +11,7 @@ use rodeo_format::js;
 use rodeo_format::Value;
 
 use crate::flood::flood_mask;
-use crate::paint_basic::{answer, batch, build_up, bytes_at, clamp8, for_dab, hard_dab, Dirty, Pic, Win};
+use crate::paint_basic::{answer, batch, build_up, clamp8, for_dab, hard_dab, Dirty, Pic, Win};
 
 /// eraseTo (basicErase.ts): takes pixel `i` back to the before picture with its alpha lowered by `c`, or, with the History
 /// (`hist`), moves it that far toward the History's pixel.
@@ -71,12 +71,12 @@ fn tip_dab(pic: Pic, win: &Win, cx: f64, cy: f64, size: f64, hardness: f64, tip:
 }
 
 /// Eraser (op 4001). Numbers from 13: size, hardness, opacity, flow, tip (0 brush, 1 pencil, 2 block), useHistory (0 or 1).
-fn eraser(input: &Value) -> Result<Value, String> {
+fn eraser(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch(input)?;
     let (size, hardness, opacity, flow) = (nums[13], nums[14], nums[15], nums[16]);
     let tip = nums[17] as u32;
     let hist: Option<Vec<u8>> = if nums[18] != 0.0 {
-        let h = bytes_at(input, 19)?;
+        let h: &[u8] = &b.tail;
         if h.len() != b.win.ww * b.win.wh * 4 {
             return Err("eraser: the History's window differs from the picture's".into());
         }
@@ -87,10 +87,10 @@ fn eraser(input: &Value) -> Result<Value, String> {
     let a = opacity / 100.0;
     let flow = flow / 100.0;
     let mut dirty = Dirty::default();
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let win = b.win;
     let pic = b.pic;
-    let before = b.before;
+    let before: &[u8] = &b.before;
     let mut raster = std::mem::take(&mut b.raster);
     let mut cover = std::mem::take(&mut b.cover);
     for k in (0..b.dabs.len()).step_by(2) {
@@ -112,7 +112,7 @@ fn near(px: &[u8], i: usize, c: [f64; 4], tol: f64) -> bool {
 
 /// Background Eraser (op 4002). Numbers from 13: size, hardness, tolerance, discontiguous (0 or 1), protect (0 or 1),
 /// the foreground r, g, b.
-fn bg_eraser(input: &Value) -> Result<Value, String> {
+fn bg_eraser(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch(input)?;
     let (size, hardness, tolerance) = (nums[13], nums[14], nums[15]);
     let discontiguous = nums[16] != 0.0;
@@ -120,10 +120,10 @@ fn bg_eraser(input: &Value) -> Result<Value, String> {
     let fg = [nums[18], nums[19], nums[20], 255.0];
     let tol = tolerance * 2.55;
     let mut dirty = Dirty::default();
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let win = b.win;
     let pic = b.pic;
-    let before = b.before;
+    let before: &[u8] = &b.before;
     let nw = win.ww * win.wh;
     let mut raster = std::mem::take(&mut b.raster);
     let mut cover = std::mem::take(&mut b.cover);
@@ -197,7 +197,7 @@ fn bg_eraser(input: &Value) -> Result<Value, String> {
 
 /// Magic Eraser (op 4003), a click over the whole picture. Numbers from 13: tolerance, anti-alias (0 or 1), contiguous
 /// (0 or 1), opacity.
-fn magic_eraser(input: &Value) -> Result<Value, String> {
+fn magic_eraser(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch(input)?;
     let (tolerance, anti, contiguous, opacity) = (nums[13], nums[14] != 0.0, nums[15] != 0.0, nums[16]);
     let a = opacity / 100.0;
@@ -207,9 +207,9 @@ fn magic_eraser(input: &Value) -> Result<Value, String> {
         return Ok(answer(b, dirty));
     }
     let (x, y) = (b.dabs[0].floor() as i64, b.dabs[1].floor() as i64);
-    let before = b.before;
+    let before: &[u8] = &b.before;
     let m = flood_mask(before, pic.w, pic.h, x, y, tolerance, contiguous, anti);
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let mut raster = std::mem::take(&mut b.raster);
     let (mut x0, mut y0, mut x1, mut y1) = (pic.w as i64, pic.h as i64, -1i64, -1i64);
     for p in 0..m.len() {
@@ -239,11 +239,11 @@ fn magic_eraser(input: &Value) -> Result<Value, String> {
     Ok(answer(b, dirty))
 }
 
-pub fn call(own: u32, input: Value) -> Result<Value, String> {
+pub fn call(own: u32, mut input: Value) -> Result<Value, String> {
     match own {
-        1 => eraser(&input),
-        2 => bg_eraser(&input),
-        3 => magic_eraser(&input),
+        1 => eraser(&mut input),
+        2 => bg_eraser(&mut input),
+        3 => magic_eraser(&mut input),
         _ => Err(format!("no operation {own} in paint_erase")),
     }
 }
