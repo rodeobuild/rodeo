@@ -28,3 +28,19 @@ export function exportForAnyYear(bytes: Uint8Array, year: number): { bytes: Uint
   const out = year === 2019 || year === 2018 ? writeFor2018or2019(middle.bytes, year) : year === 2017 ? writeFor2017(middle.bytes) : year === 2016 ? writeFor2016(middle.bytes) : writeFor2013(middle.bytes);
   return { bytes: out.bytes, notes: [...said, ...out.notes] };
 }
+
+/**
+ * One short line for the person saving, from an export's notes (which name records by type for the converter and
+ * the command line): what kind of thing happened, not to which records. Null when there are no notes.
+ */
+export function noteSummary(notes: readonly string[], year: number): string | null {
+  if (notes.length === 0) return null;
+  const plain = notes.some((n) => n.includes("written as groups"));
+  const left = notes.some((n) => / left out/.test(n));
+  const unsure = notes.some((n) => /may not read|not laid out|not checked/.test(n));
+  const parts: string[] = [];
+  if (plain) parts.push("some objects are plain lines and shapes");
+  if (left) parts.push("some parts are left out");
+  if (unsure) parts.push(`some parts may not read in Vectorworks ${year}`);
+  return parts.length ? `Saved for Vectorworks ${year}: ${parts.join(", ")}` : `Saved for Vectorworks ${year}`;
+}

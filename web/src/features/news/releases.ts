@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T12:30:00Z",
+    "older-vectorworks",
+    "Save for older Vectorworks, back to 2013",
+    `Export Vectorworks now writes files for Vectorworks 2022, 2021, 2019, 2018, 2017, 2016 and 2013, as well as 2023 to 2026.
+- A 2019 file opens in Vectorworks 2020, and a 2013 file in 2014 and 2015.
+- The older the year, the more turns into plain lines and shapes or is left out: a note after the export says so.`,
+    "filecheck",
+  ),
+  release(
     "2026-12-21T12:00:00Z",
     "sheets-classes-title-blocks",
     "Title blocks, project info and class overrides",

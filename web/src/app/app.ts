@@ -11,7 +11,7 @@ import type { FbxVersion } from "@rodeo.build/fbx/write";
 import type { PlyVersion } from "@rodeo.build/ply";
 import type { RhinoVersion } from "@rodeo.build/rhino/write";
 import type { SkpVersion } from "@rodeo.build/skp";
-import { exportForAnyYear } from "@rodeo.build/vwx/oldYearExport";
+import { exportForAnyYear, noteSummary } from "@rodeo.build/vwx/oldYearExport";
 import { fileYear } from "@rodeo.build/vwx/yearExport";
 import { askVersion, askVwxYear, fileVersion, keepFileVersion, lastVersion } from "./exportVersion.ts";
 import { withWasm } from "./formatWasm.ts";
@@ -4127,7 +4127,8 @@ export class App {
       return true;
     }
     const older = exportForAnyYear(await withHeldImages(session.doc, () => session.doc.toBytes()), year);
-    if (older.notes.length) toast(older.notes.join(". ") + ".", "info");
+    const said = noteSummary(older.notes, year);
+    if (said) toast(said + ".", "info");
     await out(nameIn(store.fileName, format), new Blob([older.bytes as BlobPart], { type: "application/octet-stream" }));
     return true;
   }
@@ -4232,7 +4233,8 @@ export class App {
       }
       const out = exportForAnyYear(await withHeldImages(session.doc, () => session.doc.toBytes()), year);
       downloadBlob(`${baseName(store.fileName)} v${year}.vwx`, new Blob([out.bytes as BlobPart], { type: "application/octet-stream" }));
-      if (out.notes.length) toast(out.notes.join(". ") + ".", "info");
+      const said = noteSummary(out.notes, year);
+      if (said) toast(said + ".", "info");
     } catch (err) {
       toast(`Vectorworks export failed: ${errorMessage(err)}`);
     } finally {
