@@ -18,10 +18,11 @@ import {
   clippedLine,
   drawingToGeo,
   drawingToGeoMany,
-  eastNorth,
   eastNorthMany,
-  geoToDrawing,
   geoToDrawingMany,
+  drawingToGeoTs,
+  eastNorthTs,
+  geoToDrawingTs,
   clippedLineTs,
   constrainedEnd,
   constrainedEndTs,
@@ -291,11 +292,11 @@ for (let i = 0; i < 1300; i++) {
   const n = Math.floor(r() * 40);
   const pts: Pt[] = Array.from({ length: n }, () => pt(20000));
   const places: LatLon[] = Array.from({ length: n }, () => place());
-  run("eastNorthMany", () => eastNorthMany(g, pts), () => pts.map((p) => eastNorth(g, p)));
-  run("drawingToGeoMany", () => drawingToGeoMany(g, pts), () => pts.map((p) => drawingToGeo(g, p)));
-  run("geoToDrawingMany", () => geoToDrawingMany(g, places), () => places.map((p) => geoToDrawing(g, p)));
+  run("eastNorthMany", () => eastNorthMany(g, pts), () => pts.map((p) => eastNorthTs(g, p)));
+  run("drawingToGeoMany", () => drawingToGeoMany(g, pts), () => pts.map((p) => drawingToGeoTs(g, p)));
+  run("geoToDrawingMany", () => geoToDrawingMany(g, places), () => places.map((p) => geoToDrawingTs(g, p)));
 }
-runInvalid("eastNorthMany", () => eastNorthMany(georef(), [{ x: Number.NaN, y: 0 }]), () => [{ x: Number.NaN, y: 0 }].map((p) => eastNorth(georef(), p)));
+runInvalid("eastNorthMany", () => eastNorthMany(georef(), [{ x: Number.NaN, y: 0 }]), () => [{ x: Number.NaN, y: 0 }].map((p) => eastNorthTs(georef(), p)));
 
 // georefThrough (op 2013): the six passes in one call, against georefThroughTs; the georef keeps its keys and order
 for (let i = 0; i < 1300; i++) {
@@ -343,12 +344,12 @@ time("constrainedEnd", () => constrainedEndTs({ x: 0, y: 0 }, { x: 100, y: 37 })
 time("clippedLine (6 points, 4-corner outline)", () => clippedLineTs([{ x: -5000, y: 5000 }, { x: 5000, y: 5000 }, { x: 15000, y: 25000 }, { x: 60000, y: 1000 }, { x: 30000, y: 15000 }, { x: 0, y: 5000 }], plot), () => clippedLine([{ x: -5000, y: 5000 }, { x: 5000, y: 5000 }, { x: 15000, y: 25000 }, { x: 60000, y: 1000 }, { x: 30000, y: 15000 }, { x: 0, y: 5000 }], plot));
 
 const gesturePts: Pt[] = Array.from({ length: 65 }, (_, k) => ({ x: k * 500, y: k * 300 }));
-time("drawingToGeoMany (65 points, a gesture)", () => gesturePts.map((p) => drawingToGeo(site, p)), () => drawingToGeoMany(site, gesturePts));
+time("drawingToGeoMany (65 points, a gesture)", () => gesturePts.map((p) => drawingToGeoTs(site, p)), () => drawingToGeoMany(site, gesturePts));
 const gesturePlaces: LatLon[] = gesturePts.map((p) => drawingToGeo(site, p));
-time("geoToDrawingMany (65 places, a gesture)", () => gesturePlaces.map((p) => geoToDrawing(site, p)), () => geoToDrawingMany(site, gesturePlaces));
-time("eastNorthMany (65 points, a gesture)", () => gesturePts.map((p) => eastNorth(site, p)), () => eastNorthMany(site, gesturePts));
+time("geoToDrawingMany (65 places, a gesture)", () => gesturePlaces.map((p) => geoToDrawingTs(site, p)), () => geoToDrawingMany(site, gesturePlaces));
+time("eastNorthMany (65 points, a gesture)", () => gesturePts.map((p) => eastNorthTs(site, p)), () => eastNorthMany(site, gesturePts));
 // the single-point projection stays TypeScript: one point through the module costs a call, as this shows
-time("eastNorth, one point (TypeScript) against a one-point module call", () => eastNorth(site, gesturePts[3]!), () => eastNorthMany(site, [gesturePts[3]!]), 20000);
+time("eastNorth, one point (TypeScript) against a one-point module call", () => eastNorthTs(site, gesturePts[3]!), () => eastNorthMany(site, [gesturePts[3]!]), 20000);
 time("georefThrough (one place)", () => georefThroughTs(site, { x: 300, y: 200 }, a0), () => georefThrough(site, { x: 300, y: 200 }, a0));
 console.log(`handed back by the module: ${handed} (the invalid cases only)`);
 if (failures === 0) console.log("all passed");
