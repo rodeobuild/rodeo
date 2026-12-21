@@ -51,6 +51,7 @@ pub mod column;
 pub mod beam;
 pub mod chimney;
 pub mod furniture;
+pub mod slab;
 pub mod curtain_wall;
 pub mod kitchen;
 pub mod railing_build;
@@ -89,6 +90,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         37 => column::call(own, &input),
         38 => chimney::call(own, &input),
         39 => beam::call(own, &input),
+        40 => slab::call(own, &input),
         4 => space_walls::call(own, &input),
         5 => wall_rooms::call(own, &input),
         6 => space_label::call(own, &input),
