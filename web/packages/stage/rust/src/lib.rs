@@ -39,6 +39,7 @@
 //! Module 53 is transitions.ts's scene geometry (5301 to 5308, in transitions.rs): posesAt, footprint, overlap, clashesAt,
 //! sweep, moveMatrix, spikes and rectangleOf.
 //! Module 55 is magicSheet.ts's layout numbers (5501 to 5504, in magic_sheet.rs): dotsOf, clearSpot, boxOf's core and the rows.
+//! Module 57 is connectcadEquipment.ts's sums (5701 to 5704, in connectcad_equipment.rs): freeAt, hitEquipment, outlinesOf, belowRack.
 //! Module 56 is patchPlan.ts's wizard maps (5601 to 5605, in patch_plan.rs): conflictPairs, universeUsed, planPlace, unitNumbers, channelNumbers.
 //! Module 54 is dmxPatch.ts's patch sums (5401 to 5405, in dmx_patch.rs): patchIssues, universeCells, patchRun, freeStart and nextConflict.
 
@@ -105,6 +106,7 @@ pub mod shop_flats;
 pub mod transitions;
 pub mod dmx_patch;
 pub mod patch_plan;
+pub mod connectcad_equipment;
 pub mod magic_sheet;
 
 use rodeo_format::Value;
@@ -177,6 +179,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         54 => dmx_patch::call(own, &input),
         // patch.ts's wizard maps: conflictPairs, universeUsed, planPlace, unitNumbers and channelNumbers (5601 to 5605, in patch_plan.rs)
         56 => patch_plan::call(own, &input),
+        // connectcadEquipment.ts's sums: freeAt, hitEquipment, outlinesOf and belowRack (5701 to 5704, in connectcad_equipment.rs)
+        57 => connectcad_equipment::call(own, &input),
         // magicSheet.ts's layout numbers: dotsOf, clearSpot, boxOf's core and magicLayout's rows (5501 to 5504, in magic_sheet.rs)
         55 => magic_sheet::call(own, &input),
         // linearMaterial (op 2801): linear_material.rs

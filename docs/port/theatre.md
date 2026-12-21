@@ -14,7 +14,7 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
 
 ## Items
 
-- [ ] 🟡 **ConnectCAD equipment placement and rack occupancy** — `web/src/features/theatre/connectcad/equipmentItem.ts` — stage rackShapes (firstFreeUnit, firstFreeSlot, frameFront) — `web/packages/stage/src/rackShapesWasm.check.ts` — TS left: equipmentAt (pointer hit test), takenIn, freeAt, freeUnit, slotsTaken, freeSlot, equipmentSpots, belowRack, placementOf; pointer move and edit; ~200 lines
+- [ ] 🟡 **ConnectCAD equipment placement and rack occupancy** — `web/src/features/theatre/connectcad/equipmentItem.ts` — stage rackShapes (firstFreeUnit, firstFreeSlot, frameFront) and stage 57 (5701–5704, in `connectcad_equipment.rs`) — `web/packages/stage/src/connectcadEquipmentWasm.check.ts` — routed: freeAt 5701 (the unit overlap test), equipmentAt's hit test 5702, equipmentSpots' outlines 5703, belowRack 5704; in `stage/src/connectcadEquipment.ts`. TS left: takenIn, freeUnit, slotsTaken, freeSlot and placementOf (the doc walks and placement arithmetic, O(items) each, so the rack sums stay with their lookups)
 - [ ] 🟡 **ConnectCAD schematic hit tests and reports** — `web/src/features/theatre/connectcad/schematic.ts` — stage ccadShapes, circuitRedraw 1508, circuitDrawn 1517, circuitText 1509–1513 — `web/packages/stage/src/circuitRedrawWasm.check.ts` — TS left: deviceAt (socket hit test per pointer move), socketUnder, adapterMoves, hostOf (~80 lines per edit), reportFacts, staleIn, usedSockets; the circuit drawing is routed
 - [x] ✅ **DMX patch wizard maps** — `web/src/features/theatre/patch/patch.ts` — stage 56 (5601–5605, in `patch_plan.rs`) — `web/packages/stage/src/patchPlanWasm.check.ts` — conflicts 5601, universeMap's used count 5602, planPatch 5603, numberUnits 5604 and numberChannels 5605 (both counters); moved to `stage/src/patchPlan.ts`, the editor file re-exports it; inOrder stays TS (localeCompare sort)
 - [ ] ⬜ **ConnectCAD label sheet layout** — `web/src/features/theatre/connectcad/labelShapes.ts` — — — — labelPlaces, labelMarks, colourDigits, sheetProblems; label export and each preview (QR is routed); ~90 lines
@@ -64,6 +64,10 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
   TypeScript, so the module part is nothing. conflicts 295 µs against 352 (the pairs cross back as numbers);
   universeMap's used counts 521 µs in the module, the TypeScript never timed alone. numberUnits and numberChannels are
   counters: the module adds 1 and the crossing costs more than the loop.
+- ConnectCAD equipment (2,000 items, warm): hitEquipment 127 µs module against 45 TypeScript, outlinesOf 383 against
+  112, freeAt over 40 units 1.6 against 0.1. The module part is small; the cost is building the Float64Array of
+  placements each call and reading the answer back. A pointer move also runs placementOf per item in TypeScript, which
+  dominates and stays there, so the hit test's routing gains little until placements come across whole.
 - DMX patch: patchIssues of 2,000 rows 0.79 ms against 0.56 in TypeScript (the module's events are replayed into Sets in
   TS); freeStart 0.084 against 0.059 (rows cross); universeCells level.
 - Scene transitions: posesAt of 40 pieces 6.7 µs against 3.9; a single overlap of two quads 0.73 µs against 0.30 (the
