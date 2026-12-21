@@ -23,7 +23,7 @@ sun chart, sun path). A frame rarely gets faster: the time is in astro.wasm and 
 - [x] ✅ **Moon path** — `web/src/features/studies/kinds/moonPath.ts` — site 37 (3701) — `web/packages/site/src/studies/moonPathWasm.check.ts` — own drawing (labels, pens, words) stays in the kind
 - [x] ✅ **Ground section** — `web/src/features/studies/kinds/groundSection.ts` — site 38 (3801) — `web/packages/site/src/studies/groundSectionWasm.check.ts` — own drawing (labels, pens, words) stays in the kind
 - [x] ✅ **Sun section** — `web/src/features/studies/kinds/sunSection.ts` — site 39 (3901) — `web/packages/site/src/studies/sunSectionWasm.check.ts` — own drawing (labels, pens, words) stays in the kind
-- [ ] ⬜ **Ground layer hatching** — `web/packages/site/src/ground.ts` — — — — drawLayer's material fills and hatching plus the grass: most of a ground block frame (0.85 ms)
+- [x] ✅ **Ground layer hatching** — `web/packages/site/src/ground.ts` — site 40 (4001) — `web/packages/site/src/groundHatchWasm.check.ts` — patternSegs: the sixteen patterns' marks as segments moved (`ground_hatch.rs`); drawLayer's fill and edge and the strokes' pen stay in TypeScript; the grass is already routed (site 27, op 2705)
 - [ ] ⬜ **Tide forces** — `web/src/features/studies/kinds/tideForces.ts` — — — — mostly label placement over the sea outline (seaOutline is routed)
 - [ ] ⬜ **Tide levels** — `web/src/features/studies/kinds/tideLevels.ts` — — — — astro tide and site ground are routed; own drawing TS
 - [ ] ⬜ **Tide chart** — `web/src/features/studies/kinds/tideChart.ts` — site tideSeries (routed) — — — 12 ms a frame, almost all in astro's tide calls
@@ -40,6 +40,7 @@ sun chart, sun path). A frame rarely gets faster: the time is in astro.wasm and 
 
 - Per frame, 120 frames each (2026-12-20): tide chart 12.1 ms and shadow plan 33.0 ms, nearly all inside astro.wasm
   (grid trace, batch sun and tide calls). The lever is in astro, or in not redrawing unchanged frames.
+- Ground marks (site 4001): a dots column of 5,335 marks (60 by 200 mm at 2.4) 1.56 ms TypeScript against 0.34 module, warm, best of 4 (`groundHatchWasm.check.ts`). The module returns segments in a flat array that TypeScript rebuilds into objects, so the module's share is the decoding.
 - Climate chart: 0.066 ms a frame against 0.050 (six input arrays cross per frame). Draw kit: an arc of 360 degrees per
   2,000 calls 11.8 ms against 10.4; bounds of 60 items 1.4 against 0.7.
 

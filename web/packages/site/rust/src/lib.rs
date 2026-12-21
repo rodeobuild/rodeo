@@ -59,6 +59,7 @@ pub mod vegetation_shapes;
 pub mod wind_rose;
 pub mod climate_chart;
 pub mod ground_block;
+pub mod ground_hatch;
 pub mod daylight_frame;
 pub mod moon_calendar;
 pub mod moon_dome;
@@ -118,6 +119,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         37 => moon_dome::call(own, &input),
         38 => section_frame::call(own, &input),
         39 => sun_section::call(own, &input),
+        40 => ground_hatch::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
