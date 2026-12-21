@@ -17,7 +17,7 @@ import { placedPlanLines } from "@rodeo.build/vwx";
 import { placeKey } from "../docs/equipmentKey.ts";
 import type { Fixture } from "@rodeo.build/stage/fixture";
 import { fixtures, writeFixtures } from "../instrument.ts";
-import { freeName, hungWeight, NUMBER_DIRECTIONS, numberOrder, unitNumbers, within, type NumberDirection } from "@rodeo.build/stage/hangingNumbering";
+import { freeName, hungWeight, lowestZ, NUMBER_DIRECTIONS, numberOrder, unitNumbers, within, type NumberDirection } from "@rodeo.build/stage/hangingNumbering";
 import { startStageWasm } from "../../../app/stageWasm.ts";
 import { ATTACH_MM, boxOf, FIELD, HANGING_POSITION, hangingPositions } from "./positions.ts";
 
@@ -77,10 +77,11 @@ const layerScale = (s: EditSession, layerId: string): number => s.doc.layers().f
 
 /** The lowest point of what `ids` show in 3D, or null when they're only 2D. */
 function lowest(s: EditSession, ids: readonly string[]): number | null {
+  // each id's corners on their own, as the TypeScript read them, then the least of those
   let low: number | null = null;
   for (const id of ids) {
-    const t = s.faceTriangles(id);
-    for (let i = 2; i < t.length; i += 3) if (low === null || t[i] < low) low = t[i];
+    const z = lowestZ(s.faceTriangles(id));
+    if (z !== null && (low === null || z < low)) low = z;
   }
   return low;
 }
