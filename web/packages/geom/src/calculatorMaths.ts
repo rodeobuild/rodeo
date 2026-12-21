@@ -96,12 +96,25 @@ export type TriangleSide = "a" | "b" | "c" | "A" | "B" | "C";
 const SIDES: readonly TriangleSide[] = ["a", "b", "c", "A", "B", "C"];
 
 /** The triangles the known values make (two for an ambiguous two sides and an angle opposite), or why there is none. */
+// solveTriangle on the fast lane (2026-12-21): the kind's code, the known sides as bits, the six values in one kept array; the
+// triangles (at most two) come back as six numbers each in a kept array. A problem is the TypeScript body's, worded there.
+const TRIANGLE_KINDS: readonly TriangleKind[] = ["sss", "sas", "asa", "aas", "ssa"];
+const TRIANGLE_IN = new Float64Array(8);
+const TRIANGLE_OUT = new Float64Array(12);
 export function solveTriangle(kind: TriangleKind, known: readonly TriangleSide[], v: Readonly<Record<string, number>>): Triangle[] | string {
-  const out = wasm.call(2406, [kind, [...known], SIDES.map((k) => v[k] ?? NaN)]);
-  if (out === NO_WASM) return solveTriangleTs(kind, known, v);
-  const r = out as (number | number[] | string)[];
-  if (r[0] === 0) return (r as number[][]).slice(1).map((t) => ({ a: t[0], b: t[1], c: t[2], A: t[3], B: t[4], C: t[5] }));
-  return problemText(r[0] as number, r[1] as string);
+  TRIANGLE_IN[0] = TRIANGLE_KINDS.indexOf(kind);
+  let mask = 0;
+  for (const k of known) mask |= 1 << SIDES.indexOf(k);
+  TRIANGLE_IN[1] = mask;
+  for (let i = 0; i < 6; i++) TRIANGLE_IN[2 + i] = v[SIDES[i]!] ?? NaN;
+  const k = wasm.fastInto(2406, TRIANGLE_IN, TRIANGLE_OUT);
+  if (k < 0 || k > TRIANGLE_OUT.length) return solveTriangleTs(kind, known, v);
+  const tris: Triangle[] = [];
+  for (let i = 0; i < k; i += 6) {
+    const o = TRIANGLE_OUT;
+    tris.push({ a: o[i]!, b: o[i + 1]!, c: o[i + 2]!, A: o[i + 3]!, B: o[i + 4]!, C: o[i + 5]! });
+  }
+  return tris;
 }
 
 /** solveTriangle's TypeScript body (the one that runs without geom.wasm). */

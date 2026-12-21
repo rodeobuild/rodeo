@@ -77,15 +77,17 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
   the arithmetic saves. A fresh instance's first colour call is slower (309 against 266 ms on 4096 square, Node). The blur's
   per-store clamp was a branchy ToUint8Clamp at first (the 512 blur at 28 ms against 23 in TypeScript, warm); WebAssembly's
   round-to-even instruction (`round_ties_even`) made it 18 against 22 ms, so keep that form.
-- Calculators, per call: solveTriangle (sss) TypeScript 86 ns against module 842 (`calculatorMathsWasm.check.ts`, 2026-12-21): the
-  call returns a list of objects and builds a Map, so it stays general. beltCenter and chainCenterOf are resolved on the fast lane
+- Calculators, per call: solveTriangle (sss) on the fast lane (op 2406, numbers in, the triangles flat out; a problem goes to the
+  TypeScript body): TypeScript 97 to 138 ns, module 267 ns (`calculatorMathsWasm.check.ts`, 2026-12-21; was 842). Over the floor: the
+  fixed cost of a fast call and the object built per triangle. Open. beltCenter and chainCenterOf are resolved on the fast lane
   (see their line). The old line read the module first; the check prints TypeScript first, so the old figures are not used.
-- Section properties, polygonSection (10 corners): TypeScript 222 ns, module 586 ns. Slower: the flat corner list is built
-  per call and the answer is read back into an object. Kept for parity; a batch form would take the list once per gesture.
-- Conductor sizing, solveConductor: TypeScript 6.7 ns, module 404 ns. Slower: the call crosses an array of arrays and a
-  string per solve, which costs more than the arithmetic. Kept for parity; a flat numbers-only form would cut it.
-- Conduit fill, conduitFor: TypeScript 25 ns, module 498 ns; the same cause as the conductor (the trade areas cross as an
-  array per call). suggestedFill is not timed on its own.
+- Section properties, polygonSection (10 corners), on the fast lane with kept arrays (`sectionPropertiesWasm.check.ts`, 2026-12-21): module
+  588 ns against TypeScript 873 ns in this run (an earlier run read TypeScript at 222 ns against 586, so re-measure before trusting
+  either). Module level or faster in this run; left on the list until a steady reading.
+- Conductor sizing, solveConductor (2026-12-21, fast lane with the calc as a code, `conductorSizingWasm.check.ts`, 4,000 cases, all
+  pass): TypeScript 13 ns, module 101 ns (was 6.7 against 404). Over the floor by about 90 ns: the fixed cost of a fast call. Open.
+- Conduit fill, conduitFor (2026-12-21, fast lane with the trade areas in a kept array, `conduitSizingWasm.check.ts`, 3,000 cases, all
+  pass): TypeScript 47 ns, module 141 ns (was 25 against 498). Over the floor by about 90 ns. Open. suggestedFill is not timed on its own.
 - Align and distribute, 12 boxes (2026-12-21, fastInto into kept arrays, lib.rs arm 33, `alignDistributeWasm.check.ts`, 6,000 cases,
   all pass): alignAxis TypeScript 379 ns, module 554 ns (was 333 against 1,684); distributeAxis (spacing) 480 against 643 ns (was
   466 against 1,542). The gap is about 160 to 175 ns a call, over the 50 ns floor; not profiled. Open.

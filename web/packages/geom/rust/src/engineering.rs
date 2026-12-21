@@ -216,6 +216,24 @@ pub fn solve_beam(key: &str, b: &BeamIn) -> Option<[f64; 9]> {
     Some([rl, rr, ml, mr, v_max, m_max, m_max / b.s, deflection, at])
 }
 
+/// The fast lane (lib.rs `fast`, 2026-12-21): polygonSection (op 2702) on the flat x, y pairs, its nine numbers. A polygon
+/// with no area, or fewer than three corners, is left to the TypeScript body, which answers the same null.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        2 if input.len() % 2 == 0 => {
+            let pts: Vec<P> = input.chunks_exact(2).map(|c| P { x: c[0], y: c[1] }).collect();
+            match polygon_section(&pts) {
+                Some(r) => {
+                    out.extend_from_slice(&r);
+                    true
+                }
+                None => false,
+            }
+        }
+        _ => false,
+    }
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // solveBeam(key, [L, P, a, w, E, I, S])
