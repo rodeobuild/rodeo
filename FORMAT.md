@@ -840,6 +840,14 @@ of drawn geometry in their aux part, so drawn types (2, 3, 5, 6, 10, 11, 14,
   the bounds of what the 3D view draws of its operands (of the first alone
   for a subtraction); the operands follow its TDMD records in stacking
   order, the backmost first. Like a new extrude it has no body.
+* A new point cloud (Rodeo's own, 2026-12-21) is a plug-in object (86) of
+  the plug-in "Rodeo Point Cloud", made as any new plug-in object is (its
+  matrix at +0xf0, its parameter record), holding one more aux record (76)
+  tagged `CPDR` after its parameters: the scan's points packed as 32-bit
+  floats with their colours, intensities and classes. The layout is in
+  [docs/RODEO-FORMAT.md](docs/RODEO-FORMAT.md#point-clouds). Vectorworks
+  has no such plug-in; it should keep the object as an unknown plug-in
+  object (not yet opened in Vectorworks).
 
 ### Top level
 

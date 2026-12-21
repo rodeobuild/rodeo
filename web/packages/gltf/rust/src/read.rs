@@ -1,7 +1,7 @@
 //! read.ts's parseGltf in Rust, step for step: a .glb or a .gltf (its buffers as data: URIs, from the GLB's BIN chunk, or
 //! from the files given beside it), its scene's meshes placed by their nodes into a tree of parts and symbols, with
-//! materials, textures, vertex colours, lines and points, lights, cameras, meshopt-compressed buffers and quantised
-//! attributes. The steps, their order and their error messages are read.ts's, so the model, the skipped counts and the
+//! materials, textures, vertex colours, lines and points (point primitives as point clouds), lights, cameras,
+//! meshopt-compressed buffers and quantised attributes. The steps, their order and their error messages are read.ts's, so the model, the skipped counts and the
 //! warnings are the same. The shape check (GLTF_SHAPE and fit, read.ts's GLTF_SHAPE and fit) comes first.
 
 use crate::jsx::{base_lower, data_uri_payload, decode_uri_component, is, lossy, to_value, u};
@@ -554,9 +554,12 @@ struct Line {
     tag: Vec<u16>,
 }
 
-struct Point {
-    at: [f64; 3],
+/// read.ts's MeshCloud: a point primitive at one placement, z up, its colours as sRGB bytes
+struct Cloud {
+    name: Vec<u16>,
     tag: Vec<u16>,
+    xyz: Vec<f64>,
+    rgb: Option<Vec<u8>>,
 }
 
 struct Symbol {
@@ -985,7 +988,7 @@ struct Reader<'a> {
     views: Vec<View>,
     lights: Vec<Light>,
     lines: Vec<Line>,
-    points: Vec<Point>,
+    clouds: Vec<Cloud>,
     top_parts: Vec<Part>,
     symbols: Vec<Symbol>,
     symbol_of: HashMap<u64, i64>,
@@ -1412,7 +1415,7 @@ impl<'a> Reader<'a> {
 
     /// read.ts's primitive reads inside drawMesh's try: the positions (with morph targets), indices, texture coordinates and
     /// vertex colours. An Unreadable one is counted by the caller.
-    fn primitive_geometry(&self, node: &'a J, mesh: &'a J, prim: &'a J, uv_set: Option<f64>, faces: bool) -> R<Geo> {
+    fn primitive_geometry(&self, node: &'a J, mesh: &'a J, prim: &'a J, uv_set: Option<f64>, colours: bool) -> R<Geo> {
         let attrs = get(prim, "attributes");
         let pos = num(get_opt(attrs, "POSITION"));
         let acc = self.accessor(pos);
@@ -1450,7 +1453,8 @@ impl<'a> Reader<'a> {
         let uv_acc = self.accessor(uv_attr);
         let uv = if uv_attr.is_some() && is_str(text(get_opt(uv_acc, "type")), "VEC2") { Some(self.read(uv_attr, 2.0)?) } else { None };
         // the vertex colours (COLOR_0), VEC3 or VEC4 (the alpha is not used)
-        let col_attr = if faces { num(get_opt(attrs, "COLOR_0")) } else { None };
+        // the vertex colours of faces and of points (`colours`)
+        let col_attr = if colours { num(get_opt(attrs, "COLOR_0")) } else { None };
         let col_acc = self.accessor(col_attr);
         let vc_size: usize = if is_str(text(get_opt(col_acc, "type")), "VEC4") {
             4
@@ -1512,7 +1516,7 @@ impl<'a> Reader<'a> {
                 self.note(own, "primitive cut out by its alpha cutoff");
                 continue;
             }
-            let geo = match self.primitive_geometry(node, mesh, prim, uv_set, faces) {
+            let geo = match self.primitive_geometry(node, mesh, prim, uv_set, faces || mode == POINTS) {
                 Ok(g) => g,
                 Err(Fail::Unreadable(kind)) => {
                     self.note(own, &kind);
@@ -1541,11 +1545,34 @@ impl<'a> Reader<'a> {
                 let tag = self.material_tag(mat_index, material, material_colour);
                 for w in self.places(places)? {
                     if mode == POINTS {
-                        for &i in &geo.idx {
-                            if usable(i) {
-                                self.points.push(Point { at: world_at(&w, &geo.p, i), tag: tag.clone() });
+                        // one cloud a placement: z up as the tree is, (x, -z, y); its vertex colours times the material's, as sRGB bytes
+                        let used: Vec<f64> = geo.idx.iter().copied().filter(|&i| usable(i)).collect();
+                        if used.is_empty() {
+                            continue;
+                        }
+                        let base: [f64; 3] = match &factor {
+                            Some(f) if f.len() >= 3 => [f[0], f[1], f[2]],
+                            _ => [1.0, 1.0, 1.0],
+                        };
+                        let mut xyz = vec![0.0; used.len() * 3];
+                        let mut rgb: Option<Vec<u8>> = geo.vc.as_ref().map(|_| vec![0u8; used.len() * 3]);
+                        for (k, &i) in used.iter().enumerate() {
+                            let q = world_at(&w, &geo.p, i);
+                            xyz[3 * k] = q[0];
+                            xyz[3 * k + 1] = -q[2];
+                            xyz[3 * k + 2] = q[1];
+                            if let (Some(out), Some(vc)) = (rgb.as_mut(), geo.vc.as_ref()) {
+                                for c in 0..3 {
+                                    let v = vc.get(i as usize * geo.vc_size + c).copied().unwrap_or(f64::NAN);
+                                    out[3 * k + c] = js::round(srgb(v * base[c]) * 255.0) as u8;
+                                }
                             }
                         }
+                        let name: Vec<u16> = match text(get(node, "name")).filter(|n| !n.is_empty()) {
+                            Some(n) => n.to_vec(),
+                            None => text(get(mesh, "name")).filter(|n| !n.is_empty()).map(|n| n.to_vec()).unwrap_or_default(),
+                        };
+                        self.clouds.push(Cloud { name, tag: tag.clone(), xyz, rgb });
                     } else if mode == LINES {
                         let mut k = 0;
                         while k + 1 < geo.idx.len() {
@@ -1994,7 +2021,7 @@ fn parse_inner<'a, T>(bytes: &'a [u8], files: Option<&'a [(Vec<u16>, &'a [u8])]>
         views: Vec::new(),
         lights: Vec::new(),
         lines: Vec::new(),
-        points: Vec::new(),
+        clouds: Vec::new(),
         top_parts: Vec::new(),
         symbols: Vec::new(),
         symbol_of: HashMap::new(),
@@ -2049,6 +2076,32 @@ fn parse_inner<'a, T>(bytes: &'a [u8], files: Option<&'a [(Vec<u16>, &'a [u8])]>
     if let Some(a) = list(get(json, "animations")).filter(|a| !a.is_empty()) {
         rd.skipped.push(("animation".to_string(), a.len() as f64));
     }
+    // the clouds keep 1 in n of their points past CLOUD_POINTS_MAX in all, evenly through the file
+    let total: f64 = rd.clouds.iter().map(|c| (c.xyz.len() / 3) as f64).sum();
+    let stride = cloud_stride(total, CLOUD_POINTS_MAX);
+    if stride > 1.0 {
+        rd.warn(u(&format!("kept 1 in {} of the {} points", js::num_to_string(stride), grouped(&js::num_to_string(total)))));
+        let step = stride as usize;
+        let mut seen = 0usize;
+        for c in rd.clouds.iter_mut() {
+            let count = c.xyz.len() / 3;
+            let kept: Vec<usize> = (0..count).filter(|_| {
+                let keep = seen % step == 0;
+                seen += 1;
+                keep
+            }).collect();
+            let mut xyz = Vec::with_capacity(kept.len() * 3);
+            let mut rgb: Option<Vec<u8>> = c.rgb.as_ref().map(|_| Vec::with_capacity(kept.len() * 3));
+            for &i in &kept {
+                xyz.extend_from_slice(&c.xyz[3 * i..3 * i + 3]);
+                if let (Some(out), Some(src)) = (rgb.as_mut(), c.rgb.as_ref()) {
+                    out.extend_from_slice(&src[3 * i..3 * i + 3]);
+                }
+            }
+            c.xyz = xyz;
+            c.rgb = rgb;
+        }
+    }
     Ok(finish(&rd))
 }
 
@@ -2067,7 +2120,7 @@ fn build(rd: &Reader<'_>, flat: bool) -> Value {
             .into()
     });
     let warned: Option<Value> = (!warnings.is_empty()).then(|| Value::Arr(warnings.iter().map(|w| to_value(w)).collect()));
-    if rd.lines.is_empty() && rd.points.is_empty() && rd.symbols.is_empty() {
+    if rd.lines.is_empty() && rd.clouds.is_empty() && rd.symbols.is_empty() {
         let parts: Vec<Value> = rd.parts.iter().map(|p| p.value(flat)).collect();
         let lights: Option<Value> = (!rd.lights.is_empty()).then(|| Value::Arr(rd.lights.iter().map(|l| l.value()).collect()));
         return Obj::new()
@@ -2128,9 +2181,20 @@ fn build(rd: &Reader<'_>, flat: bool) -> Value {
             .collect();
         top = top.set("lines", Value::Arr(lines));
     }
-    if !rd.points.is_empty() {
-        let points: Vec<Value> = rd.points.iter().map(|q| Obj::new().set("at", Value::Nums(turn3(q.at).to_vec())).set("tag", to_value(&q.tag)).into()).collect();
-        top = top.set("points", Value::Arr(points));
+    if !rd.clouds.is_empty() {
+        let clouds: Vec<Value> = rd
+            .clouds
+            .iter()
+            .filter(|c| !c.xyz.is_empty())
+            .map(|c| {
+                let o = Obj::new().set("name", to_value(&c.name)).set("tag", to_value(&c.tag)).set("xyz", Value::F64s(c.xyz.clone()));
+                match &c.rgb {
+                    Some(v) => o.set("rgb", Value::Bytes(v.clone())).into(),
+                    None => o.into(),
+                }
+            })
+            .collect();
+        top = top.set("clouds", Value::Arr(clouds));
     }
     let lights: Option<Value> = (!rd.lights.is_empty()).then(|| Value::Arr(rd.lights.iter().map(|l| l.turned().value()).collect()));
     Obj::new()
@@ -2144,4 +2208,25 @@ fn build(rd: &Reader<'_>, flat: bool) -> Value {
         .set_opt("lights", lights)
         .set_opt("warnings", warned)
         .into()
+}
+
+/// toLocaleString("en") of a whole number's digits: a comma every three from the right
+fn grouped(digits: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// mesh.ts's CLOUD_POINTS_MAX: the most points a reader brings in from one file's clouds; past it, 1 in n. Each reader of
+/// clouds holds its own copy (not rodeo-format), so a change to it rebuilds only their modules.
+const CLOUD_POINTS_MAX: f64 = 40_000_000.0;
+
+/// mesh.ts's cloudStride: the 1-in-n stride that keeps at most `max` of `n` points (1 when they all fit).
+fn cloud_stride(n: f64, max: f64) -> f64 {
+    rodeo_format::js::max(1.0, (n / max).ceil())
 }

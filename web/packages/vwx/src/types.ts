@@ -2,6 +2,7 @@
 // (src/app) and exporters (src/export). Coordinates are document units
 // (millimetres in VW metric files) with y pointing UP.
 
+import type { CloudColour, PackedCloud } from "./cloudObject.ts";
 import type { DataViz } from "./dataviz.ts";
 import type { VwxSink, WriteOptions, Written } from "./container.ts";
 import type { FlatFaces } from "@rodeo.build/format";
@@ -1220,6 +1221,51 @@ export interface MeshNode {
   readonly loci?: readonly { readonly at: readonly number[]; readonly classIndex?: number }[];
   /** 2D objects, as addObject makes them, in plan (mm), each with its attributes and in a class of its own when given */
   readonly shapes?: readonly { readonly shape: NewShape; readonly attrs?: Partial<Attributes>; readonly classIndex?: number }[];
+  /** point clouds, each one point-cloud object (cloudObject.ts) of its points */
+  readonly clouds?: readonly MeshCloudNode[];
+}
+
+/** A point-cloud object on a layer, as VwxDocument.pointClouds gives it. */
+export interface PlacedCloud {
+  /** the top-level object holding it (itself on a layer, else the group it is in), which a click selects, as Mesh3D's objectId */
+  readonly objectId: string;
+  /** the point-cloud object's own id */
+  readonly cloudId: string;
+  readonly layerId: string;
+  readonly classIndex: number;
+  /** its matrix: the images of its x, y and z axes, then where its origin is (mm, its height above the ground's) */
+  readonly matrix: readonly number[];
+  /** its points, in its own frame */
+  readonly points: PackedCloud;
+  /** how its points are coloured (its Colour setting) */
+  readonly colour: CloudColour;
+  /** its points' size on screen, pixels */
+  readonly size: number;
+  /** what it came from (its Source setting) */
+  readonly source: string;
+}
+
+/**
+ * A point cloud as addMeshModel places it: one point-cloud object holding every point, packed. Points that aren't three
+ * finite numbers are left out.
+ */
+export interface MeshCloudNode {
+  /** x, y, z per point, in `unit`s (the node's frame, as a part's corners are in mm) */
+  readonly xyz: Float64Array;
+  /** millimetres per unit of `xyz` (1 when it is in mm already): a scan's metres scale as they are packed, with no copy */
+  readonly unit?: number;
+  /** 0..255, three per point */
+  readonly rgb?: Uint8Array;
+  readonly intensity?: Uint16Array;
+  /** LAS classification codes */
+  readonly classification?: Uint8Array;
+  readonly classIndex?: number;
+  /** its own name (unique as other objects' are; none when absent or "") */
+  readonly name?: string;
+  /** what it came from, as its Source setting shows it ("LAS 1.4", a file's name) */
+  readonly source?: string;
+  /** the whole metres of x and y the import moved the scan by to bring it near the origin (MeshFile.moved), kept with its points */
+  readonly moved?: readonly [number, number];
 }
 
 export interface MeshGroupNode extends MeshNode {
@@ -1647,6 +1693,12 @@ export interface VwxDocument {
   cameras(): CameraInfo[];
   /** The light objects the design layers place (in symbols and plug-ins too), a Heliodon's sun left out. */
   lights3d(): Light3D[];
+  /**
+   * The point-cloud objects (cloudObject.ts) on the layers, in the records' order: each one's points as its record
+   * holds them, how it is placed, its layer and class, how its points are coloured and their size. Kept until the
+   * records change.
+   */
+  pointClouds(): PlacedCloud[];
   /** Whether the drawing has the parameters' format of a plug-in of this name: cheap, before looking for its objects. */
   hasPluginFormat(name: string): boolean;
   /** The data record formats objects can have attached (not plug-in parameters), by name. */
@@ -2408,16 +2460,22 @@ export interface EditSession {
    * 2D objects as addObject makes them (one the drawing has no template for is left out). Objects
    * are in class `classIndex` (else None) but for their own. `loose` leaves the top level's objects on
    * the layer, not in one group (a model opened as a drawing of its own). The top group's id (the first
-   * object's, loose), the ids of what went on the layer, how many meshes, instances, 3D polygons, loci and
-   * 2D objects were made and the new definitions' indexes, in `model.symbols`' order; throws as
-   * addMeshes does, and when a matrix isn't finite.
+   * object's, loose), the ids of what went on the layer, how many meshes, instances, 3D polygons, loci,
+   * 2D objects, point-cloud objects and their points were made and the new definitions' indexes, in `model.symbols`'
+   * order; throws as addMeshes does, and when a matrix isn't finite. A node's clouds are point-cloud objects
+   * (cloudObject.ts), each of every finite point of its cloud.
    */
   addMeshModel(
     layerId: string,
     model: MeshModel,
     classIndex?: number,
     options?: { loose?: boolean },
-  ): { id: string; ids: string[]; meshes: number; instances: number; lines: number; loci: number; flat: number; symbols: number[] };
+  ): { id: string; ids: string[]; meshes: number; instances: number; lines: number; loci: number; flat: number; clouds: number; cloudPoints: number; symbols: number[] };
+  /**
+   * A point-cloud object (cloudObject.ts) holding every finite point of `cloud`, on `layerId` (its heights above the
+   * layer), in class `classIndex` (else None) but for its own: one change. Its id; throws when it has no finite point.
+   */
+  addPointCloud(layerId: string, cloud: MeshCloudNode, classIndex?: number): string;
   /**
    * Model import (a building's elements): each element's parts as meshes, as addMeshes makes them,
    * in its class (else None): a mesh alone for an element of one part with a face, a group of its

@@ -16,7 +16,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { lookBackground, lookMouse, lookOwnsKey, onLookView } from "./looks/viewLook.ts";
 import { lookCanvas, onLookCanvas, type LookCanvas } from "./looks/canvasLook.ts";
-import type { Light3D, Mesh3D, ResourceInfo, Vec3 } from "@rodeo.build/vwx";
+import type { Light3D, Mesh3D, PlacedCloud, ResourceInfo, Vec3 } from "@rodeo.build/vwx";
+import { CloudLayer } from "./view3dClouds.ts";
 import { beamGroup, boxReach, disposeBeams, surfaceReaches } from "./beams.ts";
 import {
   cornersMatchKeyed,
@@ -576,6 +577,8 @@ export class View3D {
   private retired: THREE.Material[] = [];
   private readonly loading = new Set<number>();
   private readonly faceByMesh = new Map<THREE.Object3D, FaceGroup>();
+  /** the point-cloud objects, as GL points */
+  private readonly clouds = new CloudLayer();
   private resourceByIndex = new Map<number, ResourceInfo>();
   private faces: FaceGroup[] = [];
   private edges: EdgeGroup[] = [];
@@ -684,6 +687,7 @@ export class View3D {
     this.selectionEdges.renderOrder = 2;
     for (const o of [this.selectionTint, this.selectionHidden, this.selectionEdges]) o.frustumCulled = false;
     this.selectionScene.add(this.selectionTint, this.selectionHidden, this.selectionEdges);
+    this.scene.add(this.clouds.group);
     this.dashedMaterial.onBeforeCompile = (shader) => {
       shader.uniforms.dashes = this.dashUniforms.dashes;
       shader.uniforms.dashCount = this.dashUniforms.dashCount;
@@ -827,8 +831,11 @@ export class View3D {
     }
   }
 
-  /** Replaces the whole model and frees the GPU memory of the old one. The camera keeps its place after the first model. */
-  setModel(meshes: Mesh3D[], resources: ResourceInfo[]): void {
+  /**
+   * Replaces the whole model and frees the GPU memory of the old one; a point cloud drawn before whose points are
+   * the same stays on the GPU. The camera keeps its place after the first model.
+   */
+  setModel(meshes: Mesh3D[], resources: ResourceInfo[], clouds: readonly PlacedCloud[] = []): void {
     if (this.disposed) return;
     this.clearModel(true);
     try {
@@ -841,12 +848,14 @@ export class View3D {
         return !res || !from || res.image !== from.image || res.mask !== from.mask;
       });
       this.build(meshes);
+      this.clouds.set(clouds);
       this.applyDashes();
       this.applyClip();
       this.updateClipping();
-      if (!this.framed && meshes.length > 0) this.setView("iso");
-      else if (this.frameNext && meshes.length > 0) this.fit();
-      if (meshes.length > 0) this.frameNext = false;
+      const any = meshes.length + clouds.length > 0;
+      if (!this.framed && any) this.setView("iso");
+      else if (this.frameNext && any) this.fit();
+      if (any) this.frameNext = false;
       this.applyVisibility();
       for (const idx of this.textures.keys()) this.showTexture(idx);
       this.loadTextures();
@@ -1491,6 +1500,7 @@ export class View3D {
     this.selectionTint.geometry.dispose();
     this.selectionEdges.geometry.dispose();
     for (const m of [this.selectionFaces, this.selectionThrough, this.selectionLines]) m.dispose();
+    this.clouds.dispose();
     if (this.renderer) {
       this.renderer.dispose();
       this.renderer.forceContextLoss();
@@ -1777,9 +1787,11 @@ export class View3D {
       if (shaded) for (const e of this.edges) e.lines.visible = false;
     }
     renderer.shadowMap.autoUpdate = false;
+    const allPoints = this.clouds.lighter(detail);
     try {
       renderer.render(this.scene, this.camera);
     } finally {
+      allPoints();
       renderer.shadowMap.autoUpdate = shadows;
       this.faces.forEach((g, i) => (g.mesh.geometry = full[i]));
       this.edges.forEach((e, i) => (e.lines.visible = lines[i]));
@@ -1995,6 +2007,8 @@ export class View3D {
 
   /** The object a face under the pointer belongs to. */
   private objectOfHit(hit: THREE.Intersection): string | null {
+    const cloud = this.clouds.idOf(hit.object);
+    if (cloud) return cloud;
     const group = this.faceByMesh.get(hit.object);
     if (!hit.face || !group) return null;
     // the face's first vertex is 3 x its triangle number (see build)
@@ -2134,7 +2148,11 @@ export class View3D {
    */
   private drawSelection(renderer: THREE.WebGLRenderer): void {
     if (this.selectionStale) this.buildSelection();
-    if (!this.selectionHasFaces && !this.selectionHasEdges) return;
+    // a selected cloud by its box's edges
+    const outline = this.selected.size ? this.clouds.selection(this.selected, ACCENT) : null;
+    if (outline && outline.parent !== this.selectionScene) this.selectionScene.add(outline);
+    else if (!outline) this.selectionScene.children.find((c) => this.clouds.isOutline(c))?.removeFromParent();
+    if (!this.selectionHasFaces && !this.selectionHasEdges && !outline) return;
     const rendered = this.hook !== null && isRealistic(this.mode);
     this.selectionTint.visible = this.selectionHasFaces && !rendered && this.mode !== "wireframe";
     this.selectionHidden.visible = this.selectionHasEdges && !rendered;
@@ -2373,7 +2391,13 @@ export class View3D {
   /** The nearest face under the pointer that the clip cube leaves, or null. */
   private hitAt(e: MouseEvent): THREE.Intersection | null {
     this.aimRay(e);
-    return this.faces.every((g) => g.mesh.matrixWorld.equals(IDENTITY_MATRIX)) ? this.castRay() : this.castRayWhole();
+    const face = this.faces.every((g) => g.mesh.matrixWorld.equals(IDENTITY_MATRIX)) ? this.castRay() : this.castRayWhole();
+    if (!this.clouds.size) return face;
+    // a point of a cloud near the pointer, when it is nearer than the face
+    const rect = this.canvas.getBoundingClientRect();
+    const clipped = this.clipHelper.visible;
+    const point = this.clouds.pick(this.camera, e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, (p) => !clipped || this.clipBox.containsPoint(p));
+    return point && (!face || point.distance < face.distance) ? point : face;
   }
 
   /** hitAt's ray against every triangle shown, as three's raycaster does it: for face groups that are placed by a matrix. */
@@ -2748,6 +2772,7 @@ export class View3D {
       // a triangle's first vertex is 3 x its number (see build)
       for (const run of g.runs) if (ids.has(this.objectIds[run.obj])) for (let i = run.start * 3; i < run.end * 3; i++) box.expandByPoint(p.fromBufferAttribute(pos, i));
     }
+    box.union(this.clouds.box(undefined, ids));
     return box;
   }
 
@@ -2940,6 +2965,7 @@ export class View3D {
     for (const c of this.content.values()) {
       if (this.isLayerVisible(c.layer)) box.union(c.box);
     }
+    box.union(this.clouds.box((layer) => this.isLayerVisible(layer)));
     if (box.isEmpty()) box.copy(this.wholeBox());
     if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(5000, 5000, 5000));
     return box;
@@ -2949,6 +2975,7 @@ export class View3D {
   private wholeBox(): THREE.Box3 {
     const box = this.modelBox.clone();
     for (const c of this.content.values()) box.union(c.box);
+    box.union(this.clouds.box());
     return box;
   }
 
@@ -3307,6 +3334,7 @@ export class View3D {
       obj.visible = this.isLayerVisible(c.layer);
       if (obj.visible) items++;
     }
+    items += this.clouds.applyVisibility((layer) => this.isLayerVisible(layer));
     this.modelItems = items;
     this.showEmpty();
     this.staleShadows();
@@ -3369,15 +3397,18 @@ export class View3D {
       if (g.textured) out.push(g.textured);
       if (g.plain) out.push(g.plain);
     }
+    out.push(...this.clouds.materials());
     return out;
   }
 
   /** Cuts the model to the clip cube (fractions of its box along each axis), with the cube's outline shown, or uncuts it. */
   private applyClip(): void {
     const c = this.viz.clip;
-    const on = c.on && !this.modelBox.isEmpty();
+    // the cube is fractions of the model's box, its point clouds' too
+    const frame = this.modelBox.clone().union(this.clouds.box());
+    const on = c.on && !frame.isEmpty();
     if (on) {
-      const { min, max } = this.modelBox;
+      const { min, max } = frame;
       // a side left whole sits a hair outside the model: a face lying exactly on a clip plane would speckle
       const edge = Math.max(max.x - min.x, max.y - min.y, max.z - min.z) * 1e-4 + 0.01;
       const at = (lo: number, hi: number, f: number) => (f <= 0 ? lo - edge : f >= 1 ? hi + edge : lo + (hi - lo) * f);

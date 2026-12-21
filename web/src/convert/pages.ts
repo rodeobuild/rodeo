@@ -374,9 +374,8 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     read: true,
     write: true,
     kind: "3d",
-    reads: "Rodeo reads PLY meshes with their vertex colours.",
+    reads: "Rodeo reads PLY meshes and point clouds with their vertex colours.",
     writes: "A binary PLY in metres with vertex colours.",
-    readLimits: "A point cloud is left out.",
     keeps: "the vertex colours are kept",
   },
   {

@@ -259,7 +259,7 @@ Models from other design and 3D apps come in the same way, each file saying its 
 - Lights come in as lights: point lights, spots with their cone, directional lights, and a linear or rectangular light as a point light at its middle, in their colour and intensity.
 - Dashed curves keep their linetype, a printed one as the same dashes on paper whatever the layer's scale.
 - Blocks come in as symbols, placed where Rhino places them. A linked block whose objects are in another file comes in empty, and the import names the file it needs.
-- Curves, text and points come in as 2D objects in plan: lines, polylines, arcs and circles, other curves as polylines, and a text dot's size taken as points, scaled by the layer. A curve or point off the ground keeps its height, as a 3D polygon or 3D locus, and point clouds come in as 3D loci (a cloud of more than 100,000 points keeps every few, and says so).
+- Curves, text and points come in as 2D objects in plan: lines, polylines, arcs and circles, other curves as polylines, and a text dot's size taken as points, scaled by the layer. A curve or point off the ground keeps its height, as a 3D polygon or 3D locus, and a point cloud comes in as one point-cloud object with its colours (see Point clouds; one in a block definition comes in as 3D loci, at most 100,000).
 - Dimensions (linear, aligned, angular, radial and ordinate) and leaders come in as their lines, arrowheads and text, at their style's sizes. Solid hatches come in filled in their colour, with their holes left open; patterned hatches come in as their outlines with the pattern's lines drawn inside, at the hatch's scale and angle, and lines and open curves never take a fill. Curves keep their plot weight (their own, their layer's or their block's).
 
 Rhino's layers become classes named after their layer paths (`Walls::Interior`), in the file's order and in their Rhino colours, empty layers included, so they are in the Classes list, and in the Layers panel with **View › Work Like › Rhino**. A layer that is off in Rhino comes in as a hidden class. Objects on Rhino's Default layer come in on None, which the Rhino look calls Default. Rhino's groups come in as groups, nested as in Rhino, so a click picks one object or its group, as in Rhino. Opening a `.3dm`, or importing one into an empty drawing, puts its objects loose on the layer; importing into a drawing that has objects puts them in one group named after the file.
@@ -375,9 +375,9 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 ### 3D Tiles
 
-**Import 3D Tiles…** reads OGC 3D Tiles, the city and site models Cesium and other globes stream: a single tile (`.b3dm`, `.i3dm`, `.pnts`, `.cmpt`, or a `.glb` in a 3D Tiles 1.1 tileset), a `tileset.json` with its tiles picked or dropped beside it, or a zip of the tileset's folder (best for a tileset whose tiles sit in folders). Each tile is placed by its tileset's transforms at its finest detail, an earth-centred model is turned to stand up where it is (east, north and up), instanced models come in once per instance, and point clouds come in as 3D loci. A tile also opens with **File › Open** or a drop.
+**Import 3D Tiles…** reads OGC 3D Tiles, the city and site models Cesium and other globes stream: a single tile (`.b3dm`, `.i3dm`, `.pnts`, `.cmpt`, or a `.glb` in a 3D Tiles 1.1 tileset), a `tileset.json` with its tiles picked or dropped beside it, or a zip of the tileset's folder (best for a tileset whose tiles sit in folders). Each tile is placed by its tileset's transforms at its finest detail, an earth-centred model is turned to stand up where it is (east, north and up), instanced models come in once per instance, and point clouds (`.pnts` tiles, and the points of glTF tiles) come in as one point cloud with their colours (see Point clouds). A tile also opens with **File › Open** or a drop.
 
-**Limits:** Draco-compressed tiles, batch tables (the buildings' attributes), point colours, implicit tiling and metadata aren't read. A big point cloud is thinned, and the import's notes say by how much.
+**Limits:** Draco-compressed tiles, batch tables (the buildings' attributes), implicit tiling and metadata aren't read. Past 40 million points a cloud is thinned, and the import's notes say by how much.
 
 ### Esri scene layer packages
 
@@ -399,7 +399,7 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 ### Houdini
 
-**Import Houdini…** reads Houdini geometry (`.geo` and `.bgeo`, and gzipped `.geo.gz` and `.bgeo.gz`) from Houdini 13 on: each polygon and polygon soup comes in, one mesh per material or group, coloured by its Cd colours, and packed geometry is placed by its own transform. Open polygons come in as 3D polylines, and a file of points alone (particles) as 3D loci, on the class of their point group. Houdini works in metres with y up, so nothing is asked. A `.geo` or `.bgeo` also opens with **File › Open** or a drop.
+**Import Houdini…** reads Houdini geometry (`.geo` and `.bgeo`, and gzipped `.geo.gz` and `.bgeo.gz`) from Houdini 13 on: each polygon and polygon soup comes in, one mesh per material or group, coloured by its Cd colours, and packed geometry is placed by its own transform. Open polygons come in as 3D polylines, and a file of points alone (particles) as point clouds (see Point clouds), one for each point group, in their Cd colours. Houdini works in metres with y up, so nothing is asked. A `.geo` or `.bgeo` also opens with **File › Open** or a drop.
 
 **Limits:** volumes, packed disks (which name another file), packed fragments, spheres, NURBS and other primitives are left out and counted, and normals and UVs aren't read. Compressed `.bgeo.sc` files and Houdini 12 and older files are refused: save as `.bgeo` or `.geo` from a current Houdini.
 
@@ -459,9 +459,16 @@ Spirals come in as true clothoids, curves given only by their tangents are place
 
 ### Point clouds (LAS and E57)
 
-**File › Import › Import LAS…** and **Import E57…**, or dropping a `.las`, `.laz` or `.e57`, bring a laser scan in as 3D loci: up to 100,000 points taken evenly through the file, each LAS classification (ground, vegetation, buildings…) a class of its own. LAS 1.0 to 1.4 (every point format), compressed LAZ and COPC files, and E57 1.0 (every scan, placed by its pose) are read, in the unit the file's coordinate system gives (US state plane files in feet come in at the right size). A scan far from 0 is moved to the origin, and the message says from where.
+**File › Import › Import LAS…** and **Import E57…**, or dropping a `.las`, `.laz` or `.e57`, bring a laser scan in whole, every point with its colour, intensity and class. Each LAS classification (ground, vegetation, buildings…) comes in as one point-cloud object in a class of its own. LAS 1.0 to 1.4 (every point format), compressed LAZ and COPC files, and E57 1.0 (every scan, placed by its pose) are read, in the unit the file's coordinate system gives (US state plane files in feet come in at the right size). A scan far from 0 is moved to the origin, and the message says from where. A PLY of points, a Rhino point cloud, a Houdini file of points, 3D Tiles points and glTF points come in the same way.
 
-**Limits:** a `.laz` of waveform points (point formats 4, 5, 9 and 10) or from the first LASzip (1.x) is refused; unpack it with LAStools `las2las` or `pdal translate`. Point colours and intensities are read but not shown, E57 pictures are counted, and a scan of more than 100,000 points keeps every second, third… point.
+A point-cloud object is one object however many points it holds: click any of its points in plan or 3D to select it, then move, turn, copy, hide or delete it as one. The 3D view draws every point in its colour; plan draws up to a million of them. Object Info shows its points and source and two settings:
+
+- **Colour**: Scan (the file's colours; grey when it has none), Intensity (grey, dark to bright returns), Height (blue at the bottom through green to red at the top) or Class (a colour for each LAS classification).
+- **Point Size (px)**: how big each point is drawn, 1 to 64 pixels.
+
+**File › Export › Export LAS…** writes the point clouds on the visible design layers as LAS 1.2, in metres, with their colours, intensities and classes, at the coordinates the scan came from (the move to the origin is taken back). Export PLY and Export glTF write them too, as points with their colours.
+
+**Limits:** a `.laz` of waveform points (point formats 4, 5, 9 and 10) or from the first LASzip (1.x) is refused; unpack it with LAStools `las2las` or `pdal translate`. A scan of more than 40 million points keeps every second, third… point, and the message says so. E57 pictures are counted, not read. Point clouds don't show in Realistic or path-traced renders, in symbols, or in other formats' exports than LAS, PLY and glTF. A LAS export has no coordinate system record, so another program may ask for the projection.
 
 ### Blender
 
@@ -484,9 +491,9 @@ Blender gets a Rodeo collection with a collection per design layer and an object
 
 ### PLY
 
-**Import PLY…** reads ASCII and binary PLY (Blender, MeshLab, scanners), split by colour (a face's own or its corners'), with see-through parts where it has alpha. Its units and up axis are asked for (metres, z up at first). Pick or drop the picture its texture coordinates map with the `.ply` (the file names it in a `TextureFile` comment) and the faces come in textured. An edge list comes in as lines, and a file of points alone (a scan) as 3D points, 1 in n past 100,000.
+**Import PLY…** reads ASCII and binary PLY (Blender, MeshLab, scanners), split by colour (a face's own or its corners'), with see-through parts where it has alpha. Its units and up axis are asked for (metres, z up at first). Pick or drop the picture its texture coordinates map with the `.ply` (the file names it in a `TextureFile` comment) and the faces come in textured. An edge list comes in as lines, and a file of points alone (a scan) as a point cloud with its colours (see Point clouds).
 
-**Limits:** a point cloud is left out.
+**Limits:** normals are read past, so a mesh is shaded from its faces.
 
 ### 3MF
 
@@ -681,7 +688,7 @@ The reader is `web/packages/rvt/src/rvt.ts`, with `cfb.ts` for the compound file
 
 ### PLY
 
-**Export PLY…** asks for binary or text and writes PLY 1.0 in metres, z up, with vertex colours. Binary is the smaller file; text is for scripts and older tools.
+**Export PLY…** asks for binary or text and writes PLY 1.0 in metres, z up, with vertex colours. Point clouds go as vertices in their colours. Binary is the smaller file; text is for scripts and older tools.
 
 ### 3DS
 

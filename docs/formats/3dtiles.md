@@ -96,7 +96,7 @@ Code: `web/packages/3dtiles/src/read.ts` (`frameOf`, `enuMatrix`, `enuAxes`, `fi
 
 Code: `web/packages/3dtiles/src/read.ts` (`readPnts`), shape from `web/packages/vwx/src/pointcloud.ts`
 
-- [x] ✅ **Points as tree points (`top.points`), a stride cap of 100,000 per tile** — 1.0 — Rodeo: reads — points.pnts gives 125,000 points, 62,500 kept (a warning says so); tags are `Points` (no classification)
+- [x] ✅ **Points as one point cloud (`top.clouds`)** — 1.0, 1.1 — Rodeo: reads — since 2026-12-21 every pnts tile's points, and every glTF tile's point primitives (3D Tiles 1.1), placed by their tiles and merged into one cloud tagged `Points`, which comes in as one point-cloud object ([rodeo.md](rodeo.md)), coloured from RGBA, RGB, RGB565 or CONSTANT_RGBA (white for a tile with none when another has colours); every point kept up to 40,000,000, past it 1 in n with a warning. points.pnts gives its 125,000 points whole (before: 62,500, at most 100,000 a tile, as loci). Checked by `tiles3d.check.ts` (RGB565, RGBA, constant colour, a tile without) and `3dtilesWasm.check.ts`
 
 ## Open questions
 

@@ -5,11 +5,11 @@
 // most 16 parts, each coloured with the mean of its faces), and an alpha makes a part see-through.
 // Texture coordinates (a vertex's s and t, u and v, or a face's texcoord list) map the picture a
 // `comment TextureFile` line names onto the faces when that picture comes with the file. An `edge`
-// element comes in as lines. A file of vertices and nothing else (a point cloud) comes in as points,
-// 1 in n past 100,000. Normals are read past: a part keeps no normals, and is shaded from its faces. Other elements are counted. PLY
+// element comes in as lines. A file of vertices and nothing else (a point cloud) comes in as one point cloud
+// with its vertices' colours, 1 in n past CLOUD_POINTS_MAX. Normals are read past: a part keeps no normals, and is shaded from its faces. Other elements are counted. PLY
 // keeps no units or up axis, so the file has no frame. It reads what write.ts writes.
 
-import { baseKey, decodeLatin1, type MeshLine, type MeshModel, type MeshPart, type MeshTexture, flatPart } from "@rodeo.build/format";
+import { baseKey, cloudStride, decodeLatin1, type MeshCloud, type MeshLine, type MeshModel, type MeshPart, type MeshTexture, flatPart } from "@rodeo.build/format";
 import { pictureOf } from "@rodeo.build/codecs";
 
 /** Most parts a file's faces are split into by colour; the faces of the rest join the nearest part. */
@@ -18,8 +18,6 @@ const MAX_COLOUR_PARTS = 16;
 const COLOUR_STEPS = 4;
 /** How much of the file is searched for the end of its header. */
 const HEADER_LIMIT = 1 << 20;
-/** Most points a point cloud brings in; past this, 1 in n is kept. */
-const MAX_POINTS = 100_000;
 /** A vertex property's slot: x, y, z, then red, green and blue (r, g and b too), alpha, and the texture's u and v. */
 const SLOT = new Map<string, number>([
   ["x", 0],
@@ -403,7 +401,7 @@ function byColour(name: string, faces: readonly Face[], xyz: Float64Array): Mesh
  * A PLY file's faces: one part named `name`, or, where its faces or vertices carry colours, parts by
  * colour (see byColour); with texture coordinates and the picture its `comment TextureFile` names
  * among `files` (by base name, any case), its faces in one part showing that picture. An `edge`
- * element comes in as lines, and a file of vertices alone (a point cloud) as points; either puts
+ * element comes in as lines, and a file of vertices alone (a point cloud) as one point cloud; either puts
  * the model in a tree. Faces with fewer than three corners, a corner that is not a vertex, or a
  * repeated corner are left out as "bad face", and edges likewise as "bad edge". Throws when the file
  * is not one it can read.
@@ -484,20 +482,34 @@ export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
   if (badEdges) counts.set("bad edge", badEdges);
   const skipped: Record<string, number> = Object.fromEntries(counts);
 
-  // vertices and nothing else: a point cloud
-  const points: { at: number[]; tag?: string }[] = [];
+  // vertices and nothing else: a point cloud, one object of its points with their colours
+  const clouds: MeshCloud[] = [];
   if (!faceEl?.count && !edgeEl?.count && nv) {
-    const stride = Math.max(1, Math.ceil(nv / MAX_POINTS));
+    const stride = cloudStride(nv);
     if (stride > 1) warnings.push(`kept 1 in ${stride} of the ${nv.toLocaleString("en")} points`);
-    for (let i = 0; i < nv; i += stride) if (usable(i)) points.push({ at: [xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]], tag: "Points" });
+    let kept = 0;
+    for (let i = 0; i < nv; i += stride) if (usable(i)) kept++;
+    if (kept) {
+      const at = new Float64Array(kept * 3);
+      const colours = rgb ? new Uint8Array(kept * 3) : undefined;
+      for (let i = 0, k = 0; i < nv; i += stride) {
+        if (!usable(i)) continue;
+        for (let a = 0; a < 3; a++) {
+          at[k * 3 + a] = xyz[3 * i + a];
+          if (colours) colours[k * 3 + a] = Math.round(rgb![3 * i + a] * 255);
+        }
+        k++;
+      }
+      clouds.push({ tag: "Points", xyz: at, ...(colours ? { rgb: colours } : {}) });
+    }
   }
 
   const extra = { ...(textures.length ? { textures } : {}), ...(warnings.length ? { warnings } : {}) };
-  if (!lines.length && !points.length) return { parts, skipped, ...extra };
+  if (!lines.length && !clouds.length) return { parts, skipped, ...extra };
   return {
     parts: [],
     skipped,
-    tree: { symbols: [], top: { parts, groups: [], instances: [], ...(lines.length ? { lines } : {}), ...(points.length ? { points } : {}) } },
+    tree: { symbols: [], top: { parts, groups: [], instances: [], ...(lines.length ? { lines } : {}), ...(clouds.length ? { clouds } : {}) } },
     ...extra,
   };
 }

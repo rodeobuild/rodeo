@@ -18,18 +18,8 @@ export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
   return model === NO_WASM ? parsePlyTs(bytes, name, files) : plyFromWasm(model as MeshModel);
 }
 
-/**
- * The model ply.wasm gives, as read.ts gives it: a point cloud's points come as one run of x, y, z (the compact form, as
- * a big run of objects costs more to hand over than to make), and each point's {at, tag} object is made here.
- */
+/** The model ply.wasm gives, as read.ts gives it (a point cloud's points cross as typed arrays, so nothing is remade). */
 export function plyFromWasm(model: MeshModel): MeshModel {
-  const top = model.tree?.top;
-  const run = top?.points as unknown as number[] | undefined;
-  if (top && run && run.length && typeof run[0] === "number") {
-    const points: { at: number[]; tag: string }[] = [];
-    for (let i = 0; i + 2 < run.length; i += 3) points.push({ at: [run[i]!, run[i + 1]!, run[i + 2]!], tag: "Points" });
-    top.points = points;
-  }
   return model;
 }
 

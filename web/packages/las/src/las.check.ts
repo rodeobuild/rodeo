@@ -298,7 +298,7 @@ for (const minor of [0, 1, 2, 3, 4]) {
   check(other === 0 && read + refused === 600, `600 corrupted copies: ${read} read, ${refused} refused with a message, ${other} other errors`);
 }
 
-// 7. The cloud as a MeshFile: one tag per classification, a stride cap, and the points in the tree.
+// 7. The cloud as a MeshFile: a cloud a classification, tagged by it, and a stride past the cap.
 {
   const n = 250;
   const xyz = new Float64Array(n * 3);
@@ -311,14 +311,19 @@ for (const minor of [0, 1, 2, 3, 4]) {
   }
   const cloud: PointCloud = { version: "LAS 1.2", count: n, xyz, classification, mm: 1000, warnings: [] };
   const mesh = cloudToMeshFile(cloud, 100);
-  const pts = mesh.tree?.top.points ?? [];
-  check(pts.length === 84, `cap 100 keeps every third of 250 points: ${pts.length} kept`);
+  const clouds = mesh.tree?.top.clouds ?? [];
+  const kept = clouds.reduce((k, c) => k + c.xyz.length / 3, 0);
+  check(kept === 84, `cap 100 keeps every third of 250 points: ${kept} kept`);
   check(mesh.warnings?.some((w) => w === "kept 1 in 3 of the 250 points") === true, "the cap is reported as 'kept 1 in 3 of the 250 points'");
-  check(pts[1].at[0] === 3 && pts[1].at[1] === -3 && pts[1].at[2] === 2, "kept points are the file's own positions in its units");
-  check(pts[0].tag === "Ground" && pts[1].tag === "Class 200" && pts[2].tag === "Low Point (noise)" && pts[3].tag === "Building", "each classification becomes its ASPRS name, or Class N");
+  check(clouds.length === 4 && clouds[1].xyz[0] === 3 && clouds[1].xyz[1] === -3 && clouds[1].xyz[2] === 2, "kept points are the file's own positions in its units, a cloud a classification");
+  check(clouds[0].tag === "Ground" && clouds[1].tag === "Class 200" && clouds[2].tag === "Low Point (noise)" && clouds[3].tag === "Building", "each classification becomes its ASPRS name, or Class N, in the order they come");
+  check(clouds.every((c) => c.classification?.every((k) => k === c.classification![0]) === true), "each cloud holds one classification");
   check(mesh.frame?.mm === 1000 && mesh.frame.yUp === false && mesh.parts.length === 0, "frame carries the cloud's millimetres per unit, z up, and no parts");
   const plain = cloudToMeshFile({ version: "E57 1.0", count: 2, xyz: new Float64Array([0, 0, 0, 1, 1, 1]), mm: 1000, warnings: [] });
-  check(plain.tree?.top.points?.every((p) => p.tag === "Points") === true && (plain.tree?.top.points?.length ?? 0) === 2, "a cloud with no classification puts every point under Points");
+  const one = plain.tree?.top.clouds ?? [];
+  check(one.length === 1 && one[0].tag === "Points" && one[0].xyz.length === 6, "a cloud with no classification is one cloud under Points");
+  const whole = cloudToMeshFile({ ...cloud, warnings: [] });
+  check((whole.tree?.top.clouds ?? []).reduce((k, c) => k + c.xyz.length / 3, 0) === 250 && whole.warnings?.length === 0, "the default cap keeps every point and warns of nothing");
 }
 
 // 7b. The header fields, the records that describe the points, the vertical unit, the bounds and COPC. Each

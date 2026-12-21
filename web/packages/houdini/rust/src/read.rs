@@ -11,8 +11,8 @@ use rodeo_format::{Obj, Value};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-/// read.ts's MAX_LOOSE_POINTS: the loose points kept; the rest are counted.
-const MAX_LOOSE_POINTS: usize = 200_000;
+/// read.ts's MAX_LOOSE_POINTS: the most points a file with no faces brings in as point clouds; past it, every n-th one.
+const MAX_LOOSE_POINTS: f64 = CLOUD_POINTS_MAX;
 /// Number.MAX_SAFE_INTEGER: past it no index is ever looked up, so a run's count is held to it.
 const MAX_COUNT: f64 = 9007199254740991.0;
 
@@ -1103,29 +1103,71 @@ pub fn read_houdini_geo(bytes: &[u8], name: &str) -> Result<Value, String> {
         skipped.set("flat polygon", flat);
     }
 
-    // in a file of points alone, the points no vertex uses come in as 3D loci, each taking its first point group as its class
+    // in a file of points alone, the points no vertex uses come in as point clouds, one for each first point group they
+    // are in (in the order the groups' first points come), coloured by the points' Cd
     let mut used = vec![false; pts.len()];
     for &p in &point_ref {
         if is_int(p) && p >= 0.0 && p < pts.len() as f64 {
             used[p as usize] = true;
         }
     }
-    let mut loose: Vec<(Pt, Option<Vec<u16>>)> = Vec::new();
-    let mut past = 0.0;
+    let mut tag_of = vec![-1i32; pts.len()];
+    let mut tags: Vec<Vec<u16>> = Vec::new();
+    let mut counts: Vec<f64> = Vec::new();
+    let mut loose_count = 0.0;
     let mut i = 0usize;
     while i < pts.len() && items.is_empty() && lines.is_empty() {
         if !used[i] {
-            let tag = point_groups.iter().find(|g| is_member(&g.members, i as f64)).map(|g| g.name.clone()).filter(|t| !t.is_empty());
-            if loose.len() < MAX_LOOSE_POINTS {
-                loose.push((pts[i], tag));
-            } else {
-                past += 1.0;
-            }
+            let tag = point_groups.iter().find(|g| is_member(&g.members, i as f64)).map(|g| g.name.clone()).unwrap_or_default();
+            let t = match tags.iter().position(|x| *x == tag) {
+                Some(t) => t,
+                None => {
+                    tags.push(tag);
+                    counts.push(0.0);
+                    tags.len() - 1
+                }
+            };
+            tag_of[i] = t as i32;
+            counts[t] += 1.0;
+            loose_count += 1.0;
         }
         i += 1;
     }
-    if truthy(past) {
-        skipped.set("point past the first 200,000", past);
+    let stride = cloud_stride(loose_count, MAX_LOOSE_POINTS);
+    if stride > 1.0 {
+        warnings.push(format!("kept 1 in {} of the {} points", s(stride), grouped(&s(loose_count))));
+    }
+    let cd_of = cd_p.filter(|a| a.size >= 3.0);
+    let mut clouds: Vec<(Vec<f64>, Option<Vec<u8>>)> = counts
+        .iter()
+        .map(|&n| {
+            let kept = (n / stride).ceil() as usize;
+            (Vec::with_capacity(kept * 3), cd_of.map(|_| Vec::with_capacity(kept * 3)))
+        })
+        .collect();
+    let mut seen = vec![0.0f64; tags.len()];
+    for (i, p) in pts.iter().enumerate() {
+        let t = tag_of[i];
+        if t < 0 {
+            continue;
+        }
+        let t = t as usize;
+        let k = seen[t];
+        seen[t] += 1.0;
+        if k % stride != 0.0 {
+            continue;
+        }
+        let (xyz, rgb) = &mut clouds[t];
+        // Houdini's y up turned z up, (x, y, z) to (x, −z, y), as the tree's lines are
+        xyz.extend_from_slice(&[p[0], -p[2], p[1]]);
+        if let (Some(rgb), Some(cd)) = (rgb.as_mut(), cd_of) {
+            for a in 0..3 {
+                let x = pick(&cd.data, i as f64 * cd.size + a as f64).unwrap_or(0.0);
+                // Math.round(Math.min(1, Math.max(0, x)) * 255) stored in a Uint8Array: NaN stores 0
+                let c = js::round(js::min(1.0, js::max(0.0, x)) * 255.0);
+                rgb.push(if c.is_nan() { 0 } else { c as u8 });
+            }
+        }
     }
 
     // parts: one per name, split by colour while the colours stay few
@@ -1186,7 +1228,7 @@ pub fn read_houdini_geo(bytes: &[u8], name: &str) -> Result<Value, String> {
         warnings_value.push(Value::from(w.as_str()));
     }
 
-    if lines.is_empty() && loose.is_empty() {
+    if lines.is_empty() && clouds.is_empty() {
         let mut result = Obj::new()
             .set("parts", part_values(parts, false))
             .set("skipped", skipped.into_value())
@@ -1209,18 +1251,23 @@ pub fn read_houdini_geo(bytes: &[u8], name: &str) -> Result<Value, String> {
             .collect();
         top_obj.put("lines", Value::Arr(ls));
     }
-    if !loose.is_empty() {
-        let ps: Vec<Value> = loose
-            .iter()
-            .map(|(at_, tag)| {
-                let mut o = Obj::new().set("at", Value::Nums(turn(at_)));
-                if let Some(t) = tag {
-                    o = o.set("tag", js::string_from_utf16(t));
+    if !clouds.is_empty() {
+        let cs: Vec<Value> = clouds
+            .into_iter()
+            .zip(tags.iter())
+            .map(|((xyz, rgb), tag)| {
+                let mut o = Obj::new().set("xyz", Value::F64s(xyz));
+                if let Some(v) = rgb {
+                    o.put("rgb", Value::Bytes(v));
                 }
-                o.into()
+                if !tag.is_empty() {
+                    o.put("tag", js::string_from_utf16(tag));
+                }
+                let name: Vec<u16> = if tag.is_empty() { file_base.encode_utf16().collect() } else { tag.clone() };
+                o.set("name", js::string_from_utf16(&name)).into()
             })
             .collect();
-        top_obj.put("points", Value::Arr(ps));
+        top_obj.put("clouds", Value::Arr(cs));
     }
     let tree = Obj::new().set("symbols", Value::Arr(Vec::new())).set("top", top_obj);
     let mut result = Obj::new()
@@ -1272,4 +1319,25 @@ fn read_tree(bytes: &[u8], name: &str) -> Result<Json, String> {
         panic!("{name} nests lists and maps deeper than {MAX_DEPTH} levels");
     }
     Ok(parsed)
+}
+
+/// `n.toLocaleString("en")` for a whole number's text: its digits in threes.
+fn grouped(digits: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// mesh.ts's CLOUD_POINTS_MAX: the most points a reader brings in from one file's clouds; past it, 1 in n. Each reader of
+/// clouds holds its own copy (not rodeo-format), so a change to it rebuilds only their modules.
+const CLOUD_POINTS_MAX: f64 = 40_000_000.0;
+
+/// mesh.ts's cloudStride: the 1-in-n stride that keeps at most `max` of `n` points (1 when they all fit).
+fn cloud_stride(n: f64, max: f64) -> f64 {
+    rodeo_format::js::max(1.0, (n / max).ceil())
 }

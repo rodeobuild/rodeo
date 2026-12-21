@@ -7,9 +7,8 @@
 // z-up transform in specification/README.adoc (core-y-up-to-z-up). Draco-compressed glTF is not decoded.
 
 import { parseGltf } from "@rodeo.build/gltf";
-import { unfoldTree, type MeshPart, type MeshTexture } from "@rodeo.build/format";
+import { CLOUD_POINTS_MAX, cloudStride, unfoldTree, type MeshCloud, type MeshPart, type MeshTexture } from "@rodeo.build/format";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
-import { cloudToMeshFile, type PointCloud } from "@rodeo.build/vwx/pointcloud";
 import { unzip } from "@rodeo.build/codecs";
 
 /** a column-major 4x4 matrix */
@@ -32,6 +31,8 @@ const E2 = 0.0066943799901413165;
 interface Piece {
   parts: MeshPart[];
   points: { at: number[]; tag?: string }[];
+  /** a pnts tile's points (x, y, z each, its RTC_CENTER added) and their colours, when it has them */
+  cloud?: { xyz: Float64Array; rgb?: Uint8Array };
   /** the piece's matrix into the tileset's frame (ECEF or local), applied to its parts and points */
   m: Mat;
 }
@@ -276,6 +277,8 @@ function addGltf(gltf: MeshFile, m: Mat, ctx: Ctx): void {
     const points = gltf.tree.top.points?.map((q) => ({ at: q.at, ...(q.tag !== undefined ? { tag: q.tag } : {}) })) ?? [];
     if (gltf.tree.top.lines?.length) skip(ctx, "line", gltf.tree.top.lines.length);
     ctx.pieces.push({ parts, points, m });
+    // a glTF's point clouds (3D Tiles 1.1 point tiles) join the pnts tiles' cloud
+    for (const c of gltf.tree.top.clouds ?? []) ctx.pieces.push({ parts: [], points: [], cloud: { xyz: c.xyz, ...(c.rgb ? { rgb: c.rgb } : {}) }, m });
     return;
   }
   ctx.pieces.push({ parts: gltf.parts.map(tex), points: [], m });
@@ -424,19 +427,45 @@ function readPnts(bytes: Uint8Array, path: string, m: Mat, ctx: Ctx): void {
     ctx.warnings.push(`${path}: no POSITION or POSITION_QUANTIZED, so no points`);
     return;
   }
-  // colours (RGBA, RGB, RGB565) are not read: no point object shows them yet, as LAS colours are not drawn
   const xyz = new Float64Array(n * 3);
   for (let i = 0; i < n; i++) {
     xyz[i * 3] = rtc[0] + (pos ? pos[i * 3] : (q![i * 3] / 65535) * qScale![0] + qOff![0]);
     xyz[i * 3 + 1] = rtc[1] + (pos ? pos[i * 3 + 1] : (q![i * 3 + 1] / 65535) * qScale![1] + qOff![1]);
     xyz[i * 3 + 2] = rtc[2] + (pos ? pos[i * 3 + 2] : (q![i * 3 + 2] / 65535) * qScale![2] + qOff![2]);
   }
-  const cloud: PointCloud = { version: "3D Tiles pnts", count: n, xyz, mm: 1000, warnings: [] };
-  const shaped = cloudToMeshFile(cloud);
-  const top = shaped.tree?.top;
-  ctx.pieces.push({ parts: [], points: top?.points ?? [], m });
-  if (shaped.warnings?.length) ctx.warnings.push(...shaped.warnings.map((w) => `${path}: ${w}`));
+  ctx.pieces.push({ parts: [], points: [], cloud: { xyz, ...colourOf(ft, dv, n) }, m });
   if (version !== 1 || byteLength === 0) ctx.warnings.push(`${path}: pnts version ${version} read as version 1`);
+}
+
+/** A colour channel's value as a byte: rounded, held to 0..255 (NaN is 0, as a Uint8Array stores it). */
+function byteOf(x: number): number {
+  return Math.min(255, Math.max(0, Math.round(x)));
+}
+
+/**
+ * A pnts tile's point colours, as the spec ranks them: RGBA (its alpha left out), RGB, RGB565 (5, 6 and 5 bits), or
+ * the one CONSTANT_RGBA for every point; none when the table has none of them.
+ */
+function colourOf(ft: Record<string, unknown>, dv: DataView, n: number): { rgb?: Uint8Array } {
+  const rgba = column(ft, "RGBA", dv, n, "u8", 4);
+  const rgb = rgba ? null : column(ft, "RGB", dv, n, "u8", 3);
+  const rgb565 = rgba || rgb ? null : column(ft, "RGB565", dv, n, "u16", 1);
+  const constant = vec3(ft.CONSTANT_RGBA);
+  if (!rgba && !rgb && !rgb565 && !constant) return {};
+  const out = new Uint8Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 3; k++) {
+      let v: number;
+      if (rgba) v = rgba[i * 4 + k];
+      else if (rgb) v = rgb[i * 3 + k];
+      else if (rgb565) {
+        const x = rgb565[i];
+        v = k === 0 ? (Math.floor(x / 2048) % 32) * (255 / 31) : k === 1 ? (Math.floor(x / 32) % 64) * (255 / 63) : (x % 32) * (255 / 31);
+      } else v = constant![k];
+      out[i * 3 + k] = byteOf(v);
+    }
+  }
+  return { rgb: out };
 }
 
 function readCmpt(bytes: Uint8Array, path: string, m: Mat, ctx: Ctx): void {
@@ -616,8 +645,40 @@ function finish(ctx: Ctx, name: string): MeshFile {
   }
   const parts: MeshPart[] = [];
   const points: { at: number[]; tag?: string }[] = [];
+  // the pnts tiles' points come in as one cloud, placed, coloured where tiles have colours (white where one has none),
+  // every n-th point past the point-cloud object's limit
+  let total = 0;
+  let coloured = false;
+  for (const p of ctx.pieces) {
+    if (!p.cloud) continue;
+    total += p.cloud.xyz.length / 3;
+    if (p.cloud.rgb) coloured = true;
+  }
+  const stride = cloudStride(total, CLOUD_POINTS_MAX);
+  if (stride > 1) ctx.warnings.push(`kept 1 in ${stride} of the ${total.toLocaleString("en")} points`);
+  const kept = Math.ceil(total / stride);
+  const cloudXyz = new Float64Array(kept * 3);
+  const cloudRgb = coloured ? new Uint8Array(kept * 3).fill(255) : undefined;
+  let seen = 0;
+  let k = 0;
   for (const p of ctx.pieces) {
     const M = L ? mul(L, p.m) : p.m;
+    if (p.cloud) {
+      const { xyz, rgb } = p.cloud;
+      for (let i = 0; i + 2 < xyz.length; i += 3, seen++) {
+        if (seen % stride !== 0) continue;
+        const w = applyPoint(M, xyz[i], xyz[i + 1], xyz[i + 2]);
+        cloudXyz[k] = w[0];
+        cloudXyz[k + 1] = w[1];
+        cloudXyz[k + 2] = w[2];
+        if (cloudRgb && rgb) {
+          cloudRgb[k] = rgb[i];
+          cloudRgb[k + 1] = rgb[i + 1];
+          cloudRgb[k + 2] = rgb[i + 2];
+        }
+        k += 3;
+      }
+    }
     for (const part of p.parts) {
       // the corners placed in one array, the faces' starts kept as they are (a copy, the part's own is left alone)
       const { xyz, starts } = part;
@@ -627,7 +688,8 @@ function finish(ctx: Ctx, name: string): MeshFile {
     }
     for (const q of p.points) points.push({ at: applyPoint(M, q.at[0], q.at[1], q.at[2]), ...(q.tag !== undefined ? { tag: q.tag } : {}) });
   }
-  if (parts.length === 0 && points.length === 0) throw new Error(`${name}: no tile could be read (${Object.entries(ctx.skipped).map(([k, v]) => `${v} ${k}`).join(", ")})`);
+  const cloud: MeshCloud | null = total > 0 ? { xyz: cloudXyz, ...(cloudRgb ? { rgb: cloudRgb } : {}), tag: "Points", name: "Points" } : null;
+  if (parts.length === 0 && points.length === 0 && !cloud) throw new Error(`${name}: no tile could be read (${Object.entries(ctx.skipped).map(([k, v]) => `${v} ${k}`).join(", ")})`);
   if (ctx.geo) ctx.warnings.push("tiles are earth-centred: moved to a local east-north-up frame at their centre");
   const common = {
     skipped: ctx.skipped,
@@ -635,7 +697,7 @@ function finish(ctx: Ctx, name: string): MeshFile {
     ...(ctx.textures.length ? { textures: ctx.textures } : {}),
     ...(ctx.warnings.length ? { warnings: [...new Set(ctx.warnings)] } : {}),
   };
-  if (points.length) return { ...common, parts: [], tree: { symbols: [], top: { parts, groups: [], instances: [], points } } };
+  if (points.length || cloud) return { ...common, parts: [], tree: { symbols: [], top: { parts, groups: [], instances: [], ...(points.length ? { points } : {}), ...(cloud ? { clouds: [cloud] } : {}) } } };
   return { ...common, parts };
 }
 

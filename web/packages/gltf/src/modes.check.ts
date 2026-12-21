@@ -123,9 +123,10 @@ const SQUARE = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
   const f = parseGltf(bytes);
   const top = f.tree?.top;
   check(f.parts.length === 0 && !!f.tree && f.skipped["point primitive"] === undefined && f.skipped["line primitive"] === undefined, "modes 0 to 3 are no longer skipped; the file comes in as a tree");
-  check(top?.points?.length === 4, `POINTS give one point per vertex (${top?.points?.length} points, 4 expected)`);
+  const cloud = top?.clouds?.[0];
+  check(top?.clouds?.length === 1 && cloud?.xyz.length === 12 && cloud.tag === "Red" && !cloud.rgb, `POINTS give one cloud of a point per vertex, the material's class (${cloud ? cloud.xyz.length / 3 : 0} points, 4 expected)`);
   // the node's +2 x and the glTF y up turned to z up, metres (the tree is read in millimetres by the importer)
-  const at = top?.points?.[1].at ?? [];
+  const at = cloud ? [...cloud.xyz.subarray(3, 6)] : [];
   check(near(at[0], 3) && near(at[1], 0) && near(at[2], 0), `a point is placed through its node (${at.map((v) => v.toFixed(2)).join(", ")}, z up)`);
   const lines = top?.lines ?? [];
   check(lines.length === 4, `LINES (2 segments), LINE_LOOP (1 closed) and LINE_STRIP (1 open) give 4 lines (${lines.length} lines)`);

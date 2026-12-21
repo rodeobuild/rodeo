@@ -186,11 +186,12 @@ function bounds(f: MeshFile): { min: number[]; max: number[] } {
   };
   for (const p of faces(f)) for (const fc of facesOf(p)) for (let i = 0; i + 2 < fc.length; i += 3) take(fc[i], fc[i + 1], fc[i + 2]);
   for (const q of f.tree?.top.points ?? []) take(q.at[0], q.at[1], q.at[2]);
+  for (const c of f.tree?.top.clouds ?? []) for (let i = 0; i + 2 < c.xyz.length; i += 3) take(c.xyz[i], c.xyz[i + 1], c.xyz[i + 2]);
   return { min, max };
 }
 
 const modelFaces = (f: MeshFile): number => faces(f).reduce((k, p) => k + faceCount(p), 0);
-const pointCount = (f: MeshFile): number => f.tree?.top.points?.length ?? 0;
+const pointCount = (f: MeshFile): number => (f.tree?.top.points?.length ?? 0) + (f.tree?.top.clouds ?? []).reduce((n, c) => n + c.xyz.length / 3, 0);
 
 // ---- checks ----
 
@@ -248,6 +249,35 @@ const box = glbBox(0, 4, 0, 30, 0, 6); // 4 m wide, 30 m tall (glTF y up), 6 m d
   check(f.tree !== undefined && f.parts.length === 0, "pnts: points in the tree, its parts empty");
   const b = bounds(f);
   check(near(b.max[2], 3), `pnts: z is up, the point at 3 m (got ${b.max[2]})`);
+  const clouds = f.tree?.top.clouds ?? [];
+  check(clouds.length === 1 && !f.tree?.top.points && [...(clouds[0]?.rgb ?? new Uint8Array(0)).subarray(0, 6)].join() === "255,0,0,255,0,0", `pnts: one cloud, its points red as RGB says (got ${clouds.length} clouds)`);
+}
+
+{
+  // RGB565 and RGBA colours, as the spec packs them, and a tile with none beside a tile with colours
+  const two = (body: Record<string, unknown>, bin: Uint8Array): Uint8Array => {
+    const binPadded = pad(bin, 8, 0);
+    const fj = ftJson({ POINTS_LENGTH: 2, POSITION: { byteOffset: 0 }, ...body });
+    const head = new Uint8Array(28);
+    const dv = new DataView(head.buffer);
+    head.set(enc.encode("pnts"), 0);
+    dv.setUint32(4, 1, true);
+    dv.setUint32(8, 28 + fj.length + binPadded.length, true);
+    dv.setUint32(12, fj.length, true);
+    dv.setUint32(16, binPadded.length, true);
+    return join2(head, fj, binPadded);
+  };
+  const pos = new Uint8Array(new Float32Array([0, 0, 0, 1, 1, 1]).buffer);
+  // pure red and pure green in 5-6-5 bits
+  const c565 = new Uint8Array(new Uint16Array([0xf800, 0x07e0]).buffer);
+  const f565 = readTiles3d(two({ RGB565: { byteOffset: 24 } }, join2(pos, c565)), "565.pnts");
+  check([...(f565.tree?.top.clouds?.[0]?.rgb ?? [])].join() === "255,0,0,0,255,0", `pnts RGB565: red and green (got ${[...(f565.tree?.top.clouds?.[0]?.rgb ?? [])]})`);
+  const rgba = new Uint8Array([10, 20, 30, 0, 40, 50, 60, 255]);
+  const fa = readTiles3d(two({ RGBA: { byteOffset: 24 } }, join2(pos, rgba)), "rgba.pnts");
+  check([...(fa.tree?.top.clouds?.[0]?.rgb ?? [])].join() === "10,20,30,40,50,60", "pnts RGBA: its colours, alpha left out");
+  const mix = readTiles3d(cmpt([two({ CONSTANT_RGBA: [1, 2, 3, 255] }, pos), two({}, pos)]), "mix.cmpt");
+  const mc = mix.tree?.top.clouds ?? [];
+  check(mc.length === 1 && mc[0].xyz.length === 12 && [...(mc[0].rgb ?? [])].join() === "1,2,3,1,2,3,255,255,255,255,255,255", "two pnts tiles are one cloud: the constant colour's points, then white ones for the tile with none");
 }
 
 {

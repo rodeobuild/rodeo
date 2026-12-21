@@ -21,8 +21,8 @@ import { pageShapes } from "../import/pdfPage.ts";
 import { pageMapWorld, type PageMap } from "@rodeo.build/pdf/pageWorld";
 // the filled rings as polygons with their holes joined in (pdf.wasm's operation 261 when in use)
 import { fillShapesFirst as fillShapes } from "@rodeo.build/pdf/fillShapes";
-import { type MeshFile, type MeshTree, type MeshTreeNode, shapeOnLayer } from "@rodeo.build/vwx/meshFile";
-import { type FlatFaces, type MeshPart, faceCount } from "@rodeo.build/format";
+import { cloudNode, type MeshFile, type MeshTree, type MeshTreeNode, shapeOnLayer } from "@rodeo.build/vwx/meshFile";
+import { type FlatFaces, type MeshPart, faceCount, treeClouds, withoutClouds } from "@rodeo.build/format";
 import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
 
 const MM_PER_PT = 25.4 / 72;
@@ -437,7 +437,7 @@ export function placeMesh(
     // 2D objects the drawing has no template for are left out, as the editor counts them
     if (built.twoD > made.flat) skipped["2D object"] = (skipped["2D object"] ?? 0) + built.twoD - made.flat;
     return {
-      count: made.meshes + made.lines + made.loci + made.flat + made.instances,
+      count: made.meshes + made.lines + made.loci + made.flat + made.instances + made.clouds,
       meshes: made.meshes,
       faces: built.faces,
       symbols: made.symbols.length,
@@ -524,9 +524,11 @@ function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp:
 /** A tree model (a SketchUp file's components): each container in millimetres, its tags as classes, its symbols and instances. Null when there is nothing to place. */
 function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boolean, none: number, scale: number): { model: MeshModel; faces: number; twoD: number } | null {
   const mm = model.frame?.mm ?? 1;
-  const faces = treeFacesRouted(tree);
-  const loose = treeLinesRouted(tree);
-  if (faces === 0 && loose.lines === 0 && loose.points === 0 && loose.shapes === 0) return null;
+  // a cloud's points are counted here, and never handed to the counting modules
+  const counted = withoutClouds(tree);
+  const faces = treeFacesRouted(counted);
+  const loose = treeLinesRouted(counted);
+  if (faces === 0 && loose.lines === 0 && loose.points === 0 && loose.shapes === 0 && treeClouds(tree).clouds === 0) return null;
   // a SketchUp part is a tag's and material's faces, not an object of the file's, so its meshes are left unnamed where the caller says
   const nameParts = named && treeNodes(tree).reduce((k, n) => k + n.parts.length, 0) <= MAX_NAMED;
   const classOf = tagClasses(s, none);
@@ -556,6 +558,7 @@ function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boole
       return { points: q.points.map((v) => v * mm), closed: q.closed, classIndex: classOf(q.tag), ...(attrs ? { attrs } : {}) };
     }),
     loci: (n.points ?? []).map((q) => ({ at: q.at.map((v) => v * mm), classIndex: classOf(q.tag) })),
+    clouds: (n.clouds ?? []).map((q) => cloudNode(q, mm, classOf(q.tag), model.title ?? "", model.moved)),
     shapes: (n.shapes ?? []).map((sh) => ({ ...drawnObject(sh, scale, colorOf, styles), ...(sh.tag ? { classIndex: classOf(sh.tag) } : {}) })),
     groups: n.groups.map((g) => ({ ...node(g), name: g.name, ...(g.tag ? { classIndex: classOf(g.tag) } : {}) })),
     instances: n.instances.map((i) => ({

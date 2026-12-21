@@ -46,6 +46,34 @@ export function treeLines<S>(tree: MeshTree<S>): { lines: number; points: number
   return out;
 }
 
+/** How many point clouds a tree holds and how many points they have, each symbol's once. */
+export function treeClouds<S>(tree: MeshTree<S>): { clouds: number; points: number } {
+  const out = { clouds: 0, points: 0 };
+  const count = (n: MeshTreeNode<S>): void => {
+    for (const c of n.clouds ?? []) {
+      out.clouds++;
+      out.points += Math.floor(c.xyz.length / 3);
+    }
+    n.groups.forEach(count);
+  };
+  tree.symbols.forEach((s) => count(s.content));
+  count(tree.top);
+  return out;
+}
+
+/**
+ * The tree with no point clouds, for what counts or carries the rest (a module that is handed a tree is never handed
+ * a cloud's points): `tree` itself when it holds none, else a copy of each node, its lists shared.
+ */
+export function withoutClouds<S>(tree: MeshTree<S>): MeshTree<S> {
+  if (treeClouds(tree).clouds === 0) return tree;
+  const strip = <N extends MeshTreeNode<S>>(n: N): N => {
+    const { clouds: _clouds, ...rest } = n;
+    return { ...rest, groups: n.groups.map(strip) } as N;
+  };
+  return { ...tree, symbols: tree.symbols.map((x) => ({ ...x, content: strip(x.content) })), top: strip(tree.top) };
+}
+
 /**
  * A tree's parts as a file without symbols gives them: each placed through the instances holding it
  * (its corners in reverse where a placement mirrors), and grouped by the top-level group holding it.

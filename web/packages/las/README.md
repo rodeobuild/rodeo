@@ -26,7 +26,7 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 |---|---|---|---|---|
 | LAS 1.0 | `LASF 1.0` | yes | — | every public file matches laspy |
 | LAS 1.1 | `LASF 1.1` | yes | — | every public file matches laspy |
-| LAS 1.2 | `LASF 1.2` | yes | — | colour formats 2 and 3 too; every public file matches laspy |
+| LAS 1.2 | `LASF 1.2` | yes | yes | colour formats 2 and 3 too; every public file matches laspy; written as format 2 (colour) or 0 |
 | LAS 1.3 | `LASF 1.3` | yes | — | waveform packets are not read; checked on laspy-made files |
 | LAS 1.4 | `LASF 1.4` | yes | — | formats 6 to 10 and extra bytes |
 | LAZ (LASzip) and COPC | `point format with bit 7 set, a LASzip record` | partly | — | point formats 0 to 3 and 6 to 8, chunked and COPC, decoded with laz-perf and checked point for point against laspy on 16 of 18 public files; waveform formats and LASzip 1.x refused |

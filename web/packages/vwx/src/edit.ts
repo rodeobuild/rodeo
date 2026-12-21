@@ -15,6 +15,7 @@ import { cameraDrawing, cameraFields, DEFAULT_SUN, heliodonDrawing, heliodonPara
 import { WallInserts, type HoleSize, type PlanLike, type WallInsertPlace } from "./wallInserts.ts";
 import { worksheetImageTemplate, symbolDefinitionTemplate, symbolLibraryTemplate, builtinTemplates, imageTexture, shaderFormatList, extrudeShell as builtinExtrudeShell, meshShell as builtinMeshShell, pluginTemplate, poly3dHead as builtinPoly3dHead, WALL_SHELL_LENGTH, plainWall, wallShell, viewportShell as builtinViewportShell, viewportCropShell, recordFormatTemplate, colorTexture, hatchTemplate, lineTypeTemplate, fillMappingTemplate, layeredWall, type Template } from "./builtins.ts";
 import { paler, PLAIN_WALL, plainWallSize, type PlainWallLayer } from "./wallLayers.ts";
+import { CLOUD_AUX, CLOUD_FIELDS, CLOUD_PLUGIN, cloudBody, isCloudRecord } from "./cloudObject.ts";
 import {
   FILL_MAPPING,
   LOCUS,
@@ -227,6 +228,7 @@ import type {
   LightChange,
   LineMarker,
   MeshElement,
+  MeshCloudNode,
   MeshModel,
   MeshNode,
   MeshSymbolSpec,
@@ -5076,7 +5078,8 @@ export class Session implements EditSession {
     const text = encodeUtf16(name);
     // the records of `own`'s subtree go with it, so what they say doesn't count
     const [from, to] = own ? [own.index, subtreeEnd(own)] : [-1, -2];
-    return filterRecsIf(this.doc.recChunks, (t) => t !== 55, (r) => !(r.index >= from && r.index <= to) && holdsText(r.data, text)).length;
+    // a point cloud's points are numbers, never text (and hundreds of megabytes to search)
+    return filterRecsIf(this.doc.recChunks, (t) => t !== 55, (r) => !(r.index >= from && r.index <= to) && !isCloudRecord(r.type, r.data) && holdsText(r.data, text)).length;
   }
 
   /** Throws when a record other than the name table (and `own`'s subtree, deleted with it) holds `name` as text. */
@@ -7026,6 +7029,13 @@ export class Session implements EditSession {
    */
   private newAux(type: number, body: Uint8Array): Uint8Array {
     const d = new Uint8Array(0x50 + body.length);
+    d.set(body, 0x50);
+    this.auxHeaderInto(type, d);
+    return d;
+  }
+
+  /** Writes a new aux record's header, as newAux makes it, into the first 0x50 bytes of `d`. */
+  private auxHeaderInto(type: number, d: Uint8Array): void {
     let like = this.auxHeaders.get(type);
     if (like === undefined) {
       like = findRecOfType(this.doc.recChunks, type)?.data.slice(0, 0x50) ?? null;
@@ -7040,9 +7050,7 @@ export class Session implements EditSession {
     }
     setU64(d, 0x10, 0n);
     d.fill(0, 0x48, 0x50);
-    d.set(body, 0x50);
     setNewGuid(d);
-    return d;
   }
 
   /**
@@ -8370,11 +8378,20 @@ export class Session implements EditSession {
     model: MeshModel,
     classIndex?: number,
     options: { loose?: boolean } = {},
-  ): { id: string; ids: string[]; meshes: number; instances: number; lines: number; loci: number; flat: number; symbols: number[] } {
+  ): { id: string; ids: string[]; meshes: number; instances: number; lines: number; loci: number; flat: number; clouds: number; cloudPoints: number; symbols: number[] } {
     // a drawing's first symbols need a resource library to go in
     if (model.symbols.length && findRecOfType(this.doc.recChunks, 54) === undefined) {
       return this.batch(() => {
         this.addSymbolLibrary();
+        return this.addMeshModel(layerId, model, classIndex, options);
+      });
+    }
+    // and its first point cloud the plug-in format its objects are of
+    const hasClouds = (n: MeshNode): boolean => !!n.clouds?.length || !!n.groups?.some(hasClouds);
+    const cloudFormat = model.symbols.some((s) => hasClouds(s.content)) || hasClouds(model.top) ? this.cloudFormat() : null;
+    if (cloudFormat === undefined) {
+      return this.batch(() => {
+        this.pluginFormat(CLOUD_PLUGIN, CLOUD_FIELDS);
         return this.addMeshModel(layerId, model, classIndex, options);
       });
     }
@@ -8387,7 +8404,7 @@ export class Session implements EditSession {
     const textures = this.textureLookup().textures;
     const check = (n: MeshNode, before: number): void => {
       for (const c of n.classes ?? []) known(c);
-      for (const q of [...(n.lines ?? []), ...(n.loci ?? []), ...(n.shapes ?? [])]) known(q.classIndex);
+      for (const q of [...(n.lines ?? []), ...(n.loci ?? []), ...(n.shapes ?? []), ...(n.clouds ?? [])]) known(q.classIndex);
       for (const t of n.textures ?? []) if (t !== undefined && t > 0 && !textures.has(t)) throw new Error(`no texture #${t}`);
       for (const g of n.groups ?? []) {
         known(g.classIndex);
@@ -8435,6 +8452,8 @@ export class Session implements EditSession {
     let lines = 0;
     let loci = 0;
     let flat = 0;
+    let clouds = 0;
+    let cloudPoints = 0;
     // a node's records owned by `owner`, its top-level ones, and its 3D box
     const build = (n: MeshNode, owner: bigint, elevation: number): { recs: Uint8Array[]; roots: Uint8Array[]; box: Box3 | null } => {
       const recs: Uint8Array[] = [];
@@ -8466,6 +8485,15 @@ export class Session implements EditSession {
         roots.push(d);
         loci++;
         box = growBox3(box, q.at);
+      }
+      for (const q of n.clouds ?? []) {
+        const made = cloudFormat ? this.cloudRecords(q, owner, elevation, q.classIndex ?? cls, cloudFormat, q.name ? nameOf(q.name) : 0) : null;
+        if (!made) continue;
+        for (const r of made.recs) recs.push(r);
+        roots.push(made.recs[0]);
+        clouds++;
+        cloudPoints += made.count;
+        box = unionBox3(box, made.box);
       }
       for (const q of n.shapes ?? []) {
         const type = TYPE_OF_KIND[q.shape.kind];
@@ -8567,7 +8595,109 @@ export class Session implements EditSession {
     this.refitGroups(p, [], new Map([[layer, heads]]));
     const ids = heads.map((head) => recOfData(head).guid);
     this.commit(p, "all", ids);
-    return { id: ids[0], ids, meshes, instances, lines, loci, flat, symbols: indexes };
+    return { id: ids[0], ids, meshes, instances, lines, loci, flat, clouds, cloudPoints, symbols: indexes };
+  }
+
+  /** The point-cloud plug-in format and its default values; undefined when the drawing hasn't the format, null when its defaults can't be read. */
+  private cloudFormat(): { format: number; defaults: Uint8Array } | null | undefined {
+    for (const [index, n] of this.doc.names) {
+      if (n !== CLOUD_PLUGIN || !this.doc.formatDef(index)?.parametric) continue;
+      const defaults = this.doc.formatRecs.get(index)?.children.find((c) => c.type === RECORD);
+      return defaults ? { format: index, defaults: defaults.data } : null;
+    }
+    return undefined;
+  }
+
+  /**
+   * A point-cloud object of `q`'s points, owned by `owner`, `elevation` above its layer's ground: the plug-in object
+   * (placed at the middle of the points' box, so its floats keep their precision far from the drawing's origin), its
+   * parameters, its points and its list's end. Null for a cloud with no finite point.
+   */
+  private cloudRecords(
+    q: MeshCloudNode,
+    owner: bigint,
+    elevation: number,
+    cls: number,
+    fmt: { format: number; defaults: Uint8Array },
+    nameIndex: number,
+  ): { recs: Uint8Array[]; count: number; box: Box3 } | null {
+    const src = q.xyz;
+    const unit = q.unit ?? 1;
+    const all = Math.floor(src.length / 3);
+    // the finite points' box, in mm
+    const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    let n = 0;
+    for (let i = 0; i < all; i++) {
+      const x = src[i * 3] * unit;
+      const y = src[i * 3 + 1] * unit;
+      const z = src[i * 3 + 2] * unit;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+      n++;
+      if (x < b[0]) b[0] = x;
+      if (y < b[1]) b[1] = y;
+      if (z < b[2]) b[2] = z;
+      if (x > b[3]) b[3] = x;
+      if (y > b[4]) b[4] = y;
+      if (z > b[5]) b[5] = z;
+    }
+    if (!n) return null;
+    const origin = [0, 1, 2].map((k) => Math.round((b[k] + b[k + 3]) / 2));
+    const xyz = new Float32Array(n * 3);
+    // a channel the cloud has for every point, made anew for the finite points alone when some aren't
+    const keep = <T extends Uint8Array | Uint16Array>(a: T | undefined, per: number, make: (len: number) => T): T | undefined => {
+      if (!a || a.length < all * per) return undefined;
+      return n === all ? a : make(n * per);
+    };
+    const rgb = keep(q.rgb, 3, (k) => new Uint8Array(k));
+    const intensity = keep(q.intensity, 1, (k) => new Uint16Array(k));
+    const classification = keep(q.classification, 1, (k) => new Uint8Array(k));
+    for (let i = 0, k = 0; i < all; i++) {
+      const x = src[i * 3] * unit;
+      const y = src[i * 3 + 1] * unit;
+      const z = src[i * 3 + 2] * unit;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+      xyz[k * 3] = x - origin[0];
+      xyz[k * 3 + 1] = y - origin[1];
+      xyz[k * 3 + 2] = z - origin[2];
+      if (n !== all) {
+        if (rgb) rgb.set(q.rgb!.subarray(i * 3, i * 3 + 3), k * 3);
+        if (intensity) intensity[k] = q.intensity![i];
+        if (classification) classification[k] = q.classification![i];
+      }
+      k++;
+    }
+    const local: [number, number, number, number, number, number] = [b[0] - origin[0], b[1] - origin[1], b[2] - origin[2], b[3] - origin[0], b[4] - origin[1], b[5] - origin[2]];
+    // the whole record made at once: a cloud's points are written once
+    const points = cloudBody({ count: n, xyz, rgb, intensity, classification, box: local, ...(q.moved ? { moved: q.moved } : {}) }, 0x50);
+    this.auxHeaderInto(CLOUD_AUX, points);
+    const [d, term] = this.instantiate(pluginTemplate(), owner);
+    setU32(d, 0x20, cls);
+    setU16(d, 0x1a, nameIndex);
+    const m = [1, 0, 0, 0, 1, 0, 0, 0, 1, origin[0], origin[1], origin[2] + elevation];
+    m.forEach((v, i) => setF64(d, PLUGIN_MATRIX + 8 * i, v));
+    writeBBox(d, { x0: b[0], y0: b[1], x1: b[3], y1: b[4] });
+    // its 3D box: the highs, then the lows
+    [b[3], b[4], b[5] + elevation, b[0], b[1], b[2] + elevation].forEach((v, k) => setF64(d, 0x9c + 8 * k, v));
+    const def = this.doc.formatDef(fmt.format)!;
+    const was = readValues(fmt.defaults, def);
+    if (!was) throw new Error(`the plug-in format "${CLOUD_PLUGIN}" has no default values Rodeo can read`);
+    const values: Readonly<Record<string, RecordValue>> = {
+      Points: n,
+      Colour: rgb ? "Scan" : intensity?.some((v) => v > 0) ? "Intensity" : "Height",
+      Source: q.source ?? "",
+    };
+    const params = this.newAux(RECORD, encodeRecord(fmt.defaults, def, def.fields.map((f, i) => (Object.hasOwn(values, f.name) ? values[f.name] : was[i].value))).subarray(0x50));
+    // its aux records first in its list, the last with next = 0, then the list's end
+    const list = u64(term, 0x26);
+    setU64(d, 0x10, this.freshAddr());
+    for (const r of [params, points]) setOwner(r, list);
+    setNext(params, true);
+    setNext(points, false);
+    return { recs: [d, params, points, term], count: n, box: [b[0], b[1], b[2], b[3], b[4], b[5]] };
+  }
+
+  addPointCloud(layerId: string, cloud: MeshCloudNode, classIndex?: number): string {
+    return this.addMeshModel(layerId, { symbols: [], top: { clouds: [cloud] } }, classIndex, { loose: true }).id;
   }
 
   addMeshElements(layerId: string, elements: readonly MeshElement[]): string[] {

@@ -176,7 +176,7 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "amf", name: "AMF", extensions: amfSpec.extensions, group: "model", versions: amfSpec.versions },
   { format: "u3d", name: "3D PDF", extensions: u3dSpec.extensions, group: "model", versions: u3dSpec.versions },
   { format: "e57", name: "E57 point cloud", extensions: e57Spec.extensions, group: "model", versions: e57Spec.versions },
-  { format: "las", name: "LAS point cloud", extensions: lasSpec.extensions, group: "model", versions: lasSpec.versions },
+  { format: "las", name: "LAS point cloud", extensions: lasSpec.extensions, group: "model", writes: lasSpec.writes, check: "laspy 2.7.0 reads it back, every position, intensity and class as Rodeo had them", versions: lasSpec.versions },
   // pages
   { format: "pdf", name: "PDF", extensions: ["pdf"], group: "page", writes: "1.6", check: "qpdf's check (through pikepdf), pdfinfo, and pdfium drawing each version's pages the same", versions: pdfSpec.versions },
   { format: "svg", name: "SVG", extensions: svgSpec.extensions, group: "page", writes: svgSpec.writes, versions: svgSpec.versions },

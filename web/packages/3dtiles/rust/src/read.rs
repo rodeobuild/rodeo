@@ -21,8 +21,6 @@ const INSTANCE_CAP: f64 = 2000.0;
 const MAX_DEPTH: usize = 32;
 /// above this many metres from the origin a tile's numbers are taken as earth-centred (ECEF)
 const ECEF_MIN: f64 = 1e6;
-/// points kept per pnts tile, by an even stride through the file
-const POINT_CAP: f64 = 100000.0;
 /// how deep JSON and composite nesting is followed before the TypeScript (whose stack is deeper) reads the file
 const NEST_LIMIT: usize = 1500;
 
@@ -37,6 +35,8 @@ pub struct Point {
 struct Piece {
     parts: std::rc::Rc<Vec<Value>>,
     points: Vec<Point>,
+    /// a pnts tile's points (x, y, z each, its RTC_CENTER added) and their colours, when it has them
+    cloud: Option<(Vec<f64>, Option<Vec<u8>>)>,
     m: Mat,
 }
 
@@ -199,6 +199,7 @@ fn glb_uses_extension(glb: &[u8], ext: &str) -> bool {
 enum Ty {
     F32,
     U16,
+    U8,
 }
 
 fn column(ft: &J, name: &str, dv: &[u8], n: f64, ty: Ty, comps: f64) -> R<Option<Vec<f64>>> {
@@ -209,6 +210,7 @@ fn column(ft: &J, name: &str, dv: &[u8], n: f64, ty: Ty, comps: f64) -> R<Option
     let size = match ty {
         Ty::F32 => 4.0,
         Ty::U16 => 2.0,
+        Ty::U8 => 1.0,
     };
     let base = number_or_zero(get(spec, "byteOffset")?);
     let total = n * comps * size;
@@ -222,6 +224,7 @@ fn column(ft: &J, name: &str, dv: &[u8], n: f64, ty: Ty, comps: f64) -> R<Option
         *slot = match ty {
             Ty::F32 => f32::from_le_bytes([dv[at], dv[at + 1], dv[at + 2], dv[at + 3]]) as f64,
             Ty::U16 => u16::from_le_bytes([dv[at], dv[at + 1]]) as f64,
+            Ty::U8 => dv[at] as f64,
         };
     }
     Ok(Some(out))
@@ -406,14 +409,28 @@ fn add_gltf<'a>(gltf: &Value, m: Mat, ctx: &mut Ctx<'a>) {
                 skip(ctx, "line", lines.len() as f64);
             }
         }
-        ctx.pieces.push(Piece { parts: std::rc::Rc::new(parts), points, m });
+        ctx.pieces.push(Piece { parts: std::rc::Rc::new(parts), points, cloud: None, m });
+        // a glTF's point clouds (3D Tiles 1.1 point tiles) join the pnts tiles' cloud
+        if let Value::Arr(cs) = field(top, "clouds") {
+            for c in cs {
+                let xyz = match field(c, "xyz") {
+                    Value::F64s(v) | Value::Nums(v) => v.clone(),
+                    _ => Vec::new(),
+                };
+                let rgb = match field(c, "rgb") {
+                    Value::Bytes(b) => Some(b.clone()),
+                    _ => None,
+                };
+                ctx.pieces.push(Piece { parts: std::rc::Rc::new(Vec::new()), points: Vec::new(), cloud: Some((xyz, rgb)), m });
+            }
+        }
         return;
     }
     let parts: Vec<Value> = match field(gltf, "parts") {
         Value::Arr(ps) => ps.iter().map(tex).collect(),
         _ => Vec::new(),
     };
-    ctx.pieces.push(Piece { parts: std::rc::Rc::new(parts), points: Vec::new(), m });
+    ctx.pieces.push(Piece { parts: std::rc::Rc::new(parts), points: Vec::new(), cloud: None, m });
 }
 
 /// A tree point (`{ at, tag }`) as a Point: its position and its tag when it has one.
@@ -622,7 +639,7 @@ fn read_i3dm<'a>(bytes: &'a [u8], path: &[u16], m: &Mat, ctx: &mut Ctx<'a>) -> R
             let turn = if z_up_model || ctx.up_z { I4 } else { Y_TO_Z };
             mul(m, &mul(&translation(t[0], t[1], t[2]), &mul(&turn, &sm)))
         };
-        ctx.pieces.push(Piece { parts: parts.clone(), points: Vec::new(), m: instance });
+        ctx.pieces.push(Piece { parts: parts.clone(), points: Vec::new(), cloud: None, m: instance });
     }
     Ok(())
 }
@@ -632,19 +649,48 @@ fn unreachable_quantized() -> [f64; 3] {
     [f64::NAN, f64::NAN, f64::NAN]
 }
 
-/// The points of a cloud of `n` points (xyz: 3 per point), kept by an even stride (cloudToMeshFile's), with its warning.
-fn cloud_points(xyz: &[f64], n: usize) -> (Vec<Point>, Option<Vec<u16>>) {
-    let nf = n as f64;
-    let stride = (nf / POINT_CAP).ceil().max(1.0);
-    let warning = if stride > 1.0 { Some(cat(&[&u("kept 1 in "), &num(stride), &u(" of the "), &num(nf), &u(" points")])) } else { None };
-    let tag = Value::Str("Points".to_string());
-    let mut points = Vec::new();
-    let mut i = 0usize;
-    while (i as f64) < nf {
-        points.push(Point { at: [xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]], tag: Some(tag.clone()) });
-        i += stride as usize;
+/// byteOf: a colour channel's value as a byte, rounded and held to 0..255 (NaN is 0, as a Uint8Array stores it).
+fn byte_of(x: f64) -> u8 {
+    let c = js::min(255.0, js::max(0.0, js::round(x)));
+    if c.is_nan() {
+        0
+    } else {
+        c as u8
     }
-    (points, warning)
+}
+
+/// colourOf: a pnts tile's point colours, as the spec ranks them: RGBA (its alpha left out), RGB, RGB565 (5, 6 and 5
+/// bits), or the one CONSTANT_RGBA for every point; None when the table has none of them.
+fn colour_of(ft: &J, dv: &[u8], n: f64) -> R<Option<Vec<u8>>> {
+    let rgba = column(ft, "RGBA", dv, n, Ty::U8, 4.0)?;
+    let rgb = if rgba.is_some() { None } else { column(ft, "RGB", dv, n, Ty::U8, 3.0)? };
+    let rgb565 = if rgba.is_some() || rgb.is_some() { None } else { column(ft, "RGB565", dv, n, Ty::U16, 1.0)? };
+    let constant = vec3(get(ft, "CONSTANT_RGBA")?);
+    if rgba.is_none() && rgb.is_none() && rgb565.is_none() && constant.is_none() {
+        return Ok(None);
+    }
+    let cnt = n as usize;
+    let mut out = vec![0u8; cnt * 3];
+    for i in 0..cnt {
+        for k in 0..3 {
+            let v = if let Some(a) = &rgba {
+                a[i * 4 + k]
+            } else if let Some(a) = &rgb {
+                a[i * 3 + k]
+            } else if let Some(a) = &rgb565 {
+                let x = a[i];
+                match k {
+                    0 => ((x / 2048.0).floor() % 32.0) * (255.0 / 31.0),
+                    1 => ((x / 32.0).floor() % 64.0) * (255.0 / 63.0),
+                    _ => (x % 32.0) * (255.0 / 31.0),
+                }
+            } else {
+                constant.map_or(f64::NAN, |c| c[k])
+            };
+            out[i * 3 + k] = byte_of(v);
+        }
+    }
+    Ok(Some(out))
 }
 
 fn read_pnts<'a>(bytes: &'a [u8], path: &[u16], m: &Mat, ctx: &mut Ctx<'a>) -> R<()> {
@@ -675,7 +721,6 @@ fn read_pnts<'a>(bytes: &'a [u8], path: &[u16], m: &Mat, ctx: &mut Ctx<'a>) -> R
         warn(ctx, cat(&[path, &u(": no POSITION or POSITION_QUANTIZED, so no points")]));
         return Ok(());
     }
-    // colours (RGBA, RGB, RGB565) are not read: no point object shows them yet, as LAS colours are not drawn
     let cnt = n as usize;
     let mut xyz = vec![0.0f64; cnt * 3];
     for i in 0..cnt {
@@ -688,11 +733,8 @@ fn read_pnts<'a>(bytes: &'a [u8], path: &[u16], m: &Mat, ctx: &mut Ctx<'a>) -> R
             xyz[i * 3 + k] = rtc[k] + v;
         }
     }
-    let (points, w) = cloud_points(&xyz, cnt);
-    ctx.pieces.push(Piece { parts: std::rc::Rc::new(Vec::new()), points, m: *m });
-    if let Some(w) = w {
-        warn(ctx, cat(&[path, &u(": "), &w]));
-    }
+    let rgb = colour_of(&ft, dv, n)?;
+    ctx.pieces.push(Piece { parts: std::rc::Rc::new(Vec::new()), points: Vec::new(), cloud: Some((xyz, rgb)), m: *m });
     if version != 1.0 || byte_length == 0.0 {
         warn(ctx, cat(&[path, &u(": pnts version "), &num(version), &u(" read as version 1")]));
     }
@@ -950,11 +992,49 @@ fn finish(ctx: &mut Ctx, name: &[u16]) -> R<Value> {
     }
     let mut parts: Vec<Value> = Vec::new();
     let mut points: Vec<Value> = Vec::new();
+    // the pnts tiles' points come in as one cloud, placed, coloured where tiles have colours (white where one has none),
+    // every n-th point past the point-cloud object's limit
+    let mut total = 0.0f64;
+    let mut coloured = false;
+    for p in &ctx.pieces {
+        if let Some((xyz, rgb)) = &p.cloud {
+            total += (xyz.len() / 3) as f64;
+            if rgb.is_some() {
+                coloured = true;
+            }
+        }
+    }
+    let stride = cloud_stride(total, CLOUD_POINTS_MAX);
+    if stride > 1.0 {
+        let w = u(&format!("kept 1 in {} of the {} points", js::num_to_string(stride), grouped(&js::num_to_string(total))));
+        warn(ctx, w);
+    }
+    let kept = (total / stride).ceil() as usize;
+    let mut cloud_xyz: Vec<f64> = Vec::with_capacity(kept * 3);
+    let mut cloud_rgb: Option<Vec<u8>> = if coloured { Some(Vec::with_capacity(kept * 3)) } else { None };
+    let mut seen = 0.0f64;
     for p in &ctx.pieces {
         let mm = match &l {
             Some(l) => mul(l, &p.m),
             None => p.m,
         };
+        if let Some((xyz, rgb)) = &p.cloud {
+            let mut i = 0;
+            while i + 2 < xyz.len() {
+                if seen % stride == 0.0 {
+                    let w = apply_point(&mm, xyz[i], xyz[i + 1], xyz[i + 2]);
+                    cloud_xyz.extend_from_slice(&w[..3]);
+                    if let Some(out) = cloud_rgb.as_mut() {
+                        match rgb {
+                            Some(c) => out.extend_from_slice(&c[i..i + 3]),
+                            None => out.extend_from_slice(&[255, 255, 255]),
+                        }
+                    }
+                }
+                seen += 1.0;
+                i += 3;
+            }
+        }
         for part in p.parts.iter() {
             let (xyz, starts) = flat_of(part);
             let mut placed: Vec<f64> = Vec::with_capacity(xyz.len());
@@ -977,7 +1057,8 @@ fn finish(ctx: &mut Ctx, name: &[u16]) -> R<Value> {
             points.push(o.into());
         }
     }
-    if parts.is_empty() && points.is_empty() {
+    let has_cloud = total > 0.0;
+    if parts.is_empty() && points.is_empty() && !has_cloud {
         let kinds: Vec<String> = ctx.skipped.iter().map(|(k, v)| format!("{} {}", js::num_to_string(*v), k)).collect();
         return Err(cat(&[name, &u(&format!(": no tile could be read ({})", kinds.join(", ")))]));
     }
@@ -997,8 +1078,18 @@ fn finish(ctx: &mut Ctx, name: &[u16]) -> R<Value> {
         let unique: Vec<Value> = ctx.warnings.iter().filter(|w| seen.insert(*w)).map(|w| to_value(w)).collect();
         common = common.set("warnings", Value::Arr(unique));
     }
-    if !points.is_empty() {
-        let top = Obj::new().set("parts", Value::Arr(parts)).set("groups", Value::Arr(Vec::new())).set("instances", Value::Arr(Vec::new())).set("points", Value::Arr(points));
+    if !points.is_empty() || has_cloud {
+        let mut top = Obj::new().set("parts", Value::Arr(parts)).set("groups", Value::Arr(Vec::new())).set("instances", Value::Arr(Vec::new()));
+        if !points.is_empty() {
+            top.put("points", Value::Arr(points));
+        }
+        if has_cloud {
+            let mut c = Obj::new().set("xyz", Value::F64s(cloud_xyz));
+            if let Some(v) = cloud_rgb {
+                c.put("rgb", Value::Bytes(v));
+            }
+            top.put("clouds", Value::Arr(vec![c.set("tag", "Points").set("name", "Points").into()]));
+        }
         let tree_v = Obj::new().set("symbols", Value::Arr(Vec::new())).set("top", top);
         return Ok(common.set("parts", Value::Arr(Vec::new())).set("tree", tree_v).into());
     }
@@ -1189,4 +1280,25 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         _ => return Err(format!("no operation {op}")),
     };
     result.map_err(|e| message_of(&e))
+}
+
+/// `n.toLocaleString("en")` for a whole number's text: its digits in threes.
+fn grouped(digits: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// mesh.ts's CLOUD_POINTS_MAX: the most points a reader brings in from one file's clouds; past it, 1 in n. Each reader of
+/// clouds holds its own copy (not rodeo-format), so a change to it rebuilds only their modules.
+const CLOUD_POINTS_MAX: f64 = 40_000_000.0;
+
+/// mesh.ts's cloudStride: the 1-in-n stride that keeps at most `max` of `n` points (1 when they all fit).
+fn cloud_stride(n: f64, max: f64) -> f64 {
+    rodeo_format::js::max(1.0, (n / max).ceil())
 }

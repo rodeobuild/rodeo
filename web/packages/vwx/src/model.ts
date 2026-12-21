@@ -24,6 +24,7 @@ import {
   MOVABLE_3D,
   OWN_FRAME,
   PLUGIN,
+  PLUGIN_MATRIX,
   SLAB_END,
   SLAB_THICKNESS,
   applyAffine,
@@ -85,6 +86,7 @@ import { readNameTable } from "./names.ts";
 import { type AddObject, type Index, type IndexSource, type ModuleLayer, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
 import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
+import { CLOUD_COLOURS, CLOUD_PLUGIN, type CloudColour, isCloudRecord, readCloud } from "./cloudObject.ts";
 import { parasolidGeneration, queueXt, xtFaces } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
 import { joinSpans, type Run, type Span, type Splice } from "./splice.ts";
@@ -137,6 +139,7 @@ import type {
   Light3D,
   LineType,
   ObjectInfo,
+  PlacedCloud,
   PictureImage,
   Pt,
   Shape,
@@ -1384,6 +1387,8 @@ export class Model implements VwxDocument {
   private symbolsAt = 0;
   /** the camera plug-ins (cameras()) in record order, found again after an edit only among what it changed */
   private cameraRecs: Rec[] | null = null;
+  /** pointClouds' answer, until the records change */
+  private cloudList: PlacedCloud[] | null = null;
   /** the module's copy of `datas` (heldModel.ts), opened by heldMirror() and kept in step by rebuild; null when not held */
   private mirror: HeldMirror | null = null;
   /** the `datas` list a mirror was refused for (too big): not asked again while the records are that list */
@@ -1613,6 +1618,7 @@ export class Model implements VwxDocument {
     this.meshParts = keptAfter(this.meshParts, change);
     this.withOpen = null;
     this.lights = null;
+    this.cloudList = null;
     this.invalidate();
     this.planViews.clear();
     // the design-layer viewports on each layer are as they were unless the edit changed one (or its layer entries), or a layer's own record
@@ -3900,6 +3906,47 @@ export class Model implements VwxDocument {
     };
     visit(def, null);
     return { meshes: buildSymbolModel3d(this, def), members };
+  }
+
+  pointClouds(): PlacedCloud[] {
+    if (this.cloudList) return this.cloudList;
+    const out: PlacedCloud[] = [];
+    // a drawing without the format has no cloud: no record is looked at
+    if (this.hasPluginFormat(CLOUD_PLUGIN)) {
+      for (const chunk of this.recChunks.chunkArrays()) {
+        for (const r of chunk) {
+          if (r.type !== PLUGIN || this.pluginName(r) !== CLOUD_PLUGIN) continue;
+          const held = r.children.find((c) => isCloudRecord(c.type, c.data));
+          const points = held ? readCloud(held.data) : null;
+          if (!points) continue;
+          let layer: Rec | null = null;
+          let top = r;
+          for (let p = r.parent; p && !layer; p = p.parent) {
+            if (p.type === LAYER) layer = p;
+            else top = p;
+          }
+          // one in a symbol definition isn't placed anywhere
+          if (!layer) continue;
+          const fields = this.records(guidOf(r)).find((x) => x.parametric)?.fields ?? [];
+          const value = (name: string): RecordField["value"] | undefined => fields.find((f) => f.name === name)?.value;
+          const colour = value("Colour");
+          const size = value("Point Size");
+          out.push({
+            objectId: guidOf(top),
+            cloudId: guidOf(r),
+            layerId: guidOf(layer),
+            classIndex: u32(r.data, 0x20),
+            matrix: Array.from({ length: 12 }, (_, k) => f64(r.data, PLUGIN_MATRIX + 8 * k)),
+            points,
+            colour: CLOUD_COLOURS.includes(colour as CloudColour) ? (colour as CloudColour) : points.rgb ? "Scan" : "Height",
+            size: typeof size === "number" && Number.isFinite(size) && size > 0 ? Math.min(size, 64) : 2,
+            source: typeof value("Source") === "string" ? (value("Source") as string) : "",
+          });
+        }
+      }
+    }
+    this.cloudList = out;
+    return out;
   }
 
   lights3d(): Light3D[] {

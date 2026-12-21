@@ -155,6 +155,8 @@ const skipped = (out: MeshFile, kind: string): number => out.skipped[kind] ?? 0;
 
 /** Every 3D point in a tree node, its groups included (a Rhino group holds its points as a group does its parts). */
 const pointsIn = (node: MeshTreeNode): NonNullable<MeshTreeNode["points"]> => [...(node.points ?? []), ...node.groups.flatMap(pointsIn)];
+const cloudsIn = (node: MeshTreeNode): NonNullable<MeshTreeNode["clouds"]> => [...(node.clouds ?? []), ...node.groups.flatMap(cloudsIn)];
+const cloudPointsIn = (node: MeshTreeNode): number => cloudsIn(node).reduce((n, c) => n + c.xyz.length / 3, 0);
 
 // ---- round trip -------------------------------------------------------------------------------------------
 
@@ -1396,20 +1398,22 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
     check(pts.length === 1 && samePts(pts[0].at, [1, 2, 3]), "a point 3 mm up comes in as a 3D point");
     check(flatShapes.some((x) => x.shape.kind === "locus" && nearPt(x.shape.at, 1, 2)), "a point on the ground stays a locus in plan");
     const cloud = new rhino.PointCloud();
-    cloud.addRangePoints([[0, 0, 0], [1, 2, 3], [-4, 5, 6]]);
+    cloud.addRangePointsColors([[0, 0, 0], [1, 2, 3], [-4, 5, 6]], [{ r: 255, g: 0, b: 0, a: 255 }, { r: 0, g: 255, b: 0, a: 255 }, { r: 10, g: 20, b: 30, a: 255 }]);
     const cf = new rhino.File3dm();
     cf.settings().modelUnitSystem = rhino.UnitSystem.Millimeters;
     cf.objects().add(cloud, attrs({ name: "Cloud" }));
     const cloudOut = parse3dm(cf.toByteArray(), rhino);
-    check(cloudOut.tree!.top.points?.length === 3 && samePts(cloudOut.tree!.top.points![2].at, [-4, 5, 6]) && skipped(cloudOut, "point cloud") === 0, "a point cloud of three points comes in as three 3D points, none left out");
+    const one = cloudOut.tree!.top.clouds ?? [];
+    check(one.length === 1 && one[0].xyz.length === 9 && samePts([...one[0].xyz.subarray(6)], [-4, 5, 6]) && skipped(cloudOut, "point cloud") === 0 && !cloudOut.tree!.top.points?.length, "a point cloud of three points comes in as one cloud of three points, none left out");
+    check(one[0]?.name === "Cloud" && [...(one[0]?.rgb ?? [])].join() === "255,0,0,0,255,0,10,20,30", "the cloud keeps its name and its points' colours");
     const big = new rhino.PointCloud();
     big.addRangePoints(Array.from({ length: 250_000 }, (_, i) => [i, 0, 1]));
     const bf = new rhino.File3dm();
     bf.settings().modelUnitSystem = rhino.UnitSystem.Millimeters;
     bf.objects().add(big, attrs({ name: "Scan" }));
     const bigOut = parse3dm(bf.toByteArray(), rhino);
-    const kept = bigOut.tree!.top.points ?? [];
-    check(kept.length === 83_334 && samePts(kept[1].at, [3, 0, 1]) && (bigOut.warnings ?? []).some((w) => w.includes("kept 1 in 3 of a point cloud's 250,000 points")), "a 250,000-point cloud keeps every third point, at most 100,000, and says so");
+    const kept = bigOut.tree!.top.clouds ?? [];
+    check(kept.length === 1 && kept[0].xyz.length === 750_000 && samePts([...kept[0].xyz.subarray(3, 6)], [1, 0, 1]) && !(bigOut.warnings ?? []).some((w) => w.includes("kept 1 in")), "a 250,000-point cloud comes in whole, as one cloud");
 
     const inch = new rhino.File3dm();
     inch.settings().modelUnitSystem = rhino.UnitSystem.Inches;
@@ -1570,10 +1574,10 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
     check(v6lines.length === 4 && v6lines.every((l) => l.points.some((z, i) => i % 3 === 2 && Math.abs(z) > 1e-9)), "V6 my_curves: its four 3D lines come in as lines with heights");
     const v7pt = parse3dm(new Uint8Array(fs.readFileSync(`${dir}/V7/v7_my_points.3dm`)), rhino);
     const v7pts = pointsIn(v7pt.tree!.top);
-    check(v7pts.length === 5 && v7pts.every((p) => Math.abs(p.at[2]) > 1e-9), "V7 my_points: its two raised points and a cloud of three raised points come in as five 3D points");
+    check(v7pts.length === 2 && v7pts.every((p) => Math.abs(p.at[2]) > 1e-9) && cloudPointsIn(v7pt.tree!.top) === 3, "V7 my_points: its two raised points come in as 3D points and its cloud of three raised points as a cloud");
     // V8's selective clipping file has three point clouds of 92 points each, and three raised points; none are hidden
     const v8 = parse3dm(new Uint8Array(fs.readFileSync(`${dir}/V8/v8_selective_clipping.3dm`)), rhino);
-    check(pointsIn(v8.tree!.top).length === 3 * 92 + 3 && skipped(v8, "point cloud") === 0, "V8 selective clipping: its three point clouds (92 points each) and three points all come in");
+    check(pointsIn(v8.tree!.top).length === 3 && cloudsIn(v8.tree!.top).length === 3 && cloudPointsIn(v8.tree!.top) === 3 * 92 && skipped(v8, "point cloud") === 0, "V8 selective clipping: its three point clouds (92 points each) and three points all come in");
     // joint_polyline_lap (openNURBS-style file from a public GitHub repository, MIT): its object linetype lookups used to trap
     // rhino3dm after the first deletion of a looked-up linetype, and the file failed to read. Now it reads, with the six
     // linetypes, and every object's lookup is answered (the "linetype not read" log line counts the ones that trapped).

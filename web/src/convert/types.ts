@@ -135,6 +135,8 @@ export interface DrawingSummary {
   /** the 3D model's extent, or null when it has none */
   readonly bounds3d: { readonly x0: number; readonly y0: number; readonly z0: number; readonly x1: number; readonly y1: number; readonly z1: number } | null;
   readonly triangles: number;
+  /** the points of the design layers' point clouds */
+  readonly points: number;
   readonly skipped: Readonly<Record<string, number>>;
   readonly notes: readonly string[];
 }

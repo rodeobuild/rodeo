@@ -146,8 +146,43 @@ export interface MeshTreeNode<S = never> {
   lines?: MeshLine[];
   /** points (a SketchUp file's guide points), each x, y, z */
   points?: { at: number[]; tag?: string }[];
+  /** point clouds (a scan's points, a PLY file of vertices alone), each one object of many points */
+  clouds?: MeshCloud[];
   /** 2D objects (a Rhino file's curves and text), as MeshFile.shapes has them: in millimetres, whatever the tree's units */
   shapes?: S[];
+}
+
+/**
+ * A point cloud as a reader gives it: many points held packed, which the importer makes one object of (a point-cloud
+ * object) rather than an object a point. Each point's x, y and z are in the file's units and axes, as a part's corners
+ * are; colour, intensity and classification are there when the file has them, one entry (three for colour) a point.
+ */
+export interface MeshCloud {
+  /** the file's name for it (a Rhino object's), if any */
+  name?: string;
+  /** the tag it is on, the class it comes in (a LAS classification's name) */
+  tag?: string;
+  /** x, y, z per point */
+  xyz: Float64Array;
+  /** 0..255, three per point */
+  rgb?: Uint8Array;
+  /** 0..65535, as LAS and E57 keep it */
+  intensity?: Uint16Array;
+  /** LAS classification codes */
+  classification?: Uint8Array;
+}
+
+/**
+ * The most points a reader brings in from one file's clouds: past it, a cloud keeps 1 in n points, evenly through the
+ * file, with a warning. Each point costs about 18 bytes in the drawing and 15 in the 3D view, all of it outside the
+ * JavaScript heap, and about 3 times as much while the file is being read; at this many a browser tab holds the file
+ * and the cloud (see docs/formats/las.md, Memory).
+ */
+export const CLOUD_POINTS_MAX = 40_000_000;
+
+/** The 1-in-n stride that keeps at most `max` of `n` points (1 when they all fit). */
+export function cloudStride(n: number, max = CLOUD_POINTS_MAX): number {
+  return Math.max(1, Math.ceil(n / max));
 }
 
 export interface MeshLine {

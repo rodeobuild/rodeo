@@ -6,6 +6,7 @@
 
 import type { BBox, ObjectInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { shapeBounds, unionBounds } from "@rodeo.build/vwx/bounds";
+import { placedCloudBox } from "@rodeo.build/vwx/cloudObject";
 import { formatById } from "./formats.ts";
 import type { DrawingSummary, HeadlessDrawing, LayerSummary } from "./types.ts";
 
@@ -34,10 +35,15 @@ export function describe(drawing: HeadlessDrawing): DrawingSummary {
       }
     }
   }
+  // a point cloud's plan extent is its points'
+  for (const c of doc.pointClouds()) {
+    const b = design.has(c.layerId) ? placedCloudBox(c) : null;
+    if (b) boxes.push({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 });
+  }
   const sorted = Object.fromEntries(Object.entries(objects).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
   const totalObjects = Object.values(objects).reduce((a, b) => a + b, 0);
 
-  const { bounds3d, triangles } = extent3d(doc, design);
+  const { bounds3d, triangles, points } = extent3d(doc, design);
   return {
     name: drawing.name,
     from: drawing.from,
@@ -59,6 +65,7 @@ export function describe(drawing: HeadlessDrawing): DrawingSummary {
     bounds2d: unionBounds(boxes),
     bounds3d,
     triangles,
+    points,
     skipped: drawing.skipped,
     notes: drawing.notes,
   };
@@ -76,8 +83,8 @@ function isCounted(doc: VwxDocument, o: ObjectInfo): boolean {
   return true;
 }
 
-/** The 3D model's extent over the design layers, hidden ones included, and its triangle count. */
-function extent3d(doc: VwxDocument, design: ReadonlySet<string>): { bounds3d: DrawingSummary["bounds3d"]; triangles: number } {
+/** The 3D model's extent over the design layers, hidden ones included (point clouds too), its triangle and point counts. */
+function extent3d(doc: VwxDocument, design: ReadonlySet<string>): { bounds3d: DrawingSummary["bounds3d"]; triangles: number; points: number } {
   let x0 = Infinity, y0 = Infinity, z0 = Infinity;
   let x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
   let triangles = 0;
@@ -96,8 +103,20 @@ function extent3d(doc: VwxDocument, design: ReadonlySet<string>): { bounds3d: Dr
       if (z > z1) z1 = z;
     }
   }
-  if (x0 > x1) return { bounds3d: null, triangles };
-  return { bounds3d: { x0, y0, z0, x1, y1, z1 }, triangles };
+  let points = 0;
+  for (const c of doc.pointClouds()) {
+    const b = design.has(c.layerId) ? placedCloudBox(c) : null;
+    if (!b) continue;
+    points += c.points.count;
+    x0 = Math.min(x0, b.x0);
+    y0 = Math.min(y0, b.y0);
+    z0 = Math.min(z0, b.z0);
+    x1 = Math.max(x1, b.x1);
+    y1 = Math.max(y1, b.y1);
+    z1 = Math.max(z1, b.z1);
+  }
+  if (x0 > x1) return { bounds3d: null, triangles, points };
+  return { bounds3d: { x0, y0, z0, x1, y1, z1 }, triangles, points };
 }
 
 /** One line: "Revit · 14 layers · 3,402 objects · 48.2 × 32.0 × 41.5 m", the extent in metres when it is 10 m or more. */
@@ -140,7 +159,8 @@ export function summaryText(s: DrawingSummary): string[] {
   row("Extent", s.bounds2d ? `${mmText([s.bounds2d.x1 - s.bounds2d.x0, s.bounds2d.y1 - s.bounds2d.y0])} mm` : "none");
   if (s.bounds3d) {
     const b = s.bounds3d;
-    row("3D", `${fmt(s.triangles)} triangles, ${extentText([b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0])}`);
+    const what = [...(s.triangles || !s.points ? [`${fmt(s.triangles)} triangles`] : []), ...(s.points ? [`${fmt(s.points)} points`] : [])];
+    row("3D", `${what.join(", ")}, ${extentText([b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0])}`);
   } else {
     row("3D", "none");
   }

@@ -303,12 +303,15 @@ const cloud = parsePly(
   ),
   "cloud",
 );
-check(
-  cloud.parts.length === 0 && cloud.tree?.top.points?.length === 3 && JSON.stringify(cloud.tree.top.points[1].at) === "[1,0,0]" && JSON.stringify(cloud.skipped) === "{}",
-  `a point cloud comes in as its 3 points (${cloud.tree?.top.points?.length ?? 0})`,
-);
+{
+  const c = cloud.tree?.top.clouds?.[0];
+  check(
+    cloud.parts.length === 0 && cloud.tree?.top.clouds?.length === 1 && [...(c?.xyz ?? [])].join() === "0,0,0,1,0,0,0,1,0" && [...(c?.rgb ?? [])].join() === "255,0,0,0,255,0,0,0,255" && JSON.stringify(cloud.skipped) === "{}",
+    `a point cloud comes in as one cloud of its 3 coloured points (${c ? c.xyz.length / 3 : 0})`,
+  );
+}
 
-// a big cloud keeps 1 in n past 100,000
+// a big cloud comes in whole (1 in n only past CLOUD_POINTS_MAX)
 {
   const n = 250_001;
   const head = new TextEncoder().encode(["ply", "format binary_little_endian 1.0", `element vertex ${n}`, "property float x", "property float y", "property float z", "end_header", ""].join("\n"));
@@ -317,8 +320,8 @@ check(
   const dv = new DataView(big.buffer, head.length);
   for (let i = 0; i < n; i++) dv.setFloat32(12 * i, i, true);
   const read = parsePly(big, "big");
-  const pts = read.tree?.top.points ?? [];
-  check(pts.length === Math.ceil(n / 3) && (read.warnings ?? []).some((w) => w.includes("1 in 3")), `a 250,001-point cloud keeps 1 in 3 (${pts.length}) and says so`);
+  const pts = read.tree?.top.clouds?.[0]?.xyz.length ?? 0;
+  check(pts === 3 * n && !(read.warnings ?? []).some((w) => w.includes("kept 1 in")), `a 250,001-point cloud comes in whole (${pts / 3})`);
 }
 
 // faces with their own colours and alpha, vertices with alpha, texture coordinates, and edges
@@ -724,6 +727,33 @@ function blenderChecks(blender: string): void {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// a point cloud's points are vertices of their own, in metres, in their colours (white without), after a mesh's
+{
+  const tri: Model3D = {
+    layers: [
+      {
+        id: "L",
+        name: "",
+        elevation: 0,
+        objects: [
+          { id: "m", name: "Box", className: "None", pieces: [{ color: "#ff0000", opacity: 1, triangles: Float32Array.from([0, 0, 0, 1000, 0, 0, 0, 1000, 0]) }] },
+          { id: "c", name: "Scan", className: "None", pieces: [], points: { origin: [5000, 0, 2000], xyz: Float32Array.from([0, 0, 0, 1000, 500, -250]), rgb: Uint8Array.from([1, 2, 3, 4, 5, 6]) } },
+          { id: "d", name: "Plain", className: "None", pieces: [], points: { origin: [0, 0, 0], xyz: Float32Array.from([0, 0, 9000]) } },
+        ],
+      },
+    ],
+  };
+  for (const version of ["binary", "ascii"] as const) {
+    const back = parsePly(exportPly(tri, version), `points.${version}.ply`);
+    const text = new TextDecoder("latin1").decode(exportPly(tri, version).subarray(0, 400)).split("end_header")[0]!;
+    check(text.includes("element vertex 6") && text.includes("element face 1"), `${version}: three mesh vertices and three points, one face`);
+    const parts = back.parts.length + (back.tree?.top.parts.length ?? 0);
+    check(parts === 1, `${version}: the triangle reads back as one part (got ${parts})`);
+  }
+  const ascii = new TextDecoder().decode(exportPly(tri, "ascii"));
+  check(ascii.includes("\n5 0 2 1 2 3\n") && ascii.includes("\n6 0.5 1.75 4 5 6\n") && ascii.includes("\n0 0 9 255 255 255\n"), "the points in metres from their origins, in their colours, white without");
 }
 
 const blender = process.env.BLENDER;

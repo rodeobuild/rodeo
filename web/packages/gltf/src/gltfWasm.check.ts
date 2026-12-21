@@ -211,10 +211,13 @@ function linesAndPoints(form: Form): Made {
   const b = new Builder();
   const pos = b.acc(b.view(f32([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0])), 5126, 4, "VEC3");
   const idx = b.acc(b.view(u16([0, 1, 2, 3])), 5123, 4, "SCALAR");
-  const prim = (mode: unknown, material?: number) => ({ attributes: { POSITION: pos }, indices: idx, mode, ...(material === undefined ? {} : { material }) });
+  // the points' colours: linear RGBA in 16 bits, as Rodeo writes a cloud's, and a VEC3 of floats
+  const col16 = b.acc(b.view(u16([65535, 0, 0, 65535, 0, 32768, 0, 65535, 0, 0, 65535, 65535, 12000, 12000, 12000, 65535])), 5123, 4, "VEC4", { normalized: true });
+  const col32 = b.acc(b.view(f32([1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0.5, 0.5])), 5126, 4, "VEC3");
+  const prim = (mode: unknown, material?: number, colour?: number) => ({ attributes: { POSITION: pos, ...(colour === undefined ? {} : { COLOR_0: colour }) }, indices: idx, mode, ...(material === undefined ? {} : { material }) });
   const doc = {
     materials: [{ name: "Wire", pbrMetallicRoughness: { baseColorFactor: [0.2, 0.5, 0.9, 1] } }],
-    meshes: [{ primitives: [prim(0, 0), prim(1, 0), prim(2), prim(3), prim(4), prim(5), prim(6)] }],
+    meshes: [{ primitives: [prim(0, 0), prim(0, undefined, col16), prim(0, 0, col32), prim(1, 0), prim(2), prim(3), prim(4), prim(5), prim(6)] }],
     nodes: [{ mesh: 0 }, { mesh: 0, translation: [5, 0, 0] }],
     scenes: [{ nodes: [0, 1] }],
     scene: 0,

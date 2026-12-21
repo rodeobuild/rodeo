@@ -138,6 +138,9 @@ const FIXED: Tree[] = [
   geoTree([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], [[0, 1, 2, 3]]),
   geoTree([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2], [0, 2, 9]]),
   [["fileversion", "12.0"], ["pointcount", 0]],
+  // points alone: a point cloud, coloured by Cd (one channel out of range, one NaN-free half way)
+  geoTree(CUBE_P, [], { cd: CUBE_P.map((p, i) => [p[0] + 0.5, i === 3 ? 2 : p[1] + 0.5, i === 5 ? -1 : 0.5]) }),
+  geoTree(CUBE_P, []),
   [1, 2, 3],
   {},
 ];

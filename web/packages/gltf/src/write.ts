@@ -1,7 +1,9 @@
 // The 3D model as a binary glTF (.glb), written here with no dependency: a node per layer holding a mesh per object, one
 // material per colour and opacity. glTF is y-up in metres, as its readers expect: the drawing's millimetres, z-up, become
 // x, z, -y over 1000. Colours and opacity carry over (the colour made linear light, as glTF holds it, the opacity as the
-// alpha, blended when below 1); textures and edges do not. Each triangle's corners take its face normal.
+// alpha, blended when below 1); textures and edges do not. Each triangle's corners take its face normal. A point cloud is
+// a mesh of POINTS, its node placed at the cloud's origin, its colours a COLOR_0 of linear light; a scene with clouds is
+// written here, not in gltf.wasm.
 //
 // It writes what three.js's GLTFExporter wrote for the same scene, which Rodeo used before (a group per layer, a
 // non-indexed mesh per object with computed normals, a MeshStandardMaterial of roughness 0.8, double sided): the same
@@ -14,6 +16,7 @@
 
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { layerName, meshName, shadedMeshes } from "@rodeo.build/vwx/meshExport";
+import { modelPointsOf } from "@rodeo.build/vwx/cloudObject";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
@@ -100,11 +103,27 @@ const M_PER_MM = 0.001;
 const FLOAT = 5126;
 const ARRAY_BUFFER = 34962;
 const TRIANGLES = 4;
+const POINTS = 0;
+const UNSIGNED_SHORT = 5123;
 
-/** A layer's meshes as the writer takes them: each mesh's name, colour, opacity and triangles (mm, z up). */
+/**
+ * A layer's meshes as the writer takes them: each mesh's name, colour, opacity and triangles (mm, z up); and its point
+ * clouds, each its points (mm, z up) relative to its origin, and their colours (0..255, three a point) when it has them.
+ */
 export interface GlbScene {
-  groups: { name: string; meshes: { name: string; color: string; opacity: number; triangles: Float32Array }[] }[];
+  groups: { name: string; meshes: { name: string; color: string; opacity: number; triangles: Float32Array }[]; clouds?: GlbCloud[] }[];
 }
+
+/** A point cloud of a GlbScene. */
+export interface GlbCloud {
+  name: string;
+  origin: readonly [number, number, number];
+  xyz: Float32Array;
+  rgb?: Uint8Array;
+}
+
+/** Each sRGB byte as linear light in 16 bits, a point cloud's colours as COLOR_0 holds them. */
+const LINEAR_U16 = Uint16Array.from({ length: 256 }, (_, i) => Math.round(linear(i / 255) * 65535));
 
 /** An sRGB channel (0..1) as linear light, by the sRGB transfer function. */
 function linear(c: number): number {
@@ -198,6 +217,17 @@ export function gatherGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): GlbS
     }
     g.meshes.push({ name: meshName(doc, m.objectId), color: m.color, opacity: m.opacity, triangles: m.triangles as Float32Array });
   }
+  for (const c of doc.pointClouds()) {
+    if (!layerIds.has(c.layerId)) continue;
+    let g = groupOf.get(c.layerId);
+    if (!g) {
+      g = { name: layerName(doc, c.layerId), meshes: [] };
+      groupOf.set(c.layerId, g);
+      groups.push(g);
+    }
+    const p = modelPointsOf(c);
+    (g.clouds ??= []).push({ name: meshName(doc, c.cloudId), origin: p.origin, xyz: p.xyz, ...(p.rgb ? { rgb: p.rgb } : {}) });
+  }
   return { groups };
 }
 
@@ -212,6 +242,7 @@ export function gatherGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): GlbS
  * TypeScript reads such a scene its own way).
  */
 export function glbFlat(scene: GlbScene): [string, Float64Array, Float32Array | Float32Array[]] | null {
+  if (scene.groups.some((g) => g.clouds?.length)) return null;
   let meshes = 0;
   let floats = 0;
   for (const g of scene.groups) {
@@ -254,14 +285,14 @@ const FLAT_COPY_MAX_PER_MESH = 4096;
 
 /** The binary glTF of a gathered scene: the TypeScript's writer, which gltf.wasm's operation 5 does to the same bytes (see above). */
 export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
-  const nodes: { name: string; children?: number[]; mesh?: number }[] = [];
+  const nodes: { name: string; children?: number[]; mesh?: number; translation?: number[] }[] = [];
   const sceneNodes: number[] = [];
   const materials: object[] = [];
   const materialOf = new Map<string, number>();
   const meshes: object[] = [];
   const accessors: object[] = [];
   const bufferViews: object[] = [];
-  const chunks: Float32Array[] = [];
+  const chunks: ArrayBufferView[] = [];
   let offset = 0;
   /** A VEC3 float accessor over its own buffer view. */
   const accessor = (v: Float32Array): number => {
@@ -300,6 +331,30 @@ export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
       node.children.push(nodes.length);
       nodes.push({ name: m.name, mesh: meshes.length - 1 });
     }
+    for (const c of g.clouds ?? []) {
+      const POSITION = accessor(positionsOf(c.xyz));
+      const attributes: Record<string, number> = { POSITION };
+      if (c.rgb) {
+        // linear light, 16 bits a channel (8 would lose the dark colours), and an alpha of 1: four channels keep each
+        // point's colour on a 4-byte boundary, as glTF needs
+        const colours = new Uint16Array((c.xyz.length / 3) * 4);
+        for (let i = 0, k = 0; k < colours.length; i += 3, k += 4) {
+          colours[k] = LINEAR_U16[c.rgb[i]!]!;
+          colours[k + 1] = LINEAR_U16[c.rgb[i + 1]!]!;
+          colours[k + 2] = LINEAR_U16[c.rgb[i + 2]!]!;
+          colours[k + 3] = 65535;
+        }
+        bufferViews.push({ buffer: 0, byteOffset: offset, byteLength: colours.byteLength, target: ARRAY_BUFFER, byteStride: 8 });
+        chunks.push(colours);
+        offset += colours.byteLength;
+        accessors.push({ bufferView: bufferViews.length - 1, componentType: UNSIGNED_SHORT, normalized: true, count: colours.length / 4, type: "VEC4" });
+        attributes.COLOR_0 = accessors.length - 1;
+      }
+      meshes.push({ primitives: [{ mode: POINTS, attributes }] });
+      node.children.push(nodes.length);
+      const [x, y, z] = c.origin;
+      nodes.push({ name: c.name, mesh: meshes.length - 1, translation: [x * M_PER_MM, z * M_PER_MM, -y * M_PER_MM] });
+    }
   }
   const json: Record<string, unknown> = {
     asset: { version: "2.0", generator: "@rodeo.build/gltf" },
@@ -311,7 +366,8 @@ export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
     json.bufferViews = bufferViews;
     json.buffers = [{ byteLength: offset }];
     json.accessors = accessors;
-    json.materials = materials;
+    // a scene of point clouds alone has no materials (glTF allows no empty list)
+    if (materials.length) json.materials = materials;
     json.meshes = meshes;
   }
   return glb(json, chunks, offset);
@@ -322,7 +378,7 @@ export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
  * it wins (moduleWritesGlb), else the TypeScript (glbBytes). The same bytes either way (gltfWriteWasm.check.ts).
  */
 export function writeGlb(scene: GlbScene): Uint8Array<ArrayBuffer> {
-  if (wasm.inUse()) {
+  if (wasm.inUse() && !scene.groups.some((g) => g.clouds?.length)) {
     const { floats, meshes } = glbSceneSize(scene);
     if (moduleWritesGlb(floats, meshes)) {
       const flat = glbFlat(scene);
@@ -339,7 +395,7 @@ export function exportGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): Uint
 }
 
 /** The GLB container: its header, the JSON chunk padded with spaces and the binary chunk padded with zeros, to 4 bytes. */
-function glb(json: object, chunks: readonly Float32Array[], binLength: number): Uint8Array<ArrayBuffer> {
+function glb(json: object, chunks: readonly ArrayBufferView[], binLength: number): Uint8Array<ArrayBuffer> {
   const text = new TextEncoder().encode(JSON.stringify(json));
   const jsonLength = (text.length + 3) & ~3;
   const binPadded = (binLength + 3) & ~3;

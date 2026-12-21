@@ -43,7 +43,7 @@ const FALLBACK_TO = "pdf";
 const MENU: readonly (readonly [string, readonly string[]])[] = [
   ["Drawing", ["vwx"]],
   ["2D", ["pdf", "svg", "dxf", "eps", "emf", "png"]],
-  ["3D", ["ifc", "skp", "3dm", "glb", "obj", "fbx", "dae", "stl", "ply", "3ds", "usdz", "step", "iges"]],
+  ["3D", ["ifc", "skp", "3dm", "glb", "obj", "fbx", "dae", "stl", "ply", "3ds", "usdz", "step", "iges", "las"]],
 ];
 const CHOICES = new Set(MENU.flatMap(([, ids]) => ids));
 /** A PNG is this many pixels wide, or as tall as MAX_PNG_SIDE allows for a drawing taller than it is wide. */

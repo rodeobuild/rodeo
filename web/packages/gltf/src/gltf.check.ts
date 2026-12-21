@@ -15,6 +15,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { det3, unfoldTree, type MeshModel, type MeshPart, faceCount, facesOf, facesOfMaybe, uvsOfPart } from "@rodeo.build/format";
 import { parseGltf } from "./read.ts";
+import { glbBytes } from "./write.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -977,6 +978,33 @@ if (folder && existsSync(join(folder, "Duck-glTF-Quantized.gltf")) && existsSync
   check(partsOf(f).length === 1 && facesOfMaybe(p).length === 2 && p.texture === 0 && f.textures?.[0]?.mime === "image/png", `a .gltf read with its .bin and picture given beside it: two textured faces (${JSON.stringify(f.warnings ?? [])})`);
   const bare = parseGltf(text, new Map([["my model.bin", bin.bytes()]]));
   check(facesOfMaybe(partsOf(bare)[0]).length === 2 && (bare.warnings ?? []).some((w) => w.includes("textures/Paper.PNG")), "without its picture the .gltf still reads, and the warning names the picture");
+}
+
+// a point cloud is a mesh of POINTS at its origin, its colours a linear COLOR_0; a scene of clouds alone has no materials
+{
+  const glb = glbBytes({ groups: [{ name: "Scan", meshes: [], clouds: [{ name: "Cloud", origin: [10_000, 20_000, 3_000], xyz: Float32Array.from([0, 0, 0, 1000, 0, 500]), rgb: Uint8Array.from([255, 0, 0, 0, 0, 0]) }] }] });
+  const dv = new DataView(glb.buffer, glb.byteOffset);
+  const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + dv.getUint32(12, true)))) as {
+    meshes: { primitives: { mode: number; attributes: Record<string, number> }[] }[];
+    nodes: { translation?: number[] }[];
+    accessors: { componentType: number; normalized?: boolean; type: string; count: number }[];
+    materials?: unknown[];
+  };
+  const prim = json.meshes[0]?.primitives[0];
+  check(prim?.mode === 0 && prim.attributes.COLOR_0 !== undefined && json.materials === undefined, "a cloud: one POINTS primitive with COLOR_0, no materials");
+  const colour = json.accessors[prim?.attributes.COLOR_0 ?? 0];
+  check(colour?.componentType === 5123 && colour.normalized === true && colour.type === "VEC4" && colour.count === 2, "its colours 16-bit normalised RGBA, one a point");
+  check(JSON.stringify(json.nodes[1]?.translation) === JSON.stringify([10, 3, -20]), `its node at its origin in glTF's axes (got ${JSON.stringify(json.nodes[1]?.translation)})`);
+  const back = parseGltf(glb);
+  const c = back.tree?.top.clouds?.[0];
+  const xyz = c ? [...c.xyz] : [];
+  // the reader keeps the file's metres, z up
+  check(xyz.length === 6 && Math.abs(xyz[3]! - 11) < 1e-6 && Math.abs(xyz[4]! - 20) < 1e-6 && Math.abs(xyz[5]! - 3.5) < 1e-6 && c?.name === "Cloud", `read back as one cloud, its points where they were (got ${JSON.stringify(xyz)})`);
+  check([...(c?.rgb ?? [])].join() === "255,0,0,0,0,0", `its colours come back as they went (got ${[...(c?.rgb ?? [])].join()})`);
+  // every sRGB byte survives the 16-bit linear colours
+  const all = Uint8Array.from({ length: 768 }, (_, i) => i % 256);
+  const ramp = parseGltf(glbBytes({ groups: [{ name: "", meshes: [], clouds: [{ name: "Ramp", origin: [0, 0, 0], xyz: new Float32Array(768), rgb: all }] }] })).tree?.top.clouds?.[0]?.rgb;
+  check(ramp !== undefined && ramp.every((v, i) => v === all[i]), "every colour byte reads back as it was written");
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

@@ -26,7 +26,7 @@
 // read from the file is never a reservation (lists grow as they are read, and a run of polygons or group members is kept
 // as runs, not one entry per primitive); corner totals are capped; sizes, widths and counts are whole numbers.
 
-import { triangulate, type MeshModel, type MeshLine, type MeshPart, type Point3 as Pt, FacesBuilder, type FlatFaces, faceCount } from "@rodeo.build/format";
+import { CLOUD_POINTS_MAX, cloudStride, triangulate, type MeshCloud, type MeshModel, type MeshLine, type MeshPart, type Point3 as Pt, FacesBuilder, type FlatFaces, faceCount } from "@rodeo.build/format";
 import { gunzip } from "@rodeo.build/codecs";
 
 /** A value in the tree: a flat key-and-value list, an object map, a number list, a string, a boolean or null. */
@@ -584,8 +584,8 @@ interface Polygon {
   index: number;
 }
 
-/** the points a file with no faces may hold that come in as 3D loci; past this many the rest are counted */
-const MAX_LOOSE_POINTS = 200_000;
+/** the most points a file with no faces brings in as point clouds; past this many, every n-th one */
+const MAX_LOOSE_POINTS = CLOUD_POINTS_MAX;
 
 /** Houdini's primitive type names as a message counts them ("2 volumes", "1 packed primitive"). */
 const KINDS: Record<string, string> = {
@@ -1080,21 +1080,57 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
     }
   }
   if (flat) setCount(skipped, "flat polygon", flat);
-  // in a file of points alone (a particle system, a scattered point cloud), the points no vertex uses come in as 3D
-  // loci; a volume's or packed primitive's own point is used by its vertex, so it is left with its primitive, and a
+  // in a file of points alone (a particle system, a scattered point cloud), the points no vertex uses come in as point
+  // clouds; a volume's or packed primitive's own point is used by its vertex, so it is left with its primitive, and a
   // mesh's stray unused points are not drawn (Houdini's shaded view does not show them either)
   const used = new Uint8Array(pts.length);
   for (const p of pointRef) if (Number.isInteger(p) && p >= 0 && p < pts.length) used[p] = 1;
-  // a loose point takes the first point group it is in as its class (a particle file's groups name its loci)
-  const loose: { at: number[]; tag?: string }[] = [];
-  let past = 0;
+  // a loose point takes the first point group it is in as its class (a particle file's groups name them): one cloud a
+  // group, in the order the groups' first points come, coloured by the points' Cd
+  const tagOf = new Int32Array(pts.length).fill(-1);
+  const tags: string[] = [];
+  const tagCounts: number[] = [];
+  let looseCount = 0;
   for (let i = 0; i < pts.length && !items.length && !lines.length; i++) {
     if (used[i]) continue;
-    const tag = pointGroups.find((g) => isMember(g.members, i))?.name;
-    if (loose.length < MAX_LOOSE_POINTS) loose.push({ at: [pts[i]![0], pts[i]![1], pts[i]![2]], ...(tag ? { tag } : {}) });
-    else past++;
+    const tag = pointGroups.find((g) => isMember(g.members, i))?.name ?? "";
+    let t = tags.indexOf(tag);
+    if (t < 0) {
+      t = tags.length;
+      tags.push(tag);
+      tagCounts.push(0);
+    }
+    tagOf[i] = t;
+    tagCounts[t]!++;
+    looseCount++;
   }
-  if (past) setCount(skipped, `point past the first ${MAX_LOOSE_POINTS.toLocaleString("en")}`, past);
+  const stride = cloudStride(looseCount, MAX_LOOSE_POINTS);
+  if (stride > 1) warnings.push(`kept 1 in ${stride} of the ${looseCount.toLocaleString("en")} points`);
+  const pointCd = attrs.point.get("Cd");
+  const cdOf = pointCd && pointCd.size >= 3 ? pointCd : undefined;
+  const loose: MeshCloud[] = tags.map((tag, t) => {
+    const n = Math.ceil(tagCounts[t]! / stride);
+    return { xyz: new Float64Array(n * 3), ...(cdOf ? { rgb: new Uint8Array(n * 3) } : {}), ...(tag ? { tag } : {}), name: tag || fileBase };
+  });
+  // each cloud's points so far, and its points seen (every stride-th is kept)
+  const filled = new Array<number>(tags.length).fill(0);
+  const seen = new Array<number>(tags.length).fill(0);
+  for (let i = 0; i < pts.length; i++) {
+    const t = tagOf[i]!;
+    if (t < 0 || seen[t]!++ % stride !== 0) continue;
+    const c = loose[t]!;
+    const k = filled[t]!++ * 3;
+    // Houdini's y up turned z up, (x, y, z) to (x, −z, y), as the tree's lines are
+    c.xyz[k] = pts[i]![0];
+    c.xyz[k + 1] = -pts[i]![2];
+    c.xyz[k + 2] = pts[i]![1];
+    if (c.rgb && cdOf) {
+      for (let a = 0; a < 3; a++) {
+        const x = pick(cdOf.data, i * cdOf.size + a) ?? 0;
+        c.rgb[k + a] = Math.round(Math.min(1, Math.max(0, x)) * 255);
+      }
+    }
+  }
 
   // parts: one per name, split by colour while the colours stay few
   const colourKeys = new Set<string>();
@@ -1156,7 +1192,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
   const turned = out.map((p) => ({ ...p, xyz: turnXyz(p.xyz) }));
   const result: MeshModel = {
     parts: [],
-    tree: { symbols: [], top: { parts: turned, groups: [], instances: [], ...(lines.length ? { lines: lines.map((l) => ({ ...l, points: turn(l.points) })) } : {}), ...(loose.length ? { points: loose.map((q) => ({ at: turn(q.at), ...(q.tag ? { tag: q.tag } : {}) })) } : {}) } },
+    tree: { symbols: [], top: { parts: turned, groups: [], instances: [], ...(lines.length ? { lines: lines.map((l) => ({ ...l, points: turn(l.points) })) } : {}), ...(loose.length ? { clouds: loose } : {}) } },
     skipped,
     frame: { mm: 1000, yUp: false },
   };

@@ -15,6 +15,7 @@ const SYMBOL = 15;
 const MESH = 40;
 
 export type { Model3D, ModelLayer, ModelObject, ModelPiece, ModelSymbol } from "@rodeo.build/format";
+import { modelPointsOf } from "./cloudObject.ts";
 import { NO_WASM, type Model3D, type ModelLayer, type ModelObject, type ModelPiece, type ModelSymbol } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
@@ -49,9 +50,11 @@ interface Info {
  * order. The objects in a top-level group (and in the groups in it) are objects of their own, each
  * with its own name and class and the groups it is in. With `symbols`, a symbol instance that is an
  * object of its own places its definition, which is in the model's symbols once, as are the symbols
- * placed in it; an instance unnamed takes its symbol's name. Without, its faces are its own.
+ * placed in it; an instance unnamed takes its symbol's name. Without, its faces are its own. With `clouds`, each point-cloud
+ * object is an object of its own holding its points (ModelObject.points), after the layer's shaded objects, for the
+ * writers that take points (PLY, glTF, LAS); without, they are left out, as they have no faces.
  */
-export function modelOf(doc: VwxDocument, layerIds: ReadonlySet<string>, symbols = false): Model3D {
+export function modelOf(doc: VwxDocument, layerIds: ReadonlySet<string>, symbols = false, clouds = false): Model3D {
   const infos = new Map(doc.layers().map((l) => [l.id, l]));
   const layers = new Map<string, ModelLayer>();
   const made: ModelSymbol[] = [];
@@ -118,6 +121,20 @@ export function modelOf(doc: VwxDocument, layerIds: ReadonlySet<string>, symbols
       return layer.objects;
     },
   );
+  if (clouds) {
+    for (const c of doc.pointClouds()) {
+      if (!layerIds.has(c.layerId)) continue;
+      let layer = layers.get(c.layerId);
+      if (!layer) {
+        const info = infos.get(c.layerId);
+        layer = { id: c.layerId, name: info?.name ?? "", elevation: info?.elevation ?? 0, objects: [] };
+        layers.set(c.layerId, layer);
+      }
+      const o = doc.object(c.cloudId);
+      const name = o?.name || c.source.replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "") || "Point Cloud";
+      layer.objects.push({ id: c.cloudId, name, className: o?.className || "None", pieces: [], points: modelPointsOf(c) });
+    }
+  }
   const order = doc.layers().map((l) => l.id);
   return { layers: [...layers.values()].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), ...(made.length ? { symbols: made } : {}) };
 }

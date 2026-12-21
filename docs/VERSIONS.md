@@ -87,7 +87,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [AMF](#amf-amf) | 1 | 1 🟡❔ | ⬜ |
 | [3D PDF](#3d-pdf-u3d-prc) | 2 | 1 🟡❔ | ⬜ |
 | [E57 point cloud](#e57-point-cloud-e57) | 1 | 1 ✅ | ⬜ |
-| [LAS point cloud](#las-point-cloud-las-laz) | 6 | 5 ✅ 1 🟡❔ | ⬜ |
+| [LAS point cloud](#las-point-cloud-las-laz) | 6 | 5 ✅ 1 🟡❔ | 1 ✅ |
 | [PDF](#pdf-pdf) | 9 | 5 ✅ 4 🟡❔ | 4 ✅ |
 | [SVG](#svg-svg-svgz) | 2 | 2 🟡❔ | 1 🟡❔ |
 | [Encapsulated PostScript](#encapsulated-postscript-eps) | 1 | ⬜ | 1 🟡❔ |
@@ -829,11 +829,13 @@ Checked without the program by: lib3mf (the 3MF Consortium's reader) reads it in
 
 ### LAS point cloud (.las, .laz)
 
+Checked without the program by: laspy 2.7.0 reads it back, every position, intensity and class as Rodeo had them.
+
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | LAS 1.0 | LASF 1.0 | 2003 | ✅ | ⬜ |  | every public file matches laspy |
 | LAS 1.1 | LASF 1.1 | 2005 | ✅ | ⬜ |  | every public file matches laspy |
-| LAS 1.2 | LASF 1.2 | 2008 | ✅ | ⬜ |  | colour formats 2 and 3 too; every public file matches laspy |
+| LAS 1.2 | LASF 1.2 | 2008 | ✅ | ✅ | `1.2` (default) | colour formats 2 and 3 too; every public file matches laspy; written as format 2 (colour) or 0 |
 | LAS 1.3 | LASF 1.3 | 2010 | ✅ | ⬜ |  | waveform packets are not read; checked on laspy-made files |
 | LAS 1.4 | LASF 1.4 | 2011 | ✅ | ⬜ |  | formats 6 to 10 and extra bytes |
 | LAZ (LASzip) and COPC | point format with bit 7 set, a LASzip record | 2011 | 🟡 | ⬜ |  | point formats 0 to 3 and 6 to 8, chunked and COPC, decoded with laz-perf and checked point for point against laspy on 16 of 18 public files; waveform formats and LASzip 1.x refused |

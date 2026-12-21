@@ -30,6 +30,10 @@ doesn't apply.
 
 - [x] ✅ **Wall join** — `web/packages/vwx/src/wallJoin.ts` — vwx `web/packages/vwx/rust/src/wall_join.rs` (ops 1467 wallCrossing, 1468 wallTeeAt) — `web/packages/vwx/src/wallJoinWasm.check.ts` — the trim maths of joinWallPair (L, T, X and no-trim) and teeWall is routed: 20,004 crossings and 20,002 tees compared to the bit, 0 differences, 0 handed over. The mitre cuts are routed too (mitreCuts.ts, op 846, the Rust in edit_geom.rs: mitreCutsWasm.check.ts, 20,000 made-up corners, 1,805 mitred, 0 differences; vwxEditWasm.check.ts's 846 rows compare with mitreCutsTs now). Measured 2026-12-21 on the fast lane (op 846, 14 numbers in, four out): 20,000 corners TypeScript 22.3 ms against 4.6 ms routed (was 21.4 against 41.6), resolved. What is left is only TypeScript by nature: the throws, the wall records and the placeWall/commit calls in edit.ts (the done line is the maths, which is all the module has). Weak point: a routed call costs 0.81 µs against 0.012 µs TypeScript on a two-line trim; a join is one call, so here the module is for parity, not speed. Found by the 2026-12-21 survey
 
+- [ ] ⬜ **LAS writer** — `web/packages/las/src/write.ts` — — — — exportLas (2026-12-21): the header and every point record from a drawing's point clouds, one pass a point (26 bytes each); runs once per Export LAS or conversion to LAS; about 150 lines. The las crate reads only
+- [ ] ⬜ **Point clouds in PLY and glTF exports** — `web/packages/ply/src/write.ts` `web/packages/gltf/src/write.ts` — — — — a model with point clouds is written in TypeScript (the points after the vertices in PLY; a POINTS mesh with a 16-bit COLOR_0 in glTF), as ply.wasm and gltf.wasm take meshes only; once per export; about 120 lines between them
+- [ ] ⬜ **Point-cloud records** — `web/packages/vwx/src/cloudObject.ts` — — — — cloudBody packs a cloud's points into its CPDR record and readCloud unpacks them, a copy of typed arrays each way; once per import, save and open; about 200 lines
+
 ## Weak points
 
 

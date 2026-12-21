@@ -101,6 +101,18 @@ const house = ((): string => {
   return acc(front + side + gable) + tint(roof);
 })();
 
+// a scan: the ground over a hill, and a house, drawn in dots, the house's cloud selected
+const scan = (() => {
+  const dot = (x: number, y: number): string => ellipse(x, round(y), 0.8);
+  let ground = "";
+  for (let x = 24; x <= 96; x += 3) ground += dot(x, 39 - 9 * Math.exp(-((x - 40) ** 2) / 90));
+  let house = "";
+  for (let y = 24; y <= 36; y += 3) house += dot(66, y) + dot(84, y);
+  for (let x = 69; x <= 81; x += 3) house += dot(x, 24);
+  for (let k = 1; k <= 3; k++) house += dot(66 + 3 * k, 24 - 2.5 * k) + dot(84 - 3 * k, 24 - 2.5 * k);
+  return fill(ground) + afill(house) + acc(rect(62, 11, 26, 28, 1));
+})();
+
 const ART = {
   // a drawing's file opened in a browser window
   browser:
@@ -182,6 +194,8 @@ const ART = {
     tint("M64 38l10-11 7 6 5-4 12 9z") +
     acc("M64 38l10-11 7 6 5-4 12 9" + ellipse(90, 18, 3)) +
     afill(sparkle(100, 8, 4.5)),
+  // a scan in dots, a cloud of it selected
+  scan,
   // a tree in plan and a north arrow
   site: ink(ellipse(40, 24, 12) + "M40 14v20M30 24h20M33 17l14 14M47 17L33 31") + acc(ellipse(80, 24, 9)) + afill("M80 13.5l4.5 15-4.5-3-4.5 3z"),
   // a door swinging in a wall, and a window

@@ -11,7 +11,9 @@ import "./node.ts";
 import { openVwx } from "@rodeo.build/vwx";
 import { describe, summaryLine, summaryText } from "./describe.ts";
 import { formatById, formats, formatOfName, outputFormat } from "./formats.ts";
+import { exportLas } from "@rodeo.build/las";
 import { fixtureDrawing } from "./fixture.ts";
+import { readAny } from "./read.ts";
 import { writeAs } from "./write.ts";
 
 let failures = 0;
@@ -43,6 +45,7 @@ const SIGNATURE: Readonly<Record<string, (b: Uint8Array) => boolean>> = {
   "3dm": (b) => b.length > 0,
   dae: (b) => decode(b.subarray(0, 5)) === "<?xml",
   ply: (b) => decode(b.subarray(0, 3)) === "ply",
+  las: (b) => decode(b.subarray(0, 4)) === "LASF",
   fbx: (b) => decode(b.subarray(0, 18)) === "Kaydara FBX Binary",
   "3ds": (b) => new DataView(b.buffer, b.byteOffset, b.byteLength).getUint16(0, true) === 0x4d4d,
 };
@@ -52,7 +55,7 @@ const SIGNATURE: Readonly<Record<string, (b: Uint8Array) => boolean>> = {
 const f = formats();
 const READ = ["vwx", "dwg", "rvt", "pln", "ifc", "skp", "3dm", "usdz"];
 check(READ.every((id) => f.read.includes(id)), `formats().read includes ${READ.join(", ")}`);
-check(f.write.length === 21, `formats().write has the 21 writable ids (${f.write.length})`);
+check(f.write.length === 22, `formats().write has the 22 writable ids (${f.write.length})`);
 check(!f.write.includes("dwg") && !f.write.includes("png") && !f.read.includes("png"), "formats(): no dwg or png written, no png read");
 check(outputFormat("x.STP") === "step", `outputFormat("x.STP") is step (${outputFormat("x.STP")})`);
 check(outputFormat("gltf") === null, `outputFormat("gltf") is null (${outputFormat("gltf")})`);
@@ -63,8 +66,24 @@ check(formatOfName("tower.RVT") === "rvt" && formatOfName("plain") === null, "fo
 // ---- every writable format --------------------------------------------------------------------------
 
 const drawing = fixtureDrawing();
+// The fixture holds no point cloud, so LAS is written from a drawing of one: a LAS of 3 coloured points read in.
+const scan = await readAny(
+  exportLas({
+    layers: [{ id: "L", name: "Scan", elevation: 0, objects: [{ id: "s", name: "Scan", className: "None", pieces: [], points: { origin: [0, 0, 0], xyz: new Float32Array([0, 0, 0, 1000, 0, 0, 0, 2000, 500]), rgb: new Uint8Array([255, 0, 0, 0, 255, 0, 0, 0, 255]) } }] }],
+  }),
+  "fixture.las",
+);
 for (const id of f.write) {
   try {
+    if (id === "las") {
+      let refused = "";
+      await writeAs(drawing, id).catch((e: Error) => (refused = e.message));
+      check(refused === "there are no point clouds on the design layers chosen", `las: a drawing with no point cloud is refused (${refused})`);
+      const out = await writeAs(scan, id);
+      check(out.bytes.length === 227 + 3 * 26 && out.name === "fixture.las", `las: ${out.bytes.length} bytes as ${out.name}`);
+      check(SIGNATURE.las(out.bytes), "las: its file signature");
+      continue;
+    }
     const out = await writeAs(drawing, id);
     // the name takes the format's first write extension
     const ext = formatById(id)?.writeExtensions[0];

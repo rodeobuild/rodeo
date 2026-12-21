@@ -35,9 +35,9 @@ import { ifcReader, releaseIfc } from "./ifcLoader.ts";
 import { IFC_WHOLE_SET, ifcIdentityProperties, ifcWholeProperties } from "@rodeo.build/ifc/ifcIdentity";
 import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
-import { countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
+import { cloudNode, countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
-import { decodeText as objText, type MeshPart, type MeshTexture, type MeshView, uvsOfPart } from "@rodeo.build/format";
+import { decodeText as objText, type MeshPart, type MeshTexture, type MeshView, treeClouds, uvsOfPart, withoutClouds } from "@rodeo.build/format";
 import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
@@ -557,7 +557,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       const { decodeGbXml, parseGbXml } = await withWasm(import("@rodeo.build/gbxml"), "gbxml");
       return nearOrigin(parseGbXml(decodeGbXml(bytes)));
     }
-    // a scan's points, as 3D loci (at most 100,000, evenly through the file), a class per LAS classification
+    // a scan's points, as a point-cloud object per LAS classification, each in a class of its own
     case "las": {
       // a .laz (and a COPC file) is decoded first, with laz-perf (@rodeo.build/las), whose WebAssembly the editor locates
       const [{ readLasFile }, { cloudToMeshFile }] = await Promise.all([import("@rodeo.build/las"), import("@rodeo.build/vwx/pointcloud")]);
@@ -1042,9 +1042,12 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
  */
 async function importTree(file: File, format: Format, model: MeshFile, tree: MeshTree, layerId: string, scene: Scene, view: View, c: ImportCard): Promise<void> {
   const mm = model.frame?.mm ?? 1;
-  const faces = treeFacesRouted(tree);
-  const loose = treeLinesRouted(tree);
-  if (faces === 0 && loose.lines === 0 && loose.points === 0 && loose.shapes === 0 && !model.lights?.length) {
+  // a cloud's points are counted here, and never handed to the counting modules
+  const counted = withoutClouds(tree);
+  const faces = treeFacesRouted(counted);
+  const loose = treeLinesRouted(counted);
+  const scans = treeClouds(tree);
+  if (faces === 0 && loose.lines === 0 && loose.points === 0 && loose.shapes === 0 && scans.clouds === 0 && !model.lights?.length) {
     toast(`Nothing to import in ${file.name}${leftOutOf(model.skipped)}.`, "info");
     fileIn(file, file.name, `nothing to import${leftOutOf(model.skipped)}`);
     return;
@@ -1064,7 +1067,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   let lights = 0;
   const lightSkips: Record<string, number> = {};
   // a big model takes a while to place, with the page still: the card says so rather than a frozen page
-  const objects = meshParts + loose.lines + loose.points + loose.shapes;
+  const objects = meshParts + loose.lines + loose.points + loose.shapes + scans.clouds;
   const placing = await placingCard(c, file, faces, objects);
   const r = attempt(`Import ${FORMAT_NAME[format]}`, (s) =>
     s.batch(() => {
@@ -1092,6 +1095,8 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
           ...(q.color || q.weight !== undefined || q.lineType || q.printedLineType ? { attrs: shapeAttrs(undefined, colorOf, q, styleOf, printedStyleOf) } : {}),
         })),
         loci: (n.points ?? []).map((q) => ({ at: q.at.map((v) => v * mm), classIndex: classOf(q.tag) })),
+        // a scan's points packed as they are, scaled as they are packed
+        clouds: (n.clouds ?? []).map((q) => cloudNode(q, mm, classOf(q.tag), file.name, model.moved)),
         // 2D objects are in millimetres already; a text sized in points, or a mark at paper size, takes the layer's scale
         shapes: (n.shapes ?? []).map((sh) => ({
           shape: shapeOnLayer(sh, layerScale(layerId)),
@@ -1111,7 +1116,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
         const ids = placeMeshLights(s, layerId, model.lights ?? [], (p) => [p[0] * mm, p[1] * mm, p[2] * mm], (d) => [d[0], d[1], d[2]], classOf, lightSkips);
         if (!ids.length) throw new Error("none of its lights could be placed");
         lights = ids.length;
-        return { id: ids[0] as string, ids, meshes: 0, instances: 0, lines: 0, loci: 0, flat: 0, symbols: [] as number[] };
+        return { id: ids[0] as string, ids, meshes: 0, instances: 0, lines: 0, loci: 0, flat: 0, clouds: 0, cloudPoints: 0, symbols: [] as number[] };
       }
       const made = s.addMeshModel(
         layerId,
@@ -1165,10 +1170,11 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   setEditGroup(null, r.value.ids);
   zoomToSelection(scene, view);
   if (alone) setEditGroup(null, []);
-  const { meshes, instances, lines, loci, flat, symbols } = r.value;
+  const { meshes, instances, lines, loci, flat, clouds, cloudPoints, symbols } = r.value;
   const said = meshes ? [`${meshes.toLocaleString("en")} ${meshes === 1 ? "mesh" : "meshes"}, ${faces.toLocaleString("en")} ${faces === 1 ? "face" : "faces"}`] : [];
   if (lines) said.push(countOf("3D polygon", lines));
   if (loci) said.push(countOf("3D locus", loci));
+  if (clouds) said.push(`${countOf("point cloud", clouds)} of ${countOf("point", cloudPoints)}`);
   if (flat) said.push(countOf("2D object", flat));
   if (symbols.length) said.push(`${countOf("symbol", symbols.length)} placed ${instances.toLocaleString("en")} ${instances === 1 ? "time" : "times"}`);
   if (textures) said.push(countOf("texture", textures));

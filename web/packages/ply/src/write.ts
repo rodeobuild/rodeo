@@ -3,9 +3,11 @@
 // older tools read), in metres with z up (which Blender's PLY import takes by default). Each vertex is a float position and a red, green and blue byte, its piece's colour; each
 // face is a triangle of vertex indices. A piece's vertices are shared where their positions are exactly
 // the same, so a piece keeps its own colour. Triangles squashed to a line or a point are left out, as
-// in STL. Opacity, names and layers are left out: PLY holds none of them.
+// in STL. A point cloud's points are vertices of their own, in their colours (white where the cloud has none), after the
+// pieces' vertices, which no face uses; a model with points is written here, not in ply.wasm. Opacity, names and layers
+// are left out: PLY holds none of them.
 
-import { NO_WASM, type Model3D } from "@rodeo.build/format";
+import { NO_WASM, type Model3D, type ModelPoints } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
 /** The forms exportPly writes PLY 1.0 in: text, or binary little endian. */
@@ -109,7 +111,8 @@ export function plyFlat(pieces: readonly { triangles: Float32Array; color: strin
 export function exportPly(model: Model3D, version: PlyVersion = PLY_DEFAULT): Uint8Array {
   if (!PLY_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PLY ${String(version)} (it writes ${PLY_VERSIONS.join(", ")})`);
   const pieces = model.layers.flatMap((layer) => layer.objects.flatMap((obj) => obj.pieces));
-  if (wasm.module() && pieces.every((p) => p.triangles instanceof Float32Array) && moduleWritesPly(numbersOf(pieces), pieces.length, version === "ascii")) {
+  const clouds = model.layers.some((layer) => layer.objects.some((obj) => obj.points));
+  if (!clouds && wasm.module() && pieces.every((p) => p.triangles instanceof Float32Array) && moduleWritesPly(numbersOf(pieces), pieces.length, version === "ascii")) {
     const out = wasm.call(2, [...plyFlat(pieces), version]);
     if (out !== NO_WASM) return out as Uint8Array;
   }
@@ -179,7 +182,11 @@ function exportPlyTs(model: Model3D, version: PlyVersion): Uint8Array {
       }
     }
   }
-  const nv = xyz.length / 3;
+  const clouds: ModelPoints[] = model.layers.flatMap((layer) => layer.objects.flatMap((obj) => (obj.points ? [obj.points] : [])));
+  let np = 0;
+  for (const c of clouds) np += Math.floor(c.xyz.length / 3);
+  const meshVertices = xyz.length / 3;
+  const nv = meshVertices + np;
   const nf = tri.length / 3;
   const head = new TextEncoder().encode(
     [
@@ -200,14 +207,36 @@ function exportPlyTs(model: Model3D, version: PlyVersion): Uint8Array {
     ].join("\n"),
   );
   if (version === "ascii") {
-    // a line a vertex and a line a face, the floats as short as they read back the same
-    const lines: string[] = [];
-    for (let v = 0; v < nv; v++) lines.push(`${Math.fround(xyz[3 * v])} ${Math.fround(xyz[3 * v + 1])} ${Math.fround(xyz[3 * v + 2])} ${rgb[3 * v]} ${rgb[3 * v + 1]} ${rgb[3 * v + 2]}`);
-    for (let f = 0; f < nf; f++) lines.push(`3 ${tri[3 * f]} ${tri[3 * f + 1]} ${tri[3 * f + 2]}`);
-    const body = new TextEncoder().encode(lines.length ? `${lines.join("\n")}\n` : "");
-    const text = new Uint8Array(head.length + body.length);
-    text.set(head);
-    text.set(body, head.length);
+    // a line a vertex and a line a face, the floats as short as they read back the same; encoded a block of lines at a
+    // time, as a scan's millions of lines are too many for one string
+    const enc = new TextEncoder();
+    const blocks: Uint8Array[] = [head];
+    let lines: string[] = [];
+    const line = (text: string): void => {
+      lines.push(text);
+      if (lines.length === 65_536) {
+        blocks.push(enc.encode(`${lines.join("\n")}\n`));
+        lines = [];
+      }
+    };
+    for (let v = 0; v < meshVertices; v++) line(`${Math.fround(xyz[3 * v])} ${Math.fround(xyz[3 * v + 1])} ${Math.fround(xyz[3 * v + 2])} ${rgb[3 * v]} ${rgb[3 * v + 1]} ${rgb[3 * v + 2]}`);
+    for (const c of clouds) {
+      const [ox, oy, oz] = c.origin;
+      for (let i = 0; i + 2 < c.xyz.length; i += 3) {
+        const r = c.rgb ? `${c.rgb[i]} ${c.rgb[i + 1]} ${c.rgb[i + 2]}` : "255 255 255";
+        line(`${Math.fround((ox + c.xyz[i]) / 1000)} ${Math.fround((oy + c.xyz[i + 1]) / 1000)} ${Math.fround((oz + c.xyz[i + 2]) / 1000)} ${r}`);
+      }
+    }
+    for (let f = 0; f < nf; f++) line(`3 ${tri[3 * f]} ${tri[3 * f + 1]} ${tri[3 * f + 2]}`);
+    if (lines.length) blocks.push(enc.encode(`${lines.join("\n")}\n`));
+    let size = 0;
+    for (const b of blocks) size += b.length;
+    const text = new Uint8Array(size);
+    let at = 0;
+    for (const b of blocks) {
+      text.set(b, at);
+      at += b.length;
+    }
     return text;
   }
   // a vertex is 15 bytes (three floats, three bytes); a triangle 13 (a count of 3, three ints)
@@ -215,13 +244,24 @@ function exportPlyTs(model: Model3D, version: PlyVersion): Uint8Array {
   out.set(head);
   const dv = new DataView(out.buffer);
   let at = head.length;
-  for (let v = 0; v < nv; v++, at += 15) {
+  for (let v = 0; v < meshVertices; v++, at += 15) {
     setF32(dv, at, xyz[3 * v]);
     setF32(dv, at + 4, xyz[3 * v + 1]);
     setF32(dv, at + 8, xyz[3 * v + 2]);
     dv.setUint8(at + 12, rgb[3 * v]);
     dv.setUint8(at + 13, rgb[3 * v + 1]);
     dv.setUint8(at + 14, rgb[3 * v + 2]);
+  }
+  for (const c of clouds) {
+    const [ox, oy, oz] = c.origin;
+    for (let i = 0; i + 2 < c.xyz.length; i += 3, at += 15) {
+      setF32(dv, at, (ox + c.xyz[i]) / 1000);
+      setF32(dv, at + 4, (oy + c.xyz[i + 1]) / 1000);
+      setF32(dv, at + 8, (oz + c.xyz[i + 2]) / 1000);
+      out[at + 12] = c.rgb ? c.rgb[i] : 255;
+      out[at + 13] = c.rgb ? c.rgb[i + 1] : 255;
+      out[at + 14] = c.rgb ? c.rgb[i + 2] : 255;
+    }
   }
   for (let f = 0; f < nf; f++, at += 13) {
     dv.setUint8(at, 3);

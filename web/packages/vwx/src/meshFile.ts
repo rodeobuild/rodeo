@@ -3,7 +3,7 @@
 // importer share: shapeOnLayer (a 2D object sized for its layer's scale), nearOrigin (a map's model moved near the
 // origin), treeTop typed for these shapes, and countOf (what a reader left out, counted in words). No DOM.
 
-import type { NewShape } from "./types.ts";
+import type { MeshCloudNode, NewShape } from "./types.ts";
 import { NO_WASM, treeTop as kitTreeTop } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
@@ -29,7 +29,7 @@ export function shapeOnLayer(sh: { shape: NewShape; points?: number; paper?: { x
 // The model's types are the @rodeo.build/format package's (mesh.ts); a MeshFile adds the 2D objects and pages Rodeo keeps.
 import type { MeshModel, MeshTree as TreeOf, MeshTreeGroup as GroupOf, MeshTreeNode as NodeOf } from "@rodeo.build/format";
 export type { MeshLight, MeshLine, MeshModel, MeshPart, MeshTexture, MeshTreeInstance, MeshView } from "@rodeo.build/format";
-import type { MeshPart, MeshTreeInstance, MeshView } from "@rodeo.build/format";
+import type { MeshCloud, MeshPart, MeshTreeInstance, MeshView } from "@rodeo.build/format";
 
 /** A 2D object a file gives besides its faces (a Rhino file's curves and text), as MeshFile.shapes holds them. */
 export interface MeshShape {
@@ -83,6 +83,21 @@ export type MeshTree = TreeOf<MeshShape>;
 export type MeshTreeNode = NodeOf<MeshShape>;
 export type MeshTreeGroup = GroupOf<MeshShape>;
 
+/** A reader's point cloud as addMeshModel places it, its points in `mm` millimetres a unit, in class `classIndex`, from `source`. */
+export function cloudNode(q: MeshCloud, mm: number, classIndex: number | undefined, source: string, moved?: readonly [number, number]): MeshCloudNode {
+  return {
+    ...(moved && (moved[0] || moved[1]) ? { moved } : {}),
+    xyz: q.xyz,
+    unit: mm,
+    ...(q.rgb ? { rgb: q.rgb } : {}),
+    ...(q.intensity ? { intensity: q.intensity } : {}),
+    ...(q.classification ? { classification: q.classification } : {}),
+    ...(classIndex !== undefined ? { classIndex } : {}),
+    ...(q.name ? { name: q.name } : {}),
+    source,
+  };
+}
+
 /** How far from the origin a model's x or y may lie before nearOrigin moves it (mm): 10 km, past which float precision in 3D shows. */
 const FAR_MM = 10_000_000;
 
@@ -112,12 +127,34 @@ function nearOriginPairs(file: MeshFile): number[] {
     for (const p of n.parts) take(p.xyz);
     for (const l of n.lines ?? []) take(l.points);
     for (const q of n.points ?? []) take(q.at);
+    // a cloud by its plan extent's corners, which give the extent its points give, not millions of pairs
+    for (const c of n.clouds ?? []) {
+      const b = planExtent(c.xyz);
+      if (b) take([b[0], b[1], 0, b[2], b[3], 0]);
+    }
     for (const i of n.instances) take([i.matrix[9], i.matrix[10], i.matrix[11]]);
     for (const g of n.groups) visit(g);
   };
   visit(file.tree?.top ?? { parts: file.parts, groups: [], instances: [] });
   if (file.tree) for (const p of file.parts) take(p.xyz);
   return out;
+}
+
+/** The x, y extent of flat x, y, z triples (x0, y0, x1, y1), null with none. */
+function planExtent(xyz: Float64Array): [number, number, number, number] | null {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (let i = 0; i + 1 < xyz.length; i += 3) {
+    const x = xyz[i];
+    const y = xyz[i + 1];
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  return x0 <= x1 ? [x0, y0, x1, y1] : null;
 }
 
 /** nearOrigin in TypeScript: the fallback, and the extent the module mirrors. */
@@ -139,6 +176,7 @@ export function nearOriginTs(file: MeshFile): MeshFile {
     for (const p of n.parts) f(p.xyz);
     for (const l of n.lines ?? []) f(l.points);
     for (const q of n.points ?? []) f(q.at);
+    for (const c of n.clouds ?? []) f(c.xyz);
     for (const i of n.instances) at(i.matrix);
     for (const g of n.groups) visit(g, f, at);
   };
@@ -164,6 +202,7 @@ function shiftNear(file: MeshFile, mm: number, dx: number, dy: number): MeshFile
     for (const p of n.parts) f(p.xyz);
     for (const l of n.lines ?? []) f(l.points);
     for (const q of n.points ?? []) f(q.at);
+    for (const c of n.clouds ?? []) f(c.xyz);
     for (const i of n.instances) at(i.matrix);
     for (const g of n.groups) visit(g, f, at);
   };

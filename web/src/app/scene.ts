@@ -14,6 +14,7 @@ import type {
   HatchFill,
   LayerInfo,
   ObjectInfo,
+  PlacedCloud,
   Shape,
   StyleOverride,
   TileFill,
@@ -32,6 +33,7 @@ import { lockedObjects } from "./lockedObjects.ts";
 import { buildGeom, type Geom } from "./shapePaths.ts";
 import { holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { activeColouring, designLayerStyles } from "./space/colour.ts";
+import { planCloudOf, type PlanCloud } from "./planClouds.ts";
 
 /** Vectorworks' object types: a wall, and the plug-in objects and symbols set in one */
 const WALL_TYPE = 68;
@@ -144,6 +146,8 @@ export function listChange<T>(a: readonly T[], b: readonly T[]): { start: number
 
 export class Scene {
   private doc: VwxDocument | null = null;
+  /** the drawing's point-cloud objects by id, as plan reads them, for the list pointClouds gave */
+  private planClouds: { from: readonly PlacedCloud[]; by: Map<string, PlanCloud> } | null = null;
   private layerList: readonly LayerInfo[] | null = null;
   private classList: readonly ClassInfo[] | null = null;
   private classVis = new Map<number, Visibility>();
@@ -470,8 +474,8 @@ export class Scene {
   layerBounds(layerId: string): BBox | null {
     let box: BBox | null = null;
     for (const obj of this.index(layerId).objects) {
-      // a mesh draws in plan as its plan lines
-      if ((!obj.shape && !obj.planLines) || !this.isObjectVisible(obj)) continue;
+      // a mesh draws in plan as its plan lines, a point cloud as its points
+      if ((!obj.shape && !obj.planLines && !this.cloudOf(obj)) || !this.isObjectVisible(obj)) continue;
       box = unionBBox(box, this.shownBox(obj));
     }
     // what viewports draw: a plan viewport its crop on the sheet (a sheet may hold nothing else), a design-layer one the box round its drawing
@@ -647,7 +651,8 @@ export class Scene {
           }
           if (obj.shape.kind === "light") f |= PICK_LIGHT;
         }
-      } else if (obj.planLines) {
+      } else if (obj.planLines || this.cloudOf(obj)) {
+        // tested point by point (hittest's clickHits)
         f = PICK_PLAN_LINES;
       }
       const c = obj.clip;
@@ -670,7 +675,16 @@ export class Scene {
 
   /** The box an object's geometry takes, before its viewport crop: its plan lines' or its geometry's; null when it has none. */
   private rawBox(obj: ObjectInfo): BBox | null {
-    return obj.planLines ? planLinesBox(obj) : (this.geometry(obj)?.bbox ?? null);
+    return obj.planLines ? planLinesBox(obj) : (this.geometry(obj)?.bbox ?? this.cloudOf(obj)?.box ?? null);
+  }
+
+  /** The point cloud a point-cloud object is, as plan reads it; undefined for any other object. */
+  cloudOf(obj: ObjectInfo): PlanCloud | undefined {
+    if (obj.type !== PLUGIN_TYPE || obj.shape || !this.doc) return undefined;
+    const all = this.doc.pointClouds();
+    if (!all.length) return undefined;
+    if (this.planClouds?.from !== all) this.planClouds = { from: all, by: new Map(all.map((c) => [c.cloudId, planCloudOf(c)])) };
+    return this.planClouds.by.get(obj.id);
   }
 
   /** Bounds of what is drawn of `obj`: its geometry's, cropped to its viewport; null when nothing shows. */
@@ -791,6 +805,8 @@ export class Scene {
       if (o.shape) box = unionBBox(box, this.shownBox(o));
       // a 3D object covers its stored plan bounds, whatever plan draws of it
       if (o.bounds) box = unionBBox(box, o.bounds);
+      const cloud = o.shape ? undefined : this.cloudOf(o);
+      if (cloud) box = unionBBox(box, cloud.box);
       const kids = idx.children.get(o.id);
       // one at a time: an imported drawing's group can hold too many for a spread
       if (kids) for (const k of kids) stack.push(k);
@@ -844,6 +860,25 @@ export class Scene {
   }
 
   /** Drawable objects belonging to the given top-level ids, descendants included. */
+  /** The point-cloud objects of the objects `ids` (each, or inside it), with the top object they are in. */
+  cloudsIn(ids: Iterable<string>): { cloud: PlanCloud; top: string }[] {
+    const out: { cloud: PlanCloud; top: string }[] = [];
+    if (!this.doc?.pointClouds().length) return out;
+    for (const top of ids) {
+      const root = this.doc.object(top);
+      if (!root) continue;
+      const idx = this.index(root.layerId);
+      const stack: ObjectInfo[] = [root];
+      for (let o = stack.pop(); o !== undefined; o = stack.pop()) {
+        const cloud = this.cloudOf(o);
+        if (cloud) out.push({ cloud, top });
+        const kids = idx.children.get(o.id);
+        if (kids) for (const k of kids) stack.push(k);
+      }
+    }
+    return out;
+  }
+
   expand(ids: Iterable<string>): Selected[] {
     const out: Selected[] = [];
     for (const top of ids) {

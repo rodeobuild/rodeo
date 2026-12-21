@@ -1,10 +1,12 @@
 // glTF 2.0, the reading side (no DOM): a .glb or a .gltf (its buffers and images inside it, as data URIs, or given
 // beside it), its scene's meshes placed by their nodes into a tree of parts and symbols, with materials, textures,
 // vertex colours, lines and points, lights and cameras, meshopt-compressed buffers (meshopt.ts) and quantised
-// attributes. A node's and a material's extras come in as properties.
+// attributes. A node's and a material's extras come in as properties. A primitive of points (mode 0) is a point cloud at
+// each placement, its vertex colours its points' colours; past CLOUD_POINTS_MAX in all, 1 in n is kept.
 
 import { imageMime } from "@rodeo.build/codecs";
-import type { MeshLight, MeshLine, MeshModel, MeshPart, MeshTexture, MeshTree, MeshTreeInstance, MeshTreeNode, MeshView, Property, PropertySets } from "@rodeo.build/format";
+import type { MeshCloud, MeshLight, MeshLine, MeshModel, MeshPart, MeshTexture, MeshTree, MeshTreeInstance, MeshTreeNode, MeshView, Property, PropertySets } from "@rodeo.build/format";
+import { CLOUD_POINTS_MAX, cloudStride } from "@rodeo.build/format";
 import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, type MeshoptMode } from "./meshopt.ts";
 import { facesOf, type MeshPartDraft, flatFaces, flatPart } from "@rodeo.build/format";
 
@@ -305,9 +307,10 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
   const warnings: string[] = [];
   const views: MeshView[] = [];
   const lights: MeshLight[] = [];
-  // the file's own lines and points (primitive modes 0 to 3), placed in the node's frame as the parts are (metres, y up)
+  // the file's own lines (primitive modes 1 to 3), placed in the node's frame as the parts are (metres, y up), and its
+  // points (mode 0) as point clouds, placed and turned to the tree's z up
   const lines: MeshLine[] = [];
-  const points: { at: number[]; tag?: string }[] = [];
+  const clouds: MeshCloud[] = [];
   // the tree's top-level parts (the flat parts of the meshes that stay copies), its symbols, the symbol of each mesh and each instance
   const topParts: MeshPart[] = [];
   const symbols: MeshTree["symbols"] = [];
@@ -504,8 +507,8 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
         const uvAttr = uvSet !== undefined ? prim.attributes?.[`TEXCOORD_${uvSet}`] : undefined;
         const uvAcc = uvAttr === undefined ? undefined : json.accessors?.[uvAttr];
         const uv = uvAttr !== undefined && uvAcc?.type === "VEC2" ? read(uvAttr, 2) : null;
-        // the vertex colours (COLOR_0), VEC3 or VEC4 (the alpha is not used)
-        const colAttr = faces ? prim.attributes?.COLOR_0 : undefined;
+        // the vertex colours (COLOR_0), VEC3 or VEC4 (the alpha is not used), of faces and of points
+        const colAttr = faces || mode === POINTS ? prim.attributes?.COLOR_0 : undefined;
         const colAcc = colAttr === undefined ? undefined : json.accessors?.[colAttr];
         const vcSize = colAcc?.type === "VEC4" ? 4 : colAcc?.type === "VEC3" ? 3 : 0;
         const vc = colAttr !== undefined && vcSize ? read(colAttr, vcSize) : null;
@@ -536,7 +539,20 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
         for (const w of places()) {
           const at = (i: number): number[] => worldAt(w, p, i);
           if (mode === POINTS) {
-            for (const i of idx) if (usable(i)) points.push({ at: at(i), tag });
+            // one cloud a placement: z up as the tree is, (x, −z, y); its vertex colours times the material's, as sRGB bytes
+            const use = idx.filter(usable);
+            if (!use.length) continue;
+            const xyz = new Float64Array(use.length * 3);
+            const base = factor && factor.length >= 3 ? [factor[0], factor[1], factor[2]] : [1, 1, 1];
+            const rgb = vc ? new Uint8Array(use.length * 3) : undefined;
+            for (let k = 0; k < use.length; k++) {
+              const q = at(use[k]);
+              xyz[3 * k] = q[0];
+              xyz[3 * k + 1] = -q[2];
+              xyz[3 * k + 2] = q[1];
+              if (rgb && vc) for (let c = 0; c < 3; c++) rgb[3 * k + c] = Math.round(srgb(vc[use[k] * vcSize + c] * base[c]) * 255);
+            }
+            clouds.push({ name: node.name || mesh.name || "", tag, xyz, ...(rgb ? { rgb } : {}) });
           } else if (mode === LINES) {
             for (let k = 0; k + 1 < idx.length; k += 2) if (usable(idx[k]) && usable(idx[k + 1])) lines.push({ points: [...at(idx[k]), ...at(idx[k + 1])], closed: false, tag });
           } else if (idx.length >= 2 && idx.every(usable)) {
@@ -751,10 +767,33 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
   // skins and animations are counted as left out: a skinned mesh is drawn at its bind pose (its POSITION values), and no animation is played
   if (json.skins?.length) skipped.skin = json.skins.length;
   if (json.animations?.length) skipped.animation = json.animations.length;
+  // the clouds keep 1 in n of their points past CLOUD_POINTS_MAX in all, evenly through the file
+  let total = 0;
+  for (const c of clouds) total += c.xyz.length / 3;
+  const stride = cloudStride(total, CLOUD_POINTS_MAX);
+  if (stride > 1) {
+    warnings.push(`kept 1 in ${stride} of the ${total.toLocaleString("en")} points`);
+    let seen = 0;
+    for (let n = 0; n < clouds.length; n++) {
+      const c = clouds[n];
+      const count = c.xyz.length / 3;
+      const kept: number[] = [];
+      for (let i = 0; i < count; i++, seen++) if (seen % stride === 0) kept.push(i);
+      const xyz = new Float64Array(kept.length * 3);
+      const rgb = c.rgb ? new Uint8Array(kept.length * 3) : undefined;
+      kept.forEach((i, k) => {
+        for (let a = 0; a < 3; a++) {
+          xyz[3 * k + a] = c.xyz[3 * i + a];
+          if (rgb) rgb[3 * k + a] = c.rgb![3 * i + a];
+        }
+      });
+      clouds[n] = { ...c, xyz, ...(rgb ? { rgb } : {}) };
+    }
+  }
   const warned = warnings.length ? { warnings: [...new Set(warnings)] } : {};
   const named = textures.length ? { textures } : {};
   const viewed = views.length ? { views: { named: views, model: [] } } : {};
-  if (lines.length || points.length || symbols.length) {
+  if (lines.length || clouds.length || symbols.length) {
     // a tree's top level: the flat parts of the meshes that stay copies, turned to z up, with the instances, lines and points.
     // `parts` is empty, as for every tree: every reader of a glTF takes the tree when there is one (meshImport, tiles3d, the converter).
     const tags = [...lineTags].map(([name, color]) => ({ name, ...(color ? { color } : {}) }));
@@ -763,7 +802,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
       groups: [],
       instances,
       ...(lines.length ? { lines: lines.map((l) => ({ ...l, points: turnPoints(l.points) })) } : {}),
-      ...(points.length ? { points: points.map((q) => ({ ...q, at: turnPoints(q.at) })) } : {}),
+      ...(clouds.length ? { clouds: clouds.filter((c) => c.xyz.length > 0) } : {}),
     };
     const turnedLights = lights.map((l) => ({ ...l, at: turnPoints(l.at) as [number, number, number], ...(l.direction ? { direction: turnPoints(l.direction) as [number, number, number] } : {}) }));
     return {

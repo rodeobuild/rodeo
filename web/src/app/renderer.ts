@@ -39,6 +39,7 @@ import {
   withContainers,
 } from "@rodeo.build/vwx";
 import { prefs } from "./prefs.ts";
+import { drawCloud } from "./planClouds.ts";
 import { graphicsOf, type Graphics, withGraphic } from "./viewportOverrides.ts";
 import { store } from "./state.ts";
 import { hiddenVersion } from "./hiddenObjects.ts";
@@ -556,11 +557,13 @@ export class Renderer {
     ctx.globalAlpha = 1;
     const selected = scene.expand(store.selection);
     this.drawSelection(selected, move);
+    this.drawCloudSelection(store.selection, move);
     this.drawViewportOutlines(store.selection, move);
     // what a click of the Selection tool would select, fainter (Preferences > Interactive)
     const pre = store.preselect;
     if (pre && store.tool === "select" && !store.selection.has(pre)) {
       this.drawSelection(scene.expand(new Set([pre])), null, PRESELECT_ALPHA, PRESELECT);
+      this.drawCloudSelection(new Set([pre]), null, PRESELECT_ALPHA, PRESELECT);
       ctx.globalAlpha = 1;
     }
 
@@ -872,14 +875,17 @@ export class Renderer {
         if (!touching[i] && !split?.moving.has(obj)) continue;
         const shape = obj.shape;
         if (!shape) {
-          if (obj.planLines) {
+          const cloud = obj.planLines ? undefined : scene.cloudOf(obj);
+          if (obj.planLines || cloud) {
             const cls = scene.objectVisibility(obj);
             const outside = group !== null && !scene.within(obj, groupIds);
             const off = lmove && scene.within(obj, lmove.ids) ? lmove : null;
             if (cls !== "hidden" && !(outside && othersHidden) && !(split && off) && boxTouches(boxes, k, off?.dx ?? 0, off?.dy ?? 0, cull)) {
               setClip(obj.clip);
               this.ctx.globalAlpha = layerAlpha * (cls === "grayed" ? GHOST_ALPHA : 1) * (outside ? GHOST_ALPHA : 1);
-              this.drawPlanLines(obj, obj.planLines, off, layerScale, pens[i]);
+              if (obj.planLines) this.drawPlanLines(obj, obj.planLines, off, layerScale, pens[i]);
+              // a scan's points, a device pixel or two square each, as its Point Size says
+              else if (cloud) drawCloud(this.ctx, cloud, off?.dx ?? 0, off?.dy ?? 0, Math.max(1, Math.round((cloud.cloud.size * this.dpr) / 2)));
             }
           }
           continue;
@@ -1771,6 +1777,23 @@ export class Renderer {
       }
       ctx.restore();
     }
+  }
+
+  /** The box round each selected point cloud, in the selection colour: its points are too many to outline. */
+  private drawCloudSelection(ids: ReadonlySet<string>, move: MoveDelta | null, alpha = 1, color = ACCENT): void {
+    const clouds = this.scene.cloudsIn(ids);
+    if (!clouds.length) return;
+    const { ctx, view } = this;
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2 / view.scale;
+    for (const { cloud, top } of clouds) {
+      const b = cloud.box;
+      const dx = move && move.ids.has(top) ? move.dx : 0;
+      const dy = move && move.ids.has(top) ? move.dy : 0;
+      ctx.strokeRect(b.x0 + dx, b.y0 + dy, b.x1 - b.x0, b.y1 - b.y0);
+    }
+    ctx.globalAlpha = 1;
   }
 
   /**

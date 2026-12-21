@@ -17,7 +17,7 @@
 // the objects, only when there are such; without one they are left out and counted. A SubD comes in smooth,
 // its control net subdivided here (subd.ts), since rhino3dm can't. A hatch comes in as its boundary loops, unfilled
 // (rhinoHatch.ts reads them from the file's own record). Left out and counted: lights,
-// dimensions, point clouds, and text entities whose height can't be had. read3dm reads the same a step at a time, saying how many of the file's objects it has read
+// dimensions, and text entities whose height can't be had. A point cloud comes in whole, one point-cloud object with its colours (one in a block as its points). read3dm reads the same a step at a time, saying how many of the file's objects it has read
 // and then how many of those breps it has meshed, for a caller that shows it.
 // It reads what write.ts writes.
 
@@ -27,7 +27,7 @@ import type {
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "@rodeo.build/vwx/types";
-import { NO_WASM, placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, type MeshView, faceAt, faceCount, FacesBuilder, flatFaces, flatUvs, uvsOfPart } from "@rodeo.build/format";
+import { CLOUD_POINTS_MAX, cloudStride, NO_WASM, placementOf, type MeshCloud, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, type MeshView, faceAt, faceCount, FacesBuilder, flatFaces, flatUvs, uvsOfPart } from "@rodeo.build/format";
 import { type MeshFile, type MeshPage, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { BrepBody } from "@rodeo.build/brep";
 import { rhinoBody } from "./rhinoBrep.ts";
@@ -232,6 +232,8 @@ interface Sink {
   /** curves and points off the plane z = 0, in the file's units (a flat one stays a shape) */
   lines?: MeshLine[];
   points?: NonNullable<MeshTreeNode["points"]>;
+  /** point clouds, each one object */
+  clouds?: MeshCloud[];
 }
 
 /** The file's state while it is read. */
@@ -678,7 +680,8 @@ type Entry =
   | { kind: "shape"; v: NonNullable<MeshFile["shapes"]>[number] }
   | { kind: "instance"; v: MeshTreeInstance }
   | { kind: "line"; v: MeshLine }
-  | { kind: "point"; v: NonNullable<MeshTreeNode["points"]>[number] };
+  | { kind: "point"; v: NonNullable<MeshTreeNode["points"]>[number] }
+  | { kind: "cloud"; v: MeshCloud };
 
 /** One of the file's groups while the top level is made: what it holds, in the order it comes. */
 interface Holder {
@@ -700,6 +703,7 @@ function groupedTop(s: Scan, sink: Sink, names: readonly string[]): MeshTreeNode
     ...sink.instances.map((v): Entry => ({ kind: "instance", v })),
     ...(sink.lines ?? []).map((v): Entry => ({ kind: "line", v })),
     ...(sink.points ?? []).map((v): Entry => ({ kind: "point", v })),
+    ...(sink.clouds ?? []).map((v): Entry => ({ kind: "cloud", v })),
   ];
   // each group's members, and one group for each set of members
   const members = new Map<number, number[]>();
@@ -744,6 +748,7 @@ function groupedTop(s: Scan, sink: Sink, names: readonly string[]): MeshTreeNode
         else if (x.kind === "shape") (into.shapes ??= []).push(x.v);
         else if (x.kind === "line") (into.lines ??= []).push(x.v);
         else if (x.kind === "point") (into.points ??= []).push(x.v);
+        else if (x.kind === "cloud") (into.clouds ??= []).push(x.v);
         else into.instances.push(x.v);
         continue;
       }
@@ -1092,7 +1097,9 @@ function symbolOf(s: Scan, def: InstanceDefinition, depth: number, colour: Rgb |
   s.annotations = outerPending;
   // a linked definition with no objects here comes in as an empty symbol, and the file it needs is named
   const external = linkedSourceOf(enumValue(def.updateType), [enumValue(s.rhino.InstanceDefinitionUpdateType.LinkedAndEmbedded), enumValue(s.rhino.InstanceDefinitionUpdateType.Linked)], def.sourceArchive, ids.length);
-  const held = content.parts.length || content.shapes.length || content.instances.length || content.lines?.length || content.points?.length;
+  // a block's point clouds come in as its points (a symbol's contents aren't drawn as point-cloud objects yet)
+  const points = [...(content.points ?? []), ...cloudLoci(content.clouds ?? [])];
+  const held = content.parts.length || content.shapes.length || content.instances.length || content.lines?.length || points.length;
   if (!held && external === null) return -1;
   const name = def.name || "Block";
   if (external !== null) s.linked.set(external, [...(s.linked.get(external) ?? []), name]);
@@ -1104,7 +1111,7 @@ function symbolOf(s: Scan, def: InstanceDefinition, depth: number, colour: Rgb |
       instances: content.instances,
       ...(content.shapes.length ? { shapes: content.shapes } : {}),
       ...(content.lines?.length ? { lines: content.lines } : {}),
-      ...(content.points?.length ? { points: content.points } : {}),
+      ...(points.length ? { points } : {}),
     },
     source: def.id,
   });
@@ -1171,8 +1178,8 @@ function readGeometry(s: Scan, g: GeometryBase, item: Item): void {
   count(s, "other object");
 }
 
-/** The most points one point cloud brings in; a bigger one keeps every n-th point. */
-export const MAX_CLOUD_POINTS = 100_000;
+/** The most points one point cloud brings in (the point-cloud object's limit); a bigger one keeps every n-th point. */
+export const MAX_CLOUD_POINTS = CLOUD_POINTS_MAX;
 
 /** A height below this, in the file's units, counts as lying in the plane z = 0. */
 const FLAT_UNITS = 1e-9;
@@ -1234,21 +1241,49 @@ function spatialPoints(s: Scan, c: Curve): number[][] {
 }
 
 /**
- * A point cloud's points as the tree's points, in the file's units, each on its layer's class. rhino3dm gives
- * no per-point hidden flags here, so a cloud with any hidden point is left out and counted, not read whole.
+ * A point cloud as one cloud of the tree, in the file's units, with its points' colours when it has them, on its
+ * layer's class. rhino3dm gives no per-point hidden flags here, so a cloud with any hidden point is left out and
+ * counted, not read whole.
  */
 function readPointCloud(s: Scan, pc: PointCloud, item: Item): void {
   if (pc.containsHiddenFlags && pc.hiddenPointCount > 0) return count(s, "point cloud");
   const pts = pc.getPoints() as unknown as number[][];
-  // each point is an object in the drawing, so a scan is thinned as PLY's clouds are
-  const stride = Math.max(1, Math.ceil(pts.length / MAX_CLOUD_POINTS));
+  if (!pts.length) return count(s, "empty point cloud");
+  const stride = cloudStride(pts.length, MAX_CLOUD_POINTS);
   if (stride > 1) s.notes.push(`kept 1 in ${stride} of a point cloud's ${pts.length.toLocaleString("en")} points`);
-  for (let i = 0; i < pts.length; i += stride) {
+  const colours = pc.containsColors ? (pc.getColors() as { r: number; g: number; b: number }[]) : null;
+  const n = Math.ceil(pts.length / stride);
+  const xyz = new Float64Array(n * 3);
+  const rgb = colours && colours.length === pts.length ? new Uint8Array(n * 3) : undefined;
+  for (let i = 0, k = 0; i < pts.length; i += stride, k += 3) {
     const p = pts[i];
-    const point = { at: [p[0], p[1], p[2] ?? 0], ...(item.tag ? { tag: item.tag } : {}) };
-    (s.out.points ??= []).push(point);
-    if (item.groups.length) s.grouped.set(point, item.groups);
+    xyz[k] = p[0];
+    xyz[k + 1] = p[1];
+    xyz[k + 2] = p[2] ?? 0;
+    if (rgb) {
+      const c = colours![i];
+      rgb[k] = c.r;
+      rgb[k + 1] = c.g;
+      rgb[k + 2] = c.b;
+    }
   }
+  const cloud: MeshCloud = { xyz, ...(rgb ? { rgb } : {}), ...(item.name ? { name: item.name } : {}), ...(item.tag ? { tag: item.tag } : {}) };
+  (s.out.clouds ??= []).push(cloud);
+  if (item.groups.length) s.grouped.set(cloud, item.groups);
+}
+
+/** The most points a point cloud in a block brings in, each one 3D locus of the symbol; a bigger one keeps every n-th point. */
+const BLOCK_CLOUD_POINTS = 100_000;
+
+/** Clouds as points of the tree, each a 3D locus, thinned to BLOCK_CLOUD_POINTS a cloud. */
+function cloudLoci(clouds: readonly MeshCloud[]): NonNullable<MeshTreeNode["points"]> {
+  const out: NonNullable<MeshTreeNode["points"]> = [];
+  for (const c of clouds) {
+    const n = Math.floor(c.xyz.length / 3);
+    const stride = cloudStride(n, BLOCK_CLOUD_POINTS);
+    for (let i = 0; i < n; i += stride) out.push({ at: [c.xyz[i * 3], c.xyz[i * 3 + 1], c.xyz[i * 3 + 2]], ...(c.tag ? { tag: c.tag } : {}) });
+  }
+  return out;
 }
 
 /** A point in plan, or as a point in 3D when it lies off the plane z = 0 (the tree's points, in the file's units). */

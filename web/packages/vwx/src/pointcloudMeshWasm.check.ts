@@ -1,12 +1,12 @@
 // Checks pointcloud_mesh.rs's cloudToMeshFile (op 1410) against cloudToMeshFileTs, to the bit: made-up clouds of 0 to 60
 // points with and without classification (codes 0, 2, 6, 18, 19, 200, 255 and random ones), colour and intensity present
-// or not, warnings lists, mm values, and caps (the default, 1, 2, 3, 7, 0.5, 2.5, a big cap), plus a 250,000-point cloud
-// with the default cap (a stride of 3 and its warning) that is timed. A hand-off counts and is not compared. Run from web/:
+// or not, warnings lists, mm values, and caps (the default, 1, 2, 3, 7, 0.5, 2.5, a big cap), each split into a cloud a
+// code, plus a 250,000-point cloud with a cap of 100,000 (a stride of 3 and its warning) that is timed. A hand-off counts and is not compared. Run from web/:
 //   node --expose-gc --import tsx packages/vwx/src/pointcloudMeshWasm.check.ts </dev/null (CLOUD_ROUNDS, default 4,000.)
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { HandedToTypeScript } from "@rodeo.build/format";
+import { CLOUD_POINTS_MAX, HandedToTypeScript } from "@rodeo.build/format";
 import { cloudToMeshFileTs, type PointCloud } from "./pointcloud.ts";
 import { rng } from "./vwxMarionette.fixtures.ts";
 import { wasm } from "./wasm.ts";
@@ -52,8 +52,8 @@ function randomCloud(points: number): PointCloud {
     for (let i = 0; i < codes.length; i++) codes[i] = rnd() < 0.5 ? pick(CODES) : Math.floor(rnd() * 256);
     cloud.classification = codes;
   }
-  if (rnd() < 0.5) cloud.rgb = new Uint8Array(points * 3).map(() => Math.floor(rnd() * 256));
-  if (rnd() < 0.5) cloud.intensity = new Uint16Array(points).map(() => Math.floor(rnd() * 65536));
+  if (rnd() < 0.5) cloud.rgb = new Uint8Array(Math.max(0, points * 3 - (rnd() < 0.05 ? 1 : 0))).map(() => Math.floor(rnd() * 256));
+  if (rnd() < 0.5) cloud.intensity = new Uint16Array(Math.max(0, points - (rnd() < 0.05 ? 1 : 0))).map(() => Math.floor(rnd() * 65536));
   if (rnd() < 0.3) cloud.crs = "EPSG:27700";
   return cloud;
 }
@@ -65,7 +65,7 @@ let failures = 0;
 const shown: string[] = [];
 
 function check(cloud: PointCloud, cap: number | undefined): void {
-  const args = cap === undefined ? [cloud, 100_000] : [cloud, cap];
+  const args = cap === undefined ? [cloud, CLOUD_POINTS_MAX] : [cloud, cap];
   let got: unknown;
   try {
     got = wasm.strict(1410, args);
@@ -78,7 +78,7 @@ function check(cloud: PointCloud, cap: number | undefined): void {
   }
   compared++;
   const want = cap === undefined ? cloudToMeshFileTs(cloud) : cloudToMeshFileTs(cloud, cap);
-  if ((got as { tree: { top: { points: unknown[] } } }).tree.top.points.length > 0) nonEmpty++;
+  if ((got as { tree: { top: { clouds: unknown[] } } }).tree.top.clouds.length > 0) nonEmpty++;
   if (!deepSame(got, want)) {
     failures++;
     if (shown.length < 8) shown.push(`points ${cloud.xyz.length / 3}, cap ${String(cap)}: module and TS differ`);
@@ -109,11 +109,11 @@ if (failures) {
   const big = randomCloud(250_000);
   const small = randomCloud(40);
   for (let i = 0; i < 20; i++) {
-    cloudToMeshFileTs(big);
+    cloudToMeshFileTs(big, 100_000);
     wasm.strict(1410, [big, 100_000]);
   }
   let t0 = performance.now();
-  cloudToMeshFileTs(big);
+  cloudToMeshFileTs(big, 100_000);
   const bigTs = performance.now() - t0;
   t0 = performance.now();
   wasm.strict(1410, [big, 100_000]);

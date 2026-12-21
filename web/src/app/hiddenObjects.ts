@@ -68,6 +68,7 @@ export function withoutHidden(doc: VwxDocument): VwxDocument {
       // the one-shot PDF routes (pdf's write.ts, HIDDEN_IDS) read the drawing's records themselves, so they take the ids here
       if (prop === "exportHiddenIds") return hiddenIds;
       if (prop === "model3d") return () => target.model3d().filter((m) => !hidden.has(m.objectId));
+      if (prop === "pointClouds") return () => target.pointClouds().filter((c) => !hidden.has(c.objectId) && !hidden.has(c.cloudId));
       if (prop === "exportPdfHeld") {
         const f = Reflect.get(target, prop, target) as ((opts: object) => unknown) | undefined;
         return typeof f === "function" ? (opts: object) => f.call(target, { ...opts, hidden: hiddenIds }) : undefined;

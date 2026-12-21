@@ -713,6 +713,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Export SketchUp…", enabled: hasDoc, run: () => actions.exportModel("skp") },
             { label: "Export Collada (SketchUp)…", enabled: hasDoc, run: () => actions.exportModel("dae") },
             { label: "Export PLY…", enabled: hasDoc, run: () => actions.exportModel("ply") },
+            { label: "Export LAS…", enabled: hasDoc, run: () => actions.exportModel("las") },
             { label: "Export 3MF…", enabled: hasDoc, run: () => actions.exportModel("3mf") },
             { label: "Export STL…", enabled: hasDoc, run: () => actions.exportStl() },
             { label: "Export STEP (3D only)…", enabled: hasDoc, run: () => void import("./brepExport.ts").then((m) => m.exportBrepDialog("step")) },

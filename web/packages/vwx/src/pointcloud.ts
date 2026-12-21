@@ -1,11 +1,11 @@
 // A point cloud read from a scan file (LAS, E57), and its conversion to the mesh reader's shape. A cloud
 // holds each point's position in the file's units (metres for both formats, unless the file says
 // otherwise), with its colour and intensity where the file has them. cloudToMeshFile puts the points
-// into a MeshFile's tree, one tag per LAS classification (ground, vegetation, buildings), so the import
-// makes each its own class. Colour and intensity are not drawn yet: Rodeo has no point object that
-// shows them, so they stay on the cloud.
+// into a MeshFile's tree as point clouds, one per LAS classification (ground, vegetation, buildings), so
+// the import makes each a point-cloud object (cloudObject.ts) in a class of its own, with its colours,
+// intensities and classes.
 
-import { NO_WASM } from "@rodeo.build/format";
+import { CLOUD_POINTS_MAX, cloudStride, NO_WASM, type MeshCloud } from "@rodeo.build/format";
 import type { MeshFile, MeshTreeNode } from "./meshFile.ts";
 import { wasm } from "./wasm.ts";
 
@@ -58,28 +58,53 @@ export function classificationName(code: number): string {
 }
 
 /**
- * The cloud as a MeshFile with its points in the tree's top node, each with the tag of its
- * classification ("Points" when the file has none). At most `cap` points are kept, by an even stride
- * through the file, and a warning says how many of how many were kept.
+ * The cloud as a MeshFile whose tree's top node holds it as point clouds, one for each classification code in the
+ * order the codes first come in the file, each with the tag of its classification's name, its points in the file's
+ * order with their colour and intensity ("Points", one cloud, when the file has no classification). At most `cap`
+ * points are kept, by an even stride through the file, and a warning says how many of how many were kept.
  */
-export function cloudToMeshFile(cloud: PointCloud, cap = 100_000): MeshFile {
+export function cloudToMeshFile(cloud: PointCloud, cap = CLOUD_POINTS_MAX): MeshFile {
   const out = wasm.call(1410, [cloud, cap]);
   return out === NO_WASM ? cloudToMeshFileTs(cloud, cap) : (out as MeshFile);
 }
 
 /** The TypeScript body of cloudToMeshFile: the fallback (no module, or a hand-off). */
-export function cloudToMeshFileTs(cloud: PointCloud, cap = 100_000): MeshFile {
+export function cloudToMeshFileTs(cloud: PointCloud, cap = CLOUD_POINTS_MAX): MeshFile {
   const n = Math.floor(cloud.xyz.length / 3);
-  const stride = Math.max(1, Math.ceil(n / cap));
+  const stride = cloudStride(n, cap);
   const warnings = [...cloud.warnings];
   if (stride > 1) warnings.push(`kept 1 in ${stride} of the ${n} points`);
+  const kept = Math.ceil(n / stride);
+  // how many of the kept points each code has, in the order the codes come
+  const codes = cloud.classification;
+  const counts = new Map<number, number>();
+  if (codes) for (let i = 0; i < n; i += stride) counts.set(codes[i], (counts.get(codes[i]) ?? 0) + 1);
+  else if (kept > 0) counts.set(-1, kept);
   const names = new Map<number, string>();
-  const points: { at: number[]; tag: string }[] = [];
-  for (let i = 0; i < n; i += stride) {
-    const tag = cloud.classification ? nameFor(names, cloud.classification[i]) : "Points";
-    points.push({ at: [cloud.xyz[i * 3], cloud.xyz[i * 3 + 1], cloud.xyz[i * 3 + 2]], tag });
+  const clouds = new Map<number, { cloud: MeshCloud; at: number }>();
+  for (const [code, count] of counts) {
+    const c: MeshCloud = { tag: code < 0 ? "Points" : nameFor(names, code), xyz: new Float64Array(count * 3) };
+    if (cloud.rgb) c.rgb = new Uint8Array(count * 3);
+    if (cloud.intensity) c.intensity = new Uint16Array(count);
+    if (codes) c.classification = new Uint8Array(count);
+    clouds.set(code, { cloud: c, at: 0 });
   }
-  const top: MeshTreeNode = { parts: [], groups: [], instances: [], points };
+  for (let i = 0; i < n; i += stride) {
+    const into = clouds.get(codes ? codes[i] : -1)!;
+    const c = into.cloud;
+    const k = into.at++;
+    c.xyz[k * 3] = cloud.xyz[i * 3];
+    c.xyz[k * 3 + 1] = cloud.xyz[i * 3 + 1];
+    c.xyz[k * 3 + 2] = cloud.xyz[i * 3 + 2];
+    if (c.rgb) {
+      c.rgb[k * 3] = cloud.rgb![i * 3];
+      c.rgb[k * 3 + 1] = cloud.rgb![i * 3 + 1];
+      c.rgb[k * 3 + 2] = cloud.rgb![i * 3 + 2];
+    }
+    if (c.intensity) c.intensity[k] = cloud.intensity![i];
+    if (c.classification) c.classification[k] = codes![i];
+  }
+  const top: MeshTreeNode = { parts: [], groups: [], instances: [], clouds: [...clouds.values()].map((x) => x.cloud) };
   return { parts: [], skipped: {}, frame: { mm: cloud.mm, yUp: false }, tree: { symbols: [], top }, warnings };
 }
 

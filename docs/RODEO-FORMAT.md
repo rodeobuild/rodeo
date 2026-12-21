@@ -80,6 +80,42 @@ UTF-8 JSON:
 - Otherwise the format's writer writes the drawing.
 - File › Export › Original Files… writes each kept source out as it was.
 
+## Point clouds
+
+A scan (LAS, LAZ, E57, PLY of vertices alone, a Rhino point cloud, a Houdini file of points, 3D Tiles points, glTF
+point primitives) comes into the drawing as point-cloud objects: one a classification, or one a cloud the file names.
+Each is a Vectorworks plug-in object (record type 86) of the plug-in "Rodeo Point Cloud", so it lives in `model/drawing`
+like any object: it is in a layer and a class, has a name, is placed by its matrix, and copies, undoes and saves as one
+object. Vectorworks, which has no such plug-in, keeps it as an unknown plug-in object.
+
+- **Matrix** (the plug-in object's, at +0xf0: 12 × f64, the x, y and z axes' images, then the origin): the origin is
+  the middle of the points' box when they came in, so the 32-bit floats below keep their precision; its z includes the
+  layer's elevation. Moving or turning the object changes only this.
+- **Parameters** (its parameter record, the plug-in's format): `Points` (a real: the count), `Colour` (a pop-up:
+  `Scan`, `Intensity`, `Height` or `Class`), `Point Size` (a real: pixels, 1 to 64), `Source` (text: the file it came
+  from). Object Info shows them; `Points` and `Source` can't be edited.
+- **Points**: one aux record of its own (record type 76) among the object's children, after the parameter record. Its
+  first 0x50 bytes are the aux header; then, from the record's start:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x50 | 4 | the tag `CPDR` (it reads "RDPC" backwards, as Vectorworks stores tags) |
+| 0x54 | u32 | layout version: 1 |
+| 0x58 | u32 | flags: 1 colour, 2 intensity, 4 classification |
+| 0x5c | u32 | 0 |
+| 0x60 | f64 | the point count, n |
+| 0x68 | 6 × f64 | the points' box in the object's frame: x0, y0, z0, x1, y1, z1 (mm) |
+| 0x98 | 2 × i32 | how far the import moved the scan to bring it near the origin: whole metres of x and y; 0, 0 when it wasn't. A LAS export adds it back, so a survey keeps its coordinates |
+| 0xa0 | n × 3 × f32 | x, y, z of each point (mm, from the object's origin, in its frame) |
+| then | n × 3 × u8 | red, green, blue, when flag 1 |
+| then | 0 or 1, n × u16 | a byte to an even offset, then each point's intensity, when flag 2 |
+| then | n × u8 | each point's classification (LAS codes), when flag 4 |
+
+All numbers are little-endian. A record is never changed in place: an edit that changes points writes a new record, so
+undo, copies and saves share one buffer. The code is `web/packages/vwx/src/cloudObject.ts` (`cloudBody`, `readCloud`),
+placed by `addPointCloud` and `addMeshModel` (`web/packages/vwx/src/edit.ts`). A file keeps at most 40,000,000 points
+from one scan (`CLOUD_POINTS_MAX`); past it the readers keep 1 in n and say so.
+
 ## Reading
 
 1. Read the last 65,535 + 22 + 20 bytes (the longest comment, the end of central directory record, and the ZIP64 locator before it). Search back from 22 bytes before the end for the end record's signature `PK\x05\x06`. If the 20 bytes before it are a ZIP64 locator (`PK\x06\x07`), read the ZIP64 end record where the locator points and take the entry count, directory size and directory offset from it.

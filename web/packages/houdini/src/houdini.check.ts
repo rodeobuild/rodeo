@@ -411,14 +411,15 @@ const CUBE_QUADS = [[1, 0, 2, 3], [3, 2, 4, 5], [5, 4, 6, 7], [7, 6, 0, 1], [1, 
   check(r.tree?.top.lines?.length === 1 && line?.closed === false && line.points.length === 9, `an open polygon is one open 3D polyline of 3 points (got ${JSON.stringify(r.tree?.top.lines)})`);
   const p4 = CUBE_POINTS[4]!;
   check(!!line && line.points[0] === p4[0] && line.points[1] === -p4[2] && line.points[2] === p4[1], "the polyline is turned z up: (x, y, z) to (x, −z, y)");
-  check(triCount(r) === 2 && r.frame?.yUp === false && !r.tree?.top.points, `the quad's 2 triangles come with it, z up, and no loose points (got ${triCount(r)}, skipped ${JSON.stringify(r.skipped)})`);
+  check(triCount(r) === 2 && r.frame?.yUp === false && !r.tree?.top.points && !r.tree?.top.clouds, `the quad's 2 triangles come with it, z up, and no loose points (got ${triCount(r)}, skipped ${JSON.stringify(r.skipped)})`);
 }
 
-// 9b. a file of points alone (particles) comes in as 3D loci, turned z up
+// 9b. a file of points alone (particles) comes in as a point cloud, turned z up
 {
   const r = readHoudiniGeo(enc(json(meshTree({ points: [[1, 2, 3], [4, 5, 6]], polys: [] }))), "particles.geo");
-  const at = r.tree?.top.points?.map((q) => q.at.join(",")).join(" ");
-  check(at === "1,-3,2 4,-6,5", `points alone: two 3D loci, z up (got ${at}, skipped ${JSON.stringify(r.skipped)})`);
+  const clouds = r.tree?.top.clouds ?? [];
+  const at = clouds.map((c) => [...c.xyz].join(",")).join(" ");
+  check(clouds.length === 1 && at === "1,-3,2,4,-6,5" && clouds[0]?.name === "particles" && !r.tree?.top.points, `points alone: one cloud of two points, z up (got ${at}, skipped ${JSON.stringify(r.skipped)})`);
 }
 
 // 10. gzip: a .geo.gz reads as its .geo
@@ -518,7 +519,7 @@ function packedFile(M: number[], pivot: number[], at: number[]): Uint8Array {
   check(triCount(r) === 0 && r.skipped["packed disk primitive (.bgeo file)"] === 1, `PackedDisk names its file's kind and is not opened (skipped ${JSON.stringify(r.skipped)})`);
 }
 
-// 16. point groups: a points-only file's loci take the first point group they are in as their class
+// 16. point groups: a points-only file's points take the first point group they are in as their class, one cloud a group
 {
   const pg = ["fileversion", "16.5.268", "hasindex", false, "pointcount", 3, "vertexcount", 0, "primitivecount", 0,
     "topology", ["pointref", ["indices", []]],
@@ -526,8 +527,10 @@ function packedFile(M: number[], pivot: number[], at: number[]): Uint8Array {
     "primitives", [],
     "pointgroups", [[["name", "near"], ["selection", ["unordered", ["i8", [1, 0, 1]]]]]]];
   const r = readHoudiniGeo(enc(json(pg)), "pointgroups.geo");
-  const pts = r.tree?.top.points ?? [];
-  check(pts.length === 3 && pts[0]?.tag === "near" && pts[1]?.tag === undefined && pts[2]?.tag === "near", `point group "near": loci 1 and 3 are on it, 2 is not (got ${JSON.stringify(pts.map((p) => p.tag))})`);
+  const clouds = r.tree?.top.clouds ?? [];
+  const near = clouds.find((c) => c.tag === "near");
+  const rest = clouds.find((c) => c.tag === undefined);
+  check(clouds.length === 2 && [...(near?.xyz ?? [])].join() === "1,-3,2,7,-9,8" && [...(rest?.xyz ?? [])].join() === "4,-6,5", `point group "near": points 1 and 3 are its cloud, 2 is another (got ${JSON.stringify(clouds.map((c) => [c.tag, [...c.xyz]]))})`);
 }
 
 // 17. an ordered primitive group lists the primitive numbers in the group: the cube's faces 0 and 2 (4 triangles)

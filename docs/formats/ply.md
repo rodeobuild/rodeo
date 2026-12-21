@@ -53,7 +53,7 @@ Code: `web/packages/ply/src/read.ts` (`readVertices`, `SLOT`)
 - [ ] 🟡 **vertex texture coordinates (s, t; u, v; texture_u, texture_v; texture_s, texture_t)** — all — Rodeo: reads — a corner's u and v, as fractions of the picture up from its lower left (OpenGL's way, as MeshLab writes); used when the picture a `comment TextureFile` names comes with the file (picked or dropped beside it), else the faces come in untextured and the message says which picture to pick. Checked on built files only
 - [ ] 🟠 **other vertex properties (quality, confidence, radius, label, and any others)** — all — Rodeo: — — located by their type and read past; contents not used. Any list-valued vertex property is read past as a list
 - [ ] 🟡 **Vertex count (the element's count)** — all — Rodeo: reads — the number of vertices the faces may index; a face index outside it makes the face a bad face
-- [ ] 🟡 **A file of vertices and no faces or edges (a point cloud)** — all — Rodeo: reads — each vertex a 3D point (tree `points`, tag "Points"); past 100,000 points 1 in n is kept and the message says so; the points' colours are read but not kept (a point has no colour in Rodeo). Checked on built files, among them a 250,001-point binary cloud
+- [ ] 🟡 **A file of vertices and no faces or edges (a point cloud)** — all — Rodeo: reads — since 2026-12-21 one point cloud (tree `clouds`, tag "Points") with the vertices' colours, which comes in as one point-cloud object ([rodeo.md](rodeo.md)); every vertex kept up to 40,000,000 (`CLOUD_POINTS_MAX`), past it 1 in n and the message says so. Before, at most 100,000 3D loci without colour. Checked on built files, among them a 250,001-point binary cloud now kept whole; the Rust reader (`ply.wasm`) the same (`plyWasm.check.ts`)
 - [ ] 🟡 **Colour grouped into parts** — all — Rodeo: reads — Rodeo's own rule, not the format's: each face's colour is its first corner's; the 16 fullest 4 × 4 × 4 colour cells are parts (named "name 1", "name 2" when more than one), the rest join the nearest mean colour
 
 ### Body: face element
@@ -84,6 +84,7 @@ Code: `web/packages/ply/src/write.ts` (`exportPly`)
 - [x] ✅ **Binary vertex records (15 bytes: three float32, three uchar)** — binary_little_endian — writes — positions in metres, z up; colours as bytes from the piece's colour
 - [x] ✅ **Binary face records (13 bytes: count 3 as uchar, three int32 indices)** — binary_little_endian — writes — one triangle each; squashed triangles left out; a piece's vertices shared where their positions are the same
 - [ ] 🟡 **ASCII records: a line a vertex, a line a face (`3 a b c`)** — ascii — writes — floats as the nearest float32 values, colours as 0..255 bytes; read back by the round trip check
+- [ ] 🟡 **A drawing's point clouds as vertices** — binary_little_endian, ascii — writes — since 2026-12-21 each point-cloud object's points follow the meshes' vertices, which no face uses, in metres and in their colours (white for a cloud without); a model with points is written in TypeScript (`ply.wasm` takes meshes only). Checked by `ply.check.ts` (header counts, positions from each cloud's origin, colours) and by the converter: a 200,000-point LAS to PLY and back to LAS
 - [ ] ⬜ **Normals, texture coordinates, alpha, per-face colour, edges, big endian** — all — writes — none written (`exportPly` refuses `big-endian` with "Rodeo doesn't write PLY big-endian")
 
 ## Open questions
@@ -103,6 +104,6 @@ Code: `web/packages/ply/src/write.ts` (`exportPly`)
 1. Check a big-endian file from a scanner (the Stanford repository's) or from Blender's exporter, and move the big-endian line to ✅ or to Open questions with the file's source.
 2. Check alpha, per-face colour, texture coordinates and edges against public files (MeshLab's textured exports, CloudCompare's coloured clouds), so those lines can move from built files to real ones.
 3. Write normals and alpha in the exporter, so Rodeo's PLY files open with their shading in MeshLab and Blender. Moves the writer's normals and alpha lines to 🟡.
-4. Keep point colours: a point cloud's red, green and blue are read and dropped, since a Rodeo point has no colour; a class per colour cell (as LAS has a class per classification) would keep them.
+4. Write a drawing's point clouds in `ply.wasm` too (they go through the TypeScript today; line `A drawing's point clouds as vertices`), and keep a cloud's intensity as a `scalar_intensity` property, as CloudCompare writes it.
 5. Read vertex normals once MeshPart has a normals field (core work), so a scanned mesh keeps its smoothing.
 6. Route the text of pieces of one or two triangles: they lose only on printing floats (push_num in the format crate, Ryu with 128-bit products as library calls on wasm32, about 70% of the module's time there); a faster printer there would win them, and speed every package's numbers.

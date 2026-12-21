@@ -277,6 +277,13 @@ function randFt(kind: "i3" | "pn" | "b3"): Record<string, unknown> {
   if (chance(0.2)) ft.SCALE = { byteOffset: off() };
   if (chance(0.2)) ft.SCALE_NON_UNIFORM = { byteOffset: off() };
   if (chance(0.2)) ft.EAST_NORTH_UP = pick([true, false, "true"]);
+  if (kind === "pn") {
+    // colours: each kind alone or several (RGBA wins, then RGB, then RGB565), and a constant one, some out of range
+    if (chance(0.25)) ft.RGBA = { byteOffset: off() };
+    if (chance(0.25)) ft.RGB = { byteOffset: off() };
+    if (chance(0.25)) ft.RGB565 = { byteOffset: off() };
+    if (chance(0.2)) ft.CONSTANT_RGBA = pick([[255, 0, 0, 255], [10, 20, 30], [300, -4, 0.5, 1], ["7", null, "x"], [1, 2]]);
+  }
   if (chance(0.05)) ft.POSITION = pick([null, 5, "POS", [1]]) as unknown;
   if (chance(0.03)) ft.POSITION = { byteOffset: { x: 1 } };
   return ft;
@@ -534,7 +541,7 @@ if (existsSync(SAMPLES)) {
   const rustPts = wasm.strict(0, [bigPnts, "big.pnts", undefined]);
   const rustPtsMs = performance.now() - pb;
   const dp = differ(rustPts, tsPts);
-  check(!dp, `big pnts (1,000,000 points, 100,000 kept) read the same${dp ? `: ${dp}` : ""}`);
+  check(!dp, `big pnts (1,000,000 points, all kept) read the same${dp ? `: ${dp}` : ""}`);
   console.log(`  big pnts: TypeScript ${tsPtsMs.toFixed(0)} ms, wasm ${rustPtsMs.toFixed(0)} ms (${(tsPtsMs / rustPtsMs).toFixed(1)}x)`);
 }
 

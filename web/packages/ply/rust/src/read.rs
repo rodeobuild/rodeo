@@ -1,5 +1,5 @@
 //! The PLY reader (.ply), as ../../src/read.ts reads it: ASCII and binary (little and big endian) version 1.0 files, parts
-//! by colour, textures named by a comment and the picture beside the file, edges as lines, a point cloud as points.
+//! by colour, textures named by a comment and the picture beside the file, edges as lines, a point cloud as one cloud.
 //! read.ts says what each step is for; this follows it line for line, with JavaScript's own number and text rules
 //! (rodeo_format::js) and its regular expressions done by hand.
 
@@ -16,8 +16,6 @@ const MAX_COLOUR_PARTS: usize = 16;
 const COLOUR_STEPS: f64 = 4.0;
 /// How much of the file is searched for the end of its header.
 const HEADER_LIMIT: usize = 1 << 20;
-/// Most points a point cloud brings in; past this, 1 in n is kept.
-const MAX_POINTS: f64 = 100_000.0;
 const ENDS: &str = "it ends before all its values";
 
 /// A PLY scalar's type.
@@ -820,34 +818,50 @@ pub fn read_ply(bytes: &[u8], name: &str, files: &[(&str, &[u8])]) -> Result<Val
         skipped.put("bad edge", bad_edges);
     }
 
-    // vertices and nothing else: a point cloud
-    // the points' x, y, z as one run (the compact form: index.ts makes each point its {at, tag} object)
-    let mut points: Vec<f64> = Vec::new();
+    // vertices and nothing else: a point cloud, one object of its points with their colours
+    let mut clouds: Vec<Value> = Vec::new();
     let face_count = face_idx.map_or(0.0, |i| els[i].count);
     let edge_count = edge_idx.map_or(0.0, |i| els[i].count);
     if face_count == 0.0 && edge_count == 0.0 && nv != 0.0 {
-        let stride = js::max(1.0, (nv / MAX_POINTS).ceil());
+        let stride = cloud_stride(nv, CLOUD_POINTS_MAX);
         if stride > 1.0 {
             warnings.push(format!("kept 1 in {} of the {} points", num_to_string(stride), grouped(&num_to_string(nv))));
         }
+        let mut at: Vec<f64> = Vec::new();
+        let mut colours: Option<Vec<u8>> = vertices.rgb.as_ref().map(|_| Vec::new());
         let mut i = 0.0;
         while i < nv {
             if ok(i) {
-                points.extend_from_slice(&xyz[i as usize * 3..i as usize * 3 + 3]);
+                let k = i as usize * 3;
+                at.extend_from_slice(&xyz[k..k + 3]);
+                if let (Some(into), Some(rgb)) = (colours.as_mut(), vertices.rgb.as_ref()) {
+                    // Math.round(v * 255) stored in a Uint8Array: v is 0..1, NaN stores 0
+                    for a in 0..3 {
+                        let c = js::round(rgb[k + a] * 255.0);
+                        into.push(if c.is_nan() { 0 } else { c as u8 });
+                    }
+                }
             }
             i += stride;
         }
+        if !at.is_empty() {
+            let mut c = Obj::new().set("tag", "Points").set("xyz", Value::F64s(at));
+            if let Some(v) = colours.take() {
+                c.put("rgb", Value::Bytes(v));
+            }
+            clouds.push(c.into());
+        }
     }
 
-    let mut out = if lines.is_empty() && points.is_empty() {
+    let mut out = if lines.is_empty() && clouds.is_empty() {
         Obj::new().set("parts", parts).set("skipped", skipped)
     } else {
         let mut top = Obj::new().set("parts", parts).set("groups", Vec::<Value>::new()).set("instances", Vec::<Value>::new());
         if !lines.is_empty() {
             top.put("lines", lines);
         }
-        if !points.is_empty() {
-            top.put("points", points);
+        if !clouds.is_empty() {
+            top.put("clouds", clouds);
         }
         let tree = Obj::new().set("symbols", Vec::<Value>::new()).set("top", top);
         Obj::new().set("parts", Vec::<Value>::new()).set("skipped", skipped).set("tree", tree)
@@ -857,3 +871,11 @@ pub fn read_ply(bytes: &[u8], name: &str, files: &[(&str, &[u8])]) -> Result<Val
     Ok(out.into())
 }
 
+/// mesh.ts's CLOUD_POINTS_MAX: the most points a reader brings in from one file's clouds; past it, 1 in n. Each reader of
+/// clouds holds its own copy (not rodeo-format), so a change to it rebuilds only their modules.
+const CLOUD_POINTS_MAX: f64 = 40_000_000.0;
+
+/// mesh.ts's cloudStride: the 1-in-n stride that keeps at most `max` of `n` points (1 when they all fit).
+fn cloud_stride(n: f64, max: f64) -> f64 {
+    rodeo_format::js::max(1.0, (n / max).ceil())
+}

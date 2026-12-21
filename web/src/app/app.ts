@@ -1,7 +1,7 @@
 // Composition root: owns the session lifecycle (open, change, save, export),
 // builds the tools, renderer and panels, and wires global listeners.
 
-import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type Mesh3D, type VwxDocument } from "@rodeo.build/vwx";
+import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type Mesh3D, type PlacedCloud, type VwxDocument } from "@rodeo.build/vwx";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { inShell } from "../platform/shell.ts";
 import { exportDxfParts, type DxfVersion, warmExportDxf } from "@rodeo.build/dxf/write";
@@ -116,6 +116,7 @@ import "./framePanels.css";
 import "./frameOverlays.css";
 import "./frameChrome.css";
 import "./frameDialogs.css";
+import "./cloudDriver.ts";
 // Rodeo's corner in every look: the layout switcher at the end of a look's menu or title bar, and in the top bar
 import "./looks/rodeoBar.ts";
 import { installLookSuggestions } from "./looks/suggest.ts";
@@ -3324,7 +3325,7 @@ export class App {
     if (!this.view3d || !session || !this.stale3d || this.memory3dFull) return;
     const meshes = this.shownMeshes(session);
     try {
-      this.view3d.setModel(meshes, session.doc.resources());
+      this.view3d.setModel(meshes, session.doc.resources(), this.shownClouds(session));
     } catch (err) {
       if (!isOutOfMemoryError(err)) throw err;
       // the browser ran out of memory building it: 2D keeps working and the 3D view stays empty
@@ -3367,6 +3368,16 @@ export class App {
     const shown = hidden.size || anyHidden ? model.filter((m) => !hidden.has(m.objectId) && !(anyHidden && inHiddenClass(m))) : model;
     const roomColours = spaceColours(session.doc);
     return roomColours.size ? shown.map((m) => (roomColours.has(m.objectId) ? { ...m, color: roomColours.get(m.objectId)! } : m)) : shown;
+  }
+
+  /** The point-cloud objects the 3D view shows: those not hidden, nor in a hidden class, nor in a group that is. */
+  private shownClouds(session: EditSession): PlacedCloud[] {
+    const all = session.doc.pointClouds();
+    if (!all.length) return all;
+    const hidden = hiddenObjects();
+    const classHidden = (index: number): boolean => this.scene.ownClassVisibility(index) === "hidden";
+    const topClass = (id: string): number => session.doc.object(id)?.classIndex ?? -1;
+    return all.filter((c) => !hidden.has(c.objectId) && !hidden.has(c.cloudId) && !classHidden(c.classIndex) && (c.objectId === c.cloudId || !classHidden(topClass(c.objectId))));
   }
 
   /** Design layers the 3D view shows: those the plan shows, or every visible one while a sheet layer is active. */
@@ -4116,6 +4127,7 @@ export class App {
       case "ply":
       case "3mf":
       case "3ds":
+      case "las":
         return this.exportModel(id as ModelFormat, ask, out, version);
       case "stl":
         return exportStlDialog(this.layers3d(), out);
@@ -4359,8 +4371,11 @@ export class App {
     const doc = withoutHidden(session.doc);
     // a Rhino file takes the 2D, and each site model's contours at their heights; a SketchUp file the 2D
     const flat = format === "3dm" ? [...flatOf(doc, layers), ...contourCurves(doc, layers)] : format === "skp" ? flatOf(doc, layers) : [];
-    if (!doc.model3d().some((m) => layers.has(m.layerId) && m.triangles.length > 0) && flat.length === 0) {
-      toast(format === "3dm" || format === "skp" ? "No 3D objects or 2D linework on the visible design layers." : "No 3D objects on the visible design layers.", "info");
+    // a point cloud goes to the formats that hold points (PLY, glTF, LAS), and only it to LAS
+    const clouds = format === "ply" || format === "glb" || format === "las" ? doc.pointClouds().some((c) => layers.has(c.layerId)) : false;
+    const has3d = format !== "las" && doc.model3d().some((m) => layers.has(m.layerId) && m.triangles.length > 0);
+    if (!has3d && !clouds && flat.length === 0) {
+      toast(format === "las" ? "No point clouds on the visible design layers." : format === "3dm" || format === "skp" ? "No 3D objects or 2D linework on the visible design layers." : "No 3D objects on the visible design layers.", "info");
       return false;
     }
     // the formats written in more than one version ask which; the others answer at once. The writers with a module
@@ -4407,7 +4422,10 @@ export class App {
         await out(`${name}.dae`, partsBlob(exportColladaParts(colladaModelOf(modelOf(doc, layers, true), doc), undefined, version as ColladaVersion | undefined), "model/vnd.collada+xml"));
       } else if (format === "ply") {
         const { exportPly } = await withWasm(import("@rodeo.build/ply"), "ply");
-        await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
+        await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers, false, true), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
+      } else if (format === "las") {
+        const { exportLas } = await import("@rodeo.build/las");
+        await out(`${name}.las`, new Blob([exportLas(modelOf(doc, layers, false, true))], { type: "application/vnd.las" }));
       } else if (format === "3mf") {
         const { export3mf } = await withWasm(import("@rodeo.build/3mf"), "3mf");
         const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));

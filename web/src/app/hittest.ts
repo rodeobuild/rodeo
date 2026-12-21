@@ -16,6 +16,7 @@ import {
 } from "@rodeo.build/geom/geom";
 import { hitShapes } from "@rodeo.build/geom/hitShapes";
 import { boxesInPolygon, planLinesHit } from "@rodeo.build/geom/hitTests";
+import { cloudHit } from "./planClouds.ts";
 import { pickMask, rectMask } from "@rodeo.build/geom/boundsIndex";
 import { prefs } from "./prefs.ts";
 import { LIGHT_RING_PX } from "./renderer.ts";
@@ -101,7 +102,7 @@ function candidatesOf(scene: Scene, layerId: string, p: Pt, tol: number, view: V
 
 /** Whether an object can be picked at all here: its class, visibility, lock and the caller's filter. */
 function pickable(scene: Scene, obj: ObjectInfo, accept: ((obj: ObjectInfo) => boolean) | undefined, anyClass: boolean): boolean {
-  if ((!obj.shape && !obj.planLines) || !(anyClass ? scene.isClassVisible(obj.classIndex) : scene.isClassPickable(obj.classIndex)) || scene.isHidden(obj) || scene.isLocked(obj)) return false;
+  if ((!obj.shape && !obj.planLines && !scene.cloudOf(obj)) || !(anyClass ? scene.isClassVisible(obj.classIndex) : scene.isClassPickable(obj.classIndex)) || scene.isHidden(obj) || scene.isLocked(obj)) return false;
   return !accept || accept(obj);
 }
 
@@ -128,7 +129,8 @@ function clickHits(
     const obj = objects[i];
     if (near[i] !== 1 || !pickable(scene, obj, accept, anyClass)) continue;
     if (!obj.shape) {
-      out[i] = obj.planLines !== undefined && planLinesHit(p, obj.planLines, obj.planPlace, tol) ? 1 : 0;
+      const cloud = obj.planLines === undefined ? scene.cloudOf(obj) : undefined;
+      out[i] = (obj.planLines !== undefined && planLinesHit(p, obj.planLines, obj.planPlace, tol)) || (cloud !== undefined && cloudHit(cloud, p, tol)) ? 1 : 0;
       continue;
     }
     const geom = scene.geometry(obj);

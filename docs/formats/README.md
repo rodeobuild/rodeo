@@ -46,13 +46,13 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-84 pages, 4656 parts: 694 ✅, 2858 🟡, 425 🟠, 679 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+84 pages, 4664 parts: 695 ✅, 2864 🟡, 425 🟠, 680 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [Vectorworks objects (.vwx)](vwx-objects.md) | 261 | 2 | 227 | 20 | 12 | 1% | 88% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
+| [Vectorworks objects (.vwx)](vwx-objects.md) | 262 | 2 | 228 | 20 | 12 | 1% | 88% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 239 | 1 | 170 | 34 | 34 | 0% | 72% | 2026-12-16 | Done 2026-12-21 (team virtsy): per-view element drawings are wired into the import (read.ts and the Rust buil… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 236 | 34 | 138 | 41 | 23 | 14% | 73% | 2026-12-14 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 202 | 11 | 154 | 18 | 19 | 5% | 82% | 2026-12-08 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Searched 2026-12-07: every VIE… |
@@ -64,9 +64,9 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-07 | Arcs: no arc's end point meets a line or text in its file (0 of 44), so the sweep and its direction are still… |
 | [Sweet Home 3D (.sh3d, .sh3f, .sh3p, .sh3t)](sh3d.md) | 49 | 2 | 29 | 13 | 5 | 4% | 63% | 2026-12-08 | Check the front outline on a picture: the sign of the front, a mirrored door, and a door whose front is not a… |
 | [Tekla Structures (.db1)](db1.md) | 39 | 4 | 15 | 2 | 18 | 10% | 49% | 2026-12-07 | Check the Renato model's members against its IFC export (Tekla writes one) for offsets, positions and the con… |
+| [Rodeo file (.rodeo)](rodeo.md) | 34 | 26 | 6 | 0 | 2 | 76% | 94% | 2026-12-07 | Add a 4 GB file to the check, written and read by range, so the ZIP64 lines are tested at the size they exist… |
 | [3ds Max (.max)](max.md) | 33 | 2 | 15 | 3 | 13 | 6% | 52% | 2026-12-07 | Find a public `.max` with an Editable Mesh, from 2008 to 2021, with a licence that allows a test file (CC0, C… |
 | [Cinema 4D (.c4d)](c4d.md) | 33 | 0 | 18 | 10 | 5 | 0% | 55% | 2026-12-07 | Resolve the `0x04` / `DD 02` array in the macaw (byte 14573975) and the unknown-tag stops: `local_thickness_s… |
-| [Rodeo file (.rodeo)](rodeo.md) | 33 | 26 | 5 | 0 | 2 | 79% | 94% | 2026-12-07 | Add a 4 GB file to the check, written and read by range, so the ZIP64 lines are tested at the size they exist… |
 | [CATIA (.CATPart, .CATProduct, .model)](catpart.md) | 32 | 0 | 7 | 3 | 22 | 0% | 22% | 2026-12-07 | Classify each of the fourteen public files by variant family (cadmpeg `catia.md` §8 to §11, and the FBB and E… |
 | [Maya (.ma, .mb)](mb.md) | 28 | 0 | 21 | 0 | 7 | 0% | 75% | 2026-12-07 | Verify rotation about a pivot, a non-default `.ro`, `.ra` and a joint chain's `.jo` against world positions M… |
 | [SolidWorks part (.sldprt)](sldprt.md) | 28 | 0 | 9 | 0 | 19 | 0% | 32% | 2026-12-07 | Test the implode streams (1997 to 2010) through the reader with a public sample, and record the result on the… |
@@ -107,7 +107,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [Autodesk FBX (.fbx)](fbx.md) | 92 | 32 | 40 | 4 | 16 | 35% | 78% | 2026-12-07 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
 | [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 92 | 13 | 67 | 1 | 11 | 14% | 87% | 2026-12-07 | Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves t… |
-| [glTF (.glb, .gltf)](glb.md) | 85 | 6 | 67 | 4 | 8 | 7% | 86% | 2026-12-08 | Carry a shared mesh's Object Info to its symbol placements (the "glTF material" and extras sets, now only on… |
+| [glTF (.glb, .gltf)](glb.md) | 86 | 6 | 68 | 4 | 8 | 7% | 86% | 2026-12-08 | Carry a shared mesh's Object Info to its symbol placements (the "glTF material" and extras sets, now only on… |
 | [Alembic (.abc)](abc.md) | 62 | 33 | 10 | 6 | 13 | 53% | 69% | 2026-12-07 | Read the first `uv` and `N` samples of a PolyMesh (`unity/cubes_normals.abc`, `unity/deformingSubdTest.abc`)… |
 | [Houdini geometry (.geo, .bgeo)](houdini.md) | 60 | 44 | 8 | 7 | 1 | 73% | 87% | 2026-12-07 | Find a public binary `.bgeo` from Houdini 17 to 22 (the 22.0 `hapi.geo` has only a text form in the samples),… |
 | [Collada (.dae)](dae.md) | 58 | 1 | 46 | 2 | 9 | 2% | 81% | 2026-12-08 | Settle the Illusoft transparency case: it needs a rendered reference (Blender's alpha is the other reading; t… |
@@ -118,7 +118,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [OGC 3D Tiles (.b3dm, .i3dm, .pnts, .cmpt, tileset.json)](3dtiles.md) | 41 | 17 | 10 | 4 | 10 | 41% | 66% | 2026-12-07 | Walk implicit tiling (`3DTILES_implicit_tiling`): fetch the 1.1 SparseImplicitOctree and SparseImplicitQuadtr… |
 | [AVEVA RVM plant model (.rvm, with its .att)](rvm.md) | 35 | 19 | 12 | 3 | 1 | 54% | 89% | 2026-12-07 | Find a licensed public RVM with a version 3 group, an OBST or INSU, a snout, a sphere or an elliptical dish,… |
 | [3MF (.3mf)](3mf.md) | 34 | 1 | 26 | 0 | 7 | 3% | 79% | 2026-12-07 | Read the slices (`/2D/…` parts, `slicestack` and `slice` polygons) and draw a sliced object from them, not fr… |
-| [PLY (.ply)](ply.md) | 32 | 7 | 18 | 4 | 3 | 22% | 78% | 2026-12-06 | Check a big-endian file from a scanner (the Stanford repository's) or from Blender's exporter, and move the b… |
+| [PLY (.ply)](ply.md) | 33 | 7 | 19 | 4 | 3 | 21% | 79% | 2026-12-06 | Check a big-endian file from a scanner (the Stanford repository's) or from Blender's exporter, and move the b… |
 | [DirectX mesh (.x)](x.md) | 27 | 16 | 6 | 4 | 1 | 59% | 81% | 2026-12-07 | Get a .x exported by a Direct3D tool (3ds Max, Blender's exporter, or the DirectX SDK samples) with a known l… |
 | [MagicaVoxel (.vox)](vox.md) | 26 | 18 | 4 | 3 | 1 | 69% | 85% | 2026-12-07 | Find a `.vox` with a rotated frame and check the centre rule and the rotation bytes against MagicaVoxel's own… |
 | [AC3D (.ac, .acc)](ac.md) | 25 | 14 | 5 | 6 | 0 | 56% | 76% | 2026-12-07 | Find an AC3D file with a rotated child object and check the rot row order against its picture. |
@@ -146,7 +146,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [ESRI Shapefile (.shp, .shx, .dbf, .prj)](shp.md) | 52 | 13 | 34 | 0 | 5 | 25% | 90% | 2026-12-07 | Find public samples for the lines still unchecked against a real file: a PolyLineZ, a MultiPointM, a `.dbt` m… |
 | [CityGML (.gml)](citygml.md) | 51 | 8 | 34 | 5 | 4 | 16% | 82% | 2026-12-07 | Cut openings that span several wall polygons: merge the coplanar polygons of one wall before cutting its hole… |
-| [LAS and LAZ (.las, .laz)](las.md) | 46 | 27 | 13 | 5 | 1 | 59% | 87% | 2026-12-07 | Decode the waveform LAZ items and the LASzip 1.x pointwise files, with a codec that does (laz-rs built to Web… |
+| [LAS and LAZ (.las, .laz)](las.md) | 50 | 28 | 15 | 5 | 2 | 56% | 86% | 2026-12-07 | Decode the waveform LAZ items and the LASzip 1.x pointwise files, with a codec that does (laz-rs built to Web… |
 | [E57 (.e57)](e57.md) | 30 | 21 | 4 | 5 | 0 | 70% | 83% | 2026-12-06 | Read `cartesianBounds` and skip scans or packets outside a requested window before decoding (line `cartesianB… |
 | [KML (.kml, .kmz)](kml.md) | 30 | 7 | 16 | 6 | 1 | 23% | 77% | 2026-12-06 | Write `innerBoundaryIs` for faces with holes, instead of splitting them into triangles. Moves the holes line'… |
 | [Esri Indexed 3D Scene Layer (.slpk)](i3s.md) | 29 | 9 | 8 | 3 | 9 | 31% | 59% | 2026-12-07 | Port the LEPCC decoder (Esri's LEPCC, `github.com/Esri/lepcc`, Apache-2.0 per its repository; save the licenc… |

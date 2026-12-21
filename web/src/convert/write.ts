@@ -195,8 +195,10 @@ async function model3dBytes(
   await parasolidFaces(doc, notes);
   // 2D linework goes to a Rhino file as curves and to a SketchUp file as edges; every other 3D format needs a solid or a mesh
   const flat = id === "3dm" || id === "skp" ? scene3d.flatOf(doc, set) : [];
-  const has3d = doc.model3d().some((m) => set.has(m.layerId) && m.triangles.length >= 9);
-  if (!has3d && flat.length === 0) throw new Error("there are no 3D objects on the design layers chosen");
+  // a point cloud goes to the formats that hold points (PLY, glTF, LAS), and only it to LAS
+  const clouds = id === "ply" || id === "glb" || id === "las" ? doc.pointClouds().some((c) => set.has(c.layerId)) : false;
+  const has3d = id !== "las" && doc.model3d().some((m) => set.has(m.layerId) && m.triangles.length >= 9);
+  if (!has3d && !clouds && flat.length === 0) throw new Error(id === "las" ? "there are no point clouds on the design layers chosen" : "there are no 3D objects on the design layers chosen");
 
   switch (id) {
     case "ifc": {
@@ -218,7 +220,11 @@ async function model3dBytes(
     }
     case "ply": {
       const { exportPly } = await withWasm(import("@rodeo.build/ply"), "ply");
-      return exportPly(scene3d.modelOf(doc, set), version as import("@rodeo.build/ply").PlyVersion | undefined);
+      return exportPly(scene3d.modelOf(doc, set, false, true), version as import("@rodeo.build/ply").PlyVersion | undefined);
+    }
+    case "las": {
+      const { exportLas } = await import("@rodeo.build/las");
+      return exportLas(scene3d.modelOf(doc, set, false, true));
     }
     case "3mf": {
       const { export3mf } = await withWasm(import("@rodeo.build/3mf"), "3mf");

@@ -55,6 +55,16 @@ export const RELEASES: readonly Release[] = [
     "solids",
   ),
   release(
+    "2026-12-21T17:40:00Z",
+    "point-clouds-whole",
+    "Point clouds come in whole",
+    `A laser scan comes in with every point, up to 40 million, in its own colours: each LAS class is one point cloud you select, move and hide as one object.
+- LAS, LAZ, E57, PLY, Rhino, Houdini, 3D Tiles and glTF points all come in this way, drawn in 3D and in plan.
+- Object Info colours a cloud by the scan, intensity, height or class, and sets its point size.
+- Export LAS writes them back at the scan's own coordinates. PLY and glTF exports take them too.`,
+    "scan",
+  ),
+  release(
     "2026-12-21T17:25:00Z",
     "account-corner",
     "Your picture stays in the corner",
