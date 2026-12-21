@@ -1680,23 +1680,38 @@ export function bodyAt(d: Uint8Array, p: number): Body {
   return { vertices, edges: ev, triangles: Uint32Array.from(tris), surfaces: Int32Array.from(triSurface), failed };
 }
 
-/** The body in a VBElem::BodyData payload: at byte 195 in every version seen, else looked for. */
+/**
+ * The body in a VBElem::BodyData payload: at byte 195 in Archicad 25 to 29, at 194 in 23, else looked for. A
+ * read at 195 that finds no vertices gives way to one at 194 that does: in 23, 195 starts inside the vertex count,
+ * and when the first vertex begins with zeros the counts there all read 0, an empty body.
+ */
 export function readBody(d: Uint8Array): Body {
+  let at195: Body | undefined;
+  let first: unknown;
   try {
-    return bodyAt(d, 195);
-  } catch (first) {
-    for (let p = 60; p < Math.min(d.length - 8, 600); p++) {
-      if (p === 195) continue;
-      const n = u32(d, p);
-      if (n < 3 || n > 1e6 || p + 4 + 24 * n > d.length) continue;
-      try {
-        return bodyAt(d, p);
-      } catch {
-        // keep looking
-      }
-    }
-    throw first;
+    at195 = bodyAt(d, 195);
+    if (at195.vertices.length > 0) return at195;
+  } catch (e) {
+    first = e;
   }
+  try {
+    const at194 = bodyAt(d, 194);
+    if (at194.vertices.length > 0) return at194;
+  } catch {
+    // not here either
+  }
+  if (at195 !== undefined) return at195;
+  for (let p = 60; p < Math.min(d.length - 8, 600); p++) {
+    if (p === 194 || p === 195) continue;
+    const n = u32(d, p);
+    if (n < 3 || n > 1e6 || p + 4 + 24 * n > d.length) continue;
+    try {
+      return bodyAt(d, p);
+    } catch {
+      // keep looking
+    }
+  }
+  throw first;
 }
 
 export function readMorph(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Morph {

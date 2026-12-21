@@ -603,27 +603,33 @@ pub fn body_at(d: &[u8], p: i64) -> R<Body> {
     Ok(Body { vertices, edges: ev, triangles: tris, surfaces: tri_surface, failed })
 }
 
-/// The body in a VBElem::BodyData payload: at byte 195 in every version seen, else looked for (readBody).
+/// The body in a VBElem::BodyData payload: at byte 195 in Archicad 25 to 29, at 194 in 23, else looked for
+/// (readBody). A read at 195 that finds no vertices gives way to one at 194 that does: in 23, 195 starts inside the
+/// vertex count, and when the first vertex begins with zeros the counts there all read 0, an empty body.
 pub fn read_body(d: &[u8]) -> R<Body> {
-    match body_at(d, 195) {
-        Ok(b) => Ok(b),
-        Err(first) => {
-            let upper = (d.len() as i64 - 8).min(600);
-            for p in 60..upper {
-                if p == 195 {
-                    continue;
-                }
-                let n = u32(d, p) as i64;
-                if n < 3 || n > 1_000_000 || p + 4 + 24 * n > d.len() as i64 {
-                    continue;
-                }
-                if let Ok(b) = body_at(d, p) {
-                    return Ok(b);
-                }
-            }
-            Err(first)
+    let nonempty_at_194 = || body_at(d, 194).ok().filter(|b| !b.vertices.is_empty());
+    let first = match body_at(d, 195) {
+        Ok(b) if !b.vertices.is_empty() => return Ok(b),
+        Ok(b) => return Ok(nonempty_at_194().unwrap_or(b)),
+        Err(e) => e,
+    };
+    if let Some(b) = nonempty_at_194() {
+        return Ok(b);
+    }
+    let upper = (d.len() as i64 - 8).min(600);
+    for p in 60..upper {
+        if p == 194 || p == 195 {
+            continue;
+        }
+        let n = u32(d, p) as i64;
+        if n < 3 || n > 1_000_000 || p + 4 + 24 * n > d.len() as i64 {
+            continue;
+        }
+        if let Ok(b) = body_at(d, p) {
+            return Ok(b);
         }
     }
+    Err(first)
 }
 
 /// A morph (readMorph): its placement, its body's vertices placed (positions), edges and triangles.
