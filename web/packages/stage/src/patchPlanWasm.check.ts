@@ -222,6 +222,12 @@ function timeIt(label: string, run: () => void, reps: number): void {
   timeIt("conflicts 2,000 instruments, TypeScript", () => conflictsTs(big), 20);
   timeIt("conflicts 2,000 instruments, module", () => conflicts(big), 20);
   timeIt("universeMap 2,000 instruments, module", () => universeMap(big), 20);
+  const chEach = { start: 1, by: "each" as const };
+  const chPurpose = { start: 1, by: "purpose" as const };
+  timeIt("numberChannels each, 2,000 instruments, TypeScript", () => numberChannelsTs(big, chEach), 20);
+  timeIt("numberChannels each, 2,000 instruments, module", () => numberChannels(big, chEach), 20);
+  timeIt("numberChannels purpose, 2,000 instruments, TypeScript", () => numberChannelsTs(big, chPurpose), 20);
+  timeIt("numberChannels purpose, 2,000 instruments, module", () => numberChannels(big, chPurpose), 20);
   timeIt("numberUnits 2,000 instruments, TypeScript", () => numberUnitsTs(big, { x: 0, y: 0, upDeg: 90 }, { start: 1 }), 20);
   timeIt("numberUnits 2,000 instruments, module", () => numberUnits(big, { x: 0, y: 0, upDeg: 90 }, { start: 1 }), 20);
 }

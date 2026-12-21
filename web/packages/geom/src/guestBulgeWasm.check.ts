@@ -8,7 +8,6 @@
 // `npx tsx scripts/rust.ts check` makes sure geom.wasm was built from the Rust as it is.
 
 import { readFileSync } from "node:fs";
-import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { bulgedVertices, bulgedVerticesTs, type V3 } from "./guestBulge.ts";
 
@@ -28,20 +27,21 @@ await wasm.use(bytes);
 check(wasm.inUse(), "geom.wasm starts");
 console.log(`geom.wasm starts (${bytes.length.toLocaleString("en")} bytes)`);
 
-const callWasm = wasm as unknown as { call: (op: number, input: unknown) => unknown };
-const realCall = wasm.call.bind(wasm);
+// The routed call is the fast lane (wasm.fastInto, op 6401): strict while checking, so a module that fails is seen here.
+const fastWasm = wasm as unknown as { fastInto: (op: number, input: unknown, out: Float64Array) => number };
+const realFastInto = wasm.fastInto.bind(wasm);
 let moduleCalls = 0;
 let handOffs = 0;
 let strictOn = true;
-callWasm.call = (op: number, input: unknown): unknown => {
+fastWasm.fastInto = (op: number, input: unknown, out: Float64Array): number => {
   if (op === 6401) {
     moduleCalls++;
-    if (strictOn) return wasm.strict(op, input);
-    const r = realCall(op, input);
-    if (r === NO_WASM) handOffs++;
+    if (strictOn) return realFastInto(op, input as Float64Array, out, true);
+    const r = realFastInto(op, input as Float64Array, out);
+    if (r < 0) handOffs++;
     return r;
   }
-  return realCall(op, input);
+  return realFastInto(op, input as Float64Array, out);
 };
 
 function prng(seed: number): () => number {

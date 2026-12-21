@@ -26,11 +26,14 @@ and the guest document's bulge vertices. Start with selection (every pick) and t
 
 ## Weak points
 
-- Guest bulges (bulgedVertices, op 6401): one 2,000-vertex polyline, bare harness 2026-12-21: routed 92 µs against TypeScript 51 to 60
-  (was 0.261 ms against 0.221 in the check; the check's timer reads 0.306 against 0.238 on the same run). Its module loop now writes
-  by index (the pushes cost a capacity check each, as in render's gatherCorners). Tried and reverted: each edge's Math.hypot made in
-  TypeScript and passed in (108 µs, worse: the extra array and TypeScript's own loop cost more than the module's engine call, which
-  is not the cost). Open: the copies of the points and bulges in and the 6,000-number answer out; not profiled further.
+- Guest bulges (bulgedVertices, op 6401, now on the fast lane: geom guest_bulge.rs `fast`, 2026-12-21): one 2,000-vertex polyline,
+  interleaved best of 9 runs of 100 calls, the machine under load: routed 1.05 to 1.23 TypeScript (was 92 against 51 to 60 µs, 1.9 times).
+  What changed: the points and bulges go into a kept array, the TypeScript passes each bulged edge's length (its Math.hypot, the same
+  value, so the module asks the engine for none), the module writes the answer by index into a kept answer as x y kind triples, and
+  TypeScript reads it. A try with the module computing the lengths (through its engine import) was 36 µs of module time against 12 for
+  the loop alone. Measured parts: the module's loop about 5 ns a vertex (11 µs for 2,000 with no bulges), the TypeScript's hypot for the
+  667 bulged edges about 12 µs (both bodies pay it), the 2,667 point objects both bodies build. Checks: guestBulgeWasm.check.ts (4,000
+  polylines, 0 differences), guestDoc.check.ts (40 checks). Chromium 156 (scripts/wasm-browser-bench, the judge for maths-heavy weak points): routed 57.5 µs against TypeScript 37.5 to 45 (ratio 1.3 to 1.5; 0 differences of 2,667). Open: the module's loop and the answer copies (the hypot is TypeScript's now), not profiled further.
 
 ## Resolved weak points
 

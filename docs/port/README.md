@@ -70,7 +70,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Render, movies and pictures](render.md) | 14 | 11 | 0 | 0 | 0 | 3 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Site, terrain and site context](site.md) | 8 | 6 | 0 | 0 | 0 | 2 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 20 | 0 | 0 | 0 | 2 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
-| [Theatre and events](theatre.md) | 46 | 30 | 0 | 0 | 0 | 16 | 100% | 7 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Theatre and events](theatre.md) | 46 | 30 | 0 | 0 | 0 | 16 | 100% | 5 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [2D drawing tools](tools2d.md) | 53 | 47 | 0 | 0 | 0 | 6 | 100% | 3 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [3D modelling tools](tools3d.md) | 17 | 16 | 0 | 0 | 0 | 1 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Interface (stays TypeScript)](ui.md) | 12 | 0 | 0 | 0 | 0 | 12 | — |  |  |  |

@@ -175,24 +175,33 @@ export function hitEquipmentTs(items: readonly PlannedItem[], p: Point2): number
 }
 
 /** Each item's outline in plan: the four corners, front-left first, from its pose and its width and depth. */
+// outlinesOf's kept input and answer (made again only when the item count changes): the fast lane writes into them
+let OUTLINES_IN = new Float64Array(0);
+let OUTLINES_OUT = new Float64Array(0);
+
 export function outlinesOf(items: readonly PlannedItem[]): Point2[][] {
-  const table = new Float64Array(6 * items.length);
-  for (let k = 0; k < items.length; k++) {
+  const n = items.length;
+  if (OUTLINES_IN.length !== 6 * n) OUTLINES_IN = new Float64Array(6 * n);
+  if (OUTLINES_OUT.length !== 8 * n) OUTLINES_OUT = new Float64Array(8 * n);
+  const table = OUTLINES_IN;
+  // each item's placement, the cosine and sine of its angle (the same Math calls toWorldPlan makes), its width and depth
+  for (let k = 0; k < n; k++) {
     const i = items[k]!;
     const at = 6 * k;
+    const t = (i.angle * Math.PI) / 180;
     table[at] = i.at.x;
     table[at + 1] = i.at.y;
-    table[at + 2] = i.angle;
-    table[at + 3] = i.width;
-    table[at + 4] = i.depth;
-    table[at + 5] = i.frame ? 1 : 0;
+    table[at + 2] = Math.cos(t);
+    table[at + 3] = Math.sin(t);
+    table[at + 4] = i.width;
+    table[at + 5] = i.depth;
   }
-  const got = wasm.call(5703, [table]);
-  if (got === NO_WASM) return outlinesOfTs(items);
+  const k0 = wasm.fastInto(5703, table, OUTLINES_OUT);
+  if (k0 < 0) return outlinesOfTs(items);
   // the answer's eight numbers a piece, read straight into its four corners (no corner list made in between)
-  const f = got as Float64Array;
-  const out: Point2[][] = new Array(items.length);
-  for (let k = 0; k < items.length; k++) {
+  const f = OUTLINES_OUT;
+  const out: Point2[][] = new Array(n);
+  for (let k = 0; k < n; k++) {
     const o = 8 * k;
     out[k] = [
       { x: f[o]!, y: f[o + 1]! },

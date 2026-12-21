@@ -59,6 +59,13 @@ wasm.fastNumber = (op, input, strict) => {
   if (got !== NO_WASM) moduleAnswers.set(op, (moduleAnswers.get(op) ?? 0) + 1);
   return got;
 };
+// and the fast lane's answers written into a kept array (ringsOf's outline, op 5703)
+const routedFastInto = wasm.fastInto;
+wasm.fastInto = (op, input, out, strict) => {
+  const got = routedFastInto(op, input, out, strict);
+  if (got >= 0) moduleAnswers.set(op, (moduleAnswers.get(op) ?? 0) + 1);
+  return got;
+};
 
 let failures = 0;
 let compared = 0;
