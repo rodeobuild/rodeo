@@ -11,7 +11,7 @@
 //!        a result polygon with its holes joined in (joinHoles), repeats dropped (dropRepeats).
 //!        An error of polygon-clipping is the error (thrown as an Error with the same message).
 
-use rodeo_format::js;
+use crate::join_holes::join_holes;
 use rodeo_format::polyclip::{self, MultiPoly, Pair, Ring};
 use rodeo_format::Value;
 
@@ -44,98 +44,6 @@ fn drop_repeats(pts: &[Pair]) -> Vec<Pair> {
         out.pop();
     }
     out
-}
-
-fn dist(a: Pair, b: Pair) -> f64 {
-    js::hypot(&[a[0] - b[0], a[1] - b[1]])
-}
-
-/// Which side of the line from a to b the point p is on: 1 left, -1 right, 0 on it.
-fn side_of(a: Pair, b: Pair, p: Pair) -> i32 {
-    let cross = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
-    if cross > EPS {
-        1
-    } else if cross < -EPS {
-        -1
-    } else {
-        0
-    }
-}
-
-/// True when p lies in the box of segment ab (js::min and js::max, so NaN is as in JavaScript).
-fn within(a: Pair, b: Pair, p: Pair) -> bool {
-    p[0] >= js::min(a[0], b[0]) - EPS
-        && p[0] <= js::max(a[0], b[0]) + EPS
-        && p[1] >= js::min(a[1], b[1]) - EPS
-        && p[1] <= js::max(a[1], b[1]) + EPS
-}
-
-/// True when segments ab and cd meet, touching included.
-fn meets(a: Pair, b: Pair, c: Pair, d: Pair) -> bool {
-    let d1 = side_of(c, d, a);
-    let d2 = side_of(c, d, b);
-    let d3 = side_of(a, b, c);
-    let d4 = side_of(a, b, d);
-    if d1 * d2 < 0 && d3 * d4 < 0 {
-        return true;
-    }
-    (d1 == 0 && within(c, d, a))
-        || (d2 == 0 && within(c, d, b))
-        || (d3 == 0 && within(a, b, c))
-        || (d4 == 0 && within(a, b, d))
-}
-
-/// The ring vertex the hole's bridge goes to: the nearest one the segment from m reaches without crossing an edge.
-fn bridge_from(ring: &[Pair], hole: &[Pair], m: Pair) -> usize {
-    let mut edges: Vec<(Pair, Pair)> = Vec::with_capacity(ring.len() + hole.len());
-    for pts in [ring, hole] {
-        for i in 0..pts.len() {
-            edges.push((pts[i], pts[(i + 1) % pts.len()]));
-        }
-    }
-    let mut order: Vec<usize> = (0..ring.len()).collect();
-    js::sort_by(&mut order, |&i, &j| dist(ring[i], m) - dist(ring[j], m));
-    for &i in &order {
-        let p = ring[i];
-        let clear = edges
-            .iter()
-            .all(|&(a, b)| same(a, p) || same(b, p) || same(a, m) || same(b, m) || !meets(m, p, a, b));
-        if clear {
-            return i;
-        }
-    }
-    order[0]
-}
-
-/// joinHoles: each hole bridged in from its leftmost vertex, the holes taken rightmost first.
-fn join_holes(outer: &[Pair], holes: &[Vec<Pair>]) -> Vec<Pair> {
-    let mut ring: Vec<Pair> = outer.to_vec();
-    let mut pending: Vec<&Vec<Pair>> = holes.iter().filter(|h| h.len() >= 3).collect();
-    js::sort_by(&mut pending, |a, b| max_x(b) - max_x(a));
-    for hole in pending {
-        let mut m = 0usize;
-        for i in 1..hole.len() {
-            if hole[i][0] < hole[m][0] {
-                m = i;
-            }
-        }
-        let at = bridge_from(&ring, hole, hole[m]);
-        let mut loop_pts: Vec<Pair> = Vec::with_capacity(hole.len() + 1);
-        loop_pts.extend_from_slice(&hole[m..]);
-        loop_pts.extend_from_slice(&hole[..m]);
-        loop_pts.push(hole[m]);
-        let mut next: Vec<Pair> = Vec::with_capacity(ring.len() + loop_pts.len() + 1);
-        next.extend_from_slice(&ring[..=at]);
-        next.extend_from_slice(&loop_pts);
-        next.push(ring[at]);
-        next.extend_from_slice(&ring[at + 1..]);
-        ring = next;
-    }
-    ring
-}
-
-fn max_x(pts: &[Pair]) -> f64 {
-    js::max_of(&pts.iter().map(|p| p[0]).collect::<Vec<f64>>())
 }
 
 /// The shapes of a polygon-clipping answer: each polygon's outer ring with its holes joined (resultShapes).
