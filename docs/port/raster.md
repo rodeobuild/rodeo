@@ -1,6 +1,6 @@
 # Pixel editing (raster)
 
-Claimed by: the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines)
+Claimed by: the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines). Its lane has been idle since 2026-12-20 with two unpushed commits (raster/rust/src/colour.rs, mask.rs and select/ops.ts). The last five lines (Colour modes, Pixel selection tools, Scripted pixel steps, Retouch and heal, Perspective crop) are also taken by the filter team rasterG (2026-12-21, new files only: rust/src/mode.rs and the rest, modules 36 to 40) and by the port-ledger session 2026-12-21, while that lane was idle.
 Paths: `web/src/app/raster`
 Crates: raster (op 1906 is render layers' unpremultiply, from the editor port; other numbers belong to the raster lane).
 Filters (blur, noise, pixelate, stylize, distort, other) taken by the port-ledger session 2026-12-21 while the lane was idle; the other lines stay the lane's.
