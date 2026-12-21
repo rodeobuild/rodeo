@@ -20,7 +20,8 @@ import { pageMapWorld, type PageMap } from "@rodeo.build/pdf/pageWorld";
 // the filled rings as polygons with their holes joined in (pdf.wasm's operation 261 when in use)
 import { fillShapesFirst as fillShapes } from "@rodeo.build/pdf/fillShapes";
 import { type MeshFile, type MeshTree, type MeshTreeNode, shapeOnLayer } from "@rodeo.build/vwx/meshFile";
-import { type FlatFaces, type MeshPart, treeFaces, treeLines, faceCount } from "@rodeo.build/format";
+import { type FlatFaces, type MeshPart, faceCount } from "@rodeo.build/format";
+import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
 
 const MM_PER_PT = 25.4 / 72;
 /** Pen weights are in mils, a thousandth of an inch: per millimetre and per point. */
@@ -507,8 +508,8 @@ function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp:
 /** A tree model (a SketchUp file's components): each container in millimetres, its tags as classes, its symbols and instances. Null when there is nothing to place. */
 function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boolean, none: number, scale: number): { model: MeshModel; faces: number; twoD: number } | null {
   const mm = model.frame?.mm ?? 1;
-  const faces = treeFaces(tree);
-  const loose = treeLines(tree);
+  const faces = treeFacesRouted(tree);
+  const loose = treeLinesRouted(tree);
   if (faces === 0 && loose.lines === 0 && loose.points === 0 && loose.shapes === 0) return null;
   // a SketchUp part is a tag's and material's faces, not an object of the file's, so its meshes are left unnamed where the caller says
   const nameParts = named && treeNodes(tree).reduce((k, n) => k + n.parts.length, 0) <= MAX_NAMED;

@@ -37,7 +37,8 @@ import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
-import { decodeText as objText, treeFaces, treeLines, type MeshPart, type MeshTexture, type MeshView, uvsOfPart } from "@rodeo.build/format";
+import { decodeText as objText, type MeshPart, type MeshTexture, type MeshView, uvsOfPart } from "@rodeo.build/format";
+import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
 import type { Read3dmStep } from "@rodeo.build/rhino/read";
@@ -1041,8 +1042,8 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
  */
 async function importTree(file: File, format: Format, model: MeshFile, tree: MeshTree, layerId: string, scene: Scene, view: View, c: ImportCard): Promise<void> {
   const mm = model.frame?.mm ?? 1;
-  const faces = treeFaces(tree);
-  const loose = treeLines(tree);
+  const faces = treeFacesRouted(tree);
+  const loose = treeLinesRouted(tree);
   if (faces === 0 && loose.lines === 0 && loose.points === 0 && loose.shapes === 0 && !model.lights?.length) {
     toast(`Nothing to import in ${file.name}${leftOutOf(model.skipped)}.`, "info");
     fileIn(file, file.name, `nothing to import${leftOutOf(model.skipped)}`);

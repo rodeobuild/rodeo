@@ -230,6 +230,23 @@ export function drawingToGeoMany(g: Georef, pts: readonly Pt[]): LatLon[] {
   return res;
 }
 
+/**
+ * drawingToGeo for x, y pairs in a flat array, one call (op 2008), as lat, lon pairs out: the form kml's corners use
+ * (kml's placeFlat). Without the module each pair goes through drawingToGeoTs.
+ */
+export function drawingToGeoFlat(g: Georef, xy: Float64Array): Float64Array {
+  if (xy.length === 0) return new Float64Array(0);
+  const out = wasm.call(2008, [flatGeo(g), xy]);
+  if (out !== NO_WASM) return out as Float64Array;
+  const res = new Float64Array(xy.length);
+  for (let i = 0; i < xy.length; i += 2) {
+    const p = drawingToGeoTs(g, { x: xy[i]!, y: xy[i + 1]! });
+    res[i] = p.lat;
+    res[i + 1] = p.lon;
+  }
+  return res;
+}
+
 /** geoToDrawing for many places at once. */
 export function geoToDrawingMany(g: Georef, places: readonly LatLon[]): Pt[] {
   const out = wasm.call(2009, [flatGeo(g), Float64Array.from(places.flatMap((p) => [p.lat, p.lon]))]);
