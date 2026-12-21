@@ -168,6 +168,7 @@ import { SIMPLIFIABLE, simplifiedRecord } from "./simplify.ts";
 import { SOURCE_TOLERANCE, type SourcePoly, sourceDataProblems } from "./sourceData.ts";
 import { intersectMeshes, MAX_CSG_TRIANGLES, subtractMeshes } from "./csg.ts";
 import { facesOf } from "./faces3d.ts";
+import { wallCrossing, wallTeeAt } from "./wallJoin.ts";
 import { deviceLightValues, isLightingDevice, readDeviceLight } from "./lightingDevice.ts";
 import { isPathGroup, isProfileGroup, mappingBox, objectTriangles, writeLight } from "./model3d.ts";
 import { meshTriangleCount, simplifiedMesh } from "./meshSimplify.ts";
@@ -3535,16 +3536,10 @@ export class Session implements EditSession {
     const lb = b.type === WALL ? wallPlan(b) : null;
     if (!la || !lb) throw new Error("only straight walls can be joined");
     if (a.parent !== b.parent) throw new Error("walls on different layers or in different groups can't be joined");
-    // where the lines cross, as far along each from its start
-    const sin = la.u.x * lb.u.y - la.u.y * lb.u.x;
+    // where the lines cross, as far along each from its start, the end of each that goes, and the point a is trimmed to (wallJoin.ts)
+    const cross = wallCrossing(la, lb, picks.first, picks.second);
+    const { sin, ta, tb } = cross;
     if (Math.abs(sin) < 1e-9) throw new Error("those walls run side by side and never meet");
-    const ta = ((lb.start.x - la.start.x) * lb.u.y - (lb.start.y - la.start.y) * lb.u.x) / sin;
-    const tb = ((lb.start.x - la.start.x) * la.u.y - (lb.start.y - la.start.y) * la.u.x) / sin;
-    // the end that goes: past an end, that one; across the wall, the one away from the part clicked (else the shorter part's)
-    const going = (l: typeof la, t: number, pick: Pt | undefined): WallEnd => {
-      if (t <= 0 || t >= l.length || !pick) return t <= l.length / 2 ? "start" : "end";
-      return (pick.x - l.start.x) * l.u.x + (pick.y - l.start.y) * l.u.y < t ? "end" : "start";
-    };
     if (kind === "no-trim") {
       // nothing is cut back: a wall running past the crossing stays whole and the other runs into its side
       const past = (l: typeof la, t: number): boolean => t > WALL_END_TOLERANCE && t < l.length - WALL_END_TOLERANCE;
@@ -3569,12 +3564,12 @@ export class Session implements EditSession {
       });
       return;
     }
-    const ea = going(la, ta, picks.first);
+    const ea = cross.ea;
     if (this.wallEndMeets(a, ea, b)) throw new Error("that end of the first wall meets another wall already");
     if (kind === "L") {
-      const eb = going(lb, tb, picks.second);
+      const eb = cross.eb;
       if (this.wallEndMeets(b, eb, a)) throw new Error("that end of the second wall meets another wall already");
-      const at = { x: la.start.x + la.u.x * ta, y: la.start.y + la.u.y * ta };
+      const at = cross.at;
       const na: WallLine = { start: la.start, end: la.end, [ea]: at };
       const nb: WallLine = { start: lb.start, end: lb.end, [eb]: at };
       if (!(pointGap(na.start, na.end) > 1 && pointGap(nb.start, nb.end) > 1)) throw new Error("that would leave nothing of a wall");
@@ -3598,14 +3593,10 @@ export class Session implements EditSession {
     const lb = wallPlan(b)!;
     if (Math.abs(la.u.x * lb.u.y - la.u.y * lb.u.x) < MIN_TEE_SINE) throw new Error("a wall meeting another's side runs into it at 15° or more");
     const nf = { x: -lb.u.y, y: lb.u.x };
-    const across = (q: Pt): number => (q.x - lb.start.x) * nf.x + (q.y - lb.start.y) * nf.y;
-    const rest = across(ea === "start" ? la.end : la.start);
+    // where the first wall meets the second's face and the numbers round it (wallJoin.ts)
+    const tee = wallTeeAt(la, lb, ea);
+    const { rest, dot, at, along } = tee;
     if (rest >= lb.lo && rest <= lb.hi) throw new Error("the first wall's other end lies within the second wall");
-    const face = rest > lb.hi ? lb.hi : lb.lo;
-    const dot = la.u.x * nf.x + la.u.y * nf.y;
-    const t = (face - across(la.start)) / dot;
-    const at = { x: la.start.x + la.u.x * t, y: la.start.y + la.u.y * t };
-    const along = (at.x - lb.start.x) * lb.u.x + (at.y - lb.start.y) * lb.u.y;
     if (!(along > WALL_END_TOLERANCE && along < lb.length - WALL_END_TOLERANCE)) throw new Error("the first wall would meet the second past its end: join them at a corner (L)");
     const na: WallLine = { start: la.start, end: la.end, [ea]: at };
     if (!(pointGap(na.start, na.end) > 1)) throw new Error("that would leave nothing of the first wall");
