@@ -170,10 +170,20 @@ function writeViews(
   const gradients = new Map<string, number>();
   s.batch(() => {
     for (const view of views) {
-      let name = view.name;
-      for (let n = 2; taken.has(name); n++) name = `${view.name} (${n})`;
-      taken.add(name);
-      const layer = s.createLayer(name, view.sheet ? "sheet" : "design", view.sheet ? 1 : scale);
+      // a layer's name can't be any name the drawing uses (a class, a symbol, a saved view), not only another layer's: a
+      // view named like a story's class ("First Floor") is refused, so it takes the next " (n)" free
+      let created: string | null = null;
+      for (let n = 1; created === null; n++) {
+        const name = n === 1 ? view.name : `${view.name} (${n})`;
+        if (taken.has(name)) continue;
+        try {
+          created = s.createLayer(name, view.sheet ? "sheet" : "design", view.sheet ? 1 : scale);
+        } catch (err) {
+          if (n > 1000 || !/already (used|a layer name)/.test(String(err))) throw err;
+        }
+        taken.add(name);
+      }
+      const layer: string = created;
       // the model stays in view; a detail or section is there to turn on
       if (!view.sheet) s.setLayerVisibility(layer, "hidden");
       // the view's items in drawing order (@rodeo.build/archicad/building sorts them): a run is consecutive items of one
