@@ -67,6 +67,7 @@ pub mod section_frame;
 pub mod sun_section;
 pub mod tide_label;
 pub mod tide_shore;
+pub mod tide_extremes;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -124,6 +125,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         40 => ground_hatch::call(own, &input),
         41 => tide_label::call(own, &input),
         42 => tide_shore::call(own, &input),
+        43 => tide_extremes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

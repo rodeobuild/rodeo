@@ -1659,6 +1659,9 @@ tideForces.ts's `label` (its clearOf and insideSea) moved to `site/src/studies/t
 ### Studies: the tide levels' shore (site module 42, op 4201, team site, 2026-12-21)
 The shore of Tide Levels (the profile in metres, its scales and exaggeration, and the outlines of the two water bands and the sea, on paper) moved to `site/src/studies/tideShore.ts`: `shoreFrame` routes to `site/rust/src/tide_shore.rs`, `shoreFrameTs` is its body. Check: `site/src/studies/tideShoreWasm.check.ts`, 1,500 shores (three kinds, slopes, crest settings, sizes, small and large ranges), 61,408 values compared with Object.is, 0 differences. The kind's level names, zones, figure and words stay in TypeScript (as in the earlier study kinds).
 
+### Studies: the springs and neaps of a tide span (site module 43, op 4301, team site, 2026-12-21)
+springsAndNeaps (tideChart.ts) moved to `site/src/studies/tideExtremes.ts`, routed to `site/rust/src/tide_extremes.rs`. Check: `site/src/studies/tideExtremesWasm.check.ts`, 1,505 spans (alternating, runs of one kind, none, one water, two waters), 51,666 values compared, 0 differences. Weak point: the module is about ten times slower on a month of waters (0.0091 ms against 0.0009), because three arrays are built and the answer rebuilt per span.
+
 ## Theatre scenes: scene transitions (team U, 2026-12-20; stage module 53, ops 5301 to 5308)
 
 `transitions.ts` moved into `stage/src/transitions.ts` (the whole file, with its `...Ts` bodies). The editor's

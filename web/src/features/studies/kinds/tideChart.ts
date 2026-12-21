@@ -12,6 +12,7 @@ import { placeFields, placeOf, type BuildContext, type FieldDef, type StudyKind,
 import { axes, clock, dateLabel, dateShort, finish, heavier, instant, localParts, moonDisc, placeLabel, plot, zoneLabel, type Plot, type Tick } from "@rodeo.build/site/kit";
 import { defaultMeanLevel, tideHeightMany, tideLevels, tideTurns, type TideModel, type TideTurn } from "@rodeo.build/astro/tide";
 import { curveXY, heightRange as heightRangeOf } from "@rodeo.build/site/tideSeries";
+import { springsAndNeaps } from "@rodeo.build/site/studies/tideExtremes";
 
 const DAY_MS = 86_400_000;
 /** Points in one run of the curve. 148, so a run's fill (its points and two bottom corners) stays within 150. */
@@ -84,34 +85,8 @@ export function spanTurns(from: number, days: number, latitude: number, longitud
   return tideTurns(from, from + days * DAY_MS, latitude, longitude, m);
 }
 
-/**
- * The springs and the neaps of a span: the high water of the widest tide and of the narrowest tide
- * in each spring-neap swing, at least four days apart. A tide's range runs from its high water to
- * the low water after it.
- */
-export function springsAndNeaps(turns: readonly TideTurn[]): { springs: TideTurn[]; neaps: TideTurn[] } {
-  const rows: { turn: TideTurn; range: number }[] = [];
-  turns.forEach((t, i) => {
-    const next = turns[i + 1];
-    if (t.kind === "high" && next && next.kind === "low") rows.push({ turn: t, range: t.height - next.height });
-  });
-  // a local extreme is the widest (sign 1) or narrowest (sign -1) of the tides within about 3.5 days
-  const W = 7;
-  const extremes = (sign: 1 | -1): TideTurn[] => {
-    const found: { turn: TideTurn; range: number }[] = [];
-    rows.forEach((r, i) => {
-      for (let j = Math.max(0, i - W); j <= Math.min(rows.length - 1, i + W); j++) {
-        if (j !== i && sign * (rows[j].range - r.range) > 0) return;
-      }
-      const last = found[found.length - 1];
-      if (last && r.turn.ms - last.turn.ms < 4 * DAY_MS) {
-        if (sign * (r.range - last.range) > 0) found[found.length - 1] = r;
-      } else found.push(r);
-    });
-    return found.map((f) => f.turn);
-  };
-  return { springs: extremes(1), neaps: extremes(-1) };
-}
+/** The springs and neaps of a span (the package routes them to site.wasm; see studies/tideExtremes.ts). */
+export { springsAndNeaps };
 
 /** Heights pushed apart, top down, so that no two are nearer than `gap`. */
 function spreadY(ys: readonly number[], gap: number): number[] {
