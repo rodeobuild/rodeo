@@ -56,6 +56,7 @@ pub mod shadow_plan;
 pub mod sun_chart;
 pub mod sun_path;
 pub mod moon_cycle;
+pub mod moon_year;
 pub mod stake_shapes;
 pub mod terrain;
 pub mod terrain_chain;
@@ -140,6 +141,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         46 => sun_chart::call(own, &input),
         47 => sun_path::call(own, &input),
         48 => moon_cycle::call(own, &input),
+        49 => moon_year::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -7,6 +7,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { apsides, daysInMonth, moonPassage, moonPosition, moonPositionMany, phaseEvents } from "@rodeo.build/astro/astro";
 import { noonAltitudes } from "@rodeo.build/site/daylight";
+import { yearFrame } from "@rodeo.build/site/studies/moonYear";
 import { startSiteWasm } from "../../../app/siteWasm.ts";
 import { circle, fill, line, pen, polygon, polyline, pt, text, textWidth, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
@@ -109,7 +110,29 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const lowTop = -gap;
   const lowBottom = lowTop - LH;
   const low = plot(0, lowBottom, W, lowTop, 0, days, 355_000, 408_000);
-  const x = (ms: number): number => up.x(dayOf(ms));
+  // the year's curves, points and anchors in one call (site.wasm, or its TypeScript): the sun's noon curve, the full moons, the
+  // distance curve and the apsides when the lower chart is drawn, the new moons along the base, and the month names
+  const fulls = fullMoonsOfYear(year, lat, lon, zone);
+  const step = 12 * HOUR_MS;
+  const distTimes = distance ? Array.from({ length: Math.round((end - start) / step) + 1 }, (_, i) => start + i * step) : [];
+  const places = distance ? moonPositionMany(distTimes) : [];
+  const geo = yearFrame({
+    w: W,
+    h: H,
+    lowTop,
+    lowBottom,
+    start,
+    end,
+    mark: instant({ year, month: date.month, day: Math.min(date.day, daysInMonth(year, date.month)) }, 12, zone),
+    distance,
+    small: st.small,
+    sun: sunNoonAltitudes(year, lat, lon, zone, 5).map((s) => ({ ms: s.ms, altitude: s.altitude })),
+    fulls: fulls.map((f) => ({ ms: f.ms, altitude: f.altitude, km: f.km })),
+    dists: distTimes.map((ms, i) => ({ ms, km: places[i]!.km })),
+    aps: distance ? apsides(start, end).map((a) => ({ ms: a.ms, km: a.km })) : [],
+    news: quarterMoons(year, zone, 0).map((e) => e.ms),
+    months: Array.from({ length: 13 }, (_, m) => monthStart(m + 1)),
+  });
   const items: Item[] = [];
 
   // the upper chart's frame and height ticks, and the month boundaries on the bottom
@@ -122,19 +145,15 @@ function build(v: Values, ctx: BuildContext): Item[] {
   items.push(...axes(st, up, boundaries, heights, { y: "Height above the horizon" }));
 
   // the sun's noon height through the year, with a light wash under it
-  const wash = sunWash(year, lat, lon, zone, W);
-  items.push(polygon(wash.outline, { fill: fill(st.pal.warm, 0.35 * st.fills) }));
-  items.push(polyline(wash.curve, pen(st.pal.warm, 0.4 * st.weight)));
+  items.push(polygon([...geo.sunCurve, pt(W, 0), pt(0, 0)], { fill: fill(st.pal.warm, 0.35 * st.fills) }));
+  items.push(polyline(geo.sunCurve, pen(st.pal.warm, 0.4 * st.weight)));
 
   // the marked date, in this year (a 29 February in a year without one reads as the 28th)
-  const markDay = Math.min(date.day, daysInMonth(year, date.month));
-  const markX = x(instant({ year, month: date.month, day: markDay }, 12, zone));
-  items.push(line(pt(markX, H), pt(markX, distance ? lowBottom : 0), pen(st.pal.second, 0.3 * st.weight)));
+  items.push(line(pt(geo.markX, H), pt(geo.markX, distance ? lowBottom : 0), pen(st.pal.second, 0.3 * st.weight)));
 
   // the full moons: the discs joined up, their dates, and each one's altitude in scientific
-  const fulls = fullMoonsOfYear(year, lat, lon, zone);
   const rFull = 0.016 * W;
-  const tops = fulls.map((f) => pt(x(f.ms), up.y(f.altitude)));
+  const tops = geo.tops;
   if (tops.length > 1) items.push(polyline(tops, pen(st.pal.accent, 0.35 * st.weight)));
   // each date goes above or below its disc, the side it is in turn for and the other when that would
   // touch a date already placed; one that fits on neither side is left out
@@ -163,26 +182,22 @@ function build(v: Values, ctx: BuildContext): Item[] {
   // the new moons, dark, in a row along the base
   if (newMoons) {
     const rNew = 0.011 * W;
-    for (const e of quarterMoons(year, zone, 0)) items.push(...moonDisc(pt(x(e.ms), rNew * 1.2), rNew, 0, st));
+    for (const nx of geo.newX) items.push(...moonDisc(pt(nx, rNew * 1.2), rNew, 0, st));
   }
 
   // the lower chart: the distance through the year, its apsides, the full moons on it, the supermoons
   if (distance) {
     const distTicks: Tick[] = [360_000, 380_000, 400_000].map((at) => ({ at, major: true, label: st.numbers ? `${km(at)} km` : String(at / 1000) }));
     items.push(...axes(st, low, boundaries, distTicks, { y: st.numbers ? undefined : "Distance (1,000 km)" }));
-    const step = 12 * HOUR_MS;
-    const count = Math.round((end - start) / step);
-    const times = Array.from({ length: count + 1 }, (_, i) => start + i * step);
-    const places = moonPositionMany(times);
-    const curve: Pt[] = times.map((ms, i) => pt(x(ms), low.y(places[i].km)));
+    const curve: Pt[] = geo.distanceCurve;
     for (let i = 0; i < curve.length - 1; i += 149) items.push(polyline(curve.slice(i, i + 150), pen(st.pal.soft, 0.3 * st.weight)));
-    for (const a of apsides(start, end)) items.push(circle(pt(x(a.ms), low.y(a.km)), 0.006 * W, { fill: fill(st.pal.soft) }));
-    for (const f of fulls) {
-      const p = pt(x(f.ms), low.y(f.km));
+    for (const a of geo.apsides) items.push(circle(a, 0.006 * W, { fill: fill(st.pal.soft) }));
+    for (const f of geo.fullsLow) {
+      const p = f.at;
       items.push(...moonDisc(p, 0.011 * W, 180, st));
-      if (f.km < 361_000) {
+      if (f.supermoon) {
         items.push(circle(p, 0.02 * W, { pen: pen(st.pal.accent, 0.35 * st.weight) }));
-        if (st.labels) items.push(text(pt(p.x, p.y + 0.02 * W + st.small * 0.5), "Supermoon", st.small, st.pal.accent, { align: "centre", valign: "bottom" }));
+        if (st.labels) items.push(text(pt(p.x, f.nameY), "Supermoon", st.small, st.pal.accent, { align: "centre", valign: "bottom" }));
       }
     }
   }
@@ -191,8 +206,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const under = distance ? lowBottom : 0;
   if (st.labels) {
     for (let m = 1; m <= 12; m++) {
-      const mid = (monthStart(m) + monthStart(m + 1)) / 2;
-      items.push(text(pt(x(mid), under - st.text * 0.5 - st.small * 0.5), MONTHS_SHORT[m - 1], st.small, st.pal.soft, { align: "centre", valign: "top" }));
+      items.push(text(pt(geo.monthX[m - 1]!, under - st.text * 0.5 - st.small * 0.5), MONTHS_SHORT[m - 1], st.small, st.pal.soft, { align: "centre", valign: "top" }));
     }
   }
 
