@@ -206,3 +206,31 @@ export function unionOf(boxes: readonly Box[]): Box | null {
   const v = got as Float64Array;
   return { min: [v[0], v[1], v[2]], max: [v[3], v[4], v[5]] };
 }
+
+/**
+ * Each layer's triangles and box: the least and greatest over its meshes' extents (meshExtents' six numbers each), in
+ * the mesh order, with each layer's seven numbers (triangles, min, max) at 7 × its index. usd.wasm's operation 8 when in use.
+ */
+export function layerBoxes(extents: Float64Array, layerOf: Float64Array, tris: Float64Array, layers: number): Float64Array {
+  const got = wasm.call(8, [extents, layerOf, tris, layers]);
+  return got === NO_WASM ? layerBoxesTs(extents, layerOf, tris, layers) : (got as Float64Array);
+}
+
+/** layerBoxes in TypeScript (the fallback, and the reference the module is checked against). */
+export function layerBoxesTs(extents: Float64Array, layerOf: Float64Array, tris: Float64Array, layers: number): Float64Array {
+  const out = new Float64Array(layers * 7);
+  for (let k = 0; k < layers; k++) out.set([0, Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], 7 * k);
+  for (let i = 0; i < layerOf.length; i++) {
+    const k = layerOf[i]!;
+    if (!(k < layers)) continue;
+    const base = 7 * k;
+    out[base] = out[base]! + tris[i]!;
+    for (let c = 0; c < 3; c++) {
+      const mn = extents[i * 6 + c]!;
+      if (mn < out[base + 1 + c]!) out[base + 1 + c] = mn;
+      const mx = extents[i * 6 + 3 + c]!;
+      if (mx > out[base + 4 + c]!) out[base + 4 + c] = mx;
+    }
+  }
+  return out;
+}

@@ -6,7 +6,7 @@
 
 import * as THREE from "three";
 import type { Mesh3D, ResourceInfo } from "@rodeo.build/vwx";
-import { meshExtents, sceneGroup, unionOf, type ScenePart } from "@rodeo.build/usd";
+import { layerBoxes, meshExtents, sceneGroup, unionOf, type ScenePart } from "@rodeo.build/usd";
 
 type Vec3 = [number, number, number];
 
@@ -36,21 +36,28 @@ export interface ModelOptions {
 
 /** Triangle count and box (millimetres, z up) of each layer that has 3D geometry. The extents come from meshExtents (usd.wasm when in use). */
 export function layerStats(meshes: readonly Mesh3D[]): Map<string, LayerStats> {
-  const out = new Map<string, LayerStats>();
   const kept = meshes.filter((m) => Math.floor(m.triangles.length / 9) > 0);
   const extents = meshExtents(kept.map((m) => m.triangles));
+  // each layer numbered in the order it first appears; its triangles and box folded in layerBoxes (usd.wasm, operation 8)
+  const ids: string[] = [];
+  const numberOf = new Map<string, number>();
+  const layerOf = new Float64Array(kept.length);
+  const tris = new Float64Array(kept.length);
   kept.forEach((m, i) => {
-    const tris = Math.floor(m.triangles.length / 9);
-    let s = out.get(m.layerId);
-    if (!s) {
-      s = { triangles: 0, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
-      out.set(m.layerId, s);
+    let k = numberOf.get(m.layerId);
+    if (k === undefined) {
+      k = ids.length;
+      numberOf.set(m.layerId, k);
+      ids.push(m.layerId);
     }
-    s.triangles += tris;
-    for (let k = 0; k < 3; k++) {
-      if (extents[i * 6 + k] < s.min[k]) s.min[k] = extents[i * 6 + k];
-      if (extents[i * 6 + 3 + k] > s.max[k]) s.max[k] = extents[i * 6 + 3 + k];
-    }
+    layerOf[i] = k;
+    tris[i] = Math.floor(m.triangles.length / 9);
+  });
+  const boxes = layerBoxes(extents, layerOf, tris, ids.length);
+  const out = new Map<string, LayerStats>();
+  ids.forEach((id, k) => {
+    const b = 7 * k;
+    out.set(id, { triangles: boxes[b]!, min: [boxes[b + 1]!, boxes[b + 2]!, boxes[b + 3]!], max: [boxes[b + 4]!, boxes[b + 5]!, boxes[b + 6]!] });
   });
   return out;
 }
