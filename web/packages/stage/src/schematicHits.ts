@@ -104,12 +104,25 @@ export function deviceHitTs(devices: readonly HitDevice[], p: Pt2): { device: nu
 }
 
 /** The index of the socket candidate an adapter goes on: the nearest within half a pitch of its near corner, the first when tied; -1 for none. */
+// nearestSocket's fast lane: the pitch, then 5 numbers a candidate, in a kept array (no array made per candidate).
+let nearIn = new Float64Array(1 + 5 * 64);
+
 export function nearestSocket(pitch: number, candidates: readonly SocketCandidate[]): number {
-  const cands = new Float64Array(5 * candidates.length);
-  candidates.forEach((c, k) => cands.set([c.near.x, c.near.y, c.tip.x, c.tip.y, c.ok ? 1 : 0], 5 * k));
-  const got = wasm.call(5802, [Float64Array.of(pitch), cands]);
+  const len = 1 + 5 * candidates.length;
+  if (nearIn.length < len) nearIn = new Float64Array(len);
+  nearIn[0] = pitch;
+  for (let k = 0; k < candidates.length; k++) {
+    const c = candidates[k]!;
+    const o = 1 + 5 * k;
+    nearIn[o] = c.near.x;
+    nearIn[o + 1] = c.near.y;
+    nearIn[o + 2] = c.tip.x;
+    nearIn[o + 3] = c.tip.y;
+    nearIn[o + 4] = c.ok ? 1 : 0;
+  }
+  const got = wasm.fastNumber(5802, nearIn.subarray(0, len));
   if (got === NO_WASM) return nearestSocketTs(pitch, candidates);
-  return got as number;
+  return got;
 }
 
 export function nearestSocketTs(pitch: number, candidates: readonly SocketCandidate[]): number {

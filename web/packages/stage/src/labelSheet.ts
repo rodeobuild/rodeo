@@ -81,13 +81,38 @@ export interface PageOutline {
 }
 
 /** The outlines of `origins.length` pages, each from its origin (x, y), in the order Create Labels draws them. */
+// pageOutlines' fast lane: the sheet's numbers then the origins, and the answer, kept between calls (no array made per call).
+let outlineIn = new Float64Array(64);
+let outlineOut = new Float64Array(256);
+
 export function pageOutlines(s: SheetGeometry, origins: readonly { x: number; y: number }[]): PageOutline[] {
-  const table = new Float64Array(12 + 2 * origins.length);
-  table.set([s.across, s.down, s.left, s.offsetX, s.top, s.offsetY, s.hPitch, s.vPitch, s.labelWidth, s.labelHeight, s.pageWidth, s.pageHeight], 0);
-  origins.forEach((o, k) => table.set([o.x, o.y], 12 + 2 * k));
-  const got = wasm.call(5903, [table]);
-  if (got === NO_WASM) return pageOutlinesTs(s, origins);
-  const f = got as Float64Array;
+  const len = 12 + 2 * origins.length;
+  if (outlineIn.length < len) outlineIn = new Float64Array(len);
+  const table = outlineIn.subarray(0, len);
+  table[0] = s.across;
+  table[1] = s.down;
+  table[2] = s.left;
+  table[3] = s.offsetX;
+  table[4] = s.top;
+  table[5] = s.offsetY;
+  table[6] = s.hPitch;
+  table[7] = s.vPitch;
+  table[8] = s.labelWidth;
+  table[9] = s.labelHeight;
+  table[10] = s.pageWidth;
+  table[11] = s.pageHeight;
+  for (let k = 0; k < origins.length; k++) {
+    table[12 + 2 * k] = origins[k]!.x;
+    table[13 + 2 * k] = origins[k]!.y;
+  }
+  let got = wasm.fastInto(5903, table, outlineOut);
+  if (got < 0) return pageOutlinesTs(s, origins);
+  if (got > outlineOut.length) {
+    outlineOut = new Float64Array(got);
+    got = wasm.fastInto(5903, table, outlineOut);
+    if (got < 0) return pageOutlinesTs(s, origins);
+  }
+  const f = outlineOut;
   const out: PageOutline[] = [];
   let at = 0;
   for (let k = 0; k < origins.length; k++) {
@@ -105,7 +130,13 @@ export function pageOutlines(s: SheetGeometry, origins: readonly { x: number; y:
   return out;
 }
 
-const quad = (f: Float64Array | number[], at: number): { x: number; y: number }[] => [0, 1, 2, 3].map((c) => ({ x: f[at + 2 * c], y: f[at + 2 * c + 1] }));
+// four corners read straight out of the answer (literal objects: no map, no closure, per corner)
+const quad = (f: Float64Array | number[], at: number): { x: number; y: number }[] => [
+  { x: f[at], y: f[at + 1] },
+  { x: f[at + 2], y: f[at + 3] },
+  { x: f[at + 4], y: f[at + 5] },
+  { x: f[at + 6], y: f[at + 7] },
+];
 
 /** rect in drawLabels: the corners top left, top right, bottom right, bottom left */
 const rect = (x0: number, y0: number, x1: number, y1: number): { x: number; y: number }[] => [

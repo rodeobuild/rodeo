@@ -62,7 +62,7 @@ fn sheet_flags(input: &[f64]) -> Vec<f64> {
 
 /** outlinePoints: each page's cell count, then the page's four corners and each label cell's four corners (2 numbers
  *  each), from the page's origin, in drawLabels' order */
-fn outline_points(input: &[f64]) -> Vec<f64> {
+pub(crate) fn outline_points(input: &[f64]) -> Vec<f64> {
     let (across, down) = (input[0], input[1]);
     let (left, offset_x, top, offset_y) = (input[2], input[3], input[4], input[5]);
     let (h_pitch, v_pitch, label_w, label_h) = (input[6], input[7], input[8], input[9]);

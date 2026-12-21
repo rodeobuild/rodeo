@@ -155,16 +155,29 @@ function fillPose(t: Float64Array, o: number, pose: Pose | undefined | null): vo
  * Every piece's pose at fraction `t` (0 to 1) from scene `a` to scene `b`: position linear, turn the
  * short way round, and flown out by flownAt. A piece in only one scene keeps its pose there.
  */
+// posesAt's fast lane: t, then the pose table, in one kept array; the answer kept too (no array made per scrub step).
+let posesIn = new Float64Array(1 + STRIDE * 64);
+let posesOut = new Float64Array(4 * 64);
+
 export function posesAt(a: Scene, b: Scene, t: number): Record<string, Pose> {
   const ids = [...new Set([...Object.keys(a.poses), ...Object.keys(b.poses)])];
-  const table = new Float64Array(STRIDE * ids.length);
+  const len = 1 + STRIDE * ids.length;
+  if (posesIn.length < len) posesIn = new Float64Array(len);
+  posesIn.fill(0, 0, len);
+  posesIn[0] = t;
+  const table = posesIn.subarray(1, len);
   ids.forEach((id, i) => {
     fillPose(table, i * STRIDE + 5, a.poses[id]);
     fillPose(table, i * STRIDE + 10, b.poses[id]);
   });
-  const got = wasm.call(5301, [table, Float64Array.of(t)]);
-  if (got === NO_WASM) return posesAtTs(a, b, t);
-  const f = got as Float64Array;
+  let k = wasm.fastInto(5301, posesIn.subarray(0, len), posesOut);
+  if (k < 0) return posesAtTs(a, b, t);
+  if (k > posesOut.length) {
+    posesOut = new Float64Array(k);
+    k = wasm.fastInto(5301, posesIn.subarray(0, len), posesOut);
+    if (k < 0) return posesAtTs(a, b, t);
+  }
+  const f = posesOut;
   const out: Record<string, Pose> = {};
   ids.forEach((id, i) => {
     const pa = a.poses[id];

@@ -12,6 +12,9 @@
 use rodeo_astro::astro::{rev, solar_sky, wrap180};
 use rodeo_format::{js, Value};
 
+/// astro's RAD (degrees to radians), the same value as rodeo_astro's.
+const RAD: f64 = std::f64::consts::PI / 180.0;
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         1 => curves(input),
@@ -35,22 +38,41 @@ fn sweep(input: &Value) -> Result<Value, String> {
     let (min, max) = if latitude >= 0.0 { (0.0, 360.0) } else { (-180.0, 180.0) };
     let mut low = vec![f64::INFINITY; columns];
     let mut high = vec![f64::NEG_INFINITY; columns];
+    // astro's solar sky (rodeo_astro::astro::solar_sky) with every sin and cos of the latitude, the declination and the hour
+    // angle taken once: each is the same call on the same number, so the same bits, and a js trig call (a host call
+    // into the engine) is what made the sweep slow. Each product is formed in solar_sky's order.
+    let (sin_lat, cos_lat) = (js::sin(latitude * RAD), js::cos(latitude * RAD));
+    let mut sin_ha = [0.0f64; 1441];
+    let mut cos_ha = [0.0f64; 1441];
+    for i in 0..=1440usize {
+        let ha = 15.0 * ((i as f64 / 60.0) - 12.0);
+        sin_ha[i] = js::sin(ha * RAD);
+        cos_ha[i] = js::cos(ha * RAD);
+    }
     for d in 0..=120u32 {
         let dec = -tilt + (2.0 * tilt * d as f64) / 120.0;
-        for i in 0..=1440u32 {
-            let s = solar_sky(dec, i as f64 / 60.0, latitude);
-            if s.altitude < 0.0 {
+        let (sin_dec, cos_dec) = (js::sin(dec * RAD), js::cos(dec * RAD));
+        let sd_sl = sin_lat * sin_dec;
+        let cd_cl = cos_lat * cos_dec;
+        let sd_cl = sin_dec * cos_lat;
+        let cd_sl = cos_dec * sin_lat;
+        for i in 0..=1440usize {
+            let altitude = js::asin(js::max(-1.0, js::min(1.0, sd_sl + cd_cl * cos_ha[i]))) / RAD;
+            if altitude < 0.0 {
                 continue;
             }
-            let bearing = if latitude >= 0.0 { rev(s.azimuth) } else { wrap180(s.azimuth) };
+            let y = -sin_ha[i] * cos_dec;
+            let x = sd_cl - cd_sl * cos_ha[i];
+            let azimuth = rev(js::atan2(y, x) / RAD);
+            let bearing = if latitude >= 0.0 { rev(azimuth) } else { wrap180(azimuth) };
             let k = js::min((columns - 1) as f64, (((bearing - min) / (max - min)) * columns as f64).floor());
             // NaN (and anything below 0) is not a column: the TypeScript's array takes it as a property, not an entry
             if !(k >= 0.0) {
                 continue;
             }
             let k = k as usize;
-            low[k] = js::min(low[k], s.altitude);
-            high[k] = js::max(high[k], s.altitude);
+            low[k] = js::min(low[k], altitude);
+            high[k] = js::max(high[k], altitude);
         }
     }
     let mut out: Vec<f64> = Vec::with_capacity(3 * columns);
