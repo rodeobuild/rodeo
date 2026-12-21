@@ -459,7 +459,9 @@ function identityInput(version: IfcVersion, count: number): { input: IfcInput; i
       id,
       object,
       records: Array.from({ length: int(4) }, () => identRecord()),
-      wall: rnd() < 0.2 ? { thickness: 100, layers: [] } : null,
+      // a WallInfo always has its control line, top, bottom and style, and its layers only when they chain and add up to its
+      // thickness (vwx types.ts): the made-up one is such a wall, of one layer
+      wall: rnd() < 0.2 ? { start: { x: 0, y: 0 }, end: { x: 1000, y: 0 }, thickness: 100, top: 2500, bottom: 0, style: null, layers: [{ name: "", thickness: 100, start: 50, end: -50 }] } : null,
       slab: rnd() < 0.15 ? { thickness: 200 } : null,
     };
   });
@@ -653,7 +655,8 @@ if (existsSync(SAMPLES)) {
       const input = gatherIfc(doc, layerIds, name, new Date(1700000000000), version, Uint8Array.from({ length: 16 * 400 }, () => int(256)));
       identityInputs++;
       identityProbes(input, input.entries.map((e) => e.id).slice(0, 300), `${version} ${name}`);
-      setsProbes(input, input.entries.map((e) => e.id).slice(0, 150), `${version} ${name}`);
+      // a sample with no gathered objects has no ids to ask about (its probes would pick from an empty list)
+      if (input.entries.length) setsProbes(input, input.entries.map((e) => e.id).slice(0, 150), `${version} ${name}`);
     }
   }
   console.log(`identity steps on the public samples: ${identityInputs} gathered inputs`);
