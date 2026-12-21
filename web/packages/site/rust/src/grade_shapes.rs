@@ -9,7 +9,7 @@
 
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
-use rodeo_format::Value;
+use rodeo_format::{Obj, Value};
 use rodeo_geom::geom::P;
 use std::collections::HashSet;
 
@@ -269,6 +269,27 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             }
             let pairs = ends_at(&lines, P { x: at[0], y: at[1] }, num(input.at(2))?);
             Ok(Value::F64s(pairs.iter().flat_map(|&(j, end)| [j as f64, end as f64]).collect()))
+        }
+        6 => {
+            let v = nums_of(input.at(0))?;
+            if v.len() != 6 {
+                return hand_off("closestOn takes a place and two ends");
+            }
+            let (p, a, b) = (P { x: v[0], y: v[1] }, P { x: v[2], y: v[3] }, P { x: v[4], y: v[5] });
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let den = dx * dx + dy * dy;
+            let den = if den == 0.0 || den.is_nan() { 1.0 } else { den };
+            let t = js::min(1.0, js::max(0.0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / den));
+            let at = P { x: a.x + dx * t, y: a.y + dy * t };
+            let off = js::hypot(&[p.x - at.x, p.y - at.y]);
+            Ok(Value::from(Obj::new().set("t", t).set("at", Value::from(Obj::new().set("x", at.x).set("y", at.y))).set("off", off)))
+        }
+        7 => {
+            let v = nums_of(input.at(0))?;
+            if v.len() != 8 {
+                return hand_off("linesCross takes four places");
+            }
+            Ok(Value::Bool(lines_cross(P { x: v[0], y: v[1] }, P { x: v[2], y: v[3] }, P { x: v[4], y: v[5] }, P { x: v[6], y: v[7] })))
         }
         _ => Err(format!("no grade operation {own}")),
     }
