@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { decodeLatin1 } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { decodeLatin1Routed, LATIN1_ROUTE_MIN } from "./decodeLatin1Route.ts";
+import { decodeLatin1Routed } from "./decodeLatin1Route.ts";
 
 await wasm.use(readFileSync(new URL("../dxf.wasm", import.meta.url)));
 
