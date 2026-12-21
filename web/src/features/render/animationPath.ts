@@ -11,7 +11,7 @@
 // the spin and the saved views, and the record's text, and re-exports the maths for its callers.
 
 import { along, cameraAt, keyAt, locate, MAX_ANGLE, MIN_ANGLE, MIN_SPEED, MAX_SPEED, type Camera, type CameraPath, type Keyframe, type V3 } from "@rodeo.build/geom/animationPath";
-export { cameraAt, fitDistance, keyAt, keyTime, orbitPath, routeTooClose, runsThrough, spinPath, walkPath, MAX_ANGLE, MIN_ANGLE, MIN_SPEED, MAX_SPEED, DEFAULT_ANGLE } from "@rodeo.build/geom/animationPath";
+export { cameraAt, fitDistance, keyAt, keyTime, orbitPath, routeTooClose, runsThrough, spinPath, spinSetup, walkPath, MAX_ANGLE, MIN_ANGLE, MIN_SPEED, MAX_SPEED, DEFAULT_ANGLE } from "@rodeo.build/geom/animationPath";
 export type { Camera, CameraPath, Keyframe, PathType, V3 } from "@rodeo.build/geom/animationPath";
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));

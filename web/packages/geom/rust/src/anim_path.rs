@@ -500,6 +500,27 @@ pub fn call(own: u32, input: &Value) -> R<Value> {
             let angle = num(input, 1)?;
             Value::Num((radius / js::sin(rad(clamp(angle, MIN_ANGLE, MAX_ANGLE)) / 2.0)) * 1.1)
         }
+        16 => {
+            // 2316 spinSetup(box min (3), box max (3), camera position (3), fov, aspect, margin) -> [centre x y z,
+            // distance, from (degrees), rise (degrees)]: where a spin's camera stands, the way round and the height
+            // (the set-up of Spin in movie.ts, spinOf).
+            let (mn, mx, pos) = (list(input, 0)?, list(input, 1)?, list(input, 2)?);
+            let (fov, aspect, margin) = (num(input, 3)?, num(input, 4)?, num(input, 5)?);
+            if mn.len() < 3 || mx.len() < 3 || pos.len() < 3 {
+                return Err("a box's corners and a position, 3 numbers each".into());
+            }
+            let centre = [(mn[0] + mx[0]) / 2.0, (mn[1] + mx[1]) / 2.0, (mn[2] + mx[2]) / 2.0];
+            let radius = js::max(js::hypot3(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) / 2.0, 1.0);
+            let half_v = rad(fov / 2.0);
+            let half_h = js::atan(js::tan(half_v) * aspect);
+            let distance = (radius / js::sin(js::min(half_v, half_h))) * margin;
+            let off = [pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]];
+            let flat = js::hypot(&[off[0], off[1]]);
+            let from = if flat > 1e-6 { js::atan2(off[1], off[0]) } else { -std::f64::consts::PI / 2.0 };
+            let rise = js::min(rad(60.0), js::max(rad(15.0), js::atan2(off[2], flat)));
+            let deg = |r: f64| (r * 180.0) / std::f64::consts::PI;
+            Value::Nums(vec![centre[0], centre[1], centre[2], distance, deg(from), deg(rise)])
+        }
         _ => return Err(format!("no animation path operation {own}")),
     })
 }
