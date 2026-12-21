@@ -174,6 +174,7 @@
 //! 1462: branches' mergeDocuments(base, ours, theirs, choices), merge.ts (branch_merge.rs)
 //! 1463: branches' keepOnly(bytes, keep), units.ts (branch_merge.rs)
 //! 1469: units.ts's hashSpan over many spans at once (branch_merge.rs hash_spans)
+//! 1473: scene3d.ts's placed (scene_place.rs)
 //! 1472: units.ts's renumberNames over the copied records of a write (branch_merge.rs renumber_all)
 
 pub mod affine;
@@ -311,6 +312,7 @@ pub mod simplify_record;
 pub mod mesh_simplify;
 pub mod radius_polyline;
 pub mod points_box;
+pub mod scene_place;
 pub mod turn3d;
 pub mod wall_join;
 pub mod lighting_device;
@@ -687,6 +689,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1464 => return radius_polyline::call(op, &input),
         1466 => return turn3d::call(op, &input),
         1470 => return points_box::call(op, &input),
+        1473 => return scene_place::call(op, &input),
         1467 | 1468 => return wall_join::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
