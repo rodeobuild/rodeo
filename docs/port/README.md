@@ -52,17 +52,17 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 343 lines: 238 ✅, 5 🟡, 3 🟠, 15 ⬜, 82 ➖. **91% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+18 sections, 343 lines: 233 ✅, 11 🟡, 3 🟠, 15 ⬜, 81 ➖. **89% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
-| [Agents' drawing tools](agents.md) | 6 | 2 | 1 | 0 | 0 | 3 | 67% |  |  |
+| [Agents' drawing tools](agents.md) | 6 | 1 | 2 | 0 | 0 | 3 | 33% |  |  |
 | [Building objects](building.md) | 23 | 20 | 0 | 0 | 0 | 3 | 100% |  | worktree-agent-a3b8992b0b7ff1534 (team geomG) |
 | [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 9 | 0 | 0 | 0 | 2 | 100% |  | worktree-agent-a3b8992b0b7ff1534 (team geomG) |
 | [Editing commands and calculators](commands.md) | 48 | 37 | 2 | 0 | 0 | 9 | 95% |  | worktree-agent-a3b8992b0b7ff1534 (team geomG) |
 | [Dimensions and measuring](dims.md) | 7 | 5 | 0 | 0 | 0 | 2 | 100% |  | worktree-agent-a8a7cfbca88b28807 |
-| [File formats (readers and writers)](formats.md) | 13 | 5 | 0 | 3 | 4 | 1 | 42% |  | worktree-agent-ae1b254569ecf543d |
-| [Imports, exports and conversion placement](import.md) | 17 | 9 | 0 | 0 | 0 | 8 | 100% |  | worktree-agent-a82e9dba11bc94642 |
+| [File formats (readers and writers)](formats.md) | 13 | 5 | 1 | 3 | 3 | 1 | 42% |  | worktree-agent-ae1b254569ecf543d |
+| [Imports, exports and conversion placement](import.md) | 17 | 5 | 4 | 0 | 1 | 7 | 50% |  | worktree-agent-a82e9dba11bc94642 |
 | [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 12 | 8 | 1 | 0 | 0 | 3 | 89% |  | worktree-agent-a82e9dba11bc94642 |
 | [Python scripts](python.md) | 7 | 2 | 0 | 0 | 0 | 5 | 100% |  | worktree-agent-a37af509eb13561dc (geomC) |
 | [Pixel editing (raster)](raster.md) | 12 | 1 | 0 | 0 | 11 | 0 | 8% |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines) |
