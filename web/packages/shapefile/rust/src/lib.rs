@@ -6,10 +6,11 @@
 //! do): 0 readShapefiles([files]) (a Map of name to bytes), 1 parseShp([bytes]), 2 parseDbf([bytes, cpg, memo]),
 //! 3 parsePrj([wkt]), 4 checkIndex([shx, records]), 5 shapefileSet, 6 dbfTable (write.rs; probes), 7 fieldsOf([records]),
 //! 8 recordsOf(props, parts), 9 polygonOf([rings]) (its tally comes back as pairs), 10 shapefileSets(name, records, crs),
-//! 11 projectionFile(epsg).
+//! 11 projectionFile(epsg), 12 mergeRings(xy, counts) (merge.rs).
 
 pub mod geo;
 pub mod jsx;
+pub mod merge;
 pub mod read;
 pub mod text;
 pub mod write;
@@ -62,6 +63,11 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         9 => geo::polygon_op(&input),
         10 => geo::sets_op(&input),
         11 => write::projection_op(&input),
+        12 => {
+            let xy: Vec<f64> = input.at(0).nums().unwrap_or_default();
+            let counts: Vec<u32> = input.at(1).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
+            Ok(Value::Arr(merge::merge_rings(&xy, &counts).into_iter().map(|p| Value::Nums(p.into_iter().map(|i| i as f64).collect())).collect()))
+        }
         _ => Err(format!("no operation {op}")),
     }
 }

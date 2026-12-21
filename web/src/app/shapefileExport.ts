@@ -9,7 +9,7 @@
 // system's eastings and northings with a .prj naming it. Text, images, symbols, plug-in objects, walls and 3D objects are left out, and counted.
 
 import type { FieldKind, ObjectInfo, Pt, RecordValue, Shape } from "@rodeo.build/vwx";
-import { MODULE_MIN_FEATURES, projectionFile, shapefileSet, type DbfColumn } from "@rodeo.build/shapefile";
+import { MODULE_MIN_FEATURES, mergeRings, projectionFile, shapefileSet, type DbfColumn } from "@rodeo.build/shapefile";
 import { arcPoint } from "@rodeo.build/vwx/bounds";
 import { zipFiles } from "@rodeo.build/codecs";
 import type { DbfValue, ShapeGeometry } from "@rodeo.build/shapefile";
@@ -19,7 +19,6 @@ import { warmFormat } from "./formatWarm.ts";
 import { downloadBlob } from "./fileio.ts";
 import { documentGeoref } from "./georef.ts";
 import { eastNorth, systemName, utmZone, type Georef } from "@rodeo.build/site/geoShapes";
-import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
@@ -127,18 +126,8 @@ function mergedPolygons(leaves: readonly ObjectInfo[]): ShapeGeometry {
     const g = featureOf(l.shape!);
     return g?.kind === "polygon" ? g.polygons.map((p) => p.outer) : [];
   });
-  const area = (r: readonly Pt[]): number => Math.abs(r.reduce((a, p, i) => a + p.x * r[(i + 1) % r.length].y - r[(i + 1) % r.length].x * p.y, 0)) / 2;
-  const areas = rings.map(area);
-  // a larger ring holds a smaller one when most of the smaller one's corners lie inside it
-  const holds = (a: number, b: number): boolean => areas[a] > areas[b] && rings[b].filter((p) => pointInPolygon(p, rings[a])).length * 2 > rings[b].length;
-  const holders = rings.map((_, i) => rings.map((_, j) => j).filter((j) => j !== i && holds(j, i)));
-  const polygons = rings.map((outer, i) => ({ i, outer, holes: [] as Pt[][] })).filter((p) => holders[p.i].length % 2 === 0);
-  rings.forEach((ring, i) => {
-    if (holders[i].length % 2 === 0) return;
-    const owner = polygons.filter((p) => holders[i].includes(p.i)).sort((a, b) => areas[a.i] - areas[b.i])[0];
-    if (owner) owner.holes.push(ring);
-  });
-  return { kind: "polygon", polygons: polygons.map(({ outer, holes }) => ({ outer, holes })) };
+  // each outline with its holes, as indexes into the rings (mergeRings: the ring maths, in shapefile.wasm when in use)
+  return { kind: "polygon", polygons: mergeRings(rings).map(([outer, ...holes]) => ({ outer: rings[outer], holes: holes.map((h) => rings[h]) })) };
 }
 
 /**

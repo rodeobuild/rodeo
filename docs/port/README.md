@@ -62,7 +62,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Editing commands and calculators](commands.md) | 22 | 15 | 3 | 0 | 3 | 1 | 71% |  | worktree-agent-a0eeb7d4cdc34a9ab (team geom) |
 | [Dimensions and measuring](dims.md) | 7 | 4 | 1 | 0 | 0 | 2 | 80% |  | worktree-agent-a8a7cfbca88b28807 |
 | [File formats (readers and writers)](formats.md) | 11 | 1 | 0 | 5 | 4 | 1 | 10% |  | worktree-agent-ae1b254569ecf543d |
-| [Imports, exports and conversion placement](import.md) | 12 | 1 | 6 | 0 | 2 | 3 | 11% |  |  |
+| [Imports, exports and conversion placement](import.md) | 12 | 1 | 6 | 0 | 2 | 3 | 11% |  | worktree-agent-a82e9dba11bc94642 |
 | [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 11 | 6 | 0 | 0 | 2 | 3 | 75% |  |  |
 | [Python scripts](python.md) | 7 | 0 | 0 | 0 | 2 | 5 | 0% |  |  |
 | [Pixel editing (raster)](raster.md) | 12 | 1 | 0 | 0 | 11 | 0 | 8% |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines) |
