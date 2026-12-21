@@ -107,6 +107,8 @@
 //! 1090 objects [held, layer, units?]     model.ts's object index (slices 13g, 13h), see model_index.rs
 //! 1091 info_ [held, rec, id, layer, parent, shape, m]  model.ts's info_ (slice 13g), see model_index.rs
 //! 1092 indexCounts [held, units?]        builds and keeps the object index of every layer (slice 13h), see model_index.rs
+//! 1471 layerObjects [heldId, units?]  every layer's walk for the object index's whole build, flat (unlisted entries and
+//!        records included), see model_index.rs
 //! 1093 recalcWorksheets [held, units, kept, only|null]  the session's recalculateWorksheets on the held drawing, its
 //!      context built in the module (slice 14), see model_recalc.rs
 //! 1183 worksheetLive [held, units, nameIndex, kept]  Model.worksheetLive on the held drawing (model_recalc.rs)
@@ -161,7 +163,7 @@
 //! 1270 to 1272: pictureFit.ts (pictureFit, needsCanvas, pictureOpacity), see picture_fit.rs
 //! 1260: resources.ts (imagePixels), see resources_image.rs
 //! 1250: records.ts (uuidString), see records_guid.rs
-//! 1240 to 1246: attrs.ts (drawsPen, fillPatternBits, mixByBits, shownFillColor, solidFillPatch, byClassGroups, byClassGroup), see attrs_fields.rs
+//! 1240 to 1247: attrs.ts (drawsPen, fillPatternBits, mixByBits, shownFillColor, solidFillPatch, byClassGroups, byClassGroup, penFlags), see attrs_fields.rs
 //! 1230 to 1236: space.ts (cleanRing, signedArea, perimeterOf, centroidOf, insideRing, roomSides, figuresOf), see space_rings.rs
 //! 1210 to 1216: sun.ts (sunPlace, equationOfTime, sunriseSunset, dayOfYear, readHeliodonSun, heliodonFields, heliodonLight), see sun.rs
 //! 1170 to 1179: rodeoFile.ts's bytes (the .rodeo container's headers, directory and listing, crc32Combine, entryName), probe-only,
@@ -172,6 +174,8 @@
 //! 1462: branches' mergeDocuments(base, ours, theirs, choices), merge.ts (branch_merge.rs)
 //! 1463: branches' keepOnly(bytes, keep), units.ts (branch_merge.rs)
 //! 1469: units.ts's hashSpan over many spans at once (branch_merge.rs hash_spans)
+//! 1473: scene3d.ts's placed (scene_place.rs)
+//! 1472: units.ts's renumberNames over the copied records of a write (branch_merge.rs renumber_all)
 
 pub mod affine;
 pub mod edit_free;
@@ -308,6 +312,7 @@ pub mod simplify_record;
 pub mod mesh_simplify;
 pub mod radius_polyline;
 pub mod points_box;
+pub mod scene_place;
 pub mod turn3d;
 pub mod wall_join;
 pub mod lighting_device;
@@ -605,7 +610,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         720..=779 => return model3d_textures::call(op, &input),
         780..=839 => return model_probe::call(op, &input),
         1080..=1089 => return index_helpers::call(op, &input),
-        1090..=1092 => return model_index::call(op, &input),
+        1090..=1092 | 1471 => return model_index::call(op, &input),
         1093 | 1183 | 1184 => return model_recalc::call(op, &input),
         1094 => return building_corners::call(&input),
         1095 => return pdf_write::gather::pdf_index_counts_op(&input),
@@ -644,7 +649,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1210..=1216 => return sun::call(op, &input),
         1220..=1227 => return splice::call(op, &input),
         1230..=1236 => return space_rings::call(op, &input),
-        1240..=1246 => return attrs_fields::call(op, &input),
+        1240..=1247 => return attrs_fields::call(op, &input),
         1250 => return records_guid::call(op, &input),
         1260 => return resources_image::call(op, &input),
         1270..=1272 => return picture_fit::call(op, &input),
@@ -680,10 +685,11 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         1450 => return wall_rework::call(op, &input),
         1460 | 1461 => return compare_units::call(op, &input),
-        1462 | 1463 | 1469 => return branch_merge::call(op, &input),
+        1462 | 1463 | 1469 | 1472 => return branch_merge::call(op, &input),
         1464 => return radius_polyline::call(op, &input),
         1466 => return turn3d::call(op, &input),
         1470 => return points_box::call(op, &input),
+        1473 => return scene_place::call(op, &input),
         1467 | 1468 => return wall_join::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };

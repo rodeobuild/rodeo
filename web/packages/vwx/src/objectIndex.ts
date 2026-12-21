@@ -17,6 +17,25 @@ import { changedSpan, type Span } from "./splice.ts";
 import { type ListOf, itemAt } from "./chunked.ts";
 import type { ObjectInfo } from "./types.ts";
 
+/**
+ * One layer's walk from the module (op 1471, model_index.rs's layer_objects), flat: the entries in visit order, unlisted
+ * ones included; `recs` each one's record index (-1 when none), `hidden` 1 when unlisted, `partCounts` and `parts` the
+ * records of its parts (mesh faces), `runs` as Layer.runs (3 numbers per object directly on the layer). `handOver`: the
+ * module handed the walk back, so the layer is walked here.
+ */
+export interface ModuleLayer {
+  readonly id: string;
+  readonly start: number;
+  readonly end: number;
+  readonly handOver: boolean;
+  readonly objects: readonly ObjectInfo[];
+  readonly recs: ArrayLike<number>;
+  readonly hidden: ArrayLike<number>;
+  readonly partCounts: ArrayLike<number>;
+  readonly parts: ArrayLike<number>;
+  readonly runs: ArrayLike<number>;
+}
+
 export interface Index {
   byLayer: Map<string, ObjectInfo[]>;
   objects: Map<string, ObjectInfo>;
@@ -63,6 +82,11 @@ export interface IndexSource {
   readonly names?: { readonly map: ReadonlyMap<number, string>; readonly fixed: ReadonlySet<number> } | null;
   /** what indexes an object directly on `layer`, with everything it holds, through `add` */
   visitor(layer: Rec, layerId: string, add: AddObject): (top: Rec) => void;
+  /**
+   * The layers' walks from the module, in `layers` order (ModuleLayer), or null to walk them here. A whole build takes
+   * them when they are there for these layers (the same ids and records); a walk the module hands back is walked here.
+   */
+  readonly fromModule?: (() => readonly ModuleLayer[] | null) | null;
 }
 
 interface Layer {
@@ -111,6 +135,21 @@ function classPairs(parts: readonly Rec[]): Int32Array {
   const counts = new Map<number, number>();
   for (const r of parts) counts.set(r.classIndex, (counts.get(r.classIndex) ?? 0) + 1);
   return Int32Array.from([...counts].flat());
+}
+
+/**
+ * The module's walks of the layers (IndexSource.fromModule) when they are for these layers: the same number of layers,
+ * each with its id and records; null otherwise, or when the module hands a walk back.
+ */
+function moduleLayersFor(src: IndexSource): readonly ModuleLayer[] | null {
+  const mod = src.fromModule?.() ?? null;
+  if (!mod || mod.length !== src.layers.length) return null;
+  for (let k = 0; k < mod.length; k++) {
+    const m = mod[k];
+    const l = src.layers[k];
+    if (m.handOver || m.id !== l.id || m.start !== l.rec.index || m.end !== lastOf(l.rec)) return null;
+  }
+  return mod;
 }
 
 /** Ids of objects drawn from a symbol or a worksheet ("<id>/<n>"); they have no record of their own. */
@@ -230,6 +269,7 @@ export class ObjectIndex {
   }
 
   private whole(src: IndexSource): Built {
+    const mod = moduleLayersFor(src);
     const idx: Index = { byLayer: new Map(), objects: new Map(), recs: new Map(), classCounts: new Map() };
     this.dupIds = new Set();
     this.dupRecs = new WeakMap();
@@ -239,19 +279,39 @@ export class ObjectIndex {
     this.own = 0;
     this.clashes = 0;
     const layers: Layer[] = [];
-    for (const l of src.layers) {
+    for (let li = 0; li < src.layers.length; li++) {
+      const l = src.layers[li];
       idx.recs.set(l.id, l.rec);
       const list: ObjectInfo[] = [];
-      const visit = src.visitor(l.rec, l.id, this.adder(idx, list, l.counted, null));
-      const kids = src.kids(l.rec);
+      const add = this.adder(idx, list, l.counted, null);
       const start = l.rec.index;
-      const runs = new Int32Array(kids.length * 3);
-      for (let k = 0; k < kids.length; k++) {
-        const c = kids[k];
-        runs[3 * k] = c.index - start;
-        runs[3 * k + 1] = lastOf(c) - start;
-        runs[3 * k + 2] = list.length;
-        visit(c);
+      let runs: Int32Array;
+      if (mod) {
+        // the module's walk: the same entries in the same order, with the records and parts they were added with
+        const m = mod[li];
+        for (let j = 0, p = 0; j < m.objects.length; j++) {
+          const r = m.recs[j];
+          const rec = r < 0 ? null : itemAt(src.recs, r)!;
+          const n = m.partCounts[j];
+          let parts: Rec[] | undefined;
+          if (n) {
+            parts = [];
+            for (let q = 0; q < n; q++) parts.push(itemAt(src.recs, m.parts[p++])!);
+          }
+          add(m.objects[j], rec, parts, m.hidden[j] === 1);
+        }
+        runs = Int32Array.from(m.runs);
+      } else {
+        const visit = src.visitor(l.rec, l.id, add);
+        const kids = src.kids(l.rec);
+        runs = new Int32Array(kids.length * 3);
+        for (let k = 0; k < kids.length; k++) {
+          const c = kids[k];
+          runs[3 * k] = c.index - start;
+          runs[3 * k + 1] = lastOf(c) - start;
+          runs[3 * k + 2] = list.length;
+          visit(c);
+        }
       }
       const shown = this.shownOf(list);
       idx.byLayer.set(l.id, shown);

@@ -28,7 +28,7 @@ import type { Attributes, ByClassGroup, LineType } from "./types.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
-// The pure helpers here have a Rust port (../rust/src/attrs_fields.rs, ops 1240 to 1246). Each export runs there once a
+// The pure helpers here have a Rust port (../rust/src/attrs_fields.rs, ops 1240 to 1247). Each export runs there once a
 // program hands the module to wasm.ts, and its ...Ts body (the TypeScript) until then, or when the module hands a value over.
 
 export const ATTR_END = 0x68;
@@ -67,6 +67,54 @@ export function fillPatternBits(pattern: number): readonly number[] | null {
 
 export function fillPatternBitsTs(pattern: number): readonly number[] | null {
   return FILL_PATTERN_BITS.get(pattern) ?? null;
+}
+
+/**
+ * A layer pass's pen and pattern answers in one call (penFlags, op 1247). Each object is one row of PEN_ROW numbers, built
+ * by writePenRow: the attributes the shape draws with (its class and style applied; hasEff 0 for no attributes) and the
+ * object's own attributes (hasRaw 0 for none, the plan lines' pen). The answer is one byte per object: PEN_SHAPE when the
+ * shape's outline draws (drawsPen), PEN_PLAN when its own pen draws, PATTERN_BITS when its fill pattern has known bits.
+ */
+export const PEN_ROW = 7;
+export const PEN_SHAPE = 1;
+export const PEN_PLAN = 2;
+export const PATTERN_BITS = 4;
+
+/** Writes object `i`'s row of a penFlags batch (rows holds PEN_ROW numbers per object). */
+export function writePenRow(rows: Float64Array, i: number, eff: Attributes | null | undefined, raw: Attributes | null | undefined): void {
+  const o = PEN_ROW * i;
+  rows[o] = eff ? 1 : 0;
+  rows[o + 1] = eff ? eff.lineStyle : 0;
+  rows[o + 2] = eff ? eff.lineWeight : 0;
+  rows[o + 3] = eff ? eff.fillPattern : 0;
+  rows[o + 4] = raw ? 1 : 0;
+  rows[o + 5] = raw ? raw.lineStyle : 0;
+  rows[o + 6] = raw ? raw.lineWeight : 0;
+}
+
+/** The pen and pattern bits of each object in a penFlags batch, one byte per object. */
+export function penFlags(rows: Float64Array): Uint8Array {
+  const out = wasm.call(1247, rows);
+  return out === NO_WASM ? penFlagsTs(rows) : (out as Uint8Array);
+}
+
+export function penFlagsTs(rows: Float64Array): Uint8Array {
+  const n = Math.floor(rows.length / PEN_ROW);
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const o = PEN_ROW * i;
+    let f = 0;
+    if (rows[o] !== 0) {
+      const eff = { lineStyle: rows[o + 1], lineWeight: rows[o + 2] } as Attributes;
+      if (drawsPenTs(eff)) f |= PEN_SHAPE;
+      if (fillPatternBitsTs(rows[o + 3]) !== null) f |= PATTERN_BITS;
+    } else f |= PEN_SHAPE;
+    if (rows[o + 4] !== 0) {
+      if (drawsPenTs({ lineStyle: rows[o + 5], lineWeight: rows[o + 6] } as Attributes)) f |= PEN_PLAN;
+    } else f |= PEN_PLAN;
+    out[i] = f;
+  }
+  return out;
 }
 
 /** The colour a bitmap pattern averages to: `fore` where its bits are set, `back` elsewhere. */

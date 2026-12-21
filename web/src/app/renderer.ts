@@ -21,11 +21,16 @@ import {
   type TileFill,
   type StyleOverride,
   type ViewportView,
-  // TypeScript on purpose: the canvas repaints call these once per object per frame, and a crossing
-  // into vwx.wasm (1 to 3 µs) cost more than the bit test and lookup they do. The module's ops 1240
-  // and 1241 stay for attrsWasm.check.ts, which keeps the two equal.
+  // drawsPenTs and fillPatternBitsTs answer for an object only when a layer pass has no batch answer
+  // (penFlags, op 1247, is one call per pass: the flags are read per object from its byte).
   drawsPenTs,
   fillPatternBitsTs,
+  PATTERN_BITS,
+  PEN_PLAN,
+  PEN_ROW,
+  PEN_SHAPE,
+  penFlags,
+  writePenRow,
   markerPaths,
   shadowOffset,
   withContainers,
@@ -836,6 +841,7 @@ export class Renderer {
       const { objects, boxes, key } = scene.cullIndex(layer.id);
       const touching = touchMask(boxes, grown, key);
       const frames = this.frameAnswers(objects, touching, split?.moving, lmove, layerScale, styles);
+      const pens = this.penFlagsOf(objects, styles);
       for (let i = 0; i < objects.length; i++) {
         const k = 4 * i;
         const obj = objects[i];
@@ -850,7 +856,7 @@ export class Renderer {
             if (cls !== "hidden" && !(outside && othersHidden) && !(split && off) && boxTouches(boxes, k, off?.dx ?? 0, off?.dy ?? 0, cull)) {
               setClip(obj.clip);
               this.ctx.globalAlpha = layerAlpha * (cls === "grayed" ? GHOST_ALPHA : 1) * (outside ? GHOST_ALPHA : 1);
-              this.drawPlanLines(obj, obj.planLines, off, layerScale);
+              this.drawPlanLines(obj, obj.planLines, off, layerScale, pens[i]);
             }
           }
           continue;
@@ -874,7 +880,7 @@ export class Renderer {
           shadows.add(obj.shadow);
           this.drawShadow(objects, i, off, layerScale, styles);
         }
-        this.drawObject(obj, shape, off, layerScale, styles?.get(obj.id), frames);
+        this.drawObject(obj, shape, off, layerScale, styles?.get(obj.id), frames, pens[i]);
       }
       if (laid) {
         setClip(undefined);
@@ -955,11 +961,28 @@ export class Renderer {
     return found;
   }
 
-  /** The lines Top/Plan draws of a mesh, which has no shape, in its pen. */
-  private drawPlanLines(obj: ObjectInfo, lines: Float64Array, off: MoveDelta | null, layerScale: number): void {
+  /**
+   * The pen and pattern bits of every object of a layer pass, worked out in one call (penFlags) before the first object
+   * draws. Each object's row holds the attributes it draws with (its class and the style applied) and its own; drawObject
+   * and drawPlanLines read their bit from the byte.
+   */
+  private penFlagsOf(objects: readonly ObjectInfo[], styles: ReadonlyMap<string, StyleOverride> | null | undefined): Uint8Array {
+    const rows = new Float64Array(objects.length * PEN_ROW);
+    for (let i = 0; i < objects.length; i++) {
+      const obj = objects[i];
+      const raw = obj.attrs;
+      const style = styles?.get(obj.id);
+      const eff = raw && style ? { ...raw, fillPattern: style.fillPattern ?? raw.fillPattern, lineStyle: style.lineStyle ?? raw.lineStyle } : raw;
+      writePenRow(rows, i, eff, raw);
+    }
+    return penFlags(rows);
+  }
+
+  /** The lines Top/Plan draws of a mesh, which has no shape, in its pen. `flags` is its penFlags byte, when a pass has one. */
+  private drawPlanLines(obj: ObjectInfo, lines: Float64Array, off: MoveDelta | null, layerScale: number, flags?: number): void {
     const { ctx } = this;
     const attrs = obj.attrs;
-    if (!drawsPenTs(attrs)) return;
+    if (flags === undefined ? !drawsPenTs(attrs) : !(flags & PEN_PLAN)) return;
     const alpha = ctx.globalAlpha;
     if (attrs) ctx.globalAlpha = alpha * Math.min(1, attrs.penOpacity / 100);
     ctx.strokeStyle = this.scene.isLocked(obj) ? LOCKED_PEN : attrs ? this.scene.color(attrs.penFore) : PEN_DEFAULT;
@@ -985,7 +1008,7 @@ export class Renderer {
   }
 
   /** `style` is what a viewport's data visualisations change about how the object draws. */
-  private drawObject(obj: ObjectInfo, shape: Shape, off: MoveDelta | null, layerScale: number, style?: StyleOverride, frames?: ReadonlyMap<ObjectInfo, FrameAnswer>): void {
+  private drawObject(obj: ObjectInfo, shape: Shape, off: MoveDelta | null, layerScale: number, style?: StyleOverride, frames?: ReadonlyMap<ObjectInfo, FrameAnswer>, flags?: number): void {
     const { ctx } = this;
     const geom = this.scene.geometry(obj);
     if (!geom) return;
@@ -1034,7 +1057,7 @@ export class Renderer {
         const hatch = this.scene.hatch(attrs.fillPattern);
         const fillMap = this.fillDrag?.id === obj.id ? this.fillDrag.map : obj.fillMap;
         const back = style?.fillBack ?? this.scene.color(attrs.fillBack);
-        const bits = attrs.fillPattern > 1 ? fillPatternBitsTs(attrs.fillPattern) : null;
+        const bits = attrs.fillPattern > 1 && (flags === undefined || (flags & PATTERN_BITS) !== 0) ? fillPatternBitsTs(attrs.fillPattern) : null;
         // a picture fill paints its picture's average colour, as the SVG path does
         const picture = this.scene.pictureColour(attrs.fillPattern);
         // a picture fill tiles its picture at its mapping; the average colour is drawn until it is decoded
@@ -1075,7 +1098,7 @@ export class Renderer {
       ctx.lineWidth = attrs && store.zoomLineThickness ? Math.max(1 / this.px, attrs.lineWeight * 0.0254 * layerScale) : weightPx / this.px;
       const dash = attrs ? this.visibleDash(attrs.lineStyle, layerScale) : null;
       if (dash) ctx.setLineDash(dash);
-      const outlined = drawsPenTs(attrs);
+      const outlined = flags === undefined ? drawsPenTs(attrs) : (flags & PEN_SHAPE) !== 0;
       if (geom.stroke && outlined) ctx.stroke(geom.stroke);
       if (dash) ctx.setLineDash([]);
       if (obj.markers && outlined) this.drawMarkers(shape, obj.markers, pen, layerScale);

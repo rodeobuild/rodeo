@@ -53,6 +53,7 @@ import {
   transformRecord,
   translateRecord,
   turnBodyPoints,
+  turnBodyTurn,
   turnFrame3D,
   turnInstance3D,
   turnPoint3D,
@@ -5492,7 +5493,7 @@ export class Session implements EditSession {
         if (!move) return void left++;
         p.set(r.index, d);
         // multiple extrudes and solids cache their body in the layer's frame: it turns with them
-        if (BODY_IN_PARENT.has(r.type)) for (const b of r.children) if (b.type === BODY) turnBodyPoints(p.mut(b.index), move);
+        if (BODY_IN_PARENT.has(r.type)) for (const b of r.children) if (b.type === BODY) turnBodyTurn(p.mut(b.index), turn);
       } else if (r.type === POLY3D || r.type === MESH || r.type === LOCUS3D) {
         if (!turnPoints3D(d, r.type, turn)) return void left++;
         p.set(r.index, d);

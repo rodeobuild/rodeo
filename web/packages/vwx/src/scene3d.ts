@@ -15,7 +15,8 @@ const SYMBOL = 15;
 const MESH = 40;
 
 export type { Model3D, ModelLayer, ModelObject, ModelPiece, ModelSymbol } from "@rodeo.build/format";
-import type { Model3D, ModelLayer, ModelObject, ModelPiece, ModelSymbol } from "@rodeo.build/format";
+import { NO_WASM, type Model3D, type ModelLayer, type ModelObject, type ModelPiece, type ModelSymbol } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A 2D object for writers that keep linework: its geometry in world mm (x, y), flat at `z`. */
 export interface FlatObject {
@@ -150,6 +151,14 @@ export function compose(a: readonly number[], b: readonly number[]): number[] {
 
 /** Triangles put through a placement, each one's last two corners swapped when it mirrors. */
 export function placed(t: Float32Array, m: readonly number[]): Float32Array {
+  const out = wasm.call(PLACED_OP, [t, m]);
+  return out === NO_WASM ? placedTs(t, m) : (out as Float32Array);
+}
+
+/** The op in vwx.wasm that places triangles (packages/vwx/rust/src/scene_place.rs). */
+const PLACED_OP = 1473;
+
+export function placedTs(t: Float32Array, m: readonly number[]): Float32Array {
   const out = new Float32Array(t.length);
   const det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
   for (let i = 0; i + 8 < t.length; i += 9) {

@@ -5,6 +5,7 @@
 //!   1462 mergeDocuments(base, ours, theirs, choices) -> {bytes, conflicts, notes, taken, removed}
 //!        choices: [[key, "ours" | "theirs"], ...] (the TypeScript's Map, with the order it has)
 //!   1463 keepOnly(bytes, keep)                       -> the drawing with only the objects in keep (keep: the keys)
+//!   1472 renumberNamesAll(recs, lens, pairs)         -> the copied records, renumbered (units.ts writeDocument)
 //!
 //! Every stop is the TypeScript's: a reader's message passes as it is, and any other stop is handed to the TypeScript
 //! (to_typescript), which then runs its own body and throws its own error.
@@ -160,7 +161,8 @@ fn renumber_negative16(d: &mut [u8], at: usize, map: &HashMap<u64, u64>) {
 
 /** units.ts renumberNames: the name indices in one record (a copy) rewritten by `map`, where Rodeo knows a record names something. */
 fn renumber_names(d: &mut [u8], map: &HashMap<u64, u64>) -> R<()> {
-    let t = d[0x19] as u32;
+    // a record too short for its type byte names nothing (the TypeScript reads undefined there)
+    let t = if d.len() > 0x19 { d[0x19] as u32 } else { u32::MAX };
     if d.len() >= 0x24 {
         renumber_u16(d, 0x1a, map);
         renumber_u32(d, 0x20, map);
@@ -1011,6 +1013,35 @@ pub(crate) fn hash_span(data: &[&[u8]], from: usize, to: usize) -> String {
     format!("{:08x}{:08x}", h1 as u32, h2 as u32)
 }
 
+/// renumberNamesAll (op 1472): renumberNames over many copied records at once, as units.ts's writeDocument makes them.
+/// `recs` is every record's bytes end to end, `lens` each record's length and `pairs` the map's (from, to) pairs. The
+/// renumbered bytes come back end to end. A map or a length that is not a whole number, or any record the TypeScript
+/// would stop on, is handed to the TypeScript.
+pub(crate) fn renumber_all(recs: &[u8], lens: &[f64], pairs: &[f64]) -> R<Vec<u8>> {
+    if pairs.len() % 2 != 0 {
+        return Err(to_typescript("a renumber map that is not pairs"));
+    }
+    let whole = |x: f64| x >= 0.0 && x < 9007199254740992.0 && x.fract() == 0.0;
+    let mut map: HashMap<u64, u64> = HashMap::with_capacity(pairs.len() / 2);
+    for kv in pairs.chunks_exact(2) {
+        if !whole(kv[0]) || !whole(kv[1]) {
+            return Err(to_typescript("a name index that is not a whole number"));
+        }
+        map.insert(kv[0] as u64, kv[1] as u64);
+    }
+    let mut out = recs.to_vec();
+    let mut at = 0usize;
+    for &l in lens {
+        if !whole(l) {
+            return Err(to_typescript("a record length that is not a whole number"));
+        }
+        let end = at.checked_add(l as usize).filter(|&e| e <= out.len()).ok_or_else(|| to_typescript("record lengths past the bytes given"))?;
+        renumber_names(&mut out[at..end], &map).map_err(|_| to_typescript("a record the renumber stops on"))?;
+        at = end;
+    }
+    Ok(out)
+}
+
 /// hashSpans (op 1469): the fingerprints of many spans at once. `recs` is every record's bytes end to end, `lens` each
 /// record's length and `spans` the pairs (from, to) inclusive, record indices; one string out per pair.
 pub(crate) fn hash_spans(recs: &[u8], lens: &[f64], spans: &[f64]) -> R<Vec<String>> {
@@ -1055,6 +1086,12 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let lens = input.at(1).nums().ok_or_else(|| to_typescript("record lengths that are not numbers"))?;
             let spans = input.at(2).nums().ok_or_else(|| to_typescript("spans that are not numbers"))?;
             Ok(Value::Arr(hash_spans(recs, &lens, &spans)?.into_iter().map(Value::Str).collect()))
+        }
+        1472 => {
+            let recs = bytes(0)?;
+            let lens = input.at(1).nums().ok_or_else(|| to_typescript("record lengths that are not numbers"))?;
+            let pairs = input.at(2).nums().ok_or_else(|| to_typescript("a renumber map that is not numbers"))?;
+            Ok(Value::Bytes(renumber_all(recs, &lens, &pairs)?))
         }
         1463 => {
             let u = bytes(0)?;
