@@ -99,10 +99,24 @@ fn preetham(turbidity: f64, sun: [f64; 3]) -> Preetham {
     }
 }
 
-/// Sky.js's sky (linear RGB, without the sun disc) in direction (x, y, z), y >= 0.
-fn radiance(m: &Preetham, x: f64, y: f64, z: f64) -> Rgb {
+/// The per-channel extinction `fex` of the sky at height y. It depends on y alone, so a row of texels (one theta, where
+/// y is the same for every column) takes its acos, pow and exps once: the same operations in the same order as the
+/// per-texel form, so the same bits.
+fn extinction(m: &Preetham, day: f64, y: f64) -> Rgb {
+    if !(day > 0.0) {
+        return [0.0; 3];
+    }
     let cos_zenith = js::max(0.0, y);
     let air = 1.0 / (cos_zenith + 0.15 * js::pow(93.885 - js::acos(cos_zenith) / DEG, -1.253));
+    let mut fex = [0.0; 3];
+    for c in 0..3 {
+        fex[c] = js::exp(-(m.beta_r[c] * RAYLEIGH_LENGTH + m.beta_m[c] * MIE_LENGTH) * air);
+    }
+    fex
+}
+
+/// Sky.js's sky (linear RGB, without the sun disc) in direction (x, y, z), y >= 0, with the extinction `fex` of its height.
+fn radiance(m: &Preetham, fex: &Rgb, x: f64, y: f64, z: f64) -> Rgb {
     let cos_sun = x * m.sun[0] + y * m.sun[1] + z * m.sun[2];
     let rayleigh_phase = (3.0 / (16.0 * std::f64::consts::PI)) * (1.0 + js::pow(0.5 * cos_sun + 0.5, 2.0));
     let g2 = MIE_G * MIE_G;
@@ -111,11 +125,11 @@ fn radiance(m: &Preetham, x: f64, y: f64, z: f64) -> Rgb {
     for c in 0..3 {
         let beta_r = m.beta_r[c];
         let beta_m = m.beta_m[c];
-        let fex = js::exp(-(beta_r * RAYLEIGH_LENGTH + beta_m * MIE_LENGTH) * air);
+        let f = fex[c];
         let s = (m.sun_e * (beta_r * rayleigh_phase + beta_m * mie_phase)) / (beta_r + beta_m);
-        let inscatter = js::pow(js::max(0.0, s * (1.0 - fex)), 1.5)
-            * (1.0 - m.low_sun + m.low_sun * js::pow(js::max(0.0, s * fex), 0.5));
-        out[c] = js::pow((inscatter + 0.1 * fex) * 0.04 + NIGHT[c], m.curve);
+        let inscatter = js::pow(js::max(0.0, s * (1.0 - f)), 1.5)
+            * (1.0 - m.low_sun + m.low_sun * js::pow(js::max(0.0, s * f), 0.5));
+        out[c] = js::pow((inscatter + 0.1 * f) * 0.04 + NIGHT[c], m.curve);
     }
     out
 }
@@ -129,8 +143,8 @@ enum Painter {
 }
 
 /// The physical sky above the horizon: the Preetham radiance by day, the dusk's blue as the sun sinks.
-fn physical_above(model: &Preetham, day: f64, x: f64, y: f64, z: f64) -> Rgb {
-    let sky = if day > 0.0 { radiance(model, x, y, z) } else { [0.0; 3] };
+fn physical_above(model: &Preetham, day: f64, fex: &Rgb, x: f64, y: f64, z: f64) -> Rgb {
+    let sky = if day > 0.0 { radiance(model, fex, x, y, z) } else { [0.0; 3] };
     let mut out = [0.0; 3];
     for c in 0..3 {
         out[c] = day * PHYSICAL_SCALE * sky[c] + (1.0 - day) * TWILIGHT[c];
@@ -139,7 +153,16 @@ fn physical_above(model: &Preetham, day: f64, x: f64, y: f64, z: f64) -> Rgb {
 }
 
 impl Painter {
-    fn above(&self, x: f64, y: f64, z: f64) -> Rgb {
+    /// The extinction the texels of a row at height y share (only the physical sky uses it).
+    fn extinction(&self, y: f64) -> Rgb {
+        match self {
+            Painter::Physical { model, day, .. } => extinction(model, *day, y),
+            _ => [0.0; 3],
+        }
+    }
+
+    /// The sky above the horizon in direction (x, y, z); `fex` is the extinction of the texel's row (`extinction(y)`).
+    fn above(&self, fex: &Rgb, x: f64, y: f64, z: f64) -> Rgb {
         match self {
             Painter::Color(c) => *c,
             Painter::Gradient { zenith, horizon, .. } => {
@@ -157,7 +180,7 @@ impl Painter {
                 }
                 [grey, grey, grey]
             }
-            Painter::Physical { model, day, .. } => physical_above(model, *day, x, y, z),
+            Painter::Physical { model, day, .. } => physical_above(model, *day, fex, x, y, z),
         }
     }
 
@@ -202,7 +225,7 @@ fn painter_for(s: &Sky) -> Painter {
         _ => {
             let model = preetham(s.turbidity, s.sun);
             let day = clamp((s.altitude + DUSK) / DUSK, 0.0, 1.0);
-            let zenith = physical_above(&model, day, 0.0, 1.0, 0.0);
+            let zenith = physical_above(&model, day, &extinction(&model, day, 1.0), 0.0, 1.0, 0.0);
             let sun_on_ground = if s.up { (s.sun_light * js::sin(s.altitude * DEG)) / std::f64::consts::PI } else { 0.0 };
             Painter::Physical { model, day, zenith, sun_on_ground, sun_rgb: s.sun_rgb, ground: s.ground }
         }
@@ -234,11 +257,12 @@ fn sky_pixels(input: &Value) -> R<Vec<f32>> {
     let mut sin_phi = vec![0.0f64; width];
     let mut edge = vec![[0.0f64; 3]; width];
     let mut floor = vec![[0.0f64; 3]; width];
+    let edge_fex = painter.extinction(0.0);
     for i in 0..width {
         let phi = (((i as f64) + 0.5) / width as f64 - 0.5) * 2.0 * std::f64::consts::PI;
         cos_phi[i] = js::cos(phi);
         sin_phi[i] = js::sin(phi);
-        let r = painter.above(cos_phi[i], 0.0, sin_phi[i]);
+        let r = painter.above(&edge_fex, cos_phi[i], 0.0, sin_phi[i]);
         edge[i] = r;
         floor[i] = painter.below(&r);
     }
@@ -248,9 +272,11 @@ fn sky_pixels(input: &Value) -> R<Vec<f32>> {
         let cos_theta = js::cos(theta);
         let sin_theta = js::sin(theta);
         let drop = if theta < 0.0 { smoothstep(-theta / (BLEND * DEG)) } else { 0.0 };
+        // every texel of this row is at height sin_theta: its extinction is worked out once, here
+        let row_fex = if theta >= 0.0 { painter.extinction(sin_theta) } else { [0.0; 3] };
         for i in 0..width {
             let rgb: Rgb = if theta >= 0.0 {
-                painter.above(cos_theta * cos_phi[i], sin_theta, cos_theta * sin_phi[i])
+                painter.above(&row_fex, cos_theta * cos_phi[i], sin_theta, cos_theta * sin_phi[i])
             } else {
                 let mut out = [0.0; 3];
                 for c in 0..3 {

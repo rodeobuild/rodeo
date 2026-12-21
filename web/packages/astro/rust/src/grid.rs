@@ -259,9 +259,17 @@ struct Region {
 fn trace_regions(g: Grid, mask: &Cells, at_least: f64, tol: f64, min_cells: f64) -> Vec<Region> {
     let w = count(g.w);
     let h = count(g.h);
-    // the filled cells once, one byte a cell, so each cell's four neighbour tests are plain reads
-    let filled: Vec<u8> = (0..(w * h) as usize).map(|k| mask.at(k).is_some_and(|v| v >= at_least) as u8).collect();
-    let on = |i: i64, j: i64| -> bool { i >= 0 && j >= 0 && i < w && j < h && filled[(j * w + i) as usize] != 0 };
+    // the filled cells once, one byte a cell, in a grid with a ring of empty cells round it (row stride pw), so each
+    // cell's four neighbour tests are plain reads with no bounds test: a cell off the grid is empty, as before
+    let pw = (w.max(0) + 2) as usize;
+    let mut filled: Vec<u8> = vec![0u8; pw * (h.max(0) + 2) as usize];
+    for j in 0..h {
+        let row = (j + 1) as usize * pw + 1;
+        for i in 0..w {
+            filled[row + i as usize] = mask.at((j * w + i) as usize).is_some_and(|v| v >= at_least) as u8;
+        }
+    }
+    let on = |i: i64, j: i64| -> bool { filled[((j + 1) as usize) * pw + (i + 1) as usize] != 0 };
     // each cell edge between a filled cell and an empty one, walked with the filled cell on its left:
     // out of each grid corner (numbered j * (w + 1) + i) at most one edge leaves in each of the four ways
     let big_w = w + 1;

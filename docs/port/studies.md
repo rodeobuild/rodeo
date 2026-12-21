@@ -38,7 +38,15 @@ sun chart, sun path). A frame rarely gets faster: the time is in astro.wasm and 
 
 ## Weak points
 
-- Shadow plan, per frame (site 45, astro grid trace): 33 ms a frame (measured 2026-12-21 before this pass, not repeated). Not resolved. Almost all of it is astro's grid trace (shadowStudy over the frame's instants: the Only time, one instant a frame in an animation) and its engine trig per cast, so an instant memo misses as the animation moves; the lever is a memo of the cast mask per (instant, place, grid, solids) for redraws at the same time, or astro's sun maths with the latitude's sin and cos hoisted (astro, not this pass).
+- Shadow plan, per frame (site 45, astro grid trace): 33 ms a frame in the editor (measured 2026-12-21 before this pass, not
+  re-measured in the editor). Astro's share is now faster than TypeScript on a proxy frame (`zzBench`, deleted: 14 boxes in a
+  300 m square, a 1,600 × 1,600 grid, one sun at 30 degrees, shades and plan traced): module shadowStudy 1.65 ms, traceRegions
+  of the shade 7.93 ms, of the plan 7.13 ms (sum 16.7) against TypeScript 2.68, 17.09 and 11.41 (sum 31.2). Changes: the trace's
+  filled-cell grid has a ring of empty cells, so no bounds test per neighbour (the trace alone went 8.13 to 7.41 and 7.27 to
+  6.74 ms, same rings); sun_vector takes each sin and cos once, sky_place the latitude's sin and cos once (the same calls, the same bits; a
+  few host calls an instant). The trace has no engine trig per cell (js::min and js::max are Rust's), so the sun sweep's
+  hoist does not apply to the grid itself. Left open: the editor frame's 33 ms (including the TypeScript side) is not
+  re-measured in the editor, so this bullet stays until it is.
 - Draw kit boxOf (op 3003): bare harness 2026-12-21: boxOf of 120 numbers routed 313 ns against TypeScript 90 to 110 (gap 223; was 291 before boxOf took its own kept input and answer arrays in site draw.ts). Pass 2026-12-21 (site draw.ts + drawKit's point_box_fast): the Rust box loop branched on every min and max of random coordinates (about half mispredicted); min and max are now selects over the finite points, same values to the bit. Routed 201 ns against TypeScript 95 (gap about 106; was 313). Split, 120 numbers: the writes into the kept input 52 ns (JavaScript, a loop or set), the lane about 40, the Rust loop about 80. No editor call of this boxOf is per move: the per-move path is bounds(), which writes the kept input directly and is resolved. drawKitWasm.check.ts: 17,510 comparisons, 0 failures. Open. bounds of 60 lines is level and resolved (see Resolved weak points).
 
 ## Resolved weak points

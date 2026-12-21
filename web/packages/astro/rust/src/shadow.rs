@@ -33,10 +33,14 @@ pub struct Way {
 
 /// shadow.ts's sunVector: the way to the sun in the drawing for an altitude, a bearing and the drawing's north.
 pub fn sun_vector(altitude: f64, azimuth: f64, north: f64) -> Way {
-    let e = js::sin(azimuth * RAD) * js::cos(altitude * RAD);
-    let n = js::cos(azimuth * RAD) * js::cos(altitude * RAD);
+    // each sin and cos taken once (the same calls on the same numbers, so the same bits)
+    let (sin_az, cos_az) = (js::sin(azimuth * RAD), js::cos(azimuth * RAD));
+    let cos_alt = js::cos(altitude * RAD);
+    let e = sin_az * cos_alt;
+    let n = cos_az * cos_alt;
     let t = north * RAD;
-    Way { x: e * js::cos(t) - n * js::sin(t), y: e * js::sin(t) + n * js::cos(t), z: js::sin(altitude * RAD) }
+    let (sin_t, cos_t) = (js::sin(t), js::cos(t));
+    Way { x: e * cos_t - n * sin_t, y: e * sin_t + n * cos_t, z: js::sin(altitude * RAD) }
 }
 
 /// shadow.ts's shadowOf: where the shadow of a point falls on the level plane at height `level`, for the way to the sun.

@@ -274,11 +274,13 @@ impl SkyPlace {
 /// an undefined one does in the TypeScript.
 pub fn sky_place(ra: f64, dec: f64, km: f64, ms: f64, latitude: f64, longitude: f64) -> SkyPlace {
     let ha = wrap180(sidereal_time(ms) + longitude - ra);
+    // the latitude's sin and cos, each taken once (the same calls on the same number, so the same bits)
+    let (sin_lat, cos_lat) = (sin(latitude), cos(latitude));
     let x = cos(ha) * cos(dec);
     let y = sin(ha) * cos(dec);
     let z = sin(dec);
-    let xh = x * sin(latitude) - z * cos(latitude);
-    let zh = x * cos(latitude) + z * sin(latitude);
+    let xh = x * sin_lat - z * cos_lat;
+    let zh = x * cos_lat + z * sin_lat;
     let mut altitude = asin(zh);
     if km < 1e7 {
         altitude -= asin(EARTH_RADIUS_KM / km) * cos(altitude);
