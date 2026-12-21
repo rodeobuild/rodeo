@@ -252,7 +252,14 @@ export function gdtfFile(t: GdtfType, date: string): Uint8Array {
 
 /** A GDTF date for a moment: its UTC time to the second, as 2026-12-06T12:00:00. */
 export function gdtfDate(at: Date): string {
-  // gdtf.wasm's op 4 gives the same text (the check compares them), but one date is not worth a call into the module
+  // gdtf.wasm's op 4 takes the moment in milliseconds and gives the same text; a moment it does not carry (or no module)
+  // gives NO_WASM, and the TypeScript below (which throws toISOString's RangeError for an invalid Date) answers.
+  const out = wasm.call(4, [at.getTime()]);
+  return out === NO_WASM ? gdtfDateTs(at) : (out as string);
+}
+
+/** gdtfDate in TypeScript (toISOString sliced to nineteen characters): the fallback, and the check's reference. */
+export function gdtfDateTs(at: Date): string {
   return at.toISOString().slice(0, 19);
 }
 

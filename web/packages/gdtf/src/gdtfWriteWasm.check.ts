@@ -142,8 +142,9 @@ if (firstDiff) console.log(`     first difference: ${firstDiff}`);
 {
   const moments = [0, -1, 86_399_999, -86_400_001, 1_796_000_000_000, -62_167_219_200_000, 253_402_300_799_999, 8.64e15, -8.64e15, 8.64e15 + 1, Number.NaN, 1.5e12];
   for (const ms of moments) {
-    // gdtfDate stays TypeScript (one date is not worth a call); op 4 gives the same text, or hands a moment that is not a date back
-    if (!Number.isFinite(ms) || Math.abs(ms) > 8.64e15) expectedHanded++;
+    // gdtfDate is routed to op 4 (the same text); op 4 hands a moment that is not a date back, and gdtfDate answers in TypeScript
+    // two calls each: gdtfDate's own (the module in use) and the direct op 4 call below
+    if (!Number.isFinite(ms) || Math.abs(ms) > 8.64e15) expectedHanded += 2;
     const [a, b] = await both(() => gdtfDate(new Date(ms)));
     compare(`gdtfDate ${ms}`, a, b);
     const m = wasm.call(4, [ms]);
