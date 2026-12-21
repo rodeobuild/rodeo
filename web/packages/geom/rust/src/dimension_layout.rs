@@ -132,7 +132,9 @@ fn constrained_axis(a: P, b: P, cursor: P) -> f64 {
 pub struct Linear {
     axis: f64,
     length: f64,
-    ext: Vec<[P; 2]>,
+    /// the extension lines (at most two, the first `ext_n` of them): kept in place, no Vec per layout
+    ext: [[P; 2]; 2],
+    ext_n: usize,
     line: Option<[P; 2]>,
     ticks: [[P; 2]; 2],
     at: P,
@@ -151,18 +153,20 @@ fn frame_layout(a: P, b: P, cursor: P, frame: Frame, scale: f64) -> Option<Linea
     let n = normal_of(frame);
     let gap = EXTENSION_GAP_MM * scale;
     let overshoot = EXTENSION_OVERSHOOT_MM * scale;
-    let mut ext = Vec::new();
-    let mut feet = Vec::new();
-    for p in [a, b] {
+    let mut ext = [[P { x: 0.0, y: 0.0 }; 2]; 2];
+    let mut ext_n = 0;
+    let mut feet = [P { x: 0.0, y: 0.0 }; 2];
+    for (k, p) in [a, b].into_iter().enumerate() {
         let off = (cursor.x - p.x) * n.x + (cursor.y - p.y) * n.y;
         let foot = P { x: p.x + n.x * off, y: p.y + n.y * off };
-        feet.push(foot);
+        feet[k] = foot;
         if off.abs() > gap {
             let s = if off < 0.0 { -1.0 } else { 1.0 };
-            ext.push([
+            ext[ext_n] = [
                 P { x: p.x + n.x * s * gap, y: p.y + n.y * s * gap },
                 P { x: foot.x + n.x * s * overshoot, y: foot.y + n.y * s * overshoot },
-            ]);
+            ];
+            ext_n += 1;
         }
     }
     let (f1, f2) = (feet[0], feet[1]);
@@ -183,6 +187,7 @@ fn frame_layout(a: P, b: P, cursor: P, frame: Frame, scale: f64) -> Option<Linea
         axis: frame.axis,
         length,
         ext,
+        ext_n,
         line,
         ticks: [tick(f1), tick(f2)],
         at: P { x: mid.x + up.x * text_gap, y: mid.y + up.y * text_gap },
@@ -250,17 +255,14 @@ fn tick_at(p: P, u: P, scale: f64) -> [P; 2] {
     ]
 }
 
-fn ordinate_drawing(p: P, cursor: P, frame: Frame, scale: f64, chars: f64) -> Drawing {
+/// ordinateDrawing's pieces: its one extension line (when it has one), the text's origin, angle and height.
+fn ordinate_parts(p: P, cursor: P, frame: Frame, scale: f64, chars: f64) -> (Option<[P; 2]>, P, f64, f64) {
     let n = normal_of(frame);
     let off = (cursor.x - p.x) * n.x + (cursor.y - p.y) * n.y;
     let s = if off < 0.0 { -1.0 } else { 1.0 };
     let gap = EXTENSION_GAP_MM * scale;
     let foot = P { x: p.x + n.x * off, y: p.y + n.y * off };
-    let lines = if off.abs() > gap {
-        vec![[P { x: p.x + n.x * s * gap, y: p.y + n.y * s * gap }, foot]]
-    } else {
-        Vec::new()
-    };
+    let line = if off.abs() > gap { Some([P { x: p.x + n.x * s * gap, y: p.y + n.y * s * gap }, foot]) } else { None };
     let height = DIMENSION_TEXT_MM * scale;
     let (angle, up) = readable(n);
     let reach = TEXT_GAP_MM * scale + text_width(chars, height) / 2.0;
@@ -269,7 +271,26 @@ fn ordinate_drawing(p: P, cursor: P, frame: Frame, scale: f64, chars: f64) -> Dr
         x: foot.x + n.x * s * reach - up.x * drop,
         y: foot.y + n.y * s * reach - up.y * drop,
     };
-    Drawing { lines, arcs: Vec::new(), at, angle, height }
+    (line, at, angle, height)
+}
+
+fn ordinate_drawing(p: P, cursor: P, frame: Frame, scale: f64, chars: f64) -> Drawing {
+    let (line, at, angle, height) = ordinate_parts(p, cursor, frame, scale, chars);
+    Drawing { lines: line.into_iter().collect(), arcs: Vec::new(), at, angle, height }
+}
+
+/// ordinate_drawing's record written onto `out` (drawing_record's numbers, no Drawing or Vec).
+fn ordinate_into(p: P, cursor: P, frame: Frame, scale: f64, chars: f64, out: &mut Vec<f64>) {
+    let (line, at, angle, height) = ordinate_parts(p, cursor, frame, scale, chars);
+    match line {
+        Some(s) => {
+            out.push(1.0);
+            push_seg(out, s);
+        }
+        None => out.push(0.0),
+    }
+    out.push(0.0);
+    out.extend([at.x, at.y, angle, height]);
 }
 
 fn radial_layout(c: P, r: f64, cursor: P, scale: f64, chars: f64) -> Option<Drawing> {
@@ -649,25 +670,31 @@ fn frame_from(v: &[f64], i: usize) -> Frame {
 /// two ticks (4 each), text origin x and y, text angle, text height, u x and y, a x and y, b x and y.
 fn linear_record(l: &Linear) -> Vec<f64> {
     let mut out = Vec::with_capacity(34);
+    linear_into(l, &mut out);
+    out
+}
+
+/// linear_record's numbers written onto `out` (the fast lane writes straight into its answer, no Vec).
+fn linear_into(l: &Linear, out: &mut Vec<f64>) {
     out.push(l.axis);
     out.push(l.length);
     out.push(if l.line.is_some() { 1.0 } else { 0.0 });
-    out.push(l.ext.len() as f64);
+    out.push(l.ext_n as f64);
     for k in 0..2 {
-        match l.ext.get(k) {
-            Some(s) => push_seg(&mut out, *s),
-            None => out.extend([0.0; 4]),
+        if k < l.ext_n {
+            push_seg(out, l.ext[k]);
+        } else {
+            out.extend([0.0; 4]);
         }
     }
     match l.line {
-        Some(s) => push_seg(&mut out, s),
+        Some(s) => push_seg(out, s),
         None => out.extend([0.0; 4]),
     }
     for t in l.ticks {
-        push_seg(&mut out, t);
+        push_seg(out, t);
     }
     out.extend([l.at.x, l.at.y, l.angle, l.height, l.u.x, l.u.y, l.a.x, l.a.y, l.b.x, l.b.y]);
-    out
 }
 
 fn push_seg(out: &mut Vec<f64>, s: [P; 2]) {
@@ -719,21 +746,38 @@ fn associated_frame(v: &[f64]) -> Result<Value, String> {
 
 /// The numbers of associated_frame (the fast lane writes them without a Value).
 fn associated_frame_nums(v: &[f64]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(4);
+    associated_frame_into(v, &mut out);
+    out
+}
+
+/// associated_frame's numbers written onto `out`. The length (a JavaScript call, hypot2) is asked for only where the
+/// answer uses it: an aligned frame or the pieces' direction; a level or upright frame of mode 0 never reads it.
+fn associated_frame_into(v: &[f64], out: &mut Vec<f64>) {
     let (mode, axis) = (v[0], v[1]);
     let (ax, ay, bx, by) = (v[2], v[3], v[4], v[5]);
     let (u0x, u0y, near) = (v[6], v[7], v[8]);
     let (dx, dy) = (bx - ax, by - ay);
-    let len = js::hypot2(dx, dy);
     if mode == 0.0 {
         if axis == 3.0 {
-            return if len > near { vec![dx / len, dy / len] } else { Vec::new() };
+            let len = js::hypot2(dx, dy);
+            if len > near {
+                out.extend([dx / len, dy / len]);
+            }
+            return;
         }
         let along = dx * u0x + dy * u0y;
         if along.abs() <= near {
-            return Vec::new();
+            return;
         }
-        return if along > 0.0 { vec![u0x, u0y] } else { vec![-u0x, -u0y] };
+        if along > 0.0 {
+            out.extend([u0x, u0y]);
+        } else {
+            out.extend([-u0x, -u0y]);
+        }
+        return;
     }
+    let len = js::hypot2(dx, dy);
     let (ux, uy) = if axis == 3.0 {
         (dx / len, dy / len)
     } else if axis == 2.0 {
@@ -742,7 +786,7 @@ fn associated_frame_nums(v: &[f64]) -> Vec<f64> {
         (1.0, 0.0)
     };
     let along = dx * ux + dy * uy;
-    vec![ux, uy, len, along]
+    out.extend([ux, uy, len, along]);
 }
 
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
@@ -812,12 +856,12 @@ pub fn fast(own: u32, v: &[f64], out: &mut Vec<f64>) -> bool {
     match (own, v.len()) {
         (1, 8) => {
             if let Some(l) = dimension_layout(pt(v, 0), pt(v, 2), pt(v, 4), at(v, 6) != 0.0, at(v, 7)) {
-                out.extend(linear_record(&l));
+                linear_into(&l, out);
             }
             true
         }
         (4, 9) => {
-            out.extend(drawing_record(&ordinate_drawing(pt(v, 0), pt(v, 2), frame_from(v, 4), at(v, 7), at(v, 8))));
+            ordinate_into(pt(v, 0), pt(v, 2), frame_from(v, 4), at(v, 7), at(v, 8), out);
             true
         }
         (7, 11) => {
@@ -827,7 +871,7 @@ pub fn fast(own: u32, v: &[f64], out: &mut Vec<f64>) -> bool {
             true
         }
         (12, 9) => {
-            out.extend(associated_frame_nums(v));
+            associated_frame_into(v, out);
             true
         }
         _ => false,

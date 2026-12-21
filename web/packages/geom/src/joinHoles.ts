@@ -3,7 +3,6 @@
 // (rust/src/join_holes.rs, op 7200); joinHolesTs is the TypeScript body, the fallback and the reference the check holds the
 // module to. Pure, with no DOM and no app state.
 
-import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "./geom.ts";
 import { wasm } from "./wasm.ts";
@@ -15,34 +14,50 @@ const EPS = 1e-7;
  * Holes joined into their outline: one ring that fills as the outline less its holes, the way Clip Surface,
  * the PDF and Shapefile imports and the building writer give a shape its holes. Routed: the module's op 7200.
  */
+// The fast lane's input and answer (2026-12-21), kept between calls: the input is [heads, the head numbers (the outline's
+// point count, then each kept hole's), the points' x and y (the outline, then each kept hole's)]. It is made again only when
+// its length changes; the answer grows only for a longer ring.
+let JH_IN = new Float64Array(0);
+let JH_OUT = new Float64Array(64);
+
 export function joinHoles(outer: readonly Pt[], holes: readonly Pt[][]): Pt[] {
   // no outline points: nothing to join into (the TypeScript body's answer holds undefined, which the module cannot take)
   if (outer.length === 0) return joinHolesTs(outer, holes);
-  const kept = holes.filter((h) => h.length >= 3);
+  // the holes with three corners or more are kept (counted first, so the input is one array of the right length)
+  let heads = 1;
   let count = outer.length;
-  for (const h of kept) count += h.length;
-  const head = new Float64Array(kept.length + 1);
-  head[0] = outer.length;
-  kept.forEach((h, i) => {
-    head[i + 1] = h.length;
-  });
-  const pts = new Float64Array(count * 2);
-  let at = 0;
-  for (const p of outer) {
-    pts[at++] = p.x;
-    pts[at++] = p.y;
-  }
-  for (const h of kept) {
-    for (const p of h) {
-      pts[at++] = p.x;
-      pts[at++] = p.y;
+  for (const h of holes) {
+    if (h.length >= 3) {
+      heads++;
+      count += h.length;
     }
   }
-  const out = wasm.call(7200, [head, pts]);
-  if (out === NO_WASM) return joinHolesTs(outer, holes);
-  const flat = out as Float64Array;
+  const n = 1 + heads + 2 * count;
+  if (JH_IN.length !== n) JH_IN = new Float64Array(n);
+  JH_IN[0] = heads;
+  JH_IN[1] = outer.length;
+  let headAt = 2;
+  for (const h of holes) if (h.length >= 3) JH_IN[headAt++] = h.length;
+  let at = 1 + heads;
+  for (const p of outer) {
+    JH_IN[at++] = p.x;
+    JH_IN[at++] = p.y;
+  }
+  for (const h of holes) {
+    if (h.length < 3) continue;
+    for (const p of h) {
+      JH_IN[at++] = p.x;
+      JH_IN[at++] = p.y;
+    }
+  }
+  // the ring is the outline plus each kept hole's corners and two more (its loop and the corner it joins), so the answer
+  // fits this size: one call, never a second for a longer answer
+  const room = 2 * (count + 2 * heads);
+  if (JH_OUT.length < room) JH_OUT = new Float64Array(room);
+  const k = wasm.fastInto(7200, JH_IN, JH_OUT);
+  if (k < 0) return joinHolesTs(outer, holes);
   const ring: Pt[] = [];
-  for (let i = 0; i < flat.length; i += 2) ring.push({ x: flat[i], y: flat[i + 1] });
+  for (let i = 0; i < k; i += 2) ring.push({ x: JH_OUT[i]!, y: JH_OUT[i + 1]! });
   return ring;
 }
 

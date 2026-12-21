@@ -153,3 +153,39 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
     }
     Ok(Value::F64s(f))
 }
+
+/// The fast lane (lib.rs `fast`, 2026-12-21): op 7200 on the numbers the TypeScript writes: [heads, the head numbers (the
+/// outline's point count, then each hole's), then the points' x and y (the outline, then each hole)]. The answer is the
+/// ring's x and y, as `call` gives it, the same join_holes to the bit; false where `call` would refuse the input.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    if own != 0 || input.is_empty() {
+        return false;
+    }
+    let heads = input[0] as usize;
+    if heads == 0 || input.len() < 1 + heads {
+        return false;
+    }
+    let head = &input[1..1 + heads];
+    let pts = &input[1 + heads..];
+    let outer_n = head[0] as usize;
+    if outer_n == 0 {
+        return false;
+    }
+    let total: usize = head.iter().map(|&n| n as usize).sum();
+    if pts.len() < total * 2 {
+        return false;
+    }
+    let mut at = 0usize;
+    let mut take = |n: usize| -> Vec<Pair> {
+        let ring: Vec<Pair> = (0..n).map(|i| [pts[at + 2 * i], pts[at + 2 * i + 1]]).collect();
+        at += n * 2;
+        ring
+    };
+    let outer = take(outer_n);
+    let holes: Vec<Vec<Pair>> = head[1..].iter().map(|&n| take(n as usize)).collect();
+    for p in &join_holes(&outer, &holes) {
+        out.push(p[0]);
+        out.push(p[1]);
+    }
+    true
+}
