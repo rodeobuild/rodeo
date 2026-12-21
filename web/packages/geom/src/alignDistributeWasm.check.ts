@@ -1,4 +1,4 @@
-// Checks geom.wasm (rust/src/align_distribute.rs, module 33, ops 3301 and 3302) against the TypeScript bodies of the editor's
+// Checks geom.wasm (rust/src/align_distribute.rs, module 33, ops 3301, 3302 and 3305 (distributeMoves, the dense form)) against the TypeScript bodies of the editor's
 // align and distribute maths (alignDistribute.ts: alignAxisTs, distributeAxisTs), and both against main's frozen copy
 // (alignDistributeMain.ref.ts). Seeded made-up items: one to fourteen objects in three dimensions, boxes with corners in any
 // order, insertion points present or not (or NaN), loci (none, one, several), a reference object or none, a reference that is no
@@ -10,7 +10,7 @@
 
 import { readFileSync } from "node:fs";
 import { wasm } from "./wasm.ts";
-import { alignAxis, alignAxisTs, distributeAxis, distributeAxisTs, type Item, type Measure } from "./alignDistribute.ts";
+import { alignAxis, alignAxisTs, distributeAxis, distributeAxisTs, distributeMoves, distributeMovesTs, type Item, type Measure } from "./alignDistribute.ts";
 import * as main from "./alignDistributeMain.ref.ts";
 
 let failures = 0;
@@ -40,7 +40,7 @@ callWasm.call = (op: number, input: unknown): unknown => {
 const intoWasm = wasm as unknown as { fastInto: (op: number, input: unknown, out: Float64Array, strict?: boolean) => number };
 const realFastInto = intoWasm.fastInto;
 intoWasm.fastInto = (op: number, input: unknown, out: Float64Array, strict?: boolean): number => {
-  if ((op === 3301 || op === 3302) && wasm.inUse()) {
+  if ((op === 3301 || op === 3302 || op === 3305) && wasm.inUse()) {
     moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
     return realFastInto.call(wasm, op, input, out, true);
   }
@@ -146,6 +146,17 @@ for (let k = 0; k < 3000; k++) {
   check(calls(3302) === before + 1, `distributeAxis case ${k} reached the module`);
   check(same(got, distributeAxisTs(list, axis, by)), `distributeAxis case ${k} (n ${n}, axis ${axis}, ${by}) matches the TypeScript`);
   check(same(got, main.distributeAxis(list, axis, by)), `distributeAxis case ${k} matches main's copy`);
+  // the dense form (distributeMoves: the move of item i at index i, no Map) against the Map, item by item
+  const beforeDense = calls(3305);
+  const dense = Array.from(distributeMoves(list, axis, by));
+  check(calls(3305) === beforeDense + 1, `distributeMoves case ${k} reached the module`);
+  const denseTs = Array.from(distributeMovesTs(list, axis, by));
+  check(dense.length === list.length && denseTs.length === list.length, `distributeMoves case ${k} has one move an item`);
+  for (let i = 0; i < list.length; i++) {
+    const want = got.get(list[i]!.id);
+    check(want !== undefined && Object.is(dense[i], want), `distributeMoves case ${k} item ${i} matches the Map`);
+    check(want !== undefined && Object.is(denseTs[i], want), `distributeMovesTs case ${k} item ${i} matches the Map`);
+  }
   distCompared++;
 }
 console.log(`distributeAxis: ${distCompared} cases`);

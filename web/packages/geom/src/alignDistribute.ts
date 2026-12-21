@@ -118,6 +118,74 @@ export function distributeAxis(list: readonly Item[], axis: number, by: Measure)
   return moves;
 }
 
+// distributeMoves: the same moves as a kept array, the move of item i at index i (no Map made per call: the editor reads the
+// moves by index). Read it before the next call. The order of the items is the one distributeAxis's Map is set in.
+let MOVES = new Float64Array(0);
+let KEY = new Float64Array(0);
+/** distributeAxis's moves as one kept array, the move of list[i] at index i (the array is read before the next call). */
+// Op 3305 (rust/src/align_distribute.rs distribute_moves): the input is the measure, then two numbers an item for spacing (its
+// low and high, the only ones the spacing order and gaps read) or else the one number it lines up by; the answer is one move
+// per item, in item order, written straight into MOVES.
+let DENSE_IN = new Float64Array(0);
+export function distributeMoves(list: readonly Item[], axis: number, by: Measure): Float64Array {
+  const n = list.length;
+  const spacing = by === "spacing";
+  const size = 1 + (spacing ? 2 : 1) * n;
+  if (DENSE_IN.length !== size) DENSE_IN = new Float64Array(size);
+  const IN = DENSE_IN;
+  IN[0] = BY[by];
+  for (let i = 0; i < n; i++) {
+    const it = list[i]!;
+    if (spacing) {
+      IN[1 + 2 * i] = it.lo[axis] ?? NaN;
+      IN[2 + 2 * i] = it.hi[axis] ?? NaN;
+    } else IN[1 + i] = valueTs(it, axis, by);
+  }
+  if (MOVES.length !== n) MOVES = new Float64Array(n);
+  if (n > 0 && wasm.fastInto(3305, IN, MOVES) < 0) return distributeMovesTs(list, axis, by);
+  return MOVES;
+}
+
+/** distributeMoves's TypeScript body (the one that runs without geom.wasm): the same order and sums as distributeAxisTs. */
+export function distributeMovesTs(list: readonly Item[], axis: number, by: Measure): Float64Array {
+  const n = list.length;
+  if (MOVES.length !== n) MOVES = new Float64Array(n);
+  const out = MOVES;
+  if (n === 0) return out;
+  // the items in the order a stable sort leaves them: indexes sorted by the same keys distributeAxisTs sorts the items by (each
+  // key worked out once, as the comparator would work it out each time: the same numbers)
+  if (KEY.length !== n) KEY = new Float64Array(n);
+  const key = KEY;
+  const order: number[] = [];
+  for (let i = 0; i < n; i++) {
+    order.push(i);
+    key[i] = by === "spacing" ? list[i]!.lo[axis]! : valueTs(list[i]!, axis, by);
+  }
+  order.sort((p, q) => key[p]! - key[q]!);
+  if (by === "spacing") {
+    const start = list[order[0]!]!.lo[axis]!;
+    let end = -Infinity;
+    let sizes = 0;
+    for (let k = 0; k < n; k++) {
+      const it = list[order[k]!]!;
+      end = Math.max(end, it.hi[axis]!);
+      sizes += it.hi[axis]! - it.lo[axis]!;
+    }
+    const gap = (end - start - sizes) / (n - 1);
+    let cursor = start;
+    for (let k = 0; k < n; k++) {
+      const it = list[order[k]!]!;
+      out[order[k]!] = cursor - it.lo[axis]!;
+      cursor += it.hi[axis]! - it.lo[axis]! + gap;
+    }
+    return out;
+  }
+  const first = key[order[0]!]!;
+  const step = (key[order[n - 1]!]! - first) / (n - 1);
+  for (let k = 0; k < n; k++) out[order[k]!] = first + k * step - key[order[k]!]!;
+  return out;
+}
+
 /** distributeAxis's TypeScript body (the one that runs without geom.wasm). */
 export function distributeAxisTs(list: readonly Item[], axis: number, by: Measure): Map<string, number> {
   const out = new Map<string, number>();

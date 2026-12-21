@@ -9,7 +9,17 @@
 
 import { readFileSync } from "node:fs";
 import { wasm } from "./wasm.ts";
-import { incrementMoves, incrementMovesFlat, incrementMovesIntoTs, incrementMovesTs, type IncrementRow } from "./alignIncrement.ts";
+import {
+  incrementInput,
+  incrementMoves,
+  incrementMovesFlat,
+  incrementMovesFromInput,
+  incrementMovesIntoTs,
+  incrementMovesNumbersTs,
+  incrementMovesTs,
+  setIncrementRow,
+  type IncrementRow,
+} from "./alignIncrement.ts";
 import * as main from "./alignIncrementMain.ref.ts";
 
 let failures = 0;
@@ -121,6 +131,21 @@ for (let k = 0; k < 4000; k++) {
     }
   }
   check(flatDiff === 0, `incrementMovesFlat case ${k} (${n} rows) matches the objects and the TypeScript`);
+  // the kept input the editor writes (incrementInput, setIncrementRow): the module's answer and the TypeScript body that reads the
+  // same numbers, both against the objects' moves
+  const IN = incrementInput(n, axes);
+  for (let i = 0; i < n; i++) setIncrementRow(IN, i, rows[i]!.atX, rows[i]!.atY, rows[i]!.z);
+  const routedIn = Array.from(incrementMovesFromInput(IN, n)).slice(0, 3 * n);
+  const numbersTs = new Float64Array(3 * n);
+  incrementMovesNumbersTs(IN, n, numbersTs);
+  let inDiff = routedIn.length === 3 * n ? 0 : 1;
+  for (let i = 0; i < n; i++) {
+    const want = [got[i]!.dx, got[i]!.dy, got[i]!.dz];
+    for (let c = 0; c < 3; c++) {
+      if (!Object.is(routedIn[3 * i + c], want[c]) || !Object.is(numbersTs[3 * i + c], want[c])) inDiff++;
+    }
+  }
+  check(inDiff === 0, `incrementMovesFromInput case ${k} (${n} rows) matches the objects and the numbers' TypeScript`);
   if (got.some((m) => m.dx !== 0 || m.dy !== 0 || m.dz !== 0)) moved++;
   compared++;
 }

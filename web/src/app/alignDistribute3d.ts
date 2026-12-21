@@ -11,7 +11,7 @@
 
 import type { Vec3 } from "@rodeo.build/vwx";
 import { frameBoxes, type FramePart } from "@rodeo.build/geom/frameBoxes";
-import { alignAxis, axisRow, distributeAxis, type AxisPlan, type AxisSetting, type Item, type Measure } from "./alignDistribute.ts";
+import { alignAxis, axisRow, distributeMoves, type AxisPlan, type AxisSetting, type Item, type Measure } from "./alignDistribute.ts";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
@@ -96,13 +96,21 @@ export function alignDistribute3d(plan: Plan3D): void {
     toast(why, "info");
     return;
   }
-  const along = (axis: number, p: AxisPlan | undefined): Map<string, number> =>
-    !p ? new Map() : p.how === "align" ? alignAxis(list, axis, p.by, null) : distributeAxis(list, axis, p.by);
+  // each item's move along the axis, by its index in the list (copies: distributeMoves keeps its array for the next call)
+  const along = (axis: number, p: AxisPlan | undefined): number[] => {
+    if (!p) return list.map(() => 0);
+    if (p.how === "align") {
+      const m = alignAxis(list, axis, p.by, null);
+      return list.map((it) => m.get(it.id) ?? 0);
+    }
+    return Array.from(distributeMoves(list, axis, p.by));
+  };
   const offsets = [along(0, plan.x), along(1, plan.y), along(2, plan.z)];
   // each object's move along the frame's axes, as one in the drawing's; the same moves go together
   const groups = new Map<string, { d: Vec3; ids: string[] }>();
-  for (const it of list) {
-    const [a, b, c] = offsets.map((m) => m.get(it.id) ?? 0);
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i]!;
+    const [a, b, c] = offsets.map((m) => m[i]!);
     const [u, v, w] = frame.axes;
     const d: Vec3 = [a * u[0] + b * v[0] + c * w[0], a * u[1] + b * v[1] + c * w[1], a * u[2] + b * v[2] + c * w[2]];
     if (d.every((v) => Math.abs(v) < MOVE_EPS)) continue;

@@ -61,8 +61,33 @@ fn value(it: &Six, by: u32) -> f64 {
 
 /// The indexes 0..n in the order the TypeScript's `[...list].sort((p, q) => key(p) - key(q))` leaves them: V8's own sort
 /// (js::sort_by), so a NaN difference counts as equal exactly as there. `key(i)` is read in the comparator, as the TypeScript does.
+///
+/// When every key is finite the comparator is a consistent total order (a difference of finite numbers is zero only for
+/// equal ones, and its sign is the order), so any stable sort leaves the same order: a stable insertion sort then, with
+/// no allocation of TimSort's (up to 64 items). A NaN or infinite key goes to js::sort_by, which counts NaN as equal.
 fn order_by(n: usize, key: impl Fn(usize) -> f64) -> Vec<usize> {
     let mut order: Vec<usize> = (0..n).collect();
+    if n <= 64 {
+        let mut k = [0.0f64; 64];
+        let mut finite = true;
+        for (i, slot) in k.iter_mut().enumerate().take(n) {
+            *slot = key(i);
+            finite &= slot.is_finite();
+        }
+        if finite {
+            for i in 1..n {
+                let x = order[i];
+                let kx = k[x];
+                let mut j = i;
+                while j > 0 && k[order[j - 1]] > kx {
+                    order[j] = order[j - 1];
+                    j -= 1;
+                }
+                order[j] = x;
+            }
+            return order;
+        }
+    }
     js::sort_by(&mut order, |&p, &q| key(p) - key(q));
     order
 }
@@ -140,6 +165,43 @@ fn distribute_axis(n: usize, item: impl Fn(usize) -> It, by: u32, out: &mut Vec<
     }
 }
 
+/// distributeMoves (op 3305, distributeMoves in alignDistribute.ts): the same moves as distribute_axis, written at each
+/// item's index (the item order), so the caller reads them by index and no pair or Map is made. The sums and the order are
+/// distribute_axis's, the same operations in the same order. Spacing (by 4) reads each item's low and high; the other
+/// measures read the one number each item lines up by.
+fn distribute_moves(n: usize, item: impl Fn(usize) -> It, by: u32, out: &mut Vec<f64>) {
+    out.clear();
+    out.resize(n, 0.0);
+    if n == 0 {
+        return;
+    }
+    if by == 4 {
+        let order = order_by(n, |i| item(i).lo);
+        let start = item(order[0]).lo;
+        let mut end = f64::NEG_INFINITY;
+        let mut sizes = 0.0f64;
+        for &i in &order {
+            let it = item(i);
+            end = js::max(end, it.hi);
+            sizes += it.hi - it.lo;
+        }
+        let gap = (end - start - sizes) / (n as f64 - 1.0);
+        let mut cursor = start;
+        for &i in &order {
+            let it = item(i);
+            out[i] = cursor - it.lo;
+            cursor += (it.hi - it.lo) + gap;
+        }
+        return;
+    }
+    let order = order_by(n, |i| item(i).val);
+    let first = item(order[0]).val;
+    let step = (item(order[n - 1]).val - first) / (n as f64 - 1.0);
+    for (k, &i) in order.iter().enumerate() {
+        out[i] = first + k as f64 * step - item(i).val;
+    }
+}
+
 /// incrementMoves (alignIncrement.ts): each row's move in x, y and z to put its point on the increment: x and y to the nearest
 /// multiple of `plan`, z to the nearest multiple of `step`. `flags` are x, y and z on or off; each row is [atX, atY, hasZ, z]
 /// (hasZ 0 when the object has no 3D form). Returns [dx, dy, dz] per row.
@@ -180,6 +242,21 @@ pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
         }
         3 if input.len() >= 5 => {
             out.extend(increment_moves(&input[0..3], input[3], input[4], &input[5..]));
+            true
+        }
+        // distributeMoves (op 3305): [by, then two numbers an item for spacing (its low and high), else the one number it
+        // lines up by]; the answer is the move of each item, in item order
+        5 if !input.is_empty() => {
+            let by = input[0] as u32;
+            let items = &input[1..];
+            if by == 4 {
+                if items.len() % 2 != 0 {
+                    return false;
+                }
+                distribute_moves(items.len() / 2, |i| It { lo: items[2 * i], hi: items[2 * i + 1], val: items[2 * i] }, by, out);
+            } else {
+                distribute_moves(items.len(), |i| It { lo: 0.0, hi: 0.0, val: items[i] }, by, out);
+            }
             true
         }
         _ => false,

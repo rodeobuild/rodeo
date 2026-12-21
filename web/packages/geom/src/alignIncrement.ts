@@ -3,7 +3,8 @@
 // of its 3D form above its layer's elevation, to the increment of its own. Pure: no document, no DOM, no words. incrementMoves
 // runs in geom.wasm (module 33, op 3303, rust/src/align_distribute.rs) once the module is handed over, and in TypeScript
 // (...Ts) until then; both give the same moves to the bit. The editor reads the document for the points and the heights, and
-// turns the moves into its undo step.
+// writes each row straight into the kept input (incrementInput, setIncrementRow), so no row object is made: the TypeScript and
+// the module read the same numbers, and the moves come back as one kept array (incrementMovesFromInput).
 
 import { wasm } from "./wasm.ts";
 
@@ -32,39 +33,78 @@ export interface IncrementMove {
 /** The nearest multiple of `step` to `v`. */
 const nearest = (v: number, step: number): number => Math.round(v / step) * step;
 
-/** Each row's move along the axes ticked, to put its point on the increment. */
-// The fast lane's arrays (2026-12-21): the input (three flags, plan, step, then four numbers a row) and the answer, kept from
-// call to call; the input is made again only when the row count changes, the answer grows only for more rows.
+// The kept input and answer, made again only when the row count changes (the answer grows only for more rows). The input: the
+// three flags (x, y, z on: 1 or 0), the plan and step increments, then four numbers a row: its x, its y, whether it has a z
+// (1 or 0) and its z (NaN where none).
 let INC_IN = new Float64Array(5);
 let INC_OUT = new Float64Array(96);
+
+/** The kept input for `n` rows, its header set from `axes`: write each row with setIncrementRow, then read the moves with incrementMovesFromInput. */
+export function incrementInput(n: number, axes: IncrementAxes): Float64Array {
+  const size = 5 + 4 * n;
+  if (INC_IN.length !== size) INC_IN = new Float64Array(size);
+  const IN = INC_IN;
+  IN[0] = axes.x ? 1 : 0;
+  IN[1] = axes.y ? 1 : 0;
+  IN[2] = axes.z ? 1 : 0;
+  IN[3] = axes.plan;
+  IN[4] = axes.step;
+  return IN;
+}
+
+/** Row `i` of the kept input: its point (atX, atY) and its z (null when the object has no 3D form). */
+export function setIncrementRow(IN: Float64Array, i: number, atX: number, atY: number, z: number | null): void {
+  const j = 5 + 4 * i;
+  IN[j] = atX;
+  IN[j + 1] = atY;
+  IN[j + 2] = z !== null ? 1 : 0;
+  IN[j + 3] = z ?? NaN;
+}
+
+/**
+ * The moves of the `n` rows written into the kept input: dx, dy, dz for each row in order, no object made per row. The array is
+ * the module's answer (or the TypeScript's) and the next call writes over it: read it before calling again.
+ */
+export function incrementMovesFromInput(IN: Float64Array, n: number): Float64Array {
+  if (INC_OUT.length < 3 * n) INC_OUT = new Float64Array(3 * n);
+  if (wasm.fastInto(3303, IN, INC_OUT) < 0) incrementMovesNumbersTs(IN, n, INC_OUT);
+  return INC_OUT;
+}
+
+/** incrementMovesFromInput's TypeScript body: the same moves from the same kept numbers, written into `out` (dx, dy, dz a row). */
+export function incrementMovesNumbersTs(IN: Float64Array, n: number, out: Float64Array): void {
+  const onX = IN[0] === 1;
+  const onY = IN[1] === 1;
+  const onZ = IN[2] === 1;
+  const plan = IN[3]!;
+  const step = IN[4]!;
+  for (let i = 0; i < n; i++) {
+    const j = 5 + 4 * i;
+    const atX = IN[j]!;
+    const atY = IN[j + 1]!;
+    out[3 * i] = onX ? nearest(atX, plan) - atX : 0;
+    out[3 * i + 1] = onY ? nearest(atY, plan) - atY : 0;
+    out[3 * i + 2] = onZ && IN[j + 2] === 1 ? nearest(IN[j + 3]!, step) - IN[j + 3]! : 0;
+  }
+}
+
+/** Each row's move along the axes ticked, to put its point on the increment. */
 export function incrementMoves(rows: readonly IncrementRow[], axes: IncrementAxes): IncrementMove[] {
   const flat = incrementMovesFlat(rows, axes);
   return rows.map((_, i) => ({ dx: flat[3 * i]!, dy: flat[3 * i + 1]!, dz: flat[3 * i + 2]! }));
 }
 
 /**
- * The same moves as one kept array: dx, dy, dz for each row in order, no object made per row. The array is the module's
- * answer (or the TypeScript's) and the next call writes over it: read it before calling again.
+ * The same moves as one kept array: dx, dy, dz for each row in order, no object made per row. The array is the module's answer
+ * (or the TypeScript's) and the next call writes over it: read it before calling again.
  */
 export function incrementMovesFlat(rows: readonly IncrementRow[], axes: IncrementAxes): Float64Array {
-  const n = 5 + 4 * rows.length;
-  if (INC_IN.length !== n) INC_IN = new Float64Array(n);
-  INC_IN[0] = axes.x ? 1 : 0;
-  INC_IN[1] = axes.y ? 1 : 0;
-  INC_IN[2] = axes.z ? 1 : 0;
-  INC_IN[3] = axes.plan;
-  INC_IN[4] = axes.step;
+  const IN = incrementInput(rows.length, axes);
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]!;
-    const j = 5 + 4 * i;
-    INC_IN[j] = r.atX;
-    INC_IN[j + 1] = r.atY;
-    INC_IN[j + 2] = r.z !== null ? 1 : 0;
-    INC_IN[j + 3] = r.z ?? NaN;
+    setIncrementRow(IN, i, r.atX, r.atY, r.z);
   }
-  if (INC_OUT.length < 3 * rows.length) INC_OUT = new Float64Array(3 * rows.length);
-  if (wasm.fastInto(3303, INC_IN, INC_OUT) < 0) incrementMovesIntoTs(rows, axes, INC_OUT);
-  return INC_OUT;
+  return incrementMovesFromInput(IN, rows.length);
 }
 
 /** incrementMovesFlat's TypeScript body: the moves written into `out` (dx, dy, dz a row). */
