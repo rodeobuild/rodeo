@@ -29,7 +29,7 @@ marker tools.
 - [ ] 🟡 **References and grid bubbles** — `web/src/app/tools/references.ts` — building gridLineShapes 801 — `web/packages/building/src/gridLineWasm.check.ts` — nextGridLabel, offsetPath, radialPath, turnedPath, sideOf
 - [ ] 🟡 **Doors and windows in walls** — `web/src/app/tools/wallInsert.ts` — building doorWindowShapes — `web/packages/building/src/doorWindowWasm.check.ts` — doorParams, windowParams and the overlay's arc loop
 - [ ] 🟡 **Custom shape** — `web/src/app/tools/customShape.ts` — geom customShapeMath — `web/packages/geom/src/customShapeMathWasm.check.ts` — fitPoints per overlay, parsePath, placedBox, dragBox, boundsOf
-- [ ] 🟡 **Cables and linear material** — `web/src/app/tools/cables.ts`, `web/src/app/tools/linearMaterial.ts` — stage cableShapes, linearMaterialShapes — `web/packages/stage/src/cableShapesWasm.check.ts` — cableParts, nearestAlong, pathLength, bentPolyline (through the TS polylineOutline) per pointer move
+- [x] ✅ **Cables and linear material** — `web/src/app/tools/cables.ts`, `web/src/app/tools/linearMaterial.ts` — stage cableShapes 2603–2605 (pathLength, nearestAlong, cableParts; cable_shapes.rs) — `web/packages/stage/src/cableShapesWasm.check.ts` — 2,400 seeded paths, points and stock lists equal to their TypeScript bodies to the bit, the messages worded by the TypeScript (the module hands those back); bentPolyline's shape and outline glue stays TypeScript (➖, it calls the routed roundCorners)
 - [ ] 🟡 **Lighting devices and focus** — `web/src/app/tools/lightingDevice.ts`, `web/src/app/tools/focusAlongPath.ts` — stage lightingDeviceShapes 401, photometry 301, focusPathShapes — `web/packages/stage/src/lightingDeviceWasm.check.ts` — aimTo and fixtureType in `web/packages/stage/src/fixture.ts` (437 lines, no Rust)
 - [x] ✅ **Detailing** — `web/src/app/tools/detailing.ts` — stage detailShapes — `web/packages/stage/src/detailShapesWasm.check.ts` — breaks, insulation, lumber, steel, fasteners, welds, plants, stipple
 - [x] ✅ **Reshape vertices** — `web/src/app/tools/reshape.ts` — geom 26, appShapes — `web/packages/geom/src/toolHitsWasm.check.ts` — setVertexKind glue
@@ -65,6 +65,7 @@ marker tools.
 
 ## Weak points
 
+- Cables: pathLength 0.93 µs module against 0.09 µs TypeScript, nearestAlong 1.34 against 0.22, cableParts 1.09 against 0.19 (per pointer move). Kept routed for parity.
 - Photometer grid: gridFromClicks 0.82 µs module against 0.10 µs TypeScript, inDrawing 0.66 against 0.05 (per pointer move). Kept routed for parity.
 - Hop over: distanceToPiece 7.2 µs module against 0.06 µs TypeScript (per call; the pointer loop runs it once per piece). Kept routed for parity.
 - Marker tools: a section marker 5.0 µs module against 1.6 µs TypeScript, a slope dimension 2.4 µs against 0.5 (the per-call crossing costs more than the short geometry). Kept routed for parity.
