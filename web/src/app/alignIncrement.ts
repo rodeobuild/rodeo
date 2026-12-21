@@ -6,7 +6,7 @@
 // nothing in 3D keep their height. A Shift-click on the command aligns at once with the last
 // settings, or shows the dialog, as the dialog's Shift+click says. One undo step.
 
-import { incrementMovesFlat } from "@rodeo.build/geom/alignIncrement";
+import { incrementInput, incrementMovesFromInput, setIncrementRow } from "@rodeo.build/geom/alignIncrement";
 import { attempt, selectionEntries } from "./commands.ts";
 import type { Scene } from "./scene.ts";
 import { gridStep } from "./snap.ts";
@@ -65,19 +65,20 @@ export function incrementMoves(scene: Scene, s: IncrementSettings, gridSize: num
     }
   }
   const elevation = new Map(doc.layers().map((l) => [l.id, l.elevation ?? 0]));
-  const rows = items.map(({ id, box }) => {
+  // each object's point and height go straight into the kept input (no row object made); the moves come back as one kept
+  // array, dx, dy, dz a row in the items' order
+  const IN = incrementInput(items.length, { x: s.x, y: s.y, z: s.z, plan, step: s.step });
+  const ids: string[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const { id, box } = items[i]!;
     const o = doc.object(id);
     const at = o?.insertion ?? { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 };
     const r = heights.get(id);
     const z = r ? (r.lo + r.hi) / 2 - (elevation.get(o?.layerId ?? "") ?? 0) : null;
-    return { id, row: { atX: at.x, atY: at.y, z } };
-  });
-  // the moves as one kept array (dx, dy, dz a row, in the rows' order): no object made a row
-  const moves = incrementMovesFlat(
-    rows.map((r) => r.row),
-    { x: s.x, y: s.y, z: s.z, plan, step: s.step },
-  );
-  return { ids: rows.map((r) => r.id), moves };
+    setIncrementRow(IN, i, at.x, at.y, z);
+    ids.push(id);
+  }
+  return { ids, moves: incrementMovesFromInput(IN, items.length) };
 }
 
 /** Aligns the selection by `s`, as one undo step. */

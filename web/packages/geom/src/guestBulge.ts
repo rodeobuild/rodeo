@@ -16,47 +16,68 @@ export interface BulgedVertices {
   vertices: VertexKind[];
 }
 
-// The input and the answer are kept arrays (one pair per size), so the call makes none. The input: the points' x and y,
-// the bulges, the length of each edge (Math.hypot here, for the bulged edges: the same value the module would ask the
-// engine for, one crossing less), then the closed flag. The module's fast lane answers the count, then x y kind (0 corner,
-// 1 through) per point.
+// The kept arrays, made again only when their size changes. DIST holds, for each edge, the length to the next point when the
+// edge bulges a through point, else -1 (the TypeScript decides which edges bulge: Math.abs(b) at least EPS, not the last edge
+// of an open polyline, and a length at least EPS; the length is Math.hypot, the same value the module would ask the engine
+// for). The module's input is the point count, the points' x and y, then i, b and the length for each bulged edge only; its
+// answer is x y of each through point, in edge order.
+let DIST = new Float64Array(0);
 let inKept = new Float64Array(1);
-let outKept = new Float64Array(1);
+let outKept = new Float64Array(0);
 
 /** A polyline's points (x, y, z; z is not read) and its bulges as Rodeo's points and vertices. */
 export function bulgedVertices(points: readonly V3[], bulges: readonly number[], closed: boolean): BulgedVertices {
   const n = points.length;
-  if (inKept.length !== 4 * n + 1) inKept = new Float64Array(4 * n + 1);
-  if (outKept.length !== 6 * n + 1) outKept = new Float64Array(6 * n + 1);
-  const IN = inKept;
+  if (DIST.length !== n) DIST = new Float64Array(n);
+  const D = DIST;
+  let k = 0;
   for (let i = 0; i < n; i++) {
-    const p = points[i] as V3;
-    IN[2 * i] = p[0];
-    IN[2 * i + 1] = p[1];
-  }
-  for (let i = 0; i < n; i++) IN[2 * n + i] = bulges[i] ?? 0;
-  for (let i = 0; i < n; i++) {
-    const b = IN[2 * n + i]!;
-    if (Math.abs(b) < EPS || (!closed && i === n - 1)) {
-      IN[3 * n + i] = 0;
+    if (Math.abs(bulges[i] ?? 0) < EPS || (!closed && i === n - 1)) {
+      D[i] = -1;
       continue;
     }
     const p = points[i] as V3;
     const q = points[(i + 1) % n] as V3;
-    IN[3 * n + i] = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (d < EPS) {
+      D[i] = -1;
+      continue;
+    }
+    D[i] = d;
+    k++;
   }
-  IN[4 * n] = closed ? 1 : 0;
-  const k = wasm.fastInto(6401, IN, outKept);
-  if (k < 0) return bulgedVerticesTs(points, bulges, closed);
+  const size = 1 + 2 * n + 3 * k;
+  if (inKept.length !== size) inKept = new Float64Array(size);
+  if (outKept.length !== 2 * k) outKept = new Float64Array(2 * k);
+  const IN = inKept;
+  IN[0] = n;
+  for (let i = 0; i < n; i++) {
+    const p = points[i] as V3;
+    IN[1 + 2 * i] = p[0];
+    IN[2 + 2 * i] = p[1];
+  }
+  for (let i = 0, at = 1 + 2 * n; i < n; i++) {
+    if (D[i] === -1) continue;
+    IN[at] = i;
+    IN[at + 1] = bulges[i] ?? 0;
+    IN[at + 2] = D[i]!;
+    at += 3;
+  }
+  // no bulged edge: the answer is the corners alone, and the module is not asked
+  if (k > 0 && wasm.fastInto(6401, IN, outKept) < 0) return bulgedVerticesTs(points, bulges, closed);
   const OUT = outKept;
-  const count = OUT[0] ?? 0;
-  const pts: Pt[] = [];
+  const out: Pt[] = [];
   const kinds: VertexKind[] = [];
-  for (let i = 0; i < count; i++) {
-    pts.push({ x: OUT[1 + 3 * i] ?? 0, y: OUT[2 + 3 * i] ?? 0 });
-    kinds.push(OUT[3 + 3 * i] === 1 ? "through" : "corner");
+  for (let i = 0, t = 0; i < n; i++) {
+    const p = points[i] as V3;
+    out.push({ x: p[0], y: p[1] });
+    kinds.push("corner");
+    if (D[i] === -1) continue;
+    out.push({ x: OUT[2 * t]!, y: OUT[2 * t + 1]! });
+    kinds.push("through");
+    t++;
   }
-  return { points: pts, vertices: kinds };
+  return { points: out, vertices: kinds };
 }
 
 export function bulgedVerticesTs(points: readonly V3[], bulges: readonly number[], closed: boolean): BulgedVertices {

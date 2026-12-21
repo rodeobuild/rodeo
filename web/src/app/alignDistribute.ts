@@ -17,10 +17,10 @@ import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import "./alignDistribute.css";
 
-import { alignAxis, distributeAxis, type Item, type Measure } from "@rodeo.build/geom/alignDistribute";
+import { alignAxis, distributeAxis, distributeMoves, type Item, type Measure } from "@rodeo.build/geom/alignDistribute";
 
-// The moves along an axis (alignAxis, distributeAxis) moved to @rodeo.build/geom; these names stay for the 3D dialog.
-export { alignAxis, distributeAxis, type Item, type Measure };
+// The moves along an axis (alignAxis, distributeAxis, distributeMoves) moved to @rodeo.build/geom; these names stay for the 3D dialog.
+export { alignAxis, distributeAxis, distributeMoves, type Item, type Measure };
 
 export interface AxisPlan {
   readonly how: "align" | "distribute";
@@ -67,11 +67,18 @@ export function alignDistribute(scene: Scene, plan: Plan, reference: string | nu
     toast(why, "info");
     return;
   }
-  const along = (axis: number, p: AxisPlan | undefined): Map<string, number> =>
-    !p ? new Map() : p.how === "align" ? alignAxis(list, axis, p.by, reference) : distributeAxis(list, axis, p.by);
+  // each item's move along the axis, by its index in the list (a copy: distributeMoves keeps its array for the next call)
+  const along = (axis: number, p: AxisPlan | undefined): number[] => {
+    if (!p) return list.map(() => 0);
+    if (p.how === "align") {
+      const m = alignAxis(list, axis, p.by, reference);
+      return list.map((it) => m.get(it.id) ?? 0);
+    }
+    return Array.from(distributeMoves(list, axis, p.by));
+  };
   const dx = along(0, plan.x);
   const dy = along(1, plan.y);
-  const moves = list.map((it): Move => ({ id: it.id, dx: dx.get(it.id) ?? 0, dy: dy.get(it.id) ?? 0 }));
+  const moves = list.map((it, i): Move => ({ id: it.id, dx: dx[i]!, dy: dy[i]! }));
   applyMoves("Align/Distribute", moves);
 }
 
