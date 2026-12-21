@@ -19,6 +19,7 @@
 //!   and numericCode (mline.rs, leader.rs)
 //!   152 to 160: the placements, the dimension layouts and the symbol-table names (layout.rs)
 //!   180: fillRings, every group's filled outlines with their holes joined in one call (fill.rs; pdf's fillShapes)
+//!   181: scaleNumbers, a list of numbers times a factor (scale.rs; placeDrawing's 3D surfaces into millimetres)
 //!   60 to 69: dxfSource whole, each with* step alone, paperSourceOf, meshViewOf on each VIEW, materialsOf with groupDefsOf
 //!   and sunOf (source.rs)
 
@@ -46,6 +47,7 @@ pub mod layout;
 pub mod lisp_dxf;
 pub mod leader;
 pub mod mline;
+pub mod scale;
 pub mod shapes;
 pub mod shapes_probe;
 pub mod tables;
@@ -241,6 +243,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             walk::drawing_flat(&s, &walk::Sources::default(), &ordered::Ordered::default())
         }
         152..=160 => layout::call(op, &input),
+        181 => scale::scale_numbers_op(&input),
         180 => {
             // fillRings([xy, counts, groups]): every group's fills in one call (fill.rs; the same as pdf's operation 260)
             let xy = input.at(0).nums().unwrap_or_default();

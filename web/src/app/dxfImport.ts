@@ -51,6 +51,7 @@ import { showLoading } from "./loading.ts";
 import { showDialog } from "./menubar.ts";
 import { colorMatcher, commitPage } from "./pdfImport.ts";
 import { fillRingGroups } from "@rodeo.build/dxf/fillRings";
+import { scaleFaces } from "@rodeo.build/dxf/scaleFaces";
 import { pdfFilesIn, underlayPages, type PlacedUnderlay } from "./underlayPages.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
@@ -760,7 +761,15 @@ function placeDrawing(
       }
       const meshIds: string[] = [];
       if (surfaces.length > 0) {
-        const parts = surfaces.map((it) => it.m.faces.map((f) => f.map((v) => v * scale)));
+        // every surface's faces scaled into millimetres in one call (scaleNumbers in dxf.wasm; the TypeScript until it starts)
+        const scaled = scaleFaces(surfaces.flatMap((it) => it.m.faces), scale);
+        let at = 0;
+        const parts = surfaces.map((it) => {
+          const n = it.m.faces.length;
+          const own = scaled.slice(at, at + n);
+          at += n;
+          return own;
+        });
         try {
           for (const id of s.addMeshes(layerId, parts, surfaces.map((it) => it.cls), surfaces.map((it) => it.attrs))) meshIds.push(id);
           for (const it of surfaces) if (drawing.hiddenLayers.has(it.m.layer.toUpperCase())) hiddenCount++;
