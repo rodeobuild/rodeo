@@ -359,6 +359,66 @@ pub unsafe fn call(op: u32, p: *mut u8, len: usize, f: fn(u32, Value) -> Result<
     status
 }
 
+thread_local! {
+    /// The fast lane's numbers (fast_in, fast_call): the input written here by JavaScript, the answer copied back here
+    static FAST_IN: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+    /// where an operation of the fast lane writes its answer, cleared before each call and copied into FAST_IN after it
+    static FAST_OUT: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The fast lane (2026-12-21): numbers in and numbers out through one buffer of f64 kept in the module, with no message
+/// encoded, no Value decoded or built, and no allocation once the buffer is big enough. For the small calls of a few sums
+/// (a point, a box, a handful of parameters) whose answer is a few numbers, where the general call's encode, copy, decode
+/// and answer cost far more than the arithmetic. The buffer is grown to at least `len` numbers (never shrunk), and its
+/// address is given: JavaScript writes the input there and asks again only for a longer input or answer.
+pub fn fast_in(len: usize) -> *mut f64 {
+    FAST_IN.with(|v| {
+        let mut v = v.borrow_mut();
+        if v.len() < len.max(16) {
+            v.resize(len.max(16), 0.0);
+        }
+        v.as_mut_ptr()
+    })
+}
+
+/// Runs fast-lane operation `op` on the first `len` numbers of the buffer (fast_in): the answer's length, its numbers
+/// written over the buffer's start (grown to hold them), or -1 when the crate has no such fast operation, or it hands the
+/// input to the TypeScript.
+/// The fast op every crate answers, for checks: the input back, then as many zeros as its first number.
+pub const FAST_ECHO: u32 = 999_999;
+
+pub fn fast_call(op: u32, len: usize, f: fn(u32, &[f64], &mut Vec<f64>) -> bool) -> i32 {
+    FAST_OUT.with(|o| {
+        let mut out = o.borrow_mut();
+        out.clear();
+        let ok = FAST_IN.with(|i| {
+            let i = i.borrow();
+            let n = len.min(i.len());
+            if op == FAST_ECHO {
+                // for checks (format's fastLane.check.ts): the input, then as many zeros as its first number says
+                out.extend_from_slice(&i[..n]);
+                let more = i[..n].first().copied().unwrap_or(0.0);
+                if more > 0.0 && more < 1e8 {
+                    out.resize(n + more as usize, 0.0);
+                }
+                return true;
+            }
+            f(op, &i[..n], &mut out)
+        });
+        if !ok {
+            return -1;
+        }
+        FAST_IN.with(|i| {
+            let mut i = i.borrow_mut();
+            if i.len() < out.len() {
+                i.resize(out.len(), 0.0);
+            }
+            i[..out.len()].copy_from_slice(&out);
+        });
+        out.len() as i32
+    })
+}
+
 pub fn out_ptr() -> *const u8 {
     OUT.with(|o| o.borrow().as_ptr())
 }
@@ -434,6 +494,20 @@ pub fn push_ascii(out: &mut String, bytes: &[u8; 32], len: usize) {
 
 #[macro_export]
 macro_rules! exports {
+    ($call:ident, $fast:ident) => {
+        $crate::exports!($call);
+        #[cfg(all(target_arch = "wasm32", feature = "module"))]
+        mod __rodeo_fast_exports {
+            #[no_mangle]
+            pub extern "C" fn rodeo_fast_in(len: usize) -> *mut f64 {
+                $crate::wasm::fast_in(len)
+            }
+            #[no_mangle]
+            pub extern "C" fn rodeo_fast(op: u32, len: usize) -> i32 {
+                $crate::wasm::fast_call(op, len, super::$fast)
+            }
+        }
+    };
     ($call:ident) => {
         #[cfg(all(target_arch = "wasm32", feature = "module"))]
         mod __rodeo_exports {

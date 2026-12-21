@@ -531,6 +531,23 @@ on stl's first call or the generic 1 MB probe (the scavenges in the call are the
 
 A `Map<string, Uint8Array>` (a reader's sibling files) arrives as `Value::Map`. Read it with `.entries()`.
 
+**The fast lane (2026-12-21, format).** A small call (a point, a box, a few parameters, a few numbers back) costs about
+190 ns through the general call: the message encoded in JavaScript, room taken in the module and the bytes copied, the
+Value decoded in Rust, the answer encoded and decoded again. For a sum of a few operations that is all of it (fitDistance:
+11 ns in TypeScript, 197 ns routed). The fast lane carries numbers only: one buffer of f64 kept in the module
+(`wasm::fast_in`), which JavaScript writes the input into through a kept Float64Array view, `rodeo_fast(op, len)` runs the
+crate's `fast(op, &[f64], &mut Vec<f64>) -> bool`, and the answer's numbers are copied over the buffer's start for
+JavaScript to read. No message, no Value, no allocation once the buffer is big enough; a memory that grew is noticed by
+the kept view's length (a grown memory detaches its old buffer), so no `memory.buffer` getter is read per call. fitDistance:
+197 ns to 31 to 36 ns a call (geom/src/fastLaneWasm.check.ts). How a crate takes it:
+- lib.rs: `pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool` dispatching on `op / 100` to each module's
+  `fast(own, input, out)`, and `rodeo_format::exports!(call, fast);`. The same op numbers as `call`, and the same Rust
+  function behind both, so the answers are the same to the bit. False hands the call back (the TypeScript then runs).
+- TypeScript: `wasm.fastNumber(op, IN)` for one number, `wasm.fast(op, IN)` for several (a new Float64Array), NO_WASM to
+  the TypeScript body; `IN` a module-level Float64Array filled per call, so nothing is made per call. Strings, flags and
+  objects cross as numbers (codes, 0 and 1, counts then values).
+- Every crate answers op 999999 (`wasm::FAST_ECHO`, for checks): the input back, then as many zeros as its first number.
+
 ## The check
 
 `src/<name>Wasm.check.ts` loads `../<name>.wasm` (`await wasm.use(readFileSync(new URL("../<name>.wasm",
