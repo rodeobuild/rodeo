@@ -22,7 +22,6 @@ use crate::container::write_container;
 use crate::dview;
 use crate::geometry::text_style_at;
 use crate::names::write_name_table;
-use crate::records::join_records;
 use crate::types::BBox;
 
 type R<T> = Result<T, String>;
@@ -204,7 +203,10 @@ fn renumber_names(d: &mut [u8], map: &HashMap<u64, u64>) -> R<()> {
 /** units.ts writeDocument's state: the output's records and the fresh addresses handed out so far. */
 struct Writer<'p, 'a> {
     plan: &'p Plan<'a>,
-    out: Vec<Vec<u8>>,
+    /// the records written so far, each as join_records joins it (its size, then the bytes after its first eight)
+    out: Vec<u8>,
+    /// a record shorter than its size field was written: the join refuses it, after every record is written
+    short: bool,
     next: u64,
 }
 
@@ -212,6 +214,16 @@ impl<'p, 'a> Writer<'p, 'a> {
     fn fresh(&mut self) -> u64 {
         self.next += 0x40;
         self.next
+    }
+
+    /// Writes one record as join_records would join it, with no copy of the record made first.
+    fn put(&mut self, rec: &[u8]) {
+        if rec.len() < 8 {
+            self.short = true;
+            return;
+        }
+        self.out.extend_from_slice(&(rec.len() as u64).to_le_bytes());
+        self.out.extend_from_slice(&rec[8..]);
     }
 
     fn is_home(&self, from: &Units) -> bool {
@@ -251,9 +263,9 @@ impl<'p, 'a> Writer<'p, 'a> {
                 if owner_differs {
                     let mut d = src.to_vec();
                     put_u64(&mut d, 0x26, root_owner.unwrap_or(0))?;
-                    self.out.push(d);
+                    self.put(&d);
                 } else {
-                    self.out.push(src.to_vec());
+                    self.put(src);
                 }
                 continue;
             }
@@ -281,7 +293,7 @@ impl<'p, 'a> Writer<'p, 'a> {
             if !self.plan.renumber.is_empty() {
                 renumber_names(&mut d, &self.plan.renumber)?;
             }
-            self.out.push(d);
+            self.put(&d);
         }
         Ok(())
     }
@@ -317,7 +329,7 @@ impl<'p, 'a> Writer<'p, 'a> {
             let f = self.fresh();
             put_u64(&mut data, 0x10, f)?;
         }
-        self.out.push(data);
+        self.put(&data);
         // the table's children are its own list, not a list of roots, so none is treated as a root
         if u.end > u.start {
             self.emit_span(from, u.start + 1, u.end, None, &mut HashMap::new())?;
@@ -356,11 +368,12 @@ pub fn write_document(plan: &Plan) -> R<Vec<u8>> {
         Some(&r) => dview::u64(plan.home.rec(r), 0x26)?,
         None => return Err(to_typescript("a drawing with no root records is the TypeScript's to report")),
     };
-    let mut w = Writer { plan, out: Vec::new(), next };
+    let mut w = Writer { plan, out: Vec::new(), short: false, next };
     w.emit_list("", top_owner)?;
-    let refs: Vec<&[u8]> = w.out.iter().map(|d| d.as_slice()).collect();
-    let raw = join_records(&refs)?;
-    write_container(&plan.home.header, &raw)
+    if w.short {
+        return Err(to_typescript("a record shorter than its size field is the TypeScript's to refuse"));
+    }
+    write_container(&plan.home.header, &w.out)
 }
 
 /** units.ts keepOnly: `u` with only the objects (items of layers) in `keep`; everything else stays. */

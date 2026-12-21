@@ -30,8 +30,11 @@ host's mesh digests. Port USDZ first.
 - Branch units, hashSpan (op 1469): readUnits 241 ms TypeScript against 278 ms with the module on the largest public sample (147,423 records, best of three, warm). The module pays one copy of every record's bytes across per read; the copy is the likely cost, not measured on its own. Kept routed for parity; a lever is to hash in Rust straight from the container bytes, without the copy.
 
 - Branch units, writeDocument (op 1475): identity write of the largest sampled drawing (9.9 MB, 5,298 records), best of three
-  warm: TypeScript 89.3 ms, vwx.wasm 156.1 ms. The module pays a copy of the drawing's bytes in and out and splits it again
-  before writing. Kept routed for parity; a lever is to pass the split records instead of the bytes.
+  warm: TypeScript 87.6 ms, vwx.wasm 153.3 ms (2026-12-21, writeDocumentWasm.check.ts, 0 differences). Measured: the module's
+  snappy compression of 9.9 MB is 92 ms on its own (op 45 on a 9.9 MB buffer), and reading the container 50 ms (op 49), so
+  the compression is most of the cost; the TypeScript pays the same compression. The copies were cut (the writer appends each
+  record straight into one buffer, without a copy per record or a join; no measured change in time). Kept routed for parity;
+  the lever left is the snappy compressor itself (rust/src/snappy.rs, about 107 MB/s), which must stay bit-identical.
 
 - Branch units, mergeDocuments (op 1462) as mergeFlow runs it: 53.4 MB sample merged with an edited copy, warm best of three: TypeScript mergeUnitsTs 533 ms, module 411 ms (first call 546 ms and 429 ms). Routed, and faster; the editor no longer reads the drawings in TypeScript first.
 
