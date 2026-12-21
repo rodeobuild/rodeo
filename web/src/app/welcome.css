@@ -1,10 +1,10 @@
 /* The Start tab's page (welcome.ts, markup in index.html): in the drawing's place while no drawing
-   is in front, in the editor's tokens, so the themes and every Work Like layout colour it. A
-   heading, then two columns (starting work: open, new, recent; and what features add: the free
-   account, the news), then the Work Like layouts in a row, then the footer's links. Its widths
-   follow the page's own width (a container), not the window's: the panels beside it take room.
-   Feature blocks (the cloud's Open button, the free account, the news, the sponsor, the footer's
-   links) style themselves from their own files. */
+   is in front, in the editor's tokens, so the themes and every Work Like layout colour it. A head
+   card (what Rodeo is, the ways to start, and the art: startArt.css), then the drawings opened
+   lately beside what features add (the free account, the news, the sponsor), then the Work Like
+   layouts in a row, then the footer's links. Its widths follow the page's own width (a container),
+   not the window's: the panels beside it take room. Feature blocks (the cloud's Open button, the
+   free account, the news, the sponsor, the footer's links) style themselves from their own files. */
 
 /* in the drawing's box (.canvas-wrap), over all that is drawn there; the loading card (5) is above it */
 .welcome {
@@ -15,12 +15,7 @@
   overscroll-behavior: contain;
   container: start / inline-size;
   color: var(--text);
-  /* a drafting grid behind the heading, fading into the page: lines, then the fade over them */
-  background:
-    radial-gradient(120% 420px at 24% 0, transparent, var(--viewport) 72%) local,
-    linear-gradient(var(--divider) 1px, transparent 1px) 0 0 / 32px 32px local,
-    linear-gradient(90deg, var(--divider) 1px, transparent 1px) 0 0 / 32px 32px local,
-    var(--viewport);
+  background: var(--viewport);
 }
 
 .welcome[hidden] {
@@ -34,9 +29,8 @@
 
 /* the page: one column of rows on shared left and right lines, the footer at the foot when there is room */
 .start {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto 1fr;
+  display: flex;
+  flex-direction: column;
   gap: 28px;
   box-sizing: border-box;
   min-height: 100%;
@@ -49,18 +43,27 @@
   animation: rd-rise var(--dur-3) var(--ease-out) both;
 }
 
-/* ---- the heading, and Back to drawing at its end ---------------------------------- */
+/* ---- the head: what Rodeo is and the ways to start, beside the art ------------------ */
 
 .start-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 24px;
+  position: relative;
+  display: grid;
+  min-height: 300px;
+  overflow: hidden;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-xl);
+  background: var(--chrome);
+  box-shadow: var(--shadow-1);
 }
 
 .hub-intro {
   display: grid;
+  align-content: center;
   gap: 12px;
+  position: relative;
+  max-width: 480px;
   min-width: 0;
+  padding: 40px;
 }
 
 .hub-title {
@@ -76,18 +79,65 @@
 
 .hub-tagline {
   margin: 0;
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
   line-height: 1.5;
   color: var(--text-2);
-  text-wrap: balance;
+  text-wrap: pretty;
 }
 
+/* whole-pixel lines, so the head's height and every edge under it land on pixels (in their own
+   block, after the plain rules: the build keeps one line-height to a rule, and a browser without
+   round() needs the plain one) */
+@supports (width: round(down, 1px, 1px)) {
+  .hub-title {
+    line-height: round(1.12em, 1px);
+  }
+
+  .hub-tagline {
+    line-height: round(1.5em, 1px);
+  }
+}
+
+/* the art: the head's right part, under the words' end, fading in from their side */
+.hub-art {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 56%;
+}
+
+@supports (width: round(down, 1px, 1px)) {
+  .hub-art {
+    width: round(56%, 1px);
+  }
+}
+
+.hub-art .art {
+  position: absolute;
+  inset: 0;
+  mask-image: linear-gradient(90deg, transparent, #000 30%);
+}
+
+.hub-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.hub-actions .btn {
+  height: var(--ctl-h-lg);
+  padding: 0 14px;
+  font-size: var(--fs-sm);
+}
+
+/* Back to drawing, over the head's end, where no strip of tabs shows the drawings */
 .hub-head-end {
   display: flex;
-  flex: none;
-  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  margin-left: auto;
+  margin-bottom: -16px;
 }
 
 .hub-head-end .btn {
@@ -138,6 +188,19 @@
   background: var(--chrome);
 }
 
+/* nothing in the first column yet (no drawing opened, nothing a feature puts there): it goes, and
+   the second column's blocks share the row in its place */
+.hub-cols:not(:has(#welcome-recent:not([hidden]), #welcome-main-slot > :not([hidden]))) > .hub-col-start {
+  display: none;
+}
+
+.hub-cols:not(:has(#welcome-recent:not([hidden]), #welcome-main-slot > :not([hidden]))) > .hub-col-side {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 28px;
+}
+
 /* the blocks features add under Recent take part in the column's gap, so a hidden one leaves no space */
 .hub-slot {
   display: contents;
@@ -148,110 +211,6 @@
   font-size: var(--fs-xs);
   font-weight: var(--fw-semi);
   color: var(--text-2);
-}
-
-/* ---- open ------------------------------------------------------------------ */
-
-.hub-start {
-  display: grid;
-  gap: 8px;
-}
-
-/* Open file…: the page's main action. A larger target with a dashed edge; it takes the accent while a
-   file is over it (hovered, focused, or dragged over the window: the drop overlay is on) */
-.hub-drop {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-  padding: 20px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--r-lg);
-  background: var(--chrome);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: default;
-  transition:
-    background-color var(--dur-1) ease,
-    border-color var(--dur-1) ease;
-}
-
-.hub-drop:hover,
-.hub-drop:focus-visible,
-body:has(.drop-overlay.on) .hub-drop {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--chrome));
-}
-
-.hub-drop:focus-visible {
-  outline-offset: 2px;
-}
-
-.hub-drop-icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--r-md);
-  background: var(--brand);
-  color: var(--brand-text);
-  transition: transform var(--dur-1) ease;
-}
-
-.hub-drop:hover .hub-drop-icon {
-  transform: translateY(-1px);
-}
-
-.hub-drop-icon svg {
-  width: 20px;
-  height: 20px;
-}
-
-.hub-drop-text {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.hub-drop-title {
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semi);
-  letter-spacing: var(--tracking-tight);
-}
-
-.hub-drop-hint {
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-
-.hub-drop-types {
-  grid-column: 1 / -1;
-  overflow: hidden;
-  font: var(--fs-xs) / 1.4 var(--mono);
-  color: var(--text-3);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* a touch screen has nothing to drag from */
-@media (pointer: coarse) {
-  .hub-drop-hint {
-    display: none;
-  }
-}
-
-.hub-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.hub-actions .btn {
-  height: var(--ctl-h-lg);
-  padding: 0 14px;
-  font-size: var(--fs-sm);
 }
 
 /* ---- recent: this computer's and the cloud's, newest first ------------------ */
@@ -314,41 +273,6 @@ body:has(.drop-overlay.on) .hub-drop {
   color: var(--text-3);
 }
 
-/* ---- what Rodeo is, where the Recent list goes once there is one ---- */
-
-.hub-points {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--fs-sm);
-  line-height: 1.4;
-  color: var(--text-2);
-}
-
-.hub-points li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.hub-point-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--r-sm);
-  background: var(--fill);
-  color: var(--text-soft);
-}
-
-.hub-point-icon svg {
-  width: 14px;
-  height: 14px;
-}
-
 /* ---- a block's title, and a line under it ---- */
 
 .hub-side-title {
@@ -369,10 +293,13 @@ body:has(.drop-overlay.on) .hub-drop {
 /* ---- Work Like: a tile for each of the nine looks, in one row (looks/picker.ts) ---- */
 
 .hub-look-grid {
+  /* tiles to a row; the narrower pages below take fewer */
+  --n: 9;
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
   gap: 8px;
   margin-top: 12px;
+  container: looks / inline-size;
 }
 
 .hub-look {
@@ -400,6 +327,14 @@ body:has(.drop-overlay.on) .hub-drop {
   transition:
     transform var(--dur-1) ease,
     box-shadow var(--dur-1) ease;
+}
+
+/* a 16:10 picture a whole number of pixels high, so the row and the card under it end on a pixel */
+@supports (width: round(down, 1px, 1px)) {
+  .hub-look-art {
+    aspect-ratio: auto;
+    height: round(down, (100cqi - (var(--n) - 1) * 8px) / var(--n) * 0.625, 1px);
+  }
 }
 
 .hub-look-art svg {
@@ -465,18 +400,18 @@ body:has(.drop-overlay.on) .hub-drop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hub-look-art,
-  .hub-drop,
-  .hub-drop-icon {
+  .hub-look-art {
     transition: none;
   }
 }
 
 /* ---- footer: small links (news, feedback, donations), the language, and the line under them ---- */
 
+/* at the page's foot, its lines whole pixels high, so its top edge is on one too */
 .hub-foot {
   display: grid;
-  align-self: end;
+  margin-top: auto;
+  line-height: 18px;
   gap: 12px;
   padding-top: 16px;
   border-top: 1px solid var(--divider);
@@ -557,7 +492,7 @@ body:has(.drop-overlay.on) .hub-drop {
 /* nine tiles would be too small to read: five to a row */
 @container start (max-width: 880px) {
   .hub-look-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    --n: 5;
   }
 }
 
@@ -575,12 +510,38 @@ body:has(.drop-overlay.on) .hub-drop {
     gap: 24px;
   }
 
-  .hub-title {
-    font-size: var(--fs-2xl);
+  .hub-cols:not(:has(#welcome-recent:not([hidden]), #welcome-main-slot > :not([hidden]))) > .hub-col-side {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
   }
 
-  .hub-tagline {
-    font-size: var(--fs-md);
+  /* the head: the art over the words, fading out at its foot */
+  .start-head {
+    grid-template-rows: 200px auto;
+    min-height: 0;
+  }
+
+  .hub-art {
+    position: relative;
+    grid-row: 1;
+    width: auto;
+  }
+
+  .hub-intro {
+    grid-row: 2;
+    max-width: none;
+  }
+
+  .hub-art .art {
+    mask-image: linear-gradient(#000 70%, transparent);
+  }
+
+  .hub-intro {
+    padding: 4px 28px 28px;
+  }
+
+  .hub-title {
+    font-size: var(--fs-2xl);
   }
 }
 
@@ -600,7 +561,11 @@ body:has(.drop-overlay.on) .hub-drop {
   }
 
   .start-head {
-    flex-wrap: wrap;
+    grid-template-rows: 168px auto;
+  }
+
+  .hub-intro {
+    padding: 0 20px 20px;
   }
 
   .hub-col {
@@ -608,7 +573,7 @@ body:has(.drop-overlay.on) .hub-drop {
   }
 
   .hub-look-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    --n: 3;
   }
 
   .hub-actions {

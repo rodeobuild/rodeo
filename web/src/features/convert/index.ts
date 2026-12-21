@@ -1,10 +1,9 @@
-// convert feature: the links to the converter (File › Convert Files… and the start hub's footer) and
+// convert feature: the link to the converter (File › Convert Files…) and
 // the way a converted drawing comes back from it. The converter page keeps the drawing in IndexedDB
 // and opens ?convert=<id>; this takes that record, deletes it, and opens it as a drawing with no
 // file behind it. Registers with app/ext.ts when imported.
 
-import { h } from "../../app/dom.ts";
-import { fileIn, registerMenu, registerUrlHandler, registerWelcome } from "../../app/ext.ts";
+import { fileIn, registerMenu, registerUrlHandler } from "../../app/ext.ts";
 import { language } from "../../app/i18n.ts";
 import { NEEDS_INTERNET, online } from "../../app/online.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
@@ -110,9 +109,4 @@ registerMenu(
     },
   ],
   { after: "Export" },
-);
-
-registerWelcome(
-  () => h("a", { cls: "hub-link", text: "Convert files", attrs: { href: converterUrl(), target: "_blank", rel: "noopener" } }),
-  "foot",
 );

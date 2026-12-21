@@ -7,7 +7,6 @@
 import { h } from "../../app/dom.ts";
 import { countPrompt } from "../../app/visits.ts";
 import { currentUser, onUser, userLoaded } from "../../platform/api.ts";
-import { benefitList } from "./benefits.ts";
 import { config, onConfig } from "./config.ts";
 import { openSignIn, PROVIDER_NAMES, startProvider } from "./signin.ts";
 
@@ -65,7 +64,7 @@ export function joinCard(): HTMLElement {
       btn.addEventListener("click", () => openSignIn("", undefined, "email", "start"));
       actions.append(btn);
     }
-    body.replaceChildren(benefitList(cfg, "short", 4), actions, h("p", { cls: "hub-join-fine", text: "Free. No card, no password." }));
+    body.replaceChildren(actions, h("p", { cls: "hub-join-fine", text: "Free. No card, no password." }));
   };
   onConfig(render);
   onUser(render);

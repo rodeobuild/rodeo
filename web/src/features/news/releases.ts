@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T12:45:00Z",
+    "start-page-art",
+    "A new Start page",
+    `The Start page opens with a short animation: a plan is drawn, rises into a model and is rendered.
+- Open file, New drawing and From template sit beside it.
+- It has fewer words and links. Recent drawings, the free account and What's new are under it.`,
+    "start",
+  ),
+  release(
     "2026-12-21T12:41:00Z",
     "vectorworks-2008-2010",
     "Vectorworks 2008 and 2010",
