@@ -54,6 +54,7 @@ pub mod sun_curves;
 pub mod tide_series;
 pub mod shadow_plan;
 pub mod sun_chart;
+pub mod sun_path;
 pub mod stake_shapes;
 pub mod terrain;
 pub mod terrain_chain;
@@ -136,6 +137,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         44 => surface_pick::call(own, &input),
         45 => shadow_plan::call(own, &input),
         46 => sun_chart::call(own, &input),
+        47 => sun_path::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
