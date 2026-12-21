@@ -129,6 +129,7 @@
 //! 1290: simplify.ts (keptVertices), see simplify_kept.rs
 //! 1300: meshSimplify.ts (meshTriangleCount), see mesh_simplify.rs
 //! 1464: radiusPolyline.ts (radiusVertices), see radius_polyline.rs
+//! 1465: edit.ts's helixPoints (the helix spiral, sweep.ts), see edit_sweep.rs
 //! 1310 to 1313: lightingDevice.ts (colorOfRgb, rgbOfColor, deviceAxis, panTiltFor), see lighting_device.rs
 //! 1320 to 1323 and 1433: textureEdit.ts (parseRgb, channelScale, checkShaderValue, withF64; 1433 withF64 for a list of records), see texture_edit.rs
 //! 1350: drawOrder.ts (sortByDrawOrder's permutation), see draw_order.rs
@@ -603,7 +604,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1119 => return params_flat::call_flat(&input),
         1120 => return params_batch::call_batch(&input),
         940..=999 => return model3d_build::call(op, &input),
-        869..=874 => return edit_sweep::call(op, &input),
+        869..=874 | 1465 => return edit_sweep::call(op, &input),
         875..=909 => return edit_solids::call(op, &input),
         920..=925 => return edit_stand::call(op, &input),
         917..=918 => return edit_section::call(op, &input),

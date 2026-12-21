@@ -157,3 +157,57 @@ export function sweepFaces(ring: number[], path: number[][], closed: boolean, sc
   const out = wasm.call(872, [ring, path, closed, scale, lockPlane]);
   return out === NO_WASM ? sweepFacesTs(ring, path, closed, scale, lockPlane) : (out as number[][] | string);
 }
+
+/** most points a helix-spiral is drawn with */
+const MAX_HELIX_POINTS = 20000;
+/** points a helix-spiral is drawn with for each turn */
+const HELIX_STEPS = 48;
+
+/**
+ * The points of a coil round `path`: `turns` turns from `startAngle` (degrees from the right toward
+ * up, looking along the path at its start), its radius `r0` at the start and `r1` at the end
+ * (linearly along the path), turning clockwise seen looking along the path, or anticlockwise when
+ * `reverse`. Each run's circles are square to it, and its stretch of the coil runs between the
+ * planes that mitre its ends, so the coil meets itself at each corner. A message when the path turns
+ * back too sharply or the coil needs too many points.
+ */
+export function helixPointsTs(path: number[][], closed: boolean, turns: number, r0: number, r1: number, startAngle: number, reverse: boolean): number[][] | string {
+  const m = path.length;
+  const { segs, dirs, frames, lengths, total } = pathFrames(path, closed, true);
+  const runs = Array.from({ length: segs }, (_, j) => Math.hypot(...sub3(path[(j + 1) % m], path[j])));
+  const steps = Math.ceil(turns * HELIX_STEPS);
+  const counts = runs.map((len) => Math.max(1, Math.ceil((steps * len) / total)));
+  if (counts.reduce((a, b) => a + b, 1) > MAX_HELIX_POINTS) return `that needs more than ${MAX_HELIX_POINTS.toLocaleString("en")} points; try fewer turns`;
+  const sign = reverse ? 1 : -1;
+  const a0 = (startAngle * Math.PI) / 180;
+  const out: number[][] = [];
+  for (let j = 0; j < segs; j++) {
+    const d = dirs[j];
+    const { right, up } = frames[j];
+    const [start, end] = [j, (j + 1) % m].map((i) => mitreOf(dirs, closed, i));
+    if (!(dot3(d, start) > 0.05 && dot3(d, end) > 0.05)) return "the path turns back on itself too sharply to coil round";
+    for (let q = j === 0 ? 0 : 1; q <= counts[j]; q++) {
+      const s = lengths[j] + (runs[j] * q) / counts[j];
+      const a = a0 + (sign * 2 * Math.PI * turns * s) / total;
+      const r = r0 + ((r1 - r0) * s) / total;
+      const w = [0, 1, 2].map((k) => r * (Math.cos(a) * right[k] + Math.sin(a) * up[k]));
+      // how far along the run this side of the coil starts and ends: at its ends' mitre planes
+      const from = -dot3(w, start) / dot3(d, start);
+      const to = runs[j] - dot3(w, end) / dot3(d, end);
+      const along = from + ((to - from) * q) / counts[j];
+      out.push([0, 1, 2].map((k) => path[j][k] + d[k] * along + w[k]));
+    }
+  }
+  return out;
+}
+
+/**
+ * The points of a coil round `path` (helixPointsTs), one call (op 1465): the points, or the message the TypeScript gives a path
+ * that turns back too sharply or a coil that needs too many points. An empty path stays TypeScript (its pathFrames throws on a
+ * closed one and gives -1 segments on an open one, which the module does not give).
+ */
+export function helixPoints(path: number[][], closed: boolean, turns: number, r0: number, r1: number, startAngle: number, reverse: boolean): number[][] | string {
+  if (path.length === 0) return helixPointsTs(path, closed, turns, r0, r1, startAngle, reverse);
+  const out = wasm.call(1465, [path, closed, turns, r0, r1, startAngle, reverse]);
+  return out === NO_WASM ? helixPointsTs(path, closed, turns, r0, r1, startAngle, reverse) : (out as number[][] | string);
+}
