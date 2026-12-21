@@ -11,6 +11,10 @@
 // each class keeping its own name and objects. Two renaming the same class is a
 // real clash, turned back.
 //
+// Then lost connections: what the server sent is gone, and the change being sent never arrived,
+// arrived with its answer lost, or arrives after the editor is back and has sent it again. Every
+// change must be there, once, with none turned back. A second random run loses connections too.
+//
 //   cd web && npx tsx src/features/collab/check.ts [file.vwx] [editors] [steps] [seed]
 
 import { readFileSync } from "node:fs";
@@ -46,6 +50,8 @@ interface Editor {
   readonly inbox: ToClient[];
   /** editor → server, in order */
   readonly outbox: Outgoing[];
+  /** sent over a connection since lost, and still on its way to the server */
+  readonly late: Outgoing[];
   undone: number;
 }
 
@@ -65,6 +71,7 @@ class World {
         session,
         inbox: [],
         outbox,
+        late: [],
         undone: 0,
         replica: new Replica(session, 0, {
           send: (op) => outbox.push(op),
@@ -79,8 +86,41 @@ class World {
   /** The server takes the editor's next change: rewritten past those since its base, or refused. */
   receive(from: Editor): boolean {
     const op = from.outbox.shift();
-    if (!op) return false;
+    if (op) this.order(op, from);
+    return op !== undefined;
+  }
+
+  /** Takes a change sent over a lost connection: there is no one to answer, and its maker hears of it as the others do. */
+  receiveLate(from: Editor): boolean {
+    const op = from.late.shift();
+    if (op) this.order(op, null);
+    return op !== undefined;
+  }
+
+  /**
+   * The editor's connection is lost and made again: what the server had sent it is gone, and the change
+   * it was sending was lost, arrived, or is still to arrive. It takes in what was ordered since the last
+   * change it holds, as engine.ts does on welcome.
+   */
+  reconnect(ed: Editor, sending: "lost" | "arrived" | "late"): void {
+    const op = ed.outbox.shift();
+    if (op && sending === "arrived") this.order(op, ed);
+    if (op && sending === "late") ed.late.push(op);
+    ed.inbox.length = 0;
+    for (const l of this.server.log) {
+      if (l.seq > ed.replica.applied && !ed.replica.remote(l.seq, l)) throw new Error(`editor ${ed.n}: a change turned back here was accepted there`);
+    }
+    ed.replica.resend();
+    ed.replica.flush(true);
+  }
+
+  private order(op: Outgoing, from: Editor | null): void {
     const server = this.server;
+    const had = server.log.find((l) => l.mark === op.mark);
+    if (had) {
+      from?.inbox.push({ t: "ack", id: op.id, seq: had.seq });
+      return;
+    }
     let s: Splice[] | null = spansOf(op);
     for (const prior of server.log) {
       if (prior.seq <= op.base || !s) continue;
@@ -89,19 +129,18 @@ class World {
     }
     if (!s) {
       server.refused++;
-      from.inbox.push({ t: "reject", id: op.id });
-      return true;
+      from?.inbox.push({ t: "reject", id: op.id });
+      return;
     }
     const seq = ++server.seq;
     const runs = op.runs.map((r, i) => ({ start: s[i].start, del: r.del, add: r.add }));
-    const incoming: Logged = { seq, spans: s, runs, kind: op.kind, ids: op.ids, header: op.header };
+    const incoming: Logged = { seq, spans: s, runs, kind: op.kind, ids: op.ids, header: op.header, mark: op.mark };
     server.log.push(incoming);
     server.accepted++;
     const [first, ...more] = runs;
     server.session.applyRemote({ ...first, ...(more.length ? { more } : {}), kind: op.kind, ids: [...op.ids], header: op.header });
-    from.inbox.push({ t: "ack", id: op.id, seq });
+    from?.inbox.push({ t: "ack", id: op.id, seq });
     for (const ed of this.editors) if (ed !== from) ed.inbox.push({ t: "op", seq, op: incoming });
-    return true;
   }
 
   /** The editor takes the next message from the server. */
@@ -111,7 +150,7 @@ class World {
     if (msg.t === "ack") {
       if (!ed.replica.ack(msg.id, msg.seq)) throw new Error(`editor ${ed.n}: a change turned back here was accepted there`);
     } else if (msg.t === "reject") ed.replica.refused(msg.id);
-    else ed.replica.remote(msg.seq, msg.op);
+    else if (!ed.replica.remote(msg.seq, msg.op)) throw new Error(`editor ${ed.n}: a change turned back here was accepted there`);
     ed.replica.flush(true);
     return true;
   }
@@ -120,6 +159,7 @@ class World {
   settle(): void {
     for (let guard = 0; guard < 100_000; guard++) {
       let moved = false;
+      for (const ed of this.editors) moved = this.receiveLate(ed) || moved;
       for (const ed of this.editors) moved = this.receive(ed) || moved;
       for (const ed of this.editors) moved = this.deliver(ed) || moved;
       if (!moved) break;
@@ -242,7 +282,27 @@ setPiece("two people make symbols", [(s) => s.createSymbol([first], "Sym A"), (s
 setPiece("a symbol × an agent step", [(s) => s.createSymbol([middle], "Sym C"), (s) => agentStep(s, "Agent S")], [0, 0], { "Agent S": 6 }, ["Sym C"]);
 setPiece("two symbols of one name", [(s) => s.createSymbol([first], "Bench"), (s) => s.createSymbol([last], "Bench")], [0, 0], {}, ["Bench", "Bench (2)"]);
 
-// ---- the random run ----
+// ---- lost connections ----
+
+for (const sending of ["lost", "arrived", "late"] as const) {
+  const w = new World(2);
+  const [a, b] = w.editors;
+  // the first is being sent when the connection goes; the others are made on top of it meanwhile
+  agentStep(a.session, "Offline", 2);
+  a.session.moveObjects([first], 7, 0);
+  agentStep(a.session, "Later", 3);
+  b.session.moveObjects([last], 0, 7);
+  w.receive(b);
+  w.reconnect(a, sending);
+  w.settle();
+  const have = new Map(w.server.session.doc.classes().map((c) => [c.name, c.objectCount]));
+  const label = `connection lost, the change being sent ${sending === "late" ? "arrives late" : sending}`;
+  const ok = w.converged(label) && have.get("Offline") === 2 && have.get("Later") === 3 && w.server.accepted === 4 && a.undone === 0 && b.undone === 0;
+  console.log(`${ok ? "ok  " : "FAIL"} ${label}: ${w.server.accepted} accepted of 4, turned back ${a.undone}/${b.undone}, classes hold ${have.get("Offline")} and ${have.get("Later")}`);
+  if (!ok) failures++;
+}
+
+// ---- the random runs ----
 
 function edit(ed: Editor): void {
   const s = ed.session;
@@ -269,18 +329,33 @@ function edit(ed: Editor): void {
   }
 }
 
-const t0 = performance.now();
-const w = new World(EDITORS);
-for (let i = 0; i < STEPS; i++) {
-  const r = rand();
-  const ed = pick(w.editors);
-  if (r < 0.35) edit(ed);
-  else if (r < 0.7) w.deliver(ed);
-  else w.receive(ed);
+/** Random edits, sends and deliveries, then everything arrives; `losses` is how often a step is a lost connection instead. */
+function randomRun(label: string, losses: number): void {
+  const t0 = performance.now();
+  const w = new World(EDITORS);
+  let lost = 0;
+  for (let i = 0; i < STEPS; i++) {
+    const ed = pick(w.editors);
+    if (losses && rand() < losses) {
+      w.reconnect(ed, pick(["lost", "arrived", "late"]));
+      lost++;
+      continue;
+    }
+    const r = rand();
+    if (r < 0.35) edit(ed);
+    else if (r < 0.7) w.deliver(ed);
+    else if (!w.receiveLate(ed)) w.receive(ed);
+  }
+  w.settle();
+  const marks = new Set(w.server.log.map((l) => l.mark));
+  const ok = w.converged(label) && marks.size === w.server.log.length;
+  console.log(
+    `${ok ? "ok  " : "FAIL"} ${label}: ${w.server.accepted} accepted, ${w.server.refused} refused, ${lost} connections lost, turned back ${w.editors.map((ed) => ed.undone).join("/")}, ${((performance.now() - t0) / 1000).toFixed(1)} s`,
+  );
+  if (!ok) failures++;
 }
-w.settle();
-const random = w.converged("random");
-console.log(`${random ? "ok  " : "FAIL"} random run: ${w.server.accepted} accepted, ${w.server.refused} refused, turned back ${w.editors.map((ed) => ed.undone).join("/")}, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
-if (!random) failures++;
+
+randomRun("random run", 0);
+randomRun("random run with lost connections", 0.08);
 console.log(failures ? `${failures} FAILED` : "converged");
 process.exitCode = failures ? 1 : 0;

@@ -1,8 +1,9 @@
 // Checks the collaboration socket (collab.ts) over real WebSockets with two fake editors: that a
 // change of several runs is taken and passed on whole, that one made against an older seq is
 // rewritten past the changes since run by run, that one with a run touching a run of a change
-// since is refused, that malformed runs are refused, and that an editor older than the protocol
-// is turned away with 4003 "outdated".
+// since is refused, that malformed runs are refused, that an editor older than the protocol is
+// turned away with 4003 "outdated", that a change sent again after a lost connection is taken once,
+// and that everyone hears of a version saved from the session, but not of one that isn't the head.
 //
 // Run: cd server && node src/collab.check.ts
 
@@ -31,15 +32,16 @@ async function until(cond: () => boolean, ms = 2000): Promise<boolean> {
   return true;
 }
 
+let head = { versionId: "v1", collabSeq: 0, size: 1000 };
 const server = createServer();
-attachCollab(server, {
+const hub = attachCollab(server, {
   db: new DatabaseSync(":memory:"),
   userFromRequest: (req: IncomingMessage) => {
     const m = /(?:^|;\s*)u=(\w+)/.exec(req.headers.cookie ?? "");
     return m ? { id: m[1], name: m[1], avatarUrl: null } : null;
   },
   roleOf: () => "editor",
-  head: () => ({ versionId: "v1", collabSeq: 0, size: 1000 }),
+  head: () => head,
   saveRefusal: () => null,
 });
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -52,13 +54,13 @@ interface Editor {
 }
 
 /** An editor connected and greeted; `proto` null leaves it out of hello, as editors before it did. */
-async function join(user: string, proto: number | null = COLLAB_PROTOCOL): Promise<Editor> {
+async function join(user: string, proto: number | null = COLLAB_PROTOCOL, versionId = "v1"): Promise<Editor> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/api/collab/f1`, { headers: { cookie: `u=${user}` } });
   const ed: Editor = { ws, got: [], closed: null };
   ws.on("message", (data) => ed.got.push(JSON.parse(data.toString()) as ServerMessage));
   ws.on("close", (code, reason) => (ed.closed = { code, reason: reason.toString() }));
   await new Promise<void>((resolve) => ws.on("open", () => resolve()));
-  ws.send(JSON.stringify({ t: "hello", versionId: "v1", ...(proto === null ? {} : { proto }) }));
+  ws.send(JSON.stringify({ t: "hello", versionId, ...(proto === null ? {} : { proto }) }));
   return ed;
 }
 
@@ -101,8 +103,32 @@ expect("runs out of order are refused", await until(() => last(b, "reject")?.id 
 b.ws.send(JSON.stringify({ t: "op", id: 10, base: 2, op: { ...op([run(50, 0, 1, "r")]), more: [] } }));
 expect("an empty more is refused", await until(() => last(b, "reject")?.id === 10));
 
+// a change named by its maker, then the same one again over a new connection, as after its answer was lost
+const named = { ...op([run(1000, 0, 1, "s")]), mark: "alice:1" };
+a.ws.send(JSON.stringify({ t: "op", id: 11, base: 2, op: named }));
+await until(() => last(a, "ack")?.id === 11);
+const again = await join("alice");
+await until(() => !!last(again, "welcome"));
+expect("the changes since the version come with their marks", last(again, "welcome")?.marks === true && last(again, "welcome")?.ops.at(-1)?.op.mark === "alice:1");
+again.ws.send(JSON.stringify({ t: "op", id: 11, base: 3, op: named }));
+expect("a change that arrives twice is taken once", (await until(() => last(again, "ack")?.id === 11)) && last(again, "ack")?.seq === 3 && hub.currentSeq("f1") === 3, `seq ${last(again, "ack")?.seq}, last ${hub.currentSeq("f1")}`);
+again.ws.send(JSON.stringify({ t: "op", id: 12, base: 3, op: { ...named, mark: "x".repeat(65) } }));
+expect("an over-long mark is refused", await until(() => last(again, "reject")?.id === 12));
+
+head = { versionId: "v2", collabSeq: 2, size: 1000 };
+hub.versionSaved("f1", "v2", 2);
+expect("everyone hears of a version saved from the session", (await until(() => !!last(a, "saved") && !!last(b, "saved"))) && last(b, "saved")?.versionId === "v2" && last(b, "saved")?.seq === 2);
+const back = await join("bob", COLLAB_PROTOCOL, "v2");
+expect("…and joins from it with the changes since", (await until(() => !!last(back, "welcome"))) && last(back, "welcome")?.ops.map((o) => o.seq).join() === "3");
+head = { versionId: "v4", collabSeq: 3, size: 1000 };
+hub.versionSaved("f1", "v3", 3);
+await sleep(50);
+expect("a version another has replaced since isn't told", last(b, "saved")?.versionId === "v2");
+
 a.ws.close();
 b.ws.close();
+again.ws.close();
+back.ws.close();
 server.close();
 console.log(failures ? `\n${failures} FAILED` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

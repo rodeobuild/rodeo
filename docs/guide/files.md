@@ -181,6 +181,8 @@ A cloud drawing shared with editors is edited live: everyone's changes, and thei
 
 Only two changes to the same thing at the same moment clash, such as two renames of one class: the later one is undone, with a message saying so.
 
+If the connection drops or Rodeo is updated, keep drawing: your changes go out once it's back. If someone saved a version in the meantime, the drawing opens again from it, and your copy with the unsent changes is kept in **File › Recover Drawings…**.
+
 Should a change from someone else fail to apply here, editing together stops with a message: keep a copy of your work and reopen the drawing. A file uploaded over a cloud drawing from outside its live session is refused if someone edits it live meanwhile; reopen the drawing to see their changes first.
 
 **Limits:** when a change of yours is made again because someone else's came first, Undo can't take it back, nor what you did before it. A Rodeo page open since before an update stops editing live and asks to be reloaded.

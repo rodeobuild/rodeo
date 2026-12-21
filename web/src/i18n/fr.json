@@ -25539,5 +25539,6 @@
   "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "« Recadrage visible » dans Infos objet dessine le contour du recadrage sur la planche, avec le trait que vous lui donnez. Désactivé tant que vous ne le cochez pas.",
   "With several layers or classes picked, one click on a visibility icon changes them all.": "Avec plusieurs calques ou classes sélectionnés, un clic sur une icône de visibilité les change tous.",
   "Text set to Link Value follows its value straight away.": "Le texte réglé sur « Lier la valeur » suit aussitôt sa valeur.",
-  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Double-cliquez sur un calque de conception ou une planche pour le renommer, ou faites un clic droit et choisissez Renommer."
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Double-cliquez sur un calque de conception ou une planche pour le renommer, ou faites un clic droit et choisissez Renommer.",
+  "Some changes couldn't be sent. They're kept in File › Recover Drawings…": "Certaines modifications n'ont pas pu être envoyées. Elles sont conservées dans Fichier › Récupérer des dessins…"
 }

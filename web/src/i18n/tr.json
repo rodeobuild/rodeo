@@ -25553,5 +25553,6 @@
   "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "Nesne bilgisindeki “Kırpma görünür”, kırpmanın dış çizgisini paftada verdiğiniz çizgiyle çizer. Siz işaretleyene kadar kapalıdır.",
   "With several layers or classes picked, one click on a visibility icon changes them all.": "Birden çok katman veya sınıf seçiliyken bir görünürlük simgesine tek tıklama hepsini değiştirir.",
   "Text set to Link Value follows its value straight away.": "“Değeri bağla” ayarlı metin, değerini hemen izler.",
-  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Bir tasarım katmanını veya paftayı yeniden adlandırmak için çift tıklayın ya da sağ tıklayıp Yeniden adlandır'ı seçin."
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Bir tasarım katmanını veya paftayı yeniden adlandırmak için çift tıklayın ya da sağ tıklayıp Yeniden adlandır'ı seçin.",
+  "Some changes couldn't be sent. They're kept in File › Recover Drawings…": "Bazı değişiklikler gönderilemedi. Dosya › Çizimleri kurtar… altında saklanıyor."
 }

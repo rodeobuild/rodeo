@@ -3,7 +3,10 @@
 //
 // - left while still being joined, as when a reload for a new version opens every tab in turn and then
 //   brings back the front one, it joins again from where it was, with nothing said to be unsent;
-// - edited outside a live session, it doesn't join from where it left: that copy isn't the server's.
+// - edited outside a live session, it doesn't join from where it left: that copy isn't the server's;
+// - cut off by a deploy after a version was saved, it carries on from that version, and what was drawn
+//   meanwhile goes out;
+// - on a connection that died unnoticed, what was drawn goes out once the drawing is back, once.
 //
 // After each, the drawing here must hold the same bytes as the server's version and changes make.
 // It needs the server's packages (npm ci in server/):
@@ -11,10 +14,15 @@
 //   cd web && npx tsx src/features/collab/rejoin.check.ts
 
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { openVwx, type EditSession } from "@rodeo.build/vwx";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import type { WireOp, WireRun } from "../../platform/protocol.ts";
+
+setTimeout(() => {
+  console.log("FAIL not finished after 30 s");
+  process.exit(1);
+}, 30_000).unref();
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ""): void {
@@ -47,13 +55,19 @@ const { attachCollab } = (await import(serverFile)) as { attachCollab(server: Se
 const { DatabaseSync } = (await import("node:sqlite" as string)) as { DatabaseSync: new (path: string) => Database };
 
 const FILE = "f1";
+let hub: Hub | null = null;
 let db: Database;
 let version: { versionId: string; collabSeq: number; bytes: Uint8Array };
 let server: Server | null = null;
+const wires = new Set<Socket>();
 
 async function startServer(): Promise<void> {
   const s = (server = createServer());
-  attachCollab(s, {
+  s.on("connection", (wire: Socket) => {
+    wires.add(wire);
+    wire.on("close", () => wires.delete(wire));
+  });
+  hub = attachCollab(s, {
     db,
     userFromRequest: () => ({ id: "u1", name: "Ann", avatarUrl: null }),
     roleOf: () => "owner",
@@ -68,7 +82,10 @@ async function startServer(): Promise<void> {
 async function stopServer(): Promise<void> {
   const s = server;
   server = null;
-  if (s) await new Promise((resolve) => s.close(resolve));
+  if (!s) return;
+  const closed = new Promise((resolve) => s.close(resolve));
+  for (const wire of wires) wire.destroy();
+  await closed;
 }
 
 /** The drawing as anyone else opens it: the version, and the changes since. */
@@ -96,6 +113,22 @@ page.window ??= globalThis;
 page.addEventListener ??= () => {};
 page.removeEventListener ??= () => {};
 page.location = location;
+
+/** what a connection does to messages: "deaf" loses what the server sends, "dead" what the editor sends too */
+let line: "up" | "deaf" | "dead" = "up";
+const sockets: WebSocket[] = [];
+page.WebSocket = class extends WebSocket {
+  constructor(url: string) {
+    super(url);
+    sockets.push(this);
+  }
+  override send(data: string): void {
+    if (line !== "dead") super.send(data);
+  }
+  override set onmessage(fn: ((e: MessageEvent) => void) | null) {
+    super.onmessage = fn && ((e) => void (line === "up" && fn(e)));
+  }
+};
 
 const { collab, leaveCollab, openedFrom, resumeOf, sendingChanges, startCollab } = await import("./engine.ts");
 
@@ -147,6 +180,45 @@ async function opened(): Promise<EditSession> {
   const s = await opened();
   draw(s, 1);
   check("edited before it was joined at all, it can't join from the version it was opened from", resumeOf(s) === null);
+}
+
+{
+  const s = await opened();
+  await startCollab(FILE, s, resumeOf(s)!);
+  draw(s, 1);
+  await until(live);
+  // an autosave, as files.ts takes one: the version holds every change so far
+  version = { versionId: "v2", collabSeq: 1, bytes: s.doc.toBytes() };
+  hub!.versionSaved(FILE, "v2", 1);
+  draw(s, 2);
+  await until(live);
+  await stopServer();
+  await until(() => collab()?.status() === "offline");
+  draw(s, 3);
+  draw(s, 4);
+  const mine = collab();
+  await startServer();
+  check("cut off by a deploy after a version was saved, it goes on in the same session", (await until(live)) && collab() === mine, String(collab()?.status()));
+  check("…and what was drawn meanwhile goes out", count(s) === 4 && same(s), `${count(s)} of 4 here`);
+}
+for (const how of ["deaf", "dead"] as const) {
+  const s = await opened();
+  await startCollab(FILE, s, resumeOf(s)!);
+  const undone: string[] = [];
+  collab()!.onRejected((why) => undone.push(why));
+  line = how;
+  draw(s, 1);
+  draw(s, 2);
+  draw(s, 3);
+  await new Promise((r) => setTimeout(r, 50));
+  line = "up";
+  sockets.at(-1)!.close();
+  await until(() => collab()?.status() !== "live");
+  check(
+    how === "deaf" ? "a change that arrived with its answer lost isn't made twice, and the ones after it go out" : "changes on a dead connection go out once it is back",
+    (await until(live)) && count(s) === 3 && same(s) && undone.length === 0,
+    `${count(s)} of 3 here, ${undone.join("; ") || "none undone"}`,
+  );
 }
 
 leaveCollab();

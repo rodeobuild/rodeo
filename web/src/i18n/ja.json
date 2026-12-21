@@ -25540,5 +25540,6 @@
   "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "オブジェクト情報の「クロップを表示」は、クロップの輪郭を指定した線でシートに描きます。チェックを入れるまではオフです。",
   "With several layers or classes picked, one click on a visibility icon changes them all.": "複数のレイヤやクラスを選択しているとき、表示アイコンを1回クリックするとすべて変わります。",
   "Text set to Link Value follows its value straight away.": "「値をリンク」にした文字は、値の変更にすぐ追従します。",
-  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "デザインレイヤやシートはダブルクリックで名前を変更できます。右クリックして「名前を変更」でもできます。"
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "デザインレイヤやシートはダブルクリックで名前を変更できます。右クリックして「名前を変更」でもできます。",
+  "Some changes couldn't be sent. They're kept in File › Recover Drawings…": "一部の変更を送信できませんでした。ファイル › 図面を復元… に保持されています。"
 }

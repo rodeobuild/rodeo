@@ -25512,5 +25512,6 @@
   "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "‘Bijsnijding zichtbaar’ in Objectinfo tekent de omtrek van de bijsnijding op het blad, met de lijn die je hem geeft. Dit staat uit tot je het aanvinkt.",
   "With several layers or classes picked, one click on a visibility icon changes them all.": "Met meerdere lagen of klassen geselecteerd verandert één klik op een zichtbaarheidspictogram ze allemaal.",
   "Text set to Link Value follows its value straight away.": "Tekst met ‘Waarde koppelen’ volgt de waarde meteen.",
-  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Dubbelklik op een ontwerplaag of blad om die te hernoemen, of klik met rechts en kies Hernoemen."
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Dubbelklik op een ontwerplaag of blad om die te hernoemen, of klik met rechts en kies Hernoemen.",
+  "Some changes couldn't be sent. They're kept in File › Recover Drawings…": "Sommige wijzigingen konden niet worden verzonden. Ze worden bewaard in Bestand › Tekeningen herstellen…"
 }

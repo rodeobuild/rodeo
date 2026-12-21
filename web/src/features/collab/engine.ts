@@ -15,7 +15,9 @@
 // before it is made (or sent), with an error naming the layer and its holder.
 
 import { appContext, documentSource } from "../../app/ext.ts";
+import { keepCopyOf } from "../../app/recovery.ts";
 import { store } from "../../app/state.ts";
+import { toast } from "../../app/toast.ts";
 import { documentBytes } from "../../app/writeOut.ts";
 import type { EditSession } from "@rodeo.build/vwx";
 import { ApiError, collabUrl, files, type Progress } from "../../platform/api.ts";
@@ -185,14 +187,14 @@ function fromBase64(text: string): Uint8Array {
 function incoming(op: WireOp): Incoming {
   const header = op.header && { at: op.header.at, bytes: fromBase64(op.header.bytes) };
   const run = (r: WireRun): Run<Uint8Array> => ({ start: r.start, del: r.del, add: r.add.map(fromBase64) });
-  return { runs: [run(op), ...(op.more ?? []).map(run)], kind: op.kind, ids: op.ids, header };
+  return { runs: [run(op), ...(op.more ?? []).map(run)], kind: op.kind, ids: op.ids, header, mark: op.mark };
 }
 
 /** A change of ours as the server takes it: its first run, the others in `more`, records base64. */
 function outgoing(op: Outgoing): WireOp {
   const header = op.header && { at: op.header.at, bytes: toBase64(op.header.bytes) };
   const [first, ...rest] = op.runs.map((r): WireRun => ({ start: r.start, del: r.del, add: r.add.map(toBase64) }));
-  return { ...first, ...(rest.length ? { more: rest } : {}), kind: op.kind, ids: op.ids, header };
+  return { ...first, ...(rest.length ? { more: rest } : {}), kind: op.kind, ids: op.ids, header, mark: op.mark };
 }
 
 const OUTDATED = "Rodeo was updated: reload the page to keep editing with others";
@@ -237,7 +239,10 @@ class Live implements CollabSession {
     if (this.state === "live" && this.replica.idle()) e.stopImmediatePropagation();
   };
 
-  private readonly versionId: string;
+  /** the latest version whose changes are all in this copy: where a lost connection is taken up from */
+  private versionId: string;
+  /** the server last connected to keeps each change's mark */
+  private marks = false;
 
   constructor(
     readonly fileId: string,
@@ -454,12 +459,19 @@ class Live implements CollabSession {
         else this.replica.flush(true);
         break;
       case "reject":
+        if (msg.reason === "stale") {
+          void this.reload();
+          break;
+        }
         this.replica.refused(msg.id);
-        if (msg.reason === "stale") void this.reload();
-        else this.replica.flush(true);
+        this.replica.flush(true);
         break;
       case "op":
-        this.replica.remote(msg.seq, incoming(msg.op));
+        if (!this.replica.remote(msg.seq, incoming(msg.op))) void this.reload();
+        else this.replica.flush(true);
+        break;
+      case "saved":
+        if (this.replica.applied >= msg.seq) this.versionId = msg.versionId;
         break;
       case "presence":
         this.where.set(msg.clientId, msg.p);
@@ -504,13 +516,18 @@ class Live implements CollabSession {
     for (const p of msg.peers) this.others.set(p.clientId, p);
     this.where.clear();
     for (const [id, p] of Object.entries(msg.presence)) this.where.set(id, p);
-    // a change sent before the connection dropped may or may not have reached the server: it can't be
-    // told apart from the others' changes in the catch-up, so it (and what was built on it) is turned back
-    this.replica.dropInFlight();
+    // a change sent before the connection dropped may or may not have reached the server: its mark tells it
+    // from the others' in the catch-up, and it is sent again if it isn't there. Without marks it (and what
+    // was built on it) is turned back
+    if (!this.marks) this.replica.dropInFlight();
+    this.marks = msg.marks === true;
     for (const { seq, op } of msg.ops) {
-      this.replica.remote(seq, incoming(op));
+      if (this.replica.remote(seq, incoming(op))) continue;
+      void this.reload();
+      return;
     }
     this.replica.applied = Math.max(this.replica.applied, msg.seq);
+    this.replica.resend();
     this.setCheckouts(msg.checkouts ?? []);
     this.retry = 0;
     this.setStatus("live");
@@ -521,20 +538,29 @@ class Live implements CollabSession {
     this.joined = null;
   }
 
-  /** The room has moved past the version this copy started from: open the drawing again. */
+  /**
+   * The room has moved past what this copy can be caught up from: open the drawing again. Changes here
+   * that the server never had can't go into the new copy, so this one is kept for File > Recover Drawings….
+   */
   private async reload(): Promise<void> {
     const ctx = appContext();
     const source = documentSource();
+    const name = store.fileName;
     this.leave();
     if (!ctx || !source || store.session?.doc !== this.session.doc) return;
     try {
       const content = await files.content(this.fileId);
+      if (!resumeOf(this.session)) {
+        await keepCopyOf(this.session, name);
+        toast("Some changes couldn't be sent. They're kept in File › Recover Drawings…", "error");
+      }
       this.session.markSaved();
-      await ctx.openDocument(content.bytes, store.fileName, {
+      await ctx.openDocument(content.bytes, name, {
         source: { ...source, versionId: content.versionId, collabSeq: content.collabSeq } as typeof source,
       });
     } catch (err) {
       console.warn("openvwx: could not reopen the drawing", err);
+      if (!resumeOf(this.session)) toast("Some changes never reached the live session. Reopen it from the cloud.", "error");
     }
   }
 
