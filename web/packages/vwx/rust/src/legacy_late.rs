@@ -212,6 +212,10 @@ pub fn late_body(typ: u8, body: &[u8]) -> R<Conv> {
     if typ == 96 && body.len() == LINE_TYPE_NEW {
         return Ok(Conv::Bytes(body.to_vec()));
     }
+    // a light's body is 316 bytes with no material slot in 2018+: kept as it is
+    if typ == 81 {
+        return Ok(if body.len() == 316 { Conv::Bytes(body.to_vec()) } else { Conv::Null });
+    }
     if let Some(&(_, len)) = SLOTTED_AT.iter().find(|(t, _)| *t == typ) {
         return Ok(if body.len() == len { opt(with_slot(body)?) } else { Conv::Null });
     }

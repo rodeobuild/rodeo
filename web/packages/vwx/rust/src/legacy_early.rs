@@ -11,7 +11,7 @@ const SLOT_AT: usize = 0x38;
 /// Types whose bodies are 2018+'s as they are.
 const SAME: &[u8] = &[2, 9, 17, 26, 27, 28, 33, 39, 44, 47, 49, 59, 61, 62, 70, 74, 76, 77, 79, 80, 91, 93, 94, 97, 100, 106, 108, 109, 112, 115, 119, 120, 121, 123, 124, 125];
 /// Types whose bodies are 2018+'s without the material slot.
-const SLOTTED: &[u8] = &[3, 5, 6, 11, 14, 18, 21, 24, 31, 40, 51, 54, 56, 57, 60, 65, 71, 78, 84, 92, 111, 122];
+const SLOTTED: &[u8] = &[3, 4, 5, 6, 11, 14, 18, 21, 24, 31, 40, 51, 54, 56, 57, 60, 65, 71, 78, 84, 92, 111, 122];
 /// Types left out with what they hold.
 const LEFT_OUT: &[u8] = &[30, 42, 96, 102, 107, 127, 128];
 
