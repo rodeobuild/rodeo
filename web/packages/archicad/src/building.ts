@@ -2144,6 +2144,19 @@ const DRAWN_VIEW_KINDS: ReadonlySet<string> = new Set(["section", "elevation", "
 export function archicadViewDrawings(geometry: Geometry, databases: ReadonlyMap<string, DatabaseKind>, sinkOf: DraftingSinks["sinkOf"], setup: ArchicadSetup): number {
   const { approx, categoryOf, penOf, colorOfPen } = setup;
   let drawn = 0;
+  // a polyline's and a fill's attributes, one object for each pen (as penOf keeps a line's): a view has up to hundreds of thousands
+  const polylineAttrs = new Map<number, Partial<Attributes>>();
+  const polylineOf = (pen: number): Partial<Attributes> => {
+    let attrs = polylineAttrs.get(pen);
+    if (!attrs) polylineAttrs.set(pen, (attrs = { ...penOf(pen), fillPattern: 0 }));
+    return attrs;
+  };
+  const fillAttrs = new Map<number, Partial<Attributes>>();
+  const fillOf = (pen: number, color: number): Partial<Attributes> => {
+    let attrs = fillAttrs.get(pen);
+    if (!attrs) fillAttrs.set(pen, (attrs = { fillPattern: 1, fillFore: color, fillBack: color, lineStyle: 0 }));
+    return attrs;
+  };
   for (const g of geometry.drawings) {
     if (!g.view) continue;
     const where = databases.get(g.view);
@@ -2173,7 +2186,7 @@ export function archicadViewDrawings(geometry: Geometry, databases: ReadonlyMap<
       const points: Pt[] = [];
       for (let p = from; p < to; p++) points.push(draftPoint(pl.points[2 * p]!, pl.points[2 * p + 1]!));
       const closed = to - from > 2 && points[0]!.x === points[points.length - 1]!.x && points[0]!.y === points[points.length - 1]!.y;
-      put({ kind: "polygon", points: closed ? points.slice(0, -1) : points, closed }, { ...penOf(pl.pens[k]!), fillPattern: 0 });
+      put({ kind: "polygon", points: closed ? points.slice(0, -1) : points, closed }, polylineOf(pl.pens[k]!));
     }
     for (let k = 0; k < g.fills.pens.length; k++) {
       const contours = fillContours(g.fills, k).map((c) => {
@@ -2184,7 +2197,7 @@ export function archicadViewDrawings(geometry: Geometry, databases: ReadonlyMap<
       if (!contours.length) continue;
       const fillColor = colorOfPen(g.fills.pens[k]!);
       if (fillColor === undefined) continue;
-      put({ kind: "polygon", points: contours.length > 1 ? keyhole(contours[0]!, contours.slice(1)) : contours[0]!, closed: true }, { fillPattern: 1, fillFore: fillColor, fillBack: fillColor, lineStyle: 0 });
+      put({ kind: "polygon", points: contours.length > 1 ? keyhole(contours[0]!, contours.slice(1)) : contours[0]!, closed: true }, fillOf(g.fills.pens[k]!, fillColor));
     }
     if (items) drawn++;
   }
@@ -2304,12 +2317,8 @@ export function archicadDrafting(
     for (const [guid, v] of views) {
       const n = before.get(guid) ?? 0;
       if (v.items.length <= n) continue;
-      // in place, item by item: a view can hold hundreds of thousands, too many to spread as arguments
-      const own = v.items.slice(0, n);
-      const drawings = v.items.slice(n);
-      v.items.length = 0;
-      for (const it of drawings) v.items.push(it);
-      for (const it of own) v.items.push(it);
+      // the drafting's own go behind, item by item: a view can hold hundreds of thousands, too many to spread as arguments
+      for (const it of v.items.splice(0, n)) v.items.push(it);
     }
   }
   for (const z of d.zones) {
