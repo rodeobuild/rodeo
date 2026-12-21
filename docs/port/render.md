@@ -1,6 +1,6 @@
 # Render, movies and pictures
 
-Claimed by: —
+Claimed by: worktree-agent-a8a7cfbca88b28807
 Paths: `web/src/features/render`
 Crates: geom (22 panorama, 23 camera paths, render build, BVH, pack faces), astro (5 sky), raster (1906 unpremultiply).
 
