@@ -148,17 +148,40 @@ function increment(label: string): string {
  * character of `skip` (for letters such as I and O; digits can't be skipped).
  */
 export function nextGridLabel(label: string, skip = ""): string {
-  const cps: number[] = [];
-  for (const c of skip) cps.push(c.codePointAt(0)!);
-  const buf = gridIn(1 + label.length + cps.length);
+  // the skip's code points, counted first (no array of them made)
+  let cps = 0;
+  for (let i = 0; i < skip.length; i += skip.codePointAt(i)! > 0xffff ? 2 : 1) cps++;
+  const buf = labelIn(1 + label.length + cps);
   buf[0] = label.length;
   for (let i = 0; i < label.length; i++) buf[1 + i] = label.charCodeAt(i);
-  for (let i = 0; i < cps.length; i++) buf[1 + label.length + i] = cps[i]!;
-  const out = wasm.fast(802, buf);
-  if (out === NO_WASM) return nextGridLabelTs(label, skip);
+  let at = 1 + label.length;
+  for (let i = 0; i < skip.length; ) {
+    const cp = skip.codePointAt(i)!;
+    buf[at++] = cp;
+    i += cp > 0xffff ? 2 : 1;
+  }
+  // the answer's UTF-16 units into a kept buffer; a label past its length goes through wasm.fast
+  const k = wasm.fastInto(802, buf, LABEL_OUT);
+  if (k < 0) return nextGridLabelTs(label, skip);
+  let out: Float64Array = LABEL_OUT;
+  let n = k;
+  if (k > LABEL_OUT.length) {
+    const big = wasm.fast(802, buf);
+    if (big === NO_WASM) return nextGridLabelTs(label, skip);
+    out = big;
+    n = big.length;
+  }
   let text = "";
-  for (let i = 0; i < out.length; i++) text += String.fromCharCode(out[i]!);
+  for (let i = 0; i < n; i++) text += String.fromCharCode(out[i]!);
   return text;
+}
+
+/** nextGridLabel's kept input buffers, by length (made once per length, then reused), and its answer buffer. */
+const labelIns: Float64Array[] = [];
+const LABEL_OUT = new Float64Array(256);
+function labelIn(n: number): Float64Array {
+  if (n > 4096) return new Float64Array(n);
+  return (labelIns[n] ??= new Float64Array(n));
 }
 
 /** The fast lane's numbers for the grid maths, kept from call to call: `n` of them, as a view of the buffer. */

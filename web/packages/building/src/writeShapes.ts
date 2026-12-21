@@ -46,6 +46,14 @@ export interface OpeningIn {
   readonly sill: number;
 }
 
+/** The fast lane's buffers, kept by length (made once per length, then reused: no array per call). Longer ones are made fresh. */
+const fastInBufs: Float64Array[] = [];
+const fastOutBufs: Float64Array[] = [];
+function keptBuf(bufs: Float64Array[], n: number): Float64Array {
+  if (n > 4096) return new Float64Array(n);
+  return (bufs[n] ??= new Float64Array(n));
+}
+
 // ---- areaOf ----
 
 /** A body's area (mm²): its faces' summed, each by its corners (Newell's). */
@@ -81,23 +89,28 @@ export function areasOf(bodies: readonly Body[]): number[] {
   }
   // the fast lane (op 4201): the body count, each body's counts, its starts (offset) and the numbers joined, in one buffer
   const B = bodies.length;
-  const fastIn = new Float64Array(1 + 2 * B + faces + total);
+  const fastIn = keptBuf(fastInBufs, 1 + 2 * B + faces + total);
   fastIn[0] = B;
   {
     let xo = 0;
     let so = 0;
     const base = 1 + 2 * B;
-    bodies.forEach((b, j) => {
+    for (let j = 0; j < B; j++) {
+      const b = bodies[j]!;
       fastIn[1 + 2 * j] = b.starts.length;
       fastIn[2 + 2 * j] = b.xyz.length;
-      for (let i = 0; i < b.starts.length; i++) fastIn[base + so + i] = b.starts[i] + xo;
+      for (let i = 0; i < b.starts.length; i++) fastIn[base + so + i] = b.starts[i]! + xo;
       fastIn.set(b.xyz, base + faces + xo);
       xo += b.xyz.length;
       so += b.starts.length;
-    });
+    }
   }
-  const fastOut = new Float64Array(B);
-  if (wasm.fastInto(4201, fastIn, fastOut) === B) return Array.from(fastOut);
+  const fastOut = keptBuf(fastOutBufs, B);
+  if (wasm.fastInto(4201, fastIn, fastOut) === B) {
+    const res: number[] = new Array(B);
+    for (let j = 0; j < B; j++) res[j] = fastOut[j]!;
+    return res;
+  }
   const xyz = new Float64Array(total);
   const starts = new Float64Array(faces);
   // each body's count of starts and of numbers, so the module reads past a body's end as the TypeScript does
@@ -154,14 +167,14 @@ export function boxUvsOf(body: Body, texture: TextureSize): number[][] {
   for (let i = 0; i + 1 < S; i++) lens.push(Math.max(0, Math.min(body.starts[i + 1]!, X) - Math.min(body.starts[i]!, X)));
   // the fast lane (op 4202): the texture's three numbers, the count of starts, the starts, then the numbers
   if (wasm.inUse()) {
-    const fastIn = new Float64Array(4 + S + X);
+    const fastIn = keptBuf(fastInBufs, 4 + S + X);
     fastIn[0] = texture.width;
     fastIn[1] = texture.height;
     fastIn[2] = texture.rotation;
     fastIn[3] = S;
     fastIn.set(body.starts, 4);
     fastIn.set(body.xyz, 4 + S);
-    const fastOut = new Float64Array(2 * X);
+    const fastOut = keptBuf(fastOutBufs, 2 * X);
     if (wasm.fastInto(4202, fastIn, fastOut) >= 0) {
       // the uvs come one face after another, two numbers a corner, so each face's share is its corners (floor(length / 3)) times 2
       let at = 0;

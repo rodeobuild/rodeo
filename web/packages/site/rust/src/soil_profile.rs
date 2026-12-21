@@ -20,9 +20,20 @@ fn number(input: &Value, i: usize) -> Result<f64, String> {
     input.at(i).as_f64().ok_or_else(|| to_typescript("a soil profile input is not a number"))
 }
 
+/// ToInt32 of a whole number (the hash's inputs are whole numbers): the low 32 bits of its integer, as js::to_int32 gives
+/// them, but without its float remainder (a software fmod, the slow part of every hash). Other values take js::to_int32.
+#[inline]
+fn int32(x: f64) -> i32 {
+    if x.abs() < 9.0e15 {
+        (x.trunc() as i64) as i32
+    } else {
+        js::to_int32(x)
+    }
+}
+
 /// unit(a, b) for whole numbers a, b: Math.imul's hash, then the top 32 bits over 2^32 (soilBoundaries.ts's unit).
 pub(crate) fn unit(a: f64, b: f64) -> f64 {
-    let mut h: i32 = js::to_int32(a + 1.0).wrapping_mul(374761393) ^ js::to_int32(b + 7.0).wrapping_mul(668265263);
+    let mut h: i32 = int32(a + 1.0).wrapping_mul(374761393) ^ int32(b + 7.0).wrapping_mul(668265263);
     h = (h ^ ((h as u32) >> 13) as i32).wrapping_mul(1274126177);
     ((h ^ ((h as u32) >> 16) as i32) as u32) as f64 / 4294967296.0
 }

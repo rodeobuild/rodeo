@@ -252,6 +252,66 @@ fn column(a: &[f64]) -> Result<Value, String> {
     ))
 }
 
+/// The fast lane (lib.rs `fast`), column (op 1) on its numbers, the answer flat (columnShapes.ts's columnFromFlat reads it):
+/// the area; the part count; each part's role and face count; every face's corner count, then every coordinate; the plan's
+/// item count; each item's op, its count of numbers and the numbers (x y pairs), and for a dashed run (op 3) its gap count
+/// and the gaps. false where the general call would refuse the numbers.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    if own != 1 || numbers_at(input).is_err() {
+        return false;
+    }
+    let b = build(input[0] as i32, input[1], input[2], input[3], input[4], input[5], input[6], input[7], input[8], input[9], input[10], input[11], input[12], input[13]);
+    out.push(b.area);
+    out.push(b.parts.len() as f64);
+    for p in &b.parts {
+        out.extend_from_slice(&[p.role as f64, p.faces.len() as f64]);
+    }
+    for p in &b.parts {
+        for f in &p.faces {
+            out.push(f.len() as f64);
+        }
+    }
+    for p in &b.parts {
+        for f in &p.faces {
+            out.extend_from_slice(f);
+        }
+    }
+    out.push(b.plan.len() as f64);
+    for o in &b.plan {
+        let (code, pts) = match o {
+            PlanOp::Section(pts) => (1.0, pts),
+            PlanOp::Hole(pts) => (2.0, pts),
+            PlanOp::Dash(pts, _) => (3.0, pts),
+        };
+        out.extend_from_slice(&[code, (2 * pts.len()) as f64]);
+        for p in pts {
+            out.extend_from_slice(&[p.x, p.y]);
+        }
+        if let PlanOp::Dash(_, hidden) = o {
+            out.push(hidden.len() as f64);
+            out.extend_from_slice(hidden);
+        }
+    }
+    // the box round the solids (kit.ts's boundsOf): a flag, then min x y z and max x y z (none with no finite minimum x)
+    let mut min = [f64::INFINITY; 3];
+    let mut max = [f64::NEG_INFINITY; 3];
+    for p in &b.parts {
+        for f in &p.faces {
+            for (i, &v) in f.iter().enumerate() {
+                min[i % 3] = js::min(min[i % 3], v);
+                max[i % 3] = js::max(max[i % 3], v);
+            }
+        }
+    }
+    if min[0].is_finite() {
+        out.push(1.0);
+        out.extend_from_slice(&[min[0], min[1], min[2], max[0], max[1], max[2]]);
+    } else {
+        out.push(0.0);
+    }
+    true
+}
+
 fn read_in(input: &Value) -> Result<Vec<f64>, String> {
     input.at(0).nums().ok_or_else(|| to_typescript("the column's numbers are a list of numbers"))
 }

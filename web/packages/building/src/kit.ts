@@ -377,11 +377,58 @@ const sweptArgs = (path: readonly P3[], section: readonly (readonly [number, num
   Float64Array.from(path.flatMap((p) => [p[0], p[1], p[2]])),
   Float64Array.from(section.flatMap((s) => [s[0], s[1]])),
 ];
-/** A section swept along `path`: see sweptTs. */
+/** The fast lane's kept buffers for swept, by length (made once per length, then reused): its input and its answer. */
+const sweptIns: Float64Array[] = [];
+const sweptOuts: Float64Array[] = [];
+function keptNums(bufs: Float64Array[], n: number): Float64Array {
+  if (n > 4096) return new Float64Array(n);
+  return (bufs[n] ??= new Float64Array(n));
+}
+/** A section swept along `path`: see sweptTs. The fast lane (op 3503) takes the path and the section as numbers and answers the faces' counts and coordinates in a kept buffer. */
 export function swept(path: readonly P3[], section: readonly (readonly [number, number])[]): Face[] {
   if (!wasm.inUse()) return sweptTs(path, section);
-  const out = wasm.call(3503, sweptArgs(path, section));
-  return out === NO_WASM ? sweptTs(path, section) : facesOf(out);
+  const fast = sweptFast(path, section, false);
+  if (fast !== null) return fast;
+  const general = wasm.call(3503, sweptArgs(path, section));
+  return general === NO_WASM ? sweptTs(path, section) : facesOf(general);
+}
+/** swept through the fast lane alone (strict: the module must answer), for the check. */
+export function sweptFastWasm(path: readonly P3[], section: readonly (readonly [number, number])[]): Face[] {
+  const f = sweptFast(path, section, true);
+  if (f === null) throw new Error("swept's fast form gave no answer");
+  return f;
+}
+/** swept's fast form (op 3503 on numbers), or null when the module gives none (strict throws instead). */
+function sweptFast(path: readonly P3[], section: readonly (readonly [number, number])[], strict: boolean): Face[] | null {
+  const np = path.length;
+  const m = section.length;
+  const input = keptNums(sweptIns, 2 + 3 * np + 2 * m);
+  input[0] = np;
+  for (let i = 0; i < np; i++) {
+    const p = path[i]!;
+    input[1 + 3 * i] = p[0];
+    input[2 + 3 * i] = p[1];
+    input[3 + 3 * i] = p[2];
+  }
+  input[1 + 3 * np] = m;
+  for (let j = 0; j < m; j++) {
+    input[2 + 3 * np + 2 * j] = section[j]![0];
+    input[3 + 3 * np + 2 * j] = section[j]![1];
+  }
+  // the answer: the face count, each face's corner count, then the coordinates (at most (np - 1) * m + 2 faces of 12 numbers, and the caps)
+  const faces = np >= 2 ? (np - 1) * m + 2 : 0;
+  const out = keptNums(sweptOuts, 1 + faces + 12 * Math.max(0, np - 1) * m + 6 * m);
+  const k = wasm.fastInto(3503, input, out, strict);
+  if (k < 1 || k > out.length) return null;
+  const count = out[0]!;
+  const res: Face[] = [];
+  let at = 1 + count;
+  for (let f = 0; f < count; f++) {
+    const n = out[1 + f]!;
+    res.push(faceAt(out, at, n));
+    at += n;
+  }
+  return res;
 }
 export function sweptWasm(path: readonly P3[], section: readonly (readonly [number, number])[]): Face[] {
   return facesOf(wasm.strict(3503, sweptArgs(path, section)));

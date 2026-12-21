@@ -10,7 +10,7 @@ import { circle, fill, line, polygon, polyline, pt, text, textWidth, type Item, 
 import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type FieldDef, type StudyKind, type Values } from "@rodeo.build/site/kind";
 import { axes, clock, dateLabel, dateShort, finish, heavier, instant, localParts, moonDisc, placeLabel, plot, zoneLabel, type Plot, type Tick } from "@rodeo.build/site/kit";
-import { defaultMeanLevel, tideHeightMany, tideLevels, tideTurns, type TideModel, type TideTurn } from "@rodeo.build/astro/tide";
+import { defaultMeanLevel, tideHeightsKept, tideLevels, tideTurnsKept, type TideModel, type TideTurn } from "@rodeo.build/astro/tide";
 import { curveXY, heightRange as heightRangeOf } from "@rodeo.build/site/tideSeries";
 import { springsAndNeaps } from "@rodeo.build/site/studies/tideExtremes";
 
@@ -61,7 +61,7 @@ export function curveSamples(from: number, days: number, latitude: number, longi
   const step = sampleMinutes(days) * 60_000;
   const n = Math.round((days * DAY_MS) / step);
   const times = Array.from({ length: n + 1 }, (_, i) => from + i * step);
-  const heights = tideHeightMany(times, latitude, longitude, m);
+  const heights = tideHeightsKept(times, latitude, longitude, m);
   return times.map((_, i) => ({ day: (i * step) / DAY_MS, height: heights[i] }));
 }
 
@@ -82,7 +82,7 @@ export function curveRuns(samples: readonly Sample[], p: Plot): Pt[][] {
 
 /** The high and low waters across `days` days from `from`, in order. */
 export function spanTurns(from: number, days: number, latitude: number, longitude: number, m: TideModel): TideTurn[] {
-  return tideTurns(from, from + days * DAY_MS, latitude, longitude, m);
+  return tideTurnsKept(from, from + days * DAY_MS, latitude, longitude, m);
 }
 
 /** The springs and neaps of a span (the package routes them to site.wasm; see studies/tideExtremes.ts). */

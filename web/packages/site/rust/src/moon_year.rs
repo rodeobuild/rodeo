@@ -13,6 +13,7 @@
 //! marked date's x; the distance curve (count, then x y each; 0 when the distance is off); the apsides (count, then x y each);
 //! the full moons on the lower chart (count, then x, y, the supermoon flag (1 or 0) and the name's anchor y, each); the new moons' x (count, then x each);
 //! the month names' anchors x (twelve).
+//! The fast lane (`fast`, same op) answers the same numbers into the caller's out, read in place with no Value made.
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -51,11 +52,49 @@ impl Geo {
     }
 }
 
+/// The input's numbers, read in order: each take is a run of values (a count's own value is taken as one).
+struct Cursor<'a> {
+    f: &'a [f64],
+    at: usize,
+}
+
+impl<'a> Cursor<'a> {
+    fn take(&mut self, n: usize, width: usize) -> Result<&'a [f64], String> {
+        let end_at = self.at + n * width;
+        if end_at > self.f.len() {
+            return Err(to_typescript("the moon year input is cut short"));
+        }
+        let v = &self.f[self.at..end_at];
+        self.at = end_at;
+        Ok(v)
+    }
+
+    /// Reads a count (a whole number, or the input is wrong).
+    fn count(&mut self) -> Result<usize, String> {
+        let n = self.take(1, 1)?[0];
+        if !(n >= 0.0 && n.fract() == 0.0) {
+            return Err(to_typescript("a moon year count is not a whole number"));
+        }
+        Ok(n as usize)
+    }
+}
+
 fn frame(input: &Value) -> Result<Value, String> {
     let f = match input.at(0) {
         Value::F64s(f) => f,
         _ => return Err(to_typescript("the moon year input must be a Float64Array")),
     };
+    let mut out: Vec<f64> = Vec::new();
+    frame_into(f, &mut out)?;
+    Ok(Value::F64s(out))
+}
+
+/// The fast lane (lib.rs `fast`, op 4901): the same answer as `frame`, written into `out` (the caller's, kept between calls).
+pub fn fast(input: &[f64], out: &mut Vec<f64>) -> bool {
+    frame_into(input, out).is_ok()
+}
+
+fn frame_into(f: &[f64], out: &mut Vec<f64>) -> Result<(), String> {
     if f.len() < 11 {
         return Err(to_typescript("the moon year input is too short"));
     }
@@ -63,30 +102,21 @@ fn frame(input: &Value) -> Result<Value, String> {
     let mark = f[7];
     let distance = f[8] != 0.0;
     let small = f[9];
-    let mut at = 10usize;
-    let mut take = |n: usize, width: usize| -> Result<Vec<f64>, String> {
-        let end_at = at + n * width;
-        if end_at > f.len() {
-            return Err(to_typescript("the moon year input is cut short"));
-        }
-        let v = f[at..end_at].to_vec();
-        at = end_at;
-        Ok(v)
-    };
+    let mut cur = Cursor { f, at: 10 };
 
-    let n_sun = count(&mut take)?;
-    let sun = take(n_sun, 2)?;
-    let n_full = count(&mut take)?;
-    let full = take(n_full, 3)?;
-    let n_dist = count(&mut take)?;
-    let dist = take(n_dist, 2)?;
-    let n_aps = count(&mut take)?;
-    let aps = take(n_aps, 2)?;
-    let n_new = count(&mut take)?;
-    let new_ms = take(n_new, 1)?;
-    let months = take(13, 1)?;
+    let n_sun = cur.count()?;
+    let sun = cur.take(n_sun, 2)?;
+    let n_full = cur.count()?;
+    let full = cur.take(n_full, 3)?;
+    let n_dist = cur.count()?;
+    let dist = cur.take(n_dist, 2)?;
+    let n_aps = cur.count()?;
+    let aps = cur.take(n_aps, 2)?;
+    let n_new = cur.count()?;
+    let new_ms = cur.take(n_new, 1)?;
+    let months = cur.take(13, 1)?;
 
-    let mut out: Vec<f64> = Vec::new();
+    out.clear();
     // the sun's curve: the first and last samples at the chart's edges, the others by their day
     out.push(n_sun as f64);
     for (i, pair) in sun.chunks_exact(2).enumerate() {
@@ -139,7 +169,7 @@ fn frame(input: &Value) -> Result<Value, String> {
     }
     // the new moons' x along the base
     out.push(n_new as f64);
-    for &ms in &new_ms {
+    for &ms in new_ms {
         out.push(geo.x(ms));
     }
     // the month names' anchors: the middle of each month
@@ -147,15 +177,5 @@ fn frame(input: &Value) -> Result<Value, String> {
         let mid = (months[m] + months[m + 1]) / 2.0;
         out.push(geo.x(mid));
     }
-    Ok(Value::F64s(out))
-}
-
-/// Reads a count from the input's next value (a whole number, or the input is wrong).
-fn count(take: &mut impl FnMut(usize, usize) -> Result<Vec<f64>, String>) -> Result<usize, String> {
-    let v = take(1, 1)?;
-    let n = v[0];
-    if !(n >= 0.0 && n.fract() == 0.0) {
-        return Err(to_typescript("a moon year count is not a whole number"));
-    }
-    Ok(n as usize)
+    Ok(())
 }

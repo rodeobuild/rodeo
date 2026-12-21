@@ -59,6 +59,48 @@ fn frame(input: &Value) -> Result<Value, String> {
         Value::F64s(f) => f,
         _ => return Err(to_typescript("the sun path input must be a Float64Array")),
     };
+    let mut out: Vec<f64> = Vec::new();
+    frame_into(f, &mut out)?;
+    Ok(Value::F64s(out))
+}
+
+/// The fast lane (lib.rs `fast`, op 4701): the same answer as `frame`, written into the caller's `out`.
+pub fn fast(input: &[f64], out: &mut Vec<f64>) -> bool {
+    frame_into(input, out).is_ok()
+}
+
+/// The sun's place at a declination and solar hour for a latitude: (altitude, azimuth), as astro's solarSky gives them. Each
+/// is a pure function of its three numbers, so a place made once is kept (SKY_MEMO, direct-mapped by the bits of the three):
+/// a redraw of the same diagram answers without the sky maths' engine trig.
+pub(crate) fn sky_of(dec: f64, hour: f64, lat: f64) -> (f64, f64) {
+    let key = [dec.to_bits(), hour.to_bits(), lat.to_bits()];
+    let mut h = key[0] ^ key[1].rotate_left(21) ^ key[2].rotate_left(42);
+    h = (h ^ (h >> 31)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let slot = (h >> 52) as usize;
+    let hit = SKY_MEMO.with(|m| m.borrow().get(slot).copied().flatten().and_then(|e| (e.0 == key).then_some((e.1, e.2))));
+    if let Some(v) = hit {
+        return v;
+    }
+    let s = solar_sky(dec, hour, lat);
+    let v = (s.altitude, s.azimuth);
+    SKY_MEMO.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.is_empty() {
+            m.resize(SKY_SLOTS, None);
+        }
+        m[slot] = Some((key, v.0, v.1));
+    });
+    v
+}
+
+/// The sky memo's slots: each holds one place (its three numbers' bits and the answer), or nothing until it is first used.
+const SKY_SLOTS: usize = 4096;
+
+thread_local! {
+    static SKY_MEMO: std::cell::RefCell<Vec<Option<([u64; 3], f64, f64)>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn frame_into(f: &[f64], out: &mut Vec<f64>) -> Result<(), String> {
     if f.len() < 13 {
         return Err(to_typescript("the sun path input is too short"));
     }
@@ -77,30 +119,33 @@ fn frame(input: &Value) -> Result<Value, String> {
 
     // the curves: each pair's sun, kept with its altitude and azimuth for the hour names
     let mut curves: Vec<Vec<P>> = Vec::with_capacity(n_curves);
-    let mut sky: Vec<Vec<(f64, f64)>> = Vec::with_capacity(n_curves);
+    // each curve's first sky place (the hour names read only that one)
+    let mut sky_first: Vec<Option<(f64, f64)>> = Vec::with_capacity(n_curves);
     let mut at = 13usize;
     for _ in 0..n_curves {
         let n = *f.get(at).ok_or_else(|| to_typescript("the sun path input is cut short"))? as usize;
         at += 1;
-        let mut pts: Vec<P> = Vec::new();
-        let mut row: Vec<(f64, f64)> = Vec::with_capacity(n);
+        let mut pts: Vec<P> = Vec::with_capacity(n);
+        let mut first: Option<(f64, f64)> = None;
         for _ in 0..n {
             let (dec, hour) = match (f.get(at), f.get(at + 1)) {
                 (Some(&d), Some(&h)) => (d, h),
                 _ => return Err(to_typescript("the sun path input is cut short")),
             };
             at += 2;
-            let s = solar_sky(dec, hour, lat);
-            row.push((s.altitude, s.azimuth));
-            if s.altitude >= 0.0 {
-                pts.push(compass(r * radial(projection, s.altitude), s.azimuth, north));
+            let (alt, az) = sky_of(dec, hour, lat);
+            if first.is_none() {
+                first = Some((alt, az));
+            }
+            if alt >= 0.0 {
+                pts.push(compass(r * radial(projection, alt), az, north));
             }
         }
         curves.push(pts);
-        sky.push(row);
+        sky_first.push(first);
     }
 
-    let mut out: Vec<f64> = Vec::new();
+    out.clear();
     for c in &curves {
         out.push(c.len() as f64);
         for &(x, y) in c {
@@ -110,17 +155,18 @@ fn frame(input: &Value) -> Result<Value, String> {
     }
 
     // the wash between the highest and lowest paths: the outline round the horizon
-    let hi = curves.first().cloned().unwrap_or_default();
-    let lo = curves.get(1).cloned().unwrap_or_default();
+    let none: Vec<P> = Vec::new();
+    let hi: &[P] = curves.first().unwrap_or(&none);
+    let lo: &[P] = curves.get(1).unwrap_or(&none);
     if hi.len() > 2 {
-        let mut outline: Vec<P> = Vec::new();
+        let mut outline: Vec<P> = Vec::with_capacity(hi.len() + lo.len() + 16);
         if lo.len() > 2 {
-            outline.extend_from_slice(&hi);
+            outline.extend_from_slice(hi);
             outline.extend(along(r, hi[hi.len() - 1], lo[lo.len() - 1]));
             outline.extend(lo.iter().rev().copied());
             outline.extend(along(r, lo[0], hi[0]));
         } else {
-            outline.extend_from_slice(&hi);
+            outline.extend_from_slice(hi);
         }
         out.push(outline.len() as f64);
         for (x, y) in outline {
@@ -170,8 +216,8 @@ fn frame(input: &Value) -> Result<Value, String> {
     for h in 4..=20usize {
         let k = h - 4;
         let idx = hour_first + 17 + k;
-        let (alt, az) = match (hour_lines, sky.get(idx).and_then(|row| row.first())) {
-            (true, Some(&(a, z))) => (a, z),
+        let (alt, az) = match (hour_lines, sky_first.get(idx).copied().flatten()) {
+            (true, Some((a, z))) => (a, z),
             _ => (0.0, 0.0),
         };
         let p = at_point(r, projection, north, alt, az);
@@ -188,7 +234,7 @@ fn frame(input: &Value) -> Result<Value, String> {
     // the sun at the date and clock time
     let sp = if has_sun { at_point(r, projection, north, sun_alt, sun_az) } else { (0.0, 0.0) };
     out.extend_from_slice(&[sp.0, sp.1]);
-    Ok(Value::F64s(out))
+    Ok(())
 }
 
 /// The point of a sky position on the chart: the compass of the altitude's radial (sunPath's at).

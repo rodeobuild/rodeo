@@ -8,7 +8,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
 import { pt } from "../draw.ts";
 import { plot } from "../kit.ts";
-import { wasm } from "../wasm.ts";
+import { fastKept } from "../wasm.ts";
 
 /** Twelve monthly figures for one place. Sunshine is null where a place has none. */
 export interface ClimateSeries {
@@ -119,12 +119,29 @@ export function climateFrameTs(series: ClimateSeries, W: number, H: number, show
   };
 }
 
-/** The frame: site.wasm's answer (module 32, op 3201), or climateFrameTs when the module is not in. */
+/** The months' numbers in one kept array (flat: width, height, sunOn, the highs, lows, rains, then the sunshine when on). */
+let climateIn = new Float64Array(64);
+
+/** The frame: site.wasm's answer (module 32, op 3201), or climateFrameTs when the module is not in (or a series is not twelve months). */
 export function climateFrame(series: ClimateSeries, W: number, H: number, showSun: boolean): ClimateFrame {
   const sunList = showSun && series.sun ? series.sun : null;
-  const out = wasm.call(3201, [W, H, Float64Array.from(series.highs), Float64Array.from(series.lows), Float64Array.from(series.rain), Float64Array.from(sunList ?? []), sunList ? 1 : 0]);
+  if (series.highs.length !== 12 || series.lows.length !== 12 || series.rain.length !== 12 || (sunList !== null && sunList.length !== 12)) {
+    return climateFrameTs(series, W, H, showSun);
+  }
+  const n = sunList ? 51 : 39;
+  if (climateIn.length < n) climateIn = new Float64Array(2 * n);
+  climateIn[0] = W;
+  climateIn[1] = H;
+  climateIn[2] = sunList ? 1 : 0;
+  for (let i = 0; i < 12; i++) {
+    climateIn[3 + i] = series.highs[i]!;
+    climateIn[15 + i] = series.lows[i]!;
+    climateIn[27 + i] = series.rain[i]!;
+    if (sunList) climateIn[39 + i] = sunList[i]!;
+  }
+  const out = fastKept(3201, climateIn.subarray(0, n));
   if (out === NO_WASM) return climateFrameTs(series, W, H, showSun);
-  return decodeClimate(out as Float64Array);
+  return decodeClimate(out);
 }
 
 /** The module's answer, decoded (see climate_chart.rs for the layout). */

@@ -53,15 +53,19 @@ const realCall = wasm.call;
 // are on it, so a hand-off there must fail as the general call's would
 const realFast = wasm.fast;
 const realFastNumber = wasm.fastNumber;
+// nextGridLabel's answer comes through fastInto (kept buffers), so that is strict too
+const realFastInto = wasm.fastInto;
 function strictOn(): void {
   (wasm as unknown as { call: unknown }).call = (op: number, input: unknown) => wasm.strict(op, input);
   (wasm as unknown as { fast: unknown }).fast = (op: number, input: ArrayLike<number>) => realFast.call(wasm, op, input, true);
   (wasm as unknown as { fastNumber: unknown }).fastNumber = (op: number, input: ArrayLike<number>) => realFastNumber.call(wasm, op, input, true);
+  (wasm as unknown as { fastInto: unknown }).fastInto = (op: number, input: ArrayLike<number>, out: Float64Array) => realFastInto.call(wasm, op, input, out, true);
 }
 function strictOff(): void {
   (wasm as unknown as { call: unknown }).call = realCall;
   (wasm as unknown as { fast: unknown }).fast = realFast;
   (wasm as unknown as { fastNumber: unknown }).fastNumber = realFastNumber;
+  (wasm as unknown as { fastInto: unknown }).fastInto = realFastInto;
 }
 function strictly<T>(f: () => T): T {
   strictOn();

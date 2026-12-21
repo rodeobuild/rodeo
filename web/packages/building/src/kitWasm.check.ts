@@ -27,6 +27,7 @@ import {
   ringAreaWasm,
   slopedPrismTs,
   slopedPrismWasm,
+  sweptFastWasm,
   sweptTs,
   sweptWasm,
   turnedTs,
@@ -142,6 +143,9 @@ for (let k = 0; k < 500; k++) {
   const b = sweptWasm(pts, section);
   cases++;
   check(same(a, b), `swept ${k} differs (${pts.length} path points, ${section.length} corners)`);
+  // the fast lane (strict: the module must answer) gives the same faces
+  cases++;
+  check(same(a, sweptFastWasm(pts, section)), `swept fast lane ${k} differs (${pts.length} path points, ${section.length} corners)`);
 }
 
 // turned, volume, boundsOf on faces from prisms
@@ -217,6 +221,7 @@ function time(label: string, ts: () => unknown, mod: () => unknown): void {
 }
 time("slopedPrism, 24 corners and a hole", () => slopedPrismTs(typicalRing, bottomT, topT, [typicalHole]), () => slopedPrismWasm(typicalRing, bottomT, topT, [typicalHole]));
 time("swept bar with a bend", () => sweptTs(bar, barSection), () => sweptWasm(bar, barSection));
+time("swept bar with a bend, fast lane", () => sweptTs(bar, barSection), () => sweptFastWasm(bar, barSection));
 
 console.log(`kitWasm check: ${cases} cases compared, ${failures} failures`);
 process.exitCode = failures ? 1 : 0;

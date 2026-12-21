@@ -70,16 +70,22 @@ marker tools.
 
 ## Weak points
 
-- Resolved 2026-12-21: geographic gesture batches (site.wasm 2007 to 2009) on 65 points: drawingToGeoMany 0.0219 ms module against 0.0351 TypeScript; geoToDrawingMany 0.0260 against 0.0364; eastNorthMany 0.0026 against 0.0179 (the georef frame is kept between calls, so a gesture computes it once).
 - Double lines, ringOrder on two outlines of 10,000 points: TypeScript 89 us, module 101 us. The module is level, and the pack costs as much as the areas; kept for parity.
 - Custom shape boundsOf, 2,000 points: measured 2026-12-21 (`customShapeGeometryWasm.check.ts`): 5.8 µs routed against 3.8 µs TypeScript (was 64 µs). The 64 µs was the bug: the points were packed with flatMap and Float64Array.from, a new array per point. Now the points are written into a kept array and the answer read from a kept four-number array, on the fast lane (lib.rs arm 17, custom_shape_math.rs `fast`, op 1703). The 2 µs left is the copy of 4,000 numbers in and the loop, about the arithmetic; kept routed.
 - Cables (per pointer move), measured 2026-12-21 on the fast lane: pathLength 0.19 µs module against 0.10 µs TypeScript (was 0.93 against 0.09); nearestAlong 0.42 against 0.24 (was 1.34 against 0.22); cableParts 1.68 against 0.21 for a 2,500 mm run that needs the parts search (was 1.09 against 0.19). The rest is one Math.hypot per segment, which the module makes as a call back into JavaScript (js::hypot2 must ask the engine for Safari's rounding), and the answer copy. Still over the bridge floor; kept routed.
 - Photometer grid, inDrawing: 0.09 µs module against 0.04 µs TypeScript, measured 2026-12-21 (was 0.66 against 0.05). The 50 ns left is its two Math.sin and Math.cos calls, made from the module as calls back into JavaScript. Kept routed; within a pointer move, so one call is small in use.
 - Marker tools: a section marker 5.0 µs module against 1.6 µs TypeScript, a slope dimension 2.4 µs against 0.5 (the per-call crossing costs more than the short geometry). Kept routed for parity.
-- Grid paths nextGridLabel (building 802), measured 2026-12-21 on the fast lane: 0.40 µs module against 0.22 µs TypeScript (was 0.60 against 0.21). The label and skip cross as UTF-16 and code-point numbers each way, and the answer is rebuilt as a string; that string work is the gap. offsetPath (803) and sideOf (805) are resolved (see the Items lines).
 - Door and window params (module 12, ops 1203 to 1205), per call on a typical record: doorParams TypeScript 0.22 µs against 4.32 µs module;
   windowParams 0.23 µs against 3.92 µs; the module pays for reading the record's fields as an object. Kept for parity; the editor calls these once per pointer move over a wall.
 
 ## Notes
 
 The five files the Notes once listed (pluginInsert, walljoin, roofFaceAxis, siteContour, verticalType) have lines above.
+
+## Resolved weak points
+
+Weak points closed by the 2026-12-21 passes, with the numbers that closed them.
+
+- Grid paths nextGridLabel (building 802), resolved 2026-12-21 (timing bench, 3 rounds, routed against TypeScript): "C" with no skip 0.081 to 0.096 µs routed against 0.186 to 0.188 TypeScript (was 0.40 against 0.22); "AB" skipping "IO" 0.152 to 0.160 against 0.272 to 0.274; "Z" skipping "I" 0.126 to 0.132 against 0.217; "A1.9" 0.133 to 0.138 against 0.091 to 0.093 (45 ns over, inside the floor). The Rust no longer makes strings: the skip is avoided only when it is non-empty, the search runs over UTF-16 units, the answer is checked for lone surrogates without a String, and the TypeScript writes the input into kept buffers and reads the answer with fastInto. gridPathsWasm.check.ts: 13,000 inputs, 0 differences; its strict patch now covers fastInto too.
+
+- Resolved 2026-12-21: geographic gesture batches (site.wasm 2007 to 2009) on 65 points: drawingToGeoMany 0.0219 ms module against 0.0351 TypeScript; geoToDrawingMany 0.0260 against 0.0364; eastNorthMany 0.0026 against 0.0179 (the georef frame is kept between calls, so a gesture computes it once).
