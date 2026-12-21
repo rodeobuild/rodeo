@@ -41,7 +41,7 @@ import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, key
 import polygonClipping, { type MultiPolygon, type Polygon as ClipPolygon } from "polygon-clipping";
 import earcut from "earcut";
 import { cutOpening } from "@rodeo.build/vwx/wallCut3d";
-import { subtractMeshes } from "@rodeo.build/vwx/csg";
+import { intersectMeshes, outward, subtractMeshes, unionMeshes } from "@rodeo.build/vwx/csg";
 import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
 import type { Drafting, DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import { type DrawOrder, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
@@ -51,6 +51,7 @@ import "./gdl/commands.ts";
 import { partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
 import { SUBTYPE, type GdlParam, type PlacedObject, type Skylight, type WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
+import type { SolidOperation } from "./solidOperations.ts";
 import { railingPartBodies } from "./railingParts.ts";
 import { onUprightSegment, railingLine, staleRailProfile } from "./railingGlobals.ts";
 import { stairPartAngle, stairPartBodies } from "./stairParts.ts";
@@ -378,6 +379,11 @@ export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
     };
   };
 
+  // the objects each element is made as (indices into the model's objects, by its GUID), for the solid element
+  // operations that cut one element by another (archicadSolidOperations)
+  const made = new Map<string, number[]>();
+  const madeAs = (guid: string, index: number): void => void (made.get(guid) ?? made.set(guid, []).get(guid)!).push(index);
+
   return {
     skipped,
     skip,
@@ -407,6 +413,8 @@ export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
     hexOfPen,
     gradientOf,
     symbolBudget,
+    made,
+    madeAs,
   };
 }
 
@@ -485,6 +493,7 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
     const swept = w.structure === "profile" && !w.polygon ? profileWallBodies(w, bottom) : null;
     if (swept?.length) {
       objects.push({ ...element, bodies: swept });
+      setup.madeAs(w.guid, objects.length - 1);
       hosts.set(w.guid, { ...host, body: bodyOf(w, bottom, !slanted) });
       continue;
     }
@@ -514,6 +523,7 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
     const along = leaning ? (w.arcAngle ? arcPoints(line[0], line[1], w.arcAngle) : line) : [];
     const faces = leaning ? along.slice(1).flatMap((p, k) => memberSection(along[k], p, leaning, [])) : flatPrism(outline[0], outline.slice(1), bottom, bottom + height);
     objects.push({ ...element, bodies: [{ ...flatFaces(faces), ...paintOf(sideSurface) }] });
+    setup.madeAs(w.guid, objects.length - 1);
     hosts.set(w.guid, { ...host, body: bodyOf(w, bottom, !slanted) });
   }
 
@@ -795,6 +805,7 @@ export function archicadRoofs(
       material: roof.structure === "basic" ? materialOfBuilding(roof.buildingMaterial) : undefined,
       bodies,
     });
+    setup.madeAs(roof.guid, objects.length - 1);
     drawOutline(storey, category, { kind: "polygon", points: outline[0], closed: true });
   }
 }
@@ -830,6 +841,7 @@ export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, obje
       properties: { "Archicad Mesh": [text("Element ID", m.id), length("Level", m.level), length("Skirt", m.skirt)], ...classified(m.guid) },
       bodies: [{ ...flatFaces(faces), ...paintOf(m.surfaces[0]) }],
     });
+    setup.madeAs(m.guid, objects.length - 1);
   }
 
   for (const m of c.morphs) {
@@ -867,6 +879,7 @@ export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, obje
       properties: { "Archicad Morph": [text("Element ID", m.id)], ...classified(m.guid) },
       bodies: [...bySurfaceFaces].map(([s, faces]) => ({ ...flatFaces(faces), ...paintOf(s >= 0 ? s : undefined) })),
     });
+    setup.madeAs(m.guid, objects.length - 1);
   }
 }
 
@@ -893,6 +906,7 @@ export function archicadShells(r: ArchicadRead, setup: ArchicadSetup, objects: B
       material: sh.structure === "basic" ? materialOfBuilding(sh.buildingMaterial) : undefined,
       bodies: [{ ...flatFaces(faces), ...paintOf(sh.surfaces[0].index) }],
     });
+    setup.madeAs(sh.guid, objects.length - 1);
   }
 }
 
@@ -975,6 +989,7 @@ export function archicadBeamsColumns(r: ArchicadRead, setup: ArchicadSetup, obje
       material: section?.kind === "profile" ? undefined : materialOfBuilding(seg?.material),
       bodies,
     });
+    setup.madeAs(b.guid, objects.length - 1);
   }
 
   for (const col of st.columns) {
@@ -1011,6 +1026,7 @@ export function archicadBeamsColumns(r: ArchicadRead, setup: ArchicadSetup, obje
       material: section?.kind === "profile" ? undefined : materialOfBuilding(seg?.material),
       bodies,
     });
+    setup.madeAs(col.guid, objects.length - 1);
     // its section in plan
     const plan = sectionOutline(section, seg?.bounds ?? null, o, col.rotation);
     if (plan) draw(storey, category, { kind: "polygon", points: plan, closed: true }, OUTLINE_ATTRS);
@@ -1502,6 +1518,7 @@ export function archicadPlacedObjects(
             const line = /rail|post|panel|baluster|connection|finish/.test(o.owner.kind) ? railingLine(r, o) : null;
             if (line) bodies = bodies.map((b) => ({ ...b, ...flatFaces(facesOf(b).map((f) => f.map((v, i) => (i % 3 === 2 ? v + line(f[i - 2] / M, f[i - 1] / M) * M : v)))) }));
             objects.push({ storey, category: categoryOf(o.layer), name: o.id, type: o.libPart?.name ?? "", properties: { ...gdlSet(o.libPart?.name, o.params), ...classified(o.guid) }, bodies });
+            setup.madeAs(o.guid, objects.length - 1);
             continue;
           }
         }
@@ -1576,6 +1593,7 @@ export function archicadPlacedObjects(
       bodies: bodies.length ? bodies : [{ ...flatFaces(boxFaces(corner, u, v, [0, 0, Math.max(h, 10)])), box: true }],
       ...(bodies.length && o.libPart ? { typeKey: partKey(o.libPart.fileName, o.params), placement: { at: { x: frame.o[0], y: frame.o[1], z: frame.o[2] }, turn: Math.atan2(frame.x[1], frame.x[0]) } } : {}),
     });
+    setup.madeAs(o.guid, objects.length - 1);
     const symbol = run ? partPlan(run, frame, planLook) : [];
     if (symbol.length) for (const it of symbol) draw(storey, category, it.shape, it.attrs);
     else if (sized) draw(storey, category, { kind: "polygon", points: footprint(corner, { x: u[0] / (a2 || 1), y: u[1] / (a2 || 1) }, n, a2, b2), closed: true }, outlineAttrs);
@@ -2066,11 +2084,14 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const lp = r.libparts;
   const { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker } = archicadObjects(r, setup, objects, draw, outlineAttrs, hosts, moduleCopyWalls, stairsDrawn);
 
+  // ---- solid element operations: archicadSolidOperations (one element cut by another, once every element is made)
+  archicadSolidOperations(r, setup, { walls, slabs, objects, openings }, hosts, slabAt);
+
   const d = r.drafting;
   const { views, cameras, textures, textured } = archicadDrafting(r, setup, { walls, slabs, objects }, { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker }, draw, order, outlineAttrs, palette, imageColors, textureImages);
 
   // ---- notes -------------------------------------------------------------------------------------
-  const notes = archicadNotes(approximated, categories, [walls, slabs, openings, objects], [a.problems, c.problems, st.problems, d.problems, lp.problems], textured);
+  const notes = archicadNotes(approximated, categories, [walls, slabs, openings, objects], [a.problems, c.problems, st.problems, d.problems, lp.problems, r.solidOperations?.problems ? { "solid element operations": r.solidOperations.problems } : {}], textured);
 
   sortByDrawOrder(drawing);
 
@@ -3038,6 +3059,354 @@ export function cutBodies(bodies: readonly Body[], frame: { start: Pt; u: Pt }, 
       tris = r.triangles;
     }
     out.push({ ...b, ...flatTriangles(tris) });
+  }
+  return out;
+}
+
+/** Corners this near (mm) are one where a solid's triangles are turned to face outward (csg's outward). */
+const WELD_MM = 0.01;
+/** A cut that takes away less than this (mm³, a cubic centimetre) leaves its element as it was. */
+const UNCUT_MM3 = 1e3;
+/** A wall or slab cut of less than this that shows (mm³, a litre: a 10 cm cube) stays a wall or slab. */
+const UNSEEN_MM3 = 1e6;
+
+/**
+ * The solid element operations stage of archicadBuilding, after archicadObjects: each operation's target with its
+ * operator taken away, or only what the two share kept, the operator first swept up or down past the target when the
+ * operation says so (sweptSolids), as Archicad's Solid Element Operations make them, in the order the file keeps them.
+ * A target made as bodies is cut in place. A wall or slab is cut as its own solid and made bodies only where the cut
+ * shows: one taken away only where a shown operator stands (a wall where another crosses it, or under the beam it
+ * meets) stays a wall or slab; one made bodies takes its openings with it, cut through it. `walls`, `slabs` and
+ * `openings` are changed in place (the walls and slabs left, the openings pointed at them).
+ */
+export function archicadSolidOperations(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  parts: { walls: Wall[]; slabs: Slab[]; objects: BuildingObject[]; openings: Opening[] },
+  hosts: ReadonlyMap<string, { wall?: number }>,
+  slabAt: ReadonlyMap<string, { slab: number }>,
+): void {
+  const ops = r.solidOperations?.operations ?? [];
+  if (!ops.length) return;
+  const { approx, categories, made } = setup;
+  const { walls, slabs, objects, openings } = parts;
+  // an element's own solid as it was made, before any operation cut it: an object's bodies (those drawn only as
+  // their box left out), a wall's or slab's prism; null when it wasn't made (on no story, of no size)
+  type Solid = { tris: ArrayLike<number>; category: number; boxed: boolean };
+  const solids = new Map<string, Solid | null>();
+  const solidOf = (guid: string): Solid | null => {
+    if (solids.has(guid)) return solids.get(guid)!;
+    let s: Solid | null = null;
+    const at = made.get(guid);
+    const wall = hosts.get(guid)?.wall;
+    const slab = slabAt.get(guid)?.slab;
+    if (at?.length) {
+      const bodies = at.flatMap((i) => objects[i]!.bodies);
+      const solid = bodies.filter((b) => !b.box);
+      s = { tris: outward(joined(solid.map((b) => facesToTriangles(facesOf(b)))), WELD_MM), category: objects[at[0]!]!.category, boxed: !solid.length && bodies.length > 0 };
+    } else if (wall !== undefined) s = { tris: wallSolid(walls[wall]!), category: walls[wall]!.category, boxed: false };
+    else if (slab !== undefined) s = { tris: slabSolid(slabs[slab]!), category: slabs[slab]!.category, boxed: false };
+    solids.set(guid, s);
+    return s;
+  };
+  for (const op of ops) solidOf(op.operator);
+  const byTarget = new Map<string, SolidOperation[]>();
+  for (const op of ops) if (op.target !== op.operator) (byTarget.get(op.target) ?? byTarget.set(op.target, []).get(op.target)!).push(op);
+
+  // each target's steps: its operators' solids (swept past its own extent), consecutive subtractions in one step
+  const stepsOf = (list: readonly SolidOperation[], tris: ArrayLike<number>): Step[] => {
+    const box = boundsOf(tris);
+    const steps: Step[] = [];
+    for (const op of list) {
+      const o = solidOf(op.operator);
+      if (!o) {
+        approx("solid element operations by elements that weren't made are left out");
+        continue;
+      }
+      if (o.boxed || !o.tris.length) {
+        approx("solid element operations by elements drawn as boxes are left out");
+        continue;
+      }
+      const closed = closedSolid(o.tris);
+      let cutters: number[][];
+      if (op.sweep) {
+        const ob = boundsOf(o.tris);
+        cutters = sweptSolids(o.tris, op.sweep, op.sweep > 0 ? Math.max(box.z1, ob.z1) + 1000 : Math.min(box.z0, ob.z0) - 1000, !closed);
+      } else if (closed) cutters = [Array.from(o.tris)];
+      else {
+        approx("solid element operations by surfaces (not solids) are left out");
+        continue;
+      }
+      if (!cutters.length) continue;
+      const last = steps[steps.length - 1];
+      if (op.kind === "subtract" && last?.kind === "subtract") last.cutters.push(...cutters);
+      else steps.push({ kind: op.kind, cutters });
+    }
+    return steps;
+  };
+
+  const goneWalls = new Set<number>();
+  const goneSlabs = new Set<number>();
+  for (const [target, list] of byTarget) {
+    const at = made.get(target);
+    const wall = hosts.get(target)?.wall;
+    const slab = slabAt.get(target)?.slab;
+    if (at?.length) {
+      // an element made as bodies: each body cut in place, the element no longer one of its type's copies
+      for (const i of at) {
+        const obj = objects[i]!;
+        let changed = false;
+        const bodies: Body[] = [];
+        for (const b of obj.bodies) {
+          if (b.box) {
+            bodies.push(b);
+            continue;
+          }
+          const tris = outward(facesToTriangles(facesOf(b)), WELD_MM);
+          const cut = operated(tris, stepsOf(list, tris));
+          if (!cut) {
+            approx("solid element operations that couldn't be made are left out");
+            bodies.push(b);
+            continue;
+          }
+          if (Math.abs(volumeOf(tris) - volumeOf(cut)) < UNCUT_MM3) {
+            bodies.push(b);
+            continue;
+          }
+          changed = true;
+          if (cut.length) bodies.push({ ...b, ...flatTriangles(cut) });
+        }
+        if (!changed) continue;
+        const { typeKey: _t, placement: _p, ...rest } = obj;
+        objects[i] = { ...rest, bodies };
+      }
+      continue;
+    }
+    if (wall === undefined && slab === undefined) continue;
+    // a wall or slab: cut as its own solid, made bodies where the cut shows
+    const w = wall !== undefined ? walls[wall]! : null;
+    const s = slab !== undefined ? slabs[slab]! : null;
+    const solid = w ? wallSolid(w) : slabSolid(s!);
+    const steps = stepsOf(list, solid);
+    const cut = operated(solid, steps);
+    if (!cut) {
+      approx("solid element operations that couldn't be made are left out");
+      continue;
+    }
+    const lost = volumeOf(solid) - volumeOf(cut);
+    if (lost < UNCUT_MM3) continue;
+    // what is taken away inside a shown operator isn't seen (each subtraction's operator, as it is)
+    let unseen = 0;
+    if (!steps.some((st) => st.kind === "intersect")) {
+      for (const op of list) {
+        const o = solidOf(op.operator);
+        if (!o || o.boxed || categories[o.category]?.hidden || !closedSolid(o.tris)) continue;
+        const shared = intersectMeshes([solid, o.tris]);
+        if (shared) unseen += volumeOf(shared.triangles);
+      }
+    }
+    if (lost - unseen < UNSEEN_MM3) continue;
+    const element = w ?? s!;
+    const material = element.material ?? element.components?.find((c) => c.material !== undefined)?.material;
+    let bodies: Body[] = cut.length ? [{ ...flatTriangles(cut), ...(material !== undefined ? { color: setup.materials[material]!.color, material } : {}) }] : [];
+    if (w) {
+      // its doors and windows: each a hole through it, as through any wall made as bodies (cutBodies)
+      const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y);
+      const u = { x: (w.end.x - w.start.x) / (len || 1), y: (w.end.y - w.start.y) / (len || 1) };
+      const holes = openings.filter((o) => o.wall === wall).map((o) => {
+        const along = (o.at.x - w.start.x) * u.x + (o.at.y - w.start.y) * u.y;
+        return { a0: along - o.width / 2, a1: along + o.width / 2, z0: o.sill, z1: o.sill + o.height };
+      });
+      if (holes.length && bodies.length) {
+        const holed = cutBodies(bodies, { start: w.start, u }, holes);
+        if (holed) bodies = holed;
+        else approx("openings in walls drawn as bodies (not cut)");
+      }
+      goneWalls.add(wall!);
+      approx("walls cut by solid element operations are bodies, not walls");
+    } else {
+      goneSlabs.add(slab!);
+      approx("slabs cut by solid element operations are bodies, not slabs");
+    }
+    const { storey, category, name, type, properties } = element;
+    objects.push({ storey, category, name, type, properties, ...(element.material !== undefined ? { material: element.material } : {}), bodies });
+  }
+  // the walls and slabs left, and the openings pointed at the walls left (one in a wall made bodies stands in no wall)
+  if (goneWalls.size) {
+    const index = new Map<number, number>();
+    const kept = walls.filter((_, i) => !goneWalls.has(i) && index.set(i, index.size));
+    walls.splice(0, walls.length, ...kept);
+    for (let k = 0; k < openings.length; k++) {
+      const o = openings[k]!;
+      if (o.wall === undefined) continue;
+      const { wall: _w, ...rest } = o;
+      openings[k] = index.has(o.wall) ? { ...o, wall: index.get(o.wall)! } : rest;
+    }
+  }
+  if (goneSlabs.size) slabs.splice(0, slabs.length, ...slabs.filter((_, i) => !goneSlabs.has(i)));
+}
+
+/** One step of a target's operations: its operators' solids taken away from it, or only what it shares with them kept. */
+interface Step {
+  kind: "subtract" | "intersect";
+  cutters: number[][];
+}
+
+/** The triangles with each step made (csg's subtractMeshes, intersectMeshes); null when one can't be made. */
+function operated(tris: ArrayLike<number>, steps: readonly Step[]): ArrayLike<number> | null {
+  if (!steps.length || !steps.every((s) => s.cutters.every(cuttable)) || !cuttable(tris)) return steps.length ? null : tris;
+  let t: ArrayLike<number> = tris;
+  for (const s of steps) {
+    if (!t.length) break;
+    if (s.kind === "subtract") {
+      const r = subtractMeshes(t, s.cutters);
+      if (!r) return null;
+      t = r.triangles;
+    } else {
+      const with_ = s.cutters.length > 1 ? unionMeshes(s.cutters)?.triangles : s.cutters[0];
+      if (!with_) return null;
+      const r = intersectMeshes([t, with_]);
+      if (!r) return null;
+      t = r.triangles;
+    }
+  }
+  return t;
+}
+
+/** Triangle lists end to end. */
+function joined(lists: readonly ArrayLike<number>[]): number[] {
+  const out: number[] = [];
+  for (const l of lists) for (let i = 0; i < l.length; i++) out.push(l[i]!);
+  return out;
+}
+
+/** The z range of triangles (mm). */
+function boundsOf(tris: ArrayLike<number>): { z0: number; z1: number } {
+  let z0 = Infinity;
+  let z1 = -Infinity;
+  for (let i = 2; i < tris.length; i += 3) {
+    z0 = Math.min(z0, tris[i]!);
+    z1 = Math.max(z1, tris[i]!);
+  }
+  return { z0, z1 };
+}
+
+/** The volume triangles enclose (mm³), each turned outward; 0 for none. */
+export function volumeOf(tris: ArrayLike<number>): number {
+  let v = 0;
+  for (let i = 0; i + 8 < tris.length; i += 9) {
+    const [ax, ay, az, bx, by, bz, cx, cy, cz] = [tris[i]!, tris[i + 1]!, tris[i + 2]!, tris[i + 3]!, tris[i + 4]!, tris[i + 5]!, tris[i + 6]!, tris[i + 7]!, tris[i + 8]!];
+    v += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+  }
+  return Math.abs(v / 6);
+}
+
+/**
+ * Whether triangles close round a volume: their sides' areas, each the way it faces, add up to almost nothing (a surface
+ * open at its edges adds up to its outline's area), however its corners meet along its edges.
+ */
+export function closedSolid(tris: ArrayLike<number>): boolean {
+  let sx = 0;
+  let sy = 0;
+  let sz = 0;
+  let total = 0;
+  for (let i = 0; i + 8 < tris.length; i += 9) {
+    const [ux, uy, uz] = [tris[i + 3]! - tris[i]!, tris[i + 4]! - tris[i + 1]!, tris[i + 5]! - tris[i + 2]!];
+    const [vx, vy, vz] = [tris[i + 6]! - tris[i]!, tris[i + 7]! - tris[i + 1]!, tris[i + 8]! - tris[i + 2]!];
+    const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    sx += nx;
+    sy += ny;
+    sz += nz;
+    total += Math.hypot(nx, ny, nz);
+  }
+  return total > 0 && Math.hypot(sx, sy, sz) < 0.01 * total;
+}
+
+/** A wall's own solid: its box from its foot to its top along its centreline, its outlined holes through it (cutOuts). */
+function wallSolid(w: Wall): ArrayLike<number> {
+  const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y) || 1;
+  const u = { x: (w.end.x - w.start.x) / len, y: (w.end.y - w.start.y) / len };
+  const n = { x: -u.y, y: u.x };
+  const h = w.thickness / 2;
+  const ring: Pt[] = [
+    { x: w.start.x + n.x * h, y: w.start.y + n.y * h },
+    { x: w.start.x - n.x * h, y: w.start.y - n.y * h },
+    { x: w.end.x - n.x * h, y: w.end.y - n.y * h },
+    { x: w.end.x + n.x * h, y: w.end.y + n.y * h },
+  ];
+  const box = outward(facesToTriangles(flatPrism(ring, [], w.bottom, w.bottom + w.height)), WELD_MM);
+  if (!w.cutOuts?.length) return box;
+  // each hole across the wall: its outline (x along from the start, y up from the foot) through the thickness and past it
+  const cuts = w.cutOuts.map((hole) => {
+    const local = facesToTriangles(flatPrism(hole, [], -h - 10, h + 10));
+    const world: number[] = [];
+    for (let i = 0; i + 2 < local.length; i += 3) {
+      const [x, y, z] = [local[i]!, local[i + 1]!, local[i + 2]!];
+      world.push(w.start.x + u.x * x + n.x * z, w.start.y + u.y * x + n.y * z, w.bottom + y);
+    }
+    return outward(world, WELD_MM);
+  });
+  return subtractMeshes(box, cuts)?.triangles ?? box;
+}
+
+/** A slab's own solid: its outline and holes from its underside to its top. */
+function slabSolid(s: Slab): ArrayLike<number> {
+  return outward(facesToTriangles(flatPrism(s.outline, s.holes ?? [], s.bottom, s.bottom + s.thickness)), WELD_MM);
+}
+
+/**
+ * A solid swept up (`dir` 1) to the height `far`, or down (-1) to it, as closed solids whose union is the sweep: each
+ * connected piece of its faces that face away from the sweep (its underside, for a sweep up), its outer edges drawn
+ * straight to `far` and its copy there turned over. `open` (a surface, not a solid) takes every face that isn't upright,
+ * each turned to face away. Faces whose corners don't meet (a corner on another's side) are pieces of their own.
+ */
+export function sweptSolids(tris: ArrayLike<number>, dir: 1 | -1, far: number, open: boolean): number[][] {
+  // the faces that face away from the sweep, each turned that way
+  const picked: number[][] = [];
+  for (let i = 0; i + 8 < tris.length; i += 9) {
+    const t = [tris[i]!, tris[i + 1]!, tris[i + 2]!, tris[i + 3]!, tris[i + 4]!, tris[i + 5]!, tris[i + 6]!, tris[i + 7]!, tris[i + 8]!];
+    const [ux, uy, uz, vx, vy, vz] = [t[3]! - t[0]!, t[4]! - t[1]!, t[5]! - t[2]!, t[6]! - t[0]!, t[7]! - t[1]!, t[8]! - t[2]!];
+    const nz = ux * vy - uy * vx;
+    const len = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, nz);
+    if (!(len > 1e-9)) continue;
+    const facing = (dir * nz) / len;
+    if (facing < -1e-6) picked.push(t);
+    else if (open && facing > 1e-6) picked.push([t[0]!, t[1]!, t[2]!, t[6]!, t[7]!, t[8]!, t[3]!, t[4]!, t[5]!]);
+  }
+  if (!picked.length) return [];
+  // corners welded at a hundredth of a millimetre; triangles joined where they share a side
+  const key = (t: number[], k: number): string => `${Math.round(t[3 * k]! * 100)},${Math.round(t[3 * k + 1]! * 100)},${Math.round(t[3 * k + 2]! * 100)}`;
+  const corners = picked.map((t) => [key(t, 0), key(t, 1), key(t, 2)]);
+  const side = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const bySide = new Map<string, number[]>();
+  corners.forEach((c, i) => {
+    for (let k = 0; k < 3; k++) {
+      const s = side(c[k]!, c[(k + 1) % 3]!);
+      (bySide.get(s) ?? bySide.set(s, []).get(s)!).push(i);
+    }
+  });
+  const root = picked.map((_, i) => i);
+  const find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i]!)));
+  for (const list of bySide.values()) for (let k = 1; k < list.length; k++) root[find(list[k]!)] = find(list[0]!);
+  const pieces = new Map<number, number[]>();
+  picked.forEach((_, i) => (pieces.get(find(i)) ?? pieces.set(find(i), []).get(find(i))!).push(i));
+  const out: number[][] = [];
+  for (const piece of pieces.values()) {
+    const solid: number[] = [];
+    for (const i of piece) {
+      const t = picked[i]!;
+      // the face, and its copy at `far` turned over
+      solid.push(...t, t[0]!, t[1]!, far, t[6]!, t[7]!, far, t[3]!, t[4]!, far);
+      // a side no other face of the piece shares: a wall from it to `far`
+      for (let k = 0; k < 3; k++) {
+        if (bySide.get(side(corners[i]![k]!, corners[i]![(k + 1) % 3]!))!.length > 1) continue;
+        const [ax, ay, az] = [t[3 * k]!, t[3 * k + 1]!, t[3 * k + 2]!];
+        const m = (k + 1) % 3;
+        const [bx, by, bz] = [t[3 * m]!, t[3 * m + 1]!, t[3 * m + 2]!];
+        solid.push(bx, by, bz, ax, ay, az, ax, ay, far, bx, by, bz, ax, ay, far, bx, by, far);
+      }
+    }
+    out.push(solid);
   }
   return out;
 }

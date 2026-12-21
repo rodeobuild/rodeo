@@ -3,7 +3,8 @@
 // (attributes.ts), walls, slabs, roofs, meshes, morphs and shells (construction.ts), beams,
 // columns, curtain walls, stairs and railings (structure.ts), floor plan and view drafting and
 // zones (drafting.ts), and doors, windows, skylights, objects and lamps with their GDL parameters
-// (libparts.ts), and the classification item each element is filed under (classifications.ts).
+// (libparts.ts), the classification item each element is filed under (classifications.ts), and the Solid Element
+// Operations that cut one element by another (solidOperations.ts).
 // building.ts makes a building model of the result. The library parts' packed GDL files are gathered
 // too, so doors, windows, objects and the parts of stairs and railings are drawn by their own scripts
 // (../gdl/host.ts); the views' generated drawings (geometry.ts) aren't.
@@ -17,10 +18,11 @@ import { DRAFTING_CLASSES, readDrafting, type Drafting } from "./drafting.ts";
 import { LIBPART_CLASSES, LIBPART_CONTENT_CLASS, readLibParts, readLibraryFiles, type LibParts, type LibraryFile } from "./libparts.ts";
 import { MODEL_VIEW_OPTIONS_CLASSES, readModelViewOptions, type ModelViewOptions } from "./modelViewOptions.ts";
 import { readObjects, type ObjectsByClass } from "./objects.ts";
+import { SOLID_OPERATION_CLASS, readSolidOperations, type SolidOperations } from "./solidOperations.ts";
 import { STRUCTURE_CLASSES, placeAttachedNodes, readStructure, withFlightSteps, withRailingNodePoints, withWalkSteps, type Structure } from "./structure.ts";
 
 /** Every class a decoder reads. */
-export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES, ...Object.values(CLASSIFICATION_CLASSES), PROPERTY_CLASSES.definition, PROPERTY_CLASSES.group, ...PROPERTY_VALUE_CLASSES]);
+export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES, ...Object.values(CLASSIFICATION_CLASSES), PROPERTY_CLASSES.definition, PROPERTY_CLASSES.group, ...PROPERTY_VALUE_CLASSES, SOLID_OPERATION_CLASS]);
 
 /** What the decoders read of a file. */
 export interface ArchicadRead {
@@ -37,6 +39,8 @@ export interface ArchicadRead {
   readonly classifications?: Classifications;
   /** the property definitions and the values elements store (properties.ts); none when no element stores one */
   readonly properties?: Properties;
+  /** the Solid Element Operations, one element cut by another (solidOperations.ts); none when the file keeps none */
+  readonly solidOperations?: SolidOperations;
 }
 
 /** Each decoder's reading of the gathered objects; `step` hears each one start. */
@@ -56,7 +60,8 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
   const modelViewOptions = readModelViewOptions(objects);
   const classifications = readClassifications(objects);
   const properties = readProperties(objects);
-  return { attributes, construction, structure, drafting, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}), ...(classifications.elements.size ? { classifications } : {}), ...(properties.values.size ? { properties } : {}) };
+  const solidOperations = readSolidOperations(objects);
+  return { attributes, construction, structure, drafting, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}), ...(classifications.elements.size ? { classifications } : {}), ...(properties.values.size ? { properties } : {}), ...(solidOperations.operations.length || solidOperations.problems ? { solidOperations } : {}) };
 }
 
 /** Reads a file of `size` bytes by ranges; `progress` hears how far the walk is (0..1), `step` each decoder. */
