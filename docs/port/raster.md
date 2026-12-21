@@ -23,7 +23,7 @@ distort, other), then the selection and retouch tools.
 - [x] ✅ **Colour modes** — `web/src/app/raster/adjust/mode.ts` — raster op 3601 to 3603 (module 36, `rust/src/mode.rs`) — `web/packages/raster/src/adjust/modeWasm.check.ts` — the maths moved to `packages/raster/src/adjust/mode.ts`; the editor file re-exports it; 6,300 cases, 0 differences
 - [ ] ⬜ **Pixel selection tools** — `web/src/app/raster/select/tool.ts` — — — — mask building per gesture (flood and soften are package calls); 787 lines
 - [ ] ⬜ **Scripted pixel steps** — `web/src/app/raster/scripted.ts` — — — — per-pixel steps for scripts; 367 lines
-- [ ] ⬜ **Retouch and heal** — `web/src/app/raster/paint/retouchHeal.ts` — — — — per brush step (healBlend and inpaint are package calls); 258 lines
+- [x] ✅ **Retouch and heal** — `web/src/app/raster/paint/retouchHeal.ts` — raster op 3701 to 3705 (module 37, `rust/src/retouch.rs`) — `web/packages/raster/src/paint/retouchHealWasm.check.ts` — the dab, Red Eye and mover passes move to `packages/raster/src/paint/retouchHeal.ts`; a dab goes to the module as the window it touches; healBlend and inpaint stay package calls; 1,614 compared, 0 differences
 - [ ] ⬜ **Perspective crop** — `web/src/app/raster/perspectiveCrop.ts` — — — — resampling on Apply; 330 lines
 - [x] ✅ **Render layers' unpremultiply** — `web/src/features/render/passes.ts` — raster op 1906 — `web/packages/raster/src/unpremultiplyWasm.check.ts` — 1,024 × 768 in 0.77 ms against 1.95
 
@@ -32,6 +32,10 @@ distort, other), then the selection and retouch tools.
 - Colour modes, 2048 × 2048, TypeScript ms against module ms (warm, best of two): Bitmap diffusion 37.8 against 45.5 (the
   Float32 plane rounded on every store, and a Vec per call, not yet tuned); halftone 31.9 against 32.0 (level, not tuned); threshold 42.8 against 13.7; pattern 59.5 against 17.7; indexed local 8 colours 279 against 115; indexed
   web diffusion 426 against 93; indexed uniform 64 pattern 1256 against 448.
+- Retouch and heal, 2048 × 2048, warm, best of two: a 100-dab spot stroke of 50 px 9.5 ms TypeScript against 17.9 module,
+  a 100-dab heal stroke 10.9 against 28.9 (each dab crosses its window and comes back: about 0.1 to 0.2 ms of call and
+  copy a dab, more than the TypeScript's own dab); Red Eye click 40.3 against 21.7, movedMask 11.6 against 5.2,
+  shiftedEdge 23.3 against 10.0. The dab routes stay on for parity; a larger batch of dabs per call is the next step.
 
 - Blur, edge-aware (Smart Blur normal, Surface Blur, `edgeAwareBlur`, op 3004): the module is slower than the TypeScript,
   2048 × 2048 at radius 3 1.6 times (4981 ms against 3050) and at radius 100 1.6 times (5818 against 3649). Cause not yet
