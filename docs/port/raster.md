@@ -1,6 +1,6 @@
 # Pixel editing (raster)
 
-Claimed by: the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines)
+Claimed by: the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines). Its lane has been idle since 2026-12-20 with two unpushed commits (raster/rust/src/colour.rs, mask.rs and select/ops.ts). The last five lines (Colour modes, Pixel selection tools, Scripted pixel steps, Retouch and heal, Perspective crop) are also taken by the filter team rasterG (2026-12-21, new files only: rust/src/mode.rs and the rest, modules 36 to 40) and by the port-ledger session 2026-12-21, while that lane was idle.
 Paths: `web/src/app/raster`
 Crates: raster (op 1906 is render layers' unpremultiply, from the editor port; other numbers belong to the raster lane).
 Filters (blur, noise, pixelate, stylize, distort, other) taken by the port-ledger session 2026-12-21 while the lane was idle; the other lines stay the lane's.
@@ -20,14 +20,22 @@ distort, other), then the selection and retouch tools.
 - [x] ✅ **Stylize filters** — `web/src/app/raster/filters/stylize.ts` — raster ops 3301 to 3308 (module 33, `rust/src/filters_stylize.rs`; Diffuse, Emboss, Find Edges, Oil Paint, Solarize, Tiles, Trace Contour, Wind) — `web/packages/raster/src/filters/stylizeWasm.check.ts` — 1,825 cases, 0 differences; 2048 × 2048: diffuse 139 → 28 ms, emboss 34 → 30, find edges 340 → 145, oil paint 1197 → 432, solarize 42 → 10, tiles 49 → 39, trace contour 164 → 50, wind 209 → 115
 - [x] ✅ **Distort filters** — `web/src/app/raster/filters/distort.ts` — raster ops 3401 to 3407 (module 34, `rust/src/filters_distort.rs`; Pinch, Polar Coordinates, Ripple, Spherize, Twirl, Wave, ZigZag; Wave's generator sums stay in TypeScript, O(generators × (w + h))) — `web/packages/raster/src/filters/distortWasm.check.ts` — 3,300 cases, 0 differences; 2048 × 2048: pinch 315 → 119 ms, polar 319 → 148, ripple 286 → 175, spherize 357 → 153, twirl 332 → 148, wave 338 → 252, zigzag 377 → 174
 - [x] ✅ **Other filters** — `web/src/app/raster/filters/other.ts` — raster ops 3501 to 3505 (module 35, `rust/src/filters_other.rs`; Custom, High Pass combination (the blur is convolve's, routed already), HSB/HSL, Maximum and Minimum, Offset; the grid dialog stays in the editor) — `web/packages/raster/src/filters/otherWasm.check.ts` — 1,750 cases, 0 differences; 2048 × 2048: custom 678 → 313 ms, high pass r10 463 → 376, hsb 84 → 91 (slower, see Weak points), maximum square r5 1308 → 451, minimum round r5 6695 → 1842, offset wrap 63 → 44
-- [ ] ⬜ **Colour modes** — `web/src/app/raster/adjust/mode.ts` — — — — per-pixel conversions; 248 lines
-- [ ] ⬜ **Pixel selection tools** — `web/src/app/raster/select/tool.ts` — — — — mask building per gesture (flood and soften are package calls); 787 lines
-- [ ] ⬜ **Scripted pixel steps** — `web/src/app/raster/scripted.ts` — — — — per-pixel steps for scripts; 367 lines
-- [ ] ⬜ **Retouch and heal** — `web/src/app/raster/paint/retouchHeal.ts` — — — — per brush step (healBlend and inpaint are package calls); 258 lines
-- [ ] ⬜ **Perspective crop** — `web/src/app/raster/perspectiveCrop.ts` — — — — resampling on Apply; 330 lines
+- [x] ✅ **Colour modes** — `web/src/app/raster/adjust/mode.ts` — raster op 3601 to 3603 (module 36, `rust/src/mode.rs`) — `web/packages/raster/src/adjust/modeWasm.check.ts` — the maths moved to `packages/raster/src/adjust/mode.ts`; the editor file re-exports it; 6,300 cases, 0 differences
+- [ ] ➖ **Pixel selection tools** — `web/src/app/raster/select/tool.ts` — — — — tool state only: a pointer gesture, the target's read, the selection's op and the ants. Every pixel pass it makes is a package call (floodMask, the select ops' mask builders, quick and brush dabs, sampleOnGrid, feather, compositeRaster for Sample All Layers), so what is routed is routed in those packages' own lines. Its own loops are the picture pick and insideSelection's one lookup; 787 lines
+- [ ] 🟡 **Scripted pixel steps** — `web/src/app/raster/scripted.ts` — raster op 3801 to 3803 (module 38, `rust/src/scripted.rs`) — `web/packages/raster/src/scriptedWasm.check.ts` — clearRaster (the alpha cut), alphaMask and countSelected moved to `packages/raster/src/scripted.ts`, 325 compared, 0 differences; left: strokeRaster stays TypeScript (it drives each paint mode's dab, so its pixels are the modes' own lines); cropRaster is row copies of typed arrays (already native), and fillRaster and refineMask call package functions that are routed or left by their own lines
+- [x] ✅ **Retouch and heal** — `web/src/app/raster/paint/retouchHeal.ts` — raster op 3701 to 3705 (module 37, `rust/src/retouch.rs`) — `web/packages/raster/src/paint/retouchHealWasm.check.ts` — the dab, Red Eye and mover passes move to `packages/raster/src/paint/retouchHeal.ts`; a dab goes to the module as the window it touches; healBlend and inpaint stay package calls; 1,614 compared, 0 differences
+- [x] ✅ **Perspective crop** — `web/src/app/raster/perspectiveCrop.ts` — raster op 1101 (module 11, `rust/src/perspective.rs`, through warpRaster; already in Rust) — `web/packages/raster/src/perspectiveWasm.check.ts` — the editor file is the tool, its shape and its UI; Apply's resample is warpRaster, routed before this session, so nothing new moved; 1,536 compared, 0 mismatches
 - [x] ✅ **Render layers' unpremultiply** — `web/src/features/render/passes.ts` — raster op 1906 — `web/packages/raster/src/unpremultiplyWasm.check.ts` — 1,024 × 768 in 0.77 ms against 1.95
 
 ## Weak points
+
+- Colour modes, 2048 × 2048, TypeScript ms against module ms (warm, best of two): Bitmap diffusion 37.8 against 45.5 (the
+  Float32 plane rounded on every store, and a Vec per call, not yet tuned); halftone 31.9 against 32.0 (level, not tuned); threshold 42.8 against 13.7; pattern 59.5 against 17.7; indexed local 8 colours 279 against 115; indexed
+  web diffusion 426 against 93; indexed uniform 64 pattern 1256 against 448.
+- Retouch and heal, 2048 × 2048, warm, best of two: a 100-dab spot stroke of 50 px 9.5 ms TypeScript against 17.9 module,
+  a 100-dab heal stroke 10.9 against 28.9 (each dab crosses its window and comes back: about 0.1 to 0.2 ms of call and
+  copy a dab, more than the TypeScript's own dab); Red Eye click 40.3 against 21.7, movedMask 11.6 against 5.2,
+  shiftedEdge 23.3 against 10.0. The dab routes stay on for parity; a larger batch of dabs per call is the next step.
 
 - Blur, edge-aware (Smart Blur normal, Surface Blur, `edgeAwareBlur`, op 3004): the module is slower than the TypeScript,
   2048 × 2048 at radius 3 1.6 times (4981 ms against 3050) and at radius 100 1.6 times (5818 against 3649). Cause not yet
