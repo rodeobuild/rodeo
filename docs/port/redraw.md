@@ -18,7 +18,7 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
 - [ ] 🟡 **Document pass: culls, hatch and tile frames** — `web/src/app/renderer.ts` — geom boundsIndex touchMask, hatchLines (visibleHatchLines, tileCellOrigins), bboxOfPoints — `web/packages/geom/src/hatchLinesWasm.check.ts` — TS left: packHatchFamilies, hatchFrame, tileFrame, sourceBox, boxTouches per-object cull, drawShadow box maths, markerPaths, gradient stops, visibleDash; every redraw, per object
 - [ ] 🟠 **Pen and pattern bit tests** — `web/src/app/renderer.ts` — vwx attrs 1240, 1241 — `web/packages/vwx/src/attrsWasm.check.ts` — drawsPenTs and fillPatternBitsTs kept in TypeScript on measurement (a crossing per object costs more than the lookup); folds into a whole-redraw call
 - [ ] 🟡 **Snap candidates and edge snap** — `web/src/app/snap.ts` — geom 14 (1400), 60 (6000, 6001), snapHeld — `web/packages/geom/src/snapCoreWasm.check.ts` — TS left: flatShape, addFlat, addArc, hitAt, prefer, packEdges, snapHitOf, align and datum logic; every pointer move
-- [ ] 🟡 **Hit testing** — `web/src/app/hittest.ts` — geom boundsIndex pickMask, rectMask; geom distToPolyline, pointInPolygon (TS bodies on purpose) — `web/packages/geom/src/boundsIndexWasm.check.ts` — TS left: onPlanLines, hitsShape, packEntries, polygon and rect-edge tests; per click and hover
+- [ ] 🟡 **Hit testing** — `web/src/app/hittest.ts` — geom boundsIndex pickMask, rectMask; geom 43 (4301 planLinesHit per object, 4302 and 4303 boxesInPolygon per selection polygon, `web/packages/geom/src/hitTestsWasm.check.ts`: 12,000 line cases and 213,374 box answers, 0 differences); geom distToPolyline, pointInPolygon (TS bodies on purpose) — `web/packages/geom/src/boundsIndexWasm.check.ts` — TS left: hitsShape (each shape's geometry per object), packEntries; per click and hover
 - [ ] 🟡 **Scene cull and pick bounds** — `web/src/app/scene.ts` — geom boundsIndex packShownBoxes, held layers — `web/packages/geom/src/boundsIndexHeldWasm.check.ts` — TS left: per-object fill loops in cullIndex and pickBounds, the child index, vwx holesOf (no Rust), planLinesBox; when a layer's objects change
 - [ ] 🟡 **3D view index and helpers** — `web/src/app/view3d.ts` — geom 40 (4001–4003), 85 (8501–8504) — `web/packages/geom/src/meshPickWasm.check.ts` — TS left: fillIndex (each visibility change), lightTriangles (lighter frame while moving), flatRuns, ownUvs, averageColour, buildLookGrid, nearestLamps; the rest is THREE scene set-up
 - [ ] 🟡 **Section viewport** — `web/src/app/sectionViewport.ts` — geom 0 (sectionView, nearestHit) — `web/packages/geom/src/sectionCutWasm.check.ts` — TS left in the fallback: clipRing, clipLine, straighten, chain; layout glue (sectionMeshes, nextSpot); each section redraw
@@ -31,5 +31,11 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
 - [ ] ➖ **View transforms** — `web/src/app/view.ts` — — — — a 2D affine; tiny
 
 ## Weak points
+
+- Hit testing, planLinesHit (geom 4301): one object per call, so each click pays the copy of the object's lines. Checked
+  on a miss over 5,000 pieces, TypeScript 0.219 ms, module 0.044 ms; but a hit found early in the list is cheaper in
+  TypeScript, which stops at the first piece, while the module copies the whole list first. Packing the plan lines once
+  per object (held in the module) is the next step if clicks over dense plans are slow.
+- Hit testing, boxesInPolygon (geom 4302, 4303): 2,000 boxes round a 300-point lasso, TypeScript 12.3 ms, module 2.35 ms.
 
 ## Notes

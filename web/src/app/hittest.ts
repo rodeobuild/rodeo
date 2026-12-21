@@ -3,7 +3,7 @@
 // locked, see scene.isLocked);
 // callers map the hit to the object they select with scene.unitOf().
 
-import type { Affine, BBox, ObjectInfo, Pt } from "@rodeo.build/vwx";
+import type { BBox, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import type { Scene } from "./scene.ts";
 import type { View } from "./view.ts";
 import {
@@ -15,8 +15,8 @@ import {
   distToPolylineTs as distToPolyline,
   ellipsePointsTs as ellipsePoints,
   pointInPolygonTs as pointInPolygon,
-  segmentTouchesBBoxTs as segmentTouchesBBox,
 } from "@rodeo.build/geom/geom";
+import { boxesInPolygon, planLinesHit } from "@rodeo.build/geom/hitTests";
 import { pickMask, rectMask } from "@rodeo.build/geom/boundsIndex";
 import { prefs } from "./prefs.ts";
 import { LIGHT_RING_PX } from "./renderer.ts";
@@ -115,26 +115,12 @@ function hitsObject(
   if ((!obj.shape && !obj.planLines) || !(anyClass ? scene.isClassVisible(obj.classIndex) : scene.isClassPickable(obj.classIndex)) || scene.isHidden(obj) || scene.isLocked(obj)) return false;
   if (accept && !accept(obj)) return false;
   if (!near) return false;
-  if (!obj.shape) return obj.planLines !== undefined && onPlanLines(obj.planLines, obj.planPlace, p, tol);
+  if (!obj.shape) return obj.planLines !== undefined && planLinesHit(p, obj.planLines, obj.planPlace, tol);
   const geom = scene.geometry(obj);
   if (!geom) return false;
   // a light object's mark is drawn round its point, a fixed size on screen
   const reach = obj.shape.kind === "light" ? tol + LIGHT_RING_PX / view.scale : tol;
   return hitsShape(obj, geom, p, reach);
-}
-
-/** Whether `p` is within `tol` of the lines Top/Plan draws of a mesh, in pairs of points. */
-function onPlanLines(lines: Float64Array, m: Affine | undefined, p: Pt, tol: number): boolean {
-  // a symbol's mesh's lines are its own, placed by the instance (planPlace)
-  const x = (i: number): number => (m ? m.a * lines[i] + m.c * lines[i + 1] + m.e : lines[i]);
-  const y = (i: number): number => (m ? m.b * lines[i - 1] + m.d * lines[i] + m.f : lines[i]);
-  for (let i = 0; i + 3 < lines.length; i += 4) {
-    const [ax, ay] = [x(i), y(i + 1)];
-    const [dx, dy] = [x(i + 2) - ax, y(i + 3) - ay];
-    const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / (dx * dx + dy * dy || 1)));
-    if (Math.hypot(ax + t * dx - p.x, ay + t * dy - p.y) <= tol) return true;
-  }
-  return false;
 }
 
 /**
@@ -266,12 +252,19 @@ export function topIdsInPolygon(
   const out: string[] = [];
   const around = bboxOfPoints(poly);
   if (!around || poly.length < 3) return out;
-  for (const e of scene.topLevelEntries(layerId, scope)) {
-    if (!e.visible || !e.bbox || !bboxIntersects(e.bbox, around)) continue;
-    const hit = crossing ? bboxTouchesPolygon(e.bbox, poly) : bboxInPolygon(e.bbox, poly);
-    if (hit) out.push(e.id);
-  }
-  return withOpenings(scene, layerId, scope, out, (b) => bboxIntersects(b, around) && (crossing ? bboxTouchesPolygon(b, poly) : bboxInPolygon(b, poly)));
+  // the entries and openings the polygon's box reaches, their bounds tested against the polygon in one call (geom's module 43)
+  const entries = scene.topLevelEntries(layerId, scope).filter((e) => e.visible && !!e.bbox && bboxIntersects(e.bbox, around));
+  const hits = boxesInPolygon(poly, entries.map((e) => e.bbox as BBox), crossing);
+  entries.forEach((e, i) => {
+    if (hits[i] === 1) out.push(e.id);
+  });
+  const walls = new Set(out);
+  const openings = scene.openingEntries(layerId, scope).filter((o) => o.visible && !!o.bbox && !walls.has(o.wall) && bboxIntersects(o.bbox, around));
+  const openingHits = boxesInPolygon(poly, openings.map((o) => o.bbox as BBox), crossing);
+  openings.forEach((o, i) => {
+    if (openingHits[i] === 1) out.push(o.id);
+  });
+  return out;
 }
 
 /**
@@ -323,22 +316,4 @@ function corners(b: BBox): Pt[] {
     { x: b.x1, y: b.y1 },
     { x: b.x0, y: b.y1 },
   ];
-}
-
-/** Whether an edge of the closed polygon `poly` touches `box`. */
-function edgeTouches(box: BBox, poly: readonly Pt[]): boolean {
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    if (segmentTouchesBBox(poly[j], poly[i], box)) return true;
-  }
-  return false;
-}
-
-/** All of `box` inside `poly`: its corners are, and no edge of a concave polygon cuts in. */
-function bboxInPolygon(box: BBox, poly: readonly Pt[]): boolean {
-  return corners(box).every((c) => pointInPolygon(c, poly)) && !edgeTouches(box, poly);
-}
-
-/** `box` and `poly` overlap: an edge touches the box, or the polygon holds it whole. */
-function bboxTouchesPolygon(box: BBox, poly: readonly Pt[]): boolean {
-  return edgeTouches(box, poly) || pointInPolygon({ x: box.x0, y: box.y0 }, poly);
 }
