@@ -6,11 +6,10 @@ import { booleanRaw } from "@rodeo.build/geom/surfaceBooleans";
 import type { Pt, Shape } from "@rodeo.build/vwx";
 import { ellipsePoints } from "@rodeo.build/geom/geom";
 import { arcRadii, isClosedShape } from "@rodeo.build/geom/appShapes";
+import { dropRepeats } from "@rodeo.build/geom/outlinePoints";
 
 /** Points per full turn when a circle or ellipse becomes an outline. */
 const TURN_STEPS = 96;
-/** Coordinates and cross products closer to zero than this are zero. */
-const EPS = 1e-7;
 
 // ---- outlines -------------------------------------------------------------------
 
@@ -34,20 +33,6 @@ export function closedOutline(shape: Shape): Pt[] | null {
   return ring.length >= 3 ? ring : null;
 }
 
-function samePoint(a: Pt, b: Pt): boolean {
-  return Math.abs(a.x - b.x) < EPS && Math.abs(a.y - b.y) < EPS;
-}
-
-/** Copies of the points without repeats in a row, and without a last point that repeats the first. */
-export function dropRepeats(pts: readonly Pt[]): Pt[] {
-  const out: Pt[] = [];
-  for (const p of pts) {
-    const last = out[out.length - 1];
-    if (!last || !samePoint(last, p)) out.push({ x: p.x, y: p.y });
-  }
-  while (out.length > 1 && samePoint(out[0], out[out.length - 1])) out.pop();
-  return out;
-}
 
 // ---- booleans -------------------------------------------------------------------
 

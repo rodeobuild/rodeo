@@ -30,6 +30,7 @@ import {
   type PickState,
 } from "@rodeo.build/geom/meshPick";
 import { boxUvsInto, flatNormals, lineDistancesOf, pickChunks } from "@rodeo.build/geom/modelBuild";
+import { fillIndex as fillIndexRuns, lightTriangles as lightTriangleRuns, ownUvs as ownUvsInto } from "@rodeo.build/geom/viewIndex";
 import { clipPlanes, sceneRadius } from "./view3dFit.ts";
 import { h } from "./dom.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
@@ -380,8 +381,6 @@ const MOVING: readonly { readonly ratio: number; readonly detail: number }[] = [
 const LIGHT_DETAIL_MOST = 0.5;
 /** the fewest pixels a point while the view moves, whatever the screen's */
 const MOVING_RATIO_LEAST = 0.75;
-/** an object of no more triangles than this is always drawn whole: a wall of two is not left half open */
-const WHOLE_TRIANGLES = 24;
 
 /** how many triangles of one run share a box when a ray is cast (PickBoxes) */
 const PICK_CHUNK = 64;
@@ -1787,7 +1786,7 @@ export class View3D {
     const full = g.mesh.geometry;
     if (!g.light) {
       // room for the lightest step's triangles of every object, shown or not
-      const most = lightTriangles(g.runs, LIGHT_DETAIL_MOST, null, null);
+      const most = lightTriangleRuns(flatRuns(g.runs), LIGHT_DETAIL_MOST, null).length / 3;
       if (most * 3 >= g.index.count) {
         g.light = "none";
         return null;
@@ -1802,7 +1801,9 @@ export class View3D {
     for (const [name, attribute] of Object.entries(full.attributes)) if (light.geometry.attributes[name] !== attribute) light.geometry.setAttribute(name, attribute);
     light.geometry.boundingSphere = full.boundingSphere;
     if (light.detail !== detail || light.serial !== this.modelSerial) {
-      light.count = lightTriangles(g.runs, Math.min(detail, LIGHT_DETAIL_MOST), this.objectVisible, light.index.array as Uint32Array) * 3;
+      const tris = lightTriangleRuns(flatRuns(g.runs), Math.min(detail, LIGHT_DETAIL_MOST), this.objectVisible);
+      (light.index.array as Uint32Array).set(tris.subarray(0, light.index.array.length));
+      light.count = tris.length;
       light.index.needsUpdate = true;
       light.detail = detail;
       light.serial = this.modelSerial;
@@ -3086,7 +3087,7 @@ export class View3D {
         const src = m.triangles.subarray(0, tris * 9);
         const t0 = fb.fill;
         fb.positions.set(src, t0 * 9);
-        if (fb.uvs && m.uvs?.length === tris * 6) ownUvs(m.uvs, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6));
+        if (fb.uvs && m.uvs?.length === tris * 6) ownUvsInto(m.uvs, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6));
         else if (fb.uvs) boxUvsInto(src, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6), fb.imageSize);
         fb.fill += tris;
         // its layer's box takes these in with the boxes rays are cast against (pickBoxes)
@@ -3648,13 +3649,6 @@ function buildLookGrid(plane: LookGridPlane, level: number, colors: LookCanvas["
 /** Half the look's grid's cells: 50 cells each side of the origin, 100 across. */
 const LOOK_GRID_CELLS_HALF = 50;
 
-function ownUvs(uvs: Float32Array, out: Float32Array): void {
-  for (let i = 0; i + 1 < uvs.length; i += 2) {
-    out[i] = uvs[i];
-    out[i + 1] = 1 - uvs[i + 1];
-  }
-}
-
 /** Average colour of the middle of an image (where a texture preview shows its swatch), or null. */
 function averageColour(bitmap: ImageBitmap): THREE.Color | null {
   const size = 16;
@@ -3885,44 +3879,12 @@ function pointsGeometry(xyz: Float32Array): THREE.BufferGeometry {
   return geometry;
 }
 
-/** Writes the vertices of the runs whose object is visible into `index`; returns how many were written. */
+/** Writes the vertices of the runs whose object is visible into `index`; returns how many were written (viewIndex.ts). */
 function fillIndex(runs: readonly Run[], index: THREE.BufferAttribute, width: number, visible: Uint8Array): number {
-  const array = index.array as Uint32Array;
-  let n = 0;
-  for (const run of runs) {
-    if (visible[run.obj] === 0) continue;
-    const end = run.end * width;
-    for (let v = run.start * width; v < end; v++) array[n++] = v;
-  }
+  const out = fillIndexRuns(flatRuns(runs), width, visible);
+  (index.array as Uint32Array).set(out.subarray(0, index.array.length));
   index.needsUpdate = true;
-  return n;
-}
-
-/**
- * The triangles a lighter frame draws of the runs (renderLighter): of each run whose object is
- * visible (every run when `visible` is null), `detail` of its triangles, spread evenly through it and
- * taken two at a time; a run of WHOLE_TRIANGLES or fewer whole. Writes their vertices into `index`
- * when given; returns how many triangles.
- */
-function lightTriangles(runs: readonly Run[], detail: number, visible: Uint8Array | null, index: Uint32Array | null): number {
-  let n = 0;
-  for (const run of runs) {
-    if (visible && visible[run.obj] === 0) continue;
-    const all = run.end - run.start;
-    const pairs = all <= WHOLE_TRIANGLES ? 0 : Math.max(WHOLE_TRIANGLES / 2, Math.ceil((all * detail) / 2));
-    if (pairs === 0 || pairs * 2 >= all) {
-      if (index) for (let v = run.start * 3; v < run.end * 3; v++) index[n * 3 + v - run.start * 3] = v;
-      n += all;
-      continue;
-    }
-    const whole = Math.floor(all / 2);
-    for (let i = 0; i < pairs; i++, n += 2) {
-      if (!index) continue;
-      const v = (run.start + 2 * Math.floor((i * whole) / pairs)) * 3;
-      for (let k = 0; k < 6; k++) index[n * 3 + k] = v + k;
-    }
-  }
-  return n;
+  return out.length;
 }
 
 /**

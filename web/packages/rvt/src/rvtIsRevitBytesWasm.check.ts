@@ -12,7 +12,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isRevitBytes, revitDirectoryOf } from "./info.ts";
+import { isRevitBytesTs, revitDirectoryOf } from "./info.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -48,7 +48,7 @@ function moduleOf(b: Uint8Array): boolean {
 /** The three answers for one buffer; the module must answer when the TypeScript found a directory. */
 function three(b: Uint8Array): { ts: boolean; module: boolean; raw: boolean } {
   compared++;
-  return { ts: isRevitBytes(b), module: moduleOf(b), raw: isRevitBytesRaw(b) };
+  return { ts: isRevitBytesTs(b), module: moduleOf(b), raw: isRevitBytesRaw(b) };
 }
 
 // ---- made-up compound files: a builder for the header, the FAT, and a directory of given entries ------------------------
@@ -249,11 +249,11 @@ for (const mb of [1, 50, 200]) {
     ["name absent", absent],
     ["name in data near the end", late],
   ] as const) {
-    const ts = best(() => isRevitBytes(b));
+    const ts = best(() => isRevitBytesTs(b));
     const raw = best(() => isRevitBytesRaw(b));
     const mod = best(() => moduleOf(b));
     compared++;
-    if (isRevitBytes(b) !== moduleOf(b)) {
+    if (isRevitBytesTs(b) !== moduleOf(b)) {
       failures++;
       console.log(`FAIL timing buffer ${what} ${mb} MB: the answers differ`);
     }

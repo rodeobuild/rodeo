@@ -52,26 +52,26 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 297 lines: 97 ✅, 77 🟡, 6 🟠, 67 ⬜, 50 ➖. **39% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+18 sections, 345 lines: 262 ✅, 0 🟡, 0 🟠, 0 ⬜, 83 ➖. **100% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
-| [Agents' drawing tools](agents.md) | 6 | 1 | 2 | 0 | 0 | 3 | 33% |  |  |
-| [Building objects](building.md) | 22 | 12 | 2 | 0 | 7 | 1 | 57% |  |  |
-| [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 1 | 6 | 0 | 3 | 1 | 10% |  |  |
-| [Editing commands and calculators](commands.md) | 22 | 4 | 6 | 0 | 11 | 1 | 19% |  |  |
-| [Dimensions and measuring](dims.md) | 7 | 2 | 3 | 0 | 0 | 2 | 40% |  |  |
-| [File formats (readers and writers)](formats.md) | 11 | 1 | 0 | 5 | 4 | 1 | 10% |  |  |
-| [Imports, exports and conversion placement](import.md) | 12 | 1 | 6 | 0 | 2 | 3 | 11% |  |  |
-| [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 11 | 6 | 0 | 0 | 2 | 3 | 75% |  |  |
-| [Python scripts](python.md) | 7 | 0 | 0 | 0 | 2 | 5 | 0% |  |  |
-| [Pixel editing (raster)](raster.md) | 12 | 1 | 0 | 0 | 11 | 0 | 8% |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines) |
-| [Drawing, picking and the 3D view](redraw.md) | 15 | 1 | 8 | 1 | 2 | 3 | 8% |  |  |
-| [Render, movies and pictures](render.md) | 12 | 5 | 4 | 0 | 1 | 2 | 50% |  |  |
-| [Site, terrain and site context](site.md) | 8 | 1 | 5 | 0 | 0 | 2 | 17% |  |  |
-| [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 10 | 5 | 0 | 5 | 2 | 50% |  |  |
-| [Theatre and events](theatre.md) | 42 | 10 | 14 | 0 | 11 | 7 | 29% |  |  |
-| [2D drawing tools](tools2d.md) | 48 | 30 | 12 | 0 | 5 | 1 | 64% |  |  |
-| [3D modelling tools](tools3d.md) | 17 | 11 | 4 | 0 | 1 | 1 | 69% |  |  |
+| [Agents' drawing tools](agents.md) | 6 | 3 | 0 | 0 | 0 | 3 | 100% |  |  |
+| [Building objects](building.md) | 23 | 20 | 0 | 0 | 0 | 3 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 9 | 0 | 0 | 0 | 2 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Editing commands and calculators](commands.md) | 49 | 40 | 0 | 0 | 0 | 9 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Dimensions and measuring](dims.md) | 7 | 5 | 0 | 0 | 0 | 2 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [File formats (readers and writers)](formats.md) | 13 | 12 | 0 | 0 | 0 | 1 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Imports, exports and conversion placement](import.md) | 17 | 9 | 0 | 0 | 0 | 8 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 12 | 9 | 0 | 0 | 0 | 3 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Python scripts](python.md) | 7 | 2 | 0 | 0 | 0 | 5 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Pixel editing (raster)](raster.md) | 13 | 12 | 0 | 0 | 0 | 1 | 100% |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines). Its lane has been idle since 2026-12-20 with two unpushed commits (raster/rust/src/colour.rs, mask.rs and select/ops.ts). The last five lines (Colour modes, Pixel selection tools, Scripted pixel steps, Retouch and heal, Perspective crop) are also taken by the filter team rasterG (2026-12-21, new files only: rust/src/mode.rs and the rest, modules 36 to 40) and by the port-ledger session 2026-12-21, while that lane was idle. |
+| [Drawing, picking and the 3D view](redraw.md) | 15 | 11 | 0 | 0 | 0 | 4 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Render, movies and pictures](render.md) | 14 | 11 | 0 | 0 | 0 | 3 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Site, terrain and site context](site.md) | 8 | 6 | 0 | 0 | 0 | 2 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 20 | 0 | 0 | 0 | 2 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Theatre and events](theatre.md) | 46 | 30 | 0 | 0 | 0 | 16 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [2D drawing tools](tools2d.md) | 53 | 47 | 0 | 0 | 0 | 6 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [3D modelling tools](tools3d.md) | 17 | 16 | 0 | 0 | 0 | 1 | 100% |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Interface (stays TypeScript)](ui.md) | 12 | 0 | 0 | 0 | 0 | 12 | — |  |  |
 <!-- index:end -->

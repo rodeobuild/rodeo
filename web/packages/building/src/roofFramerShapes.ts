@@ -374,8 +374,14 @@ function shortOf(p: Pt, dir: Pt, lines: readonly Line[], widths: (l: Line) => nu
   return back;
 }
 
-/** The roof's framing members, from its triangles (9 numbers each, heights above its layer), or why there are none. */
+/** frameRoof, in building.wasm when it is in use (roof framer op 204); frameRoofTs otherwise. */
 export function frameRoof(triangles: ArrayLike<number>, spec: RoofFramerSpec): RoofMember[] | string {
+  const out = wasm.call(204, [Float64Array.from(triangles), spec]);
+  return out !== NO_WASM ? (out as RoofMember[] | string) : frameRoofTs(triangles, spec);
+}
+
+/** The roof's framing members, from its triangles (9 numbers each, heights above its layer), or why there are none. */
+export function frameRoofTs(triangles: ArrayLike<number>, spec: RoofFramerSpec): RoofMember[] | string {
   const faces = roofFaces(triangles);
   if (!faces.length) return "nothing selected has sloping faces in 3D";
   const out: RoofMember[] = [];

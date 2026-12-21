@@ -91,6 +91,74 @@ fn order(input: &Value) -> Result<Value, String> {
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         1 => order(input),
+        2 => sequence_steps(input),
         _ => Err(format!("no operation {own} in numberingOrder")),
     }
+}
+
+/// sequence(o, count, footprints, universe), its numbers (numberingShapes.ts, op 4702): the value of each object as a
+/// number (the text is written in TypeScript), and the universe each sits in, for as many as the sequence runs (a
+/// Stop at limit stops it short). Input: the count, the start value, the step, the per value count, the limit (0 No
+/// Limit, 1 Restart at, 2 Stop at), the limit at, whether the numbers are the same (1 or 0), whether the field has a
+/// footprint (1 or 0), the first universe, then the footprints' count and each footprint (a missing one counts as 1).
+/// Output: the number it stopped at (-1 for none), how many values, each universe, then each value's number.
+fn sequence_steps(input: &Value) -> Result<Value, String> {
+    let f = input
+        .at(0)
+        .nums()
+        .ok_or_else(|| "the numbers are numbers".to_string())?;
+    let g = |i: usize| f.get(i).copied().unwrap_or(f64::NAN);
+    let count = g(0);
+    let start = g(1);
+    let step = g(2);
+    let per_value = g(3);
+    let limit = g(4) as u32;
+    let limit_at = g(5);
+    let same = g(6) != 0.0;
+    let footprint = g(7) != 0.0;
+    let universe = g(8);
+    let fp_count = g(9);
+    let fp_n = if fp_count.is_nan() || fp_count < 0.0 { 0 } else { fp_count as usize };
+    let footprints: Vec<f64> = (0..fp_n).map(|k| g(10 + k)).collect();
+    const UNIVERSE: f64 = 512.0;
+    let dmx = footprint && !same;
+    let mut values: Vec<f64> = Vec::new();
+    let mut universes: Vec<f64> = Vec::new();
+    let mut stopped: f64 = -1.0;
+    let mut n = start;
+    let mut u = universe;
+    let mut left = per_value;
+    let mut k = 0usize;
+    while (k as f64) < count {
+        let size = js::max(1.0, js::round(footprints.get(k).copied().unwrap_or(1.0)));
+        // a device that won't fit in what's left of the universe starts the next, at its first address
+        if dmx && n + size - 1.0 > UNIVERSE {
+            n = 1.0;
+            u += 1.0;
+        }
+        // limit codes: 0 No Limit, 1 Restart at, 2 Stop at
+        if limit == 2 && !same && (if step > 0.0 { n > limit_at } else { n < limit_at }) {
+            stopped = k as f64;
+            break;
+        }
+        values.push(n);
+        universes.push(u);
+        k += 1;
+        if same {
+            continue;
+        }
+        left -= 1.0;
+        if left > 0.0 {
+            continue;
+        }
+        left = per_value;
+        n += if dmx { size } else { step };
+        if limit == 1 && (if step > 0.0 { n > limit_at } else { n < limit_at }) {
+            n = start;
+        }
+    }
+    let mut out = vec![stopped, values.len() as f64];
+    out.extend(universes);
+    out.extend(values);
+    Ok(Value::F64s(out))
 }

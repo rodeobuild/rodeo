@@ -42,6 +42,10 @@ import {
   viewportScale,
 } from "./geometry.ts";
 import { Rec } from "./records.ts";
+import { turnPoint3D, turnPointsFlat, type Turn3D } from "./turn3d.ts";
+import { wasm } from "./wasm.ts";
+import { NO_WASM } from "@rodeo.build/format";
+export { turnPoint3D, type Turn3D };
 import { IMAGE_FRAME, WORKSHEET_IMAGE } from "./worksheet.ts";
 import type { Affine, BBox, NewShape, Pt, TextStyle, VertexKind } from "./types.ts";
 
@@ -666,22 +670,24 @@ export function turnBodyPoints(d: Uint8Array, f: (p: readonly number[]) => numbe
   for (let o = at[0]; o + 24 <= at[1]; o += 24) f([f64(d, o), f64(d, o + 8), f64(d, o + 16)]).forEach((v, k) => setF64(d, o + 8 * k, v));
 }
 
-/** A turn in 3D, as Rotate 3D gives it: `rows` the 3 × 3 matrix (unit rows at right angles), about the point `centre`. */
-export interface Turn3D {
-  readonly rows: readonly (readonly number[])[];
-  readonly centre: readonly number[];
+/**
+ * turnBodyPoints with a turn (turnPoint3D on each point, as turnFrame3D's move is), one call (op 454, mode 0); turnBodyTurnTs
+ * when the module is not in use.
+ */
+export function turnBodyTurn(d: Uint8Array, t: Turn3D): void {
+  const out = wasm.call(454, [d, 0, t, d]) as { d: Uint8Array } | typeof NO_WASM;
+  if (out === NO_WASM) return turnBodyTurnTs(d, t);
+  d.set(out.d);
+}
+
+/** turnBodyTurn's TypeScript body. */
+export function turnBodyTurnTs(d: Uint8Array, t: Turn3D): void {
+  turnBodyPoints(d, (p) => turnPoint3D(t, p));
 }
 
 /** A direction (x, y, z) turned by t. */
 function turnDirection(t: Turn3D, v: readonly number[]): number[] {
   return t.rows.map((r) => clean(r[0] * v[0] + r[1] * v[1] + r[2] * v[2]));
-}
-
-/** A point (x, y, z) carried round t's centre. */
-export function turnPoint3D(t: Turn3D, p: readonly number[]): number[] {
-  const c = t.centre;
-  const q = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
-  return t.rows.map((r, i) => r[0] * q[0] + r[1] * q[1] + r[2] * q[2] + c[i]);
 }
 
 /** The three axis rows and the offset of a placement at `rows` and `offset` turned by t; false, d untouched, when they aren't readable. */
@@ -700,6 +706,15 @@ function turnPlacement(d: Uint8Array, rows: number, offset: number, t: Turn3D): 
  * placement isn't readable.
  */
 export function turnFrame3D(d: Uint8Array, t: Turn3D): ((p: readonly number[]) => number[]) | null {
+  const out = wasm.call(453, [d, t, []]) as { d: Uint8Array; r: unknown } | typeof NO_WASM;
+  if (out === NO_WASM) return turnFrame3DTs(d, t);
+  if (out.r === null) return null;
+  d.set(out.d);
+  return (p) => turnPoint3D(t, p);
+}
+
+/** turnFrame3D's TypeScript body (the fallback when the module is not in use). */
+export function turnFrame3DTs(d: Uint8Array, t: Turn3D): ((p: readonly number[]) => number[]) | null {
   if (d.length < FRAME_OFFSET + 24 || !turnPlacement(d, FRAME_ROWS, FRAME_OFFSET, t)) return null;
   const box = framedBox(d);
   if (box) writeBBox(d, box);
@@ -708,22 +723,46 @@ export function turnFrame3D(d: Uint8Array, t: Turn3D): ((p: readonly number[]) =
 
 /** Rotate 3D: a symbol instance's placement (in plan and in 3D) turned by t, its scale kept; false, d untouched, when it isn't readable. Its plan bounds are the caller's. */
 export function turnInstance3D(d: Uint8Array, t: Turn3D): boolean {
+  const out = wasm.call(449, [d, t]) as { d: Uint8Array; r: boolean } | typeof NO_WASM;
+  if (out === NO_WASM) return turnInstance3DTs(d, t);
+  d.set(out.d);
+  return out.r;
+}
+
+/** turnInstance3D's TypeScript body (the fallback when the module is not in use). */
+export function turnInstance3DTs(d: Uint8Array, t: Turn3D): boolean {
   return d.length >= SYMBOL_MATRIX + 96 && turnPlacement(d, SYMBOL_MATRIX, SYMBOL_MATRIX + 72, t);
 }
 
 /** Rotate 3D: a 3D polygon's or mesh's points turned by t, its 3D box and plan bounds following; false, d untouched, when they aren't readable. */
 export function turnPoints3D(d: Uint8Array, type: number, t: Turn3D): boolean {
+  const out = wasm.call(450, [d, type, t]) as { d: Uint8Array; r: boolean } | typeof NO_WASM;
+  if (out === NO_WASM) return turnPoints3DTs(d, type, t);
+  d.set(out.d);
+  return out.r;
+}
+
+/** turnPoints3D's TypeScript body (the fallback when the module is not in use). */
+export function turnPoints3DTs(d: Uint8Array, type: number, t: Turn3D): boolean {
   const pts = points3d(d, type);
   if (!pts?.n) return false;
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
+  // the points cross as one flat list (turnPointsFlat, op 1466); each point's bytes are its own, so reading them all first is the same
+  const xyz = new Float64Array(3 * pts.n);
   for (let i = 0; i < pts.n; i++) {
     const at = pts.at + pts.size * i;
-    turnPoint3D(t, [f64(d, at), f64(d, at + 8), f64(d, at + 16)]).forEach((v, k) => {
+    xyz.set([f64(d, at), f64(d, at + 8), f64(d, at + 16)], 3 * i);
+  }
+  const moved = turnPointsFlat(xyz, t);
+  for (let i = 0; i < pts.n; i++) {
+    const at = pts.at + pts.size * i;
+    for (let k = 0; k < 3; k++) {
+      const v = moved[3 * i + k];
       setF64(d, at + 8 * k, v);
       lo[k] = Math.min(lo[k], v);
       hi[k] = Math.max(hi[k], v);
-    });
+    }
   }
   if (d.length >= BOX3D + 48 && Math.abs(f64(d, BOX3D + 16)) < NO_BOUNDS) [...hi, ...lo].forEach((v, k) => setF64(d, BOX3D + 8 * k, v));
   const box = planBounds(d, type);

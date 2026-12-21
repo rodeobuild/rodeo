@@ -19,6 +19,7 @@ import { textBaselines } from "@rodeo.build/vwx/geometry";
 import { type MarkerPath, markerPaths } from "@rodeo.build/vwx/markers";
 import { applyAffine, composeAffine } from "@rodeo.build/vwx/encode";
 import { mapShape, withContainers } from "@rodeo.build/vwx/model";
+import { callOnce } from "@rodeo.build/vwx/heldModel";
 import { placedPlanLines } from "@rodeo.build/vwx/planLines";
 import { shadowOffset } from "@rodeo.build/vwx/shadow";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
@@ -402,22 +403,79 @@ export function exportPdfHeld(doc: VwxDocument, opts: PdfOptions, always = false
   if (typeof holds.exportPdfHeld !== "function") return null;
   // the module doesn't read class overrides: a drawing with some is written by the TypeScript
   if (hasViewportGraphics(doc)) return null;
-  if (!always && !bigEnoughToHold(doc)) return null;
-  // An unknown layer id goes to the module too, which throws drawPdf's error (findLayer's) before reading an object: 0.010
-  // ms warm against drawPdf's 0.003 (2026-12-14), given up so that an export the module makes pays for no check of its
-  // ids in the TypeScript
-  const held = holds.exportPdfHeld({
-    ...(always ? {} : { warmOnly: true }),
-    version,
-    ...(opts.layerIds !== undefined ? { layerIds: opts.layerIds } : {}),
-    ...(opts.views ? { views: opts.views } : {}),
-    ...(opts.includeHiddenClasses === true ? { includeHiddenClasses: true } : {}),
-    ...(opts.pageSize ? { pageSize: opts.pageSize } : {}),
-    ...(opts.title !== undefined ? { title: opts.title } : {}),
-  });
-  if (!held) return null;
-  pushNotes(opts, version, held.scaled, held.unwritten, held.leftOut);
-  return held.bytes;
+  if (always || bigEnoughToHold(doc)) {
+    // An unknown layer id goes to the module too, which throws drawPdf's error (findLayer's) before reading an object: 0.010
+    // ms warm against drawPdf's 0.003 (2026-12-14), given up so that an export the module makes pays for no check of its
+    // ids in the TypeScript
+    const held = holds.exportPdfHeld({
+      ...(always ? {} : { warmOnly: true }),
+      version,
+      ...(opts.layerIds !== undefined ? { layerIds: opts.layerIds } : {}),
+      ...(opts.views ? { views: opts.views } : {}),
+      ...(opts.includeHiddenClasses === true ? { includeHiddenClasses: true } : {}),
+      ...(opts.pageSize ? { pageSize: opts.pageSize } : {}),
+      ...(opts.title !== undefined ? { title: opts.title } : {}),
+    });
+    if (held) {
+      pushNotes(opts, version, held.scaled, held.unwritten, held.leftOut);
+      return held.bytes;
+    }
+    if (always) return null;
+  }
+  // no copy open (or the module refused the warm one): the one-shot route, no size gate
+  const once = exportPdfOnce(doc, opts, version);
+  if (once) pushNotes(opts, version, once.scaled, once.unwritten, once.leftOut);
+  return once?.bytes ?? null;
+}
+
+/** vwx.wasm's one-shot operations (pdf_write/gather.rs export_once_op and layers_page_once_op): no copy of the drawing is kept. */
+const EXPORT_ONCE_OP = 1096;
+const LAYERS_PAGE_ONCE_OP = 1097;
+
+/**
+ * The property the editor's view of a drawing with hidden objects (web/src/app/hiddenObjects.ts) answers with the ids it leaves
+ * out, for the one-shot routes, which read the drawing's records themselves and so cannot leave them out of the call otherwise.
+ */
+const HIDDEN_IDS = "exportHiddenIds";
+
+/**
+ * Whether the drawing has a symbol definition or viewport annotations open (Model's openDef and openAnno, private to it):
+ * then the module's records are not the drawing the TypeScript writes, so the module's routes leave it to the TypeScript.
+ */
+function symbolOpen(doc: VwxDocument): boolean {
+  const open = doc as unknown as { openDef?: unknown; openAnno?: unknown };
+  return (open.openDef ?? null) !== null || (open.openAnno ?? null) !== null;
+}
+
+/** The records a Model holds and the units they are in, for the one-shot routes; null when the document has none to send. */
+function onceRecords(doc: VwxDocument): { records: Parameters<typeof callOnce>[0]; units: string; hidden: readonly string[] } | null {
+  const units = doc.info.units;
+  const records = (doc as unknown as { dataList?: Parameters<typeof callOnce>[0] }).dataList;
+  if (typeof units !== "string" || records === undefined || symbolOpen(doc)) return null;
+  const hidden = (doc as unknown as Partial<Record<typeof HIDDEN_IDS, readonly string[]>>)[HIDDEN_IDS] ?? [];
+  return { records, units, hidden };
+}
+
+/**
+ * exportPdf made in one call with no copy of the drawing kept (vwx's operation 1096, export_once_op): the drawing's records go over
+ * as they are, the module builds the typed index for this call alone, and both are freed when it answers. Null when the TypeScript
+ * makes it: no units, a symbol definition or viewport annotations open, or what the module hands over.
+ */
+function exportPdfOnce(doc: VwxDocument, opts: PdfOptions, version: PdfVersion): HeldPdf | null {
+  const parts = onceRecords(doc);
+  if (!parts) return null;
+  const out = callOnce(parts.records, EXPORT_ONCE_OP, [parts.units], [
+    {
+      version,
+      ...(opts.layerIds !== undefined ? { layerIds: opts.layerIds } : {}),
+      ...(opts.views ? { views: opts.views } : {}),
+      ...(opts.includeHiddenClasses === true ? { includeHiddenClasses: true } : {}),
+      ...(opts.pageSize ? { pageSize: opts.pageSize } : {}),
+      ...(opts.title !== undefined ? { title: opts.title } : {}),
+      ...(parts.hidden.length > 0 ? { hidden: [...parts.hidden] } : {}),
+    },
+  ]);
+  return out === NO_WASM ? null : (out as HeldPdf);
 }
 
 /** drawPdf's notes: pages scaled to fit, characters written as ?, and the pictures left out (the kind of each). */
@@ -651,8 +709,23 @@ export function layersPageHeld(doc: VwxDocument, layerIds: readonly string[], sc
   const holds = doc as unknown as Partial<HoldsLayersPage>;
   if (typeof holds.layersPageHeld !== "function") return undefined;
   if (hasViewportGraphics(doc)) return undefined;
-  if (!always && !bigEnoughToHold(doc)) return undefined;
-  return holds.layersPageHeld(layerIds, scale, !always);
+  if (always || bigEnoughToHold(doc)) {
+    const held = holds.layersPageHeld(layerIds, scale, !always);
+    if (held !== undefined || always) return held;
+  }
+  // no copy open (or the module refused the warm one): the one-shot route, no size gate
+  return layersPageOnce(doc, layerIds, scale);
+}
+
+/**
+ * layersPage made in one call with no copy of the drawing kept (vwx's operation 1097, layers_page_once_op): see exportPdfOnce.
+ * Undefined when the TypeScript makes the page, null when nothing is drawn, as layersPage gives.
+ */
+function layersPageOnce(doc: VwxDocument, layerIds: readonly string[], scale: number): DrawnPage | null | undefined {
+  const parts = onceRecords(doc);
+  if (!parts) return undefined;
+  const out = callOnce(parts.records, LAYERS_PAGE_ONCE_OP, [parts.units], [[...layerIds], scale, [...parts.hidden]]);
+  return out === NO_WASM ? undefined : (out as DrawnPage | null);
 }
 
 /** The specs of the extra fonts a page uses, by resource name (what a writer of another format needs to set them). */

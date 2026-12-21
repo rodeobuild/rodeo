@@ -6,18 +6,15 @@
 
 import * as THREE from "three";
 import type { Mesh3D, ResourceInfo } from "@rodeo.build/vwx";
+import { layerBoxes, meshExtents, sceneGroup, unionOf, type ScenePart } from "@rodeo.build/usd";
 
 type Vec3 = [number, number, number];
 
 /** Triangles above which the export warns that the file will be large and slow to open. */
 export const TRIANGLE_WARNING = 2_000_000;
 
-/** How far (mm) a recessed face (a wall) is pushed back, so a face lying on it (a door frame) wins. */
-const RECESS_MM = 0.5;
 /** Image size assumed for a texture that does not give one (mm), as the 3D view assumes. */
 const DEFAULT_IMAGE_MM = 1000;
-/** Normal used for a degenerate triangle: up in the scene, straight up in the drawing. */
-const UP: Vec3 = [0, 1, 0];
 
 export interface Box {
   min: Vec3;
@@ -37,45 +34,36 @@ export interface ModelOptions {
   readonly centre: boolean;
 }
 
-/** Triangle count and box (millimetres, z up) of each layer that has 3D geometry. */
+/** Triangle count and box (millimetres, z up) of each layer that has 3D geometry. The extents come from meshExtents (usd.wasm when in use). */
 export function layerStats(meshes: readonly Mesh3D[]): Map<string, LayerStats> {
+  const kept = meshes.filter((m) => Math.floor(m.triangles.length / 9) > 0);
+  const extents = meshExtents(kept.map((m) => m.triangles));
+  // each layer numbered in the order it first appears; its triangles and box folded in layerBoxes (usd.wasm, operation 8)
+  const ids: string[] = [];
+  const numberOf = new Map<string, number>();
+  const layerOf = new Float64Array(kept.length);
+  const tris = new Float64Array(kept.length);
+  kept.forEach((m, i) => {
+    let k = numberOf.get(m.layerId);
+    if (k === undefined) {
+      k = ids.length;
+      numberOf.set(m.layerId, k);
+      ids.push(m.layerId);
+    }
+    layerOf[i] = k;
+    tris[i] = Math.floor(m.triangles.length / 9);
+  });
+  const boxes = layerBoxes(extents, layerOf, tris, ids.length);
   const out = new Map<string, LayerStats>();
-  for (const m of meshes) {
-    const tris = Math.floor(m.triangles.length / 9);
-    if (tris === 0) continue;
-    let s = out.get(m.layerId);
-    if (!s) {
-      s = { triangles: 0, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
-      out.set(m.layerId, s);
-    }
-    s.triangles += tris;
-    extend(s, m.triangles, tris * 9);
-  }
+  ids.forEach((id, k) => {
+    const b = 7 * k;
+    out.set(id, { triangles: boxes[b]!, min: [boxes[b + 1]!, boxes[b + 2]!, boxes[b + 3]!], max: [boxes[b + 4]!, boxes[b + 5]!, boxes[b + 6]!] });
+  });
   return out;
 }
 
-/** The box round several boxes, or null when there are none. */
-export function unionOf(boxes: readonly Box[]): Box | null {
-  let out: Box | null = null;
-  for (const b of boxes) {
-    if (!out) out = { min: [...b.min], max: [...b.max] };
-    for (let k = 0; k < 3; k++) {
-      out.min[k] = Math.min(out.min[k], b.min[k]);
-      out.max[k] = Math.max(out.max[k], b.max[k]);
-    }
-  }
-  return out;
-}
-
-function extend(box: Box, xyz: Float32Array, n: number): void {
-  for (let i = 0; i < n; i += 3) {
-    for (let k = 0; k < 3; k++) {
-      const v = xyz[i + k];
-      if (v < box.min[k]) box.min[k] = v;
-      if (v > box.max[k]) box.max[k] = v;
-    }
-  }
-}
+/** The box round several boxes, or null when there are none (usd.wasm's operation 7 when in use). */
+export { unionOf };
 
 /** A group of triangles that share one material. */
 interface Group {
@@ -183,92 +171,11 @@ function groupMeshes(meshes: readonly Mesh3D[], byIndex: ReadonlyMap<number, Res
   return groups;
 }
 
-/** Positions, flat normals and (for a picture) texture coordinates of a group, in the scene's space. */
+/** Positions, flat normals and (for a picture) texture coordinates of a group, in the scene's space (sceneGroup). */
 function fillGroup(g: Group, offset: Vec3, k: number): { position: Float32Array; normal: Float32Array; uv: Float32Array | null } {
-  const position = new Float32Array(g.triangles * 9);
-  const normal = new Float32Array(g.triangles * 9);
-  const uv = g.mode === "image" ? new Float32Array(g.triangles * 6) : null;
   const size = g.res?.imageSize && g.res.imageSize > 0 ? g.res.imageSize : DEFAULT_IMAGE_MM;
-  let t0 = 0;
-  for (const m of g.parts) {
-    const src = m.triangles;
-    const tris = Math.floor(src.length / 9);
-    for (let t = 0; t < tris; t++, t0++) {
-      const b = t * 9;
-      const o = t0 * 9;
-      // a recessed face moves back along its normal (millimetres, z up)
-      let sx = 0;
-      let sy = 0;
-      let sz = 0;
-      if (m.recessed) {
-        const [nx, ny, nz] = unitNormal(src, b, [0, 0, 1]);
-        sx = -nx * RECESS_MM;
-        sy = -ny * RECESS_MM;
-        sz = -nz * RECESS_MM;
-      }
-      for (let c = 0; c < 3; c++) {
-        const x = src[b + 3 * c] + offset[0] + sx;
-        const y = src[b + 3 * c + 1] + offset[1] + sy;
-        const z = src[b + 3 * c + 2] + offset[2] + sz;
-        // z up to y up: (x, y, z) becomes (x, z, -y), a turn that keeps the winding
-        position[o + 3 * c] = x * k;
-        position[o + 3 * c + 1] = z * k;
-        position[o + 3 * c + 2] = -y * k;
-      }
-      const [nx, ny, nz] = unitNormal(position, o, UP);
-      for (let c = 0; c < 3; c++) {
-        normal[o + 3 * c] = nx;
-        normal[o + 3 * c + 1] = ny;
-        normal[o + 3 * c + 2] = nz;
-      }
-      if (uv) boxUv(src, b, size, uv, t0 * 6);
-    }
-  }
-  return { position, normal, uv };
-}
-
-/** The unit normal of the triangle at `b` (nine floats, three points), or `fallback` when it has no area. */
-function unitNormal(a: Float32Array, b: number, fallback: Vec3): Vec3 {
-  const ux = a[b + 3] - a[b];
-  const uy = a[b + 4] - a[b + 1];
-  const uz = a[b + 5] - a[b + 2];
-  const vx = a[b + 6] - a[b];
-  const vy = a[b + 7] - a[b + 1];
-  const vz = a[b + 8] - a[b + 2];
-  const x = uy * vz - uz * vy;
-  const y = uz * vx - ux * vz;
-  const z = ux * vy - uy * vx;
-  const len = Math.hypot(x, y, z);
-  return len > 0 ? [x / len, y / len, z / len] : fallback;
-}
-
-/**
- * Texture coordinates by box projection, as the 3D view maps them: each triangle is projected along
- * its dominant normal axis, and u and v are the other two coordinates over the image's size.
- */
-function boxUv(src: Float32Array, b: number, size: number, out: Float32Array, o: number): void {
-  const ux = src[b + 3] - src[b];
-  const uy = src[b + 4] - src[b + 1];
-  const uz = src[b + 5] - src[b + 2];
-  const vx = src[b + 6] - src[b];
-  const vy = src[b + 7] - src[b + 1];
-  const vz = src[b + 8] - src[b + 2];
-  const nx = Math.abs(uy * vz - uz * vy);
-  const ny = Math.abs(uz * vx - ux * vz);
-  const nz = Math.abs(ux * vy - uy * vx);
-  let iu = 0; // dominant z: x and y
-  let iv = 1;
-  if (nx >= ny && nx >= nz) {
-    iu = 1; // dominant x: y and z
-    iv = 2;
-  } else if (ny >= nz) {
-    iu = 0; // dominant y: x and z
-    iv = 2;
-  }
-  for (let c = 0; c < 3; c++) {
-    out[o + 2 * c] = src[b + 3 * c + iu] / size;
-    out[o + 2 * c + 1] = src[b + 3 * c + iv] / size;
-  }
+  const parts: ScenePart[] = g.parts.map((m) => ({ triangles: m.triangles, recessed: Boolean(m.recessed) }));
+  return sceneGroup(parts, offset, k, g.mode === "image" ? size : null);
 }
 
 /** The picture of a texture resource, repeating as the 3D view repeats it, or null when it does not decode. */

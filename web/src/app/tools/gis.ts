@@ -12,7 +12,7 @@
 
 import type { Attributes, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
-import { bearingText, constrainedEnd, drawingToGeo, eastNorth, formatDegrees, geodesic, geoToDrawing, graticuleLines, graticuleProblem, greatCirclePath, parseDegrees, type DegreeStyle, type Georef, type Graticule } from "@rodeo.build/site/geoShapes";
+import { bearingText, constrainedEnd, drawingToGeo, drawingToGeoMany, eastNorth, formatDegrees, geodesic, geoToDrawingMany, graticuleLines, graticuleProblem, greatCirclePath, parseDegrees, type DegreeStyle, type Georef, type Graticule } from "@rodeo.build/site/geoShapes";
 import { documentGeoref, ensureGeoref, setDocumentGeoref, surveyPointSetup } from "../georef.ts";
 import { colorMatcher } from "../pdfImport.ts";
 import { store } from "../state.ts";
@@ -131,9 +131,8 @@ export class GreatCircleTool extends TwoPointTool {
     if (!g || scale === null) return null;
     const b = this.constrained ? constrainedEnd(a, raw) : raw;
     if (Math.hypot(b.x - a.x, b.y - a.y) < 1e-6) return null;
-    const from = drawingToGeo(g, a);
-    const to = drawingToGeo(g, b);
-    const path = greatCirclePath(from, to, STEPS).map((p) => geoToDrawing(g, p));
+    const [from, to] = drawingToGeoMany(g, [a, b]);
+    const path = geoToDrawingMany(g, greatCirclePath(from, to, STEPS));
     if (path.length !== STEPS + 1) return null;
     path[0] = a;
     path[STEPS] = b;
@@ -258,9 +257,16 @@ export class GraticuleTool extends PathTool {
     const shared = { majorEvery: this.majorEvery, labelMajor: this.labelMajor, labelMinor: this.labelMinor, style: this.style, precision: this.precision };
     if (!this.cartesian) return { ...shared, start: { lat: parseDegrees(this.startLat) ?? 0, lon: parseDegrees(this.startLon) ?? 0 }, stepLat: this.stepLat, stepLon: this.stepLon };
     const at = { x: this.startX, y: this.startY };
-    const start = drawingToGeo(g, at);
-    const stepOf = (to: Pt, of: "lat" | "lon"): number => Math.abs(drawingToGeo(g, to)[of] - start[of]);
-    return { ...shared, start, stepLat: stepOf({ x: at.x, y: at.y + this.stepY }, "lat") || stepOf({ x: at.x + this.stepY, y: at.y }, "lat"), stepLon: stepOf({ x: at.x + this.stepX, y: at.y }, "lon") || stepOf({ x: at.x, y: at.y + this.stepX }, "lon") };
+    const [start, latY, latX, lonX, lonY] = drawingToGeoMany(g, [
+      at,
+      { x: at.x, y: at.y + this.stepY },
+      { x: at.x + this.stepY, y: at.y },
+      { x: at.x + this.stepX, y: at.y },
+      { x: at.x, y: at.y + this.stepX },
+    ]);
+    const stepLat = Math.abs(latY.lat - start.lat) || Math.abs(latX.lat - start.lat);
+    const stepLon = Math.abs(lonX.lon - start.lon) || Math.abs(lonY.lon - start.lon);
+    return { ...shared, start, stepLat, stepLon };
   }
 
   protected parts(points: Pt[]): Part[] | string {

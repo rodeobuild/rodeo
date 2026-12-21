@@ -1,13 +1,14 @@
 // Shared pieces of the stamping retouch modes (Clone Stamp, Pattern Stamp, History Brush, Healing
 // Brush, Spot Healing): the source point Alt-click sets and the offset it gives a stroke, the stamp
-// dab that copies a source's colour under a round tip at the brush's Opacity and Flow, and
-// shifting a picture by an offset. Pure: see mode.ts.
+// settings the Mode bar gives, and shifting a picture by an offset. The stamp's dab pass is the
+// package's (@rodeo.build/raster/paint/retouchStroke: stampDabs). Pure: see mode.ts.
 
-import { blendPixel, type BlendMode } from "@rodeo.build/raster/blend";
+import type { BlendMode } from "@rodeo.build/raster/blend";
 import { newRaster, type Raster } from "@rodeo.build/raster/types";
-import { buildUp, coverOf, numOpt } from "./basicCommon.ts";
-import { forDab } from "./dab.ts";
+import { numOpt } from "./basicCommon.ts";
 import type { StrokeCtx } from "./mode.ts";
+
+export { hash01 } from "@rodeo.build/raster/paint/retouchStroke";
 
 /** A point in a picture's pixels. */
 export interface Pt {
@@ -19,16 +20,6 @@ export interface Pt {
 export interface Offset {
   readonly dx: number;
   readonly dy: number;
-}
-
-/** A source picture for a stamp: its pixels, the offset to read them at, and whether they repeat (a pattern). */
-export interface Source {
-  readonly raster: Raster;
-  readonly dx: number;
-  readonly dy: number;
-  readonly wrap: boolean;
-  /** when set, each dab reads a pixel up to this far from the offset point (Impressionist) */
-  readonly jitter?: number;
 }
 
 /** The stamp's settings: the tip, its Opacity and Flow (0–100), and the blend mode. */
@@ -90,47 +81,4 @@ export function shiftedRaster(r: Raster, ox0: number, oy0: number): Raster {
     }
   }
   return out;
-}
-
-/** A small hash of two integers, 0–1, the same for the same pair (for Noise and Impressionist). */
-export function hash01(x: number, y: number): number {
-  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-}
-
-/**
- * One stamp dab centred on (x, y): each pixel under the tip takes the colour the source has at its
- * offset point, laid over the stroke's start picture at the Opacity capped by the stroke's coverage
- * (buildUp), so repeated dabs over one spot never pass Opacity. Only the pixel selection and the tip's
- * edge limit it. Marks the dab dirty.
- */
-export function stampDab(ctx: StrokeCtx, x: number, y: number, src: Source, o: StampOpts): void {
-  const cov = coverOf(ctx);
-  const d = ctx.raster.data;
-  const b = ctx.before.data;
-  const a = o.opacity / 100;
-  const flow = o.flow / 100;
-  const sr = src.raster;
-  forDab(ctx, x, y, o.size, o.hardness, (i, w, px, py) => {
-    let sx = Math.round(px + src.dx);
-    let sy = Math.round(py + src.dy);
-    if (src.jitter) {
-      sx += Math.round((hash01(px, py) * 2 - 1) * src.jitter);
-      sy += Math.round((hash01(py, px) * 2 - 1) * src.jitter);
-    }
-    if (src.wrap) {
-      sx = ((sx % sr.width) + sr.width) % sr.width;
-      sy = ((sy % sr.height) + sr.height) % sr.height;
-    } else if (sx < 0 || sy < 0 || sx >= sr.width || sy >= sr.height) {
-      return;
-    }
-    const s = (sy * sr.width + sx) * 4;
-    const p = i >> 2;
-    const c = buildUp(cov, p, a, flow * w);
-    d[i] = b[i];
-    d[i + 1] = b[i + 1];
-    d[i + 2] = b[i + 2];
-    d[i + 3] = b[i + 3];
-    blendPixel(d, i, sr.data[s], sr.data[s + 1], sr.data[s + 2], c, o.mode);
-  });
 }

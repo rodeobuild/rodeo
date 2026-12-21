@@ -58,8 +58,33 @@ export interface ChainRib {
 
 const TOL = 1e-6;
 
-/** The sections, x out from the path and y up from the reference: a locus, or the top or bottom right of the continuous shape's box. */
+/** The sections, x out from the path and y up from the reference: a locus, or the top or bottom right of the continuous shape's box (op 904 in the module; chainSectionsTs otherwise). */
 export function chainSections(profile: ChainProfile, datum: ChainDatum): { continuous: Pt[]; repeating: Pt[][] } {
+  const out = wasm.call(904, [
+    Float64Array.from(profile.continuous.flatMap((p) => [p.x, p.y])),
+    Float64Array.from(profile.repeating.flatMap((s) => s.flatMap((p) => [p.x, p.y]))),
+    Float64Array.from(profile.repeating.map((s) => s.length)),
+    profile.locus ? Float64Array.from([profile.locus.x, profile.locus.y]) : new Float64Array(0),
+    datum === "top",
+  ]);
+  if (out === NO_WASM) return chainSectionsTs(profile, datum);
+  const r = out as { continuous: ArrayLike<number>; repeating: ArrayLike<number> };
+  const pairs = (a: ArrayLike<number>, from: number, to: number): Pt[] => {
+    const q: Pt[] = [];
+    for (let i = from; i + 1 < to; i += 2) q.push({ x: a[i] as number, y: a[i + 1] as number });
+    return q;
+  };
+  const repeating: Pt[][] = [];
+  let at = 0;
+  for (const s of profile.repeating) {
+    repeating.push(pairs(r.repeating, at, at + 2 * s.length));
+    at += 2 * s.length;
+  }
+  return { continuous: pairs(r.continuous, 0, r.continuous.length), repeating };
+}
+
+/** chainSections in TypeScript alone: the fallback where the module is not in use. */
+export function chainSectionsTs(profile: ChainProfile, datum: ChainDatum): { continuous: Pt[]; repeating: Pt[][] } {
   const xs = profile.continuous.map((p) => p.x);
   const ys = profile.continuous.map((p) => p.y);
   const ref = profile.locus ?? { x: Math.max(...xs), y: datum === "top" ? Math.max(...ys) : Math.min(...ys) };
@@ -68,7 +93,29 @@ export function chainSections(profile: ChainProfile, datum: ChainDatum): { conti
 }
 
 /** The path's corners with their mitres and its sides, or a string saying why it won't do. */
+/** The path's corners with their mitres and sides, or the reason it won't do (op 903, in the module; chainPathTs otherwise). */
 export function chainPath(points: readonly Pt[], closed: boolean, flip: boolean): ChainPath | string {
+  const flat = new Float64Array(2 * points.length);
+  points.forEach((p, i) => {
+    flat[2 * i] = p.x;
+    flat[2 * i + 1] = p.y;
+  });
+  const out = wasm.call(903, [flat, closed, flip]);
+  if (out === NO_WASM) return chainPathTs(points, closed, flip);
+  if (typeof out === "string") return out;
+  const r = out as { frames: ArrayLike<number>; sides: ArrayLike<number>; closed: boolean };
+  const frames: ChainFrame[] = [];
+  for (let i = 0; i < r.frames.length; i += 4) frames.push({ at: { x: r.frames[i] as number, y: r.frames[i + 1] as number }, miter: { x: r.frames[i + 2] as number, y: r.frames[i + 3] as number } });
+  const sides: ChainSide[] = [];
+  for (let i = 0; i < r.sides.length; i += 7) {
+    const s = (k: number): number => r.sides[i + k] as number;
+    sides.push({ from: { x: s(0), y: s(1) }, along: { x: s(2), y: s(3) }, length: s(6), out: { x: s(4), y: s(5) } });
+  }
+  return { frames, sides, closed: r.closed };
+}
+
+/** chainPath in TypeScript alone: the fallback where the module is not in use. */
+export function chainPathTs(points: readonly Pt[], closed: boolean, flip: boolean): ChainPath | string {
   const clean: Pt[] = [];
   for (const p of points) if (!clean.length || Math.hypot(p.x - clean[clean.length - 1].x, p.y - clean[clean.length - 1].y) > TOL) clean.push(p);
   if (closed && clean.length > 1 && Math.hypot(clean[0].x - clean[clean.length - 1].x, clean[0].y - clean[clean.length - 1].y) <= TOL) clean.pop();
@@ -150,13 +197,37 @@ export function chainRibs(path: ChainPath, reach: number, o: ChainOptions): Chai
 
 /** One rib's solid: the section given its thickness. */
 export function ribTriangles(rib: ChainRib, section: readonly Pt[], o: ChainOptions): number[] {
-  const ring = (side: number): Point3[] =>
+  const out = wasm.call(905, [Float64Array.from([rib.at.x, rib.at.y, rib.out.x, rib.out.y, rib.across.x, rib.across.y]), Float64Array.from(section.flatMap((p) => [p.x, p.y])), o.thickness, o.elevation]);
+  if (out === NO_WASM) return ribTrianglesTs(rib, section, o);
+  return out as number[];
+}
+
+/** ribTriangles in TypeScript alone: the fallback where the module is not in use. */
+export function ribTrianglesTs(rib: ChainRib, section: readonly Pt[], o: ChainOptions): number[] {
+  const ring =(side: number): Point3[] =>
     section.map((p): Point3 => [
       rib.at.x + rib.out.x * p.x + (rib.across.x * side * o.thickness) / 2,
       rib.at.y + rib.out.y * p.x + (rib.across.y * side * o.thickness) / 2,
       o.elevation + p.y,
     ]);
   return skinned([ring(-1), ring(1)], false);
+}
+
+/** The triangles lifted down by `base` (each z less base), as faces of nine numbers, whole triangles only (op 906 in the module; liftedFacesTs otherwise). */
+export function liftedFaces(tris: readonly number[], base: number): number[][] {
+  const out = wasm.call(906, [Float64Array.from(tris), base]);
+  if (out === NO_WASM) return liftedFacesTs(tris, base);
+  const flat = out as number[];
+  const faces: number[][] = [];
+  for (let i = 0; i < flat.length; i += 9) faces.push(flat.slice(i, i + 9));
+  return faces;
+}
+
+/** liftedFaces in TypeScript alone. */
+export function liftedFacesTs(tris: readonly number[], base: number): number[][] {
+  const faces: number[][] = [];
+  for (let i = 0; i + 8 < tris.length; i += 9) faces.push(tris.slice(i, i + 9).map((v, k) => (k % 3 === 2 ? v - base : v)));
+  return faces;
 }
 
 export interface ChainPlan {
@@ -169,7 +240,21 @@ export interface ChainPlan {
 const spanOf = (section: readonly Pt[]): [number, number] => [Math.min(...section.map((p) => p.x)), Math.max(...section.map((p) => p.x))];
 
 /** The drawing for Top/Plan: the continuous part's inner and outer edges, and the ribs in outline. */
+/** The Top/Plan drawing (op 902, in the module; chainPlanTs otherwise). */
 export function chainPlan(path: ChainPath, sections: { continuous: readonly Pt[]; repeating: readonly (readonly Pt[])[] }, o: ChainOptions): ChainPlan {
+  const out = wasm.call(902, chainInput(path, sections, o));
+  if (out === NO_WASM) return chainPlanTs(path, sections, o);
+  const r = out as { lines: ArrayLike<number>[]; ribs: ArrayLike<number>[] };
+  const pairs = (a: ArrayLike<number>): Pt[] => {
+    const q: Pt[] = [];
+    for (let i = 0; i + 1 < a.length; i += 2) q.push({ x: a[i] as number, y: a[i + 1] as number });
+    return q;
+  };
+  return { lines: r.lines.map(pairs), ribs: r.ribs.map(pairs) };
+}
+
+/** chainPlan in TypeScript alone: the fallback where the module is not in use. */
+export function chainPlanTs(path: ChainPath, sections: { continuous: readonly Pt[]; repeating: readonly (readonly Pt[])[] }, o: ChainOptions): ChainPlan {
   const [lo, hi] = spanOf(sections.continuous);
   const offset = (u: number): Pt[] => path.frames.map((f) => ({ x: f.at.x + f.miter.x * u, y: f.at.y + f.miter.y * u }));
   const [inner, outer] = [offset(lo), offset(hi)];
@@ -226,6 +311,6 @@ export function chainSolidsTs(path: ChainPath, sections: { continuous: readonly 
   if (sections.repeating.length && o.centerRibs && !(o.spacing > 0)) return "The spacing must be more than 0.";
   const continuous = chainContinuous(path, sections.continuous, o.elevation);
   const standing = sections.repeating.length ? chainRibs(path, chainReach(sections.repeating), o) : [];
-  const ribs = sections.repeating.flatMap((section) => standing.flatMap((rib) => ribTriangles(rib, section, o)));
+  const ribs = sections.repeating.flatMap((section) => standing.flatMap((rib) => ribTrianglesTs(rib, section, o)));
   return { continuous, ribs };
 }

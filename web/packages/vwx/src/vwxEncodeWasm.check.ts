@@ -23,8 +23,8 @@ import {
   transformBareSolid,
   bodyPlanBox,
   keepsFrame,
-  turnInstance3D,
-  turnPoints3D,
+  turnInstance3DTs,
+  turnPoints3DTs,
   bodySections,
   composeAffine,
   instanceScale,
@@ -46,7 +46,7 @@ import {
   planFrame,
   unturnFrame,
   unturnInstance,
-  turnFrame3D,
+  turnFrame3DTs,
   turnBodyPoints,
   turnPoint3D,
   reshapeRecord,
@@ -625,7 +625,7 @@ for (const file of files) {
 }
 console.log(`public samples' texts: ${sampleTexts}, shapes written: ${sampleShapes}`);
 
-// ---- transforms: transformRecord, bareFrame, transformBareSolid, bodyPlanBox, keepsFrame, turnInstance3D, turnPoints3D (ops 444 to 450)
+// ---- transforms: transformRecord, bareFrame, transformBareSolid, bodyPlanBox, keepsFrame, turnInstance3DTs, turnPoints3DTs (ops 444 to 450)
 
 /** A turn (or a mirror, or a skew, for the refusals) as the probe takes it: rows and a centre. */
 function turn3d(r: Rng): { rows: number[][]; centre: number[] } {
@@ -658,8 +658,8 @@ for (let n = 0; n < XFORM_ROUNDS; n++) {
   both(447, [d], () => bodyPlanBox(d), `${label} bodyPlanBox`);
   both(448, [m], () => keepsFrame(m), `${label} keepsFrame`);
   const t = turn3d(XFORM);
-  mutates(449, [d, t], (x) => turnInstance3D(x, t), `${label} turnInstance3D`);
-  mutates(450, [d, type, t], (x) => turnPoints3D(x, type, t), `${label} turnPoints3D`);
+  mutates(449, [d, t], (x) => turnInstance3DTs(x, t), `${label} turnInstance3DTs`);
+  mutates(450, [d, type, t], (x) => turnPoints3DTs(x, type, t), `${label} turnPoints3DTs`);
 }
 
 /** A record result or null, its bytes canonicalised (the TypeScript side; the module's side goes through the same). */
@@ -730,13 +730,13 @@ function mapFn(spec: MapSpec): (q: Pt) => Pt {
   };
 }
 
-/** unturnFrame's or turnFrame3D's move, or a turn, applied to a body's points (mode 0 a turn, 1 unturnFrame, 2 turnFrame3D), as edit.ts does. */
+/** unturnFrame's or turnFrame3DTs's move, or a turn, applied to a body's points (mode 0 a turn, 1 unturnFrame, 2 turnFrame3DTs), as edit.ts does. */
 function bodyTurn(d: Uint8Array, mode: number, t: Turn3D, frame: Uint8Array): void {
   if (mode === 0) {
     turnBodyPoints(d, (p) => turnPoint3D(t, p));
     return;
   }
-  const f = mode === 1 ? unturnFrame(frame.slice()) : turnFrame3D(frame.slice(), t);
+  const f = mode === 1 ? unturnFrame(frame.slice()) : turnFrame3DTs(frame.slice(), t);
   if (f) turnBodyPoints(d, f);
 }
 
@@ -756,9 +756,9 @@ function turnsOn(d: Uint8Array, type: number, r: Rng, label: string): void {
   mutates(452, [d], (x) => unturnInstance(x), `${label} unturnInstance`);
   const t = turn3d(r);
   mutates(453, [d, t, pts], (x) => {
-    const f = turnFrame3D(x, t);
+    const f = turnFrame3DTs(x, t);
     return f ? pts.map((p) => f(p)) : null;
-  }, `${label} turnFrame3D`);
+  }, `${label} turnFrame3DTs`);
   const mode = r.int(0, 2);
   mutates(454, [d, mode, t, d], (x) => bodyTurn(x, mode, t, d), `${label} turnBodyPoints mode ${mode}`);
   const map = mapSpec(r);

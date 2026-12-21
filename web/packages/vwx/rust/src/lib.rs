@@ -76,6 +76,7 @@
 //! 233  filletArcs(vertices, closed)                   geometry.ts        -> (FilletArc | null)[]
 //! 234  decodeShape(rec)                               geometry.ts        -> Shape | null
 //! 235  decodeShapes(recs)                             geometry.ts        -> (Shape | null)[] (the list, one call)
+//! 236  polylineOutlineFlat(xy, codes, closed)         geometry.ts        -> Float64Array (x, y pairs; 230 over typed arrays)
 //! 780 to 839: model.ts's helpers (slice 11a), see model_probe.rs
 //! 910 to 922: edit.ts's last free functions (slice 12c), see edit_free.rs (910 to 916 now, 917 to 922 for the rest)
 //! 920 to 925: edit.ts's record builders and readers over their records as data (slice 12d), see edit_stand.rs:
@@ -106,6 +107,8 @@
 //! 1090 objects [held, layer, units?]     model.ts's object index (slices 13g, 13h), see model_index.rs
 //! 1091 info_ [held, rec, id, layer, parent, shape, m]  model.ts's info_ (slice 13g), see model_index.rs
 //! 1092 indexCounts [held, units?]        builds and keeps the object index of every layer (slice 13h), see model_index.rs
+//! 1471 layerObjects [heldId, units?]  every layer's walk for the object index's whole build, flat (unlisted entries and
+//!        records included), see model_index.rs
 //! 1093 recalcWorksheets [held, units, kept, only|null]  the session's recalculateWorksheets on the held drawing, its
 //!      context built in the module (slice 14), see model_recalc.rs
 //! 1183 worksheetLive [held, units, nameIndex, kept]  Model.worksheetLive on the held drawing (model_recalc.rs)
@@ -114,7 +117,10 @@
 //!      own-frame corners and turned frames), see building_corners.rs -> [origins, cornerCounts, corners]
 //! 1095 pdfIndexCounts [held, units]     builds and keeps the PDF export's index of every layer (the warm-up of exportPdf and
 //!      layersPage), see pdf_write/gather.rs
-//! 1096 to 1099: free
+//! 1096 exportPdfOnce [units, lengths, at, size, plan, opts]   exportPdf from the drawing's records in the module's room, for one call (no copy kept), see pdf_write/gather.rs
+//! 1097 layersPageOnce [units, lengths, at, size, plan, layerIds, scale, hidden]   layersPage likewise (cold), see pdf_write/gather.rs
+//! 1098 markerPathsMany [rows]                    markers.ts      -> Float64Array (per object: path count, then each path; markers.rs marker_paths_batch)
+//! 1099: free
 //! 1140 to 1149: yearExport.ts (Save for an older Vectorworks), see year_export.rs (1140 exportForYear whole, 1141 to 1144
 //!   recordsForYear, fileYear, madeHeader and headerForYear as probes)
 //! 1150 to 1159: mcd.ts (the MiniCAD 7 reader), see mcd.rs
@@ -126,7 +132,14 @@
 //! 1200 to 1206: units.ts (the unit labels, lengths and areas as text, and parseLength), see units_text.rs; 1440 and 1441: units.ts's batches formatLengths and formatLengthValues, see units_text.rs
 //! 1220 to 1227: splice.ts (spanOfRuns, joinSpans, transformSplice, inOrder, based, sequenced, joinRuns, transformRuns), see splice.rs
 //! 1290: simplify.ts (keptVertices), see simplify_kept.rs
-//! 1300: meshSimplify.ts (meshTriangleCount), see mesh_simplify.rs
+//! 1304: simplify.ts (simplifiedRewrite: the kept record and its bounds), see simplify_record.rs
+//! 1300 to 1303: meshSimplify.ts (meshTriangleCount, readMesh, meshHead, mapValues), see mesh_simplify.rs
+//! 1464: radiusPolyline.ts (radiusVertices), see radius_polyline.rs
+//! 1465: edit.ts's helixPoints (the helix spiral, sweep.ts), see edit_sweep.rs
+//! 1466: turn3d.ts (turnPointsFlat: Rotate 3D's points carried round a turn), see turn3d.rs
+//! 1474: turn3d.ts (turnedBox3D: the plan box of a turned object's triangles), see turn3d.rs
+//! 1470: pointsBox.ts (rotate3d.ts selectionBox's box of a selection's triangles and edges), see points_box.rs
+//! 1467, 1468: wallJoin.ts (wallCrossing, wallTeeAt: the trim maths of Join Walls), see wall_join.rs
 //! 1310 to 1313: lightingDevice.ts (colorOfRgb, rgbOfColor, deviceAxis, panTiltFor), see lighting_device.rs
 //! 1320 to 1323 and 1433: textureEdit.ts (parseRgb, channelScale, checkShaderValue, withF64; 1433 withF64 for a list of records), see texture_edit.rs
 //! 1350: drawOrder.ts (sortByDrawOrder's permutation), see draw_order.rs
@@ -154,7 +167,7 @@
 //! 1270 to 1272: pictureFit.ts (pictureFit, needsCanvas, pictureOpacity), see picture_fit.rs
 //! 1260: resources.ts (imagePixels), see resources_image.rs
 //! 1250: records.ts (uuidString), see records_guid.rs
-//! 1240 to 1246: attrs.ts (drawsPen, fillPatternBits, mixByBits, shownFillColor, solidFillPatch, byClassGroups, byClassGroup), see attrs_fields.rs
+//! 1240 to 1247: attrs.ts (drawsPen, fillPatternBits, mixByBits, shownFillColor, solidFillPatch, byClassGroups, byClassGroup, penFlags), see attrs_fields.rs
 //! 1230 to 1236: space.ts (cleanRing, signedArea, perimeterOf, centroidOf, insideRing, roomSides, figuresOf), see space_rings.rs
 //! 1210 to 1216: sun.ts (sunPlace, equationOfTime, sunriseSunset, dayOfYear, readHeliodonSun, heliodonFields, heliodonLight), see sun.rs
 //! 1170 to 1179: rodeoFile.ts's bytes (the .rodeo container's headers, directory and listing, crc32Combine, entryName), probe-only,
@@ -164,6 +177,9 @@
 //! 1461: branches' readUnits(bytes), the units' summary the check compares (compare_units.rs)
 //! 1462: branches' mergeDocuments(base, ours, theirs, choices), merge.ts (branch_merge.rs)
 //! 1463: branches' keepOnly(bytes, keep), units.ts (branch_merge.rs)
+//! 1469: units.ts's hashSpan over many spans at once (branch_merge.rs hash_spans)
+//! 1473: scene3d.ts's placed (scene_place.rs)
+//! 1472: units.ts's renumberNames over the copied records of a write (branch_merge.rs renumber_all)
 
 pub mod affine;
 pub mod edit_free;
@@ -296,7 +312,13 @@ pub mod resources_image;
 pub mod picture_fit;
 pub mod mesh_place_parts;
 pub mod simplify_kept;
+pub mod simplify_record;
 pub mod mesh_simplify;
+pub mod radius_polyline;
+pub mod points_box;
+pub mod scene_place;
+pub mod turn3d;
+pub mod wall_join;
 pub mod lighting_device;
 pub mod texture_edit;
 pub mod draw_order;
@@ -328,7 +350,7 @@ use affine::{apply_affine, compose_affine};
 use attrs::{draws_pen, fill_pattern_bits, mix_by_bits};
 use bounds::{arc_point, shape_bounds, shown_bounds, union_bounds};
 use hatch_lines::{hatch_families, hatch_strokes, HatchFamily, HatchStroke, MAX_HATCH_SEGMENTS};
-use markers::{marker_paths, MarkerPath};
+use markers::{marker_paths, marker_paths_batch, MarkerPath};
 use rodeo_format::{Obj, Value};
 use text_fill::{text_fill_corners, text_is_filled};
 use text_lines::text_baselines;
@@ -486,6 +508,10 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
             let markers = LineMarkers::from_value(arg(&input, 1));
             Value::Arr(marker_paths(&shape, &markers, num(arg(&input, 2))).iter().map(marker_value).collect())
         }
+        1098 => {
+            let rows = arg(&input, 0).nums().unwrap_or_default();
+            Value::F64s(marker_paths_batch(&rows))
+        }
         12 => match text_baselines(&Shape::from_value(arg(&input, 0))) {
             Some(t) => Obj::new()
                 .set("size", t.size)
@@ -583,7 +609,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         300..=339 => return worksheet_items::call(op, &input),
         340..=419 => return formula_ops::call(op, &input),
         160..=199 => return decode::call(op, input),
-        200..=235 => return geometry::call(op, input),
+        200..=236 => return geometry::call(op, input),
         420..=499 => return encode_probe::call(op, &input),
         500..=599 | 1432 => return readers::call(op, &input),
         700..=719 => return held_doc::call(op, input),
@@ -592,7 +618,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         720..=779 => return model3d_textures::call(op, &input),
         780..=839 => return model_probe::call(op, &input),
         1080..=1089 => return index_helpers::call(op, &input),
-        1090..=1092 => return model_index::call(op, &input),
+        1090..=1092 | 1471 => return model_index::call(op, &input),
         1093 | 1183 | 1184 => return model_recalc::call(op, &input),
         1094 => return building_corners::call(&input),
         1095 => return pdf_write::gather::pdf_index_counts_op(&input),
@@ -600,7 +626,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1119 => return params_flat::call_flat(&input),
         1120 => return params_batch::call_batch(&input),
         940..=999 => return model3d_build::call(op, &input),
-        869..=874 => return edit_sweep::call(op, &input),
+        869..=874 | 1465 => return edit_sweep::call(op, &input),
         875..=909 => return edit_solids::call(op, &input),
         920..=925 => return edit_stand::call(op, &input),
         917..=918 => return edit_section::call(op, &input),
@@ -621,6 +647,8 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1114 => return svg_held::export_op(&input),
         1115 => return dxf_held::export_op(&input),
         1116 => return pdf_write::gather::layers_page_op(&input),
+        1096 => return pdf_write::gather::export_once_op(&input),
+        1097 => return pdf_write::gather::layers_page_once_op(&input),
         1117 => return dxf_held::export_queued_op(&input),
         1124..=1133 | 1135 => return held_reads::call(op, &input),
         1136 => return xray::call(op, &input),
@@ -631,13 +659,14 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1210..=1216 => return sun::call(op, &input),
         1220..=1227 => return splice::call(op, &input),
         1230..=1236 => return space_rings::call(op, &input),
-        1240..=1246 => return attrs_fields::call(op, &input),
+        1240..=1247 => return attrs_fields::call(op, &input),
         1250 => return records_guid::call(op, &input),
         1260 => return resources_image::call(op, &input),
         1270..=1272 => return picture_fit::call(op, &input),
         1280 | 1281 => return mesh_place_parts::call(op, &input),
         1290 => return simplify_kept::call(op, &input),
-        1300 => return mesh_simplify::call(op, &input),
+        1304 => return simplify_record::call(op, &input),
+        1300..=1303 => return mesh_simplify::call(op, &input),
         1310..=1313 => return lighting_device::call(op, &input),
         1320..=1323 | 1433 => return texture_edit::call(op, &input),
         1350 => return draw_order::call(op, &input),
@@ -666,7 +695,12 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         1450 => return wall_rework::call(op, &input),
         1460 | 1461 => return compare_units::call(op, &input),
-        1462 | 1463 => return branch_merge::call(op, &input),
+        1462 | 1463 | 1469 | 1472 | 1475 => return branch_merge::call(op, &input),
+        1464 => return radius_polyline::call(op, &input),
+        1466 | 1474 => return turn3d::call(op, &input),
+        1470 => return points_box::call(op, &input),
+        1473 => return scene_place::call(op, &input),
+        1467 | 1468 => return wall_join::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)

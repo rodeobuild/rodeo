@@ -3,9 +3,12 @@
 //! [text bytes] (UTF-8, as TextEncoder gives them) and answers the modules, n × n bytes row by row (1 dark), or no
 //! bytes when the text is too long for any version; operation 1 takes [cells, row lengths] and answers the dark
 //! modules' rectangles as x, y, w, h numbers, one rectangle after another (moduleRects); operation 2 takes
-//! [text bytes, width, quiet] and answers hyperlinkQr's points: n, then x, y for each dark point (0 alone when too long).
+//! [text bytes, width, quiet] and answers hyperlinkQr's points: n, then x, y for each dark point (0 alone when too long);
+//! operation 3 takes [hang across, hang up, focus across, focus up, elevation, field mm, beam mm] and answers planSvg's pool
+//! ellipses (focus_pools.rs): eight numbers, the field's then the beam's ex, ey, major, minor, or none when the beam is level.
 
 pub mod encode;
+pub mod focus_pools;
 pub mod hyperlink;
 pub mod rects;
 
@@ -26,6 +29,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let quiet = input.at(2).as_f64().unwrap_or(f64::NAN);
             Ok(Value::F64s(hyperlink::hyperlink_points(bytes, width, quiet)))
         }
+        3 => focus_pools::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

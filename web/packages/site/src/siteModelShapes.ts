@@ -36,6 +36,20 @@ const nudge = (i: number): number => {
   return v - Math.floor(v) - 0.5;
 };
 
+/** The Pt list a flat list of pairs (x, y) from site.wasm is. */
+function pairsOf2(f: Float64Array): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i + 1 < f.length; i += 2) out.push({ x: f[i], y: f[i + 1] });
+  return out;
+}
+
+/** The [Pt, Pt] segments of a flat list of four numbers each, from site.wasm. */
+function pairsOf4(f: Float64Array): [Pt, Pt][] {
+  const out: [Pt, Pt][] = [];
+  for (let i = 0; i + 3 < f.length; i += 4) out.push([{ x: f[i], y: f[i + 1] }, { x: f[i + 2], y: f[i + 3] }]);
+  return out;
+}
+
 /** The flat [x, y, z, ...] a Pt3 list crosses to site.wasm as. */
 export function flatPts3(points: readonly Pt3[]): Float64Array {
   const f = new Float64Array(points.length * 3);
@@ -466,8 +480,18 @@ export interface PlacedLabel {
   readonly z: number;
 }
 
-/** Where a line of clicks crosses a surface's contours at these heights. */
+/** Where a line of clicks crosses a surface's contours at these heights (site.wasm, module 44, op 4402, when in use). */
 export function labelsAlong(surface: Surface, levels: readonly number[], clicks: readonly Pt[]): PlacedLabel[] {
+  const out = wasm.call(4402, [flatPts3(surface.points), surface.triangles, Float64Array.from(levels), flatPts2(clicks)]);
+  if (out === NO_WASM) return labelsAlongTs(surface, levels, clicks);
+  const f = out as Float64Array;
+  const labels: PlacedLabel[] = [];
+  for (let i = 0; i + 2 < f.length; i += 3) labels.push({ x: f[i], y: f[i + 1], z: f[i + 2] });
+  return labels;
+}
+
+/** labelsAlong in TypeScript: the body site.wasm answers to the bit (module 44, op 4402). */
+export function labelsAlongTs(surface: Surface, levels: readonly number[], clicks: readonly Pt[]): PlacedLabel[] {
   const out: PlacedLabel[] = [];
   for (const z of levels) {
     for (const line of contourLines(surface, z)) {
@@ -754,8 +778,14 @@ function topHeight(m: SiteModifier, p: Pt): number {
   return a + (b - a) * near.t;
 }
 
-/** An aligned modifier's corners take the height of what they touch, the last drawn first, or else its own elevation. */
+/** An aligned modifier's corners take the height of what they touch, the last drawn first, or else its own elevation (site.wasm, module 53, op 5301, when in use). */
 export function alignedHeights(ring: readonly Pt[], others: readonly SiteModifier[], own: number, reach: number): number[] {
+  const out = wasm.call(5301, [others.map(chainModifier), flatPts2(ring), own, reach]);
+  return out !== NO_WASM ? Array.from(out as Float64Array) : alignedHeightsTs(ring, others, own, reach);
+}
+
+/** alignedHeights in TypeScript: the body site.wasm answers to the bit (module 53, op 5301). */
+export function alignedHeightsTs(ring: readonly Pt[], others: readonly SiteModifier[], own: number, reach: number): number[] {
   return ring.map((v) => {
     for (const m of [...others].reverse()) {
       if (m.kind === "pad" && (pointInPolygon(v, m.ring) || againstRing(v, m.ring, reach))) return padHeight(m, v);
@@ -890,8 +920,14 @@ export function editedPoints(surface: Surface, heightAt: HeightAt, edits: readon
   return out;
 }
 
-/** The vertices nearest a place: one close by, the two ends of an edge, or else the triangle's three. */
+/** The vertices nearest a place: one close by, the two ends of an edge, or else the triangle's three (site.wasm, module 44, op 4403). */
 export function surfaceElement(surface: Surface, p: Pt, near: number): Pt[] {
+  const out = wasm.call(4403, [flatPts3(surface.points), surface.triangles, Float64Array.of(p.x, p.y, near)]);
+  return out !== NO_WASM ? pairsOf2(out as Float64Array) : surfaceElementTs(surface, p, near);
+}
+
+/** surfaceElement in TypeScript: the body site.wasm answers to the bit (module 44, op 4403). */
+export function surfaceElementTs(surface: Surface, p: Pt, near: number): Pt[] {
   const { points, triangles } = surface;
   for (let t = 0; t < triangles.length; t += 3) {
     const corners = [points[triangles[t]], points[triangles[t + 1]], points[triangles[t + 2]]].map((q) => ({ x: q[0], y: q[1] }));
@@ -907,8 +943,22 @@ export function surfaceElement(surface: Surface, p: Pt, near: number): Pt[] {
   return [];
 }
 
-/** A surface's part within an outline, as flat x,y,z triangles raised by `lift`: a texture bed's ground. */
+/** A surface's part within an outline, as flat x,y,z triangles raised by `lift`: a texture bed's ground (site.wasm, module 44, op 4404, when the lookup is the surface's own). */
 export function drapedFaces(surface: Surface, heightAt: HeightAt, ring: readonly Pt[], lift: number): number[][] {
+  if (surfaceBehind(heightAt) === surface) {
+    const out = wasm.call(4404, [flatPts3(surface.points), surface.triangles, flatPts2(ring), Float64Array.of(lift)]);
+    if (out !== NO_WASM) {
+      const f = out as Float64Array;
+      const faces: number[][] = [];
+      for (let i = 0; i + 8 < f.length; i += 9) faces.push(Array.from(f.subarray(i, i + 9)));
+      return faces;
+    }
+  }
+  return drapedFacesTs(surface, heightAt, ring, lift);
+}
+
+/** drapedFaces in TypeScript: the body site.wasm answers to the bit (module 44, op 4404). */
+export function drapedFacesTs(surface: Surface, heightAt: HeightAt, ring: readonly Pt[], lift: number): number[][] {
   const bed = clippedSurface(surface, heightAt, ring);
   if (!bed) return [];
   const out: number[][] = [];
@@ -953,8 +1003,21 @@ function edgeLoops(surface: Surface): number[][] {
   return loops;
 }
 
-/** The site's border in plan: each ring of the surface's edge. */
-export const borderRings = (surface: Surface): Pt[][] => edgeLoops(surface).map((loop) => loop.map((i) => ({ x: surface.points[i][0], y: surface.points[i][1] })));
+/** The site's border in plan: each ring of the surface's edge (site.wasm, module 53, op 5302, when in use). */
+export function borderRings(surface: Surface): Pt[][] {
+  const out = wasm.call(5302, [flatPts3(surface.points), surface.triangles]);
+  if (out === NO_WASM) return borderRingsTs(surface);
+  return (out as Float64Array[]).map((f) => {
+    const ring: Pt[] = [];
+    for (let i = 0; i < f.length; i += 2) ring.push({ x: f[i], y: f[i + 1] });
+    return ring;
+  });
+}
+
+/** borderRings in TypeScript: the body site.wasm answers to the bit (module 53, op 5302). */
+export function borderRingsTs(surface: Surface): Pt[][] {
+  return edgeLoops(surface).map((loop) => loop.map((i) => ({ x: surface.points[i][0], y: surface.points[i][1] })));
+}
 
 /** How far apart the points on a modifier's outline are. */
 export const modifierStep = (existing: Surface): number => {
@@ -1048,7 +1111,7 @@ export function terrainChainTs(source: readonly Pt3[], edge: readonly Pt[] | nul
 }
 
 /** A modifier as the chain crosses it: its rings, samples and sculpt points flat, the rest as it is. */
-function chainModifier(m: SiteModifier): object {
+export function chainModifier(m: SiteModifier): object {
   const out: Record<string, unknown> = { ...m };
   if (m.ring) out.ring = flatPts2(m.ring);
   if (m.old) out.old = flatPts2(m.old);
@@ -1263,11 +1326,22 @@ export function columnFaces(cell: GridCell, base: number, lift = 0): number[][] 
 /** The most arrows flowArrows draws: past this they go further apart. */
 const MAX_ARROWS = 2500;
 
-/** Arrows pointing down the slope, on a grid; as line segments. */
+/** Arrows pointing down the slope, on a grid; as line segments. A surface's own lookup goes to site.wasm (module 44, op 4401). */
 export function flowArrows(heightAt: HeightAt, box: Box, wanted: number, scaled: boolean): [Pt, Pt][] {
+  const surface = surfaceBehind(heightAt);
+  if (surface) {
+    const out = wasm.call(4401, [flatPts3(surface.points), surface.triangles, Float64Array.of(box.x0, box.y0, box.x1, box.y1, wanted, scaled ? 1 : 0)]);
+    if (out !== NO_WASM) return pairsOf4(out as Float64Array);
+  }
+  return flowArrowsTs(heightAt, box, wanted, scaled);
+}
+
+/** flowArrows in TypeScript: the body site.wasm answers to the bit (module 44, op 4401). */
+export function flowArrowsTs(heightAt: HeightAt, box: Box, wanted: number, scaled: boolean): [Pt, Pt][] {
   const area = (box.x1 - box.x0) * (box.y1 - box.y0);
   const spacing = Math.max(wanted, Math.sqrt(area / MAX_ARROWS));
   const out: [Pt, Pt][] = [];
+  if (!(spacing > 0)) return out;
   const reach = spacing / 4;
   for (let x = box.x0 + spacing / 2; x < box.x1; x += spacing) {
     for (let y = box.y0 + spacing / 2; y < box.y1; y += spacing) {

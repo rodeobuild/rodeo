@@ -11,7 +11,7 @@ use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 use std::f64::consts::PI;
 
-use crate::detail::{finite, num_arg, pt_value, pts_arg, pts_value, P};
+use crate::detail::{finite, num_arg, placed, pt_value, pts_arg, pts_value, P};
 
 /// decks and plugs a stage may hold
 const MAX_PIECES: usize = 2000;
@@ -245,6 +245,141 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                     .collect(),
             ))
         }
+        // pieceSolid(outline, hidden, structure, height, top): a piece's solid, the outline's prism and its legs'
+        4 => {
+            let outline = pts_arg(input.at(0))?;
+            let hidden = match input.at(1) {
+                Value::Arr(rings) => rings.iter().map(pts_arg).collect::<Result<Vec<Vec<P>>, String>>()?,
+                _ => return Err(to_typescript("the hidden outlines are a list")),
+            };
+            let structure = input.at(2).as_str().unwrap_or("").to_string();
+            let height = num_arg(input.at(3), "the height")?;
+            let top = num_arg(input.at(4), "the top")?;
+            finite(&outline.iter().flat_map(|p| [p.x, p.y]).collect::<Vec<f64>>())?;
+            finite(&hidden.iter().flatten().flat_map(|p| [p.x, p.y]).collect::<Vec<f64>>())?;
+            Ok(solid_value(&piece_solid(&outline, &hidden, &structure, height, top)))
+        }
+        // stepsSolid(at, angle, width, steps, depth, topStep, height): the steps' treads, each a block from the floor
+        5 => {
+            let at_xy = input.at(0).nums().ok_or_else(|| to_typescript("the point is two numbers"))?;
+            if at_xy.len() != 2 {
+                return Err(to_typescript("the point is two numbers"));
+            }
+            let at = P { x: at_xy[0], y: at_xy[1] };
+            let angle = num_arg(input.at(1), "the angle")?;
+            let width = num_arg(input.at(2), "the width")?;
+            let steps = num_arg(input.at(3), "the steps")?;
+            let depth = num_arg(input.at(4), "the depth")?;
+            let top_step = match input.at(5) {
+                Value::Bool(b) => *b,
+                Value::Num(x) => *x != 0.0 && !x.is_nan(),
+                _ => false,
+            };
+            let height = num_arg(input.at(6), "the height")?;
+            finite(&[at.x, at.y])?;
+            Ok(solid_value(&steps_solid(at, angle, width, steps, depth, top_step, height)?))
+        }
         _ => Err(format!("no operation {own}")),
     }
+}
+
+/// A solid as its faces, each a list of numbers (solids3d.ts's Solid: number[][]).
+fn solid_value(s: &[Vec<f64>]) -> Value {
+    Value::Arr(s.iter().map(|f| Value::Arr(f.iter().map(|x| Value::Num(*x)).collect())).collect())
+}
+
+/// JavaScript's ToLength for an Array.from length: NaN and negatives are 0; a count past a million goes to the TypeScript.
+fn to_len(x: f64) -> Result<usize, String> {
+    if !(x > 0.0) {
+        return Ok(0);
+    }
+    if !(x <= 1e6) {
+        return Err(to_typescript("too many steps"));
+    }
+    Ok(x.floor() as usize)
+}
+
+/// geom's prism (solids3d.ts prismTs, copied here from geom's Rust so this crate does not reach into geom): the rings
+/// wound so the first is anticlockwise and the holes the other way, the caps by earcut and the walls round each ring.
+fn prism(outlines: &[Vec<P>], z0: f64, z1: f64) -> Vec<Vec<f64>> {
+    let rings: Vec<Vec<P>> = outlines
+        .iter()
+        .enumerate()
+        .map(|(i, o)| {
+            let mut r = o.clone();
+            if (area2(o) < 0.0) == (i == 0) {
+                r.reverse();
+            }
+            r
+        })
+        .collect();
+    let mut flat: Vec<P> = Vec::new();
+    let mut holes: Vec<usize> = Vec::new();
+    let mut count = 0usize;
+    for (i, r) in rings.iter().enumerate() {
+        if i > 0 {
+            holes.push(count);
+        }
+        count += r.len();
+        flat.extend_from_slice(r);
+    }
+    let coords: Vec<f64> = flat.iter().flat_map(|p| [p.x, p.y]).collect();
+    let tris = rodeo_format::earcut::earcut(&coords, &holes, 2);
+    let mut faces: Vec<Vec<f64>> = Vec::new();
+    let mut i = 0;
+    while i + 2 < tris.len() {
+        let (a, mut b, mut c) = (flat[tris[i]], flat[tris[i + 1]], flat[tris[i + 2]]);
+        if area2(&[a, b, c]) < 0.0 {
+            std::mem::swap(&mut b, &mut c);
+        }
+        faces.push(vec![a.x, a.y, z1, b.x, b.y, z1, c.x, c.y, z1]);
+        faces.push(vec![a.x, a.y, z0, c.x, c.y, z0, b.x, b.y, z0]);
+        i += 3;
+    }
+    for r in &rings {
+        for k in 0..r.len() {
+            let (a, b) = (r[k], r[(k + 1) % r.len()]);
+            faces.push(vec![a.x, a.y, z0, b.x, b.y, z0, b.x, b.y, z1, a.x, a.y, z1]);
+        }
+    }
+    faces
+}
+
+/// stageLayout.ts pieceSolid's body: a simple or bordered deck is a block from the floor; a deck only is its top alone,
+/// `top` thick; a legged deck is its top on its legs (the hidden outlines over 2 points, each a prism to the floor).
+fn piece_solid(outline: &[P], hidden: &[Vec<P>], structure: &str, height: f64, top: f64) -> Vec<Vec<f64>> {
+    if structure == "simple" || structure == "border" {
+        return prism(&[outline.to_vec()], 0.0, height);
+    }
+    let under = js::max(0.0, height - js::min(top, height));
+    let deck = prism(&[outline.to_vec()], under, height);
+    if structure == "deckOnly" || under <= EPS {
+        return deck;
+    }
+    let mut out = deck;
+    for leg in hidden.iter().filter(|l| l.len() > 2) {
+        out.extend(prism(&[leg.clone()], 0.0, under));
+    }
+    out
+}
+
+/// stageLayout.ts stepsSolid's body: `steps` treads (one more with the stage's top step), each `depth` deep and a block
+/// from the floor up to its riser's height, turned to `at` by `angle`.
+fn steps_solid(at: P, angle: f64, width: f64, steps: f64, depth: f64, top_step: bool, height: f64) -> Result<Vec<Vec<f64>>, String> {
+    let risers = steps + 1.0;
+    let treads = steps + if top_step { 1.0 } else { 0.0 };
+    let n = to_len(treads)?;
+    let mut out: Vec<Vec<f64>> = Vec::new();
+    for k in 0..n {
+        let kf = k as f64;
+        let z = (height * (risers - kf - if top_step { 0.0 } else { 1.0 })) / risers;
+        let flat = [
+            P { x: kf * depth, y: -width / 2.0 },
+            P { x: (kf + 1.0) * depth, y: -width / 2.0 },
+            P { x: (kf + 1.0) * depth, y: width / 2.0 },
+            P { x: kf * depth, y: width / 2.0 },
+        ];
+        out.extend(prism(&[placed(&flat, at, angle)], 0.0, z));
+    }
+    Ok(out)
 }

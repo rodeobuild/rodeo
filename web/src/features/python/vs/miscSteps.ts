@@ -12,6 +12,9 @@ import { booleanOf, closedOutline } from "../../../app/surfaces.ts";
 import { store } from "../../../app/state.ts";
 import type { LineMarker, MarkerStyle, NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx/types";
 import { registerHost, registerObjectSnapshot, registerResult, registerSnapshot, registerStep, type StepContext } from "../steps.ts";
+import { offsetPath } from "@rodeo.build/geom/scriptOffset";
+
+export { offsetPath };
 
 const STYLES: readonly MarkerStyle[] = ["arrow", "dot", "slash"];
 
@@ -159,86 +162,6 @@ registerStep("surf", (a: readonly unknown[], ctx: StepContext) => {
   const made = shapes.map((shape) => ctx.s.addObject(first.o.layerId, shape, second.o.classIndex, second.o.attrs ?? undefined));
   if (tmp && made[0]) ctx.made.set(tmp, made[0]);
 });
-
-/** Offsets a path by d (mm): positive outward for a closed one, to its left for an open one (Rodeo's reading). */
-export function offsetPath(input: readonly Pt[], closed: boolean, d: number, smooth: boolean): Pt[] {
-  const P = dedupe(input, closed);
-  const n = P.length;
-  if (n < 2 || (closed && n < 3)) throw new Error("an offset needs two different points, or three for a closed shape");
-  const side = closed ? (area(P) > 0 ? -1 : 1) : 1;
-  const segs = closed ? n : n - 1;
-  const u: Pt[] = [];
-  for (let i = 0; i < segs; i++) {
-    const p = P[i] as Pt;
-    const q = P[(i + 1) % n] as Pt;
-    const len = Math.hypot(q.x - p.x, q.y - p.y);
-    u.push({ x: (q.x - p.x) / len, y: (q.y - p.y) / len });
-  }
-  // the offset vector of segment k: its left normal, turned to the offset's side, d long
-  const off = (k: number): Pt => ({ x: -(u[k] as Pt).y * side * d, y: (u[k] as Pt).x * side * d });
-  const at = (p: Pt, v: Pt): Pt => ({ x: p.x + v.x, y: p.y + v.y });
-  const out: Pt[] = [];
-  for (let j = 0; j < n; j++) {
-    const p = P[j] as Pt;
-    if (!closed && j === 0) {
-      out.push(at(p, off(0)));
-      continue;
-    }
-    if (!closed && j === n - 1) {
-      out.push(at(p, off(segs - 1)));
-      continue;
-    }
-    const prev = closed ? (j - 1 + segs) % segs : j - 1;
-    const next = closed ? j % segs : j;
-    const A = at(p, off(prev));
-    const B = at(p, off(next));
-    const up = u[prev] as Pt;
-    const un = u[next] as Pt;
-    const cross = up.x * un.y - up.y * un.x;
-    if (Math.abs(cross) < 1e-12) {
-      out.push(A);
-      continue;
-    }
-    // an outer corner is the offset's side turning away: smooth joins it with an arc, else a mitre
-    // (cut back to two points when it would run far past the corner)
-    if (cross * side < 0 && smooth) {
-      const r = Math.abs(d);
-      const a0 = Math.atan2(A.y - p.y, A.x - p.x);
-      let sweep = Math.atan2(B.y - p.y, B.x - p.x) - a0;
-      while (sweep > Math.PI) sweep -= 2 * Math.PI;
-      while (sweep <= -Math.PI) sweep += 2 * Math.PI;
-      const steps = 8;
-      for (let k = 0; k <= steps; k++) out.push({ x: p.x + r * Math.cos(a0 + (sweep * k) / steps), y: p.y + r * Math.sin(a0 + (sweep * k) / steps) });
-      continue;
-    }
-    const t = ((B.x - A.x) * un.y - (B.y - A.y) * un.x) / cross;
-    const M = { x: A.x + t * up.x, y: A.y + t * up.y };
-    if (Math.hypot(M.x - p.x, M.y - p.y) <= 4 * Math.abs(d)) out.push(M);
-    else out.push(A, B);
-  }
-  return out;
-}
-
-function area(pts: readonly Pt[]): number {
-  let s = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i] as Pt;
-    const b = pts[(i + 1) % pts.length] as Pt;
-    s += a.x * b.y - b.x * a.y;
-  }
-  return s / 2;
-}
-
-/** The points without repeats in a row (and without a closing point that repeats the first). */
-function dedupe(pts: readonly Pt[], closed: boolean): Pt[] {
-  const out: Pt[] = [];
-  for (const p of pts) {
-    const last = out[out.length - 1];
-    if (!last || Math.hypot(last.x - p.x, last.y - p.y) > 1e-9) out.push({ x: p.x, y: p.y });
-  }
-  if (closed) while (out.length > 1 && Math.hypot(out[0]!.x - out[out.length - 1]!.x, out[0]!.y - out[out.length - 1]!.y) <= 1e-9) out.pop();
-  return out;
-}
 
 /** The path a shape offsets: its points (a closed shape's outline, a curve sampled). */
 function pathOf(o: ObjectInfo): { pts: Pt[]; closed: boolean } {

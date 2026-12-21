@@ -1,6 +1,6 @@
 # 3D modelling tools
 
-Claimed by: —
+Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
 Paths: `web/src/app/tools/pushPull.ts` `web/src/app/tools/solidEdit.ts` `web/src/app/tools/deform.ts` `web/src/app/tools/analysis.ts` `web/src/app/tools/attrmap3d.ts` `web/src/app/tools/chainExtrude.ts` `web/src/app/tools/loftSurface.ts` `web/src/app/tools/machine.ts` `web/src/app/tools/fasteners.ts` `web/src/app/tools/extract.ts`
 Crates: geom (30 solid tools, solids3d, solidOps, loft, chain extrude, extract, deform, analysis), machine, building, stage.
 
@@ -14,11 +14,11 @@ attrmap3d, then chain extrude.
 
 - [x] ✅ **Push/Pull** — `web/src/app/tools/pushPull.ts` — geom 30 (3003–3005) — `web/packages/geom/src/solidToolsWasm.check.ts` — ring lines, slabs, above-layer test
 - [x] ✅ **Solid Edit** — `web/src/app/tools/solidEdit.ts` — geom 30 (3006–3007) — `web/packages/geom/src/solidToolsWasm.check.ts` — edge picks, sheet lines; op 3007 hands 220 of 3,000 made-up cases back to TypeScript
-- [ ] ⬜ **Attribute mapping on solids** — `web/src/app/tools/attrmap3d.ts` — — — — `web/packages/geom/src/attrmap3dMath.ts` (224 lines) and the tool's per-face mapping loops; planned geom module 29
-- [ ] 🟡 **Deform** — `web/src/app/tools/deform.ts` — geom deformShapes deformed, deformedAround — `web/packages/geom/src/deformShapesWasm.check.ts` — the tool's own TS not yet read in full
-- [ ] 🟡 **Solid analysis** — `web/src/app/tools/analysis.ts` — geom analysisShapes — `web/packages/geom/src/analysisShapesWasm.check.ts` — the tool's own TS not yet read in full
-- [ ] 🟡 **Chain extrude** — `web/src/app/tools/chainExtrude.ts` — geom chainExtrudeShapes chainSolids 901 — `web/packages/geom/src/chainExtrudeShapesWasm.check.ts` — chainPath, chainPlan, chainSections, chainRibs, ribTriangles (~150 lines) on every plan preview; the face flatten loop
-- [ ] 🟡 **Loft surface** — `web/src/app/tools/loftSurface.ts` — geom loftShapes — `web/packages/geom/src/loftShapesWasm.check.ts` — curveUnder (screen-distance scan over every curve segment per pointer move) and aligned
+- [x] ✅ **Attribute mapping on solids** — `web/src/app/tools/attrmap3d.ts` — geom 41 (4101–4105) — `web/packages/geom/src/attrmap3dWasm.check.ts` — frameOf, coords, uvOf; dragChange (a whole move, scale or turn commit in one call); tileFromHit (the picked tile in one call). The tool has no loop over a solid's faces (it maps the one tile picked), so the per-face loops the brief named are not here; the drag preview's per-corner transform stays TypeScript (3 points a frame)
+- [x] ✅ **Deform** — `web/src/app/tools/deform.ts` — geom deformShapes deformed, deformedAround, farHeight, sizeOfPoints, twistFaceLow (ops 1311–1313); preview lines mappedLines 1314 and the protractor ring 1315 — `web/packages/geom/src/deformShapesWasm.check.ts`, `web/packages/geom/src/deformSumsWasm.check.ts`, `web/packages/geom/src/deformLinesWasm.check.ts` (3,000 line sets and 3,000 rings, 0 differences; 2,000 lines of taper: TS 5.4 ms, module 4.2 ms) — ➖ the leftovers, each with a reason: previewBase (`deform.ts:303`) de-duplicates a face's edges through a Set of string keys, with no numeric maths, once per face pick, so it is a data structure walk; the bend's frameOf (`deform.ts:87`, one sub, a length and a unit), bendOf (:93) and mapFor (:103) are a few sums and the spec's object fields, per pick or per pointer move
+- [x] ✅ **Solid analysis** — `web/src/app/tools/analysis.ts` — geom analysisShapes: circlePoints 707 (the 72-point curvature circle, every pointer move), surfaceData 708 (the surface's normals and point lists, once per pick) — `web/packages/geom/src/circlePointsWasm.check.ts` (3,000 circles, 0 differences), `web/packages/geom/src/surfaceDataWasm.check.ts` (2,000 meshes, 0 differences; 24,000 triangles: TS 53 ms, module 56 ms), `web/packages/geom/src/analysisShapesWasm.check.ts` passes — ➖ the leftovers, each with a reason: tangentLine and normalLine (`analysis.ts:218–222`) are two points each, one multiply-add per axis; circleAxis (`analysis.ts:238`) is one cross product; asLines (`analysis.ts:204`) flattens points: a few numbers per pointer move, where a crossing costs more than the work
+- [x] ✅ **Chain extrude** — `web/src/app/tools/chainExtrude.ts` — geom chainExtrudeShapes chainSolids 901, chainPath 903, chainPlan 902, chainSections 904, ribTriangles 905, liftedFaces 906 (module 9, `web/packages/geom/src/chainPlanWasm.check.ts`: 6,000 paths, 3,035 plans, 0 differences; `web/packages/geom/src/chainSectionsWasm.check.ts`: 3,000 profiles, 3,000 ribs, 3,000 face lists, 0 differences) — `web/packages/geom/src/chainExtrudeShapesWasm.check.ts` — the tool's own preview glue (the drawing's parts and the addPart calls) stays TypeScript: session work, not maths
+- [x] ✅ **Loft surface** — `web/src/app/tools/loftSurface.ts` — geom loftShapes (op 408 nearestSegment, the curve pick's scan; op 409 aligned, the proposed alignment per section) — `web/packages/geom/src/loftNearestWasm.check.ts`, `web/packages/geom/src/loftAlignedWasm.check.ts` (3,000 curves and 3 hand-backs, 0 differences; 2,000-point closed curve: TS 0.153 ms, module 0.223 ms) — the view's projection of each point (screenOf) stays with the view: it is the view's own maths, not geom's (➖ for that part)
 - [x] ✅ **Machine parts** — `web/src/app/tools/machine.ts` — machine (13 shape modules), geom solids3d — `web/packages/machine/src/machineShapesWasm.check.ts` — hiddenParts dash loops, shaftOf, small
 - [x] ✅ **Fasteners** — `web/src/app/tools/fasteners.ts` — machine fastenerShapes — `web/packages/machine/src/fastenerShapesWasm.check.ts` — size lookups
 - [x] ✅ **Structural shapes** — `web/src/app/tools/structural.ts` — building structuralShapes — `web/packages/building/src/structuralWasm.check.ts` — small checks
@@ -31,6 +31,22 @@ attrmap3d, then chain extrude.
 - [ ] ➖ **Thin 3D tools** — `web/src/app/tools/locus3d.ts`, `web/src/app/tools/poly3d.ts`, `web/src/app/tools/navigate3d.ts`, `web/src/app/tools/camera.ts`, `web/src/app/tools/cylinder.ts`, `web/src/app/tools/solidTool.ts`, `web/src/app/tools/light.ts` — — — — UI, camera, picking, glue over routed calls
 
 ## Weak points
+
+- Attribute mapping's dragChange: 27 ms against 5.5 for 20,000 commits (about 1.3 µs of boundary crossing per call; the
+  arithmetic itself is a few dozen flops). Once per drag release, so it does not matter in use; left as it is for parity.
+- Deform's farHeight and sizeOfPoints over 20,000 points: about 200 ms against 12 in TypeScript (the points cross as one
+  Float64Array of 60,000 numbers on each call; where the rest of the time goes is not measured yet). Both run on every
+  pointer move while a Deform is set, so this is a real cost in use; kept for parity, to be looked at next: the points
+  could be handed over once per pick and the sum done on the module's side.
+- Loft's nearestSegment (op 408) over 2,400 points: 82 ms against 43 in TypeScript for 500 picks (the screen lists cross
+  as typed arrays on each pick; the scan itself is the cheap part). One pick per pointer move, so it is felt; recorded.
+- Loft's aligned (op 409) over a 2,000-point closed curve: 0.22 ms against 0.15 in TypeScript. The points cross as one
+  Float64Array and come back as a flat list on each show of the preview; the arithmetic is a few passes over the points.
+  Recorded for parity; the copies are most of it.
+
+- Chain extrude's chainPath (geom 903): 2,000 corners, TypeScript 0.147 ms, module 0.447 ms: the module builds the frames
+  and sides into flat number lists the wrapper turns back into objects, which costs more than the loop. Once per path edit.
+  chainPlan (902): 2,000 corners with ribs, TypeScript 0.478 ms, module 0.558 ms, about even.
 
 ## Notes
 

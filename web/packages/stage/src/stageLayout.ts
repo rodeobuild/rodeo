@@ -174,6 +174,12 @@ export function minimizeLegsTs(plans: readonly StagePlan[], diameter: number): S
  * `top` thick; a legged deck its top on its legs.
  */
 export function pieceSolid(outline: readonly Pt[], plan: StagePlan, structure: StageStructure, height: number, top: number): Solid {
+  const out = wasm.call(204, [outline.map((p) => [p.x, p.y]), plan.hidden.map((pts) => pts.map((p) => [p.x, p.y])), structure, height, top]);
+  return out !== NO_WASM ? (out as Solid) : pieceSolidTs(outline, plan, structure, height, top);
+}
+
+/** pieceSolid's TypeScript body (the one that runs without stage.wasm). */
+export function pieceSolidTs(outline: readonly Pt[], plan: StagePlan, structure: StageStructure, height: number, top: number): Solid {
   if (structure === "simple" || structure === "border") return prism([outline], 0, height);
   const under = Math.max(0, height - Math.min(top, height));
   const deck = prism([outline], under, height);
@@ -190,6 +196,12 @@ export const stepsFor = (height: number): number => Math.max(1, Math.ceil(height
  * more level with the stage with `topStep`), rising evenly to `height`.
  */
 export function stepsSolid(at: Pt, angle: number, width: number, steps: number, depth: number, topStep: boolean, height: number): Solid {
+  const out = wasm.call(205, [[at.x, at.y], angle, width, steps, depth, topStep, height]);
+  return out !== NO_WASM ? (out as Solid) : stepsSolidTs(at, angle, width, steps, depth, topStep, height);
+}
+
+/** stepsSolid's TypeScript body (the one that runs without stage.wasm). */
+export function stepsSolidTs(at: Pt, angle: number, width: number, steps: number, depth: number, topStep: boolean, height: number): Solid {
   const risers = steps + 1;
   const treads = steps + (topStep ? 1 : 0);
   return Array.from({ length: treads }, (_, k) => {

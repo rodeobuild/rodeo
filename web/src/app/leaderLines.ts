@@ -8,7 +8,7 @@
 
 import type { EditSession, NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
-import { alignLeaders, needsReference, type Leader, type LeaderAlign, type LeaderSpacing } from "./leaderAlign.ts";
+import { alignLeaders, needsReference, type Leader, type LeaderAlign, type LeaderSpacing } from "@rodeo.build/geom/alignLeaders";
 import { isDerivedId } from "./scene.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";

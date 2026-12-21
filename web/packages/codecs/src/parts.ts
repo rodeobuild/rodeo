@@ -50,7 +50,7 @@ export class PartsWriter {
 }
 
 /** The UTF-8 bytes of the pieces joined: each piece is encoded, the lengths summed, then copied into one array. */
-export function encodeParts(parts: readonly string[]): Uint8Array {
+export function encodePartsTs(parts: readonly string[]): Uint8Array {
   const encoder = new TextEncoder();
   const encoded = parts.map((part) => encoder.encode(part));
   let total = 0;

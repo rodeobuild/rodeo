@@ -1,7 +1,7 @@
-//! surfaceArrayShapes.ts in Rust (module 9, ops 911 to 915): what an array lies on (baseSurface), the rectangles of
+//! surfaceArrayShapes.ts in Rust (module 9, ops 911 to 916): what an array lies on (baseSurface), the rectangles of
 //! the array (arrayLayout), the lines that show them (cellLines, rimLines) and the items' box (itemBox). Each runs the
-//! TypeScript's operations in the same order, so its values are the same to the bit. surfaceAt, itemMapper and the
-//! csg trimmer stay in TypeScript. The base crosses the boundary as flat numbers (see baseWire in the TypeScript).
+//! TypeScript's operations in the same order, so its values are the same to the bit. surfaceAt has its twin here (surface_at) for the lines and for placeFaces (916); the
+//! csg trimmer stays in TypeScript. The base crosses the boundary as flat numbers (see baseWire in the TypeScript).
 
 use crate::power::open_loops;
 use crate::solid::{js_max, js_min, stitched};
@@ -9,7 +9,7 @@ use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Key, Value};
 use std::collections::HashMap;
-use std::f64::consts::FRAC_1_SQRT_2;
+use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 type V3 = [f64; 3];
 type F2 = [f64; 2];
@@ -508,6 +508,47 @@ pub fn cell_lines(b: &Base, cells: &[[F2; 4]]) -> Result<Vec<f64>, String> {
     Ok(out)
 }
 
+/// placeFaces for every cell of the layout at once (op 916, the TypeScript's itemMapper): each cell's copy of the item's
+/// flat triangle list, the copies in cell order and each as long as the list. `ats` is each cell's anchor (u, v),
+/// `boxed` the item box [x0, y0, z0, x1, y1], `opts` [sizeX, sizeY, scaleZ, rotation, flip] (flags as 1 or 0).
+pub fn place_faces_all(b: &Base, tris: &[f64], ats: &[F2], boxed: &[f64], opts: &[f64]) -> Result<Vec<f64>, String> {
+    let lookup = lookup_of(&b.grid);
+    let (x0, y0, z0, x1, y1) = (boxed[0], boxed[1], boxed[2], boxed[3], boxed[4]);
+    let (size_x, size_y) = (opts[0], opts[1]);
+    let (scale_z, rotation, flip) = (opts[2] == 1.0, opts[3], opts[4] == 1.0);
+    let (w, h) = (x1 - x0, y1 - y0);
+    let kx = if w > 1e-9 { size_x / w } else if h > 1e-9 { size_y / h } else { 1.0 };
+    let ky = if h > 1e-9 { size_y / h } else { kx };
+    let kz = if scale_z { (kx + ky) / 2.0 } else { 1.0 };
+    let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let angle = (rotation * PI) / 180.0;
+    let (c, s) = (js::cos(angle), js::sin(angle));
+    let side = if flip { -1.0 } else { 1.0 };
+    let n = tris.len() / 3 * 3;
+    let mut out: Vec<f64> = Vec::with_capacity(n * ats.len());
+    for at in ats {
+        let start = out.len();
+        for p in tris.chunks_exact(3) {
+            let (x, y) = ((p[0] - mx) * kx, (p[1] - my) * ky);
+            let (point, normal) = surface_at(b, at[0] + x * c - y * s, at[1] + x * s + y * c, &lookup)?;
+            let q = add3(point, scale3(normal, (p[2] - z0) * kz * side));
+            out.extend_from_slice(&q);
+        }
+        if flip {
+            // the other side of the surface is the mirror of this: swap the second and third corner of each triangle
+            let copy = &mut out[start..];
+            let mut i = 0;
+            while i + 8 < copy.len() {
+                for k in 0..3 {
+                    copy.swap(i + 3 + k, i + 6 + k);
+                }
+                i += 9;
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn pairs(f: &[f64]) -> Vec<F2> {
     f.chunks_exact(2).map(|c| [c[0], c[1]]).collect()
 }
@@ -653,7 +694,7 @@ fn item_box(lists: &[Vec<f64>]) -> Option<[f64; 5]> {
     }
 }
 
-/// The module's operations of this file: 11 baseSurface, 12 arrayLayout, 13 cellLines, 14 rimLines, 15 itemBox.
+/// The module's operations of this file: 11 baseSurface, 12 arrayLayout, 13 cellLines, 14 rimLines, 15 itemBox, 16 placeFaces for every cell.
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         11 => {
@@ -718,6 +759,18 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                     (Key::from("y1"), Value::Num(y1)),
                 ]),
             })
+        }
+        16 => {
+            // [the base (slots 0 to 15), the item's flat triangles, each cell's anchor (2 numbers), the item box (5), the options (5)]
+            let b = read_base(&input)?;
+            let tris = read_f64s(input.at(16))?;
+            let ats = pairs(&read_f64s(input.at(17))?);
+            let boxed = read_f64s(input.at(18))?;
+            let opts = read_f64s(input.at(19))?;
+            if boxed.len() != 5 || opts.len() != 5 {
+                return Err("the item box and options must be 5 numbers each".into());
+            }
+            Ok(Value::Nums(place_faces_all(&b, &tris, &ats, &boxed, &opts)?))
         }
         _ => Err(format!("no operation {own} in surface")),
     }

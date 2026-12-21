@@ -30,6 +30,8 @@ const ERR_INPUT: &str = "Input geometry is not a valid Polygon or MultiPolygon";
 const MAX_QUEUE_SIZE: usize = 1_000_000;
 const MAX_SWEEPLINE_SEGMENTS: usize = 1_000_000;
 const NULL_LENGTH: &str = "Cannot read properties of null (reading 'length')";
+/// the RangeError JavaScript throws when its recursion never ends (a ring that encloses itself, through a cycle)
+const RANGE_STACK: &str = "Maximum call stack size exceeded";
 
 /// polygon-clipping's `segmentId`: module-wide, never reset, so ids run on across calls (messages quote them).
 static SEGMENT_ID: AtomicU64 = AtomicU64::new(0);
@@ -115,6 +117,10 @@ struct RingOut {
     poly: usize,
     is_exterior: Option<bool>,
     enclosing: Option<Option<usize>>,
+    /// set while isExteriorRing (enclosing_ring) is running on this ring: a call on it again never returns in
+    /// JavaScript, so it throws the RangeError
+    busy_ext: bool,
+    busy_enc: bool,
 }
 
 struct PolyOut {
@@ -1300,7 +1306,7 @@ impl Ctx {
             let s = self.geo.evs[e].segment;
             self.geo.segs[s].ring_out = idx;
         }
-        self.rings_out.push(RingOut { events, poly: NIL, is_exterior: None, enclosing: None });
+        self.rings_out.push(RingOut { events, poly: NIL, is_exterior: None, enclosing: None, busy_ext: false, busy_enc: false });
         idx
     }
 
@@ -1385,13 +1391,24 @@ impl Ctx {
         if let Some(e) = self.rings_out[r].is_exterior {
             return Ok(e);
         }
-        let enclosing = self.enclosing_ring(r)?;
-        let v = match enclosing {
-            Some(e) => !self.is_exterior_ring(e)?,
-            None => true,
-        };
+        if self.rings_out[r].busy_ext {
+            return Err(RANGE_STACK.to_string());
+        }
+        self.rings_out[r].busy_ext = true;
+        let v = self.exterior_of_enclosing(r);
+        self.rings_out[r].busy_ext = false;
+        let v = v?;
         self.rings_out[r].is_exterior = Some(v);
         Ok(v)
+    }
+
+    /// The part of isExteriorRing after its cache check: the negation of the enclosing ring's answer.
+    fn exterior_of_enclosing(&mut self, r: usize) -> Result<bool, String> {
+        let enclosing = self.enclosing_ring(r)?;
+        Ok(match enclosing {
+            Some(e) => !self.is_exterior_ring(e)?,
+            None => true,
+        })
     }
 
     /// RingOut.enclosingRing
@@ -1399,7 +1416,13 @@ impl Ctx {
         if let Some(e) = self.rings_out[r].enclosing {
             return Ok(e);
         }
-        let v = self.calc_enclosing(r)?;
+        if self.rings_out[r].busy_enc {
+            return Err(RANGE_STACK.to_string());
+        }
+        self.rings_out[r].busy_enc = true;
+        let v = self.calc_enclosing(r);
+        self.rings_out[r].busy_enc = false;
+        let v = v?;
         self.rings_out[r].enclosing = Some(v);
         Ok(v)
     }

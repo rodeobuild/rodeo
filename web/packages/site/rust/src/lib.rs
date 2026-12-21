@@ -12,7 +12,12 @@
 //! moon's sky at instants (moonTrack.ts, ops 2601 to 2603), module 28 the whole terrain chain (siteModelShapes'
 //! terrainChain, op 2801: the source, its crop, the edits and the outlines, one call), module 50 the redraw
 //! assembly of a site model (site_model_parts.rs: ops 5001 to 5006, the
-//! contour plan, the plan's bands, the 3D parts, the stripes, the figures and the contour lines).
+//! contour plan, the plan's bands, the 3D parts, the stripes, the figures and the contour lines), module 44 the surface's
+//! reads for the tools (surface_pick.rs: flowArrows op 4401, labelsAlong op 4402, surfaceElement op 4403), module 52 the
+//! import's ground (site_context.rs: the faces of a batch laid on the surface, op 5201, and keyhole, op 5202).
+//! Module 53 the aligned modifiers' heights and the surface's border rings (aligned_border.rs: ops 5301, 5302).
+//! Module 54 the geometry of an OpenStreetMap import (site_import.rs: polygonCentroid op 5401, stitchRings 5402,
+//! ringsWithHoles 5403).
 
 pub mod clip;
 pub mod daylight;
@@ -51,6 +56,12 @@ pub mod site_model_parts;
 pub mod soil_profile;
 pub mod sun_curves;
 pub mod tide_series;
+pub mod shadow_plan;
+pub mod sun_chart;
+pub mod sun_path;
+pub mod moon_cycle;
+pub mod moon_year;
+pub mod soil_column;
 pub mod stake_shapes;
 pub mod terrain;
 pub mod terrain_chain;
@@ -59,11 +70,22 @@ pub mod vegetation_shapes;
 pub mod wind_rose;
 pub mod climate_chart;
 pub mod ground_block;
+pub mod ground_hatch;
 pub mod daylight_frame;
 pub mod moon_calendar;
 pub mod moon_dome;
 pub mod section_frame;
 pub mod sun_section;
+pub mod tide_label;
+pub mod tide_shore;
+pub mod tide_extremes;
+pub mod section_line;
+pub mod surface_pick;
+pub mod ground_cache;
+pub mod site_context;
+pub mod aligned_border;
+pub mod grade_limits;
+pub mod site_import;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -73,6 +95,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
         0 => site_model::call(own, &input),
+        1 if own == 12 => grade_limits::call(&input),
+        1 if own >= 7 => section_line::call(own, &input),
         1 => grading::call(own, &input),
         2 => terrain::call(own, &input),
         3 => clip::call(own, &input),
@@ -118,6 +142,20 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         37 => moon_dome::call(own, &input),
         38 => section_frame::call(own, &input),
         39 => sun_section::call(own, &input),
+        40 => ground_hatch::call(own, &input),
+        41 => tide_label::call(own, &input),
+        42 => tide_shore::call(own, &input),
+        43 => tide_extremes::call(own, &input),
+        44 => surface_pick::call(own, &input),
+        45 => shadow_plan::call(own, &input),
+        46 => sun_chart::call(own, &input),
+        47 => sun_path::call(own, &input),
+        48 => moon_cycle::call(own, &input),
+        49 => moon_year::call(own, &input),
+        51 => soil_column::call(own, &input),
+        52 => site_context::call(own, &input),
+        53 => aligned_border::call(own, &input),
+        54 => site_import::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

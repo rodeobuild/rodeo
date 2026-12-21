@@ -5,7 +5,7 @@
 // and meshes come from chainExtrudeShapes.ts. The shapes selected stay where they are.
 
 import { attempt, setEditGroup } from "../commands.ts";
-import { chainPath, chainPlan, chainSections, chainSolids, type ChainDatum, type ChainOptions, type ChainProfile } from "@rodeo.build/geom/chainExtrudeShapes";
+import { chainPath, chainPlan, chainSections, chainSolids, liftedFaces, type ChainDatum, type ChainOptions, type ChainProfile } from "@rodeo.build/geom/chainExtrudeShapes";
 import { appContext, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../ext.ts";
 import { isDerivedId } from "../scene.ts";
 import { store } from "../state.ts";
@@ -163,8 +163,7 @@ function drawInto(s: EditSession, id: string): void {
     // addMeshes lifts them by the layer's elevation, and a plug-in object's drawing is lifted by it again when shown
     const base = s.doc.layers().find((l) => l.id === obj.layerId)?.elevation ?? 0;
     const meshOf = (tris: readonly number[], attrs: Partial<Attributes> | undefined): void => {
-      const faces: number[][] = [];
-      for (let i = 0; i + 8 < tris.length; i += 9) faces.push(tris.slice(i, i + 9).map((v, k) => (k % 3 === 2 ? v - base : v)));
+      const faces = liftedFaces(tris, base);
       if (faces.length) ids.push(...s.addMeshes(obj.layerId, [faces], obj.classIndex, attrs));
     };
     meshOf(solids.continuous, data.continuousAttrs);

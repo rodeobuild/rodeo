@@ -91,13 +91,13 @@ const utf16 = (s: string, be: boolean): Uint8Array => {
 /** each file as a whole read: every op that takes it */
 function compareFile(label: string, name: string, file: Uint8Array): void {
   compare(`${label} readWorksheetFile`, OP.readWorksheetFile, [name, file], () => T.readWorksheetFile(name, file));
-  compare(`${label} decodeText`, OP.decodeText, [file], () => T.decodeText(file));
+  compare(`${label} decodeText`, OP.decodeText, [file], () => T.decodeTextTs(file));
   if (file.length > 2 && file[0] === 0x50 && file[1] === 0x4b) compare(`${label} readXlsx`, OP.readXlsx, [file], () => T.readXlsx(file));
 }
 
 /** the text of a file, read as it reads one: the ops that take text */
 function compareText(label: string, text: string, seps: string[]): void {
-  compare(`${label} csvSeparator`, OP.csvSeparator, [text], () => T.csvSeparator(text));
+  compare(`${label} csvSeparator`, OP.csvSeparator, [text], () => T.csvSeparatorTs(text));
   for (const sep of seps) compare(`${label} parseDelimited ${JSON.stringify(sep)}`, OP.parseDelimited, [text, sep], () => T.parseDelimited(text, sep));
   compare(`${label} parseDif`, OP.parseDif, [text], () => T.parseDif(text));
   compare(`${label} readSylk`, OP.readSylk, [text], () => T.readSylk(text));
@@ -216,7 +216,7 @@ for (let k = 0; k < 1500 * TEXT_ROUNDS; k++) {
   const file = damage(textBytes(text));
   const name = pick(NAMES);
   compareFile(`text ${k}`, name, file);
-  compareText(`text ${k}`, T.decodeText(file), ["\t", ",", ";"]);
+  compareText(`text ${k}`, T.decodeTextTs(file), ["\t", ",", ";"]);
 }
 check(!firstDiff, `${(1500 * TEXT_ROUNDS).toLocaleString("en")} made-up text files, whole, cut and changed, read the same${firstDiff ? `: ${firstDiff}` : ""}`);
 firstDiff = "";

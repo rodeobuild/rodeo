@@ -11,7 +11,7 @@ import type { ShopPiece } from "@rodeo.build/stage/showTypes";
 import { lengthText } from "../stageTool.ts";
 import { writeShow } from "../show.ts";
 import { csvOf, csvText, dataTable, downloadText, noteLine, openPanel, tabs, type Column, type OpenPanel } from "../ui.ts";
-import { costOf, cutStock, nestSheets, type CutPiece, type CutResult, type NestRect, type Placed, type Stick } from "./cutlist.ts";
+import { costOf, cutListOf, type CutList, type CutPiece, type CutResult, type NestRect, type Placed, type Stick } from "./cutlist.ts";
 import { flatParts, isFlat, platformParts, type ShopPart } from "./flats.ts";
 import { removePieceIn, setCountIn, shopPieces, shopPrices, shopSpecs, PRICES_KEY } from "./pieces.ts";
 import { svgUrl, xmlEscape } from "./modelBox.ts";
@@ -53,8 +53,12 @@ function rowsOf(): Row[] {
   return out;
 }
 
-/** The stock parts (no width: solid stock) packed into the sticks the lengths in the window make. */
-function lumberOf(rows: readonly Row[]): { result: CutResult; stocks: number[]; kerfMm: number } {
+/**
+ * The window's cut list from one call of cutListOf (stage module 52): the stock parts packed into the sticks the
+ * lengths make, and, with `withSheet`, the sheet parts nested on the sheet size (null when that size doesn't read).
+ * The costs are left for costOf, which the cost tab asks once.
+ */
+function cutOf(rows: readonly Row[], withSheet: boolean): { list: CutList; stocks: number[]; kerfMm: number; W: number | null; H: number | null } {
   const stocks = inputs.stocks
     .split(/[,;]/)
     .map((t) => mmOf(t))
@@ -63,20 +67,31 @@ function lumberOf(rows: readonly Row[]): { result: CutResult; stocks: number[]; 
   const pieces: CutPiece[] = rows
     .filter((r) => r.part.widthMm === undefined)
     .map((r) => ({ mark: r.mark, material: r.part.material, lengthMm: r.part.lengthMm, qty: r.qty }));
-  return { result: cutStock(pieces, stocks, kerfMm), stocks, kerfMm };
+  const W = mmOf(inputs.sheetWidth);
+  const H = mmOf(inputs.sheetLength);
+  let sheet: { rects: NestRect[]; widthMm: number; heightMm: number } | null = null;
+  if (withSheet && W !== null && H !== null) {
+    const rects: NestRect[] = [];
+    for (const r of rows) {
+      if (r.part.widthMm === undefined) continue;
+      for (let i = 0; i < r.qty; i++) rects.push({ mark: r.qty > 1 ? `${r.mark}.${i + 1}` : r.mark, widthMm: r.part.widthMm, heightMm: r.part.lengthMm });
+    }
+    sheet = { rects, widthMm: W, heightMm: H };
+  }
+  return { list: cutListOf(pieces, stocks, kerfMm, sheet, []), stocks, kerfMm, W, H };
+}
+
+/** The stock parts (no width: solid stock) packed into the sticks the lengths in the window make. */
+function lumberOf(rows: readonly Row[]): { result: CutResult; stocks: number[]; kerfMm: number } {
+  const { list, stocks, kerfMm } = cutOf(rows, false);
+  return { result: list.cut, stocks, kerfMm };
 }
 
 /** The sheet parts (with a width) nested on the sheet size in the window. Null when that size doesn't read. */
-function sheetsOf(rows: readonly Row[], kerfMm: number): { nest: ReturnType<typeof nestSheets>; W: number; H: number } | null {
-  const W = mmOf(inputs.sheetWidth);
-  const H = mmOf(inputs.sheetLength);
-  if (W === null || H === null) return null;
-  const rects: NestRect[] = [];
-  for (const r of rows) {
-    if (r.part.widthMm === undefined) continue;
-    for (let i = 0; i < r.qty; i++) rects.push({ mark: r.qty > 1 ? `${r.mark}.${i + 1}` : r.mark, widthMm: r.part.widthMm, heightMm: r.part.lengthMm });
-  }
-  return { nest: nestSheets(rects, W, H, kerfMm), W, H };
+function sheetsOf(rows: readonly Row[]): { nest: NonNullable<CutList["nest"]>; W: number; H: number } | null {
+  const { list, W, H } = cutOf(rows, true);
+  if (W === null || H === null || list.nest === null) return null;
+  return { nest: list.nest, W, H };
 }
 
 const stickCsv = (sticks: readonly Stick[]) =>
@@ -258,8 +273,7 @@ function sheetsTab(): HTMLElement {
   const out = h("div", { cls: "shop-results" });
   const draw = (): void => {
     const rows = rowsOf();
-    const kerfMm = mmOf(inputs.kerf, true) ?? 0;
-    const sheets = sheetsOf(rows, kerfMm);
+    const sheets = sheetsOf(rows);
     if (!sheets) {
       out.replaceChildren(noteLine("Enter the sheet's size, such as 1219 mm by 2438 mm.", "th-bad"));
       return;
@@ -297,8 +311,8 @@ function sheetsTab(): HTMLElement {
   );
   draw();
   const csv = (): string => {
-    const sheets = sheetsOf(rowsOf(), mmOf(inputs.kerf, true) ?? 0);
-    const lines = sheets ? sheets.nest.sheets.flatMap((placed, i) => placed.map((p) => [i + 1, p.mark, lengthText(p.xMm), lengthText(p.yMm), lengthText(p.widthMm), lengthText(p.heightMm), p.turned ? "yes" : "no"])) : [];
+    const sheets = sheetsOf(rowsOf());
+    const lines =sheets ? sheets.nest.sheets.flatMap((placed, i) => placed.map((p) => [i + 1, p.mark, lengthText(p.xMm), lengthText(p.yMm), lengthText(p.widthMm), lengthText(p.heightMm), p.turned ? "yes" : "no"])) : [];
     return csvText(["Sheet", "Mark", "Across", "Up", "Width", "Length", "Turned"], lines);
   };
   return exportable(h("div", { cls: "shop-tab" }, bar, out), csv, "shop-sheets.csv");
@@ -313,17 +327,16 @@ interface CostRow {
 
 /** The stick lengths used (all materials together) and the sheets, each with its count and its price. */
 function costRows(): CostRow[] {
-  const rows = rowsOf();
   const prices = shopPrices();
-  const { result } = lumberOf(rows);
+  // the sticks and the sheets from the same cut list
+  const { list, W, H } = cutOf(rowsOf(), true);
   const byLength = new Map<number, number>();
-  for (const b of result.byLength) byLength.set(b.stockMm, (byLength.get(b.stockMm) ?? 0) + b.count);
+  for (const b of list.cut.byLength) byLength.set(b.stockMm, (byLength.get(b.stockMm) ?? 0) + b.count);
   const out: CostRow[] = [...byLength]
     .sort((a, b) => a[0] - b[0])
     .map(([mm, count]) => ({ key: `stick:${mm}`, item: `Stick ${lengthText(mm)}`, count, unit: prices[`stick:${mm}`] ?? 0 }));
-  const sheets = sheetsOf(rows, mmOf(inputs.kerf, true) ?? 0);
-  if (sheets && sheets.nest.sheets.length) {
-    out.push({ key: "sheet", item: `Sheet ${lengthText(sheets.W)} x ${lengthText(sheets.H)}`, count: sheets.nest.sheets.length, unit: prices.sheet ?? 0 });
+  if (W !== null && H !== null && list.nest && list.nest.sheets.length) {
+    out.push({ key: "sheet", item: `Sheet ${lengthText(W)} x ${lengthText(H)}`, count: list.nest.sheets.length, unit: prices.sheet ?? 0 });
   }
   return out;
 }

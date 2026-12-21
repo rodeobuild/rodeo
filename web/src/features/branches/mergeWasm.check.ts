@@ -30,6 +30,8 @@ const KEEP_OP = 1463;
 const compiled = await WebAssembly.compile(readFileSync(new URL("../../../packages/vwx/vwx.wasm", import.meta.url)));
 const setModule = async (on: boolean): Promise<void> => {
   await wasm.use(on ? compiled : null);
+  // the swap must have taken: a module that did not start would make the TypeScript side look like the module
+  if (wasm.inUse() !== on) throw new Error(`the module is ${on ? "not" : "still"} in use after the swap`);
 };
 await setModule(true);
 if (!wasm.inUse()) throw new Error("vwx.wasm did not start");
@@ -131,9 +133,15 @@ async function compareMerge(label: string, base: Uint8Array, ours: Uint8Array, t
   const want = await tsMerge(base, ours, theirs, choices);
   const direct = attempt(() => wasm.strict(MERGE_OP, [base, ours, theirs, [...choices]]));
   if (judge(`${label}: merge`, want, direct, damaged) && "value" in direct && "value" in want) counts.equal++;
+  // the routed merge is what the editor runs (mergeFlow): it must be the module's answer, not a quiet TypeScript one
   const routed = attempt(() => mergeDocuments(base, ours, theirs, choices));
   counts.routed++;
+  if (!wasm.inUse()) fail(`${label}: routed merge`, "the module is not in use");
   judge(`${label}: routed merge`, want, routed, damaged);
+  if ("value" in direct && "value" in routed) {
+    const d = differ(routed.value, direct.value);
+    if (d) fail(`${label}: routed merge against the module`, d);
+  }
   if ("value" in want) tally(want.value);
   return want;
 }

@@ -5,7 +5,7 @@
 // as the Path's corners are: edge n runs from corner n to the next corner.
 
 import type { Pt, RecordValue } from "@rodeo.build/vwx";
-import { buildRoof, eaveHeightFor, eaveTopFor, roofProblem, type EaveProfile, type Roof, type RoofSpec } from "@rodeo.build/building/roofShapes";
+import { buildRoof, eaveHeightFor, eaveTopFor, roofProblem, roofTopArea, type EaveProfile, type Roof, type RoofSpec } from "@rodeo.build/building/roofShapes";
 import { buildDormers, parseDormers, siteOf, type DormerBuild, type DormerRoof, type DormerSite } from "../dormers.ts";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, hidden, info, length, material, number, text, type BuildingKind, type Values } from "../kind.ts";
@@ -183,22 +183,6 @@ function setupOf(v: Values): Setup | string {
   return { raw, ring, ringEdge, spec };
 }
 
-/** The highest corner of `faces` at a corner of the roof's edge: the top of the eave. */
-function eaveTop(faces: readonly Face[], eaves: readonly Pt[]): number {
-  let top = -Infinity;
-  for (const f of faces)
-    for (let i = 0; i + 2 < f.length; i += 3) {
-      if (eaves.some((e) => Math.hypot(e.x - f[i], e.y - f[i + 1]) < 1e-3)) top = Math.max(top, f[i + 2]);
-    }
-  return top;
-}
-
-function highest(faces: readonly Face[]): number {
-  let top = -Infinity;
-  for (const f of faces) for (let i = 2; i < f.length; i += 3) top = Math.max(top, f[i]);
-  return top;
-}
-
 function sameList(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
@@ -222,22 +206,9 @@ function dormersFor(v: Values, s: Setup, bare: Roof): DormerBuild | string {
     tanOf: (e) => Math.tan(s.spec.slopes?.get(e) ?? s.spec.pitch),
     solid: bare.solid,
     plumb: s.spec.thickness / Math.cos(s.spec.pitch),
-    ridge: highest(bare.solid),
+    ridge: bare.highest,
   };
   return buildDormers(rows, sites, under);
-}
-
-/** The area of a planar face, in mm2. */
-function faceArea(f: Face): number {
-  const p = (i: number): number[] => [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
-  let n = [0, 0, 0];
-  const count = f.length / 3;
-  for (let i = 0; i < count; i++) {
-    const a = p(i);
-    const b = p((i + 1) % count);
-    n = [n[0] + (a[1] - b[1]) * (a[2] + b[2]), n[1] + (a[2] - b[2]) * (a[0] + b[0]), n[2] + (a[0] - b[0]) * (a[1] + b[1])];
-  }
-  return Math.hypot(n[0], n[1], n[2]) / 2;
 }
 
 export const roof: BuildingKind = {
@@ -332,11 +303,10 @@ export const roof: BuildingKind = {
     const dormerMaterial: Record<string, string> = { "Dormer Roof": covering, "Dormer Wall": v.text("DormerWallMat"), "Dormer Window": "Aluminium Black", "Dormer Glass": "Glass" };
     if (typeof dormers === "string") return { plan: [], solids: [] };
     for (const [role, faces] of Object.entries(dormers.parts)) if (faces.length) solids.push({ role, material: dormerMaterial[role], faces });
-    let dormerRoofArea = 0;
-    for (const f of dormers.roofTop) dormerRoofArea += faceArea(f);
+    const dormerRoofArea = roofTopArea(dormers.roofTop);
 
     // the fascia and gutter hang outside the eave edges, which are the edges that aren't gables
-    const top = eaveTop(bare.solid, eaves);
+    const top = bare.eaveTop;
     const eaveEdges = Array.from({ length: n }, (_, k) => k).filter((k) => !s.spec.gables.has(k));
     if (v.bool("Fascia") || v.bool("Gutter")) {
       const outer = (d: number): Pt[] => offsetRing(eaves, d);
@@ -383,7 +353,7 @@ export const roof: BuildingKind = {
       data: {
         RoofArea: ctx.area(bare.area + dormerRoofArea - (typeof dormers === "string" ? 0 : dormers.removedArea)),
         PlanArea: ctx.area(planArea),
-        RidgeHeight: ctx.len(highest(bare.solid)),
+        RidgeHeight: ctx.len(bare.highest),
         EaveHeight: ctx.len(eaveHeightFor(s.spec, pitch, s.spec.bearingHeight, s.spec.overhang)),
       },
     };

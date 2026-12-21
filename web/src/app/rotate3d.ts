@@ -8,6 +8,7 @@
 // rest stay as they are. One undo step.
 
 import type { BBox, Pt, Vec3 } from "@rodeo.build/vwx";
+import { pointsBox } from "@rodeo.build/vwx/pointsBox";
 import { attempt, selectionBounds } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
@@ -50,19 +51,12 @@ function selectionBox(scene: Scene): { lo: number[]; hi: number[] } | null {
   const doc = store.session?.doc;
   const ids = store.selection;
   if (!doc || !ids.size) return null;
-  const lo = [Infinity, Infinity, Infinity];
-  const hi = [-Infinity, -Infinity, -Infinity];
+  const shapes: Float32Array[] = [];
   for (const m of doc.model3d()) {
     if (!ids.has(m.objectId)) continue;
-    for (const pts of [m.triangles, m.edges]) {
-      for (let i = 0; i + 2 < pts.length; i += 3) {
-        for (let k = 0; k < 3; k++) {
-          lo[k] = Math.min(lo[k], pts[i + k]);
-          hi[k] = Math.max(hi[k], pts[i + k]);
-        }
-      }
-    }
+    shapes.push(m.triangles, m.edges);
   }
+  const { lo, hi } = pointsBox(shapes);
   if (lo[0] <= hi[0]) return { lo, hi };
   const box: BBox | null = selectionBounds(scene);
   const z = layerZ();

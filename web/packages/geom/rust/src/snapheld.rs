@@ -564,7 +564,76 @@ fn near_held(input: &Value, edges: bool) -> Result<Value, String> {
     })
 }
 
-/// Module 14's held operations (ops 1401 to 1409, own 1 to 9).
+/// One pointer move's snap in one call (op 1410, own 10). Input: [key, window (x0 y0 x1 y1), head (x, y, r, scale,
+/// from flag, from x, from y, want intersection, want nearest), flags (end on, mid on, centre on, want answer)].
+/// Output: [points, answer]. The points in the window as x, y, kind (skipped owners and kinds that are off left out);
+/// the answer is op 1404's for the head, with noPointHit set from those points as packEdgeHead does. The answer is
+/// empty when not wanted. -1 when key is not kept.
+fn gesture_held(input: &Value) -> Result<Value, String> {
+    let key = held_key(input)?;
+    let w = nums_at(input, 1, "the window")?;
+    if w.len() != 4 {
+        return Err("the window is four numbers".into());
+    }
+    let h = nums_at(input, 2, "the snap head")?;
+    if h.len() != 9 {
+        return Err("the snap head is nine numbers".into());
+    }
+    let flags = nums_at(input, 3, "the kinds and answer flag")?;
+    if flags.len() != 4 {
+        return Err("the kinds and answer flag are four numbers".into());
+    }
+    let on = [flags[0] != 0.0, flags[1] != 0.0, flags[2] != 0.0];
+    let want_answer = flags[3] != 0.0;
+    let answered = HELD.with(|cell| -> Result<Option<(Vec<f64>, Vec<f64>)>, String> {
+        let mut m = cell.borrow_mut();
+        let Some(g) = m.get_mut(&key) else {
+            return Ok(None);
+        };
+        let (px, py, r) = (h[0], h[1], h[2]);
+        let mut no_hit = true;
+        let picked = g.points.query(w[0], w[1], w[2], w[3]);
+        let stride = g.points.stride;
+        let mut pts = Vec::with_capacity(picked.len() * POINT_LEN);
+        for id in picked {
+            let i = id as usize;
+            if skipped(&g.skip, g.points.owner[i]) {
+                continue;
+            }
+            let base = stride * i;
+            let kind = g.points.geo[base + 2] as usize;
+            if kind > 2 || !on[kind] {
+                continue;
+            }
+            let (x, y) = (g.points.geo[base], g.points.geo[base + 1]);
+            pts.extend_from_slice(&[x, y, kind as f64]);
+            if js::hypot(&[x - px, y - py]) <= r {
+                no_hit = false;
+            }
+        }
+        if !want_answer {
+            return Ok(Some((pts, Vec::new())));
+        }
+        let head = vec![px, py, r, h[3], h[4], h[5], h[6], h[7], h[8], if no_hit { 1.0 } else { 0.0 }];
+        let picked = g.edges.query(px - r, py - r, px + r, py + r);
+        let mut geo = Vec::with_capacity(picked.len() * EDGE_LEN);
+        for id in picked {
+            let i = id as usize;
+            if skipped(&g.skip, g.edges.owner[i]) {
+                continue;
+            }
+            geo.extend_from_slice(&g.edges.geo[EDGE_LEN * i..EDGE_LEN * i + EDGE_LEN]);
+        }
+        let answer = edge_snap_of(&head, &geo)?;
+        Ok(Some((pts, answer)))
+    })?;
+    Ok(match answered {
+        None => Value::Num(-1.0),
+        Some((pts, answer)) => Value::Arr(vec![Value::Nums(pts), Value::Nums(answer)]),
+    })
+}
+
+/// Module 14's held operations (ops 1401 to 1410, own 1 to 10).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         1 => new_held(input),
@@ -576,6 +645,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         7 => near_held(input, true),
         8 => items_held(input),
         9 => reset_held(input),
+        10 => gesture_held(input),
         _ => Err(format!("no operation {}", 1400 + own)),
     }
 }

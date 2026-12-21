@@ -9,7 +9,7 @@ use crate::pack::{add, box_of, boxes_meet, cross, crossing_of, dot, length, near
 use crate::solid::stitched;
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
-use rodeo_format::Value;
+use rodeo_format::{Key, Value};
 use std::collections::HashSet;
 
 /// how far apart two faces' normals can be and still count as one smooth surface: cos(20°)
@@ -584,6 +584,58 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 }
             }
             Ok(Value::Nums(out))
+        }
+        7 => {
+            // 707 circlePoints(centre, radius, axis, n): the circle's n points, x y z each, flat (circlePoints in TypeScript)
+            let c = f64s(&input, 0, "the centre")?;
+            let radius = num(&input, 1, "the radius")?;
+            let a = f64s(&input, 2, "the axis")?;
+            let n = num(&input, 3, "the step count")?;
+            if !finite(&c) || !finite(&a) || !radius.is_finite() || !n.is_finite() || n < 0.0 {
+                return Err(to_typescript("a number that is not finite"));
+            }
+            let centre: V3 = [c[0], c[1], c[2]];
+            let axis: V3 = [a[0], a[1], a[2]];
+            let u = unit(cross(axis, if axis[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] }));
+            let v = cross(axis, u);
+            let steps = n as usize;
+            let mut out: Vec<f64> = Vec::with_capacity(3 * steps);
+            for i in 0..steps {
+                let t = (2.0 * std::f64::consts::PI * (i as f64)) / n;
+                let p = add(centre, add(scale(u, radius * js::cos(t)), scale(v, radius * js::sin(t))));
+                out.extend_from_slice(&p);
+            }
+            Ok(Value::Nums(out))
+        }
+        8 => {
+            // 708 surfaceData(flat triangles): the welded points, the triangles on them, each face's normal, the triangles
+            // at each point (flat, with a count per point), and the size. Output { points, triangles, normals, atPoint,
+            // counts, size } (surfaceDataTs in analysisShapes.ts).
+            let tris = f64s(&input, 0, "the triangles")?;
+            let (_tol, points, triangles) = stitched(&tris)?;
+            let mut at_point: Vec<Vec<f64>> = vec![Vec::new(); points.len()];
+            let mut normals: Vec<f64> = Vec::with_capacity(3 * triangles.len());
+            for (i, t) in triangles.iter().enumerate() {
+                for &v in t {
+                    at_point[v].push(i as f64);
+                }
+                let n = unit(cross(sub(points[t[1]], points[t[0]]), sub(points[t[2]], points[t[0]])));
+                normals.extend_from_slice(&n);
+            }
+            let counts: Vec<f64> = at_point.iter().map(|l| l.len() as f64).collect();
+            let flat_points: Vec<f64> = points.iter().flat_map(|p| *p).collect();
+            let flat_triangles: Vec<f64> = triangles.iter().flat_map(|t| [t[0] as f64, t[1] as f64, t[2] as f64]).collect();
+            let flat_at: Vec<f64> = at_point.into_iter().flatten().collect();
+            let b = box_of(&points);
+            let size = js::max_of(&[b[3] - b[0], b[4] - b[1], b[5] - b[2], 1.0]);
+            Ok(Value::Obj(vec![
+                (Key::from("points"), Value::Nums(flat_points)),
+                (Key::from("triangles"), Value::Nums(flat_triangles)),
+                (Key::from("normals"), Value::Nums(normals)),
+                (Key::from("atPoint"), Value::Nums(flat_at)),
+                (Key::from("counts"), Value::Nums(counts)),
+                (Key::from("size"), Value::Num(size)),
+            ]))
         }
         // 751 and 752: meshSolid.ts (mesh_solid.rs), in the same module's numbers
         51 | 52 => crate::mesh_solid::call(own, input),

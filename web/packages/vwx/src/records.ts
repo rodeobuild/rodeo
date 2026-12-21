@@ -163,6 +163,70 @@ export class RecChunk {
 /** The chunk head of each chunk array (keyed by the array, so a list that keeps a chunk keeps its head). */
 const chunkHeads = new WeakMap<readonly Rec[], RecChunk>();
 
+/**
+ * Bumped whenever a record's type changes (rekey finds it changed). A flat type array (typesOf) is only read while this is
+ * unchanged, so it never answers with a type a record no longer has.
+ */
+let kindRevision = 0;
+
+/** A list's flat types, once it has been scanned by type twice (the first scan reads the records as they are). */
+const typeArrays = new WeakMap<Chunked<Rec>, { rev: number; scans: number; types: Uint8Array | null }>();
+
+/**
+ * The types of a record list's records, by index, as one flat array (`types[i] === list.get(i).type`). A Chunked list
+ * never changes, so the array is kept per list and rebuilt only after a record's type changed (kindRevision). Built on the
+ * second scan of a list, so a list read once costs no more than it did.
+ */
+export function typesOf(list: Chunked<Rec>): Uint8Array | null {
+  let e = typeArrays.get(list);
+  if (!e || e.rev !== kindRevision) {
+    e = { rev: kindRevision, scans: 0, types: null };
+    typeArrays.set(list, e);
+  }
+  if (e.types) return e.types;
+  e.scans++;
+  if (e.scans < 2) return null;
+  const types = new Uint8Array(list.length);
+  let at = 0;
+  for (const c of list.chunkArrays()) for (let j = 0; j < c.length; j++) types[at++] = c[j]!.type;
+  e.types = types;
+  return types;
+}
+
+/**
+ * The first record of `list` whose type is `type` and that `pred` (if given) is true of, as `list.find` would give it
+ * (in list order). Reads the flat type array once the list has been scanned by type before.
+ */
+export function findRecOfType(list: Chunked<Rec>, type: number, pred?: (r: Rec) => unknown): Rec | undefined {
+  const types = typesOf(list);
+  if (types === null) return list.find((r) => r.type === type && (!pred || pred(r)));
+  let at = 0;
+  for (const c of list.chunkArrays()) {
+    for (let j = 0; j < c.length; j++, at++) {
+      if (types[at] !== type) continue;
+      const r = c[j]!;
+      if (!pred || pred(r)) return r;
+    }
+  }
+  return undefined;
+}
+
+/** The records of `list` whose type is `type` and that `pred` (if given) is true of, in list order (as list.filter would give them). */
+export function filterRecsOfType(list: Chunked<Rec>, type: number, pred?: (r: Rec) => unknown): Rec[] {
+  const types = typesOf(list);
+  if (types === null) return list.filter((r) => r.type === type && (!pred || pred(r)));
+  const out: Rec[] = [];
+  let at = 0;
+  for (const c of list.chunkArrays()) {
+    for (let j = 0; j < c.length; j++, at++) {
+      if (types[at] !== type) continue;
+      const r = c[j]!;
+      if (!pred || pred(r)) out.push(r);
+    }
+  }
+  return out;
+}
+
 export class Rec {
   data: Uint8Array;
   /** the chunk the record is in, in the list adopted last (adoptList), or null: its index is `pos` */
@@ -193,13 +257,15 @@ export class Rec {
     this.kind = data[0x19];
   }
 
-  /** Reads the owner and type again from `data` (see ownerLo). */
+  /** Reads the owner and type again from `data` (see ownerLo). A changed type bumps kindRevision (see typesOf). */
   rekey(): void {
     const d = this.data;
     this.keyed = d;
     this.ownerLo = u32(d, 0x26);
     this.ownerHi = u32(d, 0x2a);
-    this.kind = d[0x19];
+    const kind = d[0x19];
+    if (kind !== this.kind) kindRevision++;
+    this.kind = kind;
   }
 
   /**

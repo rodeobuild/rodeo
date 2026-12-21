@@ -13,6 +13,8 @@ import { fontOf, selectedTexts } from "./textMenu.ts";
 import { paintText } from "./textPaint.ts";
 import { toast } from "./toast.ts";
 import { traceOutlines } from "@rodeo.build/raster/trace";
+import { inkMask } from "@rodeo.build/psd/ink";
+import { withWasm } from "./formatWasm.ts";
 
 /** pixels to the em the characters are drawn at to be traced */
 const PX_PER_EM = 256;
@@ -46,6 +48,7 @@ function traceText(o: ObjectInfo): NewShape[] {
  * of ink. `size` is the text size, which sets how finely it is drawn and the room left round the box.
  */
 export function traceDrawn(box: BBox, size: number, paint: (ctx: CanvasRenderingContext2D) => void): NewShape[] {
+  void withWasm(import("@rodeo.build/psd/wasm"), "psd");
   // room round the box for overhanging italics, accents and underlines
   const pad = size;
   const x0 = box.x0 - pad;
@@ -63,8 +66,8 @@ export function traceDrawn(box: BBox, size: number, paint: (ctx: CanvasRendering
   ctx.fillStyle = "#000";
   paint(ctx);
   const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-  const ink = new Uint8Array(canvas.width * canvas.height);
-  for (let i = 0; i < ink.length; i++) ink[i] = rgba[i * 4 + 3] >= 128 ? 1 : 0;
+  // the ink threshold runs in psd.wasm once it is started (the TypeScript does it until then)
+  const ink = inkMask(rgba);
   const world = (p: Pt): Pt => ({ x: x0 + p.x / k, y: y1 - p.y / k });
   return traceOutlines({ width: canvas.width, height: canvas.height, ink }, TOLERANCE, MIN_AREA)
     .filter((patch) => patch.outer.length >= 3)

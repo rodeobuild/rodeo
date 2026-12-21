@@ -5,6 +5,8 @@
 // Blender) sends only the objects that did. Pure: no DOM, so check.ts runs it under Node.
 
 import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx";
+// the digest's hash runs in psd.wasm (hash.ts, operation 16): psd has no dependents, so the module rebuilds nothing else
+import { hashWords } from "@rodeo.build/psd/hash";
 
 /** The model as the 3D view shows it: its meshes and the design layers it shows them on (null: every visible design layer). */
 export interface ShownModel {
@@ -62,19 +64,6 @@ function byObject(model: ShownModel): Map<string, Mesh3D[]> {
 
 // a part's digest, kept for as long as the model keeps the mesh (model3d keeps an untouched object's meshes)
 const partDigests = new WeakMap<Mesh3D, string>();
-
-/** Two 32-bit hashes of `words`, as base-36 text. */
-function hashWords(words: Uint32Array, seed: number): string {
-  let a = 0x811c9dc5 ^ seed;
-  let b = Math.imul(0x9747b28c ^ words.length, 0x5bd1e995) ^ seed;
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i];
-    a = Math.imul(a ^ w, 0x01000193);
-    b = Math.imul(b ^ w, 0x5bd1e995);
-    b ^= b >>> 13;
-  }
-  return (a >>> 0).toString(36) + "." + (b >>> 0).toString(36);
-}
 
 function textWords(s: string): Uint32Array {
   const out = new Uint32Array(s.length);

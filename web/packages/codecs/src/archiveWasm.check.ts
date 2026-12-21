@@ -17,8 +17,8 @@ import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { differ, NO_WASM } from "@rodeo.build/format";
 import { crc32 } from "./bytes.ts";
-import { isCompoundFile, readCompoundFile } from "./cfb.ts";
-import { encodeParts, joinParts } from "./parts.ts";
+import { isCompoundFile, readCompoundFileTs } from "./cfb.ts";
+import { encodePartsTs, joinParts } from "./parts.ts";
 import * as routed from "./index.ts";
 import { stepString } from "./step21.ts";
 import { unzip } from "./unzip.ts";
@@ -146,7 +146,7 @@ function unzipRouted(bytes: Uint8Array): unknown[] {
 }
 /** cfb.ts's Map as the array codecs.wasm gives */
 function cfbTs(bytes: Uint8Array): unknown[] {
-  const streams = readCompoundFile(bytes);
+  const streams = readCompoundFileTs(bytes);
   return [...streams].map(([name, thunk]) => {
     try {
       return [name, thunk()];
@@ -719,7 +719,7 @@ const unzipTimes: [string, number, number, number][] = [];
     const sep = pick(["\n", "", ", ", "\r\n"]);
     cmp("joinParts", () => wasm.strict(1300, [lines, sep]), () => joinParts(lines, sep), () => JSON.stringify([lines, sep]));
     cmp("joinParts", () => wasm.strict(1300, [lines, undefined]), () => joinParts(lines), () => JSON.stringify(lines));
-    cmp("encodeParts", () => call1(1301, lines), () => encodeParts(lines), () => JSON.stringify(lines));
+    cmp("encodeParts", () => call1(1301, lines), () => encodePartsTs(lines), () => JSON.stringify(lines));
   }
   report("stepString", "stepString on random strings (emoji, quotes, backslashes, controls)");
   report("joinParts", "joinParts on random lines (with and without a separator)");
@@ -812,7 +812,7 @@ check(!wasm.inUse(), "with wasm.use(null), no module is in use");
   check(differ(unzipTs(rz), unzipTs(tz)) === "" && rz.length === tz.length, "with no module, index.ts's zipFiles gives the same archive (compared entry by entry)");
   check(differ(routed.stepString("a'bé"), stepString("a'bé")) === "", "with no module, index.ts's stepString gives the TypeScript's text");
   check(differ(routed.joinParts(lines, "\n"), joinParts(lines, "\n")) === "", "with no module, index.ts's joinParts gives the TypeScript's pieces");
-  check(differ(routed.encodeParts(lines), encodeParts(lines)) === "", "with no module, index.ts's encodeParts gives the TypeScript's bytes");
+  check(differ(routed.encodeParts(lines), encodePartsTs(lines)) === "", "with no module, index.ts's encodeParts gives the TypeScript's bytes");
 }
 
 

@@ -464,6 +464,30 @@ export interface ItemMapper {
   placeFaces(tris: ArrayLike<number>, cell: ArrayCell): number[];
 }
 
+/**
+ * placeFaces for every cell of the layout in one call (op 916): the item's copies in cell order, each the length of its
+ * flat triangle list (whole points). Routed to the module; the per-cell walk is placeFacesCopiesTs.
+ */
+export function placeFacesCopies(base: BaseSurface, layout: ArrayLayout, box: ItemBox, o: ArrayOptions, tris: ArrayLike<number>): number[][] {
+  const out = wasm.call(916, [
+    ...baseWire(base),
+    Float64Array.from(tris),
+    Float64Array.from(layout.cells.flatMap((c) => [c.at[0], c.at[1]])),
+    Float64Array.from([box.x0, box.y0, box.z0, box.x1, box.y1]),
+    Float64Array.from([layout.sizeX, layout.sizeY, o.scaleZ ? 1 : 0, o.rotation, o.flip ? 1 : 0]),
+  ]);
+  if (out === NO_WASM) return placeFacesCopiesTs(base, layout, box, o, tris);
+  const n = Math.floor(tris.length / 3) * 3;
+  const flat = out as ArrayLike<number>;
+  return layout.cells.map((_, c) => Array.from(Array.prototype.slice.call(flat, c * n, (c + 1) * n) as number[]));
+}
+
+/** placeFacesCopies in TypeScript alone: the fallback where the module is not in use, and what its check compares with. */
+export function placeFacesCopiesTs(base: BaseSurface, layout: ArrayLayout, box: ItemBox, o: ArrayOptions, tris: ArrayLike<number>): number[][] {
+  const mapper = itemMapper(base, layout, box, o);
+  return layout.cells.map((cell) => mapper.placeFaces(tris, cell));
+}
+
 /** Carries items' points onto cells of the array. */
 export function itemMapper(base: BaseSurface, layout: ArrayLayout, box: ItemBox, o: ArrayOptions): ItemMapper {
   const [w, h] = [box.x1 - box.x0, box.y1 - box.y0];

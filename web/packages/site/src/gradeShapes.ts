@@ -68,26 +68,55 @@ export const gradeFiguresTs = (e1: number, e2: number, length: number): GradeFig
 export const GRADE_DEFINITIONS = ["Percent", "Permille", "Run/Rise Ratio", "Rise/Run Ratio", "Angle"] as const;
 export type GradeDefinition = (typeof GRADE_DEFINITIONS)[number];
 
-/** A slope as it reads on the drawing. */
-export function slopeLabel(slope: number, definition: GradeDefinition, precision: number): string {
-  const fixed = (v: number): string => v.toFixed(precision);
-  if (definition === "Percent") return `${fixed(slope * 100)}%`;
-  if (definition === "Permille") return `${fixed(slope * 1000)}‰`;
-  if (definition === "Angle") return `${fixed((Math.atan(slope) * 180) / Math.PI)}°`;
-  if (!(slope > 0)) return "Level";
-  return definition === "Run/Rise Ratio" ? `${fixed(1 / slope)}:1` : `1:${fixed(1 / slope)}`;
+/**
+ * The number of a slope in one of its units, written to `precision` places (toFixed): mode 0 a percent, 1 a permille,
+ * 2 an angle in degrees, 3 a ratio 1 / slope (site.wasm, module 4, op 458, when in use).
+ */
+export function slopeText(mode: 0 | 1 | 2 | 3, slope: number, precision: number): string {
+  const out = wasm.call(458, [mode, slope, precision]);
+  return out !== NO_WASM ? (out as string) : slopeTextTs(mode, slope, precision);
 }
 
-/** Where on a line a point falls closest: how far along (0 to 1), there, and how far off. */
+/** slopeText in TypeScript: the body site.wasm answers to the bit (module 4, op 458). */
+export function slopeTextTs(mode: 0 | 1 | 2 | 3, slope: number, precision: number): string {
+  const fixed = (v: number): string => v.toFixed(precision);
+  if (mode === 0) return fixed(slope * 100);
+  if (mode === 1) return fixed(slope * 1000);
+  if (mode === 2) return fixed((Math.atan(slope) * 180) / Math.PI);
+  return fixed(1 / slope);
+}
+
+/** A slope as it reads on the drawing. */
+export function slopeLabel(slope: number, definition: GradeDefinition, precision: number): string {
+  if (definition === "Percent") return `${slopeText(0, slope, precision)}%`;
+  if (definition === "Permille") return `${slopeText(1, slope, precision)}‰`;
+  if (definition === "Angle") return `${slopeText(2, slope, precision)}°`;
+  if (!(slope > 0)) return "Level";
+  return definition === "Run/Rise Ratio" ? `${slopeText(3, slope, precision)}:1` : `1:${slopeText(3, slope, precision)}`;
+}
+
+/** Where on a line a point falls closest: how far along (0 to 1), there, and how far off (site.wasm, module 4, op 456, when in use). */
 export function closestOn(p: Pt, a: Pt, b: Pt): { readonly t: number; readonly at: Pt; readonly off: number } {
+  const out = wasm.call(456, [Float64Array.of(p.x, p.y, a.x, a.y, b.x, b.y)]);
+  return out !== NO_WASM ? (out as { t: number; at: Pt; off: number }) : closestOnTs(p, a, b);
+}
+
+/** closestOn in TypeScript: the body site.wasm answers to the bit (module 4, op 456). */
+export function closestOnTs(p: Pt, a: Pt, b: Pt): { readonly t: number; readonly at: Pt; readonly off: number } {
   const [dx, dy] = [b.x - a.x, b.y - a.y];
   const t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
   const at = { x: a.x + dx * t, y: a.y + dy * t };
   return { t, at, off: Math.hypot(p.x - at.x, p.y - at.y) };
 }
 
-/** Whether two lines cross, away from their ends. */
+/** Whether two lines cross, away from their ends (site.wasm, module 4, op 457, when in use). */
 export function linesCross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const out = wasm.call(457, [Float64Array.of(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y)]);
+  return out !== NO_WASM ? (out as boolean) : linesCrossTs(a, b, c, d);
+}
+
+/** linesCross in TypeScript: the body site.wasm answers to the bit (module 4, op 457). */
+export function linesCrossTs(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
   const turn = (p: Pt, q: Pt, r: Pt): number => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
   const near = 1e-6 * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y) + Math.abs(d.x - c.x) + Math.abs(d.y - c.y)) ** 2;
   const [t1, t2, t3, t4] = [turn(a, b, c), turn(a, b, d), turn(c, d, a), turn(c, d, b)];

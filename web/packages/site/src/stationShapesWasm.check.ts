@@ -9,7 +9,18 @@
 import { readFileSync } from "node:fs";
 import { filletArcs, type Pt, type Shape } from "@rodeo.build/vwx";
 import { wasm } from "./wasm.ts";
-import { truePath, truePathTs } from "./stationShapes.ts";
+import {
+  curvesOf,
+  curvesOfTs,
+  pathLength,
+  pathLengthTs,
+  stationSpots,
+  stationSpotsTs,
+  stationsAlong,
+  stationsAlongTs,
+  truePath,
+  truePathTs,
+} from "./stationShapes.ts";
 
 let failures = 0;
 let handed = 0;
@@ -169,6 +180,40 @@ function time(label: string, ts: () => unknown, routed: () => unknown, reps = 30
 }
 const timed = cases[cases.length - 1]!;
 time("truePath (closed square, four fillets)", () => truePathTs(timed), () => truePath(timed));
+
+// The station ops (2302 pathLength, 2303 stationSpots, 2304 stationsAlong, 2305 curvesOf) against their TypeScript bodies,
+// on the same made-up lines, with partial stations of several sizes; each valid case must be answered by the module.
+{
+  let stationCases = 0;
+  let curves = 0;
+  const partials = [0, 0, 1000, 7620, 2500.5];
+  for (const shape of cases) {
+    const pts = (shape as unknown as { points: Pt[] }).points;
+    const closed = !!shape.closed;
+    const partial = pick(partials);
+    const total = pathLengthTs(pts, closed);
+    const compare = (label: string, got: unknown, want: unknown): void => {
+      stationCases++;
+      check(same(got, want), `${label} (case ${stationCases})`);
+    };
+    compare("pathLength", pathLength(pts, closed), total);
+    compare("stationSpots", stationSpots(total, partial), stationSpotsTs(total, partial));
+    compare("stationsAlong", stationsAlong(pts, closed, partial), stationsAlongTs(pts, closed, partial));
+    const curvesModule = curvesOf(shape, truePath(shape));
+    compare("curvesOf", curvesModule, curvesOfTs(shape, truePath(shape)));
+    curves += curvesModule.length;
+  }
+  console.log(`station ops: ${stationCases} valid cases compared, ${curves} curves, failures so far ${failures}`);
+  check(stationCases >= 4000, "the station ops have at least 4000 valid cases");
+  const longLine: Pt[] = [
+    { x: 0, y: 0 },
+    { x: 300000, y: 0 },
+    { x: 300000, y: 120000 },
+  ];
+  time("stationsAlong (420 m, 100-foot stations)", () => stationsAlongTs(longLine, false, 0), () => stationsAlong(longLine, false, 0));
+  time("pathLength (3 points)", () => pathLengthTs(longLine, false), () => pathLength(longLine, false));
+  time("curvesOf (timed shape)", () => curvesOfTs(timed), () => curvesOf(timed));
+}
 
 console.log(`handed back by the module: ${handed} (the invalid cases only)`);
 if (failures === 0) console.log("all passed");

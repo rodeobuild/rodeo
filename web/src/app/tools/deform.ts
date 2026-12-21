@@ -5,7 +5,7 @@
 // comes back a mesh of many small faces (deformShapes.ts has the sums).
 
 import type { Vec3 } from "@rodeo.build/vwx";
-import { anyAcross, bendTooTight, deformed, deformedAround, farHeight, mappedLines, mapOf, pointsOf, sizeOfPoints, type Bend, type DeformSpec, type Frame } from "@rodeo.build/geom/deformShapes";
+import { anyAcross, bendTooTight, deformed, deformedAround, farHeight, mappedLinesOf, pointsOf, protractorRing, sizeOfPoints, twistFaceLow, type Bend, type DeformSpec, type Frame } from "@rodeo.build/geom/deformShapes";
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
@@ -107,10 +107,7 @@ function mapFor(value: number): DeformSpec | null {
       return { kind: "twist", frame, far: farHeight(allPoints(), frame), amount: value, symmetric: false };
     case "twistface": {
       if (!face) return null;
-      const { mesh } = face.face;
-      let low = 0;
-      for (const i of face.around) for (const v of mesh.triangles[i]) low = Math.min(low, dot(sub(mesh.points[v], center), normal));
-      return { kind: "twistFace", frame, far: low || -1, amount: value, symmetric: false };
+      return { kind: "twistFace", frame, far: twistFaceLow(face.face, face.around, center, normal) || -1, amount: value, symmetric: false };
     }
     case "taper":
       return { kind: "taper", frame, far: farHeight(allPoints(), frame), amount: value, symmetric: settings.symmetric };
@@ -337,12 +334,7 @@ let previewFrom: [Vec3, Vec3][] = [];
 /** A protractor: a ring on the plane, the axis through it and the lines from the centre. */
 function protractor(): number[] {
   const size = sizeOfPoints(allPoints()) / 3;
-  const across = anyAcross(normal);
-  const other = cross(normal, across);
-  const out: number[] = [];
-  const at = (a: number): Vec3 => [center[0] + (across[0] * Math.cos(a) + other[0] * Math.sin(a)) * size, center[1] + (across[1] * Math.cos(a) + other[1] * Math.sin(a)) * size, center[2] + (across[2] * Math.cos(a) + other[2] * Math.sin(a)) * size];
-  for (let i = 0; i < 48; i++) out.push(...at((i * Math.PI) / 24), ...at(((i + 1) * Math.PI) / 24));
-  out.push(center[0] - normal[0] * size, center[1] - normal[1] * size, center[2] - normal[2] * size, center[0] + normal[0] * size, center[1] + normal[1] * size, center[2] + normal[2] * size);
+  const out = protractorRing(center, normal, size);
   if (reference) out.push(...center, ...reference);
   if (pointer) out.push(...center, ...pointer);
   return out;
@@ -357,9 +349,8 @@ function drawLines(): void {
   if (chosen.length) {
     const value = step === 2 ? tracked : null;
     const spec = value !== null ? mapFor(value) : null;
-    const map = spec ? mapOf(spec) : null;
     const size = sizeOfPoints(allPoints());
-    lines.push(...mappedLines(previewFrom, map ?? ((p) => p), map ? size / 16 : Infinity));
+    lines.push(...mappedLinesOf(previewFrom, spec, spec ? size / 16 : Infinity));
   }
   v.setHighlightLines(lines.length ? lines : null);
 }

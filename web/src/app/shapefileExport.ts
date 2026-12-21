@@ -8,9 +8,8 @@
 // origin in the units chosen, or, for a drawing georeferenced in UTM or Pseudo-Mercator, as that
 // system's eastings and northings with a .prj naming it. Text, images, symbols, plug-in objects, walls and 3D objects are left out, and counted.
 
-import type { FieldKind, ObjectInfo, Pt, RecordValue, Shape } from "@rodeo.build/vwx";
-import { MODULE_MIN_FEATURES, projectionFile, shapefileSet, type DbfColumn } from "@rodeo.build/shapefile";
-import { arcPoint } from "@rodeo.build/vwx/bounds";
+import type { FieldKind, ObjectInfo, RecordValue, Shape } from "@rodeo.build/vwx";
+import { arcSamples, convertAll, distinctPoints, flatOf, MODULE_MIN_FEATURES, mergeRings, pointsOf, projectionFile, scaledPts, shapefileSet, type DbfColumn } from "@rodeo.build/shapefile";
 import { zipFiles } from "@rodeo.build/codecs";
 import type { DbfValue, ShapeGeometry } from "@rodeo.build/shapefile";
 import { h } from "./dom.ts";
@@ -18,8 +17,7 @@ import { withWasm } from "./formatWasm.ts";
 import { warmFormat } from "./formatWarm.ts";
 import { downloadBlob } from "./fileio.ts";
 import { documentGeoref } from "./georef.ts";
-import { eastNorth, systemName, utmZone, type Georef } from "@rodeo.build/site/geoShapes";
-import { pointInPolygon } from "@rodeo.build/geom/geom";
+import { eastNorthMany, systemName, utmZone, type Georef } from "@rodeo.build/site/geoShapes";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
@@ -54,7 +52,8 @@ export function featureOf(s: Shape): ShapeGeometry | null {
     case "rect":
     case "polygon":
     case "polyline": {
-      const pts = s.points.filter((p, i, a) => i === 0 || p.x !== a[i - 1].x || p.y !== a[i - 1].y);
+      // a point equal to the one before it is dropped (distinctPoints, in shapefile.wasm)
+      const pts = pointsOf(distinctPoints(flatOf(s.points)));
       if (s.closed && pts.length >= 3) return { kind: "polygon", polygons: [{ outer: pts, holes: [] }] };
       return pts.length >= 2 ? { kind: "line", parts: [pts] } : null;
     }
@@ -63,25 +62,13 @@ export function featureOf(s: Shape): ShapeGeometry | null {
       const sweep = s.sweepAngle;
       const full = Math.abs(sweep) >= 360;
       const n = Math.max(8, Math.ceil((Math.abs(sweep) / 360) * TURN_STEPS));
-      const pts: Pt[] = [];
-      for (let i = 0; i <= (full ? n - 1 : n); i++) pts.push(arcPoint(s.center, Math.abs(s.rx), Math.abs(s.ry), (s.startAngle ?? 0) + (sweep * i) / n));
+      // the arc's steps (arcSamples, in shapefile.wasm): arcPoint at each, as the editor samples it
+      const pts = pointsOf(arcSamples(s.center.x, s.center.y, Math.abs(s.rx), Math.abs(s.ry), s.startAngle ?? 0, sweep, n, full));
       return full ? { kind: "polygon", polygons: [{ outer: pts, holes: [] }] } : { kind: "line", parts: [pts] };
     }
     default:
       return null;
   }
-}
-
-/** The geometry scaled from millimetres to the unit. */
-function scaled(g: ShapeGeometry, mm: number): ShapeGeometry {
-  return mapped(g, (p) => ({ x: p.x / mm, y: p.y / mm }));
-}
-
-/** A geometry with every point put through `f`. */
-function mapped(g: ShapeGeometry, f: (p: Pt) => Pt): ShapeGeometry {
-  if (g.kind === "point") return { kind: "point", points: g.points.map(f) };
-  if (g.kind === "line") return { kind: "line", parts: g.parts.map((p) => p.map(f)) };
-  return { kind: "polygon", polygons: g.polygons.map((p) => ({ outer: p.outer.map(f), holes: p.holes.map((r) => r.map(f)) })) };
 }
 
 /** The EPSG code of the drawing's georeference when a .prj can name it (UTM on WGS 84, or Pseudo-Mercator); null for a local system. */
@@ -127,18 +114,8 @@ function mergedPolygons(leaves: readonly ObjectInfo[]): ShapeGeometry {
     const g = featureOf(l.shape!);
     return g?.kind === "polygon" ? g.polygons.map((p) => p.outer) : [];
   });
-  const area = (r: readonly Pt[]): number => Math.abs(r.reduce((a, p, i) => a + p.x * r[(i + 1) % r.length].y - r[(i + 1) % r.length].x * p.y, 0)) / 2;
-  const areas = rings.map(area);
-  // a larger ring holds a smaller one when most of the smaller one's corners lie inside it
-  const holds = (a: number, b: number): boolean => areas[a] > areas[b] && rings[b].filter((p) => pointInPolygon(p, rings[a])).length * 2 > rings[b].length;
-  const holders = rings.map((_, i) => rings.map((_, j) => j).filter((j) => j !== i && holds(j, i)));
-  const polygons = rings.map((outer, i) => ({ i, outer, holes: [] as Pt[][] })).filter((p) => holders[p.i].length % 2 === 0);
-  rings.forEach((ring, i) => {
-    if (holders[i].length % 2 === 0) return;
-    const owner = polygons.filter((p) => holders[i].includes(p.i)).sort((a, b) => areas[a.i] - areas[b.i])[0];
-    if (owner) owner.holes.push(ring);
-  });
-  return { kind: "polygon", polygons: polygons.map(({ outer, holes }) => ({ outer, holes })) };
+  // each outline with its holes, as indexes into the rings (mergeRings: the ring maths, in shapefile.wasm when in use)
+  return { kind: "polygon", polygons: mergeRings(rings).map(([outer, ...holes]) => ({ outer: rings[outer], holes: holes.map((h) => rings[h]) })) };
 }
 
 /**
@@ -277,8 +254,14 @@ export async function exportShapefileDialog(): Promise<void> {
     ...fields.map((f) => ({ name: f.name, kind: columnKind(f.kind) })),
   ];
   const groups = new Map<ShapeGeometry["kind"], { geometry: ShapeGeometry[]; rows: DbfValue[][] }>();
-  for (const { geometry, o, chain } of v.picked.features) {
-    const g = v.unit === "geo" && georef ? mapped(geometry, (p) => eastNorth(georef, p)) : scaled(geometry, UNITS[v.unit === "geo" ? 0 : v.unit].mm);
+  // every feature's points converted in one call (the unit's scale, or eastings and northings): the points cross together
+  const mm = UNITS[v.unit === "geo" ? 0 : v.unit].mm;
+  const converted = convertAll(
+    v.picked.features.map((f) => f.geometry),
+    v.unit === "geo" && georef ? (pts) => eastNorthMany(georef, pts) : (pts) => scaledPts(pts, mm),
+  );
+  for (const [k, { o, chain }] of v.picked.features.entries()) {
+    const g = converted[k]!;
     const set = groups.get(g.kind) ?? { geometry: [], rows: [] };
     let values: Map<string, RecordValue> | null = null;
     if (v.format !== null) {

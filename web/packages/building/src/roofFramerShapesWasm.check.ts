@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { frameRoof, rafterPlacesTs, roofFacesTs, roofLines, roofLinesTs, type RoofFramerSpec } from "./roofFramerShapes.ts";
+import { frameRoof, frameRoofTs, rafterPlacesTs, roofFacesTs, roofLines, roofLinesTs, type RoofFramerSpec } from "./roofFramerShapes.ts";
 
 const bytes = readFileSync(new URL("../building.wasm", import.meta.url));
 await wasm.use(bytes);
@@ -189,6 +189,11 @@ for (let k = 0; k < 40; k++) {
   const pitch = 0.1 + rand() * 1.1;
   const tris = k % 3 === 0 ? gable(rand, W, H, pitch, 100) : k % 3 === 1 ? hip(rand, W, H, pitch) : quads(rand, 3, W);
   for (const spec of specs) {
+    // the module's own answer (strict: a hand-off is counted, not compared) against the TypeScript body
+    const fromModule = viaWasm(204, [flatTris(tris), spec]);
+    const fromTs = frameRoofTs(flatTris(tris), spec);
+    agree(fromModule, fromTs, `frameRoof roof ${k * 5} (module against TypeScript)`);
+    // and the routed export, with the module in use and out of use
     const withModule = frameRoof(flatTris(tris), spec);
     await wasm.use(null);
     const withoutModule = frameRoof(flatTris(tris), spec);
@@ -218,6 +223,12 @@ for (let k = 0; k < 40; k++) {
   const tsLines = time(() => roofLinesTs(faces));
   const wasmLines = time(() => wasm.strict(203, [faces]));
   const tsPlaces = time(() => rafterPlacesTs(0, 9000, 45, 300, 500));
+  // frameRoof on the same roof with the framing spec the editor uses most: rafters, ridges, hips, purlins and plates
+  const frameSpec = specs[1]!;
+  const flatRoof = flatTris(tris);
+  const tsFrame = time(() => frameRoofTs(flatRoof, frameSpec));
+  const wasmFrame = time(() => wasm.strict(204, [flatRoof, frameSpec]));
+  console.log(`timing, frameRoof of the same roof: ${(tsFrame * 1000).toFixed(1)} µs TypeScript against ${(wasmFrame * 1000).toFixed(1)} µs module`);
   const wasmPlaces = time(() => wasm.strict(202, [0, 9000, 45, 300, 500]));
   console.log(`timing, a ${tris.length}-triangle roof: roofFaces ${(tsFaces * 1000).toFixed(1)} µs TypeScript against ${(wasmFaces * 1000).toFixed(1)} µs module; roofLines (${faces.length} faces) ${(tsLines * 1000).toFixed(1)} against ${(wasmLines * 1000).toFixed(1)}; rafterPlaces ${(tsPlaces * 1000).toFixed(2)} against ${(wasmPlaces * 1000).toFixed(2)}`);
 }

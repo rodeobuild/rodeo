@@ -4,10 +4,11 @@
 // (doorWindowShapes.ts). Faces are given z above the layer, so their z is lifted by the layer's elevation: addMeshes adds
 // that elevation back as it makes them, as massingModel does.
 
-import type { NewShape, Pt as PlanPt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
+import type { NewShape, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { MATERIALS } from "../features/building/materials.ts";
 import { DOOR_CONFIGS, WINDOW_CONFIGS, checkedDoor, checkedWindow, drawDoor, drawWindow, type Drawn, type PartRole, type PlanShape, type Solid } from "@rodeo.build/building/doorWindowShapes";
 import { DOOR_FIELDS, WINDOW_FIELDS, doorParams, windowParams, type FieldDefault } from "@rodeo.build/building/doorWindowFields";
+import { prism } from "@rodeo.build/building/kit";
 import type { PluginWidget } from "./ext.ts";
 import { startBuildingWasm } from "./buildingWasm.ts";
 
@@ -220,16 +221,7 @@ export function planShapesOf(drawn: Drawn): PartShape[] {
  * quadrilateral per side. Its z is lifted by `lift` (the layer's negated elevation).
  */
 export function prismFaces(s: Solid, lift = 0): number[][] {
-  const o = s.outline;
-  const n = o.length;
-  const at = (p: PlanPt, z: number): number[] => [p.x, p.y, z + lift];
-  const faces: number[][] = [o.slice().reverse().flatMap((p) => at(p, s.z0)), o.flatMap((p) => at(p, s.z1))];
-  for (let i = 0; i < n; i++) {
-    const a = o[i];
-    const b = o[(i + 1) % n];
-    faces.push([...at(a, s.z0), ...at(b, s.z0), ...at(b, s.z1), ...at(a, s.z1)]);
-  }
-  return faces;
+  return prism(s.outline, s.z0 + lift, s.z1 + lift).map((f) => Array.from(f));
 }
 
 /** the solids that have volume, each with its role, its faces and its material's colour (#rrggbb, or null for white) */

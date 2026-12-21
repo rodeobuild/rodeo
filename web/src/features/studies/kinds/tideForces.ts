@@ -5,12 +5,13 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { apsides, moonPhase, phaseEvents } from "@rodeo.build/astro/astro";
-import { arc, arcPoints, bounds, circle, fill, pen, polar, polygon, pt, text, textWidth, type Box, type Item } from "@rodeo.build/site/draw";
+import { arc, arcPoints, bounds, circle, fill, pen, polar, polygon, pt, text, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
 import { lunarMonthSweep, type BuildContext, type StudyKind, type Values } from "@rodeo.build/site/kind";
 import { arrow, clock, dateLabel, deg, finish, instant, localParts, sunDisc } from "@rodeo.build/site/kit";
 import { mix, type Style } from "@rodeo.build/site/style";
 import { tidalPull } from "@rodeo.build/astro/tide";
+import { placeLabel, type TideScene } from "@rodeo.build/site/studies/tideLabel";
 
 const RAD = Math.PI / 180;
 const DAY = 86_400_000;
@@ -56,87 +57,23 @@ function kmText(n: number): string {
   return String(Math.round(n / 100) * 100).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-/** What a picture has drawn so far, so that its labels can be placed clear of it. */
-interface Scene {
-  readonly c: Pt;
-  readonly re: number;
-  readonly R: number;
+/** What a picture has drawn so far, so that its labels can be placed clear of it (the placement is the package's). */
+interface Scene extends TideScene {
   readonly sea: (theta: number) => number;
   readonly sun: Pt;
   readonly moon: Pt;
   moonTip: Pt;
   sunTip: Pt;
   readonly items: Item[];
-  readonly discs: { readonly c: Pt; readonly r: number }[];
-  readonly segs: [Pt, Pt][];
-  readonly boxes: Box[];
-  /** points on the bulge outlines: labels keep off them, but they are not solid */
-  readonly dots: Pt[];
 }
 
-function insideSea(s: Scene, p: Pt): boolean {
-  const dx = p.x - s.c.x;
-  const dy = p.y - s.c.y;
-  const r = Math.hypot(dx, dy);
-  if (r < s.re) return true;
-  return r < s.sea((Math.atan2(dy, dx) / RAD));
-}
-
-/** The box a line of text takes, as draw.ts measures it. */
-function boxOf(str: string, size: number, at: Pt, align: "left" | "centre" | "right", valign: "top" | "middle" | "bottom"): Box {
-  const w = textWidth(str, size);
-  const h = size * 1.3;
-  const dx = align === "centre" ? -w / 2 : align === "right" ? -w : 0;
-  const dy = valign === "top" ? -h : valign === "middle" ? -h / 2 : 0;
-  return { x0: at.x + dx, y0: at.y + dy, x1: at.x + dx + w, y1: at.y + dy + h };
-}
-
-/** Whether a text box lies clear of the picture's discs, its pulls, the sea and the other texts. */
-function clearOf(s: Scene, b: Box): boolean {
-  const m = 0.4;
-  for (const o of s.boxes) if (b.x0 < o.x1 + m && o.x0 < b.x1 + m && b.y0 < o.y1 + m && o.y0 < b.y1 + m) return false;
-  for (const d of s.discs) {
-    const nx = Math.max(b.x0, Math.min(d.c.x, b.x1));
-    const ny = Math.max(b.y0, Math.min(d.c.y, b.y1));
-    if (Math.hypot(nx - d.c.x, ny - d.c.y) < d.r + m) return false;
-  }
-  const mx = (b.x0 + b.x1) / 2;
-  const my = (b.y0 + b.y1) / 2;
-  const probes: Pt[] = [pt(b.x0, b.y0), pt(b.x1, b.y0), pt(b.x0, b.y1), pt(b.x1, b.y1), pt(mx, b.y0), pt(mx, b.y1), pt(b.x0, my), pt(b.x1, my), pt(mx, my)];
-  if (probes.some((p) => insideSea(s, p))) return false;
-  for (const q of s.dots) if (q.x > b.x0 - m && q.x < b.x1 + m && q.y > b.y0 - m && q.y < b.y1 + m) return false;
-  for (const [a, c] of s.segs)
-    for (let i = 0; i <= 16; i++) {
-      const q = pt(a.x + ((c.x - a.x) * i) / 16, a.y + ((c.y - a.y) * i) / 16);
-      if (q.x > b.x0 - m && q.x < b.x1 + m && q.y > b.y0 - m && q.y < b.y1 + m) return false;
-    }
-  return true;
-}
-
-/**
- * A line of text `gap` mm out from `anchor`, turned to `prefer` degrees, at the first spot in turn
- * clear of the picture and the texts already placed; it reads away from the anchor. When no spot is
- * clear it is left out rather than set over something.
- */
+/** A line of text `gap` mm out from `anchor`, turned to `prefer` degrees, at the first spot clear of the picture and the texts
+ * already placed (placeLabel); it reads away from the anchor. When no spot is clear it is left out rather than set over something. */
 function label(s: Scene, str: string, size: number, color: string, anchor: Pt, prefer: number, gap: number): void {
-  const turns = [0, ...Array.from({ length: 9 }, (_, k) => [20 * (k + 1), -20 * (k + 1)]).flat()];
-  for (const extra of [0, 1.5, 3, 5.5, 8, 11, 15]) {
-    for (const o of turns) {
-      const beta = prefer + o;
-      const cb = Math.cos(beta * RAD);
-      const sb = Math.sin(beta * RAD);
-      const align = cb > 0.3 ? "left" : cb < -0.3 ? "right" : "centre";
-      const valign = sb > 0.3 ? "bottom" : sb < -0.3 ? "top" : "middle";
-      const d = gap + extra;
-      const at = pt(anchor.x + cb * d, anchor.y + sb * d);
-      const box = boxOf(str, size, at, align, valign);
-      if (clearOf(s, box)) {
-        s.items.push(text(at, str, size, color, { align, valign }));
-        s.boxes.push(box);
-        return;
-      }
-    }
-  }
+  const hit = placeLabel(s, str, size, anchor, prefer, gap);
+  if (!hit) return;
+  s.items.push(text(hit.at, str, size, color, { align: hit.align, valign: hit.valign }));
+  s.boxes.push(hit.box);
 }
 
 /** One picture: the sea, the Earth, the orbit, the sun and the moon at phase angle `a`, and the pulls as arrows. */
@@ -156,7 +93,7 @@ function picture(st: Style, c: Pt, U: number, a: number, M: number, S: number, o
   const sunC = at((o.sunAt ?? SUN_AT) * U, 0);
   const moonC = at(ORBIT * U, a);
   const items: Item[] = [];
-  const sc: Scene = { c, re, R, sea, sun: sunC, moon: moonC, moonTip: c, sunTip: c, items, discs: [], segs: [], boxes: [], dots: [] };
+  const sc: Scene = { c, re, R, M, S, a, sea, sun: sunC, moon: moonC, moonTip: c, sunTip: c, items, discs: [], segs: [], boxes: [], dots: [] };
 
   // the sea, then the moon's and the sun's own bulges over it, dashed
   items.push(polygon(outline(sea), { pen: pen(mix(st.pal.water, st.pal.ink, 0.35), 0.15 * w), fill: fill(st.pal.water, Math.min(1, 0.35 + 0.6 * st.fills)), smooth: true }));

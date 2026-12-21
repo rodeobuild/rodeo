@@ -55,6 +55,8 @@ struct LineOut {
 }
 
 const EPS: f64 = 1e-9;
+/// the up direction of a level member (geom's Z in roofFramerShapes.ts)
+const Z3: P3 = [0.0, 0.0, 1.0];
 /// how far a point may be off a plane or line and still be on it, mm
 const ON: f64 = 1.0;
 /// faces less steep than this (about 3 degrees) are flat, and steeper than about 85 degrees are walls
@@ -105,6 +107,11 @@ fn dot2(a: Pt, b: Pt) -> f64 {
 
 fn cross2(a: Pt, b: Pt) -> f64 {
     a.x * b.y - a.y * b.x
+}
+
+/// roofFramerShapes' at2: the plan point o + v·t.
+fn at2(o: Pt, v: Pt, t: f64) -> Pt {
+    Pt { x: o.x + v.x * t, y: o.y + v.y * t }
 }
 
 fn cmp_diff(diff: f64) -> Ordering {
@@ -462,6 +469,476 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let faces = list.iter().map(face_of).collect::<Result<Vec<Face>, String>>()?;
             Ok(Value::Arr(roof_lines(&faces).iter().map(line_value).collect()))
         }
+        // frameRoof(triangles, spec): the members, or the TypeScript's message as a string
+        4 => {
+            let t = num_list(input.at(0))?;
+            frame_roof(&t, input.at(1))
+        }
         _ => Err(format!("no roof framer operation {own}")),
     }
+}
+
+// ---- frameRoof (op 204): roofFramerShapes.ts's frameRoofTs, step for step, with its members' solids -----------------
+
+/// roofFramerShapes' clip: where the plan line o + t·v crosses `face`, as stretches of t, joined where they touch.
+fn clip(face: &Face, o: Pt, v: Pt) -> Vec<(f64, f64)> {
+    let mut spans: Vec<(f64, f64)> = Vec::new();
+    for tri in &face.tris {
+        let pts = [plan(tri[0]), plan(tri[1]), plan(tri[2])];
+        let mut t0 = f64::NEG_INFINITY;
+        let mut t1 = f64::INFINITY;
+        let mut k = 0;
+        while k < 3 && t0 <= t1 {
+            let p = pts[k];
+            let q = pts[(k + 1) % 3];
+            let e = Pt { x: q.x - p.x, y: q.y - p.y };
+            let c = cross2(e, Pt { x: o.x - p.x, y: o.y - p.y });
+            let m = cross2(e, v);
+            if m.abs() < EPS {
+                if c < -EPS {
+                    t0 = f64::INFINITY;
+                }
+            } else {
+                let t = -c / m;
+                if m > 0.0 {
+                    t0 = js::max(t0, t);
+                } else {
+                    t1 = js::min(t1, t);
+                }
+            }
+            k += 1;
+        }
+        if t1 - t0 > EPS {
+            spans.push((t0, t1));
+        }
+    }
+    js::sort_by(&mut spans, |p, q| p.0 - q.0);
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for s in spans {
+        match out.last_mut() {
+            Some(last) if s.0 <= last.1 + 0.5 => last.1 = js::max(last.1, s.1),
+            _ => out.push(s),
+        }
+    }
+    out
+}
+
+/// roofFramerShapes' reach: the face's extent along its eave, between its two farthest points that way.
+fn reach(face: &Face) -> (f64, f64) {
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    for tri in &face.tris {
+        for p in tri {
+            let s = dot2(face.along, plan(*p));
+            lo = js::min(lo, s);
+            hi = js::max(hi, s);
+        }
+    }
+    (lo, hi)
+}
+
+/// plumbOf: how much higher a face's underside is measured plumb (0 with no underside).
+fn plumb_of(face: &Face) -> f64 {
+    match &face.bottom {
+        Some(b) => (face.plane.d + b.d) / face.plane.n[2],
+        None => 0.0,
+    }
+}
+
+/// zOn: the height of `plane` over the plan point `p`.
+fn z_on(plane: &Plane, p: Pt) -> f64 {
+    (plane.d - plane.n[0] * p.x - plane.n[1] * p.y) / plane.n[2]
+}
+
+/// zAt: the height a member's reference face has over `p` on `face` (its bottom or its top surface).
+fn z_at(face: &Face, bottom: bool, p: Pt) -> f64 {
+    z_on(&face.plane, p) - if bottom { plumb_of(face) } else { 0.0 }
+}
+
+/// geom's unit (solids3d.ts): each part over Math.hypot, or over 1 when that is 0 or NaN.
+fn geom_unit(a: P3) -> P3 {
+    let n = js::hypot3(a[0], a[1], a[2]);
+    let n = if n == 0.0 || n.is_nan() { 1.0 } else { n };
+    [a[0] / n, a[1] / n, a[2] / n]
+}
+
+/// geom's sweep on a two-point path with `up` given (solids3d.ts sweepTs, not closed): the faces of a section swept
+/// along a box member, each face twelve numbers (four corners), then the two ends.
+fn sweep2(a: P3, b: P3, section: &[Pt], up: P3) -> Vec<Vec<f64>> {
+    let d = geom_unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+    let rings: Vec<Vec<P3>> = [a, b]
+        .iter()
+        .map(|p| {
+            let side = geom_unit(cross(d, up));
+            let across = cross(d, side);
+            section
+                .iter()
+                .map(|q| [p[0] + q.x * side[0] + q.y * across[0], p[1] + q.x * side[1] + q.y * across[1], p[2] + q.x * side[2] + q.y * across[2]])
+                .collect()
+        })
+        .collect();
+    let (r0, r1) = (&rings[0], &rings[1]);
+    let sides = section.len();
+    let mut faces: Vec<Vec<f64>> = Vec::with_capacity(sides + 2);
+    for j in 0..sides {
+        let k = (j + 1) % sides;
+        let mut f: Vec<f64> = Vec::with_capacity(12);
+        for p in [r0[j], r0[k], r1[k], r1[j]] {
+            f.extend_from_slice(&p);
+        }
+        faces.push(f);
+    }
+    faces.push(r0.iter().rev().flat_map(|p| p.iter().copied()).collect());
+    faces.push(r1.iter().flat_map(|p| p.iter().copied()).collect());
+    faces
+}
+
+/// roofFramerShapes' hull: the convex hull of the points, anticlockwise.
+fn hull(pts: &[Pt]) -> Vec<Pt> {
+    let mut s: Vec<Pt> = pts.to_vec();
+    js::sort_by(&mut s, |p, q| {
+        let d = p.x - q.x;
+        if d != 0.0 && !d.is_nan() {
+            d
+        } else {
+            p.y - q.y
+        }
+    });
+    let turn = |o: Pt, a: Pt, b: Pt| cross2(Pt { x: a.x - o.x, y: a.y - o.y }, Pt { x: b.x - o.x, y: b.y - o.y });
+    let half = |list: &[Pt]| -> Vec<Pt> {
+        let mut out: Vec<Pt> = Vec::new();
+        for &p in list {
+            while out.len() >= 2 && turn(out[out.len() - 2], out[out.len() - 1], p) <= 1e-9 {
+                out.pop();
+            }
+            out.push(p);
+        }
+        out.pop();
+        out
+    };
+    let mut rev = s.clone();
+    rev.reverse();
+    let mut h = half(&s);
+    h.extend(half(&rev));
+    h
+}
+
+/// A frameRoof member, as its TypeScript object has it.
+struct RoofMemberOut {
+    kind: &'static str,
+    a: P3,
+    b: P3,
+    up: P3,
+    width: f64,
+    height: f64,
+    outline: Vec<Pt>,
+    solid: Vec<Vec<f64>>,
+    length: f64,
+}
+
+/// roofFramerShapes' member: a box member, its top's middle line from `a` to `b`, `up` from its bottom to its top.
+fn member(kind: &'static str, a: P3, b: P3, up: P3, width: f64, height: f64) -> Option<RoofMemberOut> {
+    let length = norm(sub(b, a));
+    if length < 1.0 {
+        return None;
+    }
+    let w = width / 2.0;
+    let section = [Pt { x: -w, y: 0.0 }, Pt { x: w, y: 0.0 }, Pt { x: w, y: height }, Pt { x: -w, y: height }];
+    let solid = sweep2(a, b, &section, up);
+    let side = unit(cross(unit(sub(b, a)), up));
+    let mut corners: Vec<P3> = Vec::with_capacity(8);
+    for p in [a, b] {
+        for q in [add(p, scale(side, w)), add(p, scale(side, -w))] {
+            corners.push(q);
+            corners.push(sub(q, scale(up, height)));
+        }
+    }
+    let plan_pts: Vec<Pt> = corners.iter().map(|p| plan(*p)).collect();
+    Some(RoofMemberOut { kind, a, b, up, width, height, outline: hull(&plan_pts), solid, length })
+}
+
+fn member_value(m: &RoofMemberOut) -> Value {
+    Value::from(
+        Obj::new()
+            .set("kind", m.kind)
+            .set("line", Value::Arr(vec![p3_value(&m.a), p3_value(&m.b)]))
+            .set("up", p3_value(&m.up))
+            .set("width", m.width)
+            .set("height", m.height)
+            .set("outline", Value::Arr(m.outline.iter().map(pt_value).collect()))
+            .set("solid", Value::Arr(m.solid.iter().map(|f| Value::Arr(f.iter().map(|x| Value::Num(*x)).collect())).collect()))
+            .set("length", m.length),
+    )
+}
+
+/// JavaScript's ToLength for an Array.from length: NaN and negatives are 0; a count past a million goes to the TypeScript.
+fn to_len(x: f64) -> Result<usize, String> {
+    if !(x > 0.0) {
+        return Ok(0);
+    }
+    if !(x <= 1e6) {
+        return Err(to_typescript("too many purlin levels"));
+    }
+    Ok(x.floor() as usize)
+}
+
+/// A setting the TypeScript reads as a number: anything else (missing, not finite) is handed to the TypeScript.
+fn setting(v: &Value) -> Result<f64, String> {
+    v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| to_typescript("a roof setting is not a finite number"))
+}
+
+/// A setting read with `?? 0`: missing or null is 0.
+fn setting_or_zero(v: &Value) -> Result<f64, String> {
+    if v.is_undefined() || matches!(v, Value::Null) {
+        Ok(0.0)
+    } else {
+        setting(v)
+    }
+}
+
+/// Whether a spec part is there (an object, not null or missing).
+fn present(v: &Value) -> bool {
+    !(v.is_undefined() || matches!(v, Value::Null))
+}
+
+/// JavaScript's truthiness of a spec flag.
+fn truthy_value(v: &Value) -> bool {
+    match v {
+        Value::Undefined | Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Num(x) => *x != 0.0 && !x.is_nan(),
+        Value::Str(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
+/// The axis a slope's eave runs on, as Match groups them: its along turned to point the same way, and toFixed(4).
+fn axis_of(f: &Face) -> String {
+    let a = if f.along.x > 1e-6 || (f.along.x.abs() <= 1e-6 && f.along.y > 0.0) { f.along } else { Pt { x: -f.along.x, y: -f.along.y } };
+    format!("{},{}", js::to_fixed(a.x, 4), js::to_fixed(a.y, 4))
+}
+
+/// The TypeScript's shortOf: how far a member running along `dir` stops short of the framed lines it meets at `p`.
+fn short_of(p: Pt, dir: Pt, lines: &[&LineOut], width_of: &dyn Fn(&LineOut) -> f64) -> f64 {
+    let mut back = 0.0;
+    for l in lines {
+        let a = plan(l.a);
+        let b = plan(l.b);
+        let ab = Pt { x: b.x - a.x, y: b.y - a.y };
+        let len = js::hypot2(ab.x, ab.y);
+        if len < EPS {
+            continue;
+        }
+        let ap = Pt { x: p.x - a.x, y: p.y - a.y };
+        let off = cross2(ab, ap).abs() / len;
+        let t = dot2(ab, ap) / (len * len);
+        if off > ON * 2.0 || t < -0.01 || t > 1.01 {
+            continue;
+        }
+        let sin = cross2(ab, dir).abs() / len;
+        if sin > 0.05 {
+            back = js::max(back, width_of(l) / 2.0 / sin);
+        }
+    }
+    back
+}
+
+/// frameRoof: the roof's framing members from its triangles and spec (roofFramerShapes.ts frameRoofTs), or the
+/// TypeScript's message as a string when there are none.
+fn frame_roof(triangles: &[f64], spec: &Value) -> Result<Value, String> {
+    let faces = roof_faces(triangles)?;
+    if faces.is_empty() {
+        return Ok(Value::Str("nothing selected has sloping faces in 3D".into()));
+    }
+    let mut out: Vec<RoofMemberOut> = Vec::new();
+    let all_lines = roof_lines(&faces);
+    let (rafters, ridges, hips, purlins, plates) = (spec.get("rafters"), spec.get("ridges"), spec.get("hips"), spec.get("purlins"), spec.get("plates"));
+    let ridge_w = if present(ridges) { setting_or_zero(ridges.get("width"))? } else { 0.0 };
+    let hip_w = if present(hips) { setting_or_zero(hips.get("width"))? } else { 0.0 };
+    let width_of = |l: &LineOut| if l.kind == "ridge" { ridge_w } else { hip_w };
+    let framed: Vec<&LineOut> = all_lines.iter().filter(|l| if l.kind == "ridge" { present(ridges) } else { present(hips) }).collect();
+    let all_z: Vec<f64> = faces.iter().flat_map(|f| f.tris.iter().flat_map(|t| t.iter().map(|p| p[2]))).collect();
+    let roof_top = js::max_of(&all_z);
+    let r_bottom = present(rafters) && rafters.get("surface").as_str() == Some("bottom");
+    let r_height = if present(rafters) { setting(rafters.get("height"))? } else { 0.0 };
+
+    if present(rafters) {
+        let r_width = setting(rafters.get("width"))?;
+        let (min_sp, max_sp) = (setting(rafters.get("minSpacing"))?, setting(rafters.get("maxSpacing"))?);
+        let r_match = truthy_value(rafters.get("match"));
+        // with Match, slopes whose eaves run the same way share one set of places, so rafters meet across ridges
+        let mut shared: HashMap<String, Vec<f64>> = HashMap::new();
+        if r_match {
+            let mut groups: Vec<(String, Vec<&Face>)> = Vec::new();
+            let mut index: HashMap<String, usize> = HashMap::new();
+            for f in &faces {
+                let key = axis_of(f);
+                match index.get(&key) {
+                    Some(&k) => groups[k].1.push(f),
+                    None => {
+                        index.insert(key.clone(), groups.len());
+                        groups.push((key, vec![f]));
+                    }
+                }
+            }
+            for (key, fs) in &groups {
+                let parts: Vec<&str> = key.split(',').collect();
+                let (ax, ay) = (js::to_number(parts[0]), js::to_number(parts[1]));
+                let pts: Vec<f64> = fs.iter().flat_map(|f| f.tris.iter().flat_map(|t| t.iter().map(|p| p[0] * ax + p[1] * ay))).collect();
+                shared.insert(key.clone(), rafter_places(js::min_of(&pts), js::max_of(&pts), r_width, min_sp, max_sp)?);
+            }
+        }
+        for f in &faces {
+            let (lo, hi) = reach(f);
+            let key = axis_of(f);
+            let flip = if f.along.x > 1e-6 || (f.along.x.abs() <= 1e-6 && f.along.y > 0.0) { 1.0 } else { -1.0 };
+            let places: Vec<f64> = if r_match {
+                shared.get(&key).map(|v| v.iter().map(|s| s * flip).filter(|s| *s >= lo - EPS && *s <= hi + EPS).collect()).unwrap_or_default()
+            } else {
+                rafter_places(lo, hi, r_width, min_sp, max_sp)?
+            };
+            for s in places {
+                let o = Pt { x: f.along.x * s, y: f.along.y * s };
+                for (t0, t1) in clip(f, o, f.down) {
+                    // stop short of the ridges, hips and valleys framed where the rafter meets one
+                    let p0 = at2(o, f.down, t0 + short_of(at2(o, f.down, t0), f.down, &framed, &width_of));
+                    let p1 = at2(o, f.down, t1 - short_of(at2(o, f.down, t1), f.down, &framed, &width_of));
+                    let a = [p0.x, p0.y, z_at(f, r_bottom, p0)];
+                    let b = [p1.x, p1.y, z_at(f, r_bottom, p1)];
+                    out.extend(member("rafter", a, b, f.plane.n, r_width, r_height));
+                }
+            }
+        }
+    }
+
+    // the top of a rafter and the plumb depth of its cut, where it meets a line
+    let rafter_top = |l: &LineOut, p: P3| p[2] - if r_bottom { (plumb_of(&faces[l.i]) + plumb_of(&faces[l.j])) / 2.0 } else { 0.0 };
+    let rafter_plumb = |l: &LineOut| if present(rafters) { (r_height / faces[l.i].plane.n[2] + r_height / faces[l.j].plane.n[2]) / 2.0 } else { 0.0 };
+    let hips_bottom = present(hips) && hips.get("surface").as_str() == Some("bottom");
+    let hip_drop = |l: &LineOut| if hips_bottom { (plumb_of(&faces[l.i]) + plumb_of(&faces[l.j])) / 2.0 } else { 0.0 };
+
+    if present(ridges) {
+        let elevation = ridges.get("elevation").as_str().unwrap_or("").to_string();
+        let g_w = setting(ridges.get("width"))?;
+        let g_h = setting(ridges.get("height"))?;
+        for l in all_lines.iter().filter(|x| x.kind == "ridge") {
+            let top = match elevation.as_str() {
+                "aff" => setting(ridges.get("aff"))? + g_h,
+                "flushBottom" => rafter_top(l, l.a) - rafter_plumb(l) + g_h,
+                "notched" => rafter_top(l, l.a) - rafter_plumb(l) + setting(ridges.get("notch"))?,
+                "hipTop" => {
+                    let hs: Vec<f64> = all_lines
+                        .iter()
+                        .filter(|x| x.kind == "hip" && [l.a, l.b].iter().any(|p| norm(sub(x.b, *p)) < ON * 10.0))
+                        .map(|x| x.b[2] - hip_drop(x))
+                        .collect();
+                    if hs.is_empty() {
+                        l.a[2]
+                    } else {
+                        js::max_of(&hs)
+                    }
+                }
+                _ => rafter_top(l, l.a),
+            };
+            out.extend(member("ridge", [l.a[0], l.a[1], top], [l.b[0], l.b[1], top], Z3, g_w, g_h));
+        }
+    }
+
+    if present(hips) {
+        let hv_w = setting(hips.get("width"))?;
+        let hv_h = setting(hips.get("height"))?;
+        for l in all_lines.iter().filter(|x| x.kind != "ridge") {
+            let drop = hip_drop(l);
+            let dir = unit(sub(l.b, l.a));
+            let up = unit(sub(Z3, scale(dir, dir[2])));
+            out.extend(member(l.kind, [l.a[0], l.a[1], l.a[2] - drop], [l.b[0], l.b[1], l.b[2] - drop], up, hv_w, hv_h));
+        }
+    }
+
+    if present(purlins) {
+        let pu_w = setting(purlins.get("width"))?;
+        let pu_h = setting(purlins.get("height"))?;
+        let first = setting(purlins.get("first"))?;
+        let last = setting(purlins.get("last"))?;
+        let from_lower = truthy_value(purlins.get("fromLowerEnd"));
+        let by_count = purlins.get("by").as_str() == Some("count");
+        let count = setting(purlins.get("count"))?;
+        let distance = setting(purlins.get("distance"))?;
+        let position_bottom = purlins.get("position").as_str() == Some("bottom");
+        let rotate = truthy_value(purlins.get("rotate"));
+        let inset = setting(purlins.get("inset"))?;
+        for f in &faces {
+            let zs: Vec<f64> = f.tris.iter().flat_map(|t| t.iter().map(|p| p[2])).collect();
+            let base = if from_lower { js::min_of(&zs) } else { 0.0 };
+            let lowest = base + first;
+            let highest = roof_top - last - pu_h;
+            if highest < lowest - EPS {
+                continue;
+            }
+            let levels: Vec<f64> = if by_count {
+                let n = to_len(js::max(1.0, count))?;
+                (0..n).map(|i| if count > 1.0 { lowest + (i as f64 * (highest - lowest)) / (count - 1.0) } else { lowest }).collect()
+            } else {
+                let n = to_len(((highest - lowest) / distance + 1e-9).floor() + 1.0)?;
+                (0..n).map(|i| lowest + (i as f64) * distance).collect()
+            };
+            let slope = js::hypot2(f.plane.n[0], f.plane.n[1]) / f.plane.n[2];
+            let origin = plan(f.tris[0][0]);
+            for bottom in levels {
+                // where the reference face is as high as the purlin's top, a level line across the slope
+                let top = bottom + pu_h;
+                let o = at2(origin, f.down, (z_at(f, position_bottom, origin) - top) / slope);
+                let lift = if position_bottom && !rotate { inset } else { 0.0 };
+                for (t0, t1) in clip(f, o, f.along) {
+                    let a = at2(o, f.along, t0);
+                    let b = at2(o, f.along, t1);
+                    let up = if rotate { f.plane.n } else { Z3 };
+                    out.extend(member("purlin", [a.x, a.y, top + lift], [b.x, b.y, top + lift], up, pu_w, pu_h));
+                }
+            }
+        }
+    }
+
+    if present(plates) {
+        let pl_w = setting(plates.get("width"))?;
+        let pl_h = setting(plates.get("height"))?;
+        let inset = setting(plates.get("inset"))?;
+        let notched = truthy_value(plates.get("notched"));
+        let notch = setting(plates.get("notch"))?;
+        if notched && present(rafters) && notch > r_height / 3.0 + EPS {
+            return Ok(Value::Str("the plates' notch can't be more than a third of the rafters' height".into()));
+        }
+        for f in &faces {
+            // the eave: the face's lowest level edges, running along it
+            let low = js::min_of(&f.edges.iter().flat_map(|e| [e.a[2], e.b[2]]).collect::<Vec<f64>>());
+            let eave: Vec<&Edge> = f
+                .edges
+                .iter()
+                .filter(|e| (e.a[2] - low).abs() < ON && (e.b[2] - low).abs() < ON && dot2(f.along, plan(unit(sub(e.b, e.a)))).abs() > 0.99)
+                .collect();
+            if eave.is_empty() {
+                continue;
+            }
+            let u = js::max_of(&eave.iter().flat_map(|e| [dot2(f.down, plan(e.a)), dot2(f.down, plan(e.b))]).collect::<Vec<f64>>());
+            let outer = u - inset;
+            let o = Pt { x: f.down.x * (outer - pl_w / 2.0), y: f.down.y * (outer - pl_w / 2.0) };
+            let face_pt = Pt { x: f.down.x * outer, y: f.down.y * outer };
+            let under = if present(rafters) { z_at(f, r_bottom, face_pt) - r_height / f.plane.n[2] } else { z_at(f, true, face_pt) };
+            let top = under + if notched { notch } else { 0.0 };
+            let (lo, hi) = reach(f);
+            for (t0, t1) in clip(f, o, f.along) {
+                // run on to the corner where the plate ends at a hip rather than at the face's end
+                let s0 = t0 - if t0 > lo + ON { pl_w / 2.0 } else { 0.0 };
+                let s1 = t1 + if t1 < hi - ON { pl_w / 2.0 } else { 0.0 };
+                let a = at2(o, f.along, s0);
+                let b = at2(o, f.along, s1);
+                out.extend(member("plate", [a.x, a.y, top], [b.x, b.y, top], Z3, pl_w, pl_h));
+            }
+        }
+    }
+
+    if out.is_empty() {
+        return Ok(Value::Str("the settings frame nothing here".into()));
+    }
+    Ok(Value::Arr(out.iter().map(member_value).collect()))
 }

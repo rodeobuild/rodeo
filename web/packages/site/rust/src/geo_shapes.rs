@@ -2,7 +2,9 @@
 //! the js:: maths, so the same values to the bit). Module 20: op 2001 graticuleLines (the whole graticule: every line inside
 //! the outline, in pieces; labels are left to the TypeScript, which formats them), 2002 clippedLine (what of a line lies
 //! inside an outline), 2003 greatCirclePath, 2004 geodesic (Vincenty's inverse), 2005 destination (Vincenty's direct),
-//! 2006 constrainedEnd. A georef crosses as eight numbers: lat, lon, north, system (0 pseudo-mercator, 1 utm, 2 local),
+//! 2006 constrainedEnd, 2007 eastNorth, 2008 drawingToGeo, 2009 geoToDrawing (each over a flat list of points: one
+//! call per gesture), 2014 projected, 2015 unprojected, 2016 drawingAtEastNorth (one point each: the single-point
+//! functions of geoShapes.ts). A georef crosses as eight numbers: lat, lon, north, system (0 pseudo-mercator, 1 utm, 2 local),
 //! zone, zone given (0 or 1), south, south given (0 or 1). The projections the graticule needs (tmForward, projected,
 //! drawingToGeo, ...) are copied here from geoShapes.ts; the TypeScript's own copies stay there for its callers.
 //! georefThrough stays in TypeScript (its result keeps the caller's keys). Non-finite numbers are handed back to the
@@ -462,6 +464,23 @@ fn destination(a: Ll, azimuth: f64, distance: f64) -> Ll {
     Ll { lat: lat / RAD, lon: a.lon + l / RAD }
 }
 
+/// georefThrough in geoShapes.ts: six passes bring the drawing point to `place`, keeping the system and the angle (a
+/// local system's meridian goes with the origin, so it is found by going round). Returns the final lat and lon.
+fn georef_through(kc: &Consts, g: &Geo, at: P, place: Ll) -> Ll {
+    let rad = std::f64::consts::PI / 180.0;
+    let c = js::cos(g.north * rad);
+    let s = js::sin(g.north * rad);
+    let offset = P { x: (at.x * c - at.y * s) / 1000.0, y: (at.x * s + at.y * c) / 1000.0 };
+    let mut out = Geo { lat: place.lat, lon: place.lon, ..*g };
+    for _ in 0..6 {
+        let en = projected(kc, &out, place);
+        let u = unprojected(kc, &out, P { x: en.x - offset.x, y: en.y - offset.y });
+        out.lat = u.lat;
+        out.lon = u.lon;
+    }
+    Ll { lat: out.lat, lon: out.lon }
+}
+
 fn ll_of(lat: f64, lon: f64) -> Ll {
     Ll { lat, lon }
 }
@@ -524,6 +543,88 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                 Some(p) => Value::F64s(vec![p.x, p.y]),
                 None => Value::F64s(vec![]),
             })
+        }
+        7 => {
+            let g = geo_in(input.at(0))?;
+            let pts = nums_of(input.at(1))?;
+            let kc = consts();
+            let mut out = Vec::with_capacity(pts.len());
+            for q in pts.chunks_exact(2) {
+                let e = east_north(&kc, &g, P { x: q[0], y: q[1] });
+                out.push(e.x);
+                out.push(e.y);
+            }
+            Ok(Value::F64s(out))
+        }
+        8 => {
+            let g = geo_in(input.at(0))?;
+            let pts = nums_of(input.at(1))?;
+            let kc = consts();
+            let mut out = Vec::with_capacity(pts.len());
+            for q in pts.chunks_exact(2) {
+                let l = drawing_to_geo(&kc, &g, P { x: q[0], y: q[1] });
+                out.push(l.lat);
+                out.push(l.lon);
+            }
+            Ok(Value::F64s(out))
+        }
+        9 => {
+            let g = geo_in(input.at(0))?;
+            let pts = nums_of(input.at(1))?;
+            let kc = consts();
+            let mut out = Vec::with_capacity(pts.len());
+            for q in pts.chunks_exact(2) {
+                let d = geo_to_drawing(&kc, &g, Ll { lat: q[0], lon: q[1] });
+                out.push(d.x);
+                out.push(d.y);
+            }
+            Ok(Value::F64s(out))
+        }
+        // georefThrough(georef, at, place): the georef that puts drawing point `at` at `place`, the six passes in one
+        // call; returns the final georef's lat and lon (the TypeScript keeps the caller's other keys)
+        13 => {
+            let g = geo_in(input.at(0))?;
+            let at = nums_of(input.at(1))?;
+            let place = nums_of(input.at(2))?;
+            if at.len() != 2 || place.len() != 2 {
+                return hand_off("a point and a place are two numbers each");
+            }
+            let kc = consts();
+            let l = georef_through(&kc, &g, P { x: at[0], y: at[1] }, Ll { lat: place[0], lon: place[1] });
+            Ok(Value::F64s(vec![l.lat, l.lon]))
+        }
+        // projected(georef, place): a place's metres east and north in the drawing's system (one point of 2009's maths)
+        14 => {
+            let g = geo_in(input.at(0))?;
+            let q = nums_of(input.at(1))?;
+            if q.len() != 2 {
+                return hand_off("a place is two numbers");
+            }
+            let kc = consts();
+            let p = projected(&kc, &g, Ll { lat: q[0], lon: q[1] });
+            Ok(Value::F64s(vec![p.x, p.y]))
+        }
+        // unprojected(georef, point): the place of a point of the drawing's system's metres (one point of 2008's maths)
+        15 => {
+            let g = geo_in(input.at(0))?;
+            let q = nums_of(input.at(1))?;
+            if q.len() != 2 {
+                return hand_off("a point is two numbers");
+            }
+            let kc = consts();
+            let l = unprojected(&kc, &g, P { x: q[0], y: q[1] });
+            Ok(Value::F64s(vec![l.lat, l.lon]))
+        }
+        // drawingAtEastNorth(georef, en): the drawing point at an easting and northing (one point of 2009's maths)
+        16 => {
+            let g = geo_in(input.at(0))?;
+            let q = nums_of(input.at(1))?;
+            if q.len() != 2 {
+                return hand_off("a point is two numbers");
+            }
+            let kc = consts();
+            let p = drawing_at_east_north(&kc, &g, P { x: q[0], y: q[1] });
+            Ok(Value::F64s(vec![p.x, p.y]))
         }
         _ => Err(format!("no geo operation {own}")),
     }

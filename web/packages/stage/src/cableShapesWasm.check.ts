@@ -12,9 +12,10 @@
 import { readFileSync } from "node:fs";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { between, betweenTs, cable, cableTs, pathLength, type Cable, type ConnectorMarker, type EndMarker } from "./cableShapes.ts";
+import { between, betweenTs, cable, cableParts, cablePartsTs, cableTs, nearestAlong, nearestAlongTs, pathLength, pathLengthTs, type Cable, type ConnectorMarker, type EndMarker } from "./cableShapes.ts";
 
 let failures = 0;
+let cases = 0;
 function check(ok: boolean, what: string): void {
   if (!ok) {
     console.log(`FAIL ${what}`);
@@ -155,6 +156,45 @@ for (let n = 0; n < 60000 && (cableCases < TARGET || cableValid < 1000); n++) {
 }
 check(cableAnswered > 0, "cable answered at least once");
 
+// ---- pathLength (op 2603), nearestAlong (op 2604), cableParts (op 2605): seeded paths (open and closed, repeated points),
+// points near and far from them, and stock lists with repeats, zeros and negatives; the messages come from the TypeScript
+// (the module hands those back), the numbers from the module
+{
+  const q = prng(2603);
+  const span = (lo: number, hi: number) => lo + q() * (hi - lo);
+  const same2 = (a: unknown, b: unknown): boolean => {
+    if (typeof a === "number" && typeof b === "number") return Object.is(a, b);
+    if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same2(x, b[i]));
+    if (a && b && typeof a === "object" && typeof b === "object") return JSON.stringify(a) === JSON.stringify(b) && same2(Object.values(a), Object.values(b));
+    return a === b;
+  };
+  for (let i = 0; i < 800; i++) {
+    const n = 2 + Math.floor(q() * 12);
+    const pts = Array.from({ length: n }, () => ({ x: span(-500, 500), y: span(-500, 500) }));
+    if (i % 9 === 0) pts[1] = { ...pts[0] };
+    const closed = i % 3 === 0;
+    const p = { x: span(-700, 700), y: span(-700, 700) };
+    const want = pathLengthTs(pts);
+    check(Object.is(pathLength(pts), want), `pathLength ${i}: module against TypeScript`);
+    cases++;
+    const nw = nearestAlongTs(pts, closed, p);
+    const ng = nearestAlong(pts, closed, p);
+    check(same2(ng, nw), `nearestAlong ${i}: module ${JSON.stringify(ng)} against TypeScript ${JSON.stringify(nw)}`);
+    cases++;
+  }
+  for (let i = 0; i < 800; i++) {
+    const length = i % 40 === 0 ? 0 : span(-5, 3000);
+    const stock = Array.from({ length: Math.floor(q() * 6) }, () => pick2(q, [0, 25, 50, 100, 150, 200, 250, 300, 500, 1000, 1200, 3000, -10, 2.5, 25]));
+    const want = cablePartsTs(length, stock);
+    const got = cableParts(length, stock);
+    check(same2(got, want), `cableParts ${i} (${length}, ${JSON.stringify(stock)}): ${JSON.stringify(got)} against ${JSON.stringify(want)}`);
+    cases++;
+  }
+}
+function pick2<T>(q: () => number, xs: readonly T[]): T {
+  return xs[Math.floor(q() * xs.length)]!;
+}
+
 // ---- timing: a typical cable (a 4-corner run, stock parts, connector dots and arrows, a boxed label) and stretch ----
 const typicalOutline: P[] = [
   { x: 0, y: 0 },
@@ -182,6 +222,28 @@ console.log(`timing, cable typical (4 corners, 4 parts, dot connectors, arrow en
 console.log(`timing, between typical (closed 5-corner path, 500 to 9000 mm): ${(betweenTsTime * 1000).toFixed(2)} µs TypeScript, ${(betweenWasmTime * 1000).toFixed(2)} µs module (routed)`);
 console.log(`between: ${betweenCases} cases, ${betweenNonEmpty} non-empty, ${betweenValid} valid compared, module answers ${answers.get(2601) ?? 0} (calls ${calls.get(2601) ?? 0})`);
 console.log(`cable: ${cableCases} cases, ${cableDrawn} drawn, ${cableValid} valid compared, module answers ${answers.get(2602) ?? 0} (calls ${calls.get(2602) ?? 0})`);
+{
+  const path = [
+    { x: 0, y: 0 },
+    { x: 1200, y: 0 },
+    { x: 1200, y: 800 },
+    { x: 2400, y: 800 },
+    { x: 2400, y: 0 },
+  ];
+  const near = { x: 1300, y: 300 };
+  const stock = [300, 1200, 3000];
+  const timeIt = (f: () => unknown): number => {
+    for (let i = 0; i < 300; i++) f();
+    const n = 20000;
+    const start = performance.now();
+    for (let i = 0; i < n; i++) f();
+    return ((performance.now() - start) / n) * 1000;
+  };
+  console.log(`timing, pathLength 5 points: ${timeIt(() => pathLengthTs(path)).toFixed(2)} µs TypeScript, ${timeIt(() => pathLength(path)).toFixed(2)} µs module (routed)`);
+  console.log(`timing, nearestAlong 5 points: ${timeIt(() => nearestAlongTs(path, false, near)).toFixed(2)} µs TypeScript, ${timeIt(() => nearestAlong(path, false, near)).toFixed(2)} µs module (routed)`);
+  console.log(`timing, cableParts 2,500 mm from 3 stock lengths: ${timeIt(() => cablePartsTs(2500, stock)).toFixed(2)} µs TypeScript, ${timeIt(() => cableParts(2500, stock)).toFixed(2)} µs module (routed)`);
+}
+console.log(`path length, nearest point and parts: ${cases} cases`);
 console.log(`cableShapes: failures ${failures}`);
 if (failures) process.exit(1);
 console.log("all checks passed");

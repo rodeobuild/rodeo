@@ -316,6 +316,26 @@ export function drawnOf(f: FlatDrawn): Drawn {
 }
 
 /** A door's plan shapes, 3D solids and opening: building.wasm's op 1201 when it runs, else drawDoorTs. */
+/** The points of an arc at `steps` + 1 even angles, as the door's overlay strokes it (door_window.rs op 1203). */
+export function arcPoints(a: { centre: Pt; radius: number; start: number; sweep: number }, steps: number): Pt[] {
+  const out = wasm.call(1203, [Float64Array.from([a.centre.x, a.centre.y, a.radius, a.start, a.sweep, steps])]);
+  if (out === NO_WASM) return arcPointsTs(a, steps);
+  const flat = out as number[];
+  const pts: Pt[] = [];
+  for (let i = 0; i + 1 < flat.length; i += 2) pts.push({ x: flat[i], y: flat[i + 1] });
+  return pts;
+}
+
+/** arcPoints' TypeScript body (the one that runs without building.wasm). */
+export function arcPointsTs(a: { centre: Pt; radius: number; start: number; sweep: number }, steps: number): Pt[] {
+  const pts: Pt[] = [];
+  for (let k = 0; k <= steps; k++) {
+    const th = ((a.start + (a.sweep * k) / steps) * Math.PI) / 180;
+    pts.push({ x: a.centre.x + a.radius * Math.cos(th), y: a.centre.y + a.radius * Math.sin(th) });
+  }
+  return pts;
+}
+
 export function drawDoor(p: DoorParams): Drawn {
   const out = wasm.call(1201, [p]);
   if (out === NO_WASM) return drawDoorTs(p);

@@ -82,7 +82,7 @@ import { HEIGHTS_OP, SYMBOL_PLAN_OP, TREE_OP, heightsOfAnswer, planOfAnswer, sho
 import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswersOf } from "./model3d.ts";
 import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
-import { type AddObject, type Index, type IndexSource, ObjectIndex } from "./objectIndex.ts";
+import { type AddObject, type Index, type IndexSource, type ModuleLayer, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
 import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
 import { parasolidGeneration, queueXt, xtFaces } from "./parasolid.ts";
@@ -92,7 +92,7 @@ import { RESOURCE_TYPES, collationRanksOf, pictureColour, pictureImage, PREVIEW_
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
-import { Rec, TYPE_NAMES, adoptList, adoptSameLayout, buildTree, joinRecordChunks, rehang, rehangSpliced, splitRecords, type Rehung } from "./records.ts";
+import { Rec, TYPE_NAMES, adoptList, adoptSameLayout, buildTree, filterRecsOfType, findRecOfType, joinRecordChunks, rehang, rehangSpliced, splitRecords, type Rehung } from "./records.ts";
 import { type AnyDimensionFacts, dimensionFactsOf, dimensionTicks } from "./vwxDimension.ts";
 import { NURBS_CURVE } from "./vwxNurbs.ts";
 import { OVERALL, OVERRIDE_PARTS, OVERRIDE_TYPES, TAKES_TEXTURE, facePartOf, isTextureDict, partName, readTextureParts, rebuildsExactly, textureDict } from "./texmap.ts";
@@ -950,6 +950,8 @@ const EXPORT_SVG_OP = 1114;
 const EXPORT_DXF_OP = 1117;
 /** model_index.rs's op 1092: builds and keeps the object index of every layer of a held drawing, answering its counts */
 const INDEX_COUNTS_OP = 1092;
+/** model_index.rs's op 1471 (layer_objects): every layer's walk for the object index's whole build, flat, from the held copy */
+const LAYER_OBJECTS_OP = 1471;
 /** gather.rs's op 1095: builds and keeps the PDF export's index of every layer (exportPdf and layersPage warm this, not 1092) */
 const PDF_INDEX_COUNTS_OP = 1095;
 /** One step of an export's warm-up, for an idle moment of its own, and the step after it (none when it was the last). */
@@ -2108,7 +2110,7 @@ export class Model implements VwxDocument {
 
   /** The annotation group (or, with `crop`, the crop object) of sheet viewport `viewportId`, found among the records (the index may hold it as a layer); null when there is none. */
   private partOf(viewportId: string, crop: boolean): Rec | null {
-    const vp = this.recChunks.find((r) => r.type === VIEWPORT && guidOf(r) === viewportId);
+    const vp = findRecOfType(this.recChunks, VIEWPORT, (r) => guidOf(r) === viewportId);
     if (!vp || viewportScale(vp.data) === null) return null;
     const part = crop ? isViewportCrop : isViewportAnnotations;
     return vp.children.find((g) => g.type === 11 && part(g)) ?? null;
@@ -2278,7 +2280,20 @@ export class Model implements VwxDocument {
       };
       return (top: Rec) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, false, top);
     };
-    return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor, names: { map: this.names, fixed: this.fixedNames() } };
+    return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor, names: { map: this.names, fixed: this.fixedNames() }, fromModule: () => this.moduleLayers(layers) };
+  }
+
+  /**
+   * The layers' walks from the module's copy (op 1471), when that copy is open and the layers are the drawing's own
+   * (objectIndex.ts's whole build takes them, and walks the layers here otherwise). Null when there is no copy, no module,
+   * or the layers are other than the drawing's (an open symbol definition or viewport annotations).
+   */
+  private moduleLayers(layers: IndexSource["layers"]): readonly ModuleLayer[] | null {
+    const held = this.mirror;
+    if (!held || !wasm.inUse() || layers.length !== this.layerRecs.length) return null;
+    for (let k = 0; k < layers.length; k++) if (layers[k].id !== guidOf(this.layerRecs[k])) return null;
+    const out = held.read(LAYER_OBJECTS_OP, [held.id, this.info.units ?? null]);
+    return out === NO_WASM || !Array.isArray(out) ? null : (out as ModuleLayer[]);
   }
 
   /** the name indexes of the top-level records other than the name table, and of the classes: a rename of one of them is built whole (objectIndex's names) */
@@ -3174,7 +3189,7 @@ export class Model implements VwxDocument {
   }
 
   textureShaders(index: number): TextureShader[] {
-    const tex = this.recChunks.find((r) => r.type === TEXTURE && r.nameIndex === index);
+    const tex = findRecOfType(this.recChunks, TEXTURE, (r) => r.nameIndex === index);
     if (!tex) throw new Error(`no texture #${index}`);
     return textureShaderList(tex, (i) => this.formatDef(i));
   }
@@ -3345,7 +3360,7 @@ export class Model implements VwxDocument {
   /** An object's material: the u32 at +0x88 of the types that have one, a material resource's name index (0 for none). */
   private ownMaterial(r: Rec): string | null {
     if (!MATERIAL_TYPES.has(r.type) || r.data.length < MATERIAL_AT + 4) return null;
-    this.materials ??= new Set(this.recChunks.filter((x) => x.type === MATERIAL_RESOURCE).map((x) => x.nameIndex));
+    this.materials ??= new Set(filterRecsOfType(this.recChunks, MATERIAL_RESOURCE).map((x) => x.nameIndex));
     const n = u32(r.data, MATERIAL_AT);
     return n !== 0 && this.materials.has(n) ? (this.names.get(n) ?? null) : null;
   }
@@ -3482,14 +3497,14 @@ export class Model implements VwxDocument {
 
   /** The wall style record (type 127) a wall follows, or null when it names none of the drawing's. */
   private wallStyleRec(r: Rec): Rec | null {
-    this.wallStyles ??= new Map(this.recChunks.filter((x) => x.type === WALL_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
+    this.wallStyles ??= new Map(filterRecsOfType(this.recChunks, WALL_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
     const n = u32(r.data, WALL_STYLE);
     return n !== 0 ? (this.wallStyles.get(n) ?? null) : null;
   }
 
   /** The slab style record (type 102) a slab follows (+0x104), or null when it names none of the drawing's. */
   private slabStyleRec(r: Rec): Rec | null {
-    this.slabStyles ??= new Map(this.recChunks.filter((x) => x.type === SLAB_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
+    this.slabStyles ??= new Map(filterRecsOfType(this.recChunks, SLAB_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
     const n = r.data.length >= SLAB_STYLE_AT + 4 ? u32(r.data, SLAB_STYLE_AT) : 0;
     return n !== 0 ? (this.slabStyles.get(n) ?? null) : null;
   }
@@ -3713,7 +3728,7 @@ export class Model implements VwxDocument {
   recordFormatFields(format: number): RecordField[] | null {
     const fmt = this.formatDef(format);
     if (!fmt || fmt.parametric) return null;
-    const defaults = this.recChunks.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format)?.children.find((c) => c.type === RECORD);
+    const defaults = findRecOfType(this.recChunks, RECORD_FORMAT, (r) => r.nameIndex === format)?.children.find((c) => c.type === RECORD);
     return defaults ? readValues(defaults.data, fmt) : null;
   }
 

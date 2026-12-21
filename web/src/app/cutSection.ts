@@ -12,7 +12,8 @@
 // Cut 3D Section keeps what of each object lies on that side, where it was, as a mesh closed over
 // the cut (EditSession.cut3DSection), so the drawing needs a mesh to copy settings from.
 
-import polygonClipping, { type Pair, type Polygon } from "polygon-clipping";
+import type { Pair } from "polygon-clipping";
+import { xorRaw } from "@rodeo.build/geom/surfaceBooleans";
 import type { Attributes, EditSession, NewShape, Pt, SectionCut } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { canCreateContours, selectedCuttable } from "./compose.ts";
@@ -56,9 +57,9 @@ function partShapes(chains: SectionCut["parts"][number]["chains"], place: (p: Pt
   const out: { shape: NewShape; attrs: Partial<Attributes> }[] = [];
   const noPen = { ...attrs, lineStyle: 0 };
   const noFill = { ...attrs, fillPattern: 0 };
-  const loops = chains.filter((c) => c.closed && c.points.length >= 3).map((c): Polygon => [c.points.map(place).map((p): Pair => [p.x, p.y])]);
-  // even-odd: a loop inside another is a hole in it, one inside that an island again
-  const areas = loops.length ? polygonClipping.xor(loops[0], ...loops.slice(1)) : [];
+  const loops = chains.filter((c) => c.closed && c.points.length >= 3).map((c) => c.points.map(place));
+  // even-odd: a loop inside another is a hole in it, one inside that an island again (xorRaw, the module's op 1503)
+  const areas = xorRaw(loops);
   for (const rings of areas) {
     const [outer, ...holes] = rings.map(ringPoints).filter((r) => r.length >= 3);
     if (!outer) continue;

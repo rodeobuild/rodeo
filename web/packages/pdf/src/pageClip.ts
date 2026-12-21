@@ -7,7 +7,9 @@
 // frame and back round an inner outline shows what lies between them. Pure geometry, so it runs in Node.
 
 import polygonClipping from "polygon-clipping";
+import { NO_WASM } from "@rodeo.build/format";
 import type { NewShape, Pt } from "@rodeo.build/vwx/types";
+import { wasm } from "./wasm.ts";
 
 /** What became of one shape: kept as it was, cut into parts, kept whole although partly outside, or dropped. */
 export type ClipOutcome = "kept" | "cut" | "kept whole" | "dropped";
@@ -17,8 +19,24 @@ export interface ClipResult {
   readonly outcome: ClipOutcome;
 }
 
-/** Even-odd: whether a point lies inside a boundary (a closed ring, the last point not repeating the first). */
+/** Flat x, y pairs of points, for the module (a plain array: the module reads numbers nested in an array, not typed arrays). */
+function flatOf(pts: readonly Pt[]): number[] {
+  const out = new Array<number>(2 * pts.length);
+  pts.forEach((p, i) => {
+    out[2 * i] = p.x;
+    out[2 * i + 1] = p.y;
+  });
+  return out;
+}
+
+/** Even-odd: whether a point lies inside a boundary (a closed ring, the last point not repeating the first). pdf.wasm's operation 89. */
 export function ringContains(ring: readonly Pt[], p: Pt): boolean {
+  const got = wasm.call(89, [flatOf(ring), [p.x, p.y]]);
+  return got === NO_WASM ? ringContainsTs(ring, p) : (got as boolean);
+}
+
+/** ringContains in TypeScript (the fallback, and the reference the module is checked against). */
+export function ringContainsTs(ring: readonly Pt[], p: Pt): boolean {
   let on = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const a = ring[i];
@@ -28,8 +46,14 @@ export function ringContains(ring: readonly Pt[], p: Pt): boolean {
   return on;
 }
 
-/** Whether every turn of a ring goes the same way (collinear corners allowed). */
+/** Whether every turn of a ring goes the same way (collinear corners allowed). pdf.wasm's operation 90. */
 export function isConvexRing(ring: readonly Pt[]): boolean {
+  const got = wasm.call(90, [flatOf(ring)]);
+  return got === NO_WASM ? isConvexRingTs(ring) : (got as boolean);
+}
+
+/** isConvexRing in TypeScript (the fallback, and the reference the module is checked against). */
+export function isConvexRingTs(ring: readonly Pt[]): boolean {
   let sign = 0;
   const n = ring.length;
   for (let i = 0; i < n; i++) {
@@ -69,7 +93,7 @@ function spansIn(a: Pt, b: Pt, ring: readonly Pt[]): [number, number][] {
     const t1 = ts[i + 1];
     if (t1 - t0 < 1e-12) continue;
     const tm = (t0 + t1) / 2;
-    if (!ringContains(ring, { x: a.x + dx * tm, y: a.y + dy * tm })) continue;
+    if (!ringContainsTs(ring, { x: a.x + dx * tm, y: a.y + dy * tm })) continue;
     const last = out[out.length - 1];
     if (last && Math.abs(last[1] - t0) < 1e-12) last[1] = t1;
     else out.push([t0, t1]);
@@ -124,8 +148,42 @@ function cutToRing(points: readonly Pt[], ring: readonly Pt[]): Pt[][] | null {
   return parts;
 }
 
-/** A shape cut to the boundary `ring` (world units). `convex` says whether the ring is convex (see isConvexRing). */
+/**
+ * A shape cut to the boundary `ring` (world units). `convex` says whether the ring is convex (see isConvexRing).
+ * pdf.wasm's operation 88 cuts a line, polygon, text or image; any other kind is kept with no call.
+ */
 export function clipShape(shape: NewShape, ring: readonly Pt[], convex: boolean): ClipResult {
+  if (shape.kind !== "line" && shape.kind !== "polygon" && shape.kind !== "text" && shape.kind !== "image") {
+    return { parts: [shape], outcome: "kept" };
+  }
+  const got = wasm.call(88, [shapeWire(shape), flatOf(ring), convex]);
+  if (got === NO_WASM) return clipShapeTs(shape, ring, convex);
+  const out = got as { parts: unknown[][]; outcome: ClipOutcome };
+  // a shape kept as it was comes back as the same object, as the TypeScript gives it
+  if (out.outcome === "kept" || out.outcome === "kept whole") return { parts: [shape], outcome: out.outcome };
+  return { parts: out.parts.map(partOf), outcome: out.outcome };
+}
+
+/** A shape as the module reads it: ["line", ax, ay, bx, by], ["polygon", closed, flat points], ["text", x, y], ["image", x0, y0, x1, y1]. */
+function shapeWire(s: NewShape): unknown[] {
+  if (s.kind === "line") return ["line", s.a.x, s.a.y, s.b.x, s.b.y];
+  if (s.kind === "polygon") return ["polygon", s.closed, flatOf(s.points)];
+  if (s.kind === "text") return ["text", s.at.x, s.at.y];
+  if (s.kind === "image") return ["image", s.x0, s.y0, s.x1, s.y1];
+  return [s.kind];
+}
+
+/** A cut part the module gives back, as the TypeScript's NewShape. */
+function partOf(p: unknown[]): NewShape {
+  if (p[0] === "line") return { kind: "line", a: { x: p[1] as number, y: p[2] as number }, b: { x: p[3] as number, y: p[4] as number } };
+  const flat = p[2] as number[];
+  const points: Pt[] = [];
+  for (let i = 0; i < flat.length; i += 2) points.push({ x: flat[i], y: flat[i + 1] });
+  return { kind: "polygon", points, closed: p[1] as boolean };
+}
+
+/** clipShape in TypeScript (the fallback, and the reference the module is checked against). */
+export function clipShapeTs(shape: NewShape, ring: readonly Pt[], convex: boolean): ClipResult {
   switch (shape.kind) {
     case "line": {
       const spans = spansIn(shape.a, shape.b, ring);
@@ -156,9 +214,9 @@ export function clipShape(shape: NewShape, ring: readonly Pt[], convex: boolean)
         }
       }
       if (!crosses) {
-        if (ringContains(ring, pts[0])) return { parts: [shape], outcome: "kept" };
+        if (ringContainsTs(ring, pts[0])) return { parts: [shape], outcome: "kept" };
         // the boundary may lie wholly inside the shape: then what shows is the boundary itself
-        if (ringContains(pts, ring[0])) return { parts: [{ kind: "polygon", points: [...ring], closed: true }], outcome: "cut" };
+        if (ringContainsTs(pts, ring[0])) return { parts: [{ kind: "polygon", points: [...ring], closed: true }], outcome: "cut" };
         return { parts: [], outcome: "dropped" };
       }
       if (convex) {
@@ -172,7 +230,7 @@ export function clipShape(shape: NewShape, ring: readonly Pt[], convex: boolean)
       return { parts: cut.map((points): NewShape => ({ kind: "polygon", points, closed: true })), outcome: "cut" };
     }
     case "text":
-      return ringContains(ring, shape.at) ? { parts: [shape], outcome: "kept" } : { parts: [], outcome: "dropped" };
+      return ringContainsTs(ring, shape.at) ? { parts: [shape], outcome: "kept" } : { parts: [], outcome: "dropped" };
     case "image": {
       const corners = [
         { x: shape.x0, y: shape.y0 },
@@ -180,7 +238,7 @@ export function clipShape(shape: NewShape, ring: readonly Pt[], convex: boolean)
         { x: shape.x1, y: shape.y1 },
         { x: shape.x0, y: shape.y1 },
       ];
-      const touches = corners.some((p) => ringContains(ring, p)) || ring.some((p) => p.x >= shape.x0 && p.x <= shape.x1 && p.y >= shape.y0 && p.y <= shape.y1);
+      const touches = corners.some((p) => ringContainsTs(ring, p)) || ring.some((p) => p.x >= shape.x0 && p.x <= shape.x1 && p.y >= shape.y0 && p.y <= shape.y1);
       return touches ? { parts: [shape], outcome: "kept whole" } : { parts: [], outcome: "dropped" };
     }
     default:

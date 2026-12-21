@@ -48,7 +48,7 @@ export function cellOf(text: string): ImportedCell | null {
  * big-endian; the mark decides), else UTF-8 (a byte order mark dropped), or Windows-1252 when it
  * isn't UTF-8.
  */
-export function decodeText(bytes: Uint8Array): string {
+export function decodeTextTs(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes.subarray(2));
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes.subarray(2));
   try {
@@ -66,7 +66,7 @@ export function windows1252Text(bytes: Uint8Array): string {
 }
 
 /** The separator a CSV's first line uses: semicolons when it has more of them than commas, outside quotes. */
-export function csvSeparator(text: string): "," | ";" {
+export function csvSeparatorTs(text: string): "," | ";" {
   let commas = 0;
   let semis = 0;
   let quoted = false;
@@ -520,13 +520,13 @@ export function readWorksheetFile(fileName: string, bytes: Uint8Array): Imported
   if (ext === "xls" || (bytes[0] === 0xd0 && bytes[1] === 0xcf)) {
     throw new Error("Excel 97–2004 workbooks (.xls) can't be read yet: save it from Excel as an .xlsx workbook, or as CSV");
   }
-  const text = decodeText(bytes);
+  const text = decodeTextTs(bytes);
   const plain = (rows: string[][]): ImportedSheet => ({ name: base, rows: rows.map((r) => r.map(cellOf)), widths: [] });
   if (ext === "dif" || /^TABLE\r?\n0,1/.test(text)) return [{ name: base, rows: parseDif(text), widths: [] }];
   if (ext === "slk" || ext === "sylk" || /^ID;/.test(text)) {
     const sylk = readSylk(text);
     return [{ name: base, rows: sylk.rows, widths: sylk.widths }];
   }
-  if (ext === "csv") return [plain(parseDelimited(text, csvSeparator(text)))];
+  if (ext === "csv") return [plain(parseDelimited(text, csvSeparatorTs(text)))];
   return [plain(parseDelimited(text, "\t"))];
 }

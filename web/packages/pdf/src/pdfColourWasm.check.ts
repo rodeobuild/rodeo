@@ -686,7 +686,7 @@ await meshTiming();
 
 import type { NewShape } from "@rodeo.build/vwx/types";
 import { arrayNumbers, onWhite, stateAlpha, stringText, tokens, type Token } from "./pageOps.ts";
-import { clipShape, isConvexRing, ringContains } from "./pageClip.ts";
+import { clipShapeTs as clipShape, isConvexRingTs as isConvexRing, ringContainsTs as ringContains } from "./pageClip.ts";
 
 const tokenWire = (t: Token): unknown => {
   if (t.kind === "num") return { kind: "num", v: t.v, raw: t.raw };

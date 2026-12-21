@@ -3,9 +3,11 @@
 // cuts holes in it. The layers stack down from its top: "Finish | Oak | 20; Screed | Screed | 65; …".
 
 import type { Pt, RecordValue } from "@rodeo.build/vwx";
+import { slabGeometry } from "@rodeo.build/building/slabShapes";
+import { startBuildingWasm } from "../../../app/buildingWasm.ts";
 import { registerBuilding } from "../engine.ts";
 import { choice, hidden, info, length, text, type BuildingKind, type Values } from "../kind.ts";
-import { cleanRing, offsetRing, pathLength, planPoly, planText, prism, ringArea, centroid, type PlanItem, type SolidPart } from "../kit.ts";
+import { cleanRing, ringArea } from "../kit.ts";
 import { layersThickness, parseLayers, type BuildUp } from "../layers.ts";
 import { materialOf } from "../materials.ts";
 
@@ -20,7 +22,6 @@ export const SLAB_BUILD_UPS: readonly BuildUp[] = [
 const CUSTOM = "Custom";
 
 const outlineOf = (v: Values): Pt[] => cleanRing(v.json<Pt[]>("Path", []));
-const holesOf = (v: Values): Pt[][] => v.json<Pt[][]>("Holes", []).map((h) => cleanRing(h)).filter((h) => h.length >= 3);
 
 export const slab: BuildingKind = {
   name: "Rodeo Slab",
@@ -63,30 +64,27 @@ export const slab: BuildingKind = {
     return null;
   },
   build(v, ctx) {
+    startBuildingWasm();
     const layers = parseLayers(v.text("Layers"));
-    const ring = offsetRing(outlineOf(v), v.num("EdgeOffset"));
-    const holes = holesOf(v);
-    const top = v.num("Top");
-    const solids: SolidPart[] = [];
-    let z = top;
-    for (const layer of layers) {
-      solids.push({ role: layer.name, material: layer.material, faces: prism(ring, z - layer.thickness, z, holes) });
-      z -= layer.thickness;
-    }
-    const area = Math.abs(ringArea(ring)) - holes.reduce((sum, h) => sum + Math.abs(ringArea(h)), 0);
     const thickness = layersThickness(layers);
-    const tint = materialOf(layers[0].material).color;
-    const plan: PlanItem[] = [planPoly(ring, true, { weight: 0.25, fill: tint, opacity: 0.12 }), ...holes.map((h) => planPoly(h, true, { weight: 0.18, fill: "#ffffff" }))];
-    const mark = v.text("Mark").trim();
-    if (mark) plan.push(planText(centroid(ring), mark, 2.5 * ctx.scale));
+    const g = slabGeometry({
+      outline: v.json<Pt[]>("Path", []),
+      holes: v.json<Pt[][]>("Holes", []),
+      top: v.num("Top"),
+      edgeOffset: v.num("EdgeOffset"),
+      layers: layers.map((l) => ({ name: l.name, material: l.material, thickness: l.thickness })),
+      tint: materialOf(layers[0].material).color,
+      mark: v.text("Mark"),
+      scale: ctx.scale,
+    });
     return {
-      plan,
-      solids,
+      plan: g.plan,
+      solids: g.solids,
       data: {
         Thickness: ctx.len(thickness),
-        Area: ctx.area(area),
-        Perimeter: ctx.len(pathLength(ring, true)),
-        Volume: ctx.volume(area * thickness),
+        Area: ctx.area(g.area),
+        Perimeter: ctx.len(g.perimeter),
+        Volume: ctx.volume(g.area * thickness),
       },
     };
   },

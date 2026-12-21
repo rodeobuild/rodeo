@@ -411,6 +411,8 @@ As the Rust port reads them (checked against the TypeScript on every public samp
 
 ## Open questions
 
+- **A localised None class the editor doesn't find (2026-12-21).** `noneClassLocal.check.ts` over the local public samples: one Japanese-saved sample added 2026-12-21 lets the None class (index 2) be deleted, so the localised-name lookup misses it in that file (13 other localised files pass). Fails the same on pushed 5cc98a176, so not a port regression. Next: dump that file's class list (index 2's name and flags) and see what differs from the others.
+
 - **MiniCAD 7 part-turn arcs: whose box?** In files of 2017 and later a part-turn arc's box is the box of the part drawn, not the whole circle's (vwx-objects.md, type 6, found 2026-12-12), and the radius has to come from the ends. `mcd.ts` takes a MiniCAD arc's radii from its box (+0x1a, +0x22). The 2026-12-08 fit says the ends and angles agree with the centre, radius and sweep, but not where that radius came from: check on the ten files whether a part turn's box there is the whole circle's, and read the radius from the ends (+0x30, +0x38) if it is not.
 
 - **Held PDF and SVG exports hand nothing over on the samples (2026-12-14).** Ops 1113 and 1114 (pdf_write/gather.rs, svg_held.rs) handed only an export asked for a layer id the drawing doesn't have to the TypeScript (208 exports each in their checks, one per drawing); they answer findLayer's error now (`unknown layer id: <id>`), and the checks' `HELD_REASONS=1` counts any reason left by drawing. No public sample's object index has a hand-over marker (model_index.rs) under these exports. pdf.md and svg.md have the timings.

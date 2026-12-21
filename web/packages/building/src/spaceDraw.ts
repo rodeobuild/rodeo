@@ -9,7 +9,8 @@
 
 import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { labelParts } from "./spaceLabel.ts";
-import { boundaryOf, centroidOf, F, figureValues, figuresOf, frameOf, insideRing, keptBoundaries, measured, netBoundaryOf, setBoundary, setRing, setSpaceValues, signedArea, spaceOf, storedFigures, type Space, type SpaceFigures } from "@rodeo.build/vwx/space";
+import { labelPointOf } from "./spaceFigures.ts";
+import { boundaryOf, F, figureValues, figuresOf, frameOf, keptBoundaries, measured, netBoundaryOf, setBoundary, setRing, setSpaceValues, signedArea, spaceOf, storedFigures, type Space, type SpaceFigures } from "@rodeo.build/vwx/space";
 import { prismFaces, volumeSpan } from "@rodeo.build/vwx/spaceVolume";
 
 export interface DrawOptions {
@@ -39,10 +40,9 @@ function scaleOf(s: EditSession, layerId: string): number {
   return layer?.kind === "design" && layer.scale > 0 ? layer.scale : 1;
 }
 
-/** Where Space `sp`'s label sits, in its own frame: its handle when that lies in the room, else the room's centroid. */
+/** Where Space `sp`'s label sits, in its own frame: its handle when that lies in the room, else the room's centroid (spaceFigures.ts). */
 export function labelPoint(sp: Space, local: readonly Pt[]): Pt {
-  const handle = { x: sp.num(F.labelX), y: sp.num(F.labelY) };
-  return (handle.x !== 0 || handle.y !== 0) && insideRing(handle, local) ? handle : centroidOf(local);
+  return labelPointOf({ x: sp.num(F.labelX), y: sp.num(F.labelY) }, local);
 }
 
 /**

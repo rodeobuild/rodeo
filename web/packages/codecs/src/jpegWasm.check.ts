@@ -18,7 +18,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { differ } from "@rodeo.build/format";
 import { decodeJpeg, decodeJpegSamples } from "./jpeg.ts";
-import { dibBitsOffset, maskAlpha, pngRgb, readDib, type Rgb, type SrcRect } from "./dib.ts";
+import { dibBitsOffsetTs, maskAlpha, pngRgb, readDib, type Rgb, type SrcRect } from "./dib.ts";
 import * as routed from "./index.ts";
 import { encodeBmp, encodeTiff, recolor, type Pixels } from "./tiffBmp.ts";
 import { wasm } from "./wasm.ts";
@@ -443,23 +443,23 @@ for (let n = 0; n < 1400; n++) {
   if (core) spec.height = rows;
   const b = makeDib(spec);
   dibMade++;
-  const offset = dibBitsOffset(b, 0);
+  const offset = dibBitsOffsetTs(b, 0);
   const need = Math.floor((width * bpp + 31) / 32) * 4 * rows;
   const bitsSize = pick([0, need, need - 1, b.length]);
   const bmiSize = pick([b.length, spec.header, spec.header + 12, 12]);
   const label = `DIB ${JSON.stringify(spec)}`;
-  cmp(CHECK_DIB, () => wasm.strict(1103, [b, 0]), () => dibBitsOffset(b, 0), () => label);
+  cmp(CHECK_DIB, () => wasm.strict(1103, [b, 0]), () => dibBitsOffsetTs(b, 0), () => label);
   dibCase(label, b, 0, bmiSize, offset, bitsSize, randomRect(width, rows), pick([0, 0, 1, 2]));
   // the same bitmap cut short and changed
   for (const v of damaged(b)) {
-    cmp(CHECK_DIB, () => wasm.strict(1103, [v, 0]), () => dibBitsOffset(v, 0), () => `${label} (damaged)`);
+    cmp(CHECK_DIB, () => wasm.strict(1103, [v, 0]), () => dibBitsOffsetTs(v, 0), () => `${label} (damaged)`);
     dibCase(`${label} (damaged)`, v, 0, bmiSize, offset, bitsSize, randomRect(width, rows), pick([0, 1]));
   }
   // a DIB after a file header, as a BMP has it
   if (n % 5 === 0) {
     const file = concat([Uint8Array.of(0x42, 0x4d), le32(14 + b.length), le32(0), le32(14), b]);
-    cmp(CHECK_DIB, () => wasm.strict(1103, [file, 14]), () => dibBitsOffset(file, 14), () => `${label} in a file`);
-    dibCase(`${label} in a file`, file, 14, b.length, dibBitsOffset(file, 14), 0, { x: 0, y: 0, w: width, h: rows }, 0);
+    cmp(CHECK_DIB, () => wasm.strict(1103, [file, 14]), () => dibBitsOffsetTs(file, 14), () => `${label} in a file`);
+    dibCase(`${label} in a file`, file, 14, b.length, dibBitsOffsetTs(file, 14), 0, { x: 0, y: 0, w: width, h: rows }, 0);
   }
 }
 report(CHECK_DIB, `${dibMade} DIBs made in code (1 to 32 bits, RLE4, RLE8, JPEG, PNG and bit fields, core headers, every header size)`);
@@ -491,9 +491,9 @@ for (const p of sampleBmps) {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const w = v.getInt32(18, true);
   const h = Math.abs(v.getInt32(22, true));
-  const offset = dibBitsOffset(b, 14);
+  const offset = dibBitsOffsetTs(b, 14);
   dibCase(p, b, 14, b.length - 14, offset, 0, { x: 0, y: 0, w: Math.max(1, w), h: Math.max(1, h) }, 0);
-  const off = dibBitsOffset(b, 14);
+  const off = dibBitsOffsetTs(b, 14);
   if (off >= 0 && w > 0 && h > 0) {
     cmp("dib samples", () => wasm.strict(1100, [b, 14, b.length - 14, off, 0, { x: 0, y: 0, w, h }, 0]), () => readDib(b, 14, b.length - 14, off, 0, { x: 0, y: 0, w, h }, 0), () => p);
   }
@@ -609,7 +609,7 @@ const timed: string[] = [];
 {
   const spec: DibSpec = { header: 40, width: BIG, height: BIG, bpp: 24, compression: 0, clrUsed: 0, palette: 0, masks: [0, 0, 0, 0], gap: 0 };
   const b = makeDib(spec);
-  const off = dibBitsOffset(b, 0);
+  const off = dibBitsOffsetTs(b, 0);
   const src = { x: 0, y: 0, w: BIG, h: BIG };
   const same24 = same(wasm.strict(1100, [b, 0, b.length, off, 0, src, 0]), readDib(b, 0, b.length, off, 0, src, 0));
   check(same24, `${BIG} x ${BIG} 24-bit DIB: readDib gives the same pixels both ways`);
@@ -618,7 +618,7 @@ const timed: string[] = [];
   timed.push(`     readDib ${BIG} x ${BIG} 24-bit: ${ts.toFixed(0)} ms TypeScript, ${w.toFixed(0)} ms codecs.wasm`);
   const spec32: DibSpec = { header: 56, width: BIG, height: -BIG, bpp: 32, compression: 3, clrUsed: 0, palette: 0, masks: [0xff0000, 0xff00, 0xff, 0xff000000], gap: 0 };
   const b32 = makeDib(spec32);
-  const off32 = dibBitsOffset(b32, 0);
+  const off32 = dibBitsOffsetTs(b32, 0);
   const same32 = same(wasm.strict(1100, [b32, 0, b32.length, off32, 0, src, 0]), readDib(b32, 0, b32.length, off32, 0, src, 0));
   check(same32, `${BIG} x ${BIG} 32-bit bit-field DIB, top-down: readDib gives the same pixels both ways`);
   const ts32 = best(() => readDib(b32, 0, b32.length, off32, 0, src, 0), 2);
@@ -657,13 +657,13 @@ for (const line of timed) console.log(line);
   const sample = sampleJpegs[0] ? new Uint8Array(readFileSync(sampleJpegs[0])) : null;
   const spec: DibSpec = { header: 40, width: 40, height: 30, bpp: 8, compression: 0, clrUsed: 0, palette: 256, masks: [0, 0, 0, 0], gap: 0 };
   const dib = makeDib(spec);
-  const off = dibBitsOffset(dib, 0);
+  const off = dibBitsOffsetTs(dib, 0);
   const px = randomPixels(9, 7);
   // small pictures stay in TypeScript, big ones go to the module (index.ts's thresholds): both sides are checked
   const rgb = randBytes(64 * 64 * 3);
   const big = randomPixels(128, 128);
   const same2 = (a: unknown, b2: unknown): boolean => differ(a, b2) === "";
-  let ok = same2(routed.dibBitsOffset(dib, 0), dibBitsOffset(dib, 0));
+  let ok = same2(routed.dibBitsOffset(dib, 0), dibBitsOffsetTs(dib, 0));
   ok = ok && same2(routed.readDib(dib, 0, dib.length, off, 0, { x: 1, y: 1, w: 9, h: 9 }, 0), readDib(dib, 0, dib.length, off, 0, { x: 1, y: 1, w: 9, h: 9 }, 0));
   ok = ok && same2(routed.pngRgb(64, 64, rgb), pngRgb(64, 64, rgb)) && same2(routed.pngRgb(6, 5, rgb.subarray(0, 90)), pngRgb(6, 5, rgb.subarray(0, 90)));
   ok = ok && same2(routed.encodeBmp(px, 96), encodeBmp(px, 96)) && same2(routed.encodeBmp(big, 96), encodeBmp(big, 96));
@@ -700,7 +700,7 @@ check(!wasm.inUse(), "with wasm.use(null), no module is in use");
 {
   const spec: DibSpec = { header: 40, width: 12, height: 9, bpp: 24, compression: 0, clrUsed: 0, palette: 0, masks: [0, 0, 0, 0], gap: 0 };
   const dib = makeDib(spec);
-  const off = dibBitsOffset(dib, 0);
+  const off = dibBitsOffsetTs(dib, 0);
   const px = randomPixels(5, 4);
   const rgb = randBytes(4 * 3 * 3);
   const same2 = (a: unknown, b2: unknown): boolean => differ(a, b2) === "";

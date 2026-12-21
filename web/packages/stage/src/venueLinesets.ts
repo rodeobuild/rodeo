@@ -74,6 +74,51 @@ export function newLinesets(count: number, firstUp: number, spacing: number, bat
   }));
 }
 
+/** A hang plot label: where it starts (screen y runs down) and its length along the run. */
+export interface HangLabel {
+  readonly x: number;
+  readonly base: number;
+  readonly len: number;
+}
+
+/**
+ * Each label's level in the hang plot, in the order given: the least level at which no earlier label runs into it (each
+ * level is `level` above the one before, on screen). From stage.wasm when it is in use.
+ */
+export function hangLevels(labels: readonly HangLabel[], level: number): number[] {
+  const flat = new Float64Array(2 + 3 * labels.length);
+  flat[0] = level;
+  flat[1] = labels.length;
+  labels.forEach((l, k) => {
+    flat[2 + 3 * k] = l.x;
+    flat[3 + 3 * k] = l.base;
+    flat[4 + 3 * k] = l.len;
+  });
+  const out = wasm.call(4903, [flat]);
+  if (out === NO_WASM) return hangLevelsTs(labels, level);
+  return Array.from(out as Float64Array);
+}
+
+/** hangLevels' TypeScript body (the one that runs without stage.wasm). */
+export function hangLevelsTs(labels: readonly HangLabel[], level: number): number[] {
+  const placed: { x: number; y: number; len: number }[] = [];
+  return labels.map((it) => {
+    let L = 0;
+    while (placed.some((s) => clashes(s, { x: it.x, y: it.base - L * level, len: it.len }))) L++;
+    placed.push({ x: it.x, y: it.base - L * level, len: it.len });
+    return L;
+  });
+}
+
+/** Whether label b runs into label a: the two lie within a text's height across the run and overlap along it. */
+function clashes(a: { x: number; y: number; len: number }, b: { x: number; y: number; len: number }): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const across = 0.71 * (dx + dy);
+  const along = 0.71 * (dx - dy);
+  return Math.abs(across) < 12 && along < a.len && along + b.len > 0;
+}
+
 /** newLinesets' heights (its TypeScript body, which runs without stage.wasm): firstUp + i * spacing for each of them. */
 export function linesetUpsTs(count: number, firstUp: number, spacing: number): number[] {
   if (count > MAX_LINESETS) throw new RangeError(`a venue has at most ${MAX_LINESETS} linesets`);

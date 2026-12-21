@@ -29,6 +29,7 @@ import type { GuestDoc, EntLook, NewEnt } from "../../../guestDoc.ts";
 import type { Interp } from "../../eval.ts";
 import { prin1 } from "../../printer.ts";
 import { Cons, Ename, LispError, PickSet, Usubr, pointVal, point as toPoint, isNumeric, type Val } from "../../types.ts";
+import { regionFlags } from "@rodeo.build/geom/lispRegion";
 
 export type { V3 };
 
@@ -280,43 +281,19 @@ function boxArea(b: readonly [number, number, number, number] | null): number {
   return b === null ? Infinity : (b[2] - b[0]) * (b[3] - b[1]);
 }
 
-/** Whether a segment (in millimetres) touches a box: an end inside, or a crossing of one of the box's sides. */
-function segmentTouches(a: readonly [number, number], b: readonly [number, number], box: readonly [number, number, number, number]): boolean {
-  const [x0, y0, x1, y1] = box;
-  const inside = (p: readonly [number, number]) => x0 <= p[0] && p[0] <= x1 && y0 <= p[1] && p[1] <= y1;
-  if (inside(a) || inside(b)) return true;
-  const cross = (p1: readonly [number, number], p2: readonly [number, number], p3: readonly [number, number], p4: readonly [number, number]) => {
-    const d = (p2[0] - p1[0]) * (p4[1] - p3[1]) - (p2[1] - p1[1]) * (p4[0] - p3[0]);
-    if (d === 0) return false;
-    const t = ((p3[0] - p1[0]) * (p4[1] - p3[1]) - (p3[1] - p1[1]) * (p4[0] - p3[0])) / d;
-    const u = ((p3[0] - p1[0]) * (p2[1] - p1[1]) - (p3[1] - p1[1]) * (p2[0] - p1[0])) / d;
-    return t >= 0 && t <= 1 && u >= 0 && u <= 1;
-  };
-  const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as const;
-  for (let i = 0; i < 4; i++) if (cross(a, b, corners[i], corners[(i + 1) % 4])) return true;
-  return false;
-}
-
 /**
  * The objects a window (inside) or crossing (touching) selection takes. A polygon or a fence is taken by its
  * bounding box for a window or crossing polygon, and by its segments for a fence (approximate for curves).
  */
 function regionIds(cx: Cx, kind: "window" | "crossing" | "fence", pts: readonly V3[]): string[] {
   const mm = pts.map((p) => cx.toMm(p));
-  const xs = mm.map((p) => p[0]);
-  const ys = mm.map((p) => p[1]);
-  const box: [number, number, number, number] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-  return cx.doc
-    .all()
-    .filter((e) => {
-      const b = e.bounds;
-      if (b === null) return false;
-      if (kind === "window") return box[0] <= b[0] && b[2] <= box[2] && box[1] <= b[1] && b[3] <= box[3];
-      if (kind === "crossing") return !(b[2] < box[0] || b[0] > box[2] || b[3] < box[1] || b[1] > box[3]);
-      for (let i = 0; i + 1 < mm.length; i++) if (segmentTouches([mm[i][0], mm[i][1]], [mm[i + 1][0], mm[i + 1][1]], b)) return true;
-      return false;
-    })
-    .map((e) => e.id);
+  const all = cx.doc.all();
+  const flags = regionFlags(
+    all.map((e) => e.bounds),
+    kind,
+    mm.map((p): [number, number] => [p[0], p[1]]),
+  );
+  return all.filter((_, i) => flags[i] === true).map((e) => e.id);
 }
 
 /** Asks for objects until Enter; the ids chosen. Picks, corners, polygons, fences, and the options AutoCAD gives the prompt. */
@@ -692,22 +669,6 @@ export const degOf = (r: number): number => (r * 180) / Math.PI;
 export const radOf = (d: number): number => (d * Math.PI) / 180;
 /** An angle folded into [0, 2π). */
 export const turn2 = (r: number): number => ((r % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-
-/** The centre of the circle through three points (their z is taken from the first), or null when they are in a line. */
-export function circumcentre(a: readonly number[], b: readonly number[], c: readonly number[]): V3 | null {
-  const ax = a[0] ?? 0;
-  const ay = a[1] ?? 0;
-  const bx = b[0] ?? 0;
-  const by = b[1] ?? 0;
-  const cx = c[0] ?? 0;
-  const cy = c[1] ?? 0;
-  const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
-  if (Math.abs(d) < 1e-12) return null;
-  const a2 = ax * ax + ay * ay;
-  const b2 = bx * bx + by * by;
-  const c2 = cx * cx + cy * cy;
-  return [(a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d, (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d, a[2] ?? 0];
-}
 
 /** Where two infinite lines (point + direction) cross, or null when they are parallel. */
 export function crossLines(p: readonly number[], u: readonly number[], q: readonly number[], v: readonly number[]): V3 | null {

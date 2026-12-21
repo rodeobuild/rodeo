@@ -338,6 +338,62 @@ export function orbitPathTs(centre: V3, start: V3, degrees: number, angle: numbe
   return { type, points, keys: keyIdx.map((at) => ({ at, target: centre, angle, speed: 0 })) };
 }
 
+/** Where a spin's camera stands: the centre of the box, how far off it stands, and the way round and the height, in degrees
+ *  (op 2316 in the module; spinSetupTs otherwise). `margin` is the spin's margin over the sphere that fits the picture. */
+export function spinSetup(min: readonly number[], max: readonly number[], position: readonly number[], fov: number, aspect: number, margin: number): { centre: V3; distance: number; from: number; rise: number } {
+  const out = wasm.call(2316, [Float64Array.from(min), Float64Array.from(max), Float64Array.from(position), fov, aspect, margin]);
+  if (out === NO_WASM) return spinSetupTs(min, max, position, fov, aspect, margin);
+  const f = out as number[];
+  return { centre: { x: f[0]!, y: f[1]!, z: f[2]! }, distance: f[3]!, from: f[4]!, rise: f[5]! };
+}
+
+/** spinSetup in TypeScript alone: the fallback where the module is not in use. */
+export function spinSetupTs(min: readonly number[], max: readonly number[], position: readonly number[], fov: number, aspect: number, margin: number): { centre: V3; distance: number; from: number; rise: number } {
+  const rad = (d: number): number => (d * Math.PI) / 180;
+  const deg = (r: number): number => (r * 180) / Math.PI;
+  const centre = { x: (min[0]! + max[0]!) / 2, y: (min[1]! + max[1]!) / 2, z: (min[2]! + max[2]!) / 2 };
+  const radius = Math.max(Math.hypot(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!) / 2, 1);
+  // far enough off that the selection's sphere fits the narrower way across the picture
+  const halfV = rad(fov / 2);
+  const halfH = Math.atan(Math.tan(halfV) * aspect);
+  const distance = (radius / Math.sin(Math.min(halfV, halfH))) * margin;
+  const off = [position[0]! - centre.x, position[1]! - centre.y, position[2]! - centre.z];
+  const flat = Math.hypot(off[0]!, off[1]!);
+  const from = flat > 1e-6 ? Math.atan2(off[1]!, off[0]!) : -Math.PI / 2;
+  // from the view's height above it (between 15° and 60°), down to as far below and back
+  const rise = Math.min(rad(60), Math.max(rad(15), Math.atan2(off[2]!, flat)));
+  return { centre, distance, from: deg(from), rise: deg(rise) };
+}
+
+/** Create Spin Path: the camera once round `centre` at `distance`, from `from`° round and `rise`°
+ *  above it down to as far below and back, so each side shows, looking at the centre. */
+export function spinPath(centre: V3, distance: number, from: number, rise: number, angle: number): CameraPath {
+  const out = wasm.call(2314, [[centre.x, centre.y, centre.z], distance, from, rise, angle]);
+  return out !== NO_WASM ? pathOf(out as { type: number; points: Float64Array; keys: Float64Array }) : spinPathTs(centre, distance, from, rise, angle);
+}
+
+export function spinPathTs(centre: V3, distance: number, from: number, rise: number, angle: number): CameraPath {
+  const { points, keyIdx } = arcTs(360, KEY_STEP_DEG, (deg) => {
+    const up = rad(rise * Math.cos(rad(deg)));
+    return {
+      x: centre.x + distance * Math.cos(up) * Math.cos(rad(from + deg)),
+      y: centre.y + distance * Math.cos(up) * Math.sin(rad(from + deg)),
+      z: centre.z + distance * Math.sin(up),
+    };
+  });
+  return { type: "fly", points, keys: keyIdx.map((at) => ({ at, target: centre, angle, speed: 0 })) };
+}
+
+/** How far a camera with view angle `angle` stands from a ball of `radius` to have it fill the view. */
+export function fitDistance(radius: number, angle: number): number {
+  const out = wasm.call(2315, [radius, angle]);
+  return out !== NO_WASM ? (out as number) : fitDistanceTs(radius, angle);
+}
+
+export function fitDistanceTs(radius: number, angle: number): number {
+  return (radius / Math.sin(rad(Math.min(MAX_ANGLE, Math.max(MIN_ANGLE, angle))) / 2)) * 1.1;
+}
+
 /** Create Walkthrough Path from Selection: the camera along `points`, keyframes on the vertices
  *  `corners` (the corners, and each curve's apex), looking ahead. */
 export function walkPath(points: readonly V3[], corners: readonly number[], type: "walk" | "fly", angle: number, model?: { readonly min: V3; readonly max: V3 } | null): CameraPath {

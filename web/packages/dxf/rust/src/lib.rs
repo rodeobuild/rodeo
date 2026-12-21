@@ -18,11 +18,14 @@
 //!   50 to 58: the multiline, tolerance, solid, leader and multileader probes, leaderArrows, leadersNamed, dxfPlacements
 //!   and numericCode (mline.rs, leader.rs)
 //!   152 to 160: the placements, the dimension layouts and the symbol-table names (layout.rs)
+//!   180: fillRings, every group's filled outlines with their holes joined in one call (fill.rs; pdf's fillShapes)
+//!   181: scaleNumbers, a list of numbers times a factor (scale.rs; placeDrawing's 3D surfaces into millimetres)
 //!   60 to 69: dxfSource whole, each with* step alone, paperSourceOf, meshViewOf on each VIEW, materialsOf with groupDefsOf
 //!   and sunOf (source.rs)
 
 pub mod blocks;
 pub mod codepage;
+pub mod fill;
 pub mod codepage_tables;
 pub mod curves;
 pub mod entry;
@@ -44,6 +47,7 @@ pub mod layout;
 pub mod lisp_dxf;
 pub mod leader;
 pub mod mline;
+pub mod scale;
 pub mod shapes;
 pub mod shapes_probe;
 pub mod tables;
@@ -239,7 +243,19 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             walk::drawing_flat(&s, &walk::Sources::default(), &ordered::Ordered::default())
         }
         152..=160 => layout::call(op, &input),
+        181 => scale::scale_numbers_op(&input),
+        180 => {
+            // fillRings([xy, counts, groups]): every group's fills in one call (fill.rs; the same as pdf's operation 260)
+            let xy = input.at(0).nums().unwrap_or_default();
+            let counts: Vec<u32> = input.at(1).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
+            let groups: Vec<u32> = input.at(2).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
+            let fills = fill::fill_groups(&xy, &counts, &groups)?;
+            Ok(rodeo_format::Value::Arr(fills.iter().map(|g| fill::filled_value(g)).collect()))
+        }
         170..=175 => lisp_dxf::call(op, &input),
+        // 70 decodeLatin1 of the bytes (format's text.rs, windows-1252): read.ts's code page scan and windows-1252 decoder,
+        // and dwgProxy's proxy texts, through decodeLatin1Route.ts once they are long enough
+        70 => Ok(Value::Str(rodeo_format::text::decode_latin1(input.at(0).as_bytes().unwrap_or(&[])))),
         _ => Err(format!("no operation {op}")),
     }
 }

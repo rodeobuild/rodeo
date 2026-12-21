@@ -80,7 +80,7 @@ fn side_of(p: P, a: P, b: P) -> f64 {
     }
 }
 
-fn dist_to_segment(p: P, a: P, b: P) -> f64 {
+pub fn dist_to_segment(p: P, a: P, b: P) -> f64 {
     let vx = b.x - a.x;
     let vy = b.y - a.y;
     let len2 = vx * vx + vy * vy;

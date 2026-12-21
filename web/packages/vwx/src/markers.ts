@@ -16,10 +16,12 @@
 // An arrow's tip sits on the end, pointing out of the shape; dots and slashes are centred on it.
 // They draw in the pen colour, arrows and dots filled.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { setU16, u16 } from "./bytes.ts";
 import type { Rec } from "./records.ts";
 import { hasNextOf } from "./nextRec.ts";
 import type { LineMarker, LineMarkers, MarkerStyle, Pt, Shape } from "./types.ts";
+import { wasm } from "./wasm.ts";
 
 /** The aux record (a child of the object) that holds its line markers. */
 export const LINE_MARKERS = 125;
@@ -187,8 +189,15 @@ function markerPath(m: LineMarker, { at, out }: End, k: number): MarkerPath | nu
 /**
  * What an object's markers draw at the ends of its shape, `k` shape units to the paper inch
  * (25.4 × the layer's scale in millimetres: markers keep their size on paper, as dashes do).
+ * One call into vwx.wasm (op 11, rust/src/markers.rs); markerPathsTs when the module is not in use.
  */
 export function markerPaths(s: Shape, markers: LineMarkers, k: number): MarkerPath[] {
+  const out = wasm.call(11, [s, markers, k]);
+  return out === NO_WASM ? markerPathsTs(s, markers, k) : (out as MarkerPath[]);
+}
+
+/** markerPaths' TypeScript body (the fallback when the module is not in use). */
+export function markerPathsTs(s: Shape, markers: LineMarkers, k: number): MarkerPath[] {
   const ends = shapeEnds(s);
   if (!ends) return [];
   const out: MarkerPath[] = [];
@@ -197,6 +206,148 @@ export function markerPaths(s: Shape, markers: LineMarkers, k: number): MarkerPa
   if (start) out.push(start);
   if (end) out.push(end);
   return out;
+}
+
+/**
+ * The rows of a markerPathsMany batch, one per object: the head (9 numbers: kind, point count, k, the start marker's style,
+ * size and angle, the end marker's), then 2 numbers per point; an arc's row is its 16 numbers: the head, then its centre
+ * x and y, rx, ry (as shapeEnds reads it), its start angle, its sweep, and 1 when it has its centre and rx. A style of -1
+ * is an end with no marker. Kind: 0 a line, polygon or polyline (its points), 1 an arc, 2 a shape with no ends.
+ */
+const ROW_HEAD = 9;
+const ARC_ROW = 16;
+const NO_MARKER = -1;
+
+/** The length of an object's row (packMarkerRow). */
+function markerRowLength(s: Shape): number {
+  if (s.kind === "arc") return ARC_ROW;
+  if (s.kind === "line" || s.kind === "polygon" || s.kind === "polyline") return ROW_HEAD + 2 * s.points.length;
+  return ROW_HEAD;
+}
+
+/** Writes one object's row at `at`. */
+function packMarkerRow(rows: Float64Array, at: number, s: Shape, markers: LineMarkers, k: number): void {
+  rows[at + 2] = k;
+  rows[at + 3] = markers.start ? STYLE_CODES[markers.start.style] : NO_MARKER;
+  rows[at + 4] = markers.start?.size ?? 0;
+  rows[at + 5] = markers.start?.angle ?? 0;
+  rows[at + 6] = markers.end ? STYLE_CODES[markers.end.style] : NO_MARKER;
+  rows[at + 7] = markers.end?.size ?? 0;
+  rows[at + 8] = markers.end?.angle ?? 0;
+  if (s.kind === "arc") {
+    rows[at] = 1;
+    const c = s.center;
+    if (c && s.rx !== undefined) {
+      rows[at + 9] = c.x;
+      rows[at + 10] = c.y;
+      rows[at + 11] = s.rx;
+      rows[at + 12] = s.ry ?? s.rx;
+      rows[at + 13] = s.startAngle ?? 0;
+      rows[at + 14] = s.sweepAngle ?? 360;
+      rows[at + 15] = 1;
+    }
+  } else if (s.kind === "line" || s.kind === "polygon" || s.kind === "polyline") {
+    rows[at] = 0;
+    rows[at + 1] = s.points.length;
+    let next = at + ROW_HEAD;
+    for (const p of s.points) {
+      rows[next++] = p.x;
+      rows[next++] = p.y;
+    }
+  } else {
+    rows[at] = 2;
+  }
+}
+
+/**
+ * The paths of many objects' markers at one scale, as one flat list of numbers: object i's paths are the numbers from
+ * at[i] (its path count, then each path: 0 a polygon (its point count, then the points), 1 a circle (centre, r), 2 a
+ * segment (its two ends)). markerPathsAt reads one object's paths out.
+ */
+export interface MarkerBatch {
+  readonly flat: Float64Array;
+  readonly at: Int32Array;
+}
+
+/**
+ * markerPaths for many objects at one scale in one call (op 1098, rust/src/markers.rs marker_paths_batch): each object's
+ * paths are what markerPaths gives it, to the bit. markerPathsTs per object when the module is not in use.
+ */
+export function markerBatch(items: readonly { readonly shape: Shape; readonly markers: LineMarkers }[], k: number): MarkerBatch {
+  if (!wasm.inUse()) return batchOfPaths(items.map((it) => markerPathsTs(it.shape, it.markers, k)));
+  let total = 0;
+  for (const it of items) total += markerRowLength(it.shape);
+  const rows = new Float64Array(total);
+  let at = 0;
+  for (const it of items) {
+    packMarkerRow(rows, at, it.shape, it.markers, k);
+    at += markerRowLength(it.shape);
+  }
+  const flat = wasm.call(1098, [rows]);
+  if (flat === NO_WASM) return batchOfPaths(items.map((it) => markerPathsTs(it.shape, it.markers, k)));
+  return indexBatch(flat as Float64Array, items.length);
+}
+
+/** The offset of each object's paths in a batch's flat answer: a count, then each path's numbers (see MarkerBatch). */
+function indexBatch(flat: Float64Array, n: number): MarkerBatch {
+  const at = new Int32Array(n);
+  let p = 0;
+  for (let i = 0; i < n; i++) {
+    at[i] = p;
+    const count = flat[p++];
+    for (let j = 0; j < count; j++) {
+      const type = flat[p++];
+      if (type === 0) p += 1 + 2 * flat[p];
+      else if (type === 1) p += 3;
+      else p += 4;
+    }
+  }
+  return { flat, at };
+}
+
+/** A batch made from each object's paths (the TypeScript's, encoded as the module answers them). */
+function batchOfPaths(lists: readonly (readonly MarkerPath[])[]): MarkerBatch {
+  const out: number[] = [];
+  const at = new Int32Array(lists.length);
+  lists.forEach((paths, i) => {
+    at[i] = out.length;
+    out.push(paths.length);
+    for (const p of paths) {
+      if (p.kind === "polygon") {
+        out.push(0, p.points.length);
+        for (const q of p.points) out.push(q.x, q.y);
+      } else if (p.kind === "circle") out.push(1, p.center.x, p.center.y, p.r);
+      else out.push(2, p.a.x, p.a.y, p.b.x, p.b.y);
+    }
+  });
+  return { flat: Float64Array.from(out), at };
+}
+
+/** Object i's paths out of a batch. */
+export function markerPathsAt(batch: MarkerBatch, i: number): MarkerPath[] {
+  const { flat } = batch;
+  let p = batch.at[i]!;
+  const count = flat[p++]!;
+  const paths: MarkerPath[] = [];
+  for (let j = 0; j < count; j++) {
+    const type = flat[p++];
+    if (type === 0) {
+      const m = flat[p++]!;
+      const points: Pt[] = new Array(m);
+      for (let q = 0; q < m; q++) {
+        points[q] = { x: flat[p]!, y: flat[p + 1]! };
+        p += 2;
+      }
+      paths.push({ kind: "polygon", points });
+    } else if (type === 1) {
+      paths.push({ kind: "circle", center: { x: flat[p]!, y: flat[p + 1]! }, r: flat[p + 2]! });
+      p += 3;
+    } else {
+      paths.push({ kind: "segment", a: { x: flat[p]!, y: flat[p + 1]! }, b: { x: flat[p + 2]!, y: flat[p + 3]! } });
+      p += 4;
+    }
+  }
+  return paths;
 }
 
 /** Markers as an object placed by a mirroring transform draws them: a slash turns the other way. */

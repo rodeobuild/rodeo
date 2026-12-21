@@ -9,7 +9,7 @@
 
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
-use rodeo_format::Value;
+use rodeo_format::{Obj, Value};
 use rodeo_geom::geom::P;
 use std::collections::HashSet;
 
@@ -229,8 +229,29 @@ fn indices_value(v: &[usize]) -> Value {
     Value::F64s(v.iter().map(|&i| i as f64).collect())
 }
 
+/// op 458, slopeLabel's numbers (gradeShapes.ts): the slope in the units of its mode (0 a percent, 1 a permille, 2 an
+/// angle in degrees, 3 a ratio 1 / slope) written to `digits` places, as toFixed writes it. The words stay in TypeScript.
+/// A digit count toFixed refuses, or a mode or slope that is not finite, is handed back to the TypeScript.
+fn slope_text(input: &Value) -> Result<Value, String> {
+    let mode = num(input.at(0))?;
+    let slope = num(input.at(1))?;
+    let digits = num(input.at(2))?;
+    if !(digits >= 0.0 && digits <= 100.0 && digits.fract() == 0.0) {
+        return hand_off("the digits are a whole number from 0 to 100");
+    }
+    let v = match mode {
+        m if m == 0.0 => slope * 100.0,
+        m if m == 1.0 => slope * 1000.0,
+        m if m == 2.0 => (js::atan(slope) * 180.0) / std::f64::consts::PI,
+        m if m == 3.0 => 1.0 / slope,
+        _ => return hand_off("a slope mode is 0 to 3"),
+    };
+    Ok(Value::Str(js::to_fixed(v, digits as u32)))
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
+        8 => slope_text(input),
         1 => {
             let (first, first_value) = (param(input.at(0))?, num(input.at(1))?);
             let (second, second_value) = (param(input.at(2))?, num(input.at(3))?);
@@ -269,6 +290,27 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             }
             let pairs = ends_at(&lines, P { x: at[0], y: at[1] }, num(input.at(2))?);
             Ok(Value::F64s(pairs.iter().flat_map(|&(j, end)| [j as f64, end as f64]).collect()))
+        }
+        6 => {
+            let v = nums_of(input.at(0))?;
+            if v.len() != 6 {
+                return hand_off("closestOn takes a place and two ends");
+            }
+            let (p, a, b) = (P { x: v[0], y: v[1] }, P { x: v[2], y: v[3] }, P { x: v[4], y: v[5] });
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let den = dx * dx + dy * dy;
+            let den = if den == 0.0 || den.is_nan() { 1.0 } else { den };
+            let t = js::min(1.0, js::max(0.0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / den));
+            let at = P { x: a.x + dx * t, y: a.y + dy * t };
+            let off = js::hypot(&[p.x - at.x, p.y - at.y]);
+            Ok(Value::from(Obj::new().set("t", t).set("at", Value::from(Obj::new().set("x", at.x).set("y", at.y))).set("off", off)))
+        }
+        7 => {
+            let v = nums_of(input.at(0))?;
+            if v.len() != 8 {
+                return hand_off("linesCross takes four places");
+            }
+            Ok(Value::Bool(lines_cross(P { x: v[0], y: v[1] }, P { x: v[2], y: v[3] }, P { x: v[4], y: v[5] }, P { x: v[6], y: v[7] })))
         }
         _ => Err(format!("no grade operation {own}")),
     }

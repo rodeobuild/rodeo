@@ -7,7 +7,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { sunSkyMany } from "@rodeo.build/astro/astro";
-import { shadowOf, shadowStudy, sunVector, timesBetween } from "@rodeo.build/astro/shadow";
+import { shadowStudy, sunVector, timesBetween } from "@rodeo.build/astro/shadow";
+import { measureOf, shadowTips } from "@rodeo.build/site/studies/shadowPlan";
 import { bounds, circle, fill, line, pen, polygon, polyline, pt, text, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
 import { parseTime, placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "@rodeo.build/site/kind";
@@ -41,35 +42,6 @@ function standIn(u: number): Solid[] {
   return [b(-14, -6, 2, 4, 9), b(6, -2, 13, 5, 24), b(-14, 4, -6, 14, 6), b(4, -14, 16, -8, 5)];
 }
 
-/** The faces that stand above the ground plane, their plan box and their greatest height above it. */
-function measure(solids: readonly Solid[], level: number, least: number): { box: { x0: number; y0: number; x1: number; y1: number } | null; top: number; peak: [number, number, number] | null } {
-  let box: { x0: number; y0: number; x1: number; y1: number } | null = null;
-  let top = 0;
-  let peak: [number, number, number] | null = null;
-  for (const s of solids) {
-    const t = s.triangles;
-    for (let i = 0; i + 8 < t.length; i += 9) {
-      if (Math.max(t[i + 2], t[i + 5], t[i + 8]) <= level + least) continue;
-      for (let k = 0; k < 9; k += 3) {
-        const [x, y, z] = [t[i + k], t[i + k + 1], t[i + k + 2]];
-        if (!Number.isFinite(x + y + z)) continue;
-        if (!box) box = { x0: x, y0: y, x1: x, y1: y };
-        else {
-          box.x0 = Math.min(box.x0, x);
-          box.y0 = Math.min(box.y0, y);
-          box.x1 = Math.max(box.x1, x);
-          box.y1 = Math.max(box.y1, y);
-        }
-        if (z - level > top) {
-          top = z - level;
-          peak = [x, y, z];
-        }
-      }
-    }
-  }
-  return { box, top, peak };
-}
-
 function build(v: Values, ctx: BuildContext): Item[] {
   startSiteWasm();
   const st = ctx.style;
@@ -83,7 +55,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const level = v.num("GroundLevel") * metre;
   const least = 0.05 * metre;
   const items: Item[] = [];
-  const m = measure(solids, level, least);
+  const m = measureOf(solids, level, least);
 
   // the sun at each of these clock times, from one batch of sunSky (its way to the sun in the drawing, from its sky)
   const sunsAt = (hours: number[]) => {
@@ -117,6 +89,8 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const plan = core.plan;
   const outline = (regionRing: { x: number; y: number }[]): Pt[] => regionRing.map((p) => pt(p.x, p.y));
   const rows: LegendRow[] = [];
+  // the shadow geometry of a frame in one call (the tip's path and circles, and the reach box for a frame's legend)
+  const geo = mode === "hours" ? null : shadowTips({ level, ext, peak: m.peak ? { x: m.peak[0], y: m.peak[1], z: m.peak[2] } : null, box: m.box, top: m.top, reach: only !== null && through.length > 0, through: through.map((s) => s.way), up: up.map((s) => s.way) });
 
   if (mode === "hours") {
     // each time the sun is sampled, each open cell in the sun gains a sample
@@ -161,15 +135,11 @@ function build(v: Values, ctx: BuildContext): Item[] {
     });
     items.push(...shades);
     if (v.bool("Outlines") || !real) for (const r of traceRegions(g, plan, 1, 1.4, 6)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(ground(st.pal)), pen: st.line }));
-    // where the highest point's shadow falls at each time: the path its tip walks through the day
-    const tipOf = (way: { x: number; y: number; z: number }): Pt => {
-      const p = shadowOf(m.peak![0], m.peak![1], m.peak![2], way, level);
-      return pt(Math.min(ext.x1, Math.max(ext.x0, p.x)), Math.min(ext.y1, Math.max(ext.y0, p.y)));
-    };
+    // where the highest point's shadow falls at each time: the path its tip walks through the day (geo, from site.wasm)
     if (m.peak && st.grid && through.length > 1) {
-      items.push(polyline(through.map((s) => tipOf(s.way)), pen(st.pal.ink, 0.15 * st.weight, { dash: [1, 0.8] })));
+      items.push(polyline(geo!.through.map((p) => pt(p.x, p.y)), pen(st.pal.ink, 0.15 * st.weight, { dash: [1, 0.8] })));
       up.forEach((s, k) => {
-        const p = tipOf(s.way);
+        const p = geo!.up[k]!;
         items.push(circle(p, 0.55, { fill: fill(st.pal.ink) }));
         if (st.labels && (st.numbers || k === 0 || k === up.length - 1)) items.push(text(pt(p.x, p.y + st.small * 0.7), clock(s.hour), st.small, st.pal.ink, { align: "centre" }));
       });
@@ -180,19 +150,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
   if (!real) notes.push("No 3D model here: sample blocks stand in for it.");
   // the legend, north and a scale bar about what was drawn; a frame's are set about everything the span's shadows
   // could cover (the shadows of the site's box at its full height), so they hold still from frame to frame
-  let reachBox: { x0: number; y0: number; x1: number; y1: number } | null = null;
-  if (only !== null && through.length) {
-    reachBox = { ...m.box };
-    for (const s of through) {
-      for (const [x, y] of [[m.box.x0, m.box.y0], [m.box.x1, m.box.y0], [m.box.x1, m.box.y1], [m.box.x0, m.box.y1]]) {
-        const p = shadowOf(x, y, level + m.top, s.way, level);
-        reachBox.x0 = Math.max(ext.x0, Math.min(reachBox.x0, p.x));
-        reachBox.y0 = Math.max(ext.y0, Math.min(reachBox.y0, p.y));
-        reachBox.x1 = Math.min(ext.x1, Math.max(reachBox.x1, p.x));
-        reachBox.y1 = Math.min(ext.y1, Math.max(reachBox.y1, p.y));
-      }
-    }
-  }
+  const reachBox = geo?.reach ?? null;
   const box = reachBox ?? bounds(items) ?? ext;
   if (st.look !== "abstract") items.push(...legend(st, pt(box.x1 + st.text * 2, box.y1 - st.text * 0.5), rows));
   if (st.grid) {

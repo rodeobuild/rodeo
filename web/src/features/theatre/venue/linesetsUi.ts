@@ -17,7 +17,7 @@ import { fromStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
 import { lengthText, stageFrame } from "../stageTool.ts";
 import { LINESETS_KEY, VENUE_KEY, type Lineset, type LinesetKind, type VenueInfo } from "@rodeo.build/stage/showTypes";
 import { csvOf, dataTable, downloadText, openPanel, tabs, type Column } from "../ui.ts";
-import { kindOf, LINESET_KINDS, linesetProblems, newLinesets, type LinesetCheck } from "@rodeo.build/stage/venueLinesets";
+import { hangLevels, kindOf, LINESET_KINDS, linesetProblems, newLinesets, type LinesetCheck } from "@rodeo.build/stage/venueLinesets";
 import { startStageWasm } from "../../../app/stageWasm.ts";
 import { activeScale, LABEL_PAPER_MM } from "./venueDraw.ts";
 import "./venue.css";
@@ -304,15 +304,6 @@ interface Start {
   readonly len: number;
 }
 
-/** Whether label b runs into label a: the two lie within a text's height across the run and overlap along it. */
-function clashes(a: Start, b: Start): boolean {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const across = 0.71 * (dx + dy);
-  const along = 0.71 * (dx - dy);
-  return Math.abs(across) < 12 && along < a.len && along + b.len > 0;
-}
-
 /**
  * The hang plot: the up axis along the bottom, each lineset a tick at its up position reaching its in trim,
  * coloured by kind. Labels angle up to the right, each raised a level where it would overlap one before it.
@@ -332,17 +323,14 @@ function hangPlot(list: readonly Lineset[], venue: VenueInfo | null): HTMLElemen
   const ordered = list.map((l) => ({ l, x: px(l.upMm), text: `${l.name}, in ${lengthText(l.inTrimMm)}` })).sort((a, b) => a.x - b.x);
   // Each label starts at its lineset's in trim and runs up to the right at 45 degrees. It takes the lowest level
   // where no label before it runs into it, and the band above the plot is tall enough for the highest label.
-  const starts: Start[] = [];
-  const placed = new Map<string, Start>();
-  for (const it of ordered) {
-    const len = it.text.length * 6.2;
-    const base = -(it.l.inTrimMm / maxH) * plotH - 7;
-    let L = 0;
-    while (starts.some((s) => clashes(s, { x: it.x, y: base - L * LEVEL, len }))) L++;
-    const start = { x: it.x, y: base - L * LEVEL, len };
-    starts.push(start);
-    placed.set(it.l.id, start);
-  }
+  const bases = ordered.map((it) => -(it.l.inTrimMm / maxH) * plotH - 7);
+  const lens = ordered.map((it) => it.text.length * 6.2);
+  const levels = hangLevels(
+    ordered.map((it, i) => ({ x: it.x, base: bases[i]!, len: lens[i]! })),
+    LEVEL,
+  );
+  const starts: Start[] = ordered.map((it, i) => ({ x: it.x, y: bases[i]! - levels[i]! * LEVEL, len: lens[i]! }));
+  const placed = new Map<string, Start>(ordered.map((it, i) => [it.l.id, starts[i]!] as const));
   const top = Math.min(0, ...starts.map((s) => s.y - s.len * 0.71 - 12));
   const labelBand = -top + 8;
   const baseY = labelBand + plotH;

@@ -205,12 +205,109 @@ fn spots_along(length: f64, closed: bool, by_number: bool, value: f64, offset: f
     out
 }
 
+/// reshape's rectangle (appShapes.ts, op 1105): the box [x0, y0, x1, y1] a corner drag makes on an axis-aligned rectangle of
+/// four corners (x, y pairs). None where it is not axis-aligned, where the corner opposite `index` is not a corner, or where
+/// the drag would make it flat (the TypeScript's isAxisAligned and its checks, step for step).
+fn rect_reshape(pts: &[f64], index: f64, to: [f64; 2]) -> Option<[f64; 4]> {
+    if pts.len() != 8 {
+        return None;
+    }
+    let corners: [[f64; 2]; 4] = [[pts[0], pts[1]], [pts[2], pts[3]], [pts[4], pts[5]], [pts[6], pts[7]]];
+    // isAxisAligned: the box round the corners, with a tolerance of 1e-9 of its larger side (at least 1)
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for p in &corners {
+        if p[0] < x0 {
+            x0 = p[0];
+        }
+        if p[0] > x1 {
+            x1 = p[0];
+        }
+        if p[1] < y0 {
+            y0 = p[1];
+        }
+        if p[1] > y1 {
+            y1 = p[1];
+        }
+    }
+    let eps = 1e-9 * js::max(js::max(1.0, x1 - x0), y1 - y0);
+    let same = |u: f64, v: f64| (u - v).abs() <= eps;
+    let [p0, p1, p2, p3] = corners;
+    let a = same(p0[1], p1[1]) && same(p1[0], p2[0]) && same(p2[1], p3[1]) && same(p3[0], p0[0]);
+    let b = same(p0[0], p1[0]) && same(p1[1], p2[1]) && same(p2[0], p3[0]) && same(p3[1], p0[1]);
+    if !(a || b) {
+        return None;
+    }
+    // shape.points[(index + 2) % 4]: a whole index from 0 to 3 (JavaScript's % keeps the sign of the dividend)
+    let k = (index + 2.0) % 4.0;
+    if !(k >= 0.0 && k < 4.0 && k.fract() == 0.0) {
+        return None;
+    }
+    let opp = corners[k as usize];
+    if to[0] == opp[0] || to[1] == opp[1] {
+        return None;
+    }
+    Some([js::min(opp[0], to[0]), js::min(opp[1], to[1]), js::max(opp[0], to[0]), js::max(opp[1], to[1])])
+}
+
+/// reshape's arc (appShapes.ts, op 1106), given the arc's centre and radii (rx, ry, as arcRadii gives them): [mode, centre x,
+/// centre y, radius, radiusY]. Mode 1 is an ellipse (radius and radiusY are its two radii, the centre is `to` for grip 0), mode
+/// 2 a circle dragged by its centre (radius is rx), mode 3 a circle dragged by its rim (radius is the distance to `to`). None
+/// where the TypeScript returns null.
+fn arc_reshape(index: f64, to: [f64; 2], c: [f64; 2], rx: f64, ry: f64) -> Option<[f64; 5]> {
+    if rx != ry {
+        // grips: centre, then the x and y axis ends
+        let new_rx = if index == 1.0 { (to[0] - c[0]).abs() } else { rx };
+        let new_ry = if index == 2.0 { (to[1] - c[1]).abs() } else { ry };
+        if index > 2.0 || !(new_rx > 0.0 && new_ry > 0.0) {
+            return None;
+        }
+        let centre = if index == 0.0 { to } else { c };
+        return Some([1.0, centre[0], centre[1], new_rx, new_ry]);
+    }
+    if index == 0.0 {
+        return Some([2.0, to[0], to[1], rx, 0.0]);
+    }
+    let radius = crate::geom::dist(crate::geom::P { x: c[0], y: c[1] }, crate::geom::P { x: to[0], y: to[1] });
+    if radius > 0.0 {
+        Some([3.0, c[0], c[1], radius, 0.0])
+    } else {
+        None
+    }
+}
+
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         1101 => Ok(match bridge_edges(flat(input.at(0))?) {
             Some(v) => Value::Nums(v),
             None => Value::Null,
         }),
+        // reshapeRect(four corners as x, y pairs, index, to x, to y): the box [x0, y0, x1, y1], or null
+        1105 => {
+            let pts = flat(input.at(0))?;
+            let index = num(input.at(1))?;
+            let to = flat(input.at(2))?;
+            if to.len() != 2 {
+                return Err(rodeo_format::wasm::to_typescript("a point is two numbers"));
+            }
+            Ok(match rect_reshape(pts, index, [to[0], to[1]]) {
+                Some(b) => Value::Nums(b.to_vec()),
+                None => Value::Null,
+            })
+        }
+        // reshapeArc(index, to x, to y, centre x, centre y, rx, ry): [mode, centre x, centre y, radius, radiusY], or null
+        1106 => {
+            let index = num(input.at(0))?;
+            let to = flat(input.at(1))?;
+            let c = flat(input.at(2))?;
+            let r = flat(input.at(3))?;
+            if to.len() != 2 || c.len() != 2 || r.len() != 2 {
+                return Err(rodeo_format::wasm::to_typescript("a point and two radii"));
+            }
+            Ok(match arc_reshape(index, [to[0], to[1]], [c[0], c[1]], r[0], r[1]) {
+                Some(v) => Value::Nums(v.to_vec()),
+                None => Value::Null,
+            })
+        }
         1102 => {
             let closed = matches!(input.at(1), Value::Bool(true));
             Ok(Value::F64s(midpoints(flat(input.at(0))?, closed)))

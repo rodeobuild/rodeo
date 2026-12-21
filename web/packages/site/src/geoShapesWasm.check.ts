@@ -1,5 +1,6 @@
 // Checks site.wasm's georeferencing builders (the Rust in ../rust/src/geo_shapes.rs, module 20: op 2001 graticuleLines, 2002
-// clippedLine, 2003 greatCirclePath, 2004 geodesic, 2005 destination, 2006 constrainedEnd) against the TypeScript they
+// clippedLine, 2003 greatCirclePath, 2004 geodesic, 2005 destination, 2006 constrainedEnd, 2007 eastNorth, 2008 drawingToGeo,
+// 2009 geoToDrawing over lists of points) against the TypeScript they
 // replace (geoShapes.ts's ...Ts bodies), the same values to the bit. Made-up inputs, seeded: georefs in all three systems
 // (with and without a zone or a south flag), outlines of 3 to 12 corners and rectangles in drawing millimetres, graticules
 // at a spread of steps (some refused as too many lines, some with a non-finite reach), lines through and round outlines,
@@ -15,6 +16,13 @@ import type { Pt } from "@rodeo.build/vwx";
 import { wasm } from "./wasm.ts";
 import {
   clippedLine,
+  drawingToGeo,
+  drawingToGeoMany,
+  eastNorthMany,
+  geoToDrawingMany,
+  drawingToGeoTs,
+  eastNorthTs,
+  geoToDrawingTs,
   clippedLineTs,
   constrainedEnd,
   constrainedEndTs,
@@ -26,6 +34,8 @@ import {
   graticuleLinesTs,
   greatCirclePath,
   greatCirclePathTs,
+  georefThrough,
+  georefThroughTs,
   type Georef,
   type Graticule,
   type LatLon,
@@ -275,6 +285,27 @@ for (let i = 0; i < 1600; i++) {
 }
 runInvalid("constrainedEnd", () => constrainedEnd({ x: Number.NaN, y: 0 }, { x: 1, y: 1 }), () => constrainedEndTs({ x: Number.NaN, y: 0 }, { x: 1, y: 1 }));
 
+// eastNorthMany, drawingToGeoMany, geoToDrawingMany (ops 2007 to 2009): one call per list of points, against the single-point
+// functions mapped over the list; an empty list, and a non-finite point handed back.
+for (let i = 0; i < 1300; i++) {
+  const g = georef();
+  const n = Math.floor(r() * 40);
+  const pts: Pt[] = Array.from({ length: n }, () => pt(20000));
+  const places: LatLon[] = Array.from({ length: n }, () => place());
+  run("eastNorthMany", () => eastNorthMany(g, pts), () => pts.map((p) => eastNorthTs(g, p)));
+  run("drawingToGeoMany", () => drawingToGeoMany(g, pts), () => pts.map((p) => drawingToGeoTs(g, p)));
+  run("geoToDrawingMany", () => geoToDrawingMany(g, places), () => places.map((p) => geoToDrawingTs(g, p)));
+}
+runInvalid("eastNorthMany", () => eastNorthMany(georef(), [{ x: Number.NaN, y: 0 }]), () => [{ x: Number.NaN, y: 0 }].map((p) => eastNorthTs(georef(), p)));
+
+// georefThrough (op 2013): the six passes in one call, against georefThroughTs; the georef keeps its keys and order
+for (let i = 0; i < 1300; i++) {
+  const g = georef();
+  const at = pt(20000);
+  const p = place();
+  run("georefThrough", () => georefThrough(g, at, p), () => georefThroughTs(g, at, p));
+}
+
 // ---- report ----
 
 for (const [name, s] of stats) {
@@ -312,6 +343,14 @@ time("destination", () => destinationTs(a0, 45, 5000), () => destination(a0, 45,
 time("constrainedEnd", () => constrainedEndTs({ x: 0, y: 0 }, { x: 100, y: 37 }), () => constrainedEnd({ x: 0, y: 0 }, { x: 100, y: 37 }));
 time("clippedLine (6 points, 4-corner outline)", () => clippedLineTs([{ x: -5000, y: 5000 }, { x: 5000, y: 5000 }, { x: 15000, y: 25000 }, { x: 60000, y: 1000 }, { x: 30000, y: 15000 }, { x: 0, y: 5000 }], plot), () => clippedLine([{ x: -5000, y: 5000 }, { x: 5000, y: 5000 }, { x: 15000, y: 25000 }, { x: 60000, y: 1000 }, { x: 30000, y: 15000 }, { x: 0, y: 5000 }], plot));
 
+const gesturePts: Pt[] = Array.from({ length: 65 }, (_, k) => ({ x: k * 500, y: k * 300 }));
+time("drawingToGeoMany (65 points, a gesture)", () => gesturePts.map((p) => drawingToGeoTs(site, p)), () => drawingToGeoMany(site, gesturePts));
+const gesturePlaces: LatLon[] = gesturePts.map((p) => drawingToGeo(site, p));
+time("geoToDrawingMany (65 places, a gesture)", () => gesturePlaces.map((p) => geoToDrawingTs(site, p)), () => geoToDrawingMany(site, gesturePlaces));
+time("eastNorthMany (65 points, a gesture)", () => gesturePts.map((p) => eastNorthTs(site, p)), () => eastNorthMany(site, gesturePts));
+// the single-point projection stays TypeScript: one point through the module costs a call, as this shows
+time("eastNorth, one point (TypeScript) against a one-point module call", () => eastNorthTs(site, gesturePts[3]!), () => eastNorthMany(site, [gesturePts[3]!]), 20000);
+time("georefThrough (one place)", () => georefThroughTs(site, { x: 300, y: 200 }, a0), () => georefThrough(site, { x: 300, y: 200 }, a0));
 console.log(`handed back by the module: ${handed} (the invalid cases only)`);
 if (failures === 0) console.log("all passed");
 else {

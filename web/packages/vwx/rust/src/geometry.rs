@@ -915,6 +915,28 @@ pub fn polyline_outline(points: &[Pt], kinds: &[Value], closed: bool) -> Vec<Pt>
     flatten_polyline(&verts, closed).0
 }
 
+/// polylineOutlineFlat (op 236): polyline_outline over typed arrays, so a pointer move crosses as two arrays and comes
+/// back as one. `xy` holds each vertex's x and y, `codes` each vertex's kind code (VERTEX_CODE in geometry.ts: 0
+/// corner, 1 bezier, 2 cubic, 3 arc, 4 through, -1 for a kind it does not know); the answer is the outline's x and y.
+pub fn polyline_outline_flat(xy: &[f64], codes: &[f64], closed: bool) -> Vec<f64> {
+    let verts: Vec<Vert> = (0..xy.len() / 2)
+        .map(|i| Vert {
+            p: Pt { x: xy[2 * i], y: xy[2 * i + 1] },
+            kind: codes.get(i).map_or(CORNER, |&c| c as i32),
+            visible: true,
+            radius: 0.0,
+            control: None,
+        })
+        .collect();
+    let pts = flatten_polyline(&verts, closed).0;
+    let mut out = Vec::with_capacity(pts.len() * 2);
+    for p in pts {
+        out.push(p.x);
+        out.push(p.y);
+    }
+    out
+}
+
 /// circumradius: the radius of the circle through a, b and c, or 0 when they are in line.
 pub fn circumradius(a: Pt, b: Pt, c: Pt) -> f64 {
     let ab = js::hypot2(b.x - a.x, b.y - a.y);
@@ -1573,6 +1595,11 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 out.push(shape_or_null(decode_shape(&Rec::from_value(r)?)?));
             }
             Value::Arr(out)
+        }
+        236 => {
+            let xy = arg(&input, 0).nums().unwrap_or_default();
+            let codes = arg(&input, 1).nums().unwrap_or_default();
+            Value::F64s(polyline_outline_flat(&xy, &codes, arg(&input, 2).as_bool().unwrap_or(false)))
         }
         _ => return Err(format!("no geometry operation {op}")),
     };

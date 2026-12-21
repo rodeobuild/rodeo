@@ -1088,28 +1088,43 @@ export function gradientPaint(paints: Paints, index: number, map: FillMapping): 
   if (id === undefined) {
     id = uniqueId("gradient", paints.used);
     paints.ids.set(key, id);
-    const o = map.origin;
-    const u = map.u;
-    const geometry = linear
-      ? `x1="${num(o.x)}" y1="${num(-o.y)}" x2="${num(u.x)}" y2="${num(-u.y)}"`
-      : `cx="${num(o.x)}" cy="${num(-o.y)}" r="${num(length)}"`;
-    // the stops in order of position, each clamped to 0..1. SVG has no midpoint, so an uneven one is kept as a stop of
-    // its own where the half-way blend sits, in the mix of the two colours, as the canvas draws it (app/renderer.ts)
-    const sorted = [...stops].sort((a, b) => a.at - b.at);
-    const list = sorted
-      .flatMap((st, i) => {
-        const here = `<stop offset="${num(Math.min(1, Math.max(0, st.at)))}" stop-color="${xmlEscape(st.color)}"${st.opacity < 1 ? ` stop-opacity="${num(Math.max(0, st.opacity))}"` : ""}/>`;
-        const next = sorted[i + 1];
-        if (!next || Math.abs(st.midpoint - 0.5) <= 0.01 || !(next.at > st.at)) return [here];
-        const at = st.at + (next.at - st.at) * Math.min(0.999, Math.max(0.001, st.midpoint));
-        const mid = `<stop offset="${num(Math.min(1, Math.max(0, at)))}" stop-color="${xmlEscape(halfway(st.color, next.color))}"${(st.opacity + next.opacity) / 2 < 1 ? ` stop-opacity="${num(Math.max(0, (st.opacity + next.opacity) / 2))}"` : ""}/>`;
-        return [here, mid];
-      })
-      .join("");
-    const tag = linear ? "linearGradient" : "radialGradient";
-    paints.defs.push(`<${tag} id="${id}" gradientUnits="userSpaceOnUse" ${geometry}>${list}</${tag}>`);
+    paints.defs.push(gradientElement(id, linear, map.origin, map.u, length, stops));
   }
   return `url(#${id})`;
+}
+
+/**
+ * The gradient element for a new id (gradientPaint's text), made by svg.wasm's operation 45 (paint.rs) once the module is
+ * in use and every stop has finite numbers; otherwise, or if the module hands it back, by gradientElementTs.
+ */
+export function gradientElement(id: string, linear: boolean, o: Pt, u: Pt, length: number, stops: readonly GradientStop[]): string {
+  if (wasm.inUse() && stops.every((st) => Number.isFinite(st.at) && Number.isFinite(st.opacity) && Number.isFinite(st.midpoint))) {
+    const r = wasm.call(45, [id, linear, o.x, o.y, u.x, u.y, length, stops.map((st) => [st.at, st.color, st.opacity, st.midpoint])]);
+    if (typeof r === "string") return r;
+  }
+  return gradientElementTs(id, linear, o, u, length, stops);
+}
+
+/** gradientElement's TypeScript body: the stops in order of position, each clamped to 0..1, and the uneven midpoints kept as stops. */
+export function gradientElementTs(id: string, linear: boolean, o: Pt, u: Pt, length: number, stops: readonly GradientStop[]): string {
+  const geometry = linear
+    ? `x1="${num(o.x)}" y1="${num(-o.y)}" x2="${num(u.x)}" y2="${num(-u.y)}"`
+    : `cx="${num(o.x)}" cy="${num(-o.y)}" r="${num(length)}"`;
+  // SVG has no midpoint, so an uneven one is kept as a stop of its own where the half-way blend sits, in the mix of the
+  // two colours, as the canvas draws it (app/renderer.ts)
+  const sorted = [...stops].sort((a, b) => a.at - b.at);
+  const list = sorted
+    .flatMap((st, i) => {
+      const here = `<stop offset="${num(Math.min(1, Math.max(0, st.at)))}" stop-color="${xmlEscape(st.color)}"${st.opacity < 1 ? ` stop-opacity="${num(Math.max(0, st.opacity))}"` : ""}/>`;
+      const next = sorted[i + 1];
+      if (!next || Math.abs(st.midpoint - 0.5) <= 0.01 || !(next.at > st.at)) return [here];
+      const at = st.at + (next.at - st.at) * Math.min(0.999, Math.max(0.001, st.midpoint));
+      const mid = `<stop offset="${num(Math.min(1, Math.max(0, at)))}" stop-color="${xmlEscape(halfway(st.color, next.color))}"${(st.opacity + next.opacity) / 2 < 1 ? ` stop-opacity="${num(Math.max(0, (st.opacity + next.opacity) / 2))}"` : ""}/>`;
+      return [here, mid];
+    })
+    .join("");
+  const tag = linear ? "linearGradient" : "radialGradient";
+  return `<${tag} id="${id}" gradientUnits="userSpaceOnUse" ${geometry}>${list}</${tag}>`;
 }
 
 /**

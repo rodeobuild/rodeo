@@ -2,9 +2,12 @@
 // point and label point go. A leader runs from its target point (where it points) along its target
 // line to its shoulder point, then level along its shoulder line to its label point. The topmost
 // leader (highest shoulder point) is the one the others follow. Kept apart from the command so it
-// runs without the page.
+// runs without the page. The routed alignLeaders runs in geom.wasm (module 33, op 3304,
+// ../rust/src/leader_align.rs) once the module is handed over; alignLeadersTs is the TypeScript and gives the same answer.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export interface Leader {
   readonly target: Pt;
@@ -27,14 +30,30 @@ export interface LeaderAlign {
 
 const EPS = 1e-9;
 
+const SPACING_CODE: Record<LeaderSpacing, number> = { none: 0, parallel: 1, equal: 2 };
+
 /** True when the options need a reference line drawn. */
 export const needsReference = (o: LeaderAlign): boolean => o.shoulders || o.labels;
 
 /**
- * Each leader's new shoulder and label points, in the order given, or why it can't be done.
- * `ref` is the reference line the shoulder or label points go onto (needed when they do).
+ * Each leader's new shoulder and label points, in the order given, or why it can't be done (geom.wasm op 3304 when the
+ * module is in use). `ref` is the reference line the shoulder or label points go onto (needed when they do).
  */
 export function alignLeaders(leaders: readonly Leader[], o: LeaderAlign, ref: readonly [Pt, Pt] | null): { shoulder: Pt; label: Pt }[] | string {
+  const flat = new Float64Array(leaders.length * 6);
+  leaders.forEach((l, i) => flat.set([l.target.x, l.target.y, l.shoulder.x, l.shoulder.y, l.label.x, l.label.y], i * 6));
+  const flags = [o.shoulders ? 1 : 0, o.labels ? 1 : 0, o.moveShoulders ? 1 : 0, SPACING_CODE[o.spacing]];
+  const out = wasm.call(3304, [flat, flags, ref ? [ref[0].x, ref[0].y, ref[1].x, ref[1].y] : null]);
+  if (out === NO_WASM) return alignLeadersTs(leaders, o, ref);
+  if (typeof out === "string") return out;
+  const f = out as Float64Array;
+  const placed: { shoulder: Pt; label: Pt }[] = [];
+  for (let i = 0; i < f.length; i += 4) placed.push({ shoulder: { x: f[i]!, y: f[i + 1]! }, label: { x: f[i + 2]!, y: f[i + 3]! } });
+  return placed;
+}
+
+/** alignLeaders' TypeScript body (the same answer, to the bit). */
+export function alignLeadersTs(leaders: readonly Leader[], o: LeaderAlign, ref: readonly [Pt, Pt] | null): { shoulder: Pt; label: Pt }[] | string {
   if (leaders.length === 0) return "Select callouts or leader lines with a shoulder.";
   if (needsReference(o)) {
     if (!ref) return "Draw the reference line the points go onto.";

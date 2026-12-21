@@ -17,6 +17,7 @@ import { nextPaint } from "./dom.ts";
 import { showLoading } from "./loading.ts";
 import { savedViews, type SavedCamera } from "./panels/views.ts";
 import { sectionView, type CutMesh, type SectionFrame } from "@rodeo.build/geom/sectionCut";
+import { triangleBoxOf } from "@rodeo.build/geom/triangleBox";
 import { addSectionViewport, sectionMeshes } from "./sectionViewport.ts";
 import { store } from "./state.ts";
 
@@ -227,15 +228,7 @@ function trySetName(s: EditSession, id: string, name: string): void {
 
 /** The model's box, from the meshes the details are drawn from. */
 function boxOf(meshes: readonly CutMesh[]): { lo: V; hi: V } | null {
-  const lo: V = [Infinity, Infinity, Infinity];
-  const hi: V = [-Infinity, -Infinity, -Infinity];
-  for (const m of meshes)
-    for (let i = 0; i + 2 < m.triangles.length; i += 3)
-      for (let k = 0; k < 3; k++) {
-        lo[k] = Math.min(lo[k], m.triangles[i + k]);
-        hi[k] = Math.max(hi[k], m.triangles[i + k]);
-      }
-  return lo[0] <= hi[0] ? { lo, hi } : null;
+  return triangleBoxOf(meshes.map((m) => m.triangles));
 }
 
 /**

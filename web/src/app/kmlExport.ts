@@ -11,7 +11,7 @@ import { stlMeshes } from "@rodeo.build/stl";
 import { h } from "./dom.ts";
 import { downloadBlob } from "./fileio.ts";
 import { warmFormat } from "./formatWarm.ts";
-import { drawingToGeo, formatDegrees, georefThrough, parseDegrees, systemName, type Georef } from "@rodeo.build/site/geoShapes";
+import { drawingToGeo, drawingToGeoFlat, formatDegrees, georefThrough, parseDegrees, systemName, type Georef } from "@rodeo.build/site/geoShapes";
 import { documentGeoref } from "./georef.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showDialog } from "./menubar.ts";
@@ -112,6 +112,7 @@ export async function exportKmlDialog(layers3d: ReadonlySet<string>): Promise<vo
       layerName: (id) => doc.layers().find((l) => l.id === id)?.name ?? id,
       objectName: (id) => doc.object(id)?.name || doc.object(id)?.typeName || "Object",
       place: (p) => drawingToGeo(v.g, p),
+      placeFlat: (xy) => drawingToGeoFlat(v.g, xy),
       zOffset: v.zOffset,
     });
     downloadBlob(`${name}.kml`, new Blob([kml], { type: "application/vnd.google-earth.kml+xml" }));

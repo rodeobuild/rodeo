@@ -128,20 +128,20 @@ struct Swale {
 }
 
 /// A SiteModifier, as the TypeScript reads its fields.
-struct Modf {
-    kind: String,
-    ring: Vec<P>,
-    elevation: f64,
-    slope: f64,
-    slope_angle: f64,
-    end: Option<f64>,
-    existing: bool,
-    level: Option<f64>,
-    heights: Option<Vec<f64>>,
-    sculpt: Option<Sculpt>,
-    swale: Option<Swale>,
-    old: Option<Vec<P>>,
-    samples: Option<Vec<Pt3>>,
+pub(crate) struct Modf {
+    pub(crate) kind: String,
+    pub(crate) ring: Vec<P>,
+    pub(crate) elevation: f64,
+    pub(crate) slope: f64,
+    pub(crate) slope_angle: f64,
+    pub(crate) end: Option<f64>,
+    pub(crate) existing: bool,
+    pub(crate) level: Option<f64>,
+    pub(crate) heights: Option<Vec<f64>>,
+    pub(crate) sculpt: Option<Sculpt>,
+    pub(crate) swale: Option<Swale>,
+    pub(crate) old: Option<Vec<P>>,
+    pub(crate) samples: Option<Vec<Pt3>>,
 }
 
 fn sculpt_of(v: &Value) -> Result<Sculpt, String> {
@@ -162,7 +162,7 @@ fn sculpt_of(v: &Value) -> Result<Sculpt, String> {
     Ok(Sculpt { centre, radius: num_of(v.get("radius"))?, soft, elements, spacing })
 }
 
-fn modifier(v: &Value) -> Result<Modf, String> {
+pub(crate) fn modifier(v: &Value) -> Result<Modf, String> {
     let kind = match v.get("kind") {
         Value::Str(s) => s.clone(),
         _ => return Err(to_typescript("a modifier's kind is a name")),
@@ -244,14 +244,14 @@ fn ring_centre(ring: &[P]) -> P {
 }
 
 /// padHeight: the plane of a pad at a place.
-fn pad_height(m: &Modf, p: P) -> f64 {
+pub(crate) fn pad_height(m: &Modf, p: P) -> f64 {
     let c = ring_centre(&m.ring);
     let a = (m.slope_angle * PI) / 180.0;
     m.elevation + m.slope * ((p.x - c.x) * js::cos(a) + (p.y - c.y) * js::sin(a))
 }
 
 /// lineHeightAt: a line's height this far along it.
-fn line_height_at(m: &Modf, p: P, run: f64, whole: f64) -> f64 {
+pub(crate) fn line_height_at(m: &Modf, p: P, run: f64, whole: f64) -> f64 {
     match m.end {
         None => pad_height(m, p),
         Some(end) => m.elevation + (if whole > 0.0 { ((end - m.elevation) * run) / whole } else { 0.0 }),
@@ -259,7 +259,7 @@ fn line_height_at(m: &Modf, p: P, run: f64, whole: f64) -> f64 {
 }
 
 /// pathLength: the length of a line of points.
-fn path_length(line: &[P]) -> f64 {
+pub(crate) fn path_length(line: &[P]) -> f64 {
     let mut sum = 0.0;
     for i in 0..line.len().saturating_sub(1) {
         sum += js::hypot(&[line[i + 1].x - line[i].x, line[i + 1].y - line[i].y]);
@@ -301,7 +301,7 @@ pub(crate) fn nearest_on(p: P, line: &[P], closed: bool) -> Near {
 }
 
 /// nearestSample: the height of the sample nearest a place (the first of equal ones).
-fn nearest_sample(samples: &[Pt3], p: P) -> f64 {
+pub(crate) fn nearest_sample(samples: &[Pt3], p: P) -> f64 {
     let (mut best, mut far) = (0.0, f64::INFINITY);
     for q in samples {
         let d = js::pow(q[0] - p.x, 2.0) + js::pow(q[1] - p.y, 2.0);
@@ -328,7 +328,7 @@ fn top_height(m: &Modf, p: P) -> f64 {
 }
 
 /// againstRing: whether a place is within `reach` of a ring's sides.
-fn against_ring(p: P, ring: &[P], reach: f64) -> bool {
+pub(crate) fn against_ring(p: P, ring: &[P], reach: f64) -> bool {
     for i in 0..ring.len() {
         let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
         let (dx, dy) = (b.x - a.x, b.y - a.y);
@@ -734,6 +734,22 @@ fn clipped_surface(s: &Surf, ground: &Ground, ring: &[P]) -> Result<Option<Surf>
         }
     }
     Ok(surf_of(&points, Some(ring)))
+}
+
+/// drapedFaces (site module 44, op 4404): a surface's part within an outline, as its triangles' corners raised by `lift`,
+/// nine numbers a triangle (x, y, z + lift for each corner, in order). The ground is the grid of the same surface.
+pub(crate) fn draped_faces(points: &[Pt3], triangles: &[usize], ring: &[P], lift: f64) -> Result<Vec<f64>, String> {
+    let surf = Surf { points: points.to_vec(), triangles: triangles.to_vec() };
+    let ground = crate::ground_cache::cached_ground(points.to_vec(), triangles.to_vec())?;
+    let Some(bed) = clipped_surface(&surf, &ground, ring)? else {
+        return Ok(Vec::new());
+    };
+    let mut out: Vec<f64> = Vec::with_capacity(bed.triangles.len() * 3);
+    for &i in &bed.triangles {
+        let p = bed.points[i];
+        out.extend_from_slice(&[p[0], p[1], p[2] + lift]);
+    }
+    Ok(out)
 }
 
 fn is_edit_kind(m: &&Modf) -> bool {

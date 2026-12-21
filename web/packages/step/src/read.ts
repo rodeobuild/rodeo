@@ -17,8 +17,9 @@
 // text, as occt gives none), so the layers come in as classes.
 
 import { type MeshFile, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
-import { decodeLatin1, NO_WASM, type MeshLine, type MeshPart, flatFaces, type MeshPartDraft, flatPart } from "@rodeo.build/format";
+import { NO_WASM, type MeshLine, type MeshPart, flatFaces, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
+import { decodeLatin1Routed } from "./decodeLatin1Route.ts";
 import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "@rodeo.build/brep";
 import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type IgesLevelled, type UnitCorrection } from "./igesRead.ts";
 import { textShapesOf, wireOfBytes, type IgesWire } from "./igesWire.ts";
@@ -151,7 +152,7 @@ const PROTOCOL_OF_SCHEMA: [RegExp, string][] = [
 
 /** A note naming the file's schema from its header (FILE_SCHEMA) and the protocol it stands for; null when the header names none. */
 export function schemaNote(text: Uint8Array): string | null {
-  const head = decodeLatin1(text.subarray(0, 65536));
+  const head = decodeLatin1Routed(text.subarray(0, 65536));
   const schema = /FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'/.exec(head)?.[1];
   if (schema === undefined) return null;
   const protocol = PROTOCOL_OF_SCHEMA.find(([re]) => re.test(schema))?.[1];

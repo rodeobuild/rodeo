@@ -1,10 +1,10 @@
 // The totals Object Info shows for a selection of several objects: the area and perimeter of the
 // closed shapes among them, and the length of the open ones (lines, open chains and arcs). Pure:
 // no document or DOM access, so measureTotals.check.ts can run it under Node. The per-object
-// numbers are measureShape's (dimension.ts); this only adds them up and counts what was measured.
+// numbers are measureShapes' (dimension.ts, one call for all the objects); this only adds them up and counts what was measured.
 
 import type { Shape } from "@rodeo.build/vwx";
-import { measureShape } from "../dimension.ts";
+import { measureShapes } from "../dimension.ts";
 
 export interface MeasureTotals {
   /** the selected objects, measured or not */
@@ -24,14 +24,19 @@ export interface MeasureTotals {
  * closed shape adds its area and perimeter; a line, an open chain or an arc adds its length.
  */
 export function measureTotals(shapes: readonly (Shape | null | undefined)[]): MeasureTotals {
+  // every shape there is goes to the module in one call (measureShapes), then the sums run in the list's order
+  const present: Shape[] = [];
+  for (const shape of shapes) if (shape) present.push(shape);
+  const measures = measureShapes(present);
   let measured = 0;
   let area = 0;
   let perimeter = 0;
   let length = 0;
   let closed = 0;
   let open = 0;
+  let next = 0;
   for (const shape of shapes) {
-    const m = shape ? measureShape(shape) : null;
+    const m = shape ? measures[next++] : null;
     if (!m) continue;
     measured++;
     if (m.kind === "closed") {

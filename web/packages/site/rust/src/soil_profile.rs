@@ -21,7 +21,7 @@ fn number(input: &Value, i: usize) -> Result<f64, String> {
 }
 
 /// unit(a, b) for whole numbers a, b: Math.imul's hash, then the top 32 bits over 2^32 (soilBoundaries.ts's unit).
-fn unit(a: f64, b: f64) -> f64 {
+pub(crate) fn unit(a: f64, b: f64) -> f64 {
     let mut h: i32 = js::to_int32(a + 1.0).wrapping_mul(374761393) ^ js::to_int32(b + 7.0).wrapping_mul(668265263);
     h = (h ^ ((h as u32) >> 13) as i32).wrapping_mul(1274126177);
     ((h ^ ((h as u32) >> 16) as i32) as u32) as f64 / 4294967296.0

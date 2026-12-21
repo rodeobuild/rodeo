@@ -6,7 +6,7 @@
 // space has gone goes with it.
 
 import type { Attributes, EditSession, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
-import { adjacencyScore, clampStrength, fingerprint, linkEnds, linkWeight, matrixDrawing, stackDrawing, type DiagramText, type MatrixCell, type StackRow } from "@rodeo.build/building/adjacencyShapes";
+import { adjacencyScore, clampStrength, fingerprint, linkEndsAll, linkWeight, matrixDrawing, stackDrawing, type DiagramText, type MatrixCell, type StackRow } from "@rodeo.build/building/adjacencyShapes";
 import { attempt, setEditGroup, turnAbout } from "./commands.ts";
 import { followEdits, registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
 import { pointInPolygon } from "@rodeo.build/geom/geom";
@@ -289,6 +289,19 @@ function textParts(texts: readonly DiagramText[]): Parameters<EditSession["addOb
   return texts.map((t) => ({ kind: "text", at: t.at, text: t.text, height: t.height, hAlign: t.hAlign, vAlign: V_CENTRE, angle: 0 }) as Parameters<EditSession["addObject"]>[1]);
 }
 
+/** Every link's drawn ends, from one call for the plan (cached on it), so a redraw of many links crosses to the module once. */
+const endsOfPlan = new WeakMap<Plan, Map<Plan["links"][number], [Pt, Pt]>>();
+function linkEndsOf(plan: Plan, link: Plan["links"][number]): [Pt, Pt] {
+  let ends = endsOfPlan.get(plan);
+  if (!ends) {
+    startBuildingWasm();
+    const all = linkEndsAll(plan.links.map((l) => ({ a: l.a.at, ringA: l.a.ring, b: l.b.at, ringB: l.b.ring })));
+    ends = new Map(plan.links.map((l, i) => [l, all[i]]));
+    endsOfPlan.set(plan, ends);
+  }
+  return ends.get(link)!;
+}
+
 function drawLink(s: EditSession, d: Diagram, plan: Plan): void {
   const link = plan.links.find((l) => l.id === d.id);
   const obj = s.doc.object(d.id);
@@ -302,7 +315,7 @@ function drawLink(s: EditSession, d: Diagram, plan: Plan): void {
     const y = p.y - link.a.at.y;
     return { x: x * Math.cos(turn) - y * Math.sin(turn), y: x * Math.sin(turn) + y * Math.cos(turn) };
   };
-  const [p, q] = linkEnds(link.a.at, link.a.ring, link.b.at, link.b.ring);
+  const [p, q] = linkEndsOf(plan, link);
   drawInto(s, d, (add) => add({ kind: "line", a: local(p), b: local(q) }, pen(linkWeight(link.strength))));
   s.setRecordField(d.id, d.format, FIELD.from, link.a.name);
   s.setRecordField(d.id, d.format, FIELD.to, link.b.name);

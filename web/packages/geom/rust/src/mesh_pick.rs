@@ -557,6 +557,7 @@ pub fn call(own: u32, input: Value) -> Res<Value> {
         8 => corners_match_held(&input),
         9 => set_matrices(&input),
         10 => sets_with_object(&input),
+        13..=15 => crate::view_index::call(own, input),
         _ => Err(format!("no operation {own} in module 40")),
     }
 }

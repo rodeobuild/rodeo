@@ -11,9 +11,9 @@ import { finish } from "@rodeo.build/site/kit";
 import { depths, layersOr, layersText, materialColors, patternMarks, material, PRESETS, type GroundLayer, type Material } from "@rodeo.build/site/ground";
 import { mix, tone, type Style } from "@rodeo.build/site/style";
 import { boundaries, layerOutline, unit } from "@rodeo.build/site/soilBoundaries";
+import { columnFrame } from "@rodeo.build/site/studies/soilProfile";
 import { startSiteWasm } from "../../../app/siteWasm.ts";
 
-type Seg = readonly [Pt, Pt];
 
 /** The column as paper sizes it: its width and height in mm, paper mm per metre of depth, and the total depth in metres. */
 export interface Column {
@@ -62,20 +62,6 @@ export function layerOf(mat: Material, outline: readonly Pt[], st: Style, seed: 
   return out;
 }
 
-/** A row of short grass blades along the top of the column: one strokes item. */
-function grass(width: number, st: Style): Item {
-  const step = Math.max(1.1, width / 160);
-  const segs: Seg[] = [];
-  let n = 0;
-  for (let x = step / 2; x < width; x += step, n++) {
-    const h = 1.5 + 1.0 * unit(n, 3);
-    const lean = (unit(n, 4) - 0.5) * 1.0;
-    segs.push([pt(x, 0), pt(x + lean, h)]);
-    segs.push([pt(x + step * 0.35, 0), pt(x + step * 0.35 + lean * 0.5, h * 0.7)]);
-  }
-  return strokes(segs, pen(tone(st.pal, "#4f9d5d"), 0.2 * st.weight));
-}
-
 /** The decimals a depth scale of this step is written to. */
 export function decimalsOf(step: number): number {
   return step >= 1 ? 0 : Math.ceil(-Math.log10(step));
@@ -100,7 +86,6 @@ function build(v: Values, ctx: BuildContext): Item[] {
   items.push(rect(0, -H, W, 0, { pen: st.line }));
 
   const surface = v.pick("Surface");
-  if (surface === "grass") items.push(grass(W, st));
   if (surface === "paving") items.push(rect(0, 0, W, 1.2, { pen: st.thin, fill: fill(st.pal.soft) }));
 
   // the depth scale, just left of the column
@@ -123,16 +108,34 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const yw = -wt * k;
   const waterColour = mix(st.pal.water, st.pal.ink, 0.25);
 
+  // the column's own geometry in one call (site.wasm, or its TypeScript): the grass, the depth scale's strokes, the water table's
+  // triangle and the names' leaders, top first
+  const labelX = W + st.text * 2.5;
+  const two = st.numbers;
+  const lh1 = st.text * 1.4;
+  const lh2 = st.small * 1.4;
+  const blockH = (two ? lh1 + lh2 : lh1) + st.small * 0.8;
+  const geo = columnFrame({
+    width: W,
+    mmPerMetre: k,
+    total: D,
+    axisX,
+    tick,
+    labelX,
+    gap: st.text * 0.6,
+    blockH,
+    base: -H,
+    grass: surface === "grass",
+    ticks: ticks.map((d) => ({ depth: d, major: isMajor(d) })),
+    water: showWater ? { y: yw, radius: Math.max(1.2, st.text * 0.7) } : null,
+    boundaryEnds: bs.map((row) => row[row.length - 1]!.y),
+  });
+  if (surface === "grass") items.push(strokes(geo.grass, pen(tone(st.pal, "#4f9d5d"), 0.2 * st.weight)));
+
   if (showDepths) {
     items.push(line(pt(axisX, 0), pt(axisX, -H), st.thin));
-    const segs: Seg[] = [];
-    for (const d of ticks) {
-      const major = isMajor(d);
-      const y = -d * k;
-      segs.push([pt(axisX, y), pt(axisX - (major ? tick : tick * 0.55), y)]);
-      if (major && st.labels) items.push(text(pt(labelRight, y), majorLabel(d), st.small, st.pal.soft, { align: "right", valign: "middle" }));
-    }
-    items.push(strokes(segs, st.thin));
+    items.push(strokes(geo.depth, st.thin));
+    for (const d of ticks) if (isMajor(d) && st.labels) items.push(text(pt(labelRight, -d * k), majorLabel(d), st.small, st.pal.soft, { align: "right", valign: "middle" }));
     if (st.numbers) {
       // the axis's name, turned, beyond the numbers
       const depthW = st.labels ? Math.max(0, ...majors.map((d) => textWidth(majorLabel(d), st.small))) : 0;
@@ -144,35 +147,22 @@ function build(v: Values, ctx: BuildContext): Item[] {
   if (showWater) {
     items.push(polyline([pt(0, yw), pt(W, yw)], pen(waterColour, 0.35 * st.weight, { dash: [1.2, 0.8] })));
     // a downward triangle sitting on the water line, at the left third
-    const cx = W / 3;
-    const r = Math.max(1.2, st.text * 0.7);
-    items.push(polygon([pt(cx - r, yw), pt(cx + r, yw), pt(cx, yw - r * 1.4)], { fill: fill(waterColour), pen: st.thin }));
+    items.push(polygon(geo.triangle!, { fill: fill(waterColour), pen: st.thin }));
   }
 
-  // the names to the right: one per layer, and the water table's, each with a leader from its edge
+  // the names to the right: one per layer, and the water table's, each with a leader from its edge (top first)
   if (st.labels) {
-    const labelX = W + st.text * 2.5;
-    const two = st.numbers;
-    const lh1 = st.text * 1.4;
-    const lh2 = st.small * 1.4;
-    const blockH = (two ? lh1 + lh2 : lh1) + st.small * 0.8;
-    const mids = layers.map((_, i) => (bs[i][bs[i].length - 1].y + bs[i + 1][bs[i + 1].length - 1].y) / 2);
-    // one entry per label, top first: a layer (its index) or the water table (null)
-    const entries: { y: number; layer: number | null }[] = mids.map((y, i) => ({ y, layer: i }));
-    if (showWater) entries.push({ y: yw, layer: null });
-    entries.sort((a, b) => b.y - a.y);
-    const centres = labelCentres(entries.map((e) => e.y), blockH, -H);
     const range = depths(layers);
-    entries.forEach((e, j) => {
-      const c = centres[j];
+    geo.entries.forEach((e) => {
+      const c = e.centre;
       if (e.layer === null) {
-        items.push(line(pt(W, yw), pt(labelX - st.text * 0.6, c), pen(st.pal.water, 0.13 * st.weight)));
+        items.push(line(e.from, e.to, pen(st.pal.water, 0.13 * st.weight)));
         items.push(text(pt(labelX, c), `Water table ${wt.toFixed(2)} m`, st.small, st.pal.ink, { valign: "middle" }));
         return;
       }
       const i = e.layer;
       const layer = layers[i];
-      items.push(line(pt(W, mids[i]), pt(labelX - st.text * 0.6, c), st.thin));
+      items.push(line(e.from, e.to, st.thin));
       if (two) {
         const top = c + (lh1 + lh2) / 2;
         const r = range[i];

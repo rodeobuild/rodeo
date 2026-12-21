@@ -6,10 +6,13 @@
 //! do): 0 readShapefiles([files]) (a Map of name to bytes), 1 parseShp([bytes]), 2 parseDbf([bytes, cpg, memo]),
 //! 3 parsePrj([wkt]), 4 checkIndex([shx, records]), 5 shapefileSet, 6 dbfTable (write.rs; probes), 7 fieldsOf([records]),
 //! 8 recordsOf(props, parts), 9 polygonOf([rings]) (its tally comes back as pairs), 10 shapefileSets(name, records, crs),
-//! 11 projectionFile(epsg).
+//! 11 projectionFile(epsg), 12 mergeRings(xy, counts) (merge.rs), 13 scaleXy (scale), 14 arcSamples, 15 distinctPoints
+//! (feature.rs: the export's featureOf numbers).
 
+pub mod feature;
 pub mod geo;
 pub mod jsx;
+pub mod merge;
 pub mod read;
 pub mod text;
 pub mod write;
@@ -62,6 +65,25 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         9 => geo::polygon_op(&input),
         10 => geo::sets_op(&input),
         11 => write::projection_op(&input),
+        12 => {
+            let xy: Vec<f64> = input.at(0).nums().unwrap_or_default();
+            let counts: Vec<u32> = input.at(1).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
+            Ok(Value::Arr(merge::merge_rings(&xy, &counts).into_iter().map(|p| Value::Nums(p.into_iter().map(|i| i as f64).collect())).collect()))
+        }
+        // scaleXy([xy, mm]): every coordinate divided by mm, the points' x and y in turn (the export's scale from millimetres)
+        13 => {
+            let xy = input.at(0).nums().unwrap_or_default();
+            let mm = input.at(1).as_f64().unwrap_or(f64::NAN);
+            Ok(rodeo_format::Value::Nums(xy.iter().map(|v| v / mm).collect()))
+        }
+        // arcSamples([cx, cy, rx, ry, start, sweep, n, full]): an arc's points (feature.rs; the editor's featureOf)
+        14 => {
+            let v = input.at(0).nums().unwrap_or_default();
+            let at = |i: usize| v.get(i).copied().unwrap_or(f64::NAN);
+            Ok(rodeo_format::Value::Nums(feature::arc_samples(at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7) != 0.0)))
+        }
+        // distinctPoints(xy): a polyline's points without each repeat of the one before (feature.rs)
+        15 => Ok(rodeo_format::Value::Nums(feature::distinct_points(&input.at(0).nums().unwrap_or_default()))),
         _ => Err(format!("no operation {op}")),
     }
 }

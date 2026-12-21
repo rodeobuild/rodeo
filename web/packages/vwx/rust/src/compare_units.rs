@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 
+use crate::branch_merge::hash_span;
 use crate::container::read_container;
 use crate::dview;
 use crate::encode::read_bbox;
@@ -185,28 +186,6 @@ impl Units {
         let name = self.name(dview::u16(self.rec(x.start), 0x1a)? as u32).unwrap_or("");
         Ok(Some(format!("{}@{}#{}", x.hash, x.parent, name)))
     }
-}
-
-/** The fingerprint of records from..=to: two 32-bit FNV-style mixes of the bytes that say what a record is, 16 hex digits. */
-fn hash_span(data: &[&[u8]], from: usize, to: usize) -> String {
-    const M1: i32 = 0x9e37_79b1u32 as i32;
-    const M2: i32 = 0x85eb_ca77u32 as i32;
-    let mut h1: i32 = 0x811c_9dc5u32 as i32;
-    let mut h2: i32 = 0x41c6_ce57u32 as i32;
-    for d in data.iter().take(to.saturating_add(1)).skip(from) {
-        // size, next marker and saved pointer (+0x00..+0x17) and the owner (+0x26..+0x2d) change with where a record sits
-        for k in 0x18..0x26usize.min(d.len()) {
-            h1 = (h1 ^ d[k] as i32).wrapping_mul(M1);
-            h2 = (h2 ^ d[k] as i32).wrapping_mul(M2);
-        }
-        for &byte in d.iter().skip(0x2e) {
-            h1 = (h1 ^ byte as i32).wrapping_mul(M1);
-            h2 = (h2 ^ byte as i32).wrapping_mul(M2);
-        }
-        h1 = (h1 ^ (d.len() & 0xffff) as i32).wrapping_mul(M1);
-        h2 = (h2 ^ (d.len() >> 16) as i32).wrapping_mul(M2);
-    }
-    format!("{:08x}{:08x}", h1 as u32, h2 as u32)
 }
 
 /** records.ts's guidAt at +0x38: the first three groups' bytes reversed, then the rest in order, lower-case hex. */

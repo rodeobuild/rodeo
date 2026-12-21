@@ -126,6 +126,34 @@ function sameEdges(h: HeldSnaps, grid: BoxGrid<Edge>, p: { x: number; y: number 
   check(geoSame, `${what}: edges near the window, in order`);
 }
 
+/** op 1410 (one pointer move): the points in the window with the kinds that are on, and the answer for the head whose
+ *  noPointHit is worked out here from those points, against the same parts computed in TypeScript. */
+function sameGesture(h: HeldSnaps, refP: BoxGrid<PointCand>, refE: BoxGrid<Edge>, p: { x: number; y: number }, r: number, scale: number, from: { x: number; y: number } | null, kinds: [boolean, boolean, boolean], inter: boolean, nearest: boolean, wantAnswer: boolean, skipSet: Set<string>, sig: unknown[], what: string): void {
+  const win: [number, number, number, number] = [p.x - r, p.y - r, p.x + r, p.y + r];
+  const skipped = (o: string) => skipSet.has(o);
+  const head = packEdgeHead(p, r, scale, from, inter, nearest, false).subarray(0, 9);
+  const got = h.gesture(win, head, [kinds[0], kinds[1], kinds[2], wantAnswer], sig, skipped);
+  if (got === null) return check(false, `${what}: the module answers the gesture`);
+  const wantPts: number[] = [];
+  let noPoint = true;
+  for (const c of refP.query(win[0], win[1], win[2], win[3])) {
+    if (skipSet.has(c.owner)) continue;
+    const k = KINDS.indexOf(c.kind);
+    if (!kinds[k]) continue;
+    wantPts.push(c.x, c.y, k);
+    if (Math.hypot(c.x - p.x, c.y - p.y) <= r) noPoint = false;
+  }
+  let same = got.points.length === wantPts.length;
+  for (let i = 0; same && i < wantPts.length; i++) same = Object.is(got.points[i], wantPts[i]);
+  check(same, `${what}: gesture points (${got.points.length / 3} against ${wantPts.length / 3})`);
+  if (!wantAnswer) return check(got.answer.length === 0, `${what}: no answer when none is wanted`);
+  const fullHead = packEdgeHead(p, r, scale, from, inter, nearest, noPoint);
+  const want = edgeSnapTs(fullHead, packEdges(refE.query(win[0], win[1], win[2], win[3]), (e) => skipped(e.owner)));
+  let answerSame = got.answer.length === want.length;
+  for (let i = 0; answerSame && i < want.length; i++) answerSame = Object.is(got.answer[i], want[i]);
+  check(answerSame, `${what}: gesture answer (noPointHit ${noPoint})`);
+}
+
 function queries(h: HeldSnaps, refP: BoxGrid<PointCand>, refE: BoxGrid<Edge>, rand: () => number, extent: number, count: number, what: string): void {
   for (let q = 0; q < count; q++) {
     const p = { x: (rand() - 0.1) * extent, y: (rand() - 0.1) * extent };
@@ -139,6 +167,8 @@ function queries(h: HeldSnaps, refP: BoxGrid<PointCand>, refE: BoxGrid<Edge>, ra
     const win = [p.x - r, p.y - r, p.x + r, p.y + r];
     samePoints(h, refP, win, skipSet, sig, `${what} q${q}`);
     sameEdges(h, refE, p, r, scale, from, [rand() < 0.8, rand() < 0.8, rand() < 0.3], skipSet, sig, `${what} q${q}`);
+    const kinds: [boolean, boolean, boolean] = [rand() < 0.8, rand() < 0.8, rand() < 0.6];
+    sameGesture(h, refP, refE, p, r, scale, from, kinds, rand() < 0.6, rand() < 0.6, rand() < 0.85, skipSet, sig, `${what} q${q} gesture`);
   }
 }
 

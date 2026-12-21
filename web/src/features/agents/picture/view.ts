@@ -5,6 +5,7 @@
 
 import { layerOf, visibleImages } from "../../../app/raster/layerOps.ts";
 import { flattenLayers, type Grid } from "@rodeo.build/raster/imageMath";
+import { linesIn } from "@rodeo.build/agent/view";
 import { resampleRaster } from "@rodeo.build/raster/resample";
 import { gridStep } from "../../../app/raster/scripted.ts";
 import { sampleOnGrid } from "@rodeo.build/raster/select/ops";
@@ -31,14 +32,6 @@ function layerOnCanvas(canvas: Grid, layer: { box: Grid["box"]; raster: Raster }
     if (n > 0) dst.data.set(src.data.subarray(s, s + n), d);
   }
   return dst;
-}
-
-/** The grid lines across canvas px x0..x1, y0..y1 every `step` px, at whole multiples of it. */
-function linesIn(x0: number, y0: number, x1: number, y1: number, step: number): { axis: "x" | "y"; at: number }[] {
-  const out: { axis: "x" | "y"; at: number }[] = [];
-  for (let v = Math.ceil((x0 + 1) / step) * step; v < x1; v += step) out.push({ axis: "x", at: v });
-  for (let v = Math.ceil((y0 + 1) / step) * step; v < y1; v += step) out.push({ axis: "y", at: v });
-  return out;
 }
 
 function checkerboard(g: CanvasRenderingContext2D, W: number, H: number): void {

@@ -16,6 +16,7 @@
 import { baseOf } from "../../app/saveFormats.ts";
 import { attempt, setEditGroup } from "../../app/commands.ts";
 import { pathOf } from "@rodeo.build/geom/cutting";
+import { routeCorners } from "@rodeo.build/geom/routeCorners";
 import { h } from "../../app/dom.ts";
 import { appContext } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";
@@ -29,7 +30,7 @@ import type { CameraState, PaneLook, RenderMode, View3D } from "../../app/view3d
 import { RENDER_MODES } from "../../app/viewbar.ts";
 import { activePlane } from "../../app/workingPlanes.ts";
 import type { Pt, Vec3 } from "@rodeo.build/vwx";
-import { MAX_ANGLE, MIN_ANGLE, orbitPath, routeTooClose, spinPath, viewsPath, walkPath, type CameraPath, type V3 } from "./animationPath.ts";
+import { MAX_ANGLE, MIN_ANGLE, orbitPath, routeTooClose, spinPath, spinSetup, viewsPath, walkPath, type CameraPath, type V3 } from "./animationPath.ts";
 import { addAnimationPath, keepMovieSettings, movieSource, type MovieSettings } from "./animationPathObject.ts";
 import { showProgress } from "./progress.ts";
 import "./savedViewsPath.css";
@@ -91,7 +92,6 @@ const MAX_FRAME = 4096;
 /** the progress window's picture every this many frames */
 const THUMB_EVERY = 10;
 
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const rad = (deg: number): number => (deg * Math.PI) / 180;
 const deg = (r: number): number => (r * 180) / Math.PI;
 const v3 = (p: Vec3): V3 => ({ x: p[0], y: p[1], z: p[2] });
@@ -314,13 +314,13 @@ function selectedRoute(): Route | null {
     // a closed chain runs on from its last point back to its first
     pts = path.closed ? [...path.pts, path.pts[0]] : [...path.pts];
     // keyframes where it turns: its corners, not the many small turns of a curve drawn in pieces
-    corners = pts.flatMap((p, i) => {
-      if (i === 0 || i === pts.length - 1) return [];
-      const a = Math.atan2(p.y - pts[i - 1].y, p.x - pts[i - 1].x);
-      const b = Math.atan2(pts[i + 1].y - p.y, pts[i + 1].x - p.x);
-      const turn = Math.abs(deg(Math.atan2(Math.sin(b - a), Math.cos(b - a))));
-      return turn > CORNER_DEG ? [i] : [];
+    // (the turns are worked out in one call: geom's routeCorners)
+    const flat = new Float64Array(2 * pts.length);
+    pts.forEach((p, i) => {
+      flat[2 * i] = p.x;
+      flat[2 * i + 1] = p.y;
     });
+    corners = Array.from(routeCorners(CORNER_DEG, flat));
   } else if (path.kind === "arc") {
     const steps = 2 * Math.max(1, Math.ceil(Math.abs(path.sweep) / ARC_STEP / 2));
     pts = Array.from({ length: steps + 1 }, (_, i) => {
@@ -375,19 +375,10 @@ function orbitOf(view: View3D, v: PrefValues, selected: { min: Vec3; max: Vec3 }
 }
 
 function spinOf(view: View3D, box: { min: Vec3; max: Vec3 }, angle: number, aspect: number): { path: CameraPath; half: number; duration: number } {
-  const centre = box.min.map((lo, i) => (lo + box.max[i]) / 2) as unknown as Vec3;
-  const radius = Math.max(Math.hypot(...sub(box.max, box.min)) / 2, 1);
   const start = view.cameraState();
-  // far enough off that the selection's sphere fits the narrower way across the picture
-  const halfV = rad(start.fov / 2);
-  const halfH = Math.atan(Math.tan(halfV) * aspect);
-  const distance = (radius / Math.sin(Math.min(halfV, halfH))) * SPIN_MARGIN;
-  const off = sub(start.position, centre);
-  const flat = Math.hypot(off[0], off[1]);
-  const from = flat > 1e-6 ? Math.atan2(off[1], off[0]) : -Math.PI / 2;
-  // from the view's height above it (between 15° and 60°), down to as far below and back
-  const rise = Math.min(rad(60), Math.max(rad(15), Math.atan2(off[2], flat)));
-  return { path: spinPath(v3(centre), distance, deg(from), deg(rise), angle), half: start.half, duration: TURN_DURATION };
+  // the spin's camera: where it stands, how far off, the way round and the height (geom's spinSetup)
+  const s = spinSetup(box.min, box.max, start.position, start.fov, aspect, SPIN_MARGIN);
+  return { path: spinPath(s.centre, s.distance, s.from, s.rise, angle), half: start.half, duration: TURN_DURATION };
 }
 
 function activeLayerElevation(): number {

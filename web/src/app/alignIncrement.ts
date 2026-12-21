@@ -6,6 +6,7 @@
 // nothing in 3D keep their height. A Shift-click on the command aligns at once with the last
 // settings, or shows the dialog, as the dialog's Shift+click says. One undo step.
 
+import { incrementMoves as incrementMovesOf } from "@rodeo.build/geom/alignIncrement";
 import { attempt, selectionEntries } from "./commands.ts";
 import type { Scene } from "./scene.ts";
 import { gridStep } from "./snap.ts";
@@ -38,9 +39,6 @@ for (const type of ["pointerdown", "click", "keydown"] as const) {
   window.addEventListener(type, (e) => (shifted = e.shiftKey), true);
 }
 
-/** The nearest multiple of `step` to `v`. */
-const nearest = (v: number, step: number): number => Math.round(v / step) * step;
-
 /**
  * Each selected object's move, in plan and up, to put its insertion point or centre on the
  * increment (or the snap grid) along the axes `s` ticks.
@@ -67,18 +65,18 @@ export function incrementMoves(scene: Scene, s: IncrementSettings, gridSize: num
     }
   }
   const elevation = new Map(doc.layers().map((l) => [l.id, l.elevation ?? 0]));
-  return items.map(({ id, box }) => {
+  const rows = items.map(({ id, box }) => {
     const o = doc.object(id);
     const at = o?.insertion ?? { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 };
     const r = heights.get(id);
     const z = r ? (r.lo + r.hi) / 2 - (elevation.get(o?.layerId ?? "") ?? 0) : null;
-    return {
-      id,
-      dx: s.x ? nearest(at.x, plan) - at.x : 0,
-      dy: s.y ? nearest(at.y, plan) - at.y : 0,
-      dz: s.z && z !== null ? nearest(z, s.step) - z : 0,
-    };
+    return { id, row: { atX: at.x, atY: at.y, z } };
   });
+  const moves = incrementMovesOf(
+    rows.map((r) => r.row),
+    { x: s.x, y: s.y, z: s.z, plan, step: s.step },
+  );
+  return rows.map((r, i) => ({ id: r.id, ...moves[i] }));
 }
 
 /** Aligns the selection by `s`, as one undo step. */

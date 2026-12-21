@@ -52,6 +52,97 @@ export interface Roof {
   solid: Solid;
   /** the top of the roof, each slope's plan area over the cosine of its pitch */
   area: number;
+  /** the highest corner of the solid at a corner of the eave line */
+  eaveTop: number;
+  /** the highest corner of the solid */
+  highest: number;
+}
+
+/** A roof's build as building.wasm answers it (roof shape op 10). */
+interface WireRoof {
+  readonly eaves: ArrayLike<number>;
+  readonly lines: ArrayLike<number>;
+  readonly faceLens: ArrayLike<number>;
+  readonly coords: ArrayLike<number>;
+  readonly area: number;
+  readonly eaveTop: number;
+  readonly highest: number;
+}
+
+/** The highest corner of `faces` at a corner of the eave line. */
+function eaveTopOf(faces: Solid, eaves: readonly Pt[]): number {
+  let top = -Infinity;
+  for (const f of faces)
+    for (let i = 0; i + 2 < f.length; i += 3) {
+      if (eaves.some((e) => Math.hypot(e.x - f[i], e.y - f[i + 1]) < 1e-3)) top = Math.max(top, f[i + 2]);
+    }
+  return top;
+}
+
+/** The highest corner of `faces`. */
+function highestOf(faces: Solid): number {
+  let top = -Infinity;
+  for (const f of faces) for (let i = 2; i < f.length; i += 3) top = Math.max(top, f[i]);
+  return top;
+}
+
+/** A roof from the module's answer: its eave line, lines, solid, area and levels. */
+function roofFromWire(w: WireRoof): Roof {
+  const eaveFlat = Float64Array.from(w.eaves);
+  const eaves: Pt[] = [];
+  for (let k = 0; k < eaveFlat.length; k += 2) eaves.push({ x: eaveFlat[k], y: eaveFlat[k + 1] });
+  const lineFlat = Float64Array.from(w.lines);
+  const lines: [Pt, Pt][] = [];
+  for (let k = 0; k < lineFlat.length; k += 4) lines.push([{ x: lineFlat[k], y: lineFlat[k + 1] }, { x: lineFlat[k + 2], y: lineFlat[k + 3] }]);
+  const coords = Float64Array.from(w.coords);
+  const lens = Float64Array.from(w.faceLens);
+  const solid: Solid = [];
+  let at = 0;
+  for (let k = 0; k < lens.length; k++) {
+    solid.push(Array.from(coords.subarray(at, at + lens[k])));
+    at += lens[k];
+  }
+  return { eaves, lines, solid, area: w.area, eaveTop: w.eaveTop, highest: w.highest };
+}
+
+/**
+ * The roof, its levels from its pitch, Bearing Height and Eave Overhang; null where the outline is too tangled for its overhang or to work out.
+ * Routed: building.wasm's roof shape op 10 gives the whole roof in one call; buildRoofTs is the TypeScript, which runs without the module.
+ */
+/** The area of a planar face (flat x, y, z points), mm2: roof.ts's faceArea. */
+export function faceAreaTs(f: readonly number[]): number {
+  const p = (i: number): number[] => [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
+  let n = [0, 0, 0];
+  const count = f.length / 3;
+  for (let i = 0; i < count; i++) {
+    const a = p(i);
+    const b = p((i + 1) % count);
+    n = [n[0] + (a[1] - b[1]) * (a[2] + b[2]), n[1] + (a[2] - b[2]) * (a[0] + b[0]), n[2] + (a[0] - b[0]) * (a[1] + b[1])];
+  }
+  return Math.hypot(n[0], n[1], n[2]) / 2;
+}
+
+/** The dormers' roof faces' areas summed in order, as roof.ts's RoofArea takes them (roof_shape.rs op 11). */
+export function roofTopArea(faces: readonly (readonly number[])[]): number {
+  const out = wasm.call(11, [faces.map((f) => Float64Array.from(f))]);
+  return out === NO_WASM ? roofTopAreaTs(faces) : (out as number);
+}
+
+/** roofTopArea's TypeScript body (the one that runs without building.wasm). */
+export function roofTopAreaTs(faces: readonly (readonly number[])[]): number {
+  let total = 0;
+  for (const f of faces) total += faceAreaTs(f);
+  return total;
+}
+
+export function buildRoof(s: RoofSpec): Roof | null {
+  if (wasm.inUse() && !roofProblemTs(s)) {
+    const slopes: number[] = [];
+    s.slopes?.forEach((rad, edge) => slopes.push(edge, rad));
+    const out = wasm.call(10, [sectionArgs(s), [s.pitch, s.bearingHeight, s.overhang, s.gableWall], flatPts(s.outline), Float64Array.from([...s.gables]), Float64Array.from(slopes)]);
+    if (out !== NO_WASM) return out === null ? null : roofFromWire(out as WireRoof);
+  }
+  return buildRoofTs(s);
 }
 
 /** A band of the slope an edge sweeps between two times. */
@@ -439,8 +530,8 @@ function face(points: readonly (readonly [Pt, number])[]): number[] | null {
   return out.length >= 3 ? out.flatMap(([p, z]) => [p.x, p.y, z]) : null;
 }
 
-/** The roof, its levels from its pitch, Bearing Height and Eave Overhang; null where the outline is too tangled for its overhang or to work out. */
-export function buildRoof(s: RoofSpec): Roof | null {
+/** buildRoof's TypeScript body: the roof without building.wasm. */
+export function buildRoofTs(s: RoofSpec): Roof | null {
   if (roofProblem(s)) return null;
   const eaves = grown(s.outline, s.overhang);
   if (!eaves) return null;
@@ -501,7 +592,7 @@ export function buildRoof(s: RoofSpec): Roof | null {
   let area = 0;
   for (const b of swept.sweeps) area += Math.abs(signedArea([b.a0, b.b0, b.b1, b.a1])) / Math.cos(s.slopes?.get(b.edge) ?? s.pitch);
   const xs = eaves.map((p) => p.x);
-  return { eaves, lines: joinedLines(raw, (Math.max(...xs) - Math.min(...xs)) * 1e-5 + 1e-6), solid, area };
+  return { eaves, lines: joinedLines(raw, (Math.max(...xs) - Math.min(...xs)) * 1e-5 + 1e-6), solid, area, eaveTop: eaveTopOf(solid, eaves), highest: highestOf(solid) };
 }
 
 /** The wall under a gable, from the underside's lowest point along the wall up to the underside, its outer face on the outline. */

@@ -1,6 +1,6 @@
 //! edit.ts's sweep, mesh-piece and hull helpers, step for step: convexHull, pathFrames, mitreOf, sweepFaces, meshPieces and
 //! hasArea (their vector helpers sub3, dot3, cross3, unit3 and turn3 are written out here, in the TypeScript's order).
-//! Probe operations 869 to 874 (src/vwxEditWasm.check.ts compares each with edit.ts to the bit).
+//! Probe operations 869 to 874 (and 1465, helixPoints, the helix spiral) (src/vwxEditWasm.check.ts compares each with edit.ts to the bit).
 
 use crate::types::{number_list, Pt};
 use rodeo_format::earcut::earcut;
@@ -352,6 +352,55 @@ fn nums_of(vs: &[Vec<f64>]) -> Value {
 }
 
 /// The probe operations 869 to 874, one input array whose items are the helper's arguments in order.
+/// edit.ts's MAX_HELIX_POINTS and HELIX_STEPS (sweep.ts).
+const MAX_HELIX_POINTS: f64 = 20000.0;
+const HELIX_STEPS: f64 = 48.0;
+
+/// helixPointsTs (sweep.ts): the points of a coil round `path` (`turns` turns from `start_angle` degrees, the radius r0 at the
+/// start and r1 at the end, turning clockwise seen along the path, or anticlockwise when `reverse`), or the message the
+/// TypeScript gives. The path must have a point: an empty path is handed to the TypeScript.
+pub fn helix_points(path: &[V3], closed: bool, turns: f64, r0: f64, r1: f64, start_angle: f64, reverse: bool) -> Result<Vec<V3>, String> {
+    let m = path.len();
+    let pf = path_frames(path, closed, true);
+    let segs = pf.segs;
+    let runs: Vec<f64> = (0..segs).map(|j| len3(sub3(path[(j + 1) % m], path[j]))).collect();
+    let steps = (turns * HELIX_STEPS).ceil();
+    let counts: Vec<f64> = runs.iter().map(|&len| js::max(1.0, ((steps * len) / pf.total).ceil())).collect();
+    let mut sum = 1.0;
+    for &c in &counts {
+        sum += c;
+    }
+    if sum > MAX_HELIX_POINTS {
+        return Err("that needs more than 20,000 points; try fewer turns".into());
+    }
+    let sign = if reverse { 1.0 } else { -1.0 };
+    let a0 = (start_angle * std::f64::consts::PI) / 180.0;
+    let mut out: Vec<V3> = Vec::new();
+    for j in 0..segs {
+        let d = pf.dirs[j];
+        let (right, up) = pf.frames[j];
+        let start = mitre_of(&pf.dirs, closed, j);
+        let end = mitre_of(&pf.dirs, closed, (j + 1) % m);
+        if !(dot3(d, start) > 0.05 && dot3(d, end) > 0.05) {
+            return Err("the path turns back on itself too sharply to coil round".into());
+        }
+        let mut q = if j == 0 { 0.0 } else { 1.0 };
+        while q <= counts[j] {
+            let s = pf.lengths[j] + (runs[j] * q) / counts[j];
+            let a = a0 + (sign * 2.0 * std::f64::consts::PI * turns * s) / pf.total;
+            let r = r0 + ((r1 - r0) * s) / pf.total;
+            let w: V3 = [0, 1, 2].map(|k| r * (js::cos(a) * right[k] + js::sin(a) * up[k]));
+            // how far along the run this side of the coil starts and ends: at its ends' mitre planes
+            let from = -dot3(w, start) / dot3(d, start);
+            let to = runs[j] - dot3(w, end) / dot3(d, end);
+            let along = from + ((to - from) * q) / counts[j];
+            out.push([0, 1, 2].map(|k| path[j][k] + d[k] * along + w[k]));
+            q += 1.0;
+        }
+    }
+    Ok(out)
+}
+
 pub fn call(op: u32, input: &Value) -> Result<Value, String> {
     let arg = |i: usize| input.at(i);
     let out = match op {
@@ -400,6 +449,16 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
             nums_of(&mesh_pieces(&face)?)
         }
         874 => Value::Bool(has_area(&number_list(arg(0)))),
+        1465 => {
+            let path = points3(arg(0));
+            let closed = matches!(arg(1), Value::Bool(true));
+            let num = |i: usize| crate::types::num(arg(i));
+            let reverse = matches!(arg(6), Value::Bool(true));
+            match helix_points(&path, closed, num(2), num(3), num(4), num(5), reverse) {
+                Ok(points) => nums_of(&points.iter().map(|p| p.to_vec()).collect::<Vec<_>>()),
+                Err(msg) => Value::Str(msg),
+            }
+        }
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)

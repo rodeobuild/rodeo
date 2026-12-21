@@ -17,7 +17,7 @@
 // layout names; its value is counted in `logged` (AC1014 and AC1027 files hold it as zero).
 
 import type { Pair } from "./read.ts";
-import { decodeLatin1 } from "@rodeo.build/format";
+import { decodeLatin1Routed } from "./decodeLatin1Route.ts";
 
 /** One shape of a proxy's drawing, as the DXF group codes read.ts reads for that entity type. */
 export interface ProxyShape {
@@ -230,7 +230,7 @@ function paddedText(data: Uint8Array, at: number): { text: string; next: number 
   let end = at;
   while (end < data.length && data[end] !== 0) end++;
   if (end >= data.length) throw new RangeError("a proxy text has no end");
-  return { text: decodeLatin1(data.subarray(at, end)), next: alignTo4(end + 1) };
+  return { text: decodeLatin1Routed(data.subarray(at, end)), next: alignTo4(end + 1) };
 }
 
 /**

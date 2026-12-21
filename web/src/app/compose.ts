@@ -11,11 +11,12 @@
 // Only the top-level objects of the edit scope (the active layer, or the group
 // being edited) are used, never symbol contents.
 
+import { radiusVertices } from "@rodeo.build/vwx";
 import type { BBox, HelixOptions, NewShape, ObjectInfo, Pt, Shape, VertexKind } from "@rodeo.build/vwx";
 import { MAX_CSG_TRIANGLES, outward, unionMeshes } from "@rodeo.build/vwx/csg";
 import { attempt, setSelection } from "./commands.ts";
 import { bboxOfPoints, dist, ellipsePoints, unionBBox } from "@rodeo.build/geom/geom";
-import { radiusVertices } from "./radiusPolyline.ts";
+import { chainRuns } from "@rodeo.build/geom/outlinePoints";
 import { isClosedMesh } from "@rodeo.build/geom/solidOps";
 import { isDerivedId } from "./scene.ts";
 import { arcRadii, isClosedShape, isFullArc, shapeBBox } from "@rodeo.build/geom/appShapes";
@@ -48,46 +49,6 @@ function near(a: Pt, b: Pt, tol: number): boolean {
   return dist(a, b) <= tol;
 }
 
-function isOpen<K>(run: Run<K>): boolean {
-  return !run.closed && run.pts.length >= 2;
-}
-
-/** True when the chain's ends meet and it has at least three distinct points. */
-function meets(pts: readonly Pt[], tol: number): boolean {
-  return pts.length >= 4 && near(pts[0], pts[pts.length - 1], tol);
-}
-
-/**
- * The points of a chain with `run` joined on at one end (run reversed when that
- * is where they meet), or null when no end of the chain meets either end of the run.
- */
-function joinPts(pts: readonly Pt[], run: readonly Pt[], tol: number): { pts: Pt[]; atEnd: boolean } | null {
-  const head = pts[0];
-  const tail = pts[pts.length - 1];
-  const first = run[0];
-  const last = run[run.length - 1];
-  if (near(tail, first, tol)) return { pts: [...pts, ...run.slice(1)], atEnd: true };
-  if (near(tail, last, tol)) return { pts: [...pts, ...run.slice(0, -1).reverse()], atEnd: true };
-  if (near(head, last, tol)) return { pts: [...run.slice(0, -1), ...pts], atEnd: false };
-  if (near(head, first, tol)) return { pts: [...run.slice(1).reverse(), ...pts], atEnd: false };
-  return null;
-}
-
-/** The first unused open run that meets either end of the chain, or null. */
-function findJoin<K>(
-  runs: readonly Run<K>[],
-  used: readonly boolean[],
-  pts: readonly Pt[],
-  tol: number,
-): { index: number; pts: Pt[]; atEnd: boolean } | null {
-  for (let j = 0; j < runs.length; j++) {
-    if (used[j] || !isOpen(runs[j])) continue;
-    const joined = joinPts(pts, runs[j].pts, tol);
-    if (joined) return { index: j, ...joined };
-  }
-  return null;
-}
-
 /**
  * Joins open runs whose ends meet within `tol` into chains. Runs may be
  * reversed to join. A chain starts at the first unused run and grows at either
@@ -96,27 +57,8 @@ function findJoin<K>(
  * that meets no other is left out.
  */
 export function chainSegments<K>(runs: readonly Run<K>[], tol: number): Chain<K>[] {
-  const used: boolean[] = runs.map(() => false);
-  const chains: Chain<K>[] = [];
-  for (let i = 0; i < runs.length; i++) {
-    if (used[i] || !isOpen(runs[i])) continue;
-    used[i] = true;
-    const keys: K[] = [runs[i].key];
-    let pts: Pt[] = [...runs[i].pts];
-    while (!meets(pts, tol)) {
-      const join = findJoin(runs, used, pts, tol);
-      if (!join) break;
-      used[join.index] = true;
-      pts = join.pts;
-      if (join.atEnd) keys.push(runs[join.index].key);
-      else keys.unshift(runs[join.index].key);
-    }
-    if (keys.length < 2) continue;
-    const closed = meets(pts, tol);
-    if (closed) pts.pop();
-    chains.push({ keys, pts, closed });
-  }
-  return chains;
+  // the joins run in the geom package (chainRuns, module 67 op 6703); the keys come back with the runs' order
+  return chainRuns(runs, tol).map((c) => ({ keys: c.order.map((i) => runs[i]!.key), pts: c.pts as Pt[], closed: c.closed }));
 }
 
 /** Chaining tolerance for a set of runs: a fixed fraction of the diagonal of their bounds. */

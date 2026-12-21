@@ -7,7 +7,7 @@
 // it points into, each starting on a multiple of 4 bytes. The whole is gzipped for the upload.
 
 import * as THREE from "three";
-import { remapFaces } from "@rodeo.build/geom/packFaces";
+import { gatherCorners, remapFaces } from "@rodeo.build/geom/packFaces";
 import type { Viz3D } from "../../app/heliodon.ts";
 import type { ModelFace, View3D } from "../../app/view3d.ts";
 import type { Light3D, ResourceInfo } from "@rodeo.build/vwx";
@@ -154,18 +154,9 @@ function packFace(face: ModelFace, chunks: Chunks): PackedFace | null {
   // a plain index attribute's getX(k) is its array's k-th entry, so the array itself is the corners' vertices
   const vertexOf = index ? index.array : null;
   const { triangles, ids } = remapFaces(vertexOf, count);
-  const positions = new Float32Array(ids.length * 3);
-  const uvs = uv ? new Float32Array(ids.length * 2) : null;
-  for (let to = 0; to < ids.length; to++) {
-    const v = ids[to];
-    positions[3 * to] = pos.getX(v);
-    positions[3 * to + 1] = pos.getY(v);
-    positions[3 * to + 2] = pos.getZ(v);
-    if (uv && uvs) {
-      uvs[2 * to] = uv.getX(v);
-      uvs[2 * to + 1] = uv.getY(v);
-    }
-  }
+  // the corners' positions and UVs gathered in one call (the attributes' arrays; an interleaved attribute goes the slow way)
+  const plain = !(pos as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute && (!uv || !(uv as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute);
+  const { positions, uvs } = plain ? gatherCorners(pos.array, uv ? uv.array : null, ids) : gatherCornersByGetters(pos, uv, ids);
   return {
     color: face.color,
     opacity: face.opacity,
@@ -175,6 +166,23 @@ function packFace(face: ModelFace, chunks: Chunks): PackedFace | null {
     uv: uvs ? chunks.add(uvs) : null,
     index: chunks.add(triangles),
   };
+}
+
+/** The corners gathered through the attributes' getters, for an interleaved attribute (the same numbers as gatherCorners). */
+function gatherCornersByGetters(pos: { getX(i: number): number; getY(i: number): number; getZ(i: number): number }, uv: { getX(i: number): number; getY(i: number): number } | null, ids: Uint32Array): { positions: Float32Array; uvs: Float32Array | null } {
+  const positions = new Float32Array(ids.length * 3);
+  const uvs = uv ? new Float32Array(ids.length * 2) : null;
+  for (let to = 0; to < ids.length; to++) {
+    const v = ids[to] as number;
+    positions[3 * to] = pos.getX(v);
+    positions[3 * to + 1] = pos.getY(v);
+    positions[3 * to + 2] = pos.getZ(v);
+    if (uv && uvs) {
+      uvs[2 * to] = uv.getX(v);
+      uvs[2 * to + 1] = uv.getY(v);
+    }
+  }
+  return { positions, uvs };
 }
 
 /** Reads a job (gunzipped), decoding its textures as the 3D view does. */

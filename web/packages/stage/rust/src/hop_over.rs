@@ -24,6 +24,11 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         1 => straight_pieces(input),
         // hopArc: (the hop's three points, six numbers; steps)
         2 => arc(input),
+        // distanceToPiece: the point (x, y), then the piece's ends (a x, a y, b x, b y); one number
+        3 => distance_to_piece_op(input),
+        // hopPoints: the piece's ends (a x, a y, b x, b y), the point (x, y), the radius and whether it goes down (1 or 0);
+        // the three points, six numbers
+        4 => hop_points_op(input),
         _ => Err(format!("no operation {own} in hop_over")),
     }
 }
@@ -54,6 +59,31 @@ pub fn hop_refusal(a: P, b: P, at: P, radius: f64) -> bool {
     let from_a = js::hypot2(at.0 - a.0, at.1 - a.1);
     let from_b = js::hypot2(at.0 - b.0, at.1 - b.1);
     js::min(from_a, from_b) < radius - EPS
+}
+
+/// hopOver.ts's distanceToPiece: how far `p` lies from the piece from `a` to `b`, the nearest point on it.
+pub fn distance_to_piece(p: P, a: P, b: P) -> f64 {
+    let dx = b.0 - a.0;
+    let dy = b.1 - a.1;
+    let t = js::max(0.0, js::min(1.0, ((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy)));
+    js::hypot2(p.0 - (a.0 + t * dx), p.1 - (a.1 + t * dy))
+}
+
+fn distance_to_piece_op(input: &Value) -> Result<Value, String> {
+    let f = input.nums().ok_or_else(|| hand("the point and the piece are numbers"))?;
+    if f.len() != 6 {
+        return Err(hand("a point and a piece's two ends, six numbers"));
+    }
+    Ok(Value::F64s(vec![distance_to_piece((f[0], f[1]), (f[2], f[3]), (f[4], f[5]))]))
+}
+
+fn hop_points_op(input: &Value) -> Result<Value, String> {
+    let f = input.nums().ok_or_else(|| hand("the piece, the point and the radius are numbers"))?;
+    if f.len() != 9 || f.iter().any(|x| !x.is_finite()) {
+        return Err(hand("a piece's two ends, a point, a radius and a flag, nine finite numbers"));
+    }
+    let pts = hop_points((f[0], f[1]), (f[2], f[3]), (f[4], f[5]), f[6], f[7] != 0.0);
+    Ok(Value::F64s(pts.iter().flat_map(|p| [p.0, p.1]).collect()))
 }
 
 fn straight_pieces(input: &Value) -> Result<Value, String> {

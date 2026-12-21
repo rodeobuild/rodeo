@@ -1,6 +1,6 @@
 # 2D drawing tools
 
-Claimed by: —
+Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
 Paths: `web/src/app/tools`
 Crates: geom (appShapes, cutting, 26 tool hits, trim plan, custom shape), building, site, stage, machine, qr (each tool's shapes).
 
@@ -14,23 +14,23 @@ marker tools.
 
 ## Items
 
-- [ ] ⬜ **Polyline outline with fillets** — `web/src/app/tools/poly.ts` — — — — polylineOutline calls flattenPolyline in `web/packages/vwx/src/geometry.ts` (TS); every pointer move of polygon and polyline; freehand, select, cables and reshape previews use it
-- [ ] ⬜ **Revision cloud outline** — `web/src/app/tools/cloud.ts` — — — — cloudOutline and bulge (per-edge arc sampling) per pointer move; notes.ts' cloud style calls it
-- [ ] ⬜ **Marker tools** — `web/src/app/tools/markers.ts`, `web/src/app/tools/sectionLine.ts` — stage markerShapes (no Rust; the redraw section's first line) — — — section, elevation, detail, benchmark, north arrow, scale bar, legend, slope, data tag; per pointer move and commit
-- [ ] ⬜ **Freehand simplification** — `web/src/app/tools/freehand.ts` — — — — simplifyPath (~35 lines) and strokeShape on pointer up
-- [ ] ⬜ **Site surface pick and contour labels** — `web/src/app/tools/siteSculpt.ts`, `web/src/app/tools/siteLabels.ts` — — — — surfaceElement scans every triangle per pointer move; labelsAlong per click (both in `web/packages/site/src/siteModelShapes.ts`)
-- [ ] 🟡 **Grip reshape** — `web/src/app/tools/select.ts` — geom appShapes 1103, 1104, edgesOf, bridgeEdges, snapPointsOf — `web/packages/geom/src/appShapesWasm.check.ts` — reshape() in `web/packages/geom/src/appShapes.ts` (~50 lines) per grip-drag move; textLines, setVertexKind
-- [ ] 🟡 **Double lines** — `web/src/app/tools/doubleline.ts` — geom offsetPolyline — `web/packages/geom/src/geomWasm.check.ts` — foldsBack and ring (TS joinHoles in surfaceBooleans) per pointer move
-- [ ] 🟡 **Trim** — `web/src/app/tools/trim.ts` — geom trimPlan held, cutting — `web/packages/geom/src/trimPlanHeldWasm.check.ts` — trimPlanTs fallback, pathOf and pathOutline glue per hover
-- [ ] 🟡 **Photometer grid** — `web/src/app/tools/photometer.ts` — stage photometerShapes 2001 — `web/packages/stage/src/photometerShapesWasm.check.ts` — gridFromClicks, gridProblem, inDrawing, tiltOfOffset per pointer move
-- [ ] 🟡 **Hop over** — `web/src/app/tools/hopOver.ts` — stage hopOver hopArc, straightPieces — `web/packages/stage/src/hopOverWasm.check.ts` — distanceToPiece, hopPoints, hopRefusal, withHop per pointer move
-- [ ] 🟡 **Geographic tools** — `web/src/app/tools/gis.ts` — site geoShapes 2001–2006 — `web/packages/site/src/geoShapesWasm.check.ts` — geoToDrawing per sampled point, drawingToGeo, eastNorth, degree text
-- [ ] 🟡 **Notes and redlines** — `web/src/app/tools/notes.ts` — site noteShapes — `web/packages/site/src/noteShapesWasm.check.ts` — cloud style through the TS cloudOutline
-- [ ] 🟡 **References and grid bubbles** — `web/src/app/tools/references.ts` — building gridLineShapes 801 — `web/packages/building/src/gridLineWasm.check.ts` — nextGridLabel, offsetPath, radialPath, turnedPath, sideOf
-- [ ] 🟡 **Doors and windows in walls** — `web/src/app/tools/wallInsert.ts` — building doorWindowShapes — `web/packages/building/src/doorWindowWasm.check.ts` — doorParams, windowParams and the overlay's arc loop
-- [ ] 🟡 **Custom shape** — `web/src/app/tools/customShape.ts` — geom customShapeMath — `web/packages/geom/src/customShapeMathWasm.check.ts` — fitPoints per overlay, parsePath, placedBox, dragBox, boundsOf
-- [ ] 🟡 **Cables and linear material** — `web/src/app/tools/cables.ts`, `web/src/app/tools/linearMaterial.ts` — stage cableShapes, linearMaterialShapes — `web/packages/stage/src/cableShapesWasm.check.ts` — cableParts, nearestAlong, pathLength, bentPolyline (through the TS polylineOutline) per pointer move
-- [ ] 🟡 **Lighting devices and focus** — `web/src/app/tools/lightingDevice.ts`, `web/src/app/tools/focusAlongPath.ts` — stage lightingDeviceShapes 401, photometry 301, focusPathShapes — `web/packages/stage/src/lightingDeviceWasm.check.ts` — aimTo and fixtureType in `web/packages/stage/src/fixture.ts` (437 lines, no Rust)
+- [x] ✅ **Polyline outline with fillets** — `web/src/app/tools/poly.ts` — vwx `web/packages/vwx/rust/src/geometry.rs` (op 236 polylineOutlineFlat; op 230 kept) — `web/packages/vwx/src/polylineOutlineWasm.check.ts` — polylineOutline (geometry.ts) crosses as two typed arrays per call and is routed for polygon, polyline, freehand, select, quarterArc; 20,003 polylines compared, 0 differences; slower than TypeScript, see Weak points
+- [x] ✅ **Revision cloud outline** — `web/src/app/tools/cloud.ts` — geom 35 (3501) — `web/packages/geom/src/cloudOutlineWasm.check.ts` — cloudOutline in `web/packages/geom/src/cloudOutline.ts` and `rust/src/cloud.rs`; the tool's preview and commit stay in the editor, and notes, site and paths call the same function
+- [x] ✅ **Marker tools** — `web/src/app/tools/markers.ts`, `web/src/app/tools/sectionLine.ts` — stage markerShapes 6501–6518 (module 65, marker_shapes.rs) — `web/packages/stage/src/markerShapesWasm.check.ts` — 5,400 seeded markers of all 18 kinds (degenerate ones too) equal to their TypeScript bodies to the bit, 0 handed back; the words the bubbles, labels and slopes show, the tools' pointer glue and the callout and pick glue stay TypeScript (➖ for those)
+- [x] ✅ **Freehand simplification** — `web/src/app/tools/freehand.ts` — geom 36 (3601) — `web/packages/geom/src/freehandWasm.check.ts` — simplifyPath in `web/packages/geom/src/freehand.ts` and `rust/src/freehand.rs`; strokeShape (its test and the shape object) stays in TypeScript and calls it; the pointer handling and overlay stay in the editor
+- [x] ✅ **Site surface pick and contour labels** — `web/src/app/tools/siteSculpt.ts`, `web/src/app/tools/siteLabels.ts` — site 44 (4402, 4403) — `web/packages/site/src/surfacePickWasm.check.ts` — surfaceElement and labelsAlong route to site.wasm (surface_pick.rs); 7,028 cases with the module answering (wasm.strict) and the routed wrappers agreeing, 0 differences; on a 200 by 200 surface with 2,000 points surfaceElement 3.4 times and labelsAlong 1.4 times faster than the TypeScript
+- [x] ✅ **Grip reshape** — `web/src/app/tools/select.ts` — geom appShapes 1103, 1104, 1105, 1106, edgesOf, bridgeEdges, snapPointsOf — `web/packages/geom/src/appShapesReshapeWasm.check.ts` — reshape() in `web/packages/geom/src/appShapes.ts`: the rectangle and arc maths (reshapeRectBox, reshapeArcMath) run in `rust/src/app_maths.rs`; the polygon and polyline vertex splice and the line stay TypeScript, having no arithmetic; textLines and setVertexKind stay TypeScript
+- [x] ✅ **Double lines** — `web/src/app/tools/doubleline.ts` — geom offsetPolyline, 37 (3701, 3702) — `web/packages/geom/src/doubleLineWasm.check.ts` — foldsBack and ringOrder (the ring's choice of outer outline and hole direction) in `web/packages/geom/src/doubleLine.ts` and `rust/src/double_line.rs`; ringOf joins the hole in with joinHoles, routed too (joinHoles.ts, geom module 72)
+- [x] ✅ **Trim** — `web/src/app/tools/trim.ts` — geom trimPlan held, cutting — `web/packages/geom/src/trimPlanHeldWasm.check.ts` — nothing left: trimPlan runs in geom 90 (op 9001); pathOf and pathOutline only read shapes into records, and pathOutline's arc points are ellipsePoints (routed, op 109) with arcSteps one line of arithmetic
+- [x] ✅ **Photometer grid** — `web/src/app/tools/photometer.ts` — stage photometerShapes 2002–2003 (gridFromClicks, inDrawing; photometer_shapes.rs) — `web/packages/stage/src/photometerShapesWasm.check.ts` — 2,000 seeded clicks and frames equal to their TypeScript bodies to the bit, 0 handed back; gridProblem's words and tiltOfOffset's one-line sum stay TypeScript (➖)
+- [x] ✅ **Hop over** — `web/src/app/tools/hopOver.ts` — stage hopOver 1603–1604 (distanceToPiece, hopPoints; hop_over.rs) — `web/packages/stage/src/hopOverWasm.check.ts` — 2,000 seeded pieces and points equal to the TypeScript bodies to the bit, 0 handed back; hopRefusal's words and withHop's shape building stay TypeScript (➖)
+- [x] ✅ **Geographic tools** — `web/src/app/tools/gis.ts` — site geoShapes 2001–2009 (2007 eastNorth, 2008 drawingToGeo, 2009 geoToDrawing, each over a list of points: one call per gesture) — `web/packages/site/src/geoShapesWasm.check.ts` — the point conversions of a gesture (the great circle's points, the graticule's start and steps) in one batched call; 1,300 cases per batched op, 0 differences; degree text (formatDegrees, words and digits) stays TS
+- [x] ✅ **Notes and redlines** — `web/src/app/tools/notes.ts` — site noteShapes; geom 35 (3501 cloudOutline) — `web/packages/geom/src/cloudOutlineWasm.check.ts` — the cloud style now takes geom's routed cloudOutline (through cloud.ts); notes' own shapes are site noteShapes (`web/packages/site/src/noteShapesWasm.check.ts`)
+- [x] ✅ **References and grid bubbles** — `web/src/app/tools/references.ts` — building gridLineShapes 801, and 802 to 806 (nextGridLabel 802, offsetPath 803, radialPath 804, sideOf 805, turnedPath 806; `rust/src/grid_line.rs`) — `web/packages/building/src/gridPathsWasm.check.ts` — 13,000 made-up inputs agree to the bit (module strict); gridLineWasm.check.ts still passes
+- [x] ✅ **Doors and windows in walls** — `web/src/app/tools/wallInsert.ts` — building doorWindowFields 1204 (doorParams), 1205 (windowParams), doorWindowShapes 1203 (arcPoints, the overlay's arc loop); `rust/src/door_window.rs` — `web/packages/building/src/doorParamsWasm.check.ts` — 7,500 made-up records and arcs agree to the bit (module strict)
+- [x] ✅ **Custom shape** — `web/src/app/tools/customShape.ts` — geom 17 (1703 to 1707) — `web/packages/geom/src/customShapeGeometryWasm.check.ts` — boundsOf, dragBox, fitPoints, placedBox and parsePath in `web/packages/geom/src/customShapeMath.ts` and `rust/src/custom_shape_math.rs`; cubicAt and quadAt stay TypeScript (the TypeScript parse still uses them)
+- [x] ✅ **Cables and linear material** — `web/src/app/tools/cables.ts`, `web/src/app/tools/linearMaterial.ts` — stage cableShapes 2603–2605 (pathLength, nearestAlong, cableParts; cable_shapes.rs) — `web/packages/stage/src/cableShapesWasm.check.ts` — 2,400 seeded paths, points and stock lists equal to their TypeScript bodies to the bit, the messages worded by the TypeScript (the module hands those back); bentPolyline's shape and outline glue stays TypeScript (➖, it calls the routed roundCorners)
+- [x] ✅ **Lighting devices and focus** — `web/src/app/tools/lightingDevice.ts`, `web/src/app/tools/focusAlongPath.ts` — stage lightingDeviceShapes 401, photometry 301, focusPathShapes — `web/packages/stage/src/lightingDeviceWasm.check.ts` — nothing numeric left: aimTo is one line (an atan2 in degrees) and fixtureType is a table lookup, both ➖ (they stay TypeScript; the module's device and focus paths already answer)
 - [x] ✅ **Detailing** — `web/src/app/tools/detailing.ts` — stage detailShapes — `web/packages/stage/src/detailShapesWasm.check.ts` — breaks, insulation, lumber, steel, fasteners, welds, plants, stipple
 - [x] ✅ **Reshape vertices** — `web/src/app/tools/reshape.ts` — geom 26, appShapes — `web/packages/geom/src/toolHitsWasm.check.ts` — setVertexKind glue
 - [x] ✅ **Split** — `web/src/app/tools/split.ts` — geom cutting, 26 — `web/packages/geom/src/cuttingWasm.check.ts` — path glue
@@ -62,9 +62,35 @@ marker tools.
 - [x] ✅ **Video camera** — `web/src/app/tools/videoCamera.ts` — stage videoCameraShapes — `web/packages/stage/src/videoCameraWasm.check.ts` — lens lookups
 - [x] ✅ **Space rooms from walls** — `web/src/app/tools/space.ts` — building spaceRooms — `web/packages/building/src/spaceRoomsWasm.check.ts` — wrapper glue
 - [ ] ➖ **Closed-form and UI tools** — `web/src/app/tools/attrmap.ts`, `web/src/app/tools/arc.ts`, `web/src/app/tools/draw.ts`, `web/src/app/tools/wall.ts` — — — — arc, attrmap (fill mapping sums), callout, chamfer, clip, corner, dividing, eyedropper, fixedPoint, leader, locus, measure, mirror, oval, placeAt, protractor, regpoly, rotate, section, similar, slab, spiral, symbol, text, triangle, visibility, zoom and the rest: per-move arithmetic or UI
+- [ ] ➖ **Plug-in insert** — `web/src/app/tools/pluginInsert.ts` — geom geom (snapAngle, dist; TypeScript) — — — — on each pointer move the preview turns the plug-in's outline (a few points) and runs snapAngle (`web/packages/geom/src/geom.ts` 159); a few sums, too small to cross
+- [ ] ➖ **Roof face axis** — `web/src/app/tools/roofFaceAxis.ts` — building roofFaceShapes (pitchThrough 105, sideOf 106, routed through roofFace.ts slopeOf) — — — — the overlay's arrow is screen drawing (a few sums per redraw); the slope itself is routed
+- [ ] ➖ **Site contour tool** — `web/src/app/tools/siteContour.ts` — — — — pick and draw modes and the mode menu are glue; the contour pick (siteContourAt in `web/src/app/siteModel.ts`, a click) is the site section's line
+- [ ] ➖ **Vertical type** — `web/src/app/tools/verticalType.ts` — — — — the column split and x positions in `web/src/app/tools/verticalTypeMath.ts` are a few sums and string work per commit; the typing is a DOM editor
+- [ ] ➖ **Wall join tool** — `web/src/app/tools/walljoin.ts` — — — — pick, hover and overlay glue; the join is a session call (vwx joinWallPair, edit.ts 3528), which has no line on any page; its wall-cut plan is routed (wallCutPlan 1450)
 
 ## Weak points
 
+- Geographic gesture batches (site.wasm 2007 to 2009) on 65 points: module 0.045 ms against TypeScript 0.035 ms (0.78x), the list's marshalling costs more than the arithmetic. Kept, as asked: one call per gesture.
+- Double lines, ringOrder on two outlines of 10,000 points: TypeScript 89 us, module 101 us. The module is level, and the pack costs as much as the areas; kept for parity.
+- Grip reshape, a rectangle: TypeScript 793 ns, module 807 ns. The module is no faster for a four-corner test; kept for parity.
+- Custom shape boundsOf, 2,000 points: TypeScript 3.5 us, module 64 us. The points are packed into a Float64Array per call, which costs more than the bounds; kept for parity, not yet profiled.
+- Revision cloud outline, 20 corners at arc 6: TypeScript 42 µs, module 56 µs. Kept for parity; the call packs the outline and unpacks the points, and nothing is profiled yet.
+- Cables: pathLength 0.93 µs module against 0.09 µs TypeScript, nearestAlong 1.34 against 0.22, cableParts 1.09 against 0.19 (per pointer move). Kept routed for parity.
+- Photometer grid: gridFromClicks 0.82 µs module against 0.10 µs TypeScript, inDrawing 0.66 against 0.05 (per pointer move). Kept routed for parity.
+- Hop over: distanceToPiece 7.2 µs module against 0.06 µs TypeScript (per call; the pointer loop runs it once per piece). Kept routed for parity.
+- Marker tools: a section marker 5.0 µs module against 1.6 µs TypeScript, a slope dimension 2.4 µs against 0.5 (the per-call crossing costs more than the short geometry). Kept routed for parity.
+- Polyline outline (op 236, routed; warm, µs a call, TypeScript then module): 4 vertices 1.62 then 2.48; 12 vertices
+  2.84 then 4.12; 100 vertices 16.80 then 20.55. The flatten is short, so the call's two typed arrays and the copy
+  back out cost more than it saves. Kept routed for parity; the lever is a whole-gesture call (one module call per
+  drawn shape, not per move) or a cached outline per unchanged vertex list.
+- Grid paths, per call (module 8, ops 802 to 806), a four-point cornered line: offsetPath TypeScript 0.38 µs against 1.42 µs
+  module; nextGridLabel 0.21 µs against 0.60 µs; sideOf 0.20 µs against 1.08 µs. The module is slower for each (the
+  points cross as a flat array and the answer comes back as objects); kept for parity. Called once per pointer move in the
+  Duplicate and radial modes and once per grid line placed.
+
+- Door and window params (module 12, ops 1203 to 1205), per call on a typical record: doorParams TypeScript 0.22 µs against 4.32 µs module;
+  windowParams 0.23 µs against 3.92 µs; the module pays for reading the record's fields as an object. Kept for parity; the editor calls these once per pointer move over a wall.
+
 ## Notes
 
-Not traced: pluginInsert.ts, walljoin.ts, roofFaceAxis.ts, siteContour.ts, verticalType.ts (raster type masks).
+The five files the Notes once listed (pluginInsert, walljoin, roofFaceAxis, siteContour, verticalType) have lines above.

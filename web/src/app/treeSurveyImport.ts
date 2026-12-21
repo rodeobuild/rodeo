@@ -7,7 +7,7 @@ import type { EditSession, Pt, RecordFieldSpec } from "@rodeo.build/vwx";
 import { attempt, setSelection, zoomToSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";
-import { geoToDrawing } from "@rodeo.build/site/geoShapes";
+import { geoToDrawing, geoToDrawingMany } from "@rodeo.build/site/geoShapes";
 import { ensureGeoref } from "./georef.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
@@ -322,8 +322,20 @@ export async function importTreeSurveyDialog(): Promise<void> {
   if (usesDegrees(answer.mappings) && !georef) return;
   if (store.session !== session) return;
   const units = session.doc.info.units;
-  const toDrawing = (p: { lat: number; lon: number }): Pt | null => (georef ? geoToDrawing(georef, p) : null);
-  const sites = answer.table.data.map((cells) => siteOf(Object.fromEntries(answer.table.columns.map((c, i) => [c, String(cells[i] ?? "")])), answer.mappings, units, toDrawing));
+  const recordsOf = answer.table.data.map((cells) => Object.fromEntries(answer.table.columns.map((c, i) => [c, String(cells[i] ?? "")])));
+  // every row's place in one call (geoToDrawingMany): a first pass asks each place in the order the rows ask, the places
+  // come back as one batch, and the second pass reads them in that order (the same calls, so the same sites)
+  const asked: { lat: number; lon: number }[] = [];
+  if (georef) recordsOf.forEach((row) => siteOf(row, answer.mappings, units, (p) => (asked.push(p), { x: 0, y: 0 })));
+  const placed: Pt[] = georef ? geoToDrawingMany(georef, asked) : [];
+  let next = 0;
+  const toDrawing = (p: { lat: number; lon: number }): Pt | null => {
+    if (!georef) return null;
+    const i = next++;
+    const batched = i < asked.length && Object.is(asked[i]!.lat, p.lat) && Object.is(asked[i]!.lon, p.lon);
+    return batched ? placed[i]! : geoToDrawing(georef, p);
+  };
+  const sites = recordsOf.map((row) => siteOf(row, answer.mappings, units, toDrawing));
   const r = attempt("Import Tree Survey File", (s) => s.batch(() => placeTrees(s, layerId, answer, sites)));
   if (!r) return;
   const { made, noPlace, noTree } = r.value;

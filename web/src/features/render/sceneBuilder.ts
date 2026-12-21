@@ -12,7 +12,7 @@ import type { ModelFace } from "../../app/view3d.ts";
 import type { Light3D } from "@rodeo.build/vwx";
 import { libraryTextures, type LibraryTextures } from "./library.ts";
 import { makeMaterial, releaseLibraryMaps, updateMaterial } from "./materials.ts";
-import { compactCopy, libraryAttributesOf, runsOfTriangles, slopingOf } from "@rodeo.build/geom/renderBuild";
+import { compactCopy, firstRuns, libraryAttributesOf, runsOfTriangles, slopingOf } from "@rodeo.build/geom/renderBuild";
 import { materialKey, type RenderSettings } from "./settings.ts";
 import { skyTexture, skyWithSun, sunState, type SunState } from "./sky.ts";
 import { MM, RENDER_SPACE, dirToRender, toRender } from "./space.ts";
@@ -477,23 +477,11 @@ function trianglesOwners(face: ModelFace, runs: NonNullable<ModelFace["runs"]>, 
   const index = src.index;
   const count = Math.min(src.drawRange.count, index ? index.count : src.attributes.position.count);
   const run = runsOfTriangles(index ? index.array : null, count, runs.starts, runs.ends);
-  // a run's object is numbered once, where its first triangle asks (ownerOf numbers an id the first time it is asked)
-  const numbers = new Map<number, number>();
-  const out = new Int32Array(run.length);
-  for (let t = 0; t < out.length; t++) {
-    const r = run[t];
-    if (r < 0) {
-      out[t] = ownerOf(null);
-      continue;
-    }
-    let n = numbers.get(r);
-    if (n === undefined) {
-      n = ownerOf(runs.objectOfRun(r));
-      numbers.set(r, n);
-    }
-    out[t] = n;
-  }
-  return out;
+  // a run's object is numbered once, where its first triangle asks (ownerOf numbers an id the first time it is asked):
+  // the runs in order of their first triangle (geom's firstRuns), numbered in that order, then each triangle's slot
+  const { uniq, slot } = firstRuns(run);
+  const numbers = Int32Array.from(uniq, (r) => (r < 0 ? ownerOf(null) : ownerOf(runs.objectOfRun(r))));
+  return slot.map((s) => numbers[s] as number);
 }
 
 /**

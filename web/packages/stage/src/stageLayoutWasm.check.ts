@@ -11,8 +11,8 @@ import { readFileSync } from "node:fs";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
 import { wasm } from "./wasm.ts";
-import { keptPlans, longestSideTs, minimizeLegsTs, stageLayoutTs } from "./stageLayout.ts";
-import type { StagePlan } from "./stageShapes.ts";
+import { keptPlans, longestSideTs, minimizeLegsTs, pieceSolidTs, stageLayoutTs, stepsSolidTs } from "./stageLayout.ts";
+import type { StagePlan, StageStructure } from "./stageShapes.ts";
 
 let failures = 0;
 let cases = 0;
@@ -159,6 +159,62 @@ for (let seed = 1; seed <= 1500; seed++) {
   }
 }
 
+// pieceSolid (op 204) and stepsSolid (op 205): the module against the TypeScript bodies on made-up pieces and steps
+// (star outlines of both windings, 2-point and degenerate rings, legs, every structure, tops above the height, NaN)
+{
+  const rand = prng(41);
+  const structures = ["simple", "border", "deckOnly", "legsBasic", "legsHeavy"];
+  const square = (cx: number, cy: number, s: number): Pt[] => [
+    { x: cx, y: cy },
+    { x: cx + s, y: cy },
+    { x: cx + s, y: cy + s },
+    { x: cx, y: cy + s },
+  ];
+  for (let k = 0; k < 400; k++) {
+    const n = k % 23 === 0 ? 2 : 3 + Math.floor(rand() * 6);
+    const outline: Pt[] = Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * 2 * Math.PI;
+      const r = 500 + rand() * 1500;
+      return { x: Math.cos(a) * r, y: Math.sin(a) * r * (k % 2 ? -1 : 1) };
+    });
+    const hidden: Pt[][] = Array.from({ length: Math.floor(rand() * 5) }, (_, i) =>
+      i % 4 === 3 ? [{ x: rand() * 900, y: rand() * 900 }, { x: rand() * 900, y: rand() * 900 }] : square(rand() * 2000 - 1000, rand() * 2000 - 1000, 40 + rand() * 120),
+    );
+    const plan = { hidden, loci: [], count: 0 } as unknown as StagePlan;
+    const structure = structures[k % structures.length]!;
+    const height = k % 61 === 0 ? 0 : 100 + rand() * 900;
+    const top = k % 7 === 0 ? height * (1 + rand()) : rand() * 120;
+    const input = [outline.map((p) => [p.x, p.y]), hidden.map((pts) => pts.map((p) => [p.x, p.y])), structure, height, top];
+    const got = strictOr(204, input);
+    const want = pieceSolidTs(outline, plan, structure as StageStructure, height, top);
+    if (got === HANDED) handed++;
+    else {
+      cases++;
+      nonEmpty += want.length ? 1 : 0;
+      check(same(got, want), `pieceSolid case ${k} (${structure})`);
+    }
+  }
+  // the NaN height goes to the TypeScript, which must give what it gave
+  check(strictOr(204, [[[0, 0], [1, 0], [0, 1]], [], "simple", NaN, 0]) === HANDED, "pieceSolid with a NaN height is handed to the TypeScript");
+  for (let k = 0; k < 300; k++) {
+    const at = { x: rand() * 20000 - 10000, y: rand() * 20000 - 10000 };
+    const angle = rand() * 2 * Math.PI;
+    const width = 600 + rand() * 1200;
+    const steps = Math.floor(rand() * 6);
+    const depth = 200 + rand() * 400;
+    const topStep = k % 2 === 0;
+    const height = 50 + rand() * 1000;
+    const got = strictOr(205, [[at.x, at.y], angle, width, steps, depth, topStep, height]);
+    const want = stepsSolidTs(at, angle, width, steps, depth, topStep, height);
+    if (got === HANDED) handed++;
+    else {
+      cases++;
+      nonEmpty += want.length ? 1 : 0;
+      check(same(got, want), `stepsSolid case ${k}`);
+    }
+  }
+}
+
 // Timing: the TypeScript against the module, on a 12 m stage of 1.22 by 2.44 m decks and a 6-leg plan set
 const big: Pt[] = [
   { x: 0, y: 0 },
@@ -178,6 +234,19 @@ const tsLong = time(() => longestSideTs(big));
 const wasmLong = time(() => strictOr(201, [pairs(big)]));
 console.log(`timing, stageLayout 12 m by 6 m: ${(tsLayout * 1000).toFixed(1)} µs TypeScript, ${(wasmLayout * 1000).toFixed(1)} µs module`);
 console.log(`timing, longestSide on 4 points: ${(tsLong * 1000).toFixed(2)} µs TypeScript, ${(wasmLong * 1000).toFixed(2)} µs module`);
+{
+  const legs: Pt[][] = [
+    [{ x: 0, y: 0 }, { x: 600, y: 0 }, { x: 600, y: 600 }, { x: 0, y: 600 }],
+    [{ x: 2000, y: 0 }, { x: 2600, y: 0 }, { x: 2600, y: 600 }, { x: 2000, y: 600 }],
+  ];
+  const plan = { hidden: legs, loci: [], count: 0 } as unknown as StagePlan;
+  const piece = big.slice(0, 4);
+  const tsPiece = time(() => pieceSolidTs(piece, plan, "legsBasic", 600, 20));
+  const wasmPiece = time(() => strictOr(204, [piece.map((p) => [p.x, p.y]), legs.map((r) => r.map((p) => [p.x, p.y])), "legsBasic", 600, 20]));
+  const tsSteps = time(() => stepsSolidTs({ x: 0, y: 0 }, 0, 1200, 3, 300, true, 800));
+  const wasmSteps = time(() => strictOr(205, [[0, 0], 0, 1200, 3, 300, true, 800]));
+  console.log(`timing, pieceSolid (legged deck): ${(tsPiece * 1000).toFixed(1)} µs TypeScript, ${(wasmPiece * 1000).toFixed(1)} µs module; stepsSolid (3 steps): ${(tsSteps * 1000).toFixed(1)} µs TypeScript, ${(wasmSteps * 1000).toFixed(1)} µs module`);
+}
 
 console.log(`cases ${cases}, non-empty ${nonEmpty}, handed to TypeScript ${handed}, failures ${failures}`);
 if (failures) process.exit(1);

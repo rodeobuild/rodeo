@@ -6,6 +6,8 @@
 // the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type Table = readonly (readonly string[])[];
 
@@ -85,6 +87,43 @@ const pairKey = (a: ListEnd, b: ListEnd): string => [endKey(a), endKey(b)].sort(
  * from the drawing's number.
  */
 export function compareList(list: readonly ListCircuit[], drawn: readonly DrawnCircuit[], has: (e: ListEnd) => boolean): { checks: ListCheck[]; unlisted: DrawnCircuit[] } {
+  // each distinct pair of ends, number and id is a code (equal codes are equal texts); the matching runs in the module
+  const pairs = new Map<string, number>();
+  const numbers = new Map<string, number>();
+  const ids = new Map<string, number>();
+  const code = (m: Map<string, number>, k: string): number => {
+    let c = m.get(k);
+    if (c === undefined) {
+      c = m.size;
+      m.set(k, c);
+    }
+    return c;
+  };
+  const drawnTable = new Float64Array(3 * drawn.length);
+  drawn.forEach((c, i) => drawnTable.set([code(pairs, pairKey(c.source, c.destination)), code(numbers, c.number), code(ids, c.id)], 3 * i));
+  const listTable = new Float64Array(3 * list.length);
+  list.forEach((c, i) => listTable.set([code(pairs, pairKey(c.source, c.destination)), code(numbers, c.number), c.number ? 1 : 0], 3 * i));
+  const got = wasm.call(6101, [drawnTable, listTable]);
+  if (got === NO_WASM) return compareListTs(list, drawn, has);
+  const f = got as Float64Array;
+  const checks: ListCheck[] = new Array(list.length);
+  for (let i = 0; i < list.length; i++) {
+    const kind = f[2 * i];
+    const d = f[2 * i + 1];
+    if (kind === 0) {
+      // a row the drawing has no circuit for: a socket it names that isn't on the drawing, or both are and no circuit joins them
+      const c = list[i];
+      const gone = [c.source, c.destination].find((e) => !has(e));
+      checks[i] = gone ? { kind: "absent", what: `${gone.device} : ${gone.socket}` } : { kind: "missing" };
+    } else if (kind === 1) checks[i] = { kind: "ok", id: drawn[d].id };
+    else checks[i] = { kind: "number", id: drawn[d].id, drawn: drawn[d].number };
+  }
+  const unlisted: DrawnCircuit[] = [];
+  for (let e = 2 * list.length; e < f.length; e++) unlisted.push(drawn[f[e]]);
+  return { checks, unlisted };
+}
+
+export function compareListTs(list: readonly ListCircuit[], drawn: readonly DrawnCircuit[], has: (e: ListEnd) => boolean): { checks: ListCheck[]; unlisted: DrawnCircuit[] } {
   const by = new Map<string, DrawnCircuit[]>();
   for (const c of drawn) {
     const k = pairKey(c.source, c.destination);

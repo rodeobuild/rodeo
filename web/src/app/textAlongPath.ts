@@ -13,6 +13,7 @@ import { attempt, setEditGroup } from "./commands.ts";
 import { pathOf, type CutPath } from "@rodeo.build/geom/cutting";
 import { h } from "./dom.ts";
 import { degToRad } from "@rodeo.build/geom/geom";
+import { placeAlongPath } from "@rodeo.build/geom/outlinePoints";
 import { showDialog } from "./menubar.ts";
 import { walkOf } from "@rodeo.build/geom/pathWalk";
 import { isDerivedId } from "./scene.ts";
@@ -152,25 +153,37 @@ export function setAlongPath(choice: Choice): void {
       }),
     );
     const spotOf = new Map(drawn.map((i, k) => [i, spotList[k]!]));
+    // every glyph's spot and every traced point's place, all glyphs in one call (placeAlongPath)
+    const glyphs: number[] = [];
+    const runs: number[] = [];
+    const flat: number[] = [];
+    const kept: Extract<NewShape, { kind: "polyline" }>[] = [];
+    let g = 0;
     chars.forEach((c, i) => {
       if (!c.trim()) return;
       const advance = (i + 1 < chars.length ? starts[i + 1] : width) - starts[i];
       const mid = advance / 2;
       const spot = spotOf.get(i)!;
       const a = degToRad(spot.angle);
-      const cos = Math.cos(a);
-      const sin = Math.sin(a);
-      const place = (q: Pt): Pt => {
-        const u = (q.x - mid) * sx;
-        const v = q.y * sy + drop;
-        return { x: spot.p.x + u * cos - v * sin, y: spot.p.y + u * sin + v * cos };
-      };
+      glyphs.push(spot.p.x, spot.p.y, Math.cos(a), Math.sin(a), mid);
       const letter = { ...one, text: c, lines: [c] };
       const box = { x0: 0, y0: -size, x1: Math.max(advance, size), y1: size };
-      for (const traced of traceDrawn(box, size, (g) => paintText(g, letter, box, font))) {
-        if (traced.kind === "polyline") shapes.push({ ...traced, points: traced.points.map(place) });
+      for (const traced of traceDrawn(box, size, (gr) => paintText(gr, letter, box, font))) {
+        if (traced.kind !== "polyline") continue;
+        runs.push(g, traced.points.length);
+        for (const p of traced.points) flat.push(p.x, p.y);
+        kept.push(traced);
       }
+      g++;
     });
+    const placed = placeAlongPath([sx, sy, drop], glyphs, runs, flat);
+    let n = 0;
+    for (const traced of kept) {
+      const points: Pt[] = [];
+      for (let k = 0; k < traced.points.length; k++) points.push({ x: placed[2 * (n + k)]!, y: placed[2 * (n + k) + 1]! });
+      n += traced.points.length;
+      shapes.push({ ...traced, points });
+    }
   } catch (err) {
     toast(`Text Along Path failed: ${err instanceof Error ? err.message : String(err)}`);
     return;

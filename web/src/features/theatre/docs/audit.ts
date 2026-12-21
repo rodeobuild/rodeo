@@ -9,6 +9,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import type { Fixture } from "@rodeo.build/stage/fixture";
 import type { Lineset, PositionInfo, ShopPiece, VenueInfo } from "@rodeo.build/stage/showTypes";
 import { toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
+import { doorOversOf, overlapsOf } from "@rodeo.build/stage/auditNumbers";
 import { beamOf } from "./beam.ts";
 
 export type Severity = "error" | "warning" | "note";
@@ -54,8 +55,6 @@ const FLAT_THROW_DEG = 30;
 const LOW_LENS_MM = 2000;
 /** a platform this high or higher needs a guard rail */
 const GUARD_RAIL_MM = 760;
-/** A flat's thickness, as the shop's data has none, mm. */
-const FLAT_THICK_MM = 100;
 const UNIVERSE_CHANNELS = 512;
 /** an instrument's body, half its size either side of its hanging point, in plan */
 const BODY_HALF_MM = 250;
@@ -105,16 +104,11 @@ export function auditShow(input: AuditInput): Finding[] {
   }
   // two ranges overlap when neither ends before the other starts; sorted by address, a later one that starts past this one's end never does
   const sorted = [...patched].sort((a, b) => a.universe - b.universe || a.address - b.address);
-  for (let i = 0; i < sorted.length; i++) {
+  for (const { i, j, lo, hi } of overlapsOf(sorted.map((f) => ({ universe: f.universe, address: f.address, end: endOf(f) })))) {
     const a = sorted[i]!;
-    for (let j = i + 1; j < sorted.length; j++) {
-      const b = sorted[j]!;
-      if (b.universe !== a.universe || b.address > endOf(a)) break;
-      const lo = b.address;
-      const hi = Math.min(endOf(a), endOf(b));
-      const span = hi > lo ? `${a.universe}/${lo} to ${a.universe}/${hi}` : `${a.universe}/${lo}`;
-      add("error", "Patch", `${who(a)} and ${who(b)} overlap on DMX ${span}: both would take those channels.`, [a.id, b.id], a.at);
-    }
+    const b = sorted[j]!;
+    const span = hi > lo ? `${a.universe}/${lo} to ${a.universe}/${hi}` : `${a.universe}/${lo}`;
+    add("error", "Patch", `${who(a)} and ${who(b)} overlap on DMX ${span}: both would take those channels.`, [a.id, b.id], a.at);
   }
   for (const f of fx) {
     if (!f.channel.trim()) add("warning", "Patch", `${who(f)} has no channel number, so it is not on the channel list or the magic sheet.`, [f.id], f.at);
@@ -204,15 +198,19 @@ export function auditShow(input: AuditInput): Finding[] {
     const DH = venue.doorHeightMm;
     const doorSmall = Math.min(DW, DH);
     const doorBig = Math.max(DW, DH);
-    for (const p of input.shop) {
+    const overs = doorOversOf(
+      doorSmall,
+      doorBig,
+      input.shop.map((p) => ({ flat: p.kind === "flat", widthMm: p.widthMm, heightMm: p.heightMm, standMm: p.standMm })),
+    );
+    input.shop.forEach((p, k) => {
+      const over = overs[k]!.filter((v) => v > 0);
+      if (over.length === 0) return;
       const sides = p.kind === "flat" ? [p.widthMm, p.heightMm] : [p.widthMm, p.heightMm, p.standMm];
-      const [least = 0, middle = 0] = [...(p.kind === "flat" ? [...sides, FLAT_THICK_MM] : sides)].sort((a, b) => a - b);
-      const over = [least > doorSmall ? least : 0, middle > doorBig ? middle : 0].filter((v) => v > 0);
-      if (over.length === 0) continue;
       const dims = sides.map(fmt).join(" × ");
       const kind = p.kind === "flat" ? "Flat" : "Platform";
       add("error", "Scenery", `${kind} ${p.name} (${dims}) won't go through the ${fmt(DW)} × ${fmt(DH)} door. Split it across its ${over.map(fmt).join(" and ")} ${over.length > 1 ? "sides" : "side"}.`);
-    }
+    });
   }
 
   // Venue. The stage origin, the venue, and the fire curtain (the iron) across the plan.

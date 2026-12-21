@@ -17,6 +17,7 @@ import { store } from "./state.ts";
 import { addDimensionDrawings } from "./tools/dimension.ts";
 import { toast } from "./toast.ts";
 import { parseLength } from "@rodeo.build/vwx/units";
+import { associatedFrame, pieceDirection } from "@rodeo.build/geom/dimensionLayout";
 
 const FORMAT = "Rodeo Associated Dimension";
 const F_FROM = "From";
@@ -208,13 +209,7 @@ function stepFor(s: EditSession, id: string, layerId: string, link: Link): Step 
 
 /** The way a dimension object of `axis` runs from `a` to `b` (one level or upright turned about when b lies behind a, as the object needs b further along); null when they don't span it. */
 function frameFor(axis: DimensionAxis, a: Pt, b: Pt, u0: Pt): DimensionFrame | null {
-  if (axis === "aligned") {
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
-    return len > NEAR ? { axis, u: { x: (b.x - a.x) / len, y: (b.y - a.y) / len } } : null;
-  }
-  const along = (b.x - a.x) * u0.x + (b.y - a.y) * u0.y;
-  if (Math.abs(along) <= NEAR) return null;
-  return { axis, u: along > 0 ? u0 : { x: -u0.x, y: -u0.y } };
+  return associatedFrame(axis, a, b, u0, NEAR);
 }
 
 /** Moves the dimension `id` onto its vertices now at `a` and `b`; the id it has after (pieces are drawn anew). */
@@ -234,9 +229,7 @@ function follow(s: EditSession, id: string, layerId: string, link: Link, a: Pt, 
     return id;
   }
   // drawn as pieces: a level or upright one runs along x or y whichever way its points lie, as the tool draws it
-  const len = Math.hypot(b.x - a.x, b.y - a.y);
-  const u = link.axis === "aligned" ? { x: (b.x - a.x) / len, y: (b.y - a.y) / len } : link.axis === "vertical" ? { x: 0, y: 1 } : { x: 1, y: 0 };
-  const along = (b.x - a.x) * u.x + (b.y - a.y) * u.y;
+  const { u, len, along } = pieceDirection(link.axis, a, b);
   const layer = s.doc.layers().find((l) => l.id === layerId);
   if (!(len > NEAR) || !(Math.abs(along) > NEAR) || !layer) return id;
   const frame: DimensionFrame = { axis: link.axis, u };

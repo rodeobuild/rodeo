@@ -85,8 +85,18 @@ function matched(curves: readonly LoftCurve[]): Point3[][] {
   return data.map((d) => params.map((t) => pointAt(d.points, d.closed, d.at, t)));
 }
 
-/** The curve as it's to be lofted: turned to run the other way, and starting a share of the way along it. */
+/** The curve as it's to be lofted: turned to run the other way, and starting a share of the way along it (op 409 in the module; alignedTs otherwise). */
 export function aligned(c: LoftCurve, reverse: boolean, startShare: number): LoftCurve {
+  const out = wasm.call(409, [Float64Array.from(c.points.flat()), c.closed, reverse, startShare]);
+  if (out === NO_WASM) return alignedTs(c, reverse, startShare);
+  const r = out as { points: number[]; closed: boolean };
+  const points: Point3[] = [];
+  for (let i = 0; i + 2 < r.points.length; i += 3) points.push([r.points[i]!, r.points[i + 1]!, r.points[i + 2]!]);
+  return { points, closed: r.closed };
+}
+
+/** aligned in TypeScript alone: the fallback where the module is not in use. */
+export function alignedTs(c: LoftCurve, reverse: boolean, startShare: number): LoftCurve {
   let points = cleaned(c);
   if (reverse) {
     // a closed curve keeps its start; an open one starts at its other end
@@ -446,4 +456,77 @@ export function shareNearestTs(c: LoftCurve, p: Point3): number {
     }
   }
   return best % 1;
+}
+
+/** A screen point: where a world point lands on the view, or null when it doesn't. */
+export interface ScreenPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * The curve segment nearest the pointer on the screen: the first curve and segment (in order) whose screen distance from
+ * the pointer is least and under `limit`, and the point on it there. `screenOf` gives each point's place on the view.
+ * Null when no segment is within `limit`.
+ */
+export function nearestSegment(
+  curves: readonly LoftCurve[],
+  screenOf: (p: Point3) => ScreenPoint | null | undefined,
+  pointer: ScreenPoint,
+  limit: number,
+): { readonly curve: number; readonly point: Point3 } | null {
+  const screen = curves.map((c) => c.points.map((p) => screenOf(p) ?? null));
+  const flatScreen: number[] = [];
+  const valid: number[] = [];
+  for (const curve of screen) {
+    for (const s of curve) {
+      flatScreen.push(s ? s.x : 0, s ? s.y : 0);
+      valid.push(s ? 1 : 0);
+    }
+  }
+  const out = wasm.call(408, [
+    Float64Array.from(flatScreen),
+    Float64Array.from(valid),
+    Float64Array.from(curves.map((c) => c.points.length)),
+    Float64Array.from(curves.map((c) => (c.closed ? 1 : 0))),
+    Float64Array.from([pointer.x, pointer.y, limit]),
+  ]);
+  if (out === NO_WASM) return nearestSegmentTs(curves, screen, pointer, limit);
+  if (out === null) return null;
+  const [c, i, u] = out as number[];
+  return { curve: c, point: lerpSegment(curves[c], i, u) };
+}
+
+/** The point at share u of segment i of a curve (from its point i towards the next, wrapping when the curve is closed). */
+function lerpSegment(c: LoftCurve, i: number, u: number): Point3 {
+  const n = c.points.length;
+  const [a, b] = [c.points[i], c.points[(i + 1) % n]];
+  return [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2])];
+}
+
+/** nearestSegment's TypeScript body, over the screen points already taken (the fallback, and what the check compares). */
+export function nearestSegmentTs(
+  curves: readonly LoftCurve[],
+  screen: readonly (readonly (ScreenPoint | null)[])[],
+  pointer: ScreenPoint,
+  limit: number,
+): { readonly curve: number; readonly point: Point3 } | null {
+  let best: { curve: number; segment: number; u: number } | null = null;
+  let bestD = limit;
+  for (let ci = 0; ci < curves.length; ci++) {
+    const c = curves[ci];
+    const n = c.points.length;
+    for (let i = 0; i < (c.closed ? n : n - 1); i++) {
+      const [sa, sb] = [screen[ci][i], screen[ci][(i + 1) % n]];
+      if (!sa || !sb) continue;
+      const [dx, dy] = [sb.x - sa.x, sb.y - sa.y];
+      const u = Math.min(1, Math.max(0, ((pointer.x - sa.x) * dx + (pointer.y - sa.y) * dy) / Math.max(dx * dx + dy * dy, 1e-9)));
+      const d = Math.hypot(pointer.x - (sa.x + u * dx), pointer.y - (sa.y + u * dy));
+      if (d < bestD) {
+        bestD = d;
+        best = { curve: ci, segment: i, u };
+      }
+    }
+  }
+  return best ? { curve: best.curve, point: lerpSegment(curves[best.curve], best.segment, best.u) } : null;
 }

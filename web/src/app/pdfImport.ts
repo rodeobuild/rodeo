@@ -8,11 +8,12 @@
 // its layers (optional content) become classes and its dashes line types. File > Import > Import Metafile…
 // (emfImport.ts) places what it reads the same way.
 
-import type { Attributes, EditSession, Pt, TextStyle } from "@rodeo.build/vwx";
+import type { Attributes, EditSession, TextStyle } from "@rodeo.build/vwx";
 import { dashesCache, type StyleMaker } from "@rodeo.build/dxf/read";
-import { MAX_NESTED_SUBPATHS, openPdf, type PdfColor, type PdfFile, type PdfPage } from "@rodeo.build/pdf/read";
+import { openPdf, type PdfColor, type PdfFile, type PdfPage } from "@rodeo.build/pdf/read";
 import { pageShapes, pdfHex, type PageShapes } from "../import/pdfPage.ts";
 import { pageMapWorld, type PageMap } from "@rodeo.build/pdf/pageWorld";
+import { nearestColours } from "@rodeo.build/pdf/palette";
 import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { withWasm } from "./formatWasm.ts";
@@ -23,7 +24,6 @@ import { showDialog } from "./menubar.ts";
 import type { Scene } from "./scene.ts";
 import { layerInfo, store } from "./state.ts";
 import { setLayerProps } from "./raster/layerProps.ts";
-import { joinHoles } from "./surfaces.ts";
 import { warmFormat } from "./formatWarm.ts";
 import { errorMessage, toast } from "./toast.ts";
 import "./pdfCMapFiles.ts";
@@ -205,6 +205,7 @@ export function colorMatcher(): (c: PdfColor) => number {
       return n ? { index: c.index, r: parseInt(n[1].slice(0, 2), 16), g: parseInt(n[1].slice(2, 4), 16), b: parseInt(n[1].slice(4, 6), 16) } : null;
     })
     .filter((c) => c !== null);
+  // the palette search runs in pdf.wasm (nearestColours, one colour a call; a colour seen before is not searched again)
   const seen = new Map<string, number>();
   return (c) => {
     const r = Math.round(c.r * 255);
@@ -213,84 +214,16 @@ export function colorMatcher(): (c: PdfColor) => number {
     const key = `${r},${g},${b}`;
     let best = seen.get(key);
     if (best === undefined) {
-      let d = Infinity;
-      best = 0;
-      for (const p of palette) {
-        const e = (p.r - r) ** 2 + (p.g - g) ** 2 + (p.b - b) ** 2;
-        if (e < d) {
-          d = e;
-          best = p.index;
-        }
-      }
+      best = nearestColours(palette, Float64Array.of(c.r, c.g, c.b))[0];
       seen.set(key, best);
     }
     return best;
   };
 }
 
-/** Twice a ring's signed area. */
-function area2(pts: readonly Pt[]): number {
-  let a = 0;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j].x - pts[i].x) * (pts[j].y + pts[i].y);
-  return a;
-}
-
-function inside(p: Pt, ring: readonly Pt[]): boolean {
-  let on = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i];
-    const b = ring[j];
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on;
-  }
-  return on;
-}
-
-/**
- * A point inside a ring, off its outline: the middle of the first span a line across its middle height has inside it.
- * A ring's first corner can lie on an outline it shares (a band cut to the same clip as the shape holding it), so
- * nesting is tested from here instead. The first corner when the ring has no area.
- */
-export function innerPoint(ring: readonly Pt[]): Pt {
-  let y0 = Infinity;
-  let y1 = -Infinity;
-  for (const p of ring) {
-    y0 = Math.min(y0, p.y);
-    y1 = Math.max(y1, p.y);
-  }
-  // a height a little off the middle, so the line passes no corner
-  const y = y0 + (y1 - y0) * 0.4999;
-  const xs: number[] = [];
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i];
-    const b = ring[(i + 1) % ring.length];
-    if (a.y > y !== b.y > y) xs.push(a.x + ((y - a.y) * (b.x - a.x)) / (b.y - a.y));
-  }
-  xs.sort((a, b) => a - b);
-  return xs.length >= 2 && xs[1] > xs[0] ? { x: (xs[0] + xs[1]) / 2, y } : ring[0];
-}
-
-/** Filled rings as polygons: each outer ring with the holes directly inside it. */
-export function fillShapes(rings: Pt[][]): { points: Pt[]; holes: boolean }[] {
-  if (rings.length === 1 || rings.length > MAX_NESTED_SUBPATHS) return rings.map((points) => ({ points, holes: false }));
-  const sized = rings.map((points) => ({ points, size: Math.abs(area2(points)), depth: 0, parent: -1 })).sort((a, b) => b.size - a.size);
-  for (let i = 0; i < sized.length; i++) {
-    // the smallest ring holding this one is the one checked last
-    for (let j = i - 1; j >= 0; j--) {
-      if (inside(innerPoint(sized[i].points), sized[j].points)) {
-        sized[i].parent = j;
-        sized[i].depth = sized[j].depth + 1;
-        break;
-      }
-    }
-  }
-  const out: { points: Pt[]; holes: boolean }[] = [];
-  sized.forEach((r, i) => {
-    if (r.depth % 2 === 1) return;
-    const holes = sized.filter((x) => x.parent === i && x.depth % 2 === 1).map((x) => x.points);
-    out.push({ points: holes.length ? joinHoles(r.points, holes) : r.points, holes: holes.length > 0 });
-  });
-  return out;
-}
+/** Filled rings as polygons: each outer ring with the holes directly inside it (pdf.wasm when in use, fillShapes.ts). */
+import { fillShapes } from "@rodeo.build/pdf/fillShapes";
+export { fillShapes };
 
 /**
  * Places `page` on the active layer as `choice` says, grouped, in one undo step named `command`;

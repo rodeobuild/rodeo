@@ -129,6 +129,8 @@ export function readUnits(bytes: Uint8Array): Units {
   const units = new Map<string, Unit>();
   const shells = new Map<string, Shell>();
   const lists = new Map<string, readonly string[]>();
+  // each unit's span, hashed in one call after the walk (hashSpans); the hash is set then
+  const spans: { key: string; from: number; to: number }[] = [];
 
   // units are set before their items are walked, so a duplicate GUID inside a container falls back to a # key
   const walk = (listKey: string, items: readonly Rec[]): void => {
@@ -147,21 +149,47 @@ export function readUnits(bytes: Uint8Array): Units {
         const aux = ch.slice(0, k);
         const inner = ch.slice(k, term ? ch.length - 1 : ch.length);
         const auxEnd = aux.length ? subtreeEnd(aux[aux.length - 1]) : r.index;
-        units.set(key, { key, parent: listKey, start: r.index, end: subtreeEnd(r), type: r.type, hash: hashSpan(recs, r.index, auxEnd), split: true });
+        units.set(key, { key, parent: listKey, start: r.index, end: subtreeEnd(r), type: r.type, hash: "", split: true });
+        spans.push({ key, from: r.index, to: auxEnd });
         shells.set(key, { auxEnd, term: term ? term.index : null, owner: ch[0].owner });
         keys.push(key);
         walk(key, inner);
       } else {
         const e = subtreeEnd(r);
-        units.set(key, { key, parent: listKey, start: r.index, end: e, type: r.type, hash: hashSpan(recs, r.index, e), split: false });
+        units.set(key, { key, parent: listKey, start: r.index, end: e, type: r.type, hash: "", split: false });
+        spans.push({ key, from: r.index, to: e });
         keys.push(key);
       }
     }
     lists.set(listKey, keys);
   };
   walk("", roots);
+  const hashes = hashSpans(recs, spans.map((s) => [s.from, s.to]));
+  spans.forEach((s, i) => units.set(s.key, { ...units.get(s.key)!, hash: hashes[i] }));
 
   return { header: c.header, source: bytes, recs, roots, names, units, lists, shells, used, nameTypes, topName };
+}
+
+/** The op in vwx.wasm that gives hashSpan for many spans at once (packages/vwx/rust/src/branch_merge.rs). */
+const HASH_SPANS_OP = 1469;
+
+/** hashSpan of each [from, to] span (inclusive), in one call: the records' bytes go across end to end. */
+export function hashSpans(recs: readonly Rec[], spans: readonly (readonly [number, number])[]): string[] {
+  if (spans.length === 0) return [];
+  let total = 0;
+  for (const r of recs) total += r.data.length;
+  const bytes = new Uint8Array(total);
+  const lens: number[] = new Array(recs.length);
+  let at = 0;
+  for (let i = 0; i < recs.length; i++) {
+    bytes.set(recs[i].data, at);
+    lens[i] = recs[i].data.length;
+    at += lens[i];
+  }
+  const flat: number[] = [];
+  for (const [from, to] of spans) flat.push(from, to);
+  const out = wasm.call(HASH_SPANS_OP, [bytes, lens, flat]);
+  return out === NO_WASM ? spans.map(([from, to]) => hashSpan(recs, from, to)) : (out as string[]);
 }
 
 /** The fingerprint of records from..to (inclusive): 16 hex digits. */
@@ -215,14 +243,48 @@ export function prints(u: Units): Map<string, string> {
   return out;
 }
 
+/** The op in vwx.wasm that writes a plan (packages/vwx/rust/src/branch_merge.rs write_document, op 1475). */
+const WRITE_DOCUMENT_OP = 1475;
+
+/**
+ * Writes a drawing from units of up to three drawings, re-addressing those not from home (writeDocumentTs's
+ * walk, in Rust): the plan's drawings go across as their bytes, each unit as its key and the index of its drawing, and
+ * the module splits each drawing again and writes the same bytes. writeDocumentTs when the module is not in use.
+ */
+export function writeDocument(plan: WritePlan): Uint8Array {
+  const sources: Units[] = [plan.home];
+  const at = new Map<Units, number>([[plan.home, 0]]);
+  const lists: [string, [string, number][]][] = [];
+  for (const [listKey, list] of plan.lists) {
+    lists.push([
+      listKey,
+      list.map(({ key, from }): [string, number] => {
+        let i = at.get(from);
+        if (i === undefined) {
+          i = sources.length;
+          sources.push(from);
+          at.set(from, i);
+        }
+        return [key, i];
+      }),
+    ]);
+  }
+  const names = plan.names ? [...plan.names] : null;
+  const renumber = [...plan.renumber].flat();
+  const out = wasm.call(WRITE_DOCUMENT_OP, [sources.map((u) => u.source), lists, names, renumber]);
+  return out === NO_WASM ? writeDocumentTs(plan) : (out as Uint8Array);
+}
+
 /**
  * Writes a drawing from units of up to three drawings, re-addressing those not from home. A unit
  * from home is copied as it is. A unit from elsewhere gets fresh addresses for its owners and
  * saved pointers, so it can sit beside the units already in the drawing (FORMAT.md "Writing new
- * records").
+ * records"). writeDocument's TypeScript body.
  */
-export function writeDocument(plan: WritePlan): Uint8Array {
+export function writeDocumentTs(plan: WritePlan): Uint8Array {
   const out: Uint8Array[] = [];
+  // the copies that take the renumber map, rewritten in one call once every span is written
+  const copied: Uint8Array[] = [];
 
   // fresh addresses sit above every owner and saved pointer of the drawings the output takes from
   let max = 0n;
@@ -278,7 +340,7 @@ export function writeDocument(plan: WritePlan): Uint8Array {
         setU64(d, 0x26, mapped);
       }
       if (u64(d, 0x10) !== 0n) setU64(d, 0x10, fresh());
-      if (plan.renumber.size) renumberNames(d, plan.renumber);
+      if (plan.renumber.size) copied.push(d);
       out.push(d);
     }
   }
@@ -308,6 +370,7 @@ export function writeDocument(plan: WritePlan): Uint8Array {
     if (u.end > u.start) emitSpan(from, u.start + 1, u.end, null, new Map());
   }
 
+  renumberNamesAll(copied, plan.renumber);
   // joinRecords rewrites each record's size with its own length, which the copies already carry
   return writeContainer(plan.home.header, joinRecords(out.map((d) => new Rec(d))));
 }
@@ -336,7 +399,45 @@ export function keepOnlyTs(u: Units, keep: ReadonlySet<string>): Uint8Array {
     const inLayer = u.units.get(listKey)?.type === 31;
     lists.set(listKey, inLayer ? items.filter((p) => keep.has(p.key)) : items);
   }
-  return writeDocument({ ...plan, lists });
+  return writeDocumentTs({ ...plan, lists });
+}
+
+/** The op in vwx.wasm that renumbers many copied records at once (packages/vwx/rust/src/branch_merge.rs renumber_all). */
+const RENUMBER_ALL_OP = 1472;
+
+/**
+ * renumberNames over each of `recs` (copies, changed in place), in one call: the records go across packed end to end,
+ * with their lengths, and the map as (from, to) pairs. The TypeScript loop answers when the module does not.
+ */
+export function renumberNamesAll(recs: readonly Uint8Array[], map: ReadonlyMap<number, number>): void {
+  if (recs.length === 0 || map.size === 0) return;
+  let total = 0;
+  for (const r of recs) total += r.length;
+  const packed = new Uint8Array(total);
+  const lens = new Float64Array(recs.length);
+  const pairs = new Float64Array(2 * map.size);
+  let at = 0;
+  recs.forEach((r, i) => {
+    packed.set(r, at);
+    at += r.length;
+    lens[i] = r.length;
+  });
+  let k = 0;
+  for (const [from, to] of map) {
+    pairs[k++] = from;
+    pairs[k++] = to;
+  }
+  const out = wasm.call(RENUMBER_ALL_OP, [packed, lens, pairs]);
+  if (out === NO_WASM) {
+    for (const r of recs) renumberNames(r, map);
+    return;
+  }
+  const bytes = out as Uint8Array;
+  at = 0;
+  for (const r of recs) {
+    r.set(bytes.subarray(at, at + r.length));
+    at += r.length;
+  }
 }
 
 /** Renumbers a name index stored as a u16 or u32 at `at`; 0 is unnamed and is left alone. */

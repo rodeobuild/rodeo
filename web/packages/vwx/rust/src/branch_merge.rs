@@ -5,6 +5,8 @@
 //!   1462 mergeDocuments(base, ours, theirs, choices) -> {bytes, conflicts, notes, taken, removed}
 //!        choices: [[key, "ours" | "theirs"], ...] (the TypeScript's Map, with the order it has)
 //!   1463 keepOnly(bytes, keep)                       -> the drawing with only the objects in keep (keep: the keys)
+//!   1472 renumberNamesAll(recs, lens, pairs)         -> the copied records, renumbered (units.ts writeDocument)
+//!   1475 writeDocument(drawings, lists, names, renumber) -> the drawing's bytes (units.ts writeDocument, write_document)
 //!
 //! Every stop is the TypeScript's: a reader's message passes as it is, and any other stop is handed to the TypeScript
 //! (to_typescript), which then runs its own body and throws its own error.
@@ -20,7 +22,6 @@ use crate::container::write_container;
 use crate::dview;
 use crate::geometry::text_style_at;
 use crate::names::write_name_table;
-use crate::records::join_records;
 use crate::types::BBox;
 
 type R<T> = Result<T, String>;
@@ -160,7 +161,8 @@ fn renumber_negative16(d: &mut [u8], at: usize, map: &HashMap<u64, u64>) {
 
 /** units.ts renumberNames: the name indices in one record (a copy) rewritten by `map`, where Rodeo knows a record names something. */
 fn renumber_names(d: &mut [u8], map: &HashMap<u64, u64>) -> R<()> {
-    let t = d[0x19] as u32;
+    // a record too short for its type byte names nothing (the TypeScript reads undefined there)
+    let t = if d.len() > 0x19 { d[0x19] as u32 } else { u32::MAX };
     if d.len() >= 0x24 {
         renumber_u16(d, 0x1a, map);
         renumber_u32(d, 0x20, map);
@@ -201,7 +203,10 @@ fn renumber_names(d: &mut [u8], map: &HashMap<u64, u64>) -> R<()> {
 /** units.ts writeDocument's state: the output's records and the fresh addresses handed out so far. */
 struct Writer<'p, 'a> {
     plan: &'p Plan<'a>,
-    out: Vec<Vec<u8>>,
+    /// the records written so far, each as join_records joins it (its size, then the bytes after its first eight)
+    out: Vec<u8>,
+    /// a record shorter than its size field was written: the join refuses it, after every record is written
+    short: bool,
     next: u64,
 }
 
@@ -209,6 +214,16 @@ impl<'p, 'a> Writer<'p, 'a> {
     fn fresh(&mut self) -> u64 {
         self.next += 0x40;
         self.next
+    }
+
+    /// Writes one record as join_records would join it, with no copy of the record made first.
+    fn put(&mut self, rec: &[u8]) {
+        if rec.len() < 8 {
+            self.short = true;
+            return;
+        }
+        self.out.extend_from_slice(&(rec.len() as u64).to_le_bytes());
+        self.out.extend_from_slice(&rec[8..]);
     }
 
     fn is_home(&self, from: &Units) -> bool {
@@ -248,9 +263,9 @@ impl<'p, 'a> Writer<'p, 'a> {
                 if owner_differs {
                     let mut d = src.to_vec();
                     put_u64(&mut d, 0x26, root_owner.unwrap_or(0))?;
-                    self.out.push(d);
+                    self.put(&d);
                 } else {
-                    self.out.push(src.to_vec());
+                    self.put(src);
                 }
                 continue;
             }
@@ -278,7 +293,7 @@ impl<'p, 'a> Writer<'p, 'a> {
             if !self.plan.renumber.is_empty() {
                 renumber_names(&mut d, &self.plan.renumber)?;
             }
-            self.out.push(d);
+            self.put(&d);
         }
         Ok(())
     }
@@ -314,7 +329,7 @@ impl<'p, 'a> Writer<'p, 'a> {
             let f = self.fresh();
             put_u64(&mut data, 0x10, f)?;
         }
-        self.out.push(data);
+        self.put(&data);
         // the table's children are its own list, not a list of roots, so none is treated as a root
         if u.end > u.start {
             self.emit_span(from, u.start + 1, u.end, None, &mut HashMap::new())?;
@@ -353,11 +368,12 @@ pub fn write_document(plan: &Plan) -> R<Vec<u8>> {
         Some(&r) => dview::u64(plan.home.rec(r), 0x26)?,
         None => return Err(to_typescript("a drawing with no root records is the TypeScript's to report")),
     };
-    let mut w = Writer { plan, out: Vec::new(), next };
+    let mut w = Writer { plan, out: Vec::new(), short: false, next };
     w.emit_list("", top_owner)?;
-    let refs: Vec<&[u8]> = w.out.iter().map(|d| d.as_slice()).collect();
-    let raw = join_records(&refs)?;
-    write_container(&plan.home.header, &raw)
+    if w.short {
+        return Err(to_typescript("a record shorter than its size field is the TypeScript's to refuse"));
+    }
+    write_container(&plan.home.header, &w.out)
 }
 
 /** units.ts keepOnly: `u` with only the objects (items of layers) in `keep`; everything else stays. */
@@ -989,6 +1005,130 @@ fn read_keep(v: &Value) -> R<HashSet<String>> {
     Ok(out)
 }
 
+/** The fingerprint of records from..=to: two 32-bit FNV-style mixes of the bytes that say what a record is, 16 hex digits. */
+pub(crate) fn hash_span(data: &[&[u8]], from: usize, to: usize) -> String {
+    const M1: i32 = 0x9e37_79b1u32 as i32;
+    const M2: i32 = 0x85eb_ca77u32 as i32;
+    let mut h1: i32 = 0x811c_9dc5u32 as i32;
+    let mut h2: i32 = 0x41c6_ce57u32 as i32;
+    for d in data.iter().take(to.saturating_add(1)).skip(from) {
+        // size, next marker and saved pointer (+0x00..+0x17) and the owner (+0x26..+0x2d) change with where a record sits
+        for k in 0x18..0x26usize.min(d.len()) {
+            h1 = (h1 ^ d[k] as i32).wrapping_mul(M1);
+            h2 = (h2 ^ d[k] as i32).wrapping_mul(M2);
+        }
+        for &byte in d.iter().skip(0x2e) {
+            h1 = (h1 ^ byte as i32).wrapping_mul(M1);
+            h2 = (h2 ^ byte as i32).wrapping_mul(M2);
+        }
+        h1 = (h1 ^ (d.len() & 0xffff) as i32).wrapping_mul(M1);
+        h2 = (h2 ^ (d.len() >> 16) as i32).wrapping_mul(M2);
+    }
+    format!("{:08x}{:08x}", h1 as u32, h2 as u32)
+}
+
+/// renumberNamesAll (op 1472): renumberNames over many copied records at once, as units.ts's writeDocument makes them.
+/// `recs` is every record's bytes end to end, `lens` each record's length and `pairs` the map's (from, to) pairs. The
+/// renumbered bytes come back end to end. A map or a length that is not a whole number, or any record the TypeScript
+/// would stop on, is handed to the TypeScript.
+pub(crate) fn renumber_all(recs: &[u8], lens: &[f64], pairs: &[f64]) -> R<Vec<u8>> {
+    if pairs.len() % 2 != 0 {
+        return Err(to_typescript("a renumber map that is not pairs"));
+    }
+    let whole = |x: f64| x >= 0.0 && x < 9007199254740992.0 && x.fract() == 0.0;
+    let mut map: HashMap<u64, u64> = HashMap::with_capacity(pairs.len() / 2);
+    for kv in pairs.chunks_exact(2) {
+        if !whole(kv[0]) || !whole(kv[1]) {
+            return Err(to_typescript("a name index that is not a whole number"));
+        }
+        map.insert(kv[0] as u64, kv[1] as u64);
+    }
+    let mut out = recs.to_vec();
+    let mut at = 0usize;
+    for &l in lens {
+        if !whole(l) {
+            return Err(to_typescript("a record length that is not a whole number"));
+        }
+        let end = at.checked_add(l as usize).filter(|&e| e <= out.len()).ok_or_else(|| to_typescript("record lengths past the bytes given"))?;
+        renumber_names(&mut out[at..end], &map).map_err(|_| to_typescript("a record the renumber stops on"))?;
+        at = end;
+    }
+    Ok(out)
+}
+
+/// hashSpans (op 1469): the fingerprints of many spans at once. `recs` is every record's bytes end to end, `lens` each
+/// record's length and `spans` the pairs (from, to) inclusive, record indices; one string out per pair.
+pub(crate) fn hash_spans(recs: &[u8], lens: &[f64], spans: &[f64]) -> R<Vec<String>> {
+    let mut data: Vec<&[u8]> = Vec::with_capacity(lens.len());
+    let mut at = 0usize;
+    for &l in lens {
+        let n = l as usize;
+        let end = at.checked_add(n).filter(|&e| e <= recs.len()).ok_or_else(|| to_typescript("record lengths past the bytes given"))?;
+        data.push(&recs[at..end]);
+        at = end;
+    }
+    if spans.len() % 2 != 0 {
+        return Err(to_typescript("spans that are not pairs"));
+    }
+    let mut out = Vec::with_capacity(spans.len() / 2);
+    for p in spans.chunks_exact(2) {
+        let (from, to) = (p[0] as usize, p[1] as usize);
+        if from <= to && to >= data.len() {
+            return Err(to_typescript("a span outside the records given"));
+        }
+        out.push(hash_span(&data, from, to));
+    }
+    Ok(out)
+}
+
+/// writeDocument (op 1475, units.ts): the plan the TypeScript writeDocument builds, with its drawings as their bytes.
+/// `input[0]` the drawings (index 0 is home), `input[1]` each list key with its units as (key, index of the drawing),
+/// `input[2]` the name table's (index, name) entries or null (keep home's record), `input[3]` the renumber map's
+/// (from, to) pairs end to end. Each drawing is split again here, as the TypeScript split it, and written by write_document.
+fn write_document_op(input: &Value) -> R<Vec<u8>> {
+    let not_bytes = || to_typescript("a plan that does not hold drawings' bytes is the TypeScript's to report");
+    let srcs = input.at(0).as_arr().ok_or_else(not_bytes)?;
+    let mut units: Vec<Units> = Vec::with_capacity(srcs.len());
+    for s in srcs {
+        units.push(read_units(s.as_bytes().ok_or_else(not_bytes)?)?);
+    }
+    if units.is_empty() {
+        return Err(to_typescript("a plan with no drawing is the TypeScript's to report"));
+    }
+    let mut lists: HashMap<String, Vec<Placed>> = HashMap::new();
+    let list_entries: &[Value] = input.at(1).as_arr().unwrap_or(&[]);
+    for entry in list_entries {
+        let pair = entry.as_arr().ok_or_else(not_bytes)?;
+        let key = pair.first().and_then(Value::as_str).ok_or_else(not_bytes)?;
+        let items: &[Value] = pair.get(1).and_then(Value::as_arr).unwrap_or(&[]);
+        let mut list = Vec::with_capacity(items.len());
+        for it in items {
+            let e = it.as_arr().ok_or_else(not_bytes)?;
+            let unit_key = e.first().and_then(Value::as_str).ok_or_else(not_bytes)?;
+            let i = e.get(1).and_then(Value::as_f64).ok_or_else(not_bytes)?;
+            let from = units.get(i as usize).ok_or_else(not_bytes)?;
+            list.push(Placed { key: unit_key.to_string(), from });
+        }
+        lists.insert(key.to_string(), list);
+    }
+    let names = match input.at(2) {
+        Value::Arr(entries) => {
+            let mut out = Vec::with_capacity(entries.len());
+            for e in entries {
+                let pair = e.as_arr().ok_or_else(not_bytes)?;
+                let i = pair.first().and_then(Value::as_f64).ok_or_else(not_bytes)?;
+                let name = pair.get(1).and_then(Value::as_str).ok_or_else(not_bytes)?;
+                out.push((i as u64, name.to_string()));
+            }
+            Some(out)
+        }
+        _ => None,
+    };
+    let pairs = input.at(3).nums().unwrap_or_default();
+    let renumber: HashMap<u64, u64> = pairs.chunks_exact(2).map(|p| (p[0] as u64, p[1] as u64)).collect();
+    write_document(&Plan { home: &units[0], lists, names, renumber })
+}
+
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let bytes = |i: usize| input.at(i).as_bytes().ok_or_else(|| to_typescript("an argument that is not bytes is the TypeScript's to read"));
     match op {
@@ -1003,6 +1143,19 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let m = merge_units(&b, &o, &t, &choices)?;
             Ok(merge_value(&m))
         }
+        1469 => {
+            let recs = bytes(0)?;
+            let lens = input.at(1).nums().ok_or_else(|| to_typescript("record lengths that are not numbers"))?;
+            let spans = input.at(2).nums().ok_or_else(|| to_typescript("spans that are not numbers"))?;
+            Ok(Value::Arr(hash_spans(recs, &lens, &spans)?.into_iter().map(Value::Str).collect()))
+        }
+        1472 => {
+            let recs = bytes(0)?;
+            let lens = input.at(1).nums().ok_or_else(|| to_typescript("record lengths that are not numbers"))?;
+            let pairs = input.at(2).nums().ok_or_else(|| to_typescript("a renumber map that is not numbers"))?;
+            Ok(Value::Bytes(renumber_all(recs, &lens, &pairs)?))
+        }
+        1475 => Ok(Value::Bytes(write_document_op(input)?)),
         1463 => {
             let u = bytes(0)?;
             let keep = read_keep(input.at(1))?;

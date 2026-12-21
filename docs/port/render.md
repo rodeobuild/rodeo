@@ -1,6 +1,6 @@
 # Render, movies and pictures
 
-Claimed by: —
+Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
 Paths: `web/src/features/render`
 Crates: geom (22 panorama, 23 camera paths, render build, BVH, pack faces), astro (5 sky), raster (1906 unpremultiply).
 
@@ -12,11 +12,12 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
 
 ## Items
 
-- [ ] ⬜ **HDR encoder** — `web/src/features/render/hdr.ts` — — — — encodeHdr, HdrWriter.row, encodeChannel: per-pixel RGBE and run-length on HDR still export; ~120 lines
-- [ ] 🟡 **Scene build triangle owners** — `web/src/features/render/sceneBuilder.ts` — geom renderBuild (compactCopy, libraryAttributesOf, runsOfTriangles, slopingOf) — `web/packages/geom/src/renderBuildWasm.check.ts` — TS left: trianglesOwners per-triangle loop and libraryAttributes per-vertex UV and tangent maths; per scene build
-- [ ] 🟡 **Pack job face gather** — `web/src/features/render/pack.ts` — geom packFaces remapFaces — `web/packages/geom/src/packFacesWasm.check.ts` — packFace per-vertex position and UV gather (~25 lines) per pack
-- [ ] 🟡 **Camera paths: spin and fit** — `web/src/features/render/animationPath.ts` — geom 23 (2301–2313) — `web/packages/geom/src/animationPathWasm.check.ts` — spinPath and fitDistance still TS, with the keyframe edits; on edit
-- [ ] 🟡 **Movie orbit and spin set-up** — `web/src/features/render/movie.ts` — — — — selectionBounds parent loop, orbitOf, spinOf, geom cutting pathOf (no Rust); per Create Movie; ~70 lines
+- [x] ✅ **HDR encoder** — `web/src/features/render/hdr.ts` — geom 42 (4201) — `web/packages/geom/src/hdrScanlineWasm.check.ts` (and the feature's `web/src/features/render/hdr.check.ts`) — rgbe and encodeChannel now one scanline call (HdrWriter.row); the header and Blob stay in TypeScript
+- [x] ✅ **Scene build triangle owners** — `web/src/features/render/sceneBuilder.ts` — geom renderBuild (compactCopy, libraryAttributesOf 8602, runsOfTriangles, slopingOf 8603), geom 86 op 8605 firstRuns (trianglesOwners' numbering; `web/packages/geom/src/firstRunsWasm.check.ts`: 3,000 run lists, 1,488,349 triangles, 0 differences) — `web/packages/geom/src/renderBuildWasm.check.ts` — libraryAttributes is read in full now: its per-vertex UV and tangents are libraryAttributesOf (8602, routed); what is left in TS is the THREE.BufferAttribute set-up (setAttribute of the two arrays), glue, not maths
+- [x] ✅ **Pack job face gather** — `web/src/features/render/pack.ts` — geom packFaces remapFaces (3101), gatherCorners (3102) — `web/packages/geom/src/gatherCornersWasm.check.ts` (3,000 cases, 0 differences; 200,000 corners TS 3.1 ms, module 3.6 ms), `web/packages/geom/src/packFacesWasm.check.ts` passes — the interleaved attributes keep the getter loop in pack.ts (gatherCornersByGetters), as the same numbers
+- [x] ✅ **Camera paths: spin and fit** — `web/src/features/render/animationPath.ts` — geom 23 (2301–2315; spinPath 2314, fitDistance 2315, spinSetup 2316) — `web/packages/geom/src/spinFitWasm.check.ts`, `web/packages/geom/src/animationPathWasm.check.ts`, `web/packages/geom/src/spinSetupWasm.check.ts` (4,000 cases, 0 differences; 20,000 calls TS 10.9 ms, module 26.9 ms), `web/src/features/render/animationPath.check.ts` — spin and fit moved to geom. ➖ the keyframe edits (addKeyframe, deleteKeyframe, setKeyframe) stay TS: they rebuild the path's key and point lists as objects, once per click, and their sums are the routed locate and cameraAt already
+- [x] ✅ **Movie orbit and spin set-up** — `web/src/features/render/movie.ts` — `web/packages/geom/src/spinSetupWasm.check.ts` — spinOf's set-up is spinSetup (2316, routed); ➖ selectionBounds' parent loop (movie.ts:280–291: it grows the selection through the objects' parent ids, a set walk with no numbers); ➖ geom cutting pathOf (cutting.ts:81–87: reads a shape's fields into a path, cached per shape, glue); ➖ orbitOf (its framing loop asks the View3D for framedState at eight angles, the view's own maths, and its eye and radius sums are four lines); per Create Movie
+- [x] ✅ **Walkthrough route corners** — `web/src/features/render/movie.ts` (selectedRoute) — geom 70 op 7000 (`web/packages/geom/rust/src/route_corners.rs`, TS `web/packages/geom/src/routeCorners.ts`) — `web/packages/geom/src/routeCornersWasm.check.ts` (4,000 routes, 101,050 points, 29,063 corners, 0 differences; 5,000-point route warm: TypeScript 0.245 ms, module 0.292 ms, kept routed for parity) — the turn at each point in one call per Create Movie; the arc's apex stays TS (one number)
 - [x] ✅ **Panorama unroll** — `web/src/features/render/panorama.ts` — geom 22 (2201) — `web/packages/geom/src/panoramaWasm.check.ts` — 4096 × 2048 in 350 ms against 1,150
 - [x] ✅ **Sky texture** — `web/src/features/render/sky.ts` — astro 5 (501, 502) — `web/packages/astro/src/skyWasm.check.ts` — sunColour, skyParams, rgbOf are a few sums
 - [x] ✅ **Render layers' unpremultiply** — `web/src/features/render/passes.ts` — raster 1906 — `web/packages/raster/src/unpremultiplyWasm.check.ts` — farthestAlongView and hashColour are tiny
@@ -24,12 +25,21 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
 - [x] ✅ **BVH build** — `web/src/features/render/bvh.worker.ts` — geom bvhBuild — `web/packages/geom/src/bvhBuildWasm.check.ts` — worker glue only
 - [ ] ➖ **Finish passes** — `web/src/features/render/finish.ts` — — — — depthNoise, edgeFar, whiteBalance are a few sums
 - [ ] ➖ **GPU engines, viewers and cloud** — `web/src/features/render/gpuEngine.ts`, `web/src/features/render/finalRender.ts`, `web/src/features/render/still.ts` — — — — THREE, shaders, DOM, network: viewer, motion, pathtrace, live, post, ssr, camera, batch, cloud, ai, studio and library UI
+- [ ] ➖ **Render image dialog and jobs** — `web/src/features/render/finalRender.ts` — codecs zip (zipFiles, routed; zip.ts is its fallback) — — — — the dialog, plan, job and picture glue; a few sums (the fit to a side, the shot sizes); the pixel work is in the engine lines above; per job
 
 ## Weak points
 
 - Physical sky, 512 columns: 46 ms in the module against 32 in TypeScript.
 - cameraAt one call at a time over 10,000: 172 ms against 74 (cameraAtMany in one call is level, 77).
+- HDR scanline, 4,096 pixels: 108 ms module against 94 TypeScript for 300 rows (the row's floats cross as a Float32Array
+  per row; about level, recorded).
+- fitDistance: 46 ms module against 2.6 TypeScript for 200,000 calls (17x; one number in and out per call, recorded).
+  spinPath: 12.6 ms against 6.7 for 2,000 (1.9x).
+- gatherCorners (geom 3102) on 200,000 corners with UVs: module 3.6 ms against 3.1 in TypeScript. Once per pack; the
+  copy of the attribute arrays into the module is the cost. Recorded for parity.
+- spinSetup (geom 2316): 20,000 calls, module 26.9 ms against 10.9 in TypeScript (about 1.3 µs of boundary per call; the
+  arithmetic is a few dozen operations). Once per Create Movie, so it does not show; recorded.
 
 ## Notes
 
-finalRender.ts was read by function list only.
+`finalRender.ts` is read now: its line is in the items above (a dialog and job file; the pixel work is in the engine lines).

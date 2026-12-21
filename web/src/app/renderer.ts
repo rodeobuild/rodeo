@@ -21,12 +21,20 @@ import {
   type TileFill,
   type StyleOverride,
   type ViewportView,
-  // TypeScript on purpose: the canvas repaints call these once per object per frame, and a crossing
-  // into vwx.wasm (1 to 3 µs) cost more than the bit test and lookup they do. The module's ops 1240
-  // and 1241 stay for attrsWasm.check.ts, which keeps the two equal.
+  // drawsPenTs and fillPatternBitsTs answer for an object only when a layer pass has no batch answer
+  // (penFlags, op 1247, is one call per pass: the flags are read per object from its byte).
   drawsPenTs,
   fillPatternBitsTs,
+  PATTERN_BITS,
+  PEN_PLAN,
+  PEN_ROW,
+  PEN_SHAPE,
+  penFlags,
+  writePenRow,
+  markerBatch,
   markerPaths,
+  markerPathsAt,
+  type MarkerBatch,
   shadowOffset,
   withContainers,
 } from "@rodeo.build/vwx";
@@ -59,6 +67,8 @@ function motifStroke(m: Shape): Path2D | null {
 }
 import { fillsShape, outlineOf } from "@rodeo.build/geom/appShapes";
 import { MAX_HATCH_SEGMENTS, packHatchFamilies, tileCellOrigins, visibleHatchLines } from "@rodeo.build/geom/hatchLines";
+import { fillFrames, OUT as FRAME_OUT } from "@rodeo.build/geom/fillFrames";
+import { shadowFrame } from "@rodeo.build/geom/shadowFrame";
 import { FONT, paintText } from "./textPaint.ts";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { t } from "./i18n.ts";
@@ -85,6 +95,10 @@ export function setInteractiveColors(c: { readonly selection: string; readonly p
 }
 /** The area an object fills, and how: its outline, or its outline with holes (even-odd). */
 type FillArea = { readonly path: Path2D; readonly rule: CanvasFillRule };
+/** A fill's hatch and tile frames, worked out for a layer pass in one call (fillFrames.ts): one answer each. */
+/** An object's line markers, worked out for its layer pass in one call (markerBatch): its row of the batch. */
+type MarkerAnswer = { readonly batch: MarkerBatch; readonly index: number };
+type FrameAnswer = { readonly hatch?: Float64Array; readonly tile?: Float64Array; readonly markers?: MarkerAnswer };
 
 const PEN_DEFAULT = "#1d1d1f";
 // the pen of a locked object in plan (View > Lock Selection): grey, as Rhino draws locked objects
@@ -213,6 +227,22 @@ export function mappingFits(map: FillMapping, b: BBox): boolean {
   return len > 0 && Number.isFinite(len) && gap <= 2 * size;
 }
 
+/** The numbers drawShadow's shadow box takes (shadowFrame.ts): the canvas transform, the offset, blur, canvas, pad, max and move, then the bounds. */
+function shadowFrameInput(
+  t: DOMMatrix,
+  v: { x: number; y: number },
+  blur: number,
+  W: number,
+  H: number,
+  pad: number,
+  maxPx: number,
+  dx: number,
+  dy: number,
+  bounds: readonly number[],
+): Float64Array {
+  return Float64Array.from([t.a, t.b, t.c, t.d, t.e, t.f, v.x, v.y, blur, W, H, pad, maxPx, dx, dy, ...bounds]);
+}
+
 function boxTouches(boxes: Float64Array, k: number, dx: number, dy: number, r: BBox): boolean {
   return boxes[k + 2] + dx >= r.x0 && boxes[k] + dx <= r.x1 && boxes[k + 3] + dy >= r.y0 && boxes[k + 1] + dy <= r.y1;
 }
@@ -310,6 +340,14 @@ function sourceBox(m: Affine, b: BBox): BBox | null {
     out.y1 = Math.max(out.y1, sy);
   }
   return out;
+}
+
+/** A fill's frame and visible box as its frames answer (fillFrames.ts) gives them; the box is null when it draws nothing. */
+function affineOf(a: Float64Array): Affine {
+  return { a: a[1], b: a[2], c: a[3], d: a[4], e: a[5], f: a[6] };
+}
+function boxOf(a: Float64Array): BBox | null {
+  return a[0] === 1 ? { x0: a[7], y0: a[8], x1: a[9], y1: a[10] } : null;
 }
 
 /**
@@ -824,6 +862,9 @@ export class Renderer {
       const styles = layer.kind === "sheet" ? (scene.viewportStyles(layer.id) ?? undefined) : layer.kind === "design" ? (scene.designLayerStyles(layer.id) ?? undefined) : undefined;
       const { objects, boxes, key } = scene.cullIndex(layer.id);
       const touching = touchMask(boxes, grown, key);
+      const frames = this.frameAnswers(objects, touching, split?.moving, lmove, layerScale, styles);
+      this.markerAnswers(objects, touching, split?.moving, layerScale, frames);
+      const pens = this.penFlagsOf(objects, styles);
       for (let i = 0; i < objects.length; i++) {
         const k = 4 * i;
         const obj = objects[i];
@@ -838,7 +879,7 @@ export class Renderer {
             if (cls !== "hidden" && !(outside && othersHidden) && !(split && off) && boxTouches(boxes, k, off?.dx ?? 0, off?.dy ?? 0, cull)) {
               setClip(obj.clip);
               this.ctx.globalAlpha = layerAlpha * (cls === "grayed" ? GHOST_ALPHA : 1) * (outside ? GHOST_ALPHA : 1);
-              this.drawPlanLines(obj, obj.planLines, off, layerScale);
+              this.drawPlanLines(obj, obj.planLines, off, layerScale, pens[i]);
             }
           }
           continue;
@@ -862,7 +903,7 @@ export class Renderer {
           shadows.add(obj.shadow);
           this.drawShadow(objects, i, off, layerScale, styles);
         }
-        this.drawObject(obj, shape, off, layerScale, styles?.get(obj.id));
+        this.drawObject(obj, shape, off, layerScale, styles?.get(obj.id), frames, pens[i]);
       }
       if (laid) {
         setClip(undefined);
@@ -878,11 +919,119 @@ export class Renderer {
     this.ctx.globalAlpha = 1;
   }
 
-  /** The lines Top/Plan draws of a mesh, which has no shape, in its pen. */
-  private drawPlanLines(obj: ObjectInfo, lines: Float64Array, off: MoveDelta | null, layerScale: number): void {
+  /**
+   * The hatch and tile frames of the filled objects a layer pass draws, worked out in one call (fillFrames.ts) before
+   * the first object draws: each object's numbers go into one batch, and drawObject reads its answer where it paints
+   * the fill. Only what the pass can draw is in it (the objects it touches, and the moving ones); an object without an
+   * answer works its frames out as it always did. `move` is the move the layer's objects are drawn with.
+   */
+  private frameAnswers(
+    objects: readonly ObjectInfo[],
+    touching: ArrayLike<number>,
+    moving: ReadonlySet<ObjectInfo> | undefined,
+    move: MoveDelta | null,
+    layerScale: number,
+    styles: ReadonlyMap<string, StyleOverride> | null | undefined,
+  ): Map<ObjectInfo, FrameAnswer> {
+    const owners: { obj: ObjectInfo; hatch: boolean; tile: boolean }[] = [];
+    const rows: number[] = [];
+    const cull = this.cull;
+    for (let i = 0; i < objects.length; i++) {
+      const obj = objects[i];
+      if (!touching[i] && !moving?.has(obj)) continue;
+      const shape = obj.shape;
+      if (!shape || shape.kind === "text" || shape.kind === "image" || shape.kind === "locus" || shape.kind === "light") continue;
+      const style = styles?.get(obj.id);
+      const attrs = obj.attrs && style ? { ...obj.attrs, fillPattern: style.fillPattern ?? obj.attrs.fillPattern } : obj.attrs;
+      if (!attrs || attrs.fillPattern === 0 || !(attrs.fillOpacity > 0) || obj.wireframe || !fillsShape(shape)) continue;
+      const hatch = this.scene.hatch(attrs.fillPattern);
+      const tile = this.scene.tile(attrs.fillPattern);
+      if (!hatch && !tile) continue;
+      const geom = this.scene.geometry(obj);
+      if (!geom?.path || !geom.bbox) continue;
+      const b = geom.bbox;
+      const fillMap = this.fillDrag?.id === obj.id ? this.fillDrag.map : obj.fillMap;
+      const map = fillMap && mappingFits(fillMap, b) ? fillMap : undefined;
+      const off = move && this.scene.within(obj, move.ids) ? move : null;
+      const dx = off?.dx ?? 0;
+      const dy = off?.dy ?? 0;
+      const k = obj.patternScale ?? 1;
+      const origin = map?.origin ?? { x: 0, y: 0 };
+      const mu = map?.u ?? { x: 0, y: 0 };
+      const mv = map?.v ?? { x: 0, y: 0 };
+      const zero = { x: 0, y: 0 };
+      const push = (isTile: number, kk: number, tu: Pt, tv: Pt): void => {
+        rows.push(
+          isTile, map ? 1 : 0, kk, origin.x, origin.y, mu.x, mu.y, mv.x, mv.y, tu.x, tu.y, tv.x, tv.y,
+          b.x0, b.y0, b.x1, b.y1, cull.x0, cull.y0, cull.x1, cull.y1, dx, dy,
+        );
+      };
+      if (hatch) push(0, hatch.page ? layerScale : k, zero, zero);
+      if (tile) push(1, k, tile.u, tile.v);
+      owners.push({ obj, hatch: !!hatch, tile: !!tile });
+    }
+    const found = new Map<ObjectInfo, FrameAnswer>();
+    if (rows.length === 0) return found;
+    const out = fillFrames(Float64Array.from(rows));
+    let at = 0;
+    for (const o of owners) {
+      const hatch = o.hatch ? out.subarray(FRAME_OUT * at, FRAME_OUT * (at + 1)) : undefined;
+      if (o.hatch) at++;
+      const tile = o.tile ? out.subarray(FRAME_OUT * at, FRAME_OUT * (at + 1)) : undefined;
+      if (o.tile) at++;
+      found.set(o.obj, { hatch, tile });
+    }
+    return found;
+  }
+
+  /**
+   * The line markers of a layer pass's objects, worked out in one call (markerBatch) before the first object draws: each
+   * object's answer is its row of the batch, and drawMarkers reads its paths out of it. An object without one works its
+   * markers out as it always did.
+   */
+  private markerAnswers(
+    objects: readonly ObjectInfo[],
+    touching: ArrayLike<number>,
+    moving: ReadonlySet<ObjectInfo> | undefined,
+    layerScale: number,
+    frames: Map<ObjectInfo, FrameAnswer>,
+  ): void {
+    const owners: ObjectInfo[] = [];
+    const items: { shape: Shape; markers: LineMarkers }[] = [];
+    for (let i = 0; i < objects.length; i++) {
+      const obj = objects[i];
+      if (!touching[i] && !moving?.has(obj)) continue;
+      if (!obj.shape || !obj.markers) continue;
+      owners.push(obj);
+      items.push({ shape: obj.shape, markers: obj.markers });
+    }
+    if (items.length === 0) return;
+    const batch = markerBatch(items, MM_PER_INCH * layerScale);
+    owners.forEach((obj, index) => frames.set(obj, { ...frames.get(obj), markers: { batch, index } }));
+  }
+
+  /**
+   * The pen and pattern bits of every object of a layer pass, worked out in one call (penFlags) before the first object
+   * draws. Each object's row holds the attributes it draws with (its class and the style applied) and its own; drawObject
+   * and drawPlanLines read their bit from the byte.
+   */
+  private penFlagsOf(objects: readonly ObjectInfo[], styles: ReadonlyMap<string, StyleOverride> | null | undefined): Uint8Array {
+    const rows = new Float64Array(objects.length * PEN_ROW);
+    for (let i = 0; i < objects.length; i++) {
+      const obj = objects[i];
+      const raw = obj.attrs;
+      const style = styles?.get(obj.id);
+      const eff = raw && style ? { ...raw, fillPattern: style.fillPattern ?? raw.fillPattern, lineStyle: style.lineStyle ?? raw.lineStyle } : raw;
+      writePenRow(rows, i, eff, raw);
+    }
+    return penFlags(rows);
+  }
+
+  /** The lines Top/Plan draws of a mesh, which has no shape, in its pen. `flags` is its penFlags byte, when a pass has one. */
+  private drawPlanLines(obj: ObjectInfo, lines: Float64Array, off: MoveDelta | null, layerScale: number, flags?: number): void {
     const { ctx } = this;
     const attrs = obj.attrs;
-    if (!drawsPenTs(attrs)) return;
+    if (flags === undefined ? !drawsPenTs(attrs) : !(flags & PEN_PLAN)) return;
     const alpha = ctx.globalAlpha;
     if (attrs) ctx.globalAlpha = alpha * Math.min(1, attrs.penOpacity / 100);
     ctx.strokeStyle = this.scene.isLocked(obj) ? LOCKED_PEN : attrs ? this.scene.color(attrs.penFore) : PEN_DEFAULT;
@@ -908,7 +1057,7 @@ export class Renderer {
   }
 
   /** `style` is what a viewport's data visualisations change about how the object draws. */
-  private drawObject(obj: ObjectInfo, shape: Shape, off: MoveDelta | null, layerScale: number, style?: StyleOverride): void {
+  private drawObject(obj: ObjectInfo, shape: Shape, off: MoveDelta | null, layerScale: number, style?: StyleOverride, frames?: ReadonlyMap<ObjectInfo, FrameAnswer>, flags?: number): void {
     const { ctx } = this;
     const geom = this.scene.geometry(obj);
     if (!geom) return;
@@ -957,7 +1106,7 @@ export class Renderer {
         const hatch = this.scene.hatch(attrs.fillPattern);
         const fillMap = this.fillDrag?.id === obj.id ? this.fillDrag.map : obj.fillMap;
         const back = style?.fillBack ?? this.scene.color(attrs.fillBack);
-        const bits = attrs.fillPattern > 1 ? fillPatternBitsTs(attrs.fillPattern) : null;
+        const bits = attrs.fillPattern > 1 && (flags === undefined || (flags & PATTERN_BITS) !== 0) ? fillPatternBitsTs(attrs.fillPattern) : null;
         // a picture fill paints its picture's average colour, as the SVG path does
         const picture = this.scene.pictureColour(attrs.fillPattern);
         // a picture fill tiles its picture at its mapping; the average colour is drawn until it is decoded
@@ -984,9 +1133,10 @@ export class Renderer {
         // world-sized patterns shrink with whatever placed the object (a viewport's drawing does);
         // a page-sized hatch keeps its size on the sheet, so the layer's scale enlarges it
         const k = obj.patternScale ?? 1;
-        if (hatch) this.drawHatch(geom, area, hatch, fillMap, dx, dy, hatch.page ? layerScale : k);
+        const answer = frames?.get(obj);
+        if (hatch) this.drawHatch(geom, area, hatch, fillMap, dx, dy, hatch.page ? layerScale : k, answer?.hatch);
         const tile = this.scene.tile(attrs.fillPattern);
-        if (tile) this.drawTile(geom, area, tile, fillMap, pen, dx, dy, k);
+        if (tile) this.drawTile(geom, area, tile, fillMap, pen, dx, dy, k, answer?.tile);
       }
       if (attrs) ctx.globalAlpha = alpha * Math.min(1, attrs.penOpacity / 100);
       ctx.strokeStyle = pen;
@@ -997,10 +1147,10 @@ export class Renderer {
       ctx.lineWidth = attrs && store.zoomLineThickness ? Math.max(1 / this.px, attrs.lineWeight * 0.0254 * layerScale) : weightPx / this.px;
       const dash = attrs ? this.visibleDash(attrs.lineStyle, layerScale) : null;
       if (dash) ctx.setLineDash(dash);
-      const outlined = drawsPenTs(attrs);
+      const outlined = flags === undefined ? drawsPenTs(attrs) : (flags & PEN_SHAPE) !== 0;
       if (geom.stroke && outlined) ctx.stroke(geom.stroke);
       if (dash) ctx.setLineDash([]);
-      if (obj.markers && outlined) this.drawMarkers(shape, obj.markers, pen, layerScale);
+      if (obj.markers && outlined) this.drawMarkers(shape, obj.markers, pen, layerScale, frames?.get(obj)?.markers);
       ctx.lineWidth = 1 / this.px;
       ctx.globalAlpha = alpha;
     }
@@ -1035,32 +1185,19 @@ export class Renderer {
     const ox = t.a * v.x + t.c * v.y;
     const oy = t.b * v.x + t.d * v.y;
     const blur = s.blur * k * Math.hypot(t.a, t.b);
-    // the members' bounds on the canvas, as far beyond its edges as a shadow could reach into it
+    // the members' bounds on the canvas, as far beyond its edges as a shadow could reach into it (shadowFrame.ts)
     const dx = off?.dx ?? 0;
     const dy = off?.dy ?? 0;
-    let box: BBox | null = null;
-    for (let j = first; j < end; j++) {
-      const b = this.scene.geometry(objects[j])?.bbox;
-      if (!b) continue;
-      for (const [x, y] of [[b.x0, b.y0], [b.x1, b.y0], [b.x0, b.y1], [b.x1, b.y1]]) {
-        const px = t.a * (x + dx) + t.c * (y + dy) + t.e;
-        const py = t.b * (x + dx) + t.d * (y + dy) + t.f;
-        box = box
-          ? { x0: Math.min(box.x0, px), y0: Math.min(box.y0, py), x1: Math.max(box.x1, px), y1: Math.max(box.y1, py) }
-          : { x0: px, y0: py, x1: px, y1: py };
-      }
-    }
-    if (!box) return;
-    const reach = Math.hypot(ox, oy) + 3 * blur + SHADOW_PAD_PX;
     const W = main.canvas.width;
     const H = main.canvas.height;
-    const x0 = Math.floor(Math.max(box.x0 - SHADOW_PAD_PX, -reach));
-    const y0 = Math.floor(Math.max(box.y0 - SHADOW_PAD_PX, -reach));
-    const x1 = Math.ceil(Math.min(box.x1 + SHADOW_PAD_PX, W + reach));
-    const y1 = Math.ceil(Math.min(box.y1 + SHADOW_PAD_PX, H + reach));
-    const w = x1 - x0;
-    const h = y1 - y0;
-    if (w <= 0 || h <= 0 || w > SHADOW_MAX_PX || h > SHADOW_MAX_PX) return;
+    const bounds: number[] = [];
+    for (let j = first; j < end; j++) {
+      const b = this.scene.geometry(objects[j])?.bbox;
+      if (b) bounds.push(b.x0, b.y0, b.x1, b.y1);
+    }
+    const frame = shadowFrame(shadowFrameInput(t, v, blur, W, H, SHADOW_PAD_PX, SHADOW_MAX_PX, dx, dy, bounds));
+    if (frame[0] !== 1) return;
+    const [x0, y0, w, h] = [frame[1], frame[2], frame[5], frame[6]];
     const shade = this.shadowCanvas();
     if (!shade) return;
     if (shade.canvas.width < w) shade.canvas.width = w;
@@ -1102,8 +1239,8 @@ export class Renderer {
    * stroked with: arrows and dots filled, slashes stroked solid. They are paper sized, so the
    * layer's scale (a plan viewport's, inside one) sets their size, as it does dash lengths.
    */
-  private drawMarkers(shape: Shape, markers: LineMarkers, pen: string, layerScale: number): void {
-    const paths = markerPaths(shape, markers, MM_PER_INCH * layerScale);
+  private drawMarkers(shape: Shape, markers: LineMarkers, pen: string, layerScale: number, answer?: MarkerAnswer): void {
+    const paths = answer ? markerPathsAt(answer.batch, answer.index) : markerPaths(shape, markers, MM_PER_INCH * layerScale);
     if (paths.length === 0) return;
     const fills = new Path2D();
     const strokes = new Path2D();
@@ -1313,20 +1450,28 @@ export class Renderer {
    * closer than a few pixels at this zoom are left out, as their ground colour already reads as
    * the fill. `dx`, `dy` is the move the object is drawn with.
    */
-  private drawHatch(geom: Geom, area: FillArea, hatch: HatchFill, map: FillMapping | undefined, dx: number, dy: number, k: number): void {
+  private drawHatch(geom: Geom, area: FillArea, hatch: HatchFill, map: FillMapping | undefined, dx: number, dy: number, k: number, answer?: Float64Array): void {
     const b = geom.bbox;
     if (!b) return;
-    // the visible part of the shape, in the shape's own coordinates, then in the hatch's
-    const view = this.cull;
-    const visible: BBox = {
-      x0: Math.max(b.x0, view.x0 - dx),
-      y0: Math.max(b.y0, view.y0 - dy),
-      x1: Math.min(b.x1, view.x1 - dx),
-      y1: Math.min(b.y1, view.y1 - dy),
-    };
-    if (visible.x0 >= visible.x1 || visible.y0 >= visible.y1) return;
-    const frame = hatchFrame(map && mappingFits(map, b) ? map : undefined, k);
-    const box = sourceBox(frame, visible);
+    let frame: Affine;
+    let box: BBox | null;
+    if (answer) {
+      // the frame and the visible box, worked out with the layer's pass (fillFrames.ts)
+      frame = affineOf(answer);
+      box = boxOf(answer);
+    } else {
+      // the visible part of the shape, in the shape's own coordinates, then in the hatch's
+      const view = this.cull;
+      const visible: BBox = {
+        x0: Math.max(b.x0, view.x0 - dx),
+        y0: Math.max(b.y0, view.y0 - dy),
+        x1: Math.min(b.x1, view.x1 - dx),
+        y1: Math.min(b.y1, view.y1 - dy),
+      };
+      if (visible.x0 >= visible.x1 || visible.y0 >= visible.y1) return;
+      frame = hatchFrame(map && mappingFits(map, b) ? map : undefined, k);
+      box = sourceBox(frame, visible);
+    }
     if (!box) return;
     // CSS px per hatch unit
     const s = this.px * k;
@@ -1423,27 +1568,32 @@ export class Renderer {
    * drawn with, and `k` the scale the tile is drawn at without a mapping. Repeats too small to
    * read at this zoom are left out, and the number of repeats is capped as hatch segments are.
    */
-  private drawTile(geom: Geom, area: FillArea, tile: TileFill, map: FillMapping | undefined, color: string, dx: number, dy: number, k: number): void {
+  private drawTile(geom: Geom, area: FillArea, tile: TileFill, map: FillMapping | undefined, color: string, dx: number, dy: number, k: number, answer?: Float64Array): void {
     const b = geom.bbox;
     if (!b || tile.shapes.length === 0) return;
     const { u, v } = tile;
-    const frame = tileFrame(map && mappingFits(map, b) ? map : undefined, tile, k);
+    const frame = answer ? affineOf(answer) : tileFrame(map && mappingFits(map, b) ? map : undefined, tile, k);
     // the repeats on screen, in CSS px
     const onScreen = (r: Pt) => Math.hypot(frame.a * r.x + frame.c * r.y, frame.b * r.x + frame.d * r.y) * this.px;
     if (onScreen(u) < MIN_TILE_PX || onScreen(v) < MIN_TILE_PX) return;
     // parallel repeats leave gaps in the plane that no cell can reach
     const det = u.x * v.y - v.x * u.y;
     if (!(Math.abs(det) > 0)) return;
-    // the visible part of the shape, in the shape's own coordinates, then in the tile's
-    const view = this.cull;
-    const visible: BBox = {
-      x0: Math.max(b.x0, view.x0 - dx),
-      y0: Math.max(b.y0, view.y0 - dy),
-      x1: Math.min(b.x1, view.x1 - dx),
-      y1: Math.min(b.y1, view.y1 - dy),
-    };
-    if (visible.x0 >= visible.x1 || visible.y0 >= visible.y1) return;
-    const box = sourceBox(frame, visible);
+    let box: BBox | null;
+    if (answer) {
+      box = boxOf(answer);
+    } else {
+      // the visible part of the shape, in the shape's own coordinates, then in the tile's
+      const view = this.cull;
+      const visible: BBox = {
+        x0: Math.max(b.x0, view.x0 - dx),
+        y0: Math.max(b.y0, view.y0 - dy),
+        x1: Math.min(b.x1, view.x1 - dx),
+        y1: Math.min(b.y1, view.y1 - dy),
+      };
+      if (visible.x0 >= visible.x1 || visible.y0 >= visible.y1) return;
+      box = sourceBox(frame, visible);
+    }
     if (!box) return;
     // each motif's outline as drawn, in its own coordinates (hidden polyline edges left out)
     const motifs: Path2D[] = [];

@@ -12,7 +12,6 @@
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
-use std::collections::HashMap;
 
 type R<T> = Result<T, String>;
 
@@ -260,17 +259,22 @@ struct Region {
 fn trace_regions(g: Grid, mask: &Cells, at_least: f64, tol: f64, min_cells: f64) -> Vec<Region> {
     let w = count(g.w);
     let h = count(g.h);
-    let on = |i: i64, j: i64| -> bool { i >= 0 && j >= 0 && i < w && j < h && mask.at((j * w + i) as usize).is_some_and(|v| v >= at_least) };
+    // the filled cells once, one byte a cell, so each cell's four neighbour tests are plain reads
+    let filled: Vec<u8> = (0..(w * h) as usize).map(|k| mask.at(k).is_some_and(|v| v >= at_least) as u8).collect();
+    let on = |i: i64, j: i64| -> bool { i >= 0 && j >= 0 && i < w && j < h && filled[(j * w + i) as usize] != 0 };
     // each cell edge between a filled cell and an empty one, walked with the filled cell on its left:
     // out of each grid corner (numbered j * (w + 1) + i) at most one edge leaves in each of the four ways
     let big_w = w + 1;
     // a Map in insertion order: its entries keep the order their first edge was added
     let mut lists: Vec<(i64, Vec<i64>)> = Vec::new();
-    let mut slot: HashMap<i64, usize> = HashMap::new();
-    let mut add = |from: i64, to: i64| match slot.get(&from) {
-        Some(&k) => lists[k].1.push(to),
-        None => {
-            slot.insert(from, lists.len());
+    // corner -> its place in `lists`, a flat table (corners run 0 to (w + 1) * (h + 1) - 1) instead of a hash map
+    let mut slot: Vec<u32> = vec![u32::MAX; ((w + 1) * (h + 1)) as usize];
+    let mut add = |from: i64, to: i64| {
+        let k = slot[from as usize];
+        if k != u32::MAX {
+            lists[k as usize].1.push(to);
+        } else {
+            slot[from as usize] = lists.len() as u32;
             lists.push((from, vec![to]));
         }
     };
@@ -313,7 +317,11 @@ fn trace_regions(g: Grid, mask: &Cells, at_least: f64, tol: f64, min_cells: f64)
             let mut at = start;
             let mut came: i64 = -1;
             loop {
-                let Some(&idx) = slot.get(&at) else { break };
+                let idx = slot[at as usize];
+                if idx == u32::MAX {
+                    break;
+                }
+                let idx = idx as usize;
                 if lists[idx].1.is_empty() {
                     break;
                 }

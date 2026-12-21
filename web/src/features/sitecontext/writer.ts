@@ -10,9 +10,9 @@
 
 import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { flatFaces } from "@rodeo.build/format";
-import { heightLookup, surfaceOf } from "@rodeo.build/site/siteModelShapes";
+import { surfaceOf } from "@rodeo.build/site/siteModelShapes";
 import type { Rect } from "@rodeo.build/site/clip";
-import { groundFaces, groundOf, LIFT, treeParts, treeSpots, type Face } from "@rodeo.build/site/ground3d";
+import { GroundLayer, LIFT, treeParts, treeSpots, type Face, type GroundItem } from "@rodeo.build/site/ground3d";
 import type { Pt3, SiteCategory, SiteFeature, SiteTerrain } from "@rodeo.build/site/model";
 import { keyhole, offsetLine } from "@rodeo.build/site/shapes";
 
@@ -474,14 +474,14 @@ export function writeSiteContext(s: EditSession, features: readonly SiteFeature[
 
   // 3D on the ground: the site model's own surface, so what lies on it follows it
   const meshes = typeof s.canAddMeshes === "function" && s.canAddMeshes();
-  let ground = groundOf(null, null);
+  let ground = new GroundLayer(null, null);
   if (meshes && terrain && terrain.points.length >= 3) {
     const surface = surfaceOf(terrain.points);
     if (surface) {
       const xs = terrain.points.map((p) => p[0]);
       const ys = terrain.points.map((p) => p[1]);
       const box: Rect = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
-      ground = groundOf(heightLookup(surface), box);
+      ground = new GroundLayer(surface, box);
     }
   }
   let onGround = 0;
@@ -527,7 +527,7 @@ export function writeSiteContext(s: EditSession, features: readonly SiteFeature[
     const symbol = treeSymbolIndex(cls);
     if (symbol === null) return;
     try {
-      const elements = some.flatMap((x) => x.spots.map((p) => ({ symbol, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, p.x, p.y, ground(p.x, p.y)], classIndex: cls })));
+      const elements = some.flatMap((x) => x.spots.map((p) => ({ symbol, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, p.x, p.y, ground.heightAt(p.x, p.y)], classIndex: cls })));
       const ids = s.addMeshElements(layerFor(cat), elements);
       if (ids.length !== elements.length) return;
       let k = 0;
@@ -573,7 +573,7 @@ export function writeSiteContext(s: EditSession, features: readonly SiteFeature[
   const guessedIds = new Set<string>();
   for (const cat of STACK) {
     if (cat === "terrain") continue;
-    const laid: { ids: string[]; faces: Face[] }[] = [];
+    const laid: { ids: string[]; item: GroundItem }[] = [];
     const planted: { ids: string[]; spots: Pt[] }[] = [];
     for (const { f, ids } of drawAll(sorted.filter((f) => f.cat === cat))) {
       placed[cat] = (placed[cat] ?? 0) + 1;
@@ -583,9 +583,9 @@ export function writeSiteContext(s: EditSession, features: readonly SiteFeature[
       }
       if (!meshes || !f.ground) continue;
       if (f.ground.kind === "tree") planted.push({ ids, spots: treeSpots(f.geom) });
-      else laid.push({ ids, faces: groundFaces(f.geom, f.ground, ground, LIFT[cat] ?? 200) });
+      else laid.push({ ids, item: { geom: f.geom, shape: f.ground, lift: LIFT[cat] ?? 200 } });
     }
-    lay(cat, laid);
+    lay(cat, ground.facesOf(laid.map((x) => x.item)).map((faces, i) => ({ ids: laid[i].ids, faces })));
     plant(cat, planted);
   }
 

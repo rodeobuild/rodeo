@@ -165,7 +165,7 @@ export function readDib(bytes: Uint8Array, bmi: number, bmiSize: number, bits: n
  * bit masks in one block (WMF's DIBs; EMF names the bits' offset in the record). -1 when the header
  * doesn't read.
  */
-export function dibBitsOffset(bytes: Uint8Array, bmi: number): number {
+export function dibBitsOffsetTs(bytes: Uint8Array, bmi: number): number {
   if (bmi + 16 > bytes.length) return -1;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const headerSize = v.getUint32(bmi, true);

@@ -29,6 +29,7 @@ import { roomIdAt } from "./layoutRoom.ts";
 import { EAR, equipmentSolid, firstFreeSlot, firstFreeUnit, FRAME_TYPES, frameFront, frameSolid, mountFace, MOUNTINGS, PSU_SIDES, runRect, SLOT_DIRECTIONS, slotRun, slotsSolid, unitAt, type FaceRect, type FrameType, type Mounting, type PsuSide, type SlotDirection } from "@rodeo.build/stage/rackShapes";
 import { devicesNamed, devicesOn, equipmentFor, renameDevice, setDeviceData, slotSocket, socketNamesOf } from "./schematic.ts";
 import { startStageWasm } from "../../../app/stageWasm.ts";
+import { belowRackOf, freeAt as freeAtKernel, hitEquipment, outlinesOf, type PlannedItem } from "@rodeo.build/stage/connectcadEquipment";
 
 export const EQUIPMENT_ITEM = "Rodeo Equipment Item";
 export const RACK_FRAME = "Rodeo Rack Frame";
@@ -287,8 +288,7 @@ function freeUnit(doc: VwxDocument, rack: string, mounting: Mounting, units: num
 
 /** Whether units `u` up are free on a side of a rack for an item. */
 function freeAt(doc: VwxDocument, rackId: string, mounting: Mounting, u: number, units: number, half: boolean, except: string): boolean {
-  const taken = takenIn(doc, rackId, mounting, except).filter((t) => t.u >= 1 && t.u < u + units && u < t.u + t.units);
-  return taken.length === 0 || (half && taken.length === 1 && taken[0].half && taken[0].u === u);
+  return freeAtKernel(takenIn(doc, rackId, mounting, except), u, units, half);
 }
 
 /** Where an item with values `v` goes in rack `rack` (its object), or stands alone at its own pose. */
@@ -872,23 +872,19 @@ export function setAdapterSlots(s: EditSession, id: string, slots: readonly Adap
 
 /** The equipment whose outline in plan takes in `p` (its outline too): an item before a rack frame it's in, the smallest when several do (modular equipment in its frame); null for none. */
 export function equipmentAt(doc: VwxDocument, p: Pt): { id: string; frame: boolean; ring: Pt[] } | null {
-  let best: { id: string; frame: boolean; ring: Pt[]; area: number } | null = null;
-  for (const i of itemsIn(doc)) {
+  const found = itemsIn(doc).map((i) => {
     const v = valuesOf(i);
     const at = placementOf(doc, i.id, v, rackNamed(doc, str(v(FIELD.rack)).trim()));
-    // in its own frame: across from its front's middle, back into its depth (and a little in front)
-    const t = (-at.angle * Math.PI) / 180;
-    const [dx, dy] = [p.x - at.at.x, p.y - at.at.y];
-    const q = { x: dx * Math.cos(t) - dy * Math.sin(t), y: dx * Math.sin(t) + dy * Math.cos(t) };
-    const depth = numOf(v(FIELD.depth));
-    if (Math.abs(q.x) > at.width / 2 || q.y < -EAR || q.y > depth) continue;
-    const area = at.width * depth;
-    // equipment before a frame it's in, then the smallest
-    const w = at.width / 2;
-    const ring = [{ x: -w, y: 0 }, { x: w, y: 0 }, { x: w, y: depth }, { x: -w, y: depth }].map((c) => toWorld(at.at, at.angle, c));
-    if (!best || (best.frame && !i.frame) || (best.frame === i.frame && area < best.area)) best = { id: i.id, frame: i.frame, ring, area };
-  }
-  return best && { id: best.id, frame: best.frame, ring: best.ring };
+    return { i, at, depth: numOf(v(FIELD.depth)) };
+  });
+  const planned: PlannedItem[] = found.map(({ i, at, depth }) => ({ at: at.at, angle: at.angle, width: at.width, depth, frame: i.frame }));
+  const k = hitEquipment(planned, p);
+  if (k < 0) return null;
+  // the outline of the one it's on: its width across its middle, back into its depth
+  const { i, at, depth } = found[k];
+  const w = at.width / 2;
+  const ring = [{ x: -w, y: 0 }, { x: w, y: 0 }, { x: w, y: depth }, { x: -w, y: depth }].map((c) => toWorld(at.at, at.angle, c));
+  return { id: i.id, frame: i.frame, ring };
 }
 
 /** The Adapter Slot editor, opened on an item from its Object Info palette (set by adapterSlots.ts, which reads equipment, so this way round). */
@@ -901,16 +897,17 @@ export const adapterSlotEditor = { open: (_id: string): void => {} };
  */
 export function equipmentSpots(doc: VwxDocument): Map<string, EquipmentSpot[]> {
   const out = new Map<string, EquipmentSpot[]>();
-  for (const i of itemsIn(doc)) {
+  const named = itemsIn(doc).flatMap((i) => {
     const v = valuesOf(i);
     const name = str(v(FIELD.name)).trim();
-    if (!name) continue;
-    const rack = rackNamed(doc, str(v(FIELD.rack)).trim());
-    const p = placementOf(doc, i.id, v, rack);
-    const [w, d] = [p.width / 2, numOf(v(FIELD.depth))];
-    const ring = [{ x: -w, y: 0 }, { x: w, y: 0 }, { x: w, y: d }, { x: -w, y: d }].map((q) => toWorld(p.at, p.angle, q));
-    out.set(name, [...(out.get(name) ?? []), { id: i.id, rack: p.rack, height: Math.max(0, p.z + p.height / 2), ring, drop: p.rack || i.frame ? "" : str(v(FIELD.drop)).trim() }]);
-  }
+    if (!name) return [];
+    const p = placementOf(doc, i.id, v, rackNamed(doc, str(v(FIELD.rack)).trim()));
+    return [{ i, v, name, p, depth: numOf(v(FIELD.depth)) }];
+  });
+  const rings = outlinesOf(named.map(({ i, p, depth }) => ({ at: p.at, angle: p.angle, width: p.width, depth, frame: i.frame })));
+  named.forEach(({ i, v, name, p }, k) => {
+    out.set(name, [...(out.get(name) ?? []), { id: i.id, rack: p.rack, height: Math.max(0, p.z + p.height / 2), ring: rings[k], drop: p.rack || i.frame ? "" : str(v(FIELD.drop)).trim() }]);
+  });
   return out;
 }
 
@@ -945,7 +942,7 @@ export const unitsFree = (doc: VwxDocument, rackId: string, u: number, units: nu
 /** The unit the next equipment stacked below a rack takes: under what's there already. */
 export function belowRack(doc: VwxDocument, rackId: string): number {
   const below = itemsIn(doc).filter((i) => str(i.value(FIELD.rack)).trim() === rackId && Math.round(numOf(i.value(FIELD.rackU))) <= 0);
-  return Math.min(0, ...below.map((i) => Math.round(numOf(i.value(FIELD.rackU))) - Math.max(1, Math.round(numOf(i.value(FIELD.ru))))));
+  return belowRackOf(below.map((i) => Math.round(numOf(i.value(FIELD.rackU))) - Math.max(1, Math.round(numOf(i.value(FIELD.ru))))));
 }
 
 /** The tool's click: equipment in the rack under it or on its own, selected. */

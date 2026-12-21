@@ -53,9 +53,9 @@ import {
   transformRecord,
   translateRecord,
   turnBodyPoints,
+  turnBodyTurn,
   turnFrame3D,
   turnInstance3D,
-  turnPoint3D,
   turnPoints3D,
   type Turn3D,
   unturnFrame,
@@ -137,7 +137,7 @@ import { LINE_MARKERS, MARKED_TYPES, NEW_MARKERS, readMarkers, writeMarkers } fr
 import { writeLayerView } from "./layerView.ts";
 import { writeNameTable } from "./names.ts";
 import { RECORD, RECORD_FORMAT, WriteBatch, encodeFormat, encodePluginFormat, encodeRecord, readFormat, readValues, recordFormat, writeValue, writeValues, type FormatDef } from "./params.ts";
-import { NEXT_MARK, Rec, newGuid } from "./records.ts";
+import { NEXT_MARK, Rec, filterRecsOfType, findRecOfType, newGuid } from "./records.ts";
 import { FAMILY_NUMBER, HOLDER_SIZE_AT, IMAGE_HOLDER, TEXTURE_SIZE_AT, checkShaderValue, channelScale, f64At, firstOf, parseRgb, shaderEntries, withF64s, writeShaderField, type ShaderEntry } from "./textureEdit.ts";
 import { PLAIN_COLOR_LAYOUT, PLAIN_TRANSPARENCY_LAYOUT, IMAGE_COLOR_LAYOUT, sameLayout, shaderKind } from "./textureShaders.ts";
 import { DATABASE_BLOCK, DATABASE_OBJECTS, DATABASE_ORDER, IMAGE_BOUNDS, IMAGE_FRAME, MM_PER_POINT, SHEET_COUNTS, SHEET_PLACED, SHEET_PLACED_BIT, WORKSHEET_IMAGE, newWorksheetRecord, readWorksheet, readWorksheetImage, writeWorksheetCell, writeWorksheetImage } from "./worksheet.ts";
@@ -163,14 +163,20 @@ import {
   type RecalcContext,
 } from "./worksheetLive.ts";
 import earcut from "earcut";
+import { MAX_MITRE_TURN, mitreCuts } from "./mitreCuts.ts";
+export { mitreCuts };
 import { contourAt, type Axis } from "./contours.ts";
 import { SIMPLIFIABLE, simplifiedRecord } from "./simplify.ts";
 import { SOURCE_TOLERANCE, type SourcePoly, sourceDataProblems } from "./sourceData.ts";
 import { intersectMeshes, MAX_CSG_TRIANGLES, subtractMeshes } from "./csg.ts";
 import { facesOf } from "./faces3d.ts";
+import { wallCrossing, wallTeeAt } from "./wallJoin.ts";
+import { turnedBox3D } from "./turn3d.ts";
 import { deviceLightValues, isLightingDevice, readDeviceLight } from "./lightingDevice.ts";
 import { isPathGroup, isProfileGroup, mappingBox, objectTriangles, writeLight } from "./model3d.ts";
 import { meshTriangleCount, simplifiedMesh } from "./meshSimplify.ts";
+import { cross3, dot3, helixPoints, pathFrames, sub3, sweepFaces, unit3 } from "./sweep.ts";
+export { helixPoints, mitreOf, pathFrames, sweepFaces } from "./sweep.ts";
 import {
   addTexturePartTo,
   holdsParts,
@@ -772,8 +778,6 @@ export function sheetHeld(rec: Rec): Map<Rec, number> {
   return out;
 }
 
-/** the sharpest corner walls are mitred at: past it the cut would run far beyond the corner */
-const MAX_MITRE_TURN = (150 * Math.PI) / 180;
 /** a wall's point belongs to an end when it lies within this many times the wall's reach across its line of it (a tee's cut reaches 1 / tan 15°) */
 const WALL_END_REACH = 4;
 /** What a door's or window's plan drawing is made of: lines, rectangles, polygons, arcs, rounded rectangles, loci and polylines. */
@@ -799,8 +803,6 @@ type WallEnd = (typeof WALL_ENDS)[number];
 type WallLine = { start: Pt; end: Pt };
 /** a wall's end cut straight across: its points lie along the line from the end by k times how far they lie across it, and m */
 type WallCut = { k: number; m: number };
-/** a cut square across the line */
-const SQUARE_CUT: WallCut = { k: 0, m: 0 };
 
 /** The cut a wall's points at `end` lie on (a least-squares line, every point within WALL_END_TOLERANCE of it), else null. */
 export function wallEndCut(g: { length: number; points: Pt[]; along: (q: Pt) => number; across: (q: Pt) => number; pointSide: (a: number) => Side }, end: WallEnd): WallCut | null {
@@ -814,48 +816,6 @@ export function wallEndCut(g: { length: number; points: Pt[]; along: (q: Pt) => 
   const k = (n * at.reduce((m, q) => m + q.c * q.a, 0) - sc * sa) / det;
   const m = (sa - k * sc) / n;
   return at.every((q) => Math.abs(q.a - k * q.c - m) <= WALL_END_TOLERANCE) ? { k, m } : null;
-}
-
-/**
- * The cuts that mitre a corner where wall `a` (its line `la`) comes in at its end `ea` and wall `b`
- * goes out from its end `eb`: both along the line through where their left faces cross and where
- * their right faces cross (the bisector of the turn, when the lines lie alike in both), in each
- * wall's terms. Square, as joinWalls leaves it, for a straight run, a turn past MAX_MITRE_TURN, or
- * a cut reaching past a wall's middle.
- */
-export function mitreCuts(a: { lo: number; hi: number }, la: WallLine, ea: WallEnd, b: { lo: number; hi: number }, lb: WallLine, eb: WallEnd): [WallCut, WallCut] {
-  const square: [WallCut, WallCut] = [SQUARE_CUT, SQUARE_CUT];
-  const ua = unitVec(la.start, la.end);
-  const ub = unitVec(lb.start, lb.end);
-  const ta = ea === "end" ? ua : { x: -ua.x, y: -ua.y };
-  const tb = eb === "start" ? ub : { x: -ub.x, y: -ub.y };
-  const turn = Math.atan2(ta.x * tb.y - ta.y * tb.x, ta.x * tb.x + ta.y * tb.y);
-  if (Math.abs(turn) > MAX_MITRE_TURN || Math.abs(Math.sin(turn)) < 1e-9) return square;
-  // a face: the line so far across a wall's line (left of it positive)
-  const face = (l: WallLine, u: Pt, c: number) => ({ p: { x: l.start.x - u.y * c, y: l.start.y + u.x * c }, d: u });
-  const meet = (f: ReturnType<typeof face>, g: ReturnType<typeof face>): Pt => {
-    const t = ((g.p.x - f.p.x) * g.d.y - (g.p.y - f.p.y) * g.d.x) / (f.d.x * g.d.y - f.d.y * g.d.x);
-    return { x: f.p.x + f.d.x * t, y: f.p.y + f.d.y * t };
-  };
-  // left of the way through the corner: across a wall walked along its line, against it when walked back
-  const [aLeft, aRight] = ea === "end" ? [a.hi, a.lo] : [a.lo, a.hi];
-  const [bLeft, bRight] = eb === "start" ? [b.hi, b.lo] : [b.lo, b.hi];
-  const P = meet(face(la, ua, aLeft), face(lb, ub, bLeft));
-  const Q = meet(face(la, ua, aRight), face(lb, ub, bRight));
-  const cutOf = (l: WallLine, u: Pt, e: WallEnd): WallCut | null => {
-    const along = (q: Pt): number => (q.x - l.start.x) * u.x + (q.y - l.start.y) * u.y;
-    const across = (q: Pt): number => (q.y - l.start.y) * u.x - (q.x - l.start.x) * u.y;
-    const length = pointGap(l.start, l.end);
-    const dc = across(Q) - across(P);
-    if (!(Math.abs(dc) > 1e-9)) return null;
-    const k = (along(Q) - along(P)) / dc;
-    const m = along(P) - (e === "start" ? 0 : length) - k * across(P);
-    // the cut stays within its half of the wall
-    return [across(P), across(Q)].every((c) => Math.abs(k * c + m) < length / 2) ? { k, m } : null;
-  };
-  const ca = cutOf(la, ua, ea);
-  const cb = cutOf(lb, ub, eb);
-  return ca && cb ? [ca, cb] : square;
 }
 
 /** The map that lays the line s0-e0 onto s-e: stretched along it, as it is across it. */
@@ -1726,9 +1686,7 @@ export class Session implements EditSession {
       writeBBox(next, box);
       p.set(def.index, next);
     }
-    const instances = this.doc.recChunks.filter(
-      (r) => r.type === SYMBOL_INSTANCE && u16(r.data, 0x8e) === def.nameIndex && !p.isRemoved(r.index),
-    );
+    const instances = filterRecsOfType(this.doc.recChunks, SYMBOL_INSTANCE, (r) => u16(r.data, 0x8e) === def.nameIndex && !p.isRemoved(r.index));
     const moved: Rec[] = [];
     for (const inst of instances) {
       const d = p.cur(inst.index).slice();
@@ -2243,7 +2201,7 @@ export class Session implements EditSession {
     const rec = this.doc.classRecs.get(index);
     if (!rec) throw new Error(`no class #${index}`);
     if (rec.data.length < CLASS_TEXTURE + 4) throw new Error("this class's record has no texture field");
-    if (texture !== 0 && !this.doc.recChunks.some((r) => r.type === TEXTURE && r.nameIndex === texture)) throw new Error(`no texture #${texture}`);
+    if (texture !== 0 && findRecOfType(this.doc.recChunks, TEXTURE, (r) => r.nameIndex === texture) === undefined) throw new Error(`no texture #${texture}`);
     if (i32(rec.data, CLASS_TEXTURE) === texture) return;
     const p = this.plan();
     setI32(p.mut(rec.index), CLASS_TEXTURE, texture);
@@ -2406,7 +2364,7 @@ export class Session implements EditSession {
 
   heliodonTemplate(): string | null {
     const layers = new Set(this.doc.layers().flatMap((l) => (l.kind === "design" ? [this.doc.layerRec(l.id)] : [])));
-    const r = this.doc.recChunks.find((x) => x.type === PLUGIN && !!x.parent && layers.has(x.parent) && this.doc.pluginName(x) === HELIODON && copyable(x) && !!this.doc.heliodon(guidOf(x)));
+    const r = findRecOfType(this.doc.recChunks, PLUGIN, (x) => !!x.parent && layers.has(x.parent) && this.doc.pluginName(x) === HELIODON && copyable(x) && !!this.doc.heliodon(guidOf(x)));
     return r ? guidOf(r) : null;
   }
 
@@ -2785,7 +2743,7 @@ export class Session implements EditSession {
     const defaults = rec.children.find((c) => c.type === RECORD);
     const was = defaults ? readValues(defaults.data, old) : null;
     if (!defaults || !was) return;
-    const records = this.doc.recChunks.filter((r) => r.type === RECORD && recordFormat(r.data) === format);
+    const records = filterRecsOfType(this.doc.recChunks, RECORD, (r) => recordFormat(r.data) === format);
     const kept = records.map((r) => readValues(r.data, old));
     if (kept.some((v) => !v)) return;
     const specs: PluginFieldSpec[] = [...old.fields.map((f, i) => ({ name: f.name, type: f.type, value: was[i].value })), ...missing];
@@ -3533,16 +3491,10 @@ export class Session implements EditSession {
     const lb = b.type === WALL ? wallPlan(b) : null;
     if (!la || !lb) throw new Error("only straight walls can be joined");
     if (a.parent !== b.parent) throw new Error("walls on different layers or in different groups can't be joined");
-    // where the lines cross, as far along each from its start
-    const sin = la.u.x * lb.u.y - la.u.y * lb.u.x;
+    // where the lines cross, as far along each from its start, the end of each that goes, and the point a is trimmed to (wallJoin.ts)
+    const cross = wallCrossing(la, lb, picks.first, picks.second);
+    const { sin, ta, tb } = cross;
     if (Math.abs(sin) < 1e-9) throw new Error("those walls run side by side and never meet");
-    const ta = ((lb.start.x - la.start.x) * lb.u.y - (lb.start.y - la.start.y) * lb.u.x) / sin;
-    const tb = ((lb.start.x - la.start.x) * la.u.y - (lb.start.y - la.start.y) * la.u.x) / sin;
-    // the end that goes: past an end, that one; across the wall, the one away from the part clicked (else the shorter part's)
-    const going = (l: typeof la, t: number, pick: Pt | undefined): WallEnd => {
-      if (t <= 0 || t >= l.length || !pick) return t <= l.length / 2 ? "start" : "end";
-      return (pick.x - l.start.x) * l.u.x + (pick.y - l.start.y) * l.u.y < t ? "end" : "start";
-    };
     if (kind === "no-trim") {
       // nothing is cut back: a wall running past the crossing stays whole and the other runs into its side
       const past = (l: typeof la, t: number): boolean => t > WALL_END_TOLERANCE && t < l.length - WALL_END_TOLERANCE;
@@ -3567,12 +3519,12 @@ export class Session implements EditSession {
       });
       return;
     }
-    const ea = going(la, ta, picks.first);
+    const ea = cross.ea;
     if (this.wallEndMeets(a, ea, b)) throw new Error("that end of the first wall meets another wall already");
     if (kind === "L") {
-      const eb = going(lb, tb, picks.second);
+      const eb = cross.eb;
       if (this.wallEndMeets(b, eb, a)) throw new Error("that end of the second wall meets another wall already");
-      const at = { x: la.start.x + la.u.x * ta, y: la.start.y + la.u.y * ta };
+      const at = cross.at;
       const na: WallLine = { start: la.start, end: la.end, [ea]: at };
       const nb: WallLine = { start: lb.start, end: lb.end, [eb]: at };
       if (!(pointGap(na.start, na.end) > 1 && pointGap(nb.start, nb.end) > 1)) throw new Error("that would leave nothing of a wall");
@@ -3596,14 +3548,10 @@ export class Session implements EditSession {
     const lb = wallPlan(b)!;
     if (Math.abs(la.u.x * lb.u.y - la.u.y * lb.u.x) < MIN_TEE_SINE) throw new Error("a wall meeting another's side runs into it at 15° or more");
     const nf = { x: -lb.u.y, y: lb.u.x };
-    const across = (q: Pt): number => (q.x - lb.start.x) * nf.x + (q.y - lb.start.y) * nf.y;
-    const rest = across(ea === "start" ? la.end : la.start);
+    // where the first wall meets the second's face and the numbers round it (wallJoin.ts)
+    const tee = wallTeeAt(la, lb, ea);
+    const { rest, dot, at, along } = tee;
     if (rest >= lb.lo && rest <= lb.hi) throw new Error("the first wall's other end lies within the second wall");
-    const face = rest > lb.hi ? lb.hi : lb.lo;
-    const dot = la.u.x * nf.x + la.u.y * nf.y;
-    const t = (face - across(la.start)) / dot;
-    const at = { x: la.start.x + la.u.x * t, y: la.start.y + la.u.y * t };
-    const along = (at.x - lb.start.x) * lb.u.x + (at.y - lb.start.y) * lb.u.y;
     if (!(along > WALL_END_TOLERANCE && along < lb.length - WALL_END_TOLERANCE)) throw new Error("the first wall would meet the second past its end: join them at a corner (L)");
     const na: WallLine = { start: la.start, end: la.end, [ea]: at };
     if (!(pointGap(na.start, na.end) > 1)) throw new Error("that would leave nothing of the first wall");
@@ -4678,7 +4626,7 @@ export class Session implements EditSession {
   }
 
   createSymbol(ids: string[], name: string, insertion?: Pt): string {
-    if (!this.doc.recChunks.some((r) => r.type === 54)) {
+    if (findRecOfType(this.doc.recChunks, 54) === undefined) {
       return this.batch(() => {
         this.addSymbolLibrary();
         return this.createSymbol(ids, name, insertion);
@@ -4764,7 +4712,7 @@ export class Session implements EditSession {
       // with none gets a list of its own, the mapping alone in it with no next (a rectangle's in the
       // rosetta gradient sample ends with its last aux record, no terminator), under a new owner
       // right after the object, which opens it (records.ts)
-      const tpl = this.doc.recChunks.find((x) => x.type === FILL_MAPPING);
+      const tpl = findRecOfType(this.doc.recChunks, FILL_MAPPING);
       const first = r.children[0];
       const [d] = this.instantiate(tpl ? templateOf(tpl) : fillMappingTemplate(), first ? first.owner : this.freshAddr());
       writeFillMapping(d, points, map.shape);
@@ -5237,7 +5185,7 @@ export class Session implements EditSession {
     const def = this.doc.symbols.get(index);
     if (!def) throw new Error(`no symbol definition #${index}`);
     const name = this.doc.names.get(index) ?? `Symbol ${index}`;
-    const placed = this.doc.recChunks.filter((r) => r.type === SYMBOL_INSTANCE && u16(r.data, 0x8e) === index).length;
+    const placed = filterRecsOfType(this.doc.recChunks, SYMBOL_INSTANCE, (r) => u16(r.data, 0x8e) === index).length;
     if (placed) throw new Error(`"${name}" is placed ${placed === 1 ? "once" : `${placed} times`}; delete its instances first`);
     this.refuseNamed(name, "deleting");
     const p = this.plan();
@@ -5543,19 +5491,14 @@ export class Session implements EditSession {
         if (!move) return void left++;
         p.set(r.index, d);
         // multiple extrudes and solids cache their body in the layer's frame: it turns with them
-        if (BODY_IN_PARENT.has(r.type)) for (const b of r.children) if (b.type === BODY) turnBodyPoints(p.mut(b.index), move);
+        if (BODY_IN_PARENT.has(r.type)) for (const b of r.children) if (b.type === BODY) turnBodyTurn(p.mut(b.index), turn);
       } else if (r.type === POLY3D || r.type === MESH || r.type === LOCUS3D) {
         if (!turnPoints3D(d, r.type, turn)) return void left++;
         p.set(r.index, d);
       } else if (r.type === SYMBOL_INSTANCE && this.only3D(r)) {
         // its bounds in plan: what it shows in 3D, turned
         let box: BBox | null = null;
-        for (const { triangles: t } of objectTriangles(this.doc, r)) {
-          for (let i = 0; i + 2 < t.length; i += 3) {
-            const [x, y] = turnPoint3D(turn, [t[i], t[i + 1], t[i + 2]]);
-            box = unionBox(box, { x0: x, y0: y, x1: x, y1: y });
-          }
-        }
+        for (const { triangles } of objectTriangles(this.doc, r)) box = unionBox(box, turnedBox3D(triangles, turn));
         if (!turnInstance3D(d, turn)) return void left++;
         if (box) writeBBox(d, box);
         p.set(r.index, d);
@@ -5960,8 +5903,10 @@ export class Session implements EditSession {
     if (fields.some((f) => f.from !== undefined)) throw new Error("a new record format has no fields to keep");
     // a data record format with only its defaults under it: other children (a choice list) aren't copied;
     // a texture shader's format is not a template, so a drawing's own format stays out of the shader list
-    const tpl = this.doc.recChunks.find(
-      (r) => r.type === RECORD_FORMAT && formatList(r) !== SHADER_LIST && !readFormat(r.data).parametric && r.children.length === 1 && r.children[0].type === RECORD,
+    const tpl = findRecOfType(
+      this.doc.recChunks,
+      RECORD_FORMAT,
+      (r) => formatList(r) !== SHADER_LIST && !readFormat(r.data).parametric && r.children.length === 1 && r.children[0].type === RECORD,
     );
     // none to copy: a new one, first in the class list so that list's end stays as it is
     const before = tpl ?? this.doc.classList?.children[0];
@@ -5985,7 +5930,7 @@ export class Session implements EditSession {
   }
 
   editRecordFormat(format: number, fields: readonly RecordFieldSpec[]): void {
-    const rec = this.doc.recChunks.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
+    const rec = findRecOfType(this.doc.recChunks, RECORD_FORMAT, (r) => r.nameIndex === format);
     const name = this.doc.names.get(format) ?? `#${format}`;
     if (!rec) throw new Error(`no record format #${format}`);
     const old = readFormat(rec.data);
@@ -6039,7 +5984,7 @@ export class Session implements EditSession {
   }
 
   deleteRecordFormat(format: number): void {
-    const rec = this.doc.recChunks.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
+    const rec = findRecOfType(this.doc.recChunks, RECORD_FORMAT, (r) => r.nameIndex === format);
     const name = this.doc.names.get(format) ?? `#${format}`;
     if (!rec) throw new Error(`no record format #${format}`);
     if (readFormat(rec.data).parametric) throw new Error(`"${name}" holds a plug-in's parameters, which go with the plug-in`);
@@ -6057,7 +6002,7 @@ export class Session implements EditSession {
 
   /** A data record format's own record, definition and default values; throws for a plug-in's parameters or a field openvwx can't read. */
   private dataFormat(format: number): { name: string; fmt: FormatDef; defaults: RecordField[]; own: Rec } {
-    const rec = this.doc.recChunks.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
+    const rec = findRecOfType(this.doc.recChunks, RECORD_FORMAT, (r) => r.nameIndex === format);
     const name = this.doc.names.get(format) ?? `#${format}`;
     if (!rec) throw new Error(`no record format #${format}`);
     const fmt = readFormat(rec.data);
@@ -6157,7 +6102,7 @@ export class Session implements EditSession {
     const rec = this.doc.worksheets.get(index);
     const name = this.doc.names.get(index) ?? `#${index}`;
     if (!rec) throw new Error(`no worksheet #${index}`);
-    const placed = this.doc.recChunks.filter((r) => r.type === WORKSHEET_IMAGE && readWorksheetImage(r.data)?.worksheet === index).length;
+    const placed = filterRecsOfType(this.doc.recChunks, WORKSHEET_IMAGE, (r) => readWorksheetImage(r.data)?.worksheet === index).length;
     if (placed) throw new Error(`"${name}" is on ${placed === 1 ? "a sheet" : `sheets ${placed} times`}; delete it there first`);
     // its own cells may hold its name, as a title
     this.refuseNamed(name, "deleting", rec);
@@ -6527,7 +6472,7 @@ export class Session implements EditSession {
 
   /** The resource record of `type` with name index `index`; `what` names the kind in the error. */
   private resource(type: number, index: number, what: string): Rec {
-    const r = this.doc.recChunks.find((x) => x.type === type && x.nameIndex === index);
+    const r = findRecOfType(this.doc.recChunks, type, (x) => x.nameIndex === index);
     if (!r) throw new Error(`no ${what} #${index}`);
     return r;
   }
@@ -6634,7 +6579,7 @@ export class Session implements EditSession {
   }
 
   createHatch(name: string, hatch: HatchFill, previews: ReadonlyMap<number, Uint8Array>, like?: number): number {
-    const tpl = like === undefined ? this.doc.recChunks.find((r) => r.type === HATCH && r.nameIndex !== 0) : this.resource(HATCH, like, "hatch");
+    const tpl = like === undefined ? findRecOfType(this.doc.recChunks, HATCH, (r) => r.nameIndex !== 0) : this.resource(HATCH, like, "hatch");
     if (!tpl) return this.addBuiltinResource(hatchTemplate(), name, (d) => writeHatch(d, hatch), previews);
     return this.copyResource(tpl, name, (d) => writeHatch(d, hatch), previews, like !== undefined);
   }
@@ -6654,10 +6599,10 @@ export class Session implements EditSession {
 
   createGradient(name: string, stops: readonly GradientStop[], previews: ReadonlyMap<number, Uint8Array>, like?: number): number {
     if (like !== undefined) return this.copyResource(this.resource(GRADIENT, like, "gradient"), name, (d) => writeGradient(d, stops), previews, true);
-    const gradient = this.doc.recChunks.find((r) => r.type === GRADIENT && r.nameIndex !== 0);
+    const gradient = findRecOfType(this.doc.recChunks, GRADIENT, (r) => r.nameIndex !== 0);
     if (gradient) return this.copyResource(gradient, name, (d) => writeGradient(d, stops), previews, false);
     // a drawing with none yet: a hatch's header and previews (the same two sizes) around the stops
-    const hatch = this.doc.recChunks.find((r) => r.type === HATCH && r.nameIndex !== 0);
+    const hatch = findRecOfType(this.doc.recChunks, HATCH, (r) => r.nameIndex !== 0);
     if (!hatch) return this.addBuiltinResource(hatchTemplate(), name, (d) => newGradient(d, stops), previews);
     return this.copyResource(hatch, name, (d) => newGradient(d, stops), previews, false);
   }
@@ -6676,7 +6621,7 @@ export class Session implements EditSession {
   }
 
   createLineType(name: string, dashes: readonly number[], previews: ReadonlyMap<number, Uint8Array>, like?: number): number {
-    const tpl = like === undefined ? this.doc.recChunks.find((r) => r.type === LINE_TYPE && r.nameIndex !== 0) : this.resource(LINE_TYPE, like, "line type");
+    const tpl = like === undefined ? findRecOfType(this.doc.recChunks, LINE_TYPE, (r) => r.nameIndex !== 0) : this.resource(LINE_TYPE, like, "line type");
     if (!tpl) return this.addBuiltinResource(lineTypeTemplate(), name, (d) => writeLineType(d, dashes), previews);
     return this.copyResource(tpl, name, (d) => writeLineType(d, dashes), previews, like !== undefined);
   }
@@ -6699,8 +6644,7 @@ export class Session implements EditSession {
   /** Text records that follow the text style `index`: by name, or as their class's text style. */
   private textsFollowing(index: number): Rec[] {
     const byClass = new Set([...this.doc.classRecs.values()].filter((c) => c.data.length >= CLASS_TEXT_STYLE + 4 && i32(c.data, CLASS_TEXT_STYLE) === index).map((c) => c.nameIndex));
-    return this.doc.recChunks.filter((r) => {
-      if (r.type !== 10) return false;
+    return filterRecsOfType(this.doc.recChunks, 10, (r) => {
       const style = shapeOf(r)?.textStyle;
       return style === index || (style === TEXT_STYLE_BY_CLASS && byClass.has(r.classIndex));
     });
@@ -6714,7 +6658,7 @@ export class Session implements EditSession {
     if (like !== undefined) {
       return this.copyResource(this.resource(TEXT_STYLE_TYPE, like, "text style"), name, (d, p) => writeTextStyle(d, this.textStyleDef(p, style)), previews, true);
     }
-    const first = this.doc.recChunks.find((r) => r.type === TEXT_STYLE_TYPE && r.nameIndex !== 0);
+    const first = findRecOfType(this.doc.recChunks, TEXT_STYLE_TYPE, (r) => r.nameIndex !== 0);
     if (first) return this.copyResource(first, name, (d, p) => writeTextStyle(d, this.textStyleDef(p, style)), previews, false);
     // a drawing with none yet: a hatch's or gradient's header and previews (the same two sizes)
     const tpl = this.doc.recChunks.find((r) => (r.type === HATCH || r.type === GRADIENT) && r.nameIndex !== 0);
@@ -6754,7 +6698,7 @@ export class Session implements EditSession {
   deleteTextStyle(index: number): void {
     const rec = this.resource(TEXT_STYLE_TYPE, index, "text style");
     const name = this.doc.names.get(index) ?? `#${index}`;
-    const texts = this.doc.recChunks.filter((r) => r.type === 10 && shapeOf(r)?.textStyle === index).length;
+    const texts = filterRecsOfType(this.doc.recChunks, 10, (r) => shapeOf(r)?.textStyle === index).length;
     const classes = [...this.doc.classRecs.values()].filter((c) => c.data.length >= CLASS_TEXT_STYLE + 4 && i32(c.data, CLASS_TEXT_STYLE) === index).length;
     const uses = [texts && `${texts} text${texts === 1 ? "" : "s"}`, classes && `${classes} class${classes === 1 ? "" : "es"}`].filter(Boolean);
     if (uses.length) throw new Error(`${uses.join(" and ")} follow "${name}"; give them another text style first`);
@@ -6967,7 +6911,7 @@ export class Session implements EditSession {
 
   /** The records a new viewport is made from: a plan viewport of the drawing's with its annotations and crop taken out, or built-in ones. */
   private viewportShell(): Template {
-    const tpl = this.doc.recChunks.find((r) => r.type === VIEWPORT && viewportScaleAt(r.data) !== null && viewportIsPlan(r.data) && viewportListAt(r.data) !== null);
+    const tpl = findRecOfType(this.doc.recChunks, VIEWPORT, (r) => viewportScaleAt(r.data) !== null && viewportIsPlan(r.data) && viewportListAt(r.data) !== null);
     if (!tpl) return builtinViewportShell();
     const inside = new Set(tpl.children.filter((c) => c.type === 11).flatMap((g) => objectChildren(g)));
     // a new viewport starts without the class overrides of the one it is copied from (web/src/app/viewportOverrides.ts)
@@ -7084,7 +7028,7 @@ export class Session implements EditSession {
     const d = new Uint8Array(0x50 + body.length);
     let like = this.auxHeaders.get(type);
     if (like === undefined) {
-      like = this.doc.recChunks.find((r) => r.type === type)?.data.slice(0, 0x50) ?? null;
+      like = findRecOfType(this.doc.recChunks, type)?.data.slice(0, 0x50) ?? null;
       this.auxHeaders.set(type, like);
     }
     if (like) {
@@ -7377,8 +7321,8 @@ export class Session implements EditSession {
 
   /** The symbol definition new ones are cloned from: one at the top of the resource library, best one with no records attached and no geometry kept among its aux records. */
   private symbolTemplate(): { tpl: Rec | null; sibling: Rec } {
-    const lib = this.doc.recChunks.find((r) => r.type === 54);
-    const defs = this.doc.recChunks.filter((r) => r.type === 16);
+    const lib = findRecOfType(this.doc.recChunks, 54);
+    const defs = filterRecsOfType(this.doc.recChunks, 16);
     if (!lib) throw new Error("this file has no resource library");
     const sibling = lib.children.find((c) => c.type === 16 || c.type === 92) ?? lib.children.at(-1);
     if (!sibling) throw new Error("the resource library has no end");
@@ -7391,7 +7335,7 @@ export class Session implements EditSession {
 
   /** A drawing's first symbol: an empty resource library among the root's document data, before its classes. */
   private addSymbolLibrary(): void {
-    const classes = this.doc.recChunks.find((r) => r.type === 57);
+    const classes = findRecOfType(this.doc.recChunks, 57);
     if (!classes) throw new Error("this file has no class list to put a resource library beside");
     const p = this.plan();
     p.insert(classes.index, this.instantiate(symbolLibraryTemplate(), classes.owner));
@@ -7899,7 +7843,7 @@ export class Session implements EditSession {
     if (!readClipboard(data, this.drawing).length) throw new Error("the symbol is empty");
     this.addClassesFor(data);
     // a new definition goes at the top level of the resource library, cloned from one already there
-    if (!this.doc.recChunks.some((r) => r.type === 54)) this.addSymbolLibrary();
+    if (findRecOfType(this.doc.recChunks, 54) === undefined) this.addSymbolLibrary();
     const { tpl, sibling } = this.symbolTemplate();
     const shell = this.instantiate(tpl ? this.shellOf(tpl) : symbolDefinitionTemplate(), sibling.owner);
     const index = this.freshName();
@@ -8028,8 +7972,8 @@ export class Session implements EditSession {
   /** A 3D polygon's record of the drawing's up to its points, to make new ones with; the built-in one when it has none. */
   private poly3dHead(): Uint8Array {
     const tpl =
-      this.doc.recChunks.find((r) => r.type === POLY3D && r.data.length >= POLY3D_VERTS && r.data[POLY3D_CLOSED] === 1) ??
-      this.doc.recChunks.find((r) => r.type === POLY3D && r.data.length >= POLY3D_VERTS);
+      findRecOfType(this.doc.recChunks, POLY3D, (r) => r.data.length >= POLY3D_VERTS && r.data[POLY3D_CLOSED] === 1) ??
+      findRecOfType(this.doc.recChunks, POLY3D, (r) => r.data.length >= POLY3D_VERTS);
     return tpl ? tpl.data.slice(0, POLY3D_VERTS) : builtinPoly3dHead();
   }
 
@@ -8428,7 +8372,7 @@ export class Session implements EditSession {
     options: { loose?: boolean } = {},
   ): { id: string; ids: string[]; meshes: number; instances: number; lines: number; loci: number; flat: number; symbols: number[] } {
     // a drawing's first symbols need a resource library to go in
-    if (model.symbols.length && !this.doc.recChunks.some((r) => r.type === 54)) {
+    if (model.symbols.length && findRecOfType(this.doc.recChunks, 54) === undefined) {
       return this.batch(() => {
         this.addSymbolLibrary();
         return this.addMeshModel(layerId, model, classIndex, options);
@@ -8714,7 +8658,7 @@ export class Session implements EditSession {
   addMeshSymbols(defs: readonly MeshSymbolSpec[]): number[] {
     if (!defs.length) return [];
     // a drawing's first symbols need a resource library to go in
-    if (!this.doc.recChunks.some((r) => r.type === 54)) {
+    if (findRecOfType(this.doc.recChunks, 54) === undefined) {
       return this.batch(() => {
         this.addSymbolLibrary();
         return this.addMeshSymbols(defs);
@@ -8834,8 +8778,8 @@ export class Session implements EditSession {
 
   canCreateSymbols(): boolean {
     try {
-      if (this.doc.recChunks.some((r) => r.type === 54)) this.symbolTemplate();
-      else if (!this.doc.recChunks.some((r) => r.type === 57)) return false;
+      if (findRecOfType(this.doc.recChunks, 54) !== undefined) this.symbolTemplate();
+      else if (findRecOfType(this.doc.recChunks, 57) === undefined) return false;
       this.template(SYMBOL_INSTANCE);
       return true;
     } catch {
@@ -8849,7 +8793,7 @@ export class Session implements EditSession {
    */
   private meshShell(): MeshShell {
     const plainFace = (r: Rec): Rec | undefined => objectChildren(r).find((c) => c.type === MESH_FACE && c.data.length >= FACE_CORNERS && u64(c.data, 0x10) === 0n);
-    const tpl = this.doc.recChunks.find((r) => r.type === MESH && r.data.length >= MESH_VERTS && r.children.at(-1)?.type === 0 && plainFace(r));
+    const tpl = findRecOfType(this.doc.recChunks, MESH, (r) => r.data.length >= MESH_VERTS && r.children.at(-1)?.type === 0 && plainFace(r));
     if (!tpl) return builtinMeshShell();
     return { head: tpl.data.slice(0, MESH_VERTS), face: plainFace(tpl)!.data.slice(0, FACE_CORNERS), term: tpl.children.at(-1)!.data.slice() };
   }
@@ -9360,7 +9304,7 @@ export class Session implements EditSession {
   private extrudeShell(): Template {
     const tdmd = (c: Rec): boolean => c.type === AUX_RECORD && c.data.length >= 0x54 && String.fromCharCode(...c.data.subarray(0x50, 0x54)) === "TDMD";
     const plain = (r: Rec): boolean => r.children.slice(0, auxCount(r)).every(tdmd);
-    const all = this.doc.recChunks.filter((r) => r.type === EXTRUDE && r.children.at(-1)?.type === 0);
+    const all = filterRecsOfType(this.doc.recChunks, EXTRUDE, (r) => r.children.at(-1)?.type === 0);
     const bodiless = all.filter((r) => !r.children.some((c) => c.type === BODY));
     const tpl = bodiless.find(plain) ?? all.find(plain) ?? bodiless[0] ?? all[0];
     if (!tpl) return builtinExtrudeShell();
@@ -10197,20 +10141,6 @@ export function segmented(points: number[][], closed: boolean, length: number, c
   return out.length >= (closed ? 3 : 2) ? out : points;
 }
 
-const sub3 = (a: number[], b: number[]): number[] => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot3 = (a: number[], b: number[]): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross3 = (a: number[], b: number[]): number[] => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit3 = (a: number[]): number[] => {
-  const l = Math.hypot(a[0], a[1], a[2]);
-  return [a[0] / l, a[1] / l, a[2] / l];
-};
-/** `v` turned about unit `axis` by the angle whose cosine and sine are c and s (Rodrigues). */
-const turn3 = (v: number[], axis: number[], c: number, s: number): number[] => {
-  const k = cross3(axis, v);
-  const d = dot3(axis, v) * (1 - c);
-  return [0, 1, 2].map((i) => v[i] * c + k[i] * s + axis[i] * d);
-};
-
 /** The diagonal of the box round a list of triangles' corners. */
 export function boxSize(tris: ArrayLike<number>): number {
   const lo = [Infinity, Infinity, Infinity];
@@ -10315,170 +10245,6 @@ export function halfSpaceBox(poly: number[][], reverse: boolean, solid: ArrayLik
     [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]],
   ];
   return Float64Array.from(sides.flatMap((q) => [q[0], q[1], q[2], q[0], q[2], q[3]].flatMap(([i, j, k]) => corner(i, j, k))));
-}
-
-/** One run of a path: its direction, and the right and up a profile or coil square to it is set out by. */
-interface PathFrames {
-  /** how many runs: the points', less one unless the path closes */
-  segs: number;
-  dirs: number[][];
-  frames: { right: number[]; up: number[] }[];
-  /** how far along the path each point lies */
-  lengths: number[];
-  total: number;
-}
-
-/**
- * Each run of `path`, looking along it: its right, level (square to the run and the z axis; the
- * run before's when it is upright), and its up. With `lockPlane` every run is set out so; otherwise
- * the first is, and each after it is carried round the bend from the one before, so it may twist.
- */
-export function pathFrames(path: number[][], closed: boolean, lockPlane: boolean): PathFrames {
-  const m = path.length;
-  const segs = closed ? m : m - 1;
-  const dirs = Array.from({ length: segs }, (_, j) => unit3(sub3(path[(j + 1) % m], path[j])));
-  const frames: { right: number[]; up: number[] }[] = [];
-  for (let j = 0; j < segs; j++) {
-    const t = dirs[j];
-    if (lockPlane || j === 0) {
-      const flat = cross3(t, [0, 0, 1]);
-      const right = Math.hypot(...flat) > 1e-9 ? unit3(flat) : (frames[j - 1]?.right ?? [1, 0, 0]);
-      frames.push({ right, up: cross3(right, t) });
-      continue;
-    }
-    // carried round the bend from the segment before
-    const prev = frames[j - 1];
-    const axis = cross3(dirs[j - 1], t);
-    const s = Math.hypot(...axis);
-    const c = dot3(dirs[j - 1], t);
-    frames.push(s > 1e-12 ? { right: turn3(prev.right, unit3(axis), c, s), up: turn3(prev.up, unit3(axis), c, s) } : prev);
-  }
-  const lengths = [0];
-  for (let i = 1; i < m; i++) lengths.push(lengths[i - 1] + Math.hypot(...sub3(path[i], path[i - 1])));
-  const total = lengths[m - 1] + (closed ? Math.hypot(...sub3(path[0], path[m - 1])) : 0);
-  return { segs, dirs, frames, lengths, total };
-}
-
-/** The normal of the plane that mitres point `i` of a path with runs `dirs`: square to it at an open path's ends. */
-export function mitreOf(dirs: number[][], closed: boolean, i: number): number[] {
-  const segs = dirs.length;
-  const inn = closed ? (i + segs - 1) % segs : Math.max(0, i - 1);
-  const out = closed ? i % segs : Math.min(segs - 1, i);
-  return unit3([dirs[inn][0] + dirs[out][0], dirs[inn][1] + dirs[out][1], dirs[inn][2] + dirs[out][2]]);
-}
-
-/** most points a helix-spiral is drawn with */
-const MAX_HELIX_POINTS = 20000;
-/** points a helix-spiral is drawn with for each turn */
-const HELIX_STEPS = 48;
-
-/**
- * The points of a coil round `path`: `turns` turns from `startAngle` (degrees from the right toward
- * up, looking along the path at its start), its radius `r0` at the start and `r1` at the end
- * (linearly along the path), turning clockwise seen looking along the path, or anticlockwise when
- * `reverse`. Each run's circles are square to it, and its stretch of the coil runs between the
- * planes that mitre its ends, so the coil meets itself at each corner. A message when the path turns
- * back too sharply or the coil needs too many points.
- */
-export function helixPoints(path: number[][], closed: boolean, turns: number, r0: number, r1: number, startAngle: number, reverse: boolean): number[][] | string {
-  const m = path.length;
-  const { segs, dirs, frames, lengths, total } = pathFrames(path, closed, true);
-  const runs = Array.from({ length: segs }, (_, j) => Math.hypot(...sub3(path[(j + 1) % m], path[j])));
-  const steps = Math.ceil(turns * HELIX_STEPS);
-  const counts = runs.map((len) => Math.max(1, Math.ceil((steps * len) / total)));
-  if (counts.reduce((a, b) => a + b, 1) > MAX_HELIX_POINTS) return `that needs more than ${MAX_HELIX_POINTS.toLocaleString("en")} points; try fewer turns`;
-  const sign = reverse ? 1 : -1;
-  const a0 = (startAngle * Math.PI) / 180;
-  const out: number[][] = [];
-  for (let j = 0; j < segs; j++) {
-    const d = dirs[j];
-    const { right, up } = frames[j];
-    const [start, end] = [j, (j + 1) % m].map((i) => mitreOf(dirs, closed, i));
-    if (!(dot3(d, start) > 0.05 && dot3(d, end) > 0.05)) return "the path turns back on itself too sharply to coil round";
-    for (let q = j === 0 ? 0 : 1; q <= counts[j]; q++) {
-      const s = lengths[j] + (runs[j] * q) / counts[j];
-      const a = a0 + (sign * 2 * Math.PI * turns * s) / total;
-      const r = r0 + ((r1 - r0) * s) / total;
-      const w = [0, 1, 2].map((k) => r * (Math.cos(a) * right[k] + Math.sin(a) * up[k]));
-      // how far along the run this side of the coil starts and ends: at its ends' mitre planes
-      const from = -dot3(w, start) / dot3(d, start);
-      const to = runs[j] - dot3(w, end) / dot3(d, end);
-      const along = from + ((to - from) * q) / counts[j];
-      out.push([0, 1, 2].map((k) => path[j][k] + d[k] * along + w[k]));
-    }
-  }
-  return out;
-}
-
-/**
- * The faces of `ring` (a counter-clockwise profile, flat xy) swept along `path`: centred on the
- * path, seen looking along it from its start with the profile's x to the right and its y up, cut
- * square at an open path's ends and mitred at each corner, `scale` times as large at the end as
- * at the start (linearly along its length). With `lockPlane` its y stays in the upright plane
- * through the path; otherwise it is carried round each bend, so it may twist. A message when the
- * path folds back on itself.
- */
-export function sweepFaces(ring: number[], path: number[][], closed: boolean, scale: number, lockPlane: boolean): number[][] | string {
-  // no points, or one point of an open path, has no run to sweep along (it threw on starts[0] and on the empty frame list)
-  if (path.length === 0 || (!closed && path.length < 2)) return "a path needs at least two points to sweep along";
-  const m = path.length;
-  const { segs, dirs, frames, lengths, total } = pathFrames(path, closed, lockPlane);
-  const n = ring.length / 2;
-  // the profile's centre: the middle of its box
-  const xs = ring.filter((_, i) => i % 2 === 0);
-  const ys = ring.filter((_, i) => i % 2 === 1);
-  const [cx, cy] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
-  // vertex i's ring, cut by its mitre plane (square to an open path's ends), in segment j's frame
-  const ringAt = (i: number, j: number): number[][] | null => {
-    const plane = mitreOf(dirs, closed, i);
-    const { right, up } = frames[j];
-    const lean = dot3(dirs[j], plane);
-    if (!(lean > 0.05)) return null;
-    const f = 1 + (scale - 1) * (lengths[i] / total);
-    return Array.from({ length: n }, (_, k) => {
-      const [u, v] = [(ring[2 * k] - cx) * f, (ring[2 * k + 1] - cy) * f];
-      const w = [0, 1, 2].map((q) => u * right[q] + v * up[q]);
-      const t = -dot3(w, plane) / lean;
-      return [0, 1, 2].map((q) => path[i][q] + w[q] + t * dirs[j][q]);
-    });
-  };
-  const faces: number[][] = [];
-  const starts: number[][][] = [];
-  const ends: number[][][] = [];
-  for (let j = 0; j < segs; j++) {
-    const [a, b] = [ringAt(j, j), ringAt((j + 1) % m, j)];
-    if (!a || !b) return "the path turns back on itself too sharply to sweep along";
-    starts.push(a);
-    ends.push(b);
-    // each segment keeps its frame along it, so its sides are flat
-    for (let k = 0; k < n; k++) faces.push([a[k], b[k], b[(k + 1) % n], a[(k + 1) % n]].flat());
-  }
-  // where the frames either side of a corner differ (the profile kept upright on a slope, or carried
-  // round a closed path back to its start), a band in the mitre plane joins the two rings
-  for (let j = closed ? 0 : 1; j < segs; j++) {
-    const [a, b] = [ends[(j + segs - 1) % segs], starts[j]];
-    if (a.every((p, k) => Math.hypot(...sub3(p, b[k])) <= 1e-6)) continue;
-    // in triangles: the rings turned against each other can make a quad cross itself
-    for (let k = 0; k < n; k++) faces.push([a[k], b[k], b[(k + 1) % n]].flat(), [a[k], b[(k + 1) % n], a[(k + 1) % n]].flat());
-  }
-  // an open path's ends: the profile's own winding faces back along the path
-  if (!closed) faces.push(starts[0].flat(), [...ends[segs - 1]].reverse().flat());
-  // wound to face outward: a negative volume turns every face round
-  let volume = 0;
-  for (const f of faces) {
-    for (let i = 3; i + 5 < f.length; i += 3) {
-      const [a, b, c] = [f.slice(0, 3), f.slice(i, i + 3), f.slice(i + 3, i + 6)];
-      volume += dot3(a, cross3(b, c));
-    }
-  }
-  if (volume < 0) {
-    return faces.map((f) => {
-      const out: number[] = [];
-      for (let i = f.length - 3; i >= 0; i -= 3) out.push(f[i], f[i + 1], f[i + 2]);
-      return out;
-    });
-  }
-  return faces;
 }
 
 /**

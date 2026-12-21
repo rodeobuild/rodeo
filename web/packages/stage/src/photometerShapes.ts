@@ -128,6 +128,14 @@ export function gridNormal(tiltX: number, tiltY: number, angle: number): GridPoi
 
 /** A point of an object's own frame in the drawing, the object at `at` and turned `angle`. */
 export function inDrawing(at: Pt, angle: number, p: Pt): Pt {
+  const out = wasm.call(2003, [Float64Array.of(at.x, at.y, angle, p.x, p.y)]);
+  if (out === NO_WASM) return inDrawingTs(at, angle, p);
+  const f = out as Float64Array;
+  return { x: f[0], y: f[1] };
+}
+
+/** inDrawing's TypeScript body (the one that runs without stage.wasm). */
+export function inDrawingTs(at: Pt, angle: number, p: Pt): Pt {
   const t = (angle * Math.PI) / 180;
   return { x: at.x + p.x * Math.cos(t) - p.y * Math.sin(t), y: at.y + p.x * Math.sin(t) + p.y * Math.cos(t) };
 }
@@ -144,6 +152,15 @@ export interface GridPlacement {
  * along its edge (Edge Placement), and the third sets its width. Null for a grid with no size.
  */
 export function gridFromClicks(a: Pt, b: Pt, c: Pt, edge: boolean): GridPlacement | null {
+  const out = wasm.call(2002, [Float64Array.of(a.x, a.y, b.x, b.y, c.x, c.y, edge ? 1 : 0)]);
+  if (out === NO_WASM) return gridFromClicksTs(a, b, c, edge);
+  const f = out as Float64Array;
+  if (f.length === 1) return null;
+  return { center: { x: f[0], y: f[1] }, angle: f[2], widthX: f[3], widthY: f[4] };
+}
+
+/** gridFromClicks' TypeScript body (the one that runs without stage.wasm). */
+export function gridFromClicksTs(a: Pt, b: Pt, c: Pt, edge: boolean): GridPlacement | null {
   const widthX = Math.hypot(b.x - a.x, b.y - a.y);
   if (widthX < 1) return null;
   const ux = (b.x - a.x) / widthX;

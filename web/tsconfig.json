@@ -47,6 +47,7 @@
       "@rodeo.build/dxf/*": ["./packages/dxf/src/*.ts"],
       // a package that opens its modules to deep imports (@rodeo.build/vwx/types) maps them here
       "@rodeo.build/vwx/*": ["./packages/vwx/src/*.ts"],
+      "@rodeo.build/sh3d/*": ["./packages/sh3d/src/*.ts"],
       "@rodeo.build/*/info": ["./packages/*/src/info.ts"],
       "@rodeo.build/*": ["./packages/*/src/index.ts"]
     }
