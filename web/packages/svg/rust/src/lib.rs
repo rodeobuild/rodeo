@@ -13,6 +13,7 @@ pub mod css;
 pub mod geom;
 pub mod path;
 pub mod path_text;
+pub mod paint;
 pub mod reader;
 pub mod render;
 pub mod shapes;
@@ -320,6 +321,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         38 => Ok(Value::Null),
         39 => Ok(input),
         41..=44 => path_text::call(op, &input),
+        // 45 gradientPaint's element for a new id (paint.rs; the id, the ids taken and the defs stay in write.ts)
+        45 => paint::call(&input),
         _ => Err(format!("no operation {op}")),
     }
 }
