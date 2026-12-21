@@ -9,6 +9,7 @@
 //! module 27 the engineering calculators (op 2701 the simple beam solve, ops 2702 and 2703 the polygon and ellipse sections, engineering.rs).
 //! module 29 the conductor sizing calculator (ops 2901 to 2903: kAt, solveConductor, approxAwgNumber, conductor.rs).
 //! module 33 the align and distribute maths (ops 3301 alignAxis, 3302 distributeAxis, align_distribute.rs).
+//! module 34 the Scale Objects maths (op 3401 scaleAbout, 3402 distanceFactor, scale_objects.rs).
 
 pub mod align;
 pub mod analysis;
@@ -55,6 +56,7 @@ pub mod calculator_maths;
 pub mod engineering;
 pub mod conductor;
 pub mod align_distribute;
+pub mod scale_objects;
 pub mod dimension_layout;
 pub mod tool_hits;
 pub mod lisp_commands;
@@ -110,6 +112,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         27 => engineering::call(own, &input),
         29 => conductor::call(own, &input),
         33 => align_distribute::call(own, &input),
+        34 => scale_objects::call(own, &input),
         28 => lisp_commands::call(own, input),
         40 => mesh_pick::call(own, input),
         85 => model_build::call(own, input),
