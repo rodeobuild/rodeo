@@ -630,6 +630,8 @@ impl ObjectsOut {
 /// borrows it, so the stages cannot hand the runs out).
 pub(crate) struct DraftingIn<'d> {
     pub input: &'d Value,
+    /// whether the views' own drawings leave the module packed (the whole model, buildingRoute.ts), not as items (operation 350)
+    pub packed: bool,
 }
 
 /// archicadObjects (building.ts) after its frame stages, on the file's read (`file`, the objects): the doors and windows in
@@ -758,7 +760,7 @@ pub(crate) fn objects_stages(
     if let Some(dr) = drafting {
         let Some(placed) = placed_out.as_ref() else { return Err(to_typescript("the drafting with no placed objects stage")) };
         let parts = DraftParts { walls: &stage.walls, slabs: slabs.as_slice(), openings: &openings, objects: objects.as_slice(), object_materials: stream.as_deref().map(|s| s.materials.as_slice()), in_views: &placed.in_views, stamps: &placed.stamps, table: &arch.table };
-        drafted = Some(after_objects(setup, &mut runs, file, dr.input, attributes, &parts, drafting_read.as_ref())?);
+        drafted = Some(after_objects(setup, &mut runs, file, dr.input, attributes, &parts, drafting_read.as_ref(), dr.packed)?);
         // archicadBuilding's notes count the reads' problems (attributes, construction, structure, drafting, library parts)
         let drafting_problems = drafting_read.as_ref().map(|d| d.get("problems").clone()).unwrap_or(Value::Undefined);
         problems = Value::Arr(vec![attributes.get("problems").clone(), construction.get("problems").clone(), arch.structure.get("problems").clone(), drafting_problems, lp.get("problems").clone()]);

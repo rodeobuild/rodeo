@@ -341,17 +341,13 @@ fn pack_fills(b: FillsB) -> Fills {
     Fills { points: b.points, contour_starts, fill_contours, pens: b.pens, rgb: b.rgb }
 }
 
-/// Fill k's contours as x, y pairs, the outline first (fillContours); none when the fill isn't there.
-pub fn fill_contours(fills: &Fills, k: usize) -> Vec<Vec<f64>> {
-    let mut out = Vec::new();
-    let (Some(&first), Some(&last)) = (fills.fill_contours.get(k), fills.fill_contours.get(k + 1)) else {
-        return out;
+/// Fill k's contours as x, y pairs in the fills' points, the outline first (fillContours); none when the fill isn't there.
+pub fn fill_contours(fills: &Fills, k: usize) -> impl Iterator<Item = &[f64]> {
+    let (first, last) = match (fills.fill_contours.get(k), fills.fill_contours.get(k + 1)) {
+        (Some(&first), Some(&last)) => (first as usize, last as usize),
+        _ => (0, 0),
     };
-    for c in first as usize..last as usize {
-        let (a, b) = (fills.contour_starts[c] as usize, fills.contour_starts[c + 1] as usize);
-        out.push(fills.points[2 * a..2 * b].to_vec());
-    }
-    out
+    (first..last).map(|c| &fills.points[2 * fills.contour_starts[c] as usize..2 * fills.contour_starts[c + 1] as usize])
 }
 
 /// A drawing (geometry.ts's ViewDrawing), with the TypeScript's fields.
@@ -422,12 +418,24 @@ impl Drawing {
 
 /// One VirtSy object's drawing (readDrawing). `view_kinds` maps a view's GUID to its kind; None when no kinds are given.
 pub fn read_drawing(id: String, d: &[u8], view_kinds: Option<&HashMap<Guid, String>>) -> R<Drawing> {
+    match read_drawing_in(id, d, view_kinds, |_| true)? {
+        Some(drawing) => Ok(drawing),
+        None => Err("no drawing".to_string()),
+    }
+}
+
+/// read_drawing for a drawing whose view `wanted` takes (its GUID, None when the drawing names none); None for any other,
+/// found from its closing references before its records and fills are read.
+pub fn read_drawing_in(id: String, d: &[u8], view_kinds: Option<&HashMap<Guid, String>>, mut wanted: impl FnMut(Option<&Guid>) -> bool) -> R<Option<Drawing>> {
     let (m, image_len) = find_image(d)?;
     let image_end = m + image_len;
     need(d, m, 125)?;
     let (roles, roles_at) = read_roles(d)?;
     if roles_at < image_end {
         return Err("references inside the vector image".to_string());
+    }
+    if !wanted(roles.get(&ROLE_VIEW)) {
+        return Ok(None);
     }
     let (origin, frame) = read_placement(d, image_end, roles_at, placement_layout(d))?;
     let (ox, oy) = origin;
@@ -599,7 +607,7 @@ pub fn read_drawing(id: String, d: &[u8], view_kinds: Option<&HashMap<Guid, Stri
         _ => None,
     };
     let holder = roles.get(&ROLE_HOLDER).or_else(|| roles.get(&ROLE_IE_HOLDER)).copied();
-    Ok(Drawing {
+    Ok(Some(Drawing {
         id,
         element: roles.get(&ROLE_ELEMENT).map(guid_text),
         view: view.as_ref().map(guid_text),
@@ -620,7 +628,7 @@ pub fn read_drawing(id: String, d: &[u8], view_kinds: Option<&HashMap<Guid, Stri
         hotspots,
         frame,
         texts,
-    })
+    }))
 }
 
 /// readGeometry(objects): every element's drawings in a file's VirtSy objects, with the kinds of their views. The
@@ -703,7 +711,7 @@ pub fn fill_contours_value(input: &Value) -> R<Value> {
     if !(k >= 0.0 && k.fract() == 0.0) {
         return Ok(Value::Arr(Vec::new()));
     }
-    Ok(Value::Arr(fill_contours(&drawing.fills, k as usize).into_iter().map(Value::F64s).collect()))
+    Ok(Value::Arr(fill_contours(&drawing.fills, k as usize).map(|c| Value::F64s(c.to_vec())).collect()))
 }
 
 /// Probes 130 to 133: findImage([bytes]), readRoles([bytes]), arcEdge([x1, y1, x2, y2, angle]) and

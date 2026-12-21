@@ -987,7 +987,7 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
     // the attributes move into the objects' read (setup_input is not read again): no copy of the whole attributes tree; the
     // drafting (probe 350) reads them from the objects' read, with the walls and slabs (DraftingIn)
     let attributes = take_field(&mut setup_input, "attributes");
-    let drafting_in = if drafting { Some(DraftingIn { input }) } else { None };
+    let drafting_in = if drafting { Some(DraftingIn { input, packed: whole }) } else { None };
     // the whole model's answer written as it is made (value.rs's Writer, the same bytes as to_bytes of the Value it was): its
     // walls now, then its objects as the stages make them, each dropped once written (the placed objects are most of the
     // answer, which as Values took about five times its bytes), then the rest in WHOLE_KEYS's order
