@@ -49,10 +49,22 @@ the absolute times moved by up to 2x between runs, so a gap under 15% is read as
   the 3-dab move's time), the bridge's copies of the input and the answer, and the cover built per stroke. Measured per move: a
   tiny window (dabs 2 px apart) costs about 8 µs in the module against 5 in TypeScript; three dabs over a 42 × 42 window cost about
   60 µs against 14 (the gap is the window's copies). The same held start picture and cover would close most of it. Not closed.
-- Colour modes, bitmap diffusion (`mode.rs` op 3601 with kind 2, Floyd–Steinberg on a Float32 luminosity plane):
-  TypeScript 48.1 against 60.7 ms in one run (37.8 against 45.5 in an earlier run) at 2048 × 2048. The kernel now stores the
-  grey without the clamp; the rest is per-pixel work with a data-dependent branch and the copies of two 16 MB pictures in and
-  one out, not profiled further.
+  Measured 2026-12-21 (a bench of `pencilDabs` against `pencilDabsTs` on a 2,048² stroke, 2,000 moves of three dabs, best of
+  five, the dabs spread 20 px so the window is about 52 × 52): TypeScript 16.9 µs, module 26.5 µs (a 2 px spacing, the window
+  about 20 × 20: TypeScript 16.6, module 13.9). The gap of about 9.6 µs is the window copies: `cutOf` of the raster, the start
+  picture and the cover (1.9, 1.9 and 3.5 µs), `putOf` of the raster and the cover, and the answer's bytes. Each copy is a
+  row-by-row `set`, bandwidth-bound, so an element loop is no faster. Next lever (not done here): hold the start picture,
+  which is cloned once per stroke (`paint/tool.ts`, `before: cloneRaster(raster)`) and only read, so it can be keyed by its
+  object; the cover cannot be held, because the TypeScript fallbacks and putBatch write it in place.
+- Paint modes, whole drag window: the same copies as above, one call per drag, not re-measured this pass. The held start
+  picture is the lever named above; not built this pass.
+- Colour modes, bitmap diffusion (`mode.rs` op 3601 with kind 2, Floyd–Steinberg on a Float32 luminosity plane): measured
+  2026-12-21 (`modeWasm.check.ts`, 2,048²): TypeScript 38.7 to 40.5 ms, module 45.3 ms (about 12% over; the check's own
+  run before: 38.7 against 45.3). Tried this pass and reverted (no gain, measured the same way): the error carried in a register
+  to the right neighbour, the rows split so no bounds test runs, and a greys-only answer (op 3604) that the TypeScript writes
+  into the destination (48.9 to 53.9 ms, slower: the JavaScript write loop). A bench with threshold (op 3601 kind 0, a trivial
+  loop) shows the bridge floor of this call is 14 to 30 ms (two 16 MB pictures in, one out, and the take), so most of the
+  module's time is the crossing, not the Floyd–Steinberg loop. Open: about 12% over.
 
 ## Notes
 

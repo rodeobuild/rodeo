@@ -29,8 +29,14 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
 
 ## Weak points
 
-- Physical sky, 512 columns: 46 ms in the module against 32 in TypeScript. Not worked on 2026-12-21 (astro, module 5): the sky's
-  trig goes through the bit-exact js:: helpers, which is the likely cost; not profiled. Left alone on purpose (the lead's brief).
+- Physical sky, 512 columns (astro, module 5, sky.rs op 501): 2026-12-21, `skyWasm.check.ts` timing, best of five: before 48.2 ms
+  in the module against 35.1 in TypeScript; now 41.3 against 32.3 (1,628 cases, 0 failures). The sky's extinction depends on
+  the height alone, so each row of texels (one theta) now takes its acos, pow and three exps once (`extinction` in sky.rs,
+  the same operations in the same order). What is left is per texel and cannot be hoisted without changing a bit: 11 pow
+  calls (the Preetham phases and the three channels' inscatter and radiance), each an engine import (js::pow) that the
+  TypeScript makes directly (about 720,000 host calls a frame; the gap is that crossing, not profiled further). About 28% over
+  the TypeScript, so still open; the only way down is a pure-Rust pow that matches V8's bit for bit, which the bit-exact rule
+  does not allow here.
 - gatherCorners (geom 3102) on 200,000 corners with UVs: 2026-12-21, best of nine warm, TypeScript 1.11 ms, module 1.98 ms
   (was 2.14 ms: the lists are now read in place, and the loop runs on the typed slices, not an enum match per element). A call
   that gathers no corners costs 0.10 ms, so copying the attribute arrays in is small; the rest, about 0.9 ms, is the 2 MB answer
