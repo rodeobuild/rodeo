@@ -14,7 +14,11 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 
 ## Items
 
-- [ ] ⬜ **Image effects** — `web/src/app/imageAdjust.ts` — — — — applyEffects, tone, boxPass, blurred, sharpen, soften: per-pixel loops on each slider change; ~150 lines
+- [x] ✅ **Image effects** — `web/src/app/imageAdjust.ts` — psd op 11 (applyEffects) — `web/packages/psd/src/imageEffectsWasm.check.ts` — applyEffects, tone, boxPass, blurred, sharpen and soften in `web/packages/psd/src/imageEffects.ts` (TS body `applyEffectsTs`) and `psd/rust/src/image_effects.rs`; one call per slider change, the result copied back into the picture; isPlain and needsAlpha go with them; 360 made-up pictures and 32 single-effect cases, 0 differences, nothing handed over. Auto-Level stays in `imageAdjust.ts` (see the new line below)
+- [ ] ⬜ **PNG colour quantise** — `web/src/app/pngQuantise.ts` — — — — quantise: per-pixel palette reduction on PNG export and compress; ~110 lines
+- [ ] ⬜ **Compress images transparency scans** — `web/src/app/compressImages.ts` — — — — hasClear, mayBeClear scan pixels; each compress run
+- [ ] ⬜ **Auto-Level** — `web/src/app/imageAdjust.ts` — — — — autoLevel: one histogram pass over the picture each time Auto-Level is clicked; a few dozen lines, kept TypeScript (one call per click)
+- [ ] ⬜ **PNG row filter** — `web/src/app/pngQuantise.ts` indexedPng — — — — per-pixel choice of the Up or no filter for each row of indices on every indexed PNG write; the deflate is the browser's CompressionStream and stays there
 - [ ] ⬜ **PNG colour quantise** — `web/src/app/pngQuantise.ts` — — — — quantise: per-pixel palette reduction on PNG export and compress; ~110 lines
 - [ ] ⬜ **Compress images transparency scans** — `web/src/app/compressImages.ts` — — — — hasClear, mayBeClear scan pixels; each compress run
 - [x] ✅ **Roof creation** — `web/src/app/createRoof.ts` — building roofShapes (1–10), wallPolys 453 — `web/packages/building/src/roofBuildWasm.check.ts` — buildRoof's solid-face builder is now roof shape op 10 (`web/packages/building/rust/src/roof_shape.rs`), one call per follow of the roof spec; setup parsing stays with the [building ledger](building.md) Roofs line
@@ -39,6 +43,12 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 
 ## Weak points
 
+- Image effects (psd op 11), 4096 × 4096, warm, median of three, TypeScript against the module: colour set 691 against 680 ms,
+  blur 3,475 against 2,671, every effect 4,180 against 3,327; 512 × 512: 11.3 against 10.4, 25.2 against 17.7, 36.6 against 27.8.
+  The colour set is level because the glue copies the 64 MB picture three times (in, out, and back into the picture), about what
+  the arithmetic saves. A fresh instance's first colour call is slower (309 against 266 ms on 4096 square, Node). The blur's
+  per-store clamp was a branchy ToUint8Clamp at first (the 512 blur at 28 ms against 23 in TypeScript, warm); WebAssembly's
+  round-to-even instruction (`round_ties_even`) made it 18 against 22 ms, so keep that form.
 - Calculators, per call: beltCenter 245 ns against 282 in TypeScript, chainCenter 8 ns against 311, solveTriangle (sss)
   94 ns against 978 (the crossing on a one-off dialog sum).
 - Simple beam, solveBeam (fixed-point, 20,000 steps): TypeScript 370 ms, module 149 ms. Faster; the Rust loop is not yet
