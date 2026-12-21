@@ -7,7 +7,7 @@
 //! 3507 pathLength, 3508 centroid, 3509 offsetRing, 3510 cleanRing, 3511 ringArea. kit.ts's earcut for a polygon
 //! with holes is rodeo_format::earcut (the same triangles, in the same order).
 
-use crate::kit::{swept, turned_about, Face, P, P3};
+use crate::kit::{swept_flat, turned_about, Face, P, P3};
 use rodeo_format::{Obj, Value};
 use rodeo_format::js;
 
@@ -318,6 +318,32 @@ fn split<T: Copy>(flat: &[T], lens: &[f64]) -> Result<Vec<Vec<T>>, String> {
     Ok(out)
 }
 
+/// The fast lane (lib.rs `fast`), swept (op 3) on numbers only: the path's point count, its x y z, the section's corner
+/// count, then its across up pairs. The answer: the face count, each face's corner count, then every coordinate (the
+/// faces as swept gives them). false for another op or an input that is not that shape.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    if own != 3 {
+        return false;
+    }
+    let Some(&np) = input.first() else { return false };
+    if !(np >= 0.0 && np.fract() == 0.0) || input.len() < 2 + 3 * np as usize {
+        return false;
+    }
+    let np = np as usize;
+    let mc = input[1 + 3 * np];
+    if !(mc >= 0.0 && mc.fract() == 0.0) || input.len() != 2 + 3 * np + 2 * mc as usize {
+        return false;
+    }
+    let path: Vec<P3> = input[1..1 + 3 * np].chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let section: Vec<(f64, f64)> = input[2 + 3 * np..].chunks_exact(2).map(|c| (c[0], c[1])).collect();
+    let (mut lens, mut coords) = (Vec::new(), Vec::new());
+    swept_flat(&path, &section, &mut lens, &mut coords);
+    out.push(lens.len() as f64);
+    out.extend_from_slice(&lens);
+    out.extend_from_slice(&coords);
+    true
+}
+
 /// kit.ts's kit solids and rings, one operation each (module 35).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
@@ -338,7 +364,9 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         3 => {
             let path: Vec<P3> = nums_at(input, 0)?.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
             let section: Vec<(f64, f64)> = nums_at(input, 1)?.chunks_exact(2).map(|c| (c[0], c[1])).collect();
-            Ok(faces_value(&swept(&path, &section)))
+            let (mut lens, mut coords) = (Vec::new(), Vec::new());
+            swept_flat(&path, &section, &mut lens, &mut coords);
+            Ok(Value::from(Obj::new().set("lens", Value::Nums(lens)).set("coords", Value::F64s(coords))))
         }
         // turned(faces: lens, coords; [deg, about x, about y])
         4 => {

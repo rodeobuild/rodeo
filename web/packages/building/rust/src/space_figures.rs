@@ -103,24 +103,86 @@ fn label_point(handle: &[f64], flat: &[f64]) -> Result<Value, String> {
     Ok(Value::from(Obj::new().set("x", at.x).set("y", at.y)))
 }
 
+/// The fast lane's flat ring helpers: the same arithmetic in the same order as the P versions above, read straight from the
+/// input's x, y pairs (no Vec of corners made per call).
+fn flat_signed_area(f: &[f64]) -> f64 {
+    let n = f.len() / 2;
+    let mut a = 0.0;
+    for i in 0..n {
+        let j = if i + 1 == n { 0 } else { i + 1 };
+        let (px, py, qx, qy) = (f[2 * i], f[2 * i + 1], f[2 * j], f[2 * j + 1]);
+        a = a + px * qy - qx * py;
+    }
+    a / 2.0
+}
+
+fn flat_inside(px: f64, py: f64, f: &[f64]) -> bool {
+    let n = f.len() / 2;
+    let mut inside = false;
+    for i in 0..n {
+        let j = if i == 0 { n - 1 } else { i - 1 };
+        let (ax, ay, bx, by) = (f[2 * i], f[2 * i + 1], f[2 * j], f[2 * j + 1]);
+        if (ay > py) != (by > py) && px < ((bx - ax) * (py - ay)) / (by - ay) + ax {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+fn flat_centroid(f: &[f64]) -> (f64, f64) {
+    let a = flat_signed_area(f);
+    if a.abs() < 1e-9 {
+        return if f.is_empty() { (0.0, 0.0) } else { (f[0], f[1]) };
+    }
+    let n = f.len() / 2;
+    let (mut cx, mut cy) = (0.0, 0.0);
+    for i in 0..n {
+        let j = if i + 1 == n { 0 } else { i + 1 };
+        let (px, py, qx, qy) = (f[2 * i], f[2 * i + 1], f[2 * j], f[2 * j + 1]);
+        let cross = px * qy - qx * py;
+        cx += (px + qx) * cross;
+        cy += (py + qy) * cross;
+    }
+    (cx / (6.0 * a), cy / (6.0 * a))
+}
+
+/// roomFigures' four numbers on the flat ring (the same as room_figures_nums).
+fn room_figures_flat(f: &[f64]) -> [f64; 4] {
+    let n = f.len() / 2;
+    let mut perimeter = 0.0;
+    for i in 0..n {
+        let j = if i + 1 == n { 0 } else { i + 1 };
+        perimeter = perimeter + js::hypot(&[f[2 * j] - f[2 * i], f[2 * j + 1] - f[2 * i + 1]]);
+    }
+    let (mut xmax, mut xmin, mut ymax, mut ymin) = (f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY);
+    for i in 0..n {
+        xmax = js::max(xmax, f[2 * i]);
+        xmin = js::min(xmin, f[2 * i]);
+        ymax = js::max(ymax, f[2 * i + 1]);
+        ymin = js::min(ymin, f[2 * i + 1]);
+    }
+    let across = xmax - xmin;
+    let up = ymax - ymin;
+    [flat_signed_area(f).abs(), perimeter, js::max(across, up), js::min(across, up)]
+}
+
 /// The fast lane: roomFigures (op 1) on the flat ring, labelPoint (op 2) on [handle x, handle y, the flat ring...].
 pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
     match own {
-        1 => match points(input) {
-            Ok(ring) => {
-                out.extend_from_slice(&room_figures_nums(&ring));
-                true
-            }
-            Err(_) => false,
-        },
-        2 if input.len() >= 2 => match points(&input[2..]) {
-            Ok(ring) => {
-                let at = label_point_xy(P { x: input[0], y: input[1] }, &ring);
-                out.extend_from_slice(&[at.x, at.y]);
-                true
-            }
-            Err(_) => false,
-        },
+        1 if input.len() % 2 == 0 => {
+            out.extend_from_slice(&room_figures_flat(input));
+            true
+        }
+        2 if input.len() >= 2 && input.len() % 2 == 0 => {
+            let ring = &input[2..];
+            let (x, y) = if (input[0] != 0.0 || input[1] != 0.0) && flat_inside(input[0], input[1], ring) {
+                (input[0], input[1])
+            } else {
+                flat_centroid(ring)
+            };
+            out.extend_from_slice(&[x, y]);
+            true
+        }
         _ => false,
     }
 }

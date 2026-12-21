@@ -165,44 +165,40 @@ export function beamNumbers(i: BeamInput): Float64Array {
   return a;
 }
 
-/** The module's answer (op 3901), as the wire gives it. */
-interface WireBeam {
-  readonly parts: ArrayLike<number>;
-  readonly faceLens: ArrayLike<number>;
-  readonly coords: ArrayLike<number>;
-  readonly volume: number;
-  readonly kg: number;
-}
-
-/** The beam's geometry from the module's answer; the plan is the TypeScript's. */
-function beamFromWire(w: WireBeam, i: BeamInput): BeamGeometry {
-  const coords = w.coords;
-  const lens = w.faceLens;
+/** The beam's geometry from the module's answer on the fast lane, flat: the total volume, the weight, the piece count; each piece's role, material and face count; every face's corner count; every coordinate (rust/src/beam.rs fast). The plan is the TypeScript's. */
+function beamFromFlat(f: Float64Array, i: BeamInput): BeamGeometry {
+  const totalVolume = f[0]!;
+  const kg = f[1]!;
+  const n = f[2]!;
   const mats = [i.material, "Steel"];
-  const solids: SolidPart[] = [];
+  let faceCount = 0;
+  for (let k = 0; k < n; k++) faceCount += f[5 + 3 * k]!;
+  const lensAt = 3 + 3 * n;
+  let at = lensAt + faceCount;
   let face = 0;
-  let at = 0;
-  for (let k = 0; k < w.parts.length; k += 3) {
+  const solids: SolidPart[] = [];
+  for (let k = 0; k < n; k++) {
     const faces: Face[] = [];
-    for (let j = 0; j < w.parts[k + 2]; j++) {
-      const len = lens[face++];
-      faces.push(faceAt(coords, at, len));
+    const nf = f[5 + 3 * k]!;
+    for (let j = 0; j < nf; j++) {
+      const len = f[lensAt + face++]!;
+      faces.push(faceAt(f, at, len));
       at += len;
     }
-    solids.push({ role: BEAM_ROLES[w.parts[k]], material: mats[w.parts[k + 1]], faces });
+    solids.push({ role: BEAM_ROLES[f[3 + 3 * k]!], material: mats[f[4 + 3 * k]!], faces });
   }
-  return { plan: planOf(i), solids, volume: w.volume, kg: w.kg };
+  return { plan: planOf(i), solids, volume: totalVolume, kg };
 }
 
-/** A beam's geometry: building.wasm's op 3901 when it is in use, else (or when it hands the beam over) beamGeometryTs. */
+/** A beam's geometry: building.wasm's op 3901 on the fast lane when it is in use, else (or when it hands the beam over) beamGeometryTs. */
 export function beamGeometry(i: BeamInput): BeamGeometry {
   if (!wasm.inUse()) return beamGeometryTs(i);
-  const out = wasm.call(3901, [beamNumbers(i)]);
+  const out = wasm.fast(3901, beamNumbers(i));
   if (out === NO_WASM) return beamGeometryTs(i);
-  return beamFromWire(out as WireBeam, i);
+  return beamFromFlat(out, i);
 }
 
 /** The module's beam, strictly: throws where the module would hand the beam to the TypeScript (for the check). */
 export function beamGeometryWasm(i: BeamInput): BeamGeometry {
-  return beamFromWire(wasm.strict(3901, [beamNumbers(i)]) as WireBeam, i);
+  return beamFromFlat(wasm.fast(3901, beamNumbers(i), true) as Float64Array, i);
 }

@@ -126,6 +126,9 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
     match op / 100 {
         8 => grid_line::fast(op % 100, input, out),
         41 => space_figures::fast(op % 100, input, out),
+        35 => kit_ops::fast(op % 100, input, out),
+        37 => column::fast(op % 100, input, out),
+        39 => beam::fast(op % 100, input, out),
         42 => write_shapes::fast(op % 100, input, out),
         _ => false,
     }
