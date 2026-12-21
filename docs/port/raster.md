@@ -15,7 +15,7 @@ distort, other), then the selection and retouch tools.
 ## Items
 
 - [x] ✅ **Blur filters** — `web/src/app/raster/filters/blur.ts` — raster ops 3001 to 3005 (module 30, `rust/src/filters_blur.rs`; Average, Motion, Radial, edge-aware Smart and Surface Blur, Edge Only and Overlay Edge) — `web/packages/raster/src/filters/blurWasm.check.ts` — 1,005 cases, 0 differences; 2048 × 2048: average 24 → 16 ms, motion 4612 → 2316, radial 2023 → 1089, edge-aware 3050 → 4981 (r 3) and 3649 → 5818 (r 100), edge map 133 → 59 ms
-- [ ] ⬜ **Noise filters** — `web/src/app/raster/filters/noise.ts` — — — — per-pixel; 227 lines
+- [x] ✅ **Noise filters** — `web/src/app/raster/filters/noise.ts` — raster ops 3101 to 3105 (module 31, `rust/src/filters_noise.rs`; median, despeckle, dust, add noise, reduce noise) — `web/packages/raster/src/filters/noiseWasm.check.ts` — 1,003 cases, 0 differences; 2048 × 2048: median r 4 2319 → 1494 ms, despeckle 1813 → 837, dust 1979 → 1262, add noise 272 → 246, reduce noise 1984 → 3208 (slower, see Weak points)
 - [ ] ⬜ **Pixelate filters** — `web/src/app/raster/filters/pixelate.ts` — — — — per-pixel and per-cell; 364 lines
 - [ ] ⬜ **Stylize filters** — `web/src/app/raster/filters/stylize.ts` — — — — per-pixel; 355 lines
 - [ ] ⬜ **Distort filters** — `web/src/app/raster/filters/distort.ts` — — — — per-pixel resampling; 287 lines
@@ -33,6 +33,9 @@ distort, other), then the selection and retouch tools.
   2048 × 2048 at radius 3 1.6 times (4981 ms against 3050) and at radius 100 1.6 times (5818 against 3649). Cause not yet
   profiled: the inner loop calls `js::max` (NaN-aware) on four differences and takes `clamp_int` indexes with `as usize`
   per neighbour. Parity first: left as it is; next, a native profile and a `f64::max` version that keeps NaN behaviour.
+- Noise, reduce noise (`reduceNoise`, op 3105): the module is 1.6 times slower (3208 ms against 1984 at 2048 × 2048).
+  Likely cause: `js::exp` is an engine call for each of the 50 bilateral weights per pixel. Next: the 25 spatial weights
+  (`exp(-(i²+j²)/8)`) as a table computed once (the same values), and the range weights in a native profile.
 
 ## Notes
 
