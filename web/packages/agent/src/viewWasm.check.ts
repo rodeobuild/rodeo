@@ -8,7 +8,7 @@
 
 import { readFileSync } from "node:fs";
 import { differ, NO_WASM } from "@rodeo.build/format";
-import { linesIn, linesInTs } from "./view.ts";
+import { gridPairsIn, gridPairsTs, linesIn, linesInTs } from "./view.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -85,6 +85,12 @@ for (const v of views) {
   if (d) check(false, `view ${JSON.stringify(v)}: ${d}`);
   const dr = differ(asPairs(want), asPairs(linesIn(x0, y0, x1, y1, step)));
   if (dr) check(false, `routed view ${JSON.stringify(v)}: ${dr}`);
+  // the flat pairs the caller reads (gridPairsIn), against the TypeScript's flat pairs, number for number
+  const flatWant = gridPairsTs(x0, y0, x1, y1, step);
+  const flatGot = gridPairsIn(x0, y0, x1, y1, step);
+  let flatDiff = flatWant.length === flatGot.length ? "" : `${flatWant.length} numbers against ${flatGot.length}`;
+  for (let i = 0; !flatDiff && i < flatWant.length; i++) if (!Object.is(flatWant[i], flatGot[i])) flatDiff = `number ${i}: ${flatWant[i]} against ${flatGot[i]}`;
+  if (flatDiff) check(false, `flat view ${JSON.stringify(v)}: ${flatDiff}`);
 }
 check(failures === 0, `${rounds} views (${EDGE_VIEWS.length} edge cases): ${compared} compared through the module, ${handed} handed back, 0 differences`);
 // a view with no lines in it: both bodies answer none
@@ -105,6 +111,18 @@ check(failures === 0, `${rounds} views (${EDGE_VIEWS.length} edge cases): ${comp
     wasmBest = Math.min(wasmBest, performance.now() - t0);
   }
   console.log(`     4096 px view at step 10 (${linesInTs(0, 0, 4096, 4096, 10).length} lines): TypeScript ${tsBest.toFixed(3)} ms, module (routed) ${wasmBest.toFixed(3)} ms (warm, best of 3)`);
+  // the flat pairs the caller reads (gridPairsIn), the same view
+  let flatTs = Infinity;
+  let flatWasm = Infinity;
+  for (let rep = 0; rep < 3; rep++) {
+    let t0 = performance.now();
+    gridPairsTs(0, 0, 4096, 4096, 10);
+    flatTs = Math.min(flatTs, performance.now() - t0);
+    t0 = performance.now();
+    gridPairsIn(0, 0, 4096, 4096, 10);
+    flatWasm = Math.min(flatWasm, performance.now() - t0);
+  }
+  console.log(`     4096 px view at step 10, flat pairs the caller reads: TypeScript ${flatTs.toFixed(3)} ms, module (routed) ${flatWasm.toFixed(3)} ms (warm, best of 3)`);
 }
 if (failures) {
   console.log(`${failures} failed`);

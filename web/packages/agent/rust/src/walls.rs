@@ -97,14 +97,15 @@ impl<'a> Cur<'a> {
         }
         let units = self.v.get(self.at..self.at + n)?;
         self.at += n;
-        let mut u16s = Vec::with_capacity(n);
-        for &x in units {
-            if x < 0.0 || x > 65535.0 || x.fract() != 0.0 {
-                return None;
-            }
-            u16s.push(x as u16);
+        if units.iter().any(|&x| x < 0.0 || x > 65535.0 || x.fract() != 0.0) {
+            return None;
         }
-        Some(Some(String::from_utf16(&u16s).ok()?))
+        // the same text as String::from_utf16 (a lone surrogate is None), with one String made
+        let mut s = String::with_capacity(n);
+        for r in char::decode_utf16(units.iter().map(|&x| x as u16)) {
+            s.push(r.ok()?);
+        }
+        Some(Some(s))
     }
 
     /// Whether every number was read.
@@ -141,7 +142,7 @@ impl std::hash::Hasher for Fx {
 /// The strings a flat answer names by index into this list rather than its own table (written as -(index + 1), so a
 /// string is never written twice): the categories, the names and pieces of parts, and the fields read. build.ts's
 /// FLAT_VOCAB is the same list in the same order (the checks compare the answers, so a difference shows).
-pub(crate) const VOCAB: [&str; 91] = [
+pub(crate) const VOCAB: [&str; 114] = [
     "Walls",
     "Floors",
     "Windows",
@@ -233,6 +234,29 @@ pub(crate) const VOCAB: [&str; 91] = [
     "going",
     "landing",
     "name",
+    " step ",
+    "Paving",
+    "Ground",
+    "Lawn",
+    "Planting bed",
+    "Water",
+    "Gravel",
+    "Path",
+    "Patio",
+    "Driveway",
+    "Decking",
+    "#bdb5a6",
+    "#cfc8bb",
+    "#8c9a64",
+    "#6f9a3c",
+    "#5b4633",
+    "#4f7f99",
+    "#c9bfa6",
+    "#b9ab92",
+    "#a8957d",
+    "#3d3d3f",
+    "#8a6a48",
+    "#9a948a",
 ];
 
 fn vocab_index(s: &str) -> Option<usize> {
@@ -245,24 +269,50 @@ fn vocab_index(s: &str) -> Option<usize> {
 /// looks up several strings and a search through the list cost more than the hash.
 struct Tab {
     list: Vec<Cow<'static, str>>,
-    at: HashMap<Cow<'static, str>, usize, std::hash::BuildHasherDefault<Fx>>,
+    /// each string's index, kept once the list is longer than TAB_SMALL: a short list is searched (no map is made, and a
+    /// search costs less than a hash), so an element with a few strings makes no hash table
+    at: Option<HashMap<Cow<'static, str>, usize, std::hash::BuildHasherDefault<Fx>>>,
     /// the last index found for each compile-time string, by its address and length (direct-mapped): a static string's
     /// address and text never change, so a hit is the same index as a lookup would give
     recent: [(usize, usize, f64); 32],
 }
 
+/// The table's length above which its strings are also kept in a map (below it, a search of the list).
+const TAB_SMALL: usize = 16;
+
 impl Tab {
+    /// the index of s in the table, if it is there
+    fn find(&self, s: &str) -> Option<usize> {
+        match &self.at {
+            Some(m) => m.get(s).copied(),
+            None => self.list.iter().position(|x| x.as_ref() == s),
+        }
+    }
+
     fn push(&mut self, s: Cow<'static, str>) -> usize {
         let i = self.list.len();
-        self.at.insert(s.clone(), i);
+        if let Some(m) = &mut self.at {
+            m.insert(s.clone(), i);
+        }
         self.list.push(s);
+        if self.at.is_none() && self.list.len() > TAB_SMALL {
+            let mut m: HashMap<Cow<'static, str>, usize, std::hash::BuildHasherDefault<Fx>> = HashMap::default();
+            for (k, x) in self.list.iter().enumerate() {
+                m.insert(x.clone(), k);
+            }
+            self.at = Some(m);
+        }
         i
     }
 
-    /// the index of s, adding it (copied) if it is new
+    /// the index of s, adding it (copied) if it is new; a string of the vocabulary is its negative index, as the TypeScript
+    /// reads it (FLAT_VOCAB), so it is never written into the table
     fn idx(&mut self, s: &str) -> f64 {
-        match self.at.get(s) {
-            Some(&i) => i as f64,
+        if let Some(v) = vocab_index(s) {
+            return -(v as f64) - 1.0;
+        }
+        match self.find(s) {
+            Some(i) => i as f64,
             None => self.push(Cow::Owned(s.to_string())) as f64,
         }
     }
@@ -277,8 +327,8 @@ impl Tab {
         }
         let i = match vocab_index(s) {
             Some(v) => -(v as f64) - 1.0,
-            None => match self.at.get(s) {
-                Some(&i) => i as f64,
+            None => match self.find(s) {
+                Some(i) => i as f64,
                 None => self.push(Cow::Borrowed(s)) as f64,
             },
         };
@@ -339,7 +389,7 @@ impl Em {
     pub(crate) fn new() -> Em {
         let tab = Tab {
             list: Vec::with_capacity(16),
-            at: HashMap::with_capacity_and_hasher(32, std::hash::BuildHasherDefault::<Fx>::default()),
+            at: None,
             recent: [(usize::MAX, 0, 0.0); 32],
         };
         Em { body: Vec::with_capacity(256), nev: 0, tab, slots: 0 }
@@ -378,11 +428,16 @@ impl Em {
 
     /// out.add(category, name, colour, shape, group, opacity).
     pub(crate) fn add(&mut self, cat: &'static str, name: Txt, color: &str, shape: Option<Shape>, group: Option<&Txt>, opacity: Option<f64>) {
+        self.add_ref(cat, &name, color, shape, group, opacity);
+    }
+
+    /// out.add with the name given by reference (a label used by more than one part, not copied for each).
+    pub(crate) fn add_ref(&mut self, cat: &'static str, name: &Txt, color: &str, shape: Option<Shape>, group: Option<&Txt>, opacity: Option<f64>) {
         self.nev += 1;
         self.body.push(3.0);
         let c = self.tab.idx_s(cat);
         self.body.push(c);
-        self.put_txt(&name);
+        self.put_txt(name);
         self.add_rest(color, shape, group, opacity);
     }
 
@@ -400,6 +455,23 @@ impl Em {
         let sf = self.tab.idx_s(suffix);
         self.body.push(0.0);
         self.body.push(sf);
+        self.add_rest(color, shape, group, opacity);
+    }
+
+    /// out.add with the name `label`, then `suffix` and the number `n` (the steps: "Steps step 2"): the label by reference,
+    /// the suffix by its vocabulary index, the number as its digits (a piece of kind 2, the number itself).
+    pub(crate) fn add_numbered(&mut self, cat: &'static str, label: &Txt, suffix: &'static str, n: usize, color: &str, shape: Option<Shape>, group: Option<&Txt>, opacity: Option<f64>) {
+        self.nev += 1;
+        self.body.push(3.0);
+        let c = self.tab.idx_s(cat);
+        self.body.push(c);
+        self.body.push((label.len() + 2) as f64);
+        put_pieces(&mut self.body, &mut self.tab, label);
+        let sf = self.tab.idx_s(suffix);
+        self.body.push(0.0);
+        self.body.push(sf);
+        self.body.push(2.0);
+        self.body.push(n as f64);
         self.add_rest(color, shape, group, opacity);
     }
 
@@ -433,18 +505,25 @@ impl Em {
 
     /// The answer: the fields read (`used`) and these events, in the flat layout above.
     pub(crate) fn flat(&mut self, used: &[&'static str]) -> Vec<f64> {
-        let mut u: Vec<f64> = Vec::with_capacity(used.len() + 1);
-        u.push(used.len() as f64);
-        for k in used {
-            let i = self.tab.idx_s(k);
-            u.push(i);
-        }
+        // the used keys' indices first (they may add to the table), held on the stack for a usual element
+        let mut small = [0.0f64; 48];
+        let mut large: Vec<f64> = Vec::new();
+        let u: &[f64] = if used.len() <= small.len() {
+            for (j, k) in used.iter().enumerate() {
+                small[j] = self.tab.idx_s(k);
+            }
+            &small[..used.len()]
+        } else {
+            large.extend(used.iter().map(|k| self.tab.idx_s(k)));
+            &large
+        };
         let mut out: Vec<f64> = Vec::with_capacity(self.body.len() + u.len() + 8 * self.tab.list.len() + 2);
         out.push(self.tab.list.len() as f64);
         for s in &self.tab.list {
             put_str(&mut out, s);
         }
-        out.extend(u);
+        out.push(used.len() as f64);
+        out.extend_from_slice(u);
         out.push(self.nev as f64);
         out.extend_from_slice(&self.body);
         out

@@ -5,7 +5,7 @@
 
 import { layerOf, visibleImages } from "../../../app/raster/layerOps.ts";
 import { flattenLayers, type Grid } from "@rodeo.build/raster/imageMath";
-import { linesIn } from "@rodeo.build/agent/view";
+import { gridPairsIn } from "@rodeo.build/agent/view";
 import { resampleRaster } from "@rodeo.build/raster/resample";
 import { gridStep } from "../../../app/raster/scripted.ts";
 import { sampleOnGrid } from "@rodeo.build/raster/select/ops";
@@ -115,11 +115,15 @@ export async function viewOf(a: Args): Promise<ToolOutput> {
     g.font = "11px sans-serif";
     g.textBaseline = "top";
     g.lineWidth = 1;
-    for (const line of linesIn(x0, y0, x1, y1, step)) {
-      const at = line.axis === "x" ? Math.round((line.at - x0) * k) + 0.5 : Math.round((line.at - y0) * k) + 0.5;
+    // the lines as the module's flat pairs (0 for an x line, 1 for a y line, then its position): read in place
+    const lines = gridPairsIn(x0, y0, x1, y1, step);
+    for (let i = 0; i + 1 < lines.length; i += 2) {
+      const isX = lines[i] === 0;
+      const lineAt = lines[i + 1]!;
+      const at = isX ? Math.round((lineAt - x0) * k) + 0.5 : Math.round((lineAt - y0) * k) + 0.5;
       g.strokeStyle = "rgba(0, 150, 220, 0.6)";
       g.beginPath();
-      if (line.axis === "x") {
+      if (isX) {
         g.moveTo(at, 0);
         g.lineTo(at, H);
       } else {
@@ -127,9 +131,9 @@ export async function viewOf(a: Args): Promise<ToolOutput> {
         g.lineTo(W, at);
       }
       g.stroke();
-      const label = String(line.at);
-      const tx = line.axis === "x" ? at + 2 : 2;
-      const ty = line.axis === "x" ? 2 : at + 2;
+      const label = String(lineAt);
+      const tx = isX ? at + 2 : 2;
+      const ty = isX ? 2 : at + 2;
       g.fillStyle = "rgba(255, 255, 255, 0.85)";
       g.fillRect(tx - 1, ty - 1, g.measureText(label).width + 2, 13);
       g.fillStyle = "rgba(0, 90, 150, 0.95)";

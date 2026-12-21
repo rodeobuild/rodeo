@@ -84,7 +84,7 @@ pub(crate) fn slab_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
     let outline = ccw_loop(&poly);
     let mut em = Em::new();
     let label = match name {
-        Some(s) => lit(&s),
+        Some(s) => vec![Pc::S(s)],
         None => em.next(if floor == 1.0 { "Floor" } else { "Slab" }),
     };
     em.add("Floors", label, &color, prism_of(&outline, top - thickness, top), None, None);
@@ -230,25 +230,6 @@ struct StepsSpec {
     color: String,
 }
 
-/// The steps' box name, " step n" (n up to 60), without the formatting machinery.
-fn step_text(n: usize) -> String {
-    let mut digits = [0u8; 20];
-    let mut k = digits.len();
-    let mut v = n;
-    loop {
-        k -= 1;
-        digits[k] = b'0' + (v % 10) as u8;
-        v /= 10;
-        if v == 0 {
-            break;
-        }
-    }
-    let mut s = String::with_capacity(24);
-    s.push_str(" step ");
-    s.push_str(std::str::from_utf8(&digits[k..]).unwrap_or(""));
-    s
-}
-
 /// buildSteps' boxes, one above another, under the label (shared by steps() and steps_fast).
 fn steps_boxes(em: &mut Em, label: &Txt, s: &StepsSpec) {
     let g = em.group(label);
@@ -258,9 +239,7 @@ fn steps_boxes(em: &mut Em, label: &Txt, s: &StepsSpec) {
         let fi = i as f64;
         let deep = if i == s.count - 1 && s.landing > 0.0 { s.landing } else { s.going };
         let shape = fbox(&f, -s.width / 2.0, s.width / 2.0, fi * s.going, fi * s.going + deep, 0.0, (fi + 1.0) * s.rise);
-        let mut name = label.clone();
-        name.push(Pc::S(step_text(i + 1)));
-        em.add("Steps", name, &s.color, shape, Some(&g), None);
+        em.add_numbered("Steps", label, " step ", i + 1, &s.color, shape, Some(&g), None);
     }
 }
 
@@ -306,7 +285,7 @@ pub(crate) fn steps_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
     let Some(color) = color_text(color_in, "#bdb5a6") else { return false };
     let mut em = Em::new();
     let label = match name {
-        Some(s) => lit(&s),
+        Some(s) => vec![Pc::S(s)],
         None => em.next("Steps"),
     };
     let s = StepsSpec { at: P { x: ax, y: ay }, angle, width, count: count as usize, rise, going, base, landing, color };
@@ -321,13 +300,17 @@ pub(crate) fn steps_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
 pub(crate) fn color_text(v: Option<String>, def: &str) -> Option<String> {
     let Some(s) = v else { return Some(def.to_string()) };
     let body = s.strip_prefix('#').filter(|b| (b.len() == 3 || b.len() == 6) && b.chars().all(|c| c.is_ascii_hexdigit()))?;
-    let h = body.to_ascii_lowercase();
-    Some(if h.len() == 3 {
-        let c: Vec<char> = h.chars().collect();
-        format!("#{}{}{}{}{}{}", c[0], c[0], c[1], c[1], c[2], c[2])
-    } else {
-        format!("#{h}")
-    })
+    // one String made: "#abc" doubles each digit, "#aabbcc" is kept, both lower case
+    let mut out = String::with_capacity(7);
+    out.push('#');
+    for c in body.chars() {
+        let c = c.to_ascii_lowercase();
+        out.push(c);
+        if body.len() == 3 {
+            out.push(c);
+        }
+    }
+    Some(out)
 }
 
 /// build.ts's size for two numbers (a width and depth): one number for both, or a list of two; `def` when absent.
@@ -510,11 +493,11 @@ struct Edging {
 /// edging's runs when there is one (shared by surface() and surface_fast).
 fn surface_emit(em: &mut Em, def: &Surf, label: &Txt, top: f64, thickness: f64, color: &str, outline: &[P], sides: &[Vec<P>], edging: Option<&Edging>) {
     let Some(e) = edging else {
-        em.add(def.category, label.clone(), color, prism_of(outline, top - thickness, top), None, def.opacity);
+        em.add_ref(def.category, label, color, prism_of(outline, top - thickness, top), None, def.opacity);
         return;
     };
     let g = em.group(label);
-    em.add(def.category, label.clone(), color, prism_of(outline, top - thickness, top), Some(&g), def.opacity);
+    em.add_ref(def.category, label, color, prism_of(outline, top - thickness, top), Some(&g), def.opacity);
     let lines: Vec<(Vec<P>, bool)> = if sides.is_empty() { vec![(outline.to_vec(), true)] } else { sides.iter().map(|s| (s.clone(), false)).collect() };
     for (path, closed) in lines {
         let (runs, _) = wall_runs(&path, closed, e.width);
@@ -653,19 +636,13 @@ pub(crate) fn surface_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
     };
     let mut em = Em::new();
     let label = match name {
-        Some(s) => lit(&s),
+        Some(s) => vec![Pc::S(s)],
         None => em.next(def.label),
     };
     surface_emit(&mut em, &def, &label, top, thickness, color.as_str(), &outline, &sides, edging.as_ref());
     // the fields read, in the order surface() reads them
-    let mut used: Vec<&'static str> = vec!["top", "thickness", "color"];
-    if shape == 1.0 {
-        used.push("outline");
-    } else {
-        used.extend(["path", "closed", "width"]);
-    }
-    used.push("edging");
-    out.extend(em.flat(&used));
+    let used: &[&'static str] = if shape == 1.0 { &["top", "thickness", "color", "outline", "edging"] } else { &["top", "thickness", "color", "path", "closed", "width", "edging"] };
+    out.extend(em.flat(used));
     true
 }
 
@@ -739,7 +716,7 @@ pub(crate) fn hedge_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
     }
     let mut em = Em::new();
     let label = match name {
-        Some(s) => lit(&s),
+        Some(s) => vec![Pc::S(s)],
         None => em.next("Hedge"),
     };
     let (runs, _) = wall_runs(&path, closed, width);
