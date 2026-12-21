@@ -369,6 +369,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             stream(&input, &mut w, &mut n);
             rodeo_format::wasm::encoded(w.finish())
         }
+        // tree.ts's unfoldTree, treeFaces and treeLines (tree.rs), given the tree as it is
+        58 => tree::unfold_tree(&input),
+        59 => Value::Num(tree::tree_faces(&input)),
+        60 => tree::tree_lines(&input),
         _ => return Err(format!("no operation {op}")),
     })
 }
