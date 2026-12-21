@@ -17,6 +17,7 @@ use crate::drafting::read_drafting;
 use crate::geometry::{fill_contours, read_drawings, Drawing};
 use crate::image_colors::image_file_key;
 use crate::objects::Objects;
+use crate::placed_drawings::{read_placed_drawings, PlacedDrawing};
 use crate::run_of::{object_key, RunOf};
 use crate::gdl_host::{part_in, PartRun};
 use crate::host_read::record_of;
@@ -65,6 +66,10 @@ struct View {
     /// the owning database's GUID (hex) and its kind (the database's kind, as the file's databases give it)
     owner: String,
     kind: String,
+    /// the scale its shapes are drawn at, where a drawing placed on a layout gives one (never a sheet's)
+    scale: Option<f64>,
+    /// the drawings placed on it, a layout, as the answer has them (placed_on_layouts)
+    drawings: Vec<Value>,
 }
 
 /// The views and the plan's drawing of one drafting, as draftingSinks makes them while its loops run.
@@ -77,6 +82,8 @@ struct Sinks {
     names: HashMap<String, String>,
     /// the names views have, each taken once (a second view of one name gets " 2", " 3"…)
     taken: HashSet<String>,
+    /// the scale each view is drawn for, by its owner's GUID (placed_scales)
+    scales: HashMap<String, f64>,
     /// the plan's items, each with its storey first (item_value)
     drawing: Vec<Value>,
 }
@@ -113,7 +120,8 @@ impl Sinks {
                     }
                     self.taken.insert(name.clone());
                     let sheet = kind_text == "layout" || kind_text == "masterLayout";
-                    self.views.push(View { name, sheet, items: Vec::new(), owner: owner.clone(), kind: kind_text.to_string() });
+                    let scale = if sheet { None } else { self.scales.get(&owner).copied() };
+                    self.views.push(View { name, sheet, items: Vec::new(), owner: owner.clone(), kind: kind_text.to_string(), scale, drawings: Vec::new() });
                     let i = self.views.len() - 1;
                     self.by_owner.insert(owner, i);
                     i
@@ -128,7 +136,7 @@ impl Sinks {
         Some(Sink::Plan(storey))
     }
 
-    /// The scale a sink's shapes are drawn at: a plan's, or a view's (1 on a sheet, a layout, else the plan's).
+    /// The scale a sink's shapes are drawn at: a plan's, or a view's (1 on a sheet, a layout, else its own or the plan's).
     fn scale(&self, sink: &Sink) -> f64 {
         match sink {
             Sink::Plan(_) => PLAN_SCALE,
@@ -136,7 +144,7 @@ impl Sinks {
                 if self.views[*i].sheet {
                     1.0
                 } else {
-                    PLAN_SCALE
+                    self.views[*i].scale.unwrap_or(PLAN_SCALE)
                 }
             }
         }
@@ -160,15 +168,24 @@ impl Sinks {
         }
     }
 
-    /// The answer, as archicadDrafting returns it: the views that have items, each with its items, and the plan's drawing (each
+    /// The answer, as archicadDrafting returns it: the views that have items or placed drawings, each with them, and the plan's drawing (each
     /// item with its storey), with the cameras, the textures, `textured` and the materials (their textures set).
     fn answer(self, cameras: Value, textures: Vec<Value>, textured: bool, materials: Value) -> Value {
         // the items are made as they are put (put_all), so the answer takes them as they are
         let views = self
             .views
             .into_iter()
-            .filter(|v| !v.items.is_empty())
-            .map(|v| Value::Obj(Obj::new().set("name", Value::Str(v.name)).set("sheet", Value::Bool(v.sheet)).set("items", Value::Arr(v.items)).0))
+            .filter(|v| !v.items.is_empty() || !v.drawings.is_empty())
+            .map(|v| {
+                let mut o = Obj::new().set("name", Value::Str(v.name)).set("sheet", Value::Bool(v.sheet)).set("items", Value::Arr(v.items));
+                if let Some(s) = v.scale {
+                    o = o.set("scale", s);
+                }
+                if !v.drawings.is_empty() {
+                    o = o.set("drawings", Value::Arr(v.drawings));
+                }
+                Value::Obj(o.0)
+            })
             .collect();
         let drawing = self.drawing;
         let drafting = Obj::new().set("views", Value::Arr(views)).set("drawing", Value::Arr(drawing)).set("cameras", cameras).set("textures", Value::Arr(textures)).set("textured", Value::Bool(textured)).set("materials", materials);
@@ -1233,7 +1250,7 @@ fn title_blocks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, project: &HashM
     for (layout, _, _, master) in &sheets {
         let Some(name) = names.get(layout) else { continue };
         if master.is_some() && !sinks.by_owner.contains_key(layout) {
-            sinks.views.push(View { name: name.clone(), sheet: true, items: Vec::new(), owner: layout.clone(), kind: "layout".to_string() });
+            sinks.views.push(View { name: name.clone(), sheet: true, items: Vec::new(), owner: layout.clone(), kind: "layout".to_string(), scale: None, drawings: Vec::new() });
             sinks.by_owner.insert(layout.clone(), sinks.views.len() - 1);
         }
     }
@@ -1278,6 +1295,158 @@ fn title_blocks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, project: &HashM
     }
 }
 
+/// placedScales: the scale each view is drawn for, that of the first drawing placed of it.
+fn placed_scales(placed: &[PlacedDrawing]) -> HashMap<String, f64> {
+    let mut scales = HashMap::new();
+    for p in placed {
+        if let Some(source) = p.view.as_ref().and_then(|v| v.source.as_ref()) {
+            scales.entry(source.clone()).or_insert(1.0 / p.scale);
+        }
+    }
+    scales
+}
+
+/// PLACEHOLDER: a placed drawing Archicad hasn't drawn yet has a frame of 2 by 2 inches, in metres.
+const PLACEHOLDER: f64 = 0.0508;
+
+/// LEFT_OUT: what a placed drawing left out is called, by its view's kind.
+fn left_out(kind: Option<&str>) -> &'static str {
+    match kind {
+        Some("IESV" | "TOCV") => "schedules and indexes on layouts",
+        Some("PERS" | "AXON") => "3D views on layouts",
+        _ => "placed drawings whose view isn't drawn",
+    }
+}
+
+/// placedOnLayouts, after the title blocks: each layout's view gets the drawings placed on it, its master layout's first, then
+/// its own, each in their drawing order; a layout with drawings alone gets its view here. A drawing whose view isn't drawn is
+/// left out and counted. The views themselves are filtered in Sinks::answer, so a drawing's `view` is counted as they are there.
+fn placed_on_layouts(setup: &mut Setup, sinks: &mut Sinks, d: &Value, attributes: &Value, mut placed: Vec<PlacedDrawing>) -> Result<(), String> {
+    let layers = arr(attributes.get("layers"));
+    let combinations = arr(attributes.get("layerCombinations"));
+    js::sort_by(&mut placed, |a, b| {
+        let x = a.order - b.order;
+        if x != 0.0 {
+            x
+        } else {
+            a.sequence - b.sequence
+        }
+    });
+    // each layout's drawings, in the order the layouts are first met, with the view each shows (None for a story's plan)
+    let mut on: Vec<(String, Vec<(Obj, Option<String>)>)> = Vec::new();
+    for p in placed {
+        let v = p.view.as_ref();
+        let storey = v.and_then(|v| v.floor.as_ref()).and_then(|f| {
+            let key = Value::Str(f.clone());
+            setup.by_floor.iter().find(|(k, _)| key_eq(k, &key)).map(|(_, i)| i.clone())
+        });
+        let drawn = |guid: &String| sinks.by_owner.get(guid).is_some_and(|&i| !sinks.views[i].items.is_empty());
+        let shown = storey.is_some() || v.and_then(|v| v.source.as_ref()).is_some_and(drawn);
+        let (Some(v), Some(owner), Some("layout" | "masterLayout"), true) = (v, p.owner.as_ref(), p.owner_kind, shown) else {
+            setup.skip(left_out(v.map(|v| v.kind.as_str())), 1.0);
+            continue;
+        };
+        // the last combination of the name, and the last layer of an index, as a Map keeps them
+        let combination = js::string_from_utf16(&v.layer_combination);
+        let hidden = combinations.iter().rev().find(|c| key_eq(c.get("name"), &combination)).map(|c| {
+            arr(c.get("layers"))
+                .iter()
+                .filter(|l| truthy(l.get("hidden")))
+                .filter_map(|l| layers.iter().rposition(|x| key_eq(x.get("index"), l.get("layer"))).map(|i| Value::Num(i as f64)))
+                .collect::<Vec<Value>>()
+        });
+        let name = js::string_from_utf16(if p.name.is_empty() { &v.name } else { &p.name });
+        let shows = if storey.is_some() { None } else { v.source.clone() };
+        let owner = owner.clone();
+        let mut o = Obj::new().set("name", name).set("category", setup.category_of(&Value::Num(p.layer))?);
+        if let Some(s) = storey {
+            o = o.set("storey", s);
+        }
+        o = placed_frame(o, p);
+        if let Some(h) = hidden {
+            o = o.set("hidden", Value::Arr(h));
+        }
+        match on.iter_mut().find(|(k, _)| *k == owner) {
+            Some((_, list)) => list.push((o, shows)),
+            None => on.push((owner, vec![(o, shows)])),
+        }
+    }
+    for (owner, _) in &on {
+        if !sinks.by_owner.contains_key(owner) {
+            let kind = match d.get("databases") {
+                Value::Map(entries) => entries.iter().find(|(k, _)| k.as_str() == Some(owner)).and_then(|(_, v)| v.as_str()).unwrap_or(""),
+                _ => "",
+            };
+            let name = sinks.names.get(owner).cloned().unwrap_or_else(|| view_name(kind).to_string());
+            sinks.views.push(View { name, sheet: true, items: Vec::new(), owner: owner.clone(), kind: kind.to_string(), scale: None, drawings: Vec::new() });
+            sinks.by_owner.insert(owner.clone(), sinks.views.len() - 1);
+        }
+    }
+    let drawings_of = |owner: &str| -> Vec<&(Obj, Option<String>)> {
+        let master = match d.get("sheets") {
+            Value::Map(entries) => entries.iter().find(|(k, _)| k.as_str() == Some(owner)).and_then(|(_, s)| s.get("master").as_str()).unwrap_or(""),
+            _ => "",
+        };
+        [master, owner].iter().filter_map(|k| on.iter().find(|(o, _)| o == k)).flat_map(|(_, list)| list.iter()).collect()
+    };
+    let lists: Vec<Vec<&(Obj, Option<String>)>> = sinks.views.iter().map(|v| drawings_of(&v.owner)).collect();
+    // each kept view's place among those kept
+    let mut place: HashMap<String, usize> = HashMap::new();
+    for (v, list) in sinks.views.iter().zip(&lists) {
+        if !v.items.is_empty() || !list.is_empty() {
+            place.insert(v.owner.clone(), place.len());
+        }
+    }
+    for (v, list) in sinks.views.iter_mut().zip(lists) {
+        v.drawings = list
+            .into_iter()
+            .map(|(o, shows)| {
+                let o = Obj(o.0.clone());
+                Value::Obj(match shows {
+                    Some(s) => o.set("view", place.get(s).copied().unwrap_or(0) as f64).0,
+                    None => o.0,
+                })
+            })
+            .collect();
+    }
+    Ok(())
+}
+
+/// placedFrame: a placed drawing's scale, turn, frame, the point at the middle of it, its outline and its placeholder's anchor,
+/// set on its record.
+fn placed_frame(o: Obj, p: PlacedDrawing) -> Obj {
+    let k = p.scale * p.magnification;
+    let [x0, y0, x1, y1] = p.frame;
+    // the anchor in the view: its origin, or a point of the part it shows
+    let (mut ax, mut ay) = (0.0, 0.0);
+    if p.anchor != 0 {
+        let [mx0, my0, mx1, my1] = p.model;
+        ax = mx0 + ((mx1 - mx0) * ((p.anchor - 1) % 3) as f64) / 2.0;
+        ay = my1 - ((my1 - my0) * ((p.anchor - 1) / 3) as f64) / 2.0;
+    }
+    let dx = (x0 + x1) / 2.0 - p.x;
+    let dy = (y0 + y1) / 2.0 - p.y;
+    let c = js::cos(p.angle);
+    let s = js::sin(p.angle);
+    let ring = draft_rings(&p.clip.value(), false).into_iter().next().unwrap_or_default();
+    let (bx0, by0, bx1, by1) = (x0 * M, y0 * M, x1 * M, y1 * M);
+    let at = |v: f64, edge: f64| (v - edge).abs() < 1e-6;
+    let plain = ring.len() < 3 || (ring.len() == 4 && ring.iter().all(|q| (at(q.x, bx0) || at(q.x, bx1)) && (at(q.y, by0) || at(q.y, by1))));
+    let placeholder = p.anchor != 0 && (x1 - x0 - PLACEHOLDER).abs() < 1e-6 && (y1 - y0 - PLACEHOLDER).abs() < 1e-6;
+    let mut o = o
+        .set("scale", 1.0 / k)
+        .set("angle", p.angle)
+        .set("box", Value::Obj(Obj::new().set("x0", bx0).set("y0", by0).set("x1", bx1).set("y1", by1).0))
+        .set("at", pt_value(P { x: ((dx * c + dy * s) / k + ax) * M, y: ((dy * c - dx * s) / k + ay) * M }));
+    if !plain {
+        o = o.set("outline", pts_value(ring));
+    }
+    if placeholder {
+        o = o.set("unsized", p.anchor as f64);
+    }
+    o
+}
+
 pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects: &Objects, input: &Value, attributes: &Value, parts: &DraftParts<'_>, read: Option<&Value>) -> Result<Value, String> {
     let owned: Value;
     let d: &Value = match (input.get("drafting"), read) {
@@ -1293,6 +1462,8 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     if let Value::Map(entries) = d.get("databaseNames") {
         sinks.names = entries.iter().filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.as_str()?.to_string()))).collect();
     }
+    let placed = read_placed_drawings(objects);
+    sinks.scales = placed_scales(&placed);
     draft_lines(setup, &mut sinks, &d)?;
     draft_marks(setup, &mut sinks, &d, attributes, input.get("imageFills"))?;
     draft_pictures(setup, &mut sinks, &crate::pictures::read_pictures(objects))?;
@@ -1318,6 +1489,7 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     let infos: Vec<&[u8]> = objects.get(PROJECT_INFO_CLASS).iter().map(|o| o.data).collect();
     let (project, saved) = crate::pln::autotext_source(&metas, &infos);
     title_blocks(setup, &mut sinks, d, &project, saved);
+    placed_on_layouts(setup, &mut sinks, d, attributes, placed)?;
     let materials = Value::Arr(setup.materials.clone());
     Ok(sinks.answer(cameras, textures, textured, materials))
 }

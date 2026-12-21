@@ -162,22 +162,22 @@ fn header_fits(d: &[u8], k: i64, gen: u32) -> bool {
 
 /// The common header of a drawn element (drafting.ts's Header).
 #[derive(Clone, Copy)]
-struct Head {
-    gen: u32,
+pub(crate) struct Head {
+    pub(crate) gen: u32,
     /// D: where the element's own data starts
     data: i64,
     /// where the common header starts (-1 when there is none)
-    at: i64,
-    order: i64,
-    layer: i64,
+    pub(crate) at: i64,
+    pub(crate) order: i64,
+    pub(crate) layer: i64,
     story: i64,
     /// the class's own part
-    c: i64,
+    pub(crate) c: i64,
     drawn_version: i64,
 }
 
 /// headerOf: the common header, looked for `expect(gen)` bytes after D first, else found by its shape in the next 64.
-fn header_of(d: &[u8], expect: fn(u32) -> i64) -> Option<Head> {
+pub(crate) fn header_of(d: &[u8], expect: fn(u32) -> i64) -> Option<Head> {
     let f = frame_of(d)?;
     let mut h = f.d + expect(f.gen);
     if !header_fits(d, h, f.gen) {
@@ -295,12 +295,12 @@ fn link_to(links: &[Link], kind: &Guid) -> Option<Guid> {
 }
 
 /// f64 reads through one view per payload: a DataView's read (RangeError past the end), and `c`, a finite coordinate.
-struct View<'a> {
-    d: &'a [u8],
+pub(crate) struct View<'a> {
+    pub(crate) d: &'a [u8],
 }
 
 impl<'a> View<'a> {
-    fn f(&self, o: i64) -> R<f64> {
+    pub(crate) fn f(&self, o: i64) -> R<f64> {
         objects::f64(self.d, o).map_err(|_| Fail)
     }
     fn c(&self, o: i64) -> R<f64> {
@@ -326,20 +326,20 @@ fn point(x: f64, y: f64) -> Value {
 }
 
 /// A polygon as drafting.ts's Polygon: points (x, y pairs), contour ends and the curved edges.
-struct Poly {
+pub(crate) struct Poly {
     points: Vec<f64>,
     ends: Vec<u32>,
     arcs: Vec<f64>,
 }
 
 impl Poly {
-    fn value(self) -> Value {
+    pub(crate) fn value(self) -> Value {
         Value::from(Obj::new().set("points", Value::F64s(self.points)).set("ends", Value::U32s(self.ends)).set("arcs", Value::F64s(self.arcs)))
     }
 }
 
 /// The polygon whose point count is at `p` (polygonAt): where it ends too.
-fn polygon_at(w: &View, p: i64) -> R<(Poly, i64)> {
+pub(crate) fn polygon_at(w: &View, p: i64) -> R<(Poly, i64)> {
     let d = w.d;
     let len = d.len() as i64;
     need(p + 28 <= len)?;

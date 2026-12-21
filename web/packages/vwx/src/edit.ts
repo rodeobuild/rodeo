@@ -6845,15 +6845,15 @@ export class Session implements EditSession {
 
   /**
    * A new plan viewport on a sheet layer: at 1:scale, its box on the sheet showing the design point
-   * `at` at its middle, with the design layers and class overrides listed (a layer not listed is
+   * `at` at its middle, turned by `rotation`, with the design layers and class overrides listed (a layer not listed is
    * hidden in it). Made from a plan viewport of the drawing's, less that one's annotations and crop.
    */
   createViewport(sheetId: string, spec: NewViewport): string {
     const sheet = this.layer(sheetId);
     if (sheet.data[layerKindAt(sheet.data)] !== 2) throw new Error("a viewport goes on a sheet layer");
-    const { scale, box, at, layers, classes, classIndex } = spec;
+    const { scale, box, at, layers, classes, classIndex, rotation = 0 } = spec;
     if (!(scale >= 1e-3 && scale <= 1e6)) throw new Error("scale must be a positive number");
-    if (![box.x0, box.y0, box.x1, box.y1, at.x, at.y].every(Number.isFinite) || box.x1 <= box.x0 || box.y1 <= box.y0) {
+    if (![box.x0, box.y0, box.x1, box.y1, at.x, at.y, rotation].every(Number.isFinite) || box.x1 <= box.x0 || box.y1 <= box.y0) {
       throw new Error("the box must have a positive width and height");
     }
     const cls = classIndex ?? this.noneClass();
@@ -6888,10 +6888,12 @@ export class Session implements EditSession {
     setF64(d, VIEWPORT_BOX + 8, box.x0);
     setF64(d, VIEWPORT_BOX + 16, box.y0);
     setF64(d, VIEWPORT_BOX + 24, box.x1);
-    // unturned, so a view point lands at (p + shift) / scale
-    [1, 0, 0, 0, 1, 0, 0, 0, 1].forEach((v, i) => setF64(d, VIEWPORT_ROTATION + 8 * i, v));
-    setF64(d, VIEWPORT_SHIFT, ((box.x0 + box.x1) / 2) * scale - at.x);
-    setF64(d, VIEWPORT_SHIFT + 8, ((box.y0 + box.y1) / 2) * scale - at.y);
+    // a point p of the drawing lands at (turned p + shift) / scale (viewportRotation: row vectors)
+    const cos = rotation ? Math.cos((rotation * Math.PI) / 180) : 1;
+    const sin = rotation ? Math.sin((rotation * Math.PI) / 180) : 0;
+    [cos, sin, 0, -sin, cos, 0, 0, 0, 1].forEach((v, i) => setF64(d, VIEWPORT_ROTATION + 8 * i, v || 0));
+    setF64(d, VIEWPORT_SHIFT, ((box.x0 + box.x1) / 2) * scale - (at.x * cos - at.y * sin));
+    setF64(d, VIEWPORT_SHIFT + 8, ((box.y0 + box.y1) / 2) * scale - (at.x * sin + at.y * cos));
     const oldScale = f64(d, viewportScaleAt(d)!);
     setF64(d, viewportScaleAt(d)!, scale);
     const recs = shell.recs.map((r, i) => {

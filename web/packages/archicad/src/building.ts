@@ -45,6 +45,7 @@ import { intersectMeshes, outward, subtractMeshes, unionMeshes } from "@rodeo.bu
 import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
 import type { Drafting, DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import type { PlacedPicture } from "./pictures.ts";
+import type { PlacedDrawing } from "./placedDrawings.ts";
 import { fillContours, type Geometry } from "./geometry.ts";
 import { type DrawOrder, drawOrderOf, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
@@ -115,6 +116,37 @@ export interface ArchicadView {
   /** a layout, drawn at paper size on a sheet layer; the rest are design layers */
   sheet: boolean;
   items: { category: number; shape: NewShape; attrs?: Partial<Attributes>; gradient?: DrawnGradient; lineType?: DashedLine; symbol?: true }[];
+  /** the scale its texts, dashes and hatches are drawn for (50 for 1:50): its first placed drawing's; 1:100 when not given */
+  scale?: number;
+  /** the drawings placed on a layout, lowest first; none given when it has none */
+  drawings?: ArchicadPlacedView[];
+}
+
+/** A drawing placed on a layout: a story's plan or a view, shown at a scale in a frame on the sheet (a viewport of Rodeo's). */
+export interface ArchicadPlacedView {
+  name: string;
+  /** the layer the drawing itself is on */
+  category: number;
+  /** what it shows: a story's plan (its storey), or one of the model's views (its place among them) */
+  storey?: number;
+  view?: number;
+  /** 100 for 1:100, its magnification in it */
+  scale: number;
+  /** its turn on the sheet, radians, anticlockwise */
+  angle: number;
+  /** its frame on the sheet, mm */
+  box: { x0: number; y0: number; x1: number; y1: number };
+  /** the point of what it shows that stands at the middle of the frame, mm */
+  at: Pt;
+  /** the frame's outline on the sheet, mm, where it isn't the box itself */
+  outline?: Pt[];
+  /** the categories its view's layer combination hides; not given when the project keeps no such combination */
+  hidden?: number[];
+  /**
+   * Archicad hasn't drawn it yet, so its frame is a placeholder, which Archicad fits to the drawing at its first update: the
+   * point of the frame (1 to 9, by rows from the top left) that stays where it is then.
+   */
+  unsized?: number;
 }
 
 /** A building model with the views' drafting, which a building model has no place for. */
@@ -1948,7 +1980,7 @@ export interface DraftingSinks {
   readonly sinkOf: (p: DraftPlacement) => Sink | null;
 }
 
-export function draftingSinks(setup: ArchicadSetup, draw: DraftDraw, order: { pending: DrawOrder | null }, names: ReadonlyMap<string, string> = new Map()): DraftingSinks {
+export function draftingSinks(setup: ArchicadSetup, draw: DraftDraw, order: { pending: DrawOrder | null }, names: ReadonlyMap<string, string> = new Map(), scales: ReadonlyMap<string, number> = new Map()): DraftingSinks {
   const { storeyOf } = setup;
   const views = new Map<string, ArchicadView>();
   const viewCount = new Map<string, number>();
@@ -1973,12 +2005,14 @@ export function draftingSinks(setup: ArchicadSetup, draw: DraftDraw, order: { pe
         let name = base;
         for (let k = 2; taken.has(name); k++) name = `${base} ${k}`;
         taken.add(name);
-        view = { name, sheet: where === "layout" || where === "masterLayout", items: [] };
+        const sheet = where === "layout" || where === "masterLayout";
+        const scale = sheet ? undefined : scales.get(p.owner);
+        view = { name, sheet, items: [], ...(scale === undefined ? {} : { scale }) };
         views.set(p.owner, view);
       }
       const items = view.items;
       return {
-        scale: view.sheet ? 1 : PLAN_SCALE,
+        scale: view.sheet ? 1 : (view.scale ?? PLAN_SCALE),
         put: (category, shape, attrs, gradient, line, symbol) => {
           const item: ArchicadView["items"][number] = { category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) };
           items.push(item);
@@ -2292,7 +2326,7 @@ export function archicadDrafting(
   const { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker } = stage;
   // ---- drafting: on its story's plan, or in its view (a layer of its own) ---------------------------
   const d = r.drafting;
-  const { views, sinkOf } = draftingSinks(setup, draw, order, d.databaseNames);
+  const { views, sinkOf } = draftingSinks(setup, draw, order, d.databaseNames, placedScales(r.placedDrawings?.placed ?? []));
   draftingLines(d, setup, sinkOf, order);
   draftingMarks(d, setup, a.fills, sinkOf, order, palette, imageColors);
   draftingPictures(r.pictures?.placed ?? [], setup, sinkOf, order);
@@ -2398,7 +2432,90 @@ export function archicadDrafting(
   }
   if (left.length) approx(`Some title-block autotexts aren't filled in: ${leftAutotexts(left)}`);
 
-  return { views: [...views.values()].filter((v) => v.items.length), cameras, textures, textured };
+  return { views: placedOnLayouts(r, setup, views), cameras, textures, textured };
+}
+
+/** The scale each view is drawn for: that of the first drawing placed of it (a detail placed at 1:10 has texts for 1:10). */
+function placedScales(placed: readonly PlacedDrawing[]): Map<string, number> {
+  const scales = new Map<string, number>();
+  for (const p of placed) if (p.view?.source && !scales.has(p.view.source)) scales.set(p.view.source, 1 / p.scale);
+  return scales;
+}
+
+/** A placed drawing Archicad hasn't drawn yet has a frame of 2 by 2 inches, in metres. */
+const PLACEHOLDER = 0.0508;
+
+/** What a placed drawing left out is called, by its view's kind: schedules and indexes, 3D views, anything else. */
+const LEFT_OUT: Readonly<Record<string, string>> = { IESV: "schedules and indexes on layouts", TOCV: "schedules and indexes on layouts", PERS: "3D views on layouts", AXON: "3D views on layouts" };
+
+/**
+ * The views that have something in them, each layout's with the drawings placed on it (placedDrawings.ts): its master layout's
+ * first, then its own, each in their drawing order. A layout with drawings alone gets its view here. A drawing whose view isn't
+ * drawn (a schedule, an index, a 3D view, another file's) is left out and counted.
+ */
+export function placedOnLayouts(r: Pick<ArchicadRead, "attributes" | "drafting" | "placedDrawings">, setup: ArchicadSetup, views: Map<string, ArchicadView>): ArchicadView[] {
+  const { skip, byFloor, categoryOf } = setup;
+  const d = r.drafting;
+  const layers = new Map(r.attributes.layers.map((l, i) => [l.index, i]));
+  const combinations = new Map(r.attributes.layerCombinations.map((c) => [c.name, c]));
+  const drawn = (guid: string): boolean => (views.get(guid)?.items.length ?? 0) > 0;
+  // each layout's drawings, with the view each shows (null for a story's plan)
+  const on = new Map<string, { drawing: ArchicadPlacedView; shows: string | null }[]>();
+  const placed = [...(r.placedDrawings?.placed ?? [])].sort((a, b) => a.order - b.order || a.sequence - b.sequence);
+  for (const p of placed) {
+    const v = p.view;
+    const storey = v?.floor ? byFloor.get(v.floor) : undefined;
+    if (!v || !p.owner || (p.ownerKind !== "layout" && p.ownerKind !== "masterLayout") || (storey === undefined && !(v.source && drawn(v.source)))) {
+      skip((v && LEFT_OUT[v.kind]) ?? "placed drawings whose view isn't drawn");
+      continue;
+    }
+    const hidden = combinations.get(v.layerCombination)?.layers.flatMap((l) => (l.hidden && layers.has(l.layer) ? [layers.get(l.layer)!] : []));
+    const drawing: ArchicadPlacedView = { name: p.name || v.name, category: categoryOf(p.layer), ...(storey === undefined ? {} : { storey }), ...placedFrame(p), ...(hidden ? { hidden } : {}) };
+    const list = on.get(p.owner) ?? on.set(p.owner, []).get(p.owner)!;
+    list.push({ drawing, shows: storey === undefined ? v.source : null });
+  }
+  for (const owner of on.keys()) {
+    if (!views.has(owner)) views.set(owner, { name: d.databaseNames.get(owner) ?? VIEW_NAMES[d.databases.get(owner) ?? ""] ?? "View", sheet: true, items: [] });
+  }
+  const drawingsOf = (owner: string) => [...(on.get(d.sheets.get(owner)?.master ?? "") ?? []), ...(on.get(owner) ?? [])];
+  const kept = [...views].filter(([owner, v]) => v.items.length || drawingsOf(owner).length);
+  const place = new Map(kept.map(([owner], i) => [owner, i]));
+  for (const [owner, v] of kept) {
+    const drawings = drawingsOf(owner);
+    if (drawings.length) v.drawings = drawings.map(({ drawing, shows }) => (shows === null ? { ...drawing } : { ...drawing, view: place.get(shows)! }));
+  }
+  return kept.map(([, v]) => v);
+}
+
+/** A placed drawing's scale, turn, frame and what stands at the middle of it (placedDrawings.ts says how they are stored). */
+function placedFrame(p: PlacedDrawing): Pick<ArchicadPlacedView, "scale" | "angle" | "box" | "at" | "outline" | "unsized"> {
+  const k = p.scale * p.magnification;
+  const [x0, y0, x1, y1] = p.box;
+  // the anchor in the view: its origin, or a point of the part it shows
+  let ax = 0;
+  let ay = 0;
+  if (p.anchor) {
+    const [mx0, my0, mx1, my1] = p.model;
+    ax = mx0 + ((mx1 - mx0) * ((p.anchor - 1) % 3)) / 2;
+    ay = my1 - ((my1 - my0) * Math.floor((p.anchor - 1) / 3)) / 2;
+  }
+  const dx = (x0 + x1) / 2 - p.x;
+  const dy = (y0 + y1) / 2 - p.y;
+  const c = Math.cos(p.angle);
+  const s = Math.sin(p.angle);
+  const ring = draftRings(p.clip, false)[0] ?? [];
+  const box = { x0: x0 * M, y0: y0 * M, x1: x1 * M, y1: y1 * M };
+  const at = (v: number, edge: number): boolean => Math.abs(v - edge) < 1e-6;
+  const plain = ring.length < 3 || (ring.length === 4 && ring.every((q) => (at(q.x, box.x0) || at(q.x, box.x1)) && (at(q.y, box.y0) || at(q.y, box.y1))));
+  const unsized = p.anchor && Math.abs(x1 - x0 - PLACEHOLDER) < 1e-6 && Math.abs(y1 - y0 - PLACEHOLDER) < 1e-6;
+  return {
+    scale: 1 / k,
+    angle: p.angle,
+    box,
+    at: { x: ((dx * c + dy * s) / k + ax) * M, y: ((dy * c - dx * s) / k + ay) * M },
+    ...(plain ? {} : { outline: ring }),
+    ...(unsized ? { unsized: p.anchor } : {}),
+  };
 }
 
 export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>, textureImages?: ReadonlyMap<string, TextureImage>): ArchicadModel {

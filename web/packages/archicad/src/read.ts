@@ -20,11 +20,12 @@ import { LIBPART_CLASSES, LIBPART_CONTENT_CLASS, readLibParts, readLibraryFiles,
 import { MODEL_VIEW_OPTIONS_CLASSES, readModelViewOptions, type ModelViewOptions } from "./modelViewOptions.ts";
 import { readObjects, type ObjectsByClass } from "./objects.ts";
 import { PICTURE_CLASSES, readPictures, type Pictures } from "./pictures.ts";
+import { PLACED_DRAWING_CLASSES, readPlacedDrawings, type PlacedDrawings } from "./placedDrawings.ts";
 import { SOLID_OPERATION_CLASS, readSolidOperations, type SolidOperations } from "./solidOperations.ts";
 import { STRUCTURE_CLASSES, placeAttachedNodes, readStructure, withFlightSteps, withRailingNodePoints, withWalkSteps, type Structure } from "./structure.ts";
 
 /** Every class a decoder reads. */
-export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...GEOMETRY_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES, ...Object.values(CLASSIFICATION_CLASSES), PROPERTY_CLASSES.definition, PROPERTY_CLASSES.group, ...PROPERTY_VALUE_CLASSES, SOLID_OPERATION_CLASS, ...PICTURE_CLASSES, PLAN_META_CLASS, PROJECT_INFO_CLASS]);
+export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...GEOMETRY_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES, ...Object.values(CLASSIFICATION_CLASSES), PROPERTY_CLASSES.definition, PROPERTY_CLASSES.group, ...PROPERTY_VALUE_CLASSES, SOLID_OPERATION_CLASS, ...PICTURE_CLASSES, ...PLACED_DRAWING_CLASSES, PLAN_META_CLASS, PROJECT_INFO_CLASS]);
 
 /** What the decoders read of a file. */
 export interface ArchicadRead {
@@ -47,6 +48,8 @@ export interface ArchicadRead {
   readonly solidOperations?: SolidOperations;
   /** the placed pictures (logos and photos on worksheets, layouts and plans) and their images (pictures.ts) */
   readonly pictures?: Pictures;
+  /** the drawings placed on the layouts: the plans, sections, elevations and details each sheet shows (placedDrawings.ts) */
+  readonly placedDrawings?: PlacedDrawings;
   /** Project Info's values by key and the day the file was saved: the title blocks' autotexts (building.ts) */
   readonly planInfo?: AutotextSource;
 }
@@ -71,8 +74,9 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
   const properties = readProperties(objects);
   const solidOperations = readSolidOperations(objects);
   const pictures = readPictures(objects);
+  const placedDrawings = readPlacedDrawings(objects);
   const planInfo = planAutotextSource(objects.get(PLAN_META_CLASS)?.map((o) => o.data) ?? [], objects.get(PROJECT_INFO_CLASS)?.map((o) => o.data) ?? []);
-  return { attributes, construction, structure, drafting, geometry, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}), ...(classifications.elements.size ? { classifications } : {}), ...(properties.values.size ? { properties } : {}), ...(solidOperations.operations.length || solidOperations.problems ? { solidOperations } : {}), ...(pictures.placed.length || pictures.problems ? { pictures } : {}), planInfo };
+  return { attributes, construction, structure, drafting, geometry, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}), ...(classifications.elements.size ? { classifications } : {}), ...(properties.values.size ? { properties } : {}), ...(solidOperations.operations.length || solidOperations.problems ? { solidOperations } : {}), ...(pictures.placed.length || pictures.problems ? { pictures } : {}), ...(placedDrawings.placed.length || placedDrawings.problems ? { placedDrawings } : {}), planInfo };
 }
 
 /** Reads a file of `size` bytes by ranges; `progress` hears how far the walk is (0..1), `step` each decoder. */

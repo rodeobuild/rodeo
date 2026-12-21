@@ -2,7 +2,8 @@
 // (@rodeo.build/archicad/read), turned into a building model (@rodeo.build/archicad/building) and written
 // into a blank millimetre drawing (buildingWrite.ts), handed back as a .vwx file's bytes. Drafting
 // in views that aren't a story's plan goes on a layer per view after that: a hidden design layer
-// for each detail, worksheet, section and elevation, a sheet layer for each layout. A file the
+// for each detail, worksheet, section and elevation, a sheet layer for each layout, with a viewport for
+// each drawing Archicad places on it (archicadLayouts.ts). A file the
 // module's gate takes (32 to 128 MB: @rodeo.build/archicad/buildingRoute) is read whole and made into
 // the same model in one archicad.wasm call instead, faster on its first call and warm. No DOM,
 // so the worker that runs a whole import off the page (archicadImport.worker.ts, started by
@@ -21,6 +22,7 @@ import { readArchicad } from "@rodeo.build/archicad/read";
 import { lineStyleMaker, type StyleMaker } from "@rodeo.build/vwx/dashes";
 import { isRof, type ReadRange } from "@rodeo.build/archicad/pln";
 import { isTrialLocked, readLegacyHead } from "@rodeo.build/archicad/legacy";
+import { placeDrawings } from "./archicadLayouts.ts";
 import { addGradientFilled, type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 import type { RangeSource } from "./rangePort.ts";
 
@@ -96,7 +98,7 @@ export async function archicadDrawing(read: ReadRange, size: number, fileName: s
   const written = writeBuilding(s, model, progress);
   if (model.views.length) {
     progress?.("Drawing the views");
-    written.drawing += writeViews(s, model.views, model.categories, written.failed, styleOf);
+    written.drawing += writeViews(s, model.views, model.categories, written, styleOf);
   }
   progress?.("Saving the drawing");
   return { bytes: s.doc.toBytes(), name: model.name, written, skipped: model.skipped, notes: model.notes, cameras: model.cameras, lines: model.lineCounts };
@@ -155,21 +157,28 @@ function lineStylesOf(s: EditSession): ((line: DashedLine, scale: number) => num
   return styleOf;
 }
 
-/** Each view's drafting on a layer of its own, in its categories' classes, as one change; how many objects were made. */
+/**
+ * Each view's drafting on a layer of its own, in its categories' classes, then the layouts' drawings as viewports of those
+ * layers and the storeys' (`written`), as one change; how many objects were made.
+ */
 function writeViews(
   s: EditSession,
   views: readonly ArchicadView[],
   categories: readonly { name: string }[],
-  failed: Record<string, number>,
+  written: Pick<BuildingWritten, "layers" | "failed">,
   styleOf: (line: DashedLine, scale: number) => number,
 ): number {
+  const { failed } = written;
   const classes = new Map(s.doc.classes().map((c) => [c.name, c.index]));
   const taken = new Set(s.doc.layers().map((l) => l.name));
-  const scale = s.doc.layers().find((l) => l.kind === "design")?.scale ?? 100;
+  const planScale = s.doc.layers().find((l) => l.kind === "design")?.scale ?? 100;
+  const viewLayers: string[] = [];
   let made = 0;
   const gradients = new Map<string, number>();
   s.batch(() => {
     for (const view of views) {
+      // a view placed on a layout is drawn for the scale it is placed at (a detail at 1:10 has texts for 1:10)
+      const scale = view.scale ?? planScale;
       // a layer's name can't be any name the drawing uses (a class, a symbol, a saved view), not only another layer's: a
       // view named like a story's class ("First Floor") is refused, so it takes the next " (n)" free
       let created: string | null = null;
@@ -184,6 +193,7 @@ function writeViews(
         taken.add(name);
       }
       const layer: string = created;
+      viewLayers.push(layer);
       // the model stays in view; a detail or section is there to turn on
       if (!view.sheet) s.setLayerVisibility(layer, "hidden");
       // the view's items in drawing order (@rodeo.build/archicad/building sorts them): a run is consecutive items of one
@@ -231,6 +241,9 @@ function writeViews(
         }
       }
     }
+    const placed = placeDrawings(s, { views, viewLayers, storeyLayers: written.layers, classes: categories.map((c) => classes.get(c.name)), none: classes.get("None") });
+    made += placed.made;
+    if (placed.failed) failed["drawings on layouts"] = (failed["drawings on layouts"] ?? 0) + placed.failed;
   });
   return made;
 }

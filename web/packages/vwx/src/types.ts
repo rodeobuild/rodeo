@@ -1476,6 +1476,8 @@ export interface NewViewport {
   readonly box: BBox;
   /** the design point at the middle of the box */
   readonly at: Pt;
+  /** how far the drawing is turned on the sheet, degrees, anticlockwise; 0 when left out */
+  readonly rotation?: number;
   /** the design layers it shows; one left out is hidden in it */
   readonly layers: readonly { readonly id: string; readonly visibility: Visibility }[];
   /** the class visibility it sets, None first; a class left out keeps its own */

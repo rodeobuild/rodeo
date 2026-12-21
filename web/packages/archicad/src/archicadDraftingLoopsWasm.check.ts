@@ -98,13 +98,13 @@ function tsDrafting(chain: ReturnType<typeof tsChain>, arch: ArchicadRead, d: un
     if (order.pending) setDrawOrder(item, order.pending);
   };
   const { setup, walls, slabs, objects, stage } = chain;
-  // a made-up drafting read holds no layout sheet records: none, as the module reads a missing list
-  const r = { ...arch, drafting: { sheets: new Map(), databases: new Map(), ...(d as object) } } as unknown as ArchicadRead;
+  // a made-up drafting read holds no layout sheet records and no views' names: none, as the module reads a missing list
+  const r = { ...arch, drafting: { sheets: new Map(), databases: new Map(), databaseNames: new Map(), ...(d as object) } } as unknown as ArchicadRead;
   const out = archicadDrafting(r, setup, { walls, slabs, objects }, stage as any, draw, order, { fillPattern: 0 }, SETUP_PALETTE, imageColors as any, textureImages as any);
   const withOrder = (it: object) => ({ ...it, order: drawOrderOf(it) ?? null });
   return {
     drawing: drawing.map(withOrder),
-    views: out.views.map((v) => ({ name: v.name, sheet: v.sheet, items: v.items.map(withOrder) })),
+    views: out.views.map((v) => ({ ...v, items: v.items.map(withOrder) })),
     cameras: out.cameras,
     textures: out.textures,
     textured: out.textured,

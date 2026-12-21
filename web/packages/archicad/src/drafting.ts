@@ -438,7 +438,7 @@ function headerFits(d: Uint8Array, k: number, gen: Gen): boolean {
   return gen === 25 ? u16(d, k + 0xf) === 1 && u16(d, k + 0x15) === 1 : u16(d, k + 0xb) === 1;
 }
 
-interface Header {
+export interface Header {
   readonly gen: Gen;
   readonly D: number;
   /** where the common header starts */
@@ -453,7 +453,7 @@ interface Header {
 }
 
 /** The common header, looked for `expect` bytes after D first. */
-function headerOf(d: Uint8Array, expect: (gen: Gen) => number): Header | null {
+export function headerOf(d: Uint8Array, expect: (gen: Gen) => number): Header | null {
   const f = frameOf(d);
   if (!f) return null;
   let h = f.D + expect(f.gen);
@@ -528,7 +528,7 @@ function need(ok: boolean): void {
 }
 
 /** f64 reads through one view per payload. */
-class View {
+export class View {
   readonly v: DataView;
   constructor(readonly d: Uint8Array) {
     this.v = new DataView(d.buffer, d.byteOffset, d.byteLength);
@@ -550,8 +550,8 @@ class View {
   }
 }
 
-/** The polygon whose point count is at `p`; `open` for a polyline (no contours), and where it ends. */
-function polygonAt(w: View, p: number): { shape: Polygon; end: number } {
+/** The polygon whose point count is at `p`; `open` for a polyline (no contours), and where it ends; throws when there isn't one. */
+export function polygonAt(w: View, p: number): { shape: Polygon; end: number } {
   const d = w.d;
   need(p + 28 <= d.length);
   const n = u32(d, p);

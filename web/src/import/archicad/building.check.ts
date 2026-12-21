@@ -22,6 +22,7 @@ import { solidVolume } from "@rodeo.build/vwx/wallCut3d";
 import type { Construction, Opening, Roof, Slab, Wall } from "@rodeo.build/archicad/construction";
 import type { DraftFill, DraftLine, DraftZone, Drafting } from "@rodeo.build/archicad/drafting";
 import type { LibParts, PlacedObject, WallOpening } from "@rodeo.build/archicad/libparts";
+import type { PlacedDrawing } from "@rodeo.build/archicad/placedDrawings";
 import { railingPartsOnTheirLine, type ArchicadRead } from "@rodeo.build/archicad/read";
 import type { Beam, Column, Structure } from "@rodeo.build/archicad/structure";
 
@@ -354,6 +355,8 @@ const flat = (...contours: { x: number; y: number }[][]) => ({
 });
 const drafting = {
   databases: new Map([["sec", "section"]]),
+  databaseNames: new Map(),
+  sheets: new Map(),
   lines: [
     { ...where, guid: "line", pen: 5, lineType: 1, begin: { x: 0, y: 0 }, end: { x: 1, y: 0 } } as DraftLine,
     { ...where, guid: "cut", owner: "sec", ownerKind: "section", floor: null, pen: 5, lineType: 1, begin: { x: 0, y: 0 }, end: { x: 1, y: 0 } } as DraftLine,
@@ -648,6 +651,36 @@ check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its
   check(ys.length === 2 && near(ys[0], 1000) && near(ys[1], 2000), "lines with equal level and sequence keep the list's order");
 }
 check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.views[0].sheet && model.views[0].items.length === 2, "a section's line goes on the section's own layer");
+{
+  // the drawings placed on layouts: a story's plan at 1:50 with a layer combination, and the section turned a quarter, on a layout and its master
+  const clip = { points: Float64Array.of(0.1, 0.1, 0.3, 0.1, 0.3, 0.2, 0.1, 0.2), ends: Uint32Array.of(4), arcs: new Float64Array(0) };
+  const put = (over: Partial<PlacedDrawing>): PlacedDrawing => ({ guid: "d", owner: "lay", ownerKind: "layout", order: 5, layer: 1, sequence: 1, name: "", x: 0.2, y: 0.15, box: [0.1, 0.1, 0.3, 0.2], clip, scale: 0.02, magnification: 1, angle: 0, anchor: 5, model: [0, 0, 10, 5], view: { name: "Ground Floor", layerCombination: "Plans", kind: "STOR", source: null, floor: F0 }, ...over });
+  const section = { name: "Section 1", layerCombination: "", kind: "SECT", source: "sec", floor: null };
+  const placedDrawings = {
+    placed: [
+      put({ sequence: 2 }),
+      put({ owner: "master", ownerKind: "masterLayout", name: "Key", anchor: 0, scale: 0.01, angle: Math.PI / 2, view: section }),
+      put({ box: [0.1, 0.1, 0.1508, 0.1508], x: 0.1254, y: 0.1254, view: section, scale: 0.1 }),
+      put({ view: { ...section, kind: "IESV", source: "list" } }),
+      put({ view: { ...section, kind: "PERS", source: null } }),
+      put({ view: null }),
+    ],
+    problems: 0,
+  };
+  const combination = { guid: "c", index: 1, name: "Plans", layers: [{ layer: 1, hidden: false, locked: false, wireframe: false, intersectionGroup: 1 }, { layer: 2, hidden: true, locked: false, wireframe: false, intersectionGroup: 1 }] };
+  const databases = new Map([["sec", "section"], ["lay", "layout"], ["master", "masterLayout"]]);
+  const sheets = new Map([["lay", { number: "A.01", name: "Plan", master: "master" }]]);
+  const laid = archicadBuilding({ ...read, attributes: { ...attributes, layerCombinations: [combination] }, drafting: { ...drafting, databases, sheets, databaseNames: new Map([["lay", "A.01 Plan"], ["master", "A3"]]) } as Drafting, placedDrawings } as ArchicadRead, "Layouts.pla", palette);
+  const sheet = laid.views.find((v) => v.name === "A.01 Plan");
+  const [key, first, plan] = sheet?.drawings ?? [];
+  const at = (p: { x: number; y: number } | undefined, x: number, y: number): boolean => !!p && near(p.x, x) && near(p.y, y);
+  check(sheet?.sheet === true && sheet.drawings?.length === 3 && laid.views.find((v) => v.name === "A3")?.drawings?.length === 1, "a layout shows its master layout's drawings, then its own by their drawing order");
+  check(plan?.storey === 0 && plan.scale === 50 && at(plan.at, 5000, 2500) && plan.box.x0 === 100 && plan.outline === undefined && plan.hidden?.join() === "1", "a story's plan at 1:50, its middle in the middle of its frame, without the layers its combination hides");
+  check(key?.view === laid.views.findIndex((v) => v.name === "Section 1") && key.name === "Key" && key.scale === 100 && at(key.at, 0, 0) && key.hidden === undefined, "a section anchored by its own origin, turned, by the view it shows");
+  check(first?.unsized === 5 && plan?.unsized === undefined, "a frame Archicad hasn't fitted to its drawing yet is marked");
+  check(laid.views.find((v) => v.name === "Section 1")?.scale === 100, "a view is drawn for the scale of the first drawing placed of it");
+  check(laid.skipped["schedules and indexes on layouts"] === 1 && laid.skipped["3D views on layouts"] === 1 && laid.skipped["placed drawings whose view isn't drawn"] === 1, "a schedule, a 3D view and a drawing with no view are left out and counted");
+}
 check(!model.objects.some((o) => o.name === "STAMP") && model.drawing.some((d) => d.storey === 1 && d.shape.kind === "text" && d.shape.text.startsWith("Kitchen")), "a zone's stamp, which the file puts on no story, isn't an object on the ground story; the zone is labelled on its own story");
 check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1550" && model.cameras[0].viewCone === 90 && model.notes.some((n) => n.startsWith("cameras are saved views")), "a camera is kept in mm for a saved view, and said so");
 {
