@@ -9,12 +9,15 @@ use rodeo_format::{js, wasm::to_typescript, Value};
 /// even. Rust's round_ties_even is WebAssembly's f64.nearest, so this is one instruction where the branches are many.
 #[inline]
 fn clamp_u8(x: f64) -> u8 {
-    if x.is_nan() || x <= 0.0 {
+    // NaN is not above 0, so `!(x > 0)` is also NaN's 0 (one comparison fewer than the NaN test)
+    if !(x > 0.0) {
         0
     } else if x >= 255.0 {
         255
     } else {
-        x.round_ties_even() as u8
+        // x is above 0 and below 255 here, so its rounding is 0 to 255: the unchecked conversion is in range (`as u8`
+        // adds a saturating form that wasm32 without the nontrapping conversions compiles to a longer sequence)
+        unsafe { x.round_ties_even().to_int_unchecked::<u8>() }
     }
 }
 
@@ -71,6 +74,38 @@ fn contrast_slope(v: f64) -> f64 {
     }
 }
 
+/// smoothstep over [a, a + 0.5] (the TypeScript's smoothstep(0.5, 1, x) and smoothstep(0, 0.5, x)): (x − a) / 0.5 is
+/// exactly (x − a) × 2 (a power of two), so the multiply gives the TypeScript's quotient bit for bit, with no divide.
+#[inline]
+fn smoothstep_half(a: f64, x: f64) -> f64 {
+    let v = (x - a) * 2.0;
+    // NaN passes through as the TypeScript's Math.min/max would give it; otherwise the clamp is two selects (no branch to
+    // mispredict on the pixels). Zero's sign is not kept: t = ±0 gives +0 from t × t × (3 − 2t) either way.
+    if v.is_nan() {
+        return v;
+    }
+    let t = v.max(0.0).min(1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// True when tone leaves every byte as it is: the colour settings are all neutral (exposure 0, contrast 0, no highlights or
+/// shadows, saturation 0, temperature 0, no sepia, not inverted). Then each channel is p / 255 and back, which rounds to p.
+fn tone_is_identity(e: &Fx) -> bool {
+    let hi = (e.highlights / 100.0) * TONE;
+    let lo = (e.shadows / 100.0) * TONE;
+    let sat = 1.0 + e.saturation / 100.0;
+    let warm = (e.temperature / 100.0) * WARM;
+    let sepia = e.sepia / 100.0;
+    !e.invert
+        && js::pow(2.0, (e.exposure / 100.0) * STOPS) == 1.0
+        && contrast_slope(e.contrast) == 1.0
+        && hi == 0.0
+        && lo == 0.0
+        && sat == 1.0
+        && warm == 0.0
+        && sepia == 0.0
+}
+
 /// tone: the colour effects, pixel by pixel.
 fn tone(px: &mut [u8], e: &Fx) {
     let gain = js::pow(2.0, (e.exposure / 100.0) * STOPS);
@@ -80,10 +115,12 @@ fn tone(px: &mut [u8], e: &Fx) {
     let sat = 1.0 + e.saturation / 100.0;
     let warm = (e.temperature / 100.0) * WARM;
     let sepia = e.sepia / 100.0;
+    // p / 255 for each byte, the same division the TypeScript makes, looked up instead of divided
+    let unit: [f64; 256] = core::array::from_fn(|i| i as f64 / 255.0);
     for p in px.chunks_exact_mut(4) {
-        let mut r = p[0] as f64 / 255.0;
-        let mut g = p[1] as f64 / 255.0;
-        let mut b = p[2] as f64 / 255.0;
+        let mut r = unit[p[0] as usize];
+        let mut g = unit[p[1] as usize];
+        let mut b = unit[p[2] as usize];
         if e.invert {
             r = 1.0 - r;
             g = 1.0 - g;
@@ -95,7 +132,7 @@ fn tone(px: &mut [u8], e: &Fx) {
         if truthy(hi) || truthy(lo) {
             let l = 0.299 * r + 0.587 * g + 0.114 * b;
             // Highlights lifts (or lowers) the light parts; Shadows to the right darkens the dark ones
-            let d = hi * smoothstep(0.5, 1.0, l) - lo * (1.0 - smoothstep(0.0, 0.5, l));
+            let d = hi * smoothstep_half(0.5, l) - lo * (1.0 - smoothstep_half(0.0, l));
             r += d;
             g += d;
             b += d;
@@ -122,28 +159,61 @@ fn tone(px: &mut [u8], e: &Fx) {
     }
 }
 
-/// boxPass: one box blur of `radius` across rows (`across`) or down columns, from `src` into `dst`, edges held. `len` is at
-/// least one (the caller has pixels). A sample past either end is the end pixel, so a position is clamped into the line.
-fn box_pass(src: &[u8], dst: &mut [u8], w: usize, h: usize, radius: usize, across: bool) {
-    let (lines, len) = if across { (h, w) } else { (w, h) };
-    let step = if across { 4 } else { w * 4 };
+/// boxPass across the rows: one box blur of `radius` along each row of `src` into `dst`, edges held. A sample past either end
+/// is the end pixel (the position clamped into the row). The window's sums are whole numbers, so sliding them in any
+/// order gives the TypeScript's sums exactly; each channel's sum is kept as its own running total.
+fn box_across(src: &[u8], dst: &mut [u8], w: usize, h: usize, radius: usize) {
     let span = (2 * radius + 1) as f64;
     let r = radius as i64;
-    let last = (len - 1) as i64;
-    for line in 0..lines {
-        let start = if across { line * w * 4 } else { line * 4 };
-        for c in 0..4 {
-            let first = start + c;
-            let at = |n: i64| first + (n.clamp(0, last) as usize) * step;
-            let mut sum = 0.0f64;
-            for n in -r..=r {
-                sum += src[at(n)] as f64;
+    let last = (w - 1) as i64;
+    let stride = w * 4;
+    for y in 0..h {
+        let row = &src[y * stride..(y + 1) * stride];
+        let out = &mut dst[y * stride..(y + 1) * stride];
+        let mut s = [0i64; 4];
+        for n in -r..=r {
+            let k = n.clamp(0, last) as usize * 4;
+            for c in 0..4 {
+                s[c] += row[k + c] as i64;
             }
-            for n in 0..len {
-                dst[first + n * step] = clamp_u8(sum / span);
-                let n = n as i64;
-                sum += src[at(n + r + 1)] as f64 - src[at(n - r)] as f64;
+        }
+        for x in 0..w {
+            for c in 0..4 {
+                out[x * 4 + c] = clamp_u8(s[c] as f64 / span);
             }
+            let add = (x as i64 + r + 1).min(last) as usize * 4;
+            let drop = (x as i64 - r).max(0) as usize * 4;
+            for c in 0..4 {
+                s[c] += row[add + c] as i64 - row[drop + c] as i64;
+            }
+        }
+    }
+}
+
+/// boxPass down the columns: the same blur along each column, walked row by row so the memory is read in order (a
+/// column at a time strides a whole row between samples). `sums` holds one running total per byte of a row.
+fn box_down(src: &[u8], dst: &mut [u8], w: usize, h: usize, radius: usize) {
+    let span = (2 * radius + 1) as f64;
+    let r = radius as i64;
+    let last = (h - 1) as i64;
+    let stride = w * 4;
+    let mut sums = vec![0i64; stride];
+    for n in -r..=r {
+        let base = n.clamp(0, last) as usize * stride;
+        for (s, &v) in sums.iter_mut().zip(&src[base..base + stride]) {
+            *s += v as i64;
+        }
+    }
+    for y in 0..h {
+        let out = &mut dst[y * stride..(y + 1) * stride];
+        for (o, &s) in out.iter_mut().zip(sums.iter()) {
+            *o = clamp_u8(s as f64 / span);
+        }
+        let add = (y as i64 + r + 1).min(last) as usize * stride;
+        let drop = (y as i64 - r).max(0) as usize * stride;
+        let (up, down) = (&src[add..add + stride], &src[drop..drop + stride]);
+        for ((s, &a), &d) in sums.iter_mut().zip(up).zip(down) {
+            *s += a as i64 - d as i64;
         }
     }
 }
@@ -154,8 +224,8 @@ fn blurred(px: &[u8], w: usize, h: usize, reach: f64) -> Vec<u8> {
     let mut a = px.to_vec();
     let mut b = vec![0u8; px.len()];
     for _ in 0..3 {
-        box_pass(&a, &mut b, w, h, radius, true);
-        box_pass(&b, &mut a, w, h, radius, false);
+        box_across(&a, &mut b, w, h, radius);
+        box_down(&b, &mut a, w, h, radius);
     }
     a
 }
@@ -229,7 +299,9 @@ fn apply(px: &mut [u8], w: usize, h: usize, e: &Fx) {
     if is_plain(e) || px.is_empty() {
         return;
     }
-    tone(px, e);
+    if !tone_is_identity(e) {
+        tone(px, e);
+    }
     if truthy(e.sharpness) {
         sharpen(px, w, h, e.sharpness, js::max(w as f64, h as f64));
     }
