@@ -250,6 +250,9 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Ok(rodeo_format::Value::Arr(fills.iter().map(|g| fill::filled_value(g)).collect()))
         }
         170..=175 => lisp_dxf::call(op, &input),
+        // 70 decodeLatin1 of the bytes (format's text.rs, windows-1252): read.ts's code page scan and windows-1252 decoder,
+        // and dwgProxy's proxy texts, through decodeLatin1Route.ts once they are long enough
+        70 => Ok(Value::Str(rodeo_format::text::decode_latin1(input.at(0).as_bytes().unwrap_or(&[])))),
         _ => Err(format!("no operation {op}")),
     }
 }

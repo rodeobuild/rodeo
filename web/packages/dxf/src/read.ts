@@ -20,6 +20,7 @@ import { JohabDecoder, johabChar } from "./dxfJohab.ts";
 export { dashesCache, paperDashes, type StyleMaker };
 import type { MeshView } from "@rodeo.build/format";
 import { decodeLatin1 } from "@rodeo.build/format";
+import { decodeLatin1Routed } from "./decodeLatin1Route.ts";
 
 /**
  * Most objects one drawing may expand to, blocks and arrays included. A drawing of 300,000
@@ -746,7 +747,7 @@ export const JOHAB = "johab";
  * dxfJohab knows (the DOS pages), and the caller then takes windows-1252.
  */
 export function dxfCodePage(head: Uint8Array): string | null {
-  const text = decodeLatin1(head.subarray(0, HEADER_SCAN));
+  const text = decodeLatin1Routed(head.subarray(0, HEADER_SCAN));
   const m = /\$DWGCODEPAGE\r?\n\s*3\r?\n\s*(\S+)/.exec(text);
   return m ? (CODE_PAGES[m[1].toUpperCase()] ?? null) : null;
 }
@@ -758,7 +759,7 @@ export function dxfCodePage(head: Uint8Array): string | null {
 export function dxfTextDecoder(encoding: string, fatal = false): { decode(input?: Uint8Array, options?: { stream?: boolean }): string } {
   // Windows-1252 is format's decodeLatin1 (every byte one character, the same in every engine: Node's TextDecoder
   // gives other characters for 0x80 to 0x9f than browsers do)
-  if (encoding === "windows-1252") return { decode: (input) => decodeLatin1(input ?? new Uint8Array(0)) };
+  if (encoding === "windows-1252") return { decode: (input) => decodeLatin1Routed(input ?? new Uint8Array(0)) };
   return encoding === JOHAB ? new JohabDecoder() : new TextDecoder(encoding, fatal ? { fatal: true } : undefined);
 }
 
