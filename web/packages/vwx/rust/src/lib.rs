@@ -107,6 +107,8 @@
 //! 1090 objects [held, layer, units?]     model.ts's object index (slices 13g, 13h), see model_index.rs
 //! 1091 info_ [held, rec, id, layer, parent, shape, m]  model.ts's info_ (slice 13g), see model_index.rs
 //! 1092 indexCounts [held, units?]        builds and keeps the object index of every layer (slice 13h), see model_index.rs
+//! 1471 layerObjects [heldId, units?]  every layer's walk for the object index's whole build, flat (unlisted entries and
+//!        records included), see model_index.rs
 //! 1093 recalcWorksheets [held, units, kept, only|null]  the session's recalculateWorksheets on the held drawing, its
 //!      context built in the module (slice 14), see model_recalc.rs
 //! 1183 worksheetLive [held, units, nameIndex, kept]  Model.worksheetLive on the held drawing (model_recalc.rs)
@@ -605,7 +607,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         720..=779 => return model3d_textures::call(op, &input),
         780..=839 => return model_probe::call(op, &input),
         1080..=1089 => return index_helpers::call(op, &input),
-        1090..=1092 => return model_index::call(op, &input),
+        1090..=1092 | 1471 => return model_index::call(op, &input),
         1093 | 1183 | 1184 => return model_recalc::call(op, &input),
         1094 => return building_corners::call(&input),
         1095 => return pdf_write::gather::pdf_index_counts_op(&input),

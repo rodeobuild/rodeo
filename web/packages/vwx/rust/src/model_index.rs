@@ -20,6 +20,8 @@
 //! Model.objects() leaves it out of the layer's shown list. The Model's open symbol
 //! definition and open viewport annotations (editing states) are not the module's: their extra index layers aren't
 //! built, and a viewport's open annotations aren't left out of their sheet.
+//!   1471 layerObjects [heldId, units?]  -> per layer: the walk's entries with their records, unlisted flags and parts, flat
+//!        (layer_objects; objectIndex.ts's whole build fills its structures from these)
 
 use crate::obj_build::Add as _;
 use rodeo_format::{js, Obj, Value};
@@ -590,7 +592,7 @@ pub(crate) fn marker(id: String, ty: u32) -> Value {
 /// The visitor's visit (model.ts's indexSource): the objects directly in `parent`, each listed (unless unlisted),
 /// then what it holds. A plug-in the module can't follow (anything in it handed to the TypeScript) is a marker in its
 /// place, with nothing under it listed.
-fn visit(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: usize, parent_id: Option<&str>, f: &Frame, units: Option<&str>) -> R<()> {
+fn visit(doc: &Doc<'_, '_>, out: &mut Sink, layer_id: &str, parent: usize, parent_id: Option<&str>, f: &Frame, units: Option<&str>) -> R<()> {
     for c in kids_of(&doc.tree, parent) {
         visit_kid(doc, out, layer_id, parent, parent_id, c, f, units)?;
     }
@@ -599,7 +601,7 @@ fn visit(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: usize,
 
 /// visit's step for one object `c` directly in `parent`.
 #[allow(clippy::too_many_arguments)]
-fn visit_kid(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: usize, parent_id: Option<&str>, c: usize, f: &Frame, units: Option<&str>) -> R<()> {
+fn visit_kid(doc: &Doc<'_, '_>, out: &mut Sink, layer_id: &str, parent: usize, parent_id: Option<&str>, c: usize, f: &Frame, units: Option<&str>) -> R<()> {
     let t = &doc.tree;
     let ty = t.ty(c);
     // a design-layer viewport's layer entries are data, and a mesh's faces are its data too
@@ -614,14 +616,10 @@ fn visit_kid(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: us
     }
     let hidden = f.unlisted || unlisted_path(doc, parent, c)?;
     if ty == PLUGIN {
-        let mut own = Vec::new();
+        let mut own = Sink::new(out.all);
         match visit_one(doc, &mut own, layer_id, parent, parent_id, c, f, hidden, units) {
-            Ok(()) => out.extend(own),
-            Err(e) if is_to_typescript(&e) => {
-                if !hidden {
-                    out.push(marker(t.guid(c), ty));
-                }
-            }
+            Ok(()) => out.append(own),
+            Err(e) if is_to_typescript(&e) => out.push(marker(t.guid(c), ty), Some(c), hidden, Vec::new()),
             Err(e) => return Err(e),
         }
         Ok(())
@@ -632,7 +630,7 @@ fn visit_kid(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: us
 
 /// One object of a visit, `c` in `parent`: listed (unless `hidden`), then its expansion or what it holds.
 #[allow(clippy::too_many_arguments)]
-fn visit_one(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: usize, parent_id: Option<&str>, c: usize, f: &Frame, hidden: bool, units: Option<&str>) -> R<()> {
+fn visit_one(doc: &Doc<'_, '_>, out: &mut Sink, layer_id: &str, parent: usize, parent_id: Option<&str>, c: usize, f: &Frame, hidden: bool, units: Option<&str>) -> R<()> {
     let t = &doc.tree;
     let parent_ty = t.ty(parent);
     let ty = t.ty(c);
@@ -718,17 +716,17 @@ fn visit_one(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: us
     };
     let expanded = match expanded {
         Some(Err(e)) if is_to_typescript(&e) => {
-            if !hidden {
-                out.push(marker(id, ty));
-            }
+            out.push(marker(id, ty), Some(c), hidden, Vec::new());
             return Ok(());
         }
         Some(r) => Some(r?),
         None => None,
     };
-    if !hidden {
-        out.push(info.into());
-        out.extend(parts);
+    // a mesh's faces are the parts it is counted with (objectIndex.ts's add): their records
+    let faces: Vec<usize> = if out.all && ty == MESH { kids_of(t, c).into_iter().filter(|&k| t.ty(k) == MESH_FACE).collect() } else { Vec::new() };
+    out.push(info.into(), Some(c), hidden, faces);
+    for p in parts {
+        out.push(p, None, hidden, Vec::new());
     }
     let here = |in_view: Affine, crop: Option<Value>, sheet: Option<(Affine, Value)>, upright: bool, plan: bool, held: &Held| Frame {
         in_view,
@@ -756,9 +754,7 @@ fn visit_one(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: us
             classes.extend(within);
             s.put("inClasses", Value::Nums(classes));
             hold_by(&mut s, &gives);
-            if !hidden {
-                out.push(s.into());
-            }
+            out.push(s.into(), None, hidden, Vec::new());
         }
     } else if ty == VIEWPORT {
         match S::viewport_placement(t.data[c])? {
@@ -994,6 +990,42 @@ pub fn carry(old: Option<&Doc<'_, '_>>, before: Option<Prior>, splices: &[(usize
     Some(Prior { value, pdf })
 }
 
+/// What a visit lists, in order: each entry's value and, with `all` (layer_objects, which needs every entry), its record
+/// (None for one drawn from a symbol, a worksheet or a dimension's tick), whether it is unlisted (walked, not shown) and
+/// the records of its parts. Without `all`, unlisted entries are not kept.
+pub(crate) struct Sink {
+    pub(crate) vals: Vec<Value>,
+    pub(crate) all: bool,
+    pub(crate) recs: Vec<Option<usize>>,
+    pub(crate) hidden: Vec<bool>,
+    pub(crate) parts: Vec<Vec<usize>>,
+}
+
+impl Sink {
+    fn new(all: bool) -> Sink {
+        Sink { vals: Vec::new(), all, recs: Vec::new(), hidden: Vec::new(), parts: Vec::new() }
+    }
+
+    fn push(&mut self, v: Value, rec: Option<usize>, hidden: bool, parts: Vec<usize>) {
+        if hidden && !self.all {
+            return;
+        }
+        self.vals.push(v);
+        if self.all {
+            self.recs.push(rec);
+            self.hidden.push(hidden);
+            self.parts.push(parts);
+        }
+    }
+
+    fn append(&mut self, mut o: Sink) {
+        self.vals.append(&mut o.vals);
+        self.recs.append(&mut o.recs);
+        self.hidden.append(&mut o.hidden);
+        self.parts.append(&mut o.parts);
+    }
+}
+
 /// The records one apply_splices changes: [s, eb) before, [s, ea) after (empty when it changes none).
 fn splice_range(splices: &[(usize, usize, usize)]) -> (usize, usize, usize) {
     let (Some(first), Some(last)) = (splices.first(), splices.last()) else { return (0, 0, 0) };
@@ -1011,15 +1043,21 @@ fn splice_range(splices: &[(usize, usize, usize)]) -> (usize, usize, usize) {
 /// Model.objects(layerId) for the layer record `layer`, as the visitor gives it, with the markers of what is left out,
 /// and the runs of its objects (LayerRuns).
 fn objects_of_layer(doc: &Doc<'_, '_>, layer: usize, units: Option<&str>) -> (R<Vec<Value>>, LayerRuns) {
+    let (out, info, res) = walk_layer(doc, layer, units, false);
+    (res.map(|()| out.vals), info)
+}
+
+/// The walk of layer `layer`: what it lists (every entry, unlisted ones too, with `all`), its runs, and the walk's result.
+fn walk_layer(doc: &Doc<'_, '_>, layer: usize, units: Option<&str>, all: bool) -> (Sink, LayerRuns, R<()>) {
     let t = &doc.tree;
     let layer_id = t.guid(layer);
-    let mut out = Vec::new();
+    let mut out = Sink::new(all);
     let mut runs = Vec::new();
     let top = top_frame();
     let mut res = Ok(());
     walking(|| {
         for c in kids_of(t, layer) {
-            runs.push((c - layer, last_of(t, c) - layer, out.len()));
+            runs.push((c - layer, last_of(t, c) - layer, out.vals.len()));
             res = visit_kid(doc, &mut out, &layer_id, layer, None, c, &top, units);
             if res.is_err() {
                 break;
@@ -1027,7 +1065,39 @@ fn objects_of_layer(doc: &Doc<'_, '_>, layer: usize, units: Option<&str>) -> (R<
         }
     });
     let info = LayerRuns { id: layer_id, start: layer, end: last_of(t, layer), runs: if res.is_ok() { runs } else { Vec::new() } };
-    (res.map(|()| out), info)
+    (out, info, res)
+}
+
+/// Op 1471 layerObjects [heldId, units?]: every layer's walk for objectIndex.ts's whole build, flat. Per layer: `id`, `start`
+/// and `end` (its records), `objects` (every entry of the walk in order, unlisted ones included, as the visitor adds them),
+/// `recs` (each one's record, -1 when none), `hidden` (1 when unlisted), `partCounts` and `parts` (its parts' records, mesh
+/// faces), `runs` (3 numbers per object directly on the layer, as LayerRuns). `handOver` when the walk met a marker or an
+/// error: the TypeScript builds that layer's index itself.
+fn layer_objects(doc: &Doc<'_, '_>, units: Option<&str>) -> Value {
+    let mut layers = Vec::new();
+    for &l in &doc.layer_recs {
+        let (sink, info, res) = walk_layer(doc, l, units, true);
+        let hand = res.is_err() || sink.vals.iter().any(|v| matches!(field(v, "handOver"), Value::Bool(true)));
+        let recs: Vec<f64> = sink.recs.iter().map(|r| r.map_or(-1.0, |i| i as f64)).collect();
+        let hidden: Vec<f64> = sink.hidden.iter().map(|&h| if h { 1.0 } else { 0.0 }).collect();
+        let counts: Vec<f64> = sink.parts.iter().map(|p| p.len() as f64).collect();
+        let parts: Vec<f64> = sink.parts.iter().flatten().map(|&i| i as f64).collect();
+        let runs: Vec<f64> = info.runs.iter().flat_map(|&(a, b, c)| [a as f64, b as f64, c as f64]).collect();
+        layers.push(
+            Obj::new()
+                .set("id", info.id)
+                .set("start", info.start as f64)
+                .set("end", info.end as f64)
+                .set("handOver", hand)
+                .set("objects", Value::Arr(if hand { Vec::new() } else { sink.vals }))
+                .set("recs", Value::F64s(if hand { Vec::new() } else { recs }))
+                .set("hidden", Value::F64s(if hand { Vec::new() } else { hidden }))
+                .set("partCounts", Value::F64s(if hand { Vec::new() } else { counts }))
+                .set("parts", Value::F64s(if hand { Vec::new() } else { parts }))
+                .set("runs", Value::F64s(if hand { Vec::new() } else { runs })),
+        );
+    }
+    Value::Arr(layers.into_iter().map(Value::from).collect())
 }
 
 /// symbolObjects(index) (model.ts's definitionIndex): the objects of symbol definition `sym` (its record), indexed as a
@@ -1145,12 +1215,12 @@ fn patch_layer(doc: &Doc<'_, '_>, p: LayerRuns, l: usize, list: R<Vec<Value>>, s
     let to = if b > 0 { runs[m - b].2 } else { list.len() };
     let layer_id = p.id.clone();
     let top = top_frame();
-    let mut mid: Vec<Value> = Vec::new();
+    let mut mid = Sink::new(false);
     let mut out_runs: Vec<(usize, usize, usize)> = Vec::with_capacity(kids.len());
     out_runs.extend_from_slice(&runs[..a]);
     let failed = walking(|| {
         for &c in &kids[a..kids.len() - b] {
-            out_runs.push((rel(c), rel(last_of(t, c)), from + mid.len()));
+            out_runs.push((rel(c), rel(last_of(t, c)), from + mid.vals.len()));
             if let Err(e) = visit_kid(doc, &mut mid, &layer_id, l, None, c, &top, units) {
                 return Some(e);
             }
@@ -1161,11 +1231,11 @@ fn patch_layer(doc: &Doc<'_, '_>, p: LayerRuns, l: usize, list: R<Vec<Value>>, s
         // as building it whole would: the layer's list is the error
         return Some((Err(e), LayerRuns { runs: Vec::new(), end: last_of(t, l), ..p }));
     }
-    let moved = (from + mid.len()) as isize - to as isize;
+    let moved = (from + mid.vals.len()) as isize - to as isize;
     for r in &runs[m - b..] {
         out_runs.push(((r.0 as isize + delta) as usize, (r.1 as isize + delta) as usize, (r.2 as isize + moved) as usize));
     }
-    list.splice(from..to, mid);
+    list.splice(from..to, mid.vals);
     let end = last_of(t, l);
     Some((Ok(list), LayerRuns { runs: out_runs, end, ..p }))
 }
@@ -1225,6 +1295,10 @@ fn units_arg(v: &Value) -> Option<String> {
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
     match op {
+        1471 => {
+            let units = units_arg(input.at(1));
+            with_doc(id, |doc| Ok(layer_objects(doc, units.as_deref())))
+        }
         1090 => {
             let layer = num(input.at(1)) as usize;
             let units = units_arg(input.at(2));

@@ -82,7 +82,7 @@ import { HEIGHTS_OP, SYMBOL_PLAN_OP, TREE_OP, heightsOfAnswer, planOfAnswer, sho
 import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswersOf } from "./model3d.ts";
 import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
-import { type AddObject, type Index, type IndexSource, ObjectIndex } from "./objectIndex.ts";
+import { type AddObject, type Index, type IndexSource, type ModuleLayer, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
 import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
 import { parasolidGeneration, queueXt, xtFaces } from "./parasolid.ts";
@@ -950,6 +950,8 @@ const EXPORT_SVG_OP = 1114;
 const EXPORT_DXF_OP = 1117;
 /** model_index.rs's op 1092: builds and keeps the object index of every layer of a held drawing, answering its counts */
 const INDEX_COUNTS_OP = 1092;
+/** model_index.rs's op 1471 (layer_objects): every layer's walk for the object index's whole build, flat, from the held copy */
+const LAYER_OBJECTS_OP = 1471;
 /** gather.rs's op 1095: builds and keeps the PDF export's index of every layer (exportPdf and layersPage warm this, not 1092) */
 const PDF_INDEX_COUNTS_OP = 1095;
 /** One step of an export's warm-up, for an idle moment of its own, and the step after it (none when it was the last). */
@@ -2278,7 +2280,20 @@ export class Model implements VwxDocument {
       };
       return (top: Rec) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, false, top);
     };
-    return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor, names: { map: this.names, fixed: this.fixedNames() } };
+    return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor, names: { map: this.names, fixed: this.fixedNames() }, fromModule: () => this.moduleLayers(layers) };
+  }
+
+  /**
+   * The layers' walks from the module's copy (op 1471), when that copy is open and the layers are the drawing's own
+   * (objectIndex.ts's whole build takes them, and walks the layers here otherwise). Null when there is no copy, no module,
+   * or the layers are other than the drawing's (an open symbol definition or viewport annotations).
+   */
+  private moduleLayers(layers: IndexSource["layers"]): readonly ModuleLayer[] | null {
+    const held = this.mirror;
+    if (!held || !wasm.inUse() || layers.length !== this.layerRecs.length) return null;
+    for (let k = 0; k < layers.length; k++) if (layers[k].id !== guidOf(this.layerRecs[k])) return null;
+    const out = held.read(LAYER_OBJECTS_OP, [held.id, this.info.units ?? null]);
+    return out === NO_WASM || !Array.isArray(out) ? null : (out as ModuleLayer[]);
   }
 
   /** the name indexes of the top-level records other than the name table, and of the classes: a rename of one of them is built whole (objectIndex's names) */
