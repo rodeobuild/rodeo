@@ -65,7 +65,9 @@ pub mod moon_calendar;
 pub mod moon_dome;
 pub mod section_frame;
 pub mod sun_section;
+pub mod section_line;
 pub mod surface_pick;
+pub mod ground_cache;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -75,6 +77,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
         0 => site_model::call(own, &input),
+        1 if own >= 7 => section_line::call(own, &input),
         1 => grading::call(own, &input),
         2 => terrain::call(own, &input),
         3 => clip::call(own, &input),

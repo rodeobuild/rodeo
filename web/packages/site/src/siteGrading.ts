@@ -43,8 +43,14 @@ const ringArea = (ring: readonly Pt[]): number => {
 
 const turn = (a: Pt, b: Pt, c: Pt): number => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 
-/** Whether any two sides of a ring that don't share a corner cross. */
+/** Whether any two sides of a ring that don't share a corner cross (site.wasm, module 1, op 107, when in use). */
 export function ringCrosses(ring: readonly Pt[]): boolean {
+  const out = wasm.call(107, [flatPts2(ring)]);
+  return out !== NO_WASM ? (out as boolean) : ringCrossesTs(ring);
+}
+
+/** ringCrosses in TypeScript: the body site.wasm answers to the bit (module 1, op 107). */
+export function ringCrossesTs(ring: readonly Pt[]): boolean {
   const n = ring.length;
   for (let i = 0; i < n; i++) {
     const [a, b] = [ring[i], ring[(i + 1) % n]];
@@ -285,15 +291,38 @@ export interface ProfilePoint {
   readonly z: number | null;
 }
 
-/** How long a line is up to each of its corners. */
+/** How long a line is up to each of its corners (site.wasm, module 1, op 108, when in use). */
 export function stationsOf(line: readonly Pt[]): number[] {
+  const out = wasm.call(108, [flatPts2(line)]);
+  return out !== NO_WASM ? Array.from(out as Float64Array) : stationsOfTs(line);
+}
+
+/** stationsOf in TypeScript: the body site.wasm answers to the bit (module 1, op 108). */
+export function stationsOfTs(line: readonly Pt[]): number[] {
   const out = [0];
   for (let i = 1; i < line.length; i++) out.push(out[i - 1] + Math.hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y));
   return out;
 }
 
-/** The surface's height along a line: at its corners, and evenly between. */
+/** The surface's height along a line: at its corners, and evenly between (site.wasm, module 1, op 109, when the lookup is a surface's own). */
 export function sectionProfile(line: readonly Pt[], heightAt: HeightAt, samples = 800): ProfilePoint[] {
+  const surface = surfaceBehind(heightAt);
+  if (surface && line.length) {
+    const out = wasm.call(109, [flatPts2(line), flatPts3(surface.points), surface.triangles, samples]);
+    if (out !== NO_WASM) {
+      // the stations, then the heights (NaN where the surface has none)
+      const f = out as Float64Array;
+      const n = f.length / 2;
+      const profile: ProfilePoint[] = [];
+      for (let i = 0; i < n; i++) profile.push({ station: f[i], z: Number.isNaN(f[n + i]) ? null : f[n + i] });
+      return profile;
+    }
+  }
+  return sectionProfileTs(line, heightAt, samples);
+}
+
+/** sectionProfile in TypeScript: the body site.wasm answers to the bit (module 1, op 109). */
+export function sectionProfileTs(line: readonly Pt[], heightAt: HeightAt, samples = 800): ProfilePoint[] {
   const at = stationsOf(line);
   const total = at[at.length - 1];
   const step = total / samples || 1;
@@ -312,8 +341,17 @@ export function sectionProfile(line: readonly Pt[], heightAt: HeightAt, samples 
   return out;
 }
 
-/** Where a station is on a line. */
+/** Where a station is on a line (site.wasm, module 1, op 110, when in use). */
 export function pointAtStation(line: readonly Pt[], station: number): Pt {
+  if (line.length) {
+    const out = wasm.call(110, [flatPts2(line), station]);
+    if (out !== NO_WASM) return out as Pt;
+  }
+  return pointAtStationTs(line, station);
+}
+
+/** pointAtStation in TypeScript: the body site.wasm answers to the bit (module 1, op 110). */
+export function pointAtStationTs(line: readonly Pt[], station: number): Pt {
   const at = stationsOf(line);
   for (let i = 0; i + 1 < line.length; i++) {
     if (station > at[i + 1] && i + 2 < line.length) continue;
@@ -323,8 +361,14 @@ export function pointAtStation(line: readonly Pt[], station: number): Pt {
   return line[0];
 }
 
-/** The stations a section marks: the two ends, the line's corners if asked and every interval if asked. */
+/** The stations a section marks: the two ends, the line's corners if asked and every interval if asked (site.wasm, module 1, op 111). */
 export function sectionStations(line: readonly Pt[], atCorners: boolean, interval: number | null): number[] {
+  const out = wasm.call(111, [flatPts2(line), atCorners, interval ?? Number.NaN]);
+  return out !== NO_WASM ? Array.from(out as Float64Array) : sectionStationsTs(line, atCorners, interval);
+}
+
+/** sectionStations in TypeScript: the body site.wasm answers to the bit (module 1, op 111). */
+export function sectionStationsTs(line: readonly Pt[], atCorners: boolean, interval: number | null): number[] {
   const at = stationsOf(line);
   const total = at[at.length - 1];
   const all = [0, total, ...(atCorners ? at : [])];

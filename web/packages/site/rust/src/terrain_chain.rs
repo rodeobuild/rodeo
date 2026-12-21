@@ -740,7 +740,7 @@ fn clipped_surface(s: &Surf, ground: &Ground, ring: &[P]) -> Result<Option<Surf>
 /// nine numbers a triangle (x, y, z + lift for each corner, in order). The ground is the grid of the same surface.
 pub(crate) fn draped_faces(points: &[Pt3], triangles: &[usize], ring: &[P], lift: f64) -> Result<Vec<f64>, String> {
     let surf = Surf { points: points.to_vec(), triangles: triangles.to_vec() };
-    let ground = Ground::new(points.to_vec(), triangles.to_vec()).ok_or_else(|| to_typescript("the surface has no grid to look in"))?;
+    let ground = crate::ground_cache::cached_ground(points.to_vec(), triangles.to_vec())?;
     let Some(bed) = clipped_surface(&surf, &ground, ring)? else {
         return Ok(Vec::new());
     };

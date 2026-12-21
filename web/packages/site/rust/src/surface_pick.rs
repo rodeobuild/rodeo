@@ -8,7 +8,6 @@ use crate::site_model::{contour_lines, Ground};
 use crate::terrain_chain::{draped_faces, nearest_on};
 use crate::{indices, points2, points3};
 use rodeo_format::js;
-use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
 use rodeo_geom::geom::{point_in_polygon, P};
 
@@ -25,10 +24,10 @@ fn f64s(v: &Value) -> Result<Vec<f64>, String> {
 }
 
 /// The surface's points and triangles at input 0 and 1, and its grid to look in.
-fn ground_at(input: &Value) -> Result<Ground, String> {
+fn ground_at(input: &Value) -> Result<std::rc::Rc<Ground>, String> {
     let points = points3(input.at(0))?;
     let triangles = indices(input.at(1), points.len())?;
-    Ground::new(points, triangles).ok_or_else(|| to_typescript("the surface has no grid to look in"))
+    crate::ground_cache::cached_ground(points, triangles)
 }
 
 /// flowArrows (op 4401): input [surface points, triangles, [x0, y0, x1, y1, wanted, scaled]]. The answer is the
