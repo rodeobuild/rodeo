@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { gridPoints, gridPointsTs, type PhotoGridSpec } from "./photometerShapes.ts";
+import { gridFromClicks, gridFromClicksTs, gridPoints, gridPointsTs, inDrawing, inDrawingTs, type PhotoGridSpec } from "./photometerShapes.ts";
 
 let failures = 0;
 let cases = 0;
@@ -110,6 +110,34 @@ for (let n = 0; n < 3000 && cases < 1500; n++) {
   if (ts.length) nonEmpty++;
 }
 
+// gridFromClicks (module op 2002) and inDrawing (op 2003): seeded clicks, including the zero-width and too-thin grids the
+// tool refuses, both placements (centre line and edge), and frames of every angle
+{
+  const q = prng(20003);
+  const span = (lo: number, hi: number) => lo + q() * (hi - lo);
+  for (let i = 0; i < 1000; i++) {
+    const a = { x: span(-3000, 3000), y: span(-3000, 3000) };
+    const b = i % 40 === 0 ? { ...a } : { x: span(-3000, 3000), y: span(-3000, 3000) };
+    const c = { x: span(-3000, 3000), y: span(-3000, 3000) };
+    const edge = i % 2 === 0;
+    const want = gridFromClicksTs(a, b, c, edge);
+    const got = gridFromClicks(a, b, c, edge);
+    check(same(got, want), `gridFromClicks ${i}: module ${JSON.stringify(got)} against TypeScript ${JSON.stringify(want)}`);
+    cases++;
+    if (got) nonEmpty++;
+  }
+  for (let i = 0; i < 1000; i++) {
+    const at = { x: span(-3000, 3000), y: span(-3000, 3000) };
+    const p = { x: span(-500, 500), y: span(-500, 500) };
+    const angle = span(-720, 720);
+    const want = inDrawingTs(at, angle, p);
+    const got = inDrawing(at, angle, p);
+    check(Object.is(got.x, want.x) && Object.is(got.y, want.y), `inDrawing ${i}: module and TypeScript differ`);
+    cases++;
+    nonEmpty++;
+  }
+}
+
 // the typical object: a 6 by 4 grid at 1000 mm, tilted 10° on X
 const typical: PhotoGridSpec = { widthX: 5000, widthY: 3000, spacingX: 1000, spacingY: 1000, elevation: 1500, tiltX: 10, tiltY: 0 };
 const reps = 2000;
@@ -120,8 +148,21 @@ t0 = performance.now();
 for (let i = 0; i < reps; i++) gridPoints(typical);
 const wasmTime = (performance.now() - t0) / reps;
 check(same(gridPoints(typical), gridPointsTs(typical)), "the typical grid agrees");
+{
+  const a0 = { x: 0, y: 0 };
+  const b0 = { x: 4000, y: 1000 };
+  const c0 = { x: 1000, y: 2000 };
+  const timeIt = (f: () => unknown): number => {
+    const n = 20000;
+    const start = performance.now();
+    for (let i = 0; i < n; i++) f();
+    return ((performance.now() - start) / n) * 1000;
+  };
+  console.log(`timing, gridFromClicks: ${timeIt(() => gridFromClicksTs(a0, b0, c0, true)).toFixed(2)} µs TypeScript, ${timeIt(() => gridFromClicks(a0, b0, c0, true)).toFixed(2)} µs module (routed)`);
+  console.log(`timing, inDrawing: ${timeIt(() => inDrawingTs(a0, 30, b0)).toFixed(2)} µs TypeScript, ${timeIt(() => inDrawing(a0, 30, b0)).toFixed(2)} µs module (routed)`);
+}
 console.log(`timing, gridPoints 6 by 4 (24 readings): ${(tsTime * 1000).toFixed(2)} µs TypeScript, ${(wasmTime * 1000).toFixed(2)} µs module (routed)`);
 
-console.log(`cases ${cases} (1 function), non-empty ${nonEmpty}, handed to TypeScript ${handed}, skipped (too many readings) ${skipped}, failures ${failures}`);
+console.log(`cases ${cases} (3 functions), non-empty ${nonEmpty}, handed to TypeScript ${handed}, skipped (too many readings) ${skipped}, failures ${failures}`);
 if (failures) process.exit(1);
 console.log("all checks passed");

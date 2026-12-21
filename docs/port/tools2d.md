@@ -22,7 +22,7 @@ marker tools.
 - [ ] 🟡 **Grip reshape** — `web/src/app/tools/select.ts` — geom appShapes 1103, 1104, edgesOf, bridgeEdges, snapPointsOf — `web/packages/geom/src/appShapesWasm.check.ts` — reshape() in `web/packages/geom/src/appShapes.ts` (~50 lines) per grip-drag move; textLines, setVertexKind
 - [ ] 🟡 **Double lines** — `web/src/app/tools/doubleline.ts` — geom offsetPolyline — `web/packages/geom/src/geomWasm.check.ts` — foldsBack and ring (TS joinHoles in surfaceBooleans) per pointer move
 - [ ] 🟡 **Trim** — `web/src/app/tools/trim.ts` — geom trimPlan held, cutting — `web/packages/geom/src/trimPlanHeldWasm.check.ts` — trimPlanTs fallback, pathOf and pathOutline glue per hover
-- [ ] 🟡 **Photometer grid** — `web/src/app/tools/photometer.ts` — stage photometerShapes 2001 — `web/packages/stage/src/photometerShapesWasm.check.ts` — gridFromClicks, gridProblem, inDrawing, tiltOfOffset per pointer move
+- [x] ✅ **Photometer grid** — `web/src/app/tools/photometer.ts` — stage photometerShapes 2002–2003 (gridFromClicks, inDrawing; photometer_shapes.rs) — `web/packages/stage/src/photometerShapesWasm.check.ts` — 2,000 seeded clicks and frames equal to their TypeScript bodies to the bit, 0 handed back; gridProblem's words and tiltOfOffset's one-line sum stay TypeScript (➖)
 - [x] ✅ **Hop over** — `web/src/app/tools/hopOver.ts` — stage hopOver 1603–1604 (distanceToPiece, hopPoints; hop_over.rs) — `web/packages/stage/src/hopOverWasm.check.ts` — 2,000 seeded pieces and points equal to the TypeScript bodies to the bit, 0 handed back; hopRefusal's words and withHop's shape building stay TypeScript (➖)
 - [ ] 🟡 **Geographic tools** — `web/src/app/tools/gis.ts` — site geoShapes 2001–2006 — `web/packages/site/src/geoShapesWasm.check.ts` — geoToDrawing per sampled point, drawingToGeo, eastNorth, degree text
 - [ ] 🟡 **Notes and redlines** — `web/src/app/tools/notes.ts` — site noteShapes — `web/packages/site/src/noteShapesWasm.check.ts` — cloud style through the TS cloudOutline
@@ -65,6 +65,7 @@ marker tools.
 
 ## Weak points
 
+- Photometer grid: gridFromClicks 0.82 µs module against 0.10 µs TypeScript, inDrawing 0.66 against 0.05 (per pointer move). Kept routed for parity.
 - Hop over: distanceToPiece 7.2 µs module against 0.06 µs TypeScript (per call; the pointer loop runs it once per piece). Kept routed for parity.
 - Marker tools: a section marker 5.0 µs module against 1.6 µs TypeScript, a slope dimension 2.4 µs against 0.5 (the per-call crossing costs more than the short geometry). Kept routed for parity.
 

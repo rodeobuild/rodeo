@@ -55,6 +55,49 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             }
             Ok(Value::from(grid_points(&g)?))
         }
+        // gridFromClicks(a, b, c, edge): the four clicks' points (six numbers) and the edge flag (1 or 0). Output: the centre
+        // x, y, the angle, widthX and widthY; or 0 alone for no grid
+        2 => {
+            let f = input.at(0).nums().ok_or("the clicks are numbers")?;
+            if f.len() != 7 {
+                return Err("the clicks are six numbers and the edge flag".into());
+            }
+            Ok(match grid_from_clicks((f[0], f[1]), (f[2], f[3]), (f[4], f[5]), f[6] != 0.0) {
+                Some(g) => Value::F64s(g.to_vec()),
+                None => Value::F64s(vec![0.0]),
+            })
+        }
+        // inDrawing(at, angle, p): the object at (x, y) turned by angle, and the point (x, y) of its own frame: two numbers
+        3 => {
+            let f = input.at(0).nums().ok_or("the frame is numbers")?;
+            if f.len() != 5 {
+                return Err("the frame is five numbers".into());
+            }
+            let t = (f[2] * PI) / 180.0;
+            let (c, s) = (js::cos(t), js::sin(t));
+            Ok(Value::F64s(vec![f[0] + f[3] * c - f[4] * s, f[1] + f[3] * s + f[4] * c]))
+        }
         _ => Err(format!("no operation {own} in photometerShapes")),
     }
+}
+
+/// photometerShapes.ts's gridFromClicks: the grid from three clicks, the first two through its centre (centre line) or
+/// along its edge, the third setting its width. Returns the centre, the angle in degrees and the two widths; None for a
+/// grid with no size.
+fn grid_from_clicks(a: (f64, f64), b: (f64, f64), c: (f64, f64), edge: bool) -> Option<[f64; 5]> {
+    let width_x = js::hypot2(b.0 - a.0, b.1 - a.1);
+    if width_x < 1.0 {
+        return None;
+    }
+    let ux = (b.0 - a.0) / width_x;
+    let uy = (b.1 - a.1) / width_x;
+    let off = (c.0 - a.0) * -uy + (c.1 - a.1) * ux;
+    let width_y = if edge { off.abs() } else { 2.0 * off.abs() };
+    if width_y < 1.0 {
+        return None;
+    }
+    let mid = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+    let centre = if edge { (mid.0 - (uy * off) / 2.0, mid.1 + (ux * off) / 2.0) } else { mid };
+    let angle = (js::atan2(uy, ux) * 180.0) / PI;
+    Some([centre.0, centre.1, angle, width_x, width_y])
 }
