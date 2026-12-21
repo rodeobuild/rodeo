@@ -33,7 +33,6 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
 
 ## Weak points
 
-- Fixed 2026-12-21: `format/rust/src/polyclip.rs` overflowed the stack on closed shapes of fewer than three points (rings enclosing each other, a cycle in isExteriorRing and enclosingRing). It now returns polygon-clipping's RangeError message, and pdf's hand-off for those shapes is gone (`pdf/rust/src/clip.rs`).
 - Shapefile export scaled() (shapefile op 13, now one call per export through convertAll) is slower routed on 1M coordinates (3.34 ms against 1.27 ms TypeScript): the copy costs more than the division. Kept for parity; batch it with mergeRings in one call.
 
 - colorMatcher (pdf op 254) is called once per distinct colour and rebuilds the flat palette on each call (256 entries, 1 KB): a single colour through the module is not timed on its own (the 43.7 ms and 31.2 ms above are 100,000 colours in one loop, so a single call's overhead is unmeasured). Kept for parity; a batch form (all colours of an import in one call) is the fix, and it belongs in the placeDrawing item loop line.

@@ -1606,6 +1606,18 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     Ok(out)
 }
 
+/// The fast lane (op 236, polylineOutline): input = [closed (1 or 0), x0, y0, ..., x(n-1), y(n-1), code0, ..., code(n-1)],
+/// so its length is 1 + 3n. Answers the outline's points flat, as polyline_outline_flat does for the general call.
+pub fn fast_outline(input: &[f64], out: &mut Vec<f64>) -> bool {
+    if input.is_empty() || (input.len() - 1) % 3 != 0 {
+        return false;
+    }
+    let n = (input.len() - 1) / 3;
+    let (xy, codes) = input[1..].split_at(2 * n);
+    out.extend(polyline_outline_flat(xy, codes, input[0] != 0.0));
+    true
+}
+
 fn bytes_arg(input: &Value, i: usize) -> Result<&[u8], String> {
     arg(input, i).as_bytes().ok_or_else(|| to_typescript("an argument that is not bytes"))
 }

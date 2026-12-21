@@ -706,4 +706,14 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
     Ok(out)
 }
 
-rodeo_format::exports!(call);
+/// The fast lane (see rodeo_format's exports): mitreCuts (846) and polylineOutline (236), the same maths as their
+/// general calls. Other ops answer false, and the TypeScript runs its own body.
+pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match op {
+        846 => edit_geom::fast_mitre(input, out),
+        236 => geometry::fast_outline(input, out),
+        _ => false,
+    }
+}
+
+rodeo_format::exports!(call, fast);

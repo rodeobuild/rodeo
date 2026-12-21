@@ -157,6 +157,22 @@ fn cut_obj((k, m): (f64, f64)) -> Value {
     Obj::new().set("k", k).set("m", m).into()
 }
 
+/// The fast lane (op 846, mitreCuts): the arguments flat, 14 numbers: a's lo and hi, la's start x and y and end x and
+/// y, 1 when la's end is the end cut (else 0), then b's the same. Answers the two cuts' k and m (four numbers). The
+/// same mitre_cuts as the general call, so the answers match it to the bit.
+pub fn fast_mitre(input: &[f64], out: &mut Vec<f64>) -> bool {
+    if input.len() != 14 {
+        return false;
+    }
+    let seg = |i: usize| (Pt { x: input[i], y: input[i + 1] }, Pt { x: input[i + 2], y: input[i + 3] });
+    let cuts = mitre_cuts((input[0], input[1]), seg(2), input[6] != 0.0, (input[7], input[8]), seg(9), input[13] != 0.0);
+    for (k, m) in cuts {
+        out.push(k);
+        out.push(m);
+    }
+    true
+}
+
 /// growBox3(box, xyz): the box (x0, y0, z0, x1, y1, z1) grown to hold the points xyz (a flat list of triples).
 pub fn grow_box3(bx: Option<Vec<f64>>, xyz: &[f64]) -> Option<Vec<f64>> {
     if xyz.len() < 3 {

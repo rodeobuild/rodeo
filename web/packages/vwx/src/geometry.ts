@@ -722,23 +722,28 @@ function flattenPolyline(verts: Vertex[], closed: boolean): { points: Pt[]; hidd
   return { points: pts, hidden };
 }
 
+/** polylineOutline's fast-lane input, kept and grown between calls. */
+let POLY_IN = new Float64Array(64);
+
 /**
  * The outline a polyline with these vertex kinds is drawn as (what decoding it once written
  * gives), for previews; arcs are as large as fits.
  */
 export function polylineOutline(points: readonly Pt[], kinds: readonly VertexKind[] | undefined, closed: boolean): Pt[] {
   // one call per pointer move: the points and their kind codes cross as typed arrays, the outline comes back flat (op 236)
+  // the fast lane (op 236): [closed, x0, y0, ..., codes...] in one kept buffer, the outline's numbers back
   const n = points.length;
-  const xy = new Float64Array(2 * n);
-  const codes = new Float64Array(n);
+  if (POLY_IN.length < 1 + 3 * n) POLY_IN = new Float64Array(1 + 3 * n);
+  const inp = POLY_IN;
+  inp[0] = closed ? 1 : 0;
   for (let i = 0; i < n; i++) {
-    xy[2 * i] = points[i].x;
-    xy[2 * i + 1] = points[i].y;
-    codes[i] = VERTEX_CODE[kinds?.[i] ?? "corner"];
+    inp[1 + 2 * i] = points[i].x;
+    inp[2 + 2 * i] = points[i].y;
+    inp[1 + 2 * n + i] = VERTEX_CODE[kinds?.[i] ?? "corner"];
   }
-  const out = wasm.call(236, [xy, codes, closed]);
+  const out = wasm.fast(236, inp.subarray(0, 1 + 3 * n));
   if (out === NO_WASM) return polylineOutlineTs(points, kinds, closed);
-  const flat = out as Float64Array;
+  const flat = out;
   const pts: Pt[] = new Array(flat.length >> 1);
   for (let i = 0; i < pts.length; i++) pts[i] = { x: flat[2 * i], y: flat[2 * i + 1] };
   return pts;

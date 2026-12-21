@@ -43,11 +43,31 @@ function unitOf(a: MitrePt, b: MitrePt): MitrePt {
  * a cut reaching past a wall's middle.
  */
 export function mitreCuts(a: MitreSide, la: MitreLine, ea: MitreEnd, b: MitreSide, lb: MitreLine, eb: MitreEnd): [MitreCut, MitreCut] {
-  const out = wasm.call(846, [a, la, ea, b, lb, eb]);
+  // the fast lane (op 846): the 14 arguments as numbers, the answer's four numbers (k and m of each cut)
+  IN[0] = a.lo;
+  IN[1] = a.hi;
+  IN[2] = la.start.x;
+  IN[3] = la.start.y;
+  IN[4] = la.end.x;
+  IN[5] = la.end.y;
+  IN[6] = ea === "end" ? 1 : 0;
+  IN[7] = b.lo;
+  IN[8] = b.hi;
+  IN[9] = lb.start.x;
+  IN[10] = lb.start.y;
+  IN[11] = lb.end.x;
+  IN[12] = lb.end.y;
+  IN[13] = eb === "end" ? 1 : 0;
+  const out = wasm.fast(846, IN);
   if (out === NO_WASM) return mitreCutsTs(a, la, ea, b, lb, eb);
-  const r = out as [MitreCut, MitreCut];
-  return [r[0], r[1]];
+  return [
+    { k: out[0]!, m: out[1]! },
+    { k: out[2]!, m: out[3]! },
+  ];
 }
+
+/** mitreCuts' fast-lane input, kept between calls (14 numbers). */
+const IN = new Float64Array(14);
 
 /** mitreCuts' TypeScript body (the fallback when the module is not in use). */
 export function mitreCutsTs(a: MitreSide, la: MitreLine, ea: MitreEnd, b: MitreSide, lb: MitreLine, eb: MitreEnd): [MitreCut, MitreCut] {
