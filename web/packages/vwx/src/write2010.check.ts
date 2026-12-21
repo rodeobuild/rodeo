@@ -229,8 +229,10 @@ if (!dir) {
   const only = process.env.ROSETTA_ONLY;
   const names = readdirSync(sources).filter((n) => n.endsWith(".vwx") && (!only || n.includes(only))).sort();
   const years = ["2013", "2010"] as const;
-  const tally = new Map<string, { same: number; failed: number; lost: Map<string, number>; cases: Map<string, string[]> }>();
-  for (const y of years) tally.set(y, { same: 0, failed: 0, lost: new Map(), cases: new Map() });
+  // "kept as group": an object written as a group counts as kept when its shapes come back, so a symbol (15) or a
+  // plug-in object (86) that went in as a group, and was lost by kind alone, is credited up to the number written
+  const tally = new Map<string, { same: number; sameGroups: number; failed: number; lost: Map<string, number>; lostGroups: Map<string, number>; cases: Map<string, string[]> }>();
+  for (const y of years) tally.set(y, { same: 0, sameGroups: 0, failed: 0, lost: new Map(), lostGroups: new Map(), cases: new Map() });
   const summary = (bytes: Uint8Array) => {
     const doc = openVwx(bytes).doc;
     const kinds = new Map<string, number>();
@@ -255,10 +257,25 @@ if (!dir) {
     for (const year of years) {
       const t = tally.get(year)!;
       try {
-        const bytes = year === "2013" ? writeFor2013(stepped).bytes : writeFor2010(stepped).bytes;
-        const back = summary(bytes);
+        const written = year === "2013" ? { bytes: writeFor2013(stepped).bytes, grouped: new Map<number, number>() } : writeFor2010(stepped);
+        const back = summary(written.bytes);
         const gone = lost(before.kinds, back.kinds);
-        if (back.layers === before.layers && back.classes === before.classes && gone.length === 0) t.same++;
+        const sameLayers = back.layers === before.layers && back.classes === before.classes;
+        if (sameLayers && gone.length === 0) t.same++;
+        // the losses left once each group written is credited against a lost symbol (kind "symbol") or plug-in object (kind "other")
+        const left = new Map<string, number>();
+        for (const g of gone) {
+          const [k, n] = g.split(":");
+          left.set(k, Number(n));
+        }
+        const credit = (kind: string, n: number) => {
+          const c = Math.min(left.get(kind) ?? 0, n);
+          if (c > 0) left.set(kind, (left.get(kind) ?? 0) - c);
+        };
+        credit("symbol", written.grouped.get(15) ?? 0);
+        credit("other", written.grouped.get(86) ?? 0);
+        if (sameLayers && [...left.values()].every((n) => n === 0)) t.sameGroups++;
+        for (const [k, n] of left) if (n > 0) t.lostGroups.set(k, (t.lostGroups.get(k) ?? 0) + n);
         for (const g of gone) {
           const [k, n] = g.split(":");
           t.lost.set(k, (t.lost.get(k) ?? 0) + Number(n));
@@ -272,9 +289,10 @@ if (!dir) {
     }
   }
   console.log(`\nrosetta: ${names.length} sources saved for 2013 and 2010 and opened again`);
-  console.log("year   same  failed  objects lost by kind");
+  console.log("year   same  same, groups counted  failed  objects lost by kind  lost, groups counted");
   for (const [year, t] of tally) {
-    console.log(`${year}  ${String(t.same).padStart(5)}  ${String(t.failed).padStart(6)}  ${[...t.lost].map(([k, n]) => `${k}:${n}`).join(" ") || "-"}`);
+    const fmt = (m: Map<string, number>) => [...m].map(([k, n]) => `${k}:${n}`).join(" ") || "-";
+    console.log(`${year}  ${String(t.same).padStart(5)}  ${String(t.sameGroups).padStart(19)}  ${String(t.failed).padStart(6)}  ${fmt(t.lost).padEnd(21)} ${fmt(t.lostGroups)}`);
   }
   if (process.env.VWX_SHOW) {
     for (const [year, t] of tally) for (const [k, list] of t.cases) console.log(`  ${year} ${k}: ${list.slice(0, 12).join(", ")}${list.length > 12 ? ` (+${list.length - 12})` : ""}`);
