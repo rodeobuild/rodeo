@@ -778,8 +778,14 @@ function topHeight(m: SiteModifier, p: Pt): number {
   return a + (b - a) * near.t;
 }
 
-/** An aligned modifier's corners take the height of what they touch, the last drawn first, or else its own elevation. */
+/** An aligned modifier's corners take the height of what they touch, the last drawn first, or else its own elevation (site.wasm, module 53, op 5301, when in use). */
 export function alignedHeights(ring: readonly Pt[], others: readonly SiteModifier[], own: number, reach: number): number[] {
+  const out = wasm.call(5301, [others.map(chainModifier), flatPts2(ring), own, reach]);
+  return out !== NO_WASM ? Array.from(out as Float64Array) : alignedHeightsTs(ring, others, own, reach);
+}
+
+/** alignedHeights in TypeScript: the body site.wasm answers to the bit (module 53, op 5301). */
+export function alignedHeightsTs(ring: readonly Pt[], others: readonly SiteModifier[], own: number, reach: number): number[] {
   return ring.map((v) => {
     for (const m of [...others].reverse()) {
       if (m.kind === "pad" && (pointInPolygon(v, m.ring) || againstRing(v, m.ring, reach))) return padHeight(m, v);
@@ -997,8 +1003,21 @@ function edgeLoops(surface: Surface): number[][] {
   return loops;
 }
 
-/** The site's border in plan: each ring of the surface's edge. */
-export const borderRings = (surface: Surface): Pt[][] => edgeLoops(surface).map((loop) => loop.map((i) => ({ x: surface.points[i][0], y: surface.points[i][1] })));
+/** The site's border in plan: each ring of the surface's edge (site.wasm, module 53, op 5302, when in use). */
+export function borderRings(surface: Surface): Pt[][] {
+  const out = wasm.call(5302, [flatPts3(surface.points), surface.triangles]);
+  if (out === NO_WASM) return borderRingsTs(surface);
+  return (out as Float64Array[]).map((f) => {
+    const ring: Pt[] = [];
+    for (let i = 0; i < f.length; i += 2) ring.push({ x: f[i], y: f[i + 1] });
+    return ring;
+  });
+}
+
+/** borderRings in TypeScript: the body site.wasm answers to the bit (module 53, op 5302). */
+export function borderRingsTs(surface: Surface): Pt[][] {
+  return edgeLoops(surface).map((loop) => loop.map((i) => ({ x: surface.points[i][0], y: surface.points[i][1] })));
+}
 
 /** How far apart the points on a modifier's outline are. */
 export const modifierStep = (existing: Surface): number => {
@@ -1092,7 +1111,7 @@ export function terrainChainTs(source: readonly Pt3[], edge: readonly Pt[] | nul
 }
 
 /** A modifier as the chain crosses it: its rings, samples and sculpt points flat, the rest as it is. */
-function chainModifier(m: SiteModifier): object {
+export function chainModifier(m: SiteModifier): object {
   const out: Record<string, unknown> = { ...m };
   if (m.ring) out.ring = flatPts2(m.ring);
   if (m.old) out.old = flatPts2(m.old);
