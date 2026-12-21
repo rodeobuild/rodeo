@@ -99,10 +99,21 @@ export function compareList(list: readonly ListCircuit[], drawn: readonly DrawnC
     }
     return c;
   };
+  // the codes written in place (a loop, not an array of three made per row, 2026-12-21)
   const drawnTable = new Float64Array(3 * drawn.length);
-  drawn.forEach((c, i) => drawnTable.set([code(pairs, pairKey(c.source, c.destination)), code(numbers, c.number), code(ids, c.id)], 3 * i));
+  for (let i = 0; i < drawn.length; i++) {
+    const c = drawn[i]!;
+    drawnTable[3 * i] = code(pairs, pairKey(c.source, c.destination));
+    drawnTable[3 * i + 1] = code(numbers, c.number);
+    drawnTable[3 * i + 2] = code(ids, c.id);
+  }
   const listTable = new Float64Array(3 * list.length);
-  list.forEach((c, i) => listTable.set([code(pairs, pairKey(c.source, c.destination)), code(numbers, c.number), c.number ? 1 : 0], 3 * i));
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i]!;
+    listTable[3 * i] = code(pairs, pairKey(c.source, c.destination));
+    listTable[3 * i + 1] = code(numbers, c.number);
+    listTable[3 * i + 2] = c.number ? 1 : 0;
+  }
   const got = wasm.call(6101, [drawnTable, listTable]);
   if (got === NO_WASM) return compareListTs(list, drawn, has);
   const f = got as Float64Array;

@@ -111,10 +111,15 @@ function pairIssue(a: PatchRow, b: PatchRow): PatchIssue {
 export function patchIssues(rows: readonly PatchRow[]): Map<string, Set<PatchIssue>> {
   const spans = rows.filter(isPatched).sort((a, b) => a.universe - b.universe || a.address - b.address);
   const channels = new Map<string, number>();
+  // the spans' four numbers written in place (no array of four made per span, 2026-12-21)
   const table = new Float64Array(4 * spans.length);
-  spans.forEach((r, i) => {
-    table.set([r.universe, r.address, spanOf(r), codeOf(channels, r.channel.trim())], 4 * i);
-  });
+  for (let i = 0; i < spans.length; i++) {
+    const r = spans[i];
+    table[4 * i] = r.universe;
+    table[4 * i + 1] = r.address;
+    table[4 * i + 2] = spanOf(r);
+    table[4 * i + 3] = codeOf(channels, r.channel.trim());
+  }
   const got = wasm.call(5401, [table]);
   if (got === NO_WASM) return patchIssuesTs(rows);
   const out = new Map<string, Set<PatchIssue>>();
