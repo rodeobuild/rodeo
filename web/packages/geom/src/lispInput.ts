@@ -4,7 +4,6 @@
 // (rust/src/lisp_trans.rs, module 62, op 6201) and falls back to transPointTs until the module is handed over; the values
 // are the same to the bit.
 
-import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
 export type V3 = readonly [number, number, number];

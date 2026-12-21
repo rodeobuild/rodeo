@@ -32,8 +32,7 @@ attrmap3d, then chain extrude.
 
 ## Weak points
 
-- Attribute mapping's dragChange: 27 ms against 5.5 for 20,000 commits (about 1.3 µs of boundary crossing per call; the
-  arithmetic itself is a few dozen flops). Once per drag release, so it does not matter in use; left as it is for parity.
+- Attribute mapping's dragChange, measured 2026-12-21 on the fast lane: 4.0 ms module against 2.9 ms TypeScript for 20,000 commits (was 27 against 5.5). About 55 ns a call over; the 28 numbers TypeScript writes in per call are most of it. Once per drag release.
 - Deform's farHeight and sizeOfPoints over 20,000 points: about 200 ms against 12 in TypeScript (the points cross as one
   Float64Array of 60,000 numbers on each call; where the rest of the time goes is not measured yet). Both run on every
   pointer move while a Deform is set, so this is a real cost in use; kept for parity, to be looked at next: the points

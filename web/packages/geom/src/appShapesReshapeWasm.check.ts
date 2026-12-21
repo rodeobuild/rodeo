@@ -40,6 +40,16 @@ callWasm.call = (op: number, input: unknown): unknown => {
   }
   return realCall(op, input);
 };
+// the reshape maths answers on the fast lane (wasm.fastInto): strict the same way
+const realFastInto = wasm.fastInto.bind(wasm);
+(wasm as unknown as { fastInto: unknown }).fastInto = (op: number, input: ArrayLike<number>, out: Float64Array, strict = false): number => {
+  if ((op === 1105 || op === 1106) && wasm.inUse()) {
+    if (op === 1105) rectCalls++;
+    else arcCalls++;
+    return realFastInto(op, input, out, true);
+  }
+  return realFastInto(op, input, out, strict);
+};
 
 function prng(seed: number): () => number {
   let a = seed >>> 0;

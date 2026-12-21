@@ -352,3 +352,24 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         _ => Err(format!("no operation {op}")),
     }
 }
+
+/// The fast lane's form of the rectangle and arc reshapes (lib.rs `fast`): op 1105 reshapeRect (the four corners, the index
+/// and the point: eleven numbers in; the box's four numbers out, none for null) and op 1106 reshapeArc (the index, the point,
+/// the centre and the two radii: seven numbers in; the answer's numbers out, none for null).
+pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match op {
+        1105 if input.len() == 11 => {
+            if let Some(b) = rect_reshape(&input[0..8], input[8], [input[9], input[10]]) {
+                out.extend_from_slice(&b);
+            }
+            true
+        }
+        1106 if input.len() == 7 => {
+            if let Some(v) = arc_reshape(input[0], [input[1], input[2]], [input[3], input[4]], input[5], input[6]) {
+                out.extend_from_slice(&v);
+            }
+            true
+        }
+        _ => false,
+    }
+}

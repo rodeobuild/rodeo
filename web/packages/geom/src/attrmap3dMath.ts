@@ -278,21 +278,42 @@ const SNAP_STEP = Math.PI / 12;
  * latest pointer point on the plane and `grab` the point the press met.
  */
 export function dragChange(kind: DragKind, frame: Frame, k: number, l: number, P: Placement, size: ImageSize, at: V3, grab: V3, shift: boolean): DragChange | null {
-  const out = wasm.call(4104, [
-    DRAG_CODE[kind],
-    [...frame.P0, frame.u0, frame.v0, ...frame.A, ...frame.B],
-    [k, l],
-    [P.offsetU, P.offsetV, P.scale, P.rotation, P.flip ? 1 : 0],
-    [size.imageSize, size.aspect],
-    at,
-    grab,
-    shift ? 1 : 0,
-  ]);
-  if (out === NO_WASM) return dragChangeTs(kind, frame, k, l, P, size, at, grab, shift);
-  if (out === null) return null;
-  const r = out as number[];
-  return { offsetU: r[0], offsetV: r[1], value: r[2] };
+  DRAG_IN[0] = DRAG_CODE[kind];
+  DRAG_IN[1] = frame.P0[0]!;
+  DRAG_IN[2] = frame.P0[1]!;
+  DRAG_IN[3] = frame.P0[2]!;
+  DRAG_IN[4] = frame.u0;
+  DRAG_IN[5] = frame.v0;
+  DRAG_IN[6] = frame.A[0]!;
+  DRAG_IN[7] = frame.A[1]!;
+  DRAG_IN[8] = frame.A[2]!;
+  DRAG_IN[9] = frame.B[0]!;
+  DRAG_IN[10] = frame.B[1]!;
+  DRAG_IN[11] = frame.B[2]!;
+  DRAG_IN[12] = k;
+  DRAG_IN[13] = l;
+  DRAG_IN[14] = P.offsetU;
+  DRAG_IN[15] = P.offsetV;
+  DRAG_IN[16] = P.scale;
+  DRAG_IN[17] = P.rotation;
+  DRAG_IN[18] = P.flip ? 1 : 0;
+  DRAG_IN[19] = size.imageSize;
+  DRAG_IN[20] = size.aspect;
+  DRAG_IN[21] = at[0];
+  DRAG_IN[22] = at[1];
+  DRAG_IN[23] = at[2];
+  DRAG_IN[24] = grab[0];
+  DRAG_IN[25] = grab[1];
+  DRAG_IN[26] = grab[2];
+  DRAG_IN[27] = shift ? 1 : 0;
+  const n = wasm.fastInto(4104, DRAG_IN, DRAG_OUT);
+  if (n < 0) return dragChangeTs(kind, frame, k, l, P, size, at, grab, shift);
+  if (n === 0) return null;
+  return { offsetU: DRAG_OUT[0]!, offsetV: DRAG_OUT[1]!, value: DRAG_OUT[2]! };
 }
+/** dragChange's twenty-eight numbers and its three answers for the fast lane, kept from call to call. */
+const DRAG_IN = new Float64Array(28);
+const DRAG_OUT = new Float64Array(3);
 
 export function dragChangeTs(kind: DragKind, frame: Frame, k: number, l: number, P: Placement, size: ImageSize, at: V3, grab: V3, shift: boolean): DragChange | null {
   if (kind === "move") {

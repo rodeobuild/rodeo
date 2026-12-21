@@ -336,3 +336,35 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         _ => Err(format!("no operation {own} in the attribute mapping maths")),
     }
 }
+
+/// The fast lane's form of op 4104 dragChange (lib.rs `fast`): the drag kind, the frame (its origin, u, v, A and B: eleven
+/// numbers), k, l, the placement's five numbers, the image size and aspect, `at`, `grab` and the shift flag: twenty-eight
+/// numbers in; the commit's offsetU, offsetV and value out, none for null.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        4 if input.len() == 28 => {
+            let code = match input[0] {
+                k if k == 0.0 => 0,
+                k if k == 1.0 => 1,
+                k if k == 2.0 => 2,
+                _ => return false,
+            };
+            let frame = Frame {
+                p0: [input[1], input[2], input[3]],
+                u0: input[4],
+                v0: input[5],
+                a: [input[6], input[7], input[8]],
+                b: [input[9], input[10], input[11]],
+            };
+            let p = Placement { offset_u: input[14], offset_v: input[15], scale: input[16], rotation: input[17], flip: input[18] != 0.0 };
+            let at: V3 = [input[21], input[22], input[23]];
+            let grab: V3 = [input[24], input[25], input[26]];
+            let shift = input[27] != 0.0;
+            if let Some(c) = drag_change(code, &frame, input[12], input[13], &p, input[19], input[20], &at, &grab, shift) {
+                out.extend_from_slice(&c);
+            }
+            true
+        }
+        _ => false,
+    }
+}

@@ -51,6 +51,15 @@ callWasm.call = (op: number, input: unknown): unknown => {
   }
   return realCall(op, input);
 };
+// dragChange (4104) answers on the fast lane (wasm.fastInto): strict the same way
+const realFastInto = wasm.fastInto.bind(wasm);
+(wasm as unknown as { fastInto: unknown }).fastInto = (op: number, input: ArrayLike<number>, out: Float64Array, strict = false): number => {
+  if (op === 4104 && wasm.inUse()) {
+    moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
+    return realFastInto(op, input, out, true);
+  }
+  return realFastInto(op, input, out, strict);
+};
 
 function prng(seed: number): () => number {
   let a = seed >>> 0;
