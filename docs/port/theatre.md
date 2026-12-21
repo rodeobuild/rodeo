@@ -1,6 +1,6 @@
 # Theatre and events
 
-Claimed by: —
+Claimed by: worktree-agent-a4e5f15428e71f3a3
 Paths: `web/src/features/theatre`
 Crates: stage (modules 3 coverage image, 15 circuits, 17 cable ways, 49 photometry, 52 shop, 53 transitions, 54 DMX patch, 55 magic sheet; the rest in the dispatcher), qr.
 

@@ -70,7 +70,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Render, movies and pictures](render.md) | 12 | 5 | 4 | 0 | 1 | 2 | 50% |  |  |
 | [Site, terrain and site context](site.md) | 8 | 1 | 5 | 0 | 0 | 2 | 17% |  |  |
 | [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 10 | 5 | 0 | 5 | 2 | 50% |  |  |
-| [Theatre and events](theatre.md) | 42 | 10 | 14 | 0 | 11 | 7 | 29% |  |  |
+| [Theatre and events](theatre.md) | 42 | 10 | 14 | 0 | 11 | 7 | 29% |  | worktree-agent-a4e5f15428e71f3a3 |
 | [2D drawing tools](tools2d.md) | 48 | 30 | 12 | 0 | 5 | 1 | 64% |  |  |
 | [3D modelling tools](tools3d.md) | 17 | 11 | 4 | 0 | 1 | 1 | 69% |  |  |
 | [Interface (stays TypeScript)](ui.md) | 12 | 0 | 0 | 0 | 0 | 12 | — |  |  |
