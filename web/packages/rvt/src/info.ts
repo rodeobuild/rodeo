@@ -2,7 +2,8 @@
 // versions with how far this package reads each, and how its files are told apart. Rodeo's format table and version ledger
 // (web/src/convert/formats.ts, versions.ts) take it from here.
 
-import { versionRow, type FormatSpec } from "@rodeo.build/format";
+import { NO_WASM, versionRow, type FormatSpec } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The compound file signature every OLE2 file starts with (the Revit file is one). */
 const COMPOUND_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
@@ -17,11 +18,20 @@ const BASIC_FILE_INFO_UNITS = [..."BasicFileInfo"].map((c) => c.charCodeAt(0));
 /**
  * Whether `bytes` is a Revit file: an OLE compound file whose root holds the BasicFileInfo stream, found in the directory
  * (the sectors the directory chain gives, read through the FAT as far as the chain needs: a few sectors of a 200 MB
- * file, not its bytes). A compound file whose directory can't be read falls back to the scan for the name the walk replaced (hasNameBytes). rvt.wasm's op 64 (rust/src/detect.rs)
- * answers from the header and these sectors, the same to the bit, but it is slower than this walk, so the editor keeps
- * this one; see rvtIsRevitBytesWasm.check.ts.
+ * file, not its bytes). A compound file whose directory can't be read falls back to the scan for the name the walk replaced (hasNameBytes).
+ * rvt.wasm's op 64 (rust/src/detect.rs) answers from the header and these sectors, the same to the bit: routed for parity
+ * (one call per file sniffed; see rvtIsRevitBytesWasm.check.ts). isRevitBytesTs is the TypeScript body.
  */
 export function isRevitBytes(bytes: Uint8Array): boolean {
+  const d = revitDirectoryOf(bytes);
+  if (d !== null) {
+    const out = wasm.call(64, [d.header, d.dir]);
+    if (out !== NO_WASM) return out as boolean;
+  }
+  return isRevitBytesTs(bytes);
+}
+
+export function isRevitBytesTs(bytes: Uint8Array): boolean {
   const d = revitDirectoryOf(bytes);
   if (d !== null) return rootHasStream(d.dir, BASIC_FILE_INFO_UNITS);
   // a compound file whose directory can't be followed (cut short, a damaged chain): the name anywhere past the header, as
