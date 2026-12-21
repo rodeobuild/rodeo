@@ -168,6 +168,12 @@ The Visualization palette (**Window › Palettes**), in Lights and Cameras tabs,
 
 These belong to the window, not the file.
 
+### Exploded view
+
+**View › Exploded View** moves the model's parts apart in the 3D view, so you see how they go together: the largest stays and the others leave it the way they'd come off. The bar over the view sets how far, and its cross puts them back.
+
+Only the view changes: the drawing, the plan and exports keep the parts where they are. Renders show what the 3D view shows, so render while the parts are apart for a picture of the assembly. Taking up a tool that draws or edits puts them back too. Each object on a layer is one part, so group what belongs together.
+
 ### Cameras
 
 The Visualization palette's Cameras list holds the drawing's Renderworks cameras, on design layers or belonging to sheet viewports. Clicking one opens the 3D view through it, from its eye to its look-to point with its view angle (or orthogonal, as the camera is set). Orbiting then turns about the look-to point; a standard view or fit goes back to the usual lens.

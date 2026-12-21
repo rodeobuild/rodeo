@@ -290,6 +290,19 @@ Each of these commands can place its list as text where the drawing is clicked n
 
 **Model › Volumetric Properties…** gives the surface area, volume and centre of mass of the selected 3D objects, the volume only when their faces close round one.
 
+### 3D Print Check
+
+**Model › 3D Print Check** checks the selected 3D objects, or the whole model when nothing is selected, and lists what would trouble a 3D print:
+
+- walls thinner than **Thinnest wall** (2 mm to begin with)
+- faces that hang out over nothing by more than **Overhang**, in degrees from upright (45° to begin with), with **Up** the way it stands on the printer
+- objects that run into each other
+- objects that aren't closed solids, whose walls and overlaps can't be checked
+
+Each is marked in the 3D view in its colour in the list. Click one to select its object and go to it. The list follows your edits.
+
+**Limits:** each object counts as one part. Very big models are checked at points spread over their faces, so a small thin spot can be missed.
+
 ### 3D Properties
 
 **Tools › Machine Design › 3D Properties…** adds, for the same selection, their radii of gyration and, from a density or specific gravity, their mass, weight and mass moments of inertia.

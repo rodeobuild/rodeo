@@ -1,0 +1,61 @@
+/* View > Exploded View's bar: a bar over the 3D view (docs/DESIGN.md: --bar-h tall, its controls
+   --bar-ctl), centred at its top. */
+
+.explode-bar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 3;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--bar-h);
+  max-width: calc(100% - 24px);
+  /* the cross as far from the end as from the top */
+  padding: 0 calc((var(--bar-h) - 2px - var(--bar-ctl)) / 2) 0 10px;
+  transform: translateX(-50%);
+  border: 1px solid var(--pill-border);
+  border-radius: var(--r-md);
+  background: var(--pill);
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  animation: rd-fade var(--dur-2) var(--ease-out);
+  transition: top var(--dur-2) var(--ease-out);
+}
+
+/* an agent's pill (agents.css) takes the same place: the bar stands under it */
+body:has(.ag-pill) .explode-bar {
+  top: 54px;
+}
+
+.explode-bar[hidden] {
+  display: none;
+}
+
+.explode-title {
+  white-space: nowrap;
+}
+
+.explode-range {
+  flex: 1 1 140px;
+  width: 140px;
+  min-width: 60px;
+}
+
+.explode-out {
+  flex: none;
+  width: 36px;
+  color: var(--text-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.explode-close {
+  display: grid;
+  place-items: center;
+  width: var(--bar-ctl);
+  height: var(--bar-ctl);
+  padding: 0;
+}

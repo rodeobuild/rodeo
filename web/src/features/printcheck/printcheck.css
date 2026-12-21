@@ -1,0 +1,62 @@
+/* The 3D Print Check palette: its three limits and the button over the list of what was found. The
+   dots' colours are the marks' in the 3D view (marks.ts): colours that are data. */
+
+.print3d {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.print3d-limits .num,
+.print3d-limits .select {
+  width: 100%;
+}
+
+.print3d-go {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.print3d-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.print3d-list:empty {
+  display: none;
+}
+
+.print3d-row {
+  width: 100%;
+  border: none;
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+
+.print3d-row .name,
+.print3d-row .sub {
+  display: block;
+}
+
+.print3d-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-full);
+  background: var(--text-3);
+}
+
+.print3d-dot.thin {
+  background: #e5484d;
+}
+
+.print3d-dot.overhang {
+  background: #f59e0b;
+}
+
+.print3d-dot.clash {
+  background: #8e4ec6;
+}
