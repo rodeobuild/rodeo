@@ -117,6 +117,22 @@ export interface WasmSlot {
    * NO_WASM. Numbers past `out`'s length are not written (the length says how many there were), so nothing is made per call.
    */
   fastInto(op: number, input: ArrayLike<number>, out: Float64Array, strict?: boolean): number;
+  /**
+   * The in-place form of the fast lane (2026-12-21): a view of the lane's buffer for `n` numbers, which the caller fills
+   * (in place of an input array, so nothing is copied in). The buffer grows first if `n` is more than it holds. Null with
+   * no module in use, or a module without a fast lane (then the caller's TypeScript runs).
+   * THE VIEW GOES STALE AFTER ANY CALL TO THE MODULE (a call may grow its memory, which detaches the view): fill it, then
+   * fastRunIn at once, and never hold it across a call.
+   */
+  fastBuffer(n: number): Float64Array | null;
+  /**
+   * Runs fast op `op` on the `n` numbers last written into the buffer (fastBuffer(n), then the caller's writes). Gives the
+   * answer's length, k, which the answer's numbers are at the start of the buffer: read them with fastBuffer(k) after
+   * the call (the answer may have grown the buffer, so its address can have moved). -1 where the module gives none, as
+   * fastInto; strict throws instead. `n` must not be more than the last fastBuffer asked for (the buffer is grown here
+   * only for a larger answer).
+   */
+  fastRunIn(op: number, n: number, strict?: boolean): number;
   // ---- warming (see "First calls" below) ----
   /**
    * The package's warm-up calls: tiny inputs that run the code its real calls run (set once, where the package builds
@@ -469,73 +485,106 @@ export function wasmSlot(): WasmSlot {
   }
 
   /**
-   * Runs fast op `op` on `input` (see WasmSlot.fast): the answer's length, its numbers at the start of the buffer, which
-   * `out` then reads; -1 when the module gives none (strict throws instead).
+   * The fast lane's helpers (WasmSlot.fast, fastInto, fastNumber, fastBuffer, fastRunIn). `fastGrow` makes the buffer hold
+   * `n` numbers (rodeo_fast_in may grow the memory); `fastView` is the memory as f64, made again once a grow detached it.
+   * A trap in the module renews it (fastFault): -1, or the trap thrown in strict.
    */
+  function fastGrow(r: Running, n: number): void {
+    if (n > r.fastCap) {
+      r.fastAt = r.exports.rodeo_fast_in!(n) >>> 0;
+      r.fastCap = Math.max(n, 16);
+    }
+  }
+  function fastView(r: Running): Float64Array {
+    let f64 = r.f64;
+    // a memory that grew detached its old buffer, so a kept view of it has length 0: no getter read per call
+    if (f64 === null || f64.length === 0) f64 = r.f64 = new Float64Array(r.exports.memory.buffer);
+    return f64;
+  }
+  function fastFault(r: Running, err: unknown, strict: boolean): number {
+    if (!(err instanceof WebAssembly.RuntimeError) && !(err instanceof RangeError)) throw err;
+    r.broken = true;
+    cancelIdle(r);
+    renew(r);
+    if (strict) throw err;
+    return -1;
+  }
   // the last fast op noted as run on `ran` (noteRan), so a run of the same op skips the set
   let lastFast = -1;
-  function fastRun(op: number, input: ArrayLike<number>, strict: boolean): number {
+  /** Runs fast op `op` on the `n` numbers already in the buffer (the core of fastRunIn, fastRun, fastInto, fastNumber). */
+  function fastCall(op: number, n: number, strict: boolean): number {
     const r = running;
     if (!r || r.broken) {
       if (strict) throw new Error("no WebAssembly module is in use");
       return -1;
     }
     const e = r.exports;
-    const fastIn = e.rodeo_fast_in;
     const run = e.rodeo_fast;
-    if (!fastIn || !run) {
+    if (!e.rodeo_fast_in || !run) {
       if (strict) throw new Error("the module has no fast lane");
       return -1;
     }
-    const n = input.length;
     let k: number;
     try {
-      if (n > r.fastCap) {
-        r.fastAt = fastIn(n) >>> 0;
-        r.fastCap = Math.max(n, 16);
-      }
-      // a memory that grew detached its old buffer, so a kept view of it has no length: no getter read per call
-      let f64 = r.f64;
-      if (f64 === null || f64.length === 0) f64 = r.f64 = new Float64Array(e.memory.buffer);
-      const at = r.fastAt >>> 3;
-      // a short input by a plain loop (set's own setup costs more than the copy below about 16 numbers)
-      if (n <= 16) for (let i = 0; i < n; i++) f64[at + i] = input[i]!;
-      else f64.set(input, at);
+      fastGrow(r, n);
       k = run(op, n);
       if (op !== lastFast || ran !== r.module) {
         if (ran !== r.module || !ranOps.has(op)) noteRan(r.module, op);
         lastFast = op;
       }
+      // the answer grew the buffer: its new address (asking for no more than it holds moves nothing)
       if (k > r.fastCap) {
-        // the answer grew the buffer: its new address (asking for no more than it holds moves nothing)
-        r.fastAt = fastIn(k) >>> 0;
+        r.fastAt = e.rodeo_fast_in!(k) >>> 0;
         r.fastCap = k;
       }
-      if (r.f64 === null || r.f64.length === 0) r.f64 = new Float64Array(e.memory.buffer);
     } catch (err) {
-      if (!(err instanceof WebAssembly.RuntimeError) && !(err instanceof RangeError)) throw err;
-      r.broken = true;
-      cancelIdle(r);
-      renew(r);
-      if (strict) throw err;
-      return -1;
+      return fastFault(r, err, strict);
     }
     if (k < 0 && strict) throw new Error(`the module has no fast op ${op} for this input`);
     return k;
+  }
+  /**
+   * Runs fast op `op` on `input` (see WasmSlot.fast): the answer's length, its numbers at the start of the buffer, which
+   * `out` then reads; -1 when the module gives none (strict throws instead).
+   */
+  function fastRun(op: number, input: ArrayLike<number>, strict: boolean): number {
+    const r = running;
+    if (!r || r.broken) {
+      if (strict) throw new Error("no WebAssembly module is in use");
+      return -1;
+    }
+    if (!r.exports.rodeo_fast_in || !r.exports.rodeo_fast) {
+      if (strict) throw new Error("the module has no fast lane");
+      return -1;
+    }
+    const n = input.length;
+    try {
+      fastGrow(r, n);
+      const f64 = fastView(r);
+      const at = r.fastAt >>> 3;
+      // a short input by a plain loop (set's own setup costs more than the copy below about 16 numbers)
+      if (n <= 16) for (let i = 0; i < n; i++) f64[at + i] = input[i]!;
+      else f64.set(input, at);
+    } catch (err) {
+      return fastFault(r, err, strict);
+    }
+    return fastCall(op, n, strict);
   }
 
   return {
     fast(op, input, strict = false) {
       const k = fastRun(op, input, strict);
       if (k < 0) return NO_WASM;
-      const at = running!.fastAt >>> 3;
-      return running!.f64!.slice(at, at + k);
+      const r = running!;
+      const at = r.fastAt >>> 3;
+      return fastView(r).slice(at, at + k);
     },
     fastInto(op, input, out, strict = false) {
       const k = fastRun(op, input, strict);
       if (k < 0) return -1;
-      const f64 = running!.f64!;
-      const at = running!.fastAt >>> 3;
+      const r = running!;
+      const f64 = fastView(r);
+      const at = r.fastAt >>> 3;
       const n = Math.min(k, out.length);
       if (n <= 32) for (let i = 0; i < n; i++) out[i] = f64[at + i]!;
       else out.set(f64.subarray(at, at + n));
@@ -547,7 +596,23 @@ export function wasmSlot(): WasmSlot {
         if (k === 0 && strict) throw new Error(`fast op ${op} gave no number`);
         return NO_WASM;
       }
-      return running!.f64![running!.fastAt >>> 3]!;
+      const r = running!;
+      return fastView(r)[r.fastAt >>> 3]!;
+    },
+    fastBuffer(n) {
+      const r = running;
+      if (!r || r.broken || !r.exports.rodeo_fast_in || !r.exports.rodeo_fast) return null;
+      try {
+        fastGrow(r, n);
+      } catch (err) {
+        fastFault(r, err, false);
+        return null;
+      }
+      const at = r.fastAt >>> 3;
+      return fastView(r).subarray(at, at + n);
+    },
+    fastRunIn(op, n, strict = false) {
+      return fastCall(op, n, strict);
     },
     async use(source) {
       if (source === null) {
