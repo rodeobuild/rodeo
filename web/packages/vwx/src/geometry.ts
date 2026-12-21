@@ -6,12 +6,14 @@
 //   * bounding boxes are stored (top, left, bottom, right)
 //   * arc angles are QuickDraw angles (0 = 12 o'clock, clockwise)
 
+import { NO_WASM } from "@rodeo.build/format";
 import { readAttrs } from "./attrs.ts";
 import { crc32, f64, i32, setU32be, u16, u32, u32be, readUtf16 } from "./bytes.ts";
 import { heldEntry, heldPart, loadedImage, mimeName } from "./held.ts";
 import type { Rec } from "./records.ts";
 import type { Affine, BBox, Pt, Shape, VertexKind } from "./types.ts";
 import { NURBS_CURVE, nurbsPlanPoints } from "./vwxNurbs.ts";
+import { wasm } from "./wasm.ts";
 
 /** Vectorworks writes +/-DBL_MAX for "no bounds". */
 const NO_BOUNDS = 1e300;
@@ -725,6 +727,25 @@ function flattenPolyline(verts: Vertex[], closed: boolean): { points: Pt[]; hidd
  * gives), for previews; arcs are as large as fits.
  */
 export function polylineOutline(points: readonly Pt[], kinds: readonly VertexKind[] | undefined, closed: boolean): Pt[] {
+  // one call per pointer move: the points and their kind codes cross as typed arrays, the outline comes back flat (op 236)
+  const n = points.length;
+  const xy = new Float64Array(2 * n);
+  const codes = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    xy[2 * i] = points[i].x;
+    xy[2 * i + 1] = points[i].y;
+    codes[i] = VERTEX_CODE[kinds?.[i] ?? "corner"];
+  }
+  const out = wasm.call(236, [xy, codes, closed]);
+  if (out === NO_WASM) return polylineOutlineTs(points, kinds, closed);
+  const flat = out as Float64Array;
+  const pts: Pt[] = new Array(flat.length >> 1);
+  for (let i = 0; i < pts.length; i++) pts[i] = { x: flat[2 * i], y: flat[2 * i + 1] };
+  return pts;
+}
+
+/** polylineOutline's TypeScript body (the fallback when the module is not in use). */
+export function polylineOutlineTs(points: readonly Pt[], kinds: readonly VertexKind[] | undefined, closed: boolean): Pt[] {
   const verts = points.map((p, i) => ({ p, kind: VERTEX_CODE[kinds?.[i] ?? "corner"], visible: true, radius: 0 }));
   return flattenPolyline(verts, closed).points;
 }
