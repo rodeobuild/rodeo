@@ -56,6 +56,16 @@ intoWasm.fastInto = (op: number, input: unknown, out: Float64Array, strict?: boo
   }
   return realFastInto.call(wasm, op, input, out, strict);
 };
+// the kept input's own form (incrementInput gives the lane's buffer with a module that has the lane): run strictly
+const runWasm = wasm as unknown as { fastRunIn: (op: number, n: number, strict?: boolean) => number };
+const realFastRunIn = runWasm.fastRunIn;
+runWasm.fastRunIn = (op: number, n: number, strict?: boolean): number => {
+  if (op === 3303 && wasm.inUse()) {
+    moduleCalls++;
+    return realFastRunIn.call(wasm, op, n, true);
+  }
+  return realFastRunIn.call(wasm, op, n, strict);
+};
 
 function prng(seed: number): () => number {
   let a = seed >>> 0;
@@ -135,9 +145,10 @@ for (let k = 0; k < 4000; k++) {
   // same numbers, both against the objects' moves
   const IN = incrementInput(n, axes);
   for (let i = 0; i < n; i++) setIncrementRow(IN, i, rows[i]!.atX, rows[i]!.atY, rows[i]!.z);
-  const routedIn = Array.from(incrementMovesFromInput(IN, n)).slice(0, 3 * n);
+  // the TypeScript first: the module's answer is written over the input's start (in the lane's buffer it is the input itself)
   const numbersTs = new Float64Array(3 * n);
   incrementMovesNumbersTs(IN, n, numbersTs);
+  const routedIn = Array.from(incrementMovesFromInput(IN, n)).slice(0, 3 * n);
   let inDiff = routedIn.length === 3 * n ? 0 : 1;
   for (let i = 0; i < n; i++) {
     const want = [got[i]!.dx, got[i]!.dy, got[i]!.dz];

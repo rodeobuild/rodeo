@@ -26,7 +26,6 @@ and the guest document's bulge vertices. Start with selection (every pick) and t
 
 ## Weak points
 
-- Guest bulges (bulgedVertices, op 6401; one 2,000-vertex polyline, a third of its edges bulged, 667 through points). Measured 2026-12-21 in Chromium 156 (`scripts/wasm-browser-bench/run.cjs`, best of nine of 100 calls): TypeScript 25 to 28 µs against routed 34 to 36 µs (was 39 routed with the first fast lane). Node (`guestBulgeWasm.check.ts` timing): TypeScript 0.218 ms, module 0.336 ms. What changed: the module is handed only the bulged edges (index, bulge and length, three numbers each) and the points' x and y; it answers x y for each through point, two numbers a point. The TypeScript writes the corners and the kinds in its own loop, as it always did, and makes no call when no edge bulges. `guestBulgeWasm.check.ts`: 4,007 checks, 0 differences (3,716 module calls, one hand-off for a non-finite input). Open, about 8 µs once per imported polyline (not per pointer move): the 2,000 point pairs filled into the kept input and the 48 KB copy in, which the TypeScript body never makes. A held copy of the points would not help: each import makes its polyline once. Not resolved by the strict rule (more than 10%, more than 50 ns).
 
 ## Resolved weak points
 
@@ -39,3 +38,5 @@ and the guest document's bulge vertices. Start with selection (every pick) and t
 
 The vendored Rhino Python library (`web/src/features/python/rhino/lib`) also holds geometry maths in guest code; it is
 not counted here.
+
+- Guest bulges (bulgedVertices, op 6401; one 2,000-vertex polyline, a third of its edges bulged, 667 through points), resolved 2026-12-21 by the in-place lane: the points and the bulged edges are written straight into the fast lane's buffer (format's `fastBuffer`, then `fastRunIn`), and the answer is read where it lies, so the 48 KB copy in and the copy out are gone (the kept arrays stay for a module without the lane). Chromium 156 (a temporary bench of the whole caller, `bulgedVertices` on that polyline; best of nine of 400 calls): TypeScript 39.5 to 41 µs (the TypeScript body with its fill, as the editor runs it with no module), module with the kept copies 33.8 to 35 µs, module now 33.5 to 33.8 µs: level or faster. `guestBulgeWasm.check.ts`: 4,007 checks, 0 differences (3,716 module calls, one hand-off for a non-finite input).

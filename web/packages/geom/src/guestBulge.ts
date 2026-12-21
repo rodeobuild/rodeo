@@ -46,10 +46,16 @@ export function bulgedVertices(points: readonly V3[], bulges: readonly number[],
     D[i] = d;
     k++;
   }
+  // no bulged edge: the answer is the corners alone, and the module is not asked
+  if (k === 0) return cornersOnly(points);
   const size = 1 + 2 * n + 3 * k;
-  if (inKept.length !== size) inKept = new Float64Array(size);
-  if (outKept.length !== 2 * k) outKept = new Float64Array(2 * k);
-  const IN = inKept;
+  // the module's input is the fast lane's buffer when the module has one (written in place: no copy in), else the kept array
+  let IN = wasm.fastBuffer(size);
+  const lane = IN !== null;
+  if (IN === null) {
+    if (inKept.length !== size) inKept = new Float64Array(size);
+    IN = inKept;
+  }
   IN[0] = n;
   for (let i = 0; i < n; i++) {
     const p = points[i] as V3;
@@ -63,9 +69,17 @@ export function bulgedVertices(points: readonly V3[], bulges: readonly number[],
     IN[at + 2] = D[i]!;
     at += 3;
   }
-  // no bulged edge: the answer is the corners alone, and the module is not asked
-  if (k > 0 && wasm.fastInto(6401, IN, outKept) < 0) return bulgedVerticesTs(points, bulges, closed);
-  const OUT = outKept;
+  // the answer: x y of each through point, in edge order (in the lane's buffer it is read where it lies, after the call)
+  let OUT: Float64Array | null;
+  if (lane) {
+    // the lane: the module runs on the buffer (fastRunIn), and a call that gives no 2k numbers is the TypeScript's
+    const got = wasm.fastRunIn(6401, size);
+    OUT = got === 2 * k ? wasm.fastBuffer(2 * k) : null;
+  } else {
+    if (outKept.length !== 2 * k) outKept = new Float64Array(2 * k);
+    OUT = wasm.fastInto(6401, IN, outKept) === 2 * k ? outKept : null;
+  }
+  if (OUT === null) return bulgedVerticesTs(points, bulges, closed);
   const out: Pt[] = [];
   const kinds: VertexKind[] = [];
   for (let i = 0, t = 0; i < n; i++) {
@@ -78,6 +92,10 @@ export function bulgedVertices(points: readonly V3[], bulges: readonly number[],
     t++;
   }
   return { points: out, vertices: kinds };
+}
+
+function cornersOnly(points: readonly V3[]): BulgedVertices {
+  return { points: points.map((p) => ({ x: p[0], y: p[1] })), vertices: points.map(() => "corner" as VertexKind) };
 }
 
 export function bulgedVerticesTs(points: readonly V3[], bulges: readonly number[], closed: boolean): BulgedVertices {
