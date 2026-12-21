@@ -25499,5 +25499,8 @@
   "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "글과 링크가 줄었습니다. 최근 도면, 무료 계정, 새로운 기능은 그 아래에 있습니다.",
   "{0} keys": "{0} 키",
   "Click to select, SHIFT adds or removes.": "클릭하여 선택, SHIFT로 추가 또는 제거.",
-  "Click on Wall to place Door.": "벽을 클릭하여 문 배치."
+  "Click on Wall to place Door.": "벽을 클릭하여 문 배치.",
+  "Enter object ordering option [Above object/Under object/Front/Back]:": "개체 순서 옵션 입력 [Above object/Under object/Front/Back]:",
+  "Above object": "개체 위",
+  "Under object": "개체 아래"
 }

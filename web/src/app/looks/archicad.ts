@@ -6,6 +6,7 @@
 
 import "./archicad.css";
 import { UI_ICON } from "../icons.ts";
+import { IS_MAC } from "../menu.ts";
 import type { Command, LookButton, LookSpec } from "./types.ts";
 
 /** A toolbar or toolbox button: its name and what it runs; its icon is Rodeo's own, else the command's. */
@@ -448,22 +449,50 @@ export const look: LookSpec = {
       },
     ],
   },
-  // Archicad's keys: F2 the floor plan, F3 the 3D window, Delete removes the selection.
+  // Archicad's keys, from its help: F2 the floor plan, F3 the 3D window, Delete removes the selection.
   keys: {
     F2: { menu: "View › Projection › 2D Plan" },
     F3: { menu: "View › 3D View" },
     Delete: { menu: "Edit › Delete" },
-    F5: { menu: "View › 3D View" },
     "Ctrl+A": { menu: "Edit › Select All" },
     "Ctrl+Z": { menu: "Edit › Undo" },
     "Ctrl+Shift+Z": { menu: "Edit › Redo" },
     "Ctrl+G": { menu: "Modify › Group" },
     "Ctrl+Shift+G": { menu: "Modify › Ungroup" },
-    "Ctrl+M": { tool: "mirror" },
+    // Alt+S toggles the grid snap, as View › Snap to Grid does
+    "Alt+S": { menu: "View › Snap to Grid" },
+    // M is Measure, as Archicad keys it (Rodeo's own M is Mirror)
+    m: { tool: "measure" },
+    // Show Selection in 3D (F5, Mac F4) and Show All in 3D (Ctrl+F5, Mac Cmd+F4): both open the 3D view.
+    // F5 is bound on a Mac too, so the browser doesn't reload on it.
+    F5: { menu: "View › 3D View" },
+    // Quick Rotate 90°: Ctrl+R counterclockwise, Ctrl+Shift+R clockwise
+    "Ctrl+R": { menu: "Modify › Rotate Left 90°" },
+    "Ctrl+Shift+R": { menu: "Modify › Rotate Right 90°" },
     // Edit › Move › Drag, and Drag a Copy: Move by Points in its Move and Copy modes
     "Ctrl+D": { tool: "moveby", mode: "move" },
-    "Ctrl+E": { tool: "rotate" },
-    "Ctrl+Shift+D": { tool: "moveby", mode: "copy" },
+    // Rotate: the Rotate tool in its turn mode
+    "Ctrl+E": { tool: "rotate", mode: "turn" },
+    // Alt+C picks up an element's parameters, Ctrl+Alt+C injects them: the eyedropper's two modes
+    "Alt+C": { tool: "eyedropper", mode: "pick" },
+    "Ctrl+Alt+C": { tool: "eyedropper", mode: "put" },
+    // Windows and Mac keys differ: on a Mac, ⌘ is Ctrl here and Option is Alt, so Cmd+Option+D is Ctrl+Alt+D.
+    // Cmd+M is kept by macOS, so Mirror is bound on Windows only.
+    ...(IS_MAC
+      ? {
+          F4: { menu: "View › 3D View" },
+          "Ctrl+F4": { menu: "View › 3D View" },
+          "Ctrl+Alt+D": { tool: "moveby", mode: "copy" },
+          "Ctrl+Alt+E": { tool: "rotate", mode: "copy" },
+          "Ctrl+Alt+M": { tool: "mirror", mode: "copy" },
+        }
+      : {
+          "Ctrl+F5": { menu: "View › 3D View" },
+          "Ctrl+M": { tool: "mirror" },
+          "Ctrl+Shift+M": { tool: "mirror", mode: "copy" },
+          "Ctrl+Shift+D": { tool: "moveby", mode: "copy" },
+          "Ctrl+Shift+E": { tool: "rotate", mode: "copy" },
+        }),
   },
   // Archicad pans with the wheel pressed; Shift with the wheel orbits. The right button opens the menu.
   mouse: { middle: "pan", right: "menu" },

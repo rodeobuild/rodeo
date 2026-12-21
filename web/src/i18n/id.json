@@ -25660,5 +25660,8 @@
   "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Teks dan tautannya lebih sedikit. Gambar terbaru, akun gratis, dan Yang baru ada di bawahnya.",
   "{0} keys": "Tombol {0}",
   "Click to select, SHIFT adds or removes.": "Klik untuk memilih, SHIFT menambah atau menghapus.",
-  "Click on Wall to place Door.": "Klik dinding untuk menempatkan pintu."
+  "Click on Wall to place Door.": "Klik dinding untuk menempatkan pintu.",
+  "Enter object ordering option [Above object/Under object/Front/Back]:": "Masukkan opsi urutan objek [Above object/Under object/Front/Back]:",
+  "Above object": "Di atas objek",
+  "Under object": "Di bawah objek"
 }

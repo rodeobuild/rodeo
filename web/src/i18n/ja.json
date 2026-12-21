@@ -25492,5 +25492,8 @@
   "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "文字とリンクを減らしました。最近の図面、無料アカウント、新機能はその下にあります。",
   "{0} keys": "{0} のキー",
   "Click to select, SHIFT adds or removes.": "クリックで選択、SHIFTで追加または解除。",
-  "Click on Wall to place Door.": "壁をクリックしてドアを配置。"
+  "Click on Wall to place Door.": "壁をクリックしてドアを配置。",
+  "Enter object ordering option [Above object/Under object/Front/Back]:": "オブジェクトの表示順序オプションを入力 [Above object/Under object/Front/Back]：",
+  "Above object": "オブジェクトの上",
+  "Under object": "オブジェクトの下"
 }

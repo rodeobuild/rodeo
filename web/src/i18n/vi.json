@@ -25654,5 +25654,8 @@
   "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Ít chữ và liên kết hơn. Bản vẽ gần đây, tài khoản miễn phí và Có gì mới nằm bên dưới.",
   "{0} keys": "Phím của {0}",
   "Click to select, SHIFT adds or removes.": "Nhấp để chọn, SHIFT để thêm hoặc bỏ.",
-  "Click on Wall to place Door.": "Nhấp vào tường để đặt cửa đi."
+  "Click on Wall to place Door.": "Nhấp vào tường để đặt cửa đi.",
+  "Enter object ordering option [Above object/Under object/Front/Back]:": "Nhập tùy chọn thứ tự đối tượng [Above object/Under object/Front/Back]:",
+  "Above object": "Trên đối tượng",
+  "Under object": "Dưới đối tượng"
 }

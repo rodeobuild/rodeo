@@ -25428,5 +25428,8 @@
   "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "文字和链接更少了。最近的图形、免费账户和新功能都在下方。",
   "{0} keys": "{0} 按键",
   "Click to select, SHIFT adds or removes.": "单击进行选择，按 SHIFT 添加或移除。",
-  "Click on Wall to place Door.": "单击墙体以放置门。"
+  "Click on Wall to place Door.": "单击墙体以放置门。",
+  "Enter object ordering option [Above object/Under object/Front/Back]:": "输入对象排序选项 [Above object/Under object/Front/Back]：",
+  "Above object": "对象上方",
+  "Under object": "对象下方"
 }

@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T16:52:00Z",
+    "work-like-makers-lists",
+    "AutoCAD's aliases, Archicad's and Rhino 8's keys",
+    `In View › Work Like, AutoCAD, Archicad and Rhino now follow their makers' own lists.
+- AutoCAD's typed aliases are Autodesk's: REV revolves, BH hatches, RR renders, V opens the saved views, and the rest Rodeo has.
+- Archicad has Graphisoft's keys: F5 and Ctrl+F5 for the 3D view, Ctrl+R to turn by 90°, Ctrl+Shift+D to drag a copy (⌘⌥D on a Mac), M to measure.
+- Rhino's keys are Rhino 8's.
+- An alias Rodeo doesn't have yet says Unknown command with the application's name, instead of running a different command.`,
+    "workspace",
+  ),
+  release(
     "2026-12-21T16:34:00Z",
     "big-models-whole",
     "Big models, drawn whole",

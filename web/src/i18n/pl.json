@@ -25350,5 +25350,8 @@
   "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Jest na niej mniej tekstu i linków. Ostatnie rysunki, darmowe konto i Co nowego są pod spodem.",
   "{0} keys": "Klawisze {0}",
   "Click to select, SHIFT adds or removes.": "Kliknij, aby zaznaczyć, SHIFT dodaje lub usuwa.",
-  "Click on Wall to place Door.": "Kliknij ścianę, aby umieścić drzwi."
+  "Click on Wall to place Door.": "Kliknij ścianę, aby umieścić drzwi.",
+  "Enter object ordering option [Above object/Under object/Front/Back]:": "Wpisz opcję kolejności obiektów [Above object/Under object/Front/Back]:",
+  "Above object": "Nad obiektem",
+  "Under object": "Pod obiektem"
 }

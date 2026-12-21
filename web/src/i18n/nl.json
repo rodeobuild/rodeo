@@ -25464,5 +25464,8 @@
   "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Er staan minder tekst en links op. Recente tekeningen, het gratis account en Wat is er nieuw staan eronder.",
   "{0} keys": "Toetsen van {0}",
   "Click to select, SHIFT adds or removes.": "Klik om te selecteren, SHIFT voegt toe of haalt weg.",
-  "Click on Wall to place Door.": "Klik op wand om deur te plaatsen."
+  "Click on Wall to place Door.": "Klik op wand om deur te plaatsen.",
+  "Enter object ordering option [Above object/Under object/Front/Back]:": "Voer een optie voor objectvolgorde in [Above object/Under object/Front/Back]:",
+  "Above object": "Boven object",
+  "Under object": "Onder object"
 }

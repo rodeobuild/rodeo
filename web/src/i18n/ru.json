@@ -25349,5 +25349,8 @@
   "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "На ней меньше текста и ссылок. Недавние чертежи, бесплатная учётная запись и «Что нового» — ниже.",
   "{0} keys": "Клавиши {0}",
   "Click to select, SHIFT adds or removes.": "Щелкните, чтобы выбрать, SHIFT добавляет или убирает.",
-  "Click on Wall to place Door.": "Щелкните стену, чтобы разместить дверь."
+  "Click on Wall to place Door.": "Щелкните стену, чтобы разместить дверь.",
+  "Enter object ordering option [Above object/Under object/Front/Back]:": "Введите параметр порядка объектов [Above object/Under object/Front/Back]:",
+  "Above object": "Над объектом",
+  "Under object": "Под объектом"
 }

@@ -25505,5 +25505,8 @@
   "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Daha az yazı ve bağlantı var. Son çizimler, ücretsiz hesap ve Yenilikler altında.",
   "{0} keys": "{0} tuşları",
   "Click to select, SHIFT adds or removes.": "Seçmek için tıklayın, eklemek veya çıkarmak için SHIFT.",
-  "Click on Wall to place Door.": "Kapı yerleştirmek için duvara tıklayın."
+  "Click on Wall to place Door.": "Kapı yerleştirmek için duvara tıklayın.",
+  "Enter object ordering option [Above object/Under object/Front/Back]:": "Nesne sıralama seçeneğini girin [Above object/Under object/Front/Back]:",
+  "Above object": "Nesnenin üstünde",
+  "Under object": "Nesnenin altında"
 }

@@ -169,13 +169,17 @@ export function mountCommandLine(into: HTMLElement, spec: CommandLineSpec, modeB
   const show = (s: string): string => (caps ? s.toUpperCase() : s);
 
   // Names and aliases are matched by their capitals, so typed case never matters. An alias whose
-  // target the commands don't have is left out rather than running nothing.
+  // target the commands don't have is never suggested: typed whole it says the command is unknown,
+  // by its full name, rather than running whichever command starts with the same letters (Rhino's P
+  // is Planar, not Polyline).
   const names = Object.keys(spec.commands);
   const byUpper = new Map(names.map((n) => [n.toUpperCase(), n] as const));
   const aliasList: { readonly alias: string; readonly name: string }[] = [];
+  const missing = new Map<string, string>(); // alias in capitals → the full name Rodeo doesn't have
   for (const [alias, full] of Object.entries(spec.aliases ?? {})) {
     const name = byUpper.get(full.toUpperCase());
     if (name !== undefined) aliasList.push({ alias, name });
+    else missing.set(alias.toUpperCase(), full);
   }
   const aliasByUpper = new Map(aliasList.map((a) => [a.alias.toUpperCase(), a.name] as const));
 
@@ -280,7 +284,7 @@ export function mountCommandLine(into: HTMLElement, spec: CommandLineSpec, modeB
   function spaceTypes(raw: string): boolean {
     if (pending || !raw || !canAsk()) return false;
     if (/\s/.test(raw)) return true;
-    return !VALUE.test(raw) && resolve(raw) === null && startingWith(raw) === null && !typedCommand(raw);
+    return !VALUE.test(raw) && resolve(raw) === null && !missing.has(raw.replace(NAME_SIGNS, "").toUpperCase()) && startingWith(raw) === null && !typedCommand(raw);
   }
 
   /** Hands the line to the agent, its panel shown. */
@@ -692,14 +696,15 @@ export function mountCommandLine(into: HTMLElement, spec: CommandLineSpec, modeB
         return;
       }
     }
-    const name = resolve(raw) ?? (moved ? sugs[active]?.name : undefined) ?? startingWith(raw);
+    const lacking = missing.get(raw.replace(NAME_SIGNS, "").toUpperCase());
+    const name = resolve(raw) ?? (moved ? sugs[active]?.name : undefined) ?? (lacking === undefined ? startingWith(raw) : null);
     if (name) {
       clearInput();
       start(name);
       return;
     }
     // a command an installed plug-in defines (features/cadplugins), when no command of the look's own has the name
-    const added = pending && pending.stage !== "running" ? undefined : typedCommand(raw);
+    const added = pending && pending.stage !== "running" ? undefined : (typedCommand(raw) ?? (lacking === undefined ? undefined : typedCommand(lacking)));
     if (added) {
       say(`${t(autocad ? "Command" : spec.prompt)}${language().colon} ${raw.toUpperCase()}`);
       clearInput();
@@ -707,7 +712,10 @@ export function mountCommandLine(into: HTMLElement, spec: CommandLineSpec, modeB
       return;
     }
     if (pending && pending.stage !== "running") say(autocad ? t("Invalid option keyword.") : t(`Unknown command option: ${raw}`));
-    else say(autocad ? t(`Unknown command "${raw.toUpperCase()}". Press F1 for help.`) : t(`Unknown command: ${raw}`));
+    else {
+      const what = lacking ?? raw;
+      say(autocad ? t(`Unknown command "${what.toUpperCase()}". Press F1 for help.`) : t(`Unknown command: ${what}`));
+    }
     clearInput();
   }
 

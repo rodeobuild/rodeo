@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Look | `web/src/app/looks/autocad.ts` |
-| Application | AutoCAD 2026 (the reference doesn't name a platform; Mac keys not given there) |
-| Source | [AutoCAD 2026 Help: Shortcut Keys Reference](https://help.autodesk.com/view/ACD/2026/ENU/?guid=GUID-B6A9C126-230D-47F5-8973-464BC80E3736) |
+| Application | AutoCAD 2026 (Shortcut Keys Reference); the shortcut guide is written for AutoCAD 2027 and checks the same keys. No platform named; Mac keys not given |
+| Source | [AutoCAD shortcuts & hotkey guide](https://www.autodesk.com/shortcuts/autocad) (keys and typed aliases, copied from a browser) and [AutoCAD 2026 Help: Shortcut Keys Reference](https://help.autodesk.com/view/ACD/2026/ENU/?guid=GUID-B6A9C126-230D-47F5-8973-464BC80E3736) |
 | Last checked | 2026-12-21 |
 
 The layout covers AutoCAD's Drafting & Annotation look: the ribbon, a command line that takes typed command names and aliases, the status bar's drafting aids, and the function keys F1, F3, F7, F8 and F9. Its biggest gaps are the Ctrl keys for palettes and Clean Screen, the drafting aids AutoCAD has and Rodeo lacks (polar tracking, object snap tracking, isoplanes, dynamic input), and the command aliases whose command differs from AutoCAD's.
@@ -28,21 +28,21 @@ None keyed. Typed command names and aliases are under Typed commands.
 - [x] ✅ **Copy** — Ctrl+C — Rodeo: Edit › Copy
 - [x] ✅ **Cut** — Ctrl+X — Rodeo: Edit › Cut
 - [x] ✅ **Paste** — Ctrl+V — Rodeo: Edit › Paste
-- [ ] 🟡 **Select All** — Ctrl+A — Rodeo: Edit › Select All — AutoCAD skips locked and frozen objects; not checked whether Rodeo's skips locked ones
+- [ ] 🟡 **Select all objects** — Ctrl+A — Rodeo: Edit › Select All — the guide says select all objects; the 2026 reference adds unlocked, unfrozen only; not checked whether Rodeo's skips locked ones
 - [ ] ➖ **Copy with base point** — Ctrl+Shift+C — Rodeo: — — Rodeo's copy has no base point prompt
 - [ ] ➖ **Paste as block** — Ctrl+Shift+V — Rodeo: — — Rodeo has no paste as symbol
-- [x] ✅ **Repeat last command** — Ctrl+J — Rodeo: Edit › Repeat Last Command — added; takes Rodeo's Join key (⌘J), which is still in the Modify menu
-- [x] ✅ **Repeat last command** — Ctrl+M — Rodeo: Edit › Repeat Last Command — added
+- [x] ✅ **Repeat last command** — Ctrl+J — Rodeo: Edit › Repeat Last Command — added; the guide doesn't list it, the 2026 reference does; takes Rodeo's Join key (⌘J), which is still in the Modify menu
+- [x] ✅ **Repeat last command** — Ctrl+M — Rodeo: Edit › Repeat Last Command — added; in the 2026 reference only
 - [x] ✅ **Select previously selected objects** — Ctrl+Shift+L — Rodeo: Edit › Previous Selection — added; takes Rodeo's Rotate Right key (⇧⌘L), still in the Modify menu
 - [ ] ➖ **Insert hyperlink** — Ctrl+K — Rodeo: Modify › Convert › Convert to Group (Rodeo's ⌘K) — Rodeo has no hyperlinks; the key is kept for Convert to Group
 - [ ] ➖ **Ctrl+Shift+Y 3D object snap** — Ctrl+Shift+Y — Rodeo: — — AutoCAD only
-- [ ] ➖ **Coordinates display** — Ctrl+I — Rodeo: Window › Palettes › Object Info (Rodeo's ⌘I) — Rodeo has no coordinate readout; the key is kept for Object Info
-- [ ] ➖ **Duplicate** — Ctrl+D — Rodeo: Edit › Duplicate — AutoCAD's Ctrl+D is Dynamic UCS (AutoCAD only); the key is kept for Duplicate
-- [ ] ➖ **Clean Screen** — Ctrl+0 — Rodeo: — — Window › Use Full Screen is not Clean Screen and is not keyed
+- [ ] ➖ **Coordinates display** — Ctrl+I (guide: Toggle Coords; Ctrl+D is also listed as coordinate display there) — Rodeo: Window › Palettes › Object Info (Rodeo's ⌘I) — Rodeo has no coordinate readout; the key is kept for Object Info
+- [ ] ➖ **Coordinate display** — Ctrl+D — Rodeo: Edit › Duplicate (Rodeo's ⌘D) — the guide says Ctrl+D toggles coordinate display; the 2026 reference says Dynamic UCS. Either way Rodeo has none; the key is kept for Duplicate
+- [ ] ➖ **Clean Screen** — Ctrl+0 — Rodeo: — — the guide's Manage Screen toggle; Window › Use Full Screen is not Clean Screen and is not keyed
 - [ ] ➖ **Sheet Set Manager** — Ctrl+4 — Rodeo: — — Rodeo has no sheet sets
 - [ ] ➖ **Markup Set Manager** — Ctrl+7 — Rodeo: — — Rodeo has no markup sets
 - [ ] ➖ **QuickCalc** — Ctrl+8 — Rodeo: — — no calculator palette
-- [ ] ➖ **Quick Properties** — Ctrl+Shift+P — Rodeo: Window › Palettes › Hide Enabled Palettes (Rodeo's ⇧⌘P) — Rodeo has no Quick Properties; the key is kept for Hide Enabled Palettes
+- [ ] ➖ **Quick Properties** — Ctrl+Shift+P — Rodeo: Window › Palettes › Hide Enabled Palettes (Rodeo's ⇧⌘P) — the guide doesn't list it; Rodeo has no Quick Properties; the key is kept for Hide Enabled Palettes
 - [ ] ➖ **Switch Groups** — Ctrl+Shift+A — Rodeo: — — Rodeo has groups but no toggle for them
 - [ ] ➖ **Viewport cycle** — Ctrl+R — Rodeo: — — Rodeo has viewports but no cycle key
 
@@ -57,13 +57,13 @@ None keyed. Typed command names and aliases are under Typed commands.
 - [x] ✅ **Running object snap on or off** — Ctrl+F — Rodeo: View › Snap to Objects — added; takes Rodeo's Send to Front key (⌘F)
 - [x] ✅ **Grid on or off** — Ctrl+G — Rodeo: View › Show Grid — added; takes Rodeo's Group key (⌘G), which is still in the Modify menu
 - [x] ✅ **Ortho on or off** — Ctrl+L — Rodeo: Ortho (the F8 command) — added; takes Rodeo's Rotate Left key (⌘L), still in the Modify menu
-- [ ] 🟡 **Hide palettes** — Ctrl+Shift+H — Rodeo: Window › Palettes › Hide Enabled Palettes — added; Rodeo's command only hides, AutoCAD's toggles
+- [x] ✅ **Hide palettes** — Ctrl+Shift+H — Rodeo: Window › Palettes › Hide Enabled Palettes — a toggle, as the guide's Toggle Hide palettes is; it puts them away and brings them back
 - [ ] ➖ **Polar tracking** — Ctrl+U — Rodeo: Modify › Ungroup (Rodeo's ⌘U) — Rodeo has no polar tracking; the status bar's button is greyed
 - [ ] ➖ **Pickstyle** — Ctrl+H — Rodeo: — — no pickstyle
 - [ ] ➖ **Isoplane cycle** — Ctrl+E — Rodeo: Model › Extrude… (Rodeo's ⌘E) — Rodeo has no isometric planes
 - [ ] ➖ **Implied faces extrude** — Ctrl+Shift+E — Rodeo: — — AutoCAD only
 - [ ] ➖ **Infer constraints** — Ctrl+Shift+I — Rodeo: — — AutoCAD only
-- [ ] ⛔ **Selection cycling** — Ctrl+W — Rodeo: — — the browser closes the tab on Ctrl+W
+- [ ] ⛔ **Selection cycling** — Ctrl+W — Rodeo: — — the browser closes the tab on Ctrl+W. The guide doesn't list Ctrl+W; the 2026 reference says selection cycling
 - [ ] ➖ **Text window** — Ctrl+F2 — Rodeo: — — Rodeo has no text window
 - [ ] ⛔ **Close drawing** — Ctrl+F4 — Rodeo: — — the browser closes the tab
 - [ ] ⛔ **Next file tab** — Ctrl+F6 — Rodeo: — — the browser's tab switching
@@ -73,7 +73,7 @@ None keyed. Typed command names and aliases are under Typed commands.
 - [ ] ⛔ **Quit** — Ctrl+Q — Rodeo: — — the browser keeps Ctrl+Q
 - [ ] ⛔ **Tablet mode** — Ctrl+T — Rodeo: — — the browser opens a new tab on Ctrl+T
 - [ ] ➖ **Start tab** — Ctrl+Home — Rodeo: — — no key to focus the Start tab
-- [ ] ⛔ **Previous layout / Next layout** — Ctrl+Page Up / Ctrl+Page Down — Rodeo: View › Work Like › Previous Layout is ⌥⌘G — the browser switches tabs on Ctrl+PageUp/PageDown (not tested here)
+- [ ] ⛔ **Previous / next tab in this drawing** — Ctrl+Page Up / Ctrl+Page Down — Rodeo: View › Work Like › Previous Layout is ⌥⌘G — the browser switches tabs on Ctrl+PageUp/PageDown (not tested here)
 - [x] ✅ **Cancel the current command** — Ctrl+[ — Rodeo: what Esc does — in place of Rodeo's ⌘[ (Edit Group, still in the menu)
 - [x] ✅ **Cancel the current command** — Ctrl+\ — Rodeo: what Esc does
 - [x] ✅ **Help** — F1 — Rodeo: Help › User Guide
@@ -81,7 +81,7 @@ None keyed. Typed command names and aliases are under Typed commands.
 - [x] ✅ **Object snap on or off** — F3 — Rodeo: View › Snap to Objects
 - [ ] ➖ **3DOSNAP / TABMODE** — F4 — Rodeo: — — no 3D object snap
 - [ ] ➖ **Isoplane** — F5 — Rodeo: — — no isometric planes
-- [ ] ➖ **UCS detect** — F6 — Rodeo: — — no UCS
+- [ ] ➖ **Dynamic UCS** — F6 — Rodeo: — — the guide says Toggle Dynamic UCS (the 2026 reference says UCSDETECT); Rodeo has no UCS
 - [x] ✅ **Grid on or off** — F7 — Rodeo: View › Show Grid
 - [x] ✅ **Ortho on or off** — F8 — Rodeo: Ortho
 - [x] ✅ **Snap on or off** — F9 — Rodeo: View › Snap to Grid
@@ -96,28 +96,39 @@ None keyed. Typed command names and aliases are under Typed commands.
 
 ### Typed commands
 
-Typed in the command line, with Enter or Space. Only C (CIRCLE) is confirmed by Autodesk's text: the help topic on creating command aliases gives C as the example, and says the alias file is acad.pgp. The other aliases are the look's own table, which follows AutoCAD's default acad.pgp as Rodeo's authors know it; Autodesk's acad.pgp could not be read here, so the marks show only whether the look's command matches AutoCAD's command, not whether the alias is in acad.pgp.
+Typed in the command line, with Enter or Space. The guide's HOT KEYS A–Z list gives each alias and its command; the marks below say whether the look runs the same command as AutoCAD (✅), a near one (🟡), or nothing (➖). Aliases the guide doesn't list are in Open questions.
 
-### Drawing
+#### Drawing
 
 - [x] ✅ **LINE** — L — Rodeo: Line tool
 - [x] ✅ **PLINE** — PL — Rodeo: Polyline tool
-- [x] ✅ **CIRCLE** — C — Rodeo: Circle tool (Autodesk's text confirms C)
-- [ ] 🟡 **ARC** — A — Rodeo: Arc tool — its first prompt says "centre"; AutoCAD's default ARC asks for a start point
+- [x] ✅ **CIRCLE** — C — Rodeo: Circle tool
+- [ ] 🟡 **ARC** — A — Rodeo: Arc tool — its first prompt says centre; AutoCAD's default asks for a start point
 - [x] ✅ **RECTANG** — REC — Rodeo: Rectangle tool
 - [x] ✅ **POLYGON** — POL — Rodeo: Regular polygon tool
-- [ ] 🟡 **ELLIPSE** — EL — Rodeo: Oval tool — its prompt says "centre"; AutoCAD asks for an axis endpoint
-- [ ] 🟡 **SPLINE** — SPL — Rodeo: Freehand tool — Rodeo's freehand curve, not a fit-point spline
-- [x] ✅ **HATCH** — H — Rodeo: Modify › Hatch…
-- [x] ✅ **MTEXT** — T, MT — Rodeo: Text tool
-- [x] ✅ **TEXT** — DT — Rodeo: Text tool
-- [ ] 🟡 **BLOCK** — B — Rodeo: Modify › Create Symbol… — makes a symbol; no base point prompt
-- [x] ✅ **INSERT** — I — Rodeo: Symbol tool
+- [ ] 🟡 **ELLIPSE** — EL — Rodeo: Oval tool — its prompt says centre; AutoCAD asks for an axis endpoint
+- [ ] 🟡 **SPLINE** — SPL — Rodeo: Freehand tool — not a fit-point spline
+- [x] ✅ **HATCH** — H, BH — Rodeo: Modify › Hatch…
+- [ ] 🟡 **MTEXT** — T, MT — Rodeo: Text tool — AutoCAD's multiline text editor not checked
+- [ ] 🟡 **TEXT** — DT — Rodeo: Text tool — the single-line text
+- [ ] 🟡 **BLOCK** — B — Rodeo: Modify › Create Symbol… — no base point prompt
+- [ ] 🟡 **INSERT** — I — Rodeo: Symbol tool — places Rodeo symbols, not drawing files
+- [ ] 🟡 **POINT** — PO — Rodeo: Locus tool — not checked as a point object
+- [x] ✅ **CYLINDER** — CYL — Rodeo: Cylinder tool
+- [x] ✅ **TORUS** — TOR — Rodeo: Torus tool
+- [ ] 🟡 **EXTRUDE** — EXT — Rodeo: Model › Extrude… — the guide's "extends a 2D object into 3D"
+- [ ] 🟡 **FLATSHOT** — FSHOT — Rodeo: Make 2D — not checked against AutoCAD's flat view
+- [ ] 🟡 **ALIGN** — AL — Rodeo: Modify › Align › Align/Distribute… — aligns and distributes; AutoCAD's ALIGN moves and rotates by point pairs
+- [ ] 🟡 **HIDE** — HI — Rodeo: View › Rendering › Hidden Line — the view, not AutoCAD's regeneration
+- [ ] 🟡 **MLINE** — ML — Rodeo: Double Line tool — multiline's options not checked
+- [ ] 🟡 **MLEADER** — MLD — Rodeo: Callout tool
+- [ ] 🟡 **QLEADER** — LE — Rodeo: Leader Line tool
+- [ ] 🟡 **COMMANDLINE** — CLI — Rodeo: toggles the command line, as Ctrl+9 does; the guide says the command line window
 
-### Modify
+#### Modify
 
 - [x] ✅ **MOVE** — M — Rodeo: Move by Points, in Move mode
-- [x] ✅ **COPY** — CO, CP — Rodeo: Move by Points, in Copy Multiple (copies until Enter, as AutoCAD)
+- [x] ✅ **COPY** — CO — Rodeo: Move by Points, in Copy Multiple (copies until Enter, as AutoCAD)
 - [ ] 🟡 **ROTATE** — RO — Rodeo: Rotate tool — no base point and angle typed
 - [ ] 🟡 **SCALE** — SC — Rodeo: Modify › Scale Objects… — a dialog, not the base point prompt
 - [x] ✅ **MIRROR** — MI — Rodeo: Mirror tool
@@ -133,43 +144,126 @@ Typed in the command line, with Enter or Space. Only C (CIRCLE) is confirmed by 
 - [x] ✅ **ERASE** — E — Rodeo: Edit › Delete
 - [ ] 🟡 **ARRAY** — AR — Rodeo: Edit › Duplicate Array… — a dialog, not the typed prompts
 - [x] ✅ **GROUP** — G — Rodeo: Modify › Group
+- [x] ✅ **UNION** — UNI — Rodeo: Model › Add Solids
+- [x] ✅ **SUBTRACT** — SU — Rodeo: Model › Subtract Solids
+- [x] ✅ **INTERSECT** — IN — Rodeo: Model › Intersect Solids
+- [x] ✅ **MATCHPROP** — MA — Rodeo: Eyedropper tool
+- [x] ✅ **DIVIDE** — DIV — Rodeo: Modify › Drafting Aids › Even Divide…
 
-### Zoom, pan and undo
-
-- [ ] 🟡 **ZOOM** — Z — Rodeo: View › Fit to Window, Fit to Objects, Previous, Window, Selection — options All, Extents, Previous, Window, Object; no typed scale factor (nX)
-- [x] ✅ **PAN** — P — Rodeo: Pan tool
-- [x] ✅ **UNDO** — U — Rodeo: Edit › Undo
-- [x] ✅ **REGEN** — RE — Rodeo: Regenerate
-- [ ] 🟡 **REDRAW** — R — Rodeo: Regenerate — Rodeo's REDRAW regenerates, where AutoCAD's only redraws the screen
-
-### Layers and properties
+#### Layers, properties and settings
 
 - [x] ✅ **LAYER** — LA — Rodeo: Layers panel (classes as layers)
-- [ ] 🟡 **PROPERTIES** — PR, CH, MO, PROPS — Rodeo: Object Info palette
-- [x] ✅ **MATCHPROP** — MA — Rodeo: Eyedropper tool
+- [ ] 🟡 **PROPERTIES** — PR, CH, MO — Rodeo: Object Info palette
+- [ ] 🟡 **ADCENTER** — ADC — Rodeo: Resources palette
+- [ ] 🟡 **TOOLPALETTES** — TP — Rodeo: Toolsets palette
+- [ ] 🟡 **OSNAP** — OS — Rodeo: View › Snap to Objects, a toggle; no settings dialog
+- [ ] 🟡 **SNAP** — SN — Rodeo: View › Snap to Grid, a toggle; no spacing
+- [ ] 🟡 **SECTIONPLANE** — SPLANE — Rodeo: Model › Section Solids… — cuts solids, not a section plane object
+- [x] ✅ **UNITS** — UN — Rodeo: File › Document Settings › Units…
+- [x] ✅ **OPTIONS** — OP — Rodeo: Edit › Preferences…
+- [x] ✅ **PURGE** — PU — Rodeo: Tools › Utilities › Purge…
+- [x] ✅ **VSCURRENT** — VS — Rodeo: View › Rendering options (Wireframe, Hidden Line, Shaded, Realistic, Sketch, Path Traced)
+- [x] ✅ **EXPORT** — EXP — Rodeo: File › Export (PDF, DXF, SVG options)
+- [x] ✅ **EXPORTPDF** — EPDF — Rodeo: File › Export › Export PDF…
+- [x] ✅ **IMPORT** — IMP — Rodeo: File › Import (DWG, DXF, PDF options)
+- [x] ✅ **PLOT** — PRINT — Rodeo: File › Print…
+- [x] ✅ **QSAVE** — typed name — Rodeo: File › Save
+- [x] ✅ **HIDEPALETTES** — POFF — Rodeo: palettes put away, run only when they are shown (Rodeo's toggle, used one way)
+- [ ] 🟡 **3DORBIT** — ORBIT — Rodeo: View › Rotate 3D View…
 
-### Dimensions
+#### Zoom, pan, regen and undo
 
-- [x] ✅ **DIMLINEAR** — DLI — Rodeo: Dimension tool
-- [x] ✅ **DIMALIGNED** — DAL — Rodeo: Dimension tool
-- [x] ✅ **DIMRADIUS** — DRA — Rodeo: Radius dimension
-- [x] ✅ **DIMDIAMETER** — DDI — Rodeo: Diameter dimension
+- [ ] 🟡 **ZOOM** — Z — Rodeo: View › Fit to Window, Fit to Objects, Previous, Window, Selection — options All, Extents, Previous, Window, Object; no typed scale factor (nX). Z itself is not in the guide
+- [x] ✅ **PAN** — P — Rodeo: Pan tool (the guide's line for P has a wrong description; the name is PAN)
+- [x] ✅ **REGEN** — RE — Rodeo: Regenerate
+- [x] ✅ **REGENALL** — REA — Rodeo: Regenerate
+- [ ] 🟡 **REDRAW** — R — Rodeo: Regenerate — Rodeo's REDRAW regenerates, where AutoCAD's only redraws the screen
+- [ ] 🟡 **REDRAWALL** — RA — Rodeo: Regenerate — as REDRAW
+
+#### Dimensions
+
 - [x] ✅ **DIMANGULAR** — DAN — Rodeo: Angular dimension
+- [x] ✅ **DIMARC** — DAR — Rodeo: Arc Length dimension
 - [x] ✅ **DIMBASELINE** — DBA — Rodeo: Baseline dimension
 - [x] ✅ **DIMCONTINUE** — DCO — Rodeo: Chain dimension
+- [x] ✅ **DIMDIAMETER** — DDI — Rodeo: Diameter dimension
 - [x] ✅ **DIMORDINATE** — DOR — Rodeo: Ordinate dimension
+- [x] ✅ **DIMRADIUS** — DRA — Rodeo: Radius dimension
 
-### Inquiry
+#### Inquiry
 
 - [x] ✅ **DIST** — DI — Rodeo: Measure tool (distance)
+- [ ] 🟡 **MEASUREGEOM** — MEA — Rodeo: Measure tool — measures distance; AutoCAD's also gives radius, angle, area and volume
 - [x] ✅ **AREA** — AA — Rodeo: Area command
-- [x] ✅ **LIST** — LI, LS — Rodeo: List command
-- [ ] 🟡 **MEASURE** — ME — Rodeo: Measure tool — runs the distance measure; AutoCAD's MEASURE spaces points along an object
-- [ ] ➖ **ID (point coordinates)** — ID — Rodeo: — — no point readout command
+- [x] ✅ **LIST** — LI — Rodeo: List command
+- [ ] ➖ **MEASURE** — ME — Rodeo: — — AutoCAD's MEASURE places points at intervals along an object; Rodeo has no such command. The look used to run Measure (distance) here, which was wrong; removed
+- [ ] ➖ **ID** — ID — Rodeo: — — no point-coordinates readout command
+- [ ] 🟡 **QUICKPROPERTIES** — QP — Rodeo: Window › Palettes › Object Info — the whole Object Info palette, not a short list by the cursor
+- [ ] ➖ **QUICKCALC** — QC — Rodeo: — — no calculator palette
 
-### Other
+#### Other
 
-- [ ] 🟡 **TABLE** — TB — Rodeo: Tools › Reports › Create Report… — a report, not AutoCAD's table object
+- [ ] ➖ **TABLE** — TB — Rodeo: — — Rodeo's Create Report is not AutoCAD's table object; the look used to run it here, which was wrong; removed. The ribbon's Table button still opens Create Report
+- [ ] 🟡 **REVOLVE** — REV — Rodeo: Model › Sweep… — Sweep turns a 2D profile round an axis; Rodeo revolves round the shape's own axis, where AutoCAD asks for the axis
+- [x] ✅ **SHOWPALETTES** — PON — Rodeo: palettes shown again when they are put away (the same toggle, run only when they are away)
+- [ ] ⛔ **QUIT** — EXIT, Ctrl+Q — Rodeo: — — the browser keeps the exit key; Rodeo can't quit
+
+#### Blocks, text and references
+
+- [ ] 🟡 **ATTEDIT** — ATE — Rodeo: Tools › Utilities › Change Symbol Attrs… — changes a symbol's attributes; no prompt per attribute
+- [ ] 🟡 **BEDIT** — BE — Rodeo: Modify › Edit Symbol — edits a symbol, not a block definition
+- [ ] 🟡 **BCLOSE** — BC — Rodeo: Modify › Exit Symbol — leaves the symbol editor
+- [ ] 🟡 **GRADIENT** — GD — Rodeo: Modify › Hatch… — gradient fills are in the Hatch dialog
+- [ ] 🟡 **HATCHEDIT** — HE — Rodeo: Modify › Hatch… — the hatch dialog, not an edit prompt
+- [ ] 🟡 **IMAGEADJUST** — IAD — Rodeo: Modify › Bitmap › Adjustments › Brightness/Contrast… — brightness and contrast only
+- [ ] 🟡 **IMAGE** — IM — Rodeo: File › Import › Import Image File(s)… — AutoCAD opens the External References palette; Rodeo imports the image
+- [ ] 🟡 **IMAGEATTACH** — IAT — Rodeo: File › Import › Import Image File(s)… — imports the image; nothing is attached
+- [ ] 🟡 **IMAGECLIP** — ICL — Rodeo: Modify › Bitmap › Crop — crops the image rather than clipping it to a boundary
+- [ ] 🟡 **EXTERNALREFERENCES** — ER — Rodeo: Window › Palettes › Resource Manager — lists resources; no attach or reload
+- [ ] 🟡 **XREF** — XR — Rodeo: Window › Palettes › Resource Manager — as ER; nothing is attached
+- [ ] 🟡 **XCLIP** — XC — Rodeo: View › Clip Cube — a clip cube, not a clip boundary on a reference
+- [ ] 🟡 **XLINE** — XL — Rodeo: Modify › Guides › Make Guide — a guide line, not an infinite construction line
+- [ ] 🟡 **STYLE** — ST — Rodeo: Text › Text Style › Class Text Style — the class's text style; no style manager
+- [ ] 🟡 **RENAME** — REN — Rodeo: Tools › Utilities › Batch Rename… — renames objects, not named definitions
+- [x] ✅ **SPELL** — SP — Rodeo: Text › Check Spelling…
+
+#### Modify, views and tools
+
+- [ ] 🟡 **DRAWORDER** — DR — Rodeo: Modify › Send Forward, Send Backward, Send to Front, Send to Back — the options Above and Under step one order, not relative to a named object
+- [ ] 🟡 **CAMERA** — CAM — Rodeo: Camera tool — places a camera; the prompts are Rodeo's
+- [ ] 🟡 **MLEADERALIGN** — MLA — Rodeo: Modify › Align › Align/Distribute Leader Lines…
+- [ ] 🟡 **SECTION** — SEC — Rodeo: Model › Cut 2D Section — cuts a section; no region is made
+- [ ] 🟡 **SLICE** — SL — Rodeo: Model › Cut 3D Section — cuts solids; no slice prompt
+- [ ] 🟡 **DATAEXTRACTION** — DX — Rodeo: Tools › Reports › Create Report… — a report, not a table of extracted data
+- [ ] 🟡 **CHECKSTANDARDS** — CHK — Rodeo: Tools › Check File Health… — checks the file's health, not drawing standards
+- [ ] 🟡 **UCSMAN** — UC — Rodeo: Modify › Working Plane › Set Working Plane — sets the working plane; no UCS manager
+- [ ] 🟡 **ETRANSMIT** — ZIP — Rodeo: File › Export › Export Original Files… — exports the originals; no zipped transmittal file
+- [ ] 🟡 **SCRIPT** — SCR — Rodeo: Tools › Plug-ins › Run Script… — runs Rodeo's scripts, not AutoCAD script files
+- [ ] 🟡 **FILTER** — FI — Rodeo: Edit › Select by Query… — selects by query, not by filter list
+- [ ] 🟡 **NAVVCUBE** — CUBE — Rodeo: View › Onscreen View Control › Show Cube — toggles the cube
+- [ ] 🟡 **NAVSWHEEL** — WHEEL — Rodeo: View › Onscreen View Control › Show Compass Ring — toggles the compass ring, not a navigation wheel
+- [ ] 🟡 **VIEW** — V — Rodeo: Window › Palettes › Named Views — lists the saved views; no save or restore prompts
+- [ ] 🟡 **DDVPOINT** — VP — Rodeo: View › Set 3D View… — a dialog, not the viewpoint prompt
+- [ ] 🟡 **SHADEMODE** — SHA — Rodeo: View › Rendering › Shaded — one style; no option prompt
+- [ ] 🟡 **VISUALSTYLES** — VSM — Rodeo: View › Rendering › Shaded Options…
+- [ ] 🟡 **NEWVIEW** — NVIEW — Rodeo: View › Save View… — saves a named view
+- [ ] 🟡 **MVIEW** — MV — Rodeo: View › Create Viewport… — makes a viewport
+- [ ] 🟡 **PSPACE** — PS — Rodeo: Window › Palettes › Sheet Layers — opens the sheet layers; Rodeo has no paper space switch
+- [ ] 🟡 **MSPACE** — MS — Rodeo: Window › Palettes › Design Layers — opens the design layers; Rodeo has no model space switch
+- [ ] 🟡 **LAYOUT** — LO — Rodeo: Window › Palettes › Layouts
+- [ ] 🟡 **RENDER** — RR — Rodeo: View › Render Studio — the render workspace; AutoCAD's render window is Render Studio's frame
+- [ ] 🟡 **RENDERWIN** — RW — Rodeo: View › Render Studio
+- [ ] 🟡 **RENDERPRESETS** — RP — Rodeo: View › Render Settings
+- [ ] 🟡 **RPREF** — RPR — Rodeo: View › Render Settings
+- [ ] 🟡 **TOOLBAR** — TO — Rodeo: Window › Top Bar › Tools — shows the tools bar of the top bar, no toolbar list
+- [ ] 🟡 **QCUI** — QCUI — Rodeo: Window › Workspaces › Menus… — the menus customisation, not AutoCAD's CUI editor
+
+#### Settings and palettes
+
+- [ ] 🟡 **DSETTINGS** — DS — Rodeo: Tools › Snap Settings… — snap and grid settings only
+- [ ] 🟡 **COLOR** — COL — Rodeo: Window › Palettes › Color — the Color palette; no current colour prompt
+- [ ] 🟡 **MATERIALS** — MAT — Rodeo: Window › Palettes › Materials — opens the palette
+- [ ] 🟡 **LWEIGHT** — LW — Rodeo: Tools › Options › Line Thickness… — line thickness settings
 
 ## Habits
 
@@ -184,16 +278,22 @@ Typed in the command line, with Enter or Space. Only C (CIRCLE) is confirmed by 
 
 ## Open questions
 
-- Autodesk's shortcuts page (autodesk.com/shortcuts/autocad) returned HTTP 403, and so did Autodesk's support articles on acad.pgp. The keys above come from the AutoCAD 2026 Shortcut Keys Reference on help.autodesk.com (GUID-B6A9C126). That page was read through a summary tool, not the raw page; spot-check the table in a browser before trusting a single line.
-- The Autodesk help topic on the Ctrl keys conflicts with another 2026 help topic (ADSTPR): that topic gives Ctrl+W as object snap tracking and Ctrl+D as coordinates. The shortcut reference gives Ctrl+W as selection cycling and Ctrl+I as coordinates; this page follows the reference.
-- The default alias list (acad.pgp) is not confirmed: only C is. The look's alias table has about 100 entries; the ones on this page are the common ones, and the rest are not checked one by one. Next: read acad.pgp on a Windows install (findfile "acad.pgp") or get the list from an Autodesk page that loads.
-- Mac keys: the Windows list gives no Mac keys here; Ctrl is ⌘ on a Mac per the brief.
-- The Ctrl+Shift+L, Ctrl+J, Ctrl+M, Ctrl+G, Ctrl+B, Ctrl+F, Ctrl+L keys this change adds take Rodeo's ⌘ keys for Rotate Right, Join, Group, Send to Back, Send to Front and Rotate Left: those commands stay in the menus, but their keys go in this layout. Ctrl+[ cancels, as AutoCAD's does, in place of Rodeo's ⌘[ for Edit Group.
-- Browser keys not tested: Ctrl+1 to Ctrl+9 and Ctrl+0 may be taken by the browser's tab switching or zoom in Chrome, and Ctrl+PageUp/PageDown too. Only the look's commands were checked (keys.cjs confirms each key's command exists).
-- Select All (Ctrl+A) and Repeat Last Command (Ctrl+J/M): the command exists; that it skips locked objects, and that repeat re-runs the same options, was not tested.
+- Source: the guide was copied from a browser into a saved file (autodesk.com/shortcuts/autocad, "AutoCAD shortcuts & hotkey guide"; the page says AutoCAD 2027 is out). The 2026 Shortcut Keys Reference was read through a summary tool, not the raw page. The autodesk.com page returned 403 to a direct fetch.
+- Ctrl+D: the guide says Toggle coordinate display; the 2026 reference says Dynamic UCS. The guide also lists Ctrl+I as Toggle Coords, as the reference does.
+- Ctrl+W: the guide doesn't list it. The 2026 reference says selection cycling; another 2026 help topic (ADSTPR) says object snap tracking.
+- Ctrl+J and Ctrl+M (repeat last command): in the 2026 reference, not the guide.
+- F6: the guide says Toggle Dynamic UCS; the 2026 reference says UCSDETECT. Rodeo has neither.
+- Guide errors: its PAN line has a description that belongs to another command (a parameter for a dynamic block); its UNHIDE line is garbled ("UNHIDE / UNISOLATE" before UNISOLATEOBJECTS, which reads as UNHIDE's command); U (UNDO) and Z (ZOOM) are missing from its hot-key list, though acad.pgp has them.
+- Aliases the look has that the guide doesn't list (kept from the look's acad.pgp table, not checked against Autodesk): CP, DLI, DAL, Z, U, 3DO, LS, DIMRAD, DIMDIA, DIMANG, DIMBASE, DIMCONT, DIMORD, DC, 3M, 3R, 3A, PROPS, ISOLATE, UNISOLATE, UNHIDE, LEAD.
+- Aliases in the guide that Rodeo has no command for, not given their own line: AP, ARM, ARR, ARS, ARU, ATI, ATT, BO, BS, BVS, CBAR, CT, D, DBC, DCE, DCON, DDA, DED, DJL, DJO, DL, DLU, DO, DOV, DRE, DRM, DV, ED, FS, GCON, INF, IO, JOG, LAS, LEN, LESS, LT, LTS, MLC, MLE, MLS, MORE, MSM, NSHOT, PA, PAR, PARAM, PATCH, PC, PCATTACH, PCINDEX, PE, PRE, PSOLID, PYR, QVD, QVDC, QVL, QVLC, RC, REG, SET, SO, SPE, SPLAY, SPLIT, SSM, STA, TA, TEDIT, TH, TI, TOL, TS, VGO, VPLAY, W, WE, XA, XB, ZEBRA. Each is in the look's aliases table with AutoCAD's own command name and no command behind it, so typing one says Unknown command with that name (for example AP says Unknown command "APPLOAD"). The aliases with their own lines above are ME, TB, ID, QC and EXIT, which are also Unknown command; EXIT (QUIT) is ⛔.
+- The Ctrl+Shift+L, Ctrl+J, Ctrl+M, Ctrl+G, Ctrl+B, Ctrl+F and Ctrl+L keys this layout adds take Rodeo's ⌘ keys for Rotate Right, Join, Group, Send to Back, Send to Front and Rotate Left. Those commands stay in the menus.
+- The ribbon's Measure button tooltip shows MEA (MEASUREGEOM); its Table button shows no key.
+- Mac keys: the guide and the reference give Windows keys only; Ctrl is ⌘ on a Mac per the brief.
+- Browser keys not tested: Ctrl+1 to Ctrl+9 and Ctrl+0 may be taken by the browser's tab switching or zoom in Chrome, and Ctrl+PageUp/PageDown too. keys.cjs confirms each key's command exists; it doesn't press them in a browser.
+- Select All (Ctrl+A) and Repeat Last Command (Ctrl+J/M): not tested beyond the command existing.
 
 ## Next
 
-1. Confirm the Ctrl+Shift+L, Ctrl+J/M, Ctrl+B/F/G/L keys in a browser (they change Rodeo's own keys in this layout).
-2. Check the 🟡 aliases against acad.pgp: ARC and ELLIPSE first prompts, BLOCK, STRETCH and ARRAY.
-3. Engine work: Quick Properties, polar and object snap tracking (greyed in the status bar), grips, and a middle-button double-click for zoom extents.
+1. Check the 🟡 typed commands by running them: ARC and ELLIPSE first prompts, BLOCK, ARRAY, ALIGN, EXTEND, STRETCH, ZOOM.
+2. Confirm the Ctrl+Shift+L, Ctrl+J/M and Ctrl+B/F/G/L keys in a browser (they change Rodeo's own keys in this layout).
+3. Engine work: Quick Properties, polar and object snap tracking (greyed in the status bar), grips, middle-button double-click for zoom extents, and a MEASURE that spaces points along an object.

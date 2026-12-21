@@ -25491,5 +25491,8 @@
   "It has fewer words and links. Recent drawings, the free account and What's new are under it.": "Moins de texte et de liens. Les dessins récents, le compte gratuit et Nouveautés sont en dessous.",
   "{0} keys": "Touches de {0}",
   "Click to select, SHIFT adds or removes.": "Cliquez pour sélectionner, MAJ ajoute ou retire.",
-  "Click on Wall to place Door.": "Cliquez sur Mur pour placer Porte."
+  "Click on Wall to place Door.": "Cliquez sur Mur pour placer Porte.",
+  "Enter object ordering option [Above object/Under object/Front/Back]:": "Saisissez une option d'ordre des objets [Above object/Under object/Front/Back] :",
+  "Above object": "Au-dessus de l'objet",
+  "Under object": "Sous l'objet"
 }
