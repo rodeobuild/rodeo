@@ -132,6 +132,7 @@
 //! 1464: radiusPolyline.ts (radiusVertices), see radius_polyline.rs
 //! 1465: edit.ts's helixPoints (the helix spiral, sweep.ts), see edit_sweep.rs
 //! 1466: turn3d.ts (turnPointsFlat: Rotate 3D's points carried round a turn), see turn3d.rs
+//! 1470: pointsBox.ts (rotate3d.ts selectionBox's box of a selection's triangles and edges), see points_box.rs
 //! 1467, 1468: wallJoin.ts (wallCrossing, wallTeeAt: the trim maths of Join Walls), see wall_join.rs
 //! 1310 to 1313: lightingDevice.ts (colorOfRgb, rgbOfColor, deviceAxis, panTiltFor), see lighting_device.rs
 //! 1320 to 1323 and 1433: textureEdit.ts (parseRgb, channelScale, checkShaderValue, withF64; 1433 withF64 for a list of records), see texture_edit.rs
@@ -306,6 +307,7 @@ pub mod simplify_kept;
 pub mod simplify_record;
 pub mod mesh_simplify;
 pub mod radius_polyline;
+pub mod points_box;
 pub mod turn3d;
 pub mod wall_join;
 pub mod lighting_device;
@@ -681,6 +683,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1462 | 1463 | 1469 => return branch_merge::call(op, &input),
         1464 => return radius_polyline::call(op, &input),
         1466 => return turn3d::call(op, &input),
+        1470 => return points_box::call(op, &input),
         1467 | 1468 => return wall_join::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
