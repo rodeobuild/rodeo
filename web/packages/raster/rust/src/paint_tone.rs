@@ -13,7 +13,7 @@ use rodeo_format::js;
 use rodeo_format::Value;
 
 use crate::blend::{blend_color, Mode};
-use crate::paint_basic::{answer, batch, clamp8, for_dab, mode_at, Dirty, Pic, Win};
+use crate::paint_basic::{answer, batch, batch_with, clamp8, for_dab, mode_at, Dirty, Pic, Win};
 
 /// averageAt (toneStroke.ts): the mean colour of the 3 × 3 square round (px, py) in the picture `before`, clamped to it.
 fn average_at(before: &[u8], win: &Win, pic: Pic, px: i64, py: i64) -> [f64; 3] {
@@ -101,7 +101,7 @@ fn sharpen(input: &Value) -> Result<Value, String> {
 
 /// Smudge (op 4303). Numbers from 13: size, hardness, strength (a percentage). State: the carried colour r, g, b.
 fn smudge(input: &Value) -> Result<Value, String> {
-    let (mut b, nums) = batch(input)?;
+    let (mut b, nums) = batch_with(input, false)?;
     let (size, hardness) = (nums[13], nums[14]);
     let k = nums[15] / 100.0;
     let mut carry = [b.state.first().copied().unwrap_or(0.0), b.state.get(1).copied().unwrap_or(0.0), b.state.get(2).copied().unwrap_or(0.0)];
@@ -154,7 +154,7 @@ fn range_weight(range: f64, l: f64) -> f64 {
 /// Dodge and Burn (op 4304). Numbers from 13: size, hardness, range (0 Shadows, 1 Midtones, 2 Highlights), exposure (a
 /// percentage), protect (1 when Protect Tones is on), burn (1 for Burn, 0 for Dodge).
 fn tone_range(input: &Value) -> Result<Value, String> {
-    let (mut b, nums) = batch(input)?;
+    let (mut b, nums) = batch_with(input, false)?;
     let (size, hardness) = (nums[13], nums[14]);
     let range = nums[15];
     let exposure = nums[16] / 100.0;
@@ -194,7 +194,7 @@ fn tone_range(input: &Value) -> Result<Value, String> {
 /// Sponge (op 4305). Numbers from 13: size, hardness, saturate (1 for Saturate, 0 for Desaturate), flow (a percentage),
 /// vibrance (1 when Vibrance is on).
 fn sponge(input: &Value) -> Result<Value, String> {
-    let (mut b, nums) = batch(input)?;
+    let (mut b, nums) = batch_with(input, false)?;
     let (size, hardness) = (nums[13], nums[14]);
     let saturate = nums[15] != 0.0;
     let flow = nums[16] / 100.0;
